@@ -142,7 +142,7 @@ export function TresorerieKpi(props: WidgetProps) {
       {...props}
       help={
         <HelpTip term="Trésorerie" docsHref={docsUrl('bankReconciliation')}>
-          Solde des comptes 512 en comptabilité. Le solde déclaré par vos banques peut différer tant que des
+          Solde des comptes 512 (banques) et 517 (Stripe et autres organismes financiers) en comptabilité. Le solde déclaré par vos banques peut différer tant que des
           opérations restent à rapprocher.
         </HelpTip>
       }
@@ -155,7 +155,7 @@ export function TresorerieKpi(props: WidgetProps) {
               Selon vos banques&nbsp;: <span className="num text-foreground font-medium">{money(d.bank.balanceCents)}</span>
             </>
           ) : (
-            'Comptes 512 en comptabilité'
+            'Comptes 512 et 517 en comptabilité'
           ),
       })}
     />

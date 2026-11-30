@@ -1,5 +1,5 @@
 /**
- * Balance of the bank ledger accounts (512) at the end of each month of a
+ * Balance of the cash ledger accounts (512 and 517) at the end of each month of a
  * fiscal year, summed in cents by PostgreSQL in one aggregate: the opening
  * balance (journal AN, and any entry dated before the first month), then the
  * net movement of each month. Same scope as the statements: validated
@@ -14,7 +14,7 @@ import { OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 export interface CashPoint {
   /** Calendar month, "2026-03". */
   month: string
-  /** Balance of the 512 accounts at the end of the month, in cents. */
+  /** Balance of the cash accounts (512, 517) at the end of the month, in cents. */
   balanceCents: number
 }
 
@@ -40,7 +40,7 @@ export async function ledgerCashByMonth(params: {
       AND e."companyId" = ${companyId}
       AND e."fiscalYearId" = ${fiscalYearId}
       AND e."status" = 'validated'
-      AND a."code" LIKE '512%'
+      AND (a."code" LIKE '512%' OR a."code" LIKE '517%')
       AND NOT ${IS_CLOSING}
     GROUP BY 1, 2
   `

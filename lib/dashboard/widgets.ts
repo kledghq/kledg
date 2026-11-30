@@ -136,7 +136,7 @@ export const WIDGETS = [
   {
     id: 'kpi-tresorerie',
     title: 'Trésorerie',
-    description: 'Solde des comptes 512 en comptabilité, et solde déclaré par vos banques.',
+    description: 'Solde des comptes 512 et 517 en comptabilité, et solde déclaré par vos banques.',
     category: 'kpi',
     source: 'ledger',
     sizes: KPI_SIZES,
@@ -235,7 +235,7 @@ export const WIDGETS = [
   {
     id: 'chart-tresorerie',
     title: 'Trésorerie dans le temps',
-    description: "Solde des comptes 512 à la fin de chaque mois de l'exercice.",
+    description: "Solde des comptes 512 et 517 à la fin de chaque mois de l'exercice.",
     category: 'chart',
     source: 'treasury',
     sizes: WIDE_SIZES,

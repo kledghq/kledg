@@ -154,7 +154,7 @@ describe('ledger KPI tiles', () => {
     renderKpi(TresorerieKpi, 'kpi-tresorerie')
     await waitFor(() => expect(value().textContent).toMatch(eur('^-120,00 €$')))
     expect(value()).toHaveClass('text-destructive')
-    expect(screen.getByText('Comptes 512 en comptabilité')).toBeInTheDocument()
+    expect(screen.getByText('Comptes 512 et 517 en comptabilité')).toBeInTheDocument()
   })
 
   it('shows VAT to pay, a VAT credit as a positive amount, or no VAT', async () => {

@@ -82,7 +82,7 @@ export function ProduitsChargesChart({ widget }: WidgetProps) {
   )
 }
 
-const treasuryConfig = { balance: { label: 'Solde 512', color: 'var(--chart-treasury)' } } satisfies ChartConfig
+const treasuryConfig = { balance: { label: 'Trésorerie', color: 'var(--chart-treasury)' } } satisfies ChartConfig
 
 export function TresorerieChart({ widget }: WidgetProps) {
   const { state, retry } = useWidgetSource('treasury')
@@ -96,10 +96,10 @@ export function TresorerieChart({ widget }: WidgetProps) {
   return (
     <WidgetFrame
       title={widget.title}
-      description={data?.fiscalYear ? `Solde des comptes 512 en fin de mois, exercice ${data.fiscalYear.year}` : undefined}
+      description={data?.fiscalYear ? `Solde des comptes 512 et 517 en fin de mois, exercice ${data.fiscalYear.year}` : undefined}
       help={
         <HelpTip term="Trésorerie dans le temps" docsHref={docsUrl('bankReconciliation')}>
-          Solde en comptabilité des comptes bancaires (512) à la fin de chaque mois, à-nouveaux compris. Il suit
+          Solde en comptabilité des comptes bancaires (512) et des organismes de paiement comme Stripe (517) à la fin de chaque mois, à-nouveaux compris. Il suit
           votre banque une fois les transactions rapprochées.
         </HelpTip>
       }
@@ -134,7 +134,7 @@ export function TresorerieChart({ widget }: WidgetProps) {
             <XAxis dataKey="month" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} />
             <YAxis tickLine={false} axisLine={false} tickMargin={8} width={56} tickFormatter={(v) => compactEuros(Number(v))} />
             <ChartTooltip
-              content={<ChartTooltipContent formatter={(value) => <TooltipRow label="Solde 512" value={Number(value)} />} />}
+              content={<ChartTooltipContent formatter={(value) => <TooltipRow label="Trésorerie" value={Number(value)} />} />}
             />
             <Line dataKey="balance" type="linear" stroke="var(--color-balance)" strokeWidth={2} dot={{ r: 2 }} />
           </LineChart>

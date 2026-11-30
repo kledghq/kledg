@@ -19,14 +19,14 @@ source partagent cette requête. Les montants sont en centimes.
 |---|---|---|
 | Démarrer | `onboarding` | Guide de démarrage (`lib/onboarding`) ; disparaît une fois terminé ou masqué |
 | Chiffre d'affaires, Produits, Charges, Résultat | `ledger` | Soldes des comptes 70, 7 et 6 de l'exercice, hors écritures de clôture : les mêmes totaux que le compte de résultat (`loadStatementAccounts`) ; comparaison avec l'exercice précédent sur la même durée |
-| Trésorerie | `ledger` | Solde des comptes 512, et soldes déclarés par les banques (comptes remplacés par une connexion directe exclus) |
+| Trésorerie | `ledger` | Solde des comptes 512 et 517 (Stripe en 517100 ; pas 467, une créance), et soldes déclarés par les banques (comptes remplacés par une connexion directe exclus) |
 | TVA | `ledger` | Estimation d'après les comptes 445 (crédit moins débit : à payer, ou crédit) |
 | Marge commerciale | `ledger` | 707 et 7097 moins 607, 6087, 6097 et 6037 (formulaire 2052, lignes FC, FS, FT) ; sans objet sans marchandises |
 | Excédent brut d'exploitation, Capacité d'autofinancement, Besoin en fonds de roulement, Délais de paiement | `indicators` | Les chiffres de la page SIG et ratios (`lib/reports/financial-indicators`, [indicateurs financiers](indicateurs-financiers.md)) : EBE et résultat d'exploitation, CAF et résultat de l'exercice, BFR et trésorerie nette, délais clients et fournisseurs en jours, TVA comprise ; lien vers la page |
 | Créances clients, Dettes fournisseurs | `ledger` | Soldes des comptes 411 et 401 |
 | Répartition des charges | `ledger` | Postes 60 à 65, puis le reste de la classe 6 |
 | Produits et charges par mois | `monthly` | Agrégat SQL par mois des écritures validées, hors clôture (`monthlyClassTotals`, `lib/reports/dashboard.ts`) ; le même agrégat, chiffre d'affaires (comptes 70) en plus, répond à l'outil MCP `get_monthly_pnl` |
-| Trésorerie dans le temps | `treasury` | Solde 512 en fin de mois, à-nouveaux compris (`lib/dashboard/ledger-cash.ts`) |
+| Trésorerie dans le temps | `treasury` | Solde 512 et 517 en fin de mois, à-nouveaux compris (`lib/dashboard/ledger-cash.ts`) |
 | À rapprocher, Opérations à rapprocher | `reconciliation` | Transactions bancaires sans écriture (même compte que l'indicateur de l'en-tête) et les cinq plus récentes |
 | Brouillons à valider | `drafts` | Écritures en brouillon de l'exercice |
 | Dernières écritures | `recent-entries` | Les cinq écritures les plus récentes de l'exercice |

@@ -9,7 +9,7 @@ Aucune règle financière n'est réécrite : chaque flux vient d'un service qu'u
 ## Solde de départ
 
 - **Banques** : la somme des soldes déclarés par les banques pour les comptes en euros (comptes remplacés par une connexion directe exclus), comme la source `bank-accounts` du tableau de bord. Les comptes dans une autre devise sont comptés à part et laissés de côté.
-- **Comptabilité**, sans compte bancaire en euros : le solde des comptes 512 à la fin du mois en cours de l'exercice qui contient aujourd'hui (`lib/dashboard/ledger-cash.ts`, écritures validées, à-nouveaux compris).
+- **Comptabilité**, sans compte bancaire en euros : le solde des comptes 512 (banques) et 517 (Stripe et autres organismes financiers ; pas 467, une créance) à la fin du mois en cours de l'exercice qui contient aujourd'hui (`lib/dashboard/ledger-cash.ts`, écritures validées, à-nouveaux compris).
 - Sinon zéro, et la page le dit.
 
 La projection commence demain : le solde du jour contient déjà les opérations du jour. Elle se termine le même jour du mois, 3, 6 ou 12 mois plus tard (le dernier jour d'un mois plus court).
@@ -80,7 +80,7 @@ MCP : `get_cash_forecast` (lecture), l'export par `export_report` (rapport `cash
 - Une échéance fiscale passée de plus d'un an, ou sans montant connu, n'est pas comptée.
 - Les revenus récurrents des clients ne sont pas détectés : le budget ou le rythme récent les représentent.
 - Pas de vue groupe : la prévision est celle d'une société, et les alertes de l'espace groupe (`get-group-alerts.service.ts`) ne contiennent pas le seuil de trésorerie.
-- Le fichier CSV garde le vocabulaire expert (comptes 512, encaissements, décaissements) en mode simple.
+- Le fichier CSV garde le vocabulaire expert (comptes 512 et 517, encaissements, décaissements) en mode simple.
 
 ## Tests
 

@@ -45,7 +45,7 @@ export interface KeyFigures {
   ebeCents: number
   /** Résultat de l'exercice. */
   resultatCents: number
-  /** Balance of the bank accounts (512) at the end of the period. */
+  /** Balance of the cash accounts (512, 517) at the end of the period. */
   tresorerieCents: number
   /** Capitaux propres, result of the year included (bilan, total DL). */
   capitauxPropresCents: number

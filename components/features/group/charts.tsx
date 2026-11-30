@@ -26,7 +26,7 @@ const monthLabel = (month: string) => formatDisplayDate(`${month}-01`, 'month')
 
 const treasuryConfig = { total: { label: 'Trésorerie', color: 'var(--chart-treasury)' } } satisfies ChartConfig
 
-/** Cash (512) at the end of each month, in cents. */
+/** Cash (512 and 517) at the end of each month, in cents. */
 export function TreasuryLineChart({ points, label = 'Trésorerie' }: { points: ReadonlyArray<{ month: string; cents: number }>; label?: string }) {
   const data = points.map((p) => ({ month: monthLabel(p.month), total: p.cents / 100 }))
   return (

@@ -82,12 +82,12 @@ export type CashForecastQuery = z.infer<typeof CashForecastQuerySchema>
 export interface CashForecastOpening {
   /** The balance the projection starts from, in cents. */
   cents: number
-  /** bank: balances the banks report (euro accounts); ledger: the 512 accounts in the books; none: neither. */
+  /** bank: balances the banks report (euro accounts); ledger: the cash accounts (512, 517) in the books; none: neither. */
   source: 'bank' | 'ledger' | 'none'
   /** Euro bank accounts read, and accounts in another currency left out. */
   bankAccounts: number
   otherCurrencies: number
-  /** Balance of the 512 accounts at the end of the current month in the books, null without a fiscal year. */
+  /** Balance of the cash accounts (512, 517) at the end of the current month in the books, null without a fiscal year. */
   ledgerCents: number | null
 }
 
@@ -157,7 +157,7 @@ async function loadOpening(companyId: string, fy: FiscalYear | null, today: stri
   }
 }
 
-/** Balance of the 512 accounts at the end of the month of `today` (or of the fiscal year's last month once it is over). */
+/** Balance of the cash accounts (512, 517) at the end of the month of `today` (or of the fiscal year's last month once it is over). */
 async function ledgerCashToday(companyId: string, fy: FiscalYear, today: string): Promise<number> {
   const first = day(fy.startDate)
   const last = today < day(fy.endDate) ? today : day(fy.endDate)

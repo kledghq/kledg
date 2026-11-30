@@ -76,7 +76,7 @@ Data-driven, one per shape (`lib/mcp/views/html`):
 | Template | Data | Tools |
 | --- | --- | --- |
 | `statement` | sections, rows (line, subtotal, group, depth, account code), section totals, totals, 1 to 6 amount columns | `get_balance_sheet` (N and N-1), `get_income_statement` (N and N-1, intermediate results), `get_trial_balance` (debit, credit, balance, by PCG class) |
-| `chart` | `line` / `area` series over months or days with an optional threshold line; `sankey` nodes in columns and links | `get_group_treasury` (512 cash by month), `get_tiers_flows` (customers, company, suppliers), `get_group_view` (money between the companies of the group) |
+| `chart` | `line` / `area` series over months or days with an optional threshold line; `sankey` nodes in columns and links | `get_group_treasury` (512 and 517 cash by month), `get_tiers_flows` (customers, company, suppliers), `get_group_view` (money between the companies of the group) |
 | `actions` | columns, items with cells, entry lines, buttons; optional bulk action and refresh | `list_entries` (drafts: validate, delete), `list_bank_transactions` (reconcile with the unique match, else propose an entry or mark reconciled without entry), `list_missing_receipts` |
 | `document` | parties, facts, tables, totals, status | `get_invoice`, `get_expense_report` |
 | `organigram` | nodes by level, holders, officers, holdings with percentages | `get_group_structure` |

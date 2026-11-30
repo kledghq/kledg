@@ -1,7 +1,7 @@
 /**
  * Évolution of the group space (docs/vue-groupe.md): month by month over the
  * holding's fiscal year, the produits (class 7), charges (class 6), result
- * and cash (512 at the end of the month) of every company read, and their
+ * and cash (512 and 517 at the end of the month) of every company read, and their
  * sum. Same sources as each company's dashboard (lib/reports/dashboard.ts
  * monthlyClassTotals, lib/dashboard/ledger-cash.ts): validated entries,
  * closing entries excluded, cents.
@@ -24,7 +24,7 @@ export interface MonthFigures {
   produitsCents: number
   chargesCents: number
   resultatCents: number
-  /** Balance of the 512 accounts at the end of the month; null without a fiscal year on the period. */
+  /** Balance of the cash accounts (512, 517) at the end of the month; null without a fiscal year on the period. */
   tresorerieCents: number | null
 }
 

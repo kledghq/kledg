@@ -27,7 +27,7 @@ function cashForecastCsv(view: CashForecastView, company: string): string {
   const rows: Row[] = [
     [`Prévision de trésorerie ${company} du ${formatIsoDateFr(projection.start)} au ${formatIsoDateFr(projection.end)}, établie le ${formatIsoDateFr(view.today)}`],
     ['Projection à partir des données connues, sans garantie : les montants réels peuvent différer.'],
-    [`Solde de départ : ${amount(projection.openingCents)} (${view.opening.source === 'bank' ? 'soldes déclarés par les banques' : view.opening.source === 'ledger' ? 'comptes 512' : 'aucun solde connu'})`],
+    [`Solde de départ : ${amount(projection.openingCents)} (${view.opening.source === 'bank' ? 'soldes déclarés par les banques' : view.opening.source === 'ledger' ? 'comptes 512 et 517' : 'aucun solde connu'})`],
     [`Seuil d’alerte : ${projection.thresholdCents === null ? 'aucun' : amount(projection.thresholdCents)}`],
     [],
     [

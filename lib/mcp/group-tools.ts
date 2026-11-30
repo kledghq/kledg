@@ -123,7 +123,7 @@ export function registerGroupTools(
       title: "Vue groupe",
       description: describeTool({
         summary:
-          "Combined (aggregated, 100 %) key figures of a holding and its subsidiaries for a fiscal year: revenue (accounts 70), EBITDA (EBE), net result, cash (512), equity, financial debt and balance sheet total per company and summed; the intragroup flows found in the books (management fees, invoices between group companies by SIREN, current accounts 451/455, loans, dividends 761) and the figures after eliminating them, with the gaps when both sides disagree. An indicative combined view, not consolidated accounts (no minority interests, investments not eliminated against equity). Subsidiaries the connection cannot read are counted, not read.",
+          "Combined (aggregated, 100 %) key figures of a holding and its subsidiaries for a fiscal year: revenue (accounts 70), EBITDA (EBE), net result, cash (512 and 517), equity, financial debt and balance sheet total per company and summed; the intragroup flows found in the books (management fees, invoices between group companies by SIREN, current accounts 451/455, loans, dividends 761) and the figures after eliminating them, with the gaps when both sides disagree. An indicative combined view, not consolidated accounts (no minority interests, investments not eliminated against equity). Subsidiaries the connection cannot read are counted, not read.",
         access: "read",
         permission: { reports: ["read"] },
         amounts: "euros",
@@ -359,7 +359,7 @@ export function registerGroupTools(
       title: "Évolution du groupe",
       description: describeTool({
         summary:
-          "Month by month over the holding's fiscal year: income (class 7), expenses (class 6), result and cash (512 at month end) of every company of the group the connection can read, and their sum (an aggregate, intragroup flows included).",
+          "Month by month over the holding's fiscal year: income (class 7), expenses (class 6), result and cash (512 and 517 at month end) of every company of the group the connection can read, and their sum (an aggregate, intragroup flows included).",
         access: "read",
         permission: { reports: ["read"] },
         amounts: "euros",
@@ -400,7 +400,7 @@ export function registerGroupTools(
       title: "Trésorerie du groupe",
       description: describeTool({
         summary:
-          "Treasury of a holding's group: the bank accounts of every company the connection can read (masked IBAN, balance last reported by the bank, currency), totals by currency, the books' cash (512) per month, and the current accounts and loans between companies of the group (451, 455, 267, 168) with the gap when both sides disagree.",
+          "Treasury of a holding's group: the bank accounts of every company the connection can read (masked IBAN, balance last reported by the bank, currency), totals by currency, the books' cash (512 and 517) per month, and the current accounts and loans between companies of the group (451, 455, 267, 168) with the gap when both sides disagree.",
         access: "read",
         permission: { reports: ["read"] },
         amounts: "euros",

@@ -11,6 +11,7 @@
 
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { isCashAccount } from '@/lib/dashboard/cash-accounts'
 import { ledgerCashByMonth, type CashPoint } from '@/lib/dashboard/ledger-cash'
 import { IS_CLOSING } from '@/lib/reports/ledger/aggregate'
 import { computeBalanceIndicators } from '@/lib/reports/financial-indicators/balance-indicators'
@@ -40,9 +41,6 @@ export async function matchFiscalYear(companyId: string, start: Date, end: Date)
   return pickFiscalYear(years, start, end)
 }
 
-const sumOf = (accounts: readonly AccountTotals[], prefix: string) =>
-  accounts.filter((a) => a.code.startsWith(prefix)).reduce((sum, a) => sum + a.debitCents - a.creditCents, 0)
-
 /**
  * The key figures of the year from its account totals, through the same
  * rules as the financial indicators (SIG, balance sheet lines) and the
@@ -56,7 +54,7 @@ export function figuresOf(companyId: string, fiscalYearId: string, accounts: Acc
     chiffreAffairesCents: sig.chiffreAffairesCents,
     ebeCents: sig.ebeCents,
     resultatCents: sig.resultatExerciceCents,
-    tresorerieCents: sumOf(accounts, '512'),
+    tresorerieCents: accounts.filter((a) => isCashAccount(a.code)).reduce((sum, a) => sum + a.debitCents - a.creditCents, 0),
     capitauxPropresCents: bilan.capitauxPropresCents,
     endettementCents: bilan.dettesFinancieresCents,
     totalBilanCents: toCents(sheet.actifTotal) ?? 0,
@@ -67,7 +65,7 @@ export interface MemberBooks {
   fiscalYear: MemberFiscalYear
   accounts: AccountTotals[]
   figures: KeyFigures
-  /** Balance of the 512 accounts at the end of each month of the window. */
+  /** Balance of the cash accounts (512, 517) at the end of each month of the window. */
   treasury: CashPoint[]
 }
 

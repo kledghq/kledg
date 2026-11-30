@@ -99,7 +99,7 @@ function openingHint(view: CashForecastView, mode: ForecastMode): string {
     const accounts = `${opening.bankAccounts} compte${opening.bankAccounts > 1 ? 's' : ''}`
     return mode === 'simple' ? `D’après vos banques (${accounts})` : `Soldes déclarés par les banques, ${accounts} en euros`
   }
-  if (opening.source === 'ledger') return mode === 'simple' ? 'D’après vos comptes saisis dans Kledg' : 'Solde des comptes 512 en comptabilité'
+  if (opening.source === 'ledger') return mode === 'simple' ? 'D’après vos comptes saisis dans Kledg' : 'Solde des comptes 512 et 517 en comptabilité'
   return mode === 'simple' ? 'Aucun compte bancaire connecté' : 'Aucun compte bancaire ni écriture de banque : départ à zéro'
 }
 
