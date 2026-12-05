@@ -166,7 +166,10 @@ async function createCompanyRows(input: CreateCompanyData, creator?: CompanyCrea
               isMain: true,
             },
           })
-        } else if (address) {
+        }
+        // The headquarters address is the main establishment's address
+        // (manage-establishments.service.ts keeps them in sync afterwards).
+        if (address) {
           await tx.company.update({ where: { id: created.id }, data: { headquartersAddressId: address.id } })
         }
       }

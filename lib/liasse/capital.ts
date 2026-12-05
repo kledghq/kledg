@@ -101,7 +101,7 @@ const INDIVIDUAL = 'EI'
 
 /** Identification frame shared by the F and G forms. */
 function identification(company: CompanyIdentity, identifier: 'siren' | 'siret'): LiasseCell[] {
-  const where = "Renseignez l'adresse du siège dans Société, Informations."
+  const where = "Renseignez l'adresse de l'établissement principal (le siège) dans Société, Informations, Établissements."
   return [
     cell(null, 'Exercice clos le', text(frDay(company.endDate)), 'record'),
     identifier === 'siren'

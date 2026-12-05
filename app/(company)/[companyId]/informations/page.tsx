@@ -162,6 +162,8 @@ export default function CompanyInformationsPage() {
             name: companyData.name || '',
             slug: companyData.slug || '',
             siren: companyData.siren || '',
+            vatNumber: companyData.vatNumber || '',
+            taxOffice: companyData.taxOffice || '',
             phone: companyData.phone || '',
             email: companyData.email || '',
             logo: companyData.logo || '',
@@ -268,9 +270,10 @@ export default function CompanyInformationsPage() {
 
       if (response.ok) {
         toast.success('Informations enregistrées')
-        // The saved values become the new reference: the form is no longer dirty.
-        reset(data)
         const updated = await response.json().catch(() => null)
+        // The saved values become the new reference: the form is no longer dirty.
+        // The VAT number comes back in its canonical form (uppercase, no spaces).
+        reset({ ...data, vatNumber: updated?.vatNumber ?? '' })
         const newSlug: string | undefined = updated?.slug ?? data.slug
         // The company switcher keeps its own list (name, logo): reload it after every save.
         window.dispatchEvent(new Event('companies:refresh'))
@@ -539,6 +542,49 @@ export default function CompanyInformationsPage() {
                 Le SIREN (9 chiffres) identifie la société. Les établissements (SIRET) sont gérés séparément.
               </p>
             </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="vatNumber">N° de TVA intracommunautaire</Label>
+                <Input
+                  id="vatNumber"
+                  {...register('vatNumber')}
+                  placeholder="ex. FR40303265045"
+                  maxLength={20}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="font-mono"
+                />
+                {errors.vatNumber && (
+                  <p className="text-sm text-destructive">{errors.vatNumber.message}</p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Repris sur les factures. Un numéro français se compose de FR, d&apos;une clé de 2 caractères et du SIREN.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="taxOffice">Service des impôts des entreprises (SIE)</Label>
+                <Input
+                  id="taxOffice"
+                  {...register('taxOffice')}
+                  placeholder="ex. SIE de Paris 9e"
+                  maxLength={200}
+                  autoComplete="off"
+                />
+                {errors.taxOffice && (
+                  <p className="text-sm text-destructive">{errors.taxOffice.message}</p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Le service dont dépend la société, indiqué dans son espace professionnel sur impots.gouv.fr.
+                </p>
+              </div>
+            </div>
+
+            <p className="text-sm text-muted-foreground">
+              L&apos;adresse du siège social est celle de l&apos;établissement principal&nbsp;: saisissez-la plus bas, dans
+              Établissements.
+            </p>
 
             <div className="space-y-2">
               <Label htmlFor="logo">Logo</Label>

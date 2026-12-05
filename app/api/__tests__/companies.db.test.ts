@@ -3,9 +3,11 @@
  * through the real route handlers with only the session mocked:
  * - company profile: validation (SIREN, legal form, dates, colors) with
  *   French 400s, SIREN and slug conflicts (409), calendar-day dates, share
- *   capital in cents;
+ *   capital in cents, VAT number checked against the SIREN, tax office;
  * - establishments: one main establishment, headquarters address in sync,
- *   SIRET conflicts, soft delete handing over the main role, scoping;
+ *   SIRET conflicts, soft delete handing over the main role and the
+ *   headquarters address, scoping;
+ * - company creation: the head office address linked to the company;
  * - shareholders: 100 % cap, persons and shareholder companies of the
  *   company only, scoping;
  * - tax regimes: closing the open regime the day before, scoping;
@@ -174,6 +176,29 @@ describe.skipIf(!available)('company settings routes', () => {
       expect(await errorOf(slug)).toMatch(/identifiant est déjà utilisé/)
     })
 
+    it('stores the VAT number in its canonical form and the tax office (issue #205)', async () => {
+      // 732829320 has a valid key; its French VAT number is FR44732829320.
+      const response = await patch({ siren: '732829320', vatNumber: ' fr 44 732 829 320 ', taxOffice: ' SIE de Paris 9e ' })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({ vatNumber: 'FR44732829320', taxOffice: 'SIE de Paris 9e' })
+
+      const cleared = await patch({ vatNumber: '', taxOffice: '' })
+      expect(cleared.status).toBe(200)
+      expect(await prisma.company.findUniqueOrThrow({ where: { id: A() } })).toMatchObject({ vatNumber: null, taxOffice: null })
+    })
+
+    it.each([
+      ['FR40303265045', /se terminer par le SIREN de la société/],
+      ['FR45732829320', /mal formé/],
+      ['TVA', /mal formé/],
+    ])('refuses the VAT number %s with a French 400', async (vatNumber, message) => {
+      await prisma.company.update({ where: { id: A() }, data: { siren: '732829320' } })
+      const response = await patch({ vatNumber })
+      expect(response.status).toBe(400)
+      expect(await errorOf(response)).toMatch(message)
+      expect((await prisma.company.findUniqueOrThrow({ where: { id: A() } })).vatNumber).toBeNull()
+    })
+
     it('keeps an unchanged slug and refuses a malformed one', async () => {
       expect((await patch({ slug: 'atelier-alpha' })).status).toBe(200)
       expect((await patch({ slug: 'Pas Valide' })).status).toBe(400)
@@ -241,6 +266,17 @@ describe.skipIf(!available)('company settings routes', () => {
       expect((await update(created.id, { siret: '999' })).status).toBe(400)
     })
 
+    it('hands the headquarters address over with the main role on delete', async () => {
+      const other = await prisma.address.create({ data: { companyId: A(), street: '8 quai du Port', postalCode: '13002', city: 'Marseille' } })
+      const first = (await (await create({ siret: '11111111100011', addressId: ids.address })).json()) as { id: string }
+      await create({ siret: '11111111100029', addressId: other.id })
+      const removed = await call('companyAdmin', 'establishment', 'DELETE', `/api/companies/${A()}/establishments/${first.id}`, {
+        params: { id: A(), establishmentId: first.id },
+      })
+      expect(removed.status).toBe(200)
+      expect((await prisma.company.findUniqueOrThrow({ where: { id: A() } })).headquartersAddressId).toBe(other.id)
+    })
+
     it("answers 404 for another company's establishment", async () => {
       const other = await prisma.establishment.create({ data: { companyId: ids.bCompany, siret: '22222222200011', siren: '222222222' } })
       expect((await update(other.id, { name: 'x' })).status).toBe(404)
@@ -256,6 +292,29 @@ describe.skipIf(!available)('company settings routes', () => {
       expect(response.status).toBe(200)
       expect(await response.json()).toEqual([])
       expect(await prisma.establishment.count({ where: { companyId: A() } })).toBe(0)
+    })
+  })
+
+  describe('company creation', () => {
+    it('links the head office address to the company and to its main establishment (issue #205)', async () => {
+      const { createCompany } = await import('@/lib/companies/create-company.service')
+      const { CreateCompanySchema } = await import('@/lib/companies/company-wizard')
+      const created = await createCompany(
+        CreateCompanySchema.parse({
+          name: 'Nouvelle société',
+          siren: '732829320',
+          headOffice: { siret: '73282932000074', street: '12 rue des Papetiers', postalCode: '75011', city: 'Paris' },
+          firstFiscalYear: { startDate: '2026-01-01', endDate: '2026-12-31', isFirst: false },
+          vatRegime: 'normal',
+          corporateTaxRegime: 'normal',
+        }),
+      )
+      const company = await prisma.company.findUniqueOrThrow({
+        where: { id: created.id },
+        select: { headquartersAddressId: true, headquartersAddress: { select: { street: true, city: true } }, establishments: { select: { isMain: true, addressId: true } } },
+      })
+      expect(company.headquartersAddress).toEqual({ street: '12 rue des Papetiers', city: 'Paris' })
+      expect(company.establishments).toEqual([{ isMain: true, addressId: company.headquartersAddressId }])
     })
   })
 

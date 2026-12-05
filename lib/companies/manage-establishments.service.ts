@@ -234,7 +234,9 @@ export async function updateEstablishment(companyId: string, establishmentId: st
 
 /**
  * Deactivates an establishment of the company (soft delete: tax regimes may
- * reference it). A main establishment hands the role to another active one.
+ * reference it). A main establishment hands the role to the oldest other
+ * active one, and the headquarters address follows when that one has an
+ * address.
  */
 export async function deactivateEstablishment(companyId: string, establishmentId: string) {
   return prisma.$transaction(async (tx) => {
@@ -247,9 +249,13 @@ export async function deactivateEstablishment(companyId: string, establishmentId
     if (establishment.isMain) {
       const next = await tx.establishment.findFirst({
         where: { companyId, id: { not: establishment.id }, isActive: true },
-        select: { id: true },
+        select: { id: true, addressId: true },
+        orderBy: { createdAt: 'asc' },
       })
-      if (next) await tx.establishment.update({ where: { id: next.id }, data: { isMain: true } })
+      if (next) {
+        await tx.establishment.update({ where: { id: next.id }, data: { isMain: true } })
+        if (next.addressId) await syncHeadquartersAddress(tx, companyId, next.addressId)
+      }
     }
 
     return tx.establishment.update({ where: { id: establishment.id }, data: { isActive: false } })
