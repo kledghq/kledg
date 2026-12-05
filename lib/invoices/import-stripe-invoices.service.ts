@@ -29,7 +29,7 @@ import { writeAuditLog } from '@/lib/audit'
 import { dayToDate } from '@/lib/accounting/entry-date'
 import { openCredentials, requireEncryptionKey } from '@/lib/banking/credentials'
 import { limitBankCalls } from '@/lib/banking/guard'
-import { StripeClient, stripeIdOf, type StripeInvoice } from '@/lib/banking/providers/stripe/client'
+import { StripeClient, stripeIdOf, type StripeInvoice, type StripeTaxRate } from '@/lib/banking/providers/stripe/client'
 import { getPaymentTerms } from '@/lib/companies/payment-terms.service'
 import { logger } from '@/lib/logger'
 import { createTiers, termsOfTiers } from '@/lib/tiers/manage-tiers.service'
@@ -38,7 +38,7 @@ import { identityOf } from './import-qonto-invoices.service'
 import { defaultLineNature } from './line-nature'
 import type { MappedInvoice } from './qonto-mapping'
 import { defaultDueDate } from './status'
-import { mapStripeInvoice, stripeCustomerOf, type StripeCustomerSnapshot } from './stripe-mapping'
+import { mapStripeInvoice, stripeCustomerOf, taxRateIdsOf, type StripeCustomerSnapshot } from './stripe-mapping'
 import { bookStripeInvoicePayments, type StripePaymentsResult } from './stripe-payments.service'
 
 /** Body of POST /api/invoices/import-stripe. */
@@ -211,10 +211,15 @@ export async function importStripeInvoices(companyId: string, input: { since?: s
   const counters: Counters = { tiers: { created: 0, updated: 0 }, invoices: { created: 0, updated: 0, unchanged: 0 }, ignored: 0, refused: [] }
 
   const invoices = await stripe.listInvoices(input.since ? dayToDate(input.since) : undefined)
+  // Tax rates are few and shared by many invoices: each is read once per import.
+  const taxRates = new Map<string, StripeTaxRate>()
   // Oldest first: a customer's tiers takes the name of its latest invoice.
   for (const invoice of [...invoices].reverse()) {
     const lines = invoice.lines?.has_more ? await stripe.listInvoiceLines(invoice.id) : (invoice.lines?.data ?? [])
-    const mapped = mapStripeInvoice(invoice, lines)
+    if (invoice.status !== 'draft' && invoice.status !== 'void') {
+      for (const id of taxRateIdsOf(lines)) if (!taxRates.has(id)) taxRates.set(id, await stripe.getTaxRate(id))
+    }
+    const mapped = mapStripeInvoice(invoice, lines, taxRates)
     if (mapped.kind === 'ignored') {
       counters.ignored += 1
       continue

@@ -15,16 +15,27 @@
  * - One Kledg line per Stripe line. Its base excluding tax is the taxable
  *   amount of its tax (discounts already deducted) or, without tax, its
  *   amount less its discounts. Its VAT is the line's tax as Stripe computed
- *   it; the rate is the French rate (amounts.ts) that gives back that tax on
- *   that base within one cent. A line taxed at another rate (a foreign VAT
- *   of Stripe Tax, #190), with several taxes, or negative (a proration
- *   credit) refuses the invoice.
+ *   it, at the rate Stripe names (tax_rate_details.tax_rate, read with
+ *   GET /v1/tax_rates/:id), never inferred from the amounts: 20 % is also
+ *   the standard rate of Austria and Bulgaria (European Commission, VAT
+ *   rates table), so only the rate's country tells French VAT (#190).
+ * - French VAT: a "vat" rate of a country of the French VAT territory
+ *   (mainland France and Corsica, Monaco, Guadeloupe, Martinique, Réunion:
+ *   BOI-TVA-CHAMP-20-10), at a French rate (amounts.ts), whose tax on the
+ *   base is the line's tax within one cent. A rate created by hand in Stripe
+ *   without a country counts as French only for a customer in that
+ *   territory or with no address. A tax of zero (reverse charge, exempt
+ *   customer, not collecting) is a line at 0 %, whatever its country.
+ * - Refused, with the reason: another country's VAT (an EU distance sale
+ *   taxable abroad, declared through the OSS one-stop shop, CGI art. 258 A
+ *   and 298 sexdecies G, not handled yet), another tax type (sales tax...),
+ *   several taxes on a line, a negative line (a proration credit).
  * - The lines' bases and taxes must add up to the invoice total, to the cent.
  */
 
 import { FRENCH_VAT_RATES_BP, parseQuantity, totalsOfBreakdown, vatOnBaseCents, withinCents, type VatBreakdownRow } from './amounts'
 import type { MappedInvoice, MappedLine, MapResult } from './qonto-mapping'
-import type { StripeInvoice, StripeInvoiceLine } from '@/lib/banking/providers/stripe/client'
+import type { StripeInvoice, StripeInvoiceLine, StripeTaxRate } from '@/lib/banking/providers/stripe/client'
 import { stripeIdOf } from '@/lib/banking/providers/stripe/client'
 import { fitsAmountColumn } from '@/lib/utils/money'
 import { parisIsoDay } from '@/lib/utils/date'
@@ -36,16 +47,46 @@ const refuse = (reason: string): MapResult => ({ kind: 'refused', reason })
 
 const dayOf = (seconds: number) => parisIsoDay(new Date(seconds * 1000))
 
+/** Countries (ISO 3166-1) of the French VAT territory: France with Corsica, Monaco, and the overseas departments where VAT applies (BOI-TVA-CHAMP-20-10). */
+export const FRENCH_VAT_COUNTRIES: ReadonlySet<string> = new Set(['FR', 'MC', 'GP', 'MQ', 'RE'])
+
+/** The tax rates an invoice's lines name, by id (read once per import). */
+export type StripeTaxRates = ReadonlyMap<string, StripeTaxRate>
+
+/** Id of the tax rate a line tax names, or the expanded rate itself. */
+export function taxRateRefOf(tax: { tax_rate_details?: { tax_rate?: string | StripeTaxRate | null } | null }): string | StripeTaxRate | null {
+  return tax.tax_rate_details?.tax_rate ?? null
+}
+
+const percent = (bp: number) => `${(bp / 100).toLocaleString('fr-FR')}\u00a0%`
+
 /**
- * The French VAT rate (basis points) whose tax on `baseCents` is exactly
- * `taxCents`, else within one cent (Stripe rounds per line or per invoice);
- * null when none is.
+ * The French VAT rate (basis points) of a line tax of `taxCents` on
+ * `baseCents`, or why it is not French VAT. `customerCountry` decides for a
+ * rate created by hand without a country.
  */
-export function frenchRateOf(baseCents: number, taxCents: number): number | null {
-  if (taxCents === 0) return 0
-  if (baseCents <= 0) return null
-  const rates = FRENCH_VAT_RATES_BP.filter((rate) => rate > 0)
-  return rates.find((rate) => vatOnBaseCents(baseCents, rate) === taxCents) ?? rates.find((rate) => withinCents(vatOnBaseCents(baseCents, rate), taxCents, 1)) ?? null
+export function frenchVatRateOf(
+  baseCents: number,
+  taxCents: number,
+  rate: StripeTaxRate | null,
+  customerCountry: string | null,
+): { rateBp: number } | { refused: string } {
+  if (taxCents === 0) return { rateBp: 0 }
+  if (!rate) return { refused: 'taxe sans taux Stripe' }
+  const rateBp = Math.round(rate.percentage * 100)
+  const country = rate.country?.toUpperCase() ?? null
+  if (rate.tax_type && rate.tax_type !== 'vat') return { refused: `taxe autre que la TVA (${rate.tax_type})` }
+  if (country && !FRENCH_VAT_COUNTRIES.has(country)) {
+    return { refused: `TVA de ${country} à ${percent(rateBp)}\u00a0: vente taxable dans un autre pays (guichet unique OSS), à saisir dans Kledg` }
+  }
+  if (!country && customerCountry && !FRENCH_VAT_COUNTRIES.has(customerCountry)) {
+    return { refused: `taux Stripe sans pays pour un client situé en ${customerCountry}\u00a0: TVA française ou étrangère, à vérifier` }
+  }
+  if (!(FRENCH_VAT_RATES_BP as readonly number[]).includes(rateBp) || rateBp === 0) return { refused: `taux de TVA de ${percent(rateBp)} inconnu en France` }
+  if (baseCents <= 0 || !withinCents(vatOnBaseCents(baseCents, rateBp), taxCents, 1)) {
+    return { refused: `taxe de ${taxCents / 100} € sur ${baseCents / 100} € qui ne correspond pas au taux de ${percent(rateBp)}` }
+  }
+  return { rateBp }
 }
 
 /** Stripe's quantity_decimal ("2.000000000000") without its trailing zeros. */
@@ -60,7 +101,7 @@ function quantityAndPrice(line: StripeInvoiceLine, baseCents: number): { quantit
 
 type LineResult = { kind: 'ok'; line: MappedLine; vatCents: number } | { kind: 'refused'; reason: string }
 
-function mapLine(line: StripeInvoiceLine, index: number): LineResult {
+function mapLine(line: StripeInvoiceLine, index: number, taxRates: StripeTaxRates, customerCountry: string | null): LineResult {
   const position = `ligne ${index + 1}`
   if (line.currency.toLowerCase() !== 'eur') return { kind: 'refused', reason: `${position}\u00a0: devise autre que l’euro` }
   const taxes = line.taxes ?? []
@@ -70,8 +111,11 @@ function mapLine(line: StripeInvoiceLine, index: number): LineResult {
   const baseCents = tax?.taxable_amount ?? line.amount - discounts
   const vatCents = tax?.amount ?? 0
   if (baseCents < 0) return { kind: 'refused', reason: `${position}\u00a0: montant négatif (avoir ou prorata) non repris` }
-  const vatRateBp = frenchRateOf(baseCents, vatCents)
-  if (vatRateBp === null) return { kind: 'refused', reason: `${position}\u00a0: taux de TVA non reconnu (taxe de ${vatCents / 100} € sur ${baseCents / 100} €)` }
+  const ref = tax ? taxRateRefOf(tax) : null
+  const rate = typeof ref === 'string' ? (taxRates.get(ref) ?? null) : ref
+  const vat = frenchVatRateOf(baseCents, vatCents, rate, customerCountry)
+  if ('refused' in vat) return { kind: 'refused', reason: `${position}\u00a0: ${vat.refused}` }
+  const vatRateBp = vat.rateBp
   const label = (line.description ?? '').trim() || `Ligne ${index + 1}`
   return {
     kind: 'ok',
@@ -96,9 +140,9 @@ function accept(invoice: MappedInvoice): MapResult {
 /**
  * A Stripe invoice as a Kledg sales invoice. `lines` are all the lines of
  * the invoice (its embedded list completed by client.listInvoiceLines when
- * Stripe truncated it).
+ * Stripe truncated it); `taxRates` the tax rates they name (taxRateIdsOf).
  */
-export function mapStripeInvoice(invoice: StripeInvoice, lines: readonly StripeInvoiceLine[]): MapResult {
+export function mapStripeInvoice(invoice: StripeInvoice, lines: readonly StripeInvoiceLine[], taxRates: StripeTaxRates = new Map()): MapResult {
   if (!invoice.status || IGNORED_STATUSES.has(invoice.status)) return { kind: 'ignored' }
   const number = invoice.number?.trim()
   if (!number) return refuse('numéro de facture absent')
@@ -108,7 +152,7 @@ export function mapStripeInvoice(invoice: StripeInvoice, lines: readonly StripeI
   const mapped: MappedLine[] = []
   const vatByRate = new Map<number, number>()
   for (const [index, line] of lines.entries()) {
-    const result = mapLine(line, index)
+    const result = mapLine(line, index, taxRates, invoice.customer_address?.country?.trim().toUpperCase() || null)
     if (result.kind === 'refused') return refuse(result.reason)
     mapped.push(result.line)
     vatByRate.set(result.line.vatRateBp, (vatByRate.get(result.line.vatRateBp) ?? 0) + result.vatCents)
@@ -136,6 +180,16 @@ export function mapStripeInvoice(invoice: StripeInvoice, lines: readonly StripeI
     lines: mapped,
     totals,
   })
+}
+
+/** Ids of the tax rates the lines name and Stripe did not expand: to read with client.getTaxRate. */
+export function taxRateIdsOf(lines: readonly StripeInvoiceLine[]): string[] {
+  const ids = new Set<string>()
+  for (const line of lines) for (const tax of line.taxes ?? []) {
+    const ref = taxRateRefOf(tax)
+    if (typeof ref === 'string') ids.add(ref)
+  }
+  return [...ids]
 }
 
 /** The customer of a Stripe invoice, as printed on it (Stripe freezes these fields at finalization). */
