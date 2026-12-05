@@ -270,7 +270,7 @@ export function EstablishmentsManagement({ companyId }: EstablishmentsManagement
           <div className="min-w-0 flex-1 basis-64">
             <CardTitle>Établissements</CardTitle>
             <CardDescription>
-              Gestion des établissements (SIRET) de la société. Chaque établissement peut avoir son propre statut d'organisme de formation.
+              Gestion des établissements (SIRET) de la société. L'adresse de l'établissement principal est l'adresse du siège social, reprise sur la liasse fiscale et les comptes annuels. Chaque établissement peut avoir son propre statut d'organisme de formation.
             </CardDescription>
           </div>
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -324,7 +324,12 @@ export function EstablishmentsManagement({ companyId }: EstablishmentsManagement
                     />
                   </div>
 
-                  <AddressSelector companyId={companyId} fieldPrefix="addressId" label="Adresse" defaultCountry="FR" />
+                  <div className="space-y-2">
+                    <AddressSelector companyId={companyId} fieldPrefix="addressId" label="Adresse" defaultCountry="FR" />
+                    <p className="text-xs text-muted-foreground">
+                      Recherchez une adresse de la société ou créez-en une. L'adresse de l'établissement principal est l'adresse du siège social.
+                    </p>
+                  </div>
 
                   <div className="space-y-2">
                     <Label htmlFor="activityCode">Code APE/NAF</Label>
