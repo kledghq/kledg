@@ -138,6 +138,17 @@ export async function refreshCompany(
     }
   }
 
+  // Step 2 first books the Stripe payments of the invoices imported from
+  // Stripe against their invoice (customer account, #189), so no rule books
+  // them as a sale. A failure here never stops the rules.
+  try {
+    const { bookStripeInvoicePayments } = await import('@/lib/invoices/stripe-payments.service')
+    await bookStripeInvoicePayments(companyId)
+  } catch (error) {
+    if (error instanceof ApprovedStateChangedError) throw error
+    logger.error(`Stripe invoice payments failed for company ${companyId}:`, error)
+  }
+
   // Step 2: apply the rules marked "Créer automatiquement l'écriture" to the
   // unreconciled transactions of the active fiscal year. The other rules stay
   // suggestions in the Rapprochement queue (lib/transactions/rule-matcher.ts).

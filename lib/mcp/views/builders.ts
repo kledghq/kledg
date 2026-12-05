@@ -645,7 +645,8 @@ function originFacts(invoice: InvoiceLike): Array<{ label: string; value: string
     ]
   }
   if (!invoice.source) return []
-  return [{ label: 'Origine', value: invoice.source === 'MANUAL' ? 'Saisie dans Kledg' : invoice.source }]
+  const SOURCE_LABELS: Record<string, string> = { MANUAL: 'Saisie dans Kledg', STRIPE: 'Importée de Stripe' }
+  return [{ label: 'Origine', value: SOURCE_LABELS[invoice.source] ?? invoice.source }]
 }
 
 export function invoiceDocument(companyId: string, invoice: InvoiceLike): DocumentView {

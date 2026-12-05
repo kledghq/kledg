@@ -108,6 +108,7 @@ export const TIERS_SELECT = {
   paymentTermsEndOfMonth: true,
   vatOnDebits: true,
   qontoId: true,
+  stripeId: true,
   notes: true,
   updatedAt: true,
   address: { select: { id: true, street: true, street2: true, postalCode: true, city: true, country: true } },
@@ -262,7 +263,7 @@ async function lockCompanyTiers(tx: Prisma.TransactionClient, companyId: string)
 
 export async function createTiers(
   companyId: string,
-  input: CreateTiersInput & { qontoId?: string | null },
+  input: CreateTiersInput & { qontoId?: string | null; stripeId?: string | null },
   options: { source?: string; db?: Prisma.TransactionClient } = {},
 ): Promise<TiersRow> {
   const checked = checkFields(input.kind, input)
@@ -288,6 +289,7 @@ export async function createTiers(
         paymentTermsEndOfMonth: checked.paymentTermsEndOfMonth ?? null,
         vatOnDebits: input.kind === 'SUPPLIER' ? (input.vatOnDebits ?? false) : false,
         qontoId: input.qontoId ?? null,
+        stripeId: input.stripeId ?? null,
         notes: input.notes ?? null,
         addressId: address?.id ?? null,
       },

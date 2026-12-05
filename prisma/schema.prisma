@@ -1863,6 +1863,7 @@ enum InvoiceDirection {
 enum InvoiceSource {
   MANUAL // Saisie dans Kledg
   QONTO // Importée de Qonto
+  STRIPE // Importée de Stripe (Billing, Invoicing)
   E_INVOICE // Importée d'un fichier de facture électronique (Factur-X, CII, UBL)
 }
 
@@ -1872,6 +1873,7 @@ enum InvoiceOrigin {
   MANUAL // Number typed in Kledg (purchases, or sales of a company that numbers elsewhere)
   RECORDED // Sales invoice already issued elsewhere, recorded with its own number
   QONTO // Created in Qonto by Kledg, or imported from Qonto: Qonto's number
+  STRIPE // Imported from Stripe: Stripe's number
   MANAGEMENT_FEES // Series of a management fee convention (lib/management-fees)
 }
 
@@ -1912,6 +1914,8 @@ model Tiers {
   vatOnDebits            Boolean   @default(false)
   /// Id of the client or supplier at Qonto (idempotent import).
   qontoId                String?
+  /// Id of the customer at Stripe (cus_..., idempotent import of Stripe invoices).
+  stripeId               String?
   /// Origin of the training revenue of this customer in the bilan
   /// pédagogique et financier (lib/training-report/origins.ts); null: the
   /// origin of the revenue account.
@@ -1926,6 +1930,7 @@ model Tiers {
 
   @@unique([companyId, auxiliaryAccountNumber])
   @@unique([companyId, kind, qontoId])
+  @@unique([companyId, kind, stripeId])
   @@index([companyId, kind, name])
   @@index([addressId])
   @@map("tiers")
@@ -1992,6 +1997,8 @@ model Invoice {
   externalStatus       String?
   /// Provider reference of the PDF (Qonto attachment uuid): Kledg stores no file, it asks Qonto for a fresh link.
   externalAttachmentId String?
+  /// Provider ids of the payments of the invoice (source STRIPE: the charges ch_... that paid it), matched with the bank lines' reference.
+  externalPaymentRefs  String[]         @default([])
   attachmentFileName   String?
   /// The imported e-invoice file as received (source E_INVOICE), kept in its original format (LPF art. L102 B).
   documentFileId       String?

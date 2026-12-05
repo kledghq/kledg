@@ -33,7 +33,7 @@ interface InvoiceRow {
   totalInclTaxCents: number
   remainingCents: number
   status: InvoiceStatus
-  source: 'MANUAL' | 'QONTO' | 'E_INVOICE'
+  source: 'MANUAL' | 'QONTO' | 'STRIPE' | 'E_INVOICE'
 }
 
 type StatusFilter = 'all' | 'draft' | 'posted'
@@ -48,6 +48,13 @@ interface ImportResult {
   removedDrafts?: number
 }
 
+interface StripeImportResult {
+  tiers: { created: number }
+  invoices: { created: number; updated: number; unchanged: number }
+  refused: Array<{ reference: string; reason: string }>
+  payments: { booked: number; alreadyBooked: Array<{ invoiceNumber: string; chargeId: string }>; failed: Array<{ invoiceNumber: string; reason: string }> }
+}
+
 export function InvoiceList({ companyId, direction }: { companyId: string; direction: InvoiceDirection }) {
   const sale = direction === 'SALE'
   const { can, denied } = useCompanyAccess()
@@ -57,6 +64,7 @@ export function InvoiceList({ companyId, direction }: { companyId: string; direc
   const [debounced, setDebounced] = React.useState('')
   const [status, setStatus] = React.useState<StatusFilter>('all')
   const [importing, setImporting] = React.useState(false)
+  const [importingStripe, setImportingStripe] = React.useState(false)
 
   React.useEffect(() => {
     const timer = setTimeout(() => setDebounced(search.trim()), 300)
@@ -94,6 +102,35 @@ export function InvoiceList({ companyId, direction }: { companyId: string; direc
     }
   }
 
+  const importFromStripe = async () => {
+    setImportingStripe(true)
+    try {
+      const response = await fetch('/api/invoices/import-stripe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companyId }),
+      })
+      if (!response.ok) throw new Error(await responseError(response, 'L’import depuis Stripe n’a pas abouti. Réessayez.'))
+      const result = (await response.json()) as StripeImportResult
+      const imported = result.invoices.created + result.invoices.updated
+      const { payments } = result
+      toast.success(
+        `${plural(imported, 'facture importée', 'factures importées')}, ${plural(result.tiers.created, 'tiers créé', 'tiers créés')}` +
+          (payments.booked ? `, ${plural(payments.booked, 'paiement Stripe préparé', 'paiements Stripe préparés')} (à valider)` : '') +
+          (result.refused.length ? `\u00a0; ${plural(result.refused.length, 'facture écartée', 'factures écartées')} (${result.refused[0].reference}\u00a0: ${result.refused[0].reason})` : '') +
+          (payments.alreadyBooked.length
+            ? `\u00a0; ${plural(payments.alreadyBooked.length, 'paiement déjà comptabilisé autrement', 'paiements déjà comptabilisés autrement')}, à vérifier (facture n° ${payments.alreadyBooked[0].invoiceNumber})`
+            : '') +
+          (payments.failed.length ? `\u00a0; ${plural(payments.failed.length, 'paiement non préparé', 'paiements non préparés')} (${payments.failed[0].reason})` : ''),
+      )
+      list.reload()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setImportingStripe(false)
+    }
+  }
+
   const title = sale ? 'Factures de vente' : 'Factures d’achat'
   const base = `/${companyId}/invoices`
 
@@ -113,6 +150,12 @@ export function InvoiceList({ companyId, direction }: { companyId: string; direc
               <Download aria-hidden />
               Importer de Qonto
             </Button>
+            {sale ? (
+              <Button variant="outline" onClick={importFromStripe} disabled={!mayImport} loading={importingStripe}>
+                <Download aria-hidden />
+                Importer de Stripe
+              </Button>
+            ) : null}
             {mayCreate ? (
               <Button asChild>
                 <Link href={`${base}/new?direction=${direction}`}>

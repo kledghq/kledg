@@ -10,6 +10,17 @@
  *   automatic Stripe payouts only": Stripe cannot tell which transactions
  *   an instant or manual payout took (https://docs.stripe.com/reports/payout-reconciliation).
  * - Restricted keys: https://docs.stripe.com/keys/restricted-api-keys
+ * - Invoices (import of Stripe invoices, #189), read with the API version
+ *   pinned below, whose shapes these schemas follow (checked on
+ *   docs.stripe.com, 5 December 2026): GET /v1/invoices
+ *   (https://docs.stripe.com/api/invoices/list), GET /v1/invoices/:id/lines,
+ *   GET /v1/invoice_payments?invoice= (https://docs.stripe.com/api/invoice-payment/list)
+ *   and GET /v1/charges?payment_intent= (https://docs.stripe.com/api/charges/list).
+ *   Since 2025-03-31.basil an invoice no longer names its charge or payment
+ *   intent, and a charge no longer names its invoice: the invoice payments
+ *   are the link (https://docs.stripe.com/changelog/basil/2025-03-31/add-support-for-multiple-partial-payments-on-invoices);
+ *   taxes are line.taxes and invoice.total_taxes
+ *   (https://docs.stripe.com/changelog/basil/2025-03-31/invoice-tax-configurations).
  *
  * Amounts are integers in the smallest unit of the currency (money.ts).
  * Errors: 401 is a key Stripe does not know, 403 a key that lacks a
@@ -32,6 +43,17 @@ const MAX_PAGES = 1000
 /** A restricted key that cannot read the balance: what to give it, in the Stripe Dashboard. */
 export const STRIPE_KEY_PERMISSIONS_MESSAGE =
   "La clé Stripe n'a pas les droits nécessaires : dans le Dashboard Stripe (Développeurs, Clés API), donnez à la clé restreinte l'accès en lecture au solde (Balance), puis réessayez."
+
+/** A restricted key that cannot read the invoices or their payments. */
+export const STRIPE_INVOICES_PERMISSIONS_MESSAGE =
+  "La clé Stripe n'a pas les droits pour lire les factures\u00a0: dans le Dashboard Stripe (Développeurs, Clés API), modifiez la clé restreinte et donnez-lui l'accès en lecture aux factures (Invoices), aux clients (Customers) et aux paiements (Charges et PaymentIntents), puis réessayez. Ces droits restent en lecture seule."
+
+/**
+ * API version of the invoice calls: the field names of the invoice schemas
+ * below are those of this version. The balance calls keep the account's
+ * default version (their fields have not changed).
+ */
+export const STRIPE_INVOICES_API_VERSION = '2026-11-18.endive'
 
 /** Shown when Stripe does not recognise the key (revoked, expired, mistyped). */
 export const STRIPE_KEY_REFUSED_MESSAGE =
@@ -64,10 +86,98 @@ const BalanceTransactionSchema = z.looseObject({
   status: z.string().nullish(),
 })
 
-const BalanceTransactionPageSchema = z.looseObject({
-  data: z.array(BalanceTransactionSchema),
-  has_more: z.boolean(),
+const TaxSchema = z.looseObject({
+  amount: z.number().int(),
+  taxable_amount: z.number().int().nullish(),
+  tax_behavior: z.string().nullish(),
+  type: z.string().nullish(),
 })
+
+const InvoiceLineSchema = z.looseObject({
+  id: z.string(),
+  amount: z.number().int(),
+  currency: z.string(),
+  description: z.string().nullish(),
+  quantity: z.number().nullish(),
+  quantity_decimal: z.string().nullish(),
+  taxes: z.array(TaxSchema).nullish(),
+  discount_amounts: z.array(z.looseObject({ amount: z.number().int() })).nullish(),
+})
+
+const ListOf = <T extends z.ZodType>(item: T) => z.looseObject({ data: z.array(item), has_more: z.boolean() })
+
+const AddressSchema = z.looseObject({
+  line1: z.string().nullish(),
+  line2: z.string().nullish(),
+  postal_code: z.string().nullish(),
+  city: z.string().nullish(),
+  country: z.string().nullish(),
+})
+
+const InvoiceSchema = z.looseObject({
+  id: z.string(),
+  number: z.string().nullish(),
+  status: z.string().nullish(),
+  currency: z.string(),
+  created: z.number().int(),
+  effective_at: z.number().int().nullish(),
+  due_date: z.number().int().nullish(),
+  status_transitions: z.looseObject({ finalized_at: z.number().int().nullish() }).nullish(),
+  customer: z.union([z.string(), z.looseObject({ id: z.string() })]).nullish(),
+  customer_name: z.string().nullish(),
+  customer_email: z.string().nullish(),
+  customer_address: AddressSchema.nullish(),
+  customer_tax_ids: z.array(z.looseObject({ type: z.string().nullish(), value: z.string().nullish() })).nullish(),
+  total: z.number().int(),
+  amount_paid: z.number().int().nullish(),
+  total_taxes: z.array(TaxSchema).nullish(),
+  livemode: z.boolean().nullish(),
+  lines: ListOf(InvoiceLineSchema).nullish(),
+})
+
+const InvoicePaymentSchema = z.looseObject({
+  id: z.string(),
+  invoice: z.union([z.string(), z.looseObject({ id: z.string() })]).nullish(),
+  status: z.string().nullish(),
+  payment: z
+    .looseObject({
+      type: z.string().nullish(),
+      payment_intent: z.union([z.string(), z.looseObject({ id: z.string() })]).nullish(),
+      charge: z.union([z.string(), z.looseObject({ id: z.string() })]).nullish(),
+    })
+    .nullish(),
+})
+
+const ChargeSchema = z.looseObject({
+  id: z.string(),
+  status: z.string().nullish(),
+  paid: z.boolean().nullish(),
+  payment_intent: z.union([z.string(), z.looseObject({ id: z.string() })]).nullish(),
+})
+
+export type StripeInvoice = z.infer<typeof InvoiceSchema>
+export type StripeInvoiceLine = z.infer<typeof InvoiceLineSchema>
+export type StripeInvoicePayment = z.infer<typeof InvoicePaymentSchema>
+export type StripeCharge = z.infer<typeof ChargeSchema>
+
+/** Id of a Stripe reference sent as an id or as an expanded object. */
+export function stripeIdOf(value: string | { id: string } | null | undefined): string | null {
+  if (!value) return null
+  return typeof value === 'string' ? value : value.id
+}
+
+interface GetOptions {
+  /** Message of a 400 (a request Stripe refuses for a known reason). */
+  onBadRequest?: string
+  /** Message of a 403 (the restricted key lacks a permission). */
+  onForbidden?: string
+  /** Stripe-Version header: the shapes the schemas expect. */
+  version?: string
+  /** Message when a list has more pages than one read takes. */
+  tooMany?: string
+}
+
+const INVOICE_CALLS: GetOptions = { onForbidden: STRIPE_INVOICES_PERMISSIONS_MESSAGE, version: STRIPE_INVOICES_API_VERSION }
 
 export type StripeBalance = z.infer<typeof BalanceSchema>
 export type StripeBalanceTransaction = z.infer<typeof BalanceTransactionSchema>
@@ -90,10 +200,11 @@ export class StripeClient {
     this.apiUrl = (options.apiUrl ?? STRIPE_API_URL).replace(/\/$/, '')
   }
 
-  private async get(path: string, params: URLSearchParams, operation: string, onBadRequest?: string): Promise<unknown> {
+  private async get(path: string, params: URLSearchParams, operation: string, options: GetOptions = {}): Promise<unknown> {
+    const { onBadRequest, onForbidden, version } = options
     const query = params.toString()
     const response = await bankFetch('Stripe', this.fetchImpl, `${this.apiUrl}${path}${query ? `?${query}` : ''}`, {
-      headers: { Authorization: `Bearer ${this.secretKey}`, Accept: 'application/json' },
+      headers: { Authorization: `Bearer ${this.secretKey}`, Accept: 'application/json', ...(version ? { 'Stripe-Version': version } : {}) },
     })
     const body: unknown = await response.json().catch(() => null)
     if (!response.ok) {
@@ -101,7 +212,7 @@ export class StripeClient {
       // Logged with Stripe's detail (the permission it lacks), shown in French
       const failure = providerError({ provider: 'Stripe', status: response.status, code: error?.code, detail: error?.message, operation })
       if (response.status === 401) throw new BankAuthorizationError(STRIPE_KEY_REFUSED_MESSAGE)
-      if (response.status === 403) throw new BankAuthorizationError(STRIPE_KEY_PERMISSIONS_MESSAGE)
+      if (response.status === 403) throw new BankAuthorizationError(onForbidden ?? STRIPE_KEY_PERMISSIONS_MESSAGE)
       if (response.status === 400 && onBadRequest) throw new ExternalServiceError(onBadRequest)
       throw failure
     }
@@ -128,26 +239,59 @@ export class StripeClient {
     return this.listPages(new URLSearchParams({ payout: payoutId }), STRIPE_PAYOUT_NOT_AUTOMATIC_MESSAGE)
   }
 
-  private async listPages(filters: URLSearchParams, onBadRequest?: string): Promise<StripeBalanceTransaction[]> {
-    const all: StripeBalanceTransaction[] = []
+  private listPages(filters: URLSearchParams, onBadRequest?: string): Promise<StripeBalanceTransaction[]> {
+    return this.listAll('/balance_transactions', 'balance_transactions', BalanceTransactionSchema, filters, {
+      onBadRequest,
+      tooMany: "Stripe renvoie plus de 100 000 opérations pour ce compte : réduisez la période de synchronisation (SYNC_MAX_DAYS), puis réessayez.",
+    })
+  }
+
+  /**
+   * Every finalized or draft invoice created since `since` (all history when
+   * omitted), most recent first. The embedded lines may be a first page only:
+   * listInvoiceLines reads the rest.
+   */
+  listInvoices(since?: Date): Promise<StripeInvoice[]> {
+    const params = new URLSearchParams()
+    if (since) params.set('created[gte]', String(Math.floor(since.getTime() / 1000)))
+    return this.listAll('/invoices', 'invoices', InvoiceSchema, params, INVOICE_CALLS)
+  }
+
+  /** Every line of an invoice (its embedded list is truncated when has_more). */
+  listInvoiceLines(invoiceId: string): Promise<StripeInvoiceLine[]> {
+    return this.listAll(`/invoices/${encodeURIComponent(invoiceId)}/lines`, 'invoice_lines', InvoiceLineSchema, new URLSearchParams(), INVOICE_CALLS)
+  }
+
+  /** The payments of an invoice (a Stripe invoice may be paid in several parts). */
+  listInvoicePayments(invoiceId: string): Promise<StripeInvoicePayment[]> {
+    return this.listAll('/invoice_payments', 'invoice_payments', InvoicePaymentSchema, new URLSearchParams({ invoice: invoiceId }), INVOICE_CALLS)
+  }
+
+  /** The charges a payment intent created (the ch_ ids the balance transactions point to). */
+  listChargesOfPaymentIntent(paymentIntentId: string): Promise<StripeCharge[]> {
+    return this.listAll('/charges', 'charges', ChargeSchema, new URLSearchParams({ payment_intent: paymentIntentId }), INVOICE_CALLS)
+  }
+
+  private async listAll<T extends z.ZodType<{ id: string }>>(
+    path: string,
+    operation: string,
+    item: T,
+    filters: URLSearchParams,
+    options: GetOptions,
+  ): Promise<Array<z.infer<T>>> {
+    const pageSchema = ListOf(item)
+    const all: Array<z.infer<T>> = []
     let startingAfter: string | undefined
     for (let page = 0; page < MAX_PAGES; page++) {
       const params = new URLSearchParams({ limit: String(PAGE_SIZE) })
       for (const [key, value] of filters) params.set(key, value)
       if (startingAfter) params.set('starting_after', startingAfter)
-      const body = await this.get('/balance_transactions', params, 'balance_transactions', onBadRequest)
-      const { data, has_more } = parseProviderResponse<z.infer<typeof BalanceTransactionPageSchema>>(
-        'Stripe',
-        'balance_transactions',
-        BalanceTransactionPageSchema,
-        body,
-      )
+      const body = await this.get(path, params, operation, options)
+      const { data, has_more } = parseProviderResponse<{ data: Array<z.infer<T>>; has_more: boolean }>('Stripe', operation, pageSchema, body)
       all.push(...data)
       if (!has_more || data.length === 0) return all
       startingAfter = data[data.length - 1].id
     }
-    throw new ExternalServiceError(
-      "Stripe renvoie plus de 100 000 opérations pour ce compte : réduisez la période de synchronisation (SYNC_MAX_DAYS), puis réessayez.",
-    )
+    throw new ExternalServiceError(options.tooMany ?? 'Stripe renvoie plus de 100 000 éléments pour cette lecture : choisissez une date de début plus récente, puis réessayez.')
   }
 }

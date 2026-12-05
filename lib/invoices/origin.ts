@@ -3,7 +3,7 @@
  * the list and the page of an invoice. Pure: no imports.
  */
 
-export type InvoiceOriginCode = 'AUTO' | 'MANUAL' | 'RECORDED' | 'QONTO' | 'MANAGEMENT_FEES'
+export type InvoiceOriginCode = 'AUTO' | 'MANUAL' | 'RECORDED' | 'QONTO' | 'STRIPE' | 'MANAGEMENT_FEES'
 
 /** Short label of the origin; a Qonto invoice reads differently whether Kledg created it there or imported it. */
 export function invoiceOriginLabel(origin: InvoiceOriginCode, createdInQonto: boolean): string | null {
@@ -14,6 +14,8 @@ export function invoiceOriginLabel(origin: InvoiceOriginCode, createdInQonto: bo
       return 'Déjà émise'
     case 'QONTO':
       return createdInQonto ? 'Créée dans Qonto' : 'Importée de Qonto'
+    case 'STRIPE':
+      return 'Importée de Stripe'
     case 'MANAGEMENT_FEES':
       return 'Frais de gestion'
     default:

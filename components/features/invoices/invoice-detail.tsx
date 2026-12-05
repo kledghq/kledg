@@ -35,7 +35,7 @@ interface Detail {
   dueDate: string
   label: string | null
   status: InvoiceStatus
-  source: 'MANUAL' | 'QONTO' | 'E_INVOICE'
+  source: 'MANUAL' | 'QONTO' | 'STRIPE' | 'E_INVOICE'
   externalStatus: string | null
   hasAttachment: boolean
   letteringCode: string | null
@@ -334,6 +334,11 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
           <CardTitle>Lignes</CardTitle>
           {!posted && invoice.source === 'QONTO' ? (
             <CardDescription>Les montants viennent du document Qonto. Choisissez le compte de chaque ligne avant de comptabiliser.</CardDescription>
+          ) : !posted && invoice.source === 'STRIPE' ? (
+            <CardDescription>
+              Les montants viennent de la facture Stripe. Choisissez le compte de chaque ligne avant de comptabiliser&nbsp;: une fois comptabilisée, ses paiements
+              Stripe passent au compte client et se lettrent avec elle.
+            </CardDescription>
           ) : !posted && invoice.source === 'E_INVOICE' ? (
             <CardDescription>Les montants viennent de la facture électronique. Choisissez le compte de chaque ligne avant de comptabiliser.</CardDescription>
           ) : null}

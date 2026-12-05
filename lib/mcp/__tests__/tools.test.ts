@@ -97,6 +97,7 @@ const FULL_CONTROL_TOOLS: Record<string, boolean> = {
   upload_receipt: true,
   manage_invoice: true,
   import_qonto_invoices: true,
+  import_stripe_invoices: true,
   delete_tiers: true,
   delete_budget_items: true,
   delete_year_end_items: true,

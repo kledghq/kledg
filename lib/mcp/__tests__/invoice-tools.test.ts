@@ -122,6 +122,7 @@ describe('list_tiers', () => {
           paymentTermsEndOfMonth: true,
           vatOnDebits: false,
           qontoId: null,
+          stripeId: null,
           notes: null,
           updatedAt: new Date('2026-05-04T08:30:00Z'),
           address: { id: 'a1', street: '1 rue des Lilas', street2: null, postalCode: '75011', city: 'Paris', country: 'FR' },

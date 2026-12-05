@@ -81,7 +81,7 @@ import { accountantReviewRequired } from './simple-mode-settings.service'
 import { bankVatCentsOf, loadSuggestionSignals, suggestionFor } from './expenses-to-review.service'
 import { displayNameOf } from './payees'
 import { fitsSide, type Suggestion } from './suggest'
-import { INVOICE_MESSAGES, invoiceToPay, recordValidatedInvoicePayments } from './invoice-receipts.service'
+import { INVOICE_MESSAGES, invoicePaymentEntry, invoiceToPay, recordValidatedInvoicePayments } from './invoice-receipts.service'
 
 /** Identical consecutive choices for a counterparty that teach a rule. */
 export const LEARN_AFTER = 3
@@ -311,39 +311,10 @@ async function prepareInvoice(companyId: string, transaction: Awaited<ReturnType
   if (side !== 'credit') throw new ValidationError(INVOICE_MESSAGES.moneyOut)
   const amountCents = Math.abs(toCents(transaction.amount) ?? 0)
   const invoice = await invoiceToPay(companyId, invoiceId, amountCents)
-
-  const day = toIsoDateUtc(transaction.date)
-  const dateCheck = checkEntryDate(await fiscalYearPeriods(companyId), day)
-  if (dateCheck.error !== null) throw new ValidationError(dateCheck.error)
-  const fiscalYear = dateCheck.fiscalYear
-  const customerAccount = await prisma.account.findFirst({ where: { companyId, fiscalYearId: fiscalYear.id, code: invoice.customerAccountCode }, select: { id: true } })
-  if (!customerAccount) {
-    throw new ValidationError(
-      `Le compte clients de la facture n° ${invoice.number} n'existe pas dans le plan comptable de l'exercice ${fiscalYear.year} : demandez à votre comptable de compléter le plan de comptes.`,
-    )
-  }
-  const bank = await resolveBankAccountLedger(companyId, fiscalYear.id, transaction.bankAccountId)
-  if (!bank) throw new ValidationError(bankAccountMissingMessage(fiscalYear.year))
-  const journal = await journalByCode(prisma, companyId, 'BQ', { create: { label: 'Banque' } })
-
   const description = transaction.label?.trim() || displayNameOf(counterpartyOf(transaction), transaction.label)
-  const lineDescription = `Facture n° ${invoice.number}, ${invoice.customerName}`
+  const entry = await invoicePaymentEntry(companyId, { ...transaction, amountCents }, invoice, description)
   return {
-    fiscalYearId: fiscalYear.id,
-    journalId: journal.id,
-    date: isoDateToUtc(day),
-    description,
-    lines: [
-      { accountId: bank.id, ...bankLineOf({ amountCents, side }), description },
-      {
-        accountId: customerAccount.id,
-        debitCents: 0,
-        creditCents: amountCents,
-        description: lineDescription,
-        auxiliaryAccountNumber: invoice.auxiliaryAccountNumber,
-        auxiliaryAccountLabel: invoice.customerName,
-      },
-    ],
+    ...entry,
     categoryId: null,
     ruleId: null,
     answers: null,

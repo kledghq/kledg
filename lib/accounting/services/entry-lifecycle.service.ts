@@ -361,7 +361,9 @@ const TX_OPTIONS = { maxWait: 10_000, timeout: 60_000 }
  * After validation: a customer payment confirmed in simple mode while the
  * accountant had to validate it is recorded on its sales invoice now that
  * its entry is validated (lib/simple/invoice-receipts.service.ts; the
- * invoices module records payments from validated entries only). Loaded
+ * invoices module records payments from validated entries only), and so is
+ * the Stripe payment of an invoice imported from Stripe
+ * (lib/invoices/stripe-payments.service.ts). Loaded
  * lazily: the invoices module builds on this one. Never undoes the
  * validation: a refusal is logged and the payment can be recorded from the
  * invoice page.
@@ -373,6 +375,12 @@ async function afterValidation(companyId: string, entryIds: string[]): Promise<v
     await recordValidatedInvoicePayments(companyId, entryIds)
   } catch (error) {
     logger.error('Recording simple mode invoice payments after validation failed', { companyId, entryIds, error })
+  }
+  try {
+    const { recordValidatedStripeInvoicePayments } = await import('@/lib/invoices/stripe-payments.service')
+    await recordValidatedStripeInvoicePayments(companyId, entryIds)
+  } catch (error) {
+    logger.error('Recording Stripe invoice payments after validation failed', { companyId, entryIds, error })
   }
 }
 

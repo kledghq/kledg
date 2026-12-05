@@ -28,6 +28,7 @@ interface TiersRow {
   paymentTermsDays: number | null
   paymentTermsEndOfMonth: boolean | null
   qontoId: string | null
+  stripeId: string | null
   _count: { invoices: number }
 }
 
@@ -196,6 +197,7 @@ export default function TiersPage() {
                               {t.name}
                             </Link>
                             {t.qontoId ? <span className="text-muted-foreground ml-2 text-xs">Qonto</span> : null}
+                            {t.stripeId ? <span className="text-muted-foreground ml-2 text-xs">Stripe</span> : null}
                           </TableCell>
                           <TableCell>{TIERS_KIND_LABELS[t.kind]}</TableCell>
                           <TableCell className="font-mono text-xs">{t.auxiliaryAccountNumber}</TableCell>

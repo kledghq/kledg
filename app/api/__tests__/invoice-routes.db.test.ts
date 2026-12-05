@@ -77,6 +77,7 @@ describe.skipIf(!available)('invoice routes (PostgreSQL)', () => {
       settle: await import('@/app/api/invoices/[id]/settle/route'),
       attachment: await import('@/app/api/invoices/[id]/attachment/route'),
       importQonto: await import('@/app/api/invoices/import-qonto/route'),
+      importStripe: await import('@/app/api/invoices/import-stripe/route'),
       vat: await import('@/app/api/companies/[id]/vat-settings/route'),
       numbering: await import('@/app/api/companies/[id]/invoice-numbering/route'),
       qonto: await import('@/app/api/invoices/[id]/qonto/route'),
@@ -228,7 +229,7 @@ describe.skipIf(!available)('invoice routes (PostgreSQL)', () => {
     expect(cross.status).toBe(404)
   })
 
-  it('serves no document for an invoice entered by hand, and asks to connect Qonto before an import', async () => {
+  it('serves no document for an invoice entered by hand, and asks to connect Qonto or Stripe before an import', async () => {
     const invoice = await (await call('invoices', 'POST', '/api/invoices', saleBody(books.companyId, books.customerId))).json()
     const file = await call('attachment', 'GET', `/api/invoices/${invoice.id}/attachment`, undefined, { id: invoice.id })
     expect(file.status).toBe(404)
@@ -236,6 +237,9 @@ describe.skipIf(!available)('invoice routes (PostgreSQL)', () => {
     const imported = await call('importQonto', 'POST', '/api/invoices/import-qonto', { companyId: books.companyId })
     expect(imported.status).toBe(404)
     expect((await imported.json()).error).toMatch(/Qonto n'est pas connecté/)
+    const fromStripe = await call('importStripe', 'POST', '/api/invoices/import-stripe', { companyId: books.companyId })
+    expect(fromStripe.status).toBe(404)
+    expect((await fromStripe.json()).error).toMatch(/Stripe n'est pas connecté/)
   })
 
   it('reads and changes the option for VAT on debits', async () => {
