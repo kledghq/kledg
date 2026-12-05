@@ -32,14 +32,20 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 export function createBankProvider(
   provider: string,
   credentials: Record<string, unknown>,
-  options: { fetch?: typeof fetch; config?: unknown } = {},
+  options: {
+    fetch?: typeof fetch
+    config?: unknown
+    /** Stripe connection made through the Stripe app (credentials.auth 'app'): its access token (lib/banking/stripe-app-token.ts). */
+    stripeAccessToken?: () => Promise<string>
+  } = {},
 ): BankProvider {
   switch (provider) {
     case 'QONTO':
       return new QontoProvider({ login: str(credentials.login), secretKey: str(credentials.secretKey) })
     case 'STRIPE':
+      if (credentials.auth === 'app' && !options.stripeAccessToken) throw new ValidationError("La connexion Stripe n'est pas terminée.")
       return new StripeProvider(
-        { secretKey: str(credentials.secretKey) },
+        credentials.auth === 'app' ? { accessToken: options.stripeAccessToken } : { secretKey: str(credentials.secretKey) },
         { fetch: options.fetch, granularity: (options.config as { granularity?: unknown } | null)?.granularity === 'payout' ? 'payout' : 'payment' },
       )
     case 'PONTO':

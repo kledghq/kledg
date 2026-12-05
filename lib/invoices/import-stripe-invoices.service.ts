@@ -29,6 +29,7 @@ import { writeAuditLog } from '@/lib/audit'
 import { dayToDate } from '@/lib/accounting/entry-date'
 import { openCredentials, requireEncryptionKey } from '@/lib/banking/credentials'
 import { limitBankCalls } from '@/lib/banking/guard'
+import { isStripeAppCredentials, stripeAppAccessToken } from '@/lib/banking/stripe-app-token'
 import { StripeClient, stripeIdOf, type StripeInvoice, type StripeTaxRate } from '@/lib/banking/providers/stripe/client'
 import { getPaymentTerms } from '@/lib/companies/payment-terms.service'
 import { logger } from '@/lib/logger'
@@ -63,20 +64,25 @@ export interface ImportStripeResult {
 export const STRIPE_NOT_CONNECTED_MESSAGE = "Stripe n'est pas connecté pour cette société\u00a0: connectez-le depuis la page Banque."
 const UNREADABLE_MESSAGE = 'La clé Stripe enregistrée ne peut plus être lue\u00a0: saisissez-la de nouveau depuis la page Banque.'
 
-/** A Stripe client with the company's stored restricted key. */
+/** A Stripe client with the company's stored restricted key, or the access token of the Stripe app. */
 export async function stripeClientFor(companyId: string, options: { fetch?: typeof fetch } = {}): Promise<StripeClient> {
   const integration = await prisma.integration.findFirst({
     where: { companyId, provider: 'STRIPE', status: 'active', type: 'BANKING' },
-    select: { provider: true, credentials: true, credentialsEncrypted: true },
+    select: { id: true, provider: true, credentials: true, credentialsEncrypted: true },
   })
   if (!integration) throw new NotFoundError(STRIPE_NOT_CONNECTED_MESSAGE)
-  let secretKey: unknown
+  let credentials: Record<string, unknown>
   try {
-    secretKey = openCredentials(integration.provider, integration.credentials, integration.credentialsEncrypted, requireEncryptionKey(), companyId).secretKey
+    credentials = openCredentials(integration.provider, integration.credentials, integration.credentialsEncrypted, requireEncryptionKey(), companyId)
   } catch (error) {
     logger.error('[Stripe] Stored key unreadable', error)
     throw new ValidationError(UNREADABLE_MESSAGE)
   }
+  // Connected through the Stripe app (#188): its access token, renewed when it expires
+  if (isStripeAppCredentials(credentials)) {
+    return new StripeClient({ secretKey: () => stripeAppAccessToken(integration.id, companyId, { fetch: options.fetch }), fetch: options.fetch })
+  }
+  const secretKey = credentials.secretKey
   if (typeof secretKey !== 'string' || !secretKey.trim()) throw new ValidationError(UNREADABLE_MESSAGE)
   return new StripeClient({ secretKey: secretKey.trim(), fetch: options.fetch })
 }

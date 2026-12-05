@@ -96,7 +96,8 @@ interface SetupOutcome {
 }
 
 /**
- * Stripe connection with a restricted API key, read only: the balance is
+ * Stripe connection through the instance's Stripe app when it has one
+ * (#188, one click at Stripe), or with a restricted API key, read only: the balance is
  * an account of its own (517100 Stripe by default), its lines are the
  * balance transactions, booked by the Stripe rules Kledg adds. With
  * `integrationId`, replaces the key of the existing connection.
@@ -110,15 +111,35 @@ export function StripeConnectDialog({ companyId, open, onOpenChange, onConnected
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [secretHint, setSecretHint] = useState<string | null>(null)
+  // The instance's Stripe app (#188): connection in one click, the restricted key stays as the other way
+  const [appAvailable, setAppAvailable] = useState(false)
+  const [connectedByApp, setConnectedByApp] = useState(false)
+  const [useKey, setUseKey] = useState(false)
+  const appMode = appAvailable && !useKey && (!editing || connectedByApp)
 
   // Closing clears the form, so the next opening starts empty
   const changeOpen = (next: boolean) => {
     if (!next) {
       setSecretKey('')
       setError(null)
+      setUseKey(false)
     }
     onOpenChange(next)
   }
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    void (async () => {
+      const response = await fetch(`/api/banking/stripe/app?companyId=${encodeURIComponent(companyId)}`).catch(() => null)
+      if (!response?.ok || cancelled) return
+      const { available } = (await response.json()) as { available: boolean }
+      setAppAvailable(available)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [open, companyId])
 
   useEffect(() => {
     if (!open || !integrationId) return
@@ -126,8 +147,9 @@ export function StripeConnectDialog({ companyId, open, onOpenChange, onConnected
     void (async () => {
       const response = await fetch(`/api/integrations/${integrationId}/credentials`).catch(() => null)
       if (!response?.ok || cancelled) return
-      const { credentials } = (await response.json()) as { credentials: { secretKeyMasked: string | null } }
+      const { credentials, stripeApp } = (await response.json()) as { credentials: { secretKeyMasked: string | null }; stripeApp?: boolean }
       setSecretHint(credentials.secretKeyMasked)
+      setConnectedByApp(Boolean(stripeApp))
     })()
     return () => {
       cancelled = true
@@ -140,8 +162,35 @@ export function StripeConnectDialog({ companyId, open, onOpenChange, onConnected
     else toast.warning(failure)
   }
 
+  /** To the app's install page at Stripe; the callback brings the user back to the Banque page. */
+  const connectWithApp = async () => {
+    setError(null)
+    setSubmitting(true)
+    try {
+      const response = await fetch('/api/banking/stripe/authorize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companyId, ...(integrationId ? { integrationId } : {}), balanceAccount, granularity }),
+      })
+      if (!response.ok) {
+        setError(await responseError(response, "La connexion à Stripe n'a pas pu commencer. Réessayez."))
+        setSubmitting(false)
+        return
+      }
+      const { url } = (await response.json()) as { url: string }
+      window.location.assign(url)
+    } catch {
+      setError("La connexion à Stripe n'a pas pu commencer. Réessayez.")
+      setSubmitting(false)
+    }
+  }
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (appMode) {
+      await connectWithApp()
+      return
+    }
     const key = secretKey.trim()
     if (!RESTRICTED_KEY.test(key)) {
       setError('Collez une clé restreinte Stripe : elle commence par rk_live_ (pas sk_live_, la clé secrète du compte).')
@@ -215,16 +264,24 @@ export function StripeConnectDialog({ companyId, open, onOpenChange, onConnected
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {editing ? 'Mettre à jour la clé' : 'Connecter'} <BankProviderLogo provider="STRIPE" withLabel />
+            {editing ? (appMode ? 'Reconnecter' : 'Mettre à jour la clé') : 'Connecter'} <BankProviderLogo provider="STRIPE" withLabel />
           </DialogTitle>
           <DialogDescription>
-            {editing
+            {appMode
+              ? editing
+                ? 'Stripe est connecté par l’application Kledg. Si Stripe refuse l’accès (application désinstallée, un an sans synchronisation), reconnectez-vous : vos comptes et vos opérations restent.'
+                : 'Kledg lit le solde Stripe et son historique par son application Stripe, en lecture seule : sur la page de Stripe, choisissez votre compte et acceptez les accès en lecture. Aucune clé à copier.'
+              : editing
               ? "Collez la nouvelle clé restreinte, par exemple après l'avoir renouvelée. Kledg la vérifie auprès de Stripe avant de l'enregistrer."
               : 'Kledg lit le solde Stripe et son historique avec une clé restreinte en lecture seule : dans le Dashboard Stripe, Développeurs, Clés API, créez une clé limitée avec l’accès en lecture au solde (Balance).'}{' '}
-            <a href={STRIPE_API_KEYS_URL} target="_blank" rel="noreferrer" className="text-link inline-flex items-center gap-1 underline-offset-4 hover:underline">
-              Clés API Stripe
-              <ExternalLink aria-hidden className="size-3.5" />
-            </a>{' '}
+            {appMode ? null : (
+              <>
+                <a href={STRIPE_API_KEYS_URL} target="_blank" rel="noreferrer" className="text-link inline-flex items-center gap-1 underline-offset-4 hover:underline">
+                  Clés API Stripe
+                  <ExternalLink aria-hidden className="size-3.5" />
+                </a>{' '}
+              </>
+            )}
             <a href={docsUrl('stripe')} target="_blank" rel="noreferrer" className="text-link inline-flex items-center gap-1 underline-offset-4 hover:underline">
               Guide pas à pas
               <ExternalLink aria-hidden className="size-3.5" />
@@ -232,18 +289,39 @@ export function StripeConnectDialog({ companyId, open, onOpenChange, onConnected
           </DialogDescription>
         </DialogHeader>
         <form id="stripe-connect-form" onSubmit={submit} className="space-y-4" noValidate>
-          <Field
-            label="Clé restreinte"
-            required
-            error={error ?? undefined}
-            hint={
-              editing && secretHint
-                ? `Clé actuelle : ${secretHint}. Chiffrée sur votre instance, elle n'est jamais réaffichée.`
-                : "Commence par rk_live_. Chiffrée sur votre instance, elle n'est jamais réaffichée."
-            }
-          >
-            <Input type="password" autoComplete="off" placeholder="rk_live_…" value={secretKey} onChange={(e) => setSecretKey(e.target.value)} />
-          </Field>
+          {appMode ? (
+            error ? (
+              <p role="alert" className="text-destructive text-sm">
+                {error}
+              </p>
+            ) : null
+          ) : (
+            <Field
+              label="Clé restreinte"
+              required
+              error={error ?? undefined}
+              hint={
+                editing && secretHint
+                  ? `Clé actuelle : ${secretHint}. Chiffrée sur votre instance, elle n'est jamais réaffichée.`
+                  : "Commence par rk_live_. Chiffrée sur votre instance, elle n'est jamais réaffichée."
+              }
+            >
+              <Input type="password" autoComplete="off" placeholder="rk_live_…" value={secretKey} onChange={(e) => setSecretKey(e.target.value)} />
+            </Field>
+          )}
+          {appAvailable && (!editing || connectedByApp) ? (
+            <Button
+              type="button"
+              variant="link"
+              size="xs"
+              onClick={() => {
+                setUseKey(!useKey)
+                setError(null)
+              }}
+            >
+              {useKey ? 'Se connecter avec Stripe, sans clé' : 'Utiliser plutôt une clé restreinte'}
+            </Button>
+          ) : null}
           {editing ? null : (
             <>
               <ChoiceGroup legend="Compte du solde Stripe" name={`${id}-account`} value={balanceAccount} onChange={setBalanceAccount} options={BALANCE_ACCOUNTS} />
@@ -262,7 +340,7 @@ export function StripeConnectDialog({ companyId, open, onOpenChange, onConnected
             Annuler
           </Button>
           <Button type="submit" form="stripe-connect-form" loading={submitting}>
-            {editing ? 'Enregistrer la clé' : 'Connecter Stripe'}
+            {appMode ? (editing ? 'Reconnecter avec Stripe' : 'Continuer avec Stripe') : editing ? 'Enregistrer la clé' : 'Connecter Stripe'}
           </Button>
         </DialogFooter>
       </DialogContent>

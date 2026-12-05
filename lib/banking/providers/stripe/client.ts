@@ -1,6 +1,7 @@
 /**
  * Stripe API client, read only, with a restricted API key (rk_live_ or
- * rk_test_) the user creates in the Stripe Dashboard.
+ * rk_test_) the user creates in the Stripe Dashboard, or the access token
+ * of the instance's Stripe app (app.ts, #188).
  *
  * - Balance: GET /v1/balance (https://docs.stripe.com/api/balance/balance_object)
  * - Balance transactions: GET /v1/balance_transactions
@@ -62,6 +63,14 @@ export const STRIPE_INVOICES_API_VERSION = '2026-11-18.endive'
 /** Shown when Stripe does not recognise the key (revoked, expired, mistyped). */
 export const STRIPE_KEY_REFUSED_MESSAGE =
   'Stripe refuse cette clé : vérifiez la clé restreinte (rk_live_…) dans le Dashboard Stripe, ou créez-en une nouvelle, puis mettez-la à jour depuis la page Banque.'
+
+/** Connected through the Stripe app (#188): Stripe no longer accepts its access token (app uninstalled from the account). */
+export const STRIPE_APP_REFUSED_MESSAGE =
+  "Stripe refuse l'accès de l'application Kledg, peut-être désinstallée du compte Stripe : reconnectez Stripe depuis la page Banque."
+
+/** Connected through the Stripe app: its manifest lacks a read permission, which only the operator of the instance can add. */
+export const STRIPE_APP_PERMISSIONS_MESSAGE =
+  "L'application Stripe de cette instance n'a pas le droit de lire ces données : son exploitant doit ajouter la permission de lecture à son manifeste (docs/connexions-bancaires.md), ou connectez Stripe avec une clé restreinte."
 
 /** Per-payout mode on a payout Stripe cannot break down (instant or manual). */
 export const STRIPE_PAYOUT_NOT_AUTOMATIC_MESSAGE =
@@ -204,14 +213,19 @@ export type StripeBalance = z.infer<typeof BalanceSchema>
 export type StripeBalanceTransaction = z.infer<typeof BalanceTransactionSchema>
 
 export interface StripeClientOptions {
-  secretKey: string
+  /**
+   * A restricted key, or, for a connection made through the Stripe app
+   * (#188, app.ts), a function that gives a valid access token: both read
+   * the API the same way.
+   */
+  secretKey: string | (() => Promise<string>)
   fetch?: typeof fetch
   /** Tests point the client at a fake server. */
   apiUrl?: string
 }
 
 export class StripeClient {
-  private readonly secretKey: string
+  private readonly secretKey: string | (() => Promise<string>)
   private readonly fetchImpl: typeof fetch
   private readonly apiUrl: string
 
@@ -224,16 +238,18 @@ export class StripeClient {
   private async get(path: string, params: URLSearchParams, operation: string, options: GetOptions = {}): Promise<unknown> {
     const { onBadRequest, onForbidden, version } = options
     const query = params.toString()
+    const key = typeof this.secretKey === 'string' ? this.secretKey : await this.secretKey()
     const response = await bankFetch('Stripe', this.fetchImpl, `${this.apiUrl}${path}${query ? `?${query}` : ''}`, {
-      headers: { Authorization: `Bearer ${this.secretKey}`, Accept: 'application/json', ...(version ? { 'Stripe-Version': version } : {}) },
+      headers: { Authorization: `Bearer ${key}`, Accept: 'application/json', ...(version ? { 'Stripe-Version': version } : {}) },
     })
     const body: unknown = await response.json().catch(() => null)
     if (!response.ok) {
       const error = (body as { error?: { code?: string; message?: string; type?: string } } | null)?.error
       // Logged with Stripe's detail (the permission it lacks), shown in French
       const failure = providerError({ provider: 'Stripe', status: response.status, code: error?.code, detail: error?.message, operation })
-      if (response.status === 401) throw new BankAuthorizationError(STRIPE_KEY_REFUSED_MESSAGE)
-      if (response.status === 403) throw new BankAuthorizationError(onForbidden ?? STRIPE_KEY_PERMISSIONS_MESSAGE)
+      const viaApp = typeof this.secretKey !== 'string'
+      if (response.status === 401) throw new BankAuthorizationError(viaApp ? STRIPE_APP_REFUSED_MESSAGE : STRIPE_KEY_REFUSED_MESSAGE)
+      if (response.status === 403) throw new BankAuthorizationError(viaApp ? STRIPE_APP_PERMISSIONS_MESSAGE : (onForbidden ?? STRIPE_KEY_PERMISSIONS_MESSAGE))
       if (response.status === 400 && onBadRequest) throw new ExternalServiceError(onBadRequest)
       throw failure
     }

@@ -311,6 +311,10 @@ export async function updateIntegrationCredentials(input: {
   // Empty secrets keep the stored ones: the form never shows them again
   const stored = openCredentials(provider, integration.credentials, integration.credentialsEncrypted, input.encryptionKey, input.companyId)
   const merged: Record<string, unknown> = { ...stored }
+  // A restricted key pasted on a connection made through the Stripe app replaces the app's tokens (#188)
+  if (provider === 'STRIPE' && typeof input.credentials.secretKey === 'string' && input.credentials.secretKey.trim()) {
+    for (const field of ['auth', 'accessToken', 'refreshToken', 'accessTokenExpiresAt']) delete merged[field]
+  }
   for (const [key, value] of Object.entries(input.credentials)) {
     if (typeof value === 'string' && value.trim() === '') continue
     merged[key] = typeof value === 'string' ? value.trim() : value

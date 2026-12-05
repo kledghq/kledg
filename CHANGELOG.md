@@ -4,6 +4,10 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ## [Non publié]
 
+### Ajouté
+
+- Stripe en un clic (#188) : sur une instance qui a son application Stripe (`STRIPE_APP_CLIENT_ID`, `STRIPE_APP_SECRET_KEY`), **Connecter Stripe** mène à une page de Stripe où l'on choisit son compte et accepte des accès en lecture seule, sans clé à copier. Les jetons sont chiffrés et renouvelés tout seuls, un à la fois. Une connexion se reconnecte avec le même compte Stripe, sans perdre ses comptes ni ses opérations. La clé restreinte reste proposée, et seule disponible sans application. La création de l'application (manifeste, vérification par Stripe) est décrite dans docs/connexions-bancaires.md.
+
 ## [0.11.1] - 2026-12-05
 
 ### Corrigé

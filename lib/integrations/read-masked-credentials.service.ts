@@ -14,6 +14,8 @@ export interface MaskedCredentials {
   provider: string
   type: string
   credentials: { login: string | null; secretKeyMasked: string | null; hasSecretKey: boolean }
+  /** Stripe connected through the instance's Stripe app (#188): no key to show, a reconnection instead. */
+  stripeApp: boolean
 }
 
 /** "••••" followed by the last 4 characters of a long secret (nothing more). */
@@ -66,5 +68,6 @@ export async function readMaskedCredentials(companyId: string, integrationId: st
       secretKeyMasked: maskSecret(secret),
       hasSecretKey: Boolean(secret),
     },
+    stripeApp: integration.provider === 'STRIPE' && stored.auth === 'app',
   }
 }

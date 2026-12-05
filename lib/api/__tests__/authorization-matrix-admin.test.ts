@@ -433,6 +433,63 @@ describe.skipIf(!available)('authorization matrix', () => {
     })
   })
 
+  describe('Stripe in one click through the instance’s Stripe app (#188)', () => {
+    beforeAll(reseed)
+    const ENV = { STRIPE_APP_CLIENT_ID: 'ca_matrix0123456789', STRIPE_APP_SECRET_KEY: 'rk_test_matrix0123456789' }
+    const availability: Call = { label: 'Stripe app availability', route: 'stripeApp', method: 'GET', path: () => `/api/banking/stripe/app?companyId=${A()}` }
+    const start = (body: Record<string, unknown> = {}): Call => ({
+      label: 'connect Stripe through the Stripe app',
+      route: 'stripeAppAuthorize',
+      method: 'POST',
+      path: () => '/api/banking/stripe/authorize',
+      body: () => ({ companyId: A(), balanceAccount: '517', granularity: 'payment', ...body }),
+    })
+    const withApp = async <T>(run: () => Promise<T>): Promise<T> => {
+      Object.assign(process.env, ENV)
+      try {
+        return await run()
+      } finally {
+        for (const name of Object.keys(ENV)) delete process.env[name]
+      }
+    }
+
+    it('exposes GET for the availability, POST to start, GET for the callback', async () => {
+      expect(Object.keys(await import('@/app/api/banking/stripe/app/route')).filter((k) => k !== 'dynamic')).toEqual(['GET'])
+      expect(Object.keys(await import('@/app/api/banking/stripe/authorize/route')).filter((k) => k !== 'dynamic')).toEqual(['POST'])
+      expect(Object.keys(await import('@/app/api/banking/stripe/callback/route')).filter((k) => k !== 'dynamic')).toEqual(['GET'])
+    })
+
+    it('hides the button and refuses to start without an app on the instance', async () => {
+      expect(await (await call('companyAdmin', availability)).json()).toEqual({ available: false })
+      expect((await call('companyAdmin', start())).status).toBe(400)
+    })
+
+    it('with an app: offers it, refuses a second connection, and starts a reconnection with a signed state in an HttpOnly cookie', async () => {
+      await withApp(async () => {
+        expect(await (await call('companyAdmin', availability)).json()).toEqual({ available: true })
+        expect((await call('companyAdmin', start())).status).toBe(409)
+        const stripe = await prisma.integration.findFirstOrThrow({ where: { companyId: A(), provider: 'STRIPE' } })
+        const response = await call('companyAdmin', start({ integrationId: stripe.id }))
+        expect(response.status).toBe(200)
+        const { url } = (await response.json()) as { url: string }
+        const install = new URL(url)
+        expect(install.origin).toBe('https://marketplace.stripe.com')
+        expect(install.searchParams.get('client_id')).toBe(ENV.STRIPE_APP_CLIENT_ID)
+        const cookie = response.headers.get('set-cookie') ?? ''
+        expect(cookie).toContain(`kledg_stripe_app=${install.searchParams.get('state')}`)
+        expect(cookie.toLowerCase()).toContain('httponly')
+        expect(cookie).toContain('Path=/api/banking/stripe/callback')
+      })
+    })
+
+    it('refuses a callback whose state is someone else’s, without this browser’s cookie (403), and a callback without state (404)', async () => {
+      const callback = WRITES.find((c) => c.label === 'come back from the Stripe app')!
+      expect((await call('companyAdmin', callback)).status).toBe(403)
+      const bare: Call = { label: 'callback without state', route: 'stripeAppCallback', method: 'GET', path: () => '/api/banking/stripe/callback?code=ac_abc' }
+      expect((await call('companyAdmin', bare)).status).toBe(404)
+    })
+  })
+
   describe('reads let through and own preferences (KLEDG-R3-AUTHZ-06)', () => {
     beforeAll(reseed)
     it.each([...READS_LET_THROUGH, ...OWN_PREFERENCES].map((c) => [c.label, c] as const))('%s: anonymous 401, member of B 404', async (_label, c) => {

@@ -33,7 +33,7 @@ Référence : [Revolut Business API](https://developer.revolut.com/docs/business
 
 ## Stripe (directe, solde du compte de paiement)
 
-Une **clé restreinte** (`rk_live_…`) créée dans le Dashboard Stripe (Développeurs, Clés API) avec l'accès en **lecture** au solde (Balance). Kledg refuse la clé secrète du compte (`sk_live_…`), qui permet de payer et de virer : il n'a besoin que de lire. Stripe répond 401 à une clé inconnue et 403 à une clé sans le droit nécessaire ; Kledg l'explique en français ([clés restreintes](https://docs.stripe.com/keys/restricted-api-keys)). Pour importer les factures Stripe ([import Stripe](factures-et-tiers.md#import-stripe)), la même clé doit aussi lire les factures (Invoices), les clients (Customers), les paiements (Charges, PaymentIntents) et les taux de taxe (Tax Rates) ; sans ces droits, seul l'import répond 403, la synchronisation du solde continue.
+Une **clé restreinte** (`rk_live_…`), ou l'application Stripe de l'instance quand elle en a une (voir ci-dessous). La clé est créée dans le Dashboard Stripe (Développeurs, Clés API) avec l'accès en **lecture** au solde (Balance). Kledg refuse la clé secrète du compte (`sk_live_…`), qui permet de payer et de virer : il n'a besoin que de lire. Stripe répond 401 à une clé inconnue et 403 à une clé sans le droit nécessaire ; Kledg l'explique en français ([clés restreintes](https://docs.stripe.com/keys/restricted-api-keys)). Pour importer les factures Stripe ([import Stripe](factures-et-tiers.md#import-stripe)), la même clé doit aussi lire les factures (Invoices), les clients (Customers), les paiements (Charges, PaymentIntents) et les taux de taxe (Tax Rates) ; sans ces droits, seul l'import répond 403, la synchronisation du solde continue.
 
 - **Le solde Stripe est un compte**, un par devise du solde (`externalAccountId` = la devise, `EUR`), sans IBAN. Son solde est celui de Stripe, fonds disponibles et en attente ensemble ([objet Balance](https://docs.stripe.com/api/balance/balance_object)).
 - **Compte comptable** : 517100 « Stripe » par défaut (PCG 517 « Autres organismes financiers », classe 51 : des fonds que la société peut virer, de la trésorerie), ou 467100 « Stripe » (PCG 467 « Divers comptes débiteurs et produits à recevoir » : une créance sur Stripe), au choix à la connexion (`Integration.config.balanceAccount`). Kledg le crée dans chaque exercice ouvert et y associe le compte en euros. Un compte dans une autre devise reste sans compte comptable : Kledg ne comptabilise pas une opération en devise depuis son montant (#131).
@@ -54,6 +54,49 @@ Une **clé restreinte** (`rk_live_…`) créée dans le Dashboard Stripe (Dével
 Les frais et les virements sont appliqués sans clic (en brouillon), les ventes et les remboursements restent des suggestions : leur taux dépend de ce que la société vend. Le virement passe par 58 « Virements internes » des deux côtés (PCG art. 1215-58) : débit côté Stripe, crédit côté banque, et le 58 se solde. Une règle que la société a déjà (même nom ou mêmes conditions) est gardée et signalée : une règle « Virements Stripe » qui passe le virement en 467 passerait chaque virement deux fois, en 58 côté Stripe et en 467 côté banque. Stripe facture ses frais sans TVA aux comptes de l'Union européenne hors Irlande ([taxes sur les frais Stripe](https://support.stripe.com/questions/taxation-of-stripe-fees)).
 
 Référence : [API Stripe, balance transactions](https://docs.stripe.com/api/balance_transactions/list).
+
+### Connexion en un clic : l'application Stripe de l'instance (#188)
+
+Une instance peut proposer de connecter Stripe sans clé à copier : l'utilisateur choisit son compte sur une page de Stripe et accepte des accès en lecture. Il faut pour cela une **application Stripe** à l'instance. Stripe Connect OAuth ne convient pas : une plateforme Standard doit y demander `read_write`, et seule une application Stripe obtient un accès en lecture seule, limité aux permissions de son manifeste ([OAuth de Connect](https://docs.stripe.com/connect/oauth-reference), [OAuth des applications Stripe](https://docs.stripe.com/stripe-apps/api-authentication/oauth)). Sans application, le bouton est masqué et la clé restreinte reste la seule voie. Avec une application, la clé reste proposée (« Utiliser plutôt une clé restreinte »).
+
+**Créer l'application** (une fois, par l'exploitant de l'instance, avec la [CLI Stripe](https://docs.stripe.com/stripe-apps/create-app)) : `stripe apps create`, puis dans `stripe-app.json` :
+
+```json
+{
+  "name": "Kledg",
+  "stripe_api_access_type": "oauth",
+  "distribution_type": "public",
+  "allowed_redirect_uris": ["https://votre-instance/api/banking/stripe/callback"],
+  "permissions": [
+    { "permission": "balance_read", "purpose": "Lire le solde Stripe, tenu en comptabilité comme un compte." },
+    { "permission": "balance_transaction_source_read", "purpose": "Lire les opérations du solde (paiements, frais, virements)." },
+    { "permission": "payout_read", "purpose": "Lire les virements vers la banque." },
+    { "permission": "charge_read", "purpose": "Rattacher chaque paiement à sa facture." },
+    { "permission": "payment_intent_read", "purpose": "Rattacher chaque paiement à sa facture." },
+    { "permission": "invoice_read", "purpose": "Importer les factures Stripe au registre des ventes." },
+    { "permission": "customer_read", "purpose": "Créer les clients des factures importées." },
+    { "permission": "tax_rate_read", "purpose": "Lire le taux et le pays de la TVA de chaque ligne de facture." }
+  ]
+}
+```
+
+Le nom d'une application publique ne peut pas contenir « Stripe ». L'URI de redirection doit être exactement celle de l'instance, en HTTPS ([manifeste](https://docs.stripe.com/stripe-apps/reference/app-manifest), [permissions](https://docs.stripe.com/stripe-apps/reference/permissions)). Chargez l'application (`stripe apps upload`). Testez-la avec les liens de l'onglet **Test externe** du Dashboard, puis soumettez-la à la vérification de Stripe : les liens publics ne fonctionnent qu'une fois l'application publiée.
+
+**Configurer l'instance** ([configuration.md](configuration.md)) :
+- `STRIPE_APP_CLIENT_ID` : l'identifiant client de l'application (`ca_…`) ;
+- `STRIPE_APP_SECRET_KEY` : une clé du compte développeur de l'application, qui échange les codes et renouvelle les jetons, de préférence une clé restreinte avec la permission **Connect OAuth** en écriture ;
+- `STRIPE_APP_AUTHORIZE_URL` (facultatif) : le lien d'installation de test, tant que Stripe n'a pas vérifié l'application. Par défaut `https://marketplace.stripe.com/oauth/v2/authorize`, seul l'hôte `marketplace.stripe.com` est accepté.
+
+**Le parcours** :
+- `POST /api/banking/stripe/authorize` garde les choix de la connexion (compte du solde, détail) dans un `state` signé par la clé de l'instance. Ce `state` est lié à l'utilisateur, valable 10 minutes, et posé aussi dans un cookie HttpOnly du navigateur.
+- Stripe renvoie vers `GET /api/banking/stripe/callback` avec le code (à usage unique, 5 minutes). Kledg l'échange sur `POST /v1/oauth/token` avec la clé du développeur.
+- Les jetons sont chiffrés comme les autres identifiants (`Integration.credentials`, `auth: 'app'`) : un jeton d'accès d'une heure et un jeton de renouvellement d'un an.
+- Une nouvelle connexion reçoit son compte comptable et ses règles comme avec une clé, puis la première synchronisation tourne.
+- Le navigateur revient sur la page Banque (`?stripe=connected`, `denied`, `exists`, `other-account` ou `error`).
+
+**Le renouvellement** : le jeton d'accès sert comme une clé restreinte (`Authorization: Bearer`). Kledg le renouvelle quand il expire dans moins de deux minutes. Le renouvellement remplace aussi le jeton de renouvellement, et l'ancien expire. Deux renouvellements simultanés, une synchronisation et un import de factures par exemple, enverraient donc le même jeton, et le second échouerait. Le renouvellement se fait donc sous un verrou de la ligne de l'intégration (`SELECT … FOR UPDATE`, `lib/banking/stripe-app-token.ts`) : celui qui attend relit le jeton enregistré par le premier.
+
+**Reconnecter** : si Stripe refuse le jeton (application désinstallée, un an sans synchronisation), l'utilisateur se reconnecte depuis la connexion existante. Ses comptes et ses opérations restent. La reconnexion n'est acceptée qu'avec le même compte Stripe (`stripe_user_id`), sinon deux soldes se mêleraient. Coller une clé restreinte sur une connexion par l'application remplace ses jetons.
 
 ## Autre banque : Ponto
 
