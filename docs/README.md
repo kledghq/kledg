@@ -40,6 +40,7 @@ Chaque page renvoie à son guide sur le site.
 - [Tableau de bord](tableau-de-bord.md) : widgets, sources de données, dispositions
 - [Abonnements](abonnements.md) : détection des paiements récurrents
 - [Budget](budget.md) : budget par compte et par mois, comparaison avec le réalisé
+- [Comptabilité analytique](analytique.md) : axes, étiquettes des lignes de charges et de produits, historique, résultat par étiquette
 - [Prévision de trésorerie](prevision-tresorerie.md) : solde bancaire projeté, sources de la prévision, seuil d'alerte
 - [Indicateurs financiers](indicateurs-financiers.md) : SIG, CAF, BFR, trésorerie nette, ratios, avec leurs comptes
 - [Provisions et subventions](provisions-et-subventions.md) : provisions, dépréciations, subventions d'investissement, travaux de clôture

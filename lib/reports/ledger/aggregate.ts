@@ -45,7 +45,7 @@ export interface AccountTotalsCents {
   creditCents: number
 }
 
-interface ValidatedLinesFilter {
+export interface ValidatedLinesFilter {
   companyId: string
   fiscalYearId: string
   from?: Date
@@ -61,7 +61,7 @@ interface ValidatedLinesFilter {
  * [from, to] (both optional, inclusive). One definition, so the yearly and
  * the monthly totals can never disagree.
  */
-function validatedLines({ companyId, fiscalYearId, from, to, excludeClosingEntries, accountId }: ValidatedLinesFilter): Prisma.Sql {
+export function validatedLines({ companyId, fiscalYearId, from, to, excludeClosingEntries, accountId }: ValidatedLinesFilter): Prisma.Sql {
   return Prisma.sql`
     FROM "entry_lines" l
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"

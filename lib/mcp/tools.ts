@@ -36,6 +36,7 @@ import { listTiers } from '@/lib/tiers/manage-tiers.service'
 import { getInvoice, listInvoices } from '@/lib/invoices/manage-invoices.service'
 import { registerExpenseReportReadTools } from '@/lib/mcp/expense-report-tools'
 import { registerBudgetReadTools } from '@/lib/mcp/budget-tools'
+import { registerAnalyticsReadTools } from '@/lib/mcp/analytics-tools'
 import { registerManagementFeeTools } from '@/lib/mcp/management-fee-tools'
 import { registerGroupTools } from '@/lib/mcp/group-tools'
 import { registerSubscriptionReadTools } from '@/lib/mcp/subscription-tools'
@@ -816,6 +817,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
 
   registerExpenseReportReadTools(server, access, guard)
   registerBudgetReadTools(server, guard)
+  registerAnalyticsReadTools(server, guard)
   registerManagementFeeTools(server, access, guard)
   registerGroupTools(server, access, guard)
   registerSubscriptionReadTools(server, guard)

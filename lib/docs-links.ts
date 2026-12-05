@@ -26,6 +26,7 @@ const DOCS_PAGES = {
   hosting: 'auto-hebergement/choisir-son-hebergement',
   docker: 'auto-hebergement/heberger-avec-docker',
   liasseFiscale: 'declarations/la-liasse-fiscale',
+  analytics: 'pilotage/la-comptabilite-analytique',
 } as const
 
 export type DocsPage = keyof typeof DOCS_PAGES

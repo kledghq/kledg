@@ -1,0 +1,68 @@
+# Comptabilité analytique
+
+Le guide d'utilisation (créer un axe et ses étiquettes, étiqueter une écriture, lire le résultat par étiquette) est sur le site : [La comptabilité analytique](https://www.kledg.com/fr/docs/pilotage/la-comptabilite-analytique). Cette page décrit le fonctionnement technique : code, API, règles de calcul, droits et limites d'implémentation.
+
+Le résultat de chaque projet, activité ou établissement, d'après des étiquettes données aux lignes de charges et de produits des écritures (#197). Code : `lib/analytics`, pages `/analytique/axes` (Axes analytiques) et `/analytique` (Résultat analytique), carte « Analytique » de la page d'une écriture, outils MCP `list_analytic_axes`, `get_entry_analytics`, `get_analytic_report` et, avec l'accès brouillons, `create_analytic_axis`, `create_analytic_tag`, `manage_analytic_axes`, `set_entry_analytics`.
+
+## Sources
+
+- Le PCG au 1er janvier 2026 répartit les opérations en 8 classes de comptes (art. 1131-1) : il n'y a plus de classe 9 analytique. Il ne cite la comptabilité analytique qu'en passant, comme une comptabilité que l'entité tient ou non (art. 618-13, coût standard) et pour les entreprises à plusieurs établissements (art. 1211-18). Kledg ne crée donc aucun compte analytique : les étiquettes vivent à côté des écritures.
+- Le FEC n'a aucun champ analytique (article A47 A-1 du LPF) ; des colonnes en plus seraient admises (FAQ du FEC de la DGFiP, question 6). Kledg n'en ajoute pas : le FEC reste celui des écritures.
+- L'administration peut demander la comptabilité analytique ou budgétaire quand elle existe, si elle concourt indirectement à la formation des résultats (BOI-BIC-DECLA-30-10-20-40, § 230), et l'entreprise conserve ce qui justifie ses écritures, directement ou indirectement (§ 490). Les étiquettes et l'historique de leurs changements sont donc conservés et consultables.
+- La validation fige les éléments de l'écriture (PCG art. 1031-3 ; BOI-BIC-DECLA-30-10-20-40, § 100) ; la clôture garantit l'intangibilité des enregistrements de l'exercice (PCG art. 1031-4). Les étiquettes ne sont pas des éléments de l'écriture : elles ne changent ni son journal, ni ses comptes, ni ses montants, ni son empreinte. Kledg permet donc de les changer sur une écriture validée, en consignant chaque changement, et les fige à la clôture de l'exercice. Aucun texte ne tranche ce point ; c'est la lecture la plus prudente.
+
+## Axes et étiquettes
+
+API `GET|POST /api/analytics/axes`, `PATCH|DELETE /api/analytics/axes/[id]`, `POST /api/analytics/axes/[id]/tags`, `PATCH|DELETE /api/analytics/tags/[id]` (`lib/analytics/manage-analytics.service.ts`).
+
+- Un **axe** est une façon de découper le résultat (Projet, Activité, Établissement) ; ses **étiquettes** en sont les valeurs (un projet, une activité). Une ligne peut recevoir une étiquette sur chaque axe.
+- Deux axes d'une société, ou deux étiquettes d'un axe, n'ont pas le même nom, sans tenir compte des majuscules. Au plus 20 axes par société, 500 étiquettes par axe, 80 caractères par nom.
+- **Archiver** un axe ou une étiquette garde les lignes qu'il a déjà, mais il n'en reçoit plus de nouvelles. Il reste dans le résultat des périodes où il a des montants.
+- **Supprimer** n'est possible que pour un axe ou une étiquette qu'aucune ligne n'utilise (409 sinon) : une étiquette utilisée s'archive.
+- Chaque création, modification et suppression est consignée au journal d'audit (`ANALYTIC_AXIS_*`, `ANALYTIC_TAG_*`). Les écritures d'une société passent une à une (verrou consultatif `kledg:analytic-axes:<société>`), si bien que les limites et les noms en double restent vrais jusqu'à l'insertion.
+- Base : tables `analytic_axes`, `analytic_tags` ; une étiquette reste dans la société de son axe (clé étrangère composée `axisId, companyId`) ; sécurité au niveau des lignes ([rls.md](rls.md)).
+
+## Étiquettes des lignes
+
+API `GET|PUT /api/entries/[id]/analytics` (`lib/analytics/set-entry-analytics.service.ts`, règles pures dans `lib/analytics/allocations.ts`).
+
+- Seules les lignes des comptes de **classe 6** (charges) et **7** (produits) reçoivent des étiquettes : l'analytique découpe le résultat, un compte de bilan n'est le coût ou le produit d'aucun projet.
+- Le **montant d'une ligne** est son débit moins son crédit, en centimes. Sur un axe, les parts d'une ligne font exactement ce montant : une ligne est entièrement répartie sur l'axe, ou pas du tout (son montant va alors à « Sans étiquette »). Les parts sont enregistrées avec le signe de la ligne.
+- Les parts se donnent toutes en **montant** (centimes positifs, quel que soit le sens de la ligne) ou toutes en **pourcentage** (deux décimales au plus, 100 % au total). En pourcentage, chaque part est arrondie vers zéro et la dernière prend le reste, comme toute répartition d'un montant dans Kledg ([conventions.md](conventions.md#money)) ; une part qui s'arrondit à zéro est refusée. Au plus 20 étiquettes par ligne et par axe.
+- `PUT` remplace les parts des lignes et des axes donnés (une liste vide retire les étiquettes de la ligne sur l'axe), garde les autres et ignore ce qui ne change pas. Une étiquette archivée, d'un autre axe ou d'une autre société est refusée.
+- **Brouillon ou écriture validée** : les étiquettes vivent hors du grand livre (table `entry_line_allocations`), si bien que l'écriture, son empreinte et le FEC ne changent pas.
+- **Historique** : chaque changement écrit au journal d'audit `ANALYTIC_ALLOCATIONS_UPDATE`, dans la même transaction, avec l'écriture, et par ligne et par axe les parts avant et après (noms des étiquettes à ce moment). La page de l'écriture et `GET` en montrent les 20 derniers. Les changements d'une même écriture passent un à un (la ligne de l'écriture est verrouillée), si bien que l'« avant » est bien l'état remplacé.
+- **Exercice clôturé** : le service répond 409, et la base refuse toute écriture dans `entry_line_allocations` d'un exercice clôturé (déclencheur `entry_line_allocations_guard`, qui appelle `kledg_assert_fiscal_year_open`). Le même déclencheur refuse toute modification d'une part (on la supprime et on en crée une autre) et une part d'une autre société que sa ligne.
+- **Brouillon modifié** : quand les lignes d'un brouillon sont réécrites, une nouvelle ligne de même compte, même débit et même crédit qu'une ancienne reprend ses étiquettes (`lib/analytics/carry-allocations.ts`).
+- **Contre-passation** : l'écriture d'extourne reprend les étiquettes de l'écriture d'origine, en sens inverse, si bien que les deux s'annulent aussi par étiquette. Si l'extourne est dans un autre exercice, ses comptes sont pris par numéro dans le plan de cet exercice.
+
+## Résultat par étiquette
+
+API `GET /api/reports/analytic?companyId=&axisId=&fiscalYearId=&startDate=&endDate=`, `GET /api/reports/analytic/export-excel` (mêmes paramètres) (`lib/analytics/get-analytic-report.service.ts`, calcul pur dans `lib/analytics/report.ts`).
+
+- **Écritures prises** : les mêmes que le compte de résultat, c'est-à-dire les écritures validées de l'exercice, sans l'écriture de clôture, sur les comptes de classe 6 et 7 (`validatedLines` de `lib/reports/ledger/aggregate.ts`). Les brouillons ne comptent pas. L'exercice en cours par défaut, en entier ou du jour au jour choisis.
+- Pour chaque étiquette : ses **produits** (crédit moins débit des parts sur la classe 7), ses **charges** (débit moins crédit des parts sur la classe 6) et son **résultat** (produits moins charges), avec le détail par compte.
+- **Sans étiquette** : ce qu'aucune étiquette de l'axe n'a reçu, compte par compte. Le total des lignes est donc le résultat du compte de résultat sur la même période.
+- Une étiquette active sans montant apparaît à zéro ; une étiquette archivée n'apparaît que si elle a des montants sur la période.
+- **Excel** : deux feuilles, « Résultat par étiquette » et « Détail par compte » ; fichier `Analytique_<axe>_<société>_<date>.xlsx`.
+
+## Droits
+
+| Action | Droit |
+| --- | --- |
+| Créer, renommer, archiver, supprimer un axe ou une étiquette | `ledger:manage` |
+| Lire les axes et les étiquettes d'une écriture | `entries:read` |
+| Changer les étiquettes d'une écriture | `entries:update` |
+| Résultat par étiquette | `reports:read` |
+| Export Excel | `reports:export`, dans la limite d'exports de l'utilisateur |
+
+## MCP
+
+`list_analytic_axes` et `get_entry_analytics` (droit `entries:read`), `get_analytic_report` (droit `reports:read`, `detail` pour les comptes) : montants en euros, parts aussi en pourcentage de la ligne. `export_report` avec `analytic_excel` et `axisId` renvoie le fichier Excel.
+
+Avec l'accès Lecture et brouillons (`kledg:write`), comme les routes : `create_analytic_axis` et `create_analytic_tag` (droit `ledger:manage`), `manage_analytic_axes` (renommer, archiver, rétablir ou supprimer un axe ou une étiquette, droit `ledger:manage`), `set_entry_analytics` (droit `entries:update`, parts en euros ou en pourcentage). Ces outils ne touchent jamais les écritures. Voir [mcp.md](mcp.md).
+
+## Hors de cette version
+
+- Pas de répartition automatique (clés de répartition, règles d'affectation qui étiquettent) ni de budget par étiquette.
+- Pas de colonnes analytiques dans le FEC ni dans les autres exports.

@@ -57,6 +57,7 @@ import { exportAgedBalanceExcel, exportAuxiliaryBalanceExcel } from '@/lib/repor
 import { exportGroup, GROUP_REPORTS, GroupExportQuerySchema } from '@/lib/group/export-group.service'
 import { CashForecastQuerySchema } from '@/lib/cash-forecast/load-cash-forecast.service'
 import { exportCashForecast } from '@/lib/cash-forecast/export-cash-forecast.service'
+import { AnalyticReportQuerySchema, exportAnalyticReportExcel } from '@/lib/analytics/get-analytic-report.service'
 
 const REPORT_EXPORT: Permission = { reports: ['export'] }
 
@@ -110,6 +111,8 @@ const EXPORTS = {
   auxiliary_balance_excel: exportOf(REPORT_EXPORT, AuxiliaryBalanceQuerySchema, (companyId, query) => exportAuxiliaryBalanceExcel(companyId, query)),
   /** GET /api/reports/journal/export-excel */
   journal_excel: exportOf(REPORT_EXPORT, JournalReportQuerySchema, (companyId, query) => exportJournalExcel(companyId, query)),
+  /** GET /api/reports/analytic/export-excel */
+  analytic_excel: exportOf(REPORT_EXPORT, AnalyticReportQuerySchema, (companyId, query) => exportAnalyticReportExcel(companyId, query)),
   /** GET /api/cash-forecast/export (reports:export and banking:read) */
   cash_forecast: exportOf({ reports: ['export'], banking: ['read'] }, CashForecastQuerySchema, (companyId, query) => exportCashForecast(companyId, query)),
   /** GET /api/group/export (reports:export in the holding, reports:read in each subsidiary read) */
@@ -128,8 +131,9 @@ const InputSchema = z.object({
   previousFiscalYearId: text(100).optional().describe('balance_sheet_excel: the N-1 column.'),
   variant: z.enum(['complete', 'simplified']).optional().describe('balance_sheet_*, income_statement_*: layout (complete by default).'),
   format: text(10).optional().describe('annexe: pdf or md; fixed_asset_movements, liasse, corporate_tax, vat_return, local_taxes, remuneration: pdf or csv; financial_indicators, group: csv or xlsx. The default of the route otherwise.'),
-  startDate: text(30).optional().describe('auxiliary_balance_excel, journal_excel, group (transactions): first day, yyyy-mm-dd.'),
-  endDate: text(30).optional().describe('auxiliary_balance_excel, journal_excel, group (transactions): last day, yyyy-mm-dd.'),
+  startDate: text(30).optional().describe('auxiliary_balance_excel, journal_excel, analytic_excel, group (transactions): first day, yyyy-mm-dd.'),
+  endDate: text(30).optional().describe('auxiliary_balance_excel, journal_excel, analytic_excel, group (transactions): last day, yyyy-mm-dd.'),
+  axisId: text(100).optional().describe('analytic_excel: the analytic axis, from list_analytic_axes (required).'),
   asOf: text(30).optional().describe('aged_balance_excel: the day of the aged balance, yyyy-mm-dd.'),
   journalId: text(100).optional().describe('journal_excel: one journal (all journals by default).'),
   period: text(20).optional().describe('vat_return: the period, yyyy-mm, yyyy-Tn or yyyy (the next return due by default).'),
@@ -169,7 +173,7 @@ export function registerExportTools(server: McpServer, access: McpAccess, guard:
     {
       title: 'Exporter un état en fichier',
       description: describeTool({
-        summary: `Generates the file of a report, exactly as its download button in Kledg (same service, same checks), and returns it in the result as an embedded resource (base64 blob with its MIME type and file name): balance_sheet_pdf, balance_sheet_excel, income_statement_pdf, income_statement_excel, annexe (pdf or md), fixed_asset_movements (2054, 2055, 2033-C; pdf or csv), liasse (liasse fiscale of the regime, box by box; pdf or csv), corporate_tax, vat_return, local_taxes, remuneration (pdf or csv), training_report (bilan pédagogique et financier, csv), financial_indicators (csv or xlsx), aged_balance_excel, auxiliary_balance_excel, journal_excel, cash_forecast (csv), group (holding and subsidiaries; csv or xlsx). Files above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB are refused: the user downloads them from Kledg. To read the figures, prefer the matching read tool (get_balance_sheet, get_vat_return...).`,
+        summary: `Generates the file of a report, exactly as its download button in Kledg (same service, same checks), and returns it in the result as an embedded resource (base64 blob with its MIME type and file name): balance_sheet_pdf, balance_sheet_excel, income_statement_pdf, income_statement_excel, annexe (pdf or md), fixed_asset_movements (2054, 2055, 2033-C; pdf or csv), liasse (liasse fiscale of the regime, box by box; pdf or csv), corporate_tax, vat_return, local_taxes, remuneration (pdf or csv), training_report (bilan pédagogique et financier, csv), financial_indicators (csv or xlsx), aged_balance_excel, auxiliary_balance_excel, journal_excel, analytic_excel (result per tag of an analytic axis), cash_forecast (csv), group (holding and subsidiaries; csv or xlsx). Files above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB are refused: the user downloads them from Kledg. To read the figures, prefer the matching read tool (get_balance_sheet, get_vat_return...).`,
         access: 'read',
         permission: REPORT_EXPORT,
         amounts: 'euros',

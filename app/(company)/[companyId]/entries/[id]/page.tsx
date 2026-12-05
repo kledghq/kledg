@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-with-ai-button'
 import { Amount, DateDisplay, EmptyState, PageHeader, StatusBadge, formatDisplayDate } from '@/components/shared'
 import { ReverseEntryDialog } from '@/components/features/accounting/reverse-entry-dialog'
+import { EntryAnalyticsCard } from '@/components/features/analytics/entry-analytics-card'
 import { logger } from '@/lib/logger'
 import { cn } from '@/lib/utils'
 import { parseCents, sumCents } from '@/lib/utils/money'
@@ -363,6 +364,8 @@ export default function EntryDetailPage() {
           </div>
         </CardContent>
       </Card>
+
+      <EntryAnalyticsCard key={entry.id} companyId={companyId} entryId={entry.id} />
 
       {isValidated && (
         <ReverseEntryDialog

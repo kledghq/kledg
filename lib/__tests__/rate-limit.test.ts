@@ -79,6 +79,7 @@ const LIMITED_ROUTES: Record<string, RegExp> = {
   'app/api/fec/route.ts': /enforceRateLimit\('export'/,
   'app/api/reports/liasse/export/route.ts': /enforceRateLimit\('export'/,
   'app/api/reports/journal/export-excel/route.ts': /enforceRateLimit\('export'/,
+  'app/api/reports/analytic/export-excel/route.ts': /enforceRateLimit\('export'/,
   'app/api/reports/aged-balance/export-excel/route.ts': /enforceRateLimit\('export'/,
   'app/api/reports/financial-indicators/export/route.ts': /enforceRateLimit\('export'/,
   'app/api/cash-forecast/export/route.ts': /enforceRateLimit\('export'/,
