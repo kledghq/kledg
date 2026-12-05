@@ -4,6 +4,8 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ## [Non publié]
 
+## [0.11.0] - 2026-12-05
+
 ### Ajouté
 
 - Factures Stripe (#189) : dans **Factures de vente**, **Importer de Stripe** reprend les factures finalisées de Stripe (Billing, Invoicing) au registre des ventes, avec leurs lignes, leur TVA par taux et le numéro de Stripe, et leurs clients en tiers. Une facture déjà importée n'est pas recréée, et une facture dont le numéro existe déjà dans Kledg est écartée : pas de doublon avec les factures émises dans Kledg. Une fois la facture comptabilisée, chaque paiement Stripe qui l'a réglée est préparé en brouillon contre le compte client, à la place d'une vente en 706, et sa validation lettre la facture. La clé restreinte Stripe doit pouvoir lire les factures, les clients et les paiements. Aussi par l'outil MCP `import_stripe_invoices`. Migration de la base : origine Stripe des factures et des tiers.
