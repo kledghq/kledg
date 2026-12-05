@@ -38,7 +38,7 @@ const line = (id: string, amount: number, tax: number) => ({
   description: 'Abonnement Pro',
   quantity: 1,
   quantity_decimal: '1',
-  taxes: [{ amount: tax, taxable_amount: amount, tax_behavior: 'exclusive', type: 'tax_rate_details' }],
+  taxes: [{ amount: tax, taxable_amount: amount, tax_behavior: 'exclusive', taxability_reason: 'standard_rated', type: 'tax_rate_details', tax_rate_details: { tax_rate: 'txr_fr20' } }],
   discount_amounts: [],
 })
 
@@ -74,6 +74,8 @@ function stripeMock(url: string, init: RequestInit): Response {
   const parsed = new URL(url)
   const list = (data: unknown[]) => json({ object: 'list', data, has_more: false })
   if (parsed.pathname === '/v1/invoices') return list(invoices)
+  if (parsed.pathname === '/v1/tax_rates/txr_fr20') return json({ id: 'txr_fr20', object: 'tax_rate', percentage: 20, country: 'FR', tax_type: 'vat', inclusive: false })
+  if (parsed.pathname === '/v1/tax_rates/txr_at20') return json({ id: 'txr_at20', object: 'tax_rate', percentage: 20, country: 'AT', tax_type: 'vat', inclusive: false })
   if (parsed.pathname === '/v1/invoice_payments') {
     const invoice = parsed.searchParams.get('invoice')
     return list([{ id: `inpay_${invoice}`, invoice, status: 'paid', payment: { type: 'payment_intent', payment_intent: `pi_${invoice}` } }])
@@ -141,7 +143,7 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
 
   it('reads only the invoice endpoints, with the restricted key and the pinned version', async () => {
     await importer.importStripeInvoices(books.companyId)
-    expect([...new Set(calls.map((c) => new URL(c.url).pathname))].sort()).toEqual(['/v1/charges', '/v1/invoice_payments', '/v1/invoices'])
+    expect([...new Set(calls.map((c) => new URL(c.url).pathname))].sort()).toEqual(['/v1/charges', '/v1/invoice_payments', '/v1/invoices', '/v1/tax_rates/txr_fr20'])
     for (const { init } of calls) {
       expect(init.method ?? 'GET').toBe('GET')
       const headers = init.headers as Record<string, string>
@@ -162,6 +164,16 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
     const again = await importer.importStripeInvoices(books.companyId)
     expect(again).toMatchObject({ tiers: { created: 0, updated: 0 }, invoices: { created: 0 } })
     expect(await prisma.invoice.count({ where: { companyId: books.companyId } })).toBe(1)
+  })
+
+  it('reads each tax rate once, and refuses a sale taxed at another country’s 20 %', async () => {
+    const austrian = stripeInvoice('in_at', 'DUR-0003', { customer: 'cus_2', customer_address: { line1: 'Ring 1', postal_code: '1010', city: 'Wien', country: 'AT' } })
+    ;(austrian.lines.data[0].taxes[0].tax_rate_details as { tax_rate: string }).tax_rate = 'txr_at20'
+    invoices = [stripeInvoice('in_1', 'DUR-0001'), stripeInvoice('in_2', 'DUR-0002'), austrian]
+    const result = await importer.importStripeInvoices(books.companyId)
+    expect(result.invoices.created).toBe(2)
+    expect(result.refused).toEqual([{ reference: 'DUR-0003', reason: expect.stringContaining('TVA de AT à 20') }])
+    expect(calls.filter((c) => new URL(c.url).pathname === '/v1/tax_rates/txr_fr20')).toHaveLength(1)
   })
 
   it('refuses an invoice whose number is already in the sales register', async () => {

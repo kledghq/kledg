@@ -183,7 +183,7 @@ Non utilisés : Qonto ne publie pas de liste des fournisseurs (ils viennent des
 
 ## Import Stripe
 
-Bouton **Importer de Stripe** de la page des factures de vente, `POST /api/invoices/import-stripe` et outil MCP `import_stripe_invoices` (droits `entries:create` et `banking:read`, limité comme tout appel bancaire). Lecture seule chez Stripe, avec la clé restreinte de la connexion Stripe ([connexions bancaires](connexions-bancaires.md#stripe-directe-solde-du-compte-de-paiement)) : elle doit aussi pouvoir lire les factures, les clients et les paiements. Code : `lib/invoices/import-stripe-invoices.service.ts`, `stripe-mapping.ts`, `stripe-payments.service.ts` (#189).
+Bouton **Importer de Stripe** de la page des factures de vente, `POST /api/invoices/import-stripe` et outil MCP `import_stripe_invoices` (droits `entries:create` et `banking:read`, limité comme tout appel bancaire). Lecture seule chez Stripe, avec la clé restreinte de la connexion Stripe ([connexions bancaires](connexions-bancaires.md#stripe-directe-solde-du-compte-de-paiement)) : elle doit aussi pouvoir lire les factures, les clients, les paiements et les taux de taxe. Code : `lib/invoices/import-stripe-invoices.service.ts`, `stripe-mapping.ts`, `stripe-payments.service.ts` (#189).
 
 Points d'accès utilisés, vérifiés dans la référence de l'API Stripe (docs.stripe.com, version `2026-11-18.endive`, envoyée dans l'en-tête `Stripe-Version`) :
 
@@ -193,11 +193,14 @@ Points d'accès utilisés, vérifiés dans la référence de l'API Stripe (docs.
 | `GET /v1/invoices/{id}/lines` | Les lignes d'une facture dont la liste intégrée est tronquée |
 | `GET /v1/invoice_payments?invoice=…` | Les paiements d'une facture payée : depuis la version 2025-03-31 (Basil), la facture ne porte plus son paiement |
 | `GET /v1/charges?payment_intent=…` | Les paiements (`ch_…`) d'une intention de paiement, l'identifiant que portent les opérations du compte Stripe |
+| `GET /v1/tax_rates/{id}` | Le taux de taxe (`txr_…`) qu'une ligne ne fait que nommer : pays, type de taxe (`vat`), pourcentage. Lu une fois par import |
 
 Ce qui est importé :
 
 - **Factures finalisées** (statuts `open`, `paid`, `uncollectible`), en euros, comme factures de vente d'origine Stripe (`source` et `origin` `STRIPE`, identifiant `in_…` dans `externalId`). Les brouillons et les factures annulées (`void`) sont ignorés. Le numéro reste celui de Stripe, hors des séries de Kledg (CGI ann. II art. 242 nonies A, I, 7°). Date d'émission : la date d'effet de la facture, heure de Paris.
-- **Lignes** : une ligne par ligne Stripe. Base HT : le montant taxable de sa taxe (remises déduites, prix TTC ramené au HT), sinon son montant moins ses remises. TVA : celle que Stripe a calculée ; le taux est le taux français qui la redonne sur cette base, au centime près. Une ligne taxée à un autre taux (TVA étrangère de Stripe Tax), avec plusieurs taxes ou négative (prorata, avoir) écarte la facture, comme un total qui ne tombe pas juste au centime : elle est signalée, jamais devinée.
+- **Lignes** : une ligne par ligne Stripe. Base HT : le montant taxable de sa taxe (remises déduites, prix TTC ramené au HT), sinon son montant moins ses remises. TVA : celle que Stripe a calculée, au taux que Stripe nomme (`taxes[].tax_rate_details.tax_rate`), jamais déduit des montants : 20 % est aussi le taux normal de l'Autriche et de la Bulgarie (tableau des taux de la Commission européenne), seul le pays du taux distingue la TVA française (#190).
+- **TVA française** : un taux de type `vat` d'un pays du territoire de la TVA française (France continentale et Corse, Monaco, Guadeloupe, Martinique, La Réunion : BOI-TVA-CHAMP-20-10), à un taux français, dont la taxe sur la base redonne celle de la ligne au centime près. Un taux créé à la main dans Stripe sans pays compte comme français pour un client de ce territoire ou sans adresse, et seulement pour lui. Une taxe nulle (autoliquidation, client exonéré, pas de collecte) donne une ligne à 0 %, quel que soit le pays.
+- **Écartées, avec la raison** : la TVA d'un autre pays (vente à distance taxable dans un autre État membre, déclarée au guichet unique OSS, CGI art. 258 A et 298 sexdecies G, pas encore prise en charge), une autre taxe (sales tax...), plusieurs taxes sur une ligne, une ligne négative (prorata, avoir), un total qui ne tombe pas juste au centime : la facture est signalée, jamais devinée.
 - **Clients** : un tiers client par client Stripe (`Tiers.stripeId`, unique par société), créé depuis la facture ; son nom et son e-mail suivent la dernière facture importée.
 - **Pas de doublon** : une facture se retrouve par son identifiant Stripe, et un numéro déjà présent au registre des ventes (une facture émise dans Kledg) écarte la facture Stripe. Une facture déjà comptabilisée garde ses montants : seuls son statut Stripe et ses paiements sont mis à jour.
 

@@ -2,16 +2,41 @@
  * Stripe invoices mapped to Kledg sales invoices (lib/invoices/stripe-mapping.ts),
  * with payloads shaped like Stripe's API reference (Invoice and Invoice Line
  * Item objects, API version 2026-11-18): amounts in cents, line taxes with
- * their taxable amount, dates in Unix seconds. Fictitious data.
+ * their taxable amount and the tax rate they name (Tax Rate object: country,
+ * tax_type, percentage), dates in Unix seconds. Fictitious data.
  */
 
 import { describe, expect, it } from 'vitest'
-import { frenchRateOf, mapStripeInvoice, stripeCustomerOf } from '../stripe-mapping'
-import type { StripeInvoice, StripeInvoiceLine } from '@/lib/banking/providers/stripe/client'
+import { frenchVatRateOf, mapStripeInvoice, stripeCustomerOf, taxRateIdsOf } from '../stripe-mapping'
+import type { StripeInvoice, StripeInvoiceLine, StripeTaxRate } from '@/lib/banking/providers/stripe/client'
 
 // 2026-03-02 09:00 UTC and 2026-04-01 22:30 UTC (2026-04-02 in Paris).
 const MARCH_2 = Date.UTC(2026, 2, 2, 9) / 1000
 const APRIL_1_LATE = Date.UTC(2026, 3, 1, 22, 30) / 1000
+
+const taxRate = (id: string, percentage: number, country: string | null, tax_type: string | null = 'vat'): StripeTaxRate => ({ id, percentage, country, tax_type })
+
+/** Rates of the tests: French 20 % and 5,5 %, Austrian 20 % (also the standard rate there), a hand-made 20 % without country, a US sales tax. */
+const RATES = new Map(
+  [
+    taxRate('txr_fr20', 20, 'FR'),
+    taxRate('txr_fr55', 5.5, 'FR'),
+    taxRate('txr_re85', 8.5, 'RE'),
+    taxRate('txr_at20', 20, 'AT'),
+    taxRate('txr_manual20', 20, null, null),
+    taxRate('txr_us', 8.875, 'US', 'sales_tax'),
+  ].map((rate) => [rate.id, rate]),
+)
+
+const tax = (amount: number, taxable: number, rate: string | StripeTaxRate = 'txr_fr20', over: Record<string, unknown> = {}) => ({
+  amount,
+  taxable_amount: taxable,
+  tax_behavior: 'exclusive',
+  taxability_reason: amount === 0 ? 'reverse_charge' : 'standard_rated',
+  type: 'tax_rate_details',
+  tax_rate_details: { tax_rate: rate },
+  ...over,
+})
 
 const line = (over: Partial<StripeInvoiceLine> = {}): StripeInvoiceLine => ({
   id: 'il_1',
@@ -20,7 +45,7 @@ const line = (over: Partial<StripeInvoiceLine> = {}): StripeInvoiceLine => ({
   description: 'Abonnement Pro',
   quantity: 2,
   quantity_decimal: '2.000000000000',
-  taxes: [{ amount: 5000, taxable_amount: 25000, tax_behavior: 'exclusive', type: 'tax_rate_details' }],
+  taxes: [tax(5000, 25000)],
   discount_amounts: [],
   ...over,
 })
@@ -44,27 +69,53 @@ const invoice = (over: Partial<StripeInvoice> = {}): StripeInvoice => ({
   ...over,
 })
 
-describe('frenchRateOf', () => {
-  it('finds the rate that gives back the tax', () => {
-    expect(frenchRateOf(25000, 5000)).toBe(2000)
-    expect(frenchRateOf(6000, 330)).toBe(550)
-    expect(frenchRateOf(1000, 0)).toBe(0)
+describe('frenchVatRateOf', () => {
+  const fr20 = RATES.get('txr_fr20')!
+
+  it('takes the rate Stripe names when it is French VAT, checking the tax against it', () => {
+    expect(frenchVatRateOf(25000, 5000, fr20, 'FR')).toEqual({ rateBp: 2000 })
+    expect(frenchVatRateOf(6000, 330, RATES.get('txr_fr55')!, 'FR')).toEqual({ rateBp: 550 })
+    expect(frenchVatRateOf(10000, 850, RATES.get('txr_re85')!, 'RE')).toEqual({ rateBp: 850 })
+    // One cent of rounding (Stripe rounds per line or per invoice).
+    expect(frenchVatRateOf(333, 66, fr20, 'FR')).toEqual({ rateBp: 2000 })
   })
 
-  it('prefers an exact match on a small base', () => {
-    // 10 % of 0,20 € is 2 cents; 13 % (3 cents) is also within one cent.
-    expect(frenchRateOf(20, 2)).toBe(1000)
+  it('makes a tax of zero a line at 0 %, whatever its country (reverse charge, exempt customer)', () => {
+    expect(frenchVatRateOf(10000, 0, RATES.get('txr_at20')!, 'AT')).toEqual({ rateBp: 0 })
+    expect(frenchVatRateOf(10000, 0, null, null)).toEqual({ rateBp: 0 })
   })
 
-  it('accepts one cent of rounding and refuses a foreign rate', () => {
-    expect(frenchRateOf(333, 66)).toBe(2000)
-    expect(frenchRateOf(10000, 1900)).toBeNull()
+  it('refuses another country’s VAT at the same percentage: 20 % is also the Austrian standard rate', () => {
+    expect(frenchVatRateOf(25000, 5000, RATES.get('txr_at20')!, 'AT')).toEqual({ refused: expect.stringContaining('TVA de AT à 20\u00a0%') })
+    // Even for a customer whose address says France: the rate's country decides.
+    expect(frenchVatRateOf(25000, 5000, RATES.get('txr_at20')!, 'FR')).toMatchObject({ refused: expect.stringContaining('guichet unique OSS') })
+  })
+
+  it('takes a hand-made rate without country as French only for a customer in France or without address', () => {
+    const manual = RATES.get('txr_manual20')!
+    expect(frenchVatRateOf(25000, 5000, manual, 'FR')).toEqual({ rateBp: 2000 })
+    expect(frenchVatRateOf(25000, 5000, manual, null)).toEqual({ rateBp: 2000 })
+    expect(frenchVatRateOf(25000, 5000, manual, 'BG')).toMatchObject({ refused: expect.stringContaining('client situé en BG') })
+  })
+
+  it('refuses another tax, an unknown or missing rate, and a tax that does not match its rate', () => {
+    expect(frenchVatRateOf(10000, 888, RATES.get('txr_us')!, 'US')).toMatchObject({ refused: expect.stringContaining('sales_tax') })
+    expect(frenchVatRateOf(10000, 1900, taxRate('txr_19', 19, 'FR'), 'FR')).toMatchObject({ refused: expect.stringContaining('inconnu en France') })
+    expect(frenchVatRateOf(10000, 2000, null, 'FR')).toEqual({ refused: 'taxe sans taux Stripe' })
+    expect(frenchVatRateOf(10000, 1000, fr20, 'FR')).toMatchObject({ refused: expect.stringContaining('ne correspond pas') })
+  })
+})
+
+describe('taxRateIdsOf', () => {
+  it('lists the rates to read once, skipping expanded ones and lines without tax', () => {
+    const lines = [line(), line({ id: 'il_2' }), line({ id: 'il_3', taxes: [tax(550, 10000, 'txr_fr55')] }), line({ id: 'il_4', taxes: [] }), line({ id: 'il_5', taxes: [tax(0, 100, RATES.get('txr_at20')!)] })]
+    expect(taxRateIdsOf(lines)).toEqual(['txr_fr20', 'txr_fr55'])
   })
 })
 
 describe('mapStripeInvoice', () => {
   it('maps lines, the VAT of the document and Paris dates', () => {
-    const result = mapStripeInvoice(invoice(), [line()])
+    const result = mapStripeInvoice(invoice(), [line()], RATES)
     expect(result.kind).toBe('ok')
     if (result.kind !== 'ok') return
     expect(result.invoice).toMatchObject({ externalId: 'in_1', number: 'ABCD-0001', issueDate: '2026-03-02', dueDate: '2026-04-02', status: 'paid' })
@@ -73,9 +124,9 @@ describe('mapStripeInvoice', () => {
   })
 
   it('takes the base after discounts and VAT included in the price', () => {
-    const inclusive = line({ amount: 12000, quantity: 1, quantity_decimal: null, taxes: [{ amount: 2000, taxable_amount: 10000, tax_behavior: 'inclusive' }] })
+    const inclusive = line({ amount: 12000, quantity: 1, quantity_decimal: null, taxes: [tax(2000, 10000, 'txr_fr20', { tax_behavior: 'inclusive' })] })
     const discounted = line({ id: 'il_2', amount: 5000, quantity: 3, quantity_decimal: null, taxes: [], discount_amounts: [{ amount: 1000 }], description: null })
-    const result = mapStripeInvoice(invoice({ total: 16000 }), [inclusive, discounted])
+    const result = mapStripeInvoice(invoice({ total: 16000 }), [inclusive, discounted], RATES)
     expect(result.kind).toBe('ok')
     if (result.kind !== 'ok') return
     expect(result.invoice.lines.map((l) => [l.label, l.quantityThousandths, l.unitPriceCents, l.vatRateBp, l.totalExclTaxCents])).toEqual([
@@ -97,12 +148,13 @@ describe('mapStripeInvoice', () => {
   it.each([
     ['another currency', invoice({ currency: 'usd' }), [line()], 'devise'],
     ['no number', invoice({ number: null }), [line()], 'numéro'],
-    ['a foreign VAT rate', invoice({ total: 29500 }), [line({ taxes: [{ amount: 4500, taxable_amount: 25000 }] })], 'taux de TVA'],
-    ['several taxes on a line', invoice(), [line({ taxes: [{ amount: 2500, taxable_amount: 25000 }, { amount: 2500, taxable_amount: 25000 }] })], 'plusieurs taxes'],
+    ['another country’s VAT at 20 %', invoice(), [line({ taxes: [tax(5000, 25000, 'txr_at20')] })], 'TVA de AT'],
+    ['an expanded foreign rate', invoice(), [line({ taxes: [tax(5000, 25000, RATES.get('txr_at20')!)] })], 'guichet unique OSS'],
+    ['several taxes on a line', invoice(), [line({ taxes: [tax(2500, 25000), tax(2500, 25000)] })], 'plusieurs taxes'],
     ['a negative line', invoice({ total: -1000 }), [line({ amount: -1000, taxes: [] })], 'négatif'],
     ['a total that does not add up', invoice({ total: 29000 }), [line()], 'total'],
   ])('refuses %s', (_, doc, lines, reason) => {
-    const result = mapStripeInvoice(doc, lines)
+    const result = mapStripeInvoice(doc, lines, RATES)
     expect(result.kind).toBe('refused')
     if (result.kind === 'refused') expect(result.reason).toContain(reason)
   })

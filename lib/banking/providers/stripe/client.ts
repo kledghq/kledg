@@ -15,7 +15,11 @@
  *   docs.stripe.com, 5 December 2026): GET /v1/invoices
  *   (https://docs.stripe.com/api/invoices/list), GET /v1/invoices/:id/lines,
  *   GET /v1/invoice_payments?invoice= (https://docs.stripe.com/api/invoice-payment/list)
- *   and GET /v1/charges?payment_intent= (https://docs.stripe.com/api/charges/list).
+ *   and GET /v1/charges?payment_intent= (https://docs.stripe.com/api/charges/list),
+ *   GET /v1/tax_rates/:id (https://docs.stripe.com/api/tax_rates/retrieve):
+ *   a line tax only names its rate (taxes[].tax_rate_details.tax_rate,
+ *   https://docs.stripe.com/api/invoice-line-item/object), whose country
+ *   tells French VAT from another country's at the same percentage.
  *   Since 2025-03-31.basil an invoice no longer names its charge or payment
  *   intent, and a charge no longer names its invoice: the invoice payments
  *   are the link (https://docs.stripe.com/changelog/basil/2025-03-31/add-support-for-multiple-partial-payments-on-invoices);
@@ -46,7 +50,7 @@ export const STRIPE_KEY_PERMISSIONS_MESSAGE =
 
 /** A restricted key that cannot read the invoices or their payments. */
 export const STRIPE_INVOICES_PERMISSIONS_MESSAGE =
-  "La clé Stripe n'a pas les droits pour lire les factures\u00a0: dans le Dashboard Stripe (Développeurs, Clés API), modifiez la clé restreinte et donnez-lui l'accès en lecture aux factures (Invoices), aux clients (Customers) et aux paiements (Charges et PaymentIntents), puis réessayez. Ces droits restent en lecture seule."
+  "La clé Stripe n'a pas les droits pour lire les factures\u00a0: dans le Dashboard Stripe (Développeurs, Clés API), modifiez la clé restreinte et donnez-lui l'accès en lecture aux factures (Invoices), aux clients (Customers) et aux paiements (Charges et PaymentIntents) ainsi qu'aux taux de taxe (Tax Rates), puis réessayez. Ces droits restent en lecture seule."
 
 /**
  * API version of the invoice calls: the field names of the invoice schemas
@@ -86,11 +90,27 @@ const BalanceTransactionSchema = z.looseObject({
   status: z.string().nullish(),
 })
 
+const TaxRateSchema = z.looseObject({
+  id: z.string(),
+  /** Percentage of the rate (20 for 20 %), up to four decimals. */
+  percentage: z.number(),
+  /** ISO 3166-1 alpha-2 country of the rate; null on a rate created by hand without one. */
+  country: z.string().nullish(),
+  /** "vat", "sales_tax", "gst"...; null on a rate created by hand without one. */
+  tax_type: z.string().nullish(),
+  jurisdiction: z.string().nullish(),
+  inclusive: z.boolean().nullish(),
+})
+
 const TaxSchema = z.looseObject({
   amount: z.number().int(),
   taxable_amount: z.number().int().nullish(),
   tax_behavior: z.string().nullish(),
+  /** Why the tax is what it is: standard_rated, reverse_charge, not_collecting, customer_exempt... */
+  taxability_reason: z.string().nullish(),
   type: z.string().nullish(),
+  /** The tax rate (txr_...), an id unless expanded. */
+  tax_rate_details: z.looseObject({ tax_rate: z.union([z.string(), TaxRateSchema]).nullish() }).nullish(),
 })
 
 const InvoiceLineSchema = z.looseObject({
@@ -159,6 +179,7 @@ export type StripeInvoice = z.infer<typeof InvoiceSchema>
 export type StripeInvoiceLine = z.infer<typeof InvoiceLineSchema>
 export type StripeInvoicePayment = z.infer<typeof InvoicePaymentSchema>
 export type StripeCharge = z.infer<typeof ChargeSchema>
+export type StripeTaxRate = z.infer<typeof TaxRateSchema>
 
 /** Id of a Stripe reference sent as an id or as an expanded object. */
 export function stripeIdOf(value: string | { id: string } | null | undefined): string | null {
@@ -265,6 +286,12 @@ export class StripeClient {
   /** The payments of an invoice (a Stripe invoice may be paid in several parts). */
   listInvoicePayments(invoiceId: string): Promise<StripeInvoicePayment[]> {
     return this.listAll('/invoice_payments', 'invoice_payments', InvoicePaymentSchema, new URLSearchParams({ invoice: invoiceId }), INVOICE_CALLS)
+  }
+
+  /** A tax rate (txr_...): its country, tax type and percentage, which an invoice line only names by id. */
+  async getTaxRate(taxRateId: string): Promise<StripeTaxRate> {
+    const body = await this.get(`/tax_rates/${encodeURIComponent(taxRateId)}`, new URLSearchParams(), 'tax_rate', INVOICE_CALLS)
+    return parseProviderResponse<StripeTaxRate>('Stripe', 'tax_rate', TaxRateSchema, body)
   }
 
   /** The charges a payment intent created (the ch_ ids the balance transactions point to). */

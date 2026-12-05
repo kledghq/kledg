@@ -4,6 +4,10 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ## [Non publié]
 
+### Corrigé
+
+- Factures Stripe et TVA étrangère (#190) : l'import lisait le taux de TVA d'une ligne à partir de ses montants. Une vente taxée à 20 % en Autriche ou en Bulgarie (le taux normal là-bas aussi) passait pour de la TVA française. Kledg lit désormais le taux que Stripe nomme sur la ligne, avec son pays : seule la TVA de France, Monaco, Guadeloupe, Martinique et La Réunion est reprise, à un taux français ; une facture taxée dans un autre pays (vente à distance déclarée au guichet unique OSS) est écartée avec la raison, à saisir dans Kledg. La clé restreinte Stripe doit aussi pouvoir lire les taux de taxe (Tax Rates).
+
 ## [0.11.0] - 2026-12-05
 
 ### Ajouté
