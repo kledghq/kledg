@@ -54,6 +54,9 @@ export const companySchema = z.object({
     if (error) ctx.addIssue({ code: 'custom', message: error })
   }),
   siren: z.string().min(9, 'Le SIREN doit contenir 9 chiffres').max(9, 'Le SIREN doit contenir 9 chiffres').regex(/^\d{9}$/, 'Le SIREN doit contenir exactement 9 chiffres'),
+  // Checked by the API against the SIREN (lib/companies/manage-company.service.ts).
+  vatNumber: z.string().max(20, '20 caractères au maximum').optional(),
+  taxOffice: z.string().max(200, '200 caractères au maximum').optional(),
   phone: z.string().optional(),
   email: z.string().email('Email invalide').optional().or(z.literal('')),
   logo: z.string().optional(),

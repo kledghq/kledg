@@ -8,6 +8,12 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 - Trésorerie : le solde Stripe tenu en 517100 « Stripe » (PCG 517 « Autres organismes financiers ») compte désormais dans la trésorerie, avec les comptes 512 : tuile et graphique du tableau de bord, solde de départ de la prévision de trésorerie quand il vient de la comptabilité, vue groupe. Un solde Stripe en 467 reste une créance, hors trésorerie.
 
+## [0.10.1] - 2026-12-05
+
+### Corrigé
+
+- Adresse du siège, numéro de TVA et SIE de la société (#205) : une société créée avec le SIRET et l'adresse de son siège n'avait pas d'adresse du siège, et la liasse fiscale la demandait (« À remplir ») alors qu'elle figurait sur l'établissement principal. L'adresse de l'établissement principal est désormais l'adresse du siège dès la création, et elle suit le nouvel établissement principal quand l'ancien est supprimé. **Société**, **Informations** reçoit deux champs, le numéro de TVA intracommunautaire (vérifié : un numéro français porte la clé et le SIREN de la société) et le service des impôts des entreprises (SIE), et dit où saisir l'adresse du siège. Migration de la base : adresse du siège des sociétés existantes reprise de leur établissement principal.
+
 ## [0.10.0] - 2026-11-30
 
 ### Ajouté

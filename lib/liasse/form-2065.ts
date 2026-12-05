@@ -62,7 +62,7 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
     manual(null, label, 'Les plus-values de cession ne sont pas calculées par Kledg (tableaux 2033-C cadre III, 2059-A à 2059-D).'),
   )
   const exemptions = manual(null, 'Abattements sur le bénéfice et exonérations (jeunes entreprises innovantes, entreprises nouvelles, zones...)', "Kledg n'applique aucun régime d'exonération : à remplir si la société en relève.")
-  const where = "Renseignez l'adresse du siège dans Société, Informations."
+  const where = "Renseignez l'adresse de l'établissement principal (le siège) dans Société, Informations, Établissements."
   const isSimplified = input.regime === 'simplified'
 
   const list: Array<[string, string, LiasseCell[]]> = [

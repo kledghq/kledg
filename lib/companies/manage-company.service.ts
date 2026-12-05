@@ -5,8 +5,9 @@
  * The share capital is derived, never typed: number of shares x nominal value
  * of a share (Code de commerce art. L. 223-2 and L. 224-2: the capital is
  * divided into shares of equal nominal value), computed in cents. Addresses
- * are managed through establishments (lib/companies/establishments.ts), which
- * keep the headquarters address in sync.
+ * are managed through establishments
+ * (lib/companies/manage-establishments.service.ts), which keep the
+ * headquarters address in sync with the main establishment's address.
  */
 
 import type { Prisma } from '@prisma/client'
@@ -21,6 +22,7 @@ import { LEGAL_TYPES } from './legal-forms'
 import { parseLogoInput } from './logo'
 import { companySlugFromChoice } from './slug'
 import { legalIdentifierTaken } from './identifiers'
+import { isValidVatNumber, normalizeVatNumber } from '@/lib/tiers/identifiers'
 
 /** A whole number or a decimal string, as forms send them; '' and null clear the value. */
 const numberInput = z.union([z.number(), z.string(), z.null()]).optional()
@@ -38,6 +40,10 @@ export const UpdateCompanySchema = z.object({
     .transform((value) => value.replace(/\s+/g, ''))
     .pipe(z.string().regex(/^\d{9}$/, 'Le SIREN compte exactement 9 chiffres.'))
     .optional(),
+  /** Numéro de TVA intracommunautaire: checked against the SIREN in updateCompany. */
+  vatNumber: optionalText(20),
+  /** Service des impôts des entreprises (SIE) the company files with. */
+  taxOffice: optionalText(200),
   phone: optionalText(50),
   email: z
     .union([z.literal(''), z.null(), z.email('Email invalide.')], { error: 'Email invalide.' })
@@ -133,13 +139,30 @@ function sharesCount(value: number | string): number {
 }
 
 /**
+ * The company's own VAT number in its canonical form (uppercase, no spaces).
+ * A French number is FR + key + SIREN (CGI art. 286 ter): it must carry the
+ * key and the SIREN of the company.
+ */
+function companyVatNumber(value: string, siren: string): string {
+  const vatNumber = normalizeVatNumber(value)
+  if (!vatNumber || !isValidVatNumber(vatNumber)) {
+    throw new ValidationError('Le numéro de TVA intracommunautaire est mal formé (ex. FR40303265045).')
+  }
+  if (vatNumber.startsWith('FR') && !vatNumber.endsWith(siren)) {
+    throw new ValidationError('Le numéro de TVA français doit se terminer par le SIREN de la société.')
+  }
+  return vatNumber
+}
+
+/**
  * Updates a company's profile. The slug is checked only when it changes; an
  * unchanged logo (forms always send it back) is not validated again; the
+ * VAT number is normalized and checked against the SIREN; the
  * share capital is recomputed when both the shares and their nominal value
  * are given.
  */
 export async function updateCompany(id: string, input: UpdateCompanyInput) {
-  const current = await prisma.company.findUnique({ where: { id }, select: { slug: true, logo: true } })
+  const current = await prisma.company.findUnique({ where: { id }, select: { slug: true, logo: true, siren: true } })
   if (!current) throw new NotFoundError(COMPANY_NOT_FOUND_MESSAGE)
 
   const data: Prisma.CompanyUpdateInput = {}
@@ -152,6 +175,10 @@ export async function updateCompany(id: string, input: UpdateCompanyInput) {
   }
   if (input.logo !== undefined && input.logo !== current.logo) data.logo = parseLogoInput(input.logo)
 
+  if (input.vatNumber !== undefined) {
+    data.vatNumber = input.vatNumber ? companyVatNumber(input.vatNumber, input.siren ?? current.siren) : null
+  }
+  if (input.taxOffice !== undefined) data.taxOffice = input.taxOffice
   if (input.name !== undefined) data.name = input.name
   if (input.phone !== undefined) data.phone = input.phone
   if (input.email !== undefined) data.email = input.email
