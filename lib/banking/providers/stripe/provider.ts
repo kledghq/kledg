@@ -22,7 +22,10 @@ import { StripeClient, type StripeBalance } from './client'
 import { mapStripeBalanceTransaction, mapStripePayout, stripeAmount } from './map'
 
 export interface StripeCredentials {
-  secretKey: string
+  /** The restricted key typed by the user. */
+  secretKey?: string
+  /** Or, for a connection made through the Stripe app (#188), a valid access token on demand (lib/banking/stripe-app-token.ts). */
+  accessToken?: () => Promise<string>
 }
 
 export type StripeGranularity = 'payment' | 'payout'
@@ -60,9 +63,14 @@ export class StripeProvider implements BankProvider {
   private granularity: StripeGranularity
 
   constructor(credentials: StripeCredentials, options: { fetch?: typeof fetch; apiUrl?: string; granularity?: StripeGranularity } = {}) {
-    if (!credentials.secretKey) throw new ValidationError('Collez la clé restreinte Stripe.')
-    assertRestrictedStripeKey(credentials.secretKey)
-    this.client = new StripeClient({ secretKey: credentials.secretKey.trim(), fetch: options.fetch, apiUrl: options.apiUrl })
+    let key: string | (() => Promise<string>)
+    if (credentials.accessToken) key = credentials.accessToken
+    else {
+      if (!credentials.secretKey) throw new ValidationError('Collez la clé restreinte Stripe.')
+      assertRestrictedStripeKey(credentials.secretKey)
+      key = credentials.secretKey.trim()
+    }
+    this.client = new StripeClient({ secretKey: key, fetch: options.fetch, apiUrl: options.apiUrl })
     this.granularity = options.granularity ?? 'payment'
   }
 

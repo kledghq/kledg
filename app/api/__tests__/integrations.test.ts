@@ -273,7 +273,19 @@ describe('GET /api/integrations/[id]/credentials', () => {
       provider: 'QONTO',
       type: 'BANKING',
       credentials: { login: 'org-login', secretKeyMasked: '••••1234', hasSecretKey: true },
+      stripeApp: false,
     })
+  })
+
+  it('says a Stripe connection goes through the Stripe app, with no key to show (#188)', async () => {
+    db.integration.findFirst.mockResolvedValue({
+      provider: 'STRIPE',
+      type: 'BANKING',
+      credentials: { auth: 'app', accessToken: 'sealed', refreshToken: 'sealed' },
+      credentialsEncrypted: true,
+    })
+    const body = await (await call(credentials.GET, url, { id: 'int-1' })).json()
+    expect(body).toMatchObject({ provider: 'STRIPE', stripeApp: true, credentials: { secretKeyMasked: null, hasSecretKey: false } })
   })
 
   it('reads the Ponto client id, and shows no hint for a secret it cannot decrypt', async () => {

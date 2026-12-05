@@ -25,6 +25,7 @@
 import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@prisma/client'
 import { IntegrationFeature, type SyncResult } from '@/lib/integrations/types'
+import { stripeAppAccessToken } from '@/lib/banking/stripe-app-token'
 import { logger } from '@/lib/logger'
 import { openCredentials } from '@/lib/banking/credentials'
 import { createBankProvider, isBankProvider, providerKind } from '@/lib/banking/providers'
@@ -104,7 +105,10 @@ export async function syncIntegration(
       createBankProvider(
         integration.provider,
         openCredentials(integration.provider, integration.credentials, integration.credentialsEncrypted, encryptionKey, integration.companyId),
-        { config: integration.config },
+        {
+          config: integration.config,
+          stripeAccessToken: () => stripeAppAccessToken(integration.id, integration.companyId, { encryptionKey }),
+        },
       )
   } catch (error) {
     // Credentials sealed with another instance key, or incomplete: the user reconnects

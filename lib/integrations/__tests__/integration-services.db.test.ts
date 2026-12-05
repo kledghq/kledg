@@ -140,6 +140,7 @@ describe.skipIf(!available)('integration services', () => {
         provider: 'QONTO',
         type: 'BANKING',
         credentials: { login: 'alpha-login', secretKeyMasked: '••••6789', hasSecretKey: true },
+        stripeApp: false,
       })
       await expect(masked.readMaskedCredentials(ids.a, ids.pontoB)).rejects.toMatchObject({ statusCode: 404 })
     })

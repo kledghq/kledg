@@ -19,6 +19,8 @@
 import { afterAll, beforeAll, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
+import { createStripeAppState } from '@/lib/banking/providers/stripe/app'
+import { getEncryptionKey } from '@/lib/crypto/encryption-key'
 
 /** The signed-in user the mocked session returns: every matrix file mocks @/lib/session with it. */
 export const session: { user: null | { id: string; email: string; name: string | null; role: string | null } } = { user: null }
@@ -633,6 +635,9 @@ export const ROUTE_MODULES = {
   revolut: () => import('@/app/api/banking/revolut/route'),
   revolutAuthorize: () => import('@/app/api/banking/revolut/authorize/route'),
   revolutCallback: () => import('@/app/api/banking/revolut/callback/route'),
+  stripeApp: () => import('@/app/api/banking/stripe/app/route'),
+  stripeAppAuthorize: () => import('@/app/api/banking/stripe/authorize/route'),
+  stripeAppCallback: () => import('@/app/api/banking/stripe/callback/route'),
   balanceSheetCompare: () => import('@/app/api/companies/[id]/balance-sheet/compare/route'),
   balanceSheetHistory: () => import('@/app/api/companies/[id]/balance-sheet/config/history/route'),
   balanceSheetLine: () => import('@/app/api/companies/[id]/balance-sheet/config/line/route'),
@@ -924,6 +929,16 @@ export const WRITES: Call[] = [
   { label: 'set up Revolut', route: 'revolut', method: 'POST', path: () => '/api/banking/revolut', body: () => ({ companyId: A() }) },
   { label: 'authorize Revolut', route: 'revolutAuthorize', method: 'POST', path: () => '/api/banking/revolut/authorize', body: () => ({ companyId: A(), clientId: 'client-id-123' }) },
   { label: 'finish Revolut consent', route: 'revolutCallback', method: 'GET', path: () => '/api/banking/revolut/callback?state=revolutaintegration0.nonce&code=abc' },
+  // No Stripe app on this instance: starting is refused (400) before any redirection
+  { label: 'connect Stripe through the Stripe app', route: 'stripeAppAuthorize', method: 'POST', path: () => '/api/banking/stripe/authorize', body: () => ({ companyId: A(), balanceAccount: '517', granularity: 'payment' }) },
+  // A state signed for company A, started by someone else, without this browser's cookie
+  {
+    label: 'come back from the Stripe app',
+    route: 'stripeAppCallback',
+    method: 'GET',
+    path: () =>
+      `/api/banking/stripe/callback?code=ac_abc&state=${encodeURIComponent(createStripeAppState({ companyId: A(), userId: 'someone-else', integrationId: null, balanceAccount: '517', granularity: 'payment' }, getEncryptionKey() as string))}`,
+  },
   { label: 'sync integration', route: 'integrationSync', method: 'POST', path: () => `/api/integrations/${ids.aIntegration}/sync`, params: p({ id: () => ids.aIntegration }), body: () => ({}) },
   { label: 'sync integrations', route: 'integrationsSync', method: 'POST', path: () => '/api/integrations/sync', body: () => ({ companyId: A() }) },
   { label: 'refresh company data', route: 'tasksRefresh', method: 'POST', path: () => '/api/tasks/refresh', body: () => ({ companyId: A() }) },
@@ -1086,6 +1101,7 @@ export const READS: Call[] = [
   { label: 'income statement layout', route: 'incomeStatementLayout', method: 'GET', path: () => `/api/companies/${A()}/income-statement/config?variant=simplified`, params: p({ id: A }) },
   { label: 'read income statement line', route: 'incomeStatementLineOne', method: 'GET', path: () => `/api/companies/${A()}/income-statement/config/line/${ids.aIsLine}`, params: p({ id: A, lineId: () => ids.aIsLine }) },
   { label: 'reconciliation context of a transaction', route: 'reconcile', method: 'GET', path: () => `/api/transactions/${ids.aTransaction}/reconcile`, params: p({ id: () => ids.aTransaction }) },
+  { label: 'Stripe app availability', route: 'stripeApp', method: 'GET', path: () => `/api/banking/stripe/app?companyId=${A()}` },
 ]
 
 /**
@@ -1170,6 +1186,8 @@ export const ACCOUNTANT_FORBIDDEN = new Set([
   'set up Revolut',
   'authorize Revolut',
   'finish Revolut consent',
+  'connect Stripe through the Stripe app',
+  'come back from the Stripe app',
   'create balance sheet line through the layout action',
   'snapshot balance sheet line',
   'create balance sheet line',

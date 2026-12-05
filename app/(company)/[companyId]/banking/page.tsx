@@ -53,6 +53,18 @@ function syncStatus(account: BankAccountRow): { tone: 'success' | 'neutral' | 'w
   return { tone: 'success', label: 'Synchronisé' }
 }
 
+/** What the connection through the Stripe app came back with (the callback's ?stripe=, #188). */
+const STRIPE_APP_OUTCOMES: Record<string, { ok: boolean; message: string }> = {
+  connected: { ok: true, message: 'Stripe connecté : vos paiements, frais et virements arrivent.' },
+  denied: { ok: false, message: 'Connexion annulée : Stripe n’a pas été connecté.' },
+  exists: { ok: false, message: 'Stripe est déjà connecté pour cette société : modifiez la connexion existante.' },
+  'other-account': {
+    ok: false,
+    message: 'Vous avez choisi un autre compte Stripe que celui de la connexion : reconnectez-vous avec le même compte, ou déconnectez Stripe puis connectez le nouveau compte.',
+  },
+  error: { ok: false, message: 'La connexion à Stripe a échoué. Réessayez, ou connectez Stripe avec une clé restreinte.' },
+}
+
 const NO_ACCOUNT_TEXT = 'Aucun compte bancaire. Connectez votre banque, ou ajoutez un compte et importez ses relevés.'
 
 export default function BankingPage() {
@@ -71,6 +83,18 @@ export default function BankingPage() {
   const { can, denied, roleLabel } = useCompanyAccess()
   const canManage = can({ banking: ['manage'] })
   const canReconcile = can({ banking: ['reconcile'] })
+
+  // Back from the Stripe app's install page: say how it went, once
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search)
+    const outcome = STRIPE_APP_OUTCOMES[query.get('stripe') ?? '']
+    if (!outcome) return
+    if (outcome.ok) toast.success(outcome.message)
+    else toast.error(outcome.message)
+    query.delete('stripe')
+    const rest = query.toString()
+    window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`)
+  }, [])
 
   const load = useCallback(async () => {
     if (!companyId) return

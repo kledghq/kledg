@@ -546,6 +546,9 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/banking/revolut/callback` | banking:manage | Exclu : connexion d'une banque |
 | `GET /api/banking/revolut` | banking:manage | Exclu : connexion d'une banque |
 | `POST /api/banking/revolut` | banking:manage | Exclu : connexion d'une banque |
+| `GET /api/banking/stripe/app` | banking:read | Exclu : connexion d'une banque |
+| `POST /api/banking/stripe/authorize` | banking:manage | Exclu : connexion d'une banque |
+| `GET /api/banking/stripe/callback` | banking:manage | Exclu : connexion d'une banque |
 | `POST /api/banking/select-account` | banking:manage | `manage_bank_accounts` (CT) |
 | `PATCH /api/budget-lines/[id]` | budgets:manage | `update_budget_line` (B) |
 | `DELETE /api/budget-lines/[id]` | budgets:manage | `delete_budget_items` (CT) |

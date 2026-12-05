@@ -22,7 +22,8 @@ export const SECRET_FIELDS: Record<string, readonly string[]> = {
   QONTO: ['secretKey'],
   PONTO: ['clientSecret'],
   REVOLUT: ['privateKey', 'refreshToken'],
-  STRIPE: ['secretKey'],
+  // Restricted key, or the tokens of the Stripe app (#188)
+  STRIPE: ['secretKey', 'accessToken', 'refreshToken'],
   // Receipt mailbox (lib/receipts/mailbox): the password, or the OAuth tokens of Google or Microsoft
   IMAP: ['password', 'accessToken', 'refreshToken'],
 }

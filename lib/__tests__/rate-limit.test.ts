@@ -100,6 +100,7 @@ const LIMITED_ROUTES: Record<string, RegExp> = {
   'app/api/banking/connections/[id]/refresh/route.ts': /limitBankCalls\(/,
   'app/api/banking/revolut/route.ts': /guardBankConnect\(/,
   'app/api/banking/revolut/authorize/route.ts': /guardBankConnect\(/,
+  'app/api/banking/stripe/authorize/route.ts': /guardBankConnect\(/,
   'app/api/banking/ponto/route.ts': /guardBankConnect\(/,
   'app/api/banking/attachments/sync/route.ts': /limitBankCalls\(/,
   'app/api/integrations/sync/route.ts': /limitBankCalls\(/,
