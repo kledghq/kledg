@@ -40,7 +40,7 @@ export function GroupTreasurySection() {
         <>
           <div className="grid gap-4 sm:grid-cols-3" aria-busy={report.loading || undefined}>
             <StatCard label="Soldes bancaires du groupe" value={eur ? <Amount value={eur.balanceCents / 100} /> : data ? <Amount value={0} /> : '-'} hint="Derniers soldes connus des banques, en euros" busy={report.loading} />
-            <StatCard label="Trésorerie comptable" value={data ? <Amount value={data.ledgerTotalCents / 100} /> : '-'} hint="Comptes 512 à la fin du dernier mois" busy={report.loading} />
+            <StatCard label="Trésorerie comptable" value={data ? <Amount value={data.ledgerTotalCents / 100} /> : '-'} hint="Comptes 512 et 517 à la fin du dernier mois" busy={report.loading} />
             <StatCard
               label="Comptes courants entre sociétés"
               value={data ? <Amount value={data.currentAccounts.reduce((s, b) => s + b.receivableCents, 0) / 100} /> : '-'}
@@ -62,7 +62,7 @@ export function GroupTreasurySection() {
                 <CardTitle>
                   <h2>Trésorerie mois par mois</h2>
                 </CardTitle>
-                <CardDescription>Soldes des comptes 512 en fin de mois, d&apos;après les écritures validées.</CardDescription>
+                <CardDescription>Soldes des comptes 512 et 517 en fin de mois, d&apos;après les écritures validées.</CardDescription>
               </div>
               <div>
                 <Label htmlFor="treasury-company" className="sr-only">

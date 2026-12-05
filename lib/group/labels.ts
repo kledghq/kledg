@@ -25,7 +25,7 @@ export const FIGURE_ROWS: Array<{ key: keyof KeyFigures; label: string; hint: st
   { key: 'chiffreAffairesCents', label: "Chiffre d'affaires", hint: 'Comptes 70' },
   { key: 'ebeCents', label: "Excédent brut d'exploitation", hint: 'Soldes intermédiaires de gestion' },
   { key: 'resultatCents', label: "Résultat de l'exercice", hint: 'Produits moins charges' },
-  { key: 'tresorerieCents', label: 'Trésorerie', hint: 'Solde des comptes 512 en fin de période' },
+  { key: 'tresorerieCents', label: 'Trésorerie', hint: 'Solde des comptes 512 et 517 en fin de période' },
   { key: 'capitauxPropresCents', label: 'Capitaux propres', hint: 'Résultat compris' },
   { key: 'endettementCents', label: 'Endettement financier', hint: 'Emprunts et dettes financières, hors découverts' },
   { key: 'totalBilanCents', label: 'Total du bilan', hint: 'Actif net, égal au passif' },

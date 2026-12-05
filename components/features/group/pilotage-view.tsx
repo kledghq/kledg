@@ -24,7 +24,7 @@ const KPIS = [
   { key: 'chiffreAffairesCents', label: "Chiffre d'affaires" },
   { key: 'ebeCents', label: "Excédent brut d'exploitation", signed: true },
   { key: 'resultatCents', label: 'Résultat', signed: true },
-  { key: 'tresorerieCents', label: 'Trésorerie', hint: "Comptes 512 en fin d'exercice" },
+  { key: 'tresorerieCents', label: 'Trésorerie', hint: "Comptes 512 et 517 en fin d'exercice" },
   { key: 'capitauxPropresCents', label: 'Capitaux propres', signed: true },
   { key: 'endettementCents', label: 'Endettement financier' },
 ] as const

@@ -9,6 +9,7 @@
  */
 
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
+import { CASH_ACCOUNT_PREFIXES } from './cash-accounts'
 
 /** Debit minus credit of the accounts whose number starts with one of `prefixes`. */
 function debitBalance(accounts: readonly AccountTotals[], prefixes: readonly string[]): number {
@@ -73,7 +74,7 @@ export interface LedgerSummary {
   creancesClientsCents: number
   /** Comptes 401 (fournisseurs), credit minus debit. */
   dettesFournisseursCents: number
-  /** Comptes 512 (banques), debit minus credit. */
+  /** Cash accounts 512 (banks) and 517 (payment providers), debit minus credit. */
   banqueCents: number
   /** Posts 60 to 65 by amount, largest first, and the rest of class 6 (66 to 69). */
   chargesParPoste: Array<{ code: string; label: string; cents: number }>
@@ -99,7 +100,7 @@ export function summarizeLedger(accounts: readonly AccountTotals[]): LedgerSumma
     tvaCents: hasMovement(accounts, ['445']) ? creditBalance(accounts, ['445']) : null,
     creancesClientsCents: debitBalance(accounts, ['411']),
     dettesFournisseursCents: creditBalance(accounts, ['401']),
-    banqueCents: debitBalance(accounts, ['512']),
+    banqueCents: debitBalance(accounts, CASH_ACCOUNT_PREFIXES),
     chargesParPoste,
     autresChargesCents: chargesCents - postsCents,
   }

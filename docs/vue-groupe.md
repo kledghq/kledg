@@ -137,7 +137,7 @@ Les mêmes règles que les [indicateurs financiers](indicateurs-financiers.md), 
 | Chiffre d'affaires | Comptes 70, crédit moins débit (2052 FL) |
 | Excédent brut d'exploitation | Soldes intermédiaires de gestion (`sig.ts`) |
 | Résultat de l'exercice | Produits moins charges |
-| Trésorerie | Solde des comptes 512 en fin d'exercice ; le graphique additionne les soldes de fin de mois des sociétés lisibles |
+| Trésorerie | Solde des comptes 512 et 517 en fin d'exercice ; le graphique additionne les soldes de fin de mois des sociétés lisibles |
 | Capitaux propres | Total DL du bilan, résultat compris |
 | Endettement financier | Emprunts et dettes financières (DS, DT, DU hors découverts, DV) |
 | Total du bilan | Actif net du bilan au modèle PCG par défaut |

@@ -47,7 +47,7 @@ export function GroupEvolutionSection() {
                 <CardTitle>
                   <h2>Trésorerie</h2>
                 </CardTitle>
-                <CardDescription>Soldes des comptes 512 de {label} en fin de mois.</CardDescription>
+                <CardDescription>Soldes des comptes 512 et 517 de {label} en fin de mois.</CardDescription>
               </CardHeader>
               <CardContent className="px-2 sm:px-5">
                 {!data ? (

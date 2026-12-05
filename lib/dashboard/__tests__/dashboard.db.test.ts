@@ -92,6 +92,7 @@ async function seed() {
     ['445660', 'TVA déductible sur autres biens et services'],
     ['445710', 'TVA collectée'],
     ['512000', 'Banque'],
+    ['517100', 'Stripe'],
     ['606100', 'Fournitures non stockables'],
     ['607000', 'Achats de marchandises'],
     ['613200', 'Locations immobilières'],
@@ -126,7 +127,8 @@ async function seed() {
   await entry(a25, journals.VE, '2025-09-15', 'Facture 2025-2', [['411000', '500.00', '0'], ['706000', '0', '500.00']])
 
   // 2026
-  await entry(a26, journals.AN, '2026-01-01', 'À-nouveaux', [['512000', '10000.00', '0'], ['101000', '0', '10000.00']])
+  // The Stripe balance (517) is cash too.
+  await entry(a26, journals.AN, '2026-01-01', 'À-nouveaux', [['512000', '9850.00', '0'], ['517100', '150.00', '0'], ['101000', '0', '10000.00']])
   await entry(a26, journals.VE, '2026-02-10', 'Facture 2026-1', [['411000', '1200.00', '0'], ['706000', '0', '1000.00'], ['445710', '0', '200.00']])
   await entry(a26, journals.VE, '2026-03-05', 'Vente de marchandises', [['411000', '600.00', '0'], ['707000', '0', '500.00'], ['445710', '0', '100.00']])
   await entry(a26, journals.AC, '2026-03-12', 'Achat de marchandises', [['607000', '300.00', '0'], ['445660', '60.00', '0'], ['401000', '0', '360.00']])
@@ -208,7 +210,8 @@ describe.skipIf(!available)('dashboard', () => {
       const sheet = (prefix: string) =>
         [...accounts.values()].filter((a) => a.code.startsWith(prefix)).reduce((s, a) => s + cents(a.debit) - cents(a.credit), 0)
       expect(summary.banqueCents).toBe(883_974)
-      expect(summary.banqueCents).toBe(sheet('512'))
+      expect(summary.banqueCents).toBe(sheet('512') + sheet('517'))
+      expect(sheet('517')).toBe(15_000)
       expect(summary.creancesClientsCents).toBe(85_000)
       expect(summary.creancesClientsCents).toBe(sheet('411'))
       expect(summary.dettesFournisseursCents).toBe(96_000)
@@ -249,7 +252,7 @@ describe.skipIf(!available)('dashboard', () => {
       expect(bank).toEqual({ balanceCents: 883_974, accounts: 1, otherCurrencies: 0 })
     })
 
-    it('draws the 512 balance month by month, ending on the balance of the year', async () => {
+    it('draws the 512 and 517 balance month by month, ending on the balance of the year', async () => {
       const treasury = await load('treasury')
       expect(treasury.openingCents).toBe(1_000_000)
       const byMonth = Object.fromEntries(treasury.points!.map((p) => [p.month, p.balanceCents]))

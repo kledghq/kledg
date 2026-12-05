@@ -51,7 +51,7 @@ palette slot or a fixed value (tested in `lib/appearance/__tests__/palette.test.
 | Token | Series |
 |---|---|
 | `--chart-revenue`, `--chart-expenses` | Produits and charges (dashboard, monthly bars) |
-| `--chart-treasury` | Trésorerie dans le temps (512 balance line) |
+| `--chart-treasury` | Trésorerie dans le temps (512 and 517 balance line) |
 | `--chart-breakdown` | Répartition des charges (bars per post) |
 | `--chart-debit`, `--chart-credit`, `--chart-balance` | Évolution du solde of an account (bars and cumulative line) |
 

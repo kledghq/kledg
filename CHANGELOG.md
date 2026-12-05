@@ -4,6 +4,10 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ## [Non publié]
 
+### Modifié
+
+- Trésorerie : le solde Stripe tenu en 517100 « Stripe » (PCG 517 « Autres organismes financiers ») compte désormais dans la trésorerie, avec les comptes 512 : tuile et graphique du tableau de bord, solde de départ de la prévision de trésorerie quand il vient de la comptabilité, vue groupe. Un solde Stripe en 467 reste une créance, hors trésorerie.
+
 ## [0.10.1] - 2026-12-05
 
 ### Corrigé

@@ -60,6 +60,11 @@ describe('summarizeLedger', () => {
     )
   })
 
+  it('counts a payment provider balance (517) as cash, not a receivable on it (467)', () => {
+    // PCG class 5: 517 "Autres organismes financiers"; 467 "Autres comptes débiteurs ou créditeurs" is class 4
+    expect(summarizeLedger([account('512000', 100_000, 0), account('517100', 25_000, 5_000), account('467100', 7_000, 0)]).banqueCents).toBe(120_000)
+  })
+
   it('computes the marge commerciale only for companies that sell merchandise (2052: FC minus FS and FT)', () => {
     expect(summarizeLedger([account('706000', 0, 100_000), account('604000', 30_000, 0)]).marge).toBeNull()
     expect(
