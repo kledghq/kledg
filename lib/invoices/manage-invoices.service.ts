@@ -193,7 +193,7 @@ export interface InvoiceSummary {
   updatedAt: string
   lettered: boolean
   letteringCode: string | null
-  source: 'MANUAL' | 'QONTO' | 'E_INVOICE'
+  source: 'MANUAL' | 'QONTO' | 'STRIPE' | 'E_INVOICE'
   origin: InvoiceOrigin
   /** Kledg created the invoice in Qonto (Qonto-first), rather than importing it. */
   createdInQonto: boolean

@@ -88,6 +88,7 @@ const LEVEL: Record<string, AccessLevel> = {
   upload_receipt: 'admin',
   manage_invoice: 'admin',
   import_qonto_invoices: 'admin',
+  import_stripe_invoices: 'admin',
   delete_tiers: 'admin',
   delete_budget_items: 'admin',
   delete_year_end_items: 'admin',
@@ -144,6 +145,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   upload_receipt: { transactionId: 'x', fileName: 'a.pdf', contentBase64: PDF },
   manage_invoice: { action: 'settle', invoiceId: 'x' },
   import_qonto_invoices: {},
+  import_stripe_invoices: {},
   delete_tiers: { tiersId: 'x' },
   delete_budget_items: { kind: 'budget', budgetId: 'x' },
   delete_year_end_items: { action: 'delete_grant', grantId: 'x' },
@@ -172,6 +174,7 @@ const HIGH_IMPACT: Record<string, Record<string, unknown>> = {
   upload_receipt: ARGS.upload_receipt,
   manage_invoice: ARGS.manage_invoice,
   import_qonto_invoices: ARGS.import_qonto_invoices,
+  import_stripe_invoices: ARGS.import_stripe_invoices,
   delete_tiers: ARGS.delete_tiers,
   delete_budget_items: ARGS.delete_budget_items,
   delete_year_end_items: ARGS.delete_year_end_items,
@@ -592,6 +595,13 @@ describe.skipIf(!available)('MCP tools covering the API', () => {
       const result = await call(admin, 'import_qonto_invoices', { companyId: ids.aCompany })
       expect(result.ok).toBe(false)
       expect(result.text).toMatch(/Qonto/)
+    })
+
+    it('answers in French when Stripe is not connected', async () => {
+      const admin = await apiKey('admin')
+      const result = await call(admin, 'import_stripe_invoices', { companyId: ids.aCompany })
+      expect(result.ok).toBe(false)
+      expect(result.text).toMatch(/Stripe n'est pas connecté/)
     })
   })
 

@@ -1,0 +1,248 @@
+/**
+ * Import of Stripe invoices (Stripe Billing and Invoicing) into the sales
+ * invoices, their customers into the tiers, and the booking of their
+ * Stripe payments (#189). Read only on Stripe's side, with the restricted
+ * key of the Stripe connection (lib/banking/providers/stripe/client.ts for
+ * the endpoints, stripe-mapping.ts for the amounts, stripe-payments.service.ts
+ * for the payments).
+ *
+ * Invariants owned here:
+ * - Stripe is called with the company's own stored key only;
+ * - idempotent: a customer is found again by its Stripe id (unique per
+ *   company and kind), an invoice by its Stripe id (unique per company and
+ *   source); running the import twice creates nothing twice;
+ * - no duplicate of an invoice issued in Kledg: an invoice whose number is
+ *   already in the sales register is refused and reported;
+ * - numbers stay as Stripe gives them (origin STRIPE), outside Kledg's
+ *   numbering series;
+ * - an imported invoice already posted keeps its amounts (its entry is the
+ *   books); only its Stripe status and payments are refreshed;
+ * - an invoice whose amounts do not add up is not imported, and reported.
+ */
+
+import { Prisma } from '@prisma/client'
+import { z } from 'zod'
+import { prisma } from '@/lib/prisma'
+import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
+import { calendarDay } from '@/lib/api/zod-fields'
+import { writeAuditLog } from '@/lib/audit'
+import { dayToDate } from '@/lib/accounting/entry-date'
+import { openCredentials, requireEncryptionKey } from '@/lib/banking/credentials'
+import { limitBankCalls } from '@/lib/banking/guard'
+import { StripeClient, stripeIdOf, type StripeInvoice } from '@/lib/banking/providers/stripe/client'
+import { getPaymentTerms } from '@/lib/companies/payment-terms.service'
+import { logger } from '@/lib/logger'
+import { createTiers, termsOfTiers } from '@/lib/tiers/manage-tiers.service'
+import { centsToDecimal } from '@/lib/utils/money'
+import { identityOf } from './import-qonto-invoices.service'
+import { defaultLineNature } from './line-nature'
+import type { MappedInvoice } from './qonto-mapping'
+import { defaultDueDate } from './status'
+import { mapStripeInvoice, stripeCustomerOf, type StripeCustomerSnapshot } from './stripe-mapping'
+import { bookStripeInvoicePayments, type StripePaymentsResult } from './stripe-payments.service'
+
+/** Body of POST /api/invoices/import-stripe. */
+export const ImportStripeBodySchema = z
+  .object({
+    since: calendarDay('Date de début invalide').optional(),
+  })
+  .optional()
+  .default({})
+
+export interface ImportStripeResult {
+  tiers: { created: number; updated: number }
+  invoices: { created: number; updated: number; unchanged: number }
+  /** Invoices Stripe holds that Kledg leaves aside on purpose (drafts, void). */
+  ignored: number
+  /** Invoices not imported, with the French reason. */
+  refused: Array<{ reference: string; reason: string }>
+  /** The Stripe payments of the imported invoices. */
+  payments: StripePaymentsResult
+}
+
+export const STRIPE_NOT_CONNECTED_MESSAGE = "Stripe n'est pas connecté pour cette société\u00a0: connectez-le depuis la page Banque."
+const UNREADABLE_MESSAGE = 'La clé Stripe enregistrée ne peut plus être lue\u00a0: saisissez-la de nouveau depuis la page Banque.'
+
+/** A Stripe client with the company's stored restricted key. */
+export async function stripeClientFor(companyId: string, options: { fetch?: typeof fetch } = {}): Promise<StripeClient> {
+  const integration = await prisma.integration.findFirst({
+    where: { companyId, provider: 'STRIPE', status: 'active', type: 'BANKING' },
+    select: { provider: true, credentials: true, credentialsEncrypted: true },
+  })
+  if (!integration) throw new NotFoundError(STRIPE_NOT_CONNECTED_MESSAGE)
+  let secretKey: unknown
+  try {
+    secretKey = openCredentials(integration.provider, integration.credentials, integration.credentialsEncrypted, requireEncryptionKey(), companyId).secretKey
+  } catch (error) {
+    logger.error('[Stripe] Stored key unreadable', error)
+    throw new ValidationError(UNREADABLE_MESSAGE)
+  }
+  if (typeof secretKey !== 'string' || !secretKey.trim()) throw new ValidationError(UNREADABLE_MESSAGE)
+  return new StripeClient({ secretKey: secretKey.trim(), fetch: options.fetch })
+}
+
+type Counters = Omit<ImportStripeResult, 'payments'>
+
+async function upsertCustomer(companyId: string, customer: StripeCustomerSnapshot, counters: Counters): Promise<string> {
+  const existing = await prisma.tiers.findFirst({ where: { companyId, kind: 'CUSTOMER', stripeId: customer.id }, select: { id: true, name: true, email: true } })
+  if (existing) {
+    if (existing.name !== customer.name || (customer.email && existing.email !== customer.email)) {
+      await prisma.tiers.update({ where: { id: existing.id }, data: { name: customer.name, ...(customer.email ? { email: customer.email } : {}) } })
+      counters.tiers.updated += 1
+    }
+    return existing.id
+  }
+  const identity = identityOf(null, customer.vatNumber)
+  const created = await createTiers(
+    companyId,
+    { kind: 'CUSTOMER', name: customer.name, ...identity, email: customer.email, address: customer.address, stripeId: customer.id },
+    { source: 'stripe' },
+  )
+  counters.tiers.created += 1
+  return created.id
+}
+
+/** The ids of the charges that paid an invoice (ch_...), read from its invoice payments. */
+async function chargesOf(stripe: StripeClient, invoice: StripeInvoice): Promise<string[]> {
+  if (!invoice.amount_paid) return []
+  const charges = new Set<string>()
+  for (const payment of await stripe.listInvoicePayments(invoice.id)) {
+    if (payment.status !== 'paid' || !payment.payment) continue
+    const direct = stripeIdOf(payment.payment.charge)
+    if (direct) charges.add(direct)
+    const intent = stripeIdOf(payment.payment.payment_intent)
+    if (intent) {
+      for (const charge of await stripe.listChargesOfPaymentIntent(intent)) {
+        if (charge.status === 'succeeded' || charge.paid) charges.add(charge.id)
+      }
+    }
+  }
+  return [...charges].sort()
+}
+
+const sameRefs = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((ref, i) => ref === b[i])
+
+async function saveInvoice(
+  companyId: string,
+  tiersId: string,
+  mapped: MappedInvoice,
+  paymentRefs: string[],
+  company: { siren: string; vatNumber: string | null; activityCode: string | null },
+  counters: Counters,
+) {
+  const existing = await prisma.invoice.findFirst({
+    where: { companyId, source: 'STRIPE', externalId: mapped.externalId },
+    select: { id: true, entryId: true, externalStatus: true, externalPaymentRefs: true },
+  })
+  if (existing?.entryId) {
+    if (existing.externalStatus !== mapped.status || !sameRefs(existing.externalPaymentRefs, paymentRefs)) {
+      await prisma.invoice.update({ where: { id: existing.id }, data: { externalStatus: mapped.status, externalPaymentRefs: paymentRefs } })
+      counters.invoices.updated += 1
+    } else counters.invoices.unchanged += 1
+    return
+  }
+  const clash = await prisma.invoice.findFirst({
+    where: { companyId, direction: 'SALE', number: mapped.number, ...(existing ? { id: { not: existing.id } } : {}) },
+    select: { id: true },
+  })
+  if (clash) {
+    counters.refused.push({ reference: mapped.number, reason: 'une facture de même numéro est déjà enregistrée dans Kledg' })
+    return
+  }
+  const tiers = await prisma.tiers.findUniqueOrThrow({ where: { id: tiersId }, select: { siren: true, vatNumber: true, paymentTermsDays: true, paymentTermsEndOfMonth: true, defaultAccountCode: true } })
+  // Stripe says nothing of goods or services: the tiers' account, else the company's activity (#132)
+  const nature = defaultLineNature({ tiersAccountCode: tiers.defaultAccountCode, activityCode: company.activityCode })
+  const dueDate = mapped.dueDate ?? defaultDueDate(mapped.issueDate, termsOfTiers(tiers) ?? (await getPaymentTerms(companyId)))
+  const data = {
+    tiersId,
+    number: mapped.number,
+    issueDate: dayToDate(mapped.issueDate),
+    dueDate: dayToDate(dueDate < mapped.issueDate ? mapped.issueDate : dueDate),
+    externalStatus: mapped.status,
+    externalPaymentRefs: paymentRefs,
+    sellerSiren: company.siren,
+    sellerVatNumber: company.vatNumber,
+    buyerSiren: tiers.siren,
+    buyerVatNumber: tiers.vatNumber,
+    totalExclTax: centsToDecimal(mapped.totals.totalExclTaxCents),
+    totalVat: centsToDecimal(mapped.totals.totalVatCents),
+    totalInclTax: centsToDecimal(mapped.totals.totalInclTaxCents),
+    lines: {
+      create: mapped.lines.map((line, i) => ({
+        position: i + 1,
+        label: line.label,
+        quantity: new Prisma.Decimal(line.quantityThousandths).div(1000),
+        unitPrice: centsToDecimal(line.unitPriceCents),
+        vatRateBp: line.vatRateBp,
+        totalExclTax: centsToDecimal(line.totalExclTaxCents),
+        nature,
+      })),
+    },
+    vatBreakdown: {
+      create: mapped.totals.breakdown.map((row) => ({ vatRateBp: row.vatRateBp, baseAmount: centsToDecimal(row.baseCents), vatAmount: centsToDecimal(row.vatCents) })),
+    },
+  }
+  await prisma.$transaction(async (tx) => {
+    if (existing) {
+      // Not posted (checked above, again under the row lock): replace its lines with the document's.
+      const locked = await tx.$queryRaw<Array<{ entryId: string | null }>>`SELECT "entryId" FROM "invoices" WHERE "id" = ${existing.id} FOR UPDATE`
+      if (locked[0]?.entryId) return
+      // The accounts and natures chosen in Kledg stay on the lines when the document keeps its shape.
+      const kept = await tx.invoiceLine.findMany({ where: { invoiceId: existing.id }, orderBy: { position: 'asc' }, select: { accountCode: true, nature: true, fixedAsset: true } })
+      const lines =
+        kept.length === mapped.lines.length
+          ? { create: data.lines.create.map((line, i) => ({ ...line, accountCode: kept[i].accountCode, nature: kept[i].nature, fixedAsset: kept[i].fixedAsset })) }
+          : data.lines
+      await tx.invoiceLine.deleteMany({ where: { invoiceId: existing.id } })
+      await tx.invoiceVatBreakdown.deleteMany({ where: { invoiceId: existing.id } })
+      await tx.invoice.update({ where: { id: existing.id }, data: { ...data, lines } })
+    } else {
+      await tx.invoice.create({ data: { ...data, companyId, direction: 'SALE', source: 'STRIPE', origin: 'STRIPE', externalId: mapped.externalId } })
+    }
+  })
+  if (existing) counters.invoices.updated += 1
+  else counters.invoices.created += 1
+}
+
+export async function importStripeInvoices(companyId: string, input: { since?: string } = {}, options: { fetch?: typeof fetch } = {}): Promise<ImportStripeResult> {
+  await limitBankCalls(companyId)
+  const stripe = await stripeClientFor(companyId, options)
+  const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { siren: true, vatNumber: true, activityCode: true } })
+  const counters: Counters = { tiers: { created: 0, updated: 0 }, invoices: { created: 0, updated: 0, unchanged: 0 }, ignored: 0, refused: [] }
+
+  const invoices = await stripe.listInvoices(input.since ? dayToDate(input.since) : undefined)
+  // Oldest first: a customer's tiers takes the name of its latest invoice.
+  for (const invoice of [...invoices].reverse()) {
+    const lines = invoice.lines?.has_more ? await stripe.listInvoiceLines(invoice.id) : (invoice.lines?.data ?? [])
+    const mapped = mapStripeInvoice(invoice, lines)
+    if (mapped.kind === 'ignored') {
+      counters.ignored += 1
+      continue
+    }
+    if (mapped.kind === 'refused') {
+      counters.refused.push({ reference: invoice.number || invoice.id, reason: mapped.reason })
+      continue
+    }
+    const customer = stripeCustomerOf(invoice)
+    if (!customer) {
+      counters.refused.push({ reference: mapped.invoice.number, reason: 'client absent' })
+      continue
+    }
+    const tiersId = await upsertCustomer(companyId, customer, counters)
+    await saveInvoice(companyId, tiersId, mapped.invoice, await chargesOf(stripe, invoice), company, counters)
+  }
+
+  const payments = await bookStripeInvoicePayments(companyId)
+  await writeAuditLog('info', 'Stripe invoices imported', {
+    action: 'IMPORT_STRIPE_INVOICES',
+    companyId,
+    metadata: {
+      tiers: counters.tiers,
+      invoices: counters.invoices,
+      ignored: counters.ignored,
+      refused: counters.refused.length,
+      payments: { booked: payments.booked, alreadyBooked: payments.alreadyBooked.length, failed: payments.failed.length },
+    },
+  })
+  return { ...counters, payments }
+}

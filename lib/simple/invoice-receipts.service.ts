@@ -21,7 +21,11 @@ import { prisma } from '@/lib/prisma'
 import { AccountingError, ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { logger } from '@/lib/logger'
 import { recordInvoicePayment, type SettlementResult } from '@/lib/invoices/invoice-payments.service'
-import { calendarDayOf } from '@/lib/utils/date'
+import { journalByCode } from '@/lib/accounting/journal-by-code'
+import { resolveBankAccountLedger } from '@/lib/banking/ledger-account'
+import { bankAccountMissingMessage, fiscalYearPeriods, type GeneratedLine } from '@/lib/reconciliation/service'
+import { bankLineOf, checkEntryDate } from '@/lib/reconciliation/validation'
+import { calendarDayOf, isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
 import { formatCentsFr, parseCents } from '@/lib/utils/money'
 import type { OpenInvoice } from './match-invoice'
 
@@ -154,6 +158,62 @@ export async function invoiceToPay(companyId: string, invoiceId: string, amountC
     customerAccountCode: line.account.code,
     auxiliaryAccountNumber: invoice.tiers.auxiliaryAccountNumber,
     remainingCents,
+  }
+}
+
+/** The entry of a bank credit that pays a sales invoice, ready for createEntryAndReconcile. */
+export interface InvoicePaymentEntry {
+  fiscalYearId: string
+  journalId: string
+  date: Date
+  description: string
+  lines: GeneratedLine[]
+}
+
+/**
+ * The entry of a bank credit of `amountCents` that pays `invoice`: the bank
+ * line and the customer line of the invoice (same account code, in the
+ * fiscal year of the payment, with the customer's auxiliary account), so the
+ * invoices module accepts it as the payment (recordInvoicePayment: same
+ * account, opposite side, same tiers, at most what is left to pay). Used by
+ * simple mode (a customer payment confirmed by the user) and by the Stripe
+ * invoices (a Stripe payment of an imported invoice).
+ */
+export async function invoicePaymentEntry(
+  companyId: string,
+  transaction: { date: Date; bankAccountId: string; amountCents: number },
+  invoice: InvoiceToPay,
+  description: string,
+): Promise<InvoicePaymentEntry> {
+  const day = toIsoDateUtc(transaction.date)
+  const dateCheck = checkEntryDate(await fiscalYearPeriods(companyId), day)
+  if (dateCheck.error !== null) throw new ValidationError(dateCheck.error)
+  const fiscalYear = dateCheck.fiscalYear
+  const customerAccount = await prisma.account.findFirst({ where: { companyId, fiscalYearId: fiscalYear.id, code: invoice.customerAccountCode }, select: { id: true } })
+  if (!customerAccount) {
+    throw new ValidationError(
+      `Le compte clients de la facture n° ${invoice.number} n'existe pas dans le plan comptable de l'exercice ${fiscalYear.year} : demandez à votre comptable de compléter le plan de comptes.`,
+    )
+  }
+  const bank = await resolveBankAccountLedger(companyId, fiscalYear.id, transaction.bankAccountId)
+  if (!bank) throw new ValidationError(bankAccountMissingMessage(fiscalYear.year))
+  const journal = await journalByCode(prisma, companyId, 'BQ', { create: { label: 'Banque' } })
+  return {
+    fiscalYearId: fiscalYear.id,
+    journalId: journal.id,
+    date: isoDateToUtc(day),
+    description,
+    lines: [
+      { accountId: bank.id, ...bankLineOf({ amountCents: transaction.amountCents, side: 'credit' }), description },
+      {
+        accountId: customerAccount.id,
+        debitCents: 0,
+        creditCents: transaction.amountCents,
+        description: `Facture n° ${invoice.number}, ${invoice.customerName}`,
+        auxiliaryAccountNumber: invoice.auxiliaryAccountNumber,
+        auxiliaryAccountLabel: invoice.customerName,
+      },
+    ],
   }
 }
 

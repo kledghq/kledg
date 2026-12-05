@@ -17,6 +17,7 @@ import { postInvoice, unpostInvoice } from '@/lib/invoices/post-invoice.service'
 import { resumeQontoInvoice } from '@/lib/invoices/create-in-qonto.service'
 import { listPaymentCandidates, recordInvoicePayment, removeInvoicePayment, settleInvoice } from '@/lib/invoices/invoice-payments.service'
 import { ImportQontoBodySchema, importQontoInvoices } from '@/lib/invoices/import-qonto-invoices.service'
+import { ImportStripeBodySchema, importStripeInvoices } from '@/lib/invoices/import-stripe-invoices.service'
 import { deleteTiers, getTiers } from '@/lib/tiers/manage-tiers.service'
 import { deleteBudget, deleteBudgetLine, getBudget } from '@/lib/budgets/manage-budgets.service'
 import { AssessmentQuerySchema, deleteAssessment, deleteProvision, getProvision } from '@/lib/provisions/manage-provisions.service'
@@ -119,6 +120,23 @@ const importQontoInvoicesTool = fullControlTool({
   idempotent: true,
   preview: async ({ since }) => ({ source: 'Qonto', since: since ?? null, note: 'Les factures déjà importées ne sont pas recréées.' }),
   execute: async ({ companyId, since }) => forAssistant(await importQontoInvoices(companyId, routeBody(ImportQontoBodySchema, { since }) ?? {})) as Record<string, unknown>,
+  audit: ({ since }) => ({ since: since ?? null }),
+})
+
+const importStripeInvoicesTool = fullControlTool({
+  name: 'import_stripe_invoices',
+  title: 'Importer les factures Stripe',
+  description: `Imports the finalized Stripe invoices of the company and their customers (read from Stripe with the restricted key of the Stripe connection, idempotent by Stripe id: an invoice already imported is not created again; an invoice whose number is already in the sales register is refused), as sales invoices to post. Then drafts the entry of each Stripe payment of a posted imported invoice against the customer account, so validating it letters the invoice. Optionally only invoices created since a day. Within the per-company limit of bank calls. ${ACTS_AS_USER} ${TWO_STEP}`,
+  input: { since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu : AAAA-MM-JJ').optional() },
+  permission: { entries: ['create'], banking: ['read'] },
+  amounts: 'euros',
+  never: 'posts or validates the imported invoices or payment entries, or changes anything in Stripe.',
+  openWorld: true,
+  targetState: ({ companyId }) => [companyLock(companyId)],
+  confirmation: true,
+  idempotent: true,
+  preview: async ({ since }) => ({ source: 'Stripe', since: since ?? null, note: 'Les factures déjà importées ne sont pas recréées.' }),
+  execute: async ({ companyId, since }) => forAssistant(await importStripeInvoices(companyId, routeBody(ImportStripeBodySchema, { since }) ?? {})) as Record<string, unknown>,
   audit: ({ since }) => ({ since: since ?? null }),
 })
 
@@ -465,6 +483,7 @@ const recordDisposalTool = fullControlTool({
 export function registerRecordTools(register: RegisterTool) {
   register(manageInvoiceTool)
   register(importQontoInvoicesTool)
+  register(importStripeInvoicesTool)
   register(deleteTiersTool)
   register(deleteBudgetItemsTool)
   register(deleteYearEndItemsTool)

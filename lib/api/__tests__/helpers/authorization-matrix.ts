@@ -264,6 +264,10 @@ export async function seedCompany(prefix: 'a' | 'b', name: string, slug: string,
   await prisma.integration.create({
     data: { id: `revolut${prefix}integration0`, companyId: company.id, provider: 'REVOLUT', type: 'BANKING', name: 'Revolut', credentials: {}, credentialsEncrypted: false },
   })
+  // A Stripe connection, so the Stripe invoices import gets past "not connected" (#189)
+  await prisma.integration.create({
+    data: { companyId: company.id, provider: 'STRIPE', type: 'BANKING', name: 'Stripe', credentials: { secretKey: 'rk_test_matrix0123456789' }, credentialsEncrypted: false },
+  })
   const template = await prisma.balanceSheetConfigTemplate.create({ data: { companyId: company.id, name: 'Modèle maison', reportVariant: 'simplified', configData: {} } })
   Object.assign(ids, { [`${prefix}BsLine`]: bsLine.id, [`${prefix}IsLine`]: isLine.id, [`${prefix}Connection`]: connection.id, [`${prefix}Template`]: template.id })
   const integration = await prisma.integration.create({
@@ -531,6 +535,7 @@ export const ROUTE_MODULES = {
   invoiceSettle: () => import('@/app/api/invoices/[id]/settle/route'),
   invoiceAttachment: () => import('@/app/api/invoices/[id]/attachment/route'),
   invoicesImportQonto: () => import('@/app/api/invoices/import-qonto/route'),
+  invoicesImportStripe: () => import('@/app/api/invoices/import-stripe/route'),
   invoicesImportEInvoice: () => import('@/app/api/invoices/import-e-invoice/route'),
   vatSettings: () => import('@/app/api/companies/[id]/vat-settings/route'),
   invoiceNumbering: () => import('@/app/api/companies/[id]/invoice-numbering/route'),
@@ -844,6 +849,7 @@ export const WRITES: Call[] = [
   { label: 'remove invoice payment', route: 'invoicePayment', method: 'DELETE', path: () => `/api/invoices/${ids.aPostedInvoice}/payments/none`, params: p({ id: () => ids.aPostedInvoice, paymentId: () => 'none' }) },
   { label: 'settle invoice', route: 'invoiceSettle', method: 'POST', path: () => `/api/invoices/${ids.aPostedInvoice}/settle`, params: p({ id: () => ids.aPostedInvoice }) },
   { label: 'import invoices from Qonto', route: 'invoicesImportQonto', method: 'POST', path: () => '/api/invoices/import-qonto', body: () => ({ companyId: A() }) },
+  { label: 'import invoices from Stripe', route: 'invoicesImportStripe', method: 'POST', path: () => '/api/invoices/import-stripe', body: () => ({ companyId: A() }) },
   { label: 'import an e-invoice', route: 'invoicesImportEInvoice', method: 'POST', path: () => '/api/invoices/import-e-invoice', form: () => ({ companyId: A(), mode: 'preview' }) },
   { label: 'update VAT settings', route: 'vatSettings', method: 'PUT', path: () => `/api/companies/${A()}/vat-settings`, params: p({ id: A }), body: () => ({ servicesVatOnDebits: true }) },
   {
