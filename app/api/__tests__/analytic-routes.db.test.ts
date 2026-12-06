@@ -4,8 +4,8 @@
  * accountant creates axes and tags and tags a validated entry, a read-only
  * member reads the tags and the report but changes nothing, another
  * company's axis, tag or entry answers as missing, French messages for bad
- * input, the Excel export. The authorization matrix covers every role on
- * every route.
+ * input, the Excel export, allocation keys (#197 phase 2). The
+ * authorization matrix covers every role on every route.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -61,6 +61,8 @@ describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
       axis: await import('@/app/api/analytics/axes/[id]/route'),
       axisTags: await import('@/app/api/analytics/axes/[id]/tags/route'),
       tag: await import('@/app/api/analytics/tags/[id]/route'),
+      axisKeys: await import('@/app/api/analytics/axes/[id]/keys/route'),
+      key: await import('@/app/api/analytics/keys/[id]/route'),
       entry: await import('@/app/api/entries/[id]/analytics/route'),
       report: await import('@/app/api/reports/analytic/route'),
       excel: await import('@/app/api/reports/analytic/export-excel/route'),
@@ -152,6 +154,41 @@ describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
     expect((await call('outsider', 'tag', 'DELETE', `/api/analytics/tags/${axis.tags[0].id}`, undefined, { id: axis.tags[0].id })).status).toBe(404)
     expect((await call('outsider', 'entry', 'GET', `/api/entries/${entry.id}/analytics`, undefined, { id: entry.id })).status).toBe(404)
     expect((await call('outsider', 'report', 'GET', `/api/reports/analytic?companyId=${other.companyId}&axisId=${axis.id}`)).status).toBe(404)
+  })
+
+  it('manages allocation keys and splits a line by one', async () => {
+    const axis = await (await call('accountant', 'axes', 'POST', '/api/analytics/axes', { companyId: books.companyId, name: 'Établissement', tags: ['Lyon', 'Paris'] })).json()
+    const [lyon, paris] = axis.tags
+    const shares = [
+      { tagId: lyon.id, percent: 60 },
+      { tagId: paris.id, percent: 40 },
+    ]
+    const created = await call('accountant', 'axisKeys', 'POST', `/api/analytics/axes/${axis.id}/keys`, { name: 'Loyer', shares }, { id: axis.id })
+    expect(created.status).toBe(201)
+    const key = await created.json()
+    expect(key.shares.map((s: { tagName: string; percent: number }) => [s.tagName, s.percent])).toEqual([
+      ['Lyon', 60],
+      ['Paris', 40],
+    ])
+
+    const short = await call('accountant', 'axisKeys', 'POST', `/api/analytics/axes/${axis.id}/keys`, { name: 'Eau', shares: [{ tagId: lyon.id, percent: 60 }] }, { id: axis.id })
+    expect(short.status).toBe(400)
+    expect((await short.json()).error).toMatch(/et non 100/)
+
+    const entry = await sale()
+    const lineId = entry.lines.find((l) => l.account.code === '706000')!.id
+    const tagged = await call('accountant', 'entry', 'PUT', `/api/entries/${entry.id}/analytics`, { lines: [{ lineId, axes: [{ axisId: axis.id, keyId: key.id }] }] }, { id: entry.id })
+    expect(tagged.status).toBe(200)
+    expect((await tagged.json()).lines.find((l: { id: string }) => l.id === lineId).allocations.map((a: { amountCents: number }) => a.amountCents)).toEqual([-90_000, -60_000])
+
+    expect((await call('viewer', 'key', 'PATCH', `/api/analytics/keys/${key.id}`, { name: 'X' }, { id: key.id })).status).toBe(403)
+    expect((await call('outsider', 'key', 'PATCH', `/api/analytics/keys/${key.id}`, { name: 'X' }, { id: key.id })).status).toBe(404)
+    const archived = await call('accountant', 'key', 'PATCH', `/api/analytics/keys/${key.id}`, { archived: true }, { id: key.id })
+    expect((await archived.json()).archived).toBe(true)
+    expect((await call('accountant', 'key', 'DELETE', `/api/analytics/keys/${key.id}`, undefined, { id: key.id })).status).toBe(204)
+    // The line keeps the split of the deleted key
+    const read = await call('viewer', 'entry', 'GET', `/api/entries/${entry.id}/analytics`, undefined, { id: entry.id })
+    expect((await read.json()).lines.find((l: { id: string }) => l.id === lineId).allocations).toHaveLength(2)
   })
 
   it('validates the input with French messages', async () => {

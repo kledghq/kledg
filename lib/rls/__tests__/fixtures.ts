@@ -146,6 +146,13 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('entry_line_allocations'), companyId, entryLineId: id('entry_lines'), axisId: id('analytic_axes'), tagId: id('analytic_tags'), amount: 100 },
       })
       record('entry_line_allocations', p, id('entry_line_allocations'))
+      // Allocation key (#197 phase 2): all of the axis on the tag
+      await prisma.analyticKey.create({ data: { id: id('analytic_keys'), companyId, axisId: id('analytic_axes'), name: 'Loyer' } })
+      record('analytic_keys', p, id('analytic_keys'))
+      await prisma.analyticKeyShare.create({
+        data: { id: id('analytic_key_shares'), companyId, keyId: id('analytic_keys'), axisId: id('analytic_axes'), tagId: id('analytic_tags'), basisPoints: 10000 },
+      })
+      record('analytic_key_shares', p, id('analytic_key_shares'))
 
       await prisma.bankConnection.create({ data: { id: id('bank_connections'), companyId } })
       record('bank_connections', p, id('bank_connections'))
@@ -169,6 +176,10 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
 
       await prisma.transactionRule.create({ data: { id: id('transaction_rules'), companyId, name: 'Regle' } })
       record('transaction_rules', p, id('transaction_rules'))
+      await prisma.transactionRuleAnalytic.create({
+        data: { id: id('transaction_rule_analytics'), companyId, ruleId: id('transaction_rules'), axisId: id('analytic_axes'), tagId: id('analytic_tags') },
+      })
+      record('transaction_rule_analytics', p, id('transaction_rule_analytics'))
       await prisma.transactionRuleCondition.create({
         data: { id: id('transaction_rule_conditions'), ruleId: id('transaction_rules'), conditionType: 'label', operator: 'contains', value: 'x' },
       })

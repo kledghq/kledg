@@ -114,3 +114,14 @@ export function sharesInCents(lineCents: number, shares: ShareInput[]): { cents:
   if (total !== Math.abs(lineCents)) return { error: 'les parts ne font pas le montant de la ligne', mismatch: true }
   return { cents: parts.map((c) => c * sign) }
 }
+
+/** Messages and audit action shared by the services and the rule executor, kept here so the executor imports no service. */
+export const AXIS_NOT_FOUND = 'Axe analytique introuvable'
+export const TAG_NOT_FOUND = 'Étiquette introuvable'
+export const KEY_NOT_FOUND = 'Clé de répartition introuvable'
+export const ANALYTIC_CHANGE_ACTION = 'ANALYTIC_ALLOCATIONS_UPDATE'
+
+/** The split of an allocation key as shares in percent (stored in hundredths of a percent). */
+export function keyToShares(key: { shares: Array<{ tagId: string; basisPoints: number }> }): ShareInput[] {
+  return key.shares.map((s) => ({ tagId: s.tagId, percent: s.basisPoints / 100 }))
+}

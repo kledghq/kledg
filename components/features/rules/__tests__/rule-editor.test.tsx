@@ -393,6 +393,7 @@ describe('rule editor page, saving', () => {
     expect(init.method).toBe('POST')
     expect(init.headers).toEqual({ 'Content-Type': 'application/json' })
     expect(bodyOf(saveCalls()[0])).toEqual({
+      analytics: [],
       companyId: 'c1',
       name: 'Abonnement téléphone',
       description: 'Box et mobile',

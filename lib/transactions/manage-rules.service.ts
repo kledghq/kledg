@@ -16,12 +16,14 @@ import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { compileRulePattern } from './rule-regex'
 import type { TransactionRuleConditionInput, TransactionRuleEntryLineInput } from './types'
 import { checkApprovedState } from '@/lib/approved-state/guard'
+import { RULE_ANALYTICS_INCLUDE, RuleAnalyticSchema, replaceRuleAnalyticsInTx, type RuleAnalyticInput } from '@/lib/analytics/rule-analytics'
 
 export const RULE_NOT_FOUND_MESSAGE = 'Règle introuvable'
 
 export const RULE_INCLUDE = {
   conditions: true,
   entryLines: { orderBy: { order: 'asc' } },
+  analytics: RULE_ANALYTICS_INCLUDE,
 } satisfies Prisma.TransactionRuleInclude
 
 export type RuleWithDetails = Prisma.TransactionRuleGetPayload<{ include: typeof RULE_INCLUDE }>
@@ -76,6 +78,12 @@ export const RuleInputSchema = z.object({
   autoCreate: z.boolean().optional(),
   conditions: z.array(RuleConditionSchema).max(50).optional(),
   entryLines: z.array(RuleEntryLineSchema).max(50).optional(),
+  /**
+   * Per analytic axis, the tag or allocation key given to the class 6 and 7
+   * lines of the entries the rule creates (#197). Omitted: kept as they are;
+   * given (even empty): replaced.
+   */
+  analytics: z.array(RuleAnalyticSchema).max(20).optional(),
 })
 
 export interface RuleInput {
@@ -88,6 +96,7 @@ export interface RuleInput {
   autoCreate?: boolean
   conditions?: TransactionRuleConditionInput[]
   entryLines?: TransactionRuleEntryLineInput[]
+  analytics?: RuleAnalyticInput[]
 }
 
 /**
@@ -172,10 +181,16 @@ export async function findRule(companyId: string, ruleId: string): Promise<RuleW
 export async function createRule(companyId: string, input: RuleInput, db: Prisma.TransactionClient | typeof prisma = prisma): Promise<RuleWithDetails> {
   const name = input.name?.trim()
   if (!name) throw new ValidationError('Donnez un nom à la règle.')
+  assertRulePatternsValid(input.conditions ?? [])
+  // The rule and its analytic tags are written together
+  if (db === prisma) return prisma.$transaction((tx) => createRuleInTx(tx, companyId, name, input))
+  return createRuleInTx(db as Prisma.TransactionClient, companyId, name, input)
+}
+
+async function createRuleInTx(db: Prisma.TransactionClient, companyId: string, name: string, input: RuleInput): Promise<RuleWithDetails> {
   const conditions = input.conditions ?? []
   const entryLines = input.entryLines ?? []
-  assertRulePatternsValid(conditions)
-  return db.transactionRule.create({
+  const created = await db.transactionRule.create({
     data: {
       companyId,
       name,
@@ -188,8 +203,10 @@ export async function createRule(companyId: string, input: RuleInput, db: Prisma
       conditions: { create: conditionRows(conditions) },
       entryLines: { create: lineRows(entryLines) },
     },
-    include: RULE_INCLUDE,
+    select: { id: true },
   })
+  if (input.analytics?.length) await replaceRuleAnalyticsInTx(db, companyId, created.id, input.analytics)
+  return db.transactionRule.findUniqueOrThrow({ where: { id: created.id }, include: RULE_INCLUDE })
 }
 
 /**
@@ -211,6 +228,7 @@ export async function updateRuleInTx(tx: Prisma.TransactionClient, companyId: st
   if (!rule) throw new NotFoundError(RULE_NOT_FOUND_MESSAGE)
   await tx.transactionRuleCondition.deleteMany({ where: { ruleId: rule.id } })
   await tx.transactionRuleEntryLine.deleteMany({ where: { ruleId: rule.id } })
+  if (input.analytics !== undefined) await replaceRuleAnalyticsInTx(tx, companyId, rule.id, input.analytics)
   return tx.transactionRule.update({
     where: { id: rule.id },
     data: {
@@ -246,7 +264,7 @@ export async function deleteRule(companyId: string, ruleId: string): Promise<{ i
  */
 export async function duplicateRule(companyId: string, ruleId: string): Promise<{ original: RuleWithDetails; copy: RuleWithDetails }> {
   const original = await findRule(companyId, ruleId)
-  const copy = await prisma.transactionRule.create({
+  const created = await prisma.transactionRule.create({
     data: {
       companyId,
       name: `${original.name} (copie)`,
@@ -275,8 +293,11 @@ export async function duplicateRule(companyId: string, ruleId: string): Promise<
           vatOnDebit: line.vatOnDebit,
         })),
       },
+      // Same company: the copy gives the same tags or keys
+      // The rule relation (ruleId, companyId) gives each row its company
+      analytics: { create: original.analytics.map((a) => ({ axisId: a.axisId, tagId: a.tagId, keyId: a.keyId })) },
     },
     include: RULE_INCLUDE,
   })
-  return { original, copy }
+  return { original, copy: created }
 }
