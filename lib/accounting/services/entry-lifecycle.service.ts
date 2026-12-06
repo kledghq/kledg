@@ -23,6 +23,7 @@ import { logger } from '@/lib/logger'
 import { ApprovedStateChangedError, checkApprovedState } from '@/lib/approved-state/guard'
 import { deleteFixedAssetsAcquiredByEntryInTx } from '@/lib/fixed-assets/delete-fixed-asset.service'
 import { syncFixedAssetsAcquiredByEntryInTx } from '@/lib/fixed-assets/acquisition-entry'
+import { allocationsOfEntryInTx, carryAllocationsInTx, reverseAllocationsInTx } from '@/lib/analytics/carry-allocations'
 import { ConflictError, NotFoundError, ValidationError, handleError } from '../errors'
 import { validateAccountingEntry, validateEntryBalance } from '../validator'
 import { amountTooLargeMessage, centsToDecimal, exceedsAmountColumn, parseCents, type AmountInput } from '@/lib/utils/money'
@@ -496,6 +497,8 @@ export async function updateDraftEntry(
 
       // A fixed asset created with the draft (simple mode) follows its asset line, or the edit is refused
       if (lines) await syncFixedAssetsAcquiredByEntryInTx(db, existing.companyId, existing, lines)
+      // Analytic tags of unchanged lines survive the replacement of the lines (#197)
+      const previousAllocations = lines ? await allocationsOfEntryInTx(db, existing.id) : []
       if (lines) await db.entryLine.deleteMany({ where: { accountingEntryId: existing.id } })
       await db.accountingEntry.update({
         where: { id: existing.id },
@@ -510,6 +513,7 @@ export async function updateDraftEntry(
       })
       if (lines) {
         await db.entryLine.createMany({ data: lineRows(existing.id, existing.entryNumber, fiscalYearId, lines) })
+        await carryAllocationsInTx(db, existing.id, previousAllocations)
       }
     }
 
@@ -662,6 +666,9 @@ export async function reverseEntry(
         currencyCode: line.currencyCode,
       })),
     })
+    // The reversal leaves the analytic tags the original went to (#197)
+    const accountByOriginal = new Map(original.lines.map((l, i) => [l.accountId, accountIds[i]]))
+    await reverseAllocationsInTx(db, original.id, created.id, (id) => accountByOriginal.get(id) ?? id)
     return getEntry(created.id, db)
   }, TX_OPTIONS).catch((error: unknown) => {
     // Two concurrent reversals of the same entry: the unique link refuses the second.

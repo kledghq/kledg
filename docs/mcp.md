@@ -176,6 +176,9 @@ Sur les objets où un assistant aide (une transaction à rapprocher, un brouillo
 | `get_group_structure` | Organigramme du groupe : personnes et sociétés, détentions avec leur pourcentage et leur catégorie (filiale, participation), détention directe, indirecte et totale de la holding et de chaque associé dans chaque société, dirigeants ; une filiale hors de l'autorisation est « Société non accessible », sans nom, identifiant ni pourcentage ; mêmes droits |
 | `simulate_tax_integration` | Impôt sur les sociétés de chaque société du groupe (tel que sa page le calcule), régime mère-fille entre elles, et simulation indicative d'intégration fiscale (CGI art. 223 A à 223 U) : conditions de chaque société, résultat d'ensemble et retraitements (quote-part de 1 % sur les dividendes du groupe, frais de gestion neutres, retraitements saisis en euros), déficits antérieurs, impôt du groupe face à la somme des impôts séparés, sources citées ; lecture seule, mêmes droits |
 | `list_budgets` | Budgets de la société, par exercice : nombre de lignes, charges, produits et résultat prévus ; droit `reports:read` |
+| `list_analytic_axes` | Axes analytiques et leurs étiquettes, avec leurs identifiants, l'archivage et le nombre de lignes de chaque étiquette ([analytique](analytique.md)) ; droit `entries:read` |
+| `get_entry_analytics` | Lignes d'une écriture avec leurs étiquettes par axe, part en euros et en pourcentage, lignes étiquetables (classes 6 et 7), modifiable ou non (exercice clôturé) et derniers changements ; droit `entries:read` |
+| `get_analytic_report` | Résultat par étiquette d'un axe sur un exercice ou une période : produits, charges, résultat, détail par compte, ligne « Sans étiquette », total égal au résultat du compte de résultat ; droit `reports:read` |
 | `get_budget` | Budget d'un exercice avec chaque ligne (identifiant pour `update_budget_line`, montants par mois, éléments récurrents, prévu par mois) ; droit `reports:read` |
 | `get_auxiliary_balance` | Balance auxiliaire d'une période : par client et fournisseur, solde d'ouverture, débits, crédits, solde de clôture et part non lettrée ; droit `reports:read` |
 | `get_tiers_flows` | Flux d'un exercice avec les clients et les fournisseurs (diagramme de la page Tiers) : montant TTC facturé à chaque client et par chaque fournisseur, avoirs déduits, écritures validées seulement, hors règlements et à-nouveaux, total et part de chacun ; droit `reports:read` |
@@ -202,7 +205,7 @@ Sur les objets où un assistant aide (une transaction à rapprocher, un brouillo
 | `get_transaction_details` | Ce qu'il faut pour traiter une transaction bancaire : ligne de banque, exercices, contreparties proposées, règles qui la reconnaissent, règle qu'elle suggère ; droit `banking:read` |
 | `simulate_rule` | L'écriture qu'une règle d'affectation (enregistrée ou en cours d'écriture) passerait pour une transaction d'exemple, sans rien écrire ; droit `banking:read` |
 | `list_rule_templates` | Bibliothèque de règles ([bibliothèque de règles](bibliotheque-de-regles.md)) : modèles de règles d'affectation (conditions, lignes, traitement de la TVA et sa raison, sources officielles), comptes rapprochés du plan de la société, modèles déjà ajoutés et règles proches, et suggestions classées par le nombre de transactions des 12 derniers mois que le modèle reconnaîtrait et qu'aucune règle ne reconnaît ; un modèle avec `templateId` ; droit `banking:read` |
-| `export_report` | Fichier d'un état, comme son bouton de téléchargement (même service, mêmes contrôles) : bilan et compte de résultat (PDF, Excel), annexe (PDF, Markdown), formulaires 2054, 2055 et 2033-C, impôt sur les sociétés, TVA, impôts locaux, rémunération (PDF, CSV), indicateurs financiers (CSV, Excel), balance âgée, balance auxiliaire et journal (Excel), prévision de trésorerie (CSV, droit `banking:read` en plus), vue de groupe (CSV, Excel) ; 5 Mo au plus ; droit `reports:export` (et `reports:read` dans chaque filiale lue pour le groupe) |
+| `export_report` | Fichier d'un état, comme son bouton de téléchargement (même service, mêmes contrôles) : bilan et compte de résultat (PDF, Excel), annexe (PDF, Markdown), formulaires 2054, 2055 et 2033-C, impôt sur les sociétés, TVA, impôts locaux, rémunération (PDF, CSV), indicateurs financiers (CSV, Excel), balance âgée, balance auxiliaire, journal et résultat analytique (Excel), prévision de trésorerie (CSV, droit `banking:read` en plus), vue de groupe (CSV, Excel) ; 5 Mo au plus ; droit `reports:export` (et `reports:read` dans chaque filiale lue pour le groupe) |
 | `get_qonto_statements` | Relevés mensuels des comptes Qonto que la société synchronise (liste filtrée par compte, IBAN et période, ou un relevé ; un autre compte de l'organisation Qonto est ignoré ou « introuvable »), sans les liens de fichier de Qonto ; droit `banking:read` |
 | `list_qonto_receipts` | Justificatifs que Qonto détient pour une transaction de la société ; droit `banking:read` |
 | `get_file` | Un document en ressource intégrée : justificatif d'une transaction, PDF d'une facture importée de Qonto, PDF d'un relevé Qonto ; 5 Mo au plus ; droit `banking:read` (justificatif, relevé) ou `entries:read` (facture) |
@@ -221,6 +224,10 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `create_budget` | Créer le budget d'un exercice ouvert, vide ou par grands postes (409 s'il existe) | `budgets:manage` | Non | Oui |
 | `create_budget_line` | Ajouter une ligne de budget (début de compte de classe 6 ou 7), montants par mois et éléments récurrents | `budgets:manage` | Non | Non |
 | `update_budget_line` | Modifier une ligne : compte, libellé ; montants et éléments récurrents donnés remplacent ceux de la ligne | `budgets:manage` | Oui | Oui |
+| `create_analytic_axis` | Créer un axe analytique, avec ses premières étiquettes | `ledger:manage` | Non | Non |
+| `create_analytic_tag` | Ajouter une étiquette à un axe non archivé | `ledger:manage` | Non | Non |
+| `manage_analytic_axes` | Renommer, archiver, rétablir ou supprimer un axe ou une étiquette (suppression refusée si une ligne l'utilise) | `ledger:manage` | Oui | Oui |
+| `set_entry_analytics` | Répartir les lignes de charges et de produits d'une écriture, brouillon ou validée, entre étiquettes (en pourcentage ou en euros) ; les parts données remplacent celles de la ligne sur l'axe ; refusé une fois l'exercice clôturé | `entries:update` | Oui | Oui |
 | `classify_subscription` | Confirmer, ignorer, compter une charge récurrente comme abonnement, remettre à traiter | `banking:reconcile` | Oui | Oui |
 | `add_subscription_to_budget` | Ajouter un abonnement détecté à une ligne de charges comme élément récurrent et le confirmer | `budgets:manage` et `banking:reconcile` | Non | Oui |
 | `create_provision` | Enregistrer une provision ou une dépréciation (compte, nature, justification) | `entries:create` | Non | Non |
@@ -411,6 +418,7 @@ Ce que l'assistant peut faire de chaque fonctionnalité récente (L : lecture, `
 | Fonctionnalité | Lecture | Brouillons | Contrôle total | Kledg seulement |
 | --- | --- | --- | --- | --- |
 | Budgets ([budget](budget.md)) | `list_budgets`, `get_budget`, `get_budget_report` | `create_budget`, `create_budget_line`, `update_budget_line` | `delete_budget_items` | |
+| Comptabilité analytique ([analytique](analytique.md)) | `list_analytic_axes`, `get_entry_analytics`, `get_analytic_report`, `export_report` (`analytic_excel`) | `create_analytic_axis`, `create_analytic_tag`, `manage_analytic_axes`, `set_entry_analytics` | | |
 | Abonnements détectés ([abonnements](abonnements.md)) | `list_detected_subscriptions` | `classify_subscription`, `add_subscription_to_budget` | `create_rule` (règle depuis un abonnement) | |
 | Frais de gestion ([frais de gestion](frais-de-gestion.md)) | `list_management_fee_conventions` (conventions, périodes facturées, filiales), `preview_management_fees` | | `manage_management_fee_convention` | Génération des factures (décision documentée ci-dessus) |
 | Notes de frais ([notes de frais](notes-de-frais.md)) | `list_expense_reports`, `get_expense_report`, `list_expense_claimants`, `list_expense_category_rules` | `create_draft_expense_report`, `update_draft_expense_report` | `manage_expense_report` (soumettre, renvoyer, valider, rouvrir, comptabiliser, rembourser, supprimer), `manage_expense_settings` (bénéficiaires et mots-clés) | |
@@ -450,9 +458,9 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 
 | | Gestionnaires | Couverts par un outil | Exclus |
 | --- | --- | --- | --- |
-| Qui modifient des données (POST, PUT, PATCH, DELETE) | 245 | 195 | 50 |
-| Lectures (GET) | 188 | 155 | 33 |
-| Total | 433 | 350 | 83 |
+| Qui modifient des données (POST, PUT, PATCH, DELETE) | 252 | 202 | 50 |
+| Lectures (GET) | 192 | 159 | 33 |
+| Total | 444 | 361 | 83 |
 
 ### Exclusions
 
@@ -534,6 +542,13 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `DELETE /api/banking/connections/[id]` | banking:manage | `manage_bank_accounts` (CT) |
 | `GET /api/banking/connections` | banking:read | `get_bank_sync_status` (L) |
 | `POST /api/banking/import-statement` | banking:reconcile | `import_statement` (CT) |
+| `GET /api/analytics/axes` | entries:read | `list_analytic_axes` (L) |
+| `POST /api/analytics/axes` | ledger:manage | `create_analytic_axis` (B) |
+| `PATCH /api/analytics/axes/[id]` | ledger:manage | `manage_analytic_axes` (B) |
+| `DELETE /api/analytics/axes/[id]` | ledger:manage | `manage_analytic_axes` (B) |
+| `POST /api/analytics/axes/[id]/tags` | ledger:manage | `create_analytic_tag` (B) |
+| `PATCH /api/analytics/tags/[id]` | ledger:manage | `manage_analytic_axes` (B) |
+| `DELETE /api/analytics/tags/[id]` | ledger:manage | `manage_analytic_axes` (B) |
 | `GET /api/banking/institutions` | banking:read | Exclu : connexion d'une banque |
 | `POST /api/banking/manual-accounts` | banking:manage | `create_bank_account` (CT) |
 | `GET /api/banking/missing-receipts` | banking:read | `list_missing_receipts` (L) |
@@ -699,6 +714,8 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `POST /api/entries/[id]/duplicate` | entries:create | `duplicate_entry` (B) |
 | `POST /api/entries/[id]/reverse` | entries:create, entries:validate | `reverse_entry` (CT) |
 | `GET /api/entries/[id]` | entries:read | `get_entry` (L) |
+| `GET /api/entries/[id]/analytics` | entries:read | `get_entry_analytics` (L) |
+| `PUT /api/entries/[id]/analytics` | entries:update | `set_entry_analytics` (B) |
 | `PATCH /api/entries/[id]` | entries:update | `update_draft_entry` (CT), `validate_entries` (CT) |
 | `DELETE /api/entries/[id]` | entries:delete | `delete_draft_entry` (CT) |
 | `POST /api/entries/bulk-delete` | entries:delete | `delete_draft_entry` (CT) ; Un appel par brouillon. |
@@ -848,6 +865,8 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/reports/financial-indicators/export` | reports:export | `export_report` (L) |
 | `GET /api/reports/financial-indicators` | reports:read | `get_sig` (L), `get_financial_ratios` (L) |
 | `GET /api/reports/grand-livre` | reports:read | `get_ledger_report` (L) |
+| `GET /api/reports/analytic/export-excel` | reports:export | `export_report` (L) |
+| `GET /api/reports/analytic` | reports:read | `get_analytic_report` (L) |
 | `GET /api/reports/journal/export-excel` | reports:export | `export_report` (L) |
 | `GET /api/reports/journal` | reports:read | `get_ledger_report` (L) |
 | `GET /api/reports/tiers-flows` | reports:read | `get_tiers_flows` (L) |

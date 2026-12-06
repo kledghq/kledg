@@ -177,6 +177,9 @@ model Company {
   expenseReports             ExpenseReport[]
   expenseCategoryRules       ExpenseCategoryRule[]
   budgets                    Budget[]
+  analyticAxes               AnalyticAxis[]
+  analyticTags               AnalyticTag[]
+  entryLineAllocations       EntryLineAllocation[]
   subscriptionDecisions      SubscriptionDecision[]
   managementFeeConventions   ManagementFeeConvention[]
   managementFeeSubsidiaryOf  ManagementFeeSubsidiary[]
@@ -444,6 +447,7 @@ model EntryLine {
   accountingEntry AccountingEntry  @relation("AccountingEntryLines", fields: [accountingEntryId, accountingEntryNumber], references: [id, entryNumber], onDelete: Cascade)
   account         Account          @relation("AccountEntryLines", fields: [accountId, accountFiscalYearId], references: [id, fiscalYearId], onDelete: NoAction)
   invoicePayments InvoicePayment[]
+  allocations     EntryLineAllocation[]
 
   /// Company of the entry, set by the database (trigger kledg_rls_entry_line_company)
   /// for the row level security policies (docs/rls.md). Never written by the app.
@@ -3261,4 +3265,74 @@ model KledgPurgeMark {
   txid String @id @default(dbgenerated("(pg_current_xact_id())::text"))
 
   @@map("kledg_purge_marks")
+}
+
+// ---------------------------------------------------------------------------
+// Analytic accounting (#197, docs/analytique.md): axes (Projet, Activité...),
+// their tags, and the share of each income or expense line given to a tag.
+// Kept outside the ledger: a tag never changes an entry, its hash or the FEC.
+
+/// An analytic axis of a company: a way to split the result (projects, activities, sites...).
+model AnalyticAxis {
+  id         String    @id @default(cuid())
+  companyId  String
+  name       String
+  /// Archived axes keep their tags and allocations but take no new ones.
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tags    AnalyticTag[]
+
+  @@unique([companyId, name])
+  @@unique([id, companyId])
+  @@index([companyId])
+  @@map("analytic_axes")
+}
+
+/// A tag of an axis (a project, an activity...). Never deleted once a line uses it: archived instead.
+model AnalyticTag {
+  id         String    @id @default(cuid())
+  companyId  String
+  axisId     String
+  name       String
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  company     Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /// On (axisId, companyId): the axis is always one of the tag's company.
+  axis        AnalyticAxis          @relation(fields: [axisId, companyId], references: [id, companyId], onDelete: Cascade)
+  allocations EntryLineAllocation[]
+
+  @@unique([axisId, name])
+  @@unique([id, axisId, companyId])
+  @@index([companyId])
+  @@index([axisId, companyId])
+  @@map("analytic_tags")
+}
+
+/// The share of an entry line (class 6 or 7) given to a tag. The shares of a
+/// line on one axis add up to the line's amount, debit minus credit, in cents.
+model EntryLineAllocation {
+  id          String   @id @default(cuid())
+  companyId   String
+  entryLineId String
+  axisId      String
+  tagId       String
+  /// Share of the line, debit minus credit like the line (negative for a credit line).
+  amount      Decimal  @db.Decimal(15, 2)
+  createdAt   DateTime @default(now())
+
+  company   Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  entryLine EntryLine   @relation(fields: [entryLineId], references: [id], onDelete: Cascade)
+  /// On (tagId, axisId, companyId): the tag is of this axis and this company. A used tag cannot be deleted.
+  tag       AnalyticTag @relation(fields: [tagId, axisId, companyId], references: [id, axisId, companyId], onDelete: NoAction)
+
+  @@unique([entryLineId, tagId])
+  @@index([entryLineId, axisId])
+  @@index([tagId, axisId, companyId])
+  @@index([companyId])
+  @@map("entry_line_allocations")
 }

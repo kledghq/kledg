@@ -131,6 +131,10 @@ const DRAFT_TOOLS = [
   'prepare_payroll_tax_entry',
   'create_budget',
   'create_budget_line',
+  'create_analytic_axis',
+  'create_analytic_tag',
+  'manage_analytic_axes',
+  'set_entry_analytics',
   'update_budget_line',
   'classify_subscription',
   'add_subscription_to_budget',
@@ -375,7 +379,7 @@ describe('draft tools', () => {
   // checks every right of the tool through the company guard before the
   // service runs.
   const dir = path.resolve(__dirname, '../drafts')
-  const toolFiles = ['budgets.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'training.ts']
+  const toolFiles = ['budgets.ts', 'analytics.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'training.ts']
   const define = readFileSync(path.join(dir, 'define.ts'), 'utf8')
 
   it('checks the company guard first, in the single registration path', () => {

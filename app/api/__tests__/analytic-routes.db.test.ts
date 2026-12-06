@@ -1,0 +1,173 @@
+/**
+ * Routes of analytic accounting (#197) against PostgreSQL, with only the
+ * session mocked (roles come from the members of the database): an
+ * accountant creates axes and tags and tags a validated entry, a read-only
+ * member reads the tags and the report but changes nothing, another
+ * company's axis, tag or entry answers as missing, French messages for bad
+ * input, the Excel export. The authorization matrix covers every role on
+ * every route.
+ */
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+
+const state = await vi.hoisted(async () => {
+  const { useTestDatabase } = await import('@/lib/__tests__/helpers/test-db')
+  useTestDatabase('analytic_routes')
+  return { user: null as { id: string; email: string; name: string; role: string } | null }
+})
+
+vi.mock('@/lib/session', () => ({ getCurrentUser: async () => state.user }))
+vi.mock('@/lib/rate-limit', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/rate-limit')>()), enforceRateLimit: vi.fn(async () => {}) }))
+
+import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
+import { seedMembership } from '@/lib/__tests__/helpers/membership'
+import { seedBooks, type Books } from '@/lib/invoices/__tests__/helpers/books'
+
+const available = await testDatabaseAvailable()
+
+type Handler = (request: Request, context?: { params: Promise<Record<string, string>> }) => Promise<Response>
+type Module = Record<string, Handler>
+
+let prisma: typeof import('@/lib/prisma').prisma
+let svc: typeof import('@/lib/accounting/services/entry-lifecycle.service')
+const routes = {} as Record<string, Module>
+
+const USERS = {
+  accountant: { id: 'u-acc', email: 'acc@test.local', name: 'Comptable', role: 'user' },
+  viewer: { id: 'u-view', email: 'view@test.local', name: 'Lecture', role: 'user' },
+  outsider: { id: 'u-out', email: 'out@test.local', name: 'Autre société', role: 'user' },
+}
+
+async function call(as: keyof typeof USERS, route: string, method: string, path: string, body?: unknown, params: Record<string, string> = {}) {
+  state.user = USERS[as]
+  const request = new NextRequest(`http://localhost${path}`, {
+    method,
+    ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
+  })
+  return routes[route][method](request, { params: Promise.resolve(params) })
+}
+
+describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
+  let books: Books
+  let other: Books
+
+  beforeAll(async () => {
+    await prepareTestDatabase('analytic_routes')
+    ;({ prisma } = await import('@/lib/prisma'))
+    svc = await import('@/lib/accounting/services/entry-lifecycle.service')
+    Object.assign(routes, {
+      axes: await import('@/app/api/analytics/axes/route'),
+      axis: await import('@/app/api/analytics/axes/[id]/route'),
+      axisTags: await import('@/app/api/analytics/axes/[id]/tags/route'),
+      tag: await import('@/app/api/analytics/tags/[id]/route'),
+      entry: await import('@/app/api/entries/[id]/analytics/route'),
+      report: await import('@/app/api/reports/analytic/route'),
+      excel: await import('@/app/api/reports/analytic/export-excel/route'),
+    })
+  })
+
+  beforeEach(async () => {
+    await prepareTestDatabase('analytic_routes')
+    books = await seedBooks(prisma, svc, { siren: '940000301', slug: 'routes-analytic' })
+    other = await seedBooks(prisma, svc, { siren: '940000302', slug: 'routes-analytic-b' })
+    await seedMembership(prisma, USERS.accountant.id, books.companyId, 'accountant')
+    await seedMembership(prisma, USERS.viewer.id, books.companyId, 'viewer')
+    await seedMembership(prisma, USERS.outsider.id, other.companyId, 'companyAdmin')
+  })
+
+  afterAll(async () => {
+    await prisma?.$disconnect()
+  })
+
+  async function sale() {
+    return svc.createEntry({
+      companyId: books.companyId,
+      journalId: books.journals.VE,
+      date: '2026-01-20',
+      description: 'Facture janvier',
+      status: 'validated',
+      lines: [
+        { accountId: books.accounts['411000'], debit: '1500.00', credit: '0' },
+        { accountId: books.accounts['706000'], debit: '0', credit: '1500.00' },
+      ],
+    })
+  }
+
+  it('lets an accountant tag a validated entry and a read-only member follow the result', async () => {
+    const created = await call('accountant', 'axes', 'POST', '/api/analytics/axes', { companyId: books.companyId, name: 'Projet', tags: ['Nord'] })
+    expect(created.status).toBe(201)
+    const axis = await created.json()
+    const north = axis.tags[0]
+    const added = await call('accountant', 'axisTags', 'POST', `/api/analytics/axes/${axis.id}/tags`, { name: 'Sud' }, { id: axis.id })
+    expect(added.status).toBe(201)
+    const south = await added.json()
+
+    const entry = await sale()
+    const lineId = entry.lines.find((l) => l.account.code === '706000')!.id
+    const tagged = await call('accountant', 'entry', 'PUT', `/api/entries/${entry.id}/analytics`, {
+      lines: [{ lineId, axes: [{ axisId: axis.id, shares: [{ tagId: north.id, percent: 80 }, { tagId: south.id, percent: 20 }] }] }],
+    }, { id: entry.id })
+    expect(tagged.status).toBe(200)
+    expect((await tagged.json()).lines.find((l: { id: string }) => l.id === lineId).allocations).toHaveLength(2)
+
+    const read = await call('viewer', 'entry', 'GET', `/api/entries/${entry.id}/analytics`, undefined, { id: entry.id })
+    expect(read.status).toBe(200)
+    expect((await read.json()).history).toHaveLength(1)
+    const listed = await call('viewer', 'axes', 'GET', `/api/analytics/axes?companyId=${books.companyId}`)
+    expect((await listed.json())[0].tags.map((t: { name: string; lineCount: number }) => [t.name, t.lineCount])).toEqual([
+      ['Nord', 1],
+      ['Sud', 1],
+    ])
+
+    const report = await call('viewer', 'report', 'GET', `/api/reports/analytic?companyId=${books.companyId}&axisId=${axis.id}`)
+    expect(report.status).toBe(200)
+    expect((await report.json()).rows.map((r: { name: string; produitsCents: number }) => [r.name, r.produitsCents])).toEqual([
+      ['Nord', 120_000],
+      ['Sud', 30_000],
+    ])
+
+    const excel = await call('accountant', 'excel', 'GET', `/api/reports/analytic/export-excel?companyId=${books.companyId}&axisId=${axis.id}`)
+    expect(excel.status).toBe(200)
+    expect(excel.headers.get('content-type')).toMatch(/spreadsheetml/)
+
+    // A read-only member changes nothing
+    expect((await call('viewer', 'entry', 'PUT', `/api/entries/${entry.id}/analytics`, { lines: [{ lineId, axes: [{ axisId: axis.id, shares: [] }] }] }, { id: entry.id })).status).toBe(403)
+    expect((await call('viewer', 'axes', 'POST', '/api/analytics/axes', { companyId: books.companyId, name: 'Activité' })).status).toBe(403)
+    expect((await call('viewer', 'axis', 'PATCH', `/api/analytics/axes/${axis.id}`, { name: 'X' }, { id: axis.id })).status).toBe(403)
+    expect((await call('viewer', 'tag', 'DELETE', `/api/analytics/tags/${south.id}`, undefined, { id: south.id })).status).toBe(403)
+
+    // A tag in use stays; archived, it keeps its lines
+    expect((await call('accountant', 'tag', 'DELETE', `/api/analytics/tags/${south.id}`, undefined, { id: south.id })).status).toBe(409)
+    const archived = await call('accountant', 'tag', 'PATCH', `/api/analytics/tags/${south.id}`, { archived: true }, { id: south.id })
+    expect((await archived.json()).archived).toBe(true)
+    expect((await call('accountant', 'axis', 'DELETE', `/api/analytics/axes/${axis.id}`, undefined, { id: axis.id })).status).toBe(409)
+  })
+
+  it('answers 404 for the axis, tag or entry of another company', async () => {
+    const axis = await (await call('accountant', 'axes', 'POST', '/api/analytics/axes', { companyId: books.companyId, name: 'Projet', tags: ['Nord'] })).json()
+    const entry = await sale()
+    expect((await call('outsider', 'axis', 'PATCH', `/api/analytics/axes/${axis.id}`, { name: 'X' }, { id: axis.id })).status).toBe(404)
+    expect((await call('outsider', 'axisTags', 'POST', `/api/analytics/axes/${axis.id}/tags`, { name: 'X' }, { id: axis.id })).status).toBe(404)
+    expect((await call('outsider', 'tag', 'DELETE', `/api/analytics/tags/${axis.tags[0].id}`, undefined, { id: axis.tags[0].id })).status).toBe(404)
+    expect((await call('outsider', 'entry', 'GET', `/api/entries/${entry.id}/analytics`, undefined, { id: entry.id })).status).toBe(404)
+    expect((await call('outsider', 'report', 'GET', `/api/reports/analytic?companyId=${other.companyId}&axisId=${axis.id}`)).status).toBe(404)
+  })
+
+  it('validates the input with French messages', async () => {
+    const missing = await call('viewer', 'report', 'GET', `/api/reports/analytic?companyId=${books.companyId}`)
+    expect(missing.status).toBe(400)
+    expect((await missing.json()).error).toMatch(/axe est requis/)
+
+    const axis = await (await call('accountant', 'axes', 'POST', '/api/analytics/axes', { companyId: books.companyId, name: 'Projet', tags: ['Nord'] })).json()
+    expect((await call('accountant', 'axes', 'POST', '/api/analytics/axes', { companyId: books.companyId, name: 'projet' })).status).toBe(409)
+
+    const entry = await sale()
+    const bank = entry.lines.find((l) => l.account.code === '411000')!.id
+    const refused = await call('accountant', 'entry', 'PUT', `/api/entries/${entry.id}/analytics`, {
+      lines: [{ lineId: bank, axes: [{ axisId: axis.id, shares: [{ tagId: axis.tags[0].id, percent: 100 }] }] }],
+    }, { id: entry.id })
+    expect(refused.status).toBe(400)
+    expect((await refused.json()).error).toMatch(/classe 6/)
+  })
+})

@@ -137,6 +137,15 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         ],
       })
       record('entry_lines', p, id('entry_lines'))
+      // Analytic tags (#197): an axis, a tag and a share of the first line
+      await prisma.analyticAxis.create({ data: { id: id('analytic_axes'), companyId, name: 'Projet' } })
+      record('analytic_axes', p, id('analytic_axes'))
+      await prisma.analyticTag.create({ data: { id: id('analytic_tags'), companyId, axisId: id('analytic_axes'), name: 'Nord' } })
+      record('analytic_tags', p, id('analytic_tags'))
+      await prisma.entryLineAllocation.create({
+        data: { id: id('entry_line_allocations'), companyId, entryLineId: id('entry_lines'), axisId: id('analytic_axes'), tagId: id('analytic_tags'), amount: 100 },
+      })
+      record('entry_line_allocations', p, id('entry_line_allocations'))
 
       await prisma.bankConnection.create({ data: { id: id('bank_connections'), companyId } })
       record('bank_connections', p, id('bank_connections'))
