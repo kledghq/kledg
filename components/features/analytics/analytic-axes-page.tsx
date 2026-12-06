@@ -3,7 +3,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { Archive, ArchiveRestore, Pencil, Plus, Tags, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Pencil, Plus, Split, Tags, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -15,7 +15,10 @@ import { EmptyState, Field, PageHeader, StatusBadge, useConfirm } from '@/compon
 import { AccessNotice, useCompanyAccess } from '@/components/features/companies/company-access'
 import { responseError } from '@/hooks/use-cursor-list'
 import { docsUrl } from '@/lib/docs-links'
-import type { AnalyticAxisView, AnalyticTagView } from '@/lib/analytics/manage-analytics.service'
+import type { AnalyticAxisView, AnalyticKeyView, AnalyticTagView } from '@/lib/analytics/manage-analytics.service'
+import { AnalyticKeyDialog } from './analytic-key-dialog'
+
+const formatPercent = (value: number) => value.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
 
 type NameDialogState =
   | { kind: 'axis' }
@@ -120,8 +123,9 @@ function NameDialog({ state, onClose, onDone, companyId }: { state: NonNullable<
 }
 
 /**
- * Analytic axes and their tags (#197): create, rename, archive (a used
- * tag keeps its lines and takes no new one) and delete what no line uses.
+ * Analytic axes, their tags and their allocation keys (#197): create,
+ * rename, archive (a used tag keeps its lines and takes no new one) and
+ * delete what no line, key or rule uses.
  */
 export function AnalyticAxesPage({ companyId }: { companyId: string }) {
   const { can, denied } = useCompanyAccess()
@@ -130,6 +134,7 @@ export function AnalyticAxesPage({ companyId }: { companyId: string }) {
   const [axes, setAxes] = React.useState<AnalyticAxisView[] | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [nameDialog, setNameDialog] = React.useState<NameDialogState>(null)
+  const [keyDialog, setKeyDialog] = React.useState<{ axis: AnalyticAxisView; key?: AnalyticKeyView } | null>(null)
 
   const load = React.useCallback(async () => {
     setError(null)
@@ -173,6 +178,24 @@ export function AnalyticAxesPage({ companyId }: { companyId: string }) {
     const ok = await confirm({ title: `Supprimer l'étiquette « ${tag.name} » ?`, description: 'Aucune ligne ne l’utilise : elle disparaît des listes.', confirmLabel: 'Supprimer' })
     if (ok && (await send(`/api/analytics/tags/${tag.id}`, 'DELETE'))) {
       toast.success('Étiquette supprimée')
+      void load()
+    }
+  }
+
+  const archiveKey = async (key: AnalyticKeyView) => {
+    if (await send(`/api/analytics/keys/${key.id}`, 'PATCH', { archived: !key.archived })) {
+      toast.success(key.archived ? 'Clé rétablie' : 'Clé archivée')
+      void load()
+    }
+  }
+  const deleteKey = async (key: AnalyticKeyView) => {
+    const ok = await confirm({
+      title: `Supprimer la clé « ${key.name} » ?`,
+      description: 'Les lignes déjà réparties avec cette clé gardent leurs étiquettes.',
+      confirmLabel: 'Supprimer',
+    })
+    if (ok && (await send(`/api/analytics/keys/${key.id}`, 'DELETE'))) {
+      toast.success('Clé supprimée')
       void load()
     }
   }
@@ -246,6 +269,12 @@ export function AnalyticAxesPage({ companyId }: { companyId: string }) {
                       Étiquette
                     </Button>
                   ) : null}
+                  {!axis.archived && axis.tags.some((t) => !t.archived) ? (
+                    <Button size="sm" variant="outline" onClick={() => setKeyDialog({ axis })}>
+                      <Split aria-hidden />
+                      Clé de répartition
+                    </Button>
+                  ) : null}
                   <Button size="icon-sm" variant="ghost" aria-label={`Renommer l'axe ${axis.name}`} title="Renommer" onClick={() => setNameDialog({ kind: 'rename-axis', axis })}>
                     <Pencil aria-hidden />
                   </Button>
@@ -290,6 +319,46 @@ export function AnalyticAxesPage({ companyId }: { companyId: string }) {
                     </li>
                   ))}
                 </ul>
+                {axis.keys.length > 0 ? (
+                  <div className="mt-4 space-y-2">
+                    <h3 className="text-sm font-medium">Clés de répartition</h3>
+                    <ul className="divide-y rounded-lg border">
+                      {axis.keys.map((key) => (
+                        <li key={key.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-sm">{key.name}</span>
+                              {key.archived ? <StatusBadge tone="neutral">Archivée</StatusBadge> : null}
+                            </div>
+                            <p className="text-muted-foreground text-xs">{key.shares.map((sh) => `${sh.tagName} ${formatPercent(sh.percent)}\u00a0%`).join(', ')}</p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {key.ruleCount > 0 ? (
+                              <span className="text-muted-foreground text-xs">
+                                {key.ruleCount} règle{key.ruleCount > 1 ? 's' : ''}
+                              </span>
+                            ) : null}
+                            {canManage ? (
+                              <>
+                                <Button size="icon-sm" variant="ghost" aria-label={`Modifier la clé ${key.name}`} title="Modifier" onClick={() => setKeyDialog({ axis, key })}>
+                                  <Pencil aria-hidden />
+                                </Button>
+                                <Button size="icon-sm" variant="ghost" aria-label={key.archived ? `Rétablir la clé ${key.name}` : `Archiver la clé ${key.name}`} title={key.archived ? 'Rétablir' : 'Archiver'} onClick={() => void archiveKey(key)}>
+                                  {key.archived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
+                                </Button>
+                                {key.ruleCount === 0 ? (
+                                  <Button size="icon-sm" variant="ghost" className="hover:text-destructive" aria-label={`Supprimer la clé ${key.name}`} title="Supprimer" onClick={() => void deleteKey(key)}>
+                                    <Trash2 aria-hidden />
+                                  </Button>
+                                ) : null}
+                              </>
+                            ) : null}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </CardContent>
             ) : null}
           </Card>
@@ -302,6 +371,15 @@ export function AnalyticAxesPage({ companyId }: { companyId: string }) {
           onClose={() => setNameDialog(null)}
           onDone={() => void load()}
           companyId={companyId}
+        />
+      ) : null}
+      {keyDialog ? (
+        <AnalyticKeyDialog
+          key={keyDialog.key?.id ?? `new-${keyDialog.axis.id}`}
+          axis={keyDialog.axis}
+          current={keyDialog.key}
+          onClose={() => setKeyDialog(null)}
+          onDone={() => void load()}
         />
       ) : null}
       {dialog}

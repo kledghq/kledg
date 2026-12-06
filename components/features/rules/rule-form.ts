@@ -58,6 +58,24 @@ export interface SavedRule {
     vatAccount2Code: string | null
     vatOnDebit: boolean
   }>
+  /** Analytic tags the rule gives (#197 phase 2), one tag or key per axis. */
+  analytics?: Array<{
+    axisId: string
+    tagId: string | null
+    keyId: string | null
+    axis?: { name: string }
+    tag?: { name: string } | null
+    key?: { name: string } | null
+  }>
+}
+
+/** One axis of a rule: a tag or an allocation key of that axis, with names to show what was archived since. */
+export interface RuleAnalytic {
+  axisId: string
+  tagId?: string
+  keyId?: string
+  /** Name of the tag or key when the rule was loaded. */
+  label?: string
 }
 
 export interface Condition {
@@ -101,6 +119,7 @@ export interface RuleFormState {
   autoCreate: boolean
   conditions: Condition[]
   entryLines: EntryLine[]
+  analytics: RuleAnalytic[]
 }
 
 function normalizeEntryLines(lines: EntryLineInput[]): EntryLine[] {
@@ -131,6 +150,7 @@ export function newRuleState(prefill: RulePrefill = {}): RuleFormState {
     autoCreate: false,
     conditions: prefill.conditions ?? [],
     entryLines: normalizeEntryLines(prefill.entryLines ?? []),
+    analytics: [],
   }
 }
 
@@ -167,6 +187,10 @@ export function savedRuleState(rule: SavedRule, accounts: Account[]): RuleFormSt
       vatAccountId: resolveCode(l.vatAccountCode) || undefined,
       vatAccount2Id: resolveCode(l.vatAccount2Code) || undefined,
       vatOnDebit: l.vatOnDebit,
+    })),
+    analytics: (rule.analytics ?? []).map((a) => ({
+      axisId: a.axisId,
+      ...(a.tagId ? { tagId: a.tagId, label: a.tag?.name } : { keyId: a.keyId ?? undefined, label: a.key?.name }),
     })),
   }
 }
@@ -214,6 +238,7 @@ export function savePayload(state: RuleFormState, companyId: string, accounts: A
       value2: c.value2 || null,
     })),
     entryLines: entryLinesPayload(state.entryLines, accounts),
+    analytics: state.analytics.map((a) => ({ axisId: a.axisId, tagId: a.tagId ?? null, keyId: a.keyId ?? null })),
   }
 }
 

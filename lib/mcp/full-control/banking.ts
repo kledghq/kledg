@@ -249,6 +249,19 @@ const ruleInput = {
     .describe("Créer automatiquement l'écriture: the refresh of the app applies the rule without a click. Otherwise it is a suggestion; run_rules applies it either way."),
   conditions: z.array(ruleCondition).min(1).max(20).describe('All conditions must match (AND).'),
   entryLines: z.array(ruleLine).min(1).max(20),
+  analytics: z
+    .array(
+      z.object({
+        axisId: z.string().min(1).max(64).describe('Analytic axis id, from list_analytic_axes.'),
+        tagId: z.string().min(1).max(64).optional().describe('A tag of the axis: all of each line goes to it (or keyId).'),
+        keyId: z.string().min(1).max(64).optional().describe('An allocation key of the axis: each line is split by it (or tagId).'),
+      }),
+    )
+    .max(20)
+    .optional()
+    .describe(
+      'Analytic tags of the entries the rule creates: per axis, a tag or an allocation key, given to their class 6 and 7 lines. Omitted on update_rule: kept as they are; an empty list removes them.',
+    ),
 }
 
 function summarizeRule(rule: Awaited<ReturnType<typeof findRule>>) {
@@ -270,6 +283,7 @@ function summarizeRule(rule: Awaited<ReturnType<typeof findRule>>) {
       vatRate: l.vatRate,
       vatAccountCode: l.vatAccountCode,
     })),
+    analytics: rule.analytics.map((a) => ({ axisId: a.axisId, axis: a.axis.name, tagId: a.tagId, tag: a.tag?.name ?? null, keyId: a.keyId, key: a.key?.name ?? null })),
   }
 }
 

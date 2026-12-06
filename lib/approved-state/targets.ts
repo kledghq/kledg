@@ -166,7 +166,7 @@ function ruleContent(rule: RuleRow): Record<string, unknown> {
   return Object.fromEntries(Object.entries(rule).filter(([key]) => !(key in RULE_COUNTERS)))
 }
 
-const RULE_INCLUDE = { conditions: { orderBy: { id: 'asc' } }, entryLines: { orderBy: { id: 'asc' } } } as const
+const RULE_INCLUDE = { conditions: { orderBy: { id: 'asc' } }, entryLines: { orderBy: { id: 'asc' } }, analytics: { orderBy: { id: 'asc' } } } as const
 
 async function loadRules(db: Db, companyId: string, ruleId: string | undefined, lock: boolean) {
   if (lock) {

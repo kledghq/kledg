@@ -89,13 +89,37 @@ function AxisShares({
 }) {
   // Archived tags stay selectable only on the lines that already have them
   const tags = axis.tags.filter((t) => !t.archived || usedTagIds.has(t.id))
+  const keys = axis.keys.filter((k) => !k.archived)
   const error = sharesError(shares)
   const lineLabel = `${line.accountCode}${line.description ? `, ${line.description}` : ''}`
   const set = (index: number, patch: Partial<ShareDraft>) => onChange(shares.map((s, i) => (i === index ? { ...s, ...patch } : s)))
 
   return (
     <fieldset className="space-y-2">
-      <legend className="text-muted-foreground text-xs font-medium">{axis.name}</legend>
+      <legend className="text-muted-foreground flex w-full items-center justify-between gap-2 text-xs font-medium">
+        <span>{axis.name}</span>
+        {keys.length > 0 ? (
+          // A key fills the shares in percent; they can still be adjusted before saving
+          <Select
+            value=""
+            onValueChange={(keyId) => {
+              const key = keys.find((k) => k.id === keyId)
+              if (key) onChange(key.shares.map((sh) => ({ tagId: sh.tagId, percent: formatPercent(sh.percent) })))
+            }}
+          >
+            <SelectTrigger size="sm" className="w-48" aria-label={`Appliquer une clé de répartition, ${axis.name}, ${lineLabel}`}>
+              <SelectValue placeholder="Appliquer une clé" />
+            </SelectTrigger>
+            <SelectContent>
+              {keys.map((key) => (
+                <SelectItem key={key.id} value={key.id}>
+                  {key.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+      </legend>
       {shares.length === 0 ? <p className="text-muted-foreground text-sm">Sans étiquette</p> : null}
       {shares.map((share, index) => (
         <div key={index} className="flex items-center gap-2">
@@ -216,7 +240,7 @@ function EntryAnalyticsSheet({
         <SheetHeader>
           <SheetTitle>Étiquettes analytiques</SheetTitle>
           <SheetDescription>
-            Donnez chaque ligne de charges ou de produits à une étiquette, ou répartissez-la en pourcentages. L&apos;écriture elle-même ne change pas.
+            Donnez chaque ligne de charges ou de produits à une étiquette, ou répartissez-la en pourcentages, à la main ou avec une clé de répartition. L&apos;écriture elle-même ne change pas.
           </SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-4">
@@ -376,11 +400,11 @@ export function EntryAnalyticsCard({ companyId, entryId }: { companyId: string; 
               {data.history.map((item) => (
                 <li key={item.at} className="text-muted-foreground text-xs">
                   <span className="text-foreground">{formatDisplayDate(item.at, 'datetime')}</span>
-                  {item.by ? `, par ${item.by}` : ''}&nbsp;:{' '}
+                  {item.source ? `, par la règle « ${item.source.ruleName} »` : item.by ? `, par ${item.by}` : ''}&nbsp;:{' '}
                   {item.changes
                     .map((c) => {
                       const side = (shares: typeof c.before) => (shares.length === 0 ? 'sans étiquette' : shares.map((s) => s.tagName).join(' + '))
-                      return `${c.accountCode} (${c.axisName}) ${side(c.before)} → ${side(c.after)}`
+                      return `${c.accountCode} (${c.axisName}) ${side(c.before)} → ${side(c.after)}${c.keyName ? ` (clé « ${c.keyName} »)` : ''}`
                     })
                     .join(' ; ')}
                 </li>
