@@ -126,6 +126,26 @@ export interface LedgerTotalsCents {
   creditCents: number
 }
 
+/** Only the share of the lines a tag of an axis received (#197): lines without that tag are left out. */
+export interface AnalyticTagFilter {
+  axisId: string
+  tagId: string
+}
+
+/**
+ * The amounts of a line, or of its share for a tag: the share is signed like
+ * the line (debit minus credit), so its positive part is a debit and its
+ * negative part a credit. Without a filter, the line as it is.
+ */
+export function lineAmountsSql(companyId: string, tag?: AnalyticTagFilter) {
+  if (!tag) return { join: Prisma.empty, debit: Prisma.sql`l."debit"`, credit: Prisma.sql`l."credit"` }
+  return {
+    join: Prisma.sql`JOIN "entry_line_allocations" al ON al."entryLineId" = l."id" AND al."companyId" = ${companyId} AND al."axisId" = ${tag.axisId} AND al."tagId" = ${tag.tagId}`,
+    debit: Prisma.sql`GREATEST(al."amount", 0)`,
+    credit: Prisma.sql`GREATEST(-al."amount", 0)`,
+  }
+}
+
 /**
  * Opening balance and period movements per account of the fiscal year, for
  * the period [periodStart, periodEnd]: what the trial balance needs, in one
@@ -133,19 +153,21 @@ export interface LedgerTotalsCents {
  * present (as in the line by line ledger), even when their totals are zero.
  */
 export async function sumLedgerTotals(
-  params: { companyId: string; fiscalYearId: string; periodStart: Date; periodEnd: Date },
+  params: { companyId: string; fiscalYearId: string; periodStart: Date; periodEnd: Date; analyticTag?: AnalyticTagFilter },
   db: Db = prisma,
 ): Promise<LedgerTotalsCents[]> {
   const { companyId, fiscalYearId, periodStart, periodEnd } = params
+  const amount = lineAmountsSql(companyId, params.analyticTag)
   const opening = Prisma.sql`(j."code" = ${OPENING_JOURNAL.code} OR e."date" < ${sqlTimestamp(periodStart)})`
   const rows = await db.$queryRaw<Array<{ accountId: string; opening: bigint | null; debit: bigint | null; credit: bigint | null }>>`
     SELECT l."accountId" AS "accountId",
-           SUM(CASE WHEN ${opening} THEN (l."debit" - l."credit") * 100 ELSE 0 END)::bigint AS opening,
-           SUM(CASE WHEN ${opening} THEN 0 ELSE l."debit" * 100 END)::bigint AS debit,
-           SUM(CASE WHEN ${opening} THEN 0 ELSE l."credit" * 100 END)::bigint AS credit
+           SUM(CASE WHEN ${opening} THEN (${amount.debit} - ${amount.credit}) * 100 ELSE 0 END)::bigint AS opening,
+           SUM(CASE WHEN ${opening} THEN 0 ELSE ${amount.debit} * 100 END)::bigint AS debit,
+           SUM(CASE WHEN ${opening} THEN 0 ELSE ${amount.credit} * 100 END)::bigint AS credit
     FROM "entry_lines" l
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
     JOIN "journals" j ON j."id" = e."journalId"
+    ${amount.join}
     WHERE l."accountFiscalYearId" = ${fiscalYearId}
       AND e."companyId" = ${companyId}
       AND e."fiscalYearId" = ${fiscalYearId}

@@ -148,7 +148,10 @@ async function findTag(companyId: string, tagId: string) {
   return tag
 }
 
-/** Refuses to delete what a rule gives to the entries it creates (an axis, a tag or a key). */
+/**
+ * Refuses to delete what a rule, an invoice or an expense report gives to
+ * the entries it creates (an axis, a tag or a key).
+ */
 export async function assertNoRuleUses(
   tx: Prisma.TransactionClient,
   companyId: string,
@@ -156,10 +159,15 @@ export async function assertNoRuleUses(
   what: string,
 ): Promise<void> {
   const rules = await tx.transactionRuleAnalytic.findMany({ where: { companyId, ...where }, select: { rule: { select: { name: true } } }, take: 3 })
-  if (rules.length === 0) return
-  throw new ConflictError(
-    `${what} sert à la règle d'affectation ${rules.map((r) => `« ${r.rule.name} »`).join(', ')} : changez d'abord la règle, ou archivez plutôt.`,
-  )
+  if (rules.length > 0) {
+    throw new ConflictError(
+      `${what} sert à la règle d'affectation ${rules.map((r) => `« ${r.rule.name} »`).join(', ')}\u00a0: changez d'abord la règle, ou archivez plutôt.`,
+    )
+  }
+  const [invoices, reports] = await Promise.all([tx.invoiceAnalytic.count({ where: { companyId, ...where } }), tx.expenseReportAnalytic.count({ where: { companyId, ...where } })])
+  if (invoices + reports === 0) return
+  const documents = [invoices > 0 && `${invoices} facture${invoices > 1 ? 's' : ''}`, reports > 0 && `${reports} note${reports > 1 ? 's' : ''} de frais`].filter(Boolean).join(' et ')
+  throw new ConflictError(`${what} sert à ${documents}\u00a0: changez d'abord leurs étiquettes, ou archivez plutôt.`)
 }
 
 function assertDistinct(names: string[], what: string) {

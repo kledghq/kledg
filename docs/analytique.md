@@ -2,7 +2,7 @@
 
 Le guide d'utilisation (créer un axe et ses étiquettes, étiqueter une écriture, lire le résultat par étiquette) est sur le site : [La comptabilité analytique](https://www.kledg.com/fr/docs/pilotage/la-comptabilite-analytique). Cette page décrit le fonctionnement technique : code, API, règles de calcul, droits et limites d'implémentation.
 
-Le résultat de chaque projet, activité ou établissement, d'après des étiquettes données aux lignes de charges et de produits des écritures (#197). Code : `lib/analytics`, pages `/analytique/axes` (Axes analytiques) et `/analytique` (Résultat analytique), carte « Analytique » de la page d'une écriture, outils MCP `list_analytic_axes`, `get_entry_analytics`, `get_analytic_report` et, avec l'accès brouillons, `create_analytic_axis`, `create_analytic_tag`, `manage_analytic_axes`, `manage_analytic_keys`, `set_entry_analytics`. Les règles d'affectation donnent aussi des étiquettes aux écritures qu'elles créent.
+Le résultat de chaque projet, activité ou établissement, d'après des étiquettes données aux lignes de charges et de produits des écritures (#197). Code : `lib/analytics`, pages `/analytique/axes` (Axes analytiques) et `/analytique` (Résultat analytique), cartes « Analytique » de la page d'une écriture, d'une facture et d'une note de frais, filtre par étiquette du grand livre et de la balance, outils MCP `list_analytic_axes`, `get_entry_analytics`, `get_analytic_report` et, avec l'accès brouillons, `create_analytic_axis`, `create_analytic_tag`, `manage_analytic_axes`, `manage_analytic_keys`, `set_entry_analytics`, `set_document_analytics`. Les règles d'affectation, les factures et les notes de frais donnent aussi des étiquettes aux écritures qu'elles créent.
 
 ## Sources
 
@@ -40,7 +40,22 @@ Une [règle d'affectation](regles-d-affectation.md) peut donner, pour chaque axe
 - Ce qui a été archivé depuis l'enregistrement de la règle (axe, étiquette, clé ou étiquette d'une clé) est sauté et noté (`skipped`) : la ligne reste sans étiquette sur cet axe. Une ligne trop petite pour une clé (une part arrondie à zéro) reste aussi sans étiquette.
 - À l'enregistrement, l'axe, l'étiquette et la clé sont de la société de la règle, l'étiquette ou la clé de cet axe, aucun archivé ; un axe une seule fois. `analytics` omis garde les étiquettes de la règle, donné (même vide) les remplace. **Dupliquer** une règle reprend ses étiquettes ; une copie vers une autre société (bibliothèque de règles) ne les reprend pas.
 - Base : table `transaction_rule_analytics` (une ligne par règle et par axe, contrainte `transaction_rule_analytics_tag_or_key` : une étiquette ou une clé, pas les deux). L'empreinte d'une règle approuvée par MCP inclut ses étiquettes.
-- Pas encore d'étiquettes par règle en mode simplifié ni à l'ouverture d'une transaction depuis le Rapprochement : ces chemins préparent l'écriture sans passer par `applyRule`.
+- Les mêmes étiquettes sont données quand l'écriture vient de la règle par un autre chemin (`applyRuleAnalyticsInTx`) :
+  - **mode simplifié** : confirmer une dépense que la règle a reconnue (`confirmExpense`, `lib/simple/confirm-expense.service.ts`) ;
+  - **Rapprochement** : enregistrer l'écriture proposée par la règle (`ruleId` de `POST /api/transactions/[id]/reconcile`, `reconcileWithNewEntry`). Le dialogue n'envoie `ruleId` que si les lignes proposées n'ont pas été changées ; une règle d'une autre société ne donne rien.
+
+## Étiquettes des factures et des notes de frais
+
+API `GET|PUT /api/invoices/[id]/analytics` et `GET|PUT /api/expense-reports/[id]/analytics` (`lib/analytics/document-analytics.service.ts`).
+
+- Une facture (achat ou vente) ou une note de frais porte, pour chaque axe, une étiquette ou une clé, comme une règle (mêmes contrôles : axe une seule fois, de la société, étiquette ou clé de cet axe, rien d'archivé). Elles sont gardées sur le document, pas sur ses lignes : les lignes d'une facture ou d'une note de frais sont réécrites à chaque modification.
+- À la **comptabilisation** (`postInvoice`, `postExpenseReport`), dans la même transaction, les lignes de classe 6 et 7 de l'écriture les reçoivent ; tiers, TVA et compte du salarié n'en reçoivent pas. L'historique de l'écriture nomme le document (`source: { kind: 'invoice', invoiceId, number }` ou `{ kind: 'expense_report', reportId, number }`). Ce qui a été archivé depuis est sauté et noté.
+- **Comptabilisé**, le document ne change plus d'étiquettes (409) : l'écriture les porte, ligne par ligne, et elles se changent sur sa page. Décomptabiliser puis comptabiliser de nouveau redonne celles du document. Le changement verrouille la ligne du document, comme la comptabilisation.
+- Base : tables `invoice_analytics` et `expense_report_analytics` (une ligne par document et par axe, contrainte `<table>_tag_or_key`), supprimées avec le document. Une étiquette, une clé ou un axe qu'un document utilise ne se supprime pas (409). Chaque changement est consigné (`ANALYTIC_DOCUMENT_UPDATE`).
+
+## Filtre du grand livre et de la balance
+
+`axisId` et `tagId` (les deux, ou aucun) dans `GET /api/reports/grand-livre` et `GET /api/reports/trial-balance` (`LedgerReportQuerySchema`, `lib/reports/report-query.ts`) : le grand livre et la balance ne prennent que la part de chaque ligne que l'étiquette a reçue (`lineAmountsSql` de `lib/reports/ledger/aggregate.ts`). Une part positive est un débit, une part négative un crédit. Seuls les comptes de classe 6 et 7 ont des parts : le grand livre et la balance filtrés sont donc ceux du résultat de l'étiquette. Une étiquette d'un autre axe ou d'une autre société répond 404. La réponse nomme l'axe et l'étiquette (`analyticTag`).
 
 ## Étiquettes des lignes
 
@@ -72,8 +87,8 @@ API `GET /api/reports/analytic?companyId=&axisId=&fiscalYearId=&startDate=&endDa
 | --- | --- |
 | Créer, renommer, archiver, supprimer un axe, une étiquette ou une clé | `ledger:manage` |
 | Donner des étiquettes à une règle d'affectation | `ledger:manage` (droit des règles) |
-| Lire les axes et les étiquettes d'une écriture | `entries:read` |
-| Changer les étiquettes d'une écriture | `entries:update` |
+| Lire les axes et les étiquettes d'une écriture, d'une facture ou d'une note de frais | `entries:read` |
+| Changer les étiquettes d'une écriture, d'une facture ou d'une note de frais | `entries:update` |
 | Résultat par étiquette | `reports:read` |
 | Export Excel | `reports:export`, dans la limite d'exports de l'utilisateur |
 
@@ -81,10 +96,10 @@ API `GET /api/reports/analytic?companyId=&axisId=&fiscalYearId=&startDate=&endDa
 
 `list_analytic_axes` et `get_entry_analytics` (droit `entries:read`), `get_analytic_report` (droit `reports:read`, `detail` pour les comptes) : montants en euros, parts aussi en pourcentage de la ligne. `export_report` avec `analytic_excel` et `axisId` renvoie le fichier Excel.
 
-Avec l'accès Lecture et brouillons (`kledg:write`), comme les routes : `create_analytic_axis` et `create_analytic_tag` (droit `ledger:manage`), `manage_analytic_axes` (renommer, archiver, rétablir ou supprimer un axe ou une étiquette, droit `ledger:manage`), `manage_analytic_keys` (créer, modifier, archiver, rétablir ou supprimer une clé, droit `ledger:manage`), `set_entry_analytics` (droit `entries:update`, parts en euros ou en pourcentage, ou `keyId`). `list_analytic_axes` donne les clés de chaque axe. `create_rule` et `update_rule` (accès complet) prennent `analytics`. Ces outils ne touchent jamais les écritures. Voir [mcp.md](mcp.md).
+Avec l'accès Lecture et brouillons (`kledg:write`), comme les routes : `create_analytic_axis` et `create_analytic_tag` (droit `ledger:manage`), `manage_analytic_axes` (renommer, archiver, rétablir ou supprimer un axe ou une étiquette, droit `ledger:manage`), `manage_analytic_keys` (créer, modifier, archiver, rétablir ou supprimer une clé, droit `ledger:manage`), `set_entry_analytics` (droit `entries:update`, parts en euros ou en pourcentage, ou `keyId`), `set_document_analytics` (étiquettes d'une facture ou d'une note de frais ; sans `analytics`, lecture). `get_trial_balance` et `get_ledger_report` prennent `axisId` et `tagId`. `list_analytic_axes` donne les clés de chaque axe. `create_rule` et `update_rule` (accès complet) prennent `analytics`. Ces outils ne touchent jamais les écritures. Voir [mcp.md](mcp.md).
 
 ## Hors de cette version
 
 - Pas de budget par étiquette.
-- Pas d'étiquettes sur les lignes de factures, les notes de frais ni en mode simplifié, et pas de filtre par étiquette dans le grand livre ni la balance.
+- Pas d'étiquette par ligne de facture ou de note de frais : une par axe pour tout le document, à détailler ensuite sur l'écriture.
 - Pas de colonnes analytiques dans le FEC ni dans les autres exports.

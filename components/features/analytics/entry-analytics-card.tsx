@@ -16,7 +16,7 @@ import { Amount, formatDisplayDate } from '@/components/shared'
 import { AccessNotice, useCompanyAccess } from '@/components/features/companies/company-access'
 import { responseError } from '@/hooks/use-cursor-list'
 import { basisPointsOf, shareToPercent } from '@/lib/analytics/allocations'
-import type { EntryAnalytics, EntryAnalyticsLine } from '@/lib/analytics/set-entry-analytics.service'
+import type { AnalyticHistoryItem, EntryAnalytics, EntryAnalyticsLine } from '@/lib/analytics/set-entry-analytics.service'
 import type { AnalyticAxisView } from '@/lib/analytics/manage-analytics.service'
 
 interface ShareDraft {
@@ -400,7 +400,7 @@ export function EntryAnalyticsCard({ companyId, entryId }: { companyId: string; 
               {data.history.map((item) => (
                 <li key={item.at} className="text-muted-foreground text-xs">
                   <span className="text-foreground">{formatDisplayDate(item.at, 'datetime')}</span>
-                  {item.source ? `, par la règle « ${item.source.ruleName} »` : item.by ? `, par ${item.by}` : ''}&nbsp;:{' '}
+                  {item.source ? sourceText(item.source) : item.by ? `, par ${item.by}` : ''}&nbsp;:{' '}
                   {item.changes
                     .map((c) => {
                       const side = (shares: typeof c.before) => (shares.length === 0 ? 'sans étiquette' : shares.map((s) => s.tagName).join(' + '))
@@ -418,4 +418,11 @@ export function EntryAnalyticsCard({ companyId, entryId }: { companyId: string; 
       ) : null}
     </Card>
   )
+}
+
+/** Who tagged the entry it created, after the date of a change in the history. */
+function sourceText(source: NonNullable<AnalyticHistoryItem['source']>): string {
+  if (source.kind === 'rule') return `, par la règle « ${source.ruleName} »`
+  if (source.kind === 'invoice') return `, d’après la facture ${source.number}`
+  return `, d’après la note de frais ${source.number}`
 }

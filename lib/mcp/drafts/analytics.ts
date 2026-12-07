@@ -25,6 +25,7 @@ import {
 import { SetEntryAnalyticsBodySchema, setEntryAnalytics } from '@/lib/analytics/set-entry-analytics.service'
 import { CreateKeyBodySchema, UpdateKeyBodySchema, createAnalyticKey, deleteAnalyticKey, updateAnalyticKey } from '@/lib/analytics/manage-keys.service'
 import { shareToPercent } from '@/lib/analytics/allocations'
+import { DocumentAnalyticsBodySchema, getDocumentAnalytics, setDocumentAnalytics } from '@/lib/analytics/document-analytics.service'
 import { fromCents } from '@/lib/utils/money'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
@@ -247,10 +248,49 @@ const setEntryAnalyticsTool = draftTool({
   audit: (args) => ({ entryId: args.entryId, lines: args.lines.length }),
 })
 
+const setDocumentAnalyticsTool = draftTool({
+  name: 'set_document_analytics',
+  title: 'Étiquettes d’une facture ou d’une note de frais',
+  summary:
+    'Reads or sets the analytic tags of an invoice or an expense report: per axis, one tag or one allocation key, given to the class 6 and 7 lines of its entry when it is posted (manage_invoice, manage_expense_report). Given analytics REPLACE the document’s tags (an empty list removes them); omitted, the current tags are returned unchanged. Refused once the document is posted (409): change the tags of its entry with set_entry_analytics instead. Get the axis, tag and key ids with list_analytic_axes.',
+  never: NEVER_BOOKS,
+  amounts: 'none',
+  input: {
+    kind: z.enum(['invoice', 'expense_report']).describe('The kind of document.'),
+    documentId: z.string().min(1).max(64).describe('Invoice id (list_invoices) or expense report id (list_expense_reports).'),
+    analytics: z
+      .array(
+        z.object({
+          axisId: z.string().min(1).max(64),
+          tagId: z.string().min(1).max(64).optional().describe('A tag of the axis (or keyId).'),
+          keyId: z.string().min(1).max(64).optional().describe('An allocation key of the axis (or tagId).'),
+        }),
+      )
+      .max(20)
+      .optional()
+      .describe('One tag or key per axis; omit to only read the current tags.'),
+  },
+  permission: { entries: ['update'] },
+  destructive: false,
+  idempotent: true,
+  async execute(args) {
+    const page = kledgPageUrl(args.companyId, `${args.kind === 'invoice' ? 'invoices' : 'expense-reports'}/${args.documentId}`)
+    if (args.analytics === undefined) {
+      const current = await getDocumentAnalytics(args.kind, args.companyId, args.documentId)
+      return { ...current, changes: {}, reviewUrl: page, message: 'Étiquettes actuelles du document.' }
+    }
+    const body = parseInput(DocumentAnalyticsBodySchema, { analytics: args.analytics })
+    const saved = await setDocumentAnalytics(args.kind, args.companyId, args.documentId, body.analytics)
+    return { ...saved, changes: { documentId: args.documentId, axes: saved.analytics.length }, reviewUrl: page, message: 'Étiquettes du document enregistrées.' }
+  },
+  audit: (args) => ({ kind: args.kind, documentId: args.documentId, axes: args.analytics?.length ?? null }),
+})
+
 export function registerAnalyticsDraftTools(register: RegisterDraftTool) {
   register(createAxisTool)
   register(createTagTool)
   register(manageAxesTool)
   register(manageKeysTool)
   register(setEntryAnalyticsTool)
+  register(setDocumentAnalyticsTool)
 }

@@ -36,6 +36,7 @@
  *   is corrected by a contre-passation (PCG art. 1031-3).
  */
 
+import { ANALYTIC_TARGET_INCLUDE, applyAnalyticTargetsInTx } from '@/lib/analytics/rule-analytics'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { assertEntryWritableInFiscalYear, fiscalYearContaining, GUARDED_FISCAL_YEAR_SELECT } from '@/lib/accounting/entry-guards'
@@ -220,6 +221,9 @@ export async function postExpenseReport(companyId: string, reportId: string, opt
       })),
     })
     await tx.expenseReport.update({ where: { id: reportId }, data: { entryId: entry.id } })
+    // The report's analytic tags, on its expense lines (class 6) (#197)
+    const analytics = await tx.expenseReportAnalytic.findMany({ where: { reportId, companyId }, include: ANALYTIC_TARGET_INCLUDE })
+    await applyAnalyticTargetsInTx(tx, companyId, entry.id, analytics, { kind: 'expense_report', reportId, number: report.number })
     const created = await tx.accountingEntry.findUniqueOrThrow({ where: { id: entry.id }, select: { entryNumber: true } })
     return { entryId: entry.id, entryNumber: created.entryNumber, fiscalYear: fiscalYear.year, number: report.number, journal: journal.code }
   }, TX_OPTIONS)

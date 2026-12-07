@@ -18,7 +18,7 @@ import { ValidationError } from '@/lib/accounting/errors'
 import { getCompanyEntry } from '@/lib/accounting/services'
 import { getGrandLivre } from '@/lib/reports/ledger/grand-livre'
 import { getJournalReport } from '@/lib/reports/journal/get-journal-report.service'
-import { JournalReportQuerySchema, LedgerPeriodQuerySchema } from '@/lib/reports/report-query'
+import { JournalReportQuerySchema, LedgerReportQuerySchema } from '@/lib/reports/report-query'
 import { getFixedAsset, getFixedAssetStats, listFixedAssets } from '@/lib/fixed-assets/read-fixed-assets.service'
 import { getDepreciationStatus } from '@/lib/fixed-assets/get-depreciation-status.service'
 import { listLinkCandidates } from '@/lib/fixed-assets/manage-depreciation-records.service'
@@ -60,7 +60,7 @@ export function registerLedgerReadTools(server: McpServer, guard: CompanyGuard) 
       title: 'Grand livre ou journal',
       description: describeTool({
         summary:
-          'Returns the general ledger (report general_ledger: per account, opening balance, lines of the period with a running balance, closing balance, like the Grand livre page) or the journal report (report journal: lines per journal with totals, like the Journal page) of a period within one fiscal year. Narrow with accountPrefix (general ledger) or journalId (journal); at most 1000 lines (general ledger) or entries (journal) are returned, with truncated: true beyond.',
+          'Returns the general ledger (report general_ledger: per account, opening balance, lines of the period with a running balance, closing balance, like the Grand livre page) or the journal report (report journal: lines per journal with totals, like the Journal page) of a period within one fiscal year. Narrow with accountPrefix (general ledger) or journalId (journal), or with axisId and tagId (general ledger: only the share of the lines that analytic tag received); at most 1000 lines (general ledger) or entries (journal) are returned, with truncated: true beyond.',
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
@@ -75,6 +75,8 @@ export function registerLedgerReadTools(server: McpServer, guard: CompanyGuard) 
         endDate: day.optional(),
         accountPrefix: z.string().regex(/^\d{1,10}$/, 'Préfixe de compte invalide').optional().describe('General ledger: only the accounts whose number starts with it, e.g. 401.'),
         journalId: z.string().max(64).optional().describe('Journal report: one journal id (from list_journals), all journals by default.'),
+        axisId: z.string().min(1).max(64).optional().describe('General ledger, with tagId: an analytic axis, from list_analytic_axes.'),
+        tagId: z.string().min(1).max(64).optional().describe('General ledger, with axisId: only the share of the lines this tag received.'),
       }),
       annotations: READ_ONLY,
     },
@@ -92,7 +94,7 @@ export function registerLedgerReadTools(server: McpServer, guard: CompanyGuard) 
           })
           return json(forAssistant({ journals, grandTotals: report.grandTotals, truncated: budget < 0 }))
         }
-        const query = parseInput(LedgerPeriodQuerySchema, { fiscalYearId: args.fiscalYearId, startDate: args.startDate, endDate: args.endDate })
+        const query = parseInput(LedgerReportQuerySchema, { fiscalYearId: args.fiscalYearId, startDate: args.startDate, endDate: args.endDate, axisId: args.axisId, tagId: args.tagId })
         const ledger = await getGrandLivre({ companyId: args.companyId, ...query })
         const accounts = args.accountPrefix ? ledger.accounts.filter((a) => a.account.code.startsWith(args.accountPrefix!)) : ledger.accounts
         let budget = MAX_LINES
@@ -101,7 +103,7 @@ export function registerLedgerReadTools(server: McpServer, guard: CompanyGuard) 
           budget -= a.entryLines.length
           return { ...a, entryLines }
         })
-        return json(forAssistant({ fiscalYear: ledger.fiscalYear, period: ledger.period, accounts: limited, totals: ledger.totals, truncated: budget < 0 }))
+        return json(forAssistant({ fiscalYear: ledger.fiscalYear, period: ledger.period, ...(ledger.analyticTag && { analyticTag: ledger.analyticTag }), accounts: limited, totals: ledger.totals, truncated: budget < 0 }))
       }),
   )
 

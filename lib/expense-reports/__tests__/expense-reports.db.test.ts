@@ -359,6 +359,23 @@ describe.skipIf(!available)('expense reports (PostgreSQL)', () => {
       await expect(posting.postExpenseReport(books.companyId, report.id)).rejects.toThrow(/déjà comptabilisée/)
     })
 
+    it('gives the report’s analytic tag to its expense lines when posted, and keeps it once posted (#197)', async () => {
+      const { createAnalyticAxis } = await import('@/lib/analytics/manage-analytics.service')
+      const documents = await import('@/lib/analytics/document-analytics.service')
+      const axis = await createAnalyticAxis(books.companyId, { name: 'Projet', tags: ['Chantier Dupont'] })
+      const report = await validatedReport(books, EMPLOYEE, [meal(), train()])
+      await documents.setDocumentAnalytics('expense_report', books.companyId, report.id, [{ axisId: axis.id, tagId: axis.tags[0].id }])
+      const posted = await posting.postExpenseReport(books.companyId, report.id)
+      const allocations = await prisma.entryLineAllocation.findMany({ where: { entryLine: { accountingEntryId: posted.entryId } }, select: { amount: true, entryLine: { select: { account: { select: { code: true } } } } } })
+      // The two expense lines (class 6), not the VAT nor the claimant line
+      expect(allocations.map((a) => [a.entryLine.account.code, a.amount.toString()]).sort()).toEqual([
+        ['6251', '88'],
+        ['6257', '100'],
+      ])
+      await expect(documents.setDocumentAnalytics('expense_report', books.companyId, report.id, [])).rejects.toMatchObject({ statusCode: 409 })
+      expect((await documents.getDocumentAnalytics('expense_report', books.companyId, report.id)).editable).toBe(false)
+    })
+
     it('posts an associé’s report to 455, a dirigeant’s to 467, and a claimant’s own account when set; uses the NDF journal when it exists', async () => {
       const ndf = await prisma.journal.create({ data: { companyId: books.companyId, code: 'NDF', label: 'Notes de frais' } })
       const associe = await claimants.createClaimant(books.companyId, { kind: 'ASSOCIE', name: 'Alex Durand' })

@@ -62,6 +62,8 @@ export const COMPANY_TABLES: readonly string[] = [
   'analytic_keys',
   'analytic_key_shares',
   'transaction_rule_analytics',
+  'invoice_analytics',
+  'expense_report_analytics',
   'subscription_decisions',
   'management_fee_conventions',
   'management_fee_billings',

@@ -1,5 +1,6 @@
 'use client'
 
+import { AnalyticTagFilter, analyticTagParams, type AnalyticTagFilterValue } from '@/components/features/analytics/analytic-tag-filter'
 import { useState, useEffect } from 'react'
 import { useParams } from 'next/navigation'
 
@@ -35,6 +36,7 @@ export default function GrandLivrePage() {
   const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>([])
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
+  const [analyticTag, setAnalyticTag] = useState<AnalyticTagFilterValue>('')
 
   useEffect(() => {
     async function loadFiscalYears() {
@@ -64,7 +66,7 @@ export default function GrandLivrePage() {
       loadGrandLivre()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyId, selectedFiscalYearId, startDate, endDate, filterType, fiscalYears])
+  }, [companyId, selectedFiscalYearId, startDate, endDate, filterType, fiscalYears, analyticTag])
 
   const loadGrandLivre = async () => {
     if (!companyId) return
@@ -81,6 +83,7 @@ export default function GrandLivrePage() {
         if (startDate) params.append('startDate', startDate)
         if (endDate) params.append('endDate', endDate)
       }
+      for (const [name, value] of Object.entries(analyticTagParams(analyticTag))) params.append(name, value)
 
       const response = await fetch(`/api/reports/grand-livre?${params.toString()}`)
       if (response.ok) {
@@ -180,6 +183,7 @@ export default function GrandLivrePage() {
               </div>
             </div>
           )}
+          <AnalyticTagFilter companyId={companyId} value={analyticTag} onChange={setAnalyticTag} />
         </CardContent>
       </Card>
 
