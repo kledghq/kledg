@@ -7,20 +7,20 @@
  * Invariants owned here (the database repeats the structural ones):
  * - names are unique per company (axes) and per axis (tags), compared
  *   without case, so "Projet A" and "projet a" are one tag;
- * - a tag a line uses is never deleted, nor its axis: it is archived, keeps
- *   its allocations and the report still shows it, but it takes no new line
- *   (the history of the analytic result stays whole);
+ * - a tag a line, a key or a rule uses is never deleted, nor its axis: it
+ *   is archived, keeps its allocations and the report still shows it, but it
+ *   takes no new line (the history of the analytic result stays whole);
  * - every lookup is scoped by company.
  */
 
+import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
-import { ANALYTIC_NAME_MAX, MAX_ANALYTIC_AXES, MAX_TAGS_PER_AXIS } from './allocations'
+import { ANALYTIC_NAME_MAX, AXIS_NOT_FOUND, MAX_ANALYTIC_AXES, MAX_TAGS_PER_AXIS, TAG_NOT_FOUND } from './allocations'
 
-export const AXIS_NOT_FOUND = 'Axe analytique introuvable'
-export const TAG_NOT_FOUND = 'Étiquette introuvable'
+export { AXIS_NOT_FOUND, TAG_NOT_FOUND } from './allocations'
 
 const name = (label: string) =>
   z
@@ -56,11 +56,24 @@ export interface AnalyticTagView {
   lineCount: number
 }
 
+export interface AnalyticKeyView {
+  id: string
+  axisId: string
+  name: string
+  archived: boolean
+  /** The split, by tag, in percent (two decimals). */
+  shares: Array<{ tagId: string; tagName: string; percent: number }>
+  /** Rules that apply the key to the entries they create. */
+  ruleCount: number
+}
+
 export interface AnalyticAxisView {
   id: string
   name: string
   archived: boolean
   tags: AnalyticTagView[]
+  /** Allocation keys of the axis (#197 phase 2), archived ones last. */
+  keys: AnalyticKeyView[]
 }
 
 const sameName = (a: string, b: string) => a.localeCompare(b, 'fr', { sensitivity: 'accent' }) === 0
@@ -79,6 +92,18 @@ export async function listAnalyticAxes(companyId: string, options: { includeArch
         name: true,
         archivedAt: true,
         tags: { where: includeArchived ? {} : { archivedAt: null }, select: { id: true, axisId: true, name: true, archivedAt: true }, orderBy: { name: 'asc' } },
+        keys: {
+          where: includeArchived ? {} : { archivedAt: null },
+          select: {
+            id: true,
+            axisId: true,
+            name: true,
+            archivedAt: true,
+            shares: { select: { tagId: true, basisPoints: true, tag: { select: { name: true } } }, orderBy: { basisPoints: 'desc' } },
+            _count: { select: { ruleAnalytics: true } },
+          },
+          orderBy: { name: 'asc' },
+        },
       },
       orderBy: { name: 'asc' },
     }),
@@ -93,6 +118,16 @@ export async function listAnalyticAxes(companyId: string, options: { includeArch
       archived: axis.archivedAt !== null,
       tags: axis.tags
         .map((t) => ({ id: t.id, axisId: t.axisId, name: t.name, archived: t.archivedAt !== null, lineCount: lines.get(t.id) ?? 0 }))
+        .sort(byArchived),
+      keys: axis.keys
+        .map((k) => ({
+          id: k.id,
+          axisId: k.axisId,
+          name: k.name,
+          archived: k.archivedAt !== null,
+          shares: k.shares.map((sh) => ({ tagId: sh.tagId, tagName: sh.tag.name, percent: sh.basisPoints / 100 })),
+          ruleCount: k._count.ruleAnalytics,
+        }))
         .sort(byArchived),
     }))
     .sort(byArchived)
@@ -111,6 +146,20 @@ async function findTag(companyId: string, tagId: string) {
   })
   if (!tag) throw new NotFoundError(TAG_NOT_FOUND)
   return tag
+}
+
+/** Refuses to delete what a rule gives to the entries it creates (an axis, a tag or a key). */
+export async function assertNoRuleUses(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  where: { axisId?: string; tagId?: string; keyId?: string },
+  what: string,
+): Promise<void> {
+  const rules = await tx.transactionRuleAnalytic.findMany({ where: { companyId, ...where }, select: { rule: { select: { name: true } } }, take: 3 })
+  if (rules.length === 0) return
+  throw new ConflictError(
+    `${what} sert à la règle d'affectation ${rules.map((r) => `« ${r.rule.name} »`).join(', ')} : changez d'abord la règle, ou archivez plutôt.`,
+  )
 }
 
 function assertDistinct(names: string[], what: string) {
@@ -172,6 +221,8 @@ export async function deleteAnalyticAxis(companyId: string, axisId: string): Pro
     if (used > 0) {
       throw new ConflictError(`L'axe « ${axis.name} » répartit déjà ${used} ligne${used > 1 ? 's' : ''} d'écriture : archivez-le plutôt, son historique reste dans les rapports.`)
     }
+    await assertNoRuleUses(tx, companyId, { axisId }, `L'axe « ${axis.name} »`)
+    // Its keys go with it
     await tx.analyticAxis.delete({ where: { id: axisId } })
   })
   await writeAuditLog('info', `Analytic axis deleted: ${axis.name}`, { action: 'ANALYTIC_AXIS_DELETE', companyId, metadata: { axisId } })
@@ -225,6 +276,11 @@ export async function deleteAnalyticTag(companyId: string, tagId: string): Promi
     if (used > 0) {
       throw new ConflictError(`L'étiquette « ${tag.name} » répartit déjà ${used} ligne${used > 1 ? 's' : ''} d'écriture : archivez-la plutôt, son historique reste dans les rapports.`)
     }
+    const keys = await tx.analyticKey.findMany({ where: { companyId, shares: { some: { tagId } } }, select: { name: true } })
+    if (keys.length > 0) {
+      throw new ConflictError(`L'étiquette « ${tag.name} » fait partie de la clé ${keys.map((k) => `« ${k.name} »`).join(', ')} : retirez-la de la clé, ou archivez l'étiquette.`)
+    }
+    await assertNoRuleUses(tx, companyId, { tagId }, `L'étiquette « ${tag.name} »`)
     await tx.analyticTag.delete({ where: { id: tagId } })
   })
   await writeAuditLog('info', `Analytic tag deleted: ${tag.name}`, { action: 'ANALYTIC_TAG_DELETE', companyId, metadata: { tagId, axisId: tag.axisId } })

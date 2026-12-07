@@ -1,6 +1,7 @@
 /**
  * Draft-level tools of analytic accounting (#197, docs/analytique.md):
- * create an axis or a tag, and set the tags of the lines of an entry. Thin
+ * create an axis or a tag, manage allocation keys, and set the tags of the
+ * lines of an entry (by shares or by a key). Thin
  * wrappers over lib/analytics, with the rights of their API routes. Tags
  * are kept outside the ledger: none of these tools changes an entry, its
  * amounts or the FEC, and each change of tags is logged with the shares
@@ -22,6 +23,7 @@ import {
   updateAnalyticTag,
 } from '@/lib/analytics/manage-analytics.service'
 import { SetEntryAnalyticsBodySchema, setEntryAnalytics } from '@/lib/analytics/set-entry-analytics.service'
+import { CreateKeyBodySchema, UpdateKeyBodySchema, createAnalyticKey, deleteAnalyticKey, updateAnalyticKey } from '@/lib/analytics/manage-keys.service'
 import { shareToPercent } from '@/lib/analytics/allocations'
 import { fromCents } from '@/lib/utils/money'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
@@ -48,7 +50,7 @@ const createAxisTool = draftTool({
     return {
       axis: { id: axis.id, name: axis.name, tags: axis.tags.map((t) => ({ id: t.id, name: t.name })) },
       changes: { axisCreated: axis.id, tags: axis.tags.length },
-      reviewUrl: kledgPageUrl(args.companyId, 'analytique?onglet=axes'),
+      reviewUrl: kledgPageUrl(args.companyId, 'analytique/axes'),
       message: `Axe « ${axis.name} » créé avec ${axis.tags.length} étiquette${axis.tags.length > 1 ? 's' : ''}.`,
     }
   },
@@ -73,7 +75,7 @@ const createTagTool = draftTool({
     return {
       tag: { id: tag.id, axisId: tag.axisId, name: tag.name },
       changes: { tagCreated: tag.id },
-      reviewUrl: kledgPageUrl(args.companyId, 'analytique?onglet=axes'),
+      reviewUrl: kledgPageUrl(args.companyId, 'analytique/axes'),
       message: `Étiquette « ${tag.name} » ajoutée.`,
     }
   },
@@ -117,11 +119,61 @@ const manageAxesTool = draftTool({
   audit: (args) => ({ action: args.action, axisId: args.axisId, tagId: args.tagId }),
 })
 
+const keyShares = z
+  .array(z.object({ tagId: z.string().min(1).max(64).describe('Tag id of the axis.'), percent: z.number().describe('Its part, in percent.') }))
+  .min(1)
+  .max(20)
+
+const manageKeysTool = draftTool({
+  name: 'manage_analytic_keys',
+  title: 'Gérer les clés de répartition',
+  summary:
+    'Creates, changes, archives, restores or deletes an allocation key: a reusable split of an analytic axis between its tags ("Loyer : 50 % Lyon, 50 % Paris"), in percent adding up to 100. Apply a key to the lines of an entry with set_entry_analytics (keyId), or give it to an assignment rule (update_rule, analytics). Applying a key copies its split onto the line: changing the key later leaves the lines already split as they are. A key a rule uses cannot be deleted (409).',
+  never: NEVER_BOOKS,
+  amounts: 'none',
+  units: 'Percentages with two decimals at most.',
+  input: {
+    action: z.enum(['create', 'update', 'archive', 'restore', 'delete']).describe('What to do.'),
+    axisId: z.string().min(1).max(64).optional().describe('create: the axis of the key, from list_analytic_axes.'),
+    keyId: z.string().min(1).max(64).optional().describe('update, archive, restore, delete: the key, from list_analytic_axes.'),
+    name: z.string().min(1).max(80).optional().describe('create (required) and update: the name of the key.'),
+    shares: keyShares.optional().describe('create (required) and update: the split, which replaces the current one.'),
+  },
+  permission: { ledger: ['manage'] },
+  destructive: true,
+  idempotent: false,
+  async execute(args) {
+    const page = kledgPageUrl(args.companyId, 'analytique/axes')
+    if (args.action === 'create') {
+      if (!args.axisId) throw new ValidationError("L'axe (axisId) est requis pour créer une clé.")
+      const key = await createAnalyticKey(args.companyId, args.axisId, parseInput(CreateKeyBodySchema, { name: args.name, shares: args.shares }))
+      return { key, changes: { keyCreated: key.id }, reviewUrl: page, message: `Clé « ${key.name} » créée.` }
+    }
+    if (!args.keyId) throw new ValidationError('La clé (keyId) est requise.')
+    if (args.action === 'delete') {
+      await deleteAnalyticKey(args.companyId, args.keyId)
+      return { changes: { keyDeleted: args.keyId }, reviewUrl: page, message: 'Clé supprimée.' }
+    }
+    const body =
+      args.action === 'update'
+        ? parseInput(UpdateKeyBodySchema, { ...(args.name !== undefined && { name: args.name }), ...(args.shares !== undefined && { shares: args.shares }) })
+        : { archived: args.action === 'archive' }
+    const key = await updateAnalyticKey(args.companyId, args.keyId, body)
+    return {
+      key,
+      changes: { [args.action]: args.keyId },
+      reviewUrl: page,
+      message: `Clé « ${key.name} » ${args.action === 'update' ? 'modifiée' : args.action === 'archive' ? 'archivée' : 'rétablie'}.`,
+    }
+  },
+  audit: (args) => ({ action: args.action, axisId: args.axisId, keyId: args.keyId }),
+})
+
 const setEntryAnalyticsTool = draftTool({
   name: 'set_entry_analytics',
   title: 'Répartir une écriture par étiquette',
   summary:
-    'Sets the analytic tags of lines of an entry, draft or validated (tags are kept outside the ledger), on class 6 and 7 lines only. For each line and axis given, the shares REPLACE the line’s tags on that axis (an empty list removes them); other lines and axes are kept. On one axis the shares cover the whole line: all in percent adding up to 100, or all in euros adding up to the line’s amount (as positive parts, whatever its side). Refused once the fiscal year is closed. Get the line ids with get_entry_analytics and the tag ids with list_analytic_axes.',
+    'Sets the analytic tags of lines of an entry, draft or validated (tags are kept outside the ledger), on class 6 and 7 lines only. For each line and axis given, the shares REPLACE the line’s tags on that axis (an empty list removes them); other lines and axes are kept. On one axis the shares cover the whole line: all in percent adding up to 100, or all in euros adding up to the line’s amount (as positive parts, whatever its side); or give keyId instead of shares to split the line by an allocation key of the axis. Refused once the fiscal year is closed. Get the line ids with get_entry_analytics and the tag ids with list_analytic_axes.',
   never: NEVER_BOOKS,
   amounts: 'euros',
   units: 'Percentages with two decimals at most.',
@@ -143,7 +195,10 @@ const setEntryAnalyticsTool = draftTool({
                       amount: eurosInput.optional().describe('Share in euros, a positive part of the line.'),
                     }),
                   )
-                  .max(20),
+                  .max(20)
+                  .optional()
+                  .describe('The shares (or keyId).'),
+                keyId: z.string().min(1).max(64).optional().describe('An allocation key of the axis, from list_analytic_axes (or shares).'),
               }),
             )
             .max(20),
@@ -161,11 +216,14 @@ const setEntryAnalyticsTool = draftTool({
         lineId: l.lineId,
         axes: l.axes.map((a) => ({
           axisId: a.axisId,
-          shares: a.shares.map((s) => ({
-            tagId: s.tagId,
-            ...(s.percent !== undefined ? { percent: s.percent } : {}),
-            ...(s.amount !== undefined ? { amountCents: centsFromEuros(s.amount, 'Part') } : {}),
-          })),
+          ...(a.keyId !== undefined && { keyId: a.keyId }),
+          ...(a.shares !== undefined && {
+            shares: a.shares.map((s) => ({
+              tagId: s.tagId,
+              ...(s.percent !== undefined ? { percent: s.percent } : {}),
+              ...(s.amount !== undefined ? { amountCents: centsFromEuros(s.amount, 'Part') } : {}),
+            })),
+          }),
         })),
       })),
     })
@@ -193,5 +251,6 @@ export function registerAnalyticsDraftTools(register: RegisterDraftTool) {
   register(createAxisTool)
   register(createTagTool)
   register(manageAxesTool)
+  register(manageKeysTool)
   register(setEntryAnalyticsTool)
 }

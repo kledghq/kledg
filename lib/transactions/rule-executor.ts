@@ -41,6 +41,7 @@ import {
   type GeneratedLine,
 } from '@/lib/reconciliation/service';
 import { resolveBankAccountLedger } from '@/lib/banking/ledger-account';
+import { applyRuleAnalyticsInTx } from '@/lib/analytics/rule-analytics';
 
 
 /**
@@ -339,12 +340,15 @@ export async function applyRule(
       lines: prepared.lines,
       // An approved MCP action applies the rule as the user saw it (KLEDG-R3-MCP-01):
       // checked under a lock of the rule, in the transaction that writes the entry.
-      afterCreate: async (db) => {
+      afterCreate: async (db, entryId) => {
         await checkApprovedState(db, { kind: 'rule', companyId, id: ruleId });
-        if (!approvedStateActive()) return;
-        const current = await db.transactionRule.findUnique({ where: { id: ruleId }, select: { updatedAt: true } });
-        // The entry was computed from the rule read before this transaction: it must still be that one.
-        if (current?.updatedAt.getTime() !== prepared.ruleUpdatedAt.getTime()) throw new ApprovedStateChangedError();
+        if (approvedStateActive()) {
+          const current = await db.transactionRule.findUnique({ where: { id: ruleId }, select: { updatedAt: true } });
+          // The entry was computed from the rule read before this transaction: it must still be that one.
+          if (current?.updatedAt.getTime() !== prepared.ruleUpdatedAt.getTime()) throw new ApprovedStateChangedError();
+        }
+        // The rule's analytic tags or keys, on the class 6 and 7 lines of its draft (#197)
+        await applyRuleAnalyticsInTx(db, companyId, ruleId, entryId);
       },
     });
 

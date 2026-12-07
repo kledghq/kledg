@@ -19,6 +19,7 @@ import { Field, HelpTip, PageHeader, useConfirm } from '@/components/shared'
 import { docsUrl } from '@/lib/docs-links'
 import { logger } from '@/lib/logger'
 import { fromCents, toCents } from '@/lib/utils/money'
+import { RuleAnalytics } from './rule-analytics'
 import { RuleConditions } from './rule-conditions'
 import { RuleEntryLines, type BalanceCheck } from './rule-entry-lines'
 import { RulePreview, useRulePreview } from './rule-preview'
@@ -317,6 +318,8 @@ export function RuleEditor({
               bankProvidesVat={bankProvidesVat}
               balance={balance}
             />
+
+            <RuleAnalytics companyId={companyId} analytics={state.analytics} onChange={(analytics) => set('analytics', analytics)} />
 
             <RuleSection id="rule-options" title="Options">
               <SwitchRow

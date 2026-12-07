@@ -227,7 +227,8 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `create_analytic_axis` | Créer un axe analytique, avec ses premières étiquettes | `ledger:manage` | Non | Non |
 | `create_analytic_tag` | Ajouter une étiquette à un axe non archivé | `ledger:manage` | Non | Non |
 | `manage_analytic_axes` | Renommer, archiver, rétablir ou supprimer un axe ou une étiquette (suppression refusée si une ligne l'utilise) | `ledger:manage` | Oui | Oui |
-| `set_entry_analytics` | Répartir les lignes de charges et de produits d'une écriture, brouillon ou validée, entre étiquettes (en pourcentage ou en euros) ; les parts données remplacent celles de la ligne sur l'axe ; refusé une fois l'exercice clôturé | `entries:update` | Oui | Oui |
+| `manage_analytic_keys` | Créer, modifier, archiver, rétablir ou supprimer une clé de répartition d'un axe (« Loyer : 50 % Lyon, 50 % Paris », 100 % en tout ; suppression refusée si une règle l'utilise) | `ledger:manage` | Oui | Oui |
+| `set_entry_analytics` | Répartir les lignes de charges et de produits d'une écriture, brouillon ou validée, entre étiquettes (en pourcentage, en euros ou par une clé, `keyId`) ; les parts données remplacent celles de la ligne sur l'axe ; refusé une fois l'exercice clôturé | `entries:update` | Oui | Oui |
 | `classify_subscription` | Confirmer, ignorer, compter une charge récurrente comme abonnement, remettre à traiter | `banking:reconcile` | Oui | Oui |
 | `add_subscription_to_budget` | Ajouter un abonnement détecté à une ligne de charges comme élément récurrent et le confirmer | `budgets:manage` et `banking:reconcile` | Non | Oui |
 | `create_provision` | Enregistrer une provision ou une dépréciation (compte, nature, justification) | `entries:create` | Non | Non |
@@ -283,7 +284,7 @@ L'assistant agit comme vous, dans la limite de votre rôle dans chaque société
 | `unreconcile_transaction` | Annuler un rapprochement (supprime le brouillon qu'il a créé ; refusé si l'écriture est validée ou l'exercice clôturé) | `banking:reconcile` | Oui |
 | `run_rules` | Exécuter les règles d'affectation sur les transactions à rapprocher ; l'aperçu liste chaque règle qui s'appliquera (nom, comptes, nombre de transactions) et signale celles qu'un assistant a créées ou modifiées, avec la date | `banking:reconcile` | Oui |
 | `list_rules` | Règles d'affectation, avec conditions et lignes | `banking:read` | Non |
-| `create_rule`, `update_rule` | Créer ou remplacer une règle d'affectation | `ledger:manage` | Oui avec « Créer automatiquement l'écriture » (`autoCreate`), appliquée sans clic à chaque actualisation |
+| `create_rule`, `update_rule` | Créer ou remplacer une règle d'affectation, avec ses étiquettes analytiques (`analytics` : une étiquette ou une clé par axe, données aux lignes de classes 6 et 7 des écritures créées ; omis, `update_rule` garde celles de la règle) | `ledger:manage` | Oui avec « Créer automatiquement l'écriture » (`autoCreate`), appliquée sans clic à chaque actualisation |
 | `delete_rule` | Supprimer une règle d'affectation | `ledger:manage` | Oui |
 | `list_bank_accounts` | Connexions bancaires et comptes (identifiants pour `sync_bank` et `import_statement`) | `banking:read` | Non |
 | `create_bank_account` | Ajouter un compte bancaire manuel, alimenté par relevés | `banking:manage` | Non |
@@ -418,7 +419,7 @@ Ce que l'assistant peut faire de chaque fonctionnalité récente (L : lecture, `
 | Fonctionnalité | Lecture | Brouillons | Contrôle total | Kledg seulement |
 | --- | --- | --- | --- | --- |
 | Budgets ([budget](budget.md)) | `list_budgets`, `get_budget`, `get_budget_report` | `create_budget`, `create_budget_line`, `update_budget_line` | `delete_budget_items` | |
-| Comptabilité analytique ([analytique](analytique.md)) | `list_analytic_axes`, `get_entry_analytics`, `get_analytic_report`, `export_report` (`analytic_excel`) | `create_analytic_axis`, `create_analytic_tag`, `manage_analytic_axes`, `set_entry_analytics` | | |
+| Comptabilité analytique ([analytique](analytique.md)) | `list_analytic_axes`, `get_entry_analytics`, `get_analytic_report`, `export_report` (`analytic_excel`) | `create_analytic_axis`, `create_analytic_tag`, `manage_analytic_axes`, `manage_analytic_keys`, `set_entry_analytics` | | |
 | Abonnements détectés ([abonnements](abonnements.md)) | `list_detected_subscriptions` | `classify_subscription`, `add_subscription_to_budget` | `create_rule` (règle depuis un abonnement) | |
 | Frais de gestion ([frais de gestion](frais-de-gestion.md)) | `list_management_fee_conventions` (conventions, périodes facturées, filiales), `preview_management_fees` | | `manage_management_fee_convention` | Génération des factures (décision documentée ci-dessus) |
 | Notes de frais ([notes de frais](notes-de-frais.md)) | `list_expense_reports`, `get_expense_report`, `list_expense_claimants`, `list_expense_category_rules` | `create_draft_expense_report`, `update_draft_expense_report` | `manage_expense_report` (soumettre, renvoyer, valider, rouvrir, comptabiliser, rembourser, supprimer), `manage_expense_settings` (bénéficiaires et mots-clés) | |
@@ -547,6 +548,9 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `PATCH /api/analytics/axes/[id]` | ledger:manage | `manage_analytic_axes` (B) |
 | `DELETE /api/analytics/axes/[id]` | ledger:manage | `manage_analytic_axes` (B) |
 | `POST /api/analytics/axes/[id]/tags` | ledger:manage | `create_analytic_tag` (B) |
+| `POST /api/analytics/axes/[id]/keys` | ledger:manage | `manage_analytic_keys` (B) |
+| `PATCH /api/analytics/keys/[id]` | ledger:manage | `manage_analytic_keys` (B) |
+| `DELETE /api/analytics/keys/[id]` | ledger:manage | `manage_analytic_keys` (B) |
 | `PATCH /api/analytics/tags/[id]` | ledger:manage | `manage_analytic_axes` (B) |
 | `DELETE /api/analytics/tags/[id]` | ledger:manage | `manage_analytic_axes` (B) |
 | `GET /api/banking/institutions` | banking:read | Exclu : connexion d'une banque |

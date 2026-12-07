@@ -180,6 +180,9 @@ model Company {
   analyticAxes               AnalyticAxis[]
   analyticTags               AnalyticTag[]
   entryLineAllocations       EntryLineAllocation[]
+  analyticKeys               AnalyticKey[]
+  analyticKeyShares          AnalyticKeyShare[]
+  transactionRuleAnalytics   TransactionRuleAnalytic[]
   subscriptionDecisions      SubscriptionDecision[]
   managementFeeConventions   ManagementFeeConvention[]
   managementFeeSubsidiaryOf  ManagementFeeSubsidiary[]
@@ -444,8 +447,8 @@ model EntryLine {
   updatedAt              DateTime  @updatedAt
 
   // Relations
-  accountingEntry AccountingEntry  @relation("AccountingEntryLines", fields: [accountingEntryId, accountingEntryNumber], references: [id, entryNumber], onDelete: Cascade)
-  account         Account          @relation("AccountEntryLines", fields: [accountId, accountFiscalYearId], references: [id, fiscalYearId], onDelete: NoAction)
+  accountingEntry AccountingEntry       @relation("AccountingEntryLines", fields: [accountingEntryId, accountingEntryNumber], references: [id, entryNumber], onDelete: Cascade)
+  account         Account               @relation("AccountEntryLines", fields: [accountId, accountFiscalYearId], references: [id, fiscalYearId], onDelete: NoAction)
   invoicePayments InvoicePayment[]
   allocations     EntryLineAllocation[]
 
@@ -683,7 +686,9 @@ model TransactionRule {
   company    Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
   conditions TransactionRuleCondition[]
   entryLines TransactionRuleEntryLine[]
+  analytics  TransactionRuleAnalytic[]
 
+  @@unique([id, companyId])
   @@index([companyId])
   @@index([enabled])
   @@index([priority])
@@ -727,6 +732,31 @@ model TransactionRuleEntryLine {
   @@index([ruleId])
   @@index([order])
   @@map("transaction_rule_entry_lines")
+}
+
+/// What a rule gives, on one analytic axis, to the class 6 and 7 lines of
+/// the entries it creates: one tag (all of the line) or one key (a split).
+model TransactionRuleAnalytic {
+  id        String  @id @default(cuid())
+  companyId String
+  ruleId    String
+  axisId    String
+  tagId     String?
+  keyId     String?
+
+  company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  rule    TransactionRule @relation(fields: [ruleId, companyId], references: [id, companyId], onDelete: Cascade)
+  /// A tag, a key or an axis used by a rule cannot be deleted.
+  axis    AnalyticAxis    @relation(fields: [axisId, companyId], references: [id, companyId], onDelete: NoAction)
+  tag     AnalyticTag?    @relation(fields: [tagId, axisId, companyId], references: [id, axisId, companyId], onDelete: NoAction)
+  key     AnalyticKey?    @relation(fields: [keyId, axisId, companyId], references: [id, axisId, companyId], onDelete: NoAction)
+
+  @@unique([ruleId, axisId])
+  @@index([companyId])
+  @@index([axisId, companyId])
+  @@index([tagId, axisId, companyId])
+  @@index([keyId, axisId, companyId])
+  @@map("transaction_rule_analytics")
 }
 
 model TransactionMapping {
@@ -3282,8 +3312,10 @@ model AnalyticAxis {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
-  company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  tags    AnalyticTag[]
+  company       Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tags          AnalyticTag[]
+  keys          AnalyticKey[]
+  ruleAnalytics TransactionRuleAnalytic[]
 
   @@unique([companyId, name])
   @@unique([id, companyId])
@@ -3301,16 +3333,64 @@ model AnalyticTag {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
-  company     Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company       Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   /// On (axisId, companyId): the axis is always one of the tag's company.
-  axis        AnalyticAxis          @relation(fields: [axisId, companyId], references: [id, companyId], onDelete: Cascade)
-  allocations EntryLineAllocation[]
+  axis          AnalyticAxis              @relation(fields: [axisId, companyId], references: [id, companyId], onDelete: Cascade)
+  allocations   EntryLineAllocation[]
+  keyShares     AnalyticKeyShare[]
+  ruleAnalytics TransactionRuleAnalytic[]
 
   @@unique([axisId, name])
   @@unique([id, axisId, companyId])
   @@index([companyId])
   @@index([axisId, companyId])
   @@map("analytic_tags")
+}
+
+/// A reusable split of an axis between its tags ("Loyer : 50 % Lyon, 50 %
+/// Paris"), in hundredths of a percent adding up to 100 %. Applying a key
+/// copies its split onto the line: changing the key later leaves the lines
+/// already split as they are.
+model AnalyticKey {
+  id         String    @id @default(cuid())
+  companyId  String
+  axisId     String
+  name       String
+  /// Archived keys are no longer offered and no longer applied by rules.
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  company       Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /// On (axisId, companyId): the axis is always one of the key's company.
+  axis          AnalyticAxis              @relation(fields: [axisId, companyId], references: [id, companyId], onDelete: Cascade)
+  shares        AnalyticKeyShare[]
+  ruleAnalytics TransactionRuleAnalytic[]
+
+  @@unique([axisId, name])
+  @@unique([id, axisId, companyId])
+  @@index([companyId])
+  @@map("analytic_keys")
+}
+
+/// The part of a key given to one tag of its axis, in hundredths of a percent.
+model AnalyticKeyShare {
+  id          String @id @default(cuid())
+  companyId   String
+  keyId       String
+  axisId      String
+  tagId       String
+  basisPoints Int
+
+  company Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  key     AnalyticKey @relation(fields: [keyId, axisId, companyId], references: [id, axisId, companyId], onDelete: Cascade)
+  /// A tag used by a key cannot be deleted.
+  tag     AnalyticTag @relation(fields: [tagId, axisId, companyId], references: [id, axisId, companyId], onDelete: NoAction)
+
+  @@unique([keyId, tagId])
+  @@index([tagId, axisId, companyId])
+  @@index([companyId])
+  @@map("analytic_key_shares")
 }
 
 /// The share of an entry line (class 6 or 7) given to a tag. The shares of a

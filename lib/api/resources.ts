@@ -56,6 +56,9 @@ export const companyOfAnalyticAxis = (id: string): Promise<CompanyRow> =>
 export const companyOfAnalyticTag = (id: string): Promise<CompanyRow> =>
   prisma.analyticTag.findUnique({ where: { id }, select })
 
+export const companyOfAnalyticKey = (id: string): Promise<CompanyRow> =>
+  prisma.analyticKey.findUnique({ where: { id }, select })
+
 export const companyOfBudget = (id: string): Promise<CompanyRow> =>
   prisma.budget.findUnique({ where: { id }, select })
 

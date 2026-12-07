@@ -30,7 +30,7 @@ export function registerAnalyticsReadTools(server: McpServer, guard: CompanyGuar
       title: 'Axes et étiquettes analytiques',
       description: describeTool({
         summary:
-          'Lists the analytic axes of a company (Projet, Activité, Établissement...) with their tags: ids (for set_entry_analytics and get_analytic_report), names, whether archived (an archived tag keeps its lines but takes no new one) and the number of entry lines each tag splits.',
+          'Lists the analytic axes of a company (Projet, Activité, Établissement...) with their tags: ids (for set_entry_analytics and get_analytic_report), names, whether archived (an archived tag keeps its lines but takes no new one) and the number of entry lines each tag splits; per axis also its allocation keys (keyId for set_entry_analytics, split in percent, rules using it).',
         access: 'read',
         permission: { entries: ['read'] },
         amounts: 'none',

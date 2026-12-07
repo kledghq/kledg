@@ -14,6 +14,7 @@ Une règle se crée sur `/<société>/rules/new` et se modifie sur `/<société>
 - **Général** : nom, description, journal et priorité. La priorité se choisit entre Haute (10), Normale (0, valeur des nouvelles règles) et Basse (-10) ; **Avancé** donne le nombre exact, pour une valeur qui ne correspond à aucun des trois choix.
 - **Conditions** : une ligne par condition (champ, opérateur, valeur). Une transaction est reconnue quand toutes les conditions sont remplies.
 - **Écriture proposée** : les lignes de l'écriture et, pour chaque ligne avec TVA, d'où vient le montant de TVA (voir ci-dessous). Le **compte de TVA par défaut** y figure : il sert aux lignes avec TVA qui n'ont pas leur propre compte de TVA. Un message dit si l'écriture de l'aperçu est équilibrée ; une règle qui n'a pas de ligne de banque est soldée à l'application par une ligne sur le compte de banque, une règle qui a sa propre ligne de banque (51x) doit être équilibrée pour être enregistrée.
+- **Analytique** (quand la société a des axes analytiques) : pour chaque axe, une étiquette ou une clé de répartition, données aux lignes de charges et de produits (classes 6 et 7) des écritures que la règle crée. Détail dans [analytique.md](analytique.md#étiquettes-données-par-une-règle).
 - **Options** : **Règle active** et **Créer automatiquement l'écriture**.
 - **Aperçu** (à droite, sous le formulaire sur téléphone) : pendant la saisie, le nombre de transactions des 90 derniers jours que les conditions reconnaissent (2 000 transactions au plus), les trois plus récentes avec la TVA détectée par la banque, et l'écriture proposée pour l'une d'elles avec la TVA comptabilisée. Sans transaction reconnue, l'écriture est simulée sur un exemple (100 € au débit par défaut). L'aperçu rappelle aussi le régime de TVA de la société (TVA sur les prestations exigible à l'encaissement ou d'après les débits).
 
@@ -45,6 +46,8 @@ Quand plusieurs règles correspondent à une même transaction, Kledg retient la
 ## Écritures créées
 
 Une règle crée toujours l'écriture **en brouillon**, rapprochée de sa transaction. La ligne de banque reprend exactement le montant de l'opération, au crédit pour une sortie d'argent et au débit pour une entrée ; une règle dont les lignes ne donnent pas ce montant est refusée (`prepareRuleEntry`, `lib/transactions/rule-executor.ts`). La TVA d'une ligne est passée du côté de sa ligne : un remboursement de fournisseur reverse la TVA déductible. Les opérations en attente, refusées ou annulées ne sont jamais comptabilisées (`lib/banking/postable.ts`). Le brouillon reçoit son numéro définitif à la validation (PCG art. 1031-3) ; jusque-là, il se corrige ou se supprime, et annuler le rapprochement le supprime.
+
+Si la règle a des étiquettes analytiques, elles sont posées sur le brouillon dans la même transaction (sauf ce qui a été archivé depuis) et consignées avec la règle comme source.
 
 La case « Nécessite une approbation » a été retirée : toutes les écritures des règles attendent déjà une validation. La colonne correspondante reste dans la base pour les versions publiées, mais n'est plus lue.
 
