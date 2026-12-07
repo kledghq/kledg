@@ -7,7 +7,7 @@
 
 import type { AccountBalance } from '@/lib/reports/types'
 import { addEuros, subtractEuros } from '../amounts'
-import { getLedger, type LedgerQuery, type LedgerTotals } from '../ledger/ledger.service'
+import { getLedger, type LedgerQuery, type LedgerReport, type LedgerTotals } from '../ledger/ledger.service'
 
 export interface TrialBalanceRow extends AccountBalance {
   openingDebit: number
@@ -31,6 +31,8 @@ export interface TrialBalanceData {
     startDate: string
     endDate: string
   }
+  /** The analytic tag the balance is filtered on (#197): only its share of the lines. */
+  analyticTag?: LedgerReport['analyticTag']
 }
 
 export async function getTrialBalanceFor(query: LedgerQuery): Promise<TrialBalanceData> {
@@ -60,10 +62,11 @@ export async function getTrialBalanceFor(query: LedgerQuery): Promise<TrialBalan
       balance: subtractEuros(t.closing.debit, t.closing.credit),
     },
     period: ledger.period,
+    ...(ledger.analyticTag && { analyticTag: ledger.analyticTag }),
   }
 }
 
 /** Trial balance of the fiscal year containing `startDate`, from `startDate` to `endDate`. */
-export async function getTrialBalance(companyId: string, startDate: Date, endDate: Date): Promise<TrialBalanceData> {
-  return getTrialBalanceFor({ companyId, startDate, endDate })
+export async function getTrialBalance(companyId: string, startDate: Date, endDate: Date, analyticTag?: LedgerQuery['analyticTag']): Promise<TrialBalanceData> {
+  return getTrialBalanceFor({ companyId, startDate, endDate, ...(analyticTag && { analyticTag }) })
 }

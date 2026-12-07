@@ -1,5 +1,6 @@
 'use client'
 
+import { AnalyticTagFilter, analyticTagParams, type AnalyticTagFilterValue } from '@/components/features/analytics/analytic-tag-filter'
 import { ReportsEmptyHint } from '@/components/features/onboarding/reports-empty-hint'
 import { useState, useEffect } from 'react'
 import { useParams } from 'next/navigation'
@@ -60,6 +61,7 @@ export default function TrialBalancePage() {
   const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>([])
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
+  const [analyticTag, setAnalyticTag] = useState<AnalyticTagFilterValue>('')
   const [showZeroBalances, setShowZeroBalances] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   // Below 1024px: one pair of amounts per account, the balances first.
@@ -100,7 +102,7 @@ export default function TrialBalancePage() {
       loadTrialBalance()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyId, selectedFiscalYearId, startDate, endDate, filterType])
+  }, [companyId, selectedFiscalYearId, startDate, endDate, filterType, analyticTag])
 
   const loadTrialBalance = async () => {
     if (!companyId) return
@@ -117,6 +119,7 @@ export default function TrialBalancePage() {
         if (startDate) params.append('startDate', startDate)
         if (endDate) params.append('endDate', endDate)
       }
+      for (const [name, value] of Object.entries(analyticTagParams(analyticTag))) params.append(name, value)
 
       const response = await fetch(`/api/reports/trial-balance?${params.toString()}`)
       if (response.ok) {
@@ -265,6 +268,7 @@ export default function TrialBalancePage() {
               </div>
             </div>
           )}
+          <AnalyticTagFilter companyId={companyId} value={analyticTag} onChange={setAnalyticTag} />
         </CardContent>
       </Card>
 

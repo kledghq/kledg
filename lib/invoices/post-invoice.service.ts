@@ -21,6 +21,7 @@
  *   contre-passation (PCG art. 1031-3), not here.
  */
 
+import { ANALYTIC_TARGET_INCLUDE, applyAnalyticTargetsInTx } from '@/lib/analytics/rule-analytics'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ensureAccounts, ensureJournal } from '@/lib/accounting/fiscal-year-closure/ledger'
@@ -229,6 +230,9 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       })),
     })
     await tx.invoice.update({ where: { id: invoiceId }, data: { entryId: entry.id } })
+    // The invoice's analytic tags, on the class 6 and 7 lines of its entry (#197)
+    const analytics = await tx.invoiceAnalytic.findMany({ where: { invoiceId, companyId }, include: ANALYTIC_TARGET_INCLUDE })
+    await applyAnalyticTargetsInTx(tx, companyId, entry.id, analytics, { kind: 'invoice', invoiceId, number })
     const created = await tx.accountingEntry.findUniqueOrThrow({ where: { id: entry.id }, select: { entryNumber: true } })
     return { invoiceId, entryId: entry.id, entryNumber: created.entryNumber, fiscalYear: fiscalYear.year, number }
   }, TX_OPTIONS)

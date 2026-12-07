@@ -11,6 +11,7 @@
  */
 
 import { foreignCurrencyMessage, isPostableTransaction, notPostableMessage, NOT_POSTABLE_STATUSES } from '@/lib/banking/postable'
+import { applyRuleAnalyticsInTx } from '@/lib/analytics/rule-analytics'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
@@ -215,6 +216,12 @@ export const reconcileWithEntrySchema = z.object({
       }),
     )
     .max(100),
+  /**
+   * The rule whose suggestion the entry keeps (#197): its analytic tags or
+   * keys go on the class 6 and 7 lines. Sent by the dialog only while the
+   * suggested lines are unchanged; a rule of another company does nothing.
+   */
+  ruleId: z.string().min(1).max(64).nullish(),
 })
 export type ReconcileWithEntryInput = z.infer<typeof reconcileWithEntrySchema>
 
@@ -296,6 +303,7 @@ export async function reconcileWithNewEntry(companyId: string, transactionId: st
         description: line.description?.trim() || description,
       })),
     ],
+    ...(input.ruleId && { afterCreate: async (db, entryId) => void (await applyRuleAnalyticsInTx(db, companyId, input.ruleId!, entryId)) }),
   })
 
   await writeAuditLog('info', `Bank transaction reconciled with a new entry: ${description}`, {

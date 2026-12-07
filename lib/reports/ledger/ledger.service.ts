@@ -18,10 +18,10 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { ValidationError } from '@/lib/accounting/errors'
+import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { endOfDay, normalizeDate, startOfDay } from '@/lib/utils/date'
 import { OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
-import { sqlTimestamp, sumLedgerTotals } from './aggregate'
+import { lineAmountsSql, sqlTimestamp, sumLedgerTotals, type AnalyticTagFilter } from './aggregate'
 import { fromCents } from '@/lib/utils/money'
 
 export interface LedgerLine {
@@ -57,6 +57,8 @@ export interface LedgerReport {
   period: { startDate: string; endDate: string }
   accounts: LedgerAccount[]
   totals: LedgerTotals
+  /** The tag the report is filtered on, with its names. */
+  analyticTag?: { axisId: string; axisName: string; tagId: string; tagName: string }
 }
 
 export interface LedgerQuery {
@@ -68,6 +70,8 @@ export interface LedgerQuery {
   endDate?: Date
   /** Include the entry lines (grand livre); the balance only needs totals. */
   withLines?: boolean
+  /** Only the share of the lines a tag received (#197, docs/analytique.md). */
+  analyticTag?: AnalyticTagFilter
 }
 
 /** Splits a signed balance (cents) into a debit or a credit balance. */
@@ -108,14 +112,16 @@ interface PeriodLine {
 }
 
 /** Validated lines of the fiscal year dated within the period, opening entry (AN) excluded. */
-async function loadPeriodLines(companyId: string, fiscalYearId: string, periodStart: Date, periodEnd: Date): Promise<PeriodLine[]> {
+async function loadPeriodLines(companyId: string, fiscalYearId: string, periodStart: Date, periodEnd: Date, analyticTag?: AnalyticTagFilter): Promise<PeriodLine[]> {
+  const amount = lineAmountsSql(companyId, analyticTag)
   const rows = await prisma.$queryRaw<Array<Omit<PeriodLine, 'debitCents' | 'creditCents'> & { debit: bigint; credit: bigint }>>`
-    SELECT l."id", l."accountId", (l."debit" * 100)::bigint AS debit, (l."credit" * 100)::bigint AS credit,
+    SELECT l."id", l."accountId", (${amount.debit} * 100)::bigint AS debit, (${amount.credit} * 100)::bigint AS credit,
            l."description", e."id" AS "entryId", e."entryNumber", e."date", e."reference",
            e."description" AS "entryDescription", j."code" AS "journalCode", j."label" AS "journalLabel"
     FROM "entry_lines" l
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
     JOIN "journals" j ON j."id" = e."journalId"
+    ${amount.join}
     WHERE l."accountFiscalYearId" = ${fiscalYearId}
       AND e."companyId" = ${companyId}
       AND e."fiscalYearId" = ${fiscalYearId}
@@ -154,6 +160,12 @@ export async function getLedger(query: LedgerQuery): Promise<LedgerReport> {
   const periodStart = startOfDay(start)
   const periodEnd = endOfDay(end)
 
+  // A tag of another company or of another axis is missing, like everywhere else
+  const tag = query.analyticTag
+    ? await prisma.analyticTag.findFirst({ where: { id: query.analyticTag.tagId, axisId: query.analyticTag.axisId, companyId }, select: { id: true, name: true, axis: { select: { id: true, name: true } } } })
+    : null
+  if (query.analyticTag && !tag) throw new NotFoundError('Étiquette analytique introuvable')
+
   // Totals are summed by PostgreSQL (lib/reports/ledger/aggregate.ts); the
   // lines of the period are read only for the grand livre, in one flat query
   // (no relation loading, whose IN lists exceed the bind parameter limit on
@@ -163,8 +175,8 @@ export async function getLedger(query: LedgerQuery): Promise<LedgerReport> {
       where: { companyId, fiscalYearId: fiscalYear.id },
       select: { id: true, code: true, label: true },
     }),
-    sumLedgerTotals({ companyId, fiscalYearId: fiscalYear.id, periodStart, periodEnd }),
-    query.withLines ? loadPeriodLines(companyId, fiscalYear.id, periodStart, periodEnd) : Promise.resolve([]),
+    sumLedgerTotals({ companyId, fiscalYearId: fiscalYear.id, periodStart, periodEnd, analyticTag: query.analyticTag }),
+    query.withLines ? loadPeriodLines(companyId, fiscalYear.id, periodStart, periodEnd, query.analyticTag) : Promise.resolve([]),
   ])
 
   const linesByAccount = new Map<string, PeriodLine[]>()
@@ -230,6 +242,7 @@ export async function getLedger(query: LedgerQuery): Promise<LedgerReport> {
     },
     period: { startDate: start.toISOString(), endDate: end.toISOString() },
     accounts: result,
+    ...(tag && { analyticTag: { axisId: tag.axis.id, axisName: tag.axis.name, tagId: tag.id, tagName: tag.name } }),
     totals: {
       opening: { debit: fromCents(totals.openingDebit), credit: fromCents(totals.openingCredit) },
       movements: { debit: fromCents(totals.debit), credit: fromCents(totals.credit) },

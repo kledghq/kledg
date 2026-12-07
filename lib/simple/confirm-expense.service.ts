@@ -64,6 +64,7 @@ import {
 import { resolveBankAccountLedger } from '@/lib/banking/ledger-account'
 import { bankLineOf, checkEntryDate } from '@/lib/reconciliation/validation'
 import { prepareRuleEntry } from '@/lib/transactions/rule-executor'
+import { applyRuleAnalyticsInTx } from '@/lib/analytics/rule-analytics'
 import { createRule, updateRuleInTx, type RuleInput } from '@/lib/transactions/manage-rules.service'
 import type { Prisma } from '@prisma/client'
 import { counterpartyKey } from '@/lib/subscriptions/detect'
@@ -594,6 +595,8 @@ export async function confirmExpense(companyId: string, transactionId: string, i
       // The rule's usage counts with the entry it created, in the same transaction
       if (prepared.ruleId) {
         await db.transactionRule.updateMany({ where: { id: prepared.ruleId, companyId }, data: { usageCount: { increment: 1 }, lastUsedAt: new Date() } })
+        // The rule's analytic tags or keys, on the class 6 and 7 lines, as applyRule does (#197)
+        await applyRuleAnalyticsInTx(db, companyId, prepared.ruleId, entryId)
       }
     },
   })

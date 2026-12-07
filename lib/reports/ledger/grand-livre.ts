@@ -25,5 +25,6 @@ export async function getGrandLivre(query: Omit<LedgerQuery, 'withLines'>) {
     })),
     grandTotals: ledger.totals.movements,
     totals: ledger.totals,
+    ...(ledger.analyticTag && { analyticTag: ledger.analyticTag }),
   }
 }

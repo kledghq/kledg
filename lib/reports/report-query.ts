@@ -58,6 +58,17 @@ export const LedgerPeriodQuerySchema = z.object({
   endDate: calendarDay('Date de fin'),
 })
 
+/**
+ * ?fiscalYearId= | &startDate=&endDate=, and &axisId=&tagId= for the share of
+ * the lines an analytic tag received (#197): trial balance, general ledger.
+ */
+export const LedgerReportQuerySchema = LedgerPeriodQuerySchema.extend({
+  axisId: z.string().min(1).max(64).optional(),
+  tagId: z.string().min(1).max(64).optional(),
+})
+  .refine((q) => !q.axisId === !q.tagId, { error: "Pour filtrer par étiquette analytique, donnez l'axe et l'étiquette." })
+  .transform(({ axisId, tagId, ...period }) => ({ ...period, ...(axisId && tagId ? { analyticTag: { axisId, tagId } } : {}) }))
+
 /** ?journalId=&startDate=&endDate= (journal report): all journals when journalId is absent or "all". */
 export const JournalReportQuerySchema = z.object({
   journalId: z.string().optional(),

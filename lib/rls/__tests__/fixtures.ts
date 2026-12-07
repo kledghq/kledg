@@ -315,6 +315,10 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('invoice_payments'), invoiceId: id('invoices'), entryLineId: `${p}-entry-line-2`, amount: 50 },
       })
       record('invoice_payments', p, id('invoice_payments'))
+      await prisma.invoiceAnalytic.create({
+        data: { id: id('invoice_analytics'), companyId, invoiceId: id('invoices'), axisId: id('analytic_axes'), tagId: id('analytic_tags') },
+      })
+      record('invoice_analytics', p, id('invoice_analytics'))
 
       await prisma.expenseClaimant.create({
         data: { id: id('expense_claimants'), companyId, kind: 'EMPLOYEE', name: 'Salarie', userId: owner, auxiliaryAccountNumber: `S${p.toUpperCase()}` },
@@ -334,6 +338,10 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         },
       })
       record('expense_reports', p, id('expense_reports'))
+      await prisma.expenseReportAnalytic.create({
+        data: { id: id('expense_report_analytics'), companyId, reportId: id('expense_reports'), axisId: id('analytic_axes'), tagId: id('analytic_tags') },
+      })
+      record('expense_report_analytics', p, id('expense_report_analytics'))
       await prisma.expenseLine.create({
         data: {
           id: id('expense_lines'),

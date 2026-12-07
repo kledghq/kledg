@@ -1,7 +1,8 @@
 /**
- * Analytic tags of assignment rules (#197 phase 2, docs/analytique.md): per
- * axis, a rule gives one tag or one allocation key to the class 6 and 7
- * lines of the draft entries it creates (rule-executor.ts, applyRule).
+ * Analytic tags given by assignment rules (#197 phase 2) and by invoices and
+ * expense reports (phase 3), docs/analytique.md: per axis, one tag or one
+ * allocation key, given to the class 6 and 7 lines of the draft entries they
+ * create (rule-executor.ts applyRule, simple mode, reconciliation, posting).
  *
  * - Saved with the rule (manage-rules.service.ts): the axis, tag and key are
  *   of the rule's company, the tag or key of that axis, none archived.
@@ -43,11 +44,15 @@ export const RULE_ANALYTICS_INCLUDE = {
   },
 } satisfies Prisma.TransactionRule$analyticsArgs
 
-/** Replaces the analytic tags of a rule (an empty list removes them). */
-export async function replaceRuleAnalyticsInTx(db: Db, companyId: string, ruleId: string, analytics: RuleAnalyticInput[]): Promise<void> {
+/**
+ * Checks the analytic tags of a rule or a document: axes once each, of the
+ * company and active, the tag or key of that axis and active. Answers the
+ * rows to store.
+ */
+export async function checkAnalyticTargets(db: Db, companyId: string, analytics: RuleAnalyticInput[], what = 'la règle'): Promise<Array<{ axisId: string; tagId: string | null; keyId: string | null }>> {
   const axisIds = new Set<string>()
   for (const a of analytics) {
-    if (axisIds.has(a.axisId)) throw new ValidationError('Un axe apparaît deux fois dans la règle : une étiquette ou une clé par axe.')
+    if (axisIds.has(a.axisId)) throw new ValidationError(`Un axe apparaît deux fois dans ${what} : une étiquette ou une clé par axe.`)
     axisIds.add(a.axisId)
   }
   const [axes, tags, keys] = await Promise.all([
@@ -58,7 +63,7 @@ export async function replaceRuleAnalyticsInTx(db: Db, companyId: string, ruleId
   const axisById = new Map(axes.map((a) => [a.id, a]))
   const tagById = new Map(tags.map((t) => [t.id, t]))
   const keyById = new Map(keys.map((k) => [k.id, k]))
-  const rows: Prisma.TransactionRuleAnalyticCreateManyInput[] = []
+  const rows: Array<{ axisId: string; tagId: string | null; keyId: string | null }> = []
   for (const a of analytics) {
     const axis = axisById.get(a.axisId)
     if (!axis) throw new NotFoundError(AXIS_NOT_FOUND)
@@ -68,10 +73,36 @@ export async function replaceRuleAnalyticsInTx(db: Db, companyId: string, ruleId
     const what = a.tagId ? `L'étiquette « ${target.name} »` : `La clé « ${target.name} »`
     if (target.axisId !== axis.id) throw new ValidationError(`${what} n'est pas de l'axe « ${axis.name} ».`)
     if (target.archivedAt) throw new ConflictError(`${what} est archivée.`)
-    rows.push({ companyId, ruleId, axisId: axis.id, tagId: a.tagId ?? null, keyId: a.keyId ?? null })
+    rows.push({ axisId: axis.id, tagId: a.tagId ?? null, keyId: a.keyId ?? null })
   }
+  return rows
+}
+
+/** Replaces the analytic tags of a rule (an empty list removes them). */
+export async function replaceRuleAnalyticsInTx(db: Db, companyId: string, ruleId: string, analytics: RuleAnalyticInput[]): Promise<void> {
+  const rows = await checkAnalyticTargets(db, companyId, analytics)
   await db.transactionRuleAnalytic.deleteMany({ where: { ruleId, companyId } })
-  if (rows.length > 0) await db.transactionRuleAnalytic.createMany({ data: rows })
+  if (rows.length > 0) await db.transactionRuleAnalytic.createMany({ data: rows.map((r) => ({ companyId, ruleId, ...r })) })
+}
+
+/** What gives tags to an entry it creates, named in the audit log and the history of the entry. */
+export type AnalyticSource =
+  | { kind: 'rule'; ruleId: string; ruleName: string }
+  | { kind: 'invoice'; invoiceId: string; number: string }
+  | { kind: 'expense_report'; reportId: string; number: string }
+
+/** Included with a stored target (rule, invoice, report): what applying it needs. */
+export const ANALYTIC_TARGET_INCLUDE = {
+  axis: { select: { name: true, archivedAt: true } },
+  tag: { select: { id: true, name: true, archivedAt: true } },
+  key: { select: { id: true, name: true, archivedAt: true, shares: { select: { tagId: true, basisPoints: true, tag: { select: { name: true, archivedAt: true } } }, orderBy: { basisPoints: 'desc' } } } },
+} as const
+
+export interface AnalyticTarget {
+  axisId: string
+  axis: { name: string; archivedAt: Date | null }
+  tag: { id: string; name: string; archivedAt: Date | null } | null
+  key: { id: string; name: string; archivedAt: Date | null; shares: Array<{ tagId: string; basisPoints: number; tag: { name: string; archivedAt: Date | null } }> } | null
 }
 
 const cents = (value: Prisma.Decimal) => parseCents(value.toString()) ?? 0
@@ -81,15 +112,25 @@ const cents = (value: Prisma.Decimal) => parseCents(value.toString()) ?? 0
  * says. In the caller's transaction; answers the number of lines tagged.
  */
 export async function applyRuleAnalyticsInTx(db: Db, companyId: string, ruleId: string, entryId: string): Promise<number> {
-  const analytics = await db.transactionRuleAnalytic.findMany({
-    where: { ruleId, companyId },
-    include: {
-      axis: { select: { name: true, archivedAt: true } },
-      tag: { select: { id: true, name: true, archivedAt: true } },
-      key: { select: { id: true, name: true, archivedAt: true, shares: { select: { tagId: true, basisPoints: true, tag: { select: { name: true, archivedAt: true } } }, orderBy: { basisPoints: 'desc' } } } },
-      rule: { select: { name: true } },
-    },
-  })
+  const rule = await db.transactionRule.findFirst({ where: { id: ruleId, companyId }, select: { name: true, analytics: { include: ANALYTIC_TARGET_INCLUDE } } })
+  if (!rule) return 0
+  return applyAnalyticTargetsInTx(db, companyId, entryId, rule.analytics, { kind: 'rule', ruleId, ruleName: rule.name })
+}
+
+const SOURCE_LABEL: Record<AnalyticSource['kind'], (source: AnalyticSource) => string> = {
+  rule: (s) => `rule ${(s as { ruleName: string }).ruleName}`,
+  invoice: (s) => `invoice ${(s as { number: string }).number}`,
+  expense_report: (s) => `expense report ${(s as { number: string }).number}`,
+}
+
+/**
+ * Gives the targets (a tag or a key per axis) to the class 6 and 7 lines of
+ * an entry just created, in the caller's transaction, written to the audit
+ * log like a change made by hand with its source. What was archived since
+ * the targets were saved is skipped and noted. Answers the number of lines
+ * tagged.
+ */
+export async function applyAnalyticTargetsInTx(db: Db, companyId: string, entryId: string, analytics: AnalyticTarget[], source: AnalyticSource): Promise<number> {
   if (analytics.length === 0) return 0
   const entry = await db.accountingEntry.findFirst({
     where: { id: entryId, companyId },
@@ -141,10 +182,10 @@ export async function applyRuleAnalyticsInTx(db: Db, companyId: string, ruleId: 
   }
   if (creates.length > 0) await db.entryLineAllocation.createMany({ data: creates })
   if (changes.length > 0 || skipped.length > 0) {
-    await writeAuditLogInTx(db, 'info', `Analytic tags set by rule ${analytics[0].rule.name} on entry ${entry.entryNumber}`, {
+    await writeAuditLogInTx(db, 'info', `Analytic tags set by ${SOURCE_LABEL[source.kind](source)} on entry ${entry.entryNumber}`, {
       action: ANALYTIC_CHANGE_ACTION,
       companyId,
-      metadata: { entryId, entryNumber: entry.entryNumber, status: entry.status, source: { kind: 'rule', ruleId, ruleName: analytics[0].rule.name }, changes, ...(skipped.length > 0 && { skipped }) },
+      metadata: { entryId, entryNumber: entry.entryNumber, status: entry.status, source, changes, ...(skipped.length > 0 && { skipped }) },
     })
   }
   return tagged.size

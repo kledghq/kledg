@@ -24,7 +24,7 @@ import { assertEntryWritableInFiscalYear, GUARDED_FISCAL_YEAR_SELECT } from '@/l
 import { getFiscalYearForDate } from '@/lib/accounting/fiscal-year-utils'
 import { getActiveFiscalYear } from '@/lib/accounting/fiscal-year-utils'
 import { enforceRateLimit } from '@/lib/rate-limit'
-import { NotFoundError } from '@/lib/accounting/errors'
+import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { uniqueReconciliationMatches, type UniqueMatch } from '@/lib/reconciliation/unique-match'
 import { day, fail, json, run } from '@/lib/mcp/tool-result'
 import { registerFullControlTools } from '@/lib/mcp/full-control'
@@ -296,21 +296,28 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
       title: 'Balance générale',
       description: describeTool({
         summary:
-          'Returns the trial balance (balance générale) of a company between two dates: debit, credit and balance per account.',
+          'Returns the trial balance (balance générale) of a company between two dates: debit, credit and balance per account. With axisId and tagId (from list_analytic_axes): only the share of the lines that analytic tag received.',
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
         units: 'Dates as yyyy-mm-dd.',
         never: 'changes anything (read only).',
       }),
-      inputSchema: z.object({ companyId, startDate: isoDate, endDate: isoDate }),
+      inputSchema: z.object({
+        companyId,
+        startDate: isoDate,
+        endDate: isoDate,
+        axisId: z.string().min(1).max(64).optional().describe('With tagId: an analytic axis, from list_analytic_axes.'),
+        tagId: z.string().min(1).max(64).optional().describe('With axisId: only the share of the lines this tag received.'),
+      }),
       annotations: readOnly,
       _meta: viewMeta('statement'),
     },
-    ({ companyId, startDate, endDate }) =>
+    ({ companyId, startDate, endDate, axisId, tagId }) =>
       run(async () => {
         await guard.require(companyId, { reports: ['read'] })
-        const data = await getTrialBalance(companyId, new Date(startDate), new Date(endDate))
+        if (!axisId !== !tagId) throw new ValidationError("Pour filtrer par étiquette analytique, donnez l'axe et l'étiquette.")
+        const data = await getTrialBalance(companyId, new Date(startDate), new Date(endDate), axisId && tagId ? { axisId, tagId } : undefined)
         return withView(json(data), () => trialBalanceView(companyId, data))
       }),
   )

@@ -4,7 +4,8 @@
  * accountant creates axes and tags and tags a validated entry, a read-only
  * member reads the tags and the report but changes nothing, another
  * company's axis, tag or entry answers as missing, French messages for bad
- * input, the Excel export, allocation keys (#197 phase 2). The
+ * input, the Excel export, allocation keys (#197 phase 2), the tags of
+ * invoices and expense reports and the tag filter of the reports (phase 3). The
  * authorization matrix covers every role on every route.
  */
 
@@ -66,6 +67,10 @@ describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
       entry: await import('@/app/api/entries/[id]/analytics/route'),
       report: await import('@/app/api/reports/analytic/route'),
       excel: await import('@/app/api/reports/analytic/export-excel/route'),
+      invoice: await import('@/app/api/invoices/[id]/analytics/route'),
+      expenseReport: await import('@/app/api/expense-reports/[id]/analytics/route'),
+      trialBalance: await import('@/app/api/reports/trial-balance/route'),
+      grandLivre: await import('@/app/api/reports/grand-livre/route'),
     })
   })
 
@@ -206,5 +211,60 @@ describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
     }, { id: entry.id })
     expect(refused.status).toBe(400)
     expect((await refused.json()).error).toMatch(/classe 6/)
+  })
+
+  it('tags an invoice and an expense report before posting, and filters the reports on a tag', async () => {
+    const axis = await (await call('accountant', 'axes', 'POST', '/api/analytics/axes', { companyId: books.companyId, name: 'Projet', tags: ['Nord'] })).json()
+    const north = axis.tags[0]
+    const invoice = await prisma.invoice.create({
+      data: {
+        companyId: books.companyId,
+        direction: 'SALE',
+        tiersId: books.customerId,
+        number: 'V1',
+        issueDate: new Date('2026-03-01T00:00:00Z'),
+        dueDate: new Date('2026-03-31T00:00:00Z'),
+        typeCode: '380',
+        totalExclTax: '100.00',
+        totalVat: '20.00',
+        totalInclTax: '120.00',
+      },
+    })
+    const path = `/api/invoices/${invoice.id}/analytics`
+    const saved = await call('accountant', 'invoice', 'PUT', path, { analytics: [{ axisId: axis.id, tagId: north.id }] }, { id: invoice.id })
+    expect(saved.status).toBe(200)
+    expect((await saved.json()).analytics.map((a: { name: string }) => a.name)).toEqual(['Nord'])
+    const read = await call('viewer', 'invoice', 'GET', path, undefined, { id: invoice.id })
+    expect(await read.json()).toMatchObject({ editable: true, entryId: null })
+    expect((await call('viewer', 'invoice', 'PUT', path, { analytics: [] }, { id: invoice.id })).status).toBe(403)
+    expect((await call('outsider', 'invoice', 'GET', path, undefined, { id: invoice.id })).status).toBe(404)
+    const bad = await call('accountant', 'invoice', 'PUT', path, { analytics: 'Nord' }, { id: invoice.id })
+    expect(bad.status).toBe(400)
+    expect((await bad.json()).error).toMatch(/Étiquettes invalides/)
+
+    const claimant = await prisma.expenseClaimant.create({ data: { companyId: books.companyId, kind: 'EMPLOYEE', name: 'Camille Martin', auxiliaryAccountNumber: 'S00001' } })
+    const report = await prisma.expenseReport.create({
+      data: { companyId: books.companyId, claimantId: claimant.id, number: 'NDF-0001', periodStart: new Date('2026-03-01T00:00:00Z'), periodEnd: new Date('2026-03-31T00:00:00Z'), totalInclTax: '0', recoverableVat: '0', totalExpense: '0' },
+    })
+    const reportPath = `/api/expense-reports/${report.id}/analytics`
+    expect((await call('accountant', 'expenseReport', 'PUT', reportPath, { analytics: [{ axisId: axis.id, tagId: north.id }] }, { id: report.id })).status).toBe(200)
+    expect((await (await call('viewer', 'expenseReport', 'GET', reportPath, undefined, { id: report.id })).json()).analytics).toHaveLength(1)
+    expect((await call('outsider', 'expenseReport', 'PUT', reportPath, { analytics: [] }, { id: report.id })).status).toBe(404)
+
+    // The trial balance and the general ledger on the tag: its share only
+    const entry = await sale()
+    const lineId = entry.lines.find((l) => l.account.code === '706000')!.id
+    const tagged = await call('accountant', 'entry', 'PUT', `/api/entries/${entry.id}/analytics`, { lines: [{ lineId, axes: [{ axisId: axis.id, shares: [{ tagId: north.id, percent: 100 }] }] }] }, { id: entry.id })
+    expect(tagged.status).toBe(200)
+    const period = `companyId=${books.companyId}&startDate=2026-01-01&endDate=2026-12-31`
+    const balance = await call('viewer', 'trialBalance', 'GET', `/api/reports/trial-balance?${period}&axisId=${axis.id}&tagId=${north.id}`)
+    expect(balance.status).toBe(200)
+    const body = await balance.json()
+    expect(body.analyticTag).toMatchObject({ axisName: 'Projet', tagName: 'Nord' })
+    expect(body.balances.map((b: { code: string; movementCredit: number }) => [b.code, b.movementCredit])).toEqual([['706000', 1500]])
+    const ledger = await call('viewer', 'grandLivre', 'GET', `/api/reports/grand-livre?${period}&axisId=${axis.id}&tagId=${north.id}`)
+    expect(ledger.status).toBe(200)
+    const half = await call('viewer', 'trialBalance', 'GET', `/api/reports/trial-balance?${period}&axisId=${axis.id}`)
+    expect(half.status).toBe(400)
   })
 })

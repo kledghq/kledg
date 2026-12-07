@@ -28,6 +28,7 @@ import { centsToDecimal, formatCentsFr, parseCents } from '@/lib/utils/money'
 import { isAnalyticAccount, lineAmountCents, MAX_SHARES_PER_AXIS, sharesInCents, type ShareInput } from './allocations'
 import { listAnalyticAxes, type AnalyticAxisView } from './manage-analytics.service'
 import { ANALYTIC_CHANGE_ACTION, KEY_NOT_FOUND, keyToShares } from './allocations'
+import type { AnalyticSource } from './rule-analytics'
 
 type Db = Prisma.TransactionClient
 
@@ -96,8 +97,8 @@ export interface EntryAnalyticsLine {
 export interface AnalyticHistoryItem {
   at: string
   by: string | null
-  /** Set when an assignment rule tagged the entry it created. */
-  source?: { kind: 'rule'; ruleId: string; ruleName: string }
+  /** Set when an assignment rule, an invoice or an expense report tagged the entry it created. */
+  source?: AnalyticSource
   /** Per line and axis, the tags before and after (names as they were then). */
   changes: AllocationChange[]
 }

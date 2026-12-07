@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { BookCheck, CheckCheck, Eye, Link2, Pencil, RotateCcw, Send, Trash2, Undo2 } from 'lucide-react'
 
+import { DocumentAnalyticsCard } from '@/components/features/analytics/document-analytics-card'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -430,6 +431,8 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
           )}
         </CardContent>
       </Card>
+
+      <DocumentAnalyticsCard companyId={companyId} kind="expense_report" documentId={reportId} posted={posted} canEdit={can({ entries: ['update'] })} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>

@@ -338,6 +338,9 @@ export function EntryFormReconciliation({
             credit: l.creditCents ? centsToDecimal(l.creditCents) : null,
             description: l.description.trim() || null,
           })),
+          // The rule's analytic tags follow only an entry that is still its suggestion (#197)
+          ruleId:
+            context.suggestion?.ruleId && lines.length === context.suggestion.lines.length && lines.every((l) => l.suggested) ? context.suggestion.ruleId : null,
         }),
       })
       const data = (await response.json().catch(() => ({}))) as {

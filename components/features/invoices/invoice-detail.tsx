@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Amount, DateDisplay, PageHeader, StatusBadge, useConfirm } from '@/components/shared'
 import { AccessNotice, useCompanyAccess } from '@/components/features/companies/company-access'
+import { DocumentAnalyticsCard } from '@/components/features/analytics/document-analytics-card'
 import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-with-ai-button'
 import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate } from '@/lib/invoices/amounts'
@@ -429,6 +430,8 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
           ) : null}
         </CardContent>
       </Card>
+
+      <DocumentAnalyticsCard companyId={companyId} kind="invoice" documentId={invoiceId} posted={posted} canEdit={mayUpdate} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
