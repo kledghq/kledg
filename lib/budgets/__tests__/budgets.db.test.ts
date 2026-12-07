@@ -276,4 +276,88 @@ describe.skipIf(!available)('budgets (PostgreSQL)', () => {
       expect(await aggregate.sumAccountTotalsByMonth({ ...params, companyId: other.companyId })).toEqual([])
     })
   })
+
+  describe('budgets of analytic tags (#197 phase 4)', () => {
+    async function project() {
+      const { createAnalyticAxis } = await import('@/lib/analytics/manage-analytics.service')
+      return createAnalyticAxis(books.companyId, { name: 'Projet', tags: ['Chantier Dupont', 'Chantier Martin'] })
+    }
+
+    /** A validated sale of company A, its 706 line given to tags (percent). */
+    async function taggedSale(date: string, amount: string, shares: Array<{ tagId: string; percent: number }>, axisId: string) {
+      const { setEntryAnalytics } = await import('@/lib/analytics/set-entry-analytics.service')
+      const created = await svc.createEntry({
+        companyId: books.companyId,
+        journalId: books.journals.VE,
+        date,
+        description: `Vente ${date}`,
+        reference: null,
+        status: 'validated',
+        lines: [
+          { accountId: books.accounts['411000'], debit: amount, credit: '0' },
+          { accountId: books.accounts['706000'], debit: '0', credit: amount },
+        ],
+      })
+      const lineId = created.lines.find((l) => l.account.code === '706000')!.id
+      if (shares.length > 0) await setEntryAnalytics(books.companyId, created.id, { lines: [{ lineId, axes: [{ axisId, shares }] }] })
+    }
+
+    it('keeps one company budget and one per tag, and refuses a tag of another company or archived', async () => {
+      const axis = await project()
+      const [dupont, martin] = axis.tags
+      const company = await budgets.createBudget(books.companyId, { fiscalYearId: books.fiscalYearId, template: 'empty' })
+      expect(company.tag).toBeNull()
+      const tagged = await budgets.createBudget(books.companyId, { fiscalYearId: books.fiscalYearId, template: 'empty', tagId: dupont.id })
+      expect(tagged.tag).toMatchObject({ id: dupont.id, name: 'Chantier Dupont', axisName: 'Projet', archived: false })
+      await expect(budgets.createBudget(books.companyId, { fiscalYearId: books.fiscalYearId, template: 'empty' })).rejects.toMatchObject({ statusCode: 409 })
+      await expect(budgets.createBudget(books.companyId, { fiscalYearId: books.fiscalYearId, template: 'empty', tagId: dupont.id })).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/Chantier Dupont/) })
+      // The database refuses a second company budget too (NULLS NOT DISTINCT)
+      await expect(withSystemContext('test', () => prisma.budget.create({ data: { companyId: books.companyId, fiscalYearId: books.fiscalYearId } }))).rejects.toThrow()
+
+      const { createAnalyticAxis, updateAnalyticTag, deleteAnalyticTag, deleteAnalyticAxis } = await import('@/lib/analytics/manage-analytics.service')
+      await updateAnalyticTag(books.companyId, martin.id, { archived: true })
+      await expect(budgets.createBudget(books.companyId, { fiscalYearId: books.fiscalYearId, template: 'empty', tagId: martin.id })).rejects.toMatchObject({ statusCode: 409 })
+      const foreign = await createAnalyticAxis(other.companyId, { name: 'Site', tags: ['A'] })
+      await expect(budgets.createBudget(books.companyId, { fiscalYearId: books.fiscalYearId, template: 'empty', tagId: foreign.tags[0].id })).rejects.toMatchObject({ statusCode: 404 })
+
+      // A tag or axis with a budget is not deleted
+      await expect(deleteAnalyticTag(books.companyId, dupont.id)).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/1 budget/) })
+      await expect(deleteAnalyticAxis(books.companyId, axis.id)).rejects.toMatchObject({ statusCode: 409 })
+      await budgets.deleteBudget(books.companyId, tagged.id)
+      await deleteAnalyticTag(books.companyId, dupont.id)
+
+      expect((await budgets.listBudgets(books.companyId)).items.map((b) => b.tag?.name ?? null)).toEqual([null])
+    })
+
+    it('compares the budget of a tag with its share of the books, and the dashboard lists it', async () => {
+      const axis = await project()
+      const [dupont, martin] = axis.tags
+      const budget = await budgets.createBudget(books.companyId, { fiscalYearId: books.fiscalYearId, template: 'empty', tagId: dupont.id })
+      await budgets.createBudgetLine(books.companyId, budget.id, { accountPrefix: '706', amounts: [{ month: '2026-03', amountCents: 50_000 }, { month: '2026-04', amountCents: 50_000 }] })
+      await taggedSale('2026-03-10', '1000.00', [{ tagId: dupont.id, percent: 60 }, { tagId: martin.id, percent: 40 }], axis.id)
+      await taggedSale('2026-04-10', '300.00', [{ tagId: martin.id, percent: 100 }], axis.id)
+      await taggedSale('2026-04-20', '200.00', [], axis.id)
+
+      const report = await reports.getBudgetReport(books.companyId, budget.id)
+      expect(report.tag?.name).toBe('Chantier Dupont')
+      expect(report.produits.total.actualCents).toBe(60_000)
+      expect(report.produits.lines[0].months.slice(2, 4).map((m) => m.actualCents)).toEqual([60_000, 0])
+      expect(report.resultat).toMatchObject({ budgetCents: 100_000, actualCents: 60_000, favorable: false })
+      expect(report.charges.unbudgeted).toEqual([])
+      // MCP lookup by fiscal year and tag; the company budget is another
+      expect((await reports.getBudgetReportOfFiscalYear(books.companyId, books.fiscalYearId, { tagId: dupont.id })).budgetId).toBe(budget.id)
+      await expect(reports.getBudgetReportOfFiscalYear(books.companyId, books.fiscalYearId)).rejects.toMatchObject({ statusCode: 404 })
+      expect(await budgets.findBudgetOfFiscalYear(books.companyId, books.fiscalYearId)).toBeNull()
+
+      const { loadWidgetSource } = await import('@/lib/dashboard/load-widget-data.service')
+      const widget = await loadWidgetSource(books.companyId, { source: 'projects', fiscalYearId: books.fiscalYearId }, { can: () => true, now: new Date('2026-03-20T10:00:00Z') })
+      expect(widget.throughMonth).toBe('2026-03')
+      expect(widget.total).toBe(1)
+      expect(widget.projects).toEqual([
+        expect.objectContaining({ budgetId: budget.id, tagName: 'Chantier Dupont', axisName: 'Projet', produitsCents: 60_000, resultatCents: 60_000, budgetResultatCents: 50_000, annualBudgetResultatCents: 100_000, favorable: true }),
+      ])
+      const empty = await loadWidgetSource(other.companyId, { source: 'projects' }, { can: () => true, now: new Date('2026-03-20T10:00:00Z') })
+      expect(empty.projects).toEqual([])
+    })
+  })
 })

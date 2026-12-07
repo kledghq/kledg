@@ -7,7 +7,7 @@ import { Pencil, Plus, RotateCw, Target, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Amount, EmptyState, PageHeader, StatCard, formatDisplayDate, useConfirm } from '@/components/shared'
@@ -18,10 +18,32 @@ import { SIDE_LABELS, type BudgetSide } from '@/lib/budgets/prefixes'
 import { FREQUENCY_LABELS } from '@/lib/budgets/recurring'
 import type { BudgetDetail, BudgetLineView, BudgetSummary } from '@/lib/budgets/manage-budgets.service'
 import type { BudgetReport } from '@/lib/budgets/get-budget-report.service'
+import { useAnalyticAxes } from '@/components/features/analytics/analytic-target-fields'
 import { BudgetComparison } from './budget-comparison'
 import { BudgetLineSheet } from './budget-line-sheet'
 
 const monthLabel = (month: string) => formatDisplayDate(`${month}-01`, 'month')
+
+/** Value of the "Budget de" select for the company's budget. */
+const COMPANY = 'company'
+
+/**
+ * Tags a budget may belong to (#197 phase 4), grouped by axis: the active
+ * ones, and the archived ones that have a budget this year.
+ */
+function useBudgetScopes(companyId: string, summaries: BudgetSummary[] | null, fiscalYearId: string) {
+  const axes = useAnalyticAxes(companyId)
+  return React.useMemo(() => {
+    const budgeted = new Set((summaries ?? []).filter((b) => b.fiscalYear.id === fiscalYearId && b.tag).map((b) => b.tag!.id))
+    return (axes ?? [])
+      .map((axis) => ({
+        id: axis.id,
+        name: axis.name,
+        tags: axis.tags.filter((t) => budgeted.has(t.id) || (!t.archived && !axis.archived)).map((t) => ({ id: t.id, name: t.name })),
+      }))
+      .filter((axis) => axis.tags.length > 0)
+  }, [axes, summaries, fiscalYearId])
+}
 
 async function load<T>(url: string, fallback: string): Promise<T> {
   const response = await fetch(url)
@@ -126,11 +148,13 @@ function LinesTable({ lines, side, editable, onEdit, onDelete }: { lines: Budget
  * validated entries per line and per month, "Saisie" builds it. Members who
  * read the books follow it; administrators and accountants build it.
  */
-export function BudgetPage({ companyId }: { companyId: string }) {
+export function BudgetPage({ companyId, initialTagId }: { companyId: string; initialTagId?: string }) {
   const { can, denied } = useCompanyAccess()
   const canManage = can({ budgets: ['manage'] })
   const { confirm, dialog } = useConfirm()
   const [fiscalYearId, setFiscalYearId] = React.useState('')
+  // '' : the company's budget; a tag id: the budget of that tag (a project)
+  const [tagId, setTagId] = React.useState(initialTagId ?? '')
   const [summaries, setSummaries] = React.useState<BudgetSummary[] | null>(null)
   const [budget, setBudget] = React.useState<BudgetDetail | null>(null)
   const [report, setReport] = React.useState<BudgetReport | null>(null)
@@ -161,7 +185,7 @@ export function BudgetPage({ companyId }: { companyId: string }) {
     setError(null)
     const run = async () => {
       const list = await load<{ items: BudgetSummary[] }>(`/api/budgets?${new URLSearchParams({ companyId })}`, "Les budgets ne se sont pas chargés. Réessayez dans un instant.")
-      const summary = list.items.find((b) => b.fiscalYear.id === fiscalYearId) ?? null
+      const summary = list.items.find((b) => b.fiscalYear.id === fiscalYearId && (b.tag?.id ?? '') === tagId) ?? null
       if (!summary) return { list: list.items, detail: null, comparison: null }
       const query = throughMonth ? `?${new URLSearchParams({ throughMonth })}` : ''
       const [detail, comparison] = await Promise.all([
@@ -186,7 +210,7 @@ export function BudgetPage({ companyId }: { companyId: string }) {
     return () => {
       cancelled = true
     }
-  }, [companyId, fiscalYearId, throughMonth, version])
+  }, [companyId, fiscalYearId, tagId, throughMonth, version])
 
   const createBudget = async (template: 'posts' | 'empty') => {
     setCreating(true)
@@ -194,7 +218,7 @@ export function BudgetPage({ companyId }: { companyId: string }) {
       const response = await fetch('/api/budgets', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ companyId, fiscalYearId, template }),
+        body: JSON.stringify({ companyId, fiscalYearId, template, ...(tagId && { tagId }) }),
       })
       if (!response.ok) throw new Error(await responseError(response, "Le budget n'a pas été créé. Réessayez dans un instant."))
       toast.success('Budget créé')
@@ -225,7 +249,7 @@ export function BudgetPage({ companyId }: { companyId: string }) {
   const deleteBudget = async () => {
     if (!budget) return
     const ok = await confirm({
-      title: `Supprimer le budget ${budget.fiscalYear.year} ?`,
+      title: budget.tag ? `Supprimer le budget ${budget.fiscalYear.year} de « ${budget.tag.name} »\u00a0?` : `Supprimer le budget ${budget.fiscalYear.year}\u00a0?`,
       description: 'Toutes ses lignes, ses montants et ses éléments récurrents sont supprimés. La comptabilité ne change pas.',
       confirmLabel: 'Supprimer',
     })
@@ -241,12 +265,15 @@ export function BudgetPage({ companyId }: { companyId: string }) {
 
   const editable = Boolean(budget?.editable && canManage)
   const selectedYear = summaries?.find((b) => b.fiscalYear.id === fiscalYearId)?.fiscalYear
+  const scopes = useBudgetScopes(companyId, summaries, fiscalYearId)
+  const selectedTag = tagId ? scopes.flatMap((a) => a.tags.map((t) => ({ ...t, axisName: a.name }))).find((t) => t.id === tagId) : undefined
+  const scopeName = selectedTag ? `« ${selectedTag.name} »` : null
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Budget"
-        description="Prévoyez les charges et les produits de l'exercice mois par mois, puis comparez-les aux écritures validées."
+        description="Prévoyez les charges et les produits de l'exercice mois par mois, pour l'entreprise ou pour un projet, puis comparez-les aux écritures validées."
         actions={
           editable ? (
             <Button variant="ghost" className="hover:text-destructive" onClick={deleteBudget}>
@@ -258,7 +285,7 @@ export function BudgetPage({ companyId }: { companyId: string }) {
       />
 
       <Card>
-        <CardContent className="grid max-w-2xl gap-4 sm:grid-cols-2">
+        <CardContent className="grid max-w-4xl gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div className="space-y-2">
             <Label htmlFor="budget-fiscal-year">Exercice</Label>
             <FiscalYearSelector
@@ -273,6 +300,36 @@ export function BudgetPage({ companyId }: { companyId: string }) {
               id="budget-fiscal-year"
             />
           </div>
+          {scopes.length > 0 || tagId ? (
+            <div className="space-y-2">
+              <Label htmlFor="budget-scope">Budget de</Label>
+              <Select
+                value={tagId || COMPANY}
+                onValueChange={(value) => {
+                  setTagId(value === COMPANY ? '' : value)
+                  setThroughMonth('')
+                }}
+              >
+                <SelectTrigger id="budget-scope" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={COMPANY}>Toute l&apos;entreprise</SelectItem>
+                  {tagId && !selectedTag ? <SelectItem value={tagId}>Étiquette analytique</SelectItem> : null}
+                  {scopes.map((axis) => (
+                    <SelectGroup key={axis.id}>
+                      <SelectLabel>{axis.name}</SelectLabel>
+                      {axis.tags.map((tag) => (
+                        <SelectItem key={tag.id} value={tag.id}>
+                          {tag.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
           {budget ? (
             <div className="space-y-2">
               <Label htmlFor="budget-through">Comparer jusqu&apos;à</Label>
@@ -313,10 +370,18 @@ export function BudgetPage({ companyId }: { companyId: string }) {
         <EmptyState
           bordered
           icon={Target}
-          title={selectedYear ? `Aucun budget pour l'exercice ${selectedYear.year}` : "Aucun budget pour cet exercice"}
+          title={
+            scopeName
+              ? `Aucun budget pour ${scopeName}${selectedYear ? ` en ${selectedYear.year}` : ''}`
+              : selectedYear
+                ? `Aucun budget pour l'exercice ${selectedYear.year}`
+                : 'Aucun budget pour cet exercice'
+          }
           description={
             canManage
-              ? 'Partez des grands postes (achats, services extérieurs, personnel, ventes...) ou d’un budget vide, puis saisissez les montants prévus chaque mois.'
+              ? scopeName
+                ? `Prévoyez les charges et les produits de ${scopeName}. Kledg les compare à la part des écritures validées que cette étiquette a reçue.`
+                : 'Partez des grands postes (achats, services extérieurs, personnel, ventes...) ou d’un budget vide, puis saisissez les montants prévus chaque mois.'
               : denied('créer le budget')
           }
           action={
@@ -347,6 +412,13 @@ export function BudgetPage({ companyId }: { companyId: string }) {
               hint="Produits moins charges"
             />
           </div>
+
+          {budget.tag ? (
+            <p className="text-muted-foreground text-sm">
+              Budget de « {budget.tag.name} » ({budget.tag.axisName})&nbsp;: le réalisé est la part des écritures validées que cette étiquette a reçue.
+              {budget.tag.archived ? ' L’étiquette est archivée.' : null}
+            </p>
+          ) : null}
 
           {!budget.editable ? (
             <p className="text-muted-foreground text-sm" role="status">

@@ -56,6 +56,7 @@ const fiscalYear = { id: 'fy-2026', year: 2026, startDate: '2026-01-01', endDate
 const report = {
   budgetId: 'b1',
   fiscalYear,
+  tag: null,
   ...buildBudgetComparison({
     months: ['2026-01', '2026-02'],
     lines: [
@@ -79,7 +80,7 @@ describe('get_budget_report', () => {
   it('checks reports:read, reads the current fiscal year and answers in euros', async () => {
     const data = parse(await tools()({ companyId: 'c1', monthly: false }))
     expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
-    expect(getBudgetReportOfFiscalYear).toHaveBeenCalledWith('c1', 'fy-2026', { throughMonth: undefined })
+    expect(getBudgetReportOfFiscalYear).toHaveBeenCalledWith('c1', 'fy-2026', { throughMonth: undefined, tagId: null })
     expect(data.charges.lines).toEqual([
       { accountPrefix: '6226', label: 'Honoraires', budget: 1000, actual: 1200, variance: 200, variancePercent: 20, favorable: false, annualBudget: 1000, accounts: ['622600'] },
     ])
@@ -93,7 +94,7 @@ describe('get_budget_report', () => {
     db.fiscalYear.findFirst.mockResolvedValue({ id: 'fy-2025' } as never)
     const data = parse(await tools()({ companyId: 'c1', fiscalYearId: 'fy-2025', throughMonth: '2026-01', monthly: true }))
     expect(db.fiscalYear.findFirst).toHaveBeenCalledWith({ where: { id: 'fy-2025', companyId: 'c1' }, select: { id: true } })
-    expect(getBudgetReportOfFiscalYear).toHaveBeenCalledWith('c1', 'fy-2025', { throughMonth: '2026-01' })
+    expect(getBudgetReportOfFiscalYear).toHaveBeenCalledWith('c1', 'fy-2025', { throughMonth: '2026-01', tagId: null })
     expect(data.produits.lines[0].months).toEqual([
       { month: '2026-01', budget: 5_000, actual: 4_500 },
       { month: '2026-02', budget: 5_000, actual: 6_000 },
@@ -119,15 +120,16 @@ describe('get_budget_report', () => {
 
 describe('list_budgets and get_budget', () => {
   it('lists the budgets of the company in euros', async () => {
-    vi.mocked(listBudgets).mockResolvedValue({ items: [{ id: 'b1', fiscalYear, lineCount: 2, chargesCents: 1_000_050, produitsCents: 2_000_000, resultatCents: 999_950 }] })
+    vi.mocked(listBudgets).mockResolvedValue({ items: [{ id: 'b1', fiscalYear, tag: null, lineCount: 2, chargesCents: 1_000_050, produitsCents: 2_000_000, resultatCents: 999_950 }] })
     const data = parse(await tools('list_budgets')({ companyId: 'c1' }))
     expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
-    expect(data.budgets).toEqual([{ id: 'b1', fiscalYear, lines: 2, charges: 10_000.5, produits: 20_000, resultat: 9_999.5 }])
+    expect(data.budgets).toEqual([{ id: 'b1', fiscalYear, tag: null, lines: 2, charges: 10_000.5, produits: 20_000, resultat: 9_999.5 }])
   })
 
   it('returns every line with its id, months and recurring items in euros', async () => {
     vi.mocked(findBudgetOfFiscalYear).mockResolvedValue({
       id: 'b1',
+      tag: null,
       fiscalYear,
       lineCount: 1,
       chargesCents: 360_000,
@@ -149,7 +151,7 @@ describe('list_budgets and get_budget', () => {
       ],
     })
     const data = parse(await tools('get_budget')({ companyId: 'c1' }))
-    expect(findBudgetOfFiscalYear).toHaveBeenCalledWith('c1', 'fy-2026')
+    expect(findBudgetOfFiscalYear).toHaveBeenCalledWith('c1', 'fy-2026', null)
     expect(data.lines).toEqual([
       {
         id: 'l1',

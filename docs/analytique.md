@@ -81,6 +81,10 @@ API `GET /api/reports/analytic?companyId=&axisId=&fiscalYearId=&startDate=&endDa
 - Une étiquette active sans montant apparaît à zéro ; une étiquette archivée n'apparaît que si elle a des montants sur la période.
 - **Excel** : deux feuilles, « Résultat par étiquette » et « Détail par compte » ; fichier `Analytique_<axe>_<société>_<date>.xlsx`.
 
+## Budget par étiquette
+
+Une étiquette (un projet) peut avoir son budget pour un exercice, à côté de celui de l'entreprise, comparé à la part des écritures qu'elle a reçue : [budget](budget.md#budget-dune-étiquette-projet). Le widget « Projets suivis » du [tableau de bord](tableau-de-bord.md) donne, pour chaque étiquette qui a un budget, son résultat à date face au prévu. Une étiquette ou un axe qui a un budget ne se supprime pas (409).
+
 ## Droits
 
 | Action | Droit |
@@ -100,6 +104,6 @@ Avec l'accès Lecture et brouillons (`kledg:write`), comme les routes : `create_
 
 ## Hors de cette version
 
-- Pas de budget par étiquette.
+- Pas de widget distinct par projet : un seul widget, « Projets suivis », les liste (cinq au plus, les autres dans Budget).
 - Pas d'étiquette par ligne de facture ou de note de frais : une par axe pour tout le document, à détailler ensuite sur l'écriture.
 - Pas de colonnes analytiques dans le FEC ni dans les autres exports.

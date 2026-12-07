@@ -30,6 +30,8 @@ import { overdueCents, type AgedSection, type ThirdPartyKind } from '@/lib/repor
 import type { PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
 import { computeFiscalYearIndicators } from '@/lib/reports/financial-indicators/get-financial-indicators.service'
 import type { FinancialIndicators } from '@/lib/reports/financial-indicators/indicators'
+import { getBudgetReport } from '@/lib/budgets/get-budget-report.service'
+import { monthKeyOfDay } from '@/lib/budgets/months'
 
 /** Sources served by GET /api/dashboard/widgets (the checklist has its own route). */
 const SERVED_SOURCES = WIDGET_SOURCES.filter((s): s is Exclude<WidgetSource, 'onboarding'> => s !== 'onboarding')
@@ -460,6 +462,70 @@ async function loadAgedBalance(companyId: string, fy: FiscalYear, ctx: LoadConte
   }
 }
 
+// ---------------------------------------------------------------- projects
+
+export interface ProjectSummary {
+  budgetId: string
+  tagId: string
+  tagName: string
+  axisName: string
+  archived: boolean
+  /** The tag's share of the books, to the end of throughMonth. */
+  produitsCents: number
+  chargesCents: number
+  resultatCents: number
+  /** Planned resultat to the end of throughMonth, and for the whole year. */
+  budgetResultatCents: number
+  annualBudgetResultatCents: number
+  /** Actual resultat at least the planned one. */
+  favorable: boolean
+}
+
+export interface ProjectsData {
+  fiscalYear: FiscalYearRef | null
+  /** Last month compared (yyyy-mm): the current month within the fiscal year. */
+  throughMonth?: string
+  /** Budgets of tags in the fiscal year. */
+  total?: number
+  projects?: ProjectSummary[]
+}
+
+/**
+ * Projects followed (#197 phase 4): the analytic tags that have a budget for
+ * the fiscal year, each compared with its share of the books to the current
+ * month (lib/budgets/get-budget-report.service.ts). At most LIST_SIZE
+ * budgets, each one report.
+ */
+async function loadProjects(companyId: string, fy: FiscalYear, ctx: LoadContext): Promise<ProjectsData> {
+  const where = { companyId, fiscalYearId: fy.id, tagId: { not: null } }
+  const [total, budgets] = await Promise.all([
+    prisma.budget.count({ where }),
+    prisma.budget.findMany({ where, select: { id: true }, orderBy: [{ tag: { axis: { name: 'asc' } } }, { tag: { name: 'asc' } }], take: LIST_SIZE }),
+  ])
+  const throughMonth = monthKeyOfDay(calendarDayOf(referenceDay(fy, ctx.now)) as string)
+  const reports = await Promise.all(budgets.map((b) => getBudgetReport(companyId, b.id, { throughMonth })))
+  const projects = reports.flatMap((r) =>
+    r.tag
+      ? [
+          {
+            budgetId: r.budgetId,
+            tagId: r.tag.id,
+            tagName: r.tag.name,
+            axisName: r.tag.axisName,
+            archived: r.tag.archived,
+            produitsCents: r.produits.total.actualCents,
+            chargesCents: r.charges.total.actualCents,
+            resultatCents: r.resultat.actualCents,
+            budgetResultatCents: r.resultat.budgetCents,
+            annualBudgetResultatCents: r.resultat.annualBudgetCents,
+            favorable: r.resultat.favorable,
+          },
+        ]
+      : [],
+  )
+  return { fiscalYear: fiscalYearRef(fy), throughMonth, total, projects }
+}
+
 // ---------------------------------------------------------------- dispatch
 
 export interface WidgetDataBySource {
@@ -474,6 +540,7 @@ export interface WidgetDataBySource {
   rules: RulesData
   'aged-balance': AgedBalanceData
   deadlines: DeadlinesWidgetData
+  projects: ProjectsData
 }
 
 type FiscalYearLoader<S extends ServedSource> = (companyId: string, fy: FiscalYear, ctx: LoadContext) => Promise<WidgetDataBySource[S]>
@@ -488,6 +555,7 @@ const FISCAL_YEAR_LOADERS: { [S in ServedSource]?: FiscalYearLoader<S> } = {
   drafts: loadDrafts,
   'recent-entries': loadRecentEntries,
   'aged-balance': loadAgedBalance,
+  projects: loadProjects,
 }
 
 const COMPANY_LOADERS: { [S in ServedSource]?: CompanyLoader<S> } = {

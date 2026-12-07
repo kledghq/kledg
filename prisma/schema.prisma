@@ -307,7 +307,7 @@ model FiscalYear {
   accountingEntries        AccountingEntry[]
   ledgerSeals              LedgerSeal[]
   fixedAssetDepreciations  FixedAssetDepreciation[]
-  budget                   Budget?
+  budgets                  Budget[]
   provisionAssessments     ProvisionAssessment[]
   investmentGrantTransfers InvestmentGrantTransfer[]
   accountsApproval         AccountsApproval?
@@ -2365,17 +2365,24 @@ model Budget {
   id           String   @id @default(cuid())
   companyId    String
   fiscalYearId String
+  /// Budget of an analytic tag (a project, #197 phase 4), compared with the tag's share of the books; null: the company's budget. Set together.
+  axisId       String?
+  tagId        String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   company    Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   /// On (fiscalYearId, companyId): the fiscal year is always one of the budget's company.
   fiscalYear FiscalYear   @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: Cascade)
+  /// A tag with a budget cannot be deleted (archive it instead).
+  tag        AnalyticTag? @relation(fields: [tagId, axisId, companyId], references: [id, axisId, companyId], onDelete: NoAction)
   lines      BudgetLine[]
 
-  /// One budget per fiscal year (a fiscal year belongs to one company).
-  @@unique([fiscalYearId, companyId])
+  /// One budget per fiscal year for the company and one per tag. NULLS NOT DISTINCT
+  /// (migration 20270110090000_tag_budgets): one company budget per year too.
+  @@unique([fiscalYearId, companyId, tagId])
   @@index([companyId])
+  @@index([tagId, axisId, companyId])
   @@map("budgets")
 }
 
@@ -3399,6 +3406,7 @@ model AnalyticTag {
   ruleAnalytics          TransactionRuleAnalytic[]
   invoiceAnalytics       InvoiceAnalytic[]
   expenseReportAnalytics ExpenseReportAnalytic[]
+  budgets                Budget[]
 
   @@unique([axisId, name])
   @@unique([id, axisId, companyId])

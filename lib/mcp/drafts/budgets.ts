@@ -74,11 +74,13 @@ function lineOut(line: BudgetLineView) {
   }
 }
 
-async function budgetIdOf(companyId: string, fiscalYearId: string): Promise<string> {
-  const budget = await findBudgetOfFiscalYear(companyId, fiscalYearId)
-  if (!budget) throw new NotFoundError("Cet exercice n'a pas de budget : créez-le d'abord avec create_budget.")
+async function budgetIdOf(companyId: string, fiscalYearId: string, tagId?: string | null): Promise<string> {
+  const budget = await findBudgetOfFiscalYear(companyId, fiscalYearId, tagId ?? null)
+  if (!budget) throw new NotFoundError(tagId ? "Cette étiquette n'a pas de budget pour cet exercice : créez-le d'abord avec create_budget et tagId." : "Cet exercice n'a pas de budget : créez-le d'abord avec create_budget.")
   return budget.id
 }
+
+const TAG_ID = z.string().min(1).max(64).optional().describe('The analytic tag (project) whose budget this is (list_analytic_axes); omitted: the company budget.')
 
 const NEVER_BOOKS = 'creates or changes an accounting entry, and never changes the budget of a closed fiscal year (409).'
 
@@ -86,24 +88,24 @@ const createBudgetTool = draftTool({
   name: 'create_budget',
   title: 'Créer le budget d’un exercice',
   summary:
-    'Creates the budget of an open fiscal year, empty or with one line per main post (template "posts": 60 to 65 charges and 70 sales), to fill with create_budget_line or update_budget_line. One budget per fiscal year: a second call answers 409 and changes nothing.',
+    'Creates the budget of an open fiscal year, empty or with one line per main post (template "posts": 60 to 65 charges and 70 sales), to fill with create_budget_line or update_budget_line. With tagId, the budget of that analytic tag (a project, from list_analytic_axes), compared with the tag\'s share of the books. One budget per fiscal year for the company and one per tag: a second call answers 409 and changes nothing.',
   never: NEVER_BOOKS,
   amounts: 'none',
-  input: { fiscalYearId, template: z.enum(['empty', 'posts']).default('empty') },
+  input: { fiscalYearId, template: z.enum(['empty', 'posts']).default('empty'), tagId: TAG_ID },
   permission: { budgets: ['manage'] },
   destructive: false,
   idempotent: true,
   async execute(args) {
-    const budget = await createBudget(args.companyId, parseInput(CreateBudgetBodySchema, { fiscalYearId: args.fiscalYearId, template: args.template }))
+    const budget = await createBudget(args.companyId, parseInput(CreateBudgetBodySchema, { fiscalYearId: args.fiscalYearId, template: args.template, tagId: args.tagId }))
     return {
       budgetId: budget.id,
       fiscalYear: budget.fiscalYear.year,
       changes: { budgetCreated: budget.id, lines: budget.lines.map((l) => ({ id: l.id, accountPrefix: l.accountPrefix, label: l.label })) },
       reviewUrl: kledgPageUrl(args.companyId, 'budget'),
-      message: `Budget de l'exercice ${budget.fiscalYear.year} créé : complétez ses lignes, puis vérifiez-le dans Kledg.`,
+      message: `Budget ${budget.tag ? `de « ${budget.tag.name} » pour l'exercice` : "de l'exercice"} ${budget.fiscalYear.year} créé : complétez ses lignes, puis vérifiez-le dans Kledg.`,
     }
   },
-  audit: (args, result) => ({ budgetId: result.budgetId, fiscalYearId: args.fiscalYearId }),
+  audit: (args, result) => ({ budgetId: result.budgetId, fiscalYearId: args.fiscalYearId, tagId: args.tagId ?? null }),
 })
 
 const createBudgetLineTool = draftTool({
@@ -119,12 +121,13 @@ const createBudgetLineTool = draftTool({
     label: z.string().max(120).optional().describe('Defaults to the label of the account.'),
     amounts: amountsInput.optional(),
     recurringItems: recurringInput.optional(),
+    tagId: TAG_ID,
   },
   permission: { budgets: ['manage'] },
   destructive: false,
   idempotent: false,
   async execute(args) {
-    const budgetId = await budgetIdOf(args.companyId, args.fiscalYearId)
+    const budgetId = await budgetIdOf(args.companyId, args.fiscalYearId, args.tagId)
     const body = parseInput(CreateBudgetLineBodySchema, {
       accountPrefix: args.accountPrefix,
       label: args.label,

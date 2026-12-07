@@ -18,6 +18,7 @@ import {
 } from './kpi-widgets'
 import { ARapprocherList, BrouillonsList, ComptesBancairesList, DernieresEcrituresList, ReglesList } from './list-widgets'
 import { CreancesDettesEchuesList } from './aged-balance-widget'
+import { ProjetsList } from './projects-widget'
 import { BfrKpi, CafKpi, DelaisPaiementKpi, EbeKpi } from './indicator-widgets'
 import type { WidgetProps } from './types'
 
@@ -50,5 +51,6 @@ export const WIDGET_COMPONENTS: Record<WidgetId, ComponentType<WidgetProps>> = {
   'list-comptes-bancaires': ComptesBancairesList,
   'list-creances-dettes-echues': CreancesDettesEchuesList,
   'list-echeances': EcheancesList,
+  'list-projets': ProjetsList,
   'list-regles': ReglesList,
 }

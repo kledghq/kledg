@@ -49,6 +49,7 @@ export const WIDGET_SOURCES = [
   'rules',
   'aged-balance',
   'deadlines',
+  'projects',
   'onboarding',
 ] as const
 export type WidgetSource = (typeof WIDGET_SOURCES)[number]
@@ -67,6 +68,8 @@ export const SOURCE_PERMISSIONS: Record<WidgetSource, Permission> = {
   'aged-balance': { reports: ['read'] },
   // Tax and legal deadlines: reading the accounts, like the page /echeances.
   deadlines: DEADLINES_PERMISSION,
+  // Budgets of analytic tags against their share of the books, like the page /budget
+  projects: { reports: ['read'] },
   // The checklist is for the members who keep the books (as before: canManage).
   onboarding: { ledger: ['manage'] },
 }
@@ -303,6 +306,16 @@ export const WIDGETS = [
     category: 'list',
     source: 'deadlines',
     sizes: ['S', 'M', 'L'],
+    defaultSize: 'M',
+  },
+  {
+    id: 'list-projets',
+    title: 'Projets suivis',
+    description:
+      "Le résultat de chaque projet qui a un budget pour l'exercice (étiquette analytique), comparé à son budget jusqu'au mois en cours.",
+    category: 'list',
+    source: 'projects',
+    sizes: WIDE_SIZES,
     defaultSize: 'M',
   },
   {

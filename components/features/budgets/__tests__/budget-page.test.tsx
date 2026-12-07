@@ -23,6 +23,7 @@ const planned = MONTHS.map(() => 10_000)
 const DETAIL: BudgetDetail = {
   id: 'b1',
   fiscalYear: FISCAL_YEAR,
+  tag: null,
   lineCount: 1,
   chargesCents: 120_000,
   produitsCents: 0,
@@ -34,17 +35,20 @@ const DETAIL: BudgetDetail = {
 const REPORT: BudgetReport = {
   budgetId: 'b1',
   fiscalYear: FISCAL_YEAR,
+  tag: null,
   ...buildBudgetComparison({ months: MONTHS, lines: [{ id: 'l1', accountPrefix: '6061', label: 'Fournitures', months: planned }], accounts: [] }),
 }
 
 describe('BudgetPage', () => {
   let created = true
+  let axes: unknown[] = []
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.startsWith('/api/companies/acme/fiscal-years')) return new Response(JSON.stringify(FISCAL_YEARS), { status: 200 })
     if (init?.method === 'POST' && url === '/api/budgets') {
       created = true
       return new Response(JSON.stringify(DETAIL), { status: 201 })
     }
+    if (url.startsWith('/api/analytics/axes')) return new Response(JSON.stringify(axes), { status: 200 })
     if (url.startsWith('/api/budgets?')) return new Response(JSON.stringify({ items: created ? [DETAIL] : [] }), { status: 200 })
     if (url.startsWith('/api/budgets/b1/report')) return new Response(JSON.stringify(REPORT), { status: 200 })
     if (url === '/api/budgets/b1') return new Response(JSON.stringify(DETAIL), { status: 200 })
@@ -53,6 +57,7 @@ describe('BudgetPage', () => {
 
   beforeEach(() => {
     created = true
+    axes = []
     vi.stubGlobal('fetch', fetchMock)
   })
   afterEach(() => {
@@ -81,5 +86,17 @@ describe('BudgetPage', () => {
     const saisie = await screen.findByRole('region', { name: 'Saisie' })
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1))
     expect(scrollIntoView.mock.contexts[0]).toBe(saisie)
+  })
+
+  it('opens the budget of a tag from the link, and creates it for that tag (#197)', async () => {
+    axes = [{ id: 'a1', name: 'Projet', archived: false, tags: [{ id: 't1', name: 'Nord', archived: false }], keys: [] }]
+    const user = userEvent.setup()
+    render(<BudgetPage companyId="acme" initialTagId="t1" />)
+    // The company budget exists, the tag has none yet
+    expect(await screen.findByText('Aucun budget pour « Nord » en 2026')).toBeVisible()
+    expect(screen.getByLabelText('Budget de')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Créer le budget' }))
+    const post = fetchMock.mock.calls.find(([url, init]) => url === '/api/budgets' && init?.method === 'POST')!
+    expect(JSON.parse(post[1]!.body as string)).toMatchObject({ companyId: 'acme', fiscalYearId: 'fy26', template: 'posts', tagId: 't1' })
   })
 })
