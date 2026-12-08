@@ -34,8 +34,8 @@ describe('ProjetsList (#197 phase 4)', () => {
       throughMonth: '2026-03',
       total: 7,
       projects: [
-        { budgetId: 'b1', tagId: 't1', tagName: 'Chantier Dupont', axisName: 'Projet', archived: false, produitsCents: 600_000, chargesCents: 200_000, resultatCents: 400_000, budgetResultatCents: 300_000, annualBudgetResultatCents: 1_200_000, favorable: true },
-        { budgetId: 'b2', tagId: 't2', tagName: 'Formation', axisName: 'Activité', archived: true, produitsCents: 0, chargesCents: 50_000, resultatCents: -50_000, budgetResultatCents: 10_000, annualBudgetResultatCents: 40_000, favorable: false },
+        { budgetId: 'b1', tagId: 't1', tagName: 'Chantier Dupont', axisName: 'Projet', archived: false, produitsCents: 600_000, chargesCents: 200_000, resultatCents: 400_000, budgetResultatCents: 300_000, annualBudgetResultatCents: 1_200_000, favorable: true, empty: false },
+        { budgetId: 'b2', tagId: 't2', tagName: 'Formation', axisName: 'Activité', archived: true, produitsCents: 0, chargesCents: 50_000, resultatCents: -50_000, budgetResultatCents: 10_000, annualBudgetResultatCents: 40_000, favorable: false, empty: false },
       ],
     })
     const dupont = await screen.findByRole('link', { name: /Chantier Dupont/ })
@@ -45,6 +45,20 @@ describe('ProjetsList (#197 phase 4)', () => {
     expect(screen.getByText(/Résultat à fin mars 2026/)).toBeInTheDocument()
     expect(screen.getByText('5 autres projets dans Budget.')).toBeInTheDocument()
     expect(fetchMock.mock.calls[0][0]).toContain('source=projects')
+  })
+
+  it('does not call an empty budget a target met', async () => {
+    renderWidget({
+      fiscalYear,
+      throughMonth: '2026-03',
+      total: 1,
+      projects: [
+        { budgetId: 'b1', tagId: 't1', tagName: 'Chantier Dupont', axisName: 'Projet', archived: false, produitsCents: 600_000, chargesCents: 0, resultatCents: 600_000, budgetResultatCents: 0, annualBudgetResultatCents: 0, favorable: true, empty: true },
+      ],
+    })
+    const dupont = await screen.findByRole('link', { name: /Chantier Dupont/ })
+    expect(dupont).toHaveTextContent('Budget à compléter')
+    expect(dupont).not.toHaveTextContent('Prévu atteint')
   })
 
   it('explains how to follow a project when none has a budget', async () => {

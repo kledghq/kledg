@@ -160,7 +160,7 @@ export function AnalyticAxesPage({ companyId }: { companyId: string }) {
   const deleteAxis = async (axis: AnalyticAxisView) => {
     const ok = await confirm({
       title: `Supprimer l'axe « ${axis.name} » ?`,
-      description: 'L’axe et ses étiquettes sont supprimés. Un axe dont une étiquette répartit déjà des lignes ne se supprime pas : archivez-le.',
+      description: 'L’axe et ses étiquettes sont supprimés.',
       confirmLabel: 'Supprimer',
     })
     if (ok && (await send(`/api/analytics/axes/${axis.id}`, 'DELETE'))) {
@@ -281,9 +281,12 @@ export function AnalyticAxesPage({ companyId }: { companyId: string }) {
                   <Button size="icon-sm" variant="ghost" aria-label={axis.archived ? `Rétablir l'axe ${axis.name}` : `Archiver l'axe ${axis.name}`} title={axis.archived ? 'Rétablir' : 'Archiver'} onClick={() => void archiveAxis(axis)}>
                     {axis.archived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
                   </Button>
-                  <Button size="icon-sm" variant="ghost" className="hover:text-destructive" aria-label={`Supprimer l'axe ${axis.name}`} title="Supprimer" onClick={() => void deleteAxis(axis)}>
-                    <Trash2 aria-hidden />
-                  </Button>
+                  {/* Like a tag: an axis whose tags already split lines is archived, never deleted (409) */}
+                  {axis.tags.every((t) => t.lineCount === 0) ? (
+                    <Button size="icon-sm" variant="ghost" className="hover:text-destructive" aria-label={`Supprimer l'axe ${axis.name}`} title="Supprimer" onClick={() => void deleteAxis(axis)}>
+                      <Trash2 aria-hidden />
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
             </CardHeader>

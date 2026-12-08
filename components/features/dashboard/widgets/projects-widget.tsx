@@ -60,7 +60,12 @@ export function ProjetsList({ widget }: WidgetProps) {
                 end={
                   <span className="flex flex-col items-end gap-1">
                     <Amount value={p.resultatCents / 100} className={p.resultatCents < 0 ? 'text-destructive' : undefined} />
-                    <StatusBadge tone={p.favorable ? 'success' : 'warning'}>{p.favorable ? 'Prévu atteint' : 'En dessous du prévu'}</StatusBadge>
+                    {p.empty ? (
+                      // An empty budget is not a target met: nothing is planned yet
+                      <StatusBadge tone="neutral">Budget à compléter</StatusBadge>
+                    ) : (
+                      <StatusBadge tone={p.favorable ? 'success' : 'warning'}>{p.favorable ? 'Prévu atteint' : 'En dessous du prévu'}</StatusBadge>
+                    )}
                   </span>
                 }
               />

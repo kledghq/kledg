@@ -479,6 +479,8 @@ export interface ProjectSummary {
   annualBudgetResultatCents: number
   /** Actual resultat at least the planned one. */
   favorable: boolean
+  /** No amount planned yet (lines at zero): nothing to compare with. */
+  empty: boolean
 }
 
 export interface ProjectsData {
@@ -519,6 +521,7 @@ async function loadProjects(companyId: string, fy: FiscalYear, ctx: LoadContext)
             budgetResultatCents: r.resultat.budgetCents,
             annualBudgetResultatCents: r.resultat.annualBudgetCents,
             favorable: r.resultat.favorable,
+            empty: r.charges.total.annualBudgetCents === 0 && r.produits.total.annualBudgetCents === 0,
           },
         ]
       : [],
