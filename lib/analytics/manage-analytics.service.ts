@@ -165,9 +165,14 @@ export async function assertNoRuleUses(
     )
   }
   const [invoices, reports] = await Promise.all([tx.invoiceAnalytic.count({ where: { companyId, ...where } }), tx.expenseReportAnalytic.count({ where: { companyId, ...where } })])
-  if (invoices + reports === 0) return
-  const documents = [invoices > 0 && `${invoices} facture${invoices > 1 ? 's' : ''}`, reports > 0 && `${reports} note${reports > 1 ? 's' : ''} de frais`].filter(Boolean).join(' et ')
-  throw new ConflictError(`${what} sert à ${documents}\u00a0: changez d'abord leurs étiquettes, ou archivez plutôt.`)
+  if (invoices + reports > 0) {
+    const documents = [invoices > 0 && `${invoices} facture${invoices > 1 ? 's' : ''}`, reports > 0 && `${reports} note${reports > 1 ? 's' : ''} de frais`].filter(Boolean).join(' et ')
+    throw new ConflictError(`${what} sert à ${documents}\u00a0: changez d'abord leurs étiquettes, ou archivez plutôt.`)
+  }
+  // A budget belongs to a tag (#197 phase 4), never to a key
+  if (where.keyId) return
+  const budgets = await tx.budget.count({ where: { companyId, ...(where.axisId && { axisId: where.axisId }), ...(where.tagId && { tagId: where.tagId }) } })
+  if (budgets > 0) throw new ConflictError(`${what} a ${budgets} budget${budgets > 1 ? 's' : ''}\u00a0: supprimez-le${budgets > 1 ? 's' : ''} d'abord dans Budget, ou archivez plutôt.`)
 }
 
 function assertDistinct(names: string[], what: string) {

@@ -1,6 +1,7 @@
 /**
- * Budgets of the fiscal years (docs/budget.md): one budget per fiscal year,
- * lines on class 6 and 7 account prefixes, amounts entered per month and
+ * Budgets of the fiscal years (docs/budget.md): one budget per fiscal year
+ * for the company and one per analytic tag (a project, #197 phase 4), lines
+ * on class 6 and 7 account prefixes, amounts entered per month and
  * recurring items, all in cents.
  *
  * Invariants owned here (the database repeats the structural ones):
@@ -32,6 +33,7 @@ import { ACCOUNT_PREFIX, sideOfAccount, type BudgetSide } from './prefixes'
 export const BUDGET_NOT_FOUND = 'Budget introuvable'
 export const BUDGET_LINE_NOT_FOUND = 'Ligne de budget introuvable'
 const FISCAL_YEAR_NOT_FOUND = 'Exercice introuvable'
+const TAG_NOT_FOUND = 'Étiquette analytique introuvable'
 
 /** Bounds that keep one budget reasonable and every sum exact in a JS number. */
 export const MAX_BUDGET_LINES = 300
@@ -81,6 +83,8 @@ export type UpdateBudgetLineInput = z.infer<typeof UpdateBudgetLineBodySchema>
 export const CreateBudgetBodySchema = z.object({
   fiscalYearId: z.string({ error: "L'exercice est requis" }).min(1, "L'exercice est requis"),
   template: z.enum(['empty', 'posts'], { error: 'Modèle inconnu : empty ou posts' }).default('empty'),
+  /** The budget of this analytic tag (a project); omitted: the company's budget. */
+  tagId: z.string().min(1).max(64).nullish(),
 })
 export type CreateBudgetInput = z.infer<typeof CreateBudgetBodySchema>
 
@@ -124,9 +128,20 @@ export interface BudgetTotals {
   resultatCents: number
 }
 
+/** The analytic tag of a budget (#197 phase 4): compared with the tag's share of the books. */
+export interface BudgetTag {
+  id: string
+  name: string
+  axisId: string
+  axisName: string
+  archived: boolean
+}
+
 export interface BudgetSummary extends BudgetTotals {
   id: string
   fiscalYear: BudgetFiscalYear
+  /** Null: the company's budget. */
+  tag: BudgetTag | null
   lineCount: number
 }
 
@@ -141,6 +156,7 @@ const FISCAL_YEAR_SELECT = { id: true, year: true, startDate: true, endDate: tru
 
 const BUDGET_INCLUDE = {
   fiscalYear: { select: FISCAL_YEAR_SELECT },
+  tag: { select: { id: true, name: true, archivedAt: true, axis: { select: { id: true, name: true, archivedAt: true } } } },
   lines: {
     orderBy: { accountPrefix: 'asc' },
     include: { amounts: { orderBy: { month: 'asc' } }, recurringItems: { orderBy: [{ position: 'asc' }, { id: 'asc' }] } },
@@ -195,12 +211,18 @@ function totalsOf(lines: readonly BudgetLineView[]): BudgetTotals {
   return { chargesCents, produitsCents, resultatCents: produitsCents - chargesCents }
 }
 
+function tagView(tag: BudgetRow['tag']): BudgetTag | null {
+  if (!tag) return null
+  return { id: tag.id, name: tag.name, axisId: tag.axis.id, axisName: tag.axis.name, archived: !!tag.archivedAt || !!tag.axis.archivedAt }
+}
+
 function detailOf(budget: BudgetRow): BudgetDetail {
   const months = monthsOfFiscalYear(budget.fiscalYear)
   const lines = budget.lines.map((l) => lineView(l, months))
   return {
     id: budget.id,
     fiscalYear: fiscalYearView(budget.fiscalYear),
+    tag: tagView(budget.tag),
     lineCount: lines.length,
     ...totalsOf(lines),
     months,
@@ -212,20 +234,24 @@ function detailOf(budget: BudgetRow): BudgetDetail {
 // ---------------------------------------------------------------------------
 // Reads
 
-/** Budgets of the company, latest fiscal year first, with their annual totals. */
+/** Budgets of the company, latest fiscal year first, the company's before those of tags (by axis, then tag), with their annual totals. */
 export async function listBudgets(companyId: string): Promise<{ items: BudgetSummary[] }> {
   const budgets = await prisma.budget.findMany({
     where: { companyId },
     include: BUDGET_INCLUDE,
     orderBy: { fiscalYear: { startDate: 'desc' } },
-    take: 100,
+    take: 300,
   })
-  return {
-    items: budgets.map((b) => {
-      const { id, fiscalYear, lineCount, chargesCents, produitsCents, resultatCents } = detailOf(b)
-      return { id, fiscalYear, lineCount, chargesCents, produitsCents, resultatCents }
-    }),
-  }
+  const items = budgets.map((b) => {
+    const { id, fiscalYear, tag, lineCount, chargesCents, produitsCents, resultatCents } = detailOf(b)
+    return { id, fiscalYear, tag, lineCount, chargesCents, produitsCents, resultatCents }
+  })
+  const scope = (b: BudgetSummary) => (b.tag ? [1, b.tag.axisName, b.tag.name] : [0, '', ''])
+  items.sort((a, b) => {
+    const [sa, sb] = [scope(a), scope(b)]
+    return b.fiscalYear.startDate.localeCompare(a.fiscalYear.startDate) || (sa[0] as number) - (sb[0] as number) || String(sa[1]).localeCompare(String(sb[1]), 'fr') || String(sa[2]).localeCompare(String(sb[2]), 'fr')
+  })
+  return { items }
 }
 
 export async function getBudget(companyId: string, budgetId: string): Promise<BudgetDetail> {
@@ -234,9 +260,9 @@ export async function getBudget(companyId: string, budgetId: string): Promise<Bu
   return detailOf(budget)
 }
 
-/** The budget of a fiscal year of the company, or null when it has none. */
-export async function findBudgetOfFiscalYear(companyId: string, fiscalYearId: string): Promise<BudgetDetail | null> {
-  const budget = await prisma.budget.findFirst({ where: { fiscalYearId, companyId }, include: BUDGET_INCLUDE })
+/** The budget of a fiscal year of the company (of a tag when given), or null when it has none. */
+export async function findBudgetOfFiscalYear(companyId: string, fiscalYearId: string, tagId: string | null = null): Promise<BudgetDetail | null> {
+  const budget = await prisma.budget.findFirst({ where: { fiscalYearId, companyId, tagId }, include: BUDGET_INCLUDE })
   return budget ? detailOf(budget) : null
 }
 
@@ -297,17 +323,22 @@ async function assertPrefixFree(tx: Tx, budgetId: string, prefix: string, except
   if (taken) throw new ConflictError(`Le budget a déjà une ligne sur le compte ${prefix} : modifiez-la.`)
 }
 
-/** Creates the budget of a fiscal year of the company, empty or with one line per main post. */
+/** Creates the budget of a fiscal year of the company, or of one of its tags, empty or with one line per main post. */
 export async function createBudget(companyId: string, input: CreateBudgetInput): Promise<BudgetDetail> {
   const budgetId = await prisma.$transaction(async (tx) => {
     const fiscalYear = await tx.fiscalYear.findFirst({ where: { id: input.fiscalYearId, companyId }, select: FISCAL_YEAR_SELECT })
     if (!fiscalYear) throw new NotFoundError(FISCAL_YEAR_NOT_FOUND)
     assertOpen(fiscalYear)
-    // Serializes two creations for the same year (the unique index would refuse the second with a generic message).
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:budget:${fiscalYear.id}`}))`
-    const existing = await tx.budget.findFirst({ where: { fiscalYearId: fiscalYear.id, companyId }, select: { id: true } })
-    if (existing) throw new ConflictError(`L'exercice ${fiscalYear.year} a déjà un budget.`)
-    const budget = await tx.budget.create({ data: { companyId, fiscalYearId: fiscalYear.id }, select: { id: true } })
+    const tag = input.tagId
+      ? await tx.analyticTag.findFirst({ where: { id: input.tagId, companyId }, select: { id: true, axisId: true, name: true, archivedAt: true, axis: { select: { archivedAt: true } } } })
+      : null
+    if (input.tagId && !tag) throw new NotFoundError(TAG_NOT_FOUND)
+    if (tag && (tag.archivedAt || tag.axis.archivedAt)) throw new ConflictError(`L'étiquette « ${tag.name} » est archivée : rétablissez-la pour lui donner un budget.`)
+    // Serializes two creations for the same year and scope (the unique index would refuse the second with a generic message).
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:budget:${fiscalYear.id}:${tag?.id ?? ''}`}))`
+    const existing = await tx.budget.findFirst({ where: { fiscalYearId: fiscalYear.id, companyId, tagId: tag?.id ?? null }, select: { id: true } })
+    if (existing) throw new ConflictError(tag ? `« ${tag.name} » a déjà un budget pour l'exercice ${fiscalYear.year}.` : `L'exercice ${fiscalYear.year} a déjà un budget.`)
+    const budget = await tx.budget.create({ data: { companyId, fiscalYearId: fiscalYear.id, ...(tag && { tagId: tag.id, axisId: tag.axisId }) }, select: { id: true } })
     if (input.template === 'posts') {
       const lines = []
       for (const prefix of TEMPLATE_POSTS) lines.push({ budgetId: budget.id, accountPrefix: prefix, label: await defaultLabel(tx, companyId, fiscalYear.id, prefix) })
@@ -315,7 +346,7 @@ export async function createBudget(companyId: string, input: CreateBudgetInput):
     }
     return budget.id
   })
-  await writeAuditLog('info', 'Budget created', { action: 'CREATE_BUDGET', companyId, metadata: { budgetId, fiscalYearId: input.fiscalYearId, template: input.template } })
+  await writeAuditLog('info', 'Budget created', { action: 'CREATE_BUDGET', companyId, metadata: { budgetId, fiscalYearId: input.fiscalYearId, template: input.template, tagId: input.tagId ?? null } })
   return getBudget(companyId, budgetId)
 }
 

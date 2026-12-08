@@ -53,6 +53,8 @@ export interface ValidatedLinesFilter {
   excludeClosingEntries?: boolean
   /** Only this account. */
   accountId?: string
+  /** Only the share of the lines a tag received (alias `al`, see lineAmountsSql). */
+  analyticTag?: AnalyticTagFilter
 }
 
 /**
@@ -61,11 +63,12 @@ export interface ValidatedLinesFilter {
  * [from, to] (both optional, inclusive). One definition, so the yearly and
  * the monthly totals can never disagree.
  */
-export function validatedLines({ companyId, fiscalYearId, from, to, excludeClosingEntries, accountId }: ValidatedLinesFilter): Prisma.Sql {
+export function validatedLines({ companyId, fiscalYearId, from, to, excludeClosingEntries, accountId, analyticTag }: ValidatedLinesFilter): Prisma.Sql {
   return Prisma.sql`
     FROM "entry_lines" l
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
     JOIN "journals" j ON j."id" = e."journalId"
+    ${lineAmountsSql(companyId, analyticTag).join}
     WHERE l."accountFiscalYearId" = ${fiscalYearId}
       AND e."companyId" = ${companyId}
       AND e."fiscalYearId" = ${fiscalYearId}
@@ -83,10 +86,11 @@ export function validatedLines({ companyId, fiscalYearId, from, to, excludeClosi
  * Accounts without a line are absent.
  */
 export async function sumAccountTotals(params: ValidatedLinesFilter, db: Db = prisma): Promise<AccountTotalsCents[]> {
+  const amount = lineAmountsSql(params.companyId, params.analyticTag)
   const rows = await db.$queryRaw<Array<{ accountId: string; debit: bigint | null; credit: bigint | null }>>`
     SELECT l."accountId" AS "accountId",
-           SUM(l."debit" * 100)::bigint AS debit,
-           SUM(l."credit" * 100)::bigint AS credit
+           SUM(${amount.debit} * 100)::bigint AS debit,
+           SUM(${amount.credit} * 100)::bigint AS credit
     ${validatedLines(params)}
     GROUP BY l."accountId"
   `
@@ -106,11 +110,13 @@ export interface MonthlyAccountTotalsCents extends AccountTotalsCents {
  * account add up to its sumAccountTotals row.
  */
 export async function sumAccountTotalsByMonth(params: ValidatedLinesFilter, db: Db = prisma): Promise<MonthlyAccountTotalsCents[]> {
+  // With a tag: its share of each line (budget of a tag, lib/budgets)
+  const amount = lineAmountsSql(params.companyId, params.analyticTag)
   const rows = await db.$queryRaw<Array<{ accountId: string; month: string; debit: bigint | null; credit: bigint | null }>>`
     SELECT l."accountId" AS "accountId",
            to_char(e."date", 'YYYY-MM') AS month,
-           SUM(l."debit" * 100)::bigint AS debit,
-           SUM(l."credit" * 100)::bigint AS credit
+           SUM(${amount.debit} * 100)::bigint AS debit,
+           SUM(${amount.credit} * 100)::bigint AS credit
     ${validatedLines(params)}
     GROUP BY 1, 2
   `

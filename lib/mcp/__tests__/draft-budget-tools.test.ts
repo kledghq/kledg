@@ -113,7 +113,7 @@ describe('draft budget tools', () => {
         recurringItems: [{ label: 'Expert-comptable', amount: 300, frequency: 'QUARTERLY', startMonth: '2026-01' }],
       }),
     )
-    expect(findBudgetOfFiscalYear).toHaveBeenCalledWith('c1', 'fy-2026')
+    expect(findBudgetOfFiscalYear).toHaveBeenCalledWith('c1', 'fy-2026', null)
     expect(createBudgetLine).toHaveBeenCalledWith('c1', 'b1', {
       accountPrefix: '6226',
       amounts: [{ month: '2026-01', amountCents: 120_050 }],

@@ -34,6 +34,7 @@ source partagent cette requête. Les montants sont en centimes.
 | Règles d'affectation les plus utilisées | `rules` | Les cinq règles au plus grand `usageCount` |
 | Créances et dettes échues | `aged-balance` | Balance âgée de l'exercice au jour de référence (`lib/reports/third-parties`) : montant échu et montant en cours des clients et des fournisseurs, les cinq tiers les plus en retard ([lettrage et tiers](lettrage-et-tiers.md)) |
 | Échéances | `deadlines` | Échéances fiscales et juridiques des 60 prochains jours et celles manquées depuis 15 jours (`lib/deadlines`), indépendantes de l'exercice choisi ; lien vers la page Échéances |
+| Projets suivis | `projects` | Les étiquettes analytiques qui ont un budget pour l'exercice ([analytique](analytique.md), [budget](budget.md)), cinq au plus : produits, charges et résultat de leur part des écritures jusqu'au mois de référence, comparés au budget des mêmes mois (un rapport de budget par projet) ; chaque ligne ouvre le budget du projet. Droit `reports:read` |
 
 Chaque source exige une permission (`SOURCE_PERMISSIONS`) : un rôle ne voit
 ni ne peut ajouter un widget dont il ne peut pas lire les données. Le guide

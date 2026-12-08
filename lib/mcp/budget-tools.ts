@@ -40,6 +40,8 @@ async function fiscalYearOf(companyId: string, fiscalYearId: string | undefined)
   return fiscalYear
 }
 
+const TAG_ID = z.string().min(1).max(64).optional().describe('The analytic tag (project) whose budget to read (list_budgets, list_analytic_axes); omitted: the company budget.')
+
 const NEVER_WRITES = 'changes the budget or the books (read only).'
 
 export function registerBudgetReadTools(server: McpServer, guard: CompanyGuard) {
@@ -48,7 +50,7 @@ export function registerBudgetReadTools(server: McpServer, guard: CompanyGuard) 
     {
       title: 'Budgets',
       description: describeTool({
-        summary: 'Lists the budgets of a company, latest fiscal year first: fiscal year, number of lines, annual charges, produits and resultat planned, and whether the year is closed (its budget no longer changes).',
+        summary: 'Lists the budgets of a company, latest fiscal year first: fiscal year, the analytic tag for the budget of a project (null: the company budget), number of lines, annual charges, produits and resultat planned, and whether the year is closed (its budget no longer changes).',
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
@@ -65,6 +67,7 @@ export function registerBudgetReadTools(server: McpServer, guard: CompanyGuard) 
           budgets: items.map((b) => ({
             id: b.id,
             fiscalYear: b.fiscalYear,
+            tag: b.tag && { id: b.tag.id, name: b.tag.name, axis: b.tag.axisName },
             lines: b.lineCount,
             charges: fromCents(b.chargesCents),
             produits: fromCents(b.produitsCents),
@@ -80,25 +83,26 @@ export function registerBudgetReadTools(server: McpServer, guard: CompanyGuard) 
       title: 'Budget d’un exercice',
       description: describeTool({
         summary:
-          'The budget of a fiscal year with every line: id (for update_budget_line and add_subscription_to_budget), account prefix, label, side (charges or produits), amounts entered per month, recurring items (label, amount, MONTHLY, QUARTERLY or YEARLY, first and last month), planned amount of each month of the year and annual total; and the annual totals. Answers that the year has no budget when there is none (create_budget creates it).',
+          'The budget of a fiscal year with every line: id (for update_budget_line and add_subscription_to_budget), account prefix, label, side (charges or produits), amounts entered per month, recurring items (label, amount, MONTHLY, QUARTERLY or YEARLY, first and last month), planned amount of each month of the year and annual total; and the annual totals. With tagId, the budget of that analytic tag (a project). Answers that there is no budget when there is none (create_budget creates it).',
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
         units: 'Months as yyyy-mm.',
         never: NEVER_WRITES,
       }),
-      inputSchema: z.object({ companyId, fiscalYearId }),
+      inputSchema: z.object({ companyId, fiscalYearId, tagId: TAG_ID }),
       annotations: READ_ONLY,
     },
     (args) =>
       run(async () => {
         await guard.require(args.companyId, { reports: ['read'] })
         const fiscalYear = await fiscalYearOf(args.companyId, args.fiscalYearId)
-        const budget = await findBudgetOfFiscalYear(args.companyId, fiscalYear.id)
-        if (!budget) throw new NotFoundError("Cet exercice n'a pas de budget : créez-le avec create_budget, ou dans Kledg.")
+        const budget = await findBudgetOfFiscalYear(args.companyId, fiscalYear.id, args.tagId ?? null)
+        if (!budget) throw new NotFoundError(`${args.tagId ? "Cette étiquette n'a pas de budget pour cet exercice" : "Cet exercice n'a pas de budget"} : créez-le avec create_budget, ou dans Kledg.`)
         return json({
           id: budget.id,
           fiscalYear: budget.fiscalYear,
+          tag: budget.tag && { id: budget.tag.id, name: budget.tag.name, axis: budget.tag.axisName },
           editable: budget.editable,
           months: budget.months,
           charges: fromCents(budget.chargesCents),
@@ -124,7 +128,7 @@ export function registerBudgetReadTools(server: McpServer, guard: CompanyGuard) 
       title: 'Budget et réalisé',
       description: describeTool({
         summary:
-          'Compares the budget of a fiscal year with its validated entries (closing entries excluded, like the income statement): per budget line (class 6 charges or class 7 produits, on an account number prefix; an account goes to the line with the longest matching prefix), the budget, the actual amount, the variance (actual minus budget) and its percentage, and whether it is favorable (a charge under budget, a produit over budget). Accounts no line matches are listed as unbudgeted, so totals match the income statement. Totals cover the months up to throughMonth (the whole year by default).',
+          'Compares the budget of a fiscal year with its validated entries (closing entries excluded, like the income statement): per budget line (class 6 charges or class 7 produits, on an account number prefix; an account goes to the line with the longest matching prefix), the budget, the actual amount, the variance (actual minus budget) and its percentage, and whether it is favorable (a charge under budget, a produit over budget). Accounts no line matches are listed as unbudgeted, so totals match the income statement. Totals cover the months up to throughMonth (the whole year by default). With tagId, the budget of that analytic tag (a project), compared with the share of the lines the tag received.',
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
@@ -140,6 +144,7 @@ export function registerBudgetReadTools(server: McpServer, guard: CompanyGuard) 
           .optional()
           .describe('Last month counted (yyyy-mm), to compare the year to date. Defaults to the last month of the fiscal year.'),
         monthly: z.boolean().default(false).describe('true: also return the budget and the actual amount of every month per line.'),
+        tagId: TAG_ID,
       }),
       annotations: READ_ONLY,
     },
@@ -147,7 +152,7 @@ export function registerBudgetReadTools(server: McpServer, guard: CompanyGuard) 
       run(async () => {
         await guard.require(args.companyId, { reports: ['read'] })
         const fiscalYear = await fiscalYearOf(args.companyId, args.fiscalYearId)
-        const report = await getBudgetReportOfFiscalYear(args.companyId, fiscalYear.id, { throughMonth: args.throughMonth })
+        const report = await getBudgetReportOfFiscalYear(args.companyId, fiscalYear.id, { throughMonth: args.throughMonth, tagId: args.tagId ?? null })
         const row = (r: ReportRow) => ({
           accountPrefix: r.accountPrefix,
           label: r.label,
@@ -157,6 +162,7 @@ export function registerBudgetReadTools(server: McpServer, guard: CompanyGuard) 
         })
         return json({
           fiscalYear: report.fiscalYear,
+          tag: report.tag && { id: report.tag.id, name: report.tag.name, axis: report.tag.axisName },
           throughMonth: report.throughMonth,
           charges: { lines: report.charges.lines.map(row), unbudgeted: report.charges.unbudgeted.map(row), total: comparison(report.charges.total) },
           produits: { lines: report.produits.lines.map(row), unbudgeted: report.produits.unbudgeted.map(row), total: comparison(report.produits.total) },
