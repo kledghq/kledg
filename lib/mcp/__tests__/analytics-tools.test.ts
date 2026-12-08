@@ -118,6 +118,7 @@ describe('get_analytic_report', () => {
     axis: { id: 'ax1', name: 'Projet', archived: false },
     fiscalYear: { id: 'fy', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', isClosed: false },
     period: { startDate: '2026-01-01', endDate: '2026-12-31' },
+    view: 'total' as const,
     ...buildAnalyticResult({
       accounts: [
         { accountId: 'a7', code: '706000', label: 'Prestations', totalCents: -100_000 },
@@ -142,6 +143,38 @@ describe('get_analytic_report', () => {
 
     const brief = parse(await tool('get_analytic_report')({ companyId: 'c1', axisId: 'ax1', detail: false }))
     expect(brief.rows[0].accounts).toBeUndefined()
+  })
+
+  it('passes the view and the second axis, and answers the month, N-1 and cross figures in euros', async () => {
+    vi.mocked(getAnalyticReport).mockResolvedValue({
+      ...report,
+      view: 'compare',
+      monthly: { months: ['2026-01'], rows: [{ tagId: 't1', name: 'Nord', archived: false, monthsCents: [100_000], resultatCents: 100_000 }], totals: { monthsCents: [100_000], resultatCents: 100_000 } },
+      comparison: {
+        previousFiscalYear: { id: 'fy25', year: 2025, startDate: '2025-01-01', endDate: '2025-12-31', isClosed: true },
+        previousPeriod: { startDate: '2025-01-01', endDate: '2025-12-31' },
+        rows: [{ tagId: 't1', name: 'Nord', archived: false, current: { produitsCents: 100_000, chargesCents: 0, resultatCents: 100_000 }, previous: { produitsCents: 0, chargesCents: 5_000, resultatCents: -5_000 }, variationCents: 105_000 }],
+        totals: { current: { produitsCents: 100_000, chargesCents: 0, resultatCents: 100_000 }, previous: { produitsCents: 0, chargesCents: 5_000, resultatCents: -5_000 }, variationCents: 105_000 },
+      },
+      cross: {
+        axis: { id: 'ax2', name: 'Site', archived: false },
+        columns: [{ tagId: null, name: 'Sans étiquette (Site)', archived: false }],
+        rows: [{ tagId: 't1', name: 'Nord', archived: false, cellsCents: [100_000], resultatCents: 100_000 }],
+        totals: { cellsCents: [100_000], resultatCents: 100_000 },
+      },
+    })
+    const data = parse(await tool('get_analytic_report')({ companyId: 'c1', axisId: 'ax1', view: 'compare', crossAxisId: 'ax2' }))
+    expect(vi.mocked(getAnalyticReport).mock.calls[0][1]).toMatchObject({ axisId: 'ax1', view: 'compare', crossAxisId: 'ax2' })
+    expect(data.monthly).toEqual({ months: ['2026-01'], rows: [{ tagId: 't1', tag: 'Nord', archived: false, resultatByMonth: [1000], resultat: 1000 }], totals: { resultatByMonth: [1000], resultat: 1000 } })
+    expect(data.comparison.rows[0]).toEqual({ tagId: 't1', tag: 'Nord', archived: false, current: { produits: 1000, charges: 0, resultat: 1000 }, previous: { produits: 0, charges: 50, resultat: -50 }, variation: 1050 })
+    expect(data.comparison.totals.variation).toBe(1050)
+    expect(data.cross.rows).toEqual([{ tagId: 't1', tag: 'Nord', archived: false, resultatByColumn: [1000], resultat: 1000 }])
+    expect(data.cross.columns).toEqual([{ tagId: null, tag: 'Sans étiquette (Site)', archived: false }])
+  })
+
+  it('refuses an unknown view', async () => {
+    const result = await tool('get_analytic_report')({ companyId: 'c1', axisId: 'ax1', view: 'weekly' })
+    expect(result.isError).toBe(true)
   })
 })
 

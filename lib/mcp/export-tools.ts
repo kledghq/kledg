@@ -134,6 +134,8 @@ const InputSchema = z.object({
   startDate: text(30).optional().describe('auxiliary_balance_excel, journal_excel, analytic_excel, group (transactions): first day, yyyy-mm-dd.'),
   endDate: text(30).optional().describe('auxiliary_balance_excel, journal_excel, analytic_excel, group (transactions): last day, yyyy-mm-dd.'),
   axisId: text(100).optional().describe('analytic_excel: the analytic axis, from list_analytic_axes (required).'),
+  view: z.enum(['total', 'monthly', 'compare']).optional().describe('analytic_excel: monthly adds the sheet of the result per month, compare the sheet against the previous fiscal year.'),
+  crossAxisId: text(100).optional().describe('analytic_excel: a second analytic axis, adds the sheet of the cross matrix.'),
   asOf: text(30).optional().describe('aged_balance_excel: the day of the aged balance, yyyy-mm-dd.'),
   journalId: text(100).optional().describe('journal_excel: one journal (all journals by default).'),
   period: text(20).optional().describe('vat_return: the period, yyyy-mm, yyyy-Tn or yyyy (the next return due by default).'),

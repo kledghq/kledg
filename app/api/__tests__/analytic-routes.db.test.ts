@@ -288,4 +288,59 @@ describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
     const half = await call('viewer', 'trialBalance', 'GET', `/api/reports/trial-balance?${period}&axisId=${axis.id}`)
     expect(half.status).toBe(400)
   })
+
+  it('answers the views of the report, the cross matrix and its sheets, and the grand livre of the lines without tag', async () => {
+    const projet = await (await call('accountant', 'axes', 'POST', '/api/analytics/axes', { companyId: books.companyId, name: 'Projet', tags: ['Nord', 'Sud'] })).json()
+    const site = await (await call('accountant', 'axes', 'POST', '/api/analytics/axes', { companyId: books.companyId, name: 'Site', tags: ['Lyon'] })).json()
+    const entry = await sale()
+    const lineId = entry.lines.find((l) => l.account.code === '706000')!.id
+    const tagged = await call('accountant', 'entry', 'PUT', `/api/entries/${entry.id}/analytics`, {
+      lines: [{ lineId, axes: [{ axisId: projet.id, shares: [{ tagId: projet.tags[0].id, percent: 80 }, { tagId: projet.tags[1].id, percent: 20 }] }] }],
+    }, { id: entry.id })
+    expect(tagged.status).toBe(200)
+    const base = `/api/reports/analytic?companyId=${books.companyId}&axisId=${projet.id}`
+
+    const monthly = await call('viewer', 'report', 'GET', `${base}&view=monthly`)
+    expect(monthly.status).toBe(200)
+    const monthlyBody = await monthly.json()
+    expect(monthlyBody.view).toBe('monthly')
+    expect(monthlyBody.monthly.rows.map((r: { name: string; monthsCents: number[] }) => [r.name, r.monthsCents[0]])).toEqual([
+      ['Nord', 120_000],
+      ['Sud', 30_000],
+    ])
+
+    const compared = await call('viewer', 'report', 'GET', `${base}&view=compare`)
+    expect((await compared.json()).comparison.previousFiscalYear).toMatchObject({ year: 2025 })
+
+    const crossed = await call('viewer', 'report', 'GET', `${base}&crossAxisId=${site.id}`)
+    expect(crossed.status).toBe(200)
+    const cross = (await crossed.json()).cross
+    expect(cross.columns.map((c: { name: string }) => c.name)).toEqual(['Lyon', 'Sans étiquette (Site)'])
+    expect(cross.rows.map((r: { name: string; cellsCents: number[] }) => [r.name, r.cellsCents])).toEqual([
+      ['Nord', [0, 120_000]],
+      ['Sud', [0, 30_000]],
+      ['Sans étiquette (Projet)', [0, 0]],
+    ])
+
+    const wrongView = await call('viewer', 'report', 'GET', `${base}&view=weekly`)
+    expect(wrongView.status).toBe(400)
+    expect((await wrongView.json()).error).toMatch(/Vue inconnue/)
+    const sameAxis = await call('viewer', 'report', 'GET', `${base}&crossAxisId=${projet.id}`)
+    expect(sameAxis.status).toBe(400)
+    expect((await call('outsider', 'report', 'GET', `/api/reports/analytic?companyId=${other.companyId}&axisId=${projet.id}&crossAxisId=${site.id}`)).status).toBe(404)
+
+    const excel = await call('accountant', 'excel', 'GET', `/api/reports/analytic/export-excel?companyId=${books.companyId}&axisId=${projet.id}&view=compare&crossAxisId=${site.id}`)
+    expect(excel.status).toBe(200)
+    expect((await call('viewer', 'excel', 'GET', `/api/reports/analytic/export-excel?companyId=${books.companyId}&axisId=${projet.id}&view=monthly`)).status).toBe(403)
+
+    // Drill-down of the "Sans étiquette (Site)" row: the 706000 line, whole
+    const untagged = await call('viewer', 'grandLivre', 'GET', `/api/reports/grand-livre?companyId=${books.companyId}&fiscalYearId=${books.fiscalYearId}&axisId=${site.id}&tagId=none`)
+    expect(untagged.status).toBe(200)
+    const ledger = await untagged.json()
+    expect(ledger.analyticTag).toMatchObject({ axisName: 'Site', tagId: 'none', tagName: 'Sans étiquette' })
+    expect(ledger.accounts.map((a: { account: { code: string }; totals: { credit: number } }) => [a.account.code, a.totals.credit])).toEqual([['706000', 1500]])
+    const onProjet = await (await call('viewer', 'grandLivre', 'GET', `/api/reports/grand-livre?companyId=${books.companyId}&fiscalYearId=${books.fiscalYearId}&axisId=${projet.id}&tagId=none`)).json()
+    expect(onProjet.accounts).toEqual([])
+    expect((await call('outsider', 'grandLivre', 'GET', `/api/reports/grand-livre?companyId=${other.companyId}&axisId=${site.id}&tagId=none`)).status).toBe(404)
+  })
 })
