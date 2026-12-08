@@ -19,7 +19,7 @@ API `GET|POST /api/analytics/axes`, `PATCH|DELETE /api/analytics/axes/[id]`, `PO
 - Deux axes d'une société, ou deux étiquettes d'un axe, n'ont pas le même nom, sans tenir compte des majuscules. Au plus 20 axes par société, 500 étiquettes par axe, 80 caractères par nom.
 - **Archiver** un axe ou une étiquette garde les lignes qu'il a déjà, mais il n'en reçoit plus de nouvelles. Il reste dans le résultat des périodes où il a des montants.
 - **Supprimer** n'est possible que pour un axe ou une étiquette qu'aucune ligne, aucune clé (pour une étiquette) et aucune règle d'affectation n'utilise (409 sinon) : une étiquette utilisée s'archive. Supprimer un axe supprime ses clés.
-- Chaque création, modification et suppression est consignée au journal d'audit (`ANALYTIC_AXIS_*`, `ANALYTIC_TAG_*`). Les écritures d'une société passent une à une (verrou consultatif `kledg:analytic-axes:<société>`), si bien que les limites et les noms en double restent vrais jusqu'à l'insertion.
+- Chaque création, modification et suppression est consignée au journal d'audit (`ANALYTIC_AXIS_*`, `ANALYTIC_TAG_*`, `ANALYTIC_KEY_*`, `ANALYTIC_DOCUMENT_UPDATE`), dans la même transaction que le changement, avec l'état d'avant (nom, archivage, parts d'une clé, étiquettes d'un document). Les écritures d'une société passent une à une (verrou consultatif `kledg:analytic-axes:<société>`), si bien que les limites et les noms en double restent vrais jusqu'à l'insertion.
 - Base : tables `analytic_axes`, `analytic_tags` ; une étiquette reste dans la société de son axe (clé étrangère composée `axisId, companyId`) ; sécurité au niveau des lignes ([rls.md](rls.md)).
 
 ## Clés de répartition

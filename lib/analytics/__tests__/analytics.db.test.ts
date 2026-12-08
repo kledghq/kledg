@@ -122,6 +122,18 @@ describe.skipIf(!available)('analytic accounting (PostgreSQL)', () => {
   })
 
   describe('tags on entry lines', () => {
+    it('refuses a request of more shares than any entry needs, before any lookup', () => {
+      // 300 lines, 20 axes, one share each: within the bounds of a line, beyond the bound of a request
+      const lines = Array.from({ length: 300 }, (_, i) => ({
+        lineId: `l${i}`,
+        axes: Array.from({ length: 20 }, (_, j) => ({ axisId: `a${j}`, shares: [{ tagId: `t${i}-${j}`, percent: 100 }] })),
+      }))
+      const parsed = tagging.SetEntryAnalyticsBodySchema.safeParse({ lines })
+      expect(parsed.success).toBe(false)
+      expect(parsed.error?.issues[0].message).toBe(`${tagging.MAX_SHARES_PER_REQUEST} parts au maximum par enregistrement`)
+      expect(tagging.SetEntryAnalyticsBodySchema.safeParse({ lines: lines.slice(0, 250) }).success).toBe(true)
+    })
+
     it('tags a validated entry without changing the entry, and logs the change', async () => {
       const { axis, north, south } = await projectAxis()
       const e = await entry('2026-03-02', '6064', '512000', '100.00')

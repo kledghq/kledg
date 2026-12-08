@@ -76,8 +76,14 @@ interface ResolverInput {
   formData: () => Promise<FormData>
 }
 
-/** How a route finds the company it acts on. Returns the real company id or throws. */
-export type CompanyResolver = (input: ResolverInput) => Promise<string>
+/**
+ * How a route finds the company it acts on. Returns the real company id or
+ * throws. `notFoundMessage` is the 404 a non-member gets: the message of a
+ * missing resource, so the answer never tells that another company's id exists.
+ */
+export type CompanyResolver = ((input: ResolverInput) => Promise<string>) & { notFoundMessage?: string }
+
+export const RESOURCE_NOT_FOUND_MESSAGE = 'Ressource introuvable'
 
 async function resolveRef(ref: string | null | undefined, missingMessage: string): Promise<string> {
   if (!ref) throw new ValidationError(missingMessage)
@@ -131,15 +137,18 @@ export const fromQueryOrBody =
  * A missing resource is a 404; so is a resource of a company the user can't
  * see (requireCompanyAccess answers 404 to non-members).
  */
-export const fromResource =
-  (load: (id: string) => Promise<{ companyId: string | null } | null>, param = 'id'): CompanyResolver =>
-  async ({ params }) => {
+export const fromResource = (load: (id: string) => Promise<{ companyId: string | null } | null>, param = 'id'): CompanyResolver => {
+  const resolve: CompanyResolver = async ({ params }) => {
     const id = params[param]
-    if (typeof id !== 'string' || !id) throw new NotFoundError('Ressource introuvable')
+    if (typeof id !== 'string' || !id) throw new NotFoundError(RESOURCE_NOT_FOUND_MESSAGE)
     const row = await load(id)
-    if (!row?.companyId) throw new NotFoundError('Ressource introuvable')
+    if (!row?.companyId) throw new NotFoundError(RESOURCE_NOT_FOUND_MESSAGE)
     return row.companyId
   }
+  // A resource of a company the user is not a member of answers like a missing one
+  resolve.notFoundMessage = RESOURCE_NOT_FOUND_MESSAGE
+  return resolve
+}
 
 const INVALID_JSON_MESSAGE = 'Corps de requête JSON invalide'
 
@@ -301,7 +310,7 @@ export function companyRoute<TBody = undefined, TQuery = undefined>(
 
     const admin = isGlobalAdmin(user)
     const userRoles = admin ? ['admin'] : await getUserRolesForCompany(user.id, companyId)
-    if (userRoles.length === 0) throw new NotFoundError(COMPANY_NOT_FOUND_MESSAGE)
+    if (userRoles.length === 0) throw new NotFoundError(options.company.notFoundMessage ?? COMPANY_NOT_FOUND_MESSAGE)
     const can = (permission: Permission) => admin || rolesGrant(userRoles, permission)
     const authorize = (permission: Permission) => {
       if (!can(permission)) throw forbidden(userRoles)

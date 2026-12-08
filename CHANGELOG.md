@@ -13,6 +13,10 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 - Budgets par projet (#197) : dans **Budget**, la liste **Budget de** propose, à côté de **Toute l'entreprise**, chaque étiquette analytique. Le budget d'un projet se construit comme celui de l'entreprise (lignes, montants par mois, éléments récurrents) et se compare à la part des écritures que l'étiquette a reçue. Le widget **Projets suivis** du tableau de bord donne, pour chaque projet qui a un budget, son résultat à date face au prévu, et ouvre son budget. Une étiquette qui a un budget ne se supprime pas. Aussi par `tagId` dans les outils MCP `create_budget`, `create_budget_line`, `get_budget` et `get_budget_report`. Migration de la base : étiquette des budgets.
 - Étiquettes d'une écriture (#197) : sur la page d'une écriture, les parts d'une ligne se saisissent aussi **en euros** (bouton « € » à côté de « % »), avec ce qui reste à répartir, et une **nouvelle étiquette** se crée sans quitter l'écriture, depuis la liste des étiquettes, pour qui peut gérer les axes analytiques.
 
+### Sécurité
+
+- Revue de sécurité de l'analytique (#197) : un enregistrement d'étiquettes compte au plus 5 000 parts, et les étiquettes des clés se vérifient sans parcourir la liste à chaque part, si bien qu'une requête ne peut plus occuper le serveur plusieurs secondes. Une route qui trouve la société par une ressource (`/api/analytics/tags/[id]`, `/api/entries/[id]`...) répond « Ressource introuvable » aussi pour une ressource d'une autre société, sans confirmer qu'elle existe. Les changements d'axes, d'étiquettes, de clés et d'étiquettes des documents s'écrivent au journal d'audit dans leur transaction, avec l'état d'avant : un changement n'est plus enregistré sans trace.
+
 ## [0.11.1] - 2026-12-05
 
 ### Corrigé

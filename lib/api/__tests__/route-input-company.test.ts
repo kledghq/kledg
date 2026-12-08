@@ -23,7 +23,7 @@ vi.mock('@/lib/rbac/authorize', async () => {
   return { ...actual, getUserRolesForCompany: vi.fn(async () => state.roles) }
 })
 
-import { authedRoute, companyRoute, fromQuery } from '@/lib/api/route'
+import { authedRoute, companyRoute, fromQuery, fromResource } from '@/lib/api/route'
 
 const Query = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20),
@@ -122,5 +122,26 @@ describe('companyRoute with query and body', () => {
     const response = await POST(request('/api/x?companyId=acme', 'POST', { name: '' }))
     expect(response.status).toBe(400)
     expect((await response.json()).error).toMatch(/^name: /)
+  })
+})
+
+describe('fromResource', () => {
+  const rows: Record<string, string> = { 'r-mine': 'c-acme', 'r-other': 'c-other' }
+  const GET = companyRoute(
+    { company: fromResource(async (id) => (rows[id] ? { companyId: rows[id] } : null)), permission: { entries: ['read'] } },
+    async ({ companyId }) => Response.json({ companyId }),
+  )
+  const call = (id: string) => GET(request(`/api/x/${id}`), { params: Promise.resolve({ id }) })
+
+  it("answers a resource of another company like a missing one: its id is never confirmed", async () => {
+    const missing = await call('r-none')
+    state.roles = []
+    const foreign = await call('r-other')
+    expect([missing.status, foreign.status]).toEqual([404, 404])
+    expect((await foreign.json()).error).toBe((await missing.json()).error)
+  })
+
+  it('resolves a resource of a company the user is a member of', async () => {
+    expect(await (await call('r-mine')).json()).toEqual({ companyId: 'c-acme' })
   })
 })

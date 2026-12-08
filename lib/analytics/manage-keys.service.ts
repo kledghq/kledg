@@ -20,7 +20,7 @@ import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
-import { writeAuditLog } from '@/lib/audit'
+import { writeAuditLogInTx } from '@/lib/audit/in-transaction'
 import { ANALYTIC_NAME_MAX, KEY_NOT_FOUND, MAX_SHARES_PER_AXIS, basisPointsOf } from './allocations'
 import { AXIS_NOT_FOUND, assertNoRuleUses, listAnalyticAxes, type AnalyticKeyView } from './manage-analytics.service'
 
@@ -101,9 +101,10 @@ export async function createAnalyticKey(companyId: string, axisId: string, input
     if (axis.keys.some((k) => sameName(k.name, input.name))) throw new ConflictError(`La clé « ${input.name} » existe déjà sur l'axe « ${axis.name} ».`)
     const rows = await sharesOf(tx, companyId, axisId, input.shares)
     // The key relation (keyId, axisId, companyId) gives each share its axis and company
-    return tx.analyticKey.create({ data: { companyId, axisId, name: input.name, shares: { create: rows.map((r) => ({ tagId: r.tagId, basisPoints: r.basisPoints })) } }, select: { id: true } })
+    const created = await tx.analyticKey.create({ data: { companyId, axisId, name: input.name, shares: { create: rows.map((r) => ({ tagId: r.tagId, basisPoints: r.basisPoints })) } }, select: { id: true } })
+    await writeAuditLogInTx(tx, 'info', `Analytic key created: ${input.name}`, { action: 'ANALYTIC_KEY_CREATE', companyId, metadata: { axisId, keyId: created.id, shares: input.shares } })
+    return created
   })
-  await writeAuditLog('info', `Analytic key created: ${input.name}`, { action: 'ANALYTIC_KEY_CREATE', companyId, metadata: { axisId, keyId: key.id, shares: input.shares } })
   return keyView(companyId, key.id)
 }
 
@@ -111,7 +112,10 @@ export async function createAnalyticKey(companyId: string, axisId: string, input
 export async function updateAnalyticKey(companyId: string, keyId: string, input: UpdateKeyInput): Promise<AnalyticKeyView> {
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${LOCK(companyId)}))`
-    const key = await tx.analyticKey.findFirst({ where: { id: keyId, companyId }, select: { id: true, axisId: true, axis: { select: { name: true } } } })
+    const key = await tx.analyticKey.findFirst({
+      where: { id: keyId, companyId },
+      select: { id: true, axisId: true, name: true, archivedAt: true, axis: { select: { name: true } }, shares: { select: { tagId: true, basisPoints: true } } },
+    })
     if (!key) throw new NotFoundError(KEY_NOT_FOUND)
     if (input.name !== undefined) {
       const others = await tx.analyticKey.findMany({ where: { axisId: key.axisId, id: { not: keyId } }, select: { name: true } })
@@ -131,20 +135,24 @@ export async function updateAnalyticKey(companyId: string, keyId: string, input:
         updatedAt: new Date(),
       },
     })
+    // The split before: rules apply the key as it is when they run, so its history matters
+    await writeAuditLogInTx(tx, 'info', 'Analytic key updated', {
+      action: 'ANALYTIC_KEY_UPDATE',
+      companyId,
+      metadata: { keyId, ...input, before: { name: key.name, archived: key.archivedAt !== null, shares: key.shares } },
+    })
   })
-  await writeAuditLog('info', 'Analytic key updated', { action: 'ANALYTIC_KEY_UPDATE', companyId, metadata: { keyId, ...input } })
   return keyView(companyId, keyId)
 }
 
 /** Deletes a key no rule uses (409 otherwise). Lines it split keep their tags. */
 export async function deleteAnalyticKey(companyId: string, keyId: string): Promise<void> {
-  const name = await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${LOCK(companyId)}))`
-    const key = await tx.analyticKey.findFirst({ where: { id: keyId, companyId }, select: { name: true } })
+    const key = await tx.analyticKey.findFirst({ where: { id: keyId, companyId }, select: { name: true, shares: { select: { tagId: true, basisPoints: true } } } })
     if (!key) throw new NotFoundError(KEY_NOT_FOUND)
     await assertNoRuleUses(tx, companyId, { keyId }, `La clé « ${key.name} »`)
     await tx.analyticKey.delete({ where: { id: keyId } })
-    return key.name
+    await writeAuditLogInTx(tx, 'info', `Analytic key deleted: ${key.name}`, { action: 'ANALYTIC_KEY_DELETE', companyId, metadata: { keyId, name: key.name, shares: key.shares } })
   })
-  await writeAuditLog('info', `Analytic key deleted: ${name}`, { action: 'ANALYTIC_KEY_DELETE', companyId, metadata: { keyId } })
 }
