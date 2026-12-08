@@ -82,6 +82,46 @@ export const SetEntryAnalyticsBodySchema = z.object({
 })
 export type SetEntryAnalyticsInput = z.infer<typeof SetEntryAnalyticsBodySchema>
 
+/**
+ * One axis of a line written with its entry (entry form, POST and PATCH
+ * /api/entries, MCP entry tools): the whole line to one tag, or the split of
+ * an allocation key; neither removes the line's tags on the axis. Splits
+ * between several tags by hand stay on PUT /api/entries/[id]/analytics.
+ */
+export const EntryLineAnalyticSchema = z
+  .object({
+    axisId: z.string({ error: "L'axe est requis" }).min(1, "L'axe est requis").max(64),
+    tagId: z.string({ error: 'Étiquette invalide' }).min(1).max(64).nullish(),
+    keyId: z.string({ error: 'Clé invalide' }).min(1).max(64).nullish(),
+  })
+  .refine((a) => !(a.tagId && a.keyId), { error: 'Pour chaque axe, donnez une étiquette ou une clé de répartition, pas les deux.' })
+export type EntryLineAnalyticInput = z.infer<typeof EntryLineAnalyticSchema>
+
+/** At most one choice per axis, and no more axes than a company may have. */
+export const EntryLineAnalyticsSchema = z.array(EntryLineAnalyticSchema, { error: 'Étiquettes analytiques invalides' }).max(20, '20 axes au maximum par ligne')
+
+/**
+ * The tags given with the lines of an entry, as the input of
+ * setEntryAnalyticsInTx: `lineIds` are the ids of the lines written, in the
+ * order of `lines`. Null when no line has any.
+ */
+export function entryLinesAnalyticsInput(lineIds: string[], lines: Array<{ analytics?: EntryLineAnalyticInput[] | null }>): SetEntryAnalyticsInput | null {
+  const out: SetEntryAnalyticsInput['lines'] = []
+  lines.forEach((line, i) => {
+    if (!line.analytics?.length) return
+    out.push({
+      lineId: lineIds[i],
+      axes: line.analytics.map((a) =>
+        a.keyId ? { axisId: a.axisId, keyId: a.keyId } : { axisId: a.axisId, shares: a.tagId ? [{ tagId: a.tagId, percent: 100 }] : [] },
+      ),
+    })
+  })
+  return out.length > 0 ? { lines: out } : null
+}
+
+/** Whether lines of an entry carry analytic tags (the caller then needs entries:update). */
+export const linesHaveAnalytics = (lines: Array<{ analytics?: unknown[] | null }> | null | undefined) => (lines ?? []).some((l) => (l.analytics?.length ?? 0) > 0)
+
 export interface LineAllocationView {
   axisId: string
   tagId: string
@@ -224,105 +264,109 @@ const sameShares = (a: ShareRecord[], b: ShareRecord[]) =>
  * Answers the entry's analytics as saved.
  */
 export async function setEntryAnalytics(companyId: string, entryId: string, input: SetEntryAnalyticsInput): Promise<EntryAnalytics> {
-  await prisma.$transaction(
-    async (tx) => {
-      // One change of an entry's tags at a time: the "before" of the log is the state replaced
-      await tx.$queryRaw`SELECT "id" FROM "accounting_entries" WHERE "id" = ${entryId} AND "companyId" = ${companyId} FOR UPDATE`
-      const entry = await loadEntry(tx, companyId, entryId)
-      if (entry.fiscalYear.isClosed) throw new ConflictError(closedYearMessage(entry.fiscalYear.year))
-
-      const lineIds = new Set<string>()
-      for (const line of input.lines) {
-        if (lineIds.has(line.lineId)) throw new ValidationError('Une ligne apparaît deux fois.')
-        lineIds.add(line.lineId)
-      }
-      const tagIds = new Set(input.lines.flatMap((l) => l.axes.flatMap((a) => (a.shares ?? []).map((s) => s.tagId))))
-      const axisIds = [...new Set(input.lines.flatMap((l) => l.axes.map((a) => a.axisId)))]
-      const keyIds = [...new Set(input.lines.flatMap((l) => l.axes.flatMap((a) => (a.keyId ? [a.keyId] : []))))]
-      const keys = keyIds.length
-        ? await tx.analyticKey.findMany({
-            where: { id: { in: keyIds }, companyId },
-            select: { id: true, axisId: true, name: true, archivedAt: true, shares: { select: { tagId: true, basisPoints: true }, orderBy: { basisPoints: 'desc' } } },
-          })
-        : []
-      const keyById = new Map(keys.map((k) => [k.id, k]))
-      for (const key of keys) for (const share of key.shares) tagIds.add(share.tagId)
-      const [tags, axes] = await Promise.all([
-        tx.analyticTag.findMany({ where: { id: { in: [...tagIds] }, companyId }, select: { id: true, axisId: true, name: true, archivedAt: true } }),
-        tx.analyticAxis.findMany({ where: { id: { in: axisIds }, companyId }, select: { id: true, name: true, archivedAt: true } }),
-      ])
-      const tagById = new Map(tags.map((t) => [t.id, t]))
-      const axisById = new Map(axes.map((a) => [a.id, a]))
-      const lineById = new Map(entry.lines.map((l, i) => [l.id, { row: l, n: i + 1 }]))
-
-      const changes: AllocationChange[] = []
-      const deletes: Array<{ entryLineId: string; axisId: string }> = []
-      const creates: Prisma.EntryLineAllocationCreateManyInput[] = []
-
-      for (const lineInput of input.lines) {
-        const found = lineById.get(lineInput.lineId)
-        if (!found) throw new ValidationError(`La ligne ${lineInput.lineId} n'est pas une ligne de cette écriture.`)
-        const { row, n } = found
-        const where = `Ligne ${n} (${row.account.code})`
-        if (!isAnalyticAccount(row.account.code)) {
-          throw new ValidationError(`${where} : seules les lignes de charges (classe 6) et de produits (classe 7) reçoivent des étiquettes.`)
-        }
-        const amount = lineAmountCents(cents(row.debit), cents(row.credit))
-        const seenAxes = new Set<string>()
-        for (const axisInput of lineInput.axes) {
-          const axis = axisById.get(axisInput.axisId)
-          if (!axis) throw new NotFoundError('Axe analytique introuvable')
-          if (seenAxes.has(axis.id)) throw new ValidationError(`${where} : l'axe « ${axis.name} » apparaît deux fois.`)
-          seenAxes.add(axis.id)
-
-          const current = row.allocations.filter((a) => a.axisId === axis.id)
-          const before = current.map((a) => ({ tagId: a.tagId, tagName: a.tag.name, amountCents: cents(a.amount) }))
-          const currentTags = new Set(current.map((a) => a.tagId))
-          let shares: ShareInput[] = axisInput.shares ?? []
-          let keyName: string | undefined
-          if (axisInput.keyId) {
-            const key = keyById.get(axisInput.keyId)
-            if (!key) throw new NotFoundError(KEY_NOT_FOUND)
-            if (key.axisId !== axis.id) throw new ValidationError(`${where} : la clé « ${key.name} » n'est pas de l'axe « ${axis.name} ».`)
-            if (key.archivedAt) throw new ConflictError(`${where} : la clé « ${key.name} » est archivée.`)
-            shares = keyToShares(key)
-            keyName = key.name
-          }
-          for (const share of shares) {
-            const tag = tagById.get(share.tagId)
-            if (!tag) throw new NotFoundError('Étiquette introuvable')
-            if (tag.axisId !== axis.id) throw new ValidationError(`${where} : l'étiquette « ${tag.name} » n'est pas de l'axe « ${axis.name} ».`)
-            // An archived tag or axis keeps the lines it has, and takes no new one
-            if (!currentTags.has(tag.id) && (tag.archivedAt || axis.archivedAt)) {
-              throw new ConflictError(`${where} : l'étiquette « ${tag.name} » est archivée, elle ne reçoit plus de nouvelle ligne.`)
-            }
-          }
-          const split = sharesInCents(amount, shares)
-          if ('error' in split) {
-            const detail = split.mismatch ? `${split.error} (${formatCentsFr(Math.abs(amount))})` : split.error
-            throw new ValidationError(`${where}, axe « ${axis.name} » : ${detail}.`)
-          }
-          const after = shares.map((s, i) => ({ tagId: s.tagId, tagName: tagById.get(s.tagId)!.name, amountCents: split.cents[i] }))
-          if (sameShares(before, after)) continue
-          changes.push({ lineId: row.id, accountCode: row.account.code, axisId: axis.id, axisName: axis.name, ...(keyName && { keyName }), before, after })
-          deletes.push({ entryLineId: row.id, axisId: axis.id })
-          for (const share of after) {
-            creates.push({ companyId, entryLineId: row.id, axisId: axis.id, tagId: share.tagId, amount: new Prisma.Decimal(centsToDecimal(share.amountCents)) })
-          }
-        }
-      }
-      if (changes.length === 0) return
-
-      await tx.entryLineAllocation.deleteMany({ where: { companyId, OR: deletes } })
-      if (creates.length > 0) await tx.entryLineAllocation.createMany({ data: creates })
-      // In the transaction: the change and its trace commit together
-      await writeAuditLogInTx(tx, 'info', `Analytic tags changed on entry ${entry.entryNumber}`, {
-        action: ANALYTIC_CHANGE_ACTION,
-        companyId,
-        metadata: { entryId: entry.id, entryNumber: entry.entryNumber, status: entry.status, changes } as unknown as Record<string, unknown>,
-      })
-    },
-    { maxWait: 10_000, timeout: 30_000 },
-  )
+  await prisma.$transaction((tx) => setEntryAnalyticsInTx(tx, companyId, entryId, input), { maxWait: 10_000, timeout: 30_000 })
   return getEntryAnalytics(companyId, entryId)
+}
+
+/**
+ * setEntryAnalytics inside the caller's transaction: the entry form and the
+ * MCP entry tools tag the lines in the transaction that creates or edits
+ * the entry, with the same checks and the same audit row.
+ */
+export async function setEntryAnalyticsInTx(tx: Db, companyId: string, entryId: string, input: SetEntryAnalyticsInput): Promise<void> {
+  // One change of an entry's tags at a time: the "before" of the log is the state replaced
+  await tx.$queryRaw`SELECT "id" FROM "accounting_entries" WHERE "id" = ${entryId} AND "companyId" = ${companyId} FOR UPDATE`
+  const entry = await loadEntry(tx, companyId, entryId)
+  if (entry.fiscalYear.isClosed) throw new ConflictError(closedYearMessage(entry.fiscalYear.year))
+
+  const lineIds = new Set<string>()
+  for (const line of input.lines) {
+    if (lineIds.has(line.lineId)) throw new ValidationError('Une ligne apparaît deux fois.')
+    lineIds.add(line.lineId)
+  }
+  const tagIds = new Set(input.lines.flatMap((l) => l.axes.flatMap((a) => (a.shares ?? []).map((s) => s.tagId))))
+  const axisIds = [...new Set(input.lines.flatMap((l) => l.axes.map((a) => a.axisId)))]
+  const keyIds = [...new Set(input.lines.flatMap((l) => l.axes.flatMap((a) => (a.keyId ? [a.keyId] : []))))]
+  const keys = keyIds.length
+    ? await tx.analyticKey.findMany({
+        where: { id: { in: keyIds }, companyId },
+        select: { id: true, axisId: true, name: true, archivedAt: true, shares: { select: { tagId: true, basisPoints: true }, orderBy: { basisPoints: 'desc' } } },
+      })
+    : []
+  const keyById = new Map(keys.map((k) => [k.id, k]))
+  for (const key of keys) for (const share of key.shares) tagIds.add(share.tagId)
+  const [tags, axes] = await Promise.all([
+    tx.analyticTag.findMany({ where: { id: { in: [...tagIds] }, companyId }, select: { id: true, axisId: true, name: true, archivedAt: true } }),
+    tx.analyticAxis.findMany({ where: { id: { in: axisIds }, companyId }, select: { id: true, name: true, archivedAt: true } }),
+  ])
+  const tagById = new Map(tags.map((t) => [t.id, t]))
+  const axisById = new Map(axes.map((a) => [a.id, a]))
+  const lineById = new Map(entry.lines.map((l, i) => [l.id, { row: l, n: i + 1 }]))
+
+  const changes: AllocationChange[] = []
+  const deletes: Array<{ entryLineId: string; axisId: string }> = []
+  const creates: Prisma.EntryLineAllocationCreateManyInput[] = []
+
+  for (const lineInput of input.lines) {
+    const found = lineById.get(lineInput.lineId)
+    if (!found) throw new ValidationError(`La ligne ${lineInput.lineId} n'est pas une ligne de cette écriture.`)
+    const { row, n } = found
+    const where = `Ligne ${n} (${row.account.code})`
+    if (!isAnalyticAccount(row.account.code)) {
+      throw new ValidationError(`${where} : seules les lignes de charges (classe 6) et de produits (classe 7) reçoivent des étiquettes.`)
+    }
+    const amount = lineAmountCents(cents(row.debit), cents(row.credit))
+    const seenAxes = new Set<string>()
+    for (const axisInput of lineInput.axes) {
+      const axis = axisById.get(axisInput.axisId)
+      if (!axis) throw new NotFoundError('Axe analytique introuvable')
+      if (seenAxes.has(axis.id)) throw new ValidationError(`${where} : l'axe « ${axis.name} » apparaît deux fois.`)
+      seenAxes.add(axis.id)
+
+      const current = row.allocations.filter((a) => a.axisId === axis.id)
+      const before = current.map((a) => ({ tagId: a.tagId, tagName: a.tag.name, amountCents: cents(a.amount) }))
+      const currentTags = new Set(current.map((a) => a.tagId))
+      let shares: ShareInput[] = axisInput.shares ?? []
+      let keyName: string | undefined
+      if (axisInput.keyId) {
+        const key = keyById.get(axisInput.keyId)
+        if (!key) throw new NotFoundError(KEY_NOT_FOUND)
+        if (key.axisId !== axis.id) throw new ValidationError(`${where} : la clé « ${key.name} » n'est pas de l'axe « ${axis.name} ».`)
+        if (key.archivedAt) throw new ConflictError(`${where} : la clé « ${key.name} » est archivée.`)
+        shares = keyToShares(key)
+        keyName = key.name
+      }
+      for (const share of shares) {
+        const tag = tagById.get(share.tagId)
+        if (!tag) throw new NotFoundError('Étiquette introuvable')
+        if (tag.axisId !== axis.id) throw new ValidationError(`${where} : l'étiquette « ${tag.name} » n'est pas de l'axe « ${axis.name} ».`)
+        // An archived tag or axis keeps the lines it has, and takes no new one
+        if (!currentTags.has(tag.id) && (tag.archivedAt || axis.archivedAt)) {
+          throw new ConflictError(`${where} : l'étiquette « ${tag.name} » est archivée, elle ne reçoit plus de nouvelle ligne.`)
+        }
+      }
+      const split = sharesInCents(amount, shares)
+      if ('error' in split) {
+        const detail = split.mismatch ? `${split.error} (${formatCentsFr(Math.abs(amount))})` : split.error
+        throw new ValidationError(`${where}, axe « ${axis.name} » : ${detail}.`)
+      }
+      const after = shares.map((s, i) => ({ tagId: s.tagId, tagName: tagById.get(s.tagId)!.name, amountCents: split.cents[i] }))
+      if (sameShares(before, after)) continue
+      changes.push({ lineId: row.id, accountCode: row.account.code, axisId: axis.id, axisName: axis.name, ...(keyName && { keyName }), before, after })
+      deletes.push({ entryLineId: row.id, axisId: axis.id })
+      for (const share of after) {
+        creates.push({ companyId, entryLineId: row.id, axisId: axis.id, tagId: share.tagId, amount: new Prisma.Decimal(centsToDecimal(share.amountCents)) })
+      }
+    }
+  }
+  if (changes.length === 0) return
+
+  await tx.entryLineAllocation.deleteMany({ where: { companyId, OR: deletes } })
+  if (creates.length > 0) await tx.entryLineAllocation.createMany({ data: creates })
+  // In the transaction: the change and its trace commit together
+  await writeAuditLogInTx(tx, 'info', `Analytic tags changed on entry ${entry.entryNumber}`, {
+    action: ANALYTIC_CHANGE_ACTION,
+    companyId,
+    metadata: { entryId: entry.id, entryNumber: entry.entryNumber, status: entry.status, changes } as unknown as Record<string, unknown>,
+  })
 }

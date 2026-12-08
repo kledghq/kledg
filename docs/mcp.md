@@ -221,7 +221,7 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 
 | Outil | Rôle | Droit vérifié | Remplace l'existant | Idempotent |
 | --- | --- | --- | --- | --- |
-| `create_draft_entry` | Proposer une écriture équilibrée, créée en **brouillon** | `entries:create` | Non | Non |
+| `create_draft_entry` | Proposer une écriture équilibrée, créée en **brouillon** ; `analytics` sur une ligne de classe 6 ou 7 lui donne une étiquette ou une clé par axe ([analytique](analytique.md#étiquettes-données-avec-lécriture)) | `entries:create` (et `entries:update` avec `analytics`) | Non | Non |
 | `create_budget` | Créer le budget d'un exercice ouvert, de l'entreprise ou d'une étiquette analytique (`tagId`), vide ou par grands postes (409 s'il existe) | `budgets:manage` | Non | Oui |
 | `create_budget_line` | Ajouter une ligne de budget (début de compte de classe 6 ou 7 ; `tagId` pour le budget d'une étiquette), montants par mois et éléments récurrents | `budgets:manage` | Non | Non |
 | `update_budget_line` | Modifier une ligne : compte, libellé ; montants et éléments récurrents donnés remplacent ceux de la ligne | `budgets:manage` | Oui | Oui |
@@ -281,7 +281,7 @@ L'assistant agit comme vous, dans la limite de votre rôle dans chaque société
 | --- | --- | --- | --- |
 | `validate_entries` | Valider des brouillons : numéro définitif dans la suite de l'exercice, dans l'ordre des dates (PCG art. 1031-3) | `entries:validate` | Oui |
 | `reverse_entry` | Contre-passer une écriture validée (date d'origine ou date choisie dans un exercice ouvert) | `entries:create, validate` | Oui |
-| `update_draft_entry` | Modifier un brouillon (journal, date, libellé, lignes) ; une écriture validée est refusée | `entries:update` | Non |
+| `update_draft_entry` | Modifier un brouillon (journal, date, libellé, lignes, avec `analytics` par ligne comme `create_draft_entry`) ; une écriture validée est refusée | `entries:update` | Non |
 | `delete_draft_entry` | Supprimer un brouillon ; une écriture validée est refusée | `entries:delete` | Oui |
 | `reconcile_transaction` | Rapprocher une transaction : écriture en brouillon créée avec la ligne de banque, ou écriture existante, ou pointage sans écriture ; 409 si déjà rapprochée. Le lien à une écriture existante et le pointage sans écriture sortent la transaction des listes à traiter sans rien à relire : approuvés comme `bulk_reconcile mark_reconciled` (KLEDG-R3-MCP-10) ; le brouillon créé avec des lignes reste immédiat | `banking:reconcile` | Lien ou pointage |
 | `unreconcile_transaction` | Annuler un rapprochement (supprime le brouillon qu'il a créé ; refusé si l'écriture est validée ou l'exercice clôturé) | `banking:reconcile` | Oui |

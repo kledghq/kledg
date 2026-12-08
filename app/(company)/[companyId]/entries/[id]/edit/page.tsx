@@ -114,6 +114,8 @@ export default function EditEntryPage() {
       reference: entry.reference || '',
       fiscalYearId: entry.fiscalYearId || undefined,
       lines: entry.lines.map((line) => ({
+        // Its analytic tags are shown and kept by the form (#197)
+        id: line.id,
         accountId: line.account.id,
         // Exact cents (no float drift), back to a number with two decimals
         debit: (parseCents(String(line.debit)) ?? 0) / 100,

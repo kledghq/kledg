@@ -18,7 +18,7 @@ import { day } from '@/lib/mcp/tool-result'
 import { fullControlTool, type RegisterTool } from './define'
 import { companyLock, entryTargets } from './fingerprint'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
-import { accountIdsByCode, euros, fiscalYearOfDay, isoDate, journalIdByCode } from './resolve'
+import { accountIdsByCode, entryLineAnalytics, euros, fiscalYearOfDay, isoDate, journalIdByCode } from './resolve'
 
 const ENTRY_NOT_FOUND = 'Écriture introuvable'
 const MAX_ENTRIES = 200
@@ -210,6 +210,7 @@ const lineInput = z.object({
   debit: euros.default(0),
   credit: euros.default(0),
   label: z.string().max(500).optional(),
+  analytics: entryLineAnalytics,
 })
 
 const updateInput = {
@@ -229,7 +230,7 @@ const updateInput = {
 const updateDraftEntryTool = fullControlTool({
   name: 'update_draft_entry',
   title: 'Modifier un brouillon',
-  description: `Edits a DRAFT entry: journal, date, description, reference or all its lines (amounts in euros, balanced). A validated entry is refused: reverse it with reverse_entry instead. The entry stays a draft; use validate_entries to validate it. ${ACTS_AS_USER}`,
+  description: `Edits a DRAFT entry: journal, date, description, reference or all its lines (amounts in euros, balanced, with their analytic tags if any: a line given again unchanged keeps its tags, and analytics on a line set a tag or a key per axis). A validated entry is refused: reverse it with reverse_entry instead. The entry stays a draft; use validate_entries to validate it. ${ACTS_AS_USER}`,
   input: updateInput,
   permission: { entries: ['update'] },
   amounts: 'euros',
@@ -249,6 +250,7 @@ const updateDraftEntryTool = fullControlTool({
         debit: l.debit,
         credit: l.credit,
         description: l.label ?? null,
+        ...(l.analytics?.length && { analytics: l.analytics }),
       }))
     }
     const entry = await updateAccountingEntry(

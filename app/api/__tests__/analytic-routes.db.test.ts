@@ -65,6 +65,8 @@ describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
       axisKeys: await import('@/app/api/analytics/axes/[id]/keys/route'),
       key: await import('@/app/api/analytics/keys/[id]/route'),
       entry: await import('@/app/api/entries/[id]/analytics/route'),
+      entries: await import('@/app/api/entries/route'),
+      entryItem: await import('@/app/api/entries/[id]/route'),
       report: await import('@/app/api/reports/analytic/route'),
       excel: await import('@/app/api/reports/analytic/export-excel/route'),
       invoice: await import('@/app/api/invoices/[id]/analytics/route'),
@@ -215,6 +217,48 @@ describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
     // The line keeps the split of the deleted key
     const read = await call('viewer', 'entry', 'GET', `/api/entries/${entry.id}/analytics`, undefined, { id: entry.id })
     expect((await read.json()).lines.find((l: { id: string }) => l.id === lineId).allocations).toHaveLength(2)
+  })
+
+  it('tags the lines given with an entry on creation and on a draft edit, in the same request', async () => {
+    const axis = await (await call('accountant', 'axes', 'POST', '/api/analytics/axes', { companyId: books.companyId, name: 'Projet', tags: ['Nord', 'Sud'] })).json()
+    const [north, south] = axis.tags
+    const body = (tagId: string, debit = '120.00') => ({
+      companyId: books.companyId,
+      journalId: books.journals.AC,
+      date: '2026-02-10',
+      description: 'Fournitures',
+      lines: [
+        { accountId: books.accounts['6064'], debit, credit: '0', analytics: [{ axisId: axis.id, tagId }] },
+        { accountId: books.accounts['512000'], debit: '0', credit: debit },
+      ],
+    })
+    const created = await call('accountant', 'entries', 'POST', '/api/entries', body(north.id))
+    expect(created.status).toBe(201)
+    const entry = await created.json()
+    const tagsOf = async () => {
+      const read = await call('viewer', 'entry', 'GET', `/api/entries/${entry.id}/analytics`, undefined, { id: entry.id })
+      return (await read.json()).lines.flatMap((l: { allocations: Array<{ tagName: string; amountCents: number }> }) => l.allocations.map((a) => [a.tagName, a.amountCents]))
+    }
+    expect(await tagsOf()).toEqual([['Nord', 12_000]])
+
+    const edited = await call('accountant', 'entryItem', 'PATCH', `/api/entries/${entry.id}`, body(south.id, '80.00'), { id: entry.id })
+    expect(edited.status).toBe(200)
+    expect(await tagsOf()).toEqual([['Sud', 8_000]])
+
+    // A tag and a key on one axis: 400 with the French message, nothing written
+    const both = await call('accountant', 'entries', 'POST', '/api/entries', {
+      ...body(north.id),
+      lines: [{ ...body(north.id).lines[0], analytics: [{ axisId: axis.id, tagId: north.id, keyId: 'k' }] }, body(north.id).lines[1]],
+    })
+    expect(both.status).toBe(400)
+    expect((await both.json()).error).toMatch(/une étiquette ou une clé de répartition, pas les deux/)
+    // A tag of another company: 404, the entry is not created either
+    const foreign = await (await call('outsider', 'axes', 'POST', '/api/analytics/axes', { companyId: other.companyId, name: 'Projet', tags: ['Nord'] })).json()
+    const refused = await call('accountant', 'entries', 'POST', '/api/entries', body(foreign.tags[0].id))
+    expect(refused.status).toBe(404)
+    expect(await prisma.accountingEntry.count({ where: { companyId: books.companyId } })).toBe(1)
+    // A read-only member creates nothing, tags or not
+    expect((await call('viewer', 'entries', 'POST', '/api/entries', body(north.id))).status).toBe(403)
   })
 
   it('validates the input with French messages', async () => {

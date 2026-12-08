@@ -24,6 +24,13 @@ import { ApprovedStateChangedError, checkApprovedState } from '@/lib/approved-st
 import { deleteFixedAssetsAcquiredByEntryInTx } from '@/lib/fixed-assets/delete-fixed-asset.service'
 import { syncFixedAssetsAcquiredByEntryInTx } from '@/lib/fixed-assets/acquisition-entry'
 import { allocationsOfEntryInTx, carryAllocationsInTx, reverseAllocationsInTx } from '@/lib/analytics/carry-allocations'
+import {
+  entryLinesAnalyticsInput,
+  linesHaveAnalytics,
+  setEntryAnalyticsInTx,
+  type EntryLineAnalyticInput,
+  type SetEntryAnalyticsInput,
+} from '@/lib/analytics/set-entry-analytics.service'
 import { ConflictError, NotFoundError, ValidationError, handleError } from '../errors'
 import { validateAccountingEntry, validateEntryBalance } from '../validator'
 import { amountTooLargeMessage, centsToDecimal, exceedsAmountColumn, parseCents, type AmountInput } from '@/lib/utils/money'
@@ -61,6 +68,13 @@ export interface EntryLineInput {
   letteringDate?: Date | string | null
   currencyAmount?: AmountInput
   currencyCode?: string | null
+  /**
+   * Analytic tags of a class 6 or 7 line, per axis a tag or a key (#197):
+   * given in the transaction that writes the line, as setEntryAnalytics
+   * would (same checks, same audit row). Needs entries:update, checked by
+   * the callers.
+   */
+  analytics?: EntryLineAnalyticInput[] | null
 }
 
 export interface NormalizedLine {
@@ -219,6 +233,29 @@ function lineRows(entryId: string, entryNumber: string, fiscalYearId: string, li
   }))
 }
 
+/**
+ * Writes the lines of an entry. When some carry analytic tags, answers the
+ * tags to give them once the entry is written (and validated, so the audit
+ * row names its definitive number).
+ */
+async function createLines(
+  db: Db,
+  entryId: string,
+  entryNumber: string,
+  fiscalYearId: string,
+  lines: NormalizedLine[],
+  inputs: EntryLineInput[],
+): Promise<SetEntryAnalyticsInput | null> {
+  const data = lineRows(entryId, entryNumber, fiscalYearId, lines)
+  if (!linesHaveAnalytics(inputs)) {
+    await db.entryLine.createMany({ data })
+    return null
+  }
+  // One INSERT ... RETURNING: the ids come back in the order of the rows, so each input line finds its own
+  const rows = await db.entryLine.createManyAndReturn({ data, select: { id: true } })
+  return entryLinesAnalyticsInput(rows.map((r) => r.id), inputs)
+}
+
 export const ENTRY_INCLUDE = {
   journal: true,
   lines: { include: { account: true }, orderBy: { createdAt: 'asc' } },
@@ -295,9 +332,10 @@ export async function createEntryInTx(db: Db, input: CreateEntryInput): Promise<
     },
     select: { id: true },
   })
-  await db.entryLine.createMany({ data: lineRows(entry.id, entryNumber, fiscalYearId, lines) })
+  const analytics = await createLines(db, entry.id, entryNumber, fiscalYearId, lines, input.lines ?? [])
 
   if (status === 'validated') await validateEntryInTx(db, entry.id)
+  if (analytics) await setEntryAnalyticsInTx(db, input.companyId, entry.id, analytics)
   return entry
 }
 
@@ -479,6 +517,8 @@ export async function updateDraftEntry(
     // The draft's current year must be open to change it at all.
     await guardFiscalYear(db, existing.companyId, existing.fiscalYearId, existing.date, 'update')
 
+    // Tags given with the new lines (#197), applied last
+    let analytics: SetEntryAnalyticsInput | null = null
     if (changesContent) {
       const date = data.date !== undefined ? toEntryDate(data.date) : existing.date
       const description = data.description !== undefined ? data.description : existing.description
@@ -512,12 +552,14 @@ export async function updateDraftEntry(
         },
       })
       if (lines) {
-        await db.entryLine.createMany({ data: lineRows(existing.id, existing.entryNumber, fiscalYearId, lines) })
+        analytics = await createLines(db, existing.id, existing.entryNumber, fiscalYearId, lines, data.lines!)
+        // Tags of unchanged lines first: the tags given with the lines then replace them axis by axis
         await carryAllocationsInTx(db, existing.id, previousAllocations)
       }
     }
 
     if (data.status === 'validated') await validateEntryInTx(db, existing.id)
+    if (analytics) await setEntryAnalyticsInTx(db, existing.companyId, existing.id, analytics)
     return getEntry(existing.id, db)
   }, TX_OPTIONS)
   if (data.status === 'validated') await afterValidation(entry.companyId, [entry.id])
