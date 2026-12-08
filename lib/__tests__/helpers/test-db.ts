@@ -101,12 +101,23 @@ function applicationUrl(name: string, env: Env = process.env): string {
 export function useTestDatabase(name: string): string {
   delete process.env.KLEDG_DATABASE_URL
   process.env.DATABASE_URL = applicationUrl(name)
+  // Connection budget of a parallel run: every test file loads its own Prisma
+  // pool, and a worker that moves on to the next file leaves the previous
+  // pool's idle connections open until they time out. Kept 30 s (the
+  // production default), they pile up on a many-core machine (one worker per
+  // core) past the server's max_connections (100 by default), and files fail
+  // with TooManyConnections. Dropped after a second, they do not. The pool
+  // keeps its production size: the race tests run several requests at once
+  // and need it. Set the variable to override.
+  process.env.DATABASE_POOL_IDLE_TIMEOUT_MS ??= '1000'
   if (rlsEnforced()) process.env.KLEDG_RLS_TEST_CONTEXT = 'system'
   return testDatabaseUrl(name)
 }
 
 async function connect(url: string): Promise<Client> {
-  const client = new Client({ connectionString: url, connectionTimeoutMillis: 2000 })
+  // 10 s: a full parallel run keeps the server busy and a connection can take
+  // a few seconds to open. A server that is down refuses at once (no wait).
+  const client = new Client({ connectionString: url, connectionTimeoutMillis: 10_000 })
   await client.connect()
   return client
 }
@@ -189,7 +200,24 @@ export async function prepareTestDatabase(name: string): Promise<string> {
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public'",
     )
     if (tables.rows.length > 0) {
-      await client.query(`TRUNCATE ${tables.rows.map((r) => `"${r.tablename}"`).join(', ')} CASCADE`)
+      // Emptying every table locks each of them and their indexes and
+      // sequences: a dozen test files doing it at once can overflow the
+      // server's shared lock table (max_locks_per_transaction x
+      // max_connections, "out of shared memory", SQLSTATE 53200). A failed
+      // TRUNCATE rolls back and changes nothing, so it is retried after a
+      // short random pause. Queuing every file behind one lock instead made
+      // the run 2.5 times slower, and files that reseed before each test
+      // timed out waiting.
+      const truncate = `TRUNCATE ${tables.rows.map((r) => `"${r.tablename}"`).join(', ')} CASCADE`
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await client.query(truncate)
+          break
+        } catch (error) {
+          if ((error as { code?: string }).code !== '53200' || attempt === 10) throw error
+          await new Promise((resolve) => setTimeout(resolve, 100 + Math.random() * 400))
+        }
+      }
     }
   } finally {
     await client.end()
