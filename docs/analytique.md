@@ -92,6 +92,37 @@ Page **Lignes à étiqueter** (`/[companyId]/analytique/lignes`), API `GET /api/
 - **Droit** : `entries:update` en plus du droit de la route quand une ligne porte `analytics` (`POST /api/entries`, `create_draft_entry`).
 - **Formulaire** : sous chaque ligne d'un compte de classe 6 ou 7, une liste par axe actif (axe non archivé avec une étiquette active) : « Aucune étiquette », les étiquettes, puis les clés avec leurs pourcentages (`EntryLineAnalytics`, `components/features/analytics/entry-line-analytics.tsx`). Affiché seulement avec le droit `entries:update` et un axe actif. En modifiant un brouillon, le formulaire lit `GET /api/entries/[id]/analytics` : une ligne qui a une seule étiquette sur un axe la montre choisie ; une ligne répartie entre plusieurs étiquettes montre sa répartition en lecture seule, avec un lien vers la page de l'écriture, et le formulaire n'envoie rien pour cet axe, si bien que la répartition est gardée (tant que la ligne garde son compte et son montant ; sinon elle la perd et la liste revient). Le formulaire envoie, pour chaque axe actif, l'étiquette ou la clé choisie, et en modification aussi les axes laissés sans étiquette. Si les étiquettes du brouillon ne se chargent pas, le formulaire n'en montre ni n'en envoie : elles restent inchangées.
 
+## Import d'un fichier
+
+API `POST /api/analytics/import` (multipart : `companyId`, `fiscalYearId`, `file`, `mode` `preview` ou `import`, `createMissingTags` `true`), bouton « Importer un fichier » de la page Axes analytiques (`components/features/analytics/analytic-import-dialog.tsx`). Lecture du fichier : `lib/analytics/import-csv.ts` ; rapprochement avec les livres et écriture : `lib/analytics/import-analytics.service.ts`.
+
+- **Format** : un fichier CSV, une ligne par part d'une ligne d'écriture sur un axe, la première ligne étant l'en-tête :
+
+  ```
+  Écriture;Compte;Axe;Étiquette;Pourcentage
+  42;606400;Projet;Chantier Lyon;60
+  42;606400;Projet;Chantier Paris;40
+  43;706000;Activité;Conseil;100
+  ```
+
+  | Colonne | Contenu |
+  | --- | --- |
+  | `Écriture` (requise) | Numéro de l'écriture dans l'exercice choisi à l'import (les numéros recommencent à 1 chaque exercice) ; un brouillon se désigne par son numéro provisoire `BR-...`. |
+  | `Compte` (requis) | Numéro exact du compte de la ligne, de classe 6 ou 7. |
+  | `Axe`, `Étiquette` (requis) | Noms, sans tenir compte des majuscules. |
+  | `Pourcentage` ou `Montant` | La part : en pourcentage de la ligne (deux décimales au plus) ou en euros (positifs, quel que soit le sens de la ligne). Les deux colonnes peuvent être présentes, chaque ligne en remplit une. |
+  | `Libellé`, `Montant ligne` (facultatifs) | Choisissent la ligne quand l'écriture en a plusieurs sur le compte : libellé de la ligne (sans tenir compte des majuscules), montant de la ligne en euros (sans signe). |
+
+  Les en-têtes se lisent sans accents, majuscules ni ponctuation (« N° écriture », « Pourcentage (%) », « CompteNum ») ; les autres colonnes sont ignorées. Séparateur `;`, tabulation ou `,`, celui que l'en-tête emploie le plus (avec `,`, un montant à virgule se met entre guillemets). UTF-8 avec ou sans BOM ; Windows-1252 (export CSV d'Excel) est lu aussi. Nombres à la française (« 1 234,56 », « 33,33 % ») ou avec un point.
+- **Une ligne d'écriture, un axe** : les lignes du fichier qui visent la même ligne d'écriture sur le même axe en forment la répartition, qui **remplace** celle de la ligne sur cet axe, comme `PUT /api/entries/[id]/analytics` ; les autres axes et les autres lignes ne changent pas. Les pourcentages font 100 %, ou les montants celui de la ligne. Mêmes contrôles que la page de l'écriture (`planEntryAllocations` de `set-entry-analytics.service.ts`) : classe 6 ou 7, étiquette de l'axe, une étiquette archivée ne reçoit pas de nouvelle ligne, part arrondie à zéro refusée, au plus 20 étiquettes par ligne et par axe. Une ligne refusée fait refuser les autres lignes de la même répartition.
+- **Plusieurs lignes sur le compte** : refusé, sauf si `Libellé` ou `Montant ligne` désigne une seule ligne. Kledg ne répartit pas une même part sur plusieurs lignes : en montant, la part ne peut pas aller à deux lignes, et en pourcentage, étiqueter toutes les lignes du compte pourrait étiqueter une ligne que le fichier ne visait pas. Deux lignes de même compte, même libellé et même montant se font depuis la page de l'écriture.
+- **Étiquettes manquantes** : refusées, sauf avec « Créer les étiquettes manquantes » (`createMissingTags`, droit `ledger:manage` en plus), qui les crée sur leur axe (pas sur un axe archivé, au plus 500 par axe), consignées `ANALYTIC_TAG_CREATE`. Un **axe** n'est jamais créé par un fichier.
+- **Aperçu, puis import** : l'aperçu (`mode=preview`) n'écrit rien et répond, pour chaque ligne du fichier, `ok` ou le message d'erreur en français, avec les totaux (lignes à étiqueter, écritures, lignes déjà étiquetées ainsi, étiquettes à créer, lignes refusées). L'import (`mode=import`) relit le même fichier et refait tout le rapprochement dans sa transaction, sous les verrous : rien de l'aperçu n'est repris.
+- **Tout ou rien** : une seule ligne refusée fait refuser l'import (400, les lignes refusées dans `details.rows`) ; sinon les étiquettes créées, les parts de toutes les écritures et leurs traces s'enregistrent dans une seule transaction. Verrous : celui des axes de la société (`kledg:analytic-axes:<société>`), puis les lignes des écritures visées (`FOR UPDATE`, dans l'ordre des identifiants), comme un enregistrement depuis la page d'une écriture.
+- **Historique** : chaque écriture changée reçoit sa ligne `ANALYTIC_ALLOCATIONS_UPDATE` (parts avant et après), avec le fichier comme origine (`source: { kind: 'import', fileName }`) ; sa page affiche « par l'import du fichier ». L'import lui-même est consigné `ANALYTIC_IMPORT` (exercice, fichier, totaux).
+- **Exercice clôturé** : refusé (409) à l'aperçu comme à l'import ; la base le refuse aussi (déclencheur `entry_line_allocations_guard`). L'exercice, les axes, les étiquettes et les écritures sont cherchés dans la société de la requête seulement : l'exercice d'une autre société répond 404, un axe ou une écriture d'une autre société est introuvable.
+- **Limites** : 2 Mo et 5 000 lignes par fichier (au-delà, découper le fichier), 200 caractères par cellule, limite d'imports de l'utilisateur (`import`, 30 en 10 minutes, aperçus compris).
+
 ## Résultat par étiquette
 
 API `GET /api/reports/analytic?companyId=&axisId=&fiscalYearId=&startDate=&endDate=&view=&crossAxisId=`, `GET /api/reports/analytic/export-excel` (mêmes paramètres) (`lib/analytics/get-analytic-report.service.ts`, calcul pur dans `lib/analytics/report.ts` et `lib/analytics/cross.ts`).
@@ -133,6 +164,9 @@ Une étiquette (un projet) peut avoir son budget pour un exercice, à côté de 
 | Lire les axes et les étiquettes d'une écriture, d'une facture ou d'une note de frais | `entries:read` |
 | Lister les lignes à étiqueter | `entries:read` |
 | Changer les étiquettes d'une écriture, d'une facture ou d'une note de frais, étiqueter des lignes en une fois | `entries:update` |
+
+| Changer les étiquettes d'une écriture, d'une facture ou d'une note de frais | `entries:update` |
+| Importer des étiquettes d'un fichier | `entries:update`, et `ledger:manage` pour créer les étiquettes manquantes |
 | Résultat par étiquette | `reports:read` |
 | Export Excel | `reports:export`, dans la limite d'exports de l'utilisateur |
 

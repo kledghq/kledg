@@ -670,5 +670,6 @@ export function EntryAnalyticsCard({ companyId, entryId }: { companyId: string; 
 function sourceText(source: NonNullable<AnalyticHistoryItem['source']>): string {
   if (source.kind === 'rule') return `, par la règle « ${source.ruleName} »`
   if (source.kind === 'invoice') return `, d’après la facture ${source.number}`
+  if (source.kind === 'import') return `, par l’import du fichier ${source.fileName}`
   return `, d’après la note de frais ${source.number}`
 }

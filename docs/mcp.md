@@ -554,6 +554,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `DELETE /api/analytics/axes/[id]` | ledger:manage | `manage_analytic_axes` (B) |
 | `POST /api/analytics/axes/[id]/tags` | ledger:manage | `create_analytic_tag` (B) |
 | `POST /api/analytics/axes/[id]/keys` | ledger:manage | `manage_analytic_keys` (B) |
+| `POST /api/analytics/import` | entries:update | `set_entry_analytics` (B), `create_analytic_tag` (B) ; Import d'un fichier CSV : l'assistant donne les mêmes étiquettes écriture par écriture. |
 | `PATCH /api/analytics/keys/[id]` | ledger:manage | `manage_analytic_keys` (B) |
 | `DELETE /api/analytics/keys/[id]` | ledger:manage | `manage_analytic_keys` (B) |
 | `PATCH /api/analytics/tags/[id]` | ledger:manage | `manage_analytic_axes` (B) |
