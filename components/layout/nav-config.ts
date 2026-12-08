@@ -146,6 +146,7 @@ export const navGroups: NavGroup[] = [
       { title: "Dépréciations", url: "/provisions/impairments", icon: ChartColumnDecreasing },
       { title: "Subventions d'investissement", url: "/investment-grants", icon: HandCoins },
       { title: "Axes analytiques", url: "/analytique/axes", icon: Tags },
+      { title: "Lignes à étiqueter", url: "/analytique/lignes", icon: ListChecks },
       { title: "Travaux de clôture", url: "/year-end", icon: ClipboardCheck },
       { title: "Méthodes comptables", url: "/accounting-methods", icon: BookCheck },
       { title: "Approbation des comptes", url: "/approval", icon: Signature },

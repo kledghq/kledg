@@ -72,6 +72,13 @@ API `GET|PUT /api/entries/[id]/analytics` (`lib/analytics/set-entry-analytics.se
 - **Brouillon modifié** : quand les lignes d'un brouillon sont réécrites, une nouvelle ligne de même compte, même débit et même crédit qu'une ancienne reprend ses étiquettes (`lib/analytics/carry-allocations.ts`).
 - **Contre-passation** : l'écriture d'extourne reprend les étiquettes de l'écriture d'origine, en sens inverse, si bien que les deux s'annulent aussi par étiquette. Si l'extourne est dans un autre exercice, ses comptes sont pris par numéro dans le plan de cet exercice.
 
+## Lignes à étiqueter
+
+Page **Lignes à étiqueter** (`/[companyId]/analytique/lignes`), API `GET /api/analytics/lines?companyId=&axisId=&fiscalYearId=&startDate=&endDate=&account=&search=&show=&page=` et `POST /api/analytics/lines/tag` (`lib/analytics/lines-to-tag.service.ts`).
+
+- **Liste** : les lignes des comptes de classe 6 et 7 de l'exercice, brouillons et écritures validées, sans l'écriture de clôture (journal CL, que le résultat par étiquette laisse aussi de côté). Par défaut celles qui n'ont aucune étiquette sur l'axe (`show=untagged`), sinon celles qui en ont (`tagged`) ou toutes (`all`). Filtres : période, début du numéro de compte (`6`, `6226`), texte (libellé de la ligne ou de l'écriture, référence, tiers, numéro d'écriture). Les plus récentes d'abord, 50 par page, avec le nombre de lignes et leur total (débit moins crédit) pour les filtres.
+- **Étiqueter** : `POST` donne à des lignes choisies (200 au plus) une étiquette de l'axe à 100 % ou une clé de l'axe (`tagId` ou `keyId`), à la place de leurs étiquettes sur cet axe ; les autres axes restent. Les lignes sont regroupées par écriture et chaque écriture passe par `setEntryAnalytics`, avec ses contrôles et sa ligne au journal d'audit. Une écriture refusée (exercice clôturé, ligne qui n'est pas de classe 6 ou 7, étiquette archivée) ne bloque pas les autres : la réponse la liste avec sa raison (`failed`), ses lignes gardent leurs étiquettes. Une ligne introuvable ou d'une autre société fait refuser toute la demande avec le même message, sans dire laquelle.
+
 ## Résultat par étiquette
 
 API `GET /api/reports/analytic?companyId=&axisId=&fiscalYearId=&startDate=&endDate=`, `GET /api/reports/analytic/export-excel` (mêmes paramètres) (`lib/analytics/get-analytic-report.service.ts`, calcul pur dans `lib/analytics/report.ts`).
@@ -93,15 +100,16 @@ Une étiquette (un projet) peut avoir son budget pour un exercice, à côté de 
 | Créer, renommer, archiver, supprimer un axe, une étiquette ou une clé, y compris une étiquette créée depuis la page d'une écriture | `ledger:manage` |
 | Donner des étiquettes à une règle d'affectation | `ledger:manage` (droit des règles) |
 | Lire les axes et les étiquettes d'une écriture, d'une facture ou d'une note de frais | `entries:read` |
-| Changer les étiquettes d'une écriture, d'une facture ou d'une note de frais | `entries:update` |
+| Lister les lignes à étiqueter | `entries:read` |
+| Changer les étiquettes d'une écriture, d'une facture ou d'une note de frais, étiqueter des lignes en une fois | `entries:update` |
 | Résultat par étiquette | `reports:read` |
 | Export Excel | `reports:export`, dans la limite d'exports de l'utilisateur |
 
 ## MCP
 
-`list_analytic_axes` et `get_entry_analytics` (droit `entries:read`), `get_analytic_report` (droit `reports:read`, `detail` pour les comptes) : montants en euros, parts aussi en pourcentage de la ligne. `export_report` avec `analytic_excel` et `axisId` renvoie le fichier Excel.
+`list_analytic_axes`, `list_lines_to_tag` et `get_entry_analytics` (droit `entries:read`), `get_analytic_report` (droit `reports:read`, `detail` pour les comptes) : montants en euros, parts aussi en pourcentage de la ligne. `export_report` avec `analytic_excel` et `axisId` renvoie le fichier Excel.
 
-Avec l'accès Lecture et brouillons (`kledg:write`), comme les routes : `create_analytic_axis` et `create_analytic_tag` (droit `ledger:manage`), `manage_analytic_axes` (renommer, archiver, rétablir ou supprimer un axe ou une étiquette, droit `ledger:manage`), `manage_analytic_keys` (créer, modifier, archiver, rétablir ou supprimer une clé, droit `ledger:manage`), `set_entry_analytics` (droit `entries:update`, parts en euros ou en pourcentage, ou `keyId`), `set_document_analytics` (étiquettes d'une facture ou d'une note de frais ; sans `analytics`, lecture). `get_trial_balance` et `get_ledger_report` prennent `axisId` et `tagId`. `list_analytic_axes` donne les clés de chaque axe. `create_rule` et `update_rule` (accès complet) prennent `analytics`. Ces outils ne touchent jamais les écritures. Voir [mcp.md](mcp.md).
+Avec l'accès Lecture et brouillons (`kledg:write`), comme les routes : `create_analytic_axis` et `create_analytic_tag` (droit `ledger:manage`), `manage_analytic_axes` (renommer, archiver, rétablir ou supprimer un axe ou une étiquette, droit `ledger:manage`), `manage_analytic_keys` (créer, modifier, archiver, rétablir ou supprimer une clé, droit `ledger:manage`), `set_entry_analytics` (droit `entries:update`, parts en euros ou en pourcentage, ou `keyId`), `tag_lines` (une étiquette ou une clé pour des lignes de plusieurs écritures, droit `entries:update`), `set_document_analytics` (étiquettes d'une facture ou d'une note de frais ; sans `analytics`, lecture). `get_trial_balance` et `get_ledger_report` prennent `axisId` et `tagId`. `list_analytic_axes` donne les clés de chaque axe. `create_rule` et `update_rule` (accès complet) prennent `analytics`. Ces outils ne touchent jamais les écritures. Voir [mcp.md](mcp.md).
 
 ## Hors de cette version
 

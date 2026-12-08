@@ -137,6 +137,7 @@ const DRAFT_TOOLS = [
   'manage_analytic_keys',
   'set_document_analytics',
   'set_entry_analytics',
+  'tag_lines',
   'update_budget_line',
   'classify_subscription',
   'add_subscription_to_budget',
