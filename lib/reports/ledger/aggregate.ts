@@ -132,19 +132,45 @@ export interface LedgerTotalsCents {
   creditCents: number
 }
 
-/** Only the share of the lines a tag of an axis received (#197): lines without that tag are left out. */
+/**
+ * Only the share of the lines a tag of an axis received (#197): lines
+ * without that tag are left out. With `tagId` UNTAGGED, what no tag of the
+ * axis received: the "Sans étiquette" row of the analytic report.
+ */
 export interface AnalyticTagFilter {
   axisId: string
   tagId: string
 }
 
+/** `tagId` of the filter on what no tag of the axis received (not a tag id: those are cuids). */
+export const UNTAGGED = 'none'
+
 /**
  * The amounts of a line, or of its share for a tag: the share is signed like
  * the line (debit minus credit), so its positive part is a debit and its
  * negative part a credit. Without a filter, the line as it is.
+ *
+ * Untagged on an axis: the class 6 and 7 lines (the only ones the analytic
+ * report splits) minus what the tags of the axis received, when something
+ * is left, closing entries excluded like the report (`j` is the journal of
+ * the entry, joined before). A line is split whole or not at all, so this
+ * is the lines of the axis's "Sans étiquette" row, at their full amount.
  */
 export function lineAmountsSql(companyId: string, tag?: AnalyticTagFilter) {
   if (!tag) return { join: Prisma.empty, debit: Prisma.sql`l."debit"`, credit: Prisma.sql`l."credit"` }
+  if (tag.tagId === UNTAGGED) {
+    const rest = Prisma.sql`(l."debit" - l."credit" - al."allocated")`
+    return {
+      join: Prisma.sql`JOIN "accounts" al_acc ON al_acc."id" = l."accountId" AND (al_acc."code" LIKE '6%' OR al_acc."code" LIKE '7%') AND j."code" <> ${CLOSING_JOURNAL.code}
+        JOIN LATERAL (
+          SELECT COALESCE(SUM(x."amount"), 0) AS "allocated"
+          FROM "entry_line_allocations" x
+          WHERE x."entryLineId" = l."id" AND x."companyId" = ${companyId} AND x."axisId" = ${tag.axisId}
+        ) al ON (l."debit" - l."credit") <> al."allocated"`,
+      debit: Prisma.sql`GREATEST(${rest}, 0)`,
+      credit: Prisma.sql`GREATEST(-${rest}, 0)`,
+    }
+  }
   return {
     join: Prisma.sql`JOIN "entry_line_allocations" al ON al."entryLineId" = l."id" AND al."companyId" = ${companyId} AND al."axisId" = ${tag.axisId} AND al."tagId" = ${tag.tagId}`,
     debit: Prisma.sql`GREATEST(al."amount", 0)`,

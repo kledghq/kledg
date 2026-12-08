@@ -61,6 +61,7 @@ export const LedgerPeriodQuerySchema = z.object({
 /**
  * ?fiscalYearId= | &startDate=&endDate=, and &axisId=&tagId= for the share of
  * the lines an analytic tag received (#197): trial balance, general ledger.
+ * tagId=none: what no tag of the axis received (its "Sans étiquette" row).
  */
 export const LedgerReportQuerySchema = LedgerPeriodQuerySchema.extend({
   axisId: z.string().min(1).max(64).optional(),
