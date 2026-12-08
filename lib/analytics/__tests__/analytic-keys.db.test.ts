@@ -126,6 +126,10 @@ describe.skipIf(!available)('allocation keys and rule analytics (PostgreSQL)', (
       expect(listed.id).toBe(axis.id)
       expect(listed.keys.map((k) => [k.name, k.archived, k.ruleCount])).toEqual([['Loyers', true, 0]])
       expect(await prisma.auditLog.count({ where: { companyId: books.companyId, action: { startsWith: 'ANALYTIC_KEY_' } } })).toBe(2)
+      // The change is logged with the key as it was: rules apply it as it is when they run
+      const update = await prisma.auditLog.findFirstOrThrow({ where: { companyId: books.companyId, action: 'ANALYTIC_KEY_UPDATE' } })
+      expect(update.metadata).toMatchObject({ name: 'Loyers', archived: true, before: { name: key.name, archived: false } })
+      expect((update.metadata as { before: { shares: unknown[] } }).before.shares).toHaveLength(2)
     })
 
     it('refuses a split that is not 100 %, a tag twice, a tag of another axis or an archived tag', async () => {

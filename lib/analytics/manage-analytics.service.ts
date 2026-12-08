@@ -17,7 +17,7 @@ import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
-import { writeAuditLog } from '@/lib/audit'
+import { writeAuditLogInTx } from '@/lib/audit/in-transaction'
 import { ANALYTIC_NAME_MAX, AXIS_NOT_FOUND, MAX_ANALYTIC_AXES, MAX_TAGS_PER_AXIS, TAG_NOT_FOUND } from './allocations'
 
 export { AXIS_NOT_FOUND, TAG_NOT_FOUND } from './allocations'
@@ -193,13 +193,14 @@ export async function createAnalyticAxis(companyId: string, input: CreateAxisInp
     const existing = await tx.analyticAxis.findMany({ where: { companyId }, select: { name: true } })
     if (existing.length >= MAX_ANALYTIC_AXES) throw new ConflictError(`${MAX_ANALYTIC_AXES} axes analytiques au maximum : archivez ou supprimez un axe inutilisé.`)
     if (existing.some((a) => sameName(a.name, input.name))) throw new ConflictError(`L'axe « ${input.name} » existe déjà.`)
-    return tx.analyticAxis.create({
+    const created = await tx.analyticAxis.create({
       // The axis relation (axisId, companyId) gives each tag its company
       data:{ companyId, name: input.name, tags: { create: tags.map((tag) => ({ name: tag })) } },
       select: { id: true },
     })
+    await writeAuditLogInTx(tx, 'info', `Analytic axis created: ${input.name}`, { action: 'ANALYTIC_AXIS_CREATE', companyId, metadata: { axisId: created.id, tags: tags.length } })
+    return created
   })
-  await writeAuditLog('info', `Analytic axis created: ${input.name}`, { action: 'ANALYTIC_AXIS_CREATE', companyId, metadata: { axisId: axis.id, tags: tags.length } })
   return (await listAnalyticAxes(companyId)).find((a) => a.id === axis.id)!
 }
 
@@ -207,7 +208,7 @@ export async function createAnalyticAxis(companyId: string, input: CreateAxisInp
 export async function updateAnalyticAxis(companyId: string, axisId: string, input: UpdateAnalyticInput): Promise<AnalyticAxisView> {
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:analytic-axes:${companyId}`}))`
-    const axis = await tx.analyticAxis.findFirst({ where: { id: axisId, companyId }, select: { id: true } })
+    const axis = await tx.analyticAxis.findFirst({ where: { id: axisId, companyId }, select: { name: true, archivedAt: true } })
     if (!axis) throw new NotFoundError(AXIS_NOT_FOUND)
     if (input.name !== undefined) {
       const others = await tx.analyticAxis.findMany({ where: { companyId, id: { not: axisId } }, select: { name: true } })
@@ -220,8 +221,12 @@ export async function updateAnalyticAxis(companyId: string, axisId: string, inpu
         ...(input.archived !== undefined && { archivedAt: input.archived ? new Date() : null }),
       },
     })
+    await writeAuditLogInTx(tx, 'info', 'Analytic axis updated', {
+      action: 'ANALYTIC_AXIS_UPDATE',
+      companyId,
+      metadata: { axisId, ...input, before: { name: axis.name, archived: axis.archivedAt !== null } },
+    })
   })
-  await writeAuditLog('info', 'Analytic axis updated', { action: 'ANALYTIC_AXIS_UPDATE', companyId, metadata: { axisId, ...input } })
   return (await listAnalyticAxes(companyId)).find((a) => a.id === axisId)!
 }
 
@@ -237,8 +242,8 @@ export async function deleteAnalyticAxis(companyId: string, axisId: string): Pro
     await assertNoRuleUses(tx, companyId, { axisId }, `L'axe « ${axis.name} »`)
     // Its keys go with it
     await tx.analyticAxis.delete({ where: { id: axisId } })
+    await writeAuditLogInTx(tx, 'info', `Analytic axis deleted: ${axis.name}`, { action: 'ANALYTIC_AXIS_DELETE', companyId, metadata: { axisId, name: axis.name } })
   })
-  await writeAuditLog('info', `Analytic axis deleted: ${axis.name}`, { action: 'ANALYTIC_AXIS_DELETE', companyId, metadata: { axisId } })
 }
 
 /** Adds a tag to an axis that is not archived. */
@@ -250,9 +255,10 @@ export async function createAnalyticTag(companyId: string, axisId: string, input
     if (axis.archivedAt) throw new ConflictError(`L'axe « ${axis.name} » est archivé : rétablissez-le pour y ajouter une étiquette.`)
     if (axis.tags.length >= MAX_TAGS_PER_AXIS) throw new ConflictError(`${MAX_TAGS_PER_AXIS} étiquettes au maximum par axe.`)
     if (axis.tags.some((t) => sameName(t.name, input.name))) throw new ConflictError(`L'étiquette « ${input.name} » existe déjà sur l'axe « ${axis.name} ».`)
-    return tx.analyticTag.create({ data: { companyId, axisId, name: input.name }, select: { id: true, axisId: true, name: true } })
+    const created = await tx.analyticTag.create({ data: { companyId, axisId, name: input.name }, select: { id: true, axisId: true, name: true } })
+    await writeAuditLogInTx(tx, 'info', `Analytic tag created: ${input.name}`, { action: 'ANALYTIC_TAG_CREATE', companyId, metadata: { axisId, tagId: created.id } })
+    return created
   })
-  await writeAuditLog('info', `Analytic tag created: ${input.name}`, { action: 'ANALYTIC_TAG_CREATE', companyId, metadata: { axisId, tagId: tag.id } })
   return { ...tag, archived: false, lineCount: 0 }
 }
 
@@ -260,7 +266,7 @@ export async function createAnalyticTag(companyId: string, axisId: string, input
 export async function updateAnalyticTag(companyId: string, tagId: string, input: UpdateAnalyticInput): Promise<AnalyticTagView> {
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:analytic-axes:${companyId}`}))`
-    const tag = await tx.analyticTag.findFirst({ where: { id: tagId, companyId }, select: { axisId: true, axis: { select: { name: true } } } })
+    const tag = await tx.analyticTag.findFirst({ where: { id: tagId, companyId }, select: { axisId: true, name: true, archivedAt: true, axis: { select: { name: true } } } })
     if (!tag) throw new NotFoundError(TAG_NOT_FOUND)
     if (input.name !== undefined) {
       const others = await tx.analyticTag.findMany({ where: { axisId: tag.axisId, id: { not: tagId } }, select: { name: true } })
@@ -273,8 +279,12 @@ export async function updateAnalyticTag(companyId: string, tagId: string, input:
         ...(input.archived !== undefined && { archivedAt: input.archived ? new Date() : null }),
       },
     })
+    await writeAuditLogInTx(tx, 'info', 'Analytic tag updated', {
+      action: 'ANALYTIC_TAG_UPDATE',
+      companyId,
+      metadata: { tagId, ...input, before: { name: tag.name, archived: tag.archivedAt !== null } },
+    })
   })
-  await writeAuditLog('info', 'Analytic tag updated', { action: 'ANALYTIC_TAG_UPDATE', companyId, metadata: { tagId, ...input } })
   const tag = await findTag(companyId, tagId)
   const lineCount = await prisma.entryLineAllocation.count({ where: { companyId, tagId } })
   return { id: tag.id, axisId: tag.axisId, name: tag.name, archived: tag.archivedAt !== null, lineCount }
@@ -295,6 +305,6 @@ export async function deleteAnalyticTag(companyId: string, tagId: string): Promi
     }
     await assertNoRuleUses(tx, companyId, { tagId }, `L'étiquette « ${tag.name} »`)
     await tx.analyticTag.delete({ where: { id: tagId } })
+    await writeAuditLogInTx(tx, 'info', `Analytic tag deleted: ${tag.name}`, { action: 'ANALYTIC_TAG_DELETE', companyId, metadata: { tagId, axisId: tag.axisId, name: tag.name } })
   })
-  await writeAuditLog('info', `Analytic tag deleted: ${tag.name}`, { action: 'ANALYTIC_TAG_DELETE', companyId, metadata: { tagId, axisId: tag.axisId } })
 }

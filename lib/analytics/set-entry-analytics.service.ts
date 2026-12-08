@@ -35,6 +35,8 @@ type Db = Prisma.TransactionClient
 export { ANALYTIC_CHANGE_ACTION } from './allocations'
 const ENTRY_NOT_FOUND = 'Écriture introuvable'
 const MAX_HISTORY = 20
+/** Shares (or keys) of one request, all lines and axes together. */
+export const MAX_SHARES_PER_REQUEST = 5_000
 
 const ShareSchema = z.object({
   tagId: z.string({ error: "L'étiquette est requise" }).min(1, "L'étiquette est requise").max(64),
@@ -71,7 +73,12 @@ export const SetEntryAnalyticsBodySchema = z.object({
       { error: 'Lignes invalides' },
     )
     .min(1, 'Indiquez au moins une ligne')
-    .max(500),
+    .max(500)
+    // The per line bounds allow 200,000 shares; no entry needs that many, and
+    // each one costs a lookup inside the entry's lock
+    .refine((lines) => lines.reduce((n, l) => n + l.axes.reduce((m, a) => m + (a.shares?.length ?? 1), 0), 0) <= MAX_SHARES_PER_REQUEST, {
+      error: `${MAX_SHARES_PER_REQUEST} parts au maximum par enregistrement`,
+    }),
 })
 export type SetEntryAnalyticsInput = z.infer<typeof SetEntryAnalyticsBodySchema>
 
@@ -229,7 +236,7 @@ export async function setEntryAnalytics(companyId: string, entryId: string, inpu
         if (lineIds.has(line.lineId)) throw new ValidationError('Une ligne apparaît deux fois.')
         lineIds.add(line.lineId)
       }
-      const tagIds = [...new Set(input.lines.flatMap((l) => l.axes.flatMap((a) => (a.shares ?? []).map((s) => s.tagId))))]
+      const tagIds = new Set(input.lines.flatMap((l) => l.axes.flatMap((a) => (a.shares ?? []).map((s) => s.tagId))))
       const axisIds = [...new Set(input.lines.flatMap((l) => l.axes.map((a) => a.axisId)))]
       const keyIds = [...new Set(input.lines.flatMap((l) => l.axes.flatMap((a) => (a.keyId ? [a.keyId] : []))))]
       const keys = keyIds.length
@@ -239,9 +246,9 @@ export async function setEntryAnalytics(companyId: string, entryId: string, inpu
           })
         : []
       const keyById = new Map(keys.map((k) => [k.id, k]))
-      for (const key of keys) for (const share of key.shares) if (!tagIds.includes(share.tagId)) tagIds.push(share.tagId)
+      for (const key of keys) for (const share of key.shares) tagIds.add(share.tagId)
       const [tags, axes] = await Promise.all([
-        tx.analyticTag.findMany({ where: { id: { in: tagIds }, companyId }, select: { id: true, axisId: true, name: true, archivedAt: true } }),
+        tx.analyticTag.findMany({ where: { id: { in: [...tagIds] }, companyId }, select: { id: true, axisId: true, name: true, archivedAt: true } }),
         tx.analyticAxis.findMany({ where: { id: { in: axisIds }, companyId }, select: { id: true, name: true, archivedAt: true } }),
       ])
       const tagById = new Map(tags.map((t) => [t.id, t]))

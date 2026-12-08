@@ -16,7 +16,7 @@
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError } from '@/lib/accounting/errors'
-import { writeAuditLog } from '@/lib/audit'
+import { writeAuditLogInTx } from '@/lib/audit/in-transaction'
 import { RULE_ANALYTICS_INCLUDE, RuleAnalyticSchema, checkAnalyticTargets, type RuleAnalyticInput } from './rule-analytics'
 
 export type AnalyticDocumentKind = 'invoice' | 'expense_report'
@@ -105,6 +105,11 @@ export async function setDocumentAnalytics(kind: AnalyticDocumentKind, companyId
     if (locked.length === 0) throw new NotFoundError(WHAT[kind].notFound)
     if (locked[0].entryId) throw new ConflictError(WHAT[kind].posted)
     const rows = await checkAnalyticTargets(tx, companyId, analytics, WHAT[kind].label)
+    const select = { axisId: true, tagId: true, keyId: true }
+    const before =
+      kind === 'invoice'
+        ? await tx.invoiceAnalytic.findMany({ where: { invoiceId: id, companyId }, select })
+        : await tx.expenseReportAnalytic.findMany({ where: { reportId: id, companyId }, select })
     if (kind === 'invoice') {
       await tx.invoiceAnalytic.deleteMany({ where: { invoiceId: id, companyId } })
       if (rows.length > 0) await tx.invoiceAnalytic.createMany({ data: rows.map((r) => ({ companyId, invoiceId: id, ...r })) })
@@ -112,7 +117,7 @@ export async function setDocumentAnalytics(kind: AnalyticDocumentKind, companyId
       await tx.expenseReportAnalytic.deleteMany({ where: { reportId: id, companyId } })
       if (rows.length > 0) await tx.expenseReportAnalytic.createMany({ data: rows.map((r) => ({ companyId, reportId: id, ...r })) })
     }
+    await writeAuditLogInTx(tx, 'info', `Analytic tags of ${kind} ${id} set`, { action: 'ANALYTIC_DOCUMENT_UPDATE', companyId, metadata: { kind, id, before, analytics } })
   })
-  await writeAuditLog('info', `Analytic tags of ${kind} ${id} set`, { action: 'ANALYTIC_DOCUMENT_UPDATE', companyId, metadata: { kind, id, analytics } })
   return getDocumentAnalytics(kind, companyId, id)
 }
