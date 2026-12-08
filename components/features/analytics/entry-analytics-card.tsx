@@ -8,24 +8,36 @@ import { Plus, Tags, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Amount, formatDisplayDate } from '@/components/shared'
 import { AccessNotice, useCompanyAccess } from '@/components/features/companies/company-access'
 import { responseError } from '@/hooks/use-cursor-list'
-import { basisPointsOf, shareToPercent } from '@/lib/analytics/allocations'
+import { basisPointsOf, sharesInCents, shareToPercent } from '@/lib/analytics/allocations'
 import type { AnalyticHistoryItem, EntryAnalytics, EntryAnalyticsLine } from '@/lib/analytics/set-entry-analytics.service'
-import type { AnalyticAxisView } from '@/lib/analytics/manage-analytics.service'
+import type { AnalyticAxisView, AnalyticTagView } from '@/lib/analytics/manage-analytics.service'
+import { formatAmountInput, formatCentsFr, parseAmount } from '@/lib/utils/money'
+
+/** Shares of a line on an axis, typed in percent or in euros (all shares of an axis in the same unit). */
+type ShareMode = 'percent' | 'amount'
 
 interface ShareDraft {
   tagId: string
-  /** Percent as typed ("33,33"). */
-  percent: string
+  /** Percent ("33,33") or euros ("1 250,00") as typed, depending on the mode. */
+  value: string
 }
 
-type Drafts = Record<string, Record<string, ShareDraft[]>>
+interface AxisDraft {
+  mode: ShareMode
+  shares: ShareDraft[]
+}
+
+type Drafts = Record<string, Record<string, AxisDraft>>
+
+/** The value of the tag select that opens the new tag field. */
+const NEW_TAG = '__new__'
 
 const formatPercent = (value: number) => value.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
 const parsePercent = (value: string) => {
@@ -33,119 +45,312 @@ const parsePercent = (value: string) => {
   if (!/^\d+(\.\d+)?$/.test(normalized)) return null
   return Number(normalized)
 }
+/** Positive cents typed in euros, or null. */
+const parseEuros = (value: string) => {
+  const parsed = parseAmount(value)
+  return parsed.ok && parsed.cents !== null && parsed.cents > 0 ? parsed.cents : null
+}
 
-function sharesOf(line: EntryAnalyticsLine, axisId: string): ShareDraft[] {
-  return line.allocations
-    .filter((a) => a.axisId === axisId)
-    .map((a) => ({ tagId: a.tagId, percent: formatPercent(shareToPercent(a.amountCents, line.amountCents)) }))
+const savedShares = (line: EntryAnalyticsLine, axisId: string) => line.allocations.filter((a) => a.axisId === axisId)
+
+/**
+ * The saved shares as a draft: in percent when two decimals of percent give
+ * back the saved cents, in euros otherwise (shares saved as amounts, such as
+ * 1 000,00 € of a 3 000,00 € line, are 33,33 % only roughly).
+ */
+function axisDraftOf(line: EntryAnalyticsLine, axisId: string): AxisDraft {
+  const saved = savedShares(line, axisId)
+  const percents = saved.map((a) => ({ tagId: a.tagId, value: formatPercent(shareToPercent(a.amountCents, line.amountCents)) }))
+  const result = draftCents(line, { mode: 'percent', shares: percents })
+  if ('cents' in result && result.cents.every((c, i) => c === saved[i].amountCents)) return { mode: 'percent', shares: percents }
+  return { mode: 'amount', shares: saved.map((a) => ({ tagId: a.tagId, value: formatAmountInput(Math.abs(a.amountCents)) })) }
 }
 
 function draftsOf(data: EntryAnalytics): Drafts {
   const drafts: Drafts = {}
   for (const line of data.lines.filter((l) => l.eligible)) {
     drafts[line.id] = {}
-    for (const axis of data.axes) drafts[line.id][axis.id] = sharesOf(line, axis.id)
+    for (const axis of data.axes) drafts[line.id][axis.id] = axisDraftOf(line, axis.id)
   }
   return drafts
 }
 
-/** What is wrong with the shares of a line on an axis, or null. */
-function sharesError(shares: ShareDraft[]): string | null {
-  if (shares.length === 0) return null
-  if (shares.some((s) => !s.tagId)) return 'Choisissez une étiquette pour chaque part.'
-  if (new Set(shares.map((s) => s.tagId)).size !== shares.length) return 'Une étiquette apparaît deux fois.'
-  let total = 0
-  for (const share of shares) {
-    const percent = parsePercent(share.percent)
-    const bp = percent === null ? null : basisPointsOf(percent)
-    if (bp === null || bp <= 0) return 'Chaque part est un pourcentage positif, avec deux décimales au plus.'
-    total += bp
+/** The signed cents of each share of a draft, or what is wrong with it. */
+function draftCents(line: EntryAnalyticsLine, draft: AxisDraft): { cents: number[] } | { error: string } {
+  const { mode, shares } = draft
+  if (shares.length === 0) return { cents: [] }
+  if (shares.some((s) => !s.tagId)) return { error: 'Choisissez une étiquette pour chaque part.' }
+  if (new Set(shares.map((s) => s.tagId)).size !== shares.length) return { error: 'Une étiquette apparaît deux fois.' }
+  if (mode === 'percent') {
+    const percents = shares.map((s) => parsePercent(s.value))
+    const basisPoints = percents.map((p) => (p === null ? null : basisPointsOf(p)))
+    if (basisPoints.some((bp) => bp === null || bp <= 0)) return { error: 'Chaque part est un pourcentage positif, avec deux décimales au plus.' }
+    const total = basisPoints.reduce<number>((a, b) => a + b!, 0)
+    if (total !== 10_000) return { error: `Les parts font ${formatPercent(total / 100)} %, et non 100 %.` }
+    const result = sharesInCents(line.amountCents, shares.map((s, i) => ({ tagId: s.tagId, percent: percents[i]! })))
+    return 'cents' in result ? result : { error: sentence(result.error) }
   }
-  return total === 10_000 ? null : `Les parts font ${formatPercent(total / 100)} %, et non 100 %.`
+  const amounts = shares.map((s) => parseEuros(s.value))
+  if (amounts.some((c) => c === null)) return { error: 'Chaque part est un montant positif, avec deux décimales au plus.' }
+  const lineCents = Math.abs(line.amountCents)
+  const total = amounts.reduce<number>((a, b) => a + b!, 0)
+  if (total !== lineCents) {
+    const gap = lineCents - total
+    const rest = gap > 0 ? `reste ${formatCentsFr(gap)} à répartir` : `${formatCentsFr(-gap)} de trop`
+    return { error: `Les parts font ${formatCentsFr(total)}, et non ${formatCentsFr(lineCents)} (${rest}).` }
+  }
+  const result = sharesInCents(line.amountCents, shares.map((s, i) => ({ tagId: s.tagId, amountCents: amounts[i]! })))
+  return 'cents' in result ? result : { error: sentence(result.error) }
 }
 
-const sameShares = (a: ShareDraft[], b: ShareDraft[]) =>
-  a.length === b.length && a.every((s, i) => s.tagId === b[i].tagId && parsePercent(s.percent) === parsePercent(b[i].percent))
+const sentence = (message: string) => `${message.charAt(0).toUpperCase()}${message.slice(1)}.`
+
+/** The draft differs from the saved shares (same tags and cents in another unit is no change). */
+function draftChanged(line: EntryAnalyticsLine, axisId: string, draft: AxisDraft): boolean {
+  const result = draftCents(line, draft)
+  if (!('cents' in result)) return true
+  const saved = savedShares(line, axisId)
+  return saved.length !== draft.shares.length || saved.some((a, i) => a.tagId !== draft.shares[i].tagId || a.amountCents !== result.cents[i])
+}
+
+/** The same shares in the other unit, as far as they can be read. */
+function convertDraft(line: EntryAnalyticsLine, draft: AxisDraft, mode: ShareMode): AxisDraft {
+  if (draft.mode === mode) return draft
+  const lineCents = Math.abs(line.amountCents)
+  const result = draftCents(line, draft)
+  const shares = draft.shares.map((share, i) => {
+    if (mode === 'amount') {
+      const percent = parsePercent(share.value)
+      const cents = 'cents' in result ? Math.abs(result.cents[i]) : percent === null ? null : Math.round((lineCents * percent) / 100)
+      return { ...share, value: cents === null ? '' : formatAmountInput(cents) }
+    }
+    const cents = parseEuros(share.value)
+    return { ...share, value: cents === null ? '' : formatPercent(shareToPercent(cents, lineCents)) }
+  })
+  return { mode, shares }
+}
+
+/** What is left to give after the other shares: the default of a new share. */
+function restValue(line: EntryAnalyticsLine, draft: AxisDraft): string {
+  if (draft.mode === 'percent') {
+    const total = draft.shares.reduce((sum, s) => sum + (basisPointsOf(parsePercent(s.value) ?? NaN) ?? 0), 0)
+    return total < 10_000 ? formatPercent((10_000 - total) / 100) : ''
+  }
+  const lineCents = Math.abs(line.amountCents)
+  const total = draft.shares.reduce((sum, s) => sum + (parseEuros(s.value) ?? 0), 0)
+  return total < lineCents ? formatAmountInput(lineCents - total) : ''
+}
+
+const fullValue = (line: EntryAnalyticsLine, mode: ShareMode) => (mode === 'percent' ? '100' : formatAmountInput(Math.abs(line.amountCents)))
 
 function tagLabel(line: EntryAnalyticsLine, axisId: string): React.ReactNode {
-  const shares = line.allocations.filter((a) => a.axisId === axisId)
+  const shares = savedShares(line, axisId)
   if (shares.length === 0) return <span className="text-muted-foreground">Sans étiquette</span>
   if (shares.length === 1) return shares[0].tagName
-  return shares.map((s) => `${s.tagName} ${formatPercent(shareToPercent(s.amountCents, line.amountCents))} %`).join(', ')
+  return shares.map((s) => `${s.tagName} ${formatPercent(shareToPercent(s.amountCents, line.amountCents))} %`).join(', ')
+}
+
+/** A field to name a new tag of the axis, in place of a share's tag select. */
+function NewTagField({
+  axis,
+  label,
+  onCreated,
+  onCancel,
+}: {
+  axis: AnalyticAxisView
+  label: string
+  onCreated: (tag: AnalyticTagView) => void
+  onCancel: () => void
+}) {
+  const [name, setName] = React.useState('')
+  const [creating, setCreating] = React.useState(false)
+
+  const create = async () => {
+    if (!name.trim()) return
+    setCreating(true)
+    try {
+      const response = await fetch(`/api/analytics/axes/${axis.id}/tags`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim() }),
+      })
+      if (!response.ok) {
+        toast.error(await responseError(response, "L'étiquette n'a pas été créée. Réessayez dans un instant."))
+        return
+      }
+      const tag = (await response.json()) as AnalyticTagView
+      toast.success(`Étiquette « ${tag.name} » créée`)
+      onCreated(tag)
+    } catch {
+      toast.error("Le serveur n'a pas répondu. Vérifiez votre connexion puis réessayez.")
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-1">
+      <Input
+        autoFocus
+        className="h-8 min-w-0 flex-1"
+        value={name}
+        maxLength={80}
+        placeholder={`Nouvelle étiquette ${axis.name}`}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            void create()
+          } else if (e.key === 'Escape') {
+            e.stopPropagation()
+            onCancel()
+          }
+        }}
+        aria-label={label}
+      />
+      <Button type="button" size="sm" onClick={() => void create()} loading={creating} disabled={!name.trim()}>
+        Créer
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+        Annuler
+      </Button>
+    </div>
+  )
 }
 
 function AxisShares({
   axis,
   line,
-  shares,
+  draft,
   usedTagIds,
+  canCreateTag,
   onChange,
+  onTagCreated,
 }: {
   axis: AnalyticAxisView
   line: EntryAnalyticsLine
-  shares: ShareDraft[]
+  draft: AxisDraft
   usedTagIds: Set<string>
-  onChange: (shares: ShareDraft[]) => void
+  canCreateTag: boolean
+  onChange: (draft: AxisDraft) => void
+  onTagCreated: (tag: AnalyticTagView) => void
 }) {
   // Archived tags stay selectable only on the lines that already have them
   const tags = axis.tags.filter((t) => !t.archived || usedTagIds.has(t.id))
   const keys = axis.keys.filter((k) => !k.archived)
-  const error = sharesError(shares)
+  // An archived axis takes no new tag (refused by the API)
+  const creatable = canCreateTag && !axis.archived
+  const [naming, setNaming] = React.useState<number | null>(null)
+  // Back to the previous unit without an edit in between: the values as typed, not rounded twice
+  const lastSwitch = React.useRef<{ from: AxisDraft; to: AxisDraft } | null>(null)
+  const switchMode = (m: ShareMode) => {
+    if (m === draft.mode) return
+    const last = lastSwitch.current
+    const next = last && last.to === draft && last.from.mode === m ? last.from : convertDraft(line, draft, m)
+    lastSwitch.current = { from: draft, to: next }
+    onChange(next)
+  }
+  const { mode, shares } = draft
+  const result = draftCents(line, draft)
+  const error = 'error' in result ? result.error : null
   const lineLabel = `${line.accountCode}${line.description ? `, ${line.description}` : ''}`
-  const set = (index: number, patch: Partial<ShareDraft>) => onChange(shares.map((s, i) => (i === index ? { ...s, ...patch } : s)))
+  const setShares = (next: ShareDraft[]) => onChange({ mode, shares: next })
+  const set = (index: number, patch: Partial<ShareDraft>) => setShares(shares.map((s, i) => (i === index ? { ...s, ...patch } : s)))
+  const pickTag = (index: number, tagId: string) => set(index, { tagId, ...(shares.length === 1 ? { value: fullValue(line, mode) } : {}) })
 
   return (
     <fieldset className="space-y-2">
-      <legend className="text-muted-foreground flex w-full items-center justify-between gap-2 text-xs font-medium">
+      <legend className="text-muted-foreground flex w-full flex-wrap items-center justify-between gap-2 text-xs font-medium">
         <span>{axis.name}</span>
-        {keys.length > 0 ? (
-          // A key fills the shares in percent; they can still be adjusted before saving
-          <Select
-            value=""
-            onValueChange={(keyId) => {
-              const key = keys.find((k) => k.id === keyId)
-              if (key) onChange(key.shares.map((sh) => ({ tagId: sh.tagId, percent: formatPercent(sh.percent) })))
-            }}
-          >
-            <SelectTrigger size="sm" className="w-48" aria-label={`Appliquer une clé de répartition, ${axis.name}, ${lineLabel}`}>
-              <SelectValue placeholder="Appliquer une clé" />
-            </SelectTrigger>
-            <SelectContent>
-              {keys.map((key) => (
-                <SelectItem key={key.id} value={key.id}>
-                  {key.name}
-                </SelectItem>
+        <span className="flex items-center gap-2">
+          {shares.length > 0 ? (
+            <span className="inline-flex rounded-md border p-0.5" role="group" aria-label={`Unité des parts, ${axis.name}, ${lineLabel}`}>
+              {(['percent', 'amount'] as const).map((m) => (
+                <Button
+                  key={m}
+                  type="button"
+                  size="xs"
+                  variant={mode === m ? 'secondary' : 'ghost'}
+                  aria-pressed={mode === m}
+                  title={m === 'percent' ? 'Parts en pourcentages' : 'Parts en euros'}
+                  onClick={() => switchMode(m)}
+                >
+                  {m === 'percent' ? '%' : '€'}
+                </Button>
               ))}
-            </SelectContent>
-          </Select>
-        ) : null}
+            </span>
+          ) : null}
+          {keys.length > 0 ? (
+            // A key fills the shares in percent; they can still be adjusted before saving
+            <Select
+              value=""
+              onValueChange={(keyId) => {
+                const key = keys.find((k) => k.id === keyId)
+                if (key) onChange({ mode: 'percent', shares: key.shares.map((sh) => ({ tagId: sh.tagId, value: formatPercent(sh.percent) })) })
+              }}
+            >
+              <SelectTrigger size="sm" className="w-48" aria-label={`Appliquer une clé de répartition, ${axis.name}, ${lineLabel}`}>
+                <SelectValue placeholder="Appliquer une clé" />
+              </SelectTrigger>
+              <SelectContent>
+                {keys.map((key) => (
+                  <SelectItem key={key.id} value={key.id}>
+                    {key.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
+        </span>
       </legend>
       {shares.length === 0 ? <p className="text-muted-foreground text-sm">Sans étiquette</p> : null}
       {shares.map((share, index) => (
         <div key={index} className="flex items-center gap-2">
-          <Select value={share.tagId} onValueChange={(tagId) => set(index, { tagId, ...(shares.length === 1 ? { percent: '100' } : {}) })}>
-            <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label={`Étiquette ${axis.name}, ${lineLabel}, part ${index + 1}`}>
-              <SelectValue placeholder="Choisir une étiquette" />
-            </SelectTrigger>
-            <SelectContent>
-              {tags.map((tag) => (
-                <SelectItem key={tag.id} value={tag.id}>
-                  {tag.name}
-                  {tag.archived ? ' (archivée)' : ''}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <div className="flex w-24 shrink-0 items-center gap-1">
+          {naming === index ? (
+            <NewTagField
+              axis={axis}
+              label={`Nom de la nouvelle étiquette, ${axis.name}, ${lineLabel}, part ${index + 1}`}
+              onCancel={() => setNaming(null)}
+              onCreated={(tag) => {
+                onTagCreated(tag)
+                setNaming(null)
+                pickTag(index, tag.id)
+              }}
+            />
+          ) : (
+            <Select value={share.tagId} onValueChange={(tagId) => (tagId === NEW_TAG ? setNaming(index) : pickTag(index, tagId))}>
+              <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label={`Étiquette ${axis.name}, ${lineLabel}, part ${index + 1}`}>
+                <SelectValue placeholder="Choisir une étiquette" />
+              </SelectTrigger>
+              <SelectContent>
+                {tags.map((tag) => (
+                  <SelectItem key={tag.id} value={tag.id}>
+                    {tag.name}
+                    {tag.archived ? ' (archivée)' : ''}
+                  </SelectItem>
+                ))}
+                {creatable ? (
+                  <>
+                    {tags.length > 0 ? <SelectSeparator /> : null}
+                    <SelectItem value={NEW_TAG}>
+                      <Plus aria-hidden />
+                      Nouvelle étiquette...
+                    </SelectItem>
+                  </>
+                ) : null}
+              </SelectContent>
+            </Select>
+          )}
+          <div className={`flex shrink-0 items-center gap-1 ${mode === 'percent' ? 'w-24' : 'w-36'}`}>
             <Input
               inputMode="decimal"
               className="h-8 text-right"
-              value={share.percent}
-              onChange={(e) => set(index, { percent: e.target.value })}
-              aria-label={`Pourcentage, ${axis.name}, ${lineLabel}, part ${index + 1}`}
+              value={share.value}
+              onChange={(e) => set(index, { value: e.target.value })}
+              aria-label={`${mode === 'percent' ? 'Pourcentage' : 'Montant'}, ${axis.name}, ${lineLabel}, part ${index + 1}`}
             />
             <span className="text-muted-foreground text-sm" aria-hidden>
-              %
+              {mode === 'percent' ? '%' : '€'}
             </span>
           </div>
           <Button
@@ -155,7 +360,10 @@ function AxisShares({
             className="hover:text-destructive"
             aria-label={`Retirer la part ${index + 1}`}
             title="Retirer"
-            onClick={() => onChange(shares.filter((_, i) => i !== index))}
+            onClick={() => {
+              setNaming(null)
+              setShares(shares.filter((_, i) => i !== index))
+            }}
           >
             <Trash2 aria-hidden />
           </Button>
@@ -165,8 +373,10 @@ function AxisShares({
         type="button"
         variant="link"
         size="xs"
-        disabled={tags.length === 0}
-        onClick={() => onChange(shares.length === 0 ? [{ tagId: '', percent: '100' }] : [...shares, { tagId: '', percent: '' }])}
+        disabled={tags.length === 0 && !creatable}
+        onClick={() =>
+          setShares(shares.length === 0 ? [{ tagId: '', value: fullValue(line, mode) }] : [...shares, { tagId: '', value: restValue(line, draft) }])
+        }
       >
         <Plus aria-hidden />
         {shares.length === 0 ? 'Ajouter une étiquette' : 'Répartir sur une autre étiquette'}
@@ -185,22 +395,26 @@ function EntryAnalyticsSheet({
   onOpenChange,
   entryId,
   data,
+  canCreateTag,
   onSaved,
+  onTagCreated,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   entryId: string
   data: EntryAnalytics
+  canCreateTag: boolean
   onSaved: (data: EntryAnalytics) => void
+  onTagCreated: (tag: AnalyticTagView) => void
 }) {
   // Mounted when opened (see EntryAnalyticsCard): the drafts start from the saved tags
   const [drafts, setDrafts] = React.useState<Drafts>(() => draftsOf(data))
   const [saving, setSaving] = React.useState(false)
-  const initial = React.useMemo(() => draftsOf(data), [data])
 
   const lines = data.lines.filter((l) => l.eligible)
   const axes = data.axes.filter((axis) => !axis.archived || lines.some((l) => l.allocations.some((a) => a.axisId === axis.id)))
-  const invalid = lines.some((l) => axes.some((a) => sharesError(drafts[l.id]?.[a.id] ?? []) !== null))
+  const draftOf = (line: EntryAnalyticsLine, axisId: string) => drafts[line.id]?.[axisId] ?? { mode: 'percent' as const, shares: [] }
+  const invalid = lines.some((l) => axes.some((a) => 'error' in draftCents(l, draftOf(l, a.id))))
 
   const save = async () => {
     const body = {
@@ -208,8 +422,15 @@ function EntryAnalyticsSheet({
         .map((line) => ({
           lineId: line.id,
           axes: axes
-            .filter((axis) => !sameShares(drafts[line.id][axis.id], initial[line.id][axis.id]))
-            .map((axis) => ({ axisId: axis.id, shares: drafts[line.id][axis.id].map((s) => ({ tagId: s.tagId, percent: parsePercent(s.percent)! })) })),
+            .filter((axis) => draftChanged(line, axis.id, draftOf(line, axis.id)))
+            .map((axis) => {
+              const { mode, shares } = draftOf(line, axis.id)
+              return {
+                axisId: axis.id,
+                // In euros, the amounts are kept as typed; in percent, the server rounds to the cent
+                shares: shares.map((s) => (mode === 'percent' ? { tagId: s.tagId, percent: parsePercent(s.value)! } : { tagId: s.tagId, amountCents: parseEuros(s.value)! })),
+              }
+            }),
         }))
         .filter((l) => l.axes.length > 0),
     }
@@ -240,7 +461,7 @@ function EntryAnalyticsSheet({
         <SheetHeader>
           <SheetTitle>Étiquettes analytiques</SheetTitle>
           <SheetDescription>
-            Donnez chaque ligne de charges ou de produits à une étiquette, ou répartissez-la en pourcentages, à la main ou avec une clé de répartition. L&apos;écriture elle-même ne change pas.
+            Donnez chaque ligne de charges ou de produits à une étiquette, ou répartissez-la en pourcentages ou en euros, à la main ou avec une clé de répartition. L&apos;écriture elle-même ne change pas.
           </SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-4">
@@ -260,8 +481,10 @@ function EntryAnalyticsSheet({
                     axis={axis}
                     line={line}
                     usedTagIds={used}
-                    shares={drafts[line.id]?.[axis.id] ?? []}
-                    onChange={(shares) => setDrafts((d) => ({ ...d, [line.id]: { ...d[line.id], [axis.id]: shares } }))}
+                    canCreateTag={canCreateTag}
+                    draft={draftOf(line, axis.id)}
+                    onChange={(draft) => setDrafts((d) => ({ ...d, [line.id]: { ...d[line.id], [axis.id]: draft } }))}
+                    onTagCreated={onTagCreated}
                   />
                 ))}
               </section>
@@ -330,6 +553,10 @@ export function EntryAnalyticsCard({ companyId, entryId }: { companyId: string; 
   if (lines.length === 0) return null
   const axes = data.axes.filter((axis) => !axis.archived || lines.some((l) => l.allocations.some((a) => a.axisId === axis.id)))
   const canEdit = can({ entries: ['update'] })
+  const canCreateTag = can({ ledger: ['manage'] })
+  // A tag created from the sheet joins its axis at once, kept when the sheet is closed without saving
+  const addTag = (tag: AnalyticTagView) =>
+    setData((d) => (d ? { ...d, axes: d.axes.map((axis) => (axis.id === tag.axisId ? { ...axis, tags: [...axis.tags, tag].sort((a, b) => a.name.localeCompare(b.name, 'fr')) } : axis)) } : d))
 
   return (
     <Card>
@@ -414,7 +641,15 @@ export function EntryAnalyticsCard({ companyId, entryId }: { companyId: string; 
         ) : null}
       </CardContent>
       {open && data.editable && canEdit && axes.length > 0 ? (
-        <EntryAnalyticsSheet open={open} onOpenChange={setOpen} entryId={entryId} data={{ ...data, axes }} onSaved={setData} />
+        <EntryAnalyticsSheet
+          open={open}
+          onOpenChange={setOpen}
+          entryId={entryId}
+          data={{ ...data, axes }}
+          canCreateTag={canCreateTag}
+          onSaved={setData}
+          onTagCreated={addTag}
+        />
       ) : null}
     </Card>
   )
