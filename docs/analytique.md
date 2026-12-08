@@ -57,6 +57,9 @@ API `GET|PUT /api/invoices/[id]/analytics` et `GET|PUT /api/expense-reports/[id]
 
 `axisId` et `tagId` (les deux, ou aucun) dans `GET /api/reports/grand-livre` et `GET /api/reports/trial-balance` (`LedgerReportQuerySchema`, `lib/reports/report-query.ts`) : le grand livre et la balance ne prennent que la part de chaque ligne que l'étiquette a reçue (`lineAmountsSql` de `lib/reports/ledger/aggregate.ts`). Une part positive est un débit, une part négative un crédit. Seuls les comptes de classe 6 et 7 ont des parts : le grand livre et la balance filtrés sont donc ceux du résultat de l'étiquette. Une étiquette d'un autre axe ou d'une autre société répond 404. La réponse nomme l'axe et l'étiquette (`analyticTag`).
 
+- `tagId=none` (`UNTAGGED`) : les lignes qu'aucune étiquette de l'axe n'a reçues, c'est-à-dire la ligne « Sans étiquette » du résultat analytique. Ce sont les lignes des comptes de classe 6 et 7, pour ce que les étiquettes de l'axe n'ont pas reçu (une ligne est répartie en entier ou pas du tout, donc toute la ligne), hors écriture de clôture comme le résultat analytique. Un axe d'une autre société répond 404 ; la réponse nomme l'axe et « Sans étiquette » (`tagId: "none"`).
+- La page Grand livre lit le filtre dans son adresse (`?fiscalYearId=` ou `?startDate=&endDate=`, puis `&axisId=&tagId=`) : c'est la cible du lien de chaque ligne du résultat analytique. La liste « Étiquette analytique » du grand livre et de la balance propose aussi « Sans étiquette (axe) » pour chaque axe.
+
 ## Étiquettes des lignes
 
 API `GET|PUT /api/entries/[id]/analytics` (`lib/analytics/set-entry-analytics.service.ts`, règles pures dans `lib/analytics/allocations.ts`).
@@ -81,13 +84,31 @@ Page **Lignes à étiqueter** (`/[companyId]/analytique/lignes`), API `GET /api/
 
 ## Résultat par étiquette
 
-API `GET /api/reports/analytic?companyId=&axisId=&fiscalYearId=&startDate=&endDate=`, `GET /api/reports/analytic/export-excel` (mêmes paramètres) (`lib/analytics/get-analytic-report.service.ts`, calcul pur dans `lib/analytics/report.ts`).
+API `GET /api/reports/analytic?companyId=&axisId=&fiscalYearId=&startDate=&endDate=&view=&crossAxisId=`, `GET /api/reports/analytic/export-excel` (mêmes paramètres) (`lib/analytics/get-analytic-report.service.ts`, calcul pur dans `lib/analytics/report.ts` et `lib/analytics/cross.ts`).
 
 - **Écritures prises** : les mêmes que le compte de résultat, c'est-à-dire les écritures validées de l'exercice, sans l'écriture de clôture, sur les comptes de classe 6 et 7 (`validatedLines` de `lib/reports/ledger/aggregate.ts`). Les brouillons ne comptent pas. L'exercice en cours par défaut, en entier ou du jour au jour choisis.
 - Pour chaque étiquette : ses **produits** (crédit moins débit des parts sur la classe 7), ses **charges** (débit moins crédit des parts sur la classe 6) et son **résultat** (produits moins charges), avec le détail par compte.
 - **Sans étiquette** : ce qu'aucune étiquette de l'axe n'a reçu, compte par compte. Le total des lignes est donc le résultat du compte de résultat sur la même période.
 - Une étiquette active sans montant apparaît à zéro ; une étiquette archivée n'apparaît que si elle a des montants sur la période.
-- **Excel** : deux feuilles, « Résultat par étiquette » et « Détail par compte » ; fichier `Analytique_<axe>_<société>_<date>.xlsx`.
+- **Lignes d'un montant** : chaque ligne de la page (« Sans étiquette » comprise) ouvre le grand livre sur la même période (l'exercice quand le rapport le couvre en entier), filtré sur l'étiquette ou sur `tagId=none` (voir [Filtre du grand livre et de la balance](#filtre-du-grand-livre-et-de-la-balance)). Le grand livre filtré donne, compte par compte, les montants du détail de la ligne.
+- **Excel** : deux feuilles, « Résultat par étiquette » et « Détail par compte », plus la feuille de la vue demandée (« Résultat par mois », « Comparaison N-1 », « Croisement ») ; fichier `Analytique_<axe>_<société>_<date>.xlsx`.
+
+### Par mois
+
+`view=monthly` ajoute `monthly` : le résultat de chaque étiquette pour chaque mois civil de la période (`months`, `yyyy-mm`), et le total de chaque mois. Les montants sont groupés par mois de la date de l'écriture dans la même requête que le total (comme `sumAccountTotalsByMonth`, dates à minuit UTC, donc le mois du jour civil quel que soit le fuseau de la base), et chaque mois est son propre résultat analytique (`buildAnalyticMonthly`) : les mois d'une ligne font son résultat sur la période, au centime. Une étiquette dont les mois s'annulent sur la période apparaît quand même.
+
+### Comparé à l'exercice précédent
+
+`view=compare` ajoute `comparison` : pour chaque étiquette, produits, charges et résultat de la période (N) et de la même période de l'exercice précédent (N-1), et la variation du résultat (N moins N-1). L'exercice précédent est celui de la société qui finit le plus tard avant le début de l'exercice. Sans dates, N-1 est cet exercice en entier ; avec des dates, ce sont les mêmes jours un an plus tôt (le 29 février devient le 28), ramenés dans les bornes de l'exercice précédent. Les étiquettes appartiennent à l'axe, pas à l'exercice : une étiquette est la même ligne les deux années. Sans exercice précédent, `previousFiscalYear` est `null` et la page le dit.
+
+### Croisement de deux axes
+
+`crossAxisId` (un autre axe de la société ; le même axe répond 400, l'axe d'une autre société 404) ajoute `cross` : la matrice des résultats de chaque paire (étiquette de l'axe, étiquette du second axe), avec « Sans étiquette » des deux côtés (toujours affichée, en dernier). Les totaux des lignes sont le résultat par étiquette de l'axe, les totaux des colonnes le résultat par étiquette du second axe, et le total le résultat de la période, au centime.
+
+- **Part d'une ligne pour une paire** : une ligne de montant m (débit moins crédit) a sur l'axe A des parts x_a et sur l'axe B des parts y_b, chacune complétée par sa part « Sans étiquette » (m moins ce que les étiquettes ont reçu), si bien que chaque liste fait m. Sa part pour (a, b) est x_a × y_b / m.
+- **Arrondi, ligne par ligne** (`crossSplitLine`) : chaque case prend la partie entière par défaut de sa valeur exacte (en entiers longs, sans virgule flottante) ; il manque alors à chaque ligne a et à chaque colonne b un nombre entier de centimes. Ces centimes vont, un au plus par case, aux cases de cette ligne et de cette colonne qui avaient une fraction, la plus grande fraction d'abord (plus fort reste). Quand les plus fortes fractions ne suffisent pas à servir à la fois chaque ligne et chaque colonne, un chemin augmentant déplace un centime d'une case à une autre de la même ligne pour servir la colonne qui manque encore (une telle répartition existe toujours : les fractions exactes en sont une, et le polytope de transport a des sommets entiers). Chaque case est donc sa valeur exacte arrondie au centime inférieur ou supérieur, ses cases d'une ligne font exactement x_a et celles d'une colonne exactement y_b. Sommées sur les lignes d'écriture, les lignes de la matrice redonnent le résultat par étiquette de l'axe A et ses colonnes celui de l'axe B, sans écart d'arrondi.
+- **Calcul borné** : les lignes sans part sur aucun des deux axes vont en entier à (sans étiquette, sans étiquette), sommées par PostgreSQL. Les autres sont lues par paquets de 2 000 (`CROSS_BATCH_SIZE`, par identifiant de ligne) avec leurs parts sur les deux axes, réparties puis additionnées : la mémoire ne dépend pas de la taille de l'exercice. Mêmes lignes que le résultat par étiquette (écritures validées, sans l'écriture de clôture, comptes de classe 6 et 7).
+- Le résultat d'une case est l'opposé de son montant signé (les produits sont des crédits, les charges des débits), comme le résultat d'une étiquette.
 
 ## Budget par étiquette
 
@@ -107,12 +128,13 @@ Une étiquette (un projet) peut avoir son budget pour un exercice, à côté de 
 
 ## MCP
 
-`list_analytic_axes`, `list_lines_to_tag` et `get_entry_analytics` (droit `entries:read`), `get_analytic_report` (droit `reports:read`, `detail` pour les comptes) : montants en euros, parts aussi en pourcentage de la ligne. `export_report` avec `analytic_excel` et `axisId` renvoie le fichier Excel.
+`list_analytic_axes`, `list_lines_to_tag` et `get_entry_analytics` (droit `entries:read`), `get_analytic_report` (droit `reports:read`, `detail` pour les comptes, `view` `total`, `monthly` ou `compare`, `crossAxisId` pour la matrice de deux axes) : montants en euros, parts aussi en pourcentage de la ligne. `export_report` avec `analytic_excel` et `axisId` (et `view`, `crossAxisId`) renvoie le fichier Excel.
 
-Avec l'accès Lecture et brouillons (`kledg:write`), comme les routes : `create_analytic_axis` et `create_analytic_tag` (droit `ledger:manage`), `manage_analytic_axes` (renommer, archiver, rétablir ou supprimer un axe ou une étiquette, droit `ledger:manage`), `manage_analytic_keys` (créer, modifier, archiver, rétablir ou supprimer une clé, droit `ledger:manage`), `set_entry_analytics` (droit `entries:update`, parts en euros ou en pourcentage, ou `keyId`), `tag_lines` (une étiquette ou une clé pour des lignes de plusieurs écritures, droit `entries:update`), `set_document_analytics` (étiquettes d'une facture ou d'une note de frais ; sans `analytics`, lecture). `get_trial_balance` et `get_ledger_report` prennent `axisId` et `tagId`. `list_analytic_axes` donne les clés de chaque axe. `create_rule` et `update_rule` (accès complet) prennent `analytics`. Ces outils ne touchent jamais les écritures. Voir [mcp.md](mcp.md).
+Avec l'accès Lecture et brouillons (`kledg:write`), comme les routes : `create_analytic_axis` et `create_analytic_tag` (droit `ledger:manage`), `manage_analytic_axes` (renommer, archiver, rétablir ou supprimer un axe ou une étiquette, droit `ledger:manage`), `manage_analytic_keys` (créer, modifier, archiver, rétablir ou supprimer une clé, droit `ledger:manage`), `set_entry_analytics` (droit `entries:update`, parts en euros ou en pourcentage, ou `keyId`), `tag_lines` (une étiquette ou une clé pour des lignes de plusieurs écritures, droit `entries:update`), `set_document_analytics` (étiquettes d'une facture ou d'une note de frais ; sans `analytics`, lecture). `get_trial_balance` et `get_ledger_report` prennent `axisId` et `tagId` (`none` pour les lignes sans étiquette de l'axe). `list_analytic_axes` donne les clés de chaque axe. `create_rule` et `update_rule` (accès complet) prennent `analytics`. Ces outils ne touchent jamais les écritures. Voir [mcp.md](mcp.md).
 
 ## Hors de cette version
 
 - Pas de widget distinct par projet : un seul widget, « Projets suivis », les liste (cinq au plus, les autres dans Budget).
 - Pas d'étiquette par ligne de facture ou de note de frais : une par axe pour tout le document, à détailler ensuite sur l'écriture.
 - Pas de colonnes analytiques dans le FEC ni dans les autres exports.
+- Pas de lien d'une case de la matrice croisée, d'un mois ou d'une colonne N-1 vers ses lignes : le grand livre filtre sur une étiquette d'un seul axe, sur la période choisie. Le lien est sur chaque ligne de la vue par étiquette.
