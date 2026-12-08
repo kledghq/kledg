@@ -99,4 +99,17 @@ describe('BudgetPage', () => {
     const post = fetchMock.mock.calls.find(([url, init]) => url === '/api/budgets' && init?.method === 'POST')!
     expect(JSON.parse(post[1]!.body as string)).toMatchObject({ companyId: 'acme', fiscalYearId: 'fy26', template: 'posts', tagId: 't1' })
   })
+
+  it('keeps the chosen project in the address, so a reload or a shared link opens it (#197)', async () => {
+    axes = [{ id: 'a1', name: 'Projet', archived: false, tags: [{ id: 't1', name: 'Nord', archived: false }], keys: [] }]
+    window.history.replaceState(null, '', '/acme/budget')
+    const user = userEvent.setup()
+    render(<BudgetPage companyId="acme" />)
+    await user.click(await screen.findByRole('combobox', { name: 'Budget de' }))
+    await user.click(await screen.findByRole('option', { name: 'Nord' }))
+    expect(window.location.search).toBe('?tagId=t1')
+    await user.click(screen.getByRole('combobox', { name: 'Budget de' }))
+    await user.click(await screen.findByRole('option', { name: "Toute l'entreprise" }))
+    expect(window.location.search).toBe('')
+  })
 })

@@ -306,8 +306,15 @@ export function BudgetPage({ companyId, initialTagId }: { companyId: string; ini
               <Select
                 value={tagId || COMPANY}
                 onValueChange={(value) => {
-                  setTagId(value === COMPANY ? '' : value)
+                  const next = value === COMPANY ? '' : value
+                  setTagId(next)
                   setThroughMonth('')
+                  // In the address too (?tagId=, read by the page): a reload or a shared link keeps the project
+                  const params = new URLSearchParams(window.location.search)
+                  if (next) params.set('tagId', next)
+                  else params.delete('tagId')
+                  const query = params.toString()
+                  window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`)
                 }}
               >
                 <SelectTrigger id="budget-scope" className="w-full">

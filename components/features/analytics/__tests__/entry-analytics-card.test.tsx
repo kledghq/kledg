@@ -64,6 +64,10 @@ describe('EntryAnalyticsCard', () => {
     renderCard()
     await user.click(await screen.findByRole('button', { name: 'Modifier les étiquettes' }))
     await user.click(screen.getByRole('button', { name: 'Ajouter une étiquette' }))
+    // A share just added is not an error yet: a hint, and saving waits for the tag
+    expect(screen.getByText('Choisissez une étiquette pour chaque part.')).not.toHaveAttribute('role', 'alert')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Enregistrer les étiquettes' })).toBeDisabled()
     await pick(user, `Étiquette Projet, ${LINE}, part 1`, 'Chantier A')
     await user.click(screen.getByRole('button', { name: '€' }))
     expect(screen.getByRole('button', { name: '€' })).toHaveAttribute('aria-pressed', 'true')
@@ -93,6 +97,8 @@ describe('EntryAnalyticsCard', () => {
       { axisId: 'ax1', tagId: 't2', tagName: 'Chantier B', amountCents: 200_000 },
     ]))
     renderCard()
+    // The card gives the amounts, the percentages only as a hint
+    expect(await screen.findByText('Chantier A 1 000,00 € (33,33 %), Chantier B 2 000,00 € (66,67 %)')).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: 'Modifier les étiquettes' }))
     expect(screen.getByRole('textbox', { name: `Montant, Projet, ${LINE}, part 1` })).toHaveValue('1 000,00')
 
@@ -103,6 +109,34 @@ describe('EntryAnalyticsCard', () => {
     await user.click(screen.getByRole('button', { name: '€' }))
     await user.click(screen.getByRole('button', { name: 'Enregistrer les étiquettes' }))
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  })
+
+  it('gives the amounts of a split in the history, so a change of split shows', async () => {
+    const data = analytics([
+      { axisId: 'ax1', tagId: 't1', tagName: 'Chantier A', amountCents: 210_000 },
+      { axisId: 'ax1', tagId: 't2', tagName: 'Chantier B', amountCents: 90_000 },
+    ])
+    data.history = [
+      {
+        at: '2026-03-02T10:00:00.000Z',
+        by: 'Camille Martin',
+        source: null,
+        changes: [
+          {
+            lineId: 'l1',
+            accountCode: '604000',
+            axisId: 'ax1',
+            axisName: 'Projet',
+            keyName: null,
+            before: [{ tagId: 't1', tagName: 'Chantier A', amountCents: 150_000 }, { tagId: 't2', tagName: 'Chantier B', amountCents: 150_000 }],
+            after: [{ tagId: 't1', tagName: 'Chantier A', amountCents: 210_000 }, { tagId: 't2', tagName: 'Chantier B', amountCents: 90_000 }],
+          },
+        ],
+      },
+    ] as unknown as EntryAnalytics['history']
+    serve(data)
+    renderCard()
+    expect(await screen.findByText(/Chantier A 1 500,00 € \+ Chantier B 1 500,00 € → Chantier A 2 100,00 € \+ Chantier B 900,00 €/)).toBeInTheDocument()
   })
 
   it('opens shares that round-trip in percent in percent', async () => {

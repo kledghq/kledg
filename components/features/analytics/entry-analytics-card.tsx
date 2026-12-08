@@ -36,6 +36,9 @@ interface AxisDraft {
 
 type Drafts = Record<string, Record<string, AxisDraft>>
 
+/** A share without a tag yet: shown as a hint, not an error (the share was just added). */
+const MISSING_TAG = 'Choisissez une étiquette pour chaque part.'
+
 /** The value of the tag select that opens the new tag field. */
 const NEW_TAG = '__new__'
 
@@ -79,7 +82,7 @@ function draftsOf(data: EntryAnalytics): Drafts {
 function draftCents(line: EntryAnalyticsLine, draft: AxisDraft): { cents: number[] } | { error: string } {
   const { mode, shares } = draft
   if (shares.length === 0) return { cents: [] }
-  if (shares.some((s) => !s.tagId)) return { error: 'Choisissez une étiquette pour chaque part.' }
+  if (shares.some((s) => !s.tagId)) return { error: MISSING_TAG }
   if (new Set(shares.map((s) => s.tagId)).size !== shares.length) return { error: 'Une étiquette apparaît deux fois.' }
   if (mode === 'percent') {
     const percents = shares.map((s) => parsePercent(s.value))
@@ -147,7 +150,8 @@ function tagLabel(line: EntryAnalyticsLine, axisId: string): React.ReactNode {
   const shares = savedShares(line, axisId)
   if (shares.length === 0) return <span className="text-muted-foreground">Sans étiquette</span>
   if (shares.length === 1) return shares[0].tagName
-  return shares.map((s) => `${s.tagName} ${formatPercent(shareToPercent(s.amountCents, line.amountCents))} %`).join(', ')
+  // Amounts first: shares given in euros are only roughly a percentage
+  return shares.map((s) => `${s.tagName} ${formatCentsFr(Math.abs(s.amountCents))} (${formatPercent(shareToPercent(s.amountCents, line.amountCents))} %)`).join(', ')
 }
 
 /** A field to name a new tag of the axis, in place of a share's tag select. */
@@ -259,7 +263,7 @@ function AxisShares({
   const pickTag = (index: number, tagId: string) => set(index, { tagId, ...(shares.length === 1 ? { value: fullValue(line, mode) } : {}) })
 
   return (
-    <fieldset className="space-y-2">
+    <fieldset className="min-w-0 space-y-2">
       <legend className="text-muted-foreground flex w-full flex-wrap items-center justify-between gap-2 text-xs font-medium">
         <span>{axis.name}</span>
         <span className="flex items-center gap-2">
@@ -341,7 +345,7 @@ function AxisShares({
               </SelectContent>
             </Select>
           )}
-          <div className={`flex shrink-0 items-center gap-1 ${mode === 'percent' ? 'w-24' : 'w-36'}`}>
+          <div className={`flex shrink-0 items-center gap-1 ${mode === 'percent' ? 'w-20 sm:w-24' : 'w-28 sm:w-36'}`}>
             <Input
               inputMode="decimal"
               className="h-8 text-right"
@@ -381,7 +385,9 @@ function AxisShares({
         <Plus aria-hidden />
         {shares.length === 0 ? 'Ajouter une étiquette' : 'Répartir sur une autre étiquette'}
       </Button>
-      {error ? (
+      {error === MISSING_TAG ? (
+        <p className="text-muted-foreground text-xs">{error}</p>
+      ) : error ? (
         <p className="text-destructive text-xs" role="alert">
           {error}
         </p>
@@ -630,7 +636,12 @@ export function EntryAnalyticsCard({ companyId, entryId }: { companyId: string; 
                   {item.source ? sourceText(item.source) : item.by ? `, par ${item.by}` : ''}&nbsp;:{' '}
                   {item.changes
                     .map((c) => {
-                      const side = (shares: typeof c.before) => (shares.length === 0 ? 'sans étiquette' : shares.map((s) => s.tagName).join(' + '))
+                      const side = (shares: typeof c.before) =>
+                        shares.length === 0
+                          ? 'sans étiquette'
+                          : shares.length === 1
+                            ? shares[0].tagName
+                            : shares.map((s) => `${s.tagName} ${formatCentsFr(Math.abs(s.amountCents))}`).join(' + ')
                       return `${c.accountCode} (${c.axisName}) ${side(c.before)} → ${side(c.after)}${c.keyName ? ` (clé « ${c.keyName} »)` : ''}`
                     })
                     .join(' ; ')}
