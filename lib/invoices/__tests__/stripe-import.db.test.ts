@@ -11,7 +11,9 @@
  * credit note is imported as a 381 of the credited invoice's customer,
  * posted on the opposite sides, and its refund booked and recorded on it;
  * in payout mode, a monthly line holding an invoice's charge books that
- * share on the customer account and the rest through the line's rule.
+ * share on the customer account and the rest through the line's rule; an
+ * invoice paid less a credit note applied before payment is lettered with
+ * that credit note and its payment.
  * Fictitious data.
  */
 
@@ -418,6 +420,32 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
     await svc.validateEntries(books.companyId, [entry.id])
     const paid = await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id }, include: { payments: true } })
     expect(paid.payments.map((p) => p.amount.toString())).toEqual(['120'])
+  })
+
+  it('letters an invoice with the credit note applied before payment and the payment of the rest', async () => {
+    invoices = [stripeInvoice('in_1', 'DUR-0001', { amount_paid: 6000 })]
+    creditNotes = [stripeCreditNote('cn_pre', 'DUR-0001-CN-01', 'in_1', { type: 'pre_payment', refunds: [] })]
+    const tx = await charge('ch_in_1', '60')
+    await importer.importStripeInvoices(books.companyId)
+    const invoice = await prisma.invoice.findFirstOrThrow({ where: { companyId: books.companyId, externalId: 'in_1' } })
+    const note = await prisma.invoice.findFirstOrThrow({ where: { companyId: books.companyId, externalId: 'cn_pre' } })
+    expect(note.creditedInvoiceId).toBe(invoice.id)
+
+    const posted = [(await posting.postInvoice(books.companyId, invoice.id)).entryId, (await posting.postInvoice(books.companyId, note.id)).entryId]
+    await svc.validateEntries(books.companyId, posted)
+    expect((await payments.bookStripeInvoicePayments(books.companyId)).booked).toBe(1)
+    const payment = (await prisma.bankTransaction.findUniqueOrThrow({ where: { id: tx.id } })).reconciledWith!
+    await svc.validateEntries(books.companyId, [payment])
+
+    const codes = await prisma.entryLine.findMany({
+      where: { accountingEntryId: { in: [...posted, payment] }, account: { code: { startsWith: '411' } } },
+      select: { letteringCode: true },
+    })
+    expect(codes).toHaveLength(3)
+    expect(new Set(codes.map((c) => c.letteringCode)).size).toBe(1)
+    expect(codes[0].letteringCode).toBeTruthy()
+    // Idempotent
+    expect(await payments.letterStripeCreditNotes(books.companyId)).toBe(0)
   })
 
   it('imports the invoices all the same when the key cannot read credit notes', async () => {

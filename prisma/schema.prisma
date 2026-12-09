@@ -2076,6 +2076,8 @@ model Invoice {
   buyerVatNumber       String?
   /// Sale taxed in another EU member state through the one-stop shop (OSS, CGI art. 298 sexdecies G): that member state of consumption (ISO 3166-1 alpha-2, "DE"), its VAT rates on the lines; null for French VAT.
   vatCountry           String?          @db.VarChar(2)
+  /// A credit note (381): the invoice it corrects, in the same company (EN 16931 BT-25, preceding invoice reference). Set by the Stripe import; lets the invoice be lettered with its credit note.
+  creditedInvoiceId    String?
   totalExclTax         Decimal          @db.Decimal(15, 2)
   totalVat             Decimal          @db.Decimal(15, 2)
   totalInclTax         Decimal          @db.Decimal(15, 2)
@@ -2099,6 +2101,8 @@ model Invoice {
   tiers                 Tiers                 @relation(fields: [tiersId], references: [id], onDelete: Restrict)
   documentFile          ReceiptFile?          @relation(fields: [documentFileId], references: [id], onDelete: NoAction)
   entry                 AccountingEntry?      @relation("InvoiceEntry", fields: [entryId], references: [id], onDelete: SetNull)
+  creditedInvoice       Invoice?              @relation("CreditedInvoice", fields: [creditedInvoiceId], references: [id], onDelete: SetNull)
+  creditNotes           Invoice[]             @relation("CreditedInvoice")
   lines                 InvoiceLine[]
   analytics             InvoiceAnalytic[]
   vatBreakdown          InvoiceVatBreakdown[]
@@ -2110,6 +2114,7 @@ model Invoice {
   @@unique([id, companyId])
   @@unique([companyId, direction, tiersId, number])
   @@unique([companyId, source, externalId])
+  @@index([creditedInvoiceId])
   @@index([companyId, direction, issueDate])
   @@index([tiersId])
   @@index([documentFileId])
