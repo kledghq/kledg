@@ -448,6 +448,50 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
     expect(await payments.letterStripeCreditNotes(books.companyId)).toBe(0)
   })
 
+  it('letters an invoice paid from the customer balance with the credit note credited to it and its payment', async () => {
+    const MARCH_20 = Date.UTC(2026, 2, 20, 9) / 1000
+    invoices = [
+      stripeInvoice('in_1', 'DUR-0001'),
+      stripeInvoice('in_2', 'DUR-0003', { created: MARCH_20, effective_at: MARCH_20, starting_balance: -6000, ending_balance: 0, amount_paid: 6000 }),
+    ]
+    creditNotes = [stripeCreditNote('cn_bal', 'DUR-0001-CN-01', 'in_1', { refunds: [], post_payment_amount: 6000, customer_balance_transaction: 'cbtxn_1' })]
+    const charges = [await charge('ch_in_1', '120'), await charge('ch_in_2', '60', '2026-03-20')]
+    await importer.importStripeInvoices(books.companyId)
+    const byId = async (externalId: string) => prisma.invoice.findFirstOrThrow({ where: { companyId: books.companyId, externalId } })
+    const [first, second, note] = [await byId('in_1'), await byId('in_2'), await byId('cn_bal')]
+    expect([first.customerBalanceCents, second.customerBalanceCents, note.customerBalanceCents]).toEqual([0, 6000, 6000])
+
+    const posted = [first, second, note].map((doc) => doc.id)
+    const entries: string[] = []
+    for (const id of posted) entries.push((await posting.postInvoice(books.companyId, id)).entryId)
+    await svc.validateEntries(books.companyId, entries)
+    expect((await payments.bookStripeInvoicePayments(books.companyId)).booked).toBe(2)
+    const paymentEntries = await Promise.all(charges.map(async (tx) => (await prisma.bankTransaction.findUniqueOrThrow({ where: { id: tx.id } })).reconciledWith!))
+    await svc.validateEntries(books.companyId, paymentEntries)
+
+    const codeOf = async (entryId: string, side: 'debit' | 'credit') =>
+      (await prisma.entryLine.findFirstOrThrow({ where: { accountingEntryId: entryId, account: { code: { startsWith: '411' } }, [side]: { gt: 0 } } })).letteringCode
+    const secondCode = await codeOf(entries[1], 'debit')
+    expect(secondCode).toBeTruthy()
+    expect(await codeOf(entries[2], 'credit')).toBe(secondCode)
+    expect(await codeOf(paymentEntries[1], 'credit')).toBe(secondCode)
+    expect(await codeOf(entries[0], 'debit')).not.toBe(secondCode)
+    // Idempotent
+    expect(await payments.letterStripeCustomerBalance(books.companyId)).toBe(0)
+  })
+
+  it('leaves to the user an invoice paid from a balance that no imported credit note funded', async () => {
+    invoices = [stripeInvoice('in_1', 'DUR-0001', { starting_balance: -6000, ending_balance: 0, amount_paid: 6000 })]
+    await charge('ch_in_1', '60')
+    await importer.importStripeInvoices(books.companyId)
+    const invoice = await prisma.invoice.findFirstOrThrow({ where: { companyId: books.companyId, externalId: 'in_1' } })
+    const { entryId } = await posting.postInvoice(books.companyId, invoice.id)
+    await svc.validateEntries(books.companyId, [entryId])
+    await payments.bookStripeInvoicePayments(books.companyId)
+    expect(await payments.letterStripeCustomerBalance(books.companyId)).toBe(0)
+    expect((await prisma.entryLine.findFirstOrThrow({ where: { accountingEntryId: entryId, account: { code: { startsWith: '411' } } } })).letteringCode).toBeNull()
+  })
+
   it('imports the invoices all the same when the key cannot read credit notes', async () => {
     creditNotesForbidden = true
     const result = await importer.importStripeInvoices(books.companyId)

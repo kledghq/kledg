@@ -40,7 +40,7 @@ import { identityOf } from './import-qonto-invoices.service'
 import { defaultLineNature } from './line-nature'
 import type { MappedInvoice } from './qonto-mapping'
 import { defaultDueDate } from './status'
-import { mapStripeCreditNote, mapStripeInvoice, stripeCustomerOf, taxRateIdsOf, type StripeCustomerSnapshot } from './stripe-mapping'
+import { balanceAppliedOf, balanceCreditedOf, mapStripeCreditNote, mapStripeInvoice, stripeCustomerOf, taxRateIdsOf, type StripeCustomerSnapshot } from './stripe-mapping'
 import { bookStripeInvoicePayments, type StripePaymentsResult } from './stripe-payments.service'
 
 /** Body of POST /api/invoices/import-stripe. */
@@ -141,18 +141,20 @@ async function saveInvoice(
   company: { siren: string; vatNumber: string | null; activityCode: string | null },
   counters: Counters,
   /** A credit note: the invoice it credits (its label, and the link to letter them together). */
-  credited?: { id: string; number: string | null },
+  credited: { id: string; number: string | null } | undefined,
+  /** The Stripe customer balance the document used (invoice) or credited (credit note), in cents. */
+  customerBalanceCents: number,
 ) {
   const bucket = mapped.typeCode === '381' ? counters.creditNotes : counters.invoices
   const existing = await prisma.invoice.findFirst({
     where: { companyId, source: 'STRIPE', externalId: mapped.externalId },
-    select: { id: true, entryId: true, externalStatus: true, externalPaymentRefs: true },
+    select: { id: true, entryId: true, externalStatus: true, externalPaymentRefs: true, customerBalanceCents: true },
   })
   if (existing?.entryId) {
     // A credit note imported before its link was kept (Invoice.creditedInvoiceId)
     if (credited) await prisma.invoice.updateMany({ where: { id: existing.id, creditedInvoiceId: null }, data: { creditedInvoiceId: credited.id } })
-    if (existing.externalStatus !== mapped.status || !sameRefs(existing.externalPaymentRefs, paymentRefs)) {
-      await prisma.invoice.update({ where: { id: existing.id }, data: { externalStatus: mapped.status, externalPaymentRefs: paymentRefs } })
+    if (existing.externalStatus !== mapped.status || !sameRefs(existing.externalPaymentRefs, paymentRefs) || existing.customerBalanceCents !== customerBalanceCents) {
+      await prisma.invoice.update({ where: { id: existing.id }, data: { externalStatus: mapped.status, externalPaymentRefs: paymentRefs, customerBalanceCents } })
       bucket.updated += 1
     } else bucket.unchanged += 1
     return
@@ -178,6 +180,7 @@ async function saveInvoice(
     dueDate: dayToDate(dueDate < mapped.issueDate ? mapped.issueDate : dueDate),
     externalStatus: mapped.status,
     externalPaymentRefs: paymentRefs,
+    customerBalanceCents,
     sellerSiren: company.siren,
     sellerVatNumber: company.vatNumber,
     buyerSiren: tiers.siren,
@@ -260,7 +263,7 @@ export async function importStripeInvoices(companyId: string, input: { since?: s
       continue
     }
     const tiersId = await upsertCustomer(companyId, customer, counters)
-    await saveInvoice(companyId, tiersId, mapped.invoice, await chargesOf(stripe, invoice), company, counters)
+    await saveInvoice(companyId, tiersId, mapped.invoice, await chargesOf(stripe, invoice), company, counters, undefined, balanceAppliedOf(invoice))
   }
 
   // Then the credit notes, once the invoices they credit are in Kledg
@@ -336,6 +339,6 @@ async function importCreditNotes(
       continue
     }
     const refunds = [...new Set((creditNote.refunds ?? []).map((r) => stripeIdOf(r.refund)).filter((id): id is string => Boolean(id)))].sort()
-    await saveInvoice(companyId, credited.tiersId, mapped.invoice, refunds, company, counters, credited)
+    await saveInvoice(companyId, credited.tiersId, mapped.invoice, refunds, company, counters, credited, balanceCreditedOf(creditNote))
   }
 }

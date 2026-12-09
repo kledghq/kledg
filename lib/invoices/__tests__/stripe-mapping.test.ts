@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { vatRateOf, mapStripeCreditNote, mapStripeInvoice, stripeCustomerOf, taxRateIdsOf } from '../stripe-mapping'
+import { balanceAppliedOf, balanceCreditedOf, vatRateOf, mapStripeCreditNote, mapStripeInvoice, stripeCustomerOf, taxRateIdsOf } from '../stripe-mapping'
 import type { StripeCreditNote, StripeInvoice, StripeInvoiceLine, StripeTaxRate } from '@/lib/banking/providers/stripe/client'
 
 // 2026-03-02 09:00 UTC and 2026-04-01 22:30 UTC (2026-04-02 in Paris).
@@ -238,5 +238,22 @@ describe('mapStripeCreditNote', () => {
     expect(austrian.kind === 'ok' && austrian.invoice.vatCountry).toBe('AT')
     expect(mapStripeCreditNote(note({ status: 'void' }), lines, RATES, 'FR')).toEqual({ kind: 'ignored' })
     expect(mapStripeCreditNote(note({ total: 6001 }), lines, RATES, 'FR')).toEqual({ kind: 'refused', reason: expect.stringContaining('total de l’avoir') })
+  })
+})
+
+describe('Stripe customer balance', () => {
+  it('reads the credit an invoice used from its balance before and after finalization', () => {
+    expect(balanceAppliedOf({ starting_balance: -6000, ending_balance: 0, total: 12000 })).toBe(6000)
+    expect(balanceAppliedOf({ starting_balance: -20000, ending_balance: -8000, total: 12000 })).toBe(12000)
+    // No credit, a debt added to the invoice, or not finalized
+    expect(balanceAppliedOf({ starting_balance: 0, ending_balance: 0, total: 12000 })).toBe(0)
+    expect(balanceAppliedOf({ starting_balance: 3000, ending_balance: 0, total: 12000 })).toBe(0)
+    expect(balanceAppliedOf({ starting_balance: -6000, ending_balance: null, total: 12000 })).toBe(0)
+  })
+
+  it('reads what a credit note credited to the balance, less its refunds and what was credited outside Stripe', () => {
+    expect(balanceCreditedOf({ customer_balance_transaction: 'cbtxn_1', post_payment_amount: 6000, out_of_band_amount: null, refunds: [] })).toBe(6000)
+    expect(balanceCreditedOf({ customer_balance_transaction: 'cbtxn_1', post_payment_amount: 6000, out_of_band_amount: 1000, refunds: [{ amount_refunded: 2000 }] })).toBe(3000)
+    expect(balanceCreditedOf({ customer_balance_transaction: null, post_payment_amount: 6000, out_of_band_amount: null, refunds: [] })).toBe(0)
   })
 })
