@@ -19,6 +19,8 @@ import { getTrialBalance } from '@/lib/reports/trial-balance/get-trial-balance.s
 import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balance-sheet.service'
 import { generateIncomeStatement } from '@/lib/reports/income-statement/generate-income-statement.service'
 import { createAccountingEntry } from '@/lib/accounting/services'
+import { linesHaveAnalytics } from '@/lib/analytics/set-entry-analytics.service'
+import { entryLineAnalytics } from '@/lib/mcp/full-control/resolve'
 import { toEntryDate } from '@/lib/accounting/entry-date'
 import { assertEntryWritableInFiscalYear, GUARDED_FISCAL_YEAR_SELECT } from '@/lib/accounting/entry-guards'
 import { getFiscalYearForDate } from '@/lib/accounting/fiscal-year-utils'
@@ -872,7 +874,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
       title: 'Proposer une écriture',
       description: describeTool({
         summary:
-          'Creates a DRAFT accounting entry. Debits must equal credits. A person reviews and validates it in Kledg, which then gives it its definitive number. Use search_accounts and list_journals first to pick existing account numbers and journal codes. Answers the entry id and the link to review it.',
+          'Creates a DRAFT accounting entry. Debits must equal credits. Class 6 and 7 lines may take analytic tags (analytics: per axis a tagId or a keyId, from list_analytic_axes), saved with the entry. A person reviews and validates it in Kledg, which then gives it its definitive number. Use search_accounts and list_journals first to pick existing account numbers and journal codes. Answers the entry id and the link to review it.',
         access: 'write',
         permission: { entries: ['create'] },
         amounts: 'euros',
@@ -891,6 +893,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
               debit: z.number().min(0).default(0),
               credit: z.number().min(0).default(0),
               label: z.string().optional(),
+              analytics: entryLineAnalytics,
             }),
           )
           .min(2),
@@ -900,6 +903,8 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
     (args) =>
       run(async () => {
         await guard.require(args.companyId, { entries: ['create'] })
+        // Analytic tags with the lines (#197): the right to change tags, like POST /api/entries
+        if (linesHaveAnalytics(args.lines)) await guard.require(args.companyId, { entries: ['update'] })
         await enforceRateLimit('mcp-write', user.id)
         const date = toEntryDate(args.date)
         const found = await getFiscalYearForDate(args.companyId, date)
@@ -937,6 +942,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
             debit: l.debit,
             credit: l.credit,
             description: l.label,
+            ...(l.analytics?.length && { analytics: l.analytics }),
           })),
         })
 

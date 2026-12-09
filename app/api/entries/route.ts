@@ -4,6 +4,7 @@ import { createEntry } from '@/lib/accounting/services'
 import { CreateEntryBody, entryLines } from '@/lib/api/entry-input'
 import { writeAuditLog } from '@/lib/audit'
 import { listEntries, ListEntriesQuerySchema } from '@/lib/accounting/services/list-entries.service'
+import { linesHaveAnalytics } from '@/lib/analytics/set-entry-analytics.service'
 
 /**
  * Entries of the company (of one fiscal year with ?fiscalYearId=), newest
@@ -30,6 +31,8 @@ export const POST = companyRoute(
     const { journalId, date, description, reference, pieceDate, fiscalYearId } = body
     const status = body.status || 'draft'
     if (status === 'validated') authorize({ entries: ['validate'] })
+    // Analytic tags given with the lines (#197) are a change of the entry's tags
+    if (linesHaveAnalytics(body.lines)) authorize({ entries: ['update'] })
 
     // The service checks that the journal, accounts and fiscal year belong to
     // the company, that the year is open and that the entry balances.

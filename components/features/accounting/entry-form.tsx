@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useForm, useFieldArray, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -33,6 +34,11 @@ import { DatePicker } from '@/components/ui/date-picker'
 import { logger } from '@/lib/logger'
 import { parseCents, sumCents } from '@/lib/utils/money'
 import { isoDateToLocal, localDateToIso } from '@/lib/utils/date'
+import { useCompanyAccess } from '@/components/features/companies/company-access'
+import { offeredAxes, useAnalyticAxes } from '@/components/features/analytics/analytic-target-fields'
+import { EntryLineAnalytics } from '@/components/features/analytics/entry-line-analytics'
+import { isAnalyticAccount, lineAmountCents, shareToPercent } from '@/lib/analytics/allocations'
+import type { EntryAnalytics, EntryAnalyticsLine } from '@/lib/analytics/set-entry-analytics.service'
 
 /** Exact total of a side in cents (no floating point drift). */
 function totalCents(lines: Array<{ debit: number; credit: number }>, side: 'debit' | 'credit'): bigint {
@@ -45,7 +51,32 @@ const entryLineSchema = z.object({
   debit: z.number(),
   credit: z.number(),
   description: z.string().optional(),
+  /** The saved line this one comes from (edit of a draft): its analytic tags are shown. */
+  lineId: z.string().optional(),
+  /** Class 6 and 7 lines: per axis, a tag or an allocation key (#197). */
+  analytics: z
+    .array(z.object({ axisId: z.string(), tagId: z.string().optional(), keyId: z.string().optional(), label: z.string().optional() }))
+    .optional(),
 })
+
+type LineAnalytics = NonNullable<z.infer<typeof entryLineSchema>['analytics']>
+
+const lineCents = (line: { debit: number; credit: number }) =>
+  lineAmountCents(parseCents(line.debit || 0) ?? 0, parseCents(line.credit || 0) ?? 0)
+
+const formatPercent = (value: number) => value.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
+
+/** Saved allocations of a line grouped by axis. */
+function allocationsByAxis(line: EntryAnalyticsLine) {
+  const byAxis = new Map<string, EntryAnalyticsLine['allocations']>()
+  for (const a of line.allocations) byAxis.set(a.axisId, [...(byAxis.get(a.axisId) ?? []), a])
+  return byAxis
+}
+
+/** The axes on which a saved line goes to one tag: what the pickers of the form start from. */
+function singleTagsOf(line: EntryAnalyticsLine): LineAnalytics {
+  return [...allocationsByAxis(line)].flatMap(([axisId, shares]) => (shares.length === 1 ? [{ axisId, tagId: shares[0].tagId, label: shares[0].tagName }] : []))
+}
 
 const entrySchema = z
   .object({
@@ -95,6 +126,8 @@ interface EntryFormProps {
     reference?: string | null
     fiscalYearId?: string | null
     lines: Array<{
+      /** Id of the saved line (edit of a draft). */
+      id?: string
       accountId: string
       debit: number
       credit: number
@@ -111,6 +144,13 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
   const [selectedFiscalYearId, setSelectedFiscalYearId] = useState<string>('')
   const [accounts, setAccounts] = useState<Account[]>(initialAccounts)
   const [loadingAccounts, setLoadingAccounts] = useState(false)
+  // Analytic tags (#197): for users who may change the tags of an entry, when the company has an active axis
+  const { can } = useCompanyAccess()
+  const canTag = can({ entries: ['update'] })
+  const axes = useAnalyticAxes(companyId, { enabled: canTag })
+  const activeAxes = useMemo(() => offeredAxes(axes ?? [], []).active, [axes])
+  /** Saved lines of the edited draft with their tags, or 'error' when they could not be read. */
+  const [savedLines, setSavedLines] = useState<Map<string, EntryAnalyticsLine> | 'error' | null>(null)
 
   const {
     register,
@@ -118,6 +158,8 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
     control,
     watch,
     reset,
+    getValues,
+    setValue,
     formState: { errors },
   } = useForm<EntryFormData>({
     resolver: zodResolver(entrySchema),
@@ -125,9 +167,10 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
       ...initialData,
       description: initialData.description ?? undefined,
       reference: initialData.reference ?? undefined,
-      lines: initialData.lines.map(line => ({
+      lines: initialData.lines.map(({ id, ...line }) => ({
         ...line,
         description: line.description ?? undefined,
+        lineId: id,
       })),
     } : {
       // Today as the user sees it (a UTC day would be yesterday in the evening west of Greenwich)
@@ -203,6 +246,7 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
       debit: line.debit || 0,
       credit: line.credit || 0,
       description: line.description ?? undefined,
+      lineId: line.id,
     }))
 
     const formattedData = {
@@ -231,7 +275,72 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
       })
   }, [companyId])
 
+  // The tags of the edited draft: single tags fill the pickers, splits show read-only
+  const loadSavedTags = canTag && activeAxes.length > 0 && !!entryId
+  useEffect(() => {
+    if (!loadSavedTags) return
+    let cancelled = false
+    fetch(`/api/entries/${entryId}/analytics`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((data: EntryAnalytics) => {
+        if (cancelled) return
+        const byId = new Map(data.lines.map((line) => [line.id, line]))
+        getValues('lines').forEach((line, index) => {
+          const saved = line.lineId ? byId.get(line.lineId) : undefined
+          if (saved && !line.analytics) setValue(`lines.${index}.analytics`, singleTagsOf(saved))
+        })
+        setSavedLines(byId)
+      })
+      .catch((err) => {
+        logger.warn('Analytic tags of the entry not loaded', { error: err })
+        if (!cancelled) setSavedLines('error')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [loadSavedTags, entryId, getValues, setValue])
+
   const watchedLines = watch('lines')
+  // Without the saved tags of a draft, the form shows no picker and sends no tag: the saved ones are kept
+  const tagging = canTag && activeAxes.length > 0 && (!entryId || savedLines instanceof Map)
+  const codeOf = (accountId: string) => accounts.find((a) => a.id === accountId)?.code
+  const taggable = (line: { accountId: string }) => {
+    const code = codeOf(line.accountId)
+    return !!code && isAnalyticAccount(code)
+  }
+  /**
+   * Axes on which a saved line is split between several tags, as text. Only
+   * while the line keeps its account and amount: otherwise the split no
+   * longer adds up to it and the line loses it when saved.
+   */
+  const splitsOf = (line: { lineId?: string; accountId: string; debit: number; credit: number }) => {
+    const splits = new Map<string, string>()
+    const saved = line.lineId && savedLines instanceof Map ? savedLines.get(line.lineId) : undefined
+    if (!saved || saved.accountCode !== codeOf(line.accountId) || saved.amountCents !== lineCents(line)) return splits
+    for (const [axisId, shares] of allocationsByAxis(saved)) {
+      if (shares.length < 2) continue
+      splits.set(axisId, shares.map((a) => `${a.tagName} ${formatPercent(shareToPercent(a.amountCents, saved.amountCents))}\u00a0%`).join(', '))
+    }
+    return splits
+  }
+  /**
+   * The tags sent with a line: per active axis not split, the tag or key
+   * chosen. On a draft being edited, an axis left without tag is sent too,
+   * so a tag removed in the form is removed from the line.
+   */
+  const analyticsOf = (line: EntryFormData['lines'][number]) => {
+    if (!tagging || !taggable(line)) return undefined
+    const splits = splitsOf(line)
+    const chosen = new Map((line.analytics ?? []).map((a) => [a.axisId, a]))
+    const sent = activeAxes
+      .filter((axis) => !splits.has(axis.id))
+      .map((axis) => {
+        const a = chosen.get(axis.id)
+        return a?.tagId ? { axisId: axis.id, tagId: a.tagId } : a?.keyId ? { axisId: axis.id, keyId: a.keyId } : { axisId: axis.id }
+      })
+      .filter((a) => entryId || 'tagId' in a || 'keyId' in a)
+    return sent.length > 0 ? sent : undefined
+  }
   const debitCents = totalCents(watchedLines, 'debit')
   const creditCents = totalCents(watchedLines, 'credit')
   const totalDebit = Number(debitCents) / 100
@@ -263,6 +372,11 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
           companyId,
           fiscalYearId: selectedFiscalYearId,
           ...data,
+          // The form's own fields (lineId, the picked labels) stay in the form
+          lines: data.lines.map((line) => {
+            const analytics = analyticsOf(line)
+            return { accountId: line.accountId, debit: line.debit, credit: line.credit, description: line.description, ...(analytics && { analytics }) }
+          }),
         }),
       })
 
@@ -488,6 +602,18 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
                           </Button>
                         )}
                       </div>
+                      {tagging && watchedLines[index] && taggable(watchedLines[index]) ? (
+                        <div className="col-span-2 min-w-0 @min-[44rem]/lines:col-span-5">
+                          <EntryLineAnalytics
+                            index={index}
+                            axes={activeAxes}
+                            value={watchedLines[index].analytics ?? []}
+                            onChange={(value) => setValue(`lines.${index}.analytics`, value, { shouldDirty: true })}
+                            splits={splitsOf(watchedLines[index])}
+                            cardHref={entryId ? `/${companyId}/entries/${entryId}` : undefined}
+                          />
+                        </div>
+                      ) : null}
                     </li>
                   )
                 })}
@@ -514,6 +640,28 @@ export function EntryForm({ companyId, journals, accounts: initialAccounts, entr
               <Plus aria-hidden />
               Ajouter une ligne
             </Button>
+
+            {tagging && watchedLines.some(taggable) ? (
+              <p className="text-muted-foreground text-xs">
+                Analytique&nbsp;: sur une ligne de charges (classe 6) ou de produits (classe 7), choisissez pour chaque axe
+                l&apos;étiquette qui reçoit toute la ligne, ou une clé de répartition. Pour répartir une ligne entre plusieurs
+                étiquettes à votre façon,{' '}
+                {entryId ? (
+                  <Link className="text-link underline-offset-4 hover:underline" href={`/${companyId}/entries/${entryId}`}>
+                    utilisez la carte Analytique de l&apos;écriture
+                  </Link>
+                ) : (
+                  "enregistrez l'écriture puis utilisez la carte Analytique de sa page"
+                )}
+                .
+              </p>
+            ) : null}
+            {canTag && activeAxes.length > 0 && savedLines === 'error' ? (
+              <p className="text-muted-foreground text-xs">
+                Les étiquettes analytiques de l&apos;écriture ne se sont pas chargées&nbsp;: elles restent inchangées. Modifiez-les
+                sur la page de l&apos;écriture.
+              </p>
+            ) : null}
 
             {!isBalanced && (
               <Alert variant="destructive">

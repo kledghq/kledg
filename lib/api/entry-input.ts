@@ -7,6 +7,7 @@
 
 import { z } from 'zod'
 import type { EntryLineInput } from '@/lib/accounting/services'
+import { EntryLineAnalyticsSchema } from '@/lib/analytics/set-entry-analytics.service'
 
 const optionalText = z.string({ error: 'Texte attendu' }).nullish()
 const amount = z.union([z.number(), z.string()], { error: 'Montant attendu (nombre ou texte décimal)' }).nullish()
@@ -18,6 +19,8 @@ export const EntryLineBody = z.object({
   description: optionalText,
   auxiliaryAccountNumber: optionalText,
   auxiliaryAccountLabel: optionalText,
+  /** Class 6 and 7 lines: per axis, a tag or a key ({ axisId } alone removes the tags of the axis). Needs entries:update. */
+  analytics: EntryLineAnalyticsSchema.nullish(),
 })
 
 const EntryLinesBody = z.array(EntryLineBody, { error: 'Les lignes doivent être une liste' })
@@ -54,6 +57,7 @@ export function entryLines(lines: z.infer<typeof EntryLineBody>[] | null | undef
     description: line.description ?? null,
     auxiliaryAccountNumber: line.auxiliaryAccountNumber ?? null,
     auxiliaryAccountLabel: line.auxiliaryAccountLabel ?? null,
+    ...(line.analytics?.length && { analytics: line.analytics }),
   }))
 }
 

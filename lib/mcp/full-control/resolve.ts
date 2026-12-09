@@ -17,6 +17,21 @@ export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu 
 /** Amount in euros: a number or a decimal string, two decimals at most. */
 export const euros = z.union([z.number().min(0), z.string().regex(/^\d+(\.\d{1,2})?$/, 'Montant invalide')])
 
+/** Analytic tags of an entry line, given with the entry (create_draft_entry, update_draft_entry, #197). */
+export const entryLineAnalytics = z
+  .array(
+    z.object({
+      axisId: z.string().min(1).max(64).describe('Analytic axis id, from list_analytic_axes.'),
+      tagId: z.string().min(1).max(64).optional().describe('A tag of the axis: all of the line goes to it (or keyId).'),
+      keyId: z.string().min(1).max(64).optional().describe('An allocation key of the axis: the line is split by it (or tagId).'),
+    }),
+  )
+  .max(20)
+  .optional()
+  .describe(
+    'Class 6 and 7 lines only: per axis, a tag or an allocation key (needs entries:update). An axis without tagId nor keyId removes the line\'s tags on it. To split a line between several tags by hand, use set_entry_analytics after.',
+  )
+
 /** A fiscal year of the company (404 for an id of another company), shared with the API routes. */
 export { FISCAL_YEAR_NOT_FOUND, ownedFiscalYear } from '@/lib/accounting/manage-fiscal-years.service'
 
