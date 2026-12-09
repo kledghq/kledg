@@ -14,7 +14,9 @@
  *   France, in or outside the EU (art. 259, 1° and 283-2), B2 intra-Community
  *   acquisitions of goods, B4 purchases of art. 283-1 (subaccount 44528,
  *   classify.ts), B5 regularisations
- *   (sales credit notes), E2 sales without VAT (to split with E1 and F2);
+ *   (sales credit notes), E2 sales without VAT (to split with E1 and F2)
+ *   and services taxed in another member state (one-stop shop, 44579), E3
+ *   distance sales of goods taxed there (#190);
  * - 08 (20 %), 9B (10 %), 09 (5,5 %), T6 (2,1 %): base and tax of every
  *   taxed operation, sales and self-assessed purchases alike;
  * - 15 VAT previously deducted to pay back (supplier credit notes), 16 total
@@ -235,7 +237,15 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
     lineOf(L.B4, 'computed', { baseCents: sum(m.autoliquidationArt2831.map((b) => b.baseCents)) }, 'Achats auprès d’un assujetti non établi en France dont la société est redevable (article 283-1, second alinéa) : TVA autoliquidée au sous-compte 44528, taxée sur les lignes de taux, jamais ligne 17.'),
     lineOf(L.B5, 'computed', { baseCents: m.salesCreditNotes.baseCents }, 'Avoirs et rabais accordés aux clients : base des écritures qui diminuent le compte 44571.'),
     manual(L.E1, 'Exportations hors UE : à déplacer depuis E2.'),
-    lineOf(L.E2, 'computed', { baseCents: m.nonTaxedSalesCents }, 'Ventes (comptes 70) sans TVA : à répartir entre E1, E2 et F2 selon leur nature.'),
+    lineOf(
+      L.E2,
+      'computed',
+      { baseCents: m.nonTaxedSalesCents + Math.max(m.ossServicesSalesCents, 0) },
+      m.ossServicesSalesCents > 0
+        ? 'Ventes (comptes 70) sans TVA, à répartir entre E1, E2 et F2 selon leur nature, et prestations de services taxées dans un autre État membre déclarées au guichet unique (TVA au compte 44579).'
+        : 'Ventes (comptes 70) sans TVA : à répartir entre E1, E2 et F2 selon leur nature.',
+    ),
+    lineOf(L.E3, 'computed', { baseCents: Math.max(m.ossGoodsSalesCents, 0) }, 'Ventes à distance de biens taxées dans un autre État membre et déclarées au guichet unique : base des ventes dont la TVA est au compte 44579 (sa TVA ne figure pas sur la CA3).'),
     manual(L.F2, 'Livraisons intracommunautaires : à déplacer depuis E2.'),
     ...rateRows,
     ...importRows,
@@ -321,7 +331,15 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
 
   const lines: VatReturnLine[] = [
     manual(L.L02, 'Exportations hors UE : à déplacer depuis la ligne 03.'),
-    lineOf(L.L03, 'computed', { baseCents: m.nonTaxedSalesCents }, 'Ventes (comptes 70) sans TVA : à répartir entre les lignes 02, 03 et 04 selon leur nature.'),
+    lineOf(
+      L.L03,
+      'computed',
+      { baseCents: m.nonTaxedSalesCents + Math.max(m.ossServicesSalesCents, 0) },
+      m.ossServicesSalesCents > 0
+        ? 'Ventes (comptes 70) sans TVA, à répartir entre les lignes 02, 03 et 04 selon leur nature, et prestations de services taxées dans un autre État membre déclarées au guichet unique (TVA au compte 44579).'
+        : 'Ventes (comptes 70) sans TVA : à répartir entre les lignes 02, 03 et 04 selon leur nature.',
+    ),
+    lineOf(L.L3A, 'computed', { baseCents: Math.max(m.ossGoodsSalesCents, 0) }, 'Ventes à distance de biens taxées dans un autre État membre et déclarées au guichet unique : base des ventes dont la TVA est au compte 44579 (sa TVA ne figure pas sur la CA12).'),
     manual(L.L04, 'Livraisons intracommunautaires : à déplacer depuis la ligne 03.'),
     ...rateRows,
     ab,

@@ -41,6 +41,8 @@ export interface MappedInvoice {
   attachmentFileName: string | null
   lines: MappedLine[]
   totals: InvoiceTotals
+  /** Member state whose VAT the lines carry (one-stop shop, oss.ts); absent or null: French VAT. */
+  vatCountry?: string | null
 }
 
 export type MapResult = { kind: 'ok'; invoice: MappedInvoice } | { kind: 'ignored' } | { kind: 'refused'; reason: string }

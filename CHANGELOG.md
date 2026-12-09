@@ -4,6 +4,10 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ## [Non publié]
 
+### Ajouté
+
+- Guichet unique OSS (#190) : une facture Stripe taxée dans un autre État membre de l'Union (vente à distance ou service à un particulier au-delà de 10 000 €, ou par option) s'importe au lieu d'être écartée. Comptabilisée, sa TVA va au compte 44579 « TVA collectée due dans un autre État membre (guichet unique) », ouvert s'il manque, et reste hors de la CA3 et de la CA12 : la base des biens va en ligne E3 (3A sur la CA12), celle des services en E2 (03). La page des déclarations de TVA présente, pour une société qui a de telles ventes, la déclaration OSS du trimestre par État, taux, biens ou services, avec la base, la TVA, les avoirs, les factures pas encore validées, le contrôle avec le compte 44579 et l'échéance. Aussi par l'outil MCP `get_oss_return`. Une facture taxée hors de l'Union ou dans plusieurs pays reste écartée. Migration de la base : État de la TVA des factures. Détail technique et sources dans docs/declarations-tva.md.
+
 ## [0.12.0] - 2026-12-09
 
 ### Ajouté

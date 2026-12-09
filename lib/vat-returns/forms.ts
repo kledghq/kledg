@@ -78,6 +78,7 @@ export const CA3_LINES = {
   B5: line('B5', '0036', 'Régularisations', 'base'),
   E1: line('E1', '0032', 'Exportations hors UE', 'base'),
   E2: line('E2', '0033', 'Autres opérations non imposables', 'base'),
+  E3: line('E3', '0047', 'Ventes à distance taxables dans un autre État membre au profit des personnes non assujetties, ventes B to C', 'base'),
   F2: line('F2', '0034', 'Livraisons intracommunautaires à destination d’une personne assujettie, ventes B to B', 'base'),
   L08: line('08', '0207', 'Taux normal 20 %', 'base-tax'),
   L09: line('09', '0105', 'Taux réduit 5,5 %', 'base-tax'),
@@ -111,6 +112,7 @@ export const CA3_LINES = {
 export const CA12_LINES = {
   L02: line('02', '0032', 'Exportations hors UE', 'base'),
   L03: line('03', '0033', 'Autres opérations non imposables', 'base'),
+  L3A: line('3A', '0047', 'Ventes à distance taxables dans un autre État membre au profit de personnes non assujetties', 'base'),
   L04: line('04', '0034', 'Livraisons intracommunautaires à destination d’une personne assujettie', 'base'),
   L5A: line('5A', '0207', 'Taux normal 20 %', 'base-tax'),
   L06: line('06', '0105', 'Taux réduit 5,5 %', 'base-tax'),

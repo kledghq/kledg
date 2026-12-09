@@ -1,0 +1,45 @@
+/**
+ * Sales taxed in another EU member state through the one-stop shop (OSS,
+ * guichet unique, #190, docs/factures-et-tiers.md). Pure facts shared by the
+ * Stripe import, the posting of an invoice and the VAT returns.
+ *
+ * - Which sales: B2C distance sales of goods and B2C services whose place of
+ *   taxation is the member state of consumption (CGI art. 258 A and 259 D:
+ *   above the 10 000 EUR threshold of art. 259 D, 2, or by option), declared
+ *   and paid in France through the OSS return (CGI art. 298 sexdecies G,
+ *   Directive 2006/112/CE art. 369a to 369k). Kledg takes the member state
+ *   and the rate the seller's tool (Stripe Tax) applied; it does not judge
+ *   the threshold.
+ * - Account: their VAT is owed to the other member state, paid through the
+ *   OSS return, never on the CA3. The PCG names no account for it; Kledg
+ *   opens 44579 "TVA collectée due dans un autre État membre (guichet
+ *   unique)", a subdivision of 4457 "Taxes sur le chiffre d'affaires
+ *   collectées par l'entreprise" (PCG art. 932-1 list, art. 933-1 lets the
+ *   company open subdivisions), outside 44571 so the CA3 never declares it.
+ * - CA3 and CA12 (notices 3310-CA3-SD and 3517-S-SD 2026): the base of the
+ *   distance sales of goods on line E3 (CA3) or 3A (CA12), "Ventes à
+ *   distance taxables dans un autre État membre au profit des personnes non
+ *   assujetties", code 0047; the services declared through the one-stop
+ *   shop among the other non-taxable operations, CA3 line E2 (the notice
+ *   lists "les ventes de services [...] délivrés par voie électronique à des
+ *   personnes non-assujetties [...] déclarées dans l'État membre de
+ *   consommation via le mini-guichet unique") and CA12 line 03.
+ */
+
+/** Member states of the European Union (ISO 3166-1 alpha-2, European Commission: 27 since 1 February 2020). */
+export const EU_MEMBER_STATES: ReadonlySet<string> = new Set([
+  'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT',
+  'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK',
+])
+
+/** A member state a French seller declares through the one-stop shop: any other than France. */
+export const isOssCountry = (country: string | null | undefined): boolean => !!country && country !== 'FR' && EU_MEMBER_STATES.has(country)
+
+/** 44579, the account of the VAT due in another member state (see above). */
+export const OSS_VAT_ACCOUNT = '44579'
+export const OSS_VAT_ACCOUNT_LABEL = 'TVA collectée due dans un autre État membre (guichet unique)'
+
+export const isOssVatCode = (code: string) => code.startsWith(OSS_VAT_ACCOUNT)
+
+/** Highest standard rate in the Union (Hungary, 27 %): a rate above it is a typing error, never a VAT rate. */
+export const MAX_EU_VAT_RATE_BP = 2700

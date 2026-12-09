@@ -31,6 +31,11 @@
  *   company opted to pay it on debits: until then it waits in 44574 "TVA
  *   collectée en attente d'encaissement" (subdivision of 4457), moved to
  *   44571 when the payment is recorded (invoice-payments.service.ts).
+ * - A sale taxed in another EU member state through the one-stop shop
+ *   (ossCountry, oss.ts, #190): its VAT goes to 44579 "TVA collectée due
+ *   dans un autre État membre (guichet unique)" on the invoice, never to
+ *   44574: the cash basis of CGI art. 269, 2, c is a French rule, and the
+ *   OSS return declares the VAT of the quarter of the supply.
  *
  * A credit note (type 381) posts the same lines on the opposite sides.
  *
@@ -43,7 +48,7 @@
 import { ValidationError } from '@/lib/accounting/errors'
 import { allocateCents, formatVatRate, type VatBreakdownRow } from './amounts'
 
-export type VatAccountKey = 'deductible' | 'deductibleFixedAssets' | 'deductiblePending' | 'collected' | 'collectedPending'
+export type VatAccountKey = 'deductible' | 'deductibleFixedAssets' | 'deductiblePending' | 'collected' | 'collectedPending' | 'collectedOss'
 
 export interface PlanLine {
   label: string
@@ -71,6 +76,8 @@ export interface PlanInput {
   supplierVatOnDebits?: boolean
   /** VAT franchise (CGI art. 293 B): no VAT deducted on purchases. */
   vatExempt: boolean
+  /** Sale taxed in this other EU member state through the one-stop shop (oss.ts): its VAT to 44579. */
+  ossCountry?: string | null
   /**
    * Purchases of a partly exempt company: the whole percent of the VAT it
    * deducts, its provisional coefficient de déduction (CGI ann. II art. 205
@@ -98,9 +105,10 @@ export interface PostingPlan {
 }
 
 function vatKeyOf(
-  input: Pick<PlanInput, 'direction' | 'servicesVatOnDebits' | 'supplierVatOnDebits'>,
+  input: Pick<PlanInput, 'direction' | 'servicesVatOnDebits' | 'supplierVatOnDebits' | 'ossCountry'>,
   line: Pick<PlanLine, 'nature' | 'fixedAsset'>,
 ): VatAccountKey {
+  if (input.direction === 'SALE' && input.ossCountry) return 'collectedOss'
   if (input.direction === 'PURCHASE') {
     if (line.fixedAsset) return 'deductibleFixedAssets'
     return line.nature === 'SERVICES' && !input.supplierVatOnDebits ? 'deductiblePending' : 'deductible'
@@ -112,7 +120,7 @@ const PENDING_KEYS: ReadonlySet<VatAccountKey> = new Set(['collectedPending', 'd
 
 /** VAT accounts an invoice needs, to resolve before planning. */
 export function vatAccountsNeeded(
-  input: Pick<PlanInput, 'direction' | 'lines' | 'breakdown' | 'servicesVatOnDebits' | 'supplierVatOnDebits' | 'vatExempt' | 'deductionPercent'>,
+  input: Pick<PlanInput, 'direction' | 'lines' | 'breakdown' | 'servicesVatOnDebits' | 'supplierVatOnDebits' | 'vatExempt' | 'deductionPercent' | 'ossCountry'>,
 ): VatAccountKey[] {
   if (input.direction === 'PURCHASE' && (input.vatExempt || input.deductionPercent === 0)) return []
   const keys = new Set<VatAccountKey>()
@@ -125,7 +133,7 @@ export function vatAccountsNeeded(
   return [...keys]
 }
 
-const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'collected', 'collectedPending']
+const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'collected', 'collectedPending', 'collectedOss']
 
 export function planInvoiceEntry(input: PlanInput): PostingPlan {
   if (input.lines.length === 0) throw new ValidationError('La facture n’a aucune ligne : ajoutez au moins une ligne avant de la comptabiliser.')
@@ -182,7 +190,7 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
       vatLines.push({
         accountId,
         ...side(amounts[k], 'debit'),
-        description: `${input.description}, TVA ${formatVatRate(row.vatRateBp)}${key === 'collectedPending' ? ' en attente d’encaissement' : key === 'deductiblePending' ? ' en attente de paiement' : ''}`,
+        description: `${input.description}, TVA ${key === 'collectedOss' ? `${input.ossCountry} ` : ''}${formatVatRate(row.vatRateBp)}${key === 'collectedPending' ? ' en attente d’encaissement' : key === 'deductiblePending' ? ' en attente de paiement' : key === 'collectedOss' ? ' (guichet unique)' : ''}`,
         vat: key,
       })
     })

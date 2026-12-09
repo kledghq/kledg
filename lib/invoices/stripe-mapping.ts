@@ -26,10 +26,17 @@
  *   without a country counts as French only for a customer in that
  *   territory or with no address. A tax of zero (reverse charge, exempt
  *   customer, not collecting) is a line at 0 %, whatever its country.
- * - Refused, with the reason: another country's VAT (an EU distance sale
- *   taxable abroad, declared through the OSS one-stop shop, CGI art. 258 A
- *   and 298 sexdecies G, not handled yet), another tax type (sales tax...),
- *   several taxes on a line, a negative line (a proration credit).
+ * - VAT of another EU member state (an EU distance sale or B2C service
+ *   taxable there, declared through the one-stop shop, CGI art. 258 A,
+ *   259 D and 298 sexdecies G, #190): the invoice takes that member state
+ *   (vatCountry) and its rates as Stripe Tax applied them, the tax on the
+ *   base within one cent, up to the highest rate of the Union (oss.ts). Its
+ *   VAT posts to 44579, outside the CA3. One member state per invoice: an
+ *   invoice mixing French VAT and another state's, or two states, is
+ *   refused.
+ * - Refused, with the reason: VAT of a country outside the Union, another
+ *   tax type (sales tax...), several taxes on a line, a negative line (a
+ *   proration credit).
  * - The lines' bases and taxes must add up to the invoice total, to the cent.
  */
 
@@ -38,6 +45,7 @@ import type { MappedInvoice, MappedLine, MapResult } from './qonto-mapping'
 import type { StripeInvoice, StripeInvoiceLine, StripeTaxRate } from '@/lib/banking/providers/stripe/client'
 import { stripeIdOf } from '@/lib/banking/providers/stripe/client'
 import { fitsAmountColumn } from '@/lib/utils/money'
+import { isOssCountry, MAX_EU_VAT_RATE_BP } from './oss'
 import { parisIsoDay } from '@/lib/utils/date'
 
 /** Stripe invoices not imported: drafts (not issued yet) and void ones (canceled). */
@@ -61,32 +69,36 @@ export function taxRateRefOf(tax: { tax_rate_details?: { tax_rate?: string | Str
 const percent = (bp: number) => `${(bp / 100).toLocaleString('fr-FR')}\u00a0%`
 
 /**
- * The French VAT rate (basis points) of a line tax of `taxCents` on
- * `baseCents`, or why it is not French VAT. `customerCountry` decides for a
- * rate created by hand without a country.
+ * The VAT rate (basis points) of a line tax of `taxCents` on `baseCents` and
+ * whose VAT it is: `country` null for French VAT, the member state for VAT
+ * of another EU member state (one-stop shop), or why Kledg does not take it.
+ * `customerCountry` decides for a rate created by hand without a country.
  */
-export function frenchVatRateOf(
+export function vatRateOf(
   baseCents: number,
   taxCents: number,
   rate: StripeTaxRate | null,
   customerCountry: string | null,
-): { rateBp: number } | { refused: string } {
-  if (taxCents === 0) return { rateBp: 0 }
+): { rateBp: number; country: string | null } | { refused: string } {
+  if (taxCents === 0) return { rateBp: 0, country: null }
   if (!rate) return { refused: 'taxe sans taux Stripe' }
   const rateBp = Math.round(rate.percentage * 100)
   const country = rate.country?.toUpperCase() ?? null
   if (rate.tax_type && rate.tax_type !== 'vat') return { refused: `taxe autre que la TVA (${rate.tax_type})` }
+  const matches = baseCents > 0 && withinCents(vatOnBaseCents(baseCents, rateBp), taxCents, 1)
+  const mismatch = `taxe de ${taxCents / 100} € sur ${baseCents / 100} € qui ne correspond pas au taux de ${percent(rateBp)}`
   if (country && !FRENCH_VAT_COUNTRIES.has(country)) {
-    return { refused: `TVA de ${country} à ${percent(rateBp)}\u00a0: vente taxable dans un autre pays (guichet unique OSS), à saisir dans Kledg` }
+    if (!isOssCountry(country)) return { refused: `TVA de ${country} à ${percent(rateBp)}\u00a0: pays hors de l’Union européenne, à saisir dans Kledg` }
+    if (rateBp <= 0 || rateBp > MAX_EU_VAT_RATE_BP) return { refused: `taux de TVA de ${percent(rateBp)} inconnu dans l’Union européenne` }
+    if (!matches) return { refused: mismatch }
+    return { rateBp, country }
   }
   if (!country && customerCountry && !FRENCH_VAT_COUNTRIES.has(customerCountry)) {
     return { refused: `taux Stripe sans pays pour un client situé en ${customerCountry}\u00a0: TVA française ou étrangère, à vérifier` }
   }
   if (!(FRENCH_VAT_RATES_BP as readonly number[]).includes(rateBp) || rateBp === 0) return { refused: `taux de TVA de ${percent(rateBp)} inconnu en France` }
-  if (baseCents <= 0 || !withinCents(vatOnBaseCents(baseCents, rateBp), taxCents, 1)) {
-    return { refused: `taxe de ${taxCents / 100} € sur ${baseCents / 100} € qui ne correspond pas au taux de ${percent(rateBp)}` }
-  }
-  return { rateBp }
+  if (!matches) return { refused: mismatch }
+  return { rateBp, country: null }
 }
 
 /** Stripe's quantity_decimal ("2.000000000000") without its trailing zeros. */
@@ -99,7 +111,7 @@ function quantityAndPrice(line: StripeInvoiceLine, baseCents: number): { quantit
   return { quantityThousandths: 1000, unitPriceCents: baseCents }
 }
 
-type LineResult = { kind: 'ok'; line: MappedLine; vatCents: number } | { kind: 'refused'; reason: string }
+type LineResult = { kind: 'ok'; line: MappedLine; vatCents: number; country: string | null } | { kind: 'refused'; reason: string }
 
 function mapLine(line: StripeInvoiceLine, index: number, taxRates: StripeTaxRates, customerCountry: string | null): LineResult {
   const position = `ligne ${index + 1}`
@@ -113,13 +125,14 @@ function mapLine(line: StripeInvoiceLine, index: number, taxRates: StripeTaxRate
   if (baseCents < 0) return { kind: 'refused', reason: `${position}\u00a0: montant négatif (avoir ou prorata) non repris` }
   const ref = tax ? taxRateRefOf(tax) : null
   const rate = typeof ref === 'string' ? (taxRates.get(ref) ?? null) : ref
-  const vat = frenchVatRateOf(baseCents, vatCents, rate, customerCountry)
+  const vat = vatRateOf(baseCents, vatCents, rate, customerCountry)
   if ('refused' in vat) return { kind: 'refused', reason: `${position}\u00a0: ${vat.refused}` }
   const vatRateBp = vat.rateBp
   const label = (line.description ?? '').trim() || `Ligne ${index + 1}`
   return {
     kind: 'ok',
     vatCents,
+    country: vatCents === 0 ? null : vat.country,
     line: { label: label.slice(0, 500), ...quantityAndPrice(line, baseCents), vatRateBp, totalExclTaxCents: baseCents },
   }
 }
@@ -151,12 +164,20 @@ export function mapStripeInvoice(invoice: StripeInvoice, lines: readonly StripeI
 
   const mapped: MappedLine[] = []
   const vatByRate = new Map<number, number>()
+  // Whose VAT the taxed lines carry: France (null) or one other member state
+  const countries = new Set<string | null>()
   for (const [index, line] of lines.entries()) {
     const result = mapLine(line, index, taxRates, invoice.customer_address?.country?.trim().toUpperCase() || null)
     if (result.kind === 'refused') return refuse(result.reason)
     mapped.push(result.line)
+    if (result.vatCents !== 0) countries.add(result.country)
     vatByRate.set(result.line.vatRateBp, (vatByRate.get(result.line.vatRateBp) ?? 0) + result.vatCents)
   }
+  if (countries.size > 1) {
+    const names = [...countries].map((c) => c ?? 'France').join(' et ')
+    return refuse(`TVA de plusieurs pays sur la facture (${names})\u00a0: une facture se déclare en France ou au guichet unique pour un seul État, à saisir dans Kledg`)
+  }
+  const vatCountry = countries.size === 1 ? ([...countries][0] ?? null) : null
   const bases = new Map<number, number>()
   for (const line of mapped) bases.set(line.vatRateBp, (bases.get(line.vatRateBp) ?? 0) + line.totalExclTaxCents)
   const breakdown: VatBreakdownRow[] = [...bases.entries()]
@@ -179,6 +200,7 @@ export function mapStripeInvoice(invoice: StripeInvoice, lines: readonly StripeI
     attachmentFileName: null,
     lines: mapped,
     totals,
+    vatCountry,
   })
 }
 

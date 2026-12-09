@@ -2072,6 +2072,8 @@ model Invoice {
   sellerVatNumber      String?
   buyerSiren           String?
   buyerVatNumber       String?
+  /// Sale taxed in another EU member state through the one-stop shop (OSS, CGI art. 298 sexdecies G): that member state of consumption (ISO 3166-1 alpha-2, "DE"), its VAT rates on the lines; null for French VAT.
+  vatCountry           String?          @db.VarChar(2)
   totalExclTax         Decimal          @db.Decimal(15, 2)
   totalVat             Decimal          @db.Decimal(15, 2)
   totalInclTax         Decimal          @db.Decimal(15, 2)

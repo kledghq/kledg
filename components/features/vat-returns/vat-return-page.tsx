@@ -4,7 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
-import { ArrowRight, CalendarClock, Download, FilePlus2, FileText, Info, Landmark } from 'lucide-react'
+import { ArrowRight, CalendarClock, ChevronLeft, ChevronRight, Download, FilePlus2, FileText, Info, Landmark } from 'lucide-react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'
@@ -25,6 +25,8 @@ import type { VatReturnView } from '@/lib/vat-returns/load-vat-return.service'
 import type { VatReturnLine } from '@/lib/vat-returns/compute'
 import type { CheckSeverity } from '@/lib/vat-returns/checks'
 import type { VatSettlementResult } from '@/lib/vat-returns/prepare-vat-settlement.service'
+import type { OssReturn } from '@/lib/vat-returns/oss-return.service'
+import { formatVatRate } from '@/lib/invoices/amounts'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -349,6 +351,111 @@ function PageSkeleton() {
  * the checks, the settlement draft and the record of the filing. Kledg
  * prepares; the user files on impots.gouv.fr.
  */
+const COUNTRY_NAMES = new Intl.DisplayNames(['fr'], { type: 'region' })
+const countryName = (code: string) => COUNTRY_NAMES.of(code) ?? code
+
+/** The quarter before or after a key "2026-T3". */
+function shiftQuarter(key: string, by: number): string {
+  const index = Number(key.slice(0, 4)) * 4 + Number(key.slice(6)) - 1 + by
+  return `${Math.floor(index / 4)}-T${(index % 4) + 1}`
+}
+
+/**
+ * The OSS return of a quarter (guichet unique, #190): the sales taxed in
+ * another member state, by state, rate and goods or services. Shown only
+ * when the company has such sales.
+ */
+function OssReturnCard({ companyId }: { companyId: string }) {
+  const [quarter, setQuarter] = React.useState<string | null>(null)
+  const base = `/api/companies/${encodeURIComponent(companyId)}/vat-returns/oss`
+  const { data, error } = useJson<OssReturn>(quarter ? `${base}?quarter=${quarter}` : base, 'La déclaration OSS ne s’est pas chargée.')
+  if (error) return null
+  if (!data?.hasOssSales) return null
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Guichet unique OSS, {data.quarter}e trimestre {data.year}</h2>
+        </CardTitle>
+        <CardDescription>
+          Ventes à des particuliers taxées dans un autre État membre (TVA au compte 44579). Cette TVA ne figure pas sur la CA3&nbsp;: elle se déclare et se paie au guichet unique sur impots.gouv.fr, au plus tard le {formatDisplayDate(data.dueDate)}.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" onClick={() => setQuarter(shiftQuarter(data.period, -1))}>
+            <ChevronLeft aria-hidden />
+            Trimestre précédent
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setQuarter(shiftQuarter(data.period, 1))}>
+            Trimestre suivant
+            <ChevronRight aria-hidden />
+          </Button>
+        </div>
+        {data.rows.length === 0 ? (
+          <p className="text-muted-foreground text-sm">Aucune vente taxée dans un autre État membre sur ce trimestre.</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>État membre</TableHead>
+                <TableHead>Taux</TableHead>
+                <TableHead>Nature</TableHead>
+                <TableHead className="text-right">Base</TableHead>
+                <TableHead className="text-right">TVA</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.rows.map((row) => (
+                <TableRow key={`${row.country}-${row.rateBp}-${row.nature}`}>
+                  <TableCell>{countryName(row.country)}</TableCell>
+                  <TableCell>{formatVatRate(row.rateBp)}</TableCell>
+                  <TableCell>{row.nature === 'GOODS' ? 'Biens' : 'Services'}</TableCell>
+                  <TableCell className="text-right">
+                    <Amount value={euros(row.baseCents)} />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Amount value={euros(row.vatCents)} />
+                  </TableCell>
+                </TableRow>
+              ))}
+              <TableRow>
+                <TableCell colSpan={3} className="font-medium">
+                  Total
+                </TableCell>
+                <TableCell className="text-right font-medium">
+                  <Amount value={euros(data.totalBaseCents)} />
+                </TableCell>
+                <TableCell className="text-right font-medium">
+                  <Amount value={euros(data.totalVatCents)} />
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        )}
+        {data.waiting.length > 0 ? (
+          <Alert>
+            <Info aria-hidden />
+            <AlertTitle>{plural(data.waiting.length, 'facture', 'factures')} pas encore comptée{data.waiting.length > 1 ? 's' : ''}</AlertTitle>
+            <AlertDescription>
+              {data.waiting.map((w) => `${w.number ?? 'sans numéro'} (${w.reason === 'draft' ? 'écriture en brouillon' : 'non comptabilisée'})`).join(', ')}. Validez leur écriture pour les déclarer.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {data.ledgerVatCents !== data.totalVatCents ? (
+          <Alert>
+            <Info aria-hidden />
+            <AlertTitle>Le compte 44579 ne correspond pas aux factures</AlertTitle>
+            <AlertDescription>
+              Mouvements du trimestre au compte 44579&nbsp;: <Amount value={euros(data.ledgerVatCents)} />, factures&nbsp;: <Amount value={euros(data.totalVatCents)} />. Vérifiez les écritures saisies à la main sur ce compte.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+      </CardContent>
+    </Card>
+  )
+}
+
 export function VatReturnPage({ companyId }: { companyId: string }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -596,6 +703,8 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
             <SettlementCard companyId={companyId} view={view} canWrite={canWrite} onDone={reload} />
             <FilingCard key={view.period.id} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
           </div>
+
+          <OssReturnCard companyId={companyId} />
 
           <Card>
             <CardHeader>

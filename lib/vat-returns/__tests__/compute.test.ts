@@ -577,3 +577,60 @@ describe('imports (CA3 A4, I1 to I6, 24)', () => {
     expect(line(ca12, '16').amount).toBe(2_000)
   })
 })
+
+// #190: sales taxed in another member state through the one-stop shop
+// (CGI art. 258 A, 259 D and 298 sexdecies G). Their VAT, on 44579, is
+// declared on the OSS return; the CA3 lists their base: distance sales of
+// goods on E3 (box 0047), services with the other non-taxable operations on
+// E2 (notice 3310-CA3-SD 2026); the CA12 on 3A (box 0047) and 03.
+describe('sales taxed in another member state (one-stop shop): E3, E2, 3A and 03, VAT outside the return', () => {
+  const invoiceOf = (lines: Array<[number, 'GOODS' | 'SERVICES']>): VatInvoiceSource => ({
+    lines: lines.map(([baseCents, nature]) => ({ rateBp: nature === 'GOODS' ? 700 : 1900, baseCents, nature })),
+    breakdown: [],
+  })
+  // A German customer: 1 000 € of software (706) and 200 € of books (707), German VAT 19 % and 7 %
+  const ossSale = entry(
+    [
+      ['411000', 140_400, 0],
+      ['706000', 0, 100_000],
+      ['707000', 0, 20_000],
+      ['445790', 0, 19_000 + 1_400],
+    ],
+    { invoice: invoiceOf([[100_000, 'SERVICES'], [20_000, 'GOODS']]) },
+  )
+  // A book sold by distance to Italy, 50 € refunded by a credit note (Italian VAT 4 %)
+  const credit = entry([
+    ['707000', 5_000, 0],
+    ['445790', 200, 0],
+    ['411000', 0, 5_200],
+  ])
+  const french = sale(10_000, 2_000)
+  const movements = classifyEntries([ossSale, credit, french])
+
+  it('keeps 44579 out of the VAT collected and lists it as declared on the OSS return', () => {
+    expect(movements.groups.collected).toBe(2_000)
+    expect(movements.ossVatCents).toBe(20_400 - 200)
+    expect(movements.unhandled).toEqual([])
+    expect(movements.unidentified).toEqual([])
+  })
+
+  it('splits the sales by the invoice lines, a credit note by account', () => {
+    expect(movements.ossServicesSalesCents).toBe(100_000)
+    expect(movements.ossGoodsSalesCents).toBe(20_000 - 5_000)
+    expect(movements.nonTaxedSalesCents).toBe(0)
+  })
+
+  it('declares the goods on E3 (0047) and the services on E2 of the CA3, the French sale alone on line 08', () => {
+    const ca3 = computeVatReturn({ form: 'CA3', movements, creditCarriedCents: 0 })
+    expect(line(ca3, 'E3')).toMatchObject({ box: '0047', base: 150 })
+    expect(line(ca3, 'E2')).toMatchObject({ box: '0033', base: 1_000 })
+    expect(line(ca3, '08')).toMatchObject({ base: 100, amount: 20 })
+    expect(ca3.result).toMatchObject({ kind: 'due', dueEuros: 20 })
+  })
+
+  it('declares them on 3A (0047) and 03 of the CA12', () => {
+    const ca12 = computeVatReturn({ form: 'CA12', movements, creditCarriedCents: 0 })
+    expect(line(ca12, '3A')).toMatchObject({ box: '0047', base: 150 })
+    expect(line(ca12, '03')).toMatchObject({ box: '0033', base: 1_000 })
+  })
+})
