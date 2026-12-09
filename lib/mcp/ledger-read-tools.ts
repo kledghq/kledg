@@ -76,7 +76,7 @@ export function registerLedgerReadTools(server: McpServer, guard: CompanyGuard) 
         accountPrefix: z.string().regex(/^\d{1,10}$/, 'Préfixe de compte invalide').optional().describe('General ledger: only the accounts whose number starts with it, e.g. 401.'),
         journalId: z.string().max(64).optional().describe('Journal report: one journal id (from list_journals), all journals by default.'),
         axisId: z.string().min(1).max(64).optional().describe('General ledger, with tagId: an analytic axis, from list_analytic_axes.'),
-        tagId: z.string().min(1).max(64).optional().describe('General ledger, with axisId: only the share of the lines this tag received.'),
+        tagId: z.string().min(1).max(64).optional().describe('General ledger, with axisId: only the share of the lines this tag received; none for the lines no tag of the axis received (its "Sans étiquette" row).'),
       }),
       annotations: READ_ONLY,
     },

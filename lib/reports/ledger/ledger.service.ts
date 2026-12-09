@@ -21,7 +21,7 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { endOfDay, normalizeDate, startOfDay } from '@/lib/utils/date'
 import { OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
-import { lineAmountsSql, sqlTimestamp, sumLedgerTotals, type AnalyticTagFilter } from './aggregate'
+import { UNTAGGED, lineAmountsSql, sqlTimestamp, sumLedgerTotals, type AnalyticTagFilter } from './aggregate'
 import { fromCents } from '@/lib/utils/money'
 
 export interface LedgerLine {
@@ -57,7 +57,7 @@ export interface LedgerReport {
   period: { startDate: string; endDate: string }
   accounts: LedgerAccount[]
   totals: LedgerTotals
-  /** The tag the report is filtered on, with its names. */
+  /** The tag the report is filtered on, with its names (tagId "none": what no tag of the axis received). */
   analyticTag?: { axisId: string; axisName: string; tagId: string; tagName: string }
 }
 
@@ -134,6 +134,15 @@ async function loadPeriodLines(companyId: string, fiscalYearId: string, periodSt
   return rows.map(({ debit, credit, ...line }) => ({ ...line, debitCents: Number(debit), creditCents: Number(credit) }))
 }
 
+/** The tag of the filter with its axis, scoped to the company; for UNTAGGED, the axis and the "Sans étiquette" name. */
+async function analyticTagOf(companyId: string, filter: AnalyticTagFilter) {
+  if (filter.tagId === UNTAGGED) {
+    const axis = await prisma.analyticAxis.findFirst({ where: { id: filter.axisId, companyId }, select: { id: true, name: true } })
+    return axis ? { id: UNTAGGED, name: 'Sans étiquette', axis } : null
+  }
+  return prisma.analyticTag.findFirst({ where: { id: filter.tagId, axisId: filter.axisId, companyId }, select: { id: true, name: true, axis: { select: { id: true, name: true } } } })
+}
+
 export async function getLedger(query: LedgerQuery): Promise<LedgerReport> {
   const { companyId } = query
   const fiscalYear = query.fiscalYearId
@@ -161,9 +170,7 @@ export async function getLedger(query: LedgerQuery): Promise<LedgerReport> {
   const periodEnd = endOfDay(end)
 
   // A tag of another company or of another axis is missing, like everywhere else
-  const tag = query.analyticTag
-    ? await prisma.analyticTag.findFirst({ where: { id: query.analyticTag.tagId, axisId: query.analyticTag.axisId, companyId }, select: { id: true, name: true, axis: { select: { id: true, name: true } } } })
-    : null
+  const tag = query.analyticTag ? await analyticTagOf(companyId, query.analyticTag) : null
   if (query.analyticTag && !tag) throw new NotFoundError('Étiquette analytique introuvable')
 
   // Totals are summed by PostgreSQL (lib/reports/ledger/aggregate.ts); the

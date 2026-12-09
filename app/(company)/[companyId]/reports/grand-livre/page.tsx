@@ -2,7 +2,7 @@
 
 import { AnalyticTagFilter, analyticTagParams, type AnalyticTagFilterValue } from '@/components/features/analytics/analytic-tag-filter'
 import { useState, useEffect } from 'react'
-import { useParams } from 'next/navigation'
+import { useParams, useSearchParams } from 'next/navigation'
 
 import { logger } from '@/lib/logger'
 import { NoCompanySelected } from '@/components/features/companies/no-company-selected'
@@ -29,14 +29,27 @@ interface FiscalYear {
 export default function GrandLivrePage() {
   const params = useParams()
   const companyId = params?.companyId as string
+  // A link may open the page on a period and a tag (?fiscalYearId= | &startDate=&endDate=, &axisId=&tagId=), like the drill-down of the Résultat analytique
+  const searchParams = useSearchParams()
+  const [linked] = useState(() => {
+    const startDate = searchParams?.get('startDate') ?? ''
+    const endDate = searchParams?.get('endDate') ?? ''
+    const axisId = searchParams?.get('axisId') ?? ''
+    const tagId = searchParams?.get('tagId') ?? ''
+    return {
+      range: startDate && endDate ? { startDate, endDate } : null,
+      fiscalYearId: searchParams?.get('fiscalYearId') || undefined,
+      analyticTag: axisId && tagId ? `${axisId}:${tagId}` : '',
+    }
+  })
   const [grandLivre, setGrandLivre] = useState<GrandLivreData | null>(null)
   const [loading, setLoading] = useState(false)
-  const [filterType, setFilterType] = useState<'fiscalYear' | 'dateRange'>('fiscalYear')
-  const [selectedFiscalYearId, setSelectedFiscalYearId] = useState<string | undefined>(undefined)
+  const [filterType, setFilterType] = useState<'fiscalYear' | 'dateRange'>(linked.range ? 'dateRange' : 'fiscalYear')
+  const [selectedFiscalYearId, setSelectedFiscalYearId] = useState<string | undefined>(linked.fiscalYearId)
   const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>([])
-  const [startDate, setStartDate] = useState('')
-  const [endDate, setEndDate] = useState('')
-  const [analyticTag, setAnalyticTag] = useState<AnalyticTagFilterValue>('')
+  const [startDate, setStartDate] = useState(linked.range?.startDate ?? '')
+  const [endDate, setEndDate] = useState(linked.range?.endDate ?? '')
+  const [analyticTag, setAnalyticTag] = useState<AnalyticTagFilterValue>(linked.analyticTag)
 
   useEffect(() => {
     async function loadFiscalYears() {
@@ -55,11 +68,12 @@ export default function GrandLivrePage() {
 
     if (companyId) {
       loadFiscalYears()
+      if (linked.range) return
       const year = new Date().getFullYear()
       setStartDate(`${year}-01-01`)
       setEndDate(`${year}-12-31`)
     }
-  }, [companyId])
+  }, [companyId, linked])
 
   useEffect(() => {
     if (companyId && (filterType === 'fiscalYear' ? selectedFiscalYearId : (startDate && endDate))) {

@@ -7,8 +7,10 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { useAnalyticAxes } from './analytic-target-fields'
 
 const ALL = 'all'
+/** tagId of what no tag of an axis received (UNTAGGED of lib/reports/ledger/aggregate.ts, a server module). */
+export const UNTAGGED_TAG_ID = 'none'
 
-/** "axisId:tagId" of a chosen tag, or '' for every line. */
+/** "axisId:tagId" of a chosen tag ("axisId:none" for the lines without tag on the axis), or '' for every line. */
 export type AnalyticTagFilterValue = string
 
 /** The query parameters of a chosen tag (axisId, tagId), none for every line. */
@@ -46,11 +48,18 @@ export function AnalyticTagFilter({ companyId, value, onChange }: { companyId: s
                     {tag.archived ? ' (archivée)' : ''}
                   </SelectItem>
                 ))}
+                <SelectItem value={`${axis.id}:${UNTAGGED_TAG_ID}`}>Sans étiquette ({axis.name})</SelectItem>
               </SelectGroup>
             ))}
         </SelectContent>
       </Select>
-      {value ? <p className="text-muted-foreground text-xs">Seule la part des lignes de charges et de produits donnée à cette étiquette est comptée.</p> : null}
+      {value ? (
+        <p className="text-muted-foreground text-xs">
+          {value.endsWith(`:${UNTAGGED_TAG_ID}`)
+            ? "Seules les lignes de charges et de produits qu'aucune étiquette de l'axe n'a reçues sont comptées, hors écriture de clôture."
+            : 'Seule la part des lignes de charges et de produits donnée à cette étiquette est comptée.'}
+        </p>
+      ) : null}
     </div>
   )
 }

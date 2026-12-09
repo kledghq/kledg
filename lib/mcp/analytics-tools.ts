@@ -2,7 +2,8 @@
  * Read tools of analytic accounting (#197, docs/analytique.md):
  * list_analytic_axes (axes and tags, with their ids for set_entry_analytics),
  * get_entry_analytics (the tags of each line of an entry) and
- * get_analytic_report (the result per tag of an axis). Same rights as the
+ * get_analytic_report (the result per tag of an axis, per month, against
+ * the previous fiscal year, crossed with a second axis). Same rights as the
  * web UI: the company guard, then the services scope everything by company.
  * Amounts in euros.
  */
@@ -16,7 +17,7 @@ import { parseInput } from '@/lib/api/zod-fields'
 import { listAnalyticAxes } from '@/lib/analytics/manage-analytics.service'
 import { getEntryAnalytics } from '@/lib/analytics/set-entry-analytics.service'
 import { LinesToTagQuerySchema, listLinesToTag } from '@/lib/analytics/lines-to-tag.service'
-import { AnalyticReportQuerySchema, getAnalyticReport } from '@/lib/analytics/get-analytic-report.service'
+import { ANALYTIC_REPORT_VIEWS, AnalyticReportQuerySchema, getAnalyticReport } from '@/lib/analytics/get-analytic-report.service'
 import { shareToPercent } from '@/lib/analytics/allocations'
 import { fromCents } from '@/lib/utils/money'
 
@@ -145,7 +146,7 @@ export function registerAnalyticsReadTools(server: McpServer, guard: CompanyGuar
       title: 'Résultat analytique',
       description: describeTool({
         summary:
-          'The result per tag of an analytic axis over a fiscal year (or a period of it): for each tag its produits (class 7), charges (class 6) and result, with the detail per account; what no tag received is the "Sans étiquette" row, so the rows add up to the result of the income statement (validated entries, closing entries excluded).',
+          'The result per tag of an analytic axis over a fiscal year (or a period of it): for each tag its produits (class 7), charges (class 6) and result, with the detail per account; what no tag received is the "Sans étiquette" row, so the rows add up to the result of the income statement (validated entries, closing entries excluded). view monthly adds the result per tag and per calendar month (each row\'s months add up to its result); view compare adds the result per tag of the previous fiscal year (the same days one year earlier when a part of the year is asked) and the variation, or previousFiscalYear null when there is none. crossAxisId adds the matrix of the results of each pair (tag of the axis, tag of the second axis), "Sans étiquette" on both sides, whose row totals are the results of this axis and column totals those of the second axis, to the cent. The lines behind a row are the general ledger filtered with get_ledger_report (axisId, tagId; tagId none for the "Sans étiquette" row).',
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
@@ -159,14 +160,25 @@ export function registerAnalyticsReadTools(server: McpServer, guard: CompanyGuar
         startDate: isoDate.optional().describe('First day counted, within the fiscal year. Defaults to its first day.'),
         endDate: isoDate.optional().describe('Last day counted. Defaults to the last day of the fiscal year.'),
         detail: z.boolean().default(false).describe('true: also return the amount of each account per tag.'),
+        view: z.enum(ANALYTIC_REPORT_VIEWS).default('total').describe('total (default): the result per tag; monthly: also per month; compare: also against the previous fiscal year.'),
+        crossAxisId: z.string().min(1).max(64).optional().describe('A second axis id, from list_analytic_axes: also return the cross matrix of both axes.'),
       }),
       annotations: READ_ONLY,
     },
     (args) =>
       run(async () => {
         await guard.require(args.companyId, { reports: ['read'] })
-        const query = parseInput(AnalyticReportQuerySchema, { axisId: args.axisId, fiscalYearId: args.fiscalYearId, startDate: args.startDate, endDate: args.endDate })
+        const query = parseInput(AnalyticReportQuerySchema, {
+          axisId: args.axisId,
+          fiscalYearId: args.fiscalYearId,
+          startDate: args.startDate,
+          endDate: args.endDate,
+          view: args.view,
+          crossAxisId: args.crossAxisId,
+        })
         const report = await getAnalyticReport(args.companyId, query)
+        const amounts = (a: { produitsCents: number; chargesCents: number; resultatCents: number }) => ({ produits: fromCents(a.produitsCents), charges: fromCents(a.chargesCents), resultat: fromCents(a.resultatCents) })
+        const { monthly, comparison, cross } = report
         return json({
           axis: report.axis,
           fiscalYear: report.fiscalYear,
@@ -180,7 +192,33 @@ export function registerAnalyticsReadTools(server: McpServer, guard: CompanyGuar
             resultat: fromCents(r.resultatCents),
             ...(args.detail ? { accounts: r.accounts.map((a) => ({ account: a.code, label: a.label, side: a.side, amount: fromCents(a.amountCents) })) } : {}),
           })),
-          totals: { produits: fromCents(report.totals.produitsCents), charges: fromCents(report.totals.chargesCents), resultat: fromCents(report.totals.resultatCents) },
+          totals: amounts(report.totals),
+          ...(monthly && {
+            monthly: {
+              months: monthly.months,
+              rows: monthly.rows.map((r) => ({ tagId: r.tagId, tag: r.name, archived: r.archived, resultatByMonth: r.monthsCents.map(fromCents), resultat: fromCents(r.resultatCents) })),
+              totals: { resultatByMonth: monthly.totals.monthsCents.map(fromCents), resultat: fromCents(monthly.totals.resultatCents) },
+            },
+          }),
+          ...(comparison && {
+            comparison: {
+              previousFiscalYear: comparison.previousFiscalYear,
+              previousPeriod: comparison.previousPeriod,
+              ...(comparison.rows &&
+                comparison.totals && {
+                  rows: comparison.rows.map((r) => ({ tagId: r.tagId, tag: r.name, archived: r.archived, current: amounts(r.current), previous: amounts(r.previous), variation: fromCents(r.variationCents) })),
+                  totals: { current: amounts(comparison.totals.current), previous: amounts(comparison.totals.previous), variation: fromCents(comparison.totals.variationCents) },
+                }),
+            },
+          }),
+          ...(cross && {
+            cross: {
+              axis: cross.axis,
+              columns: cross.columns.map((c) => ({ tagId: c.tagId, tag: c.name, archived: c.archived })),
+              rows: cross.rows.map((r) => ({ tagId: r.tagId, tag: r.name, archived: r.archived, resultatByColumn: r.cellsCents.map(fromCents), resultat: fromCents(r.resultatCents) })),
+              totals: { resultatByColumn: cross.totals.cellsCents.map(fromCents), resultat: fromCents(cross.totals.resultatCents) },
+            },
+          }),
         })
       }),
   )

@@ -308,7 +308,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
         startDate: isoDate,
         endDate: isoDate,
         axisId: z.string().min(1).max(64).optional().describe('With tagId: an analytic axis, from list_analytic_axes.'),
-        tagId: z.string().min(1).max(64).optional().describe('With axisId: only the share of the lines this tag received.'),
+        tagId: z.string().min(1).max(64).optional().describe('With axisId: only the share of the lines this tag received; none for the lines no tag of the axis received.'),
       }),
       annotations: readOnly,
       _meta: viewMeta('statement'),
