@@ -34,7 +34,7 @@ export const STRIPE_TEMPLATES: RuleTemplate[] = [
     id: 'stripe-paiements',
     name: 'Paiements reçus sur Stripe',
     category: 'stripe',
-    description: 'Paiements de vos clients sur le compte Stripe, au montant payé (frais à part), en ventes de prestations de services (706).',
+    description: 'Paiements de vos clients sur le compte Stripe, au montant payé (frais à part), en ventes de prestations de services (706) à 20\u00a0%. Un paiement Checkout ou Payment Link dont Stripe a calculé la taxe est passé avant, avec cette taxe, par taux et par pays\u00a0: la règle ne prend que les autres.',
     conditions: [CREDIT, operationTypeMatches('^stripe\\.(charge|payment)$', 'Paiement reçu sur le compte Stripe')],
     lines: [collectedVatLine('706')],
     vat: { treatment: 'collected', why: SALE_WHY },

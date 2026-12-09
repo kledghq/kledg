@@ -149,6 +149,21 @@ export async function refreshCompany(
     logger.error(`Stripe invoice payments failed for company ${companyId}:`, error)
   }
 
+  // Then the Stripe payments without invoice (Checkout, Payment Links) whose
+  // tax Stripe computed are booked with that tax, by rate and country (#190),
+  // before the "Paiements reçus sur Stripe" rule would book them at 20 %.
+  try {
+    const stripeConnected = await prisma.integration.count({ where: { companyId, provider: 'STRIPE', status: 'active', type: 'BANKING' } })
+    if (stripeConnected > 0) {
+      const { stripeClientFor } = await import('@/lib/invoices/import-stripe-invoices.service')
+      const { bookStripeTaxPayments } = await import('@/lib/invoices/stripe-tax-payments.service')
+      await bookStripeTaxPayments(companyId, await stripeClientFor(companyId))
+    }
+  } catch (error) {
+    if (error instanceof ApprovedStateChangedError) throw error
+    logger.error(`Stripe tax payments failed for company ${companyId}:`, error)
+  }
+
   // Step 2: apply the rules marked "Créer automatiquement l'écriture" to the
   // unreconciled transactions of the active fiscal year. The other rules stay
   // suggestions in the Rapprochement queue (lib/transactions/rule-matcher.ts).

@@ -26,6 +26,16 @@
  *   are the link (https://docs.stripe.com/changelog/basil/2025-03-31/add-support-for-multiple-partial-payments-on-invoices);
  *   taxes are line.taxes and invoice.total_taxes
  *   (https://docs.stripe.com/changelog/basil/2025-03-31/invoice-tax-configurations).
+ * - Payments without invoice (#190): GET /v1/charges/:id
+ *   (https://docs.stripe.com/api/charges/retrieve) for the payment intent
+ *   of a charge, then GET /v1/checkout/sessions?payment_intent=
+ *   (https://docs.stripe.com/api/checkout/sessions/list, "Only return the
+ *   Checkout Session for the PaymentIntent specified"), with
+ *   total_details.breakdown expanded: it is includable, not returned by
+ *   default (https://docs.stripe.com/api/checkout/sessions/object); each
+ *   breakdown.taxes[] item carries the full TaxRate (country, percentage,
+ *   tax_type), its amount and taxable_amount. Payment Links create
+ *   Checkout Sessions (Session.payment_link).
  *
  * Amounts are integers in the smallest unit of the currency (money.ts).
  * Errors: 401 is a key Stripe does not know, 403 a key that lacks a
@@ -52,6 +62,10 @@ export const STRIPE_KEY_PERMISSIONS_MESSAGE =
 /** A restricted key that cannot read the invoices or their payments. */
 export const STRIPE_INVOICES_PERMISSIONS_MESSAGE =
   "La clé Stripe n'a pas les droits pour lire les factures\u00a0: dans le Dashboard Stripe (Développeurs, Clés API), modifiez la clé restreinte et donnez-lui l'accès en lecture aux factures (Invoices), aux clients (Customers) et aux paiements (Charges et PaymentIntents) ainsi qu'aux taux de taxe (Tax Rates), puis réessayez. Ces droits restent en lecture seule."
+
+/** A restricted key that cannot read the Checkout Sessions (payments without invoice, #190). */
+export const STRIPE_CHECKOUT_PERMISSIONS_MESSAGE =
+  "La clé Stripe n'a pas les droits pour lire les sessions Checkout\u00a0: dans le Dashboard Stripe (Développeurs, Clés API), modifiez la clé restreinte et donnez-lui l'accès en lecture aux sessions Checkout (Checkout Sessions) et aux paiements (Charges), puis réessayez. Sans ce droit, les paiements sans facture restent passés par la règle «\u00a0Paiements reçus sur Stripe\u00a0»."
 
 /**
  * API version of the invoice calls: the field names of the invoice schemas
@@ -184,11 +198,40 @@ const ChargeSchema = z.looseObject({
   payment_intent: z.union([z.string(), z.looseObject({ id: z.string() })]).nullish(),
 })
 
+const CheckoutTaxSchema = z.looseObject({
+  amount: z.number().int(),
+  rate: TaxRateSchema,
+  taxability_reason: z.string().nullish(),
+  taxable_amount: z.number().int().nullish(),
+})
+
+const CheckoutSessionSchema = z.looseObject({
+  id: z.string(),
+  mode: z.string().nullish(),
+  payment_status: z.string().nullish(),
+  currency: z.string().nullish(),
+  amount_subtotal: z.number().int().nullish(),
+  amount_total: z.number().int().nullish(),
+  /** The invoice the session created, if any: imported with the Stripe invoices. */
+  invoice: z.union([z.string(), z.looseObject({ id: z.string() })]).nullish(),
+  payment_link: z.union([z.string(), z.looseObject({ id: z.string() })]).nullish(),
+  automatic_tax: z.looseObject({ enabled: z.boolean().nullish(), status: z.string().nullish() }).nullish(),
+  customer_details: z.looseObject({ address: AddressSchema.nullish() }).nullish(),
+  total_details: z
+    .looseObject({
+      amount_tax: z.number().int().nullish(),
+      amount_discount: z.number().int().nullish(),
+      breakdown: z.looseObject({ taxes: z.array(CheckoutTaxSchema).nullish() }).nullish(),
+    })
+    .nullish(),
+})
+
 export type StripeInvoice = z.infer<typeof InvoiceSchema>
 export type StripeInvoiceLine = z.infer<typeof InvoiceLineSchema>
 export type StripeInvoicePayment = z.infer<typeof InvoicePaymentSchema>
 export type StripeCharge = z.infer<typeof ChargeSchema>
 export type StripeTaxRate = z.infer<typeof TaxRateSchema>
+export type StripeCheckoutSession = z.infer<typeof CheckoutSessionSchema>
 
 /** Id of a Stripe reference sent as an id or as an expanded object. */
 export function stripeIdOf(value: string | { id: string } | null | undefined): string | null {
@@ -208,6 +251,7 @@ interface GetOptions {
 }
 
 const INVOICE_CALLS: GetOptions = { onForbidden: STRIPE_INVOICES_PERMISSIONS_MESSAGE, version: STRIPE_INVOICES_API_VERSION }
+const CHECKOUT_CALLS: GetOptions = { onForbidden: STRIPE_CHECKOUT_PERMISSIONS_MESSAGE, version: STRIPE_INVOICES_API_VERSION }
 
 export type StripeBalance = z.infer<typeof BalanceSchema>
 export type StripeBalanceTransaction = z.infer<typeof BalanceTransactionSchema>
@@ -308,6 +352,21 @@ export class StripeClient {
   async getTaxRate(taxRateId: string): Promise<StripeTaxRate> {
     const body = await this.get(`/tax_rates/${encodeURIComponent(taxRateId)}`, new URLSearchParams(), 'tax_rate', INVOICE_CALLS)
     return parseProviderResponse<StripeTaxRate>('Stripe', 'tax_rate', TaxRateSchema, body)
+  }
+
+  /** A charge (ch_...), for its payment intent. */
+  async getCharge(chargeId: string): Promise<StripeCharge> {
+    const body = await this.get(`/charges/${encodeURIComponent(chargeId)}`, new URLSearchParams(), 'charge', CHECKOUT_CALLS)
+    return parseProviderResponse<StripeCharge>('Stripe', 'charge', ChargeSchema, body)
+  }
+
+  /** The Checkout Session of a payment intent, with its tax breakdown by rate; null for a payment made without Checkout. */
+  async checkoutSessionOfPaymentIntent(paymentIntentId: string): Promise<StripeCheckoutSession | null> {
+    const params = new URLSearchParams({ payment_intent: paymentIntentId, limit: '1' })
+    params.append('expand[]', 'data.total_details.breakdown')
+    const body = await this.get('/checkout/sessions', params, 'checkout_sessions', CHECKOUT_CALLS)
+    const { data } = parseProviderResponse<{ data: StripeCheckoutSession[] }>('Stripe', 'checkout_sessions', ListOf(CheckoutSessionSchema), body)
+    return data[0] ?? null
   }
 
   /** The charges a payment intent created (the ch_ ids the balance transactions point to). */

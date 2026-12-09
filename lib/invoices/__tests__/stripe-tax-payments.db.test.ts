@@ -1,0 +1,197 @@
+/**
+ * Stripe payments without invoice booked with the tax Stripe computed (#190
+ * part 2), against PostgreSQL, Stripe's API mocked (no network): the charge
+ * gives its payment intent, whose Checkout Session gives the tax by rate;
+ * French VAT to 44571, another member state's to 44579 (opened when
+ * missing) and on the OSS return; a payment without session left to the
+ * rules; a session Kledg does not take reported; Stripe read once per
+ * payment; a key without the Checkout Sessions right stops the run.
+ * Fictitious data.
+ */
+
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+await vi.hoisted(async () => {
+  const { useTestDatabase } = await import('@/lib/__tests__/helpers/test-db')
+  useTestDatabase('stripe_tax_payments')
+  process.env.ENCRYPTION_KEY ??= 'a'.repeat(64)
+})
+
+vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
+
+import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
+import { seedBooks, type Books } from './helpers/books'
+
+const available = await testDatabaseAvailable()
+
+let prisma: typeof import('@/lib/prisma').prisma
+let svc: typeof import('@/lib/accounting/services/entry-lifecycle.service')
+let importer: typeof import('../import-stripe-invoices.service')
+let taxPayments: typeof import('../stripe-tax-payments.service')
+let oss: typeof import('@/lib/vat-returns/oss-return.service')
+
+const KEY = 'rk_test_0123456789abcdef'
+
+const taxRate = (percentage: number, country: string) => ({ id: `txr_${country}${percentage}`, object: 'tax_rate', percentage, country, tax_type: 'vat', inclusive: false })
+const checkout = (id: string, country: string, base: number, vat: number, percentage: number) => ({
+  id,
+  object: 'checkout.session',
+  mode: 'payment',
+  payment_status: 'paid',
+  currency: 'eur',
+  amount_total: base + vat,
+  invoice: null,
+  payment_link: 'plink_1',
+  automatic_tax: { enabled: true, status: 'complete' },
+  customer_details: { address: { country } },
+  total_details: { amount_tax: vat, amount_discount: 0, breakdown: { taxes: [{ amount: vat, taxable_amount: base, taxability_reason: 'standard_rated', rate: taxRate(percentage, country) }] } },
+})
+
+/** Checkout Session of each payment intent; a payment intent missing here was paid without Checkout. */
+const SESSIONS: Record<string, unknown> = {
+  pi_fr: checkout('cs_fr', 'FR', 10000, 2000, 20),
+  pi_de: checkout('cs_de', 'DE', 10000, 1900, 19),
+  pi_gb: checkout('cs_gb', 'GB', 10000, 2000, 20),
+}
+
+const calls: string[] = []
+let checkoutForbidden = false
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+}
+
+function stripeMock(url: string): Response {
+  calls.push(url)
+  const parsed = new URL(url)
+  const charge = /^\/v1\/charges\/(ch_\w+)$/.exec(parsed.pathname)
+  if (charge) return json({ id: charge[1], object: 'charge', status: 'succeeded', paid: true, payment_intent: `pi_${charge[1].slice(3)}` })
+  if (parsed.pathname === '/v1/checkout/sessions') {
+    if (checkoutForbidden) return json({ error: { type: 'invalid_request_error', message: 'The provided key does not have the required permissions (rak_checkout_session_read).' } }, 403)
+    expect(parsed.searchParams.getAll('expand[]')).toEqual(['data.total_details.breakdown'])
+    const session = SESSIONS[parsed.searchParams.get('payment_intent') ?? '']
+    return json({ object: 'list', data: session ? [session] : [], has_more: false })
+  }
+  return json({ error: { message: 'not found' } }, 404)
+}
+
+describe.skipIf(!available)('Stripe payments booked with the tax Stripe computed (PostgreSQL, mocked Stripe API)', () => {
+  let books: Books
+  let stripeAccountId: string
+
+  beforeAll(async () => {
+    await prepareTestDatabase('stripe_tax_payments')
+    ;({ prisma } = await import('@/lib/prisma'))
+    svc = await import('@/lib/accounting/services/entry-lifecycle.service')
+    importer = await import('../import-stripe-invoices.service')
+    taxPayments = await import('../stripe-tax-payments.service')
+    oss = await import('@/lib/vat-returns/oss-return.service')
+  })
+
+  beforeEach(async () => {
+    process.env.RATE_LIMIT_DISABLED = 'true'
+    calls.length = 0
+    checkoutForbidden = false
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => stripeMock(url)))
+    await prepareTestDatabase('stripe_tax_payments')
+    books = await seedBooks(prisma, svc, { siren: '900000401', slug: 'stripe-tax' })
+    await prisma.account.create({ data: { companyId: books.companyId, fiscalYearId: books.fiscalYearId, code: '517100', label: 'Stripe' } })
+    const { sealCredentials } = await import('@/lib/banking/credentials')
+    const integration = await prisma.integration.create({
+      data: {
+        companyId: books.companyId,
+        provider: 'STRIPE',
+        type: 'BANKING',
+        name: 'Stripe',
+        status: 'active',
+        credentials: sealCredentials('STRIPE', { secretKey: KEY }, process.env.ENCRYPTION_KEY!, books.companyId) as object,
+        credentialsEncrypted: true,
+        config: { balanceAccount: '517', granularity: 'payment' },
+      },
+    })
+    const connection = await prisma.bankConnection.create({ data: { companyId: books.companyId, provider: 'STRIPE', integrationId: integration.id } })
+    stripeAccountId = (
+      await prisma.bankAccount.create({ data: { bankConnectionId: connection.id, externalAccountId: 'EUR', name: 'Stripe EUR', currency: 'EUR', ledgerAccountCode: '517100' } })
+    ).id
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    delete process.env.RATE_LIMIT_DISABLED
+  })
+
+  afterAll(async () => {
+    await prisma?.$disconnect()
+  })
+
+  const payment = (id: string, amount: string) =>
+    prisma.bankTransaction.create({
+      data: { bankAccountId: stripeAccountId, externalTransactionId: `txn_${id}`, amount, date: new Date('2026-02-10T00:00:00Z'), side: 'credit', reference: id, operationType: 'stripe.charge', label: 'Paiement' },
+    })
+
+  const linesOf = async (transactionId: string) => {
+    const transaction = await prisma.bankTransaction.findUniqueOrThrow({ where: { id: transactionId } })
+    if (!transaction.reconciledWith) return null
+    const entry = await prisma.accountingEntry.findUniqueOrThrow({ where: { id: transaction.reconciledWith }, include: { lines: { include: { account: true }, orderBy: { id: 'asc' } } } })
+    return { entry, lines: entry.lines.map((l) => [l.account.code, l.debit.toString(), l.credit.toString()]) }
+  }
+
+  it('books each Checkout payment with its tax, reads Stripe once, and leaves the others to the rules', async () => {
+    const fr = await payment('ch_fr', '120')
+    const de = await payment('ch_de', '119')
+    const gb = await payment('ch_gb', '120')
+    const plain = await payment('ch_plain', '50')
+
+    const stripe = await importer.stripeClientFor(books.companyId)
+    const result = await taxPayments.bookStripeTaxPayments(books.companyId, stripe)
+    expect(result).toMatchObject({ read: 4, booked: 2, failed: [], refused: [{ chargeId: 'ch_gb', reason: expect.stringContaining('hors de l’Union') }] })
+    expect(result.stopped).toBeUndefined()
+
+    // French VAT at 20 % on 44571, the sale on 706
+    expect((await linesOf(fr.id))!.lines).toEqual([
+      ['517100', '120', '0'],
+      ['706000', '0', '100'],
+      ['445710', '0', '20'],
+    ])
+    // German VAT on 44579, opened in the fiscal year
+    const booked = (await linesOf(de.id))!
+    expect(booked.lines).toEqual([
+      ['517100', '119', '0'],
+      ['706000', '0', '100'],
+      ['44579', '0', '19'],
+    ])
+    expect(booked.entry.status).toBe('draft')
+    expect(booked.entry.lines[2].description).toContain('TVA DE 19')
+
+    // Left to the rules: no session, a tax Kledg does not take; what was read stays on the line
+    expect(await linesOf(plain.id)).toBeNull()
+    expect(await linesOf(gb.id)).toBeNull()
+    expect((await prisma.bankTransaction.findUniqueOrThrow({ where: { id: plain.id } })).stripeTax).toEqual({ kind: 'none', session: null })
+
+    // Idempotent, and Stripe is not asked again
+    calls.length = 0
+    const again = await taxPayments.bookStripeTaxPayments(books.companyId, stripe)
+    expect(again).toMatchObject({ read: 0, booked: 0 })
+    expect(calls).toEqual([])
+
+    // The OSS return of the first quarter counts the German payment once validated
+    expect(await oss.loadOssReturn(books.companyId, { quarter: '2026-T1' })).toMatchObject({ payments: 0, waiting: [{ number: 'ch_de', country: 'DE', reason: 'draft' }], hasOssSales: true })
+    await svc.validateEntries(books.companyId, [booked.entry.id])
+    expect(await oss.loadOssReturn(books.companyId, { quarter: '2026-T1' })).toMatchObject({
+      payments: 1,
+      invoices: 0,
+      rows: [{ country: 'DE', rateBp: 1900, nature: 'SERVICES', baseCents: 10_000, vatCents: 1_900 }],
+      totalVatCents: 1_900,
+      ledgerVatCents: 1_900,
+      waiting: [],
+    })
+  })
+
+  it('stops with a French message when the key cannot read the Checkout Sessions, reading nothing', async () => {
+    const fr = await payment('ch_fr', '120')
+    checkoutForbidden = true
+    const result = await taxPayments.bookStripeTaxPayments(books.companyId, await importer.stripeClientFor(books.companyId))
+    expect(result).toMatchObject({ read: 0, booked: 0, stopped: expect.stringContaining('sessions Checkout') })
+    expect((await prisma.bankTransaction.findUniqueOrThrow({ where: { id: fr.id } })).stripeTax).toBeNull()
+  })
+})

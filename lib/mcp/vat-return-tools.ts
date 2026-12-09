@@ -42,7 +42,7 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
       title: 'Déclaration OSS (guichet unique)',
       description: describeTool({
         summary:
-          'Prepares the OSS return (guichet unique, CGI art. 298 sexdecies G) of a calendar quarter: the sales taxed in another EU member state (distance sales of goods and services to consumers) from the validated sales invoices with that state\'s VAT, by member state, rate and goods or services, with the taxable amount and the VAT, credit notes negative; totals per member state; invoices of the quarter still waiting (not posted or draft entry); the net credit of account 44579 in the quarter to check against the total; the deadline (last day of the month after the quarter). That VAT is not on the CA3 or CA12 (see get_vat_return, lines E3 and E2). Kledg never files: the user files and pays on impots.gouv.fr.',
+          'Prepares the OSS return (guichet unique, CGI art. 298 sexdecies G) of a calendar quarter: the sales taxed in another EU member state (distance sales of goods and services to consumers) from the validated sales invoices with that state\'s VAT and the Stripe payments without invoice booked with it (stripePayments), by member state, rate and goods or services, with the taxable amount and the VAT, credit notes negative; totals per member state; invoices of the quarter still waiting (not posted or draft entry); the net credit of account 44579 in the quarter to check against the total; the deadline (last day of the month after the quarter). That VAT is not on the CA3 or CA12 (see get_vat_return, lines E3 and E2). Kledg never files: the user files and pays on impots.gouv.fr.',
         access: 'read',
         permission: VAT_RETURN_READ,
         amounts: 'euros',
@@ -67,6 +67,7 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
           totalBase: fromCents(oss.totalBaseCents),
           totalVat: fromCents(oss.totalVatCents),
           invoices: oss.invoices,
+          stripePayments: oss.payments,
           waiting: oss.waiting,
           ledgerVat44579: fromCents(oss.ledgerVatCents),
           matchesLedger: oss.ledgerVatCents === oss.totalVatCents,
