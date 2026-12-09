@@ -35,7 +35,8 @@
  *   default (https://docs.stripe.com/api/checkout/sessions/object); each
  *   breakdown.taxes[] item carries the full TaxRate (country, percentage,
  *   tax_type), its amount and taxable_amount. Payment Links create
- *   Checkout Sessions (Session.payment_link).
+ *   Checkout Sessions (Session.payment_link). A refund (re_...) names its
+ *   charge: GET /v1/refunds/:id (https://docs.stripe.com/api/refunds/retrieve).
  *
  * Amounts are integers in the smallest unit of the currency (money.ts).
  * Errors: 401 is a key Stripe does not know, 403 a key that lacks a
@@ -65,7 +66,7 @@ export const STRIPE_INVOICES_PERMISSIONS_MESSAGE =
 
 /** A restricted key that cannot read the Checkout Sessions (payments without invoice, #190). */
 export const STRIPE_CHECKOUT_PERMISSIONS_MESSAGE =
-  "La clé Stripe n'a pas les droits pour lire les sessions Checkout\u00a0: dans le Dashboard Stripe (Développeurs, Clés API), modifiez la clé restreinte et donnez-lui l'accès en lecture aux sessions Checkout (Checkout Sessions) et aux paiements (Charges), puis réessayez. Sans ce droit, les paiements sans facture restent passés par la règle «\u00a0Paiements reçus sur Stripe\u00a0»."
+  "La clé Stripe n'a pas les droits pour lire les sessions Checkout\u00a0: dans le Dashboard Stripe (Développeurs, Clés API), modifiez la clé restreinte et donnez-lui l'accès en lecture aux sessions Checkout (Checkout Sessions), aux paiements (Charges) et aux remboursements (Refunds), puis réessayez. Sans ce droit, les paiements sans facture restent passés par la règle «\u00a0Paiements reçus sur Stripe\u00a0»."
 
 /**
  * API version of the invoice calls: the field names of the invoice schemas
@@ -198,6 +199,15 @@ const ChargeSchema = z.looseObject({
   payment_intent: z.union([z.string(), z.looseObject({ id: z.string() })]).nullish(),
 })
 
+const RefundSchema = z.looseObject({
+  id: z.string(),
+  amount: z.number().int(),
+  currency: z.string().nullish(),
+  status: z.string().nullish(),
+  charge: z.union([z.string(), z.looseObject({ id: z.string() })]).nullish(),
+  payment_intent: z.union([z.string(), z.looseObject({ id: z.string() })]).nullish(),
+})
+
 const CheckoutTaxSchema = z.looseObject({
   amount: z.number().int(),
   rate: TaxRateSchema,
@@ -232,6 +242,7 @@ export type StripeInvoicePayment = z.infer<typeof InvoicePaymentSchema>
 export type StripeCharge = z.infer<typeof ChargeSchema>
 export type StripeTaxRate = z.infer<typeof TaxRateSchema>
 export type StripeCheckoutSession = z.infer<typeof CheckoutSessionSchema>
+export type StripeRefund = z.infer<typeof RefundSchema>
 
 /** Id of a Stripe reference sent as an id or as an expanded object. */
 export function stripeIdOf(value: string | { id: string } | null | undefined): string | null {
@@ -358,6 +369,12 @@ export class StripeClient {
   async getCharge(chargeId: string): Promise<StripeCharge> {
     const body = await this.get(`/charges/${encodeURIComponent(chargeId)}`, new URLSearchParams(), 'charge', CHECKOUT_CALLS)
     return parseProviderResponse<StripeCharge>('Stripe', 'charge', ChargeSchema, body)
+  }
+
+  /** A refund (re_...), for the charge it refunds. */
+  async getRefund(refundId: string): Promise<StripeRefund> {
+    const body = await this.get(`/refunds/${encodeURIComponent(refundId)}`, new URLSearchParams(), 'refund', CHECKOUT_CALLS)
+    return parseProviderResponse<StripeRefund>('Stripe', 'refund', RefundSchema, body)
   }
 
   /** The Checkout Session of a payment intent, with its tax breakdown by rate; null for a payment made without Checkout. */

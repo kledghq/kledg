@@ -121,13 +121,14 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
       continue
     }
     // Goods when the sale is on a goods account (PCG art. 947-70), as classify.ts reads it
-    const goodsSale = entry.lines.some((l) => /^(70[1-3]|707)/.test(l.account.code) && cents(l.credit) > 0)
+    const goodsSale = entry.lines.some((l) => /^(70[1-3]|707)/.test(l.account.code) && (cents(l.credit) > 0 || cents(l.debit) > 0))
     const nature = goodsSale ? 'GOODS' : 'SERVICES'
     counted.push({
       id: entry.id,
       number: entry.reference,
       issueDate,
-      typeCode: '380',
+      // A refund of such a payment comes off, as a credit note does
+      typeCode: tax.refundOf ? '381' : '380',
       vatCountry: tax.country,
       lines: tax.rates.map((r) => ({ vatRateBp: r.rateBp, baseCents: r.baseCents, nature })),
       breakdown: tax.rates.map((r) => ({ vatRateBp: r.rateBp, baseCents: r.baseCents, vatCents: r.vatCents })),

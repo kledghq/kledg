@@ -45,7 +45,7 @@ export const STRIPE_TEMPLATES: RuleTemplate[] = [
     id: 'stripe-remboursements',
     name: 'Remboursements Stripe',
     category: 'stripe',
-    description: 'Remboursements à vos clients depuis le compte Stripe : ils annulent la vente et sa TVA (706).',
+    description: 'Remboursements à vos clients depuis le compte Stripe\u00a0: ils annulent la vente et sa TVA à 20\u00a0% (706). Le remboursement d’un paiement passé avec la taxe de Stripe reprend cette taxe, avant la règle.',
     conditions: [DEBIT, operationTypeMatches('^stripe\\.(refund|payment_refund)$', 'Remboursement depuis le compte Stripe')],
     lines: [collectedVatLine('706', 'debit')],
     vat: { treatment: 'collected', why: `${SALE_WHY} Le remboursement réduit la TVA collectée.` },
