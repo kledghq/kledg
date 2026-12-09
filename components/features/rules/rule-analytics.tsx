@@ -93,7 +93,7 @@ function ApplyToPastEntries({ ruleId, saved }: { ruleId: string; saved: boolean 
         return
       }
       const ok = await confirm({
-        title: `Étiqueter ${plural(preview.lines, 'ligne', 'lignes')} ?`,
+        title: `Étiqueter ${plural(preview.lines, 'ligne', 'lignes')}\u00a0?`,
         description: `${plural(preview.entries, 'écriture créée', 'écritures créées')} depuis une opération que la règle reconnaît, dans les exercices ouverts, ${preview.entries > 1 ? 'reçoivent' : 'reçoit'} ses étiquettes sur les lignes qui n'en ont pas encore sur l'axe. Les lignes déjà étiquetées ne changent pas.`,
         confirmLabel: 'Étiqueter',
       })
