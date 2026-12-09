@@ -15,6 +15,7 @@ import { READ_ONLY, describeTool } from '@/lib/mcp/tool-meta'
 import { parseInput } from '@/lib/api/zod-fields'
 import { listAnalyticAxes } from '@/lib/analytics/manage-analytics.service'
 import { getEntryAnalytics } from '@/lib/analytics/set-entry-analytics.service'
+import { LinesToTagQuerySchema, listLinesToTag } from '@/lib/analytics/lines-to-tag.service'
 import { AnalyticReportQuerySchema, getAnalyticReport } from '@/lib/analytics/get-analytic-report.service'
 import { shareToPercent } from '@/lib/analytics/allocations'
 import { fromCents } from '@/lib/utils/money'
@@ -43,6 +44,52 @@ export function registerAnalyticsReadTools(server: McpServer, guard: CompanyGuar
       run(async () => {
         await guard.require(args.companyId, { entries: ['read'] })
         return json({ axes: await listAnalyticAxes(args.companyId, { includeArchived: args.includeArchived }) })
+      }),
+  )
+
+  server.registerTool(
+    'list_lines_to_tag',
+    {
+      title: 'Lignes à étiqueter',
+      description: describeTool({
+        summary:
+          'Lists the charge and produit lines (classes 6 and 7) of a fiscal year by their tags on an axis, newest first, 50 per page: by default the lines with no tag on the axis yet. Each line: lineId (for tag_lines and set_entry_analytics), entry id and number, date, status, account, label, third party, amount (debit minus credit) and its tags on the axis. Also the number of lines and their total for the filters. Closing entries are left out.',
+        access: 'read',
+        permission: { entries: ['read'] },
+        amounts: 'euros',
+        never: NEVER_WRITES,
+      }),
+      inputSchema: z.object({
+        companyId,
+        axisId: z.string().min(1).max(64).describe('Axis id, from list_analytic_axes.'),
+        fiscalYearId: z.string().max(64).optional().describe('Fiscal year id, from list_fiscal_years. Defaults to the current fiscal year.'),
+        startDate: isoDate.optional().describe('First day, within the fiscal year.'),
+        endDate: isoDate.optional().describe('Last day.'),
+        account: z.string().max(10).optional().describe('Start of the account number, e.g. "6" or "6226".'),
+        search: z.string().max(80).optional().describe('Text in the line or entry label, the reference, the third party or the entry number.'),
+        show: z.enum(['untagged', 'tagged', 'all']).default('untagged').describe('untagged (default), tagged or all lines.'),
+        page: z.number().int().min(1).max(1000).default(1),
+      }),
+      annotations: READ_ONLY,
+    },
+    (args) =>
+      run(async () => {
+        await guard.require(args.companyId, { entries: ['read'] })
+        const { companyId: id, ...rest } = args
+        const list = await listLinesToTag(id, parseInput(LinesToTagQuerySchema, rest))
+        return json({
+          axis: list.axis,
+          fiscalYear: list.fiscalYear,
+          total: list.total,
+          totalAmount: fromCents(list.totalCents),
+          page: list.page,
+          pages: Math.max(1, Math.ceil(list.total / list.pageSize)),
+          lines: list.lines.map(({ amountCents, tags, ...line }) => ({
+            ...line,
+            amount: fromCents(amountCents),
+            tags: tags.map((t) => ({ tagId: t.tagId, tag: t.tagName, amount: fromCents(t.amountCents) })),
+          })),
+        })
       }),
   )
 

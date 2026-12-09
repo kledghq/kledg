@@ -71,6 +71,8 @@ describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
       expenseReport: await import('@/app/api/expense-reports/[id]/analytics/route'),
       trialBalance: await import('@/app/api/reports/trial-balance/route'),
       grandLivre: await import('@/app/api/reports/grand-livre/route'),
+      lines: await import('@/app/api/analytics/lines/route'),
+      linesTag: await import('@/app/api/analytics/lines/tag/route'),
     })
   })
 
@@ -149,6 +151,25 @@ describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
     const archived = await call('accountant', 'tag', 'PATCH', `/api/analytics/tags/${south.id}`, { archived: true }, { id: south.id })
     expect((await archived.json()).archived).toBe(true)
     expect((await call('accountant', 'axis', 'DELETE', `/api/analytics/axes/${axis.id}`, undefined, { id: axis.id })).status).toBe(409)
+  })
+
+  it('lists the lines to tag and tags several at once, for members with the right', async () => {
+    const axis = await (await call('accountant', 'axes', 'POST', '/api/analytics/axes', { companyId: books.companyId, name: 'Projet', tags: ['Nord'] })).json()
+    const entry = await sale()
+    const lineId = entry.lines.find((l) => l.account.code === '706000')!.id
+    const path = `/api/analytics/lines?companyId=${books.companyId}&axisId=${axis.id}&fiscalYearId=${books.fiscalYearId}`
+
+    const listed = await call('viewer', 'lines', 'GET', path)
+    expect(listed.status).toBe(200)
+    expect((await listed.json()).lines.map((l: { lineId: string }) => l.lineId)).toEqual([lineId])
+
+    const body = { companyId: books.companyId, axisId: axis.id, lineIds: [lineId], tagId: axis.tags[0].id }
+    expect((await call('viewer', 'linesTag', 'POST', '/api/analytics/lines/tag', body)).status).toBe(403)
+    expect((await call('outsider', 'linesTag', 'POST', '/api/analytics/lines/tag', { ...body, companyId: other.companyId })).status).toBe(404)
+    const tagged = await call('accountant', 'linesTag', 'POST', '/api/analytics/lines/tag', body)
+    expect(tagged.status).toBe(200)
+    expect(await tagged.json()).toMatchObject({ tagged: 1, entries: 1, failed: [] })
+    expect((await (await call('viewer', 'lines', 'GET', path)).json()).lines).toEqual([])
   })
 
   it('answers 404 for the axis, tag or entry of another company', async () => {

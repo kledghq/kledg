@@ -98,6 +98,8 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'GET /api/banking/connections': { tools: ['get_bank_sync_status'] },
   'POST /api/banking/import-statement': { tools: ['import_statement'] },
   'GET /api/analytics/axes': { tools: ['list_analytic_axes'] },
+  'GET /api/analytics/lines': { tools: ['list_lines_to_tag'] },
+  'POST /api/analytics/lines/tag': { tools: ['tag_lines'] },
   'POST /api/analytics/axes': { tools: ['create_analytic_axis'] },
   'PATCH /api/analytics/axes/[id]': { tools: ['manage_analytic_axes'] },
   'DELETE /api/analytics/axes/[id]': { tools: ['manage_analytic_axes'] },
