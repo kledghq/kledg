@@ -140,8 +140,8 @@ async function saveInvoice(
   paymentRefs: string[],
   company: { siren: string; vatNumber: string | null; activityCode: string | null },
   counters: Counters,
-  /** A credit note: the number of the invoice it credits, for its label. */
-  creditedNumber?: string | null,
+  /** A credit note: the invoice it credits (its label, and the link to letter them together). */
+  credited?: { id: string; number: string | null },
 ) {
   const bucket = mapped.typeCode === '381' ? counters.creditNotes : counters.invoices
   const existing = await prisma.invoice.findFirst({
@@ -149,6 +149,8 @@ async function saveInvoice(
     select: { id: true, entryId: true, externalStatus: true, externalPaymentRefs: true },
   })
   if (existing?.entryId) {
+    // A credit note imported before its link was kept (Invoice.creditedInvoiceId)
+    if (credited) await prisma.invoice.updateMany({ where: { id: existing.id, creditedInvoiceId: null }, data: { creditedInvoiceId: credited.id } })
     if (existing.externalStatus !== mapped.status || !sameRefs(existing.externalPaymentRefs, paymentRefs)) {
       await prisma.invoice.update({ where: { id: existing.id }, data: { externalStatus: mapped.status, externalPaymentRefs: paymentRefs } })
       bucket.updated += 1
@@ -170,7 +172,7 @@ async function saveInvoice(
   const data = {
     tiersId,
     typeCode: mapped.typeCode ?? '380',
-    ...(creditedNumber ? { label: `Avoir sur la facture n° ${creditedNumber}` } : {}),
+    ...(credited ? { label: `Avoir sur la facture n° ${credited.number ?? ''}`, creditedInvoiceId: credited.id } : {}),
     number: mapped.number,
     issueDate: dayToDate(mapped.issueDate),
     dueDate: dayToDate(dueDate < mapped.issueDate ? mapped.issueDate : dueDate),
@@ -312,7 +314,7 @@ async function importCreditNotes(
     const credited = invoiceId
       ? await prisma.invoice.findFirst({
           where: { companyId, source: 'STRIPE', externalId: invoiceId, typeCode: '380' },
-          select: { number: true, tiersId: true, tiers: { select: { address: { select: { country: true } } } } },
+          select: { id: true, number: true, tiersId: true, tiers: { select: { address: { select: { country: true } } } } },
         })
       : null
     if (!credited) {
@@ -331,6 +333,6 @@ async function importCreditNotes(
       continue
     }
     const refunds = [...new Set((creditNote.refunds ?? []).map((r) => stripeIdOf(r.refund)).filter((id): id is string => Boolean(id)))].sort()
-    await saveInvoice(companyId, credited.tiersId, mapped.invoice, refunds, company, counters, credited.number)
+    await saveInvoice(companyId, credited.tiersId, mapped.invoice, refunds, company, counters, credited)
   }
 }

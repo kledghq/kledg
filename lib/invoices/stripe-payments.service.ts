@@ -34,6 +34,14 @@
  * document. A line whose documents are not all posted waits; a rest that no
  * rule takes is reported and the line left to the user.
  *
+ * A credit note applied to its invoice before payment (Stripe pre_payment:
+ * the customer pays the invoice less the credit note, nothing is refunded)
+ * settles the rest of that invoice: once the invoice, its payments and the
+ * credit note are validated and add up (invoice = payments + credit note),
+ * letterStripeCreditNotes letters their customer lines together (PCG art.
+ * 420-1 to 420-3; lettering, art. 911-4). Any other case is lettered by
+ * hand in Lettrage.
+ *
  * A charge already reconciled with another entry (a rule that booked it as
  * a sale before the invoice was imported) is reported, never booked a
  * second time: the user or the accountant chooses which entry stays.
@@ -141,6 +149,7 @@ export async function bookStripeInvoicePayments(companyId: string): Promise<Stri
     }
   }
   await bookPayoutLines(companyId, byCharge, result)
+  await letterStripeCreditNotes(companyId)
   if (result.failed.length > 0) logger.warn('Some Stripe invoice payments could not be booked', { companyId, failed: result.failed })
   return result
 }
@@ -293,7 +302,10 @@ export async function recordValidatedStripeInvoicePayments(companyId: string, en
     entry.lines = entry.lines.filter((l) => ((parseCents(l.debit) ?? 0) > 0) === refund)
   }
   const candidates = entries.filter((entry) => entry.lines.length === 1 && entry.sourceBankTransaction?.reference)
-  if (candidates.length === 0) return fromPayouts
+  if (candidates.length === 0) {
+    await letterStripeCreditNotes(companyId)
+    return fromPayouts
+  }
   const byCharge = await invoicesByCharge(
     companyId,
     candidates.map((entry) => entry.sourceBankTransaction!.reference!),
@@ -310,6 +322,8 @@ export async function recordValidatedStripeInvoicePayments(companyId: string, en
       logger.warn('Could not record a Stripe invoice payment', { companyId, entryId: entry.id, invoiceId: invoice.id, error })
     }
   }
+  // Then the invoices that a credit note settles with these payments
+  await letterStripeCreditNotes(companyId)
   return fromPayouts + recorded
 }
 
@@ -343,4 +357,63 @@ async function creditNoteToRefund(companyId: string, invoiceId: string, amountCe
     auxiliaryAccountNumber: note.tiers.auxiliaryAccountNumber,
     remainingCents,
   }
+}
+
+/**
+ * Letters each Stripe invoice that its payments and one credit note settle
+ * (see the header). Idempotent; a refusal is logged, never thrown.
+ * Returns the invoices lettered.
+ */
+export async function letterStripeCreditNotes(companyId: string): Promise<number> {
+  const notes = await prisma.invoice.findMany({
+    where: {
+      companyId,
+      source: 'STRIPE',
+      typeCode: '381',
+      creditedInvoiceId: { not: null },
+      externalPaymentRefs: { isEmpty: true },
+      payments: { none: {} },
+      entry: { status: 'validated' },
+    },
+    select: {
+      id: true,
+      totalInclTax: true,
+      tiers: { select: { auxiliaryAccountNumber: true } },
+      entry: { select: { lines: { where: { ...CUSTOMER_CREDIT_LINE, letteringCode: null }, select: { id: true, accountId: true, auxiliaryAccountNumber: true } } } },
+      creditedInvoice: {
+        select: {
+          id: true,
+          number: true,
+          totalInclTax: true,
+          entry: { select: { status: true, lines: { where: { ...CUSTOMER_DEBIT_LINE, letteringCode: null }, select: { id: true, accountId: true, auxiliaryAccountNumber: true } } } },
+          payments: { select: { amount: true, entryLine: { select: { id: true, accountId: true, letteringCode: true, accountingEntry: { select: { status: true } } } } } },
+          creditNotes: { select: { id: true } },
+        },
+      },
+    },
+  })
+  let lettered = 0
+  for (const note of notes) {
+    const invoice = note.creditedInvoice
+    const aux = note.tiers.auxiliaryAccountNumber
+    const noteLine = note.entry?.lines.find((l) => l.auxiliaryAccountNumber === aux)
+    const invoiceLine = invoice?.entry?.lines.find((l) => l.auxiliaryAccountNumber === aux)
+    if (!invoice || !noteLine || !invoiceLine || invoice.entry?.status !== 'validated') continue
+    // One credit note per invoice: with several, which one settles it is the user's call
+    if (invoice.creditNotes.length !== 1) continue
+    const paymentLines = invoice.payments.map((p) => p.entryLine)
+    if (paymentLines.some((l) => l.letteringCode || l.accountingEntry.status !== 'validated' || l.accountId !== invoiceLine.accountId)) continue
+    if (noteLine.accountId !== invoiceLine.accountId) continue
+    const paidCents = invoice.payments.reduce((t, p) => t + (parseCents(p.amount) ?? 0), 0)
+    if (paidCents + (parseCents(note.totalInclTax) ?? 0) !== (parseCents(invoice.totalInclTax) ?? 0)) continue
+    try {
+      const { letterLines } = await import('@/lib/lettering/lettering.service')
+      await letterLines(companyId, { accountId: invoiceLine.accountId, lineIds: [invoiceLine.id, noteLine.id, ...paymentLines.map((l) => l.id)] }, { source: 'invoice' })
+      lettered += 1
+    } catch (error) {
+      if (!(error instanceof AccountingError)) throw error
+      logger.warn('Could not letter a Stripe invoice with its credit note', { companyId, invoiceId: invoice.id, creditNoteId: note.id, error })
+    }
+  }
+  return lettered
 }
