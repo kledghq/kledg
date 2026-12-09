@@ -271,6 +271,9 @@ export async function importStripeInvoices(companyId: string, input: { since?: s
     counters.creditNotesSkipped = error.message
   }
 
+  // The tax of the payments a payout line sums, read before the line is booked
+  const { bookStripeTaxPayments } = await import('./stripe-tax-payments.service')
+  await bookStripeTaxPayments(companyId, stripe)
   const payments = await bookStripeInvoicePayments(companyId)
   await writeAuditLog('info', 'Stripe invoices imported', {
     action: 'IMPORT_STRIPE_INVOICES',

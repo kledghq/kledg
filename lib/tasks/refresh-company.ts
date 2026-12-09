@@ -138,20 +138,11 @@ export async function refreshCompany(
     }
   }
 
-  // Step 2 first books the Stripe payments of the invoices imported from
-  // Stripe against their invoice (customer account, #189), so no rule books
-  // them as a sale. A failure here never stops the rules.
-  try {
-    const { bookStripeInvoicePayments } = await import('@/lib/invoices/stripe-payments.service')
-    await bookStripeInvoicePayments(companyId)
-  } catch (error) {
-    if (error instanceof ApprovedStateChangedError) throw error
-    logger.error(`Stripe invoice payments failed for company ${companyId}:`, error)
-  }
-
-  // Then the Stripe payments without invoice (Checkout, Payment Links) whose
-  // tax Stripe computed are booked with that tax, by rate and country (#190),
-  // before the "Paiements reçus sur Stripe" rule would book them at 20 %.
+  // Step 2 first books the Stripe payments without invoice (Checkout,
+  // Payment Links) whose tax Stripe computed with that tax, by rate and
+  // country (#190), before the "Paiements reçus sur Stripe" rule would book
+  // them at 20 %. It also reads the tax of the payments a payout line sums,
+  // which the next step books with the line.
   try {
     const stripeConnected = await prisma.integration.count({ where: { companyId, provider: 'STRIPE', status: 'active', type: 'BANKING' } })
     if (stripeConnected > 0) {
@@ -162,6 +153,17 @@ export async function refreshCompany(
   } catch (error) {
     if (error instanceof ApprovedStateChangedError) throw error
     logger.error(`Stripe tax payments failed for company ${companyId}:`, error)
+  }
+
+  // Then the Stripe payments of the invoices imported from Stripe against
+  // their invoice (customer account, #189), so no rule books them as a sale,
+  // and the payout lines. A failure here never stops the rules.
+  try {
+    const { bookStripeInvoicePayments } = await import('@/lib/invoices/stripe-payments.service')
+    await bookStripeInvoicePayments(companyId)
+  } catch (error) {
+    if (error instanceof ApprovedStateChangedError) throw error
+    logger.error(`Stripe invoice payments failed for company ${companyId}:`, error)
   }
 
   // Step 2: apply the rules marked "Créer automatiquement l'écriture" to the

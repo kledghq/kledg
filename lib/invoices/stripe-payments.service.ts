@@ -50,11 +50,21 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { bankLineOf } from '@/lib/reconciliation/validation'
-import { AccountingError, ConflictError } from '@/lib/accounting/errors'
+import { AccountingError, ConflictError, ValidationError } from '@/lib/accounting/errors'
+import { journalByCode } from '@/lib/accounting/journal-by-code'
+import { loadRootAccount } from '@/lib/accounting/root-account'
+import { resolveBankAccountLedger } from '@/lib/banking/ledger-account'
+import { bankAccountMissingMessage, fiscalYearPeriods } from '@/lib/reconciliation/service'
+import { checkEntryDate } from '@/lib/reconciliation/validation'
+import { isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
+import { formatVatRate } from './amounts'
+import { accountByRoot } from './ledger-accounts'
+import { openedVatAccountId } from './post-invoice.service'
+import type { StoredPayoutTax, StoredStripeTax } from './stripe-tax-mapping'
 import { logger } from '@/lib/logger'
 import { EURO_ACCOUNT_TRANSACTION_WHERE, POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
 import { createEntryAndReconcile, type GeneratedLine } from '@/lib/reconciliation/service'
-import { invoicePaymentEntry, invoiceToPay, type InvoicePaymentEntry, type InvoiceToPay } from '@/lib/simple/invoice-receipts.service'
+import { invoicePaymentEntry, invoiceToPay, type InvoiceToPay } from '@/lib/simple/invoice-receipts.service'
 import { recordInvoicePayment } from './invoice-payments.service'
 import { parseCents, toCents } from '@/lib/utils/money'
 
@@ -99,7 +109,11 @@ async function invoicesByCharge(companyId: string, chargeIds?: readonly string[]
 export async function bookStripeInvoicePayments(companyId: string): Promise<StripePaymentsResult> {
   const result: StripePaymentsResult = { booked: 0, alreadyBooked: [], failed: [] }
   const byCharge = await invoicesByCharge(companyId)
-  if (byCharge.size === 0) return result
+  if (byCharge.size === 0) {
+    // No imported document: only the payout lines of payments Stripe taxed
+    await bookPayoutLines(companyId, byCharge, result)
+    return result
+  }
 
   const transactions = await prisma.bankTransaction.findMany({
     where: {
@@ -171,7 +185,7 @@ function documentsOfPayoutLine(providerData: unknown, side: string, byCharge: Ma
   return shares.size > 0 ? shares : null
 }
 
-/** The payout lines (granularity "per payout") that pay imported documents: see the header. */
+/** The payout lines (granularity "per payout") that pay imported documents or hold taxed payments: see the header. */
 async function bookPayoutLines(companyId: string, byCharge: Map<string, InvoiceByCharge>, result: StripePaymentsResult) {
   const lines = await prisma.bankTransaction.findMany({
     where: {
@@ -183,54 +197,107 @@ async function bookPayoutLines(companyId: string, byCharge: Map<string, InvoiceB
       ],
       AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE],
     },
-    select: { id: true, date: true, amount: true, label: true, reference: true, bankAccountId: true, side: true, providerData: true },
+    select: { id: true, date: true, amount: true, label: true, reference: true, bankAccountId: true, side: true, providerData: true, stripeTax: true },
     orderBy: { date: 'asc' },
   })
   let matcher: Awaited<ReturnType<typeof import('@/lib/transactions/rule-service').loadRuleMatcher>> | null = null
   for (const transaction of lines) {
-    const shares = documentsOfPayoutLine(transaction.providerData, transaction.side, byCharge)
-    if (!shares) continue
+    if (!(transaction.providerData as { payout?: unknown } | null)?.payout) continue
+    const payoutTax = transaction.stripeTax as StoredPayoutTax | null
+    // The tax of its payments is being read (stripe-tax-payments.service.ts): next refresh
+    if (payoutTax?.kind === 'payout' && !payoutTax.complete) continue
+    const taxed = payoutTax?.kind === 'payout' ? Object.values(payoutTax.items).filter((t): t is OkTax => t.kind === 'ok') : []
+    const shares = documentsOfPayoutLine(transaction.providerData, transaction.side, byCharge) ?? new Map<InvoiceByCharge, number>()
+    if (shares.size === 0 && taxed.length === 0) continue // The rules book it
     const documents = [...shares.keys()]
     if (documents.some((d) => !d.entryId)) continue // Booked once every document is posted
     const reference = transaction.reference ?? transaction.id
     const numbers = documents.map((d) => d.number ?? '').join(', ')
+    const what = documents.length > 0 ? `${transaction.side === 'debit' ? 'avoirs' : 'factures'} ${numbers}` : 'paiements taxés par Stripe'
     try {
       const refund = transaction.side === 'debit'
       const totalCents = Math.abs(toCents(transaction.amount) ?? 0)
       const documentCents = [...shares.values()].reduce((t, c) => t + c, 0)
-      const restCents = totalCents - documentCents
-      if (restCents < 0) throw new ConflictError(`Le virement ${reference} porte moins que ses ${refund ? 'avoirs' : 'factures'} (${numbers})\u00a0: vérifiez-le.`)
+      const taxedCents = taxed.reduce((t, x) => t + x.totalCents, 0)
+      const restCents = totalCents - documentCents - taxedCents
+      if (restCents < 0) throw new ConflictError(`Le virement ${reference} porte moins que ses ${what}\u00a0: vérifiez-le.`)
       const description = transaction.label ?? `Virement Stripe ${reference}`
-      const amounts = { date: transaction.date, bankAccountId: transaction.bankAccountId }
-      let entry: InvoicePaymentEntry | null = null
+      const base = await payoutEntryBase(companyId, transaction)
+      const side = (cents: number) => (refund ? { debitCents: cents, creditCents: 0 } : { debitCents: 0, creditCents: cents })
+
       const customerLines: GeneratedLine[] = []
       for (const [document, cents] of shares) {
         const toPay = refund ? await creditNoteToRefund(companyId, document.id, cents) : await invoiceToPay(companyId, document.id, cents)
-        const one = await invoicePaymentEntry(companyId, { ...amounts, amountCents: cents }, toPay, description, refund ? 'debit' : 'credit')
-        entry ??= one
+        const one = await invoicePaymentEntry(companyId, { date: transaction.date, bankAccountId: transaction.bankAccountId, amountCents: cents }, toPay, description, refund ? 'debit' : 'credit')
         customerLines.push(one.lines[1])
       }
-      const base = entry as NonNullable<typeof entry>
+
+      matcher ??= await (await import('@/lib/transactions/rule-service')).loadRuleMatcher(companyId)
+      const full = await prisma.bankTransaction.findUniqueOrThrow({ where: { id: transaction.id }, include: { bankAccount: { select: { name: true, iban: true } } } })
+      const { pickRule } = await import('@/lib/transactions/rule-matcher')
+      const match = pickRule(matcher(full))
+
+      // The payments Stripe taxed: the sale (the rule's class 7 account, else 706) and the VAT by country and rate
+      const taxedLines: GeneratedLine[] = []
+      if (taxed.length > 0) {
+        const salesCode = match ? ((await prisma.transactionRuleEntryLine.findFirst({ where: { ruleId: match.ruleId, rule: { companyId }, accountCode: { startsWith: '7' } }, orderBy: { order: 'asc' }, select: { accountCode: true } }))?.accountCode ?? '706') : '706'
+        const fiscalYear = { id: base.fiscalYearId, year: base.year }
+        const sales = (await loadRootAccount(prisma, companyId, fiscalYear.id, salesCode)) ?? (await accountByRoot(prisma, companyId, fiscalYear, '706', 'Prestations de services', 'ce virement'))
+        taxedLines.push({ accountId: sales.id, ...side(taxed.reduce((t, x) => t + x.rates.reduce((u, r) => u + r.baseCents, 0), 0)), description })
+        const vat = new Map<string, number>()
+        for (const tax of taxed) for (const rate of tax.rates) {
+          if (rate.vatCents === 0) continue
+          const key = `${tax.country ?? ''}|${rate.rateBp}`
+          vat.set(key, (vat.get(key) ?? 0) + rate.vatCents)
+        }
+        for (const [key, cents] of vat) {
+          const [country, rateBp] = key.split('|')
+          const accountId = country
+            ? await openedVatAccountId(prisma, companyId, fiscalYear, 'collectedOss')
+            : (await accountByRoot(prisma, companyId, fiscalYear, '44571', 'TVA collectée', 'ce virement')).id
+          taxedLines.push({ accountId, ...side(cents), description: `${description}, TVA ${country ? `${country} ` : ''}${formatVatRate(Number(rateBp))}${country ? ' (guichet unique)' : ''}` })
+        }
+      }
+
       const restLines: GeneratedLine[] = []
       if (restCents > 0) {
-        matcher ??= await (await import('@/lib/transactions/rule-service')).loadRuleMatcher(companyId)
-        const full = await prisma.bankTransaction.findUniqueOrThrow({ where: { id: transaction.id }, include: { bankAccount: { select: { name: true, iban: true } } } })
-        const { pickRule } = await import('@/lib/transactions/rule-matcher')
-        const match = pickRule(matcher(full))
-        if (!match) throw new ConflictError(`Le reste du virement ${reference} (hors ${refund ? 'avoirs' : 'factures'} ${numbers}) n’a pas de règle\u00a0: passez-le à la main.`)
+        if (!match) throw new ConflictError(`Le reste du virement ${reference} (hors ${what}) n’a pas de règle\u00a0: passez-le à la main.`)
         const { prepareRuleEntry } = await import('@/lib/transactions/rule-executor')
         const prepared = await prepareRuleEntry(match.ruleId, transaction.id, companyId, { amountCents: restCents })
         if (!prepared.ok) throw new ConflictError(prepared.error)
         restLines.push(...prepared.lines.filter((l) => l.accountId !== prepared.bankAccountId))
       }
-      const bankLine = { ...base.lines[0], ...bankLineOf({ amountCents: totalCents, side: refund ? 'debit' : 'credit' }) }
-      await createEntryAndReconcile({ companyId, transactionId: transaction.id, reference, ...base, lines: [bankLine, ...customerLines, ...restLines] })
+      const bankLine: GeneratedLine = { accountId: base.bankId, ...bankLineOf({ amountCents: totalCents, side: refund ? 'debit' : 'credit' }), description }
+      await createEntryAndReconcile({
+        companyId,
+        transactionId: transaction.id,
+        reference,
+        fiscalYearId: base.fiscalYearId,
+        journalId: base.journalId,
+        date: base.date,
+        description,
+        lines: [bankLine, ...customerLines, ...taxedLines, ...restLines],
+      })
       result.booked += 1
     } catch (error) {
       if (!(error instanceof AccountingError)) throw error
       result.failed.push({ invoiceNumber: numbers, chargeId: reference, reason: error.message })
     }
   }
+}
+
+type OkTax = Extract<StoredStripeTax, { kind: 'ok' }>
+
+/** Fiscal year, journal and Stripe account of a payout line's entry. */
+async function payoutEntryBase(companyId: string, transaction: { date: Date; bankAccountId: string }) {
+  const day = toIsoDateUtc(transaction.date)
+  const dateCheck = checkEntryDate(await fiscalYearPeriods(companyId), day)
+  if (dateCheck.error !== null) throw new ValidationError(dateCheck.error)
+  const fiscalYear = dateCheck.fiscalYear
+  const bank = await resolveBankAccountLedger(companyId, fiscalYear.id, transaction.bankAccountId)
+  if (!bank) throw new ValidationError(bankAccountMissingMessage(fiscalYear.year))
+  const journal = await journalByCode(prisma, companyId, 'BQ', { create: { label: 'Banque' } })
+  return { fiscalYearId: fiscalYear.id, year: fiscalYear.year, journalId: journal.id, bankId: bank.id, date: isoDateToUtc(day) }
 }
 
 /** Records the customer lines of validated payout entries (see the header) on their documents. */

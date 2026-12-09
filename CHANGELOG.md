@@ -6,6 +6,7 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ### Ajouté
 
+- Stripe Tax en mode par virement : la taxe calculée par Stripe sur les paiements Checkout et Payment Links d'une ligne de virement est reprise, par taux et par pays (44571, ou 44579 compté dans la déclaration OSS), le reste de la ligne passant par sa règle ; leurs remboursements la reprennent en sens inverse.
 - Avoirs Stripe imputés avant paiement : l'avoir garde la facture qu'il rectifie (référence de la facture précédente), et une facture Stripe payée moins son avoir est lettrée avec cet avoir et ses paiements dès qu'ils sont validés. Migration de la base : facture rectifiée par un avoir.
 - Stripe en mode par virement : une ligne mensuelle d'un virement Stripe qui contient des paiements de factures Stripe importées (ou des remboursements d'avoirs) est passée en une écriture, la part de chaque facture au compte client (enregistrée sur la facture et lettrée à la validation), le reste par la règle de la ligne.
 - Avoirs Stripe : l'import des factures Stripe importe aussi les avoirs émis, en avoir de vente (381) du client de la facture créditée, aux mêmes règles de TVA (française ou guichet unique). Le remboursement Stripe d'un avoir est préparé sur le compte client et, validé, s'enregistre sur l'avoir et le lettre. Il faut donner à la clé restreinte la lecture des avoirs (Credit Notes), ou `credit_note_read` à l'application Stripe de l'instance ; sans ce droit, les factures s'importent sans leurs avoirs.
