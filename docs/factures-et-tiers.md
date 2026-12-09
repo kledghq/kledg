@@ -217,7 +217,7 @@ Ce qui est importé :
 
 **Factures payées hors Stripe.** Une facture marquée payée hors Stripe (virement reçu sur un autre compte) n'a pas de paiement Stripe à rattacher : le virement passe au compte client par sa banque, puis s'enregistre sur la facture depuis la facture (règlements proposés : mouvements rapprochés du compte client, montants exacts d'abord), qui la lettre quand elle est payée en entier.
 
-Non pris en charge : en mode par virement, la taxe calculée par Stripe sur les paiements Checkout (le reste passe par la règle, à son taux) ; le paiement d'une facture par le solde client Stripe (à lettrer à la main).
+Non pris en charge : le paiement d'une facture par le solde client Stripe (à lettrer à la main).
 
 ### Paiements sans facture (Stripe Tax)
 
@@ -230,6 +230,7 @@ Un paiement Checkout ou Payment Link ne crée pas de facture Stripe (sauf option
 - Il faut le droit de lecture des sessions Checkout ([connexions bancaires](connexions-bancaires.md)). Sans lui, l'étape s'arrête et les paiements restent aux règles.
 
 - **Remboursements** : un remboursement (`stripe.refund`, `re_…`) d'un paiement passé avec sa taxe nomme son paiement (`GET /v1/refunds/{id}`, [remboursement](https://docs.stripe.com/api/refunds/retrieve)). Il reprend la part de chaque taux : toutes les lignes pour un remboursement total, sinon le montant réparti au prorata du TTC de chaque taux, la TVA de chaque part à son taux. Mêmes comptes, sens inverses : la TVA de la période du remboursement diminue (CGI art. 272, 1), et pour un autre État membre la déclaration OSS de son trimestre. Le remboursement d'un autre paiement reste à la règle « Remboursements Stripe ».
+- **Mode par virement** : une ligne de virement additionne plusieurs paiements (ou remboursements). Kledg lit la taxe de chacun de la même façon (hors paiements de factures importées et remboursements d'avoirs) et la garde sur la ligne, par identifiant (`stripeTax` de type `payout`, `complete` une fois tout lu : la lecture se répartit sur plusieurs actualisations, 50 appels au plus chacune). La ligne attend d'être lue en entier, puis reçoit une seule écriture : la part des factures au compte client, chaque paiement taxé avec sa vente et sa TVA par pays et par taux (44571 ou 44579), le reste par la règle. Un paiement que Stripe ne sait pas lire va avec le reste. Sans le droit de lire les sessions Checkout, la ligne n'est pas lue et passe comme avant ; la déclaration OSS compte chaque paiement taxé de la ligne. Les actualisations lisent la taxe avant de rattacher les paiements aux factures.
 
 ## Facturation électronique
 

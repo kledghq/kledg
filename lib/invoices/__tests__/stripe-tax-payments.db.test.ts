@@ -6,7 +6,9 @@
  * missing) and on the OSS return; a payment without session left to the
  * rules; a session Kledg does not take reported; Stripe read once per
  * payment; a key without the Checkout Sessions right stops the run; a
- * refund takes back its payment's tax, another refund stays with the rules.
+ * refund takes back its payment's tax, another refund stays with the rules;
+ * in payout mode, each payment a line sums is read and the taxed ones are
+ * booked with their tax in the line's entry, the rest through the rule.
  * Fictitious data.
  */
 
@@ -217,6 +219,90 @@ describe.skipIf(!available)('Stripe payments booked with the tax Stripe computed
       rows: [{ country: 'DE', rateBp: 1900, nature: 'SERVICES', baseCents: -10_000, vatCents: -1_900 }],
       ledgerVatCents: -1_900,
     })
+  })
+
+  it('books the taxed payments of a payout line with their tax, the rest through the rule, and their refund', async () => {
+    const payments = await import('../stripe-payments.service')
+    await prisma.transactionRule.create({
+      data: {
+        companyId: books.companyId,
+        name: 'Paiements reçus sur Stripe',
+        conditions: { create: [{ conditionType: 'operationType', operator: 'regex', value: '^stripe\\.(charge|payment)$' }] },
+        entryLines: { create: [{ accountCode: '706000', lineType: 'credit', amountType: 'full', order: 0, vatType: 'collectible', vatRateSource: 'fixed', vatRate: 20, vatAccountCode: '445710' }] },
+      },
+    })
+    const payoutLine = (id: string, side: 'credit' | 'debit', amount: string, date: string, items: Array<[string, number]>) =>
+      prisma.bankTransaction.create({
+        data: {
+          bankAccountId: stripeAccountId,
+          externalTransactionId: `txn_${id}`,
+          amount,
+          date: new Date(`${date}T00:00:00Z`),
+          side,
+          reference: id,
+          operationType: side === 'credit' ? 'stripe.charge' : 'stripe.refund',
+          label: `Virement ${id}`,
+          providerData: { payout: id, month: date.slice(0, 7), currency: 'eur', transactions: items.map(([source, amount], i) => ({ id: `txn_${id}_${i}`, amount, day: date, source })) },
+        },
+      })
+    const charges = await payoutLine('po_1', 'credit', '169', '2026-03-31', [['ch_de', 11900], ['ch_plain', 5000]])
+    const refunds = await payoutLine('po_2', 'debit', '119', '2026-04-30', [['re_de', 11900]])
+
+    const stripe = await importer.stripeClientFor(books.companyId)
+    expect(await taxPayments.bookStripeTaxPayments(books.companyId, stripe)).toMatchObject({ read: 3, booked: 0, failed: [] })
+    expect((await prisma.bankTransaction.findUniqueOrThrow({ where: { id: charges.id } })).stripeTax).toMatchObject({
+      kind: 'payout',
+      complete: true,
+      oss: true,
+      items: { ch_de: { kind: 'ok', country: 'DE' }, ch_plain: { kind: 'none' } },
+    })
+    expect(await payments.bookStripeInvoicePayments(books.companyId)).toEqual({ booked: 2, alreadyBooked: [], failed: [] })
+    expect((await linesOf(charges.id))!.lines).toEqual([
+      ['517100', '169', '0'],
+      ['706000', '0', '100'],
+      ['44579', '0', '19'],
+      ['706000', '0', '41.67'],
+      ['445710', '0', '8.33'],
+    ])
+    expect((await linesOf(refunds.id))!.lines).toEqual([
+      ['517100', '0', '119'],
+      ['706000', '100', '0'],
+      ['44579', '19', '0'],
+    ])
+
+    await svc.validateEntries(books.companyId, [(await linesOf(charges.id))!.entry.id, (await linesOf(refunds.id))!.entry.id])
+    expect(await oss.loadOssReturn(books.companyId, { quarter: '2026-T1' })).toMatchObject({
+      rows: [{ country: 'DE', rateBp: 1900, baseCents: 10_000, vatCents: 1_900 }],
+      payments: 1,
+      ledgerVatCents: 1_900,
+    })
+    expect(await oss.loadOssReturn(books.companyId, { quarter: '2026-T2' })).toMatchObject({
+      rows: [{ country: 'DE', rateBp: 1900, baseCents: -10_000, vatCents: -1_900 }],
+      ledgerVatCents: -1_900,
+    })
+  })
+
+  it('leaves a payout line to the rules when the key cannot read the Checkout Sessions', async () => {
+    checkoutForbidden = true
+    const line = await prisma.bankTransaction.create({
+      data: {
+        bankAccountId: stripeAccountId,
+        externalTransactionId: 'txn_po_3',
+        amount: '119',
+        date: new Date('2026-03-31T00:00:00Z'),
+        side: 'credit',
+        reference: 'po_3',
+        operationType: 'stripe.charge',
+        label: 'Virement po_3',
+        providerData: { payout: 'po_3', month: '2026-03', currency: 'eur', transactions: [{ id: 'txn_a', amount: 11900, day: '2026-03-02', source: 'ch_de' }] },
+      },
+    })
+    const result = await taxPayments.bookStripeTaxPayments(books.companyId, await importer.stripeClientFor(books.companyId))
+    expect(result.stopped).toContain('Checkout')
+    expect((await prisma.bankTransaction.findUniqueOrThrow({ where: { id: line.id } })).stripeTax).toBeNull()
+    const payments = await import('../stripe-payments.service')
+    expect((await payments.bookStripeInvoicePayments(books.companyId)).booked).toBe(0)
+    expect(await linesOf(line.id)).toBeNull()
   })
 
   it('stops with a French message when the key cannot read the Checkout Sessions, reading nothing', async () => {

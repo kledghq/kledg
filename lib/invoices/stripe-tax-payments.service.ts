@@ -28,6 +28,11 @@
  *   member state, the OSS return of its quarter. The refund of any other
  *   payment stays with the "Remboursements Stripe" rule.
  *
+ * - a payout line (granularity "per payout") sums many charges or refunds:
+ *   readPayoutTaxes reads each one's tax the same way and keeps them by id
+ *   on the line (StoredPayoutTax); stripe-payments.service.ts books the
+ *   line once every one is read, each taxed charge with its tax.
+ *
  * Read-only at Stripe. A key without the Checkout Sessions right stops the
  * run with a French message; the payments stay with the rules.
  */
@@ -50,7 +55,7 @@ import { formatVatRate } from './amounts'
 import { accountByRoot } from './ledger-accounts'
 import { openedVatAccountId } from './post-invoice.service'
 import { STRIPE_CHARGE_OPERATION } from './stripe-payments.service'
-import { checkoutTaxOf, refundTaxOf, type StoredStripeTax } from './stripe-tax-mapping'
+import { checkoutTaxOf, refundTaxOf, type StoredPayoutTax, type StoredStripeTax } from './stripe-tax-mapping'
 
 /** At most this many payments read from Stripe per run: the next refresh reads the rest. */
 export const STRIPE_TAX_BATCH = 50
@@ -200,6 +205,7 @@ export async function bookStripeTaxPayments(companyId: string, stripe: StripeCli
     }
   }
   if (!result.stopped) await bookRefunds(companyId, stripe, result, matcher)
+  if (!result.stopped) await readPayoutTaxes(companyId, stripe, result, ofInvoices)
   if (result.refused.length > 0 || result.failed.length > 0) {
     logger.warn('Some Stripe payments were not booked with their Stripe tax', { companyId, refused: result.refused, failed: result.failed, stopped: result.stopped })
   }
@@ -269,5 +275,84 @@ async function bookRefunds(companyId: string, stripe: StripeClient, result: Stri
       if (!(error instanceof AccountingError)) throw error
       result.failed.push({ chargeId: refundId, reason: error.message })
     }
+  }
+}
+
+/** Items of a payout line: the charges or refunds it sums (providerData.transactions). */
+export function payoutItemsOf(providerData: unknown): Array<{ source: string; cents: number }> | null {
+  const data = providerData as { payout?: unknown; transactions?: unknown } | null
+  if (!data?.payout || !Array.isArray(data.transactions)) return null
+  return (data.transactions as Array<{ source?: unknown; amount?: unknown }>)
+    .filter((t): t is { source: string; amount: number } => typeof t.source === 'string' && typeof t.amount === 'number')
+    .map((t) => ({ source: t.source, cents: Math.abs(t.amount) }))
+}
+
+/** The stored tax of a charge, on its own line (per payment) or in a payout line. */
+async function paidTaxOf(companyId: string, chargeId: string): Promise<StoredStripeTax | null> {
+  const where = { bankAccount: { bankConnection: { companyId } } }
+  const own = await prisma.bankTransaction.findFirst({ where: { ...where, reference: chargeId, side: 'credit' }, select: { stripeTax: true } })
+  if (own?.stripeTax) return own.stripeTax as StoredStripeTax
+  const payout = await prisma.bankTransaction.findFirst({ where: { ...where, stripeTax: { path: ['items', chargeId, 'kind'], string_starts_with: '' } }, select: { stripeTax: true } })
+  return payout ? ((payout.stripeTax as unknown as StoredPayoutTax).items[chargeId] ?? null) : null
+}
+
+/**
+ * Reads the tax of the charges and refunds of the payout lines not booked
+ * yet (see the header), within the run's budget. The payments of imported
+ * invoices and the refunds of credit notes are left out: the invoices book
+ * them. A key without the right clears what a line had read, so it is
+ * booked as before.
+ */
+async function readPayoutTaxes(companyId: string, stripe: StripeClient, result: StripeTaxPaymentsResult, ofInvoices: Set<string>): Promise<void> {
+  const lines = await prisma.bankTransaction.findMany({
+    where: {
+      bankAccount: { bankConnection: { companyId, provider: 'STRIPE' } },
+      reconciled: false,
+      OR: [
+        { operationType: { in: STRIPE_PAYMENT_OPERATIONS }, side: 'credit' },
+        { operationType: { in: STRIPE_REFUND_OPERATIONS }, side: 'debit' },
+      ],
+      AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE, { OR: [{ stripeTax: { equals: Prisma.AnyNull } }, { stripeTax: { path: ['complete'], equals: false } }] }],
+    },
+    select: { id: true, side: true, providerData: true, stripeTax: true },
+    orderBy: { date: 'asc' },
+  })
+  for (const line of lines) {
+    const items = payoutItemsOf(line.providerData)
+    if (!items) continue
+    const prefix = line.side === 'credit' ? 'ch_' : 're_'
+    const wanted = items.filter((i) => i.source.startsWith(prefix) && !ofInvoices.has(i.source))
+    const tax: StoredPayoutTax = (line.stripeTax as unknown as StoredPayoutTax | null) ?? { kind: 'payout', complete: false, oss: false, items: {} }
+    for (const item of wanted) {
+      if (tax.items[item.source]) continue
+      if (result.read >= STRIPE_TAX_BATCH) break
+      try {
+        if (prefix === 'ch_') {
+          const paymentIntent = stripeIdOf((await stripe.getCharge(item.source)).payment_intent)
+          const session = paymentIntent ? await stripe.checkoutSessionOfPaymentIntent(paymentIntent) : null
+          tax.items[item.source] = session ? checkoutTaxOf(session, item.cents) : { kind: 'none', session: null }
+        } else {
+          const chargeId = stripeIdOf((await stripe.getRefund(item.source)).charge)
+          const paid = chargeId && !ofInvoices.has(chargeId) ? await paidTaxOf(companyId, chargeId) : null
+          const share = paid?.kind === 'ok' && !paid.refundOf ? refundTaxOf(paid, item.cents, chargeId as string) : null
+          tax.items[item.source] = share ?? { kind: 'none', session: null }
+        }
+      } catch (error) {
+        if (error instanceof BankAuthorizationError) {
+          result.stopped = error.message
+          if (line.stripeTax) await prisma.bankTransaction.update({ where: { id: line.id }, data: { stripeTax: Prisma.DbNull } })
+          return
+        }
+        // Its share goes to the rule, as before, rather than holding the whole line back
+        logger.warn('Could not read the tax of a Stripe payout item', { companyId, item: item.source, error })
+        tax.items[item.source] = { kind: 'none', session: null }
+      }
+      result.read += 1
+      const read = tax.items[item.source]
+      if (read.kind === 'refused') result.refused.push({ chargeId: item.source, reason: read.reason })
+    }
+    tax.complete = wanted.every((i) => tax.items[i.source])
+    tax.oss = Object.values(tax.items).some((t) => t.kind === 'ok' && Boolean(t.country))
+    await prisma.bankTransaction.update({ where: { id: line.id }, data: { stripeTax: tax as unknown as Prisma.InputJsonValue } })
   }
 }

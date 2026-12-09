@@ -11,7 +11,7 @@
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { OSS_VAT_ACCOUNT } from '@/lib/invoices/oss'
-import type { StoredStripeTax } from '@/lib/invoices/stripe-tax-mapping'
+import type { StoredBankTax } from '@/lib/invoices/stripe-tax-mapping'
 import { calendarDayOf, isoDateToUtc, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { ValidationError } from '@/lib/accounting/errors'
@@ -64,7 +64,12 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
     }),
     Promise.all([
       prisma.invoice.count({ where: { companyId, direction: 'SALE', vatCountry: { not: null } } }),
-      prisma.bankTransaction.count({ where: { bankAccount: { bankConnection: { companyId } }, stripeTax: { path: ['country'], string_starts_with: '' } } }),
+      prisma.bankTransaction.count({
+        where: {
+          bankAccount: { bankConnection: { companyId } },
+          OR: [{ stripeTax: { path: ['country'], string_starts_with: '' } }, { stripeTax: { path: ['oss'], equals: true } }],
+        },
+      }),
     ]).then(([invoices, payments]) => invoices + payments > 0),
     prisma.entryLine.aggregate({
       where: {
@@ -77,7 +82,7 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
       where: {
         companyId,
         date: range,
-        sourceBankTransaction: { stripeTax: { path: ['kind'], equals: 'ok' } },
+        sourceBankTransaction: { OR: [{ stripeTax: { path: ['kind'], equals: 'ok' } }, { stripeTax: { path: ['oss'], equals: true } }] },
         lines: { some: { account: { code: { startsWith: OSS_VAT_ACCOUNT } } } },
       },
       select: {
@@ -113,27 +118,31 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
   }
   let paymentsCounted = 0
   for (const entry of payments) {
-    const tax = entry.sourceBankTransaction?.stripeTax as StoredStripeTax | null
-    if (tax?.kind !== 'ok' || !tax.country) continue
+    const stored = entry.sourceBankTransaction?.stripeTax as StoredBankTax | null
+    // A payout line holds the tax of each payment it sums (StoredPayoutTax)
+    const taxes = stored?.kind === 'payout' ? Object.entries(stored.items) : stored ? [[entry.reference ?? '', stored] as const] : []
     const issueDate = calendarDayOf(entry.date) as string
-    if (entry.status !== 'validated') {
-      waiting.push({ id: entry.id, number: entry.reference, issueDate, country: tax.country, reason: 'draft' })
-      continue
-    }
     // Goods when the sale is on a goods account (PCG art. 947-70), as classify.ts reads it
     const goodsSale = entry.lines.some((l) => /^(70[1-3]|707)/.test(l.account.code) && (cents(l.credit) > 0 || cents(l.debit) > 0))
     const nature = goodsSale ? 'GOODS' : 'SERVICES'
-    counted.push({
-      id: entry.id,
-      number: entry.reference,
-      issueDate,
-      // A refund of such a payment comes off, as a credit note does
-      typeCode: tax.refundOf ? '381' : '380',
-      vatCountry: tax.country,
-      lines: tax.rates.map((r) => ({ vatRateBp: r.rateBp, baseCents: r.baseCents, nature })),
-      breakdown: tax.rates.map((r) => ({ vatRateBp: r.rateBp, baseCents: r.baseCents, vatCents: r.vatCents })),
-    })
-    paymentsCounted += 1
+    for (const [id, tax] of taxes) {
+      if (tax.kind !== 'ok' || !tax.country) continue
+      if (entry.status !== 'validated') {
+        waiting.push({ id: entry.id, number: id, issueDate, country: tax.country, reason: 'draft' })
+        continue
+      }
+      counted.push({
+        id: `${entry.id}:${id}`,
+        number: id,
+        issueDate,
+        // A refund of such a payment comes off, as a credit note does
+        typeCode: tax.refundOf ? '381' : '380',
+        vatCountry: tax.country,
+        lines: tax.rates.map((r) => ({ vatRateBp: r.rateBp, baseCents: r.baseCents, nature })),
+        breakdown: tax.rates.map((r) => ({ vatRateBp: r.rateBp, baseCents: r.baseCents, vatCents: r.vatCents })),
+      })
+      paymentsCounted += 1
+    }
   }
   const { rows, countries } = ossRowsOf(counted)
   return {

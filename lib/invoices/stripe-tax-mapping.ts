@@ -32,6 +32,23 @@ export interface StripeTaxRateRow {
   vatCents: number
 }
 
+/**
+ * The tax of a payout line (granularity "per payout", map.ts mapStripePayout):
+ * the tax read for each charge (ch_...) or refund (re_...) it sums, by its
+ * id, the payments of imported invoices left out. `complete` once every one
+ * is read (reads are spread over refreshes); `oss` when one carries another
+ * member state's VAT.
+ */
+export interface StoredPayoutTax {
+  kind: 'payout'
+  complete: boolean
+  oss: boolean
+  items: Record<string, StoredStripeTax>
+}
+
+/** What BankTransaction.stripeTax holds. */
+export type StoredBankTax = StoredStripeTax | StoredPayoutTax
+
 /** What a bank line keeps (BankTransaction.stripeTax). */
 export type StoredStripeTax =
   | { kind: 'none'; session: string | null }
