@@ -185,6 +185,9 @@ const InvoiceSchema = z.looseObject({
   customer_tax_ids: z.array(z.looseObject({ type: z.string().nullish(), value: z.string().nullish() })).nullish(),
   total: z.number().int(),
   amount_paid: z.number().int().nullish(),
+  /** Customer balance before and after finalization; negative is a credit for the customer. */
+  starting_balance: z.number().int().nullish(),
+  ending_balance: z.number().int().nullish(),
   total_taxes: z.array(TaxSchema).nullish(),
   livemode: z.boolean().nullish(),
   lines: ListOf(InvoiceLineSchema).nullish(),
@@ -233,6 +236,11 @@ const CreditNoteSchema = z.looseObject({
   refunds: z
     .array(z.looseObject({ refund: z.union([z.string(), z.looseObject({ id: z.string() })]).nullish(), amount_refunded: z.number().int().nullish(), type: z.string().nullish() }))
     .nullish(),
+  /** Refunded, credited to the customer balance or credited outside Stripe. */
+  post_payment_amount: z.number().int().nullish(),
+  out_of_band_amount: z.number().int().nullish(),
+  /** Set when part of the credit note went to the customer balance. */
+  customer_balance_transaction: z.union([z.string(), z.looseObject({ id: z.string() })]).nullish(),
   lines: ListOf(CreditNoteLineSchema).nullish(),
 })
 

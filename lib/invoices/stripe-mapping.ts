@@ -207,6 +207,30 @@ export function mapStripeCreditNote(creditNote: StripeCreditNote, lines: readonl
   return mapped.kind === 'ok' ? { kind: 'ok', invoice: { ...mapped.invoice, typeCode: '381' } } : mapped
 }
 
+/**
+ * The customer credit balance a Stripe invoice used, in cents: the balance
+ * went up by that much at finalization (starting_balance -> ending_balance,
+ * a credit being negative), capped at the invoice total. 0 when it used none
+ * or added a debt owed by the customer.
+ */
+export function balanceAppliedOf(invoice: Pick<StripeInvoice, 'starting_balance' | 'ending_balance' | 'total'>): number {
+  const start = invoice.starting_balance ?? 0
+  if (start >= 0 || invoice.ending_balance == null) return 0
+  return Math.max(0, Math.min(invoice.total, invoice.ending_balance - start))
+}
+
+/**
+ * The part of a Stripe credit note credited to the customer balance, in
+ * cents: what it gave back after payment (post_payment_amount) less its
+ * refunds and what was credited outside Stripe. 0 without a customer
+ * balance transaction.
+ */
+export function balanceCreditedOf(creditNote: Pick<StripeCreditNote, 'customer_balance_transaction' | 'post_payment_amount' | 'out_of_band_amount' | 'refunds'>): number {
+  if (!creditNote.customer_balance_transaction) return 0
+  const refunded = (creditNote.refunds ?? []).reduce((t, r) => t + (r.amount_refunded ?? 0), 0)
+  return Math.max(0, (creditNote.post_payment_amount ?? 0) - refunded - (creditNote.out_of_band_amount ?? 0))
+}
+
 interface DocumentHead {
   id: string
   number: string | null | undefined

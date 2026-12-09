@@ -6,6 +6,7 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ### Ajouté
 
+- Factures Stripe payées par le solde client : quand un avoir a été porté au solde client puis consommé par une facture suivante, Kledg lettre la facture avec ses paiements et cet avoir, dès qu'ils sont validés. Migration de la base : solde client Stripe des factures.
 - Stripe Tax en mode par virement : la taxe calculée par Stripe sur les paiements Checkout et Payment Links d'une ligne de virement est reprise, par taux et par pays (44571, ou 44579 compté dans la déclaration OSS), le reste de la ligne passant par sa règle ; leurs remboursements la reprennent en sens inverse.
 - Avoirs Stripe imputés avant paiement : l'avoir garde la facture qu'il rectifie (référence de la facture précédente), et une facture Stripe payée moins son avoir est lettrée avec cet avoir et ses paiements dès qu'ils sont validés. Migration de la base : facture rectifiée par un avoir.
 - Stripe en mode par virement : une ligne mensuelle d'un virement Stripe qui contient des paiements de factures Stripe importées (ou des remboursements d'avoirs) est passée en une écriture, la part de chaque facture au compte client (enregistrée sur la facture et lettrée à la validation), le reste par la règle de la ligne.

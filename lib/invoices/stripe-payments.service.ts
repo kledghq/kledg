@@ -39,8 +39,17 @@
  * settles the rest of that invoice: once the invoice, its payments and the
  * credit note are validated and add up (invoice = payments + credit note),
  * letterStripeCreditNotes letters their customer lines together (PCG art.
- * 420-1 to 420-3; lettering, art. 911-4). Any other case is lettered by
- * hand in Lettrage.
+ * 420-1 to 420-3; lettering, art. 911-4).
+ *
+ * A credit note credited to the Stripe customer balance gives the customer a
+ * credit that later invoices use (Invoice.customerBalanceCents on both).
+ * Stripe keeps one balance and does not say which credit note funded which
+ * invoice: letterStripeCustomerBalance takes a customer's credit notes in
+ * date order, as the credit was built up, and letters each invoice with its
+ * payments and the credit notes that add up to the credit it used. It stops
+ * at the first case it cannot decide (a credit note shared by two invoices,
+ * credit from elsewhere, a document not yet validated). Any other case is
+ * lettered by hand in Lettrage.
  *
  * A charge already reconciled with another entry (a rule that booked it as
  * a sale before the invoice was imported) is reported, never booked a
@@ -164,6 +173,7 @@ export async function bookStripeInvoicePayments(companyId: string): Promise<Stri
   }
   await bookPayoutLines(companyId, byCharge, result)
   await letterStripeCreditNotes(companyId)
+  await letterStripeCustomerBalance(companyId)
   if (result.failed.length > 0) logger.warn('Some Stripe invoice payments could not be booked', { companyId, failed: result.failed })
   return result
 }
@@ -371,6 +381,7 @@ export async function recordValidatedStripeInvoicePayments(companyId: string, en
   const candidates = entries.filter((entry) => entry.lines.length === 1 && entry.sourceBankTransaction?.reference)
   if (candidates.length === 0) {
     await letterStripeCreditNotes(companyId)
+    await letterStripeCustomerBalance(companyId)
     return fromPayouts
   }
   const byCharge = await invoicesByCharge(
@@ -391,6 +402,7 @@ export async function recordValidatedStripeInvoicePayments(companyId: string, en
   }
   // Then the invoices that a credit note settles with these payments
   await letterStripeCreditNotes(companyId)
+  await letterStripeCustomerBalance(companyId)
   return fromPayouts + recorded
 }
 
@@ -438,6 +450,8 @@ export async function letterStripeCreditNotes(companyId: string): Promise<number
       source: 'STRIPE',
       typeCode: '381',
       creditedInvoiceId: { not: null },
+      // Credited to the customer balance: letterStripeCustomerBalance
+      customerBalanceCents: 0,
       externalPaymentRefs: { isEmpty: true },
       payments: { none: {} },
       entry: { status: 'validated' },
@@ -480,6 +494,81 @@ export async function letterStripeCreditNotes(companyId: string): Promise<number
     } catch (error) {
       if (!(error instanceof AccountingError)) throw error
       logger.warn('Could not letter a Stripe invoice with its credit note', { companyId, invoiceId: invoice.id, creditNoteId: note.id, error })
+    }
+  }
+  return lettered
+}
+
+/**
+ * Letters each Stripe invoice paid in part or in full from the customer
+ * balance with its payments and the credit notes that funded that balance
+ * (see the header). Idempotent; a refusal is logged, never thrown. Returns
+ * the invoices lettered.
+ */
+export async function letterStripeCustomerBalance(companyId: string): Promise<number> {
+  const invoices = await prisma.invoice.findMany({
+    where: { companyId, source: 'STRIPE', typeCode: '380', customerBalanceCents: { gt: 0 } },
+    orderBy: [{ issueDate: 'asc' }, { number: 'asc' }],
+    select: {
+      id: true,
+      tiersId: true,
+      issueDate: true,
+      totalInclTax: true,
+      customerBalanceCents: true,
+      tiers: { select: { auxiliaryAccountNumber: true } },
+      entry: { select: { status: true, lines: { where: CUSTOMER_DEBIT_LINE, select: { id: true, accountId: true, auxiliaryAccountNumber: true, letteringCode: true } } } },
+      payments: { select: { amount: true, entryLine: { select: { id: true, accountId: true, letteringCode: true, accountingEntry: { select: { status: true } } } } } },
+    },
+  })
+  if (invoices.length === 0) return 0
+  const notes = await prisma.invoice.findMany({
+    where: { companyId, source: 'STRIPE', typeCode: '381', customerBalanceCents: { gt: 0 }, tiersId: { in: [...new Set(invoices.map((i) => i.tiersId))] } },
+    orderBy: [{ issueDate: 'asc' }, { number: 'asc' }],
+    select: {
+      id: true,
+      tiersId: true,
+      issueDate: true,
+      totalInclTax: true,
+      customerBalanceCents: true,
+      entry: { select: { status: true, lines: { where: CUSTOMER_CREDIT_LINE, select: { id: true, accountId: true, auxiliaryAccountNumber: true, letteringCode: true } } } },
+    },
+  })
+  let lettered = 0
+  for (const tiersId of new Set(invoices.map((i) => i.tiersId))) {
+    // The credit notes not yet lettered, oldest first: the credit still in the balance
+    const pool = notes.filter((n) => n.tiersId === tiersId && !n.entry?.lines.some((l) => l.letteringCode))
+    for (const invoice of invoices.filter((i) => i.tiersId === tiersId)) {
+      const aux = invoice.tiers.auxiliaryAccountNumber
+      const invoiceLine = invoice.entry?.lines.find((l) => l.auxiliaryAccountNumber === aux)
+      if (invoiceLine?.letteringCode) continue
+      // Anything undecided stops this customer: a later invoice cannot tell which credit is left
+      if (!invoiceLine || invoice.entry?.status !== 'validated') break
+      const paymentLines = invoice.payments.map((p) => p.entryLine)
+      if (paymentLines.some((l) => l.letteringCode || l.accountingEntry.status !== 'validated' || l.accountId !== invoiceLine.accountId)) break
+      const paidCents = invoice.payments.reduce((t, p) => t + (parseCents(p.amount) ?? 0), 0)
+      if (paidCents + invoice.customerBalanceCents !== (parseCents(invoice.totalInclTax) ?? 0)) break
+      const funding: string[] = []
+      let fundedCents = 0
+      while (fundedCents < invoice.customerBalanceCents && pool.length > 0) {
+        const note = pool[0]
+        const noteCents = parseCents(note.totalInclTax) ?? 0
+        const noteLine = note.entry?.lines.find((l) => l.auxiliaryAccountNumber === aux)
+        // A credit note in part refunded, or not yet validated, or issued after the invoice
+        if (note.customerBalanceCents !== noteCents || note.entry?.status !== 'validated' || !noteLine || noteLine.accountId !== invoiceLine.accountId || note.issueDate > invoice.issueDate) break
+        funding.push(noteLine.id)
+        fundedCents += noteCents
+        pool.shift()
+      }
+      if (fundedCents !== invoice.customerBalanceCents) break
+      try {
+        const { letterLines } = await import('@/lib/lettering/lettering.service')
+        await letterLines(companyId, { accountId: invoiceLine.accountId, lineIds: [invoiceLine.id, ...funding, ...paymentLines.map((l) => l.id)] }, { source: 'invoice' })
+        lettered += 1
+      } catch (error) {
+        if (!(error instanceof AccountingError)) throw error
+        logger.warn('Could not letter a Stripe invoice with its customer balance', { companyId, invoiceId: invoice.id, error })
+        break
+      }
     }
   }
   return lettered

@@ -2078,6 +2078,8 @@ model Invoice {
   vatCountry           String?          @db.VarChar(2)
   /// A credit note (381): the invoice it corrects, in the same company (EN 16931 BT-25, preceding invoice reference). Set by the Stripe import; lets the invoice be lettered with its credit note.
   creditedInvoiceId    String?
+  /// Stripe customer balance (cents): on an invoice, the credit it used; on a credit note, what it credited to that balance. Lets them be lettered together.
+  customerBalanceCents Int              @default(0)
   totalExclTax         Decimal          @db.Decimal(15, 2)
   totalVat             Decimal          @db.Decimal(15, 2)
   totalInclTax         Decimal          @db.Decimal(15, 2)
