@@ -5,20 +5,28 @@
  * idempotent by Stripe id; a number already in the sales register is
  * refused; the Stripe payment of a posted invoice is booked against the
  * customer account and, once validated, letters the invoice; a payment
- * already booked another way is reported, never booked twice.
+ * already booked another way is reported, never booked twice; a sale taxed
+ * in another member state (one-stop shop, #190) is imported with that state,
+ * posts its VAT to 44579 and shows on the OSS return of its quarter.
  * Fictitious data.
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-await vi.hoisted(async () => {
+const session = await vi.hoisted(async () => {
   const { useTestDatabase } = await import('@/lib/__tests__/helpers/test-db')
   useTestDatabase('stripe_invoices')
   process.env.ENCRYPTION_KEY ??= 'a'.repeat(64)
+  return { user: null as null | { id: string; email: string; name: string; role: string | null } }
 })
+
+vi.mock('@/lib/session', () => ({ getCurrentUser: async () => session.user }))
+vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
 
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { seedBooks, type Books } from './helpers/books'
+import { seedMembership } from '@/lib/__tests__/helpers/membership'
+import { NextRequest } from 'next/server'
 
 const available = await testDatabaseAvailable()
 
@@ -76,6 +84,7 @@ function stripeMock(url: string, init: RequestInit): Response {
   if (parsed.pathname === '/v1/invoices') return list(invoices)
   if (parsed.pathname === '/v1/tax_rates/txr_fr20') return json({ id: 'txr_fr20', object: 'tax_rate', percentage: 20, country: 'FR', tax_type: 'vat', inclusive: false })
   if (parsed.pathname === '/v1/tax_rates/txr_at20') return json({ id: 'txr_at20', object: 'tax_rate', percentage: 20, country: 'AT', tax_type: 'vat', inclusive: false })
+  if (parsed.pathname === '/v1/tax_rates/txr_gb20') return json({ id: 'txr_gb20', object: 'tax_rate', percentage: 20, country: 'GB', tax_type: 'vat', inclusive: false })
   if (parsed.pathname === '/v1/invoice_payments') {
     const invoice = parsed.searchParams.get('invoice')
     return list([{ id: `inpay_${invoice}`, invoice, status: 'paid', payment: { type: 'payment_intent', payment_intent: `pi_${invoice}` } }])
@@ -166,14 +175,55 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
     expect(await prisma.invoice.count({ where: { companyId: books.companyId } })).toBe(1)
   })
 
-  it('reads each tax rate once, and refuses a sale taxed at another country’s 20 %', async () => {
-    const austrian = stripeInvoice('in_at', 'DUR-0003', { customer: 'cus_2', customer_address: { line1: 'Ring 1', postal_code: '1010', city: 'Wien', country: 'AT' } })
-    ;(austrian.lines.data[0].taxes[0].tax_rate_details as { tax_rate: string }).tax_rate = 'txr_at20'
-    invoices = [stripeInvoice('in_1', 'DUR-0001'), stripeInvoice('in_2', 'DUR-0002'), austrian]
+  it('reads each tax rate once, imports a sale taxed in another member state for the one-stop shop, refuses one outside the Union', async () => {
+    const taxedIn = (id: string, number: string, rate: string, country: string) => {
+      const doc = stripeInvoice(id, number, { customer: `cus_${id}`, customer_address: { line1: 'Ring 1', postal_code: '1010', city: 'Wien', country } })
+      ;(doc.lines.data[0].taxes[0].tax_rate_details as { tax_rate: string }).tax_rate = rate
+      return doc
+    }
+    invoices = [stripeInvoice('in_1', 'DUR-0001'), stripeInvoice('in_2', 'DUR-0002'), taxedIn('in_at', 'DUR-0003', 'txr_at20', 'AT'), taxedIn('in_gb', 'DUR-0004', 'txr_gb20', 'GB')]
     const result = await importer.importStripeInvoices(books.companyId)
-    expect(result.invoices.created).toBe(2)
-    expect(result.refused).toEqual([{ reference: 'DUR-0003', reason: expect.stringContaining('TVA de AT à 20') }])
+    expect(result.invoices.created).toBe(3)
+    expect(result.refused).toEqual([{ reference: 'DUR-0004', reason: expect.stringContaining('hors de l’Union') }])
     expect(calls.filter((c) => new URL(c.url).pathname === '/v1/tax_rates/txr_fr20')).toHaveLength(1)
+
+    const austrian = await prisma.invoice.findFirstOrThrow({ where: { companyId: books.companyId, externalId: 'in_at' } })
+    const french = await prisma.invoice.findFirstOrThrow({ where: { companyId: books.companyId, externalId: 'in_1' } })
+    expect([austrian.vatCountry, french.vatCountry]).toEqual(['AT', null])
+
+    // Posted at the invoice date to 44579, opened in the fiscal year (the chart has none)
+    const { entryId } = await posting.postInvoice(books.companyId, austrian.id)
+    const entry = await prisma.accountingEntry.findUniqueOrThrow({ where: { id: entryId }, include: { lines: { include: { account: true } } } })
+    expect(entry.lines.map((l) => [l.account.code, l.debit.toString(), l.credit.toString()])).toEqual([
+      ['411000', '120', '0'],
+      ['706000', '0', '100'],
+      ['44579', '0', '20'],
+    ])
+    expect(entry.lines[2].description).toContain('TVA AT 20')
+    expect(entry.lines[2].description).toContain('(guichet unique)')
+
+    // The OSS return of the first quarter: waiting while the entry is a draft, counted once validated
+    const ossRoute = await import('@/app/api/companies/[id]/vat-returns/oss/route')
+    const owner = { id: 'u-stripe-owner', email: 'owner@stripe.test', name: 'Gérante', role: 'user' }
+    await seedMembership(prisma, owner.id, books.companyId, 'owner')
+    session.user = owner
+    const read = async () => {
+      const response = await ossRoute.GET(new NextRequest(`http://localhost/api/companies/${books.companyId}/vat-returns/oss?quarter=2026-T1`), { params: Promise.resolve({ id: books.companyId }) })
+      expect(response.status).toBe(200)
+      return response.json()
+    }
+    expect(await read()).toMatchObject({ invoices: 0, waiting: [{ number: 'DUR-0003', country: 'AT', reason: 'draft' }], hasOssSales: true })
+    await svc.validateEntries(books.companyId, [entryId])
+    expect(await read()).toMatchObject({
+      dueDate: '2026-04-30',
+      rows: [{ country: 'AT', rateBp: 2000, nature: 'SERVICES', baseCents: 10_000, vatCents: 2_000 }],
+      totalVatCents: 2_000,
+      ledgerVatCents: 2_000,
+      waiting: [],
+    })
+    session.user = null
+    const anonymous = await ossRoute.GET(new NextRequest(`http://localhost/api/companies/${books.companyId}/vat-returns/oss`), { params: Promise.resolve({ id: books.companyId }) })
+    expect(anonymous.status).toBe(401)
   })
 
   it('refuses an invoice whose number is already in the sales register', async () => {

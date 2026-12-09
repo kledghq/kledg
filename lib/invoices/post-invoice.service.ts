@@ -34,6 +34,7 @@ import { DEFAULT_COLLECTIVE } from '@/lib/tiers/rules'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { formatVatRate, isFrenchVatRate } from './amounts'
+import { isOssCountry, MAX_EU_VAT_RATE_BP, OSS_VAT_ACCOUNT, OSS_VAT_ACCOUNT_LABEL } from './oss'
 import { accountByRoot, accountsByCode } from './ledger-accounts'
 import { invoiceName, lockInvoice, INVOICE_NOT_FOUND } from './manage-invoices.service'
 import { assignSeriesNumber } from './numbering/series'
@@ -46,6 +47,7 @@ export const VAT_ACCOUNT_ROOTS: Record<VatAccountKey, { root: string; label: str
   deductibleFixedAssets: { root: '44562', label: 'TVA sur immobilisations' },
   collected: { root: '44571', label: 'TVA collectée' },
   collectedPending: { root: '44574', label: 'TVA collectée en attente d’encaissement' },
+  collectedOss: { root: OSS_VAT_ACCOUNT, label: OSS_VAT_ACCOUNT_LABEL },
   deductiblePending: { root: '44588', label: 'TVA déductible en attente de paiement' },
 }
 
@@ -56,7 +58,17 @@ export const VAT_ACCOUNT_ROOTS: Record<VatAccountKey, { root: string; label: str
  * chart does not have it, so posting a purchase never fails on it.
  */
 export async function pendingDeductibleAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }): Promise<string> {
-  const { root, label } = VAT_ACCOUNT_ROOTS.deductiblePending
+  return openedVatAccountId(tx, companyId, fiscalYear, 'deductiblePending')
+}
+
+/**
+ * A VAT account the PCG list does not name, which Kledg opens in the fiscal
+ * year when the chart does not have it (PCG art. 933-1): 44588 (above) and
+ * 44579, the VAT due in another member state through the one-stop shop
+ * (oss.ts).
+ */
+async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'collectedOss'): Promise<string> {
+  const { root, label } = VAT_ACCOUNT_ROOTS[key]
   const found = await loadRootAccount(tx, companyId, fiscalYear.id, root)
   if (found) return found.id
   return (await ensureAccounts(tx, companyId, fiscalYear.id, [{ code: root, label }])).get(root)!
@@ -107,6 +119,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
         typeCode: true,
         issueDate: true,
         totalInclTax: true,
+        vatCountry: true,
         tiers: { select: { name: true, auxiliaryAccountNumber: true, collectiveAccountCode: true, defaultAccountCode: true, vatOnDebits: true } },
         lines: { orderBy: { position: 'asc' }, select: { label: true, totalExclTax: true, vatRateBp: true, accountCode: true, nature: true, fixedAsset: true } },
         vatBreakdown: { select: { vatRateBp: true, baseAmount: true, vatAmount: true } },
@@ -128,7 +141,16 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
     }
     assertEntryWritableInFiscalYear(fiscalYear, day, 'create')
 
-    const unknownRate = invoice.vatBreakdown.find((row) => !isFrenchVatRate(row.vatRateBp))
+    // Another member state's VAT (one-stop shop): a sale, at that state's rates, posted to 44579
+    const ossCountry = invoice.vatCountry
+    if (ossCountry) {
+      if (invoice.direction !== 'SALE' || !isOssCountry(ossCountry)) {
+        throw new ValidationError(`La TVA de ${ossCountry} ne se déclare au guichet unique que sur une vente à un particulier d’un autre État de l’Union : Kledg ne comptabilise pas cette facture.`)
+      }
+      const outOfRange = invoice.vatBreakdown.find((row) => row.vatRateBp < 0 || row.vatRateBp > MAX_EU_VAT_RATE_BP)
+      if (outOfRange) throw new ValidationError(`Le taux de ${formatVatRate(outOfRange.vatRateBp)} n’est pas un taux de TVA de l’Union : corrigez la facture.`)
+    }
+    const unknownRate = ossCountry ? undefined : invoice.vatBreakdown.find((row) => !isFrenchVatRate(row.vatRateBp))
     if (unknownRate) {
       throw new ValidationError(
         `Le taux de ${formatVatRate(unknownRate.vatRateBp)} n’est pas un taux de TVA français : Kledg ne comptabilise pas cette facture (TVA étrangère ou autoliquidation à saisir à la main).`,
@@ -177,13 +199,14 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       supplierVatOnDebits: invoice.tiers.vatOnDebits,
       vatExempt: company.isVatExempt && deductionPercent === undefined,
       deductionPercent,
+      ossCountry,
     })
     const vatAccounts: Partial<Record<VatAccountKey, string>> = {}
     for (const key of needed) {
       const { root, label } = VAT_ACCOUNT_ROOTS[key]
       vatAccounts[key] =
-        key === 'deductiblePending'
-          ? await pendingDeductibleAccountId(tx, companyId, fiscalYear)
+        key === 'deductiblePending' || key === 'collectedOss'
+          ? await openedVatAccountId(tx, companyId, fiscalYear, key)
           : (await accountByRoot(tx, companyId, fiscalYear, root, label)).id
     }
 
@@ -209,6 +232,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       supplierVatOnDebits: invoice.tiers.vatOnDebits,
       vatExempt: company.isVatExempt && deductionPercent === undefined,
       deductionPercent,
+      ossCountry,
     })
 
     const entry = await createEntryInTx(tx, {

@@ -170,6 +170,8 @@ async function saveInvoice(
     sellerVatNumber: company.vatNumber,
     buyerSiren: tiers.siren,
     buyerVatNumber: tiers.vatNumber,
+    // Another member state's VAT, declared through the one-stop shop (oss.ts)
+    vatCountry: mapped.vatCountry ?? null,
     totalExclTax: centsToDecimal(mapped.totals.totalExclTaxCents),
     totalVat: centsToDecimal(mapped.totals.totalVatCents),
     totalInclTax: centsToDecimal(mapped.totals.totalInclTaxCents),

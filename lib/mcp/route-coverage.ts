@@ -258,6 +258,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'PUT /api/companies/[id]/vat-returns/filing': { tools: ['record_tax_filing'] },
   'DELETE /api/companies/[id]/vat-returns/filing': { tools: ['record_tax_filing'] },
   'GET /api/companies/[id]/vat-returns': { tools: ['get_vat_return'] },
+  'GET /api/companies/[id]/vat-returns/oss': { tools: ['get_oss_return'] },
   'POST /api/companies/[id]/vat-returns/settlement': { tools: ['prepare_vat_settlement'] },
   'GET /api/companies/[id]/invoice-numbering': { tools: ['get_company_settings'] },
   'PUT /api/companies/[id]/invoice-numbering': { tools: ['update_company_settings'] },

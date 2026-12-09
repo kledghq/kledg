@@ -52,7 +52,8 @@ période et sont laissées de côté.
 
 | Compte (PCG art. 944-44 ; une subdivision compte comme sa racine, 445710 comme 44571) | Lecture |
 | --- | --- |
-| 4457 TVA collectée (44571), sauf 44574 et 44578 | TVA due sur les ventes de la période |
+| 4457 TVA collectée (44571), sauf 44574, 44578 et 44579 | TVA due sur les ventes de la période |
+| 44579 TVA collectée due dans un autre État membre (guichet unique) | TVA des ventes à des particuliers taxées dans un autre État membre (CGI art. 258 A, 259 D et 259 B ; déclarée au guichet unique OSS, CGI art. 298 sexdecies G). Jamais sur la CA3 ni la CA12 : leur base va en E3 (biens) ou E2 (services) de la CA3, en 3A ou 03 de la CA12. Sous-compte de 44571 ouvert par Kledg (PCG art. 933-1). Voir [guichet unique OSS](#guichet-unique-oss) |
 | 44574 TVA collectée en attente d'encaissement | Pas encore due : les prestations de services sont taxées à l'encaissement (CGI art. 269, 2, c). Elle est déclarée quand le règlement de la facture la vire au 44571 ([factures et tiers](factures-et-tiers.md)) ; la page affiche le montant en attente |
 | 4452 TVA due intracommunautaire | TVA autoliquidée : acquisitions intracommunautaires de biens (CGI art. 256 bis) et services d'un prestataire non établi en France (CGI art. 283, 2). La TVA déductible correspondante est au 4456 de la même écriture ; son sous-compte 44528 porte la TVA due au titre de l'article 283, 1, second alinéa (lignes B4 et AB), son sous-compte 44527 la TVA des importations (CGI art. 1695, II ; lignes A4, I1 à I6 et 24) |
 | 44562 TVA sur immobilisations | TVA déductible, ligne 19 de la CA3, ligne 23 de la CA12 |
@@ -153,7 +154,8 @@ depuis d'autres lignes, comme le formulaire.
 | B4 | 0040 | Achats auprès d'un assujetti non établi en France (283-1) | Calculé : autoliquidation au sous-compte 44528 |
 | B5 | 0036 | Régularisations | Calculé : base des avoirs clients |
 | E1 | 0032 | Exportations hors UE | À remplir, depuis E2 |
-| E2 | 0033 | Autres opérations non imposables | Calculé : ventes (comptes 70) sans aucune TVA, à répartir entre E1, E2 et F2 |
+| E2 | 0033 | Autres opérations non imposables | Calculé : ventes (comptes 70) sans aucune TVA, à répartir entre E1, E2 et F2, plus les prestations de services déclarées au guichet unique (notice : « ventes de services ... déclarées dans l'État membre de consommation via le mini-guichet unique ») |
+| E3 | 0047 | Ventes à distance taxables dans un autre État membre au profit des personnes non assujetties, ventes B to C | Calculé : ventes de biens dont la TVA est au compte 44579 (biens selon les lignes de la facture, sinon comptes 701 à 703 et 707) |
 | F2 | 0034 | Livraisons intracommunautaires (B to B) | À remplir, depuis E2 |
 | 08 | 0207 | Taux normal 20 % | Calculé : base et taxe (ventes et autoliquidation) |
 | 09 | 0105 | Taux réduit 5,5 % | Calculé |
@@ -184,7 +186,8 @@ depuis d'autres lignes, comme le formulaire.
 | Ligne | Case | Libellé | Kledg |
 | --- | --- | --- | --- |
 | 02 | 0032 | Exportations hors UE | À remplir, depuis 03 |
-| 03 | 0033 | Autres opérations non imposables | Calculé : ventes sans TVA, à répartir entre 02, 03 et 04 |
+| 03 | 0033 | Autres opérations non imposables | Calculé : ventes sans TVA, à répartir entre 02, 03 et 04, plus les prestations de services déclarées au guichet unique |
+| 3A | 0047 | Ventes à distance taxables dans un autre État membre au profit de personnes non assujetties | Calculé : ventes de biens dont la TVA est au compte 44579 |
 | 04 | 0034 | Livraisons intracommunautaires | À remplir, depuis 03 |
 | 5A | 0207 | Taux normal 20 % | Calculé : base et taxe (ventes et acquisitions intracommunautaires) |
 | 06 | 0105 | Taux réduit 5,5 % | Calculé |
@@ -243,6 +246,38 @@ déductions limitées (véhicules de tourisme, logement) : Kledg reprend la TVA
 comptabilisée en 4456 ; les taxes assimilées, l'accise sur les énergies,
 les régularisations de déclarations antérieures (5B, 2C, AD, AE) et la
 demande de remboursement.
+
+## Guichet unique OSS
+
+Une vente à un particulier d'un autre État membre est taxée dans cet État
+quand la société dépasse le seuil de 10 000 € de ventes à distance et de
+services électroniques dans l'Union, ou a opté (CGI art. 258 A, 259 B et
+259 D). Sa TVA se déclare et se paie en France sur la déclaration trimestrielle
+du guichet unique (OSS, CGI art. 298 sexdecies G ; directive 2006/112/CE
+art. 369a à 369k), pas sur la CA3 ni la CA12 (#190).
+
+- **D'où viennent ces ventes** : les factures Stripe taxées dans un autre
+  État membre ([factures et tiers](factures-et-tiers.md#import-stripe)) ;
+  la facture garde l'État (`Invoice.vatCountry`, ISO 3166-1, un seul par
+  facture). Kledg ne crée pas lui-même de facture au taux d'un autre État.
+- **Comptabilisation** (`lib/invoices/posting-plan.ts`) : la TVA de chaque
+  taux au crédit de 44579, ouvert dans l'exercice s'il manque, à la date de
+  la facture. Jamais par 44574 : l'exigibilité à l'encaissement des
+  services est une règle française ; l'OSS déclare la TVA du trimestre de
+  l'opération. Un achat ne porte jamais la TVA d'un autre État.
+- **Déclaration OSS du trimestre** (`lib/vat-returns/oss-return.ts`,
+  `oss-return.service.ts`) : les factures de vente de l'État dont
+  l'écriture est validée, datées dans le trimestre, par État membre, taux,
+  biens ou services (art. 369g) : base et TVA ; un avoir vient en moins
+  dans le trimestre de l'avoir. La TVA d'un taux se partage entre lignes de
+  biens et de services au prorata de leurs bases. Échéance : le dernier jour
+  du mois qui suit le trimestre (art. 369f et 369i). Sont aussi donnés les
+  factures du trimestre pas encore comptées (non comptabilisées ou en
+  brouillon) et le crédit net de 44579 sur le trimestre, à comparer au
+  total : un écart vient d'une écriture passée à la main sur ce compte.
+- Kledg prépare, l'utilisateur dépose et paie sur impots.gouv.fr
+  (espace professionnel, guichet unique OSS). La carte de la page des
+  déclarations ne s'affiche que pour une société qui a eu de telles ventes.
 
 ## Assujettis partiels : coefficient de déduction
 
@@ -357,12 +392,13 @@ de la CA12 précédente.
 | Route | Droit | Effet |
 | --- | --- | --- |
 | `GET /api/companies/[id]/vat-returns?period=` | `reports:read` | La déclaration préparée d'une période (la prochaine due par défaut) |
+| `GET /api/companies/[id]/vat-returns/oss?quarter=` | `reports:read` | La déclaration OSS d'un trimestre (`aaaa-Tn`, le dernier trimestre écoulé par défaut) |
 | `GET /api/companies/[id]/vat-returns/export?period=&format=pdf\|csv` | `reports:export` | Le document de travail |
 | `POST /api/companies/[id]/vat-returns/settlement { period }` | `entries:create` | L'écriture de liquidation en brouillon (201 créée ou remplacée, 200 inchangée ou déjà validée) |
 | `PUT /api/companies/[id]/vat-returns/filing { period, filedOn, amountDueCents, creditCents, refundCents? }` | `entries:create` | Enregistre le dépôt |
 | `DELETE /api/companies/[id]/vat-returns/filing?period=` | `entries:create` | Retire l'enregistrement |
 
-Outils MCP ([mcp.md](mcp.md)) : `get_vat_return` (lecture) et
+Outils MCP ([mcp.md](mcp.md)) : `get_vat_return` et `get_oss_return` (lecture) et
 `prepare_vat_settlement` (brouillons). Aucun ne dépose ni ne paie.
 
 ## Tests
@@ -372,7 +408,12 @@ Outils MCP ([mcp.md](mcp.md)) : `get_vat_return` (lecture) et
   de services, TVA sur immobilisation, crédit reporté, avoirs, TVA sur les
   encaissements, taux non déterminé, CA12 avec acomptes, solde dû,
   excédent et base des acomptes suivants, arrondis, écritures de
-  liquidation.
+  liquidation, ventes déclarées au guichet unique (E3, E2, 3A, 03).
+- `lib/vat-returns/__tests__/oss-return.test.ts` : trimestres et échéances
+  OSS, lignes par État, taux et nature, avoirs.
+- `lib/invoices/__tests__/stripe-import.db.test.ts` (PostgreSQL) : facture
+  Stripe taxée en Autriche importée, passée au 44579, déclaration OSS par la
+  route.
 - `lib/vat-returns/__tests__/periods-and-checks.test.ts` : périodes par
   régime et par l'historique, passage de 2026 à 2027, franchise, liens avec
   le calendrier, contrôles.
@@ -391,5 +432,6 @@ Outils MCP ([mcp.md](mcp.md)) : `get_vat_return` (lecture) et
 - [Formulaire 3517-S-SD CA12, cerfa n° 11417*27](https://www.impots.gouv.fr/sites/default/files/formulaires/3517-s-sd/2026/3517-s-sd_5291.pdf) et [notice n° 51306#18](https://www.impots.gouv.fr/sites/default/files/formulaires/3517-s-sd/2026/3517-s-sd_5424.pdf)
 - [BOI-TVA-DECLA-20-20](https://bofip.impots.gouv.fr/bofip/911-PGP.html/identifiant=BOI-TVA-DECLA-20-20-20220216) (déclaration des opérations et paiement), [BOI-TVA-DECLA-20-20-20-10](https://bofip.impots.gouv.fr/bofip/2883-PGP.html/identifiant=BOI-TVA-DECLA-20-20-20-10-20150603) (contenu des déclarations), [BOI-TVA-DECLA-20-20-10-10](https://bofip.impots.gouv.fr/bofip/1001-PGP.html/identifiant=BOI-TVA-DECLA-20-20-10-10-20230118) (dates), [BOI-TVA-DECLA-20-20-30-10](https://bofip.impots.gouv.fr/bofip/2418-PGP.html/identifiant=BOI-TVA-DECLA-20-20-30-10-20230118) (régime simplifié), [BOI-TVA-DECLA-40](https://bofip.impots.gouv.fr/bofip/218-PGP.html/identifiant=BOI-TVA-DECLA-40-20170705) (franchise)
 - [CGI, art. 287](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048826856) (déclarations), [art. 293 B](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000045035275) (franchise en base), art. 269, 2, c (exigibilité des services), art. 256 bis et 283 (autoliquidation), art. 278 à 281 nonies (taux)
+- CGI, art. 298 sexdecies G (guichet unique), art. 258 A, 259 B et 259 D (ventes à distance et services aux particuliers de l'Union) ; [directive 2006/112/CE, art. 369a à 369k](https://eur-lex.europa.eu/legal-content/FR/TXT/?uri=CELEX:32006L0112) (régime de l'Union)
 - [Suppression du régime simplifié de TVA au 1er janvier 2027](https://www.impots.gouv.fr/actualite/le-regime-simplifie-dimposition-la-tva-est-supprime-compter-du-1er-janvier-2027)
 - PCG, art. 944-44 (comptes de taxes sur le chiffre d'affaires) et art. 1031-3 (validation des écritures)

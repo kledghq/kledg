@@ -4,14 +4,15 @@
  * fixed assets) debit VAT per rate; sales 411 debit TTC, class 7 credit HT,
  * 44571 credit VAT per rate, or 44574 for services under VAT on receipts
  * (CGI art. 269, 2, c); credit notes on the opposite sides; VAT franchise
- * (CGI art. 293 B) without deductible VAT.
+ * (CGI art. 293 B) without deductible VAT; a sale taxed in another member
+ * state through the one-stop shop with its VAT on 44579 (#190).
  */
 
 import { describe, expect, it } from 'vitest'
-import { computeInvoiceTotals } from '../amounts'
+import { computeInvoiceTotals, formatVatRate } from '../amounts'
 import { planInvoiceEntry, vatAccountsNeeded, type PlanInput, type PlanLine } from '../posting-plan'
 
-const VAT = { deductible: 'acc-44566', deductibleFixedAssets: 'acc-44562', deductiblePending: 'acc-44588', collected: 'acc-44571', collectedPending: 'acc-44574' }
+const VAT = { deductible: 'acc-44566', deductibleFixedAssets: 'acc-44562', deductiblePending: 'acc-44588', collected: 'acc-44571', collectedPending: 'acc-44574', collectedOss: 'acc-44579' }
 
 function input(direction: 'SALE' | 'PURCHASE', lines: Array<Omit<PlanLine, 'totalExclTaxCents'> & { quantity: number; unitPriceCents: number }>, over: Partial<PlanInput> = {}): PlanInput {
   const totals = computeInvoiceTotals(lines.map((l) => ({ quantityThousandths: l.quantity * 1000, unitPriceCents: l.unitPriceCents, vatRateBp: l.vatRateBp })))
@@ -238,5 +239,31 @@ describe('partly exempt buyer (coefficient de déduction, CGI ann. II art. 205 a
   it('never applies the coefficient to a sale', () => {
     const plan = planInvoiceEntry(input('SALE', lines.map((l) => ({ ...l, accountId: 'acc-706' })), { deductionPercent: 0, servicesVatOnDebits: true }))
     expect(byAccount(plan.lines)['acc-44571']).toEqual({ debit: 0, credit: 8_000 })
+  })
+})
+
+describe('sale taxed in another member state (one-stop shop, #190)', () => {
+  const lines = [
+    { label: 'Abonnement', quantity: 1, unitPriceCents: 10000, vatRateBp: 1900, accountId: 'acc-706', nature: 'SERVICES' as const, fixedAsset: false },
+    { label: 'Livre', quantity: 1, unitPriceCents: 2000, vatRateBp: 700, accountId: 'acc-707', nature: 'GOODS' as const, fixedAsset: false },
+  ]
+
+  it('credits 44579 with the VAT of each rate on the invoice, never 44574 for services', () => {
+    const sale = input('SALE', lines, { ossCountry: 'DE' })
+    expect(vatAccountsNeeded(sale)).toEqual(['collectedOss'])
+    const plan = planInvoiceEntry(sale)
+    expect(plan.pendingVatCents).toBe(0)
+    const accounts = byAccount(plan.lines)
+    expect(accounts['acc-44579']).toEqual({ debit: 0, credit: 1900 + 140 })
+    expect(accounts['acc-44571']).toBeUndefined()
+    expect(accounts['acc-44574']).toBeUndefined()
+    expect(accounts['acc-411']).toEqual({ debit: 12000 + 2040, credit: 0 })
+    expect(plan.lines.find((l) => l.accountId === 'acc-44579')!.description).toBe(`Facture F1 Martin, TVA DE ${formatVatRate(1900)} (guichet unique)`)
+    expect(sum(plan.lines, 'debitCents')).toBe(sum(plan.lines, 'creditCents'))
+  })
+
+  it('debits 44579 on a credit note', () => {
+    const plan = planInvoiceEntry(input('SALE', lines, { ossCountry: 'DE', typeCode: '381' }))
+    expect(byAccount(plan.lines)['acc-44579']).toEqual({ debit: 2040, credit: 0 })
   })
 })

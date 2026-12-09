@@ -6,11 +6,20 @@
  *
  * Accounts (PCG art. 944-44, list of accounts art. 932-1; a subdivision
  * counts as its root, 445710 is 44571):
- * - 4457 "Taxes sur le chiffre d'affaires collectées" (44571, except 44574
- *   and 44578): VAT due on sales. 44574 "TVA collectée en attente
+ * - 4457 "Taxes sur le chiffre d'affaires collectées" (44571, except 44574,
+ *   44578 and 44579): VAT due on sales. 44574 "TVA collectée en attente
  *   d'encaissement" is not due yet (services, CGI art. 269, 2, c): it
  *   becomes due when the invoice payment moves it to 44571
  *   (lib/invoices/invoice-payments.service.ts), so only 44571 is declared;
+ * - 44579 "TVA collectée due dans un autre État membre (guichet unique)"
+ *   (lib/invoices/oss.ts, #190): the VAT of sales taxed in another member
+ *   state, declared and paid on the OSS return, never on the CA3 or CA12.
+ *   The sales of such an entry (class 70) go to the lines of the distance
+ *   sales: goods on CA3 E3 and CA12 3A ("Ventes à distance taxables dans un
+ *   autre État membre au profit des personnes non assujetties", code 0047),
+ *   services on CA3 E2 and CA12 03 with the other non-taxable operations
+ *   (notices 3310-CA3-SD and 3517-S-SD 2026). Goods or services by the
+ *   invoice's lines, else by account (701 to 703 and 707 goods);
  * - 4452 "TVA due intracommunautaire": VAT the company self-assesses
  *   (autoliquidation, CGI art. 283, 2: services of a supplier not
  *   established in France, wherever it is established, CA3 line A3 and
@@ -82,6 +91,7 @@
 
 import { allocateCents, vatOnBaseCents } from '@/lib/invoices/amounts'
 import { REGULARISATION_REFERENCE_PREFIX } from '@/lib/vat-deduction/rules'
+import { isOssVatCode } from '@/lib/invoices/oss'
 
 /** Rates of the metropolitan lines of the CA3 (08, 9B, 09, T6) and the CA12 (5A, 6C, 06, 09). */
 export const DECLARED_RATES_BP = [2000, 1000, 550, 210] as const
@@ -169,6 +179,12 @@ export interface VatMovements {
   coefficientComplementCents: number
   /** Sales (70) without any VAT: exports, intra-Community supplies, exempt sales, to split by hand (CA3 E1, E2, F2; CA12 02, 03, 04). */
   nonTaxedSalesCents: number
+  /** Sales taxed in another member state through the one-stop shop (44579), goods: CA3 E3, CA12 3A (net of credit notes). */
+  ossGoodsSalesCents: number
+  /** The same, services: CA3 E2, CA12 03 (net of credit notes). */
+  ossServicesSalesCents: number
+  /** VAT credited to 44579 in the period, declared on the OSS return (informative). */
+  ossVatCents: number
   /** VAT credited to 44574 in the period, due when the customers pay (informative). */
   pendingCollectedCents: number
   /** VAT debited to 44588 in the period, deductible when the suppliers are paid (informative). */
@@ -188,7 +204,7 @@ export const SETTLEMENT_REFERENCE_PREFIX = 'TVA-'
 
 const starts = (code: string, ...roots: string[]) => roots.some((root) => code.startsWith(root))
 
-export const isCollectedCode = (code: string) => code.startsWith('4457') && !starts(code, '44574', '44578')
+export const isCollectedCode = (code: string) => code.startsWith('4457') && !starts(code, '44574', '44578') && !isOssVatCode(code)
 const isPendingCode = (code: string) => code.startsWith('44574')
 export const isAutoliquidationCode = (code: string) => code.startsWith('4452')
 /** Subaccount of 4452 for the VAT due under CGI art. 283, 1, second paragraph (CA3 B4, CA12 AB). */
@@ -351,6 +367,9 @@ function emptyMovements(): VatMovements {
     deductibleReversalCents: 0,
     coefficientComplementCents: 0,
     nonTaxedSalesCents: 0,
+    ossGoodsSalesCents: 0,
+    ossServicesSalesCents: 0,
+    ossVatCents: 0,
     pendingCollectedCents: 0,
     pendingDeductibleCents: 0,
     acomptesPaidCents: 0,
@@ -361,6 +380,28 @@ function emptyMovements(): VatMovements {
 }
 
 /** Sorts the VAT of validated entries dated in the period (balance and settlement entries are skipped). */
+/** Sales of goods by account when no invoice says: 701 to 703 (products) and 707 (merchandise), PCG art. 947-70. */
+const isGoodsSaleCode = (code: string) => starts(code, '701', '702', '703', '707')
+
+/**
+ * The sales (class 70, credit minus debit) of an entry taxed in another
+ * member state, goods and services: by the lines of its invoice, else by
+ * account.
+ */
+function ossSalesSplit(entry: VatEntry): { goods: number; services: number } {
+  const sales = -net(entry.lines, (c) => c.startsWith('70'))
+  const lines = entry.invoice?.lines
+  if (lines && lines.length > 0) {
+    const goodsBase = lines.filter((l) => l.nature === 'GOODS').reduce((t, l) => t + l.baseCents, 0)
+    const total = lines.reduce((t, l) => t + l.baseCents, 0)
+    if (total === 0) return { goods: 0, services: sales }
+    const [goods, services] = allocateCents(Math.abs(sales), [goodsBase, total - goodsBase])
+    return sales < 0 ? { goods: -goods, services: -services } : { goods, services }
+  }
+  const goods = -net(entry.lines, (c) => c.startsWith('70') && isGoodsSaleCode(c))
+  return { goods, services: sales - goods }
+}
+
 export function classifyEntries(entries: VatEntry[]): VatMovements {
   const m = emptyMovements()
   const unhandled = new Map<string, UnhandledAccount>()
@@ -370,6 +411,7 @@ export function classifyEntries(entries: VatEntry[]): VatMovements {
     const lines = entry.lines
 
     const collected = -net(lines, isCollectedCode)
+    const oss = -net(lines, isOssVatCode)
     const pending = -net(lines, isPendingCode)
     const autoliquidated = -net(lines, isAutoliquidationCode)
     const revenue = -net(lines, (c) => c.startsWith('7'))
@@ -385,6 +427,12 @@ export function classifyEntries(entries: VatEntry[]): VatMovements {
     } else if (collected < 0) {
       m.salesCreditNotes.baseCents += Math.max(-revenue, 0)
       m.salesCreditNotes.vatCents += -collected
+    } else if (oss !== 0 && pending === 0 && autoliquidated === 0) {
+      // Taxed in another member state (one-stop shop): a credit note (oss < 0) takes its sales back
+      m.ossVatCents += oss
+      const { goods, services } = ossSalesSplit(entry)
+      m.ossGoodsSalesCents += goods
+      m.ossServicesSalesCents += services
     } else if (pending === 0 && autoliquidated === 0) {
       const sales = -net(lines, (c) => c.startsWith('70'))
       if (sales > 0) m.nonTaxedSalesCents += sales
@@ -449,6 +497,7 @@ export function classifyEntries(entries: VatEntry[]): VatMovements {
       if (!code.startsWith('445')) continue
       if (
         isCollectedCode(code) ||
+        isOssVatCode(code) ||
         isPendingCode(code) ||
         isAutoliquidationCode(code) ||
         isDeductibleFixedAssetsCode(code) ||
