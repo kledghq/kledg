@@ -917,7 +917,7 @@ export const WRITES: Call[] = [
   { label: 'set entry analytics', route: 'entryAnalytics', method: 'PUT', path: () => `/api/entries/${ids.aEntry}/analytics`, params: p({ id: () => ids.aEntry }), body: () => ({ lines: [] }) },
   { label: 'set invoice analytics', route: 'invoiceAnalytics', method: 'PUT', path: () => `/api/invoices/${ids.aDraftInvoice}/analytics`, params: p({ id: () => ids.aDraftInvoice }), body: () => ({ analytics: [] }) },
   { label: 'set expense report analytics', route: 'expenseReportAnalytics', method: 'PUT', path: () => `/api/expense-reports/${ids.aValidatedReport}/analytics`, params: p({ id: () => ids.aValidatedReport }), body: () => ({ analytics: [] }) },
-  { label: 'tag lines', route: 'analyticLinesTag', method: 'POST', path: () => '/api/analytics/lines/tag', body: () => ({ companyId: A(), axisId: ids.aAxis, lineIds: ['line'], tagId: ids.aTag }) },
+  { label: 'tag lines', route: 'analyticLinesTag', method: 'POST', path: () => '/api/analytics/lines/tag', body: () => ({ companyId: A(), axisId: ids.aAxis, lineIds: [ids.aInvoiceLine], tagId: ids.aTag }) },
   { label: 'delete budget', route: 'budget', method: 'DELETE', path: () => `/api/budgets/${ids.aBudget}`, params: p({ id: () => ids.aBudget }) },
   { label: 'create budget line', route: 'budgetLines', method: 'POST', path: () => `/api/budgets/${ids.aBudget}/lines`, params: p({ id: () => ids.aBudget }), body: () => ({ accountPrefix: '6064' }) },
   { label: 'update budget line', route: 'budgetLine', method: 'PATCH', path: () => `/api/budget-lines/${ids.aBudgetLine}`, params: p({ id: () => ids.aBudgetLine }), body: () => ({ amounts: [{ month: '2026-02', amountCents: 5_000 }] }) },
