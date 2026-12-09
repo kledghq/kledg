@@ -17,6 +17,17 @@
   <a href="CONTRIBUTING.md">Contribuer</a>
 </p>
 
+<p align="center">
+  <sub>Kledg fait partie du programme open source de</sub><br />
+  <a href="https://neon.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/neon-logo-dark.svg" />
+      <img src="docs/assets/neon-logo-light.svg" height="28" alt="Neon" />
+    </picture>
+  </a><br />
+  <sub>La base PostgreSQL serverless que le déploiement en un clic provisionne par défaut.</sub>
+</p>
+
 ---
 
 Kledg tient la comptabilité générale des petites sociétés françaises (SASU, EURL, SARL, SAS, SCI à l'IS, holdings) : plan comptable PCG 2026, saisie et import d'écritures, banque et rapprochement, immobilisations, clôture, bilan, compte de résultat et export FEC. Il est gratuit et open source : vous le déployez vous-même, vos données restent dans votre base PostgreSQL.
@@ -102,19 +113,6 @@ Une modification qui change ce que voit l'utilisateur met à jour le guide du si
 ## Avertissement
 
 Kledg est un outil d'aide à la tenue de comptabilité. Il ne remplace pas un expert-comptable : vérifiez vos états avant de les utiliser. Le logiciel est fourni sans garantie (voir la licence).
-
-## Base de données
-
-<p>
-  <a href="https://neon.com">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/neon-logo-dark.svg" />
-      <img src="docs/assets/neon-logo-light.svg" height="32" alt="Neon" />
-    </picture>
-  </a>
-</p>
-
-Kledg fait partie du programme open source de [Neon](https://neon.com), la base PostgreSQL serverless que le déploiement en un clic provisionne par défaut.
 
 ## Licence
 
