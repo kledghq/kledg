@@ -23,17 +23,30 @@
  * the other sides (customer account debit, Stripe account credit) and
  * recorded on the credit note once validated.
  *
+ * Granularity "per payout" (map.ts mapStripePayout): a line sums a month of
+ * charges (or refunds) of a payout and keeps each one's id in
+ * providerData.transactions. When some are payments of posted imported
+ * invoices (or refunds of credit notes), the line gets one entry: the
+ * Stripe account for the whole line, the customer account of each document
+ * for its share (one line per document, with its auxiliary account), and
+ * the rest through the rule the line matches, on the rest's amount only
+ * (prepareRuleEntry). Validated, each customer line is recorded on its
+ * document. A line whose documents are not all posted waits; a rest that no
+ * rule takes is reported and the line left to the user.
+ *
  * A charge already reconciled with another entry (a rule that booked it as
  * a sale before the invoice was imported) is reported, never booked a
  * second time: the user or the accountant chooses which entry stays.
  */
 
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { bankLineOf } from '@/lib/reconciliation/validation'
 import { AccountingError, ConflictError } from '@/lib/accounting/errors'
 import { logger } from '@/lib/logger'
 import { EURO_ACCOUNT_TRANSACTION_WHERE, POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
-import { createEntryAndReconcile } from '@/lib/reconciliation/service'
-import { invoicePaymentEntry, invoiceToPay, type InvoiceToPay } from '@/lib/simple/invoice-receipts.service'
+import { createEntryAndReconcile, type GeneratedLine } from '@/lib/reconciliation/service'
+import { invoicePaymentEntry, invoiceToPay, type InvoicePaymentEntry, type InvoiceToPay } from '@/lib/simple/invoice-receipts.service'
 import { recordInvoicePayment } from './invoice-payments.service'
 import { parseCents, toCents } from '@/lib/utils/money'
 
@@ -63,7 +76,7 @@ async function invoicesByCharge(companyId: string, chargeIds?: readonly string[]
       direction: 'SALE',
       ...(chargeIds ? { externalPaymentRefs: { hasSome: [...chargeIds] } } : { externalPaymentRefs: { isEmpty: false } }),
     },
-    select: { id: true, number: true, entryId: true, externalPaymentRefs: true, typeCode: true },
+    select: { id: true, number: true, entryId: true, externalPaymentRefs: true, typeCode: true, tiers: { select: { auxiliaryAccountNumber: true } } },
   })
   const byCharge = new Map<string, (typeof invoices)[number]>()
   for (const invoice of invoices) for (const ref of invoice.externalPaymentRefs) byCharge.set(ref, invoice)
@@ -127,8 +140,126 @@ export async function bookStripeInvoicePayments(companyId: string): Promise<Stri
       result.failed.push({ invoiceNumber: invoice.number ?? '', chargeId, reason: error.message })
     }
   }
+  await bookPayoutLines(companyId, byCharge, result)
   if (result.failed.length > 0) logger.warn('Some Stripe invoice payments could not be booked', { companyId, failed: result.failed })
   return result
+}
+
+type InvoiceByCharge = Awaited<ReturnType<typeof invoicesByCharge>> extends Map<string, infer V> ? V : never
+
+/** The documents a payout line pays (or pays back), with each one's share in cents; null when it holds none. */
+function documentsOfPayoutLine(providerData: unknown, side: string, byCharge: Map<string, InvoiceByCharge>): Map<InvoiceByCharge, number> | null {
+  const items = (providerData as { payout?: unknown; transactions?: unknown } | null)?.transactions
+  if (!(providerData as { payout?: unknown } | null)?.payout || !Array.isArray(items)) return null
+  const shares = new Map<InvoiceByCharge, number>()
+  for (const item of items as Array<{ amount?: unknown; source?: unknown }>) {
+    const invoice = typeof item.source === 'string' ? byCharge.get(item.source) : undefined
+    if (!invoice || typeof item.amount !== 'number') continue
+    // A charge pays an invoice (credit line), a refund pays back a credit note (debit line)
+    if ((invoice.typeCode === '381') !== (side === 'debit')) continue
+    shares.set(invoice, (shares.get(invoice) ?? 0) + Math.abs(item.amount))
+  }
+  return shares.size > 0 ? shares : null
+}
+
+/** The payout lines (granularity "per payout") that pay imported documents: see the header. */
+async function bookPayoutLines(companyId: string, byCharge: Map<string, InvoiceByCharge>, result: StripePaymentsResult) {
+  const lines = await prisma.bankTransaction.findMany({
+    where: {
+      bankAccount: { bankConnection: { companyId, provider: 'STRIPE' } },
+      reconciled: false,
+      OR: [
+        { operationType: { in: [STRIPE_CHARGE_OPERATION, 'stripe.payment'] }, side: 'credit' },
+        { operationType: { in: STRIPE_REFUND_OPERATIONS }, side: 'debit' },
+      ],
+      AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE],
+    },
+    select: { id: true, date: true, amount: true, label: true, reference: true, bankAccountId: true, side: true, providerData: true },
+    orderBy: { date: 'asc' },
+  })
+  let matcher: Awaited<ReturnType<typeof import('@/lib/transactions/rule-service').loadRuleMatcher>> | null = null
+  for (const transaction of lines) {
+    const shares = documentsOfPayoutLine(transaction.providerData, transaction.side, byCharge)
+    if (!shares) continue
+    const documents = [...shares.keys()]
+    if (documents.some((d) => !d.entryId)) continue // Booked once every document is posted
+    const reference = transaction.reference ?? transaction.id
+    const numbers = documents.map((d) => d.number ?? '').join(', ')
+    try {
+      const refund = transaction.side === 'debit'
+      const totalCents = Math.abs(toCents(transaction.amount) ?? 0)
+      const documentCents = [...shares.values()].reduce((t, c) => t + c, 0)
+      const restCents = totalCents - documentCents
+      if (restCents < 0) throw new ConflictError(`Le virement ${reference} porte moins que ses ${refund ? 'avoirs' : 'factures'} (${numbers})\u00a0: vérifiez-le.`)
+      const description = transaction.label ?? `Virement Stripe ${reference}`
+      const amounts = { date: transaction.date, bankAccountId: transaction.bankAccountId }
+      let entry: InvoicePaymentEntry | null = null
+      const customerLines: GeneratedLine[] = []
+      for (const [document, cents] of shares) {
+        const toPay = refund ? await creditNoteToRefund(companyId, document.id, cents) : await invoiceToPay(companyId, document.id, cents)
+        const one = await invoicePaymentEntry(companyId, { ...amounts, amountCents: cents }, toPay, description, refund ? 'debit' : 'credit')
+        entry ??= one
+        customerLines.push(one.lines[1])
+      }
+      const base = entry as NonNullable<typeof entry>
+      const restLines: GeneratedLine[] = []
+      if (restCents > 0) {
+        matcher ??= await (await import('@/lib/transactions/rule-service')).loadRuleMatcher(companyId)
+        const full = await prisma.bankTransaction.findUniqueOrThrow({ where: { id: transaction.id }, include: { bankAccount: { select: { name: true, iban: true } } } })
+        const { pickRule } = await import('@/lib/transactions/rule-matcher')
+        const match = pickRule(matcher(full))
+        if (!match) throw new ConflictError(`Le reste du virement ${reference} (hors ${refund ? 'avoirs' : 'factures'} ${numbers}) n’a pas de règle\u00a0: passez-le à la main.`)
+        const { prepareRuleEntry } = await import('@/lib/transactions/rule-executor')
+        const prepared = await prepareRuleEntry(match.ruleId, transaction.id, companyId, { amountCents: restCents })
+        if (!prepared.ok) throw new ConflictError(prepared.error)
+        restLines.push(...prepared.lines.filter((l) => l.accountId !== prepared.bankAccountId))
+      }
+      const bankLine = { ...base.lines[0], ...bankLineOf({ amountCents: totalCents, side: refund ? 'debit' : 'credit' }) }
+      await createEntryAndReconcile({ companyId, transactionId: transaction.id, reference, ...base, lines: [bankLine, ...customerLines, ...restLines] })
+      result.booked += 1
+    } catch (error) {
+      if (!(error instanceof AccountingError)) throw error
+      result.failed.push({ invoiceNumber: numbers, chargeId: reference, reason: error.message })
+    }
+  }
+}
+
+/** Records the customer lines of validated payout entries (see the header) on their documents. */
+async function recordPayoutLines(companyId: string, entryIds: readonly string[]): Promise<number> {
+  const entries = await prisma.accountingEntry.findMany({
+    where: { companyId, id: { in: [...entryIds] }, status: 'validated', sourceBankTransaction: { providerData: { path: ['payout'], not: Prisma.AnyNull } } },
+    select: {
+      id: true,
+      sourceBankTransaction: { select: { side: true, providerData: true } },
+      lines: { where: { OR: [CUSTOMER_CREDIT_LINE, CUSTOMER_DEBIT_LINE], invoicePayments: { none: {} } }, select: { id: true, debit: true, credit: true, auxiliaryAccountNumber: true } },
+    },
+  })
+  let recorded = 0
+  for (const entry of entries) {
+    const source = entry.sourceBankTransaction
+    if (!source) continue
+    const items = (source.providerData as { transactions?: Array<{ source?: unknown }> } | null)?.transactions ?? []
+    const refs = items.map((i) => i.source).filter((r): r is string => typeof r === 'string')
+    const shares = documentsOfPayoutLine(source.providerData, source.side, await invoicesByCharge(companyId, refs))
+    if (!shares) continue
+    const left = new Map(shares)
+    for (const line of entry.lines) {
+      const cents = (parseCents(source.side === 'debit' ? line.debit : line.credit) ?? 0)
+      if (cents <= 0) continue
+      // The document of the same customer and the same share
+      const document = [...left.keys()].find((d) => d.tiers.auxiliaryAccountNumber === line.auxiliaryAccountNumber && left.get(d) === cents)
+      if (!document?.entryId) continue
+      left.delete(document)
+      try {
+        await recordInvoicePayment(companyId, document.id, line.id, { source: 'stripe' })
+        recorded += 1
+      } catch (error) {
+        if (!(error instanceof AccountingError)) throw error
+        logger.warn('Could not record a Stripe payout payment', { companyId, entryId: entry.id, invoiceId: document.id, error })
+      }
+    }
+  }
+  return recorded
 }
 
 /**
@@ -139,6 +270,7 @@ export async function bookStripeInvoicePayments(companyId: string): Promise<Stri
  */
 export async function recordValidatedStripeInvoicePayments(companyId: string, entryIds: readonly string[]): Promise<number> {
   if (entryIds.length === 0) return 0
+  const fromPayouts = await recordPayoutLines(companyId, entryIds)
   const entries = await prisma.accountingEntry.findMany({
     where: {
       companyId,
@@ -161,7 +293,7 @@ export async function recordValidatedStripeInvoicePayments(companyId: string, en
     entry.lines = entry.lines.filter((l) => ((parseCents(l.debit) ?? 0) > 0) === refund)
   }
   const candidates = entries.filter((entry) => entry.lines.length === 1 && entry.sourceBankTransaction?.reference)
-  if (candidates.length === 0) return 0
+  if (candidates.length === 0) return fromPayouts
   const byCharge = await invoicesByCharge(
     companyId,
     candidates.map((entry) => entry.sourceBankTransaction!.reference!),
@@ -178,7 +310,7 @@ export async function recordValidatedStripeInvoicePayments(companyId: string, en
       logger.warn('Could not record a Stripe invoice payment', { companyId, entryId: entry.id, invoiceId: invoice.id, error })
     }
   }
-  return recorded
+  return fromPayouts + recorded
 }
 
 /**

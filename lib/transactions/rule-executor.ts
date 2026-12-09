@@ -124,11 +124,16 @@ export function toCentLines(lines: EntryLine[], bankAccountId: string): Generate
 /**
  * Computes the entry a rule creates for a transaction, without writing it.
  * Used by applyRule and by the reconciliation dialog's prefill.
+ *
+ * `options.amountCents`: the rule on part of the transaction only (a Stripe
+ * payout line whose invoices are booked apart, stripe-payments.service.ts);
+ * the bank's VAT, read on the whole, is then not used.
  */
 export async function prepareRuleEntry(
   ruleId: string,
   transactionId: string,
-  companyId: string
+  companyId: string,
+  options: { amountCents?: number } = {}
 ): Promise<PreparedRuleEntry | RuleFailure> {
   // Both the rule and the transaction must belong to the company
   const rule = await prisma.transactionRule.findFirst({
@@ -254,9 +259,10 @@ export async function prepareRuleEntry(
   }
 
   // The VAT the bank read, when it can be trusted (one rule for every module, lib/banking/bank-vat.ts)
-  const transactionVat = bankVatInEuros(transaction, Math.abs(toCents(transaction.amount) ?? 0));
+  const part = options.amountCents !== undefined;
+  const transactionVat = part ? undefined : bankVatInEuros(transaction, Math.abs(toCents(transaction.amount) ?? 0));
 
-  const transactionAmount = Math.abs(Number(transaction.amount));
+  const transactionAmount = part ? (options.amountCents as number) / 100 : Math.abs(Number(transaction.amount));
   const transactionSide = normalizeSide(transaction.side);
   const description = transaction.label || 'Transaction bancaire';
 
