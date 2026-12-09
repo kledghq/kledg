@@ -7,7 +7,9 @@
  * customer account and, once validated, letters the invoice; a payment
  * already booked another way is reported, never booked twice; a sale taxed
  * in another member state (one-stop shop, #190) is imported with that state,
- * posts its VAT to 44579 and shows on the OSS return of its quarter.
+ * posts its VAT to 44579 and shows on the OSS return of its quarter; a
+ * credit note is imported as a 381 of the credited invoice's customer,
+ * posted on the opposite sides, and its refund booked and recorded on it.
  * Fictitious data.
  */
 
@@ -71,6 +73,24 @@ const stripeInvoice = (id: string, number: string, over: Record<string, unknown>
 })
 
 let invoices: unknown[] = []
+let creditNotes: unknown[] = []
+let creditNotesForbidden = false
+
+const stripeCreditNote = (id: string, number: string, invoice: string, over: Record<string, unknown> = {}) => ({
+  id,
+  object: 'credit_note',
+  number,
+  status: 'issued',
+  type: 'post_payment',
+  currency: 'eur',
+  created: Date.UTC(2026, 2, 10, 9) / 1000,
+  effective_at: Date.UTC(2026, 2, 10, 9) / 1000,
+  invoice,
+  total: 6000,
+  refunds: [{ refund: `re_${id}`, amount_refunded: 6000, type: 'refund' }],
+  lines: { object: 'list', data: [{ ...line(`cnli_${id}`, 5000, 1000), type: 'invoice_line_item', description: 'Remise commerciale' }], has_more: false },
+  ...over,
+})
 const calls: Array<{ url: string; init: RequestInit }> = []
 
 function json(body: unknown, status = 200) {
@@ -82,6 +102,7 @@ function stripeMock(url: string, init: RequestInit): Response {
   const parsed = new URL(url)
   const list = (data: unknown[]) => json({ object: 'list', data, has_more: false })
   if (parsed.pathname === '/v1/invoices') return list(invoices)
+  if (parsed.pathname === '/v1/credit_notes') return creditNotesForbidden ? json({ error: { message: 'forbidden' } }, 403) : list(creditNotes)
   if (parsed.pathname === '/v1/tax_rates/txr_fr20') return json({ id: 'txr_fr20', object: 'tax_rate', percentage: 20, country: 'FR', tax_type: 'vat', inclusive: false })
   if (parsed.pathname === '/v1/tax_rates/txr_at20') return json({ id: 'txr_at20', object: 'tax_rate', percentage: 20, country: 'AT', tax_type: 'vat', inclusive: false })
   if (parsed.pathname === '/v1/tax_rates/txr_gb20') return json({ id: 'txr_gb20', object: 'tax_rate', percentage: 20, country: 'GB', tax_type: 'vat', inclusive: false })
@@ -113,6 +134,8 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
     process.env.RATE_LIMIT_DISABLED = 'true'
     calls.length = 0
     invoices = [stripeInvoice('in_1', 'DUR-0001'), stripeInvoice('in_draft', 'DUR-0002', { status: 'draft' })]
+    creditNotes = []
+    creditNotesForbidden = false
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => stripeMock(url, init)))
     await prepareTestDatabase('stripe_invoices')
     books = await seedBooks(prisma, svc, { siren: '900000301', slug: 'stripe-alpha' })
@@ -152,7 +175,7 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
 
   it('reads only the invoice endpoints, with the restricted key and the pinned version', async () => {
     await importer.importStripeInvoices(books.companyId)
-    expect([...new Set(calls.map((c) => new URL(c.url).pathname))].sort()).toEqual(['/v1/charges', '/v1/invoice_payments', '/v1/invoices', '/v1/tax_rates/txr_fr20'])
+    expect([...new Set(calls.map((c) => new URL(c.url).pathname))].sort()).toEqual(['/v1/charges', '/v1/credit_notes', '/v1/invoice_payments', '/v1/invoices', '/v1/tax_rates/txr_fr20'])
     for (const { init } of calls) {
       expect(init.method ?? 'GET').toBe('GET')
       const headers = init.headers as Record<string, string>
@@ -295,6 +318,57 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
     const invoice = await prisma.invoice.findFirstOrThrow({ where: { companyId: books.companyId, externalId: 'in_1' } })
     await posting.postInvoice(books.companyId, invoice.id)
     expect(await payments.bookStripeInvoicePayments(books.companyId)).toEqual({ booked: 0, alreadyBooked: [{ invoiceNumber: 'DUR-0001', chargeId: 'ch_in_1' }], failed: [] })
+  })
+
+  it('imports a credit note of an imported invoice as a 381, posts it on the opposite sides, and books its refund', async () => {
+    creditNotes = [
+      stripeCreditNote('cn_1', 'DUR-0001-CN-01', 'in_1'),
+      stripeCreditNote('cn_void', 'DUR-0001-CN-02', 'in_1', { status: 'void' }),
+      stripeCreditNote('cn_orphan', 'XYZ-CN-01', 'in_unknown'),
+    ]
+    const refundTx = await prisma.bankTransaction.create({
+      data: { bankAccountId: stripeAccountId, externalTransactionId: 'txn_re_cn_1', amount: '60', date: new Date('2026-03-11T00:00:00Z'), side: 'debit', reference: 're_cn_1', operationType: 'stripe.refund', label: 'Remboursement' },
+    })
+    const result = await importer.importStripeInvoices(books.companyId)
+    expect(result).toMatchObject({ invoices: { created: 1 }, creditNotes: { created: 1, updated: 0, unchanged: 0 }, ignored: 2 })
+    expect(result.refused).toEqual([{ reference: 'XYZ-CN-01', reason: expect.stringContaining('importez-la d’abord') }])
+
+    const invoice = await prisma.invoice.findFirstOrThrow({ where: { companyId: books.companyId, externalId: 'in_1' } })
+    const note = await prisma.invoice.findFirstOrThrow({ where: { companyId: books.companyId, externalId: 'cn_1' }, include: { tiers: true } })
+    expect(note).toMatchObject({ typeCode: '381', number: 'DUR-0001-CN-01', tiersId: invoice.tiersId, label: 'Avoir sur la facture n° DUR-0001', externalPaymentRefs: ['re_cn_1'] })
+    expect([note.totalExclTax.toString(), note.totalVat.toString(), note.totalInclTax.toString()]).toEqual(['50', '10', '60'])
+    // Not posted: a new import refreshes it, never duplicates it
+    expect((await importer.importStripeInvoices(books.companyId)).creditNotes).toEqual({ created: 0, updated: 1, unchanged: 0 })
+    expect(await prisma.invoice.count({ where: { companyId: books.companyId, typeCode: '381' } })).toBe(1)
+
+    const { entryId } = await posting.postInvoice(books.companyId, note.id)
+    const entry = await prisma.accountingEntry.findUniqueOrThrow({ where: { id: entryId }, include: { lines: { include: { account: true } } } })
+    expect(entry.lines.map((l) => [l.account.code, l.debit.toString(), l.credit.toString()])).toEqual([
+      ['411000', '0', '60'],
+      ['706000', '50', '0'],
+      // Services: VAT due on payment (44574), like the invoice's
+      ['445740', '10', '0'],
+    ])
+    await svc.validateEntries(books.companyId, [entryId])
+
+    const booked = await payments.bookStripeInvoicePayments(books.companyId)
+    expect(booked).toEqual({ booked: 1, alreadyBooked: [], failed: [] })
+    const reconciled = await prisma.bankTransaction.findUniqueOrThrow({ where: { id: refundTx.id } })
+    const refund = await prisma.accountingEntry.findUniqueOrThrow({ where: { id: reconciled.reconciledWith! }, include: { lines: { include: { account: true } } } })
+    expect(refund.lines.map((l) => [l.account.code, l.debit.toString(), l.credit.toString(), l.auxiliaryAccountNumber])).toEqual([
+      ['517100', '0', '60', null],
+      ['411000', '60', '0', note.tiers.auxiliaryAccountNumber],
+    ])
+    await svc.validateEntries(books.companyId, [refund.id])
+    const refunded = await prisma.invoice.findUniqueOrThrow({ where: { id: note.id }, include: { payments: true } })
+    expect(refunded.payments.map((p) => p.amount.toString())).toEqual(['60'])
+  })
+
+  it('imports the invoices all the same when the key cannot read credit notes', async () => {
+    creditNotesForbidden = true
+    const result = await importer.importStripeInvoices(books.companyId)
+    expect(result.invoices.created).toBe(1)
+    expect(result.creditNotesSkipped).toContain('Credit Notes')
   })
 
   it('answers in French when Stripe is not connected or the key cannot read invoices', async () => {

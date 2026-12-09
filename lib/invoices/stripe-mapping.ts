@@ -38,11 +38,15 @@
  *   tax type (sales tax...), several taxes on a line, a negative line (a
  *   proration credit).
  * - The lines' bases and taxes must add up to the invoice total, to the cent.
+ * - Credit notes (mapStripeCreditNote): the same rules on their lines, as a
+ *   381 document (UNTDID 1001) with positive amounts, issued on their
+ *   effective day; void credit notes are ignored. The import ties them to
+ *   the customer of the credited invoice.
  */
 
 import { FRENCH_VAT_RATES_BP, parseQuantity, totalsOfBreakdown, vatOnBaseCents, withinCents, type VatBreakdownRow } from './amounts'
 import type { MappedInvoice, MappedLine, MapResult } from './qonto-mapping'
-import type { StripeInvoice, StripeInvoiceLine, StripeTaxRate } from '@/lib/banking/providers/stripe/client'
+import type { StripeCreditNote, StripeCreditNoteLine, StripeInvoice, StripeInvoiceLine, StripeTaxRate } from '@/lib/banking/providers/stripe/client'
 import { stripeIdOf } from '@/lib/banking/providers/stripe/client'
 import { fitsAmountColumn } from '@/lib/utils/money'
 import { isOssCountry, MAX_EU_VAT_RATE_BP } from './oss'
@@ -105,17 +109,20 @@ export function vatRateOf(
 const trimDecimal = (value: string) => (value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value)
 
 /** Quantity and unit price of a line of base `baseCents`: the quantity when it divides the base exactly, else 1. */
-function quantityAndPrice(line: StripeInvoiceLine, baseCents: number): { quantityThousandths: number; unitPriceCents: number } {
+function quantityAndPrice(line: DocumentLine, baseCents: number): { quantityThousandths: number; unitPriceCents: number } {
   const quantity = parseQuantity(line.quantity_decimal ? trimDecimal(line.quantity_decimal) : (line.quantity ?? null))
   if (quantity && quantity > 0 && (baseCents * 1000) % quantity === 0) return { quantityThousandths: quantity, unitPriceCents: (baseCents * 1000) / quantity }
   return { quantityThousandths: 1000, unitPriceCents: baseCents }
 }
 
+/** A line of an invoice or a credit note, as the mapping reads it. */
+type DocumentLine = Pick<StripeInvoiceLine, 'amount' | 'description' | 'quantity' | 'taxes' | 'discount_amounts'> & { quantity_decimal?: string | null }
+
 type LineResult = { kind: 'ok'; line: MappedLine; vatCents: number; country: string | null } | { kind: 'refused'; reason: string }
 
-function mapLine(line: StripeInvoiceLine, index: number, taxRates: StripeTaxRates, customerCountry: string | null): LineResult {
+function mapLine(line: DocumentLine, currency: string, index: number, taxRates: StripeTaxRates, customerCountry: string | null): LineResult {
   const position = `ligne ${index + 1}`
-  if (line.currency.toLowerCase() !== 'eur') return { kind: 'refused', reason: `${position}\u00a0: devise autre que l’euro` }
+  if (currency.toLowerCase() !== 'eur') return { kind: 'refused', reason: `${position}\u00a0: devise autre que l’euro` }
   const taxes = line.taxes ?? []
   if (taxes.length > 1) return { kind: 'refused', reason: `${position}\u00a0: plusieurs taxes sur la ligne` }
   const discounts = (line.discount_amounts ?? []).reduce((sum, d) => sum + d.amount, 0)
@@ -157,9 +164,65 @@ function accept(invoice: MappedInvoice): MapResult {
  */
 export function mapStripeInvoice(invoice: StripeInvoice, lines: readonly StripeInvoiceLine[], taxRates: StripeTaxRates = new Map()): MapResult {
   if (!invoice.status || IGNORED_STATUSES.has(invoice.status)) return { kind: 'ignored' }
-  const number = invoice.number?.trim()
-  if (!number) return refuse('numéro de facture absent')
-  if (invoice.currency.toLowerCase() !== 'eur') return refuse('devise autre que l’euro')
+  const effective = invoice.effective_at ?? invoice.status_transitions?.finalized_at ?? invoice.created
+  return mapDocument(
+    {
+      id: invoice.id,
+      number: invoice.number,
+      status: invoice.status,
+      currency: invoice.currency,
+      total: invoice.total,
+      effective,
+      dueDate: invoice.due_date ?? null,
+      customerCountry: invoice.customer_address?.country?.trim().toUpperCase() || null,
+      kind: 'facture',
+    },
+    lines,
+    taxRates,
+  )
+}
+
+/**
+ * A Stripe credit note as a Kledg sales credit note (381): its lines like
+ * an invoice's, positive amounts. `customerCountry` is the credited
+ * invoice's customer's, for a rate created by hand without a country.
+ */
+export function mapStripeCreditNote(creditNote: StripeCreditNote, lines: readonly StripeCreditNoteLine[], taxRates: StripeTaxRates, customerCountry: string | null): MapResult {
+  if (creditNote.status !== 'issued') return { kind: 'ignored' }
+  const mapped = mapDocument(
+    {
+      id: creditNote.id,
+      number: creditNote.number,
+      status: creditNote.status,
+      currency: creditNote.currency,
+      total: creditNote.total,
+      effective: creditNote.effective_at ?? creditNote.created,
+      dueDate: null,
+      customerCountry,
+      kind: 'avoir',
+    },
+    lines,
+    taxRates,
+  )
+  return mapped.kind === 'ok' ? { kind: 'ok', invoice: { ...mapped.invoice, typeCode: '381' } } : mapped
+}
+
+interface DocumentHead {
+  id: string
+  number: string | null | undefined
+  status: string
+  currency: string
+  total: number
+  effective: number
+  dueDate: number | null
+  customerCountry: string | null
+  kind: 'facture' | 'avoir'
+}
+
+function mapDocument(doc: DocumentHead, lines: readonly DocumentLine[], taxRates: StripeTaxRates): MapResult {
+  const number = doc.number?.trim()
+  if (!number) return refuse(doc.kind === 'facture' ? 'numéro de facture absent' : 'numéro d’avoir absent')
+  if (doc.currency.toLowerCase() !== 'eur') return refuse('devise autre que l’euro')
   if (lines.length === 0) return refuse('aucune ligne')
 
   const mapped: MappedLine[] = []
@@ -167,7 +230,7 @@ export function mapStripeInvoice(invoice: StripeInvoice, lines: readonly StripeI
   // Whose VAT the taxed lines carry: France (null) or one other member state
   const countries = new Set<string | null>()
   for (const [index, line] of lines.entries()) {
-    const result = mapLine(line, index, taxRates, invoice.customer_address?.country?.trim().toUpperCase() || null)
+    const result = mapLine(line, doc.currency, index, taxRates, doc.customerCountry)
     if (result.kind === 'refused') return refuse(result.reason)
     mapped.push(result.line)
     if (result.vatCents !== 0) countries.add(result.country)
@@ -175,7 +238,7 @@ export function mapStripeInvoice(invoice: StripeInvoice, lines: readonly StripeI
   }
   if (countries.size > 1) {
     const names = [...countries].map((c) => c ?? 'France').join(' et ')
-    return refuse(`TVA de plusieurs pays sur la facture (${names})\u00a0: une facture se déclare en France ou au guichet unique pour un seul État, à saisir dans Kledg`)
+    return refuse(`TVA de plusieurs pays sur ${doc.kind === 'facture' ? 'la facture' : 'l’avoir'} (${names})\u00a0: une facture se déclare en France ou au guichet unique pour un seul État, à saisir dans Kledg`)
   }
   const vatCountry = countries.size === 1 ? ([...countries][0] ?? null) : null
   const bases = new Map<number, number>()
@@ -187,15 +250,16 @@ export function mapStripeInvoice(invoice: StripeInvoice, lines: readonly StripeI
     mapped.map((line) => line.totalExclTaxCents),
     breakdown,
   )
-  if (totals.totalInclTaxCents !== invoice.total) return refuse('le total des lignes ne correspond pas au total de la facture (remise sur la facture ou montant qui ne tombe pas juste)')
+  if (totals.totalInclTaxCents !== doc.total) {
+    return refuse(`le total des lignes ne correspond pas au total ${doc.kind === 'facture' ? 'de la facture' : 'de l’avoir'} (remise sur ${doc.kind === 'facture' ? 'la facture' : 'l’avoir'} ou montant qui ne tombe pas juste)`)
+  }
 
-  const effective = invoice.effective_at ?? invoice.status_transitions?.finalized_at ?? invoice.created
   return accept({
-    externalId: invoice.id,
+    externalId: doc.id,
     number,
-    issueDate: dayOf(effective),
-    dueDate: invoice.due_date ? dayOf(invoice.due_date) : null,
-    status: invoice.status,
+    issueDate: dayOf(doc.effective),
+    dueDate: doc.dueDate ? dayOf(doc.dueDate) : null,
+    status: doc.status,
     attachmentId: null,
     attachmentFileName: null,
     lines: mapped,
@@ -205,7 +269,7 @@ export function mapStripeInvoice(invoice: StripeInvoice, lines: readonly StripeI
 }
 
 /** Ids of the tax rates the lines name and Stripe did not expand: to read with client.getTaxRate. */
-export function taxRateIdsOf(lines: readonly StripeInvoiceLine[]): string[] {
+export function taxRateIdsOf(lines: readonly Pick<StripeInvoiceLine, 'taxes'>[]): string[] {
   const ids = new Set<string>()
   for (const line of lines) for (const tax of line.taxes ?? []) {
     const ref = taxRateRefOf(tax)

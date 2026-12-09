@@ -325,7 +325,7 @@ L'assistant agit comme vous, dans la limite de votre rôle dans chaque société
 | `upload_receipt` | Envoyer le justificatif d'une transaction Qonto (JPEG, PNG ou PDF en base64, 5 Mo au plus) ; l'aperçu donne la transaction et le fichier (nom, type, taille, SHA-256) | `banking:reconcile` | Oui |
 | `manage_invoice` | Comptabiliser une facture (écriture en brouillon), annuler cette comptabilisation, supprimer un brouillon, enregistrer ou retirer un règlement, lettrer une facture réglée, reprendre la création dans Qonto d'une facture sans réponse de Qonto ; lignes de banque candidates (lecture) | `entries:create`, `entries:delete` ou `entries:update` selon l'action | Oui (sauf la lecture) |
 | `import_qonto_invoices` | Importer les clients et les factures de Qonto (idempotent) | `entries:create` et `banking:read` | Oui |
-| `import_stripe_invoices` | Importer les clients et les factures de Stripe, préparer l'écriture de leurs paiements Stripe (idempotent) | `entries:create` et `banking:read` | Oui |
+| `import_stripe_invoices` | Importer les clients, les factures et les avoirs de Stripe, préparer l'écriture de leurs paiements et remboursements Stripe (idempotent) | `entries:create` et `banking:read` | Oui |
 | `import_e_invoice` | Importer une facture électronique reçue (PDF Factur-X, XML CII ou UBL, en base64) en facture d'achat brouillon : montants du document vérifiés (règles EN 16931), fournisseur retrouvé ou créé, fichier conservé tel quel ; le même fichier importé deux fois ne crée rien | `entries:create` | Oui |
 | `delete_tiers` | Supprimer un client ou un fournisseur sans facture | `entries:delete` | Oui |
 | `delete_budget_items` | Supprimer un budget ou une ligne | `budgets:manage` | Oui |

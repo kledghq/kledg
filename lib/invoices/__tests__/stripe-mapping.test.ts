@@ -7,8 +7,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { vatRateOf, mapStripeInvoice, stripeCustomerOf, taxRateIdsOf } from '../stripe-mapping'
-import type { StripeInvoice, StripeInvoiceLine, StripeTaxRate } from '@/lib/banking/providers/stripe/client'
+import { vatRateOf, mapStripeCreditNote, mapStripeInvoice, stripeCustomerOf, taxRateIdsOf } from '../stripe-mapping'
+import type { StripeCreditNote, StripeInvoice, StripeInvoiceLine, StripeTaxRate } from '@/lib/banking/providers/stripe/client'
 
 // 2026-03-02 09:00 UTC and 2026-04-01 22:30 UTC (2026-04-02 in Paris).
 const MARCH_2 = Date.UTC(2026, 2, 2, 9) / 1000
@@ -206,5 +206,37 @@ describe('stripeCustomerOf', () => {
 
   it('has no customer without a Stripe customer id', () => {
     expect(stripeCustomerOf(invoice({ customer: null }))).toBeNull()
+  })
+})
+
+describe('mapStripeCreditNote', () => {
+  const note = (over: Partial<StripeCreditNote> = {}): StripeCreditNote => ({
+    id: 'cn_1',
+    number: 'DUR-0001-CN-01',
+    status: 'issued',
+    currency: 'eur',
+    created: MARCH_2,
+    effective_at: APRIL_1_LATE,
+    invoice: 'in_1',
+    total: 6000,
+    refunds: [],
+    lines: null,
+    ...over,
+  })
+  const lines = [line({ amount: 5000, taxes: [tax(1000, 5000)] })]
+
+  it('maps an issued credit note as a 381 with positive amounts, issued on its effective day in Paris', () => {
+    const result = mapStripeCreditNote(note(), lines, RATES, 'FR')
+    expect(result.kind).toBe('ok')
+    if (result.kind !== 'ok') return
+    expect(result.invoice).toMatchObject({ typeCode: '381', number: 'DUR-0001-CN-01', issueDate: '2026-04-02', dueDate: null, vatCountry: null })
+    expect(result.invoice.totals).toMatchObject({ totalExclTaxCents: 5000, totalVatCents: 1000, totalInclTaxCents: 6000 })
+  })
+
+  it('takes the member state of an OSS credit note, ignores a void one, refuses one whose lines do not add up', () => {
+    const austrian = mapStripeCreditNote(note(), [line({ amount: 5000, taxes: [tax(1000, 5000, 'txr_at20')] })], RATES, 'AT')
+    expect(austrian.kind === 'ok' && austrian.invoice.vatCountry).toBe('AT')
+    expect(mapStripeCreditNote(note({ status: 'void' }), lines, RATES, 'FR')).toEqual({ kind: 'ignored' })
+    expect(mapStripeCreditNote(note({ total: 6001 }), lines, RATES, 'FR')).toEqual({ kind: 'refused', reason: expect.stringContaining('total de l’avoir') })
   })
 })

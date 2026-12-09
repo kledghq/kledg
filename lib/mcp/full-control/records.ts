@@ -126,7 +126,7 @@ const importQontoInvoicesTool = fullControlTool({
 const importStripeInvoicesTool = fullControlTool({
   name: 'import_stripe_invoices',
   title: 'Importer les factures Stripe',
-  description: `Imports the finalized Stripe invoices of the company and their customers (read from Stripe with the restricted key of the Stripe connection, idempotent by Stripe id: an invoice already imported is not created again; an invoice whose number is already in the sales register is refused), as sales invoices to post. Then drafts the entry of each Stripe payment of a posted imported invoice against the customer account, so validating it letters the invoice. Optionally only invoices created since a day. Within the per-company limit of bank calls. ${ACTS_AS_USER} ${TWO_STEP}`,
+  description: `Imports the finalized Stripe invoices of the company and their customers (read from Stripe with the restricted key of the Stripe connection, idempotent by Stripe id: an invoice already imported is not created again; an invoice whose number is already in the sales register is refused), as sales invoices to post, then their issued credit notes as sales credit notes (381) of the credited invoice's customer (creditNotesSkipped says why when the key cannot read them). Then drafts the entry of each Stripe payment of a posted imported invoice, and of each Stripe refund of a posted credit note, against the customer account, so validating it letters the document. Optionally only invoices created since a day. Within the per-company limit of bank calls. ${ACTS_AS_USER} ${TWO_STEP}`,
   input: { since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu : AAAA-MM-JJ').optional() },
   permission: { entries: ['create'], banking: ['read'] },
   amounts: 'euros',

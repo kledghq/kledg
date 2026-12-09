@@ -51,6 +51,8 @@ interface ImportResult {
 interface StripeImportResult {
   tiers: { created: number }
   invoices: { created: number; updated: number; unchanged: number }
+  creditNotes: { created: number; updated: number; unchanged: number }
+  creditNotesSkipped?: string
   refused: Array<{ reference: string; reason: string }>
   payments: { booked: number; alreadyBooked: Array<{ invoiceNumber: string; chargeId: string }>; failed: Array<{ invoiceNumber: string; reason: string }> }
 }
@@ -113,9 +115,12 @@ export function InvoiceList({ companyId, direction }: { companyId: string; direc
       if (!response.ok) throw new Error(await responseError(response, 'L’import depuis Stripe n’a pas abouti. Réessayez.'))
       const result = (await response.json()) as StripeImportResult
       const imported = result.invoices.created + result.invoices.updated
+      const credits = result.creditNotes.created + result.creditNotes.updated
       const { payments } = result
       toast.success(
         `${plural(imported, 'facture importée', 'factures importées')}, ${plural(result.tiers.created, 'tiers créé', 'tiers créés')}` +
+          (credits ? `, ${plural(credits, 'avoir importé', 'avoirs importés')}` : '') +
+          (result.creditNotesSkipped ? `\u00a0; ${result.creditNotesSkipped}` : '') +
           (payments.booked ? `, ${plural(payments.booked, 'paiement Stripe préparé', 'paiements Stripe préparés')} (à valider)` : '') +
           (result.refused.length ? `\u00a0; ${plural(result.refused.length, 'facture écartée', 'factures écartées')} (${result.refused[0].reference}\u00a0: ${result.refused[0].reason})` : '') +
           (payments.alreadyBooked.length
