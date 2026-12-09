@@ -184,6 +184,8 @@ export async function invoicePaymentEntry(
   transaction: { date: Date; bankAccountId: string; amountCents: number },
   invoice: InvoiceToPay,
   description: string,
+  /** 'debit': money paid back to the customer (a credit note refunded), the customer account debited. */
+  side: 'credit' | 'debit' = 'credit',
 ): Promise<InvoicePaymentEntry> {
   const day = toIsoDateUtc(transaction.date)
   const dateCheck = checkEntryDate(await fiscalYearPeriods(companyId), day)
@@ -204,12 +206,12 @@ export async function invoicePaymentEntry(
     date: isoDateToUtc(day),
     description,
     lines: [
-      { accountId: bank.id, ...bankLineOf({ amountCents: transaction.amountCents, side: 'credit' }), description },
+      { accountId: bank.id, ...bankLineOf({ amountCents: transaction.amountCents, side }), description },
       {
         accountId: customerAccount.id,
-        debitCents: 0,
-        creditCents: transaction.amountCents,
-        description: `Facture n° ${invoice.number}, ${invoice.customerName}`,
+        debitCents: side === 'debit' ? transaction.amountCents : 0,
+        creditCents: side === 'debit' ? 0 : transaction.amountCents,
+        description: `${side === 'debit' ? 'Avoir' : 'Facture'} n° ${invoice.number}, ${invoice.customerName}`,
         auxiliaryAccountNumber: invoice.auxiliaryAccountNumber,
         auxiliaryAccountLabel: invoice.customerName,
       },

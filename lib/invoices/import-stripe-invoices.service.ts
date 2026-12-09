@@ -28,6 +28,7 @@ import { calendarDay } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
 import { dayToDate } from '@/lib/accounting/entry-date'
 import { openCredentials, requireEncryptionKey } from '@/lib/banking/credentials'
+import { BankAuthorizationError } from '@/lib/banking/errors'
 import { limitBankCalls } from '@/lib/banking/guard'
 import { isStripeAppCredentials, stripeAppAccessToken } from '@/lib/banking/stripe-app-token'
 import { StripeClient, stripeIdOf, type StripeInvoice, type StripeTaxRate } from '@/lib/banking/providers/stripe/client'
@@ -39,7 +40,7 @@ import { identityOf } from './import-qonto-invoices.service'
 import { defaultLineNature } from './line-nature'
 import type { MappedInvoice } from './qonto-mapping'
 import { defaultDueDate } from './status'
-import { mapStripeInvoice, stripeCustomerOf, taxRateIdsOf, type StripeCustomerSnapshot } from './stripe-mapping'
+import { mapStripeCreditNote, mapStripeInvoice, stripeCustomerOf, taxRateIdsOf, type StripeCustomerSnapshot } from './stripe-mapping'
 import { bookStripeInvoicePayments, type StripePaymentsResult } from './stripe-payments.service'
 
 /** Body of POST /api/invoices/import-stripe. */
@@ -53,6 +54,10 @@ export const ImportStripeBodySchema = z
 export interface ImportStripeResult {
   tiers: { created: number; updated: number }
   invoices: { created: number; updated: number; unchanged: number }
+  /** Credit notes (381) of the imported invoices, tied to the credited invoice's customer. */
+  creditNotes: { created: number; updated: number; unchanged: number }
+  /** Why the credit notes were not read (the key lacks the right); the invoices are imported all the same. */
+  creditNotesSkipped?: string
   /** Invoices Stripe holds that Kledg leaves aside on purpose (drafts, void). */
   ignored: number
   /** Invoices not imported, with the French reason. */
@@ -135,7 +140,10 @@ async function saveInvoice(
   paymentRefs: string[],
   company: { siren: string; vatNumber: string | null; activityCode: string | null },
   counters: Counters,
+  /** A credit note: the number of the invoice it credits, for its label. */
+  creditedNumber?: string | null,
 ) {
+  const bucket = mapped.typeCode === '381' ? counters.creditNotes : counters.invoices
   const existing = await prisma.invoice.findFirst({
     where: { companyId, source: 'STRIPE', externalId: mapped.externalId },
     select: { id: true, entryId: true, externalStatus: true, externalPaymentRefs: true },
@@ -143,8 +151,8 @@ async function saveInvoice(
   if (existing?.entryId) {
     if (existing.externalStatus !== mapped.status || !sameRefs(existing.externalPaymentRefs, paymentRefs)) {
       await prisma.invoice.update({ where: { id: existing.id }, data: { externalStatus: mapped.status, externalPaymentRefs: paymentRefs } })
-      counters.invoices.updated += 1
-    } else counters.invoices.unchanged += 1
+      bucket.updated += 1
+    } else bucket.unchanged += 1
     return
   }
   const clash = await prisma.invoice.findFirst({
@@ -161,6 +169,8 @@ async function saveInvoice(
   const dueDate = mapped.dueDate ?? defaultDueDate(mapped.issueDate, termsOfTiers(tiers) ?? (await getPaymentTerms(companyId)))
   const data = {
     tiersId,
+    typeCode: mapped.typeCode ?? '380',
+    ...(creditedNumber ? { label: `Avoir sur la facture n° ${creditedNumber}` } : {}),
     number: mapped.number,
     issueDate: dayToDate(mapped.issueDate),
     dueDate: dayToDate(dueDate < mapped.issueDate ? mapped.issueDate : dueDate),
@@ -208,15 +218,21 @@ async function saveInvoice(
       await tx.invoice.create({ data: { ...data, companyId, direction: 'SALE', source: 'STRIPE', origin: 'STRIPE', externalId: mapped.externalId } })
     }
   })
-  if (existing) counters.invoices.updated += 1
-  else counters.invoices.created += 1
+  if (existing) bucket.updated += 1
+  else bucket.created += 1
 }
 
 export async function importStripeInvoices(companyId: string, input: { since?: string } = {}, options: { fetch?: typeof fetch } = {}): Promise<ImportStripeResult> {
   await limitBankCalls(companyId)
   const stripe = await stripeClientFor(companyId, options)
   const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { siren: true, vatNumber: true, activityCode: true } })
-  const counters: Counters = { tiers: { created: 0, updated: 0 }, invoices: { created: 0, updated: 0, unchanged: 0 }, ignored: 0, refused: [] }
+  const counters: Counters = {
+    tiers: { created: 0, updated: 0 },
+    invoices: { created: 0, updated: 0, unchanged: 0 },
+    creditNotes: { created: 0, updated: 0, unchanged: 0 },
+    ignored: 0,
+    refused: [],
+  }
 
   const invoices = await stripe.listInvoices(input.since ? dayToDate(input.since) : undefined)
   // Tax rates are few and shared by many invoices: each is read once per import.
@@ -245,6 +261,14 @@ export async function importStripeInvoices(companyId: string, input: { since?: s
     await saveInvoice(companyId, tiersId, mapped.invoice, await chargesOf(stripe, invoice), company, counters)
   }
 
+  // Then the credit notes, once the invoices they credit are in Kledg
+  try {
+    await importCreditNotes(companyId, stripe, input.since ? dayToDate(input.since) : undefined, taxRates, company, counters)
+  } catch (error) {
+    if (!(error instanceof BankAuthorizationError)) throw error
+    counters.creditNotesSkipped = error.message
+  }
+
   const payments = await bookStripeInvoicePayments(companyId)
   await writeAuditLog('info', 'Stripe invoices imported', {
     action: 'IMPORT_STRIPE_INVOICES',
@@ -252,10 +276,61 @@ export async function importStripeInvoices(companyId: string, input: { since?: s
     metadata: {
       tiers: counters.tiers,
       invoices: counters.invoices,
+      creditNotes: counters.creditNotes,
       ignored: counters.ignored,
       refused: counters.refused.length,
       payments: { booked: payments.booked, alreadyBooked: payments.alreadyBooked.length, failed: payments.failed.length },
     },
   })
   return { ...counters, payments }
+}
+
+/**
+ * The Stripe credit notes, as sales credit notes (381) of the customer of
+ * the invoice they credit (mapStripeCreditNote). A credit note whose invoice
+ * is not in Kledg is refused: import or enter that invoice first. Its
+ * payments are its refunds (refunds[].refund, re_...): bookStripeInvoicePayments
+ * books them against the customer account, as it books the charges of an
+ * invoice.
+ */
+async function importCreditNotes(
+  companyId: string,
+  stripe: StripeClient,
+  since: Date | undefined,
+  taxRates: Map<string, StripeTaxRate>,
+  company: { siren: string; vatNumber: string | null; activityCode: string | null },
+  counters: Counters,
+) {
+  const creditNotes = await stripe.listCreditNotes(since)
+  for (const creditNote of [...creditNotes].reverse()) {
+    const reference = creditNote.number || creditNote.id
+    if (creditNote.status !== 'issued') {
+      counters.ignored += 1
+      continue
+    }
+    const invoiceId = stripeIdOf(creditNote.invoice)
+    const credited = invoiceId
+      ? await prisma.invoice.findFirst({
+          where: { companyId, source: 'STRIPE', externalId: invoiceId, typeCode: '380' },
+          select: { number: true, tiersId: true, tiers: { select: { address: { select: { country: true } } } } },
+        })
+      : null
+    if (!credited) {
+      counters.refused.push({ reference, reason: 'la facture qu’il crédite n’est pas dans Kledg\u00a0: importez-la d’abord' })
+      continue
+    }
+    const lines = creditNote.lines?.has_more ? await stripe.listCreditNoteLines(creditNote.id) : (creditNote.lines?.data ?? [])
+    for (const id of taxRateIdsOf(lines)) if (!taxRates.has(id)) taxRates.set(id, await stripe.getTaxRate(id))
+    const mapped = mapStripeCreditNote(creditNote, lines, taxRates, credited.tiers.address?.country ?? null)
+    if (mapped.kind === 'ignored') {
+      counters.ignored += 1
+      continue
+    }
+    if (mapped.kind === 'refused') {
+      counters.refused.push({ reference, reason: mapped.reason })
+      continue
+    }
+    const refunds = [...new Set((creditNote.refunds ?? []).map((r) => stripeIdOf(r.refund)).filter((id): id is string => Boolean(id)))].sort()
+    await saveInvoice(companyId, credited.tiersId, mapped.invoice, refunds, company, counters, credited.number)
+  }
 }

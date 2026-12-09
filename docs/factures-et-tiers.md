@@ -207,7 +207,13 @@ Ce qui est importé :
 
 **Paiements et lettrage.** La facture garde les identifiants des paiements qui l'ont réglée (`Invoice.externalPaymentRefs`, `ch_…`). En mode par paiement, chaque paiement est une opération `stripe.charge` du compte Stripe dont la référence est cet identifiant : le paiement d'une facture se retrouve par son identifiant, jamais par son montant. Une fois la facture comptabilisée, Kledg prépare en brouillon l'écriture du paiement : débit du compte Stripe, crédit du compte client de la facture avec le compte auxiliaire du client, à la place de la vente (706) que proposerait la règle « Paiements reçus sur Stripe ». La commission reste une ligne à part, passée par sa règle. À la validation de l'écriture, le paiement s'enregistre sur la facture et la lettre quand elle est payée en entier. Cela se fait à l'import et à chaque actualisation (avant les règles). Un paiement déjà rapproché d'une autre écriture (une vente en 706 passée avant l'import) est signalé, jamais passé deux fois : choisissez l'écriture qui reste.
 
-Non pris en charge : le mode par virement (ses lignes additionnent les paiements d'un mois, le lien avec chaque facture reste à faire), les avoirs Stripe (`credit_notes`) et les factures payées par un autre moyen qu'un paiement Stripe (virement hors Stripe, solde client).
+**Avoirs.** Après les factures, Kledg lit les avoirs Stripe (`GET /v1/credit_notes`, même date de début ; [avoirs](https://docs.stripe.com/api/credit_notes/object)) :
+
+- **Importés** : les avoirs émis (`issued`), en avoir de vente (381) du client de la facture qu'ils créditent, avec le libellé « Avoir sur la facture n° … » (l'avoir doit citer la facture qu'il rectifie, BOI-TVA-DECLA-30-20-20-20). Les avoirs annulés (`void`) sont ignorés. Un avoir dont la facture n'est pas dans Kledg est écarté : importez ou saisissez d'abord la facture.
+- **Montants** : les règles des factures sur ses lignes (base, taux nommé par Stripe, TVA française ou d'un autre État membre), en montants positifs ; comptabilisé, l'avoir passe les mêmes comptes en sens inverses, et un avoir d'un autre État membre vient en déduction de la déclaration OSS de son trimestre.
+- **Remboursements** : l'avoir garde les identifiants des remboursements qui l'ont payé (`refunds[].refund`, `re_…`). Chaque remboursement (`stripe.refund`, débit du compte Stripe) est préparé en brouillon : débit du compte client avec son compte auxiliaire, crédit du compte Stripe ; validé, il s'enregistre sur l'avoir et le lettre. Un avoir imputé sur le solde client ou réglé hors Stripe se lettre à la main.
+
+Non pris en charge : le mode par virement (ses lignes additionnent les paiements d'un mois, le lien avec chaque facture reste à faire) et les factures payées par un autre moyen qu'un paiement Stripe (virement hors Stripe, solde client).
 
 ### Paiements sans facture (Stripe Tax)
 

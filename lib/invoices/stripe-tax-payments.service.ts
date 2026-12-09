@@ -245,11 +245,13 @@ async function bookRefunds(companyId: string, stripe: StripeClient, result: Stri
           })
         : null
       const paid = payment?.stripeTax as StoredStripeTax | null | undefined
-      if (payment && paid === null) continue // The payment is not read yet: next refresh
+      // The refund of a credit note, or of an imported invoice's charge: the invoices' side books it
+      const invoiced = await prisma.invoice.count({ where: { companyId, source: 'STRIPE', externalPaymentRefs: { hasSome: [refundId, ...(chargeId ? [chargeId] : [])] } } })
+      if (payment && paid === null && invoiced === 0) continue // The payment is not read yet: next refresh
       const refundCents = Math.abs(toCents(transaction.amount) ?? 0)
       const share = paid?.kind === 'ok' && !paid.refundOf ? refundTaxOf(paid, refundCents, chargeId as string) : null
       if (paid?.kind === 'ok' && !share) result.refused.push({ chargeId: refundId, reason: 'le remboursement dépasse le paiement' })
-      tax = share ?? { kind: 'none', session: paid && 'session' in paid ? paid.session : null }
+      tax = (invoiced === 0 ? share : null) ?? { kind: 'none', session: paid && 'session' in paid ? paid.session : null }
       await prisma.bankTransaction.update({ where: { id: transaction.id }, data: { stripeTax: tax as Prisma.InputJsonValue } })
     }
     if (tax.kind !== 'ok') continue
