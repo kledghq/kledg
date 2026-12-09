@@ -9,7 +9,9 @@
  * in another member state (one-stop shop, #190) is imported with that state,
  * posts its VAT to 44579 and shows on the OSS return of its quarter; a
  * credit note is imported as a 381 of the credited invoice's customer,
- * posted on the opposite sides, and its refund booked and recorded on it.
+ * posted on the opposite sides, and its refund booked and recorded on it;
+ * in payout mode, a monthly line holding an invoice's charge books that
+ * share on the customer account and the rest through the line's rule.
  * Fictitious data.
  */
 
@@ -362,6 +364,60 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
     await svc.validateEntries(books.companyId, [refund.id])
     const refunded = await prisma.invoice.findUniqueOrThrow({ where: { id: note.id }, include: { payments: true } })
     expect(refunded.payments.map((p) => p.amount.toString())).toEqual(['60'])
+  })
+
+  it('splits a payout line between the invoice it pays and the rule, and records the invoice share once validated', async () => {
+    await prisma.transactionRule.create({
+      data: {
+        companyId: books.companyId,
+        name: 'Paiements reçus sur Stripe',
+        conditions: { create: [{ conditionType: 'operationType', operator: 'regex', value: '^stripe\\.(charge|payment)$' }] },
+        entryLines: { create: [{ accountCode: '706000', lineType: 'credit', amountType: 'full', order: 0, vatType: 'collectible', vatRateSource: 'fixed', vatRate: 20, vatAccountCode: '445710' }] },
+      },
+    })
+    const payoutLine = await prisma.bankTransaction.create({
+      data: {
+        bankAccountId: stripeAccountId,
+        externalTransactionId: 'txn_po_1:2026-03:charge',
+        amount: '170',
+        date: new Date('2026-03-31T00:00:00Z'),
+        side: 'credit',
+        reference: 'po_1',
+        operationType: 'stripe.charge',
+        label: 'Paiement : virement po_1, 2 opérations',
+        providerData: {
+          payout: 'po_1',
+          month: '2026-03',
+          currency: 'eur',
+          transactions: [
+            { id: 'txn_a', amount: 12000, day: '2026-03-02', source: 'ch_in_1' },
+            { id: 'txn_b', amount: 5000, day: '2026-03-05', source: 'ch_plain' },
+          ],
+        },
+      },
+    })
+    await importer.importStripeInvoices(books.companyId)
+    const invoice = await prisma.invoice.findFirstOrThrow({ where: { companyId: books.companyId, externalId: 'in_1' }, include: { tiers: true } })
+    // Not posted yet: the line waits, the rules do not take it here
+    expect((await prisma.bankTransaction.findUniqueOrThrow({ where: { id: payoutLine.id } })).reconciled).toBe(false)
+
+    const { entryId } = await posting.postInvoice(books.companyId, invoice.id)
+    await svc.validateEntries(books.companyId, [entryId])
+    expect(await payments.bookStripeInvoicePayments(books.companyId)).toEqual({ booked: 1, alreadyBooked: [], failed: [] })
+    const line = await prisma.bankTransaction.findUniqueOrThrow({ where: { id: payoutLine.id } })
+    const entry = await prisma.accountingEntry.findUniqueOrThrow({ where: { id: line.reconciledWith! }, include: { lines: { include: { account: true } } } })
+    expect(entry.lines.map((l) => [l.account.code, l.debit.toString(), l.credit.toString(), l.auxiliaryAccountNumber])).toEqual([
+      ['517100', '170', '0', null],
+      ['411000', '0', '120', invoice.tiers.auxiliaryAccountNumber],
+      ['706000', '0', '41.67', null],
+      ['445710', '0', '8.33', null],
+    ])
+    // Idempotent
+    expect((await payments.bookStripeInvoicePayments(books.companyId)).booked).toBe(0)
+
+    await svc.validateEntries(books.companyId, [entry.id])
+    const paid = await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id }, include: { payments: true } })
+    expect(paid.payments.map((p) => p.amount.toString())).toEqual(['120'])
   })
 
   it('imports the invoices all the same when the key cannot read credit notes', async () => {

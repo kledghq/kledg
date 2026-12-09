@@ -213,7 +213,9 @@ Ce qui est importé :
 - **Montants** : les règles des factures sur ses lignes (base, taux nommé par Stripe, TVA française ou d'un autre État membre), en montants positifs ; comptabilisé, l'avoir passe les mêmes comptes en sens inverses, et un avoir d'un autre État membre vient en déduction de la déclaration OSS de son trimestre.
 - **Remboursements** : l'avoir garde les identifiants des remboursements qui l'ont payé (`refunds[].refund`, `re_…`). Chaque remboursement (`stripe.refund`, débit du compte Stripe) est préparé en brouillon : débit du compte client avec son compte auxiliaire, crédit du compte Stripe ; validé, il s'enregistre sur l'avoir et le lettre. Un avoir imputé sur le solde client ou réglé hors Stripe se lettre à la main.
 
-Non pris en charge : le mode par virement (ses lignes additionnent les paiements d'un mois, le lien avec chaque facture reste à faire) et les factures payées par un autre moyen qu'un paiement Stripe (virement hors Stripe, solde client).
+**Mode par virement.** Une ligne additionne les paiements (ou les remboursements) d'un mois d'un virement Stripe et garde l'identifiant de chacun (`providerData.transactions`). Quand certains sont des paiements de factures importées et comptabilisées (ou des remboursements d'avoirs), la ligne reçoit une seule écriture : le compte Stripe pour toute la ligne, le compte client de chaque facture pour sa part (une ligne par facture, avec le compte auxiliaire), et le reste par la règle que la ligne rencontre, sur le montant du reste seulement. À la validation, chaque ligne client s'enregistre sur sa facture et la lettre quand elle est payée en entier. Une ligne dont une facture n'est pas encore comptabilisée attend ; un reste qu'aucune règle ne prend est signalé, la ligne reste à passer à la main.
+
+Non pris en charge : en mode par virement, la taxe calculée par Stripe sur les paiements Checkout (le reste passe par la règle, à son taux) ; les factures payées par un autre moyen qu'un paiement Stripe (virement hors Stripe, solde client).
 
 ### Paiements sans facture (Stripe Tax)
 
