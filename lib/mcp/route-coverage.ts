@@ -107,6 +107,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'PATCH /api/analytics/tags/[id]': { tools: ['manage_analytic_axes'] },
   'DELETE /api/analytics/tags/[id]': { tools: ['manage_analytic_axes'] },
   'POST /api/analytics/axes/[id]/keys': { tools: ['manage_analytic_keys'] },
+  'POST /api/analytics/import': { tools: ['set_entry_analytics', 'create_analytic_tag'], note: "Import d'un fichier CSV : l'assistant donne les mêmes étiquettes écriture par écriture." },
   'PATCH /api/analytics/keys/[id]': { tools: ['manage_analytic_keys'] },
   'DELETE /api/analytics/keys/[id]': { tools: ['manage_analytic_keys'] },
   'GET /api/banking/institutions': { excluded: 'bankConnect' },

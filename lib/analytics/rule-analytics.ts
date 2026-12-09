@@ -90,6 +90,8 @@ export type AnalyticSource =
   | { kind: 'rule'; ruleId: string; ruleName: string }
   | { kind: 'invoice'; invoiceId: string; number: string }
   | { kind: 'expense_report'; reportId: string; number: string }
+  /** A CSV file of tags (import-analytics.service.ts): the file name, as sent. */
+  | { kind: 'import'; fileName: string }
 
 /** Included with a stored target (rule, invoice, report): what applying it needs. */
 export const ANALYTIC_TARGET_INCLUDE = {
@@ -121,6 +123,7 @@ const SOURCE_LABEL: Record<AnalyticSource['kind'], (source: AnalyticSource) => s
   rule: (s) => `rule ${(s as { ruleName: string }).ruleName}`,
   invoice: (s) => `invoice ${(s as { number: string }).number}`,
   expense_report: (s) => `expense report ${(s as { number: string }).number}`,
+  import: (s) => `import of ${(s as { fileName: string }).fileName}`,
 }
 
 /**

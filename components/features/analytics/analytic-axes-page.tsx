@@ -3,7 +3,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { Archive, ArchiveRestore, Pencil, Plus, Split, Tags, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Pencil, Plus, Split, Tags, Trash2, Upload } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -16,6 +16,7 @@ import { AccessNotice, useCompanyAccess } from '@/components/features/companies/
 import { responseError } from '@/hooks/use-cursor-list'
 import { docsUrl } from '@/lib/docs-links'
 import type { AnalyticAxisView, AnalyticKeyView, AnalyticTagView } from '@/lib/analytics/manage-analytics.service'
+import { AnalyticImportDialog } from './analytic-import-dialog'
 import { AnalyticKeyDialog } from './analytic-key-dialog'
 
 const formatPercent = (value: number) => value.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
@@ -130,6 +131,8 @@ function NameDialog({ state, onClose, onDone, companyId }: { state: NonNullable<
 export function AnalyticAxesPage({ companyId }: { companyId: string }) {
   const { can, denied } = useCompanyAccess()
   const canManage = can({ ledger: ['manage'] })
+  const canTag = can({ entries: ['update'] })
+  const [importOpen, setImportOpen] = React.useState(false)
   const { confirm, dialog } = useConfirm()
   const [axes, setAxes] = React.useState<AnalyticAxisView[] | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -211,6 +214,13 @@ export function AnalyticAxesPage({ companyId }: { companyId: string }) {
             <Button variant="outline" asChild>
               <Link href={`/${companyId}/analytique`}>Résultat analytique</Link>
             </Button>
+            {/* Tags are given to existing lines: the axes must exist first */}
+            {canTag && axes && axes.length > 0 ? (
+              <Button variant="outline" onClick={() => setImportOpen(true)}>
+                <Upload aria-hidden />
+                Importer un fichier
+              </Button>
+            ) : null}
             <Button onClick={() => setNameDialog({ kind: 'axis' })} disabled={!canManage}>
               <Plus aria-hidden />
               Nouvel axe
@@ -385,6 +395,7 @@ export function AnalyticAxesPage({ companyId }: { companyId: string }) {
           onDone={() => void load()}
         />
       ) : null}
+      {importOpen ? <AnalyticImportDialog companyId={companyId} canCreateTags={canManage} onClose={() => setImportOpen(false)} onImported={() => void load()} /> : null}
       {dialog}
     </div>
   )

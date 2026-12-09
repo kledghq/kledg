@@ -75,6 +75,7 @@ describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
       grandLivre: await import('@/app/api/reports/grand-livre/route'),
       lines: await import('@/app/api/analytics/lines/route'),
       linesTag: await import('@/app/api/analytics/lines/tag/route'),
+      importFile: await import('@/app/api/analytics/import/route'),
     })
   })
 
@@ -386,5 +387,33 @@ describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
     const onProjet = await (await call('viewer', 'grandLivre', 'GET', `/api/reports/grand-livre?companyId=${books.companyId}&fiscalYearId=${books.fiscalYearId}&axisId=${projet.id}&tagId=none`)).json()
     expect(onProjet.accounts).toEqual([])
     expect((await call('outsider', 'grandLivre', 'GET', `/api/reports/grand-livre?companyId=${other.companyId}&axisId=${site.id}&tagId=none`)).status).toBe(404)
+  })
+
+  it('imports tags from a CSV file: preview, then import, for the books of the company only', async () => {
+    const created = await call('accountant', 'axes', 'POST', '/api/analytics/axes', { companyId: books.companyId, name: 'Projet', tags: ['Nord'] })
+    const axis = await created.json()
+    const entry = await sale()
+    const upload = async (as: keyof typeof USERS, fields: Record<string, string>) => {
+      state.user = USERS[as]
+      const form = new FormData()
+      for (const [name, value] of Object.entries(fields)) form.set(name, value)
+      form.set('file', new File([`\uFEFFÉcriture;Compte;Axe;Étiquette;Pourcentage\n${entry.entryNumber};706000;Projet;Nord;100\n`], 'tags.csv', { type: 'text/csv' }))
+      return routes.importFile.POST(new NextRequest('http://localhost/api/analytics/import', { method: 'POST', body: form }), { params: Promise.resolve({}) })
+    }
+    const fields = { companyId: books.companyId, fiscalYearId: books.fiscalYearId }
+
+    const preview = await upload('accountant', fields)
+    expect(preview.status).toBe(200)
+    expect((await preview.json()).totals).toMatchObject({ rows: 1, refused: 0, linesTagged: 1 })
+    expect(await prisma.entryLineAllocation.count()).toBe(0)
+
+    expect((await upload('viewer', { ...fields, mode: 'import' })).status).toBe(403)
+    expect((await upload('outsider', { ...fields, mode: 'import' })).status).toBe(404)
+    // A member of another company cannot reach this company's fiscal year from its own
+    expect((await upload('outsider', { companyId: other.companyId, fiscalYearId: books.fiscalYearId })).status).toBe(404)
+
+    const imported = await upload('accountant', { ...fields, mode: 'import' })
+    expect(imported.status).toBe(200)
+    expect(await prisma.entryLineAllocation.findMany({ select: { tagId: true } })).toEqual([{ tagId: axis.tags[0].id }])
   })
 })

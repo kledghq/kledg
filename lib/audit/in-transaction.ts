@@ -44,3 +44,29 @@ export async function writeAuditLogInTx(
     },
   })
 }
+
+/**
+ * Several audit events of one operation, in its transaction, with one
+ * insert (an import touching thousands of entries writes one event per
+ * entry, so each entry's history shows it).
+ */
+export async function writeAuditLogsInTx(
+  tx: Prisma.TransactionClient,
+  events: Array<{ level: 'debug' | 'info' | 'warn' | 'error'; message: string; action: string; companyId: string; metadata?: Record<string, unknown> }>,
+  options: { context?: AuditLogContext } = {},
+): Promise<void> {
+  if (events.length === 0) return
+  const context = options.context ?? (await contextOf())
+  await tx.auditLog.createMany({
+    data: events.map((event) => ({
+      userId: context.userId || null,
+      action: event.action,
+      level: event.level.toUpperCase() as 'DEBUG' | 'INFO' | 'WARN' | 'ERROR',
+      message: event.message,
+      metadata: event.metadata ? (event.metadata as Prisma.InputJsonValue) : undefined,
+      companyId: event.companyId,
+      ipAddress: context.ipAddress || null,
+      userAgent: context.userAgent || null,
+    })),
+  })
+}

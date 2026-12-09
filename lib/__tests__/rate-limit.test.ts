@@ -97,6 +97,7 @@ const LIMITED_ROUTES: Record<string, RegExp> = {
   'app/api/import/route.ts': /enforceRateLimit\('import'/,
   'app/api/import/preview-fiscal-years/route.ts': /enforceRateLimit\('import'/,
   'app/api/banking/import-statement/route.ts': /enforceRateLimit\('import'/,
+  'app/api/analytics/import/route.ts': /enforceRateLimit\('import'/,
   'app/api/invoices/import-e-invoice/route.ts': /enforceRateLimit\('import'/,
   'app/api/banking/connections/[id]/refresh/route.ts': /limitBankCalls\(/,
   'app/api/banking/revolut/route.ts': /guardBankConnect\(/,

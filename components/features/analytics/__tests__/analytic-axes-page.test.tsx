@@ -39,5 +39,7 @@ describe('AnalyticAxesPage', () => {
     expect(screen.queryByRole('button', { name: "Supprimer l'axe Projet" })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: "Archiver l'axe Projet" })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: "Supprimer l'étiquette Formation" })).toBeInTheDocument()
+    // Tags of existing entries can come from a file once axes exist
+    expect(screen.getByRole('button', { name: 'Importer un fichier' })).toBeInTheDocument()
   })
 })
