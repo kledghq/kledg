@@ -275,6 +275,10 @@ art. 369a à 369k), pas sur la CA3 ni la CA12 (#190).
   factures du trimestre pas encore comptées (non comptabilisées ou en
   brouillon) et le crédit net de 44579 sur le trimestre, à comparer au
   total : un écart vient d'une écriture passée à la main sur ce compte.
+- **Paiements Stripe sans facture** (Checkout, Payment Links) passés avec
+  la taxe d'un autre État membre ([factures et tiers](factures-et-tiers.md#paiements-sans-facture-stripe-tax)) :
+  leur écriture validée compte aussi, avec les taux lus chez Stripe (biens
+  quand la vente est en 701 à 703 ou 707, sinon services).
 - Kledg prépare, l'utilisateur dépose et paie sur impots.gouv.fr
   (espace professionnel, guichet unique OSS). La carte de la page des
   déclarations ne s'affiche que pour une société qui a eu de telles ventes.

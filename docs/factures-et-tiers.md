@@ -209,6 +209,18 @@ Ce qui est importé :
 
 Non pris en charge : le mode par virement (ses lignes additionnent les paiements d'un mois, le lien avec chaque facture reste à faire), les avoirs Stripe (`credit_notes`) et les factures payées par un autre moyen qu'un paiement Stripe (virement hors Stripe, solde client).
 
+### Paiements sans facture (Stripe Tax)
+
+Un paiement Checkout ou Payment Link ne crée pas de facture Stripe (sauf option de la session) : la règle « Paiements reçus sur Stripe » le passerait en vente à 20 %. Quand Stripe a calculé sa taxe (Stripe Tax, ou taux de taxe sur la session), Kledg le passe avec cette taxe, avant les règles, à chaque actualisation (#190). Code : `lib/invoices/stripe-tax-payments.service.ts`, `stripe-tax-mapping.ts`.
+
+- **Lecture** : pour chaque opération `stripe.charge` non rapprochée qui n'est pas le paiement d'une facture importée, `GET /v1/charges/{id}` donne l'intention de paiement, puis `GET /v1/checkout/sessions?payment_intent=…` avec `expand[]=data.total_details.breakdown` donne la session et sa taxe par taux : montant, base (`taxable_amount`) et taux complet, avec son pays et son type ([objet Checkout Session](https://docs.stripe.com/api/checkout/sessions/object), [liste](https://docs.stripe.com/api/checkout/sessions/list)). Les Payment Links créent des sessions Checkout. Ce qui a été lu reste sur l'opération (`BankTransaction.stripeTax`) : Stripe n'est interrogé qu'une fois par paiement, 50 au plus par actualisation.
+- **Chaque taux** suit la règle des factures importées : TVA française à un taux français, TVA d'un autre État membre pour le guichet unique, taxe nulle à 0 % (autoliquidation, export, client exonéré).
+- **Écriture** (brouillon, rapprochée) : débit du compte Stripe du montant payé, crédit de la vente (le compte de classe 7 de la règle que l'opération suit, sinon 706) du montant hors taxe, crédit de la TVA par taux : 44571 pour la TVA française, exigible puisque le paiement est l'encaissement (CGI art. 269, 2, a et c), 44579 pour celle d'un autre État membre, comptée dans la [déclaration OSS](declarations-tva.md#guichet-unique-oss) du trimestre. La commission reste une ligne à part, passée par sa règle.
+- **Laissés aux règles** : un paiement sans session Checkout (API, abonnement facturé), une session qui a créé une facture (importée avec les factures), une session sans taxe calculée par Stripe. Une session que Kledg ne prend pas (autre devise, total différent du paiement, taxe hors de l'Union ou de plusieurs pays) est signalée au journal et laissée aux règles.
+- Il faut le droit de lecture des sessions Checkout ([connexions bancaires](connexions-bancaires.md)). Sans lui, l'étape s'arrête et les paiements restent aux règles.
+
+Non pris en charge : les remboursements de ces paiements, toujours passés par la règle « Remboursements Stripe » à 20 % : vérifiez leur TVA.
+
 ## Facturation électronique
 
 **Kledg n'est pas une plateforme agréée** (PA, longtemps appelée plateforme de dématérialisation partenaire) et ne se connecte à aucune : il n'émet ni ne transmet de facture électronique, et ne fait pas d'e-reporting. Il **importe** le fichier d'une facture reçue, que la plateforme de la société lui remet ([ci-dessous](#import-dune-facture-électronique)). Calendrier de la réforme (CGI art. 289 bis et 290, tels que modifiés par la loi n° 2026-103 de finances pour 2026, qui n'a pas changé les dates ; [impots.gouv.fr](https://www.impots.gouv.fr/professionnel/questions/partir-de-quand-suis-je-concerne-par-la-reforme-de-la-facturation)) :

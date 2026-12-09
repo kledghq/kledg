@@ -144,7 +144,7 @@ describe('get_oss_return', () => {
       period: '2026-T3', year: 2026, quarter: 3, start: '2026-07-01', end: '2026-09-30', dueDate: '2026-10-31',
       rows: [{ country: 'DE', rateBp: 1900, nature: 'SERVICES', baseCents: 100_000, vatCents: 19_000 }],
       countries: [{ country: 'DE', baseCents: 100_000, vatCents: 19_000 }],
-      totalBaseCents: 100_000, totalVatCents: 19_000, invoices: 1, waiting: [], ledgerVatCents: 19_000, hasOssSales: true,
+      totalBaseCents: 100_000, totalVatCents: 19_000, invoices: 1, payments: 0, waiting: [], ledgerVatCents: 19_000, hasOssSales: true,
     } satisfies OssReturn)
     const data = parse(await tools(false).get('get_oss_return')!({ companyId: 'c1', quarter: '2026-T3' }))
     expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })

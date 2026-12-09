@@ -33,7 +33,7 @@ Référence : [Revolut Business API](https://developer.revolut.com/docs/business
 
 ## Stripe (directe, solde du compte de paiement)
 
-Une **clé restreinte** (`rk_live_…`), ou l'application Stripe de l'instance quand elle en a une (voir ci-dessous). La clé est créée dans le Dashboard Stripe (Développeurs, Clés API) avec l'accès en **lecture** au solde (Balance). Kledg refuse la clé secrète du compte (`sk_live_…`), qui permet de payer et de virer : il n'a besoin que de lire. Stripe répond 401 à une clé inconnue et 403 à une clé sans le droit nécessaire ; Kledg l'explique en français ([clés restreintes](https://docs.stripe.com/keys/restricted-api-keys)). Pour importer les factures Stripe ([import Stripe](factures-et-tiers.md#import-stripe)), la même clé doit aussi lire les factures (Invoices), les clients (Customers), les paiements (Charges, PaymentIntents) et les taux de taxe (Tax Rates) ; sans ces droits, seul l'import répond 403, la synchronisation du solde continue.
+Une **clé restreinte** (`rk_live_…`), ou l'application Stripe de l'instance quand elle en a une (voir ci-dessous). La clé est créée dans le Dashboard Stripe (Développeurs, Clés API) avec l'accès en **lecture** au solde (Balance). Kledg refuse la clé secrète du compte (`sk_live_…`), qui permet de payer et de virer : il n'a besoin que de lire. Stripe répond 401 à une clé inconnue et 403 à une clé sans le droit nécessaire ; Kledg l'explique en français ([clés restreintes](https://docs.stripe.com/keys/restricted-api-keys)). Pour importer les factures Stripe ([import Stripe](factures-et-tiers.md#import-stripe)), la même clé doit aussi lire les factures (Invoices), les clients (Customers), les paiements (Charges, PaymentIntents) et les taux de taxe (Tax Rates) ; sans ces droits, seul l'import répond 403, la synchronisation du solde continue. Pour passer les paiements sans facture (Checkout, Payment Links) avec la taxe que Stripe a calculée, elle doit aussi lire les sessions Checkout (Checkout Sessions) ; sans ce droit, ces paiements restent passés par la règle « Paiements reçus sur Stripe », et le journal le signale.
 
 - **Le solde Stripe est un compte**, un par devise du solde (`externalAccountId` = la devise, `EUR`), sans IBAN. Son solde est celui de Stripe, fonds disponibles et en attente ensemble ([objet Balance](https://docs.stripe.com/api/balance/balance_object)).
 - **Compte comptable** : 517100 « Stripe » par défaut (PCG 517 « Autres organismes financiers », classe 51 : des fonds que la société peut virer, de la trésorerie), ou 467100 « Stripe » (PCG 467 « Divers comptes débiteurs et produits à recevoir » : une créance sur Stripe), au choix à la connexion (`Integration.config.balanceAccount`). Kledg le crée dans chaque exercice ouvert et y associe le compte en euros. Un compte dans une autre devise reste sans compte comptable : Kledg ne comptabilise pas une opération en devise depuis son montant (#131).
@@ -44,7 +44,7 @@ Une **clé restreinte** (`rk_live_…`), ou l'application Stripe de l'instance q
 
 | Règle | Opérations | Écriture | TVA |
 |---|---|---|---|
-| Paiements reçus sur Stripe | `stripe.charge`, `stripe.payment` | 706 | Collectée à 20 % (CGI art. 278), suggestion à revoir |
+| Paiements reçus sur Stripe | `stripe.charge`, `stripe.payment` | 706 | Collectée à 20 % (CGI art. 278), suggestion à revoir. Un paiement Checkout ou Payment Link dont Stripe a calculé la taxe est passé avant la règle, avec cette taxe ([factures et tiers](factures-et-tiers.md#paiements-sans-facture-stripe-tax)) |
 | Remboursements Stripe | `stripe.refund`, `stripe.payment_refund` | 706 au débit | TVA collectée reprise, suggestion |
 | Commissions Stripe | `stripe.fee` | 6278 | Aucune : services de paiement exonérés (CGI art. 261 C, 1°), facturés sans TVA |
 | Frais des logiciels Stripe | `stripe.service_fee` | 6278 | Autoliquidée à 20 % (CGI art. 283, 2) |
@@ -75,7 +75,8 @@ Une instance peut proposer de connecter Stripe sans clé à copier : l'utilisate
     { "permission": "payment_intent_read", "purpose": "Rattacher chaque paiement à sa facture." },
     { "permission": "invoice_read", "purpose": "Importer les factures Stripe au registre des ventes." },
     { "permission": "customer_read", "purpose": "Créer les clients des factures importées." },
-    { "permission": "tax_rate_read", "purpose": "Lire le taux et le pays de la TVA de chaque ligne de facture." }
+    { "permission": "tax_rate_read", "purpose": "Lire le taux et le pays de la TVA de chaque ligne de facture." },
+    { "permission": "checkout_session_read", "purpose": "Lire la taxe que Stripe a calculée sur un paiement Checkout ou Payment Link." }
   ]
 }
 ```

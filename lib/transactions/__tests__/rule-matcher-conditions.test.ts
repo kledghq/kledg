@@ -38,6 +38,7 @@ const transaction: EnrichedTransaction = {
   vatAmount: null,
   status: 'completed',
   providerData: null,
+  stripeTax: null,
   createdAt: new Date('2025-03-15T00:00:00Z'),
   updatedAt: new Date('2025-03-15T00:00:00Z'),
   bankAccount: { name: 'Compte courant', iban: null },

@@ -38,6 +38,7 @@ describe('Transaction Rules Engine', () => {
     cashflowSubcategory: null,
     operationType: null,
     providerData: null,
+    stripeTax: null,
     status: null,
     vatRate: null,
     vatAmount: null,
