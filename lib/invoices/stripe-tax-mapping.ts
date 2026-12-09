@@ -13,12 +13,17 @@
  * - The sale (class 7) is the total paid less the tax; the part no rate
  *   taxes is a 0 % row. The total of the session must be the payment's
  *   amount to the cent: the entry is built on the bank line.
+ * - A refund of such a payment takes its share of each rate back
+ *   (refundTaxOf): the whole rows for a full refund, else the amount split
+ *   in proportion to each rate's total including tax (allocateCents), the
+ *   VAT of each part at its rate. Same entry, on the opposite sides.
  * - Left to the rules ("none"): a session that created an invoice (imported
  *   with the Stripe invoices), not paid, or whose tax Stripe did not compute
  *   (no automatic tax and no tax).
  */
 
 import type { StripeCheckoutSession } from '@/lib/banking/providers/stripe/client'
+import { allocateCents } from './amounts'
 import { vatRateOf } from './stripe-mapping'
 
 export interface StripeTaxRateRow {
@@ -31,7 +36,7 @@ export interface StripeTaxRateRow {
 export type StoredStripeTax =
   | { kind: 'none'; session: string | null }
   | { kind: 'refused'; session: string; reason: string }
-  | { kind: 'ok'; session: string; country: string | null; totalCents: number; rates: StripeTaxRateRow[] }
+  | { kind: 'ok'; session: string; country: string | null; totalCents: number; rates: StripeTaxRateRow[]; refundOf?: string }
 
 const euros = (cents: number) => `${(cents / 100).toFixed(2).replace('.', ',')} €`
 
@@ -73,4 +78,19 @@ export function checkoutTaxOf(session: StripeCheckoutSession, paymentCents: numb
   if (untaxedCents > 0) rates.push({ rateBp: 0, baseCents: untaxedCents, vatCents: 0 })
   const country = [...countries].find((c) => c !== 'France') ?? null
   return { kind: 'ok', session: id, country, totalCents, rates }
+}
+
+/** The share of a payment's tax a refund of `refundCents` takes back; null when the refund exceeds the payment. */
+export function refundTaxOf(payment: Extract<StoredStripeTax, { kind: 'ok' }>, refundCents: number, chargeId: string): Extract<StoredStripeTax, { kind: 'ok' }> | null {
+  if (refundCents <= 0 || refundCents > payment.totalCents) return null
+  const base = { kind: 'ok' as const, session: payment.session, country: payment.country, totalCents: refundCents, refundOf: chargeId }
+  if (refundCents === payment.totalCents) return { ...base, rates: payment.rates.map((r) => ({ ...r })) }
+  const parts = allocateCents(refundCents, payment.rates.map((r) => r.baseCents + r.vatCents))
+  const rates = payment.rates
+    .map((r, i) => {
+      const vatCents = Math.round((parts[i] * r.rateBp) / (10_000 + r.rateBp))
+      return { rateBp: r.rateBp, baseCents: parts[i] - vatCents, vatCents }
+    })
+    .filter((r) => r.baseCents !== 0 || r.vatCents !== 0)
+  return { ...base, rates }
 }

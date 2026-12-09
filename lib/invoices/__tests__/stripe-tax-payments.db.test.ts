@@ -5,7 +5,8 @@
  * French VAT to 44571, another member state's to 44579 (opened when
  * missing) and on the OSS return; a payment without session left to the
  * rules; a session Kledg does not take reported; Stripe read once per
- * payment; a key without the Checkout Sessions right stops the run.
+ * payment; a key without the Checkout Sessions right stops the run; a
+ * refund takes back its payment's tax, another refund stays with the rules.
  * Fictitious data.
  */
 
@@ -64,6 +65,8 @@ function json(body: unknown, status = 200) {
 function stripeMock(url: string): Response {
   calls.push(url)
   const parsed = new URL(url)
+  const refund = /^\/v1\/refunds\/re_(\w+)$/.exec(parsed.pathname)
+  if (refund) return json({ id: `re_${refund[1]}`, object: 'refund', amount: 0, currency: 'eur', status: 'succeeded', charge: `ch_${refund[1]}` })
   const charge = /^\/v1\/charges\/(ch_\w+)$/.exec(parsed.pathname)
   if (charge) return json({ id: charge[1], object: 'charge', status: 'succeeded', paid: true, payment_intent: `pi_${charge[1].slice(3)}` })
   if (parsed.pathname === '/v1/checkout/sessions') {
@@ -184,6 +187,35 @@ describe.skipIf(!available)('Stripe payments booked with the tax Stripe computed
       totalVatCents: 1_900,
       ledgerVatCents: 1_900,
       waiting: [],
+    })
+  })
+
+  it('takes back the payment’s tax on its refund, and leaves the refund of another payment to the rules', async () => {
+    const de = await payment('ch_de', '119')
+    await payment('ch_plain', '50')
+    const refund = (id: string, amount: string) =>
+      prisma.bankTransaction.create({
+        data: { bankAccountId: stripeAccountId, externalTransactionId: `txn_${id}`, amount, date: new Date('2026-04-15T00:00:00Z'), side: 'debit', reference: id, operationType: 'stripe.refund', label: 'Remboursement' },
+      })
+    const full = await refund('re_de', '119')
+    const other = await refund('re_plain', '50')
+
+    const stripe = await importer.stripeClientFor(books.companyId)
+    const result = await taxPayments.bookStripeTaxPayments(books.companyId, stripe)
+    expect(result).toMatchObject({ booked: 1, refunds: 1, failed: [] })
+    expect((await linesOf(full.id))!.lines).toEqual([
+      ['517100', '0', '119'],
+      ['706000', '100', '0'],
+      ['44579', '19', '0'],
+    ])
+    expect(await linesOf(other.id)).toBeNull()
+    expect((await prisma.bankTransaction.findUniqueOrThrow({ where: { id: other.id } })).stripeTax).toEqual({ kind: 'none', session: null })
+
+    // The refund comes off the OSS return of its own quarter
+    await svc.validateEntries(books.companyId, [(await linesOf(de.id))!.entry.id, (await linesOf(full.id))!.entry.id])
+    expect(await oss.loadOssReturn(books.companyId, { quarter: '2026-T2' })).toMatchObject({
+      rows: [{ country: 'DE', rateBp: 1900, nature: 'SERVICES', baseCents: -10_000, vatCents: -1_900 }],
+      ledgerVatCents: -1_900,
     })
   })
 

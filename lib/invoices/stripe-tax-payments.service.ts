@@ -20,7 +20,13 @@
  *   company's choice of 706 or 707), else 706;
  * - without a Checkout Session, or without tax computed by Stripe, the line
  *   is left to the rules as before; a session Kledg cannot take is reported
- *   and left to the rules too.
+ *   and left to the rules too;
+ * - a refund (stripe.refund debit, re_...) of a payment booked with its
+ *   tax names its charge (GET /v1/refunds/:id): it takes back its share of
+ *   each rate (refundTaxOf), the same accounts on the opposite sides, which
+ *   reduces the VAT of its own period (CGI art. 272, 1) and, for another
+ *   member state, the OSS return of its quarter. The refund of any other
+ *   payment stays with the "Remboursements Stripe" rule.
  *
  * Read-only at Stripe. A key without the Checkout Sessions right stops the
  * run with a French message; the payments stay with the rules.
@@ -44,7 +50,7 @@ import { formatVatRate } from './amounts'
 import { accountByRoot } from './ledger-accounts'
 import { openedVatAccountId } from './post-invoice.service'
 import { STRIPE_CHARGE_OPERATION } from './stripe-payments.service'
-import { checkoutTaxOf, type StoredStripeTax } from './stripe-tax-mapping'
+import { checkoutTaxOf, refundTaxOf, type StoredStripeTax } from './stripe-tax-mapping'
 
 /** At most this many payments read from Stripe per run: the next refresh reads the rest. */
 export const STRIPE_TAX_BATCH = 50
@@ -54,6 +60,8 @@ export interface StripeTaxPaymentsResult {
   read: number
   /** Payments booked with the tax Stripe computed (draft entries). */
   booked: number
+  /** Refunds of such payments booked (draft entries). */
+  refunds: number
   /** Payments whose session Kledg does not take, left to the rules, with the French reason. */
   refused: Array<{ chargeId: string; reason: string }>
   /** Payments that could not be booked (closed period, missing account...), with the French reason. */
@@ -63,6 +71,7 @@ export interface StripeTaxPaymentsResult {
 }
 
 const STRIPE_PAYMENT_OPERATIONS = [STRIPE_CHARGE_OPERATION, 'stripe.payment']
+const STRIPE_REFUND_OPERATIONS = ['stripe.refund', 'stripe.payment_refund']
 
 /** The class 7 account the company's rule books this payment to, else 706. */
 async function salesAccountCodeOf(companyId: string, transactionId: string, matcher: Matcher | null): Promise<string> {
@@ -104,18 +113,22 @@ async function bookPayment(companyId: string, transaction: PaymentLine, chargeId
     : (await accountByRoot(prisma, companyId, fiscalYear, '44571', 'TVA collectée', 'ce paiement')).id
   const journal = await journalByCode(prisma, companyId, 'BQ', { create: { label: 'Banque' } })
 
-  const description = `Paiement Stripe ${chargeId}${transaction.label ? `, ${transaction.label}` : ''}`
+  const refund = Boolean(tax.refundOf)
+  const description = refund
+    ? `Remboursement Stripe ${chargeId} du paiement ${tax.refundOf}`
+    : `Paiement Stripe ${chargeId}${transaction.label ? `, ${transaction.label}` : ''}`
   const salesCents = tax.rates.reduce((t, r) => t + r.baseCents, 0)
+  // A payment credits the sale and its VAT; a refund debits them
+  const side = (cents: number) => (refund ? { debitCents: cents, creditCents: 0 } : { debitCents: 0, creditCents: cents })
   const lines: GeneratedLine[] = [
-    { accountId: bank.id, ...bankLineOf({ amountCents: tax.totalCents, side: 'credit' }), description },
-    { accountId: sales.id, debitCents: 0, creditCents: salesCents, description },
+    { accountId: bank.id, ...bankLineOf({ amountCents: tax.totalCents, side: refund ? 'debit' : 'credit' }), description },
+    { accountId: sales.id, ...side(salesCents), description },
   ]
   for (const rate of tax.rates) {
     if (rate.vatCents === 0) continue
     lines.push({
       accountId: vatAccountId,
-      debitCents: 0,
-      creditCents: rate.vatCents,
+      ...side(rate.vatCents),
       description: `${description}, TVA ${tax.country ? `${tax.country} ` : ''}${formatVatRate(rate.rateBp)}${tax.country ? ' (guichet unique)' : ''}`,
     })
   }
@@ -129,7 +142,7 @@ async function bookPayment(companyId: string, transaction: PaymentLine, chargeId
  * stop for a missing Stripe right (returned as `stopped`).
  */
 export async function bookStripeTaxPayments(companyId: string, stripe: StripeClient): Promise<StripeTaxPaymentsResult> {
-  const result: StripeTaxPaymentsResult = { read: 0, booked: 0, refused: [], failed: [] }
+  const result: StripeTaxPaymentsResult = { read: 0, booked: 0, refunds: 0, refused: [], failed: [] }
   const invoiceCharges = await prisma.invoice.findMany({
     where: { companyId, source: 'STRIPE', externalPaymentRefs: { isEmpty: false } },
     select: { externalPaymentRefs: true },
@@ -151,6 +164,7 @@ export async function bookStripeTaxPayments(companyId: string, stripe: StripeCli
 
   let matcher: Matcher | null = null
   for (const transaction of transactions) {
+    if (result.stopped) break
     const chargeId = transaction.reference as string
     if (ofInvoices.has(chargeId)) continue // The payment of an imported invoice (stripe-payments.service.ts)
     let tax = transaction.stripeTax as StoredStripeTax | null
@@ -185,8 +199,73 @@ export async function bookStripeTaxPayments(companyId: string, stripe: StripeCli
       result.failed.push({ chargeId, reason: error.message })
     }
   }
+  if (!result.stopped) await bookRefunds(companyId, stripe, result, matcher)
   if (result.refused.length > 0 || result.failed.length > 0) {
     logger.warn('Some Stripe payments were not booked with their Stripe tax', { companyId, refused: result.refused, failed: result.failed, stopped: result.stopped })
   }
   return result
+}
+
+/** The refunds of the payments booked with their Stripe tax (see the header). */
+async function bookRefunds(companyId: string, stripe: StripeClient, result: StripeTaxPaymentsResult, matcherIn: Matcher | null): Promise<void> {
+  let matcher = matcherIn
+  const refunds = await prisma.bankTransaction.findMany({
+    where: {
+      bankAccount: { bankConnection: { companyId, provider: 'STRIPE' } },
+      operationType: { in: STRIPE_REFUND_OPERATIONS },
+      side: 'debit',
+      reconciled: false,
+      reference: { startsWith: 're_' },
+      AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE, { OR: [{ stripeTax: { equals: Prisma.AnyNull } }, { stripeTax: { path: ['kind'], equals: 'ok' } }] }],
+    },
+    select: { id: true, date: true, amount: true, label: true, reference: true, bankAccountId: true, stripeTax: true },
+    orderBy: { date: 'asc' },
+  })
+  for (const transaction of refunds) {
+    const refundId = transaction.reference as string
+    let tax = transaction.stripeTax as StoredStripeTax | null
+    if (!tax) {
+      if (result.read >= STRIPE_TAX_BATCH) break
+      let chargeId: string | null
+      try {
+        chargeId = stripeIdOf((await stripe.getRefund(refundId)).charge)
+      } catch (error) {
+        if (error instanceof BankAuthorizationError) {
+          result.stopped = error.message
+          return
+        }
+        logger.warn('Could not read a Stripe refund', { companyId, refundId, error })
+        continue
+      }
+      result.read += 1
+      const payment = chargeId
+        ? await prisma.bankTransaction.findFirst({
+            where: { bankAccount: { bankConnection: { companyId } }, reference: chargeId, side: 'credit', operationType: { in: STRIPE_PAYMENT_OPERATIONS } },
+            select: { stripeTax: true },
+          })
+        : null
+      const paid = payment?.stripeTax as StoredStripeTax | null | undefined
+      if (payment && paid === null) continue // The payment is not read yet: next refresh
+      const refundCents = Math.abs(toCents(transaction.amount) ?? 0)
+      const share = paid?.kind === 'ok' && !paid.refundOf ? refundTaxOf(paid, refundCents, chargeId as string) : null
+      if (paid?.kind === 'ok' && !share) result.refused.push({ chargeId: refundId, reason: 'le remboursement dépasse le paiement' })
+      tax = share ?? { kind: 'none', session: paid && 'session' in paid ? paid.session : null }
+      await prisma.bankTransaction.update({ where: { id: transaction.id }, data: { stripeTax: tax as Prisma.InputJsonValue } })
+    }
+    if (tax.kind !== 'ok') continue
+    try {
+      matcher ??= await (await import('@/lib/transactions/rule-service')).loadRuleMatcher(companyId)
+      const payment = await prisma.bankTransaction.findFirst({
+        where: { bankAccount: { bankConnection: { companyId } }, reference: tax.refundOf, side: 'credit' },
+        select: { id: true },
+      })
+      // The sale account the payment was booked to, through the same rule lookup
+      const salesCode = payment ? await salesAccountCodeOf(companyId, payment.id, matcher) : '706'
+      await bookPayment(companyId, transaction, refundId, tax, salesCode)
+      result.refunds += 1
+    } catch (error) {
+      if (!(error instanceof AccountingError)) throw error
+      result.failed.push({ chargeId: refundId, reason: error.message })
+    }
+  }
 }

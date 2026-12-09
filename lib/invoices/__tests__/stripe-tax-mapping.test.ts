@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { StripeCheckoutSession, StripeTaxRate } from '@/lib/banking/providers/stripe/client'
-import { checkoutTaxOf } from '../stripe-tax-mapping'
+import { checkoutTaxOf, refundTaxOf, type StoredStripeTax } from '../stripe-tax-mapping'
 
 const rate = (percentage: number, country: string | null, tax_type: string | null = 'vat'): StripeTaxRate => ({ id: `txr_${country}${percentage}`, percentage, country, tax_type })
 const tax = (amount: number, taxable: number, r: StripeTaxRate, reason = 'standard_rated') => ({ amount, taxable_amount: taxable, rate: r, taxability_reason: reason })
@@ -75,5 +75,37 @@ describe('checkoutTaxOf', () => {
     const result = checkoutTaxOf(doc, paid)
     expect(result.kind).toBe('refused')
     if (result.kind === 'refused') expect(result.reason).toContain(reason)
+  })
+})
+
+describe('refundTaxOf', () => {
+  const paid: Extract<StoredStripeTax, { kind: 'ok' }> = {
+    kind: 'ok',
+    session: 'cs_1',
+    country: null,
+    totalCents: 12855,
+    rates: [
+      { rateBp: 2000, baseCents: 9000, vatCents: 1800 },
+      { rateBp: 550, baseCents: 1000, vatCents: 55 },
+      { rateBp: 0, baseCents: 1000, vatCents: 0 },
+    ],
+  }
+
+  it('takes the whole rows back on a full refund', () => {
+    expect(refundTaxOf(paid, 12855, 'ch_1')).toEqual({ ...paid, refundOf: 'ch_1' })
+  })
+
+  it('splits a partial refund by each rate’s total including tax, the VAT of each part at its rate', () => {
+    const half = refundTaxOf(paid, 6428, 'ch_1')!
+    expect(half.totalCents).toBe(6428)
+    expect(half.rates.reduce((t, r) => t + r.baseCents + r.vatCents, 0)).toBe(6428)
+    // 10 800 of 12 855 at 20 %: 5 401 of the 6 428, including 900 of VAT
+    expect(half.rates[0]).toEqual({ rateBp: 2000, baseCents: 4501, vatCents: 900 })
+    expect(half.rates[1].rateBp).toBe(550)
+    expect(half.rates[2]).toMatchObject({ rateBp: 0, vatCents: 0 })
+  })
+
+  it('refuses a refund larger than the payment', () => {
+    expect(refundTaxOf(paid, 12856, 'ch_1')).toBeNull()
   })
 })

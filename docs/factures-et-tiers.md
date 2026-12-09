@@ -219,7 +219,7 @@ Un paiement Checkout ou Payment Link ne crée pas de facture Stripe (sauf option
 - **Laissés aux règles** : un paiement sans session Checkout (API, abonnement facturé), une session qui a créé une facture (importée avec les factures), une session sans taxe calculée par Stripe. Une session que Kledg ne prend pas (autre devise, total différent du paiement, taxe hors de l'Union ou de plusieurs pays) est signalée au journal et laissée aux règles.
 - Il faut le droit de lecture des sessions Checkout ([connexions bancaires](connexions-bancaires.md)). Sans lui, l'étape s'arrête et les paiements restent aux règles.
 
-Non pris en charge : les remboursements de ces paiements, toujours passés par la règle « Remboursements Stripe » à 20 % : vérifiez leur TVA.
+- **Remboursements** : un remboursement (`stripe.refund`, `re_…`) d'un paiement passé avec sa taxe nomme son paiement (`GET /v1/refunds/{id}`, [remboursement](https://docs.stripe.com/api/refunds/retrieve)). Il reprend la part de chaque taux : toutes les lignes pour un remboursement total, sinon le montant réparti au prorata du TTC de chaque taux, la TVA de chaque part à son taux. Mêmes comptes, sens inverses : la TVA de la période du remboursement diminue (CGI art. 272, 1), et pour un autre État membre la déclaration OSS de son trimestre. Le remboursement d'un autre paiement reste à la règle « Remboursements Stripe ».
 
 ## Facturation électronique
 
