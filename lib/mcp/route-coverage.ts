@@ -100,6 +100,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'GET /api/analytics/axes': { tools: ['list_analytic_axes'] },
   'GET /api/analytics/lines': { tools: ['list_lines_to_tag'] },
   'POST /api/analytics/lines/tag': { tools: ['tag_lines'] },
+  'POST /api/transaction-rules/[id]/apply-analytics': { tools: ['apply_rule_analytics'] },
   'POST /api/analytics/axes': { tools: ['create_analytic_axis'] },
   'PATCH /api/analytics/axes/[id]': { tools: ['manage_analytic_axes'] },
   'DELETE /api/analytics/axes/[id]': { tools: ['manage_analytic_axes'] },

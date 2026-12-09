@@ -319,7 +319,7 @@ export function RuleEditor({
               balance={balance}
             />
 
-            <RuleAnalytics companyId={companyId} analytics={state.analytics} onChange={(analytics) => set('analytics', analytics)} />
+            <RuleAnalytics companyId={companyId} analytics={state.analytics} onChange={(analytics) => set('analytics', analytics)} ruleId={ruleId} saved={!dirty} />
 
             <RuleSection id="rule-options" title="Options">
               <SwitchRow

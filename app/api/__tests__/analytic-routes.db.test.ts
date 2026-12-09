@@ -75,6 +75,7 @@ describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
       grandLivre: await import('@/app/api/reports/grand-livre/route'),
       lines: await import('@/app/api/analytics/lines/route'),
       linesTag: await import('@/app/api/analytics/lines/tag/route'),
+      ruleApply: await import('@/app/api/transaction-rules/[id]/apply-analytics/route'),
       importFile: await import('@/app/api/analytics/import/route'),
     })
   })
@@ -173,6 +174,24 @@ describe.skipIf(!available)('analytic routes (PostgreSQL)', () => {
     expect(tagged.status).toBe(200)
     expect(await tagged.json()).toMatchObject({ tagged: 1, entries: 1, failed: [] })
     expect((await (await call('viewer', 'lines', 'GET', path)).json()).lines).toEqual([])
+  })
+
+  it("applies a rule's tags to past entries for members who may change tags, never to another company's rule", async () => {
+    const axis = await (await call('accountant', 'axes', 'POST', '/api/analytics/axes', { companyId: books.companyId, name: 'Projet', tags: ['Nord'] })).json()
+    const { createRule } = await import('@/lib/transactions/manage-rules.service')
+    const rule = await createRule(books.companyId, {
+      name: 'Loyer',
+      journalCode: 'BQ',
+      conditions: [{ conditionType: 'label', operator: 'contains', value: 'LOYER' }],
+      entryLines: [{ accountCode: '6064', lineType: 'auto', amountType: 'full', order: 0 }],
+      analytics: [{ axisId: axis.id, tagId: axis.tags[0].id }],
+    })
+    const path = `/api/transaction-rules/${rule.id}/apply-analytics`
+    expect((await call('viewer', 'ruleApply', 'POST', path, { dryRun: true }, { id: rule.id })).status).toBe(403)
+    expect((await call('outsider', 'ruleApply', 'POST', path, { dryRun: true }, { id: rule.id })).status).toBe(404)
+    const preview = await call('accountant', 'ruleApply', 'POST', path, { dryRun: true }, { id: rule.id })
+    expect(preview.status).toBe(200)
+    expect(await preview.json()).toEqual({ entries: 0, lines: 0, remaining: 0, dryRun: true })
   })
 
   it('answers 404 for the axis, tag or entry of another company', async () => {

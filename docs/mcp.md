@@ -231,6 +231,7 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `manage_analytic_keys` | Créer, modifier, archiver, rétablir ou supprimer une clé de répartition d'un axe (« Loyer : 50 % Lyon, 50 % Paris », 100 % en tout ; suppression refusée si une règle l'utilise) | `ledger:manage` | Oui | Oui |
 | `set_entry_analytics` | Répartir les lignes de charges et de produits d'une écriture, brouillon ou validée, entre étiquettes (en pourcentage, en euros ou par une clé, `keyId`) ; les parts données remplacent celles de la ligne sur l'axe ; refusé une fois l'exercice clôturé | `entries:update` | Oui | Oui |
 | `tag_lines` | Donner une étiquette (100 %) ou une clé d'un axe à des lignes de plusieurs écritures en une fois (200 au plus), écriture par écriture : une écriture refusée est listée avec sa raison, les autres sont étiquetées | `entries:update` | Oui | Oui |
+| `apply_rule_analytics` | Donner les étiquettes d'une règle d'affectation aux écritures déjà créées depuis les opérations qu'elle reconnaît (exercices ouverts) : seulement les lignes de classe 6 et 7 sans étiquette sur un axe de la règle ; `dryRun` compte sans écrire ; 500 écritures au plus par appel | entries:update |
 | `set_document_analytics` | Lire ou remplacer les étiquettes d'une facture ou d'une note de frais (`kind`, une étiquette ou une clé par axe), données aux lignes de classes 6 et 7 de son écriture quand elle est comptabilisée ; sans `analytics`, lit seulement ; refusé une fois le document comptabilisé | `entries:read`, `entries:update` pour remplacer | Oui | Oui |
 | `classify_subscription` | Confirmer, ignorer, compter une charge récurrente comme abonnement, remettre à traiter | `banking:reconcile` | Oui | Oui |
 | `add_subscription_to_budget` | Ajouter un abonnement détecté à une ligne de charges comme élément récurrent et le confirmer | `budgets:manage` et `banking:reconcile` | Non | Oui |
@@ -422,7 +423,7 @@ Ce que l'assistant peut faire de chaque fonctionnalité récente (L : lecture, `
 | Fonctionnalité | Lecture | Brouillons | Contrôle total | Kledg seulement |
 | --- | --- | --- | --- | --- |
 | Budgets ([budget](budget.md)) | `list_budgets`, `get_budget`, `get_budget_report` | `create_budget`, `create_budget_line`, `update_budget_line` | `delete_budget_items` | |
-| Comptabilité analytique ([analytique](analytique.md)) | `list_analytic_axes`, `list_lines_to_tag`, `get_entry_analytics`, `get_analytic_report`, `export_report` (`analytic_excel`) | `create_analytic_axis`, `create_analytic_tag`, `manage_analytic_axes`, `manage_analytic_keys`, `set_entry_analytics`, `tag_lines`, `set_document_analytics` | | |
+| Comptabilité analytique ([analytique](analytique.md)) | `list_analytic_axes`, `list_lines_to_tag`, `get_entry_analytics`, `get_analytic_report`, `export_report` (`analytic_excel`) | `create_analytic_axis`, `create_analytic_tag`, `manage_analytic_axes`, `manage_analytic_keys`, `set_entry_analytics`, `tag_lines`, `apply_rule_analytics`, `set_document_analytics` | | |
 | Abonnements détectés ([abonnements](abonnements.md)) | `list_detected_subscriptions` | `classify_subscription`, `add_subscription_to_budget` | `create_rule` (règle depuis un abonnement) | |
 | Frais de gestion ([frais de gestion](frais-de-gestion.md)) | `list_management_fee_conventions` (conventions, périodes facturées, filiales), `preview_management_fees` | | `manage_management_fee_convention` | Génération des factures (décision documentée ci-dessus) |
 | Notes de frais ([notes de frais](notes-de-frais.md)) | `list_expense_reports`, `get_expense_report`, `list_expense_claimants`, `list_expense_category_rules` | `create_draft_expense_report`, `update_draft_expense_report` | `manage_expense_report` (soumettre, renvoyer, valider, rouvrir, comptabiliser, rembourser, supprimer), `manage_expense_settings` (bénéficiaires et mots-clés) | |
@@ -549,6 +550,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/analytics/axes` | entries:read | `list_analytic_axes` (L) |
 | `GET /api/analytics/lines` | entries:read | `list_lines_to_tag` (L) |
 | `POST /api/analytics/lines/tag` | entries:update | `tag_lines` (B) |
+| `POST /api/transaction-rules/[id]/apply-analytics` | entries:update | `apply_rule_analytics` (B) |
 | `POST /api/analytics/axes` | ledger:manage | `create_analytic_axis` (B) |
 | `PATCH /api/analytics/axes/[id]` | ledger:manage | `manage_analytic_axes` (B) |
 | `DELETE /api/analytics/axes/[id]` | ledger:manage | `manage_analytic_axes` (B) |
