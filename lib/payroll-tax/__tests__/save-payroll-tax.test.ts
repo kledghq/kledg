@@ -34,7 +34,7 @@ describe('savePayrollTax', () => {
 
     const saved = await savePayrollTax('c1', body, { userId: 'u1' })
 
-    expect(saved.computed).toEqual({ liable: true, frequency: 'annual', dueCents: 12_345 })
+    expect(saved.computed).toEqual({ liable: true, frequency: 'annual', dueCents: 12_345, known: true })
     expect(vi.mocked(buildPayrollTax).mock.calls[0][2]).toMatchObject({ data: { employees: body.data.employees } })
     expect(db.payrollTaxYear.upsert).toHaveBeenCalledTimes(1)
     const write = db.payrollTaxYear.upsert.mock.calls[0][0] as unknown as { create: { data: { computed: unknown } }; update: { data: { computed: unknown } } }

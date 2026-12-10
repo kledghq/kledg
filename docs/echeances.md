@@ -23,11 +23,11 @@ règle et ses sources officielles (`lib/deadlines/rules.ts`) :
 | Catégorie | Échéances | Sources |
 | --- | --- | --- |
 | TVA | CA3 mensuelle ou trimestrielle, CA12 et ses acomptes (réel simplifié supprimé en 2027) | CGI, art. 287 ; CGI, ann. IV, art. 39 ; BOI-TVA-DECLA-20-20-10-10 et 20-30-10 |
-| IS | Acomptes 2571 et solde 2572 | CGI, art. 1668 ; BOI-IS-DECLA-20-10 |
-| Liasse | Déclaration de résultat 2065 et liasse, DAS2 (avec la liasse pour une société à l'IS, le deuxième jour ouvré après le 1er mai sinon ; 15 jours de plus en ligne) | CGI, art. 223 et 240 ; BOI-BIC-DECLA-30-70-20 |
-| CFE | Acompte du 15 juin (d'après l'avis de l'année précédente quand il est saisi), solde du 15 décembre, déclaration initiale 1447-C-SD, déclaration modificative 1447-M-SD | CGI, art. 1477, 1478 et 1679 quinquies |
+| IS | Acomptes 2571 et solde 2572 ; pas d'acompte pendant le premier exercice d'une société nouvelle, ni pendant le premier exercice à l'IS d'une société qui était à l'impôt sur le revenu ou au régime micro (historique des régimes). Le solde rappelle la taxe sur les actifs non professionnels (exercices clos à compter du 31 décembre 2026) | CGI, art. 1668, 1 ; art. 235 ter C ; BOI-IS-DECLA-20-10 |
+| Liasse | Déclaration de résultat 2065 et liasse, DAS2 (avec la liasse pour une société à l'IS, le deuxième jour ouvré après le 1er mai sinon ; 15 jours de plus en ligne). Amendes de la DAS2 : 15 € par bénéficiaire en cas de dépôt sur papier, 50 % des sommes non déclarées sauf première infraction réparée | CGI, art. 223, 240, 1736, I, 1 et 1738, 2 ; BOI-BIC-DECLA-30-70-20 |
+| CFE | Acompte du 15 juin (d'après l'avis de l'année précédente quand il est saisi), solde du 15 décembre, déclaration initiale 1447-C-SD, déclaration modificative 1447-M-SD ; aucune quand le paramètre « Cotisation foncière des entreprises (CFE) » est désactivé, pour une société qui n'exerce pas d'activité professionnelle (location de locaux nus d'habitation, ou d'autres locaux nus pour moins de 100 000 € de recettes) | CGI, art. 1447, I, 1477, 1478 et 1679 quinquies |
 | CVAE | Déclaration 1330-CVAE, acomptes 1329-AC, liquidation 1329-DEF ; plus rien pour les années 2030 et suivantes (CVAE supprimée) | CGI, art. 1586 ter à 1586 nonies et 1679 septies ; loi n° 2025-127, art. 62 |
-| Taxe sur les salaires | Relevés 2501 mensuels ou trimestriels (d'après la taxe de l'année précédente), déclaration annuelle 2502 au 15 janvier (31 janvier admis), pour les années où la taxe est due, d'après la page Taxe sur les salaires | CGI, art. 231 ; BOI-TPS-TS-40 ; notice 2501-SD |
+| Taxe sur les salaires | Relevés 2501 mensuels ou trimestriels (d'après la taxe de l'année précédente), déclaration annuelle 2502 au 15 janvier (31 janvier admis), pour les années où la taxe est due, d'après la page Taxe sur les salaires ; rien quand la taxe calculée est nulle (franchise, décote, abattement) | CGI, art. 231 ; CGI, ann. III, art. 369, 5 ; BOI-TPS-TS-40 ; notice 2501-SD |
 | Formation | Bilan pédagogique et financier de chaque exercice d'un organisme de formation, avant le 30 avril de l'année qui suit sa clôture (prolongations annoncées : 31 mai 2026) | Code du travail, art. R6352-22 à R6352-24 |
 | Juridique | Approbation des comptes, dépôt au greffe ; après des comptes approuvés qui font apparaître des capitaux propres inférieurs à la moitié du capital social, décision sur la dissolution anticipée (quatre mois après l'approbation) et reconstitution des capitaux propres (clôture du deuxième exercice suivant, comptée trois ans après la clôture pour des exercices de douze mois) | Code de commerce, L223-26, L225-100, L227-9, L232-22, L232-23, L223-42, L225-248 |
 
@@ -144,7 +144,10 @@ vide. Table d'une société : les quatre politiques `kledg_rls_*` sur
 ## Tests
 
 - `lib/deadlines/__tests__/engine.test.ts`, `settings.test.ts`,
-  `deadlines-routes.db.test.ts` : le calendrier règle par règle.
+  `deadlines-routes.db.test.ts` : le calendrier règle par règle, dont le
+  premier exercice à l'IS après l'impôt sur le revenu, les échéances de CFE
+  désactivées et les amendes de la DAS2 ; `training-deadlines.test.ts` :
+  taxe sur les salaires, rien pour une taxe nulle.
 - `lib/local-taxes/__tests__/local-taxes.test.ts` : échéances de CFE et de
   CVAE, arrêt de la CVAE en 2030.
 - `lib/declarations/__tests__/status.test.ts` : statuts, délai de

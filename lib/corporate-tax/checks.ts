@@ -15,15 +15,25 @@
  * - dividends (761) Kledg did not attribute to a subsidiary held for 5 %;
  * - accounts whose deductibility Kledg cannot judge (réceptions 6257,
  *   foreign taxes 6954, intégration fiscale 698);
- * - the acomptes recorded differ from the payments booked on 444.
+ * - the acomptes recorded differ from the payments booked on 444;
+ * - the taxe sur les actifs non professionnels may be due (CGI art. 235
+ *   ter C): assets of 5 M€ or more and passive income above half the
+ *   products, read in the books; the control by a natural person is for
+ *   the user to confirm (non-professional-assets.ts);
+ * - fonds commerciaux amortised and deductible only if not acquired from a
+ *   related business (CGI art. 39, 1, 2°), or amortised on 2807 without an
+ *   asset of the register;
+ * - an SCS: only the commanditaires' share is at IS by law (CGI art. 206,
+ *   4), the commandités' share is at IR (art. 8) unless the SCS opted.
  */
 
 import { formatCentsFr } from '@/lib/utils/money'
+import { passiveSharePercent, type NonProfessionalAssetsTest, NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
 
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface CorporateTaxCheck {
-  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes'
+  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'scs-share'
   severity: CheckSeverity
   title: string
   detail: string
@@ -46,6 +56,12 @@ export interface CheckInput {
   foreignTaxCents: number
   taxGroupCents: number
   acomptes: { recordedCents: number; bookedCents: number }
+  /** Conditions of the taxe sur les actifs non professionnels read in the books (CGI art. 235 ter C). */
+  nonProfessionalAssets?: NonProfessionalAssetsTest
+  /** Fonds commerciaux: those whose amortisation is deductible, and amortisation booked on 2807 without a fonds in the register. */
+  goodwill?: { deductibleLabels: string[]; unmatchedBookedCents: number }
+  /** The company is a société en commandite simple. */
+  scs?: boolean
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
@@ -150,6 +166,41 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       title: 'Acomptes enregistrés et comptabilisés différents',
       detail: 'Les acomptes versés pour cet exercice, enregistrés ici, ne correspondent pas aux paiements passés au débit du compte 444. Vérifiez les deux.',
       items: [`Acomptes enregistrés : ${euros(recordedCents)}`, `Débits du compte 444 sur l’exercice : ${euros(bookedCents)}`],
+    })
+  }
+  const assets = input.nonProfessionalAssets
+  if (assets?.possible) {
+    checks.push({
+      id: 'non-professional-assets',
+      severity: 'warning',
+      title: 'Taxe sur les actifs non professionnels à examiner',
+      detail: `Actif de ${euros(assets.assetsCents)} en valeur nette comptable et revenus passifs (loyers, dividendes, intérêts, redevances) de ${passiveSharePercent(assets)} % des produits d’exploitation et financiers\u00a0: la société remplit deux des conditions de la taxe de 20 % sur ses actifs non professionnels (CGI, art. 235 ter C), due pour les exercices clos à compter du 31 décembre 2026. Elle est due si, de plus, une personne physique, avec son conjoint ou partenaire, ses ascendants, descendants, frères et sœurs, détient au moins 50 % des droits de vote ou des droits financiers, directement ou non, ou exerce en fait le pouvoir de décision\u00a0: Kledg ne peut pas le vérifier. Le seuil de 5 000 000 € porte sur la valeur vénale des actifs. La taxe porte sur les biens non affectés à l’activité (chasse, pêche, véhicules de tourisme, yachts, aéronefs, bijoux, chevaux, vins, logements dont l’associé se réserve la jouissance)\u00a0: Kledg ne la calcule pas. Elle se déclare sur une annexe à la déclaration de résultat et se paie au plus tard avec le solde de l’impôt sur les sociétés (relevé 2572). Comptabilisée au compte ${NON_PROFESSIONAL_ASSETS_ACCOUNT}, Kledg la réintègre (non déductible).`,
+    })
+  }
+  if (input.goodwill && input.goodwill.deductibleLabels.length > 0) {
+    checks.push({
+      id: 'goodwill',
+      severity: 'info',
+      title: 'Amortissement du fonds commercial déduit',
+      detail: 'Le fonds acquis entre le 1er janvier 2022 et le 31 décembre 2029 s’amortit en franchise d’impôt, sauf s’il a été acquis auprès d’une entreprise liée ou contrôlée par la même personne physique que la société (CGI, art. 39, 1, 2°)\u00a0: dans ce cas, réintégrez l’amortissement à la main (2033-B ligne 318, 2058-A ligne WE).',
+      items: input.goodwill.deductibleLabels,
+    })
+  }
+  if (input.goodwill && input.goodwill.unmatchedBookedCents > 0) {
+    checks.push({
+      id: 'goodwill',
+      severity: 'warning',
+      title: 'Amortissement d’un fonds commercial hors du registre',
+      detail: `${euros(input.goodwill.unmatchedBookedCents)} d’amortissement au compte 2807 sans fonds commercial suivi dans les immobilisations. Il n’est déductible que pour un fonds acquis entre le 1er janvier 2022 et le 31 décembre 2029 (CGI, art. 39, 1, 2°)\u00a0: sinon, réintégrez-le à la main, ou enregistrez le fonds dans les immobilisations.`,
+      link: { label: 'Voir les immobilisations', page: 'fixed-assets' },
+    })
+  }
+  if (input.scs) {
+    checks.push({
+      id: 'scs-share',
+      severity: 'warning',
+      title: 'Société en commandite simple',
+      detail: 'Sauf option de la société pour l’impôt sur les sociétés, seule la part des bénéfices des commanditaires y est soumise (CGI, art. 206, 4)\u00a0; la part des commandités est imposée à l’impôt sur le revenu (art. 8). Kledg calcule l’impôt sur tout le résultat\u00a0: déduisez la part des commandités par une ligne à la main.',
     })
   }
   return checks

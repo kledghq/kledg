@@ -7,6 +7,7 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ValidationError } from '@/lib/accounting/errors'
+import { decliningDurationRefusal, planDurationYears } from './depreciation-plan'
 import { assertAllOwned } from '@/lib/api/resources'
 import { centsToDecimal, type AmountInput } from '@/lib/utils/money'
 import { amountCents, dateOf, decimalNumber } from './inputs'
@@ -104,6 +105,18 @@ export async function updateFixedAsset(companyId: string, fixedAssetId: string, 
     const changed = (current?.disposalDate?.getTime() ?? null) !== ((data.disposalDate as Date | null)?.getTime() ?? null)
     if (current?.disposalKind && changed) {
       throw new ValidationError("La sortie de cette immobilisation est enregistrée avec son écriture : modifiez-la depuis « Sortie de l'immobilisation », qui prépare l'écriture à la nouvelle date.")
+    }
+  }
+
+  // Declining method: the resulting plan must last three years at least (CGI ann. II art. 22)
+  if (data.depreciationMethod !== undefined || data.depreciationDuration !== undefined || data.depreciationRate !== undefined) {
+    const current = await prisma.fixedAsset.findFirst({ where: { id: fixedAssetId, companyId }, select: { depreciationMethod: true, depreciationDuration: true, depreciationRate: true } })
+    const method = data.depreciationMethod !== undefined ? (data.depreciationMethod as string) : current?.depreciationMethod
+    if (method === 'declining') {
+      const duration = data.depreciationDuration !== undefined ? (data.depreciationDuration as number | null) : (current?.depreciationDuration ?? null)
+      const rateValue = data.depreciationRate !== undefined ? data.depreciationRate : current?.depreciationRate
+      const refusal = decliningDurationRefusal(planDurationYears(duration, rateValue === null || rateValue === undefined ? null : Number(rateValue)))
+      if (refusal) throw new ValidationError(refusal)
     }
   }
 

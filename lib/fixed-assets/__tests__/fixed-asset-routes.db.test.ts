@@ -183,6 +183,18 @@ describe.skipIf(!available)('fixed asset routes', () => {
     expect(foreignAccount.status).toBe(404)
   })
 
+  it('refuses the declining method for a normal duration of use under three years (CGI ann. II art. 22)', async () => {
+    const short = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), depreciationMethod: 'declining', depreciationDuration: 2 })
+    expect(short.status).toBe(400)
+    expect((await short.json()).error).toMatch(/au moins 3 ans/)
+    // The asset of the first test lasts 4 years: declining allowed, then a duration of 2 years refused
+    const allowed = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { depreciationMethod: 'declining' }, { id: ids.fixedAsset })
+    expect(allowed.status).toBe(200)
+    const shorter = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { depreciationDuration: '2' }, { id: ids.fixedAsset })
+    expect(shorter.status).toBe(400)
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { depreciationMethod: 'linear' }, { id: ids.fixedAsset })).status).toBe(200)
+  })
+
   it('takes the depreciation booked before Kledg for an older asset, and the year suggests only the rest (issue #30)', async () => {
     // 3 000 € over 3 years from 1 January 2023: full years booked, 2 000 € at 1 January 2025, 1 000 € left
     const older = { ...newAsset(), label: 'Serveur', acquisitionDate: '2023-01-01', acquisitionValue: 3000, depreciationStartDate: '2023-01-01' }

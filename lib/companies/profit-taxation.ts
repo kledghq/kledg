@@ -18,10 +18,16 @@
  *    micro regime (the profit is a flat share of the turnover, real
  *    charges are not deducted);
  * 2. else the legal form:
- *    - EI, SNC, SCS, SCI: IR (CGI art. 8, 1° and 2°: the associés of a
+ *    - EI, SNC, SCI: IR (CGI art. 8, 1° and 2°: the associés of a
  *      société de personnes are taxed on their share; an entrepreneur
  *      individuel on the profit; an option for IS is recorded as a regime,
- *      CGI art. 206, 3 and art. 1655 sexies);
+ *      CGI art. 206, 3 and art. 1655 sexies). A société civile that carries
+ *      on a commercial activity (art. 34 and 35: habitual furnished
+ *      letting, property dealing) is at IS by law (art. 206, 2): the
+ *      explanation says so, the user records the regime;
+ *    - SCS: unknown. Only the commandités are at IR (art. 8, first
+ *      paragraph); the share of the commanditaires is at IS even without
+ *      an option (art. 206, 4). The user records the regime;
  *    - EURL and SELARL with a single associé who is a natural person: IR
  *      unless it opted for IS (CGI art. 8, 4°); with a single associé that
  *      is a legal person: IS (CGI art. 206, 1); without a recorded associé:
@@ -65,7 +71,7 @@ const PROFIT_REGIME_LABELS: Record<string, string> = {
   [INCOME_TAX_REGIME]: 'Impôt sur le revenu (régime réel)',
 }
 
-const PARTNERSHIP_FORMS = new Set(['EI', 'SNC', 'SCS', 'SCI'])
+const PARTNERSHIP_FORMS = new Set(['EI', 'SNC', 'SCI'])
 const SINGLE_MEMBER_SARL_FORMS = new Set(['EURL', 'SELARL'])
 const CAPITAL_FORMS = new Set(['SARL', 'SAS', 'SASU', 'SA', 'SELAS', 'SCA'])
 
@@ -89,6 +95,14 @@ export function profitTaxationOf(input: ProfitTaxationInput): ProfitTaxation {
   }
   const form = input.legalType
   if (!form) return { taxation: 'unknown', micro: false, basis: 'none', explanation: `Forme juridique et régime d’imposition des bénéfices non renseignés. ${SET_REGIME_HINT}` }
+  if (form === 'SCS') {
+    return {
+      taxation: 'unknown',
+      micro: false,
+      basis: 'none',
+      explanation: `SCS : la part des bénéfices des commandités est imposée à l’impôt sur le revenu (CGI, art. 8), celle des commanditaires à l’impôt sur les sociétés, même sans option (CGI, art. 206, 4). ${SET_REGIME_HINT}`,
+    }
+  }
   if (PARTNERSHIP_FORMS.has(form)) {
     return {
       taxation: 'IR',
@@ -97,7 +111,9 @@ export function profitTaxationOf(input: ProfitTaxationInput): ProfitTaxation {
       explanation:
         form === 'EI'
           ? 'Entrepreneur individuel : bénéfice imposé à l’impôt sur le revenu (option pour l’IS à renseigner dans les régimes fiscaux le cas échéant).'
-          : `${form} : bénéfice imposé à l’impôt sur le revenu des associés (CGI, art. 8), sauf option pour l’IS à renseigner dans les régimes fiscaux.`,
+          : form === 'SCI'
+            ? 'SCI : bénéfice imposé à l’impôt sur le revenu des associés (CGI, art. 8), sauf option pour l’IS ou activité commerciale (location meublée habituelle, achat-revente d’immeubles : impôt sur les sociétés de plein droit, CGI, art. 206, 2), à renseigner dans les régimes fiscaux.'
+            : `${form} : bénéfice imposé à l’impôt sur le revenu des associés (CGI, art. 8), sauf option pour l’IS à renseigner dans les régimes fiscaux.`,
     }
   }
   if (SINGLE_MEMBER_SARL_FORMS.has(form)) {
@@ -131,6 +147,30 @@ export function profitTaxationOf(input: ProfitTaxationInput): ProfitTaxation {
     }
   }
   return { taxation: 'unknown', micro: false, basis: 'none', explanation: `Régime d’imposition des bénéfices non renseigné. ${SET_REGIME_HINT}` }
+}
+
+/** Forms that may use the micro regime besides the EI: an SARL whose sole associé is a natural person who manages it. */
+const MICRO_SINGLE_MEMBER_FORMS = new Set(['EURL', 'SELARL'])
+
+/**
+ * Why the micro regime (CGI art. 50-0 for the BIC, 102 ter for the BNC) is
+ * refused for a company, null when it may apply. Excluded (art. 50-0, 2):
+ * the sociétés de personnes of art. 8 (SNC, SCS, SCI...) except an SARL
+ * whose sole associé is a natural person who manages it (c), and every
+ * legal person subject to IS (d). Kledg accepts it for an EI, and for an
+ * EURL or SELARL whose recorded associé is a single natural person (or
+ * none recorded yet); it cannot check that the associé is the gérant.
+ * Unknown legal form: accepted.
+ */
+export function microRegimeRefusal(input: Pick<ProfitTaxationInput, 'legalType' | 'shareholders'>): string | null {
+  const form = input.legalType
+  if (!form || form === 'EI') return null
+  if (MICRO_SINGLE_MEMBER_FORMS.has(form)) {
+    const shareholders = input.shareholders
+    if (shareholders.length === 0 || (shareholders.length === 1 && shareholders[0].type === 'PHYSICAL')) return null
+    return `Le régime micro-entreprise n’est ouvert à une ${form} que si son associé unique est une personne physique qui la dirige (CGI, art. 50-0, 2, c) : les associés enregistrés ne le permettent pas.`
+  }
+  return `Le régime micro-entreprise n’est pas ouvert à une ${form} : il exclut les sociétés de personnes et les sociétés soumises à l’impôt sur les sociétés (CGI, art. 50-0, 2, c et d). Choisissez l’impôt sur le revenu (régime réel) ou un régime d’impôt sur les sociétés.`
 }
 
 /** The corporate tax regime covering a day: the history row (company-wide) that covers it, else the company field. */

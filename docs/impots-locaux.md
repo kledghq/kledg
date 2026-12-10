@@ -30,13 +30,15 @@ une ligne par année (table `local_taxes`).
 | Base réduite de moitié l'année suivante | Indiqué, sans acompte (pas de CFE l'année précédente) | CGI, art. 1478, II |
 | Déclaration initiale 1447-C-SD | Échéance au 31 décembre de l'année de création (« avant le 1er janvier » de l'année suivante) | CGI, art. 1477, II ; formulaire 1447-C-SD |
 | Déclaration modificative 1447-M-SD | Échéance le deuxième jour ouvré qui suit le 1er mai, quand le paramètre « Changements de CFE à déclarer » est activé (surface, activité, exonération) | CGI, art. 1477, I ; BOI-IF-CFE-30 |
-| Acompte du 15 juin | 50 % de la CFE de l'année précédente quand elle atteignait 3 000 € ; l'avis saisi de l'année précédente décide, sinon le paramètre « Acompte de CFE » ; le montant de l'avis d'acompte saisi l'emporte | CGI, art. 1679 quinquies |
+| Pas d'activité professionnelle | Paramètre « Cotisation foncière des entreprises (CFE) » des échéances désactivé : aucune échéance de CFE (location de locaux nus d'habitation, ou d'autres locaux nus pour moins de 100 000 € de recettes par an) | CGI, art. 1447, I |
+| Acompte du 15 juin | 50 % de la CFE de l'année précédente quand elle atteignait 3 000 €, arrondi à l'euro le plus proche (0,50 compté pour 1) ; l'avis saisi de l'année précédente décide, sinon le paramètre « Acompte de CFE » ; le montant de l'avis d'acompte saisi l'emporte | CGI, art. 1679 quinquies |
 | Solde du 15 décembre | Montant de l'avis moins l'acompte ; date reportée au jour ouvrable suivant | CGI, art. 1679 quinquies |
 | Cotisation minimum | Indique si le chiffre d'affaires de l'année N-2 (5 000 € ou moins) en exonère ; la base minimum, votée par la commune, n'est pas calculée | CGI, art. 1647 D ; BOI-IF-CFE-20-20-40-10 |
 
 Exemples chiffrés (tests) : CFE 2025 de 3 500 €, avis 2026 de 4 000 € :
 acompte de 1 750 € au 15 juin, solde de 2 250 € au 15 décembre ; CFE 2025 de
-2 999 € : aucun acompte en 2026, même si le paramètre est activé ; société
+2 999 € : aucun acompte en 2026, même si le paramètre est activé ; CFE 2025
+de 3 001 € : acompte de 1 501 € (1 500,50 € arrondi à l'euro) ; société
 créée le 1er mars 2026 : rien en 2026 sauf la 1447-C-SD au 31 décembre,
 première CFE en 2027 sans acompte.
 

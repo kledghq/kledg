@@ -23,7 +23,7 @@ import {
   PERIOD_AUTO_LOCK_MAX_DELAY,
 } from '@/lib/deadlines/settings'
 
-type BooleanSetting = 'vatSimplifiedAcomptes' | 'isAcomptes' | 'cfeAcompte' | 'cfeChanges' | 'das2' | 'cvae' | 'cvaeDue' | 'cvaeAcomptes' | 'accountsFiledOnline'
+type BooleanSetting = 'vatSimplifiedAcomptes' | 'isAcomptes' | 'cfe' | 'cfeAcompte' | 'cfeChanges' | 'das2' | 'cvae' | 'cvaeDue' | 'cvaeAcomptes' | 'accountsFiledOnline'
 
 const SWITCHES: Array<{ key: BooleanSetting; label: string; hint: string }> = [
   {
@@ -35,6 +35,11 @@ const SWITCHES: Array<{ key: BooleanSetting; label: string; hint: string }> = [
     key: 'vatSimplifiedAcomptes',
     label: 'Acomptes de TVA de juillet et décembre (réel simplifié)',
     hint: "Désactivez si la TVA de l'année précédente est inférieure à 1 000 €.",
+  },
+  {
+    key: 'cfe',
+    label: 'Cotisation foncière des entreprises (CFE)',
+    hint: "Désactivez si la société n'exerce pas d'activité professionnelle au sens de la CFE, par exemple une SCI qui loue des locaux nus à usage d'habitation, ou d'autres locaux nus pour moins de 100 000 € de recettes par an (CGI, art. 1447, I).",
   },
   {
     key: 'cfeAcompte',

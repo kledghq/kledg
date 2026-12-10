@@ -27,7 +27,7 @@ const SAVE_ERROR = 'Les informations n’ont pas été enregistrées. Réessayez
 const LIABILITY: Record<PayrollTaxView['liability'], string> = {
   liable: 'Redevable',
   'not-liable': 'Non redevable',
-  franchise: 'Non redevable (franchise en base)',
+  franchise: "Non redevable (chiffre d'affaires sous les seuils de la franchise)",
   unknown: 'À déterminer',
 }
 const FREQUENCY: Record<PayrollTaxView['frequency'], string> = {

@@ -61,7 +61,7 @@ export function buildForm2033D(input: Form2033DInput): LiasseForm {
     warnings: [
       ...provisions.warnings,
       ...(provisions.nonDeductibleCents > 0
-        ? [`La case 780 se reporte ligne 322 du 2033-B-SD : ajoutez ce montant en réintégration (« Provisions non déductibles ») sur la page Impôt sur les sociétés s'il n'y est pas.`]
+        ? [`La case 780 se reporte ligne 322 du 2033-B-SD : la page Impôt sur les sociétés réintègre les dotations des provisions marquées non déductibles ; ajoutez-y à la main les autres montants de la case (charges à payer non déductibles).`]
         : []),
     ],
     required: { value: true, reason: null },

@@ -31,6 +31,7 @@ import {
   computeDeadlines,
   isAcompteDates,
   missingVatRegime,
+  newlySubjectToCorporateTax,
   secondBusinessDayAfterMayFirst,
   type DeadlineCompany,
   type DeadlineFiscalYear,
@@ -468,5 +469,51 @@ describe.each(['Pacific/Kiritimati', 'America/Los_Angeles', 'UTC'])('with TZ=%s'
     expect(byId(deadlines, 'liasse:2025-12-31')?.date).toBe('2026-05-05')
     expect(byId(deadlines, 'is-acompte:2026-12-31:1')?.date).toBe('2026-03-16')
     expect(byId(deadlines, 'tva-ca3:2026-03')?.date).toBe('2026-04-20')
+  })
+})
+
+describe('first exercice at IS after the impôt sur le revenu (CGI art. 1668, 1)', () => {
+  // LEGIARTI000033836779: "les sociétés nouvellement créées ou nouvellement soumises, de plein droit ou sur option,
+  // à l'impôt sur les sociétés sont dispensées du versement d'acomptes au cours de leur premier exercice"
+  const optedIn2026 = (before: string): DeadlineCompany => ({
+    ...SAS,
+    legalType: 'SNC',
+    regimeHistory: [
+      { regimeType: 'corporateTax', regime: before, startDate: '2020-01-06', endDate: '2025-12-31' },
+      { regimeType: 'corporateTax', regime: 'simplified', startDate: '2026-01-01', endDate: null },
+    ],
+  })
+
+  it('lists no acompte in the first exercice at IS, then the usual four', () => {
+    const company = optedIn2026('income_tax')
+    expect(newlySubjectToCorporateTax(company, '2026-01-01')).toBe(true)
+    expect(newlySubjectToCorporateTax(company, '2027-01-01')).toBe(false)
+    expect(ofRule(run({ company }), 'is-acompte')).toEqual([])
+    const next = run({ company, fiscalYears: [...CALENDAR_YEARS, fy('2027-01-01', '2027-12-31')], from: '2027-01-01', to: '2027-12-31' })
+    expect(dates(next, 'is-acompte')).toEqual(['2027-03-15', '2027-06-15', '2027-09-15', '2027-12-15'])
+  })
+
+  it('treats the micro regime as not at IS, and a company always at IS as before', () => {
+    expect(ofRule(run({ company: optedIn2026('micro') }), 'is-acompte')).toEqual([])
+    expect(newlySubjectToCorporateTax(SAS, '2026-01-01')).toBe(false)
+    expect(ofRule(run(), 'is-acompte')).toHaveLength(4)
+  })
+})
+
+describe('CFE deadlines turned off (CGI art. 1447, I)', () => {
+  it('lists no CFE deadline when the company says it owes none', () => {
+    const created = { ...SAS, foundationDate: '2026-03-01' }
+    const off = run({ company: created, settings: { cfe: false, cfeAcompte: true } })
+    expect(off.filter((d) => d.category === 'cfe')).toEqual([])
+    expect(run({ settings: { cfe: false, cfeAcompte: true } }).filter((d) => d.category === 'cfe')).toEqual([])
+    expect(run().filter((d) => d.category === 'cfe').length).toBeGreaterThan(0)
+  })
+})
+
+describe('DAS2 penalties', () => {
+  it('cites the 15 € fine for paper filing (CGI art. 1738, 2) and the 50 % fine on sums not declared (CGI art. 1736, I, 1)', () => {
+    expect(RULES.das2.summary).toMatch(/1738, 2/)
+    expect(RULES.das2.summary).toMatch(/50\s%.*1736, I, 1/)
+    expect(RULES.das2.sources.map((s) => s.url)).toEqual(expect.arrayContaining([expect.stringContaining('LEGIARTI000054373979'), expect.stringContaining('LEGIARTI000037312444')]))
   })
 })

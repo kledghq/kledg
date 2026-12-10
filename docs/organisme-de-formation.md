@@ -152,14 +152,14 @@ seules les prolongations annoncées sont affichées
 
 | Règle | Kledg | Source |
 | --- | --- | --- |
-| Redevable | Employeur non soumis à la TVA, ou soumis sur moins de 90 % de son chiffre d'affaires de l'année civile précédant le paiement ; pas d'une société en franchise en base | CGI, art. 231, 1 |
+| Redevable | Employeur non soumis à la TVA, ou soumis sur moins de 90 % de son chiffre d'affaires de l'année civile précédant le paiement. Non redevable quand les recettes de cette année (toutes les recettes de la classe 7 sauf 78 et 79, hors du champ de la TVA comprises) ne dépassent pas les seuils de la franchise en base, 85 000 € dont 37 500 € hors ventes de biens, que la société applique ou non la franchise (`receiptsOf`, `withinFranchiseCeilings`) ; les seuils plus élevés des avocats et auteurs ne sont pas appliqués, et un compte que Kledg ne classe pas compte comme services. Sans exercice de cette année dans Kledg, rien n'est conclu des recettes | CGI, art. 231, 1 ; art. 293 B, I (CIBS, art. L233-9 à partir de 2027) ; BOI-TPS-TS-10-10-20 §180 |
 | Rapport d'assujettissement | Recettes sans droit à déduction / total des recettes de l'année précédente, lues comme pour le coefficient de taxation ; arrondi à l'unité inférieure (faculté) ; de 10 à 20 %, le tableau de lissage (10 donne 0, 11 donne 2... 20 donne 20) ; un rapport saisi l'emporte (première année, recettes hors du champ de la TVA) | BOI-TPS-TS-20-30 §80 et §220 ; notice 2502 |
 | Assiette | Base annuelle de chaque salarié, saisie : rémunérations retenues pour la CSG, sans l'abattement de 1,75 % ; les comptes 641 et 644 servent de contrôle | CGI, art. 231, 1 |
 | Calcul | Bases additionnées par tranche (A, A1, A2) puis arrondies à l'euro ; 4,25 % de A, 4,25 % de plus sur A1, 9,35 % de plus sur A2 (taux de 8,50 % et 13,60 %), chacun arrondi ; rapport appliqué au total | art. 231, 2 bis ; notice 2502, exemple 5 |
 | Seuils | 2025 : 9 147 € et 18 259 € ; 2026 : 9 229 € et 18 423 € par salarié et par an ; autres années non calculées | Notices 2501-SD 2025 et 2026 |
 | Franchise et décote | Rien de dû jusqu'à 1 200 € ; jusqu'à 2 040 €, décote de 3/4 de la différence | CGI, art. 1679 |
 | Abattement | Associations, fondations, syndicats, mutuelles : 24 041 € en 2025, 24 256 € en 2026, après franchise et décote, jamais remboursé | CGI, art. 1679 A ; notice 2502 C.4 ; BOI-TPS-TS-30 §560 |
-| Paiement | Relevés 2501 mensuels si la taxe de l'année précédente dépassait 10 000 €, trimestriels de 4 000 € à 10 000 € (15 avril, 15 juillet, 15 octobre), sinon annuel ; pas de relevé pour décembre ni le 4e trimestre ; déclaration 2502 et solde au 15 janvier (31 janvier admis) | ann. III, art. 369 ; notice 2501 ; BOI-TPS-TS-40 §280 |
+| Paiement | Relevés 2501 mensuels si la taxe de l'année précédente dépassait 10 000 €, trimestriels de 4 000 € à 10 000 € (15 avril, 15 juillet, 15 octobre), sinon annuel ; pas de relevé pour décembre ni le 4e trimestre ; déclaration 2502 et solde au 15 janvier (31 janvier admis) ; ni relevé ni déclaration quand la taxe calculée est nulle (franchise de 1 200 €, décote, abattement) | ann. III, art. 369, 5 ; notice 2501 ; BOI-TPS-TS-40 §280 |
 | Écriture | Brouillon 6311 / 447 au 31 décembre, référence `TS-<année>` | PCG, liste des comptes |
 
 La taxe de l'année précédente vient de Kledg quand ses bases y sont saisies,

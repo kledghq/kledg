@@ -11,7 +11,10 @@ import {
   frequencyOf,
   isLiable,
   lineTaxes,
+  nothingToFile,
+  receiptsOf,
   releveDates,
+  withinFranchiseCeilings,
   PAYROLL_TAX_YEARS,
 } from '../rules'
 
@@ -93,5 +96,38 @@ describe('payment (ann. III art. 369, notice 2501, BOI-TPS-TS-40)', () => {
     expect(releveDates(2026, 'quarterly').map((r) => r.date)).toEqual(['2026-04-15', '2026-07-15', '2026-10-15'])
     expect(releveDates(2026, 'annual')).toEqual([])
     expect(annualDeclarationDate(2026)).toEqual({ date: '2027-01-15', extendedDate: '2027-01-31' })
+  })
+})
+
+describe('exemption under the VAT franchise ceilings (CGI art. 231, 1, second paragraph)', () => {
+  // Art. 231, 1 (LEGIARTI000054370158): "dont le chiffre d'affaires réalisé au cours de l'année civile précédant le
+  // versement de ces rémunérations n'excède pas les limites définies aux I et I bis de l'article 293 B"; 293 B, I
+  // (LEGIARTI000052488142): 85 000 € and 37 500 €; CIBS L233-9 from 2027. Receipts outside VAT included (BOI-TPS-TS-10-10-20 §180).
+  it('reads the receipts of the year, reversals and transfers left out, services apart from sales of goods', () => {
+    const receipts = receiptsOf([
+      { code: '706000', totalCents: euro(30_000) },
+      { code: '707000', totalCents: euro(40_000) },
+      { code: '740000', totalCents: euro(5_000) },
+      { code: '761000', totalCents: euro(1_000) },
+      { code: '781000', totalCents: euro(9_000) },
+      { code: '791000', totalCents: euro(9_000) },
+    ])
+    expect(receipts).toEqual({ totalCents: euro(76_000), servicesCents: euro(36_000) })
+    expect(withinFranchiseCeilings(receipts)).toBe(true)
+  })
+
+  it('is liable above either ceiling', () => {
+    expect(withinFranchiseCeilings({ totalCents: euro(85_000), servicesCents: euro(37_500) })).toBe(true)
+    expect(withinFranchiseCeilings({ totalCents: euro(85_001), servicesCents: 0 })).toBe(false)
+    expect(withinFranchiseCeilings({ totalCents: euro(50_000), servicesCents: euro(37_501) })).toBe(false)
+  })
+})
+
+describe('nothing to file for a nil tax (CGI ann. III art. 369, 5)', () => {
+  it('skips the returns of a computed nil tax, not of a tax not computed', () => {
+    expect(nothingToFile({ liable: true, dueCents: 0, known: true })).toBe(true)
+    expect(nothingToFile({ liable: true, dueCents: 0, known: false })).toBe(false)
+    expect(nothingToFile({ liable: true, dueCents: euro(1), known: true })).toBe(false)
+    expect(nothingToFile({ liable: false, dueCents: euro(5_000), known: true })).toBe(true)
   })
 })

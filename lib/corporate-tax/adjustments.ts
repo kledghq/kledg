@@ -18,6 +18,23 @@
  *   The contractual penalties (6581, 6711 of older charts) stay deductible.
  * - 699 produits, reports en arrière des déficits: the carry-back credit is
  *   not taxable (CGI art. 220 quinquies). 2033-B 350, 2058-A XG (ZI).
+ * - 63516 taxe sur les actifs non professionnels, the sub-account Kledg
+ *   gives it (non-professional-assets.ts): not deductible (CGI art. 235
+ *   ter C, IX, and art. 39, 1, 4°). 2033-B 324 (impôts et taxes non
+ *   déductibles), 2058-A WQ (réintégrations diverses): the forms of the
+ *   first returns that carry it are not published yet, the boxes are the
+ *   closest ones of the 2026 forms.
+ *
+ * From the fixed asset register and the provisions (goodwillAdjustments,
+ * provisionAdjustments):
+ * - amortisation of a fonds commercial (207): not deductible, except for a
+ *   fonds acquired from 1 January 2022 to 31 December 2029 (CGI art. 39,
+ *   1, 2°, second and third paragraphs, as amended by the loi de finances
+ *   pour 2026, art. 13). 2033-B 318, 2058-A WE;
+ * - dotations of the provisions marked not deductible (CGI art. 39, 1, 5°:
+ *   retirement allowances; art. 39, 2: fines) reintegrated, 2033-B 322,
+ *   2058-A WI; their reprises deducted, as already taxed, 2033-B 350,
+ *   2058-A WU.
  * Not read, because the account alone does not say it: réceptions (6257),
  * gifts, vehicle depreciation above the ceilings of art. 39-4 (needs the
  * CO2 rate), sumptuary expenses: manual lines, flagged by the checks when
@@ -33,6 +50,7 @@
 
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { Adjustment, CreditLine } from './compute'
+import { NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
 import { mulDivRound, PARENT_QUOTE_PART_BP, PARENT_SUBSIDIARY_MIN_STAKE_BP } from './rules'
 
 const debitBalance = (accounts: readonly AccountTotals[], test: (code: string) => boolean) =>
@@ -42,6 +60,7 @@ const isIncomeTax = (code: string) => (code.startsWith('695') && !code.startsWit
 const isVehicleTax = (code: string) => code.startsWith('63514')
 const isPenalty = (code: string) => code.startsWith('6582') || code.startsWith('6712')
 const isCarryBack = (code: string) => code.startsWith('699')
+const isNonProfessionalAssetsTax = (code: string) => code.startsWith(NON_PROFESSIONAL_ASSETS_ACCOUNT)
 
 /** A reintegration for a debit balance, a deduction for a credit one; nothing at zero. */
 function signed(base: Omit<Adjustment, 'kind' | 'amountCents'>, debitCents: number, onCredit: Pick<Adjustment, 'label' | 'form' | 'hint'> | null): Adjustment | null {
@@ -92,6 +111,18 @@ export function bookAdjustments(accounts: readonly AccountTotals[]): Adjustment[
       debitBalance(accounts, isPenalty),
       null,
     ),
+    signed(
+      {
+        id: 'books-non-professional-assets',
+        origin: 'books',
+        label: `Taxe sur les actifs non professionnels (compte ${NON_PROFESSIONAL_ASSETS_ACCOUNT})`,
+        form: { simplified: '324', normal: 'WQ' },
+        source: 'cgi235terC',
+        hint: 'La taxe sur les actifs non professionnels n’est pas déductible (CGI, art. 235 ter C, IX, et art. 39, 1, 4°). Case à confirmer sur les formulaires de l’année, pas encore publiés.',
+      },
+      debitBalance(accounts, isNonProfessionalAssetsTax),
+      null,
+    ),
   ]
   const carryBack = -debitBalance(accounts, isCarryBack)
   if (carryBack > 0) {
@@ -107,6 +138,93 @@ export function bookAdjustments(accounts: readonly AccountTotals[]): Adjustment[
     })
   }
   return out.filter((a): a is Adjustment => a !== null)
+}
+
+/** First and last acquisition days of the fonds commerciaux whose amortisation is deductible (CGI art. 39, 1, 2°, third paragraph). */
+export const DEDUCTIBLE_GOODWILL_FROM = '2022-01-01'
+export const DEDUCTIBLE_GOODWILL_TO = '2029-12-31'
+
+/** A fonds commercial of the register (account 207) and its amortisation of the fiscal year. */
+export interface GoodwillAsset {
+  label: string
+  acquisitionDate: string
+  /** Amortisation of the fiscal year (recorded, else the plan's), cents. */
+  yearCents: number
+}
+
+export const isDeductibleGoodwill = (acquisitionDate: string) => acquisitionDate >= DEDUCTIBLE_GOODWILL_FROM && acquisitionDate <= DEDUCTIBLE_GOODWILL_TO
+
+/**
+ * The amortisation of the fonds commerciaux that is not deductible, at
+ * most what the year booked on 2807 (nothing booked, nothing to add back).
+ * Also returns the fonds whose amortisation is deductible, for the check
+ * on the related-party exclusion Kledg cannot judge.
+ */
+export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCents: number): { adjustments: Adjustment[]; deductible: GoodwillAsset[]; nonDeductible: GoodwillAsset[] } {
+  const amortised = assets.filter((a) => a.yearCents > 0)
+  const nonDeductible = amortised.filter((a) => !isDeductibleGoodwill(a.acquisitionDate))
+  const deductible = amortised.filter((a) => isDeductibleGoodwill(a.acquisitionDate))
+  const amount = Math.min(nonDeductible.reduce((s, a) => s + a.yearCents, 0), Math.max(bookedCents, 0))
+  if (amount <= 0) return { adjustments: [], deductible, nonDeductible }
+  return {
+    deductible,
+    nonDeductible,
+    adjustments: [
+      {
+        id: 'register-goodwill',
+        kind: 'reintegration',
+        origin: 'books',
+        label: 'Amortissement du fonds commercial non déductible (compte 2807)',
+        amountCents: amount,
+        form: { simplified: '318', normal: 'WE' },
+        source: 'cgi39',
+        hint: `Fonds acquis avant le 1er janvier 2022 ou après le 31 décembre 2029 : ${nonDeductible.map((a) => a.label).join(', ')}. Leur amortissement n’est pas déductible (CGI, art. 39, 1, 2°).`,
+      },
+    ],
+  }
+}
+
+/** A provision marked not deductible and its movement of the fiscal year, read on the lines of its entry. */
+export interface NonDeductibleProvision {
+  label: string
+  /** Debit of the 68 lines (dotation), cents. */
+  dotationCents: number
+  /** Credit of the 78 lines (reprise), cents. */
+  repriseCents: number
+}
+
+/** Dotations of non-deductible provisions reintegrated, their reprises deducted (already taxed). */
+export function provisionAdjustments(provisions: readonly NonDeductibleProvision[]): Adjustment[] {
+  const dotations = provisions.filter((p) => p.dotationCents > 0)
+  const reprises = provisions.filter((p) => p.repriseCents > 0)
+  const out: Adjustment[] = []
+  const dotationCents = dotations.reduce((s, p) => s + p.dotationCents, 0)
+  if (dotationCents > 0) {
+    out.push({
+      id: 'provisions-dotations',
+      kind: 'reintegration',
+      origin: 'books',
+      label: 'Dotations aux provisions non déductibles',
+      amountCents: dotationCents,
+      form: { simplified: '322', normal: 'WI' },
+      source: 'cgi39',
+      hint: `Provisions marquées non déductibles : ${dotations.map((p) => p.label).join(', ')} (CGI, art. 39, 1, 5° ; amendes et pénalités, art. 39, 2). À reporter aussi sur le relevé des provisions (2033-D ou 2058-B).`,
+    })
+  }
+  const repriseCents = reprises.reduce((s, p) => s + p.repriseCents, 0)
+  if (repriseCents > 0) {
+    out.push({
+      id: 'provisions-reprises',
+      kind: 'deduction',
+      origin: 'books',
+      label: 'Reprises de provisions non déductibles, déjà taxées',
+      amountCents: repriseCents,
+      form: { simplified: '350', normal: 'WU' },
+      source: 'cgi39',
+      hint: `Reprises de ${reprises.map((p) => p.label).join(', ')} : leur dotation a été réintégrée, la reprise n’est pas imposée une seconde fois. Si la dotation n’avait pas été réintégrée, compensez cette déduction par une réintégration à la main du même montant.`,
+    })
+  }
+  return out
 }
 
 /** Dividends received from a company of the group, with the stake the group data records. */

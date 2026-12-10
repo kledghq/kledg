@@ -184,7 +184,7 @@ describe('draft tools', () => {
   })
 
   it('save_payroll_tax sends the bases in cents, prepare_payroll_tax_entry prepares the draft', async () => {
-    vi.mocked(savePayrollTax).mockResolvedValue({ year: 2026, computed: { liable: true, frequency: 'annual', dueCents: 219_800 } })
+    vi.mocked(savePayrollTax).mockResolvedValue({ year: 2026, computed: { liable: true, frequency: 'annual', dueCents: 219_800, known: true } })
     vi.mocked(preparePayrollTaxEntry).mockResolvedValue({ status: 'created', reference: 'TS-2026', entryId: 'e2', entryNumber: 'BR-2', lines: [], message: 'Écriture préparée' })
     parse(await tools(true).get('save_payroll_tax')!({ companyId: 'c1', year: 2026, data: { employees: [{ id: 'e1', label: 'Formatrice', base: 30000 }] } }))
     expect(savePayrollTax).toHaveBeenCalledWith('c1', expect.objectContaining({ year: 2026, data: expect.objectContaining({ employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000 }] }) }), { userId: 'u1' })

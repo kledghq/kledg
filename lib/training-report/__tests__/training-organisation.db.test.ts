@@ -385,7 +385,7 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       const data = { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000 }, { id: 'e2', label: 'Assistant', baseCents: 800_000 }] }
       expect((await call('viewer', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data })).status).toBe(403)
       const saved = await json<{ computed: { liable: boolean; frequency: string; dueCents: number } }>(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data }))
-      expect(saved.computed).toEqual({ liable: true, frequency: 'annual', dueCents: 117_200 })
+      expect(saved.computed).toEqual({ liable: true, frequency: 'annual', dueCents: 117_200, known: true })
       const view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
       expect(view).toMatchObject({ liability: 'liable', ratio: { source: 'books', truncatedPercent: 50, appliedPercent: 50 }, computation: { grossCents: 308_800, afterRatioCents: 154_400, decoteCents: 37_200, dueCents: 117_200 } })
       expect(view.schedule).toEqual([{ key: '2026', label: 'Déclaration annuelle 2502 des salaires 2026', date: '2027-01-15', extendedDate: '2027-01-31' }])
@@ -417,6 +417,28 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       expect((await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2027, data: { ...data, ratioPercent: 10.444 } })).status).toBe(400)
       await json(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2027, data: { ...data, ratioPercent: 10 } }))
       expect((await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2027'))).liability).toBe('not-liable')
+    })
+
+    // CGI art. 231, 1, second paragraph: receipts of the year before within the ceilings of art. 293 B (85 000 €, 37 500 € of services)
+    it('exempts the remunerations of a company whose receipts of the year before are under the franchise ceilings, even at the réel VAT regime', async () => {
+      const view = await json<PayrollTaxView>(await call('outsider', routes.payroll.GET, 'GET', '/x?year=2026', undefined, b.companyId))
+      expect(view.liability).toBe('franchise')
+      expect(view.schedule).toEqual([])
+      // Company a: 100 000 € of services in 2025, above the ceilings, stays liable
+      expect((await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))).liability).toBe('liable')
+    })
+
+    // CGI ann. III art. 369, 5: no relevé nor 2502 when the tax does not exceed the franchise of art. 1679 (2026: the barème known)
+    it('lists no return for a liable year whose tax is nil', async () => {
+      const data = { employees: [{ id: 'e1', label: 'Assistant', baseCents: 1_000_000 }], ratioPercent: 50 }
+      const saved = await json<{ computed: { liable: boolean; dueCents: number; known: boolean } }>(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data }))
+      expect(saved.computed).toMatchObject({ liable: true, dueCents: 0, known: true })
+      const view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
+      expect(view.schedule).toEqual([])
+      const { loadDeadlineContext } = await import('@/lib/deadlines/load-deadlines.service')
+      const { computeDeadlines } = await import('@/lib/deadlines/engine')
+      const context = await loadDeadlineContext(a.companyId)
+      expect(computeDeadlines({ ...context, from: '2026-01-01', to: '2027-01-31' }).filter((d) => d.id.startsWith('ts-') && d.id.includes('2026'))).toEqual([])
     })
   })
 })
