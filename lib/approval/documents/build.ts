@@ -70,6 +70,19 @@ const shareWords = (regime: ApprovalRegime, n: number) =>
 
 const endLabel = (context: ApprovalContext) => `l'exercice clos le ${longDate(context.fiscalYear.endDate)}`
 
+/** SA: the scrutateurs entered (R225-101). */
+const tellersOf = (details: ApprovalDetails) => [details.tellers.first, details.tellers.second].filter((t): t is string => Boolean(t))
+
+/** Members of the bureau of an SA meeting, in signing order: chair, scrutateurs, secretary (R225-101, R225-106). */
+function bureauSigners(details: ApprovalDetails, pack: ApprovalPack): Array<{ name: string; role: string }> {
+  const tellers = pack.tellers.needed > 0 ? tellersOf(details) : []
+  return [
+    ...(details.chair?.name ? [{ name: details.chair.name, role: 'président de séance' }] : []),
+    ...tellers.map((name) => ({ name, role: 'scrutateur' })),
+    ...(details.secretary ? [{ name: details.secretary, role: 'secrétaire' }] : []),
+  ]
+}
+
 function officerList(details: ApprovalDetails, regime: ApprovalRegime) {
   return details.officers
     .filter((o) => o.name)
@@ -313,10 +326,24 @@ function decisionDocument(input: Input): GeneratedDocument {
     if (regime.attendanceSheet !== 'none') {
       blocks.push({ kind: 'paragraph', text: `Il a été établi une feuille de présence, émargée par les ${holderPlural} présents et les mandataires des ${holderPlural} représentés.` })
     }
-    blocks.push({
-      kind: 'paragraph',
-      text: `L'assemblée est présidée par ${details.chair?.name}${details.chair?.title ? `, ${details.chair.title}` : ''}.${details.secretary ? ` ${details.secretary} est désigné comme secrétaire.` : ''}`,
-    })
+    const tellers = pack.tellers.needed > 0 ? tellersOf(details) : []
+    if (tellers.length > 0) {
+      // SA: the bureau is the chair and the scrutateurs, who appoint the secretary (R225-101); the minutes give its composition (R225-106).
+      const who = tellers.length > 1 ? `${joinFr(tellers)}, les deux actionnaires présents disposant du plus grand nombre de voix et acceptant cette fonction, sont appelés comme scrutateurs` : `${tellers[0]}, actionnaire présent disposant du plus grand nombre de voix et acceptant cette fonction, est appelé comme scrutateur`
+      blocks.push({
+        kind: 'paragraph',
+        text: `L'assemblée est présidée par ${details.chair?.name}${details.chair?.title ? `, ${details.chair.title}` : ''}. ${who}. Le bureau désigne ${details.secretary} comme secrétaire.`,
+      })
+      blocks.push({
+        kind: 'paragraph',
+        text: `Le bureau de l'assemblée est ainsi composé : ${details.chair?.name}, président de séance ; ${joinFr(tellers)}, ${tellers.length > 1 ? 'scrutateurs' : 'scrutateur'} ; ${details.secretary}, secrétaire.`,
+      })
+    } else {
+      blocks.push({
+        kind: 'paragraph',
+        text: `L'assemblée est présidée par ${details.chair?.name}${details.chair?.title ? `, ${details.chair.title}` : ''}.${details.secretary ? ` ${details.secretary} est désigné comme secrétaire.` : ''}`,
+      })
+    }
   }
   blocks.push(holdersTable(input, false))
   blocks.push({ kind: 'paragraph', text: majorityRuleText(regime, { secondCall: details.meeting.secondCall, statutoryRule: details.statutoryRule ?? null }) })
@@ -349,13 +376,10 @@ function decisionDocument(input: Input): GeneratedDocument {
         ? "L'ordre du jour étant épuisé, la séance est levée. De tout ce qui précède, il a été dressé le présent procès-verbal, signé après lecture."
         : 'De tout ce qui précède, il a été dressé le présent procès-verbal.',
   })
+  const bureau = bureauSigners(details, pack)
   const signers =
     pack.decisionMode === 'meeting'
-      ? [
-          { name: details.chair?.name as string, role: 'président de séance' },
-          ...(details.secretary ? [{ name: details.secretary, role: 'secrétaire' }] : []),
-          ...officers.filter((o) => o.name !== details.chair?.name),
-        ]
+      ? [...bureau, ...officers.filter((o) => !bureau.some((b) => b.name === o.name))]
       : officers
   blocks.push({ kind: 'signatures', place: details.signatureCity, date: longDate(date), signers })
   return {
@@ -420,16 +444,9 @@ function attendanceDocument(input: Input): GeneratedDocument {
   const blocks: Block[] = [
     { kind: 'paragraph', text: `Assemblée générale ordinaire annuelle du ${longDate(date)}${details.meeting.time ? `, à ${details.meeting.time}` : ''}, ${atPlace(details.meeting.place as string)}.` },
     holdersTable(input, true),
-    { kind: 'paragraph', text: 'Certifiée sincère et véritable par le bureau de l’assemblée.' },
-    {
-      kind: 'signatures',
-      place: null,
-      date: null,
-      signers: [
-        ...(details.chair?.name ? [{ name: details.chair.name, role: 'président de séance' }] : []),
-        ...(details.secretary ? [{ name: details.secretary, role: 'secrétaire' }] : []),
-      ],
-    },
+    // R225-95: "certifiée exacte par le bureau de l'assemblée", whose members sign (chair, scrutateurs, secretary in an SA).
+    { kind: 'paragraph', text: 'Certifiée exacte par le bureau de l’assemblée.' },
+    { kind: 'signatures', place: null, date: null, signers: bureauSigners(details, input.pack) },
   ]
   return {
     header: companyHeader(input),

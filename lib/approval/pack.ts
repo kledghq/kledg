@@ -118,6 +118,12 @@ export interface ApprovalPack {
   decisionMode: DecisionMode | null
   decisionTitle: string | null
   holders: Array<ApprovalHolder & { status: AttendanceStatus | null; proxy: string | null; votes: number }>
+  /**
+   * SA meeting: the scrutateurs the bureau needs (C. com. R225-101), at most
+   * two, and the shareholders present or represented with the most votes,
+   * proposed to the user (they must accept). Empty for other forms.
+   */
+  tellers: { needed: number; suggested: string[] }
   totalVotes: number
   presentVotes: number
   plan: AllocationPlan
@@ -358,6 +364,22 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (!meetingDate) missingDecision.push(mode === 'sole' ? 'Date de la décision' : mode === 'written' ? 'Date de clôture de la consultation' : "Date de l'assemblée")
   if (mode === 'meeting' && !details.meeting.place) missingDecision.push("Lieu de l'assemblée")
   if (mode === 'meeting' && !details.chair?.name) missingDecision.push('Président de séance')
+  // SA: the bureau is the chair, two scrutateurs and a secretary it appoints (R225-101); the minutes give its
+  // composition and are signed by its members (R225-106), the attendance sheet is certified by it (R225-95).
+  const attendingHolders = holders.filter((h) => h.status && ATTENDING.has(h.status))
+  const tellersNeeded = regime?.form === 'SA' && mode === 'meeting' ? Math.min(2, attendingHolders.length || 2) : 0
+  const tellerNames = [details.tellers.first, details.tellers.second].filter((t): t is string => Boolean(t))
+  const suggestedTellers = tellersNeeded > 0 ? [...attendingHolders].sort((a, b) => b.votes - a.votes).slice(0, 2).map((h) => h.name) : []
+  const missingBureau: string[] = []
+  if (tellersNeeded > 0 && tellerNames.length < tellersNeeded) {
+    missingBureau.push(
+      tellersNeeded > 1
+        ? 'Scrutateurs : les deux actionnaires présents disposant du plus grand nombre de voix qui acceptent la fonction (C. com. art. R. 225-101)'
+        : "Scrutateur : l'actionnaire présent disposant du plus grand nombre de voix qui accepte la fonction (C. com. art. R. 225-101)",
+    )
+  }
+  if (tellersNeeded > 0 && !details.secretary) missingBureau.push('Secrétaire de l’assemblée, désigné par le bureau (C. com. art. R. 225-101)')
+  missingDecision.push(...missingBureau)
   if (!details.signatureCity) missingDecision.push('Ville de signature')
   if (mode === 'written' && !details.meeting.convocationDate) missingDecision.push('Date d’envoi de la consultation')
   if (mode !== 'sole' && regime && holders.some((h) => h.status === null)) missingDecision.push('Présence de chaque associé')
@@ -383,6 +405,8 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (!meetingDate) missingAttendance.push("Date de l'assemblée")
   if (!details.meeting.place) missingAttendance.push("Lieu de l'assemblée")
   if (holders.some((h) => h.status === null)) missingAttendance.push('Présence de chaque associé')
+  if (regime?.form === 'SA' && !details.chair?.name) missingAttendance.push('Président de séance')
+  missingAttendance.push(...missingBureau)
 
   const missingReport = [...missingCommon, ...missingOfficers]
   if (!details.managementReport.activity) missingReport.push('Activité et situation de la société pendant l’exercice')
@@ -403,7 +427,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       if (!report.risks) missingReport.push('Principaux risques et incertitudes (C. com. art. L. 232-1, II, 5°)')
       if (patronageItem && !report.patronage) {
         missingReport.push(
-          'Mécénat : dons ouvrant droit à la réduction d’impôt (CGI art. 238 bis), bénéficiaires, actions soutenues, effets attendus, contreparties reçues (écrivez « Aucun » s’il n’y en a pas, C. com. art. L. 232-1, II, 5° bis)',
+          'Mécénat : dons ouvrant droit à la réduction d’impôt (CGI art. 238 bis), bénéficiaires, actions soutenues, effets attendus, contreparties reçues (écrivez « Aucun » s’il n’y en a pas, C. com. art. L. 232-1, II, 5° bis)',
         )
       }
       if (intangibleItem && !report.intangibleResources) {
@@ -569,11 +593,11 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const saysNone = (text: string | null) => text !== null && /^\s*aucun/i.test(text)
   const donations = context.figures.donationsCents ?? 0
   if (reportProduced && patronageItem && donations > 0 && saysNone(details.managementReport.patronage)) {
-    warnings.push(`Le rapport de gestion ne mentionne aucun mécénat alors que ${eur(donations)} de dons sont comptabilisés sur l'exercice (comptes 6238 et 6713) : vérifiez ceux qui ouvrent droit à la réduction d'impôt (CGI art. 238 bis).`)
+    warnings.push(`Le rapport de gestion ne mentionne aucun mécénat alors que ${eur(donations)} de dons sont comptabilisés sur l'exercice (comptes 6238 et 6713) : vérifiez ceux qui ouvrent droit à la réduction d'impôt (CGI art. 238 bis).`)
   }
   const stakes = context.figures.participationsAcquiredCents ?? 0
   if (reportProduced && commercialReport && stakes > 0 && saysNone(details.managementReport.participations)) {
-    warnings.push(`Le rapport de gestion ne mentionne aucune prise de participation alors que ${eur(stakes)} sont portés au débit des comptes 261 et 266 sur l'exercice : une participation de plus du vingtième du capital d'une société française se mentionne (C. com. art. L. 233-6).`)
+    warnings.push(`Le rapport de gestion ne mentionne aucune prise de participation alors que ${eur(stakes)} sont portés au débit des comptes 261 et 266 sur l'exercice : une participation de plus du vingtième du capital d'une société française se mentionne (C. com. art. L. 233-6).`)
   }
   if (equityAlert) warnings.push(equityAlert.message)
   if (regime?.form === 'SA') warnings.push("Une SA établit aussi le rapport sur le gouvernement d'entreprise (C. com. art. L. 225-37), que Kledg ne génère pas.")
@@ -587,6 +611,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     decisionMode: mode,
     decisionTitle: regime && mode ? decisionTitle(regime, mode, continuation) : null,
     holders,
+    tellers: { needed: tellersNeeded, suggested: suggestedTellers },
     totalVotes,
     presentVotes,
     plan,

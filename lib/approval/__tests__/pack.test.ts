@@ -109,6 +109,32 @@ describe('officer titles and decision type in the documents', () => {
     expect(md).toContain("arrêtés par le conseil d'administration")
   })
 
+  it('SA bureau: chair, two scrutateurs and a secretary, named in the minutes, signing them and the attendance sheet (R225-101, R225-106, R225-95)', () => {
+    const md = markdownOf('SA', 'decision')
+    expect(md).toContain('Jeanne Martin et Holding Beta, représentée par Paul Durand, les deux actionnaires présents disposant du plus grand nombre de voix et acceptant cette fonction, sont appelés comme scrutateurs')
+    expect(md).toContain('Le bureau désigne Claire Petit comme secrétaire.')
+    expect(md).toMatch(/Le bureau de l'assemblée est ainsi composé\u00a0: Jeanne Martin, président de séance\u00a0; Jeanne Martin et Holding Beta, représentée par Paul Durand, scrutateurs\u00a0; Claire Petit, secrétaire\./)
+    expect(md).toContain('scrutateur')
+    const sheet = markdownOf('SA', 'attendance')
+    expect(sheet).toContain('Certifiée exacte par le bureau de l’assemblée.')
+    for (const role of ['président de séance', 'scrutateur', 'secrétaire']) expect(sheet).toContain(role)
+    // The scrutateurs are suggested: the shareholders present with the most votes
+    const pack = buildApprovalPack(contextFor('SA'), complete())
+    expect(pack.tellers).toEqual({ needed: 2, suggested: ['Jeanne Martin', 'Holding Beta'] })
+    // Another form has no scrutateurs, even when typed
+    expect(markdownOf('SARL', 'decision')).not.toContain('scrutateur')
+  })
+
+  it('SA bureau: lists missing scrutateurs and secretary for the minutes and the attendance sheet', () => {
+    const pack = buildApprovalPack(contextFor('SA'), complete({ tellers: { first: 'Jeanne Martin' }, secretary: null }))
+    for (const id of ['decision', 'attendance'] as const) {
+      const missing = pack.documents.find((d) => d.id === id)?.missing.join(' | ') ?? ''
+      expect(missing, id).toContain('Scrutateurs\u00a0: les deux actionnaires présents disposant du plus grand nombre de voix')
+      expect(missing, id).toContain('Secrétaire de l’assemblée')
+    }
+    expect(buildApprovalPack(contextFor('SARL'), complete({ tellers: {}, secretary: null })).documents.find((d) => d.id === 'decision')?.missing).toEqual([])
+  })
+
   it('SCI minutes: gérance, no legal reserve, unanimity by default when the statuts are silent', () => {
     const md = markdownOf('SCI', 'decision', { statutoryRule: null, votes: { approval: { unanimous: true }, allocation: { unanimous: true }, powers: { unanimous: true } } })
     expect(md).toContain("à l'unanimité des associés à défaut (C. civ. art. 1852)")
@@ -289,7 +315,7 @@ describe('items of the management report (C. com. L232-1 II, L233-6)', () => {
     expect(missing).toContain('Situation d’endettement')
     expect(missing).toContain('Succursales existantes')
     expect(missing).toContain('Principaux risques et incertitudes')
-    expect(missing).toContain('Mécénat : dons ouvrant droit à la réduction d’impôt (CGI art. 238 bis)')
+    expect(missing).toContain('Mécénat\u00a0: dons ouvrant droit à la réduction d’impôt (CGI art. 238 bis)')
     expect(missing).toContain('L. 233-6')
     expect(missing).not.toContain('Ressources incorporelles')
     expect(pack.managementReport.sources.map((s) => s.label)).toContain('C. com., art. L233-6')

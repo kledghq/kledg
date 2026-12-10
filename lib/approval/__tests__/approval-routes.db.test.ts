@@ -238,6 +238,14 @@ describe.skipIf(!available)('approval of the accounts routes', () => {
     expect(future.status).toBe(400)
     expect(((await future.json()) as { error: string }).error).toContain('futur')
     expect((await call('owner', approvalRoute.PUT, 'PUT', path(), params(), saved)).status).toBe(200)
+    // Minutes saved before a field was added (the tellers of an SA, R225-101; the items of the management
+    // report, L232-1 II): the new empty fields are not a change of the minutes, the filing data still change.
+    const row = await prisma.accountsApproval.findFirstOrThrow({ where: { companyId: ids.company, fiscalYearId: ids.fy2025 } })
+    const older = { ...(row.details as Record<string, unknown>) }
+    delete older.tellers
+    older.managementReport = { produce: false }
+    await prisma.accountsApproval.update({ where: { id: row.id }, data: { details: older as object } })
+    expect((await call('owner', approvalRoute.PUT, 'PUT', path(), params(), { ...saved, filedOn: '2026-07-03' })).status).toBe(200)
   })
 
   it('generates the minutes in Markdown and PDF for members with reports:export', async () => {

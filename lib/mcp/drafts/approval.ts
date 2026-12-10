@@ -43,6 +43,10 @@ const input = {
     .describe('Meeting or decision: only the fields given change.'),
   chair: z.object({ name: text(120), title: text(120) }).optional(),
   secretary: text(120),
+  tellers: z
+    .object({ first: text(120), second: text(120) })
+    .optional()
+    .describe('SA meeting: the two scrutateurs, the shareholders present with the most votes who accept (C. com. R225-101); members of the bureau with the chair and the secretary.'),
   hasAuditor: z.boolean().nullable().optional(),
   auditorName: text(120),
   regulatedAgreements: z.enum(['none', 'some']).nullable().optional().describe('Conventions réglementées of the year.'),
@@ -100,6 +104,10 @@ function merged(current: ApprovalDetails, args: Input): { details: Record<string
     details.chair = { ...current.chair, ...args.chair }
     fields.push('chair')
   }
+  if (args.tellers) {
+    details.tellers = { ...current.tellers, ...args.tellers }
+    fields.push('tellers')
+  }
   if (args.size) {
     details.size = { ...current.size, ...args.size }
     fields.push(...Object.keys(args.size).map((k) => `size.${k}`))
@@ -131,7 +139,7 @@ const updateApprovalTool = draftTool({
   name: 'update_year_end_formalities',
   title: 'Renseigner l’approbation des comptes',
   summary:
-    'Fills the data of the approval of the accounts of a fiscal year in Kledg: decision mode, meeting date, place and convocation, chair and secretary, auditor, regulated agreements, size category and headcount, group membership, votes per resolution, allocation proposed (dividends, other reserves), dividends of the three previous years, non-deductible expenses, confidentiality at filing. Only the fields given change; the others keep what was saved. Kledg checks the dates against the closing (decision after it, convocation before the meeting). Answers the fields changed and what each document still misses (as get_year_end_formalities).',
+    'Fills the data of the approval of the accounts of a fiscal year in Kledg: decision mode, meeting date, place and convocation, chair, secretary and scrutateurs (SA), auditor, regulated agreements, size category and headcount, group membership, votes per resolution, allocation proposed (dividends, other reserves), dividends of the three previous years, non-deductible expenses, confidentiality at filing. Only the fields given change; the others keep what was saved. Kledg checks the dates against the closing (decision after it, convocation before the meeting). Answers the fields changed and what each document still misses (as get_year_end_formalities).',
   never: 'records the approval or filing day (the user does, on the Approbation des comptes page), generates or signs a document, files the accounts, approves anything for the shareholders, changes approved minutes or books the allocation of the result (allocate_result does, in full control).',
   amounts: 'euros',
   units: 'Dates as yyyy-mm-dd, votes as numbers of votes.',

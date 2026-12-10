@@ -28,6 +28,7 @@ const MINUTES_FIELDS = [
   'meeting',
   'chair',
   'secretary',
+  'tellers',
   'officers',
   'attendance',
   'statutoryRule',
@@ -44,12 +45,13 @@ const MINUTES_FIELDS = [
 
 /** JSON with sorted keys, to compare saved details whatever their key order. */
 function canonical(value: unknown): string {
-  // An empty list or object is the same as nothing (a default added since the save)
+  // An empty list or object is the same as nothing, and a null field the same as an absent one
+  // (a field or a default added since the save: the tellers of an SA, the items of the management report)
   if (Array.isArray(value)) return value.length === 0 ? 'null' : `[${value.map(canonical).join(',')}]`
-  if (value && typeof value === 'object' && Object.values(value).every((v) => v === undefined)) return 'null'
+  if (value && typeof value === 'object' && Object.values(value).every((v) => v == null)) return 'null'
   if (value && typeof value === 'object') {
     return `{${Object.keys(value as Record<string, unknown>)
-      .filter((k) => (value as Record<string, unknown>)[k] !== undefined)
+      .filter((k) => (value as Record<string, unknown>)[k] != null)
       .sort()
       .map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`)
       .join(',')}}`

@@ -128,6 +128,7 @@ function formDefaults(view: ApprovalView): FormInput {
     decisionMode: d.decisionMode ?? view.pack.decisionMode,
     meeting: { ...d.meeting, date: d.meeting.date ?? null, convocationDate: d.meeting.convocationDate ?? null },
     chair: { name: d.chair?.name ?? null, title: d.chair?.title ?? null },
+    tellers: { first: d.tellers.first ?? null, second: d.tellers.second ?? null },
     statutoryRule: d.statutoryRule ?? null,
     votes: Object.fromEntries(view.pack.resolutions.map((r) => [r.id, d.votes[r.id] ?? NO_VOTE])),
     priorDividends: d.priorDividends ?? null,
@@ -221,9 +222,28 @@ export function ApprovalForm({
               <Field label="Président de séance" htmlFor="approval-chair">
                 <Input id="approval-chair" list="approval-people" autoComplete="off" {...register('chair.name')} />
               </Field>
-              <Field label="Secrétaire" htmlFor="approval-secretary" optional>
+              <Field label="Secrétaire" htmlFor="approval-secretary" optional={regime.form !== 'SA'} hint={regime.form === 'SA' ? 'Désigné par le bureau, actionnaire ou non (C. com. art. R. 225-101).' : undefined}>
                 <Input id="approval-secretary" list="approval-people" autoComplete="off" {...register('secretary')} />
               </Field>
+              {regime.form === 'SA' ? (
+                <>
+                  <Field
+                    label="Premier scrutateur"
+                    htmlFor="approval-teller-1"
+                    hint={`Les deux actionnaires présents disposant du plus grand nombre de voix qui acceptent la fonction (C. com. art. R. 225-101)${pack.tellers.suggested.length ? `\u00a0: ${pack.tellers.suggested.join(' et ')}` : ''}.`}
+                  >
+                    <Input id="approval-teller-1" list="approval-tellers" autoComplete="off" {...register('tellers.first')} />
+                  </Field>
+                  <Field label="Second scrutateur" htmlFor="approval-teller-2" optional={pack.tellers.needed < 2}>
+                    <Input id="approval-teller-2" list="approval-tellers" autoComplete="off" {...register('tellers.second')} />
+                  </Field>
+                  <datalist id="approval-tellers">
+                    {pack.tellers.suggested.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                </>
+              ) : null}
             </>
           ) : null}
           {!sole ? (
