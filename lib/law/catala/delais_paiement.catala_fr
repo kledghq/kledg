@@ -1,0 +1,216 @@
+> Module Delais_paiement
+
+# Délai maximal de paiement entre professionnels
+
+Code de commerce, article L441-10, I, en deux rédactions vérifiées le 11
+décembre 2026 dans la base LEGI de la DILA :
+
+- du 26 avril 2019 au 31 décembre 2026 : LEGIARTI000038414392 ;
+- à compter du 1er janvier 2027 : LEGIARTI000054567689 (ordonnance n°
+  2025-1247 du 17 décembre 2025, article 49). Seul le renvoi relatif aux
+  factures périodiques change.
+
+La date d'appréciation est la date d'émission de la facture. Avant le 26
+avril 2019, Kledg ne tient pas de règle.
+
+Ce champ d'application donne l'échéance la plus tardive permise par la règle
+générale. Un délai plus long reste licite dans les cas que la loi prévoit
+(article L441-11 pour certains secteurs, L441-12 pour l'export) : Kledg
+avertit, il ne refuse pas.
+
+```catala-metadata
+déclaration énumération Texte:
+  -- AucunTexte
+  -- Ccom2019
+  -- Ccom2027
+
+déclaration champ d'application TexteApplicable:
+  entrée date_appréciation contenu date
+  résultat texte contenu Texte
+
+déclaration champ d'application DélaiMaximalPaiement:
+  # Date d'émission de la facture, qui est aussi la date d'appréciation.
+  entrée date_appréciation contenu date
+  entrée facture_périodique contenu booléen
+  interne texte contenu Texte
+  résultat soixante_jours contenu date
+  résultat quarante_cinq_jours_puis_fin_de_mois contenu date
+  résultat fin_de_mois_puis_quarante_cinq_jours contenu date
+  résultat échéance_règle_générale contenu date
+  résultat échéance_facture_périodique contenu date
+  résultat échéance_maximale contenu date
+```
+
+## Texte applicable
+
+```catala
+champ d'application TexteApplicable:
+  étiquette avant_kledg
+  définition texte égal à AucunTexte
+
+  étiquette ccom_2019
+  exception avant_kledg
+  définition texte sous condition date_appréciation >= |2019-04-26|
+  conséquence égal à Ccom2019
+
+  exception ccom_2019
+  définition texte sous condition date_appréciation >= |2027-01-01|
+  conséquence égal à Ccom2027
+
+champ d'application DélaiMaximalPaiement:
+  définition texte égal à
+    (résultat de TexteApplicable avec
+      { -- date_appréciation: date_appréciation }).texte
+```
+
+## Les délais, communs aux deux rédactions
+
+Le délai convenu ne peut dépasser soixante jours après la date d'émission de
+la facture ; par dérogation, quarante-cinq jours fin de mois peuvent être
+convenus expressément. La DGCCRF admet deux lectures des « quarante-cinq
+jours fin de mois » : quarante-cinq jours puis la fin du mois atteint, ou la
+fin du mois d'émission puis quarante-cinq jours. L'échéance la plus tardive
+des trois respecte la règle générale selon l'une des lectures admises.
+
+```catala
+champ d'application DélaiMaximalPaiement:
+  définition soixante_jours égal à date_appréciation + 60 jour
+
+  définition quarante_cinq_jours_puis_fin_de_mois égal à
+    Date.dernier_jour_du_mois de (date_appréciation + 45 jour)
+
+  définition fin_de_mois_puis_quarante_cinq_jours égal à
+    (Date.dernier_jour_du_mois de date_appréciation) + 45 jour
+
+  définition échéance_règle_générale égal à
+    Date.max de
+      (Date.max de soixante_jours, quarante_cinq_jours_puis_fin_de_mois),
+      fin_de_mois_puis_quarante_cinq_jours
+
+  définition échéance_facture_périodique égal à date_appréciation + 45 jour
+```
+
+## Article L441-10, rédaction de 2019 | LEGIARTI000038414392
+
+Version en vigueur du 26 avril 2019 au 1er janvier 2027.
+
+I.-Sauf dispositions contraires figurant aux conditions de vente ou
+convenues entre les parties, le délai de règlement des sommes dues ne peut
+dépasser trente jours après la date de réception des marchandises ou
+d'exécution de la prestation demandée.
+
+Le délai convenu entre les parties pour régler les sommes dues ne peut
+dépasser soixante jours après la date d'émission de la facture.
+
+Par dérogation, un délai maximal de quarante-cinq jours fin de mois après la
+date d'émission de la facture peut être convenu entre les parties, sous
+réserve que ce délai soit expressément stipulé par contrat et qu'il ne
+constitue pas un abus manifeste à l'égard du créancier.
+
+En cas de facture périodique au sens du 3 du I de l'article 289 du code
+général des impôts, le délai convenu entre les parties ne peut dépasser
+quarante-cinq jours après la date d'émission de la facture.
+
+```catala
+champ d'application DélaiMaximalPaiement:
+  étiquette ccom_2019
+  définition échéance_maximale sous condition texte sous forme Ccom2019
+  conséquence égal à
+    si facture_périodique alors échéance_facture_périodique
+    sinon échéance_règle_générale
+```
+
+## Article L441-10, rédaction de 2027 | LEGIARTI000054567689
+
+Version en vigueur à compter du 1er janvier 2027.
+
+I.-Sauf dispositions contraires figurant aux conditions de vente ou
+convenues entre les parties, le délai de règlement des sommes dues ne peut
+dépasser trente jours après la date de réception des marchandises ou
+d'exécution de la prestation demandée.
+
+Le délai convenu entre les parties pour régler les sommes dues ne peut
+dépasser soixante jours après la date d'émission de la facture.
+
+Par dérogation, un délai maximal de quarante-cinq jours fin de mois après la
+date d'émission de la facture peut être convenu entre les parties, sous
+réserve que ce délai soit expressément stipulé par contrat et qu'il ne
+constitue pas un abus manifeste à l'égard du créancier.
+
+En cas de facture périodique permise en application de l'article L. 216-34
+du code des impositions sur les biens et services, le délai convenu entre les
+parties ne peut dépasser quarante-cinq jours après la date d'émission de la
+facture.
+
+```catala
+champ d'application DélaiMaximalPaiement:
+  exception ccom_2019
+  définition échéance_maximale sous condition texte sous forme Ccom2027
+  conséquence égal à
+    si facture_périodique alors échéance_facture_périodique
+    sinon échéance_règle_générale
+```
+
+## Tests
+
+```catala
+#[test]
+déclaration champ d'application TestAvant2019:
+  résultat texte contenu Texte
+
+champ d'application TestAvant2019:
+  définition texte égal à
+    (résultat de TexteApplicable avec
+      { -- date_appréciation: |2019-04-25| }).texte
+  assertion texte sous forme AucunTexte
+
+#[test]
+déclaration champ d'application TestDixJanvier2026:
+  résultat r contenu DélaiMaximalPaiement
+
+champ d'application TestDixJanvier2026:
+  # 60 jours : 11 mars ; 45 jours puis fin de mois : 28 février ; fin de
+  # janvier puis 45 jours : 17 mars.
+  définition r égal à résultat de DélaiMaximalPaiement avec {
+    -- date_appréciation: |2026-01-10|
+    -- facture_périodique: faux
+  }
+  assertion r.échéance_maximale = |2026-03-17|
+
+#[test]
+déclaration champ d'application TestVingtMars2026:
+  résultat r contenu DélaiMaximalPaiement
+
+champ d'application TestVingtMars2026:
+  # 60 jours : 19 mai ; 45 jours : 4 mai, fin de mois 31 mai.
+  définition r égal à résultat de DélaiMaximalPaiement avec {
+    -- date_appréciation: |2026-03-20|
+    -- facture_périodique: faux
+  }
+  assertion r.échéance_maximale = |2026-05-31|
+
+#[test]
+déclaration champ d'application TestFinDécembre2026:
+  résultat r contenu DélaiMaximalPaiement
+
+champ d'application TestFinDécembre2026:
+  # Rédaction de 2019 le 31 décembre 2026 : 60 jours, 1er mars 2027 (fin de
+  # mois puis 45 jours : 14 février seulement).
+  définition r égal à résultat de DélaiMaximalPaiement avec {
+    -- date_appréciation: |2026-12-31|
+    -- facture_périodique: faux
+  }
+  assertion r.échéance_maximale = |2027-03-01|
+
+#[test]
+déclaration champ d'application TestPériodique2027:
+  résultat r contenu DélaiMaximalPaiement
+
+champ d'application TestPériodique2027:
+  # Facture périodique (CIBS L216-34) : 45 jours après l'émission.
+  définition r égal à résultat de DélaiMaximalPaiement avec {
+    -- date_appréciation: |2027-01-01|
+    -- facture_périodique: vrai
+  }
+  assertion r.échéance_maximale = |2027-02-15|
+```

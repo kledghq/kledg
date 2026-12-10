@@ -1,0 +1,312 @@
+> Module Taux_is
+
+# Taux de l'impôt sur les sociétés
+
+Code général des impôts, article 219, en deux rédactions vérifiées le 11
+décembre 2026 dans la base LEGI de la DILA, et article 1657. Le I de
+l'article 219 (premier et deuxième alinéas, et b) est identique dans les
+deux rédactions ; chacune fixe ici ses propres taux et plafonds, pour que
+l'historique se lise dans la règle.
+
+- du 1er janvier 2023 au 20 février 2026 : LEGIARTI000046868562 ;
+- à compter du 21 février 2026 : LEGIARTI000053542939.
+
+La date d'appréciation est celle de la clôture de l'exercice. Avant le 1er
+janvier 2023, Kledg ne tient pas de règle.
+
+```catala-metadata
+déclaration énumération Texte:
+  -- AucunTexte
+  -- Cgi219_2023
+  -- Cgi219_2026
+
+# Durée de l'exercice, pour ramener les montants « par période de douze
+# mois » : en mois entiers quand l'exercice court du premier jour d'un mois
+# au dernier jour d'un mois, en jours sinon (BOI-IS-LIQ-20-10).
+déclaration énumération DuréeExercice:
+  -- MoisEntiers contenu entier
+  -- Jours contenu entier
+
+déclaration champ d'application TexteApplicable:
+  entrée date_appréciation contenu date
+  résultat texte contenu Texte
+
+déclaration champ d'application ImpôtSurLesSociétés:
+  # Date de clôture de l'exercice.
+  entrée date_appréciation contenu date
+  entrée bénéfice_imposable contenu argent
+  # Chiffre d'affaires de l'exercice (somme des sociétés du groupe pour une
+  # société mère, 219, I, b, deuxième alinéa).
+  entrée chiffre_affaires contenu argent
+  entrée durée_exercice contenu DuréeExercice
+  entrée capital_entièrement_libéré contenu booléen
+  # Capital détenu de manière continue pour 75 % au moins par des personnes
+  # physiques, directement ou par une société répondant aux mêmes
+  # conditions.
+  entrée détention_personnes_physiques contenu booléen
+  interne texte contenu Texte
+  interne prorata contenu décimal
+  interne taux_normal contenu décimal
+  interne taux_réduit contenu décimal
+  interne plafond_bénéfice_douze_mois contenu argent
+  interne plafond_chiffre_affaires contenu argent
+  résultat bénéfice_arrondi contenu argent
+  résultat chiffre_affaires_douze_mois contenu argent
+  résultat taux_réduit_applicable contenu booléen
+  résultat plafond_taux_réduit contenu argent
+  résultat base_taux_réduit contenu argent
+  résultat base_taux_normal contenu argent
+  résultat impôt_taux_réduit contenu argent
+  résultat impôt_taux_normal contenu argent
+  résultat impôt contenu argent
+```
+
+## Texte applicable
+
+```catala
+champ d'application TexteApplicable:
+  étiquette avant_kledg
+  définition texte égal à AucunTexte
+
+  étiquette cgi_219_2023
+  exception avant_kledg
+  définition texte sous condition date_appréciation >= |2023-01-01|
+  conséquence égal à Cgi219_2023
+
+  exception cgi_219_2023
+  définition texte sous condition date_appréciation >= |2026-02-21|
+  conséquence égal à Cgi219_2026
+```
+
+## Calcul commun aux deux rédactions
+
+```catala
+champ d'application ImpôtSurLesSociétés:
+  définition texte égal à
+    (résultat de TexteApplicable avec
+      { -- date_appréciation: date_appréciation }).texte
+
+  définition prorata égal à
+    selon durée_exercice sous forme
+    -- MoisEntiers contenu nb_mois: décimal de nb_mois / 12,0
+    -- Jours contenu nb_jours: décimal de nb_jours / 365,0
+
+  # I, premier alinéa : le bénéfice imposable est arrondi à l'euro le plus
+  # proche, 0,50 € compté pour 1.
+  définition bénéfice_arrondi égal à
+    si bénéfice_imposable > 0 € alors arrondi de bénéfice_imposable
+    sinon 0 €
+
+  définition chiffre_affaires_douze_mois égal à chiffre_affaires / prorata
+
+  définition taux_réduit_applicable égal à
+    chiffre_affaires_douze_mois <= plafond_chiffre_affaires
+    et capital_entièrement_libéré
+    et détention_personnes_physiques
+
+  définition plafond_taux_réduit égal à plafond_bénéfice_douze_mois * prorata
+
+  définition base_taux_réduit égal à
+    si taux_réduit_applicable alors
+      (si bénéfice_arrondi < plafond_taux_réduit alors bénéfice_arrondi
+       sinon plafond_taux_réduit)
+    sinon 0 €
+
+  définition base_taux_normal égal à bénéfice_arrondi - base_taux_réduit
+
+  # Article 1657, 1 : les cotisations sont arrondies à l'euro le plus
+  # proche.
+  définition impôt_taux_réduit égal à
+    arrondi de (base_taux_réduit * taux_réduit)
+  définition impôt_taux_normal égal à
+    arrondi de (base_taux_normal * taux_normal)
+  définition impôt égal à impôt_taux_réduit + impôt_taux_normal
+```
+
+## Article 219, rédaction de 2023 | LEGIARTI000046868562
+
+Version en vigueur du 1er janvier 2023 au 21 février 2026.
+
+I.-Pour le calcul de l'impôt, le bénéfice imposable est arrondi à l'euro le
+plus proche. La fraction d'euro égale à 0,50 est comptée pour 1.
+
+Le taux normal de l'impôt est fixé à 25 %.
+
+[...]
+
+b. Par exception au deuxième alinéa du présent I et au premier alinéa du a,
+pour les redevables ayant réalisé un chiffre d'affaires n'excédant pas 10
+millions d'euros au cours de l'exercice ou de la période d'imposition, ramené
+s'il y a lieu à douze mois, le taux de l'impôt applicable au bénéfice
+imposable est fixé, dans la limite de 42 500 € de bénéfice imposable par
+période de douze mois, à 25 % pour les exercices ouverts en 2001 et à 15 %
+pour les exercices ouverts à compter du 1er janvier 2002.
+
+Pour la société mère d'un groupe mentionné à l'article 223 A ou à l'article
+223 A bis, le chiffre d'affaires est apprécié en faisant la somme des
+chiffres d'affaires de chacune des sociétés membres de ce groupe. Le capital
+des sociétés mentionnées au premier alinéa du présent b doit être
+entièrement libéré et détenu de manière continue pour 75 % au moins par des
+personnes physiques ou par une société répondant aux mêmes conditions dont
+le capital est détenu, pour 75 % au moins, par des personnes physiques.
+
+```catala
+champ d'application ImpôtSurLesSociétés:
+  étiquette cgi_219_2023_taux_normal
+  définition taux_normal sous condition texte sous forme Cgi219_2023
+  conséquence égal à 25%
+
+  étiquette cgi_219_2023_taux_réduit
+  définition taux_réduit sous condition texte sous forme Cgi219_2023
+  conséquence égal à 15%
+
+  étiquette cgi_219_2023_plafond_bénéfice
+  définition plafond_bénéfice_douze_mois
+  sous condition texte sous forme Cgi219_2023
+  conséquence égal à 42 500 €
+
+  étiquette cgi_219_2023_plafond_chiffre_affaires
+  définition plafond_chiffre_affaires
+  sous condition texte sous forme Cgi219_2023
+  conséquence égal à 10 000 000 €
+```
+
+## Article 219, rédaction de 2026 | LEGIARTI000053542939
+
+Version en vigueur à compter du 21 février 2026. Le I, premier et deuxième
+alinéas, et le b sont inchangés :
+
+I.-Pour le calcul de l'impôt, le bénéfice imposable est arrondi à l'euro le
+plus proche. La fraction d'euro égale à 0,50 est comptée pour 1.
+
+Le taux normal de l'impôt est fixé à 25 %.
+
+[...]
+
+b. Par exception au deuxième alinéa du présent I et au premier alinéa du a,
+pour les redevables ayant réalisé un chiffre d'affaires n'excédant pas 10
+millions d'euros au cours de l'exercice ou de la période d'imposition, ramené
+s'il y a lieu à douze mois, le taux de l'impôt applicable au bénéfice
+imposable est fixé, dans la limite de 42 500 € de bénéfice imposable par
+période de douze mois, à 25 % pour les exercices ouverts en 2001 et à 15 %
+pour les exercices ouverts à compter du 1er janvier 2002.
+
+Pour la société mère d'un groupe mentionné à l'article 223 A ou à l'article
+223 A bis, le chiffre d'affaires est apprécié en faisant la somme des
+chiffres d'affaires de chacune des sociétés membres de ce groupe. Le capital
+des sociétés mentionnées au premier alinéa du présent b doit être
+entièrement libéré et détenu de manière continue pour 75 % au moins par des
+personnes physiques ou par une société répondant aux mêmes conditions dont
+le capital est détenu, pour 75 % au moins, par des personnes physiques.
+
+```catala
+champ d'application ImpôtSurLesSociétés:
+  exception cgi_219_2023_taux_normal
+  définition taux_normal sous condition texte sous forme Cgi219_2026
+  conséquence égal à 25%
+
+  exception cgi_219_2023_taux_réduit
+  définition taux_réduit sous condition texte sous forme Cgi219_2026
+  conséquence égal à 15%
+
+  exception cgi_219_2023_plafond_bénéfice
+  définition plafond_bénéfice_douze_mois
+  sous condition texte sous forme Cgi219_2026
+  conséquence égal à 42 500 €
+
+  exception cgi_219_2023_plafond_chiffre_affaires
+  définition plafond_chiffre_affaires
+  sous condition texte sous forme Cgi219_2026
+  conséquence égal à 10 000 000 €
+```
+
+## Article 1657 | LEGIARTI000051219510
+
+1. Les bases de cotisation des impôts directs sont arrondies à l'euro le plus
+proche ; la fraction d'euro égale à 0,50 est comptée pour 1.
+
+[...]
+
+Les cotisations d'impôts directs de toute nature sont arrondies selon les
+modalités définies au premier alinéa.
+
+## Tests
+
+```catala
+#[test]
+déclaration champ d'application TestAvant2023:
+  résultat texte contenu Texte
+
+champ d'application TestAvant2023:
+  définition texte égal à
+    (résultat de TexteApplicable avec
+      { -- date_appréciation: |2022-12-31| }).texte
+  assertion texte sous forme AucunTexte
+
+#[test]
+déclaration champ d'application TestPme2026:
+  résultat r contenu ImpôtSurLesSociétés
+
+champ d'application TestPme2026:
+  # Exercice clos le 31 décembre 2026, 100 000 € de bénéfice, PME éligible :
+  # 42 500 € à 15 % (6 375 €) et 57 500 € à 25 % (14 375 €).
+  définition r égal à résultat de ImpôtSurLesSociétés avec {
+    -- date_appréciation: |2026-12-31|
+    -- bénéfice_imposable: 100 000 €
+    -- chiffre_affaires: 2 000 000 €
+    -- durée_exercice: MoisEntiers contenu 12
+    -- capital_entièrement_libéré: vrai
+    -- détention_personnes_physiques: vrai
+  }
+  assertion r.impôt = 20 750 €
+
+#[test]
+déclaration champ d'application TestPme2025:
+  résultat r contenu ImpôtSurLesSociétés
+
+champ d'application TestPme2025:
+  # Le même exercice clos le 31 décembre 2025 (rédaction de 2023).
+  définition r égal à résultat de ImpôtSurLesSociétés avec {
+    -- date_appréciation: |2025-12-31|
+    -- bénéfice_imposable: 100 000 €
+    -- chiffre_affaires: 2 000 000 €
+    -- durée_exercice: MoisEntiers contenu 12
+    -- capital_entièrement_libéré: vrai
+    -- détention_personnes_physiques: vrai
+  }
+  assertion r.impôt = 20 750 €
+
+#[test]
+déclaration champ d'application TestExerciceCourt2027:
+  résultat r contenu ImpôtSurLesSociétés
+
+champ d'application TestExerciceCourt2027:
+  # Exercice de 6 mois : plafond de 21 250 €, chiffre d'affaires ramené à
+  # douze mois de 12 000 000 € (au-dessus de 10 millions : pas de taux réduit).
+  définition r égal à résultat de ImpôtSurLesSociétés avec {
+    -- date_appréciation: |2027-06-30|
+    -- bénéfice_imposable: 30 000,49 €
+    -- chiffre_affaires: 6 000 000 €
+    -- durée_exercice: MoisEntiers contenu 6
+    -- capital_entièrement_libéré: vrai
+    -- détention_personnes_physiques: vrai
+  }
+  assertion non r.taux_réduit_applicable
+  assertion r.impôt = 7 500 €
+
+#[test]
+déclaration champ d'application TestGrandGroupe2027:
+  résultat r contenu ImpôtSurLesSociétés
+
+champ d'application TestGrandGroupe2027:
+  # 50 millions d'euros de bénéfice : au-delà de 2^31 centimes.
+  définition r égal à résultat de ImpôtSurLesSociétés avec {
+    -- date_appréciation: |2027-12-31|
+    -- bénéfice_imposable: 50 000 000 €
+    -- chiffre_affaires: 400 000 000 €
+    -- durée_exercice: Jours contenu 365
+    -- capital_entièrement_libéré: vrai
+    -- détention_personnes_physiques: faux
+  }
+  assertion r.impôt = 12 500 000 €
+```

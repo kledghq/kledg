@@ -42,5 +42,5 @@ pnpm-debug.log*
 # local Docker Compose overrides (published port, docs/self-hosting.md)
 docker-compose.override.yml
 
-# Catala build directory (scripts/tax-rules/generate.sh)
-/lib/tax-rules/catala/_build/
+# Catala build directory (scripts/law/generate.sh)
+/lib/law/catala/_build/

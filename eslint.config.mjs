@@ -97,8 +97,8 @@ const eslintConfig = defineConfig([
   // Engineering conventions (docs/conventions.md): layer boundaries, logger,
   // dates, money, transactions. Known violators only warn, see the module.
   ...conventionConfigs(),
-  // lib/tax-rules/generated and runtime are written by scripts/tax-rules/generate.sh (Catala compiler); typecheck still covers them.
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "coverage/**", ".claude/**", "lib/tax-rules/generated/**", "lib/tax-rules/runtime/**"]),
+  // lib/law/generated and runtime are written by scripts/law/generate.sh (Catala compiler); typecheck still covers them.
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "coverage/**", ".claude/**", "lib/law/generated/**", "lib/law/runtime/**"]),
 ]);
 
 export default eslintConfig;

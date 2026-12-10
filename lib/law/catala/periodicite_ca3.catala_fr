@@ -1,0 +1,312 @@
+> Module Periodicite_ca3
+
+# Périodicité de la déclaration de TVA (CA3)
+
+Code général des impôts, article 287, en deux rédactions vérifiées le 11
+décembre 2026 dans la base LEGI de la DILA :
+
+- du 1er janvier 2025 au 31 décembre 2026 (LEGIARTI000048826856) : dépôt
+  mensuel au régime réel normal, trimestriel lorsque la taxe exigible
+  annuellement est inférieure à 4 000 € ;
+- à compter du 1er janvier 2027 (LEGIARTI000051190827, loi n° 2025-127 du 14
+  février 2025, article 38) : dépôt trimestriel sous deux seuils de chiffre
+  d'affaires, mensuel au-delà ou sur option. Elle s'applique aux opérations
+  dont la TVA est exigible à compter de cette date.
+
+La rédaction de 2026 ne vise ici que le régime réel normal (287, 2) : les
+redevables du régime simplifié déposent une déclaration annuelle (287, 3),
+hors de ce champ d'application. Avant le 1er janvier 2025, Kledg ne tient pas
+de règle.
+
+```catala-metadata
+déclaration énumération Texte:
+  -- AucunTexte
+  -- Cgi287_2026
+  -- Cgi287_2027
+
+déclaration énumération Périodicité:
+  -- Mensuelle
+  -- Trimestrielle
+
+déclaration champ d'application TexteApplicable:
+  entrée date_appréciation contenu date
+  résultat texte contenu Texte
+
+déclaration champ d'application PériodicitéCA3:
+  # Premier jour de la période déclarée (mois ou trimestre).
+  entrée date_appréciation contenu date
+  # Chiffre d'affaires majoré des acquisitions taxables, hors taxe (287, 3
+  # en 2027).
+  entrée chiffre_affaires_année_précédente contenu argent
+  # Le même, depuis le début de l'année jusqu'au mois considéré inclus.
+  entrée chiffre_affaires_année_en_cours contenu argent
+  # Taxe exigible annuellement (287, 2 en 2026).
+  entrée taxe_exigible_annuelle contenu argent
+  # Dépôt mensuel choisi alors que le dépôt trimestriel est permis : le
+  # redevable n'use pas de l'admission (2026) ou opte (287, 3 bis, 2027).
+  entrée option_mensuelle contenu booléen
+  interne texte contenu Texte
+  résultat seuil_taxe_annuelle contenu optionnel de argent
+  résultat seuil_année_précédente contenu optionnel de argent
+  résultat seuil_année_en_cours contenu optionnel de argent
+  résultat conditions_trimestrielles_remplies contenu booléen
+  # Vrai quand le seuil du 3, b est dépassé (2027) : déclaration mensuelle à
+  # compter du premier jour du mois du dépassement, la première récapitulant
+  # le trimestre en cours.
+  résultat dépassement_en_cours_d_année contenu booléen
+  résultat périodicité contenu Périodicité
+```
+
+## Texte applicable
+
+```catala
+champ d'application TexteApplicable:
+  étiquette avant_kledg
+  définition texte égal à AucunTexte
+
+  étiquette cgi_287_2026
+  exception avant_kledg
+  définition texte sous condition date_appréciation >= |2025-01-01|
+  conséquence égal à Cgi287_2026
+
+  exception cgi_287_2026
+  définition texte sous condition date_appréciation >= |2027-01-01|
+  conséquence égal à Cgi287_2027
+
+champ d'application PériodicitéCA3:
+  définition texte égal à
+    (résultat de TexteApplicable avec
+      { -- date_appréciation: date_appréciation }).texte
+
+  # Les deux rédactions : trimestriel lorsque les conditions sont remplies,
+  # sauf choix du dépôt mensuel.
+  définition périodicité égal à
+    si conditions_trimestrielles_remplies et non option_mensuelle
+    alors Trimestrielle
+    sinon Mensuelle
+```
+
+## Article 287, rédaction de 2026 | LEGIARTI000048826856
+
+Version en vigueur du 1er janvier 2025 au 1er janvier 2027.
+
+2. Les redevables soumis au régime réel normal d'imposition déposent
+mensuellement la déclaration visée au 1 indiquant, d'une part, le montant
+total des opérations réalisées, d'autre part, le détail des opérations
+taxables. La taxe exigible est acquittée tous les mois.
+
+Ces redevables peuvent, sur leur demande, être autorisés, dans des
+conditions qui sont fixées par arrêté du ministre de l'économie et des
+finances, à disposer d'un délai supplémentaire d'un mois.
+
+Lorsque la taxe exigible annuellement est inférieure à 4 000 €, ils sont
+admis à déposer leurs déclarations par trimestre civil.
+
+```catala
+champ d'application PériodicitéCA3:
+  étiquette cgi_287_2026_taxe
+  définition seuil_taxe_annuelle
+  sous condition texte sous forme Cgi287_2026
+  conséquence égal à Présent contenu 4 000 €
+
+  étiquette cgi_287_2026_seuil_précédente
+  définition seuil_année_précédente
+  sous condition texte sous forme Cgi287_2026
+  conséquence égal à Absent
+
+  étiquette cgi_287_2026_seuil_en_cours
+  définition seuil_année_en_cours
+  sous condition texte sous forme Cgi287_2026
+  conséquence égal à Absent
+
+  étiquette cgi_287_2026_conditions
+  définition conditions_trimestrielles_remplies
+  sous condition texte sous forme Cgi287_2026
+  conséquence égal à taxe_exigible_annuelle < 4 000 €
+
+  # Pas de seuil en cours d'année dans cette rédaction.
+  étiquette cgi_287_2026_dépassement
+  définition dépassement_en_cours_d_année
+  sous condition texte sous forme Cgi287_2026
+  conséquence égal à faux
+```
+
+## Article 287, rédaction de 2027 | LEGIARTI000051190827
+
+Version en vigueur à compter du 1er janvier 2027.
+
+2. La déclaration prévue au 1 comprend, d'une part, le montant total des
+opérations réalisées, d'autre part, le détail des opérations taxables. Elle
+est déposée chaque mois ou, lorsque les conditions prévues au 3 sont
+remplies, chaque trimestre civil.
+
+3. Les redevables déposent la déclaration prévue au 1 chaque trimestre civil
+lorsqu'ils n'ont pas réalisé un chiffre d'affaires majoré des acquisitions
+taxables supérieur à :
+
+a) 1 000 000 € pendant l'année civile précédente ;
+
+b) 1 100 000 € pendant l'année en cours.
+
+Le chiffre d'affaires majoré des acquisitions taxables qui sert de référence
+pour l'application des seuils prévus aux a et b est le chiffre d'affaires
+déterminé dans les conditions prévues à l'article 293 D, majoré du montant,
+hors taxe sur la valeur ajoutée, des opérations pour lesquelles le déclarant
+est redevable en application des 2 à 2 decies de l'article 283, du 2 de
+l'article 293 A, du 2 du II de l'article 277 A ou du 4° du 1 de l'article
+298.
+
+En cas de dépassement du seuil mentionné au b du présent 3 en cours d'année,
+les redevables déposent mensuellement leur déclaration à compter du premier
+jour du mois au cours duquel ce dépassement est intervenu. La première
+déclaration mensuelle déposée par le redevable récapitule les opérations
+qu'il a effectuées depuis le premier jour du trimestre civil en cours.
+
+Les seuils prévus aux a et b sont indexés sur l'inflation, avec une évolution
+tous les trois ans dans les conditions prévues au chapitre II du titre III du
+livre Ier du code des impositions sur les biens et services. Les valeurs
+révisées sont arrondies au millier d'euros.
+
+3 bis. Les redevables qui remplissent les conditions mentionnées au 3 pour
+déposer la déclaration mentionnée au 1 par trimestre peuvent opter pour un
+dépôt mensuel. L'option prend effet le premier jour du mois du trimestre
+civil suivant celui au cours duquel elle est exercée ou au premier jour d'un
+trimestre civil ultérieur précisé par le déclarant.
+
+L'option s'applique pour une période au moins égale à quatre trimestres
+civils. Au terme de cette période, la révocation prend effet le premier jour
+du trimestre civil suivant celui au cours duquel elle a été exprimée ou le
+premier jour d'un trimestre civil ultérieur précisé par le déclarant.
+
+```catala
+champ d'application PériodicitéCA3:
+  exception cgi_287_2026_taxe
+  définition seuil_taxe_annuelle
+  sous condition texte sous forme Cgi287_2027
+  conséquence égal à Absent
+
+  exception cgi_287_2026_seuil_précédente
+  définition seuil_année_précédente
+  sous condition texte sous forme Cgi287_2027
+  conséquence égal à Présent contenu 1 000 000 €
+
+  exception cgi_287_2026_seuil_en_cours
+  définition seuil_année_en_cours
+  sous condition texte sous forme Cgi287_2027
+  conséquence égal à Présent contenu 1 100 000 €
+
+  exception cgi_287_2026_dépassement
+  définition dépassement_en_cours_d_année
+  sous condition texte sous forme Cgi287_2027
+  conséquence égal à chiffre_affaires_année_en_cours > 1 100 000 €
+
+  exception cgi_287_2026_conditions
+  définition conditions_trimestrielles_remplies
+  sous condition texte sous forme Cgi287_2027
+  conséquence égal à
+    non (chiffre_affaires_année_précédente > 1 000 000 €)
+    et non dépassement_en_cours_d_année
+```
+
+## Tests
+
+```catala
+#[test]
+déclaration champ d'application TestAvant2025:
+  résultat texte contenu Texte
+
+champ d'application TestAvant2025:
+  définition texte égal à
+    (résultat de TexteApplicable avec
+      { -- date_appréciation: |2024-12-01| }).texte
+  assertion texte sous forme AucunTexte
+
+#[test]
+déclaration champ d'application TestPetiteTaxe2026:
+  résultat r contenu PériodicitéCA3
+
+champ d'application TestPetiteTaxe2026:
+  # 3 000 € de TVA par an en 2026 : trimestriel (287, 2, troisième alinéa).
+  définition r égal à résultat de PériodicitéCA3 avec {
+    -- date_appréciation: |2026-10-01|
+    -- chiffre_affaires_année_précédente: 2 000 000 €
+    -- chiffre_affaires_année_en_cours: 1 500 000 €
+    -- taxe_exigible_annuelle: 3 000 €
+    -- option_mensuelle: faux
+  }
+  assertion r.périodicité = Trimestrielle
+
+#[test]
+déclaration champ d'application TestGrosseTaxe2026:
+  résultat r contenu PériodicitéCA3
+
+champ d'application TestGrosseTaxe2026:
+  # 4 000 € de TVA par an en 2026 : pas « inférieure à 4 000 € », mensuel.
+  définition r égal à résultat de PériodicitéCA3 avec {
+    -- date_appréciation: |2026-12-01|
+    -- chiffre_affaires_année_précédente: 50 000 €
+    -- chiffre_affaires_année_en_cours: 50 000 €
+    -- taxe_exigible_annuelle: 4 000 €
+    -- option_mensuelle: faux
+  }
+  assertion r.périodicité = Mensuelle
+
+#[test]
+déclaration champ d'application TestMêmeEntreprise2027:
+  résultat r contenu PériodicitéCA3
+
+champ d'application TestMêmeEntreprise2027:
+  # La même entreprise au 1er janvier 2027 : sous 1 000 000 € de chiffre
+  # d'affaires, trimestriel quelle que soit la taxe.
+  définition r égal à résultat de PériodicitéCA3 avec {
+    -- date_appréciation: |2027-01-01|
+    -- chiffre_affaires_année_précédente: 50 000 €
+    -- chiffre_affaires_année_en_cours: 0 €
+    -- taxe_exigible_annuelle: 4 000 €
+    -- option_mensuelle: faux
+  }
+  assertion r.périodicité = Trimestrielle
+
+#[test]
+déclaration champ d'application TestOption2027:
+  résultat r contenu PériodicitéCA3
+
+champ d'application TestOption2027:
+  définition r égal à résultat de PériodicitéCA3 avec {
+    -- date_appréciation: |2027-04-01|
+    -- chiffre_affaires_année_précédente: 200 000 €
+    -- chiffre_affaires_année_en_cours: 50 000 €
+    -- taxe_exigible_annuelle: 0 €
+    -- option_mensuelle: vrai
+  }
+  assertion r.périodicité = Mensuelle
+
+#[test]
+déclaration champ d'application TestDépassementEnCours2027:
+  résultat r contenu PériodicitéCA3
+
+champ d'application TestDépassementEnCours2027:
+  définition r égal à résultat de PériodicitéCA3 avec {
+    -- date_appréciation: |2027-09-01|
+    -- chiffre_affaires_année_précédente: 900 000 €
+    -- chiffre_affaires_année_en_cours: 1 100 000,01 €
+    -- taxe_exigible_annuelle: 0 €
+    -- option_mensuelle: faux
+  }
+  assertion r.dépassement_en_cours_d_année et r.périodicité = Mensuelle
+
+#[test]
+déclaration champ d'application TestGrandeEntreprise2027:
+  résultat r contenu PériodicitéCA3
+
+champ d'application TestGrandeEntreprise2027:
+  # 25 millions d'euros : au-delà de 2^31 centimes.
+  définition r égal à résultat de PériodicitéCA3 avec {
+    -- date_appréciation: |2027-01-01|
+    -- chiffre_affaires_année_précédente: 25 000 000 €
+    -- chiffre_affaires_année_en_cours: 0 €
+    -- taxe_exigible_annuelle: 0 €
+    -- option_mensuelle: faux
+  }
+  assertion r.périodicité = Mensuelle
+```

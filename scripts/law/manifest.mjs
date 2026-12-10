@@ -1,6 +1,6 @@
-// Manifest of lib/tax-rules: SHA-256 of every Catala source and of every
+// Manifest of lib/law: SHA-256 of every Catala source and of every
 // generated or copied file, plus the compiler commit. `write` records it
-// (scripts/tax-rules/generate.sh); lib/tax-rules/__tests__ checks it, so a
+// (scripts/law/generate.sh); lib/law/__tests__ checks it, so a
 // source edited without regenerating, or a generated file edited by hand,
 // fails the test suite.
 import { createHash } from 'node:crypto'
@@ -8,7 +8,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const rules = join(dirname(fileURLToPath(import.meta.url)), '../../lib/tax-rules')
+const rules = join(dirname(fileURLToPath(import.meta.url)), '../../lib/law')
 const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex')
 const list = (dir, ext) =>
   readdirSync(join(rules, dir))
