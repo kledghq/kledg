@@ -213,10 +213,12 @@ describe.skipIf(!available)('Stripe payments booked with the tax Stripe computed
     expect(await linesOf(other.id)).toBeNull()
     expect((await prisma.bankTransaction.findUniqueOrThrow({ where: { id: other.id } })).stripeTax).toEqual({ kind: 'none', session: null })
 
-    // The refund comes off the OSS return of its own quarter
+    // The refund of a Q1 payment is a correction of Q1 in the Q2 return, dated by the payment's own line
     await svc.validateEntries(books.companyId, [(await linesOf(de.id))!.entry.id, (await linesOf(full.id))!.entry.id])
     expect(await oss.loadOssReturn(books.companyId, { quarter: '2026-T2' })).toMatchObject({
-      rows: [{ country: 'DE', rateBp: 1900, nature: 'SERVICES', baseCents: -10_000, vatCents: -1_900 }],
+      rows: [],
+      corrections: [{ country: 'DE', period: '2026-T1', baseCents: -10_000, vatCents: -1_900 }],
+      countries: [{ country: 'DE', vatCents: 0, correctionVatCents: -1_900, balanceVatCents: -1_900 }],
       ledgerVatCents: -1_900,
     })
   })
@@ -276,8 +278,12 @@ describe.skipIf(!available)('Stripe payments booked with the tax Stripe computed
       payments: 1,
       ledgerVatCents: 1_900,
     })
+    // The refund of a Q1 payment is a correction of Q1 in the Q2 return, never negative Q2 sales
     expect(await oss.loadOssReturn(books.companyId, { quarter: '2026-T2' })).toMatchObject({
-      rows: [{ country: 'DE', rateBp: 1900, baseCents: -10_000, vatCents: -1_900 }],
+      rows: [],
+      corrections: [{ country: 'DE', period: '2026-T1', baseCents: -10_000, vatCents: -1_900 }],
+      amountDueCents: 0,
+      refundedCents: 1_900,
       ledgerVatCents: -1_900,
     })
   })

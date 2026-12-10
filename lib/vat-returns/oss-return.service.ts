@@ -5,7 +5,10 @@
  * member state's tax (stripe-tax-payments.service.ts: goods when their sale
  * is on 701 to 703 or 707, else services), what still waits (a draft entry,
  * an invoice not posted) and the movements of 44579 in the quarter, to
- * check the books say the same.
+ * check the books say the same. A credit note or a refund of a supply of an
+ * earlier quarter is a correction of that quarter (oss-return.ts): the
+ * supply is the credited invoice (Invoice.creditedInvoiceId), or the Stripe
+ * payment refunded (its own line or the payout line holding it).
  */
 
 import { z } from 'zod'
@@ -15,7 +18,7 @@ import type { StoredBankTax } from '@/lib/invoices/stripe-tax-mapping'
 import { calendarDayOf, isoDateToUtc, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { ValidationError } from '@/lib/accounting/errors'
-import { ossQuarterDue, ossQuarterOf, ossRowsOf, type OssCountryTotal, type OssInvoice, type OssQuarter, type OssRow } from './oss-return'
+import { ossQuarterDue, ossQuarterOf, ossRowsOf, type OssCorrection, type OssCountryTotal, type OssInvoice, type OssQuarter, type OssRow } from './oss-return'
 
 export const OssReturnQuerySchema = z.object({
   quarter: z.string().regex(/^\d{4}-T[1-4]$/, 'Trimestre invalide : aaaa-Tn').optional(),
@@ -23,17 +26,25 @@ export const OssReturnQuerySchema = z.object({
 export type OssReturnQuery = z.infer<typeof OssReturnQuerySchema>
 
 export interface OssReturn extends OssQuarter {
+  /** Supplies of the quarter, never negative. */
   rows: OssRow[]
+  /** Corrections of earlier quarters' returns, made in this one. */
+  corrections: OssCorrection[]
   countries: OssCountryTotal[]
   totalBaseCents: number
   totalVatCents: number
+  totalCorrectionVatCents: number
+  /** To pay: the positive balances of the member states (a negative one is refunded by that state, never set off). */
+  amountDueCents: number
+  /** To be refunded by member states whose balance is negative. */
+  refundedCents: number
   /** Invoices of the quarter counted (validated entries). */
   invoices: number
   /** Stripe payments without invoice counted (validated entries). */
   payments: number
   /** Invoices of the quarter with another member state's VAT not counted yet: not posted, or their entry still a draft. */
   waiting: Array<{ id: string; number: string | null; issueDate: string; country: string; reason: 'not_posted' | 'draft' }>
-  /** Net credit of 44579 in the quarter's validated entries: equals totalVatCents when every OSS sale comes from an invoice. */
+  /** Net credit of 44579 in the quarter's validated entries: equals totalVatCents + totalCorrectionVatCents when every OSS sale is counted. */
   ledgerVatCents: number
   /** The company has ever had a sale with another member state's VAT: the page shows the OSS card only then. */
   hasOssSales: boolean
@@ -56,6 +67,7 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
         issueDate: true,
         typeCode: true,
         vatCountry: true,
+        creditedInvoice: { select: { issueDate: true } },
         entry: { select: { status: true } },
         lines: { select: { vatRateBp: true, totalExclTax: true, nature: true } },
         vatBreakdown: { select: { vatRateBp: true, baseAmount: true, vatAmount: true } },
@@ -111,11 +123,20 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
       number: invoice.number,
       issueDate,
       typeCode: invoice.typeCode,
+      correctedIssueDate: invoice.creditedInvoice ? (calendarDayOf(invoice.creditedInvoice.issueDate) as string) : null,
       vatCountry: country,
       lines: invoice.lines.map((l) => ({ vatRateBp: l.vatRateBp, baseCents: cents(l.totalExclTax), nature: l.nature })),
       breakdown: invoice.vatBreakdown.map((b) => ({ vatRateBp: b.vatRateBp, baseCents: cents(b.baseAmount), vatCents: cents(b.vatAmount) })),
     })
   }
+  const chargeDays = await chargeDaysOf(
+    companyId,
+    payments.flatMap((entry) => {
+      const stored = entry.sourceBankTransaction?.stripeTax as StoredBankTax | null
+      const taxes = stored?.kind === 'payout' ? Object.values(stored.items) : stored ? [stored] : []
+      return taxes.flatMap((tax) => (tax.kind === 'ok' && tax.refundOf ? [tax.refundOf] : []))
+    }),
+  )
   let paymentsCounted = 0
   for (const entry of payments) {
     const stored = entry.sourceBankTransaction?.stripeTax as StoredBankTax | null
@@ -137,6 +158,7 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
         issueDate,
         // A refund of such a payment comes off, as a credit note does
         typeCode: tax.refundOf ? '381' : '380',
+        correctedIssueDate: tax.refundOf ? (chargeDays.get(tax.refundOf) ?? null) : null,
         vatCountry: tax.country,
         lines: tax.rates.map((r) => ({ vatRateBp: r.rateBp, baseCents: r.baseCents, nature })),
         breakdown: tax.rates.map((r) => ({ vatRateBp: r.rateBp, baseCents: r.baseCents, vatCents: r.vatCents })),
@@ -144,17 +166,44 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
       paymentsCounted += 1
     }
   }
-  const { rows, countries } = ossRowsOf(counted)
+  const { rows, corrections, countries } = ossRowsOf(counted, quarter.start)
   return {
     ...quarter,
     rows,
+    corrections,
     countries,
     totalBaseCents: countries.reduce((t, c) => t + c.baseCents, 0),
     totalVatCents: countries.reduce((t, c) => t + c.vatCents, 0),
+    totalCorrectionVatCents: countries.reduce((t, c) => t + c.correctionVatCents, 0),
+    amountDueCents: countries.reduce((t, c) => t + Math.max(c.balanceVatCents, 0), 0),
+    refundedCents: countries.reduce((t, c) => t + Math.max(-c.balanceVatCents, 0), 0),
     invoices: counted.length - paymentsCounted,
     payments: paymentsCounted,
     waiting,
     ledgerVatCents: cents(ledger._sum.credit) - cents(ledger._sum.debit),
     hasOssSales,
   }
+}
+
+/**
+ * The day of each Stripe payment refunded (ch_...): its own line
+ * (granularity per payment), else the payout line that holds its tax.
+ */
+async function chargeDaysOf(companyId: string, chargeIds: readonly string[]): Promise<Map<string, string>> {
+  const days = new Map<string, string>()
+  const ids = [...new Set(chargeIds)]
+  if (ids.length === 0) return days
+  const own = await prisma.bankTransaction.findMany({
+    where: { bankAccount: { bankConnection: { companyId } }, reference: { in: ids }, side: 'credit' },
+    select: { reference: true, date: true },
+  })
+  for (const line of own) if (line.reference) days.set(line.reference, calendarDayOf(line.date) as string)
+  for (const id of ids.filter((id) => !days.has(id))) {
+    const payout = await prisma.bankTransaction.findFirst({
+      where: { bankAccount: { bankConnection: { companyId } }, side: 'credit', stripeTax: { path: ['items', id, 'kind'], string_starts_with: '' } },
+      select: { date: true },
+    })
+    if (payout) days.set(id, calendarDayOf(payout.date) as string)
+  }
+  return days
 }

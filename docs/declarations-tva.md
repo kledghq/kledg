@@ -268,13 +268,28 @@ art. 369a à 369k), pas sur la CA3 ni la CA12 (#190).
 - **Déclaration OSS du trimestre** (`lib/vat-returns/oss-return.ts`,
   `oss-return.service.ts`) : les factures de vente de l'État dont
   l'écriture est validée, datées dans le trimestre, par État membre, taux,
-  biens ou services (art. 369g) : base et TVA ; un avoir vient en moins
-  dans le trimestre de l'avoir. La TVA d'un taux se partage entre lignes de
+  biens ou services (art. 369g) : base et TVA. Les ventes du trimestre ne
+  sont jamais négatives : un avoir (ou un remboursement) d'une vente du
+  même trimestre vient en moins ; celui d'une vente d'un trimestre
+  précédent est une **correction** de ce trimestre, déclarée dans la
+  déclaration du trimestre de l'avoir, par État et trimestre corrigé, en
+  montant de TVA (art. 369g, 4 ; règlement d'exécution 282/2011 art. 61 ;
+  Commission, *Guide to the VAT One Stop Shop*, juillet 2026, questions 11
+  à 13 : « a correction to the One Stop Shop VAT return for the period in
+  which the supply was declared », la partie des ventes « cannot be
+  negative » ; impots.gouv.fr : dans les 3 ans suivant la date limite de
+  dépôt). Le trimestre corrigé est celui de la facture créditée
+  (`creditedInvoiceId`) ou du paiement Stripe remboursé (sa ligne, ou la
+  ligne de virement qui le contient) ; un avoir dont la vente est inconnue
+  est une correction d'un trimestre à préciser. Le solde d'un État (ventes
+  plus corrections) peut être négatif : cet État le rembourse, il ne se
+  déduit jamais de ce qui est dû aux autres (à payer : la somme des soldes
+  positifs). La TVA d'un taux se partage entre lignes de
   biens et de services au prorata de leurs bases. Échéance : le dernier jour
   du mois qui suit le trimestre (art. 369f et 369i). Sont aussi donnés les
   factures du trimestre pas encore comptées (non comptabilisées ou en
-  brouillon) et le crédit net de 44579 sur le trimestre, à comparer au
-  total : un écart vient d'une écriture passée à la main sur ce compte.
+  brouillon) et le crédit net de 44579 sur le trimestre, à comparer aux
+  ventes plus les corrections : un écart vient d'une écriture passée à la main sur ce compte.
 - **Paiements Stripe sans facture** (Checkout, Payment Links) passés avec
   la taxe d'un autre État membre ([factures et tiers](factures-et-tiers.md#paiements-sans-facture-stripe-tax)) :
   leur écriture validée compte aussi, avec les taux lus chez Stripe (biens
@@ -414,7 +429,8 @@ Outils MCP ([mcp.md](mcp.md)) : `get_vat_return` et `get_oss_return` (lecture) e
   excédent et base des acomptes suivants, arrondis, écritures de
   liquidation, ventes déclarées au guichet unique (E3, E2, 3A, 03).
 - `lib/vat-returns/__tests__/oss-return.test.ts` : trimestres et échéances
-  OSS, lignes par État, taux et nature, avoirs.
+  OSS, lignes par État, taux et nature, avoirs du trimestre, corrections
+  des trimestres précédents et soldes par État.
 - `lib/invoices/__tests__/stripe-import.db.test.ts` (PostgreSQL) : facture
   Stripe taxée en Autriche importée, passée au 44579, déclaration OSS par la
   route.

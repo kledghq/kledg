@@ -365,6 +365,12 @@ function shiftQuarter(key: string, by: number): string {
  * another member state, by state, rate and goods or services. Shown only
  * when the company has such sales.
  */
+/** "2026-T1" as "1er trimestre 2026". */
+function quarterLabel(period: string): string {
+  const [year, quarter] = period.split('-T')
+  return `${quarter === '1' ? '1er' : `${quarter}e`} trimestre ${year}`
+}
+
 function OssReturnCard({ companyId }: { companyId: string }) {
   const [quarter, setQuarter] = React.useState<string | null>(null)
   const base = `/api/companies/${encodeURIComponent(companyId)}/vat-returns/oss`
@@ -433,6 +439,46 @@ function OssReturnCard({ companyId }: { companyId: string }) {
             </TableBody>
           </Table>
         )}
+        {data.corrections.length > 0 ? (
+          <div className="space-y-2">
+            <h3 className="text-sm font-medium">Corrections des trimestres précédents</h3>
+            <p className="text-muted-foreground text-sm">
+              Avoirs et remboursements de ventes déclarées sur un trimestre précédent. Ils ne se retranchent pas des ventes de ce trimestre&nbsp;: saisissez-les dans la partie «&nbsp;Corrections&nbsp;» de cette déclaration, pour le trimestre d’origine (dans les 3 ans suivant sa date limite).
+            </p>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>État membre</TableHead>
+                  <TableHead>Trimestre corrigé</TableHead>
+                  <TableHead className="text-right">Base</TableHead>
+                  <TableHead className="text-right">TVA</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.corrections.map((c) => (
+                  <TableRow key={`${c.country}-${c.period ?? 'inconnu'}`}>
+                    <TableCell>{countryName(c.country)}</TableCell>
+                    <TableCell>{c.period ? quarterLabel(c.period) : 'À préciser (vente d’origine inconnue)'}</TableCell>
+                    <TableCell className="text-right">
+                      <Amount value={euros(c.baseCents)} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Amount value={euros(c.vatCents)} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <p className="text-sm">
+              À payer&nbsp;: <Amount value={euros(data.amountDueCents)} />
+              {data.refundedCents > 0 ? (
+                <>
+                  . Les États dont le solde est négatif vous remboursent <Amount value={euros(data.refundedCents)} />, qui ne se déduisent pas de la TVA due aux autres.
+                </>
+              ) : null}
+            </p>
+          </div>
+        ) : null}
         {data.waiting.length > 0 ? (
           <Alert>
             <Info aria-hidden />
@@ -442,12 +488,12 @@ function OssReturnCard({ companyId }: { companyId: string }) {
             </AlertDescription>
           </Alert>
         ) : null}
-        {data.ledgerVatCents !== data.totalVatCents ? (
+        {data.ledgerVatCents !== data.totalVatCents + data.totalCorrectionVatCents ? (
           <Alert>
             <Info aria-hidden />
             <AlertTitle>Le compte 44579 ne correspond pas aux factures</AlertTitle>
             <AlertDescription>
-              Mouvements du trimestre au compte 44579&nbsp;: <Amount value={euros(data.ledgerVatCents)} />, factures&nbsp;: <Amount value={euros(data.totalVatCents)} />. Vérifiez les écritures saisies à la main sur ce compte.
+              Mouvements du trimestre au compte 44579&nbsp;: <Amount value={euros(data.ledgerVatCents)} />, factures et paiements&nbsp;: <Amount value={euros(data.totalVatCents + data.totalCorrectionVatCents)} />. Vérifiez les écritures saisies à la main sur ce compte.
             </AlertDescription>
           </Alert>
         ) : null}
