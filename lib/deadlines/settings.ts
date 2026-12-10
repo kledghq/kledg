@@ -86,6 +86,14 @@ const DeadlineSettingsSchema = z.object({
   vatSimplifiedAcomptes: z.boolean(),
   /** IS acomptes are due (not when the IS of the reference year is 3 000 € or less). */
   isAcomptes: z.boolean(),
+  /**
+   * The company owes the CFE: false for one that carries on no professional
+   * activity in the sense of CGI art. 1447, I (renting bare residential
+   * premises, or bare premises with receipts under 100 000 € a year): no
+   * CFE deadline then. Optional in the body (default true, the cautious
+   * choice) so clients written before it keep working.
+   */
+  cfe: z.boolean().default(true),
   /** CFE acompte of 15 June (when the previous year's CFE reached 3 000 €). */
   cfeAcompte: z.boolean(),
   /** The company paid fees of more than 2 400 € to one beneficiary in the year (DAS2, CGI art. 240; BOI-BIC-DECLA-30-70-20 § 140: raised from 1 200 € for the payments of 2024 onwards, BOFiP ACTU-2024-00154). */
@@ -124,6 +132,7 @@ export const DEFAULT_DEADLINE_SETTINGS: DeadlineSettings = {
   vatCa3Frequency: 'auto',
   vatSimplifiedAcomptes: true,
   isAcomptes: true,
+  cfe: true,
   cfeAcompte: false,
   das2: false,
   cvae: false,

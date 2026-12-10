@@ -33,7 +33,7 @@ import { defaultVatFilingDay, type DeadlineSettings } from './settings'
 import type { Deadline } from './types'
 import { SIMPLIFIED_VAT_LAST_YEAR } from '@/lib/vat-returns/regime'
 import { bpfDeadlineOf } from '@/lib/training-report/deadline'
-import { annualDeclarationDate, releveDates } from '@/lib/payroll-tax/rules'
+import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll-tax/rules'
 
 export interface RegimePeriod {
   regimeType: string
@@ -163,7 +163,7 @@ export interface DeadlineInput {
    * Taxe sur les salaires of each calendar year as last saved
    * (lib/payroll-tax): liability and frequency of the relevés 2501.
    */
-  payrollTax?: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual' }>
+  payrollTax?: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual'; dueCents?: number; known?: boolean }>
   /** First and last day of the range, both included (yyyy-mm-dd). */
   from: string
   to: string
@@ -396,6 +396,19 @@ export function corporateTaxRegimeValueAt(company: DeadlineCompany, day: string)
 export function corporateTaxRegimeAt(company: DeadlineCompany, day: string): CorporateTaxRegime | null {
   const regime = corporateTaxRegimeValueAt(company, day)
   return regime === 'normal' || regime === 'simplified' ? regime : null
+}
+
+/**
+ * The company becomes subject to IS on `startDate` (first day of an
+ * exercice): the regime recorded for the day before is the impôt sur le
+ * revenu or the micro regime. A company "nouvellement soumise, de plein
+ * droit ou sur option, à l'impôt sur les sociétés" pays no acompte during
+ * that first exercice (CGI art. 1668, 1, first paragraph). A day without a
+ * recorded regime proves nothing (null is also "not set").
+ */
+export function newlySubjectToCorporateTax(company: DeadlineCompany, startDate: string): boolean {
+  const before = corporateTaxRegimeValueAt(company, addIsoDays(startDate, -1))
+  return before === 'income_tax' || before === 'micro'
 }
 
 /** Whether the calendar lacks the VAT regime: no company field and no history row. */
@@ -637,7 +650,8 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
     const closingYear = yearOf(fy.endDate)
     const december = monthOf(fy.endDate) === 12 && dayOf(fy.endDate) === 31
 
-    if (settings.isAcomptes && !fy.first) {
+    // No acompte in the first exercice of a new company, nor in the first one at IS after the impôt sur le revenu (CGI art. 1668, 1).
+    if (settings.isAcomptes && !fy.first && !newlySubjectToCorporateTax(company, fy.startDate)) {
       // The earliest exercice in Kledg: its acomptes rest on an IS Kledg never computed, the user decides.
       const note = index === 0 ? ACOMPTE_REFERENCE_NOT_FOLLOWED_NOTE : undefined
       isAcompteDates(fy).forEach((date, i) => {
@@ -758,6 +772,8 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         condition: "Chiffre d'affaires supérieur à 500 000 € hors taxes.",
       })
     }
+    // No CFE deadline for a company that says it owes none (CGI art. 1447, I: bare premises rented out).
+    if (!settings.cfe) continue
     // Initial declaration the year an establishment is created (CGI art. 1477, II).
     if (foundationYear !== null && y === foundationYear) {
       out.push({ key: `${y}`, ruleId: 'cfe-1447c', legalDate: isoOf(y, 12, 31), label: `Déclaration initiale de CFE de l'année de création ${y}` })
@@ -901,11 +917,12 @@ function trainingDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candi
   })
 }
 
-/** Relevés 2501 and declaration 2502 of the years whose taxe sur les salaires is due (lib/payroll-tax/rules.ts). */
+/** Relevés 2501 and declaration 2502 of the years whose taxe sur les salaires is due and not nil (lib/payroll-tax/rules.ts). */
 function payrollTaxDeadlines(input: DeadlineInput): Candidate[] {
   const out: Candidate[] = []
   for (const [yearText, tax] of Object.entries(input.payrollTax ?? {})) {
-    if (!tax.liable) continue
+    // Nothing to file when the computed tax is nil (CGI ann. III art. 369, 5).
+    if (nothingToFile({ liable: tax.liable, dueCents: tax.dueCents ?? 0, known: tax.known ?? false })) continue
     const year = Number(yearText)
     for (const r of releveDates(year, tax.frequency)) {
       const quarter = r.period.includes('T')

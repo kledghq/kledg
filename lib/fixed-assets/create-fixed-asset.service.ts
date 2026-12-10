@@ -21,6 +21,7 @@ import { logger } from '@/lib/logger'
 import { ValidationError } from '@/lib/accounting/errors'
 import { centsToDecimal, fromCents, type AmountInput } from '@/lib/utils/money'
 import { amountCents, dateOf, decimalNumber } from './inputs'
+import { decliningDurationRefusal, planDurationYears } from './depreciation-plan'
 import { assertAllOwned } from '@/lib/api/resources'
 import { validateFixedAssetBeforeCreation, type PCGWarning } from '@/lib/pcg/services/fixed-assets'
 
@@ -104,6 +105,10 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
   if (depreciable && !startDate) throw new ValidationError("La date de début d'amortissement est obligatoire.")
   if (depreciable && !rate && !duration) {
     throw new ValidationError("Indiquez un taux ou une durée d'amortissement.")
+  }
+  if (method === 'declining') {
+    const refusal = decliningDurationRefusal(planDurationYears(duration, rate))
+    if (refusal) throw new ValidationError(refusal)
   }
 
   const depreciationAccountId = depreciable ? input.depreciationAccountId : input.depreciationAccountId || assetAccountId

@@ -43,6 +43,7 @@ const RSI_ABOLISHED = {
 }
 const CGI_1668 = { label: 'CGI, art. 1668', url: `${LEGIFRANCE}LEGIARTI000033836779` }
 const BOI_IS_ACOMPTES = { label: 'BOI-IS-DECLA-20-10 (acomptes et solde)', url: `${BOFIP}3558-PGP.html` }
+const CGI_235_TER_C = { label: 'CGI, art. 235 ter C (taxe sur les actifs non professionnels)', url: `${LEGIFRANCE}LEGIARTI000053542687` }
 const CGI_223 = { label: 'CGI, art. 223', url: `${LEGIFRANCE}LEGIARTI000034387974` }
 const CALENDAR_MAY = { label: 'impots.gouv.fr : calendrier fiscal de mai 2026', url: 'https://www.impots.gouv.fr/professionnel/calendrier-fiscal/2026-05' }
 const CALENDAR_JUNE = { label: 'impots.gouv.fr : calendrier fiscal de juin 2026', url: 'https://www.impots.gouv.fr/professionnel/calendrier-fiscal/2026-06' }
@@ -51,6 +52,8 @@ const BOI_DAS2 = {
   url: `${BOFIP}8661-PGP.html/identifiant=BOI-BIC-DECLA-30-70-20-20250212`,
 }
 const CGI_240 = { label: 'CGI, art. 240', url: `${LEGIFRANCE}LEGIARTI000030751913` }
+const CGI_1736 = { label: 'CGI, art. 1736, I, 1 (amende de 50 % des sommes non déclarées)', url: `${LEGIFRANCE}LEGIARTI000054373979` }
+const CGI_1738 = { label: 'CGI, art. 1738, 2 (amende de 15 € par bénéficiaire, dépôt non électronique)', url: `${LEGIFRANCE}LEGIARTI000037312444` }
 const DAS2_SPECS = {
   label: 'DGFiP : cahier des charges salaires et honoraires, revenus 2026',
   url: 'https://www.impots.gouv.fr/sites/default/files/media/1_metier/3_partenaire/tiers_declarants/cdc_td_bilateral/cdc_salaires-et-honoraires_revenus-2026.pdf',
@@ -125,7 +128,7 @@ export const RULES = {
     category: 'is',
     form: '2571',
     summary:
-      "L'impôt sur les sociétés se paie par quatre acomptes, au plus tard les 15 mars, 15 juin, 15 septembre et 15 décembre. L'ordre suit la date de clôture (tableau du BOFiP) : par exemple 15 mars, 15 juin, 15 septembre puis 15 décembre pour une clôture entre le 20 novembre et le 19 février, 15 juin, 15 septembre, 15 décembre puis 15 mars pour une clôture entre le 20 février et le 19 mai. Un exercice plus court compte autant d'acomptes que d'échéances trimestrielles qu'il contient. Pas d'acompte quand l'impôt de référence ne dépasse pas 3 000 €, ni pendant le premier exercice d'une société nouvelle.",
+      "L'impôt sur les sociétés se paie par quatre acomptes, au plus tard les 15 mars, 15 juin, 15 septembre et 15 décembre. L'ordre suit la date de clôture (tableau du BOFiP) : par exemple 15 mars, 15 juin, 15 septembre puis 15 décembre pour une clôture entre le 20 novembre et le 19 février, 15 juin, 15 septembre, 15 décembre puis 15 mars pour une clôture entre le 20 février et le 19 mai. Un exercice plus court compte autant d'acomptes que d'échéances trimestrielles qu'il contient. Pas d'acompte quand l'impôt de référence ne dépasse pas 3 000 €, ni pendant le premier exercice d'une société nouvelle ou nouvellement soumise à l'impôt sur les sociétés, de plein droit ou sur option (après l'impôt sur le revenu).",
     sources: [CGI_1668, BOI_IS_ACOMPTES],
   },
   'is-solde': {
@@ -133,8 +136,8 @@ export const RULES = {
     category: 'is',
     form: '2572',
     summary:
-      "Le solde de l'impôt sur les sociétés est payé au plus tard le 15 du quatrième mois qui suit la clôture, et le 15 mai de l'année suivante pour un exercice clos le 31 décembre. Avec le relevé de solde, la société régularise les acomptes versés.",
-    sources: [CGI_1668, BOI_IS_ACOMPTES],
+      "Le solde de l'impôt sur les sociétés est payé au plus tard le 15 du quatrième mois qui suit la clôture, et le 15 mai de l'année suivante pour un exercice clos le 31 décembre. Avec le relevé de solde, la société régularise les acomptes versés. Pour les exercices clos à compter du 31 décembre 2026, la taxe de 20\u00a0% sur les actifs non professionnels des sociétés patrimoniales (CGI art. 235 ter C) se paie au plus tard à la même date\u00a0; la feuille de calcul de l'impôt sur les sociétés signale les sociétés qui peuvent la devoir.",
+    sources: [CGI_1668, BOI_IS_ACOMPTES, CGI_235_TER_C],
   },
   liasse: {
     id: 'liasse',
@@ -149,8 +152,8 @@ export const RULES = {
     category: 'liasse',
     form: 'DAS2',
     summary:
-      "La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire au-delà de 2 400 € dans l'année civile (CGI art. 240 et 241) se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de 15 € par bénéficiaire omis (CGI art. 1738). Une société à l'IS la dépose avec sa déclaration de résultat : le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, dans les trois mois de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. L'administration accorde 15 jours de plus pour le dépôt en ligne.",
-    sources: [CGI_240, BOI_DAS2, DAS2_SPECS],
+      "La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire au-delà de 2 400 € dans l'année civile (CGI art. 240 et 241) se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de 15 € par bénéficiaire en cas de dépôt sur papier (CGI art. 1738, 2). Les sommes non déclarées entraînent une amende de 50 % de leur montant (CGI art. 1736, I, 1), sauf première infraction réparée avant la fin de l'année du dépôt. Une société à l'IS la dépose avec sa déclaration de résultat : le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, dans les trois mois de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. L'administration accorde 15 jours de plus pour le dépôt en ligne.",
+    sources: [CGI_240, CGI_1736, CGI_1738, BOI_DAS2, DAS2_SPECS],
   },
   cvae: {
     id: 'cvae',

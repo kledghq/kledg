@@ -58,7 +58,10 @@ const byId = (list: Deadline[], id: string) => list.find((d) => d.id === id)
 describe('CFE acompte (CGI art. 1679 quinquies)', () => {
   it('asks 50 % of last year’s CFE when it reached 3 000 €, nothing below', () => {
     expect(cfeAcompteOf(e(3_000))).toBe(e(1_500))
-    expect(cfeAcompteOf(e(4_321.15))).toBe(216_058) // 2 160,575 € rounded half up to the cent
+    // Rounded to the nearest euro, 0,50 counting for 1 (CGI art. 1679 quinquies, third paragraph)
+    expect(cfeAcompteOf(e(4_321.15))).toBe(e(2_161)) // 2 160,575 €
+    expect(cfeAcompteOf(e(3_001))).toBe(e(1_501)) // 1 500,50 €
+    expect(cfeAcompteOf(e(3_000.98))).toBe(e(1_500)) // 1 500,49 €
     expect(cfeAcompteOf(e(2_999.99))).toBe(0)
   })
 

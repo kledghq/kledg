@@ -120,8 +120,8 @@ export function buildForm2058B(input: Form2058BInput): LiasseForm {
     ],
     checks: [],
     warnings: [
-      ...(dotations > 0 ? ['Les dotations non déductibles (YN) se réintègrent ligne WI du 2058-A-SD : ajoutez-les sur la page Impôt sur les sociétés si elles n\'y sont pas.'] : []),
-      ...(reprises > 0 ? ['Les reprises de provisions non déductibles (YO), déjà taxées, se déduisent ligne WU du 2058-A-SD : ajoutez-les sur la page Impôt sur les sociétés.'] : []),
+      ...(dotations > 0 ? ['Les dotations non déductibles (YN) se réintègrent ligne WI du 2058-A-SD : la page Impôt sur les sociétés réintègre celles des provisions marquées non déductibles ; ajoutez-y à la main les charges à payer non déductibles.'] : []),
+      ...(reprises > 0 ? ['Les reprises de provisions non déductibles (YO), déjà taxées, se déduisent ligne WU du 2058-A-SD : la page Impôt sur les sociétés déduit celles des provisions marquées non déductibles.'] : []),
     ],
     required: { value: true, reason: null },
   }

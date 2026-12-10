@@ -16,6 +16,7 @@ describe('deadline settings', () => {
       vatCa3Frequency: 'auto',
       vatSimplifiedAcomptes: true,
       isAcomptes: true,
+      cfe: true,
       cfeAcompte: false,
       das2: false,
       cvae: false,

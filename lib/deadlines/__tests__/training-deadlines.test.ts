@@ -40,6 +40,14 @@ describe('taxe sur les salaires', () => {
     expect(quarterly[3].extendedDate).toBe('2027-01-31')
   })
 
+  it('lists nothing for a year whose computed tax is nil (CGI ann. III art. 369, 5)', () => {
+    // Franchise of 1 200 € or abattement of the associations: no relevé, no 2502
+    expect(of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', dueCents: 0, known: true } } }, 'salaires')).toEqual([])
+    // Not computed yet (no bases entered): the 2502 stays listed
+    expect(of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', dueCents: 0, known: false } } }, 'salaires').map((d) => d.id)).toEqual(['ts-2502:2026'])
+    expect(of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', dueCents: 150_000, known: true } } }, 'salaires').map((d) => d.id)).toEqual(['ts-2502:2026'])
+  })
+
   it('lists eleven monthly relevés, none for December', () => {
     const monthly = of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'monthly' } } }, 'salaires')
     expect(monthly.filter((d) => d.ruleId === 'ts-releve')).toHaveLength(11)

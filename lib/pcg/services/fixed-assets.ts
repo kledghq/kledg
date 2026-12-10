@@ -9,6 +9,7 @@ import { logger } from '@/lib/logger'
 import { validateAcquisitionCost } from '../assets/initial-valuation'
 import { validateDepreciationPlan, calculateLinearDepreciation } from '../assets/depreciation'
 import { ValidationError } from '@/lib/accounting/errors'
+import { decliningCoefficientWarning, planDurationYears } from '@/lib/fixed-assets/depreciation-plan'
 
 export interface PCGWarning {
   code: string
@@ -114,14 +115,10 @@ export async function createFixedAssetWithPCGValidation(
     })
   }
 
-  // Avertissement si méthode dégressive sans coefficient
-  if (data.depreciationMethod === 'declining' && !data.decliningCoefficient) {
-    warnings.push({
-      code: 'PCG-214-1',
-      message: 'Méthode d\'amortissement dégressive sélectionnée mais coefficient dégressif non renseigné. Vérifier la conformité (Art. 214-1).',
-      severity: 'warning',
-      article: '214-1',
-    })
+  // Declining method: without a coefficient the plan applies the legal one of the duration; another one is flagged (CGI art. 39 A, 1)
+  if (data.depreciationMethod === 'declining') {
+    const message = decliningCoefficientWarning(planDurationYears(data.depreciationDuration, data.depreciationRate), data.decliningCoefficient)
+    if (message) warnings.push({ code: 'CGI-39-A', message, severity: 'warning', article: 'CGI 39 A' })
   }
 
   // Avertissement si date de début d'amortissement avant date d'acquisition

@@ -71,20 +71,26 @@ describe('PCG checks of a new fixed asset', () => {
     expect(result.data.warnings).toBe(result.warnings)
   })
 
-  it('warns about a depreciable amount above the cost, a missing declining coefficient and a start before acquisition', async () => {
+  it('warns about a depreciable amount above the cost, a declining coefficient other than the legal one and a start before acquisition', async () => {
     const result = await validateFixedAssetBeforeCreation(
       asset({
         amortizableAmount: 3500,
         depreciationMethod: 'declining',
+        decliningCoefficient: 1.75,
         depreciationStartDate: new Date('2025-02-01T00:00:00Z'),
       }),
     )
     expect(result.valid).toBe(true)
-    expect(result.warnings.map((w) => w.message)).toEqual([
-      "Le montant amortissable (3500) est supérieur à la valeur d'acquisition (3000). Vérifier la cohérence (Art. 213-1).",
-      "Méthode d'amortissement dégressive sélectionnée mais coefficient dégressif non renseigné. Vérifier la conformité (Art. 214-1).",
-      "La date de début d'amortissement est antérieure à la date d'acquisition. Vérifier la cohérence (Art. 214-1).",
-    ])
+    const messages = result.warnings.map((w) => w.message)
+    expect(messages[0]).toBe("Le montant amortissable (3500) est supérieur à la valeur d'acquisition (3000). Vérifier la cohérence (Art. 213-1).")
+    // 3 years: legal coefficient 1,25 (CGI art. 39 A, 1)
+    expect(messages[1]).toMatch(/coefficient dégressif légal d'un bien amorti sur 3 ans est de 1,25/)
+    expect(messages[2]).toBe("La date de début d'amortissement est antérieure à la date d'acquisition. Vérifier la cohérence (Art. 214-1).")
+  })
+
+  it('does not warn on a declining plan without coefficient: the legal one applies', async () => {
+    const result = await validateFixedAssetBeforeCreation(asset({ depreciationMethod: 'declining' }))
+    expect(result.warnings).toEqual([])
   })
 
   it('warns about a useful life above 100 years', async () => {

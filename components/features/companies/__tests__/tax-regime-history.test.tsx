@@ -179,7 +179,7 @@ describe('TaxRegimeHistory', () => {
     await user.click(within(isCard).getByRole('button', { name: /Ajouter un régime/ }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).queryByRole('checkbox', { name: 'Exonération de TVA' })).toBeNull()
-    await choose(within(dialog).getAllByRole('combobox')[1]!, 'Micro-société')
+    await choose(within(dialog).getAllByRole('combobox')[1]!, 'Micro-entreprise (EI, EURL d’un associé personne physique)')
     await user.click(within(dialog).getByRole('button', { name: /Sélectionner la date de début/ }))
     await user.click(await screen.findByRole('button', { name: /(^|\s)1 octobre 2026/i }))
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }))

@@ -213,9 +213,10 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
   it('takes the tax result of the impôt sur les sociétés worksheet on the 2065-SD', () => {
     const cover = form('2065')
     const result = cellsOf(cover).filter((x) => x.section.id === 'result').map((x) => [x.cell.label, x.cell.value])
-    // 200 000 - 30 000 - 50 000 - 750 = 119 250 €, all at the normal rate until the reduced rate is confirmed
+    // 200 000 - 30 000 - 50 000 - 750 = 119 250 € of accounting result, plus the 750 € provision for a fine marked not
+    // deductible, added back on line 322 (CGI art. 39, 1, 5° and 39, 2): 120 000 €, at the normal rate until the reduced rate is confirmed
     const total = result.filter(([, v]) => v && (v as { kind: string }).kind === 'amount').reduce((s, [, v]) => s + (v as { cents: number }).cents, 0)
-    expect(total).toBe(11_925_000)
+    expect(total).toBe(12_000_000)
     expect(cellsOf(cover).find((x) => x.cell.label === 'SIRET')?.cell.value).toEqual({ kind: 'text', value: '11111111100011' })
   })
 

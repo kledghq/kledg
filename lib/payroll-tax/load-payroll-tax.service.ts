@@ -13,6 +13,7 @@
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
+import { formatCentsFr } from '@/lib/utils/money'
 import { deductionModeOn, taxationOf } from '@/lib/vat-deduction/coefficient'
 import { parsePayrollTaxData, type PayrollTaxComputed, type PayrollTaxData } from './schemas'
 import {
@@ -21,7 +22,10 @@ import {
   computePayrollTax,
   frequencyOf,
   isLiable,
+  nothingToFile,
   payrollTaxReference,
+  receiptsOf,
+  withinFranchiseCeilings,
   releveDates,
   PAYROLL_TAX_YEARS,
   type PayrollTaxComputation,
@@ -44,7 +48,14 @@ export interface PayrollTaxView {
   covered: boolean
   data: PayrollTaxData
   /** Revenue of the year before, as the rapport reads it. */
-  reference: { year: number; nonDeductibleCents: number; totalCents: number; toClassifyCents: number }
+  reference: {
+    year: number
+    nonDeductibleCents: number
+    totalCents: number
+    toClassifyCents: number
+    /** Receipts of the year before compared with the franchise ceilings (CGI art. 231, 1); null when Kledg holds no exercice of that year. */
+    receipts: { totalCents: number; servicesCents: number } | null
+  }
   ratio: { source: 'books' | 'entered' | 'none'; exactBasisPoints: number | null; truncatedPercent: number | null; appliedPercent: number }
   liability: Liability
   computation: PayrollTaxComputation | null
@@ -85,15 +96,24 @@ interface YearCore {
 
 /** Liability, rapport and tax of a year from its data and the revenue of the year before. */
 async function coreOf(companyId: string, year: number, data: PayrollTaxData): Promise<YearCore> {
-  const [{ revenue }, { mode }] = await Promise.all([taxationOf(companyId, `${year - 1}-01-01`, `${year - 1}-12-31`), deductionModeOn(companyId, `${year - 1}-12-31`)])
+  const [{ revenue }, { mode }, booksOfYearBefore] = await Promise.all([
+    taxationOf(companyId, `${year - 1}-01-01`, `${year - 1}-12-31`),
+    deductionModeOn(companyId, `${year - 1}-12-31`),
+    prisma.fiscalYear.count({ where: { companyId, startDate: { lte: utc(`${year - 1}-12-31`) }, endDate: { gte: utc(`${year - 1}-01-01`) } } }),
+  ])
   const nonDeductible = revenue.exemptCents + revenue.toClassifyCents
   const total = revenue.denominatorCents
-  const reference = { year: year - 1, nonDeductibleCents: nonDeductible, totalCents: total, toClassifyCents: revenue.toClassifyCents }
+  // The receipts of the year before are read only when Kledg holds its books: no exercice then (a company
+  // created this year, or books kept elsewhere) proves nothing about its turnover.
+  const receipts = booksOfYearBefore > 0 ? receiptsOf(revenue.accounts) : null
+  const reference = { year: year - 1, nonDeductibleCents: nonDeductible, totalCents: total, toClassifyCents: revenue.toClassifyCents, receipts }
   const fromBooks = appliedRatio(nonDeductible, total)
   let ratio: PayrollTaxView['ratio']
   let liability: Liability
-  if (mode === 'franchise') {
-    // Art. 231, 1, second alinéa: turnover within the franchise limits of art. 293 B, not liable.
+  if ((receipts && withinFranchiseCeilings(receipts)) || mode === 'franchise') {
+    // Art. 231, 1, second alinéa: the turnover of the year before within the VAT franchise ceilings (art. 293 B,
+    // CIBS L233-9 from 2027), whether or not the company applies the franchise: not liable. A company that
+    // records the franchise regime is within them too.
     ratio = { source: 'none', exactBasisPoints: null, truncatedPercent: null, appliedPercent: 0 }
     liability = 'franchise'
   } else if (data.ratioPercent !== null) {
@@ -116,7 +136,7 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData): Pr
 
 /** What the deadline calendar reads, written with the year's data (schemas.ts). */
 export function computedOf(core: YearCore, frequency: PayrollTaxFrequency): PayrollTaxComputed {
-  return { liable: core.liability === 'liable', frequency, dueCents: core.computation?.dueCents ?? 0 }
+  return { liable: core.liability === 'liable', frequency, dueCents: core.computation?.dueCents ?? 0, known: core.computation !== null }
 }
 
 export async function buildPayrollTax(
@@ -148,7 +168,8 @@ export async function buildPayrollTax(
   const frequency = frequencyOf(previous.taxCents ?? 0)
   const liable = core.liability === 'liable'
   const declaration = annualDeclarationDate(year)
-  const schedule = liable
+  // Nothing to file when the tax computed is nil (franchise, décote, abattement; CGI ann. III art. 369, 5).
+  const schedule = !nothingToFile({ liable, dueCents: core.computation?.dueCents ?? 0, known: core.computation !== null })
     ? [
         ...releveDates(year, frequency).map((r) => ({
           key: r.key,
@@ -169,6 +190,14 @@ export async function buildPayrollTax(
   }
   if (core.ratio.source === 'books') {
     hints.push('Les recettes hors du champ de la TVA (indemnités, dividendes...) entrent au dénominateur du rapport et ne sont pas lues dans les comptes : saisissez le rapport si vous en avez.')
+  }
+  if (core.liability === 'franchise' && core.reference.receipts && withinFranchiseCeilings(core.reference.receipts)) {
+    hints.push(
+      `Recettes ${year - 1} de ${formatCentsFr(core.reference.receipts.totalCents)}, dont ${formatCentsFr(core.reference.receipts.servicesCents)} hors ventes de biens\u00a0: sous les seuils de la franchise en base de TVA (85 000 € et 37 500 €), les rémunérations ${year} sont exonérées de taxe sur les salaires (CGI, art. 231, 1), que la société applique ou non la franchise.`,
+    )
+  }
+  if (liable && core.computation && core.computation.dueCents === 0) {
+    hints.push('La taxe calculée est nulle (franchise, décote ou abattement)\u00a0: aucun relevé ni déclaration annuelle à déposer (CGI, annexe III, art. 369, 5).')
   }
   if (core.liability === 'unknown') hints.push(`Aucune recette en ${year - 1} : pour une première année, saisissez le rapport estimé de l’année.`)
   if (data.employees.length > 0 && booksSalariesCents > 0 && data.employees.reduce((s, e) => s + e.baseCents, 0) < booksSalariesCents) {
