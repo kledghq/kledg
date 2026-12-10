@@ -385,7 +385,7 @@ describe('filing checklist (L232-22, L232-23)', () => {
   it('says when filing the signed accounts is worth approval (EURL, SASU)', () => {
     expect(buildApprovalPack(contextFor('EURL'), complete()).publication.notes.join(' ')).toMatch(/seul gérant, le dépôt au greffe .* vaut approbation/)
     // L232-23 I: no filing of the management report, except listed companies and those under L232-6-3 or L233-28-4
-    expect(buildApprovalPack(contextFor('SARL'), complete()).publication.notes.join(' ')).toContain('soumise à la publication d'informations en matière de durabilité (C. com. art. L. 232-6-3 ou L. 233-28-4)')
+    expect(buildApprovalPack(contextFor('SARL'), complete()).publication.notes.join(' ')).toContain("soumise à la publication d'informations en matière de durabilité (C. com. art. L. 232-6-3 ou L. 233-28-4)")
     expect(buildApprovalPack(contextFor('SASU'), complete()).publication.notes.join(' ')).toMatch(/personne physique, est le président, le dépôt au greffe .* vaut approbation/)
   })
 })
