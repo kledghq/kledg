@@ -257,7 +257,9 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       ])
       expect((await svc.validateEntries(a.companyId, [created.entryId])).errors).toEqual([])
       const { loadVatReturn } = await import('@/lib/vat-returns/load-vat-return.service')
-      const march = await loadVatReturn(a.companyId, { period: '2027-03' }, NOW)
+      // From 2027 the CA3 is quarterly by default under 1 000 000 € of turnover (CGI art. 287, 3, LEGIARTI000051190827):
+      // the regularisation booked on 31 March is read on the return of the first quarter
+      const march = await loadVatReturn(a.companyId, { period: '2027-T1' }, NOW)
       const l21 = march.computation?.lines.find((l) => l.code === '21')
       const l20 = march.computation?.lines.find((l) => l.code === '20')
       expect(l21?.amountCents).toBe(2_000)

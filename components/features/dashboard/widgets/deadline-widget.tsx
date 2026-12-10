@@ -56,6 +56,13 @@ export function EcheancesList({ widget, size }: WidgetProps) {
         <ListSkeleton rows={size === 'S' ? 3 : 5} />
       ) : state.status === 'error' ? (
         <WidgetError message={state.message} onRetry={retry} />
+      ) : data?.franchiseAlert && data.deadlines.length === 0 ? (
+        <>
+          <p className="text-destructive text-sm" role="alert">
+            {data.franchiseAlert}
+          </p>
+          <FooterLink href={`/${companyId}/echeances`} />
+        </>
       ) : !data || data.deadlines.length === 0 ? (
         <>
           <EmptyState
@@ -82,6 +89,11 @@ export function EcheancesList({ widget, size }: WidgetProps) {
         </>
       ) : (
         <>
+          {data.franchiseAlert ? (
+            <p className="text-destructive text-sm" role="alert">
+              {data.franchiseAlert}
+            </p>
+          ) : null}
           <ul className="@container/deadlines divide-y" aria-label="Prochaines échéances">
             {rows.map((d) => (
               <DeadlineRow key={d.id} deadline={d} today={data.today} />

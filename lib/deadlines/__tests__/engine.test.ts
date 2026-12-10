@@ -2,6 +2,10 @@
  * Deadline engine (lib/deadlines/engine.ts). Each rule is checked against its
  * source, verified on 4 October 2026:
  * - TVA: CGI art. 287 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048826856),
+ *   from 2027-01-01 CGI art. 287, 2 to 3 bis and NOTA (LEGIARTI000051190827, loi
+ *   n° 2025-127, art. 38; read on 2026-12-10 in the LEGI database at 2027-01-02),
+ *   CIBS art. A161-28 (LEGIARTI000051359502: simplified return of an exercice
+ *   not closed on 31 December due three months after the closing),
  *   CGI ann. IV art. 39 and BOI-TVA-DECLA-20-20-10-10 §200 and §220 (CA3 day
  *   grid, postponement to the next working day,
  *   https://bofip.impots.gouv.fr/bofip/1001-PGP.html/identifiant=BOI-TVA-DECLA-20-20-10-10-20230118),
@@ -29,7 +33,10 @@ import {
   filingDeadlineOf,
   addMonthsEom,
   computeDeadlines,
+  exerciceEndOf,
   isAcompteDates,
+  simplifiedVatEnd,
+  vatFilingAt,
   missingVatRegime,
   secondBusinessDayAfterMayFirst,
   type DeadlineCompany,
@@ -206,6 +213,113 @@ describe('TVA, réel simplifié (CA12 and acomptes)', () => {
     expect(ofRule(deadlines, 'tva-ca3').map((d) => d.id)[0]).toBe('tva-ca3:2026-06')
     expect(byId(deadlines, 'tva-ca12:2025')).toBeDefined()
     expect(ofRule(deadlines, 'tva-acompte')).toEqual([])
+  })
+})
+
+describe('TVA from 2027: quarterly CA3 for every redevable (CGI art. 287, 2, 3 and 3 bis, LEGIARTI000051190827)', () => {
+  const years2027 = [...CALENDAR_YEARS, fy('2027-01-01', '2027-12-31')]
+  const in2027 = (company: DeadlineCompany, settings: Partial<DeadlineSettings> = {}) =>
+    run({ company, settings, from: '2027-01-01', to: '2027-12-31', fiscalYears: years2027 })
+
+  it('files quarterly by default at the réel normal when the 2026 turnover is under 1 000 000 €, without the 4 000 € condition', () => {
+    const ca3 = ofRule(in2027({ ...SAS, turnoverCentsByYear: { 2026: 50_000_000 } }), 'tva-ca3')
+    // December 2026 is still monthly (2026 text), then the quarters of 2027
+    expect(ca3.map((d) => d.id)).toEqual(['tva-ca3:2026-12', 'tva-ca3:2027-T1', 'tva-ca3:2027-T2', 'tva-ca3:2027-T3'])
+    expect(ca3[1].condition).toBeUndefined()
+    expect(ca3[1].note).toBeUndefined()
+    // The former quarterly option is the rule now
+    expect(ofRule(in2027(SAS, { vatCa3Frequency: 'quarterly' }), 'tva-ca3').map((d) => d.id)).toEqual(ca3.map((d) => d.id).map((id) => (id === 'tva-ca3:2026-12' ? 'tva-ca3:2026-T4' : id)))
+  })
+
+  it('keeps monthly returns on the option of 287, 3 bis', () => {
+    expect(ofRule(in2027(SAS, { vatCa3Frequency: 'monthly' }), 'tva-ca3')).toHaveLength(12)
+  })
+
+  it('files monthly above 1 000 000 € the year before, whatever the setting, and warns above 1 100 000 € in the year', () => {
+    const big = ofRule(in2027({ ...SAS, turnoverCentsByYear: { 2026: 120_000_000 } }, { vatCa3Frequency: 'quarterly' }), 'tva-ca3')
+    expect(big.filter((d) => d.id.startsWith('tva-ca3:2027-'))).toHaveLength(11)
+    expect(byId(big, 'tva-ca3:2027-01')?.note).toMatch(/2026 supérieur à 1 000 000 €/)
+    const crossing = in2027({ ...SAS, turnoverCentsByYear: { 2026: 90_000_000, 2027: 110_000_001 } })
+    expect(byId(crossing, 'tva-ca3:2027-T1')?.note).toMatch(/mensuelle d'office/)
+  })
+
+  it('keeps the 2026 rule for 2026 periods: monthly by default, quarterly on option with the 4 000 € condition', () => {
+    expect(ofRule(run(), 'tva-ca3')).toHaveLength(12)
+    expect(byId(run({ settings: { vatCa3Frequency: 'quarterly' } }), 'tva-ca3:2026-T2')?.condition).toMatch(/4\u00a0000/)
+    expect(vatFilingAt(SAS, DEFAULT_DEADLINE_SETTINGS, '2026-12-01')).toMatchObject({ form: 'CA3', quarterly: false, rule2027: false })
+    expect(vatFilingAt(SAS, DEFAULT_DEADLINE_SETTINGS, '2027-01-01')).toMatchObject({ form: 'CA3', quarterly: true, rule2027: true })
+  })
+})
+
+describe('TVA, réel simplifié with an exercice not closed on 31 December (CGI art. 287, 3 and NOTA; CIBS art. A161-28)', () => {
+  const june = { ...SAS, vatRegime: 'simplified' }
+  const years = [fy('2024-07-01', '2025-06-30'), fy('2025-07-01', '2026-06-30')]
+
+  it('finds the exercice of a day, extrapolated by twelve months outside the known ones', () => {
+    const company = { exercices: years }
+    expect(exerciceEndOf(company, '2026-01-15')).toBe('2026-06-30')
+    expect(exerciceEndOf(company, '2026-12-31')).toBe('2027-06-30')
+    expect(exerciceEndOf(company, '2024-03-01')).toBe('2024-06-30')
+    expect(exerciceEndOf({ exercices: [] }, '2026-03-01')).toBe('2026-12-31')
+    expect(simplifiedVatEnd(company)).toBe('2027-06-30')
+    expect(simplifiedVatEnd({ exercices: CALENDAR_YEARS })).toBe('2026-12-31')
+  })
+
+  it('files the annual return of each exercice three months after its closing, the last one for the exercice that includes 31 December 2026, then CA3 from July 2027', () => {
+    const deadlines = run({ company: june, fiscalYears: years, from: '2026-01-01', to: '2027-12-31' })
+    const annual = ofRule(deadlines, 'tva-ca12')
+    expect(annual.map((d) => [d.id, d.legalDate])).toEqual([
+      ['tva-ca12:exercice-2026-06-30', '2026-09-30'],
+      ['tva-ca12:exercice-2027-06-30', '2027-09-30'],
+    ])
+    expect(annual[0].label).toBe("Déclaration annuelle de TVA de l'exercice clos le 30/06/2026")
+    expect(annual[1].note).toMatch(/exercice qui comprend le 31 décembre 2026/)
+    expect(annual[1].note).toMatch(/ne prépare pas/)
+    // No calendar-year CA12, no CA3 before the end of the exercice
+    expect(byId(deadlines, 'tva-ca12:2026')).toBeUndefined()
+    expect(ofRule(deadlines, 'tva-ca3').map((d) => d.id)).toEqual(['tva-ca3:2027-T3'])
+    expect(byId(deadlines, 'tva-ca3:2027-T3')?.note).toMatch(/supprimé/)
+    // Acomptes of July and December while the regime lasts, none after it
+    expect(ofRule(deadlines, 'tva-acompte').map((d) => d.id)).toEqual(['tva-acompte:2026-07', 'tva-acompte:2026-12'])
+    expect(byId(deadlines, 'tva-acompte:2026-07')?.note).toMatch(/242 septies A/)
+  })
+
+  it('keeps the calendar-year CA12 for a closing on 31 December', () => {
+    const deadlines = run({ company: june, from: '2026-01-01', to: '2027-12-31', fiscalYears: [...CALENDAR_YEARS, fy('2027-01-01', '2027-12-31')] })
+    expect(ofRule(deadlines, 'tva-ca12').map((d) => d.id)).toEqual(['tva-ca12:2025', 'tva-ca12:2026'])
+    expect(ofRule(deadlines, 'tva-ca3')[0].id).toBe('tva-ca3:2027-T1')
+  })
+})
+
+describe('TVA, réel simplifié in 2026: the monthly CA3 cases of CGI art. 287, 3 bis and 3 ter (2026 text, LEGIARTI000048826856)', () => {
+  const simplified = { ...SAS, vatRegime: 'simplified' }
+
+  it('warns on the CA12 when the VAT due the year before exceeds 15 000 € (3 bis; BOI-TVA-DECLA-20-20-30-10 § 250)', () => {
+    const over = byId(run({ company: { ...simplified, vatDueCentsByYear: { 2025: 1_500_001 } }, to: '2027-06-30' }), 'tva-ca12:2026')
+    expect(over?.note).toMatch(/TVA due en 2025 dépasse 15.000.€/)
+    expect(over?.note).toMatch(/3 bis/)
+    expect(byId(run({ company: { ...simplified, vatDueCentsByYear: { 2025: 1_500_000 } }, to: '2027-06-30' }), 'tva-ca12:2026')?.note).not.toMatch(/15/)
+  })
+
+  it('warns on the CA12 from the first intra-Community acquisition of goods or import of the year (3 ter; § 425)', () => {
+    const note = byId(run({ company: { ...simplified, goodsAcquisitionFirstDayByYear: { 2026: '2026-03-12' } }, to: '2027-06-30' }), 'tva-ca12:2026')?.note
+    expect(note).toMatch(/12.03.2026/)
+    expect(note).toMatch(/3 ter/)
+  })
+})
+
+describe('TVA of exempt companies with taxable operations (CGI art. 261: exemptions are per operation)', () => {
+  const exempt = { ...SAS, isVatExempt: true }
+
+  it('files no return without taxable operations, the regime returns with VAT collected in the year or the year before, or when partly exempt', () => {
+    expect(run({ company: exempt }).filter((d) => d.category === 'tva')).toEqual([])
+    expect(ofRule(run({ company: { ...exempt, collectedVatCentsByYear: { 2026: 2_000 } } }), 'tva-ca3').map((d) => d.id)[0]).toBe('tva-ca3:2026-01')
+    expect(ofRule(run({ company: { ...exempt, collectedVatCentsByYear: { 2025: 2_000 } } }), 'tva-ca3')).toHaveLength(12)
+    expect(ofRule(run({ company: { ...exempt, partialVatDeduction: true } }), 'tva-ca3')).toHaveLength(12)
+  })
+
+  it('never files under the franchise, even with VAT in the books', () => {
+    expect(run({ company: { ...SAS, vatRegime: 'franchise', collectedVatCentsByYear: { 2026: 2_000 } } }).filter((d) => d.category === 'tva')).toEqual([])
   })
 })
 
