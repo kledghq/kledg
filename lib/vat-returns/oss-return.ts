@@ -10,10 +10,19 @@
  *   payment due by the last day of the month after it (art. 369f and 369i).
  * - What it lists: per member state of consumption, per rate, goods
  *   (distance sales) and services apart, the taxable amount and the VAT,
- *   as the return asks them (art. 369g). Credit notes come off their
- *   quarter (a correction of an earlier quarter goes in the return of the
- *   quarter it is made, art. 369g, 4: Kledg lists it in the quarter of the
- *   credit note, to report as such).
+ *   as the return asks them (art. 369g). The supplies of the quarter are
+ *   never negative: a credit note (or a refund) of a supply of the same
+ *   quarter comes off it, one of a supply of an earlier quarter is a
+ *   correction of that quarter's return, made in the return of the quarter
+ *   of the credit note, per member state and period corrected, VAT amount
+ *   (art. 369g, 4; Implementing Regulation 282/2011 art. 61; Commission
+ *   Guide to the VAT One Stop Shop, July 2026, part 3 "Corrections" and
+ *   question 12: "a correction to the One Stop Shop VAT return for the
+ *   period in which the supply was declared"; impots.gouv.fr: within 3 years
+ *   of the due date). A credit note whose supply Kledg does not know is a
+ *   correction of a period to name by hand. The balance of a member state
+ *   (supplies plus corrections) may be negative: that state refunds it, it
+ *   never comes off what is due to the others.
  * - Source: the sales invoices with another member state's VAT (vatCountry,
  *   lib/invoices/oss.ts) whose entry is validated, by issue date. The VAT
  *   of a rate split between goods and services lines in proportion to their
@@ -29,6 +38,8 @@ export interface OssInvoice {
   issueDate: string
   /** 381: a credit note, its amounts come off. */
   typeCode: string
+  /** A credit note: the issue date of the supply it corrects, null when unknown. */
+  correctedIssueDate?: string | null
   vatCountry: string
   lines: Array<{ vatRateBp: number; baseCents: number; nature: 'GOODS' | 'SERVICES' }>
   breakdown: Array<{ vatRateBp: number; baseCents: number; vatCents: number }>
@@ -44,6 +55,20 @@ export interface OssRow {
 
 export interface OssCountryTotal {
   country: string
+  /** Supplies of the quarter. */
+  baseCents: number
+  vatCents: number
+  /** Corrections of earlier quarters (negative for credit notes). */
+  correctionVatCents: number
+  /** vatCents + correctionVatCents: to pay when positive, refunded by that state when negative. */
+  balanceVatCents: number
+}
+
+/** A correction of the return of an earlier quarter, made in this one. */
+export interface OssCorrection {
+  country: string
+  /** The quarter corrected ("2026-T1"), null when the supply is unknown: to name by hand. */
+  period: string | null
   baseCents: number
   vatCents: number
 }
@@ -89,8 +114,18 @@ export function ossQuarterDue(today: string): string {
   return current === 1 ? `${year - 1}-T4` : `${year}-T${current - 1}`
 }
 
-/** Rows (member state, rate, goods or services) and totals per member state of the invoices of a quarter. */
-export function ossRowsOf(invoices: readonly OssInvoice[]): { rows: OssRow[]; countries: OssCountryTotal[] } {
+/** The quarter key ("2026-T1") of an ISO day. */
+export function ossQuarterKeyOf(day: string): string {
+  return `${day.slice(0, 4)}-T${Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1}`
+}
+
+/**
+ * Rows (member state, rate, goods or services), corrections of earlier
+ * quarters and totals per member state of the documents of a quarter
+ * starting on `quarterStart` (see the header). Without it, every credit
+ * note comes off the rows.
+ */
+export function ossRowsOf(invoices: readonly OssInvoice[], quarterStart?: string): { rows: OssRow[]; corrections: OssCorrection[]; countries: OssCountryTotal[] } {
   const rows = new Map<string, OssRow>()
   const add = (country: string, rateBp: number, nature: OssRow['nature'], baseCents: number, vatCents: number) => {
     const key = `${country}|${rateBp}|${nature}`
@@ -99,8 +134,24 @@ export function ossRowsOf(invoices: readonly OssInvoice[]): { rows: OssRow[]; co
     row.vatCents += vatCents
     rows.set(key, row)
   }
+  const corrections = new Map<string, OssCorrection>()
+  const correct = (country: string, period: string | null, baseCents: number, vatCents: number) => {
+    const key = `${country}|${period ?? ''}`
+    const row = corrections.get(key) ?? { country, period, baseCents: 0, vatCents: 0 }
+    row.baseCents -= baseCents
+    row.vatCents -= vatCents
+    corrections.set(key, row)
+  }
   for (const invoice of invoices) {
     const sign = invoice.typeCode === '381' ? -1 : 1
+    if (sign < 0 && quarterStart !== undefined) {
+      const corrected = invoice.correctedIssueDate ?? null
+      if (corrected === null || corrected < quarterStart) {
+        const period = corrected === null ? null : ossQuarterKeyOf(corrected)
+        for (const rate of invoice.breakdown) correct(invoice.vatCountry, period, rate.baseCents, rate.vatCents)
+        continue
+      }
+    }
     for (const rate of invoice.breakdown) {
       const lines = invoice.lines.filter((l) => l.vatRateBp === rate.vatRateBp)
       const goods = lines.filter((l) => l.nature === 'GOODS').reduce((t, l) => t + l.baseCents, 0)
@@ -113,12 +164,19 @@ export function ossRowsOf(invoices: readonly OssInvoice[]): { rows: OssRow[]; co
     }
   }
   const sorted = [...rows.values()].sort((a, b) => a.country.localeCompare(b.country) || b.rateBp - a.rateBp || a.nature.localeCompare(b.nature))
+  const sortedCorrections = [...corrections.values()].sort((a, b) => a.country.localeCompare(b.country) || (a.period ?? '').localeCompare(b.period ?? ''))
   const byCountry = new Map<string, OssCountryTotal>()
+  const totalOf = (country: string) => {
+    const total = byCountry.get(country) ?? { country, baseCents: 0, vatCents: 0, correctionVatCents: 0, balanceVatCents: 0 }
+    byCountry.set(country, total)
+    return total
+  }
   for (const row of sorted) {
-    const total = byCountry.get(row.country) ?? { country: row.country, baseCents: 0, vatCents: 0 }
+    const total = totalOf(row.country)
     total.baseCents += row.baseCents
     total.vatCents += row.vatCents
-    byCountry.set(row.country, total)
   }
-  return { rows: sorted, countries: [...byCountry.values()] }
+  for (const correction of sortedCorrections) totalOf(correction.country).correctionVatCents += correction.vatCents
+  for (const total of byCountry.values()) total.balanceVatCents = total.vatCents + total.correctionVatCents
+  return { rows: sorted, corrections: sortedCorrections, countries: [...byCountry.values()].sort((a, b) => a.country.localeCompare(b.country)) }
 }

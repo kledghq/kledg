@@ -492,6 +492,32 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
     expect((await prisma.entryLine.findFirstOrThrow({ where: { accountingEntryId: entryId, account: { code: { startsWith: '411' } } } })).letteringCode).toBeNull()
   })
 
+  it('makes a credit note of an earlier quarter\'s OSS sale a correction of that quarter', async () => {
+    const APRIL_8 = Date.UTC(2026, 3, 8, 9) / 1000
+    const austrian = stripeInvoice('in_at', 'DUR-0003', { customer: 'cus_at', customer_address: { line1: 'Ring 1', postal_code: '1010', city: 'Wien', country: 'AT' } })
+    ;(austrian.lines.data[0].taxes[0].tax_rate_details as { tax_rate: string }).tax_rate = 'txr_at20'
+    invoices = [austrian]
+    const note = stripeCreditNote('cn_at', 'DUR-0003-CN-01', 'in_at', { created: APRIL_8, effective_at: APRIL_8 })
+    ;(note.lines.data[0].taxes[0].tax_rate_details as { tax_rate: string }).tax_rate = 'txr_at20'
+    creditNotes = [note]
+    await importer.importStripeInvoices(books.companyId)
+    const docs = await prisma.invoice.findMany({ where: { companyId: books.companyId, externalId: { in: ['in_at', 'cn_at'] } }, orderBy: { issueDate: 'asc' } })
+    expect(docs.map((d) => d.vatCountry)).toEqual(['AT', 'AT'])
+    const entries: string[] = []
+    for (const doc of docs) entries.push((await posting.postInvoice(books.companyId, doc.id)).entryId)
+    await svc.validateEntries(books.companyId, entries)
+
+    const { loadOssReturn } = await import('@/lib/vat-returns/oss-return.service')
+    expect(await loadOssReturn(books.companyId, { quarter: '2026-T1' })).toMatchObject({ rows: [{ country: 'AT', baseCents: 10_000, vatCents: 2_000 }], corrections: [] })
+    expect(await loadOssReturn(books.companyId, { quarter: '2026-T2' })).toMatchObject({
+      rows: [],
+      corrections: [{ country: 'AT', period: '2026-T1', baseCents: -5_000, vatCents: -1_000 }],
+      amountDueCents: 0,
+      refundedCents: 1_000,
+      ledgerVatCents: -1_000,
+    })
+  })
+
   it('imports the invoices all the same when the key cannot read credit notes', async () => {
     creditNotesForbidden = true
     const result = await importer.importStripeInvoices(books.companyId)

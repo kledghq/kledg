@@ -2,11 +2,13 @@
  * The OSS return of a quarter (lib/vat-returns/oss-return.ts, #190):
  * calendar quarters due by the last day of the following month (Directive
  * 2006/112/CE art. 369f and 369i), amounts per member state of consumption,
- * rate, goods or services (art. 369g), credit notes negative.
+ * rate, goods or services (art. 369g); a credit note of an earlier quarter's
+ * supply is a correction of that quarter, never negative supplies
+ * (Commission Guide to the VAT One Stop Shop, July 2026, question 12 and 13).
  */
 
 import { describe, expect, it } from 'vitest'
-import { ossQuarterDue, ossQuarterOf, ossRowsOf, type OssInvoice } from '../oss-return'
+import { ossQuarterDue, ossQuarterKeyOf, ossQuarterOf, ossRowsOf, type OssInvoice } from '../oss-return'
 
 const invoice = (over: Partial<OssInvoice>): OssInvoice => ({
   id: 'i1',
@@ -57,8 +59,8 @@ describe('rows of the OSS return', () => {
       { country: 'DE', rateBp: 700, nature: 'GOODS', baseCents: 2_000, vatCents: 140 },
     ])
     expect(countries).toEqual([
-      { country: 'AT', baseCents: 1_000, vatCents: 200 },
-      { country: 'DE', baseCents: 17_000, vatCents: 2_990 },
+      { country: 'AT', baseCents: 1_000, vatCents: 200, correctionVatCents: 0, balanceVatCents: 200 },
+      { country: 'DE', baseCents: 17_000, vatCents: 2_990, correctionVatCents: 0, balanceVatCents: 2_990 },
     ])
   })
 
@@ -66,6 +68,41 @@ describe('rows of the OSS return', () => {
     const lines = [{ vatRateBp: 1900, baseCents: 10_000, nature: 'SERVICES' as const }]
     const breakdown = [{ vatRateBp: 1900, baseCents: 10_000, vatCents: 1_900 }]
     const { countries } = ossRowsOf([invoice({ lines, breakdown }), invoice({ id: 'i2', typeCode: '381', lines: [{ ...lines[0], baseCents: 4_000 }], breakdown: [{ vatRateBp: 1900, baseCents: 4_000, vatCents: 760 }] })])
-    expect(countries).toEqual([{ country: 'DE', baseCents: 6_000, vatCents: 1_140 }])
+    expect(countries).toEqual([{ country: 'DE', baseCents: 6_000, vatCents: 1_140, correctionVatCents: 0, balanceVatCents: 1_140 }])
+  })
+
+  const lines = [{ vatRateBp: 1900, baseCents: 10_000, nature: 'SERVICES' as const }]
+  const breakdown = [{ vatRateBp: 1900, baseCents: 10_000, vatCents: 1_900 }]
+  const note = (over: Partial<OssInvoice>) =>
+    invoice({ id: 'n1', typeCode: '381', lines: [{ ...lines[0], baseCents: 4_000 }], breakdown: [{ vatRateBp: 1900, baseCents: 4_000, vatCents: 760 }], ...over })
+
+  it('takes off the quarter a credit note of a supply of the same quarter', () => {
+    const { rows, corrections } = ossRowsOf([invoice({ lines, breakdown }), note({ correctedIssueDate: '2026-07-15' })], '2026-07-01')
+    expect(rows).toEqual([{ country: 'DE', rateBp: 1900, nature: 'SERVICES', baseCents: 6_000, vatCents: 1_140 }])
+    expect(corrections).toEqual([])
+  })
+
+  it('makes a credit note of an earlier quarter a correction of that quarter, never negative supplies', () => {
+    const { rows, corrections, countries } = ossRowsOf(
+      [invoice({ lines, breakdown }), note({ correctedIssueDate: '2026-05-20' }), note({ id: 'n2', correctedIssueDate: '2026-04-02' }), note({ id: 'n3', vatCountry: 'AT', correctedIssueDate: null })],
+      '2026-07-01',
+    )
+    expect(rows).toEqual([{ country: 'DE', rateBp: 1900, nature: 'SERVICES', baseCents: 10_000, vatCents: 1_900 }])
+    expect(corrections).toEqual([
+      // Its supply unknown: a correction of a quarter to name by hand
+      { country: 'AT', period: null, baseCents: -4_000, vatCents: -760 },
+      { country: 'DE', period: '2026-T2', baseCents: -8_000, vatCents: -1_520 },
+    ])
+    expect(countries).toEqual([
+      // A negative balance is refunded by that state, never set off against the others
+      { country: 'AT', baseCents: 0, vatCents: 0, correctionVatCents: -760, balanceVatCents: -760 },
+      { country: 'DE', baseCents: 10_000, vatCents: 1_900, correctionVatCents: -1_520, balanceVatCents: 380 },
+    ])
+  })
+
+  it('names the quarter of a day', () => {
+    expect(ossQuarterKeyOf('2026-03-31')).toBe('2026-T1')
+    expect(ossQuarterKeyOf('2026-04-01')).toBe('2026-T2')
+    expect(ossQuarterKeyOf('2026-12-31')).toBe('2026-T4')
   })
 })
