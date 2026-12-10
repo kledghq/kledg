@@ -64,17 +64,25 @@ export function categoryOfYear(year: YearSize): SizeCategory {
   return 'large'
 }
 
-const RANK: Record<SizeCategory, number> = { micro: 0, small: 1, medium: 2, large: 3 }
-
 /**
- * Proposed category from the year and the previous one: the same category
- * both years is certain; otherwise the larger of the two is proposed (the
- * cautious reading) with `certain: false`, and the user confirms.
+ * Proposed category from the year and the previous one. Crossing a set of
+ * thresholds, or falling back below it, "n'a d'incidence que si elle se
+ * produit pendant deux exercices consécutifs" (C. com. L123-16 al. 5,
+ * L123-16-1 al. 3, version in force since 2019-05-24; D230-1 last al.:
+ * "réputés franchis à la date de clôture de deux exercices consécutifs").
+ * So:
+ * - the same category both years is certain (when both headcounts are known);
+ * - different categories: the company keeps the category it had before
+ *   this year, which Kledg approximates by the previous year's figures,
+ *   with `certain: false` (that category itself depended on the year before,
+ *   which Kledg does not read): a small company becoming medium for one year
+ *   stays small, a medium company becoming small for one year stays medium;
+ * - no previous year: this year's figures, to be confirmed.
  */
 export function proposeCategory(current: YearSize, previous: YearSize | null): { category: SizeCategory; certain: boolean } {
   const now = categoryOfYear(current)
   if (!previous) return { category: now, certain: false }
   const before = categoryOfYear(previous)
   if (now === before) return { category: now, certain: current.employees !== null && previous.employees !== null }
-  return { category: RANK[now] > RANK[before] ? now : before, certain: false }
+  return { category: before, certain: false }
 }

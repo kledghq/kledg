@@ -30,9 +30,18 @@ describe('size categories (D123-200)', () => {
     expect(categoryOfYear(year(600_000, 200_000, null))).toBe('small')
   })
 
-  it('proposes the larger category when two years differ, and asks to confirm', () => {
-    expect(proposeCategory(year(100_000, 200_000, 3), year(100_000, 200_000, 3))).toEqual({ category: 'micro', certain: true })
-    expect(proposeCategory(year(600_000, 950_000, 3), year(100_000, 200_000, 3))).toEqual({ category: 'small', certain: false })
-    expect(proposeCategory(year(100_000, 200_000, 3), null)).toEqual({ category: 'micro', certain: false })
+  it('keeps the previous category until the change holds two consecutive years (L123-16 al. 5, D230-1)', () => {
+    const micro = year(100_000, 200_000, 3)
+    const small = year(600_000, 950_000, 20)
+    const medium = year(8_000_000, 16_000_000, 60)
+    expect(proposeCategory(micro, micro)).toEqual({ category: 'micro', certain: true })
+    // Growing: small in N-1, medium in N for the first time, stays small
+    expect(proposeCategory(medium, small)).toEqual({ category: 'small', certain: false })
+    expect(proposeCategory(small, micro)).toEqual({ category: 'micro', certain: false })
+    // Shrinking: medium in N-1, small in N for the first time, stays medium
+    expect(proposeCategory(small, medium)).toEqual({ category: 'medium', certain: false })
+    // Two consecutive years over the thresholds: the new category, certain
+    expect(proposeCategory(medium, medium)).toEqual({ category: 'medium', certain: true })
+    expect(proposeCategory(micro, null)).toEqual({ category: 'micro', certain: false })
   })
 })
