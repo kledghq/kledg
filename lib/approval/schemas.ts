@@ -80,6 +80,13 @@ export const ApprovalDetailsSchema = z.object({
     )
     .max(500)
     .default([]),
+  /**
+   * SARL formed before the publication of loi n° 2005-882 (3 August 2005)
+   * that has not opted, unanimously, for the 2005 rule: amendments of the
+   * statuts need three quarters of all the parts, without quorum
+   * (C. com. L223-30 al. 2 and 4).
+   */
+  sarlBefore2005: z.boolean().default(false),
   /** SAS and SCI: rule of the statuts. */
   statutoryRule: z
     .object({
@@ -114,7 +121,7 @@ export const ApprovalDetailsSchema = z.object({
       employees: z.number().int().min(0).max(10_000_000).nullable().default(null),
     })
     .prefault({}),
-  /** Belongs to a group that consolidates its accounts (C. com. L233-16). */
+  /** Controls another company or is controlled by one: a group "au sens de l'article L. 233-16" (C. com. L232-25), consolidated or not. */
   groupMember: z.boolean().nullable().optional(),
   /** Credit institution, insurer, listed company or body raising funds from the public (L123-16-2). */
   excludedEntity: z.boolean().default(false),

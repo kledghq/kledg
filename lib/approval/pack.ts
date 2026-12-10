@@ -208,7 +208,14 @@ function confidentialityChoices(category: SizeCategory | null, details: Approval
   const choice = (value: ConfidentialityOption, label: string, why: string | null): ConfidentialityChoice => ({ value, label, available: why === null, reason: why })
   const notCategory = (needed: SizeCategory) =>
     category === null ? 'Indiquez la catégorie de la société.' : category !== needed ? `Réservé aux sociétés de catégorie ${SIZE_LABELS[needed].toLowerCase()}.` : null
-  const group = details.groupMember === true ? "Exclu pour une société d'un groupe qui consolide ses comptes (C. com. art. L. 233-16)." : details.groupMember == null ? "Indiquez si la société appartient à un groupe qui consolide ses comptes." : null
+  // L232-25 al. 2 and 3: "appartenant à un groupe, au sens de l'article L. 233-16", that is controlling or controlled
+  // (exclusive or joint control, or significant influence), whether or not the group publishes consolidated accounts (L233-17).
+  const group =
+    details.groupMember === true
+      ? 'Exclu pour une société qui contrôle une autre société ou qui est contrôlée par une société, groupe au sens de l’article L. 233-16 du Code de commerce.'
+      : details.groupMember == null
+        ? 'Indiquez si la société contrôle une autre société ou est contrôlée par une société (C. com. art. L. 233-16).'
+        : null
   const excludedWhy = excluded ? 'Exclu pour les entités de l’article L. 123-16-2 du Code de commerce.' : null
   return [
     choice('none', 'Publication de tous les comptes', null),
@@ -307,6 +314,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     presentVotes,
     secondCall: details.meeting.secondCall,
     statutoryRule: details.statutoryRule ?? null,
+    sarlBefore2005: regime?.form === 'SARL' && details.sarlBefore2005,
   }
   const resolutionIds: ResolutionId[] = ['approval']
   if (regime?.regulatedAgreements && !(regime.sole && details.regulatedAgreements !== 'some')) resolutionIds.push('agreements')
@@ -547,7 +555,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
         ? `Délai : deux mois après l'approbation pour un dépôt en ligne${filing ? `, soit le ${longDate(filing)} au plus tard` : ''}.`
         : `Délai : un mois après l'approbation (deux mois en cas de dépôt en ligne)${filing ? `, soit le ${longDate(filing)} au plus tard` : ''}.`,
       "Dépôt sur le guichet unique des formalités des entreprises (formalites.entreprises.gouv.fr). Des frais de greffe s'appliquent : vérifiez le montant au paiement.",
-      "Le rapport de gestion n'est pas déposé : il est tenu à la disposition de toute personne qui en fait la demande.",
+      "Le rapport de gestion n'est pas déposé, sauf par une société cotée ou soumise à la publication d'informations en matière de durabilité (C. com. art. L. 232-6-3 ou L. 233-28-4)\u00a0: il est tenu à la disposition de toute personne qui en fait la demande.",
       "Un défaut de dépôt est puni de l'amende des contraventions de la cinquième classe (C. com. art. R. 247-3) et peut donner lieu à une injonction sous astreinte (art. L. 123-5-1).",
     )
     if (regime.filingWorthApproval) notes.push(regime.filingWorthApproval.condition)
@@ -575,7 +583,14 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       `La date de la décision (${longDate(meetingDate)}) dépasse le délai de six mois (${longDate(approvalDeadline)}) : demandez une prolongation au président du tribunal de commerce avant l'échéance.`,
     )
   }
-  if (convocation && details.meeting.convocationDate && details.meeting.convocationDate > convocation) {
+  // SARL written consultation: fifteen days at least from the receipt of the draft resolutions (R223-22), so the
+  // registered letter must arrive by the latest sending day Kledg computes from the response deadline.
+  const writtenSarl = mode === 'written' && regime?.form === 'SARL'
+  if (writtenSarl && convocation && details.meeting.convocationDate && details.meeting.convocationDate >= convocation) {
+    warnings.push(
+      `Les associés disposent de quinze jours au moins à compter de la réception des projets de résolution (C. com. art. R. 223-22)\u00a0: envoyée le ${longDate(details.meeting.convocationDate)}, la lettre recommandée doit leur parvenir au plus tard le ${longDate(convocation)}. Envoyez la consultation plus tôt ou reportez la date limite de réponse.`,
+    )
+  } else if (convocation && details.meeting.convocationDate && details.meeting.convocationDate > convocation) {
     warnings.push(`La convocation du ${longDate(details.meeting.convocationDate)} arrive moins de ${regime?.convocation?.minDays} jours avant l'assemblée : envoyez-la au plus tard le ${longDate(convocation)}.`)
   }
   if (regime?.form === 'SARL' && holders.some((h) => h.status === 'remote')) {

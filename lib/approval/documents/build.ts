@@ -317,6 +317,8 @@ function decisionDocument(input: Input): GeneratedDocument {
       text: `Le ${longDate(date)}, date limite de réponse, ${officers.map((o) => `${o.name}, ${o.role}`).join(' et ')} ${officers.length > 1 ? 'ont' : 'a'} constaté le résultat de la consultation écrite des ${holderPlural} adressée le ${details.meeting.convocationDate ? longDate(details.meeting.convocationDate) : ''}, prévue par les statuts.`,
     })
     blocks.push({ kind: 'paragraph', text: `${count(present.length)} ${present.length > 1 ? holderPlural : regime.holderWord.singular} détenant ${count(pack.presentVotes)} ${shareWords(regime, pack.presentVotes)} sur ${count(pack.totalVotes)} ont répondu.` })
+    // R223-24 al. 2: the minutes of a written consultation of a SARL have the answer of each associé annexed
+    if (regime.form === 'SARL') blocks.push({ kind: 'paragraph', text: 'La réponse de chaque associé est annexée au présent procès-verbal.' })
   } else {
     const convocation = details.meeting.convocationDate ? ` adressée le ${longDate(details.meeting.convocationDate)}` : ''
     blocks.push({

@@ -56,6 +56,17 @@ describe('documents of the pack per legal form', () => {
     // An SA decides in a meeting only (L225-100): the written mode is ignored.
     expect(buildApprovalPack(contextFor('SA'), complete({ decisionMode: 'written' })).decisionMode).toBe('meeting')
   })
+
+  it('SARL written consultation: fifteen days from the receipt of the draft resolutions, each answer annexed (R223-22, R223-24)', () => {
+    const late = (convocationDate: string) =>
+      buildApprovalPack(contextFor('SARL'), complete({ decisionMode: 'written', meeting: { ...complete().meeting, convocationDate } })).warnings.filter((w) => w.includes('R. 223-22'))
+    expect(late('2026-05-29')).toEqual([])
+    // Sent on the last day: the registered letter arrives after it
+    expect(late('2026-05-31')[0]).toContain('doit leur parvenir au plus tard le 31 mai 2026')
+    const md = markdownOf('SARL', 'decision', { decisionMode: 'written' })
+    expect(md).toContain('La réponse de chaque associé est annexée au présent procès-verbal.')
+    expect(markdownOf('SARL', 'decision')).not.toContain('La réponse de chaque associé')
+  })
 })
 
 describe('officer titles and decision type in the documents', () => {
@@ -271,6 +282,10 @@ describe('management report and confidentiality (L232-1 IV, L232-25)', () => {
     expect(available({ size: { category: 'micro', employees: 2 } })).toEqual(['none', 'full'])
     expect(available({ size: { category: 'small', employees: 20 }, groupMember: false })).toEqual(['none', 'income_statement'])
     expect(available({ size: { category: 'small', employees: 20 }, groupMember: true })).toEqual(['none'])
+    // L232-25: a group within L233-16 (control), whether or not it consolidates
+    const groupNote = buildApprovalPack(contextFor('SARL'), complete({ size: { category: 'small', employees: 20 }, groupMember: true })).confidentiality.choices.find((c) => c.value === 'income_statement')
+    expect(JSON.stringify(groupNote)).toContain('groupe au sens de l’article L. 233-16')
+    expect(JSON.stringify(groupNote)).not.toContain('consolide')
     expect(available({ size: { category: 'medium', employees: 100 }, groupMember: false })).toEqual(['none', 'simplified'])
     expect(available({ size: { category: 'large', employees: 400 } })).toEqual(['none'])
     expect(available({ size: { category: 'micro', employees: 2 } }, { company: { ...contextFor('SARL').company, isHolding: true } })).toEqual(['none'])
@@ -369,6 +384,8 @@ describe('filing checklist (L232-22, L232-23)', () => {
 
   it('says when filing the signed accounts is worth approval (EURL, SASU)', () => {
     expect(buildApprovalPack(contextFor('EURL'), complete()).publication.notes.join(' ')).toMatch(/seul gérant, le dépôt au greffe .* vaut approbation/)
+    // L232-23 I: no filing of the management report, except listed companies and those under L232-6-3 or L233-28-4
+    expect(buildApprovalPack(contextFor('SARL'), complete()).publication.notes.join(' ')).toContain('soumise à la publication d'informations en matière de durabilité (C. com. art. L. 232-6-3 ou L. 233-28-4)')
     expect(buildApprovalPack(contextFor('SASU'), complete()).publication.notes.join(' ')).toMatch(/personne physique, est le président, le dépôt au greffe .* vaut approbation/)
   })
 })

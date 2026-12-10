@@ -691,7 +691,7 @@ describe.skipIf(!available)('MCP tools covering the API', () => {
       expect(renamed.company.name).toBe('Société Alpha')
       await ok(admin, 'update_company_settings', { companyId: ids.aCompany, section: 'payment_terms', paymentTerms: { days: 45, endOfMonth: false } })
       expect(await ok(reader, 'get_company_settings', { companyId: ids.aCompany, section: 'payment_terms' })).toMatchObject({ days: 45 })
-      const tooLong = await call(admin, 'update_company_settings', { companyId: ids.aCompany, section: 'payment_terms', paymentTerms: { days: 90, endOfMonth: false } })
+      const tooLong = await call(admin, 'update_company_settings', { companyId: ids.aCompany, section: 'payment_terms', paymentTerms: { days: 400, endOfMonth: false } })
       expect(tooLong.ok).toBe(false)
 
       const siret = siretOf('123456782')

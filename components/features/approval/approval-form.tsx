@@ -130,6 +130,7 @@ function formDefaults(view: ApprovalView): FormInput {
     chair: { name: d.chair?.name ?? null, title: d.chair?.title ?? null },
     tellers: { first: d.tellers.first ?? null, second: d.tellers.second ?? null },
     statutoryRule: d.statutoryRule ?? null,
+    sarlBefore2005: d.sarlBefore2005 ?? false,
     votes: Object.fromEntries(view.pack.resolutions.map((r) => [r.id, d.votes[r.id] ?? NO_VOTE])),
     priorDividends: d.priorDividends ?? null,
     nonDeductibleExpensesCents: d.nonDeductibleExpensesCents ?? null,
@@ -267,6 +268,21 @@ export function ApprovalForm({
                 render={({ field }) => <Checkbox id="approval-second" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
               />
               <Label htmlFor="approval-second">{regime.majority === 'sarl' ? 'Deuxième consultation' : 'Deuxième convocation'}</Label>
+            </div>
+          ) : null}
+          {regime.form === 'SARL' && resolutionIds.includes('continuation') ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="sarlBefore2005"
+                  render={({ field }) => <Checkbox id="approval-sarl-2005" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-sarl-2005">SARL constituée avant le 3 août 2005</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                Sauf option prise à l&apos;unanimité pour la règle de 2005, la décision sur la dissolution anticipée se prend aux trois quarts des parts sociales, sans quorum (C. com. art. L. 223-30).
+              </p>
             </div>
           ) : null}
           <Field label="Ville du greffe (RCS)" htmlFor="approval-rcs" hint="Elle figure sur l'extrait Kbis.">
@@ -598,7 +614,7 @@ export function ApprovalForm({
           </Field>
           {regime.filing.required ? (
             <>
-              <Field label="Société d'un groupe qui consolide ses comptes" htmlFor="approval-group">
+              <Field label="La société contrôle une autre société ou est contrôlée par une société" htmlFor="approval-group" hint="Groupe au sens de l'article L. 233-16 du Code de commerce, qu'il établisse ou non des comptes consolidés.">
                 <YesNo control={control} name="groupMember" id="approval-group" />
               </Field>
               <Field label="Publication" htmlFor="approval-confidentiality" help="Option de confidentialité au dépôt (C. com. art. L. 232-25).">

@@ -14,7 +14,7 @@ import { ValidationError } from '@/lib/accounting/errors'
 import { calendarDayOf, formatIsoDateFr, isoDateToUtc } from '@/lib/utils/date'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { writeAuditLog } from '@/lib/audit'
-import type { ApprovalDetails } from './schemas'
+import { ApprovalDetailsSchema, type ApprovalDetails } from './schemas'
 
 /**
  * What the minutes say (#134): once the accounts are approved, the
@@ -32,6 +32,7 @@ const MINUTES_FIELDS = [
   'officers',
   'attendance',
   'statutoryRule',
+  'sarlBefore2005',
   'votes',
   'allocation',
   'priorDividends',
@@ -82,7 +83,10 @@ export async function saveApproval(
     select: { approvedOn: true, details: true },
   })
   if (saved?.approvedOn && details.approvedOn) {
-    const before = (saved.details ?? {}) as Record<string, unknown>
+    // Read the stored minutes with today's defaults, so a field added since the save (a flag that
+    // defaults to false) does not count as a change
+    const stored = ApprovalDetailsSchema.safeParse(saved.details ?? {})
+    const before = (stored.success ? stored.data : (saved.details ?? {})) as Record<string, unknown>
     const after = details as unknown as Record<string, unknown>
     const changed = MINUTES_FIELDS.filter((key) => canonical(before[key]) !== canonical(after[key]))
     if (changed.length > 0 || calendarDayOf(saved.approvedOn) !== details.approvedOn) {

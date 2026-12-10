@@ -47,6 +47,7 @@ const input = {
     .object({ first: text(120), second: text(120) })
     .optional()
     .describe('SA meeting: the two scrutateurs, the shareholders present with the most votes who accept (C. com. R225-101); members of the bureau with the chair and the secretary.'),
+  sarlBefore2005: z.boolean().optional().describe('SARL formed before 3 August 2005 that never opted, unanimously, for the 2005 rule: amending the statuts (the decision not to dissolve early) needs three quarters of all the parts, no quorum (C. com. L223-30).'),
   hasAuditor: z.boolean().nullable().optional(),
   auditorName: text(120),
   regulatedAgreements: z.enum(['none', 'some']).nullable().optional().describe('Conventions réglementées of the year.'),
@@ -57,7 +58,7 @@ const input = {
     })
     .optional()
     .describe('Size category (C. com. L123-16) and headcount.'),
-  groupMember: z.boolean().nullable().optional().describe('Belongs to a group that consolidates its accounts (C. com. L233-16).'),
+  groupMember: z.boolean().nullable().optional().describe('Controls another company or is controlled by one: a group within C. com. L233-16 (consolidated or not), which excludes the confidentiality options of small and medium companies (L232-25).'),
   votes: z
     .partialRecord(z.enum(RESOLUTION_IDS), z.object({ unanimous: z.boolean().default(false), for: votes.default(0), against: votes.default(0), abstain: votes.default(0) }))
     .optional()
@@ -84,7 +85,7 @@ type Input = z.infer<z.ZodObject<typeof input>>
 
 // The approval and filing days are the user's to record in Kledg (#134): they settle the approval and filing
 // deadlines, a fact an assistant at draft level does not assert.
-const SCALARS = ['decisionMode', 'rcsCity', 'secretary', 'hasAuditor', 'auditorName', 'regulatedAgreements', 'groupMember', 'confidentiality', 'filedOnline', 'signatureCity'] as const
+const SCALARS = ['decisionMode', 'rcsCity', 'secretary', 'sarlBefore2005', 'hasAuditor', 'auditorName', 'regulatedAgreements', 'groupMember', 'confidentiality', 'filedOnline', 'signatureCity'] as const
 
 /** What is saved, with the fields given replacing theirs (objects merged one level down). */
 function merged(current: ApprovalDetails, args: Input): { details: Record<string, unknown>; fields: string[] } {
