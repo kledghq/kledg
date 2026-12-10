@@ -18,42 +18,42 @@ import * as decimalInternal from "./Decimal_internal"
 import * as decimalFr from "./Decimal_fr"
 import * as stdlibFr from "./Stdlib_fr"
 
-const $P0 = R.pos("delais_paiement.catala_fr", 29, 12, 29, 17, ["Délai maximal de paiement entre professionnels"])
-const $P1 = R.pos("delais_paiement.catala_fr", 36, 12, 36, 26, ["Délai maximal de paiement entre professionnels"])
-const $P2 = R.pos("delais_paiement.catala_fr", 37, 12, 37, 48, ["Délai maximal de paiement entre professionnels"])
-const $P3 = R.pos("delais_paiement.catala_fr", 38, 12, 38, 48, ["Délai maximal de paiement entre professionnels"])
-const $P4 = R.pos("delais_paiement.catala_fr", 39, 12, 39, 35, ["Délai maximal de paiement entre professionnels"])
-const $P5 = R.pos("delais_paiement.catala_fr", 40, 12, 40, 39, ["Délai maximal de paiement entre professionnels"])
-const $P6 = R.pos("delais_paiement.catala_fr", 41, 12, 41, 29, ["Délai maximal de paiement entre professionnels"])
-const $P7 = R.pos("delais_paiement.catala_fr", 49, 27, 49, 37, ["Texte applicable", "Délai maximal de paiement entre professionnels"])
-const $P8 = R.pos("delais_paiement.catala_fr", 54, 22, 54, 30, ["Texte applicable", "Délai maximal de paiement entre professionnels"])
-const $P9 = R.pos("delais_paiement.catala_fr", 58, 22, 58, 30, ["Texte applicable", "Délai maximal de paiement entre professionnels"])
-const $P10 = R.pos("delais_paiement.catala_fr", 62, 5, 63, 57, ["Texte applicable", "Délai maximal de paiement entre professionnels"])
-const $P11 = R.pos("delais_paiement.catala_fr", 77, 36, 77, 63, ["Les délais, communs aux deux rédactions", "Délai maximal de paiement entre professionnels"])
-const $P12 = R.pos("delais_paiement.catala_fr", 80, 5, 80, 63, ["Les délais, communs aux deux rédactions", "Délai maximal de paiement entre professionnels"])
-const $P13 = R.pos("delais_paiement.catala_fr", 80, 34, 80, 63, ["Les délais, communs aux deux rédactions", "Délai maximal de paiement entre professionnels"])
-const $P14 = R.pos("delais_paiement.catala_fr", 83, 5, 83, 63, ["Les délais, communs aux deux rédactions", "Délai maximal de paiement entre professionnels"])
-const $P15 = R.pos("delais_paiement.catala_fr", 86, 5, 88, 43, ["Les délais, communs aux deux rédactions", "Délai maximal de paiement entre professionnels"])
-const $P16 = R.pos("delais_paiement.catala_fr", 90, 49, 90, 76, ["Les délais, communs aux deux rédactions", "Délai maximal de paiement entre professionnels"])
-const $P17 = R.pos("delais_paiement.catala_fr", 117, 47, 117, 52, ["Article L441-10, rédaction de 2019", "Délai maximal de paiement entre professionnels"])
-const $P18 = R.pos("delais_paiement.catala_fr", 119, 5, 120, 34, ["Article L441-10, rédaction de 2019", "Délai maximal de paiement entre professionnels"])
-const $P19 = R.pos("delais_paiement.catala_fr", 148, 47, 148, 52, ["Article L441-10, rédaction de 2027", "Délai maximal de paiement entre professionnels"])
-const $P20 = R.pos("delais_paiement.catala_fr", 150, 5, 151, 34, ["Article L441-10, rédaction de 2027", "Délai maximal de paiement entre professionnels"])
-const $P21 = R.pos("delais_paiement.catala_fr", 159, 12, 159, 17, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P22 = R.pos("delais_paiement.catala_fr", 163, 5, 164, 52, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P23 = R.pos("delais_paiement.catala_fr", 165, 3, 165, 40, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P24 = R.pos("delais_paiement.catala_fr", 169, 12, 169, 13, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P25 = R.pos("delais_paiement.catala_fr", 174, 23, 177, 4, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P26 = R.pos("delais_paiement.catala_fr", 178, 3, 178, 47, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P27 = R.pos("delais_paiement.catala_fr", 182, 12, 182, 13, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P28 = R.pos("delais_paiement.catala_fr", 186, 23, 189, 4, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P29 = R.pos("delais_paiement.catala_fr", 190, 3, 190, 47, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P30 = R.pos("delais_paiement.catala_fr", 194, 12, 194, 13, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P31 = R.pos("delais_paiement.catala_fr", 199, 23, 202, 4, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P32 = R.pos("delais_paiement.catala_fr", 203, 3, 203, 47, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P33 = R.pos("delais_paiement.catala_fr", 207, 12, 207, 13, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P34 = R.pos("delais_paiement.catala_fr", 211, 23, 214, 4, ["Tests", "Délai maximal de paiement entre professionnels"])
-const $P35 = R.pos("delais_paiement.catala_fr", 215, 3, 215, 47, ["Tests", "Délai maximal de paiement entre professionnels"])
+const $P0 = R.pos("droit/commercial/delais_paiement/ccom_l441_10.catala_fr", 25, 47, 25, 52, ["Version du 2019-04-26 au 2027-01-01", "Code de commerce, article L441-10"])
+const $P1 = R.pos("droit/commercial/delais_paiement/ccom_l441_10.catala_fr", 27, 5, 28, 34, ["Version du 2019-04-26 au 2027-01-01", "Code de commerce, article L441-10"])
+const $P2 = R.pos("droit/commercial/delais_paiement/ccom_l441_10.catala_fr", 54, 47, 54, 52, ["Version à compter du 2027-01-01", "Code de commerce, article L441-10"])
+const $P3 = R.pos("droit/commercial/delais_paiement/ccom_l441_10.catala_fr", 56, 5, 57, 34, ["Version à compter du 2027-01-01", "Code de commerce, article L441-10"])
+const $P4 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 29, 12, 29, 17, ["Délai maximal de paiement entre professionnels"])
+const $P5 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 36, 12, 36, 26, ["Délai maximal de paiement entre professionnels"])
+const $P6 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 37, 12, 37, 48, ["Délai maximal de paiement entre professionnels"])
+const $P7 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 38, 12, 38, 48, ["Délai maximal de paiement entre professionnels"])
+const $P8 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 39, 12, 39, 35, ["Délai maximal de paiement entre professionnels"])
+const $P9 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 40, 12, 40, 39, ["Délai maximal de paiement entre professionnels"])
+const $P10 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 41, 12, 41, 29, ["Délai maximal de paiement entre professionnels"])
+const $P11 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 49, 27, 49, 37, ["Texte applicable", "Délai maximal de paiement entre professionnels"])
+const $P12 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 54, 22, 54, 30, ["Texte applicable", "Délai maximal de paiement entre professionnels"])
+const $P13 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 58, 22, 58, 30, ["Texte applicable", "Délai maximal de paiement entre professionnels"])
+const $P14 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 62, 5, 63, 57, ["Texte applicable", "Délai maximal de paiement entre professionnels"])
+const $P15 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 77, 36, 77, 63, ["Les délais, communs aux deux rédactions", "Délai maximal de paiement entre professionnels"])
+const $P16 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 80, 5, 80, 63, ["Les délais, communs aux deux rédactions", "Délai maximal de paiement entre professionnels"])
+const $P17 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 80, 34, 80, 63, ["Les délais, communs aux deux rédactions", "Délai maximal de paiement entre professionnels"])
+const $P18 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 83, 5, 83, 63, ["Les délais, communs aux deux rédactions", "Délai maximal de paiement entre professionnels"])
+const $P19 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 86, 5, 88, 43, ["Les délais, communs aux deux rédactions", "Délai maximal de paiement entre professionnels"])
+const $P20 = R.pos("droit/commercial/delais_paiement/commerce_delais_paiement.catala_fr", 90, 49, 90, 76, ["Les délais, communs aux deux rédactions", "Délai maximal de paiement entre professionnels"])
+const $P21 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 6, 12, 6, 17, ["Tests"])
+const $P22 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 10, 5, 11, 52, ["Tests"])
+const $P23 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 12, 3, 12, 40, ["Tests"])
+const $P24 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 16, 12, 16, 13, ["Tests"])
+const $P25 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 21, 23, 24, 4, ["Tests"])
+const $P26 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 25, 3, 25, 47, ["Tests"])
+const $P27 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 29, 12, 29, 13, ["Tests"])
+const $P28 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 33, 23, 36, 4, ["Tests"])
+const $P29 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 37, 3, 37, 47, ["Tests"])
+const $P30 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 41, 12, 41, 13, ["Tests"])
+const $P31 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 46, 23, 49, 4, ["Tests"])
+const $P32 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 50, 3, 50, 47, ["Tests"])
+const $P33 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 54, 12, 54, 13, ["Tests"])
+const $P34 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 58, 23, 61, 4, ["Tests"])
+const $P35 = R.pos("droit/commercial/delais_paiement/tests.catala_fr", 62, 3, 62, 47, ["Tests"])
 
 export type Texte =
   | R.Enum<"AucunTexte", R.Unit>
@@ -134,13 +134,13 @@ export function texteApplicable(texteApplicableIn: TexteApplicableIn): TexteAppl
   let arg!: readonly [Texte, R.SourcePosition];
   dateAppreciation = texteApplicableIn.dateAppreciationIn;
   if ((R.compareDate(dateAppreciation, R.date(2027, 1, 1)) >= 0)) {
-    texte1__1 = R.present([R.inj("Ccom2027", R.UNIT, 2), loc[9]] as const);
+    texte1__1 = R.present([R.inj("Ccom2027", R.UNIT, 2), loc[13]] as const);
   } else {
      texte1__1 = R.absent;
   }
   if (texte1__1.tag === "Absent") {
     if ((R.compareDate(dateAppreciation, R.date(2019, 4, 26)) >= 0)) {
-      texte1 = R.present([R.inj("Ccom2019", R.UNIT, 1), loc[8]] as const);
+      texte1 = R.present([R.inj("Ccom2019", R.UNIT, 1), loc[12]] as const);
     } else {
        texte1 = R.absent;
     }
@@ -150,14 +150,14 @@ export function texteApplicable(texteApplicableIn: TexteApplicableIn): TexteAppl
     texte1 = R.present(x);
   }
   if (texte1.tag === "Absent") {
-    texte__1 = R.present([R.inj("AucunTexte", R.UNIT, 0), loc[7]] as const);
+    texte__1 = R.present([R.inj("AucunTexte", R.UNIT, 0), loc[11]] as const);
   }
   else if (texte1.tag === "Present") {
     x = texte1.value;
     texte__1 = R.present(x);
   }
   if (texte__1.tag === "Absent") {
-    R.error("NoValue", loc[0]);
+    R.error("NoValue", loc[4]);
   }
   else if (texte__1.tag === "Present") {
     arg = texte__1.value;
@@ -196,49 +196,49 @@ export function delaiMaximalPaiement(delaiMaximalPaiementIn: DelaiMaximalPaiemen
   facturePeriodique = delaiMaximalPaiementIn.facturePeriodiqueIn;
   result = texteApplicable({ dateAppreciationIn: dateAppreciation });
   result1 = { texte: result.texte };
-  texte = R.present([result1.texte, loc[10]] as const);
-  soixanteJours__1 = R.present([R.addDatDur(R.DateRounding.AbortOnRound, loc[11], dateAppreciation, R.duration(0, 0, 60)), loc[11]] as const);
+  texte = R.present([result1.texte, loc[14]] as const);
+  soixanteJours__1 = R.present([R.addDatDur(R.DateRounding.AbortOnRound, loc[15], dateAppreciation, R.duration(0, 0, 60)), loc[15]] as const);
   if (soixanteJours__1.tag === "Absent") {
-    R.error("NoValue", loc[1]);
+    R.error("NoValue", loc[5]);
   }
   else if (soixanteJours__1.tag === "Present") {
     arg = soixanteJours__1.value;
     soixanteJours = arg[0];
   }
-  quaranteCinqJoursPuisFinDeMois__1 = R.present([dateFr.dernierJourDuMois(R.addDatDur(R.DateRounding.AbortOnRound, loc[13], dateAppreciation, R.duration(0, 0, 45))), loc[12]] as const);
+  quaranteCinqJoursPuisFinDeMois__1 = R.present([dateFr.dernierJourDuMois(R.addDatDur(R.DateRounding.AbortOnRound, loc[17], dateAppreciation, R.duration(0, 0, 45))), loc[16]] as const);
   if (quaranteCinqJoursPuisFinDeMois__1.tag === "Absent") {
-    R.error("NoValue", loc[2]);
+    R.error("NoValue", loc[6]);
   }
   else if (quaranteCinqJoursPuisFinDeMois__1.tag === "Present") {
     arg = quaranteCinqJoursPuisFinDeMois__1.value;
     quaranteCinqJoursPuisFinDeMois = arg[0];
   }
-  finDeMoisPuisQuaranteCinqJours__1 = R.present([R.addDatDur(R.DateRounding.AbortOnRound, loc[14], dateFr.dernierJourDuMois(dateAppreciation), R.duration(0, 0, 45)), loc[14]] as const);
+  finDeMoisPuisQuaranteCinqJours__1 = R.present([R.addDatDur(R.DateRounding.AbortOnRound, loc[18], dateFr.dernierJourDuMois(dateAppreciation), R.duration(0, 0, 45)), loc[18]] as const);
   if (finDeMoisPuisQuaranteCinqJours__1.tag === "Absent") {
-    R.error("NoValue", loc[3]);
+    R.error("NoValue", loc[7]);
   }
   else if (finDeMoisPuisQuaranteCinqJours__1.tag === "Present") {
     arg = finDeMoisPuisQuaranteCinqJours__1.value;
     finDeMoisPuisQuaranteCinqJours = arg[0];
   }
-  echeanceRegleGenerale__1 = R.present([dateFr.max(dateFr.max(soixanteJours, quaranteCinqJoursPuisFinDeMois), finDeMoisPuisQuaranteCinqJours), loc[15]] as const);
+  echeanceRegleGenerale__1 = R.present([dateFr.max(dateFr.max(soixanteJours, quaranteCinqJoursPuisFinDeMois), finDeMoisPuisQuaranteCinqJours), loc[19]] as const);
   if (echeanceRegleGenerale__1.tag === "Absent") {
-    R.error("NoValue", loc[4]);
+    R.error("NoValue", loc[8]);
   }
   else if (echeanceRegleGenerale__1.tag === "Present") {
     arg = echeanceRegleGenerale__1.value;
     echeanceRegleGenerale = arg[0];
   }
-  echeanceFacturePeriodique__1 = R.present([R.addDatDur(R.DateRounding.AbortOnRound, loc[16], dateAppreciation, R.duration(0, 0, 45)), loc[16]] as const);
+  echeanceFacturePeriodique__1 = R.present([R.addDatDur(R.DateRounding.AbortOnRound, loc[20], dateAppreciation, R.duration(0, 0, 45)), loc[20]] as const);
   if (echeanceFacturePeriodique__1.tag === "Absent") {
-    R.error("NoValue", loc[5]);
+    R.error("NoValue", loc[9]);
   }
   else if (echeanceFacturePeriodique__1.tag === "Present") {
     arg = echeanceFacturePeriodique__1.value;
     echeanceFacturePeriodique = arg[0];
   }
   if (texte.tag === "Absent") {
-    R.error("NoValue", loc[19]);
+    R.error("NoValue", loc[2]);
   }
   else if (texte.tag === "Present") {
     arg = texte.value;
@@ -259,13 +259,13 @@ export function delaiMaximalPaiement(delaiMaximalPaiementIn: DelaiMaximalPaiemen
     } else {
        echeanceMaximale1__2 = echeanceRegleGenerale;
     }
-    echeanceMaximale1 = R.present([echeanceMaximale1__2, loc[20]] as const);
+    echeanceMaximale1 = R.present([echeanceMaximale1__2, loc[3]] as const);
   } else {
      echeanceMaximale1 = R.absent;
   }
   if (echeanceMaximale1.tag === "Absent") {
     if (texte.tag === "Absent") {
-      R.error("NoValue", loc[17]);
+      R.error("NoValue", loc[0]);
     }
     else if (texte.tag === "Present") {
       arg = texte.value;
@@ -286,7 +286,7 @@ export function delaiMaximalPaiement(delaiMaximalPaiementIn: DelaiMaximalPaiemen
       } else {
          echeanceMaximale1__3 = echeanceRegleGenerale;
       }
-      echeanceMaximale__1 = R.present([echeanceMaximale1__3, loc[18]] as const);
+      echeanceMaximale__1 = R.present([echeanceMaximale1__3, loc[1]] as const);
     } else {
        echeanceMaximale__1 = R.absent;
     }
@@ -296,7 +296,7 @@ export function delaiMaximalPaiement(delaiMaximalPaiementIn: DelaiMaximalPaiemen
     echeanceMaximale__1 = R.present(x);
   }
   if (echeanceMaximale__1.tag === "Absent") {
-    R.error("NoValue", loc[6]);
+    R.error("NoValue", loc[10]);
   }
   else if (echeanceMaximale__1.tag === "Present") {
     arg = echeanceMaximale__1.value;
@@ -449,27 +449,27 @@ export const __tests: Record<string, () => unknown> = {
     testDixJanvier20261 = testDixJanvier2026({  });
     if ((!(R.compareDate(testDixJanvier20261.r.soixanteJours, R.date(2026, 3, 11)) === 0))) {
       testDixJanvier20261;
-      R.error("AssertionFailed", loc[1], "Automatic test for soixante_jours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[5], "Automatic test for soixante_jours: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testDixJanvier20261.r.quaranteCinqJoursPuisFinDeMois, R.date(2026, 2, 28)) === 0))) {
       testDixJanvier20261;
-      R.error("AssertionFailed", loc[2], "Automatic test for quarante_cinq_jours_puis_fin_de_mois: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[6], "Automatic test for quarante_cinq_jours_puis_fin_de_mois: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testDixJanvier20261.r.finDeMoisPuisQuaranteCinqJours, R.date(2026, 3, 17)) === 0))) {
       testDixJanvier20261;
-      R.error("AssertionFailed", loc[3], "Automatic test for fin_de_mois_puis_quarante_cinq_jours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[7], "Automatic test for fin_de_mois_puis_quarante_cinq_jours: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testDixJanvier20261.r.echeanceRegleGenerale, R.date(2026, 3, 17)) === 0))) {
       testDixJanvier20261;
-      R.error("AssertionFailed", loc[4], "Automatic test for échéance_règle_générale: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[8], "Automatic test for échéance_règle_générale: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testDixJanvier20261.r.echeanceFacturePeriodique, R.date(2026, 2, 24)) === 0))) {
       testDixJanvier20261;
-      R.error("AssertionFailed", loc[5], "Automatic test for échéance_facture_périodique: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[9], "Automatic test for échéance_facture_périodique: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testDixJanvier20261.r.echeanceMaximale, R.date(2026, 3, 17)) === 0))) {
       testDixJanvier20261;
-      R.error("AssertionFailed", loc[6], "Automatic test for échéance_maximale: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[10], "Automatic test for échéance_maximale: inconsistency between interpreter and runtime detected");
     }
     testDixJanvier2026Test = testDixJanvier20261;
     return testDixJanvier2026Test;
@@ -480,27 +480,27 @@ export const __tests: Record<string, () => unknown> = {
     testVingtMars20261 = testVingtMars2026({  });
     if ((!(R.compareDate(testVingtMars20261.r.soixanteJours, R.date(2026, 5, 19)) === 0))) {
       testVingtMars20261;
-      R.error("AssertionFailed", loc[1], "Automatic test for soixante_jours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[5], "Automatic test for soixante_jours: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testVingtMars20261.r.quaranteCinqJoursPuisFinDeMois, R.date(2026, 5, 31)) === 0))) {
       testVingtMars20261;
-      R.error("AssertionFailed", loc[2], "Automatic test for quarante_cinq_jours_puis_fin_de_mois: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[6], "Automatic test for quarante_cinq_jours_puis_fin_de_mois: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testVingtMars20261.r.finDeMoisPuisQuaranteCinqJours, R.date(2026, 5, 15)) === 0))) {
       testVingtMars20261;
-      R.error("AssertionFailed", loc[3], "Automatic test for fin_de_mois_puis_quarante_cinq_jours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[7], "Automatic test for fin_de_mois_puis_quarante_cinq_jours: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testVingtMars20261.r.echeanceRegleGenerale, R.date(2026, 5, 31)) === 0))) {
       testVingtMars20261;
-      R.error("AssertionFailed", loc[4], "Automatic test for échéance_règle_générale: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[8], "Automatic test for échéance_règle_générale: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testVingtMars20261.r.echeanceFacturePeriodique, R.date(2026, 5, 4)) === 0))) {
       testVingtMars20261;
-      R.error("AssertionFailed", loc[5], "Automatic test for échéance_facture_périodique: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[9], "Automatic test for échéance_facture_périodique: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testVingtMars20261.r.echeanceMaximale, R.date(2026, 5, 31)) === 0))) {
       testVingtMars20261;
-      R.error("AssertionFailed", loc[6], "Automatic test for échéance_maximale: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[10], "Automatic test for échéance_maximale: inconsistency between interpreter and runtime detected");
     }
     testVingtMars2026Test = testVingtMars20261;
     return testVingtMars2026Test;
@@ -511,27 +511,27 @@ export const __tests: Record<string, () => unknown> = {
     testFinDecembre20261 = testFinDecembre2026({  });
     if ((!(R.compareDate(testFinDecembre20261.r.soixanteJours, R.date(2027, 3, 1)) === 0))) {
       testFinDecembre20261;
-      R.error("AssertionFailed", loc[1], "Automatic test for soixante_jours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[5], "Automatic test for soixante_jours: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testFinDecembre20261.r.quaranteCinqJoursPuisFinDeMois, R.date(2027, 2, 28)) === 0))) {
       testFinDecembre20261;
-      R.error("AssertionFailed", loc[2], "Automatic test for quarante_cinq_jours_puis_fin_de_mois: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[6], "Automatic test for quarante_cinq_jours_puis_fin_de_mois: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testFinDecembre20261.r.finDeMoisPuisQuaranteCinqJours, R.date(2027, 2, 14)) === 0))) {
       testFinDecembre20261;
-      R.error("AssertionFailed", loc[3], "Automatic test for fin_de_mois_puis_quarante_cinq_jours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[7], "Automatic test for fin_de_mois_puis_quarante_cinq_jours: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testFinDecembre20261.r.echeanceRegleGenerale, R.date(2027, 3, 1)) === 0))) {
       testFinDecembre20261;
-      R.error("AssertionFailed", loc[4], "Automatic test for échéance_règle_générale: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[8], "Automatic test for échéance_règle_générale: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testFinDecembre20261.r.echeanceFacturePeriodique, R.date(2027, 2, 14)) === 0))) {
       testFinDecembre20261;
-      R.error("AssertionFailed", loc[5], "Automatic test for échéance_facture_périodique: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[9], "Automatic test for échéance_facture_périodique: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testFinDecembre20261.r.echeanceMaximale, R.date(2027, 3, 1)) === 0))) {
       testFinDecembre20261;
-      R.error("AssertionFailed", loc[6], "Automatic test for échéance_maximale: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[10], "Automatic test for échéance_maximale: inconsistency between interpreter and runtime detected");
     }
     testFinDecembre2026Test = testFinDecembre20261;
     return testFinDecembre2026Test;
@@ -542,27 +542,27 @@ export const __tests: Record<string, () => unknown> = {
     testPeriodique20271 = testPeriodique2027({  });
     if ((!(R.compareDate(testPeriodique20271.r.soixanteJours, R.date(2027, 3, 2)) === 0))) {
       testPeriodique20271;
-      R.error("AssertionFailed", loc[1], "Automatic test for soixante_jours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[5], "Automatic test for soixante_jours: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testPeriodique20271.r.quaranteCinqJoursPuisFinDeMois, R.date(2027, 2, 28)) === 0))) {
       testPeriodique20271;
-      R.error("AssertionFailed", loc[2], "Automatic test for quarante_cinq_jours_puis_fin_de_mois: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[6], "Automatic test for quarante_cinq_jours_puis_fin_de_mois: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testPeriodique20271.r.finDeMoisPuisQuaranteCinqJours, R.date(2027, 3, 17)) === 0))) {
       testPeriodique20271;
-      R.error("AssertionFailed", loc[3], "Automatic test for fin_de_mois_puis_quarante_cinq_jours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[7], "Automatic test for fin_de_mois_puis_quarante_cinq_jours: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testPeriodique20271.r.echeanceRegleGenerale, R.date(2027, 3, 17)) === 0))) {
       testPeriodique20271;
-      R.error("AssertionFailed", loc[4], "Automatic test for échéance_règle_générale: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[8], "Automatic test for échéance_règle_générale: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testPeriodique20271.r.echeanceFacturePeriodique, R.date(2027, 2, 15)) === 0))) {
       testPeriodique20271;
-      R.error("AssertionFailed", loc[5], "Automatic test for échéance_facture_périodique: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[9], "Automatic test for échéance_facture_périodique: inconsistency between interpreter and runtime detected");
     }
     if ((!(R.compareDate(testPeriodique20271.r.echeanceMaximale, R.date(2027, 2, 15)) === 0))) {
       testPeriodique20271;
-      R.error("AssertionFailed", loc[6], "Automatic test for échéance_maximale: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[10], "Automatic test for échéance_maximale: inconsistency between interpreter and runtime detected");
     }
     testPeriodique2027Test = testPeriodique20271;
     return testPeriodique2027Test;

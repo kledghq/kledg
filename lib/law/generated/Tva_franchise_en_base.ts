@@ -18,69 +18,69 @@ import * as decimalInternal from "./Decimal_internal"
 import * as decimalFr from "./Decimal_fr"
 import * as stdlibFr from "./Stdlib_fr"
 
-const $P0 = R.pos("franchise_tva.catala_fr", 47, 12, 47, 17, ["Franchise en base de TVA"])
-const $P1 = R.pos("franchise_tva.catala_fr", 63, 12, 63, 29, ["Franchise en base de TVA"])
-const $P2 = R.pos("franchise_tva.catala_fr", 65, 12, 65, 30, ["Franchise en base de TVA"])
-const $P3 = R.pos("franchise_tva.catala_fr", 66, 12, 66, 40, ["Franchise en base de TVA"])
-const $P4 = R.pos("franchise_tva.catala_fr", 67, 12, 67, 38, ["Franchise en base de TVA"])
-const $P5 = R.pos("franchise_tva.catala_fr", 68, 12, 68, 22, ["Franchise en base de TVA"])
-const $P6 = R.pos("franchise_tva.catala_fr", 76, 27, 76, 37, ["Texte applicable", "Franchise en base de TVA"])
-const $P7 = R.pos("franchise_tva.catala_fr", 81, 22, 81, 29, ["Texte applicable", "Franchise en base de TVA"])
-const $P8 = R.pos("franchise_tva.catala_fr", 85, 22, 85, 26, ["Texte applicable", "Franchise en base de TVA"])
-const $P9 = R.pos("franchise_tva.catala_fr", 89, 5, 90, 57, ["Texte applicable", "Franchise en base de TVA"])
-const $P10 = R.pos("franchise_tva.catala_fr", 95, 5, 105, 53, ["Texte applicable", "Franchise en base de TVA"])
-const $P11 = R.pos("franchise_tva.catala_fr", 108, 5, 118, 44, ["Texte applicable", "Franchise en base de TVA"])
-const $P12 = R.pos("franchise_tva.catala_fr", 121, 5, 124, 24, ["Texte applicable", "Franchise en base de TVA"])
-const $P13 = R.pos("franchise_tva.catala_fr", 148, 18, 148, 23, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P14 = R.pos("franchise_tva.catala_fr", 149, 22, 152, 4, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P15 = R.pos("franchise_tva.catala_fr", 150, 8, 150, 31, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P16 = R.pos("franchise_tva.catala_fr", 151, 8, 151, 22, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P17 = R.pos("franchise_tva.catala_fr", 156, 18, 156, 23, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P18 = R.pos("franchise_tva.catala_fr", 157, 22, 160, 4, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P19 = R.pos("franchise_tva.catala_fr", 158, 8, 158, 31, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P20 = R.pos("franchise_tva.catala_fr", 159, 8, 159, 22, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P21 = R.pos("franchise_tva.catala_fr", 183, 5, 183, 10, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P22 = R.pos("franchise_tva.catala_fr", 185, 22, 188, 4, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P23 = R.pos("franchise_tva.catala_fr", 186, 8, 186, 31, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P24 = R.pos("franchise_tva.catala_fr", 187, 8, 187, 22, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P25 = R.pos("franchise_tva.catala_fr", 194, 5, 194, 10, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P26 = R.pos("franchise_tva.catala_fr", 196, 22, 199, 4, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P27 = R.pos("franchise_tva.catala_fr", 197, 8, 197, 31, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P28 = R.pos("franchise_tva.catala_fr", 198, 8, 198, 22, ["Code général des impôts, article 293 B", "Franchise en base de TVA"])
-const $P29 = R.pos("franchise_tva.catala_fr", 252, 18, 252, 23, ["Code des impositions sur les biens et services, article L233-9", "Franchise en base de TVA"])
-const $P30 = R.pos("franchise_tva.catala_fr", 253, 22, 256, 4, ["Code des impositions sur les biens et services, article L233-9", "Franchise en base de TVA"])
-const $P31 = R.pos("franchise_tva.catala_fr", 254, 8, 254, 31, ["Code des impositions sur les biens et services, article L233-9", "Franchise en base de TVA"])
-const $P32 = R.pos("franchise_tva.catala_fr", 255, 8, 255, 22, ["Code des impositions sur les biens et services, article L233-9", "Franchise en base de TVA"])
-const $P33 = R.pos("franchise_tva.catala_fr", 261, 18, 261, 23, ["Code des impositions sur les biens et services, article L233-9", "Franchise en base de TVA"])
-const $P34 = R.pos("franchise_tva.catala_fr", 262, 22, 265, 4, ["Code des impositions sur les biens et services, article L233-9", "Franchise en base de TVA"])
-const $P35 = R.pos("franchise_tva.catala_fr", 263, 8, 263, 31, ["Code des impositions sur les biens et services, article L233-9", "Franchise en base de TVA"])
-const $P36 = R.pos("franchise_tva.catala_fr", 264, 8, 264, 22, ["Code des impositions sur les biens et services, article L233-9", "Franchise en base de TVA"])
-const $P37 = R.pos("franchise_tva.catala_fr", 294, 5, 294, 10, ["Code des impositions sur les biens et services, article L233-10", "Franchise en base de TVA"])
-const $P38 = R.pos("franchise_tva.catala_fr", 296, 22, 299, 4, ["Code des impositions sur les biens et services, article L233-10", "Franchise en base de TVA"])
-const $P39 = R.pos("franchise_tva.catala_fr", 297, 8, 297, 31, ["Code des impositions sur les biens et services, article L233-10", "Franchise en base de TVA"])
-const $P40 = R.pos("franchise_tva.catala_fr", 298, 8, 298, 22, ["Code des impositions sur les biens et services, article L233-10", "Franchise en base de TVA"])
-const $P41 = R.pos("franchise_tva.catala_fr", 304, 5, 304, 10, ["Code des impositions sur les biens et services, article L233-10", "Franchise en base de TVA"])
-const $P42 = R.pos("franchise_tva.catala_fr", 306, 22, 309, 4, ["Code des impositions sur les biens et services, article L233-10", "Franchise en base de TVA"])
-const $P43 = R.pos("franchise_tva.catala_fr", 307, 8, 307, 31, ["Code des impositions sur les biens et services, article L233-10", "Franchise en base de TVA"])
-const $P44 = R.pos("franchise_tva.catala_fr", 308, 8, 308, 22, ["Code des impositions sur les biens et services, article L233-10", "Franchise en base de TVA"])
-const $P45 = R.pos("franchise_tva.catala_fr", 317, 12, 317, 17, ["Tests", "Franchise en base de TVA"])
-const $P46 = R.pos("franchise_tva.catala_fr", 321, 5, 322, 52, ["Tests", "Franchise en base de TVA"])
-const $P47 = R.pos("franchise_tva.catala_fr", 323, 3, 323, 40, ["Tests", "Franchise en base de TVA"])
-const $P48 = R.pos("franchise_tva.catala_fr", 327, 12, 327, 13, ["Tests", "Franchise en base de TVA"])
-const $P49 = R.pos("franchise_tva.catala_fr", 332, 23, 343, 4, ["Tests", "Franchise en base de TVA"])
-const $P50 = R.pos("franchise_tva.catala_fr", 344, 3, 344, 29, ["Tests", "Franchise en base de TVA"])
-const $P51 = R.pos("franchise_tva.catala_fr", 348, 12, 348, 13, ["Tests", "Franchise en base de TVA"])
-const $P52 = R.pos("franchise_tva.catala_fr", 352, 23, 363, 4, ["Tests", "Franchise en base de TVA"])
-const $P53 = R.pos("franchise_tva.catala_fr", 364, 3, 364, 29, ["Tests", "Franchise en base de TVA"])
-const $P54 = R.pos("franchise_tva.catala_fr", 368, 12, 368, 13, ["Tests", "Franchise en base de TVA"])
-const $P55 = R.pos("franchise_tva.catala_fr", 372, 23, 383, 4, ["Tests", "Franchise en base de TVA"])
-const $P56 = R.pos("franchise_tva.catala_fr", 384, 3, 384, 25, ["Tests", "Franchise en base de TVA"])
-const $P57 = R.pos("franchise_tva.catala_fr", 388, 12, 388, 13, ["Tests", "Franchise en base de TVA"])
-const $P58 = R.pos("franchise_tva.catala_fr", 392, 23, 403, 4, ["Tests", "Franchise en base de TVA"])
-const $P59 = R.pos("franchise_tva.catala_fr", 404, 3, 404, 29, ["Tests", "Franchise en base de TVA"])
-const $P60 = R.pos("franchise_tva.catala_fr", 408, 12, 408, 13, ["Tests", "Franchise en base de TVA"])
-const $P61 = R.pos("franchise_tva.catala_fr", 412, 23, 423, 4, ["Tests", "Franchise en base de TVA"])
-const $P62 = R.pos("franchise_tva.catala_fr", 424, 3, 424, 63, ["Tests", "Franchise en base de TVA"])
+const $P0 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 20, 18, 20, 23, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P1 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 21, 22, 24, 4, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P2 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 22, 8, 22, 31, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P3 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 23, 8, 23, 22, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P4 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 28, 18, 28, 23, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P5 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 29, 22, 32, 4, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P6 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 30, 8, 30, 31, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P7 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 31, 8, 31, 22, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P8 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 53, 5, 53, 10, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P9 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 55, 22, 58, 4, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P10 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 56, 8, 56, 31, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P11 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 57, 8, 57, 22, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P12 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 64, 5, 64, 10, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P13 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 66, 22, 69, 4, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P14 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 67, 8, 67, 31, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P15 = R.pos("droit/fiscal/tva/franchise_en_base/cgi_293_b.catala_fr", 68, 8, 68, 22, ["Version du 2025-03-01 au 2027-01-01", "Code général des impôts, article 293 B"])
+const $P16 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_9.catala_fr", 21, 18, 21, 23, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-9"])
+const $P17 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_9.catala_fr", 22, 22, 25, 4, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-9"])
+const $P18 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_9.catala_fr", 23, 8, 23, 31, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-9"])
+const $P19 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_9.catala_fr", 24, 8, 24, 22, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-9"])
+const $P20 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_9.catala_fr", 30, 18, 30, 23, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-9"])
+const $P21 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_9.catala_fr", 31, 22, 34, 4, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-9"])
+const $P22 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_9.catala_fr", 32, 8, 32, 31, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-9"])
+const $P23 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_9.catala_fr", 33, 8, 33, 22, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-9"])
+const $P24 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_10.catala_fr", 27, 5, 27, 10, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-10"])
+const $P25 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_10.catala_fr", 29, 22, 32, 4, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-10"])
+const $P26 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_10.catala_fr", 30, 8, 30, 31, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-10"])
+const $P27 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_10.catala_fr", 31, 8, 31, 22, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-10"])
+const $P28 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_10.catala_fr", 37, 5, 37, 10, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-10"])
+const $P29 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_10.catala_fr", 39, 22, 42, 4, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-10"])
+const $P30 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_10.catala_fr", 40, 8, 40, 31, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-10"])
+const $P31 = R.pos("droit/fiscal/tva/franchise_en_base/cibs_l233_10.catala_fr", 41, 8, 41, 22, ["Version à compter du 2027-01-01", "Code des impositions sur les biens et services, article L233-10"])
+const $P32 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 6, 12, 6, 17, ["Tests"])
+const $P33 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 10, 5, 11, 52, ["Tests"])
+const $P34 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 12, 3, 12, 40, ["Tests"])
+const $P35 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 16, 12, 16, 13, ["Tests"])
+const $P36 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 21, 23, 32, 4, ["Tests"])
+const $P37 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 33, 3, 33, 29, ["Tests"])
+const $P38 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 37, 12, 37, 13, ["Tests"])
+const $P39 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 41, 23, 52, 4, ["Tests"])
+const $P40 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 53, 3, 53, 29, ["Tests"])
+const $P41 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 57, 12, 57, 13, ["Tests"])
+const $P42 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 61, 23, 72, 4, ["Tests"])
+const $P43 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 73, 3, 73, 25, ["Tests"])
+const $P44 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 77, 12, 77, 13, ["Tests"])
+const $P45 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 81, 23, 92, 4, ["Tests"])
+const $P46 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 93, 3, 93, 29, ["Tests"])
+const $P47 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 97, 12, 97, 13, ["Tests"])
+const $P48 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 101, 23, 112, 4, ["Tests"])
+const $P49 = R.pos("droit/fiscal/tva/franchise_en_base/tests.catala_fr", 113, 3, 113, 63, ["Tests"])
+const $P50 = R.pos("droit/fiscal/tva/franchise_en_base/tva_franchise_en_base.catala_fr", 45, 12, 45, 17, ["Franchise en base de TVA"])
+const $P51 = R.pos("droit/fiscal/tva/franchise_en_base/tva_franchise_en_base.catala_fr", 61, 12, 61, 29, ["Franchise en base de TVA"])
+const $P52 = R.pos("droit/fiscal/tva/franchise_en_base/tva_franchise_en_base.catala_fr", 63, 12, 63, 30, ["Franchise en base de TVA"])
+const $P53 = R.pos("droit/fiscal/tva/franchise_en_base/tva_franchise_en_base.catala_fr", 64, 12, 64, 40, ["Franchise en base de TVA"])
+const $P54 = R.pos("droit/fiscal/tva/franchise_en_base/tva_franchise_en_base.catala_fr", 65, 12, 65, 38, ["Franchise en base de TVA"])
+const $P55 = R.pos("droit/fiscal/tva/franchise_en_base/tva_franchise_en_base.catala_fr", 66, 12, 66, 22, ["Franchise en base de TVA"])
+const $P56 = R.pos("droit/fiscal/tva/franchise_en_base/tva_franchise_en_base.catala_fr", 74, 27, 74, 37, ["Texte applicable", "Franchise en base de TVA"])
+const $P57 = R.pos("droit/fiscal/tva/franchise_en_base/tva_franchise_en_base.catala_fr", 79, 22, 79, 29, ["Texte applicable", "Franchise en base de TVA"])
+const $P58 = R.pos("droit/fiscal/tva/franchise_en_base/tva_franchise_en_base.catala_fr", 83, 22, 83, 26, ["Texte applicable", "Franchise en base de TVA"])
+const $P59 = R.pos("droit/fiscal/tva/franchise_en_base/tva_franchise_en_base.catala_fr", 87, 5, 88, 57, ["Texte applicable", "Franchise en base de TVA"])
+const $P60 = R.pos("droit/fiscal/tva/franchise_en_base/tva_franchise_en_base.catala_fr", 99, 5, 109, 53, ["Règle commune aux versions", "Franchise en base de TVA"])
+const $P61 = R.pos("droit/fiscal/tva/franchise_en_base/tva_franchise_en_base.catala_fr", 112, 5, 122, 44, ["Règle commune aux versions", "Franchise en base de TVA"])
+const $P62 = R.pos("droit/fiscal/tva/franchise_en_base/tva_franchise_en_base.catala_fr", 125, 5, 128, 24, ["Règle commune aux versions", "Franchise en base de TVA"])
 
 export type Texte =
   | R.Enum<"AucunTexte", R.Unit>
@@ -191,13 +191,13 @@ export function texteApplicable(texteApplicableIn: TexteApplicableIn): TexteAppl
   let arg!: readonly [Texte, R.SourcePosition];
   dateAppreciation = texteApplicableIn.dateAppreciationIn;
   if ((R.compareDate(dateAppreciation, R.date(2027, 1, 1)) >= 0)) {
-    texte1__1 = R.present([R.inj("Cibs", R.UNIT, 2), loc[8]] as const);
+    texte1__1 = R.present([R.inj("Cibs", R.UNIT, 2), loc[58]] as const);
   } else {
      texte1__1 = R.absent;
   }
   if (texte1__1.tag === "Absent") {
     if ((R.compareDate(dateAppreciation, R.date(2025, 3, 1)) >= 0)) {
-      texte1 = R.present([R.inj("Cgi293B", R.UNIT, 1), loc[7]] as const);
+      texte1 = R.present([R.inj("Cgi293B", R.UNIT, 1), loc[57]] as const);
     } else {
        texte1 = R.absent;
     }
@@ -207,14 +207,14 @@ export function texteApplicable(texteApplicableIn: TexteApplicableIn): TexteAppl
     texte1 = R.present(x);
   }
   if (texte1.tag === "Absent") {
-    texte__1 = R.present([R.inj("AucunTexte", R.UNIT, 0), loc[6]] as const);
+    texte__1 = R.present([R.inj("AucunTexte", R.UNIT, 0), loc[56]] as const);
   }
   else if (texte1.tag === "Present") {
     x = texte1.value;
     texte__1 = R.present(x);
   }
   if (texte__1.tag === "Absent") {
-    R.error("NoValue", loc[0]);
+    R.error("NoValue", loc[50]);
   }
   else if (texte__1.tag === "Present") {
     arg = texte__1.value;
@@ -273,9 +273,9 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
   chiffreAffairesAnneeEnCours = entrepriseFranchiseeIn.chiffreAffairesAnneeEnCoursIn;
   result = texteApplicable({ dateAppreciationIn: dateAppreciation });
   result1 = { texte: result.texte };
-  texte = R.present([result1.texte, loc[9]] as const);
+  texte = R.present([result1.texte, loc[59]] as const);
   if (texte.tag === "Absent") {
-    R.error("NoValue", loc[37]);
+    R.error("NoValue", loc[24]);
   }
   else if (texte.tag === "Present") {
     arg = texte.value;
@@ -296,13 +296,13 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
     }
   }
   if (plafondPrincipal11__1) {
-    plafondPrincipal11 = R.present([{ anneeCivilePrecedente: BigInt(5000000), anneeEnCours: BigInt(5500000) }, loc[38]] as const);
+    plafondPrincipal11 = R.present([{ anneeCivilePrecedente: BigInt(5000000), anneeEnCours: BigInt(5500000) }, loc[25]] as const);
   } else {
      plafondPrincipal11 = R.absent;
   }
   if (plafondPrincipal11.tag === "Absent") {
     if (texte.tag === "Absent") {
-      R.error("NoValue", loc[29]);
+      R.error("NoValue", loc[16]);
     }
     else if (texte.tag === "Present") {
       arg = texte.value;
@@ -318,7 +318,7 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
       plafondPrincipal11__2 = true;
     }
     if (plafondPrincipal11__2) {
-      plafondPrincipal1__1 = R.present([{ anneeCivilePrecedente: BigInt(8500000), anneeEnCours: BigInt(9350000) }, loc[30]] as const);
+      plafondPrincipal1__1 = R.present([{ anneeCivilePrecedente: BigInt(8500000), anneeEnCours: BigInt(9350000) }, loc[17]] as const);
     } else {
        plafondPrincipal1__1 = R.absent;
     }
@@ -329,7 +329,7 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
   }
   if (plafondPrincipal1__1.tag === "Absent") {
     if (texte.tag === "Absent") {
-      R.error("NoValue", loc[21]);
+      R.error("NoValue", loc[8]);
     }
     else if (texte.tag === "Present") {
       arg = texte.value;
@@ -350,7 +350,7 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
       plafondPrincipal1__2 = false;
     }
     if (plafondPrincipal1__2) {
-      plafondPrincipal1 = R.present([{ anneeCivilePrecedente: BigInt(5000000), anneeEnCours: BigInt(5500000) }, loc[22]] as const);
+      plafondPrincipal1 = R.present([{ anneeCivilePrecedente: BigInt(5000000), anneeEnCours: BigInt(5500000) }, loc[9]] as const);
     } else {
        plafondPrincipal1 = R.absent;
     }
@@ -361,7 +361,7 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
   }
   if (plafondPrincipal1.tag === "Absent") {
     if (texte.tag === "Absent") {
-      R.error("NoValue", loc[13]);
+      R.error("NoValue", loc[0]);
     }
     else if (texte.tag === "Present") {
       arg = texte.value;
@@ -377,7 +377,7 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
       plafondPrincipal1__2 = false;
     }
     if (plafondPrincipal1__2) {
-      plafondPrincipal__1 = R.present([{ anneeCivilePrecedente: BigInt(8500000), anneeEnCours: BigInt(9350000) }, loc[14]] as const);
+      plafondPrincipal__1 = R.present([{ anneeCivilePrecedente: BigInt(8500000), anneeEnCours: BigInt(9350000) }, loc[1]] as const);
     } else {
        plafondPrincipal__1 = R.absent;
     }
@@ -387,14 +387,14 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
     plafondPrincipal__1 = R.present(x);
   }
   if (plafondPrincipal__1.tag === "Absent") {
-    R.error("NoValue", loc[1]);
+    R.error("NoValue", loc[51]);
   }
   else if (plafondPrincipal__1.tag === "Present") {
     arg = plafondPrincipal__1.value;
     plafondPrincipal = arg[0];
   }
   if (texte.tag === "Absent") {
-    R.error("NoValue", loc[41]);
+    R.error("NoValue", loc[28]);
   }
   else if (texte.tag === "Present") {
     arg = texte.value;
@@ -415,13 +415,13 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
     }
   }
   if (plafondSecondaire11__1) {
-    plafondSecondaire11 = R.present([{ anneeCivilePrecedente: BigInt(3500000), anneeEnCours: BigInt(3850000) }, loc[42]] as const);
+    plafondSecondaire11 = R.present([{ anneeCivilePrecedente: BigInt(3500000), anneeEnCours: BigInt(3850000) }, loc[29]] as const);
   } else {
      plafondSecondaire11 = R.absent;
   }
   if (plafondSecondaire11.tag === "Absent") {
     if (texte.tag === "Absent") {
-      R.error("NoValue", loc[33]);
+      R.error("NoValue", loc[20]);
     }
     else if (texte.tag === "Present") {
       arg = texte.value;
@@ -437,7 +437,7 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
       plafondSecondaire11__2 = true;
     }
     if (plafondSecondaire11__2) {
-      plafondSecondaire1__1 = R.present([{ anneeCivilePrecedente: BigInt(3750000), anneeEnCours: BigInt(4125000) }, loc[34]] as const);
+      plafondSecondaire1__1 = R.present([{ anneeCivilePrecedente: BigInt(3750000), anneeEnCours: BigInt(4125000) }, loc[21]] as const);
     } else {
        plafondSecondaire1__1 = R.absent;
     }
@@ -448,7 +448,7 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
   }
   if (plafondSecondaire1__1.tag === "Absent") {
     if (texte.tag === "Absent") {
-      R.error("NoValue", loc[25]);
+      R.error("NoValue", loc[12]);
     }
     else if (texte.tag === "Present") {
       arg = texte.value;
@@ -469,7 +469,7 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
       plafondSecondaire1__2 = false;
     }
     if (plafondSecondaire1__2) {
-      plafondSecondaire1 = R.present([{ anneeCivilePrecedente: BigInt(3500000), anneeEnCours: BigInt(3850000) }, loc[26]] as const);
+      plafondSecondaire1 = R.present([{ anneeCivilePrecedente: BigInt(3500000), anneeEnCours: BigInt(3850000) }, loc[13]] as const);
     } else {
        plafondSecondaire1 = R.absent;
     }
@@ -480,7 +480,7 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
   }
   if (plafondSecondaire1.tag === "Absent") {
     if (texte.tag === "Absent") {
-      R.error("NoValue", loc[17]);
+      R.error("NoValue", loc[4]);
     }
     else if (texte.tag === "Present") {
       arg = texte.value;
@@ -496,7 +496,7 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
       plafondSecondaire1__2 = false;
     }
     if (plafondSecondaire1__2) {
-      plafondSecondaire__1 = R.present([{ anneeCivilePrecedente: BigInt(3750000), anneeEnCours: BigInt(4125000) }, loc[18]] as const);
+      plafondSecondaire__1 = R.present([{ anneeCivilePrecedente: BigInt(3750000), anneeEnCours: BigInt(4125000) }, loc[5]] as const);
     } else {
        plafondSecondaire__1 = R.absent;
     }
@@ -506,7 +506,7 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
     plafondSecondaire__1 = R.present(x);
   }
   if (plafondSecondaire__1.tag === "Absent") {
-    R.error("NoValue", loc[2]);
+    R.error("NoValue", loc[52]);
   }
   else if (plafondSecondaire__1.tag === "Present") {
     arg = plafondSecondaire__1.value;
@@ -518,9 +518,9 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
   else if (activite.tag === "AvocatAuteurArtisteInterprete") {
     depassementAnneePrecedente__1 = ((chiffreAffairesAnneePrecedente.operationsMetiers > plafondPrincipal.anneeCivilePrecedente) || (chiffreAffairesAnneePrecedente.autresOperations > plafondSecondaire.anneeCivilePrecedente));
   }
-  depassementAnneePrecedente__2 = R.present([depassementAnneePrecedente__1, loc[10]] as const);
+  depassementAnneePrecedente__2 = R.present([depassementAnneePrecedente__1, loc[60]] as const);
   if (depassementAnneePrecedente__2.tag === "Absent") {
-    R.error("NoValue", loc[3]);
+    R.error("NoValue", loc[53]);
   }
   else if (depassementAnneePrecedente__2.tag === "Present") {
     arg = depassementAnneePrecedente__2.value;
@@ -532,17 +532,17 @@ export function entrepriseFranchisee(entrepriseFranchiseeIn: EntrepriseFranchise
   else if (activite.tag === "AvocatAuteurArtisteInterprete") {
     depassementAnneeEnCours__1 = ((chiffreAffairesAnneeEnCours.operationsMetiers > plafondPrincipal.anneeEnCours) || (chiffreAffairesAnneeEnCours.autresOperations > plafondSecondaire.anneeEnCours));
   }
-  depassementAnneeEnCours__2 = R.present([depassementAnneeEnCours__1, loc[11]] as const);
+  depassementAnneeEnCours__2 = R.present([depassementAnneeEnCours__1, loc[61]] as const);
   if (depassementAnneeEnCours__2.tag === "Absent") {
-    R.error("NoValue", loc[4]);
+    R.error("NoValue", loc[54]);
   }
   else if (depassementAnneeEnCours__2.tag === "Present") {
     arg = depassementAnneeEnCours__2.value;
     depassementAnneeEnCours = arg[0];
   }
-  franchisee__1 = R.present([(territoire && ((!depassementAnneePrecedente) && ((!depassementAnneeEnCours) && (!renonciation)))), loc[12]] as const);
+  franchisee__1 = R.present([(territoire && ((!depassementAnneePrecedente) && ((!depassementAnneeEnCours) && (!renonciation)))), loc[62]] as const);
   if (franchisee__1.tag === "Absent") {
-    R.error("NoValue", loc[5]);
+    R.error("NoValue", loc[55]);
   }
   else if (franchisee__1.tag === "Present") {
     arg = franchisee__1.value;
@@ -560,9 +560,9 @@ export function testAvant2025(testAvant2025In: TestAvant2025In): TestAvant2025 {
   let testAvant2025__1!: boolean;
   result = texteApplicable({ dateAppreciationIn: R.date(2025, 2, 28) });
   result1 = { texte: result.texte };
-  texte__1 = R.present([result1.texte, loc[46]] as const);
+  texte__1 = R.present([result1.texte, loc[33]] as const);
   if (texte__1.tag === "Absent") {
-    R.error("NoValue", loc[45]);
+    R.error("NoValue", loc[32]);
   }
   else if (texte__1.tag === "Present") {
     arg = texte__1.value;
@@ -579,7 +579,7 @@ export function testAvant2025(testAvant2025In: TestAvant2025In): TestAvant2025 {
   }
   if ((!testAvant2025__1)) {
     texte;
-    R.error("AssertionFailed", loc[47]);
+    R.error("AssertionFailed", loc[34]);
   }
   return { texte: texte };
 }
@@ -592,9 +592,9 @@ export function testConsultant2026(testConsultant2026In: TestConsultant2026In): 
   let arg!: readonly [EntrepriseFranchisee, R.SourcePosition];
   result = entrepriseFranchisee({ dateAppreciationIn: R.date(2026, 12, 31), activiteIn: R.inj("Generale", R.UNIT, 0), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: { toutesOperations: BigInt(4000000), prestationsDeServices: BigInt(4000000), operationsMetiers: BigInt(0), autresOperations: BigInt(0) }, chiffreAffairesAnneeEnCoursIn: { toutesOperations: BigInt(1000000), prestationsDeServices: BigInt(1000000), operationsMetiers: BigInt(0), autresOperations: BigInt(0) } });
   result1 = { plafondPrincipal: result.plafondPrincipal, plafondSecondaire: result.plafondSecondaire, depassementAnneePrecedente: result.depassementAnneePrecedente, depassementAnneeEnCours: result.depassementAnneeEnCours, franchisee: result.franchisee };
-  r__1 = R.present([result1, loc[49]] as const);
+  r__1 = R.present([result1, loc[36]] as const);
   if (r__1.tag === "Absent") {
-    R.error("NoValue", loc[48]);
+    R.error("NoValue", loc[35]);
   }
   else if (r__1.tag === "Present") {
     arg = r__1.value;
@@ -602,7 +602,7 @@ export function testConsultant2026(testConsultant2026In: TestConsultant2026In): 
   }
   if ((!(!r.franchisee))) {
     r;
-    R.error("AssertionFailed", loc[50]);
+    R.error("AssertionFailed", loc[37]);
   }
   return { r: r };
 }
@@ -615,9 +615,9 @@ export function testConsultant2027(testConsultant2027In: TestConsultant2027In): 
   let arg!: readonly [EntrepriseFranchisee, R.SourcePosition];
   result = entrepriseFranchisee({ dateAppreciationIn: R.date(2027, 1, 1), activiteIn: R.inj("Generale", R.UNIT, 0), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: { toutesOperations: BigInt(4000000), prestationsDeServices: BigInt(4000000), operationsMetiers: BigInt(0), autresOperations: BigInt(0) }, chiffreAffairesAnneeEnCoursIn: { toutesOperations: BigInt(0), prestationsDeServices: BigInt(0), operationsMetiers: BigInt(0), autresOperations: BigInt(0) } });
   result1 = { plafondPrincipal: result.plafondPrincipal, plafondSecondaire: result.plafondSecondaire, depassementAnneePrecedente: result.depassementAnneePrecedente, depassementAnneeEnCours: result.depassementAnneeEnCours, franchisee: result.franchisee };
-  r__1 = R.present([result1, loc[52]] as const);
+  r__1 = R.present([result1, loc[39]] as const);
   if (r__1.tag === "Absent") {
-    R.error("NoValue", loc[51]);
+    R.error("NoValue", loc[38]);
   }
   else if (r__1.tag === "Present") {
     arg = r__1.value;
@@ -625,7 +625,7 @@ export function testConsultant2027(testConsultant2027In: TestConsultant2027In): 
   }
   if ((!(!r.franchisee))) {
     r;
-    R.error("AssertionFailed", loc[53]);
+    R.error("AssertionFailed", loc[40]);
   }
   return { r: r };
 }
@@ -638,9 +638,9 @@ export function testAvocat2026(testAvocat2026In: TestAvocat2026In): TestAvocat20
   let arg!: readonly [EntrepriseFranchisee, R.SourcePosition];
   result = entrepriseFranchisee({ dateAppreciationIn: R.date(2026, 6, 30), activiteIn: R.inj("AvocatAuteurArtisteInterprete", R.UNIT, 1), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: { toutesOperations: BigInt(4500000), prestationsDeServices: BigInt(4500000), operationsMetiers: BigInt(4500000), autresOperations: BigInt(0) }, chiffreAffairesAnneeEnCoursIn: { toutesOperations: BigInt(2000000), prestationsDeServices: BigInt(2000000), operationsMetiers: BigInt(2000000), autresOperations: BigInt(0) } });
   result1 = { plafondPrincipal: result.plafondPrincipal, plafondSecondaire: result.plafondSecondaire, depassementAnneePrecedente: result.depassementAnneePrecedente, depassementAnneeEnCours: result.depassementAnneeEnCours, franchisee: result.franchisee };
-  r__1 = R.present([result1, loc[55]] as const);
+  r__1 = R.present([result1, loc[42]] as const);
   if (r__1.tag === "Absent") {
-    R.error("NoValue", loc[54]);
+    R.error("NoValue", loc[41]);
   }
   else if (r__1.tag === "Present") {
     arg = r__1.value;
@@ -648,7 +648,7 @@ export function testAvocat2026(testAvocat2026In: TestAvocat2026In): TestAvocat20
   }
   if ((!r.franchisee)) {
     r;
-    R.error("AssertionFailed", loc[56]);
+    R.error("AssertionFailed", loc[43]);
   }
   return { r: r };
 }
@@ -661,9 +661,9 @@ export function testAvocat2027(testAvocat2027In: TestAvocat2027In): TestAvocat20
   let arg!: readonly [EntrepriseFranchisee, R.SourcePosition];
   result = entrepriseFranchisee({ dateAppreciationIn: R.date(2027, 3, 15), activiteIn: R.inj("AvocatAuteurArtisteInterprete", R.UNIT, 1), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: { toutesOperations: BigInt(3600000), prestationsDeServices: BigInt(0), operationsMetiers: BigInt(0), autresOperations: BigInt(3600000) }, chiffreAffairesAnneeEnCoursIn: { toutesOperations: BigInt(0), prestationsDeServices: BigInt(0), operationsMetiers: BigInt(0), autresOperations: BigInt(0) } });
   result1 = { plafondPrincipal: result.plafondPrincipal, plafondSecondaire: result.plafondSecondaire, depassementAnneePrecedente: result.depassementAnneePrecedente, depassementAnneeEnCours: result.depassementAnneeEnCours, franchisee: result.franchisee };
-  r__1 = R.present([result1, loc[58]] as const);
+  r__1 = R.present([result1, loc[45]] as const);
   if (r__1.tag === "Absent") {
-    R.error("NoValue", loc[57]);
+    R.error("NoValue", loc[44]);
   }
   else if (r__1.tag === "Present") {
     arg = r__1.value;
@@ -671,7 +671,7 @@ export function testAvocat2027(testAvocat2027In: TestAvocat2027In): TestAvocat20
   }
   if ((!(!r.franchisee))) {
     r;
-    R.error("AssertionFailed", loc[59]);
+    R.error("AssertionFailed", loc[46]);
   }
   return { r: r };
 }
@@ -684,9 +684,9 @@ export function testGrandeEntreprise(testGrandeEntrepriseIn: TestGrandeEntrepris
   let arg!: readonly [EntrepriseFranchisee, R.SourcePosition];
   result = entrepriseFranchisee({ dateAppreciationIn: R.date(2027, 6, 1), activiteIn: R.inj("Generale", R.UNIT, 0), territoireIn: true, renonciationIn: false, chiffreAffairesAnneePrecedenteIn: { toutesOperations: BigInt(3000000000), prestationsDeServices: BigInt(0), operationsMetiers: BigInt(0), autresOperations: BigInt(0) }, chiffreAffairesAnneeEnCoursIn: { toutesOperations: BigInt(0), prestationsDeServices: BigInt(0), operationsMetiers: BigInt(0), autresOperations: BigInt(0) } });
   result1 = { plafondPrincipal: result.plafondPrincipal, plafondSecondaire: result.plafondSecondaire, depassementAnneePrecedente: result.depassementAnneePrecedente, depassementAnneeEnCours: result.depassementAnneeEnCours, franchisee: result.franchisee };
-  r__1 = R.present([result1, loc[61]] as const);
+  r__1 = R.present([result1, loc[48]] as const);
   if (r__1.tag === "Absent") {
-    R.error("NoValue", loc[60]);
+    R.error("NoValue", loc[47]);
   }
   else if (r__1.tag === "Present") {
     arg = r__1.value;
@@ -694,7 +694,7 @@ export function testGrandeEntreprise(testGrandeEntrepriseIn: TestGrandeEntrepris
   }
   if ((!(r.depassementAnneePrecedente && (!r.franchisee)))) {
     r;
-    R.error("AssertionFailed", loc[62]);
+    R.error("AssertionFailed", loc[49]);
   }
   return { r: r };
 }
@@ -705,9 +705,9 @@ export const __tests: Record<string, () => unknown> = {
     let testAvant20251!: TestAvant2025;
     let testAvant2025Test!: TestAvant2025;
     testAvant20251 = testAvant2025({  });
-    if ((!R.eq(loc[45], testAvant20251.texte, R.inj("AucunTexte", R.UNIT, 0)))) {
+    if ((!R.eq(loc[32], testAvant20251.texte, R.inj("AucunTexte", R.UNIT, 0)))) {
       testAvant20251;
-      R.error("AssertionFailed", loc[45], "Automatic test for texte: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[32], "Automatic test for texte: inconsistency between interpreter and runtime detected");
     }
     testAvant2025Test = testAvant20251;
     return testAvant2025Test;
@@ -718,31 +718,31 @@ export const __tests: Record<string, () => unknown> = {
     testConsultant20261 = testConsultant2026({  });
     if ((!(testConsultant20261.r.plafondPrincipal.anneeCivilePrecedente === BigInt(8500000)))) {
       testConsultant20261;
-      R.error("AssertionFailed", loc[15], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[2], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testConsultant20261.r.plafondPrincipal.anneeEnCours === BigInt(9350000)))) {
       testConsultant20261;
-      R.error("AssertionFailed", loc[16], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[3], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testConsultant20261.r.plafondSecondaire.anneeCivilePrecedente === BigInt(3750000)))) {
       testConsultant20261;
-      R.error("AssertionFailed", loc[19], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[6], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testConsultant20261.r.plafondSecondaire.anneeEnCours === BigInt(4125000)))) {
       testConsultant20261;
-      R.error("AssertionFailed", loc[20], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[7], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testConsultant20261.r.depassementAnneePrecedente === true))) {
       testConsultant20261;
-      R.error("AssertionFailed", loc[3], "Automatic test for dépassement_année_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[53], "Automatic test for dépassement_année_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testConsultant20261.r.depassementAnneeEnCours === false))) {
       testConsultant20261;
-      R.error("AssertionFailed", loc[4], "Automatic test for dépassement_année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[54], "Automatic test for dépassement_année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testConsultant20261.r.franchisee === false))) {
       testConsultant20261;
-      R.error("AssertionFailed", loc[5], "Automatic test for franchisée: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[55], "Automatic test for franchisée: inconsistency between interpreter and runtime detected");
     }
     testConsultant2026Test = testConsultant20261;
     return testConsultant2026Test;
@@ -753,31 +753,31 @@ export const __tests: Record<string, () => unknown> = {
     testConsultant20271 = testConsultant2027({  });
     if ((!(testConsultant20271.r.plafondPrincipal.anneeCivilePrecedente === BigInt(8500000)))) {
       testConsultant20271;
-      R.error("AssertionFailed", loc[31], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[18], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testConsultant20271.r.plafondPrincipal.anneeEnCours === BigInt(9350000)))) {
       testConsultant20271;
-      R.error("AssertionFailed", loc[32], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[19], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testConsultant20271.r.plafondSecondaire.anneeCivilePrecedente === BigInt(3750000)))) {
       testConsultant20271;
-      R.error("AssertionFailed", loc[35], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[22], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testConsultant20271.r.plafondSecondaire.anneeEnCours === BigInt(4125000)))) {
       testConsultant20271;
-      R.error("AssertionFailed", loc[36], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[23], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testConsultant20271.r.depassementAnneePrecedente === true))) {
       testConsultant20271;
-      R.error("AssertionFailed", loc[3], "Automatic test for dépassement_année_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[53], "Automatic test for dépassement_année_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testConsultant20271.r.depassementAnneeEnCours === false))) {
       testConsultant20271;
-      R.error("AssertionFailed", loc[4], "Automatic test for dépassement_année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[54], "Automatic test for dépassement_année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testConsultant20271.r.franchisee === false))) {
       testConsultant20271;
-      R.error("AssertionFailed", loc[5], "Automatic test for franchisée: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[55], "Automatic test for franchisée: inconsistency between interpreter and runtime detected");
     }
     testConsultant2027Test = testConsultant20271;
     return testConsultant2027Test;
@@ -788,31 +788,31 @@ export const __tests: Record<string, () => unknown> = {
     testAvocat20261 = testAvocat2026({  });
     if ((!(testAvocat20261.r.plafondPrincipal.anneeCivilePrecedente === BigInt(5000000)))) {
       testAvocat20261;
-      R.error("AssertionFailed", loc[23], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[10], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testAvocat20261.r.plafondPrincipal.anneeEnCours === BigInt(5500000)))) {
       testAvocat20261;
-      R.error("AssertionFailed", loc[24], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[11], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testAvocat20261.r.plafondSecondaire.anneeCivilePrecedente === BigInt(3500000)))) {
       testAvocat20261;
-      R.error("AssertionFailed", loc[27], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[14], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testAvocat20261.r.plafondSecondaire.anneeEnCours === BigInt(3850000)))) {
       testAvocat20261;
-      R.error("AssertionFailed", loc[28], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[15], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testAvocat20261.r.depassementAnneePrecedente === false))) {
       testAvocat20261;
-      R.error("AssertionFailed", loc[3], "Automatic test for dépassement_année_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[53], "Automatic test for dépassement_année_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testAvocat20261.r.depassementAnneeEnCours === false))) {
       testAvocat20261;
-      R.error("AssertionFailed", loc[4], "Automatic test for dépassement_année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[54], "Automatic test for dépassement_année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testAvocat20261.r.franchisee === true))) {
       testAvocat20261;
-      R.error("AssertionFailed", loc[5], "Automatic test for franchisée: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[55], "Automatic test for franchisée: inconsistency between interpreter and runtime detected");
     }
     testAvocat2026Test = testAvocat20261;
     return testAvocat2026Test;
@@ -823,31 +823,31 @@ export const __tests: Record<string, () => unknown> = {
     testAvocat20271 = testAvocat2027({  });
     if ((!(testAvocat20271.r.plafondPrincipal.anneeCivilePrecedente === BigInt(5000000)))) {
       testAvocat20271;
-      R.error("AssertionFailed", loc[39], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[26], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testAvocat20271.r.plafondPrincipal.anneeEnCours === BigInt(5500000)))) {
       testAvocat20271;
-      R.error("AssertionFailed", loc[40], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[27], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testAvocat20271.r.plafondSecondaire.anneeCivilePrecedente === BigInt(3500000)))) {
       testAvocat20271;
-      R.error("AssertionFailed", loc[43], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[30], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testAvocat20271.r.plafondSecondaire.anneeEnCours === BigInt(3850000)))) {
       testAvocat20271;
-      R.error("AssertionFailed", loc[44], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[31], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testAvocat20271.r.depassementAnneePrecedente === true))) {
       testAvocat20271;
-      R.error("AssertionFailed", loc[3], "Automatic test for dépassement_année_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[53], "Automatic test for dépassement_année_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testAvocat20271.r.depassementAnneeEnCours === false))) {
       testAvocat20271;
-      R.error("AssertionFailed", loc[4], "Automatic test for dépassement_année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[54], "Automatic test for dépassement_année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testAvocat20271.r.franchisee === false))) {
       testAvocat20271;
-      R.error("AssertionFailed", loc[5], "Automatic test for franchisée: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[55], "Automatic test for franchisée: inconsistency between interpreter and runtime detected");
     }
     testAvocat2027Test = testAvocat20271;
     return testAvocat2027Test;
@@ -858,31 +858,31 @@ export const __tests: Record<string, () => unknown> = {
     testGrandeEntreprise1 = testGrandeEntreprise({  });
     if ((!(testGrandeEntreprise1.r.plafondPrincipal.anneeCivilePrecedente === BigInt(8500000)))) {
       testGrandeEntreprise1;
-      R.error("AssertionFailed", loc[31], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[18], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testGrandeEntreprise1.r.plafondPrincipal.anneeEnCours === BigInt(9350000)))) {
       testGrandeEntreprise1;
-      R.error("AssertionFailed", loc[32], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[19], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testGrandeEntreprise1.r.plafondSecondaire.anneeCivilePrecedente === BigInt(3750000)))) {
       testGrandeEntreprise1;
-      R.error("AssertionFailed", loc[35], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[22], "Automatic test for année_civile_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testGrandeEntreprise1.r.plafondSecondaire.anneeEnCours === BigInt(4125000)))) {
       testGrandeEntreprise1;
-      R.error("AssertionFailed", loc[36], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[23], "Automatic test for année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testGrandeEntreprise1.r.depassementAnneePrecedente === true))) {
       testGrandeEntreprise1;
-      R.error("AssertionFailed", loc[3], "Automatic test for dépassement_année_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[53], "Automatic test for dépassement_année_précédente: inconsistency between interpreter and runtime detected");
     }
     if ((!(testGrandeEntreprise1.r.depassementAnneeEnCours === false))) {
       testGrandeEntreprise1;
-      R.error("AssertionFailed", loc[4], "Automatic test for dépassement_année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[54], "Automatic test for dépassement_année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testGrandeEntreprise1.r.franchisee === false))) {
       testGrandeEntreprise1;
-      R.error("AssertionFailed", loc[5], "Automatic test for franchisée: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[55], "Automatic test for franchisée: inconsistency between interpreter and runtime detected");
     }
     testGrandeEntrepriseTest = testGrandeEntreprise1;
     return testGrandeEntrepriseTest;

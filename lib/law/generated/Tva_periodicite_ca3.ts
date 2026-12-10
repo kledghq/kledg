@@ -18,65 +18,65 @@ import * as decimalInternal from "./Decimal_internal"
 import * as decimalFr from "./Decimal_fr"
 import * as stdlibFr from "./Stdlib_fr"
 
-const $P0 = R.pos("periodicite_ca3.catala_fr", 33, 12, 33, 17, ["Périodicité de la déclaration de TVA (CA3)"])
-const $P1 = R.pos("periodicite_ca3.catala_fr", 49, 12, 49, 31, ["Périodicité de la déclaration de TVA (CA3)"])
-const $P2 = R.pos("periodicite_ca3.catala_fr", 50, 12, 50, 34, ["Périodicité de la déclaration de TVA (CA3)"])
-const $P3 = R.pos("periodicite_ca3.catala_fr", 51, 12, 51, 32, ["Périodicité de la déclaration de TVA (CA3)"])
-const $P4 = R.pos("periodicite_ca3.catala_fr", 52, 12, 52, 46, ["Périodicité de la déclaration de TVA (CA3)"])
-const $P5 = R.pos("periodicite_ca3.catala_fr", 56, 12, 56, 40, ["Périodicité de la déclaration de TVA (CA3)"])
-const $P6 = R.pos("periodicite_ca3.catala_fr", 57, 12, 57, 23, ["Périodicité de la déclaration de TVA (CA3)"])
-const $P7 = R.pos("periodicite_ca3.catala_fr", 65, 27, 65, 37, ["Texte applicable", "Périodicité de la déclaration de TVA (CA3)"])
-const $P8 = R.pos("periodicite_ca3.catala_fr", 70, 22, 70, 33, ["Texte applicable", "Périodicité de la déclaration de TVA (CA3)"])
-const $P9 = R.pos("periodicite_ca3.catala_fr", 74, 22, 74, 33, ["Texte applicable", "Périodicité de la déclaration de TVA (CA3)"])
-const $P10 = R.pos("periodicite_ca3.catala_fr", 78, 5, 79, 57, ["Texte applicable", "Périodicité de la déclaration de TVA (CA3)"])
-const $P11 = R.pos("periodicite_ca3.catala_fr", 84, 5, 86, 20, ["Texte applicable", "Périodicité de la déclaration de TVA (CA3)"])
-const $P12 = R.pos("periodicite_ca3.catala_fr", 109, 18, 109, 23, ["Article 287, rédaction de 2026", "Périodicité de la déclaration de TVA (CA3)"])
-const $P13 = R.pos("periodicite_ca3.catala_fr", 110, 22, 110, 45, ["Article 287, rédaction de 2026", "Périodicité de la déclaration de TVA (CA3)"])
-const $P14 = R.pos("periodicite_ca3.catala_fr", 114, 18, 114, 23, ["Article 287, rédaction de 2026", "Périodicité de la déclaration de TVA (CA3)"])
-const $P15 = R.pos("periodicite_ca3.catala_fr", 115, 22, 115, 28, ["Article 287, rédaction de 2026", "Périodicité de la déclaration de TVA (CA3)"])
-const $P16 = R.pos("periodicite_ca3.catala_fr", 119, 18, 119, 23, ["Article 287, rédaction de 2026", "Périodicité de la déclaration de TVA (CA3)"])
-const $P17 = R.pos("periodicite_ca3.catala_fr", 120, 22, 120, 28, ["Article 287, rédaction de 2026", "Périodicité de la déclaration de TVA (CA3)"])
-const $P18 = R.pos("periodicite_ca3.catala_fr", 124, 18, 124, 23, ["Article 287, rédaction de 2026", "Périodicité de la déclaration de TVA (CA3)"])
-const $P19 = R.pos("periodicite_ca3.catala_fr", 125, 22, 125, 54, ["Article 287, rédaction de 2026", "Périodicité de la déclaration de TVA (CA3)"])
-const $P20 = R.pos("periodicite_ca3.catala_fr", 130, 18, 130, 23, ["Article 287, rédaction de 2026", "Périodicité de la déclaration de TVA (CA3)"])
-const $P21 = R.pos("periodicite_ca3.catala_fr", 131, 22, 131, 26, ["Article 287, rédaction de 2026", "Périodicité de la déclaration de TVA (CA3)"])
-const $P22 = R.pos("periodicite_ca3.catala_fr", 185, 18, 185, 23, ["Article 287, rédaction de 2027", "Périodicité de la déclaration de TVA (CA3)"])
-const $P23 = R.pos("periodicite_ca3.catala_fr", 186, 22, 186, 28, ["Article 287, rédaction de 2027", "Périodicité de la déclaration de TVA (CA3)"])
-const $P24 = R.pos("periodicite_ca3.catala_fr", 190, 18, 190, 23, ["Article 287, rédaction de 2027", "Périodicité de la déclaration de TVA (CA3)"])
-const $P25 = R.pos("periodicite_ca3.catala_fr", 191, 22, 191, 49, ["Article 287, rédaction de 2027", "Périodicité de la déclaration de TVA (CA3)"])
-const $P26 = R.pos("periodicite_ca3.catala_fr", 195, 18, 195, 23, ["Article 287, rédaction de 2027", "Périodicité de la déclaration de TVA (CA3)"])
-const $P27 = R.pos("periodicite_ca3.catala_fr", 196, 22, 196, 49, ["Article 287, rédaction de 2027", "Périodicité de la déclaration de TVA (CA3)"])
-const $P28 = R.pos("periodicite_ca3.catala_fr", 200, 18, 200, 23, ["Article 287, rédaction de 2027", "Périodicité de la déclaration de TVA (CA3)"])
-const $P29 = R.pos("periodicite_ca3.catala_fr", 201, 22, 201, 67, ["Article 287, rédaction de 2027", "Périodicité de la déclaration de TVA (CA3)"])
-const $P30 = R.pos("periodicite_ca3.catala_fr", 205, 18, 205, 23, ["Article 287, rédaction de 2027", "Périodicité de la déclaration de TVA (CA3)"])
-const $P31 = R.pos("periodicite_ca3.catala_fr", 207, 5, 208, 40, ["Article 287, rédaction de 2027", "Périodicité de la déclaration de TVA (CA3)"])
-const $P32 = R.pos("periodicite_ca3.catala_fr", 216, 12, 216, 17, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P33 = R.pos("periodicite_ca3.catala_fr", 220, 5, 221, 52, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P34 = R.pos("periodicite_ca3.catala_fr", 222, 3, 222, 40, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P35 = R.pos("periodicite_ca3.catala_fr", 226, 12, 226, 13, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P36 = R.pos("periodicite_ca3.catala_fr", 230, 23, 236, 4, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P37 = R.pos("periodicite_ca3.catala_fr", 237, 3, 237, 42, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P38 = R.pos("periodicite_ca3.catala_fr", 237, 13, 237, 42, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P39 = R.pos("periodicite_ca3.catala_fr", 241, 12, 241, 13, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P40 = R.pos("periodicite_ca3.catala_fr", 245, 23, 251, 4, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P41 = R.pos("periodicite_ca3.catala_fr", 252, 3, 252, 38, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P42 = R.pos("periodicite_ca3.catala_fr", 252, 13, 252, 38, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P43 = R.pos("periodicite_ca3.catala_fr", 256, 12, 256, 13, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P44 = R.pos("periodicite_ca3.catala_fr", 261, 23, 267, 4, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P45 = R.pos("periodicite_ca3.catala_fr", 268, 3, 268, 42, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P46 = R.pos("periodicite_ca3.catala_fr", 268, 13, 268, 42, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P47 = R.pos("periodicite_ca3.catala_fr", 272, 12, 272, 13, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P48 = R.pos("periodicite_ca3.catala_fr", 275, 23, 281, 4, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P49 = R.pos("periodicite_ca3.catala_fr", 282, 3, 282, 38, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P50 = R.pos("periodicite_ca3.catala_fr", 282, 13, 282, 38, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P51 = R.pos("periodicite_ca3.catala_fr", 286, 12, 286, 13, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P52 = R.pos("periodicite_ca3.catala_fr", 289, 23, 295, 4, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P53 = R.pos("periodicite_ca3.catala_fr", 296, 3, 296, 72, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P54 = R.pos("periodicite_ca3.catala_fr", 296, 47, 296, 72, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P55 = R.pos("periodicite_ca3.catala_fr", 300, 12, 300, 13, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P56 = R.pos("periodicite_ca3.catala_fr", 304, 23, 310, 4, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P57 = R.pos("periodicite_ca3.catala_fr", 311, 3, 311, 38, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
-const $P58 = R.pos("periodicite_ca3.catala_fr", 311, 13, 311, 38, ["Tests", "Périodicité de la déclaration de TVA (CA3)"])
+const $P0 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 21, 18, 21, 23, ["Version du 2025-01-01 au 2027-01-01", "Code général des impôts, article 287"])
+const $P1 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 22, 22, 22, 45, ["Version du 2025-01-01 au 2027-01-01", "Code général des impôts, article 287"])
+const $P2 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 26, 18, 26, 23, ["Version du 2025-01-01 au 2027-01-01", "Code général des impôts, article 287"])
+const $P3 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 27, 22, 27, 28, ["Version du 2025-01-01 au 2027-01-01", "Code général des impôts, article 287"])
+const $P4 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 31, 18, 31, 23, ["Version du 2025-01-01 au 2027-01-01", "Code général des impôts, article 287"])
+const $P5 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 32, 22, 32, 28, ["Version du 2025-01-01 au 2027-01-01", "Code général des impôts, article 287"])
+const $P6 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 36, 18, 36, 23, ["Version du 2025-01-01 au 2027-01-01", "Code général des impôts, article 287"])
+const $P7 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 37, 22, 37, 54, ["Version du 2025-01-01 au 2027-01-01", "Code général des impôts, article 287"])
+const $P8 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 42, 18, 42, 23, ["Version du 2025-01-01 au 2027-01-01", "Code général des impôts, article 287"])
+const $P9 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 43, 22, 43, 26, ["Version du 2025-01-01 au 2027-01-01", "Code général des impôts, article 287"])
+const $P10 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 95, 18, 95, 23, ["Version à compter du 2027-01-01", "Code général des impôts, article 287"])
+const $P11 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 96, 22, 96, 28, ["Version à compter du 2027-01-01", "Code général des impôts, article 287"])
+const $P12 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 100, 18, 100, 23, ["Version à compter du 2027-01-01", "Code général des impôts, article 287"])
+const $P13 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 101, 22, 101, 49, ["Version à compter du 2027-01-01", "Code général des impôts, article 287"])
+const $P14 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 105, 18, 105, 23, ["Version à compter du 2027-01-01", "Code général des impôts, article 287"])
+const $P15 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 106, 22, 106, 49, ["Version à compter du 2027-01-01", "Code général des impôts, article 287"])
+const $P16 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 110, 18, 110, 23, ["Version à compter du 2027-01-01", "Code général des impôts, article 287"])
+const $P17 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 111, 22, 111, 67, ["Version à compter du 2027-01-01", "Code général des impôts, article 287"])
+const $P18 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 115, 18, 115, 23, ["Version à compter du 2027-01-01", "Code général des impôts, article 287"])
+const $P19 = R.pos("droit/fiscal/tva/periodicite_ca3/cgi_287.catala_fr", 117, 5, 118, 40, ["Version à compter du 2027-01-01", "Code général des impôts, article 287"])
+const $P20 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 6, 12, 6, 17, ["Tests"])
+const $P21 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 10, 5, 11, 52, ["Tests"])
+const $P22 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 12, 3, 12, 40, ["Tests"])
+const $P23 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 16, 12, 16, 13, ["Tests"])
+const $P24 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 20, 23, 26, 4, ["Tests"])
+const $P25 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 27, 3, 27, 42, ["Tests"])
+const $P26 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 27, 13, 27, 42, ["Tests"])
+const $P27 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 31, 12, 31, 13, ["Tests"])
+const $P28 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 35, 23, 41, 4, ["Tests"])
+const $P29 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 42, 3, 42, 38, ["Tests"])
+const $P30 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 42, 13, 42, 38, ["Tests"])
+const $P31 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 46, 12, 46, 13, ["Tests"])
+const $P32 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 51, 23, 57, 4, ["Tests"])
+const $P33 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 58, 3, 58, 42, ["Tests"])
+const $P34 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 58, 13, 58, 42, ["Tests"])
+const $P35 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 62, 12, 62, 13, ["Tests"])
+const $P36 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 65, 23, 71, 4, ["Tests"])
+const $P37 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 72, 3, 72, 38, ["Tests"])
+const $P38 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 72, 13, 72, 38, ["Tests"])
+const $P39 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 76, 12, 76, 13, ["Tests"])
+const $P40 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 79, 23, 85, 4, ["Tests"])
+const $P41 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 86, 3, 86, 72, ["Tests"])
+const $P42 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 86, 47, 86, 72, ["Tests"])
+const $P43 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 90, 12, 90, 13, ["Tests"])
+const $P44 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 94, 23, 100, 4, ["Tests"])
+const $P45 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 101, 3, 101, 38, ["Tests"])
+const $P46 = R.pos("droit/fiscal/tva/periodicite_ca3/tests.catala_fr", 101, 13, 101, 38, ["Tests"])
+const $P47 = R.pos("droit/fiscal/tva/periodicite_ca3/tva_periodicite_ca3.catala_fr", 33, 12, 33, 17, ["Périodicité de la déclaration de TVA (CA3)"])
+const $P48 = R.pos("droit/fiscal/tva/periodicite_ca3/tva_periodicite_ca3.catala_fr", 49, 12, 49, 31, ["Périodicité de la déclaration de TVA (CA3)"])
+const $P49 = R.pos("droit/fiscal/tva/periodicite_ca3/tva_periodicite_ca3.catala_fr", 50, 12, 50, 34, ["Périodicité de la déclaration de TVA (CA3)"])
+const $P50 = R.pos("droit/fiscal/tva/periodicite_ca3/tva_periodicite_ca3.catala_fr", 51, 12, 51, 32, ["Périodicité de la déclaration de TVA (CA3)"])
+const $P51 = R.pos("droit/fiscal/tva/periodicite_ca3/tva_periodicite_ca3.catala_fr", 52, 12, 52, 46, ["Périodicité de la déclaration de TVA (CA3)"])
+const $P52 = R.pos("droit/fiscal/tva/periodicite_ca3/tva_periodicite_ca3.catala_fr", 56, 12, 56, 40, ["Périodicité de la déclaration de TVA (CA3)"])
+const $P53 = R.pos("droit/fiscal/tva/periodicite_ca3/tva_periodicite_ca3.catala_fr", 57, 12, 57, 23, ["Périodicité de la déclaration de TVA (CA3)"])
+const $P54 = R.pos("droit/fiscal/tva/periodicite_ca3/tva_periodicite_ca3.catala_fr", 65, 27, 65, 37, ["Texte applicable", "Périodicité de la déclaration de TVA (CA3)"])
+const $P55 = R.pos("droit/fiscal/tva/periodicite_ca3/tva_periodicite_ca3.catala_fr", 70, 22, 70, 33, ["Texte applicable", "Périodicité de la déclaration de TVA (CA3)"])
+const $P56 = R.pos("droit/fiscal/tva/periodicite_ca3/tva_periodicite_ca3.catala_fr", 74, 22, 74, 33, ["Texte applicable", "Périodicité de la déclaration de TVA (CA3)"])
+const $P57 = R.pos("droit/fiscal/tva/periodicite_ca3/tva_periodicite_ca3.catala_fr", 78, 5, 79, 57, ["Texte applicable", "Périodicité de la déclaration de TVA (CA3)"])
+const $P58 = R.pos("droit/fiscal/tva/periodicite_ca3/tva_periodicite_ca3.catala_fr", 84, 5, 86, 20, ["Texte applicable", "Périodicité de la déclaration de TVA (CA3)"])
 
 export type Texte =
   | R.Enum<"AucunTexte", R.Unit>
@@ -182,13 +182,13 @@ export function texteApplicable(texteApplicableIn: TexteApplicableIn): TexteAppl
   let arg!: readonly [Texte, R.SourcePosition];
   dateAppreciation = texteApplicableIn.dateAppreciationIn;
   if ((R.compareDate(dateAppreciation, R.date(2027, 1, 1)) >= 0)) {
-    texte1__1 = R.present([R.inj("Cgi287_2027", R.UNIT, 2), loc[9]] as const);
+    texte1__1 = R.present([R.inj("Cgi287_2027", R.UNIT, 2), loc[56]] as const);
   } else {
      texte1__1 = R.absent;
   }
   if (texte1__1.tag === "Absent") {
     if ((R.compareDate(dateAppreciation, R.date(2025, 1, 1)) >= 0)) {
-      texte1 = R.present([R.inj("Cgi287_2026", R.UNIT, 1), loc[8]] as const);
+      texte1 = R.present([R.inj("Cgi287_2026", R.UNIT, 1), loc[55]] as const);
     } else {
        texte1 = R.absent;
     }
@@ -198,14 +198,14 @@ export function texteApplicable(texteApplicableIn: TexteApplicableIn): TexteAppl
     texte1 = R.present(x);
   }
   if (texte1.tag === "Absent") {
-    texte__1 = R.present([R.inj("AucunTexte", R.UNIT, 0), loc[7]] as const);
+    texte__1 = R.present([R.inj("AucunTexte", R.UNIT, 0), loc[54]] as const);
   }
   else if (texte1.tag === "Present") {
     x = texte1.value;
     texte__1 = R.present(x);
   }
   if (texte__1.tag === "Absent") {
-    R.error("NoValue", loc[0]);
+    R.error("NoValue", loc[47]);
   }
   else if (texte__1.tag === "Present") {
     arg = texte__1.value;
@@ -270,9 +270,9 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
   optionMensuelle = periodiciteCA3In.optionMensuelleIn;
   result = texteApplicable({ dateAppreciationIn: dateAppreciation });
   result1 = { texte: result.texte };
-  texte = R.present([result1.texte, loc[10]] as const);
+  texte = R.present([result1.texte, loc[57]] as const);
   if (texte.tag === "Absent") {
-    R.error("NoValue", loc[22]);
+    R.error("NoValue", loc[10]);
   }
   else if (texte.tag === "Present") {
     arg = texte.value;
@@ -288,13 +288,13 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
     seuilTaxeAnnuelle1__1 = true;
   }
   if (seuilTaxeAnnuelle1__1) {
-    seuilTaxeAnnuelle1 = R.present([R.absent, loc[23]] as const);
+    seuilTaxeAnnuelle1 = R.present([R.absent, loc[11]] as const);
   } else {
      seuilTaxeAnnuelle1 = R.absent;
   }
   if (seuilTaxeAnnuelle1.tag === "Absent") {
     if (texte.tag === "Absent") {
-      R.error("NoValue", loc[12]);
+      R.error("NoValue", loc[0]);
     }
     else if (texte.tag === "Present") {
       arg = texte.value;
@@ -310,7 +310,7 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
       seuilTaxeAnnuelle1__2 = false;
     }
     if (seuilTaxeAnnuelle1__2) {
-      seuilTaxeAnnuelle__1 = R.present([R.present(BigInt(400000)), loc[13]] as const);
+      seuilTaxeAnnuelle__1 = R.present([R.present(BigInt(400000)), loc[1]] as const);
     } else {
        seuilTaxeAnnuelle__1 = R.absent;
     }
@@ -320,14 +320,14 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
     seuilTaxeAnnuelle__1 = R.present(x);
   }
   if (seuilTaxeAnnuelle__1.tag === "Absent") {
-    R.error("NoValue", loc[1]);
+    R.error("NoValue", loc[48]);
   }
   else if (seuilTaxeAnnuelle__1.tag === "Present") {
     arg = seuilTaxeAnnuelle__1.value;
     seuilTaxeAnnuelle = arg[0];
   }
   if (texte.tag === "Absent") {
-    R.error("NoValue", loc[24]);
+    R.error("NoValue", loc[12]);
   }
   else if (texte.tag === "Present") {
     arg = texte.value;
@@ -343,13 +343,13 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
     seuilAnneePrecedente1__1 = true;
   }
   if (seuilAnneePrecedente1__1) {
-    seuilAnneePrecedente1 = R.present([R.present(BigInt(100000000)), loc[25]] as const);
+    seuilAnneePrecedente1 = R.present([R.present(BigInt(100000000)), loc[13]] as const);
   } else {
      seuilAnneePrecedente1 = R.absent;
   }
   if (seuilAnneePrecedente1.tag === "Absent") {
     if (texte.tag === "Absent") {
-      R.error("NoValue", loc[14]);
+      R.error("NoValue", loc[2]);
     }
     else if (texte.tag === "Present") {
       arg = texte.value;
@@ -365,7 +365,7 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
       seuilAnneePrecedente1__2 = false;
     }
     if (seuilAnneePrecedente1__2) {
-      seuilAnneePrecedente__1 = R.present([R.absent, loc[15]] as const);
+      seuilAnneePrecedente__1 = R.present([R.absent, loc[3]] as const);
     } else {
        seuilAnneePrecedente__1 = R.absent;
     }
@@ -375,14 +375,14 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
     seuilAnneePrecedente__1 = R.present(x);
   }
   if (seuilAnneePrecedente__1.tag === "Absent") {
-    R.error("NoValue", loc[2]);
+    R.error("NoValue", loc[49]);
   }
   else if (seuilAnneePrecedente__1.tag === "Present") {
     arg = seuilAnneePrecedente__1.value;
     seuilAnneePrecedente = arg[0];
   }
   if (texte.tag === "Absent") {
-    R.error("NoValue", loc[26]);
+    R.error("NoValue", loc[14]);
   }
   else if (texte.tag === "Present") {
     arg = texte.value;
@@ -398,13 +398,13 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
     seuilAnneeEnCours1__1 = true;
   }
   if (seuilAnneeEnCours1__1) {
-    seuilAnneeEnCours1 = R.present([R.present(BigInt(110000000)), loc[27]] as const);
+    seuilAnneeEnCours1 = R.present([R.present(BigInt(110000000)), loc[15]] as const);
   } else {
      seuilAnneeEnCours1 = R.absent;
   }
   if (seuilAnneeEnCours1.tag === "Absent") {
     if (texte.tag === "Absent") {
-      R.error("NoValue", loc[16]);
+      R.error("NoValue", loc[4]);
     }
     else if (texte.tag === "Present") {
       arg = texte.value;
@@ -420,7 +420,7 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
       seuilAnneeEnCours1__2 = false;
     }
     if (seuilAnneeEnCours1__2) {
-      seuilAnneeEnCours__1 = R.present([R.absent, loc[17]] as const);
+      seuilAnneeEnCours__1 = R.present([R.absent, loc[5]] as const);
     } else {
        seuilAnneeEnCours__1 = R.absent;
     }
@@ -430,14 +430,14 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
     seuilAnneeEnCours__1 = R.present(x);
   }
   if (seuilAnneeEnCours__1.tag === "Absent") {
-    R.error("NoValue", loc[3]);
+    R.error("NoValue", loc[50]);
   }
   else if (seuilAnneeEnCours__1.tag === "Present") {
     arg = seuilAnneeEnCours__1.value;
     seuilAnneeEnCours = arg[0];
   }
   if (texte.tag === "Absent") {
-    R.error("NoValue", loc[28]);
+    R.error("NoValue", loc[16]);
   }
   else if (texte.tag === "Present") {
     arg = texte.value;
@@ -453,13 +453,13 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
     depassementEnCoursDAnnee1__1 = true;
   }
   if (depassementEnCoursDAnnee1__1) {
-    depassementEnCoursDAnnee1 = R.present([(chiffreAffairesAnneeEnCours > BigInt(110000000)), loc[29]] as const);
+    depassementEnCoursDAnnee1 = R.present([(chiffreAffairesAnneeEnCours > BigInt(110000000)), loc[17]] as const);
   } else {
      depassementEnCoursDAnnee1 = R.absent;
   }
   if (depassementEnCoursDAnnee1.tag === "Absent") {
     if (texte.tag === "Absent") {
-      R.error("NoValue", loc[20]);
+      R.error("NoValue", loc[8]);
     }
     else if (texte.tag === "Present") {
       arg = texte.value;
@@ -475,7 +475,7 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
       depassementEnCoursDAnnee1__2 = false;
     }
     if (depassementEnCoursDAnnee1__2) {
-      depassementEnCoursDAnnee__1 = R.present([false, loc[21]] as const);
+      depassementEnCoursDAnnee__1 = R.present([false, loc[9]] as const);
     } else {
        depassementEnCoursDAnnee__1 = R.absent;
     }
@@ -485,14 +485,14 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
     depassementEnCoursDAnnee__1 = R.present(x);
   }
   if (depassementEnCoursDAnnee__1.tag === "Absent") {
-    R.error("NoValue", loc[5]);
+    R.error("NoValue", loc[52]);
   }
   else if (depassementEnCoursDAnnee__1.tag === "Present") {
     arg = depassementEnCoursDAnnee__1.value;
     depassementEnCoursDAnnee = arg[0];
   }
   if (texte.tag === "Absent") {
-    R.error("NoValue", loc[30]);
+    R.error("NoValue", loc[18]);
   }
   else if (texte.tag === "Present") {
     arg = texte.value;
@@ -508,13 +508,13 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
     conditionsTrimestriellesRemplies1__1 = true;
   }
   if (conditionsTrimestriellesRemplies1__1) {
-    conditionsTrimestriellesRemplies1 = R.present([((!(chiffreAffairesAnneePrecedente > BigInt(100000000))) && (!depassementEnCoursDAnnee)), loc[31]] as const);
+    conditionsTrimestriellesRemplies1 = R.present([((!(chiffreAffairesAnneePrecedente > BigInt(100000000))) && (!depassementEnCoursDAnnee)), loc[19]] as const);
   } else {
      conditionsTrimestriellesRemplies1 = R.absent;
   }
   if (conditionsTrimestriellesRemplies1.tag === "Absent") {
     if (texte.tag === "Absent") {
-      R.error("NoValue", loc[18]);
+      R.error("NoValue", loc[6]);
     }
     else if (texte.tag === "Present") {
       arg = texte.value;
@@ -530,7 +530,7 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
       conditionsTrimestriellesRemplies1__2 = false;
     }
     if (conditionsTrimestriellesRemplies1__2) {
-      conditionsTrimestriellesRemplies__1 = R.present([(taxeExigibleAnnuelle < BigInt(400000)), loc[19]] as const);
+      conditionsTrimestriellesRemplies__1 = R.present([(taxeExigibleAnnuelle < BigInt(400000)), loc[7]] as const);
     } else {
        conditionsTrimestriellesRemplies__1 = R.absent;
     }
@@ -540,7 +540,7 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
     conditionsTrimestriellesRemplies__1 = R.present(x);
   }
   if (conditionsTrimestriellesRemplies__1.tag === "Absent") {
-    R.error("NoValue", loc[4]);
+    R.error("NoValue", loc[51]);
   }
   else if (conditionsTrimestriellesRemplies__1.tag === "Present") {
     arg = conditionsTrimestriellesRemplies__1.value;
@@ -551,9 +551,9 @@ export function periodiciteCA3(periodiciteCA3In: PeriodiciteCA3In): PeriodiciteC
   } else {
      periodicite__1 = R.inj("Mensuelle", R.UNIT, 0);
   }
-  periodicite__2 = R.present([periodicite__1, loc[11]] as const);
+  periodicite__2 = R.present([periodicite__1, loc[58]] as const);
   if (periodicite__2.tag === "Absent") {
-    R.error("NoValue", loc[6]);
+    R.error("NoValue", loc[53]);
   }
   else if (periodicite__2.tag === "Present") {
     arg = periodicite__2.value;
@@ -571,9 +571,9 @@ export function testAvant2025(testAvant2025In: TestAvant2025In): TestAvant2025 {
   let testAvant2025__1!: boolean;
   result = texteApplicable({ dateAppreciationIn: R.date(2024, 12, 1) });
   result1 = { texte: result.texte };
-  texte__1 = R.present([result1.texte, loc[33]] as const);
+  texte__1 = R.present([result1.texte, loc[21]] as const);
   if (texte__1.tag === "Absent") {
-    R.error("NoValue", loc[32]);
+    R.error("NoValue", loc[20]);
   }
   else if (texte__1.tag === "Present") {
     arg = texte__1.value;
@@ -590,7 +590,7 @@ export function testAvant2025(testAvant2025In: TestAvant2025In): TestAvant2025 {
   }
   if ((!testAvant2025__1)) {
     texte;
-    R.error("AssertionFailed", loc[34]);
+    R.error("AssertionFailed", loc[22]);
   }
   return { texte: texte };
 }
@@ -603,17 +603,17 @@ export function testPetiteTaxe2026(testPetiteTaxe2026In: TestPetiteTaxe2026In): 
   let arg!: readonly [PeriodiciteCA3, R.SourcePosition];
   result = periodiciteCA3({ dateAppreciationIn: R.date(2026, 10, 1), chiffreAffairesAnneePrecedenteIn: BigInt(200000000), chiffreAffairesAnneeEnCoursIn: BigInt(150000000), taxeExigibleAnnuelleIn: BigInt(300000), optionMensuelleIn: false });
   result1 = { seuilTaxeAnnuelle: result.seuilTaxeAnnuelle, seuilAnneePrecedente: result.seuilAnneePrecedente, seuilAnneeEnCours: result.seuilAnneeEnCours, conditionsTrimestriellesRemplies: result.conditionsTrimestriellesRemplies, depassementEnCoursDAnnee: result.depassementEnCoursDAnnee, periodicite: result.periodicite };
-  r__1 = R.present([result1, loc[36]] as const);
+  r__1 = R.present([result1, loc[24]] as const);
   if (r__1.tag === "Absent") {
-    R.error("NoValue", loc[35]);
+    R.error("NoValue", loc[23]);
   }
   else if (r__1.tag === "Present") {
     arg = r__1.value;
     r = arg[0];
   }
-  if ((!R.eq(loc[38], r.periodicite, R.inj("Trimestrielle", R.UNIT, 1)))) {
+  if ((!R.eq(loc[26], r.periodicite, R.inj("Trimestrielle", R.UNIT, 1)))) {
     r;
-    R.error("AssertionFailed", loc[37]);
+    R.error("AssertionFailed", loc[25]);
   }
   return { r: r };
 }
@@ -626,17 +626,17 @@ export function testGrosseTaxe2026(testGrosseTaxe2026In: TestGrosseTaxe2026In): 
   let arg!: readonly [PeriodiciteCA3, R.SourcePosition];
   result = periodiciteCA3({ dateAppreciationIn: R.date(2026, 12, 1), chiffreAffairesAnneePrecedenteIn: BigInt(5000000), chiffreAffairesAnneeEnCoursIn: BigInt(5000000), taxeExigibleAnnuelleIn: BigInt(400000), optionMensuelleIn: false });
   result1 = { seuilTaxeAnnuelle: result.seuilTaxeAnnuelle, seuilAnneePrecedente: result.seuilAnneePrecedente, seuilAnneeEnCours: result.seuilAnneeEnCours, conditionsTrimestriellesRemplies: result.conditionsTrimestriellesRemplies, depassementEnCoursDAnnee: result.depassementEnCoursDAnnee, periodicite: result.periodicite };
-  r__1 = R.present([result1, loc[40]] as const);
+  r__1 = R.present([result1, loc[28]] as const);
   if (r__1.tag === "Absent") {
-    R.error("NoValue", loc[39]);
+    R.error("NoValue", loc[27]);
   }
   else if (r__1.tag === "Present") {
     arg = r__1.value;
     r = arg[0];
   }
-  if ((!R.eq(loc[42], r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
+  if ((!R.eq(loc[30], r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
     r;
-    R.error("AssertionFailed", loc[41]);
+    R.error("AssertionFailed", loc[29]);
   }
   return { r: r };
 }
@@ -649,17 +649,17 @@ export function testMemeEntreprise2027(testMemeEntreprise2027In: TestMemeEntrepr
   let arg!: readonly [PeriodiciteCA3, R.SourcePosition];
   result = periodiciteCA3({ dateAppreciationIn: R.date(2027, 1, 1), chiffreAffairesAnneePrecedenteIn: BigInt(5000000), chiffreAffairesAnneeEnCoursIn: BigInt(0), taxeExigibleAnnuelleIn: BigInt(400000), optionMensuelleIn: false });
   result1 = { seuilTaxeAnnuelle: result.seuilTaxeAnnuelle, seuilAnneePrecedente: result.seuilAnneePrecedente, seuilAnneeEnCours: result.seuilAnneeEnCours, conditionsTrimestriellesRemplies: result.conditionsTrimestriellesRemplies, depassementEnCoursDAnnee: result.depassementEnCoursDAnnee, periodicite: result.periodicite };
-  r__1 = R.present([result1, loc[44]] as const);
+  r__1 = R.present([result1, loc[32]] as const);
   if (r__1.tag === "Absent") {
-    R.error("NoValue", loc[43]);
+    R.error("NoValue", loc[31]);
   }
   else if (r__1.tag === "Present") {
     arg = r__1.value;
     r = arg[0];
   }
-  if ((!R.eq(loc[46], r.periodicite, R.inj("Trimestrielle", R.UNIT, 1)))) {
+  if ((!R.eq(loc[34], r.periodicite, R.inj("Trimestrielle", R.UNIT, 1)))) {
     r;
-    R.error("AssertionFailed", loc[45]);
+    R.error("AssertionFailed", loc[33]);
   }
   return { r: r };
 }
@@ -672,17 +672,17 @@ export function testOption2027(testOption2027In: TestOption2027In): TestOption20
   let arg!: readonly [PeriodiciteCA3, R.SourcePosition];
   result = periodiciteCA3({ dateAppreciationIn: R.date(2027, 4, 1), chiffreAffairesAnneePrecedenteIn: BigInt(20000000), chiffreAffairesAnneeEnCoursIn: BigInt(5000000), taxeExigibleAnnuelleIn: BigInt(0), optionMensuelleIn: true });
   result1 = { seuilTaxeAnnuelle: result.seuilTaxeAnnuelle, seuilAnneePrecedente: result.seuilAnneePrecedente, seuilAnneeEnCours: result.seuilAnneeEnCours, conditionsTrimestriellesRemplies: result.conditionsTrimestriellesRemplies, depassementEnCoursDAnnee: result.depassementEnCoursDAnnee, periodicite: result.periodicite };
-  r__1 = R.present([result1, loc[48]] as const);
+  r__1 = R.present([result1, loc[36]] as const);
   if (r__1.tag === "Absent") {
-    R.error("NoValue", loc[47]);
+    R.error("NoValue", loc[35]);
   }
   else if (r__1.tag === "Present") {
     arg = r__1.value;
     r = arg[0];
   }
-  if ((!R.eq(loc[50], r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
+  if ((!R.eq(loc[38], r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
     r;
-    R.error("AssertionFailed", loc[49]);
+    R.error("AssertionFailed", loc[37]);
   }
   return { r: r };
 }
@@ -695,17 +695,17 @@ export function testDepassementEnCours2027(testDepassementEnCours2027In: TestDep
   let arg!: readonly [PeriodiciteCA3, R.SourcePosition];
   result = periodiciteCA3({ dateAppreciationIn: R.date(2027, 9, 1), chiffreAffairesAnneePrecedenteIn: BigInt(90000000), chiffreAffairesAnneeEnCoursIn: BigInt(110000001), taxeExigibleAnnuelleIn: BigInt(0), optionMensuelleIn: false });
   result1 = { seuilTaxeAnnuelle: result.seuilTaxeAnnuelle, seuilAnneePrecedente: result.seuilAnneePrecedente, seuilAnneeEnCours: result.seuilAnneeEnCours, conditionsTrimestriellesRemplies: result.conditionsTrimestriellesRemplies, depassementEnCoursDAnnee: result.depassementEnCoursDAnnee, periodicite: result.periodicite };
-  r__1 = R.present([result1, loc[52]] as const);
+  r__1 = R.present([result1, loc[40]] as const);
   if (r__1.tag === "Absent") {
-    R.error("NoValue", loc[51]);
+    R.error("NoValue", loc[39]);
   }
   else if (r__1.tag === "Present") {
     arg = r__1.value;
     r = arg[0];
   }
-  if ((!(r.depassementEnCoursDAnnee && R.eq(loc[54], r.periodicite, R.inj("Mensuelle", R.UNIT, 0))))) {
+  if ((!(r.depassementEnCoursDAnnee && R.eq(loc[42], r.periodicite, R.inj("Mensuelle", R.UNIT, 0))))) {
     r;
-    R.error("AssertionFailed", loc[53]);
+    R.error("AssertionFailed", loc[41]);
   }
   return { r: r };
 }
@@ -718,17 +718,17 @@ export function testGrandeEntreprise2027(testGrandeEntreprise2027In: TestGrandeE
   let arg!: readonly [PeriodiciteCA3, R.SourcePosition];
   result = periodiciteCA3({ dateAppreciationIn: R.date(2027, 1, 1), chiffreAffairesAnneePrecedenteIn: BigInt(2500000000), chiffreAffairesAnneeEnCoursIn: BigInt(0), taxeExigibleAnnuelleIn: BigInt(0), optionMensuelleIn: false });
   result1 = { seuilTaxeAnnuelle: result.seuilTaxeAnnuelle, seuilAnneePrecedente: result.seuilAnneePrecedente, seuilAnneeEnCours: result.seuilAnneeEnCours, conditionsTrimestriellesRemplies: result.conditionsTrimestriellesRemplies, depassementEnCoursDAnnee: result.depassementEnCoursDAnnee, periodicite: result.periodicite };
-  r__1 = R.present([result1, loc[56]] as const);
+  r__1 = R.present([result1, loc[44]] as const);
   if (r__1.tag === "Absent") {
-    R.error("NoValue", loc[55]);
+    R.error("NoValue", loc[43]);
   }
   else if (r__1.tag === "Present") {
     arg = r__1.value;
     r = arg[0];
   }
-  if ((!R.eq(loc[58], r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
+  if ((!R.eq(loc[46], r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
     r;
-    R.error("AssertionFailed", loc[57]);
+    R.error("AssertionFailed", loc[45]);
   }
   return { r: r };
 }
@@ -739,9 +739,9 @@ export const __tests: Record<string, () => unknown> = {
     let testAvant20251!: TestAvant2025;
     let testAvant2025Test!: TestAvant2025;
     testAvant20251 = testAvant2025({  });
-    if ((!R.eq(loc[32], testAvant20251.texte, R.inj("AucunTexte", R.UNIT, 0)))) {
+    if ((!R.eq(loc[20], testAvant20251.texte, R.inj("AucunTexte", R.UNIT, 0)))) {
       testAvant20251;
-      R.error("AssertionFailed", loc[32], "Automatic test for texte: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[20], "Automatic test for texte: inconsistency between interpreter and runtime detected");
     }
     testAvant2025Test = testAvant20251;
     return testAvant2025Test;
@@ -750,29 +750,29 @@ export const __tests: Record<string, () => unknown> = {
     let testPetiteTaxe20261!: TestPetiteTaxe2026;
     let testPetiteTaxe2026Test!: TestPetiteTaxe2026;
     testPetiteTaxe20261 = testPetiteTaxe2026({  });
-    if ((!R.eq(loc[1], testPetiteTaxe20261.r.seuilTaxeAnnuelle, R.present(BigInt(400000))))) {
+    if ((!R.eq(loc[48], testPetiteTaxe20261.r.seuilTaxeAnnuelle, R.present(BigInt(400000))))) {
       testPetiteTaxe20261;
-      R.error("AssertionFailed", loc[1], "Automatic test for seuil_taxe_annuelle: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[48], "Automatic test for seuil_taxe_annuelle: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[2], testPetiteTaxe20261.r.seuilAnneePrecedente, R.absent))) {
+    if ((!R.eq(loc[49], testPetiteTaxe20261.r.seuilAnneePrecedente, R.absent))) {
       testPetiteTaxe20261;
-      R.error("AssertionFailed", loc[2], "Automatic test for seuil_année_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[49], "Automatic test for seuil_année_précédente: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[3], testPetiteTaxe20261.r.seuilAnneeEnCours, R.absent))) {
+    if ((!R.eq(loc[50], testPetiteTaxe20261.r.seuilAnneeEnCours, R.absent))) {
       testPetiteTaxe20261;
-      R.error("AssertionFailed", loc[3], "Automatic test for seuil_année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[50], "Automatic test for seuil_année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testPetiteTaxe20261.r.conditionsTrimestriellesRemplies === true))) {
       testPetiteTaxe20261;
-      R.error("AssertionFailed", loc[4], "Automatic test for conditions_trimestrielles_remplies: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[51], "Automatic test for conditions_trimestrielles_remplies: inconsistency between interpreter and runtime detected");
     }
     if ((!(testPetiteTaxe20261.r.depassementEnCoursDAnnee === false))) {
       testPetiteTaxe20261;
-      R.error("AssertionFailed", loc[5], "Automatic test for dépassement_en_cours_d_année: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[52], "Automatic test for dépassement_en_cours_d_année: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[6], testPetiteTaxe20261.r.periodicite, R.inj("Trimestrielle", R.UNIT, 1)))) {
+    if ((!R.eq(loc[53], testPetiteTaxe20261.r.periodicite, R.inj("Trimestrielle", R.UNIT, 1)))) {
       testPetiteTaxe20261;
-      R.error("AssertionFailed", loc[6], "Automatic test for périodicité: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[53], "Automatic test for périodicité: inconsistency between interpreter and runtime detected");
     }
     testPetiteTaxe2026Test = testPetiteTaxe20261;
     return testPetiteTaxe2026Test;
@@ -781,29 +781,29 @@ export const __tests: Record<string, () => unknown> = {
     let testGrosseTaxe20261!: TestGrosseTaxe2026;
     let testGrosseTaxe2026Test!: TestGrosseTaxe2026;
     testGrosseTaxe20261 = testGrosseTaxe2026({  });
-    if ((!R.eq(loc[1], testGrosseTaxe20261.r.seuilTaxeAnnuelle, R.present(BigInt(400000))))) {
+    if ((!R.eq(loc[48], testGrosseTaxe20261.r.seuilTaxeAnnuelle, R.present(BigInt(400000))))) {
       testGrosseTaxe20261;
-      R.error("AssertionFailed", loc[1], "Automatic test for seuil_taxe_annuelle: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[48], "Automatic test for seuil_taxe_annuelle: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[2], testGrosseTaxe20261.r.seuilAnneePrecedente, R.absent))) {
+    if ((!R.eq(loc[49], testGrosseTaxe20261.r.seuilAnneePrecedente, R.absent))) {
       testGrosseTaxe20261;
-      R.error("AssertionFailed", loc[2], "Automatic test for seuil_année_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[49], "Automatic test for seuil_année_précédente: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[3], testGrosseTaxe20261.r.seuilAnneeEnCours, R.absent))) {
+    if ((!R.eq(loc[50], testGrosseTaxe20261.r.seuilAnneeEnCours, R.absent))) {
       testGrosseTaxe20261;
-      R.error("AssertionFailed", loc[3], "Automatic test for seuil_année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[50], "Automatic test for seuil_année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testGrosseTaxe20261.r.conditionsTrimestriellesRemplies === false))) {
       testGrosseTaxe20261;
-      R.error("AssertionFailed", loc[4], "Automatic test for conditions_trimestrielles_remplies: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[51], "Automatic test for conditions_trimestrielles_remplies: inconsistency between interpreter and runtime detected");
     }
     if ((!(testGrosseTaxe20261.r.depassementEnCoursDAnnee === false))) {
       testGrosseTaxe20261;
-      R.error("AssertionFailed", loc[5], "Automatic test for dépassement_en_cours_d_année: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[52], "Automatic test for dépassement_en_cours_d_année: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[6], testGrosseTaxe20261.r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
+    if ((!R.eq(loc[53], testGrosseTaxe20261.r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
       testGrosseTaxe20261;
-      R.error("AssertionFailed", loc[6], "Automatic test for périodicité: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[53], "Automatic test for périodicité: inconsistency between interpreter and runtime detected");
     }
     testGrosseTaxe2026Test = testGrosseTaxe20261;
     return testGrosseTaxe2026Test;
@@ -812,29 +812,29 @@ export const __tests: Record<string, () => unknown> = {
     let testMemeEntreprise20271!: TestMemeEntreprise2027;
     let testMemeEntreprise2027Test!: TestMemeEntreprise2027;
     testMemeEntreprise20271 = testMemeEntreprise2027({  });
-    if ((!R.eq(loc[1], testMemeEntreprise20271.r.seuilTaxeAnnuelle, R.absent))) {
+    if ((!R.eq(loc[48], testMemeEntreprise20271.r.seuilTaxeAnnuelle, R.absent))) {
       testMemeEntreprise20271;
-      R.error("AssertionFailed", loc[1], "Automatic test for seuil_taxe_annuelle: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[48], "Automatic test for seuil_taxe_annuelle: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[2], testMemeEntreprise20271.r.seuilAnneePrecedente, R.present(BigInt(100000000))))) {
+    if ((!R.eq(loc[49], testMemeEntreprise20271.r.seuilAnneePrecedente, R.present(BigInt(100000000))))) {
       testMemeEntreprise20271;
-      R.error("AssertionFailed", loc[2], "Automatic test for seuil_année_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[49], "Automatic test for seuil_année_précédente: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[3], testMemeEntreprise20271.r.seuilAnneeEnCours, R.present(BigInt(110000000))))) {
+    if ((!R.eq(loc[50], testMemeEntreprise20271.r.seuilAnneeEnCours, R.present(BigInt(110000000))))) {
       testMemeEntreprise20271;
-      R.error("AssertionFailed", loc[3], "Automatic test for seuil_année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[50], "Automatic test for seuil_année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testMemeEntreprise20271.r.conditionsTrimestriellesRemplies === true))) {
       testMemeEntreprise20271;
-      R.error("AssertionFailed", loc[4], "Automatic test for conditions_trimestrielles_remplies: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[51], "Automatic test for conditions_trimestrielles_remplies: inconsistency between interpreter and runtime detected");
     }
     if ((!(testMemeEntreprise20271.r.depassementEnCoursDAnnee === false))) {
       testMemeEntreprise20271;
-      R.error("AssertionFailed", loc[5], "Automatic test for dépassement_en_cours_d_année: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[52], "Automatic test for dépassement_en_cours_d_année: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[6], testMemeEntreprise20271.r.periodicite, R.inj("Trimestrielle", R.UNIT, 1)))) {
+    if ((!R.eq(loc[53], testMemeEntreprise20271.r.periodicite, R.inj("Trimestrielle", R.UNIT, 1)))) {
       testMemeEntreprise20271;
-      R.error("AssertionFailed", loc[6], "Automatic test for périodicité: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[53], "Automatic test for périodicité: inconsistency between interpreter and runtime detected");
     }
     testMemeEntreprise2027Test = testMemeEntreprise20271;
     return testMemeEntreprise2027Test;
@@ -843,29 +843,29 @@ export const __tests: Record<string, () => unknown> = {
     let testOption20271!: TestOption2027;
     let testOption2027Test!: TestOption2027;
     testOption20271 = testOption2027({  });
-    if ((!R.eq(loc[1], testOption20271.r.seuilTaxeAnnuelle, R.absent))) {
+    if ((!R.eq(loc[48], testOption20271.r.seuilTaxeAnnuelle, R.absent))) {
       testOption20271;
-      R.error("AssertionFailed", loc[1], "Automatic test for seuil_taxe_annuelle: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[48], "Automatic test for seuil_taxe_annuelle: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[2], testOption20271.r.seuilAnneePrecedente, R.present(BigInt(100000000))))) {
+    if ((!R.eq(loc[49], testOption20271.r.seuilAnneePrecedente, R.present(BigInt(100000000))))) {
       testOption20271;
-      R.error("AssertionFailed", loc[2], "Automatic test for seuil_année_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[49], "Automatic test for seuil_année_précédente: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[3], testOption20271.r.seuilAnneeEnCours, R.present(BigInt(110000000))))) {
+    if ((!R.eq(loc[50], testOption20271.r.seuilAnneeEnCours, R.present(BigInt(110000000))))) {
       testOption20271;
-      R.error("AssertionFailed", loc[3], "Automatic test for seuil_année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[50], "Automatic test for seuil_année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testOption20271.r.conditionsTrimestriellesRemplies === true))) {
       testOption20271;
-      R.error("AssertionFailed", loc[4], "Automatic test for conditions_trimestrielles_remplies: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[51], "Automatic test for conditions_trimestrielles_remplies: inconsistency between interpreter and runtime detected");
     }
     if ((!(testOption20271.r.depassementEnCoursDAnnee === false))) {
       testOption20271;
-      R.error("AssertionFailed", loc[5], "Automatic test for dépassement_en_cours_d_année: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[52], "Automatic test for dépassement_en_cours_d_année: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[6], testOption20271.r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
+    if ((!R.eq(loc[53], testOption20271.r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
       testOption20271;
-      R.error("AssertionFailed", loc[6], "Automatic test for périodicité: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[53], "Automatic test for périodicité: inconsistency between interpreter and runtime detected");
     }
     testOption2027Test = testOption20271;
     return testOption2027Test;
@@ -874,29 +874,29 @@ export const __tests: Record<string, () => unknown> = {
     let testDepassementEnCours20271!: TestDepassementEnCours2027;
     let testDepassementEnCours2027Test!: TestDepassementEnCours2027;
     testDepassementEnCours20271 = testDepassementEnCours2027({  });
-    if ((!R.eq(loc[1], testDepassementEnCours20271.r.seuilTaxeAnnuelle, R.absent))) {
+    if ((!R.eq(loc[48], testDepassementEnCours20271.r.seuilTaxeAnnuelle, R.absent))) {
       testDepassementEnCours20271;
-      R.error("AssertionFailed", loc[1], "Automatic test for seuil_taxe_annuelle: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[48], "Automatic test for seuil_taxe_annuelle: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[2], testDepassementEnCours20271.r.seuilAnneePrecedente, R.present(BigInt(100000000))))) {
+    if ((!R.eq(loc[49], testDepassementEnCours20271.r.seuilAnneePrecedente, R.present(BigInt(100000000))))) {
       testDepassementEnCours20271;
-      R.error("AssertionFailed", loc[2], "Automatic test for seuil_année_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[49], "Automatic test for seuil_année_précédente: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[3], testDepassementEnCours20271.r.seuilAnneeEnCours, R.present(BigInt(110000000))))) {
+    if ((!R.eq(loc[50], testDepassementEnCours20271.r.seuilAnneeEnCours, R.present(BigInt(110000000))))) {
       testDepassementEnCours20271;
-      R.error("AssertionFailed", loc[3], "Automatic test for seuil_année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[50], "Automatic test for seuil_année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testDepassementEnCours20271.r.conditionsTrimestriellesRemplies === false))) {
       testDepassementEnCours20271;
-      R.error("AssertionFailed", loc[4], "Automatic test for conditions_trimestrielles_remplies: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[51], "Automatic test for conditions_trimestrielles_remplies: inconsistency between interpreter and runtime detected");
     }
     if ((!(testDepassementEnCours20271.r.depassementEnCoursDAnnee === true))) {
       testDepassementEnCours20271;
-      R.error("AssertionFailed", loc[5], "Automatic test for dépassement_en_cours_d_année: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[52], "Automatic test for dépassement_en_cours_d_année: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[6], testDepassementEnCours20271.r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
+    if ((!R.eq(loc[53], testDepassementEnCours20271.r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
       testDepassementEnCours20271;
-      R.error("AssertionFailed", loc[6], "Automatic test for périodicité: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[53], "Automatic test for périodicité: inconsistency between interpreter and runtime detected");
     }
     testDepassementEnCours2027Test = testDepassementEnCours20271;
     return testDepassementEnCours2027Test;
@@ -905,29 +905,29 @@ export const __tests: Record<string, () => unknown> = {
     let testGrandeEntreprise20271!: TestGrandeEntreprise2027;
     let testGrandeEntreprise2027Test!: TestGrandeEntreprise2027;
     testGrandeEntreprise20271 = testGrandeEntreprise2027({  });
-    if ((!R.eq(loc[1], testGrandeEntreprise20271.r.seuilTaxeAnnuelle, R.absent))) {
+    if ((!R.eq(loc[48], testGrandeEntreprise20271.r.seuilTaxeAnnuelle, R.absent))) {
       testGrandeEntreprise20271;
-      R.error("AssertionFailed", loc[1], "Automatic test for seuil_taxe_annuelle: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[48], "Automatic test for seuil_taxe_annuelle: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[2], testGrandeEntreprise20271.r.seuilAnneePrecedente, R.present(BigInt(100000000))))) {
+    if ((!R.eq(loc[49], testGrandeEntreprise20271.r.seuilAnneePrecedente, R.present(BigInt(100000000))))) {
       testGrandeEntreprise20271;
-      R.error("AssertionFailed", loc[2], "Automatic test for seuil_année_précédente: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[49], "Automatic test for seuil_année_précédente: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[3], testGrandeEntreprise20271.r.seuilAnneeEnCours, R.present(BigInt(110000000))))) {
+    if ((!R.eq(loc[50], testGrandeEntreprise20271.r.seuilAnneeEnCours, R.present(BigInt(110000000))))) {
       testGrandeEntreprise20271;
-      R.error("AssertionFailed", loc[3], "Automatic test for seuil_année_en_cours: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[50], "Automatic test for seuil_année_en_cours: inconsistency between interpreter and runtime detected");
     }
     if ((!(testGrandeEntreprise20271.r.conditionsTrimestriellesRemplies === false))) {
       testGrandeEntreprise20271;
-      R.error("AssertionFailed", loc[4], "Automatic test for conditions_trimestrielles_remplies: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[51], "Automatic test for conditions_trimestrielles_remplies: inconsistency between interpreter and runtime detected");
     }
     if ((!(testGrandeEntreprise20271.r.depassementEnCoursDAnnee === false))) {
       testGrandeEntreprise20271;
-      R.error("AssertionFailed", loc[5], "Automatic test for dépassement_en_cours_d_année: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[52], "Automatic test for dépassement_en_cours_d_année: inconsistency between interpreter and runtime detected");
     }
-    if ((!R.eq(loc[6], testGrandeEntreprise20271.r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
+    if ((!R.eq(loc[53], testGrandeEntreprise20271.r.periodicite, R.inj("Mensuelle", R.UNIT, 0)))) {
       testGrandeEntreprise20271;
-      R.error("AssertionFailed", loc[6], "Automatic test for périodicité: inconsistency between interpreter and runtime detected");
+      R.error("AssertionFailed", loc[53], "Automatic test for périodicité: inconsistency between interpreter and runtime detected");
     }
     testGrandeEntreprise2027Test = testGrandeEntreprise20271;
     return testGrandeEntreprise2027Test;
