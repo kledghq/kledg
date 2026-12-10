@@ -412,11 +412,25 @@ describe('comptes annuels (Code de commerce)', () => {
     expect(filingDeadlineOf('2026-06-15', true)).toBe('2026-08-15')
   })
 
-  it('lists no approval or filing for forms without that obligation (EI, SCI, SNC)', () => {
-    for (const legalType of ['EI', 'SCI', 'SNC']) {
+  it('lists no approval or filing for forms without that obligation (EI, SCI)', () => {
+    for (const legalType of ['EI', 'SCI']) {
       expect(run({ company: { ...SAS, legalType } }).filter((d) => d.category === 'juridique'), legalType).toEqual([])
     }
     expect(run({ company: { ...SAS, legalType: null } }).filter((d) => d.category === 'juridique')).toHaveLength(2)
+  })
+})
+
+describe('SNC and SCS (C. com. L221-7, L222-2, L232-21)', () => {
+  it('approve within six months of the closing, and file only when every partner in name is a SARL or a société par actions', () => {
+    for (const legalType of ['SNC', 'SCS']) {
+      const deadlines = run({ company: { ...SAS, legalType } })
+      expect(byId(deadlines, 'approbation:2025-12-31'), legalType).toMatchObject({ date: '2026-06-30', note: 'Société de personnes\u00a0: six mois après la clôture (C. com. art. L221-7 et L222-2).' })
+      expect(byId(deadlines, 'depot-comptes:2025-12-31'), legalType).toBeUndefined()
+      const filing = run({ company: { ...SAS, legalType }, settings: { partnersAllLimitedCompanies: true } })
+      expect(byId(filing, 'depot-comptes:2025-12-31')?.date, legalType).toBe('2026-07-31')
+    }
+    expect(RULES.approbation.sources.map((s) => s.label)).toContain('Code de commerce, art. L221-7 (SNC)')
+    expect(RULES['depot-comptes'].sources.map((s) => s.label)).toContain('Code de commerce, art. L232-21 (SNC)')
   })
 })
 

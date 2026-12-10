@@ -23,6 +23,7 @@ describe('deadline settings', () => {
       cvaeAcomptes: false,
       cfeChanges: false,
       accountsFiledOnline: false,
+      partnersAllLimitedCompanies: false,
       periodAutoLock: 'off',
       periodAutoLockDelayDays: 20,
     })

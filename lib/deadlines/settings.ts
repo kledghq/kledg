@@ -90,6 +90,13 @@ const DeadlineSettingsSchema = z.object({
   cfeChanges: z.boolean().default(false),
   /** Annual accounts filed online with the greffe: two months instead of one after approval. */
   accountsFiledOnline: z.boolean(),
+  /**
+   * SNC or SCS whose partners with unlimited liability are all SARL or
+   * sociétés par actions (or SNC and SCS of that kind): its accounts are
+   * filed with the greffe (C. com. L232-21). Optional in the body, false by
+   * default (no filing shown).
+   */
+  partnersAllLimitedCompanies: z.boolean().default(false),
   /** Automatic period closing (PCG art. 1031-4); optional in the body, off by default. */
   periodAutoLock: z.enum(PERIOD_AUTO_LOCK_MODES, { error: 'Mode de clôture automatique des périodes inconnu' }).default('off'),
   /** Monthly mode: days after the end of a month before it is closed. */
@@ -115,6 +122,7 @@ export const DEFAULT_DEADLINE_SETTINGS: DeadlineSettings = {
   cvaeAcomptes: false,
   cfeChanges: false,
   accountsFiledOnline: false,
+  partnersAllLimitedCompanies: false,
   periodAutoLock: 'off',
   periodAutoLockDelayDays: 20,
 }

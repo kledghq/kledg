@@ -86,6 +86,9 @@ const CGI_231 = { label: 'CGI, art. 231 (taxe sur les salaires)', url: `${LEGIFR
 const BOI_TS_DECLA = { label: 'BOI-TPS-TS-40 (déclaration et paiement de la taxe sur les salaires)', url: `${BOFIP}6683-PGP.html/identifiant=BOI-TPS-TS-40-20200624` }
 const NOTICE_2501 = { label: 'Notice 2501-SD 2026', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2501-sd/2026/2501-sd_5272.pdf' }
 const R6352_23 = { label: 'Code du travail, art. R6352-22 à R6352-24 (bilan pédagogique et financier avant le 30 avril)', url: 'https://www.legifrance.gouv.fr/codes/id/LEGISCTA000018522310' }
+const L221_7 = { label: 'Code de commerce, art. L221-7 (SNC)', url: `${LEGIFRANCE}LEGIARTI000048535087` }
+const L222_2 = { label: 'Code de commerce, art. L222-2 (SCS)', url: `${LEGIFRANCE}LEGIARTI000006222687` }
+const L232_21 = { label: 'Code de commerce, art. L232-21 (SNC)', url: `${LEGIFRANCE}LEGIARTI000048535225` }
 const L232_23 = { label: 'Code de commerce, art. L232-23 (sociétés par actions)', url: `${LEGIFRANCE}LEGIARTI000039260292` }
 const CODE_DE_COMMERCE = 'https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000005634379'
 const L223_42 = { label: 'Code de commerce, art. L223-42 (SARL)', url: CODE_DE_COMMERCE }
@@ -233,16 +236,16 @@ export const RULES = {
     category: 'juridique',
     form: 'Approbation des comptes',
     summary:
-      "Les comptes annuels sont approuvés par les associés dans les six mois de la clôture, sauf prolongation par décision de justice (SARL, SA, SASU ; dans une SAS, selon les statuts). Dans une SASU dont l'associé unique, personne physique, est le président, et dans une EURL dont l'associé unique est le seul gérant, le dépôt au greffe des comptes signés dans ce délai vaut approbation.",
-    sources: [L223_26, L223_31, L225_100, L227_9],
+      "Les comptes annuels sont approuvés par les associés dans les six mois de la clôture, sauf prolongation par décision de justice (SARL, SA, SASU ; dans une SAS, selon les statuts). Dans une SASU dont l'associé unique, personne physique, est le président, et dans une EURL dont l'associé unique est le seul gérant, le dépôt au greffe des comptes signés dans ce délai vaut approbation. Une SNC ou une SCS approuve aussi ses comptes dans les six mois de la clôture.",
+    sources: [L223_26, L223_31, L225_100, L227_9, L221_7, L222_2],
   },
   'depot-comptes': {
     id: 'depot-comptes',
     category: 'juridique',
     form: 'Dépôt des comptes',
     summary:
-      "Les comptes approuvés sont déposés au greffe du tribunal de commerce dans le mois qui suit l'approbation, ou dans les deux mois en cas de dépôt par voie électronique. Kledg compte ce délai à partir de la date d'approbation enregistrée dans l'approbation des comptes, à défaut de la date limite d'approbation.",
-    sources: [L232_22, L232_23],
+      "Les comptes approuvés sont déposés au greffe du tribunal de commerce dans le mois qui suit l'approbation, ou dans les deux mois en cas de dépôt par voie électronique. Kledg compte ce délai à partir de la date d'approbation enregistrée dans l'approbation des comptes, à défaut de la date limite d'approbation. Une SNC ou une SCS ne dépose ses comptes que si tous ses associés indéfiniment responsables sont des SARL ou des sociétés par actions (réglage de la carte Échéances).",
+    sources: [L232_22, L232_23, L232_21, L222_2],
   },
   'capitaux-propres-decision': {
     id: 'capitaux-propres-decision',
