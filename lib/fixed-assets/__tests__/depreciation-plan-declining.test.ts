@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { buildDepreciationPlan, legalDecliningCoefficient, sumPlanCentsForPeriod } from '../depreciation-plan'
+import { buildDepreciationPlan, decliningCoefficientWarning, decliningDurationRefusal, legalDecliningCoefficient, planDurationYears, sumPlanCentsForPeriod } from '../depreciation-plan'
 
 const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
 
@@ -129,5 +129,23 @@ describe('declining allowance per real exercice (BOI-BIC-AMT-20-20-30-20, #128)'
     expect(sumPlanCentsForPeriod(p, day('2025-07-01'), day('2025-12-31'))).toBe(1_750_000)
     expect(sumPlanCentsForPeriod(p, day('2026-01-01'), day('2026-06-30'))).toBe(1_443_750)
     expect(totalCents(p)).toBe(10_000_000)
+  })
+})
+
+describe('declining method limits (CGI art. 39 A, 1; CGI ann. II art. 22)', () => {
+  it('refuses a normal duration of use under three years', () => {
+    expect(decliningDurationRefusal(2)).toMatch(/au moins 3 ans/)
+    expect(decliningDurationRefusal(planDurationYears(null, 50))).toMatch(/annexe II, art. 22/)
+    expect(decliningDurationRefusal(3)).toBeNull()
+    expect(decliningDurationRefusal(null)).toBeNull()
+    expect(planDurationYears(5, 50)).toBe(5)
+    expect(planDurationYears(null, 20)).toBe(5)
+  })
+
+  it('warns on a coefficient other than the legal one of the duration', () => {
+    expect(decliningCoefficientWarning(5, 1.75)).toBeNull()
+    expect(decliningCoefficientWarning(5, null)).toBeNull()
+    expect(decliningCoefficientWarning(4, 1.75)).toMatch(/1,25/)
+    expect(decliningCoefficientWarning(10, 1.75)).toMatch(/utilisation continue/)
   })
 })

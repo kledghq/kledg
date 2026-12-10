@@ -18,6 +18,10 @@ export const CORPORATE_TAX_SOURCES = {
   cgi216: { label: 'CGI, art. 216 (quote-part de frais et charges de 5 %)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048831340' },
   cgi219: { label: 'CGI, art. 219, I (taux normal de 25 %, taux réduit de 15 % jusqu’à 42 500 €)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046868562' },
   cgi235terZC: { label: 'CGI, art. 235 ter ZC (contribution sociale de 3,3 %)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031011715' },
+  cgi235terC: {
+    label: 'CGI, art. 235 ter C (taxe de 20 % sur les actifs non professionnels, exercices clos à compter du 31 décembre 2026 ; non déductible)',
+    url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542687',
+  },
   cgi1668: { label: 'CGI, art. 1668 (acomptes et solde)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033836779/' },
   bofipLiqRate: { label: 'BOI-IS-LIQ-20-10 (taux réduit des PME)', url: 'https://bofip.impots.gouv.fr/bofip/2062-PGP.html/identifiant=BOI-IS-LIQ-20-10-20230621' },
   bofipDeficits: { label: 'BOI-IS-DEF-10-30 (imputation des déficits)', url: 'https://bofip.impots.gouv.fr/bofip/2103-PGP.html/identifiant=BOI-IS-DEF-10-30-20130410' },

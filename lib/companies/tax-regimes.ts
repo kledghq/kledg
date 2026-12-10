@@ -14,6 +14,7 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { addUtcDays, isoDateToUtc } from '@/lib/utils/date'
 import { calendarDay, optionalCalendarDay } from '@/lib/api/zod-fields'
+import { microRegimeRefusal } from './profit-taxation'
 
 export type RegimeType = 'vat' | 'corporateTax'
 export type VATRegime = 'normal' | 'simplified' | 'franchise' | 'real' | 'mini_real'
@@ -138,6 +139,25 @@ function assertExemption(regimeType: string, isVatExempt: boolean | undefined, r
   if (!reason) throw new ValidationError(EXEMPTION_REASON_MESSAGE)
 }
 
+/**
+ * The micro regime only for the companies that may use it (CGI art. 50-0,
+ * 2, c and d; profit-taxation.ts, microRegimeRefusal): an EI, an EURL or
+ * SELARL whose sole associé is a natural person. `legalType` overrides the
+ * stored legal form (a company update changing both).
+ */
+export async function assertMicroRegimeAllowed(
+  db: Pick<Prisma.TransactionClient, 'company' | 'shareholder'>,
+  companyId: string,
+  legalType?: string | null,
+): Promise<void> {
+  const [company, shareholders] = await Promise.all([
+    legalType === undefined ? db.company.findFirst({ where: { id: companyId }, select: { legalType: true } }) : Promise.resolve({ legalType }),
+    db.shareholder.findMany({ where: { companyId }, select: { type: true }, take: 3 }),
+  ])
+  const refusal = microRegimeRefusal({ legalType: company?.legalType ?? null, shareholders: shareholders.map((s) => ({ type: s.type === 'PHYSICAL' ? 'PHYSICAL' : 'LEGAL' })) })
+  if (refusal) throw new ValidationError(refusal)
+}
+
 async function assertEstablishmentOfCompany(
   tx: Prisma.TransactionClient,
   companyId: string,
@@ -157,6 +177,7 @@ export async function addTaxRegime(companyId: string, input: AddTaxRegimeInput):
   const startDate = isoDateToUtc(input.startDate)
   return prisma.$transaction(async (tx) => {
     await assertEstablishmentOfCompany(tx, companyId, input.establishmentId)
+    if (input.regimeType === 'corporateTax' && input.regime === 'micro') await assertMicroRegimeAllowed(tx, companyId)
     await tx.taxRegimeHistory.updateMany({
       where: { companyId, regimeType: input.regimeType, endDate: null },
       data: { endDate: addUtcDays(startDate, -1) },
@@ -223,6 +244,7 @@ export async function updateTaxRegime(companyId: string, id: string, input: Upda
     if (!existing) throw new NotFoundError(REGIME_NOT_FOUND_MESSAGE)
     assertExemption(existing.regimeType, input.isVatExempt, input.vatExemptReason)
     await assertEstablishmentOfCompany(tx, companyId, input.establishmentId)
+    if (existing.regimeType === 'corporateTax' && input.regime === 'micro') await assertMicroRegimeAllowed(tx, companyId)
 
     const data: Prisma.TaxRegimeHistoryUncheckedUpdateInput = {}
     if (input.regime !== undefined) data.regime = input.regime

@@ -97,6 +97,42 @@ export function legalDecliningCoefficient(duration: number): number {
   return 1.25
 }
 
+/** Shortest normal duration of use of an asset depreciated by the declining method (CGI ann. II art. 22, last paragraph). */
+export const DECLINING_MIN_DURATION = 3
+
+/** Duration in years of a plan given by its duration, else by its annual rate in percent (100 / rate). */
+export function planDurationYears(duration: number | null | undefined, ratePercent: number | null | undefined): number | null {
+  if (duration && duration > 0) return duration
+  if (ratePercent && ratePercent > 0) return Math.round(100 / ratePercent)
+  return null
+}
+
+/**
+ * Refusal of the declining method for an asset whose normal duration of use
+ * is under three years: "sont exclus du bénéfice de l'amortissement
+ * dégressif [...] ceux dont la durée normale d'utilisation est inférieure à
+ * trois ans" (CGI ann. II art. 22; the coefficients of CGI art. 39 A, 1
+ * start at three years). Null when the duration is allowed or unknown.
+ */
+export function decliningDurationRefusal(duration: number | null): string | null {
+  if (duration === null || duration >= DECLINING_MIN_DURATION) return null
+  return `L'amortissement dégressif n'est ouvert qu'aux biens dont la durée normale d'utilisation est d'au moins ${DECLINING_MIN_DURATION} ans (CGI, annexe II, art. 22) : choisissez l'amortissement linéaire ou une durée de ${DECLINING_MIN_DURATION} ans au moins.`
+}
+
+/**
+ * Warning when the coefficient given differs from the legal one of the
+ * duration (CGI art. 39 A, 1: 1,25, 1,75, 2,25). A higher coefficient is
+ * only admitted for a continuous use of the equipment (same article); the
+ * depreciation above the legal plan is not deductible.
+ */
+export function decliningCoefficientWarning(duration: number | null, coefficient: number | null | undefined): string | null {
+  if (duration === null || !coefficient || coefficient <= 0) return null
+  const legal = legalDecliningCoefficient(duration)
+  if (Math.abs(coefficient - legal) < 0.001) return null
+  const fr = (n: number) => n.toLocaleString('fr-FR', { minimumFractionDigits: 2 })
+  return `Le coefficient dégressif légal d'un bien amorti sur ${duration} ans est de ${fr(legal)} (CGI, art. 39 A, 1) ; ${fr(coefficient)} n'est admis qu'en cas d'utilisation continue du matériel, sinon l'amortissement au-delà du plan légal n'est pas déductible.`
+}
+
 export interface DepreciationPlan {
   /** Depreciation of each month, keyed "YYYY-MM". */
   byMonth: Map<string, number>

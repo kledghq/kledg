@@ -211,7 +211,7 @@ describe('numbering invitation', () => {
 
 describe('VatSettingsSummary', () => {
   it('summarizes when the VAT of services is due, with a link to the setting', async () => {
-    fetchMock.mockResolvedValue(json({ servicesVatOnDebits: false, isVatExempt: false }))
+    fetchMock.mockResolvedValue(json({ servicesVatOnDebits: false, isVatExempt: false, franchise: false }))
     render(<VatSettingsSummary companyId="c1" />)
     const summary = await screen.findByTestId('vat-settings-summary')
     expect(plain(summary.textContent)).toBe('TVA sur les prestations : exigible à l’encaissement. Modifier')
@@ -220,13 +220,18 @@ describe('VatSettingsSummary', () => {
   })
 
   it('says "d’après les débits" with the option, and nothing under the VAT franchise', async () => {
-    fetchMock.mockResolvedValueOnce(json({ servicesVatOnDebits: true, isVatExempt: false }))
+    fetchMock.mockResolvedValueOnce(json({ servicesVatOnDebits: true, isVatExempt: false, franchise: false }))
     const { unmount } = render(<VatSettingsSummary companyId="c1" />)
     expect(plain((await screen.findByTestId('vat-settings-summary')).textContent)).toContain('d’après les débits')
     unmount()
-    fetchMock.mockResolvedValueOnce(json({ servicesVatOnDebits: false, isVatExempt: true }))
+    // An exemption (training, medical) is not the franchise: the summary stays
+    fetchMock.mockResolvedValueOnce(json({ servicesVatOnDebits: false, isVatExempt: true, franchise: false }))
+    const exempt = render(<VatSettingsSummary companyId="c1" />)
+    expect(await screen.findByTestId('vat-settings-summary')).toBeInTheDocument()
+    exempt.unmount()
+    fetchMock.mockResolvedValueOnce(json({ servicesVatOnDebits: false, isVatExempt: false, franchise: true }))
     render(<VatSettingsSummary companyId="c1" />)
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     expect(screen.queryByTestId('vat-settings-summary')).not.toBeInTheDocument()
   })
 })

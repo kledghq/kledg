@@ -15,6 +15,9 @@
  * - the rows of corporate_tax_returns (answers, deficits, manual lines,
  *   acomptes paid, filings) of every fiscal year, for the deficits history
  *   and the acomptes;
+ * - the fonds commerciaux of the register (207) with their amortisation of
+ *   the year and what the year booked on 2807, the movements of the
+ *   provisions marked not deductible (lib/provisions);
  * - the shareholders (75 % natural persons), the dividends from
  *   subsidiaries when a group access is given (lib/group), the drafts and
  *   bank lines of the year, the 444 payments, the draft entries prepared;
@@ -27,7 +30,9 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { transactionOfCompany } from '@/lib/api/resources'
-import { addMonthsEom, computeDeadlines, corporateTaxRegimeAt, corporateTaxRegimeValueAt, firstExerciceOfCompany, liasseLegalDate } from '@/lib/deadlines/engine'
+import { addMonthsEom, computeDeadlines, corporateTaxRegimeAt, corporateTaxRegimeValueAt, firstExerciceOfCompany, liasseLegalDate, newlySubjectToCorporateTax } from '@/lib/deadlines/engine'
+import { buildDepreciationPlan, closingMonthOf } from '@/lib/fixed-assets/depreciation-plan'
+import { cumulativeDepreciationCents } from '@/lib/fixed-assets/cumulative-depreciation'
 import { INCOME_TAX_REGIME } from '@/lib/companies/profit-taxation'
 import { loadDeadlineContext, type CompanyContext } from '@/lib/deadlines/load-deadlines.service'
 import type { GroupAccess } from '@/lib/management-fees/access'
@@ -37,10 +42,21 @@ import { percentToBp } from '@/lib/group/periods'
 import { computeSig } from '@/lib/reports/financial-indicators/sig'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
-import { addIsoDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
+import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { balanceOf, scheduleAcomptes, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
-import { bookAdjustments, manualAdjustments, parentSubsidiaryAdjustments, type ManualLine, type SubsidiaryDividend } from './adjustments'
+import {
+  bookAdjustments,
+  goodwillAdjustments,
+  manualAdjustments,
+  parentSubsidiaryAdjustments,
+  provisionAdjustments,
+  type GoodwillAsset,
+  type ManualLine,
+  type NonDeductibleProvision,
+  type SubsidiaryDividend,
+} from './adjustments'
+import { nonProfessionalAssetsTest } from './non-professional-assets'
 import { corporateTaxChecks, isReliable, type CorporateTaxCheck } from './checks'
 import { computeCorporateTax, type CorporateTaxComputation, type CorporateTaxRegime } from './compute'
 import { corporateTaxDeadlineTarget, CORPORATE_TAX_DEADLINE_PATTERN } from './deadline-links'
@@ -55,11 +71,17 @@ export const CorporateTaxQuerySchema = z.object({
 })
 export type CorporateTaxQuery = z.infer<typeof CorporateTaxQuerySchema>
 
-/** Legal forms taxed at the impôt sur le revenu unless they opted for the IS (then their IS regime is set). */
-const INCOME_TAX_FORMS = new Set(['EI', 'SCI', 'SNC', 'SCS'])
+/**
+ * Legal forms taxed at the impôt sur le revenu unless they opted for the IS
+ * (then their IS regime is set). Not the SCS: the commanditaires' share of
+ * its profit is at IS by law (CGI art. 206, 4), so its regime is asked.
+ */
+const INCOME_TAX_FORMS = new Set(['EI', 'SCI', 'SNC'])
 const MAX_RETURNS = 100
 const MAX_SHAREHOLDERS = 200
 const DRAFT_NUMBERS_SHOWN = 10
+const MAX_GOODWILL_ASSETS = 200
+const MAX_PROVISIONS = 500
 
 /** "IS-2026": the reference of the IS charge draft of a fiscal year. */
 export const chargeReference = (year: number) => `IS-${year}`
@@ -256,6 +278,84 @@ async function draftState(companyId: string, reference: string): Promise<DraftEn
   return { reference, status: entry ? (entry.status === 'validated' ? 'validated' : 'draft') : 'none', entryId: entry?.id ?? null, entryNumber: entry?.entryNumber ?? null }
 }
 
+const JOURNALS_WITHOUT_OPERATIONS = ['AN', 'CL']
+
+/**
+ * The fonds commerciaux of the register (asset account 207) with their
+ * amortisation of the fiscal year (recorded for the year, else the plan's),
+ * and the amortisation the year booked on 2807 (credits, opening and
+ * closing entries left out).
+ */
+async function goodwillOf(companyId: string, fy: Fy): Promise<{ assets: GoodwillAsset[]; bookedCents: number }> {
+  const start = utc(fy.startDate)
+  const end = utc(fy.endDate)
+  const [assets, years, booked] = await Promise.all([
+    prisma.fixedAsset.findMany({
+      where: { companyId, assetAccount: { code: { startsWith: '207' } } },
+      take: MAX_GOODWILL_ASSETS,
+      select: {
+        label: true,
+        acquisitionDate: true,
+        acquisitionValue: true,
+        amortizableAmount: true,
+        disposalDate: true,
+        depreciationMethod: true,
+        depreciationRate: true,
+        depreciationDuration: true,
+        decliningCoefficient: true,
+        depreciationStartDate: true,
+        openingDepreciation: true,
+        openingDepreciationDate: true,
+        depreciations: { select: { fiscalYearId: true, amount: true } },
+      },
+    }),
+    prisma.fiscalYear.findMany({ where: { companyId }, select: { id: true, startDate: true, endDate: true } }),
+    prisma.entryLine.aggregate({
+      where: {
+        account: { companyId, fiscalYearId: fy.id, code: { startsWith: '2807' } },
+        accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated', journal: { code: { notIn: JOURNALS_WITHOUT_OPERATIONS } } },
+      },
+      _sum: { credit: true },
+    }),
+  ])
+  const dayBefore = addUtcDays(start, -1)
+  return {
+    bookedCents: cents(booked._sum.credit),
+    assets: assets.map((asset) => {
+      const plan = buildDepreciationPlan({ ...asset, fiscalYearClosingMonth: closingMonthOf(end), fiscalYears: years })
+      const recorded = new Map<string, number>()
+      for (const r of asset.depreciations) recorded.set(r.fiscalYearId, (recorded.get(r.fiscalYearId) ?? 0) + cents(r.amount))
+      const input = { plan, fiscalYears: years, recordedByFiscalYear: recorded, disposalDate: asset.disposalDate }
+      return {
+        label: asset.label,
+        acquisitionDate: day(asset.acquisitionDate),
+        yearCents: cumulativeDepreciationCents({ ...input, until: end }) - cumulativeDepreciationCents({ ...input, until: dayBefore }),
+      }
+    }),
+  }
+}
+
+/** The movements of the year of the provisions marked not deductible, read on the validated entries of their assessments. */
+async function nonDeductibleProvisionsOf(companyId: string, fiscalYearId: string): Promise<NonDeductibleProvision[]> {
+  const rows = await prisma.provisionAssessment.findMany({
+    where: { companyId, fiscalYearId, provision: { taxDeductible: false }, entry: { status: 'validated' } },
+    take: MAX_PROVISIONS,
+    select: {
+      provision: { select: { label: true } },
+      entry: { select: { lines: { select: { debit: true, credit: true, account: { select: { code: true } } } } } },
+    },
+  })
+  return rows.map((row) => {
+    const lines = row.entry?.lines ?? []
+    const on = (root: string) => lines.filter((l) => l.account.code.startsWith(root))
+    return {
+      label: row.provision.label,
+      dotationCents: on('68').reduce((sum, l) => sum + cents(l.debit) - cents(l.credit), 0),
+      repriseCents: on('78').reduce((sum, l) => sum + cents(l.credit) - cents(l.debit), 0),
+    }
+  })
+}
+
 async function groupDividends(companyId: string, fiscalYearId: string, access: GroupAccess): Promise<{ dividends: SubsidiaryDividend[]; unreachable: number }> {
   const perimeter = await resolveGroup(companyId, access)
   if (perimeter.subsidiaries.length === 0) return { dividends: [], unreachable: perimeter.unreachable.length }
@@ -351,7 +451,7 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     ? { year: nextFy.year, startDate: nextFy.startDate, endDate: nextFy.endDate, exists: true, id: nextFy.id }
     : { year: Number(addMonthsEom(fy.endDate, 12).slice(0, 4)), startDate: addIsoDays(fy.endDate, 1), endDate: addMonthsEom(fy.endDate, 12), exists: false, id: null }
 
-  const [accounts, shareholders, draftCount, drafts, unreconciled, booked444, charge, group] = await Promise.all([
+  const [accounts, shareholders, draftCount, drafts, unreconciled, booked444, charge, group, goodwill, provisions] = await Promise.all([
     loadStatementAccounts(companyId, { id: fy.id, startDate: utc(fy.startDate), endDate: utc(fy.endDate) }),
     prisma.shareholder.findMany({ where: { companyId }, select: { type: true, sharePercentage: true }, take: MAX_SHAREHOLDERS }),
     // NOT on a nullable column would leave out the drafts without a reference.
@@ -376,6 +476,8 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     }),
     draftState(companyId, chargeRef),
     options.access ? groupDividends(companyId, fy.id, options.access) : Promise.resolve({ dividends: [] as SubsidiaryDividend[], unreachable: 0 }),
+    goodwillOf(companyId, fy),
+    nonDeductibleProvisionsOf(companyId, fy.id),
   ])
 
   const sig = computeSig(accounts)
@@ -419,13 +521,15 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
 
   const manualLines = parseList(ManualLineSchema, row?.manualLines)
   const books = bookAdjustments(accounts)
+  const goodwillLines = goodwillAdjustments(goodwill.assets, goodwill.bookedCents)
+  const provisionLines = provisionAdjustments(provisions)
   const parent = parentSubsidiaryAdjustments(group.dividends)
   const manual = manualAdjustments(manualLines)
   const computation = computeCorporateTax({
     regime,
     duration,
     accountingResultCents: sig.resultatExerciceCents,
-    adjustments: [...books, ...parent.adjustments, ...manual.adjustments],
+    adjustments: [...books, ...goodwillLines.adjustments, ...provisionLines, ...parent.adjustments, ...manual.adjustments],
     credits: manual.credits,
     deficitsOpeningCents,
     turnoverCents: sig.chiffreAffairesCents,
@@ -459,7 +563,10 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     : { label: `exercice ${fy.year}`, profitCents: computation.taxableProfitCents, duration, reducedRate: computation.reducedRate.applied, filed: false }
   const previousFy = context.fiscalYears.find((y) => addIsoDays(y.endDate, 1) === fy.startDate) ?? null
   const previousFiling = previousFy ? filingOf(rowOf.get(previousFy.id)) : null
-  const previous: AcompteReference | 'none' | null = previousFy
+  // The exercice before was not at IS (impôt sur le revenu, micro): no IS to rest the first acompte on (CGI art. 1668, 1).
+  const previous: AcompteReference | 'none' | null = previousFy && newlySubjectToCorporateTax(context.company, fy.startDate)
+    ? 'none'
+    : previousFy
     ? previousFiling
       ? {
           label: `exercice ${previousFy.year}`,
@@ -498,6 +605,12 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     foreignTaxCents: sumWhere(accounts, (code) => code.startsWith('6954')),
     taxGroupCents: sumWhere(accounts, (code) => code.startsWith('698')),
     acomptes: { recordedCents: paidCents, bookedCents: acomptesBookedCents },
+    nonProfessionalAssets: nonProfessionalAssetsTest({ endDate: fy.endDate, accounts, rentsIn706: context.company.legalType === 'SCI' }),
+    goodwill: {
+      deductibleLabels: goodwillLines.deductible.map((a) => a.label),
+      unmatchedBookedCents: goodwill.assets.length === 0 ? goodwill.bookedCents : 0,
+    },
+    scs: context.company.legalType === 'SCS',
   })
 
   const view: CorporateTaxView = {

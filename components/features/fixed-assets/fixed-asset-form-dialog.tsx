@@ -43,6 +43,7 @@ import {
 } from '@/components/ui/table'
 import { AccountCombobox } from '@/components/features/accounting/account-combobox'
 import { formatAmount, formatPercent } from '@/components/shared'
+import { legalDecliningCoefficient } from '@/lib/fixed-assets/depreciation-plan'
 
 const fixedAssetSchema = z.object({
   label: z.string().min(1, 'Le libellé est requis'),
@@ -303,7 +304,8 @@ function calculateDecliningYearlySchedule(
   if (!baseAmount || !duration || duration <= 0) return []
   if (!depreciationStartDate) return []
 
-  const coef = coefficient && coefficient > 0 ? Number(coefficient) : 1.75
+  // Without a coefficient, the legal one of the duration (CGI art. 39 A, 1), as the plan of the books
+  const coef = coefficient && coefficient > 0 ? Number(coefficient) : legalDecliningCoefficient(Number(duration))
   const decliningRate = (1 / Number(duration)) * coef
   const schedule: DecliningYearScheduleItem[] = []
   let book = Number(baseAmount)
@@ -728,8 +730,12 @@ export function FixedAssetFormDialog({
                   inputMode="decimal"
                   step="0.01"
                   {...register('decliningCoefficient', { valueAsNumber: true })}
-                  placeholder="1.25"
+                  placeholder={String(legalDecliningCoefficient(Number(watch('depreciationDuration')) || 0)).replace('.', ',')}
+                  aria-describedby="decliningCoefficient-hint"
                 />
+                <p id="decliningCoefficient-hint" className="text-muted-foreground text-xs">
+                  Laissez vide pour le coefficient légal de la durée&nbsp;: 1,25 de 3 à 4 ans, 1,75 de 5 à 6 ans, 2,25 au-delà (CGI, art. 39 A). Durée de 3 ans au moins.
+                </p>
               </div>
             )}
             {watch('depreciationMethod') === 'linear' ? (

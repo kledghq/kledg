@@ -45,6 +45,8 @@ const PayrollTaxComputedSchema = z.object({
   liable: z.boolean(),
   frequency: z.enum(['monthly', 'quarterly', 'annual']),
   dueCents: z.number().int().min(0),
+  /** The tax was computed (barème of the year known, bases entered): dueCents is the amount due, 0 included. Rows saved before it read false. */
+  known: z.boolean().default(false),
 })
 export type PayrollTaxComputed = z.infer<typeof PayrollTaxComputedSchema>
 

@@ -22,6 +22,7 @@ import { LEGAL_TYPES } from './legal-forms'
 import { parseLogoInput } from './logo'
 import { companySlugFromChoice } from './slug'
 import { legalIdentifierTaken } from './identifiers'
+import { assertMicroRegimeAllowed } from './tax-regimes'
 import { isValidVatNumber, normalizeVatNumber } from '@/lib/tiers/identifiers'
 
 /** A whole number or a decimal string, as forms send them; '' and null clear the value. */
@@ -188,6 +189,7 @@ export async function updateCompany(id: string, input: UpdateCompanyInput) {
   if (input.vatRegime !== undefined) data.vatRegime = input.vatRegime
   if (input.isVatExempt !== undefined) data.isVatExempt = input.isVatExempt
   if (input.vatExemptReason !== undefined) data.vatExemptReason = input.vatExemptReason
+  if (input.corporateTaxRegime === 'micro') await assertMicroRegimeAllowed(prisma, id, input.legalType)
   if (input.corporateTaxRegime !== undefined) data.corporateTaxRegime = input.corporateTaxRegime
   if (input.legalType !== undefined) data.legalType = input.legalType
   if (input.totalShares !== undefined) data.totalShares = input.totalShares ? sharesCount(input.totalShares) : null

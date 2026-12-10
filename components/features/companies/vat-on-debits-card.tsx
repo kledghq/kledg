@@ -15,6 +15,7 @@ import { responseError } from '@/hooks/use-cursor-list'
 interface VatSettings {
   servicesVatOnDebits: boolean
   isVatExempt: boolean
+  franchise: boolean
   vatExemptionMention: string | null
   defaultVatExemptionMention: string
 }
@@ -66,15 +67,17 @@ export function VatOnDebitsCard({ companyId }: { companyId: string }) {
       <CardHeader>
         <CardTitle>TVA sur les prestations de services</CardTitle>
         <CardDescription>
-          {settings.isVatExempt
-            ? 'La société bénéficie de la franchise en base de TVA (CGI art. 293 B) : ses factures de vente sont sans TVA et la TVA de ses achats n’est pas déductible.'
-            : 'La TVA d’une prestation est exigible à l’encaissement, sauf option pour les débits (CGI art. 269, 2, c). Sans option, la TVA d’une facture de prestations attend au compte 44574 et passe au 44571 quand son règlement est enregistré. Les livraisons de biens restent taxées à la livraison.'}
+          {settings.franchise
+            ? 'La société relève aujourd’hui de la franchise en base de TVA (CGI art. 293 B)\u00a0: ses factures de vente sont sans TVA et la TVA de ses achats n’est pas déductible. Le régime en vigueur à la date de chaque opération fait foi (historique des régimes).'
+            : settings.isVatExempt
+              ? 'La société est exonérée de TVA\u00a0: ses opérations exonérées sont facturées sans TVA, ses opérations taxables portent la TVA. La TVA d’une prestation taxable est exigible à l’encaissement, sauf option pour les débits (CGI art. 269, 2, c).'
+              : 'La TVA d’une prestation est exigible à l’encaissement, sauf option pour les débits (CGI art. 269, 2, c). Sans option, la TVA d’une facture de prestations attend au compte 44574 et passe au 44571 quand son règlement est enregistré. Les livraisons de biens restent taxées à la livraison.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <ExemptionMention companyId={companyId} settings={settings} mayUpdate={mayUpdate} onSaved={setSettings} />
       </CardContent>
-      {!settings.isVatExempt ? (
+      {!settings.franchise ? (
         <CardContent className="space-y-3">
           {!mayUpdate ? <AccessNotice>{denied('changer cette option')}</AccessNotice> : null}
           <div className="flex items-center gap-3">

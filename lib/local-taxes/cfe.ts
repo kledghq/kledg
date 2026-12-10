@@ -43,9 +43,16 @@ export function cfeYearSituation(year: number, foundationYear: number | null): C
   return 'normal'
 }
 
-/** 50 % of the CFE of the year before when it reached 3 000 €, rounded half up to the cent; 0 below. */
+/**
+ * 50 % of the CFE of the year before when it reached 3 000 €, 0 below. The
+ * acompte "est arrondi à l'euro le plus proche ; la fraction d'euro égale à
+ * 0,50 est comptée pour 1" (CGI art. 1679 quinquies, third paragraph,
+ * version in force since 1 January 2019).
+ */
 export function cfeAcompteOf(previousTotalCents: number): number {
-  return previousTotalCents >= CFE_ACOMPTE_THRESHOLD_CENTS ? Math.round(previousTotalCents / 2) : 0
+  if (previousTotalCents < CFE_ACOMPTE_THRESHOLD_CENTS) return 0
+  // Half of the total in cents, then to the euro: half up, on integers (amounts are positive).
+  return Math.floor((previousTotalCents + 100) / 200) * 100
 }
 
 export interface CfeAvis {

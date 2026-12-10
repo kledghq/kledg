@@ -24,6 +24,10 @@ const LEGIFRANCE_SECTION = 'https://www.legifrance.gouv.fr/codes/section_lc/'
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/'
 
 const CGI_287 = { label: 'CGI, art. 287', url: `${LEGIFRANCE}LEGIARTI000048826856` }
+/** CGI art. 287 in force from 2027-01-01 (loi n° 2025-127, art. 38): quarterly CA3 under 1 000 000 €, monthly option, NOTA on exercices not closed on 31 December. */
+const CGI_287_2027 = { label: 'CGI, art. 287 (à partir du 1er janvier 2027)', url: `${LEGIFRANCE}LEGIARTI000051190827` }
+const CIBS_A161_28 = { label: 'CIBS, art. A161-28 (échéances déclaratives)', url: `${LEGIFRANCE}LEGIARTI000051359502` }
+const CGI_ANN2_242_SEPTIES_A = { label: 'CGI, annexe II, art. 242 septies A (exercice décalé)', url: `${LEGIFRANCE}LEGIARTI000049826453` }
 const CGI_ANN4_39 = { label: 'CGI, annexe IV, art. 39', url: `${LEGIFRANCE}LEGIARTI000030190488` }
 const BOI_TVA_DATES = {
   label: 'BOI-TVA-DECLA-20-20-10-10 (dates de dépôt)',
@@ -39,6 +43,7 @@ const RSI_ABOLISHED = {
 }
 const CGI_1668 = { label: 'CGI, art. 1668', url: `${LEGIFRANCE}LEGIARTI000033836779` }
 const BOI_IS_ACOMPTES = { label: 'BOI-IS-DECLA-20-10 (acomptes et solde)', url: `${BOFIP}3558-PGP.html` }
+const CGI_235_TER_C = { label: 'CGI, art. 235 ter C (taxe sur les actifs non professionnels)', url: `${LEGIFRANCE}LEGIARTI000053542687` }
 const CGI_223 = { label: 'CGI, art. 223', url: `${LEGIFRANCE}LEGIARTI000034387974` }
 const CALENDAR_MAY = { label: 'impots.gouv.fr : calendrier fiscal de mai 2026', url: 'https://www.impots.gouv.fr/professionnel/calendrier-fiscal/2026-05' }
 const CALENDAR_JUNE = { label: 'impots.gouv.fr : calendrier fiscal de juin 2026', url: 'https://www.impots.gouv.fr/professionnel/calendrier-fiscal/2026-06' }
@@ -47,6 +52,8 @@ const BOI_DAS2 = {
   url: `${BOFIP}8661-PGP.html/identifiant=BOI-BIC-DECLA-30-70-20-20250212`,
 }
 const CGI_240 = { label: 'CGI, art. 240', url: `${LEGIFRANCE}LEGIARTI000030751913` }
+const CGI_1736 = { label: 'CGI, art. 1736, I, 1 (amende de 50 % des sommes non déclarées)', url: `${LEGIFRANCE}LEGIARTI000054373979` }
+const CGI_1738 = { label: 'CGI, art. 1738, 2 (amende de 15 € par bénéficiaire, dépôt non électronique)', url: `${LEGIFRANCE}LEGIARTI000037312444` }
 const DAS2_SPECS = {
   label: 'DGFiP : cahier des charges salaires et honoraires, revenus 2026',
   url: 'https://www.impots.gouv.fr/sites/default/files/media/1_metier/3_partenaire/tiers_declarants/cdc_td_bilateral/cdc_salaires-et-honoraires_revenus-2026.pdf',
@@ -100,31 +107,31 @@ export const RULES = {
     category: 'tva',
     form: 'CA3',
     summary:
-      "Au réel normal, la TVA d'un mois est déclarée et payée le mois suivant (CA3), à une date comprise entre le 15 et le 24 selon la forme juridique, la situation géographique et le numéro SIREN : le 19 au plus tôt pour une société, le 23 pour une SA, le 15 pour un entrepreneur individuel. Quand la TVA annuelle est inférieure à 4 000 €, la déclaration peut être trimestrielle. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.",
-    sources: [CGI_287, CGI_ANN4_39, BOI_TVA_DATES],
+      "Au réel normal, la TVA est déclarée et payée sur CA3 le mois suivant la période, à une date comprise entre le 15 et le 24 selon la forme juridique, la situation géographique et le numéro SIREN : le 19 au plus tôt pour une société, le 23 pour une SA, le 15 pour un entrepreneur individuel. Jusqu'en 2026, la déclaration est mensuelle, trimestrielle quand la TVA annuelle est inférieure à 4 000 €. À partir du 1er janvier 2027, elle est trimestrielle quand le chiffre d'affaires majoré des acquisitions taxables ne dépasse pas 1 000 000 € l'année précédente et 1 100 000 € l'année en cours, mensuelle au-delà ou sur option. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.",
+    sources: [CGI_287, CGI_287_2027, CGI_ANN4_39, BOI_TVA_DATES],
   },
   'tva-ca12': {
     id: 'tva-ca12',
     category: 'tva',
     form: 'CA12',
     summary:
-      "Au réel simplifié, la déclaration annuelle CA12 de l'année civile est due le deuxième jour ouvré qui suit le 1er mai (CA12E dans les trois mois de la clôture sur option, pour un exercice qui ne finit pas le 31 décembre). Le régime simplifié est supprimé au 1er janvier 2027 : la dernière CA12, celle de 2026, est due le 4 mai 2027, puis la TVA se déclare sur CA3, trimestrielle par défaut.",
-    sources: [CGI_287, BOI_TVA_RSI, RSI_ABOLISHED],
+      "Au réel simplifié, la déclaration annuelle porte sur l'exercice : pour un exercice clos le 31 décembre, CA12 due le deuxième jour ouvré qui suit le 1er mai ; pour un autre exercice, dans les trois mois de la clôture. Le régime simplifié est supprimé au 1er janvier 2027 : la dernière CA12, celle de 2026, est due le 4 mai 2027. Pour un exercice qui ne finit pas le 31 décembre, le régime s'applique jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. La TVA se déclare ensuite sur CA3, trimestrielle par défaut.",
+    sources: [CGI_287, CGI_287_2027, CIBS_A161_28, BOI_TVA_RSI, RSI_ABOLISHED],
   },
   'tva-acompte': {
     id: 'tva-acompte',
     category: 'tva',
     form: 'Acompte CA12',
     summary:
-      "Au réel simplifié, deux acomptes sont versés en juillet (55 % de la TVA de l'année précédente) et en décembre (40 %), à la même date que la CA3 du mois pour la société. Pas d'acompte quand la TVA de l'année précédente est inférieure à 1 000 €. Les acomptes de 2027 tombent avec la suppression du régime simplifié.",
-    sources: [CGI_287, BOI_TVA_RSI, RSI_ABOLISHED],
+      "Au réel simplifié, deux acomptes sont versés en juillet (55 % de la TVA de l'exercice précédent) et en décembre (40 %), à la même date que la CA3 du mois pour la société ; pour un exercice qui ne finit pas le 31 décembre, la dernière déclaration annuelle déposée les fixe. Pas d'acompte quand la TVA de l'exercice précédent est inférieure à 1 000 €. Aucun acompte après la fin du régime simplifié.",
+    sources: [CGI_287, CGI_ANN2_242_SEPTIES_A, BOI_TVA_RSI, RSI_ABOLISHED],
   },
   'is-acompte': {
     id: 'is-acompte',
     category: 'is',
     form: '2571',
     summary:
-      "L'impôt sur les sociétés se paie par quatre acomptes, au plus tard les 15 mars, 15 juin, 15 septembre et 15 décembre. L'ordre suit la date de clôture (tableau du BOFiP) : par exemple 15 mars, 15 juin, 15 septembre puis 15 décembre pour une clôture entre le 20 novembre et le 19 février, 15 juin, 15 septembre, 15 décembre puis 15 mars pour une clôture entre le 20 février et le 19 mai. Un exercice plus court compte autant d'acomptes que d'échéances trimestrielles qu'il contient. Pas d'acompte quand l'impôt de référence ne dépasse pas 3 000 €, ni pendant le premier exercice d'une société nouvelle.",
+      "L'impôt sur les sociétés se paie par quatre acomptes, au plus tard les 15 mars, 15 juin, 15 septembre et 15 décembre. L'ordre suit la date de clôture (tableau du BOFiP) : par exemple 15 mars, 15 juin, 15 septembre puis 15 décembre pour une clôture entre le 20 novembre et le 19 février, 15 juin, 15 septembre, 15 décembre puis 15 mars pour une clôture entre le 20 février et le 19 mai. Un exercice plus court compte autant d'acomptes que d'échéances trimestrielles qu'il contient. Pas d'acompte quand l'impôt de référence ne dépasse pas 3 000 €, ni pendant le premier exercice d'une société nouvelle ou nouvellement soumise à l'impôt sur les sociétés, de plein droit ou sur option (après l'impôt sur le revenu).",
     sources: [CGI_1668, BOI_IS_ACOMPTES],
   },
   'is-solde': {
@@ -132,8 +139,8 @@ export const RULES = {
     category: 'is',
     form: '2572',
     summary:
-      "Le solde de l'impôt sur les sociétés est payé au plus tard le 15 du quatrième mois qui suit la clôture, et le 15 mai de l'année suivante pour un exercice clos le 31 décembre. Avec le relevé de solde, la société régularise les acomptes versés.",
-    sources: [CGI_1668, BOI_IS_ACOMPTES],
+      "Le solde de l'impôt sur les sociétés est payé au plus tard le 15 du quatrième mois qui suit la clôture, et le 15 mai de l'année suivante pour un exercice clos le 31 décembre. Avec le relevé de solde, la société régularise les acomptes versés. Pour les exercices clos à compter du 31 décembre 2026, la taxe de 20\u00a0% sur les actifs non professionnels des sociétés patrimoniales (CGI art. 235 ter C) se paie au plus tard à la même date\u00a0; la feuille de calcul de l'impôt sur les sociétés signale les sociétés qui peuvent la devoir.",
+    sources: [CGI_1668, BOI_IS_ACOMPTES, CGI_235_TER_C],
   },
   liasse: {
     id: 'liasse',
@@ -148,8 +155,8 @@ export const RULES = {
     category: 'liasse',
     form: 'DAS2',
     summary:
-      "La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire au-delà de 2 400 € dans l'année civile (CGI art. 240 et 241) se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de 15 € par bénéficiaire omis (CGI art. 1738). Une société à l'IS la dépose avec sa déclaration de résultat : le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, dans les trois mois de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. L'administration accorde 15 jours de plus pour le dépôt en ligne.",
-    sources: [CGI_240, BOI_DAS2, DAS2_SPECS],
+      "La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire au-delà de 2 400 € dans l'année civile (CGI art. 240 et 241) se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de 15 € par bénéficiaire en cas de dépôt sur papier (CGI art. 1738, 2). Les sommes non déclarées entraînent une amende de 50 % de leur montant (CGI art. 1736, I, 1), sauf première infraction réparée avant la fin de l'année du dépôt. Une société à l'IS la dépose avec sa déclaration de résultat : le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, dans les trois mois de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. L'administration accorde 15 jours de plus pour le dépôt en ligne.",
+    sources: [CGI_240, CGI_1736, CGI_1738, BOI_DAS2, DAS2_SPECS],
   },
   cvae: {
     id: 'cvae',

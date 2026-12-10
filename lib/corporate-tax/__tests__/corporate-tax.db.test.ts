@@ -353,6 +353,73 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     expect((await simpleHome.loadSimpleHome(sci.companyId, { can: () => true, now: during })).corporateTax).toBeNull()
   })
 
+  it('adds back the non-deductible amortisation of a fonds commercial and provisions, and flags a société patrimoniale (CGI art. 39, 1, 2° and 5°, 235 ter C)', async () => {
+    const holding = await seedBooks(prisma, svc, { siren: '960000105', slug: 'is-holding' })
+    await prisma.company.update({ where: { id: holding.companyId }, data: { legalType: 'SAS', corporateTaxRegime: 'simplified', foundationDate: new Date('2018-01-01T00:00:00Z') } })
+    await addAccounts(holding, holding.fiscalYearId, [
+      ['101000', 'Capital'],
+      ['151100', 'Provisions pour litiges'],
+      ['207000', 'Fonds commercial'],
+      ['261000', 'Titres de participation'],
+      ['280700', 'Amortissements du fonds commercial'],
+      ['635160', 'Taxe sur les actifs non professionnels'],
+      ['681100', 'Dotations aux amortissements'],
+      ['681500', 'Dotations aux provisions'],
+      ['761000', 'Produits de participations'],
+    ])
+    await book(holding, 'OD', '2026-01-02', 'Apport', [['261000', 5_000_000, 0], ['207000', 50_000, 0], ['101000', 0, 5_050_000]])
+    await book(holding, 'BQ', '2026-06-30', 'Dividendes', [['512000', 300_000, 0], ['761000', 0, 300_000]])
+    await book(holding, 'BQ', '2026-07-31', 'Prestations', [['512000', 100_000, 0], ['706000', 0, 100_000]])
+    await book(holding, 'OD', '2026-12-31', 'Taxe sur les actifs non professionnels', [['635160', 1_000, 0], ['512000', 0, 1_000]])
+    // A fonds acquired in 2019, amortised over 10 years: its 5 000 € of 2026 are not deductible
+    await prisma.fixedAsset.create({
+      data: {
+        companyId: holding.companyId,
+        label: 'Fonds de la rue Haute',
+        acquisitionDate: new Date('2019-01-01T00:00:00Z'),
+        acquisitionValue: 50_000,
+        depreciationMethod: 'linear',
+        depreciationDuration: 10,
+        depreciationStartDate: new Date('2019-01-01T00:00:00Z'),
+        assetAccountId: holding.accounts['207000'],
+        depreciationAccountId: holding.accounts['280700'],
+        expenseAccountId: holding.accounts['681100'],
+      },
+    })
+    await book(holding, 'OD', '2026-12-31', 'Amortissement du fonds', [['681100', 5_000, 0], ['280700', 0, 5_000]])
+    // A provision for a fine marked not deductible (CGI art. 39, 2), its dotation of the year validated
+    const provision = await prisma.provision.create({
+      data: { companyId: holding.companyId, category: 'RISK_CHARGE', label: 'Amende contestée', justification: 'Redressement notifié', accountCode: '151100', taxDeductible: false, openedOn: new Date('2026-01-01T00:00:00Z') },
+    })
+    const entryId = await book(holding, 'OD', '2026-12-31', 'Dotation amende', [['681500', 4_000, 0], ['151100', 0, 4_000]])
+    await prisma.provisionAssessment.create({ data: { companyId: holding.companyId, provisionId: provision.id, fiscalYearId: holding.fiscalYearId, amount: 4_000, entryId } })
+
+    const { view } = await load.buildCorporateTax(holding.companyId, { fiscalYearId: holding.fiscalYearId }, { now: NOW })
+    expect(lineOf(view, 'register-goodwill')).toMatchObject({ amountCents: k(5_000), formLine: '318' })
+    expect(lineOf(view, 'provisions-dotations')).toMatchObject({ amountCents: k(4_000), formLine: '322' })
+    expect(lineOf(view, 'books-non-professional-assets')).toMatchObject({ amountCents: k(1_000) })
+    // 5,05 M€ of assets, 75 % of passive income: the conditions Kledg can read are met
+    expect(view.checks.find((c) => c.id === 'non-professional-assets')?.severity).toBe('warning')
+    expect(view.checks.some((c) => c.id === 'goodwill')).toBe(false)
+  })
+
+  it('pays no acompte resting on an exercice at the impôt sur le revenu (CGI art. 1668, 1)', async () => {
+    const snc = await seedBooks(prisma, svc, { siren: '960000106', slug: 'is-snc' })
+    await prisma.company.update({ where: { id: snc.companyId }, data: { legalType: 'SNC', corporateTaxRegime: null, foundationDate: new Date('2018-01-01T00:00:00Z') } })
+    await prisma.taxRegimeHistory.createMany({
+      data: [
+        { companyId: snc.companyId, regimeType: 'corporateTax', regime: 'income_tax', startDate: new Date('2018-01-01T00:00:00Z'), endDate: new Date('2025-12-31T00:00:00Z') },
+        { companyId: snc.companyId, regimeType: 'corporateTax', regime: 'simplified', startDate: new Date('2026-01-01T00:00:00Z'), endDate: null },
+      ],
+    })
+    await addAccounts(snc, snc.fiscalYearId, IS_ACCOUNTS)
+    await book(snc, 'BQ', '2026-03-10', 'Ventes', [['512000', 200_000, 0], ['706000', 0, 200_000]])
+    const { view } = await load.buildCorporateTax(snc.companyId, { fiscalYearId: snc.fiscalYearId }, { now: NOW })
+    expect(view.status).toBe('ready')
+    expect(view.acomptes?.items[0]).toMatchObject({ number: 1, amountCents: 0, reference: 'none' })
+    expect(view.acomptes?.items[1].amountCents).toBeGreaterThan(0)
+  })
+
   it('deducts the dividends of a subsidiary held at 60 %, read with the user’s own access', async () => {
     const sub = await prisma.company.create({ data: { name: 'Filiale Lumen', slug: 'filiale-lumen', siren: '960000199' } })
     await prisma.shareholder.create({ data: { companyId: sub.id, type: 'LEGAL', companyShareholderId: books.companyId, sharePercentage: 60 } })

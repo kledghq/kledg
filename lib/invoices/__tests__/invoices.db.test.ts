@@ -229,12 +229,33 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       await expect(invoices.createInvoice(books.companyId, { ...base, tiersId: otherCustomer.id })).rejects.toBeInstanceOf(errors.ConflictError)
     })
 
-    it('refuses VAT on the sales of a company under the VAT franchise (CGI art. 293 B)', async () => {
-      await prisma.company.update({ where: { id: books.companyId }, data: { isVatExempt: true } })
-      await expect(
-        invoices.createInvoice(books.companyId, { direction: 'SALE', tiersId: books.customerId, number: 'V9', issueDate: '2026-01-10', typeCode: '380', lines: [line('A', '1', 1000, 2000)] }),
-      ).rejects.toThrow(/293 B/)
-      expect((await vat.getVatSettings(books.companyId)).isVatExempt).toBe(true)
+    it('refuses VAT on the sales of a company under the VAT franchise on the invoice date, whatever the exemption flag (CGI art. 293 B, II, LEGIARTI000052488142)', async () => {
+      // Created as onboarding does: vatRegime franchise, isVatExempt false
+      await prisma.company.update({ where: { id: books.companyId }, data: { vatRegime: 'franchise', isVatExempt: false } })
+      const sale = (number: string, issueDate: string) =>
+        invoices.createInvoice(books.companyId, { direction: 'SALE', tiersId: books.customerId, number, issueDate, typeCode: '380', lines: [line('A', '1', 1000, 2000)] })
+      await expect(sale('V9', '2026-01-10')).rejects.toThrow(/293 B/)
+      expect(await vat.getVatSettings(books.companyId)).toMatchObject({ franchise: true, isVatExempt: false })
+      // The franchise ends on the day the current-year ceiling is exceeded: from that day the regime history says
+      // réel normal, an invoice dated after it carries VAT, one dated before still cannot.
+      await prisma.taxRegimeHistory.createMany({
+        data: [
+          { companyId: books.companyId, regimeType: 'vat', regime: 'franchise', startDate: new Date('2020-01-01T00:00:00Z'), endDate: new Date('2026-09-14T00:00:00Z') },
+          { companyId: books.companyId, regimeType: 'vat', regime: 'normal', startDate: new Date('2026-09-15T00:00:00Z') },
+        ],
+      })
+      await expect(sale('V10', '2026-09-14')).rejects.toThrow(/franchise en base/)
+      expect(await sale('V11', '2026-09-15')).toMatchObject({ totalVatCents: 200 })
+      await prisma.taxRegimeHistory.deleteMany({ where: { companyId: books.companyId } })
+      await prisma.company.update({ where: { id: books.companyId }, data: { vatRegime: 'normal' } })
+    })
+
+    it('lets an exempt company that is not under the franchise charge VAT on a taxable sale (CGI art. 261: exemptions are per operation)', async () => {
+      await prisma.company.update({ where: { id: books.companyId }, data: { vatRegime: 'normal', isVatExempt: true } })
+      const invoice = await invoices.createInvoice(books.companyId, { direction: 'SALE', tiersId: books.customerId, number: 'V12', issueDate: '2026-02-10', typeCode: '380', lines: [line('A', '1', 1000, 2000)] })
+      expect(invoice).toMatchObject({ totalVatCents: 200 })
+      expect(await vat.getVatSettings(books.companyId)).toMatchObject({ franchise: false, isVatExempt: true })
+      await prisma.company.update({ where: { id: books.companyId }, data: { isVatExempt: false } })
     })
 
     it('finds the same supplier invoice whatever the tiers it was recorded under (#136)', async () => {
@@ -258,6 +279,26 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       const lines = await entryLines((await posting.postInvoice(books.companyId, invoice.id)).entryId)
       expect(lines.find((l) => l.code === '445620')).toMatchObject({ debit: '60' })
       expect(lines.find((l) => l.code === '445660')).toBeUndefined()
+    })
+
+    it('deducts no VAT on the purchases of a franchise company created as onboarding does (vatRegime franchise, isVatExempt false), and deducts again once the franchise ended (CGI art. 293 B; CIBS art. L233-21 and L221-4, 1°)', async () => {
+      await prisma.company.update({ where: { id: books.companyId }, data: { vatRegime: 'franchise', isVatExempt: false, partialVatDeduction: false } })
+      const { vatDeductionOn } = await import('@/lib/vat-deduction/coefficient')
+      expect(await vatDeductionOn(books.companyId, '2026-04-05')).toEqual({ franchise: true, share: 0, percent: 0 })
+      const purchase = (number: string, issueDate: string) =>
+        invoices.createInvoice(books.companyId, { direction: 'PURCHASE', tiersId: books.supplierId, number, issueDate, typeCode: '380', lines: [line('Papier', '1', 10000, 2000, { nature: 'GOODS' })] })
+      const before = await entryLines((await posting.postInvoice(books.companyId, (await purchase('F-1', '2026-04-05')).id)).entryId)
+      expect(before.find((l) => l.code === '445660')).toBeUndefined()
+      expect(before.find((l) => l.code === '6064')).toMatchObject({ debit: '120' })
+      // The franchise ends on 15 September (regime history): a purchase after it deducts its VAT
+      await prisma.taxRegimeHistory.createMany({
+        data: [
+          { companyId: books.companyId, regimeType: 'vat', regime: 'franchise', startDate: new Date('2020-01-01T00:00:00Z'), endDate: new Date('2026-09-14T00:00:00Z') },
+          { companyId: books.companyId, regimeType: 'vat', regime: 'normal', startDate: new Date('2026-09-15T00:00:00Z') },
+        ],
+      })
+      const after = await entryLines((await posting.postInvoice(books.companyId, (await purchase('F-2', '2026-09-20')).id)).entryId)
+      expect(after.find((l) => l.code === '445660')).toMatchObject({ debit: '20' })
     })
 
     it('posts a purchase with several rates and a fixed asset as a draft AC entry of the fiscal year containing its date', async () => {

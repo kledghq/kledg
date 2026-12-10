@@ -503,7 +503,7 @@ export function CompaniesList({
                     <SelectContent>
                       <SelectItem value="normal">Régime normal</SelectItem>
                       <SelectItem value="simplified">Régime simplifié</SelectItem>
-                      <SelectItem value="micro">Micro-société</SelectItem>
+                      <SelectItem value="micro">Micro-entreprise (EI, EURL d’un associé personne physique)</SelectItem>
                       <SelectItem value="income_tax">Impôt sur le revenu (pas d’IS)</SelectItem>
                     </SelectContent>
                   </Select>

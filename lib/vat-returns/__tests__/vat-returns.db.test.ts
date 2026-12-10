@@ -281,6 +281,65 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
     await expect(settle.prepareVatSettlement(franchise.companyId, '2026-09', { now: NOW })).rejects.toThrow('rien à liquider')
   })
 
+  it('warns a franchise company from the day its turnover exceeds the current-year ceiling (CGI art. 293 B, II, LEGIARTI000052488142), on the worksheet and the calendar', async () => {
+    const sale = (date: string, euros: number) =>
+      svc.createEntry({
+        companyId: franchise.companyId,
+        journalId: franchise.journals.VE,
+        date,
+        description: 'Vente',
+        status: 'validated',
+        lines: [
+          { accountId: franchise.accounts['411000'], debit: euros.toFixed(2), credit: '0' },
+          { accountId: franchise.accounts['707000'], debit: '0', credit: euros.toFixed(2) },
+        ],
+      })
+    await sale('2026-03-10', 60_000)
+    expect((await load.buildVatReturn(franchise.companyId, undefined, NOW)).view.franchiseCheck).toMatchObject({ status: 'ok', endsOn: null })
+    await sale('2026-08-20', 33_500)
+    await sale('2026-09-02', 1)
+    const { view } = await load.buildVatReturn(franchise.companyId, undefined, NOW)
+    expect(view.franchiseCheck).toMatchObject({ status: 'current', endsOn: '2026-09-02', year: 2026 })
+    expect(view.franchiseCheck?.message).toMatch(/02\/09\/2026/)
+    const { loadFranchiseCheck } = await import('../franchise-check.service')
+    expect(await loadFranchiseCheck(books.companyId, NOW)).toBeNull()
+    // Lawyer ceilings (CGI art. 293 B, I bis): 55 000 € already exceeded on 10 March
+    await prisma.company.update({ where: { id: franchise.companyId }, data: { deadlineSettings: { vatFranchiseActivity: 'lawyer_author_performer' } } })
+    expect(await loadFranchiseCheck(franchise.companyId, NOW)).toMatchObject({ status: 'current', endsOn: '2026-03-10' })
+    const { loadDeadlinesWidget } = await import('@/lib/deadlines/load-deadlines.service')
+    expect((await loadDeadlinesWidget(franchise.companyId, NOW)).franchiseAlert).toMatch(/franchise en base/)
+    // A company that is not under the franchise gets no check
+    expect((await loadDeadlinesWidget(books.companyId, NOW)).franchiseAlert).toBeNull()
+  })
+
+  it('reads the VAT collected, due and the intra-Community acquisitions of goods per year for the calendar (engine.ts)', async () => {
+    const { loadDeadlineContext } = await import('@/lib/deadlines/load-deadlines.service')
+    const { company } = await loadDeadlineContext(books.companyId)
+    expect(company.collectedVatCentsByYear?.[2026]).toBeGreaterThan(0)
+    expect(typeof company.vatDueCentsByYear?.[2026]).toBe('number')
+    expect(company.exercices).toEqual([
+      { startDate: '2025-01-01', endDate: '2025-12-31' },
+      { startDate: '2026-01-01', endDate: '2026-12-31' },
+    ])
+    // Goods bought in another member state, self-assessed on 4452 (CGI art. 287, 3 ter, 2026 text): the first day of the year
+    const acc = async (code: string, label: string) => (await prisma.account.create({ data: { companyId: franchise.companyId, fiscalYearId: franchise.fiscalYearId, code, label } })).id
+    const due = await acc('445200', 'TVA due intracommunautaire')
+    await svc.createEntry({
+      companyId: franchise.companyId,
+      journalId: franchise.journals.AC,
+      date: '2026-06-03',
+      description: 'Achat UE',
+      status: 'validated',
+      lines: [
+        { accountId: franchise.accounts['6064'], debit: '100.00', credit: '0' },
+        { accountId: franchise.accounts['445660'], debit: '20.00', credit: '0' },
+        { accountId: due, debit: '0', credit: '20.00' },
+        { accountId: franchise.accounts['401000'], debit: '0', credit: '100.00' },
+      ],
+    })
+    expect((await loadDeadlineContext(franchise.companyId)).company.goodsAcquisitionFirstDayByYear).toEqual({ 2026: '2026-06-03' })
+  })
+
   describe('routes', () => {
     it('reads the worksheet for every member, 404 outside the company, 401 without a session', async () => {
       for (const who of ['owner', 'accountant', 'viewer'] as const) {

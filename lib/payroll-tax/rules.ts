@@ -5,7 +5,13 @@
  * - Liability (art. 231, 1): employers not subject to VAT, or subject to it
  *   on less than 90 % of their turnover of the calendar year before the
  *   payment of the remunerations; employers whose turnover of that year is
- *   within the VAT franchise limits are not liable.
+ *   within the VAT franchise ceilings are not liable, whether or not they
+ *   apply the franchise (art. 231, 1, second paragraph: ceilings of art.
+ *   293 B, I, for the remunerations of 2026, of CIBS art. L233-9 from 2027,
+ *   the same 85 000 € and 37 500 € of the previous calendar year). That
+ *   turnover is "l'ensemble des recettes et autres produits", outside the
+ *   scope of VAT included (BOI-TPS-TS-10-10-20 §180): see
+ *   withinFranchiseCeilings.
  * - Rapport d'assujettissement (art. 231, 1; BOI-TPS-TS-20-30): receipts
  *   that did not open a right to deduct VAT over all receipts, of the year
  *   before. It "peut être arrondi à l'unité inférieure" (§80): Kledg takes
@@ -158,6 +164,53 @@ export function releveDates(year: number, frequency: PayrollTaxFrequency): Array
 /** The annual declaration 2502 of the remunerations of `year`: 15 January of the following year, 31 January admitted. */
 export function annualDeclarationDate(year: number): { date: string; extendedDate: string } {
   return { date: `${year + 1}-01-15`, extendedDate: `${year + 1}-01-31` }
+}
+
+/**
+ * VAT franchise ceilings of the previous calendar year (CGI art. 293 B, I,
+ * version in force from 1 March 2025; CIBS art. L233-9 from 1 January
+ * 2027, same amounts): 85 000 € of turnover in all, 37 500 € of services
+ * (other than sales to eat on the premises, catering and lodging). The
+ * higher ceilings of lawyers, authors and performers (293 B, I bis; CIBS
+ * L233-10) are not applied: the cautious reading.
+ */
+export const FRANCHISE_TOTAL_CEILING_CENTS = 8_500_000
+export const FRANCHISE_SERVICES_CEILING_CENTS = 3_750_000
+
+/** Accounts of sales of goods (produits finis, intermédiaires, résiduels, marchandises, and their rebates); every other receipt counts as services. */
+const GOODS_ROOTS = ['701', '702', '703', '707', '7091', '7092', '7093', '7097']
+
+/**
+ * Receipts of a year as art. 231, 1 reads them: the credit balance of the
+ * class 7 accounts, reversals (78) and transfers (79) left out, and the part
+ * that is not a sale of goods, compared with the services ceiling (an
+ * account Kledg cannot place counts as services, so a company is never
+ * shown exempt by mistake).
+ */
+export function receiptsOf(accounts: ReadonlyArray<{ code: string; totalCents: number }>): { totalCents: number; servicesCents: number } {
+  let totalCents = 0
+  let servicesCents = 0
+  for (const a of accounts) {
+    if (!/^7[0-7]/.test(a.code)) continue
+    totalCents += a.totalCents
+    if (!GOODS_ROOTS.some((root) => a.code.startsWith(root))) servicesCents += a.totalCents
+  }
+  return { totalCents: Math.max(totalCents, 0), servicesCents: Math.max(servicesCents, 0) }
+}
+
+/** The receipts of the year before do not exceed the franchise ceilings: the remunerations are exempt (CGI art. 231, 1, second paragraph). */
+export function withinFranchiseCeilings(receipts: { totalCents: number; servicesCents: number }): boolean {
+  return receipts.totalCents <= FRANCHISE_TOTAL_CEILING_CENTS && receipts.servicesCents <= FRANCHISE_SERVICES_CEILING_CENTS
+}
+
+/**
+ * Nothing to file for a year whose tax is nil: no relevé when the employer
+ * expects the tax not to exceed the franchise of art. 1679 or the
+ * abattement of art. 1679 A, no annual declaration when it does not (CGI
+ * ann. III art. 369, 5). A computed amount due of 0 is that case.
+ */
+export function nothingToFile(tax: { liable: boolean; dueCents: number; known: boolean }): boolean {
+  return !tax.liable || (tax.known && tax.dueCents === 0)
 }
 
 export const payrollTaxReference = (year: number) => `TS-${year}`

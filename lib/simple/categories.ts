@@ -369,7 +369,9 @@ const DEFS: Def[] = [
 
   // Véhicule
   { id: 'carburant', label: 'Carburant', group: 'Véhicule', kind: 'expense', account: '6061', vatRateBp: STANDARD, vatRule: 'fuel', question: vehicle('6061'),
-    hint: 'Essence, gazole, recharge.', keywords: ['carburant', 'essence', 'gazole', 'diesel', 'station', 'total', 'shell', 'esso'],
+    // Electricity is not in the fuel limitation of CGI art. 298, 4, 1° (gazoles, essences; GPL and gaz naturels 50 %;
+    // CIBS art. L221-38 from 2027): a recharge is not steered to this 80 % rule.
+    hint: 'Essence, gazole.', keywords: ['carburant', 'essence', 'gazole', 'diesel', 'station', 'total', 'shell', 'esso'],
     source: `${pcg('6061', 'Fournitures non stockables (eau, énergie)')}; CGI art. 298, 4, 1°, a` },
   { id: 'location-vehicule', label: 'Location ou leasing de véhicule', group: 'Véhicule', kind: 'expense', account: '6135', vatRateBp: STANDARD, vatRule: 'passenger-vehicle', question: vehicle('6135'),
     hint: 'Location courte durée, location longue durée, leasing.', keywords: ['location', 'leasing', 'lld', 'loa', 'voiture', 'vehicule'],
