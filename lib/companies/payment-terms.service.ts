@@ -1,16 +1,18 @@
 /**
  * Payment terms of a company, read by the aged balance to compute due dates
- * (lib/reports/third-parties/payment-terms.ts). Saving refuses terms above
- * the caps of Code de commerce art. L441-10 (60 days, or 45 days end of
- * month), with the same check as the database constraint
- * (migration 20261018090000).
+ * (lib/reports/third-parties/payment-terms.ts). Terms above the general
+ * caps of Code de commerce art. L441-10 (60 days, or 45 days end of month)
+ * are accepted, since the law allows longer ones in some cases (L441-11,
+ * L441-12): the settings dialog warns (paymentTermsWarnings). Saving
+ * refuses only what is not a term (negative, fractional, over a year), with
+ * the same bound as the database constraint (migration 20270121090000).
  */
 
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
-import { capPaymentTerms, MAX_PAYMENT_DAYS, paymentTermsErrors, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
+import { capPaymentTerms, MAX_TERMS_DAYS, paymentTermsErrors, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
 
 /** Body of PUT /api/companies/[id]/payment-terms. */
 export const PaymentTermsBodySchema = z.object({
@@ -18,7 +20,7 @@ export const PaymentTermsBodySchema = z.object({
     .number({ error: 'Indiquez le délai en jours' })
     .int('Le délai est un nombre entier de jours')
     .min(0, 'Le délai ne peut pas être négatif')
-    .max(MAX_PAYMENT_DAYS, `Le délai ne peut dépasser ${MAX_PAYMENT_DAYS} jours (Code de commerce, art. L441-10)`),
+    .max(MAX_TERMS_DAYS, `Le délai ne peut dépasser ${MAX_TERMS_DAYS} jours`),
   endOfMonth: z.boolean({ error: 'Précisez si le délai court jusqu’à la fin du mois' }).default(false),
 })
 

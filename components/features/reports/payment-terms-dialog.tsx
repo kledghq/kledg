@@ -14,6 +14,7 @@ import {
   MAX_END_OF_MONTH_DAYS,
   MAX_PAYMENT_DAYS,
   paymentTermsErrors,
+  paymentTermsWarnings,
   type PaymentTerms,
 } from '@/lib/reports/third-parties/payment-terms'
 
@@ -28,7 +29,8 @@ interface PaymentTermsDialogProps {
 /**
  * Payment terms of the company, used by the aged balance for due dates.
  * Code de commerce art. L441-10: 30 days by default, at most 60 days, or
- * 45 days end of month when agreed.
+ * 45 days end of month when agreed, as a general rule: a longer term is
+ * saved with a warning (sector caps of L441-11, exports of L441-12).
  */
 export function PaymentTermsDialog({ companyId, open, onOpenChange, terms, onSaved }: PaymentTermsDialogProps) {
   const [days, setDays] = React.useState(String(terms.days))
@@ -47,6 +49,7 @@ export function PaymentTermsDialog({ companyId, open, onOpenChange, terms, onSav
   const parsed = /^\d{1,3}$/.test(days.trim()) ? Number(days.trim()) : Number.NaN
   const errors = paymentTermsErrors({ days: parsed, endOfMonth })
   const error = submitted ? errors[0] : undefined
+  const warning = errors.length === 0 ? paymentTermsWarnings({ days: parsed, endOfMonth })[0] : undefined
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -77,11 +80,11 @@ export function PaymentTermsDialog({ companyId, open, onOpenChange, terms, onSav
           <DialogHeader>
             <DialogTitle>Délai de paiement</DialogTitle>
             <DialogDescription>
-              L&apos;échéance d&apos;une facture est sa date plus ce délai. Sans accord, la loi prévoit 30 jours&nbsp;; un délai convenu ne
-              peut dépasser {MAX_PAYMENT_DAYS} jours, ou {MAX_END_OF_MONTH_DAYS} jours fin de mois (Code de commerce, art. L441-10).
+              L&apos;échéance d&apos;une facture est sa date plus ce délai. Sans accord, la loi prévoit 30 jours&nbsp;; en règle générale, un
+              délai convenu ne peut dépasser {MAX_PAYMENT_DAYS} jours, ou {MAX_END_OF_MONTH_DAYS} jours fin de mois (Code de commerce, art. L441-10).
             </DialogDescription>
           </DialogHeader>
-          <Field label="Nombre de jours" htmlFor="payment-terms-days" error={error} required>
+          <Field label="Nombre de jours" htmlFor="payment-terms-days" error={error} hint={warning} required>
             <Input
               id="payment-terms-days"
               inputMode="numeric"

@@ -63,6 +63,11 @@ export const ApprovalDetailsSchema = z.object({
     .prefault({}),
   chair: Person.optional(),
   secretary: text(120),
+  /**
+   * SA: the two scrutateurs, members of the bureau with the chair (the two
+   * shareholders holding the most votes who accept, C. com. R225-101).
+   */
+  tellers: z.object({ first: text(120), second: text(120) }).prefault({}),
   officers: z.array(Person).max(10, '10 dirigeants au maximum').default([]),
   /** Presence of each holder (shareholder id of the company). */
   attendance: z
@@ -75,6 +80,13 @@ export const ApprovalDetailsSchema = z.object({
     )
     .max(500)
     .default([]),
+  /**
+   * SARL formed before the publication of loi n° 2005-882 (3 August 2005)
+   * that has not opted, unanimously, for the 2005 rule: amendments of the
+   * statuts need three quarters of all the parts, without quorum
+   * (C. com. L223-30 al. 2 and 4).
+   */
+  sarlBefore2005: z.boolean().default(false),
   /** SAS and SCI: rule of the statuts. */
   statutoryRule: z
     .object({
@@ -109,7 +121,7 @@ export const ApprovalDetailsSchema = z.object({
       employees: z.number().int().min(0).max(10_000_000).nullable().default(null),
     })
     .prefault({}),
-  /** Belongs to a group that consolidates its accounts (C. com. L233-16). */
+  /** Controls another company or is controlled by one: a group "au sens de l'article L. 233-16" (C. com. L232-25), consolidated or not. */
   groupMember: z.boolean().nullable().optional(),
   /** Credit institution, insurer, listed company or body raising funds from the public (L123-16-2). */
   excludedEntity: z.boolean().default(false),
@@ -121,6 +133,18 @@ export const ApprovalDetailsSchema = z.object({
       outlook: text(4000),
       postClosingEvents: text(4000),
       research: text(4000),
+      /** Debt position, part of the analysis of the situation (C. com. L232-1 II 1°). */
+      debt: text(4000),
+      /** Existing branches, "Aucune" when none (L232-1 II 3°). */
+      branches: text(2000),
+      /** Main risks and uncertainties (L232-1 II 5°). */
+      risks: text(4000),
+      /** Mécénat: gifts eligible to CGI art. 238 bis, beneficiaries, actions, effects, counterparts (L232-1 II 5° bis, from 2027-01-01). */
+      patronage: text(4000),
+      /** Large companies: essential intangible resources and the business model (L232-1 II 7°). */
+      intangibleResources: text(4000),
+      /** Stakes and control taken during the year in companies with their seat in France, "Aucune" when none (L233-6). */
+      participations: text(4000),
     })
     .prefault({}),
   confidentiality: z.enum(CONFIDENTIALITY_OPTIONS).default('none'),

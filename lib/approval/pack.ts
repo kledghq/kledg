@@ -29,6 +29,7 @@ import type { ApprovalDetails, AttendanceStatus, ConfidentialityOption, Resoluti
 import { equityBelowHalfCapital, type EquityAlert } from './equity'
 import { proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
 import { SOURCES, type LegalSource } from './sources'
+import { eur } from './documents/model'
 import { extraordinaryOutcome, voteOutcome, type VoteContext, type VoteOutcome } from './votes'
 
 export interface ApprovalHolder {
@@ -66,6 +67,10 @@ export interface ApprovalContext {
     revenueCents: number
     totalAssetsCents: number
     previous: { revenueCents: number; totalAssetsCents: number } | null
+    /** Gifts booked in the year (debits of 6238 and 6713), a hint for the mécénat item; absent when not read. */
+    donationsCents?: number
+    /** Debits of 261 and 266 in the year, opening entries excluded: stakes acquired, a hint for L233-6; absent when not read. */
+    participationsAcquiredCents?: number
   }
   /** Validated entries only: drafts of the year, which may change the result. */
   draftEntries: number
@@ -113,6 +118,12 @@ export interface ApprovalPack {
   decisionMode: DecisionMode | null
   decisionTitle: string | null
   holders: Array<ApprovalHolder & { status: AttendanceStatus | null; proxy: string | null; votes: number }>
+  /**
+   * SA meeting: the scrutateurs the bureau needs (C. com. R225-101), at most
+   * two, and the shareholders present or represented with the most votes,
+   * proposed to the user (they must accept). Empty for other forms.
+   */
+  tellers: { needed: number; suggested: string[] }
   totalVotes: number
   presentVotes: number
   plan: AllocationPlan
@@ -125,7 +136,16 @@ export interface ApprovalPack {
     confirmed: SizeCategory | null
     label: string | null
   }
-  managementReport: { required: boolean | null; produced: boolean; reason: string; sources: LegalSource[] }
+  managementReport: {
+    required: boolean | null
+    produced: boolean
+    reason: string
+    sources: LegalSource[]
+    /** The mécénat item applies: report drawn up from 2027-01-01 (L232-1 II 5° bis). */
+    patronage: boolean
+    /** The intangible resources item applies: large company (L232-1 II 7°). */
+    intangibleResources: boolean
+  }
   confidentiality: { choices: ConfidentialityChoice[]; chosen: ConfidentialityOption }
   resolutions: PackResolution[]
   deadlines: {
@@ -149,6 +169,26 @@ export interface ApprovalPack {
 
 const ATTENDING: ReadonlySet<AttendanceStatus> = new Set(['present', 'represented', 'remote'])
 
+/**
+ * First day the management report describes the company's mécénat (C. com.
+ * L232-1 II 5° bis, LEGIARTI000054140365, added by loi n° 2026-403 art. 6,
+ * in force 2027-01-01 with no transitional rule): Kledg asks for it in every
+ * report drawn up from that day, reports on the fiscal year 2026 included.
+ */
+export const PATRONAGE_REPORT_FROM = '2027-01-01'
+
+/**
+ * Day the management report is drawn up: signed with the convocation, else
+ * the decision day; before they are known, the day after the closing at the
+ * earliest (a report is written after the closing), or today.
+ */
+export function reportDayOf(context: Pick<ApprovalContext, 'today' | 'fiscalYear'>, details: ApprovalDetails): string {
+  const known = details.meeting.convocationDate ?? details.meeting.date
+  if (known) return known
+  const afterClosing = addIsoDays(context.fiscalYear.endDate, 1)
+  return context.today > afterClosing ? context.today : afterClosing
+}
+
 /** "30 juin 2026" from yyyy-mm-dd. */
 export function longDate(iso: string): string {
   const months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
@@ -168,7 +208,14 @@ function confidentialityChoices(category: SizeCategory | null, details: Approval
   const choice = (value: ConfidentialityOption, label: string, why: string | null): ConfidentialityChoice => ({ value, label, available: why === null, reason: why })
   const notCategory = (needed: SizeCategory) =>
     category === null ? 'Indiquez la catégorie de la société.' : category !== needed ? `Réservé aux sociétés de catégorie ${SIZE_LABELS[needed].toLowerCase()}.` : null
-  const group = details.groupMember === true ? "Exclu pour une société d'un groupe qui consolide ses comptes (C. com. art. L. 233-16)." : details.groupMember == null ? "Indiquez si la société appartient à un groupe qui consolide ses comptes." : null
+  // L232-25 al. 2 and 3: "appartenant à un groupe, au sens de l'article L. 233-16", that is controlling or controlled
+  // (exclusive or joint control, or significant influence), whether or not the group publishes consolidated accounts (L233-17).
+  const group =
+    details.groupMember === true
+      ? 'Exclu pour une société qui contrôle une autre société ou qui est contrôlée par une société, groupe au sens de l’article L. 233-16 du Code de commerce.'
+      : details.groupMember == null
+        ? 'Indiquez si la société contrôle une autre société ou est contrôlée par une société (C. com. art. L. 233-16).'
+        : null
   const excludedWhy = excluded ? 'Exclu pour les entités de l’article L. 123-16-2 du Code de commerce.' : null
   return [
     choice('none', 'Publication de tous les comptes', null),
@@ -267,6 +314,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     presentVotes,
     secondCall: details.meeting.secondCall,
     statutoryRule: details.statutoryRule ?? null,
+    sarlBefore2005: regime?.form === 'SARL' && details.sarlBefore2005,
   }
   const resolutionIds: ResolutionId[] = ['approval']
   if (regime?.regulatedAgreements && !(regime.sole && details.regulatedAgreements !== 'some')) resolutionIds.push('agreements')
@@ -324,6 +372,22 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (!meetingDate) missingDecision.push(mode === 'sole' ? 'Date de la décision' : mode === 'written' ? 'Date de clôture de la consultation' : "Date de l'assemblée")
   if (mode === 'meeting' && !details.meeting.place) missingDecision.push("Lieu de l'assemblée")
   if (mode === 'meeting' && !details.chair?.name) missingDecision.push('Président de séance')
+  // SA: the bureau is the chair, two scrutateurs and a secretary it appoints (R225-101); the minutes give its
+  // composition and are signed by its members (R225-106), the attendance sheet is certified by it (R225-95).
+  const attendingHolders = holders.filter((h) => h.status && ATTENDING.has(h.status))
+  const tellersNeeded = regime?.form === 'SA' && mode === 'meeting' ? Math.min(2, attendingHolders.length || 2) : 0
+  const tellerNames = [details.tellers.first, details.tellers.second].filter((t): t is string => Boolean(t))
+  const suggestedTellers = tellersNeeded > 0 ? [...attendingHolders].sort((a, b) => b.votes - a.votes).slice(0, 2).map((h) => h.name) : []
+  const missingBureau: string[] = []
+  if (tellersNeeded > 0 && tellerNames.length < tellersNeeded) {
+    missingBureau.push(
+      tellersNeeded > 1
+        ? 'Scrutateurs : les deux actionnaires présents disposant du plus grand nombre de voix qui acceptent la fonction (C. com. art. R. 225-101)'
+        : "Scrutateur : l'actionnaire présent disposant du plus grand nombre de voix qui accepte la fonction (C. com. art. R. 225-101)",
+    )
+  }
+  if (tellersNeeded > 0 && !details.secretary) missingBureau.push('Secrétaire de l’assemblée, désigné par le bureau (C. com. art. R. 225-101)')
+  missingDecision.push(...missingBureau)
   if (!details.signatureCity) missingDecision.push('Ville de signature')
   if (mode === 'written' && !details.meeting.convocationDate) missingDecision.push('Date d’envoi de la consultation')
   if (mode !== 'sole' && regime && holders.some((h) => h.status === null)) missingDecision.push('Présence de chaque associé')
@@ -349,14 +413,38 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (!meetingDate) missingAttendance.push("Date de l'assemblée")
   if (!details.meeting.place) missingAttendance.push("Lieu de l'assemblée")
   if (holders.some((h) => h.status === null)) missingAttendance.push('Présence de chaque associé')
+  if (regime?.form === 'SA' && !details.chair?.name) missingAttendance.push('Président de séance')
+  missingAttendance.push(...missingBureau)
 
   const missingReport = [...missingCommon, ...missingOfficers]
   if (!details.managementReport.activity) missingReport.push('Activité et situation de la société pendant l’exercice')
   if (!details.managementReport.outlook) missingReport.push('Évolution prévisible et perspectives')
-  if (regime && regime.form !== 'SCI') {
+  const commercialReport = Boolean(regime && regime.form !== 'SCI')
+  const patronageItem = commercialReport && reportDayOf(context, details) >= PATRONAGE_REPORT_FROM
+  const intangibleItem = commercialReport && category === 'large'
+  if (commercialReport) {
+    const report = details.managementReport
     // L232-1 II: events after the closing and research and development are mentioned, "Aucun" when there are none.
-    if (!details.managementReport.postClosingEvents) missingReport.push('Événements importants depuis la clôture (écrivez « Aucun » s’il n’y en a pas)')
-    if (!details.managementReport.research) missingReport.push('Activités de recherche et de développement (écrivez « Aucune » s’il n’y en a pas)')
+    if (!report.postClosingEvents) missingReport.push('Événements importants depuis la clôture (écrivez « Aucun » s’il n’y en a pas)')
+    if (!report.research) missingReport.push('Activités de recherche et de développement (écrivez « Aucune » s’il n’y en a pas)')
+    // The other items of L232-1 II and L233-6, asked when the law requires the report (a report written
+    // voluntarily prints them when given).
+    if (reportRequired === true) {
+      if (!report.debt) missingReport.push('Situation d’endettement de la société (C. com. art. L. 232-1, II, 1°)')
+      if (!report.branches) missingReport.push('Succursales existantes (écrivez « Aucune » s’il n’y en a pas, C. com. art. L. 232-1, II, 3°)')
+      if (!report.risks) missingReport.push('Principaux risques et incertitudes (C. com. art. L. 232-1, II, 5°)')
+      if (patronageItem && !report.patronage) {
+        missingReport.push(
+          'Mécénat : dons ouvrant droit à la réduction d’impôt (CGI art. 238 bis), bénéficiaires, actions soutenues, effets attendus, contreparties reçues (écrivez « Aucun » s’il n’y en a pas, C. com. art. L. 232-1, II, 5° bis)',
+        )
+      }
+      if (intangibleItem && !report.intangibleResources) {
+        missingReport.push('Ressources incorporelles essentielles et modèle commercial (grande entreprise, C. com. art. L. 232-1, II, 7°)')
+      }
+      if (!report.participations) {
+        missingReport.push('Prises de participation et de contrôle de l’exercice dans des sociétés ayant leur siège en France (écrivez « Aucune » s’il n’y en a pas, C. com. art. L. 233-6)')
+      }
+    }
   }
   if (!details.signatureCity) missingReport.push('Ville de signature')
   if (plan.errors.length > 0 && resultCents !== 0) missingReport.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
@@ -467,7 +555,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
         ? `Délai : deux mois après l'approbation pour un dépôt en ligne${filing ? `, soit le ${longDate(filing)} au plus tard` : ''}.`
         : `Délai : un mois après l'approbation (deux mois en cas de dépôt en ligne)${filing ? `, soit le ${longDate(filing)} au plus tard` : ''}.`,
       "Dépôt sur le guichet unique des formalités des entreprises (formalites.entreprises.gouv.fr). Des frais de greffe s'appliquent : vérifiez le montant au paiement.",
-      "Le rapport de gestion n'est pas déposé : il est tenu à la disposition de toute personne qui en fait la demande.",
+      "Le rapport de gestion n'est pas déposé, sauf par une société cotée ou soumise à la publication d'informations en matière de durabilité (C. com. art. L. 232-6-3 ou L. 233-28-4)\u00a0: il est tenu à la disposition de toute personne qui en fait la demande.",
       "Un défaut de dépôt est puni de l'amende des contraventions de la cinquième classe (C. com. art. R. 247-3) et peut donner lieu à une injonction sous astreinte (art. L. 123-5-1).",
     )
     if (regime.filingWorthApproval) notes.push(regime.filingWorthApproval.condition)
@@ -495,7 +583,14 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       `La date de la décision (${longDate(meetingDate)}) dépasse le délai de six mois (${longDate(approvalDeadline)}) : demandez une prolongation au président du tribunal de commerce avant l'échéance.`,
     )
   }
-  if (convocation && details.meeting.convocationDate && details.meeting.convocationDate > convocation) {
+  // SARL written consultation: fifteen days at least from the receipt of the draft resolutions (R223-22), so the
+  // registered letter must arrive by the latest sending day Kledg computes from the response deadline.
+  const writtenSarl = mode === 'written' && regime?.form === 'SARL'
+  if (writtenSarl && convocation && details.meeting.convocationDate && details.meeting.convocationDate >= convocation) {
+    warnings.push(
+      `Les associés disposent de quinze jours au moins à compter de la réception des projets de résolution (C. com. art. R. 223-22)\u00a0: envoyée le ${longDate(details.meeting.convocationDate)}, la lettre recommandée doit leur parvenir au plus tard le ${longDate(convocation)}. Envoyez la consultation plus tôt ou reportez la date limite de réponse.`,
+    )
+  } else if (convocation && details.meeting.convocationDate && details.meeting.convocationDate > convocation) {
     warnings.push(`La convocation du ${longDate(details.meeting.convocationDate)} arrive moins de ${regime?.convocation?.minDays} jours avant l'assemblée : envoyez-la au plus tard le ${longDate(convocation)}.`)
   }
   if (regime?.form === 'SARL' && holders.some((h) => h.status === 'remote')) {
@@ -510,6 +605,15 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (reportProduced && details.hasAuditor && regime?.form !== 'SCI') {
     warnings.push("Le rapport de gestion d'une société dont les comptes sont certifiés indique les délais de paiement des fournisseurs et des clients (C. com. art. L. 441-14 et D. 441-6) : ajoutez ce tableau, Kledg ne le génère pas encore.")
   }
+  const saysNone = (text: string | null) => text !== null && /^\s*aucun/i.test(text)
+  const donations = context.figures.donationsCents ?? 0
+  if (reportProduced && patronageItem && donations > 0 && saysNone(details.managementReport.patronage)) {
+    warnings.push(`Le rapport de gestion ne mentionne aucun mécénat alors que ${eur(donations)} de dons sont comptabilisés sur l'exercice (comptes 6238 et 6713) : vérifiez ceux qui ouvrent droit à la réduction d'impôt (CGI art. 238 bis).`)
+  }
+  const stakes = context.figures.participationsAcquiredCents ?? 0
+  if (reportProduced && commercialReport && stakes > 0 && saysNone(details.managementReport.participations)) {
+    warnings.push(`Le rapport de gestion ne mentionne aucune prise de participation alors que ${eur(stakes)} sont portés au débit des comptes 261 et 266 sur l'exercice : une participation de plus du vingtième du capital d'une société française se mentionne (C. com. art. L. 233-6).`)
+  }
   if (equityAlert) warnings.push(equityAlert.message)
   if (regime?.form === 'SA') warnings.push("Une SA établit aussi le rapport sur le gouvernement d'entreprise (C. com. art. L. 225-37), que Kledg ne génère pas.")
   if (category && proposal.category !== category) {
@@ -522,13 +626,21 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     decisionMode: mode,
     decisionTitle: regime && mode ? decisionTitle(regime, mode, continuation) : null,
     holders,
+    tellers: { needed: tellersNeeded, suggested: suggestedTellers },
     totalVotes,
     presentVotes,
     plan,
     resultCents,
     priorDividendsRequired,
     size: { proposed: proposal.category, certain: proposal.certain, confirmed: category, label: category ? SIZE_LABELS[category] : null },
-    managementReport: { required: reportRequired, produced: reportProduced, reason: reportReason, sources: reportSources },
+    managementReport: {
+      required: reportRequired,
+      produced: reportProduced,
+      reason: reportReason,
+      sources: reportRequired === true && commercialReport ? [...reportSources, SOURCES.L233_6] : reportSources,
+      patronage: patronageItem,
+      intangibleResources: intangibleItem,
+    },
     confidentiality: { choices, chosen },
     resolutions,
     deadlines: {

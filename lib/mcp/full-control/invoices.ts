@@ -5,7 +5,7 @@
  * issueInvoice): created in Qonto first, numbered by Kledg's series when
  * posted, or recorded with the number it was issued with. A thin wrapper over
  * lib/invoices/manage-invoices.service.ts (totals computed on the server,
- * French VAT rates, tiers of the company, due date within L441-10) and
+ * French VAT rates, tiers of the company, due date beyond the general rule of L441-10 warned on a sale) and
  * post-invoice.service.ts (fiscal year containing the date, accounts of
  * that year). Follows the connection's execution mode (approval in Kledg or
  * automatic): the dry run shows the totals the invoice would have.

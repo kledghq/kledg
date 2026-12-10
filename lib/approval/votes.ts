@@ -26,6 +26,8 @@ export interface VoteContext {
   presentVotes: number
   secondCall: boolean
   statutoryRule: ApprovalDetails['statutoryRule']
+  /** SARL formed before 3 August 2005 under the former rule of L223-30 al. 2. */
+  sarlBefore2005?: boolean
 }
 
 export interface VoteOutcome {
@@ -143,8 +145,10 @@ function resultWording(adopted: boolean | null, unanimous: boolean, forVotes: nu
  * to amend the statuts.
  * - SARL (L223-30): quorum of a quarter of the parts on first call, a fifth
  *   on second call; adopted by two thirds of the parts held by the associés
- *   present or represented (a SARL formed before 3 August 2005 keeps three
- *   quarters of the parts unless its statuts changed it).
+ *   present or represented. A SARL formed before the publication of loi
+ *   n° 2005-882 (3 August 2005) keeps al. 2 unless its associés opted
+ *   unanimously for al. 3 (al. 4): three quarters of all the parts, no
+ *   quorum.
  * - SA (L225-96): quorum of a quarter of the voting shares on first call, a
  *   fifth on second call; two thirds of the votes cast.
  * - SAS: the rule of the statuts, which Kledg does not model: adopted only
@@ -154,7 +158,8 @@ function resultWording(adopted: boolean | null, unanimous: boolean, forVotes: nu
 export function extraordinaryOutcome(regime: ApprovalRegime, context: VoteContext, vote: VoteInput | undefined): VoteOutcome {
   if (regime.majority === 'sole') return { adopted: true, quorumMet: true, wording: "Cette décision est prise par l'associé unique." }
   if (context.totalVotes <= 0) return { adopted: null, quorumMet: null, wording: '' }
-  const legal = regime.majority === 'sarl' || regime.majority === 'sa'
+  const former = regime.majority === 'sarl' && context.sarlBefore2005 === true
+  const legal = (regime.majority === 'sarl' && !former) || regime.majority === 'sa'
   const quorum = legal ? context.presentVotes * (context.secondCall ? 5 : 4) >= context.totalVotes : true
   if (!quorum) {
     return { adopted: false, quorumMet: false, wording: "Le quorum requis pour une décision extraordinaire n'étant pas atteint, cette résolution n'a pu être valablement mise aux voix." }
@@ -165,7 +170,8 @@ export function extraordinaryOutcome(regime: ApprovalRegime, context: VoteContex
   const abstain = vote.unanimous ? 0 : vote.abstain
   if (forVotes + against + abstain === 0) return { adopted: null, quorumMet: quorum, wording: '' }
   let adopted: boolean | null
-  if (regime.majority === 'sarl') adopted = forVotes * 3 >= context.presentVotes * 2
+  if (former) adopted = forVotes * 4 >= context.totalVotes * 3
+  else if (regime.majority === 'sarl') adopted = forVotes * 3 >= context.presentVotes * 2
   else if (regime.majority === 'sa') adopted = forVotes * 3 >= (forVotes + against) * 2
   else adopted = forVotes === context.totalVotes ? true : null
   return { adopted, quorumMet: quorum, wording: resultWording(adopted, vote.unanimous, forVotes, against, abstain) }

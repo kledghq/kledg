@@ -128,7 +128,9 @@ function formDefaults(view: ApprovalView): FormInput {
     decisionMode: d.decisionMode ?? view.pack.decisionMode,
     meeting: { ...d.meeting, date: d.meeting.date ?? null, convocationDate: d.meeting.convocationDate ?? null },
     chair: { name: d.chair?.name ?? null, title: d.chair?.title ?? null },
+    tellers: { first: d.tellers.first ?? null, second: d.tellers.second ?? null },
     statutoryRule: d.statutoryRule ?? null,
+    sarlBefore2005: d.sarlBefore2005 ?? false,
     votes: Object.fromEntries(view.pack.resolutions.map((r) => [r.id, d.votes[r.id] ?? NO_VOTE])),
     priorDividends: d.priorDividends ?? null,
     nonDeductibleExpensesCents: d.nonDeductibleExpensesCents ?? null,
@@ -221,9 +223,28 @@ export function ApprovalForm({
               <Field label="Président de séance" htmlFor="approval-chair">
                 <Input id="approval-chair" list="approval-people" autoComplete="off" {...register('chair.name')} />
               </Field>
-              <Field label="Secrétaire" htmlFor="approval-secretary" optional>
+              <Field label="Secrétaire" htmlFor="approval-secretary" optional={regime.form !== 'SA'} hint={regime.form === 'SA' ? 'Désigné par le bureau, actionnaire ou non (C. com. art. R. 225-101).' : undefined}>
                 <Input id="approval-secretary" list="approval-people" autoComplete="off" {...register('secretary')} />
               </Field>
+              {regime.form === 'SA' ? (
+                <>
+                  <Field
+                    label="Premier scrutateur"
+                    htmlFor="approval-teller-1"
+                    hint={`Les deux actionnaires présents disposant du plus grand nombre de voix qui acceptent la fonction (C. com. art. R. 225-101)${pack.tellers.suggested.length ? `\u00a0: ${pack.tellers.suggested.join(' et ')}` : ''}.`}
+                  >
+                    <Input id="approval-teller-1" list="approval-tellers" autoComplete="off" {...register('tellers.first')} />
+                  </Field>
+                  <Field label="Second scrutateur" htmlFor="approval-teller-2" optional={pack.tellers.needed < 2}>
+                    <Input id="approval-teller-2" list="approval-tellers" autoComplete="off" {...register('tellers.second')} />
+                  </Field>
+                  <datalist id="approval-tellers">
+                    {pack.tellers.suggested.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                </>
+              ) : null}
             </>
           ) : null}
           {!sole ? (
@@ -247,6 +268,21 @@ export function ApprovalForm({
                 render={({ field }) => <Checkbox id="approval-second" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
               />
               <Label htmlFor="approval-second">{regime.majority === 'sarl' ? 'Deuxième consultation' : 'Deuxième convocation'}</Label>
+            </div>
+          ) : null}
+          {regime.form === 'SARL' && resolutionIds.includes('continuation') ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="sarlBefore2005"
+                  render={({ field }) => <Checkbox id="approval-sarl-2005" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-sarl-2005">SARL constituée avant le 3 août 2005</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                Sauf option prise à l&apos;unanimité pour la règle de 2005, la décision sur la dissolution anticipée se prend aux trois quarts des parts sociales, sans quorum (C. com. art. L. 223-30).
+              </p>
             </div>
           ) : null}
           <Field label="Ville du greffe (RCS)" htmlFor="approval-rcs" hint="Elle figure sur l'extrait Kbis.">
@@ -578,7 +614,7 @@ export function ApprovalForm({
           </Field>
           {regime.filing.required ? (
             <>
-              <Field label="Société d'un groupe qui consolide ses comptes" htmlFor="approval-group">
+              <Field label="La société contrôle une autre société ou est contrôlée par une société" htmlFor="approval-group" hint="Groupe au sens de l'article L. 233-16 du Code de commerce, qu'il établisse ou non des comptes consolidés.">
                 <YesNo control={control} name="groupMember" id="approval-group" />
               </Field>
               <Field label="Publication" htmlFor="approval-confidentiality" help="Option de confidentialité au dépôt (C. com. art. L. 232-25).">
@@ -647,6 +683,58 @@ export function ApprovalForm({
                   </Field>
                   <Field label="Recherche et développement" htmlFor="report-research" hint="Écrivez « Aucune » s'il n'y en a pas.">
                     <Textarea id="report-research" rows={3} {...register('managementReport.research')} />
+                  </Field>
+                  <Field label="Situation d'endettement" htmlFor="report-debt" hint="C. com. art. L. 232-1, II, 1°." optional={pack.managementReport.required !== true}>
+                    <Textarea id="report-debt" rows={3} {...register('managementReport.debt')} />
+                  </Field>
+                  <Field label="Succursales existantes" htmlFor="report-branches" hint="Écrivez « Aucune » s'il n'y en a pas (C. com. art. L. 232-1, II, 3°)." optional={pack.managementReport.required !== true}>
+                    <Textarea id="report-branches" rows={2} {...register('managementReport.branches')} />
+                  </Field>
+                  <Field label="Principaux risques et incertitudes" htmlFor="report-risks" hint="C. com. art. L. 232-1, II, 5°." optional={pack.managementReport.required !== true}>
+                    <Textarea id="report-risks" rows={3} {...register('managementReport.risks')} />
+                  </Field>
+                  {pack.managementReport.patronage ? (
+                    <Field
+                      label="Mécénat"
+                      htmlFor="report-patronage"
+                      optional={pack.managementReport.required !== true}
+                      hint={
+                        <>
+                          Dons ouvrant droit à la réduction d&apos;impôt (CGI art. 238 bis), bénéficiaires, actions soutenues, effets attendus et contreparties reçues&nbsp;; «&nbsp;Aucun&nbsp;» s&apos;il n&apos;y en a pas (C. com. art. L. 232-1, II, 5° bis, rapports établis depuis le 1er janvier 2027).
+                          {context.figures.donationsCents ? (
+                            <>
+                              {' '}
+                              Dons comptabilisés sur l&apos;exercice (6238, 6713)&nbsp;: <Amount value={euros(context.figures.donationsCents)} />.
+                            </>
+                          ) : null}
+                        </>
+                      }
+                    >
+                      <Textarea id="report-patronage" rows={3} {...register('managementReport.patronage')} />
+                    </Field>
+                  ) : null}
+                  {pack.managementReport.intangibleResources ? (
+                    <Field label="Ressources incorporelles essentielles" htmlFor="report-intangible" hint={"Grande entreprise\u00a0: ressources dont dépend le modèle commercial et en quoi elles créent de la valeur (C. com. art. L. 232-1, II, 7°)."} optional={pack.managementReport.required !== true}>
+                      <Textarea id="report-intangible" rows={3} {...register('managementReport.intangibleResources')} />
+                    </Field>
+                  ) : null}
+                  <Field
+                    label="Prises de participation et de contrôle de l'exercice"
+                    htmlFor="report-participations"
+                    optional={pack.managementReport.required !== true}
+                    hint={
+                      <>
+                        Participation de plus du vingtième, du dixième, du cinquième, du tiers ou de la moitié du capital d&apos;une société ayant son siège en France, ou prise de contrôle&nbsp;; «&nbsp;Aucune&nbsp;» s&apos;il n&apos;y en a pas (C. com. art. L. 233-6).
+                        {context.figures.participationsAcquiredCents ? (
+                          <>
+                            {' '}
+                            Débits des comptes 261 et 266 sur l&apos;exercice&nbsp;: <Amount value={euros(context.figures.participationsAcquiredCents)} />.
+                          </>
+                        ) : null}
+                      </>
+                    }
+                  >
+                    <Textarea id="report-participations" rows={3} {...register('managementReport.participations')} />
                   </Field>
                 </>
               ) : null}

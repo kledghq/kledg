@@ -24,9 +24,9 @@ import {
   PERIOD_AUTO_LOCK_MAX_DELAY,
 } from '@/lib/deadlines/settings'
 
-type BooleanSetting = 'vatSimplifiedAcomptes' | 'isAcomptes' | 'cfe' | 'cfeAcompte' | 'cfeChanges' | 'das2' | 'cvae' | 'cvaeDue' | 'cvaeAcomptes' | 'accountsFiledOnline'
+type BooleanSetting = 'vatSimplifiedAcomptes' | 'isAcomptes' | 'cfe' | 'cfeAcompte' | 'cfeChanges' | 'das2' | 'cvae' | 'cvaeDue' | 'cvaeAcomptes' | 'accountsFiledOnline' | 'partnersAllLimitedCompanies'
 
-const SWITCHES: Array<{ key: BooleanSetting; label: string; hint: string }> = [
+const SWITCHES: Array<{ key: BooleanSetting; label: string; hint: string; forms?: string[] }> = [
   {
     key: 'isAcomptes',
     label: "Acomptes d'impôt sur les sociétés",
@@ -61,6 +61,12 @@ const SWITCHES: Array<{ key: BooleanSetting; label: string; hint: string }> = [
     key: 'accountsFiledOnline',
     label: 'Dépôt des comptes au greffe en ligne',
     hint: "Le dépôt électronique laisse deux mois après l'approbation au lieu d'un.",
+  },
+  {
+    key: 'partnersAllLimitedCompanies',
+    label: 'Tous les associés en nom sont des SARL ou des sociétés par actions',
+    hint: 'La société dépose alors ses comptes au greffe après leur approbation (Code de commerce, art. L232-21). Pour une SCS : tous les commandités.',
+    forms: ['SNC', 'SCS'],
   },
 ]
 
@@ -283,7 +289,7 @@ export function DeadlineSettingsCard({ companyId, legalType, canEdit }: { compan
               ) : null}
             </div>
             <ul className="divide-y">
-              {SWITCHES.map((s) => (
+              {SWITCHES.filter((s) => !s.forms || (legalType && s.forms.includes(legalType))).map((s) => (
                 <li key={s.key} className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
                   <div className="min-w-0 space-y-1">
                     <Label htmlFor={`deadline-${s.key}`}>{s.label}</Label>

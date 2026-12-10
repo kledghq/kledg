@@ -43,6 +43,9 @@ export const COMPLETE: ApprovalDetailsInput = {
   signatureCity: 'Lyon',
   meeting: { date: '2026-06-15', time: '10 h 00', place: 'au siège social', convocationDate: '2026-05-29' },
   chair: { name: 'Jeanne Martin' },
+  secretary: 'Claire Petit',
+  // SA only: the bureau's scrutateurs (C. com. R225-101)
+  tellers: { first: 'Jeanne Martin', second: 'Holding Beta, représentée par Paul Durand' },
   officers: [{ name: 'Jeanne Martin' }],
   attendance: [
     { shareholderId: 'h1', status: 'present' },

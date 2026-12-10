@@ -21,6 +21,17 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 - Taxe sur les actifs non professionnels (CGI, art. 235 ter C) : pour un exercice clos à compter du 31 décembre 2026, la feuille de calcul de l'impôt sur les sociétés signale la société dont l'actif atteint 5 M€ et dont les revenus passifs (loyers, dividendes, intérêts, redevances) dépassent la moitié des produits, et rappelle la condition de contrôle par une personne physique à vérifier. Comptabilisée au compte 63516, la taxe est réintégrée. L'échéance du solde d'IS la mentionne.
 - Feuille de calcul de l'impôt sur les sociétés : l'amortissement d'un fonds commercial acquis avant 2022 (ou après 2029) est réintégré d'après le registre des immobilisations (ligne 318 ou WE, CGI art. 39, 1, 2°), avec un rappel pour un fonds acquis auprès d'une entreprise liée ; les dotations des provisions marquées non déductibles sont réintégrées (322 ou WI) et leurs reprises déduites (350 ou WU).
 - Échéances : un paramètre « Cotisation foncière des entreprises (CFE) » retire toutes les échéances de CFE d'une société qui n'en doit pas (location de locaux nus, CGI art. 1447, I).
+- Rapport de gestion (C. com. art. L232-1 II et L233-6) : pour une société tenue d'en établir un, l'approbation des comptes demande aussi l'endettement, les succursales, les principaux risques et incertitudes, les prises de participation et de contrôle de l'exercice, les ressources incorporelles pour une grande entreprise, et, pour un rapport établi à partir du 1er janvier 2027 (exercice 2026 compris), les dons et le mécénat (5° bis, loi n° 2026-403). Kledg rappelle les montants des comptes 6238, 6713, 261 et 266 quand le texte dit « aucun ».
+- Bureau de l'assemblée d'une SA (C. com. art. R225-101 et R225-106) : deux scrutateurs, proposés parmi les actionnaires présents qui ont le plus de voix, et le secrétaire ; le procès-verbal nomme le bureau, qui le signe et certifie la feuille de présence.
+- Échéances d'une SNC ou d'une SCS (C. com. art. L221-7, L222-2 et L232-21) : approbation des comptes dans les six mois de la clôture ; dépôt au greffe seulement quand tous les associés indéfiniment responsables sont des SARL ou des sociétés par actions (nouveau réglage de la carte Échéances).
+- SARL constituée avant le 3 août 2005 (C. com. art. L223-30) : la décision sur la dissolution anticipée se prend aux trois quarts de toutes les parts, sans quorum, sauf option prise à l'unanimité pour la règle de 2005.
+
+### Modifié
+
+- Délais de paiement (C. com. art. L441-10, L441-11 et L441-12) : 60 jours ou 45 jours fin de mois sont la règle générale, et non plus un plafond. Un délai plus long (délais sectoriels, 90 jours à l'export, contrat soumis à une loi étrangère) s'enregistre pour la société et les tiers, jusqu'à 365 jours, avec un avertissement ; une échéance saisie au-delà est acceptée, avec un avertissement sur une facture de vente. La balance âgée et la prévision de trésorerie suivent le délai convenu. Migration de la base : contraintes des délais de paiement.
+- Catégorie de taille (C. com. art. L123-16) : un seul exercice au-delà ou en deçà des seuils ne change pas la catégorie ; Kledg garde celle de l'exercice précédent tant que les deux derniers exercices ne concordent pas.
+- Confidentialité des comptes : « groupe au sens de l'article L. 233-16 » vise le contrôle, que le groupe publie ou non des comptes consolidés (C. com. art. L232-25).
+- Consultation écrite d'une SARL : avertissement quand la lettre ne laisse pas quinze jours après sa réception (C. com. art. R223-22) ; le procès-verbal annexe la réponse de chaque associé (R223-24).
 
 ### Corrigé
 
@@ -31,12 +42,11 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 - Taxe sur les salaires : les rémunérations sont exonérées quand les recettes de l'année précédente ne dépassent pas les seuils de la franchise en base de TVA (85 000 € dont 37 500 € de services), que la société applique ou non la franchise (CGI, art. 231, 1). Aucun relevé ni déclaration annuelle n'est proposé quand la taxe calculée est nulle (CGI, ann. III, art. 369, 5).
 - DAS2 : l'échéance distingue l'amende de 15 € par bénéficiaire pour un dépôt sur papier (CGI, art. 1738, 2) de l'amende de 50 % des sommes non déclarées (art. 1736, I, 1).
 - Acompte de CFE arrondi à l'euro le plus proche (CGI, art. 1679 quinquies), et non plus au centime.
-
-### Corrigé
-
 - TVA, franchise en base : une société en franchise (régime de TVA « franchise », y compris créée par l'accueil) ne déduit plus de TVA sur ses achats ; la franchise est lue au régime en vigueur à la date de l'opération.
 - TVA des ventes : le refus de la TVA sur une facture de vente dépend du régime à la date de la facture. Une franchise qui prend fin en cours d'année laisse facturer la TVA dès la date du changement ; une société exonérée (formation, santé) peut facturer des opérations taxables, et reçoit alors ses échéances et déclarations de TVA.
 - Mode simple : la recharge électrique n'est plus proposée dans la catégorie Carburant, dont la règle de déduction de 80 % ne vise que les carburants.
+- Conservation des pièces : le délai du droit de reprise de l'administration (LPF art. L102 B) est de dix ans pour les pièces dont le délai expire après le 1er janvier 2027 (loi n° 2026-534, art. 36), et non six.
+- Dépôt du rapport de gestion : les sociétés soumises à la publication d'informations en matière de durabilité le déposent aussi (C. com. art. L232-23).
 
 
 ## [0.12.0] - 2026-12-09

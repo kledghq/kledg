@@ -113,12 +113,15 @@ describe('aged balance', () => {
     expect(report.suppliers.tiers[0].buckets).toEqual({ notDue: 0, days0to30: -2_000, days31to60: 0, days61to90: 12_000, over90: 0, totalCents: 10_000 })
   })
 
-  it('applies the payment terms of the company, capped by L441-10', () => {
+  it('applies the payment terms of the company, beyond the general cap of L441-10 too (L441-11 II, L441-12)', () => {
     const sixty = buildAgedBalance(lines, asOf, { days: 60, endOfMonth: false })
     // 16/04 + 60 days = 15/06: 15 days late instead of 45
     expect(sixty.customers.tiers.find((t) => t.code === 'C001')!.buckets).toMatchObject({ notDue: 100_000, days0to30: 30_000, days31to60: 0 })
+    // A legal term longer than 60 days (95 days for toys) ages the invoice from its real due date
     const beyondCap = buildAgedBalance(lines, asOf, { days: 120, endOfMonth: false })
-    expect(beyondCap).toEqual(sixty)
+    const c001 = beyondCap.customers.tiers.find((t) => t.code === 'C001')!.buckets
+    // 16/04 + 120 days = 14/08: every invoice of C001 is not due on 30/06 (the unlettered payment stays in its bucket)
+    expect(c001).toMatchObject({ notDue: 150_000, days31to60: 0 })
     const eom = buildAgedBalance([line({ auxiliaryAccountNumber: 'C9', date: '2026-04-20', debitCents: 100 })], '2026-06-30', { days: 45, endOfMonth: true })
     // 20/04 + 45 = 04/06, end of month 30/06: not due on 30/06, 1 day late on 01/07
     expect(eom.customers.tiers[0].buckets.notDue).toBe(100)

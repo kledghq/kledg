@@ -55,6 +55,7 @@ export const SOURCES = {
   R225_106: com('R225-106'),
   // Accounts, management report, size categories
   L232_1: com('L232-1', 'LEGIARTI000051559593'),
+  L233_6: com('L233-6', 'LEGIARTI000006229196'),
   L232_10: com('L232-10'),
   L232_11: com('L232-11'),
   L123_16: com('L123-16'),

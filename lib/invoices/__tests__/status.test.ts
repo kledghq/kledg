@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { defaultDueDate, invoiceStatus, maxDueDate, remainingCents } from '../status'
+import { defaultDueDate, dueDateWarning, invoiceStatus, maxDueDate, remainingCents } from '../status'
 
 describe('invoice status', () => {
   it('is a draft until posted', () => {
@@ -35,10 +35,18 @@ describe('due dates (Code de commerce art. L441-10)', () => {
     expect(defaultDueDate('2026-01-10', { days: 45, endOfMonth: true })).toBe('2026-02-28')
   })
 
-  it('caps a typed due date at the later of 60 days and 45 days end of month', () => {
-    // 10 January: 60 days = 11 March; 45 days end of month = 28 February
-    expect(maxDueDate('2026-01-10')).toBe('2026-03-11')
+  it('takes the latest due date of the general rule: 60 days, or 45 days end of month under either reading', () => {
+    // 10 January: 60 days = 11 March; 45 days then end of month = 28 February; end of January then 45 days = 17 March
+    expect(maxDueDate('2026-01-10')).toBe('2026-03-17')
     // 20 March: 60 days = 19 May; 45 days = 4 May, end of month 31 May
     expect(maxDueDate('2026-03-20')).toBe('2026-05-31')
+  })
+
+  it('warns on a due date beyond the general rule, never refuses it (L441-10 I; L441-11 II, L441-12)', () => {
+    expect(dueDateWarning('2026-01-10', '2026-03-17')).toBeNull()
+    const warning = dueDateWarning('2026-01-10', '2026-04-10')
+    expect(warning).toContain('L’échéance du 10/04/2026 dépasse le délai général de paiement')
+    expect(warning).toContain('17/03/2026 au plus tard')
+    expect(warning).toContain('art. L441-12')
   })
 })

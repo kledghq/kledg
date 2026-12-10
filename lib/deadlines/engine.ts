@@ -183,6 +183,13 @@ export const CFE_ACOMPTE_THRESHOLD_CENTS = 300_000
 
 /** Legal forms that approve their accounts within six months and file them with the greffe (unknown included). */
 const ACCOUNTS_FILING_FORMS = new Set(['SARL', 'EURL', 'SELARL', 'SA', 'SAS', 'SASU', 'SELAS', 'SCA'])
+/**
+ * SNC and SCS approve within six months of the closing (C. com. L221-7,
+ * applied to the SCS by L222-2) and file only when every partner with
+ * unlimited liability is a SARL or a société par actions (L232-21), which
+ * the company says in its deadline settings.
+ */
+const PARTNERSHIP_FORMS = new Set(['SNC', 'SCS'])
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 const QUARTERS = ['1er', '2e', '3e', '4e']
@@ -833,7 +840,8 @@ export function filingDeadlineOf(approvalDay: string, online: boolean): string {
 
 function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidate[] {
   const { company, settings } = input
-  if (company.legalType !== null && !ACCOUNTS_FILING_FORMS.has(company.legalType)) return []
+  const partnership = company.legalType !== null && PARTNERSHIP_FORMS.has(company.legalType)
+  if (company.legalType !== null && !ACCOUNTS_FILING_FORMS.has(company.legalType) && !partnership) return []
   const out: Candidate[] = []
   for (const fy of spans) {
     const approval = approvalDeadlineOf(fy.endDate)
@@ -846,7 +854,9 @@ function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidat
       label: `Approbation des comptes de ${exerciceLabel(fy)}`,
       note: approvedOn
         ? `Comptes approuvés le ${formatIsoDateFr(approvedOn)}.`
-        : company.legalType === 'SAS'
+        : partnership
+          ? 'Société de personnes\u00a0: six mois après la clôture (C. com. art. L221-7 et L222-2).'
+          : company.legalType === 'SAS'
           ? 'Dans une SAS, le délai est celui des statuts, six mois le plus souvent.'
           : company.legalType === 'SASU'
             ? "Si l'associé unique, personne physique, est le président, le dépôt au greffe des comptes signés dans ce délai vaut approbation."
@@ -855,6 +865,8 @@ function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidat
               : undefined,
       projected: fy.projected,
     })
+    // L232-21: an SNC or SCS files only when all its partners with unlimited liability are SARL or sociétés par actions
+    if (partnership && !settings.partnersAllLimitedCompanies) continue
     const online = recorded?.filedOnline ?? settings.accountsFiledOnline
     const filedOn = recorded?.filedOn ?? null
     out.push({

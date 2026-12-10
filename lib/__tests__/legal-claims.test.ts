@@ -45,6 +45,10 @@ const FORBIDDEN: { pattern: RegExp; reason: string }[] = [
   { pattern: /conforme au PCG 2026/i, reason: 'the PCG is règlement ANC n° 2014-03 as amended, there is no "PCG 2026"' },
   { pattern: /Fichier conforme/, reason: 'Kledg checks the FEC itself; only the DGFiP decides compliance (Test Compta Demat)' },
   { pattern: /Export FEC conforme/, reason: 'same: say what is checked, not that the file is compliant' },
+  {
+    pattern: /L102 B[^.]{0,60}\b(6|six) ans/i,
+    reason: 'LPF art. L102 B (version of 1 January 2027, loi n° 2026-534 art. 36): ten years for documents whose retention expires after 2027-01-01',
+  },
 ]
 
 describe('claims about legal compliance', () => {

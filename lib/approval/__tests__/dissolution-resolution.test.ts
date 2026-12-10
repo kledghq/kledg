@@ -27,6 +27,21 @@ describe('extraordinaryOutcome', () => {
     expect(extraordinaryOutcome(sarl, context({ presentVotes: 600 }), vote(399, 0, 201)).adopted).toBe(false)
   })
 
+  it('SARL formed before 3 August 2005 without the unanimous option: three quarters of all the parts, no quorum (L223-30 al. 2 and 4)', () => {
+    const sarl = regimeOf('SARL')
+    // 200 present: no quorum needed, but 200 parts are not three quarters of 1000
+    expect(extraordinaryOutcome(sarl, context({ presentVotes: 200, sarlBefore2005: true }), vote(200))).toMatchObject({ adopted: false, quorumMet: true })
+    // Two thirds of the present parts are not enough: 600 present, 500 for
+    expect(extraordinaryOutcome(sarl, context({ presentVotes: 600 }), vote(500, 100)).adopted).toBe(true)
+    expect(extraordinaryOutcome(sarl, context({ presentVotes: 600, sarlBefore2005: true }), vote(500, 100)).adopted).toBe(false)
+    expect(extraordinaryOutcome(sarl, context({ presentVotes: 800, sarlBefore2005: true }), vote(750, 50)).adopted).toBe(true)
+    expect(extraordinaryOutcome(sarl, context({ presentVotes: 800, sarlBefore2005: true }), vote(749, 51)).adopted).toBe(false)
+    // The pack passes the flag for a SARL only
+    const pack = (form: string) =>
+      buildApprovalPack(contextFor(form, { equityCents: 300_000 }), complete({ sarlBefore2005: true, votes: { continuation: { for: 700, against: 300 } } })).resolutions.find((r) => r.id === 'continuation')?.outcome.adopted
+    expect(pack('SARL')).toBe(false)
+  })
+
   it('SA: two thirds of the votes cast, abstentions left out (L225-96)', () => {
     const sa = regimeOf('SA')
     expect(extraordinaryOutcome(sa, context({ presentVotes: 300 }), vote(200, 100, 0)).adopted).toBe(true)

@@ -537,7 +537,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
       title: 'Balance âgée',
       description: describeTool({
         summary:
-          "Returns the aged balance (balance âgée) of a company on a day: unlettered customer (411) and supplier (401) lines per tiers (auxiliary account, else account), bucketed by days past their due date (not due, 0-30, 31-60, 61-90, over 90 days). Due date = entry date + the company's payment terms (30 days by default, capped at 60 days or 45 days end of month by Code de commerce art. L441-10). Positive when owed.",
+          "Returns the aged balance (balance âgée) of a company on a day: unlettered customer (411) and supplier (401) lines per tiers (auxiliary account, else account), bucketed by days past their due date (not due, 0-30, 31-60, 61-90, over 90 days). Due date = entry date + the company's payment terms (30 days by default; Code de commerce art. L441-10 sets 60 days or 45 days end of month as the general rule, longer terms being allowed in the cases of L441-11 and L441-12). Positive when owed.",
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',

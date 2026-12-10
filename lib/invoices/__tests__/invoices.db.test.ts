@@ -94,9 +94,15 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       expect(b).toMatchObject({ paymentTermsDays: 45, paymentTermsEndOfMonth: true })
     })
 
-    it('refuses an invalid SIREN, terms above L441-10 and a taken auxiliary number', async () => {
+    it('refuses an invalid SIREN, terms over a year and a taken auxiliary number; accepts legal terms beyond L441-10 (L441-11 II)', async () => {
       await expect(tiersSvc.createTiers(books.companyId, { kind: 'CUSTOMER', name: 'X', email: null, siren: '123456789' })).rejects.toThrow(/SIREN/)
-      await expect(tiersSvc.createTiers(books.companyId, { kind: 'CUSTOMER', name: 'X', email: null, paymentTerms: { days: 50, endOfMonth: true } })).rejects.toThrow(/45 jours/)
+      await expect(tiersSvc.createTiers(books.companyId, { kind: 'CUSTOMER', name: 'X', email: null, paymentTerms: { days: 400, endOfMonth: false } })).rejects.toThrow(/365 jours/)
+      // Toys: 95 days net (L441-11 II 10°); agricultural equipment: 110 days end of month (6° b)
+      const toys = await tiersSvc.createTiers(books.companyId, { kind: 'SUPPLIER', name: 'Jouets', email: null, paymentTerms: { days: 95, endOfMonth: false } })
+      expect(toys).toMatchObject({ paymentTermsDays: 95, paymentTermsEndOfMonth: false })
+      await tiersSvc.updateTiers(books.companyId, toys.id, { paymentTerms: { days: 110, endOfMonth: true } })
+      // The database bounds the terms too, whatever the code path
+      await expect(prisma.tiers.update({ where: { id: toys.id }, data: { paymentTermsDays: 400 } })).rejects.toThrow()
       await expect(tiersSvc.createTiers(books.companyId, { kind: 'CUSTOMER', name: 'X', email: null, auxiliaryAccountNumber: 'c00001' })).rejects.toBeInstanceOf(errors.ConflictError)
       await expect(tiersSvc.createTiers(books.companyId, { kind: 'SUPPLIER', name: 'X', email: null, defaultAccountCode: '706' })).rejects.toThrow(/classe 6/)
     })
@@ -204,9 +210,18 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       expect(invoice.parties).toMatchObject({ buyerSiren: '900000101' })
     })
 
-    it('refuses a due date beyond L441-10, a foreign rate, a wrong kind of tiers and a duplicate sales number', async () => {
+    it('warns on a sale due beyond L441-10, refuses a foreign rate, a wrong kind of tiers and a duplicate sales number', async () => {
       const base = { direction: 'SALE' as const, tiersId: books.customerId, number: 'V1', issueDate: '2026-01-10', typeCode: '380' as const, lines: [line('A', '1', 1000, 2000)] }
-      await expect(invoices.createInvoice(books.companyId, { ...base, dueDate: '2026-03-12' })).rejects.toThrow(/L441-10/)
+      // 90 days for goods bought free of VAT for export (L441-12): recorded, with a warning on the sale
+      const late = await invoices.createInvoice(books.companyId, { ...base, number: 'V0', dueDate: '2026-04-10' })
+      expect(late.dueDate).toBe('2026-04-10')
+      expect(late.dueDateWarning).toContain('L441-12')
+      await invoices.deleteInvoice(books.companyId, late.id)
+      // A purchase due late is recorded as the supplier wrote it, without a warning
+      const purchase = await invoices.createInvoice(books.companyId, { ...base, direction: 'PURCHASE', tiersId: books.supplierId, number: 'A0', dueDate: '2026-04-10' })
+      expect(purchase.dueDateWarning).toBeNull()
+      await invoices.deleteInvoice(books.companyId, purchase.id)
+      await expect(invoices.createInvoice(books.companyId, { ...base, dueDate: '2027-02-01' })).rejects.toThrow(/plus d’un an/)
       await expect(invoices.createInvoice(books.companyId, { ...base, lines: [line('A', '1', 1000, 2200)] })).rejects.toThrow(/taux de TVA français/)
       await expect(invoices.createInvoice(books.companyId, { ...base, tiersId: books.supplierId })).rejects.toThrow(/client/)
       await invoices.createInvoice(books.companyId, base)

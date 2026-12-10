@@ -112,6 +112,13 @@ const DeadlineSettingsSchema = z.object({
   cfeChanges: z.boolean().default(false),
   /** Annual accounts filed online with the greffe: two months instead of one after approval. */
   accountsFiledOnline: z.boolean(),
+  /**
+   * SNC or SCS whose partners with unlimited liability are all SARL or
+   * sociétés par actions (or SNC and SCS of that kind): its accounts are
+   * filed with the greffe (C. com. L232-21). Optional in the body, false by
+   * default (no filing shown).
+   */
+  partnersAllLimitedCompanies: z.boolean().default(false),
   /** Ceilings of the franchise en base: general, or avocat, auteur, artiste-interprète; optional in the body. */
   vatFranchiseActivity: z.enum(VAT_FRANCHISE_ACTIVITIES, { error: 'Activité inconnue pour les plafonds de la franchise' }).default('general'),
   /** Automatic period closing (PCG art. 1031-4); optional in the body, off by default. */
@@ -140,6 +147,7 @@ export const DEFAULT_DEADLINE_SETTINGS: DeadlineSettings = {
   cvaeAcomptes: false,
   cfeChanges: false,
   accountsFiledOnline: false,
+  partnersAllLimitedCompanies: false,
   vatFranchiseActivity: 'general',
   periodAutoLock: 'off',
   periodAutoLockDelayDays: 20,

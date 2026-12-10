@@ -14,7 +14,7 @@ import { ValidationError } from '@/lib/accounting/errors'
 import { calendarDayOf, formatIsoDateFr, isoDateToUtc } from '@/lib/utils/date'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { writeAuditLog } from '@/lib/audit'
-import type { ApprovalDetails } from './schemas'
+import { ApprovalDetailsSchema, type ApprovalDetails } from './schemas'
 
 /**
  * What the minutes say (#134): once the accounts are approved, the
@@ -28,9 +28,11 @@ const MINUTES_FIELDS = [
   'meeting',
   'chair',
   'secretary',
+  'tellers',
   'officers',
   'attendance',
   'statutoryRule',
+  'sarlBefore2005',
   'votes',
   'allocation',
   'priorDividends',
@@ -44,12 +46,13 @@ const MINUTES_FIELDS = [
 
 /** JSON with sorted keys, to compare saved details whatever their key order. */
 function canonical(value: unknown): string {
-  // An empty list or object is the same as nothing (a default added since the save)
+  // An empty list or object is the same as nothing, and a null field the same as an absent one
+  // (a field or a default added since the save: the tellers of an SA, the items of the management report)
   if (Array.isArray(value)) return value.length === 0 ? 'null' : `[${value.map(canonical).join(',')}]`
-  if (value && typeof value === 'object' && Object.values(value).every((v) => v === undefined)) return 'null'
+  if (value && typeof value === 'object' && Object.values(value).every((v) => v == null)) return 'null'
   if (value && typeof value === 'object') {
     return `{${Object.keys(value as Record<string, unknown>)
-      .filter((k) => (value as Record<string, unknown>)[k] !== undefined)
+      .filter((k) => (value as Record<string, unknown>)[k] != null)
       .sort()
       .map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`)
       .join(',')}}`
@@ -80,7 +83,10 @@ export async function saveApproval(
     select: { approvedOn: true, details: true },
   })
   if (saved?.approvedOn && details.approvedOn) {
-    const before = (saved.details ?? {}) as Record<string, unknown>
+    // Read the stored minutes with today's defaults, so a field added since the save (a flag that
+    // defaults to false) does not count as a change
+    const stored = ApprovalDetailsSchema.safeParse(saved.details ?? {})
+    const before = (stored.success ? stored.data : (saved.details ?? {})) as Record<string, unknown>
     const after = details as unknown as Record<string, unknown>
     const changed = MINUTES_FIELDS.filter((key) => canonical(before[key]) !== canonical(after[key]))
     if (changed.length > 0 || calendarDayOf(saved.approvedOn) !== details.approvedOn) {

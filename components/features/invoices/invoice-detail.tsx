@@ -34,6 +34,8 @@ interface Detail {
   typeCode: string
   issueDate: string
   dueDate: string
+  /** A sale due beyond the general rule of L441-10, with the cases that allow it. */
+  dueDateWarning?: string | null
   label: string | null
   status: InvoiceStatus
   source: 'MANUAL' | 'QONTO' | 'STRIPE' | 'E_INVOICE'
@@ -462,6 +464,11 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
                 ))}
               </TableBody>
             </Table>
+            {invoice.dueDateWarning ? (
+              <p className="text-muted-foreground text-sm" data-testid="due-date-warning">
+                {invoice.dueDateWarning}
+              </p>
+            ) : null}
             {invoice.vatExemptionMentions?.length ? (
               <div className="space-y-1" data-testid="vat-exemption-mentions">
                 <p className="text-sm font-medium">Mention d’exonération</p>
