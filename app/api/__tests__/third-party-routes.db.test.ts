@@ -154,15 +154,16 @@ describe.skipIf(!available)('third-party routes (PostgreSQL)', () => {
     expect(auxExcel.status).toBe(200)
   })
 
-  it('reads and saves the payment terms within L441-10', async () => {
+  it('reads and saves the payment terms, above the general cap of L441-10 too (L441-11, L441-12)', async () => {
     const params = { id: ledger.companyId }
     const read = await call('terms', 'GET', `/api/companies/${ledger.companyId}/payment-terms`, undefined, params)
     expect(await read.json()).toEqual({ days: 30, endOfMonth: false })
-    const tooLong = await call('terms', 'PUT', `/api/companies/${ledger.companyId}/payment-terms`, { days: 61, endOfMonth: false }, params)
+    const tooLong = await call('terms', 'PUT', `/api/companies/${ledger.companyId}/payment-terms`, { days: 400, endOfMonth: false }, params)
     expect(tooLong.status).toBe(400)
-    expect((await tooLong.json()).error).toMatch(/L441-10/)
-    const eomTooLong = await call('terms', 'PUT', `/api/companies/${ledger.companyId}/payment-terms`, { days: 50, endOfMonth: true }, params)
-    expect(eomTooLong.status).toBe(400)
+    expect((await tooLong.json()).error).toMatch(/365 jours/)
+    const export90 = await call('terms', 'PUT', `/api/companies/${ledger.companyId}/payment-terms`, { days: 90, endOfMonth: false }, params)
+    expect(export90.status).toBe(200)
+    expect(await export90.json()).toEqual({ days: 90, endOfMonth: false })
     const saved = await call('terms', 'PUT', `/api/companies/${ledger.companyId}/payment-terms`, { days: 45, endOfMonth: true }, params)
     expect(saved.status).toBe(200)
     expect(await saved.json()).toEqual({ days: 45, endOfMonth: true })

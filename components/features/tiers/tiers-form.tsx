@@ -19,6 +19,7 @@ import { Field, HelpTip, useConfirm } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import { FRENCH_VAT_RATES_BP, formatVatRate } from '@/lib/invoices/amounts'
 import { checkIdentifiers } from '@/lib/tiers/identifiers'
+import { paymentTermsErrors, paymentTermsWarnings } from '@/lib/reports/third-parties/payment-terms'
 import { accountCodeError, auxiliaryNumberError, DEFAULT_COLLECTIVE, normalizeAuxiliaryNumber, type TiersKindValue } from '@/lib/tiers/rules'
 
 const NO_RATE = 'none'
@@ -61,11 +62,9 @@ const schema = z
       if (error) ctx.addIssue({ code: 'custom', path: ['defaultAccountCode'], message: error })
     }
     if (values.ownTerms) {
-      const days = Number(values.termsDays)
-      const max = values.termsEndOfMonth ? 45 : 60
-      if (!Number.isInteger(days) || days < 0 || days > max) {
-        ctx.addIssue({ code: 'custom', path: ['termsDays'], message: `Entre 0 et ${max} jours (Code de commerce, art. L441-10).` })
-      }
+      const days = values.termsDays.trim() === '' ? Number.NaN : Number(values.termsDays)
+      const error = paymentTermsErrors({ days, endOfMonth: values.termsEndOfMonth })[0]
+      if (error) ctx.addIssue({ code: 'custom', path: ['termsDays'], message: error })
     }
     const address = [values.street, values.postalCode, values.city].map((v) => v.trim())
     if (address.some(Boolean) && !address.every(Boolean)) {
@@ -118,6 +117,10 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
   const { control, register, handleSubmit, formState } = form
   const kind = useWatch({ control, name: 'kind' }) as TiersKindValue
   const ownTerms = useWatch({ control, name: 'ownTerms' })
+  const termsDays = useWatch({ control, name: 'termsDays' })
+  const termsEndOfMonth = useWatch({ control, name: 'termsEndOfMonth' })
+  // Above the general caps of L441-10: saved, with the cases where the law allows it
+  const termsWarning = ownTerms && termsDays.trim() !== '' ? paymentTermsWarnings({ days: Number(termsDays), endOfMonth: termsEndOfMonth })[0] : undefined
 
   React.useEffect(() => {
     if (!formState.isDirty || submitting) return
@@ -286,7 +289,7 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
               />
               {ownTerms ? (
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Délai en jours" error={errors.termsDays?.message}>
+                  <Field label="Délai en jours" error={errors.termsDays?.message} hint={termsWarning}>
                     <Input {...register('termsDays')} inputMode="numeric" />
                   </Field>
                   <Controller
@@ -295,7 +298,7 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
                     render={({ field }) => (
                       <label className="flex items-center gap-2 self-end pb-2 text-sm">
                         <Checkbox checked={field.value} onCheckedChange={(c) => field.onChange(c === true)} />
-                        Fin de mois (45 jours au plus)
+                        Fin de mois (45 jours au plus en règle générale)
                       </label>
                     )}
                   />

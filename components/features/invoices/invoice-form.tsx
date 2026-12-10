@@ -243,8 +243,9 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
         body: JSON.stringify(body),
       })
       if (!response.ok) throw new Error(await responseError(response, 'La facture n’a pas été enregistrée. Réessayez.'))
-      const saved = (await response.json()) as { id: string; number: string | null; origin: string; qontoDraft?: boolean }
+      const saved = (await response.json()) as { id: string; number: string | null; origin: string; qontoDraft?: boolean; dueDateWarning?: string | null }
       toast.success(invoiceId ? 'Facture modifiée' : saved.origin === 'QONTO' ? `${saved.qontoDraft ? 'Brouillon créé dans Qonto' : 'Facture créée dans Qonto'}${saved.number ? ` sous le n°\u00a0${saved.number}` : ''}` : 'Facture enregistrée')
+      if (saved.dueDateWarning) toast.warning(saved.dueDateWarning)
       form.reset(values)
       router.push(`/${companyId}/invoices/${saved.id}`)
     } catch (e) {

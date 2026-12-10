@@ -12,8 +12,9 @@
  *   none but 0 % on the sales of a company under the VAT franchise
  *   (CGI art. 293 B);
  * - the due date follows the payment terms of the tiers, else the
- *   company's, and a date typed by hand stays within the caps of Code de
- *   commerce art. L441-10;
+ *   company's; a date typed by hand beyond the general rule of Code de
+ *   commerce art. L441-10 is accepted, with a warning on a sale
+ *   (dueDateWarning: L441-11 sector caps, L441-12 exports);
  * - a sales invoice number is unique in the company (CGI ann. II art. 242
  *   nonies A, I, 7°: a unique number in a chronological, continuous
  *   sequence); a purchase invoice number is unique per supplier;
@@ -41,13 +42,14 @@ import { dayToDate } from '@/lib/accounting/entry-date'
 import { getPaymentTerms } from '@/lib/companies/payment-terms.service'
 import { termsOfTiers } from '@/lib/tiers/manage-tiers.service'
 import { accountCodeError } from '@/lib/tiers/rules'
-import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
+import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { computeInvoiceTotals, formatVatRate, isFrenchVatRate, parseQuantity, type InvoiceTotals } from './amounts'
 import { assertInvoiceAmountsFit } from './amount-bounds'
 import { assertOutsideRunningSeries, loadNumberingSettings, lockInvoiceNumbers, peekNextNumber } from './numbering/series'
 import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
-import { defaultDueDate, invoiceStatus, maxDueDate, remainingCents, type InvoiceStatus } from './status'
+import { defaultDueDate, dueDateWarning, invoiceStatus, remainingCents, type InvoiceStatus } from './status'
+import { MAX_TERMS_DAYS } from '@/lib/reports/third-parties/payment-terms'
 import { checkApprovedState } from '@/lib/approved-state/guard'
 import { deleteUnreferencedReceiptFiles } from '@/lib/receipts/receipt-file-store'
 
@@ -341,6 +343,8 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
   return {
     ...summaryOf(row),
     provisionalNumber,
+    /** A sale due beyond the general rule of L441-10 (60 days or 45 days end of month): the reasons that allow it. */
+    dueDateWarning: row.direction === 'SALE' ? dueDateWarning(calendarDayOf(row.issueDate) as string, calendarDayOf(row.dueDate) as string) : null,
     numberAssignedAt: row.numberAssignedAt?.toISOString() ?? null,
     tiers: row.tiers,
     parties: { sellerSiren: row.sellerSiren, sellerVatNumber: row.sellerVatNumber, buyerSiren: row.buyerSiren, buyerVatNumber: row.buyerVatNumber },
@@ -445,15 +449,18 @@ async function loadTiersForInvoice(db: Db, companyId: string, tiersId: string, d
   return tiers
 }
 
+/**
+ * The due date of an invoice: the one typed, else the terms of the tiers or
+ * of the company. A typed due date beyond the general rule of L441-10 is
+ * accepted (sector caps of L441-11, exports of L441-12, contracts under a
+ * foreign law): the invoice then carries a warning (dueDateWarning, sales
+ * only). Up to a year after the invoice (a bound on typing errors).
+ */
 async function resolveDueDate(companyId: string, tiers: { paymentTermsDays: number | null; paymentTermsEndOfMonth: boolean | null }, issueDay: string, typed: string | null | undefined) {
   if (typed) {
     if (typed < issueDay) throw new ValidationError('L’échéance ne peut pas précéder la date de la facture.')
-    const cap = maxDueDate(issueDay)
-    if (typed > cap) {
-      throw new ValidationError(
-        `L’échéance du ${formatIsoDateFr(typed)} dépasse le délai légal (60 jours après la facture ou 45 jours fin de mois, Code de commerce art. L441-10) : au plus tard le ${formatIsoDateFr(cap)}.`,
-      )
-    }
+    const latest = addIsoDays(issueDay, MAX_TERMS_DAYS)
+    if (typed > latest) throw new ValidationError(`L’échéance du ${formatIsoDateFr(typed)} tombe plus d’un an après la facture\u00a0: vérifiez la date (au plus tard le ${formatIsoDateFr(latest)}).`)
     return typed
   }
   return defaultDueDate(issueDay, termsOfTiers(tiers) ?? (await getPaymentTerms(companyId)))

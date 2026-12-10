@@ -11,8 +11,10 @@
  *   rewrites a posted line, so a tiers holding invoices keeps its number;
  * - SIREN and SIRET pass their Luhn check, a French VAT number its key
  *   (identifiers.ts);
- * - its payment terms stay within Code de commerce art. L441-10 (60 days,
- *   or 45 days end of month), like the company's (also a database check);
+ * - its payment terms are whole days up to a year, like the company's (also
+ *   a database check); terms beyond the general rule of Code de commerce
+ *   art. L441-10 (60 days, or 45 days end of month) are legal in the cases
+ *   of L441-11 and L441-12, and the form warns (paymentTermsWarnings);
  * - its address is an address of the company (lib/addresses), deleted with
  *   the change that leaves it unused;
  * - a tiers with invoices is never deleted.
