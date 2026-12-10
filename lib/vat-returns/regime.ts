@@ -2,7 +2,10 @@
  * The réel simplifié of VAT ends on 31 December 2026: from 1 January 2027 a
  * company files under the réel normal (CA3) or the franchise en base (loi
  * n° 2025-127 du 14 février 2025, art. 38). The CA12 of 2026 is the last
- * one, and no acompte of July and December is due after it (#142).
+ * one, and no acompte of July and December is due after it (#142). For an
+ * exercice that does not end on 31 December the regime lasts until the end
+ * of the exercice that includes 31 December 2026 (CGI art. 287, NOTA,
+ * LEGIARTI000051190827): simplifiedVatEnd in lib/deadlines/engine.ts.
  */
 export const SIMPLIFIED_VAT_LAST_YEAR = 2026
 

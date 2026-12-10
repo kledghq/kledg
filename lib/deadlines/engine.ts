@@ -20,7 +20,8 @@
  * Legal deadlines of the Code de commerce are kept as written.
  *
  * Not covered (documented, never guessed): companies at the impôt sur le
- * revenu (2031), the CA12E option, the first tax period of a first exercice
+ * revenu (2031), the start and end adaptations of the simplified return
+ * (CIBS art. D162-2), the first tax period of a first exercice
  * longer than the calendar year (CGI art. 209, I), years without any closing,
  * and Alsace-Moselle holidays.
  */
@@ -62,17 +63,52 @@ export interface DeadlineCompany {
    * threshold of the quarterly CA3 from 2027. Unknown years count as under it.
    */
   turnoverCentsByYear?: Record<number, number>
+  /**
+   * Partly exempt (Company.partialVatDeduction): the company makes taxed
+   * and exempt operations, so an exempt company with it files VAT returns.
+   */
+  partialVatDeduction?: boolean
+  /**
+   * VAT collected on sales (4457 except OSS and taxes assimilées) per
+   * calendar year, in cents: an exempt company that collected some made
+   * taxable operations and files returns (load-deadlines.service.ts).
+   */
+  collectedVatCentsByYear?: Record<number, number>
+  /**
+   * VAT due per calendar year (collected and self-assessed less deducted,
+   * settlements left out), in cents: the 15 000 € test of CGI art. 287,
+   * 3 bis (2026 text) for the réel simplifié.
+   */
+  vatDueCentsByYear?: Record<number, number>
+  /**
+   * First day of each calendar year with an intra-Community acquisition of
+   * goods or an import self-assessed on 4452 (not 44528): the monthly CA3 of
+   * CGI art. 287, 3 ter (2026 text) for the réel simplifié.
+   */
+  goodsAcquisitionFirstDayByYear?: Record<number, string>
+  /**
+   * The company's exercices, extrapolated by twelve months outside them:
+   * the réel simplifié follows the exercice (CGI art. 287, 3, 2026 text:
+   * "au titre de chaque exercice") and ends in 2027 with the exercice that
+   * includes 31 December 2026 (art. 287, NOTA). Absent: computeDeadlines
+   * fills it from the fiscal years; none known: calendar years.
+   */
+  exercices?: Array<{ startDate: string; endDate: string }>
 }
 
 /**
- * Quarterly CA3 from 2027, after the abolition of the réel simplifié (loi
- * n° 2025-127, art. 38; impots.gouv.fr, "Le régime simplifié d'imposition à
- * la TVA est supprimé à compter du 1er janvier 2027"): the returns are
- * quarterly when the chiffre d'affaires did not exceed 1 000 000 € in the
- * previous calendar year and does not exceed 1 100 000 € in the current
- * year; above, the company files monthly ("relèveront d'office du régime
- * réel normal mensuel"), and may opt for monthly returns.
+ * CA3 frequency from 1 January 2027, for every redevable whatever its former
+ * regime (CGI art. 287, 2, 3 and 3 bis, version in force from 2027-01-01,
+ * LEGIARTI000051190827, loi n° 2025-127, art. 38): the return is quarterly
+ * when the chiffre d'affaires majoré des acquisitions taxables did not
+ * exceed 1 000 000 € in the previous calendar year and does not exceed
+ * 1 100 000 € in the current year; above, monthly (from the month the
+ * current-year threshold is crossed). A company under the thresholds may
+ * opt for monthly returns (3 bis, four quarters at least). The 4 000 €
+ * condition of the 2026 text (287, 2, third alinéa) is gone. Applies to the
+ * operations whose VAT is exigible from 2027-01-01 (NOTA).
  */
+export const NEW_CA3_RULE_FROM = '2027-01-01'
 const QUARTERLY_CA3_PREVIOUS_YEAR_CENTS = 100_000_000
 const QUARTERLY_CA3_CURRENT_YEAR_CENTS = 110_000_000
 
@@ -210,12 +246,27 @@ export function firstExerciceOfCompany(foundationDate: string | null, fy: Pick<D
 
 export type VatRegime = 'normal' | 'simplified' | 'none'
 
-function normalizeVat(regime: string | null, exempt: boolean): VatRegime | null {
-  if (exempt) return 'none'
+/**
+ * - franchise en base: no return (CGI art. 287, 6, c; BOI-TVA-DECLA-40-10-10);
+ * - exempt (isVatExempt) without taxable operations: no return; with
+ *   taxable operations (partly exempt, or VAT collected in the year or the
+ *   year before) the regime decides like for any company: exemptions are
+ *   per operation (CGI art. 261), the taxable ones are declared.
+ */
+function normalizeVat(regime: string | null, exempt: boolean, taxable: boolean): VatRegime | null {
+  if (regime === 'franchise') return 'none'
+  if (exempt && !taxable) return 'none'
   if (regime === 'normal' || regime === 'real' || regime === 'mini_real') return 'normal'
   if (regime === 'simplified') return 'simplified'
-  if (regime === 'franchise') return 'none'
   return null
+}
+
+/** The company makes taxable operations in the year of `day` (partly exempt, or VAT collected that year or the year before). */
+function hasTaxableOperations(company: DeadlineCompany, day: string): boolean {
+  if (company.partialVatDeduction) return true
+  const collected = company.collectedVatCentsByYear ?? {}
+  const year = yearOf(day)
+  return (collected[year] ?? 0) > 0 || (collected[year - 1] ?? 0) > 0
 }
 
 function historyAt(company: DeadlineCompany, regimeType: 'vat' | 'corporateTax', day: string): RegimePeriod | undefined {
@@ -227,43 +278,111 @@ function historyAt(company: DeadlineCompany, regimeType: 'vat' | 'corporateTax',
 /** The VAT regime on a day: the history row covering it, else the company fields; null when unknown. */
 function vatRegimeAt(company: DeadlineCompany, day: string): VatRegime | null {
   const period = historyAt(company, 'vat', day)
-  if (period) return normalizeVat(period.regime, Boolean(period.isVatExempt))
-  return normalizeVat(company.vatRegime, company.isVatExempt)
+  const taxable = hasTaxableOperations(company, day)
+  if (period) return normalizeVat(period.regime, Boolean(period.isVatExempt), taxable)
+  return normalizeVat(company.vatRegime, company.isVatExempt, taxable)
+}
+
+/**
+ * The last day of the exercice containing `day`: the first known closing on
+ * or after it, the known closings extrapolated by twelve months on either
+ * side, 31 December when no closing is known.
+ */
+export function exerciceEndOf(company: Pick<DeadlineCompany, 'exercices'>, day: string): string {
+  const years = [...(company.exercices ?? [])].sort((x, y) => x.startDate.localeCompare(y.startDate))
+  if (years.length === 0) return `${yearOf(day)}-12-31`
+  const containing = years.find((fy) => fy.startDate <= day && fy.endDate >= day)
+  if (containing) return containing.endDate
+  const first = years[0]
+  if (day < first.startDate) {
+    let end = addIsoDays(first.startDate, -1)
+    while (addMonthsEom(end, -12) >= day) end = addMonthsEom(end, -12)
+    return end
+  }
+  // After the last exercice, or in a gap: the next known closing, else twelve months at a time
+  const next = years.find((fy) => fy.endDate >= day)
+  if (next) return next.endDate
+  let end = years[years.length - 1].endDate
+  while (end < day) end = addMonthsEom(end, 12)
+  return end
+}
+
+/**
+ * The last day of the réel simplifié: 31 December 2026, or for an exercice
+ * that does not coincide with the calendar year the end of the exercice
+ * that includes 31 December 2026 (CGI art. 287, NOTA, version from
+ * 2027-01-01: "il s'applique aux opérations réalisées après l'achèvement de
+ * l'exercice comptable qui comprend le 31 décembre 2026", loi n° 2025-127,
+ * art. 38, VI).
+ */
+export function simplifiedVatEnd(company: Pick<DeadlineCompany, 'exercices'>): string {
+  return exerciceEndOf(company, `${SIMPLIFIED_VAT_LAST_YEAR}-12-31`)
+}
+
+/** VAT due of the year before above this, under the simplified thresholds: monthly CA3 (CGI art. 287, 3 bis, 2026 text). */
+export const SIMPLIFIED_MONTHLY_VAT_CENTS = 1_500_000
+
+/** Why a company placed at the réel simplifié files monthly CA3 in 2026 or before (2026 text of CGI art. 287). */
+export type SimplifiedMonthlyReason = { reason: 'vat-over-15000'; year: number } | { reason: 'acquisitions'; since: string }
+
+/**
+ * The cases of the 2026 text where a réel simplifié company files monthly
+ * CA3 instead of the CA12: VAT of the year before above 15 000 € (287,
+ * 3 bis; BOI-TVA-DECLA-20-20-30-10 § 250), intra-Community acquisitions,
+ * imports or exits from a suspensive regime (287, 3 ter, quarterly when the
+ * annual VAT is under 4 000 €; § 425). Read from the books, shown as a
+ * warning: the regime itself is the company's (regime history).
+ */
+function simplifiedMonthlyReasons(company: DeadlineCompany, year: number): SimplifiedMonthlyReason[] {
+  if (year > SIMPLIFIED_VAT_LAST_YEAR) return []
+  const out: SimplifiedMonthlyReason[] = []
+  if ((company.vatDueCentsByYear?.[year - 1] ?? 0) > SIMPLIFIED_MONTHLY_VAT_CENTS) out.push({ reason: 'vat-over-15000', year: year - 1 })
+  const since = company.goodsAcquisitionFirstDayByYear?.[year]
+  if (since) out.push({ reason: 'acquisitions', since })
+  return out
 }
 
 /**
  * The VAT return a month belongs to, the one rule shared by the calendar and
  * the VAT return worksheet (lib/vat-returns):
- * - réel normal: CA3, monthly, quarterly when the company says so (annual
- *   VAT under 4 000 €, CGI art. 287, 2);
- * - réel simplifié until 2026: the annual CA12 of the calendar year;
- * - réel simplifié from 2027: the regime is abolished, CA3 quarterly by
- *   default, monthly on request;
- * - franchise or exemption: no return ('none'); unknown regime: null.
+ * - réel normal until 2026: CA3, monthly, quarterly when the company says
+ *   so (annual VAT under 4 000 €, CGI art. 287, 2, 2026 text);
+ * - every CA3 filer from 2027 (CGI art. 287, 2 to 3 bis, 2027 text):
+ *   quarterly unless the turnover exceeds the thresholds or the company
+ *   opted for monthly returns;
+ * - réel simplifié until the end of the regime (simplifiedVatEnd): the
+ *   annual return of the exercice (CA12, the calendar year for a closing on
+ *   31 December), then CA3 as above;
+ * - franchise, or exemption without taxable operations: no return ('none');
+ *   unknown regime: null.
  */
 export type VatFiling =
-  | { form: 'CA3'; quarterly: boolean; afterSimplified: boolean; overThreshold?: 'previous' | 'current' }
-  | { form: 'CA12' }
+  | { form: 'CA3'; quarterly: boolean; afterSimplified: boolean; overThreshold?: 'previous' | 'current'; rule2027: boolean }
+  | { form: 'CA12'; exerciceEnd: string; last: boolean; monthly: SimplifiedMonthlyReason[] }
   | { form: 'none' }
 
 export function vatFilingAt(company: DeadlineCompany, settings: Pick<DeadlineSettings, 'vatCa3Frequency'>, monthStart: string): VatFiling | null {
   const regime = vatRegimeAt(company, monthStart)
   if (regime === null) return null
   if (regime === 'none') return { form: 'none' }
-  const afterSimplified = regime === 'simplified' && yearOf(monthStart) > SIMPLIFIED_VAT_LAST_YEAR
-  if (regime === 'normal' || afterSimplified) {
-    if (afterSimplified) {
-      // Monthly when the previous year's turnover exceeded the threshold;
-      // the current year's is a warning (the switch applies from the month
-      // it is crossed, the books tell it only afterwards).
-      const over = exceedsQuarterlyCa3Threshold(company, yearOf(monthStart))
-      if (over.previous) return { form: 'CA3', quarterly: false, afterSimplified, overThreshold: 'previous' }
-      const quarterly = settings.vatCa3Frequency !== 'monthly'
-      return { form: 'CA3', quarterly, afterSimplified, ...(quarterly && over.current ? { overThreshold: 'current' as const } : {}) }
+  if (regime === 'simplified') {
+    const end = simplifiedVatEnd(company)
+    if (monthStart <= end) {
+      const exerciceEnd = exerciceEndOf(company, monthStart)
+      return { form: 'CA12', exerciceEnd, last: exerciceEnd >= end, monthly: simplifiedMonthlyReasons(company, yearOf(monthStart)) }
     }
-    return { form: 'CA3', quarterly: settings.vatCa3Frequency === 'quarterly', afterSimplified }
   }
-  return { form: 'CA12' }
+  const afterSimplified = regime === 'simplified'
+  if (afterSimplified || monthStart >= NEW_CA3_RULE_FROM) {
+    // Monthly when the previous year's turnover exceeded the threshold; the
+    // current year's is a warning (the switch applies from the month it is
+    // crossed, the books tell it only afterwards).
+    const over = exceedsQuarterlyCa3Threshold(company, yearOf(monthStart))
+    if (over.previous) return { form: 'CA3', quarterly: false, afterSimplified, overThreshold: 'previous', rule2027: true }
+    const quarterly = settings.vatCa3Frequency !== 'monthly'
+    return { form: 'CA3', quarterly, afterSimplified, rule2027: true, ...(quarterly && over.current ? { overThreshold: 'current' as const } : {}) }
+  }
+  return { form: 'CA3', quarterly: settings.vatCa3Frequency === 'quarterly', afterSimplified, rule2027: false }
 }
 
 export type CorporateTaxRegime = 'normal' | 'simplified'
@@ -294,7 +413,7 @@ export function newlySubjectToCorporateTax(company: DeadlineCompany, startDate: 
 
 /** Whether the calendar lacks the VAT regime: no company field and no history row. */
 export function missingVatRegime(company: DeadlineCompany): boolean {
-  return normalizeVat(company.vatRegime, company.isVatExempt) === null && !company.regimeHistory.some((r) => r.regimeType === 'vat')
+  return normalizeVat(company.vatRegime, company.isVatExempt, false) === null && !company.regimeHistory.some((r) => r.regimeType === 'vat')
 }
 
 // ------------------------------------------------------------ building
@@ -374,6 +493,16 @@ const exerciceLabel = (fy: FiscalYearSpan) => `l'exercice clos le ${formatIsoDat
 
 // ------------------------------------------------------------ VAT
 
+/** The warning of a réel simplifié company that should file monthly CA3 (2026 text of CGI art. 287, 3 bis and 3 ter). */
+function simplifiedMonthlyNote(reasons: SimplifiedMonthlyReason[]): string | undefined {
+  const parts = reasons.map((r) =>
+    r.reason === 'vat-over-15000'
+      ? `La TVA due en ${r.year} dépasse 15 000 € d'après les comptes : au-delà, la TVA de l'année suivante se déclare sur CA3 mensuelle et non sur CA12 (CGI, art. 287, 3 bis).`
+      : `Acquisition intracommunautaire de biens ou importation enregistrée le ${formatIsoDateFr(r.since)} : la TVA se déclare alors sur CA3 mensuelle, trimestrielle si la TVA annuelle est inférieure à 4 000 € (CGI, art. 287, 3 ter).`,
+  )
+  return parts.length > 0 ? `${parts.join(' ')} Vérifiez le régime de TVA de la société.` : undefined
+}
+
 function vatDeadlines(input: DeadlineInput): Candidate[] {
   const { company, settings } = input
   const out: Candidate[] = []
@@ -392,9 +521,9 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
       const [ny, nm] = shiftMonth(y, m, 1)
       const due = isoOf(ny, nm, day)
       if (filing.form === 'CA3') {
-        const { quarterly, afterSimplified, overThreshold } = filing
+        const { quarterly, afterSimplified, overThreshold, rule2027 } = filing
         const transition = afterSimplified
-          ? 'Le régime simplifié de TVA est supprimé au 1er janvier 2027 : déclaration CA3 trimestrielle par défaut, mensuelle sur demande.'
+          ? 'Le régime simplifié de TVA est supprimé au 1er janvier 2027 (à la fin de l’exercice qui comprend le 31 décembre 2026 pour un exercice décalé) : déclaration CA3 trimestrielle par défaut, mensuelle sur option.'
           : undefined
         const threshold =
           overThreshold === 'previous'
@@ -413,33 +542,61 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
             postpone: true,
             label: `Déclaration et paiement de la TVA du ${QUARTERS[m / 3 - 1]} trimestre ${y}`,
             estimated,
-            condition: afterSimplified ? undefined : 'Option trimestrielle : TVA annuelle inférieure à 4 000 €.',
+            // 2026 text: an admission under 4 000 € of annual VAT; from 2027 the quarterly return is the rule (CGI art. 287, 3).
+            condition: rule2027 ? undefined : 'Option trimestrielle : TVA annuelle inférieure à 4 000 €.',
             note,
           })
         }
         continue
       }
-      // Réel simplifié, until 2026: acomptes in July and December, CA12 after the year.
+      const calendarExercice = filing.exerciceEnd.endsWith('-12-31')
+      const monthlyNote = simplifiedMonthlyNote(filing.monthly)
+      // Réel simplifié: acomptes in July and December while the regime lasts (none after it, CGI art. 287, 3, 2026 text).
       if ((m === 7 || m === 12) && settings.vatSimplifiedAcomptes) {
         out.push({
           key: `${y}-${pad(m)}`,
           ruleId: 'tva-acompte',
           legalDate: isoOf(y, m, day),
           postpone: true,
-          label: `Acompte de TVA de ${MONTHS[m - 1]} ${y} (${m === 7 ? '55' : '40'} % de la TVA de ${y - 1})`,
+          label: calendarExercice
+            ? `Acompte de TVA de ${MONTHS[m - 1]} ${y} (${m === 7 ? '55' : '40'} % de la TVA de ${y - 1})`
+            : `Acompte de TVA de ${MONTHS[m - 1]} ${y}`,
           estimated,
-          condition: "Pas d'acompte si la TVA de l'année précédente est inférieure à 1 000 €.",
-          note: estimatedNote,
+          condition: "Pas d'acompte si la TVA de l'exercice précédent est inférieure à 1 000 €.",
+          note:
+            [
+              estimatedNote,
+              calendarExercice
+                ? undefined
+                : "Exercice qui ne finit pas le 31 décembre : les acomptes de juillet et de décembre sont fixés par la dernière déclaration annuelle déposée (CGI, annexe II, art. 242 septies A).",
+            ]
+              .filter(Boolean)
+              .join(' ') || undefined,
         })
       }
-      if (m === 12) {
-        out.push({
-          key: `${y}`,
-          ruleId: 'tva-ca12',
-          legalDate: secondBusinessDayAfterMayFirst(y + 1),
-          label: `Déclaration annuelle de TVA ${y}`,
-          note: y === SIMPLIFIED_VAT_LAST_YEAR ? 'Dernière CA12 : le régime simplifié de TVA est supprimé au 1er janvier 2027.' : undefined,
-        })
+      if (m === monthOf(filing.exerciceEnd) && y === yearOf(filing.exerciceEnd)) {
+        const lastNote = filing.last
+          ? calendarExercice
+            ? 'Dernière CA12 : le régime simplifié de TVA est supprimé au 1er janvier 2027.'
+            : `Dernière déclaration annuelle : pour un exercice qui ne finit pas le 31 décembre, le régime simplifié de TVA s'applique jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026, puis la TVA se déclare sur CA3 (CGI, art. 287, NOTA ; loi n° 2025-127, art. 38, VI).`
+          : undefined
+        const notCovered = calendarExercice
+          ? undefined
+          : "Kledg ne prépare pas la déclaration annuelle d'un exercice qui ne finit pas le 31 décembre : remplissez-la à partir des comptes de l'exercice."
+        const note = [lastNote, monthlyNote, notCovered].filter(Boolean).join(' ') || undefined
+        if (calendarExercice) {
+          out.push({ key: `${y}`, ruleId: 'tva-ca12', legalDate: secondBusinessDayAfterMayFirst(y + 1), label: `Déclaration annuelle de TVA ${y}`, note })
+        } else {
+          // CIBS art. A161-28: "Trois mois après la clôture" for an exercice that does not end on 31 December.
+          out.push({
+            key: `exercice-${filing.exerciceEnd}`,
+            ruleId: 'tva-ca12',
+            legalDate: addMonthsEom(filing.exerciceEnd, 3),
+            postpone: true,
+            label: `Déclaration annuelle de TVA de l'exercice clos le ${formatIsoDateFr(filing.exerciceEnd)}`,
+            note,
+          })
+        }
       }
     }
   }
@@ -787,7 +944,11 @@ function payrollTaxDeadlines(input: DeadlineInput): Candidate[] {
 const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7 } as const
 
 /** The deadlines dated from `from` to `to` (both included), in date order. */
-export function computeDeadlines(input: DeadlineInput): Deadline[] {
+export function computeDeadlines(given: DeadlineInput): Deadline[] {
+  // The réel simplifié follows the exercices (vatFilingAt): the fiscal years when the company carries none.
+  const input: DeadlineInput = given.company.exercices
+    ? given
+    : { ...given, company: { ...given.company, exercices: given.fiscalYears.map((fy) => ({ startDate: fy.startDate, endDate: fy.endDate })) } }
   const spans = fiscalYearSpans(input)
   const candidates = [
     ...vatDeadlines(input),

@@ -1,0 +1,215 @@
+/**
+ * Ceilings of the franchise en base de TVA and the check of a franchise
+ * company's turnover against them. Pure (plain values, cents, calendar
+ * days): the loader (franchise-check.service.ts) feeds it from the books.
+ *
+ * Dated parameters, verified on 2026-12-10 in the LEGI database:
+ * - until 2026-12-31, CGI art. 293 B, I and I bis (LEGIARTI000052488142,
+ *   version in force from 2025-03-01): 85 000 € (previous calendar year) and
+ *   93 500 € (current year) for all operations, 37 500 € and 41 250 € for
+ *   services other than sales to consume on the spot and lodging; avocats,
+ *   auteurs and artistes-interprètes: 50 000 € and 55 000 € for their
+ *   professional operations, 35 000 € and 38 500 € for the others. Prorata
+ *   of the first year: art. 293 D, III (LEGIARTI000052488147). End of the
+ *   franchise: on 1 January after a previous-year excess (the condition of
+ *   293 B, I is no longer met), on the day of the excess for the current
+ *   year (293 B, II);
+ * - from 2027-01-01, the same amounts in CIBS art. L233-9
+ *   (LEGIARTI000054524566) and L233-10 (LEGIARTI000054524564, "opérations
+ *   métiers" of L233-11), the prorata in L233-13 (LEGIARTI000054524556), the
+ *   end in L233-3, last alinéa (LEGIARTI000054524584).
+ *
+ * The base Kledg reads (class 70, by entry date) approximates the turnover
+ * of 293 D, I (CIBS L233-14 and L233-15): operations located in France,
+ * without the disposals of investment goods (775, not class 70). Services
+ * are 704, 705 and 706; sales to consume on the spot and lodging cannot be
+ * told apart and count as services (the cautious side). For an avocat,
+ * auteur or artiste-interprète, the whole turnover is compared with the
+ * professional ceiling: Kledg cannot tell the other operations apart. A
+ * warning, never a regime switch: the regime is the company's.
+ */
+
+import { formatCentsFr } from '@/lib/utils/money'
+import { formatIsoDateFr } from '@/lib/utils/date'
+
+export type FranchiseActivity = 'general' | 'lawyer_author_performer'
+
+export interface CeilingPair {
+  /** Previous calendar year, cents. */
+  previousCents: number
+  /** Current year, cents. */
+  currentCents: number
+}
+
+export interface FranchiseCeilings {
+  /** First day the values apply (yyyy-mm-dd). */
+  from: string
+  /** All operations (general activity) or professional operations (avocats, auteurs, artistes-interprètes). */
+  total: CeilingPair
+  /** Services (general activity) or other operations (avocats, auteurs, artistes-interprètes). */
+  services: CeilingPair
+  source: { label: string; url: string }
+}
+
+const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
+
+/** The ceilings by activity, most recent first. */
+export const FRANCHISE_CEILINGS: Record<FranchiseActivity, FranchiseCeilings[]> = {
+  general: [
+    {
+      from: '2027-01-01',
+      total: { previousCents: 8_500_000, currentCents: 9_350_000 },
+      services: { previousCents: 3_750_000, currentCents: 4_125_000 },
+      source: { label: 'CIBS, art. L233-9', url: `${LEGIFRANCE}LEGIARTI000054524566` },
+    },
+    {
+      from: '2025-03-01',
+      total: { previousCents: 8_500_000, currentCents: 9_350_000 },
+      services: { previousCents: 3_750_000, currentCents: 4_125_000 },
+      source: { label: 'CGI, art. 293 B, I', url: `${LEGIFRANCE}LEGIARTI000052488142` },
+    },
+  ],
+  lawyer_author_performer: [
+    {
+      from: '2027-01-01',
+      total: { previousCents: 5_000_000, currentCents: 5_500_000 },
+      services: { previousCents: 3_500_000, currentCents: 3_850_000 },
+      source: { label: 'CIBS, art. L233-10 et L233-11', url: `${LEGIFRANCE}LEGIARTI000054524564` },
+    },
+    {
+      from: '2025-03-01',
+      total: { previousCents: 5_000_000, currentCents: 5_500_000 },
+      services: { previousCents: 3_500_000, currentCents: 3_850_000 },
+      source: { label: 'CGI, art. 293 B, I bis', url: `${LEGIFRANCE}LEGIARTI000052488142` },
+    },
+  ],
+}
+
+/** The ceilings in force on `day`; null before the first dated value Kledg holds. */
+export function franchiseCeilingsOn(activity: FranchiseActivity, day: string): FranchiseCeilings | null {
+  return FRANCHISE_CEILINGS[activity].find((c) => c.from <= day) ?? null
+}
+
+const daysInYear = (year: number) => (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 366 : 365)
+
+function dayIndex(day: string): number {
+  const [y, m, d] = day.split('-').map(Number)
+  return Date.UTC(y, m - 1, d) / 86_400_000
+}
+
+/**
+ * A ceiling of the year the activity started, in proportion of the part of
+ * the year left from the start (CGI art. 293 D, III; CIBS art. L233-13),
+ * rounded down to the cent.
+ */
+export function proratedCeiling(ceilingCents: number, year: number, activityStart: string | null): number {
+  if (!activityStart || Number(activityStart.slice(0, 4)) !== year) return ceilingCents
+  const remaining = dayIndex(`${year}-12-31`) - dayIndex(activityStart) + 1
+  return Math.floor((ceilingCents * remaining) / daysInYear(year))
+}
+
+export interface TurnoverDay {
+  day: string
+  /** Turnover of the day, cents (class 70, net of credit notes). */
+  totalCents: number
+  /** Of which services (704, 705, 706). */
+  servicesCents: number
+}
+
+export interface FranchiseCheckInput {
+  /** The day of the check (today); its calendar year is the current year. */
+  asOf: string
+  activity: FranchiseActivity
+  /** Start of the activity (the company's foundation day), for the prorata of the first year. */
+  activityStart: string | null
+  previousYear: { totalCents: number; servicesCents: number }
+  /** Turnover by day of the current year up to `asOf`, in any order. */
+  currentYear: TurnoverDay[]
+}
+
+export interface CeilingStatus {
+  kind: 'total' | 'services'
+  ceilingCents: number
+  turnoverCents: number
+  exceeded: boolean
+}
+
+export interface FranchiseCheck {
+  year: number
+  activity: FranchiseActivity
+  /** 'ok': no ceiling exceeded; 'previous': exceeded last year, the franchise ended on 1 January; 'current': exceeded this year, it ends on the day of the excess. */
+  status: 'ok' | 'previous' | 'current'
+  /** The first day VAT is due (yyyy-mm-dd), null when no ceiling is exceeded. */
+  endsOn: string | null
+  previous: CeilingStatus[]
+  current: CeilingStatus[]
+  sources: Array<{ label: string; url: string }>
+  /** The French message to show, null when nothing is exceeded. */
+  message: string | null
+}
+
+export function checkFranchiseCeilings(input: FranchiseCheckInput): FranchiseCheck | null {
+  const year = Number(input.asOf.slice(0, 4))
+  const ceilingsNow = franchiseCeilingsOn(input.activity, input.asOf)
+  // The previous-year ceiling is the one in force on 1 January of the current year (it decides the franchise of that year)
+  const ceilingsPrevious = franchiseCeilingsOn(input.activity, `${year}-01-01`) ?? ceilingsNow
+  if (!ceilingsNow || !ceilingsPrevious) return null
+
+  const previous: CeilingStatus[] = (['total', 'services'] as const).map((kind) => {
+    const ceilingCents = proratedCeiling(ceilingsPrevious[kind].previousCents, year - 1, input.activityStart)
+    const turnoverCents = kind === 'total' ? input.previousYear.totalCents : input.previousYear.servicesCents
+    return { kind, ceilingCents, turnoverCents, exceeded: turnoverCents > ceilingCents }
+  })
+
+  // Current year: the first day the running total passes a ceiling ("à compter de la date du dépassement")
+  const days = [...input.currentYear].filter((d) => d.day.startsWith(`${year}-`) && d.day <= input.asOf).sort((a, b) => a.day.localeCompare(b.day))
+  const ceilingTotal = proratedCeiling(ceilingsNow.total.currentCents, year, input.activityStart)
+  const ceilingServices = proratedCeiling(ceilingsNow.services.currentCents, year, input.activityStart)
+  let total = 0
+  let services = 0
+  let crossedOn: string | null = null
+  for (const d of days) {
+    total += d.totalCents
+    services += d.servicesCents
+    if (crossedOn === null && (total > ceilingTotal || services > ceilingServices)) crossedOn = d.day
+  }
+  const current: CeilingStatus[] = [
+    { kind: 'total', ceilingCents: ceilingTotal, turnoverCents: total, exceeded: total > ceilingTotal },
+    { kind: 'services', ceilingCents: ceilingServices, turnoverCents: services, exceeded: services > ceilingServices },
+  ]
+  // Exceeded once, the franchise has ended even if credit notes bring the total back under the ceiling
+  const currentExceeded = crossedOn !== null
+
+  const lawyer = input.activity === 'lawyer_author_performer'
+  const label = (kind: 'total' | 'services') => (kind === 'total' ? (lawyer ? 'opérations de la profession' : 'chiffre d’affaires total') : lawyer ? 'autres opérations' : 'prestations de services')
+  const sources = [...new Set([ceilingsPrevious.source, ceilingsNow.source])]
+  const legalEnd = year >= 2027 ? 'CIBS, art. L233-3' : 'CGI, art. 293 B'
+
+  if (previous.some((c) => c.exceeded)) {
+    const over = previous.find((c) => c.exceeded) as CeilingStatus
+    return {
+      year,
+      activity: input.activity,
+      status: 'previous',
+      endsOn: `${year}-01-01`,
+      previous,
+      current,
+      sources,
+      message: `Plafond de la franchise en base dépassé en ${year - 1} (${label(over.kind)} : ${formatCentsFr(over.turnoverCents)} pour un plafond de ${formatCentsFr(over.ceilingCents)}) : la franchise ne s’applique plus depuis le 01/01/${year}, la TVA est due sur les opérations depuis cette date (${legalEnd}). Changez le régime de TVA de la société à cette date.`,
+    }
+  }
+  if (currentExceeded) {
+    const over = current.find((c) => c.exceeded) ?? current[0]
+    return {
+      year,
+      activity: input.activity,
+      status: 'current',
+      endsOn: crossedOn,
+      previous,
+      current,
+      sources,
+      message: `Plafond de la franchise en base dépassé le ${formatIsoDateFr(crossedOn as string)} (${label(over.kind)} ${year} : ${formatCentsFr(over.turnoverCents)} pour un plafond de ${formatCentsFr(over.ceilingCents)}) : la TVA est due sur les opérations à compter de cette date (${legalEnd}). Changez le régime de TVA de la société à cette date.`,
+    }
+  }
+  return { year, activity: input.activity, status: 'ok', endsOn: null, previous, current, sources, message: null }
+}

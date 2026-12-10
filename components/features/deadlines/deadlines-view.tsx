@@ -407,6 +407,21 @@ export function DeadlinesPage({ companyId }: { companyId: string }) {
         </p>
       ) : null}
 
+      {data?.franchiseAlert ? (
+        <Alert variant="destructive">
+          <Info aria-hidden />
+          <AlertTitle>Plafond de la franchise en base dépassé</AlertTitle>
+          <AlertDescription>
+            <p>
+              {data.franchiseAlert}{' '}
+              <Link href={`/${companyId}/informations#regimes-fiscaux`} className="text-link underline-offset-4 hover:underline">
+                Changer le régime de TVA
+              </Link>
+            </p>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       {data?.missingRegimes ? (
         <p className="text-muted-foreground text-sm">
           Les régimes de TVA ou d&apos;impôt sur les sociétés ne sont pas renseignés&nbsp;: seules les échéances qui n&apos;en dépendent pas sont listées.{' '}

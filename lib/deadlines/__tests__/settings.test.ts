@@ -26,6 +26,7 @@ describe('deadline settings', () => {
       accountsFiledOnline: false,
       periodAutoLock: 'off',
       periodAutoLockDelayDays: 20,
+      vatFranchiseActivity: 'general',
     })
   })
 

@@ -6,15 +6,21 @@
  *
  * Which return a month belongs to is decided once, by vatFilingAt of the
  * deadline engine (company regime, regime history, CA3 frequency setting):
- * - réel normal: CA3 of the month, or of the quarter on the quarterly option
- *   (annual VAT under 4 000 €, CGI art. 287, 2);
- * - réel simplifié until 2026: CA12 of the calendar year (CGI art. 287, 3;
- *   BOI-TVA-DECLA-20-20-30-10); the CA12E option for an exercice that does
- *   not end on 31 December is not covered (the calendar does not cover it
- *   either);
- * - réel simplifié from 2027: the regime is abolished (loi n° 2025-127,
- *   art. 38), CA3 quarterly by default;
- * - franchise en base (CGI art. 293 B) or exemption: no return.
+ * - réel normal until 2026: CA3 of the month, or of the quarter on the
+ *   quarterly option (annual VAT under 4 000 €, CGI art. 287, 2, 2026
+ *   text);
+ * - every CA3 filer from 2027: CA3 of the quarter by default, of the month
+ *   above the 1 000 000 € threshold or on the monthly option (CGI art. 287,
+ *   2, 3 and 3 bis, LEGIARTI000051190827);
+ * - réel simplifié: CA12 of the calendar year for an exercice closed on
+ *   31 December (CGI art. 287, 3; BOI-TVA-DECLA-20-20-30-10), until 2026;
+ *   the annual return of an exercice that does not end on 31 December
+ *   (due three months after the closing, CIBS art. A161-28; kept until the
+ *   end of the exercice that includes 31 December 2026, art. 287, NOTA) is
+ *   'not-covered': the calendar dates it, the worksheet does not prepare it;
+ * - réel simplifié after its end: CA3 as above (loi n° 2025-127, art. 38);
+ * - franchise en base (CGI art. 293 B), or exemption without taxable
+ *   operations: no return.
  */
 
 import { vatFilingAt, type DeadlineCompany } from '@/lib/deadlines/engine'
@@ -67,7 +73,7 @@ export function periodOfKey(key: string): VatPeriod | null {
   return { id: key, form: 'CA12', frequency: 'annual', start: `${year}-01-01`, end: `${year}-12-31`, label: `année ${year}` }
 }
 
-export type FilingAtMonth = 'none' | 'unknown' | VatPeriod
+export type FilingAtMonth = 'none' | 'unknown' | 'not-covered' | VatPeriod
 
 /** The return the month starting on `monthStart` (yyyy-mm-01) belongs to. */
 export function periodOfMonth(company: DeadlineCompany, settings: Pick<DeadlineSettings, 'vatCa3Frequency'>, monthStart: string): FilingAtMonth {
@@ -76,7 +82,7 @@ export function periodOfMonth(company: DeadlineCompany, settings: Pick<DeadlineS
   if (filing.form === 'none') return 'none'
   const year = Number(monthStart.slice(0, 4))
   const month = Number(monthStart.slice(5, 7))
-  if (filing.form === 'CA12') return periodOfKey(String(year)) as VatPeriod
+  if (filing.form === 'CA12') return filing.exerciceEnd.endsWith('-12-31') ? (periodOfKey(String(year)) as VatPeriod) : 'not-covered'
   const key = filing.quarterly ? `${year}-T${Math.ceil(month / 3)}` : `${year}-${pad(month)}`
   return periodOfKey(key) as VatPeriod
 }

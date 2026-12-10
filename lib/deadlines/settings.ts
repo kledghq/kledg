@@ -40,7 +40,13 @@ export function defaultVatFilingDay(legalType: string | null | undefined): numbe
   return 19
 }
 
-/** CA3 frequency: "auto" is monthly at the réel normal, quarterly for a former réel simplifié from 2027. */
+/**
+ * CA3 frequency. Until 2026 (CGI art. 287, 2, 2026 text): "auto" is monthly
+ * at the réel normal, "quarterly" the admission under 4 000 € of annual
+ * VAT. From 2027 (art. 287, 3 and 3 bis, LEGIARTI000051190827): "auto" and
+ * "quarterly" follow the law (quarterly under the 1 000 000 € threshold,
+ * monthly above it), "monthly" is the option of 3 bis.
+ */
 const VAT_CA3_FREQUENCIES = ['auto', 'monthly', 'quarterly'] as const
 export type VatCa3Frequency = (typeof VAT_CA3_FREQUENCIES)[number]
 
@@ -54,6 +60,14 @@ export type VatCa3Frequency = (typeof VAT_CA3_FREQUENCIES)[number]
  *   end (1 to 27, so always before the end of the following month).
  * A period still holding drafts is not closed; the reason is reported.
  */
+/**
+ * Activity for the ceilings of the franchise en base (lib/vat-returns/franchise.ts):
+ * avocats, auteurs and artistes-interprètes have their own (CGI art. 293 B,
+ * I bis; CIBS art. L233-10 from 2027).
+ */
+export const VAT_FRANCHISE_ACTIVITIES = ['general', 'lawyer_author_performer'] as const
+export type VatFranchiseActivity = (typeof VAT_FRANCHISE_ACTIVITIES)[number]
+
 const PERIOD_AUTO_LOCK_MODES = ['off', 'after_vat_filing', 'monthly'] as const
 export type PeriodAutoLockMode = (typeof PERIOD_AUTO_LOCK_MODES)[number]
 export const PERIOD_AUTO_LOCK_MAX_DELAY = 27
@@ -66,7 +80,7 @@ const DeadlineSettingsSchema = z.object({
     .min(VAT_FILING_DAY_MIN, { error: 'Le jour de déclaration de TVA est compris entre le 15 et le 24' })
     .max(VAT_FILING_DAY_MAX, { error: 'Le jour de déclaration de TVA est compris entre le 15 et le 24' })
     .nullable(),
-  /** Quarterly CA3 when the annual VAT is under 4 000 € (CGI, art. 287, 2), monthly on request. */
+  /** CA3 frequency (VAT_CA3_FREQUENCIES above): until 2026 the quarterly admission under 4 000 €, from 2027 the monthly option. */
   vatCa3Frequency: z.enum(VAT_CA3_FREQUENCIES, { error: 'Fréquence de déclaration de TVA inconnue' }),
   /** Réel simplifié: the July and December acomptes are due (not when last year's VAT was under 1 000 €). */
   vatSimplifiedAcomptes: z.boolean(),
@@ -98,6 +112,8 @@ const DeadlineSettingsSchema = z.object({
   cfeChanges: z.boolean().default(false),
   /** Annual accounts filed online with the greffe: two months instead of one after approval. */
   accountsFiledOnline: z.boolean(),
+  /** Ceilings of the franchise en base: general, or avocat, auteur, artiste-interprète; optional in the body. */
+  vatFranchiseActivity: z.enum(VAT_FRANCHISE_ACTIVITIES, { error: 'Activité inconnue pour les plafonds de la franchise' }).default('general'),
   /** Automatic period closing (PCG art. 1031-4); optional in the body, off by default. */
   periodAutoLock: z.enum(PERIOD_AUTO_LOCK_MODES, { error: 'Mode de clôture automatique des périodes inconnu' }).default('off'),
   /** Monthly mode: days after the end of a month before it is closed. */
@@ -124,6 +140,7 @@ export const DEFAULT_DEADLINE_SETTINGS: DeadlineSettings = {
   cvaeAcomptes: false,
   cfeChanges: false,
   accountsFiledOnline: false,
+  vatFranchiseActivity: 'general',
   periodAutoLock: 'off',
   periodAutoLockDelayDays: 20,
 }

@@ -5,7 +5,7 @@ import Link from 'next/link'
 
 interface VatSettings {
   servicesVatOnDebits: boolean
-  isVatExempt: boolean
+  franchise: boolean
 }
 
 /**
@@ -27,7 +27,7 @@ export function VatSettingsSummary({ companyId }: { companyId: string }) {
     }
   }, [companyId])
 
-  if (!settings || settings.isVatExempt) return null
+  if (!settings || settings.franchise) return null
   return (
     <p className="text-muted-foreground text-sm" data-testid="vat-settings-summary">
       TVA sur les prestations&nbsp;: {settings.servicesVatOnDebits ? 'd’après les débits' : 'exigible à l’encaissement'}.{' '}

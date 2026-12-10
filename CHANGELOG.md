@@ -6,6 +6,10 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ### Ajouté
 
+- TVA, franchise en base : Kledg compare le chiffre d'affaires d'une société en franchise aux plafonds (CGI art. 293 B jusqu'en 2026, CIBS art. L233-9 et L233-10 à partir de 2027, avec les plafonds des avocats, auteurs et artistes-interprètes) et signale, sur la page des déclarations de TVA, la page Échéances et le tableau de bord, la date où la franchise prend fin. Un avertissement : le régime n'est pas changé. Nouveau paramètre des échéances : plafonds de la franchise en base.
+- TVA à partir de 2027 : la CA3 est trimestrielle par défaut quand le chiffre d'affaires ne dépasse pas 1 000 000 € l'année précédente et 1 100 000 € l'année en cours, au réel normal comme pour l'ancien réel simplifié ; la mensuelle reste une option (CGI art. 287, 3 et 3 bis). La condition de 4 000 € de TVA ne s'applique plus qu'aux périodes de 2026 et avant.
+- TVA, réel simplifié avec un exercice qui ne finit pas le 31 décembre : la CA12 est due dans les trois mois de la clôture, et le régime simplifié dure jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. La page des déclarations indique que cette déclaration annuelle n'est pas préparée.
+- TVA en 2026 au réel simplifié : les échéances signalent la CA3 mensuelle d'office quand la TVA due de l'année précédente dépasse 15 000 € ou en cas d'acquisitions intracommunautaires de biens ou d'importations (CGI art. 287, 3 bis et 3 ter).
 - TVA sur les encaissements réglée par un avoir : une facture de services lettrée avec un avoir (déduit avant paiement, ou porté au solde client Stripe) fait passer en 44571 la TVA encore en attente de la facture et, en sens inverse, celle de l'avoir, à la date du lettrage. La TVA de la part réglée par l'avoir est ainsi déclarée, avec la réduction de l'avoir, au lieu de rester en 44574 et d'être signalée par la déclaration de TVA. Aussi pour les achats (44588 vers 44566).
 - Factures Stripe payées par le solde client : quand un avoir a été porté au solde client puis consommé par une facture suivante, Kledg lettre la facture avec ses paiements et cet avoir, dès qu'ils sont validés. Migration de la base : solde client Stripe des factures.
 - Stripe Tax en mode par virement : la taxe calculée par Stripe sur les paiements Checkout et Payment Links d'une ligne de virement est reprise, par taux et par pays (44571, ou 44579 compté dans la déclaration OSS), le reste de la ligne passant par sa règle ; leurs remboursements la reprennent en sens inverse.
@@ -27,6 +31,13 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 - Taxe sur les salaires : les rémunérations sont exonérées quand les recettes de l'année précédente ne dépassent pas les seuils de la franchise en base de TVA (85 000 € dont 37 500 € de services), que la société applique ou non la franchise (CGI, art. 231, 1). Aucun relevé ni déclaration annuelle n'est proposé quand la taxe calculée est nulle (CGI, ann. III, art. 369, 5).
 - DAS2 : l'échéance distingue l'amende de 15 € par bénéficiaire pour un dépôt sur papier (CGI, art. 1738, 2) de l'amende de 50 % des sommes non déclarées (art. 1736, I, 1).
 - Acompte de CFE arrondi à l'euro le plus proche (CGI, art. 1679 quinquies), et non plus au centime.
+
+### Corrigé
+
+- TVA, franchise en base : une société en franchise (régime de TVA « franchise », y compris créée par l'accueil) ne déduit plus de TVA sur ses achats ; la franchise est lue au régime en vigueur à la date de l'opération.
+- TVA des ventes : le refus de la TVA sur une facture de vente dépend du régime à la date de la facture. Une franchise qui prend fin en cours d'année laisse facturer la TVA dès la date du changement ; une société exonérée (formation, santé) peut facturer des opérations taxables, et reçoit alors ses échéances et déclarations de TVA.
+- Mode simple : la recharge électrique n'est plus proposée dans la catégorie Carburant, dont la règle de déduction de 80 % ne vise que les carburants.
+
 
 ## [0.12.0] - 2026-12-09
 

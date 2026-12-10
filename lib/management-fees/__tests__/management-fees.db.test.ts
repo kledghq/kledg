@@ -192,7 +192,8 @@ describe.skipIf(!available)('management fees (PostgreSQL)', () => {
     })
 
     it('refuses VAT on the invoices of a holding under the VAT franchise (CGI art. 293 B)', async () => {
-      await prisma.company.update({ where: { id: holding.companyId }, data: { isVatExempt: true } })
+      // The franchise is the VAT regime (onboarding leaves isVatExempt false)
+      await prisma.company.update({ where: { id: holding.companyId }, data: { vatRegime: 'franchise', isVatExempt: false } })
       await expect(asHolding(ACCOUNTANT, (a) => conventions.createConvention(holding.companyId, convention(), a))).rejects.toThrow(/franchise en base/)
       const created = await asHolding(ACCOUNTANT, (a) => conventions.createConvention(holding.companyId, convention({ vatRateBp: 0 }), a))
       expect(created.vatRateBp).toBe(0)

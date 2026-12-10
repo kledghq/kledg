@@ -9,8 +9,9 @@
  * - amounts are computed on the server from the lines, in cents, with the
  *   rounding rule of amounts.ts; a total sent by a client is never trusted;
  * - only French VAT rates are accepted on an invoice entered in Kledg, and
- *   none but 0 % on the sales of a company under the VAT franchise
- *   (CGI art. 293 B);
+ *   none but 0 % on the sales of a company under the VAT franchise on the
+ *   invoice date (CGI art. 293 B; the regime of that day,
+ *   lib/companies/vat-regime-on.ts);
  * - the due date follows the payment terms of the tiers, else the
  *   company's, and a date typed by hand stays within the caps of Code de
  *   commerce art. L441-10;
@@ -39,6 +40,7 @@ import { changedSinceOrder, changedSinceWhere, changesPage, INVALID_CURSOR } fro
 import { writeAuditLog } from '@/lib/audit'
 import { dayToDate } from '@/lib/accounting/entry-date'
 import { getPaymentTerms } from '@/lib/companies/payment-terms.service'
+import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
 import { termsOfTiers } from '@/lib/tiers/manage-tiers.service'
 import { accountCodeError } from '@/lib/tiers/rules'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
@@ -391,7 +393,8 @@ interface PreparedLine {
 function prepareLines(
   direction: InvoiceDirection,
   lines: CreateInvoiceInput['lines'],
-  company: { isVatExempt: boolean },
+  /** The company is under the franchise en base on the invoice date (lib/companies/vat-regime-on.ts). */
+  vat: { franchise: boolean; issueDate: string },
 ): { prepared: PreparedLine[]; totals: InvoiceTotals } {
   const errors: string[] = []
   const kind = direction === 'SALE' ? 'CUSTOMER' : 'SUPPLIER'
@@ -400,8 +403,11 @@ function prepareLines(
     const quantity = parseQuantity(line.quantity)
     if (quantity === null || quantity <= 0) errors.push(`Ligne ${n} : la quantité est un nombre positif, trois décimales au plus.`)
     if (!isFrenchVatRate(line.vatRateBp)) errors.push(`Ligne ${n} : ${formatVatRate(line.vatRateBp)} n’est pas un taux de TVA français.`)
-    if (direction === 'SALE' && company.isVatExempt && line.vatRateBp !== 0) {
-      errors.push(`Ligne ${n} : la société bénéficie de la franchise en base de TVA (CGI art. 293 B) : ses ventes sont sans TVA.`)
+    // The regime of the invoice date decides (CGI art. 293 B, II; CIBS art. L233-3 from 2027: the franchise ends on the
+    // day a ceiling is exceeded). An exempt company (isVatExempt) is not refused: its exemptions are per operation (CGI
+    // art. 261; CIBS art. L213-78 and following), a taxable sale carries VAT.
+    if (direction === 'SALE' && vat.franchise && line.vatRateBp !== 0) {
+      errors.push(`Ligne ${n}\u00a0: le ${formatIsoDateFr(vat.issueDate)}, date de la facture, la société relève de la franchise en base de TVA (CGI art. 293 B)\u00a0: ses ventes sont sans TVA.`)
     }
     if (line.accountCode) {
       const error = accountCodeError(kind, 'line', line.accountCode)
@@ -514,7 +520,7 @@ function partiesOf(direction: InvoiceDirection, company: { siren: string; vatNum
 }
 
 async function loadCompany(db: Db, companyId: string) {
-  const company = await db.company.findUnique({ where: { id: companyId }, select: { siren: true, vatNumber: true, isVatExempt: true } })
+  const company = await db.company.findUnique({ where: { id: companyId }, select: { siren: true, vatNumber: true, vatRegime: true } })
   if (!company) throw new NotFoundError('Société introuvable')
   return company
 }
@@ -568,7 +574,8 @@ export async function createInvoice(
   const run = async (tx: Prisma.TransactionClient) => {
     const company = await loadCompany(tx, companyId)
     const tiers = await loadTiersForInvoice(tx, companyId, input.tiersId, input.direction)
-    const { prepared, totals } = prepareLines(input.direction, input.lines, company)
+    const { franchise } = await vatRegimeOn(companyId, input.issueDate, { db: tx, fallback: company.vatRegime })
+    const { prepared, totals } = prepareLines(input.direction, input.lines, { franchise, issueDate: input.issueDate })
     const origin = options.origin ?? (await originOfNewInvoice(tx, companyId, input.direction, input.numbering))
     const number = numberForOrigin(origin, input.number)
     await lockInvoiceNumbers(tx, companyId)
@@ -667,7 +674,8 @@ export async function updateInvoice(companyId: string, id: string, input: Update
     }
     const company = await loadCompany(tx, companyId)
     const tiers = await loadTiersForInvoice(tx, companyId, input.tiersId, current.direction)
-    const { prepared, totals } = prepareLines(current.direction, input.lines, company)
+    const { franchise } = await vatRegimeOn(companyId, input.issueDate, { db: tx, fallback: company.vatRegime })
+    const { prepared, totals } = prepareLines(current.direction, input.lines, { franchise, issueDate: input.issueDate })
     await lockInvoiceNumbers(tx, companyId)
     if (number) {
       await assertNumberFree(tx, companyId, current.direction, tiers.id, number, id)
