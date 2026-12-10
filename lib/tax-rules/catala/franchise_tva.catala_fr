@@ -1,0 +1,236 @@
+> Module Franchise_tva
+
+# Franchise en base de TVA (code des impositions sur les biens et services)
+
+Textes en vigueur à compter du 1er janvier 2027 (ordonnance n° 2026-671 du
+27 juillet 2026, article 19, I), vérifiés le 10 décembre 2026 dans la base
+LEGI de la DILA.
+
+## Article L233-3 | LEGIARTI000054524584
+
+L'entreprise franchisée en France et rattachée à la France s'entend de
+l'assujetti qui remplit l'ensemble des conditions suivantes :
+
+1° Son territoire de rattachement est le territoire métropolitain constitué
+des trois territoires de taxation nationaux mentionnés au premier alinéa de
+l'article L. 211-7 ;
+
+2° Aucun des plafonds de franchise nationale, évalués au cours de l'année
+civile précédente et depuis le début de l'année civile en cours dans les
+conditions prévues par les dispositions du paragraphe 2 de la présente
+sous-section, n'est dépassé ;
+
+3° Il n'a pas renoncé à être qualifié d'entreprise franchisée dans les
+conditions prévues à l'article L. 233-6.
+
+En cas de dépassement de l'un des plafonds mentionnés au 2°, la
+qualification d'entreprise franchisée ne s'applique plus, s'agissant du
+plafond évalué au cours de l'année civile précédente, à compter du 1er
+janvier de l'année en cours et, s'agissant du plafond évalué depuis le début
+de l'année civile, à compter de la date du dépassement.
+
+```catala-metadata
+déclaration énumération Activité:
+  -- Générale
+  # Avocat, avocat au Conseil d'État et à la Cour de cassation, auteur
+  # d'œuvre de l'esprit, artiste-interprète (article L233-10).
+  -- AvocatAuteurArtisteInterprète
+
+# Chiffre d'affaires d'une période d'évaluation (articles L233-14 et
+# L233-15). Les rubriques utiles dépendent de l'activité : toutes les
+# opérations et les prestations de services pour l'activité générale, les
+# opérations métiers et les autres opérations pour l'article L233-10.
+déclaration structure ChiffreAffaires:
+  donnée toutes_opérations contenu argent
+  donnée prestations_de_services contenu argent
+  donnée opérations_métiers contenu argent
+  donnée autres_opérations contenu argent
+
+déclaration structure Plafond:
+  donnée année_civile_précédente contenu argent
+  donnée année_en_cours contenu argent
+
+déclaration champ d'application EntrepriseFranchisée:
+  entrée activité contenu Activité
+  entrée rattachement_métropolitain contenu booléen
+  entrée renonciation contenu booléen
+  entrée chiffre_affaires_année_précédente contenu ChiffreAffaires
+  entrée chiffre_affaires_année_en_cours contenu ChiffreAffaires
+  # Plafond des opérations dont le dépassement est apprécié en premier :
+  # toutes les opérations (L233-9) ou opérations métiers (L233-10).
+  résultat plafond_principal contenu Plafond
+  # Prestations de services (L233-9) ou autres opérations (L233-10).
+  résultat plafond_secondaire contenu Plafond
+  résultat dépassement_année_précédente contenu booléen
+  résultat dépassement_année_en_cours contenu booléen
+  résultat franchisée contenu booléen
+```
+
+```catala
+champ d'application EntrepriseFranchisée:
+  définition franchisée égal à
+    rattachement_métropolitain
+    et non dépassement_année_précédente
+    et non dépassement_année_en_cours
+    et non renonciation
+```
+
+## Article L233-9 | LEGIARTI000054524566
+
+Les plafonds français de franchise des entreprises rattachées à la France ou
+à un autre Etat membre de l'Union européenne, déterminés selon la nature des
+opérations et la période d'évaluation, sont les suivants :
+
+| Opérations concernées | Période d'évaluation | Plafond national (€) |
+|---|---|---|
+| Toutes les opérations | année civile précédente | 85 000 |
+| | année en cours | 93 500 |
+| Prestations de services autres que les livraisons à consommer sur place et les prestations de restauration et d'hébergement | année civile précédente | 37 500 |
+| | année en cours | 41 250 |
+
+```catala
+champ d'application EntrepriseFranchisée:
+  étiquette plafond_principal_général
+  définition plafond_principal égal à Plafond {
+    -- année_civile_précédente: 85 000 €
+    -- année_en_cours: 93 500 €
+  }
+
+  étiquette plafond_secondaire_général
+  définition plafond_secondaire égal à Plafond {
+    -- année_civile_précédente: 37 500 €
+    -- année_en_cours: 41 250 €
+  }
+
+  étiquette dépassement_précédente_général
+  définition dépassement_année_précédente égal à
+    chiffre_affaires_année_précédente.toutes_opérations
+      > plafond_principal.année_civile_précédente
+    ou chiffre_affaires_année_précédente.prestations_de_services
+      > plafond_secondaire.année_civile_précédente
+
+  étiquette dépassement_en_cours_général
+  définition dépassement_année_en_cours égal à
+    chiffre_affaires_année_en_cours.toutes_opérations
+      > plafond_principal.année_en_cours
+    ou chiffre_affaires_année_en_cours.prestations_de_services
+      > plafond_secondaire.année_en_cours
+```
+
+## Article L233-10 | LEGIARTI000054524564
+
+Par dérogation à l'article L. 233-9, pour l'avocat, l'avocat au Conseil
+d'Etat et à la Cour de cassation, l'auteur d'œuvre de l'esprit et
+l'artiste-interprète, les plafonds français de franchise des entreprises
+rattachées à la France ou à un autre Etat membre de l'Union européenne,
+déterminés selon la nature des opérations et la période d'évaluation sont
+les suivants :
+
+| Opérations concernées | Période d'évaluation | Plafond national (€) |
+|---|---|---|
+| Opérations métiers au sens de l'article L. 223-11 | année civile précédente | 50 000 |
+| | année en cours | 55 000 |
+| Autres opérations | année civile précédente | 35 000 |
+| | année en cours | 38 500 |
+
+(Le texte publié renvoie à l'article L. 223-11 ; la définition des
+opérations métiers figure à l'article L233-11, LEGIARTI000054524560.)
+
+```catala
+champ d'application EntrepriseFranchisée:
+  exception plafond_principal_général
+  définition plafond_principal
+  sous condition activité sous forme AvocatAuteurArtisteInterprète
+  conséquence égal à Plafond {
+    -- année_civile_précédente: 50 000 €
+    -- année_en_cours: 55 000 €
+  }
+
+  exception plafond_secondaire_général
+  définition plafond_secondaire
+  sous condition activité sous forme AvocatAuteurArtisteInterprète
+  conséquence égal à Plafond {
+    -- année_civile_précédente: 35 000 €
+    -- année_en_cours: 38 500 €
+  }
+
+  exception dépassement_précédente_général
+  définition dépassement_année_précédente
+  sous condition activité sous forme AvocatAuteurArtisteInterprète
+  conséquence égal à
+    chiffre_affaires_année_précédente.opérations_métiers
+      > plafond_principal.année_civile_précédente
+    ou chiffre_affaires_année_précédente.autres_opérations
+      > plafond_secondaire.année_civile_précédente
+
+  exception dépassement_en_cours_général
+  définition dépassement_année_en_cours
+  sous condition activité sous forme AvocatAuteurArtisteInterprète
+  conséquence égal à
+    chiffre_affaires_année_en_cours.opérations_métiers
+      > plafond_principal.année_en_cours
+    ou chiffre_affaires_année_en_cours.autres_opérations
+      > plafond_secondaire.année_en_cours
+```
+
+## Tests
+
+```catala
+#[test]
+déclaration champ d'application TestConsultant:
+  résultat r contenu EntrepriseFranchisée
+
+champ d'application TestConsultant:
+  # Prestations de services de 40 000 € l'an dernier : plafond de 37 500 €
+  # dépassé, la franchise cesse au 1er janvier.
+  définition r égal à résultat de EntrepriseFranchisée avec {
+    -- activité: Générale
+    -- rattachement_métropolitain: vrai
+    -- renonciation: faux
+    -- chiffre_affaires_année_précédente: ChiffreAffaires {
+      -- toutes_opérations: 40 000 € -- prestations_de_services: 40 000 €
+      -- opérations_métiers: 0 € -- autres_opérations: 0 € }
+    -- chiffre_affaires_année_en_cours: ChiffreAffaires {
+      -- toutes_opérations: 10 000 € -- prestations_de_services: 10 000 €
+      -- opérations_métiers: 0 € -- autres_opérations: 0 € }
+  }
+  assertion non r.franchisée
+
+#[test]
+déclaration champ d'application TestAvocat:
+  résultat r contenu EntrepriseFranchisée
+
+champ d'application TestAvocat:
+  # Avocat, 45 000 € d'opérations métiers l'an dernier : sous 50 000 €.
+  définition r égal à résultat de EntrepriseFranchisée avec {
+    -- activité: AvocatAuteurArtisteInterprète
+    -- rattachement_métropolitain: vrai
+    -- renonciation: faux
+    -- chiffre_affaires_année_précédente: ChiffreAffaires {
+      -- toutes_opérations: 45 000 € -- prestations_de_services: 45 000 €
+      -- opérations_métiers: 45 000 € -- autres_opérations: 0 € }
+    -- chiffre_affaires_année_en_cours: ChiffreAffaires {
+      -- toutes_opérations: 20 000 € -- prestations_de_services: 20 000 €
+      -- opérations_métiers: 20 000 € -- autres_opérations: 0 € }
+  }
+  assertion r.franchisée
+
+#[test]
+déclaration champ d'application TestGrandeEntreprise:
+  résultat r contenu EntrepriseFranchisée
+
+champ d'application TestGrandeEntreprise:
+  # 30 millions d'euros : au-delà de 2^31 centimes.
+  définition r égal à résultat de EntrepriseFranchisée avec {
+    -- activité: Générale
+    -- rattachement_métropolitain: vrai
+    -- renonciation: faux
+    -- chiffre_affaires_année_précédente: ChiffreAffaires {
+      -- toutes_opérations: 30 000 000 € -- prestations_de_services: 0 €
+      -- opérations_métiers: 0 € -- autres_opérations: 0 € }
+    -- chiffre_affaires_année_en_cours: ChiffreAffaires {
+      -- toutes_opérations: 0 € -- prestations_de_services: 0 €
+      -- opérations_métiers: 0 € -- autres_opérations: 0 € }
+  }
+  assertion r.dépassement_année_précédente et non r.franchisée
+```
