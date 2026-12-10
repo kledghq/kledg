@@ -6,6 +6,7 @@ Toutes les évolutions notables de Kledg sont consignées ici. Le format suit [K
 
 ### Ajouté
 
+- TVA sur les encaissements réglée par un avoir : une facture de services lettrée avec un avoir (déduit avant paiement, ou porté au solde client Stripe) fait passer en 44571 la TVA encore en attente de la facture et, en sens inverse, celle de l'avoir, à la date du lettrage. La TVA de la part réglée par l'avoir est ainsi déclarée, avec la réduction de l'avoir, au lieu de rester en 44574 et d'être signalée par la déclaration de TVA. Aussi pour les achats (44588 vers 44566).
 - Factures Stripe payées par le solde client : quand un avoir a été porté au solde client puis consommé par une facture suivante, Kledg lettre la facture avec ses paiements et cet avoir, dès qu'ils sont validés. Migration de la base : solde client Stripe des factures.
 - Stripe Tax en mode par virement : la taxe calculée par Stripe sur les paiements Checkout et Payment Links d'une ligne de virement est reprise, par taux et par pays (44571, ou 44579 compté dans la déclaration OSS), le reste de la ligne passant par sa règle ; leurs remboursements la reprennent en sens inverse.
 - Avoirs Stripe imputés avant paiement : l'avoir garde la facture qu'il rectifie (référence de la facture précédente), et une facture Stripe payée moins son avoir est lettrée avec cet avoir et ses paiements dès qu'ils sont validés. Migration de la base : facture rectifiée par un avoir.

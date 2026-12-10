@@ -104,9 +104,16 @@ export async function movedVatCents(tx: Prisma.TransactionClient, direction: Dir
  * After a lettering group is written: each invoice whose tiers line is in
  * the group and whose VAT still waits gets the rest of it moved, with a
  * payment recorded on the latest payment line of the group not recorded on
- * an invoice yet. A group without such a line (an invoice lettered with its
- * credit note, a payment already recorded on another invoice) moves
- * nothing: the VAT return flags paid invoices whose VAT still waits.
+ * an invoice yet. An invoice lettered with a credit note of the same
+ * customer (a credit note deducted before payment, or credited to the
+ * customer balance and used by a later invoice) is settled by offset: the
+ * price is paid, and the credit note's reduction given back, the day the
+ * later document of the group exists. Each document's VAT still waiting
+ * then moves on the latest day of the group's entries (CGI art. 269, 2, c,
+ * payment by offset; art. 272, 1, reduction once the price is given back),
+ * recorded as a payment on its own line of the group. Any other group
+ * without such a line (a payment already recorded on another invoice)
+ * moves nothing: the VAT return flags paid invoices whose VAT still waits.
  */
 export async function transferVatOfLetteredInvoicesInTx(tx: Prisma.TransactionClient, companyId: string, lineIds: readonly string[]): Promise<void> {
   const invoices = await tx.invoice.findMany({
@@ -115,14 +122,18 @@ export async function transferVatOfLetteredInvoicesInTx(tx: Prisma.TransactionCl
       id: true,
       number: true,
       direction: true,
+      typeCode: true,
       totalInclTax: true,
       entryId: true,
-      entry: { select: { lines: { select: { debit: true, credit: true, account: { select: { code: true } } } } } },
+      entry: { select: { lines: { select: { id: true, debit: true, credit: true, account: { select: { code: true } } } } } },
       payments: { select: { amount: true, vatTransferEntryId: true } },
     },
   })
   if (invoices.length === 0) return
   const invoiceEntryIds = new Set(invoices.map((i) => i.entryId).filter((id): id is string => !!id))
+  const groupLineIds = new Set(lineIds)
+  // Settled by offset: documents of both kinds, same direction, in the group
+  const offsetDay = await offsetDayOf(tx, invoices, lineIds)
 
   for (const invoice of invoices) {
     const root = pendingVatRoot(invoice.direction)
@@ -139,8 +150,17 @@ export async function transferVatOfLetteredInvoicesInTx(tx: Prisma.TransactionCl
       orderBy: [{ accountingEntry: { date: 'desc' } }, { id: 'asc' }],
       take: 1,
     })
-    if (!payment) continue
     const paidCents = invoice.payments.reduce((sum, p) => sum + cents(p.amount), 0)
+    if (!payment) {
+      const ownLine = invoice.entry?.lines.find((l) => groupLineIds.has(l.id))
+      const offset = offsetDay.get(invoice.direction)
+      if (!ownLine || !offset) continue
+      const vatTransferEntryId = await createVatTransfer(tx, companyId, offset, { number: invoice.number ?? '', direction: invoice.direction }, restCents)
+      await tx.invoicePayment.create({
+        data: { invoiceId: invoice.id, entryLineId: ownLine.id, amount: centsToDecimal(Math.max(0, cents(invoice.totalInclTax) - paidCents)), vatTransferEntryId },
+      })
+      continue
+    }
     const vatTransferEntryId = await createVatTransfer(tx, companyId, payment.accountingEntry, { number: invoice.number ?? '', direction: invoice.direction }, restCents)
     await tx.invoicePayment.create({
       data: {
@@ -151,4 +171,29 @@ export async function transferVatOfLetteredInvoicesInTx(tx: Prisma.TransactionCl
       },
     })
   }
+}
+
+/**
+ * Per direction, the day (and fiscal year) a lettering group settles its
+ * invoices and credit notes by offset: the latest entry of the group, when
+ * the group holds both an invoice and a credit note of that direction.
+ */
+async function offsetDayOf(
+  tx: Prisma.TransactionClient,
+  invoices: ReadonlyArray<{ direction: Direction; typeCode: string }>,
+  lineIds: readonly string[],
+): Promise<Map<Direction, { date: Date; fiscalYearId: string }>> {
+  const days = new Map<Direction, { date: Date; fiscalYearId: string }>()
+  const directions = (['SALE', 'PURCHASE'] as const).filter(
+    (d) => invoices.some((i) => i.direction === d && i.typeCode === '381') && invoices.some((i) => i.direction === d && i.typeCode !== '381'),
+  )
+  if (directions.length === 0) return days
+  const [latest] = await tx.entryLine.findMany({
+    where: { id: { in: [...lineIds] } },
+    select: { accountingEntry: { select: { date: true, fiscalYearId: true } } },
+    orderBy: [{ accountingEntry: { date: 'desc' } }, { id: 'asc' }],
+    take: 1,
+  })
+  if (latest) for (const d of directions) days.set(d, latest.accountingEntry)
+  return days
 }

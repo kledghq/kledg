@@ -177,6 +177,12 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
       data: { bankAccountId: stripeAccountId, externalTransactionId: `txn_${id}`, amount, date: new Date(`${date}T00:00:00Z`), side: 'credit', reference: id, operationType: 'stripe.charge', label: 'Paiement' },
     })
 
+  /** 44571 over the company's entries (VAT transfers are drafts): [credit, debit], the VAT due and the VAT given back. */
+  const dueVat = async () => {
+    const sum = await prisma.entryLine.aggregate({ where: { account: { code: { startsWith: '44571' } }, accountingEntry: { companyId: books.companyId } }, _sum: { debit: true, credit: true } })
+    return [Number(sum._sum.credit ?? 0), Number(sum._sum.debit ?? 0)]
+  }
+
   it('reads only the invoice endpoints, with the restricted key and the pinned version', async () => {
     await importer.importStripeInvoices(books.companyId)
     expect([...new Set(calls.map((c) => new URL(c.url).pathname))].sort()).toEqual(['/v1/charges', '/v1/credit_notes', '/v1/invoice_payments', '/v1/invoices', '/v1/tax_rates/txr_fr20'])
@@ -444,6 +450,8 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
     expect(codes).toHaveLength(3)
     expect(new Set(codes.map((c) => c.letteringCode)).size).toBe(1)
     expect(codes[0].letteringCode).toBeTruthy()
+    // Settled by offset: all the invoice's VAT is due, the credit note's given back (CGI art. 269, 2, c and 272, 1)
+    expect(await dueVat()).toEqual([20, 10])
     // Idempotent
     expect(await payments.letterStripeCreditNotes(books.companyId)).toBe(0)
   })
@@ -476,6 +484,8 @@ describe.skipIf(!available)('Stripe invoices import (PostgreSQL, mocked Stripe A
     expect(await codeOf(entries[2], 'credit')).toBe(secondCode)
     expect(await codeOf(paymentEntries[1], 'credit')).toBe(secondCode)
     expect(await codeOf(entries[0], 'debit')).not.toBe(secondCode)
+    // The VAT of both invoices is due, the part paid from the balance included, and the credit note's given back
+    expect(await dueVat()).toEqual([40, 10])
     // Idempotent
     expect(await payments.letterStripeCustomerBalance(books.companyId)).toBe(0)
   })
