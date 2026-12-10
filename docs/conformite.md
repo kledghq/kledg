@@ -25,7 +25,7 @@ Kledg est un logiciel de comptabilité. Il n'est ni un logiciel de caisse, ni un
 
 ### Ce qui reste à la charge de la société
 
-- **Pièces justificatives** (C. com. art. L123-22 ; LPF art. L102 B, 6 ans au moins, dans leur format d'origine pour une facture électronique). Kledg garde la référence et la date de la pièce et, pour Qonto, l'identifiant du document chez la banque, qu'il ne peut plus lire si le compte Qonto est fermé ; il conserve le fichier des justificatifs déposés ([justificatifs](justificatifs-photo.md#stockage)) et celui d'une facture électronique importée, tel que reçu. L'archivage des pièces pendant 10 ans se fait hors de Kledg.
+- **Pièces justificatives** (C. com. art. L123-22, 10 ans ; LPF art. L102 B, 10 ans pour les pièces dont le délai de conservation expire après le 1er janvier 2027, loi n° 2026-534 du 25 juin 2026, art. 36 ; dans leur format d'origine pour une facture électronique). Kledg garde la référence et la date de la pièce et, pour Qonto, l'identifiant du document chez la banque, qu'il ne peut plus lire si le compte Qonto est fermé ; il conserve le fichier des justificatifs déposés ([justificatifs](justificatifs-photo.md#stockage)) et celui d'une facture électronique importée, tel que reçu. L'archivage des pièces pendant 10 ans se fait hors de Kledg.
 - **Sauvegardes** d'une instance auto-hébergée : la base de données est la comptabilité ; ses sauvegardes se gardent 10 ans au moins, avec le moyen de les relire ([auto-hébergement](self-hosting.md)).
 - **Description des procédures comptables** (C. com. art. R123-172) et **documentation du système** (PCG art. 1011-4 ; BOI-BIC-DECLA-30-10-20-40 § 270 à 350) : ce document, la documentation de Kledg et son code source ouvert en sont la base ; la société décrit en plus son organisation (qui saisit, qui valide, à quel rythme les périodes sont clôturées, où sont archivées les pièces).
 - **Clôture des périodes à temps** et clôture de l'exercice.
@@ -127,7 +127,7 @@ Kledg applique les textes tels qu'ils sont cités dans ce document, avec leurs s
 
 ## Sources
 
-- Code de commerce, art. L123-12 à L123-28, R123-172 à R123-209 ; Livre des procédures fiscales, art. L47 A, L102 B, A47 A-1 ; Code général des impôts, art. 219, 235 ter ZC, 289 bis, 290, 293 B, annexe II art. 242 nonies A ([codes.droit.org](https://codes.droit.org/), mise à jour d'octobre 2026).
+- Code de commerce, art. L123-12 à L123-28, R123-172 à R123-209 ; Livre des procédures fiscales, art. L47 A, L102 B (version en vigueur au 1er janvier 2027, LEGIARTI000054566874), A47 A-1 ; Code général des impôts, art. 219, 235 ter ZC, 289 bis, 290, 293 B, annexe II art. 242 nonies A ([codes.droit.org](https://codes.droit.org/), mise à jour d'octobre 2026).
 - Règlement ANC n° 2014-03 relatif au plan comptable général, modifié par le règlement n° 2022-06 ([anc.gouv.fr](https://www.anc.gouv.fr/files/anc/files/1_Normes_fran%C3%A7aises/Reglements/2022/R2022_06/R2022_06.pdf)).
 - [BOI-CF-IOR-60-40-20](https://bofip.impots.gouv.fr/bofip/9028-PGP.html/identifiant=BOI-CF-IOR-60-40-20-20170607) (FEC) ; [BOI-BIC-DECLA-30-10-20-40](https://bofip.impots.gouv.fr/bofip/2899-PGP.html/identifiant=BOI-BIC-DECLA-30-10-20-40-20180720) (comptabilités informatisées) ; [BOI-TVA-DECLA-30-20-20-20](https://bofip.impots.gouv.fr/bofip/142-PGP.html/identifiant=BOI-TVA-DECLA-30-20-20-20-20220119) (factures rectificatives).
 - Facturation électronique : [impots.gouv.fr](https://www.impots.gouv.fr/professionnel/questions/partir-de-quand-suis-je-concerne-par-la-reforme-de-la-facturation).
