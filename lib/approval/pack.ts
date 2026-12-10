@@ -29,6 +29,7 @@ import type { ApprovalDetails, AttendanceStatus, ConfidentialityOption, Resoluti
 import { equityBelowHalfCapital, type EquityAlert } from './equity'
 import { proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
 import { SOURCES, type LegalSource } from './sources'
+import { eur } from './documents/model'
 import { extraordinaryOutcome, voteOutcome, type VoteContext, type VoteOutcome } from './votes'
 
 export interface ApprovalHolder {
@@ -66,6 +67,10 @@ export interface ApprovalContext {
     revenueCents: number
     totalAssetsCents: number
     previous: { revenueCents: number; totalAssetsCents: number } | null
+    /** Gifts booked in the year (debits of 6238 and 6713), a hint for the mécénat item; absent when not read. */
+    donationsCents?: number
+    /** Debits of 261 and 266 in the year, opening entries excluded: stakes acquired, a hint for L233-6; absent when not read. */
+    participationsAcquiredCents?: number
   }
   /** Validated entries only: drafts of the year, which may change the result. */
   draftEntries: number
@@ -125,7 +130,16 @@ export interface ApprovalPack {
     confirmed: SizeCategory | null
     label: string | null
   }
-  managementReport: { required: boolean | null; produced: boolean; reason: string; sources: LegalSource[] }
+  managementReport: {
+    required: boolean | null
+    produced: boolean
+    reason: string
+    sources: LegalSource[]
+    /** The mécénat item applies: report drawn up from 2027-01-01 (L232-1 II 5° bis). */
+    patronage: boolean
+    /** The intangible resources item applies: large company (L232-1 II 7°). */
+    intangibleResources: boolean
+  }
   confidentiality: { choices: ConfidentialityChoice[]; chosen: ConfidentialityOption }
   resolutions: PackResolution[]
   deadlines: {
@@ -148,6 +162,26 @@ export interface ApprovalPack {
 }
 
 const ATTENDING: ReadonlySet<AttendanceStatus> = new Set(['present', 'represented', 'remote'])
+
+/**
+ * First day the management report describes the company's mécénat (C. com.
+ * L232-1 II 5° bis, LEGIARTI000054140365, added by loi n° 2026-403 art. 6,
+ * in force 2027-01-01 with no transitional rule): Kledg asks for it in every
+ * report drawn up from that day, reports on the fiscal year 2026 included.
+ */
+export const PATRONAGE_REPORT_FROM = '2027-01-01'
+
+/**
+ * Day the management report is drawn up: signed with the convocation, else
+ * the decision day; before they are known, the day after the closing at the
+ * earliest (a report is written after the closing), or today.
+ */
+export function reportDayOf(context: Pick<ApprovalContext, 'today' | 'fiscalYear'>, details: ApprovalDetails): string {
+  const known = details.meeting.convocationDate ?? details.meeting.date
+  if (known) return known
+  const afterClosing = addIsoDays(context.fiscalYear.endDate, 1)
+  return context.today > afterClosing ? context.today : afterClosing
+}
 
 /** "30 juin 2026" from yyyy-mm-dd. */
 export function longDate(iso: string): string {
@@ -353,10 +387,32 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const missingReport = [...missingCommon, ...missingOfficers]
   if (!details.managementReport.activity) missingReport.push('Activité et situation de la société pendant l’exercice')
   if (!details.managementReport.outlook) missingReport.push('Évolution prévisible et perspectives')
-  if (regime && regime.form !== 'SCI') {
+  const commercialReport = Boolean(regime && regime.form !== 'SCI')
+  const patronageItem = commercialReport && reportDayOf(context, details) >= PATRONAGE_REPORT_FROM
+  const intangibleItem = commercialReport && category === 'large'
+  if (commercialReport) {
+    const report = details.managementReport
     // L232-1 II: events after the closing and research and development are mentioned, "Aucun" when there are none.
-    if (!details.managementReport.postClosingEvents) missingReport.push('Événements importants depuis la clôture (écrivez « Aucun » s’il n’y en a pas)')
-    if (!details.managementReport.research) missingReport.push('Activités de recherche et de développement (écrivez « Aucune » s’il n’y en a pas)')
+    if (!report.postClosingEvents) missingReport.push('Événements importants depuis la clôture (écrivez « Aucun » s’il n’y en a pas)')
+    if (!report.research) missingReport.push('Activités de recherche et de développement (écrivez « Aucune » s’il n’y en a pas)')
+    // The other items of L232-1 II and L233-6, asked when the law requires the report (a report written
+    // voluntarily prints them when given).
+    if (reportRequired === true) {
+      if (!report.debt) missingReport.push('Situation d’endettement de la société (C. com. art. L. 232-1, II, 1°)')
+      if (!report.branches) missingReport.push('Succursales existantes (écrivez « Aucune » s’il n’y en a pas, C. com. art. L. 232-1, II, 3°)')
+      if (!report.risks) missingReport.push('Principaux risques et incertitudes (C. com. art. L. 232-1, II, 5°)')
+      if (patronageItem && !report.patronage) {
+        missingReport.push(
+          'Mécénat : dons ouvrant droit à la réduction d’impôt (CGI art. 238 bis), bénéficiaires, actions soutenues, effets attendus, contreparties reçues (écrivez « Aucun » s’il n’y en a pas, C. com. art. L. 232-1, II, 5° bis)',
+        )
+      }
+      if (intangibleItem && !report.intangibleResources) {
+        missingReport.push('Ressources incorporelles essentielles et modèle commercial (grande entreprise, C. com. art. L. 232-1, II, 7°)')
+      }
+      if (!report.participations) {
+        missingReport.push('Prises de participation et de contrôle de l’exercice dans des sociétés ayant leur siège en France (écrivez « Aucune » s’il n’y en a pas, C. com. art. L. 233-6)')
+      }
+    }
   }
   if (!details.signatureCity) missingReport.push('Ville de signature')
   if (plan.errors.length > 0 && resultCents !== 0) missingReport.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
@@ -510,6 +566,15 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (reportProduced && details.hasAuditor && regime?.form !== 'SCI') {
     warnings.push("Le rapport de gestion d'une société dont les comptes sont certifiés indique les délais de paiement des fournisseurs et des clients (C. com. art. L. 441-14 et D. 441-6) : ajoutez ce tableau, Kledg ne le génère pas encore.")
   }
+  const saysNone = (text: string | null) => text !== null && /^\s*aucun/i.test(text)
+  const donations = context.figures.donationsCents ?? 0
+  if (reportProduced && patronageItem && donations > 0 && saysNone(details.managementReport.patronage)) {
+    warnings.push(`Le rapport de gestion ne mentionne aucun mécénat alors que ${eur(donations)} de dons sont comptabilisés sur l'exercice (comptes 6238 et 6713) : vérifiez ceux qui ouvrent droit à la réduction d'impôt (CGI art. 238 bis).`)
+  }
+  const stakes = context.figures.participationsAcquiredCents ?? 0
+  if (reportProduced && commercialReport && stakes > 0 && saysNone(details.managementReport.participations)) {
+    warnings.push(`Le rapport de gestion ne mentionne aucune prise de participation alors que ${eur(stakes)} sont portés au débit des comptes 261 et 266 sur l'exercice : une participation de plus du vingtième du capital d'une société française se mentionne (C. com. art. L. 233-6).`)
+  }
   if (equityAlert) warnings.push(equityAlert.message)
   if (regime?.form === 'SA') warnings.push("Une SA établit aussi le rapport sur le gouvernement d'entreprise (C. com. art. L. 225-37), que Kledg ne génère pas.")
   if (category && proposal.category !== category) {
@@ -528,7 +593,14 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     resultCents,
     priorDividendsRequired,
     size: { proposed: proposal.category, certain: proposal.certain, confirmed: category, label: category ? SIZE_LABELS[category] : null },
-    managementReport: { required: reportRequired, produced: reportProduced, reason: reportReason, sources: reportSources },
+    managementReport: {
+      required: reportRequired,
+      produced: reportProduced,
+      reason: reportReason,
+      sources: reportRequired === true && commercialReport ? [...reportSources, SOURCES.L233_6] : reportSources,
+      patronage: patronageItem,
+      intangibleResources: intangibleItem,
+    },
     confidentiality: { choices, chosen },
     resolutions,
     deadlines: {

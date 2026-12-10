@@ -16,8 +16,11 @@
  *   resolution: no decision of the associés can extinguish a liability
  *   action against the officers (L223-22, L225-253), so it would mislead;
  * - management report: activity, foreseeable evolution, events after the
- *   closing, research and development (L232-1 II), allocation and the
- *   dividends of the three previous years (CGI art. 243 bis);
+ *   closing, research and development, debt, branches, main risks and
+ *   uncertainties, mécénat from 2027 (5° bis), intangible resources of a
+ *   large company (L232-1 II), stakes taken during the year (L233-6),
+ *   allocation and the dividends of the three previous years (CGI art.
+ *   243 bis);
  * - confidentiality declaration (L232-25, R123-111-1).
  */
 
@@ -464,6 +467,18 @@ function managementReportDocument(input: Input): GeneratedDocument {
     blocks.push({ kind: 'heading', text: 'Activités en matière de recherche et de développement' }, { kind: 'paragraph', text: report.research ?? '' })
   } else if (report.postClosingEvents) {
     blocks.push({ kind: 'heading', text: 'Événements importants survenus depuis la clôture' }, { kind: 'paragraph', text: report.postClosingEvents })
+  }
+  // The other items of L232-1 II and L233-6, required when the law requires the report (pack.ts), printed when given.
+  const items: Array<[string, string | null]> = [
+    ['Situation d’endettement', report.debt],
+    ['Succursales existantes', report.branches],
+    ['Principaux risques et incertitudes', report.risks],
+    ['Mécénat', report.patronage],
+    ['Ressources incorporelles essentielles', report.intangibleResources],
+    ['Prises de participation et de contrôle', report.participations],
+  ]
+  if (regime.form !== 'SCI') {
+    for (const [title, text] of items) if (text) blocks.push({ kind: 'heading', text: title }, { kind: 'paragraph', text })
   }
   blocks.push({ kind: 'heading', text: 'Évolution prévisible et perspectives' }, { kind: 'paragraph', text: report.outlook ?? '' })
   blocks.push({ kind: 'heading', text: "Proposition d'affectation du résultat" })

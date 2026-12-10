@@ -264,6 +264,71 @@ describe('management report and confidentiality (L232-1 IV, L232-25)', () => {
   })
 })
 
+describe('items of the management report (C. com. L232-1 II, L233-6)', () => {
+  // Fiscal year 2026, report drawn up in 2027: L232-1 II 5° bis (LEGIARTI000054140365) applies.
+  const fy2026 = { fiscalYear: { id: 'fy26', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', isClosed: true }, today: '2027-03-01' }
+  const meeting2027 = { date: '2027-06-15', time: '10 h 00', place: 'au siège social', convocationDate: '2027-05-29' }
+  const reportOf = (pack: ReturnType<typeof buildApprovalPack>) => pack.documents.find((d) => d.id === 'management-report')
+  const fullReport = {
+    produce: false,
+    activity: 'Une année de croissance.',
+    outlook: 'Stabilité.',
+    postClosingEvents: 'Aucun.',
+    research: 'Aucune.',
+    debt: 'Emprunt bancaire de 200 000 €, remboursé selon l’échéancier.',
+    branches: 'Aucune.',
+    risks: 'Dépendance à un client important.',
+    patronage: 'Don de 5 000 € à une association reconnue d’utilité publique, sans contrepartie.',
+    participations: 'Acquisition de 30 % du capital de Lumen Services SAS.',
+  }
+
+  it('asks debt, branches, risks, mécénat and stakes of a medium company reporting in 2027 (L232-1 II 1°, 3°, 5°, 5° bis; L233-6)', () => {
+    const pack = buildApprovalPack(contextFor('SARL', fy2026), complete({ size: { category: 'medium', employees: 60 }, meeting: meeting2027, managementReport: { activity: 'A.', outlook: 'B.', postClosingEvents: 'Aucun.', research: 'Aucune.' } }))
+    expect(pack.managementReport).toMatchObject({ required: true, patronage: true, intangibleResources: false })
+    const missing = reportOf(pack)?.missing.join(' | ') ?? ''
+    expect(missing).toContain('Situation d’endettement')
+    expect(missing).toContain('Succursales existantes')
+    expect(missing).toContain('Principaux risques et incertitudes')
+    expect(missing).toContain('Mécénat : dons ouvrant droit à la réduction d’impôt (CGI art. 238 bis)')
+    expect(missing).toContain('L. 233-6')
+    expect(missing).not.toContain('Ressources incorporelles')
+    expect(pack.managementReport.sources.map((s) => s.label)).toContain('C. com., art. L233-6')
+  })
+
+  it('asks the intangible resources of a large company (L232-1 II 7°)', () => {
+    const pack = buildApprovalPack(contextFor('SA', fy2026), complete({ size: { category: 'large', employees: 400 }, meeting: meeting2027, managementReport: fullReport }))
+    expect(reportOf(pack)?.missing).toEqual(['Ressources incorporelles essentielles et modèle commercial (grande entreprise, C. com. art. L. 232-1, II, 7°)'])
+  })
+
+  it('does not ask mécénat in a report drawn up before 2027-01-01 (no transitional rule, in force 2027-01-01)', () => {
+    const pack = buildApprovalPack(contextFor('SARL'), complete({ size: { category: 'medium', employees: 60 }, managementReport: { ...fullReport, patronage: null } }))
+    expect(pack.managementReport.patronage).toBe(false)
+    expect(reportOf(pack)?.missing).toEqual([])
+    // Nothing known yet: a report on 2026 is drawn up after the closing, so in 2027
+    const undated = buildApprovalPack(contextFor('SARL', { ...fy2026, today: '2026-12-10' }), complete({ size: { category: 'medium', employees: 60 }, meeting: {} }))
+    expect(undated.managementReport.patronage).toBe(true)
+  })
+
+  it('asks nothing more of a small company exempt from the report (L232-1 IV), even when it writes one', () => {
+    const pack = buildApprovalPack(contextFor('SARL', fy2026), complete({ size: { category: 'small', employees: 20 }, meeting: meeting2027 }))
+    expect(pack.managementReport.required).toBe(false)
+    expect(reportOf(pack)?.missing).toEqual([])
+  })
+
+  it('writes the items in the report and warns when the books show gifts or stakes the report denies', () => {
+    const context = contextFor('SAS', { ...fy2026, figures: { ...contextFor('SAS').figures, donationsCents: 500_000, participationsAcquiredCents: 3_000_000 } })
+    const d = complete({ size: { category: 'medium', employees: 60 }, meeting: meeting2027, managementReport: fullReport })
+    const pack = buildApprovalPack(context, d)
+    const md = renderMarkdown(buildDocument('management-report', { context, details: d, pack }))
+    for (const heading of ['Situation d’endettement', 'Succursales existantes', 'Principaux risques et incertitudes', 'Mécénat', 'Prises de participation et de contrôle']) expect(md).toContain(heading)
+    expect(md).toContain('Acquisition de 30 % du capital de Lumen Services SAS.')
+    expect(pack.warnings.join(' ')).not.toMatch(/mécénat|participation/)
+    const denied = buildApprovalPack(context, complete({ size: { category: 'medium', employees: 60 }, meeting: meeting2027, managementReport: { ...fullReport, patronage: 'Aucun.', participations: 'Aucune.' } }))
+    expect(denied.warnings.join(' ')).toContain(`aucun mécénat alors que ${eur(500_000)} de dons`)
+    expect(denied.warnings.join(' ')).toContain('C. com. art. L. 233-6')
+  })
+})
+
 describe('filing checklist (L232-22, L232-23)', () => {
   it('lists the accounts, the allocation, the refusal case, the online channel and the sanction', () => {
     const md = markdownOf('SARL', 'filing-checklist', { approvedOn: '2026-06-15', filedOnline: true, hasAuditor: true })

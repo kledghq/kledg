@@ -12,7 +12,7 @@
 import { prisma } from '@/lib/prisma'
 import { ownedFiscalYear } from '@/lib/accounting/manage-fiscal-years.service'
 import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
-import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
+import { CLOSING_JOURNAL, OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import type { AllocationBalances } from '@/lib/accounting/result-allocation/compute'
 import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balance-sheet.service'
 import { getCapitalComposition } from '@/lib/reports/capital-composition/get-capital-composition.service'
@@ -63,6 +63,19 @@ async function yearFigures(companyId: string, fy: YearRow) {
   return { balances, unallocatedPreviousCents, revenueCents, equityCents, totalAssetsCents: toCents(sheet.actifTotal) ?? 0 }
 }
 
+/**
+ * Hints for the management report, from the validated entries of the year
+ * without its opening and closing entries: gifts booked (debits of 6238
+ * "dons courants" and 6713 "dons, libéralités", mécénat of L232-1 II 5° bis)
+ * and stakes acquired (debits of 261 and 266, L233-6). Hints only: the user
+ * writes the report.
+ */
+async function reportHints(companyId: string, fy: YearRow) {
+  const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code, OPENING_JOURNAL.code] })
+  const debits = (prefixes: string[]) => rows.filter((r) => prefixes.some((p) => r.code.startsWith(p))).reduce((s, r) => s + r.debitCents, 0)
+  return { donationsCents: debits(['6238', '6713']), participationsAcquiredCents: debits(['261', '266']) }
+}
+
 /** What the books and the company record say about the approval of `fiscalYearId`. */
 async function loadApprovalContext(companyId: string, fiscalYearId: string, now?: Date): Promise<ApprovalContext & { unallocatedPreviousCents: number }> {
   const fiscalYear = await ownedFiscalYear(companyId, fiscalYearId)
@@ -90,7 +103,7 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
     prisma.accountingEntry.count({ where: { companyId, fiscalYearId: fiscalYear.id, status: 'draft' } }),
     getCapitalComposition(companyId, { fiscalYearId: fiscalYear.id }),
   ])
-  const current = await yearFigures(companyId, fiscalYear)
+  const [current, hints] = await Promise.all([yearFigures(companyId, fiscalYear), reportHints(companyId, fiscalYear)])
   const before = previous ? await yearFigures(companyId, previous) : null
   const address = company.headquartersAddress ?? company.address
   return {
@@ -113,6 +126,7 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
       revenueCents: current.revenueCents,
       totalAssetsCents: current.totalAssetsCents,
       previous: before ? { revenueCents: before.revenueCents, totalAssetsCents: before.totalAssetsCents } : null,
+      ...hints,
     },
     draftEntries: drafts,
     equityCents: current.equityCents,

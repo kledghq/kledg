@@ -648,6 +648,58 @@ export function ApprovalForm({
                   <Field label="Recherche et développement" htmlFor="report-research" hint="Écrivez « Aucune » s'il n'y en a pas.">
                     <Textarea id="report-research" rows={3} {...register('managementReport.research')} />
                   </Field>
+                  <Field label="Situation d'endettement" htmlFor="report-debt" hint="C. com. art. L. 232-1, II, 1°." optional={pack.managementReport.required !== true}>
+                    <Textarea id="report-debt" rows={3} {...register('managementReport.debt')} />
+                  </Field>
+                  <Field label="Succursales existantes" htmlFor="report-branches" hint="Écrivez « Aucune » s'il n'y en a pas (C. com. art. L. 232-1, II, 3°)." optional={pack.managementReport.required !== true}>
+                    <Textarea id="report-branches" rows={2} {...register('managementReport.branches')} />
+                  </Field>
+                  <Field label="Principaux risques et incertitudes" htmlFor="report-risks" hint="C. com. art. L. 232-1, II, 5°." optional={pack.managementReport.required !== true}>
+                    <Textarea id="report-risks" rows={3} {...register('managementReport.risks')} />
+                  </Field>
+                  {pack.managementReport.patronage ? (
+                    <Field
+                      label="Mécénat"
+                      htmlFor="report-patronage"
+                      optional={pack.managementReport.required !== true}
+                      hint={
+                        <>
+                          Dons ouvrant droit à la réduction d&apos;impôt (CGI art. 238 bis), bénéficiaires, actions soutenues, effets attendus et contreparties reçues&nbsp;; «&nbsp;Aucun&nbsp;» s&apos;il n&apos;y en a pas (C. com. art. L. 232-1, II, 5° bis, rapports établis depuis le 1er janvier 2027).
+                          {context.figures.donationsCents ? (
+                            <>
+                              {' '}
+                              Dons comptabilisés sur l&apos;exercice (6238, 6713)&nbsp;: <Amount value={euros(context.figures.donationsCents)} />.
+                            </>
+                          ) : null}
+                        </>
+                      }
+                    >
+                      <Textarea id="report-patronage" rows={3} {...register('managementReport.patronage')} />
+                    </Field>
+                  ) : null}
+                  {pack.managementReport.intangibleResources ? (
+                    <Field label="Ressources incorporelles essentielles" htmlFor="report-intangible" hint={"Grande entreprise\u00a0: ressources dont dépend le modèle commercial et en quoi elles créent de la valeur (C. com. art. L. 232-1, II, 7°)."} optional={pack.managementReport.required !== true}>
+                      <Textarea id="report-intangible" rows={3} {...register('managementReport.intangibleResources')} />
+                    </Field>
+                  ) : null}
+                  <Field
+                    label="Prises de participation et de contrôle de l'exercice"
+                    htmlFor="report-participations"
+                    optional={pack.managementReport.required !== true}
+                    hint={
+                      <>
+                        Participation de plus du vingtième, du dixième, du cinquième, du tiers ou de la moitié du capital d&apos;une société ayant son siège en France, ou prise de contrôle&nbsp;; «&nbsp;Aucune&nbsp;» s&apos;il n&apos;y en a pas (C. com. art. L. 233-6).
+                        {context.figures.participationsAcquiredCents ? (
+                          <>
+                            {' '}
+                            Débits des comptes 261 et 266 sur l&apos;exercice&nbsp;: <Amount value={euros(context.figures.participationsAcquiredCents)} />.
+                          </>
+                        ) : null}
+                      </>
+                    }
+                  >
+                    <Textarea id="report-participations" rows={3} {...register('managementReport.participations')} />
+                  </Field>
                 </>
               ) : null}
               <Field label="Évolution prévisible et perspectives" htmlFor="report-outlook">
