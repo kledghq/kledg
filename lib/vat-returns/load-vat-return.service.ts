@@ -21,6 +21,8 @@ import { pendingVatOf, pendingVatRoot } from '@/lib/invoices/vat-transfer'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { deductionModeOn, provisionalCoefficientOf } from '@/lib/vat-deduction/coefficient'
+import { loadFranchiseCheck } from './franchise-check.service'
+import type { FranchiseCheck } from './franchise'
 import { COEFFICIENT_LINE } from '@/lib/vat-deduction/rules'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { transactionOfCompany } from '@/lib/api/resources'
@@ -85,7 +87,7 @@ export interface VatReturnView {
    * return; missing-regime: the VAT regime is not set; no-period: no
    * period to show yet (no fiscal year).
    */
-  status: 'ready' | 'exempt' | 'missing-regime' | 'no-period'
+  status: 'ready' | 'exempt' | 'missing-regime' | 'no-period' | 'not-covered'
   periods: VatReturnPeriodOption[]
   period: VatPeriod | null
   formTitle: string | null
@@ -100,6 +102,8 @@ export interface VatReturnView {
   filing: VatFilingRecord | null
   notFromTheBooks: string[]
   sources: VatSource[]
+  /** Franchise en base today: the check of the ceilings (franchise.ts), with the date the franchise ends when one is exceeded. */
+  franchiseCheck: FranchiseCheck | null
   /**
    * A partly exempt company (lib/vat-deduction): its provisional coefficient
    * de taxation of the year, written on line 22A of the CA3 (25A of the
@@ -350,6 +354,7 @@ function emptyView(today: string, status: VatReturnView['status'], periods: VatR
     filing: null,
     notFromTheBooks: [],
     sources: status === 'exempt' ? [VAT_SOURCES.cgi293B, VAT_SOURCES.bofipFranchise] : [],
+    franchiseCheck: null,
     deductionCoefficient: null,
   }
 }
@@ -388,12 +393,15 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
 
   const requested = periodKey ? periodOfKey(periodKey) : null
   if (periodKey && !periods.some((p) => p.id === periodKey)) {
-    if (current === 'none' && periods.length === 0) return { view: emptyView(today, 'exempt'), basis: null }
+    if (current === 'none' && periods.length === 0) return { view: { ...emptyView(today, 'exempt'), franchiseCheck: await loadFranchiseCheck(companyId, now) }, basis: null }
     throw new ValidationError(`Aucune déclaration de TVA pour la période ${requested?.label ?? periodKey} : choisissez une période de la liste.`)
   }
+  // Réel simplifié with an exercice that does not end on 31 December: the annual return of the exercice is not prepared
+  // here (periods.ts), say so rather than show another period.
+  if (!periodKey && current === 'not-covered') return { view: emptyView(today, 'not-covered'), basis: null }
   if (periods.length === 0) {
     const status = current === 'none' ? 'exempt' : current === 'unknown' ? 'missing-regime' : 'no-period'
-    return { view: emptyView(today, status), basis: null }
+    return { view: { ...emptyView(today, status), franchiseCheck: status === 'exempt' ? await loadFranchiseCheck(companyId, now) : null }, basis: null }
   }
 
   const deadlines = deadlinesAround(context, periods[periods.length - 1].end, addIsoDays(today, 400))
@@ -510,6 +518,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
       period.form === 'CA3'
         ? [VAT_SOURCES.ca3Form, VAT_SOURCES.ca3Notice, VAT_SOURCES.bofipDecla, VAT_SOURCES.bofipContent, VAT_SOURCES.cgi287, VAT_SOURCES.pcg944]
         : [VAT_SOURCES.ca12Form, VAT_SOURCES.ca12Notice, VAT_SOURCES.bofipSimplified, VAT_SOURCES.bofipDecla, VAT_SOURCES.cgi287, VAT_SOURCES.pcg944],
+    franchiseCheck: null,
     deductionCoefficient: coefficient
       ? { year: coefficientYear, line: COEFFICIENT_LINE[period.form], taxationPercent: coefficient.taxationPercent, deductionPercent: coefficient.deductionPercent, source: coefficient.source }
       : null,

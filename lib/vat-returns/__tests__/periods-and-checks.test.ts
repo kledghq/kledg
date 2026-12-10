@@ -44,6 +44,19 @@ describe('VAT return periods', () => {
     expect(periodOfMonth(simplified, { vatCa3Frequency: 'monthly' }, '2027-03-01')).toMatchObject({ id: '2027-03' })
   })
 
+  it('lists quarterly CA3 from 2027 at the réel normal, monthly on the option or above 1 000 000 € (CGI art. 287, 2 to 3 bis, LEGIARTI000051190827)', () => {
+    expect(listPeriods(company(), { vatCa3Frequency: 'auto' }, '2026-11-01', '2027-06-30').map((p) => p.id)).toEqual(['2027-T2', '2027-T1', '2026-12', '2026-11'])
+    expect(listPeriods(company(), { vatCa3Frequency: 'monthly' }, '2027-01-01', '2027-02-28').map((p) => p.id)).toEqual(['2027-02', '2027-01'])
+    const big = company({ turnoverCentsByYear: { 2026: 100_000_001 } })
+    expect(listPeriods(big, { vatCa3Frequency: 'quarterly' }, '2027-01-01', '2027-02-28').map((p) => p.id)).toEqual(['2027-02', '2027-01'])
+  })
+
+  it('does not prepare the annual return of a simplified exercice not closed on 31 December, kept until the exercice that includes 31 December 2026 ends (CGI art. 287, NOTA)', () => {
+    const june = company({ vatRegime: 'simplified', exercices: [{ startDate: '2025-07-01', endDate: '2026-06-30' }] })
+    expect(periodOfMonth(june, { vatCa3Frequency: 'auto' }, '2027-03-01')).toBe('not-covered')
+    expect(listPeriods(june, { vatCa3Frequency: 'auto' }, '2026-01-01', '2027-09-30').map((p) => p.id)).toEqual(['2027-T3'])
+  })
+
   it('has no return under the franchise en base, and none when the regime is unknown', () => {
     expect(periodOfMonth(company({ vatRegime: 'franchise' }), { vatCa3Frequency: 'auto' }, '2026-09-01')).toBe('none')
     expect(periodOfMonth(company({ isVatExempt: true }), { vatCa3Frequency: 'auto' }, '2026-09-01')).toBe('none')

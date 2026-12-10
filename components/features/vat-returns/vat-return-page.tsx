@@ -27,6 +27,7 @@ import type { CheckSeverity } from '@/lib/vat-returns/checks'
 import type { VatSettlementResult } from '@/lib/vat-returns/prepare-vat-settlement.service'
 import type { OssReturn } from '@/lib/vat-returns/oss-return.service'
 import { formatVatRate } from '@/lib/invoices/amounts'
+import { formatCentsFr } from '@/lib/utils/money'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -561,16 +562,26 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
       ) : !view || loading ? (
         <PageSkeleton />
       ) : view.status === 'exempt' ? (
+        <div className="space-y-4">
+          <FranchiseCeilingNotice companyId={companyId} check={view.franchiseCheck} />
+          <EmptyState
+            bordered
+            icon={Landmark}
+            title="Aucune déclaration de TVA à déposer"
+            description="La société relève de la franchise en base de TVA (CGI, art. 293 B), ou elle est exonérée et n’a enregistré aucune opération taxable : elle n’a pas de déclaration de TVA à déposer. Si elle dépasse les plafonds de la franchise ou opte pour le paiement de la TVA, changez son régime dans les informations de la société. Une société exonérée qui réalise des opérations taxables les déclare."
+            action={
+              <Button asChild size="sm" variant="outline">
+                <Link href={`/${companyId}/informations#regimes-fiscaux`}>Voir les régimes fiscaux</Link>
+              </Button>
+            }
+          />
+        </div>
+      ) : view.status === 'not-covered' ? (
         <EmptyState
           bordered
-          icon={Landmark}
-          title="Aucune déclaration de TVA à déposer"
-          description="La société relève de la franchise en base de TVA (CGI, art. 293 B) ou est exonérée : elle ne facture pas de TVA, ne la déduit pas et n’a pas de déclaration de TVA à déposer. Si elle dépasse les seuils ou opte pour le paiement de la TVA, changez son régime dans les informations de la société."
-          action={
-            <Button asChild size="sm" variant="outline">
-              <Link href={`/${companyId}/informations#regimes-fiscaux`}>Voir les régimes fiscaux</Link>
-            </Button>
-          }
+          icon={Info}
+          title="Déclaration annuelle d’un exercice décalé non couverte"
+          description="La société est au régime simplifié avec un exercice qui ne finit pas le 31 décembre : sa déclaration annuelle porte sur l’exercice et se dépose dans les trois mois de la clôture. Kledg la date dans les échéances mais ne la prépare pas. Le régime simplifié s’arrête à la fin de l’exercice qui comprend le 31 décembre 2026 (CGI, art. 287) : les déclarations CA3 suivantes sont préparées ici."
         />
       ) : view.status === 'missing-regime' ? (
         <EmptyState
@@ -790,5 +801,37 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
         </>
       )}
     </div>
+  )
+}
+
+/**
+ * The check of the franchise ceilings (lib/vat-returns/franchise.ts): the
+ * date VAT is due when one is exceeded, else the turnover against them.
+ * A warning only: the regime is changed by the user.
+ */
+function FranchiseCeilingNotice({ companyId, check }: { companyId: string; check: VatReturnView['franchiseCheck'] }) {
+  if (!check) return null
+  if (check.message) {
+    return (
+      <Alert variant="destructive">
+        <Info aria-hidden />
+        <AlertTitle>Plafond de la franchise en base dépassé</AlertTitle>
+        <AlertDescription className="space-y-2">
+          <p>{check.message}</p>
+          <p className="text-xs">{check.sources.map((s) => s.label).join(' ; ')}</p>
+          <Button asChild size="sm" variant="outline">
+            <Link href={`/${companyId}/informations#regimes-fiscaux`}>Changer le régime de TVA</Link>
+          </Button>
+        </AlertDescription>
+      </Alert>
+    )
+  }
+  const total = check.current.find((c) => c.kind === 'total')
+  const services = check.current.find((c) => c.kind === 'services')
+  return (
+    <p className="text-muted-foreground text-sm" data-testid="franchise-ceilings">
+      Franchise en base, plafonds {check.year} ({check.sources[check.sources.length - 1]?.label})&nbsp;: chiffre d’affaires {formatCentsFr(total?.turnoverCents ?? 0)} sur{' '}
+      {formatCentsFr(total?.ceilingCents ?? 0)}, dont prestations de services {formatCentsFr(services?.turnoverCents ?? 0)} sur {formatCentsFr(services?.ceilingCents ?? 0)}. Au-delà, la TVA est due dès le jour du dépassement.
+    </p>
   )
 }

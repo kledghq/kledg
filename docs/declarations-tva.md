@@ -23,10 +23,11 @@ calendrier (`vatFilingAt`, `lib/deadlines/engine.ts`) :
 
 | Régime | Déclaration | Période | Source |
 | --- | --- | --- | --- |
-| Réel normal (et mini réel) | 3310-CA3-SD | Le mois ; le trimestre quand la TVA annuelle est inférieure à 4 000 € (option « trimestrielle » des paramètres des échéances) | CGI art. 287, 2 ; BOI-TVA-DECLA-20-20-10-10 |
-| Réel simplifié, jusqu'en 2026 | 3517-S-SD CA12 | L'année civile, avec deux acomptes en juillet (55 %) et en décembre (40 %) | CGI art. 287, 3 ; BOI-TVA-DECLA-20-20-30-10 |
+| Réel normal (et mini réel), jusqu'en 2026 | 3310-CA3-SD | Le mois ; le trimestre quand la TVA annuelle est inférieure à 4 000 € (option « trimestrielle » des paramètres des échéances) | CGI art. 287, 2 ; BOI-TVA-DECLA-20-20-10-10 |
+| Réel normal, à partir de 2027 | 3310-CA3-SD | Le trimestre par défaut quand le chiffre d'affaires (comptes 70 des écritures validées) ne dépasse pas 1 000 000 € l'année civile précédente et 1 100 000 € l'année en cours ; le mois au-delà de 1 000 000 € l'année précédente, ou sur option (« Mensuelle » dans les paramètres des échéances). Au-delà de 1 100 000 € dans l'année, l'échéance l'indique (mois d'office dès le dépassement). La condition de 4 000 € de TVA disparaît | CGI art. 287, 3 et 3 bis (LEGIARTI000051190827) |
+| Réel simplifié, jusqu'en 2026 | 3517-S-SD CA12 | L'année civile, avec deux acomptes en juillet (55 %) et en décembre (40 %). Pour un exercice qui ne finit pas le 31 décembre, l'exercice : déclaration dans les trois mois de la clôture, régime gardé jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. Kledg la date dans les échéances, la page affiche « non couverte » | CGI art. 287, 3 (et NOTA de la version 2027) ; CIBS art. A161-28 ; BOI-TVA-DECLA-20-20-30-10 |
 | Réel simplifié, à partir de 2027 | 3310-CA3-SD | Le trimestre par défaut, le mois sur demande : le régime simplifié de TVA est supprimé au 1er janvier 2027. Le trimestre suppose un chiffre d'affaires (comptes 70 des écritures validées) d'au plus 1 000 000 € l'année civile précédente et 1 100 000 € l'année en cours : au-delà de 1 000 000 € l'année précédente, Kledg passe au mois ; au-delà de 1 100 000 € dans l'année, l'échéance l'indique (mois d'office dès le dépassement) | loi n° 2025-127, art. 38 ; impots.gouv.fr |
-| Franchise en base, exonération | Aucune | La page indique qu'il n'y a rien à déposer | CGI art. 293 B ; BOI-TVA-DECLA-40 |
+| Franchise en base ; exonération sans opération taxable | Aucune | La page indique qu'il n'y a rien à déposer et, en franchise, compare le chiffre d'affaires aux plafonds (voir [Franchise en base](#franchise-en-base)). Une société exonérée qui a collecté de la TVA dans l'année ou l'année précédente, ou qui est partiellement redevable, dépose ses déclarations selon son régime | CGI art. 293 B ; BOI-TVA-DECLA-40 |
 | Inconnu | Aucune | La page demande de renseigner le régime | |
 
 Les périodes sont nommées comme les échéances du calendrier : `2026-09`
@@ -37,9 +38,51 @@ déclaration n'est pas encore échue ; sinon la période en cours. Chaque
 déclaration » vers sa période ; un acompte de juillet ou de décembre ouvre
 la CA12 de l'année précédente, sur laquelle il est calculé.
 
-Non couvert : l'option CA12E (exercice qui ne finit pas le 31 décembre), un
-changement de régime au milieu d'un trimestre ou d'une année (la période
-reste celle du premier mois), les déclarations des DOM.
+En 2026, au réel simplifié, les échéances signalent les cas où la TVA se
+déclare chaque mois sur CA3 : TVA due de l'année précédente supérieure à
+15 000 € (CGI art. 287, 3 bis, version 2026 ; BOI-TVA-DECLA-20-20-30-10,
+§ 250) et acquisitions intracommunautaires de biens (art. 287, 3 ter ;
+§ 425), lues sur 4452 (hors 44528) avec une charge de classe 6 ou 2, ou sur
+44527 pour une importation. Un avertissement seulement : Kledg ne change pas
+le régime.
+
+Non couvert : la déclaration annuelle d'un exercice qui ne finit pas le
+31 décembre (datée, pas préparée), un changement de régime au milieu d'un
+trimestre ou d'une année (la période reste celle du premier mois), les
+déclarations des DOM.
+
+À partir de 2027, aucun texte transitoire ne règle le cas d'une société
+déposant déjà des CA3 mensuelles : Kledg applique le trimestre par défaut,
+la société choisit « Mensuelle » si elle garde le mois.
+
+## Franchise en base
+
+La franchise se lit au régime de TVA en vigueur à la date de l'opération
+(historique des régimes, sinon le champ `vatRegime` à `franchise`,
+`lib/companies/vat-regime-on.ts`). Le champ `isVatExempt` désigne une
+exonération (formation, santé), appliquée opération par opération : une
+société exonérée peut facturer de la TVA.
+
+- Ventes : une facture de vente avec TVA est refusée seulement si la société
+  est en franchise à la date de la facture ; une franchise qui prend fin en
+  cours d'année laisse facturer la TVA dès la date de changement.
+- Achats : aucune TVA déductible en franchise (CGI art. 293 B ; CIBS
+  art. L233-21 et L221-4, 1° à partir de 2027) ; la déduction reprend après
+  la fin de la franchise.
+- Plafonds (`lib/vat-returns/franchise.ts`), paramètres datés : CGI
+  art. 293 B jusqu'au 31 décembre 2026, CIBS art. L233-9 et L233-10 à partir
+  de 2027. 85 000 € (année précédente) et 93 500 € (année en cours), dont
+  37 500 € et 41 250 € pour les prestations de services (comptes 704 à
+  706) ; avocats, auteurs et artistes-interprètes 50 000 € / 55 000 € et
+  35 000 € / 38 500 € (paramètre « Plafonds de la franchise en base » des
+  échéances). Plafond de l'année de création proratisé (CGI art. 293 D, III ;
+  CIBS art. L233-13).
+- Contrôle (`franchise-check.service.ts`) : chiffre d'affaires des comptes 70
+  des écritures validées, par jour. Dépassement l'année précédente : la
+  franchise prend fin le 1er janvier ; dépassement dans l'année : le jour du
+  dépassement (CIBS art. L233-3). Un avertissement sur la page des
+  déclarations, la page Échéances et le widget du tableau de bord : Kledg ne
+  change pas le régime.
 
 ## Ce que Kledg lit dans les comptes
 

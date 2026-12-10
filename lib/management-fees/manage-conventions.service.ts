@@ -21,7 +21,8 @@ import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
-import { dayToDate } from '@/lib/accounting/entry-date'
+import { dayToDate, todayParis } from '@/lib/accounting/entry-date'
+import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
 import { calendarDay, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
 import { formatVatRate, isFrenchVatRate } from '@/lib/invoices/amounts'
@@ -202,9 +203,10 @@ export async function getConvention(holdingId: string, id: string, access: Group
 /** Checks of a convention that need no subsidiary: one French 400 listing every problem. */
 async function checkConvention(holdingId: string, input: ConventionInput): Promise<void> {
   const errors: string[] = []
-  const holding = await prisma.company.findUnique({ where: { id: holdingId }, select: { isVatExempt: true } })
+  // The franchise is the VAT regime of today (lib/companies/vat-regime-on.ts); each invoice is checked again on its date.
+  const holding = await vatRegimeOn(holdingId, todayParis())
   if (!isFrenchVatRate(input.vatRateBp)) errors.push(`${formatVatRate(input.vatRateBp)} n’est pas un taux de TVA français.`)
-  if (holding?.isVatExempt && input.vatRateBp !== 0) {
+  if (holding.franchise && input.vatRateBp !== 0) {
     errors.push('La holding bénéficie de la franchise en base de TVA (CGI art. 293 B) : ses factures sont sans TVA, choisissez 0 %.')
   }
   const revenueError = accountCodeError('CUSTOMER', 'line', input.revenueAccountCode)

@@ -24,6 +24,10 @@ const LEGIFRANCE_SECTION = 'https://www.legifrance.gouv.fr/codes/section_lc/'
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/'
 
 const CGI_287 = { label: 'CGI, art. 287', url: `${LEGIFRANCE}LEGIARTI000048826856` }
+/** CGI art. 287 in force from 2027-01-01 (loi n° 2025-127, art. 38): quarterly CA3 under 1 000 000 €, monthly option, NOTA on exercices not closed on 31 December. */
+const CGI_287_2027 = { label: 'CGI, art. 287 (à partir du 1er janvier 2027)', url: `${LEGIFRANCE}LEGIARTI000051190827` }
+const CIBS_A161_28 = { label: 'CIBS, art. A161-28 (échéances déclaratives)', url: `${LEGIFRANCE}LEGIARTI000051359502` }
+const CGI_ANN2_242_SEPTIES_A = { label: 'CGI, annexe II, art. 242 septies A (exercice décalé)', url: `${LEGIFRANCE}LEGIARTI000049826453` }
 const CGI_ANN4_39 = { label: 'CGI, annexe IV, art. 39', url: `${LEGIFRANCE}LEGIARTI000030190488` }
 const BOI_TVA_DATES = {
   label: 'BOI-TVA-DECLA-20-20-10-10 (dates de dépôt)',
@@ -97,24 +101,24 @@ export const RULES = {
     category: 'tva',
     form: 'CA3',
     summary:
-      "Au réel normal, la TVA d'un mois est déclarée et payée le mois suivant (CA3), à une date comprise entre le 15 et le 24 selon la forme juridique, la situation géographique et le numéro SIREN : le 19 au plus tôt pour une société, le 23 pour une SA, le 15 pour un entrepreneur individuel. Quand la TVA annuelle est inférieure à 4 000 €, la déclaration peut être trimestrielle. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.",
-    sources: [CGI_287, CGI_ANN4_39, BOI_TVA_DATES],
+      "Au réel normal, la TVA est déclarée et payée sur CA3 le mois suivant la période, à une date comprise entre le 15 et le 24 selon la forme juridique, la situation géographique et le numéro SIREN : le 19 au plus tôt pour une société, le 23 pour une SA, le 15 pour un entrepreneur individuel. Jusqu'en 2026, la déclaration est mensuelle, trimestrielle quand la TVA annuelle est inférieure à 4 000 €. À partir du 1er janvier 2027, elle est trimestrielle quand le chiffre d'affaires majoré des acquisitions taxables ne dépasse pas 1 000 000 € l'année précédente et 1 100 000 € l'année en cours, mensuelle au-delà ou sur option. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.",
+    sources: [CGI_287, CGI_287_2027, CGI_ANN4_39, BOI_TVA_DATES],
   },
   'tva-ca12': {
     id: 'tva-ca12',
     category: 'tva',
     form: 'CA12',
     summary:
-      "Au réel simplifié, la déclaration annuelle CA12 de l'année civile est due le deuxième jour ouvré qui suit le 1er mai (CA12E dans les trois mois de la clôture sur option, pour un exercice qui ne finit pas le 31 décembre). Le régime simplifié est supprimé au 1er janvier 2027 : la dernière CA12, celle de 2026, est due le 4 mai 2027, puis la TVA se déclare sur CA3, trimestrielle par défaut.",
-    sources: [CGI_287, BOI_TVA_RSI, RSI_ABOLISHED],
+      "Au réel simplifié, la déclaration annuelle porte sur l'exercice : pour un exercice clos le 31 décembre, CA12 due le deuxième jour ouvré qui suit le 1er mai ; pour un autre exercice, dans les trois mois de la clôture. Le régime simplifié est supprimé au 1er janvier 2027 : la dernière CA12, celle de 2026, est due le 4 mai 2027. Pour un exercice qui ne finit pas le 31 décembre, le régime s'applique jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. La TVA se déclare ensuite sur CA3, trimestrielle par défaut.",
+    sources: [CGI_287, CGI_287_2027, CIBS_A161_28, BOI_TVA_RSI, RSI_ABOLISHED],
   },
   'tva-acompte': {
     id: 'tva-acompte',
     category: 'tva',
     form: 'Acompte CA12',
     summary:
-      "Au réel simplifié, deux acomptes sont versés en juillet (55 % de la TVA de l'année précédente) et en décembre (40 %), à la même date que la CA3 du mois pour la société. Pas d'acompte quand la TVA de l'année précédente est inférieure à 1 000 €. Les acomptes de 2027 tombent avec la suppression du régime simplifié.",
-    sources: [CGI_287, BOI_TVA_RSI, RSI_ABOLISHED],
+      "Au réel simplifié, deux acomptes sont versés en juillet (55 % de la TVA de l'exercice précédent) et en décembre (40 %), à la même date que la CA3 du mois pour la société ; pour un exercice qui ne finit pas le 31 décembre, la dernière déclaration annuelle déposée les fixe. Pas d'acompte quand la TVA de l'exercice précédent est inférieure à 1 000 €. Aucun acompte après la fin du régime simplifié.",
+    sources: [CGI_287, CGI_ANN2_242_SEPTIES_A, BOI_TVA_RSI, RSI_ABOLISHED],
   },
   'is-acompte': {
     id: 'is-acompte',

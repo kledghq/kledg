@@ -3,8 +3,9 @@
  * the option to pay VAT on services on debits. CGI art. 269, 2, c: VAT on
  * services is due when the price is received, unless the company opted to
  * pay it on debits (the option is then printed on its invoices, CGI ann. II
- * art. 242 nonies A, I, 11° bis). The VAT franchise (isVatExempt) is shown
- * here and edited with the company's information. The mention of the
+ * art. 242 nonies A, I, 11° bis). The VAT franchise (the VAT regime of
+ * today, lib/companies/vat-regime-on.ts) and the exemption (isVatExempt)
+ * are shown here and edited with the company's information. The mention of the
  * invoices of exempt training sales is set here too.
  */
 
@@ -12,6 +13,8 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
+import { todayParis } from '@/lib/accounting/entry-date'
+import { vatRegimeOn } from './vat-regime-on'
 import { MAX_MENTION_LENGTH, VAT_EXEMPTIONS } from '@/lib/invoices/vat-exemptions'
 
 /** Body of PUT /api/companies/[id]/vat-settings. */
@@ -29,18 +32,30 @@ export const VatSettingsBodySchema = z.object({
 export interface VatSettings {
   servicesVatOnDebits: boolean
   isVatExempt: boolean
+  /** Franchise en base today (VAT regime of the day, history first). */
+  franchise: boolean
   vatExemptionMention: string | null
   /** The mention printed when the company set none. */
   defaultVatExemptionMention: string
 }
 
-const SELECT = { servicesVatOnDebits: true, isVatExempt: true, vatExemptionMention: true } as const
-const withDefault = (row: Omit<VatSettings, 'defaultVatExemptionMention'>): VatSettings => ({ ...row, defaultVatExemptionMention: VAT_EXEMPTIONS.training.defaultMention })
+const SELECT = { servicesVatOnDebits: true, isVatExempt: true, vatExemptionMention: true, vatRegime: true } as const
+
+async function withDefault(companyId: string, row: { servicesVatOnDebits: boolean; isVatExempt: boolean; vatExemptionMention: string | null; vatRegime: string | null }): Promise<VatSettings> {
+  const { franchise } = await vatRegimeOn(companyId, todayParis(), { fallback: row.vatRegime })
+  return {
+    servicesVatOnDebits: row.servicesVatOnDebits,
+    isVatExempt: row.isVatExempt,
+    franchise,
+    vatExemptionMention: row.vatExemptionMention,
+    defaultVatExemptionMention: VAT_EXEMPTIONS.training.defaultMention,
+  }
+}
 
 export async function getVatSettings(companyId: string): Promise<VatSettings> {
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: SELECT })
   if (!company) throw new NotFoundError('Société introuvable')
-  return withDefault(company)
+  return withDefault(companyId, company)
 }
 
 export async function updateVatSettings(companyId: string, input: z.infer<typeof VatSettingsBodySchema>): Promise<VatSettings> {
@@ -53,5 +68,5 @@ export async function updateVatSettings(companyId: string, input: z.infer<typeof
     select: SELECT,
   })
   await writeAuditLog('info', 'VAT settings updated', { action: 'UPDATE_VAT_SETTINGS', companyId, metadata: input })
-  return withDefault(company)
+  return withDefault(companyId, company)
 }

@@ -22,7 +22,7 @@ règle et ses sources officielles (`lib/deadlines/rules.ts`) :
 
 | Catégorie | Échéances | Sources |
 | --- | --- | --- |
-| TVA | CA3 mensuelle ou trimestrielle, CA12 et ses acomptes (réel simplifié supprimé en 2027) | CGI, art. 287 ; CGI, ann. IV, art. 39 ; BOI-TVA-DECLA-20-20-10-10 et 20-30-10 |
+| TVA | CA3 mensuelle ou trimestrielle (à partir de 2027 : trimestrielle par défaut jusqu'à 1 000 000 € de chiffre d'affaires, mensuelle au-delà ou sur option), CA12 et ses acomptes (réel simplifié supprimé en 2027 ; pour un exercice décalé, CA12 dans les trois mois de la clôture et régime gardé jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026), avertissements de 2026 sur la CA3 mensuelle d'office (TVA due supérieure à 15 000 €, acquisitions intracommunautaires), dépassement des plafonds de la franchise en base | CGI, art. 287 (versions 2026 et 2027) ; CGI, ann. II, art. 242 septies A ; CIBS, art. A161-28, L233-3, L233-9 et L233-10 ; CGI, ann. IV, art. 39 ; BOI-TVA-DECLA-20-20-10-10 et 20-30-10 |
 | IS | Acomptes 2571 et solde 2572 | CGI, art. 1668 ; BOI-IS-DECLA-20-10 |
 | Liasse | Déclaration de résultat 2065 et liasse, DAS2 (avec la liasse pour une société à l'IS, le deuxième jour ouvré après le 1er mai sinon ; 15 jours de plus en ligne) | CGI, art. 223 et 240 ; BOI-BIC-DECLA-30-70-20 |
 | CFE | Acompte du 15 juin (d'après l'avis de l'année précédente quand il est saisi), solde du 15 décembre, déclaration initiale 1447-C-SD, déclaration modificative 1447-M-SD | CGI, art. 1477, 1478 et 1679 quinquies |

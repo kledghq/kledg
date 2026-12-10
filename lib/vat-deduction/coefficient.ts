@@ -6,7 +6,8 @@
  *
  * - Subject to VAT on all its operations (neither exempt nor partial): full
  *   deduction (null), the behaviour of every other company.
- * - Franchise en base (CGI art. 293 B): no deduction at all (0).
+ * - Franchise en base (CGI art. 293 B; CIBS art. L233-21 from 2027), read
+ *   from the VAT regime of the day: no deduction at all (0).
  * - Exempt (isVatExempt) or partly exempt (partialVatDeduction): the
  *   provisional coefficient de déduction of the year of the day, the
  *   coefficient d'assujettissement times the provisional coefficient de
@@ -17,6 +18,7 @@
 
 import { prisma } from '@/lib/prisma'
 import { calendarDayOf } from '@/lib/utils/date'
+import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
 import { loadRevenueRows } from './load-revenue'
 import { summarizeRevenue, type AccountSetting, type RevenueSummary, type VatTreatment } from './revenue'
 import { deductionPercent, provisionalTaxation, roundUpPercent, type ProvisionalSource } from './rules'
@@ -32,21 +34,20 @@ interface CompanyVat {
   vatRegime: string | null
 }
 
-/** The VAT regime written on a day: the history row covering it (whole company), else the company field. */
-async function regimeOn(companyId: string, company: CompanyVat, day: string): Promise<string | null> {
-  const at = new Date(`${day}T00:00:00.000Z`)
-  const row = await prisma.taxRegimeHistory.findFirst({
-    where: { companyId, regimeType: 'vat', establishmentId: null, startDate: { lte: at }, OR: [{ endDate: null }, { endDate: { gte: at } }] },
-    orderBy: { startDate: 'desc' },
-    select: { regime: true },
-  })
-  return row?.regime ?? company.vatRegime
-}
-
+/**
+ * How the company deducts on `day`. The franchise is read from the VAT
+ * regime of the day for every company (lib/companies/vat-regime-on.ts),
+ * whatever the flags: a company created as "franchise" (isVatExempt false)
+ * deducts nothing (CGI art. 293 B until 2026-12-31; CIBS art. L233-21 and
+ * L221-4, 1°, from 2027-01-01: the franchise is an "exonération
+ * dérogatoire", which opens no right to deduct). A franchise ended by a
+ * regime change deducts again from the change.
+ */
 export async function deductionModeOn(companyId: string, day: string): Promise<{ mode: DeductionMode; company: CompanyVat | null }> {
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { isVatExempt: true, partialVatDeduction: true, vatRegime: true } })
-  if (!company || (!company.isVatExempt && !company.partialVatDeduction)) return { mode: 'full', company }
-  if ((await regimeOn(companyId, company, day)) === 'franchise') return { mode: 'franchise', company }
+  if (!company) return { mode: 'full', company }
+  if ((await vatRegimeOn(companyId, day, { fallback: company.vatRegime })).franchise) return { mode: 'franchise', company }
+  if (!company.isVatExempt && !company.partialVatDeduction) return { mode: 'full', company }
   return { mode: 'coefficient', company }
 }
 

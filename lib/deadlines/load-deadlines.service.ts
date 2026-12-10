@@ -24,6 +24,7 @@ import { parseDeadlineSettings, type DeadlineSettings } from './settings'
 import type { DeadlineRule } from './types'
 import { trackDeadlines } from '@/lib/declarations/load-declaration-statuses.service'
 import type { TrackedDeadline } from '@/lib/declarations/status'
+import { loadFranchiseCheck } from '@/lib/vat-returns/franchise-check.service'
 
 /** Fiscal years and regime rows read at most (a company has a few dozen in a lifetime). */
 const MAX_FISCAL_YEARS = 100
@@ -101,7 +102,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   const [company, fiscalYears, history, approvals, localTaxes, trainingEstablishments, payrollRows] = await Promise.all([
     prisma.company.findUnique({
       where: { id: companyId },
-      select: { legalType: true, vatRegime: true, isVatExempt: true, corporateTaxRegime: true, foundationDate: true, deadlineSettings: true, shareCapital: true },
+      select: { legalType: true, vatRegime: true, isVatExempt: true, partialVatDeduction: true, corporateTaxRegime: true, foundationDate: true, deadlineSettings: true, shareCapital: true },
     }),
     prisma.fiscalYear.findMany({
       where: { companyId },
@@ -162,6 +163,41 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       )
     GROUP BY 1
   `
+  // VAT of each calendar year, settlements left out (an entry touching 4455, 44567, 44581 or 44583 settles or pays a
+  // return): what was collected (4457 except 44578 taxes assimilées and 44579 OSS), self-assessed (4452) and deducted
+  // (4456). Collected VAT tells an exempt company that made taxable operations (engine.ts, normalizeVat); the VAT
+  // due, the 15 000 € test of CGI art. 287, 3 bis (2026 text).
+  const vatByYear = await prisma.$queryRaw<Array<{ year: number; collected: bigint | null; selfAssessed: bigint | null; deducted: bigint | null }>>`
+    SELECT extract(year FROM e."date")::int AS year,
+      round(sum(l."credit" - l."debit") FILTER (WHERE a."code" LIKE '4457%' AND a."code" NOT LIKE '44578%' AND a."code" NOT LIKE '44579%') * 100)::bigint AS collected,
+      round(sum(l."credit" - l."debit") FILTER (WHERE a."code" LIKE '4452%') * 100)::bigint AS "selfAssessed",
+      round(sum(l."debit" - l."credit") FILTER (WHERE a."code" LIKE '4456%') * 100)::bigint AS deducted
+    FROM "entry_lines" l
+    JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
+    JOIN "accounts" a ON a."id" = l."accountId"
+    WHERE e."companyId" = ${companyId} AND e."status" = 'validated' AND (a."code" LIKE '4457%' OR a."code" LIKE '4452%' OR a."code" LIKE '4456%')
+      AND NOT EXISTS (
+        SELECT 1 FROM "entry_lines" s JOIN "accounts" sa ON sa."id" = s."accountId"
+        WHERE s."accountingEntryId" = e."id" AND (sa."code" LIKE '4455%' OR sa."code" LIKE '44567%' OR sa."code" LIKE '44581%' OR sa."code" LIKE '44583%')
+      )
+    GROUP BY 1
+  `
+  // First intra-Community acquisition of goods (purchases 60 except 604, fixed assets 2) or import (44527) self-assessed
+  // in each year: the monthly CA3 of CGI art. 287, 3 ter (2026 text), not the services of art. 283, 2.
+  const acquisitions = await prisma.$queryRaw<Array<{ year: number; first: Date }>>`
+    SELECT extract(year FROM e."date")::int AS year, min(e."date") AS first
+    FROM "accounting_entries" e
+    WHERE e."companyId" = ${companyId} AND e."status" = 'validated'
+      AND EXISTS (
+        SELECT 1 FROM "entry_lines" v JOIN "accounts" va ON va."id" = v."accountId"
+        WHERE v."accountingEntryId" = e."id" AND va."code" LIKE '4452%' AND va."code" NOT LIKE '44528%' AND v."credit" > 0
+          AND (va."code" LIKE '44527%' OR EXISTS (
+            SELECT 1 FROM "entry_lines" g JOIN "accounts" ga ON ga."id" = g."accountId"
+            WHERE g."accountingEntryId" = e."id" AND g."debit" > 0 AND ((ga."code" LIKE '60%' AND ga."code" NOT LIKE '604%') OR ga."code" LIKE '2%')
+          ))
+      )
+    GROUP BY 1
+  `
   const thresholdCents = new Map<number, number>()
   for (const row of [...turnover, ...selfAssessed]) thresholdCents.set(row.year, (thresholdCents.get(row.year) ?? 0) + Number(row.cents))
   const local = localTaxes.map((row) => ({ year: row.year, cfeTotalCents: row.cfeTotal === null ? null : parseCents(row.cfeTotal), cfeAcompteCents: row.cfeAcompte === null ? null : parseCents(row.cfeAcompte) }))
@@ -182,6 +218,11 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       })),
       // Chiffre d'affaires majoré des acquisitions taxables per calendar year: the threshold of the quarterly CA3 from 2027
       turnoverCentsByYear: Object.fromEntries(thresholdCents),
+      partialVatDeduction: company.partialVatDeduction,
+      collectedVatCentsByYear: Object.fromEntries(vatByYear.map((r) => [r.year, Number(r.collected ?? 0)])),
+      vatDueCentsByYear: Object.fromEntries(vatByYear.map((r) => [r.year, Number(r.collected ?? 0) + Number(r.selfAssessed ?? 0) - Number(r.deducted ?? 0)])),
+      goodsAcquisitionFirstDayByYear: Object.fromEntries(acquisitions.map((r) => [r.year, day(r.first)])),
+      exercices: fiscalYears.map((fy) => ({ startDate: day(fy.startDate), endDate: day(fy.endDate) })),
     },
     fiscalYears: fiscalYears.map((fy) => ({ id: fy.id, year: fy.year, startDate: day(fy.startDate), endDate: day(fy.endDate), isClosed: fy.isClosed })),
     settings: parseDeadlineSettings(company.deadlineSettings),
@@ -218,6 +259,8 @@ export interface DeadlinesWidgetData {
   deadlines: TrackedDeadline[]
   /** No VAT regime is known: the VAT deadlines cannot be listed. */
   missingRegimes: boolean
+  /** Franchise en base with a ceiling exceeded (lib/vat-returns/franchise.ts): the warning, with the day VAT is due. */
+  franchiseAlert?: string | null
 }
 
 export async function loadDeadlinesWidget(companyId: string, now?: Date): Promise<DeadlinesWidgetData> {
@@ -235,6 +278,7 @@ export async function loadDeadlinesWidget(companyId: string, now?: Date): Promis
     overdueDays: WIDGET_OVERDUE_DAYS,
     deadlines,
     missingRegimes: missingVatRegime(context.company),
+    franchiseAlert: (await loadFranchiseCheck(companyId, now))?.message ?? null,
   }
 }
 
@@ -255,6 +299,8 @@ export interface DeadlinesView {
   rules: DeadlineRule[]
   settings: DeadlineSettings
   missingRegimes: boolean
+  /** Franchise en base with a ceiling exceeded (lib/vat-returns/franchise.ts): the warning, with the day VAT is due. */
+  franchiseAlert?: string | null
 }
 
 export async function loadDeadlinesView(companyId: string, query: DeadlinesQuery, now?: Date): Promise<DeadlinesView> {
@@ -275,5 +321,6 @@ export async function loadDeadlinesView(companyId: string, query: DeadlinesQuery
     rules: RULE_LIST.filter((r) => usedRules.has(r.id)),
     settings: context.settings,
     missingRegimes: missingVatRegime(context.company),
+    franchiseAlert: (await loadFranchiseCheck(companyId, now))?.message ?? null,
   }
 }
