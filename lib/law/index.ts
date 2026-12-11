@@ -1,6 +1,6 @@
 /**
  * Law as code: rules written in Catala next to the text of the law
- * (droit/) and compiled to TypeScript (src/generated) by the
+ * (codes/, laid out like the codes; rules in regles/) and compiled to TypeScript (src/generated) by the
  * TypeScript backend of the Catala fork, https://github.com/kledghq/catala
  * (branch typescript-backend). Regenerate with scripts/generate.sh; never
  * edit generated/ or runtime/ by hand (the manifest test fails). The whole
