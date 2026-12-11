@@ -2,7 +2,7 @@
 
 Rules of law are written in [Catala](https://catala-lang.org), next to the
 text of the law, in their own repository: **kledghq/law** (checked out as
-`../kledg-law`). Its tree is laid out like the codes (`codes/`, one file per article at its place; `COVERAGE.md` shows what is held). Each article Kledg computes is a Catala module at its place (`cgi_287.catala_fr`, `> Module Cgi_287`): its versions, a scope picking the one in force, the code under each version and its tests; articles that refer to others import them (`> Usage de Cgi_1657`). Its README holds the conventions, the workflow for adding a
+`../kledg-law`). Its tree is laid out like the codes (`codes/`, one file per article at its place; `COVERAGE.md` shows what is held). Each article Kledg computes is a Catala module in its own file, `article_287.catala_fr` in place of `article_287.md` (`> Module Cgi_287`): its versions, a scope picking the one in force, the code under each version and its tests; articles that refer to others import them (`> Usage de Cgi_1657`). Its README holds the conventions, the workflow for adding a
 rule and what to do when the law changes. Kledg gets the compiled TypeScript:
 
 | Path | What |
@@ -32,9 +32,9 @@ repository holds. Kledg never guesses a rule for a day it holds no text for:
 ## End to end, on L441-10
 
 1. In kledg-law: `python3 -I scripts/law.py implement CCOM L441-10 --from
-   2019-04-26` turns the article's Markdown into a module that compiles, with
+   2019-04-26` turns `article_l441_10.md` into `article_l441_10.catala_fr`, a module that compiles, with
    both versions, their LEGIARTI ids and dates, at the article's place:
-   `codes/code_de_commerce/partie_legislative/livre_4/titre_4/chapitre_1/section_3/sous_section_2/ccom_l441_10.catala_fr`.
+   `codes/code_de_commerce/partie_legislative/livre_4/titre_4/chapitre_1/section_3/sous_section_2/article_l441_10.catala_fr`.
 2. Declare the scope, write the code under each version and the `#[test]`
    scopes in the same file; `scripts/run.sh` runs them.
 3. `python3 -I scripts/law.py sync`, then `law.py check`: structure, places,
