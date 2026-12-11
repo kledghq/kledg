@@ -2,8 +2,9 @@
 
 import * as R from '../runtime'
 import { art, cents, day, money, optionalCents, type CeilingPair, type Dated, type LawSource } from './common'
-import * as FranchiseRule from '../generated/Tva_franchise_en_base'
-import * as Ca3 from '../generated/Tva_periodicite_ca3'
+import * as Cgi293B from '../generated/Cgi_293_b'
+import * as CibsL2333 from '../generated/Cibs_l233_3'
+import * as Ca3 from '../generated/Cgi_287'
 
 // Franchise en base de TVA
 
@@ -45,12 +46,22 @@ export interface Franchise {
   secondaryCeiling: CeilingPair
 }
 
-const FRANCHISE_SOURCES: Record<Exclude<FranchiseRule.Texte['tag'], 'AucunTexte'>, LawSource[]> = {
+/** The text that applies: CGI 293 B until 2026, then CIBS L233-3, 9 and 10. */
+export type FranchiseVersion = 'Cgi293B' | 'Cibs'
+
+const FRANCHISE_SOURCES: Record<FranchiseVersion, LawSource[]> = {
   Cgi293B: [art('CGI, art. 293 B, I, I bis et II', 'LEGIARTI000052488142')],
   Cibs: [art('CIBS, art. L233-3', 'LEGIARTI000054524584'), art('CIBS, art. L233-9', 'LEGIARTI000054524566'), art('CIBS, art. L233-10', 'LEGIARTI000054524564')],
 }
 
-function franchiseTurnover(t: FranchiseTurnover, name: string): FranchiseRule.ChiffreAffaires {
+interface Turnover {
+  toutesOperations: bigint
+  prestationsDeServices: bigint
+  operationsMetiers: bigint
+  autresOperations: bigint
+}
+
+function franchiseTurnover(t: FranchiseTurnover, name: string): Turnover {
   const zero = BigInt(0)
   if ('allCents' in t) {
     return { toutesOperations: money(t.allCents, `${name}.allCents`), prestationsDeServices: money(t.servicesCents, `${name}.servicesCents`), operationsMetiers: zero, autresOperations: zero }
@@ -60,35 +71,53 @@ function franchiseTurnover(t: FranchiseTurnover, name: string): FranchiseRule.Ch
   return { toutesOperations: professional + other, prestationsDeServices: zero, operationsMetiers: professional, autresOperations: other }
 }
 
-/** Whether a company benefits from the franchise en base de TVA on `asOf`. */
-export function franchiseEligibility(input: FranchiseInput): Dated<Franchise> {
+/**
+ * Whether a company benefits from the franchise en base de TVA on `asOf`.
+ * Each article is its own Catala module: CIBS L233-3 (with L233-9 and
+ * L233-10) from 2027, CGI 293 B from 1 March 2025 to 31 December 2026; each
+ * says through its TexteApplicable scope whether it applies on that day.
+ */
+export function franchiseEligibility(input: FranchiseInput): Dated<Franchise & { version: FranchiseVersion }> {
   const general = input.activity === 'general'
   for (const [name, t] of [['previousYear', input.previousYear], ['currentYear', input.currentYear]] as const) {
     if (general !== 'allCents' in t) throw new TypeError(`${name}: the turnover split does not match the activity ${input.activity}`)
   }
   const asOf = day(input.asOf)
-  const { texte } = FranchiseRule.texteApplicable({ dateAppreciationIn: asOf })
-  if (texte.tag === 'AucunTexte') return { applicable: false, asOf: input.asOf }
-  const r = FranchiseRule.entrepriseFranchisee({
+  const common = {
     dateAppreciationIn: asOf,
-    activiteIn: general ? FranchiseRule.Activite.Generale(null) : FranchiseRule.Activite.AvocatAuteurArtisteInterprete(null),
     territoireIn: input.eligibleTerritory ?? true,
     renonciationIn: input.waived ?? false,
     chiffreAffairesAnneePrecedenteIn: franchiseTurnover(input.previousYear, 'previousYear'),
     chiffreAffairesAnneeEnCoursIn: franchiseTurnover(input.currentYear, 'currentYear'),
-  })
-  const pair = (p: FranchiseRule.Plafond): CeilingPair => ({ previousYearCents: cents(p.anneeCivilePrecedente), currentYearCents: cents(p.anneeEnCours) })
+  }
+  let version: FranchiseVersion
+  let r: { franchisee: boolean; depassementAnneePrecedente: boolean; depassementAnneeEnCours: boolean; plafondPrincipal: Ceiling; plafondSecondaire: Ceiling }
+  if (CibsL2333.texteApplicable({ dateAppreciationIn: asOf }).texte.tag === 'Cibs') {
+    version = 'Cibs'
+    r = CibsL2333.entrepriseFranchisee({ ...common, activiteIn: general ? CibsL2333.Activite.Generale(null) : CibsL2333.Activite.AvocatAuteurArtisteInterprete(null) })
+  } else if (Cgi293B.texteApplicable({ dateAppreciationIn: asOf }).texte.tag === 'Cgi293B') {
+    version = 'Cgi293B'
+    r = Cgi293B.entrepriseFranchisee({ ...common, activiteIn: general ? Cgi293B.Activite.Generale(null) : Cgi293B.Activite.AvocatAuteurArtisteInterprete(null) })
+  } else {
+    return { applicable: false, asOf: input.asOf }
+  }
+  const pair = (p: Ceiling): CeilingPair => ({ previousYearCents: cents(p.anneeCivilePrecedente), currentYearCents: cents(p.anneeEnCours) })
   return {
     applicable: true,
     asOf: input.asOf,
-    version: texte.tag,
-    sources: FRANCHISE_SOURCES[texte.tag],
+    version,
+    sources: FRANCHISE_SOURCES[version],
     eligible: r.franchisee,
     exceededPreviousYear: r.depassementAnneePrecedente,
     exceededCurrentYear: r.depassementAnneeEnCours,
     mainCeiling: pair(r.plafondPrincipal),
     secondaryCeiling: pair(r.plafondSecondaire),
   }
+}
+
+interface Ceiling {
+  anneeCivilePrecedente: bigint
+  anneeEnCours: bigint
 }
 
 // CA3 periodicity (CGI art. 287)

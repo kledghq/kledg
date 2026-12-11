@@ -2,7 +2,7 @@
 
 import * as R from '../runtime'
 import { art, cents, count, day, money, type Dated, type LawSource } from './common'
-import * as Is from '../generated/Impot_societes_taux'
+import * as Is from '../generated/Cgi_219'
 
 // Impôt sur les sociétés (CGI art. 219, I)
 

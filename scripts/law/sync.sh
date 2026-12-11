@@ -9,8 +9,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 law=${LAW_REPO:-$(cd "$root/.." && pwd)/kledg-law}
 dest=$root/lib/law
 
-if [ -n "$(git -C "$law" status --porcelain -- src droit manifest.json)" ]; then
-  echo "kledg-law has uncommitted changes in src, droit or manifest.json: commit them first" >&2
+if [ -n "$(git -C "$law" status --porcelain -- src manifest.json)" ]; then
+  echo "kledg-law has uncommitted changes in src or manifest.json: commit them first" >&2
   exit 1
 fi
 mkdir -p "$dest"
