@@ -97,8 +97,7 @@ const eslintConfig = defineConfig([
   // Engineering conventions (docs/conventions.md): layer boundaries, logger,
   // dates, money, transactions. Known violators only warn, see the module.
   ...conventionConfigs(),
-  // lib/law is copied from the law repository by scripts/law/sync.sh (tested there); typecheck still covers it.
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "coverage/**", ".claude/**", "lib/law/**", "!lib/law/__tests__/**"]),
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "coverage/**", ".claude/**"]),
 ]);
 
 export default eslintConfig;

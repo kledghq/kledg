@@ -14,7 +14,7 @@
  */
 
 import { formatIsoDateFr } from '@/lib/utils/date'
-import { maxPaymentDueDate } from '@/lib/law'
+import { maxPaymentDueDate } from '@kledg/law'
 import { dueDateOf, PAYMENT_TERMS_DEROGATIONS, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
 
 export type InvoiceStatus = 'draft' | 'posted' | 'partially_paid' | 'paid'

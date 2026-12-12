@@ -1,19 +1,23 @@
-# Law as code (lib/law)
+# Law as code (@kledg/law)
 
 Rules of law are written in [Catala](https://catala-lang.org), next to the
 text of the law, in their own repository: **kledghq/law** (checked out as
 `../kledg-law`). Its tree is laid out like the codes (`codes/`, one file per article at its place; `COVERAGE.md` shows what is held). Each article Kledg computes is a Catala module in its own file, `article_287.catala_fr` in place of `article_287.md` (`> Module Cgi_287`): its versions, a scope picking the one in force, the code under each version and its tests; articles that refer to others import them (`> Usage de Cgi_1657`). Its README holds the conventions, the workflow for adding a
-rule and what to do when the law changes. Kledg gets the compiled TypeScript:
+rule and what to do when the law changes. Kledg gets the compiled TypeScript
+from npm:
 
-| Path | What |
+| Package | What |
 |---|---|
-| `lib/law/` | Copy of the law repository's `src/`: API, generated rules, runtime |
-| `lib/law/vendor.json` | The law repository commit, the Catala compiler, the hash of every copied file |
-| `lib/law/__tests__/law.test.ts` | The rules in Kledg's build, cross-checks with Kledg's own code, the copy unedited |
-| `scripts/law/sync.sh` | Copies the law repository into `lib/law` and writes `vendor.json` |
+| [`@kledg/law`](https://www.npmjs.com/package/@kledg/law) | The typed API and the generated rules, published by the law repository on a tag `vX.Y.Z` |
+| [`@kledg/catala-runtime`](https://www.npmjs.com/package/@kledg/catala-runtime) | The runtime the generated code imports (kledghq/catala, a dependency of `@kledg/law`) |
 
-Never edit `lib/law` by hand: change the law repository, commit there, then
-run `scripts/law/sync.sh` here and commit `lib/law` with what uses it.
+Both versions are pinned exactly in `package.json`. `lib/__tests__/law-package.test.ts`
+runs the package in Kledg's build and cross-checks it with Kledg's own code.
+The law repository's own CI runs the Catala tests and fails when the
+generated code is not up to date.
+
+To take a change of the law repository: release it there (bump the version,
+push the tag), then `pnpm add -E @kledg/law@X.Y.Z` here, with what uses it.
 
 ## Rules Kledg uses
 
@@ -42,7 +46,7 @@ repository holds. Kledg never guesses a rule for a day it holds no text for:
 4. `scripts/generate.sh`: `src/generated/Ccom_l441_10.ts`.
 5. `src/api/commerce.ts`: `maxPaymentDueDate`, with its tests; `pnpm
    typecheck && pnpm test`; commit.
-6. Here: `scripts/law/sync.sh`, then use it (`lib/invoices/status.ts`), and
+6. Release `@kledg/law`; here, `pnpm add -E @kledg/law@X.Y.Z`, then use it (`lib/invoices/status.ts`), and
    `pnpm typecheck && pnpm lint && pnpm test:run`. Kledg's existing invoice
    tests passed unchanged: the Catala rule gives the dates the hand-written
    code gave.
