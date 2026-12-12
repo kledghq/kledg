@@ -25,7 +25,7 @@ push the tag), then `pnpm add -E @kledg/law@X.Y.Z` here, with what uses it.
 |---|---|---|
 | `maxPaymentDueDate` | Code de commerce L441-10, I (2019 and 2027 versions) | `lib/invoices/status.ts`: warning on a sale due beyond the general rule |
 | `franchiseEligibility` | Franchise en base de TVA (CGI 293 B, then CIBS L233-3/9/10) | not yet |
-| `ca3Periodicity` | CA3 periodicity (CGI 287, 2025-2026 and 2027 versions) | not yet |
+| `ca3Periodicity` | CA3 periodicity (CGI 287, 2025-2026 and 2027 versions) | `lib/deadlines/engine.ts` (`vatFilingAt`): the 2027 thresholds, monthly or quarterly CA3 and the threshold notes. 2026 periods keep the company's setting (annual VAT under 4 000 €, which Kledg does not compute) |
 | `corporateTax` | IS rates (CGI 219, 1657) | not yet; cross-checked with `lib/corporate-tax` |
 
 Every function takes `asOf` and returns `{ applicable: true, version, sources,

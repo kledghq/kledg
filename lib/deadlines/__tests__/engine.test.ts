@@ -244,6 +244,16 @@ describe('TVA from 2027: quarterly CA3 for every redevable (CGI art. 287, 2, 3 a
     expect(byId(crossing, 'tva-ca3:2027-T1')?.note).toMatch(/mensuelle d'office/)
   })
 
+  it('reads the thresholds from the Catala rule of @kledg/law: exactly 1 100 000 € in the year gives no warning, amounts above 2^31 cents count', () => {
+    const atCurrent = in2027({ ...SAS, turnoverCentsByYear: { 2026: 90_000_000, 2027: 110_000_000 } })
+    expect(byId(atCurrent, 'tva-ca3:2027-T1')?.note).toBeUndefined()
+    const crossing = in2027({ ...SAS, turnoverCentsByYear: { 2026: 90_000_000, 2027: 110_000_001 } })
+    expect(byId(crossing, 'tva-ca3:2027-T1')?.note).toMatch(/2027 supérieur à 1 100 000 €/)
+    const huge = vatFilingAt({ ...SAS, turnoverCentsByYear: { 2026: 2 ** 31 + 1 } }, DEFAULT_DEADLINE_SETTINGS, '2027-04-01')
+    expect(huge).toMatchObject({ form: 'CA3', quarterly: false, overThreshold: { year: 'previous', thresholdCents: 100_000_000 } })
+    expect(vatFilingAt({ ...SAS, turnoverCentsByYear: { 2026: 2 ** 31 + 1 } }, DEFAULT_DEADLINE_SETTINGS, '2026-12-01')).toMatchObject({ form: 'CA3', rule2027: false })
+  })
+
   it('keeps the 2026 rule for 2026 periods: monthly by default, quarterly on option with the 4 000 € condition', () => {
     expect(ofRule(run(), 'tva-ca3')).toHaveLength(12)
     expect(byId(run({ settings: { vatCa3Frequency: 'quarterly' } }), 'tva-ca3:2026-T2')?.condition).toMatch(/4\u00a0000/)

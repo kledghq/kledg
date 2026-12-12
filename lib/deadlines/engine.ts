@@ -26,8 +26,11 @@
  * and Alsace-Moselle holidays.
  */
 
+import { ca3Periodicity } from '@kledg/law'
+
 import { nextBusinessDay, nthBusinessDayAfter, isBusinessDay } from './french-holidays'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth } from '@/lib/utils/date'
+import { formatCentsFr } from '@/lib/utils/money'
 import { RULES, type RuleId } from './rules'
 import { defaultVatFilingDay, type DeadlineSettings } from './settings'
 import type { Deadline } from './types'
@@ -99,26 +102,36 @@ export interface DeadlineCompany {
 /**
  * CA3 frequency from 1 January 2027, for every redevable whatever its former
  * regime (CGI art. 287, 2, 3 and 3 bis, version in force from 2027-01-01,
- * LEGIARTI000051190827, loi n° 2025-127, art. 38): the return is quarterly
- * when the chiffre d'affaires majoré des acquisitions taxables did not
- * exceed 1 000 000 € in the previous calendar year and does not exceed
- * 1 100 000 € in the current year; above, monthly (from the month the
- * current-year threshold is crossed). A company under the thresholds may
- * opt for monthly returns (3 bis, four quarters at least). The 4 000 €
- * condition of the 2026 text (287, 2, third alinéa) is gone. Applies to the
- * operations whose VAT is exigible from 2027-01-01 (NOTA).
+ * LEGIARTI000051190827, loi n° 2025-127, art. 38): quarterly under the
+ * turnover thresholds of the previous and current years, monthly above them
+ * or on option. The 4 000 € condition of the 2026 text is gone. Applies to
+ * the operations whose VAT is exigible from 2027-01-01 (NOTA). The rule and
+ * its thresholds are the Catala rule of @kledg/law (`ca3Periodicity`,
+ * written under the article in kledghq/law).
  */
 export const NEW_CA3_RULE_FROM = '2027-01-01'
-const QUARTERLY_CA3_PREVIOUS_YEAR_CENTS = 100_000_000
-const QUARTERLY_CA3_CURRENT_YEAR_CENTS = 110_000_000
 
-/** Whether the turnover of `year` or of the year before exceeds the quarterly CA3 thresholds. */
-function exceedsQuarterlyCa3Threshold(company: DeadlineCompany, year: number): { previous: boolean; current: boolean } {
+/**
+ * The CA3 frequency of the 2027 text for the period starting on
+ * `monthStart`, from the turnover of the year and of the year before.
+ * `previous`: the previous year's threshold is exceeded, monthly by law.
+ * `current`: the current year's is, monthly from the month it is crossed;
+ * the books tell it only afterwards (the whole year's turnover is read), so
+ * it is a warning.
+ */
+function ca3Rule2027(company: DeadlineCompany, monthlyOption: boolean, monthStart: string) {
+  const year = yearOf(monthStart)
   const turnover = company.turnoverCentsByYear ?? {}
-  return {
-    previous: (turnover[year - 1] ?? 0) > QUARTERLY_CA3_PREVIOUS_YEAR_CENTS,
-    current: (turnover[year] ?? 0) > QUARTERLY_CA3_CURRENT_YEAR_CENTS,
-  }
+  const previousYearCents = turnover[year - 1] ?? 0
+  const law = ca3Periodicity({ asOf: monthStart, previousYearCents, currentYearCents: turnover[year] ?? 0, monthlyOption })
+  if (!law.applicable || law.turnoverThresholds === null) throw new Error(`No CA3 rule of the 2027 text on ${monthStart}`)
+  const thresholds = law.turnoverThresholds
+  return { previous: previousYearCents > thresholds.previousYearCents, current: law.exceededCurrentYear, thresholds }
+}
+
+/** Whole euros for a note: "1 000 000 €". */
+function wholeEuros(cents: number): string {
+  return formatCentsFr(cents).replace(/,00 €$/, ' €')
 }
 
 export interface DeadlineFiscalYear {
@@ -364,7 +377,7 @@ function simplifiedMonthlyReasons(company: DeadlineCompany, year: number): Simpl
  *   unknown regime: null.
  */
 export type VatFiling =
-  | { form: 'CA3'; quarterly: boolean; afterSimplified: boolean; overThreshold?: 'previous' | 'current'; rule2027: boolean }
+  | { form: 'CA3'; quarterly: boolean; afterSimplified: boolean; overThreshold?: { year: 'previous' | 'current'; thresholdCents: number }; rule2027: boolean }
   | { form: 'CA12'; exerciceEnd: string; last: boolean; monthly: SimplifiedMonthlyReason[] }
   | { form: 'none' }
 
@@ -384,10 +397,11 @@ export function vatFilingAt(company: DeadlineCompany, settings: Pick<DeadlineSet
     // Monthly when the previous year's turnover exceeded the threshold; the
     // current year's is a warning (the switch applies from the month it is
     // crossed, the books tell it only afterwards).
-    const over = exceedsQuarterlyCa3Threshold(company, yearOf(monthStart))
-    if (over.previous) return { form: 'CA3', quarterly: false, afterSimplified, overThreshold: 'previous', rule2027: true }
-    const quarterly = settings.vatCa3Frequency !== 'monthly'
-    return { form: 'CA3', quarterly, afterSimplified, rule2027: true, ...(quarterly && over.current ? { overThreshold: 'current' as const } : {}) }
+    const monthlyOption = settings.vatCa3Frequency === 'monthly'
+    const over = ca3Rule2027(company, monthlyOption, monthStart)
+    if (over.previous) return { form: 'CA3', quarterly: false, afterSimplified, overThreshold: { year: 'previous', thresholdCents: over.thresholds.previousYearCents }, rule2027: true }
+    const quarterly = !monthlyOption
+    return { form: 'CA3', quarterly, afterSimplified, rule2027: true, ...(quarterly && over.current ? { overThreshold: { year: 'current' as const, thresholdCents: over.thresholds.currentYearCents } } : {}) }
   }
   return { form: 'CA3', quarterly: settings.vatCa3Frequency === 'quarterly', afterSimplified, rule2027: false }
 }
@@ -533,10 +547,10 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
           ? 'Le régime simplifié de TVA est supprimé au 1er janvier 2027 (à la fin de l’exercice qui comprend le 31 décembre 2026 pour un exercice décalé) : déclaration CA3 trimestrielle par défaut, mensuelle sur option.'
           : undefined
         const threshold =
-          overThreshold === 'previous'
-            ? `Chiffre d'affaires ${y - 1} supérieur à 1 000 000 € : déclaration CA3 mensuelle.`
-            : overThreshold === 'current'
-              ? `Chiffre d'affaires ${y} supérieur à 1 100 000 € : la déclaration devient mensuelle d'office dès le mois du dépassement (la première déclaration mensuelle reprend les opérations depuis le début du trimestre).`
+          overThreshold?.year === 'previous'
+            ? `Chiffre d'affaires ${y - 1} supérieur à ${wholeEuros(overThreshold.thresholdCents)} : déclaration CA3 mensuelle.`
+            : overThreshold?.year === 'current'
+              ? `Chiffre d'affaires ${y} supérieur à ${wholeEuros(overThreshold.thresholdCents)} : la déclaration devient mensuelle d'office dès le mois du dépassement (la première déclaration mensuelle reprend les opérations depuis le début du trimestre).`
               : undefined
         const note = [transition, threshold].filter(Boolean).join(' ') || undefined
         if (!quarterly) {
