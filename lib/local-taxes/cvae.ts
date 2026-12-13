@@ -55,7 +55,7 @@
  * particular value added of the companies of box D0.
  */
 
-import { cetCap, cvae, cvaeChamberTax, cvaeDue, cvaeInstalment1329Ac, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeValueAddedCap, taxBaseRounding, taxRoundedToEuro } from '@kledg/law'
+import { cetCap, cvae, cvaeChamberTax, cvaeComplementaryContribution, cvaeDue, cvaeInstalment1329Ac, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeRateScale, cvaeValueAddedCap, cvaeValueAddedCapRates, taxBaseRounding, taxRoundedToEuro } from '@kledg/law'
 
 // LAW-MISSING: dispense of an instalment of CVAE of 750 € at most for the years whose relevé 1329-AC @kledg/law does not hold (it holds 2025 and 2026, line 19; no article holds the rule)
 /**
@@ -68,13 +68,15 @@ import { cetCap, cvae, cvaeChamberTax, cvaeDue, cvaeInstalment1329Ac, cvaeInstal
 const CVAE_INSTALMENT_DISPENSE_CENTS = 75_000
 
 /**
- * The year of the contribution complémentaire (loi n° 2025-127, art. 62, not
- * codified), whose single instalment is box O of the relevé 1329-AC of
- * September of that year held by @kledg/law; its liquidation is box L1 of
- * the 1329-DEF (0 the other years).
+ * The contribution complémentaire on the CVAE of `year` (loi n° 2025-127,
+ * art. 62, V, not codified, @kledg/law `cvaeComplementaryContribution`, read
+ * on 31 December of the year): due on the CVAE of 2025 only. Null when the
+ * law holds no rule (before the loi) or the contribution is not due.
  */
-// LAW-MISSING: the contribution complémentaire of 2025 (47,4 % of the CVAE), loi n° 2025-127 art. 62 (not codified; @kledg/law holds it only as box O of the 1329-AC of 2025)
-const COMPLEMENTARY_YEAR = 2025
+function complementaryOn(year: number, cvaeCents: number) {
+  const law = cvaeComplementaryContribution({ asOf: `${year}-12-31`, year, cvaeCents })
+  return law.applicable && law.due ? law : null
+}
 
 export type CvaeYearStatus = 'in-force' | 'abolished' | 'not-covered'
 
@@ -86,10 +88,23 @@ export type CvaeYearStatus = 'in-force' | 'abolished' | 'not-covered'
  * 2011, the liability from 2014).
  */
 export function cvaeYearStatus(year: number): CvaeYearStatus {
-  const held = cvaeLiability({ year, turnoverCents: 0 }).applicable && cvaeValueAddedCap({ year, turnoverCents: 0, valueAddedCents: 0 }).applicable
+  const held = cvaeLiability({ year, turnoverCents: 0 }).applicable && cvaeValueAddedCapRates({ year }).applicable
   if (held) return 'in-force'
-  if (!cvaeRate({ year, turnoverCents: 0 }).applicable) return 'not-covered'
+  if (!cvaeRateScale({ year }).applicable) return 'not-covered'
   return cvaeYearStatus(year - 1) === 'not-covered' ? 'not-covered' : 'abolished'
+}
+
+/** The first year without CVAE for an abolished `year` (loi n° 2025-127, art. 62): the year after the last one in force. */
+export function cvaeAbolishedFrom(year: number): number {
+  let first = year
+  while (cvaeYearStatus(first - 1) === 'abolished') first -= 1
+  return first
+}
+
+/** The first year Kledg computes the CVAE for, from a year not covered: the first year in force after it (2014). */
+export function cvaeFirstCoveredYear(year: number): number | null {
+  for (let y = year + 1; y <= year + 30; y++) if (cvaeYearStatus(y) === 'in-force') return y
+  return null
 }
 
 /** A rate as a French percentage, with the decimals it needs: "0,08 %", "0,375 %", "9,23 %". */
@@ -101,9 +116,10 @@ function percentLabel(percent: number): string {
 /** The maximum rate of a year as a French percentage ("0,28 %"), null outside the years in force. */
 export function cvaeMaxRateLabel(year: number): string | null {
   if (cvaeYearStatus(year) !== 'in-force') return null
-  // Any turnover above 50 000 000 € gives the maximum rate (art. 1586 quater, I, e).
-  const rate = cvaeRate({ year, turnoverCents: 100_000_000_000 })
-  return rate.applicable ? percentLabel(rate.ratePercent) : null
+  // The last band of the scale (art. 1586 quater, I, e) is flat at the maximum rate.
+  const scale = cvaeRateScale({ year })
+  const last = scale.applicable ? scale.bands[scale.bands.length - 1] : undefined
+  return last ? percentLabel(last.startPercent + last.risePercent) : null
 }
 
 /** The rate of the taxe additionnelle of a year as a French percentage, null when Kledg does not hold it. */
@@ -280,8 +296,10 @@ function liquidationForm(input: CvaeInput) {
 /** The threshold of the nil rate of a year (CGI art. 1586 quater, I, a), null when the year is not in force. */
 export function cvaeZeroRateBelowCents(year: number): number | null {
   if (cvaeYearStatus(year) !== 'in-force') return null
-  const rate = cvaeRate({ year, turnoverCents: 0 })
-  return rate.applicable ? rate.zeroRateBelowCents : null
+  // The first band of the scale is the nil rate (art. 1586 quater, I, a).
+  const scale = cvaeRateScale({ year })
+  const first = scale.applicable ? scale.bands[0] : undefined
+  return first && first.startPercent === 0 && first.risePercent === 0 ? first.toCents : null
 }
 
 export function computeCvae(input: CvaeInput): CvaeComputation {
@@ -328,7 +346,8 @@ export function computeCvae(input: CvaeInput): CvaeComputation {
   // Box I1, J1 (taxe additionnelle) and L1 (contribution complémentaire of 2025): the form's when the law holds it
   const cvaeCents = form ? form.boxI1 * 100 : franchise ? 0 : minimumApplied ? dueToEuro(due.dueCents, input.year) : net
   const additionalTaxCents = additionalTaxRateLabel === null ? null : additionalTaxExempt ? 0 : form ? form.boxJ1 * 100 : additionalTaxOn(input.year, cvaeCents)
-  const complementaryCents = form ? form.boxL1 * 100 : 0
+  const complementary = form ? null : complementaryOn(input.year, cvaeCents)
+  const complementaryCents = form ? form.boxL1 * 100 : complementary ? dueToEuro(complementary.contributionCents, input.year) : 0
   return {
     year: input.year,
     status,
@@ -378,9 +397,11 @@ export interface CvaeAcomptes {
    * Null the other years and when the instalments cannot be computed.
    */
   complementaryCents: number | null
+  /** The day the instalment of the contribution complémentaire is due (`cvaeComplementaryContribution`); null with `complementaryCents`. */
+  complementaryDueOn: string | null
 }
 
-const NO_ACOMPTE = { eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null } as const
+const NO_ACOMPTE = { eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null } as const
 
 /** What the user ticks or enters on the relevé 1329-AC of a year: boxes D0, G, H and M0. */
 export interface CvaeAcompteOptions {
@@ -426,7 +447,9 @@ export function cvaeAcomptes(
     return form.available ? form : null
   }
   const releve = releveOf('june')
-  const september = year === COMPLEMENTARY_YEAR ? releveOf('september') : null
+  // The contribution complémentaire is computed on the CVAE kept for the second instalment (V, F): twice box L.
+  const complementary = releve ? complementaryOn(year, releve.boxL * 2 * 100) : null
+  const september = complementary ? releveOf('september') : null
   const additionalTaxHeld = cvaeAdditionalTaxRateLabel(year) !== null
   if (releve) {
     const additionalTaxCents = additionalTaxHeld ? releve.boxM * 100 : null
@@ -438,6 +461,7 @@ export function cvaeAcomptes(
       dispensed: releve.exempt,
       dispenseNotChecked: false,
       complementaryCents: september ? september.boxO * 100 : null,
+      complementaryDueOn: september && complementary ? complementary.instalmentDueDate : null,
     }
   }
   // Other years: the rules of the articles laid out as the relevé
@@ -449,6 +473,7 @@ export function cvaeAcomptes(
   const eachCents = Math.max(beforeReductionCents - Math.max(roundToEuro(options.exemptionsCents ?? 0, year), 0) - Math.max(roundToEuro(options.reductionCents ?? 0, year), 0), 0)
   const additionalTaxCents = !additionalTaxHeld ? null : options.additionalTaxExempt ? 0 : additionalTaxOn(year, eachCents)
   const totalCents = eachCents + (additionalTaxCents ?? 0)
+  const ownComplementary = complementaryOn(year, eachCents * 2)
   return {
     due: true,
     eachCents,
@@ -456,7 +481,8 @@ export function cvaeAcomptes(
     totalCents,
     dispensed: false,
     dispenseNotChecked: totalCents <= CVAE_INSTALMENT_DISPENSE_CENTS,
-    complementaryCents: null,
+    complementaryCents: ownComplementary ? dueToEuro(ownComplementary.contributionCents, year) : null,
+    complementaryDueOn: ownComplementary ? ownComplementary.instalmentDueDate : null,
   }
 }
 

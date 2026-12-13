@@ -469,7 +469,7 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     expect(view.vehicles).toHaveLength(2)
     const year2026 = view.years.find((y) => y.year === 2026)
     expect(year2026?.lines).toHaveLength(2)
-    expect(year2026?.declaration.month).toBe('2027-01')
+    expect(year2026?.declaration.month).toBe('2027-04')
     expect(year2026?.co2Euros).toBe(Math.round(year2026!.co2Cents / 100))
     expect(view.assets.map((a) => a.id)).toEqual([asset.id])
 

@@ -162,7 +162,7 @@ describe.skipIf(!available)('local taxes (PostgreSQL)', () => {
     expect(v.cvae.hints.join(' ')).toMatch(/1330-CVAE/)
     expect(v.cvae.hints.join(' ')).toMatch(/1329-DEF/)
     // CVAE of 2025: no turnover in the closed year, no acompte in 2026
-    expect(v.cvae.acomptes).toEqual({ due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null })
+    expect(v.cvae.acomptes).toEqual({ due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null })
     expect(v.cvae.boxes).toEqual({ additionalTaxExempt: false, noValueAddedCap: false, exemptionsCents: null, reductionCents: null, acompteExemptionsCents: null, acompteReductionCents: null })
     expect(v.sources.some((s) => /2025-127/.test(s.label))).toBe(true)
   })

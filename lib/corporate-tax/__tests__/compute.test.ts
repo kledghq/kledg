@@ -355,7 +355,7 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
 
   it('the balance of the relevé 2572 is the tax less the acomptes paid, an excess otherwise', () => {
     const solde = (normalBase: number, reducedBase: number, paid: number) => {
-      const form = balance2572({ filingYear: 2027, normalRateBaseCents: k(normalBase), reducedRateBaseCents: k(reducedBase), carriedCreditsCents: [], refundableCreditsCents: [], acomptesPaidCents: k(paid), socialContributionBaseCents: 0 })
+      const form = balance2572({ filingYear: 2027, closingDate: '2026-12-31', normalRateBaseCents: k(normalBase), reducedRateBaseCents: k(reducedBase), carriedCreditsCents: [], refundableCreditsCents: [], acomptesPaidCents: k(paid), socialContributionBaseCents: 0 })
       return form ? form.toPayEuros - form.excessEuros : null
     }
     // 6 375 € at 15 % and 4 375 € at 25 %, less 4 000 € of acomptes

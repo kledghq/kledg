@@ -19,7 +19,7 @@
  */
 
 import { z } from 'zod'
-import { currentAccountAccounts, managerTreatedAsEmployee, type ManagerOffice } from '@kledg/law'
+import { corporateTaxRates, currentAccountAccounts, managerTreatedAsEmployee, type ManagerOffice } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { allocationBalances } from '@/lib/accounting/result-allocation/allocate-result.service'
@@ -33,6 +33,7 @@ import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { calendarDayOf, todayUtc, utcDaysInclusive } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
+import { formatPercent } from '@/lib/utils/law-format'
 import { mulDiv } from './income-tax'
 import { managersShareOf } from './managers-share'
 import { contributionContext, fiscalYearMonths, RULES_YEAR } from './rules'
@@ -40,6 +41,7 @@ import { RemunerationOverridesSchema, type DirectorStatus, type RemunerationInpu
 import { toSavedScenario, type SavedScenario } from './save-remuneration-scenario.service'
 import { simulate, type Simulation } from './simulate'
 import { sourcesFor, type RemunerationSource } from './sources'
+import { simulatedDividendsCents } from './breakdown'
 
 export const BASES = ['current', 'projection', 'closed'] as const
 export type Basis = (typeof BASES)[number]
@@ -334,8 +336,15 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
   const inputs: RemunerationInputs = { ...defaults, ...(scenario?.inputs ?? {}), ...overrides }
 
   const checks: string[] = []
-  if (eligible === null) checks.push('Les conditions du taux réduit de 15 % ne sont pas confirmées sur la page Impôt sur les sociétés : la simulation applique 25 % tant que vous ne les avez pas confirmées.')
-  if (eligible === false) checks.push('La société ne remplit pas les conditions du taux réduit de 15 % : tout le bénéfice est imposé à 25 %.')
+  if (eligible !== true) {
+    // The IS rates of the exercice (CGI art. 219, I), from @kledg/law; a closing it holds no rates for is said, not simulated
+    const rates = corporateTaxRates({ asOf: fy.endDate })
+    if (!rates.applicable) throw new ValidationError(new LawNotHeldError('les taux de l’impôt sur les sociétés (CGI, art. 219, I)', fy.endDate).message)
+    const reduced = formatPercent(rates.reducedRatePercent)
+    const normal = formatPercent(rates.normalRatePercent)
+    if (eligible === null) checks.push(`Les conditions du taux réduit de ${reduced} ne sont pas confirmées sur la page Impôt sur les sociétés\u00a0: la simulation applique ${normal} tant que vous ne les avez pas confirmées.`)
+    else checks.push(`La société ne remplit pas les conditions du taux réduit de ${reduced}\u00a0: tout le bénéfice est imposé à ${normal}.`)
+  }
   if (balances.resultCents !== 0) checks.push('Le résultat de l’exercice précédent n’est pas encore affecté : la réserve légale et le report à nouveau peuvent changer.')
   if (figure.directorPayBookedCents > 0) checks.push(`La rémunération du dirigeant déjà comptabilisée (comptes 644 et 646) est ajoutée au résultat : ${(figure.directorPayBookedCents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €.`)
   checks.push('Si la rémunération du dirigeant est comptabilisée en 641 et 645 avec celle des salariés, ajoutez-la au résultat avant rémunération.')
@@ -345,9 +354,11 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
   // A year whose values @kledg/law does not hold: said to the user, not simulated with other values.
   let passCents: number
   let simulation: ReturnType<typeof simulate>
+  let sources: RemunerationSource[]
   try {
     passCents = contributionContext(inputs).passCents
     simulation = simulate(inputs)
+    sources = sourcesFor(inputs.status, { year: contributionContext(inputs).year, dividendsCents: simulatedDividendsCents(simulation) })
   } catch (error) {
     if (error instanceof LawNotHeldError) throw new ValidationError(error.message)
     throw error
@@ -361,6 +372,6 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     scenario,
     simulation,
     checks,
-    sources: sourcesFor(inputs.status),
+    sources,
   }
 }

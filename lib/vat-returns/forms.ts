@@ -17,7 +17,7 @@
  * (régime simplifié).
  */
 
-import { ca12BoxCodes, ca12RateLine, ca3BoxCodes, ca3RateLine } from '@kledg/law'
+import { ca12BoxCodes, ca12DisposalLine, ca12RateLine, ca3BoxCodes, ca3OperationLine, ca3RateLine, type VatReturnOperation } from '@kledg/law'
 import type { VatForm } from './periods'
 
 /** The millésime of the forms these lines and box codes are read from: the totals are computed by `ca3Totals` and `ca12Totals` of @kledg/law for it. */
@@ -219,6 +219,32 @@ export const CA12_LINES = {
   VIId: ca12Line('VII d', 'Demande de remboursement : remboursement demandé', 'amount'),
   VIIe: ca12Line('VII e', 'Demande de remboursement : crédit reportable (c - d)', 'amount'),
 } as const
+
+/** The line of a form with that code: the law names a line Kledg does not list is a bug. */
+function lineByCode(lines: Record<string, FormLineDef>, code: string, form: string): FormLineDef {
+  const def = Object.values(lines).find((l) => l.code === code)
+  if (!def) throw new Error(`Aucune ligne ${code} du formulaire ${form} dans Kledg.`)
+  return def
+}
+
+/**
+ * Where the CA3 of the millésime places an operation (@kledg/law
+ * `ca3OperationLine`, notice 3310-NOT-CA3-SD): the line of its base (A2 for
+ * a disposal of a fixed asset, A4 for an import) and, for an import, the
+ * line of the VAT deducted on it (24).
+ */
+export function ca3OperationLines(operation: VatReturnOperation): { base: FormLineDef; deductibleVat: FormLineDef | null } {
+  const law = ca3OperationLine({ millesime: VAT_FORMS_MILLESIME, operation })
+  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire 3310-CA3-SD (millésime ${law.millesime}).`)
+  return { base: lineByCode(CA3_LINES, law.baseLine, '3310-CA3-SD'), deductibleVat: law.deductibleVatLine === null ? null : lineByCode(CA3_LINES, law.deductibleVatLine, '3310-CA3-SD') }
+}
+
+/** The line of the CA12 of the millésime for the disposals of fixed assets, left out of the base of the acomptes (@kledg/law `ca12DisposalLine`, notice 3517-S-NOT-SD: 11). */
+export function ca12DisposalLineDef(): FormLineDef {
+  const law = ca12DisposalLine(VAT_FORMS_MILLESIME)
+  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire 3517-S-SD (millésime ${law.millesime}).`)
+  return lineByCode(CA12_LINES, law.line, '3517-S-SD')
+}
 
 /** A rate line of the forms: which of the rates in force (classify.ts, declaredRates) it declares. */
 export type RateLineKind = 'normal' | 'reduced' | 'intermediate' | 'superReduced'

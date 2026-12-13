@@ -26,7 +26,7 @@ const VIEW = {
   year: 2026,
   years: [2027, 2026],
   covered: true,
-  data: { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000 }], association: false, ratioPercent: null, previousYearTaxCents: null, note: null },
+  data: { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000 }], association: false, ratioPercent: null, previousYearTaxCents: null, territory: 'mainland', note: null },
   reference: { year: 2025, nonDeductibleCents: 5_000_000, totalCents: 10_000_000, toClassifyCents: 0 },
   ratio: { source: 'books', exactBasisPoints: 5_000, truncatedPercent: 50, appliedPercent: 50 },
   liability: 'liable',
@@ -69,6 +69,10 @@ describe('taxe sur les salaires page', () => {
     expect(screen.getByText('Redevable')).toBeInTheDocument()
     expect(screen.getByText('Après le rapport de 50 %').closest('div')?.parentElement).toHaveTextContent(/1\s544\s€/)
     expect(screen.getByText('Décote').closest('div')?.parentElement).toHaveTextContent(/372\s€/)
+    // The rates of CGI art. 231 (@kledg/law payrollTaxRates): 4,25 % more on A1, 9,35 % more on A2
+    expect(screen.getByText(/^Taxe à 4,25\s%\ssur A$/)).toBeInTheDocument()
+    expect(screen.getByText(/^Majoration de 4,25\s%\ssur A1 \(taux de 8,5\s%\)$/)).toBeInTheDocument()
+    expect(screen.getByText(/^Majoration de 9,35\s%\ssur A2 \(taux de 13,6\s%\)$/)).toBeInTheDocument()
     expect(screen.getByText('Déclaration annuelle 2502 des salaires 2026')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Enregistrer' })).not.toBeInTheDocument()
   })

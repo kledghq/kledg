@@ -29,6 +29,7 @@ import { draftTool, type RegisterDraftTool } from './define'
 import { employeeCsgBase, otherTaxAccounts, vatAccountsFor } from '@kledg/law'
 import { regularisationLine } from '@/lib/vat-deduction/rules'
 import { formatBp, inForce, lawToday } from '@/lib/utils/law-format'
+import { listedAccountNumber } from '@/lib/mcp/law-copy'
 
 /** Accounts and figures of the descriptions, from @kledg/law (PCG art. 1214-44; CSS L136-1-2) on the day the server starts. */
 const subdivision = (kind: Parameters<typeof vatAccountsFor>[0]) => {
@@ -40,6 +41,11 @@ const VAT_FIXED_ASSETS = subdivision('deductibleFixedAssets')
 const CA3_COMPLEMENT = regularisationLine('CA3', 1).code
 const CA3_REPAY = regularisationLine('CA3', -1).code
 const PAYROLL_TAX_ACCOUNTS = otherTaxAccounts('payrollTax')
+// The counterparts of a VAT regularisation are Kledg's choice (no text fixes them); their numbers are those of the list of the PCG
+const OTHER_INCOME = listedAccountNumber('otherOperatingIncome')
+const OTHER_CHARGES = listedAccountNumber('otherOperatingCharges')
+const NON_RECOVERABLE_TAX = listedAccountNumber('nonRecoverableTurnoverTax')
+// LAW-MISSING: a parameter function for the rate of the reduction of the CSG base (CSS L136-1-2, I), read here from employeeCsgBase on a sample pay
 // The reduction on 10 000 cents of gross pay, far under the ceilings, reads as basis points
 const CSG_REDUCTION = formatBp(inForce(employeeCsgBase({ asOf: lawToday(), grossCents: 10_000, ceilingCents: 1_000_000_00 }), 'CSS art. L136-1-2').reductionCents)
 
@@ -68,8 +74,7 @@ const prepareRegularisationTool = draftTool({
   name: 'prepare_vat_coefficient_regularisation',
   title: 'Préparer la régularisation du coefficient de déduction',
   summary:
-    // LAW-MISSING: counterpart accounts of the VAT regularisations (758, 658, 6352), PCG art. 1121-1 list of accounts: no function in @kledg/law 0.11.0
-    `Prepares, as a DRAFT entry in the OD journal dated 31 March of the following year, the regularisation of the coefficient de déduction of a finished calendar year: complement of deduction (${VAT_GOODS} / 758, CA3 line ${CA3_COMPLEMENT}) or VAT to pay back (658 / ${VAT_GOODS}, CA3 line ${CA3_REPAY}), definitive coefficient x VAT borne - VAT actually deducted in the year (CGI ann. II art. 207, I). Reference COEF-TVA-<year>. With fixedAssets true, prepares instead the yearly regularisations of the VAT deducted on fixed assets (CGI ann. II art. 207, II, then CIBS art. L223-25 for the years it governs), which that draft leaves out: one DRAFT for the complements (${VAT_FIXED_ASSETS} / 758, reference COEF-TVA-IMMO-<year>-COMP) and one for the VAT to pay back (6352 / ${VAT_FIXED_ASSETS}, COEF-TVA-IMMO-<year>-REV). Idempotent: unchanged, replaced, deleted, validated (nothing changed) or nothing.`,
+    `Prepares, as a DRAFT entry in the OD journal dated 31 March of the following year, the regularisation of the coefficient de déduction of a finished calendar year: complement of deduction (${VAT_GOODS} / ${OTHER_INCOME}, CA3 line ${CA3_COMPLEMENT}) or VAT to pay back (${OTHER_CHARGES} / ${VAT_GOODS}, CA3 line ${CA3_REPAY}), definitive coefficient x VAT borne - VAT actually deducted in the year (CGI ann. II art. 207, I). Reference COEF-TVA-<year>. With fixedAssets true, prepares instead the yearly regularisations of the VAT deducted on fixed assets (CGI ann. II art. 207, II, then CIBS art. L223-25 for the years it governs), which that draft leaves out: one DRAFT for the complements (${VAT_FIXED_ASSETS} / ${OTHER_INCOME}, reference COEF-TVA-IMMO-<year>-COMP) and one for the VAT to pay back (${NON_RECOVERABLE_TAX} / ${VAT_FIXED_ASSETS}, COEF-TVA-IMMO-<year>-REV). Idempotent: unchanged, replaced, deleted, validated (nothing changed) or nothing.`,
   never: 'validates the entry, files the return or pays.',
   amounts: 'euros',
   input: { ...VatRegularisationBodySchema.shape, fixedAssets: z.boolean().optional().describe('True: the regularisations of the fixed assets of the year instead of the one of the coefficient.') },

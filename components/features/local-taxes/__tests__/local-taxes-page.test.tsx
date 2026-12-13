@@ -79,7 +79,7 @@ const VIEW = {
       totalWithAdditionalTaxCents: 104_900,
     },
     previous: { year: 2025, cvaeCents: 0 },
-    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null },
+    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null },
     hints: ['Votre chiffre d’affaires dépasse 152 500 € : la déclaration 1330-CVAE est due. Activez-la dans les paramètres des échéances.'],
   },
   plafonnement: { rate: 1531, ceilingCents: 1_837_200, excessCents: 0, minimumCfeCents: null },
@@ -232,7 +232,7 @@ describe('local taxes page', () => {
         year: 2025,
         computation: { ...VIEW.cvae.computation, year: 2025, additionalTaxRateLabel: '13,84 %' },
         previous: { year: 2024, cvaeCents: 160_000 },
-        acomptes: { due: true, eachCents: 26_600, additionalTaxCents: 3_700, totalCents: 30_300, dispensed: true, dispenseNotChecked: false, complementaryCents: 25_200 },
+        acomptes: { due: true, eachCents: 26_600, additionalTaxCents: 3_700, totalCents: 30_300, dispensed: true, dispenseNotChecked: false, complementaryCents: 25_200, complementaryDueOn: '2025-09-15' },
       },
     }
     const first = renderAs('viewer')

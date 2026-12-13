@@ -15,7 +15,7 @@ import { NotFoundError } from '@/lib/accounting/errors'
 import { isTrainingOrganisation } from '@/lib/companies/nav-features'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { loadAccountSettings } from '@/lib/vat-deduction/coefficient'
-import { assignRevenue, frameC, frameD, pedagogicalTotals, trainingReportChecks, type AssignedRevenue, type FrameC, type FrameD, type PedagogicalTotals, type RevenueByTiersRow } from './compute'
+import { assignRevenue, BPF_MILLESIME, frameC, frameD, pedagogicalTotals, trainingReportChecks, type AssignedRevenue, type FrameC, type FrameD, type PedagogicalTotals, type RevenueByTiersRow } from './compute'
 import { isTrainingOrigin, type TrainingOrigin } from './origins'
 import { parseTrainingReportData, type TrainingReportData } from './schemas'
 import { TRAINING_REPORT_SOURCES, type TrainingReportSource } from './sources'
@@ -78,13 +78,14 @@ async function revenueByTiers(companyId: string, fiscalYearId: string): Promise<
   return rows.map((r) => ({ code: r.code, label: r.label, auxiliary: r.aux, cents: Number(r.cents) }))
 }
 
-/** Charges of the fiscal year from the books: class 6 without 69, 6411, 604 and 6226 (notice of frame D). */
+/** Charges of the fiscal year from the books: class 6 without 69, 6411, 604 and 6226 (notice of frame D, `trainingReportFrameD` of @kledg/law). */
 async function chargesOf(companyId: string, fiscalYearId: string) {
-  const [row] = await prisma.$queryRaw<Array<{ total: bigint | null; salaries: bigint | null; purchases: bigint | null }>>`
+  const [row] = await prisma.$queryRaw<Array<{ total: bigint | null; salaries: bigint | null; purchases: bigint | null; fees: bigint | null }>>`
     SELECT
       round(sum(CASE WHEN a."code" LIKE '6%' AND a."code" NOT LIKE '69%' THEN l."debit" - l."credit" ELSE 0 END) * 100)::bigint AS total,
       round(sum(CASE WHEN a."code" LIKE '6411%' THEN l."debit" - l."credit" ELSE 0 END) * 100)::bigint AS salaries,
-      round(sum(CASE WHEN a."code" LIKE '604%' OR a."code" LIKE '6226%' THEN l."debit" - l."credit" ELSE 0 END) * 100)::bigint AS purchases
+      round(sum(CASE WHEN a."code" LIKE '604%' THEN l."debit" - l."credit" ELSE 0 END) * 100)::bigint AS purchases,
+      round(sum(CASE WHEN a."code" LIKE '6226%' THEN l."debit" - l."credit" ELSE 0 END) * 100)::bigint AS fees
     FROM "entry_lines" l
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
     JOIN "journals" j ON j."id" = e."journalId"
@@ -92,7 +93,14 @@ async function chargesOf(companyId: string, fiscalYearId: string) {
     WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
       AND a."code" LIKE '6%' AND j."code" NOT IN ('AN', 'CL')
   `
-  return { totalCents: Number(row?.total ?? 0), trainerSalariesCents: Number(row?.salaries ?? 0), trainingPurchasesCents: Number(row?.purchases ?? 0) }
+  return { totalCents: Number(row?.total ?? 0), trainerSalariesCents: Number(row?.salaries ?? 0), trainingPurchasesCents: Number(row?.purchases ?? 0), trainingFeesCents: Number(row?.fees ?? 0) }
+}
+
+/** The bilan of a fiscal year is filed the year after its closing: a notice when that year's form is not the one Kledg prepares. */
+function formNotice(endDate: string): string[] {
+  const filingYear = Number(endDate.slice(0, 4)) + 1
+  if (filingYear === BPF_MILLESIME) return []
+  return [`Le bilan de cet exercice se dépose en ${filingYear}\u00a0: Kledg le prépare sur le formulaire de ${BPF_MILLESIME} (cerfa 10443*17), à vérifier sur celui de l’année.`]
 }
 
 export async function loadTrainingReport(companyId: string, query: TrainingReportQuery, options: { now?: Date } = {}): Promise<TrainingReportView> {
@@ -157,7 +165,7 @@ export async function loadTrainingReport(companyId: string, query: TrainingRepor
     frameD: frameD(charges, data.charges),
     data,
     totals: pedagogicalTotals(data),
-    checks: trainingReportChecks(data, c, unassignedTiers),
+    checks: [...formNotice(fiscalYear.endDate), ...trainingReportChecks(data, c, unassignedTiers)],
     customers,
     accountOrigins,
   }

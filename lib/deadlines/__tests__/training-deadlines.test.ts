@@ -53,11 +53,10 @@ describe('taxe sur les salaires', () => {
   it('dates the 2502 sixty days after a transfer or an end of business, six months after a death, without the admitted extension', () => {
     const ended = of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'quarterly', event: { kind: 'transfer_or_end', date: '2026-03-10' } } } }, 'salaires')
     expect(ended.map((d) => [d.id, d.date])).toEqual([
-      ['ts-releve:2026-T1', '2026-04-15'],
-      // 10 March 2026 + 60 days = 9 May 2026; the second quarter begins after the end of business: no relevé
+      // 10 March 2026 + 60 days = 9 May 2026; the first quarter ends after the end of business: its tax goes with the 2502, no relevé (payrollTaxStatementRequired)
       ['ts-2502:2026', '2026-05-09'],
     ])
-    const declaration = ended[1]
+    const declaration = ended[0]
     expect(declaration.extendedDate ?? null).toBeNull()
     expect(declaration.note).toMatch(/soixante jours .*art\. 369, 4, b/)
     const death = of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', event: { kind: 'death', date: '2026-02-10' } } } }, 'salaires')

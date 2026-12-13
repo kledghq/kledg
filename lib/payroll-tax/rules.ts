@@ -63,10 +63,14 @@ import {
   payrollTaxAnnualReturnDueDate,
   payrollTaxAssociationAbatement,
   payrollTaxLiability,
+  csgBase,
   payrollTaxOnEmployee,
   payrollTaxPaymentDueDate,
   payrollTaxPaymentFrequency,
+  payrollTaxRates as lawPayrollTaxRates,
   payrollTaxRelief,
+  payrollTaxReliefRules,
+  payrollTaxStatementRequired,
   payrollTaxThresholds,
   payrollTaxVatGroupExemption,
   payrollTax2502,
@@ -92,7 +96,7 @@ export interface PayrollTaxYearRules {
  */
 export function payrollTaxYearRules(year: number): (PayrollTaxYearRules & { sources: LawSource[] }) | null {
   const thresholds = payrollTaxThresholds({ year })
-  // The abattement of the year: what the rule takes off a tax larger than any abattement.
+  // LAW-MISSING: a parameter function giving the abattement of CGI art. 1679 A for the pay of a year; read here as what payrollTaxAssociationAbatement takes off a tax larger than any abattement
   const abatement = payrollTaxAssociationAbatement({ year, taxCents: Number.MAX_SAFE_INTEGER })
   if (!thresholds.applicable || !abatement.applicable) return null
   return {
@@ -112,26 +116,19 @@ export type PayrollTaxTerritory = (typeof PAYROLL_TAX_TERRITORIES)[number]
  * The rates of the lines of the 2502, in hundredths of a percent: on all
  * the pay (A: 4,25 %, or 2,95 % and 2,55 % overseas), more on the pay
  * between the limits (A1: 4,25 % more, the 8,50 % rate) and above the upper
- * limit (A2: 9,35 % more, the 13,60 % rate); no higher rates overseas (art.
- * 231, 2 bis and 5). Read from @kledg/law (`payrollTaxOnEmployee`): the
- * tax of a pay 100 € and 200 € above a limit differs by the rate of the
- * bracket, exactly, in hundredths of a percent. Null for a year whose
- * limits are not held.
+ * limit (A2: 9,35 % more, the 13,60 % rate), from @kledg/law
+ * (`payrollTaxRates`). Overseas the bases A1 and A2 are nil (art. 231, 5:
+ * `payrollTaxOnEmployee` puts all the pay in the base of the single rate),
+ * so their increments are 0. Null for a year whose limits are not held.
  */
 export function payrollTaxRates(year: number, territory: PayrollTaxTerritory): { base: number; first: number; second: number } | null {
-  const limits = payrollTaxThresholds({ year })
-  const taxOn = (annualPayCents: number) => {
-    const law = payrollTaxOnEmployee({ year, annualPayCents, territory })
-    return law.applicable ? law : null
-  }
-  if (!limits.applicable) return null
-  const atLower = [taxOn(limits.lowerCents + 10_000), taxOn(limits.lowerCents + 20_000)]
-  const atUpper = [taxOn(limits.upperCents + 10_000), taxOn(limits.upperCents + 20_000)]
-  if (!atLower[0] || !atLower[1] || !atUpper[0] || !atUpper[1]) return null
-  const base = Math.round(atLower[0].normalRatePercent * 100)
-  const between = atLower[1].taxCents - atLower[0].taxCents
-  const above = atUpper[1].taxCents - atUpper[0].taxCents
-  return { base, first: between - base, second: above - base }
+  const law = lawPayrollTaxRates({ year, territory })
+  if (!law.applicable) return null
+  const hundredths = (percent: number) => Math.round(percent * 100)
+  const base = hundredths(law.normalRatePercent)
+  // LAW-MISSING: whether the higher rates of art. 231, 2 bis apply to a territory (not overseas, art. 231, 5); payrollTaxRates gives them for every territory, payrollTaxOnEmployee leaves the higher bases nil overseas
+  if (territory !== 'mainland') return { base, first: 0, second: 0 }
+  return { base, first: hundredths(law.firstHigherRatePercent) - base, second: hundredths(law.secondHigherRatePercent) - base }
 }
 
 /** Cents to the nearest euro, in cents (half up; amounts are never negative). */
@@ -307,27 +304,31 @@ export interface PayrollTaxEvent {
 
 /**
  * Days of the relevés 2501 of a year ("dans les quinze premiers jours" of
- * the next month or quarter; none for December or Q4). After a transfer, an
- * end of business or a death in the year, the periods that begin after that
- * day have no relevé: the annual return, due early, settles the year.
+ * the next month or quarter). Which periods carry a relevé is the law's
+ * (ann. III art. 369, 2 and 4, @kledg/law `payrollTaxStatementRequired`, as
+ * the administration admits it, BOI-TPS-TS-40 § 260 and § 270): none for
+ * the annual payment, none for December or Q4, none for a period ending on
+ * or after a transfer, an end of business or a death in the year (the
+ * annual return, due early, settles it).
  */
 export function releveDates(year: number, frequency: PayrollTaxFrequency, event?: PayrollTaxEvent | null): Array<{ key: string; period: string; date: string }> {
   const pad = (n: number) => String(n).padStart(2, '0')
-  const stop = event && event.date.slice(0, 4) === String(year) ? event.date : null
-  const begins = (month: number) => `${year}-${pad(month)}-01`
   const ends = (month: number) => `${year}-${pad(month)}-${pad(new Date(Date.UTC(year, month, 0)).getUTCDate())}`
-  if (frequency === 'monthly') {
-    return Array.from({ length: 11 }, (_, i) => ({ key: `${year}-${pad(i + 1)}`, period: `${year}-${pad(i + 1)}`, start: begins(i + 1), end: ends(i + 1) }))
-      .filter((r) => stop === null || r.start <= stop)
-      .map(({ key, period, end }) => ({ key, period, date: releveDueDate(end) }))
-  }
-  if (frequency === 'quarterly') {
-    return [1, 2, 3]
-      .map((q) => ({ key: `${year}-T${q}`, period: `${year}-T${q}`, start: begins(q * 3 - 2), end: ends(q * 3) }))
-      .filter((r) => stop === null || r.start <= stop)
-      .map(({ key, period, end }) => ({ key, period, date: releveDueDate(end) }))
-  }
-  return []
+  // An event of another year does not concern the relevés of this one
+  const inYear = event && event.date.slice(0, 4) === String(year) ? event : null
+  const periods =
+    frequency === 'monthly'
+      ? Array.from({ length: 12 }, (_, i) => ({ key: `${year}-${pad(i + 1)}`, end: ends(i + 1) }))
+      : frequency === 'quarterly'
+        ? [1, 2, 3, 4].map((q) => ({ key: `${year}-T${q}`, end: ends(q * 3) }))
+        : []
+  return periods
+    .filter(({ end }) => {
+      const law = payrollTaxStatementRequired({ asOf: end, frequency, periodEnd: end, ...(inYear ? { event: inYear } : {}) })
+      if (!law.applicable) throw new Error(`No rule of CGI ann. III art. 369 held on ${end}`)
+      return law.admitted
+    })
+    .map(({ key, end }) => ({ key, period: key, date: releveDueDate(end) }))
 }
 
 /**
@@ -386,7 +387,7 @@ export function vatGroupMemberRatioPercent(ratio: { truncatedPercent: number | n
   return ratio.truncatedPercent ?? 0
 }
 
-// LAW-MISSING: which PCG accounts are sales of goods (701 to 703, 707 and their rebates) for the services ceiling, CGI art. 293 B, I: in @kledg/law 0.12.0 incomeStatementPlacement puts 701 to 706 together on "Production vendue" (PCG art. 821-2) and 707 on "Ventes de marchandises", without the split of production sold into goods and services (2052-SD FD/FG) that the ceiling needs
+// LAW-MISSING: which PCG accounts are sales of goods (701 to 703, 707 and their rebates) for the services ceiling, CGI art. 293 B, I: in @kledg/law 0.13.0 incomeStatementPlacement puts 701 to 706 together on "Production vendue" (PCG art. 821-2) and 707 on "Ventes de marchandises", without the split of production sold into goods and services (2052-SD FD/FG) that the ceiling needs
 /** Accounts of sales of goods (produits finis, intermédiaires, résiduels, marchandises, and their rebates); every other receipt counts as services. */
 const GOODS_ROOTS = ['701', '702', '703', '707', '7091', '7092', '7093', '7097']
 
@@ -436,34 +437,23 @@ export function withinFranchiseCeilings(year: number, receipts: { totalCents: nu
 
 /**
  * Franchise and limit of the décote of art. 1679 on `asOf`, from @kledg/law
- * (`payrollTaxRelief`): the largest annual tax under the franchise and the
- * largest one with a décote, each found by halving. Null when the law holds
- * no version that day.
+ * (`payrollTaxReliefRules`). Null when the law holds no version that day.
  */
 export function reliefAmounts(asOf: string): { franchiseCents: number; decoteLimitCents: number; url: string } | null {
-  const at = (annualTaxCents: number) => payrollTaxRelief({ asOf, annualTaxCents })
-  const first = at(0)
-  if (!first.applicable) return null
-  // The largest tax from `from` for which `holds` is true (it is true up to a point, then false)
-  const largest = (from: number, holds: (taxCents: number) => boolean) => {
-    let low = from
-    let high = 100_000_000
-    while (low < high) {
-      const mid = Math.ceil((low + high) / 2)
-      if (holds(mid)) low = mid
-      else high = mid - 1
-    }
-    return low
-  }
-  const franchiseCents = largest(0, (tax) => {
-    const r = at(tax)
-    return r.applicable && r.franchise
-  })
-  const decoteLimitCents = largest(franchiseCents, (tax) => {
-    const r = at(tax)
-    return r.applicable && (r.franchise || r.decoteCents > 0)
-  })
-  return { franchiseCents, decoteLimitCents, url: first.sources[0].url }
+  const law = payrollTaxReliefRules({ asOf })
+  return law.applicable ? { franchiseCents: law.franchiseUpToCents, decoteLimitCents: law.decoteUpToCents, url: law.sources[0].url } : null
+}
+
+/**
+ * The reduction of the base of the CSG on pay (CSS art. L136-2, I), in
+ * percent, for the pay of `year`: what the base of the taxe sur les salaires
+ * leaves out. Null when the law holds no version.
+ */
+export function csgReductionPercent(year: number): number | null {
+  // LAW-MISSING: a parameter function giving the reduction rate of CSS art. L136-2, I (1,75 %); read here from csgBase on a pay far below the ceiling of the reduced part
+  const payCents = 1_000_000
+  const law = csgBase({ asOf: `${year}-12-31`, payCents, ceilingCents: payCents * 100 })
+  return law.applicable ? Math.round((law.reductionCents * 10_000) / payCents) / 100 : null
 }
 
 /**

@@ -41,10 +41,9 @@
  *      the financial charges rule of art. 223 B bis) is listed and only
  *      counted when the user types an amount.
  * 3. Deficits: the deficits of a member from before the group only offset
- *    that member's own profit (art. 223 I, 4), within the limit of art. 209,
- *    I applied to the résultat d'ensemble (simplification: the limit is
- *    applied once to the total); a loss of the group carries forward at the
- *    group level (art. 223 C).
+ *    that member's own profit (art. 223 I, 1, a and 4), within the limit of
+ *    art. 209, I applied to that profit (@kledg/law `preGroupDeficits`); a
+ *    loss of the group carries forward at the group level (art. 223 C).
  * 4. IS of the group (art. 219, I, b): the reduced rate of 15 % applies once,
  *    on 42 500 € of the résultat d'ensemble, when the sum of the members'
  *    chiffres d'affaires is 10 000 000 € at most and the parent's capital
@@ -56,25 +55,33 @@
  *    have to be reviewed in that light.
  */
 
-import { corporateTax, deficitCarryForward, dividendCostShare, groupDividendDeduction, groupHolding, groupMemberExercice } from '@kledg/law'
+import { corporateTax, dividendCostShare, groupDividendDeduction, groupHolding, groupMemberExercice, preGroupDeficits } from '@kledg/law'
 import { held, roundToEuro, socialContributionOf } from '@/lib/corporate-tax/rules'
 import { formatCentsFr } from '@/lib/utils/money'
 
 const INTEGRATION_SOURCES = {
   cgi223A: { label: 'CGI, art. 223 A (société mère, seuil de détention, exercices, durée de l’option)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048834056' },
-  cgiAnn3: { label: 'CGI, annexe III, art. 46 quater-0 ZF (détention indirecte\u00a0: produit des taux successifs, une société détenue à 95 % au moins étant tenue pour détenue en totalité)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031391602' },
+  cgiAnn3: { label: 'CGI, annexe III, art. 46 quater-0 ZF (détention indirecte\u00a0: produit des taux successifs, une société détenue au seuil au moins étant tenue pour détenue en totalité)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031391602' },
   cgi223: { label: 'CGI, art. 223 A à 223 U (régime des groupes de sociétés\u00a0: résultat d’ensemble, art. 223 B\u00a0; déficits, art. 223 C et 223 I\u00a0; cessions entre sociétés du groupe, art. 223 F)', url: 'https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069577/LEGISCTA000006162535/' },
   cgi216: { label: 'CGI, art. 216, I, 1° (quote-part de frais et charges réduite pour les dividendes entre sociétés membres d’un groupe depuis plus d’un exercice)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048831340' },
   cgi209: { label: 'CGI, art. 209, I (imputation des déficits et sa limite)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048847486' },
   cgi219: { label: 'CGI, art. 219, I, b (taux réduit des PME\u00a0: chiffre d’affaires du groupe, conditions appréciées chez la société mère)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542939' },
   cgi235terZC: { label: 'CGI, art. 235 ter ZC (contribution sociale, due par la société mère pour le groupe)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031011715' },
-  bofipDetention: { label: 'BOI-IS-GPE-10-20-10 (détention de 95 %, directe ou indirecte par des sociétés du groupe)', url: 'https://bofip.impots.gouv.fr/bofip/5049-PGP.html/identifiant=BOI-IS-GPE-10-20-10-20210324' },
+  bofipDetention: { label: 'BOI-IS-GPE-10-20-10 (seuil de détention, directe ou indirecte par des sociétés du groupe)', url: 'https://bofip.impots.gouv.fr/bofip/5049-PGP.html/identifiant=BOI-IS-GPE-10-20-10-20210324' },
   bofipExercices: { label: 'BOI-IS-GPE-10-30 (formation du groupe, exercices de douze mois aux mêmes dates)', url: 'https://bofip.impots.gouv.fr/bofip/10058-PGP.html/identifiant=BOI-IS-GPE-10-30-50-20200415' },
   bofipDividendes: { label: 'BOI-IS-GPE-20-20-20-20 (quote-part de frais et charges des dividendes entre sociétés du groupe)', url: 'https://bofip.impots.gouv.fr/bofip/8531-PGP.html/identifiant=BOI-IS-GPE-20-20-20-20-20161005' },
   ce2025: { label: 'Conseil d’État, 13 mars 2025, n° 481538 (chiffre d’affaires du groupe pour le taux réduit)', url: 'https://www.impots.gouv.fr/actualite/taux-reduit-dimpot-sur-les-societes-le-critere-du-chiffre-daffaires-revu-pour-les' },
 } as const
 
 export type IntegrationSourceKey = keyof typeof INTEGRATION_SOURCES
+
+/** The label of a source, with the holding threshold of art. 223 A on `asOf` where it names it (@kledg/law `groupHolding`). */
+function sourceLabel(id: IntegrationSourceKey, asOf: string): string {
+  const threshold = () => percentFr(integrationThresholdBp(asOf) / 10_000)
+  if (id === 'cgiAnn3') return `CGI, annexe III, art. 46 quater-0 ZF (détention indirecte\u00a0: produit des taux successifs, une société détenue à ${threshold()} au moins étant tenue pour détenue en totalité)`
+  if (id === 'bofipDetention') return `BOI-IS-GPE-10-20-10 (détention de ${threshold()}, directe ou indirecte par des sociétés du groupe)`
+  return INTEGRATION_SOURCES[id].label
+}
 
 const INTEGRATION_NOTICE =
   'Simulation indicative de l’intégration fiscale pour un exercice, à faire vérifier par votre expert-comptable\u00a0: Kledg n’exerce pas l’option et ne dépose rien. Les retraitements que les livres ne montrent pas sont listés et ne comptent que si vous saisissez leur montant.'
@@ -549,23 +556,29 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
   const sumOfResultsCents = results.reduce((s, r) => s + r.resultBeforeDeficitsCents, 0)
   const resultBeforeDeficitsCents = roundToEuro(sumOfResultsCents + adjustments.reduce((s, a) => s + (a.origin === 'info' ? 0 : a.amountCents), 0), asOf)
 
-  // 4. Deficits from before the group: each on its own profit, within art. 209, I on the total.
+  // 4. Deficits from before the group: each on its member's own profit, within the limit of art. 209, I
+  // applied to that profit (CGI art. 223 I, 1, a and 4, @kledg/law `preGroupDeficits`).
   const byCompany = members.map((c) => {
     const opening = c.deficitsOpeningCents
-    return { companyId: c.id, openingCents: opening, usableCents: Math.min(Math.max(opening ?? 0, 0), Math.max(c.resultBeforeDeficitsCents, 0)) }
+    const deficits = Math.max(opening ?? 0, 0)
+    // Nothing to impute without deficits or without a profit of the member
+    if (deficits === 0 || c.resultBeforeDeficitsCents <= 0) return { companyId: c.id, openingCents: opening, usableCents: 0 }
+    const law = held(preGroupDeficits({ asOf, memberResultCents: c.resultBeforeDeficitsCents, preGroupDeficitsCents: deficits }), 'l’imputation des déficits antérieurs à l’intégration (CGI, art. 223 I)', asOf)
+    return { companyId: c.id, openingCents: opening, usableCents: law.imputedCents }
   })
   const openingCents = byCompany.reduce((s, b) => s + Math.max(b.openingCents ?? 0, 0), 0)
   const usableCents = byCompany.reduce((s, b) => s + b.usableCents, 0)
-  // LAW-MISSING: the deficits of a member from before the group only offset that member's own profit, CGI art. 223 I, 4 (usableCents is read member by member above)
-  const imputedCents = resultBeforeDeficitsCents <= 0 ? 0 : roundToEuro(held(deficitCarryForward({ asOf, taxResultCents: resultBeforeDeficitsCents, openingDeficitsCents: usableCents }), 'la limite d’imputation des déficits (CGI, art. 209, I)', asOf).imputedCents, asOf)
-  const groupDeficitCents = resultBeforeDeficitsCents < 0 ? -resultBeforeDeficitsCents : 0
+  const imputedCents = roundToEuro(usableCents, asOf)
+  // The résultat d'ensemble adds the members' results after their own deficits: a loss left carries forward at the group level (art. 223 C).
+  const afterDeficitsCents = resultBeforeDeficitsCents - imputedCents
+  const groupDeficitCents = afterDeficitsCents < 0 ? -afterDeficitsCents : 0
   if (members.some((c) => c.deficitsOpeningCents === null)) {
     warnings.push('Les déficits antérieurs d’une société ne sont pas connus (sa page Impôt sur les sociétés)\u00a0: comptés à zéro.')
   }
 
   // 5. IS of the group, once.
   const turnoverCents = members.reduce((s, c) => s + Math.max(c.turnoverCents, 0), 0)
-  const taxableProfitCents = Math.max(resultBeforeDeficitsCents - imputedCents, 0)
+  const taxableProfitCents = Math.max(afterDeficitsCents, 0)
   const group = possible ? taxOfGroup(asOf, taxableProfitCents, turnoverCents, parent) : null
   const separateTotalCents = members.reduce((s, c) => s + c.separateTaxCents + c.separateSocialCents, 0)
   if (possible && group?.reducedRate.eligible === null) {
@@ -591,6 +604,6 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
     savingCents: possible && group ? separateTotalCents - group.totalCents : 0,
     warnings,
     notice: INTEGRATION_NOTICE,
-    sources: [...used].map((id) => ({ id, ...INTEGRATION_SOURCES[id] })),
+    sources: [...used].map((id) => ({ id, ...INTEGRATION_SOURCES[id], label: sourceLabel(id, asOf) })),
   }
 }

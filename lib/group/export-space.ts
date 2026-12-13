@@ -4,10 +4,12 @@
  * Pure: the service loads, these lay out.
  */
 
+import { parentSubsidiaryThresholds } from '@kledg/law'
 import { DEADLINE_CATEGORY_LABELS } from '@/lib/deadlines/types'
 import { INDICATOR_SECTIONS } from '@/lib/reports/financial-indicators/rows'
 import type { FinancialIndicators } from '@/lib/reports/financial-indicators/indicators'
 import { formatIsoDateFr } from '@/lib/utils/date'
+import { formatPercent } from '@/lib/utils/law-format'
 import { plural } from '@/lib/utils/plural'
 import { DEADLINE_COLUMNS, DEADLINE_COLUMN_LABELS } from './deadline-summary'
 import type { ExportDoc, Row, Section } from './export-doc'
@@ -248,6 +250,12 @@ export function structureDoc(report: GroupStructureReport, year: number): Export
   return { title: `Structure du groupe ${report.holding.name}`, holdingName: report.holding.name, year, sections: [nodes, edges] }
 }
 
+/** "Seuil de 5 %": the capital share of the régime mère-fille on the closing day (CGI art. 145, @kledg/law `parentSubsidiaryThresholds`). */
+function parentSubsidiaryThresholdHeader(asOf: string): string {
+  const law = parentSubsidiaryThresholds({ asOf })
+  return law.applicable ? `Seuil de ${formatPercent(law.capitalSharePercent)}` : 'Seuil du régime mère-fille'
+}
+
 const CHECK_LABELS = { ok: 'Remplie', ko: 'Non remplie', check: 'À vérifier' } as const
 
 export function taxDoc(report: GroupTaxReport): ExportDoc {
@@ -274,7 +282,7 @@ export function taxDoc(report: GroupTaxReport): ExportDoc {
   companies.rows.push(...notReadRows(report.unreachable, companies.header.length))
   const parent: Section = {
     name: 'Régime mère-fille',
-    header: ['Société mère', 'Filiale', 'Détention', 'Seuil de 5 %', 'Dividendes reçus', 'Appliqué dans l’impôt de la mère'],
+    header: ['Société mère', 'Filiale', 'Détention', parentSubsidiaryThresholdHeader(report.fiscalYear.endDate), 'Dividendes reçus', 'Appliqué dans l’impôt de la mère'],
     rows: report.parentSubsidiary.map((p) => [p.parent.name, p.subsidiary.name, percentCell(p.stakeBp), p.eligible ? 'Atteint' : 'Non atteint', p.dividendsCents, p.applied ? 'Oui' : 'Non']),
     amountColumns: [5],
   }

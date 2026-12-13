@@ -7,10 +7,19 @@
 
 import { frenchVatRatesOn, vatRatesOfTerritory } from '@/lib/invoices/vat-rates'
 import { inForce, lawToday } from '@/lib/utils/law-format'
-import { vatDueRule, vatRates, vatRecoveryOnUnpaidSale, type VatDueMoment, type VatOperation } from '@kledg/law'
+import { listedAccountFor, vatDueRule, vatRates, vatRecoveryOnUnpaidSale, type ListedAccountRole, type VatDueMoment, type VatOperation } from '@kledg/law'
 
 /** A rate in basis points as the number an assistant sends in percent: 550 gives "5.5". */
 const percentInput = (bp: number) => String(bp / 100)
+
+/**
+ * The number of the account of the list of the PCG that records `role`
+ * (`listedAccountFor`, PCG art. 1121-1) on `day`; throws when @kledg/law
+ * holds no list that day.
+ */
+export function listedAccountNumber(role: ListedAccountRole, day: string = lawToday()): string {
+  return inForce(listedAccountFor(role, day), 'PCG art. 1121-1').account.number
+}
 
 /** "a, b, c or d". */
 const orList = (items: readonly string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`)

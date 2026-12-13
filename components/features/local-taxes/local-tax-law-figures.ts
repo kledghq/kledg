@@ -1,15 +1,21 @@
 /**
- * Figures of the CFE and CVAE rules shown in copy, read from @kledg/law for
- * the year of imposition: thresholds found by asking the law function where
- * its answer changes, rates and days read from its result. Null when the law
+ * Figures of the CFE and CVAE rules shown in copy, read from the parameter
+ * functions of @kledg/law for the year of imposition. Null when the law
  * holds no rule (or no form) for that year.
  */
 
-import { cfeDeclarationsDue, cfeInstalment, cfeMinimumBase, cfeYearSituation, cvaeDue, cvaeInstalment1329Ac, cvaeInstalments, cvaeLiability, cvaeRate, cvaeValueAddedCap } from '@kledg/law'
-import { largestWhere } from '@/components/features/corporate-tax/is-law-figures'
-
-const PROBE_CENTS = 1_000_000_000
-const SEARCH_MAX_CENTS = 1_000_000_000_000
+import {
+  cfeDeclarationsDue,
+  cfeInstalment,
+  cfeInstalmentRules,
+  cfeMinimumBaseTable,
+  cfeYearSituation,
+  cvaeInstalment1329AcRates,
+  cvaeInstalments,
+  cvaeLiability,
+  cvaeMinimumRules,
+  cvaeValueAddedCapRates,
+} from '@kledg/law'
 
 function memo<T>(compute: (year: number) => T): (year: number) => T {
   const cache = new Map<number, T>()
@@ -19,91 +25,78 @@ function memo<T>(compute: (year: number) => T): (year: number) => T {
   }
 }
 
-/** CFE instalment (CGI art. 1679 quinquies): threshold, share of last year's CFE, due day, day the balance is payable from. */
+/** CFE instalment (CGI art. 1679 quinquies): threshold and share of last year's CFE (`cfeInstalmentRules`), due day and day the balance is payable from (`cfeInstalment`). */
 export const cfeInstalmentFigures = memo((year: number) => {
-  const r = cfeInstalment({ year, previousYearCfeCents: PROBE_CENTS })
-  if (!r.applicable) return null
-  return { thresholdCents: r.thresholdCents, shareBp: Math.round((r.instalmentCents * 10000) / PROBE_CENTS), dueOn: r.dueOn, balancePayableFrom: r.balancePayableFrom }
+  const rules = cfeInstalmentRules({ year })
+  // LAW-MISSING: a parameter function giving the days of art. 1679 quinquies (15 June, 1 December); cfeInstalment gives them whatever the CFE of the year before
+  const days = cfeInstalment({ year, previousYearCfeCents: 0 })
+  if (!rules.applicable || !days.applicable) return null
+  return { thresholdCents: rules.thresholdCents, shareBp: Math.round(rules.sharePercent * 100), dueOn: days.dueOn, balancePayableFrom: days.balancePayableFrom }
 })
 
 /** CFE of the creation years (CGI art. 1478, II) and the day the 1447-C is due (art. 1477). */
 export const cfeCreationFigures = memo((year: number) => {
+  // LAW-MISSING: a parameter function giving the reduction of the base of the first year taxed (CGI art. 1478, II, 50 %); read here from cfeYearSituation of a company created the year before
   const first = cfeYearSituation({ year: year + 1, creationYear: year })
   const due = cfeDeclarationsDue({ year })
   if (!first.applicable || !due.applicable) return null
   return { firstYearReductionBp: Math.round((1 - first.baseShare) * 10000), creationDueOn: due.creationDueOn }
 })
 
-/** Turnover up to which no cotisation minimum of CFE is due (CGI art. 1647 D), in the version in force on `asOf`. */
+/** Turnover up to which no cotisation minimum of CFE is due (CGI art. 1647 D, `cfeMinimumBaseTable`), in the version in force on `asOf`. */
 export function cfeMinimumExemptUpTo(asOf: string): number | null {
-  const run = (turnoverCents: number) => cfeMinimumBase({ asOf, turnoverCents, months: 12 })
-  const probe = run(0)
-  if (!probe.applicable || !probe.exemptionProvided) return null
-  return largestWhere(SEARCH_MAX_CENTS, (turnover) => {
-    const r = run(turnover)
-    return r.applicable && r.exempt
-  })
+  const table = cfeMinimumBaseTable({ asOf })
+  return table.applicable ? table.exemptUpToCents : null
 }
 
-/** CVAE of a year: thresholds of liability, of the maximum rate and of the value added cap, the franchise, the first year without CVAE. */
-export const cvaeFigures = memo((year: number) => {
-  const liability = cvaeLiability({ year, turnoverCents: 0 })
-  const top = cvaeRate({ year, turnoverCents: SEARCH_MAX_CENTS })
-  if (!liability.applicable || !top.applicable) return null
-  const belowMaxRate = largestWhere(SEARCH_MAX_CENTS, (turnover) => {
-    const r = cvaeRate({ year, turnoverCents: turnover })
-    return r.applicable && r.ratePercent < top.ratePercent
-  })
-  const capAt = (turnover: number) => cvaeValueAddedCap({ year, turnoverCents: turnover, valueAddedCents: turnover })
-  const lowCap = capAt(PROBE_CENTS / 1000)
-  const highCap = capAt(SEARCH_MAX_CENTS)
-  const lowCapUpTo = lowCap.applicable ? largestWhere(SEARCH_MAX_CENTS, (turnover) => { const r = capAt(turnover); return r.applicable && r.capPercent === lowCap.capPercent }) : null
-  const franchiseUpTo = largestWhere(SEARCH_MAX_CENTS, (cvaeCents) => {
-    const r = cvaeDue({ year, turnoverCents: PROBE_CENTS, cvaeCents })
-    return r.applicable && r.franchise
-  })
-  const minimum = cvaeDue({ year, turnoverCents: SEARCH_MAX_CENTS, cvaeCents: 0 })
-  const minimumFrom = largestWhere(SEARCH_MAX_CENTS, (turnover) => {
-    const r = cvaeDue({ year, turnoverCents: turnover, cvaeCents: 0 })
-    return r.applicable && !r.minimumApplied
-  })
-  let abolishedFrom: number | null = null
+/** The first year without CVAE after `year` (loi n° 2025-127, art. 62), null when the law holds none. */
+function cvaeAbolishedAfter(year: number): number | null {
+  // LAW-MISSING: a parameter function giving the last year of the CVAE (2029, CGI art. 1586 ter as amended by loi n° 2025-127, art. 62); found here as the first year cvaeLiability holds no rule for
   for (let y = year + 1; y <= year + 30; y++) {
-    if (!cvaeLiability({ year: y, turnoverCents: 0 }).applicable) {
-      abolishedFrom = y
-      break
-    }
+    if (!cvaeLiability({ year: y, turnoverCents: 0 }).applicable) return y
   }
+  return null
+}
+
+/** CVAE of a year: threshold of liability, cap of the value added, franchise or minimum, the first year without CVAE. */
+export const cvaeFigures = memo((year: number) => {
+  // LAW-MISSING: a parameter function giving the threshold of liability of CGI art. 1586 ter (152 500 €); read from cvaeLiability, which gives it whatever the turnover
+  const liability = cvaeLiability({ year, turnoverCents: 0 })
+  const cap = cvaeValueAddedCapRates({ year })
+  const minimum = cvaeMinimumRules({ year })
+  if (!liability.applicable || !cap.applicable || !minimum.applicable) return null
   return {
     liabilityThresholdCents: liability.thresholdCents,
-    maxRatePercent: top.ratePercent,
-    maxRateAboveCents: belowMaxRate,
-    lowCapPercent: lowCap.applicable ? lowCap.capPercent : null,
-    highCapPercent: highCap.applicable ? highCap.capPercent : null,
-    lowCapUpToCents: lowCapUpTo,
-    franchiseUpToCents: franchiseUpTo === 0 ? null : franchiseUpTo,
-    minimumCents: minimum.applicable ? minimum.minimumCents : 0,
-    minimumAboveCents: minimumFrom,
-    abolishedFrom,
+    lowCapPercent: cap.upToPercent,
+    highCapPercent: cap.abovePercent,
+    lowCapUpToCents: cap.thresholdCents,
+    franchiseUpToCents: minimum.franchiseProvided ? minimum.franchiseUpToCents : null,
+    minimumCents: minimum.minimumCents,
+    minimumAboveCents: minimum.minimumCents > 0 ? minimum.minimumAboveTurnoverCents : null,
+    abolishedFrom: cvaeAbolishedAfter(year),
   }
+})
+
+/** No CVAE in `year`, after years that had one (abolished, loi n° 2025-127, art. 62). */
+export const cvaeAbolishedIn = memo((year: number) => {
+  if (cvaeLiability({ year, turnoverCents: 0 }).applicable) return false
+  for (let y = year - 1; y >= year - 30; y--) {
+    if (cvaeLiability({ year: y, turnoverCents: 0 }).applicable) return true
+  }
+  return false
 })
 
 /** CVAE instalments of a year (CGI art. 1679 septies) and the 1329-AC form of that millésime: days, threshold, dispense, complementary contribution of 2025. */
 export const cvaeInstalmentFigures = memo((year: number) => {
+  // LAW-MISSING: a parameter function giving the threshold and the days of CGI art. 1679 septies (1 500 €, 15 June, 15 September); cvaeInstalments gives them whatever the CVAE
   const r = cvaeInstalments({ year, previousYearCvaeCents: 0, referenceCvaeCents: 0 })
   if (!r.applicable) return null
-  const form = (valueAddedCents: number, period?: 'june' | 'september') => cvaeInstalment1329Ac({ millesime: year, turnoverCents: SEARCH_MAX_CENTS, addedValueCents: valueAddedCents, period })
-  const probe = form(PROBE_CENTS * 10, 'september')
-  let dispenseUpToCents: number | null = null
-  let complementaryPercent: number | null = null
-  if (probe.available) {
-    const largestDispensed = largestWhere(SEARCH_MAX_CENTS, (va) => {
-      const f = form(va)
-      return f.available && f.exempt
-    })
-    const atBoundary = largestDispensed === null ? null : form(largestDispensed)
-    dispenseUpToCents = atBoundary && atBoundary.available && atBoundary.exempt ? atBoundary.boxP * 100 : null
-    complementaryPercent = probe.boxO > 0 && probe.boxL > 0 ? Math.round((probe.boxO * 1000) / (2 * probe.boxL)) / 10 : null
+  const form = cvaeInstalment1329AcRates({ millesime: year })
+  return {
+    thresholdCents: r.thresholdCents,
+    firstDueOn: r.firstDueOn,
+    secondDueOn: r.secondDueOn,
+    dispenseUpToCents: form.available ? form.exemptUpToCents : null,
+    complementaryPercent: form.available ? form.complementaryContributionPercent : null,
   }
-  return { thresholdCents: r.thresholdCents, firstDueOn: r.firstDueOn, secondDueOn: r.secondDueOn, dispenseUpToCents, complementaryPercent }
 })

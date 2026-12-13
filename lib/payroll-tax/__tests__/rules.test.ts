@@ -258,9 +258,11 @@ describe('payment (ann. III art. 369, notice 2501, BOI-TPS-TS-40)', () => {
     expect(annualDeclarationDate(2020)).toEqual({ date: '2021-01-15', extendedDate: '2021-01-31', early: false })
   })
 
-  it('has no relevé for the periods that begin after the event', () => {
-    expect(releveDates(2026, 'monthly', { kind: 'transfer_or_end', date: '2026-03-10' }).map((r) => r.period)).toEqual(['2026-01', '2026-02', '2026-03'])
-    expect(releveDates(2026, 'quarterly', { kind: 'death', date: '2026-04-01' }).map((r) => r.period)).toEqual(['2026-T1', '2026-T2'])
+  // payrollTaxStatementRequired (ann. III art. 369, 2 and 4): a period ending on or after the event is settled with the 2502
+  it('has no relevé for the periods that end on or after the event', () => {
+    expect(releveDates(2026, 'monthly', { kind: 'transfer_or_end', date: '2026-03-10' }).map((r) => r.period)).toEqual(['2026-01', '2026-02'])
+    expect(releveDates(2026, 'quarterly', { kind: 'death', date: '2026-04-01' }).map((r) => r.period)).toEqual(['2026-T1'])
+    expect(releveDates(2026, 'quarterly', { kind: 'death', date: '2026-03-31' }).map((r) => r.period)).toEqual([])
     expect(releveDates(2026, 'quarterly', { kind: 'death', date: '2025-04-01' })).toHaveLength(3)
   })
 })

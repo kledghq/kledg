@@ -135,6 +135,7 @@ export interface CheckInput {
 /** Upper bound of the threshold searches (10 Md€). */
 const SEARCH_MAX_CENTS = 1_000_000_000_000
 
+// LAW-MISSING: a parameter function giving the figures of the mécénat reduction (CGI art. 238 bis: rates 60 % and 40 %, the 2 000 000 € above which the second rate applies, the 20 000 € and 5 per mille ceilings, the 10 000 € from which a declaration is due), e.g. patronageReductionRules({ asOf }); read meanwhile from patronageReduction
 /**
  * The figures of the mécénat reduction (CGI art. 238 bis) on `asOf`, read
  * from @kledg/law `patronageReduction`: rate, the gifts above which the
@@ -172,6 +173,7 @@ function patronageFigures(asOf: string) {
   }
 }
 
+// LAW-MISSING: a parameter function giving the depreciation caps of passenger cars by CO2 band (CGI art. 39, 4, a: 9 900, 18 300, 20 300 and 30 000 €), e.g. vehicleDepreciationCaps({ asOf }); read meanwhile from vehicleDepreciationCap
 /** Lowest and highest depreciation caps of a passenger car acquired on `asOf` (CGI art. 39, 4, a, @kledg/law `vehicleDepreciationCap`). */
 function vehicleCapRange(asOf: string): { lowCents: number; highCents: number } | null {
   const cap = (co2GramsPerKm: number) => vehicleDepreciationCap({ asOf, acquiredOn: asOf, co2GramsPerKm, wltp: true, acquisitionPriceCents: 0, depreciationCents: 0 })

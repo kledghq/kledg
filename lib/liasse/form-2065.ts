@@ -13,7 +13,7 @@
  * profit taxed at the normal rate, or the deficit.
  */
 
-import { form2065ExceptionalContribution } from '@kledg/law'
+import { corporateTaxRates, dividendAbatementRate, form2065ExceptionalContribution, longTermGainRate, type LongTermGainKind } from '@kledg/law'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { formatBp } from '@/lib/utils/law-format'
@@ -70,26 +70,52 @@ function exceptionalContributionCell(closing: string, figures: CoverInput['excep
   })
 }
 
+/**
+ * The rates the labels of the form name, in force at the closing (@kledg/law
+ * `corporateTaxRates`, `longTermGainRate`, `dividendAbatementRate`), as "à
+ * 15 %"; when the law holds no rate for the day, the label says so.
+ */
+function labelRates(closing: string) {
+  const unknown = 'à un taux que Kledg ne connaît pas pour cette date'
+  const is = corporateTaxRates({ asOf: closing })
+  const longTerm = (kind: LongTermGainKind) => {
+    const law = longTermGainRate({ asOf: closing, kind })
+    return law.applicable ? `à ${formatBp(law.rateBp)}` : unknown
+  }
+  const abatement = dividendAbatementRate({ asOf: closing })
+  return {
+    reduced: is.applicable ? `à ${formatBp(Math.round(is.reducedRatePercent * 100))}` : 'au taux réduit',
+    patent: longTerm('patent_income'),
+    ventureCapital: longTerm('venture_capital_units'),
+    realEstate: longTerm('listed_real_estate_shares'),
+    participations: longTerm('participation_shares'),
+    abatement: abatement.applicable ? `de ${formatBp(Math.round(abatement.ratePercent * 100))}` : 'prévu à l’article 158, 3, 2° du CGI',
+  }
+}
+
 export function buildCoverForm(input: CoverInput): LiasseForm {
   const { company, corporateTax: is } = input
   const fromWorksheet = 'Calcul de la page Impôt sur les sociétés.'
+  const rates = labelRates(input.fiscalYear.endDate)
+  const reducedLabel = `Bénéfice imposable ${rates.reduced}`
   const result: LiasseCell[] = is
     ? [
         cell(null, 'Bénéfice imposable au taux normal', amount(is.normalBaseCents, input.fiscalYear.endDate), 'worksheet', {
           note: is.eligibilityUnknown ? `${fromWorksheet} Le taux réduit n'est pas appliqué tant que ses conditions ne sont pas confirmées.` : fromWorksheet,
         }),
-        cell(null, 'Bénéfice imposable à 15 %', amount(is.reducedBaseCents, input.fiscalYear.endDate), 'worksheet', { note: fromWorksheet }),
+        cell(null, reducedLabel, amount(is.reducedBaseCents, input.fiscalYear.endDate), 'worksheet', { note: fromWorksheet }),
         cell(null, 'Déficit', amount(is.deficitCents, input.fiscalYear.endDate), 'worksheet', { note: fromWorksheet }),
       ]
-    : [manual(null, 'Bénéfice imposable au taux normal', input.why), manual(null, 'Bénéfice imposable à 15 %', input.why), manual(null, 'Déficit', input.why)]
+    : [manual(null, 'Bénéfice imposable au taux normal', input.why), manual(null, reducedLabel, input.why), manual(null, 'Déficit', input.why)]
   result.push(
     manual(
       null,
-      'Résultat net de cession, de concession ou de sous-concession des brevets et droits de propriété industrielle assimilés imposable au taux de 10 %',
+      `Résultat net de cession, de concession ou de sous-concession des brevets et droits de propriété industrielle assimilés imposable ${rates.patent}`,
       "Seulement en cas d'option pour le régime de l'article 238 du CGI.",
     ),
   )
-  const capitalGains = ['PV à long terme imposables à 15 %', 'PV à long terme imposables à 19 %', 'PV exonérées (art. 238 quindecies)', 'Autres PV imposables à 19 %', 'PV à long terme imposables à 0 %'].map((label) =>
+  // LAW-MISSING: the rate of the "autres plus-values imposables à 19 %" of the 2065-SD (CGI art. 208 C, 210 E, 238 bis JA...): longTermGainRate covers the long-term regime only
+  const capitalGains = [`PV à long terme imposables ${rates.ventureCapital}`, `PV à long terme imposables ${rates.realEstate}`, 'PV exonérées (art. 238 quindecies)', 'Autres PV imposables à 19 %', `PV à long terme imposables ${rates.participations}`].map((label) =>
     manual(null, label, 'Les plus-values de cession ne sont pas calculées par Kledg (tableaux 2033-C cadre III, 2059-A à 2059-D).'),
   )
   const exemptions = manual(null, 'Abattements sur le bénéfice et exonérations (jeunes entreprises innovantes, entreprises nouvelles, zones...)', "Kledg n'applique aucun régime d'exonération : à remplir si la société en relève.")
@@ -176,7 +202,7 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
         manual(null, 'Montant global brut des distributions', "Distributions mises en paiement au cours de la période : selon les décisions des associés et l'IFU (2561)."),
         manual(null, 'Distributions dont la société ne désigne pas les bénéficiaires', "Rémunérations ou avantages occultes."),
         manual(null, 'Prêts, avances ou acomptes consentis aux associés', "Le solde débiteur des comptes courants d'associés en fait partie."),
-        manual(null, 'Revenus distribués éligibles et non éligibles à l\'abattement de 40 %', "Selon la qualité des bénéficiaires."),
+        manual(null, `Revenus distribués éligibles et non éligibles à l'abattement ${rates.abatement}`, "Selon la qualité des bénéficiaires."),
       ],
     ],
     [
@@ -202,7 +228,7 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
           input.salariesCents > 0 ? amount(input.salariesCents, input.fiscalYear.endDate) : undefined,
         ),
         manual(null, "Rétrocessions d'honoraires, de commissions et de courtages (b)", 'Kledg ne les distingue pas des honoraires.'),
-        manual(null, 'Moins-values à long terme (MVLT) à 0 %, 15 % et 19 %', 'Kledg ne suit pas les moins-values à long terme.'),
+        manual(null, `Moins-values à long terme (MVLT) ${rates.participations}, ${rates.ventureCapital} et ${rates.realEstate}`, 'Kledg ne suit pas les moins-values à long terme.'),
       ],
     ])
   }

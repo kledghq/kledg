@@ -19,9 +19,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Amount, ConfirmDialog, EmptyState, Field, PageHeader, formatDisplayDate } from '@/components/shared'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
-import { vehicleE85Allowance } from '@kledg/law'
+import { vehicleE85AllowanceRules } from '@kledg/law'
 import { formatPercent, lawToday } from '@/lib/utils/law-format'
-import { largestWhere } from './is-law-figures'
 import type { VehicleBody, VehicleRegisterView, VehicleRow, VehicleTaxYear, VehicleYearLine } from '@/lib/corporate-tax/vehicle-register.service'
 
 const LOAD_ERROR = 'Le registre des véhicules ne s’est pas chargé.'
@@ -310,28 +309,14 @@ function exemptionNote(line: VehicleYearLine): string | null {
 }
 
 /**
- * Allowance of a vehicle running on E85 (CIBS art. L421-125), read from
- * vehicleE85Allowance on `asOf`: share taken off the emissions, CV taken off
- * the power, and the largest emissions and power it still applies to.
+ * Allowance of a vehicle running on E85 (CIBS art. L421-125) on `asOf`, from
+ * vehicleE85AllowanceRules: share taken off the emissions, CV taken off the
+ * power, and the largest emissions and power it still applies to.
  */
 function e85AllowanceHint(asOf: string): string {
-  const run = (emissions: number, horsepower: number) => vehicleE85Allowance({ asOf, e85: true, emissions, horsepower })
-  const probe = run(100, 10)
-  if (!probe.applicable || !probe.allowanceProvided) return 'Abattement pour le superéthanol E85 (CIBS, art. L. 421-125) : règle non disponible pour cette date dans @kledg/law.'
-  // Searched from the probe values up (100 g/km, 10 CV), which the allowance covers.
-  const emissionsAbove = largestWhere(10_000, (n) => {
-    const r = run(100 + n, 10)
-    return r.applicable && r.emissions < 100 + n
-  })
-  const powerAbove = largestWhere(1_000, (n) => {
-    const r = run(100, 10 + n)
-    return r.applicable && r.horsepower < 10 + n
-  })
-  const emissionsMax = emissionsAbove === null ? null : 100 + emissionsAbove
-  const powerMax = powerAbove === null ? null : 10 + powerAbove
-  const share = formatPercent(100 - probe.emissions)
-  const cv = 10 - probe.horsepower
-  return `Abattement de ${share} sur les émissions de CO2 ou de ${cv} CV sur la puissance, sauf au-delà de ${emissionsMax ?? '?'} g/km ou de ${powerMax ?? '?'} CV (CIBS, art. L. 421-125).`
+  const rules = vehicleE85AllowanceRules({ asOf })
+  if (!rules.applicable || !rules.allowanceProvided) return 'Abattement pour le superéthanol E85 (CIBS, art. L. 421-125)\u00a0: règle non disponible pour cette date dans @kledg/law.'
+  return `Abattement de ${formatPercent(rules.emissionsAllowancePercent)} sur les émissions de CO2 ou de ${rules.horsepowerAllowance} CV sur la puissance, sauf au-delà de ${rules.maxEmissions} g/km ou de ${rules.maxHorsepower} CV (CIBS, art. L. 421-125).`
 }
 
 function YearCard({ year }: { year: VehicleTaxYear }) {

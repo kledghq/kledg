@@ -25,7 +25,7 @@
  * - 870 / YK: total left to carry, 984 + 860.
  */
 
-import { form2033DDeficits, form2058BDeficits } from '@kledg/law'
+import { deficitTableBoxes, form2033DDeficits, form2058BDeficits } from '@kledg/law'
 import { amount, cell, eurosAmount, lawForm, manual, sumCells, type LiasseCell, type LiasseRow, type LiasseSection, liasseDay } from './cells'
 
 export interface DeficitCodes {
@@ -38,7 +38,14 @@ export interface DeficitCodes {
   total: string
 }
 
-export const DEFICIT_CODES_2033D: DeficitCodes = { opening: '982', transferred: '982 bis', operations: '982 ter', imputed: '983', reportable: '984', created: '860', total: '870' }
+/** The deficits table of the liasse: cadre II of the 2033-D-SD (régime simplifié) or cadre I of the 2058-B-SD (régime normal). */
+export type DeficitsRegime = 'simplified' | 'normal'
+
+/** The boxes of the deficits table of the millésime, by role: `deficitTableBoxes` of @kledg/law. */
+export function deficitCodes(regime: DeficitsRegime, millesime: number): DeficitCodes {
+  const { opening, transferred, operations, imputed, reportable, created, total } = lawForm(deficitTableBoxes({ millesime, regime }), regime === 'normal' ? '2058-B-SD' : '2033-D-SD')
+  return { opening, transferred, operations, imputed, reportable, created, total }
+}
 
 export interface DeficitsInput {
   /** The opening is known: recorded for the year or carried from the returns of earlier years. */
@@ -53,13 +60,13 @@ export interface DeficitsInput {
 }
 
 /** Box of the carry-back on the tax result table, by deficits table. */
-const CARRY_BACK_BOX: Record<string, string> = { '860': 'ligne 356 du tableau n° 2033-B-SD', YJ: 'case ZL du tableau n° 2058-A-SD' }
+const CARRY_BACK_BOX: Record<DeficitsRegime, string> = { simplified: 'ligne 356 du tableau n° 2033-B-SD', normal: 'case ZL du tableau n° 2058-A-SD' }
 
 const FROM_WORKSHEET = 'Calcul de la page Impôt sur les sociétés.'
 
 /** Déficits reportables (984 / K6) and total left to carry (870 / YK), from the form rule of @kledg/law. */
-function deficitTotals(codes: DeficitCodes, openingCents: number, transferredCents: number, imputedCents: number, createdCents: number, millesime: number): { reportable: number; total: number } {
-  if (codes.opening === 'K4') {
+function deficitTotals(regime: DeficitsRegime, openingCents: number, transferredCents: number, imputedCents: number, createdCents: number, millesime: number): { reportable: number; total: number } {
+  if (regime === 'normal') {
     const law = lawForm(form2058BDeficits({ millesime, boxes: { K4: openingCents, 'K4 bis': transferredCents, XL: imputedCents, XO: createdCents } }), '2058-B-SD')
     return { reportable: law.lines.K6, total: law.lines.YK }
   }
@@ -68,7 +75,8 @@ function deficitTotals(codes: DeficitCodes, openingCents: number, transferredCen
 }
 
 /** The cells of the deficits table; `null` input: no worksheet (company not subject to IS or regime unset). */
-export function deficitsSection(id: string, title: string, codes: DeficitCodes, input: DeficitsInput | null, why: string, millesime: number): LiasseSection {
+export function deficitsSection(id: string, title: string, regime: DeficitsRegime, input: DeficitsInput | null, why: string, millesime: number): LiasseSection {
+  const codes = deficitCodes(regime, millesime)
   const unknown = (box: string, label: string) => manual(box, label, why)
   const opening: LiasseCell =
     input && input.known
@@ -79,15 +87,15 @@ export function deficitsSection(id: string, title: string, codes: DeficitCodes, 
   const operations = manual(codes.operations, "Nombre d'opérations sur l'exercice", 'À remplir avec la case des déficits transférés, opération par opération sur un feuillet séparé.')
   const imputed: LiasseCell = input && input.known ? cell(codes.imputed, 'Déficits imputés', amount(input.imputedCents, liasseDay(millesime)), 'worksheet', { note: FROM_WORKSHEET }) : unknown(codes.imputed, 'Déficits imputés')
   const carriedBack = Math.min(Math.max(input?.carriedBackCents ?? 0, 0), Math.max(input?.createdCents ?? 0, 0))
-  const law = input && input.known ? deficitTotals(codes, input.openingCents, transferredCents, input.imputedCents, input.createdCents - carriedBack, millesime) : null
+  const law = input && input.known ? deficitTotals(regime, input.openingCents, transferredCents, input.imputedCents, input.createdCents - carriedBack, millesime) : null
   const reportable: LiasseCell =
     input && input.known && law
       ? { ...sumCells(codes.reportable, 'Déficits reportables', [opening, transferred], 'worksheet'), value: eurosAmount(law.reportable) }
       : unknown(codes.reportable, 'Déficits reportables')
   const carryBackNote =
     carriedBack > 0
-      ? `Déficit de l'exercice diminué de la part reportée en arrière (${CARRY_BACK_BOX[codes.created]}).`
-      : `Sans report en arrière\u00a0: en cas d'option (${CARRY_BACK_BOX[codes.created]}, article 220 quinquies du CGI), diminuez ce montant de la part reportée en arrière, qui n'est plus reportable en avant.`
+      ? `Déficit de l'exercice diminué de la part reportée en arrière (${CARRY_BACK_BOX[regime]}).`
+      : `Sans report en arrière\u00a0: en cas d'option (${CARRY_BACK_BOX[regime]}, article 220 quinquies du CGI), diminuez ce montant de la part reportée en arrière, qui n'est plus reportable en avant.`
   const created: LiasseCell = input
     ? cell(codes.created, "Déficit de l'exercice", amount(input.createdCents - carriedBack, liasseDay(millesime)), 'worksheet', { note: input.createdCents > 0 ? `${FROM_WORKSHEET} ${carryBackNote}` : FROM_WORKSHEET })
     : unknown(codes.created, "Déficit de l'exercice")

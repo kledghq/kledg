@@ -14,12 +14,15 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
+import { formatLawDay, formatPercent } from '@/lib/utils/law-format'
+import { payrollTaxVatGroupShare } from '@kledg/law'
 import { deductionModeOn, taxationOf } from '@/lib/vat-deduction/coefficient'
 import { parsePayrollTaxData, type PayrollTaxComputed, type PayrollTaxData } from './schemas'
 import {
   annualDeclarationDate,
   appliedRatio,
   computePayrollTax,
+  csgReductionPercent,
   frequencyOf,
   isLiable,
   nothingToFile,
@@ -235,8 +238,8 @@ export async function buildPayrollTax(
   if (event) {
     hints.push(
       event.kind === 'death'
-        ? `Décès de l’employeur le ${event.date.split('-').reverse().join('/')}\u00a0: la déclaration annuelle 2502 est déposée, avec le paiement, dans les six mois du décès et au plus tard le 15 janvier ${year + 1} (CGI, annexe III, art. 369, 4, c).`
-        : `Cession ou cessation d’activité le ${event.date.split('-').reverse().join('/')}\u00a0: la déclaration annuelle 2502 est déposée, avec le paiement, dans les soixante jours et au plus tard le 15 janvier ${year + 1} (CGI, annexe III, art. 369, 4, b).`,
+        ? `Décès de l’employeur le ${event.date.split('-').reverse().join('/')}\u00a0: la déclaration annuelle 2502 est déposée, avec le paiement, au plus tard le ${formatLawDay(declaration.date)} (CGI, annexe III, art. 369, 4, c).`
+        : `Cession ou cessation d’activité le ${event.date.split('-').reverse().join('/')}\u00a0: la déclaration annuelle 2502 est déposée, avec le paiement, au plus tard le ${formatLawDay(declaration.date)} (CGI, annexe III, art. 369, 4, b).`,
     )
   }
   if (data.territory !== 'mainland' && core.liability === 'liable' && core.computation) {
@@ -245,13 +248,16 @@ export async function buildPayrollTax(
   }
   if (core.vatGroup) {
     const share = core.vatGroup.deductibleSharePercent === null ? 'non renseignée' : `${core.vatGroup.deductibleSharePercent}\u00a0%`
+    // CGI art. 231 A (@kledg/law `payrollTaxVatGroupShare`): the least deductible share of the group's turnover
+    const groupShareLaw = payrollTaxVatGroupShare({ asOf: `${year}-12-31` })
+    const groupShareMin = groupShareLaw.applicable ? formatPercent(groupShareLaw.deductibleShareMinPercent) : 'la part légale'
     if (core.liability === 'group-exempt') {
-      hints.push(`Membre d’un assujetti unique\u00a0: la société ne serait pas redevable seule et ${share} du chiffre d’affaires imposable du groupe en ${year - 1} ouvre droit à déduction (90\u00a0% au moins). Les rémunérations ${year} sont exonérées (CGI, art. 231 A).`)
+      hints.push(`Membre d’un assujetti unique\u00a0: la société ne serait pas redevable seule et ${share} du chiffre d’affaires imposable du groupe en ${year - 1} ouvre droit à déduction (${groupShareMin} au moins). Les rémunérations ${year} sont exonérées (CGI, art. 231 A).`)
     } else if (core.memberOwnRatio) {
       const own = `La société n’est plus assujettie à la TVA elle-même\u00a0: elle est redevable de la taxe sur les salaires sur son propre rapport d’assujettissement, ${core.ratio.appliedPercent}\u00a0%, sans le tableau de 10 à 20\u00a0% (CGI, art. 231, 1 et 256 C, III, 7). Ses ventes aux autres membres du groupe comptent sans droit à déduction, au numérateur et au dénominateur (BOI-TVA-AU-30 §80)\u00a0: vérifiez qu’elles ne sont pas classées avec droit à déduction, ou saisissez le rapport.`
       hints.push(
         core.vatGroup.applies
-          ? `Membre d’un assujetti unique\u00a0: la part du chiffre d’affaires imposable du groupe ouvrant droit à déduction en ${year - 1} est de ${share}, sous les 90\u00a0% de l’article 231 A du CGI, les rémunérations ne sont pas exonérées. ${own}`
+          ? `Membre d’un assujetti unique\u00a0: la part du chiffre d’affaires imposable du groupe ouvrant droit à déduction en ${year - 1} est de ${share}, sous les ${groupShareMin} de l’article 231 A du CGI, les rémunérations ne sont pas exonérées. ${own}`
           : `Membre d’un assujetti unique\u00a0: l’exonération de l’article 231 A du CGI ne s’applique qu’à compter du 16 février 2025. ${own}`,
       )
     } else if (core.liability === 'liable') {

@@ -83,6 +83,7 @@ const CASH_ACCOUNTS = () => `${bankBalances([]).account.number} and ${account("5
 
 /** Holding, in basis points of the capital, that meets the tax group threshold of CGI art. 223 A (groupHolding of @kledg/law, thresholdRate). */
 function groupHoldingThresholdBp(asOf: string): number {
+  // LAW-MISSING: a parameter function giving the holding threshold of CGI art. 223 A (95 %); read from the thresholdRate field of groupHolding
   return Math.round(inForce(groupHolding({ asOf, capitalSecurities: 1, heldSecurities: 0 }), "CGI art. 223 A").thresholdRate * 10000);
 }
 
@@ -95,6 +96,7 @@ function participationBounds(asOf: string): { above: string; from: string } {
 }
 
 function groupDividendFigures(asOf: string) {
+  // LAW-MISSING: parameter functions giving the quote-part of CGI art. 216, I (5 %, 1 % within a group) and the share of art. 223 B deducted (99 %); read from the rate fields of dividendCostShare and groupDividendDeduction
   const ordinary = inForce(dividendCostShare({ asOf, dividendsCents: 10000 }), "CGI art. 216");
   const group = inForce(dividendCostShare({ asOf, dividendsCents: 10000, sameTaxGroup: true, membersForMoreThanOneExercice: true }), "CGI art. 216");
   const deduction = inForce(groupDividendDeduction({ asOf, dividendsCents: 10000, parentSubsidiaryRegime: false, payerMemberForMoreThanOneExercice: true }), "CGI art. 223 B");

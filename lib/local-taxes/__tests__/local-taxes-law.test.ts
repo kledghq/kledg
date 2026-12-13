@@ -254,9 +254,9 @@ describe('CVAE: taxe additionnelle (CGI art. 1600, III) and whole euros', () => 
   it('asks the instalments of the relevé 1329-AC-SD of 2025 and 2026 (boxes L, M, P, line 19), the articles the other years', () => {
     const reference = (turnover: number, valueAdded: number, annual = turnover) => ({ turnoverCents: e(turnover), turnoverAnnualCents: e(annual), valueAddedCents: e(valueAdded) })
     // 96 900 € / 2 = 48 450 € in 2025, 13,84 %: 6 705 €; box O of September: 48 450 x 2 x 47,4 % = 45 931 €
-    expect(cvaeAcomptes(2025, e(1_500.01), reference(60_000_000, 55_000_000))).toEqual({ due: true, eachCents: e(48_450), additionalTaxCents: e(6_705), totalCents: e(55_155), dispensed: false, dispenseNotChecked: false, complementaryCents: e(45_931) })
+    expect(cvaeAcomptes(2025, e(1_500.01), reference(60_000_000, 55_000_000))).toEqual({ due: true, eachCents: e(48_450), additionalTaxCents: e(6_705), totalCents: e(55_155), dispensed: false, dispenseNotChecked: false, complementaryCents: e(45_931), complementaryDueOn: '2025-09-15' })
     // 0,28 % of 51 000 000 € = 142 800 € / 2 = 71 400 € in 2026, 9,23 %: 6 590 €; the same in 2027 from the articles
-    const each = { due: true, eachCents: e(71_400), additionalTaxCents: e(6_590), totalCents: e(77_990), dispensed: false, dispenseNotChecked: false, complementaryCents: null }
+    const each = { due: true, eachCents: e(71_400), additionalTaxCents: e(6_590), totalCents: e(77_990), dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null }
     expect(cvaeAcomptes(2026, e(1_500.01), reference(60_000_000, 55_000_000))).toEqual(each)
     expect(cvaeAcomptes(2027, e(1_500.01), reference(60_000_000, 55_000_000))).toEqual(each)
     // Box G 520 € on each relevé, above 2^31 cents: (760 000 / 2) - 520 = 379 480 € in 2025
@@ -288,7 +288,7 @@ describe('CVAE: taxe additionnelle (CGI art. 1600, III) and whole euros', () => 
 
 describe('CVAE instalments (CGI art. 1679 septies, form 1329-AC-SD)', () => {
   const reference = (turnover: number, valueAdded: number) => ({ turnoverCents: e(turnover), turnoverAnnualCents: e(turnover), valueAddedCents: e(valueAdded) })
-  const NONE = { eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null }
+  const NONE = { eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null }
 
   it('asks two acomptes when last year’s CVAE exceeded 1 500 €, each with its taxe additionnelle', () => {
     expect(cvaeAcomptes(2026, e(1_500), reference(60_000_000, 10_000_000))).toEqual({ due: false, ...NONE })

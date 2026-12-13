@@ -31,7 +31,7 @@
  * components, so the plan does not depend on the server timezone.
  */
 
-import { decliningBalance, decliningDepreciationAllowed, depreciationForYear } from '@kledg/law'
+import { decliningAnnuity, decliningBalance, decliningDepreciationAllowed, depreciationForYear } from '@kledg/law'
 import { formatIsoDateFr, toUtcDateOnly, utcDaysInclusive } from '@/lib/utils/date'
 import { fromCents, toCents } from '@/lib/utils/money'
 
@@ -397,23 +397,33 @@ function buildTheoreticalPlan(asset: FixedAssetPlanInput): DepreciationPlan {
   return { byMonth, baseAmount, start, method, duration, ...(start.getUTCDate() > 1 && { end }) }
 }
 
+// LAW-MISSING: the versions of CGI ann. II art. 23 before 2002-03-31, CGI ann. II art. 23 (decliningAnnuity holds none)
+const DECLINING_ANNUITY_FIRST_KNOWN_DAY = '2002-03-31'
+
+/** yyyy-mm-dd of the first or last day of a month index (year x 12 + month). */
+const monthDay = (index: number, last: boolean) => new Date(Date.UTC(Math.floor(index / 12), (index % 12) + (last ? 1 : 0), last ? 0 : 1)).toISOString().slice(0, 10)
+
 /**
- * Declining-balance plan (French tax rule), prorata in whole months for the
- * first exercice, switching to linear once the linear allowance on the
- * remaining net book value exceeds the declining one. Works in cents: each
- * allowance is rounded to the cent, spread over its months with the
- * remainder on the last one, and the last period takes what is left, so the
- * months of a period add up to its allowance and the plan ends exactly on
- * the base.
+ * Declining-balance plan (French tax rule): the annuity of each exercice is
+ * @kledg/law `decliningAnnuity` (CGI ann. II art. 23): in the first
+ * exercice, the cost times the rate reduced by the months from the month of
+ * the start to the closing over the months of the exercice; afterwards, the
+ * rate applied to the residual value, or the residual value over the years
+ * left once that is higher. Works in cents: each allowance is spread over
+ * its months with the remainder on the last one, and the last period takes
+ * what is left, so the months of a period add up to its allowance and the
+ * plan ends exactly on the base.
  *
- * The periods are the company's real fiscal years (BOI-BIC-AMT-20-20-30-20:
- * the allowance applies per exercice, in proportion to its length when it
- * is not twelve months; CGI art. 39 A): an 18-month exercice carries 18/12
- * of the annual allowance, a 6-month one 6/12 (#128). The first period
- * runs from the month of the start to the end of its exercice; past the
- * known exercices, twelve months at a time to the closing month (December
- * by default). The plan covers `duration` years of months from the start,
- * the last period cut where they end.
+ * The periods are the company's real fiscal years. The text does not
+ * reduce the annuity of an exercice that is not twelve months; Kledg
+ * applies the doctrine (BOI-BIC-AMT-20-20-30-20: the allowance applies per
+ * exercice, in proportion to its length when it is not twelve months): an
+ * 18-month exercice carries 18/12 of the annuity, a 6-month one 6/12
+ * (#128); a twelve-month exercice carries the annuity of the law as it is.
+ * The first period runs from the month of the start to the end of its
+ * exercice; past the known exercices, twelve months at a time to the
+ * closing month (December by default). The plan covers `duration` years of
+ * months from the start, the last period cut where they end.
  */
 function buildDecliningMonthlyMap(
   baseCents: number,
@@ -427,45 +437,44 @@ function buildDecliningMonthlyMap(
   const monthIndex = (d: Date) => d.getUTCFullYear() * 12 + d.getUTCMonth()
   const startIndex = monthIndex(depreciationStart)
   const endIndex = startIndex + Math.round(duration * 12) // exclusive
+  const acquiredOn = depreciationStart.toISOString().slice(0, 10)
   const years = fiscalYears
     .map((fy) => ({ first: monthIndex(new Date(fy.startDate)), last: monthIndex(new Date(fy.endDate)) }))
     .sort((a, b) => a.first - b.first)
 
-  // The periods of the plan: [first month, number of months]
-  const periods: Array<{ first: number; months: number }> = []
+  // The periods of the plan: [first month, number of months], and the first and last month of their exercice
+  const periods: Array<{ first: number; months: number; opening: number; closing: number }> = []
   for (let cursor = startIndex; cursor < endIndex; ) {
     const known = years.find((fy) => fy.first <= cursor && cursor <= fy.last)
     const lastOfYear = known ? known.last : cursor + ((closingMonth - (cursor % 12) + 12) % 12)
     const last = Math.min(lastOfYear, endIndex - 1)
-    periods.push({ first: cursor, months: last - cursor + 1 })
+    periods.push({ first: cursor, months: last - cursor + 1, opening: known ? known.first : lastOfYear - 11, closing: lastOfYear })
     cursor = last + 1
   }
 
   const result = new Map<string, number>()
   let bookCents = baseCents
-  let switched = false
-  let switchLinearFullCents = 0
 
   for (let y = 0; y < periods.length; y++) {
     if (bookCents <= 0) break
-    const { first, months } = periods[y]
-    const yearsLeft = Math.max(duration - y, 1)
-    const fraction = months / 12
-
-    let yearCents: number
-    if (switched) {
-      yearCents = Math.round(switchLinearFullCents * fraction)
-    } else {
-      const declineFull = bookCents * decliningRate
-      const linearFull = bookCents / yearsLeft
-      if (linearFull > declineFull) {
-        switched = true
-        switchLinearFullCents = linearFull
-        yearCents = Math.round(linearFull * fraction)
-      } else {
-        yearCents = Math.round(declineFull * fraction)
-      }
-    }
+    const { first, months, opening, closing } = periods[y]
+    const annuityOn = (asOf: string) =>
+      decliningAnnuity({
+        asOf,
+        costCents: baseCents,
+        residualCents: bookCents,
+        decliningRate,
+        firstExercice: y === 0,
+        acquiredOn,
+        exerciceOpening: monthDay(opening, false),
+        yearsLeft: Math.max(duration - y, 1),
+      })
+    const at = annuityOn(monthDay(closing, true))
+    const law = at.applicable ? at : annuityOn(DECLINING_ANNUITY_FIRST_KNOWN_DAY)
+    if (!law.applicable) throw new RangeError(`No rule of the declining annuity (CGI ann. II art. 23) for ${monthDay(closing, true)}`)
+    // The doctrine's prorata of an exercice that is not twelve months: the first annuity already holds the months of the period over those of the exercice
+    const scaleMonths = y === 0 ? law.exerciceMonths : months
+    let yearCents = scaleMonths === 12 ? law.annuityCents : Math.round((law.annuityCents * scaleMonths) / 12)
     if (yearCents > bookCents || y === periods.length - 1) yearCents = bookCents // ends exactly on the base
 
     // Rounded on the cumulative amount: the months add up to the allowance

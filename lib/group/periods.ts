@@ -9,7 +9,7 @@
  * differ instead of leaving the company out silently.
  */
 
-import { participationKind, type ParticipationKind as LawParticipationKind } from '@kledg/law'
+import { participationKind, subsidiaryThreshold, type ParticipationKind as LawParticipationKind } from '@kledg/law'
 import { largestWhere } from '@/lib/utils/largest-where'
 
 export interface YearSpan {
@@ -73,28 +73,20 @@ export function participationKindOf(bp: number, asOf: string): ParticipationKind
 
 const WHOLE_BP = 10_000
 
-/** Largest bp in [0, WHOLE_BP] where `holds` is true, `holds` being true up to a point and false after; -1 when false at 0. */
-function lastHolding(holds: (bp: number) => boolean): number {
-  return largestWhere(WHOLE_BP, holds) ?? -1
-}
-
 /**
  * The bounds of `participationKindOf` on `asOf`, read from @kledg/law: a
  * participation from `participationFromBp`, a filiale above
- * `subsidiaryAboveBp`. Null when the law holds no rule on that day.
+ * `subsidiaryAboveBp` (`subsidiaryThreshold`). Null when the law holds no
+ * rule on that day.
  */
 export function participationThresholds(asOf: string): { participationFromBp: number; subsidiaryAboveBp: number } | null {
-  const kindAt = (bp: number) => participationKind({ asOf, capitalBasisPoints: bp })
-  const probe = kindAt(0)
-  if (!probe.applicable) return null
-  const none = lastHolding((bp) => {
-    const r = kindAt(bp)
+  const subsidiary = subsidiaryThreshold({ asOf })
+  if (!subsidiary.applicable || !participationKind({ asOf, capitalBasisPoints: 0 }).applicable) return null
+  // LAW-MISSING: a parameter function giving the share of the capital from which a holding is a participation (C. com. L233-2, 10 %); found here as the first basis point participationKind does not answer 'none'
+  const none = largestWhere(WHOLE_BP, (bp) => {
+    const r = participationKind({ asOf, capitalBasisPoints: bp })
     return r.applicable && r.kind === 'none'
   })
-  const notSubsidiary = lastHolding((bp) => {
-    const r = kindAt(bp)
-    return r.applicable && r.kind !== 'subsidiary'
-  })
-  if (none < 0 || notSubsidiary < none || notSubsidiary >= WHOLE_BP) return null
-  return { participationFromBp: none + 1, subsidiaryAboveBp: notSubsidiary }
+  if (none === null || none >= WHOLE_BP) return null
+  return { participationFromBp: none + 1, subsidiaryAboveBp: Math.round(subsidiary.capitalAbovePercent * 100) }
 }

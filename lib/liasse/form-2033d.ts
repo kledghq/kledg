@@ -15,7 +15,7 @@
 
 import { form2033DMiscellaneous } from '@kledg/law'
 import { cell, eurosAmount, field, lawForm, manual, type LiasseForm } from './cells'
-import { DEFICIT_CODES_2033D, deficitsSection, type DeficitsInput } from './deficits'
+import { deficitsSection, type DeficitsInput } from './deficits'
 import { provisions2033D, type ProvisionsInput } from './provisions'
 import type { VatTotals } from './vat'
 
@@ -30,7 +30,7 @@ export interface Form2033DInput {
 
 export function buildForm2033D(input: Form2033DInput, millesime: number): LiasseForm {
   const provisions = provisions2033D(input.provisions, millesime)
-  const deficits = deficitsSection('deficits', 'II. Déficits reportables', DEFICIT_CODES_2033D, input.deficits, input.deficitsWhy, millesime)
+  const deficits = deficitsSection('deficits', 'II. Déficits reportables', 'simplified', input.deficits, input.deficitsWhy, millesime)
 
   // Cadre III: each amount rounded to the euro (form2033DMiscellaneous of @kledg/law); only 374 and 378 come from the books
   const miscellaneous = lawForm(form2033DMiscellaneous({ millesime, collectedVatCents: input.vat.collectedCents, deductibleVatCents: input.vat.deductibleCents }), '2033-D-SD')

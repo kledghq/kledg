@@ -15,7 +15,6 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { franchiseReferenceAmounts } from '@kledg/law'
 import { checkFranchiseCeilings, franchiseCeilingsOn, franchiseTurnover, proratedCeiling, withoutExcludedAccounts, type FranchiseCheckInput } from '../franchise'
 
 const input = (over: Partial<FranchiseCheckInput> = {}): FranchiseCheckInput => ({
@@ -162,12 +161,17 @@ describe('turnover compared with the French ceilings (CGI art. 293 D, I, LEGIART
     ])
   })
 
-  it('agrees with @kledg/law from 2027: the French ceiling counts the national operations only, the European one adds the other member states', () => {
-    const national = 5_000_000
+  it('from 2027 compares the amount of CIBS art. L233-14 with the French ceiling: the national operations, not those of the other member states', () => {
+    const national = 2 ** 31 + 5_000_000
     const elsewhere = 1_000_000
-    const law = franchiseReferenceAmounts({ asOf: '2027-06-30', nationalOperationsCents: national, otherMemberStatesOperationsCents: elsewhere })
-    expect(law).toMatchObject({ applicable: true, frenchCeilingAmountCents: national, europeanCeilingAmountCents: national + elsewhere })
-    const [day] = franchiseTurnover([{ day: '2027-06-30', totalCents: national + elsewhere, servicesCents: 0 }], [{ day: '2027-06-30', totalCents: elsewhere, servicesCents: 0 }])
-    expect(day.totalCents).toBe(law.applicable ? law.frenchCeilingAmountCents : NaN)
+    const exempt = 300_000
+    const sales = [{ day: '2027-06-30', totalCents: national + elsewhere + exempt, servicesCents: 0 }]
+    const leftOut = [
+      { day: '2027-06-30', totalCents: elsewhere, servicesCents: 0 },
+      { day: '2027-06-30', totalCents: exempt, servicesCents: 0 },
+    ]
+    expect(franchiseTurnover(sales, leftOut, [{ day: '2027-06-30', totalCents: elsewhere, servicesCents: 0 }])).toEqual([{ day: '2027-06-30', totalCents: national, servicesCents: 0 }])
+    // Before 2027 (CGI art. 293 D, I), the same amount
+    expect(franchiseTurnover([{ ...sales[0], day: '2026-06-30' }], leftOut.map((d) => ({ ...d, day: '2026-06-30' })))).toEqual([{ day: '2026-06-30', totalCents: national, servicesCents: 0 }])
   })
 })

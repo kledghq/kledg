@@ -143,7 +143,7 @@ const VIEW = {
       totalCents: 120_000,
     },
     previous: { year: 2025, cvaeCents: 0 },
-    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null },
+    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null },
     hints: [],
   },
   plafonnement: { rate: 1531, ceilingCents: 2_296_500, excessCents: 0, minimumCfeCents: 390_000 },

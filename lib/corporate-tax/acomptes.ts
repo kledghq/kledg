@@ -61,7 +61,7 @@
  * lastInstalmentMinimum, instalmentExemption).
  */
 
-import { corporateTaxInstalment, instalmentExemption, isInstalment2571, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
+import { corporateTaxInstalment, instalmentExemption, isInstalment2571, isInstalment2571Rates, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
 import { formatEuros } from '@/lib/utils/law-format'
 import { corporateTaxAsFiled, held, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, lengthOf, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
 
@@ -155,14 +155,19 @@ function releveDue(releve: AcompteReleve, creditsCents: number[] = []): { a06Cen
   return { a06Cents: form.lineA06 * 100, a18Cents: form.lineA18 * 100 }
 }
 
-/** Bases of 1 000 000 € fed to the relevé to read its rates: every line is a whole number of euros. */
-const RATE_PROBE_CENTS = 100_000_000
+/** The rates the notice of the relevé 2571-SD of the year of `asOf` gives for its lines (the latest millésime held for a later year), from `isInstalment2571Rates`. */
+export function releve2571Rates(asOf: string) {
+  const year = Number(asOf.slice(0, 4))
+  let rates = isInstalment2571Rates({ millesime: year })
+  if (!rates.available && year > LATEST_2571_MILLESIME) rates = isInstalment2571Rates({ millesime: LATEST_2571_MILLESIME })
+  if (!rates.available) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
+  return rates
+}
 
-/** Rates of lines A01 and A02 of the relevé of `asOf` (6,25 % and 3,75 %) and of one versement of the contribution sociale (B03, 0,825 %), in percent, read from `isInstalment2571`. */
+/** Rates of lines A01 and A02 of the relevé of `asOf` (6,25 % and 3,75 %) and of one versement of the contribution sociale (B03, 0,825 %), in percent, from `isInstalment2571Rates`. */
 export function acompteFormRates(asOf: string): { a01Percent: number; a02Percent: number; b03Percent: number } {
-  const form = releve2571(asOf, { normalRateProfitCents: RATE_PROBE_CENTS, reducedRateProfitCents: RATE_PROBE_CENTS, socialContributionReferenceTaxCents: RATE_PROBE_CENTS })
-  const percent = (euros: number) => (euros * 100 * 100) / RATE_PROBE_CENTS
-  return { a01Percent: percent(form.lineA01), a02Percent: percent(form.lineA02), b03Percent: percent(form.lineB03) }
+  const rates = releve2571Rates(asOf)
+  return { a01Percent: rates.normalRatePercent, a02Percent: rates.reducedRatePercent, b03Percent: rates.socialContributionRatePercent }
 }
 
 /** Versements anticipés of the contribution sociale on a reference exercice (CGI art. 1668 D; 2571-SD line B03). */
