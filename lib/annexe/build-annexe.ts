@@ -27,7 +27,7 @@
  * in `missing`, and the document is not generated until it is answered.
  */
 
-import { annexRequirements, participationKind, type Annex } from '@kledg/law'
+import { annexRequirements, participationKind, relatedPartyTransactions, type Annex } from '@kledg/law'
 import { eur, type Block } from '@/lib/approval/documents/model'
 import { SIZE_LABELS, type SizeCategory } from '@/lib/approval/size'
 import type { FixedAssetReport } from './fixed-asset-report'
@@ -80,6 +80,8 @@ export interface AnnexeData {
     corporateTaxRegime: string | null
     /** Code APE of the company; a holding code asks whether the micro exemption applies. */
     activityCode?: string | null
+    /** Legal form (SA, SAS, SARL...); the related-party note is the SA's (PCG art. 834-2). Null or absent when unknown. */
+    legalType?: string | null
   }
   fiscalYear: { id: string; year: number; startDate: string; endDate: string; isClosed: boolean }
   size: { category: SizeCategory; confirmed: boolean }
@@ -656,7 +658,17 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 14. Related parties (PCG art. 834-2)
-  if (applies(annex, '834-2')) {
+  // Only a société anonyme that is small or under the régime simplifié (relatedPartyTransactions of @kledg/law, GAPS 169); asked when the form is unknown
+  const relatedPartyNote =
+    !data.company.legalType ||
+    relatedPartyTransactions({
+      societeAnonyme: data.company.legalType === 'SA',
+      smallCompany: data.size.category === 'micro' || data.size.category === 'small',
+      simplifiedRegime: data.company.corporateTaxRegime === 'simplified',
+      transactionSignificant: true,
+      normalMarketConditions: false,
+    }).applicable
+  if (applies(annex, '834-2') && relatedPartyNote) {
     const related = answerText(details.relatedParties)
     if (related === null) ask('relatedParties', 'Transactions significatives avec des parties liées hors conditions normales de marché, ou « Néant »', 'PCG art. 834-2')
     else notes.push({ id: 'related-parties', title: 'Transactions avec les parties liées', source: 'PCG art. 834-2', blocks: [p(related)] })
