@@ -17,6 +17,7 @@
  */
 
 import { NextResponse } from 'next/server'
+import { periodClosingDeadline } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { isCronRequest } from '@/lib/banking/sync-banks.service'
 import { handleError } from '@/lib/accounting/errors'
@@ -38,13 +39,30 @@ export interface AutoLockResult {
 }
 
 /**
+ * The day a month ending `monthEnd` is closed: `delayDays` after its end,
+ * and never after the last day the text allows, the end of the next month
+ * (periodClosingDeadline of @kledg/law, PCG art. 1031-4).
+ */
+export function monthlyLockDay(monthEnd: string, delayDays: number): string {
+  const closedOn = addIsoDays(monthEnd, delayDays)
+  const deadline = periodClosingDeadline({ nextPeriodEnd: endOfNextMonth(monthEnd), closedOn })
+  return deadline.inTime ? closedOn : deadline.lastDay
+}
+
+/** Last day of the month after the one of `day`. */
+function endOfNextMonth(day: string): string {
+  const firstOfNext = addIsoDays(`${day.slice(0, 7)}-01`, 32).slice(0, 7)
+  return addIsoDays(`${addIsoDays(`${firstOfNext}-01`, 32).slice(0, 7)}-01`, -1)
+}
+
+/**
  * The last day a monthly closing reaches on `today`: the end of the latest
- * month whose end plus `delayDays` is on or before today.
+ * month whose closing day (monthlyLockDay) is on or before today.
  */
 export function monthlyLockTarget(today: string, delayDays: number): string {
   const startOfMonth = `${today.slice(0, 7)}-01`
   let monthEnd = addIsoDays(startOfMonth, -1)
-  while (addIsoDays(monthEnd, delayDays) > today) monthEnd = addIsoDays(`${monthEnd.slice(0, 7)}-01`, -1)
+  while (monthlyLockDay(monthEnd, delayDays) > today) monthEnd = addIsoDays(`${monthEnd.slice(0, 7)}-01`, -1)
   return monthEnd
 }
 

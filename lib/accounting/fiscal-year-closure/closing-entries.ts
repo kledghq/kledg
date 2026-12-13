@@ -16,6 +16,8 @@
  *    clôture de l'exercice précédent").
  */
 
+import { resultOfTheYear } from '@kledg/law'
+
 export interface ClosingAccountBalance {
   code: string
   label?: string
@@ -103,12 +105,14 @@ export function computeClosingEntry(balances: ClosingAccountBalance[]): {
   resultCents: number
 } {
   const lines: ClosingLine[] = []
-  let resultCents = 0
+  let incomeCents = 0
+  let expensesCents = 0
   for (const b of [...balances].sort((x, y) => x.code.localeCompare(y.code))) {
     if (!isIncomeStatementAccount(b.code)) continue
     const balance = b.debitCents - b.creditCents
     if (balance === 0) continue
-    resultCents -= balance
+    if (b.code.startsWith('7')) incomeCents -= balance
+    else expensesCents += balance
     lines.push(
       balance > 0
         ? { code: b.code, debitCents: 0, creditCents: balance }
@@ -116,12 +120,14 @@ export function computeClosingEntry(balances: ClosingAccountBalance[]): {
     )
   }
   if (lines.length === 0) return { lines, resultCents: 0 }
-  if (resultCents > 0) {
-    lines.push({ code: PROFIT_ACCOUNT.code, debitCents: 0, creditCents: resultCents })
-  } else if (resultCents < 0) {
-    lines.push({ code: LOSS_ACCOUNT.code, debitCents: -resultCents, creditCents: 0 })
+  // Income minus expenses, to 120 (profit) or 129 (loss) (resultOfTheYear of @kledg/law, PCG art. 1211-12)
+  const result = resultOfTheYear({ incomeCents, expensesCents })
+  if (result.account === PROFIT_ACCOUNT.code) {
+    lines.push({ code: PROFIT_ACCOUNT.code, debitCents: 0, creditCents: result.resultCents })
+  } else if (result.account === LOSS_ACCOUNT.code) {
+    lines.push({ code: LOSS_ACCOUNT.code, debitCents: -result.resultCents, creditCents: 0 })
   }
-  return { lines, resultCents }
+  return { lines, resultCents: result.resultCents }
 }
 
 /** Balances after applying entry lines (by account code). */

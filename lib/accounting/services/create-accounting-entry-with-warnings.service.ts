@@ -28,7 +28,7 @@ export async function createAccountingEntryWithWarnings(data: {
     status: data.status,
     lines: data.lines,
   })
-  const warnings = entryWarnings(data.description)
+  const warnings = entryWarnings(data.description, data.date)
   if (warnings.length > 0) {
     logger.warn(`PCG Warnings for entry ${entry.entryNumber}: ${warnings.map((w) => w.message).join('; ')}`, {
       companyId: data.companyId,

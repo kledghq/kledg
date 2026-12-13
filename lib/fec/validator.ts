@@ -14,7 +14,7 @@
  * - one convention for "Sens" in the whole file, D/C or +1/-1
  *   (`fecDirectionConvention`, X);
  * - each entry balanced on two lines at least (`entryIsBalanced`, PCG art.
- *   1031-1);
+ *   1031-1, through lib/accounting/entry-balance.ts);
  * - the chronological recording of L123-12 (`recordingChronology`), a warning;
  * - the file name (`fecFileName`).
  *
@@ -23,7 +23,6 @@
  */
 
 import {
-  entryIsBalanced,
   fecDirectionConvention,
   fecEntryOrder,
   fecFieldSpec,
@@ -35,6 +34,7 @@ import {
   type FecPresentation,
 } from '@kledg/law'
 import { centsToFecAmount } from '@/lib/utils/money'
+import { entryBalance } from '@/lib/accounting/entry-balance'
 import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { FEC_FILE_NAME, isOpeningJournal, type FecField } from './format'
@@ -323,7 +323,7 @@ export function validateFec(content: string, options: FecValidationOptions = {})
   for (const entry of order) {
     const name = `Écriture ${entry.journal} n° ${entry.number}`
     // Double entry: debits equal credits, on two lines at least (PCG art. 1031-1)
-    const balance = entryIsBalanced(entry.lines)
+    const balance = entryBalance(entry.lines)
     if (balance.totalDebitCents !== balance.totalCreditCents) {
       error(
         entry.firstLine,

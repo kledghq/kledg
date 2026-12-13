@@ -33,7 +33,8 @@ import { validateAccountingEntry } from '@/lib/accounting/validator'
 import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
 import { isOpeningJournal } from '@/lib/fec/format'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
-import { entryIsBalanced, fecEntryOrder, fecLineErrors } from '@kledg/law'
+import { fecEntryOrder, fecLineErrors } from '@kledg/law'
+import { entryBalance } from '@/lib/accounting/entry-balance'
 
 /**
  * Most fiscal years one file may create or fill. A FEC covers one fiscal
@@ -379,9 +380,9 @@ export function planFecImport(lines: ParsedFecLine[], ctx: PlanContext): FecImpo
     }
     if (problems.length > 0) { refuse(problems.join(' ; ')); continue }
     // Double entry: two lines at least with an amount, debits equal credits (entryIsBalanced, PCG art. 1031-1)
-    const balance = entryIsBalanced(planned)
+    const balance = entryBalance(planned)
     if (!balance.atLeastTwoLines) { refuse('moins de deux lignes avec un montant (partie double)'); continue }
-    if (!balance.balanced) {
+    if (!balance.sidesEqual) {
       refuse(`écriture non équilibrée : débit ${centsToFecAmount(balance.totalDebitCents)}, crédit ${centsToFecAmount(balance.totalCreditCents)}`)
       continue
     }

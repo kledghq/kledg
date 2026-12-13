@@ -8,6 +8,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
+import { resultAllocationAccounts } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { parseCents } from '@/lib/utils/money'
@@ -29,6 +30,13 @@ type Db = Prisma.TransactionClient | typeof prisma
 /** Labels of the accounts of the allocation entry (PCG list, @kledg/law). */
 const ACCOUNT_LABELS = allocationAccountLabels()
 
+/** The accounts of the allocation of a company (resultAllocationAccounts of @kledg/law, PCG art. 1211-10 to 1211-12, 1214-45). */
+const PROFIT = resultAllocationAccounts({ form: 'company', profit: true })
+const LOSS = resultAllocationAccounts({ form: 'company', profit: false })
+/** Capital (101) and écart de réévaluation (105): not allocation accounts of the PCG, read for L232-11. */
+const CAPITAL = '101'
+const REVALUATION_RESERVE = '105'
+
 /** Balances of the accounts the allocation uses, in the fiscal year (validated entries). */
 export async function allocationBalances(db: Db, companyId: string, fiscalYearId: string): Promise<AllocationBalances> {
   const rows = await db.$queryRaw<Array<{ code: string; debit: Prisma.Decimal; credit: Prisma.Decimal }>>`
@@ -45,21 +53,24 @@ export async function allocationBalances(db: Db, companyId: string, fiscalYearId
       .filter((r) => r.code.startsWith(prefix))
       .reduce((s, r) => s + (parseCents(r.credit) ?? 0) - (parseCents(r.debit) ?? 0), 0)
   // 120 and its subaccounts, but never 1209 (acomptes sur dividendes): an interim dividend is not a loss of result
-  const interimBalance = credit('1209')
-  const result = credit('120') - interimBalance + credit('129')
+  const interimBalance = credit(PROFIT.interimDividends.number)
+  const result = credit(PROFIT.result.number) - interimBalance + credit(LOSS.result.number)
   const interimDividends = -interimBalance
   return {
     resultCents: result,
-    legalReserveCents: Math.max(0, credit('1061')),
-    capitalCents: Math.max(0, credit('101')),
-    retainedEarningsCents: Math.max(0, credit('110')),
-    priorLossesCents: Math.max(0, -credit('119')),
+    legalReserveCents: Math.max(0, credit(PROFIT.reserves.legal.number)),
+    capitalCents: Math.max(0, credit(CAPITAL)),
+    retainedEarningsCents: Math.max(0, credit(PROFIT.unallocated.number)),
+    priorLossesCents: Math.max(0, -credit(LOSS.unallocated.number)),
     interimDividendsCents: Math.max(0, interimDividends),
     // Capitaux propres before the distribution (classes 10 to 14, the result carried in 120 / 129 included): L. 232-11 al. 3
     equityCents: rows.reduce((s, r) => s + (parseCents(r.credit) ?? 0) - (parseCents(r.debit) ?? 0), 0),
     // Legal reserve, réserves indisponibles, réserves statutaires and écart de réévaluation are not distributable
-    nonDistributableReservesCents: ['1061', '1062', '1063', '105'].reduce((s, prefix) => s + Math.max(0, credit(prefix)), 0),
-    freeReservesCents: Math.max(0, credit('1068')),
+    nonDistributableReservesCents: [PROFIT.reserves.legal.number, PROFIT.reserves.unavailable.number, PROFIT.reserves.statutory.number, REVALUATION_RESERVE].reduce(
+      (s, prefix) => s + Math.max(0, credit(prefix)),
+      0,
+    ),
+    freeReservesCents: Math.max(0, credit(PROFIT.reserves.other.number)),
   }
 }
 

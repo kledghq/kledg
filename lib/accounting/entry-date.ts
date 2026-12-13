@@ -14,6 +14,7 @@
  */
 
 import { ValidationError } from './errors'
+import { isFecDate } from '@kledg/law'
 import { calendarDayOf, isIsoDate, isoDateToUtc } from '@/lib/utils/date'
 
 /** A calendar day written yyyy-mm-dd. */
@@ -39,9 +40,11 @@ export function requireDay(value: Date | string): CalendarDay {
   return day
 }
 
-/** FEC date (LPF art. A47 A-1): AAAAMMJJ, no separator. */
+/** FEC date (LPF art. A47 A-1, XII 4°, isFecDate of @kledg/law): AAAAMMJJ, no separator. */
 export function fecDateOf(value: Date | string): string {
-  return requireDay(value).replace(/-/g, '')
+  const fecDate = requireDay(value).replace(/-/g, '')
+  if (!isFecDate(fecDate)) throw new ValidationError(`Date ${fecDate} hors du format AAAAMMJJ du FEC`)
+  return fecDate
 }
 
 const PARIS_DAY = new Intl.DateTimeFormat('en-CA', {

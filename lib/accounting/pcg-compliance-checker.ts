@@ -9,7 +9,7 @@
  * - Livre IV, Titre XII : Fonctionnement des comptes et schémas d'écriture (IR5)
  */
 
-import { pcgAccountNumbers } from '@kledg/law'
+import { accountNumber, pcgAccountNumbers } from '@kledg/law'
 import { PCG_ACCOUNTS, type PCGAccount } from './pcg-data'
 
 export interface ComplianceCheckResult {
@@ -99,8 +99,10 @@ export function checkPCGAccountStructureCompliance(): ComplianceCheckResult {
 
   // Vérifier que les comptes de classe 2 ont leurs comptes d'amortissement (28XX) et dépréciations (29XX)
   const class2Accounts = PCG_ACCOUNTS.filter(acc => acc.code.startsWith('2') && acc.code.length >= 3)
-  const has28XX = PCG_ACCOUNTS.some(acc => acc.code.startsWith('28'))
-  const has29XX = PCG_ACCOUNTS.some(acc => acc.code.startsWith('29'))
+  // 28: depreciation of class 2 (PCG art. 1131-3, I); 29: its impairments (art. 1131-4, I), from accountNumber of @kledg/law
+  const groupOf = (code: string) => (code.length >= 2 && code.startsWith('2') ? accountNumber(code.slice(0, 2)).ending : null)
+  const has28XX = PCG_ACCOUNTS.some(acc => groupOf(acc.code) === 'depreciation')
+  const has29XX = PCG_ACCOUNTS.some(acc => groupOf(acc.code) === 'impairment')
   
   if (class2Accounts.length > 0 && !has28XX) {
     warnings.push(
