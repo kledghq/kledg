@@ -32,8 +32,6 @@
 
 import { isBalance2572 } from '@kledg/law'
 
-/** Latest millésime of the form held by @kledg/law: used for a later year until its form is published. */
-const LATEST_MILLESIME = 2026
 
 export interface Balance2572Input {
   /** Year the relevé is filed in (the form of a year serves the returns filed with it). */
@@ -61,7 +59,7 @@ export interface Balance2572Line {
 }
 
 export interface Balance2572 {
-  /** Millésime of the form used; `published` false when the form of the filing year is not held yet. */
+  /** Millésime of the form used; `published` false when @kledg/law does not hold the form of the filing year (the nearest one is used). */
   millesime: number
   published: boolean
   lines: Balance2572Line[]
@@ -82,18 +80,24 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
       socialContributionBaseCents: Math.max(input.socialContributionBaseCents, 0),
       rentalIncomeCents: Math.max(input.rentalIncomeCents ?? 0, 0),
     })
+  // The form of the filing year, else the nearest millésime @kledg/law holds (`published` false)
   let form = feed(input.filingYear)
   const published = form.available
-  if (!form.available) form = feed(LATEST_MILLESIME)
+  for (let gap = 1; !form.available && gap <= 10; gap++) {
+    form = feed(input.filingYear + gap)
+    if (!form.available) form = feed(input.filingYear - gap)
+  }
   if (!form.available) return null
+  // The 2572-SD 2025 has one more line in II-A (the press réduction) and in II-C (II-C23): its sub-totals of II-C are II-C25 and II-C26
+  const [iiC24, iiC25] = form.millesime === 2025 ? ['II-C25', 'II-C26'] : ['II-C24', 'II-C25']
   const lines: Balance2572Line[] = [
     { code: 'I-A01', label: 'Impôt au taux normal de 25 %', euros: form.lineIA01 },
     { code: 'I-A02', label: 'Impôt au taux réduit de 15 %', euros: form.lineIA02 },
     { code: 'I-A05', label: 'Impôt sur les sociétés brut', euros: form.lineIA05 },
     { code: 'II-B22', label: 'Créances reportables (dont réduction mécénat)', euros: form.lineIIB22 },
     { code: 'II-B23', label: 'Impôt après créances reportables', euros: form.lineIIB23 },
-    { code: 'II-C24', label: 'Créances restituables', euros: form.lineIIC24 },
-    { code: 'II-C25', label: 'Impôt après créances restituables', euros: form.lineIIC25 },
+    { code: iiC24, label: 'Créances restituables', euros: form.lineIIC24 },
+    { code: iiC25, label: 'Impôt après créances restituables', euros: form.lineIIC25 },
     { code: 'II-D01', label: 'Acomptes versés', euros: form.lineIID01 },
     { code: '01', label: 'Impôt sur les sociétés à payer', euros: form.box01 },
     { code: '06', label: 'Excédent d’impôt sur les sociétés', euros: form.box06 },

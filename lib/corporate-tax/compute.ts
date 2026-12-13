@@ -43,7 +43,7 @@
  */
 
 import { carryBack as lawCarryBack, form2058ATaxResult } from '@kledg/law'
-import { deficitCap, held, LawNotHeldError, reducedRateCeiling, reducedRateTurnover, roundToEuro, socialContributionOf, taxAtRates, type FiscalYearDuration } from './rules'
+import { deficitCap, held, LawNotHeldError, liasseMillesimeOf, reducedRateCeiling, reducedRateTurnover, roundToEuro, socialContributionOf, taxAtRates, type FiscalYearDuration } from './rules'
 import type { CorporateTaxSourceKey } from './sources'
 
 export type CorporateTaxRegime = 'normal' | 'simplified'
@@ -211,9 +211,9 @@ const euros = (cents: number) => Math.round(roundToEuro(cents) / 100)
 /** Latest millésime of the 2058-A-SD held by @kledg/law: used for a later closing until its form is published. */
 const LATEST_2058A_MILLESIME = 2026
 
-/** The 2058-A-SD of the closing's year (the latest held for a later year), from @kledg/law. */
+/** The 2058-A-SD of the closing's millésime (`liasseMillesimeOf`; the latest held for a later one), from @kledg/law. */
 function form2058A(closingDate: string, resultCents: number, boxes: Record<string, number>) {
-  const year = Number(closingDate.slice(0, 4))
+  const year = liasseMillesimeOf(closingDate)
   const input = { accountingResultCents: resultCents, boxes: boxes as Parameters<typeof form2058ATaxResult>[0]['boxes'] }
   let form = form2058ATaxResult({ ...input, millesime: year })
   if (!form.available && year > LATEST_2058A_MILLESIME) form = form2058ATaxResult({ ...input, millesime: LATEST_2058A_MILLESIME })

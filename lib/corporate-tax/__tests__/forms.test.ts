@@ -17,7 +17,7 @@ import { manualAdjustments, parentSubsidiaryAdjustments, type ManualLine } from 
 import { corporateTaxChecks, type CheckInput } from '../checks'
 import { computeCorporateTax, type Adjustment, type ComputeInput, type CorporateTaxComputation } from '../compute'
 import { balance2572 } from '../form-2572'
-import { durationOf } from '../rules'
+import { durationOf, liasseMillesimeOf } from '../rules'
 import { vehicleTaxes } from '../vehicle-taxes'
 
 const EUR = 100
@@ -123,6 +123,17 @@ describe('relevé de solde 2572-SD', () => {
     expect(form.published).toBe(true)
   })
 
+  it('fills the form of 2025, whose sub-totals of II-C are II-C25 and II-C26, and the nearest held for an older year', () => {
+    const input = { normalRateBaseCents: 100_000 * EUR, reducedRateBaseCents: 42_500 * EUR, carriedCreditsCents: [12_000 * EUR], refundableCreditsCents: [5_000 * EUR], acomptesPaidCents: 10_000 * EUR, socialContributionBaseCents: 0 }
+    const form = balance2572({ filingYear: 2025, ...input })
+    if (!form) throw new Error('2572 not held')
+    expect(form).toMatchObject({ millesime: 2025, published: true })
+    const euros = Object.fromEntries(form.lines.map((l) => [l.code, l.euros]))
+    expect(euros).toMatchObject({ 'I-A05': 31_375, 'II-B23': 19_375, 'II-C25': 5_000, 'II-C26': 14_375, '01': 4_375, '11': 4_375 })
+    expect(euros['II-C24']).toBeUndefined()
+    expect(balance2572({ filingYear: 2024, ...input })).toMatchObject({ millesime: 2025, published: false })
+  })
+
   it('holds amounts above 2^31 cents and the contribution sociale', () => {
     const form = balance2572({ filingYear: 2026, normalRateBaseCents: 40_000_000 * EUR, reducedRateBaseCents: 0, carriedCreditsCents: [], refundableCreditsCents: [], acomptesPaidCents: 9_000_000 * EUR, socialContributionBaseCents: 9_237_000 * EUR })
     if (!form) throw new Error('2572 not held')
@@ -201,5 +212,14 @@ describe('checks on what the worksheet now computes', () => {
     expect(ids({ vehicles: { assetsCents: 30_000 * EUR, taxBookedCents: 0, registered: 1 } })).not.toContain('vehicle-taxes')
     // The limit of the partners' interest is computed once its inputs are typed
     expect(ids({ partnerInterestCents: 1_200 * EUR, partnerInterestComputed: true })).not.toContain('partner-interest')
+  })
+})
+
+describe('millésime of the liasse', () => {
+  it('is N for the exercices closed from 31 December N-1 to 30 December N', () => {
+    expect(liasseMillesimeOf('2025-06-30')).toBe(2025)
+    expect(liasseMillesimeOf('2025-12-30')).toBe(2025)
+    expect(liasseMillesimeOf('2025-12-31')).toBe(2026)
+    expect(liasseMillesimeOf('2026-12-31')).toBe(2027)
   })
 })
