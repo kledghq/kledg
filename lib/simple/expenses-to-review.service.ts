@@ -270,6 +270,7 @@ export function suggestionFor(transaction: LoadedTransaction, signals: Suggestio
       counterpartyName: counterparty,
       bankCategory: bankCategoryOf(transaction),
       bankVatCents: bankVatCentsOf(transaction),
+      date: toIsoDateUtc(transaction.date),
     },
     {
       rule: signals.rules(transaction),

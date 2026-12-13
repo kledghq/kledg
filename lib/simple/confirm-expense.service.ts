@@ -259,7 +259,7 @@ async function prepareCategory(
   const bankVatCents = bankVatCentsOf(transaction)
   // A supplier the rules library knows to bill without French VAT answers the supplier question (lib/simple/foreign-suppliers.ts)
   const withKnown = category.question?.id === SUPPLIER_VAT.id && !answers[SUPPLIER_VAT.id] ? { ...answers, [SUPPLIER_VAT.id]: supplierVatAnswerOf(transaction) } : answers
-  const resolution = resolvePosting(category, withKnown, amountCents, bankVatCents)
+  const resolution = resolvePosting(category, withKnown, amountCents, bankVatCents, day)
   if (resolution.status === 'pending') {
     throw new ValidationError(`Répondez d'abord à la question : ${resolution.question.text}`).withDetails({ question: resolution.question })
   }

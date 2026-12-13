@@ -12,7 +12,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Field, formatAmount } from '@/components/shared'
 import { cn } from '@/lib/utils'
 import { answersFor, categoriesForSide, CATEGORY_GROUPS, findCategory, searchText } from '@/lib/simple/categories'
-import { buildPostingLines, isExploitantMeal, questionApplies, resolvePosting, type Answers } from '@/lib/simple/posting'
+import { buildPostingLines, defaultAnswerOf, isExploitantMeal, resolvePosting, type Answers } from '@/lib/simple/posting'
 import { MealSplitNote } from '@/components/features/expense-reports/meal-split-note'
 import type { ExpenseToReview } from '@/lib/simple/expenses-to-review.service'
 import { vatDueRule } from '@kledg/law'
@@ -54,14 +54,14 @@ function CategoryDialogBody({ expense, onOpenChange, onConfirm, onReceipt, initi
 
   const categories = categoriesForSide(expense.side)
   const category = findCategory(categoryId)
-  const question = category && questionApplies(category, expense.amountCents) ? category.question! : null
+  const question = category?.question ?? null
   const incomeTax = expense.mealRule === 'split'
   // At IR, who ate changes what is deductible: the meal question has no default
-  const answer = question ? (answers[question.id] ?? (incomeTax && question.id === 'meal-guests' ? undefined : question.defaultAnswerId)) : undefined
+  const answer = question ? (answers[question.id] ?? (incomeTax && question.id === 'meal-guests' ? undefined : defaultAnswerOf(category!, expense.amountCents, null, expense.date.slice(0, 10)))) : undefined
   const ready = category !== null && (!question || Boolean(answer))
   const chosen = question && answer ? { [question.id]: answer } : {}
   // Meal alone of the exploitant at a company taxed at IR: the split the server books (VAT recovered in full in this preview)
-  const resolution = category ? resolvePosting(category, chosen, expense.amountCents) : null
+  const resolution = category ? resolvePosting(category, chosen, expense.amountCents, null, expense.date.slice(0, 10)) : null
   const mealSplit =
     category && resolution?.status === 'ready' && incomeTax && isExploitantMeal(resolution.answers)
       ? (buildPostingLines({
