@@ -72,7 +72,7 @@ import { partnerInterest, type PartnerInterest } from './partner-interest'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle, type VehicleDepreciationResult } from './vehicle-depreciation'
 import { loadVehicles, type VehicleRow } from './vehicle-register.service'
 import { provisionTaxOfYear, type ProvisionTaxRecord, type ProvisionTaxYear } from '@/lib/provisions/tax'
-import { carriedBackOf, durationOf, LawNotHeldError, reducedRateCeiling, type FiscalYearDuration } from './rules'
+import { carriedBackOf, durationOf, LawNotHeldError, type FiscalYearDuration } from './rules'
 import type { CorporateTaxSource } from './sources'
 
 export const CorporateTaxQuerySchema = z.object({
@@ -739,7 +739,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
                 ? {
                     profitCents: Math.max(previousFiling.resultBeforeDeficitsCents - previousFiling.deficitsImputedCents, 0),
                     reducedRate: previousFiling.reducedRate,
-                    ceilingCents: reducedRateCeiling(previousFy.endDate, durationOf(previousFy.startDate, previousFy.endDate)),
+                    duration: durationOf(previousFy.startDate, previousFy.endDate),
                     closingDate: previousFy.endDate,
                   }
                 : null,

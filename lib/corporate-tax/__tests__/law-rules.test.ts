@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { acompteFormLines, acomptesNotDue, bodyExemptFromAcomptes, mayStopAcomptes, quarterOf, referenceTax, rentalContributionAcompte, scheduleAcomptes, socialContributionAcompte } from '../acomptes'
+import { acompteFormLines, acomptesNotDue, bodyExemptFromAcomptes, mayStopAcomptes, referenceTax, rentalContributionAcompte, scheduleAcomptes, socialContributionAcompte } from '../acomptes'
 import { goodwillAdjustments, isDeductibleGoodwill, manualAdjustments, type ManualLine } from '../adjustments'
 import { computeCorporateTax, type ComputeInput } from '../compute'
 import { deficitCap, durationOf, LawNotHeldError, lastAcompteFloor, reducedRateCeiling, taxAtRates } from '../rules'
@@ -64,7 +64,7 @@ describe('deficits carried forward (CGI art. 209, I)', () => {
 })
 
 describe('carry-back of a deficit (CGI art. 220 quinquies)', () => {
-  const previous = { profitCents: 200_000 * EUR, reducedRate: true, ceilingCents: reducedRateCeiling('2025-12-31'), closingDate: '2025-12-31' }
+  const previous = { profitCents: 200_000 * EUR, reducedRate: true, duration: { months: 12, days: 365 }, closingDate: '2025-12-31' }
 
   it('carries back at most the deficit, the previous profit and 1 000 000 €', () => {
     for (const [deficit, requested, profit, back, forward] of [
@@ -131,7 +131,6 @@ describe('acomptes (CGI art. 1668; annexe III, art. 359; relevé 2571-SD)', () =
       expect(referenceTax({ profitCents: profit, duration, reducedRate: true }, '2027-03-15')).toBe(reduced)
       expect(referenceTax({ profitCents: profit, duration, reducedRate: false }, '2027-03-15')).toBe(normal)
     }
-    expect(quarterOf(857_481_000, '2027-03-15')).toBe(214_370_300)
   })
 
   it('fills lines A01, A02 and A04 like the aide au calcul of the 2571-SD, each line rounded to the euro', () => {
@@ -227,7 +226,7 @@ describe('titres de participation and mécénat (manual lines)', () => {
     // Book result 25 000 000 € of net gain: only the 12 % stay taxed.
     const c = computeCorporateTax(input({ accountingResultCents: 25_000_000 * EUR, adjustments: r.adjustments }))
     expect(c.resultBeforeDeficitsCents).toBe(3_600_000 * EUR)
-    expect(c.lines.find((l) => l.id === 'participation-cost-share')?.memo).toEqual({ formLine: 'M8', euros: 3_600_000, label: 'Quote-part de 12 % des plus-values à taux zéro' })
+    expect(c.lines.find((l) => l.id === 'participation-cost-share')?.memo).toEqual({ formLine: 'M8', euros: 3_600_000, label: 'Quote-part de 12\u202f% des plus-values à taux zéro' })
   })
 
   it('adds back a net loss (ZN) and still the 12 % of the gross gains', () => {

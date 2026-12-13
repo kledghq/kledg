@@ -45,14 +45,31 @@
  * - a chiffre d'affaires of 250 M€ or more: floor of the last acompte.
  */
 
-import { patronageReduction, vehicleDepreciationCap } from '@kledg/law'
+import { patronageReduction, vehicleDepreciationCap, type form2033DDeficits, type form2058BDeficits } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
 import { largestWhere } from '@/lib/utils/largest-where'
 import { formatBp, formatEuros, formatFraction, formatLawDay } from '@/lib/utils/law-format'
 import { longDayFr } from './adjustments'
 import { carryBackClaimRefund } from '@kledg/law'
+import { liasseLinesOf } from './liasse-lines'
 import { carryBackCap, corporateTaxRates, deficitWholeImputationCents, largeCompanyTurnoverCents, parentQuotePartRate, parentSubsidiaryThresholdBp } from './rules'
 import { nonProfessionalAssetsFigures, passiveSharePercent, type NonProfessionalAssetsTest, NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
+
+type HeldForm<F extends (...args: never[]) => unknown> = Extract<ReturnType<F>, { available: true }>
+/**
+ * The lines of the last return that carry the deficits left at the closing:
+ * 2033-D-SD, cadre II, line 870 (régime simplifié) and 2058-B-SD, cadre I,
+ * line YK (régime normal), as `form2033DDeficits` and `form2058BDeficits`
+ * name them (notices 2033-NOT-SD and 2032-NOT-SD).
+ */
+const DEFICITS_CARRIED_2033D: keyof HeldForm<typeof form2033DDeficits>['lines'] = '870'
+const DEFICITS_CARRIED_2058B: keyof HeldForm<typeof form2058BDeficits>['lines'] = 'YK'
+
+/** The lines of the 2033-B-SD and 2058-A-SD where an excess of depreciation is added back (`liasseAdjustmentLine`), "318" and "WE" in 2026. */
+function excessDepreciationLinesFr(closingDate: string): string {
+  const lines = liasseLinesOf(closingDate, 'excessDepreciation').form
+  return ` (2033-B ligne ${lines.simplified}, 2058-A ligne ${lines.normal})`
+}
 
 /** The acquisition window of the deductible fonds (CGI art. 39, 1, 2°): "entre le 1 janvier 2022 et le 31 décembre 2029". */
 const goodwillWindowFr = (window: { start: string; end: string } | null) => (window === null ? 'quand le texte en admet la déduction' : `entre le ${longDayFr(window.start)} et le ${longDayFr(window.end)}`)
@@ -225,7 +242,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'deficits',
       severity: 'warning',
       title: 'Déficits reportables non renseignés',
-      detail: 'Indiquez les déficits fiscaux reportables au début de l’exercice (0 s’il n’y en a pas), d’après la dernière déclaration (2033-B ligne 370 ou tableau 2058-B).',
+      detail: `Indiquez les déficits fiscaux reportables au début de l’exercice (0 s’il n’y en a pas), d’après la dernière déclaration (2033-D cadre II ligne ${DEFICITS_CARRIED_2033D}, ou 2058-B ligne ${DEFICITS_CARRIED_2058B}).`,
     })
   }
   if (input.otherDividendsCents > 0) {
@@ -286,7 +303,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'non-professional-assets',
       severity: 'warning',
       title: 'Taxe sur les actifs non professionnels à examiner',
-      detail: `Actif de ${euros(assets.assetsCents)} en valeur nette comptable et revenus passifs (loyers, dividendes, intérêts, redevances) de ${passiveSharePercent(assets)} % des produits d’exploitation et financiers\u00a0: la société remplit deux des conditions de la taxe${tanp ? ` de ${formatFraction(tanp.rate)}` : ''} sur ses actifs non professionnels (CGI, art. 235 ter C), due pour les exercices clos à compter du ${longDayFr(assets.firstClosing)}. Elle est due si, de plus, une personne physique, avec son conjoint ou partenaire, ses ascendants, descendants, frères et sœurs, détient au moins ${tanp ? formatBp(tanp.holdingFromBp) : 'la moitié'} des droits de vote ou des droits financiers, directement ou non, ou exerce en fait le pouvoir de décision\u00a0: Kledg ne peut pas le vérifier. ${tanp ? `Le seuil de ${formatEuros(tanp.assetsFromCents)} porte` : 'Le seuil d’actif porte'} sur la valeur vénale des actifs. La taxe porte sur les biens non affectés à l’activité (chasse, pêche, véhicules de tourisme, yachts, aéronefs, bijoux, chevaux, vins, logements dont l’associé se réserve la jouissance)\u00a0: Kledg ne la calcule pas. Elle se déclare sur une annexe à la déclaration de résultat et se paie au plus tard avec le solde de l’impôt sur les sociétés (relevé 2572). Comptabilisée au compte ${NON_PROFESSIONAL_ASSETS_ACCOUNT}, Kledg la réintègre (non déductible).`,
+      detail: `Actif de ${euros(assets.assetsCents)} en valeur nette comptable et revenus passifs (loyers, dividendes, intérêts, redevances) de ${passiveSharePercent(assets)} % des produits d’exploitation et financiers\u00a0: la société remplit deux des conditions de la taxe${tanp ? ` de ${formatFraction(tanp.rate)}` : ''} sur ses actifs non professionnels (CGI, art. 235 ter C), due pour les exercices clos à compter du ${longDayFr(assets.firstClosing)}. Elle est due si, de plus, une personne physique, avec son conjoint ou partenaire, ses ascendants, descendants, frères et sœurs, détient au moins ${tanp ? formatBp(tanp.holdingFromBp) : 'la part fixée par la loi'} des droits de vote ou des droits financiers, directement ou non, ou exerce en fait le pouvoir de décision\u00a0: Kledg ne peut pas le vérifier. ${tanp ? `Le seuil de ${formatEuros(tanp.assetsFromCents)} porte` : 'Le seuil d’actif porte'} sur la valeur vénale des actifs. La taxe porte sur les biens non affectés à l’activité (chasse, pêche, véhicules de tourisme, yachts, aéronefs, bijoux, chevaux, vins, logements dont l’associé se réserve la jouissance)\u00a0: Kledg ne la calcule pas. Elle se déclare sur une annexe à la déclaration de résultat et se paie au plus tard avec le solde de l’impôt sur les sociétés (relevé 2572). Comptabilisée au compte ${NON_PROFESSIONAL_ASSETS_ACCOUNT}, Kledg la réintègre (non déductible).`,
     })
   }
   if (input.goodwill && input.goodwill.deductibleLabels.length > 0) {
@@ -294,7 +311,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'goodwill',
       severity: 'info',
       title: 'Amortissement du fonds commercial déduit',
-      detail: `Le fonds acquis ${goodwillWindowFr(input.goodwill.window)} s’amortit en franchise d’impôt, sauf s’il a été acquis auprès d’une entreprise liée ou contrôlée par la même personne physique que la société (CGI, art. 39, 1, 2°)\u00a0: dans ce cas, réintégrez l’amortissement à la main (2033-B ligne 318, 2058-A ligne WE).`,
+      detail: `Le fonds acquis ${goodwillWindowFr(input.goodwill.window)} s’amortit en franchise d’impôt, sauf s’il a été acquis auprès d’une entreprise liée ou contrôlée par la même personne physique que la société (CGI, art. 39, 1, 2°)\u00a0: dans ce cas, réintégrez l’amortissement à la main${excessDepreciationLinesFr(input.closingDate)}.`,
       items: input.goodwill.deductibleLabels,
     })
   }

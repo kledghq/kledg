@@ -12,13 +12,13 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { acomptesNotDue, quarterOf, referenceTax, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
+import { acomptesNotDue, referenceTax, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
 import { balance2572 } from '../form-2572'
 import { bookAdjustments, manualAdjustments, parentSubsidiaryAdjustments } from '../adjustments'
 import { corporateTaxChecks, isReliable, type CheckInput } from '../checks'
 import { computeCorporateTax, eligibilityOf, type Adjustment, type ComputeInput } from '../compute'
 import { corporateTaxDeadlineTarget, corporateTaxPageOf } from '../deadline-links'
-import { annualize, deficitCap, durationOf, mulDivRound, prorate, roundTaxToEuro, roundToEuro, taxAtRates } from '../rules'
+import { annualize, deficitCap, durationOf, mulDivRound, roundTaxToEuro, roundToEuro, taxAtRates } from '../rules'
 
 const YEAR = durationOf('2026-01-01', '2026-12-31')
 const k = (euros: number) => Math.round(euros * 100)
@@ -48,11 +48,7 @@ describe('durations and prorata (CGI art. 219, I: "par période de douze mois")'
     expect(durationOf('2026-01-15', '2026-12-31')).toEqual({ months: null, days: 351 })
   })
 
-  it('prorates the 42 500 € ceiling and annualizes the chiffre d’affaires', () => {
-    expect(prorate(k(42_500), durationOf('2026-01-01', '2026-06-30'))).toBe(k(21_250))
-    expect(prorate(k(42_500), durationOf('2025-07-01', '2026-12-31'))).toBe(k(63_750))
-    // 351 days: 42 500 x 351 / 365 = 40 869,86 €
-    expect(prorate(k(42_500), durationOf('2026-01-15', '2026-12-31'))).toBe(4_086_986)
+  it('annualizes the chiffre d’affaires', () => {
     expect(annualize(k(6_000_000), durationOf('2026-01-01', '2026-06-30'))).toBe(k(12_000_000))
   })
 
@@ -266,7 +262,6 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
 
   it('quarters the reference IS, rounded to the euro', () => {
     expect(referenceTax(ref(60_000), '2027-03-15')).toBe(k(10_750))
-    expect(quarterOf(k(10_750), '2027-03-15')).toBe(k(2_688))
     // The reference profit is brought to twelve months (§ 60)
     expect(referenceTax(ref(30_000, { duration: durationOf('2026-01-01', '2026-06-30') }), '2027-03-15')).toBe(k(10_750))
   })

@@ -43,9 +43,9 @@
  *    off within the IS.
  */
 
-import { carryBack as lawCarryBack, form2033BTaxResult, form2058ATaxResult } from '@kledg/law'
+import { carryBack as lawCarryBack, form2033BTaxResult, form2058ATaxResult, type Form2033BTaxResult, type Form2058A } from '@kledg/law'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
-import { carryBackCap, deficitCap, deficitShareAboveBp, deficitWholeImputationCents, held, LawNotHeldError, liasseMillesimeOf, reducedRateCeiling, reducedRateTurnover, roundToEuro, socialContributionOf, taxAtRates, type FiscalYearDuration } from './rules'
+import { carryBackCap, corporateTaxAsFiled, corporateTaxOf, deficitCap, deficitShareAboveBp, deficitWholeImputationCents, held, LawNotHeldError, liasseMillesimeOf, reducedRateTurnover, roundToEuro, socialContributionOf, type FiscalYearDuration } from './rules'
 import type { CorporateTaxSourceKey } from './sources'
 
 export type CorporateTaxRegime = 'normal' | 'simplified'
@@ -82,10 +82,11 @@ export interface CarryBackInput {
   requestedCents: number
   /**
    * The exercice before, as filed: its taxable profit, whether it had the
-   * reduced rate and up to which amount. Null when its return is not
-   * recorded: nothing is carried back and the worksheet says why.
+   * reduced rate and its length (the ceiling of the reduced rate). Null when
+   * its return is not recorded: nothing is carried back and the worksheet
+   * says why.
    */
-  previous: { profitCents: number; reducedRate: boolean; ceilingCents: number; /** Closing day of that exercice: the rates it bore. */ closingDate: string } | null
+  previous: { profitCents: number; reducedRate: boolean; duration: FiscalYearDuration; /** Closing day of that exercice: the rates it bore. */ closingDate: string } | null
   /** Part of that profit distributed: off the ceiling (art. 220 quinquies, I, first paragraph). */
   distributedCents?: number
   /** Part of that profit whose tax was paid with credits or reductions: its undistributed share comes off the ceiling (`carryBack` creditPaidProfitCents; form 2039-SD, lines 5 and 7). */
@@ -199,13 +200,16 @@ export interface CorporateTaxComputation {
   totalCents: number
 }
 
+/** Lines of the 2033-B-SD and the 2058-A-SD shown on the worksheet: keys of the lines `form2033BTaxResult` and `form2058ATaxResult` return. */
+type Line2033B = keyof Form2033BTaxResult['lines']
+type Line2058A = keyof Form2058A['lines']
 const FORM_LINES = {
   result: { simplified: ['312', '314'], normal: ['WA', 'WS'] },
   beforeDeficits: { simplified: ['352', '354'], normal: ['XI', 'XJ'] },
   deficits: { simplified: '360', normal: 'XL' },
   carryBack: { simplified: '356', normal: 'ZL' },
   taxable: { simplified: ['370', '372'], normal: ['XN', 'XO'] },
-} as const
+} as const satisfies Record<string, { simplified: Line2033B | readonly [Line2033B, Line2033B]; normal: Line2058A | readonly [Line2058A, Line2058A] }>
 
 /** Latest millésime of the 2058-A-SD and the 2033-B-SD held by @kledg/law: used for a later closing until its form is published. */
 const LATEST_2058A_MILLESIME = 2026
@@ -231,12 +235,12 @@ function form2058A(closingDate: string, resultCents: number, boxes: Record<strin
   return form
 }
 
-/** Sub-totals of the 2058-A-SD (notice n° 2032): the boxes each one adds. */
+/** Sub-totals of the 2058-A-SD (notice n° 2032), as `form2058ATaxResult` computes them. */
 const SUBTOTALS_2058A = [
-  { id: 'subtotal-xe', formLine: 'XE', boxes: ['WD', 'WE', 'WF', 'WG', 'RA'], label: 'Charges non admises en déduction du résultat fiscal' },
-  { id: 'subtotal-xw', formLine: 'XW', boxes: ['WI', 'WJ', 'XX', 'XZ'], label: 'Provisions, charges à payer, amendes et charges financières non déductibles' },
-  { id: 'subtotal-k7', formLine: 'K7', boxes: ['WL', 'L7'], label: 'Quotes-parts de bénéfices et résultats de l’article 209 B' },
-] as const
+  { id: 'subtotal-xe', formLine: 'XE', label: 'Charges non admises en déduction du résultat fiscal' },
+  { id: 'subtotal-xw', formLine: 'XW', label: 'Provisions, charges à payer, amendes et charges financières non déductibles' },
+  { id: 'subtotal-k7', formLine: 'K7', label: 'Quotes-parts de bénéfices et résultats de l’article 209 B' },
+] as const satisfies ReadonlyArray<{ id: string; formLine: Line2058A; label: string }>
 const pick = (pair: readonly [string, string], negative: boolean) => (negative ? pair[1] : pair[0])
 
 export function eligibilityOf(input: Pick<ComputeInput, 'closingDate' | 'turnoverCents' | 'duration' | 'capitalPaidUp' | 'naturalPersons75'>): ReducedRateEligibility {
@@ -292,11 +296,10 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
     const ceilingCents = rule.limitCents
     const carriedBackCents = Math.min(rule.carriedBackCents, deficitCents)
     // The créance: the excess of IS of the exercice before, at the rates it bore (art. 220 quinquies, I, fourth paragraph).
-    const receivableCents = previous
-      ? taxAtRates(previous.closingDate, previousProfit, previous.reducedRate, previous.ceilingCents).taxCents -
-        taxAtRates(previous.closingDate, previousProfit - carriedBackCents, previous.reducedRate, previous.ceilingCents).taxCents
+    const previousBases = previous ? corporateTaxAsFiled(previous.closingDate, previousProfit, previous.reducedRate, previous.duration) : null
+    const receivableCents = previous && previousBases
+      ? previousBases.taxCents - corporateTaxAsFiled(previous.closingDate, previousProfit - carriedBackCents, previous.reducedRate, previous.duration).taxCents
       : 0
-    const previousBases = previous ? taxAtRates(previous.closingDate, previousProfit, previous.reducedRate, previous.ceilingCents) : null
     carryBack = {
       requestedCents,
       previousKnown: previous !== null,
@@ -317,10 +320,12 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
 
   // 3. IS at 15 % and 25 % (art. 219, I).
   const eligibility = eligibilityOf(input)
-  const ceilingCents = reducedRateCeiling(input.closingDate, input.duration)
-  const applied = eligibility.eligible === true
-  const tax = taxAtRates(input.closingDate, taxableProfitCents, applied, ceilingCents)
-  const ifEligibleCents = eligibility.eligible === null ? taxAtRates(input.closingDate, taxableProfitCents, true, ceilingCents).taxCents : null
+  const company = { profitCents: taxableProfitCents, turnoverCents: input.turnoverCents, duration: input.duration }
+  const tax = corporateTaxOf(input.closingDate, { ...company, capitalPaidUp: input.capitalPaidUp, naturalPersons75: input.naturalPersons75 })
+  // The ceiling, in whole euros like the bases (CGI art. 1649 undecies)
+  const ceilingCents = roundToEuro(tax.ceilingCents, input.closingDate)
+  const applied = tax.reducedRateApplies
+  const ifEligibleCents = eligibility.eligible === null ? corporateTaxOf(input.closingDate, { ...company, capitalPaidUp: true, naturalPersons75: true }).taxCents : null
 
   // 4. Contribution sociale (art. 235 ter ZC).
   const social = socialContributionOf(input.closingDate, { taxCents: tax.taxCents, turnoverCents: input.turnoverCents, duration: input.duration, capitalPaidUp: input.capitalPaidUp, naturalPersons75: input.naturalPersons75 })
@@ -358,8 +363,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
     // The totals of the 2058-A-SD of the closing's millésime (`form2058ATaxResult`), on the lines rounded to the euro
     const form = form2058
     for (const sub of SUBTOTALS_2058A) {
-      const parts = reintegrations.filter((a) => a.form.normal !== null && (sub.boxes as readonly string[]).includes(a.form.normal))
-      if (parts.length > 0) reintegrationTotals.push(total(sub.id, sub.label, sub.formLine, form.lines[sub.formLine] * 100, `Somme des cases ${sub.boxes.join(', ')}.`))
+      if (form.lines[sub.formLine] !== 0) reintegrationTotals.push(total(sub.id, sub.label, sub.formLine, form.lines[sub.formLine] * 100, `Sous-total ${sub.formLine} du tableau 2058-A-SD.`))
     }
     reintegrationTotals.push(total('total-1', 'Total I', 'WR', form.lines.WR * 100, 'Bénéfice comptable et réintégrations.'))
     deductionTotals.push(total('total-2', 'Total II', 'XH', form.lines.XH * 100, 'Perte comptable et déductions.'))

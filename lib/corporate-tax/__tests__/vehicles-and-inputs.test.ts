@@ -26,7 +26,7 @@ import { corporateTaxChecks, type CheckInput } from '../checks'
 import { computeCorporateTax, type ComputeInput } from '../compute'
 import { carryBackForm2039 } from '../forms'
 import { partnerInterest } from '../partner-interest'
-import { durationOf, reducedRateCeiling } from '../rules'
+import { durationOf } from '../rules'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle } from '../vehicle-depreciation'
 import { vehicleTaxDeclaration, vehicleTaxes, vehicleTaxesOfYear } from '../vehicle-taxes'
 
@@ -207,7 +207,7 @@ describe('carry-back: the profit distributed or paid with credits leaves the cei
   function input(over: Partial<ComputeInput> = {}): ComputeInput {
     return { regime: 'normal', closingDate: CLOSING, duration: YEAR, accountingResultCents: 0, adjustments: [], credits: [], deficitsOpeningCents: 0, turnoverCents: 500_000 * EUR, capitalPaidUp: true, naturalPersons75: true, ...over }
   }
-  const previous = { profitCents: 200_000 * EUR, reducedRate: true, ceilingCents: reducedRateCeiling('2025-12-31'), closingDate: '2025-12-31' }
+  const previous = { profitCents: 200_000 * EUR, reducedRate: true, duration: { months: 12, days: 365 }, closingDate: '2025-12-31' }
 
   it('carries back within the previous profit less what was distributed and the undistributed share of the profit paid with credits', () => {
     for (const [deficit, profit, distributed, excluded, back, forward] of [
