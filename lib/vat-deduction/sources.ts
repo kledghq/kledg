@@ -21,7 +21,7 @@ export const VAT_DEDUCTION_SOURCES = {
   ann2art207: { label: 'CGI, annexe II, art. 207 (régularisations, immobilisations)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046086720' },
   ann2art209: { label: 'CGI, annexe II, art. 209 et BOI-TVA-DED-20-20 (secteurs distincts d’activité)', url: `${BOFIP}1404-PGP.html` },
   cgi261: { label: 'CGI, art. 261, 4, 4° a (formation professionnelle continue exonérée, attestation)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054374042' },
-  cgi293E: { label: 'CGI, art. 293 E (franchise en base : pas de déduction ; CIBS, art. L233-21 à partir de 2027)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048826675' },
+  cgi293E: { label: 'CGI, art. 293 E (franchise en base : pas de déduction ; CIBS, art. L233-21 à partir de 2027)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048826675' },
   bofipDed10: { label: 'BOI-TVA-DED-20-10 (coefficient de déduction)', url: `${BOFIP}1637-PGP.html` },
   bofipTaxation: { label: 'BOI-TVA-DED-20-10-20 (coefficient de taxation : numérateur, dénominateur, exclusions)', url: `${BOFIP}1665-PGP.html` },
   bofipRounding: { label: 'BOI-TVA-DED-20-10-40 (arrondi par excès, coefficient provisoire de l’année précédente, régularisation avant le 25 avril)', url: `${BOFIP}1674-PGP.html` },

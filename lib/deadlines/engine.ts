@@ -555,7 +555,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
   const withImportVat = (base: FilingDay, dueYear: number, dueMonth: number, periodMonths: Array<[number, number]>): FilingDay => {
     const imported = periodMonths.some(([py, pm]) => importMonths.has(`${py}-${pad(pm)}`))
     if (!imported || !importVatFiledOn24th(isoOf(dueYear, dueMonth, 15))) return base
-    return { day: IMPORT_VAT_FILING_DAY, estimated: false, importNote: 'TVA à l\u2019importation dans la période : la déclaration est déposée le 24 (CIBS, art. A161-30).' }
+    return { day: IMPORT_VAT_FILING_DAY, estimated: false, importNote: 'TVA à l\u2019importation dans la période : la déclaration est déposée le 24 (CIBS, art. A161-30).' }
   }
   const startYear = yearOf(input.from) - 1
   const endYear = yearOf(input.to)
