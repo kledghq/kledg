@@ -363,7 +363,7 @@ function GroupTaxIntegrationSection() {
                 Les sociétés sont membres du groupe depuis plus d&apos;un exercice
               </label>
               <p id="group-established-hint" className="text-sm text-muted-foreground">
-                La quote-part de 1 % et la déduction de 99 % sur les dividendes entre sociétés du groupe ne s&apos;appliquent qu&apos;à cette condition (CGI, art. 216, I, 1° et 223 B). Sans elle, la simulation est celle du premier exercice du groupe.
+                La quote-part réduite et la déduction sur les dividendes entre sociétés du groupe ne s&apos;appliquent qu&apos;à cette condition (CGI, art. 216, I, 1° et 223 B). Sans elle, la simulation est celle du premier exercice du groupe.
               </p>
             </div>
           </div>
