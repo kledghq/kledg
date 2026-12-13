@@ -334,7 +334,7 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
     it('reads frame C from the books and the origins assigned', async () => {
       let view = await json<TrainingReportView>(await call('viewer', routes.bpf.GET, 'GET', '/x'))
       expect(view.fiscalYear?.year).toBe(2026)
-      expect(view.deadline).toEqual({ date: '2027-04-29', extendedDate: null })
+      expect(view.deadline).toEqual({ date: '2027-04-29', before: '2027-04-30', extendedDate: null })
       expect(view.frameC?.unassignedCents).toBe(10_000_000)
 
       expect((await call('viewer', routes.origins.PUT, 'PUT', '/x', { accounts: [{ accountCode: '706', trainingOrigin: 'c1' }] })).status).toBe(403)
@@ -387,7 +387,7 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       const data = { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000 }, { id: 'e2', label: 'Assistant', baseCents: 800_000 }] }
       expect((await call('viewer', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data })).status).toBe(403)
       const saved = await json<{ computed: { liable: boolean; frequency: string; dueCents: number } }>(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data }))
-      expect(saved.computed).toEqual({ liable: true, frequency: 'annual', dueCents: 117_200, known: true, event: null })
+      expect(saved.computed).toEqual({ liable: true, frequency: 'annual', dueCents: 117_200, known: true, annualTaxCents: 154_400, association: false, event: null })
       const view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
       expect(view).toMatchObject({ liability: 'liable', ratio: { source: 'books', truncatedPercent: 50, appliedPercent: 50 }, computation: { grossCents: 308_800, afterRatioCents: 154_400, decoteCents: 37_200, dueCents: 117_200 } })
       expect(view.schedule).toEqual([{ key: '2026', label: 'Déclaration annuelle 2502 des salaires 2026', date: '2027-01-15', extendedDate: '2027-01-31' }])

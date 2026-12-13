@@ -1359,7 +1359,8 @@ function trainingDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candi
     // No deadline before the first version of R6352-23 @kledg/law holds
     const deadline = bpfDeadlineOf(fy.endDate)
     if (deadline === null) return []
-    const { date, extendedDate } = deadline
+    const { date, before, extendedDate } = deadline
+    const beforeText = `Avant le ${new Date(`${before}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })} (Code du travail, art. R6352-23)`
     return {
       key: fy.endDate,
       ruleId: 'bpf' as const,
@@ -1367,8 +1368,8 @@ function trainingDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candi
       label: `Bilan pédagogique et financier de ${exerciceLabel(fy)}`,
       extendedDate: extendedDate ?? undefined,
       note: extendedDate
-        ? `Avant le 30 avril (Code du travail, art. R6352-23) ; campagne prolongée jusqu'au ${formatIsoDateFr(extendedDate)}.`
-        : "Avant le 30 avril (Code du travail, art. R6352-23) ; le ministère annonce chaque année une éventuelle prolongation.",
+        ? `${beforeText}\u00a0; campagne prolongée jusqu'au ${formatIsoDateFr(extendedDate)}.`
+        : `${beforeText}\u00a0; le ministère annonce chaque année une éventuelle prolongation.`,
       projected: fy.projected,
     }
   })

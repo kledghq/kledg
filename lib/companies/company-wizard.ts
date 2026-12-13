@@ -150,6 +150,7 @@ const ShareholderInputSchema = z
 
 export type ShareholderInput = z.infer<typeof ShareholderInputSchema>
 
+// LAW-MISSING: the lengths of the SIREN (9 digits) and SIRET (14 digits) the messages quote, C. com. R123-221: sireneNumberForm checks a number against them and returns no length
 export const CreateCompanySchema = z
   .object({
     // Step 1: identity

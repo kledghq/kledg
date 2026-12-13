@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { ca3Periodicity, cfeInstalment, corporateTaxInstalmentDates, cvaeChamberTax, cvaeInstalments, cvaeLiability, cvaeRate, feesReturnThreshold, payrollTaxPaymentFrequency, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
+import { ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxInstalmentDates, cvaeChamberTax, cvaeInstalments, cvaeLiability, cvaeRate, feesReturnThreshold, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
@@ -149,6 +149,13 @@ function isInstalmentDays(previousClosing: string, closing: string): string {
   return `${days.slice(0, -1).join(', ')} et ${days[days.length - 1]}`
 }
 const IS_DAYS_DECEMBER = isInstalmentDays('2024-12-31', '2025-12-31')
+/** "15 juillet": a day of @kledg/law as the summaries write it. */
+const dayMonth = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+/** The day the balance of the IS is due after a closing (corporateTaxBalanceDue of @kledg/law, CGI art. 1668, 2). */
+const balanceDay = (closing: string) => dayMonth(heldValue(corporateTaxBalanceDue(closing), `CGI art. 1668, 2 (${closing})`).dueDate)
+const IS_BALANCE = { march: balanceDay('2026-03-31'), december: balanceDay('2026-12-31') }
+/** The day the BPF of the current year is sent before (trainingReportDeadline of @kledg/law, Code du travail art. R6352-23). */
+const BPF_BEFORE = dayMonth(heldValue(trainingReportDeadline({ asOf: `${summaryYear}-01-01`, filingYear: summaryYear }), 'Code du travail, art. R6352-23').before)
 const IS_DAYS_MARCH = isInstalmentDays('2025-03-31', '2026-03-31')
 
 /** The DAS2 threshold for the payments of `year` (feesReturnThreshold of @kledg/law: doctrine, BOI-BIC-DECLA-30-70-20, § 140). */
@@ -211,7 +218,7 @@ const CGI_231 = { label: 'CGI, art. 231 (taxe sur les salaires)', url: `${LEGIFR
 const CGI_ANN3_369 = { label: 'CGI, annexe III, art. 369 (relevés et déclaration annuelle de la taxe sur les salaires)', url: `${LEGIFRANCE}LEGIARTI000026848794` }
 const BOI_TS_DECLA = { label: 'BOI-TPS-TS-40 (déclaration et paiement de la taxe sur les salaires)', url: `${BOFIP}6683-PGP.html/identifiant=BOI-TPS-TS-40-20200624` }
 const NOTICE_2501 = { label: 'Notice 2501-SD 2026', url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/2501-sd/2026/2501-sd_5272.pdf' }
-const R6352_23 = { label: 'Code du travail, art. R6352-23 (bilan pédagogique et financier adressé avant le 30 avril)', url: `${LEGIFRANCE}LEGIARTI000043766609` }
+const R6352_23 = { label: `Code du travail, art. R6352-23 (bilan pédagogique et financier adressé avant le ${BPF_BEFORE})`, url: `${LEGIFRANCE}LEGIARTI000043766609` }
 const L221_7 = { label: 'Code de commerce, art. L221-7 (SNC)', url: `${LEGIFRANCE}LEGIARTI000048535087` }
 const L222_2 = { label: 'Code de commerce, art. L222-2 (SCS)', url: `${LEGIFRANCE}LEGIARTI000006222687` }
 const L232_21 = { label: 'Code de commerce, art. L232-21 (SNC)', url: `${LEGIFRANCE}LEGIARTI000048535225` }
@@ -221,6 +228,12 @@ const L225_248 = { label: 'Code de commerce, art. L225-248 (SA, et SAS par L227-
 const R223_37 = { label: 'Code de commerce, art. R223-37 (seuil de capital, SARL)', url: `${LEGIFRANCE}LEGIARTI000047883222` }
 const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital, SA et SAS)', url: `${LEGIFRANCE}LEGIARTI000047883225` }
 
+// LAW-MISSING (summaries below): IS 3 000 € (corporateTaxInstalment holds it but returns no threshold) and first-exercice dispense (instalmentExemption, a boolean);
+// second working day after 1 May (vatReturnDueDate, corporateTaxReturnDue, cvaeDeclarationDue return a day, not the rule); CVAE 500 000 € and
+// 63 € (cvaeDue, booleans), 750 € (cvaeInstalment1329Ac, on a relevé's figures); 2502 days, sixty days, six months (payrollTaxAnnualReturnDueDate,
+// a day); approval six months (accountsApprovalDeadline) and filing one or two months (accountsFiling), days; four months, two exercices,
+// 1 % and 37 000 € (equityBelowHalfCapital, minimumShareCapital); DAS2 fines of 15 € and 50 % (CGI art. 1736, 1738), 50 beneficiaries and the
+// end of the CVAE in 2030 (LF 2025 art. 62): no function; CFE 15 December is doctrine (BOI-IF-CFE-40-10)
 export const RULES = {
   'tva-ca3': {
     id: 'tva-ca3',
@@ -259,7 +272,7 @@ export const RULES = {
     category: 'is',
     form: '2572',
     summary:
-      "Le solde de l'impôt sur les sociétés est payé au plus tard le 15 du quatrième mois qui suit la clôture, et le 15 mai de l'année suivante pour un exercice clos le 31 décembre. Avec le relevé de solde, la société régularise les acomptes versés. Pour les exercices clos à compter du 31 décembre 2026, la taxe de 20\u00a0% sur les actifs non professionnels des sociétés patrimoniales (CGI art. 235 ter C) se paie au plus tard à la même date\u00a0; la feuille de calcul de l'impôt sur les sociétés signale les sociétés qui peuvent la devoir.",
+      `Le solde de l'impôt sur les sociétés est payé au plus tard le 15 du quatrième mois qui suit la clôture (le ${IS_BALANCE.march} pour une clôture au 31 mars), et le ${IS_BALANCE.december} de l'année suivante pour un exercice clos le 31 décembre. Avec le relevé de solde, la société régularise les acomptes versés. Pour les exercices clos à compter du 31 décembre 2026, la taxe de 20\u00a0% sur les actifs non professionnels des sociétés patrimoniales (CGI art. 235 ter C) se paie au plus tard à la même date\u00a0; la feuille de calcul de l'impôt sur les sociétés signale les sociétés qui peuvent la devoir.`,
     sources: [CGI_1668, BOI_IS_ACOMPTES, CGI_235_TER_C],
   },
   liasse: {
@@ -355,7 +368,7 @@ export const RULES = {
     category: 'formation',
     form: 'BPF (cerfa 10443)',
     summary:
-      "Un organisme de formation adresse avant le 30 avril de chaque année le bilan pédagogique et financier de son dernier exercice clos ; il peut l'adresser par voie dématérialisée, sur Mon Activité Formation. Le ministère prolonge la campagne chaque année par annonce, sans texte (jusqu'au 31 mai en 2026). Sans bilan, la déclaration d'activité devient caduque (art. L6351-6).",
+      `Un organisme de formation adresse avant le ${BPF_BEFORE} de chaque année le bilan pédagogique et financier de son dernier exercice clos ; il peut l'adresser par voie dématérialisée, sur Mon Activité Formation. Le ministère prolonge la campagne chaque année par annonce, sans texte (jusqu'au 31 mai en 2026). Sans bilan, la déclaration d'activité devient caduque (art. L6351-6).`,
     sources: [R6352_23],
   },
   approbation: {
