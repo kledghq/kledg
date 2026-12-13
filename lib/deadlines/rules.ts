@@ -57,10 +57,11 @@ const CGI_223 = { label: 'CGI, art. 223', url: `${LEGIFRANCE}LEGIARTI00003438797
 const CALENDAR_MAY = { label: 'impots.gouv.fr : calendrier fiscal de mai 2026', url: 'https://www.impots.gouv.fr/professionnel/calendrier-fiscal/2026-05' }
 const CALENDAR_JUNE = { label: 'impots.gouv.fr : calendrier fiscal de juin 2026', url: 'https://www.impots.gouv.fr/professionnel/calendrier-fiscal/2026-06' }
 const BOI_DAS2 = {
-  label: 'BOI-BIC-DECLA-30-70-20 (DAS2)',
+  label: 'BOI-BIC-DECLA-30-70-20, § 140 (DAS2 : seuil de 2 400 € par an et par bénéficiaire depuis les revenus de 2024, 1 200 € avant)',
   url: `${BOFIP}8661-PGP.html/identifiant=BOI-BIC-DECLA-30-70-20-20250212`,
 }
 const CGI_240 = { label: 'CGI, art. 240', url: `${LEGIFRANCE}LEGIARTI000030751913` }
+const CGI_241 = { label: 'CGI, art. 241 (droits d’auteur et d’inventeur)', url: `${LEGIFRANCE}LEGIARTI000030751910` }
 const CGI_1736 = { label: 'CGI, art. 1736, I, 1 (amende de 50 % des sommes non déclarées)', url: `${LEGIFRANCE}LEGIARTI000054373979` }
 const CGI_1738 = { label: 'CGI, art. 1738, 2 (amende de 15 € par bénéficiaire, dépôt non électronique)', url: `${LEGIFRANCE}LEGIARTI000037312444` }
 const DAS2_SPECS = {
@@ -173,8 +174,8 @@ export const RULES = {
     category: 'liasse',
     form: 'DAS2',
     summary:
-      "La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire au-delà de 2 400 € dans l'année civile (CGI art. 240 et 241) se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de 15 € par bénéficiaire en cas de dépôt sur papier (CGI art. 1738, 2). Les sommes non déclarées entraînent une amende de 50 % de leur montant (CGI art. 1736, I, 1), sauf première infraction réparée avant la fin de l'année du dépôt. Une société à l'IS la dépose avec sa déclaration de résultat : le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, dans les trois mois de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. L'administration accorde 15 jours de plus pour le dépôt en ligne.",
-    sources: [CGI_240, CGI_1736, CGI_1738, BOI_DAS2, DAS2_SPECS],
+      "La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire (CGI art. 240 et 241), au-delà de 2 400 € dans l'année civile (seuil de la doctrine, BOI-BIC-DECLA-30-70-20, § 140 : ces articles ne fixent aucun montant), se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de 15 € par bénéficiaire en cas de dépôt sur papier (CGI art. 1738, 2). Les sommes non déclarées entraînent une amende de 50 % de leur montant (CGI art. 1736, I, 1), sauf première infraction réparée avant la fin de l'année du dépôt. Une société à l'IS la dépose avec sa déclaration de résultat : le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, dans les trois mois de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. L'administration accorde 15 jours de plus pour le dépôt en ligne.",
+    sources: [CGI_240, CGI_241, CGI_1736, CGI_1738, BOI_DAS2, DAS2_SPECS],
   },
   cvae: {
     id: 'cvae',
