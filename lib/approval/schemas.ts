@@ -102,6 +102,12 @@ export const ApprovalDetailsSchema = z.object({
     })
     .nullable()
     .optional(),
+  /**
+   * The company is in sauvegarde or redressement judiciaire, or under such a
+   * plan: the rules on equity below half the capital do not apply
+   * (C. com. L223-42 and L225-248, last alinéa).
+   */
+  safeguardProceedings: z.boolean().default(false),
   votes: z.partialRecord(z.enum(RESOLUTION_IDS), Vote).default({}),
   allocation: z.object({ dividendsCents: cents.default(0), otherReservesCents: cents.default(0) }).prefault({}),
   /** Dividends of the three previous fiscal years (CGI art. 243 bis); null until answered. */

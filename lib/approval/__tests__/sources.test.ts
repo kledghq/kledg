@@ -1,0 +1,101 @@
+/**
+ * Citations of the approval pack and of the legal deadlines
+ * (lib/approval/sources.ts, lib/deadlines/rules.ts): every article opens a
+ * dated version on Légifrance (a LEGIARTI id, not the home page of its
+ * code), and the id is the one of the version in force that the Catala
+ * rules of @kledg/law return (kledghq/law, DILA LEGI base).
+ */
+
+import { describe, expect, it } from 'vitest'
+import {
+  accountsApprovalDeadline,
+  accountsConfidentiality,
+  accountsFiling,
+  civilCompanyDecision,
+  civilCompanyWrittenConsultation,
+  companySize,
+  control,
+  distributionLimit,
+  equityBelowHalfCapital,
+  legalReserve,
+  priorDividendsRecall,
+  sarlOrdinaryVote,
+  sarlStatutesAmendment,
+  sarlWrittenConsultationAllowed,
+  saOrdinaryMeetingVote,
+  stakeTaken,
+  type Dated,
+} from '@kledg/law'
+import { RULES } from '@/lib/deadlines/rules'
+import { SOURCES, type SourceKey } from '../sources'
+
+/** Day the citations were checked: each cites the version in force then. */
+const asOf = '2026-12-13'
+
+const idOf = (url: string) => /LEGIARTI\d{12}/.exec(url)?.[0]
+function lawIds(result: Dated<unknown>): string[] {
+  if (!result.applicable) throw new Error('no rule')
+  return result.sources.map((s) => idOf(s.url)).filter((id): id is string => Boolean(id))
+}
+
+describe('citations of company law (GAPS 58)', () => {
+  it('cites a dated version of every article, never the home page of a code', () => {
+    const outsideCodes: SourceKey[] = ['D78_704', 'GUICHET_UNIQUE']
+    for (const [key, source] of Object.entries(SOURCES)) {
+      if (outsideCodes.includes(key as SourceKey)) continue
+      expect(source.url, key).toMatch(/^https:\/\/www\.legifrance\.gouv\.fr\/codes\/article_lc\/LEGIARTI\d{12}$/)
+    }
+    for (const id of ['approbation', 'depot-comptes', 'capitaux-propres-decision', 'capitaux-propres-reconstitution', 'capitaux-propres-reduction'] as const) {
+      for (const source of RULES[id].sources) expect(source.url, `${id} ${source.label}`).toMatch(/LEGIARTI\d{12}$/)
+    }
+  })
+
+  it('cites the versions in force that the Catala rules of @kledg/law return', () => {
+    const size = { totalAssetsCents: 1, revenueCents: 1, employees: 1 }
+    const cases: Array<[SourceKey[], Dated<unknown>]> = [
+      [['L223_26'], accountsApprovalDeadline({ form: 'SARL', closing: asOf })],
+      [['L223_31'], accountsApprovalDeadline({ form: 'EURL', closing: asOf })],
+      [['L225_100'], accountsApprovalDeadline({ form: 'SA', closing: asOf })],
+      [['L227_9'], accountsApprovalDeadline({ form: 'SASU', closing: asOf })],
+      [['L223_27'], sarlWrittenConsultationAllowed({ asOf, statutesAllowIt: true, accountsApproval: true })],
+      [['L223_29'], sarlOrdinaryVote({ asOf, totalParts: 10, votesFor: 6, votesAgainst: 0 })],
+      [['L223_30'], sarlStatutesAmendment({ asOf, decision: 'other', formedOn: '2010-01-01', totalParts: 10, presentParts: 10, votesFor: 10 })],
+      [['L225_98'], saOrdinaryMeetingVote({ asOf, votingShares: 10, presentShares: 10, votesFor: 6, votesAgainst: 1 })],
+      [['CIV_1852'], civilCompanyDecision({ asOf, statutesSetRule: false, totalAssociates: 2, associatesFor: 2 })],
+      [['CIV_1853'], civilCompanyWrittenConsultation({ asOf, statutesProvideIt: true })],
+      [['L223_42', 'R223_37'], equityBelowHalfCapital({ asOf, form: 'SARL', equityCents: 0, shareCapitalCents: 100, lossesNotedYearEnd: '2026-12-31' })],
+      [['L225_248', 'R225_166_1'], equityBelowHalfCapital({ asOf, form: 'SA', equityCents: 0, shareCapitalCents: 100, lossesNotedYearEnd: '2026-12-31' })],
+      [['L223_42_2003'], equityBelowHalfCapital({ asOf: '2023-03-10', form: 'SARL', equityCents: 0, shareCapitalCents: 100, lossesNotedYearEnd: '2023-12-31' })],
+      [['L225_248_2000'], equityBelowHalfCapital({ asOf: '2023-03-10', form: 'SA', equityCents: 0, shareCapitalCents: 100, lossesNotedYearEnd: '2023-12-31' })],
+      [['L123_16', 'L123_16_1', 'D123_200'], companySize({ asOf, year: size, previousYear: null })],
+      [['L123_16', 'L123_16_1', 'D123_200_2020'], companySize({ asOf: '2023-12-31', year: size, previousYear: null })],
+      [['L232_10'], legalReserve({ asOf, subject: true, profitCents: 100, priorLossesCents: 0, legalReserveCents: 0, shareCapitalCents: 1000 })],
+      [['L232_11'], distributionLimit({ asOf, equityCents: 1, shareCapitalCents: 1, nonDistributableReservesCents: 0, distributionCents: 0 })],
+      [['L232_22'], accountsFiling({ asOf, form: 'SARL', online: true })],
+      [['L232_23'], accountsFiling({ asOf, form: 'SA', online: true })],
+      [['L232_25'], accountsConfidentiality({ asOf, category: 'micro', excludedEntity: false, holdsSecurities: false, groupMember: false })],
+      [['L233_6'], stakeTaken({ asOf, openingBasisPoints: 0, closingBasisPoints: 600, seatInFrance: true })],
+      [['L233_16'], control({ asOf, votingRightsBasisPoints: 6000, largestOtherHolderBasisPoints: 100, heldTwoSuccessiveYears: true })],
+      [['CGI_243_BIS'], priorDividendsRecall({ asOf, distributedCents: 100, eligibleCents: 40 })],
+    ]
+    for (const [keys, result] of cases) {
+      expect(keys.map((k) => idOf(SOURCES[k].url)), keys.join(', ')).toEqual(lawIds(result))
+    }
+  })
+
+  it('cites the same versions in the deadline calendar', () => {
+    const ids = (rule: keyof typeof RULES) => RULES[rule].sources.map((s) => idOf(s.url))
+    for (const form of ['SARL', 'EURL', 'SA', 'SASU', 'SNC'] as const) {
+      expect(ids('approbation'), form).toEqual(expect.arrayContaining(lawIds(accountsApprovalDeadline({ form, closing: asOf }))))
+    }
+    for (const form of ['SARL', 'SA', 'SNC'] as const) {
+      expect(ids('depot-comptes'), form).toEqual(expect.arrayContaining(lawIds(accountsFiling({ asOf, form, online: true }))))
+    }
+    for (const form of ['SARL', 'SA'] as const) {
+      const law = lawIds(equityBelowHalfCapital({ asOf, form, equityCents: 0, shareCapitalCents: 100, lossesNotedYearEnd: '2026-12-31' }))
+      expect(ids('capitaux-propres-reduction'), form).toEqual(expect.arrayContaining(law))
+      expect(ids('capitaux-propres-decision'), form).toContain(law[0])
+      expect(ids('capitaux-propres-reconstitution'), form).toContain(law[0])
+    }
+  })
+})

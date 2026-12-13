@@ -429,6 +429,16 @@ describe('equity below half the share capital (C. com. L223-42, L225-248)', () =
     expect(byId(deadlines, 'capitaux-propres-reconstitution:2025-12-31')).toMatchObject({ legalDate: '2028-12-31', condition: 'Sauf dissolution décidée par les associés.' })
   })
 
+  it('takes the restoration close of the fiscal years held and adds the capital reduction of the 2023 text (GAPS 59)', () => {
+    const deadlines = run({ approvals: approvals({ equityRestoreBy: '2028-06-30', equityRestoreAssumed: false, capitalReductionBy: '2030-06-30' }), to: '2030-12-31' })
+    expect(byId(deadlines, 'capitaux-propres-reconstitution:2025-12-31')).toMatchObject({ legalDate: '2028-06-30', note: "Clôture du deuxième exercice suivant celui de l'approbation." })
+    expect(byId(deadlines, 'capitaux-propres-reduction:2025-12-31')).toMatchObject({ legalDate: '2030-06-30', date: '2030-06-30', category: 'juridique' })
+    expect(byId(deadlines, 'capitaux-propres-reduction:2025-12-31')?.condition).toMatch(/capital social dépasse 1\s% du total du bilan/)
+    expect(RULES['capitaux-propres-reduction'].sources.map((s) => s.url).every((url) => url.includes('LEGIARTI'))).toBe(true)
+    // No reduction duty recorded (approval before 11 March 2023): the two earlier deadlines only
+    expect(ofRule(run({ approvals: approvals({ capitalReductionBy: null }), to: '2031-12-31' }), 'capitaux-propres-reduction')).toEqual([])
+  })
+
   it('adds nothing without the alert or before the approval is recorded', () => {
     expect(ofRule(run({ approvals: approvals({ equityBelowHalfCapital: false }), to: '2028-12-31' }), 'capitaux-propres-decision')).toEqual([])
     expect(ofRule(run({ approvals: approvals({ approvedOn: null }), to: '2028-12-31' }), 'capitaux-propres-reconstitution')).toEqual([])

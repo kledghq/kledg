@@ -164,6 +164,20 @@ export interface DeadlineApproval {
    * restoration of the equity follow (C. com. L223-42, L225-248).
    */
   equityBelowHalfCapital?: boolean
+  /**
+   * Close of the second exercice after the one the approval falls in, from
+   * the fiscal years Kledg holds (lib/approval/equity.ts). Absent: three
+   * years after the closing, twelve-month exercices assumed.
+   */
+  equityRestoreBy?: string
+  /** `equityRestoreBy` rests on exercices Kledg does not hold yet (twelve months assumed); default true. */
+  equityRestoreAssumed?: boolean
+  /**
+   * Approval from 11 March 2023: last day to bring the capital down to the
+   * threshold when the equity is still not restored at `equityRestoreBy`
+   * (C. com. L223-42 and L225-248, al. 4); null or absent: no such duty.
+   */
+  capitalReductionBy?: string | null
 }
 
 export interface DeadlineInput {
@@ -956,12 +970,28 @@ function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidat
       out.push({
         key: fy.endDate,
         ruleId: 'capitaux-propres-reconstitution',
-        legalDate: addMonthsEom(fy.endDate, 36),
+        legalDate: recorded.equityRestoreBy ?? addMonthsEom(fy.endDate, 36),
         label: `Reconstitution des capitaux propres (pertes de ${exerciceLabel(fy)})`,
         condition: 'Sauf dissolution décidée par les associés.',
-        note: "Clôture du deuxième exercice suivant l'approbation, pour des exercices de douze mois.",
+        note:
+          recorded.equityRestoreBy && recorded.equityRestoreAssumed === false
+            ? "Clôture du deuxième exercice suivant celui de l'approbation."
+            : "Clôture du deuxième exercice suivant l'approbation, pour des exercices de douze mois.",
         projected: false,
       })
+      // Al. 4 of L223-42 and L225-248 (approvals from 2023-03-11): the capital comes down to the threshold two exercices later
+      if (recorded.capitalReductionBy) {
+        out.push({
+          key: fy.endDate,
+          ruleId: 'capitaux-propres-reduction',
+          legalDate: recorded.capitalReductionBy,
+          label: `Réduction du capital au seuil légal (pertes de ${exerciceLabel(fy)})`,
+          condition:
+            "Si les capitaux propres ne sont pas reconstitués à l'échéance précédente et si le capital social dépasse 1\u00a0% du total du bilan de la dernière clôture (ou le capital minimal d'une SA).",
+          note: 'Clôture du deuxième exercice suivant l’échéance de reconstitution des capitaux propres.',
+          projected: false,
+        })
+      }
     }
   }
   return out

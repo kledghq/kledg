@@ -57,6 +57,8 @@ export interface ApprovalContext {
     accountsFiledOnline: boolean
   }
   fiscalYear: { id: string; year: number; startDate: string; endDate: string; isClosed: boolean }
+  /** The fiscal years of the company after this one, when Kledg holds them: closes of the equity deadlines (equity.ts). */
+  followingYears?: Array<{ startDate: string; endDate: string }>
   holders: ApprovalHolder[]
   /** Company.totalShares; null when not recorded. */
   totalShares: number | null
@@ -315,6 +317,11 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     equityCents: context.equityCents,
     fiscalYear: context.fiscalYear,
     approvedOn: details.approvedOn ?? null,
+    // Until the approval is recorded, the version of the articles is read on the planned decision day, or today
+    expectedApprovalOn: details.meeting.date ?? (context.today > context.fiscalYear.endDate ? context.today : null),
+    followingYears: context.followingYears,
+    inSafeguardOrReceivership: details.safeguardProceedings,
+    totalAssetsCents: context.figures.totalAssetsCents,
   })
   // Resolutions and their outcome.
   const voteContext: VoteContext = {
@@ -551,7 +558,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     if (continuation) {
       items.push({
         text: "Décision sur la dissolution anticipée (capitaux propres inférieurs à la moitié du capital) : dépôt au greffe et avis dans un journal d'annonces légales, dans le mois qui suit la décision.",
-        sources: regime.form === 'SARL' || regime.form === 'EURL' ? [SOURCES.L223_42] : [SOURCES.L225_248],
+        sources: equityAlert?.sources ?? (regime.form === 'SARL' || regime.form === 'EURL' ? [SOURCES.L223_42] : [SOURCES.L225_248]),
       })
     }
     items.push({

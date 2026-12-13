@@ -80,7 +80,7 @@ async function reportHints(companyId: string, fy: YearRow) {
 /** What the books and the company record say about the approval of `fiscalYearId`. */
 async function loadApprovalContext(companyId: string, fiscalYearId: string, now?: Date): Promise<ApprovalContext & { unallocatedPreviousCents: number }> {
   const fiscalYear = await ownedFiscalYear(companyId, fiscalYearId)
-  const [company, previous, drafts, capital] = await Promise.all([
+  const [company, previous, following, drafts, capital] = await Promise.all([
     prisma.company.findUniqueOrThrow({
       where: { id: companyId },
       select: {
@@ -101,6 +101,13 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
       orderBy: { endDate: 'desc' },
       select: { id: true, year: true, startDate: true, endDate: true, isClosed: true },
     }),
+    // The next exercices held, for the closes of the equity deadlines (two for the restoration, two more for the capital reduction)
+    prisma.fiscalYear.findMany({
+      where: { companyId, endDate: { gt: fiscalYear.endDate } },
+      orderBy: { endDate: 'asc' },
+      take: 6,
+      select: { startDate: true, endDate: true },
+    }),
     prisma.accountingEntry.count({ where: { companyId, fiscalYearId: fiscalYear.id, status: 'draft' } }),
     getCapitalComposition(companyId, { fiscalYearId: fiscalYear.id }),
   ])
@@ -120,6 +127,7 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
       accountsFiledOnline: parseDeadlineSettings(company.deadlineSettings).accountsFiledOnline,
     },
     fiscalYear: { id: fiscalYear.id, year: fiscalYear.year, startDate: day(fiscalYear.startDate), endDate: day(fiscalYear.endDate), isClosed: fiscalYear.isClosed },
+    followingYears: following.map((y) => ({ startDate: day(y.startDate), endDate: day(y.endDate) })),
     holders: capital.rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, shares: r.shares })),
     totalShares: company.totalShares,
     balances: current.balances,
@@ -219,6 +227,7 @@ export async function getApproval(companyId: string, fiscalYearId: string, now?:
     today: context.today,
     company: context.company,
     fiscalYear: context.fiscalYear,
+    followingYears: context.followingYears,
     holders: context.holders,
     totalShares: context.totalShares,
     balances: context.balances,
