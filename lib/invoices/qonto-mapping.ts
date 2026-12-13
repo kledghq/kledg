@@ -107,6 +107,7 @@ export function mapClientInvoice(invoice: QontoClientInvoice): MapResult {
     if (vat === null) everyItemHasVat = false
     else documentVat.set(rate, (documentVat.get(rate) ?? 0) + vat)
   }
+  if (!lines.every((line) => fitsAmountColumn(line.totalExclTaxCents))) return refuse('montant trop élevé')
   const computed = computeInvoiceTotals(lines, issueDate)
   const totals = everyItemHasVat
     ? totalsOfBreakdown(

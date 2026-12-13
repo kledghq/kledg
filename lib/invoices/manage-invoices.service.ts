@@ -60,7 +60,7 @@ import { accountCodeError } from '@/lib/tiers/rules'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { computeInvoiceTotals, formatVatRate, parseQuantity, type InvoiceTotals } from './amounts'
-import { assertInvoiceAmountsFit } from './amount-bounds'
+import { assertInvoiceAmountsFit, assertLineTotalsFit } from './amount-bounds'
 import { assertOutsideRunningSeries, loadNumberingSettings, lockInvoiceNumbers, peekNextNumber } from './numbering/series'
 import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
 import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './vat-rates'
@@ -600,6 +600,7 @@ function prepareLines(
     }
   })
   if (errors.length > 0) throw new ValidationError(errors.join(' '))
+  assertLineTotalsFit(prepared)
   const totals = computeInvoiceTotals(prepared, vat.issueDate)
   assertInvoiceAmountsFit(totals)
   if (totals.totalInclTaxCents <= 0) throw new ValidationError('Le total de la facture doit être positif.')

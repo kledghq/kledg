@@ -15,7 +15,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { computeInvoiceTotals, parseQuantity, rateToBasisPoints } from '@/lib/invoices/amounts'
-import { assertInvoiceAmountsFit } from '@/lib/invoices/amount-bounds'
+import { assertInvoiceAmountsFit, assertLineTotalsFit } from '@/lib/invoices/amount-bounds'
 import { AUTO_NUMBER_TYPED, INVOICE_NUMBERING_CHOICES } from '@/lib/invoices/manage-invoices.service'
 import { issueInvoice, qontoFirstActive } from '@/lib/invoices/create-in-qonto.service'
 import { loadNumberingSettings, peekNextNumber } from '@/lib/invoices/numbering/series'
@@ -155,6 +155,7 @@ const createDraftInvoiceTool = fullControlTool({
   async preview(args) {
     const tiers = await resolveTiers(args.companyId, args.tiers)
     const lines = linesOf(args)
+    assertLineTotalsFit(lines)
     const totals = computeInvoiceTotals(lines, args.issueDate)
     assertInvoiceAmountsFit(totals)
     const problems: string[] = []

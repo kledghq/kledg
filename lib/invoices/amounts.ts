@@ -23,6 +23,7 @@
  */
 
 import { invoiceVatTotals } from '@kledg/law'
+import { amountTooLargeMessage, fitsAmountColumn } from '@/lib/utils/money'
 import { frenchVatRatesOn, isFrenchVatRateOn, vatRatesOfTerritory, VAT_RATES_HELD_FROM } from './vat-rates'
 
 /** Today as a calendar day (UTC). */
@@ -151,10 +152,14 @@ export interface InvoiceTotals {
  * under the rounding rule of this module, then per rate the total HT and the
  * VAT computed once on it (invoiceVatTotals of @kledg/law, CGI ann. II art.
  * 242 nonies A, I, 11°). Throws for an issue date before the first wording
- * @kledg/law holds.
+ * @kledg/law holds. Throws a RangeError for a line total beyond its column.
  */
 export function computeInvoiceTotals(lines: readonly AmountLine[], issueDate: string = today()): InvoiceTotals {
   const lineTotalsCents = lines.map((line) => lineTotalCents(line.quantityThousandths, line.unitPriceCents))
+  // A line beyond its Decimal(15, 2) column is refused before the law, which
+  // takes safe whole cents only (the services check it first: assertLineTotalsFit).
+  const lineIndex = lineTotalsCents.findIndex((cents) => !fitsAmountColumn(cents))
+  if (lineIndex >= 0) throw new RangeError(`Ligne ${lineIndex + 1}\u00a0: ${amountTooLargeMessage()}.`)
   const law = invoiceVatTotals({ issueDate, lines: lines.map((line, index) => ({ baseCents: lineTotalsCents[index], rate: line.vatRateBp / 10000 })) })
   if (!law.applicable) throw new RangeError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${issueDate}.`)
   const breakdown = law.perRate
