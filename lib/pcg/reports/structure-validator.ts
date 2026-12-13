@@ -7,6 +7,7 @@
  * Reference: RECEUIL-PCG-2026-AVEC-COUVERTURE.md
  */
 
+import { balanceSheetTotals } from '@kledg/law'
 import type { CompleteBalanceSheet } from '@/lib/reports/types'
 import { formatCentsFr, toCents } from '@/lib/utils/money'
 // For now, define a minimal type
@@ -91,12 +92,27 @@ export function validateBalanceSheetStructure(
   const errors: string[] = []
   const warnings: string[] = []
 
-  // Vérifier l'équilibre du bilan (Art. 511-1)
-  // Compared in cents: a one cent gap is an imbalance (the float difference of
-  // 100.01 and 100 is above 0.01, of 0.3 and 0.1 + 0.2 is not zero).
+  // The balance sheet balances (balanceSheetTotals of @kledg/law, PCG art. 821-1),
+  // in cents: a one cent gap is an imbalance (the float difference of 100.01 and
+  // 100 is above 0.01, of 0.3 and 0.1 + 0.2 is not zero). The totals of each
+  // side are already summed, so each goes in as a single heading.
   const actifCents = toCents(balanceSheet.actif.total) ?? 0
   const passifCents = toCents(balanceSheet.passif.total) ?? 0
-  if (actifCents !== passifCents) {
+  const totals = balanceSheetTotals({
+    uncalledCapitalCents: 0,
+    formationCostsCents: 0,
+    fixedAssetsCents: actifCents,
+    currentAssetsCents: 0,
+    loanIssueCostsCents: 0,
+    loanRedemptionPremiumsCents: 0,
+    conversionDifferencesAssetCents: 0,
+    equityCents: passifCents,
+    otherEquityCents: 0,
+    provisionsCents: 0,
+    debtsCents: 0,
+    conversionDifferencesLiabilityCents: 0,
+  })
+  if (!totals.balanced) {
     errors.push(
       `Le bilan n'est pas équilibré : écart de ${formatCentsFr(Math.abs(actifCents - passifCents))} (Actif : ${formatCentsFr(actifCents)}, Passif : ${formatCentsFr(passifCents)})`
     )

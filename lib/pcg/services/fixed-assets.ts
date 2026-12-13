@@ -4,7 +4,9 @@
  * Implémente les règles PCG 2026 Art. 211-6, 213-1 à 213-9, 214-1 à 214-19
  */
 
+import { depreciableAmount, depreciationAllowanceAccounts } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
+import { toCents } from '@/lib/utils/money'
 import { logger } from '@/lib/logger'
 import { acquisitionArticle, validateAcquisitionCost, type AcquisitionType } from '../assets/initial-valuation'
 import { validateDepreciationPlan } from '../assets/depreciation'
@@ -95,7 +97,10 @@ export async function createFixedAssetWithPCGValidation(
 
   // Vérifier la cohérence entre montant amortissable et valeur d'acquisition
   const amortizableAmount = data.amortizableAmount || data.acquisitionValue
-  if (amortizableAmount > data.acquisitionValue) {
+  // At most the gross value: depreciableAmount of @kledg/law with no residual value (PCG art. 214-4)
+  const grossCents = toCents(data.acquisitionValue) ?? 0
+  const ceiling = depreciableAmount({ grossCents, residualCents: 0, residualSignificantAndMeasurable: false }).amountCents
+  if ((toCents(amortizableAmount) ?? 0) > ceiling) {
     warnings.push({
       code: 'PCG-214-4',
       message: `Le montant amortissable (${amortizableAmount}) est supérieur à la valeur d'acquisition (${data.acquisitionValue}). Vérifier la cohérence (Art. 214-4).`,
@@ -170,10 +175,14 @@ export async function createFixedAssetWithPCGValidation(
     select: { code: true, label: true },
   })
 
-  if (depreciationAccount && !depreciationAccount.code.startsWith('28')) {
+  // Depreciation of a fixed asset: credit 28, debit 681 (depreciationAllowanceAccounts of @kledg/law, PCG art. 1212-28, 1221-68)
+  const allowance = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
+  if (!allowance.credit) throw new Error('@kledg/law gives no depreciation account')
+  const depreciationRoot = allowance.credit.number
+  if (depreciationAccount && !depreciationAccount.code.startsWith(depreciationRoot)) {
     warnings.push({
       code: 'PCG-214-1',
-      message: `Le compte d'amortissement sélectionné (${depreciationAccount.code}) ne commence pas par 28. Vérifier qu'il s'agit bien d'un compte d'amortissement (Art. 214-1).`,
+      message: `Le compte d'amortissement sélectionné (${depreciationAccount.code}) ne commence pas par ${depreciationRoot}. Vérifier qu'il s'agit bien d'un compte d'amortissement (Art. 214-1).`,
       severity: 'warning',
       article: '214-1',
     })
@@ -184,10 +193,10 @@ export async function createFixedAssetWithPCGValidation(
     select: { code: true, label: true },
   })
 
-  if (expenseAccount && !expenseAccount.code.startsWith('681')) {
+  if (expenseAccount && !expenseAccount.code.startsWith(allowance.debit.number)) {
     warnings.push({
       code: 'PCG-214-1',
-      message: `Le compte de charge d'amortissement sélectionné (${expenseAccount.code}) ne commence pas par 681. Vérifier qu'il s'agit bien d'un compte de dotation aux amortissements (Art. 214-1).`,
+      message: `Le compte de charge d'amortissement sélectionné (${expenseAccount.code}) ne commence pas par ${allowance.debit.number}. Vérifier qu'il s'agit bien d'un compte de dotation aux amortissements (Art. 214-1).`,
       severity: 'warning',
       article: '214-1',
     })

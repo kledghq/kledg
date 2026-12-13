@@ -11,6 +11,9 @@
  * d'apport, and treats isolated assets contributed as exchanges (art. 213-3).
  */
 
+import { acquisitionCost } from '@kledg/law'
+import { fromCents, toCents } from '@/lib/utils/money'
+
 /** The four entry modes of PCG art. 213-1 (the `AssetEntryMode` of @kledg/law). */
 type EntryMode = 'purchase' | 'production' | 'gift' | 'exchange'
 
@@ -36,30 +39,23 @@ export interface AssetAcquisition {
 }
 
 /**
- * Calcule le coût d'acquisition d'une immobilisation corporelle (Art. 213-8)
+ * Calcule le coût d'acquisition d'une immobilisation corporelle (Art. 213-8,
+ * acquisitionCost of @kledg/law). Amounts in euros; the additional costs
+ * (droits de mutation, honoraires, commissions, frais d'actes) and the
+ * training costs are attached to the cost, the reference method.
  */
 export function calculateAcquisitionCost(acquisition: AssetAcquisition): number {
-  let cost = acquisition.purchasePrice
-  
-  // Ajouter les coûts directement attribuables
-  cost += acquisition.additionalCosts
-  
-  // Ajouter les coûts de démantèlement (si applicable)
-  if (acquisition.dismantlingCosts) {
-    cost += acquisition.dismantlingCosts
-  }
-  
-  // Ajouter les coûts d'emprunt (si capitalisés, Art. 213-9)
-  if (acquisition.borrowingCosts) {
-    cost += acquisition.borrowingCosts
-  }
-  
-  // Ajouter les frais de formation (optionnel, Art. 213-8)
-  if (acquisition.trainingCosts) {
-    cost += acquisition.trainingCosts
-  }
-  
-  return cost
+  const cents = (euros: number | undefined) => toCents(euros ?? 0) ?? 0
+  const cost = acquisitionCost({
+    purchasePriceCents: cents(acquisition.purchasePrice),
+    acquisitionFeesCents: cents(acquisition.additionalCosts),
+    acquisitionFeesCapitalised: true,
+    dismantlingCents: cents(acquisition.dismantlingCosts),
+    borrowingCostsCents: cents(acquisition.borrowingCosts),
+    trainingCents: cents(acquisition.trainingCosts),
+    trainingCapitalised: true,
+  })
+  return fromCents(cost.costCents)
 }
 
 /**

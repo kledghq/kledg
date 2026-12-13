@@ -15,7 +15,7 @@
  * (`depreciableAmount`).
  */
 
-import { depreciableAmount } from '@kledg/law'
+import { depreciableAmount, usefulLife } from '@kledg/law'
 
 export type DepreciationMethod = 'linear' | 'declining' | 'units-of-production'
 
@@ -93,11 +93,7 @@ export function hasLimitedUsefulLife(asset: {
   expectedLifespan?: number
   indefiniteUse?: boolean
 }): boolean {
-  // Si l'utilisation est indéfinie, la durée n'est pas limitée
-  if (asset.indefiniteUse) {
-    return false
-  }
-  
-  // Sinon, vérifier si une durée d'utilisation peut être déterminée
-  return asset.expectedLifespan !== undefined && asset.expectedLifespan > 0
+  // Depreciated when a criterion limits its life (usefulLife of @kledg/law, PCG art. 214-1); the lifespan is in years
+  const limited = !asset.indefiniteUse && asset.expectedLifespan !== undefined && asset.expectedLifespan > 0
+  return usefulLife({ criteriaMonths: limited ? [Math.max(1, Math.round((asset.expectedLifespan as number) * 12))] : [] }).depreciated
 }
