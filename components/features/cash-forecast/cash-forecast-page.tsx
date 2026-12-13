@@ -32,6 +32,7 @@ import { dateInWords, declarationTitle } from '@/lib/simple/vocabulary'
 import { CashForecastAlertCard, formatCents } from './cash-forecast-alert'
 import { CashForecastChart } from './cash-forecast-chart'
 import { CashForecastSettingsCard } from './cash-forecast-settings-card'
+import { bankBalances } from '@kledg/law'
 
 /** Flows listed before "Tout afficher". */
 const FLOWS_SHOWN = 50
@@ -99,7 +100,8 @@ function openingHint(view: CashForecastView, mode: ForecastMode): string {
     const accounts = `${opening.bankAccounts} compte${opening.bankAccounts > 1 ? 's' : ''}`
     return mode === 'simple' ? `D’après vos banques (${accounts})` : `Soldes déclarés par les banques, ${accounts} en euros`
   }
-  if (opening.source === 'ledger') return mode === 'simple' ? 'D’après vos comptes saisis dans Kledg' : 'Solde des comptes 512 et 517 en comptabilité'
+  // LAW-MISSING: 517 "Autres organismes financiers" as a cash account of the forecast, PCG list art. 1121-1 (bankBalances gives 512 only)
+  if (opening.source === 'ledger') return mode === 'simple' ? 'D’après vos comptes saisis dans Kledg' : `Solde des comptes ${bankBalances([]).account.number} et 517 en comptabilité`
   return mode === 'simple' ? 'Aucun compte bancaire connecté' : 'Aucun compte bancaire ni écriture de banque : départ à zéro'
 }
 
