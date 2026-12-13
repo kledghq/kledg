@@ -16,7 +16,7 @@ import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { resolveDashboardFiscalYear } from '@/lib/reports/dashboard'
 import { sumLedgerTotals } from '@/lib/reports/ledger/aggregate'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
-import { calendarDayOf, todayUtc, utcDaysInclusive } from '@/lib/utils/date'
+import { calendarDayOf, toIsoDateUtc, todayUtc, utcDaysInclusive } from '@/lib/utils/date'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { computeFinancialIndicators, vatFlowsOf, type FinancialIndicators, type VatFlows } from './indicators'
 
@@ -99,7 +99,7 @@ export function indicatorDays(fy: Pick<YearRow, 'startDate'>, asOf: Date): numbe
  */
 export async function computeFiscalYearIndicators(companyId: string, fy: YearRow, asOf: Date): Promise<FinancialIndicators> {
   const { accounts, vat } = await loadIndicatorInputs(companyId, fy)
-  return computeFinancialIndicators({ accounts, vat, days: indicatorDays(fy, asOf) })
+  return computeFinancialIndicators({ accounts, vat, days: indicatorDays(fy, asOf), fiscalYearStart: toIsoDateUtc(fy.startDate) })
 }
 
 async function resolveFiscalYear(companyId: string, fiscalYearId: string | undefined): Promise<FiscalYear> {

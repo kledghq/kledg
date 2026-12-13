@@ -32,7 +32,8 @@ function boxOfRule(rules: Rule[], id: string, column: 'main' | 'amortissement'):
 
 function place(kind: 'bs' | 'is', variant: (typeof VARIANTS)[number], code: string, debit: boolean): string {
   const rules = layouts[kind][variant]
-  const result = allocateAccounts(rules, [{ code, debitCents: debit ? 100 : 0, creditCents: debit ? 0 : 100 }], kind === 'bs' ? 'balance-sheet' : 'income-statement')
+  const totals = [{ code, debitCents: debit ? 100 : 0, creditCents: debit ? 0 : 100 }]
+  const result = kind === 'bs' ? allocateAccounts(rules, totals, 'balance-sheet', { variant, asOf: '2026-01-01' }) : allocateAccounts(rules, totals, 'income-statement')
   if (result.unmapped.length > 0) return 'UNMAPPED'
   if (result.ambiguous.length > 0) return 'AMBIGUOUS'
   const allocation = result.allocations[0]

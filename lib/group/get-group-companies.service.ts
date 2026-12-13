@@ -86,7 +86,7 @@ export async function getGroupCompanies(holdingId: string, query: GroupViewQuery
     const photos = new Map(persons.flatMap((s) => (s.person ? [[normalizeName(`${s.person.firstName} ${s.person.usualName || s.person.name}`), s.person.photo]] : [])))
     const officers = officersOf(approval?.details).map((o) => ({ ...o, photo: photos.get(normalizeName(o.name)) ?? null }))
     const accounts = year ? await loadStatementAccounts(ref.id, year) : null
-    return { company, officers, year, figures: year && accounts ? figuresOf(ref.id, year.id, accounts) : null }
+    return { company, officers, year, figures: year && accounts ? figuresOf(ref.id, year, accounts) : null }
   })
   const companies: GroupCompany[] = read.members.flatMap(({ ref, value }) =>
     value.company

@@ -14,7 +14,7 @@ const account = (code: string, debitCents: number, creditCents: number) => ({ co
 
 describe('key figures', () => {
   it('counts 512 and 517 as cash, not 467', () => {
-    const figures = figuresOf('c1', 'fy1', [
+    const figures = figuresOf('c1', { id: 'fy1', startDate: new Date('2026-01-01') }, [
       account('101000', 0, 130_000),
       account('512000', 100_000, 0),
       account('512100', 0, 5_000),

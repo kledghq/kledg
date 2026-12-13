@@ -13,20 +13,25 @@
  * 
  * Uses nested structure with children arrays instead of linePath
  *
- * Account mapping (PCG art. 821-2 and the notices of forms 2052 and 2053):
- * every account of classes 6 and 7 belongs to exactly one line. Account
- * codes are prefixes and the most specific prefix wins
- * (lib/reports/statements/allocation.ts). The notice lets 608, 609, 708 and
- * 709 subdivisions follow the line they relate to; by default 6087 / 6097
- * and 7097 go with goods (FS, FA), 6081 / 6082 / 6091 / 6092 with raw
- * materials (FU), 708, 7096 and 7098 with services (FG) and the other 608 /
- * 609 subdivisions with other external charges (FW). 644 (rémunération du
- * travail de l'exploitant) is a salary (FY), 646 (cotisations sociales
- * personnelles de l'exploitant) a social contribution (FZ). The coverage is
- * checked by lib/reports/statements/__tests__/default-mapping.test.ts.
+ * Account mapping: the accounts of each line come from @kledg/law
+ * (incomeStatementPlacement: PCG art. 821-2 with the table of the ANC
+ * commentary IR4, "à titre indicatif"), through `law: { postes }`. Where the
+ * table leaves a choice, the line lists the accounts in `accountCodes` with
+ * a "Kledg choice" comment: the subdivisions of 608, 609, 708 and 7098 that
+ * the table puts on several postes ("à rattacher aux postes auxquels elles
+ * se rapportent": 6087 / 6097 with goods (FS), 6081 / 6082 / 6091 / 6092
+ * with raw materials (FU), the other 608 / 609 subdivisions with other
+ * external charges (FW), 708 and 7098 with services (FG)), 648 and 649
+ * (FY), and the accounts it does not name: 644 (rémunération du travail de
+ * l'exploitant) a salary (FY), 646 (cotisations sociales personnelles de
+ * l'exploitant) a social contribution (FZ), 668, 768, 698 and the two-digit
+ * parents. Account codes are prefixes and the most specific prefix wins
+ * (lib/reports/statements/allocation.ts). The coverage is checked by
+ * lib/reports/statements/__tests__/default-mapping.test.ts.
  */
 
-// LAW-MISSING: the accounts of each line of the income statement (2052-SD, 2053-SD), PCG art. 821-2 and notice 2032-NOT-SD
+import { lawAccountCodes, type LawLine } from '../../statements/law-placement'
+
 /**
  * Section for first-level entries (like actif/passif for balance sheet)
  */
@@ -48,6 +53,8 @@ export interface DefaultIncomeStatementConfigEntry {
   order: number
   notes?: string | null
   children?: DefaultIncomeStatementConfigEntry[]
+  /** The postes of the PCG model the line shows (kept for the tests; the accounts are in accountCodes). */
+  law?: LawLine
 }
 
 /**
@@ -86,6 +93,13 @@ export function createConfig(
     order: number
     notes?: string | null
     children?: DefaultIncomeStatementConfigEntry[]
+    /**
+     * The postes of the PCG model the line shows: its accounts come from
+     * @kledg/law (incomeStatementPlacement, abridgedIncomeStatementPlacement);
+     * `accountCodes` adds the accounts the IR4 table leaves to the preparer
+     * (Kledg choices).
+     */
+    law?: LawLine
   }
 ): DefaultIncomeStatementConfigEntry {
   const {
@@ -100,19 +114,21 @@ export function createConfig(
     children = [],
   } = options
 
+  const law = options.law
   return {
     reportVariant,
     section: options.section,
     lineLabel,
-    lineType,
+    lineType: options.lineType ?? (law ? 'line' : lineType),
     formCode,
-    accountCodes,
+    accountCodes: law ? [...new Set([...lawAccountCodes('income-statement', reportVariant, law), ...accountCodes])] : accountCodes,
     excludedAccountCodes,
     filterType,
     balanceType,
     order,
     notes,
     children,
+    ...(law ? { law } : {}),
   }
 }
 
@@ -133,11 +149,11 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
     balanceType: 'auto',
     order: 1,
     children: [
-      // Ventes de marchandises
-      // Comptes: 707, 708 (subdivisions), 7097, 7098 (subdivisions)
       createConfig('complete', 'Ventes de marchandises', {
         formCode: 'FA',
-        accountCodes: ['707', '7097'],
+        // 708 and 7098, which the IR4 table names here and in the production vendue, go
+        // with the services (Kledg choice)
+        law: { postes: ['VentesDeMarchandises'], except: ['708', '7098'] },
         balanceType: 'credit',
         order: 1,
         notes: 'Comptes 708 et 7098 subdivisions à rattacher aux postes auxquels elles se rapportent',
@@ -150,25 +166,25 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
         balanceType: 'auto',
         order: 2,
         children: [
-          // Production vendue - Biens
-          // 701 to 703 and their rebates (notice 2032-NOT-SD 2026, FF: biens produits
-          // ou transformés). Études (705) are services (FI: "travaux, études et
-          // prestations"); travaux (704) depend on the activity (works-as-goods.ts).
           createConfig('complete', 'Production vendue - Biens', {
             formCode: 'FD',
-            accountCodes: ['701', '702', '703', '7091', '7092'],
+            // The 2052 splits the poste Production vendue of the model: biens produits ou
+            // transformés (701 to 703, notice 2032-NOT-SD 2026, FF) here; travaux (704)
+            // depend on the activity (works-as-goods.ts)
+            law: { postes: ['ProductionVendue'], within: ['701', '702', '703', '7091', '7092'] },
             balanceType: 'credit',
             order: 1,
             notes: 'Comptes 708 et 7098 subdivisions à rattacher aux postes auxquels elles se rapportent',
           }),
           
-          // Production vendue - Services
           createConfig('complete', 'Production vendue - Services', {
             formCode: 'FG',
-            // 704 travaux and 7094 with the services by default (notice: "travaux,
-        // études et prestations"); with the goods for a construction company
-        // (works-as-goods.ts: works supplying the materials)
-        accountCodes: ['704', '705', '706', '708', '7094', '7095', '7096', '7098', '70'],
+            // Services, études (705) and, by default, travaux (704, 7094: notice FI, "travaux,
+            // études et prestations"); with the goods for a construction company
+            // (works-as-goods.ts). With 708 and 7098 (Kledg choice, see FA)
+            law: { postes: ['ProductionVendue'], except: ['701', '702', '703', '7091', '7092'] },
+            // Kledg choice: 70 and 709 (not named by the IR4 table)
+            accountCodes: ['70'],
             balanceType: 'credit',
             order: 2,
             notes: 'Comptes 708 et 7098 subdivisions à rattacher aux postes auxquels elles se rapportent',
@@ -176,54 +192,49 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
         ],
       }),
       
-      // Production stockée
-      // Compte 71 - peut être créditeur ou débiteur (variation globale)
       createConfig('complete', 'Production stockée', {
         formCode: 'FM',
-        accountCodes: ['71'],
+        // Compte 71: credit or debit (variation globale)
+        law: { postes: ['ProductionStockee'] },
         balanceType: 'credit',
         order: 3,
         notes: 'Solde du compte 71 représente la variation globale de la valeur de la production stockée. Peut être créditeur ou débiteur.',
       }),
       
-      // Production immobilisée
       createConfig('complete', 'Production immobilisée', {
         formCode: 'FN',
-        accountCodes: ['72'],
+        law: { postes: ['ProductionImmobilisee'] },
         balanceType: 'credit',
         order: 4,
       }),
       
-      // Subventions d'exploitation
       createConfig('complete', 'Subventions d\'exploitation', {
         formCode: 'FO',
-        accountCodes: ['74'],
+        law: { postes: ['SubventionsDExploitation'] },
         balanceType: 'credit',
         order: 5,
       }),
       
-      // Reprises sur amortissements et provisions
       createConfig('complete', 'Reprises sur amortissements et provisions', {
         formCode: 'FP',
-        accountCodes: ['781', '78', '79'],
+        law: { postes: ['ReprisesSurAmortissementsDepreciationsEtProvisions'] },
+        // Kledg choice: 78 (parent the IR4 table does not name) and 79 (transferts de
+        // charges, left the chart with règlement ANC n° 2022-06: charts of older years)
+        accountCodes: ['78', '79'],
         balanceType: 'credit',
         order: 6,
       }),
       
-      // Produits des cessions d'immobilisations incorporelles et corporelles
       createConfig('complete', 'Produits des cessions d\'immobilisations incorporelles et corporelles', {
         formCode: 'F1',
-        accountCodes: ['757'],
+        law: { postes: ['ProduitsDesCessionsDImmobilisations'] },
         balanceType: 'credit',
         order: 7,
       }),
       
-      // Autres produits
-      // Compte 75 sauf 755 et 757
       createConfig('complete', 'Autres produits', {
         formCode: 'FQ',
-        accountCodes: ['75'],
-        excludedAccountCodes: ['755', '757'],
+        law: { postes: ['AutresProduits'] },
         balanceType: 'credit',
         order: 8,
       }),
@@ -239,11 +250,10 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
     order: 2,
   }),
   
-  // Bénéfice attribué ou perte transférée
   createConfig('complete', 'Bénéfice attribué ou perte transférée', {
     section: 'produits',
     formCode: 'GH',
-    accountCodes: ['755'],
+    law: { postes: ['BeneficeAttribueOuPerteTransferee'] },
     balanceType: 'credit',
     order: 3,
   }),
@@ -256,58 +266,55 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
     balanceType: 'auto',
     order: 5,
     children: [
-      // Produits financiers de participations
       createConfig('complete', 'Produits financiers de participations', {
         formCode: 'GJ',
-        accountCodes: ['761'],
+        law: { postes: ['ProduitsFinanciersDeParticipation'] },
         balanceType: 'credit',
         order: 1,
       }),
       
-      // Produits des autres valeurs mobilières et créances de l'actif immobilisé
       createConfig('complete', 'Produits des autres valeurs mobilières et créances de l\'actif immobilisé', {
         formCode: 'GK',
-        accountCodes: ['762', '764'],
+        law: { postes: ['ProduitsDAutresValeursMobilieresEtCreances'] },
         balanceType: 'credit',
         order: 2,
       }),
       
-      // Autres intérêts et produits assimilés
       createConfig('complete', 'Autres intérêts et produits assimilés', {
         formCode: 'GL',
-        accountCodes: ['763', '765', '768', '76'],
+        law: { postes: ['AutresInteretsEtProduitsAssimiles'] },
+        // Kledg choice: 76 and 768 (not named by the IR4 table)
+        accountCodes: ['76'],
         balanceType: 'credit',
         order: 3,
       }),
       
-      // Reprises sur dépréciations et provisions
       createConfig('complete', 'Reprises sur dépréciations et provisions', {
         formCode: 'GM',
-        accountCodes: ['786'],
+        law: { postes: ['ReprisesSurDepreciationsEtProvisions'] },
         balanceType: 'credit',
         order: 4,
       }),
       
-      // Différences positives de change
       createConfig('complete', 'Différences positives de change', {
         formCode: 'GN',
-        accountCodes: ['766'],
+        law: { postes: ['DifferencesPositivesDeChange'] },
         balanceType: 'credit',
         order: 5,
       }),
       
-      // Produits des cessions d'immobilisations financières
       createConfig('complete', 'Produits des cessions d\'immobilisations financières', {
         formCode: 'G2',
-        accountCodes: ['7671', '7672'],
+        law: { postes: ['ProduitsDesCessionsDImmobilisationsFinancieres'] },
         balanceType: 'credit',
         order: 6,
       }),
       
-      // Produits nets sur cessions de valeurs mobilières de placement et d'instruments de trésorerie
       createConfig('complete', 'Produits nets sur cessions de valeurs mobilières de placement et d\'instruments de trésorerie', {
         formCode: 'GO',
-        accountCodes: ['7673', '7674', '767'],
+        law: { postes: ['ProduitsNetsSurCessionsDeValeursMobilieres'] },
+        // Kledg choice: 767 (parent the IR4 table does not name)
+        accountCodes: ['767'],
         balanceType: 'credit',
         order: 7,
       }),
@@ -340,10 +347,9 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
     balanceType: 'auto',
     order: 9,
     children: [
-      // Produits exceptionnels (77, 787)
       createConfig('complete', 'Produits exceptionnels', {
         formCode: 'HD',
-        accountCodes: ['77', '787'],
+        law: { postes: ['ProduitsExceptionnels'] },
         balanceType: 'credit',
         order: 1,
       }),
@@ -379,89 +385,86 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
     // First of the charges, as on form 2052 (it used to come after the total).
     order: 2,
     children: [
-      // Achats de marchandises (y compris droits de douane)
-      // Comptes: 607, 608 (subdivisions), 609 (subdivisions)
       createConfig('complete', 'Achats de marchandises (y compris droits de douane)', {
         formCode: 'FS',
-        accountCodes: ['607', '6087', '6097'],
+        // 608 and 609, which the IR4 table names on the three purchase lines ("à
+        // rattacher aux postes auxquels elles se rapportent"): 6087 and 6097 here, 6081,
+        // 6082, 6091, 6092 with the matières, the others with the autres achats (Kledg choice)
+        law: { postes: ['AchatsDeMarchandises'], except: ['608', '609'] },
+        accountCodes: ['6087', '6097'],
         balanceType: 'debit',
         order: 1,
         notes: 'Comptes 608 et 609 subdivisions à rattacher aux postes auxquels elles se rapportent',
       }),
       
-      // Variation de stocks (marchandises)
-      // Compte 6037 - peut être créditeur ou débiteur
       createConfig('complete', 'Variation de stocks (marchandises)', {
         formCode: 'FT',
-        accountCodes: ['6037'],
+        // Compte 6037: credit or debit
+        law: { postes: ['VariationDeStocksDeMarchandises'] },
         balanceType: 'debit',
         order: 2,
         notes: 'Le solde du compte 6037 peut être créditeur ou débiteur',
       }),
       
-      // Achats de matières premières et autres approvisionnements (y compris droits de douane)
-      // Comptes: 601, 602, 608 (subdivisions), 609 (subdivisions)
       createConfig('complete', 'Achats de matières premières et autres approvisionnements (y compris droits de douane)', {
         formCode: 'FU',
-        accountCodes: ['601', '602', '6081', '6082', '6091', '6092'],
+        law: { postes: ['AchatsDeMatieresPremieres'], except: ['608', '609'] },
+        // Kledg choice (see the achats de marchandises)
+        accountCodes: ['6081', '6082', '6091', '6092'],
         balanceType: 'debit',
         order: 3,
         notes: 'Comptes 608 et 609 subdivisions à rattacher aux postes auxquels elles se rapportent',
       }),
       
-      // Variation de stocks (matières premières et approvisionnements)
-      // Comptes 6031, 6032 - peuvent être créditeurs ou débiteurs
       createConfig('complete', 'Variation de stocks (matières premières et approvisionnements)', {
         formCode: 'FV',
-        accountCodes: ['6031', '6032', '603'],
+        // Comptes 6031, 6032: credit or debit
+        law: { postes: ['VariationDeStocksDeMatieres'] },
+        // Kledg choice: 603 (parent the IR4 table does not name)
+        accountCodes: ['603'],
         balanceType: 'debit',
         order: 4,
         notes: 'Les soldes des comptes 6031 et 6032 peuvent être créditeurs ou débiteurs',
       }),
       
-      // Autres achats et charges externes
-      // Comptes: 604, 605, 606, 608 (subdivisions), 609 (subdivisions), 61 sauf 619, 619, 62 sauf 629, 629
-      // Y compris: 6122 (Redevances de crédit-bail mobilier), 6125 (Redevances de crédit-bail immobilier)
       createConfig('complete', 'Autres achats et charges externes', {
         formCode: 'FW',
-        accountCodes: ['604', '605', '606', '608', '609', '60', '61', '62'],
-        excludedAccountCodes: [],
+        // With 608 and 609 but their subdivisions of the purchase lines (Kledg choice)
+        law: { postes: ['AutresAchatsEtChargesExternes'] },
+        // Kledg choice: 60 (parent the IR4 table does not name)
+        accountCodes: ['60'],
         balanceType: 'debit',
         order: 5,
         notes: 'Y compris redevances de crédit-bail mobilier (6122) et immobilier (6125). Comptes 608, 609, 619, 629 subdivisions à rattacher aux postes auxquels elles se rapportent',
       }),
       
-      // Impôts, taxes et versements assimilés
       createConfig('complete', 'Impôts, taxes et versements assimilés', {
         formCode: 'FX',
-        accountCodes: ['63'],
+        law: { postes: ['ImpotsTaxesEtVersementsAssimiles'] },
         balanceType: 'debit',
         order: 6,
       }),
       
-      // Salaires et traitements
-      // Comptes: 641 + subdivisions de 648/649 rattachées aux salaires.
-      // 648/649 sont laissés sur cette ligne par défaut: la PCG prévoit que
-      // leurs subdivisions soient rattachées soit ici soit en Cotisations
-      // sociales selon leur nature. Pour éviter un double comptage (le compte
-      // 648 sans subdivision matcherait les deux lignes simultanément via
-      // filterType=starts_with), la ligne Cotisations sociales n'inclut PAS
-      // 648/649 par défaut. Les utilisateurs peuvent créer des sous-comptes
-      // (6481, 6488, …) et les rattacher explicitement via exclusions/inclusions.
       createConfig('complete', 'Salaires et traitements', {
         formCode: 'FY',
-        accountCodes: ['641', '644', '648', '649', '64'],
+        // 648 and 649, which the IR4 table names here and in the cotisations sociales,
+        // stay here (Kledg choice): the user can attach subdivisions (6481, 6488...) to
+        // the other line in the layout editor
+        law: { postes: ['Salaires'] },
+        // Kledg choice: 64 and 644 (rémunération du travail de l'exploitant), not named by
+        // the IR4 table
+        accountCodes: ['64', '644'],
         balanceType: 'debit',
         order: 7,
         notes: '648 et 649: rattacher les subdivisions aux postes appropriés',
       }),
 
-      // Cotisations sociales
-      // Comptes: 645, 647. 648/649 volontairement exclus du défaut pour éviter
-      // le double comptage avec "Salaires et traitements" (voir note ci-dessus).
       createConfig('complete', 'Cotisations sociales', {
         formCode: 'FZ',
-        accountCodes: ['645', '646', '647'],
+        law: { postes: ['CotisationsSociales'], except: ['648', '649'] },
+        // Kledg choice: 646 (cotisations sociales personnelles de l'exploitant), not named
+        // by the IR4 table
+        accountCodes: ['646'],
         balanceType: 'debit',
         order: 8,
         notes: '646 : cotisations sociales personnelles de l\'exploitant',
@@ -474,65 +477,58 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
         balanceType: 'auto',
         order: 9,
         children: [
-          // Sur immobilisations : dotations aux amortissements
           createConfig('complete', 'Sur immobilisations : dotations aux amortissements', {
             formCode: 'GA',
-            accountCodes: ['6811', '681', '68'],
+            law: { postes: ['DotationsAuxAmortissementsSurImmobilisations'] },
+            // Kledg choice: 68 and 681 (parents the IR4 table does not name)
+            accountCodes: ['68', '681'],
             balanceType: 'debit',
             order: 1,
           }),
           
-          // Sur immobilisations : dotations aux dépréciations
           createConfig('complete', 'Sur immobilisations : dotations aux dépréciations', {
             formCode: 'GB',
-            accountCodes: ['6816'],
+            law: { postes: ['DotationsAuxDepreciationsSurImmobilisations'] },
             balanceType: 'debit',
             order: 2,
           }),
           
-          // Sur actif circulant : dotations aux dépréciations
           createConfig('complete', 'Sur actif circulant : dotations aux dépréciations', {
             formCode: 'GC',
-            accountCodes: ['6817'],
+            law: { postes: ['DotationsAuxDepreciationsSurActifCirculant'] },
             balanceType: 'debit',
             order: 3,
           }),
           
-          // Pour risques et charges : dotations aux provisions
           createConfig('complete', 'Pour risques et charges : dotations aux provisions', {
             formCode: 'GD',
-            accountCodes: ['6815'],
+            law: { postes: ['DotationsAuxProvisions'] },
             balanceType: 'debit',
             order: 4,
           }),
         ],
       }),
       
-      // Valeurs comptables des immobilisations incorporelles et corporelles cédées
       createConfig('complete', 'Valeurs comptables des immobilisations incorporelles et corporelles cédées', {
         formCode: 'G1',
-        accountCodes: ['657'],
+        law: { postes: ['ValeursComptablesDesImmobilisationsCedees'] },
         balanceType: 'debit',
         order: 10,
       }),
       
-      // Autres charges
-      // Compte 65 sauf 655 et 657
       createConfig('complete', 'Autres charges', {
         formCode: 'GE',
-        accountCodes: ['65'],
-        excludedAccountCodes: ['655', '657'],
+        law: { postes: ['AutresCharges'] },
         balanceType: 'debit',
         order: 11,
       }),
     ],
   }),
   
-  // Perte supportée ou bénéfice transféré
   createConfig('complete', 'Perte supportée ou bénéfice transféré', {
     section: 'charges',
     formCode: 'GI',
-    accountCodes: ['655'],
+    law: { postes: ['PerteSupporteeOuBeneficeTransfere'] },
     balanceType: 'debit',
     order: 4,
   }),
@@ -547,31 +543,35 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
     children: [
       createConfig('complete', 'Dotations financières aux amortissements et provisions', {
         formCode: 'GQ',
-        accountCodes: ['686'],
+        law: { postes: ['DotationsFinancieres'] },
         balanceType: 'debit',
         order: 1,
       }),
       createConfig('complete', 'Intérêts et charges assimilées', {
         formCode: 'GR',
-        accountCodes: ['661', '664', '665', '668', '66'],
+        law: { postes: ['InteretsEtChargesAssimilees'] },
+        // Kledg choice: 66 and 668 (not named by the IR4 table)
+        accountCodes: ['66', '668'],
         balanceType: 'debit',
         order: 2,
       }),
       createConfig('complete', 'Différences négatives de change', {
         formCode: 'GS',
-        accountCodes: ['666'],
+        law: { postes: ['DifferencesNegativesDeChange'] },
         balanceType: 'debit',
         order: 3,
       }),
       createConfig('complete', 'Valeurs comptables des immobilisations financières cédées', {
         formCode: 'G3',
-        accountCodes: ['6671', '6672'],
+        law: { postes: ['ValeursComptablesDesImmobilisationsFinancieresCedees'] },
         balanceType: 'debit',
         order: 4,
       }),
       createConfig('complete', 'Charges nettes sur cessions de valeurs mobilières de placement et d\'instruments de trésorerie', {
         formCode: 'GT',
-        accountCodes: ['6673', '6674', '667'],
+        law: { postes: ['ChargesNettesSurCessionsDeValeursMobilieres'] },
+        // Kledg choice: 667 (parent the IR4 table does not name)
+        accountCodes: ['667'],
         balanceType: 'debit',
         order: 5,
       }),
@@ -588,27 +588,27 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
     children: [
       createConfig('complete', 'Charges exceptionnelles', {
         formCode: 'HH',
-        accountCodes: ['67', '687'],
+        law: { postes: ['ChargesExceptionnelles'] },
         balanceType: 'debit',
         order: 1,
       }),
     ],
   }),
   
-  // Participation des salariés aux résultats
   createConfig('complete', 'Participation des salariés aux résultats de l\'entreprise', {
     section: 'charges',
     formCode: 'HJ',
-    accountCodes: ['691'],
+    law: { postes: ['ParticipationDesSalaries'] },
     balanceType: 'debit',
     order: 12,
   }),
   
-  // Impôts sur les bénéfices
   createConfig('complete', 'Impôts sur les bénéfices', {
     section: 'charges',
     formCode: 'HK',
-    accountCodes: ['695', '696', '698', '699', '69'],
+    law: { postes: ['ImpotsSurLesBenefices'] },
+    // Kledg choice: 69 and 698 (intégration fiscale), not named by the IR4 table
+    accountCodes: ['69', '698'],
     balanceType: 'debit',
     order: 13,
     notes: 'Les comptes 6989 et 699 indiqués entre parenthèses ont des soldes créditeurs',

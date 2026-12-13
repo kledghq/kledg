@@ -33,9 +33,9 @@ import SigPage from '../page'
 import { computeFinancialIndicators } from '@/lib/reports/financial-indicators/indicators'
 import { WORKED_EXAMPLE_ACCOUNTS, WORKED_EXAMPLE_VAT } from '@/lib/reports/financial-indicators/__tests__/worked-example'
 
-const current = computeFinancialIndicators({ accounts: WORKED_EXAMPLE_ACCOUNTS, vat: WORKED_EXAMPLE_VAT, days: 365 })
+const current = computeFinancialIndicators({ accounts: WORKED_EXAMPLE_ACCOUNTS, vat: WORKED_EXAMPLE_VAT, days: 365, fiscalYearStart: '2026-01-01' })
 // The previous year: the same ledger without the services sold (706 000: 100 000 €).
-const previous = computeFinancialIndicators({ accounts: WORKED_EXAMPLE_ACCOUNTS.filter((a) => a.code !== '706000'), vat: WORKED_EXAMPLE_VAT, days: 365 })
+const previous = computeFinancialIndicators({ accounts: WORKED_EXAMPLE_ACCOUNTS.filter((a) => a.code !== '706000'), vat: WORKED_EXAMPLE_VAT, days: 365, fiscalYearStart: '2026-01-01' })
 const fiscalYear = (id: string, year: number) => ({ id, year, startDate: `${year}-01-01`, endDate: `${year}-12-31`, isClosed: false, asOf: `${year}-12-31` })
 const REPORT = { fiscalYear: fiscalYear('fy-2026', 2026), current, previous: { fiscalYear: fiscalYear('fy-2025', 2025), indicators: previous } }
 

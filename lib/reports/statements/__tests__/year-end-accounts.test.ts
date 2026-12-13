@@ -23,7 +23,7 @@ const totals = (code: string, debitCents: number, creditCents: number) => [{ acc
 
 function balanceSheetPlace(variant: 'complete' | 'simplified', code: string, side: 'debit' | 'credit') {
   const rules = defaultBalanceSheetRules(variant)
-  const result = allocateAccounts(rules, totals(code, side === 'debit' ? 100 : 0, side === 'credit' ? 100 : 0), 'balance-sheet')
+  const result = allocateAccounts(rules, totals(code, side === 'debit' ? 100 : 0, side === 'credit' ? 100 : 0), 'balance-sheet', { variant, asOf: '2026-01-01' })
   expect(result.allocations, code).toHaveLength(1)
   const allocation = result.allocations[0]
   const rule = rules.find((r) => r.id === allocation.lineId)!

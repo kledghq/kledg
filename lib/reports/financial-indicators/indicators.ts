@@ -91,10 +91,12 @@ export function computeFinancialIndicators(input: {
   vat: VatFlows
   /** Days covered by the flows (the fiscal year, or its elapsed part). */
   days: number
+  /** First day of the fiscal year (YYYY-MM-DD). */
+  fiscalYearStart: string
 }): FinancialIndicators {
   const sig = computeSig(input.accounts)
   const caf = computeCaf(input.accounts, sig)
-  const bilan = computeBalanceIndicators(input.accounts)
+  const bilan = computeBalanceIndicators(input.accounts, input.fiscalYearStart)
 
   const chiffreAffairesTtcCents = sig.chiffreAffairesCents + input.vat.collecteeCents
   // Achats consommés from third parties, without the stock variations (603): what suppliers invoiced.

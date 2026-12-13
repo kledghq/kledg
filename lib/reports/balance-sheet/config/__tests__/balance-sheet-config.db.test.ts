@@ -390,9 +390,9 @@ describe.skipIf(!available)('balance sheet layout services', () => {
       expect(rows).toHaveLength(countEntries(SIMPLIFIED_BALANCE_SHEET_CONFIG_2026))
       const byCode = (formCode: string) => rows.find((r) => r.formCode === formCode)
       // 2033-A: 084 Disponibilités (actif, net only), 028 Immobilisations corporelles (brut, amortissements, net), 120 Capital (passif).
-      expect(byCode('084')).toMatchObject({ section: 'actif', lineType: 'line', displayType: 'net', accountCodes: ['51', '53', '54'] })
-      expect(byCode('028')).toMatchObject({ section: 'actif', displayType: 'brut_amort_net', amortissementAccountCodes: ['281', '282', '291', '292', '293', '28', '29'] })
-      expect(byCode('120')).toMatchObject({ section: 'passif', balanceType: 'credit', accountCodes: ['101', '104', '108', '10'] })
+      expect(byCode('084')).toMatchObject({ section: 'actif', lineType: 'line', displayType: 'net', accountCodes: expect.arrayContaining(['51', '53', '54']) })
+      expect(byCode('028')).toMatchObject({ section: 'actif', displayType: 'brut_amort_net', amortissementAccountCodes: expect.arrayContaining(['281', '282', '291', '292', '293', '28', '29']) })
+      expect(byCode('120')).toMatchObject({ section: 'passif', balanceType: 'credit', accountCodes: expect.arrayContaining(['101', '104', '108', '10']) })
       expect(byCode('142')).toMatchObject({ section: 'passif', parentId: null })
       expect(rows.every((r) => r.version === 1 && r.isActive && r.templateId === null)).toBe(true)
     })
@@ -403,7 +403,7 @@ describe.skipIf(!available)('balance sheet layout services', () => {
       expect(rows).toHaveLength(countEntries(COMPLETE_BALANCE_SHEET_CONFIG_2026))
       // 2050: CF/CG Disponibilités; 2051: DA Capital, DI Résultat de l'exercice.
       expect(rows.find((r) => r.formCode === 'CF')).toMatchObject({ section: 'actif', amortissementFormCode: 'CG' })
-      expect(rows.find((r) => r.formCode === 'DA')).toMatchObject({ section: 'passif', accountCodes: ['101', '108', '10'] })
+      expect(rows.find((r) => r.formCode === 'DA')).toMatchObject({ section: 'passif', accountCodes: expect.arrayContaining(['101', '108', '10']) })
       expect(rows.find((r) => r.formCode === 'DI')).toMatchObject({ section: 'passif', accountCodes: ['12'] })
     })
 
