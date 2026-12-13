@@ -39,6 +39,7 @@ const MINUTES_FIELDS = [
   'votes',
   'allocation',
   'priorDividends',
+  'shareCategories',
   'nonDeductibleExpensesCents',
   'regulatedAgreements',
   'hasAuditor',

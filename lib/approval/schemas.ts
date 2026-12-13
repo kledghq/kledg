@@ -27,6 +27,22 @@ const text = (max: number) =>
 const cents = z.number().int('Montant en centimes entier').min(0, 'Montant positif attendu').max(1e15)
 const votes = z.number().int('Nombre de voix entier').min(0, 'Nombre de voix positif').max(1e12)
 
+/** Most categories of shares or parts the recall of CGI art. 243 bis is split by. */
+export const MAX_SHARE_CATEGORIES = 8
+
+/**
+ * Dividend of a year from its split by category: the sum of the categories,
+ * and the eligible part when every category that received a dividend gives
+ * its own (null otherwise: still to answer).
+ */
+export function categoryTotals(byCategory: ReadonlyArray<{ amountCents: number; eligibleCents: number | null }>): { amountCents: number; eligibleCents: number | null } {
+  const paid = byCategory.filter((c) => c.amountCents > 0)
+  return {
+    amountCents: byCategory.reduce((sum, c) => sum + c.amountCents, 0),
+    eligibleCents: paid.some((c) => c.eligibleCents === null) ? null : paid.reduce((sum, c) => sum + (c.eligibleCents ?? 0), 0),
+  }
+}
+
 export const RESOLUTION_IDS = ['approval', 'agreements', 'allocation', 'continuation', 'powers'] as const
 export type ResolutionId = (typeof RESOLUTION_IDS)[number]
 
@@ -145,14 +161,43 @@ export const ApprovalDetailsSchema = z.object({
     })
     .prefault({}),
   /**
+   * Categories of shares or parts of the company (actions ordinaires,
+   * actions de préférence...) when it has several: the recall of CGI art.
+   * 243 bis is then split by category. Empty: one category.
+   */
+  shareCategories: z
+    .array(z.string().trim().min(1, 'Nom de la catégorie attendu').max(80, '80 caractères au maximum'))
+    .max(MAX_SHARE_CATEGORIES, `${MAX_SHARE_CATEGORIES} catégories au maximum`)
+    .refine((names) => new Set(names.map((n) => n.toLowerCase())).size === names.length, 'Une catégorie figure deux fois.')
+    .default([]),
+  /**
    * Dividends of the three previous fiscal years (CGI art. 243 bis); null
    * until answered. `eligibleCents`: the part eligible to the 40 % allowance
    * of CGI art. 158, 3, 2°, the rest being not eligible; null until answered.
+   * `byCategory`: the same amounts per category of shares or parts
+   * ("ventilés par catégorie d'actions ou de parts"), given when the company
+   * has several; the amounts of the year are then their sums.
    */
   priorDividends: z
     .array(
       z
-        .object({ year: z.number().int().min(1900).max(2200), amountCents: cents, eligibleCents: cents.nullable().default(null) })
+        .object({
+          year: z.number().int().min(1900).max(2200),
+          amountCents: cents,
+          eligibleCents: cents.nullable().default(null),
+          byCategory: z
+            .array(
+              z
+                .object({ category: z.string().trim().min(1).max(80), amountCents: cents, eligibleCents: cents.nullable().default(null) })
+                .refine((c) => c.eligibleCents === null || c.eligibleCents <= c.amountCents, {
+                  message: 'La part éligible à l’abattement ne peut pas dépasser le dividende de la catégorie.',
+                  path: ['eligibleCents'],
+                }),
+            )
+            .max(MAX_SHARE_CATEGORIES)
+            .default([]),
+        })
+        .transform((d) => (d.byCategory.length > 0 ? { ...d, ...categoryTotals(d.byCategory) } : d))
         .refine((d) => d.eligibleCents === null || d.eligibleCents <= d.amountCents, {
           message: 'La part éligible à l’abattement ne peut pas dépasser le dividende de l’exercice.',
           path: ['eligibleCents'],

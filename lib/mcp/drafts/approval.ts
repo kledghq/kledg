@@ -99,12 +99,28 @@ const input = {
         year: z.number().int().min(1900).max(2200),
         amount: eurosInput.min(0),
         eligible: eurosInput.min(0).nullable().optional().describe('Part of the dividend eligible to the 40 % allowance of CGI art. 158, 3, 2° (the rest is not eligible); at most the amount.'),
+        byCategory: z
+          .array(
+            z.object({
+              category: z.string().min(1).max(80).describe('One of shareCategories.'),
+              amount: eurosInput.min(0),
+              eligible: eurosInput.min(0).nullable().optional(),
+            }),
+          )
+          .max(8)
+          .optional()
+          .describe('The same amounts per category of shares or parts, for a company with several (shareCategories): the amount and the eligible part of the year are then their sums.'),
       }),
     )
     .max(3)
     .nullable()
     .optional()
-    .describe('Dividends of the three previous fiscal years and, for each, the part eligible to the 40 % allowance (CGI art. 243 bis), in euros.'),
+    .describe('Dividends of the three previous fiscal years and, for each, the part eligible to the 40 % allowance (CGI art. 243 bis), in euros. Recalled by every company whose associés decide on the result; the eligible part is asked of the companies subject to corporate tax.'),
+  shareCategories: z
+    .array(z.string().min(1).max(80))
+    .max(8)
+    .optional()
+    .describe('Categories of shares or parts of the company when it has several (actions ordinaires, actions de préférence...): the recall of the prior dividends is then split by category (CGI art. 243 bis). Empty list: one category.'),
   nonDeductibleExpenses: eurosInput.min(0).nullable().optional().describe('Expenses not deductible (CGI art. 39, 4), in euros.'),
   confidentiality: z.enum(CONFIDENTIALITY_OPTIONS).optional(),
   filedOnline: z.boolean().nullable().optional(),
@@ -117,7 +133,7 @@ type Input = z.infer<z.ZodObject<typeof input>>
 
 // The approval and filing days are the user's to record in Kledg (#134): they settle the approval and filing
 // deadlines, a fact an assistant at draft level does not assert.
-const SCALARS = ['decisionMode', 'rcsCity', 'secretary', 'statutesAllowWrittenConsultation', 'statutesExcludeSecondConsultation', 'saStatutoryQuorumPercent', 'safeguardProceedings', 'sarlBefore2005', 'hasAuditor', 'auditorName', 'regulatedAgreements', 'groupMember', 'confidentiality', 'filedOnline', 'signatureCity'] as const
+const SCALARS = ['shareCategories', 'decisionMode', 'rcsCity', 'secretary', 'statutesAllowWrittenConsultation', 'statutesExcludeSecondConsultation', 'saStatutoryQuorumPercent', 'safeguardProceedings', 'sarlBefore2005', 'hasAuditor', 'auditorName', 'regulatedAgreements', 'groupMember', 'confidentiality', 'filedOnline', 'signatureCity'] as const
 
 /** What is saved, with the fields given replacing theirs (objects merged one level down). */
 function merged(current: ApprovalDetails, args: Input): { details: Record<string, unknown>; fields: string[] } {
@@ -173,6 +189,11 @@ function merged(current: ApprovalDetails, args: Input): { details: Record<string
         year: d.year,
         amountCents: centsFromEuros(d.amount, `Dividendes ${d.year}`),
         eligibleCents: d.eligible == null ? null : centsFromEuros(d.eligible, `Dividendes ${d.year} éligibles à l'abattement`),
+        byCategory: (d.byCategory ?? []).map((c) => ({
+          category: c.category,
+          amountCents: centsFromEuros(c.amount, `Dividendes ${d.year}, ${c.category}`),
+          eligibleCents: c.eligible == null ? null : centsFromEuros(c.eligible, `Dividendes ${d.year} éligibles à l'abattement, ${c.category}`),
+        })),
       })) ?? null
     fields.push('priorDividends')
   }
@@ -187,7 +208,7 @@ const updateApprovalTool = draftTool({
   name: 'update_year_end_formalities',
   title: 'Renseigner l’approbation des comptes',
   summary:
-    'Fills the data of the approval of the accounts of a fiscal year in Kledg: decision mode, meeting date, place and convocation, chair, secretary and scrutateurs (SA), auditor, regulated agreements, size category and headcount, group membership, votes per resolution, allocation proposed (dividends, other reserves), dividends of the three previous years, non-deductible expenses, confidentiality at filing. Only the fields given change; the others keep what was saved. Kledg checks the dates against the closing (decision after it, convocation before the meeting). Answers the fields changed and what each document still misses (as get_year_end_formalities).',
+    'Fills the data of the approval of the accounts of a fiscal year in Kledg: decision mode, meeting date, place and convocation, chair, secretary and scrutateurs (SA), auditor, regulated agreements, size category and headcount, group membership, votes per resolution, allocation proposed (dividends, other reserves), dividends of the three previous years (by category of shares when the company has several), non-deductible expenses, quorum of the statuts for extraordinary decisions, stakes in other companies that changed during the year, confidentiality at filing. Only the fields given change; the others keep what was saved. Kledg checks the dates against the closing (decision after it, convocation before the meeting). Answers the fields changed and what each document still misses (as get_year_end_formalities).',
   never: 'records the approval or filing day (the user does, on the Approbation des comptes page), generates or signs a document, files the accounts, approves anything for the shareholders, changes approved minutes or books the allocation of the result (allocate_result does, in full control).',
   amounts: 'euros',
   units: 'Dates as yyyy-mm-dd, votes as numbers of votes.',

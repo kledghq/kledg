@@ -132,8 +132,25 @@ export interface ApprovalPack {
   presentVotes: number
   plan: AllocationPlan
   resultCents: number
-  /** Dividends of the three previous years are recalled (CGI art. 243 bis): companies subject to IS. */
+  /**
+   * Dividends of the three previous years are recalled in the report and the
+   * allocation resolution (CGI art. 243 bis, LEGIARTI000006304154). The
+   * article names "les assemblées générales d'associés ou d'actionnaires"
+   * without a condition on the tax regime, and the doctrine held by
+   * @kledg/law (BOI-RPPM-RCM-20-10-30-30, BOI-CF-INF-20-10-20 § 250) adds
+   * none: every company whose associés decide on the result.
+   */
   priorDividendsRequired: boolean
+  /**
+   * The company is subject to corporate tax: its distributions may be
+   * eligible to the 40 % allowance (CGI art. 158, 3, 2°: "distribués par les
+   * sociétés passibles de l'impôt sur les sociétés"), so the split is asked;
+   * and it approves the expenses of CGI art. 39, 4 (art. 223 quater:
+   * "sociétés et personnes morales passibles de l'impôt sur les sociétés").
+   */
+  subjectToCorporateTax: boolean
+  /** The recall is split by category of shares or parts (CGI art. 243 bis): the company has several. */
+  priorDividendsByCategory: boolean
   size: {
     proposed: SizeCategory
     certain: boolean
@@ -442,7 +459,11 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const soleHolder = regime?.sole ? holders[0] : undefined
   const missingSole = soleHolder?.kind === 'LEGAL' && !soleHolder.proxy ? ['Représentant de l’associé unique (personne morale)'] : []
 
-  const priorDividendsRequired = regime ? isSubjectToCorporateTax(context, regime) : false
+  // CGI art. 243 bis sets no condition on the tax regime. A company not subject to corporate tax whose minutes
+  // are already approved keeps them as adopted (Kledg asked the recall of the companies under corporate tax only)
+  const subjectToCorporateTax = regime ? isSubjectToCorporateTax(context, regime) : false
+  const priorDividendsRequired = Boolean(regime) && (subjectToCorporateTax || !details.approvedOn || details.priorDividends != null)
+  const priorDividendsByCategory = priorDividendsRequired && details.shareCategories.length > 1
   const missingDecision: string[] = [...missingCommon, ...missingOfficers, ...missingHolders, ...missingSole]
   if (!meetingDate) missingDecision.push(mode === 'sole' ? 'Date de la décision' : mode === 'written' ? 'Date de clôture de la consultation' : "Date de l'assemblée")
   if (mode === 'meeting' && !details.meeting.place) missingDecision.push("Lieu de l'assemblée")
@@ -483,11 +504,21 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (priorDividendsRequired && details.priorDividends == null) missingDecision.push('Dividendes des trois exercices précédents (CGI art. 243 bis)')
   // CGI art. 243 bis: the recall splits each dividend between the income eligible to the 40 % allowance and the rest.
   // Minutes already approved keep the wording they were adopted with.
+  // Asked of the companies under corporate tax: the distributions of the others are not eligible (CGI art. 158, 3, 2°).
   const allowanceSplitMissing =
-    priorDividendsRequired && !details.approvedOn && (details.priorDividends ?? []).some((d) => d.amountCents > 0 && d.eligibleCents == null)
+    priorDividendsRequired && subjectToCorporateTax && !details.approvedOn && (details.priorDividends ?? []).some((d) => d.amountCents > 0 && d.eligibleCents == null)
       ? 'Part des dividendes des exercices précédents éligible à l’abattement de 40\u00a0% (CGI art. 243 bis)'
       : null
   if (allowanceSplitMissing) missingDecision.push(allowanceSplitMissing)
+  // "Ventilés par catégorie d'actions ou de parts": each dividend paid is split between the categories of the company
+  const categoryNames = new Set(details.shareCategories.map((c) => c.toLowerCase()))
+  const categorySplitMissing =
+    priorDividendsByCategory &&
+    !details.approvedOn &&
+    (details.priorDividends ?? []).some((d) => d.amountCents > 0 && (d.byCategory.length === 0 || d.byCategory.some((c) => !categoryNames.has(c.category.toLowerCase()))))
+      ? 'Ventilation des dividendes des exercices précédents par catégorie d’actions ou de parts (CGI art. 243 bis)'
+      : null
+  if (categorySplitMissing) missingDecision.push(categorySplitMissing)
   if (regime?.regulatedAgreements && details.regulatedAgreements == null) missingDecision.push('Conventions réglementées conclues ou non au cours de l’exercice')
 
   const missingConvocation = [...missingCommon, ...missingOfficers, ...missingHolders]
@@ -543,6 +574,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (plan.errors.length > 0 && resultCents !== 0) missingReport.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
   if (priorDividendsRequired && details.priorDividends == null) missingReport.push('Dividendes des trois exercices précédents (CGI art. 243 bis)')
   if (allowanceSplitMissing) missingReport.push(allowanceSplitMissing)
+  if (categorySplitMissing) missingReport.push(categorySplitMissing)
 
   // The version of the dated articles (sources.ts, DATED_VERSIONS) is read on the day of the decision, of the report or of the filing
   const sourceDays: Record<SourceDayKind, string> = {
@@ -741,6 +773,8 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     plan,
     resultCents,
     priorDividendsRequired,
+    subjectToCorporateTax,
+    priorDividendsByCategory,
     size: { proposed: proposal.category, certain: proposal.certain, confirmed: category, label: category ? SIZE_LABELS[category] : null },
     managementReport: {
       required: reportRequired,

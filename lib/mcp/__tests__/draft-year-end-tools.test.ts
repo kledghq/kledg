@@ -192,6 +192,50 @@ describe('update_year_end_formalities', () => {
     expect(data.reviewUrl).toMatch(/\/c1\/approval$/)
   })
 
+  it('takes the quorum of the statuts, the stakes of the year and the dividends by category of shares (GAPS 57, 64, 81)', async () => {
+    const data = parse(
+      await tools().get('update_year_end_formalities')!({
+        companyId: 'c1',
+        fiscalYearId: 'fy-2025',
+        extraordinaryStatutoryQuorum: { firstCallPercent: 50 },
+        stakesTaken: [{ company: 'Atelier Boréal', openingPercent: 4, closingPercent: 12.5 }],
+        shareCategories: ['Actions ordinaires', 'Actions de préférence'],
+        priorDividends: [
+          {
+            year: 2024,
+            amount: 0,
+            byCategory: [
+              { category: 'Actions ordinaires', amount: 60_000_000, eligible: 25_000_000.01 },
+              { category: 'Actions de préférence', amount: 30_000_000, eligible: 0 },
+            ],
+          },
+        ],
+      }),
+    )
+    const details = vi.mocked(saveApproval).mock.calls.at(-1)![2]
+    expect(details).toMatchObject({
+      extraordinaryStatutoryQuorum: { firstCallPercent: 50, secondCallPercent: null },
+      stakesTaken: [{ company: 'Atelier Boréal', seatInFrance: true, openingPercent: 4, closingPercent: 12.5, controlTaken: false }],
+      shareCategories: ['Actions ordinaires', 'Actions de préférence'],
+      // The amounts of the year are the sums of its categories, above 2^31 cents here
+      priorDividends: [
+        {
+          year: 2024,
+          amountCents: 9_000_000_000,
+          eligibleCents: 2_500_000_001,
+          byCategory: [
+            { category: 'Actions ordinaires', amountCents: 6_000_000_000, eligibleCents: 2_500_000_001 },
+            { category: 'Actions de préférence', amountCents: 3_000_000_000, eligibleCents: 0 },
+          ],
+        },
+      ],
+    })
+    expect(data.changes.fields).toEqual(['shareCategories', 'extraordinaryStatutoryQuorum.firstCallPercent', 'stakesTaken', 'priorDividends'])
+    // A quorum of the statuts below the legal quarter is refused
+    const low = await tools().get('update_year_end_formalities')!({ companyId: 'c1', fiscalYearId: 'fy', extraordinaryStatutoryQuorum: { firstCallPercent: 10 } })
+    expect(low.isError).toBe(true)
+  })
+
   it('refuses invalid values in French and keeps the service checks', async () => {
     const bad = await tools().get('update_year_end_formalities')!({ companyId: 'c1', fiscalYearId: 'fy', size: { category: 'huge' } })
     expect(bad.isError).toBe(true)

@@ -106,10 +106,31 @@ function subjectOf(regime: ApprovalRegime, mode: ApprovalPack['decisionMode']): 
  * income eligible to the 40 % allowance of art. 158, 3, 2° and the income that is not. Empty for an exercice
  * without dividends, or whose split was not entered (minutes approved before Kledg asked for it).
  */
-function allowanceSplit(d: { amountCents: number; eligibleCents?: number | null }): string {
-  if (d.amountCents <= 0 || d.eligibleCents == null) return ''
-  const eligible = Math.min(d.eligibleCents, d.amountCents)
+function allowanceSplit(d: { amountCents: number; eligibleCents?: number | null }, subjectToCorporateTax = true): string {
+  // A company not subject to corporate tax: none of its distributions is eligible (CGI art. 158, 3, 2°)
+  const given = d.eligibleCents ?? (subjectToCorporateTax ? null : 0)
+  if (d.amountCents <= 0 || given == null) return ''
+  const eligible = Math.min(given, d.amountCents)
   return `, dont ${eur(eligible)} éligibles à l'abattement de 40\u00a0% mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(d.amountCents - eligible)} non éligibles`
+}
+
+/**
+ * The same amounts "ventilés par catégorie d'actions ou de parts" (CGI art. 243 bis), when the company has several
+ * categories and the split of the exercice was entered; empty otherwise.
+ */
+function categorySplit(
+  d: { amountCents: number; byCategory?: ReadonlyArray<{ category: string; amountCents: number; eligibleCents: number | null }> },
+  byCategory: boolean,
+  subjectToCorporateTax: boolean,
+): string {
+  if (!byCategory || d.amountCents <= 0 || !d.byCategory || d.byCategory.length === 0) return ''
+  const parts = d.byCategory.map((c) => {
+    if (c.amountCents <= 0) return `${c.category}\u00a0: aucun dividende`
+    const given = c.eligibleCents ?? (subjectToCorporateTax ? null : 0)
+    const split = given == null ? '' : `, dont ${eur(Math.min(given, c.amountCents))} éligibles et ${eur(c.amountCents - Math.min(given, c.amountCents))} non éligibles`
+    return `${c.category}\u00a0: ${eur(c.amountCents)}${split}`
+  })
+  return `\u00a0; par catégorie de titres, ${parts.join('\u00a0; ')}`
 }
 
 function allocationParagraphs(plan: AllocationPlan, input: Input, subject: string | null): Block[] {
@@ -175,7 +196,7 @@ function allocationParagraphs(plan: AllocationPlan, input: Input, subject: strin
       })
       blocks.push({
         kind: 'list',
-        items: [...details.priorDividends].sort((a, b) => b.year - a.year).map((d) => `exercice ${d.year} : ${d.amountCents > 0 ? eur(d.amountCents) : 'aucun dividende'}${allowanceSplit(d)}`),
+        items: [...details.priorDividends].sort((a, b) => b.year - a.year).map((d) => `exercice ${d.year} : ${d.amountCents > 0 ? eur(d.amountCents) : 'aucun dividende'}${allowanceSplit(d, pack.subjectToCorporateTax)}${categorySplit(d, pack.priorDividendsByCategory, pack.subjectToCorporateTax)}`),
       })
     }
   }
@@ -199,7 +220,7 @@ function resolutionBlocks(id: ResolutionId, input: Input, subject: string): Bloc
         },
       ]
       const nd = details.nonDeductibleExpensesCents
-      if (pack.priorDividendsRequired && nd != null) {
+      if (pack.subjectToCorporateTax && nd != null) {
         blocks.push({
           kind: 'paragraph',
           text:
@@ -541,7 +562,7 @@ function managementReportDocument(input: Input): GeneratedDocument {
   blocks.push({ kind: 'heading', text: "Proposition d'affectation du résultat" })
   blocks.push(...allocationParagraphs(pack.plan, input, null))
   const nd = details.nonDeductibleExpensesCents
-  if (pack.priorDividendsRequired && nd != null && nd > 0) {
+  if (pack.subjectToCorporateTax && nd != null && nd > 0) {
     blocks.push({ kind: 'heading', text: 'Dépenses non déductibles fiscalement' })
     blocks.push({ kind: 'paragraph', text: `Les dépenses et charges visées à l'article 39, 4 du Code général des impôts s'élèvent à ${eur(nd)} (CGI art. 223 quater).` })
   }

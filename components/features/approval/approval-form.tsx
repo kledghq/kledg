@@ -25,7 +25,7 @@ import { AmountInput } from '@/components/ui/amount-input'
 import { DateInput } from '@/components/ui/date-input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Amount, Field, HelpTip } from '@/components/shared'
-import { ApprovalDetailsSchema, RESOLUTION_IDS, type ApprovalDetails } from '@/lib/approval/schemas'
+import { ApprovalDetailsSchema, MAX_SHARE_CATEGORIES, RESOLUTION_IDS, categoryTotals, type ApprovalDetails } from '@/lib/approval/schemas'
 import type { ApprovalView } from '@/lib/approval/get-approval.service'
 import { SIZE_LABELS } from '@/lib/approval/size'
 import { STAKE_THRESHOLDS, stakeOutcome } from '@/lib/approval/stakes'
@@ -106,6 +106,26 @@ function NumberInput({ value, onChange, id, placeholder }: { value: number | nul
   )
 }
 
+/** Names separated by commas or semicolons, kept as typed while the list follows ("Actions ordinaires, Actions de préférence"). */
+function CategoriesInput({ value, onChange, id }: { value: string[]; onChange: (value: string[]) => void; id: string }) {
+  const parse = (text: string) => [...new Set(text.split(/[,;]/).map((name) => name.trim()).filter(Boolean))].slice(0, MAX_SHARE_CATEGORIES)
+  const [text, setText] = React.useState(value.join(', '))
+  // Follow a value set from outside (reset, cancel) without rewriting what is being typed
+  if (parse(text).join('|') !== value.join('|')) setText(value.join(', '))
+  return (
+    <Input
+      id={id}
+      autoComplete="off"
+      placeholder="ex. Actions ordinaires, Actions de préférence"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value)
+        onChange(parse(e.target.value))
+      }}
+    />
+  )
+}
+
 /** A share in percent, typed with a decimal comma or point (two decimals at most); empty reads as 0. */
 function PercentInput({ value, onChange, id }: { value: number | null | undefined; onChange: (value: number) => void; id: string }) {
   const shown = value === null || value === undefined ? '' : String(value).replace('.', ',')
@@ -163,6 +183,7 @@ function formDefaults(view: ApprovalView): FormInput {
     },
     votes: Object.fromEntries(view.pack.resolutions.map((r) => [r.id, d.votes[r.id] ?? NO_VOTE])),
     priorDividends: d.priorDividends ?? null,
+    shareCategories: d.shareCategories ?? [],
     stakesTaken: d.stakesTaken ?? [],
     nonDeductibleExpensesCents: d.nonDeductibleExpensesCents ?? null,
     regulatedAgreements: d.regulatedAgreements ?? null,
@@ -191,6 +212,7 @@ export function ApprovalForm({
   const officers = useFieldArray({ control, name: 'officers' })
   const stakes = useFieldArray({ control, name: 'stakesTaken' })
   const stakeValues = useWatch({ control, name: 'stakesTaken' }) ?? []
+  const categories = useWatch({ control, name: 'shareCategories' }) ?? []
   const mode = useWatch({ control, name: 'decisionMode' }) ?? pack.decisionMode
   const produce = useWatch({ control, name: 'managementReport.produce' })
   const secondCall = useWatch({ control, name: 'meeting.secondCall' })
@@ -659,31 +681,79 @@ export function ApprovalForm({
               name="priorDividends"
               render={({ field }) => {
                 const rows = field.value ?? null
+                const byCategory = categories.length > 1
                 const amountOf = (year: number) => rows?.find((r) => r.year === year)?.amountCents ?? 0
                 const eligibleOf = (year: number) => rows?.find((r) => r.year === year)?.eligibleCents ?? null
+                const splitOf = (year: number) => rows?.find((r) => r.year === year)?.byCategory ?? []
                 const rowOf = (y: number, patch: { year: number; amountCents?: number; eligibleCents?: number | null }) => ({
                   year: y,
                   amountCents: y === patch.year && patch.amountCents !== undefined ? patch.amountCents : amountOf(y),
                   eligibleCents: y === patch.year && patch.eligibleCents !== undefined ? patch.eligibleCents : eligibleOf(y),
+                  byCategory: [],
                 })
+                // One line per category of the company, in its order; the amounts of the year are their sums
+                const categoryOf = (year: number, name: string) => splitOf(year).find((c) => c.category.toLowerCase() === name.toLowerCase())
+                const setCategory = (year: number, name: string, patch: { amountCents?: number; eligibleCents?: number | null }) =>
+                  field.onChange(
+                    previousYears.map((y) => {
+                      const split = categories.map((category) => {
+                        const current = categoryOf(y, category)
+                        const base = { category, amountCents: current?.amountCents ?? 0, eligibleCents: current?.eligibleCents ?? null }
+                        return y === year && category === name ? { ...base, ...patch } : base
+                      })
+                      return { year: y, ...categoryTotals(split), byCategory: split }
+                    }),
+                  )
                 return (
                   <fieldset className="space-y-3 sm:col-span-2">
                     <legend className="flex items-center gap-1 text-sm font-medium">
                       Dividendes des trois exercices précédents
                       <HelpTip term="Article 243 bis du CGI">
                         Le procès-verbal rappelle les dividendes distribués au titre des trois exercices précédents, et pour chacun la part éligible à l&apos;abattement de 40&nbsp;% (dividendes
-                        versés à des personnes physiques domiciliées en France, CGI art. 158, 3, 2°) et la part non éligible.
+                        versés à des personnes physiques domiciliées en France, CGI art. 158, 3, 2°) et la part non éligible, ventilées par catégorie d&apos;actions ou de parts quand la société en a
+                        plusieurs.
                       </HelpTip>
                     </legend>
                     <div className="flex items-center gap-2">
                       <Checkbox
                         id="prior-answered"
                         checked={rows !== null}
-                        onCheckedChange={(c) => field.onChange(c === true ? previousYears.map((year) => ({ year, amountCents: 0, eligibleCents: null })) : null)}
+                        onCheckedChange={(c) => field.onChange(c === true ? previousYears.map((year) => ({ year, amountCents: 0, eligibleCents: null, byCategory: [] })) : null)}
                       />
                       <Label htmlFor="prior-answered">Renseigner les montants (0 quand aucun dividende)</Label>
                     </div>
                     {rows !== null ? (
+                      <Controller
+                        control={control}
+                        name="shareCategories"
+                        render={({ field: names, fieldState }) => (
+                          <Field
+                            label="Catégories d'actions ou de parts"
+                            htmlFor="prior-categories"
+                            optional
+                            error={fieldState.error?.message ?? (Array.isArray(fieldState.error) ? fieldState.error.find(Boolean)?.message : undefined)}
+                            hint="À remplir si la société a plusieurs catégories de titres, séparées par des virgules (ex. Actions ordinaires, Actions de préférence)\u00a0: le rappel est alors ventilé par catégorie (CGI art. 243 bis)."
+                          >
+                            <CategoriesInput
+                              id="prior-categories"
+                              value={names.value ?? []}
+                              onChange={(next) => {
+                                names.onChange(next)
+                                // The split follows the categories: lines of a category removed go, and a single category has no split
+                                const kept = new Set(next.map((n) => n.toLowerCase()))
+                                field.onChange(
+                                  rows.map((r) => {
+                                    const split = next.length > 1 ? (r.byCategory ?? []).filter((c) => kept.has(c.category.toLowerCase())) : []
+                                    return split.length > 0 ? { ...r, ...categoryTotals(split.map((c) => ({ amountCents: c.amountCents, eligibleCents: c.eligibleCents ?? null }))), byCategory: split } : { ...r, byCategory: [] }
+                                  }),
+                                )
+                              }}
+                            />
+                          </Field>
+                        )}
+                      />
+                    ) : null}
+                    {rows !== null && !byCategory ? (
                       <div className="grid gap-3 sm:grid-cols-3">
                         {previousYears.map((year) => (
                           <div key={year} className="space-y-2">
@@ -694,7 +764,7 @@ export function ApprovalForm({
                                 onValueChange={(c) => field.onChange(previousYears.map((y) => rowOf(y, { year, amountCents: c ?? 0 })))}
                               />
                             </Field>
-                            {amountOf(year) > 0 ? (
+                            {amountOf(year) > 0 && pack.subjectToCorporateTax ? (
                               <Field label={`Dont éligible à l'abattement de 40\u00a0% (${year})`} htmlFor={`prior-eligible-${year}`}>
                                 <AmountInput
                                   id={`prior-eligible-${year}`}
@@ -707,13 +777,44 @@ export function ApprovalForm({
                         ))}
                       </div>
                     ) : null}
+                    {rows !== null && byCategory ? (
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        {previousYears.map((year) => (
+                          <div key={year} className="space-y-2">
+                            <p className="text-sm font-medium">
+                              Exercice {year}&nbsp;: <Amount value={euros(amountOf(year))} />
+                            </p>
+                            {categories.map((name, index) => (
+                              <div key={name} className="space-y-2">
+                                <Field label={`${name} (${year})`} htmlFor={`prior-${year}-category-${index}`}>
+                                  <AmountInput
+                                    id={`prior-${year}-category-${index}`}
+                                    value={categoryOf(year, name)?.amountCents ?? 0}
+                                    onValueChange={(c) => setCategory(year, name, { amountCents: c ?? 0 })}
+                                  />
+                                </Field>
+                                {(categoryOf(year, name)?.amountCents ?? 0) > 0 && pack.subjectToCorporateTax ? (
+                                  <Field label={`Dont éligible à l'abattement de 40\u00a0% (${name}, ${year})`} htmlFor={`prior-eligible-${year}-category-${index}`}>
+                                    <AmountInput
+                                      id={`prior-eligible-${year}-category-${index}`}
+                                      value={categoryOf(year, name)?.eligibleCents ?? null}
+                                      onValueChange={(c) => setCategory(year, name, { eligibleCents: c })}
+                                    />
+                                  </Field>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
                   </fieldset>
                 )
               }}
             />
           ) : null}
 
-          {pack.priorDividendsRequired ? (
+          {pack.subjectToCorporateTax ? (
             <Field label="Dépenses non déductibles (CGI art. 39, 4)" htmlFor="approval-nd" optional hint="Dépenses somptuaires à approuver ; 0 s'il n'y en a pas.">
               <Controller
                 control={control}

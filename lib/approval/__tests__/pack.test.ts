@@ -162,6 +162,78 @@ describe('recall of the dividends of the three previous exercices (GAPS 81, CGI 
   })
 })
 
+describe('recall of prior dividends: every company, split by category of shares (GAPS 81, CGI art. 243 bis)', () => {
+  const priorDividends = [{ year: 2024, amountCents: 0 }, { year: 2023, amountCents: 150_000 }, { year: 2022, amountCents: 0 }]
+  const sciVotes = { statutoryRule: null, votes: { approval: { unanimous: true }, allocation: { unanimous: true }, powers: { unanimous: true } } }
+
+  it('asks the recall of a company not subject to corporate tax, without the split its distributions cannot have', () => {
+    const sci = buildApprovalPack(contextFor('SCI'), complete({ ...sciVotes, priorDividends: null }))
+    expect(sci.priorDividendsRequired).toBe(true)
+    expect(sci.subjectToCorporateTax).toBe(false)
+    expect(sci.documents.find((d) => d.id === 'decision')?.missing).toEqual(['Dividendes des trois exercices précédents (CGI art. 243 bis)'])
+    // The eligible part is not asked: CGI art. 158, 3, 2° covers the companies subject to corporate tax only
+    const answered = buildApprovalPack(contextFor('SCI'), complete({ ...sciVotes, priorDividends }))
+    expect(answered.documents.find((d) => d.id === 'decision')?.missing).toEqual([])
+    expect(markdownOf('SCI', 'decision', { ...sciVotes, priorDividends })).toContain(`exercice 2023\u00a0: ${eur(150_000)}, dont ${eur(0)} éligibles à l'abattement de 40\u00a0% mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(150_000)} non éligibles`)
+    // An SCI that opted for corporate tax is asked the split like the others
+    const opted = contextFor('SCI')
+    opted.company.corporateTaxRegime = 'normal'
+    expect(buildApprovalPack(opted, complete({ ...sciVotes, priorDividends })).documents.find((d) => d.id === 'decision')?.missing).toEqual([
+      'Part des dividendes des exercices précédents éligible à l’abattement de 40\u00a0% (CGI art. 243 bis)',
+    ])
+    // Minutes of such a company approved before Kledg asked the recall stay as adopted
+    const approved = buildApprovalPack(contextFor('SCI'), complete({ ...sciVotes, priorDividends: null, approvedOn: '2026-06-15' }))
+    expect(approved.priorDividendsRequired).toBe(false)
+    expect(approved.documents.find((d) => d.id === 'decision')?.missing).toEqual([])
+  })
+
+  it('splits the recall by category of shares when the company has several', () => {
+    const shareCategories = ['Actions ordinaires', 'Actions de préférence']
+    const missing = (patch: object) => buildApprovalPack(contextFor('SAS'), complete({ shareCategories, ...patch })).documents.find((d) => d.id === 'decision')?.missing ?? []
+    // The dividend of 2023 is not split yet
+    expect(missing({})).toEqual(['Ventilation des dividendes des exercices précédents par catégorie d’actions ou de parts (CGI art. 243 bis)'])
+    expect(buildApprovalPack(contextFor('SAS'), complete({ shareCategories })).priorDividendsByCategory).toBe(true)
+    // One category only: nothing more is asked
+    expect(buildApprovalPack(contextFor('SAS'), complete({ shareCategories: ['Actions ordinaires'] }))).toMatchObject({ priorDividendsByCategory: false })
+    expect(buildApprovalPack(contextFor('SAS'), complete({ shareCategories: ['Actions ordinaires'] })).documents.find((d) => d.id === 'decision')?.missing).toEqual([])
+
+    const split = [
+      { year: 2024, amountCents: 0 },
+      {
+        year: 2023,
+        amountCents: 0,
+        byCategory: [
+          { category: 'Actions ordinaires', amountCents: 100_000, eligibleCents: 100_000 },
+          { category: 'Actions de préférence', amountCents: 50_000, eligibleCents: 0 },
+        ],
+      },
+      { year: 2022, amountCents: 0 },
+    ]
+    expect(missing({ priorDividends: split })).toEqual([])
+    // The amounts of the year are the sums of its categories
+    const parsed = complete({ shareCategories, priorDividends: split }).priorDividends?.find((d) => d.year === 2023)
+    expect(parsed).toMatchObject({ amountCents: 150_000, eligibleCents: 100_000 })
+    const md = markdownOf('SAS', 'decision', { shareCategories, priorDividends: split })
+    expect(md).toContain(
+      `exercice 2023\u00a0: ${eur(150_000)}, dont ${eur(100_000)} éligibles à l'abattement de 40\u00a0% mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(50_000)} non éligibles\u00a0; par catégorie de titres, Actions ordinaires\u00a0: ${eur(100_000)}, dont ${eur(100_000)} éligibles et ${eur(0)} non éligibles\u00a0; Actions de préférence\u00a0: ${eur(50_000)}, dont ${eur(0)} éligibles et ${eur(50_000)} non éligibles`,
+    )
+    expect(markdownOf('SAS', 'management-report', { shareCategories, priorDividends: split })).toContain('par catégorie de titres, Actions ordinaires')
+    // A category whose eligible part is not given leaves the split of the year to answer
+    const partial = [{ year: 2023, amountCents: 0, byCategory: [{ category: 'Actions ordinaires', amountCents: 100_000 }, { category: 'Actions de préférence', amountCents: 50_000, eligibleCents: 0 }] }]
+    expect(missing({ priorDividends: partial })).toEqual(['Part des dividendes des exercices précédents éligible à l’abattement de 40\u00a0% (CGI art. 243 bis)'])
+    // A category that is not one of the company's
+    const unknown = [{ year: 2023, amountCents: 0, byCategory: [{ category: 'Actions B', amountCents: 100_000, eligibleCents: 0 }] }]
+    expect(missing({ priorDividends: unknown })).toEqual(['Ventilation des dividendes des exercices précédents par catégorie d’actions ou de parts (CGI art. 243 bis)'])
+    // Above 2^31 cents, and the checks of the schema
+    const big = complete({ shareCategories, priorDividends: [{ year: 2023, amountCents: 0, byCategory: [{ category: 'Actions ordinaires', amountCents: 6_000_000_000, eligibleCents: 2_500_000_001 }, { category: 'Actions de préférence', amountCents: 3_000_000_000, eligibleCents: 0 }] }] })
+    expect(big.priorDividends?.[0]).toMatchObject({ amountCents: 9_000_000_000, eligibleCents: 2_500_000_001 })
+    expect(ApprovalDetailsSchema.safeParse({ priorDividends: [{ year: 2023, amountCents: 0, byCategory: [{ category: 'A', amountCents: 100, eligibleCents: 101 }] }] }).success).toBe(false)
+    expect(ApprovalDetailsSchema.safeParse({ shareCategories: ['Actions A', 'actions a'] }).success).toBe(false)
+    // Minutes already approved keep the wording they were adopted with
+    expect(missing({ approvedOn: '2026-06-15' })).toEqual([])
+  })
+})
+
 describe('allocation resolution: statutory reserves, distribution from reserves, equity floor (GAPS 61, C. com. L232-11)', () => {
   // Profit 50 000 €, capital 10 000 €: legal reserve 1 000 €; other reserves of 10 000 € at the meeting's disposal
   const balances = { resultCents: 5_000_000, legalReserveCents: 0, capitalCents: 1_000_000, retainedEarningsCents: 0, priorLossesCents: 0, freeReservesCents: 1_000_000, equityCents: 7_000_000 }
@@ -266,7 +338,10 @@ describe('officer titles and decision type in the documents', () => {
     expect(md).toContain("à l'unanimité des associés à défaut (C. civ. art. 1852)")
     expect(md).toContain('rapport écrit de la gérance')
     expect(md).not.toContain('réserve légale')
-    expect(md).not.toContain('243 bis')
+    // CGI art. 243 bis sets no condition on the tax regime: a société civile recalls its distributions too (GAPS 81)
+    expect(md).toContain("Conformément à l'article 243 bis du Code général des impôts")
+    // CGI art. 223 quater only binds the companies subject to corporate tax
+    expect(md).not.toContain('39, 4')
   })
 
   it('never offers a quitus resolution (L223-22, L225-253) and uses no em or en dash', () => {
