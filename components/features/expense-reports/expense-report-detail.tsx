@@ -20,13 +20,14 @@ import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { EXPENSE_CATEGORIES, type ExpenseCategory } from '@/lib/expense-reports/categories'
 import { VEHICLE_LABELS, type VehicleType } from '@/lib/expense-reports/mileage-scale'
-import { CLAIMANT_KIND_LABELS, DEFAULT_CLAIMANT_ACCOUNT, EXPENSE_STATUS_LABELS, EXPENSE_STATUS_TONES, type ExpenseReportStatus } from '@/lib/expense-reports/status'
-// LAW-MISSING: the account of meals while travelling (6256 missions) and the accounts claimants are credited on (421, 467,
-// 455), PCG list art. 1121-1: no @kledg/law function gives them; Kledg's categories and DEFAULT_CLAIMANT_ACCOUNT set them
+import { CLAIMANT_KIND_LABELS, EXPENSE_STATUS_LABELS, EXPENSE_STATUS_TONES, type ExpenseReportStatus } from '@/lib/expense-reports/status'
+// LAW-MISSING: the account of meals while travelling (6256 missions), PCG list art. 1121-1: no @kledg/law function
+// gives it; Kledg's categories set it (the claimant accounts: ./claimant-accounts)
 const MEALS_ACCOUNT = EXPENSE_CATEGORIES.MEALS.account as string
 import { ExpenseTotals } from './expense-totals'
 import type { MealLineTreatment, MealTaker } from '@/lib/expense-reports/exploitant-meals'
 import { MealTreatmentNote } from './meal-split-note'
+import { claimantAccount } from './claimant-accounts'
 
 export interface ExpenseReportDetailData {
   id: string
@@ -445,7 +446,7 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
           <CardHeader>
             <CardTitle>Totaux</CardTitle>
             <CardDescription>
-              Crédit au compte {report.claimant.accountCode ?? DEFAULT_CLAIMANT_ACCOUNT[report.claimant.kind].root} du bénéficiaire, compte auxiliaire{' '}
+              Crédit au compte {report.claimant.accountCode ?? claimantAccount(report.claimant.kind)} du bénéficiaire, compte auxiliaire{' '}
               <span className="font-mono text-xs">{report.claimant.auxiliaryAccountNumber}</span>.
             </CardDescription>
           </CardHeader>
