@@ -384,6 +384,14 @@ export async function seed() {
       netIncome: 20_000,
     },
   })
+  // Dividend distributions and a payment, so replacing, paying and deleting them is allowed by role (not a 404)
+  const beneficiaries = [{ id: 'b1', shareholderId: null, name: 'Alice Martin', kind: 'natural', resident: true, withholdingExempt: false, rateOverrideBp: null, grossCents: 1_000_000 }]
+  for (const id of ['div-a', 'div-a-del', 'div-a-paid']) {
+    await prisma.dividendDistribution.create({ data: { id, companyId: ids.aCompany, fiscalYearId: ids.aFy, decidedOn: new Date('2026-03-01T00:00:00Z'), beneficiaries, totalAmount: 10_000 } })
+  }
+  await prisma.dividendPayment.create({
+    data: { id: 'divpay-a', companyId: ids.aCompany, distributionId: 'div-a-paid', beneficiaryId: 'b1', paidOn: new Date('2026-06-01T00:00:00Z'), regime: 'pfnl-dispensed', incomeTaxRateBp: 0, gross: 1_000, incomeTax: 0, csg: 0, crds: 0, solidarity: 0, net: 1_000, reference: 'DIV-MATRIX-A' },
+  })
   // A deadline marked in the tracker, so removing the mark is allowed by role (not a 404)
   await prisma.declarationStatus.create({ data: { companyId: ids.aCompany, deadlineId: 'cfe:2025', note: 'CFE 2025 réglée par prélèvement' } })
   const members: Array<[string, string, string]> = [
@@ -489,6 +497,12 @@ export const ROUTE_MODULES = {
   trainingOrigins: () => import('@/app/api/companies/[id]/training-report/origins/route'),
   trainingReportExport: () => import('@/app/api/companies/[id]/training-report/export/route'),
   payrollTax: () => import('@/app/api/companies/[id]/payroll-tax/route'),
+  dividends: () => import('@/app/api/companies/[id]/dividends/route'),
+  dividend: () => import('@/app/api/companies/[id]/dividends/[distributionId]/route'),
+  dividendPayments: () => import('@/app/api/companies/[id]/dividends/payments/route'),
+  dividendPayment: () => import('@/app/api/companies/[id]/dividends/payments/[paymentId]/route'),
+  dividend2777Entry: () => import('@/app/api/companies/[id]/dividends/2777-entry/route'),
+  dividendsExport: () => import('@/app/api/companies/[id]/dividends/export/route'),
   payrollTaxEntries: () => import('@/app/api/companies/[id]/payroll-tax/entries/route'),
   declarationStatus: () => import('@/app/api/companies/[id]/declarations/status/route'),
   users: () => import('@/app/api/users/route'),
@@ -842,6 +856,13 @@ export const WRITES: Call[] = [
   { label: 'save training origins', route: 'trainingOrigins', method: 'PUT', path: () => `/api/companies/${A()}/training-report/origins`, params: p({ id: A }), body: () => ({ accounts: [{ accountCode: '706', trainingOrigin: 'c1' }] }) },
   { label: 'export training report', route: 'trainingReportExport', method: 'GET', path: () => `/api/companies/${A()}/training-report/export?fiscalYearId=${ids.aFy}&format=csv`, params: p({ id: A }) },
   { label: 'save payroll tax', route: 'payrollTax', method: 'PUT', path: () => `/api/companies/${A()}/payroll-tax`, params: p({ id: A }), body: () => ({ year: 2026, data: { employees: [] } }) },
+  { label: 'record dividend distribution', route: 'dividends', method: 'POST', path: () => `/api/companies/${A()}/dividends`, params: p({ id: A }), body: () => ({ fiscalYearId: ids.aFy, decidedOn: '2027-04-01', beneficiaries: [{ id: 'b1', name: 'Alice Martin', kind: 'natural', resident: true, grossCents: 1_000_000 }] }) },
+  { label: 'replace dividend distribution', route: 'dividend', method: 'PUT', path: () => `/api/companies/${A()}/dividends/div-a`, params: p({ id: A, distributionId: () => 'div-a' }), body: () => ({ fiscalYearId: ids.aFy, decidedOn: '2027-04-01', beneficiaries: [{ id: 'b1', name: 'Alice Martin', kind: 'natural', resident: true, grossCents: 1_000_000 }] }) },
+  { label: 'delete dividend distribution', route: 'dividend', method: 'DELETE', path: () => `/api/companies/${A()}/dividends/div-a-del`, params: p({ id: A, distributionId: () => 'div-a-del' }) },
+  { label: 'record dividend payment', route: 'dividendPayments', method: 'POST', path: () => `/api/companies/${A()}/dividends/payments`, params: p({ id: A }), body: () => ({ distributionId: 'div-a', beneficiaryId: 'b1', paidOn: '2026-06-15', grossCents: 100_000 }) },
+  { label: 'delete dividend payment', route: 'dividendPayment', method: 'DELETE', path: () => `/api/companies/${A()}/dividends/payments/divpay-a`, params: p({ id: A, paymentId: () => 'divpay-a' }) },
+  { label: 'prepare 2777 entry', route: 'dividend2777Entry', method: 'POST', path: () => `/api/companies/${A()}/dividends/2777-entry`, params: p({ id: A }), body: () => ({ month: '2026-06' }) },
+  { label: 'export dividends IFU', route: 'dividendsExport', method: 'GET', path: () => `/api/companies/${A()}/dividends/export?document=ifu&year=2026`, params: p({ id: A }) },
   { label: 'prepare payroll tax entry', route: 'payrollTaxEntries', method: 'POST', path: () => `/api/companies/${A()}/payroll-tax/entries`, params: p({ id: A }), body: () => ({ year: 2026 }) },
   { label: 'prepare CFE entry', route: 'localTaxesEntries', method: 'POST', path: () => `/api/companies/${A()}/local-taxes/entries`, params: p({ id: A }), body: () => ({ year: 2026, kind: 'solde' }) },
   { label: 'mark declaration', route: 'declarationStatus', method: 'PUT', path: () => `/api/companies/${A()}/declarations/status`, params: p({ id: A }), body: () => ({ deadlineId: 'cfe:2026', paidOn: '2026-01-15', amountCents: 100 }) },
@@ -1137,6 +1158,7 @@ export const READS: Call[] = [
   { label: 'remuneration simulation', route: 'remuneration', method: 'GET', path: () => `/api/companies/${A()}/remuneration?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
   { label: 'coefficient de déduction', route: 'vatDeduction', method: 'GET', path: () => `/api/companies/${A()}/vat-deduction?year=2026`, params: p({ id: A }) },
   { label: 'training report', route: 'trainingReport', method: 'GET', path: () => `/api/companies/${A()}/training-report`, params: p({ id: A }) },
+  { label: 'dividends', route: 'dividends', method: 'GET', path: () => `/api/companies/${A()}/dividends`, params: p({ id: A }) },
   { label: 'payroll tax', route: 'payrollTax', method: 'GET', path: () => `/api/companies/${A()}/payroll-tax?year=2026`, params: p({ id: A }) },
   { label: 'local taxes', route: 'localTaxes', method: 'GET', path: () => `/api/companies/${A()}/local-taxes?year=2026`, params: p({ id: A }) },
   { label: 'cash forecast', route: 'cashForecast', method: 'GET', path: () => `/api/cash-forecast?companyId=${A()}&horizon=3&granularity=week` },
