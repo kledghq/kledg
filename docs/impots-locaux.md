@@ -6,7 +6,7 @@ Cette page décrit le fonctionnement technique : code, API, règles de calcul,
 droits et limites d'implémentation.
 
 Kledg prépare les deux impôts de la contribution économique territoriale
-(CET) d'une année civile : la CFE d'après l'avis d'imposition saisi, la CVAE
+(CET) d'une année civile : la CFE d'après l'avis d'imposition saisi, la CVAE
 calculée sur la valeur ajoutée des comptes. Kledg ne dépose rien, ne paie
 rien et ne transmet rien à l'administration.
 
@@ -30,15 +30,15 @@ une ligne par année (table `local_taxes`).
 | Base réduite de moitié l'année suivante | Indiqué, sans acompte (pas de CFE l'année précédente) | CGI, art. 1478, II |
 | Déclaration initiale 1447-C-SD | Échéance au 31 décembre de l'année de création (« avant le 1er janvier » de l'année suivante) | CGI, art. 1477, II ; formulaire 1447-C-SD |
 | Déclaration modificative 1447-M-SD | Échéance le deuxième jour ouvré qui suit le 1er mai, quand le paramètre « Changements de CFE à déclarer » est activé (surface, activité, exonération) | CGI, art. 1477, I ; BOI-IF-CFE-30 |
-| Pas d'activité professionnelle | Paramètre « Cotisation foncière des entreprises (CFE) » des échéances désactivé : aucune échéance de CFE (location de locaux nus d'habitation, ou d'autres locaux nus pour moins de 100 000 € de recettes par an) | CGI, art. 1447, I |
+| Pas d'activité professionnelle | Paramètre « Cotisation foncière des entreprises (CFE) » des échéances désactivé : aucune échéance de CFE (location de locaux nus d'habitation, ou d'autres locaux nus pour moins de 100 000 € de recettes par an) | CGI, art. 1447, I |
 | Acompte du 15 juin | 50 % de la CFE de l'année précédente quand elle atteignait 3 000 €, arrondi à l'euro le plus proche (0,50 compté pour 1) ; l'avis saisi de l'année précédente décide, sinon le paramètre « Acompte de CFE » ; le montant de l'avis d'acompte saisi l'emporte | CGI, art. 1679 quinquies |
 | Solde du 15 décembre | Montant de l'avis moins l'acompte ; exigible à partir du 1er décembre, date limite de paiement le 15 décembre, reportée au jour ouvrable suivant | CGI, art. 1679 quinquies (exigibilité) ; BOI-IF-CFE-40-10 § 110 (date limite) |
-| Cotisation minimum | Chiffre d'affaires de l'année N-2 ramené à douze mois (en mois, sinon en jours) : exonération à 5 000 € ou moins, sinon tranche du barème et limites entre lesquelles la commune fixe la base minimum (`cfeMinimumBase` de `@kledg/law`, rédaction en vigueur au 31 décembre de l'année, donc le dernier barème publié pour une année à venir) ; la base votée par la commune reste inconnue de Kledg | CGI, art. 1647 D, I, 1 ; BOI-IF-CFE-20-20-40-10 |
+| Cotisation minimum | Chiffre d'affaires de l'année N-2 ramené à douze mois (en mois, sinon en jours) : exonération à 5 000 € ou moins, sinon tranche du barème et limites entre lesquelles la commune fixe la base minimum (`cfeMinimumBase` de `@kledg/law`, rédaction en vigueur au 31 décembre de l'année, donc le dernier barème publié pour une année à venir) ; la base votée par la commune reste inconnue de Kledg | CGI, art. 1647 D, I, 1 ; BOI-IF-CFE-20-20-40-10 |
 
 Exemples chiffrés (tests) : CFE 2025 de 3 500 €, avis 2026 de 4 000 € :
 acompte de 1 750 € au 15 juin, solde de 2 250 € au 15 décembre ; CFE 2025 de
 2 999 € : aucun acompte en 2026, même si le paramètre est activé ; CFE 2025
-de 3 001 € : acompte de 1 501 € (1 500,50 € arrondi à l'euro) ; société
+de 3 001 € : acompte de 1 501 € (1 500,50 € arrondi à l'euro) ; société
 créée le 1er mars 2026 : rien en 2026 sauf la 1447-C-SD au 31 décembre,
 première CFE en 2027 sans acompte.
 
@@ -49,7 +49,7 @@ suivi ; un avis d'acompte de zéro aussi pour l'acompte.
 
 Pour le budget et le mode simple, la page donne la charge de l'année au
 compte **63511** « Contribution économique territoriale » (PCG), répartie
-entre juin (l'acompte) et décembre (le solde) : l'avis de l'année quand il
+entre juin (l'acompte) et décembre (le solde) : l'avis de l'année quand il
 est saisi, sinon la CFE de l'année précédente, présentée comme une
 estimation. L'accueil du mode simple affiche le montant à côté de l'échéance
 de CFE de la liste « À faire ».
@@ -71,7 +71,7 @@ l'échéance. Référence `CFE-2026-AC` ou `CFE-2026-SOLDE`, dans l'exercice qui
 contient la date (il doit exister et être ouvert). Les comptes prennent le
 numéro du plan de l'exercice, créés au besoin. L'opération est
 **idempotente** (même rédacteur de brouillons que l'impôt sur les sociétés,
-verrou par société et référence et verrou de l'exercice) : un brouillon
+verrou par société et référence et verrou de l'exercice) : un brouillon
 identique est gardé, un brouillon périmé (un autre montant ou une autre date)
 est remplacé, une écriture validée n'est jamais modifiée, un montant nul ne
 crée rien.
@@ -88,7 +88,7 @@ avancé (le projet le prévoyait, le texte adopté ne l'a pas retenu) :
 | Année | Taux maximal | Dégrèvement sous 2 000 000 € | Plafonnement de la CET | Remarque |
 | --- | --- | --- | --- | --- |
 | 2013 et avant | | | | Non calculées par Kledg (règles absentes de `@kledg/law`) |
-| 2014 à 2023 | 1,5 % jusqu'en 2020, 0,75 % en 2021 et 2022, 0,375 % en 2023 | selon l'année | 3 %, 2 %, puis 1,625 % en 2023 | Calculées sans la cotisation minimum de l'époque (63 € en 2023) ni la taxe additionnelle, ce que la page dit |
+| 2014 à 2023 | 1,5 % jusqu'en 2020, 0,75 % en 2021 et 2022, 0,375 % en 2023 | selon l'année | 3 %, 2 %, puis 1,625 % en 2023 | Avec la cotisation minimum de l'époque (250 €, 125 €, 63 € en 2023) ; taxe additionnelle en 2014 et à partir de 2020 seulement, ce que la page dit |
 | 2024 | 0,28 % | 188 € | 1,531 % | |
 | 2025 | 0,19 % | 125 € | 1,438 % | Plus une contribution complémentaire de 47,4 % de la CVAE, hors plafonnement |
 | 2026 | **0,28 %** | 188 € | 1,531 % | **La CVAE est due en 2026** |
@@ -109,7 +109,7 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
 - **Période** (CGI, art. 1586 quinquies) : les exercices clos dans l'année ;
   un exercice qui se termine plus tard dans l'année compte pendant qu'il
   court, comme une estimation sur les écritures passées.
-- **Chiffre d'affaires** : comptes 70, crédit moins débit, ramené à douze mois
+- **Chiffre d'affaires** : comptes 70, crédit moins débit, ramené à douze mois
   pour le taux et les seuils (art. 1586 quinquies, II : « corrigé pour
   correspondre à une année pleine », sans méthode ; en mois comme le BOFiP
   et `cvaeFullYearTurnover`, et en jours sur 365 quand la période ne compte
@@ -142,21 +142,77 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
   0,08 %), le taux maximal au-delà.
 - **Dégrèvement** sous 2 000 000 € (188 € en 2026), puis **franchise** :
   pas de CVAE de 63 € ou moins (CGI, art. 1586 septies, depuis 2024).
+- **Cotisation minimum jusqu'en 2023** (CGI, art. 1586 septies, versions
+  [LEGIARTI000021641654](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000021641654),
+  [LEGIARTI000042908052](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042908052)
+  et [LEGIARTI000046875474](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046875474)) :
+  au-delà de 500 000 € de chiffre d'affaires, la CVAE ne peut pas être
+  inférieure à 250 € (jusqu'en 2020), 125 € (2021 et 2022), 63 € (2023).
+  Kledg porte la CVAE à ce montant, sauf quand la case G couvre toute la
+  cotisation (valeur ajoutée « intégralement exonérée », notice de la
+  1329-DEF 2025, cadre I1). `@kledg/law` ne tient que la version de
+  2024 de l'article : les trois montants sont des constantes de
+  `lib/local-taxes/cvae.ts`, relues dans LEGI.
+- **Cases que les comptes ne donnent pas**, saisies par l'utilisateur pour
+  l'année (colonnes de `local_taxes`), comme sur les formulaires 1329-DEF
+  et 1329-AC :
+  - **D0**, « certaines entreprises notamment à caractère financier » : pas
+    de plafond de la valeur ajoutée, E = C x B ;
+  - **G**, exonérations (les exonérations facultatives de l'article
+    1586 nonies acquises avant 2024), et **H**, réduction supplémentaire
+    « sous la responsabilité » du redevable : I1 = F - G - H sur la
+    1329-DEF, I = F - G - H sur chaque relevé 1329-AC (montants propres aux
+    relevés). Kledg ne calcule pas ces montants : ni les délibérations ni
+    la part exonérée ne sont dans les comptes ;
+  - **M0 / J0**, société exonérée de la taxe additionnelle : aucune taxe
+    additionnelle. La notice de la 1329-DEF (cadre J0) cite notamment les
+    activités exclusivement non commerciales (CGI, art. 92), les loueurs de
+    chambres ou d'appartements meublés (art. 1459, 3°), les chefs
+    d'institution et maîtres de pension, les sociétés d'assurance
+    mutuelles, les artisans inscrits au répertoire des métiers et non
+    électeurs de la chambre de commerce et d'industrie, les caisses de
+    crédit agricole et de crédit mutuel, les caisses d'épargne, les
+    coopératives agricoles et les SICA, les artisans pêcheurs, et les
+    entreprises totalement exonérées de CVAE de plein droit ; les
+    exonérations facultatives n'en exonèrent pas. La page reprend cette
+    liste sous la case.
 - **Taxe additionnelle** pour frais de chambres de commerce et d'industrie
   (CGI, art. 1600, III ; BOI-IF-AUT-10 § 380) : une fraction de la CVAE due,
-  9,23 % en 2024, 13,84 % en 2025, 9,23 % en 2026 et 2027, 13,84 % en 2028,
-  27,68 % en 2029, liquidée sur la 1329-DEF et payée avec chaque acompte.
-  Affichée à part, avec le total de la déclaration : Kledg ne sait pas si
-  la société en est exonérée (activité non commerciale, artisan non
-  électeur de la chambre de commerce...), la page le rappelle. Elle ne
+  5,59 % en 2014, 1,73 % en 2020, 3,46 % en 2021 et 2022, 6,92 % en 2023, 9,23 % en 2024,
+  13,84 % en 2025, 9,23 % en 2026 et 2027, 13,84 % en 2028, 27,68 % en
+  2029, liquidée sur la 1329-DEF et payée avec chaque acompte. Les taux de
+  2014 et de 2020 à 2025 viennent des versions de l'article
+  ([2014](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000028419613),
+  [2020](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000041468876),
+  [2021 et 2022](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042908122),
+  [2023](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046898530),
+  [2024](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048846993),
+  [2025](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051217786)),
+  que `@kledg/law` ne tient pas. De 2015 à 2019 le taux était calculé
+  chaque année : Kledg ne l'a pas et le dit. Affichée à part, avec le total
+  de la déclaration ; nulle quand la case M0 / J0 est cochée. Elle ne
   s'applique pas à la contribution complémentaire de 2025 et n'entre pas
   dans le plafonnement.
 - **Acomptes 1329-AC** des 15 juin et 15 septembre quand la CVAE de l'année
   précédente dépasse 1 500 € : chacun 50 % de la CVAE calculée aux taux de
   l'année sur la dernière valeur ajoutée déclarée, après le dégrèvement
-  (CGI, art. 1679 septies), plus la taxe additionnelle ; pas de paiement
-  quand le total d'un relevé ne dépasse pas 750 € (relevé 1329-AC-SD 2026,
-  ligne 19).
+  (CGI, art. 1679 septies), moins les cases G et H du relevé, plus la taxe
+  additionnelle. Les lignes J et K (ajustement du premier acompte) ne sont
+  pas calculées.
+- **Dispense de 750 €** : « Vous êtes dispensé du paiement de l'acompte si
+  celui-ci est inférieur ou égal à 750 € » est écrit sur le relevé
+  1329-AC-SD 2026 (ligne 19), dans aucun article (l'article 1679 septies
+  ne la contient pas), et `@kledg/law` ne tient que le relevé de 2026.
+  Kledg applique donc la dispense à 2026 seulement ; pour une autre année,
+  un relevé de 750 € ou moins est signalé « à vérifier sur le relevé de
+  l'année » (`dispenseNotChecked`), sans dispense.
+- **Acompte unique de contribution complémentaire de 2025** (loi
+  n° 2025-127, art. 62, V, F) : au plus tard le 15 septembre 2025, 100 % de
+  la contribution, « calculé d'après la cotisation sur la valeur ajoutée
+  retenue pour le paiement du second acompte ». Kledg prend 47,4 % de deux
+  fois l'acompte dû (case I du relevé) ; c'est une lecture, le relevé
+  1329-AC de 2025 (case O) n'est pas dans `@kledg/law`. Il se reporte case
+  L2 de la 1329-DEF.
   Solde avec la **1329-DEF**, et déclaration **1330-CVAE**, le deuxième jour
   ouvré qui suit le 1er mai de l'année suivante.
 
@@ -164,7 +220,7 @@ Exemples chiffrés (tests) : 2026, chiffre d'affaires 2 700 000 €, valeur
 ajoutée 1 000 000 € : 800 € ; 1 800 000 € et 1 500 000 € : valeur ajoutée
 plafonnée à 1 440 000 €, taux 0,05 %, 720 € moins 188 € = 532 € ; 2028,
 1 300 000 € et 940 000 € : 188 € moins 125 € = 63 €, non due ; 60 millions
-d'euros et 10 millions de valeur ajoutée : 19 000 € plus 9 006 € de
+d'euros et 10 millions de valeur ajoutée : 19 000 € plus 9 006 € de
 contribution complémentaire en 2025, 28 000 € en 2026, 9 000 € en 2029, rien
 en 2030 ; taxe additionnelle sur ces montants : 2 630 € en 2025 (total de la
 1329-DEF : 30 636 €), 2 584 € en 2026, 2 491 € en 2029 ; acomptes 2026 sur
@@ -175,12 +231,14 @@ La page signale quand le chiffre d'affaires appelle une déclaration que le
 calendrier ne montre pas encore (paramètres « Déclaration de valeur ajoutée
 (1330-CVAE) », « Liquidation de la CVAE (1329-DEF) », « Acomptes de CVAE »).
 
-Non couverts : l'exonération de taxe additionnelle (cases M0 et J0), les
-exonérations et la réduction supplémentaire (cases G et H), l'acompte unique
-de contribution complémentaire du 15 septembre 2025, la cotisation minimum
-de CVAE d'avant 2024, les frais de gestion, les régimes particuliers de valeur ajoutée (établissements de
-crédit, holdings, location), les groupes (chiffre d'affaires consolidé), la
-répartition par établissement et l'effectif, la mensualisation de la CFE.
+Non couverts : le calcul des montants des cases G et H (saisis), l'ajustement
+du premier acompte (cases J et K de la 1329-AC), l'échéance du 15 septembre
+2025 de l'acompte de contribution complémentaire dans le calendrier, le taux
+de la taxe additionnelle de 2015 à 2019, les frais de gestion, les régimes
+particuliers de valeur ajoutée (établissements de crédit, holdings,
+location ; la case D0 lève seulement le plafond), les groupes (chiffre
+d'affaires consolidé), la répartition par établissement et l'effectif, la
+mensualisation de la CFE.
 
 ## Plafonnement de la CET
 
@@ -191,23 +249,31 @@ plus CVAE (sans la taxe additionnelle ni la contribution complémentaire)
 moins le taux de la valeur ajoutée retenue, ramenée à une année pleine
 (I de l'article), jamais plus que la CFE (`cetCap` de `@kledg/law`). Le
 dégrèvement ne peut pas ramener la contribution sous la cotisation minimum
-de l'article 1647 D (IV de l'article) : Kledg ne connaît pas cette
-cotisation, l'estimation l'ignore et la page le dit. Le montant de l'avis
+de l'article 1647 D (IV de l'article). Cette cotisation dépend de la base
+minimum votée par la commune : l'utilisateur la saisit pour l'année
+(« Cotisation minimum de la commune », colonne `cfeMinimum`), elle passe à
+`cetCap` (`minimumCfeCents`) et borne le dégrèvement à la contribution moins
+ce montant. Tant qu'elle n'est pas saisie, l'estimation l'ignore et la page,
+les exports et l'outil MCP le disent (`floorIgnored`). La CVAE retenue est
+celle d'après les cases G et H (II de l'article). Le montant de l'avis
 saisi comprend les taxes additionnelles et les frais de gestion, que le
 plafonnement ne couvre pas : c'est une estimation haute.
 Exemple : valeur ajoutée 1 000 000 € en 2026, plafond 15 310 € ; CFE
-20 000 € et CVAE 800 € : 5 490 € de dégrèvement possible.
+20 000 € et CVAE 800 € : 5 490 € de dégrèvement possible ; 2 800 € avec une
+cotisation minimum de 18 000 € (20 800 € moins 18 000 €).
 
 ## API et MCP
 
 | Route | Droit | Effet |
 | --- | --- | --- |
 | `GET /api/companies/[id]/local-taxes?year=` | `reports:read` | CFE, CVAE, plafonnement, échéances et leur statut d'une année (l'année en cours par défaut) |
-| `PUT /api/companies/[id]/local-taxes { year, cfe?: { totalCents, acompteCents?, noticeOn?, note? } \| null, cvaeAdjustments? }` | `entries:create` | Avis de CFE et ajustements de la valeur ajoutée ; seules les parties envoyées changent |
+| `PUT /api/companies/[id]/local-taxes { year, cfe?: { totalCents, acompteCents?, noticeOn?, note? } \| null, cvaeAdjustments?, cfeMinimumCents?, cvaeBoxes?: { additionalTaxExempt?, noValueAddedCap?, exemptionsCents?, reductionCents?, acompteExemptionsCents?, acompteReductionCents? } }` | `entries:create` | Avis de CFE, cotisation minimum de la commune (`null` la retire), ajustements de la valeur ajoutée, cases des formulaires de CVAE (D0, G, H, M0 / J0 ; `null` ou 0 retire un montant) ; seules les parties et les clés envoyées changent |
 | `POST /api/companies/[id]/local-taxes/entries { year, kind: acompte \| solde, counterpart?: bank \| payable }` | `entries:create` | Brouillon de CFE (201 créé ou remplacé, 200 inchangé, validé ou rien) |
 | `GET /api/companies/[id]/local-taxes/export?year=&format=pdf\|csv` | `reports:export` | Le document de travail |
 
-Outils MCP ([mcp.md](mcp.md)) : `get_local_taxes` (lecture), et pour le suivi
+Outils MCP ([mcp.md](mcp.md)) : `get_local_taxes` (lecture), `save_local_taxes`
+(mêmes champs que la route, montants en euros : `cfeMinimum`, `cvaeBoxes`
+avec `exemptions`, `reduction`, `acompteExemptions`, `acompteReduction`), et pour le suivi
 `list_declarations_status` et `mark_declaration` ([échéances](echeances.md)).
 
 ## Stockage
@@ -217,7 +283,11 @@ Table `local_taxes` (migration
 société et année (`companyId`, `year` unique). Contraintes de la base :
 années de 2010 à 2100, montants jamais négatifs, acompte jamais supérieur au
 total, détails de l'avis seulement avec son montant, ajustements en liste
-JSON. Table d'une société : les quatre politiques `kledg_rls_*` sur
+JSON. La migration `20270208090000_local_taxes_cvae_boxes_and_cfe_minimum`
+ajoute `cfeMinimum`, `cvaeAdditionalTaxExempt`, `cvaeNoValueAddedCap`,
+`cvaeExemptions`, `cvaeReduction`, `cvaeAcompteExemptions` et
+`cvaeAcompteReduction` (montants jamais négatifs). Une ligne sans avis, sans
+ajustement, sans cotisation minimum et sans case est supprimée. Table d'une société : les quatre politiques `kledg_rls_*` sur
 `companyId` ([rls.md](rls.md)).
 
 ## Tests
@@ -234,13 +304,21 @@ JSON. Table d'une société : les quatre politiques `kledg_rls_*` sur
   règles Catala de `@kledg/law` (tranches et limites de la base minimum,
   chaque case de la 1329-DEF 2025 et de la 1329-AC 2026 sur une grille de
   chiffres d'affaires et de valeurs ajoutées, taxe additionnelle par année,
-  euros entiers, dispense de 750 €, années 2014 à 2023, valeur ajoutée
-  négative, année pleine, plancher du plafonnement, versions citées).
+  euros entiers, dispense de 750 € en 2026 seulement, années 2014 à 2023,
+  cotisation minimum d'avant 2024, cases D0, G, H et M0 / J0 comparées aux
+  deux formulaires, acompte unique de 2025, valeur ajoutée négative, année
+  pleine, plancher du plafonnement, versions citées).
+- `lib/local-taxes/__tests__/local-taxes-export.test.ts` : lignes des
+  relevés 1329-AC dans le CSV et texte du PDF relu (acompte, taxe
+  additionnelle, total, dispense, acompte unique de 2025, exonération).
 - `lib/local-taxes/__tests__/local-taxes.db.test.ts` (PostgreSQL, aussi avec
   `KLEDG_RLS=enforce`) : CVAE depuis les écritures et ajustements, avis de
   CFE, acompte depuis l'année précédente, brouillons idempotents datés depuis
-  le suivi, société nouvelle, 2030 et 2023, routes pour chaque rôle, exports,
-  contraintes de la base.
+  le suivi, société nouvelle, 2030 et 2023, cotisation minimum de la commune
+  et plancher du plafonnement, cases des formulaires de CVAE, routes pour
+  chaque rôle, exports (lignes du CSV, texte du PDF), contraintes de la base.
+- `components/features/local-taxes/__tests__/local-taxes-page.test.tsx` :
+  la page, dont la saisie de la cotisation minimum et des cases.
 - `lib/mcp/__tests__/local-tax-tools.test.ts`, la matrice des autorisations
   et l'isolation des sociétés (`lib/rls/__tests__`).
 

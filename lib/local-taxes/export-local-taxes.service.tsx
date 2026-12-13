@@ -47,6 +47,7 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
     ['Acompte du 15 juin', amount(cfe.schedule.acompteCents)],
     ['Solde du 15 décembre', amount(cfe.schedule.balanceCents)],
     ['Charge prévue au 63511', amount(cfe.expected.cents)],
+    ...(cfe.minimum.cotisationCents !== null ? [['Cotisation minimum de la commune', amount(cfe.minimum.cotisationCents)]] : []),
     [],
     ['CVAE', view.cvae.status === 'in-force' ? `Taux maximal ${view.cvae.maxRate ?? ''}` : '', cvaeStatusText(view)],
   ]
@@ -60,14 +61,16 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
       ['Transferts de charges (791)', amount(cvae.books.chargeTransfersCents)],
       ['Autres charges de gestion courante (65)', amount(-cvae.books.otherChargesCents)],
       ...cvae.adjustments.map((a) => [`Ajustement : ${a.label}`, amount(a.amountCents)]),
-      ['Valeur ajoutée retenue', amount(c.valueAdded.cents), c.valueAdded.capped ? 'Plafonnée' : ''],
+      ['Valeur ajoutée retenue', amount(c.valueAdded.cents), c.valueAdded.capped ? 'Plafonnée' : cvae.boxes.noValueAddedCap ? 'Sans plafonnement (case D0)' : ''],
       ['Taux effectif', c.rateLabel],
       ['CVAE brute', amount(c.grossCents)],
       ['Dégrèvement', amount(c.degrevementCents)],
-      ['CVAE', amount(c.cvaeCents)],
+      ...(c.exemptionsCents > 0 ? [['Exonérations (case G)', amount(c.exemptionsCents)]] : []),
+      ...(c.reductionCents > 0 ? [['Réduction supplémentaire (case H)', amount(c.reductionCents)]] : []),
+      ['CVAE', amount(c.cvaeCents), c.minimumApplied ? 'Cotisation minimum (CGI, art. 1586 septies)' : ''],
       ['Contribution complémentaire', amount(c.complementaryCents)],
       ['Total', amount(c.totalCents)],
-      [`Taxe additionnelle (CGI, art. 1600, III)${c.additionalTaxRateLabel ? `, ${c.additionalTaxRateLabel} de la CVAE` : ''}`, amount(c.additionalTaxCents), c.additionalTaxCents === null ? 'Taux non connu de Kledg pour cette année' : 'Sauf exonération'],
+      [`Taxe additionnelle (CGI, art. 1600, III)${c.additionalTaxRateLabel ? `, ${c.additionalTaxRateLabel} de la CVAE` : ''}`, amount(c.additionalTaxCents), c.additionalTaxCents === null ? 'Taux non connu de Kledg pour cette année' : c.additionalTaxExempt ? 'Exonérée (case J0)' : 'Sauf exonération'],
       ['Total avec la taxe additionnelle', amount(c.totalWithAdditionalTaxCents)],
     )
   }
@@ -75,10 +78,17 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
     rows.push(
       ['Acompte 1329-AC, chacun', amount(cvae.acomptes.eachCents)],
       ['Taxe additionnelle sur chaque acompte', amount(cvae.acomptes.additionalTaxCents)],
-      ['Total de chaque relevé 1329-AC', amount(cvae.acomptes.totalCents), cvae.acomptes.dispensed ? 'Dispense de paiement : 750 € ou moins' : ''],
+      ['Total de chaque relevé 1329-AC', amount(cvae.acomptes.totalCents), cvae.acomptes.dispensed ? 'Dispense de paiement : 750 € ou moins' : cvae.acomptes.dispenseNotChecked ? 'Dispense de 750 € du relevé 2026 : à vérifier sur le relevé de l’année' : ''],
     )
+    if (cvae.acomptes.complementaryCents !== null) rows.push(['Acompte unique de contribution complémentaire, 15 septembre 2025', amount(cvae.acomptes.complementaryCents)])
   }
-  if (view.plafonnement) rows.push(['Plafonnement en fonction de la valeur ajoutée, estimation', amount(view.plafonnement.excessCents), 'Sans le plancher de la cotisation minimum'])
+  if (view.plafonnement) {
+    rows.push([
+      'Plafonnement en fonction de la valeur ajoutée, estimation',
+      amount(view.plafonnement.excessCents),
+      view.plafonnement.minimumCfeCents === null ? 'Sans le plancher de la cotisation minimum' : 'Sans ramener la contribution sous la cotisation minimum de la commune',
+    ])
+  }
   rows.push([], ['Échéance', 'Date', 'Statut', 'Déposée le', 'Payée le', 'Montant'])
   for (const d of view.deadlines) rows.push([d.label, d.date, d.status.label, d.status.filedOn ?? '', d.status.paidOn ?? '', amount(d.status.amountCents)])
   rows.push([], ['Sources'])

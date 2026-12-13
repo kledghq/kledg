@@ -2973,25 +2973,42 @@ model RemunerationScenario {
 /// the CFE avis d'imposition as the user reads it in the professional space
 /// of impots.gouv.fr (Kledg cannot compute the rental value of CGI art. 1467
 /// nor the commune rate), and the manual adjustments of the value added of
-/// the CVAE (CGI art. 1586 sexies). Kledg never files nor pays: payments are
+/// the CVAE (CGI art. 1586 sexies), with what the company ticks or enters on
+/// the CVAE forms of the year (1329-AC and 1329-DEF) and the cotisation
+/// minimum of CFE of its commune, the floor of the plafonnement (CGI art.
+/// 1647 B sexies, IV). Kledg never files nor pays: payments are
 /// recorded in the declarations tracker (declaration_statuses).
 model LocalTaxYear {
-  id              String    @id @default(cuid())
-  companyId       String
+  id                      String    @id @default(cuid())
+  companyId               String
   /// Calendar year of imposition.
-  year            Int
+  year                    Int
   /// Total CFE of the avis (taxes additionnelles and frais included); null: not entered.
-  cfeTotal        Decimal?  @db.Decimal(15, 2)
+  cfeTotal                Decimal?  @db.Decimal(15, 2)
   /// Acompte of 15 June asked by the avis d'acompte (CGI art. 1679 quinquies); null: none or not entered.
-  cfeAcompte      Decimal?  @db.Decimal(15, 2)
+  cfeAcompte              Decimal?  @db.Decimal(15, 2)
   /// Date of the avis d'imposition.
-  cfeNoticeOn     DateTime?
-  cfeNote         String?
+  cfeNoticeOn             DateTime?
+  cfeNote                 String?
   /// Adjustments of the CVAE value added, JSON array of { id, label, amountCents } (signed).
-  cvaeAdjustments Json      @default("[]")
-  createdById     String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  cvaeAdjustments         Json      @default("[]")
+  /// Cotisation minimum of CFE the commune set for the company this year (CGI art. 1647 D), read on the avis: the plafonnement cannot bring the CET under it; null: not entered.
+  cfeMinimum              Decimal?  @db.Decimal(15, 2)
+  /// Exempt from the taxe additionnelle to the CVAE (CGI art. 1600): box M0 of the 1329-AC, J0 of the 1329-DEF.
+  cvaeAdditionalTaxExempt Boolean   @default(false)
+  /// Box D0 of both forms: a company "notamment à caractère financier", whose value added is not capped.
+  cvaeNoValueAddedCap     Boolean   @default(false)
+  /// Box G of the 1329-DEF: exemptions; null: none.
+  cvaeExemptions          Decimal?  @db.Decimal(15, 2)
+  /// Box H of the 1329-DEF: réduction supplémentaire; null: none.
+  cvaeReduction           Decimal?  @db.Decimal(15, 2)
+  /// Box G of each relevé 1329-AC of the year; null: none.
+  cvaeAcompteExemptions   Decimal?  @db.Decimal(15, 2)
+  /// Box H of each relevé 1329-AC of the year; null: none.
+  cvaeAcompteReduction    Decimal?  @db.Decimal(15, 2)
+  createdById             String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 

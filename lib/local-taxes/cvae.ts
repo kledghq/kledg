@@ -18,17 +18,26 @@
  *   is kept as it is. `cvaeValueAddedCap`.
  * - Franchise (art. 1586 septies, since 2024): no CVAE when its annual
  *   amount does not exceed 63 €. Until 2023 the article held a cotisation
- *   minimum instead, which @kledg/law does not hold: Kledg says so.
+ *   minimum instead (250 €, 125 € then 63 €), which @kledg/law does not
+ *   hold: the amounts below come from the versions of the article.
+ * - Exemptions and réduction supplémentaire (boxes G and H of both forms),
+ *   entered by the user: the books do not hold them. Box D0 (financial
+ *   companies and the like, notice of the 1329-DEF): no cap of the value
+ *   added.
  * - Taxe additionnelle (art. 1600, III, taxe pour frais de chambres de
  *   commerce et d'industrie): a fraction of the CVAE due, paid with each
- *   instalment and with the liquidation. Rates below.
+ *   instalment and with the liquidation, unless the company is exempt
+ *   (box J0 of the 1329-DEF, M0 of the 1329-AC). Rates below.
  * - Contribution complémentaire of 2025 (loi n° 2025-127, art. 62, not
  *   codified): 47,4 % of the CVAE of 2025; neither the taxe additionnelle
  *   nor the plafonnement apply to it (notice of the 1329-DEF 2025).
  * - Instalments (art. 1679 septies): two of 50 % of the CVAE computed on
  *   the last value added declared, when the CVAE of the year before exceeds
  *   1 500 €. `cvaeInstalments`. No payment for an instalment of 750 € at
- *   most (form 1329-AC-SD 2026, line 19).
+ *   most: the rule is written on the form 1329-AC-SD 2026 (line 19) and in
+ *   no article, so Kledg applies it to 2026 only and says so for the other
+ *   years. In 2025 a single instalment of the contribution complémentaire
+ *   was due on 15 September (loi n° 2025-127, art. 62, V, F).
  * - Rounding: the forms take whole euros, "les bases imposables et le
  *   montant de l'impôt sont arrondis à l'euro le plus proche", 0,50 counting
  *   for 1 (notices of the 1329-AC and 1329-DEF). The tests compare every
@@ -37,9 +46,8 @@
  * - Plafonnement of the CET (art. 1647 B sexies). `cetCap`.
  *
  * Not covered: groups (consolidated turnover, art. 1586 quater, I bis), the
- * exemptions and the additional reduction (boxes G and H), financial
- * companies (box D0), the single instalment of the contribution
- * complémentaire paid on 15 September 2025.
+ * adjustment of the first instalment (boxes J and K of the 1329-AC), the
+ * particular value added of the companies of box D0.
  */
 
 import { cetCap, cvaeInstalments, cvaeLiability, cvaeRate, cvaeValueAddedCap } from '@kledg/law'
@@ -54,8 +62,28 @@ export const CVAE_DECLARATION_THRESHOLD_CENTS = 15_250_000
 /** Franchise of CGI art. 1586 septies, in force from 2024 (LEGIARTI000048846991). */
 const CVAE_FRANCHISE_CENTS = 6_300
 const CVAE_FRANCHISE_FIRST_YEAR = 2024
-/** No payment for an instalment of 750 € at most (form 1329-AC-SD 2026, line 19). */
+/**
+ * No payment for an instalment of 750 € at most: "Vous êtes dispensé du
+ * paiement de l'acompte si celui-ci est inférieur ou égal à 750 €" (form
+ * 1329-AC-SD 2026, line 19). Neither CGI art. 1679 septies nor another
+ * article holds the rule, and @kledg/law holds the form of 2026 alone: the
+ * dispense is applied to that year, flagged as not checked for the others.
+ */
 const CVAE_INSTALMENT_DISPENSE_CENTS = 75_000
+const CVAE_INSTALMENT_DISPENSE_YEAR = 2026
+
+/**
+ * Cotisation minimum of CGI art. 1586 septies until 2023: the CVAE of a
+ * company whose turnover exceeds 500 000 € "ne peut [...] être inférieur
+ * à" 250 € (version LEGIARTI000021641654, 2010 to 2020), 125 € (version
+ * LEGIARTI000042908052, CVAE due for 2021 and 2022), 63 € (version
+ * LEGIARTI000046875474, CVAE due for 2023). Replaced by the franchise from
+ * 2024. @kledg/law holds the version of 2024 only: amounts kept here.
+ */
+function cvaeMinimumCents(year: number): number | null {
+  if (year >= CVAE_FRANCHISE_FIRST_YEAR) return null
+  return year >= 2023 ? 6_300 : year >= 2021 ? 12_500 : 25_000
+}
 
 /**
  * Taxe additionnelle à la CVAE (CGI art. 1600, III, 1), in hundredths of a
@@ -63,11 +91,15 @@ const CVAE_INSTALMENT_DISPENSE_CENTS = 75_000
  * 13,84 % for 2028, 27,68 % for 2029 (BOI-IF-AUT-10 §380; versions
  * LEGIARTI000053562172, LEGIARTI000049534935, LEGIARTI000051242816 and
  * LEGIARTI000051249045 of the article; forms 1329-DEF 2025, line 15, and
- * 1329-AC-SD 2026, line 15). 2024: the level "appliqué en 2024" that the
- * loi n° 2025-127 kept for 2026 and 2027 (BOI-IF-AUT-10 §380, remark).
- * Earlier years are not held: null.
+ * 1329-AC-SD 2026, line 15). Earlier years, from the versions of the
+ * article ("Son taux est égal à ..."), which @kledg/law does not hold:
+ * 1,73 % for 2020 (LEGIARTI000041468876), 3,46 % for 2021 and 2022
+ * (LEGIARTI000042908122), 6,92 % for 2023 (LEGIARTI000046898530), 9,23 %
+ * for 2024 (LEGIARTI000048846993), 13,84 % for 2025 (LEGIARTI000051217786),
+ * 5,59 % "pour 2014" (LEGIARTI000028419613). From 2015 to 2019 the rate was computed each year from the yield of the
+ * tax (III, 1 of the versions of the time): not held, null.
  */
-const ADDITIONAL_TAX_HUNDREDTHS: Readonly<Record<number, number>> = { 2024: 923, 2025: 1384, 2026: 923, 2027: 923, 2028: 1384, 2029: 2768 }
+const ADDITIONAL_TAX_HUNDREDTHS: Readonly<Record<number, number>> = { 2014: 559, 2020: 173, 2021: 346, 2022: 346, 2023: 692, 2024: 923, 2025: 1384, 2026: 923, 2027: 923, 2028: 1384, 2029: 2768 }
 
 /** Contribution complémentaire of 2025: 47,4 % of the CVAE (loi n° 2025-127, art. 62; form 1329-DEF 2025, line 20). */
 const COMPLEMENTARY_YEAR = 2025
@@ -146,13 +178,14 @@ interface Base {
 }
 
 /** Boxes B to E, shared by the liquidation and the instalments; null when the law holds no rule for the year. */
-function baseOf(year: number, turnoverCents: number, turnoverAnnualCents: number, valueAddedCents: number): Base | null {
+function baseOf(year: number, turnoverCents: number, turnoverAnnualCents: number, valueAddedCents: number, noValueAddedCap = false): Base | null {
   const rate = cvaeRate({ year, turnoverCents: roundToEuro(turnoverAnnualCents) })
   const producedCents = roundToEuro(valueAddedCents)
   const cap = cvaeValueAddedCap({ year, turnoverCents: Math.max(roundToEuro(turnoverCents), 0), valueAddedCents: producedCents })
   if (!rate.applicable || !cap.applicable) return null
-  const capCents = roundToEuro(cap.capCents)
-  const capped = producedCents > capCents
+  // Box D0: no amount in box D, and E is C x B (forms 1329-DEF and 1329-AC).
+  const capCents = noValueAddedCap ? 0 : roundToEuro(cap.capCents)
+  const capped = !noValueAddedCap && producedCents > capCents
   const keptCents = capped ? capCents : producedCents
   // The rate has at most three decimals (0,375 % in 2023): thousandths of a percent.
   const grossCents = keptCents > 0 ? shareToEuro(keptCents, Math.round(rate.ratePercent * 1000), 100_000) : 0
@@ -167,6 +200,14 @@ export interface CvaeInput {
   turnoverAnnualCents: number
   /** Value added of the period after the manual adjustments, before the cap. */
   valueAddedCents: number
+  /** Box D0: a company "notamment à caractère financier" (notice of the 1329-DEF), whose value added is not capped. */
+  noValueAddedCap?: boolean
+  /** Box G: exemptions (the facultative ones of art. 1586 nonies), as the user computed them. */
+  exemptionsCents?: number
+  /** Box H: réduction supplémentaire, taken by the company "sous sa responsabilité". */
+  reductionCents?: number
+  /** Box J0 (1329-DEF) or M0 (1329-AC): exempt from the taxe additionnelle. */
+  additionalTaxExempt?: boolean
 }
 
 export interface CvaeComputation {
@@ -184,17 +225,22 @@ export interface CvaeComputation {
   /** Box E. */
   grossCents: number
   degrevementCents: number
-  /** Box I1: after the dégrèvement, zero under the franchise of 63 €. Whole euros. */
+  /** Boxes G and H, to the euro. */
+  exemptionsCents: number
+  reductionCents: number
+  /** Box I1: F - G - H, zero under the franchise of 63 € (from 2024), raised to the cotisation minimum (until 2023). Whole euros. */
   cvaeCents: number
   franchise: boolean
-  /** A year before 2024, when art. 1586 septies set a cotisation minimum Kledg does not apply. */
-  minimumNotApplied: boolean
+  /** Until 2023: the CVAE was raised to the cotisation minimum of art. 1586 septies (250 €, 125 € or 63 €). */
+  minimumApplied: boolean
   /** 2025 only: 47,4 % of the CVAE (loi n° 2025-127, art. 62). */
   complementaryCents: number
   /** CVAE and contribution complémentaire, without the taxe additionnelle. */
   totalCents: number
-  /** Taxe additionnelle of art. 1600, III on the CVAE due; null when Kledg does not hold the rate of the year. */
+  /** Taxe additionnelle of art. 1600, III on the CVAE due, zero for an exempt company; null when Kledg does not hold the rate of the year. */
   additionalTaxCents: number | null
+  /** Box J0: the company said it is exempt from the taxe additionnelle. */
+  additionalTaxExempt: boolean
   /** "9,23 %", null when the rate is not held. */
   additionalTaxRateLabel: string | null
   /** What the 1329-DEF asks before the instalments paid: CVAE, taxe additionnelle and contribution complémentaire. */
@@ -205,9 +251,10 @@ export function computeCvae(input: CvaeInput): CvaeComputation {
   const status = cvaeYearStatus(input.year)
   const liability = status === 'in-force' ? cvaeLiability({ year: input.year, turnoverCents: input.turnoverAnnualCents }) : null
   const declarationRequired = liability?.applicable ? liability.liable : false
-  const base = status === 'in-force' ? baseOf(input.year, input.turnoverCents, input.turnoverAnnualCents, input.valueAddedCents) : null
+  const base = status === 'in-force' ? baseOf(input.year, input.turnoverCents, input.turnoverAnnualCents, input.valueAddedCents, input.noValueAddedCap) : null
   const additionalTaxRateLabel = cvaeAdditionalTaxRateLabel(input.year)
-  const nothing = { rateLabel: percentLabel(0), ratePercent: 0, grossCents: 0, degrevementCents: 0, cvaeCents: 0, franchise: false, minimumNotApplied: false, complementaryCents: 0, totalCents: 0, totalWithAdditionalTaxCents: 0 }
+  const additionalTaxExempt = input.additionalTaxExempt === true
+  const nothing = { rateLabel: percentLabel(0), ratePercent: 0, grossCents: 0, degrevementCents: 0, exemptionsCents: 0, reductionCents: 0, cvaeCents: 0, franchise: false, minimumApplied: false, complementaryCents: 0, totalCents: 0, totalWithAdditionalTaxCents: 0, additionalTaxExempt }
   if (!base) {
     const beforeCapCents = roundToEuro(input.valueAddedCents)
     return { year: input.year, status, declarationRequired, taxable: false, valueAdded: { beforeCapCents, capCents: 0, capped: false, cents: beforeCapCents }, ...nothing, additionalTaxCents: null, additionalTaxRateLabel: null }
@@ -219,11 +266,20 @@ export function computeCvae(input: CvaeInput): CvaeComputation {
   }
   // Box F: the dégrèvement never makes the CVAE negative.
   const degrevementCents = Math.min(base.grossCents, base.reliefCents)
-  const net = base.grossCents - degrevementCents
+  // Boxes G and H, then I1 = F - G - H (never negative).
+  const exemptionsCents = Math.max(roundToEuro(input.exemptionsCents ?? 0), 0)
+  const reductionCents = Math.max(roundToEuro(input.reductionCents ?? 0), 0)
+  const net = Math.max(base.grossCents - degrevementCents - exemptionsCents - reductionCents, 0)
   const franchise = input.year >= CVAE_FRANCHISE_FIRST_YEAR && net > 0 && net <= CVAE_FRANCHISE_CENTS
-  const cvaeCents = franchise ? 0 : net
+  // Until 2023 the CVAE of a company above 500 000 € of turnover "et dont la valeur ajoutée n'était pas
+  // intégralement exonérée" could not be under the cotisation minimum (notice of the 1329-DEF 2025, box I1):
+  // a box G covering the whole of box F counts as a value added wholly exempt.
+  const minimumCents = cvaeMinimumCents(input.year)
+  const whollyExempt = exemptionsCents > 0 && exemptionsCents >= base.grossCents - degrevementCents
+  const minimumApplied = minimumCents !== null && !whollyExempt && net < minimumCents
+  const cvaeCents = franchise ? 0 : minimumApplied ? minimumCents : net
   const additionalHundredths = ADDITIONAL_TAX_HUNDREDTHS[input.year]
-  const additionalTaxCents = additionalHundredths === undefined ? null : shareToEuro(cvaeCents, additionalHundredths, 10_000)
+  const additionalTaxCents = additionalHundredths === undefined ? null : additionalTaxExempt ? 0 : shareToEuro(cvaeCents, additionalHundredths, 10_000)
   const complementaryCents = input.year === COMPLEMENTARY_YEAR ? shareToEuro(cvaeCents, COMPLEMENTARY_PER_MILLE, 1000) : 0
   return {
     year: input.year,
@@ -235,12 +291,15 @@ export function computeCvae(input: CvaeInput): CvaeComputation {
     rateLabel: percentLabel(base.ratePercent),
     grossCents: base.grossCents,
     degrevementCents,
+    exemptionsCents,
+    reductionCents,
     cvaeCents,
     franchise,
-    minimumNotApplied: input.year < CVAE_FRANCHISE_FIRST_YEAR,
+    minimumApplied,
     complementaryCents,
     totalCents: cvaeCents + complementaryCents,
     additionalTaxCents,
+    additionalTaxExempt,
     additionalTaxRateLabel,
     totalWithAdditionalTaxCents: cvaeCents + complementaryCents + (additionalTaxCents ?? 0),
   }
@@ -255,34 +314,74 @@ export interface CvaeAcomptes {
   additionalTaxCents: number | null
   /** Box P: what each relevé asks, CVAE and taxe additionnelle. */
   totalCents: number | null
-  /** Box P of 750 € at most: no payment (line 19 of the 1329-AC-SD). */
+  /** Box P of 750 € at most in 2026: no payment (line 19 of the 1329-AC-SD 2026). */
   dispensed: boolean
+  /** Box P of 750 € at most in another year: the form of 2026 dispenses from paying, Kledg does not hold the form of this year. */
+  dispenseNotChecked: boolean
+  /**
+   * 2025 only: the single instalment of the contribution complémentaire due
+   * on 15 September 2025 (box O of the relevé of September, carried to box
+   * L2 of the 1329-DEF), 100 % of the contribution "calculé d'après la
+   * cotisation sur la valeur ajoutée retenue pour le paiement du second
+   * acompte" (loi n° 2025-127, art. 62, V, F): 47,4 % of twice the acompte
+   * dû (box I), a reading of Kledg, which does not hold the relevé of 2025.
+   * Null the other years and when the instalments cannot be computed.
+   */
+  complementaryCents: number | null
 }
 
-const NO_ACOMPTE = { eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false } as const
+const NO_ACOMPTE = { eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null } as const
+
+/** What the user ticks or enters on the relevé 1329-AC of a year: boxes D0, G, H and M0. */
+export interface CvaeAcompteOptions {
+  noValueAddedCap?: boolean
+  /** Box G of each relevé. */
+  exemptionsCents?: number
+  /** Box H of each relevé. */
+  reductionCents?: number
+  additionalTaxExempt?: boolean
+}
 
 /**
  * The two instalments of `year` (1329-AC, art. 1679 septies): due when the
  * CVAE of the year before exceeds the threshold (1 500 € since 2021), each
  * 50 % of the CVAE computed with the scale of the year on the last value
  * added declared (`reference`, the figures of the year before), after the
- * dégrèvement, plus the taxe additionnelle; no payment when the total of a
- * relevé is 750 € at most. None after the abolition.
+ * dégrèvement, less the exemptions and the réduction supplémentaire of the
+ * relevé (boxes G and H), plus the taxe additionnelle unless the company is
+ * exempt (box M0); no payment when the total of a relevé is 750 € at most
+ * (2026). None after the abolition.
  */
-export function cvaeAcomptes(year: number, previousCvaeCents: number | null, reference: Omit<CvaeInput, 'year'> | null): CvaeAcomptes {
+export function cvaeAcomptes(
+  year: number,
+  previousCvaeCents: number | null,
+  reference: Pick<CvaeInput, 'turnoverCents' | 'turnoverAnnualCents' | 'valueAddedCents'> | null,
+  options: CvaeAcompteOptions = {},
+): CvaeAcomptes {
   if (cvaeYearStatus(year) !== 'in-force') return { due: false, ...NO_ACOMPTE }
   if (previousCvaeCents === null) return { due: null, ...NO_ACOMPTE }
   const law = cvaeInstalments({ year, previousYearCvaeCents: previousCvaeCents, referenceCvaeCents: 0 })
   if (!law.applicable) return { due: null, ...NO_ACOMPTE }
   if (!law.due) return { due: false, ...NO_ACOMPTE }
-  const base = reference ? baseOf(year, reference.turnoverCents, reference.turnoverAnnualCents, reference.valueAddedCents) : null
+  const base = reference ? baseOf(year, reference.turnoverCents, reference.turnoverAnnualCents, reference.valueAddedCents, options.noValueAddedCap) : null
   if (!base) return { due: true, ...NO_ACOMPTE }
   // Box F: (E - dégrèvement) x 50 %, nothing when E does not exceed the dégrèvement.
-  const eachCents = base.grossCents <= base.reliefCents ? 0 : shareToEuro(base.grossCents - base.reliefCents, 50, 100)
+  const beforeReductionCents = base.grossCents <= base.reliefCents ? 0 : shareToEuro(base.grossCents - base.reliefCents, 50, 100)
+  // Box I: F - G - H, never negative; box L is box I without the adjustment of the first instalment (J and K).
+  const eachCents = Math.max(beforeReductionCents - Math.max(roundToEuro(options.exemptionsCents ?? 0), 0) - Math.max(roundToEuro(options.reductionCents ?? 0), 0), 0)
   const additionalHundredths = ADDITIONAL_TAX_HUNDREDTHS[year]
-  const additionalTaxCents = additionalHundredths === undefined ? null : shareToEuro(eachCents, additionalHundredths, 10_000)
+  const additionalTaxCents = additionalHundredths === undefined ? null : options.additionalTaxExempt ? 0 : shareToEuro(eachCents, additionalHundredths, 10_000)
   const totalCents = eachCents + (additionalTaxCents ?? 0)
-  return { due: true, eachCents, additionalTaxCents, totalCents, dispensed: totalCents <= CVAE_INSTALMENT_DISPENSE_CENTS }
+  const small = totalCents <= CVAE_INSTALMENT_DISPENSE_CENTS
+  return {
+    due: true,
+    eachCents,
+    additionalTaxCents,
+    totalCents,
+    dispensed: small && year === CVAE_INSTALMENT_DISPENSE_YEAR,
+    dispenseNotChecked: small && year !== CVAE_INSTALMENT_DISPENSE_YEAR,
+    complementaryCents: year === COMPLEMENTARY_YEAR ? shareToEuro(eachCents * 2, COMPLEMENTARY_PER_MILLE, 1000) : null,
+  }
 }
 
 /**
@@ -305,10 +404,10 @@ export function plafonnementRate(year: number): number | null {
  * kept for the CVAE, brought to a full year by the caller (I of the
  * article); a negative one gives a ceiling of zero. Neither the taxe
  * additionnelle (II of the article) nor the contribution complémentaire of
- * 2025 count. Kledg does not know the cotisation minimum of the commune:
- * the caller passes it when it does, 0 otherwise, and the page says the
- * estimate ignores that floor. Null when the CFE or the value added is
- * unknown.
+ * 2025 count. The cotisation minimum of the commune is the one the user
+ * entered (local_taxes.cfeMinimum): the caller passes it, 0 while it is
+ * not entered, and the page then says the estimate ignores that floor.
+ * Null when the CFE or the value added is unknown.
  */
 export function plafonnementEstimate(
   year: number,

@@ -10,6 +10,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import { DateInput } from '@/components/ui/date-input'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -99,6 +100,12 @@ function CfeCard({ companyId, view, canWrite, onSaved }: { companyId: string; vi
   const [counterpart, setCounterpart] = React.useState<'bank' | 'payable'>('bank')
   const [busy, setBusy] = React.useState<string | null>(null)
   const { saving, save } = useSave(companyId, year, onSaved)
+  const [minimum, setMinimum] = React.useState<number | null>(cfe.minimum.cotisationCents)
+  const minimumSave = useSave(companyId, year, onSaved)
+  const submitMinimum = (event: React.FormEvent) => {
+    event.preventDefault()
+    void minimumSave.save({ cfeMinimumCents: minimum }, minimum === null ? 'Cotisation minimum retirée' : 'Cotisation minimum enregistrée')
+  }
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
@@ -170,6 +177,26 @@ function CfeCard({ companyId, view, canWrite, onSaved }: { companyId: string; vi
               Enregistrer l’avis
             </Button>
           </form>
+        ) : null}
+
+        {canWrite ? (
+          <form onSubmit={submitMinimum} className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+            <Field
+              label="Cotisation minimum de la commune"
+              htmlFor="cfe-minimum"
+              optional
+              hint={`Le montant de la cotisation minimum de ${year} pour votre commune (CGI, art. 1647 D), lu sur l’avis : le dégrèvement du plafonnement ne ramène pas la contribution en dessous (CGI, art. 1647 B sexies, IV).`}
+            >
+              <AmountInput id="cfe-minimum" value={minimum} onValueChange={setMinimum} />
+            </Field>
+            <Button type="submit" variant="outline" loading={minimumSave.saving}>
+              Enregistrer la cotisation minimum
+            </Button>
+          </form>
+        ) : cfe.minimum.cotisationCents !== null ? (
+          <div className="divide-y">
+            <Line label="Cotisation minimum de la commune" value={<Amount value={euros(cfe.minimum.cotisationCents)} />} hint="Plancher du plafonnement en fonction de la valeur ajoutée (CGI, art. 1647 B sexies, IV)." />
+          </div>
         ) : null}
 
         {canWrite && cfe.situation !== 'creation-year' ? (
@@ -270,6 +297,71 @@ function AdjustmentsEditor({ companyId, view, canWrite, onSaved }: { companyId: 
   )
 }
 
+/**
+ * What the books do not say about the CVAE forms of the year: the exemption
+ * from the taxe additionnelle (box M0 of the 1329-AC, J0 of the 1329-DEF),
+ * box D0, and the amounts of boxes G and H of both forms.
+ */
+function CvaeBoxesForm({ companyId, view, onSaved }: { companyId: string; view: LocalTaxesView; onSaved: () => void }) {
+  const { boxes } = view.cvae
+  const [exempt, setExempt] = React.useState(boxes.additionalTaxExempt)
+  const [noCap, setNoCap] = React.useState(boxes.noValueAddedCap)
+  const [exemptions, setExemptions] = React.useState<number | null>(boxes.exemptionsCents)
+  const [reduction, setReduction] = React.useState<number | null>(boxes.reductionCents)
+  const [acompteExemptions, setAcompteExemptions] = React.useState<number | null>(boxes.acompteExemptionsCents)
+  const [acompteReduction, setAcompteReduction] = React.useState<number | null>(boxes.acompteReductionCents)
+  const { saving, save } = useSave(companyId, view.year, onSaved)
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault()
+    void save(
+      { cvaeBoxes: { additionalTaxExempt: exempt, noValueAddedCap: noCap, exemptionsCents: exemptions, reductionCents: reduction, acompteExemptionsCents: acompteExemptions, acompteReductionCents: acompteReduction } },
+      'Cases des déclarations de CVAE enregistrées',
+    )
+  }
+  return (
+    <form onSubmit={submit} className="space-y-3" aria-label="Cases des déclarations de CVAE">
+      <p className="text-sm font-medium">Cases des déclarations 1329-AC et 1329-DEF de {view.year}</p>
+      <div className="flex items-start gap-2">
+        <Checkbox id="cvae-additional-tax-exempt" checked={exempt} onCheckedChange={(checked) => setExempt(checked === true)} aria-describedby="cvae-additional-tax-exempt-hint" />
+        <div className="space-y-1">
+          <Label htmlFor="cvae-additional-tax-exempt">Société exonérée de la taxe additionnelle (cases M0 et J0)</Label>
+          <p id="cvae-additional-tax-exempt-hint" className="text-muted-foreground text-xs">
+            Notamment&nbsp;: activité exclusivement non commerciale (CGI, art. 92), loueurs de chambres ou d’appartements meublés (CGI, art. 1459, 3°), chefs d’institution et maîtres de pension, sociétés d’assurance mutuelles, artisans inscrits au répertoire des
+            métiers et non électeurs de la chambre de commerce et d’industrie, caisses de crédit agricole et de crédit mutuel, caisses d’épargne et de prévoyance, coopératives agricoles et sociétés d’intérêt collectif agricole, artisans pêcheurs et sociétés de
+            pêche artisanale, entreprises totalement exonérées de CVAE de plein droit (notice de la déclaration 1329-DEF, cadre J0). Les exonérations facultatives de CVAE n’exonèrent pas de la taxe additionnelle.
+          </p>
+        </div>
+      </div>
+      <div className="flex items-start gap-2">
+        <Checkbox id="cvae-no-cap" checked={noCap} onCheckedChange={(checked) => setNoCap(checked === true)} aria-describedby="cvae-no-cap-hint" />
+        <div className="space-y-1">
+          <Label htmlFor="cvae-no-cap">Valeur ajoutée non plafonnée (case D0)</Label>
+          <p id="cvae-no-cap-hint" className="text-muted-foreground text-xs">
+            Pour certaines entreprises, notamment à caractère financier (notice de la déclaration 1329-DEF)&nbsp;: la CVAE se calcule sur toute la valeur ajoutée. Leur valeur ajoutée suit des règles propres, à reprendre dans les ajustements.
+          </p>
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Exonérations (case G de la 1329-DEF)" htmlFor="cvae-exemptions" optional hint="Exonérations facultatives de CVAE acquises avant 2024 (CGI, art. 1586 nonies), que vous calculez.">
+          <AmountInput id="cvae-exemptions" value={exemptions} onValueChange={setExemptions} />
+        </Field>
+        <Field label="Réduction supplémentaire (case H de la 1329-DEF)" htmlFor="cvae-reduction" optional hint="Autre réduction à laquelle vous pouvez prétendre, sous votre responsabilité.">
+          <AmountInput id="cvae-reduction" value={reduction} onValueChange={setReduction} />
+        </Field>
+        <Field label="Exonérations de chaque acompte (case G de la 1329-AC)" htmlFor="cvae-acompte-exemptions" optional hint="Par relevé : la part exonérée, ou la proportion tirée de l’avis de CFE de l’année précédente (CGI, art. 1679 septies).">
+          <AmountInput id="cvae-acompte-exemptions" value={acompteExemptions} onValueChange={setAcompteExemptions} />
+        </Field>
+        <Field label="Réduction de chaque acompte (case H de la 1329-AC)" htmlFor="cvae-acompte-reduction" optional hint="Par relevé, pour ne pas verser plus que la CVAE que vous estimez due (CGI, art. 1679 septies).">
+          <AmountInput id="cvae-acompte-reduction" value={acompteReduction} onValueChange={setAcompteReduction} />
+        </Field>
+      </div>
+      <Button type="submit" variant="outline" loading={saving}>
+        Enregistrer les cases
+      </Button>
+    </form>
+  )
+}
+
 function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: LocalTaxesView; canWrite: boolean; onSaved: () => void }) {
   const { cvae, year } = view
   const c = cvae.computation
@@ -327,30 +419,45 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
               <Line
                 label="Valeur ajoutée retenue"
                 value={<Amount value={euros(c.valueAdded.cents)} />}
-                hint={c.valueAdded.capped ? 'Plafonnée à 80 % du chiffre d’affaires, 85 % au-delà de 7,6 millions d’euros (CGI, art. 1586 sexies, I, 7).' : 'Arrondie à l’euro, comme sur les déclarations.'}
+                hint={
+                  c.valueAdded.capped
+                    ? 'Plafonnée à 80 % du chiffre d’affaires, 85 % au-delà de 7,6 millions d’euros (CGI, art. 1586 sexies, I, 7).'
+                    : cvae.boxes.noValueAddedCap
+                      ? 'Sans plafonnement (case D0). Arrondie à l’euro, comme sur les déclarations.'
+                      : 'Arrondie à l’euro, comme sur les déclarations.'
+                }
                 strong
               />
             </div>
             <AdjustmentsEditor companyId={companyId} view={view} canWrite={canWrite} onSaved={onSaved} />
             <div className="grid gap-3 sm:grid-cols-3">
               <StatCard label="Taux effectif" value={c.taxable ? c.rateLabel : 'Non imposable'} hint={c.taxable ? 'Arrondi au centième (CGI, art. 1586 quater)' : 'Chiffre d’affaires jusqu’à 500 000 €'} />
-              <StatCard label="CVAE" value={<Amount value={euros(c.cvaeCents)} />} hint={c.franchise ? 'Non due : 63 € ou moins' : c.degrevementCents > 0 ? `Après un dégrèvement de ${(c.degrevementCents / 100).toLocaleString('fr-FR')} €` : 'Après dégrèvement'} />
+              <StatCard label="CVAE" value={<Amount value={euros(c.cvaeCents)} />} hint={c.franchise ? 'Non due : 63 € ou moins' : c.minimumApplied ? 'Cotisation minimum (CGI, art. 1586 septies)' : c.exemptionsCents + c.reductionCents > 0 ? `Après ${frEuros(c.exemptionsCents + c.reductionCents)} € d’exonérations et de réduction (cases G et H)` : c.degrevementCents > 0 ? `Après un dégrèvement de ${(c.degrevementCents / 100).toLocaleString('fr-FR')} €` : 'Après dégrèvement'} />
               <StatCard label="Déclaration 1330-CVAE" value={c.declarationRequired ? 'Obligatoire' : 'Non requise'} hint="Au-delà de 152 500 € de chiffre d’affaires" />
             </div>
-            {c.minimumNotApplied ? (
+            {c.minimumApplied ? (
               <p className="text-muted-foreground text-sm">
-                Jusqu’en 2023, la CVAE d’une entreprise dont le chiffre d’affaires dépassait 500&nbsp;000&nbsp;€ ne pouvait pas être inférieure à une cotisation minimum (63&nbsp;€ en 2023)&nbsp;: Kledg ne l’applique pas, ni la taxe additionnelle de ces années.
+                Jusqu’en 2023, la CVAE d’une entreprise dont le chiffre d’affaires dépassait 500&nbsp;000&nbsp;€ ne pouvait pas être inférieure à une cotisation minimum (250&nbsp;€ jusqu’en 2020, 125&nbsp;€ en 2021 et 2022, 63&nbsp;€ en 2023&nbsp;: CGI, art. 1586 septies)&nbsp;: la CVAE de {year} est portée à ce montant.
               </p>
+            ) : null}
+            {c.additionalTaxCents === null && c.taxable ? (
+              <p className="text-muted-foreground text-sm">Kledg ne connaît pas le taux de la taxe additionnelle de {year} (de 2015 à 2019, il était calculé chaque année)&nbsp;: reprenez-le de votre déclaration de l’époque.</p>
             ) : null}
             {c.taxable ? (
               <div className="divide-y">
-                {c.complementaryCents > 0 ? <Line label="Contribution complémentaire de 2025 (47,4 %)" value={<Amount value={euros(c.complementaryCents)} />} /> : null}
+                {c.exemptionsCents > 0 ? <Line label="Exonérations (case G)" value={<Amount value={euros(-c.exemptionsCents)} />} /> : null}
+                {c.reductionCents > 0 ? <Line label="Réduction supplémentaire (case H)" value={<Amount value={euros(-c.reductionCents)} />} /> : null}
+                {c.complementaryCents > 0 ? <Line label="Contribution complémentaire de 2025 (47,4 %)" value={<Amount value={euros(c.complementaryCents)} />} /> : null}
                 {c.additionalTaxCents !== null ? (
                   <>
                     <Line
                       label={`Taxe additionnelle pour frais de chambres de commerce et d’industrie (${c.additionalTaxRateLabel} de la CVAE)`}
                       value={<Amount value={euros(c.additionalTaxCents)} />}
-                      hint="CGI, art. 1600, III. Non due, notamment, par les activités exclusivement non commerciales et par les artisans inscrits au répertoire des métiers qui ne sont pas électeurs de la chambre de commerce : cochez alors la case d’exonération de la déclaration."
+                      hint={
+                        c.additionalTaxExempt
+                          ? 'Société exonérée (case J0 de la déclaration 1329-DEF, M0 des relevés 1329-AC).'
+                          : 'CGI, art. 1600, III. Non due, notamment, par les activités exclusivement non commerciales et par les artisans inscrits au répertoire des métiers qui ne sont pas électeurs de la chambre de commerce : cochez alors la case d’exonération ci-dessous.'
+                      }
                     />
                     <Line label="Total de la déclaration 1329-DEF, avant acomptes versés" value={<Amount value={euros(c.totalWithAdditionalTaxCents)} />} hint="Montants en euros entiers, comme sur la déclaration." strong />
                   </>
@@ -366,13 +473,21 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
                     Avec la taxe additionnelle ({c.additionalTaxRateLabel}, soit <Amount value={euros(cvae.acomptes.additionalTaxCents)} />), chaque relevé s’élève à <Amount value={euros(cvae.acomptes.totalCents)} />.
                   </>
                 ) : null}
-                {cvae.acomptes.dispensed ? ' Ce total ne dépasse pas 750 € : vous êtes dispensé du paiement de l’acompte (relevé 1329-AC, ligne 19).' : null}
+                {cvae.acomptes.dispensed ? ' Ce total ne dépasse pas 750 € : vous êtes dispensé du paiement de l’acompte (relevé 1329-AC, ligne 19).' : null}
+                {cvae.acomptes.dispenseNotChecked ? ` Ce total ne dépasse pas 750 € : le relevé 1329-AC de 2026 dispense alors du paiement (ligne 19). Kledg n’a pas le relevé de ${year} : vérifiez-le avant de ne rien payer.` : null}
+                {cvae.acomptes.complementaryCents !== null ? (
+                  <>
+                    {' '}
+                    Acompte unique de contribution complémentaire, à verser au plus tard le 15 septembre 2025&nbsp;: <Amount value={euros(cvae.acomptes.complementaryCents)} /> (47,4&nbsp;% de la CVAE retenue pour le second acompte, loi n° 2025-127, art. 62).
+                  </>
+                ) : null}
               </p>
             ) : cvae.acomptes.due === false ? (
               <p className="text-muted-foreground text-sm">Pas d’acompte de CVAE en {year}&nbsp;: la CVAE {year - 1} ne dépassait pas 1&nbsp;500&nbsp;€.</p>
             ) : null}
           </>
         )}
+        {canWrite ? <CvaeBoxesForm companyId={companyId} view={view} onSaved={onSaved} /> : null}
       </CardContent>
     </Card>
   )
@@ -463,7 +578,7 @@ export function LocalTaxesPage({ companyId }: { companyId: string }) {
     router.replace(`${pathname}?${params.toString()}`)
   }
   const exportUrl = (format: 'pdf' | 'csv') => `${base}/export?${new URLSearchParams({ ...(view ? { year: String(view.year) } : {}), format })}`
-  const key = view ? `${view.year}:${JSON.stringify([view.cfe.avis, view.cvae.adjustments])}` : ''
+  const key = view ? `${view.year}:${JSON.stringify([view.cfe.avis, view.cfe.minimum.cotisationCents, view.cvae.adjustments, view.cvae.boxes])}` : ''
 
   return (
     <div className="space-y-6">
@@ -540,7 +655,7 @@ export function LocalTaxesPage({ companyId }: { companyId: string }) {
             <StatCard
               label="Plafonnement (estimation)"
               value={view.plafonnement ? <Amount value={euros(view.plafonnement.excessCents)} /> : 'Avis à saisir'}
-              hint={view.plafonnement ? `Au-delà de ${(view.plafonnement.rate / 1000).toFixed(3).replace('.', ',')} % de la valeur ajoutée, à demander avec le 1327-CET-SD. Le dégrèvement ne ramène pas la CFE sous la cotisation minimum de la commune, que Kledg ne connaît pas` : 'CGI, art. 1647 B sexies'}
+              hint={view.plafonnement ? `Au-delà de ${(view.plafonnement.rate / 1000).toFixed(3).replace('.', ',')} % de la valeur ajoutée, à demander avec le 1327-CET-SD. ${view.plafonnement.minimumCfeCents === null ? 'Le dégrèvement ne ramène pas la contribution sous la cotisation minimum de la commune : saisissez-la dans la carte de la CFE, l’estimation l’ignore tant qu’elle manque' : `Sans ramener la contribution sous la cotisation minimum de la commune (${frEuros(view.plafonnement.minimumCfeCents)} €)`}` : 'CGI, art. 1647 B sexies'}
             />
           </section>
 
@@ -566,7 +681,7 @@ export function LocalTaxesPage({ companyId }: { companyId: string }) {
                 ))}
               </ul>
               <p className="text-muted-foreground mt-3 text-xs">
-                <StatusBadge tone="info">Non couvert</StatusBadge> la mensualisation de la CFE, la taxe additionnelle de CVAE pour les chambres de commerce, les frais de gestion, les régimes particuliers de valeur ajoutée (banques, holdings, location), les groupes et la répartition par établissement.
+                <StatusBadge tone="info">Non couvert</StatusBadge> la mensualisation de la CFE, les frais de gestion, les régimes particuliers de valeur ajoutée (banques, holdings, location), les groupes et la répartition par établissement.
               </p>
             </CardContent>
           </Card>
