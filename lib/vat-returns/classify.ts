@@ -344,8 +344,9 @@ export const isRefundRequestedCode = (code: string) => code.startsWith(VAT_RETUR
  * Proceeds of the disposal of fixed assets: 757 "Produits des cessions
  * d'immobilisations" (PCG in force from 2025, ANC 2022-06) and 775
  * "Produits des cessions d'éléments d'actif", its account in the list before
- * (PCG art. 932-1, @kledg/law `pcgAccountBefore2025`). Notices 3310-NOT-CA3-SD (line A2: "les cessions
- * d'immobilisations") and 3517-S-NOT-SD (line 11).
+ * (PCG art. 932-1, @kledg/law `pcgAccountBefore2025`). Their lines: CA3 A2
+ * and CA12 11, from @kledg/law `ca3OperationLine` and `ca12DisposalLine`
+ * (forms.ts).
  */
 const DISPOSAL_PROCEEDS_BEFORE_2025 = listedAccountBefore2025('775', '2024-12-31').code
 export const isAssetDisposalCode = (code: string) => starts(code, disposalEntryAccounts({ asset: 'intangibleOrTangible' }).price.number, DISPOSAL_PROCEEDS_BEFORE_2025)

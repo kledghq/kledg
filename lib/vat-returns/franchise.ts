@@ -52,7 +52,7 @@
 
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr } from '@/lib/utils/date'
-import { franchiseEligibility, proratedFranchiseCeiling } from '@kledg/law'
+import { franchiseEligibility, franchiseReferenceAmounts, proratedFranchiseCeiling } from '@kledg/law'
 
 export type FranchiseActivity = 'general' | 'lawyer_author_performer'
 
@@ -112,20 +112,32 @@ export interface TurnoverDay {
  * less the operations left out (exempt lines and sales located in another
  * member state, read from the invoices), day by day. A day of sales never
  * goes under zero because of them: the invoices only correct what the
- * books hold.
+ * books hold. `otherMemberStates`: the part of `leftOut` located in
+ * another member state. From 2027 the amount compared with the French
+ * ceiling is that of `franchiseReferenceAmounts` of @kledg/law (CIBS art.
+ * L233-14), from the national operations and those of the other member
+ * states of the day.
  */
-export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[]): TurnoverDay[] {
-  const out = new Map<string, { totalCents: number; servicesCents: number }>()
-  for (const d of leftOut) {
-    const sum = out.get(d.day) ?? { totalCents: 0, servicesCents: 0 }
-    out.set(d.day, { totalCents: sum.totalCents + d.totalCents, servicesCents: sum.servicesCents + d.servicesCents })
+export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[], otherMemberStates: readonly TurnoverDay[] = []): TurnoverDay[] {
+  const byDay = (rows: readonly TurnoverDay[]) => {
+    const out = new Map<string, { totalCents: number; servicesCents: number }>()
+    for (const d of rows) {
+      const sum = out.get(d.day) ?? { totalCents: 0, servicesCents: 0 }
+      out.set(d.day, { totalCents: sum.totalCents + d.totalCents, servicesCents: sum.servicesCents + d.servicesCents })
+    }
+    return out
   }
+  const out = byDay(leftOut)
+  const elsewhere = byDay(otherMemberStates)
   return days.map((d) => {
     const less = out.get(d.day)
     if (!less) return d
     // A credit note of a left-out sale lowered class 70 too: its negative amount comes back in
     const cap = (cents: number, off: number) => (cents >= 0 ? Math.max(cents - off, 0) : cents - off)
-    return { day: d.day, totalCents: cap(d.totalCents, less.totalCents), servicesCents: cap(d.servicesCents, less.servicesCents) }
+    const nationalCents = cap(d.totalCents, less.totalCents)
+    const law = franchiseReferenceAmounts({ asOf: d.day, nationalOperationsCents: nationalCents, otherMemberStatesOperationsCents: elsewhere.get(d.day)?.totalCents ?? 0 })
+    // LAW-MISSING: the amount compared with the ceilings before 2027 (CGI art. 293 D, I): franchiseReferenceAmounts holds CIBS art. L233-14 only, so the national operations count as they are
+    return { day: d.day, totalCents: law.applicable ? law.frenchCeilingAmountCents : nationalCents, servicesCents: cap(d.servicesCents, less.servicesCents) }
   })
 }
 
@@ -142,7 +154,7 @@ export interface RevenueTreatment {
   vatTreatment: string | null
 }
 
-// LAW-MISSING: which class 70 accounts are services for the services ceiling (CGI art. 293 B, I, 2°; CIBS L233-9 from 2027): incomeStatementPlacement puts 701 to 706 on the same poste "Production vendue" (PCG art. 821-2) without splitting goods from services; franchiseReferenceAmounts (CIBS L233-14, L233-15) composes the amounts from 2027 only, nothing before (CGI art. 293 D, I)
+// LAW-MISSING: which class 70 accounts are services for the services ceiling (CGI art. 293 B, I, 2°; CIBS L233-9 from 2027): incomeStatementPlacement puts 701 to 706 on the same poste "Production vendue" (PCG art. 821-2) without splitting goods from services; franchiseReferenceAmounts (CIBS L233-14) has no services amount
 /** Services in the sense of the services ceiling: 704, 705 and 706. */
 const isServicesAccount = (code: string) => code.startsWith('704') || code.startsWith('705') || code.startsWith('706')
 

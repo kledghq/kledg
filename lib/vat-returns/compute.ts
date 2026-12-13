@@ -96,10 +96,10 @@
 
 import type { VatMovements, RateBucket } from './classify'
 import { mainlandRates, type DeclaredRates } from './classify'
-import { CA12_LINES, CA3_LINES, RATE_LINE_KINDS, rateLineOf, VAT_FORMS_MILLESIME, type FormLineDef } from './forms'
+import { CA12_LINES, CA3_LINES, ca12DisposalLineDef, ca3OperationLines, RATE_LINE_KINDS, rateLineOf, VAT_FORMS_MILLESIME, type FormLineDef } from './forms'
 import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
-import { ca12Totals, ca3CadreA, ca3Totals, simplifiedRegimeInstalments, vatCreditRefundMinimum, type VatRefundRequest } from '@kledg/law'
+import { ca12Totals, ca3CadreA, ca3Totals, simplifiedRegimeInstalments, vatCreditRefundMinimum, vatRates, type VatRefundRequest } from '@kledg/law'
 import { addIsoDays } from '@/lib/utils/date'
 
 type LineStatus = 'computed' | 'entered' | 'manual' | 'total'
@@ -357,6 +357,16 @@ function otherRates(rates: Map<number, { baseCents: number; vatCents: number }>,
 
 const UNIDENTIFIED_DEF: FormLineDef = { code: '?', box: null, label: 'TVA dont le taux n’a pas pu être déterminé, à répartir sur les lignes de taux', columns: 'base-tax' }
 
+/**
+ * A rate of Guadeloupe, Martinique and La Réunion in force at the end of the
+ * period (@kledg/law `vatRates`), "de 8,5 %"; "en vigueur" when the period
+ * is not dated or the law holds no rate for it.
+ */
+function overseasRateLabel(periodEnd: string | undefined, kind: 'normalBp' | 'reducedBp'): string {
+  const law = periodEnd === undefined ? null : vatRates({ asOf: periodEnd, territory: 'overseas' })
+  return law?.applicable ? `de ${rateLabel(law[kind])}` : kind === 'normalBp' ? 'normal en vigueur' : 'réduit en vigueur'
+}
+
 const rateLabel = (rate: number) => `${rate % 100 === 0 ? rate / 100 : String(rate / 100).replace('.', ',')} %`
 
 function rateLines(form: VatForm, rates: Map<number, { baseCents: number; vatCents: number }>, declared: DeclaredRates, unidentified: { baseCents: number; vatCents: number }): VatReturnLine[] {
@@ -414,6 +424,10 @@ function roundCadreA(lines: VatReturnLine[]): void {
 function computeCA3(input: ComputeInput): VatReturnComputation {
   const m = input.movements
   const L = CA3_LINES
+  // The lines the notice names for a disposal of a fixed asset (A2) and an import (A4, deducted VAT on 24)
+  const disposal = ca3OperationLines('fixedAssetDisposal')
+  const imported = ca3OperationLines('import')
+  if (!imported.deductibleVat) throw new Error('Kledg ne connaît pas la ligne de la TVA déductible sur importations du formulaire 3310-CA3-SD.')
   // Disposals and self-supplies of fixed assets: base on line A2, tax on the rate lines with the sales
   const rates = byRate([m.collected, m.assetDisposals, m.selfSupplies, m.autoliquidationGoods, m.autoliquidationServices, m.autoliquidationArt2831, m.autoliquidationDomestic])
   const other = otherRates(rates, input.rates)
@@ -481,10 +495,10 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
   const lines: VatReturnLine[] = [
     lineOf(L.A1, 'computed', { baseCents: sum(m.collected.map((b) => b.baseCents)) }, 'Ventes et prestations taxées : base des ventes dont la TVA est au compte 44571 (exigible sur la période).'),
     m.assetDisposals.length > 0 || m.selfSupplies.length > 0 || m.autoliquidationDomestic.length > 0
-      ? lineOf(L.A2, 'computed', { baseCents: sum([...m.assetDisposals, ...m.selfSupplies, ...m.autoliquidationDomestic].map((b) => b.baseCents)) }, 'Cessions d’immobilisations taxées (comptes 757 ou 775 seuls dans leur écriture), livraisons à soi-même d’immobilisations (compte 72 seul dans son écriture) et achats en France dont la société est redevable (TVA autoliquidée au sous-compte 44573 (44526 avant)) ; leur TVA est sur les lignes de taux. Ajoutez les autres livraisons à soi-même, que Kledg compte en A1.')
-      : manual(L.A2, 'Cessions d’immobilisations, livraisons à soi-même : Kledg les compte en A1, déplacez-les ici, sauf celles comptabilisées seules dans leur écriture (comptes 757, 775 ou 72). Les achats en France dont la société est redevable (sous-traitance du bâtiment, déchets) y viennent seuls quand leur TVA est au sous-compte 44573 (44526 avant).'),
+      ? lineOf(disposal.base, 'computed', { baseCents: sum([...m.assetDisposals, ...m.selfSupplies, ...m.autoliquidationDomestic].map((b) => b.baseCents)) }, 'Cessions d’immobilisations taxées (comptes 757 ou 775 seuls dans leur écriture), livraisons à soi-même d’immobilisations (compte 72 seul dans son écriture) et achats en France dont la société est redevable (TVA autoliquidée au sous-compte 44573 (44526 avant)) ; leur TVA est sur les lignes de taux. Ajoutez les autres livraisons à soi-même, que Kledg compte en A1.')
+      : manual(disposal.base, 'Cessions d’immobilisations, livraisons à soi-même : Kledg les compte en A1, déplacez-les ici, sauf celles comptabilisées seules dans leur écriture (comptes 757, 775 ou 72). Les achats en France dont la société est redevable (sous-traitance du bâtiment, déchets) y viennent seuls quand leur TVA est au sous-compte 44573 (44526 avant).'),
     lineOf(L.A3, 'computed', { baseCents: sum(m.autoliquidationServices.map((b) => b.baseCents)) }, 'Services achetés à un prestataire non établi en France (TVA autoliquidée au compte 4452, contrepartie hors comptes 60 et 2, ou au sous-compte 44572, prestataire établi hors de l’Union).'),
-    lineOf(L.A4, 'computed', { baseCents: sum(m.autoliquidationImports.map((b) => b.baseCents)) }, 'Importations : TVA autoliquidée au sous-compte 44575 (44527 avant) (CGI, art. 1695), base en charges ou immobilisations de la même écriture.'),
+    lineOf(imported.base, 'computed', { baseCents: sum(m.autoliquidationImports.map((b) => b.baseCents)) }, 'Importations : TVA autoliquidée au sous-compte 44575 (44527 avant) (CGI, art. 1695), base en charges ou immobilisations de la même écriture.'),
     base(L.A5, 'Sorties de régime fiscal suspensif taxées (CGI, art. 277 A) : à remplir à la main.'),
     base(L.B1, 'Redevables de l’accise sur les produits pétroliers seulement : à remplir à la main.'),
     lineOf(L.B2, 'computed', { baseCents: sum(m.autoliquidationGoods.map((b) => b.baseCents)) }, 'Acquisitions intracommunautaires de biens (TVA autoliquidée au compte 4452, contrepartie en achats 60 ou immobilisations 2).'),
@@ -525,7 +539,7 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
     l22,
     l2C,
     total(L.L23, deductibleEuros, deductibleCents, 'Somme des lignes 19 à 2C arrondies.'),
-    lineOf(L.L24, 'computed', { amountCents: m.deductibleImportsCents }, 'TVA déduite (44562, 44566) dans les écritures d’importation : comprise dans les lignes 19 et 20.'),
+    lineOf(imported.deductibleVat, 'computed', { amountCents: m.deductibleImportsCents }, 'TVA déduite (44562, 44566) dans les écritures d’importation : comprise dans les lignes 19 et 20.'),
     total(L.L25, credit, creditCents, 'Ligne 23 moins ligne 16, quand elle est positive.'),
     total(L.TD, due, dueCents, 'Ligne 16 moins ligne 23, quand elle est positive.'),
     refund > 0
@@ -570,6 +584,7 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
 function computeCA12(input: ComputeInput): VatReturnComputation {
   const m = input.movements
   const L = CA12_LINES
+  const overseasRate = (kind: 'normalBp' | 'reducedBp') => overseasRateLabel(input.periodEnd, kind)
   // No line of intra-Community acquisitions on the CA12: they are taxed on the rate lines (notice 3517-S-SD 2026, lines 5A to 13)
   const rates = byRate([m.collected, m.autoliquidationGoods])
   // No import line on the CA12 (a company that imports files under the réel normal): to split by hand
@@ -595,7 +610,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   // Disposals of fixed assets (757, 775) alone in their entry: line 11, in line 16 and off the base of the acomptes
   const l11 =
     m.assetDisposals.length > 0
-      ? lineOf(L.L11, 'computed', { baseCents: sum(m.assetDisposals.map((b) => b.baseCents)), amountCents: sum(m.assetDisposals.map((b) => b.vatCents)) }, 'Cessions d’immobilisations taxées : écritures dont la TVA collectée n’a pour produit que les comptes 757 ou 775. Déduites de la base des acomptes (ligne 57).')
+      ? lineOf(ca12DisposalLineDef(), 'computed', { baseCents: sum(m.assetDisposals.map((b) => b.baseCents)), amountCents: sum(m.assetDisposals.map((b) => b.vatCents)) }, 'Cessions d’immobilisations taxées : écritures dont la TVA collectée n’a pour produit que les comptes 757 ou 775. Déduites de la base des acomptes (ligne 57).')
       : null
   // Self-supplies of fixed assets (72) alone in their entry: line 12, in line 16 and off the base of the acomptes
   const l12 =
@@ -708,7 +723,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
     manual(L.AA, 'Achats d’électricité, de gaz naturel, de chaleur ou de froid auprès d’un fournisseur établi hors de France : à déplacer depuis la ligne AC ou les lignes de taux.'),
     ab,
     ac,
-    l11 ?? manual(L.L11, 'Cessions d’immobilisations : Kledg les compte avec les ventes, déplacez-les ici.'),
+    l11 ?? manual(ca12DisposalLineDef(), 'Cessions d’immobilisations : Kledg les compte avec les ventes, déplacez-les ici.'),
     l12 ?? manual(L.L12, 'Livraisons à soi-même : Kledg lit celles d’immobilisations au compte 72, seul dans son écriture ; les autres sont comptées avec les ventes, déplacez-les ici.'),
     l13 ?? manual(L.L13, 'Autres opérations imposables : droits d’auteur soumis à la retenue de TVA, à remplir à la main. Les achats en France dont la société est redevable (sous-traitance du bâtiment, déchets) y viennent seuls quand leur TVA est au sous-compte 44573 (44526 avant).'),
     total(L.L16, taxEuros, taxCents, 'Somme des lignes 5A à 13 arrondies.'),

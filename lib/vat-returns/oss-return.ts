@@ -8,7 +8,8 @@
  *
  * - Period: the calendar quarter (CGI art. 298 sexdecies G, V, `ossScheme`
  *   of @kledg/law), the return and its payment due by the last day of the
- *   month after it (Directive art. 369f and 369i).
+ *   month after it (`ossReturnDueDate` of @kledg/law; Directive art. 369f
+ *   and 369i).
  * - What it lists: per member state of consumption, per rate, goods
  *   (distance sales) and services apart, the taxable amount and the VAT,
  *   as the return asks them (art. 369g). The supplies of the quarter are
@@ -31,9 +32,8 @@
  *   bases (allocateCents), as the posting plan splits it.
  */
 
-import { ossCorrectionDeadline, ossScheme } from '@kledg/law'
+import { ossCorrectionDeadline, ossReturnDueDate, ossScheme } from '@kledg/law'
 import { allocateCents } from '@/lib/invoices/amounts'
-import { lastDayOfMonth } from '@/lib/utils/date'
 
 export interface OssInvoice {
   id: string
@@ -87,7 +87,7 @@ export interface OssQuarter {
   quarter: number
   start: string
   end: string
-  /** Last day to file and pay: the last day of the month after the quarter. */
+  /** Last day to file and pay (`ossReturnDueDate` of @kledg/law): the last day of the month after the quarter. */
   dueDate: string
 }
 
@@ -96,7 +96,9 @@ const pad = (n: number) => String(n).padStart(2, '0')
 /**
  * The quarter of a key "2026-T3", null when it is not one or when no
  * version of CGI art. 298 sexdecies G held by @kledg/law applies to it. Its
- * days are the period of the return of `ossScheme`.
+ * days are the period of the return of `ossScheme`, its due date that of
+ * `ossReturnDueDate` (CGI ann. IV art. 41 nonies; payment the same day, CGI
+ * art. 298 sexdecies G, VIII).
  */
 export function ossQuarterOf(key: string): OssQuarter | null {
   const match = /^(\d{4})-T([1-4])$/.exec(key)
@@ -105,17 +107,16 @@ export function ossQuarterOf(key: string): OssQuarter | null {
   const quarter = Number(match[2])
   const scheme = ossScheme({ asOf: `${year}-${pad((quarter - 1) * 3 + 1)}-01`, operation: 'services' })
   if (!scheme.applicable) return null
-  const lastMonth = Number(scheme.periodEnd.slice(5, 7))
-  // LAW-MISSING: due date of the one-stop shop return and its payment, Directive 2006/112/CE art. 369 septies and 369 decies (CGI art. 298 sexdecies G does not set it)
-  const dueYear = lastMonth === 12 ? year + 1 : year
-  const dueMonth = lastMonth === 12 ? 1 : lastMonth + 1
+  const due = ossReturnDueDate({ asOf: scheme.periodEnd })
+  if (!due.applicable) return null
   return {
     period: key,
     year,
     quarter,
     start: scheme.periodStart,
     end: scheme.periodEnd,
-    dueDate: `${dueYear}-${pad(dueMonth)}-${pad(lastDayOfMonth(dueYear, dueMonth))}`,
+    // The VAT is paid by the same day (paymentLastDay)
+    dueDate: due.paymentLastDay < due.lastDay ? due.paymentLastDay : due.lastDay,
   }
 }
 

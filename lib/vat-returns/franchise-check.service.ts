@@ -29,6 +29,11 @@ interface Row {
   total: bigint | null
 }
 
+/** A row left out of the French ceilings: `elsewhere` for a sale located in another member state. */
+interface LeftOutRow extends Row {
+  elsewhere: boolean
+}
+
 export async function loadFranchiseCheck(companyId: string, now?: Date): Promise<FranchiseCheck | null> {
   const today = todayParis(now)
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { vatRegime: true, foundationDate: true, deadlineSettings: true } })
@@ -47,8 +52,8 @@ export async function loadFranchiseCheck(companyId: string, now?: Date): Promise
   `
   // Left out of the French ceilings: exempt lines and sales located in another member state, on the class 70
   // accounts of validated sales invoices in euros, at the date of their entry; a credit note (381) comes back in.
-  const leftOut = await prisma.$queryRaw<Row[]>`
-    SELECT e."date" AS day, il."accountCode" AS account,
+  const leftOut = await prisma.$queryRaw<LeftOutRow[]>`
+    SELECT e."date" AS day, il."accountCode" AS account, (i."vatCountry" IS NOT NULL) AS elsewhere,
       round(sum(il."totalExclTax" * (CASE WHEN i."typeCode" = '381' THEN -1 ELSE 1 END)) * 100)::bigint AS total
     FROM "invoice_lines" il
     JOIN "invoices" i ON i."id" = il."invoiceId"
@@ -57,12 +62,16 @@ export async function loadFranchiseCheck(companyId: string, now?: Date): Promise
       AND e."status" = 'validated' AND il."accountCode" LIKE '70%'
       AND (il."vatExemption" IS NOT NULL OR i."vatCountry" IS NOT NULL)
       AND e."date" >= ${new Date(`${year - 1}-01-01T00:00:00.000Z`)} AND e."date" <= ${new Date(`${today}T00:00:00.000Z`)}
-    GROUP BY 1, 2
+    GROUP BY 1, 2, 3
   `
   // The accounts marked "excluded" on the deduction coefficient page: the only marker of a sale booked without an invoice
   const settings = await prisma.revenueAccountSetting.findMany({ where: { companyId, vatTreatment: { not: null } }, select: { accountCode: true, vatTreatment: true } })
   const toRow = (r: Row) => ({ day: calendarDayOf(r.day) as string, accountCode: r.account, totalCents: Number(r.total ?? 0) })
-  const days = franchiseTurnover(withoutExcludedAccounts(rows.map(toRow), settings), withoutExcludedAccounts(leftOut.map(toRow), settings))
+  const days = franchiseTurnover(
+    withoutExcludedAccounts(rows.map(toRow), settings),
+    withoutExcludedAccounts(leftOut.map(toRow), settings),
+    withoutExcludedAccounts(leftOut.filter((r) => r.elsewhere).map(toRow), settings),
+  )
   const previous = days.filter((d) => d.day < `${year}-01-01`)
   return checkFranchiseCeilings({
     asOf: today,
