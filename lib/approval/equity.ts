@@ -19,8 +19,11 @@
  * The articles do not apply to a company in sauvegarde or redressement
  * judiciaire, or under such a plan (last alinéa): the user says so.
  *
- * The test, the four months, the version read on the approval day and the
- * threshold are the Catala rule of @kledg/law (`equityBelowHalfCapital`).
+ * The test, the four months, the version read on the approval day, the
+ * threshold and the application of L225-248 to the SAS (L227-1) are the
+ * Catala rules of @kledg/law (`equityBelowHalfCapital`); the minimum capital
+ * of an SA (L224-2) is `minimumShareCapital`. A day before the first version
+ * the law holds throws.
  * The closes come from the fiscal years Kledg holds: the exercice in which
  * the losses are noted is the one the approval falls in, and the exercices
  * Kledg does not hold yet are assumed to last twelve months.
@@ -32,7 +35,7 @@
  * Pure: no database, no clock. Server side only (it imports @kledg/law).
  */
 
-import { equityBelowHalfCapital as equityRule } from '@kledg/law'
+import { equityBelowHalfCapital as equityRule, minimumShareCapital } from '@kledg/law'
 
 import { addMonthsEom } from '@/lib/deadlines/engine'
 import { addIsoDays } from '@/lib/utils/date'
@@ -91,13 +94,8 @@ export interface EquityAlert {
   sources: LegalSource[]
 }
 
-// LAW-MISSING: minimum share capital of an SA (37 000 €), Code de commerce art. L224-2 (an input of equityBelowHalfCapital)
-/** Minimum share capital of an SA (C. com. L224-2): the floor of its capital threshold (R225-166-1, b). */
-export const SA_MINIMUM_CAPITAL_CENTS = 3_700_000
-
-// LAW-MISSING: L225-248 applied to the SAS and SASU, Code de commerce art. L227-1
-type RuleForm = 'SARL' | 'SA'
-const RULE_FORM: Partial<Record<ApprovalForm, RuleForm>> = { SARL: 'SARL', EURL: 'SARL', SA: 'SA', SAS: 'SA', SASU: 'SA' }
+/** The form of the article: L223-42 (SARL, EURL), L225-248 (SA), L225-248 by L227-1 (SAS, SASU). */
+const RULE_FORM: Partial<Record<ApprovalForm, 'SARL' | 'SA' | 'SAS'>> = { SARL: 'SARL', EURL: 'SARL', SA: 'SA', SAS: 'SAS', SASU: 'SAS' }
 
 /** The articles in the version read on the approval day (`reduction`: the 2023 version, with its décret). */
 function sourcesOf(form: ApprovalForm, reduction: boolean): LegalSource[] {
@@ -163,6 +161,10 @@ export function equityBelowHalfCapital(input: EquityInput): EquityAlert | null {
   if (!input.form || !ruleForm || input.capitalCents === null || input.capitalCents <= 0) return null
   const readOn = input.approvedOn ?? input.expectedApprovalOn ?? addIsoDays(input.fiscalYear.endDate, 1)
   const { closes, known } = closesFromApproval(input.fiscalYear, input.followingYears ?? [], input.approvedOn)
+  // Minimum capital of an SA (L224-2), the floor of its capital threshold (R225-166-1, b); none for an SAS (L227-1)
+  const minimum = input.form === 'SA' ? minimumShareCapital({ asOf: readOn, form: 'SA', shareCapitalCents: input.capitalCents }) : null
+  if (minimum && !minimum.applicable) throw new RangeError(`No version of Code de commerce art. L224-2 on ${readOn}`)
+  const minimumCents = minimum?.applicable ? minimum.minimumCents : null
   const rule = equityRule({
     asOf: readOn,
     form: ruleForm,
@@ -171,10 +173,11 @@ export function equityBelowHalfCapital(input: EquityInput): EquityAlert | null {
     lossesNotedYearEnd: closes[0],
     inSafeguardOrReceivership: input.inSafeguardOrReceivership ?? false,
     ...(input.totalAssetsCents != null && { totalAssetsCents: input.totalAssetsCents }),
-    minimumCapitalCents: input.form === 'SA' ? SA_MINIMUM_CAPITAL_CENTS : 0,
+    ...(minimumCents !== null && { minimumCapitalCents: minimumCents }),
   })
+  if (!rule.applicable) throw new RangeError(`No version of Code de commerce art. ${ruleForm === 'SARL' ? 'L223-42' : 'L225-248'} on ${readOn}`)
   // Half the capital, exact: the rule compares twice the equity with the capital
-  if (!rule.applicable || !rule.applies) return null
+  if (!rule.applies) return null
   const halfCapitalCents = Math.ceil(input.capitalCents / 2)
   const decisionDeadline = input.approvedOn ? rule.decisionDeadline : null
   // The losses are noted when the accounts are approved, during the next exercice: two exercices after that one
@@ -193,10 +196,11 @@ export function equityBelowHalfCapital(input: EquityInput): EquityAlert | null {
   const decision = decisionDeadline
     ? `au plus tard le ${decisionDeadline.split('-').reverse().join('/')}`
     : "dans les quatre mois qui suivent l'approbation des comptes"
+  const minimumText = minimumCents ? `le capital minimal de ${minimumCents % 100 === 0 ? euros(minimumCents).replace(/,00(?=\u00a0€$)/, '') : euros(minimumCents)} s’il est plus élevé` : null
   const threshold =
     capitalReduction?.thresholdCents != null
-      ? `${euros(capitalReduction.thresholdCents)}, soit 1\u00a0% du total du bilan${input.form === 'SA' ? ' ou le capital minimal de 37\u00a0000\u00a0€ s’il est plus élevé' : ''}`
-      : `1\u00a0% du total du bilan de la dernière clôture${input.form === 'SA' ? ', ou le capital minimal de 37\u00a0000\u00a0€ s’il est plus élevé' : ''}`
+      ? `${euros(capitalReduction.thresholdCents)}, soit 1\u00a0% du total du bilan${minimumText ? ` ou ${minimumText}` : ''}`
+      : `1\u00a0% du total du bilan de la dernière clôture${minimumText ? `, ou ${minimumText}` : ''}`
   const reduction =
     capitalReduction && capitalReduction.capitalAboveThreshold !== false
       ? ` Si les capitaux propres ne sont toujours pas reconstitués à cette date et que le capital social dépasse alors le seuil fixé par décret (${threshold}), il doit être ramené à ce seuil au plus tard à la clôture du deuxième exercice suivant (le ${frDay(capitalReduction.reduceBy)}${reduceByAssumed ? ' pour des exercices de douze mois' : ''}).`
