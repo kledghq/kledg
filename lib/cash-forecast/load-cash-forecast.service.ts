@@ -211,7 +211,7 @@ function cfeAmount(context: CompanyContext, deadline: TrackedDeadline): number |
     const row = context.localTaxes.find((a) => a.year === y && a.cfeTotalCents !== null)
     return row ? { totalCents: row.cfeTotalCents as number, acompteCents: row.cfeAcompteCents } : null
   }
-  const schedule = cfeSchedule(avisOf(year), avisOf(year - 1), 'normal')
+  const schedule = cfeSchedule(year, avisOf(year), avisOf(year - 1), 'normal')
   return deadline.ruleId === 'cfe' ? schedule.balanceCents : schedule.acompteCents || null
 }
 

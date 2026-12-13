@@ -116,7 +116,8 @@ export const PAYEES: readonly PayeeEntry[] = [
   { match: ['CONSEIL REGIONAL', 'REGION'], with: ['SUBVENTION', 'AIDE'], name: 'région', credit: 'subvention', confidence: 'high' },
 
   // Services
-  { match: ['INFOGREFFE', 'GREFFE', 'LEGALSTART', 'LEGALPLACE', 'CAPTAIN CONTRAT', 'INPI', 'ANNONCES LEGALES', 'BODACC', 'JOURNAL OFFICIEL'], name: 'formalités', debit: 'formalites', confidence: 'high' },
+  { match: ['INFOGREFFE', 'GREFFE', 'LEGALSTART', 'LEGALPLACE', 'CAPTAIN CONTRAT', 'INPI', 'BODACC', 'JOURNAL OFFICIEL'], name: 'formalités', debit: 'formalites', confidence: 'high' },
+  { match: ['ANNONCES LEGALES', 'ANNONCE LEGALE'], name: 'annonce légale', debit: 'annonces-legales', confidence: 'high' },
   { match: ['WEWORK', 'MORNING', 'KWERK', 'REGUS', 'SPACES', 'SEDOMICILIER', 'KANDBAZ', 'DOMICILIATION'], name: 'espace de travail', debit: 'coworking', confidence: 'medium' },
   { match: ['WELCOME TO THE JUNGLE', 'INDEED', 'HELLOWORK', 'APEC'], name: 'recrutement', debit: 'recrutement', confidence: 'high' },
   { match: ['ADECCO', 'MANPOWER', 'RANDSTAD', 'SYNERGIE', 'START PEOPLE', 'PROMAN', 'CRIT INTERIM'], name: 'agence d’intérim', debit: 'interim', confidence: 'high' },

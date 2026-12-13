@@ -103,6 +103,8 @@ describe('2054-SD of the worked example', () => {
       ['tangible', 5_300_000, 4_000_000, 620_000, 8_680_000],
       ['financial', 0, 300_000, 0, 300_000],
     ])
+    // Total of the table of PCG art. 832-1 (fixedAssetsTable of @kledg/law)
+    expect(report.rubriquesTotal).toEqual({ openingCents: 5_300_000, increasesCents: 5_800_000, decreasesCents: 620_000, closingCents: 10_480_000 })
   })
 })
 
@@ -113,6 +115,8 @@ describe('2055-SD and 2033-C-SD of the worked example', () => {
     expect(report.form2055.find((r) => r.id === 'office')?.amounts).toEqual({ opening: 100_000, allowance: 60_000, decrease: 40_000, closing: 120_000 })
     expect(report.form2055.find((r) => r.id === 'transport')).toMatchObject({ codes: { allowance: 'QI' }, amounts: { allowance: 400_000, closing: 400_000 } })
     expect(report.form2055.find((r) => r.id === 'grandTotal')?.amounts).toEqual({ opening: 100_000, allowance: 460_000, decrease: 40_000, closing: 520_000 })
+    // The depreciation table of the annexe (PCG art. 832-1, depreciationTable of @kledg/law)
+    expect(report.depreciationTotal).toEqual({ openingCents: 100_000, increasesCents: 460_000, decreasesCents: 40_000, closingCents: 520_000 })
     expect(report.checks.find((c) => c.id === 'balance-sheet-depreciation')).toMatchObject({ booksCents: 520_000, ok: true })
   })
 

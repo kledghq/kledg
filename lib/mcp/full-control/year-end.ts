@@ -23,13 +23,27 @@ import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { euros, isoDate, ownedFiscalYear } from './resolve'
 import { companyLock, fiscalYearTargets } from './fingerprint'
+import { depreciationAllowanceAccounts, depreciationForYear, fecFileName, periodClosingDeadline, resultAllocationAccounts, resultOfTheYear } from '@kledg/law'
+import { inForce } from '@/lib/utils/law-format'
+
+/** Accounts, articles and the FEC name the descriptions quote, from @kledg/law. */
+const labels = (sources: ReadonlyArray<{ label: string }>) => sources.map((source) => source.label).join(', ')
+const DEPRECIATION = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
+const DEPRECIATION_CHARGE = (DEPRECIATION.debitSubdivision ?? DEPRECIATION.debit).number
+const DEPRECIATION_CREDIT = DEPRECIATION.credit?.number ?? ''
+const DEPRECIATION_RULE = labels(depreciationForYear({ startDate: '2025-01-01', fiscalYearStart: '2025-01-01', fiscalYearEnd: '2025-12-31', annualCents: 0 }).sources)
+const PROFIT_ACCOUNT = resultOfTheYear({ incomeCents: 1, expensesCents: 0 }).account ?? ''
+const LOSS_ACCOUNT = resultOfTheYear({ incomeCents: 0, expensesCents: 1 }).account ?? ''
+const PERIOD_LOCK = labels(periodClosingDeadline({ nextPeriodEnd: '2000-01-31', closedOn: '2000-01-31' }).sources)
+const RESERVES = resultAllocationAccounts({ form: 'company', profit: true }).reserves
+const FEC_EXAMPLE = inForce(fecFileName({ siren: '123456789', closingDate: '2025-12-31' }), 'LPF art. A47 A-1').fileName
 
 const fiscalYearId = z.string().min(1).describe('Fiscal year id, from list_fiscal_years.')
 
 const generateDepreciation = fullControlTool({
   name: 'generate_depreciation',
   title: 'Générer les dotations',
-  description: `Books the missing depreciation entries of a fiscal year (Générer les dotations): one VALIDATED entry per fixed asset in the OD journal on the last day of the year, debit 6811 / credit 28 (PCG art. 214-13, prorata temporis). Allowances already booked are skipped, so running it twice books nothing twice. Refused on a closed year. ${ACTS_AS_USER} ${TWO_STEP} The dry run lists each allowance and the total.`,
+  description: `Books the missing depreciation entries of a fiscal year (Générer les dotations): one VALIDATED entry per fixed asset in the OD journal on the last day of the year, debit ${DEPRECIATION_CHARGE} / credit ${DEPRECIATION_CREDIT} (${DEPRECIATION_RULE}, prorata temporis). Allowances already booked are skipped, so running it twice books nothing twice. Refused on a closed year. ${ACTS_AS_USER} ${TWO_STEP} The dry run lists each allowance and the total.`,
   input: { fiscalYearId },
   permission: { entries: ['create', 'validate'] },
   amounts: 'euros',
@@ -70,7 +84,7 @@ const generateDepreciation = fullControlTool({
 const closeFiscalYearTool = fullControlTool({
   name: 'close_fiscal_year',
   title: "Clôturer l'exercice",
-  description: `Closes a fiscal year (clôture), irreversibly and in one transaction: closing entry bringing the result to 120 / 129, next fiscal year and its chart, opening entry (à-nouveaux), then the year is locked for good (PCG art. 1031-4). Refused while drafts remain, before the end date, or when an earlier year is open. ${ACTS_AS_USER} ${TWO_STEP} The dry run is the closing simulation: result, entries, next year and the blocking errors.`,
+  description: `Closes a fiscal year (clôture), irreversibly and in one transaction: closing entry bringing the result to ${PROFIT_ACCOUNT} / ${LOSS_ACCOUNT}, next fiscal year and its chart, opening entry (à-nouveaux), then the year is locked for good (${PERIOD_LOCK}). Refused while drafts remain, before the end date, or when an earlier year is open. ${ACTS_AS_USER} ${TWO_STEP} The dry run is the closing simulation: result, entries, next year and the blocking errors.`,
   input: { fiscalYearId },
   permission: { closing: ['execute'] },
   amounts: 'euros',
@@ -146,8 +160,8 @@ const allocateInput = {
   date: isoDate.describe("Date of the shareholders' meeting (assemblée) that voted the allocation, in that fiscal year."),
   dividends: euros.optional().describe('Dividends voted, in euros (default 0).'),
   otherReserves: euros.optional().describe('Amount put to other reserves (autres réserves), in euros (default 0).'),
-  statutoryReserves: euros.optional().describe('Amount the statuts send to reserves (réserves statutaires, account 1063), taken before the distributable profit, in euros (default 0).'),
-  fromReserves: euros.optional().describe('Distribution drawn on the autres réserves (account 1068), on top of the dividends taken on the distributable profit (Code de commerce art. L. 232-11, al. 2), in euros (default 0).'),
+  statutoryReserves: euros.optional().describe(`Amount the statuts send to reserves (réserves statutaires, account ${RESERVES.statutory.number}), taken before the distributable profit, in euros (default 0).`),
+  fromReserves: euros.optional().describe(`Distribution drawn on the autres réserves (account ${RESERVES.other.number}), on top of the dividends taken on the distributable profit (Code de commerce art. L. 232-11, al. 2), in euros (default 0).`),
 }
 
 const allocateResultTool = fullControlTool({
@@ -201,7 +215,7 @@ const allocateResultTool = fullControlTool({
 const exportFecTool = fullControlTool({
   name: 'export_fec',
   title: 'Exporter le FEC',
-  description: `Exports the FEC (fichier des écritures comptables, LPF art. A47 A-1) of a fiscal year: the file name (SirenFECAAAAMMJJ.txt), its content (tab separated, validated entries only) and the compliance report of the file (errors and warnings). A FEC above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB is refused, like export_report: the user downloads it from Kledg. Within the export limit of the user. ${ACTS_AS_USER}`,
+  description: `Exports the FEC (fichier des écritures comptables, LPF art. A47 A-1) of a fiscal year: the file name (SIREN, FEC and the closing date, e.g. ${FEC_EXAMPLE}.txt), its content (tab separated, validated entries only) and the compliance report of the file (errors and warnings). A FEC above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB is refused, like export_report: the user downloads it from Kledg. Within the export limit of the user. ${ACTS_AS_USER}`,
   input: { fiscalYearId },
   permission: { reports: ['export'] },
   amounts: 'euros',

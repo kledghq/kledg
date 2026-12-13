@@ -18,6 +18,16 @@ import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER } from './descriptions'
 import { accountIdsByCode, euros, fiscalYearOfDay, isoDate, ownedFiscalYear } from './resolve'
 import { accountCode } from '@/lib/api/zod-fields'
+import { decliningDepreciationAllowed, depreciationAllowanceAccounts } from '@kledg/law'
+import { inForce, lawToday } from '@/lib/utils/law-format'
+
+/** Depreciation accounts (PCG art. 1221-68, 1212-28) and the article on used assets (CGI ann. II art. 22), from @kledg/law. */
+const DEPRECIATION = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
+const DEPRECIATION_CREDIT = DEPRECIATION.credit?.number ?? ''
+const DEPRECIATION_CHARGE = (DEPRECIATION.debitSubdivision ?? DEPRECIATION.debit).number
+const USED_ASSET_RULE = inForce(decliningDepreciationAllowed({ asOf: lawToday(), listedCategory: true, usedWhenAcquired: true, normalDurationYears: 5 }), 'CGI ann. II art. 22')
+  .sources.map((source) => source.label)
+  .join(', ')
 
 async function targetFiscalYear(companyId: string, fiscalYearId?: string) {
   if (fiscalYearId) return ownedFiscalYear(companyId, fiscalYearId)
@@ -86,7 +96,7 @@ const createJournalTool = fullControlTool({
 const createFixedAssetTool = fullControlTool({
   name: 'create_fixed_asset',
   title: 'Créer une immobilisation',
-  description: `Creates a fixed asset (immobilisation) with its depreciation plan, checked against the PCG rules (art. 213-1 to 213-3 by entry mode, acquisitionType; art. 214-1 to 214-19). Accounts are given by number (asset 2x, depreciation 28x, expense 6811x). Depreciation entries are then booked per fiscal year by generate_depreciation. For an asset acquired before the first fiscal year in Kledg, give the depreciation already booked (openingDepreciation, as of openingDepreciationDate, usually the first day of that fiscal year): the remaining amount is spread over the remaining life. ${ACTS_AS_USER}`,
+  description: `Creates a fixed asset (immobilisation) with its depreciation plan, checked against the PCG rules (art. 213-1 to 213-3 by entry mode, acquisitionType; art. 214-1 to 214-19). Accounts are given by number (asset 2x, depreciation ${DEPRECIATION_CREDIT}x, expense ${DEPRECIATION_CHARGE}x). Depreciation entries are then booked per fiscal year by generate_depreciation. For an asset acquired before the first fiscal year in Kledg, give the depreciation already booked (openingDepreciation, as of openingDepreciationDate, usually the first day of that fiscal year): the remaining amount is spread over the remaining life. ${ACTS_AS_USER}`,
   input: {
     label: z.string().min(1).max(200),
     comment: z.string().max(1000).optional(),
@@ -100,12 +110,12 @@ const createFixedAssetTool = fullControlTool({
     depreciationStartDate: isoDate.optional().describe('In-service date (mise en service). Defaults to the acquisition date.'),
     assetAccountCode: z.string().min(1).describe('Asset account, e.g. 2183.'),
     depreciationAccountCode: z.string().optional().describe('Depreciation account, e.g. 28183 (required unless method none).'),
-    expenseAccountCode: z.string().optional().describe('Expense account, e.g. 6811 (required unless method none).'),
+    expenseAccountCode: z.string().optional().describe(`Expense account, e.g. ${DEPRECIATION_CHARGE} (required unless method none).`),
     isFullyPaid: z.boolean().optional(),
     openingDepreciation: euros.optional().describe('Accumulated depreciation booked before openingDepreciationDate, outside Kledg, in euros (both or neither).'),
     openingDepreciationDate: isoDate.optional().describe('Day the opening depreciation is counted at, usually the first day of the first fiscal year in Kledg.'),
     acquisitionType: z.enum(ACQUISITION_TYPES).optional().describe('How the asset entered the books: purchase (default, acquisition cost), production (production cost), contribution (in kind: values of the traité d’apport), exchange or gift (free acquisition), both at market value (PCG art. 213-1 to 213-3).'),
-    acquiredUsed: z.boolean().optional().describe('The asset had already been used when the company acquired it: the declining method is refused (CGI ann. II art. 22).'),
+    acquiredUsed: z.boolean().optional().describe(`The asset had already been used when the company acquired it: the declining method is refused (${USED_ASSET_RULE}).`),
     initialVat: euros.optional().describe('VAT borne on the acquisition, in euros: with it Kledg computes the yearly regularisations of the deducted VAT and the one on exit (CGI ann. II art. 207; CIBS art. L223-25 from 2027).'),
     vatLiabilityPercent: z.number().int().min(0).max(100).optional().describe('Reference coefficient d’assujettissement, whole percent (CGI ann. II art. 206, II); 100 when omitted.'),
     vatTaxationPercent: z.number().int().min(0).max(100).optional().describe('Reference coefficient de taxation, whole percent (art. 206, III): the definitive one of the year of acquisition; 100 when omitted.'),

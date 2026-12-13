@@ -34,7 +34,13 @@
  *    `self-assessed`, CGI art. 259, 1° and 283, 2 until 2026-12-31, CIBS
  *    art. L211-92 and L215-5 from 2027-01-01): the amount paid is the
  *    price without VAT; the VAT at the category's rate is due on 4452 and
- *    deducted on 44566, as the rules library templates book it.
+ *    deducted on 44566, as the rules library templates book it. That VAT
+ *    is due when the service is performed, or on an advance payment (CGI
+ *    art. 269, 2, b bis; CIBS art. L214-7 from 2027): when the user gives
+ *    the day of the service (serviceDay) and it falls in an earlier month
+ *    than the payment, the VAT lines leave the bank entry for an entry of
+ *    their own dated on that day (vatDueLines, booked on vatDueDay), so the
+ *    VAT return of that period reads them.
  *
  * 6. A meal alone of the exploitant at a company taxed at the impôt sur le
  *    revenu (answer "alone" of the meal question, exploitantMeal set by the
@@ -47,14 +53,17 @@
  * so they sum exactly to the transaction amount. Amounts are integer cents.
  */
 
+import { accountNumber, lowValueAsset, vatAccountsFor, vatRates } from '@kledg/law'
+import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { trustedBankVatCents } from '@/lib/banking/bank-vat'
 import { vatOnBaseCents } from '@/lib/invoices/amounts'
 import { vatCitation } from '@/lib/invoices/vat-citations'
+import { formatIsoDateFr } from '@/lib/utils/date'
 import { deductibleVatCents, selfAssessedSplit } from '@/lib/vat-deduction/share'
 import { wholePercentOf } from '@/lib/utils/money'
 import { recoverableVatByRule, vatIncludedCents, RECOVERY_LABELS } from '@/lib/expense-reports/vat-recovery'
 import { NON_DEDUCTIBLE_MEALS_ACCOUNT, splitExploitantMeal, type MealSplit } from '@/lib/expense-reports/exploitant-meals'
-import { EXPLOITANT_MEAL_ANSWER, type CategoryKind, type Posting, type Question, type SimpleCategory } from './categories'
+import { EXPLOITANT_MEAL_ANSWER, LOW_VALUE_EXPENSED_ANSWER, type CategoryKind, type Posting, type Question, type SimpleCategory } from './categories'
 
 export type Side = 'debit' | 'credit'
 export type Answers = Record<string, string>
@@ -64,24 +73,43 @@ export type Resolution =
   | { status: 'invalid'; question: Question; message: string }
   | { status: 'ready'; posting: Posting; answers: Answers; question: Question | null; kind: CategoryKind }
 
-/** Deductible VAT on fixed assets and on other goods and services, collected VAT (PCG art. 1214-44). */
-export const VAT_ON_ASSETS = '44562'
-export const VAT_DEDUCTIBLE = '44566'
-export const VAT_COLLECTED = '44571'
+/** The subdivision `vatAccountsFor` of @kledg/law names (PCG art. 1214-44 and list of accounts art. 1121-1). */
+const vatSubdivision = (kind: 'deductibleFixedAssets' | 'deductibleGoodsAndServices' | 'collected'): string => {
+  const accounts = vatAccountsFor(kind)
+  return (accounts.subdivision ?? accounts.account).number
+}
 
-/** Amount excluding VAT at a rate: what the 500 € HT threshold compares. */
-export function exclTaxCents(amountCents: number, rateBp: number, bankVatCents?: number | null): number {
+/** Deductible VAT on fixed assets (44562) and on other goods and services (44566), collected VAT (44571). */
+export const VAT_ON_ASSETS = vatSubdivision('deductibleFixedAssets')
+export const VAT_DEDUCTIBLE = vatSubdivision('deductibleGoodsAndServices')
+export const VAT_COLLECTED = vatSubdivision('collected')
+
+/** The VAT of a fixed asset (class 2) goes to 44562, of other goods and services to 44566 (PCG art. 1214-44). */
+function deductibleVatAccountOf(account: string): string {
+  return accountNumber(account).accountClass === 2 ? VAT_ON_ASSETS : VAT_DEDUCTIBLE
+}
+
+/** Amount excluding VAT at a rate: what the low-value threshold compares (@kledg/law lowValueAsset). */
+export function exclTaxCents(amountCents: number, rateBp: number, bankVatCents?: number | null, asOf?: string): number {
   if (rateBp <= 0) return amountCents
-  const vat = plausibleBankVat(amountCents, bankVatCents) ?? vatIncludedCents(amountCents, rateBp)
+  const vat = plausibleBankVat(amountCents, bankVatCents, asOf) ?? vatIncludedCents(amountCents, rateBp)
   return amountCents - vat
 }
 
-/** Whether the category asks its question for this amount. */
-export function questionApplies(category: SimpleCategory, amountCents: number, bankVatCents?: number | null): boolean {
+/**
+ * The answer a question takes when the user gives none. The durable
+ * equipment question: expensed when @kledg/law `lowValueAsset` (BOI-BIC-
+ * CHG-20-30-10) lets the unit value excluding VAT be expensed on `asOf` (the
+ * day of the purchase; today when not given), none above (the user
+ * answers); none when the doctrine holds no rule that day.
+ */
+export function defaultAnswerOf(category: SimpleCategory, amountCents: number, bankVatCents?: number | null, asOf?: string): string | undefined {
   const question = category.question
-  if (!question) return false
-  if (question.aboveExclTaxCents === undefined) return true
-  return exclTaxCents(amountCents, category.posting.vatRateBp, bankVatCents) > question.aboveExclTaxCents
+  if (!question) return undefined
+  if (question.lowValueAsset === undefined) return question.defaultAnswerId
+  const day = asOf ?? new Date().toISOString().slice(0, 10)
+  const law = lowValueAsset({ asOf: day, kind: question.lowValueAsset, unitValueExclTaxCents: exclTaxCents(amountCents, category.posting.vatRateBp, bankVatCents, day) })
+  return law.applicable && law.expensed ? LOW_VALUE_EXPENSED_ANSWER : undefined
 }
 
 /**
@@ -89,12 +117,12 @@ export function questionApplies(category: SimpleCategory, amountCents: number, b
  * the question applies and has neither an answer nor a default; `invalid`
  * when the answer is not one of the question's.
  */
-export function resolvePosting(category: SimpleCategory, answers: Answers, amountCents: number, bankVatCents?: number | null): Resolution {
+export function resolvePosting(category: SimpleCategory, answers: Answers, amountCents: number, bankVatCents?: number | null, asOf?: string): Resolution {
   const question = category.question
-  if (!question || !questionApplies(category, amountCents, bankVatCents)) {
+  if (!question) {
     return { status: 'ready', posting: { ...category.posting }, answers: {}, question: null, kind: category.kind }
   }
-  const answerId = answers[question.id] ?? question.defaultAnswerId
+  const answerId = answers[question.id] ?? defaultAnswerOf(category, amountCents, bankVatCents, asOf)
   if (!answerId) return { status: 'pending', question }
   const answer = question.answers.find((a) => a.id === answerId)
   if (!answer) {
@@ -106,11 +134,11 @@ export function resolvePosting(category: SimpleCategory, answers: Answers, amoun
 /**
  * The VAT the bank read, as bankVatCentsOf gives it (lib/banking/bank-vat.ts,
  * the one plausibility rule): 0 when the receipt shows no VAT, a positive
- * amount below the amount and at most 20 % of the base (one cent of
- * rounding), null otherwise.
+ * amount below the amount and at most the highest rate of `asOf` on the
+ * base (one cent of rounding), null otherwise.
  */
-export function plausibleBankVat(amountCents: number, bankVatCents?: number | null): number | null {
-  return trustedBankVatCents(amountCents, bankVatCents == null ? null : { amountCents: bankVatCents, ratePercent: bankVatCents === 0 ? 0 : null })
+export function plausibleBankVat(amountCents: number, bankVatCents: number | null | undefined, asOf: string = new Date().toISOString().slice(0, 10)): number | null {
+  return trustedBankVatCents(amountCents, bankVatCents == null ? null : { amountCents: bankVatCents, ratePercent: bankVatCents === 0 ? 0 : null }, asOf)
 }
 
 export interface CounterpartLine {
@@ -131,6 +159,13 @@ export interface PostingPlan {
   vatNote: string
   /** Split of a meal of the exploitant (exploitantMeal), null otherwise. */
   mealSplit?: MealSplit | null
+  /**
+   * Self-assessed VAT booked apart, on PostingInput.vatDueDay: the VAT due
+   * (4452), its deductible part and, for a partly exempt company, the part
+   * that stays in the charge. Balanced on their own; absent when the VAT is
+   * in `lines`.
+   */
+  vatDueLines?: CounterpartLine[]
 }
 
 export interface PostingInput {
@@ -164,6 +199,14 @@ export interface PostingInput {
   exploitantMeal?: { year: number } | null
   /** Day of the bank payment (yyyy-mm-dd): the notes cite the text in force that day. Absent: a preview, today's text. */
   day?: string
+  /** Day the service of a supplier established outside France was performed (rule `self-assessed`), when the user knows it. */
+  serviceDay?: string | null
+  /**
+   * Day the self-assessed VAT is booked apart: the day of the service when
+   * it falls in an earlier month than the payment and an entry can still be
+   * written on it (the caller checks). Null or absent: with the payment.
+   */
+  vatDueDay?: string | null
 }
 
 /** Whether a resolved meal answer is the meal alone of the exploitant (the caller checks the company is at IR). */
@@ -192,8 +235,16 @@ export function buildPostingLines(input: PostingInput): PostingPlan {
 }
 
 
-/** Self-assessed VAT due (PCG art. 1214-44, compte 4452 TVA due intracommunautaire): a service of a supplier established outside France. */
-export const VAT_SELF_ASSESSED = '4452'
+/**
+ * Self-assessed VAT due on a service of a supplier established outside
+ * France (PCG art. 1214-44, lib/invoices/self-assessed-accounts.ts): 4452,
+ * the account of an intra-Community service. A bank line does not tell
+ * whether the supplier is established in another member state or outside
+ * the Union (44572): the suppliers simple mode knows bill French
+ * businesses from Ireland for most of them. The user moves the VAT of a
+ * supplier established outside the Union to 44572 in the entry.
+ */
+export const VAT_SELF_ASSESSED = SELF_ASSESSED_DUE_ACCOUNTS.intraCommunity.code
 
 const DETECTED_NONE_NOTE = 'Opération exonérée (CGI art. 261 C, 1°)\u00a0: aucune TVA lue sur la facture'
 /**
@@ -209,9 +260,19 @@ const DETECTED_NONE_NOTE = 'Opération exonérée (CGI art. 261 C, 1°)\u00a0: a
  * Kledg does not know the day of the service: the note says so, for the
  * accountant who validates the entry.
  */
-function selfAssessedNote(day: string | undefined): string {
+function selfAssessedNote(day: string | undefined, serviceDay?: string | null, vatDueDay?: string | null): string {
   // Without a day (a preview): the text in force today
   const on = day ?? new Date().toISOString().slice(0, 10)
+  const opening = `TVA autoliquidée\u00a0: fournisseur établi hors de France (${vatCitation('servicePlace', on)} et ${vatCitation('customerLiable', on).replace(/^(CGI|CIBS) art\. /, '')})`
+  if (serviceDay) {
+    // The text in force on the day the VAT was due
+    const due = vatCitation('reverseChargedServiceDue', vatDueDay ?? serviceDay)
+    if (vatDueDay) return `${opening}. Prestation réalisée le ${formatIsoDateFr(serviceDay)}\u00a0: sa TVA, exigible à cette date (${due}), est comptabilisée ce jour-là dans une écriture à part et se déclare sur cette période`
+    if (serviceDay.slice(0, 7) < on.slice(0, 7)) {
+      return `${opening}. Prestation réalisée le ${formatIsoDateFr(serviceDay)}\u00a0: sa TVA était exigible à cette date (${due}), mais aucune écriture ne peut plus être passée ce jour-là (exercice absent ou clôturé, période verrouillée). Elle est datée du paiement\u00a0: régularisez-la sur la déclaration de TVA`
+    }
+    return `${opening}. Prestation réalisée le ${formatIsoDateFr(serviceDay)}\u00a0: sa TVA est exigible sur la période du paiement (${vatCitation('reverseChargedServiceDue', on)})`
+  }
   return `TVA autoliquidée\u00a0: fournisseur établi hors de France (${vatCitation('servicePlace', on)} et ${vatCitation('customerLiable', on).replace(/^(CGI|CIBS) art\. /, '')}). Datée du paiement\u00a0: si la prestation a été réalisée sur une période antérieure, sa TVA était exigible à cette date (${vatCitation('reverseChargedServiceDue', on)}) et se déclare sur cette période`
 }
 
@@ -226,17 +287,28 @@ const coefficientNote = (ratio: number) => `Coefficient de déduction provisoire
  */
 function selfAssessedPlan(input: PostingInput, line: (accountCode: string, cents: number, role: CounterpartLine['role']) => CounterpartLine): PostingPlan {
   const { posting, side, amountCents } = input
-  const vatCents = vatOnBaseCents(amountCents, posting.vatRateBp > 0 ? posting.vatRateBp : SELF_ASSESSED_RATE_BP)
+  const vatCents = vatOnBaseCents(amountCents, posting.vatRateBp > 0 ? posting.vatRateBp : selfAssessedRateBp(input.day))
   // Due in full, deducted at the coefficient, the rest in the charge (lib/vat-deduction/share.ts)
-  const split = selfAssessedSplit(vatCents, input.recoveryRatio)
+  const split = selfAssessedSplit(vatCents, input.recoveryRatio, input.day ?? new Date().toISOString().slice(0, 10))
   const recoverable = split.deductibleCents
-  const note = selfAssessedNote(input.day)
+  const separate = !!input.vatDueDay && !!input.serviceDay
+  const note = selfAssessedNote(input.day, input.serviceDay, separate ? input.vatDueDay : null)
   const vatNote = input.recoveryRatio !== null ? `${note}. ${coefficientNote(input.recoveryRatio)}` : note
   const due: CounterpartLine =
     side === 'debit'
       ? { accountCode: VAT_SELF_ASSESSED, debitCents: 0, creditCents: split.dueCents, role: 'vat' }
       : { accountCode: VAT_SELF_ASSESSED, debitCents: split.dueCents, creditCents: 0, role: 'vat' }
-  const vatAccount = posting.account.startsWith('2') ? VAT_ON_ASSETS : VAT_DEDUCTIBLE
+  const vatAccount = deductibleVatAccountOf(posting.account)
+  if (separate) {
+    // The bank entry keeps the price; the VAT due, its deductible part and the part left in the charge go to the entry of the service day
+    return {
+      lines: [line(posting.account, amountCents, 'base')],
+      vatDueLines: [...(vatCents - recoverable > 0 ? [line(posting.account, vatCents - recoverable, 'base')] : []), ...(recoverable > 0 ? [line(vatAccount, recoverable, 'vat')] : []), due],
+      vatCents,
+      vatBookedCents: vatCents,
+      vatNote,
+    }
+  }
   return {
     lines: [line(posting.account, amountCents + vatCents - recoverable, 'base'), ...(recoverable > 0 ? [line(vatAccount, recoverable, 'vat')] : []), due],
     vatCents,
@@ -245,9 +317,19 @@ function selfAssessedPlan(input: PostingInput, line: (accountCode: string, cents
   }
 }
 
-/** Standard rate self-assessed when the category has none (CGI art. 278). */
-const SELF_ASSESSED_RATE_BP = 2000
+/**
+ * Normal rate self-assessed when the category has none (CGI art. 278, CIBS
+ * from 2027): vatRates of @kledg/law in mainland France on the day of the
+ * payment (today for a preview).
+ */
+function selfAssessedRateBp(day: string | undefined): number {
+  const on = day ?? new Date().toISOString().slice(0, 10)
+  const rates = vatRates({ asOf: on, territory: 'mainland' })
+  if (!rates.applicable) throw new RangeError(`No VAT rates on ${on}`)
+  return rates.normalBp
+}
 
+// LAW-MISSING: no deduction of the VAT on passenger vehicles and the services relating to them, CGI ann. II art. 206, IV, 2, 6°
 const PASSENGER_VEHICLE_NOTE = 'Véhicule de tourisme : TVA non récupérable (CGI ann. II art. 206, IV, 2, 6°)'
 
 /** The counterpart lines of the entry, summing to the amount on the side opposite to the bank line. */
@@ -264,11 +346,11 @@ function buildPlainPostingLines(input: PostingInput): PostingPlan {
   // Detected: only the VAT the bank read (an exempt operation taxed on option); otherwise the category's rate
   const vatCents =
     posting.vatRule === 'detected'
-      ? (plausibleBankVat(amountCents, input.bankVatCents) ?? 0)
+      ? (plausibleBankVat(amountCents, input.bankVatCents, input.day) ?? 0)
       : posting.vatRateBp <= 0
         ? 0
-        : (plausibleBankVat(amountCents, input.bankVatCents) ?? vatIncludedCents(amountCents, posting.vatRateBp))
-  if (vatCents <= 0) return single(posting.vatRule === 'detected' ? DETECTED_NONE_NOTE : RECOVERY_LABELS['no-vat'])
+        : (plausibleBankVat(amountCents, input.bankVatCents, input.day) ?? vatIncludedCents(amountCents, posting.vatRateBp))
+  if (vatCents <= 0) return single(posting.vatRule === 'detected' ? (category.detectedNoneNote ?? DETECTED_NONE_NOTE) : RECOVERY_LABELS['no-vat'])
 
   if (kind === 'income') {
     if (input.franchise) return { ...single('Franchise en base de TVA : pas de TVA collectée (CGI art. 293 B)'), vatCents }
@@ -293,11 +375,11 @@ function buildPlainPostingLines(input: PostingInput): PostingPlan {
     vatNote = RECOVERY_LABELS[recovery.reason]
   }
   if (input.recoveryRatio !== null && recoverable > 0) {
-    recoverable = deductibleVatCents(recoverable, input.recoveryRatio)
+    recoverable = deductibleVatCents(recoverable, input.recoveryRatio, input.day ?? new Date().toISOString().slice(0, 10))
     vatNote = coefficientNote(input.recoveryRatio)
   }
   if (recoverable <= 0) return { ...single(vatNote), vatCents }
-  const vatAccount = posting.account.startsWith('2') ? VAT_ON_ASSETS : VAT_DEDUCTIBLE
+  const vatAccount = deductibleVatAccountOf(posting.account)
   return {
     lines: [line(posting.account, amountCents - recoverable, 'base'), line(vatAccount, recoverable, 'vat')],
     vatCents,

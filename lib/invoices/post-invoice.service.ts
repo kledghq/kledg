@@ -18,15 +18,28 @@
  *   invoice (unposting keeps it);
  * - unposting deletes the entry only while it is a draft and no payment is
  *   recorded on the invoice; a validated entry is corrected by a
- *   contre-passation (PCG art. 1031-3), not here.
+ *   contre-passation (PCG art. 1031-3), not here;
+ * - a deposit invoice (type 386) posts its lines to 4191 (sale) or 4091
+ *   (purchase, of a fixed asset too: PCG art. 1214-40 moves the deposits on
+ *   orders of fixed assets to 237 or 238 only at the closing, GAPS 122),
+ *   whatever the account of the lines (posting-plan.ts);
+ * - the self-assessed VAT of a reverse charged purchase whose delivery date
+ *   shows it was due in an earlier month than the invoice (CGI art. 269, 2,
+ *   b bis and d; reverse-charge.ts) goes to a second draft entry, in the OD
+ *   journal, dated on the day it was due and linked to the invoice
+ *   (Invoice.vatDueEntryId), so the VAT return of that period reads it. When
+ *   no open fiscal year or open period holds that day, the VAT stays in the
+ *   invoice's entry and the invoice page says so. Unposting deletes that
+ *   entry with the invoice's, and is refused once it is validated.
  */
 
 import { ANALYTIC_TARGET_INCLUDE, applyAnalyticTargetsInTx } from '@/lib/analytics/rule-analytics'
 import type { Prisma } from '@prisma/client'
+import { accountNumber, vatAccountsFor } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ensureAccounts, ensureJournal } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { loadRootAccount } from '@/lib/accounting/root-account'
-import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
+import { AccountingError, ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { assertEntryWritableInFiscalYear, fiscalYearContaining, GUARDED_FISCAL_YEAR_SELECT } from '@/lib/accounting/entry-guards'
 import { createEntryInTx, deleteDraftEntryInTx } from '@/lib/accounting/services/entry-lifecycle.service'
 import { writeAuditLog } from '@/lib/audit'
@@ -35,28 +48,43 @@ import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { formatVatRate } from './amounts'
 import { isFrenchVatRateOn } from './vat-rates'
-import { DOMESTIC_REVERSE_CHARGE_ACCOUNT } from './reverse-charge'
+import { purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { chartAccount } from '@/lib/accounting/pcg-labels'
+import { earlierVatDueDay, selfAssessedVatDueDay } from './reverse-charge'
+import { SELF_ASSESSED_DUE_ACCOUNTS, selfAssessedKindOf } from './self-assessed-accounts'
 import { isOssCountry, MAX_EU_VAT_RATE_BP, OSS_VAT_ACCOUNT, OSS_VAT_ACCOUNT_LABEL } from './oss'
 import { accountByRoot, accountsByCode } from './ledger-accounts'
+import { listedAccount, openedSubdivision, vatAccount } from './law-accounts'
 import { invoiceName, lockInvoice, INVOICE_NOT_FOUND } from './manage-invoices.service'
 import { assignSeriesNumber } from './numbering/series'
-import { planInvoiceEntry, vatAccountsNeeded, type PlanLine, type VatAccountKey } from './posting-plan'
+import { DEPOSIT_INVOICE_TYPE, planInvoiceEntry, vatAccountsNeeded, type PlanLine, type VatAccountKey } from './posting-plan'
 import { vatDeductionOn } from '@/lib/vat-deduction/coefficient'
 
-/** PCG roots of the VAT accounts (PCG art. 1121-1; 44574 is a subdivision of 4457). */
+/**
+ * Roots of the VAT accounts: 44566, 44562 and 44571 from vatAccountsFor of
+ * @kledg/law (PCG art. 1214-44, list of art. 1121-1); 44574, 44579 and
+ * 44588, subdivisions of 4457 and of 4458 ("en attente", vatAccountsFor
+ * 'pending') the list does not name, which Kledg opens (art. 1131-1).
+ */
+const COLLECTED_ROOT = vatAccountsFor('collected').account.number
+const PENDING_ROOT = vatAccountsFor('pending').account.number
+const DEDUCTIBLE_PENDING = openedSubdivision('44588', PENDING_ROOT, 'TVA déductible en attente de paiement')
+
 export const VAT_ACCOUNT_ROOTS: Record<VatAccountKey, { root: string; label: string }> = {
-  deductible: { root: '44566', label: 'TVA sur autres biens et services' },
-  deductibleFixedAssets: { root: '44562', label: 'TVA sur immobilisations' },
-  collected: { root: '44571', label: 'TVA collectée' },
-  collectedPending: { root: '44574', label: 'TVA collectée en attente d’encaissement' },
-  collectedOss: { root: OSS_VAT_ACCOUNT, label: OSS_VAT_ACCOUNT_LABEL },
-  deductiblePending: { root: '44588', label: 'TVA déductible en attente de paiement' },
+  deductible: vatAccount('deductibleGoodsAndServices'),
+  deductibleFixedAssets: vatAccount('deductibleFixedAssets'),
+  collected: vatAccount('collected'),
+  collectedPending: openedSubdivision('44574', COLLECTED_ROOT, 'TVA collectée en attente d’encaissement'),
+  collectedOss: openedSubdivision(OSS_VAT_ACCOUNT, COLLECTED_ROOT, OSS_VAT_ACCOUNT_LABEL),
+  deductiblePending: DEDUCTIBLE_PENDING,
   // Same account: the VAT of a fixed asset that is a service waits there too, and moves to 44562 when paid
-  deductibleFixedAssetsPending: { root: '44588', label: 'TVA déductible en attente de paiement' },
-  // VAT the company owes on a reverse charged purchase (PCG art. 1121-1: 4452 "TVA due intracommunautaire")
-  selfAssessedDue: { root: '4452', label: 'TVA due intracommunautaire' },
-  // Subaccount for a French operation whose buyer is liable: the VAT return reads it on line A2
-  selfAssessedDomestic: { root: DOMESTIC_REVERSE_CHARGE_ACCOUNT, label: 'TVA due, autoliquidation en France' },
+  deductibleFixedAssetsPending: DEDUCTIBLE_PENDING,
+  // VAT the company owes on a reverse charged purchase (PCG art. 1214-44, self-assessed-accounts.ts):
+  // 4452 "TVA due intracommunautaire" for an intra-Community operation, a sub-account of 4457 otherwise
+  selfAssessedDue: { root: SELF_ASSESSED_DUE_ACCOUNTS.intraCommunity.code, label: SELF_ASSESSED_DUE_ACCOUNTS.intraCommunity.label },
+  selfAssessedForeignServices: { root: SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.code, label: SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.label },
+  // A French operation whose buyer is liable: the VAT return reads it on line A2
+  selfAssessedDomestic: { root: SELF_ASSESSED_DUE_ACCOUNTS.domestic.code, label: SELF_ASSESSED_DUE_ACCOUNTS.domestic.label },
 }
 
 /**
@@ -75,7 +103,7 @@ export async function pendingDeductibleAccountId(tx: Prisma.TransactionClient, c
  * 44579, the VAT due in another member state through the one-stop shop
  * (oss.ts).
  */
-export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collectedOss' | 'selfAssessedDue' | 'selfAssessedDomestic'): Promise<string> {
+export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collectedOss' | 'selfAssessedDue' | 'selfAssessedForeignServices' | 'selfAssessedDomestic'): Promise<string> {
   const { root, label } = VAT_ACCOUNT_ROOTS[key]
   const found = await loadRootAccount(tx, companyId, fiscalYear.id, root)
   if (found) return found.id
@@ -83,7 +111,33 @@ export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId
 }
 
 /** Revenue account of a sale line without one: 706 for services, 707 for goods (PCG art. 1121-1). */
-const DEFAULT_SALE_ACCOUNT = { SERVICES: '706', GOODS: '707' } as const
+/** Default revenue account of a sales line by nature, from the list of PCG art. 1121-1: 706 Prestations de services, 707 Ventes de marchandises. */
+const DEFAULT_SALE_ACCOUNT = { SERVICES: listedAccount('706'), GOODS: listedAccount('707') } as const
+/** Class of an account number (PCG art. 1111-1, accountNumber of @kledg/law); null for a number outside the framework. */
+const classOf = (code: string) => {
+  const number = accountNumber(code)
+  return number.inFramework ? number.accountClass : null
+}
+
+const depositAccount = (ref: { number: string; label: string }) => {
+  const { code, label } = chartAccount(ref)
+  return { root: code, label }
+}
+
+/**
+ * Accounts of the lines of a deposit invoice (PCG art. 1214-40 and 1214-41,
+ * `purchaseInvoiceAccounts` and `salesInvoiceAccounts` of @kledg/law): 4191
+ * "Clients - Avances et acomptes reçus sur commandes", 4091 "Fournisseurs -
+ * Avances et acomptes versés sur commandes". A deposit on an order of a
+ * fixed asset goes to 4091 too during the year (GAPS 122 of kledg-law);
+ * `advancesAtYearEnd` (238, or 237 for an intangible asset) is where the
+ * closing moves it, which Kledg leaves to the user (depositInvoiceNote).
+ */
+export const DEPOSIT_ACCOUNTS = {
+  SALE: depositAccount(salesInvoiceAccounts().advancesReceived),
+  PURCHASE: depositAccount(purchaseInvoiceAccounts('goodsOrServices').advancesPaid),
+  FIXED_ASSET: depositAccount(purchaseInvoiceAccounts('tangibleAsset').advancesPaid),
+} as const
 
 const JOURNALS = { PURCHASE: { code: 'AC', label: 'Achats' }, SALE: { code: 'VE', label: 'Ventes' } } as const
 
@@ -126,11 +180,13 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
         number: true,
         typeCode: true,
         issueDate: true,
+        deliveryDate: true,
         totalInclTax: true,
         vatCountry: true,
         reverseCharge: true,
         reverseChargeRateBp: true,
-        tiers: { select: { name: true, auxiliaryAccountNumber: true, collectiveAccountCode: true, defaultAccountCode: true, vatOnDebits: true } },
+        tiers: { select: { name: true, auxiliaryAccountNumber: true, collectiveAccountCode: true, defaultAccountCode: true, vatOnDebits: true, vatNumber: true, address: { select: { country: true } } } },
+        sellerVatNumber: true,
         lines: { orderBy: { position: 'asc' }, select: { label: true, totalExclTax: true, vatRateBp: true, accountCode: true, nature: true, fixedAsset: true } },
         vatBreakdown: { select: { vatRateBp: true, baseAmount: true, vatAmount: true } },
       },
@@ -169,7 +225,12 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
     }
 
     // A purchase whose VAT the company owes: self-assessed at a French rate in force on the day of the invoice
-    const reverseCharge = invoice.reverseCharge && invoice.reverseChargeRateBp ? { kind: invoice.reverseCharge, rateBp: invoice.reverseChargeRateBp } : null
+    // A service of a supplier established outside the Union is not intra-Community: its VAT is due on a sub-account of 4457 (PCG art. 1214-44)
+    const supplier = { vatNumber: invoice.sellerVatNumber ?? invoice.tiers.vatNumber, country: invoice.tiers.address?.country ?? null }
+    const reverseCharge =
+      invoice.reverseCharge && invoice.reverseChargeRateBp
+        ? { kind: invoice.reverseCharge, rateBp: invoice.reverseChargeRateBp, outsideEu: selfAssessedKindOf(invoice.reverseCharge, supplier) === 'foreignServices' }
+        : null
     if (reverseCharge && !isFrenchVatRateOn(reverseCharge.rateBp, day)) {
       throw new ValidationError(`Le taux de ${formatVatRate(reverseCharge.rateBp)} à autoliquider n’est pas un taux de TVA français au ${formatIsoDateFr(day)}\u00a0: corrigez la facture.`)
     }
@@ -180,23 +241,33 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
     const kind = invoice.direction === 'SALE' ? 'CUSTOMER' : 'SUPPLIER'
     const tiersAccount = invoice.tiers.collectiveAccountCode
       ? (await accountsByCode(tx, companyId, fiscalYear, [invoice.tiers.collectiveAccountCode])).get(invoice.tiers.collectiveAccountCode)!
-      : await accountByRoot(tx, companyId, fiscalYear, DEFAULT_COLLECTIVE[kind], kind === 'CUSTOMER' ? 'Clients' : 'Fournisseurs')
+      : await accountByRoot(tx, companyId, fiscalYear, DEFAULT_COLLECTIVE[kind], listedAccount(DEFAULT_COLLECTIVE[kind]).label)
 
+    const deposit = invoice.typeCode === DEPOSIT_INVOICE_TYPE
+    const isFixedAsset = (line: { fixedAsset: boolean; accountCode: string | null }) =>
+      line.fixedAsset || (invoice.direction === 'PURCHASE' && classOf(line.accountCode ?? invoice.tiers.defaultAccountCode ?? '') === 2)
     // A code typed on the line or the tiers is taken as is; the default revenue account is found by its PCG root (706, 706000...).
     const lineCodes = invoice.lines.map((line, i) => {
+      // A deposit is neither a revenue nor an expense yet: an advance on the order (PCG art. 1121-1)
+      if (deposit) return { code: invoice.direction === 'SALE' ? DEPOSIT_ACCOUNTS.SALE.root : isFixedAsset(line) ? DEPOSIT_ACCOUNTS.FIXED_ASSET.root : DEPOSIT_ACCOUNTS.PURCHASE.root, typed: false }
       const typed = line.accountCode ?? invoice.tiers.defaultAccountCode
-      const code = typed ?? (invoice.direction === 'SALE' ? DEFAULT_SALE_ACCOUNT[line.nature] : null)
+      const code = typed ?? (invoice.direction === 'SALE' ? DEFAULT_SALE_ACCOUNT[line.nature].root : null)
       if (!code) throw new ValidationError(`Ligne ${i + 1}\u00a0: choisissez le compte de charge de la ligne (ex. 6064), ou un compte par défaut sur le fournisseur.`)
-      if (invoice.direction === 'PURCHASE' && !(code.startsWith('6') || code.startsWith('2'))) {
+      const accountClass = classOf(code)
+      if (invoice.direction === 'PURCHASE' && accountClass !== 6 && accountClass !== 2) {
         throw new ValidationError(`Ligne ${i + 1}\u00a0: le compte ${code} n’est pas un compte de charges ou d’immobilisations.`)
       }
-      if (invoice.direction === 'SALE' && !code.startsWith('7')) throw new ValidationError(`Ligne ${i + 1}\u00a0: le compte ${code} n’est pas un compte de produits.`)
-      if (line.fixedAsset && !code.startsWith('2')) throw new ValidationError(`Ligne ${i + 1}\u00a0: une immobilisation se comptabilise en classe 2.`)
+      if (invoice.direction === 'SALE' && accountClass !== 7) throw new ValidationError(`Ligne ${i + 1}\u00a0: le compte ${code} n’est pas un compte de produits.`)
+      if (line.fixedAsset && accountClass !== 2) throw new ValidationError(`Ligne ${i + 1}\u00a0: une immobilisation se comptabilise en classe 2.`)
       return { code, typed: typed !== null }
     })
     const byCode = await accountsByCode(tx, companyId, fiscalYear, lineCodes.filter((c) => c.typed).map((c) => c.code))
+    const ROOT_LABELS: Record<string, string> = {
+      ...Object.fromEntries(Object.values(DEFAULT_SALE_ACCOUNT).map((account) => [account.root, account.label])),
+      ...Object.fromEntries(Object.values(DEPOSIT_ACCOUNTS).map((account) => [account.root, account.label])),
+    }
     for (const root of new Set(lineCodes.filter((c) => !c.typed).map((c) => c.code))) {
-      byCode.set(root, await accountByRoot(tx, companyId, fiscalYear, root, root === '706' ? 'Prestations de services' : 'Ventes de marchandises'))
+      byCode.set(root, await accountByRoot(tx, companyId, fiscalYear, root, ROOT_LABELS[root]))
     }
     const planLines: PlanLine[] = invoice.lines.map((line, i) => ({
       label: line.label,
@@ -205,11 +276,17 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       accountId: byCode.get(lineCodes[i].code)!.id,
       nature: line.nature,
       // A purchase on a class 2 account is a fixed asset: its VAT goes to 44562 (CA3 line 19), whatever the flag (#137)
-      fixedAsset: line.fixedAsset || (invoice.direction === 'PURCHASE' && lineCodes[i].code.startsWith('2')),
+      fixedAsset: deposit ? isFixedAsset(line) : line.fixedAsset || (invoice.direction === 'PURCHASE' && classOf(lineCodes[i].code) === 2),
     }))
     const breakdown = invoice.vatBreakdown.map((row) => ({ vatRateBp: row.vatRateBp, baseCents: cents(row.baseAmount), vatCents: cents(row.vatAmount) }))
+    // Self-assessed VAT due in an earlier month than the invoice: booked on that day when an open year and period hold it
+    const vatDue = reverseCharge ? await vatDueEntryTarget(tx, companyId, years, earlierVatDueDay(selfAssessedVatDueDay({ kind: reverseCharge.kind, invoiceDay: day, supplyDay: calendarDayOf(invoice.deliveryDate) }), day)) : null
+    const planReverseCharge = reverseCharge ? { ...reverseCharge, separate: vatDue !== null } : null
+
     const needed = vatAccountsNeeded({
       direction: invoice.direction,
+      typeCode: invoice.typeCode,
+      issueDate: day,
       lines: planLines,
       breakdown,
       servicesVatOnDebits: company.servicesVatOnDebits,
@@ -219,14 +296,16 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       ossCountry,
       reverseCharge,
     })
+    // The VAT booked apart takes its accounts in the fiscal year of the day it was due
+    const vatYear = vatDue?.fiscalYear ?? fiscalYear
     const vatAccounts: Partial<Record<VatAccountKey, string>> = {}
     for (const key of needed) {
       const { root, label } = VAT_ACCOUNT_ROOTS[key]
       vatAccounts[key] =
         // 4452 is in the PCG list, yet a chart imported from elsewhere may lack it: opened like the others
-        key === 'deductiblePending' || key === 'deductibleFixedAssetsPending' || key === 'collectedOss' || key === 'selfAssessedDue' || key === 'selfAssessedDomestic'
-          ? await openedVatAccountId(tx, companyId, fiscalYear, key)
-          : (await accountByRoot(tx, companyId, fiscalYear, root, label)).id
+        key === 'deductiblePending' || key === 'deductibleFixedAssetsPending' || key === 'collectedOss' || key === 'selfAssessedDue' || key === 'selfAssessedForeignServices' || key === 'selfAssessedDomestic'
+          ? await openedVatAccountId(tx, companyId, vatYear, key)
+          : (await accountByRoot(tx, companyId, vatYear, root, label)).id
     }
 
     // Last check passed: the series gives the number now, in this transaction.
@@ -236,11 +315,12 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       await tx.invoice.update({ where: { id: invoiceId }, data: { number, numberAssignedAt: new Date() } })
     }
 
-    const kindLabel = invoice.typeCode === '381' ? 'Avoir' : 'Facture'
+    const kindLabel = invoice.typeCode === '381' ? 'Avoir' : deposit ? 'Facture d’acompte' : 'Facture'
     const description = `${kindLabel} ${number} ${invoice.tiers.name}`.slice(0, 250)
     const plan = planInvoiceEntry({
       direction: invoice.direction,
       typeCode: invoice.typeCode,
+      issueDate: day,
       description,
       lines: planLines,
       breakdown,
@@ -252,7 +332,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       vatExempt: company.isVatExempt && deductionPercent === undefined,
       deductionPercent,
       ossCountry,
-      reverseCharge,
+      reverseCharge: planReverseCharge,
     })
 
     const entry = await createEntryInTx(tx, {
@@ -273,7 +353,33 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
         auxiliaryAccountLabel: line.auxiliaryAccountLabel ?? null,
       })),
     })
-    await tx.invoice.update({ where: { id: invoiceId }, data: { entryId: entry.id } })
+    let vatDueEntryId: string | null = null
+    if (vatDue && plan.vatDueLines.length > 0) {
+      // The part the company cannot deduct is a cost of the lines: on their accounts, in the year of that day
+      const costCodes = await accountCodesInYear(tx, companyId, fiscalYear, vatDue.fiscalYear, plan.vatDueLines.filter((line) => !line.vat).map((line) => line.accountId))
+      const vatJournal = await ensureJournal(tx, companyId, { code: 'OD', label: 'Opérations diverses' })
+      const vatDescription = `TVA autoliquidée exigible le ${formatIsoDateFr(vatDue.day)}, ${kindLabel.toLowerCase()} ${number} ${invoice.tiers.name}`.slice(0, 250)
+      const vatEntry = await createEntryInTx(tx, {
+        companyId,
+        journalId: vatJournal.id,
+        fiscalYearId: vatDue.fiscalYear.id,
+        date: vatDue.day,
+        pieceDate: day,
+        description: vatDescription,
+        reference: number.slice(0, 200),
+        status: 'draft',
+        lines: plan.vatDueLines.map((line) => ({
+          accountId: line.vat ? line.accountId : (costCodes.get(line.accountId) as string),
+          debit: centsToDecimal(line.debitCents),
+          credit: centsToDecimal(line.creditCents),
+          description: line.description,
+          auxiliaryAccountNumber: null,
+          auxiliaryAccountLabel: null,
+        })),
+      })
+      vatDueEntryId = vatEntry.id
+    }
+    await tx.invoice.update({ where: { id: invoiceId }, data: { entryId: entry.id, vatDueEntryId } })
     // The invoice's analytic tags, on the class 6 and 7 lines of its entry (#197)
     const analytics = await tx.invoiceAnalytic.findMany({ where: { invoiceId, companyId }, include: ANALYTIC_TARGET_INCLUDE })
     await applyAnalyticTargetsInTx(tx, companyId, entry.id, analytics, { kind: 'invoice', invoiceId, number })
@@ -287,6 +393,35 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
     metadata: { invoiceId, entryId: result.entryId, source: options.source ?? 'web' },
   })
   return { invoiceId, entryId: result.entryId, entryNumber: result.entryNumber, fiscalYear: result.fiscalYear, number: result.number }
+}
+
+type GuardedYear = Prisma.FiscalYearGetPayload<{ select: typeof GUARDED_FISCAL_YEAR_SELECT }>
+
+/**
+ * Where the self-assessed VAT due on `dueDay` (an earlier month than the
+ * invoice) is booked: the fiscal year holding that day, when an entry can
+ * still be written there on that day. Null: no such day, or no open year or
+ * open period holds it; the VAT then stays in the invoice's entry.
+ */
+async function vatDueEntryTarget(tx: Prisma.TransactionClient, companyId: string, years: GuardedYear[], dueDay: string | null): Promise<{ day: string; fiscalYear: GuardedYear } | null> {
+  if (!dueDay) return null
+  const fiscalYear = fiscalYearContaining(years, dueDay)
+  if (!fiscalYear) return null
+  try {
+    assertEntryWritableInFiscalYear(fiscalYear, dueDay, 'create')
+  } catch (error) {
+    if (error instanceof AccountingError) return null
+    throw error
+  }
+  return { day: dueDay, fiscalYear }
+}
+
+/** Accounts of `from` (ids) as accounts of the fiscal year `to`, by their code; the same ids when the years are the same. */
+async function accountCodesInYear(tx: Prisma.TransactionClient, companyId: string, from: { id: string }, to: { id: string; year: number }, accountIds: string[]): Promise<Map<string, string>> {
+  if (from.id === to.id || accountIds.length === 0) return new Map(accountIds.map((id) => [id, id]))
+  const rows = await tx.account.findMany({ where: { id: { in: accountIds }, companyId }, select: { id: true, code: true } })
+  const inYear = await accountsByCode(tx, companyId, to, rows.map((row) => row.code))
+  return new Map(rows.map((row) => [row.id, inYear.get(row.code)!.id]))
 }
 
 /** Deletes the draft entry of an invoice: the invoice is a draft again. */
@@ -308,8 +443,20 @@ export async function unpostInvoice(companyId: string, invoiceId: string): Promi
         `L’écriture n° ${entry.entryNumber} de cette facture est validée (PCG art. 1031-3) : contre-passez-la depuis Écritures pour l’annuler.`,
       )
     }
-    await tx.invoice.update({ where: { id: invoiceId }, data: { entryId: null } })
+    const extra = await tx.invoice.findUniqueOrThrow({
+      where: { id: invoiceId },
+      select: { writeOffEntryId: true, vatDueEntry: { select: { id: true, status: true, entryNumber: true } } },
+    })
+    if (extra.writeOffEntryId) throw new ConflictError('Cette facture est passée en perte : annulez d’abord son passage en perte.')
+    // The self-assessed VAT booked on the day it was due goes with the invoice's entry
+    if (extra.vatDueEntry?.status === 'validated') {
+      throw new ConflictError(
+        `L’écriture n° ${extra.vatDueEntry.entryNumber} de la TVA autoliquidée de cette facture est validée (PCG art. 1031-3) : validez aussi l’écriture de la facture, puis contre-passez les deux depuis Écritures.`,
+      )
+    }
+    await tx.invoice.update({ where: { id: invoiceId }, data: { entryId: null, vatDueEntryId: null } })
     await deleteDraftEntryInTx(tx, companyId, locked.entryId)
+    if (extra.vatDueEntry) await deleteDraftEntryInTx(tx, companyId, extra.vatDueEntry.id)
     return locked.number
   }, TX_OPTIONS)
   await writeAuditLog('info', `Invoice unposted: ${number}`, { action: 'UNPOST_INVOICE', companyId, metadata: { invoiceId } })

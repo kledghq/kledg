@@ -4,9 +4,14 @@
  * fields (auxiliary numbers, collective and line accounts, PCG art. 1121-1).
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/lib/prisma', () => ({ prisma: {} }))
+vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
+
 import { checkIdentifiers, frenchVatNumberOf, isValidSiren, isValidSiret, isValidVatNumber, normalizeVatNumber } from '../identifiers'
-import { accountCodeError, auxiliaryNumberError, normalizeAuxiliaryNumber } from '../rules'
+import { CreateTiersBodySchema } from '../manage-tiers.service'
+import { accountCodeError, auxiliaryNumberError, DEFAULT_COLLECTIVE, normalizeAuxiliaryNumber } from '../rules'
 
 describe('SIREN and SIRET', () => {
   it('accepts numbers with a valid Luhn key', () => {
@@ -80,5 +85,23 @@ describe('tiers fields', () => {
     expect(accountCodeError('CUSTOMER', 'line', '706')).toBeNull()
     expect(accountCodeError('CUSTOMER', 'line', '6064')).toMatch(/classe 7/)
     expect(accountCodeError('CUSTOMER', 'line', 'abc')).toMatch(/pas un numéro de compte/)
+  })
+
+  it('refuses a number outside the eight classes of the PCG (art. 1111-1)', () => {
+    expect(accountCodeError('CUSTOMER', 'line', '9706')).toMatch(/pas un numéro de compte/)
+    expect(accountCodeError('SUPPLIER', 'collective', '0401')).toMatch(/pas un numéro de compte/)
+  })
+
+  it('defaults to 411 for customers and 401 for suppliers (PCG art. 1214-40, 1214-41)', () => {
+    expect(DEFAULT_COLLECTIVE).toEqual({ CUSTOMER: '411', SUPPLIER: '401' })
+  })
+})
+
+describe('tiers payment terms', () => {
+  it('accepts the longer terms of L441-11 and L441-12 up to a year, like the database check', () => {
+    const base = { kind: 'SUPPLIER' as const, name: 'Jouets SA' }
+    expect(CreateTiersBodySchema.safeParse({ ...base, paymentTerms: { days: 95, endOfMonth: false } }).success).toBe(true)
+    expect(CreateTiersBodySchema.safeParse({ ...base, paymentTerms: { days: 365, endOfMonth: true } }).success).toBe(true)
+    expect(CreateTiersBodySchema.safeParse({ ...base, paymentTerms: { days: 366, endOfMonth: false } }).success).toBe(false)
   })
 })

@@ -300,7 +300,7 @@ describe.skipIf(!available)('year-end work (PostgreSQL)', () => {
     await expect(provisions.createProvision(books.companyId, { ...LITIGATION, accountCode: '491' })).rejects.toThrow(/ne convient pas/)
     await expect(provisions.createProvision(books.companyId, { ...LITIGATION, category: 'SECURITY', accountCode: '5903', nature: 'OPERATING' })).rejects.toThrow(/ne peut pas être exploitation/)
     const fines = await provisions.createProvision(books.companyId, { ...LITIGATION, accountCode: '1514' })
-    expect(fines.taxDeductible).toBe(false)
+    expect(fines).toMatchObject({ taxDeductible: true, taxNature: 'FINES_AND_PENALTIES' })
   })
 
   it('warns at the closing about what is left to assess and to book', async () => {

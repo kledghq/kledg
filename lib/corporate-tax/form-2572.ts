@@ -31,9 +31,8 @@
  */
 
 import { isBalance2572 } from '@kledg/law'
+import { formatBp } from '@/lib/utils/law-format'
 
-/** Latest millésime of the form held by @kledg/law: used for a later year until its form is published. */
-const LATEST_MILLESIME = 2026
 
 export interface Balance2572Input {
   /** Year the relevé is filed in (the form of a year serves the returns filed with it). */
@@ -61,7 +60,7 @@ export interface Balance2572Line {
 }
 
 export interface Balance2572 {
-  /** Millésime of the form used; `published` false when the form of the filing year is not held yet. */
+  /** Millésime of the form used; `published` false when @kledg/law does not hold the form of the filing year (the nearest one is used). */
   millesime: number
   published: boolean
   lines: Balance2572Line[]
@@ -69,6 +68,9 @@ export interface Balance2572 {
   toPayEuros: number
   excessEuros: number
 }
+
+/** Bases fed to the form to read its rates (100 000 €). */
+const RATE_PROBE_CENTS = 10_000_000
 
 export function balance2572(input: Balance2572Input): Balance2572 | null {
   const feed = (millesime: number) =>
@@ -82,24 +84,34 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
       socialContributionBaseCents: Math.max(input.socialContributionBaseCents, 0),
       rentalIncomeCents: Math.max(input.rentalIncomeCents ?? 0, 0),
     })
+  // The form of the filing year, else the nearest millésime @kledg/law holds (`published` false)
   let form = feed(input.filingYear)
   const published = form.available
-  if (!form.available) form = feed(LATEST_MILLESIME)
+  for (let gap = 1; !form.available && gap <= 10; gap++) {
+    form = feed(input.filingYear + gap)
+    if (!form.available) form = feed(input.filingYear - gap)
+  }
   if (!form.available) return null
+  // The rates the form applies (I-A01, I-A02, III-A01, IV-A02), read from it on bases of 100 000 €: each line is then a whole number of euros
+  const probe = isBalance2572({ millesime: form.millesime, normalRateBaseCents: RATE_PROBE_CENTS, reducedRateBaseCents: RATE_PROBE_CENTS, carriedCreditsCents: [], refundableCreditsCents: [], isPaidCents: 0, socialContributionBaseCents: RATE_PROBE_CENTS, rentalIncomeCents: RATE_PROBE_CENTS })
+  if (!probe.available) return null
+  const rate = (euros: number) => formatBp((euros * 100 * 10_000) / RATE_PROBE_CENTS)
+  // The 2572-SD 2025 has one more line in II-A (the press réduction) and in II-C (II-C23): its sub-totals of II-C are II-C25 and II-C26
+  const [iiC24, iiC25] = form.millesime === 2025 ? ['II-C25', 'II-C26'] : ['II-C24', 'II-C25']
   const lines: Balance2572Line[] = [
-    { code: 'I-A01', label: 'Impôt au taux normal de 25 %', euros: form.lineIA01 },
-    { code: 'I-A02', label: 'Impôt au taux réduit de 15 %', euros: form.lineIA02 },
+    { code: 'I-A01', label: `Impôt au taux normal de ${rate(probe.lineIA01)}`, euros: form.lineIA01 },
+    { code: 'I-A02', label: `Impôt au taux réduit de ${rate(probe.lineIA02)}`, euros: form.lineIA02 },
     { code: 'I-A05', label: 'Impôt sur les sociétés brut', euros: form.lineIA05 },
     { code: 'II-B22', label: 'Créances reportables (dont réduction mécénat)', euros: form.lineIIB22 },
     { code: 'II-B23', label: 'Impôt après créances reportables', euros: form.lineIIB23 },
-    { code: 'II-C24', label: 'Créances restituables', euros: form.lineIIC24 },
-    { code: 'II-C25', label: 'Impôt après créances restituables', euros: form.lineIIC25 },
+    { code: iiC24, label: 'Créances restituables', euros: form.lineIIC24 },
+    { code: iiC25, label: 'Impôt après créances restituables', euros: form.lineIIC25 },
     { code: 'II-D01', label: 'Acomptes versés', euros: form.lineIID01 },
     { code: '01', label: 'Impôt sur les sociétés à payer', euros: form.box01 },
     { code: '06', label: 'Excédent d’impôt sur les sociétés', euros: form.box06 },
-    { code: 'III-A01', label: 'Contribution sociale de 3,3 %', euros: form.lineIIIA01 },
+    { code: 'III-A01', label: `Contribution sociale de ${rate(probe.lineIIIA01)}`, euros: form.lineIIIA01 },
     { code: '03', label: 'Contribution sociale à payer', euros: form.box03 },
-    { code: 'IV-A02', label: 'Contribution sur les revenus locatifs de 2,5 %', euros: form.lineIVA02 },
+    { code: 'IV-A02', label: `Contribution sur les revenus locatifs de ${rate(probe.lineIVA02)}`, euros: form.lineIVA02 },
     { code: '04', label: 'Contribution sur les revenus locatifs à payer', euros: form.box04 },
     { code: '11', label: 'Montant total à payer', euros: form.box11 },
     { code: '12', label: 'Excédent total', euros: form.box12 },

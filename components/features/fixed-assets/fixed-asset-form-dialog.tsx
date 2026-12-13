@@ -43,15 +43,43 @@ import {
 } from '@/components/ui/table'
 import { AccountCombobox } from '@/components/features/accounting/account-combobox'
 import { formatAmount, formatPercent } from '@/components/shared'
-import { legalDecliningCoefficient } from '@/lib/fixed-assets/depreciation-plan'
+import { buildDepreciationPlan, legalDecliningCoefficient } from '@/lib/fixed-assets/depreciation-plan'
+import { assetEntryValue, decliningBalance, decliningDepreciationAllowed, type AcquisitionMode } from '@kledg/law'
+import { isIsoDate, todayUtc, toIsoDateUtc } from '@/lib/utils/date'
 
-/** Entry modes of an asset (PCG art. 213-1 to 213-3; values of lib/fixed-assets/inputs.ts, compared in the tests). */
+/** A coefficient of the declining method in French (1,25), or a dash when the text gives none. */
+const fr = (coefficient: number | null) => (coefficient === null ? '-' : coefficient.toLocaleString('fr-FR', { minimumFractionDigits: 2 }))
+
+const ENTRY_BASIS_LABELS: Record<string, string> = {
+  acquisitionCost: 'au coût d’acquisition',
+  productionCost: 'au coût de production',
+  marketValue: 'à la valeur vénale',
+  contributionTreatyValues: 'aux valeurs du traité d’apport',
+  carryingAmountOfAssetGiven: 'à la valeur comptable du bien remis',
+}
+
+/** "Évaluée au coût d'acquisition (PCG, art. 213-1)." from `assetEntryValue` of @kledg/law. */
+/** The general case of an exchange (art. 213-3): commercial substance and a market value measured reliably. */
+const GENERAL_EXCHANGE = { commercialSubstance: true, marketValueReliable: true, marketValueCents: 0, carryingAmountGivenCents: 0 }
+
+function entryValueHint(mode: AcquisitionMode, feminine: boolean): string {
+  const rule = assetEntryValue({ mode, exchange: GENERAL_EXCHANGE })
+  const articles = rule.sources.map((source) => source.label).join(', ')
+  let hint = `${feminine ? 'Évaluée' : 'Évalué'} ${ENTRY_BASIS_LABELS[rule.basis] ?? rule.basis}`
+  if (mode === 'contribution') {
+    const isolated = assetEntryValue({ mode, isolatedAssets: true, exchange: GENERAL_EXCHANGE })
+    if (isolated.basis !== rule.basis) hint += '\u00a0; un actif isolé apporté est évalué comme un échange'
+  }
+  return `${hint} (${articles}).`
+}
+
+/** Entry modes of an asset (PCG art. 213-1 to 213-3 through `assetEntryValue`; values of lib/fixed-assets/inputs.ts, compared in the tests). */
 export const ACQUISITION_TYPE_OPTIONS = [
-  { value: 'purchase', label: 'Acquisition à titre onéreux', hint: 'Évaluée au coût d’acquisition (PCG, art. 213-1).' },
-  { value: 'production', label: 'Production par la société', hint: 'Évaluée au coût de production (PCG, art. 213-1).' },
-  { value: 'contribution', label: 'Apport en nature', hint: 'Évalué aux valeurs du traité d’apport ; un actif isolé apporté est assimilé à un échange (PCG, art. 213-2).' },
-  { value: 'exchange', label: 'Échange', hint: 'Évalué à la valeur vénale (PCG, art. 213-1 et 213-3).' },
-  { value: 'gift', label: 'Acquisition à titre gratuit', hint: 'Évaluée à la valeur vénale (PCG, art. 213-1).' },
+  { value: 'purchase', label: 'Acquisition à titre onéreux', hint: entryValueHint('purchase', true) },
+  { value: 'production', label: 'Production par la société', hint: entryValueHint('production', true) },
+  { value: 'contribution', label: 'Apport en nature', hint: entryValueHint('contribution', false) },
+  { value: 'exchange', label: 'Échange', hint: entryValueHint('exchange', false) },
+  { value: 'gift', label: 'Acquisition à titre gratuit', hint: entryValueHint('gift', true) },
 ] as const
 
 type AcquisitionTypeValue = (typeof ACQUISITION_TYPE_OPTIONS)[number]['value']
@@ -187,8 +215,39 @@ interface FixedAssetFormDialogProps {
 }
 
 /**
- * Calculate forecasted depreciation schedule
+ * The monthly plan of the books (buildDepreciationPlan of
+ * lib/fixed-assets/depreciation-plan.ts, the same computation as the server:
+ * PCG art. 214-12 prorata temporis in days for the linear method, the
+ * declining rate of @kledg/law `decliningBalance` for the declining one), so
+ * the preview shows what will be booked.
  */
+function bookPlan(input: {
+  acquisitionValue: number | undefined
+  amortizableAmount: number | null | undefined
+  depreciationStartDate: string | undefined
+  depreciationRate: number | null | undefined
+  depreciationDuration: number | null | undefined
+  depreciationMethod: string | undefined
+  decliningCoefficient?: number | null
+}): Array<{ year: number; month: number; amount: number }> {
+  if (!input.depreciationMethod || input.depreciationMethod === 'none') return []
+  if (!input.acquisitionValue || !input.depreciationStartDate || !isIsoDate(input.depreciationStartDate)) return []
+  if (!input.depreciationRate && !input.depreciationDuration) return []
+  const plan = buildDepreciationPlan({
+    acquisitionValue: input.acquisitionValue,
+    amortizableAmount: input.amortizableAmount ?? null,
+    depreciationMethod: input.depreciationMethod,
+    depreciationRate: input.depreciationRate ?? null,
+    depreciationDuration: input.depreciationDuration ?? null,
+    decliningCoefficient: input.decliningCoefficient ?? null,
+    depreciationStartDate: new Date(`${input.depreciationStartDate}T00:00:00Z`),
+  })
+  return [...plan.byMonth.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, amount]) => ({ year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)) - 1, amount }))
+}
+
+/** Forecast of a linear plan, month by month, from the plan of the books. */
 function calculateDepreciationSchedule(
   acquisitionValue: number | undefined,
   amortizableAmount: number | null | undefined,
@@ -197,118 +256,18 @@ function calculateDepreciationSchedule(
   depreciationDuration: number | null | undefined,
   depreciationMethod: string | undefined
 ): DepreciationScheduleItem[] {
-  if (depreciationMethod === 'none') {
-    return []
-  }
-  if (!acquisitionValue || !depreciationStartDate || (!depreciationRate && !depreciationDuration)) {
-    return []
-  }
-
-  const baseAmount = Number(amortizableAmount || acquisitionValue)
-  const startDate = new Date(depreciationStartDate + 'T00:00:00')
-
-  // Calculate annual rate.
-  // Priority: duration (if provided) determines the schedule length.
-  // Rate is only used when no duration is set, this way a user who enters
-  // "3 years" always sees 3 years in the forecast, regardless of what rate
-  // they typed.
-  let annualRate = 0
-  if (depreciationDuration) {
-    annualRate = 1 / Number(depreciationDuration)
-  } else if (depreciationRate) {
-    annualRate = Number(depreciationRate) / 100
-  }
-
-  // Calculate monthly depreciation (linear)
-  const monthlyDepreciation = (baseAmount * annualRate) / 12
-
-  const schedule: DepreciationScheduleItem[] = []
-
-  // Calculate total months of depreciation. A start after the first day of
-  // the month makes that month a prorata (PCG art. 214-12): the remainder
-  // falls in one more month after the last full year, so the plan still ends
-  // on the full base, as in the server plan (lib/fixed-assets/depreciation-plan.ts).
-  const firstMonthIsPartial = startDate.getDate() > 1
-  const totalMonths = depreciationDuration
-    ? Number(depreciationDuration) * 12 + (firstMonthIsPartial ? 1 : 0)
-    : Infinity
-  // Plan prévisionnel complet depuis l'acquisition, indépendant de ce qui
-  // aurait déjà été comptabilisé.
-  let cumulative = 0
-  let monthIndex = 0
-
-  // Calculate depreciation start year
-  const startYear = startDate.getFullYear()
-  const startMonthIndex = startDate.getMonth()
-  
-  // Calculate until all months are covered
-  const maxYears = depreciationDuration ? startYear + Number(depreciationDuration) : startYear + 10
-  
-  for (let year = startYear; year <= maxYears; year++) {
-    const startMonth = year === startYear ? startMonthIndex : 0
-    const endMonth = 11
-
-    for (let month = startMonth; month <= endMonth; month++) {
-      const monthStartDate = new Date(year, month, 1)
-      const monthEndDate = new Date(year, month + 1, 0)
-
-      // Skip uniquement les mois dont la FIN est antérieure au début
-      // d'amortissement. Un mois qui contient partiellement la date de
-      // début doit être inclus (prorata jours).
-      if (monthEndDate < startDate) {
-        continue
-      }
-
-      // Check if we exceed depreciation duration
-      if (monthIndex >= totalMonths) {
-        break
-      }
-
-      // Check if we have already reached the amortizable amount
-      if (cumulative >= baseAmount) {
-        break
-      }
-
-      let monthAmount = monthlyDepreciation
-
-      // Prorata pour le mois qui contient la date de début.
-      if (monthStartDate <= startDate && monthEndDate >= startDate) {
-        const daysInMonth = monthEndDate.getDate()
-        const daysToAmortize = daysInMonth - startDate.getDate() + 1
-        monthAmount = (monthlyDepreciation * daysToAmortize) / daysInMonth
-      }
-
-      // Adjust last month if necessary to reach exactly the amortizable amount
-      const remainingToAmortize = baseAmount - cumulative
-      if (remainingToAmortize < monthAmount) {
-        monthAmount = remainingToAmortize
-      }
-
-      cumulative += monthAmount
-
-      schedule.push({
-        year,
-        month,
-        monthName: new Date(Date.UTC(year, month, 1)).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
-        amount: monthAmount,
-        cumulative,
-      })
-
-      monthIndex++
-
-      // Stop if we have reached the amortizable amount
-      if (cumulative >= baseAmount) {
-        break
-      }
+  if (depreciationMethod !== 'linear') return []
+  let cumulativeCents = 0
+  return bookPlan({ acquisitionValue, amortizableAmount, depreciationStartDate, depreciationRate, depreciationDuration, depreciationMethod }).map(({ year, month, amount }) => {
+    cumulativeCents += Math.round(amount * 100)
+    return {
+      year,
+      month,
+      monthName: new Date(Date.UTC(year, month, 1)).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+      amount,
+      cumulative: cumulativeCents / 100,
     }
-
-    // Stop if we have reached the amortizable amount or duration
-    if (cumulative >= baseAmount || monthIndex >= totalMonths) {
-      break
-    }
-  }
-
-  return schedule
+  })
 }
 
 interface DecliningYearScheduleItem {
@@ -322,9 +281,12 @@ interface DecliningYearScheduleItem {
 }
 
 /**
- * Amortissement dégressif, schedule annuel (taux × coefficient, bascule en
- * linéaire quand le taux linéaire sur la valeur résiduelle devient supérieur
- * au taux dégressif).
+ * Declining plan year by year (calendar years, as the plan of the books
+ * without the company's fiscal years), from the monthly plan of the books:
+ * the rate of the year is its allowance over the net book value at its
+ * start; a year whose allowance is not the declining rate (of
+ * `decliningBalance`, or the coefficient typed) on that value is the switch
+ * to linear.
  */
 function calculateDecliningYearlySchedule(
   baseAmount: number | undefined,
@@ -332,89 +294,65 @@ function calculateDecliningYearlySchedule(
   coefficient: number | null | undefined,
   depreciationStartDate: string | undefined
 ): DecliningYearScheduleItem[] {
-  if (!baseAmount || !duration || duration <= 0) return []
-  if (!depreciationStartDate) return []
-
-  // Without a coefficient, the legal one of the duration (CGI art. 39 A, 1), as the plan of the books
-  const coef = coefficient && coefficient > 0 ? Number(coefficient) : (legalDecliningCoefficient(Number(duration)) ?? 1)
-  const decliningRate = (1 / Number(duration)) * coef
-  const schedule: DecliningYearScheduleItem[] = []
-  let book = Number(baseAmount)
-  let cumulative = 0
-  const totalBase = Number(baseAmount)
+  if (!baseAmount || !duration || duration <= 0 || !depreciationStartDate) return []
+  const months = bookPlan({
+    acquisitionValue: baseAmount,
+    amortizableAmount: null,
+    depreciationStartDate,
+    depreciationRate: null,
+    depreciationDuration: duration,
+    depreciationMethod: 'declining',
+    decliningCoefficient: coefficient,
+  })
+  const coef = coefficient && coefficient > 0 ? Number(coefficient) : (legalDecliningCoefficient(Number(duration), depreciationStartDate) ?? 1)
+  const decliningRate = coef / Number(duration)
+  const byYear = new Map<number, { cents: number; months: number }>()
+  for (const { year, amount } of months) {
+    const entry = byYear.get(year) ?? { cents: 0, months: 0 }
+    entry.cents += Math.round(amount * 100)
+    entry.months += 1
+    byYear.set(year, entry)
+  }
+  const totalCents = Math.round(baseAmount * 100)
+  let bookCents = totalCents
+  let cumulativeCents = 0
   let switched = false
-  let switchLinearPerYear = 0
-
-  const startDate = new Date(depreciationStartDate + 'T00:00:00')
-  const firstYear = startDate.getFullYear()
-
-  // En amortissement dégressif, l'année d'acquisition est prorata temporis sur
-  // les mois restants (règle fiscale française, prorata en mois entiers, y
-  // compris le mois d'acquisition). Les années suivantes sont pleines, et on
-  // prévoit une année supplémentaire pour absorber le reliquat si la première
-  // est partielle.
-  const firstYearMonths = 12 - startDate.getMonth() // mois d'acquisition inclus
-  const isFirstYearPartial = firstYearMonths < 12
-
-  // Nombre d'années à faire défiler : duration pleines + 1 si la 1ère est partielle
-  const maxYears = Number(duration) + (isFirstYearPartial ? 1 : 0)
-
-  for (let y = 0; y < maxYears; y++) {
-    if (book <= 0) break
-    const yearsLeft = Number(duration) - y
-    const yearFraction =
-      y === 0 && isFirstYearPartial ? firstYearMonths / 12 : 1
-
-    let amount: number
-    let annualRate: number
-    let mode: 'declining' | 'linear'
-
-    if (switched) {
-      amount = switchLinearPerYear * yearFraction
-      annualRate = yearsLeft > 0 ? (100 / yearsLeft) * yearFraction : 0
-      mode = 'linear'
-    } else {
-      const declineAmount = book * decliningRate * yearFraction
-      // Le taux linéaire de bascule compare sur l'année pleine suivante,
-      // pas sur la fraction, on bascule quand le linéaire annuel plein
-      // devient supérieur au dégressif.
-      const linearFullYear = yearsLeft > 0 ? book / yearsLeft : 0
-      const declineFullYear = book * decliningRate
-      if (linearFullYear > declineFullYear) {
-        switched = true
-        switchLinearPerYear = linearFullYear
-        amount = linearFullYear * yearFraction
-        annualRate = yearsLeft > 0 ? (100 / yearsLeft) * yearFraction : 0
-        mode = 'linear'
-      } else {
-        amount = declineAmount
-        annualRate = decliningRate * 100 * yearFraction
-        mode = 'declining'
-      }
-    }
-
-    // Ne jamais dépasser la valeur nette comptable
-    if (amount > book) amount = book
-
-    // Dernière itération : solder exactement pour éviter les arrondis
-    if (y === maxYears - 1) {
-      amount = book
-    }
-
-    const nextCumulative = cumulative + amount
+  const schedule: DecliningYearScheduleItem[] = []
+  for (const [year, { cents, months: count }] of [...byYear.entries()].sort(([a], [b]) => a - b)) {
+    const declining = Math.round(bookCents * decliningRate * (count / 12))
+    if (!switched && Math.abs(declining - cents) > 1) switched = true
+    cumulativeCents += cents
     schedule.push({
-      year: firstYear + y,
-      annualRate,
-      cumulativeRate: totalBase > 0 ? (nextCumulative / totalBase) * 100 : 0,
-      base: book,
-      amount,
-      cumulative: nextCumulative,
-      mode,
+      year,
+      annualRate: bookCents > 0 ? (cents / bookCents) * 100 : 0,
+      cumulativeRate: totalCents > 0 ? (cumulativeCents / totalCents) * 100 : 0,
+      base: bookCents / 100,
+      amount: cents / 100,
+      cumulative: cumulativeCents / 100,
+      mode: switched ? 'linear' : 'declining',
     })
-    cumulative = nextCumulative
-    book -= amount
+    bookCents -= cents
   }
   return schedule
+}
+
+/** Durations grouped by the coefficient CGI art. 39 A, 1 gives them (`decliningBalance`), and the shortest duration that has one. */
+function decliningBands(asOf: string): { bands: Array<{ from: number; to: number | null; coefficient: number }>; minimum: number | null; source: string | null } {
+  const bands: Array<{ from: number; to: number | null; coefficient: number }> = []
+  let minimum: number | null = null
+  let source: string | null = null
+  for (let years = 1; years <= 40; years++) {
+    const rule = decliningBalance({ asOf, usefulLifeYears: years })
+    if (!rule.applicable || !rule.coefficientExists) continue
+    source ??= rule.sources.map((s) => s.label).join(', ')
+    minimum ??= years
+    const last = bands[bands.length - 1]
+    if (last && last.coefficient === rule.coefficient) last.to = years
+    else bands.push({ from: years, to: years, coefficient: rule.coefficient })
+  }
+  // The last band runs on past the durations probed
+  if (bands.length > 0) bands[bands.length - 1].to = null
+  return { bands, minimum, source }
 }
 
 /**
@@ -472,6 +410,9 @@ export function FixedAssetFormDialog({
       requiresLongPeriod: false,
     },
   })
+
+  // The coefficients of the declining method are those of the day of acquisition (CGI art. 39 A, 1)
+  const coefficientDay = isIsoDate(watch('acquisitionDate')) ? watch('acquisitionDate') : toIsoDateUtc(todayUtc())
 
   useEffect(() => {
     if (open && editingAsset) {
@@ -878,11 +819,18 @@ export function FixedAssetFormDialog({
                   inputMode="decimal"
                   step="0.01"
                   {...register('decliningCoefficient', { valueAsNumber: true })}
-                  placeholder={String(legalDecliningCoefficient(Number(watch('depreciationDuration')) || 0) ?? '').replace('.', ',')}
+                  placeholder={String(legalDecliningCoefficient(Number(watch('depreciationDuration')) || 0, coefficientDay) ?? '').replace('.', ',')}
                   aria-describedby="decliningCoefficient-hint"
                 />
                 <p id="decliningCoefficient-hint" className="text-muted-foreground text-xs">
-                  Laissez vide pour le coefficient légal de la durée&nbsp;: 1,25 de 3 à 4 ans, 1,75 de 5 à 6 ans, 2,25 au-delà (CGI, art. 39 A). Durée de 3 ans au moins.
+                  {(() => {
+                    const { bands, minimum, source } = decliningBands(coefficientDay)
+                    if (bands.length === 0) return "Kledg ne connaît pas les coefficients de l'amortissement dégressif à cette date (CGI, art. 39 A, 1)."
+                    const parts = bands.map((band) =>
+                      band.to === null ? `${fr(band.coefficient)} au-delà` : band.to === band.from ? `${fr(band.coefficient)} pour ${band.from} ans` : `${fr(band.coefficient)} de ${band.from} à ${band.to} ans`,
+                    )
+                    return `Laissez vide pour le coefficient légal de la durée\u00a0: ${parts.join(', ')} (${source}). Durée de ${minimum} ans au moins.`
+                  })()}
                 </p>
                 <div className="flex items-center space-x-2">
                   <Switch
@@ -896,7 +844,14 @@ export function FixedAssetFormDialog({
                   </Label>
                 </div>
                 <p id="acquiredUsed-hint" className="text-muted-foreground text-xs">
-                  Le dégressif est réservé aux biens d&apos;équipement neufs énumérés par l&apos;article 22 de l&apos;annexe II au CGI&nbsp;: un bien d&apos;occasion s&apos;amortit en linéaire.
+                  {(() => {
+                    const rule = decliningDepreciationAllowed({ asOf: coefficientDay, listedCategory: true, usedWhenAcquired: true, normalDurationYears: Math.max(1, Number(watch('depreciationDuration')) || 1) })
+                    if (!rule.applicable) return "Kledg ne connaît pas la règle des biens admis au dégressif à cette date (CGI, annexe II, art. 22)."
+                    const source = rule.sources.map((s) => s.label).join(', ')
+                    return rule.excludedAsUsed
+                      ? `Le dégressif est réservé aux biens d'équipement neufs de la liste de l'article (${source})\u00a0: un bien d'occasion s'amortit en linéaire.`
+                      : `Un bien d'occasion reste admis au dégressif à cette date (${source}).`
+                  })()}
                 </p>
               </div>
             )}

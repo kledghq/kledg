@@ -11,7 +11,6 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { decliningBalance } from '@kledg/law'
 import { buildDepreciationPlan, decliningCoefficientWarning, decliningDurationRefusal, legalDecliningCoefficient, planDurationYears, sumPlanCentsForPeriod } from '../depreciation-plan'
 
 const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
@@ -62,15 +61,24 @@ describe('declining depreciation plan (CGI art. 39 A)', () => {
 
   it('uses the legal coefficient of the duration when the asset gives none (CGI art. 39 A, 1)', () => {
     // Regression: 1,75 was used for every duration
-    expect([3, 4, 5, 6, 7, 10].map(legalDecliningCoefficient)).toEqual([1.25, 1.25, 1.75, 1.75, 2.25, 2.25])
+    const legal = (years: number) => legalDecliningCoefficient(years, '2026-12-31')
+    expect([3, 4, 5, 6, 7, 10, 20].map(legal)).toEqual([1.25, 1.25, 1.75, 1.75, 2.25, 2.25, 2.25])
     // Under three years the text gives no coefficient (and CGI ann. II art. 22 refuses the method)
-    expect([0, 1, 2, 2.5].map(legalDecliningCoefficient)).toEqual([null, null, null, null])
-    // The same coefficients as CGI art. 39 A, 1 in @kledg/law
-    for (const years of [1, 2, 3, 4, 5, 6, 7, 10, 20]) {
-      const law = decliningBalance({ asOf: '2026-12-31', usefulLifeYears: years })
-      if (!law.applicable) throw new Error('no version of CGI art. 39 A')
-      expect(legalDecliningCoefficient(years)).toBe(law.coefficientExists ? law.coefficient : null)
-    }
+    expect([0, 1, 2, 2.5].map(legal)).toEqual([null, null, null, null])
+    // Acquired from 2008-12-04 to 2009-12-31: raised by 0,5 (loi n° 2008-1443, art. 29); the text of 2006-12-31 before
+    expect([3, 5, 7].map((years) => legalDecliningCoefficient(years, '2009-06-01'))).toEqual([1.75, 2.25, 2.75])
+    expect([3, 5, 7].map((years) => legalDecliningCoefficient(years, '2008-12-04'))).toEqual([1.75, 2.25, 2.75])
+    expect([3, 5, 7].map((years) => legalDecliningCoefficient(years, '2008-12-03'))).toEqual([1.25, 1.75, 2.25])
+    expect([3, 5, 7].map((years) => legalDecliningCoefficient(years, '2010-01-01'))).toEqual([1.25, 1.75, 2.25])
+    expect(decliningCoefficientWarning(5, null, '2009-06-01')).toBeNull()
+    expect(decliningCoefficientWarning(5, 2.25, '2009-06-01')).toBeNull()
+    expect(decliningCoefficientWarning(5, 1.75, '2009-06-01')).toMatch(/2,25/)
+    // Before 2006-12-31 the law holds no text: no coefficient, the entry asks for the one of the plan
+    expect(legalDecliningCoefficient(5, '2005-06-01')).toBeNull()
+    expect(decliningCoefficientWarning(5, null, '2005-06-01')).toContain('Kledg ne connaît pas')
+    expect(decliningCoefficientWarning(5, null, '2005-06-01')).not.toContain('31/12/2018')
+    // 5 years acquired in 2009: 20 % x 2,25 = 45 % of 8 000 = 3 600,00 the first year (12 months)
+    expect(yearCents(declining(8000, 5, '2009-01-01', null), 2009)).toBe(360000)
     // 4 years: 25 % x 1,25 = 31,25 % of 8 000 = 2 500,00 the first year
     expect(yearCents(declining(8000, 4, '2025-01-01', null), 2025)).toBe(250000)
     // 10 years: 10 % x 2,25 = 22,5 % of 8 000 = 1 800,00
@@ -143,18 +151,19 @@ describe('declining allowance per real exercice (BOI-BIC-AMT-20-20-30-20, #128)'
 
 describe('declining method limits (CGI art. 39 A, 1; CGI ann. II art. 22)', () => {
   it('refuses a normal duration of use under three years', () => {
-    expect(decliningDurationRefusal(2)).toMatch(/au moins 3 ans/)
-    expect(decliningDurationRefusal(planDurationYears(null, 50))).toMatch(/annexe II, art. 22/)
-    expect(decliningDurationRefusal(3)).toBeNull()
-    expect(decliningDurationRefusal(null)).toBeNull()
+    expect(decliningDurationRefusal(2, '2026-01-01')).toMatch(/au moins 3 ans/)
+    expect(decliningDurationRefusal(planDurationYears(null, 50), '2026-01-01')).toMatch(/annexe II, art. 22/)
+    expect(decliningDurationRefusal(3, '2026-01-01')).toBeNull()
+    expect(decliningDurationRefusal(null, '2026-01-01')).toBeNull()
+    expect(decliningDurationRefusal(2, '1990-01-01')).toMatch(/au moins 3 ans/)
     expect(planDurationYears(5, 50)).toBe(5)
     expect(planDurationYears(null, 20)).toBe(5)
   })
 
   it('warns on a coefficient other than the legal one of the duration', () => {
-    expect(decliningCoefficientWarning(5, 1.75)).toBeNull()
-    expect(decliningCoefficientWarning(5, null)).toBeNull()
-    expect(decliningCoefficientWarning(4, 1.75)).toMatch(/1,25/)
-    expect(decliningCoefficientWarning(10, 1.75)).toMatch(/utilisation continue/)
+    expect(decliningCoefficientWarning(5, 1.75, '2026-01-01')).toBeNull()
+    expect(decliningCoefficientWarning(5, null, '2026-01-01')).toBeNull()
+    expect(decliningCoefficientWarning(4, 1.75, '2026-01-01')).toMatch(/1,25/)
+    expect(decliningCoefficientWarning(10, 1.75, '2026-01-01')).toMatch(/utilisation continue/)
   })
 })

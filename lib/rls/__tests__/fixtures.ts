@@ -421,6 +421,24 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('investment_grant_transfers'), companyId, grantId: id('investment_grants'), fiscalYearId: id('fiscal_years') },
       })
       record('investment_grant_transfers', p, id('investment_grant_transfers'))
+      // Closing rate of a foreign currency for the fiscal year (migration 20270203090000)
+      await prisma.closingExchangeRate.create({ data: { id: id('closing_exchange_rates'), companyId, fiscalYearId: id('fiscal_years'), currency: 'USD', rate: '0.9' } })
+      record('closing_exchange_rates', p, id('closing_exchange_rates'))
+      // A passenger vehicle of the register (migration 20270202090000, lib/corporate-tax/vehicle-register.service.ts)
+      await prisma.companyVehicle.create({
+        data: {
+          id: id('company_vehicles'),
+          companyId,
+          registration: `AA-00${p.charCodeAt(0) % 10}-AA`,
+          firstRegistrationDate: day('2025-01-15'),
+          co2Scale: 'wltp',
+          co2GramsPerKm: 120,
+          pollutantCategory: '1',
+          usedFrom: day('2026-01-01'),
+          holding: 'owned',
+        },
+      })
+      record('company_vehicles', p, id('company_vehicles'))
       // Approval of the accounts (lib/approval)
       await prisma.accountsApproval.create({
         data: { id: id('accounts_approvals'), companyId, fiscalYearId: id('fiscal_years'), details: {}, approvedOn: day('2026-06-15') },

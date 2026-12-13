@@ -29,6 +29,7 @@ export async function loadProfitTaxationResolver(companyId: string, db: Db = pri
   }))
   return (day) =>
     profitTaxationOf({
+      asOf: day,
       legalType: company?.legalType ?? null,
       regime: corporateTaxRegimeOn(day, rows, company?.corporateTaxRegime ?? null),
       shareholders,

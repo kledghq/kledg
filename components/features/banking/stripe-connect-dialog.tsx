@@ -14,21 +14,38 @@ import { BANK_TRADEMARKS_NOTICE, STRIPE_API_KEYS_URL } from '@/lib/banking/links
 import { docsUrl } from '@/lib/docs-links'
 import { BankProviderLogo } from './bank-provider-logo'
 import { responseError } from './types'
+import { pcgAccount, vatRates } from '@kledg/law'
+import { formatBp, lawToday } from '@/lib/utils/law-format'
 
+// LAW-MISSING: where a Stripe balance is booked (517 autres organismes financiers, cash, or 467 autres comptes débiteurs
+// ou créditeurs, a receivable), a classification under the list of accounts of PCG art. 1121-1: no @kledg/law function
+// gives it. The labels are those of the list (pcgAccount).
 type BalanceAccount = '517' | '467'
+
+/** "517 Autres organismes financiers": the number and its label in the list of the PCG (pcgAccount of @kledg/law). */
+function listLabel(number: BalanceAccount): string {
+  const account = pcgAccount(number, lawToday())
+  return account.applicable && account.label ? `${number} ${account.label}` : number
+}
 
 const BALANCE_ACCOUNTS: Array<{ value: BalanceAccount; label: string; description: string }> = [
   {
     value: '517',
-    label: '517 Autres organismes financiers (recommandé)',
+    label: `${listLabel('517')} (recommandé)`,
     description: 'Le solde Stripe est de la trésorerie, comme un compte bancaire. Kledg crée le compte 517100 Stripe.',
   },
   {
     value: '467',
-    label: '467 Divers comptes débiteurs',
+    label: listLabel('467'),
     description: 'Le solde Stripe est une créance sur Stripe, hors trésorerie. Kledg crée le compte 467100 Stripe.',
   },
 ]
+
+/** The normal VAT rate of mainland France today (vatRates of @kledg/law), the rate of the Stripe payment rules. */
+const normalRate = (() => {
+  const rates = vatRates({ asOf: lawToday(), territory: 'mainland' })
+  return rates.applicable ? formatBp(rates.normalBp) : null
+})()
 
 type Granularity = 'payment' | 'payout'
 
@@ -330,7 +347,8 @@ export function StripeConnectDialog({ companyId, open, onOpenChange, onConnected
           )}
           {editing ? null : (
             <p className="text-muted-foreground text-xs">
-              Kledg ajoute aussi les règles Stripe : paiements en ventes (706, TVA 20 %), commissions (6278), frais des logiciels Stripe (6278, TVA autoliquidée), virements vers la banque (58). Modifiez-les dans Règles.
+              {/* LAW-MISSING: the accounts of the Stripe rules (706 services, 6278 bank charges, 58 internal transfers), PCG list art. 1121-1: no article assigns them; lib/rules-library/catalog/stripe.ts sets them. The rate is the normal rate of the law */}
+              Kledg ajoute aussi les règles Stripe&nbsp;: paiements en ventes (706{normalRate ? `, TVA ${normalRate}` : ''}), commissions (6278), frais des logiciels Stripe (6278, TVA autoliquidée), virements vers la banque (58). Modifiez-les dans Règles.
             </p>
           )}
         </form>

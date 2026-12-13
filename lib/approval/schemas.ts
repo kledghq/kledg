@@ -5,17 +5,25 @@
  * category, the management report texts and the filing. Stored as JSON
  * (accounts_approvals.details) and validated by this schema on every write.
  *
- * Pure (zod only): the form in the browser validates with the same schema.
+ * Pure (zod and @kledg/law, named imports): the form in the browser
+ * validates with the same schema. The legal quorums a quorum of the statuts
+ * may not go below are those @kledg/law reads on the day of the decision
+ * (today when not given).
  * Every field is optional: what a document needs and is missing is listed
  * (requirements.ts), never filled with a default value.
  */
 
+import { saExtraordinaryMeetingVote, saOrdinaryMeetingVote, sarlStatutesAmendment } from '@kledg/law'
 import { z } from 'zod'
 
 const day = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format AAAA-MM-JJ')
-  .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), 'Date invalide')
+  // A calendar day: 2026-02-30 is refused (Date.parse would read it as 2 March)
+  .refine((value) => {
+    const time = Date.parse(`${value}T00:00:00Z`)
+    return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value
+  }, 'Date invalide')
 const optionalDay = z.union([z.literal('').transform(() => null), day]).nullable().optional()
 const text = (max: number) =>
   z
@@ -104,20 +112,28 @@ export const ApprovalDetailsSchema = z.object({
   statutesAllowWrittenConsultation: z.boolean().default(false),
   /** SARL: the statuts set aside the second consultation rule, the majority of the votes cast (C. com. L223-29 al. 2). */
   statutesExcludeSecondConsultation: z.boolean().default(false),
-  /** SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than one fifth (C. com. L225-98 al. 2). */
-  saStatutoryQuorumPercent: z.number().min(20).max(100).nullable().default(null),
+  /**
+   * SA: quorum of the statuts for the ordinary meeting on first call, in
+   * percent of the voting shares, not below the legal one (C. com. L225-98
+   * al. 2, checked below). @kledg/law keeps the legal fifth when the statuts
+   * could not set it (listed SA until 2020).
+   */
+  saStatutoryQuorumPercent: z.number().min(0).max(100).nullable().default(null),
+  /** SA whose shares are admitted to trading on a regulated market: until 31 December 2020 its statuts could not raise the quorums (C. com. L225-96 al. 2, L225-98 al. 2). */
+  saListed: z.boolean().default(false),
   /**
    * SA, and SARL under the 2005 rule: quorums of the statuts for the
    * extraordinary decisions (here the early dissolution), in percent of the
    * voting shares or of the parts, when higher than the legal quarter on
    * first call and fifth on second call (C. com. L225-96 al. 2: "Les statuts
    * peuvent prévoir des quorums plus élevés"; L223-30 al. 3: "des quorums ou
-   * une majorité plus élevés"); null: the legal quorum.
+   * une majorité plus élevés"); null: the legal quorum. Not below the legal
+   * quorum of the call (checked below).
    */
   extraordinaryStatutoryQuorum: z
     .object({
-      firstCallPercent: z.number().min(25, 'Le quorum des statuts ne peut être inférieur au quart').max(100).nullable().default(null),
-      secondCallPercent: z.number().min(20, 'Le quorum des statuts ne peut être inférieur au cinquième').max(100).nullable().default(null),
+      firstCallPercent: z.number().min(0).max(100).nullable().default(null),
+      secondCallPercent: z.number().min(0).max(100).nullable().default(null),
     })
     .prefault({}),
   /**
@@ -271,7 +287,47 @@ export const ApprovalDetailsSchema = z.object({
   filedOn: optionalDay,
   /** City written next to the signatures. */
   signatureCity: text(80),
+}).superRefine((details, ctx) => {
+  // A malformed day already has its issue: the legal quorums are then read today
+  const asOf = day.safeParse(details.meeting.date).success ? (details.meeting.date as string) : new Date().toISOString().slice(0, 10)
+  for (const [path, percent, legal] of statutoryQuorumChecks(details, asOf)) {
+    if (percent !== null && legal !== null && percent < legal) {
+      ctx.addIssue({ code: 'custom', path, message: `Le quorum des statuts ne peut être inférieur ${legalQuorumWords(legal)}` })
+    }
+  }
 })
+
+/** "au cinquième", "au quart", or the percent. */
+const legalQuorumWords = (percent: number) => (percent === 20 ? 'au cinquième' : percent === 25 ? 'au quart' : `à ${String(percent).replace('.', ',')}\u00a0%`)
+
+/**
+ * The quorums of the statuts and the legal quorum of their call, read by
+ * @kledg/law on the day of the decision (L225-98 al. 2, L225-96 al. 2 for
+ * the SA; L223-30 al. 3 for the SARL under the 2005 rule); null before the
+ * first version it holds. The form is not known here: the extraordinary
+ * quorum is checked against the higher of the SA and SARL quorums.
+ */
+function statutoryQuorumChecks(
+  details: { saStatutoryQuorumPercent: number | null; extraordinaryStatutoryQuorum: { firstCallPercent: number | null; secondCallPercent: number | null }; sarlBefore2005: boolean },
+  asOf: string,
+): Array<[path: string[], percent: number | null, legal: number | null]> {
+  const count = { votingShares: 1, presentShares: 0, votesFor: 0, votesAgainst: 0 }
+  const ordinary = saOrdinaryMeetingVote({ asOf, ...count })
+  const extraordinary = (secondCall: boolean) => {
+    const sa = saExtraordinaryMeetingVote({ asOf, ...count, secondCall })
+    // A SARL formed on the day of the decision: the 2005 rule of al. 3 applies
+    const sarl = details.sarlBefore2005
+      ? null
+      : sarlStatutesAmendment({ asOf, decision: 'other', formedOn: asOf, totalParts: 1, presentParts: 0, votesFor: 0, secondCall })
+    const floors = [sa.applicable ? sa.legalQuorumPercent : null, sarl?.applicable ? sarl.legalQuorumPercent : null].filter((p): p is number => p !== null)
+    return floors.length ? Math.max(...floors) : null
+  }
+  return [
+    [['saStatutoryQuorumPercent'], details.saStatutoryQuorumPercent, ordinary.applicable ? ordinary.legalQuorumPercent : null],
+    [['extraordinaryStatutoryQuorum', 'firstCallPercent'], details.extraordinaryStatutoryQuorum.firstCallPercent, extraordinary(false)],
+    [['extraordinaryStatutoryQuorum', 'secondCallPercent'], details.extraordinaryStatutoryQuorum.secondCallPercent, extraordinary(true)],
+  ]
+}
 
 export type ApprovalDetails = z.infer<typeof ApprovalDetailsSchema>
 export type ApprovalDetailsInput = z.input<typeof ApprovalDetailsSchema>

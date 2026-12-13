@@ -13,8 +13,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildDepreciationPlan } from '@/lib/fixed-assets/depreciation-plan'
 import { cumulativeDepreciationCents } from '@/lib/fixed-assets/cumulative-depreciation'
-import { investmentGrantShare } from '@kledg/law'
-import { cumulativeTransferCents, taxCumulativeTransferCents, taxTransferGapCents, transferDueCents, transferLines, GRANT_ACCOUNTS, type GrantTerms, type ScheduleYear } from '../schedule'
+import { cumulativeTransferCents, taxCumulativeTransferCents, taxTransferGapCents, transferDueCents, transferLines, grantAccountLabel, GRANT_ACCOUNT_CODES, type GrantTerms, type ScheduleYear } from '../schedule'
 import { PCG_ACCOUNTS } from '@/lib/accounting/pcg-data'
 
 const fy = (year: number): ScheduleYear => ({ year, startDate: `${year}-01-01`, endDate: `${year}-12-31` })
@@ -103,30 +102,35 @@ describe('tax spreading of the tenths (CGI art. 42 septies, 1)', () => {
     expect([2026, 2027, 2028].map((y) => taxTransferGapCents(inalienable, fy(y), y === 2026 ? null : fy(y - 1), context))).toEqual([0, 0, 0])
   })
 
-  it('adds back each year the share of investmentGrantShare of @kledg/law, above 2^31 cents too', () => {
-    for (const amountCents of [1_000_000, 999_999, 7_000_000_000_01]) {
-      const grant = { ...terms, amountCents }
-      let taxed = 0
-      for (let y = 2026; y <= 2037; y++) {
-        const law = investmentGrantShare({
-          asOf: `${y}-12-31`,
-          grantCents: amountCents,
-          asset: { kind: 'nonDepreciable' },
-          costCents: 0,
-          depreciationCents: 0,
-          grantYear: 2026,
-          exerciceYear: y,
-          disposedDuringExercice: false,
-          alreadyTaxedCents: taxed,
-        })
-        if (!law.applicable) throw new Error('no version of CGI art. 42 septies')
-        taxed += law.shareCents
-        // To the cent: each share is rounded on its own in the text's reading, on the cumulative amount here
-        expect(Math.abs(taxCumulativeTransferCents(grant, fy(y), context) - taxed)).toBeLessThanOrEqual(10)
-      }
-      expect(taxed).toBe(amountCents)
-      expect(taxCumulativeTransferCents(grant, fy(2036), context)).toBe(amountCents)
-    }
+  it('adds back a tenth a year from the year after the grant, above 2^31 cents too (CGI art. 42 septies, 1)', () => {
+    // Each tenth rounded to the cent, the last one taking the balance
+    const big = { ...terms, amountCents: 7_000_000_000_01 }
+    expect([2026, 2027, 2028, 2035, 2036, 2037].map((y) => taxCumulativeTransferCents(big, fy(y), context))).toEqual([
+      0, 70_000_000_000, 140_000_000_000, 630_000_000_000, 7_000_000_000_01, 7_000_000_000_01,
+    ])
+    const odd = { ...terms, amountCents: 999_999 }
+    expect([2027, 2028, 2035, 2036].map((y) => taxCumulativeTransferCents(odd, fy(y), context))).toEqual([100_000, 200_000, 900_000, 999_999])
+  })
+
+  it('taxes the part not yet added back in the exercice of the sale (CGI art. 42 septies, fifth paragraph)', () => {
+    // Land sold in 2029: three tenths added back (2027 to 2029 counts the sale year), the balance with them
+    const land = { depreciable: false, baseCents: 0, depreciatedCents: 0, disposed: true, disposedOn: '2029-06-30' }
+    const sold = { grantYear: 2026, asset: land, disposalYear: 2029 }
+    expect(taxCumulativeTransferCents(terms, fy(2028), { grantYear: 2026 })).toBe(200_000)
+    expect(taxCumulativeTransferCents(terms, fy(2029), sold)).toBe(1_000_000)
+    expect(taxCumulativeTransferCents(terms, fy(2031), sold)).toBe(1_000_000)
+    // The books take the balance too, above 2^31 cents as well; the gap of the year of the sale is the tenth the books took in the grant year
+    const big = { ...terms, amountCents: 7_000_000_000_01 }
+    expect(cumulativeTransferCents(big, fy(2029), sold)).toBe(7_000_000_000_01)
+    expect(taxCumulativeTransferCents(big, fy(2029), sold)).toBe(7_000_000_000_01)
+    expect(taxTransferGapCents(terms, fy(2029), fy(2028), sold)).toBe(100_000)
+  })
+
+  it('takes the balance of an inalienable grant into the result when the asset leaves the books', () => {
+    const inalienable: GrantTerms = { amountCents: 900_000, spreading: 'INALIENABILITY', grantedOn: '2026-03-01', durationYears: 9 }
+    const asset = { depreciable: false, baseCents: 0, depreciatedCents: 0, disposed: true, disposedOn: '2027-05-01' }
+    expect(cumulativeTransferCents(inalienable, fy(2027), { grantYear: 2026, asset, disposalYear: 2027 })).toBe(900_000)
+    expect(taxCumulativeTransferCents(inalienable, fy(2027), { grantYear: 2026, asset, disposalYear: 2027 })).toBe(900_000)
   })
 })
 
@@ -143,13 +147,19 @@ describe('grant spread linearly (asset not followed in Kledg)', () => {
 })
 
 describe('transfer entry', () => {
-  it('debits 139 and credits 747, accounts of the 2025 chart', () => {
+  it('debits 139 and credits 747, accounts of the 2025 chart with their labels in the list of the PCG', () => {
     const chart = new Map(PCG_ACCOUNTS.map((a) => [a.code, a.label]))
-    for (const account of Object.values(GRANT_ACCOUNTS)) expect(chart.get(account.code)).toBe(account.label)
-    expect(transferLines(600_000, { transfer: GRANT_ACCOUNTS.transfer, income: GRANT_ACCOUNTS.income })).toEqual([
-      { code: '139', label: GRANT_ACCOUNTS.transfer.label, debitCents: 600_000, creditCents: 0 },
-      { code: '747', label: GRANT_ACCOUNTS.income.label, debitCents: 0, creditCents: 600_000 },
+    for (const code of Object.values(GRANT_ACCOUNT_CODES)) expect(chart.has(code)).toBe(true)
+    expect(grantAccountLabel('139', '2026-01-01')).toBe('Subventions d\'investissement inscrites au compte de résultat')
+    expect(grantAccountLabel('747', '2026-01-01')).toBe('Quote-part des subventions d’investissement virée au résultat de l’exercice')
+    // A subdivision takes the label of its account; before the list Kledg holds, the number
+    expect(grantAccountLabel('1391', '2026-01-01')).toBe(grantAccountLabel('139', '2026-01-01'))
+    expect(grantAccountLabel('777', '2024-01-01')).toBe('Compte 777')
+    const accounts = { transfer: { code: '139', label: 'T' }, income: { code: '747', label: 'I' } }
+    expect(transferLines(600_000, accounts)).toEqual([
+      { code: '139', label: 'T', debitCents: 600_000, creditCents: 0 },
+      { code: '747', label: 'I', debitCents: 0, creditCents: 600_000 },
     ])
-    expect(transferLines(0, { transfer: GRANT_ACCOUNTS.transfer, income: GRANT_ACCOUNTS.income })).toEqual([])
+    expect(transferLines(0, accounts)).toEqual([])
   })
 })

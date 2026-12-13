@@ -25,7 +25,8 @@ import { writeAuditLog } from '@/lib/audit'
 import { resolveCodes, writeDraft, type Planned } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import type { SettlementLine } from '@/lib/vat-returns/settlement'
 import { formatCentsFr } from '@/lib/utils/money'
-import { CFE_CHARGE_ACCOUNT } from './cfe'
+import { bankBalances } from '@kledg/law'
+import { CFE_CHARGE_ACCOUNT, CFE_PAYABLE_ACCOUNT } from './cfe'
 import { cfeReference, loadLocalTaxes } from './load-local-taxes.service'
 
 export const CfeEntryBodySchema = z.object({
@@ -44,9 +45,11 @@ export interface CfeEntryResult {
   message: string
 }
 
+// PCG art. 1214-44: paid through the bank (512) or credited to 447 (otherTaxAccounts('cet')).
+const BANK = bankBalances([]).account
 const ACCOUNTS = {
-  bank: { code: '512', label: 'Banques' },
-  payable: { code: '447', label: 'Autres impôts, taxes et versements assimilés' },
+  bank: { code: BANK.number, label: BANK.label },
+  payable: CFE_PAYABLE_ACCOUNT,
 } as const
 
 export async function prepareCfeEntry(companyId: string, input: CfeEntryBody, options: { now?: Date; source?: 'web' | 'mcp' } = {}): Promise<CfeEntryResult> {

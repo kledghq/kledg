@@ -195,7 +195,7 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     await prisma.fixedAsset.update({ where: { id: ids.shares }, data: { acquisitionDate: day('2024-06-30') } })
     const late = (await (await post(ids.shares, { disposalDate: '2026-06-30', kind: 'sale', price: 6000, dryRun: true })).json()) as DisposalPreview
     expect(late.result).toMatchObject({ heldTwoYears: true, shortTermCents: 0, longTermCents: 100_000 })
-    expect(late.result.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 100_000, addedBackLossCents: 0, costShareCents: 12_000 })
+    expect(late.result.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 100_000, addedBackLossCents: 0, costShareCents: 12_000, costShareBp: 1_200 })
     expect(late.warnings.some((w) => w.includes('a quinquies') && w.includes('120,00'))).toBe(true)
     await prisma.fixedAsset.update({ where: { id: ids.shares }, data: { acquisitionDate: day('2025-01-01') } })
   })
@@ -208,11 +208,11 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     // 2 400 € of VAT deducted in full in 2025; sold in 2026: 2027, 2028 and 2029 left
     await prisma.fixedAsset.update({ where: { id: ids.van }, data: { initialVat: 2400 } })
     const withVat = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, saleSubjectToVat: true, dryRun: true })).json()) as DisposalPreview
-    expect(withVat.vatRegularisation).toEqual({ regime: 'cgi-ann2-207', event: 'sale_with_vat', remainingYears: 3, regularisationCents: 0, certificateVatCents: 0, residualCents: null })
+    expect(withVat.vatRegularisation).toEqual({ regime: 'cgi-ann2-207', event: 'sale_with_vat', remainingYears: 3, regularisationCents: 0, certificateVatCents: 0, residualCents: null, treatment: null })
     expect(withVat.vatLines).toEqual([])
     const withoutVat = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, saleSubjectToVat: false, dryRun: true })).json()) as DisposalPreview
     // 2 400 x 3 / 5 = 1 440 € to pay back
-    expect(withoutVat.vatRegularisation).toEqual({ regime: 'cgi-ann2-207', event: 'sale_without_vat', remainingYears: 3, regularisationCents: -144_000, certificateVatCents: 144_000, residualCents: null })
+    expect(withoutVat.vatRegularisation).toEqual({ regime: 'cgi-ann2-207', event: 'sale_without_vat', remainingYears: 3, regularisationCents: -144_000, certificateVatCents: 144_000, residualCents: null, treatment: null })
     expect(withoutVat.vatLines.map((l) => [l.code, l.debitCents, l.creditCents])).toEqual([
       ['6352', 144_000, 0],
       ['44562', 0, 144_000],
@@ -309,7 +309,15 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     })
     // Exit in 2028: residual tax of 2029, 2030 and 2031 = 18 000 000 €, of which 14 400 000 € were deducted
     const withVat = (await (await post(press.id, { disposalDate: '2028-06-30', kind: 'sale', price: 100_000_000, saleSubjectToVat: true, dryRun: true })).json()) as DisposalPreview
-    expect(withVat.vatRegularisation).toEqual({ regime: 'cibs-l223-35', event: 'sale_with_vat', remainingYears: 3, regularisationCents: 360_000_000, certificateVatCents: 0, residualCents: 1_800_000_000 })
+    expect(withVat.vatRegularisation).toEqual({
+      regime: 'cibs-l223-35',
+      event: 'sale_with_vat',
+      treatment: 'fully_deductible',
+      remainingYears: 3,
+      regularisationCents: 360_000_000,
+      certificateVatCents: 0,
+      residualCents: 1_800_000_000,
+    })
     expect(withVat.vatLines.map((l) => [l.code, l.debitCents, l.creditCents])).toEqual([
       ['44562', 360_000_000, 0],
       ['758', 0, 360_000_000],
@@ -317,9 +325,25 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     expect(withVat.warnings.some((w) => w.includes('art. L223-41') && w.includes('déduction complémentaire'))).toBe(true)
     expect(withVat.warnings.some((w) => w.includes('ne calcule pas'))).toBe(false)
 
-    const withoutVat = (await (await post(press.id, { disposalDate: '2028-06-30', kind: 'sale', price: 100_000_000, saleSubjectToVat: false })).json()) as DisposalPreview
-    expect(withoutVat.vatRegularisation).toEqual({ regime: 'cibs-l223-35', event: 'sale_without_vat', remainingYears: 3, regularisationCents: -1_440_000_000, certificateVatCents: 1_800_000_000, residualCents: 1_800_000_000 })
-    expect(withoutVat.warnings.some((w) => w.includes('L223-39'))).toBe(true)
+    // Exempt with a right to deduct (an export): fully deductible as a taxed sale (art. L223-41)
+    const exported = (await (await post(press.id, { disposalDate: '2028-06-30', kind: 'sale', price: 100_000_000, saleSubjectToVat: false, saleExemptWithDeduction: true, dryRun: true })).json()) as DisposalPreview
+    expect(exported.vatRegularisation).toMatchObject({ event: 'sale_with_vat', treatment: 'fully_deductible', regularisationCents: 360_000_000 })
+    // Without a right to deduct, the buyer not said: not deductible, nothing passes to the buyer (art. L223-42, 1°), the question is asked
+    const unsaidBuyer = (await (await post(press.id, { disposalDate: '2028-06-30', kind: 'sale', price: 100_000_000, saleSubjectToVat: false, dryRun: true })).json()) as DisposalPreview
+    expect(unsaidBuyer.vatRegularisation).toMatchObject({ treatment: 'not_deductible', regularisationCents: -1_440_000_000, certificateVatCents: 0 })
+    expect(unsaidBuyer.warnings.some((w) => w.includes('L223-39') && w.includes('indiquez-le'))).toBe(true)
+
+    const withoutVat = (await (await post(press.id, { disposalDate: '2028-06-30', kind: 'sale', price: 100_000_000, saleSubjectToVat: false, buyerHoldsAsInvestmentGood: true })).json()) as DisposalPreview
+    expect(withoutVat.vatRegularisation).toEqual({
+      regime: 'cibs-l223-35',
+      event: 'sale_without_vat',
+      treatment: 'transferred_to_buyer',
+      remainingYears: 3,
+      regularisationCents: -1_440_000_000,
+      certificateVatCents: 1_800_000_000,
+      residualCents: 1_800_000_000,
+    })
+    expect(withoutVat.warnings.some((w) => w.includes('L223-40') && w.includes('18 000 000,00'))).toBe(true)
     const draft = await prisma.accountingEntry.findUniqueOrThrow({ where: { id: withoutVat.vatEntry!.id }, include: { lines: { include: { account: true } } } })
     expect(draft).toMatchObject({ status: 'draft', fiscalYearId: fy2028.id, reference: `COEF-TVA-SORTIE-${press.id.slice(-8)}` })
     expect(draft.lines.map((l) => [l.account.code, Number(l.debit), Number(l.credit)]).sort()).toEqual([
@@ -338,5 +362,10 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     const destroyed = (await (await post(press.id, { disposalDate: '2028-06-30', kind: 'destruction', dryRun: true })).json()) as DisposalPreview
     expect(destroyed.vatRegularisation).toBeNull()
     expect(destroyed.warnings.some((w) => w.includes('L221-17'))).toBe(true)
+    // A scrap, or a theft said to leave the activity: the link is broken, the residual tax is not deductible (L223-35, 5°; L223-42, 2°)
+    const scrapped = (await (await post(press.id, { disposalDate: '2028-06-30', kind: 'scrap', dryRun: true })).json()) as DisposalPreview
+    expect(scrapped.vatRegularisation).toMatchObject({ event: 'no_longer_taxable', treatment: 'not_deductible', regularisationCents: -1_440_000_000 })
+    const stolen = (await (await post(press.id, { disposalDate: '2028-06-30', kind: 'theft', vatLinkBroken: true, dryRun: true })).json()) as DisposalPreview
+    expect(stolen.vatRegularisation).toMatchObject({ treatment: 'not_deductible', regularisationCents: -1_440_000_000 })
   })
 })

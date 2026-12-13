@@ -27,16 +27,17 @@ import { isoDateToUtc } from '@/lib/utils/date'
 import {
   allowedNatures,
   defaultNature,
-  defaultTaxDeductible,
   fixedAssetImpairmentCents,
+  allowanceAccountsOf,
   isAllowanceAccountOf,
-  isGoodwillImpairment,
+  isReversibleAllowance,
   NATURE_LABELS,
   PROVISION_CATEGORIES,
   PROVISION_NATURES,
   type ProvisionCategory,
   type ProvisionNature,
 } from './rules'
+import { defaultTaxNature, PROVISION_TAX_NATURES, type ProvisionTaxNature } from './tax'
 import { getYearEndInventory } from '@/lib/year-end/get-year-end-inventory.service'
 
 export const PROVISION_NOT_FOUND = 'Provision ou dépréciation introuvable'
@@ -55,6 +56,7 @@ export const ProvisionBodySchema = z.object({
   accountCode: z.string({ error: 'Le compte est requis' }).trim().regex(/^\d{3,10}$/, 'Numéro de compte invalide'),
   nature: z.enum(PROVISION_NATURES).optional(),
   taxDeductible: z.boolean().optional(),
+  taxNature: z.enum(PROVISION_TAX_NATURES).optional(),
   fixedAssetId: z.string().max(64).nullable().optional(),
   tiersCode: optionalText(40),
   openedOn: calendarDay("Date d'origine invalide"),
@@ -88,6 +90,7 @@ interface Normalized {
   accountCode: string
   nature: ProvisionNature
   taxDeductible: boolean
+  taxNature: ProvisionTaxNature
   reversible: boolean
   fixedAssetId: string | null
   tiersCode: string | null
@@ -99,7 +102,7 @@ interface Normalized {
 async function normalize(companyId: string, body: ProvisionBody): Promise<Normalized> {
   const { category, accountCode } = body
   if (!isAllowanceAccountOf(category, accountCode)) {
-    const expected = { RISK_CHARGE: '151 ou 152', FIXED_ASSET: '29', INVENTORY: '39', RECEIVABLE: '49', SECURITY: '59' }[category]
+    const expected = allowanceAccountsOf(category).join(' ou ')
     throw new ValidationError(`Le compte ${accountCode} ne convient pas\u00a0: utilisez un compte ${expected} pour ce type.`)
   }
   const nature = body.nature ?? defaultNature(category, accountCode)
@@ -124,9 +127,11 @@ async function normalize(companyId: string, body: ProvisionBody): Promise<Normal
     justification: body.justification,
     accountCode,
     nature,
-    taxDeductible: body.taxDeductible ?? (category === 'RISK_CHARGE' ? defaultTaxDeductible(accountCode) : true),
+    // CGI art. 39, 1, 5°: the conditions of deductibility, met unless the user says otherwise; the nature carries the cases the text excludes
+    taxDeductible: body.taxDeductible ?? true,
+    taxNature: body.taxNature ?? defaultTaxNature(category, accountCode),
     // PCG art. 214-19: impairments of goodwill are never reversed
-    reversible: !(category === 'FIXED_ASSET' && isGoodwillImpairment(accountCode)),
+    reversible: isReversibleAllowance(category, accountCode),
     fixedAssetId,
     tiersCode: category === 'RECEIVABLE' ? (body.tiersCode ?? null) : null,
     openedOn: isoDateToUtc(body.openedOn),

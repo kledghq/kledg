@@ -14,6 +14,24 @@ import { docsUrl } from '@/lib/docs-links'
 import { plural } from '@/lib/utils/plural'
 import type { CapitalCompositionReport } from '@/lib/reports/capital-composition/get-capital-composition.service'
 import { euros, useJson } from './shared'
+import { form2033FCapital, form2059FCapital } from '@kledg/law'
+import { formatBp, lawToday } from '@/lib/utils/law-format'
+
+/**
+ * The share of the capital from which an associate is listed on the 2033-F
+ * and 2059-F of this year's millésime (`form2033FCapital`, `form2059FCapital`
+ * of @kledg/law, asked for every share from 0 to 100 %); null when the forms
+ * of the millésime are not held or do not agree.
+ */
+function listingThreshold(millesime: number): string | null {
+  const holdingsHundredths = Array.from({ length: 10001 }, (_, i) => i)
+  const input = { millesime, legalHolders: 0, legalShares: 0, naturalHolders: 0, naturalShares: 0, holdingsHundredths }
+  const simplified = form2033FCapital(input)
+  const normal = form2059FCapital(input)
+  if (!simplified.available || !normal.available) return null
+  const first = simplified.listed.indexOf(true)
+  return first >= 0 && first === normal.listed.indexOf(true) ? formatBp(first) : null
+}
 
 /** Hundredths of a percent as "33,33 %". */
 const percent = (hundredths: number | null) =>
@@ -29,6 +47,9 @@ export function CapitalCompositionPage({ companyId }: { companyId: string }) {
   const url = fiscalYearId ? `/api/reports/capital-composition?${new URLSearchParams({ companyId, fiscalYearId })}` : null
   const { data, error, reload } = useJson<CapitalCompositionReport>(url, "La composition du capital ne s'est pas chargée. Réessayez dans un instant.")
   const sharesLabel = data?.shareKind === 'actions' ? 'Actions' : 'Parts sociales'
+  // The liasse of a fiscal year is filed the next year, on the forms of that millésime
+  const millesime = data?.fiscalYear ? Number(data.fiscalYear.endDate.slice(0, 4)) + 1 : Number(lawToday().slice(0, 4))
+  const listingShare = React.useMemo(() => listingThreshold(millesime), [millesime])
 
   return (
     <div className="space-y-6">
@@ -121,7 +142,7 @@ export function CapitalCompositionPage({ companyId }: { companyId: string }) {
                         </>
                       ) : null}
                     </p>
-                    {r.declared ? <StatusBadge tone="info">10&nbsp;% ou plus</StatusBadge> : null}
+                    {r.declared ? <StatusBadge tone="info">{listingShare ? `${listingShare} ou plus` : 'Sur la liasse'}</StatusBadge> : null}
                   </li>
                 ))}
               </ul>
@@ -138,7 +159,9 @@ export function CapitalCompositionPage({ companyId }: { companyId: string }) {
                         <span className="inline-flex items-center gap-1">
                           Liasse
                           <HelpTip term="Liasse">
-                            Les associés qui détiennent au moins 10&nbsp;% du capital figurent sur le formulaire 2033-F (régime simplifié) ou 2059-F (régime normal).
+                            {listingShare
+                              ? `Les associés qui détiennent au moins ${listingShare} du capital figurent sur le formulaire 2033-F (régime simplifié) ou 2059-F (régime normal).`
+                              : 'Kledg ne connaît pas encore les formulaires 2033-F et 2059-F de cette année.'}
                           </HelpTip>
                         </span>
                       </TableHead>

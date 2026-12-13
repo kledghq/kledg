@@ -25,13 +25,12 @@
  * Server side only (imports @kledg/law).
  */
 
-import { cfeMinimumBase } from '@kledg/law'
-import { CFE_ACOMPTE_THRESHOLD_CENTS } from '@/lib/deadlines/engine'
+import { cfeInstalment, cfeMinimumBase, cfeYearSituation as lawCfeYearSituation, otherTaxAccounts } from '@kledg/law'
 
-export { CFE_ACOMPTE_THRESHOLD_CENTS }
-
-/** The PCG account of the CET (CFE and CVAE): 63511 "Contribution économique territoriale". */
-export const CFE_CHARGE_ACCOUNT = { code: '63511', label: 'Contribution économique territoriale' } as const
+// PCG art. 1214-44 and the list of accounts: the CET (CFE) is charged to 63511, credited to 447.
+const CET_ACCOUNTS = otherTaxAccounts('cet')
+export const CFE_CHARGE_ACCOUNT = { code: CET_ACCOUNTS.charge.number, label: CET_ACCOUNTS.charge.label }
+export const CFE_PAYABLE_ACCOUNT = { code: CET_ACCOUNTS.credit.number, label: CET_ACCOUNTS.credit.label }
 
 export type CfeYearSituation =
   /** No CFE: the year the company was created (CGI art. 1478, II). */
@@ -42,23 +41,25 @@ export type CfeYearSituation =
   /** The foundation date is not known. */
   | 'unknown'
 
+/** The situation of `year` for a company founded in `foundationYear` (CGI art. 1478, II, @kledg/law `cfeYearSituation`); 'unknown' without the foundation year or a rule for the year. */
 export function cfeYearSituation(year: number, foundationYear: number | null): CfeYearSituation {
   if (foundationYear === null) return 'unknown'
-  if (year <= foundationYear) return 'creation-year'
-  if (year === foundationYear + 1) return 'half-base'
-  return 'normal'
+  const law = lawCfeYearSituation({ year, creationYear: foundationYear })
+  if (!law.applicable) return 'unknown'
+  if (law.situation === 'before-creation' || law.situation === 'creation-year') return 'creation-year'
+  return law.situation === 'first-taxed-year' ? 'half-base' : 'normal'
 }
 
 /**
- * 50 % of the CFE of the year before when it reached 3 000 €, 0 below. The
- * acompte "est arrondi à l'euro le plus proche ; la fraction d'euro égale à
- * 0,50 est comptée pour 1" (CGI art. 1679 quinquies, third paragraph,
- * version in force since 1 January 2019).
+ * The acompte of the CFE of `year`: 50 % of the CFE of the year before when
+ * it reached 3 000 €, 0 below, "arrondi à l'euro le plus proche ; la
+ * fraction d'euro égale à 0,50 est comptée pour 1" (CGI art. 1679
+ * quinquies, @kledg/law `cfeInstalment`). Null when no version of the
+ * article is held for the year.
  */
-export function cfeAcompteOf(previousTotalCents: number): number {
-  if (previousTotalCents < CFE_ACOMPTE_THRESHOLD_CENTS) return 0
-  // Half of the total in cents, then to the euro: half up, on integers (amounts are positive).
-  return Math.floor((previousTotalCents + 100) / 200) * 100
+export function cfeAcompteOf(year: number, previousTotalCents: number): number | null {
+  const law = cfeInstalment({ year, previousYearCfeCents: Math.max(previousTotalCents, 0) })
+  return law.applicable ? law.instalmentCents : null
 }
 
 export interface CfeAvis {
@@ -82,7 +83,8 @@ export interface CfeSchedule {
  * 3 000 € (CGI art. 1679 quinquies), and the balance once the avis gives
  * the total.
  */
-export function cfeSchedule(avis: CfeAvis | null, previous: CfeAvis | null, situation: CfeYearSituation): CfeSchedule {
+// LAW-MISSING: balance of the CFE due on 15 December, BOI-IF-CFE-20-30 (doctrine; the law gives the acompte of 15 June and the balance payable from 1 December, cfeInstalment)
+export function cfeSchedule(year: number, avis: CfeAvis | null, previous: CfeAvis | null, situation: CfeYearSituation): CfeSchedule {
   if (situation === 'creation-year') return { acompteCents: 0, acompteFrom: 'none', balanceCents: avis ? avis.totalCents : 0 }
   let acompteCents = 0
   let acompteFrom: CfeSchedule['acompteFrom']
@@ -93,12 +95,28 @@ export function cfeSchedule(avis: CfeAvis | null, previous: CfeAvis | null, situ
     // No CFE the year before (the year of creation), so no acompte.
     acompteFrom = 'none'
   } else if (previous) {
-    acompteCents = cfeAcompteOf(previous.totalCents)
-    acompteFrom = acompteCents > 0 ? 'previous-year' : 'none'
+    const fromPrevious = cfeAcompteOf(year, previous.totalCents)
+    acompteCents = fromPrevious ?? 0
+    acompteFrom = fromPrevious === null ? 'unknown' : fromPrevious > 0 ? 'previous-year' : 'none'
   } else {
     acompteFrom = 'unknown'
   }
   return { acompteCents, acompteFrom, balanceCents: avis ? Math.max(avis.totalCents - acompteCents, 0) : null }
+}
+
+/** "15 juin" from 2026-06-15. */
+const dayMonth = (iso: string) => new Date(`${iso}T00:00:00.000Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+
+/**
+ * Labels of the two payments of the CFE of `year` for the exports: the acompte on the day of CGI art. 1679
+ * quinquies (@kledg/law `cfeInstalment`), the balance on the day of the CFE deadline of the year (deadlines
+ * engine). Without a day, the label names the payment only.
+ */
+export function cfePaymentLabels(year: number, deadlines: ReadonlyArray<{ id: string; legalDate: string }>): { acompte: string; balance: string } {
+  const instalment = cfeInstalment({ year, previousYearCfeCents: 0 })
+  const acompteDay = instalment.applicable ? instalment.dueOn : null
+  const balanceDay = deadlines.find((d) => d.id === `cfe:${year}`)?.legalDate ?? null
+  return { acompte: acompteDay ? `Acompte du ${dayMonth(acompteDay)}` : 'Acompte', balance: balanceDay ? `Solde du ${dayMonth(balanceDay)}` : 'Solde' }
 }
 
 export interface ExpectedCfeCharge {
@@ -123,7 +141,7 @@ export function expectedCfeCharge(year: number, avis: CfeAvis | null, previous: 
   if (situation === 'creation-year') return { ...base, cents: 0, source: 'creation-year', months: [] }
   const total = avis?.totalCents ?? previous?.totalCents ?? null
   if (total === null) return { ...base, cents: null, source: 'unknown', months: [] }
-  const schedule = cfeSchedule(avis ?? { totalCents: total, acompteCents: null }, previous, situation)
+  const schedule = cfeSchedule(year, avis ?? { totalCents: total, acompteCents: null }, previous, situation)
   const acompte = Math.min(schedule.acompteCents, total)
   const months = [
     ...(acompte > 0 ? [{ month: `${year}-06`, cents: acompte }] : []),

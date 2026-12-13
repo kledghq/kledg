@@ -7,16 +7,19 @@
  * - A line takes the accounts whose code starts with one of its account
  *   codes, minus its excluded codes. When several lines match, the most
  *   specific code wins (longest prefix): "4091" beats "409" beats "40".
- * - Balance sheet: a balance goes to a line of its sign first, as the
- *   official models require ("comptes ... (D) / (C)": soldes débiteurs à
- *   l'actif, soldes créditeurs au passif, PCG art. 821-1 and the notices of
- *   forms 2033-A and 2050-2051). A bank account (512) in credit is a bank
- *   overdraft (Emprunts et dettes, "51 (C)"), a supplier (401) in debit is an
- *   "Autres créances". Depreciation accounts (28, 29, 39, 49, 59) go to the
+ * - Balance sheet: whether a balance goes to a line of its sign is the
+ *   law's (balanceSignRule, @kledg/law: PCG art. 821-1 and 822-1 with the
+ *   tables of the ANC commentaries IR4). The tables mark 44, 45, 51 and 52
+ *   "(D)" / "(C)": a bank account (512) in credit is a bank overdraft
+ *   (Emprunts et dettes), a 44 in debit an "Autres créances". Any other
+ *   account the tables name stays on its line (the longest prefix), a
+ *   balance of the other sign shown as a negative amount (a supplier 401 in
+ *   debit reduces the Dettes fournisseurs, a debit Report à nouveau 119
+ *   the capitaux propres). Accounts the tables do not name (408, 409, 419,
+ *   47, 18, 58...) and fiscal years the tables do not cover (opened before
+ *   1 January 2025) keep Kledg's rule: a line of the balance's sign first
+ *   (Kledg choice). Depreciation accounts (28, 29, 39, 49, 59) go to the
  *   Amortissements column of their asset line.
- * - When no line of the balance's sign matches, the account stays on its
- *   line with a negative amount (a debit Report à nouveau 119 reduces the
- *   capitaux propres, PCG art. 821-1).
  * - Income statement: no sign routing. A charge is debit - credit, a
  *   product credit - debit; a rebate account (609, 709) reduces its line.
  *
@@ -25,6 +28,8 @@
  *
  * Amounts are integer cents.
  */
+
+import { balanceSignRule, type StatementVariant } from './law-placement'
 
 export type StatementSection = 'actif' | 'passif' | 'produits' | 'charges'
 export type StatementKind = 'balance-sheet' | 'income-statement'
@@ -68,6 +73,15 @@ export interface AllocationResult {
   unmapped: AccountTotals[]
   /** Accounts that two lines take with the same code length: the first line (by order) gets them. */
   ambiguous: Array<{ code: string; lineIds: string[] }>
+  /** Balance sheet of a fiscal year the IR4 tables of @kledg/law do not cover: balances routed by Kledg's sign rule. */
+  signRuleNotApplicable?: boolean
+}
+
+/** The model and the first day of the fiscal year, to ask @kledg/law how a balance goes by its sign. */
+export interface BalanceSheetLaw {
+  variant: StatementVariant
+  /** First day of the fiscal year (YYYY-MM-DD). */
+  asOf: string
 }
 
 /** Rules that carry accounts: rules without children that have account codes. */
@@ -139,10 +153,13 @@ function takesSign(candidate: Candidate, debitBalance: boolean): boolean {
  * must already be limited to the classes of the statement (1 to 5 for the
  * balance sheet, 6 and 7 for the income statement).
  */
+export function allocateAccounts(rules: StatementLineRule[], accounts: AccountTotals[], kind: 'income-statement'): AllocationResult
+export function allocateAccounts(rules: StatementLineRule[], accounts: AccountTotals[], kind: 'balance-sheet', law: BalanceSheetLaw): AllocationResult
 export function allocateAccounts(
   rules: StatementLineRule[],
   accounts: AccountTotals[],
-  kind: StatementKind
+  kind: StatementKind,
+  law?: BalanceSheetLaw
 ): AllocationResult {
   const leaves = leafRules(rules)
   const result: AllocationResult = { allocations: [], unmapped: [], ambiguous: [] }
@@ -171,7 +188,16 @@ export function allocateAccounts(
     let pool = candidates
     let againstSign = false
     if (kind === 'balance-sheet') {
-      const sameSign = candidates.filter((c) => takesSign(c, balance > 0))
+      if (!law) throw new Error('allocateAccounts: the balance sheet needs the model and the fiscal year (law)')
+      const rule = balanceSignRule(law.variant, account.code, law.asOf)
+      if (rule === 'not-applicable') result.signRuleNotApplicable = true
+      if (rule === 'fixed') {
+        // The tables put the account on one poste whatever its sign: the most
+        // specific code wins, the sign only breaks a tie.
+        const longest = Math.max(...candidates.map((c) => c.length))
+        pool = candidates.filter((c) => c.length === longest)
+      }
+      const sameSign = pool.filter((c) => takesSign(c, balance > 0))
       if (sameSign.length > 0) pool = sameSign
       else againstSign = true
     }

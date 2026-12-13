@@ -29,7 +29,7 @@ import { getGroupPersons } from './get-group-persons.service'
 import { getGroupTreasury } from './get-group-treasury.service'
 import { getGroupView, periodRef, resolveHoldingFiscalYear, type GroupView } from './get-group-view.service'
 import { getParticipations, type ParticipationsReport } from './get-participations.service'
-import { FIGURE_ROWS, FLOW_CATEGORY_LABELS, INDICATIVE_NOTICE, PARTICIPATION_KIND_LABELS } from './labels'
+import { FIGURE_ROWS, FLOW_CATEGORY_LABELS, INDICATIVE_NOTICE } from './labels'
 import { GroupTransactionsQuerySchema, listGroupTransactions, MAX_GROUP_TRANSACTIONS_PAGE, type GroupTransaction } from './list-group-transactions.service'
 
 export const GROUP_REPORTS = ['combined', 'participations', 'companies', 'indicators', 'evolution', 'treasury', 'persons', 'deadlines', 'transactions', 'ledger', 'structure', 'tax'] as const
@@ -143,7 +143,7 @@ function participationRows(report: ParticipationsReport): ExportDoc {
   const rows: Row[] = report.rows.map((r) => [
     r.name,
     r.siren,
-    PARTICIPATION_KIND_LABELS[r.kind],
+    r.kindLabel,
     percent(r.ownershipBp),
     r.numberOfShares,
     r.bookValueGrossCents,

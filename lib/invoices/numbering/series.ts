@@ -131,6 +131,7 @@ async function lockedCounter(tx: Prisma.TransactionClient, companyId: string, se
   return rows[0]
 }
 
+// LAW-MISSING: invoice numbers unique, chronological and continuous per series, CGI ann. II art. 242 nonies A, I, 2° and BOI-TVA-DECLA-30-20-20-10
 /**
  * Gives the next number of the series to a sales invoice being posted, in
  * the posting transaction `tx` (see the module header).

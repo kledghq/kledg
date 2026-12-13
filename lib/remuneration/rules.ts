@@ -1,85 +1,137 @@
 /**
  * Rates and thresholds of the "Rémunération et dividendes" simulator
- * (docs/remuneration-dividendes.md), for pay and dividends of 2026, dated
- * and cited. Pure data, usable on both sides. Amounts in cents, rates in
- * basis points (10 000 = 100 %), thresholds as shares of the PASS in basis
- * points when the law states them so.
+ * (docs/remuneration-dividendes.md), read from @kledg/law for the year of the
+ * pay. Usable on both sides. Amounts in cents, rates in basis points
+ * (10 000 = 100 %).
  *
- * Checked on 5 October 2026 against the LFI 2026 (loi n° 2026-103 du
- * 19 février 2026) and the LFSS 2026 (loi n° 2025-1403 du 30 décembre 2025).
- * The income tax scale is the one of LFI 2026 for 2025 incomes (art. 4,
- * indexed by 0,9 %): the scale of 2026 incomes comes with LFI 2027, so the
- * simulator uses the latest one, which the page says.
+ * The income tax (scale, quotient familial, deduction of 10 %, contribution
+ * on high incomes) is read from @kledg/law in income-tax.ts: the version of
+ * the year after the incomes, the latest one held when it is not published
+ * yet, which the page says.
  *
  * The IS rates are those of lib/corporate-tax/rules.ts (CGI art. 219, I),
  * reused, not repeated.
  *
- * This module is imported by the page (a client component): it does not
- * import @kledg/law. Its figures are compared with the Catala rules of
- * @kledg/law in __tests__/law.test.ts (social security ceiling, minimum
- * base of the basic pension, training contribution, CSG base, dividend
- * threshold, contribution on high incomes, income tax).
+ * The values of the year of the pay come from @kledg/law, with named
+ * imports (the page, a client component, imports this module too): social
+ * security ceiling, SMIC and minimum base of the basic pension, headcount
+ * thresholds and the employer rates that depend on them (FNAL, training
+ * contribution, forfait social), AGIRC-ARRCO rates, the rates of the régime
+ * général and the CSG and CRDS on dividends. RULES keeps only the lines of an
+ * assimilé salarié and their bases; the prélèvement de solidarité on
+ * dividends stays local (LAW-MISSING).
  */
+
+import {
+  apprenticeshipTax,
+  complementaryPensionRates,
+  crdsContribution,
+  csgContribution,
+  csgDeductibleSplit,
+  csgRate,
+  employerThresholds,
+  executiveDeathCover,
+  familyContribution,
+  fnalContribution,
+  forfaitSocial,
+  healthContribution,
+  minimumWage,
+  oldAgeContributions,
+  periodCeiling,
+  selfEmployedBasicPension,
+  selfEmployedCsgBase,
+  selfEmployedTrainingContribution,
+  socialSecurityCeiling,
+  solidarityAutonomyContribution,
+  trainingContribution,
+  type EmployerThreshold,
+  type HeadcountMeasure,
+} from '@kledg/law'
+import { held, LawNotHeldError } from '@/lib/corporate-tax/rules'
 
 /** Year of the pay and dividends the rates apply to; saved with each scenario. */
 export const RULES_YEAR = 2026
-
-/**
- * Plafond annuel de la sécurité sociale by year (CSS art. D242-17; arrêtés
- * du 9 décembre 2022, du 19 décembre 2023, du 19 décembre 2024 and du
- * 22 décembre 2025): twelve times the monthly value, 3 666 €, 3 864 €,
- * 3 925 € and 4 005 €.
- */
-export const PASS_BY_YEAR: Readonly<Record<number, number>> = { 2023: 4_399_200, 2024: 4_636_800, 2025: 4_710_000, 2026: 4_806_000 }
-
-/** Plafond annuel de la sécurité sociale 2026: 48 060 € (arrêté du 22 décembre 2025). */
-export const PASS_CENTS = PASS_BY_YEAR[RULES_YEAR]
-
-/**
- * Hourly SMIC in force on 1 January of the year, cents: 11,65 € in 2024,
- * 11,88 € in 2025 (in force since 1 November 2024) and 12,02 € in 2026,
- * set by yearly decrees. The minimum base of the basic
- * pension of the self-employed is 450 times it since 31 December 2023 (CSS
- * art. D633-2, LEGIARTI000048838330); before, 11,5 % of the PASS.
- */
-export const HOURLY_SMIC_ON_1_JANUARY: Readonly<Record<number, number>> = { 2024: 1_165, 2025: 1_188, 2026: 1_202 }
-
-const KNOWN_YEARS = Object.keys(PASS_BY_YEAR).map(Number).sort((a, b) => a - b)
 
 /** Contribution à la formation professionnelle of a self-employed (Code du travail art. L6331-48), share of the PASS in basis points. */
 export const TNS_TRAINING_KINDS = ['trade', 'trade_with_spouse', 'craft'] as const
 export type TnsTrainingKind = (typeof TNS_TRAINING_KINDS)[number]
 
-/** Headcount from which the FNAL is 0,50 % of the whole pay (CCH art. L813-5). */
-export const FNAL_HEADCOUNT = 50
-/** Headcount from which the employer owes the forfait social on prévoyance (CSS art. L137-15), the versement mobilité (CGCT art. L2333-64) and the 1 % training contribution (Code du travail art. L6331-3). */
-export const ELEVEN_EMPLOYEES = 11
-/** AT/MP rate used when the notified rate is not entered: indicative. */
-export const DEFAULT_ACCIDENT_RATE_BP = 75
+/**
+ * First period of the assiette unique of the self-employed (LFSS 2024 art. 18, décret n° 2024-688: CSS art.
+ * L131-6 and L136-3 for the periods from 1 January 2025). The simulator models it only: for an earlier year it
+ * reads the rules of this day, and the page says so. Checked against @kledg/law (selfEmployedCsgBase) in the tests.
+ */
+const ASSIETTE_UNIQUE_FIRST_DAY = '2025-01-01'
+
+/**
+ * Values Kledg uses when an input is left empty: product choices, not legal
+ * values. No text sets the AT/MP rate of an employer: the CARSAT notifies a
+ * rate to each establishment (CSS art. D242-6-1 and following), from the
+ * rates of its activity set each year by arrêté. Kledg uses 0,75 % until
+ * the notified rate is entered, and says so.
+ */
+export const PRODUCT_DEFAULTS = { accidentRateBp: 75 } as const
 
 /**
  * What the contributions of a simulation depend on besides the pay: the
  * social security ceiling and the SMIC of the year, the kind of training
  * contribution of a self-employed, and the employer's own figures (headcount,
- * notified AT/MP rate, local versement mobilité rate).
+ * notified AT/MP rate, local versement mobilité rate), with the rates
+ * @kledg/law gives for them.
  */
 export interface ContributionContext {
-  /** Year whose ceiling and SMIC are used: the year asked, or the nearest year Kledg knows. */
+  /** Year of the pay: its ceiling, SMIC and rates. */
   year: number
-  /** The year asked is not known to Kledg: `year` replaces it. */
-  yearSubstituted: boolean
+  /** Day the employer's rates and thresholds are read: the last day of the year. */
+  asOf: string
+  /** The ceiling of the year is the last one published, carried forward (no arrêté for the year yet). */
+  ceilingProvisional: boolean
   passCents: number
   /** Minimum base of the basic pension of a self-employed (CSS art. D633-2). */
   basicPensionMinBaseCents: number
+  /** Hourly SMIC on 1 January of the year, cents. */
+  hourlyMinimumWageCents: number
+  /**
+   * Day the contributions of a self-employed are read: 1 January of the year, from the assiette unique (periods
+   * from 1 January 2025, CSS art. L131-6 and L136-3), which the simulator models; for an earlier year, the first
+   * day of the assiette unique (tnsRulesSubstituted, said on the page).
+   */
+  tnsAsOf: string
+  tnsRulesSubstituted: boolean
   /** Training contribution of a self-employed, share of the PASS in basis points: 25, 34 or 29 (L6331-48). */
   tnsTrainingPassBp: number
+  tnsTrainingCents: number
   tnsTraining: TnsTrainingKind
   headcount: number
+  /** Headcounts of the five previous years, most recent first; absent: Kledg assumes the headcount of the year. */
+  previousHeadcounts: number[]
+  previousHeadcountsAssumed: boolean
+  /** Thresholds of the employer (CSS art. L130-1, II: crossed after five consecutive years). */
+  thresholds: Partial<Record<HeadcountMeasure, EmployerThreshold>>
   accidentRateBp: number
-  /** The AT/MP rate is the indicative default, not the employer's notified rate. */
-  accidentRateIndicative: boolean
-  /** Rate of the versement mobilité applied: 0 under eleven employees. */
+  /** The AT/MP rate is Kledg's default, not the employer's notified rate. */
+  accidentRateDefault: boolean
+  /** Rate of the versement mobilité applied: 0 when the employer is under its threshold. */
   mobilityRateBp: number
+  /** FNAL: on the whole pay at the full rate from its threshold (CCH art. L813-5), on tranche 1 below. */
+  fnal: { full: boolean; rateBp: number; threshold: number }
+  /** Training contribution of the employer, hundredths of a percent (Code du travail art. L6331-1 or L6331-3). */
+  trainingRateBp: number
+  trainingElevenOrMore: boolean
+  /** Forfait social on the employer's prévoyance contribution, basis points; null under its threshold (CSS art. L137-15, L137-16). */
+  forfaitSocialPrevoyanceBp: number | null
+  /** AGIRC-ARRCO, CEG, CET and APEC rates of the year, parts per million of the base (employer and employee). */
+  complementaryPpm: { employer: Record<ComplementaryLine, number>; employee: Record<ComplementaryLine, number> }
+  /**
+   * Rates of the régime général of the year for an assimilé salarié, basis points, from @kledg/law: maladie (CSS
+   * art. D242-3), vieillesse (D242-4), allocations familiales (D241-3-1), CSA (L137-40), prévoyance des cadres
+   * (agreement of 17 November 2017), taxe d'apprentissage (Code du travail art. L6241-1-1), CSG (L136-8, I) split
+   * by CGI art. 154 quinquies, I, and CRDS.
+   */
+  employerRatesBp: Record<'maladie' | 'vieillesse-plafonnee' | 'vieillesse-deplafonnee' | 'allocations-familiales' | 'csa' | 'prevoyance' | 'apprentissage', number>
+  employeeRatesBp: Record<'vieillesse-plafonnee' | 'vieillesse-deplafonnee' | 'csg-deductible' | 'csg-crds', number>
+  /** Prélèvements sociaux on the dividends received in the year, basis points: CSG, CRDS, prélèvement de solidarité and their sum. */
+  dividendLeviesBp: DividendLevies
   /** Months of pay of an assimilé salarié in the fiscal year (1 to 24); 12 by default. */
   payMonths: number
   /**
@@ -91,38 +143,154 @@ export interface ContributionContext {
   periodCeilingCents: number
 }
 
+export interface DividendLevies {
+  csgBp: number
+  crdsBp: number
+  solidarityBp: number
+  totalBp: number
+}
+
+export type ComplementaryLine = 'agirc-arrco-t1' | 'agirc-arrco-t2' | 'ceg-t1' | 'ceg-t2' | 'cet' | 'apec'
+
 export interface ContributionSettings {
   ceilingYear?: number
   tnsTraining?: TnsTrainingKind
   headcount?: number
+  previousHeadcounts?: number[]
   accidentRateBp?: number
   mobilityRateBp?: number
   payMonths?: number
 }
 
-/** The contribution context of a simulation, from its inputs (all optional: the 2026 defaults of a small company). */
+/** A rate in percent (exact to the millionth) in parts per million. */
+const ppm = (percent: number) => Math.round(percent * 10_000)
+
+/**
+ * The contribution context of a simulation, from its inputs (all optional: the year of the rules, a small
+ * company). Every value comes from @kledg/law for the year; LawNotHeldError when it holds none.
+ */
 export function contributionContext(settings: ContributionSettings = {}): ContributionContext {
-  const asked = settings.ceilingYear ?? RULES_YEAR
-  const year = Math.min(Math.max(asked, KNOWN_YEARS[0]), KNOWN_YEARS[KNOWN_YEARS.length - 1])
-  const passCents = PASS_BY_YEAR[year]
-  const smic = HOURLY_SMIC_ON_1_JANUARY[year]
+  // The optimiser asks the context of the same inputs for each scenario: read @kledg/law once per inputs object.
+  const known = contexts.get(settings)
+  if (known) return known
+  const context = readContext(settings)
+  contexts.set(settings, context)
+  return context
+}
+
+const contexts = new WeakMap<ContributionSettings, ContributionContext>()
+
+function readContext(settings: ContributionSettings): ContributionContext {
+  const year = settings.ceilingYear ?? RULES_YEAR
+  const january = `${year}-01-01`
+  const asOf = `${year}-12-31`
+  const ceiling = held(socialSecurityCeiling({ asOf: january }), 'le plafond de la sécurité sociale', january)
+  const passCents = ceiling.yearlyCents
+  const smic = held(minimumWage({ asOf: january }), 'le SMIC', january)
+  // The minimum base of the basic pension of the year: 11,5 % of the ceiling, then 450 hourly SMIC (CSS art. D633-2).
+  const pension = held(selfEmployedBasicPension({ asOf: january, baseCents: 0, ceilingCents: passCents, hourlyMinimumWageCents: smic.hourlyCents }), 'l’assiette minimale de la retraite de base (CSS, art. D633-2)', january)
   const tnsTraining = settings.tnsTraining ?? 'trade'
+  // The simulator models the assiette unique of a self-employed: the 26 % abatement of CSS art. L136-3 applies from its first period.
+  const assietteUnique = (day: string) => held(selfEmployedCsgBase({ asOf: day, amountCents: 0, ceilingCents: passCents }), 'l’assiette de la CSG d’un non salarié (CSS, art. L136-3)', day).abatementApplies
+  const tnsRulesSubstituted = !assietteUnique(january)
+  const tnsAsOf = tnsRulesSubstituted ? ASSIETTE_UNIQUE_FIRST_DAY : january
+  const tnsTrainingRule = held(selfEmployedTrainingContribution({ asOf: tnsAsOf, craft: tnsTraining === 'craft', collaboratingSpouse: tnsTraining === 'trade_with_spouse', ceilingCents: passCents }), 'la contribution à la formation d’un non salarié (Code du travail, art. L6331-48)', tnsAsOf)
   const headcount = settings.headcount ?? 0
+  const previousHeadcountsAssumed = settings.previousHeadcounts === undefined
+  const previousHeadcounts = (settings.previousHeadcounts ?? [headcount, headcount, headcount, headcount, headcount]).slice(0, 5)
+  const employer = held(employerThresholds({ asOf, headcount, previousFiveYears: previousHeadcounts }), 'les seuils d’effectif', asOf)
+  const thresholds: ContributionContext['thresholds'] = Object.fromEntries(employer.thresholds.map((t) => [t.measure, t]))
+  const applies = (measure: HeadcountMeasure) => thresholds[measure]?.applies ?? false
+  // FNAL at the full rate once its threshold applies (five-year rule), at the reduced rate otherwise.
+  const fnalFull = applies('fnal_full_rate')
+  const fnal = held(fnalContribution({ asOf, headcount: fnalFull ? (thresholds.fnal_full_rate?.threshold ?? 0) : 0, cappedBaseCents: 0, totalBaseCents: 0 }), 'le taux du FNAL (CCH, art. L813-5)', asOf)
+  const trainingElevenOrMore = applies('training_contribution')
+  const training = held(trainingContribution({ asOf, payCents: 0, elevenOrMore: trainingElevenOrMore }), 'la contribution à la formation professionnelle', asOf)
+  const forfait = applies('forfait_social_supplementary_benefits') ? held(forfaitSocial({ asOf, category: 'supplementary_benefits', baseCents: 0 }), 'le forfait social (CSS, art. L137-16)', asOf).rateBp : null
+  const rates = held(complementaryPensionRates({ asOf }), 'les taux de retraite complémentaire AGIRC-ARRCO', asOf)
+  const side = (r: typeof rates.employer): Record<ComplementaryLine, number> => ({
+    'agirc-arrco-t1': ppm(r.tranche1Percent),
+    'agirc-arrco-t2': ppm(r.tranche2Percent),
+    'ceg-t1': ppm(r.cegTranche1Percent),
+    'ceg-t2': ppm(r.cegTranche2Percent),
+    cet: ppm(r.cetPercent),
+    apec: ppm(r.apecPercent),
+  })
   const payMonths = Math.min(Math.max(Math.round(settings.payMonths ?? 12), 1), 24)
+  // Ceiling of a whole month of pay (CSS art. R242-2, I), from the monthly value of the year.
+  const monthCeiling = held(periodCeiling({ asOf, monthlyCeilingCents: ceiling.monthlyCents, daysInPeriod: 30, daysEmployed: 30 }), 'le plafond d’une période de paie (CSS, art. R242-2)', asOf).ceilingCents
+  // Rates of the régime général: the base does not change them, so they are read once with a nil base.
+  const health = held(healthContribution({ asOf, baseCents: 0 }), 'la cotisation d’assurance maladie (CSS, art. D242-3)', asOf)
+  const oldAge = held(oldAgeContributions({ asOf, cappedBaseCents: 0, totalBaseCents: 0 }), 'les cotisations d’assurance vieillesse (CSS, art. D242-4)', asOf)
+  const family = held(familyContribution({ asOf, baseCents: 0 }), 'la cotisation d’allocations familiales (CSS, art. D241-3-1)', asOf)
+  const csa = held(solidarityAutonomyContribution({ asOf, baseCents: 0 }), 'la contribution solidarité autonomie (CSS, art. L137-40)', asOf)
+  const deathCover = held(executiveDeathCover({ asOf, grossCents: 0, ceilingCents: passCents }), 'la prévoyance des cadres', asOf)
+  const apprenticeship = held(apprenticeshipTax({ asOf, payCents: 0, headcount }), 'la taxe d’apprentissage (Code du travail, art. L6241-1-1)', asOf)
+  const csg = held(csgContribution({ asOf, income: 'activity', baseCents: 0 }), 'le taux de la CSG (CSS, art. L136-8)', asOf)
+  const csgSplit = held(csgDeductibleSplit({ asOf, rateBp: csg.rateBp, baseCents: 0 }), 'la CSG déductible (CGI, art. 154 quinquies)', asOf)
+  const crdsBp = held(crdsContribution({ asOf, baseCents: 0 }), 'la CRDS', asOf).rateBp
   return {
     year,
-    yearSubstituted: year !== asked,
+    asOf,
+    ceilingProvisional: ceiling.provisional,
     passCents,
-    basicPensionMinBaseCents: smic === undefined ? Math.round((passCents * RULES.tns.basicPensionMinPassBpUntil2023) / 10_000) : RULES.tns.basicPensionMinSmicHours * smic,
-    tnsTrainingPassBp: RULES.tns.trainingPassBp[tnsTraining],
+    basicPensionMinBaseCents: pension.minimumBaseCents,
+    hourlyMinimumWageCents: smic.hourlyCents,
+    tnsAsOf,
+    tnsRulesSubstituted,
+    tnsTrainingPassBp: Math.round(tnsTrainingRule.rate * 10_000),
+    tnsTrainingCents: tnsTrainingRule.contributionCents,
     tnsTraining,
     headcount,
-    accidentRateBp: settings.accidentRateBp ?? DEFAULT_ACCIDENT_RATE_BP,
-    accidentRateIndicative: settings.accidentRateBp === undefined,
-    mobilityRateBp: headcount >= ELEVEN_EMPLOYEES ? (settings.mobilityRateBp ?? 0) : 0,
+    previousHeadcounts,
+    previousHeadcountsAssumed,
+    thresholds,
+    accidentRateBp: settings.accidentRateBp ?? PRODUCT_DEFAULTS.accidentRateBp,
+    accidentRateDefault: settings.accidentRateBp === undefined,
+    mobilityRateBp: applies('mobility_payment') ? (settings.mobilityRateBp ?? 0) : 0,
+    fnal: { full: !fnal.capped, rateBp: fnal.rateBp, threshold: fnal.headcountThreshold },
+    trainingRateBp: Math.round(training.ratePercent * 100),
+    trainingElevenOrMore,
+    forfaitSocialPrevoyanceBp: forfait,
+    complementaryPpm: { employer: side(rates.employer), employee: side(rates.employee) },
+    employerRatesBp: {
+      maladie: health.employerRateBp,
+      'vieillesse-plafonnee': oldAge.cappedEmployerRateBp,
+      'vieillesse-deplafonnee': oldAge.uncappedEmployerRateBp,
+      'allocations-familiales': family.rateBp,
+      csa: csa.rateBp,
+      prevoyance: Math.round(deathCover.ratePercent * 100),
+      apprentissage: Math.round(apprenticeship.ratePercent * 100),
+    },
+    employeeRatesBp: {
+      'vieillesse-plafonnee': oldAge.cappedEmployeeRateBp,
+      'vieillesse-deplafonnee': oldAge.uncappedEmployeeRateBp,
+      'csg-deductible': csgSplit.deductibleBp,
+      'csg-crds': csgSplit.nonDeductibleBp + crdsBp,
+    },
+    dividendLeviesBp: dividendLevies(year),
     payMonths,
-    periodCeilingCents: Math.round((passCents * payMonths) / 12),
+    periodCeilingCents: monthCeiling * payMonths,
   }
+}
+
+/**
+ * Prélèvement de solidarité on income from capital (CSS art. L235-1, from 2019): 7,5 %.
+ * LAW-MISSING: the prélèvement de solidarité on income from capital (7,5 % of the income of art. L136-6 and L136-7 from 2019), CSS art. L235-1
+ */
+const SOLIDARITY_LEVY = { fromYear: 2019, rateBp: 750 } as const
+
+/**
+ * Prélèvements sociaux on dividends received in `year` (CSS art. L136-7): the CSG on investment income (10,6 % from
+ * 2026, LFSS 2026 art. 12), the CRDS, and the prélèvement de solidarité, read on the last day of the year.
+ */
+export function dividendLevies(year: number): DividendLevies {
+  const asOf = `${year}-12-31`
+  const csgBp = Math.round(held(csgRate({ asOf, kind: 'investment' }), 'le taux de la CSG sur les revenus du capital (CSS, art. L136-8)', asOf).rate * 10_000)
+  const crdsBp = held(crdsContribution({ asOf, baseCents: 0 }), 'la CRDS', asOf).rateBp
+  if (year < SOLIDARITY_LEVY.fromYear) throw new LawNotHeldError('le prélèvement de solidarité sur les revenus du capital (CSS, art. L235-1)', asOf)
+  const solidarityBp = SOLIDARITY_LEVY.rateBp
+  return { csgBp, crdsBp, solidarityBp, totalBp: csgBp + crdsBp + solidarityBp }
 }
 
 /**
@@ -136,188 +304,59 @@ export function fiscalYearMonths(startDate: string, endDate: string): number {
   return Math.min(Math.max(Math.round((days * 12) / 365.25), 1), 24)
 }
 
-export interface Bracket {
-  fromCents: number
-  toCents: number | null
-  rateBp: number
-}
-
 export const RULES = {
-  incomeTax: {
-    /** Scale for 2025 incomes, CGI art. 197, I, 1 as amended by LFI 2026 art. 4 (per part). */
-    scaleIncomeYear: 2025,
-    brackets: [
-      { fromCents: 0, toCents: 1_160_000, rateBp: 0 },
-      { fromCents: 1_160_000, toCents: 2_957_900, rateBp: 1_100 },
-      { fromCents: 2_957_900, toCents: 8_457_700, rateBp: 3_000 },
-      { fromCents: 8_457_700, toCents: 18_191_700, rateBp: 4_100 },
-      { fromCents: 18_191_700, toCents: null, rateBp: 4_500 },
-    ] as readonly Bracket[],
-    /** Plafonnement du quotient familial per half part (CGI art. 197, I, 2). */
-    quotientCapPerHalfPartCents: 180_700,
-    /** Décote (CGI art. 197, I, 4): 897 € (single) or 1 483 € (couple) minus 45,25 % of the tax. */
-    decoteSingleCents: 89_700,
-    decoteCoupleCents: 148_300,
-    decoteBp: 4_525,
-    /** 10 % deduction for professional expenses on salaries (CGI art. 83, 3°; BOI-BAREME-000035): 509 € to 14 555 €. */
-    deductionBp: 1_000,
-    deductionMinCents: 50_900,
-    deductionMaxCents: 1_455_500,
-    /**
-     * Contribution exceptionnelle sur les hauts revenus (CGI art. 223 sexies, I, 1, LEGIARTI000036427364): 3 % of
-     * the revenu fiscal de référence from 250 000 € to 500 000 € and 4 % above for a single person; from
-     * 500 000 € to 1 000 000 € and above for a couple taxed jointly.
-     */
-    highIncome: { lowerCents: 25_000_000, upperCents: 50_000_000, lowerRateBp: 300, upperRateBp: 400, jointFactor: 2 },
-    /**
-     * Contribution différentielle sur les hauts revenus (CGI art. 224, LEGIARTI000053561826; loi n° 2025-127 art.
-     * 10, IV, A, as amended by LFI 2026 art. 2: from the incomes of 2025, until a year whose budget deficit is
-     * under 3 % of GDP, BOI-IR-CDHR §10): above 250 000 € (500 000 € taxed jointly) of revenu de référence,
-     * 20 % of it less the income tax, the contribution of art. 223 sexies, 1 500 € per dependant and 12 500 €
-     * for a couple; up to 330 000 € (660 000 €), the 20 % are at most 82,5 % of the income above the threshold (V).
-     */
-    differential: { fromIncomeYear: 2025, rateBp: 2_000, decoteCeilingCents: 33_000_000, decoteRateBp: 8_250, perDependentCents: 150_000, coupleCents: 1_250_000 },
-  },
-  dividends: {
-    /** IR part of the prélèvement forfaitaire unique (CGI art. 200 A, 1, A). */
-    pfuIncomeTaxBp: 1_280,
-    /**
-     * Prélèvements sociaux on dividends paid from 1 January 2026: CSG 10,6 %
-     * (CSS art. L136-8, I, 2° as amended by LFSS 2026 art. 12), CRDS 0,5 %,
-     * prélèvement de solidarité 7,5 %: 18,6 %, so a PFU of 31,4 %.
-     */
-    socialLeviesBp: 1_860,
-    /** CSG deductible from the income of the year of payment when the scale is chosen (CGI art. 154 quinquies, II): 6,8 %. */
-    deductibleCsgBp: 680,
-    /** Abattement of 40 % with the option for the scale (CGI art. 158, 3, 2°). */
-    abatementBp: 4_000,
-    /**
-     * TNS: the dividends received by the manager, the spouse or PACS partner and the minor children above 10 %
-     * of the capital and premiums they hold and of their current accounts are activity income (CSS art.
-     * L136-3, II, 2°, LEGIARTI000051284498, since 28 December 2023; before, art. L131-6).
-     */
-    tnsThresholdBp: 1_000,
-  },
   /**
    * Assimilé salarié (président of SAS or SASU, minority or equal gérant of
-   * SARL): contributions of a cadre in 2026 on the gross pay, without
-   * unemployment insurance nor AGS (a corporate officer without employment
-   * contract is not covered), at full rates (no réduction générale for an
-   * officer without contract). Bases: T1 up to 1 PASS, T2 from 1 to 8 PASS.
-   * Sources: URSSAF taux de cotisations du secteur privé 2026, Agirc-Arrco
-   * 2026, BOSS (assiette, CSG on 98,25 %).
+   * SARL): contributions of a cadre on the gross pay, without unemployment
+   * insurance nor AGS (a corporate officer without employment contract is
+   * not covered), at full rates (no réduction générale for an officer
+   * without contract). Bases: T1 up to 1 ceiling, T2 from 1 to 8 ceilings
+   * (CET and APEC as @kledg/law's complementaryPension applies them), CSG
+   * and CRDS on the base of employeeCsgBase.
    *
-   * Lines that depend on the employer are computed in
-   * social-contributions.ts from the contribution context, not from the
-   * rate written here: the FNAL (0,10 % of tranche 1 under 50 employees,
-   * 0,50 % of the whole pay from 50, CCH art. L813-5), the AT/MP (the rate
-   * notified to the employer, CSS art. D242-6-1; 0,75 % is only an
-   * indicative default), the training contribution (0,55 % under eleven
-   * employees, 1 % from eleven, Code du travail art. L6331-1 and L6331-3),
-   * and two lines added from eleven employees: the forfait social of 8 % on
-   * the employer's prévoyance contribution (CSS art. L137-15 and L137-16)
-   * and the versement mobilité at the local rate (CGCT art. L2333-64 and
-   * L2333-67). APEC: 0,036 % and 0,024 % up to four ceilings, in parts per
-   * million (agreement outside LEGI; same rates in OpenFisca).
+   * Every rate comes from the contribution context (@kledg/law for the
+   * year): maladie, vieillesse, allocations familiales, CSA, prévoyance des
+   * cadres, taxe d'apprentissage, CSG and CRDS; the FNAL (reduced rate on
+   * tranche 1, full rate on the whole pay once the threshold applies, CCH
+   * art. L813-5), the AT/MP (the rate notified to the employer, CSS art.
+   * D242-6-1; Kledg's default until it is entered), the training
+   * contribution (Code du travail art. L6331-1 and L6331-3), the
+   * AGIRC-ARRCO, CEG, CET and APEC contributions (complementaryPension); two
+   * lines are added once their threshold applies: the forfait social on the
+   * employer's prévoyance contribution (CSS art. L137-15 and L137-16) and the
+   * versement mobilité at the local rate (CGCT art. L2333-64 and L2333-67).
    */
   employee: {
     employer: [
-      { id: 'maladie', label: 'Assurance maladie', base: 'total', rateBp: 1_300 },
-      { id: 'vieillesse-plafonnee', label: 'Vieillesse plafonnée', base: 't1', rateBp: 855 },
-      { id: 'vieillesse-deplafonnee', label: 'Vieillesse déplafonnée', base: 'total', rateBp: 211 },
-      { id: 'allocations-familiales', label: 'Allocations familiales', base: 'total', rateBp: 525 },
-      { id: 'csa', label: 'Contribution solidarité autonomie', base: 'total', rateBp: 30 },
-      { id: 'fnal', label: 'FNAL (moins de 50 salariés)', base: 't1', rateBp: 10 },
-      { id: 'at-mp', label: 'Accidents du travail (taux indicatif)', base: 'total', rateBp: 75 },
-      { id: 'agirc-arrco-t1', label: 'Retraite complémentaire Agirc-Arrco T1', base: 't1', rateBp: 472 },
-      { id: 'agirc-arrco-t2', label: 'Retraite complémentaire Agirc-Arrco T2', base: 't2', rateBp: 1_295 },
-      { id: 'ceg-t1', label: 'Contribution d’équilibre général T1', base: 't1', rateBp: 129 },
-      { id: 'ceg-t2', label: 'Contribution d’équilibre général T2', base: 't2', rateBp: 162 },
-      { id: 'cet', label: 'Contribution d’équilibre technique', base: 'cet', rateBp: 21 },
-      { id: 'apec', label: 'APEC (0,036 %)', base: 'apec', rateBp: 4, ratePpm: 360 },
-      { id: 'prevoyance', label: 'Prévoyance des cadres (1,50 % T1)', base: 't1', rateBp: 150 },
-      { id: 'formation', label: 'Formation professionnelle (moins de 11 salariés)', base: 'total', rateBp: 55 },
-      { id: 'apprentissage', label: 'Taxe d’apprentissage', base: 'total', rateBp: 68 },
+      { id: 'maladie', label: 'Assurance maladie', base: 'total' },
+      { id: 'vieillesse-plafonnee', label: 'Vieillesse plafonnée', base: 't1' },
+      { id: 'vieillesse-deplafonnee', label: 'Vieillesse déplafonnée', base: 'total' },
+      { id: 'allocations-familiales', label: 'Allocations familiales', base: 'total' },
+      { id: 'csa', label: 'Contribution solidarité autonomie', base: 'total' },
+      { id: 'fnal', label: 'FNAL', base: 't1' },
+      { id: 'at-mp', label: 'Accidents du travail', base: 'total' },
+      { id: 'agirc-arrco-t1', label: 'Retraite complémentaire Agirc-Arrco T1', base: 't1' },
+      { id: 'agirc-arrco-t2', label: 'Retraite complémentaire Agirc-Arrco T2', base: 't2' },
+      { id: 'ceg-t1', label: 'Contribution d’équilibre général T1', base: 't1' },
+      { id: 'ceg-t2', label: 'Contribution d’équilibre général T2', base: 't2' },
+      { id: 'cet', label: 'Contribution d’équilibre technique', base: 'cet' },
+      { id: 'apec', label: 'APEC', base: 'apec' },
+      { id: 'prevoyance', label: 'Prévoyance des cadres', base: 't1' },
+      { id: 'formation', label: 'Formation professionnelle', base: 'total' },
+      { id: 'apprentissage', label: 'Taxe d’apprentissage', base: 'total' },
     ],
     employee: [
-      { id: 'vieillesse-plafonnee', label: 'Vieillesse plafonnée', base: 't1', rateBp: 690 },
-      { id: 'vieillesse-deplafonnee', label: 'Vieillesse déplafonnée', base: 'total', rateBp: 40 },
-      { id: 'agirc-arrco-t1', label: 'Retraite complémentaire Agirc-Arrco T1', base: 't1', rateBp: 315 },
-      { id: 'agirc-arrco-t2', label: 'Retraite complémentaire Agirc-Arrco T2', base: 't2', rateBp: 864 },
-      { id: 'ceg-t1', label: 'Contribution d’équilibre général T1', base: 't1', rateBp: 86 },
-      { id: 'ceg-t2', label: 'Contribution d’équilibre général T2', base: 't2', rateBp: 108 },
-      { id: 'cet', label: 'Contribution d’équilibre technique', base: 'cet', rateBp: 14 },
-      { id: 'apec', label: 'APEC (0,024 %)', base: 'apec', rateBp: 2, ratePpm: 240 },
-      { id: 'csg-deductible', label: 'CSG déductible', base: 'csg', rateBp: 680 },
-      { id: 'csg-crds', label: 'CSG non déductible et CRDS', base: 'csg', rateBp: 290 },
+      { id: 'vieillesse-plafonnee', label: 'Vieillesse plafonnée', base: 't1' },
+      { id: 'vieillesse-deplafonnee', label: 'Vieillesse déplafonnée', base: 'total' },
+      { id: 'agirc-arrco-t1', label: 'Retraite complémentaire Agirc-Arrco T1', base: 't1' },
+      { id: 'agirc-arrco-t2', label: 'Retraite complémentaire Agirc-Arrco T2', base: 't2' },
+      { id: 'ceg-t1', label: 'Contribution d’équilibre général T1', base: 't1' },
+      { id: 'ceg-t2', label: 'Contribution d’équilibre général T2', base: 't2' },
+      { id: 'cet', label: 'Contribution d’équilibre technique', base: 'cet' },
+      { id: 'apec', label: 'APEC', base: 'apec' },
+      { id: 'csg-deductible', label: 'CSG déductible', base: 'csg' },
+      { id: 'csg-crds', label: 'CSG non déductible et CRDS', base: 'csg' },
     ],
-    /**
-     * CSG and CRDS on 98,25 % of the gross pay up to 4 PASS (CSS art. L136-2, I, LEGIARTI000042683568: réduction
-     * représentative de frais professionnels de 1,75 %), 100 % above. The employer's prévoyance contribution
-     * enters the base without the reduction (L136-2, I, 1°: the incomes of art. L242-1, II are left out of it).
-     */
-    csgAbatementBp: 175,
-    csgAbatementCeilingPass: 4,
-    /** Part of the CSG and CRDS not deductible from the taxable income (2,4 % + 0,5 %). */
-    nonDeductibleCsgCrdsBp: 290,
-  },
-  /**
-   * Travailleur non salarié (majority gérant of SARL, SELARL, associé unique
-   * gérant of EURL): the assiette unique of LFSS 2024 art. 18 and décret
-   * n° 2024-688 du 5 juillet 2024 (CSS art. L131-6, D136-5), applied to
-   * 2025 incomes onwards: income before social contributions, less 26 %
-   * (at least 1,76 % and at most 130 % of the PASS), one base for every
-   * contribution and the CSG and CRDS. Annual amounts after regularisation;
-   * the provisional instalments of the year are not simulated.
-   */
-  tns: {
-    abatementBp: 2_600,
-    abatementMinPassBp: 176,
-    abatementMaxPassBp: 13_000,
-    /** Maladie-maternité (CSS art. D621-1): 8,5 % up to 3 PASS, 6,5 % above; reduced below 3 PASS, linearly between these points (share of PASS, rate on the whole base). */
-    sicknessPoints: [
-      [0, 0],
-      [2_000, 0],
-      [4_000, 150],
-      [6_000, 400],
-      [11_000, 650],
-      [20_000, 770],
-      [30_000, 850],
-    ] as ReadonlyArray<readonly [passBp: number, rateBp: number]>,
-    sicknessAboveRateBp: 650,
-    sicknessCeilingPass: 3,
-    /** Indemnités journalières: 0,5 % up to 5 PASS, base at least 40 % of the PASS. */
-    dailyAllowanceBp: 50,
-    dailyAllowanceCeilingPass: 5,
-    dailyAllowanceMinPassBp: 4_000,
-    /**
-     * Retraite de base (CSS art. D633-3): 17,15 % up to 1 PASS and 0,72 % on the whole base. Minimum base (art.
-     * D633-2, LEGIARTI000048838330): 450 times the hourly SMIC of 1 January since 31 December 2023 (5 409 € in
-     * 2026); 11,5 % of the PASS before.
-     */
-    basicPensionT1Bp: 1_715,
-    basicPensionTotalBp: 72,
-    basicPensionMinSmicHours: 450,
-    basicPensionMinPassBpUntil2023: 1_150,
-    /** Retraite complémentaire des indépendants: 8,1 % up to 1 PASS, 9,1 % from 1 to 4 PASS. */
-    complementaryT1Bp: 810,
-    complementaryT2Bp: 910,
-    complementaryCeilingPass: 4,
-    /** Invalidité-décès: 1,3 % up to 1 PASS, minimum base 11,5 % of the PASS. */
-    disabilityBp: 130,
-    disabilityMinPassBp: 1_150,
-    /** Allocations familiales (CSS art. D613-1): 0 % up to 110 % of the PASS, rising to 3,1 % at 140 %, rate on the whole base. */
-    familyLowPassBp: 11_000,
-    familyHighPassBp: 14_000,
-    familyRateBp: 310,
-    /** CSG and CRDS: 9,7 % on the same base, of which 6,8 % deductible. */
-    csgCrdsBp: 970,
-    nonDeductibleCsgCrdsBp: 290,
-    /**
-     * Contribution à la formation professionnelle (Code du travail art. L6331-48, LEGIARTI000044056633): 0,25 %
-     * of the PASS, 0,34 % with a conjoint collaborateur, 0,29 % for a business of the crafts sector.
-     */
-    trainingPassBp: { trade: 25, trade_with_spouse: 34, craft: 29 },
   },
 } as const
 

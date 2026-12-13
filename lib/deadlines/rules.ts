@@ -1,7 +1,8 @@
 /**
  * The rules of the deadline calendar, each with the official texts it comes
  * from. Verified on 4 October 2026 against Legifrance, BOFiP and the
- * impots.gouv.fr professional calendar (2026 pages). Pure data.
+ * impots.gouv.fr professional calendar (2026 pages). The amounts and days
+ * the summaries quote come from @kledg/law (named imports).
  *
  * Postponement (weekends and public holidays): BOFiP states it tax by tax.
  * VAT: a deadline falling on a public holiday "est reportée au premier jour
@@ -17,7 +18,48 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
+import { cfeInstalment, cvaeInstalments, cvaeLiability, payrollTaxPaymentFrequency, simplifiedRegimeInstalments } from '@kledg/law'
+import { reliefAmounts } from '@/lib/payroll-tax/sources'
 import type { DeadlineRule } from './types'
+import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
+import { formatCentsFr } from '@/lib/utils/money'
+
+/**
+ * The amounts the summaries quote, from @kledg/law for the current year
+ * (CGI art. 1586 ter, 1679 septies, 1679 quinquies); the CVAE ones from its
+ * last year when it is abolished.
+ */
+const summaryYear = Number(new Date().toISOString().slice(0, 4))
+function lawAmount(read: (year: number) => { applicable: boolean; thresholdCents?: number }, what: string): number {
+  for (let year = summaryYear; year >= summaryYear - 10; year--) {
+    const law = read(year)
+    if (law.applicable && law.thresholdCents !== undefined) return law.thresholdCents
+  }
+  throw new Error(`No version of ${what} held by @kledg/law`)
+}
+const CVAE_DECLARATION_CENTS = lawAmount((year) => cvaeLiability({ year, turnoverCents: 0 }), 'CGI art. 1586 ter')
+const CVAE_INSTALMENT_CENTS = lawAmount((year) => cvaeInstalments({ year, previousYearCvaeCents: 0, referenceCvaeCents: 0 }), 'CGI art. 1679 septies')
+const CFE_INSTALMENT_CENTS = lawAmount((year) => cfeInstalment({ year, previousYearCfeCents: 0 }), 'CGI art. 1679 quinquies')
+/** The acomptes of the simplified regime of the last year that has them (CGI art. 287, 3): their shares and the threshold. */
+function vatInstalmentTerms(): { july: number; december: number; thresholdCents: number } {
+  for (let year = summaryYear; year >= summaryYear - 10; year--) {
+    const law = simplifiedRegimeInstalments({ asOf: `${year}-06-30`, previousExerciceVatCents: 100_000_000 })
+    const july = law.applicable ? law.instalments.find((i) => i.month === 7) : undefined
+    const december = law.applicable ? law.instalments.find((i) => i.month === 12) : undefined
+    if (law.applicable && july && december && law.exemptionThresholdCents !== null) return { july: july.percent, december: december.percent, thresholdCents: law.exemptionThresholdCents }
+  }
+  throw new Error('No version of CGI art. 287, 3 with acomptes held by @kledg/law')
+}
+const VAT_INSTALMENTS = vatInstalmentTerms()
+/** Frequency thresholds of the relevés of the taxe sur les salaires (CGI ann. III art. 369, 1) and the franchise of art. 1679, current year. */
+const PAYROLL_FREQUENCY = (() => {
+  const law = payrollTaxPaymentFrequency({ asOf: `${summaryYear}-01-01`, previousYearTaxCents: 0 })
+  if (!law.applicable) throw new Error('No version of CGI ann. III art. 369 held by @kledg/law')
+  return law
+})()
+const PAYROLL_RELIEF = reliefAmounts(`${summaryYear}-12-31`)
+/** Whole euros with no-break spaces: "152 500 €". */
+const euros = (cents: number) => formatCentsFr(cents).replace(/,00\s€$/, '\u00a0€').replace(/ /g, '\u00a0')
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const LEGIFRANCE_SECTION = 'https://www.legifrance.gouv.fr/codes/section_lc/'
@@ -126,7 +168,7 @@ export const RULES = {
     category: 'tva',
     form: 'CA3',
     summary:
-      "Au réel normal, la TVA est déclarée et payée sur CA3 le mois suivant la période, à une date comprise entre le 15 et le 24 selon la forme juridique, le département et le numéro SIREN. Kledg calcule ce jour pour une société dont l'adresse et le SIREN sont renseignés ; sinon il retient le plus tôt possible (le 19 pour une société, le 23 pour une SA, le 15 pour un entrepreneur individuel). Une période qui comprend de la TVA à l'importation se déclare le 24. Jusqu'en 2026, la déclaration est mensuelle, trimestrielle quand la TVA annuelle est inférieure à 4 000 €. À partir du 1er janvier 2027, elle est trimestrielle quand le chiffre d'affaires majoré des acquisitions taxables ne dépasse pas 1 000 000 € l'année précédente et 1 100 000 € l'année en cours, mensuelle au-delà ou sur option. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.",
+      `Au réel normal, la TVA est déclarée et payée sur CA3 le mois suivant la période, à une date comprise entre le ${VAT_FILING_DAY_MIN} et le ${VAT_FILING_DAY_MAX} selon la forme juridique, le département et le numéro SIREN. Kledg calcule ce jour pour une société dont l'adresse et le SIREN sont renseignés ; sinon il retient le plus tôt possible (le ${defaultVatFilingDay('SARL')} pour une société, le ${defaultVatFilingDay('SA')} pour une SA, le ${defaultVatFilingDay('EI')} pour un entrepreneur individuel). Une période qui comprend de la TVA à l'importation se déclare le 24. Jusqu'en 2026, la déclaration est mensuelle, trimestrielle quand la TVA annuelle est inférieure à 4 000 €. À partir du 1er janvier 2027, elle est trimestrielle quand le chiffre d'affaires majoré des acquisitions taxables ne dépasse pas 1 000 000 € l'année précédente et 1 100 000 € l'année en cours, mensuelle au-delà ou sur option. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.`,
     sources: [CGI_287, CGI_287_2027, CIBS_A161_29, CIBS_A161_30, BOI_TVA_DATES],
   },
   'tva-ca12': {
@@ -142,7 +184,7 @@ export const RULES = {
     category: 'tva',
     form: 'Acompte CA12',
     summary:
-      "Au réel simplifié, deux acomptes sont versés en juillet (55 % de la TVA de l'exercice précédent) et en décembre (40 %), à la même date que la CA3 du mois pour la société ; pour un exercice qui ne finit pas le 31 décembre, la déclaration annuelle les fixe selon le mois de son échéance (janvier, février, avril ou mai, les acomptes de juillet et de décembre de la même année ; juin à octobre, ceux de décembre et de juillet suivant ; novembre ou décembre, ceux de juillet et de décembre de l'année suivante). Pas d'acompte quand la TVA de l'exercice précédent est inférieure à 1 000 €. Aucun acompte après la fin du régime simplifié.",
+      `Au réel simplifié, deux acomptes sont versés en juillet (${VAT_INSTALMENTS.july}\u00a0% de la TVA de l'exercice précédent) et en décembre (${VAT_INSTALMENTS.december}\u00a0%), à la même date que la CA3 du mois pour la société ; pour un exercice qui ne finit pas le 31 décembre, la déclaration annuelle les fixe selon le mois de son échéance (janvier, février, avril ou mai, les acomptes de juillet et de décembre de la même année ; juin à octobre, ceux de décembre et de juillet suivant ; novembre ou décembre, ceux de juillet et de décembre de l'année suivante). Pas d'acompte quand la TVA de l'exercice précédent est inférieure à ${euros(VAT_INSTALMENTS.thresholdCents)}. Aucun acompte après la fin du régime simplifié.`,
     sources: [CGI_287, CGI_ANN2_242_SEPTIES_A, BOI_TVA_RSI, RSI_ABOLISHED],
   },
   'is-acompte': {
@@ -182,7 +224,7 @@ export const RULES = {
     category: 'cvae',
     form: '1330-CVAE',
     summary:
-      "La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de 152 500 € de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de 500 000 €. Elle est déposée le deuxième jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de 2030 (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de 2029, déposée en 2030.",
+      `La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de ${euros(CVAE_DECLARATION_CENTS)} de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de 500 000 €. Elle est déposée le deuxième jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de 2030 (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de 2029, déposée en 2030.`,
     sources: [CVAE_PAGE, CVAE_2026, BOI_CVAE_DECLA, LF_2025_ART_62],
   },
   'cvae-acompte': {
@@ -190,7 +232,7 @@ export const RULES = {
     category: 'cvae',
     form: '1329-AC',
     summary:
-      "Quand la CVAE de l'année précédente dépasse 1 500 €, deux acomptes de 50 % de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les 15 juin et 15 septembre avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (9,23 % de l'acompte en 2026 et 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas 750 €. Plus d'acompte à partir de 2030, année de la suppression de la CVAE.",
+      `Quand la CVAE de l'année précédente dépasse ${euros(CVAE_INSTALMENT_CENTS)}, deux acomptes de 50 % de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les 15 juin et 15 septembre avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (9,23 % de l'acompte en 2026 et 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas 750 €. Plus d'acompte à partir de 2030, année de la suppression de la CVAE.`,
     sources: [CGI_1679_SEPTIES, CGI_1600, FORM_1329_AC, LF_2025_ART_62],
   },
   'cvae-solde': {
@@ -206,7 +248,7 @@ export const RULES = {
     category: 'cfe',
     form: 'CFE',
     summary:
-      "Un acompte de 50 % de la CFE de l'année précédente est payé au plus tard le 15 juin quand cette cotisation atteignait 3 000 €. Une date qui tombe un samedi, un dimanche ou un jour férié est reportée au jour ouvrable suivant.",
+      `Un acompte de 50 % de la CFE de l'année précédente est payé au plus tard le 15 juin quand cette cotisation atteignait ${euros(CFE_INSTALMENT_CENTS)}. Une date qui tombe un samedi, un dimanche ou un jour férié est reportée au jour ouvrable suivant.`,
     sources: [CGI_1679_QUINQUIES],
   },
   cfe: {
@@ -238,7 +280,7 @@ export const RULES = {
     category: 'salaires',
     form: '2501',
     summary:
-      "La taxe sur les salaires se paie avec un relevé 2501 dans les quinze premiers jours du mois qui suit, quand la taxe de l'année précédente dépassait 10 000 €, ou du trimestre qui suit (avant les 15 avril, 15 juillet et 15 octobre) de 4 000 € à 10 000 €. Pas de relevé pour décembre ni pour le quatrième trimestre : ils sont réglés avec la déclaration annuelle.",
+      `La taxe sur les salaires se paie avec un relevé 2501 dans les quinze premiers jours du mois qui suit, quand la taxe de l'année précédente dépassait ${euros(PAYROLL_FREQUENCY.monthlyAboveCents)}, ou du trimestre qui suit (avant les 15 avril, 15 juillet et 15 octobre) de ${euros(PAYROLL_FREQUENCY.quarterlyFromCents)} à ${euros(PAYROLL_FREQUENCY.monthlyAboveCents)}. Pas de relevé pour décembre ni pour le quatrième trimestre\u00a0: ils sont réglés avec la déclaration annuelle.`,
     sources: [CGI_231, CGI_ANN3_369, BOI_TS_DECLA, NOTICE_2501],
   },
   'ts-2502': {
@@ -246,7 +288,7 @@ export const RULES = {
     category: 'salaires',
     form: '2502',
     summary:
-      "La déclaration annuelle 2502 des salaires d'une année est déposée, avec le solde de la taxe, au plus tard le 15 janvier de l'année suivante ; il est admis qu'elle le soit jusqu'au 31 janvier. Après une cession ou une cessation d'activité, elle est déposée dans les soixante jours ; après le décès de l'employeur, dans les six mois ; dans les deux cas au plus tard le 15 janvier de l'année suivante. Rien à déposer quand la taxe n'est pas due (franchise de 1 200 €, abattement des associations).",
+      `La déclaration annuelle 2502 des salaires d'une année est déposée, avec le solde de la taxe, au plus tard le 15 janvier de l'année suivante ; il est admis qu'elle le soit jusqu'au 31 janvier. Après une cession ou une cessation d'activité, elle est déposée dans les soixante jours ; après le décès de l'employeur, dans les six mois ; dans les deux cas au plus tard le 15 janvier de l'année suivante. Rien à déposer quand la taxe n'est pas due (franchise${PAYROLL_RELIEF ? ` de ${euros(PAYROLL_RELIEF.franchiseCents)}` : ''}, abattement des associations).`,
     sources: [CGI_231, CGI_ANN3_369, BOI_TS_DECLA],
   },
   bpf: {

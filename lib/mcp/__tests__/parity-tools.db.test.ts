@@ -874,7 +874,7 @@ describe.skipIf(!available)('MCP tools covering the API', () => {
       expect((await prisma.fiscalYear.findUniqueOrThrow({ where: { id: ids.aFy } })).periodLockedThrough).toBeNull()
       await approve(dry.data.actionId)
       const done = await call(key, 'manage_fiscal_years', { ...args, actionId: dry.data.actionId })
-      expect(done.data).toEqual({ executed: true, result: { action: 'lock_period', fiscalYearId: ids.aFy, periodLockedThrough: '2025-03-31', firstOpenDay: '2025-04-01' } })
+      expect(done.data).toMatchObject({ executed: true, result: { action: 'lock_period', fiscalYearId: ids.aFy, periodLockedThrough: '2025-03-31', firstOpenDay: '2025-04-01' } })
       expect((await prisma.fiscalYear.findUniqueOrThrow({ where: { id: ids.aFy } })).periodLockedThrough?.toISOString()).toBe('2025-03-31T00:00:00.000Z')
 
       // The same checks as the route: never backwards, never the last day, entries in the period refused

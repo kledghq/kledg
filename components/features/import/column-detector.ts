@@ -5,37 +5,62 @@
  * from file headers using pattern matching and similarity algorithms.
  */
 
+import { fecFieldSpec } from '@kledg/law'
 import type { FECColumnMapping } from '@/lib/import/types'
+import { inForce, lawToday } from '@/lib/utils/law-format'
+
+/** French labels of the zones of the FEC, shown in the mapping form. */
+const FIELD_LABELS: Record<keyof FECColumnMapping, string> = {
+  JournalCode: 'Code Journal',
+  JournalLib: 'Libellé Journal',
+  EcritureNum: 'Numéro Écriture',
+  EcritureDate: 'Date Écriture',
+  CompteNum: 'Numéro Compte',
+  CompteLib: 'Libellé Compte',
+  CompAuxNum: 'Numéro Compte Auxiliaire',
+  CompAuxLib: 'Libellé Compte Auxiliaire',
+  PieceRef: 'Référence Pièce',
+  PieceDate: 'Date Pièce',
+  EcritureLib: 'Libellé Écriture',
+  Debit: 'Débit',
+  Credit: 'Crédit',
+  EcritureLet: 'Lettrage',
+  DateLet: 'Date Lettrage',
+  ValidDate: 'Date Validation',
+  Montantdevise: 'Montant Devise',
+  Idevise: 'Code Devise',
+}
 
 /**
- * Required FEC fields
+ * Zones the article requires that the import still accepts blank or
+ * missing (a product choice: files of other software often leave them out,
+ * and Kledg fills them in).
  */
-export const REQUIRED_FIELDS = [
-  { key: 'JournalCode', label: 'Code Journal', required: true },
-  { key: 'JournalLib', label: 'Libellé Journal', required: true },
-  { key: 'EcritureNum', label: 'Numéro Écriture', required: true },
-  { key: 'EcritureDate', label: 'Date Écriture', required: true },
-  { key: 'CompteNum', label: 'Numéro Compte', required: true },
-  { key: 'CompteLib', label: 'Libellé Compte', required: true },
-  { key: 'Debit', label: 'Débit', required: true },
-  { key: 'Credit', label: 'Crédit', required: true },
-] as const
+const LENIENT_ON_IMPORT: ReadonlySet<string> = new Set(['PieceRef', 'PieceDate', 'EcritureLib', 'ValidDate'])
 
-/**
- * Optional FEC fields
- */
-export const OPTIONAL_FIELDS = [
-  { key: 'CompAuxNum', label: 'Numéro Compte Auxiliaire', required: false },
-  { key: 'CompAuxLib', label: 'Libellé Compte Auxiliaire', required: false },
-  { key: 'PieceRef', label: 'Référence Pièce', required: false },
-  { key: 'PieceDate', label: 'Date Pièce', required: false },
-  { key: 'EcritureLib', label: 'Libellé Écriture', required: false },
-  { key: 'EcritureLet', label: 'Lettrage', required: false },
-  { key: 'DateLet', label: 'Date Lettrage', required: false },
-  { key: 'ValidDate', label: 'Date Validation', required: false },
-  { key: 'Montantdevise', label: 'Montant Devise', required: false },
-  { key: 'Idevise', label: 'Code Devise', required: false },
-] as const
+interface FecImportField {
+  key: keyof FECColumnMapping
+  label: string
+  required: boolean
+}
+
+/** The zones of the FEC in their order (LPF art. A47 A-1, VII, `fecFieldSpec` of @kledg/law, debit and credit columns). */
+function fecImportFields(): FecImportField[] {
+  const spec = inForce(fecFieldSpec({ asOf: lawToday() }), 'fecFieldSpec')
+  return spec.fields.flatMap((field) => {
+    if (!(field.name in FIELD_LABELS)) return []
+    const key = field.name as keyof FECColumnMapping
+    return [{ key, label: FIELD_LABELS[key], required: !field.optional && !LENIENT_ON_IMPORT.has(field.name) }]
+  })
+}
+
+const FEC_IMPORT_FIELDS = fecImportFields()
+
+/** FEC fields the import requires. */
+export const REQUIRED_FIELDS: readonly FecImportField[] = FEC_IMPORT_FIELDS.filter((field) => field.required)
+
+/** FEC fields the import maps when present. */
+export const OPTIONAL_FIELDS: readonly FecImportField[] = FEC_IMPORT_FIELDS.filter((field) => !field.required)
 
 /**
  * Common column names for auto-detection

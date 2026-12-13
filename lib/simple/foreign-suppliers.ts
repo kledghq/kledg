@@ -27,6 +27,7 @@ export interface ForeignSupplier {
 
 const SELF_ASSESSED = RULE_TEMPLATES.filter((t) => t.vat.treatment === 'self-assessed').map((t) => ({ template: t, rule: templateAsRule(t), side: sideOf(t) }))
 
+// The rule itself (taxed in France, VAT due by the customer) is read from @kledg/law by selfAssessedLine (lib/rules-library/template.ts: servicePlace, vatLiablePerson)
 /** The supplier of a bank line when the rules library knows it bills without French VAT, null otherwise. */
 export function foreignSupplierOf(tx: { label: string | null; counterpartyName: string | null }): ForeignSupplier | null {
   const text = [tx.counterpartyName, tx.label].filter(Boolean).join(' ').trim()

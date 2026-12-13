@@ -129,9 +129,11 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
 - **Euros entiers** : comme sur les déclarations 1329-DEF et 1329-AC, la
   valeur ajoutée, son plafond, la CVAE brute, la CVAE, la taxe additionnelle
   et les acomptes sont arrondis à l'euro le plus proche (0,50 compte pour
-  1). Les tests comparent chaque case avec `cvaeLiquidation1329Def`
-  (millésime 2025) et `cvaeInstalment1329Ac` (millésime 2026) de
-  `@kledg/law`.
+  1). Pour les années dont `@kledg/law` tient le formulaire, les cases
+  viennent de `cvaeLiquidation1329Def` (1329-DEF, millésimes 2024 et 2025)
+  et de `cvaeInstalment1329Ac` (1329-AC, millésimes 2025 et 2026) ; les
+  autres années, des règles des articles. Le chiffre d'affaires ramené à douze mois (art. 1586
+  quinquies, II) vient de `cvaeFullYearTurnover`.
 - **Seuils** : déclaration 1330-CVAE au-delà de 152 500 € de chiffre
   d'affaires (art. 1586 octies, BOI-CVAE-DECLA-10), CVAE au-delà de
   500 000 € (art. 1586 quater). Les deux seuils diffèrent : la 1330 est due
@@ -141,7 +143,8 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
   2 700 000 € en 2026, 0,094 % x 2 200 000 / 2 500 000 = 0,0827 %, soit
   0,08 %), le taux maximal au-delà.
 - **Dégrèvement** sous 2 000 000 € (188 € en 2026), puis **franchise** :
-  pas de CVAE de 63 € ou moins (CGI, art. 1586 septies, depuis 2024).
+  pas de CVAE de 63 € ou moins (CGI, art. 1586 septies, depuis 2024 ;
+  `cvaeDue` de `@kledg/law`).
 - **Cotisation minimum jusqu'en 2023** (CGI, art. 1586 septies, versions
   [LEGIARTI000021641654](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000021641654),
   [LEGIARTI000042908052](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042908052)
@@ -150,9 +153,8 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
   inférieure à 250 € (jusqu'en 2020), 125 € (2021 et 2022), 63 € (2023).
   Kledg porte la CVAE à ce montant, sauf quand la case G couvre toute la
   cotisation (valeur ajoutée « intégralement exonérée », notice de la
-  1329-DEF 2025, cadre I1). `@kledg/law` ne tient que la version de
-  2024 de l'article : les trois montants sont des constantes de
-  `lib/local-taxes/cvae.ts`, relues dans LEGI.
+  1329-DEF 2025, cadre I1). Le minimum vient de `cvaeDue` de
+  `@kledg/law`, qui tient les quatre versions de l'article.
 - **Cases que les comptes ne donnent pas**, saisies par l'utilisateur pour
   l'année (colonnes de `local_taxes`), comme sur les formulaires 1329-DEF
   et 1329-AC :
@@ -180,16 +182,10 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
   (CGI, art. 1600, III ; BOI-IF-AUT-10 § 380) : une fraction de la CVAE due,
   5,59 % en 2014, 1,73 % en 2020, 3,46 % en 2021 et 2022, 6,92 % en 2023, 9,23 % en 2024,
   13,84 % en 2025, 9,23 % en 2026 et 2027, 13,84 % en 2028, 27,68 % en
-  2029, liquidée sur la 1329-DEF et payée avec chaque acompte. Les taux de
-  2014 et de 2020 à 2025 viennent des versions de l'article
-  ([2014](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000028419613),
-  [2020](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000041468876),
-  [2021 et 2022](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042908122),
-  [2023](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046898530),
-  [2024](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048846993),
-  [2025](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051217786)),
-  que `@kledg/law` ne tient pas. De 2015 à 2019 le taux était calculé
-  chaque année : Kledg ne l'a pas et le dit. Affichée à part, avec le total
+  2029, liquidée sur la 1329-DEF (cadre J1 : CVAE due, cadre I1, fois le
+  taux) et payée avec chaque acompte. Le taux vient de `cvaeChamberTax` de
+  `@kledg/law`. De 2015 à 2019 le taux était calculé chaque année : aucun
+  texte ne le donne, Kledg le dit. Affichée à part, avec le total
   de la déclaration ; nulle quand la case M0 / J0 est cochée. Elle ne
   s'applique pas à la contribution complémentaire de 2025 et n'entre pas
   dans le plafonnement.
@@ -200,19 +196,19 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
   additionnelle. Les lignes J et K (ajustement du premier acompte) ne sont
   pas calculées.
 - **Dispense de 750 €** : « Vous êtes dispensé du paiement de l'acompte si
-  celui-ci est inférieur ou égal à 750 € » est écrit sur le relevé
-  1329-AC-SD 2026 (ligne 19), dans aucun article (l'article 1679 septies
-  ne la contient pas), et `@kledg/law` ne tient que le relevé de 2026.
-  Kledg applique donc la dispense à 2026 seulement ; pour une autre année,
-  un relevé de 750 € ou moins est signalé « à vérifier sur le relevé de
-  l'année » (`dispenseNotChecked`), sans dispense.
+  celui-ci est inférieur ou égal à 750 € » est écrit sur les relevés
+  1329-AC-SD 2025 et 2026 (ligne 19), dans aucun article (l'article 1679
+  septies ne la contient pas). Kledg la lit sur le relevé de l'année
+  (`cvaeInstalment1329Ac` de `@kledg/law`, millésimes 2025 et 2026) ; pour
+  une autre année, un relevé de 750 € ou moins est signalé « à vérifier
+  sur le relevé de l'année » (`dispenseNotChecked`), sans dispense.
 - **Acompte unique de contribution complémentaire de 2025** (loi
   n° 2025-127, art. 62, V, F) : au plus tard le 15 septembre 2025, 100 % de
   la contribution, « calculé d'après la cotisation sur la valeur ajoutée
-  retenue pour le paiement du second acompte ». Kledg prend 47,4 % de deux
-  fois l'acompte dû (case I du relevé) ; c'est une lecture, le relevé
-  1329-AC de 2025 (case O) n'est pas dans `@kledg/law`. Il se reporte case
-  L2 de la 1329-DEF.
+  retenue pour le paiement du second acompte » : case O du relevé
+  1329-AC-SD 2025 de septembre (L x 2 x 47,4 %, `cvaeInstalment1329Ac`).
+  Il se reporte case L2 de la 1329-DEF, dont la case L1 (I1 x 47,4 %) donne
+  la contribution.
   Solde avec la **1329-DEF**, et déclaration **1330-CVAE**, le deuxième jour
   ouvré qui suit le 1er mai de l'année suivante.
 

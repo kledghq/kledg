@@ -27,6 +27,7 @@
 
 import { computeInterests, companyKey, MAX_DEPTH, type Interest } from './ownership'
 import { participationKindOf, type ParticipationKind } from './periods'
+import { participationKindLabel } from './labels'
 
 export interface StructureCompanyInput {
   id: string
@@ -69,6 +70,8 @@ export interface StructureInput {
   hidden: StructureHiddenInput[]
   holders: StructureHolderInput[]
   holdings: StructureHoldingInput[]
+  /** Day the holdings are read (today): the day of the rules of L233-1 and L233-2. */
+  asOf: string
 }
 
 export type StructureNodeKind = 'holding' | 'subsidiary' | 'person' | 'company' | 'other' | 'hidden'
@@ -107,8 +110,10 @@ export interface StructureEdge {
   from: string
   to: string
   bp: number | null
-  /** Between two companies: filiale, participation or less than 10 %; null for a person or when unknown. */
+  /** Between two companies: filiale, participation or less than 10 % (@kledg/law participationKind on `asOf`); null for a person or when unknown. */
   kind: ParticipationKind | null
+  /** The kind in French with its bounds (participationKindLabel); null with `kind`. */
+  kindLabel: string | null
 }
 
 export interface GroupStructure {
@@ -174,7 +179,8 @@ export function buildGroupStructure(input: StructureInput): GroupStructure {
       const existing = edges.find((e) => e.id === id)
       if (existing && existing.bp !== null && h.bp !== null) {
         existing.bp += h.bp
-        existing.kind = existing.kind ? participationKindOf(existing.bp) : null
+        existing.kind = existing.kind ? participationKindOf(existing.bp, input.asOf) : null
+        existing.kindLabel = existing.kind ? participationKindLabel(existing.kind, input.asOf) : null
       }
       continue
     }
@@ -182,7 +188,8 @@ export function buildGroupStructure(input: StructureInput): GroupStructure {
     const betweenCompanies = (h.holderKey.startsWith('company:') || h.holderKey.startsWith('hidden-')) && (h.companyKey.startsWith('hidden-') || readIds.includes(h.companyKey))
     const outsideHolder = input.holders.find((x) => x.key === h.holderKey)
     const isCompanyHolder = betweenCompanies || outsideHolder?.kind === 'company'
-    edges.push({ id, from, to, bp: h.bp, kind: isCompanyHolder && h.bp !== null ? participationKindOf(h.bp) : null })
+    const kind = isCompanyHolder && h.bp !== null ? participationKindOf(h.bp, input.asOf) : null
+    edges.push({ id, from, to, bp: h.bp, kind, kindLabel: kind ? participationKindLabel(kind, input.asOf) : null })
   }
 
   // Levels: companies of the group (read or hidden) by the chains of holdings between them.

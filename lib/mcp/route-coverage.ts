@@ -12,11 +12,17 @@
  * Reasons are French (they are copied into docs/mcp.md).
  */
 
+import { accountingRecordsRetention } from '@kledg/law'
+import { inForce, lawToday } from '@/lib/utils/law-format'
+
 export type RouteCoverage =
   /** MCP tools doing what the handler does (several when the route combines steps). */
   | { tools: readonly string[]; note?: string }
   /** Why the handler stays out of the MCP server. */
   | { excluded: ExclusionReason }
+
+/** Years the books are kept (Code de commerce art. L123-22, accountingRecordsRetention of @kledg/law). */
+const RETENTION_YEARS = inForce(accountingRecordsRetention({ asOf: lawToday() }), 'C. com. L123-22').years
 
 /** Why a route stays out of the MCP server. */
 export const EXCLUSIONS = {
@@ -28,7 +34,7 @@ export const EXCLUSIONS = {
   cron: 'Tâche planifiée appelée par la plateforme avec son secret, jamais par un utilisateur.',
   health: 'Sonde de disponibilité de l\'instance, sans donnée.',
   instance: 'Administration de l\'instance (utilisateurs, mises à jour, messagerie), hors de toute société\u00a0; reste dans les pages d\'administration.',
-  companyDeletion: 'Suppression définitive d\'une société\u00a0: les livres sont conservés 10 ans (Code de commerce art. L123-22)\u00a0; une société qui en tient s\'archive (archive_company), seule une société vide se supprime, dans Kledg.',
+  companyDeletion: `Suppression définitive d'une société\u00a0: les livres sont conservés ${RETENTION_YEARS} ans (Code de commerce art. L123-22)\u00a0; une société qui en tient s'archive (archive_company), seule une société vide se supprime, dans Kledg.`,
   bankConnect: 'Connexion d\'une banque et identifiants des prestataires (consentement et authentification forte à la banque, secrets)\u00a0; restent dans l\'interface.',
   approvalDocuments: 'Documents de l\'approbation des comptes, générés et signés dans Kledg (voir « Ce que le serveur ne fait pas »).',
   managementFeeInvoices: 'Génération des factures de frais de gestion, décision du mainteneur du 2026-10-04 (voir « Ce que le serveur ne fait pas »).',
@@ -372,6 +378,9 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'GET /api/invoices/[id]/payments/candidates': { tools: ['manage_invoice'], note: 'Action payment_candidates, en lecture.' },
   'POST /api/invoices/[id]/payments': { tools: ['manage_invoice'] },
   'POST /api/invoices/[id]/post': { tools: ['manage_invoice'] },
+  'GET /api/invoices/[id]/write-off': { tools: ['write_off_invoice'], note: 'Le dry run de l’outil donne l’aperçu.' },
+  'POST /api/invoices/[id]/write-off': { tools: ['write_off_invoice'] },
+  'DELETE /api/invoices/[id]/write-off': { tools: ['write_off_invoice'], note: 'Action cancel.' },
   'DELETE /api/invoices/[id]/post': { tools: ['manage_invoice'] },
   'GET /api/invoices/[id]': { tools: ['get_invoice'] },
   'GET /api/invoices/[id]/analytics': { tools: ['set_document_analytics'] },
@@ -437,6 +446,8 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'GET /api/reports/fixed-asset-movements': { tools: ['get_fixed_asset_movements'] },
   'GET /api/reports/liasse/export': { tools: ['export_report'] },
   'GET /api/reports/liasse': { tools: ['get_liasse_fiscale'] },
+  'GET /api/reports/liasse/answers': { tools: ['get_liasse_fiscale'] },
+  'PUT /api/reports/liasse/answers': { tools: ['update_liasse_answers'] },
   'GET /api/reports/financial-indicators/export': { tools: ['export_report'] },
   'GET /api/reports/financial-indicators': { tools: ['get_sig', 'get_financial_ratios'] },
   'GET /api/reports/grand-livre': { tools: ['get_ledger_report'] },

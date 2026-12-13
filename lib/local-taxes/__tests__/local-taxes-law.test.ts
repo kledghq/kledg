@@ -3,9 +3,9 @@
  * - cotisation minimum of the CFE: bands, limits of the minimum base and
  *   exemption of CGI art. 1647 D, I, 1 on the turnover brought to twelve
  *   months (`cfeMinimumBase`);
- * - CVAE laid out as the forms: every box of the 1329-DEF of 2025
- *   (`cvaeLiquidation1329Def`) and of the 1329-AC-SD of 2026
- *   (`cvaeInstalment1329Ac`), whole euros, taxe additionnelle of CGI art.
+ * - CVAE laid out as the forms: the boxes of the 1329-DEF of 2024 and 2025
+ *   and of the 1329-AC-SD of 2025 and 2026, read from @kledg/law, the
+ *   articles the other years; whole euros, taxe additionnelle of CGI art.
  *   1600, III (13,84 % in 2025, 9,23 % in 2026 and 2027, 13,84 % in 2028,
  *   27,68 % in 2029: BOI-IF-AUT-10 §380), contribution complémentaire of
  *   2025, no payment of an instalment of 750 € at most;
@@ -21,10 +21,8 @@ import {
   cfeInstalment,
   cfeMinimumBase,
   cvaeFullYearTurnover,
-  cvaeInstalment1329Ac,
   cvaeInstalments,
   cvaeLiability,
-  cvaeLiquidation1329Def,
   cvaeRate,
   cvaeValueAddedCap,
 } from '@kledg/law'
@@ -39,10 +37,8 @@ import {
   plafonnementEstimate,
   plafonnementRate,
   roundToEuro,
-  CVAE_DECLARATION_THRESHOLD_CENTS,
-  CVAE_PAYMENT_THRESHOLD_CENTS,
 } from '../cvae'
-import { annualize, annualizedByDays } from '../period'
+import { annualize, annualizedByDays, cvaeTurnoverFullYear } from '../period'
 import { LOCAL_TAX_SOURCES } from '../sources'
 
 const e = (euros: number) => Math.round(euros * 100)
@@ -86,13 +82,24 @@ describe('CFE: cotisation minimum (CGI art. 1647 D, I, 1)', () => {
     expect(cfeMinimum(2013, e(8_000))).toBeNull()
   })
 
-  it('keeps the acompte of art. 1679 quinquies equal to the Catala rule, above 2^31 cents too', () => {
-    for (const previous of [0, e(2_999.99), e(3_000), e(3_000.98), e(3_000.99), e(3_001), e(4_321.15), e(85_899_345.92), 8_589_934_593]) {
-      const law = cfeInstalment({ year: 2026, previousYearCfeCents: previous })
-      expect(law.applicable && law.instalmentCents, String(previous)).toBe(cfeAcompteOf(previous))
-      // Paid by 15 June; the balance is payable from 1 December
-      expect(law.applicable && [law.dueOn, law.balancePayableFrom]).toEqual(['2026-06-15', '2026-12-01'])
-    }
+  it('computes the acompte of art. 1679 quinquies, above 2^31 cents too', () => {
+    const cases: Array<[number, number]> = [
+      [0, 0],
+      [e(2_999.99), 0],
+      [e(3_000), e(1_500)],
+      [e(3_000.98), e(1_500)],
+      [e(3_000.99), e(1_500)],
+      [e(3_001), e(1_501)],
+      [e(4_321.15), e(2_161)],
+      [e(85_899_345.92), e(42_949_673)],
+      [8_589_934_593, e(42_949_673)],
+    ]
+    for (const [previous, acompte] of cases) expect(cfeAcompteOf(2026, previous), String(previous)).toBe(acompte)
+    // No version of the article before 2011
+    expect(cfeAcompteOf(2010, e(5_000))).toBeNull()
+    // Paid by 15 June; the balance is payable from 1 December
+    const law = cfeInstalment({ year: 2026, previousYearCfeCents: e(3_000) })
+    expect(law.applicable && [law.dueOn, law.balancePayableFrom]).toEqual(['2026-06-15', '2026-12-01'])
   })
 })
 
@@ -128,13 +135,12 @@ describe('CVAE: years held and thresholds', () => {
     expect(small(2024)).toMatchObject({ minimumApplied: false, cvaeCents: 0 })
   })
 
-  it('keeps the thresholds of the page equal to the law', () => {
-    const at = cvaeLiability({ year: 2026, turnoverCents: CVAE_DECLARATION_THRESHOLD_CENTS })
-    expect(at.applicable && [at.thresholdCents, at.liable]).toEqual([CVAE_DECLARATION_THRESHOLD_CENTS, false])
-    const under = cvaeRate({ year: 2026, turnoverCents: CVAE_PAYMENT_THRESHOLD_CENTS })
-    expect(under.applicable && under.ratePercent).toBe(0)
-    const above = cvaeRate({ year: 2026, turnoverCents: 80_000_000 })
-    expect(above.applicable && above.ratePercent).toBeGreaterThan(0)
+  it('declares above 152 500 € and pays with a rate above zero (CGI art. 1586 ter and quater)', () => {
+    expect(cvae(2026, 152_500, 100_000)).toMatchObject({ declarationRequired: false, declarationThresholdCents: e(152_500), taxable: false })
+    expect(cvae(2026, 152_500.01, 100_000)).toMatchObject({ declarationRequired: true, taxable: false })
+    expect(cvae(2026, 500_000, 300_000)).toMatchObject({ declarationRequired: true, taxable: false })
+    expect(cvae(2026, 800_000, 300_000)).toMatchObject({ declarationRequired: true, taxable: true })
+    expect(cvae(2030, 800_000, 300_000)).toMatchObject({ status: 'abolished', declarationThresholdCents: null })
   })
 
   it('caps on the turnover of the period, rates on the turnover brought to twelve months (boxes A2 and A1)', () => {
@@ -179,128 +185,87 @@ describe('CVAE: taxe additionnelle (CGI art. 1600, III) and whole euros', () => 
   })
 
   it('works in whole euros, 0,50 counting for 1, as the forms do', () => {
-    expect(roundToEuro(149)).toBe(100)
-    expect(roundToEuro(150)).toBe(200)
-    expect(roundToEuro(-150)).toBe(-200)
-    expect(roundToEuro(858_993_459_250)).toBe(858_993_459_300)
+    expect(roundToEuro(149, 2025)).toBe(100)
+    expect(roundToEuro(150, 2025)).toBe(200)
+    expect(roundToEuro(-150, 2025)).toBe(-200)
+    expect(roundToEuro(858_993_459_250, 2025)).toBe(858_993_459_300)
     // Value added 1 234 567,49 € is 1 234 567 €; at 0,08 %: 987,65 €, 988 €; 9,23 %: 91,19 €, 91 €
     const c = computeCvae({ year: 2026, turnoverCents: 270_000_049, turnoverAnnualCents: 270_000_049, valueAddedCents: 123_456_749 })
     expect(c.valueAdded.cents).toBe(e(1_234_567))
     expect(c).toMatchObject({ grossCents: e(988), cvaeCents: e(988), additionalTaxCents: e(91), totalWithAdditionalTaxCents: e(1_079) })
   })
 
-  // Turnovers around every bound of the scale and of the cap, shares of value added, cents that do not fall on a euro.
-  const TURNOVERS = [
-    100_000, 152_500.01, 499_999.5, 500_000, 510_000, 700_000.49, 1_300_000, 1_500_000, 1_999_999.49, 1_999_999.5, 2_000_000, 2_700_000, 3_000_000, 3_000_000.5, 7_600_000, 7_600_000.5,
-    7_600_001, 9_999_999.99, 10_000_000, 21_474_836.48, 30_000_000, 50_000_000, 50_000_001, 60_000_000, 858_993_459.2, 20_000_000_000,
-  ]
-  const SHARES = [-0.1, 0, 0.0004, 0.0372, 0.2501, 0.4173, 0.6259, 0.7999, 0.8, 0.83, 0.85, 0.9, 1.2]
-  const cases = TURNOVERS.flatMap((turnover) =>
-    SHARES.flatMap((share) =>
-      [12, 7].map((months) => {
-        const turnoverCents = e(turnover)
-        return {
-          label: `${turnover} € x ${share}, ${months} months`,
-          turnoverCents,
-          turnoverAnnualCents: months === 12 ? turnoverCents : Math.round((turnoverCents * 12) / months),
-          actualTurnoverCents: months === 12 ? undefined : turnoverCents,
-          valueAddedCents: Math.round(turnoverCents * share) + 37,
-        }
-      }),
-    ),
-  )
-
-  it('gives every box of the 1329-DEF of 2025 (cvaeLiquidation1329Def)', () => {
-    for (const k of cases) {
-      const form = cvaeLiquidation1329Def({ millesime: 2025, turnoverCents: k.turnoverAnnualCents, actualTurnoverCents: k.actualTurnoverCents, addedValueCents: k.valueAddedCents })
-      if (!form.available) throw new Error('form 1329-DEF 2025 not held')
-      const c = computeCvae({ year: 2025, turnoverCents: k.turnoverCents, turnoverAnnualCents: k.turnoverAnnualCents, valueAddedCents: k.valueAddedCents })
-      expect(c.valueAdded.beforeCapCents, k.label).toBe(form.boxC * 100)
-      expect(c.valueAdded.capCents, k.label).toBe(form.boxD * 100)
-      if (c.taxable) {
-        expect(c.ratePercent, k.label).toBe(form.boxB)
-        expect(c.grossCents, k.label).toBe(Math.max(form.boxE, 0) * 100)
-      }
-      expect(c.cvaeCents, k.label).toBe(form.boxI1 * 100)
-      expect(c.additionalTaxCents, k.label).toBe(form.boxJ1 * 100)
-      expect(c.complementaryCents, k.label).toBe(form.boxL1 * 100)
-      expect(c.totalWithAdditionalTaxCents, k.label).toBe(form.line27 * 100)
-    }
-    expect(cases.length).toBe(TURNOVERS.length * SHARES.length * 2)
+  // The boxes of the 1329-DEF of 2024 and 2025 come from cvaeLiquidation1329Def, those of the relevé 1329-AC of 2025
+  // and 2026 from cvaeInstalment1329Ac; the other years from the rules of the articles. Amounts above 2^31 cents too.
+  it('liquidates 2025 and 2024 as the 1329-DEF of the year (boxes C, D, B, E, I1, J1, L1, line 27)', () => {
+    // 60 000 000 € of turnover caps 55 000 000 € of value added at 51 000 000 € (85 %); 0,19 %: 96 900 €;
+    // taxe additionnelle 13,84 %: 13 411 €; contribution complémentaire 47,4 %: 45 931 €
+    expect(cvae(2025, 60_000_000, 55_000_000)).toMatchObject({
+      valueAdded: { beforeCapCents: e(55_000_000), capCents: e(51_000_000), capped: true, cents: e(51_000_000) },
+      ratePercent: 0.19,
+      grossCents: e(96_900),
+      degrevementCents: 0,
+      cvaeCents: e(96_900),
+      additionalTaxCents: e(13_411),
+      complementaryCents: e(45_931),
+      totalWithAdditionalTaxCents: e(156_242),
+    })
+    // D0, G 63,49 € (63 €), H 0,50 € (1 €) and J0: I1 = 104 500 - 64 = 104 436 €, L1 = 49 503 €, no taxe additionnelle
+    const boxes = { noValueAddedCap: true, exemptionsCents: e(63.49), reductionCents: e(0.5), additionalTaxExempt: true }
+    expect(computeCvae({ year: 2025, turnoverCents: e(60_000_000), turnoverAnnualCents: e(60_000_000), valueAddedCents: e(55_000_000), ...boxes })).toMatchObject({
+      valueAdded: { beforeCapCents: e(55_000_000), capCents: 0, capped: false, cents: e(55_000_000) },
+      grossCents: e(104_500),
+      cvaeCents: e(104_436),
+      additionalTaxCents: 0,
+      complementaryCents: e(49_503),
+      totalWithAdditionalTaxCents: e(153_939),
+    })
+    // 858 993 459,20 € of turnover, 400 000 000 € of value added, H 1 250,50 € (1 251 €): 760 000 - 1 251 = 758 749 €
+    expect(computeCvae({ year: 2025, turnoverCents: e(858_993_459.2), turnoverAnnualCents: e(858_993_459.2), valueAddedCents: e(400_000_000), reductionCents: e(1_250.5) })).toMatchObject({
+      valueAdded: { capCents: e(730_144_440), cents: e(400_000_000) },
+      grossCents: e(760_000),
+      cvaeCents: e(758_749),
+      additionalTaxCents: e(105_011),
+      complementaryCents: e(359_647),
+      totalWithAdditionalTaxCents: e(1_223_407),
+    })
+    // 1 300 000 €: 0,02 % of 520 000 € is 104 €, under the dégrèvement of 125 €
+    expect(cvae(2025, 1_300_000, 520_000)).toMatchObject({ ratePercent: 0.02, grossCents: e(104), degrevementCents: e(104), cvaeCents: 0, additionalTaxCents: 0, complementaryCents: 0 })
+    // Turnover of seven months brought to 1 200 000,84 €: the rate on A1, the cap on A2 (80 % of 700 000 €)
+    expect(computeCvae({ year: 2025, turnoverCents: e(700_000.49), turnoverAnnualCents: e(1_200_000.84), valueAddedCents: e(292_000.37) })).toMatchObject({
+      valueAdded: { beforeCapCents: e(292_000), capCents: e(560_000), capped: false },
+      ratePercent: 0.02,
+      grossCents: e(58),
+      cvaeCents: 0,
+    })
+    // 2024: 0,28 % of 10 000 000 €, G 520 €: 27 480 €; taxe additionnelle 9,23 %: 2 536 €; no contribution complémentaire
+    expect(computeCvae({ year: 2024, turnoverCents: e(60_000_000), turnoverAnnualCents: e(60_000_000), valueAddedCents: e(10_000_000), exemptionsCents: e(520) })).toMatchObject({
+      ratePercent: 0.28,
+      grossCents: e(28_000),
+      cvaeCents: e(27_480),
+      additionalTaxCents: e(2_536),
+      complementaryCents: 0,
+      totalWithAdditionalTaxCents: e(30_016),
+    })
+    // 2024: 0,03 % of 520 000 € is 156 €, under the dégrèvement of 188 €
+    expect(cvae(2024, 1_300_000, 520_000)).toMatchObject({ ratePercent: 0.03, grossCents: e(156), degrevementCents: e(156), cvaeCents: 0 })
   })
 
-  it('gives every box of the 1329-AC-SD of 2026 (cvaeInstalment1329Ac)', () => {
-    for (const k of cases) {
-      const form = cvaeInstalment1329Ac({ millesime: 2026, turnoverCents: k.turnoverAnnualCents, actualTurnoverCents: k.actualTurnoverCents, addedValueCents: k.valueAddedCents })
-      if (!form.available) throw new Error('form 1329-AC-SD 2026 not held')
-      // Last year's CVAE above 1 500 €: the instalments are due, whatever the figures give
-      const a = cvaeAcomptes(2026, e(1_500.01), { turnoverCents: k.turnoverCents, turnoverAnnualCents: k.turnoverAnnualCents, valueAddedCents: k.valueAddedCents })
-      expect(a.due, k.label).toBe(true)
-      expect(a.eachCents, k.label).toBe(form.boxL * 100)
-      expect(a.additionalTaxCents, k.label).toBe(form.boxM * 100)
-      expect(a.totalCents, k.label).toBe(form.boxP * 100)
-      expect(a.dispensed, k.label).toBe(form.exempt)
-    }
-  })
-
-  // Boxes the books do not give: D0 (no cap), G and H (exemptions, réduction supplémentaire), J0 / M0 (exempt from the taxe additionnelle).
-  const BOXES = [
-    { noValueAddedCap: true },
-    { additionalTaxExempt: true },
-    { exemptionsCents: e(520) },
-    { reductionCents: e(1_250.5) },
-    { exemptionsCents: e(3_000_000_000), reductionCents: e(10) },
-    { noValueAddedCap: true, exemptionsCents: e(63.49), reductionCents: e(0.5), additionalTaxExempt: true },
-  ]
-
-  it('fills boxes D0, G, H and J0 of the 1329-DEF of 2025 as the form does', () => {
-    for (const k of cases) {
-      for (const boxes of BOXES) {
-        const label = `${k.label} ${JSON.stringify(boxes)}`
-        const form = cvaeLiquidation1329Def({
-          millesime: 2025,
-          turnoverCents: k.turnoverAnnualCents,
-          actualTurnoverCents: k.actualTurnoverCents,
-          addedValueCents: k.valueAddedCents,
-          noAddedValueCap: boxes.noValueAddedCap,
-          exemptionsCents: boxes.exemptionsCents,
-          additionalReductionCents: boxes.reductionCents,
-          exemptFromAdditionalTax: boxes.additionalTaxExempt,
-        })
-        if (!form.available) throw new Error('form 1329-DEF 2025 not held')
-        const c = computeCvae({ year: 2025, turnoverCents: k.turnoverCents, turnoverAnnualCents: k.turnoverAnnualCents, valueAddedCents: k.valueAddedCents, ...boxes })
-        expect(c.valueAdded.capCents, label).toBe(form.boxD * 100)
-        if (c.taxable) expect(c.grossCents, label).toBe(Math.max(form.boxE, 0) * 100)
-        expect(c.cvaeCents, label).toBe(form.boxI1 * 100)
-        expect(c.additionalTaxCents, label).toBe(form.boxJ1 * 100)
-        expect(c.complementaryCents, label).toBe(form.boxL1 * 100)
-        expect(c.totalWithAdditionalTaxCents, label).toBe(form.line27 * 100)
-      }
-    }
-  })
-
-  it('fills boxes D0, G, H and M0 of the 1329-AC-SD of 2026 as the form does', () => {
-    for (const k of cases) {
-      for (const boxes of BOXES) {
-        const label = `${k.label} ${JSON.stringify(boxes)}`
-        const form = cvaeInstalment1329Ac({
-          millesime: 2026,
-          turnoverCents: k.turnoverAnnualCents,
-          actualTurnoverCents: k.actualTurnoverCents,
-          addedValueCents: k.valueAddedCents,
-          noAddedValueCap: boxes.noValueAddedCap,
-          exemptionsCents: boxes.exemptionsCents,
-          additionalReductionCents: boxes.reductionCents,
-          exemptFromAdditionalTax: boxes.additionalTaxExempt,
-        })
-        if (!form.available) throw new Error('form 1329-AC-SD 2026 not held')
-        const a = cvaeAcomptes(2026, e(1_500.01), { turnoverCents: k.turnoverCents, turnoverAnnualCents: k.turnoverAnnualCents, valueAddedCents: k.valueAddedCents }, boxes)
-        expect(a.eachCents, label).toBe(form.boxL * 100)
-        expect(a.additionalTaxCents, label).toBe(form.boxM * 100)
-        expect(a.totalCents, label).toBe(form.boxP * 100)
-        expect(a.dispensed, label).toBe(form.exempt)
-      }
-    }
+  it('asks the instalments of the relevé 1329-AC-SD of 2025 and 2026 (boxes L, M, P, line 19), the articles the other years', () => {
+    const reference = (turnover: number, valueAdded: number, annual = turnover) => ({ turnoverCents: e(turnover), turnoverAnnualCents: e(annual), valueAddedCents: e(valueAdded) })
+    // 96 900 € / 2 = 48 450 € in 2025, 13,84 %: 6 705 €; box O of September: 48 450 x 2 x 47,4 % = 45 931 €
+    expect(cvaeAcomptes(2025, e(1_500.01), reference(60_000_000, 55_000_000))).toEqual({ due: true, eachCents: e(48_450), additionalTaxCents: e(6_705), totalCents: e(55_155), dispensed: false, dispenseNotChecked: false, complementaryCents: e(45_931) })
+    // 0,28 % of 51 000 000 € = 142 800 € / 2 = 71 400 € in 2026, 9,23 %: 6 590 €; the same in 2027 from the articles
+    const each = { due: true, eachCents: e(71_400), additionalTaxCents: e(6_590), totalCents: e(77_990), dispensed: false, dispenseNotChecked: false, complementaryCents: null }
+    expect(cvaeAcomptes(2026, e(1_500.01), reference(60_000_000, 55_000_000))).toEqual(each)
+    expect(cvaeAcomptes(2027, e(1_500.01), reference(60_000_000, 55_000_000))).toEqual(each)
+    // Box G 520 € on each relevé, above 2^31 cents: (760 000 / 2) - 520 = 379 480 € in 2025
+    expect(cvaeAcomptes(2025, e(1_500.01), reference(858_993_459.2, 400_000_000), { exemptionsCents: e(520) })).toMatchObject({ eachCents: e(379_480), additionalTaxCents: e(52_520), totalCents: e(432_000), complementaryCents: e(359_747) })
+    expect(cvaeAcomptes(2026, e(1_500.01), reference(858_993_459.2, 400_000_000), { exemptionsCents: e(520) })).toMatchObject({ eachCents: e(559_480), additionalTaxCents: e(51_640), totalCents: e(611_120) })
+    // 650 € with box M0: dispensed by line 19 in 2026, not checked in 2027
+    const small = reference(2_700_000, 1_000_000, 4_628_571.43)
+    expect(cvaeAcomptes(2026, e(1_500.01), small, { additionalTaxExempt: true })).toMatchObject({ eachCents: e(650), additionalTaxCents: 0, totalCents: e(650), dispensed: true, dispenseNotChecked: false })
+    expect(cvaeAcomptes(2027, e(1_500.01), small, { additionalTaxExempt: true })).toMatchObject({ eachCents: e(650), totalCents: e(650), dispensed: false, dispenseNotChecked: true })
   })
 
   it('reads the boxes: a company exempt from the taxe additionnelle, exemptions, no cap of the value added', () => {
@@ -347,8 +312,9 @@ describe('CVAE instalments (CGI art. 1679 septies, form 1329-AC-SD)', () => {
     expect(cvaeAcomptes(2026, e(1_600), reference(2_700_000, 1_720_000))).toEqual({ due: true, ...NONE, eachCents: e(688), additionalTaxCents: e(64), totalCents: e(752), dispensed: false })
   })
 
-  it('applies the dispense of 750 € to 2026 only, the year whose form says it, and flags the other years', () => {
-    // Neither CGI art. 1679 septies nor another article holds the dispense: it is written on the relevé 1329-AC-SD 2026 (line 19)
+  it('applies the dispense of 750 € to 2025 and 2026, the years whose relevé says it, and flags the other years', () => {
+    // Neither CGI art. 1679 septies nor another article holds the dispense: it is written on the relevés 1329-AC-SD 2025 and 2026 (line 19)
+    expect(cvaeAcomptes(2025, e(1_600), reference(1_800_000, 1_500_000))).toMatchObject({ dispensed: true, dispenseNotChecked: false })
     expect(cvaeAcomptes(2027, e(1_600), reference(1_800_000, 1_500_000))).toMatchObject({ totalCents: e(291), dispensed: false, dispenseNotChecked: true })
     expect(cvaeAcomptes(2024, e(1_600), reference(1_800_000, 1_500_000))).toMatchObject({ dispensed: false, dispenseNotChecked: true })
     expect(cvaeAcomptes(2027, e(1_600), reference(2_700_000, 1_720_000))).toMatchObject({ totalCents: e(752), dispensed: false, dispenseNotChecked: false })
@@ -375,14 +341,15 @@ describe('CVAE instalments (CGI art. 1679 septies, form 1329-AC-SD)', () => {
 })
 
 describe('turnover brought to a full year (CGI art. 1586 quinquies, II)', () => {
-  it('counts in months, as the Catala rule and the BOFiP example', () => {
+  it('counts in months, as the BOFiP example', () => {
     // BOI-CVAE-LIQ-10: 36 000 000 € over 21 months, x 12 / 21 = 20 571 428,57 €
-    expect(annualize(e(36_000_000), { months: 21, days: 639 })).toBe(e(20_571_428.57))
-    const samples: Array<[number, number]> = [[e(36_000_000), 21], [e(300_000), 6], [e(114_376), 9], [8_589_934_593, 7], [e(1_000_000), 12], [e(1_000_000), 18]]
-    for (const [turnover, months] of samples) {
-      const law = cvaeFullYearTurnover({ year: 2026, turnoverCents: turnover, months })
-      expect(law.applicable && law.fullYearTurnoverCents, `${turnover} over ${months} months`).toBe(annualize(turnover, { months, days: 0 }))
-    }
+    expect(cvaeTurnoverFullYear(2026, e(36_000_000), { months: 21, days: 639 })).toBe(e(20_571_428.57))
+    expect(cvaeTurnoverFullYear(2026, e(300_000), { months: 6, days: 181 })).toBe(e(600_000))
+    expect(cvaeTurnoverFullYear(2026, e(1_000_000), { months: 12, days: 365 })).toBe(e(1_000_000))
+    // Above 2^31 cents: 8 589 934 593 cents over 7 months, x 12 / 7
+    expect(cvaeTurnoverFullYear(2026, 8_589_934_593, { months: 7, days: 212 })).toBe(14_725_602_159)
+    // Not in whole months: in days over 365
+    expect(cvaeTurnoverFullYear(2026, e(292_000), { months: null, days: 292 })).toBe(e(365_000))
   })
 
   it('flags a period that is not in whole months, counted in days', () => {

@@ -16,8 +16,14 @@ import { CorporateTaxPDF } from '@/lib/pdf/templates/corporate-tax-pdf'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
+import { formatBp } from '@/lib/utils/law-format'
 import { centsToFecAmount } from '@/lib/utils/money'
+import { acompteFormRates } from './acomptes'
 import { buildCorporateTax, CorporateTaxQuerySchema, type CorporateTaxView } from './load-corporate-tax.service'
+import { corporateTaxRates, socialContributionRateBp } from './rules'
+
+/** A percent with its decimals (0.825 gives "0,825 %"). */
+const percentFr = (percent: number) => `${percent.toLocaleString('fr-FR', { maximumFractionDigits: 4 })}\u202f%`
 
 export const CorporateTaxExportQuerySchema = CorporateTaxQuerySchema.extend({
   format: z.enum(['pdf', 'csv'], { error: "Format d'export inconnu : pdf ou csv" }).default('pdf'),
@@ -44,14 +50,16 @@ function corporateTaxCsv(view: CorporateTaxView, companyName: string): string {
       ...(l.memo ? [[l.memo.formLine, l.memo.label, ORIGIN[l.origin], '', l.memo.euros, '']] : []),
     ]),
   ]
-  if (c) {
+  if (c && fy) {
+    // The rates of the closing day (CGI art. 219, I and 235 ter ZC), from @kledg/law
+    const rates = corporateTaxRates(fy.endDate)
     rows.push(
       [],
       ['Impôt sur les sociétés', 'Base', 'Impôt'],
-      ['Taux réduit de 15 %', amount(c.reducedRate.baseCents), amount(c.reducedRate.taxCents)],
-      ['Taux normal de 25 %', amount(c.normalRate.baseCents), amount(c.normalRate.taxCents)],
+      [`Taux réduit de ${formatBp(rates.reducedBp)}`, amount(c.reducedRate.baseCents), amount(c.reducedRate.taxCents)],
+      [`Taux normal de ${formatBp(rates.normalBp)}`, amount(c.normalRate.baseCents), amount(c.normalRate.taxCents)],
       ['Impôt sur les sociétés', '', amount(c.corporateTaxCents)],
-      ['Contribution sociale de 3,3 %', amount(c.socialContribution.baseCents), amount(c.socialContribution.cents)],
+      [`Contribution sociale de ${formatBp(socialContributionRateBp(fy.endDate))}`, amount(c.socialContribution.baseCents), amount(c.socialContribution.cents)],
       ['Crédits d’impôt', '', amount(c.creditsCents)],
       ['Total de l’exercice', '', amount(c.totalCents)],
     )
@@ -67,8 +75,10 @@ function corporateTaxCsv(view: CorporateTaxView, companyName: string): string {
     rows.push([], [`Acomptes de l’exercice ${view.acomptes.exercice.year} (2571-SD)`, 'Échéance', 'Montant', 'Explication'])
     for (const item of view.acomptes.items) rows.push([`Acompte n° ${item.number}`, item.date, amount(item.amountCents), item.note])
     const form = view.acomptes.form
-    rows.push(['Ligne A01 (6,25 %)', amount(form.normalBaseCents), amount(form.a01Cents)], ['Ligne A02 (3,75 %)', amount(form.reducedBaseCents), amount(form.a02Cents)], ['Ligne A04', '', amount(form.a04Cents)])
-    if (!view.acomptes.socialContribution.exempt) rows.push(['Ligne B03, contribution sociale (0,825 % par échéance)', amount(view.acomptes.socialContribution.baseCents), amount(view.acomptes.socialContribution.instalmentCents)])
+    // The rates of the relevé of the first due day (`isInstalment2571`)
+    const formRates = acompteFormRates(view.acomptes.items[0]?.legalDate ?? fy?.endDate ?? view.acomptes.exercice.startDate)
+    rows.push([`Ligne A01 (${percentFr(formRates.a01Percent)})`, amount(form.normalBaseCents), amount(form.a01Cents)], [`Ligne A02 (${percentFr(formRates.a02Percent)})`, amount(form.reducedBaseCents), amount(form.a02Cents)], ['Ligne A04', '', amount(form.a04Cents)])
+    if (!view.acomptes.socialContribution.exempt) rows.push([`Ligne B03, contribution sociale (${percentFr(formRates.b03Percent)} par échéance)`, amount(view.acomptes.socialContribution.baseCents), amount(view.acomptes.socialContribution.instalmentCents)])
   }
   rows.push([], ['Contrôle', 'Résultat', 'Détail'])
   for (const check of view.checks) {

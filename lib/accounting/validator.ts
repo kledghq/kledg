@@ -12,11 +12,13 @@
  * - Permanence des méthodes (Art. 121-5)
  */
 
+import { accountNumber } from '@kledg/law'
+import { entryBalance } from './entry-balance'
 import { type EntryLine, type EntryValidationResult } from './types'
 import { validateImageFidele } from '@/lib/pcg/principles/image-fidele'
 import { validatePrudence } from '@/lib/pcg/principles/prudence'
 import { checkEntryCompliance } from '@/lib/pcg/entry-compliance'
-import { formatCentsFr, fromCents, parseCents, sumCents, toCents, type AmountInput } from '@/lib/utils/money'
+import { formatCentsFr, fromCents, parseCents, toCents, type AmountInput } from '@/lib/utils/money'
 import { addUtcDays, endOfDay, todayUtc } from '@/lib/utils/date'
 import { isAccountCode, isAccountReference } from '@/lib/accounting/account-code'
 
@@ -46,10 +48,6 @@ export function validateEntryBalance(
       totalCredit: 0,
       balance: 0,
     }
-  }
-
-  if (lines.length < 2) {
-    errors.push('Une écriture doit comporter au moins deux lignes (partie double)')
   }
 
   const debits: number[] = []
@@ -82,11 +80,17 @@ export function validateEntryBalance(
     credits.push(credit)
   }
 
-  const debitCents = sumCents(debits)
-  const creditCents = sumCents(credits)
+  // Double entry: two lines at least, debits equal credits (entryIsBalanced of @kledg/law, PCG art. 1031-1, entry-balance.ts).
+  // Positive amounts and one side per line are Kledg's rules (FEC, non-compensation), checked above.
+  // Every line counts for the two lines; an unreadable one carries no amount.
+  const check = entryBalance(lines.map((_, i) => ({ debitCents: debits[i] ?? 0, creditCents: credits[i] ?? 0 })))
+  const debitCents = check.totalDebitCents
+  const creditCents = check.totalCreditCents
   const balanceCents = debitCents - creditCents
+  const unbalanced = !check.sidesEqual
+  if (!check.atLeastTwoLines) errors.unshift('Une écriture doit comporter au moins deux lignes (partie double)')
 
-  if (balanceCents !== BigInt(0)) {
+  if (unbalanced) {
     errors.push(
       `L'écriture n'est pas équilibrée : débit ${formatCentsFr(debitCents)}, crédit ${formatCentsFr(creditCents)}, écart ${formatCentsFr(balanceCents < BigInt(0) ? -balanceCents : balanceCents)}`
     )
@@ -184,7 +188,7 @@ export function validateDateRange(date: Date, maxFutureDays: number = 30, now: D
  * @returns Account nature: 'actif', 'passif', 'charge', 'produit', or null if invalid
  * 
  * @example
- * getAccountNature('411') // 'passif'
+ * getAccountNature('411') // 'actif'
  * getAccountNature('512') // 'actif'
  * getAccountNature('601') // 'charge'
  * getAccountNature('701') // 'produit'
@@ -192,23 +196,11 @@ export function validateDateRange(date: Date, maxFutureDays: number = 30, now: D
 export function getAccountNature(code: string): 'actif' | 'passif' | 'charge' | 'produit' | null {
   if (!code || code.length === 0) return null
 
-  const firstDigit = code[0]
-
-  switch (firstDigit) {
-    case '1':
-      return 'passif' // Shareholders' equity
-    case '2':
-    case '3':
-    case '4':
-    case '5':
-      return 'actif' // Fixed assets, inventory, receivables, financial assets
-    case '6':
-      return 'charge' // Expenses
-    case '7':
-      return 'produit' // Revenue
-    default:
-      return null
-  }
+  // Balance sheet (1 to 5) or income statement (6 and 7) accounts: accountNumber of @kledg/law (PCG art. 1111-1)
+  const { accountClass, kind } = accountNumber(code)
+  if (kind === 'incomeStatement') return accountClass === 6 ? 'charge' : 'produit'
+  if (kind === 'balanceSheet') return accountClass === 1 ? 'passif' : 'actif'
+  return null
 }
 
 /**

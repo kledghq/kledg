@@ -35,12 +35,11 @@
  * - 706 of an SCI, whose prestations de services are its rents.
  */
 
+import { nonProfessionalAssetsTax } from '@kledg/law'
+import { largestWhere } from '@/lib/utils/largest-where'
+
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 
-/** First closing day the tax is due for (LF 2026, art. 7, II). */
-export const NON_PROFESSIONAL_ASSETS_FIRST_CLOSING = '2026-12-31'
-/** Value of all the assets from which the company is concerned (I, A, 1°). */
-export const NON_PROFESSIONAL_ASSETS_THRESHOLD_CENTS = 500_000_000
 /**
  * Sub-account where Kledg expects the tax when it is booked: 6351 impôts
  * directs (sauf impôts sur les bénéfices), a sub-account the PCG leaves
@@ -105,18 +104,49 @@ export interface NonProfessionalAssetsTest {
   passiveOver: boolean
   /** The two conditions Kledg can read are met: the user confirms the third. */
   possible: boolean
+  /** First closing day the tax is due for (`firstClosing`); null when @kledg/law holds no text for the day. */
+  firstClosing: string | null
 }
 
 export function nonProfessionalAssetsTest(input: NonProfessionalAssetsInput): NonProfessionalAssetsTest {
-  const applies = input.endDate >= NON_PROFESSIONAL_ASSETS_FIRST_CLOSING
   const assetsCents = bookAssetsCents(input.accounts)
   const { passiveCents, productsCents } = passiveIncomeOf(input.accounts, { rentsIn706: input.rentsIn706 })
-  const assetsOver = assetsCents >= NON_PROFESSIONAL_ASSETS_THRESHOLD_CENTS
-  const passiveOver = productsCents > 0 && passiveCents * 2 > productsCents
-  return { applies, assetsCents, passiveCents, productsCents, assetsOver, passiveOver, possible: applies && assetsOver && passiveOver }
+  // The conditions of I, A, 1° and 3° from @kledg/law (the holding of 2° is the user's to confirm)
+  const rule = nonProfessionalAssetsTax({ asOf: input.endDate, assetsMarketValueCents: assetsCents, naturalPersonShare: 0, passiveIncomeCents: passiveCents, operatingAndFinancialIncomeCents: productsCents, baseCents: 0 })
+  // The exercices closed from `firstClosing` (loi n° 2026-103 du 19 février 2026, art. 7, II)
+  const applies = rule.applicable && rule.exerciceConcerned
+  const assetsOver = rule.applicable && rule.assetsConditionMet
+  const passiveOver = rule.applicable && productsCents > 0 && rule.passiveIncomeConditionMet
+  return { applies, assetsCents, passiveCents, productsCents, assetsOver, passiveOver, possible: applies && assetsOver && passiveOver, firstClosing: rule.applicable ? rule.firstClosing : null }
 }
 
 /** Passive share in whole percent, rounded down (shown in the check). */
 export function passiveSharePercent(test: Pick<NonProfessionalAssetsTest, 'passiveCents' | 'productsCents'>): number {
   return test.productsCents > 0 ? Math.floor((test.passiveCents * 100) / test.productsCents) : 0
+}
+
+/** Upper bound of the search of the assets threshold, in euros (10 Md€). */
+const SEARCH_MAX_EUROS = 10_000_000_000
+
+/**
+ * The figures of the tax on `asOf` the check cites, read from @kledg/law
+ * `nonProfessionalAssetsTax`: its rate (a fraction), the market value of
+ * the assets from which it may be due (I, A, 1°), and the share of the
+ * rights held by a natural person from which it is (I, A, 2°), in basis
+ * points. Null when the law holds no text on that day.
+ */
+export function nonProfessionalAssetsFigures(asOf: string): { rate: number; assetsFromCents: number; holdingFromBp: number } | null {
+  const run = (assetsCents: number, share: number) => nonProfessionalAssetsTax({ asOf, assetsMarketValueCents: assetsCents, naturalPersonShare: share, passiveIncomeCents: 0, operatingAndFinancialIncomeCents: 0, baseCents: 0 })
+  const probe = run(0, 0)
+  if (!probe.applicable) return null
+  const assetsBelow = largestWhere(SEARCH_MAX_EUROS, (euros) => {
+    const r = run(euros * 100, 0)
+    return r.applicable && !r.assetsConditionMet
+  })
+  const holdingBelow = largestWhere(10_000, (bp) => {
+    const r = run(0, bp / 10_000)
+    return r.applicable && !r.holdingConditionMet
+  })
+  if (assetsBelow === null || assetsBelow >= SEARCH_MAX_EUROS || holdingBelow === null || holdingBelow >= 10_000) return null
+  return { rate: probe.rate, assetsFromCents: (assetsBelow + 1) * 100, holdingFromBp: holdingBelow + 1 }
 }

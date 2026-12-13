@@ -10,20 +10,30 @@
  *
  * Trust, against the amount paid (TTC):
  * - an amount above zero is kept when it is below the amount paid and at
- *   most 20 % of the base, the highest French rate (CGI art. 278), with one
- *   cent of rounding; an OCR reading of 150 € on a 100 € payment is not;
+ *   most the highest French rate of the day on the base (taux normal, CGI
+ *   art. 278, read from @kledg/law), with one cent of rounding; an OCR
+ *   reading of 150 € on a 100 € payment is not;
  * - zero means "no VAT on the receipt" only when the bank also gives a rate
  *   of 0 % (the receipt was read, or the user set 0 % in the bank); a zero
  *   without a rate is a receipt the bank did not read, and the rate of the
  *   category or of the rule applies;
- * - a rate is kept between 0 % and 20 %.
- * Anything else counts as nothing read: the caller falls back to its own rate.
+ * - a rate is kept between 0 % and that highest rate.
+ * Anything else counts as nothing read: the caller falls back to its own
+ * rate. On a day the law holds no rates for, nothing is trusted.
  */
 
+import { vatRates } from '@kledg/law'
 import { toCents } from '@/lib/utils/money'
+import { toIsoDateUtc, todayUtc } from '@/lib/utils/date'
 
-/** Highest French rate (CGI art. 278): a VAT read above it is not trusted. */
-export const MAX_BANK_VAT_RATE_PERCENT = 20
+/** Highest French rate on `asOf` (taux normal, CGI art. 278), in percent, from @kledg/law: a VAT read above it is not trusted. Null when the law holds no rates for the day. */
+export function maxBankVatRatePercent(asOf: string): number | null {
+  const law = vatRates({ asOf, territory: 'mainland' })
+  return law.applicable ? law.normalBp / 100 : null
+}
+
+/** The day of a transaction, as a calendar day; today when the source carries none (a receipt read now). */
+const dayOf = (tx: BankVatSource) => (tx.date ? toIsoDateUtc(tx.date) : toIsoDateUtc(todayUtc()))
 
 export interface BankVatSource {
   /** Amount of the transaction (TTC), signed or not: what the VAT is checked against. */
@@ -31,6 +41,8 @@ export interface BankVatSource {
   vatRate?: { toString(): string } | number | string | null
   vatAmount?: { toString(): string } | number | string | null
   providerData?: unknown
+  /** Day of the transaction: the rates of that day apply. */
+  date?: Date | string | null
 }
 
 export interface BankVatReading {
@@ -66,19 +78,21 @@ export function readBankVat(tx: BankVatSource): BankVatReading | null {
 }
 
 /** The VAT amount read, when it can be trusted on a payment of `amountCents` (TTC, absolute): null otherwise. */
-export function trustedBankVatCents(amountCents: number, reading: BankVatReading | null | undefined): number | null {
+export function trustedBankVatCents(amountCents: number, reading: BankVatReading | null | undefined, asOf: string): number | null {
   const vat = reading?.amountCents
   if (vat == null || !Number.isSafeInteger(vat) || vat < 0) return null
   if (vat === 0) return reading?.ratePercent === 0 ? 0 : null
   if (vat >= amountCents) return null
   const base = amountCents - vat
-  return vat * 100 <= base * MAX_BANK_VAT_RATE_PERCENT + 100 ? vat : null
+  const max = maxBankVatRatePercent(asOf)
+  return max !== null && vat * 100 <= base * max + 100 ? vat : null
 }
 
-/** The rate read, when it is a rate a French receipt can carry (0 % to 20 %): null otherwise. */
-export function trustedBankVatRate(reading: BankVatReading | null | undefined): number | null {
+/** The rate read, when it is a rate a French receipt can carry on `asOf` (0 % to the highest rate): null otherwise. */
+export function trustedBankVatRate(reading: BankVatReading | null | undefined, asOf: string): number | null {
   const rate = reading?.ratePercent
-  return rate != null && rate >= 0 && rate <= MAX_BANK_VAT_RATE_PERCENT ? rate : null
+  const max = maxBankVatRatePercent(asOf)
+  return rate != null && max !== null && rate >= 0 && rate <= max ? rate : null
 }
 
 /**
@@ -87,7 +101,8 @@ export function trustedBankVatRate(reading: BankVatReading | null | undefined): 
  */
 export function bankVatOf(tx: BankVatSource, amountCents: number): BankVatReading | null {
   const reading = readBankVat(tx)
-  const trusted = { ratePercent: trustedBankVatRate(reading), amountCents: trustedBankVatCents(amountCents, reading) }
+  const asOf = dayOf(tx)
+  const trusted = { ratePercent: trustedBankVatRate(reading, asOf), amountCents: trustedBankVatCents(amountCents, reading, asOf) }
   return trusted.ratePercent != null || trusted.amountCents != null ? trusted : null
 }
 
@@ -99,5 +114,5 @@ export function bankVatInEuros(tx: BankVatSource, amountCents: number): { vatRat
 
 /** The VAT amount read on the transaction itself, in cents, when it can be trusted (simple mode): 0 is "no VAT on the receipt". */
 export function bankVatCentsOf(tx: BankVatSource): number | null {
-  return trustedBankVatCents(Math.abs(toCents(tx.amount ?? 0) ?? 0), readBankVat(tx))
+  return trustedBankVatCents(Math.abs(toCents(tx.amount ?? 0) ?? 0), readBankVat(tx), dayOf(tx))
 }

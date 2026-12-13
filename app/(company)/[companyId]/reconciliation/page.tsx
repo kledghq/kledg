@@ -29,6 +29,16 @@ import { docsUrl } from '@/lib/docs-links'
 import { logger } from '@/lib/logger'
 import { plural, pluralWord } from '@/lib/utils/plural'
 import { useCompactLayout } from '@/hooks/ui/use-media-query'
+import { bankBalances, pcgAccount } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
+
+/** The class of bank accounts: the parent of 512 in the list of the PCG (art. 1121-1, 1215-51), through @kledg/law. */
+function bankAccountsClass(): string {
+  const bank = bankBalances([]).account.number
+  const account = pcgAccount(bank, lawToday())
+  return account.applicable && account.parent ? account.parent.number : bank
+}
+const BANK_ACCOUNTS = bankAccountsClass()
 
 interface BankTransaction extends QueueTransaction {
   reference: string | null
@@ -551,7 +561,7 @@ export default function ReconciliationPage() {
         <Card>
           <CardHeader>
             <CardTitle>Écritures de banque</CardTitle>
-            <CardDescription>Écritures passées sur les comptes de banque (51), avec ou sans transaction rapprochée.</CardDescription>
+            <CardDescription>Écritures passées sur les comptes de banque ({BANK_ACCOUNTS}), avec ou sans transaction rapprochée.</CardDescription>
           </CardHeader>
           <CardContent>
             {compact ? (

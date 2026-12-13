@@ -248,6 +248,7 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `manage_accounting_methods` | Registre des méthodes comptables (créer, modifier, supprimer) ; une méthode de référence le reste (PCG art. 121-5) | `entries:create`, `entries:update` pour modifier, `entries:delete` pour supprimer | Oui | Non |
 | `manage_accounting_changes` | Changements de méthode, de réglementation ou d'estimation et corrections d'erreurs (PCG art. 122-1 à 122-6) ; `prepare_entry` prépare l'écriture de rattrapage en **brouillon** (110 / 119 ou 678 / 778) | `entries:create`, `entries:update` pour modifier, `entries:delete` pour supprimer | Oui (brouillon périmé) | Non |
 | `update_annexe_notes` | Renseigner l'annexe (engagements, événements postérieurs, dirigeants, échéances, effectif, crédits d'impôt) ; seuls les champs donnés changent | `closing:execute` | Oui | Oui |
+| `update_liasse_answers` | Renseigner les saisies de la liasse fiscale d'un exercice (écarts de réévaluation, ventilation des amortissements dérogatoires, valeur d'origine des immobilisations réévaluées et composants du 2054, colonnes 3 et 5 et lignes 13 à 20 du 2059-A, plus-values en sursis du 2059-B, réserves spéciales du 2059-D), montants en euros ; chaque tableau donné remplace celui enregistré | `closing:execute` | Oui | Oui |
 | `prepare_vat_settlement` | Préparer l'écriture de liquidation de la TVA d'une période en **brouillon** au journal OD (comptes de TVA soldés, 44551 ou 44567, arrondi au 658 ou 758) ; inchangée si le brouillon correspond, remplacée s'il est périmé, jamais si elle est validée ; ne dépose pas la déclaration | `entries:create` | Oui (brouillon périmé) | Oui |
 | `set_vat_return_adjustments` | Saisir, pour la déclaration de TVA d'une période, ce que la comptabilité ne contient pas : crédit d'accise sur les énergies (X4), accise due (Z4), taxes assimilées (CA3 ligne 29, CA12 ligne 55), groupe de paiement consolidé (CA3, lignes AA et AB), bases des lignes A5, B1, B3, E4 à E6, F1, F3 à F7, F9 (CA3) ou 01, 3B, 4B, 4D (CA12) ; remplace les montants de la période, les retire si rien n'est donné ; ne dépose pas la déclaration | `entries:create` | Oui | Oui |
 | `prepare_corporate_tax_entry` | Préparer en **brouillon** la charge d'impôt de l'exercice (695 / 444, journal OD, dernier jour) ou le paiement d'un acompte de l'exercice suivant (444 / 512, journal BQ, à son échéance) ; inchangé si le brouillon correspond, remplacé s'il est périmé, jamais si l'écriture est validée ; ne dépose ni ne paie | `entries:create` | Oui (brouillon périmé) | Oui |
@@ -332,6 +333,7 @@ L'assistant agit comme vous, dans la limite de votre rôle dans chaque société
 | `import_qonto_invoices` | Importer les clients et les factures de Qonto (idempotent) | `entries:create` et `banking:read` | Oui |
 | `import_stripe_invoices` | Importer les clients, les factures et les avoirs de Stripe, préparer l'écriture de leurs paiements et remboursements Stripe (idempotent) | `entries:create` et `banking:read` | Oui |
 | `import_e_invoice` | Importer une facture électronique reçue (PDF Factur-X, XML CII ou UBL, en base64) en facture d'achat brouillon : montants du document vérifiés (règles EN 16931), fournisseur retrouvé ou créé, fichier conservé tel quel ; le même fichier importé deux fois ne crée rien | `entries:create` | Oui |
+| `write_off_invoice` | Passer en perte le reste impayé d'une facture de vente comptabilisée (écriture validée) : perte au 6541 ou 6544, TVA collectée récupérée (CGI art. 272, 1 ; CIBS art. L214-14 à compter de 2027) sous ses conditions, écriture en brouillon au journal OD ; action `cancel` pour supprimer ce brouillon | `entries:create` | Oui |
 | `delete_tiers` | Supprimer un client ou un fournisseur sans facture | `entries:delete` | Oui |
 | `delete_budget_items` | Supprimer un budget ou une ligne | `budgets:manage` | Oui |
 | `delete_year_end_items` | Supprimer une provision, une évaluation ou une subvention, avec leurs brouillons | `entries:delete` | Oui |
@@ -341,7 +343,7 @@ L'assistant agit comme vous, dans la limite de votre rôle dans chaque société
 | `auto_letter_account` | Lettrage automatique d'un compte de tiers (toutes les propositions) | `entries:update` | Oui |
 | `manage_fixed_asset` | Modifier une immobilisation, la supprimer avec ses brouillons de dotation, ou enregistrer un changement d'utilisation (régularisation de TVA en **brouillon**, CGI ann. II art. 207, III) | `ledger:manage`, et `entries:create` pour le changement d'utilisation | Oui (suppression) |
 | `manage_depreciation_record` | Comptabiliser un amortissement en écriture **validée**, ou supprimer l'enregistrement | `entries:create` et `entries:validate` (comptabiliser), `entries:delete` (supprimer) | Oui |
-| `record_fixed_asset_disposal` | Enregistrer la sortie d'une immobilisation (cession, mise au rebut, destruction) : plus ou moins-value, court ou long terme, écriture de sortie et régularisation de TVA en **brouillon** ; ou annuler la sortie | `ledger:manage` et `entries:create` (enregistrer), `entries:delete` (annuler) | Oui |
+| `record_fixed_asset_disposal` | Enregistrer la sortie d'une immobilisation (cession, mise au rebut, destruction, vol) : plus ou moins-value, court ou long terme, écriture de sortie et régularisation de TVA en **brouillon** ; ou annuler la sortie | `ledger:manage` et `entries:create` (enregistrer), `entries:delete` (annuler) | Oui |
 | `create_company` | Créer une société comme l'assistant de création (identité, siège, premier exercice, régimes, capital et associés ; Kledg crée les membres, les journaux, l'exercice et le plan comptable), avec le crochet de l'instance ; seulement par une connexion autorisée sur toutes vos sociétés | politique de création des sociétés de l'instance (administrateurs de l'instance par défaut) | Oui |
 | `archive_company` | Archiver une société : lecture seule, masquée des listes, livres conservés ; administrateurs de l'instance seulement, comme la page | administrateur de l'instance | Oui |
 | `restore_company` | Restaurer une société archivée ; administrateurs de l'instance seulement | administrateur de l'instance | Oui |
@@ -433,7 +435,7 @@ Ce que l'assistant peut faire de chaque fonctionnalité récente (L : lecture, 
 | Abonnements détectés ([abonnements](abonnements.md)) | `list_detected_subscriptions` | `classify_subscription`, `add_subscription_to_budget` | `create_rule` (règle depuis un abonnement) | |
 | Frais de gestion ([frais de gestion](frais-de-gestion.md)) | `list_management_fee_conventions` (conventions, périodes facturées, filiales), `preview_management_fees` | | `manage_management_fee_convention` | Génération des factures (décision documentée ci-dessus) |
 | Notes de frais ([notes de frais](notes-de-frais.md)) | `list_expense_reports`, `get_expense_report`, `list_expense_claimants`, `list_expense_category_rules` | `create_draft_expense_report`, `update_draft_expense_report` | `manage_expense_report` (soumettre, renvoyer, valider, rouvrir, comptabiliser, rembourser, supprimer), `manage_expense_settings` (bénéficiaires et mots-clés) | |
-| Factures et tiers ([factures et tiers](factures-et-tiers.md)) | `list_tiers`, `get_tiers_flows`, `list_invoices`, `get_invoice` | `manage_tiers`, `update_draft_invoice` | `create_draft_invoice`, `manage_invoice`, `delete_tiers`, `import_qonto_invoices`, `import_stripe_invoices`, `import_e_invoice` | |
+| Factures et tiers ([factures et tiers](factures-et-tiers.md)) | `list_tiers`, `get_tiers_flows`, `list_invoices`, `get_invoice` | `manage_tiers`, `update_draft_invoice` | `create_draft_invoice`, `manage_invoice`, `delete_tiers`, `import_qonto_invoices`, `import_stripe_invoices`, `import_e_invoice`, `write_off_invoice` | |
 | Lettrage ([lettrage et tiers](lettrage-et-tiers.md)) | | | `list_unlettered_lines`, `letter_entry_lines`, `unletter_entry_lines`, `auto_letter_account` | |
 | Balance âgée et balance auxiliaire | `get_aged_balance`, `get_auxiliary_balance`, `export_report` (Excel) | | | |
 | Mode simple, dépenses et recettes à vérifier ([catégories simples](categories-simples.md)) | `list_expenses_to_review` | `accept_expense_suggestion`, `accept_all_expense_suggestions` (brouillons) | `validate_entries`, `upload_receipt`, `update_company_settings` (réglage de validation) | |
@@ -453,7 +455,7 @@ Ce que l'assistant peut faire de chaque fonctionnalité récente (L : lecture, 
 | Composition du capital | `get_capital_composition`, `get_company_settings` | | `manage_company_records` (associés, personnes) | |
 | Approbation des comptes ([approbation](approbation-des-comptes.md)) | `get_year_end_formalities` (statut et données manquantes) | `update_year_end_formalities` | | Générer, signer et déposer les documents |
 | Annexe et formulaires 2054, 2055, 2033-C ([annexe](annexe-et-2054.md)) | `get_annexe`, `get_fixed_asset_movements`, `export_report` (annexe en PDF ou Markdown, formulaires en PDF ou CSV) | `manage_accounting_methods`, `manage_accounting_changes` (écritures en brouillon), `update_annexe_notes` | `validate_entries` | |
-| Liasse fiscale ([liasse fiscale](liasse-fiscale.md)) | `get_liasse_fiscale`, `export_report` (liasse en PDF ou CSV) | | | Déposer la liasse (espace professionnel ou partenaire EDI) |
+| Liasse fiscale ([liasse fiscale](liasse-fiscale.md)) | `get_liasse_fiscale`, `export_report` (liasse en PDF ou CSV) | `update_liasse_answers` | | Déposer la liasse (espace professionnel ou partenaire EDI) |
 | Banque et rapprochement | `list_bank_transactions`, `get_bank_sync_status`, `get_transaction_details`, `simulate_rule`, `list_rule_templates`, `get_qonto_statements`, `list_qonto_receipts`, `get_file` | `create_draft_entry` | `list_bank_accounts`, `sync_bank`, `sync_bank_data`, `import_statement`, `reconcile_transaction`, `bulk_reconcile`, `run_rules`, `manage_bank_accounts`, `delete_bank_transactions`, `duplicate_rule`, `add_rule_from_template`, `copy_rules_from_company`... | Connecter une banque |
 | Écritures, plan comptable, journaux, exercices | `list_entries`, `get_entry`, `get_ledger_report`, `search_accounts`, `list_journals`, `list_fiscal_years` | `create_draft_entry`, `duplicate_entry`, `prepare_opening_balances` | `update_draft_entry`, `validate_entries`, `reverse_entry`, `delete_draft_entry`, `create_account`, `manage_accounts`, `create_journal`, `manage_journals`, `manage_fiscal_years`, `import_accounting_file` | Exports Excel du journal |
 | Immobilisations | `list_fixed_assets` | `save_depreciation_record` | `create_fixed_asset`, `manage_fixed_asset`, `manage_depreciation_record`, `record_fixed_asset_disposal`, `generate_depreciation` | |
@@ -834,6 +836,9 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `PATCH /api/invoices/[id]` | entries:update | `update_draft_invoice` (B) |
 | `DELETE /api/invoices/[id]` | entries:delete | `manage_invoice` (CT) |
 | `POST /api/invoices/[id]/settle` | entries:update | `manage_invoice` (CT) |
+| `GET /api/invoices/[id]/write-off` | entries:read | `write_off_invoice` (CT) |
+| `POST /api/invoices/[id]/write-off` | entries:create | `write_off_invoice` (CT) |
+| `DELETE /api/invoices/[id]/write-off` | entries:delete | `write_off_invoice` (CT) |
 | `POST /api/invoices/[id]/qonto` | entries:create | `manage_invoice` (CT) |
 | `POST /api/invoices/import-qonto` | entries:create | `import_qonto_invoices` (CT) |
 | `POST /api/invoices/import-stripe` | entries:create | `import_stripe_invoices` (CT) |
@@ -890,6 +895,8 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/reports/depreciation` | reports:read | `list_fixed_assets` (L) |
 | `GET /api/reports/fixed-asset-movements/export` | reports:export | `export_report` (L) |
 | `GET /api/reports/fixed-asset-movements` | reports:read | `get_fixed_asset_movements` (L) |
+| `GET /api/reports/liasse/answers` | reports:read | `get_liasse_fiscale` (L) |
+| `PUT /api/reports/liasse/answers` | closing:execute | `update_liasse_answers` (B) |
 | `GET /api/reports/liasse/export` | reports:export | `export_report` (L) |
 | `GET /api/reports/liasse` | reports:read | `get_liasse_fiscale` (L) |
 | `GET /api/reports/financial-indicators/export` | reports:export | `export_report` (L) |

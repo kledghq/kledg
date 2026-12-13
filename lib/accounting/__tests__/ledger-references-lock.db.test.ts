@@ -96,8 +96,13 @@ describe.skipIf(!available)('journals and accounts used by validated entries', (
     const direct = await prisma.journal.update({ where: { id: ids.journal }, data: { code: 'VE' } }).catch((e: unknown) => e)
     expect(handleError(direct)).toMatchObject({ statusCode: 409, message: expect.stringContaining('PCG art. 1031-3') })
     expect((await prisma.journal.findUniqueOrThrow({ where: { id: ids.journal } })).code).toBe('VT')
-    // The label of an open year's journal may still be corrected
-    await expect(journals.updateJournal(ids.company, ids.journal, { label: 'Journal des ventes' })).resolves.toMatchObject({ label: 'Journal des ventes' })
+    // Its label is part of the validated entries too (FEC JournalLib): final (PCG art. 1031-3, GAPS 120)
+    await expect(journals.updateJournal(ids.company, ids.journal, { label: 'Journal des ventes' })).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining('libellé ne peut plus changer'),
+    })
+    const directLabel = await prisma.journal.update({ where: { id: ids.journal }, data: { label: 'Journal des ventes' } }).catch((e: unknown) => e)
+    expect(handleError(directLabel)).toMatchObject({ statusCode: 409 })
   })
 
   it('refuses a new number for an account carrying validated lines (service and database)', async () => {
@@ -109,9 +114,13 @@ describe.skipIf(!available)('journals and accounts used by validated entries', (
     const direct = await prisma.account.update({ where: { id: ids.sales }, data: { code: '706200' } }).catch((e: unknown) => e)
     expect(handleError(direct)).toMatchObject({ statusCode: 409 })
     expect((await prisma.account.findUniqueOrThrow({ where: { id: ids.sales } })).code).toBe('706100')
-    await expect(accounts.updateAccount(ids.company, ids.sales, { label: 'Prestations de services' })).resolves.toMatchObject({
-      account: { label: 'Prestations de services' },
+    // Its label too (FEC CompteLib, PCG art. 1031-3, GAPS 120)
+    await expect(accounts.updateAccount(ids.company, ids.sales, { label: 'Prestations de services' })).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining('libellé ne peut plus changer'),
     })
+    const directLabel = await prisma.account.update({ where: { id: ids.sales }, data: { label: 'Prestations de services' } }).catch((e: unknown) => e)
+    expect(handleError(directLabel)).toMatchObject({ statusCode: 409 })
   })
 
   // PCG art. 1111-1 (https://www.anc.gouv.fr, PCG au 1er janvier 2026, page 131): the cadre comptable has

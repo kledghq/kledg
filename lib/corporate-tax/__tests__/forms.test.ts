@@ -12,19 +12,19 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { form2033BTaxResult, form2033DDeficits, form2058ATaxResult, form2058BDeficits, vehiclePollutantTariff } from '@kledg/law'
+import { vehiclePollutantTariff } from '@kledg/law'
 import { manualAdjustments, parentSubsidiaryAdjustments, type ManualLine } from '../adjustments'
 import { corporateTaxChecks, type CheckInput } from '../checks'
 import { computeCorporateTax, type Adjustment, type ComputeInput, type CorporateTaxComputation } from '../compute'
 import { balance2572 } from '../form-2572'
-import { durationOf } from '../rules'
+import { durationOf, liasseMillesimeOf } from '../rules'
 import { vehicleTaxes } from '../vehicle-taxes'
 
 const EUR = 100
 const YEAR = durationOf('2026-01-01', '2026-12-31')
 
 function input(over: Partial<ComputeInput> = {}): ComputeInput {
-  return { regime: 'normal', duration: YEAR, accountingResultCents: 0, adjustments: [], credits: [], deficitsOpeningCents: 0, turnoverCents: 500_000 * EUR, capitalPaidUp: true, naturalPersons75: true, ...over }
+  return { regime: 'normal', closingDate: '2026-12-31', duration: YEAR, accountingResultCents: 0, adjustments: [], credits: [], deficitsOpeningCents: 0, turnoverCents: 500_000 * EUR, capitalPaidUp: true, naturalPersons75: true, ...over }
 }
 const reint = (id: string, normal: string, cents: number): Adjustment => ({ id, kind: 'reintegration', origin: 'books', label: id, hint: '', amountCents: cents, form: { simplified: '330', normal }, source: null })
 const deduc = (id: string, normal: string, cents: number): Adjustment => ({ id, kind: 'deduction', origin: 'books', label: id, hint: '', amountCents: cents, form: { simplified: '350', normal }, source: null })
@@ -37,59 +37,43 @@ describe('tableau 2058-A-SD: subtotals, totals and deficits like the notice', ()
     // Three amounts ending in ,50 €: each line rounds up, the result is the sum of the rounded lines.
     const adjustments = [reint('is', 'I7', 10_000_50), reint('fines', 'WJ', 500_50), reint('vehicles', 'WG', 1_200_50), deduc('other', 'XG', 300_50)]
     const c = computeCorporateTax(input({ accountingResultCents: 100_000_50, adjustments }))
-    const law = form2058ATaxResult({ millesime: 2026, accountingResultCents: 100_000_50, boxes: { I7: 10_000_50, WJ: 500_50, WG: 1_200_50, XG: 300_50 } })
-    if (!law.available) throw new Error('2058-A of 2026 not held')
-    expect(box(c, 'WR')).toBe(law.lines.WR)
-    expect(box(c, 'XH')).toBe(law.lines.XH)
-    expect(box(c, 'XI')).toBe(law.lines.XI)
-    expect(c.resultBeforeDeficitsCents).toBe(law.lines.XI * EUR)
+    expect(box(c, 'WR')).toBe(111_704)
+    expect(box(c, 'XH')).toBe(301)
     // 100 001 + 10 001 + 501 + 1 201 - 301: one euro more than the cents added first (111 402,00 €).
-    expect(law.lines.XI).toBe(111_403)
-    expect(box(c, 'XN')).toBe(law.lines.XN)
+    expect(box(c, 'XI')).toBe(111_403)
+    expect(c.resultBeforeDeficitsCents).toBe(111_403 * EUR)
+    expect(box(c, 'XN')).toBe(111_403)
   })
 
   it('fills the subtotals XE, XW and K7 and the totals WR and XH', () => {
     const adjustments = [reint('vehicles', 'WG', 2_000 * EUR), reint('is', 'I7', 30_000 * EUR), reint('fines', 'WJ', 800 * EUR), reint('provision', 'WI', 5_000 * EUR), reint('manual', 'WQ', 1_500 * EUR), reint('long-term', 'WL', 900 * EUR), deduc('reversal', 'WU', 700 * EUR), deduc('other', 'XG', 400 * EUR)]
     const c = computeCorporateTax(input({ accountingResultCents: 200_000 * EUR, adjustments }))
-    const law = form2058ATaxResult({ millesime: 2026, accountingResultCents: 200_000 * EUR, boxes: { WG: 2_000 * EUR, I7: 30_000 * EUR, WJ: 800 * EUR, WI: 5_000 * EUR, WQ: 1_500 * EUR, WL: 900 * EUR, WU: 700 * EUR, XG: 400 * EUR } })
-    if (!law.available) throw new Error('2058-A of 2026 not held')
-    expect(line(c, 'subtotal-xe')).toMatchObject({ formLine: 'XE', euros: law.lines.XE })
-    expect(line(c, 'subtotal-xw')).toMatchObject({ formLine: 'XW', euros: law.lines.XW })
-    expect(line(c, 'subtotal-k7')).toMatchObject({ formLine: 'K7', euros: law.lines.K7 })
-    expect(line(c, 'total-1')).toMatchObject({ formLine: 'WR', euros: law.lines.WR })
-    expect(line(c, 'total-2')).toMatchObject({ formLine: 'XH', euros: law.lines.XH })
-    expect([law.lines.XE, law.lines.XW, law.lines.K7]).toEqual([2_000, 5_800, 900])
+    expect(line(c, 'subtotal-xe')).toMatchObject({ formLine: 'XE', euros: 2_000 })
+    expect(line(c, 'subtotal-xw')).toMatchObject({ formLine: 'XW', euros: 5_800 })
+    expect(line(c, 'subtotal-k7')).toMatchObject({ formLine: 'K7', euros: 900 })
+    expect(line(c, 'total-1')).toMatchObject({ formLine: 'WR', euros: 240_200 })
+    expect(line(c, 'total-2')).toMatchObject({ formLine: 'XH', euros: 1_100 })
     // The régime simplifié has no such boxes.
     const simplified = computeCorporateTax(input({ regime: 'simplified', accountingResultCents: 200_000 * EUR, adjustments }))
     expect(simplified.lines.some((l) => l.id.startsWith('subtotal-') || l.id.startsWith('total-'))).toBe(false)
-    const law2033 = form2033BTaxResult({ millesime: 2026, accountingResultCents: 200_000 * EUR, boxes: { '324': 30_000 * EUR, '330': (2_000 + 800 + 5_000 + 1_500 + 900) * EUR, '350': 1_100 * EUR } })
-    if (!law2033.available) throw new Error('2033-B of 2026 not held')
-    expect(simplified.resultBeforeDeficitsCents).toBe(law2033.lines['352'] * EUR)
+    // 2033-B line 352: 200 000 + 30 000 + 10 200 - 1 100.
+    expect(simplified.resultBeforeDeficitsCents).toBe(239_100 * EUR)
   })
 
   it('rounds the ceiling of the deficits to the euro (XL) and leaves a whole taxable profit (XN)', () => {
     // Profit 1 500 001 €: 1 000 000 + 50 % of 500 001 = 1 250 000,50 €, typed 1 250 001 €.
     const c = computeCorporateTax(input({ accountingResultCents: 1_500_001 * EUR, deficitsOpeningCents: 3_000_000 * EUR }))
-    const law = form2058ATaxResult({ millesime: 2026, accountingResultCents: 1_500_001 * EUR, earlierDeficitsCents: 3_000_000 * EUR })
-    if (!law.available) throw new Error('2058-A of 2026 not held')
-    expect(box(c, 'XL')).toBe(law.lines.XL)
-    expect(law.lines.XL).toBe(1_250_001)
-    expect(box(c, 'XN')).toBe(law.lines.XN)
+    expect(box(c, 'XL')).toBe(1_250_001)
+    expect(box(c, 'XN')).toBe(250_000)
     expect(c.taxableProfitCents % EUR).toBe(0)
     // 2058-B: K6 = K4 + K4 bis - K5.
-    const deficits = form2058BDeficits({ millesime: 2026, boxes: { K4: 3_000_000 * EUR, XL: c.deficits.imputedCents } })
-    if (!deficits.available) throw new Error('2058-B of 2026 not held')
-    expect(c.deficits.closingCents).toBe(deficits.lines.K6 * EUR)
+    expect(c.deficits.closingCents).toBe(1_749_999 * EUR)
   })
 
   it('carries the loss of the year with the deficits transferred (2058-B K4 bis, 2033-D 982 bis)', () => {
     const c = computeCorporateTax(input({ accountingResultCents: -40_000 * EUR, deficitsOpeningCents: 100_000 * EUR, transferredDeficitsCents: 25_000 * EUR }))
-    const normal = form2058BDeficits({ millesime: 2026, boxes: { K4: 100_000 * EUR, 'K4 bis': 25_000 * EUR, XL: 0, XO: 40_000 * EUR } })
-    const simplified = form2033DDeficits({ millesime: 2026, boxes: { '982': 100_000 * EUR, '982 bis': 25_000 * EUR, '983': 0, '860': 40_000 * EUR } })
-    if (!normal.available || !simplified.available) throw new Error('deficit tables of 2026 not held')
+    // 2058-B YK and 2033-D 870: 100 000 + 25 000 + 40 000.
     expect(c.deficits.closingCents).toBe(165_000 * EUR)
-    expect(normal.lines.YK * EUR).toBe(c.deficits.closingCents)
-    expect(simplified.lines['870'] * EUR).toBe(c.deficits.closingCents)
   })
 })
 
@@ -97,7 +81,7 @@ describe('parent-subsidiary regime on the form of each regime (CGI art. 216, I)'
   const dividends = [{ subsidiaryId: 's1', name: 'Filiale Azur', stakeBp: 10_000, dividendsCents: 2_500_000_000 }]
 
   it('régime normal: one line XA net of the quote-part, the quote-part in box 2A', () => {
-    const { adjustments } = parentSubsidiaryAdjustments(dividends, 'normal')
+    const { adjustments } = parentSubsidiaryAdjustments('2026-12-31', dividends, 'normal')
     expect(adjustments).toHaveLength(1)
     // 25 000 000 € of dividends (above 2^31 cents): quote-part 5 % = 1 250 000 €, net 23 750 000 €.
     expect(adjustments[0]).toMatchObject({ kind: 'deduction', amountCents: 2_375_000_000, form: { normal: 'XA' } })
@@ -107,14 +91,14 @@ describe('parent-subsidiary regime on the form of each regime (CGI art. 216, I)'
   })
 
   it('régime simplifié: the dividends on line 350, the quote-part on line 330, same result', () => {
-    const { adjustments } = parentSubsidiaryAdjustments(dividends, 'simplified')
+    const { adjustments } = parentSubsidiaryAdjustments('2026-12-31', dividends, 'simplified')
     expect(adjustments.map((a) => [a.kind, a.amountCents, a.form.simplified])).toEqual([
       ['deduction', 2_500_000_000, '350'],
       ['reintegration', 125_000_000, '330'],
     ])
     expect(computeCorporateTax(input({ regime: 'simplified', accountingResultCents: 2_500_000_000, adjustments })).resultBeforeDeficitsCents).toBe(125_000_000)
     // The default stays the simplified layout.
-    expect(parentSubsidiaryAdjustments(dividends).adjustments).toHaveLength(2)
+    expect(parentSubsidiaryAdjustments('2026-12-31', dividends).adjustments).toHaveLength(2)
   })
 })
 
@@ -137,6 +121,17 @@ describe('relevé de solde 2572-SD', () => {
     // shows no excess: a refundable credit above the tax is asked back on form 2573-SD.
     expect(euros).toMatchObject({ 'I-A05': 3_000, 'II-B22': 12_000, 'II-B23': 0, 'II-C24': 5_000, 'II-C25': 0, '01': 0, '11': 0 })
     expect(form.published).toBe(true)
+  })
+
+  it('fills the form of 2025, whose sub-totals of II-C are II-C25 and II-C26, and the nearest held for an older year', () => {
+    const input = { normalRateBaseCents: 100_000 * EUR, reducedRateBaseCents: 42_500 * EUR, carriedCreditsCents: [12_000 * EUR], refundableCreditsCents: [5_000 * EUR], acomptesPaidCents: 10_000 * EUR, socialContributionBaseCents: 0 }
+    const form = balance2572({ filingYear: 2025, ...input })
+    if (!form) throw new Error('2572 not held')
+    expect(form).toMatchObject({ millesime: 2025, published: true })
+    const euros = Object.fromEntries(form.lines.map((l) => [l.code, l.euros]))
+    expect(euros).toMatchObject({ 'I-A05': 31_375, 'II-B23': 19_375, 'II-C25': 5_000, 'II-C26': 14_375, '01': 4_375, '11': 4_375 })
+    expect(euros['II-C24']).toBeUndefined()
+    expect(balance2572({ filingYear: 2024, ...input })).toMatchObject({ millesime: 2025, published: false })
   })
 
   it('holds amounts above 2^31 cents and the contribution sociale', () => {
@@ -185,7 +180,7 @@ describe('annual taxes on vehicles (CIBS art. L. 421-107, L. 421-108)', () => {
 })
 
 describe('checks on what the worksheet now computes', () => {
-  const base: CheckInput = { drafts: { count: 0, numbers: [] }, unreconciled: { count: 0, totalCents: 0 }, yearInProgress: false, unanswered: [], deficitsKnown: true, otherDividendsCents: 0, unreachableSubsidiaries: 0, receptionsCents: 0, foreignTaxCents: 0, taxGroupCents: 0, acomptes: { recordedCents: 0, bookedCents: 0 } }
+  const base: CheckInput = { closingDate: '2026-12-31', drafts: { count: 0, numbers: [] }, unreconciled: { count: 0, totalCents: 0 }, yearInProgress: false, unanswered: [], deficitsKnown: true, otherDividendsCents: 0, unreachableSubsidiaries: 0, receptionsCents: 0, foreignTaxCents: 0, taxGroupCents: 0, acomptes: { recordedCents: 0, bookedCents: 0 } }
   const ids = (over: Partial<CheckInput>) => corporateTaxChecks({ ...base, ...over }).map((c) => c.id)
 
   it('tells when the acomptes paid already cover the IS of the exercice (CGI art. 1668, 4 bis)', () => {
@@ -217,5 +212,37 @@ describe('checks on what the worksheet now computes', () => {
     expect(ids({ vehicles: { assetsCents: 30_000 * EUR, taxBookedCents: 0, registered: 1 } })).not.toContain('vehicle-taxes')
     // The limit of the partners' interest is computed once its inputs are typed
     expect(ids({ partnerInterestCents: 1_200 * EUR, partnerInterestComputed: true })).not.toContain('partner-interest')
+  })
+
+  it('reads the legal figures of its messages from @kledg/law on the closing day (GAPS 140)', () => {
+    const plain = (text: string | undefined) => (text ?? '').replace(/[\u00a0\u202f]/g, ' ')
+    const line: ManualLine = { id: 'm', kind: 'patronage', label: 'Dons', amountCents: 30_000 * EUR }
+    const { patronage } = manualAdjustments([line], { closing: '2026-12-31', turnoverCents: 1_000_000 * EUR })
+    const checks = corporateTaxChecks({
+      ...base,
+      unanswered: ['Le capital est-il entièrement libéré ?'],
+      carryBack: { requestedCents: 5_000_000 * EUR, previousKnown: true, ceilingCents: 0, carriedBackCents: 1_000_000 * EUR, receivableCents: 0, bookedCents: 0, deficitCents: 2_000_000 * EUR },
+      patronage,
+      vehicles: { assetsCents: 1, taxBookedCents: 0, registered: 1, leased: ['AB-123-CD'] },
+    })
+    const byId = Object.fromEntries(checks.map((c) => [c.id, c]))
+    // CGI art. 219, I: 25 % and 15 %
+    expect(plain(byId['reduced-rate'].detail)).toContain('taux normal de 25 % et indique ce que donnerait le taux réduit de 15 %')
+    // CGI art. 220 quinquies, I: 1 000 000 €
+    expect(plain(byId['carry-back'].items?.[0])).toContain('le bénéfice de l’exercice précédent et 1 000 000 €.')
+    // CGI art. 238 bis: 60 %, 40 % above 2 000 000 €, 20 000 € or 5 ‰, declaration above 10 000 €
+    expect(plain(byId.patronage.detail)).toContain('60 % des dons, 40 % au-delà de 2 000 000 €, retenus dans la limite de 20 000 € ou de 5 ‰ du chiffre d’affaires')
+    expect(plain(byId.patronage.items?.at(-1))).toMatch(/^Dons de plus de 10 000 € :/)
+    // CGI art. 39, 4: 9 900 € to 30 000 €
+    expect(plain(byId['vehicle-depreciation'].detail)).toContain('sous un plafond de 9 900 € à 30 000 €')
+  })
+})
+
+describe('millésime of the liasse', () => {
+  it('is N for the exercices closed from 31 December N-1 to 30 December N', () => {
+    expect(liasseMillesimeOf('2025-06-30')).toBe(2025)
+    expect(liasseMillesimeOf('2025-12-30')).toBe(2025)
+    expect(liasseMillesimeOf('2025-12-31')).toBe(2026)
+    expect(liasseMillesimeOf('2026-12-31')).toBe(2027)
   })
 })

@@ -12,8 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Field } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import {
-  MAX_END_OF_MONTH_DAYS,
-  MAX_PAYMENT_DAYS,
+  generalCapDays,
+  legalDefaultTerms,
   PAYMENT_SECTOR_CHOICES,
   PAYMENT_SECTOR_NAMES,
   paymentSectorOf,
@@ -102,8 +102,8 @@ export function PaymentTermsDialog({ companyId, open, onOpenChange, terms, onSav
           <DialogHeader>
             <DialogTitle>Délai de paiement</DialogTitle>
             <DialogDescription>
-              L&apos;échéance d&apos;une facture est sa date plus ce délai. Sans accord, la loi prévoit 30 jours&nbsp;; en règle générale, un
-              délai convenu ne peut dépasser {MAX_PAYMENT_DAYS} jours, ou {MAX_END_OF_MONTH_DAYS} jours fin de mois (Code de commerce, art. L441-10).
+              L&apos;échéance d&apos;une facture est sa date plus ce délai. Sans accord, la loi prévoit {legalDefaultTerms().days} jours&nbsp;; en règle générale, un
+              délai convenu ne peut dépasser {generalCapDays().days} jours, ou {generalCapDays().endOfMonthDays} jours fin de mois (Code de commerce, art. L441-10).
             </DialogDescription>
           </DialogHeader>
           <Field label="Nombre de jours" htmlFor="payment-terms-days" error={error} hint={warning} required>

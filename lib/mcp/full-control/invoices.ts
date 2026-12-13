@@ -24,9 +24,26 @@ import { analyzeEInvoice, importEInvoice, type EInvoiceAnalysis } from '@/lib/in
 import { assertFileSize } from '@/lib/api/files'
 import { enforceRateLimit } from '@/lib/rate-limit'
 import { fromCents, toCents } from '@/lib/utils/money'
+import { mainlandVatRatesText, otherTerritoryVatRatesText } from '@/lib/mcp/law-copy'
 import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
-import { companyLock } from './fingerprint'
+import { companyLock, invoiceTarget } from './fingerprint'
+import { cancelInvoiceWriteOff, previewInvoiceWriteOff, writeOffInvoice, type WriteOffPreview } from '@/lib/invoices/write-off-invoice.service'
+import { WRITE_OFF_EVENTS } from '@/lib/invoices/write-off'
+import { badDebtAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor } from '@kledg/law'
+
+/** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-40, 1214-41, 1214-44, 1221-65). */
+const DEPOSIT_SALE = salesInvoiceAccounts().advancesReceived.number
+const DEPOSIT_PURCHASE = purchaseInvoiceAccounts('goodsOrServices').advancesPaid.number
+const COLLECTED_VAT = (() => {
+  const accounts = vatAccountsFor('collected')
+  return (accounts.subdivision ?? accounts.account).number
+})()
+const badDebt = (currentYear: boolean) => badDebtAccount({ habitual: true, currentYear })
+const BAD_DEBT_CURRENT = badDebt(true).account?.number ?? ''
+const BAD_DEBT_EARLIER = badDebt(false).account?.number ?? ''
+const BAD_DEBT_ARTICLE = badDebt(true).sources[0]?.label ?? ''
+const BAD_DEBT_EXCEPTIONAL = badDebtAccount({ habitual: false, currentYear: true, exceptional: true }).account?.number ?? ''
 
 const input = {
   direction: z.enum(['SALE', 'PURCHASE']).describe('SALE: invoice issued to a customer (journal VE); PURCHASE: invoice received from a supplier (journal AC).'),
@@ -47,7 +64,14 @@ const input = {
     .describe('Created in Qonto only. finalized (default): Qonto numbers the invoice at once; draft: a draft in Qonto, without number and not postable until a person finalizes it in Qonto (the Qonto import then brings its number).'),
   issueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu\u00a0: AAAA-MM-JJ'),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu\u00a0: AAAA-MM-JJ').optional().describe('Defaults to the payment terms of the tiers or the company.'),
+  deliveryDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu\u00a0: AAAA-MM-JJ')
+    .optional()
+    .describe('Day the goods were delivered or the service performed, when it differs from the invoice date: a mention of a sales invoice (CGI ann. II art. 242 nonies A, I, 10°); on a reverse charged purchase it dates the VAT the company owes.'),
+  // LAW-MISSING: invoice type codes 380 / 381 / 386 of the UNTDID 1001 code list (EN 16931, CGI art. 289 bis): no norm module in @kledg/law 0.7.0
   creditNote: z.boolean().default(false).describe('true for a credit note (avoir, type 381).'),
+  deposit: z.boolean().default(false).describe(`true for a deposit invoice (facture d’acompte, type 386): booked on ${DEPOSIT_SALE} (sale) or ${DEPOSIT_PURCHASE} (purchase), its VAT due when the deposit is paid. Not with creditNote.`),
   label: z.string().max(500).optional(),
   lines: z
     .array(
@@ -55,7 +79,7 @@ const input = {
         label: z.string().min(1).max(500),
         quantity: z.number().positive().max(1e9),
         unitPrice: z.number().min(0).max(1e11).describe('Unit price excluding tax, in euros, two decimals at most.'),
-        vatRate: z.number().min(0).max(100).describe('VAT rate in percent: 20, 10, 5.5, 2.1 or 0 (also 13, 8.5, 1.75, 1.05, 0.9 for Corsica and overseas).'),
+        vatRate: z.number().min(0).max(100).describe(`VAT rate in percent: ${mainlandVatRatesText(true)} (also ${otherTerritoryVatRatesText()} for Corsica and overseas).`),
         accountCode: z.string().max(20).optional().describe('Expense (class 6), fixed asset (class 2) or revenue (class 7) account, from search_accounts.'),
         nature: z.enum(['GOODS', 'SERVICES']).default('SERVICES'),
         fixedAsset: z.boolean().default(false),
@@ -77,6 +101,13 @@ async function resolveTiers(companyId: string, ref: string) {
   return tiers
 }
 
+// LAW-MISSING: invoice type codes of the UNTDID 1001 code list (EN 16931, e-invoicing of CGI art. 289 bis): no norm module in @kledg/law 0.7.0
+/** UNTDID 1001 type of the invoice of `args`: 381 credit note, 386 deposit invoice, else 380. */
+function typeCodeOf(args: Pick<Args, 'creditNote' | 'deposit'>): '380' | '381' | '386' {
+  if (args.creditNote && args.deposit) throw new ValidationError('Une facture est un avoir ou une facture d’acompte, pas les deux.')
+  return args.creditNote ? '381' : args.deposit ? '386' : '380'
+}
+
 function linesOf(args: Args) {
   return args.lines.map((line, i) => {
     const unitPriceCents = toCents(line.unitPrice)
@@ -92,7 +123,7 @@ function linesOf(args: Args) {
 /** How the invoice of `args` will be numbered, for the dry run, and what the numbering refuses. */
 async function numberingPreview(args: Args): Promise<{ text: string; problem: string | null }> {
   if (args.direction === 'PURCHASE') return { text: 'Numéro du fournisseur, saisi tel quel.', problem: args.number ? null : 'Le numéro est requis' }
-  const typeCode = args.creditNote ? '381' : '380'
+  const typeCode = typeCodeOf(args)
   const choice = args.numbering ?? (args.qontoStatus ? 'qonto' : typeCode === '380' && !args.number && (await qontoFirstActive(args.companyId)) ? 'qonto' : 'kledg')
   if (choice === 'qonto') {
     return args.qontoStatus === 'draft'
@@ -109,6 +140,7 @@ async function numberingPreview(args: Args): Promise<{ text: string; problem: st
   }
 }
 
+// LAW-MISSING: VAT computed per rate on the sum of the line totals, CGI ann. II art. 242 nonies A (no invoice VAT function in @kledg/law 0.7.0)
 const createDraftInvoiceTool = fullControlTool({
   name: 'create_draft_invoice',
   title: 'Enregistrer une facture',
@@ -154,7 +186,8 @@ const createDraftInvoiceTool = fullControlTool({
         qontoStatus: args.qontoStatus,
         issueDate: args.issueDate,
         dueDate: args.dueDate ?? null,
-        typeCode: args.creditNote ? '381' : '380',
+        deliveryDate: args.deliveryDate ?? null,
+        typeCode: typeCodeOf(args),
         label: args.label ?? null,
         lines: linesOf(args).map((line) => ({ label: line.label, quantity: line.quantity, unitPriceCents: line.unitPriceCents, vatRateBp: line.vatRateBp, accountCode: line.accountCode, nature: line.nature, fixedAsset: line.fixedAsset })),
       },
@@ -196,6 +229,8 @@ function inEuros(analysis: EInvoiceAnalysis) {
     creditNote: analysis.creditNote,
     issueDate: analysis.issueDate,
     dueDate: analysis.dueDate,
+    deliveryDate: analysis.deliveryDate,
+    deposit: analysis.deposit,
     supplier: analysis.supplier,
     lines: analysis.lines.map((line) => ({ label: line.label, quantity: line.quantity, unitPrice: fromCents(line.unitPriceCents), vatRatePercent: line.vatRateBp / 100, totalExclTax: fromCents(line.totalExclTaxCents) })),
     vatBreakdown: analysis.vatBreakdown.map((row) => ({ ratePercent: row.vatRateBp / 100, base: fromCents(row.baseCents), vat: fromCents(row.vatCents) })),
@@ -242,7 +277,65 @@ const importEInvoiceTool = fullControlTool({
   audit: ({ fileName }, result) => ({ invoiceId: result.invoiceId, created: result.created, fileName }),
 })
 
+/** A write-off plan in euros, as the other invoice tools give amounts. */
+function writeOffInEuros(plan: WriteOffPreview) {
+  return {
+    receivable: fromCents(plan.receivableCents),
+    loss: fromCents(plan.lossCents),
+    lossAccount: plan.lossAccountCode,
+    collectedVatTakenBack: fromCents(plan.collectedVatCents),
+    pendingVatCancelled: fromCents(plan.pendingVatCents),
+    source: plan.source,
+    correctionRequired: plan.correctionRequired,
+    mention: plan.mention,
+    refusal: plan.refusal,
+  }
+}
+
+// LAW-MISSING: sub-account 44574 of VAT collected waiting for the payment (services), a Kledg subdivision of 4457 (PCG art. 1131-1): vatAccountsFor names none
+const writeOffInvoiceTool = fullControlTool({
+  name: 'write_off_invoice',
+  title: 'Passer une facture de vente en perte',
+  description: `Writes off what is left unpaid of a posted sales invoice whose receivable is irrecoverable (action write_off), as a DRAFT entry in the OD journal: the loss excluding tax on ${BAD_DEBT_CURRENT} (invoice of the fiscal year) or ${BAD_DEBT_EARLIER}, which ${BAD_DEBT_ARTICLE} keeps for losses that are habitual given the activity or the volume of business, or on ${BAD_DEBT_EXCEPTIONAL} with exceptional true for a loss that is not habitual and exceptional by its nature (PCG art. 1221-67), the collected VAT taken back on ${COLLECTED_VAT} (CGI art. 272, 1, then CIBS art. L214-14, the version in force on the day of the write-off), the VAT of services still waiting for the payment cancelled on 44574, credit of the customer's account. event: irrecoverable (the receivable is definitively irrecoverable) or court_ordered_liquidation (liquidation judiciaire of the customer, from the day of the judgment). Under CGI art. 272, 1, and after a liquidation judiciaire, the VAT is taken back only once a duplicate of the invoice bearing the mention returned by the dry run was sent to the customer: pass invoiceCorrected true only when the user confirms it was; otherwise the write-off is refused. A late payment alone is not a reason. Action cancel deletes the draft entry of a write-off (refused once validated). ${ACTS_AS_USER} ${TWO_STEP} The dry run shows the amounts, the account of the loss and the mention.`,
+  input: {
+    action: z.enum(['write_off', 'cancel']).default('write_off'),
+    invoiceId: z.string().min(1).max(64).describe('Invoice id, from list_invoices (a posted sales invoice, its entry validated, not paid in full).'),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu\u00a0: AAAA-MM-JJ').optional().describe('write_off: day of the write-off (the day the receivable became irrecoverable, or of the judgment), in an open fiscal year.'),
+    event: z.enum(WRITE_OFF_EVENTS).default('irrecoverable'),
+    invoiceCorrected: z.boolean().default(false).describe('The user confirmed a duplicate of the invoice bearing the mention was sent to the customer.'),
+    exceptional: z.boolean().default(false).describe(`The loss is not habitual given the activity and is exceptional by its nature: booked on ${BAD_DEBT_EXCEPTIONAL} instead of ${BAD_DEBT_CURRENT} or ${BAD_DEBT_EARLIER}.`),
+  },
+  permission: { entries: ['read'] },
+  actions: { write_off: { entries: ['create'] }, cancel: { entries: ['delete'] } },
+  amounts: 'euros',
+  units: 'Dates as yyyy-mm-dd.',
+  never: 'validates the entry, sends the duplicate of the invoice to the customer or writes off an invoice the user did not name.',
+  confirmation: true,
+  destructive: true,
+  targetState: ({ companyId, invoiceId }) => invoiceTarget(companyId, invoiceId),
+  async preview({ companyId, action, invoiceId, date, event, invoiceCorrected, exceptional }) {
+    if (action === 'cancel') return { action, invoiceId }
+    if (!date) throw new ValidationError('date est requis pour passer une facture en perte.')
+    return { action, invoiceId, date, event, ...writeOffInEuros(await previewInvoiceWriteOff(companyId, invoiceId, { date, event, invoiceCorrected, exceptional })) }
+  },
+  async execute({ companyId, action, invoiceId, date, event, invoiceCorrected, exceptional }) {
+    if (action === 'cancel') return { action, ...(await cancelInvoiceWriteOff(companyId, invoiceId)), entryId: null, message: 'Passage en perte annulé : son écriture en brouillon est supprimée.' }
+    if (!date) throw new ValidationError('date est requis pour passer une facture en perte.')
+    const result = await writeOffInvoice(companyId, invoiceId, { date, event, invoiceCorrected, exceptional }, { source: 'mcp' })
+    return {
+      action,
+      invoiceId,
+      entryId: result.entryId,
+      entryNumber: result.entryNumber,
+      ...writeOffInEuros(result),
+      message: 'Créance passée en perte : l’écriture est en brouillon, elle doit être validée dans Kledg.',
+    }
+  },
+  audit: ({ action, invoiceId, event }, result) => ({ action, invoiceId, event, entryId: result.entryId }),
+})
+
 export function registerInvoiceTools(register: RegisterTool) {
   register(createDraftInvoiceTool)
   register(importEInvoiceTool)
+  register(writeOffInvoiceTool)
 }

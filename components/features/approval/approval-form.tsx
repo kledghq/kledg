@@ -29,11 +29,48 @@ import { ApprovalDetailsSchema, MAX_SHARE_CATEGORIES, RESOLUTION_IDS, categoryTo
 import type { ApprovalView } from '@/lib/approval/get-approval.service'
 import { SIZE_LABELS } from '@/lib/approval/size'
 import { STAKE_THRESHOLDS, stakeOutcome } from '@/lib/approval/stakes'
+import { legalReserveRule } from '@/components/features/accounting/legal-reserve-copy'
+import { formatEuros, formatPercent } from '@/lib/utils/law-format'
+import { companySize } from '@kledg/law'
+import { decisionDay, priorDividendsRule, saQuorums, sarlAmendmentRule, sarlSecondConsultationHint, sarlWrittenConsultationHint } from './approval-law-copy'
+
+/** "du vingtième, du dixième, [...] ou de la moitié": the fractions of C. com. L233-6 as @kledg/law names them (lib/approval/stakes). */
+const STAKE_FRACTIONS = `${STAKE_THRESHOLDS.slice(0, -1).map((t) => t.of).join(', ')} ou ${STAKE_THRESHOLDS[STAKE_THRESHOLDS.length - 1].of}`
 
 type FormInput = z.input<typeof ApprovalDetailsSchema>
 type FormOutput = z.output<typeof ApprovalDetailsSchema>
 
 const euros = (cents: number) => cents / 100
+
+/**
+ * The size rule in words (C. com. L123-16, L123-16-1, D123-200) for a fiscal
+ * year opened on `openedOn`, read from companySize: how many of the three
+ * thresholds must be exceeded, whether over two consecutive exercices, and
+ * the thresholds themselves.
+ */
+function sizeRuleHelp(openedOn: string): string {
+  const zero = { totalAssetsCents: 0, revenueCents: 0, employees: 0 }
+  const base = companySize({ asOf: openedOn, year: zero, previousYear: null })
+  if (!base.applicable) return 'Seuils de taille du Code de commerce (art. L123-16, D123-200) non disponibles dans @kledg/law pour cet exercice.'
+  const micro = base.thresholds.micro
+  const above = (count: number) => ({
+    revenueCents: count >= 1 ? micro.revenueCents + 100 : 0,
+    totalAssetsCents: count >= 2 ? micro.totalAssetsCents + 100 : 0,
+    employees: count >= 3 ? micro.employees + 1 : 0,
+  })
+  const leavesMicro = (count: number) => {
+    const r = companySize({ asOf: openedOn, year: above(count), previousYear: null })
+    return r.applicable && r.categoryOfYear !== 'micro'
+  }
+  const needed = [1, 2, 3].find(leavesMicro)
+  const oneYear = companySize({ asOf: openedOn, year: above(3), previousYear: zero })
+  const twoYears = companySize({ asOf: openedOn, year: above(3), previousYear: above(3) })
+  const consecutive = oneYear.applicable && twoYears.applicable && oneYear.category === 'micro' && twoYears.category !== 'micro'
+  const count = needed === undefined ? 'Les' : `${['Un', 'Deux', 'Trois'][needed - 1]} des`
+  const set = (t: typeof micro) => `bilan ${formatEuros(t.totalAssetsCents)}, chiffre d'affaires ${formatEuros(t.revenueCents)}, ${t.employees} salariés`
+  const sets = [`micro\u00a0: ${set(micro)}`, `petite\u00a0: ${set(base.thresholds.small)}`, base.thresholds.medium ? `moyenne\u00a0: ${set(base.thresholds.medium)}` : null].filter(Boolean).join('\u00a0; ')
+  return `${count} trois seuils (bilan, chiffre d'affaires, effectif) ${consecutive ? 'sur deux exercices consécutifs' : 'sur le dernier exercice'} (${base.sources.map((s) => s.label).join(', ')}). Seuils ${sets}.`
+}
 
 const STATUS_LABELS = { present: 'Présent', represented: 'Représenté', remote: 'À distance', absent: 'Absent' } as const
 const YES_NO = [
@@ -177,6 +214,7 @@ function formDefaults(view: ApprovalView): FormInput {
     tellers: { first: d.tellers.first ?? null, second: d.tellers.second ?? null },
     statutoryRule: d.statutoryRule ?? null,
     sarlBefore2005: d.sarlBefore2005 ?? false,
+    saListed: d.saListed ?? false,
     extraordinaryStatutoryQuorum: {
       firstCallPercent: d.extraordinaryStatutoryQuorum?.firstCallPercent ?? null,
       secondCallPercent: d.extraordinaryStatutoryQuorum?.secondCallPercent ?? null,
@@ -219,6 +257,13 @@ export function ApprovalForm({
   const safeguard = useWatch({ control, name: 'safeguardProceedings' })
   const sarlBefore2005 = useWatch({ control, name: 'sarlBefore2005' })
   const category = useWatch({ control, name: 'size.category' })
+  const meetingDate = useWatch({ control, name: 'meeting.date' })
+  // Rules of @kledg/law read on the day of the decision (today until it is typed)
+  const lawDay = decisionDay(meetingDate)
+  const { quorums, reserveRule, priorRule, sarlRule } = React.useMemo(
+    () => ({ quorums: saQuorums(lawDay), reserveRule: legalReserveRule(lawDay), priorRule: priorDividendsRule(lawDay), sarlRule: sarlAmendmentRule(lawDay) }),
+    [lawDay],
+  )
 
   React.useEffect(() => reset(defaults), [defaults, reset])
 
@@ -279,7 +324,7 @@ export function ApprovalForm({
               </div>
               <p className="text-muted-foreground text-xs">
                 {regime.form === 'SARL'
-                  ? "Sans cette clause, la décision se prend en assemblée. Depuis le 14 septembre 2024, elle peut porter sur l'approbation des comptes (C. com. art. L. 223-27)."
+                  ? sarlWrittenConsultationHint(lawDay)
                   : regime.form === 'SCI'
                     ? 'Sans cette clause, la décision se prend en assemblée (C. civ. art. 1853).'
                     : 'Les statuts fixent les formes des décisions collectives (C. com. art. L. 227-9).'}
@@ -358,7 +403,7 @@ export function ApprovalForm({
                 <Label htmlFor="approval-second-excluded">Les statuts écartent la règle de la deuxième consultation</Label>
               </div>
               <p className="text-muted-foreground text-xs">
-                Sauf stipulation contraire des statuts, la deuxième consultation se décide à la majorité des votes émis. Si les statuts l&apos;écartent, il faut encore plus de la moitié des parts sociales (C. com. art. L. 223-29).
+                {sarlSecondConsultationHint(lawDay)}
               </p>
             </div>
           ) : null}
@@ -367,14 +412,35 @@ export function ApprovalForm({
               label="Quorum des statuts (%)"
               htmlFor="approval-sa-quorum"
               optional
-              hint="À remplir si les statuts prévoient un quorum plus élevé que le cinquième des actions ayant le droit de vote (C. com. art. L. 225-98)."
+              hint={
+                quorums
+                  ? `À remplir si les statuts prévoient un quorum plus élevé que ${quorums.ordinary} des actions ayant le droit de vote (${quorums.ordinarySource}).`
+                  : "Kledg ne connaît pas le quorum légal à cette date."
+              }
             >
               <Controller
                 control={control}
                 name="saStatutoryQuorumPercent"
-                render={({ field }) => <NumberInput id="approval-sa-quorum" value={field.value ?? null} onChange={field.onChange} placeholder="20" />}
+                render={({ field }) => <NumberInput id="approval-sa-quorum" value={field.value ?? null} onChange={field.onChange} placeholder={quorums ? String(quorums.ordinaryPercent) : undefined} />}
               />
             </Field>
+          ) : null}
+          {regime.majority === 'sa' ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="saListed"
+                  render={({ field }) => <Checkbox id="approval-sa-listed" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-sa-listed">Actions admises aux négociations sur un marché réglementé</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                {quorums
+                  ? `À la date de l'assemblée, les statuts d'une société cotée ${quorums.listedMayRaise ? 'peuvent' : 'ne peuvent pas'} prévoir de quorum plus élevé que le quorum légal (${quorums.extraordinarySource} et ${quorums.ordinarySource}).`
+                  : "Kledg ne connaît pas la règle du quorum à cette date."}
+              </p>
+            </div>
           ) : null}
           {regime.form === 'SARL' && resolutionIds.includes('continuation') ? (
             <div className="space-y-1 sm:col-span-2">
@@ -384,10 +450,13 @@ export function ApprovalForm({
                   name="sarlBefore2005"
                   render={({ field }) => <Checkbox id="approval-sarl-2005" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
                 />
+                {/* LAW-MISSING: the day after which the 2005 rule applies (3 August 2005), C. com. L223-30 al. 3 (sarlStatutesAmendment takes the day of formation, it does not export the cut-off) */}
                 <Label htmlFor="approval-sarl-2005">SARL constituée le 3 août 2005 au plus tard</Label>
               </div>
               <p className="text-muted-foreground text-xs">
-                Sauf option prise à l&apos;unanimité pour la règle de 2005, la décision sur la dissolution anticipée se prend aux trois quarts des parts sociales, sans quorum (C. com. art. L. 223-30).
+                {sarlRule
+                  ? `Sauf option prise à l'unanimité pour la règle de 2005, la décision sur la dissolution anticipée se prend à ${formatPercent(sarlRule.formerMajorityPercent)} des parts sociales${sarlRule.formerWithoutQuorum ? ', sans quorum' : ''} (${sarlRule.source}).`
+                  : 'Kledg ne connaît pas la règle à cette date.'}
               </p>
             </div>
           ) : null}
@@ -405,11 +474,28 @@ export function ApprovalForm({
                   error={fieldState.error?.message}
                   hint={
                     regime.form === 'SA'
-                      ? `À remplir si les statuts prévoient un quorum plus élevé que ${secondCall ? 'le cinquième' : 'le quart'} des actions ayant le droit de vote pour la décision sur la dissolution anticipée (C. com. art. L. 225-96).`
-                      : `À remplir si les statuts prévoient un quorum plus élevé que ${secondCall ? 'le cinquième' : 'le quart'} des parts sociales pour la décision sur la dissolution anticipée (C. com. art. L. 223-30).`
+                      ? quorums
+                        ? `À remplir si les statuts prévoient un quorum plus élevé que ${secondCall ? quorums.extraordinarySecond : quorums.extraordinaryFirst} des actions ayant le droit de vote pour la décision sur la dissolution anticipée (${quorums.extraordinarySource}).`
+                        : 'Kledg ne connaît pas le quorum légal à cette date.'
+                      : sarlRule
+                        ? `À remplir si les statuts prévoient un quorum plus élevé que ${formatPercent(secondCall ? sarlRule.secondCallPercent : sarlRule.firstCallPercent)} des parts sociales pour la décision sur la dissolution anticipée (${sarlRule.source}).`
+                        : 'Kledg ne connaît pas le quorum légal à cette date.'
                   }
                 >
-                  <NumberInput id="approval-extraordinary-quorum" value={field.value ?? null} onChange={field.onChange} placeholder={secondCall ? '20' : '25'} />
+                  <NumberInput
+                    id="approval-extraordinary-quorum"
+                    value={field.value ?? null}
+                    onChange={field.onChange}
+                    placeholder={
+                      regime.form === 'SA'
+                        ? quorums
+                          ? String(secondCall ? quorums.extraordinarySecondPercent : quorums.extraordinaryFirstPercent)
+                          : undefined
+                        : sarlRule
+                          ? String(secondCall ? sarlRule.secondCallPercent : sarlRule.firstCallPercent)
+                          : undefined
+                    }
+                  />
                 </Field>
               )}
             />
@@ -631,7 +717,11 @@ export function ApprovalForm({
           <CardTitle>Résultat et affectation</CardTitle>
           <CardDescription>
             Résultat de l&apos;exercice&nbsp;: <Amount value={euros(pack.resultCents)} tone="signed" />. La réserve légale est calculée par Kledg
-            {pack.plan.legalReserveRequired ? ' (5 % du bénéfice, jusqu’au dixième du capital, C. com. art. L. 232-10)' : ' (non applicable à cette forme)'}.
+            {pack.plan.legalReserveRequired
+              ? reserveRule
+                ? ` (${reserveRule.levy} du bénéfice, jusqu’à ${reserveRule.cap} du capital, ${reserveRule.source})`
+                : ''
+              : ' (non applicable à cette forme)'}.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -707,9 +797,9 @@ export function ApprovalForm({
                 return (
                   <fieldset className="space-y-3 sm:col-span-2">
                     <legend className="flex items-center gap-1 text-sm font-medium">
-                      Dividendes des trois exercices précédents
+                      Dividendes des {priorRule?.exercices ?? ''} exercices précédents
                       <HelpTip term="Article 243 bis du CGI">
-                        Le procès-verbal rappelle les dividendes distribués au titre des trois exercices précédents, et pour chacun la part éligible à l&apos;abattement de 40&nbsp;% (dividendes
+                        Le procès-verbal rappelle les dividendes distribués au titre des {priorRule?.exercices ?? ''} exercices précédents, et pour chacun la part éligible à l&apos;abattement de {priorRule?.allowance ?? ''} (dividendes
                         versés à des personnes physiques domiciliées en France, CGI art. 158, 3, 2°) et la part non éligible, ventilées par catégorie d&apos;actions ou de parts quand la société en a
                         plusieurs.
                       </HelpTip>
@@ -765,7 +855,7 @@ export function ApprovalForm({
                               />
                             </Field>
                             {amountOf(year) > 0 && pack.subjectToCorporateTax ? (
-                              <Field label={`Dont éligible à l'abattement de 40\u00a0% (${year})`} htmlFor={`prior-eligible-${year}`}>
+                              <Field label={`Dont éligible à l'abattement de ${priorRule?.allowance ?? ''} (${year})`} htmlFor={`prior-eligible-${year}`}>
                                 <AmountInput
                                   id={`prior-eligible-${year}`}
                                   value={eligibleOf(year)}
@@ -794,7 +884,7 @@ export function ApprovalForm({
                                   />
                                 </Field>
                                 {(categoryOf(year, name)?.amountCents ?? 0) > 0 && pack.subjectToCorporateTax ? (
-                                  <Field label={`Dont éligible à l'abattement de 40\u00a0% (${name}, ${year})`} htmlFor={`prior-eligible-${year}-category-${index}`}>
+                                  <Field label={`Dont éligible à l'abattement de ${priorRule?.allowance ?? ''} (${name}, ${year})`} htmlFor={`prior-eligible-${year}-category-${index}`}>
                                     <AmountInput
                                       id={`prior-eligible-${year}-category-${index}`}
                                       value={categoryOf(year, name)?.eligibleCents ?? null}
@@ -864,7 +954,7 @@ export function ApprovalForm({
           <Field
             label="Catégorie retenue"
             htmlFor="approval-category"
-            help="Deux des trois seuils (bilan, chiffre d'affaires, effectif) sur deux exercices consécutifs (C. com. art. L. 123-16, D. 123-200)."
+            help={sizeRuleHelp(context.fiscalYear.startDate)}
           >
             <Controller
               control={control}
@@ -986,10 +1076,11 @@ export function ApprovalForm({
                     optional={pack.managementReport.required !== true}
                     hint={
                       <>
-                        Participation de plus du vingtième, du dixième, du cinquième, du tiers ou de la moitié du capital d&apos;une société ayant son siège en France, ou prise de contrôle&nbsp;; «&nbsp;Aucune&nbsp;» s&apos;il n&apos;y en a pas (C. com. art. L. 233-6).
+                        Participation de plus {STAKE_FRACTIONS} du capital d&apos;une société ayant son siège en France, ou prise de contrôle&nbsp;; «&nbsp;Aucune&nbsp;» s&apos;il n&apos;y en a pas (C. com. art. L. 233-6).
                         {context.figures.participationsAcquiredCents ? (
                           <>
                             {' '}
+                            {/* LAW-MISSING: the accounts of the participations (261, 266), PCG list art. 1121-1: no article assigns them; lib reads their debits */}
                             Débits des comptes 261 et 266 sur l&apos;exercice&nbsp;: <Amount value={euros(context.figures.participationsAcquiredCents)} />.
                           </>
                         ) : null}
@@ -1002,8 +1093,7 @@ export function ApprovalForm({
                     <legend className="flex items-center gap-1 text-sm font-medium">
                       Participations dont la part a changé pendant l&apos;exercice
                       <HelpTip term="Article L. 233-6 du Code de commerce">
-                        Indiquez la part du capital détenue à l&apos;ouverture et à la clôture de l&apos;exercice&nbsp;: Kledg repère les seuils franchis (plus du vingtième, du dixième, du cinquième, du tiers ou de
-                        la moitié du capital d&apos;une société ayant son siège en France) et écrit la mention dans le rapport.
+                        Indiquez la part du capital détenue à l&apos;ouverture et à la clôture de l&apos;exercice&nbsp;: Kledg repère les seuils franchis (plus {STAKE_FRACTIONS} du capital d&apos;une société ayant son siège en France) et écrit la mention dans le rapport.
                       </HelpTip>
                     </legend>
                     {stakes.fields.map((f, index) => {
@@ -1012,7 +1102,7 @@ export function ApprovalForm({
                         openingPercent: stakeValues[index]?.openingPercent ?? 0,
                         closingPercent: stakeValues[index]?.closingPercent ?? 0,
                         controlTaken: stakeValues[index]?.controlTaken ?? false,
-                      })
+                      }, context.fiscalYear.endDate)
                       return (
                         <div key={f.id} className="space-y-2 rounded-md border p-3">
                           <div className="grid items-end gap-3 sm:grid-cols-[1fr_8rem_8rem_auto]">

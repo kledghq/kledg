@@ -222,7 +222,7 @@ describe('local taxes page', () => {
     expect(within(form).getByLabelText(/Exonérations \(case G de la 1329-DEF\)/)).toHaveValue('520,00')
   })
 
-  it('says the dispense of 750 € is not checked outside 2026, the single instalment of 2025 and the cotisation minimum of 2023', async () => {
+  it('says the dispense of 750 € of the relevé of 2025, the single instalment of 2025 and the cotisation minimum of 2023', async () => {
     search = new URLSearchParams({ annee: '2025' })
     view = {
       ...VIEW,
@@ -232,12 +232,12 @@ describe('local taxes page', () => {
         year: 2025,
         computation: { ...VIEW.cvae.computation, year: 2025, additionalTaxRateLabel: '13,84 %' },
         previous: { year: 2024, cvaeCents: 160_000 },
-        acomptes: { due: true, eachCents: 26_600, additionalTaxCents: 3_700, totalCents: 30_300, dispensed: false, dispenseNotChecked: true, complementaryCents: 25_200 },
+        acomptes: { due: true, eachCents: 26_600, additionalTaxCents: 3_700, totalCents: 30_300, dispensed: true, dispenseNotChecked: false, complementaryCents: 25_200 },
       },
     }
     const first = renderAs('viewer')
-    expect(await screen.findByText(/le relevé 1329-AC de 2026 dispense alors du paiement \(ligne 19\)\. Kledg n’a pas le relevé de 2025/)).toBeInTheDocument()
-    expect(screen.queryByText(/vous êtes dispensé du paiement/)).not.toBeInTheDocument()
+    expect(await screen.findByText(/vous êtes dispensé du paiement de l’acompte \(relevé 1329-AC, ligne 19\)/)).toBeInTheDocument()
+    expect(screen.queryByText(/Kledg n’a pas le relevé de 2025/)).not.toBeInTheDocument()
     expect(screen.getByText(/Acompte unique de contribution complémentaire, à verser au plus tard le 15 septembre 2025/)).toHaveTextContent(/252,00\s€/)
     first.unmount()
 

@@ -17,6 +17,7 @@
 
 import type { DefaultIncomeStatementConfigEntry } from './default-pcg-config-complete-2026'
 
+// LAW-MISSING: works (704) shown with the goods sold when the works supply the materials, else with the services, notice 2033-NOT-SD (lines 210 and 214)
 const WORKS_ACCOUNTS = ['704', '7094'] as const
 
 /** Sectors whose works supply the materials (construction, building trades). */

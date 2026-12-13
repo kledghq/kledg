@@ -32,6 +32,7 @@
 
 import { partnerInterestLimit } from '@kledg/law'
 import type { Adjustment } from './compute'
+import { liasseLinesOf } from './liasse-lines'
 import type { FiscalYearDuration } from './rules'
 
 export interface PartnerInterestInput {
@@ -73,6 +74,8 @@ export function partnerInterest(input: PartnerInterestInput): PartnerInterest {
   if (!rule.applicable) return { ...base, result: null, adjustments: [] }
   const result = { interestAtLimitRateCents: rule.interestAtLimitRateCents, deductibleCents: rule.deductibleCents, nonDeductibleCents: rule.nonDeductibleCents, capitalAssumedPaidUp: input.capitalPaidUp === null }
   if (rule.nonDeductibleCents <= 0) return { ...base, result, adjustments: [] }
+  // 2033-B 330 with « dont » 247, 2058-A XZ (liasseAdjustmentLine)
+  const lines = liasseLinesOf(input.closing, 'excessCurrentAccountInterest')
   return {
     ...base,
     result,
@@ -83,8 +86,8 @@ export function partnerInterest(input: PartnerInterestInput): PartnerInterest {
         origin: 'books',
         label: 'Intérêts excédentaires des comptes courants d’associés (compte 6615)',
         amountCents: rule.nonDeductibleCents,
-        form: { simplified: '330', normal: 'XZ' },
-        memo: { simplified: '247', normal: null, amountCents: rule.nonDeductibleCents, label: 'Dont intérêts excédentaires' },
+        form: lines.form,
+        memo: { ...lines.memo, amountCents: rule.nonDeductibleCents, label: 'Dont intérêts excédentaires' },
         source: 'cgi39',
         hint:
           input.capitalPaidUp === false

@@ -552,7 +552,7 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
       const bytes = Buffer.from(await csv.arrayBuffer())
       expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
       const text = bytes.toString('utf8')
-      expect(text).toContain('Taux réduit de 15 %')
+      expect(text).toContain('Taux réduit de 15\u202f%')
       expect(text).toContain('Pénalités, amendes fiscales et pénales')
       const pdf = await call('owner', routes.exportFile.GET, 'GET', `${base()}/export?fiscalYearId=${books.fiscalYearId}&format=pdf`)
       expect(pdf.status).toBe(200)

@@ -16,7 +16,20 @@
  * not generated until the user gives it.
  */
 
-import { approvalDeadlineOf, filingDeadlineOf } from '@/lib/deadlines/engine'
+import {
+  accountsConfidentiality,
+  civilCompanyWrittenConsultation,
+  corporateTaxLiability,
+  filingWorthApproval,
+  managementReport,
+  priorDividendsRecall,
+  sarlRemoteParticipantsCounted,
+  sarlWrittenConsultationAllowed,
+  writtenConsultationLatestReceipt,
+  type ApprovalDeadlineForm,
+  type CompanyForm,
+} from '@kledg/law'
+import { addMonthsEom, approvalDeadlineOf, filingDeadlineOf } from '@/lib/deadlines/engine'
 import {
   legalReserveApplies,
   planAllocation,
@@ -27,7 +40,7 @@ import { addIsoDays } from '@/lib/utils/date'
 import { approvalRegime, decisionTitle, defaultDecisionMode, unsupportedReason, type ApprovalRegime, type DecisionMode } from './legal-regime'
 import type { ApprovalDetails, AttendanceStatus, ConfidentialityOption, ResolutionId } from './schemas'
 import { equityBelowHalfCapital, type EquityAlert } from './equity'
-import { fiscalYearMonths, proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
+import { fiscalYearMonths, mediumCategoryExists, proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
 import { SOURCES, sourcesOn, type LegalSource, type SourceDayKind } from './sources'
 import { eur } from './documents/model'
 import { stakeMention, stakeOutcome, type StakeOutcome } from './stakes'
@@ -196,17 +209,6 @@ export interface ApprovalPack {
 
 const ATTENDING: ReadonlySet<AttendanceStatus> = new Set(['present', 'represented', 'remote'])
 
-/** First day a SARL may approve its accounts by written consultation (C. com. L223-27 al. 1, loi n° 2024-537 of 13 June 2024, art. 14). */
-export const SARL_WRITTEN_ACCOUNTS_FROM = '2024-09-14'
-
-/**
- * First day the management report describes the company's mécénat (C. com.
- * L232-1 II 5° bis, LEGIARTI000054140365, added by loi n° 2026-403 art. 6,
- * in force 2027-01-01 with no transitional rule): Kledg asks for it in every
- * report drawn up from that day, reports on the fiscal year 2026 included.
- */
-export const PATRONAGE_REPORT_FROM = '2027-01-01'
-
 /**
  * Day the management report is drawn up: signed with the convocation, else
  * the decision day; before they are known, the day after the closing at the
@@ -226,27 +228,58 @@ export function longDate(iso: string): string {
   return `${day === 1 ? '1er' : day} ${months[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`
 }
 
-function isSubjectToCorporateTax(context: ApprovalContext, regime: ApprovalRegime): boolean {
+/** A small count in words ("trois"), digits beyond ten. */
+function countWord(n: number): string {
+  return ['zéro', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix'][n] ?? String(n)
+}
+
+/**
+ * The condition under which filing the signed accounts is worth approval
+ * (EURL, SASU), with its last day: filingWorthApproval of @kledg/law, read on
+ * the closing. Kledg does not hold who the gérant or président is, so the
+ * condition stays the user's to check.
+ */
+function filingWorthApprovalNote(regime: ApprovalRegime, closing: string): string {
+  const condition = regime.filingWorthApproval?.condition ?? ''
+  const law =
+    regime.form === 'EURL'
+      ? filingWorthApproval({ form: 'EURL', closing, filedOn: closing, soleAssociateIsOnlyManager: true })
+      : regime.form === 'SASU'
+        ? filingWorthApproval({ form: 'SASU', closing, filedOn: closing, soleAssociateIsNaturalPerson: true, soleAssociateIsPresident: true })
+        : null
+  if (!law) return condition
+  if (!law.applicable) return `${condition} Kledg ne connaît pas la rédaction du Code de commerce en vigueur à la clôture du ${longDate(closing)}\u00a0: vérifiez le délai de ce dépôt.`
+  return `${condition} Délai de ce dépôt\u00a0: le ${longDate(law.deadline)} au plus tard.`
+}
+
+/** The form of CGI art. 206 (@kledg/law `corporateTaxLiability`): EURL and SELARL are SARL, SASU and SELAS are SAS, an SCI a société civile. */
+const TAX_FORM: Record<ApprovalRegime['form'], CompanyForm> = { SARL: 'SARL', EURL: 'SARL', SAS: 'SAS', SASU: 'SAS', SA: 'SA', SCI: 'civil' }
+
+/**
+ * Whether the company is at the IS: the regime recorded, else the rule of
+ * its legal form on the closing day (CGI art. 206, 1 and 3, art. 8, 4°,
+ * @kledg/law `corporateTaxLiability`): an EURL whose associé unique is a
+ * natural person and a société civile are at the income tax unless they
+ * opted. Null when Kledg holds no version of the article on that day.
+ */
+function isSubjectToCorporateTax(context: ApprovalContext, regime: ApprovalRegime): boolean | null {
   const r = context.company.corporateTaxRegime
   if (r === 'normal' || r === 'simplified') return true
-  // A société civile is at the income tax unless it opted; other forms are at IS by default.
-  return r === null && regime.form !== 'SCI'
+  if (r !== null) return false
+  const soleHolder = regime.sole && context.holders.length === 1 ? context.holders[0] : null
+  const law = corporateTaxLiability({
+    asOf: context.fiscalYear.endDate,
+    form: TAX_FORM[regime.form],
+    ...(soleHolder && { soleNaturalPersonPartner: soleHolder.kind === 'PHYSICAL' }),
+  })
+  return law.applicable ? law.liability === 'byLaw' : null
 }
+
+/** The form of the approval and filing articles (@kledg/law `accountsApprovalDeadline`, `accountsFiling`); null for a société civile. */
+const DEADLINE_FORM: Record<ApprovalRegime['form'], ApprovalDeadlineForm | null> = { SARL: 'SARL', EURL: 'EURL', SAS: 'SAS', SASU: 'SASU', SA: 'SA', SCI: null }
 
 /** Size categories from the smallest: each one stays within the thresholds of the next (L123-16, L123-16-1). */
 const SIZE_RANK: Record<SizeCategory, number> = { micro: 0, small: 1, medium: 2, large: 3 }
-
-/**
- * First and last day of the wording of C. com. L232-1 IV (LEGIARTI000048535240)
- * that exempted only the "petites entreprises au sens de l'article L. 230-1",
- * whose 2° leaves the micro-entreprises out: to the letter a micro company
- * drawing up its report then was not exempt. Loi n° 2025-391 named them
- * again from 3 May 2025 (LEGIARTI000051559593).
- */
-export const MICRO_REPORT_NOT_EXEMPT = { from: '2025-01-01', to: '2025-05-02' } as const
-
-/** First day a medium company may ask for the simplified publication of its balance sheet and annex (C. com. L232-25 al. 3, LEGIARTI000038611013, loi n° 2019-486). */
-export const SIMPLIFIED_PUBLICATION_FROM = '2019-05-24'
 
 function confidentialityChoices(category: SizeCategory | null, details: ApprovalDetails, context: ApprovalContext, filingDay: string): ConfidentialityChoice[] {
   const excluded = details.excludedEntity
@@ -264,21 +297,31 @@ function confidentialityChoices(category: SizeCategory | null, details: Approval
         ? 'Indiquez si la société contrôle une autre société ou est contrôlée par une société (C. com. art. L. 233-16).'
         : null
   const excludedWhy = excluded ? 'Exclu pour les entités de l’article L. 123-16-2 du Code de commerce.' : null
+  // Which options L232-25 opens on the filing day (accountsConfidentiality of @kledg/law); the reasons above say why one is closed
+  const law =
+    category !== null && details.groupMember != null
+      ? accountsConfidentiality({ asOf: filingDay, category, excludedEntity: excluded, holdsSecurities: context.company.isHolding, groupMember: details.groupMember })
+      : null
+  const closed = (open: (l: { annualAccounts: boolean; incomeStatement: boolean; simplifiedPresentation: boolean }) => boolean, why: string | null): string | null => {
+    if (why !== null || law === null) return why
+    if (!law.applicable) return `Kledg ne connaît pas la rédaction de l’article L. 232-25 du Code de commerce en vigueur le ${longDate(filingDay)}.`
+    return open(law) ? null : 'La publication simplifiée n’existe que pour les comptes déposés depuis le 24 mai 2019 (C. com. art. L. 232-25, al. 3).'
+  }
   return [
     choice('none', 'Publication de tous les comptes', null),
     choice(
       'full',
       'Comptes annuels non publiés (micro-entreprise)',
-      notCategory('micro') ?? excludedWhy ?? (context.company.isHolding ? 'Exclu pour une société dont l’activité consiste à gérer des titres de participations ou des valeurs mobilières.' : null),
+      closed(
+        (l) => l.annualAccounts,
+        notCategory('micro') ?? excludedWhy ?? (context.company.isHolding ? 'Exclu pour une société dont l’activité consiste à gérer des titres de participations ou des valeurs mobilières.' : null),
+      ),
     ),
-    choice('income_statement', 'Compte de résultat non publié (petite entreprise)', notCategory('small') ?? excludedWhy ?? group),
+    choice('income_statement', 'Compte de résultat non publié (petite entreprise)', closed((l) => l.incomeStatement, notCategory('small') ?? excludedWhy ?? group)),
     choice(
       'simplified',
       'Bilan et annexe publiés sous forme simplifiée (moyenne entreprise)',
-      (filingDay < SIMPLIFIED_PUBLICATION_FROM ? 'La publication simplifiée n’existe que pour les comptes déposés depuis le 24 mai 2019 (C. com. art. L. 232-25, al. 3).' : null) ??
-        notCategory('medium') ??
-        excludedWhy ??
-        group,
+      closed((l) => l.simplifiedPresentation, notCategory('medium') ?? excludedWhy ?? group),
     ),
   ]
 }
@@ -301,9 +344,14 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const warnings: string[] = []
 
   // L223-27 al. 1: until 13 September 2024 a SARL could not approve its accounts by written consultation
-  // (loi n° 2024-537, art. 14, in force 14 September 2024); the day of the decision picks the wording.
-  const writtenExcludedByLaw =
-    regime?.form === 'SARL' && details.decisionMode === 'written' && (details.meeting.date ?? context.today) < SARL_WRITTEN_ACCOUNTS_FROM
+  // (loi n° 2024-537, art. 14, in force 14 September 2024); the day of the decision picks the wording
+  // (sarlWrittenConsultationAllowed of @kledg/law; before the first version it holds, not allowed either).
+  const decisionDay = details.meeting.date ?? context.today
+  const writtenLaw =
+    regime?.form === 'SARL' && details.decisionMode === 'written'
+      ? sarlWrittenConsultationAllowed({ asOf: decisionDay, statutesAllowIt: true, accountsApproval: true })
+      : null
+  const writtenExcludedByLaw = writtenLaw !== null && !(writtenLaw.applicable && writtenLaw.allowed)
   const mode: DecisionMode | null = regime
     ? regime.sole
       ? 'sole'
@@ -328,11 +376,18 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   // SARL: the associés taking part remotely are not deemed present when the assembly decides on the accounts,
   // whatever the statuts say (L223-27 al. 3, "hors les cas où l'assemblée délibère sur les opérations mentionnées
   // aux articles L. 232-1 et L. 233-16")
-  const counted = (status: AttendanceStatus | null) => status !== null && ATTENDING.has(status) && !(regime?.form === 'SARL' && status === 'remote')
+  const remoteLaw = regime?.form === 'SARL' ? sarlRemoteParticipantsCounted({ asOf: decisionDay, statutesProvideIt: true, decidesOnAccounts: true }) : null
+  // Before the first version @kledg/law holds, not counted either (the rule Kledg applied)
+  const remoteCounted = remoteLaw === null || (remoteLaw.applicable && remoteLaw.counted)
+  const counted = (status: AttendanceStatus | null) => status !== null && ATTENDING.has(status) && (status !== 'remote' || remoteCounted)
   const presentVotes = holders.filter((h) => counted(h.status)).reduce((s, h) => s + h.votes, 0)
 
   // Result and allocation, as Kledg books it (L232-10, L232-11).
-  const plan = planAllocation(context.balances, details.allocation, { legalReserveRequired: legalReserveApplies(context.company.legalType) })
+  const allocationDay = details.meeting.date ?? context.today
+  const plan = planAllocation(context.balances, details.allocation, {
+    legalReserveRequired: legalReserveApplies(context.company.legalType, allocationDay),
+    asOf: allocationDay,
+  })
   const resultCents = context.balances.resultCents
 
   // Size category (L123-16, L230-1, D123-200).
@@ -356,6 +411,11 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   let reportRequired: boolean | null = null
   let reportReason = ''
   let reportSources: LegalSource[] = []
+  // L232-1 in the wording of the report day (managementReport of @kledg/law)
+  const reportLaw =
+    category !== null
+      ? managementReport({ asOf: reportDay, category, excludedEntity: details.excludedEntity, holdsSecurities: context.company.isHolding })
+      : null
   if (regime?.managementReport === 'always') {
     reportRequired = true
     reportReason = 'Les gérants rendent compte de leur gestion au moins une fois par an par un rapport écrit sur l’activité, les bénéfices et les pertes.'
@@ -364,11 +424,14 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     reportSources = [SOURCES.L232_1, SOURCES.L230_1, SOURCES.L123_16_2]
     if (category === null) {
       reportReason = 'Indiquez la catégorie de la société : les micro et petites entreprises commerciales sont dispensées du rapport de gestion.'
-    } else if (category === 'micro' && !details.excludedEntity && !context.company.isHolding && reportDay >= MICRO_REPORT_NOT_EXEMPT.from && reportDay <= MICRO_REPORT_NOT_EXEMPT.to) {
+    } else if (!reportLaw?.applicable) {
+      reportReason = `Kledg ne connaît pas la rédaction de l’article L. 232-1 du Code de commerce en vigueur le ${longDate(reportDay)}\u00a0: vérifiez si la société est dispensée du rapport de gestion.`
+    } else if (!reportLaw.exempt && category === 'micro' && !details.excludedEntity && !context.company.isHolding) {
+      // The wording in force from 1 January to 2 May 2025 exempted only the petites entreprises of L230-1
       reportRequired = true
       reportReason =
         'Micro-entreprise\u00a0: pour un rapport établi entre le 1er janvier et le 2 mai 2025, la dispense ne visait que les petites entreprises au sens de l’article L. 230-1 du Code de commerce, qui ne comprennent pas les micro-entreprises (art. L. 232-1, IV, rédaction alors en vigueur). La loi les dispense de nouveau depuis le 3 mai 2025.'
-    } else if ((category === 'micro' || category === 'small') && !details.excludedEntity && !context.company.isHolding) {
+    } else if (reportLaw.exempt) {
       reportRequired = false
       reportReason = `${SIZE_LABELS[category]} : la société est dispensée du rapport de gestion.`
     } else {
@@ -403,6 +466,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     decisionDay: details.meeting.date ?? null,
     statutesExcludeSecondConsultation: regime?.form === 'SARL' && details.statutesExcludeSecondConsultation,
     saStatutoryQuorumPercent: regime?.form === 'SA' ? details.saStatutoryQuorumPercent : null,
+    saListed: regime?.form === 'SA' && details.saListed,
     // L225-96 al. 2 (SA) and L223-30 al. 3 (SARL under the 2005 rule) let the statuts set higher quorums
     extraordinaryStatutoryQuorum: regime?.form === 'SA' || (regime?.form === 'SARL' && !details.sarlBefore2005) ? details.extraordinaryStatutoryQuorum : null,
     totalHolders: holderCount,
@@ -432,19 +496,38 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
 
   // Deadlines (shared with the calendar, lib/deadlines/engine.ts).
   const end = context.fiscalYear.endDate
-  const approvalDeadline = regime?.sixMonthDeadline ? approvalDeadlineOf(end) : null
+  const deadlineForm = regime ? DEADLINE_FORM[regime.form] : null
+  // Six months after the closing (L221-7, L223-26, L223-31, L225-100, L227-9, @kledg/law accountsApprovalDeadline); none for a multi-partner SAS
+  const approvalLaw = deadlineForm ? approvalDeadlineOf(end, deadlineForm) : null
+  const approvalDeadline = approvalLaw?.deadline ?? null
   const online = details.filedOnline ?? context.company.accountsFiledOnline
-  const filingBase = details.approvedOn ?? (regime?.filing.required ? approvalDeadlineOf(end) : null)
-  const filing = regime?.filing.required && filingBase ? filingDeadlineOf(filingBase, online) : null
+  // One month after the approval, two online (L232-22, L232-23, @kledg/law accountsFiling); from the approval deadline until it is recorded
+  // A multi-partner SAS: counted from six months after the closing, the usual term of the statuts (L227-9 leaves it to them)
+  const filingBase = details.approvedOn ?? approvalDeadline ?? (deadlineForm === 'SAS' ? addMonthsEom(end, 6) : null)
+  const filingLaw = deadlineForm && filingBase ? filingDeadlineOf(filingBase, deadlineForm, online) : null
+  const filing = filingLaw?.required ? filingLaw.deadline : null
   const meetingDate = details.meeting.date ?? null
-  const convocation = regime?.convocation?.minDays && meetingDate && mode !== 'sole' ? addIsoDays(meetingDate, -regime.convocation.minDays) : null
+  // SARL written consultation: the draft resolutions are received fifteen days before the answer deadline (R223-22, @kledg/law)
+  const writtenReceipt = mode === 'written' && regime?.form === 'SARL' && meetingDate ? writtenConsultationLatestReceipt(meetingDate) : null
+  // LAW-MISSING: convocation delays, C. com. R223-20 (SARL, 15 days), R225-69 (SA, 15 days on first call, 10 days on later calls), décret 78-704 art. 40 (SCI, 15 days)
+  const convocationDays = regime?.form === 'SA' && details.meeting.secondCall ? 10 : (regime?.convocation?.minDays ?? null)
+  const convocation =
+    writtenReceipt?.applicable
+      ? writtenReceipt.latestReceipt
+      : convocationDays && meetingDate && mode !== 'sole'
+        ? addIsoDays(meetingDate, -convocationDays)
+        : null
   const approvalNote = !regime
     ? ''
-    : regime.sixMonthDeadline
-      ? `Six mois après la clôture, sauf prolongation accordée par ordonnance du président du tribunal de commerce saisi avant l’échéance.`
-      : regime.form === 'SAS'
-        ? 'Le Code de commerce ne fixe pas de délai pour une SAS pluripersonnelle : celui des statuts s’applique, six mois le plus souvent.'
-        : 'Au moins une fois par an, dans les conditions des statuts (C. civ. art. 1856).'
+    : deadlineForm !== null && approvalLaw === null
+      ? `Kledg ne connaît pas la rédaction du Code de commerce en vigueur à la clôture du ${longDate(end)}\u00a0: vérifiez le délai d’approbation des comptes.`
+      : approvalDeadline
+        ? approvalLaw?.extendableByCourt
+          ? `Au plus tard le ${longDate(approvalDeadline)}, sauf prolongation accordée par ordonnance du président du tribunal de commerce saisi avant l’échéance.`
+          : `Au plus tard le ${longDate(approvalDeadline)}.`
+        : regime.form === 'SAS'
+          ? 'Le Code de commerce ne fixe pas de délai pour une SAS pluripersonnelle : celui des statuts s’applique, six mois le plus souvent.'
+          : 'Au moins une fois par an, dans les conditions des statuts (C. civ. art. 1856).'
 
   // Documents and what each misses.
   const missingCommon: string[] = []
@@ -459,10 +542,24 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const soleHolder = regime?.sole ? holders[0] : undefined
   const missingSole = soleHolder?.kind === 'LEGAL' && !soleHolder.proxy ? ['Représentant de l’associé unique (personne morale)'] : []
 
+  // The exercices recalled and the allowance of CGI art. 243 bis (priorDividendsRecall of @kledg/law, at the closing)
+  const recall = priorDividendsRecall({ asOf: end, distributedCents: 0, eligibleCents: 0 })
+  if (regime && !recall.applicable) {
+    warnings.push(`Kledg ne connaît pas la rédaction de l’article 243 bis du CGI en vigueur le ${longDate(end)}\u00a0: vérifiez le rappel des dividendes des exercices précédents.`)
+  }
+  const recalledExercices = recall.applicable ? `${countWord(recall.exercices)} exercices précédents` : 'exercices précédents'
+  const allowanceRate = recall.applicable ? `${(recall.allowanceBp / 100).toLocaleString('fr-FR')}\u00a0%` : null
   // CGI art. 243 bis sets no condition on the tax regime. A company not subject to corporate tax whose minutes
   // are already approved keeps them as adopted (Kledg asked the recall of the companies under corporate tax only)
-  const subjectToCorporateTax = regime ? isSubjectToCorporateTax(context, regime) : false
-  const priorDividendsRequired = Boolean(regime) && (subjectToCorporateTax || !details.approvedOn || details.priorDividends != null)
+  const corporateTaxKnown = regime ? isSubjectToCorporateTax(context, regime) : false
+  if (corporateTaxKnown === null) {
+    warnings.push(
+      `Kledg ne connaît pas la rédaction de l’article 206 du CGI en vigueur le ${longDate(end)}\u00a0: indiquez le régime d’imposition de la société pour savoir si ses dividendes ouvrent droit à l’abattement de ${allowanceRate ?? 'l’article 158 du CGI'}.`,
+    )
+  }
+  // Unknown: treated as subject, so the split of CGI art. 243 bis is asked rather than skipped
+  const subjectToCorporateTax = corporateTaxKnown ?? true
+  const priorDividendsRequired = Boolean(regime) && recall.applicable && (subjectToCorporateTax || !details.approvedOn || details.priorDividends != null)
   const priorDividendsByCategory = priorDividendsRequired && details.shareCategories.length > 1
   const missingDecision: string[] = [...missingCommon, ...missingOfficers, ...missingHolders, ...missingSole]
   if (!meetingDate) missingDecision.push(mode === 'sole' ? 'Date de la décision' : mode === 'written' ? 'Date de clôture de la consultation' : "Date de l'assemblée")
@@ -471,6 +568,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   // SA: the bureau is the chair, two scrutateurs and a secretary it appoints (R225-101); the minutes give its
   // composition and are signed by its members (R225-106), the attendance sheet is certified by it (R225-95).
   const attendingHolders = holders.filter((h) => h.status && ATTENDING.has(h.status))
+  // LAW-MISSING: two scrutateurs of an SA meeting, the shareholders present with the most votes who accept, C. com. R225-101
   const tellersNeeded = regime?.form === 'SA' && mode === 'meeting' ? Math.min(2, attendingHolders.length || 2) : 0
   const tellerNames = [details.tellers.first, details.tellers.second].filter((t): t is string => Boolean(t))
   const suggestedTellers = tellersNeeded > 0 ? [...attendingHolders].sort((a, b) => b.votes - a.votes).slice(0, 2).map((h) => h.name) : []
@@ -487,8 +585,10 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (!details.signatureCity) missingDecision.push('Ville de signature')
   if (mode === 'written' && !details.meeting.convocationDate) missingDecision.push('Date d’envoi de la consultation')
   // A written consultation needs a clause of the statuts (SARL: L223-27 al. 1; société civile: C. civ. 1853; SAS: L227-9)
+  // Société civile: only when the statuts provide it (C. civ. 1853, @kledg/law civilCompanyWrittenConsultation)
+  const civilWritten = regime?.form === 'SCI' && mode === 'written' ? civilCompanyWrittenConsultation({ asOf: decisionDay, statutesProvideIt: details.statutesAllowWrittenConsultation }) : null
   const writtenClauseMissing =
-    mode === 'written' && !details.statutesAllowWrittenConsultation
+    mode === 'written' && (civilWritten ? !(civilWritten.applicable && civilWritten.allowed) : !details.statutesAllowWrittenConsultation)
       ? `Clause des statuts prévoyant la consultation écrite (${regime?.form === 'SCI' ? 'C. civ. art. 1853' : regime?.form === 'SAS' ? 'C. com. art. L. 227-9' : 'C. com. art. L. 223-27'})\u00a0: confirmez-la, ou choisissez l’assemblée`
       : null
   if (writtenClauseMissing) missingDecision.push(writtenClauseMissing)
@@ -501,13 +601,14 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   }
   if (plan.errors.length > 0 && resultCents !== 0) missingDecision.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
   if (resultCents === 0) missingDecision.push("Résultat de l'exercice : aucun résultat dans les écritures validées (comptes 6, 7, 120 et 129 soldés)")
-  if (priorDividendsRequired && details.priorDividends == null) missingDecision.push('Dividendes des trois exercices précédents (CGI art. 243 bis)')
+  if (priorDividendsRequired && details.priorDividends == null) missingDecision.push(`Dividendes des ${recalledExercices} (CGI art. 243 bis)`)
   // CGI art. 243 bis: the recall splits each dividend between the income eligible to the 40 % allowance and the rest.
   // Minutes already approved keep the wording they were adopted with.
   // Asked of the companies under corporate tax: the distributions of the others are not eligible (CGI art. 158, 3, 2°).
+  // LAW-MISSING: the 40 % allowance only for distributions of companies at the IS, CGI art. 158, 3, 2° and 243 bis
   const allowanceSplitMissing =
     priorDividendsRequired && subjectToCorporateTax && !details.approvedOn && (details.priorDividends ?? []).some((d) => d.amountCents > 0 && d.eligibleCents == null)
-      ? 'Part des dividendes des exercices précédents éligible à l’abattement de 40\u00a0% (CGI art. 243 bis)'
+      ? `Part des dividendes des exercices précédents éligible à l’abattement de ${allowanceRate} (CGI art. 243 bis)`
       : null
   if (allowanceSplitMissing) missingDecision.push(allowanceSplitMissing)
   // "Ventilés par catégorie d'actions ou de parts": each dividend paid is split between the categories of the company
@@ -537,13 +638,15 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   missingAttendance.push(...missingBureau)
 
   // Stakes taken during the year (C. com. L233-6): fractions crossed and mention, from the percentages entered
-  const stakes = details.stakesTaken.map((stake) => ({ company: stake.company, ...stakeOutcome(stake), mention: stakeMention(stake) }))
+  const stakes = details.stakesTaken.map((stake) => ({ company: stake.company, ...stakeOutcome(stake, end), mention: stakeMention(stake, end) }))
   const missingReport = [...missingCommon, ...missingOfficers]
   if (!details.managementReport.activity) missingReport.push('Activité et situation de la société pendant l’exercice')
   if (!details.managementReport.outlook) missingReport.push('Évolution prévisible et perspectives')
   const commercialReport = Boolean(regime && regime.form !== 'SCI')
-  const patronageItem = commercialReport && reportDayOf(context, details) >= PATRONAGE_REPORT_FROM
-  const intangibleItem = commercialReport && category === 'large'
+  // Items of L232-1 II in the wording of the report day: mécénat (5° bis) from 2027-01-01, intangible resources (7°) for a large company
+  const itemsLaw = managementReport({ asOf: reportDayOf(context, details), category: category ?? 'micro', excludedEntity: false, holdsSecurities: false })
+  const patronageItem = commercialReport && itemsLaw.applicable && itemsLaw.items.patronage
+  const intangibleItem = commercialReport && category === 'large' && itemsLaw.applicable && itemsLaw.items.intangibleResources
   if (commercialReport) {
     const report = details.managementReport
     // L232-1 II: events after the closing and research and development are mentioned, "Aucun" when there are none.
@@ -572,7 +675,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   }
   if (!details.signatureCity) missingReport.push('Ville de signature')
   if (plan.errors.length > 0 && resultCents !== 0) missingReport.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
-  if (priorDividendsRequired && details.priorDividends == null) missingReport.push('Dividendes des trois exercices précédents (CGI art. 243 bis)')
+  if (priorDividendsRequired && details.priorDividends == null) missingReport.push(`Dividendes des ${recalledExercices} (CGI art. 243 bis)`)
   if (allowanceSplitMissing) missingReport.push(allowanceSplitMissing)
   if (categorySplitMissing) missingReport.push(categorySplitMissing)
 
@@ -675,6 +778,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     if (chosen !== 'none') items.push({ text: chosen === 'simplified' ? 'Déclaration de publication simplifiée.' : 'Déclaration de confidentialité.', sources: [SOURCES.L232_25, SOURCES.R123_111_1] })
     if (continuation) {
       items.push({
+        // LAW-MISSING: filing and publication within the month of the decision on an early dissolution, C. com. R223-36 and R225-166
         text: "Décision sur la dissolution anticipée (capitaux propres inférieurs à la moitié du capital) : dépôt au greffe et avis dans un journal d'annonces légales, dans le mois qui suit la décision.",
         sources: equityAlert?.sources ?? (regime.form === 'SARL' || regime.form === 'EURL' ? [SOURCES.L223_42] : [SOURCES.L225_248]),
       })
@@ -683,15 +787,19 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       text: "En cas de refus d'approbation : une copie de la délibération, dans le même délai.",
       sources: regime.filing.sources,
     })
+    // The last day of each channel from the approval (or its deadline) on (accountsFiling of @kledg/law, L232-22, L232-23)
+    const otherChannel = deadlineForm && filingBase ? filingDeadlineOf(filingBase, deadlineForm, !online) : null
+    const fromDay = details.approvedOn ? `après l'approbation du ${longDate(details.approvedOn)}` : `compté depuis la date limite d'approbation`
     notes.push(
-      online
-        ? `Délai : deux mois après l'approbation pour un dépôt en ligne${filing ? `, soit le ${longDate(filing)} au plus tard` : ''}.`
-        : `Délai : un mois après l'approbation (deux mois en cas de dépôt en ligne)${filing ? `, soit le ${longDate(filing)} au plus tard` : ''}.`,
+      filing
+        ? `Délai : le ${longDate(filing)} au plus tard pour un dépôt ${online ? 'en ligne' : 'papier'}${otherChannel?.required ? `, le ${longDate(otherChannel.deadline)} ${online ? 'pour un dépôt papier' : 'en cas de dépôt en ligne'}` : ''} (${fromDay}).`
+        : "Délai : compté depuis la date d'approbation des comptes, plus long pour un dépôt en ligne (C. com. art. L. 232-22 et L. 232-23).",
       "Dépôt sur le guichet unique des formalités des entreprises (formalites.entreprises.gouv.fr). Des frais de greffe s'appliquent : vérifiez le montant au paiement.",
+      // LAW-MISSING: fines and injunction for a missing filing, C. com. R247-3 and L123-5-1 (the filing of the report itself: accountsFiling.managementReportFiled)
       "Le rapport de gestion n'est pas déposé, sauf par une société cotée ou soumise à la publication d'informations en matière de durabilité (C. com. art. L. 232-6-3 ou L. 233-28-4)\u00a0: il est tenu à la disposition de toute personne qui en fait la demande.",
       "Un défaut de dépôt est puni de l'amende des contraventions de la cinquième classe (C. com. art. R. 247-3) et peut donner lieu à une injonction sous astreinte (art. L. 123-5-1).",
     )
-    if (regime.filingWorthApproval) notes.push(regime.filingWorthApproval.condition)
+    if (regime.filingWorthApproval) notes.push(filingWorthApprovalNote(regime, end))
   } else if (regime) {
     notes.push(
       "Une société civile ne dépose pas ses comptes au greffe : le procès-verbal et le rapport de la gérance sont conservés au registre de la société. Une société civile qui dépasse les seuils lui imposant un commissaire aux comptes peut avoir d'autres obligations : vérifiez avec votre conseil.",
@@ -713,7 +821,9 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   }
   if (approvalDeadline && meetingDate && meetingDate > approvalDeadline) {
     warnings.push(
-      `La date de la décision (${longDate(meetingDate)}) dépasse le délai de six mois (${longDate(approvalDeadline)}) : demandez une prolongation au président du tribunal de commerce avant l'échéance.`,
+      approvalLaw?.extendableByCourt
+        ? `La date de la décision (${longDate(meetingDate)}) dépasse le délai d'approbation (${longDate(approvalDeadline)}) : demandez une prolongation au président du tribunal de commerce avant l'échéance.`
+        : `La date de la décision (${longDate(meetingDate)}) dépasse le délai d'approbation (${longDate(approvalDeadline)}).`,
     )
   }
   // SARL written consultation: fifteen days at least from the receipt of the draft resolutions (R223-22), so the
@@ -724,7 +834,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       `Les associés disposent de quinze jours au moins à compter de la réception des projets de résolution (C. com. art. R. 223-22)\u00a0: envoyée le ${longDate(details.meeting.convocationDate)}, la lettre recommandée doit leur parvenir au plus tard le ${longDate(convocation)}. Envoyez la consultation plus tôt ou reportez la date limite de réponse.`,
     )
   } else if (convocation && details.meeting.convocationDate && details.meeting.convocationDate > convocation) {
-    warnings.push(`La convocation du ${longDate(details.meeting.convocationDate)} arrive moins de ${regime?.convocation?.minDays} jours avant l'assemblée : envoyez-la au plus tard le ${longDate(convocation)}.`)
+    warnings.push(`La convocation du ${longDate(details.meeting.convocationDate)} arrive moins de ${convocationDays} jours avant l'assemblée : envoyez-la au plus tard le ${longDate(convocation)}.`)
   }
   if (regime?.form === 'SARL' && holders.some((h) => h.status === 'remote')) {
     warnings.push(
@@ -738,6 +848,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const approval = resolutions.find((r) => r.id === 'approval')
   if (approval?.outcome.adopted === false) warnings.push("Les comptes ne sont pas approuvés : la délibération de refus est à déposer au greffe dans le même délai.")
   if (reportProduced && details.hasAuditor && regime?.form !== 'SCI') {
+    // LAW-MISSING: payment delays in the management report of an audited company, C. com. L441-14 and D441-6
     warnings.push("Le rapport de gestion d'une société dont les comptes sont certifiés indique les délais de paiement des fournisseurs et des clients (C. com. art. L. 441-14 et D. 441-6) : ajoutez ce tableau, Kledg ne le génère pas encore.")
   }
   const saysNone = (text: string | null) => text !== null && /^\s*aucun/i.test(text)
@@ -756,7 +867,15 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     warnings.push(`Le rapport de gestion ne mentionne aucune prise de participation alors que ${eur(stakesBooked)} sont portés au débit des comptes 261 et 266 sur l'exercice : une participation de plus du vingtième du capital d'une société française se mentionne (C. com. art. L. 233-6).`)
   }
   if (equityAlert) warnings.push(equityAlert.message)
+  // LAW-MISSING: corporate governance report of an SA, C. com. L225-37
   if (regime?.form === 'SA') warnings.push("Une SA établit aussi le rapport sur le gouvernement d'entreprise (C. com. art. L. 225-37), que Kledg ne génère pas.")
+  if (proposal.notice) warnings.push(proposal.notice)
+  // L123-16 before 31 May 2019: no medium companies, above the small thresholds a company is large (D123-200 of 2014)
+  if (category === 'medium' && !mediumCategoryExists(context.fiscalYear.startDate)) {
+    warnings.push(
+      "Pour un exercice ouvert avant le 31\u00a0mai 2019, le Code de commerce ne connaît pas de moyenne entreprise (C. com. art. L. 123-16 et D. 123-200, rédaction de 2014)\u00a0: au-delà des seuils de la petite entreprise, la société est une grande entreprise.",
+    )
+  }
   if (category && proposal.category !== category) {
     warnings.push(`Les chiffres de Kledg suggèrent la catégorie ${SIZE_LABELS[proposal.category].toLowerCase()} : vérifiez la catégorie retenue (deux exercices consécutifs).`)
   }

@@ -26,6 +26,7 @@
  */
 
 import { z } from 'zod'
+import { vatCreditAfterRefundRequest } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { calendarDay, centsField } from '@/lib/api/zod-fields'
@@ -133,7 +134,7 @@ export async function recordVatFiling(companyId: string, input: VatFilingInput, 
  * Returns the warning of a request under the minimum of CGI ann. II art.
  * 242-0 C: shown, not enforced.
  */
-function refundRule(period: Pick<VatPeriod, 'form'>, refundCents: number, computation: Pick<VatReturnComputation, 'result'> | null): string[] {
+function refundRule(period: Pick<VatPeriod, 'form' | 'end'>, refundCents: number, computation: Pick<VatReturnComputation, 'result'> | null): string[] {
   const { form } = period
   if (refundCents % 100 !== 0) {
     throw new ValidationError(
@@ -142,7 +143,10 @@ function refundRule(period: Pick<VatPeriod, 'form'>, refundCents: number, comput
   }
   const creditEuros = computation ? computation.result.refundableEuros : 0
   const creditLine = form === 'CA3' ? 'ligne 25' : 'ligne 35'
-  if (refundCents > creditEuros * 100) {
+  // The part requested is capped at the credit, the rest carried (CGI ann. II art. 242-0 E, @kledg/law): Kledg refuses a request above it
+  const law = vatCreditAfterRefundRequest({ asOf: period.end, creditCents: creditEuros * 100, refundRequestedCents: refundCents })
+  if (!law.applicable) throw new ValidationError('Kledg ne connaît pas la règle du remboursement des crédits de TVA à cette date (CGI, annexe II, art. 242-0 E).')
+  if (refundCents > law.refundCents) {
     throw new ValidationError(
       creditEuros > 0
         ? `Le remboursement demandé (${formatCentsFr(refundCents)}) dépasse le crédit de TVA de la période (${creditLine} : ${formatCentsFr(creditEuros * 100)}). Le crédit non remboursé se reporte ${form === 'CA3' ? 'ligne 27' : 'ligne 51'}.`

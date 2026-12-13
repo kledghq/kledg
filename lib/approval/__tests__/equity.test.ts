@@ -7,7 +7,6 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { equityBelowHalfCapital as lawRule } from '@kledg/law'
 import { buildApprovalPack } from '../pack'
 import { equityBelowHalfCapital, type EquityInput } from '../equity'
 import { complete, contextFor } from './fixtures'
@@ -115,6 +114,10 @@ describe('capital reduction duty since 11 March 2023 and closes of the real fisc
     expect(equityBelowHalfCapital(input({ approvedOn: '2026-06-20', followingYears: [{ startDate: '2024-01-01', endDate: '2024-12-31' }] }))?.restoreBy).toBe('2028-12-31')
   })
 
+  it('throws before the first version of the article the law holds', () => {
+    expect(() => equityBelowHalfCapital(input({ form: 'SARL', fiscalYear: { startDate: '2001-01-01', endDate: '2001-12-31' }, approvedOn: '2002-06-30' }))).toThrow(RangeError)
+  })
+
   it('does not apply to a company in sauvegarde or redressement judiciaire (last alinéa)', () => {
     expect(equityBelowHalfCapital(input({ inSafeguardOrReceivership: true }))).toBeNull()
     const pack = buildApprovalPack(contextFor('SAS', { equityCents: 300_000 }), { ...complete(), safeguardProceedings: true })
@@ -122,15 +125,19 @@ describe('capital reduction duty since 11 March 2023 and closes of the real fisc
     expect(pack.resolutions.map((r) => r.id)).not.toContain('continuation')
   })
 
-  it('gives the dates of the Catala rule of @kledg/law when no later fiscal year is held', () => {
-    for (const [endDate, approvedOn] of [['2025-12-31', '2026-06-30'], ['2026-02-28', '2026-08-31'], ['2025-06-30', '2025-10-30'], ['2027-03-15', '2027-09-10']] as const) {
+  it('gives the dates of an SA when no later fiscal year is held (four months, second close, al. 4)', () => {
+    const cases = [
+      ['2025-12-31', '2026-06-30', '2026-10-30', '2028-12-31', '2030-12-31'],
+      ['2026-02-28', '2026-08-31', '2026-12-31', '2029-02-28', '2031-02-28'],
+      ['2025-06-30', '2025-10-30', '2026-02-28', '2028-06-30', '2030-06-30'],
+      ['2027-03-15', '2027-09-10', '2028-01-10', '2030-03-15', '2032-03-15'],
+    ] as const
+    for (const [endDate, approvedOn, decisionDeadline, restoreBy, reduceBy] of cases) {
       const start = `${Number(endDate.slice(0, 4)) - 1}${endDate.slice(4)}`
       const alert = equityBelowHalfCapital(input({ form: 'SA', fiscalYear: { startDate: start, endDate }, approvedOn, totalAssetsCents: 20_000_000 }))
-      const notedEnd = `${Number(endDate.slice(0, 4)) + 1}${endDate.slice(4)}`
-      const law = lawRule({ asOf: approvedOn, form: 'SA', equityCents: 400_000, shareCapitalCents: 1_000_000, lossesNotedYearEnd: endDate === '2026-02-28' ? '2027-02-28' : notedEnd, totalAssetsCents: 20_000_000, minimumCapitalCents: 3_700_000 })
-      if (!law.applicable) throw new Error('no rule')
-      expect(alert, endDate).toMatchObject({ decisionDeadline: law.decisionDeadline, restoreBy: law.restoreBy })
-      expect(alert?.capitalReduction, endDate).toEqual(law.capitalReduction)
+      expect(alert, endDate).toMatchObject({ decisionDeadline, restoreBy })
+      // 1 % of 200 000 € is below the minimum capital of an SA: the threshold is 37 000 €, the capital of 10 000 € is not above it
+      expect(alert?.capitalReduction, endDate).toEqual({ thresholdCents: 3_700_000, capitalAboveThreshold: false, reduceBy })
     }
   })
 })

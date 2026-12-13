@@ -29,11 +29,12 @@ const isKind = (value: unknown): value is DisposalKind => typeof value === 'stri
 const euros = (cents: number) => fromCents(cents)
 
 /** Whether the sale bears VAT on its whole price: it decides the regularisation of the VAT deducted on the asset. */
-type SaleVat = 'unknown' | 'yes' | 'no'
+type SaleVat = 'unknown' | 'yes' | 'exempt' | 'no'
 const SALE_VAT_LABELS: Record<SaleVat, string> = {
   unknown: 'À préciser',
   yes: 'Cession soumise à la TVA',
-  no: 'Cession sans TVA',
+  exempt: 'Exonérée avec droit à déduction (exportation, livraison intracommunautaire)',
+  no: 'Cession sans TVA ni droit à déduction',
 }
 const SALE_VAT_VALUES = Object.keys(SALE_VAT_LABELS) as SaleVat[]
 
@@ -63,6 +64,9 @@ export function DisposalDialog({
   const [priceCents, setPriceCents] = React.useState<number | null>(null)
   const [priceRecorded, setPriceRecorded] = React.useState(false)
   const [saleVat, setSaleVat] = React.useState<SaleVat>('unknown')
+  const [buyerInvestmentGood, setBuyerInvestmentGood] = React.useState(false)
+  // Scrap, destruction, theft: the asset leaves the activity (CIBS art. L223-35, 5°), by default for a scrap only
+  const [linkBroken, setLinkBroken] = React.useState(true)
   const [preview, setPreview] = React.useState<DisposalPreview | null>(null)
   const [busy, setBusy] = React.useState<'preview' | 'record' | 'cancel' | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -74,6 +78,8 @@ export function DisposalDialog({
     setPriceCents(asset.disposalPrice != null ? toCents(asset.disposalPrice) : null)
     setPriceRecorded(false)
     setSaleVat('unknown')
+    setBuyerInvestmentGood(false)
+    setLinkBroken(!isKind(asset.disposalKind) || asset.disposalKind === 'scrap' || asset.disposalKind === 'sale')
     setPreview(null)
     setError(null)
   }, [open, asset])
@@ -95,6 +101,9 @@ export function DisposalDialog({
         price: priceCents === null ? null : fromCents(priceCents),
         priceRecorded,
         saleSubjectToVat: kind !== 'sale' || saleVat === 'unknown' ? null : saleVat === 'yes',
+        saleExemptWithDeduction: kind === 'sale' && saleVat === 'exempt' ? true : null,
+        buyerHoldsAsInvestmentGood: kind === 'sale' && saleVat === 'no' ? buyerInvestmentGood : null,
+        vatLinkBroken: kind === 'sale' ? null : linkBroken,
         dryRun,
       }),
     })
@@ -168,7 +177,13 @@ export function DisposalDialog({
           </div>
           <div className="space-y-2">
             <Label htmlFor="disposal-kind">Nature</Label>
-            <Select value={kind} onValueChange={(v) => change(setKind)(v as DisposalKind)}>
+            <Select
+              value={kind}
+              onValueChange={(v) => {
+                change(setKind)(v as DisposalKind)
+                setLinkBroken(v === 'scrap')
+              }}
+            >
               <SelectTrigger id="disposal-kind">
                 <SelectValue />
               </SelectTrigger>
@@ -207,10 +222,25 @@ export function DisposalDialog({
                 </SelectContent>
               </Select>
               <p id="disposal-sale-vat-hint" className="text-muted-foreground text-xs">
-                Sert à la régularisation de la TVA déduite à l&apos;acquisition&nbsp;: complément de déduction si la cession est soumise à la TVA, reversement sinon (CGI, annexe II, art. 207, III&nbsp;; CIBS, art. L223-41 et L223-42 à compter de 2027). Sans précision, Kledg la calcule comme soumise à la TVA et indique l&apos;autre montant.
+                Sert à la régularisation de la TVA déduite à l&apos;acquisition&nbsp;: complément de déduction si la cession est soumise à la TVA, reversement sinon (CGI, annexe II, art. 207, III&nbsp;; CIBS, art. L223-41 et L223-42 à compter de 2027, où une cession exonérée avec droit à déduction rend la taxe résiduelle intégralement déductible). Sans précision, Kledg la calcule comme soumise à la TVA et indique l&apos;autre montant.
               </p>
+              {saleVat === 'no' ? (
+                <div className="flex items-start gap-2 pt-1">
+                  <Checkbox id="disposal-buyer-investment-good" checked={buyerInvestmentGood} onCheckedChange={(v) => change(setBuyerInvestmentGood)(v === true)} />
+                  <Label htmlFor="disposal-buyer-investment-good" className="font-normal">
+                    L&apos;acquéreur est un assujetti pour lequel le bien est un bien d&apos;investissement (à compter de 2027, la taxe résiduelle lui est transférée, CIBS, art. L223-39 et L223-40)
+                  </Label>
+                </div>
+              ) : null}
             </div>
-          ) : null}
+          ) : (
+            <div className="flex items-start gap-2 sm:col-span-2">
+              <Checkbox id="disposal-link-broken" checked={linkBroken} onCheckedChange={(v) => change(setLinkBroken)(v === true)} />
+              <Label htmlFor="disposal-link-broken" className="font-normal">
+                Le bien quitte l&apos;activité de la société (à compter de 2027, rupture du lien avec les opérations taxées, taxe résiduelle non déductible, CIBS, art. L223-35, 5°). Décochez pour une destruction ou un vol liés à l&apos;activité (art. L221-17)&nbsp;: le bien perd seulement sa qualification de bien d&apos;investissement (art. L223-38).
+              </Label>
+            </div>
+          )}
         </div>
 
         {error ? (

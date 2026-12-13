@@ -16,6 +16,7 @@
  */
 
 import { z } from 'zod'
+import { form2033DDeficits, form2058BDeficits } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ownedFiscalYear } from '@/lib/accounting/manage-fiscal-years.service'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
@@ -24,8 +25,8 @@ import type { LedgerLine } from '@/lib/annexe/movements'
 import { loadAccountYears, parseStoredAnnexeDetails } from '@/lib/annexe/get-annexe.service'
 import { parseStoredDetails } from '@/lib/approval/get-approval.service'
 import { buildCorporateTax } from '@/lib/corporate-tax/load-corporate-tax.service'
-import { annualize, durationOf } from '@/lib/corporate-tax/rules'
-import { simplifiedRegimeCheck } from '@/lib/companies/regime-turnover'
+import { annualize, durationOf, liasseMillesimeOf } from '@/lib/corporate-tax/rules'
+import { isMainActivity, simplifiedRegimeCheck } from '@/lib/companies/regime-turnover'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { getParticipations } from '@/lib/group/get-participations.service'
 import { readIfAllowed } from '@/lib/group/perimeter'
@@ -34,18 +35,23 @@ import { getCapitalComposition } from '@/lib/reports/capital-composition/get-cap
 import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balance-sheet.service'
 import type { BalanceSheetLine } from '@/lib/reports/balance-sheet/types'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
+import { deductibilityOf } from '@/lib/provisions/tax'
 import { getYearEndInventory } from '@/lib/year-end/get-year-end-inventory.service'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents, toCents } from '@/lib/utils/money'
 import { assembleLiasse, type LiasseView } from './build-liasse'
-import { buildCapitalForm, buildSubsidiariesForm, CAPITAL_CODES_2033F, CAPITAL_CODES_2059F, DECLARATION_THRESHOLD_HUNDREDTHS, type AddressText, type CompanyIdentity, type HolderIdentity, type SubsidiaryIdentity } from './capital'
+import { buildCapitalForm, buildSubsidiariesForm, CAPITAL_CODES_2033F, CAPITAL_CODES_2059F, listedHoldings, type AddressText, type CompanyIdentity, type HolderIdentity, type SubsidiaryIdentity } from './capital'
 import type { LiasseForm } from './cells'
 import type { DeficitsInput } from './deficits'
 import { buildForm2033D } from './form-2033d'
 import { buildCoverForm } from './form-2065'
 import { incomeStatementProvisions, isProvisionAccount, provisionMovements, type ProvisionRegisterItem, type ProvisionsInput } from './provisions'
+import { buildForm2054Bis } from './form-2054bis'
 import { buildForm2055 } from './form-2055'
+import { buildForm2059B } from './form-2059b'
+import { buildForm2059D } from './form-2059d'
+import { loadLiasseAnswers } from './liasse-answers.service'
 import { buildForm2056 } from './form-2056'
 import { buildForm2057 } from './form-2057'
 import { buildForm2058B } from './form-2058b'
@@ -140,7 +146,7 @@ async function loadRegister(companyId: string, fiscalYearId: string): Promise<Pr
     .filter((p) => p.status !== 'not_in_year' || p.openingCents !== 0)
     .map((p) => {
       const validated = p.entry?.status === 'validated' ? p.bookedCents : 0
-      return { label: p.label, category: p.category, accountCode: p.accountCode, taxDeductible: p.taxDeductible, movementCents: validated, closingCents: p.openingCents + validated }
+      return { label: p.label, category: p.category, accountCode: p.accountCode, taxDeductible: deductibilityOf(p.taxNature, p.taxDeductible) !== 'none', movementCents: validated, closingCents: p.openingCents + validated }
     })
 }
 
@@ -276,6 +282,21 @@ async function loadPreviousTurnovers(companyId: string, startDate: Date): Promis
   return [turnovers[0] ?? null, turnovers[1] ?? null]
 }
 
+/**
+ * The millésime of the forms of an exercice closed on `closing`
+ * (`liasseMillesimeOf`) when @kledg/law holds them, else the nearest one it
+ * holds (the caller says so); the deficits table stands for the liasse of
+ * the regime (2033-SD or 2050-LIASSE).
+ */
+function heldMillesime(regime: CorporateTaxRegime, wanted: number): number {
+  const held = (millesime: number) => (regime === 'simplified' ? form2033DDeficits({ millesime, boxes: {} }) : form2058BDeficits({ millesime, boxes: {} })).available
+  for (let gap = 0; gap <= 10; gap++) {
+    if (held(wanted + gap)) return wanted + gap
+    if (gap > 0 && held(wanted - gap)) return wanted - gap
+  }
+  return wanted
+}
+
 export async function getLiasse(companyId: string, fiscalYearId: string, access: GroupAccess | null, now?: Date): Promise<LiasseView> {
   const fy = await ownedFiscalYear(companyId, fiscalYearId)
   const fiscalYear = { id: fy.id, year: fy.year, startDate: day(fy.startDate), endDate: day(fy.endDate), isClosed: fy.isClosed }
@@ -347,11 +368,13 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
   ]
   const duration = durationOf(fiscalYear.startDate, fiscalYear.endDate)
   const vat = vatTotals(vatLines)
-  const listed = subsidiaries.filter((x) => x.ownershipHundredths >= DECLARATION_THRESHOLD_HUNDREDTHS).length
+  const wantedMillesime = liasseMillesimeOf(fiscalYear.endDate)
+  const millesime = heldMillesime(regime, wantedMillesime)
+  const listed = listedHoldings(subsidiaries.map((x) => x.ownershipHundredths), millesime).filter(Boolean).length
   if (regime === 'simplified') {
     forms.push(
-      buildForm2033D({ provisions, deficits, deficitsWhy, vat }),
-      buildValueAddedForm({ form: { id: '2033-E', number: '2033-E-SD' }, notice: '2033-NOT-SD', codes: VALUE_ADDED_CODES_2033E, fiscalYear, duration, accounts, employees }),
+      buildForm2033D({ provisions, deficits, deficitsWhy, vat }, millesime),
+      buildValueAddedForm({ form: { id: '2033-E', number: '2033-E-SD' }, notice: '2033-NOT-SD', codes: VALUE_ADDED_CODES_2033E, fiscalYear, duration, accounts, employees, millesime }),
       buildCapitalForm({
         form: { id: '2033-F', number: '2033-F-SD', title: 'Composition du capital social' },
         codes: CAPITAL_CODES_2033F,
@@ -359,25 +382,28 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
         company: identity,
         holders: holders.holders,
         compositionChecks: holders.composition.checks,
-      }),
-      buildSubsidiariesForm({ form: { id: '2033-G', number: '2033-G-SD', title: 'Filiales et participations' }, countBox: '905', identifier: 'siren', company: identity, subsidiaries, unreachable, titresCents, unattributed }),
+      }, millesime),
+      buildSubsidiariesForm({ form: { id: '2033-G', number: '2033-G-SD', title: 'Filiales et participations' }, countBox: '905', identifier: 'siren', company: identity, subsidiaries, unreachable, titresCents, unattributed }, millesime),
     )
   } else {
-    const [accountYears, previousAllocation] = await Promise.all([loadAccountYears(companyId, fy.id), loadPreviousAllocation(companyId, fy.startDate)])
+    const [accountYears, previousAllocation, answers] = await Promise.all([loadAccountYears(companyId, fy.id), loadPreviousAllocation(companyId, fy.startDate), loadLiasseAnswers(companyId, fy.id)])
     const debts = findLine(sheet.passif.lines, 'EC')
     const leasing = annexe.commitments?.items.filter((c) => c.kind === 'leasing' && c.amountCents !== null).reduce((sum, c) => sum + (c.amountCents ?? 0), 0) ?? null
     forms.push(
-      buildForm2055({ movements: provisions.movements, accounts: accountYears }),
-      buildForm2056(provisions),
+      buildForm2054Bis(answers, millesime),
+      buildForm2055({ movements: provisions.movements, accounts: accountYears, answers }, millesime),
+      buildForm2056(provisions, millesime),
       buildForm2057({
         accounts: accountYears,
         receivableMaturities: annexe.receivableMaturities,
         debtMaturities: annexe.debtMaturities,
         balanceSheetDebtsCents: debts ? (toCents(debts.value) ?? 0) : null,
-      }),
-      buildForm2058B({ deficits, deficitsWhy, register }),
-      buildForm2058C({ accounts: accountYears, vat, approvedAllocation: previousAllocation, leasingCommitmentsCents: leasing || null, subsidiaries: { listed, unreachable } }),
-      buildValueAddedForm({ form: { id: '2059-E', number: '2059-E-SD' }, notice: '2032-NOT-SD', codes: VALUE_ADDED_CODES_2059E, fiscalYear, duration, accounts, employees }),
+      }, millesime),
+      buildForm2058B({ deficits, deficitsWhy, register }, millesime),
+      buildForm2058C({ accounts: accountYears, vat, approvedAllocation: previousAllocation, leasingCommitmentsCents: leasing || null, subsidiaries: { listed, unreachable } }, millesime),
+      buildForm2059B(answers, millesime),
+      buildForm2059D(answers, millesime),
+      buildValueAddedForm({ form: { id: '2059-E', number: '2059-E-SD' }, notice: '2032-NOT-SD', codes: VALUE_ADDED_CODES_2059E, fiscalYear, duration, accounts, employees, millesime }),
       buildCapitalForm({
         form: { id: '2059-F', number: '2059-F-SD', title: 'Composition du capital social' },
         codes: CAPITAL_CODES_2059F,
@@ -385,15 +411,28 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
         company: identity,
         holders: holders.holders,
         compositionChecks: holders.composition.checks,
-      }),
-      buildSubsidiariesForm({ form: { id: '2059-G', number: '2059-G-SD', title: 'Filiales et participations' }, countBox: 'P5', identifier: 'siret', company: identity, subsidiaries, unreachable, titresCents, unattributed }),
+      }, millesime),
+      buildSubsidiariesForm({ form: { id: '2059-G', number: '2059-G-SD', title: 'Filiales et participations' }, countBox: 'P5', identifier: 'siret', company: identity, subsidiaries, unreachable, titresCents, unattributed }, millesime),
     )
   }
   const warnings = drafts > 0 ? [`${drafts} écriture${drafts > 1 ? 's' : ''} en brouillon sur l'exercice : elle${drafts > 1 ? 's' : ''} ne compte${drafts > 1 ? 'nt' : ''} qu'une fois validée${drafts > 1 ? 's' : ''}.`] : []
+  if (millesime !== wantedMillesime) {
+    warnings.push(
+      `Kledg ne tient pas encore les formulaires de la liasse du millésime ${wantedMillesime} (exercice clos le ${fiscalYear.endDate.split('-').reverse().join('/')}) : les tableaux sont préparés sur ceux du millésime ${millesime}, à vérifier sur les formulaires de l'année.`,
+    )
+  }
   if (fiscalYear.endDate >= todayParis(now)) warnings.push("L'exercice n'est pas terminé : la liasse se prépare après la clôture, sur les comptes définitifs.")
   if (regime === 'simplified') {
-    const [previousYearCents, yearBeforeCents] = await loadPreviousTurnovers(companyId, fy.startDate)
-    const check = simplifiedRegimeCheck({ asOf: fiscalYear.endDate, previousYearCents, yearBeforeCents })
+    const [[previousYearCents, yearBeforeCents], regimeRow] = await Promise.all([
+      loadPreviousTurnovers(companyId, fy.startDate),
+      // The main activity typed with the regime in force at the closing (tax settings of the company)
+      prisma.taxRegimeHistory.findFirst({
+        where: { companyId, regimeType: 'corporateTax', startDate: { lte: fy.endDate }, OR: [{ endDate: null }, { endDate: { gte: fy.endDate } }] },
+        orderBy: { startDate: 'desc' },
+        select: { mainActivity: true },
+      }),
+    ])
+    const check = simplifiedRegimeCheck({ asOf: fiscalYear.endDate, previousYearCents, yearBeforeCents, mainActivity: isMainActivity(regimeRow?.mainActivity) ? regimeRow.mainActivity : null })
     if (check.warning) warnings.push(check.warning)
   }
   return assembleLiasse({ ...base, status: 'ready', regime, forms, warnings })

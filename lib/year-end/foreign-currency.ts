@@ -51,18 +51,33 @@
  *   which stay.
  */
 
-import { foreignCashClosing, foreignCurrencyClosing } from '@kledg/law'
+import { conversionDifferenceAccount, exchangeLossProvision, foreignCashClosing, foreignCurrencyClosing } from '@kledg/law'
+import { chartAccount, listedAccount, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
 
+/** The subdivision of 476 or 477 of a conversion difference (conversionDifferenceAccount of @kledg/law, PCG art. 420-8). */
+function conversionAccount(item: 'receivable' | 'debt', increase: boolean): ChartAccountRef {
+  const { subdivision, account } = conversionDifferenceAccount({ item, increase })
+  const ref = subdivision ?? account
+  if (!ref) throw new Error(`@kledg/law gives no conversion account for a ${item}`)
+  return chartAccount(ref)
+}
+
+/**
+ * Accounts of the closing in a foreign currency: the conversion differences
+ * from @kledg/law; the provision (1515), its allowance and reversal (6865,
+ * 7865) and the differences on cash (666, 766) are the accounts of the list
+ * Kledg uses for them (PCG art. 420-6, 420-7), with their labels.
+ */
 export const CONVERSION_ACCOUNTS = {
-  receivableLoss: { code: '4761', label: 'Diminution des créances' },
-  debtLoss: { code: '4762', label: 'Augmentation des dettes' },
-  receivableGain: { code: '4771', label: 'Augmentation des créances' },
-  debtGain: { code: '4772', label: 'Diminution des dettes' },
-  provision: { code: '1515', label: 'Provisions pour pertes de change' },
-  dotation: { code: '6865', label: 'Dotations aux provisions financières' },
-  reprise: { code: '7865', label: 'Reprises sur provisions financières' },
-  exchangeLoss: { code: '666', label: 'Pertes de change financières' },
-  exchangeGain: { code: '766', label: 'Gains de change financiers' },
+  receivableLoss: conversionAccount('receivable', false),
+  debtLoss: conversionAccount('debt', true),
+  receivableGain: conversionAccount('receivable', true),
+  debtGain: conversionAccount('debt', false),
+  provision: listedAccount('1515'),
+  dotation: listedAccount('6865'),
+  reprise: listedAccount('7865'),
+  exchangeLoss: listedAccount('666'),
+  exchangeGain: listedAccount('766'),
 } as const
 
 /** Reference of the entry of the conversion differences (476, 477) of a closing. */
@@ -93,6 +108,7 @@ export function foreignCurrencyOf(code: string | null | undefined): string | nul
 
 export type PositionKind = 'receivable' | 'debt' | 'cash'
 
+// LAW-MISSING: which accounts are monetary items converted at the closing rate (cash 51 and 53; 16, 17, 267, 268, 27, 40 to 46; not the advances 4091 and 4191), PCG art. 420-5
 const CASH_PREFIXES = ['51', '53'] as const
 /** Loans and borrowings, receivables and debts attached to holdings, third parties. */
 const MONETARY_PREFIXES = ['16', '17', '267', '268', '27', '40', '41', '42', '43', '44', '45', '46'] as const
@@ -324,7 +340,12 @@ export function convertCurrency(
     }
   }
   // Art. 420-6, 3°: the position serves the provision alone, the differences above stay in full
-  if (globalPosition) requiredProvisionCents = Math.max(0, unrealisedLossCents - unrealisedGainCents)
+  if (globalPosition) {
+    requiredProvisionCents = exchangeLossProvision({
+      items: [{ currency, unrealisedLossCents, unrealisedGainCents, inOverallPosition: true }],
+      overallPosition: true,
+    }).provisionCents
+  }
   const provisionMovementCents = requiredProvisionCents - bookedProvisionCents
   return {
     currency,

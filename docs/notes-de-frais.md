@@ -96,11 +96,7 @@ L'éditeur affiche sous chaque repas la part déductible, la part non déductibl
 
 ### Indemnités kilométriques
 
-Barème forfaitaire du CGI, annexe IV, art. 6 B (l'arrêté du 27 mars 2023 n'a fait que modifier cet article), appliqué par l'URSSAF (une indemnité dans la limite du barème est exonérée de cotisations) et versionné par année dans `lib/expense-reports/mileage-scale.ts` :
-
-| Années | Source |
-| --- | --- |
-| 2022 à 2026 | CGI, annexe IV, art. 6 B, rédaction de l'arrêté du 27 mars 2023 (JORF du 7 avril 2023), BOI-BAREME-000001-20230720 ; barème reconduit à l'identique pour 2024, 2025 et 2026 (URSSAF, Indemnités kilométriques) |
+Barème forfaitaire du CGI, annexe IV, art. 6 B, fixé chaque année par un arrêté qui modifie cet article, appliqué par l'URSSAF (une indemnité dans la limite du barème est exonérée de cotisations). Le barème est celui de `mileageAllowance` de `@kledg/law` (`lib/expense-reports/mileage-scale.ts`) : le barème des revenus d'une année est la version de l'article en vigueur au 31 décembre de l'année suivante, connue depuis les revenus de 2012.
 
 - Voitures de 3 CV et moins à 7 CV et plus (tranches jusqu'à 5 000 km, de 5 001 à 20 000 km, au-delà), motos (1 ou 2 CV, 3 à 5 CV, plus de 5 CV) et cyclomoteurs (tranches jusqu'à 3 000 km, de 3 001 à 6 000 km, au-delà).
 - Véhicule électrique : majoration de 20 % (CGI, annexe IV, art. 6 B, II ; BOI-BAREME-000001).

@@ -20,6 +20,7 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import { TRAINING_ORIGINS, type TrainingOrigin } from '@/lib/training-report/origins'
 import type { CountHours, TrainingReportData } from '@/lib/training-report/schemas'
 import type { TrainingReportView } from '@/lib/training-report/load-training-report.service'
+import { trainingReportBefore } from './report-deadline'
 
 const LOAD_ERROR = 'Le bilan pédagogique et financier ne s’est pas chargé. Réessayez dans un instant.'
 const SAVE_ERROR = 'Le bilan n’a pas été enregistré. Réessayez dans un instant.'
@@ -233,6 +234,7 @@ function FramesForm({ companyId, view, canWrite, onSaved }: { companyId: string;
         </CardContent>
       </Card>
 
+      {/* LAW-MISSING: line 10 of cadre C of the BPF (products from another training provider), cerfa 10443; no form function for the BPF in @kledg/law */}
       <FrameTable title="G. Stagiaires confiés par un autre organisme de formation" description="Correspond aux produits de la ligne 10 du cadre C.">
         <PairRow code="5" label="Formations confiées à votre organisme par un autre organisme" value={data.entrusted} onChange={(v) => set('entrusted', v)} disabled={disabled} />
       </FrameTable>
@@ -368,6 +370,7 @@ export function TrainingReportPage({ companyId }: { companyId: string }) {
   const base = `/api/companies/${encodeURIComponent(companyId)}/training-report`
   const { data, error, loading, reload } = useJson<TrainingReportView>(`${base}${fyParam ? `?fiscalYearId=${encodeURIComponent(fyParam)}` : ''}`, LOAD_ERROR)
   const view = data && (!fyParam || data.fiscalYear?.id === fyParam) ? data : null
+  const reportBefore = (view?.fiscalYear ? trainingReportBefore(Number(view.fiscalYear.endDate.slice(0, 4)) + 1) : trainingReportBefore()) ?? 'la date légale'
 
   const choose = (id: string) => {
     const params = new URLSearchParams(searchParams?.toString() ?? '')
@@ -380,7 +383,7 @@ export function TrainingReportPage({ companyId }: { companyId: string }) {
     <div className="space-y-6">
       <PageHeader
         title="Bilan pédagogique et financier"
-        description="Le bilan annuel d’un organisme de formation (cerfa 10443), à déposer avant le 30 avril sur Mon Activité Formation : Kledg calcule l’origine des produits depuis les comptes, vous saisissez les stagiaires et les heures."
+        description={`Le bilan annuel d’un organisme de formation (cerfa 10443), à déposer avant le ${reportBefore} sur Mon Activité Formation : Kledg calcule l’origine des produits depuis les comptes, vous saisissez les stagiaires et les heures.`}
         actions={
           canExport && view?.fiscalYear ? (
             <Button asChild variant="outline">

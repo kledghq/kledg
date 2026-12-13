@@ -18,7 +18,8 @@
  *    years) and the share distributed;
  * 4. the director's dividends (his share of the capital) and, for a TNS,
  *    those of the spouse or PACS partner and the minor children (their
- *    share, familyShareBp), their prélèvements sociaux of 18,6 %, or the
+ *    share, familyShareBp), their prélèvements sociaux (CSG, CRDS and
+ *    prélèvement de solidarité of the year), or the
  *    social contributions on the part of these dividends above 10 % of the
  *    capital and premiums they hold and of their current accounts, owed by
  *    the director (CSS art. L136-3, II, 2°);
@@ -39,10 +40,11 @@
  * net income, from 0 to R, on a grid refined around the best point.
  */
 
-import { taxAtRates } from '@/lib/corporate-tax/rules'
+import { deductibleCsg, distributableProfit, dividendAbatement, dividendFlatTax, selfEmployedDividendShare } from '@kledg/law'
+import { held, taxAtRates } from '@/lib/corporate-tax/rules'
 import { legalReserveFor } from '@/lib/accounting/result-allocation/compute'
-import { dependentsFromParts, differentialContribution, highIncomeContribution, incomeTax, jointTaxation, mulDiv, rate, salaryAfterDeduction, smoothingApplies, type IncomeTaxResult } from './income-tax'
-import { contributionContext, RULES, RULES_YEAR } from './rules'
+import { differentialContribution, highIncomeContribution, householdOf, incomeTax, mulDiv, rate, salaryAfterDeduction, scaleIncomeYear, taxDay, type Household, type IncomeTaxResult } from './income-tax'
+import { contributionContext, RULES_YEAR } from './rules'
 import { employeePayForCost, tnsContributions, tnsPayForCost, type ContributionLine } from './social-contributions'
 import type { DividendTaxation, RemunerationInputs } from './schemas'
 
@@ -153,29 +155,44 @@ interface HighIncomeLevies {
  *   scale is applied), plus the dividends at the PFU, plus the abatement (a bis), plus the other amounts entered.
  * - CGI art. 223 sexies on it, smoothed (II, 1) when the two previous years are given.
  * - CGI art. 224 from the incomes of 2025 (the year of the ceiling, the year the fiscal year ends): its
- *   revenu de référence is the revenu fiscal de référence less the abatement (II, 1°); the contribution of
- *   223 sexies is taken without the smoothing (IV, B, 1°) and less its part of the abatement (IV, B, 2°),
- *   in proportion of the incomes (BOI-IR-CDHR-10 §380).
+ *   revenu de référence is the revenu fiscal de référence less the abatement (II, 1°); @kledg/law takes the
+ *   contribution of 223 sexies without the smoothing and, as the version of the year says, less its part of
+ *   the abatement.
  */
-function highIncomeLevies(inputs: RemunerationInputs, scale: IncomeTaxResult, flatDividendsCents: number, flatTaxCents: number, abatementCents: number): HighIncomeLevies {
-  const joint = jointTaxation(inputs.householdParts)
+function highIncomeLevies(inputs: RemunerationInputs, tax: TaxSetting, scale: IncomeTaxResult, flatDividendsCents: number, flatTaxCents: number, abatementCents: number): HighIncomeLevies {
+  const joint = tax.household.joint
   const reference = scale.taxableIncomeCents + flatDividendsCents + abatementCents + (inputs.otherReferenceIncomeCents ?? 0)
-  const smoothing = inputs.highIncomeSmoothing
-  const highIncomeCents = highIncomeContribution(reference, joint, smoothing)
-  const smoothed = smoothing !== undefined && smoothingApplies(reference, joint, smoothing)
-  let differentialCents = 0
-  if ((inputs.ceilingYear ?? RULES_YEAR) >= RULES.incomeTax.differential.fromIncomeYear) {
-    const income = reference - abatementCents
-    const unsmoothed = highIncomeContribution(reference, joint)
-    differentialCents = differentialContribution({
-      referenceIncomeCents: income,
-      joint,
-      incomeTaxCents: scale.taxCents + flatTaxCents,
-      highIncomeContributionCents: reference > 0 ? mulDiv(unsmoothed, income, reference) : 0,
-      dependents: inputs.dependents ?? dependentsFromParts(inputs.householdParts),
-    })
-  }
-  return { referenceIncomeCents: reference, highIncomeCents, smoothed, differentialCents }
+  const high = highIncomeContribution(reference, joint, tax.asOf, inputs.highIncomeSmoothing)
+  const differentialCents = differentialContribution({
+    incomeYear: tax.incomeYear,
+    referenceIncomeCents: reference,
+    excludedCents: abatementCents,
+    joint,
+    incomeTaxCents: scale.taxCents + flatTaxCents,
+    dependents: tax.household.dependents,
+  })
+  return { referenceIncomeCents: reference, highIncomeCents: high.contributionCents, smoothed: high.smoothed, differentialCents }
+}
+
+/** The year of the incomes, the day their tax is computed (taxDay) and the household, for the income tax of a simulation. */
+interface TaxSetting {
+  incomeYear: number
+  asOf: string
+  /** The last day of the year of the incomes: the dividends are read as received that year (CGI art. 158 and 200 A, 154 quinquies). */
+  incomeAsOf: string
+  household: Household
+}
+
+const taxSettings = new WeakMap<RemunerationInputs, TaxSetting>()
+
+function taxSetting(inputs: RemunerationInputs): TaxSetting {
+  const known = taxSettings.get(inputs)
+  if (known) return known
+  const incomeYear = inputs.ceilingYear ?? RULES_YEAR
+  const asOf = taxDay(incomeYear)
+  const setting = { incomeYear, asOf, incomeAsOf: `${incomeYear}-12-31`, household: householdOf(inputs, asOf) }
+  taxSettings.set(inputs, setting)
+  return setting
 }
 
 /**
@@ -183,18 +200,18 @@ function highIncomeLevies(inputs: RemunerationInputs, scale: IncomeTaxResult, fl
  * dividends at the PFU or at the scale, and its contributions on high
  * incomes.
  */
-function householdTax(inputs: RemunerationInputs, payTaxableCents: number, dividendCents: number, leviedCents: number, taxation: 'pfu' | 'bareme') {
-  const pay = salaryAfterDeduction(payTaxableCents)
+function householdTax(inputs: RemunerationInputs, tax: TaxSetting, payTaxableCents: number, dividendCents: number, leviedCents: number, taxation: 'pfu' | 'bareme') {
+  const pay = salaryAfterDeduction(payTaxableCents, tax.asOf)
   if (taxation === 'pfu') {
-    const scale = incomeTax(inputs.otherIncomeCents + pay, inputs.householdParts)
-    const pfuCents = rate(dividendCents, RULES.dividends.pfuIncomeTaxBp)
-    return { scaleCents: scale.taxCents, pfuCents, marginalRateBp: scale.marginalRateBp, ...highIncomeLevies(inputs, scale, dividendCents, pfuCents, 0) }
+    const scale = incomeTax(inputs.otherIncomeCents + pay, tax.household, tax.asOf)
+    const pfuCents = held(dividendFlatTax({ asOf: tax.incomeAsOf, grossCents: dividendCents }), 'le prélèvement forfaitaire unique (CGI, art. 200 A)', tax.incomeAsOf).taxCents
+    return { scaleCents: scale.taxCents, pfuCents, marginalRateBp: scale.marginalRateBp, ...highIncomeLevies(inputs, tax, scale, dividendCents, pfuCents, 0) }
   }
-  const abatement = rate(dividendCents, RULES.dividends.abatementBp)
+  const abatement = held(dividendAbatement({ asOf: tax.incomeAsOf, dividendsCents: dividendCents }), 'l’abattement de 40 % sur les dividendes (CGI, art. 158, 3, 2°)', tax.incomeAsOf).abatementCents
   const dividends = dividendCents - abatement
-  const deductibleCsg = rate(leviedCents, RULES.dividends.deductibleCsgBp)
-  const scale = incomeTax(Math.max(inputs.otherIncomeCents + pay + dividends - deductibleCsg, 0), inputs.householdParts)
-  return { scaleCents: scale.taxCents, pfuCents: 0, marginalRateBp: scale.marginalRateBp, ...highIncomeLevies(inputs, scale, 0, 0, abatement) }
+  const csgDeductible = held(deductibleCsg({ asOf: tax.incomeAsOf, income: 'capital_on_scale', baseCents: leviedCents }), 'la CSG déductible (CGI, art. 154 quinquies, II)', tax.incomeAsOf).deductibleCents
+  const scale = incomeTax(Math.max(inputs.otherIncomeCents + pay + dividends - csgDeductible, 0), tax.household, tax.asOf)
+  return { scaleCents: scale.taxCents, pfuCents: 0, marginalRateBp: scale.marginalRateBp, ...highIncomeLevies(inputs, tax, scale, 0, 0, abatement) }
 }
 
 /** One scenario: `costCents` of the budget spent on the remuneration. */
@@ -229,15 +246,25 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
 
   // 2. Company and IS
   const profitBeforeTax = budget - remunerationCost
-  const corporateTax = taxAtRates(profitBeforeTax, inputs.reducedRate, inputs.reducedRateCeilingCents).taxCents
+  // The rates of art. 219, I of the year the fiscal year ends (@kledg/law)
+  const corporateTax = taxAtRates(`${context.year}-12-31`, profitBeforeTax, inputs.reducedRate, inputs.reducedRateCeilingCents).taxCents
   const profitAfterTax = profitBeforeTax - corporateTax
 
   // 3. Legal reserve and dividends
   const legalReserve =
     inputs.legalReserveRequired && profitAfterTax > 0
-      ? legalReserveFor({ resultCents: profitAfterTax, legalReserveCents: inputs.legalReserveCents, capitalCents: inputs.capitalCents, retainedEarningsCents: 0, priorLossesCents: inputs.priorLossesCents })
+      ? legalReserveFor(
+          { resultCents: profitAfterTax, legalReserveCents: inputs.legalReserveCents, capitalCents: inputs.capitalCents, retainedEarningsCents: 0, priorLossesCents: inputs.priorLossesCents },
+          // Decided at the latest six months after the closing of the year simulated (calendar year assumed)
+          `${context.year + 1}-06-30`,
+        )
       : 0
-  const distributable = Math.max(profitAfterTax - inputs.priorLossesCents - legalReserve, 0)
+  // Bénéfice distribuable of the year (C. com. art. L232-11), without the report à nouveau of earlier years.
+  const decisionDay = `${context.year + 1}-06-30`
+  const distributable = Math.max(
+    held(distributableProfit({ asOf: decisionDay, profitCents: profitAfterTax, priorLossesCents: inputs.priorLossesCents, reserveAllocationsCents: legalReserve, retainedEarningsCents: 0 }), 'le bénéfice distribuable (C. com., art. L232-11)', decisionDay).distributableCents,
+    0,
+  )
   const dividends = Math.floor((distributable * inputs.distributionBp) / 10_000)
   const received = Math.floor((dividends * inputs.shareBp) / 10_000)
 
@@ -256,24 +283,31 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
     const householdShareBp = Math.min(inputs.shareBp + (inputs.familyShareBp ?? 0), 10_000)
     const householdReceived = Math.max(Math.floor((dividends * householdShareBp) / 10_000), received)
     const capitalHeld = mulDiv(inputs.capitalCents, householdShareBp, 10_000)
-    threshold = rate(capitalHeld + inputs.premiumsCents + inputs.currentAccountCents, RULES.dividends.tnsThresholdBp)
+    const share = held(
+      selfEmployedDividendShare({ asOf: context.asOf, dividendsCents: householdReceived, capitalAndPremiumsCents: capitalHeld + inputs.premiumsCents, currentAccountsCents: inputs.currentAccountCents }),
+      'la part des dividendes d’un non salarié soumise à cotisations (CSS, art. L136-3, II, 2°)',
+      context.asOf,
+    )
+    threshold = share.thresholdCents
     // The family's dividends: their share of the distribution, in the household's income (CGI art. 6, 1 and 3).
     familyReceived = householdReceived - received
-    householdActivityPart = Math.max(householdReceived - threshold, 0)
+    householdActivityPart = share.subjectCents
     activityPart = householdReceived > 0 ? mulDiv(householdActivityPart, received, householdReceived) : 0
     if (householdActivityPart > 0) tnsOnDividends = tnsContributions(cost + householdActivityPart, context).totalCents - tnsContributions(cost, context).totalCents
   }
   const levied = received - activityPart
-  const socialLevies = rate(levied, RULES.dividends.socialLeviesBp)
+  // CSG, CRDS and prélèvement de solidarité of the year (rules.ts dividendLevies).
+  const socialLevies = rate(levied, context.dividendLeviesBp.totalBp)
   const familyLevied = familyReceived - (householdActivityPart - activityPart)
-  const familySocialLevies = rate(familyLevied, RULES.dividends.socialLeviesBp)
+  const familySocialLevies = rate(familyLevied, context.dividendLeviesBp.totalBp)
 
   // 5. Income tax
-  const before = incomeTax(inputs.otherIncomeCents, inputs.householdParts)
-  const leviesBefore = highIncomeLevies(inputs, before, 0, 0, 0)
+  const tax = taxSetting(inputs)
+  const before = incomeTax(inputs.otherIncomeCents, tax.household, tax.asOf)
+  const leviesBefore = highIncomeLevies(inputs, tax, before, 0, 0, 0)
   const without = before.taxCents + leviesBefore.highIncomeCents + leviesBefore.differentialCents
   const options = (['pfu', 'bareme'] as const).map((taxation) => {
-    const t = householdTax(inputs, pay.taxableCents, received + familyReceived, levied + familyLevied, taxation)
+    const t = householdTax(inputs, tax, pay.taxableCents, received + familyReceived, levied + familyLevied, taxation)
     return { taxation, withCents: t.scaleCents + t.pfuCents + t.highIncomeCents + t.differentialCents, ...t }
   })
   const choice: DividendTaxation = inputs.dividendTaxation
@@ -369,6 +403,9 @@ export function optimalCost(inputs: RemunerationInputs): number {
 
 const CURVE_POINTS = 20
 
+/** A rate in basis points, in French: 0,75 %. */
+const percentFr = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0%`
+
 export function simulate(inputs: RemunerationInputs): Simulation {
   const budget = Math.max(inputs.resultBeforePayCents, 0)
   const scenarios: Record<ScenarioId, ScenarioResult> = {
@@ -405,17 +442,28 @@ function simulationNotes(inputs: RemunerationInputs, scenarios: Record<ScenarioI
   }
   if (Object.values(scenarios).some((s) => s.incomeTax.differentialContributionCents !== 0)) {
     notes.push(
-      `La contribution différentielle sur les hauts revenus (CGI, art. 224) porte l’imposition du foyer à 20\u00a0% de son revenu de référence (revenu fiscal de référence sans l’abattement de 40\u00a0%), après 1\u00a0500\u00a0€ par personne à charge${inputs.dependents === undefined ? ' (nombre estimé d’après les parts)' : ''} et 12\u00a0500\u00a0€ pour un couple. Les revenus exceptionnels retenus pour le quart, les réductions et crédits d’impôt et l’acompte de décembre ne sont pas simulés.`,
+      `La contribution différentielle sur les hauts revenus (CGI, art. 224) porte l’imposition du foyer à 20\u00a0% de son revenu de référence (revenu fiscal de référence sans l’abattement de 40\u00a0%), après 1\u00a0500\u00a0€ par personne à charge${inputs.dependents === undefined ? ' (les enfants à charge, sauf nombre saisi)' : ''} et 12\u00a0500\u00a0€ pour un couple. Les revenus exceptionnels retenus pour le quart, les réductions et crédits d’impôt et l’acompte de décembre ne sont pas simulés.`,
     )
   }
   const context = contributionContext(inputs)
-  if (inputs.ceilingYear !== undefined && context.yearSubstituted) {
-    notes.push(`Le plafond de la sécurité sociale ${inputs.ceilingYear} n’est pas dans Kledg\u00a0: celui de ${context.year} est appliqué.`)
-  } else if (context.year !== RULES_YEAR) {
-    notes.push(`Plafond de la sécurité sociale et SMIC de ${context.year}, l’année de l’exercice\u00a0; les taux des cotisations et de l’impôt restent ceux de ${RULES_YEAR}.`)
+  const tax = taxSetting(inputs)
+  if (context.ceilingProvisional) notes.push(`Le plafond de la sécurité sociale de ${context.year} n’est pas encore publié\u00a0: le dernier connu est reporté.`)
+  const scaleYear = scaleIncomeYear(tax.asOf)
+  if (scaleYear !== null && scaleYear < tax.incomeYear) notes.push(`Le barème de l’impôt sur les revenus de ${tax.incomeYear} n’est pas encore publié\u00a0: celui des revenus de ${scaleYear} est appliqué.`)
+  if (context.year !== RULES_YEAR) {
+    notes.push(`Plafond de la sécurité sociale, SMIC, seuils d’effectif, taux des cotisations, prélèvements sur les dividendes et impôt sur le revenu de ${context.year}, l’année de l’exercice.`)
   }
-  if (inputs.status === 'assimile' && context.accidentRateIndicative) {
-    notes.push('Le taux d’accidents du travail est indicatif (0,75 %)\u00a0: saisissez le taux notifié à la société. Sans effectif saisi, la simulation retient moins de onze salariés (FNAL à 0,10 %, ni forfait social ni versement mobilité).')
+  if (inputs.status === 'tns' && context.tnsRulesSubstituted) {
+    notes.push(`Le simulateur ne calcule les cotisations d’un non salarié que selon l’assiette unique (périodes à partir du 1er\u00a0janvier 2025, CSS, art. L131-6 et L136-3)\u00a0: les règles de 2025 sont appliquées à ${context.year}, sur le plafond de ${context.year}.`)
+  }
+  if (tax.household.fromSavedParts) {
+    notes.push(`Scénario enregistré avec des parts seulement\u00a0: la situation du foyer en est déduite (${tax.household.joint ? 'couple marié ou pacsé' : 'personne seule'}, ${tax.household.mainChildren}\u00a0enfant${tax.household.mainChildren > 1 ? 's' : ''} à charge). Vérifiez-la.`)
+  }
+  if (inputs.status === 'assimile' && context.accidentRateDefault) {
+    notes.push(`Aucun texte ne fixe le taux d’accidents du travail d’un employeur\u00a0: la CARSAT notifie un taux à chaque établissement. Kledg retient ${percentFr(context.accidentRateBp)} tant que le taux notifié n’est pas saisi, un choix de Kledg et non une valeur légale.`)
+  }
+  if (inputs.status === 'assimile' && context.headcount > 0 && context.previousHeadcountsAssumed) {
+    notes.push('Un seuil d’effectif ne s’applique qu’atteint cinq années civiles consécutives (CSS, art. L130-1, II)\u00a0: sans les effectifs des années précédentes, la simulation suppose le même effectif ces cinq années.')
   }
   if (inputs.status === 'tns' && (inputs.familyShareBp ?? 0) > 0) {
     notes.push('Les dividendes de votre conjoint, de votre partenaire de PACS et de vos enfants mineurs (leur part du capital) sont ajoutés aux revenus du foyer et au net\u00a0: ne les saisissez pas aussi dans les autres revenus. Un conjoint imposé à part (déclaration séparée) n’est pas simulé.')

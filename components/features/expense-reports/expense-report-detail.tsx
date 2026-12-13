@@ -21,9 +21,13 @@ import { formatVatRate } from '@/lib/invoices/amounts'
 import { EXPENSE_CATEGORIES, type ExpenseCategory } from '@/lib/expense-reports/categories'
 import { VEHICLE_LABELS, type VehicleType } from '@/lib/expense-reports/mileage-scale'
 import { CLAIMANT_KIND_LABELS, EXPENSE_STATUS_LABELS, EXPENSE_STATUS_TONES, type ExpenseReportStatus } from '@/lib/expense-reports/status'
+// LAW-MISSING: the account of meals while travelling (6256 missions), PCG list art. 1121-1: no @kledg/law function
+// gives it; Kledg's categories set it (the claimant accounts: ./claimant-accounts)
+const MEALS_ACCOUNT = EXPENSE_CATEGORIES.MEALS.account as string
 import { ExpenseTotals } from './expense-totals'
 import type { MealLineTreatment, MealTaker } from '@/lib/expense-reports/exploitant-meals'
 import { MealTreatmentNote } from './meal-split-note'
+import { claimantAccount } from './claimant-accounts'
 
 export interface ExpenseReportDetailData {
   id: string
@@ -362,7 +366,7 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
                         </>
                       ) : null}
                     </p>
-                    {line.meal ? <MealTreatmentNote treatment={line.meal} account={line.accountCode ?? EXPENSE_CATEGORIES[line.category].account ?? '6256'} /> : null}
+                    {line.meal ? <MealTreatmentNote treatment={line.meal} account={line.accountCode ?? EXPENSE_CATEGORIES[line.category].account ?? MEALS_ACCOUNT} /> : null}
                     {line.receiptAttachmentId && mayReadReceipts ? (
                       <Button variant="link" size="xs" onClick={() => setPreview(line)}>
                         <Eye aria-hidden />
@@ -398,7 +402,7 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
                             : [line.supplierName, EXPENSE_CATEGORIES[line.category].label, line.giftBeneficiary ? `pour ${line.giftBeneficiary}` : null].filter(Boolean).join(', ')}
                         </span>
                         <span className="text-muted-foreground block text-xs">{line.recovery}</span>
-                        {line.meal ? <MealTreatmentNote treatment={line.meal} account={line.accountCode ?? EXPENSE_CATEGORIES[line.category].account ?? '6256'} /> : null}
+                        {line.meal ? <MealTreatmentNote treatment={line.meal} account={line.accountCode ?? EXPENSE_CATEGORIES[line.category].account ?? MEALS_ACCOUNT} /> : null}
                       </TableCell>
                       <TableCell className="font-mono text-xs">{line.accountCode ?? EXPENSE_CATEGORIES[line.category].account ?? '?'}</TableCell>
                       <TableCell className="text-xs">
@@ -442,7 +446,7 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
           <CardHeader>
             <CardTitle>Totaux</CardTitle>
             <CardDescription>
-              Crédit au compte {report.claimant.accountCode ?? { EMPLOYEE: '421', DIRIGEANT: '467', ASSOCIE: '455' }[report.claimant.kind]} du bénéficiaire, compte auxiliaire{' '}
+              Crédit au compte {report.claimant.accountCode ?? claimantAccount(report.claimant.kind)} du bénéficiaire, compte auxiliaire{' '}
               <span className="font-mono text-xs">{report.claimant.auxiliaryAccountNumber}</span>.
             </CardDescription>
           </CardHeader>

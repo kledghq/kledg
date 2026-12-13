@@ -6,6 +6,7 @@
  * only).
  */
 
+import type { FamilySituation } from '@kledg/law'
 import { z } from 'zod'
 import { TNS_TRAINING_KINDS } from './rules'
 
@@ -17,6 +18,9 @@ const bp = (message: string) => z.number({ error: message }).int(message).min(0,
 /** Social status of the director: assimilé salarié (président of SAS, minority gérant) or travailleur non salarié (majority gérant of SARL, EURL). */
 export const DIRECTOR_STATUSES = ['assimile', 'tns'] as const
 export type DirectorStatus = (typeof DIRECTOR_STATUSES)[number]
+
+/** Family situation for the quotient familial (CGI art. 194): the values of @kledg/law familyQuotientParts. */
+export const FAMILY_SITUATIONS = ['single', 'married', 'widowed'] as const satisfies readonly FamilySituation[]
 
 /** How the dividends are taxed at the income tax: the flat tax, the progressive scale, or the better of the two for each scenario. */
 export const DIVIDEND_TAXATIONS = ['best', 'pfu', 'bareme'] as const
@@ -41,12 +45,29 @@ export const RemunerationInputsSchema = z.object({
   premiumsCents: cents('Primes d’émission invalides'),
   /** Average balance over the year of the current accounts of the same persons (TNS threshold of CSS art. L136-3, II, 2°). */
   currentAccountCents: cents('Compte courant invalide'),
-  /** Parts of quotient familial of the household, by quarters (1, 1,5, 2, 2,5...). */
+  /**
+   * Family situation of the household (CGI art. 6 and 194): single (célibataire, divorcé, or spouses taxed
+   * apart), married (married or PACS partners taxed jointly) or widowed. With the children, it gives the parts
+   * of quotient familial (@kledg/law familyQuotientParts). Absent: single, or read from `householdParts`.
+   */
+  familySituation: z.enum(FAMILY_SITUATIONS, { error: 'Situation de famille inconnue\u00a0: single, married ou widowed' }).optional(),
+  /** Children in the exclusive or main charge of the household (CGI art. 194, I). Absent: none. */
+  children: z.number({ error: 'Nombre d’enfants invalide' }).int('Nombre d’enfants invalide').min(0, 'Nombre d’enfants invalide').max(30, 'Nombre d’enfants trop élevé').optional(),
+  /** Minor children in alternating residence (CGI art. 194, I, third paragraph). Absent: none. */
+  alternatingChildren: z.number({ error: 'Nombre d’enfants en résidence alternée invalide' }).int('Nombre d’enfants en résidence alternée invalide').min(0, 'Nombre d’enfants en résidence alternée invalide').max(30, 'Nombre d’enfants trop élevé').optional(),
+  /** A single or divorced parent who lives alone (CGI art. 194, II). Absent: no. */
+  livesAlone: z.boolean({ error: 'Indiquez si vous vivez seul' }).optional(),
+  /**
+   * Parts of quotient familial typed in a scenario saved before the family situation was asked, by quarters.
+   * Read only when `familySituation` is absent: the simulation then takes a couple from two parts and the extra
+   * parts as children, and says so.
+   */
   householdParts: z
     .number({ error: 'Nombre de parts invalide' })
     .min(1, 'Au moins une part')
     .max(20, 'Nombre de parts trop élevé')
-    .refine((v) => Number.isInteger(v * 4), 'Les parts vont par quarts (1 ; 1,25 ; 1,5...)'),
+    .refine((v) => Number.isInteger(v * 4), 'Les parts vont par quarts (1 ; 1,25 ; 1,5...)')
+    .optional(),
   /** Other net taxable income of the household (salaries after the 10 % deduction, pensions...), before this pay and these dividends. */
   otherIncomeCents: cents('Autres revenus invalides'),
   dividendTaxation: z.enum(DIVIDEND_TAXATIONS, { error: 'Imposition des dividendes inconnue' }),
@@ -63,9 +84,17 @@ export const RemunerationInputsSchema = z.object({
   ceilingYear: z.number({ error: 'Année du plafond invalide' }).int('Année du plafond invalide').min(2000, 'Année du plafond invalide').max(2100, 'Année du plafond invalide').optional(),
   /** TNS: training contribution of a trader (0,25 % of the ceiling), with a conjoint collaborateur (0,34 %) or of a craft business (0,29 %). Absent: trader. */
   tnsTraining: z.enum(TNS_TRAINING_KINDS, { error: 'Contribution à la formation inconnue\u00a0: trade, trade_with_spouse ou craft' }).optional(),
-  /** Assimilé salarié: headcount of the company (FNAL from 50; forfait social, versement mobilité and 1 % training contribution from 11). Absent: fewer than eleven. */
+  /** Assimilé salarié: annual headcount of the company (the thresholds of the FNAL, forfait social, versement mobilité and training contribution, read from @kledg/law). Absent: none. */
   headcount: z.number({ error: 'Effectif invalide' }).int('Effectif invalide').min(0, 'Effectif invalide').max(1_000_000, 'Effectif invalide').optional(),
-  /** Assimilé salarié: AT/MP rate notified to the company, in basis points. Absent: an indicative 0,75 %. */
+  /**
+   * Assimilé salarié: annual headcounts of the five previous calendar years, most recent first, for the five-year
+   * rule of CSS art. L130-1, II. Absent: the headcount of the year, those five years.
+   */
+  previousHeadcounts: z
+    .array(z.number({ error: 'Effectif invalide' }).int('Effectif invalide').min(0, 'Effectif invalide').max(1_000_000, 'Effectif invalide'), { error: 'Effectifs des années précédentes invalides' })
+    .max(5, 'Cinq années précédentes au plus')
+    .optional(),
+  /** Assimilé salarié: AT/MP rate notified to the company, in basis points. Absent: Kledg's default (PRODUCT_DEFAULTS, not a legal value). */
   accidentRateBp: z.number({ error: 'Taux d’accidents du travail invalide' }).int('Taux d’accidents du travail invalide').min(0, 'Taux d’accidents du travail invalide').max(10_000, 'Taux d’accidents du travail invalide').optional(),
   /** Assimilé salarié: rate of the versement mobilité where the company is set up, in basis points; applied from eleven employees. Absent: none. */
   mobilityRateBp: z.number({ error: 'Taux du versement mobilité invalide' }).int('Taux du versement mobilité invalide').min(0, 'Taux du versement mobilité invalide').max(500, 'Taux du versement mobilité invalide\u00a0: 5 % au plus').optional(),
@@ -93,7 +122,7 @@ export const RemunerationInputsSchema = z.object({
       liableBothYears: z.boolean({ error: 'Indiquez si le foyer était imposable les deux années précédentes' }),
     })
     .optional(),
-  /** Dependants of the household (CGI art. 196 to 196 B), for the contribution différentielle of art. 224. Absent: estimated from the parts. */
+  /** Dependants of the household (CGI art. 196 to 196 B), for the contribution différentielle of art. 224. Absent: the children. */
   dependents: z.number({ error: 'Nombre de personnes à charge invalide' }).int('Nombre de personnes à charge invalide').min(0, 'Nombre de personnes à charge invalide').max(40, 'Nombre de personnes à charge trop élevé').optional(),
 })
 export type RemunerationInputs = z.infer<typeof RemunerationInputsSchema>

@@ -15,6 +15,7 @@
  * taxed line.
  */
 
+// LAW-MISSING: the exemption of continuing vocational training and the mention an exempt invoice carries, CGI art. 261, 4, 4° a and ann. II art. 242 nonies A, I, 12°
 export const VAT_EXEMPTIONS = {
   training: {
     label: 'Formation professionnelle continue exonérée (CGI, art. 261, 4, 4° a)',

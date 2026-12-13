@@ -17,7 +17,12 @@
  * and, for a sale whose price is not booked yet (no sale invoice):
  *   debit 462  "Créances sur cessions d'immobilisations"
  *   credit 757 "Produits des cessions d'immobilisations incorporelles et
- *              corporelles", the price excluding VAT.
+ *              corporelles", the price excluding VAT;
+ * for a destruction or a theft, the insurance indemnity goes to 757 like a
+ * price (PCG art. 1222-75).
+ * The accounts come from `disposalEntryAccounts`, `disposedAssetBookValue`
+ * and `otherOperatingIncomeAccount` of @kledg/law (PCG art. 1214-46,
+ * 1221-65, 1222-75).
  * Titres de participation (261, 266) leave through 6671 "Valeurs comptables
  * des immobilisations financières cédées" and 7671 "Produits des cessions
  * d'immobilisations financières", with no depreciation. The other financial
@@ -49,36 +54,56 @@
  *   CGI art. 39 duodecies: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051203546
  * - two years: counted day to day; an asset acquired on 29 February has
  *   been held two years on 28 February two years later (no 29th that year:
- *   the last day of the month), as `disposalGainRegime` of @kledg/law.
+ *   the last day of the month).
+ * The split and the rates come from `disposalGainRegime` and
+ * `longTermGainTax` of @kledg/law.
  * Exemptions (CGI art. 151 septies, 238 quindecies...) depend on facts
  * Kledg does not hold: they are flagged, never applied.
  */
 
-export const DISPOSAL_KINDS = ['sale', 'scrap', 'destruction'] as const
+import { disposalEntryAccounts, disposalGainRegime, disposedAssetBookValue, longTermGainTax, otherOperatingIncomeAccount } from '@kledg/law'
+import { chartAccount } from '@/lib/accounting/pcg-labels'
+import { formatIsoDateFr } from '@/lib/utils/date'
+
+export const DISPOSAL_KINDS = ['sale', 'scrap', 'destruction', 'theft'] as const
 export type DisposalKind = (typeof DISPOSAL_KINDS)[number]
 
 export const DISPOSAL_KIND_LABELS: Record<DisposalKind, string> = {
   sale: 'Cession (vente)',
   scrap: 'Mise au rebut',
   destruction: 'Destruction',
+  theft: 'Vol',
 }
 
 export function isDisposalKind(value: unknown): value is DisposalKind {
   return typeof value === 'string' && (DISPOSAL_KINDS as readonly string[]).includes(value)
 }
 
-/** Accounts of the exit entry (PCG chart, règlement ANC n° 2022-06). */
+const intangibleOrTangible = disposalEntryAccounts({ asset: 'intangibleOrTangible' })
+const financial = disposalEntryAccounts({ asset: 'financial' })
+
+/** Accounts of the exit entry of an intangible or tangible asset (PCG art. 1214-46, 1221-65, 1222-75: `disposalEntryAccounts` of @kledg/law). */
 export const DISPOSAL_ACCOUNTS = {
-  bookValue: { code: '657', label: 'Valeurs comptables des immobilisations incorporelles et corporelles cédées' },
-  proceeds: { code: '757', label: "Produits des cessions d'immobilisations incorporelles et corporelles" },
-  receivable: { code: '462', label: "Créances sur cessions d'immobilisations" },
+  bookValue: chartAccount(intangibleOrTangible.exit),
+  proceeds: chartAccount(intangibleOrTangible.price),
+  receivable: chartAccount(intangibleOrTangible.receivable),
 } as const
 
-/** Accounts of the exit entry of titres de participation (PCG chart, règlement ANC n° 2022-06). */
+/**
+ * Income of an insurance indemnity for the total destruction or theft of a
+ * fixed asset: 757, like a disposal price (PCG art. 1222-75,
+ * `otherOperatingIncomeAccount` of @kledg/law; GAPS 123 of kledg-law).
+ */
+export const INSURANCE_TOTAL_LOSS_ACCOUNT = chartAccount(otherOperatingIncomeAccount('insuranceTotalLossOrTheft').account)
+
+// LAW-MISSING: the account of the receivable on the insurer for an indemnity of total destruction or theft (art. 1222-75 names no counterpart; Kledg uses 462 as for a disposal price), PCG art. 1222-75
+const INSURANCE_RECEIVABLE = DISPOSAL_ACCOUNTS.receivable
+
+/** Accounts of the exit entry of titres de participation (PCG art. 1214-46: `disposalEntryAccounts` of @kledg/law, financial assets). */
 export const SECURITIES_DISPOSAL_ACCOUNTS = {
-  bookValue: { code: '6671', label: 'Valeurs comptables des immobilisations financières cédées' },
-  proceeds: { code: '7671', label: "Produits des cessions d'immobilisations financières" },
-  receivable: DISPOSAL_ACCOUNTS.receivable,
+  bookValue: chartAccount(financial.exit),
+  proceeds: chartAccount(financial.price),
+  receivable: chartAccount(financial.receivable),
 } as const
 
 /** Titres de participation (261) and other forms of participation (266): "revêtant ce caractère sur le plan comptable" (CGI art. 219, I, a quinquies). */
@@ -90,17 +115,6 @@ export function isParticipationAccount(code: string): boolean {
 export function isDisposableAssetAccount(code: string): boolean {
   return /^2[0-3]/.test(code) || isParticipationAccount(code)
 }
-
-/**
- * Titres de participation at the impôt sur les sociétés (CGI art. 219, I,
- * a quinquies): the net long-term gain is taxed apart at 0 %, and "une
- * quote-part de frais et charges égale à 12 % du montant brut des
- * plus-values de cession est prise en compte pour la détermination du
- * résultat imposable". Compared with longTermGainTax of @kledg/law in the
- * tests (this module is read by the browser: no import of the package).
- */
-export const PARTICIPATION_LONG_TERM_RATE_BP = 0
-export const PARTICIPATION_COST_SHARE_BP = 1_200
 
 export type ProfitTaxationKind = 'IS' | 'IR' | 'unknown'
 
@@ -126,16 +140,18 @@ export interface ParticipationLongTerm {
   deductedGainCents: number
   /** Long-term loss, positive: not deductible from the result (2058-A, add-back); it only sets off against long-term gains of the same rate. */
   addedBackLossCents: number
-  /** 12 % of the gross gain, added to the result taxed at the normal rate; 0 for a loss. */
+  /** Share of costs of the gross gain (12 %, `costShareBp`), added to the result taxed at the normal rate; 0 for a loss. */
   costShareCents: number
+  /** Rate of the share of costs, in basis points (1 200). */
+  costShareBp: number
 }
 
 export interface DisposalResult {
   netBookValueCents: number
   /** Price less net book value: positive for a gain, negative for a loss. */
   gainCents: number
-  /** Held two years or more on the day of exit (CGI art. 39 duodecies). */
-  heldTwoYears: boolean
+  /** Held two years or more on the day of exit (CGI art. 39 duodecies); null when @kledg/law holds no version of the article for that day. */
+  heldTwoYears: boolean | null
   /** Short-term and long-term parts (signed); null when the taxation is unknown. */
   shortTermCents: number | null
   longTermCents: number | null
@@ -145,29 +161,32 @@ export interface DisposalResult {
   participationLongTerm?: ParticipationLongTerm
 }
 
-/** The same day two years later; 28 February for a 29 February (the year two years after a leap year never has one). */
-export function twoYearsAfter(day: string): string {
-  const year = Number(day.slice(0, 4)) + 2
-  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
-  return `${year}${day.slice(5) === '02-29' && !leap ? '-02-28' : day.slice(4)}`
-}
-
-/** n x basis points / 10 000, rounded half up, exact above 2^31 cents (BigInt); 0 for a negative n. */
-function basisPointsOf(cents: number, bp: number): number {
-  return Number((BigInt(Math.max(0, cents)) * BigInt(bp) * BigInt(2) + BigInt(10_000)) / BigInt(20_000))
-}
-
 const euroWord = (cents: number) => (cents >= 0 ? 'plus-value' : 'moins-value')
 
 export function computeDisposal(input: DisposalInput): DisposalResult {
   const netBookValueCents = input.grossCents - input.depreciationCents
   const gainCents = input.priceCents - netBookValueCents
-  // Two years to the day: an asset acquired on 2024-03-15 is held two years on 2026-03-15
-  const heldTwoYears = input.disposalDate >= twoYearsAfter(input.acquisitionDate)
+  const day = formatIsoDateFr(input.disposalDate)
+  // Two years counted day to day, short and long term (CGI art. 39 duodecies; art. 219, I, a quinquies refers to it)
+  const regime = disposalGainRegime({
+    asOf: input.disposalDate,
+    acquiredOn: input.acquisitionDate,
+    depreciable: input.depreciable,
+    resultCents: gainCents,
+    depreciationDeductedCents: Math.max(0, input.depreciationCents),
+  })
+  const heldTwoYears = regime.applicable ? regime.heldTwoYears : null
   const base = { netBookValueCents, gainCents, heldTwoYears }
+  const unknown = (text: string): DisposalResult => ({
+    ...base,
+    shortTermCents: null,
+    longTermCents: null,
+    explanation: `Kledg ne connaît pas la version ${text} applicable au ${day} : il ne dit pas si la ${euroWord(gainCents)} est à court ou à long terme.`,
+  })
 
   if (input.taxation === 'IS' && input.participation) {
-    if (!heldTwoYears) {
+    if (!regime.applicable) return unknown('du CGI, art. 39 duodecies')
+    if (!regime.heldTwoYears) {
       return {
         ...base,
         shortTermCents: gainCents,
@@ -175,23 +194,30 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
         explanation: `Titres de participation détenus moins de deux ans : la ${euroWord(gainCents)} est à court terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '2, a' : '4, a'}), dans le résultat imposé au taux normal.`,
       }
     }
+    const tax = longTermGainTax({ asOf: input.disposalDate, kind: 'participation_shares', netGainCents: gainCents })
+    if (!tax.applicable || !tax.longTermRegime) return unknown('du CGI, art. 219, I, a quinquies')
+    const rate = `${(tax.rateBp / 100).toLocaleString('fr-FR')} %`
+    const share = `${(tax.costShareBp / 100).toLocaleString('fr-FR')} %`
     return {
       ...base,
       shortTermCents: 0,
       longTermCents: gainCents,
       participationLongTerm: {
-        rateBp: PARTICIPATION_LONG_TERM_RATE_BP,
+        rateBp: tax.rateBp,
         deductedGainCents: Math.max(0, gainCents),
         addedBackLossCents: Math.max(0, -gainCents),
-        costShareCents: basisPointsOf(gainCents, PARTICIPATION_COST_SHARE_BP),
+        costShareCents: tax.costShareCents,
+        costShareBp: tax.costShareBp,
       },
       explanation:
         gainCents >= 0
-          ? 'Titres de participation détenus au moins deux ans : la plus-value est à long terme, imposée séparément au taux de 0 % ; une quote-part de frais et charges de 12 % de la plus-value brute reste dans le résultat imposé au taux normal (CGI art. 219, I, a quinquies).'
-          : 'Titres de participation détenus au moins deux ans : la moins-value est à long terme au taux de 0 % (CGI art. 219, I, a quinquies ; art. 39 duodecies, 5) ; elle ne se déduit pas du résultat imposé au taux normal.',
+          ? `Titres de participation détenus au moins deux ans : la plus-value est à long terme, imposée séparément au taux de ${rate} ; une quote-part de frais et charges de ${share} de la plus-value brute reste dans le résultat imposé au taux normal (CGI art. 219, I, a quinquies).`
+          : `Titres de participation détenus au moins deux ans : la moins-value est à long terme au taux de ${rate} (CGI art. 219, I, a quinquies ; art. 39 duodecies, 5) ; elle ne se déduit pas du résultat imposé au taux normal.`,
     }
   }
   if (input.taxation === 'IS') {
+    const tax = longTermGainTax({ asOf: input.disposalDate, kind: 'other_asset', netGainCents: gainCents })
+    if (!tax.applicable || tax.longTermRegime) return unknown('du CGI, art. 219, I')
     return {
       ...base,
       shortTermCents: gainCents,
@@ -200,22 +226,12 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
     }
   }
   if (input.taxation === 'IR') {
-    if (!heldTwoYears) {
-      return { ...base, shortTermCents: gainCents, longTermCents: 0, explanation: `Bien détenu moins de deux ans : la ${euroWord(gainCents)} est à court terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '2, a' : input.depreciable ? '4, b' : '4, a'}).` }
-    }
-    if (!input.depreciable) {
-      return { ...base, shortTermCents: 0, longTermCents: gainCents, explanation: `Bien non amortissable détenu au moins deux ans : la ${euroWord(gainCents)} est à long terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '3' : '5'}).` }
-    }
-    if (gainCents <= 0) {
-      return { ...base, shortTermCents: gainCents, longTermCents: 0, explanation: 'Bien amortissable détenu au moins deux ans : la moins-value est à court terme (CGI art. 39 duodecies, 4, b).' }
-    }
-    const shortTermCents = Math.min(gainCents, input.depreciationCents)
-    return {
-      ...base,
-      shortTermCents,
-      longTermCents: gainCents - shortTermCents,
-      explanation: 'Bien amortissable détenu au moins deux ans : la plus-value est à court terme à hauteur des amortissements déduits, à long terme au-delà (CGI art. 39 duodecies, 2, b et 3).',
-    }
+    if (!regime.applicable) return unknown('du CGI, art. 39 duodecies')
+    const split = { ...base, shortTermCents: regime.shortTermCents, longTermCents: regime.longTermCents }
+    if (!regime.heldTwoYears) return { ...split, explanation: `Bien détenu moins de deux ans : la ${euroWord(gainCents)} est à court terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '2, a' : input.depreciable ? '4, b' : '4, a'}).` }
+    if (!input.depreciable) return { ...split, explanation: `Bien non amortissable détenu au moins deux ans : la ${euroWord(gainCents)} est à long terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '3' : '5'}).` }
+    if (gainCents <= 0) return { ...split, explanation: 'Bien amortissable détenu au moins deux ans : la moins-value est à court terme (CGI art. 39 duodecies, 4, b).' }
+    return { ...split, explanation: 'Bien amortissable détenu au moins deux ans : la plus-value est à court terme à hauteur des amortissements déduits, à long terme au-delà (CGI art. 39 duodecies, 2, b et 3).' }
   }
   return {
     ...base,
@@ -245,10 +261,20 @@ export function disposalEntryLines(input: {
   withPrice: boolean
   /** Titres de participation: 6671 and 7671 instead of 657 and 757. */
   participation?: boolean
+  /** Destruction or theft: the price is the insurance indemnity (757, PCG art. 1222-75). */
+  kind?: DisposalKind
 }): DisposalLine[] {
-  const accounts = input.participation ? SECURITIES_DISPOSAL_ACCOUNTS : DISPOSAL_ACCOUNTS
+  const insurance = !input.participation && (input.kind === 'destruction' || input.kind === 'theft')
+  const accounts = input.participation
+    ? SECURITIES_DISPOSAL_ACCOUNTS
+    : insurance
+      ? { ...DISPOSAL_ACCOUNTS, proceeds: INSURANCE_TOTAL_LOSS_ACCOUNT, receivable: INSURANCE_RECEIVABLE }
+      : DISPOSAL_ACCOUNTS
   const lines: DisposalLine[] = []
-  const bookValue = input.grossCents - input.depreciationCents
+  // Gross value less depreciation (PCG art. 1221-65, `disposedAssetBookValue`); titres de participation have none
+  const bookValue = input.participation
+    ? input.grossCents - input.depreciationCents
+    : disposedAssetBookValue({ grossCents: input.grossCents, depreciationCents: input.depreciationCents }).bookValueCents
   if (input.depreciationCents > 0 && input.depreciation) {
     lines.push({ ...input.depreciation, debitCents: input.depreciationCents, creditCents: 0 })
   }
@@ -283,13 +309,17 @@ export interface DisposalPreview {
    * 2027-01-01 it comes from the residual tax of the exit (CIBS art.
    * L223-29 and L223-35 to L223-42), `residualCents`. Null when Kledg
    * cannot compute it (VAT borne not recorded) or nothing is due (period
-   * over, asset destroyed). `certificateVatCents`: VAT the buyer may deduct
-   * in the seller's place after a sale without VAT (art. 207, III, 3; CIBS
-   * art. L223-40).
+   * over, asset destroyed, residual tax deductible as other goods). From 2027
+   * `treatment` says what becomes of the residual tax (@kledg/law
+   * `residualTaxOnExit`). `certificateVatCents`: VAT the buyer may deduct in
+   * the seller's place after a sale without VAT (art. 207, III, 3), from 2027
+   * only to a buyer that holds the asset as an investment good (CIBS art.
+   * L223-39, 2°, b and L223-40).
    */
   vatRegularisation: {
     regime: 'cgi-ann2-207' | 'cibs-l223-35'
     event: 'sale_with_vat' | 'sale_without_vat' | 'no_longer_taxable'
+    treatment: 'fully_deductible' | 'not_deductible' | 'new_period' | 'transferred_to_buyer' | 'as_other_goods' | null
     remainingYears: number
     regularisationCents: number
     certificateVatCents: number

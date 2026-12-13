@@ -116,8 +116,18 @@ export async function seedCompany(prefix: 'a' | 'b', name: string, slug: string,
     data: { accountingEntryId: payment.id, accountId: receivable.id, accountFiscalYearId: fy.id, accountingEntryNumber: '4', debit: 0, credit: 120, auxiliaryAccountNumber: 'C001', letteringCode: 'AA', letteringDate: new Date('2026-03-04T00:00:00Z') },
   })
   await prisma.entryLine.create({ data: { accountingEntryId: payment.id, accountId: bank.id, accountFiscalYearId: fy.id, accountingEntryNumber: '4', debit: 120, credit: 0 } })
-  await prisma.accountingEntry.updateMany({ where: { id: { in: [invoice.id, payment.id] } }, data: { status: 'validated' } })
-  // Tiers and invoices: the customer of the lettered invoice above (posted, paid), a draft invoice and a tiers without invoices
+  // A second validated invoice of the customer, left unpaid (not lettered): the one a write-off preview can read
+  const unpaid = await prisma.accountingEntry.create({
+    data: { companyId: company.id, fiscalYearId: fy.id, journalId: journal.id, entryNumber: '5', date: new Date('2026-03-06T00:00:00Z'), description: 'Facture impayée', status: 'draft' },
+  })
+  await prisma.entryLine.createMany({
+    data: [
+      { accountingEntryId: unpaid.id, accountId: receivable.id, accountFiscalYearId: fy.id, accountingEntryNumber: '5', debit: 120, credit: 0, auxiliaryAccountNumber: 'C001' },
+      { accountingEntryId: unpaid.id, accountId: sales.id, accountFiscalYearId: fy.id, accountingEntryNumber: '5', debit: 0, credit: 120 },
+    ],
+  })
+  await prisma.accountingEntry.updateMany({ where: { id: { in: [invoice.id, payment.id, unpaid.id] } }, data: { status: 'validated' } })
+  // Tiers and invoices: the customer of the lettered invoice above (posted, paid) and of the unpaid one, a draft invoice and a tiers without invoices
   const customer = await prisma.tiers.create({ data: { companyId: company.id, kind: 'CUSTOMER', name: `Client ${prefix}`, auxiliaryAccountNumber: 'C001' } })
   const freeTiers = await prisma.tiers.create({ data: { companyId: company.id, kind: 'SUPPLIER', name: `Fournisseur ${prefix}`, auxiliaryAccountNumber: 'F001' } })
   const invoiceLines = (vatRateBp: number) => ({
@@ -128,6 +138,12 @@ export async function seedCompany(prefix: 'a' | 'b', name: string, slug: string,
     data: {
       companyId: company.id, direction: 'SALE', tiersId: customer.id, number: 'V-1', issueDate: new Date('2026-03-03T00:00:00Z'), dueDate: new Date('2026-04-02T00:00:00Z'),
       totalExclTax: 100, totalVat: 20, totalInclTax: 120, entryId: invoice.id, ...invoiceLines(2000),
+    },
+  })
+  const unpaidInvoice = await prisma.invoice.create({
+    data: {
+      companyId: company.id, direction: 'SALE', tiersId: customer.id, number: 'V-3', issueDate: new Date('2026-03-06T00:00:00Z'), dueDate: new Date('2026-04-05T00:00:00Z'),
+      totalExclTax: 100, totalVat: 20, totalInclTax: 120, entryId: unpaid.id, ...invoiceLines(2000),
     },
   })
   const draftInvoice = await prisma.invoice.create({
@@ -141,6 +157,7 @@ export async function seedCompany(prefix: 'a' | 'b', name: string, slug: string,
     [`${prefix}Tiers`]: customer.id,
     [`${prefix}FreeTiers`]: freeTiers.id,
     [`${prefix}PostedInvoice`]: postedInvoice.id,
+    [`${prefix}UnpaidInvoice`]: unpaidInvoice.id,
     [`${prefix}DraftInvoice`]: draftInvoice.id,
     [`${prefix}DraftInvoiceLine`]: draftInvoice.lines[0].id,
   })
@@ -467,6 +484,7 @@ export const ROUTE_MODULES = {
   localTaxesEntries: () => import('@/app/api/companies/[id]/local-taxes/entries/route'),
   vatDeduction: () => import('@/app/api/companies/[id]/vat-deduction/route'),
   vatRegularisation: () => import('@/app/api/companies/[id]/vat-deduction/regularisation/route'),
+  vatFixedAssetRegularisation: () => import('@/app/api/companies/[id]/vat-deduction/fixed-assets/route'),
   trainingReport: () => import('@/app/api/companies/[id]/training-report/route'),
   trainingOrigins: () => import('@/app/api/companies/[id]/training-report/origins/route'),
   trainingReportExport: () => import('@/app/api/companies/[id]/training-report/export/route'),
@@ -523,6 +541,7 @@ export const ROUTE_MODULES = {
   depreciationCandidates: () => import('@/app/api/fixed-assets/[id]/depreciation/[entryId]/candidates/route'),
   depreciationPost: () => import('@/app/api/fixed-assets/[id]/depreciation/[entryId]/post/route'),
   fixedAssetDisposal: () => import('@/app/api/fixed-assets/[id]/disposal/route'),
+  fixedAssetVatChange: () => import('@/app/api/fixed-assets/[id]/vat-change/route'),
   trialBalance: () => import('@/app/api/reports/trial-balance/route'),
   grandLivre: () => import('@/app/api/reports/grand-livre/route'),
   journalReport: () => import('@/app/api/reports/journal/route'),
@@ -559,6 +578,7 @@ export const ROUTE_MODULES = {
   invoicePaymentCandidates: () => import('@/app/api/invoices/[id]/payments/candidates/route'),
   invoicePayment: () => import('@/app/api/invoices/[id]/payments/[paymentId]/route'),
   invoiceSettle: () => import('@/app/api/invoices/[id]/settle/route'),
+  invoiceWriteOff: () => import('@/app/api/invoices/[id]/write-off/route'),
   invoiceAttachment: () => import('@/app/api/invoices/[id]/attachment/route'),
   invoicesImportQonto: () => import('@/app/api/invoices/import-qonto/route'),
   invoicesImportStripe: () => import('@/app/api/invoices/import-stripe/route'),
@@ -651,6 +671,7 @@ export const ROUTE_MODULES = {
   fixedAssetMovementsExport: () => import('@/app/api/reports/fixed-asset-movements/export/route'),
   liasse: () => import('@/app/api/reports/liasse/route'),
   liasseExport: () => import('@/app/api/reports/liasse/export/route'),
+  liasseAnswers: () => import('@/app/api/reports/liasse/answers/route'),
   provision: () => import('@/app/api/provisions/[id]/route'),
   provisionAssessment: () => import('@/app/api/provisions/[id]/assessment/route'),
   doubtfulReceivables: () => import('@/app/api/provisions/doubtful-receivables/route'),
@@ -819,6 +840,7 @@ export const WRITES: Call[] = [
   { label: 'save local taxes', route: 'localTaxes', method: 'PUT', path: () => `/api/companies/${A()}/local-taxes`, params: p({ id: A }), body: () => ({ year: 2026, cfe: { totalCents: 100_000 } }) },
   { label: 'save VAT deduction settings', route: 'vatDeduction', method: 'PUT', path: () => `/api/companies/${A()}/vat-deduction`, params: p({ id: A }), body: () => ({ year: 2026, assujettissementPercent: 100 }) },
   { label: 'prepare VAT coefficient regularisation', route: 'vatRegularisation', method: 'POST', path: () => `/api/companies/${A()}/vat-deduction/regularisation`, params: p({ id: A }), body: () => ({ year: 2025 }) },
+  { label: 'prepare fixed asset VAT regularisations', route: 'vatFixedAssetRegularisation', method: 'POST', path: () => `/api/companies/${A()}/vat-deduction/fixed-assets`, params: p({ id: A }), body: () => ({ year: 2025 }) },
   { label: 'save training report', route: 'trainingReport', method: 'PUT', path: () => `/api/companies/${A()}/training-report`, params: p({ id: A }), body: () => ({ fiscalYearId: ids.aFy, data: {} }) },
   { label: 'save training origins', route: 'trainingOrigins', method: 'PUT', path: () => `/api/companies/${A()}/training-report/origins`, params: p({ id: A }), body: () => ({ accounts: [{ accountCode: '706', trainingOrigin: 'c1' }] }) },
   { label: 'export training report', route: 'trainingReportExport', method: 'GET', path: () => `/api/companies/${A()}/training-report/export?fiscalYearId=${ids.aFy}&format=csv`, params: p({ id: A }) },
@@ -858,6 +880,7 @@ export const WRITES: Call[] = [
   { label: 'delete fixed asset', route: 'fixedAsset', method: 'DELETE', path: () => `/api/fixed-assets/${ids.aFixedAsset}`, params: p({ id: () => ids.aFixedAsset }) },
   { label: 'preview fixed asset disposal', route: 'fixedAssetDisposal', method: 'POST', path: () => `/api/fixed-assets/${ids.aFixedAsset}/disposal`, params: p({ id: () => ids.aFixedAsset }), body: () => ({ disposalDate: '2026-06-30', kind: 'scrap', dryRun: true }) },
   { label: 'cancel fixed asset disposal', route: 'fixedAssetDisposal', method: 'DELETE', path: () => `/api/fixed-assets/${ids.aFixedAsset}/disposal`, params: p({ id: () => ids.aFixedAsset }) },
+  { label: 'preview fixed asset VAT change of use', route: 'fixedAssetVatChange', method: 'POST', path: () => `/api/fixed-assets/${ids.aFixedAsset}/vat-change`, params: p({ id: () => ids.aFixedAsset }), body: () => ({ date: '2026-06-30', kind: 'taxation_change', newPercent: 50, dryRun: true }) },
   { label: 'record depreciation', route: 'depreciationRecords', method: 'POST', path: () => `/api/fixed-assets/${ids.aFixedAsset}/depreciation`, params: p({ id: () => ids.aFixedAsset }), body: () => ({ fiscalYearId: ids.aFy, periodType: 'year', amount: 350 }) },
   { label: 'link depreciation entry', route: 'depreciationRecord', method: 'PATCH', path: () => `/api/fixed-assets/${ids.aFixedAsset}/depreciation/${ids.aDepreciation}`, params: p({ id: () => ids.aFixedAsset, entryId: () => ids.aDepreciation }), body: () => ({ accountingEntryId: null }) },
   { label: 'delete depreciation record', route: 'depreciationRecord', method: 'DELETE', path: () => `/api/fixed-assets/${ids.aFixedAsset}/depreciation/${ids.aDepreciation}`, params: p({ id: () => ids.aFixedAsset, entryId: () => ids.aDepreciation }) },
@@ -903,6 +926,15 @@ export const WRITES: Call[] = [
   { label: 'record invoice payment', route: 'invoicePayments', method: 'POST', path: () => `/api/invoices/${ids.aPostedInvoice}/payments`, params: p({ id: () => ids.aPostedInvoice }), body: () => ({ entryLineId: ids.aPaymentLine }) },
   { label: 'remove invoice payment', route: 'invoicePayment', method: 'DELETE', path: () => `/api/invoices/${ids.aPostedInvoice}/payments/none`, params: p({ id: () => ids.aPostedInvoice, paymentId: () => 'none' }) },
   { label: 'settle invoice', route: 'invoiceSettle', method: 'POST', path: () => `/api/invoices/${ids.aPostedInvoice}/settle`, params: p({ id: () => ids.aPostedInvoice }) },
+  {
+    label: 'write off invoice',
+    route: 'invoiceWriteOff',
+    method: 'POST',
+    path: () => `/api/invoices/${ids.aPostedInvoice}/write-off`,
+    params: p({ id: () => ids.aPostedInvoice }),
+    body: () => ({ date: '2026-11-30', event: 'irrecoverable', invoiceCorrected: true }),
+  },
+  { label: 'cancel invoice write-off', route: 'invoiceWriteOff', method: 'DELETE', path: () => `/api/invoices/${ids.aPostedInvoice}/write-off`, params: p({ id: () => ids.aPostedInvoice }) },
   { label: 'import invoices from Qonto', route: 'invoicesImportQonto', method: 'POST', path: () => '/api/invoices/import-qonto', body: () => ({ companyId: A() }) },
   { label: 'import invoices from Stripe', route: 'invoicesImportStripe', method: 'POST', path: () => '/api/invoices/import-stripe', body: () => ({ companyId: A() }) },
   { label: 'import an e-invoice', route: 'invoicesImportEInvoice', method: 'POST', path: () => '/api/invoices/import-e-invoice', form: () => ({ companyId: A(), mode: 'preview' }) },
@@ -971,6 +1003,7 @@ export const WRITES: Call[] = [
   { label: 'export annexe', route: 'annexeExport', method: 'GET', path: () => `/api/annexe/export?companyId=${A()}&fiscalYearId=${ids.aFy}&format=md` },
   { label: 'export fixed asset forms', route: 'fixedAssetMovementsExport', method: 'GET', path: () => `/api/reports/fixed-asset-movements/export?companyId=${A()}&fiscalYearId=${ids.aFy}&format=csv` },
   { label: 'export liasse fiscale', route: 'liasseExport', method: 'GET', path: () => `/api/reports/liasse/export?companyId=${A()}&fiscalYearId=${ids.aFy}&format=csv` },
+  { label: 'save liasse answers', route: 'liasseAnswers', method: 'PUT', path: () => '/api/reports/liasse/answers', body: () => ({ companyId: A(), fiscalYearId: ids.aFy, answers: { origin2054: { land: { origin: 100 } } } }) },
   { label: 'create provision', route: 'provisions', method: 'POST', path: () => '/api/provisions', body: () => ({ companyId: A(), category: 'RISK_CHARGE', label: 'Garantie', justification: 'Retours clients', accountCode: '1512', openedOn: '2026-01-10' }) },
   { label: 'update provision', route: 'provision', method: 'PATCH', path: () => `/api/provisions/${ids.aProvision}`, params: p({ id: () => ids.aProvision }), body: () => ({ category: 'RISK_CHARGE', label: 'Litige', justification: 'Assignation', accountCode: '1511', openedOn: '2026-02-01' }) },
   { label: 'delete provision', route: 'provision', method: 'DELETE', path: () => `/api/provisions/${ids.aProvision}`, params: p({ id: () => ids.aProvision }) },
@@ -1099,6 +1132,7 @@ export const READS: Call[] = [
   { label: 'read tiers', route: 'tiersOne', method: 'GET', path: () => `/api/tiers/${ids.aTiers}`, params: p({ id: () => ids.aTiers }) },
   { label: 'list invoices', route: 'invoices', method: 'GET', path: () => `/api/invoices?companyId=${A()}&direction=SALE` },
   { label: 'read invoice', route: 'invoice', method: 'GET', path: () => `/api/invoices/${ids.aPostedInvoice}`, params: p({ id: () => ids.aPostedInvoice }) },
+  { label: 'invoice write-off preview', route: 'invoiceWriteOff', method: 'GET', path: () => `/api/invoices/${ids.aUnpaidInvoice}/write-off?date=2026-11-30`, params: p({ id: () => ids.aUnpaidInvoice }) },
   { label: 'invoice payment candidates', route: 'invoicePaymentCandidates', method: 'GET', path: () => `/api/invoices/${ids.aPostedInvoice}/payments/candidates`, params: p({ id: () => ids.aPostedInvoice }) },
   { label: 'VAT settings', route: 'vatSettings', method: 'GET', path: () => `/api/companies/${A()}/vat-settings`, params: p({ id: A }) },
   { label: 'invoice numbering', route: 'invoiceNumbering', method: 'GET', path: () => `/api/companies/${A()}/invoice-numbering`, params: p({ id: A }) },
@@ -1161,6 +1195,7 @@ export const READS: Call[] = [
   { label: 'annexe', route: 'annexe', method: 'GET', path: () => `/api/annexe?companyId=${A()}&fiscalYearId=${ids.aFy}` },
   { label: 'fixed asset forms', route: 'fixedAssetMovements', method: 'GET', path: () => `/api/reports/fixed-asset-movements?companyId=${A()}&fiscalYearId=${ids.aFy}` },
   { label: 'liasse fiscale', route: 'liasse', method: 'GET', path: () => `/api/reports/liasse?companyId=${A()}&fiscalYearId=${ids.aFy}` },
+  { label: 'liasse answers', route: 'liasseAnswers', method: 'GET', path: () => `/api/reports/liasse/answers?companyId=${A()}&fiscalYearId=${ids.aFy}` },
   { label: 'list provisions', route: 'provisions', method: 'GET', path: () => `/api/provisions?companyId=${A()}&fiscalYearId=${ids.aFy}` },
   { label: 'list investment grants', route: 'investmentGrants', method: 'GET', path: () => `/api/investment-grants?companyId=${A()}&fiscalYearId=${ids.aFy}` },
   { label: 'year-end inventory', route: 'yearEnd', method: 'GET', path: () => `/api/year-end?companyId=${A()}&fiscalYearId=${ids.aFy}` },

@@ -35,6 +35,12 @@ import { linkDepreciationRecord, saveDepreciationRecord } from '@/lib/fixed-asse
 import { postOpeningBalances } from '@/lib/accounting/opening-balance/post-opening-balances.service'
 import { ConfirmAllBodySchema, confirmHighConfidenceExpenses } from '@/lib/simple/confirm-expense.service'
 import { draftTool, type RegisterDraftTool } from './define'
+import { bankBalances, otherTaxAccounts, salesInvoiceAccounts } from '@kledg/law'
+
+/** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-41, 1214-44, 1215-51). */
+const SALES = salesInvoiceAccounts()
+const BANK_ACCOUNT = bankBalances([]).account.number
+const CET = otherTaxAccounts('cet')
 
 const id = (what: string) => z.string().min(1, `${what} est requis`).max(64)
 
@@ -197,7 +203,7 @@ const reclassifyTool = draftTool({
   name: 'reclassify_doubtful_receivable',
   title: 'Reclasser une créance douteuse',
   summary:
-    'Prepares, as a DRAFT entry, the reclassification of what a customer owes from 411 to 416 (doubtful receivable) at the closing of a fiscal year; the customer (tiersCode, its auxiliary account) comes from list_doubtful_receivables.',
+    `Prepares, as a DRAFT entry, the reclassification of what a customer owes from ${SALES.customer.number} to ${SALES.doubtfulCustomers.number} (doubtful receivable) at the closing of a fiscal year; the customer (tiersCode, its auxiliary account) comes from list_doubtful_receivables.`,
   never: 'validates the entry or books the impairment (create_provision and prepare_year_end_entries do).',
   amounts: 'euros',
   input: { fiscalYearId: id("L'exercice"), tiersCode: z.string().min(1).max(40) },
@@ -235,7 +241,7 @@ const prepareCfeTool = draftTool({
   name: 'prepare_cfe_entry',
   title: 'Préparer l’écriture de CFE',
   summary:
-    'Prepares the CFE entry of a year as a DRAFT: the payment of the acompte or of the solde (63511 / 512) or the charge (63511 / 447 with counterpart payable). A matching draft is kept, a stale one replaced, a validated entry left alone.',
+    `Prepares the CFE entry of a year as a DRAFT: the payment of the acompte or of the solde (${CET.charge.number} / ${BANK_ACCOUNT}) or the charge (${CET.charge.number} / ${CET.credit.number} with counterpart payable). A matching draft is kept, a stale one replaced, a validated entry left alone.`,
   never: 'validates the entry, pays or files anything.',
   amounts: 'euros',
   input: CfeEntryBodySchema.shape,
@@ -254,7 +260,7 @@ const corporateTaxInputsTool = draftTool({
   name: 'save_corporate_tax_inputs',
   title: 'Saisir les données de l’impôt sur les sociétés',
   summary:
-    'Records what the books cannot tell for the corporate tax of a fiscal year (docs/impot-societes.md): capital fully paid up and held at 75 % by natural persons (reduced rate), deficits carried forward at the start (euros; null derives them), manual lines of the tax result (kinds of the worksheet, among them carry-back-distributed and carry-back-excluded for the 2039 ceiling, debt-waiver-39-1-9, rental-income for the rents subject to the contribution sur les revenus locatifs, acompte-a07 to acompte-a16 for the credits set off on the relevés 2571), acomptes paid, and for the limit on the interest of partner current accounts (CGI art. 39, 1, 3°) partnerLoansAverage (euros) and partnerRate (percent, the limit rate of the exercice). Only the fields given change. Read the result with get_corporate_tax.',
+    'Records what the books cannot tell for the corporate tax of a fiscal year (docs/impot-societes.md): capital fully paid up and held by natural persons as CGI art. 219, I, b requires (reduced rate), deficits carried forward at the start (euros; null derives them), manual lines of the tax result (kinds of the worksheet, among them carry-back-distributed and carry-back-excluded for the 2039 ceiling, debt-waiver-39-1-9, rental-income for the rents subject to the contribution sur les revenus locatifs, acompte-a07 to acompte-a16 for the credits set off on the relevés 2571), acomptes paid, and for the limit on the interest of partner current accounts (CGI art. 39, 1, 3°) partnerLoansAverage (euros) and partnerRate (percent, the limit rate of the exercice). Only the fields given change. Read the result with get_corporate_tax.',
   never: 'files, pays or books anything (prepare_corporate_tax_entry prepares the entries as drafts).',
   amounts: 'euros',
   units: 'Dates as yyyy-mm-dd.',

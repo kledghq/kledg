@@ -53,7 +53,7 @@ const provisionInput = {
 }
 const later = { ...provisionInput, id: 'p2', label: 'Futur', openedOn: '2027-03-01', assessments: [] }
 const grantInput = { id: 'g1', label: 'Aide', amountCents: 500_000, spreading: 'TENTHS' as const, grantedOn: '2026-04-01', durationYears: null, transferAccountCode: '139', carriedCents: 0, transfers: [] }
-const common = { justification: 'x', accountLabel: 'Provisions pour litiges', taxDeductible: true, fixedAsset: null, tiersCode: null, carriedCents: 0 }
+const common = { justification: 'x', accountLabel: 'Provisions pour litiges', taxDeductible: true, taxNature: 'PROBABLE_LOSS_OR_CHARGE' as const, fixedAsset: null, tiersCode: null, carriedCents: 0 }
 const inventory: YearEndInventory = {
   fiscalYear: year,
   years: [year],
@@ -109,7 +109,7 @@ describe('get_capital_composition', () => {
     const composition = buildCapitalComposition({ legalType: 'SARL', shareCapitalCents: 500_000, totalShares: 500, nominalCents: 1_000 }, [
       { id: 's1', kind: 'PHYSICAL', name: 'Camille Martin', siren: null, shares: 475, percentHundredths: 9_500, capitalCents: null },
       { id: 's2', kind: 'PHYSICAL', name: 'Louis Bernard', siren: null, shares: 25, percentHundredths: 500, capitalCents: null },
-    ])
+    ], 2026)
     vi.mocked(getCapitalComposition).mockResolvedValue({
       ...composition,
       company: { name: 'Atelier', siren: '123456789', legalType: 'SARL' },

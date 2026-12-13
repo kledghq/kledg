@@ -20,6 +20,8 @@
  * banks 5) are not offered.
  */
 
+// Which accounts are lettered is Kledg's choice: no text sets it (LPF art. A47 A-1 only names the
+// lettering columns of the FEC). The prefixes are accounts of the list of PCG art. 1121-1 (@kledg/law).
 /** Account number prefixes whose lines can be lettered. */
 export const LETTERABLE_PREFIXES = ['40', '41', '421', '425', '455', '467', '471', '472', '473', '474', '475'] as const
 

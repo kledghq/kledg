@@ -20,7 +20,7 @@
  *   refused as a whole (a FEC covers one fiscal year, LPF art. A47 A-1).
  */
 
-import { centsToFecAmount, sumCents, unsignedSides } from '@/lib/utils/money'
+import { centsToFecAmount, unsignedSides } from '@/lib/utils/money'
 import { isDayWithin, type CalendarDay } from '@/lib/accounting/entry-date'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth } from '@/lib/utils/date'
 import { isFiscalYearClosed, fiscalYearDays, type GuardedFiscalYear } from '@/lib/accounting/entry-guards'
@@ -28,6 +28,13 @@ import { parseFecAmount, parseFecDay, type ParsedFecLine } from './parser'
 import type { RefusedFecEntry } from './types'
 import { plural, pluralWord } from '@/lib/utils/plural'
 import { ValidationError } from '@/lib/accounting/errors'
+import { fiscalYearInventoryNotice } from '@/lib/accounting/fiscal-year-duration'
+import { validateAccountingEntry } from '@/lib/accounting/validator'
+import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
+import { isOpeningJournal } from '@/lib/fec/format'
+import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
+import { fecEntryOrder, fecLineErrors } from '@kledg/law'
+import { entryBalance } from '@/lib/accounting/entry-balance'
 
 /**
  * Most fiscal years one file may create or fill. A FEC covers one fiscal
@@ -146,6 +153,55 @@ export function cleanEntryNumber(entryNumber: string): string {
 }
 
 const isAsciiDigit = (code: number) => code >= 48 && code <= 57
+
+/** Whether the first three characters of an account number are digits (fecLineErrors of @kledg/law, information 5). */
+function accountStartsWithDigits(asOf: CalendarDay, accountCode: string): boolean {
+  const check = fecLineErrors({ asOf, fields: ['', '', '', '', accountCode] })
+  return !check.applicable || !check.errors.some((e) => e.kind === 'accountNotInChart')
+}
+
+/**
+ * Warnings on the numbering of the entries of each fiscal year of the file
+ * (fecEntryOrder of @kledg/law, LPF art. A47 A-1): gaps in the sequence and
+ * opening entries that do not carry the first numbers. The file keeps its
+ * numbers (they are the history of the books): they are reported, not changed.
+ */
+function numberingWarnings(entries: PlannedEntry[], fiscalYears: Map<number, PlannedFiscalYear>, perJournalYears: Set<number>): string[] {
+  const warnings: string[] = []
+  const groups = new Map<string, PlannedEntry[]>()
+  for (const e of entries) {
+    const key = perJournalYears.has(e.fiscalYear) ? `${e.fiscalYear}\u0000${e.journalCode}` : `${e.fiscalYear}\u0000`
+    const list = groups.get(key) ?? []
+    list.push(e)
+    groups.set(key, list)
+  }
+  for (const [key, list] of groups) {
+    const [year, journal] = key.split('\u0000')
+    const fy = fiscalYears.get(Number(year))
+    if (!fy) continue
+    const numbered = list.map((e) => ({ e, seq: sequentialPartOf(e.entryNumber) }))
+    if (numbered.some((x) => x.seq === null)) continue
+    const scope = journal ? ` (journal ${journal})` : ''
+    const check = fecEntryOrder({
+      asOf: fy.end,
+      entries: numbered.map(({ e, seq }) => ({
+        number: seq as number,
+        validatedOn: e.validDay,
+        opening: isOpeningJournal(e.journalCode),
+        incomeExpenseClosing: e.journalCode.toUpperCase() === CLOSING_JOURNAL.code,
+      })),
+    })
+    if (!check.applicable) continue
+    if (check.sequenceBreaks.length > 0) {
+      const shown = check.sequenceBreaks.slice(0, 5).map((n) => `après le n° ${n}`).join(', ')
+      warnings.push(`Exercice ${year}${scope}\u00a0: numérotation non continue (${shown}${check.sequenceBreaks.length > 5 ? '...' : ''})\u00a0; le FEC de l'exercice sera signalé non conforme (art. A47 A-1 du LPF, « séquence continue »).`)
+    }
+    if (check.misnumberedOpenings.length > 0) {
+      warnings.push(`Exercice ${year}${scope}\u00a0: les à-nouveaux (n° ${check.misnumberedOpenings.join(', ')}) ne portent pas les premiers numéros (art. A47 A-1 du LPF, VII 3°).`)
+    }
+  }
+  return warnings
+}
 
 interface Group {
   journalCode: string
@@ -289,6 +345,11 @@ export function planFecImport(lines: ParsedFecLine[], ctx: PlanContext): FecImpo
       const { debitCents: debit, creditCents: credit } = unsignedSides(rawDebit, rawCredit)
       const accountCode = line.CompteNum.trim()
       if (!accountCode) { problems.push(`ligne ${line.lineNumber} : numéro de compte (CompteNum) absent`); continue }
+      // The first three characters of CompteNum are digits (LPF art. A47 A-1, VII 1°, information 5)
+      if (!accountStartsWithDigits(fy.end, accountCode)) {
+        problems.push(`ligne ${line.lineNumber} : numéro de compte « ${accountCode} » dont les trois premiers caractères ne sont pas des chiffres (art. A47 A-1 du LPF)`)
+        continue
+      }
       if (debit !== 0 && credit !== 0) {
         problems.push(`ligne ${line.lineNumber} : débit et crédit renseignés sur la même ligne`)
         continue
@@ -318,13 +379,19 @@ export function planFecImport(lines: ParsedFecLine[], ctx: PlanContext): FecImpo
       })
     }
     if (problems.length > 0) { refuse(problems.join(' ; ')); continue }
-    if (planned.length < 2) { refuse('moins de deux lignes avec un montant (partie double)'); continue }
-    const debitTotal = sumCents(planned.map((l) => l.debitCents))
-    const creditTotal = sumCents(planned.map((l) => l.creditCents))
-    if (debitTotal !== creditTotal) {
-      refuse(`écriture non équilibrée : débit ${centsToFecAmount(debitTotal)}, crédit ${centsToFecAmount(creditTotal)}`)
+    // Double entry: two lines at least with an amount, debits equal credits (entryIsBalanced, PCG art. 1031-1)
+    const balance = entryBalance(planned)
+    if (!balance.atLeastTwoLines) { refuse('moins de deux lignes avec un montant (partie double)'); continue }
+    if (!balance.sidesEqual) {
+      refuse(`écriture non équilibrée : débit ${centsToFecAmount(balance.totalDebitCents)}, crédit ${centsToFecAmount(balance.totalCreditCents)}`)
       continue
     }
+    // The checks of an entry written in Kledg (lib/accounting/validator.ts), as for any validation
+    const checked = validateAccountingEntry({
+      date: new Date(`${parseFecDay(g.lines[0].EcritureDate)}T00:00:00Z`),
+      lines: planned.map((l) => ({ accountId: l.accountCode, debit: l.debitCents / 100, credit: l.creditCents / 100 })),
+    })
+    if (!checked.valid) { refuse(checked.errors.join(' ; ')); continue }
     if (used.has(entryNumber)) { refuse(`n° ${entryNumber} en double dans l'exercice ${fy.year}`); continue }
     used.add(entryNumber)
 
@@ -363,6 +430,13 @@ export function planFecImport(lines: ParsedFecLine[], ctx: PlanContext): FecImpo
 
   refused.sort((a, b) => a.line - b.line)
   entries.sort((a, b) => a.firstLine - b.firstLine)
+  warnings.push(...numberingWarnings(entries, fiscalYears, perJournalYears))
+  // Fiscal years to create longer than twelve months: the interim inventory of L123-12 (GAPS 116)
+  for (const fy of [...fiscalYears.values()].sort((a, b) => a.year - b.year)) {
+    if (fy.id) continue
+    const notice = fiscalYearInventoryNotice(fy.start, fy.end)
+    if (notice) warnings.push(`Exercice ${fy.year}\u00a0: ${notice}`)
+  }
   return {
     fiscalYears: [...fiscalYears.values()]
       .map(({ year, start, end, id }) => ({ year, start, end, ...(id ? { id } : {}) }))

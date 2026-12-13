@@ -28,15 +28,20 @@
  *   l'attribution de la subvention": the tax tenths start the year AFTER
  *   the grant, one year later than the accounting ones
  *   (taxCumulativeTransferCents, taxTransferGapCents: the gap to carry to
- *   the tax result). When the asset is sold, the part not yet transferred
- *   is taken into the result of the year of the sale.
+ *   the tax result). When the asset is sold, the part not yet added back is
+ *   taxed in the exercice of the sale (fifth paragraph, first sentence);
+ *   in the books, the balance of the grant goes to the result once the
+ *   asset has left them, whatever the spreading.
  * - Chart of accounts (ANC 2022-06, fiscal years from 2025): 131 grant
  *   received, 139 subventions d'investissement inscrites au compte de
  *   résultat, 747 quote-part des subventions d'investissement virée au
- *   résultat de l'exercice. The former chart used 777 in exceptional
- *   income; the account can be changed per grant.
+ *   résultat de l'exercice, their labels read by pcgAccount of
+ *   @kledg/law. The former chart used 777 in exceptional income; the
+ *   account can be changed per grant.
  */
 
+import { investmentGrantAccounts, investmentGrantShare, investmentGrantTransfer, pcgAccount } from '@kledg/law'
+// Kept: the linear plan of a grant whose asset is not in the register is lib/fixed-assets' (another agent's area)
 import { buildDepreciationPlan, sumPlanCentsForPeriod } from '@/lib/fixed-assets/depreciation-plan'
 import { isoDateToUtc } from '@/lib/utils/date'
 import { fromCents } from '@/lib/utils/money'
@@ -69,7 +74,7 @@ export interface ScheduleYear {
   endDate: string
 }
 
-/** The financed asset at the end of the fiscal year (ASSET spreading). */
+/** The financed asset at the end of the fiscal year (ASSET spreading; any spreading for its disposal). */
 export interface FinancedAsset {
   depreciable: boolean
   /** Depreciable base, in cents. */
@@ -78,37 +83,38 @@ export interface FinancedAsset {
   depreciatedCents: number
   /** Sold or scrapped on or before the end of the fiscal year. */
   disposed: boolean
+  /** Day it left the books (yyyy-mm-dd), when it did. */
+  disposedOn?: string | null
 }
 
 export interface ScheduleContext {
   /** Number of the fiscal year containing grantedOn (its calendar year when the company has no such year). */
   grantYear: number
+  /** The financed asset at the end of the fiscal year, when the grant is linked to it (any spreading). */
   asset?: FinancedAsset | null
-}
-
-/** Share `numerator / denominator` of `amountCents`, rounded half up, between 0 and the amount. */
-function prorata(amountCents: number, numerator: number, denominator: number): number {
-  if (denominator <= 0 || numerator <= 0) return 0
-  if (numerator >= denominator) return amountCents
-  return Math.round((amountCents * numerator) / denominator)
+  /** Number of the fiscal year in which the financed asset was sold or scrapped, when it left the books. */
+  disposalYear?: number | null
 }
 
 /**
  * Part of the grant that should be in the result at the end of the fiscal
- * year (cumulative, in cents). Nothing before the year the grant is
- * awarded; the whole grant once the financed asset is sold (CGI art. 42
- * septies).
+ * year (cumulative, in cents): investmentGrantTransfer of @kledg/law (PCG
+ * art. 312-1). Nothing before the year the grant is awarded; the whole
+ * grant once the financed asset has left the books, whatever the spreading
+ * (the tax side, CGI art. 42 septies, fifth paragraph, is
+ * taxCumulativeTransferCents).
  */
 export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, context: ScheduleContext): number {
   const amount = terms.amountCents
   if (amount <= 0 || terms.grantedOn > year.endDate) return 0
+  // LAW-MISSING: the balance of the grant taken into the result when the financed asset leaves the books, PCG art. 312-1 (investmentGrantTransfer takes no disposal; investmentGrantClosing says the PCG is silent on it)
+  if (context.asset?.disposed && (context.disposalYear == null || context.disposalYear <= year.year)) return amount
   switch (terms.spreading) {
     case 'ASSET': {
       const asset = context.asset
       if (!asset) return 0
-      if (asset.disposed) return amount
-      if (!asset.depreciable) return 0
-      return prorata(amount, asset.depreciatedCents, asset.baseCents)
+      if (!asset.depreciable || asset.baseCents <= 0) return 0
+      return investmentGrantTransfer({ amountCents: amount, asset: { depreciableBaseCents: asset.baseCents, depreciationCents: Math.max(0, asset.depreciatedCents) } }).cumulativeCents
     }
     case 'LINEAR': {
       const years = terms.durationYears ?? 0
@@ -123,13 +129,16 @@ export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, c
         decliningCoefficient: null,
         depreciationStartDate: isoDateToUtc(terms.grantedOn),
       })
-      return Math.min(amount, sumPlanCentsForPeriod(plan, plan.start, isoDateToUtc(year.endDate)))
+      const depreciated = Math.min(amount, sumPlanCentsForPeriod(plan, plan.start, isoDateToUtc(year.endDate)))
+      return investmentGrantTransfer({ amountCents: amount, asset: { depreciableBaseCents: amount, depreciationCents: depreciated } }).cumulativeCents
     }
     case 'INALIENABILITY':
     case 'TENTHS': {
-      const years = terms.spreading === 'TENTHS' ? 10 : (terms.durationYears ?? 0)
-      const elapsed = year.year - context.grantYear + 1
-      return prorata(amount, elapsed, years)
+      const inalienabilityYears = terms.spreading === 'TENTHS' ? null : (terms.durationYears ?? 0)
+      if (inalienabilityYears !== null && inalienabilityYears <= 0) return 0
+      const yearsElapsed = year.year - context.grantYear + 1
+      if (yearsElapsed <= 0) return 0
+      return investmentGrantTransfer({ amountCents: amount, asset: null, inalienabilityYears, yearsElapsed }).cumulativeCents
     }
   }
 }
@@ -137,14 +146,42 @@ export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, c
 /**
  * Part of the grant added back to the taxable results by the end of the
  * fiscal year under the option of CGI art. 42 septies, 1 (cumulative, in
- * cents). The same as the accounting schedule, except the tenths of a
- * non-depreciable asset without an inalienability clause: "dix années
- * suivant celle de l'attribution", nothing in the year of the grant.
+ * cents). The same as the accounting schedule, except:
+ * - the tenths of a non-depreciable asset without an inalienability clause:
+ *   "dix années suivant celle de l'attribution", nothing in the year of the
+ *   grant;
+ * - the sale of the asset (fifth paragraph): the part not yet added back is
+ *   taxed in the exercice of the sale, as the accounting schedule takes the
+ *   balance into the result once the asset has left the books.
+ * The tenths and the balance on a sale are the shares of
+ * investmentGrantShare of @kledg/law, added up from the year of the grant
+ * under the version in force at this closing; a closing before the first
+ * version it holds throws.
  */
 export function taxCumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, context: ScheduleContext): number {
   if (terms.spreading !== 'TENTHS') return cumulativeTransferCents(terms, year, context)
   if (terms.amountCents <= 0 || terms.grantedOn > year.endDate) return 0
-  return prorata(terms.amountCents, year.year - context.grantYear, 10)
+  // The year of the sale; a disposal known only by the flag is taken in the year closed
+  const disposalYear = context.disposalYear ?? (context.asset?.disposed ? year.year : null)
+  let taxed = 0
+  for (let exerciceYear = context.grantYear; exerciceYear <= year.year; exerciceYear++) {
+    const disposedDuringExercice = disposalYear === exerciceYear
+    const share = investmentGrantShare({
+      asOf: year.endDate,
+      grantCents: terms.amountCents,
+      asset: { kind: 'nonDepreciable' },
+      costCents: 0,
+      depreciationCents: 0,
+      grantYear: context.grantYear,
+      exerciceYear,
+      disposedDuringExercice,
+      alreadyTaxedCents: taxed,
+    })
+    if (!share.applicable) throw new RangeError(`No rule of CGI art. 42 septies on ${year.endDate}`)
+    taxed += share.shareCents
+    if (disposedDuringExercice) break
+  }
+  return taxed
 }
 
 /**
@@ -181,8 +218,26 @@ export function transferLines(
   ]
 }
 
-export const GRANT_ACCOUNTS = {
-  grant: { code: '131', label: 'Subventions d\'investissement octroyées' },
-  transfer: { code: '139', label: 'Subventions d\'investissement inscrites au compte de résultat' },
-  income: { code: '747', label: 'Quote-part des subventions d\'investissement virée au résultat de l\'exercice' },
-} as const
+/**
+ * Default accounts of a grant (the schema's defaults), those of PCG art.
+ * 1211-13 (@kledg/law `investmentGrantAccounts`): 131 credited when granted,
+ * each share taken into the result debiting 139 and crediting 747. The user
+ * can change them per grant.
+ */
+export const GRANT_ACCOUNT_CODES = (() => {
+  const law = investmentGrantAccounts({ shareCents: 0 })
+  return { grant: law.granted.number, transfer: law.shareDebit.number, income: law.shareCredit.number } as const
+})()
+
+/**
+ * Label of an account of a grant in the list of accounts of the PCG (art.
+ * 1121-1, `pcgAccount` of @kledg/law) for the fiscal year opened on
+ * `fiscalYearStart`: its own label, else the label of the account of the
+ * list it subdivides. Before the list Kledg holds (fiscal years opened
+ * before 2025) or for a number outside it, "Compte n".
+ */
+export function grantAccountLabel(code: string, fiscalYearStart: string): string {
+  const account = pcgAccount(code, fiscalYearStart)
+  if (!account.applicable) return `Compte ${code}`
+  return account.label ?? account.parent?.label ?? `Compte ${code}`
+}

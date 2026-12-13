@@ -17,7 +17,10 @@ import { DocumentAnalyticsCard } from '@/components/features/analytics/document-
 import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-with-ai-button'
 import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate } from '@/lib/invoices/amounts'
+import { VAT_PENDING_PREFIX } from '@/lib/liasse/vat'
+import { vatAccountsFor, vatDueRule, type VatDueMoment } from '@kledg/law'
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES, type InvoiceStatus } from '@/lib/invoices/status'
+import { WriteOffDialog } from './write-off-dialog'
 import { invoiceOriginLabel, qontoStanding, type InvoiceOriginCode } from '@/lib/invoices/origin'
 
 interface Detail {
@@ -34,6 +37,15 @@ interface Detail {
   typeCode: string
   issueDate: string
   dueDate: string
+  deliveryDate?: string | null
+  /** Mention of the delivery date a sales invoice bears (CGI ann. II art. 242 nonies A, I, 10°). */
+  deliveryMention?: string | null
+  /** A deposit invoice (type 386): how it is booked and what is left to do on the final invoice. */
+  depositNote?: string | null
+  /** Self-assessed VAT booked apart, on the day it was due. */
+  vatDueEntry?: { id: string; entryNumber: string; status: string; date: string } | null
+  /** The unpaid part written off as an irrecoverable receivable. */
+  writeOff?: { entry: { id: string; entryNumber: string; status: string; date: string }; amountCents: number } | null
   /** A sale due beyond the general rule of L441-10, with the cases that allow it. */
   dueDateWarning?: string | null
   vatRateWarning?: string | null
@@ -78,6 +90,28 @@ async function send(url: string, method: string, body?: unknown, fallback = 'L�
   })
   if (!response.ok) throw new Error(await responseError(response, fallback))
   return response.status === 204 ? null : response.json()
+}
+
+const DUE_MOMENT: Record<VatDueMoment, string> = {
+  supply: 'à la réalisation de la prestation',
+  payment: 'à l’encaissement',
+  invoice: 'à la facturation',
+  invoice_or_15th_of_next_month: 'à la facturation ou le 15 du mois suivant',
+}
+
+/**
+ * When the VAT of a service invoiced on `day` is due (vatDueRule of
+ * @kledg/law: CGI art. 269, 2, c, CIBS art. L214-6 from 2027) and the
+ * accounts it waits on: Kledg's sub-account of pending collected VAT, then
+ * the collected VAT of the list (PCG art. 1214-44).
+ */
+function servicesVatNote(day: string): string {
+  const rule = vatDueRule({ asOf: day, operation: 'services' })
+  if (!rule.applicable) return 'TVA sur les prestations de services\u00a0: Kledg ne connaît pas sa règle d’exigibilité à cette date. L’option pour les débits se règle sur la page Factures de vente.'
+  const collected = vatAccountsFor('collected')
+  const sources = rule.sources.map((s) => s.label).join(', ')
+  const waiting = rule.dueOn === 'payment' ? ` Sans option, elle attend au compte ${VAT_PENDING_PREFIX} et passe au ${(collected.subdivision ?? collected.account).number} quand un règlement est enregistré sur la facture.` : ''
+  return `TVA sur les prestations de services\u00a0: exigible ${DUE_MOMENT[rule.dueOn]}, sauf option pour les débits (${sources}).${waiting} L’option se règle sur la page Factures de vente.`
 }
 
 export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string; invoiceId: string }) {
@@ -164,8 +198,12 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
   const mayUpdate = can({ entries: ['update'] })
   const mayDelete = can({ entries: ['delete'] })
   const listUrl = `/${companyId}/invoices/${sale ? 'sales' : 'purchases'}`
-  const kind = invoice.typeCode === '381' ? 'Avoir' : 'Facture'
+  // LAW-MISSING: invoice type codes (381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
+  const kind = invoice.typeCode === '381' ? 'Avoir' : invoice.typeCode === '386' ? 'Facture d’acompte' : 'Facture'
   const name = invoice.number ? `${kind.toLowerCase()} ${invoice.number}` : `${kind.toLowerCase()} en brouillon`
+  const writeOff = invoice.writeOff ?? null
+  // A receivable is written off on a validated entry, for what is left unpaid (lib/invoices/write-off-invoice.service.ts)
+  const mayWriteOff = sale && invoice.typeCode === '380' && invoice.entry?.status === 'validated' && !writeOff && !invoice.letteringCode && invoice.remainingCents > 0
   // A number given by the series, or an invoice created in Qonto, stays: a credit note cancels it.
   const deletable = !(invoice.origin === 'AUTO' && invoice.number) && (!invoice.createdInQonto || invoice.qontoDraft)
   const resumeQonto = () => run(() => send(`/api/invoices/${invoiceId}/qonto`, 'POST'), 'Facture créée dans Qonto')
@@ -223,6 +261,14 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
     })
     if (ok) await run(() => send(`/api/invoices/${invoiceId}/payments/${paymentId}`, 'DELETE'), 'Règlement retiré')
   }
+  const cancelWriteOff = async () => {
+    const ok = await confirm({
+      title: 'Annuler le passage en perte ?',
+      description: 'Son écriture en brouillon est supprimée et la facture redevient impayée.',
+      confirmLabel: 'Annuler le passage en perte',
+    })
+    if (ok) await run(() => send(`/api/invoices/${invoiceId}/write-off`, 'DELETE'), 'Passage en perte annulé')
+  }
   const settle = () =>
     run(async () => {
       const result = (await send(`/api/invoices/${invoiceId}/settle`, 'POST')) as { letteringPending: string | null }
@@ -277,6 +323,22 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
                 Supprimer l’écriture
               </Button>
             ) : null}
+            {mayWriteOff && mayPost ? (
+              <WriteOffDialog
+                invoiceId={invoiceId}
+                disabled={busy}
+                onDone={() => {
+                  toast.success('Créance passée en perte : écriture créée en brouillon')
+                  reload()
+                }}
+              />
+            ) : null}
+            {writeOff && writeOff.entry.status === 'draft' && mayDelete ? (
+              <Button variant="outline" onClick={cancelWriteOff} disabled={busy}>
+                <Undo2 aria-hidden />
+                Annuler le passage en perte
+              </Button>
+            ) : null}
             {invoice.qontoPending && mayPost ? (
               <Button variant="outline" onClick={resumeQonto} disabled={busy}>
                 Reprendre la création dans Qonto
@@ -316,6 +378,16 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
               Écriture n° {invoice.entry.entryNumber} ({invoice.entry.status === 'validated' ? 'validée' : 'brouillon'})
             </Link>
           ) : null}
+          {invoice.vatDueEntry ? (
+            <Link href={`/${companyId}/entries/${invoice.vatDueEntry.id}`} className="text-link text-sm underline-offset-4 hover:underline" data-testid="vat-due-entry">
+              TVA autoliquidée&nbsp;: écriture n° {invoice.vatDueEntry.entryNumber} du <DateDisplay value={invoice.vatDueEntry.date} />
+            </Link>
+          ) : null}
+          {writeOff ? (
+            <Link href={`/${companyId}/entries/${writeOff.entry.id}`} className="text-link text-sm underline-offset-4 hover:underline" data-testid="write-off-entry">
+              Passage en perte&nbsp;: écriture n° {writeOff.entry.entryNumber} ({writeOff.entry.status === 'validated' ? 'validée' : 'brouillon'})
+            </Link>
+          ) : null}
         </div>
       </PageHeader>
 
@@ -330,10 +402,20 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
           Qonto n’a pas confirmé la création de cette facture. Reprenez sa création : Kledg vérifie d’abord si Qonto l’a créée, pour ne jamais la créer deux fois.
         </p>
       ) : null}
+      {invoice.depositNote ? (
+        <p className="text-muted-foreground max-w-prose text-sm" role="note" data-testid="deposit-note">
+          {invoice.depositNote}
+        </p>
+      ) : null}
+      {writeOff ? (
+        <p className="max-w-prose text-sm" role="status" data-testid="write-off-note">
+          <Amount value={writeOff.amountCents / 100} /> passés en perte le <DateDisplay value={writeOff.entry.date} /> (créance irrécouvrable). Lettrez la facture avec cette
+          écriture depuis le Lettrage une fois l’écriture validée.
+        </p>
+      ) : null}
       {sale && invoice.lines.some((l) => l.nature === 'SERVICES') && invoice.vatBreakdown.some((b) => b.vatCents > 0) ? (
         <p className="text-muted-foreground max-w-prose text-sm" role="note">
-          TVA sur les prestations de services&nbsp;: exigible à l’encaissement, sauf option pour les débits (CGI art. 269, 2, c). Sans option, elle attend au compte 44574 et passe
-          au 44571 quand un règlement est enregistré sur la facture. L’option se règle sur la page Factures de vente.
+          {servicesVatNote(invoice.issueDate)}
         </p>
       ) : null}
 
@@ -488,6 +570,19 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
               <p className="text-muted-foreground text-sm" data-testid="oss-threshold-warning">
                 {invoice.ossThresholdWarning}
               </p>
+            ) : null}
+            {invoice.deliveryDate && !invoice.deliveryMention ? (
+              <p className="text-muted-foreground text-sm" data-testid="delivery-date">
+                {invoice.typeCode === '386' ? 'Acompte versé le ' : 'Livraison ou réalisation le '}
+                <DateDisplay value={invoice.deliveryDate} />.
+              </p>
+            ) : null}
+            {invoice.deliveryMention ? (
+              <div className="space-y-1" data-testid="delivery-mention">
+                <p className="text-sm font-medium">Mention de date</p>
+                <p className="text-sm">{invoice.deliveryMention}</p>
+                <p className="text-muted-foreground text-xs">À porter sur la facture émise, cette date différant de celle de la facture (CGI, ann. II, art. 242 nonies A, I, 10°).</p>
+              </div>
             ) : null}
             {invoice.vatExemptionMentions?.length ? (
               <div className="space-y-1" data-testid="vat-exemption-mentions">

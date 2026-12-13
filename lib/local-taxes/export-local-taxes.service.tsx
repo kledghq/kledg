@@ -8,13 +8,15 @@
 
 import { renderToStream } from '@react-pdf/renderer'
 import { z } from 'zod'
+import { cvaeLiability } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
 import { LocalTaxesPDF } from '@/lib/pdf/templates/local-taxes-pdf'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
-import { centsToFecAmount } from '@/lib/utils/money'
+import { centsToFecAmount, formatCentsFr } from '@/lib/utils/money'
+import { cfePaymentLabels } from './cfe'
 import { loadLocalTaxes, LocalTaxesQuerySchema, type LocalTaxesView } from './load-local-taxes.service'
 
 export const LocalTaxesExportQuerySchema = LocalTaxesQuerySchema.extend({
@@ -30,22 +32,27 @@ export function cvaeStatusText(view: LocalTaxesView): string {
   if (view.cvae.status === 'not-covered') return `Année antérieure à 2014, non calculée par Kledg`
   const c = view.cvae.computation
   if (!c) return 'Aucun exercice clos cette année : rien à calculer'
-  if (!c.declarationRequired) return 'Chiffre d’affaires jusqu’à 152 500 € : ni déclaration ni CVAE'
-  if (!c.taxable) return 'Déclaration 1330-CVAE seulement : pas de CVAE jusqu’à 500 000 € de chiffre d’affaires'
+  if (!c.declarationRequired) {
+    // CGI art. 1586 ter (@kledg/law `cvaeLiability`): the threshold of the 1330-CVAE
+    const liability = cvaeLiability({ year: view.year, turnoverCents: 0 })
+    return liability.applicable ? `Chiffre d’affaires jusqu’à ${formatCentsFr(liability.thresholdCents).replace(/,00\s€$/, '\u00a0€')}\u00a0: ni déclaration ni CVAE` : 'Pas de déclaration 1330-CVAE\u00a0: ni déclaration ni CVAE'
+  }
+  if (!c.taxable) return `Déclaration 1330-CVAE seulement : pas de CVAE jusqu’à ${formatCentsFr(c.zeroRateBelowCents ?? 0).replace(/,00\s€$/, '\u00a0€')} de chiffre d’affaires`
   return c.franchise ? 'CVAE de 63 € ou moins : non due' : `CVAE due au taux de ${c.rateLabel}`
 }
 
 function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
   const { cfe, cvae } = view
   const c = cvae.computation
+  const payments = cfePaymentLabels(view.year, view.deadlines)
   const rows: Array<Array<string | number | null>> = [
     ['Société', companyName],
     ['Année', view.year],
     [],
     ['CFE', 'Montant'],
     ['Avis d’imposition', amount(cfe.avis?.totalCents)],
-    ['Acompte du 15 juin', amount(cfe.schedule.acompteCents)],
-    ['Solde du 15 décembre', amount(cfe.schedule.balanceCents)],
+    [payments.acompte, amount(cfe.schedule.acompteCents)],
+    [payments.balance, amount(cfe.schedule.balanceCents)],
     ['Charge prévue au 63511', amount(cfe.expected.cents)],
     ...(cfe.minimum.cotisationCents !== null ? [['Cotisation minimum de la commune', amount(cfe.minimum.cotisationCents)]] : []),
     [],
@@ -78,7 +85,7 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
     rows.push(
       ['Acompte 1329-AC, chacun', amount(cvae.acomptes.eachCents)],
       ['Taxe additionnelle sur chaque acompte', amount(cvae.acomptes.additionalTaxCents)],
-      ['Total de chaque relevé 1329-AC', amount(cvae.acomptes.totalCents), cvae.acomptes.dispensed ? 'Dispense de paiement : 750 € ou moins' : cvae.acomptes.dispenseNotChecked ? 'Dispense de 750 € du relevé 2026 : à vérifier sur le relevé de l’année' : ''],
+      ['Total de chaque relevé 1329-AC', amount(cvae.acomptes.totalCents), cvae.acomptes.dispensed ? 'Dispense de paiement : 750 € ou moins' : cvae.acomptes.dispenseNotChecked ? 'Dispense de 750 € des relevés 2025 et 2026 : à vérifier sur le relevé de l’année' : ''],
     )
     if (cvae.acomptes.complementaryCents !== null) rows.push(['Acompte unique de contribution complémentaire, 15 septembre 2025', amount(cvae.acomptes.complementaryCents)])
   }

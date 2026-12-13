@@ -6,8 +6,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableSkeleton } from '@/components/ui/table'
 import { Amount, formatDisplayDate } from '@/components/shared'
 import { cn } from '@/lib/utils'
-import { PARTICIPATION_KIND_LABELS } from '@/lib/group/labels'
 import type { ParticipationsReport } from '@/lib/group/get-participations.service'
+import { formatBp, lawToday } from '@/lib/utils/law-format'
+import { participationThresholds } from '@/lib/group/periods'
 import { ExportButtons, LoadError, ownership, useGroupReport, useReportUrl, SectionIntro } from './space'
 
 const cents = (value: number | null | undefined, signed = false) =>
@@ -29,15 +30,20 @@ export function GroupParticipationsSection() {
 }
 
 function ParticipationsTab({ report, loading }: { report: ParticipationsReport | null; loading: boolean }) {
+  const bounds = participationThresholds(report?.fiscalYear.endDate ?? lawToday())
   return (
     <Card aria-busy={loading || undefined}>
       <CardHeader>
         <CardTitle>
           <h2>Filiales et participations</h2>
         </CardTitle>
+        {/* LAW-MISSING: the accounts of participation securities (261) and their impairment (2961), PCG list art. 1121-1: no function assigns them (provisionAccounts gives the 29 heading only) */}
         <CardDescription>
           Les titres détenus par la holding (261, nets de la dépréciation 2961) et les chiffres de chaque filiale, pour le tableau des filiales et participations (formulaires 2059-G-SD ou
-          2033-G-SD, annexe). Plus de 50&nbsp;% du capital&nbsp;: filiale&nbsp;; de 10 à 50&nbsp;%&nbsp;: participation (Code de commerce, art. L233-1 et L233-2).
+          2033-G-SD, annexe).{' '}
+          {bounds
+            ? `Plus de ${formatBp(bounds.subsidiaryAboveBp)} du capital : filiale ; de ${formatBp(bounds.participationFromBp)} à ${formatBp(bounds.subsidiaryAboveBp)} : participation (Code de commerce, art. L233-1 et L233-2).`
+            : 'Filiale et participation : seuils du Code de commerce (art. L233-1 et L233-2) non disponibles dans @kledg/law.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -86,7 +92,7 @@ function ParticipationsTab({ report, loading }: { report: ParticipationsReport |
                           {r.fiscalYear && !r.samePeriod ? ` Exercice du ${formatDisplayDate(r.fiscalYear.startDate)} au ${formatDisplayDate(r.fiscalYear.endDate)}` : null}
                         </span>
                       </TableCell>
-                      <TableCell className="hidden whitespace-normal md:table-cell">{PARTICIPATION_KIND_LABELS[r.kind]}</TableCell>
+                      <TableCell className="hidden whitespace-normal md:table-cell">{r.kindLabel}</TableCell>
                       <TableCell numeric>{ownership(r.ownershipBp)}</TableCell>
                       <TableCell numeric>{cents(r.bookValueNetCents)}</TableCell>
                       <TableCell numeric className="hidden lg:table-cell">

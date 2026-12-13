@@ -18,9 +18,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Field, HelpTip } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
-import { FRENCH_VAT_RATES_BP, formatVatRate, parseQuantity } from '@/lib/invoices/amounts'
-import { REVERSE_CHARGE_DEFAULT_RATE_BP, REVERSE_CHARGE_KINDS, REVERSE_CHARGE_LABELS } from '@/lib/invoices/reverse-charge'
+import { formatVatRate, frenchVatRatesBp, parseQuantity } from '@/lib/invoices/amounts'
+import { REVERSE_CHARGE_KINDS, REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp } from '@/lib/invoices/reverse-charge'
 import { localDateToIso } from '@/lib/utils/date'
+import { formatLawDay } from '@/lib/utils/law-format'
+import { maxPaymentDueDate, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor, vatDueRule, vatRates } from '@kledg/law'
 import { InvoiceTotals } from './invoice-totals'
 
 export type InvoiceDirection = 'SALE' | 'PURCHASE'
@@ -55,7 +57,11 @@ const formSchema = z.object({
   qontoStatus: z.enum(['finalized', 'draft']).optional(),
   issueDate: z.string().min(1, 'La date est requise'),
   dueDate: z.string(),
-  typeCode: z.enum(['380', '381']),
+  /** Day of the delivery or of the service, when it differs from the invoice date; empty: none. */
+  deliveryDate: z.string().optional(),
+  // LAW-MISSING: invoice type codes (380 invoice, 381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
+  // (electronic invoicing, CGI art. 289 bis): @kledg/law holds no e-invoicing code list.
+  typeCode: z.enum(['380', '381', '386']),
   label: z.string().max(500),
   lines: z.array(lineSchema).min(1, 'Ajoutez au moins une ligne'),
   /** A purchase whose VAT the company owes (lib/invoices/reverse-charge.ts); absent or NONE: none. */
@@ -109,11 +115,41 @@ function numberIsTyped(sale: boolean, numbering: InvoiceFormValues['numbering'],
   return info?.settings.mode !== 'AUTO'
 }
 
-const emptyLine = (tiers?: TiersOption): InvoiceFormValues['lines'][number] => ({
+/** The normal VAT rate of mainland France on `day` (vatRates of @kledg/law), empty when no rule is held: the user picks one. */
+function normalRateOn(day: string): string {
+  const rates = vatRates({ asOf: day, territory: 'mainland' })
+  return rates.applicable ? String(rates.normalBp) : ''
+}
+
+/** Copy of the latest due date of an invoice issued on `day` (Code de commerce, art. L441-10, maxPaymentDueDate). */
+function dueDateHint(day: string): string {
+  const max = day ? maxPaymentDueDate({ asOf: day }) : null
+  const limit = max?.applicable ? ` Au plus tard le ${formatLawDay(max.maxDueDate)} pour une facture de ce jour (Code de commerce, art. L441-10).` : ' Au plus le délai du Code de commerce (art. L441-10).'
+  return `Vide\u00a0: le délai de paiement du tiers, sinon celui de la société.${limit}`
+}
+
+/** Copy of a deposit invoice: its account (PCG art. 1214-40, 1214-41) and when its VAT is due (vatDueRule on `day`). */
+function depositHint(sale: boolean, day: string): string {
+  const account = sale ? salesInvoiceAccounts().advancesReceived.number : purchaseInvoiceAccounts('goodsOrServices').advancesPaid.number
+  const rule = day ? vatDueRule({ asOf: day, operation: 'goods' }) : null
+  const vat = !rule?.applicable
+    ? 'Kledg ne connaît pas la règle d’exigibilité de la TVA à cette date.'
+    : rule.advancePaymentsDue
+      ? `sa TVA est exigible à l’encaissement de l’acompte, y compris pour une livraison de biens (${rule.sources.map((s) => s.label).join(', ')}).`
+      : `pour une livraison de biens, sa TVA n’est exigible qu’à la livraison (${rule.sources.map((s) => s.label).join(', ')}).`
+  return `Facture d’acompte\u00a0: comptabilisée en avances et acomptes (${account}), ${vat}`
+}
+
+const FIXED_ASSET_VAT = (() => {
+  const accounts = vatAccountsFor('deductibleFixedAssets')
+  return (accounts.subdivision ?? accounts.account).number
+})()
+
+const emptyLine = (day: string, tiers?: TiersOption): InvoiceFormValues['lines'][number] => ({
   label: '',
   quantity: '1',
   unitPriceCents: null,
-  vatRateBp: String(tiers?.defaultVatRateBp ?? 2000),
+  vatRateBp: tiers?.defaultVatRateBp !== undefined && tiers?.defaultVatRateBp !== null ? String(tiers.defaultVatRateBp) : normalRateOn(day),
   accountCode: tiers?.defaultAccountCode ?? '',
   nature: 'SERVICES',
   fixedAsset: false,
@@ -146,7 +182,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
       dueDate: '',
       typeCode: '380',
       label: '',
-      lines: [emptyLine()],
+      lines: [emptyLine(localDateToIso(new Date()))],
     },
   })
   const { control, register, handleSubmit, formState, setValue } = form
@@ -155,6 +191,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
   const choice = useWatch({ control, name: 'numbering' })
   const typeCode = useWatch({ control, name: 'typeCode' })
   const reverseChargeChoice = useWatch({ control, name: 'reverseCharge' })
+  const issueDateChoice = useWatch({ control, name: 'issueDate' })
   const qontoStatus = useWatch({ control, name: 'qontoStatus' })
 
   // A new sales invoice follows the company's numbering: created in Qonto first when it is on.
@@ -176,7 +213,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
 
   // Qonto does not let Kledg create credit notes: an avoir is numbered by Kledg.
   React.useEffect(() => {
-    if (typeCode === '381' && choice === 'qonto') setValue('numbering', 'kledg')
+    if (typeCode !== '380' && choice === 'qonto') setValue('numbering', 'kledg')
   }, [typeCode, choice, setValue])
 
   const typed = numberIsTyped(sale, choice, numbering, edited)
@@ -235,12 +272,13 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
         number: typed ? values.number : (edited?.number ?? null),
         issueDate: values.issueDate,
         dueDate: values.dueDate || null,
+        deliveryDate: values.deliveryDate || null,
         typeCode: values.typeCode,
         label: values.label || null,
         ...(sale
           ? {}
           : reverseCharge
-            ? { reverseCharge, reverseChargeRateBp: Number(values.reverseChargeRateBp ?? REVERSE_CHARGE_DEFAULT_RATE_BP) }
+            ? { reverseCharge, reverseChargeRateBp: Number(values.reverseChargeRateBp ?? reverseChargeDefaultRateBp(values.issueDate)) }
             : { reverseCharge: null }),
         lines: values.lines.map((line) => ({
           label: line.label,
@@ -306,7 +344,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                     className="flex-wrap"
                   >
                     {numbering?.qonto.connected ? (
-                      <ToggleGroupItem value="qonto" disabled={!numbering.qonto.active || typeCode === '381'}>
+                      <ToggleGroupItem value="qonto" disabled={!numbering.qonto.active || typeCode !== '380'}>
                         Créer la facture dans Qonto
                       </ToggleGroupItem>
                     ) : null}
@@ -420,9 +458,21 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
             label="Échéance"
             htmlFor="invoice-due-date"
             optional
-            hint="Vide&nbsp;: le délai de paiement du tiers, sinon celui de la société. Au plus 60 jours, ou 45 jours fin de mois (Code de commerce, art. L441-10)."
+            hint={dueDateHint(issueDateChoice)}
           >
             <Controller control={control} name="dueDate" render={({ field }) => <DateInput id="invoice-due-date" value={field.value} onValueChange={field.onChange} />} />
+          </Field>
+          <Field
+            label={typeCode === '386' ? 'Date de versement de l’acompte' : 'Date de livraison ou de réalisation'}
+            htmlFor="invoice-delivery-date"
+            optional
+            hint={
+              sale
+                ? 'Si elle diffère de la date de la facture\u00a0: la facture la mentionne (CGI, annexe II, art. 242 nonies A, I, 10°).'
+                : 'Si elle diffère de la date de la facture. Pour un achat en autoliquidation, Kledg date la TVA due par la société d’après cette date.'
+            }
+          >
+            <Controller control={control} name="deliveryDate" render={({ field }) => <DateInput id="invoice-delivery-date" value={field.value ?? ''} onValueChange={field.onChange} />} />
           </Field>
           <div className="space-y-2">
             <p className="text-sm font-medium">Type</p>
@@ -440,9 +490,15 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                 >
                   <ToggleGroupItem value="380">Facture</ToggleGroupItem>
                   <ToggleGroupItem value="381">Avoir</ToggleGroupItem>
+                  <ToggleGroupItem value="386">Acompte</ToggleGroupItem>
                 </ToggleGroup>
               )}
             />
+            {typeCode === '386' ? (
+              <p className="text-muted-foreground text-xs" data-testid="deposit-hint">
+                {depositHint(sale, issueDateChoice)}
+              </p>
+            ) : null}
           </div>
           <Field label="Libellé" optional>
             <Input {...register('label')} placeholder="ex. Maintenance de septembre" />
@@ -476,12 +532,12 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                     control={control}
                     name="reverseChargeRateBp"
                     render={({ field }) => (
-                      <Select value={field.value ?? String(REVERSE_CHARGE_DEFAULT_RATE_BP)} onValueChange={field.onChange}>
+                      <Select value={field.value ?? String(reverseChargeDefaultRateBp(issueDateChoice) ?? '')} onValueChange={field.onChange}>
                         <SelectTrigger id="invoice-reverse-charge-rate" className="w-full">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {FRENCH_VAT_RATES_BP.filter((rate) => rate > 0).map((rate) => (
+                          {frenchVatRatesBp().filter((rate) => rate > 0).map((rate) => (
                             <SelectItem key={rate} value={String(rate)}>
                               {formatVatRate(rate)}
                             </SelectItem>
@@ -536,7 +592,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {FRENCH_VAT_RATES_BP.map((rate) => (
+                          {frenchVatRatesBp().map((rate) => (
                             <SelectItem key={rate} value={String(rate)}>
                               {formatVatRate(rate)}
                             </SelectItem>
@@ -575,7 +631,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                       render={({ field }) => (
                         <label className="flex items-center gap-2 text-sm">
                           <Checkbox checked={field.value} onCheckedChange={(checked) => field.onChange(checked === true)} />
-                          Immobilisation (TVA au 44562)
+                          Immobilisation (TVA au {FIXED_ASSET_VAT})
                         </label>
                       )}
                     />
@@ -590,7 +646,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
               </fieldset>
             )
           })}
-          <Button type="button" variant="outline" size="sm" onClick={() => append(emptyLine(tiersById.get(form.getValues('tiersId'))))}>
+          <Button type="button" variant="outline" size="sm" onClick={() => append(emptyLine(form.getValues('issueDate'), tiersById.get(form.getValues('tiersId'))))}>
             <Plus aria-hidden />
             Ajouter une ligne
           </Button>

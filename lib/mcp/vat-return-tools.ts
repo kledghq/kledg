@@ -22,8 +22,27 @@ import { loadOssReturn } from '@/lib/vat-returns/oss-return.service'
 import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { VAT_RETURN_READ } from '@/lib/vat-returns/permissions'
 import { fromCents } from '@/lib/utils/money'
+import { ossCorrectionDeadline, simplifiedRegimeInstalments } from '@kledg/law'
+import { inForce, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
+
+/** Years after its due date an OSS quarter can be corrected (CGI art. 298 sexdecies G, VI, ossCorrectionDeadline of @kledg/law). */
+function ossCorrectionYears(asOf: string): number {
+  const initialDueDate = `${asOf.slice(0, 4)}-01-31`
+  const deadline = inForce(ossCorrectionDeadline({ asOf, initialDueDate }), 'CGI art. 298 sexdecies G')
+  return Number(deadline.lastDay.slice(0, 4)) - Number(initialDueDate.slice(0, 4))
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+/** The acomptes of the CA12 in force (CGI art. 287, 3; simplifiedRegimeInstalments of @kledg/law). */
+function ca12Instalments(asOf: string): string {
+  const rule = inForce(simplifiedRegimeInstalments({ asOf, previousExerciceVatCents: 100_000_000 }), 'CGI art. 287')
+  if (!rule.instalmentsProvided || rule.instalments.length === 0) return 'annual, without acomptes'
+  const months = rule.instalments.map((i) => MONTHS[i.month - 1])
+  return `annual with the ${months.slice(0, -1).join(', ')}${months.length > 1 ? ' and ' : ''}${months[months.length - 1]} acomptes`
+}
 
 const InputSchema = z.object({
   companyId: z.string().min(1, 'La société est requise').describe('Company id, from list_companies.'),
@@ -42,7 +61,7 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
       title: 'Déclaration OSS (guichet unique)',
       description: describeTool({
         summary:
-          'Prepares the OSS return (guichet unique, CGI art. 298 sexdecies G) of a calendar quarter: the sales taxed in another EU member state (distance sales of goods and services to consumers) from the validated sales invoices with that state\'s VAT and the Stripe payments without invoice booked with it (stripePayments), by member state, rate and goods or services, with the taxable amount and the VAT (supplies of the quarter, never negative: a credit note or refund of a supply of the same quarter comes off it); corrections of earlier quarters (a credit note or refund of a supply of an earlier quarter, per member state and quarter corrected, VAT amount, period null when the supply is unknown), to enter in the correction part of this return, never as negative supplies; totals per member state with the balance (supplies plus corrections), the amount due (positive balances) and the amount refunded by states whose balance is negative (never set off against the others); invoices of the quarter still waiting (not posted or draft entry); the net credit of account 44579 in the quarter to check against the total; the deadline (last day of the month after the quarter). That VAT is not on the CA3 or CA12 (see get_vat_return, lines E3 and E2). Kledg never files: the user files and pays on impots.gouv.fr.',
+          `Prepares the OSS return (guichet unique, CGI art. 298 sexdecies G) of a calendar quarter: the sales taxed in another EU member state (distance sales of goods and services to consumers) from the validated sales invoices with that state's VAT and the Stripe payments without invoice booked with it (stripePayments), by member state, rate and goods or services, with the taxable amount and the VAT (supplies of the quarter, never negative: a credit note or refund of a supply of the same quarter comes off it); corrections of earlier quarters (a credit note or refund of a supply of an earlier quarter, per member state and quarter corrected, VAT amount, period null when the supply is unknown, with the last day that quarter may be corrected, ${ossCorrectionYears(lawToday())} years after its due date, CGI art. 298 sexdecies G, VI, and whether this return is in time), to enter in the correction part of this return, never as negative supplies; totals per member state with the balance (supplies plus corrections), the amount due (positive balances) and the amount refunded by states whose balance is negative (never set off against the others); invoices of the quarter still waiting (not posted or draft entry); the net credit of account 44579 in the quarter to check against the total; the deadline. That VAT is not on the CA3 or CA12 (see get_vat_return, lines E3 and E2). Kledg never files: the user files and pays on impots.gouv.fr.`,
         access: 'read',
         permission: VAT_RETURN_READ,
         amounts: 'euros',
@@ -63,7 +82,7 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
           end: oss.end,
           dueDate: oss.dueDate,
           rows: oss.rows.map((r) => ({ country: r.country, ratePercent: r.rateBp / 100, nature: r.nature, base: fromCents(r.baseCents), vat: fromCents(r.vatCents) })),
-          corrections: oss.corrections.map((c) => ({ country: c.country, periodCorrected: c.period, base: fromCents(c.baseCents), vat: fromCents(c.vatCents) })),
+          corrections: oss.corrections.map((c) => ({ country: c.country, periodCorrected: c.period, base: fromCents(c.baseCents), vat: fromCents(c.vatCents), correctableUntil: c.lastDay, inTime: c.inTime })),
           countries: oss.countries.map((c) => ({
             country: c.country,
             base: fromCents(c.baseCents),
@@ -92,7 +111,7 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
       title: 'Préparation de la déclaration de TVA',
       description: describeTool({
         summary:
-          'Prepares the VAT return of a period from the validated entries: the CA3 (3310-CA3-SD, réel normal, monthly or quarterly) or the CA12 (3517-S-SD, réel simplifié, annual with the July and December acomptes). Returns each line with its form code (A1, 08, 16, 20, 28...) and box code, the amounts of the books and the whole euros to type, which lines Kledg computed (source computed or total), which the user typed for the period (source entered, with adjustments: energy excise, taxes assimilées, payment group, bases of the lines the books cannot tell; set_vat_return_adjustments saves them) and which stay to fill by hand (source manual), the amount due or the credit, the deadline, the consistency checks (draft entries, unreconciled bank lines, VAT rates not identified, VAT accounts not settled, 4455 against the previous return), whether the figures are reliable, the settlement draft prepared if any and the official sources. status exempt: franchise en base, no return to file. period: yyyy-mm (monthly CA3), yyyy-Tn (quarterly CA3) or yyyy (CA12); the CA12 of an exercice that does not end on 31 December and the start and end periods of the régime simplifié (CIBS art. D162-2) are listed in periods with their own key and days; by default the return due next. result: due is the VAT net of the excise credit (CA3 line 28, CA12 line 54), totalToPay adds the taxes assimilées and the excise due (CA3 line 32, CA12 line 56), transferredToGroup is the credit of a group member (CA3 line AA). Kledg never files a return: the user files it on impots.gouv.fr.',
+          `Prepares the VAT return of a period from the validated entries: the CA3 (3310-CA3-SD, réel normal, monthly or quarterly) or the CA12 (3517-S-SD, réel simplifié, ${ca12Instalments(lawToday())}). Returns each line with its form code (A1, 08, 16, 20, 28...) and box code, the amounts of the books and the whole euros to type, which lines Kledg computed (source computed or total), which the user typed for the period (source entered, with adjustments: energy excise, taxes assimilées, payment group, bases of the lines the books cannot tell; set_vat_return_adjustments saves them) and which stay to fill by hand (source manual), the amount due or the credit, the deadline, the consistency checks (draft entries, unreconciled bank lines, VAT rates not identified, VAT accounts not settled, 4455 against the previous return), whether the figures are reliable, the settlement draft prepared if any and the official sources. status exempt: franchise en base, no return to file. period: yyyy-mm (monthly CA3), yyyy-Tn (quarterly CA3) or yyyy (CA12); the CA12 of an exercice that does not end on 31 December and the start and end periods of the régime simplifié (CIBS art. D162-2) are listed in periods with their own key and days; by default the return due next. result: due is the VAT net of the excise credit (CA3 line 28, CA12 line 54), totalToPay adds the taxes assimilées and the excise due (CA3 line 32, CA12 line 56), transferredToGroup is the credit of a group member (CA3 line AA). Kledg never files a return: the user files it on impots.gouv.fr.`,
         access: 'read',
         permission: VAT_RETURN_READ,
         amounts: 'euros',

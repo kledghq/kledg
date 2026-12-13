@@ -15,6 +15,8 @@ import {
   receiptsOf,
   releveDates,
   withinFranchiseCeilings,
+  franchiseCeilingsForPay,
+  payrollTaxRates,
   payrollTaxYearRules,
   vatGroupExemption,
   vatGroupMemberRatioPercent,
@@ -25,22 +27,22 @@ import { payrollTaxLiability, payrollTaxOnEmployee, payrollTaxVatGroupExemption 
 
 const amounts = (year: number): PayrollTaxYearRules | null => {
   const rules = payrollTaxYearRules(year)
-  return rules ? { lowerCents: rules.lowerCents, upperCents: rules.upperCents, associationAbatementCents: rules.associationAbatementCents } : null
+  return rules ? { year, lowerCents: rules.lowerCents, upperCents: rules.upperCents, associationAbatementCents: rules.associationAbatementCents } : null
 }
 const Y2026 = amounts(2026) as PayrollTaxYearRules
 const euro = (n: number) => n * 100
 
 describe('barème', () => {
   it('has the thresholds and abattement of 2025 and 2026 (notices 2501-SD, art. 231, 2 bis, art. 1679 A)', () => {
-    expect(amounts(2025)).toEqual({ lowerCents: euro(9_147), upperCents: euro(18_259), associationAbatementCents: euro(24_041) })
-    expect(Y2026).toEqual({ lowerCents: euro(9_229), upperCents: euro(18_423), associationAbatementCents: euro(24_256) })
+    expect(amounts(2025)).toEqual({ year: 2025, lowerCents: euro(9_147), upperCents: euro(18_259), associationAbatementCents: euro(24_041) })
+    expect(Y2026).toEqual({ year: 2026, lowerCents: euro(9_229), upperCents: euro(18_423), associationAbatementCents: euro(24_256) })
   })
 
   // GAPS 65: only 2025 and 2026 existed. Each year is read in the version of art. 231 and 1679 A that holds its amounts.
   it('knows the scale of each year from 2019, in the version of the articles of that year, and none before or after', () => {
-    expect(amounts(2019)).toEqual({ lowerCents: euro(7_924), upperCents: euro(15_822), associationAbatementCents: euro(20_835) })
-    expect(amounts(2023)).toEqual({ lowerCents: euro(8_573), upperCents: euro(17_114), associationAbatementCents: euro(22_535) })
-    expect(amounts(2024)).toEqual({ lowerCents: euro(8_985), upperCents: euro(17_936), associationAbatementCents: euro(23_616) })
+    expect(amounts(2019)).toEqual({ year: 2019, lowerCents: euro(7_924), upperCents: euro(15_822), associationAbatementCents: euro(20_835) })
+    expect(amounts(2023)).toEqual({ year: 2023, lowerCents: euro(8_573), upperCents: euro(17_114), associationAbatementCents: euro(22_535) })
+    expect(amounts(2024)).toEqual({ year: 2024, lowerCents: euro(8_985), upperCents: euro(17_936), associationAbatementCents: euro(23_616) })
     expect(amounts(2018)).toBeNull()
     expect(amounts(2027)).toBeNull()
   })
@@ -54,19 +56,34 @@ describe('barème', () => {
     expect(of(2025).LEGIARTI000053278878).toBe('CGI, art. 1679 A (abattement des associations, 24 041 € en 2025)')
     // A year without a scale falls back to the articles in force, without amounts.
     expect(of(2027).LEGIARTI000054373070).toBe('CGI, art. 1679 A (abattement des associations)')
+    // Rates, franchise and décote read from @kledg/law, not written in the labels.
+    expect(of(2024).LEGIARTI000049641628).toMatch(/taux de 4,25\s%, 8,50\s% et 13,60\s%\s; 2,95\s% et 2,55\s% outre-mer/)
+    expect(of(2026).LEGIARTI000026950015).toMatch(/franchise de 1\s200\s€, décote jusqu’à 2\s040\s€/)
+    expect(of(2027).LEGIARTI000054567345).toMatch(/^CGI, art\. 231 A/)
     expect(payrollTaxSources(2026).map((s) => s.url)).toEqual(expect.arrayContaining(['https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051203013', 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000026848794']))
   })
 
   it('reproduces example 5 of the 2502 notice: 15 300 + 1 549 + 26 831 = 43 680 €', () => {
-    expect(lineTaxes(euro(360_000), euro(36_448), euro(286_964))).toEqual({ d0: euro(15_300), d1: euro(1_549), d2: euro(26_831), gross: euro(43_680) })
+    expect(lineTaxes(euro(360_000), euro(36_448), euro(286_964), payrollTaxRates(2026, 'mainland')!)).toEqual({ d0: euro(15_300), d1: euro(1_549), d2: euro(26_831), gross: euro(43_680) })
+  })
+})
+
+describe('rates (art. 231, 1, 2 bis and 5)', () => {
+  it('reads 4,25 %, 4,25 % more and 9,35 % more on the mainland, one rate without the higher ones overseas', () => {
+    expect(payrollTaxRates(2026, 'mainland')).toEqual({ base: 425, first: 425, second: 935 })
+    expect(payrollTaxRates(2019, 'mainland')).toEqual({ base: 425, first: 425, second: 935 })
+    expect(payrollTaxRates(2026, 'guadeloupe_martinique_reunion')).toEqual({ base: 295, first: 0, second: 0 })
+    expect(payrollTaxRates(2026, 'guyane_mayotte')).toEqual({ base: 255, first: 0, second: 0 })
+    expect(payrollTaxRates(2018, 'mainland')).toBeNull()
   })
 })
 
 describe('liability and rapport (art. 231, 1; BOI-TPS-TS-20-30)', () => {
   it('is liable when less than 90 % of the turnover of the year before was subject to VAT', () => {
-    expect(isLiable(euro(10_001), euro(100_000))).toBe(true)
-    expect(isLiable(euro(10_000), euro(100_000))).toBe(false)
-    expect(isLiable(0, 0)).toBe(false)
+    expect(isLiable(2026, euro(10_001), euro(100_000))).toBe(true)
+    expect(isLiable(2026, euro(10_000), euro(100_000))).toBe(false)
+    expect(isLiable(2026, 0, 0)).toBe(false)
+    expect(isLiable(2026, euro(250_000_000), euro(1_000_000_000))).toBe(true)
   })
 
   it('truncates the rapport to the whole percent (§80) and smooths it between 10 and 20 % (§220)', () => {
@@ -180,7 +197,7 @@ describe('member of a VAT group liable on its own rapport (GAPS 65; CGI art. 231
   it('is liable as the law reads it: not liable alone, not exempt, so the pay is taxed', () => {
     const alone = payrollTaxLiability({ asOf: '2026-06-30', totalReceiptsCents: euro(1_000_000), nonDeductibleReceiptsCents: euro(64_000), withinVatFranchise: false })
     expect(alone.applicable && alone.liable).toBe(false)
-    expect(isLiable(euro(64_000), euro(1_000_000))).toBe(false)
+    expect(isLiable(2026, euro(64_000), euro(1_000_000))).toBe(false)
     const group = payrollTaxVatGroupExemption({ asOf: '2026-06-30', liableOnItsOwn: false, deductibleTurnoverCents: euro(850_000), taxableTurnoverCents: euro(1_000_000) })
     expect(group.applicable && group.exempt).toBe(false)
   })
@@ -202,10 +219,10 @@ describe('member of a VAT group liable on its own rapport (GAPS 65; CGI art. 231
 
 describe('payment (ann. III art. 369, notice 2501, BOI-TPS-TS-40)', () => {
   it('pays monthly above 10 000 €, quarterly from 4 000 €, annually below', () => {
-    expect(frequencyOf(euro(10_001))).toBe('monthly')
-    expect(frequencyOf(euro(10_000))).toBe('quarterly')
-    expect(frequencyOf(euro(4_000))).toBe('quarterly')
-    expect(frequencyOf(euro(3_999))).toBe('annual')
+    expect(frequencyOf(2026, euro(10_001))).toBe('monthly')
+    expect(frequencyOf(2026, euro(10_000))).toBe('quarterly')
+    expect(frequencyOf(2026, euro(4_000))).toBe('quarterly')
+    expect(frequencyOf(2026, euro(3_999))).toBe('annual')
   })
 
   it('has no relevé for December or the fourth quarter, and the 2502 by 15 January (31 January admitted)', () => {
@@ -225,15 +242,20 @@ describe('payment (ann. III art. 369, notice 2501, BOI-TPS-TS-40)', () => {
   it('files the 2502 within sixty days of a transfer or an end of business, six months of a death, 15 January at the latest', () => {
     // 10 March 2026 + 60 days = 9 May 2026
     expect(annualDeclarationDate(2026, { kind: 'transfer_or_end', date: '2026-03-10' })).toEqual({ date: '2026-05-09', extendedDate: null, early: true })
-    // 10 December 2026 + 60 days = 8 February 2027, capped at 15 January 2027
-    expect(annualDeclarationDate(2026, { kind: 'transfer_or_end', date: '2026-12-10' })).toEqual({ date: '2027-01-15', extendedDate: null, early: true })
+    // 10 December 2026 + 60 days = 8 February 2027, capped at 15 January 2027; 31 January admitted (BOI-TPS-TS-40, § 50)
+    expect(annualDeclarationDate(2026, { kind: 'transfer_or_end', date: '2026-12-10' })).toEqual({ date: '2027-01-15', extendedDate: '2027-01-31', early: true })
+    // 1 December 2026 + 60 days = 30 January 2027: admitted until then, before 31 January
+    expect(annualDeclarationDate(2026, { kind: 'transfer_or_end', date: '2026-12-01' })).toEqual({ date: '2027-01-15', extendedDate: '2027-01-30', early: true })
     // 10 February 2026 + 6 months = 10 August 2026
     expect(annualDeclarationDate(2026, { kind: 'death', date: '2026-02-10' })).toEqual({ date: '2026-08-10', extendedDate: null, early: true })
-    // 10 September 2026 + 6 months = 10 March 2027, capped at 15 January 2027
-    expect(annualDeclarationDate(2026, { kind: 'death', date: '2026-09-10' })).toEqual({ date: '2027-01-15', extendedDate: null, early: true })
+    // 10 September 2026 + 6 months = 10 March 2027, capped at 15 January 2027; 31 January admitted (BOI-TPS-TS-40, § 50)
+    expect(annualDeclarationDate(2026, { kind: 'death', date: '2026-09-10' })).toEqual({ date: '2027-01-15', extendedDate: '2027-01-31', early: true })
     // An event of another year does not move the return of this one
     expect(annualDeclarationDate(2026, { kind: 'transfer_or_end', date: '2025-11-03' })).toEqual({ date: '2027-01-15', extendedDate: '2027-01-31', early: false })
     expect(annualDeclarationDate(2026, null)).toEqual({ date: '2027-01-15', extendedDate: '2027-01-31', early: false })
+    // No tolerance before its publication of 24 June 2020 (payrollTaxAnnualReturnDueDate, admittedDueDate)
+    expect(annualDeclarationDate(2019)).toEqual({ date: '2020-01-15', extendedDate: null, early: false })
+    expect(annualDeclarationDate(2020)).toEqual({ date: '2021-01-15', extendedDate: '2021-01-31', early: false })
   })
 
   it('has no relevé for the periods that begin after the event', () => {
@@ -257,13 +279,20 @@ describe('exemption under the VAT franchise ceilings (CGI art. 231, 1, second pa
       { code: '791000', totalCents: euro(9_000) },
     ])
     expect(receipts).toEqual({ totalCents: euro(76_000), servicesCents: euro(36_000) })
-    expect(withinFranchiseCeilings(receipts)).toBe(true)
+    expect(withinFranchiseCeilings(2026, receipts)).toBe(true)
+  })
+
+  it('reads the ceilings of the pay of each year from the law, none before the version of 1 March 2025', () => {
+    expect(franchiseCeilingsForPay(2026)).toEqual({ totalCents: euro(85_000), servicesCents: euro(37_500) })
+    expect(franchiseCeilingsForPay(2027)).toEqual({ totalCents: euro(85_000), servicesCents: euro(37_500) })
+    expect(franchiseCeilingsForPay(2024)).toBeNull()
+    expect(withinFranchiseCeilings(2024, { totalCents: euro(10_000), servicesCents: 0 })).toBe(false)
   })
 
   it('is liable above either ceiling', () => {
-    expect(withinFranchiseCeilings({ totalCents: euro(85_000), servicesCents: euro(37_500) })).toBe(true)
-    expect(withinFranchiseCeilings({ totalCents: euro(85_001), servicesCents: 0 })).toBe(false)
-    expect(withinFranchiseCeilings({ totalCents: euro(50_000), servicesCents: euro(37_501) })).toBe(false)
+    expect(withinFranchiseCeilings(2026, { totalCents: euro(85_000), servicesCents: euro(37_500) })).toBe(true)
+    expect(withinFranchiseCeilings(2026, { totalCents: euro(85_001), servicesCents: 0 })).toBe(false)
+    expect(withinFranchiseCeilings(2026, { totalCents: euro(50_000), servicesCents: euro(37_501) })).toBe(false)
   })
 })
 

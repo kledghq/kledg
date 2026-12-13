@@ -15,14 +15,15 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import type { GroupAccess } from '@/lib/management-fees/access'
 import { buildCorporateTax, type CorporateTaxView } from '@/lib/corporate-tax/load-corporate-tax.service'
-import { PARENT_SUBSIDIARY_MIN_STAKE_BP } from '@/lib/corporate-tax/rules'
+import { ValidationError } from '@/lib/accounting/errors'
+import { LawNotHeldError, parentSubsidiaryStakeMet } from '@/lib/corporate-tax/rules'
 import { centsField } from '@/lib/api/zod-fields'
 import { GroupViewQuerySchema, periodRef, resolveHoldingFiscalYear, type PeriodRef } from './get-group-view.service'
 import { linkOf, perimeterWarnings, type GroupCompanyLink } from './members'
 import { readIfAllowed, resolveGroup, type UnreachableSubsidiary } from './perimeter'
 import { percentToBp } from './periods'
 import { matchFiscalYear, readDividendObservations, readInvoiceObservations } from './read-member'
-import { MANUAL_NEUTRALISATIONS, simulateTaxIntegration, type IntegrationCompanyInput, type IntegrationInput, type IntegrationSimulation, type ManualNeutralisationId } from './tax-integration'
+import { integrationThresholdBp, MANUAL_NEUTRALISATIONS, simulateTaxIntegration, type IntegrationCompanyInput, type IntegrationInput, type IntegrationSimulation, type ManualNeutralisationId } from './tax-integration'
 
 const manualField = z.coerce.number({ error: 'Montant invalide' }).int({ error: 'Montant en centimes attendu' }).pipe(centsField()).optional()
 
@@ -94,6 +95,16 @@ interface CompanyRead {
 }
 
 export async function getGroupTax(holdingId: string, query: GroupTaxQuery, access: GroupAccess, now?: Date): Promise<GroupTaxReport> {
+  try {
+    return await groupTaxReport(holdingId, query, access, now)
+  } catch (error) {
+    // A closing day @kledg/law holds no rule for: said, never computed with another year's rules
+    if (error instanceof LawNotHeldError) throw new ValidationError(error.message)
+    throw error
+  }
+}
+
+async function groupTaxReport(holdingId: string, query: GroupTaxQuery, access: GroupAccess, now?: Date): Promise<GroupTaxReport> {
   const fy = await resolveHoldingFiscalYear(holdingId, query.fiscalYearId)
   const perimeter = await resolveGroup(holdingId, access)
   const refs = [perimeter.holding, ...perimeter.subsidiaries]
@@ -163,7 +174,7 @@ export async function getGroupTax(holdingId: string, query: GroupTaxQuery, acces
         parent: linkById.get(holderId)!,
         subsidiary: linkOf(ref),
         stakeBp,
-        eligible: stakeBp >= PARENT_SUBSIDIARY_MIN_STAKE_BP,
+        eligible: parentSubsidiaryStakeMet(fy.endDate.toISOString().slice(0, 10), stakeBp),
         dividendsCents,
         applied: (parentRead.value.view?.parentSubsidiary ?? []).some((q) => q.subsidiaryId === ref.id),
       })
@@ -190,7 +201,10 @@ export async function getGroupTax(holdingId: string, query: GroupTaxQuery, acces
     }
   })
   const totalBp = holdingShareholders.reduce((s, h) => s + h.bp, 0)
-  const companyHolds95 = holdingShareholders.some((h) => h.type !== 'PHYSICAL' && h.bp >= 9_500)
+  // The threshold of art. 223 A on the parent's closing day (groupHolding of @kledg/law), as simulateTaxIntegration reads it
+  const parentClosing = integrationCompanies.find((c) => c.id === holdingId)?.fiscalYear?.endDate ?? new Date().toISOString().slice(0, 10)
+  const thresholdBp = integrationThresholdBp(parentClosing)
+  const companyHoldsThreshold = holdingShareholders.some((h) => h.type !== 'PHYSICAL' && h.bp >= thresholdBp)
   const fees = new Map<string, { sellerId: string; buyerId: string; revenueCents: number; chargeCents: number }>()
   for (const { ref, value } of reads) {
     for (const f of value.fees) {
@@ -212,7 +226,7 @@ export async function getGroupTax(holdingId: string, query: GroupTaxQuery, acces
     holdingId,
     companies: integrationCompanies,
     holdings: reads.flatMap(({ ref, value }) => value.holders.map((h) => ({ holderId: h.holderId, companyId: ref.id, bp: h.bp }))),
-    parentHeldByCompany: companyHolds95 ? true : totalBp === 10_000 ? false : null,
+    parentHeldByCompany: companyHoldsThreshold ? true : totalBp === 10_000 ? false : null,
     dividends: reads.flatMap(({ ref, value }) =>
       value.dividends.map((d) => ({
         receiverId: ref.id,

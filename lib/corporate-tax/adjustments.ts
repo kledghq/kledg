@@ -31,10 +31,10 @@
  *   fonds acquired from 1 January 2022 to 31 December 2029 (CGI art. 39,
  *   1, 2°, second and third paragraphs, as amended by the loi de finances
  *   pour 2026, art. 13). 2033-B 318, 2058-A WE;
- * - dotations of the provisions marked not deductible (CGI art. 39, 1, 5°:
- *   retirement allowances; art. 39, 2: fines) reintegrated, 2033-B 322,
- *   2058-A WI; their reprises deducted, as already taxed, 2033-B 350,
- *   2058-A WU.
+ * - the non-deductible part of the dotations to provisions (CGI art. 39,
+ *   1, 5° and 2, by the nature of each provision, lib/provisions/tax.ts)
+ *   reintegrated, 2033-B 322, 2058-A WI; the part of their reprises that
+ *   was not deducted, deducted as already taxed, 2033-B 350, 2058-A WU.
  * Not read, because the account alone does not say it: réceptions (6257),
  * gifts, vehicle depreciation above the ceilings of art. 39-4 (needs the
  * CO2 rate), sumptuary expenses: manual lines, flagged by the checks when
@@ -80,10 +80,13 @@
  */
 
 import { deficitCarryForward, goodwillAmortisation, longTermGainTax, patronageReduction } from '@kledg/law'
+import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
 import { NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
-import { mulDivRound, PARENT_QUOTE_PART_BP, PARENT_SUBSIDIARY_MIN_STAKE_BP } from './rules'
+import { liasseLinesOf } from './liasse-lines'
+import { formatBp, formatFraction } from '@/lib/utils/law-format'
+import { parentQuotePart, parentQuotePartRate, parentSubsidiaryStakeMet, parentSubsidiaryThresholdBp } from './rules'
 
 const debitBalance = (accounts: readonly AccountTotals[], test: (code: string) => boolean) =>
   accounts.filter((a) => test(a.code)).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
@@ -101,20 +104,30 @@ function signed(base: Omit<Adjustment, 'kind' | 'amountCents'>, debitCents: numb
   return null
 }
 
-export function bookAdjustments(accounts: readonly AccountTotals[]): Adjustment[] {
+/**
+ * The adjustments read from the books for an exercice closed on
+ * `closingDate`, on the lines of 2033-B-SD and 2058-A-SD that
+ * `liasseAdjustmentLine` of @kledg/law names for them.
+ */
+export function bookAdjustments(accounts: readonly AccountTotals[], closingDate: string): Adjustment[] {
+  const incomeTax = liasseLinesOf(closingDate, 'corporateTax')
+  const vehicleTax = liasseLinesOf(closingDate, 'companyVehicleTax')
+  const penalties = liasseLinesOf(closingDate, 'finesAndPenalties')
+  const carryBackLines = liasseLinesOf(closingDate, 'carryBackClaim')
   const out: Array<Adjustment | null> = [
     signed(
       {
         id: 'books-income-tax',
         origin: 'books',
         label: 'Impôt sur les sociétés comptabilisé (comptes 695 et 696)',
-        form: { simplified: '324', normal: 'I7' },
+        form: incomeTax.form,
         source: 'cgi213',
         hint: 'L’impôt sur les sociétés et la contribution sociale ne sont pas déductibles de leur propre base.',
       },
       debitBalance(accounts, isIncomeTax),
       {
         label: 'Reprise d’impôt sur les sociétés (comptes 695 et 696 créditeurs)',
+        // LAW-MISSING: the line of the deduction of an IS reversed (credit balance of 695 and 696), 2033-B-SD line 350 and 2058-A-SD line XG (notice 2032; liasseAdjustmentLine names only the add-back of the IS)
         form: { simplified: '350', normal: 'XG' },
         hint: 'Un impôt comptabilisé en trop puis repris n’est pas un produit imposable.',
       },
@@ -124,7 +137,7 @@ export function bookAdjustments(accounts: readonly AccountTotals[]): Adjustment[
         id: 'books-vehicle-tax',
         origin: 'books',
         label: 'Taxes sur les véhicules des sociétés (compte 63514)',
-        form: { simplified: '324', normal: 'WG' },
+        form: vehicleTax.form,
         source: 'cgi213',
         hint: 'Les taxes annuelles sur les véhicules (CIBS, art. L. 421-94) ne sont pas déductibles.',
       },
@@ -136,7 +149,7 @@ export function bookAdjustments(accounts: readonly AccountTotals[]): Adjustment[
         id: 'books-penalties',
         origin: 'books',
         label: 'Pénalités, amendes fiscales et pénales (compte 6582, ou 6712)',
-        form: { simplified: '330', normal: 'WJ' },
+        form: penalties.form,
         source: 'cgi39',
         hint: 'Les sanctions pécuniaires et pénalités mises à la charge des contrevenants à des obligations légales ne sont pas déductibles. Les pénalités contractuelles (6581) le restent.',
       },
@@ -164,18 +177,14 @@ export function bookAdjustments(accounts: readonly AccountTotals[]): Adjustment[
       origin: 'books',
       label: 'Créance de report en arrière des déficits (compte 699)',
       amountCents: carryBack,
-      form: { simplified: '350', normal: 'XG' },
-      memo: { simplified: '346', normal: 'ZI', amountCents: carryBack, label: 'Créance dégagée par le report en arrière du déficit' },
+      form: carryBackLines.form,
+      memo: { simplified: carryBackLines.memo.simplified, normal: carryBackLines.memo.normal, amountCents: carryBack, label: 'Créance dégagée par le report en arrière du déficit' },
       source: 'cgi220quinquies',
       hint: 'La créance née du report en arrière n’est pas imposable (CGI, art. 220 quinquies).',
     })
   }
   return out.filter((a): a is Adjustment => a !== null)
 }
-
-/** First and last acquisition days of the fonds commerciaux whose amortisation is deductible (CGI art. 39, 1, 2°, third paragraph, text in force from 2026-02-21). */
-export const DEDUCTIBLE_GOODWILL_FROM = '2022-01-01'
-export const DEDUCTIBLE_GOODWILL_TO = '2029-12-31'
 
 /** A fonds commercial of the register (account 207) and its amortisation of the fiscal year. */
 export interface GoodwillAsset {
@@ -192,20 +201,21 @@ export interface GoodwillAsset {
  * force at the closing. It ran to 31 December 2025 until the loi de
  * finances pour 2026 (in force 2026-02-21) carried it to 31 December 2029,
  * so an exercice closed from 2026-01-01 to 2026-02-20 does not deduct the
- * amortisation of a fonds acquired after 2025. Without a closing day, the
- * window of the text in force.
+ * amortisation of a fonds acquired after 2025.
  */
-export function isDeductibleGoodwill(acquisitionDate: string, closing?: string): boolean {
-  if (!closing) return acquisitionDate >= DEDUCTIBLE_GOODWILL_FROM && acquisitionDate <= DEDUCTIBLE_GOODWILL_TO
+export function isDeductibleGoodwill(acquisitionDate: string, closing: string): boolean {
   const rule = goodwillAmortisation({ asOf: closing, acquiredOn: acquisitionDate, acquiredFromRelatedCompany: false })
   return rule.applicable && rule.deductible
 }
 
-/** Last acquisition day of the window in the text in force at the closing; null before the rule existed. */
-export function goodwillWindowEnd(closing: string): string | null {
-  const rule = goodwillAmortisation({ asOf: closing, acquiredOn: DEDUCTIBLE_GOODWILL_FROM, acquiredFromRelatedCompany: false })
-  return rule.applicable && rule.ruleExists ? rule.windowEnd : null
+/** Acquisition window of the deductible fonds in the text in force at the closing (`goodwillAmortisation().windowStart`, `windowEnd`); null before the rule existed. */
+export function goodwillWindow(closing: string): { start: string; end: string } | null {
+  const rule = goodwillAmortisation({ asOf: closing, acquiredOn: closing, acquiredFromRelatedCompany: false })
+  return rule.applicable && rule.ruleExists ? { start: rule.windowStart, end: rule.windowEnd } : null
 }
+
+/** A day in long French form: "1 janvier 2022". */
+export const longDayFr = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 /**
  * The amortisation of the fonds commerciaux that is not deductible, at
@@ -213,11 +223,11 @@ export function goodwillWindowEnd(closing: string): string | null {
  * Also returns the fonds whose amortisation is deductible, for the check
  * on the related-party exclusion Kledg cannot judge.
  */
-export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCents: number, closing?: string): { adjustments: Adjustment[]; deductible: GoodwillAsset[]; nonDeductible: GoodwillAsset[] } {
+export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCents: number, closing: string): { adjustments: Adjustment[]; deductible: GoodwillAsset[]; nonDeductible: GoodwillAsset[] } {
   const amortised = assets.filter((a) => a.yearCents > 0)
   const nonDeductible = amortised.filter((a) => !isDeductibleGoodwill(a.acquisitionDate, closing))
   const deductible = amortised.filter((a) => isDeductibleGoodwill(a.acquisitionDate, closing))
-  const windowEnd = closing ? goodwillWindowEnd(closing) : DEDUCTIBLE_GOODWILL_TO
+  const window = goodwillWindow(closing)
   const amount = Math.min(nonDeductible.reduce((s, a) => s + a.yearCents, 0), Math.max(bookedCents, 0))
   if (amount <= 0) return { adjustments: [], deductible, nonDeductible }
   return {
@@ -232,27 +242,25 @@ export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCent
         amountCents: amount,
         form: { simplified: '318', normal: 'WE' },
         source: 'cgi39',
-        hint: `${windowEnd === '2025-12-31' ? 'Fonds acquis avant le 1er janvier 2022 ou après le 31 décembre 2025 (texte en vigueur à la clôture)' : windowEnd === null ? 'Fonds acquis avant que le texte n’admette la déduction' : 'Fonds acquis avant le 1er janvier 2022 ou après le 31 décembre 2029'} : ${nonDeductible.map((a) => a.label).join(', ')}. Leur amortissement n’est pas déductible (CGI, art. 39, 1, 2°).`,
+        hint: `${window === null ? 'Fonds acquis avant que le texte n’admette la déduction' : `Fonds acquis avant le ${longDayFr(window.start)} ou après le ${longDayFr(window.end)} (texte en vigueur à la clôture)`} : ${nonDeductible.map((a) => a.label).join(', ')}. Leur amortissement n’est pas déductible (CGI, art. 39, 1, 2°).`,
       },
     ],
   }
 }
 
-/** A provision marked not deductible and its movement of the fiscal year, read on the lines of its entry. */
-export interface NonDeductibleProvision {
-  label: string
-  /** Debit of the 68 lines (dotation), cents. */
-  dotationCents: number
-  /** Credit of the 78 lines (reprise), cents. */
-  repriseCents: number
-}
-
-/** Dotations of non-deductible provisions reintegrated, their reprises deducted (already taxed). */
-export function provisionAdjustments(provisions: readonly NonDeductibleProvision[]): Adjustment[] {
-  const dotations = provisions.filter((p) => p.dotationCents > 0)
-  const reprises = provisions.filter((p) => p.repriseCents > 0)
+/**
+ * The non-deductible part of the dotations added back, the part of the
+ * reprises already taxed deducted (CGI art. 39, 1, 5° and 2,
+ * `provisionDeductibility` and `provisionReversalTaxable` of @kledg/law,
+ * computed by provisionTaxOfYear of lib/provisions/tax.ts). What Kledg
+ * cannot know (`year.notices`) is shown by the check 'provisions'.
+ */
+export function provisionAdjustments(year: ProvisionTaxYear): Adjustment[] {
+  // LAW-MISSING: the lines of the tax result tables for provisions, dotations not deductible added back (2033-B-SD 322, 2058-A-SD WI) and reprises already taxed deducted (2033-B-SD 350, 2058-A-SD WU), notices n° 2033-NOT-SD and 2032-NOT-SD (liasseAdjustmentLine has no provision kind)
+  const dotations = year.lines.filter((p) => p.nonDeductibleCents > 0)
+  const reprises = year.lines.filter((p) => p.nonTaxableCents > 0)
   const out: Adjustment[] = []
-  const dotationCents = dotations.reduce((s, p) => s + p.dotationCents, 0)
+  const dotationCents = dotations.reduce((s, p) => s + p.nonDeductibleCents, 0)
   if (dotationCents > 0) {
     out.push({
       id: 'provisions-dotations',
@@ -262,10 +270,10 @@ export function provisionAdjustments(provisions: readonly NonDeductibleProvision
       amountCents: dotationCents,
       form: { simplified: '322', normal: 'WI' },
       source: 'cgi39',
-      hint: `Provisions marquées non déductibles : ${dotations.map((p) => p.label).join(', ')} (CGI, art. 39, 1, 5° ; amendes et pénalités, art. 39, 2). À reporter aussi sur le relevé des provisions (2033-D ou 2058-B).`,
+      hint: `Part non déductible des dotations : ${dotations.map((p) => p.label).join(', ')} (CGI, art. 39, 1, 5° ; amendes et pénalités, art. 39, 2). À reporter aussi sur le relevé des provisions (2033-D ou 2058-B).`,
     })
   }
-  const repriseCents = reprises.reduce((s, p) => s + p.repriseCents, 0)
+  const repriseCents = reprises.reduce((s, p) => s + p.nonTaxableCents, 0)
   if (repriseCents > 0) {
     out.push({
       id: 'provisions-reprises',
@@ -275,7 +283,7 @@ export function provisionAdjustments(provisions: readonly NonDeductibleProvision
       amountCents: repriseCents,
       form: { simplified: '350', normal: 'WU' },
       source: 'cgi39',
-      hint: `Reprises de ${reprises.map((p) => p.label).join(', ')} : leur dotation a été réintégrée, la reprise n’est pas imposée une seconde fois. Si la dotation n’avait pas été réintégrée, compensez cette déduction par une réintégration à la main du même montant.`,
+      hint: `Reprises de ${reprises.map((p) => p.label).join(', ')} : la part de la provision qui n’avait pas été déduite n’est pas imposée une seconde fois (CGI, art. 39, 1, 5°).`,
     })
   }
   return out
@@ -300,12 +308,17 @@ export interface SubsidiaryDividend {
  * la ligne XA"). Régime simplifié (2033-B-SD): the dividends on line 350,
  * the quote-part on line 330 (notice n° 2033).
  */
-export function parentSubsidiaryAdjustments(dividends: readonly SubsidiaryDividend[], regime: CorporateTaxRegime = 'simplified'): { adjustments: Adjustment[]; qualifying: SubsidiaryDividend[] } {
-  const qualifying = dividends.filter((d) => d.stakeBp >= PARENT_SUBSIDIARY_MIN_STAKE_BP && d.dividendsCents > 0)
+export function parentSubsidiaryAdjustments(closing: string, dividends: readonly SubsidiaryDividend[], regime: CorporateTaxRegime = 'simplified'): { adjustments: Adjustment[]; qualifying: SubsidiaryDividend[] } {
+  const qualifying = dividends.filter((d) => d.dividendsCents > 0 && parentSubsidiaryStakeMet(closing, d.stakeBp))
   const total = qualifying.reduce((s, d) => s + d.dividendsCents, 0)
   if (total === 0) return { adjustments: [], qualifying: [] }
   const names = qualifying.map((d) => `${d.name} (${(d.stakeBp / 100).toLocaleString('fr-FR')} %)`).join(', ')
-  const quotePart = mulDivRound(total, PARENT_QUOTE_PART_BP, 10_000)
+  const quotePart = parentQuotePart(closing, total)
+  // The threshold of art. 145 and the rates of the quote-part of art. 216, I on the closing day, from @kledg/law
+  const threshold = formatBp(parentSubsidiaryThresholdBp(closing))
+  const rate = formatFraction(parentQuotePartRate(closing))
+  const groupRate = formatFraction(parentQuotePartRate(closing, true))
+  // LAW-MISSING: the lines of the tax result tables for the parent-subsidiary regime, dividends deducted net on 2058-A-SD XA with the quote-part in box 2A, or on 2033-B-SD 350 with the quote-part added back on 330, notices n° 2032-NOT-SD and 2033-NOT-SD (liasseAdjustmentLine has no kind for them)
   if (regime === 'normal') {
     return {
       qualifying,
@@ -314,12 +327,12 @@ export function parentSubsidiaryAdjustments(dividends: readonly SubsidiaryDivide
           id: 'group-dividends',
           kind: 'deduction',
           origin: 'group',
-          label: 'Dividendes de filiales, régime des sociétés mères, nets de la quote-part de frais et charges de 5 %',
+          label: `Dividendes de filiales, régime des sociétés mères, nets de la quote-part de frais et charges de ${rate}`,
           amountCents: total - quotePart,
           form: { simplified: '350', normal: 'XA' },
           memo: { simplified: null, normal: '2A', amountCents: quotePart, label: 'Quote-part de frais et charges restant imposable' },
           source: 'cgi145',
-        hint: `Filiales détenues à 5 % au moins d’après les associés enregistrés : ${names}. À vérifier : titres nominatifs, conservés deux ans, option pour le régime sur la déclaration.`,
+        hint: `Filiales détenues à ${threshold} au moins d’après les associés enregistrés : ${names}. À vérifier : titres nominatifs, conservés deux ans, option pour le régime sur la déclaration.`,
         },
       ],
     }
@@ -335,23 +348,29 @@ export function parentSubsidiaryAdjustments(dividends: readonly SubsidiaryDivide
         amountCents: total,
         form: { simplified: '350', normal: 'XA' },
         source: 'cgi145',
-        hint: `Filiales détenues à 5 % au moins d’après les associés enregistrés : ${names}. À vérifier : titres nominatifs, conservés deux ans, option pour le régime sur la déclaration.`,
+        hint: `Filiales détenues à ${threshold} au moins d’après les associés enregistrés : ${names}. À vérifier : titres nominatifs, conservés deux ans, option pour le régime sur la déclaration.`,
       },
       {
         id: 'group-quote-part',
         kind: 'reintegration',
         origin: 'group',
-        label: 'Quote-part de frais et charges de 5 % sur ces dividendes',
+        label: `Quote-part de frais et charges de ${rate} sur ces dividendes`,
         amountCents: quotePart,
         form: { simplified: '330', normal: 'XA' },
         source: 'cgi216',
-        hint: 'Sur le tableau 2033-B, les dividendes sont déduits ligne 350 et la quote-part de 5 % réintégrée ligne 330. 1 % au lieu de 5 % dans un groupe intégré : non couvert.',
+        hint: `Sur le tableau 2033-B, les dividendes sont déduits ligne 350 et la quote-part de ${rate} réintégrée ligne 330. ${groupRate} au lieu de ${rate} dans un groupe intégré : non couvert.`,
       },
     ],
   }
 }
 
 /** Lines A07 to A16 of the relevé d'acompte 2571-SD (2026 form): the credits set off on an acompte. */
+/**
+ * The lines of the relevé 2571-SD a credit typed by the user is stored
+ * under (manual kinds acompte-a07 to acompte-a16): the stored keys. Which
+ * credit each line holds and whether it goes on the first acompte only
+ * come from @kledg/law (acomptes.ts, instalmentCreditLines).
+ */
 export const ACOMPTE_CREDIT_LINES = ['A07', 'A08', 'A09', 'A10', 'A11', 'A12', 'A13', 'A14', 'A15', 'A16'] as const
 export type AcompteCreditLine = (typeof ACOMPTE_CREDIT_LINES)[number]
 

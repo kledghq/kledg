@@ -1,8 +1,6 @@
 /**
- * French VAT rates by territory and by day. Pure module without imports
- * (the forms use it): the levels are held here and compared with
- * `vatRates` of @kledg/law in the tests, so a change of rate in the law
- * fails the tests until this table follows.
+ * French VAT rates by territory and by day, from `vatRates` of @kledg/law
+ * (named import: the forms use it too).
  *
  * Three territories apply French VAT at their own rates:
  * - mainland France: 20 %, 10 %, 5,5 %, and 2,1 % for the operations the
@@ -32,51 +30,42 @@
  * territory is refused (isFrenchVatRate, amounts.ts).
  */
 
+import { vatRates } from '@kledg/law'
+
 export type VatTerritory = 'mainland' | 'corsica' | 'overseas'
 
-interface RateVersion {
-  /** First day of the version (yyyy-mm-dd). */
-  from: string
-  ratesBp: Record<VatTerritory, readonly number[]>
-}
-
-/**
- * Versions of the rates, oldest first. The levels have not moved since
- * 2014-01-01 (20 % and 10 % replaced 19,6 % and 7 % that day); earlier days
- * are not held, as in @kledg/law.
- */
-const VERSIONS: readonly RateVersion[] = [
-  {
-    from: '2014-01-01',
-    ratesBp: {
-      mainland: [2000, 1000, 550, 210, 0],
-      corsica: [2000, 1300, 1000, 550, 210, 90, 0],
-      overseas: [850, 210, 175, 105, 0],
-    },
-  },
-]
-
-/** First day the rates are held for. */
-export const VAT_RATES_HELD_FROM = VERSIONS[0].from
+/** First day the rates are held for by @kledg/law (20 % and 10 % replaced 19,6 % and 7 % that day). */
+export const VAT_RATES_HELD_FROM = '2014-01-01'
 
 const TERRITORIES: readonly VatTerritory[] = ['mainland', 'corsica', 'overseas']
 
-function versionOn(day: string): RateVersion | null {
-  let found: RateVersion | null = null
-  for (const version of VERSIONS) if (version.from <= day) found = version
-  return found
-}
+/**
+ * A line without VAT (an exempt or out-of-scope operation) carries 0 in
+ * Kledg on any day: not a rate of the law before 2027 (an exemption is not a
+ * rate; the taux nul of CIBS art. L213-151 exists from 2027), the way Kledg
+ * writes "no VAT".
+ */
+const NO_VAT_BP = 0
 
-/** Rates in force in a territory on a day (basis points, highest first); null before the first version held. */
+/**
+ * Rates in force in a territory on a day (basis points, highest first):
+ * the levels of @kledg/law `vatRates` (before 2027 the 2,1 % of CGI art. 281
+ * quater and 281 sexies in mainland France and Corsica, the 2,1 % reduced
+ * rate overseas), and 0 for the lines without VAT; null before the first
+ * version held.
+ */
 export function vatRatesOfTerritory(territory: VatTerritory, day: string): readonly number[] | null {
-  return versionOn(day)?.ratesBp[territory] ?? null
+  const rule = vatRates({ asOf: day, territory })
+  if (!rule.applicable) return null
+  const rates = [rule.normalBp, rule.intermediateBp, rule.reducedBp, ...(rule.superReducedBp === undefined ? [] : [rule.superReducedBp]), ...(rule.zeroBp === undefined ? [] : [rule.zeroBp]), ...(rule.particularBp ?? []), NO_VAT_BP]
+  return [...new Set(rates)].sort((x, y) => y - x)
 }
 
 /** Every French rate in force on a day, all territories together, highest first; null before the first version held. */
 export function frenchVatRatesOn(day: string): number[] | null {
-  const version = versionOn(day)
-  if (!version) return null
-  return [...new Set(TERRITORIES.flatMap((t) => version.ratesBp[t]))].sort((a, b) => b - a)
+  const byTerritory = TERRITORIES.map((t) => vatRatesOfTerritory(t, day))
+  if (byTerritory.some((rates) => rates === null)) return null
+  return [...new Set(byTerritory.flatMap((rates) => rates ?? []))].sort((a, b) => b - a)
 }
 
 /**
@@ -88,18 +77,25 @@ export function isFrenchVatRateOn(rateBp: number, day: string): boolean {
   return (frenchVatRatesOn(day) ?? frenchVatRatesOn(VAT_RATES_HELD_FROM) ?? []).includes(rateBp)
 }
 
+/** Saint-Barthélemy (97133) and Saint-Martin (97150): collectivités of art. 74 of the Constitution sharing the 971 prefix, outside French VAT (GAPS 147). */
+const OUTSIDE_VAT_IN_971 = ['97133', '97150']
+
+// LAW-MISSING: the VAT territory of a postal code (CGI art. 294 and 296: VAT in the départements of Guadeloupe, Martinique and La Réunion, not in Saint-Barthélemy, Saint-Martin, Guyane, Mayotte)
 /**
  * VAT territory of a company from the postal code of its seat: 20xxx is
  * Corsica, 971 Guadeloupe, 972 Martinique and 974 La Réunion are the
  * overseas departments where VAT applies (CGI art. 294 and 296). Null where
- * French VAT does not apply (Guyane 973, Mayotte 976, the other overseas
- * collectivities, a seat abroad) or when the code is not a French one.
+ * French VAT does not apply (Guyane 973, Mayotte 976, Saint-Barthélemy
+ * 97133 and Saint-Martin 97150, which are collectivités and no longer part
+ * of Guadeloupe, the other overseas collectivities, a seat abroad) or when
+ * the code is not a French one.
  */
 export function vatTerritoryOf(postalCode: string | null | undefined, country: string | null | undefined = 'FR'): VatTerritory | null {
   if (country && country !== 'FR') return null
   const code = (postalCode ?? '').replace(/\s/g, '')
   if (!/^\d{5}$/.test(code)) return null
   if (code.startsWith('20')) return 'corsica'
+  if (OUTSIDE_VAT_IN_971.includes(code)) return null
   if (/^97[124]/.test(code)) return 'overseas'
   if (/^9[78]/.test(code)) return null
   return 'mainland'

@@ -27,7 +27,7 @@
  * in `missing`, and the document is not generated until it is answered.
  */
 
-import { annexRequirements } from '@kledg/law'
+import { annexRequirements, participationKind, type Annex } from '@kledg/law'
 import { eur, type Block } from '@/lib/approval/documents/model'
 import { SIZE_LABELS, type SizeCategory } from '@/lib/approval/size'
 import type { FixedAssetReport } from './fixed-asset-report'
@@ -126,12 +126,6 @@ export interface Annexe {
   warnings: string[]
 }
 
-const SIMPLIFIED_ARTICLES = ['831-1', '831-2', '832-1', '832-3', '832-8', '832-9', '832-12', '832-13', '832-15', '834-2', '836-1', '836-3', '836-5', '838-1']
-const SMALL_ARTICLES = [
-  '831-1', '831-2', '832-1', '832-2', '832-3', '832-4', '832-5', '832-6', '832-7', '832-8', '832-9', '832-10', '832-11', '832-12', '832-13', '832-14',
-  '832-15', '832-17', '832-19', '832-21', '833-1', '833-2', '834-2', '835-1', '836-1', '836-2', '836-3', '836-5', '837-1', '838-1',
-]
-
 /**
  * Which list of PCG title VIII applies (annexRequirements of @kledg/law):
  * art. 811-7 for a micro-entreprise, unless its activity is managing
@@ -143,7 +137,12 @@ const SMALL_ARTICLES = [
  * art. 811-9 for a petite entreprise; all of chapter III otherwise.
  */
 export function annexeListOf(category: SizeCategory, corporateTaxRegime: string | null, securitiesHolding = false): AnnexeList {
-  return annexRequirements({ category, simplifiedRegime: corporateTaxRegime === 'simplified', securitiesHolding }).list
+  return annexeOf(category, corporateTaxRegime, securitiesHolding).list
+}
+
+/** The annex the accounts carry, with the articles of its list (annexRequirements of @kledg/law). */
+function annexeOf(category: SizeCategory, corporateTaxRegime: string | null, securitiesHolding: boolean): Annex {
+  return annexRequirements({ category, simplifiedRegime: corporateTaxRegime === 'simplified', securitiesHolding })
 }
 
 /** Code APE of the holdings and of the funds (NAF rév. 2: 64.20Z, 64.30Z), written with or without the dot. */
@@ -172,16 +171,26 @@ const LIST_LABELS: Record<AnnexeList, { label: string; source: string }> = {
   full: { label: 'Moyenne ou grande entreprise : annexe complète', source: 'PCG art. 831-1 à 838-x' },
 }
 
-function applies(list: AnnexeList, article: string): boolean {
-  if (list === 'full') return true
-  if (list === 'micro') return false
-  return (list === 'simplified' ? SIMPLIFIED_ARTICLES : SMALL_ARTICLES).includes(article)
+/** Whether an article of PCG title VIII, chapter III is in the annex: all of them for the full annex, those of its list otherwise ("838-1 et suivants" covers 838-x). */
+function applies(annex: Annex, article: string): boolean {
+  if (annex.list === 'full') return true
+  return annex.articles.some((a) => {
+    const following = a.match(/^(\d+)-\d+ et suivants$/)
+    return following ? article.startsWith(`${following[1]}-`) : a === article
+  })
 }
 
 const balanceOf = (a: AccountYear) => a.openingCents + a.debitCents - a.creditCents
 const matches = (code: string, prefixes: readonly string[]) => prefixes.some((p) => code.startsWith(p))
 const sum = <T>(items: readonly T[], f: (item: T) => number) => items.reduce((s, i) => s + f(i), 0)
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
+/** Subsidiary (L233-1) or participation (L233-2) by the share of the capital held at the closing (participationKind of @kledg/law). */
+function holdingKindLabel(ownershipBp: number, closing: string): string {
+  const held = participationKind({ asOf: closing.slice(0, 10), capitalBasisPoints: ownershipBp })
+  if (!held.applicable) return 'Règle non disponible à cette date'
+  return held.kind === 'subsidiary' ? 'Filiale' : held.kind === 'participation' ? 'Participation' : 'Ni filiale ni participation'
+}
+
 const pct = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %`
 const maybe = (cents: number | null) => (cents === null ? 'non renseigné' : eur(cents))
 
@@ -211,6 +220,7 @@ function creditMovements(accounts: readonly AccountYear[], group: Group) {
   return { label: group.label, opening, increase, decrease, closing: opening + increase - decrease }
 }
 
+// LAW-MISSING: the accounts of the headings of the balance sheet (provisions, equity, receivables, debts), PCG art. 821-1 to 821-4 (the accounts themselves are in the list of PCG art. 1121-1 of @kledg/law)
 const PROVISION_GROUPS: Group[] = [
   { label: 'Provisions pour risques et charges', prefixes: ['15'] },
   { label: 'Dépréciations des immobilisations incorporelles', prefixes: ['290'] },
@@ -266,6 +276,7 @@ const DEBT_GROUPS: Array<Group & { side: 'credit' }> = [
  * produits à recevoir. The former 4287, 4387, 4486, 4487, 4686 and 4687 no
  * longer exist, and 4482 is now a produit à recevoir.
  */
+// LAW-MISSING: which accounts of the list hold charges à payer and produits à recevoir, PCG art. 832-19 (the accounts themselves are in the list of PCG art. 1121-1 of @kledg/law)
 export const ACCRUED_CHARGES = ['1688', '408', '4198', '428', '438', '4481', '468', '5181']
 export const ACCRUED_INCOME = ['2768', '418', '4098', '4482', '467', '5188']
 
@@ -276,7 +287,8 @@ const answerText = (a: { none: boolean; text: string | null } | null) => (a === 
 const RUBRIQUE_LABELS: Record<Rubrique, string> = { intangible: 'Immobilisations incorporelles', tangible: 'Immobilisations corporelles', financial: 'Immobilisations financières' }
 
 export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
-  const list = annexeListOf(data.size.category, data.company.corporateTaxRegime, details.securitiesHolding === true)
+  const annex = annexeOf(data.size.category, data.company.corporateTaxRegime, details.securitiesHolding === true)
+  const list = annex.list
   const notes: AnnexeNote[] = []
   const missing: MissingItem[] = []
   const warnings: string[] = []
@@ -361,7 +373,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
     )
   }
   const depreciated = data.register.filter((r) => r.assets > 0 && r.methods.length > 0)
-  if (applies(list, '832-1') && depreciated.length > 0) {
+  if (applies(annex, '832-1') && depreciated.length > 0) {
     rulesBlocks.push(
       { kind: 'heading', text: "Modes et durées d'amortissement" },
       table(
@@ -377,7 +389,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   notes.push({ id: 'rules', title: 'Règles et méthodes comptables', source: 'PCG art. 831-1', blocks: rulesBlocks })
 
   // 2. Changes of method or estimate, corrections of errors (PCG art. 831-2, 831-3)
-  if (applies(list, '831-2')) {
+  if (applies(annex, '831-2')) {
     const blocks: Block[] =
       data.changes.length === 0
         ? [p("Aucun changement de réglementation ou de méthode comptable, aucun changement d'estimation et aucune correction d'erreur n'a été enregistré pour l'exercice.")]
@@ -409,7 +421,8 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   const fa = data.fixedAssets
   if (hasAssets) {
     const gross = fa.rubriques.filter((r) => r.openingCents !== 0 || r.closingCents !== 0 || r.increaseCents !== 0 || r.decreaseCents !== 0)
-    const total = { opening: sum(gross, (r) => r.openingCents), increase: sum(gross, (r) => r.increaseCents), decrease: sum(gross, (r) => r.decreaseCents), closing: sum(gross, (r) => r.closingCents) }
+    const t = fa.rubriquesTotal
+    const total = { opening: t.openingCents, increase: t.increasesCents, decrease: t.decreasesCents, closing: t.closingCents }
     const blocks: Block[] = [
       table(
         ['Rubrique', 'Valeur brute au début', 'Augmentations', 'Diminutions', 'Valeur brute à la fin'],
@@ -419,7 +432,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
         ],
       ),
     ]
-    if (applies(list, '832-2')) {
+    if (applies(annex, '832-2')) {
       const detail = fa.form2054.filter((r) => !r.isTotal && Object.values(r.amounts).some((v) => v !== null && v !== 0))
       blocks.push(
         { kind: 'heading', text: 'Détail des mouvements' },
@@ -433,7 +446,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
 
     const dep = fa.form2055.filter((r) => !r.isTotal && Object.values(r.amounts).some((v) => v !== null && v !== 0))
     if (dep.length > 0) {
-      const t = fa.form2055.find((r) => r.id === 'grandTotal')!
+      const t = fa.depreciationTotal
       notes.push({
         id: 'depreciation',
         title: 'Amortissements',
@@ -443,7 +456,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
             ['Poste', 'Au début', 'Dotations', 'Diminutions', 'À la fin'],
             [
               ...dep.map((r) => [r.label, eur(r.amounts.opening ?? 0), eur(r.amounts.allowance ?? 0), eur(r.amounts.decrease ?? 0), eur(r.amounts.closing ?? 0)]),
-              ['Total', eur(t.amounts.opening ?? 0), eur(t.amounts.allowance ?? 0), eur(t.amounts.decrease ?? 0), eur(t.amounts.closing ?? 0)],
+              ['Total', eur(t.openingCents), eur(t.increasesCents), eur(t.decreasesCents), eur(t.closingCents)],
             ],
           ),
           p("Les dotations aux amortissements sont comprises dans les dotations d'exploitation du compte de résultat (comptes 6811 et 6812)."),
@@ -472,7 +485,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
 
   // 5. Revaluation (PCG art. 832-3)
   const revaluation = creditMovements(accounts, { label: 'Écarts de réévaluation', prefixes: ['105'] })
-  if (applies(list, '832-3') && (revaluation.opening || revaluation.increase || revaluation.decrease)) {
+  if (applies(annex, '832-3') && (revaluation.opening || revaluation.increase || revaluation.decrease)) {
     notes.push({
       id: 'revaluation',
       title: 'Réévaluation',
@@ -482,7 +495,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 6. Subsidiaries and participations (PCG art. 832-5, C. com. L233-15)
-  if (applies(list, '832-5')) {
+  if (applies(annex, '832-5')) {
     const held = data.participations
     const titres = balances(accounts, ['261', '266'], 'debit')
     const rows: ParticipationLine[] = [...(held?.rows ?? [])]
@@ -513,10 +526,11 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
         source: 'PCG art. 832-5, C. com. art. L233-15',
         blocks: [
           table(
-            ['Société', 'Quote-part du capital', 'Capital', 'Capitaux propres', 'Valeur comptable brute', 'Valeur comptable nette', 'Prêts et avances', "Chiffre d'affaires", 'Résultat', 'Dividendes encaissés'],
+            ['Société', 'Quote-part du capital', 'Qualification', 'Capital', 'Capitaux propres', 'Valeur comptable brute', 'Valeur comptable nette', 'Prêts et avances', "Chiffre d'affaires", 'Résultat', 'Dividendes encaissés'],
             rows.map((r) => [
               `${r.name}${r.siren ? ` (${r.siren})` : ''}`,
               pct(r.ownershipBp),
+              holdingKindLabel(r.ownershipBp, fy.endDate),
               maybe(r.capitalCents),
               maybe(r.equityCents),
               maybe(r.bookValueGrossCents),
@@ -527,7 +541,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
               maybe(r.dividendsCents),
             ]),
           ),
-          p('Filiale : plus de 50 % du capital détenu (C. com. art. L233-1) ; participation : de 10 à 50 % (art. L233-2).'),
+          p('Qualification à la clôture selon la part du capital détenue : filiale (C. com. art. L233-1) ou participation (art. L233-2).'),
         ],
       })
     }
@@ -536,7 +550,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   // 7. Receivables by maturity (PCG art. 832-9)
   const receivables = RECEIVABLE_GROUPS.map((g) => ({ label: g.label, cents: balances(accounts, g.prefixes, 'debit', g.exclude) })).filter((r) => r.cents > 0)
   const receivablesTotal = sum(receivables, (r) => r.cents)
-  if (applies(list, '832-9') && receivablesTotal > 0) {
+  if (applies(annex, '832-9') && receivablesTotal > 0) {
     const m = details.receivableMaturities
     if (m === null) ask('receivableMaturities', 'Part des créances à plus d’un an à la clôture', 'PCG art. 832-9')
     else if (m.overOneYearCents > receivablesTotal) warnings.push('La part des créances à plus d’un an dépasse le total des créances.')
@@ -552,7 +566,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 8. Equity (PCG art. 832-11)
-  if (applies(list, '832-11')) {
+  if (applies(annex, '832-11')) {
     const rows = EQUITY_GROUPS.map((g) => creditMovements(accounts, g)).map((m) => (m.label === "Résultat de l'exercice" ? { ...m, increase: m.increase + Math.max(0, data.resultCents), decrease: m.decrease + Math.max(0, -data.resultCents), closing: m.closing + data.resultCents } : m))
     const shown = rows.filter((m) => m.opening || m.increase || m.decrease || m.closing)
     const c = data.company
@@ -572,14 +586,14 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 9. Own shares (PCG art. 832-12)
-  if (applies(list, '832-12') && ownShares > 0) {
+  if (applies(annex, '832-12') && ownShares > 0) {
     notes.push({ id: 'own-shares', title: 'Actions propres', source: 'PCG art. 832-12', blocks: [p(`Valeur des actions propres détenues à la clôture (comptes 502, 2771 et 2772) : ${eur(ownShares)}.`)] })
   }
 
   // 10. Debts by maturity (PCG art. 832-15)
   const debts = DEBT_GROUPS.map((g) => ({ label: g.label, cents: balances(accounts, g.prefixes, 'credit', g.exclude) })).filter((r) => r.cents > 0)
   const debtsTotal = sum(debts, (r) => r.cents)
-  if (applies(list, '832-15') && debtsTotal > 0) {
+  if (applies(annex, '832-15') && debtsTotal > 0) {
     const m = details.debtMaturities
     if (m === null) ask('debtMaturities', 'Part des dettes à plus d’un an et à plus de cinq ans à la clôture', 'PCG art. 832-15')
     else if (m.overOneYearCents > debtsTotal) warnings.push('La part des dettes à plus d’un an dépasse le total des dettes.')
@@ -597,7 +611,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 11. Accruals and prepayments (PCG art. 832-10, 832-17, 832-19)
-  if (applies(list, '832-19')) {
+  if (applies(annex, '832-19')) {
     const charges = balances(accounts, ACCRUED_CHARGES, 'credit')
     const income = balances(accounts, ACCRUED_INCOME, 'debit')
     const prepaid = balances(accounts, ['486'], 'debit')
@@ -614,7 +628,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 12. Exceptional result (PCG art. 832-21)
-  if (applies(list, '832-21')) {
+  if (applies(annex, '832-21')) {
     const charges = accounts.filter((a) => a.code.startsWith('67') || a.code.startsWith('687')).map((a) => [a.code, a.label, a.debitCents - a.creditCents] as const)
     const income = accounts.filter((a) => a.code.startsWith('77') || a.code.startsWith('787')).map((a) => [a.code, a.label, a.creditCents - a.debitCents] as const)
     const rows = [...charges, ...income].filter(([, , v]) => v !== 0)
@@ -629,7 +643,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 13. Tax credits (PCG art. 833-2)
-  if (applies(list, '833-2')) {
+  if (applies(annex, '833-2')) {
     const credits = details.taxCredits
     if (credits === null) ask('taxCredits', "Crédits d'impôt de l'exercice (recherche, autres), ou « Néant »", 'PCG art. 833-2')
     else
@@ -642,36 +656,36 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 14. Related parties (PCG art. 834-2)
-  if (applies(list, '834-2')) {
+  if (applies(annex, '834-2')) {
     const related = answerText(details.relatedParties)
     if (related === null) ask('relatedParties', 'Transactions significatives avec des parties liées hors conditions normales de marché, ou « Néant »', 'PCG art. 834-2')
     else notes.push({ id: 'related-parties', title: 'Transactions avec les parties liées', source: 'PCG art. 834-2', blocks: [p(related)] })
   }
 
   // 15. Officers (PCG art. 835-1, 835-2)
-  if (applies(list, '835-1')) {
+  if (applies(annex, '835-1')) {
     if (advances === null) ask('directorAdvances', 'Avances et crédits alloués aux dirigeants, ou « Néant »', 'PCG art. 835-1')
     const blocks = advancesBlocks()
-    if (applies(list, '835-2')) {
+    if (applies(annex, '835-2')) {
       const r = details.directorRemuneration
       if (r === null) ask('directorRemuneration', 'Montant global des rémunérations allouées aux dirigeants', 'PCG art. 835-2')
       else blocks.push(p(r.omitted ? "Les rémunérations des dirigeants ne sont pas mentionnées : leur montant permettrait d'identifier la situation d'un dirigeant (PCG art. 835-2)." : `Rémunérations allouées aux dirigeants au titre de leurs fonctions : ${maybe(r.amountCents)}.`))
     }
-    if (blocks.length > 0) notes.push({ id: 'officers', title: 'Dirigeants', source: applies(list, '835-2') ? 'PCG art. 835-1 et 835-2' : 'PCG art. 835-1', blocks })
+    if (blocks.length > 0) notes.push({ id: 'officers', title: 'Dirigeants', source: applies(annex, '835-2') ? 'PCG art. 835-1 et 835-2' : 'PCG art. 835-1', blocks })
   }
 
   // 16. Commitments (PCG art. 836-1 to 836-5)
   if (commitments !== null) notes.push({ id: 'commitments', title: 'Engagements hors bilan', source: 'PCG art. 836-1 à 836-5', blocks: commitmentBlocks() })
 
   // 17. Headcount (PCG art. 837-1)
-  if (applies(list, '837-1')) {
+  if (applies(annex, '837-1')) {
     const employees = details.employees ?? data.approvalEmployees
     if (employees === null) ask('employees', 'Effectif moyen employé pendant l’exercice', 'PCG art. 837-1, C. com. art. D123-200')
     else notes.push({ id: 'headcount', title: 'Effectif', source: 'PCG art. 837-1', blocks: [p(`Effectif moyen employé pendant l'exercice : ${employees}.`)] })
   }
 
   // 18. Consolidating entity (PCG art. 831-4)
-  if (applies(list, '831-4') && data.groupMember === true) {
+  if (applies(annex, '831-4') && data.groupMember === true) {
     const e = details.consolidatingEntity
     if (e === null) ask('consolidatingEntity', 'Société qui établit les comptes consolidés du groupe (nom, siège, SIREN)', 'PCG art. 831-4')
     else
@@ -699,7 +713,8 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
       list,
       listLabel: listLabelOf(list, data.size.category).label,
       listSource: listLabelOf(list, data.size.category).source,
-      required: list !== 'micro',
+      // A micro company may skip the annex (C. com. L123-16-1, annexRequirements optional)
+      required: !annex.optional,
       category: data.size.category,
       categoryLabel: SIZE_LABELS[data.size.category],
       categoryConfirmed: data.size.confirmed,

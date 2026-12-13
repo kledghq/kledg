@@ -78,8 +78,12 @@ export function VatReturnPDF({ view, companyName, generatedOn }: { view: VatRetu
             <Text style={styles.section}>Acomptes de l’année suivante</Text>
             <Text style={styles.item}>
               {computation.acomptes.nextDue
-                ? `Base (ligne 57) : ${computation.acomptes.nextBaseEuros} €. Acompte de juillet (55 %) : ${computation.acomptes.nextJulyEuros} €, acompte de décembre (40 %) : ${computation.acomptes.nextDecemberEuros} €.`
-                : `Base (ligne 57) : ${computation.acomptes.nextBaseEuros} €, sous 1 000 € : pas d’acompte l’année suivante.`}
+                ? `Base (ligne 57) : ${computation.acomptes.nextBaseEuros} €. ${computation.acomptes.nextInstalments.map((i) => `Acompte de ${i.monthName} (${i.percent}\u00a0%)\u00a0: ${i.euros} €`).join(', ')}.`
+                : computation.acomptes.exemptionThresholdEuros !== null
+                  ? `Base (ligne 57)\u00a0: ${computation.acomptes.nextBaseEuros} €, sous ${computation.acomptes.exemptionThresholdEuros.toLocaleString('fr-FR')}\u00a0€\u00a0: pas d’acompte l’année suivante.`
+                  : computation.acomptes.ruleUnknown
+                    ? `Base (ligne 57)\u00a0: ${computation.acomptes.nextBaseEuros} €, acomptes de l’année suivante à calculer\u00a0: Kledg ne connaît pas la règle de cette année.`
+                    : `Base (ligne 57)\u00a0: ${computation.acomptes.nextBaseEuros} €, pas d’acompte l’année suivante.`}
             </Text>
           </View>
         ) : null}

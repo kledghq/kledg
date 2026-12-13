@@ -4,7 +4,9 @@
  * fixed-asset-report.ts): the validated entries of the year on
  * the class 2 accounts and on the écarts de réévaluation (105), the
  * "Actif immobilisé" of the complete balance sheet and the fixed asset
- * register with its depreciation plans and records.
+ * register with its depreciation plans and records, and what the user typed
+ * for the liasse (lib/liasse/answers.ts): the original value of revalued
+ * assets, the components, columns 3 and 5 and lines 13 to 20 of 2059-A-SD.
  *
  * Every query is scoped by the company the route resolved; the fiscal year
  * must be the company's (404 otherwise). Read with reports:read.
@@ -23,6 +25,7 @@ import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balan
 import type { BalanceSheetLine } from '@/lib/reports/balance-sheet/types'
 import { addUtcDays, calendarDayOf } from '@/lib/utils/date'
 import { parseCents, toCents } from '@/lib/utils/money'
+import { loadLiasseAnswers } from '@/lib/liasse/liasse-answers.service'
 import { buildFixedAssetReport, type FixedAssetReport, type RegisterAsset } from './fixed-asset-report'
 import type { LedgerLine } from './movements'
 
@@ -130,13 +133,14 @@ async function loadRegister(companyId: string, fy: { startDate: Date; endDate: D
 
 export async function getFixedAssetMovements(companyId: string, fiscalYearId: string): Promise<FixedAssetReport> {
   const fy = await ownedFiscalYear(companyId, fiscalYearId)
-  const [lines, register, sheet, draftEntries] = await Promise.all([
+  const [lines, register, sheet, draftEntries, answers] = await Promise.all([
     loadLedgerLines(companyId, fy.id),
     loadRegister(companyId, fy),
     generateBalanceSheet(companyId, fy.id, 'complete'),
     prisma.accountingEntry.count({
       where: { companyId, fiscalYearId: fy.id, status: 'draft', lines: { some: { account: { code: { startsWith: '2' } } } } },
     }),
+    loadLiasseAnswers(companyId, fy.id),
   ])
   const fixed = findLine(sheet.actif.lines, 'BJ')
   const impairmentCents = lines.filter((l) => l.code.startsWith('29')).reduce((sum, l) => sum + l.creditCents - l.debitCents, 0)
@@ -147,5 +151,6 @@ export async function getFixedAssetMovements(companyId: string, fiscalYearId: st
     balanceSheet: fixed ? { grossCents: toCents(fixed.brut ?? fixed.value) ?? 0, depreciationCents: toCents(fixed.amortissements ?? 0) ?? 0 } : null,
     register,
     draftEntries,
+    answers,
   })
 }

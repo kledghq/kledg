@@ -26,8 +26,41 @@ import { CORPORATE_TAX_READ } from '@/lib/corporate-tax/permissions'
 import { loadVehicleRegister } from '@/lib/corporate-tax/vehicle-register.service'
 import { forAssistant } from '@/lib/mcp/euros'
 import { fromCents } from '@/lib/utils/money'
+import { corporateTax, deficitCarryForward, dividendCostShare, longTermGainRate, socialContribution } from '@kledg/law'
+import { formatBp, formatEuros, formatFraction, inForce, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
+
+/**
+ * Rates and limits the description quotes, read from @kledg/law on the day
+ * the server starts (CGI art. 209, I; 219, I; 235 ter ZC; 216; 219, I, a
+ * quinquies): large example bases make each rate exact to the basis point.
+ */
+function corporateTaxFigures(asOf: string) {
+  const bp = (part: number, base: number) => formatBp(Math.round((part * 10_000) / base))
+  const big = 1_000_000_000_00
+  const is = inForce(corporateTax({ asOf, taxableProfitCents: big, turnoverCents: 0, length: { months: 12 }, capitalFullyPaidUp: true, heldByNaturalPersons75: true }), 'CGI art. 219')
+  const cs = inForce(socialContribution({ asOf, corporateTaxCents: big, turnoverCents: big, length: { months: 12 }, capitalFullyPaidUp: false, heldByNaturalPersons75: false }), 'CGI art. 235 ter ZC')
+  const limit = inForce(deficitCarryForward({ asOf, taxResultCents: 0, openingDeficitsCents: 0 }), 'CGI art. 209, I').limitCents
+  const above = 1_000_000_00
+  const deficits = inForce(deficitCarryForward({ asOf, taxResultCents: limit + above, openingDeficitsCents: big }), 'CGI art. 209, I')
+  const costShare = inForce(dividendCostShare({ asOf, dividendsCents: 0 }), 'CGI art. 216')
+  const participations = inForce(longTermGainRate({ asOf, kind: 'participation_shares' }), 'CGI art. 219, I, a quinquies')
+  return {
+    reducedRate: bp(is.reducedTaxCents, is.reducedBaseCents),
+    reducedCeiling: formatEuros(is.reducedRateCeilingCents),
+    normalRate: bp(is.normalTaxCents, is.normalBaseCents),
+    socialRate: bp(cs.contributionCents, cs.baseCents),
+    socialAllowance: formatEuros(cs.allowanceCents),
+    deficitLimit: formatEuros(limit),
+    deficitShare: bp(deficits.imputedCents - limit, above),
+    costShare: formatFraction(costShare.rate),
+    participationRate: formatBp(participations.rateBp),
+    participationCostShare: formatBp(participations.costShareBp),
+  }
+}
+
+const IS = corporateTaxFigures(lawToday())
 
 const InputSchema = z.object({
   companyId: z.string().min(1, 'La société est requise').describe('Company id, from list_companies.'),
@@ -49,7 +82,7 @@ export function registerCorporateTaxReadTools(server: McpServer, access: McpAcce
       title: 'Préparation de l’impôt sur les sociétés',
       description: describeTool({
         summary:
-          'Prepares the impôt sur les sociétés of a fiscal year from the validated entries: the tax result worksheet (accounting result, reintegrations read with certainty from the accounts: IS 695, vehicle taxes 63514, fines 6582 or 6712; deductions: carry-back credit 699, dividends of subsidiaries held 5 % or more with the 5 % quote-part; manual lines, among them gains and losses on titres de participation at 0 % with the 12 % quote-part, mécénat gifts and their reduction, a carry-back of the deficit, debt waivers and transferred deficits), with the line of the 2033-B-SD (régime simplifié) or 2058-A-SD (régime normal); the deficits carried forward and their history (1 000 000 € plus 50 % cap, CGI art. 209); the IS at 15 % up to 42 500 € (prorated) when eligible and 25 % above (CGI art. 219), with the eligibility answers; the contribution sociale (3,3 % above 763 000 €); credits; the balance of the relevé 2572-SD and its date; the 2572-SD line by line; the acomptes 2571-SD of the next exercice (dates, amounts as lines A01, A02 and A04, exemption at 3 000 €, CGI art. 1668; versements of the contribution sociale, art. 1668 D); checks; what stays manual; sources. status not-subject: the company is at the impôt sur le revenu, nothing to compute. Kledg never files: the user files on impots.gouv.fr.',
+          `Prepares the impôt sur les sociétés of a fiscal year from the validated entries: the tax result worksheet (accounting result, reintegrations read with certainty from the accounts: the IS, the taxes on vehicles, fines; deductions: the carry-back credit, dividends of subsidiaries under the parent-subsidiary regime (CGI art. 145) with the ${IS.costShare} quote-part; manual lines, among them gains and losses on titres de participation at ${IS.participationRate} with the ${IS.participationCostShare} quote-part, mécénat gifts and their reduction, a carry-back of the deficit, debt waivers and transferred deficits), with the line of the 2033-B-SD (régime simplifié) or 2058-A-SD (régime normal); the deficits carried forward and their history (${IS.deficitLimit} plus ${IS.deficitShare} cap, CGI art. 209); the IS at ${IS.reducedRate} up to ${IS.reducedCeiling} (prorated) when eligible and ${IS.normalRate} above (CGI art. 219), with the eligibility answers; the contribution sociale (${IS.socialRate} above ${IS.socialAllowance}); credits; the balance of the relevé 2572-SD and its date; the 2572-SD line by line; the acomptes 2571-SD of the next exercice (dates, amounts as lines A01, A02 and A04, exemption when the reference IS is small, CGI art. 1668; versements of the contribution sociale, art. 1668 D); checks; what stays manual; sources. status not-subject: the company is at the impôt sur le revenu, nothing to compute. Kledg never files: the user files on impots.gouv.fr.`,
         access: 'read',
         permission: CORPORATE_TAX_READ,
         amounts: 'euros',

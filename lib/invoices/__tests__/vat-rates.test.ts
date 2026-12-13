@@ -1,30 +1,27 @@
 /**
- * French VAT rates by territory and by day (lib/invoices/vat-rates.ts),
- * compared with the law: CGI art. 278, 279, 278-0 bis, 296, 296 bis and 297
- * until 2026-12-31, CIBS art. L213-151 from 2027-01-01 (`vatRates` of
- * @kledg/law, GAPS 23).
+ * French VAT rates by territory and by day (lib/invoices/vat-rates.ts,
+ * which calls `vatRates` of @kledg/law): CGI art. 278, 279, 278-0 bis, 296,
+ * 296 bis and 297 until 2026-12-31, CIBS art. L213-151 from 2027-01-01.
  */
 
 import { describe, expect, it } from 'vitest'
-import { vatRates, type VatTerritory as LawTerritory } from '@kledg/law'
-import { FRENCH_VAT_RATES_BP, isFrenchVatRate } from '../amounts'
-import { frenchVatRatesOn, isFrenchVatRateOn, VAT_RATES_HELD_FROM, vatRatesOfTerritory, vatRateTerritoryWarning, vatTerritoryOf, type VatTerritory } from '../vat-rates'
+import { commonVatRatesBp, frenchVatRatesBp, isFrenchVatRate } from '../amounts'
+import { frenchVatRatesOn, isFrenchVatRateOn, VAT_RATES_HELD_FROM, vatRatesOfTerritory, vatRateTerritoryWarning, vatTerritoryOf } from '../vat-rates'
 
-const TERRITORIES: VatTerritory[] = ['mainland', 'corsica', 'overseas']
 const DAYS = ['2014-01-01', '2019-07-14', '2023-06-03', '2026-06-01', '2026-12-13', '2026-12-31', '2027-01-01', '2028-02-29']
 
 describe('rates of each territory', () => {
-  it.each(TERRITORIES.flatMap((territory) => DAYS.map((day) => [territory, day] as const)))('%s on %s: holds every level of the law', (territory, day) => {
-    const law = vatRates({ asOf: day, territory: territory as LawTerritory })
-    if (!law.applicable) throw new Error('the law holds rates from 2014')
-    const own = vatRatesOfTerritory(territory, day)!
-    const levels = [law.normalBp, law.intermediateBp, law.reducedBp, ...(law.superReducedBp !== undefined ? [law.superReducedBp] : []), ...(law.zeroBp !== undefined ? [law.zeroBp] : []), ...(law.particularBp ?? [])]
-    for (const level of levels) expect(own).toContain(level)
-    // Nothing else, but what the law sets outside its general levels until 2026: 2,1 % article by article
-    // (CGI art. 281 quater and following), 0 for exempt operations, and the particular rates of Corsica
-    // from 2026-09-01 to 2026-12-31, when LEGI holds no version of CGI art. 297 (they come back in CIBS art. L213-151).
-    const outside = territory === 'corsica' ? [210, 0, 1300, 90] : [210, 0]
-    for (const rate of own) expect([...levels, ...outside]).toContain(rate)
+  it.each([
+    ['mainland', '2026-06-01', [2000, 1000, 550, 210, 0]],
+    ['corsica', '2026-06-01', [2000, 1300, 1000, 550, 210, 90, 0]],
+    // CGI art. 297 applies until 2026-12-31 (@kledg/law vatRates: LEGI's end on 2026-09-01 was moved to 2027-01-01 by ordonnance n° 2025-1247, art. 49).
+    ['corsica', '2026-12-13', [2000, 1300, 1000, 550, 210, 90, 0]],
+    ['overseas', '2026-06-01', [850, 210, 175, 105, 0]],
+    ['mainland', '2027-01-01', [2000, 1000, 550, 210, 0]],
+    ['corsica', '2028-02-29', [2000, 1300, 1000, 550, 210, 90, 0]],
+    ['overseas', '2027-01-01', [850, 210, 175, 105, 0]],
+  ] as const)('%s on %s: %j', (territory, day, rates) => {
+    expect(vatRatesOfTerritory(territory, day)).toEqual(rates)
   })
 
   it('the normal rate is 20 % in mainland France and Corsica, 8,5 % overseas', () => {
@@ -36,7 +33,6 @@ describe('rates of each territory', () => {
   })
 
   it('holds nothing before 2014, as the law', () => {
-    expect(vatRates({ asOf: '2013-12-31', territory: 'mainland' }).applicable).toBe(false)
     expect(vatRatesOfTerritory('mainland', '2013-12-31')).toBeNull()
     expect(frenchVatRatesOn('2013-12-31')).toBeNull()
     expect(VAT_RATES_HELD_FROM).toBe('2014-01-01')
@@ -46,9 +42,13 @@ describe('rates of each territory', () => {
   })
 
   it('the one list of the forms is the union of the territories today', () => {
-    expect(frenchVatRatesOn('2026-12-13')).toEqual([...FRENCH_VAT_RATES_BP])
-    expect(frenchVatRatesOn('2027-01-01')).toEqual([...FRENCH_VAT_RATES_BP])
-    for (const rate of [2000, 1300, 850, 105, 90, 0]) expect(isFrenchVatRateOn(rate, '2026-06-01')).toBe(isFrenchVatRate(rate))
+    const all = [2000, 1300, 1000, 850, 550, 210, 175, 105, 90, 0]
+    expect(frenchVatRatesOn('2026-12-13')).toEqual(all)
+    expect(frenchVatRatesOn('2027-01-01')).toEqual(all)
+    expect(frenchVatRatesBp('2027-01-01')).toEqual(all)
+    expect(commonVatRatesBp('2026-06-01')).toEqual([2000, 1000, 550, 210, 0])
+    for (const rate of [2000, 1300, 850, 105, 90, 0]) expect(isFrenchVatRate(rate, '2026-06-01')).toBe(true)
+    expect(isFrenchVatRate(1960, '2026-06-01')).toBe(false)
     for (const rate of [1960, 700, 1900, 2100]) expect(isFrenchVatRateOn(rate, '2026-06-01')).toBe(false)
   })
 })
@@ -66,6 +66,8 @@ describe('territory of a company', () => {
   it('gives none where French VAT does not apply or the code is not French', () => {
     // Guyane and Mayotte (CGI art. 294, 1), Saint-Pierre-et-Miquelon, Polynésie
     for (const code of ['97300', '97600', '97500', '98700']) expect(vatTerritoryOf(code)).toBeNull()
+    // Saint-Barthélemy and Saint-Martin share the 971 prefix of Guadeloupe but are outside French VAT (GAPS 147)
+    for (const code of ['97133', '97150']) expect(vatTerritoryOf(code)).toBeNull()
     expect(vatTerritoryOf('1000', 'BE')).toBeNull()
     expect(vatTerritoryOf('75001', 'DE')).toBeNull()
     expect(vatTerritoryOf('')).toBeNull()

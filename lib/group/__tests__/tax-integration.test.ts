@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { integrationInterests, simulateTaxIntegration, type IntegrationCompanyInput, type IntegrationInput } from '../tax-integration'
+import { groupDividendEffect, integrationInterests, integrationThresholdBp, simulateTaxIntegration, type IntegrationCompanyInput, type IntegrationInput } from '../tax-integration'
 
 const YEAR = { startDate: '2026-01-01', endDate: '2026-12-31', months: 12 }
 const EUR = 100
@@ -63,7 +63,7 @@ describe('who can be a member', () => {
       { holderId: 'h', companyId: 'b', bp: 8000 },
       { holderId: 'h', companyId: 'e', bp: 5000 },
       { holderId: 'b', companyId: 'e', bp: 5000 },
-    ])
+    ], integrationThresholdBp('2026-12-31'))
     expect(interests.get('a')).toBe(9500)
     // A is held at 95 %: held in full for the chain (CGI ann. III, art. 46 quater-0 ZF), so 100 % x 100 %.
     expect(interests.get('c')).toBe(10000)
@@ -82,7 +82,7 @@ describe('who can be a member', () => {
     const interests = integrationInterests('P', ['P', 'A', 'B'], [
       { holderId: 'P', companyId: 'A', bp: 9986 },
       { holderId: 'A', companyId: 'B', bp: 9513 },
-    ])
+    ], integrationThresholdBp('2026-12-31'))
     expect(interests.get('A')).toBe(9986)
     // 100 % x 95,13 %, not 94,996818 %.
     expect(interests.get('B')).toBe(9513)
@@ -90,19 +90,19 @@ describe('who can be a member', () => {
     const under = integrationInterests('P', ['P', 'A', 'B'], [
       { holderId: 'P', companyId: 'A', bp: 9986 },
       { holderId: 'A', companyId: 'B', bp: 9499 },
-    ])
+    ], integrationThresholdBp('2026-12-31'))
     expect(under.get('B')).toBe(9499)
     // A holder that is not a member (94,99 %) brings nothing.
     const broken = integrationInterests('P', ['P', 'A', 'B'], [
       { holderId: 'P', companyId: 'A', bp: 9499 },
       { holderId: 'A', companyId: 'B', bp: 10000 },
-    ])
+    ], integrationThresholdBp('2026-12-31'))
     expect(broken.get('B')).toBe(0)
     // Exactly 95 % through a chain is enough: 100 % x 95 %
     const exact = integrationInterests('P', ['P', 'A', 'B'], [
       { holderId: 'P', companyId: 'A', bp: 10000 },
       { holderId: 'A', companyId: 'B', bp: 9500 },
-    ])
+    ], integrationThresholdBp('2026-12-31'))
     expect(exact.get('B')).toBe(9500)
   })
 
@@ -320,5 +320,26 @@ describe('reduced rate once and deficits', () => {
   it('warns that a subsidiary not read is left out', () => {
     const sim = simulateTaxIntegration(input({ unreachable: 1, companies: [company('h'), company('a')], holdings: [{ holderId: 'h', companyId: 'a', bp: 10000 }] }))
     expect(sim.warnings[0]).toBe('Une filiale n’est pas lue, faute d’accès : elle n’est pas dans la simulation, même si elle pourrait être membre du groupe.')
+  })
+})
+
+describe('dividends between members by date (CGI art. 216, 223 B; groupDividendDeduction, dividendCostShare)', () => {
+  // The whole simulation needs art. 209, I (held from 2019): the effect of the dividends is read on its own before.
+  it('deducts 100 % outside the régime mère-fille until 2018, 99 % from 2019', () => {
+    // Before 0.8.0 the 99 % applied whatever the date (GAPS 132); 25 000 000 € is above 2^31 cents
+    expect(groupDividendEffect('2018-12-31', 25_000_000 * EUR, false, true)).toMatchObject({ amountCents: -25_000_000 * EUR, deductedRate: 1 })
+    expect(groupDividendEffect('2019-12-31', 25_000_000 * EUR, false, true)).toMatchObject({ amountCents: -24_750_000 * EUR, deductedRate: 0.99 })
+    expect(groupDividendEffect('2026-12-31', 25_000_000 * EUR, false, false).amountCents).toBe(0)
+  })
+
+  it('takes the 5 % quote-part off the group result before 2016, keeps 1 % from 2016', () => {
+    expect(groupDividendEffect('2015-12-31', 50_000 * EUR, true, true)).toMatchObject({ amountCents: -2_500 * EUR, costShareDeductedCents: 2_500 * EUR })
+    expect(groupDividendEffect('2016-12-31', 50_000 * EUR, true, true)).toMatchObject({ amountCents: -2_000 * EUR, groupRate: 0.01, outsideRate: 0.05 })
+  })
+
+  it('reads the 95 % threshold of art. 223 A by date (groupHolding)', () => {
+    expect(integrationThresholdBp('2026-12-31')).toBe(9_500)
+    expect(integrationThresholdBp('2014-12-31')).toBe(9_500)
+    expect(() => integrationThresholdBp('2013-12-31')).toThrow(/Kledg ne connaît pas/)
   })
 })

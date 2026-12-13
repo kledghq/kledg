@@ -1,3 +1,4 @@
+// LAW-MISSING: frames C and D of the BPF (origin of products, rounding to the euro, share of turnover, accounts 6411, 604, 6226), cerfa 10443*17 and notice 50199#17
 /**
  * The bilan pédagogique et financier of a closed fiscal year (Code du
  * travail L6352-11, R6352-22; cerfa 10443*17, notice 50199#17), computed

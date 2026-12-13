@@ -64,45 +64,45 @@ describe('calculateAmountsWithVAT', () => {
   })
 
   it('extracts 20 % VAT from a TTC amount: 100,00 TTC = 83,33 HT + 16,67 TVA (CGI art. 278)', () => {
-    expect(inCents(calculateAmountsWithVAT(line('full', 'deductible', 20), 100))).toEqual({ ht: 8333, vat: 1667, ttc: 10000 })
-    expect(inCents(calculateAmountsWithVAT(line('ttc', 'deductible', 20), 120))).toEqual({ ht: 10000, vat: 2000, ttc: 12000 })
+    expect(inCents(calculateAmountsWithVAT(line('full', 'deductible', 20), 100, undefined, '2026-06-30'))).toEqual({ ht: 8333, vat: 1667, ttc: 10000 })
+    expect(inCents(calculateAmountsWithVAT(line('ttc', 'deductible', 20), 120, undefined, '2026-06-30'))).toEqual({ ht: 10000, vat: 2000, ttc: 12000 })
   })
 
   it('extracts 5,5 % VAT: 105,50 TTC = 100,00 HT + 5,50 TVA (CGI art. 278-0 bis)', () => {
-    expect(inCents(calculateAmountsWithVAT(line('fixed', 'collectible', 5.5), 105.5))).toEqual({ ht: 10000, vat: 550, ttc: 10550 })
+    expect(inCents(calculateAmountsWithVAT(line('fixed', 'collectible', 5.5), 105.5, undefined, '2026-06-30'))).toEqual({ ht: 10000, vat: 550, ttc: 10550 })
   })
 
   it('adds VAT to an HT amount and rebuilds HT from a VAT amount', () => {
-    expect(inCents(calculateAmountsWithVAT(line('ht', 'deductible', 20), 100))).toEqual({ ht: 10000, vat: 2000, ttc: 12000 })
-    expect(inCents(calculateAmountsWithVAT(line('vat', 'deductible', 20), 20))).toEqual({ ht: 10000, vat: 2000, ttc: 12000 })
+    expect(inCents(calculateAmountsWithVAT(line('ht', 'deductible', 20), 100, undefined, '2026-06-30'))).toEqual({ ht: 10000, vat: 2000, ttc: 12000 })
+    expect(inCents(calculateAmountsWithVAT(line('vat', 'deductible', 20), 20, undefined, '2026-06-30'))).toEqual({ ht: 10000, vat: 2000, ttc: 12000 })
   })
 
   it('keeps the whole amount as HT for intra-EU acquisitions and computes the self-assessed VAT on top (CGI art. 256 bis)', () => {
-    expect(inCents(calculateAmountsWithVAT(line('full', 'intracom', 20), 100))).toEqual({ ht: 10000, vat: 2000, ttc: 12000 })
-    expect(inCents(calculateAmountsWithVAT(line('remaining', 'import', 20), 50))).toEqual({ ht: 5000, vat: 1000, ttc: 6000 })
+    expect(inCents(calculateAmountsWithVAT(line('full', 'intracom', 20), 100, undefined, '2026-06-30'))).toEqual({ ht: 10000, vat: 2000, ttc: 12000 })
+    expect(inCents(calculateAmountsWithVAT(line('remaining', 'import', 20), 50, undefined, '2026-06-30'))).toEqual({ ht: 5000, vat: 1000, ttc: 6000 })
   })
 
   it('leaves the amount untouched without VAT type, with type "none" or without rate', () => {
-    expect(inCents(calculateAmountsWithVAT(line('full', null, 20), 100))).toEqual({ ht: 10000, vat: 0, ttc: 10000 })
-    expect(inCents(calculateAmountsWithVAT(line('full', 'none', 20), 100))).toEqual({ ht: 10000, vat: 0, ttc: 10000 })
-    expect(inCents(calculateAmountsWithVAT(line('full', 'deductible', null), 100))).toEqual({ ht: 10000, vat: 0, ttc: 10000 })
+    expect(inCents(calculateAmountsWithVAT(line('full', null, 20), 100, undefined, '2026-06-30'))).toEqual({ ht: 10000, vat: 0, ttc: 10000 })
+    expect(inCents(calculateAmountsWithVAT(line('full', 'none', 20), 100, undefined, '2026-06-30'))).toEqual({ ht: 10000, vat: 0, ttc: 10000 })
+    expect(inCents(calculateAmountsWithVAT(line('full', 'deductible', null), 100, undefined, '2026-06-30'))).toEqual({ ht: 10000, vat: 0, ttc: 10000 })
   })
 
   it('uses the VAT amount the bank detected when the line takes VAT from the transaction', () => {
     const fromTransaction = line('full', 'deductible', 20, { vatRateSource: 'transaction' })
     // 21,00 TTC with 3,50 detected VAT: HT = TTC - TVA, the line rate is not used
-    expect(inCents(calculateAmountsWithVAT(fromTransaction, 21, { vatAmount: 3.5, vatRate: 10 }))).toEqual({ ht: 1750, vat: 350, ttc: 2100 })
+    expect(inCents(calculateAmountsWithVAT(fromTransaction, 21, { vatAmount: 3.5, vatRate: 10 }, '2026-06-30'))).toEqual({ ht: 1750, vat: 350, ttc: 2100 })
     // Only a detected rate: 10 % of 110,00 TTC
-    expect(inCents(calculateAmountsWithVAT(fromTransaction, 110, { vatRate: 10 }))).toEqual({ ht: 10000, vat: 1000, ttc: 11000 })
+    expect(inCents(calculateAmountsWithVAT(fromTransaction, 110, { vatRate: 10 }, '2026-06-30'))).toEqual({ ht: 10000, vat: 1000, ttc: 11000 })
   })
 
   it('ignores a negative detected rate (Qonto -1, non standard rate) and falls back to the line rate', () => {
     const fromTransaction = line('full', 'deductible', 20, { vatRateSource: 'transaction' })
-    expect(inCents(calculateAmountsWithVAT(fromTransaction, 120, { vatRate: -1, vatAmount: null }))).toEqual({ ht: 10000, vat: 2000, ttc: 12000 })
+    expect(inCents(calculateAmountsWithVAT(fromTransaction, 120, { vatRate: -1, vatAmount: null }, '2026-06-30'))).toEqual({ ht: 10000, vat: 2000, ttc: 12000 })
   })
 
   it('ignores the transaction VAT when the line uses its own fixed rate', () => {
-    expect(inCents(calculateAmountsWithVAT(line('full', 'deductible', 20), 120, { vatAmount: 5, vatRate: 5.5 }))).toEqual({ ht: 10000, vat: 2000, ttc: 12000 })
+    expect(inCents(calculateAmountsWithVAT(line('full', 'deductible', 20), 120, { vatAmount: 5, vatRate: 5.5 }, '2026-06-30'))).toEqual({ ht: 10000, vat: 2000, ttc: 12000 })
   })
 })
 
@@ -136,8 +136,8 @@ describe('calculateVATLineAmounts', () => {
   })
 
   it('recovers only the ratio of deductible VAT of a partly exempt company (CGI ann. II art. 206)', () => {
-    expect(cents(calculateVATLineAmounts('deductible', 20, null, 0.6).vatDebit)).toBe(1200)
-    expect(calculateVATLineAmounts('deductible', 20, null, 0)).toEqual({ vatDebit: 0, vatCredit: 0 })
+    expect(cents(calculateVATLineAmounts('deductible', 20, null, 0.6, '2026-06-30').vatDebit)).toBe(1200)
+    expect(calculateVATLineAmounts('deductible', 20, null, 0, '2026-06-30')).toEqual({ vatDebit: 0, vatCredit: 0 })
     // The ratio concerns deductible VAT only
     expect(calculateVATLineAmounts('collectible', 20, false, 0.6)).toEqual({ vatDebit: 0, vatCredit: 20 })
   })

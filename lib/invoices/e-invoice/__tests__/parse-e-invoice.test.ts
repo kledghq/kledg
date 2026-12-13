@@ -219,8 +219,8 @@ describe('parseEInvoice: warnings to check', () => {
     )
     // A French seller: a domestic reverse charge, booked with the invoice (GAPS 45)
     expect(invoice.reverseCharge).toBe('DOMESTIC')
-    expect(invoice.warnings).toEqual([expect.stringMatching(/Kledg la comptabilise avec la facture, à 20\s%, due au compte 4452/)])
-    expect(invoice.warnings[0]).toContain('CGI art. 283, 2 quinquies à 2 decies')
+    expect(invoice.warnings).toEqual([expect.stringMatching(/Kledg la comptabilise avec la facture, à 20\s%, due au compte 44573/)])
+    expect(invoice.warnings[0]).toContain('CGI art. 283, 2 quinquies, 2 sexies')
   })
 
   it('does not book a reverse charge it cannot tell: AE next to a taxed category keeps the warning', () => {
@@ -266,7 +266,7 @@ describe('parseEInvoice: warnings to check', () => {
 describe('parseEInvoice: refusals', () => {
   it('refuses another currency, another document type and a MINIMUM profile without VAT breakdown', () => {
     expect(refused(cii(sampleInvoice({ currency: 'USD' })))).toContain('facture en USD')
-    expect(refused(cii(sampleInvoice({ typeCode: '386' })))).toContain('document de type 386')
+    expect(refused(cii(sampleInvoice({ typeCode: '384' })))).toContain('document de type 384')
     expect(refused(cii(sampleInvoice({ lines: [], vat: [] })))).toContain('profil MINIMUM')
   })
 

@@ -1,8 +1,6 @@
 /**
- * The rules of lib/corporate-tax keep their constants local where a client
- * component reaches them (rules.ts, through the group simulation): each one
- * is compared here with the Catala rule of @kledg/law, which quotes the
- * text. Also the rules the worksheet takes straight from the package.
+ * The corporate-tax rules as Kledg runs them through @kledg/law: plain
+ * expectations, amounts above 2^31 cents included.
  *
  * Sources: CGI art. 209, I https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048847486,
  * art. 219, I https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542939,
@@ -16,57 +14,43 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import {
-  carryBack,
-  corporateTax,
-  corporateTaxInstalment,
-  deficitCarryForward,
-  instalmentExemption,
-  isInstalment2571,
-  lastInstalmentMinimum,
-  longTermGainTax,
-  patronageReduction,
-  socialContribution,
-  socialContributionInstalments,
-} from '@kledg/law'
 import { acompteFormLines, acomptesNotDue, bodyExemptFromAcomptes, mayStopAcomptes, quarterOf, referenceTax, rentalContributionAcompte, scheduleAcomptes, socialContributionAcompte } from '../acomptes'
 import { goodwillAdjustments, isDeductibleGoodwill, manualAdjustments, type ManualLine } from '../adjustments'
 import { computeCorporateTax, type ComputeInput } from '../compute'
-import { deficitCap, durationOf, lastAcompteFloor, REDUCED_RATE_PROFIT_CEILING_CENTS, taxAtRates } from '../rules'
+import { deficitCap, durationOf, LawNotHeldError, lastAcompteFloor, reducedRateCeiling, taxAtRates } from '../rules'
 
 const EUR = 100
 const YEAR = durationOf('2026-01-01', '2026-12-31')
 const CLOSING = '2026-12-31'
 
-function applicable<T extends { applicable: boolean }>(value: T): Extract<T, { applicable: true }> {
-  if (!value.applicable) throw new Error('no rule held on that day')
-  return value as Extract<T, { applicable: true }>
-}
-
 function input(over: Partial<ComputeInput> = {}): ComputeInput {
-  return { regime: 'normal', duration: YEAR, accountingResultCents: 0, adjustments: [], credits: [], deficitsOpeningCents: 0, turnoverCents: 500_000 * EUR, capitalPaidUp: true, naturalPersons75: true, ...over }
+  return { regime: 'normal', closingDate: CLOSING, duration: YEAR, accountingResultCents: 0, adjustments: [], credits: [], deficitsOpeningCents: 0, turnoverCents: 500_000 * EUR, capitalPaidUp: true, naturalPersons75: true, ...over }
 }
 
 describe('deficits carried forward (CGI art. 209, I)', () => {
   it.each([
-    [800_000 * EUR, 0],
-    [1_000_000 * EUR, 0],
-    [3_000_000 * EUR, 0],
-    [3_000_000 * EUR, 500_000 * EUR],
-    [1_200_000 * EUR, 500_000 * EUR],
+    [800_000 * EUR, 0, 800_000 * EUR],
+    [1_000_000 * EUR, 0, 1_000_000 * EUR],
+    [3_000_000 * EUR, 0, 2_000_000 * EUR],
+    [3_000_000 * EUR, 500_000 * EUR, 2_250_000 * EUR],
+    [1_200_000 * EUR, 500_000 * EUR, 1_200_000 * EUR],
     // Above 2^31 cents.
-    [31_000_000 * EUR, 0],
-    [31_000_000 * EUR, 4_000_000 * EUR],
-    [100_000_001 * EUR + 1, 123_456_78],
-  ])('deficitCap(%i, waivers %i) is the cap of the law', (profit, waivers) => {
-    const law = applicable(deficitCarryForward({ asOf: CLOSING, taxResultCents: profit, openingDeficitsCents: 900_000_000 * EUR, procedureWaiversCents: waivers }))
-    expect(deficitCap(profit, waivers)).toBe(law.capCents)
+    [31_000_000 * EUR, 0, 16_000_000 * EUR],
+    [31_000_000 * EUR, 4_000_000 * EUR, 18_000_000 * EUR],
+    [100_000_001 * EUR + 1, 123_456_78, 5_056_172_890],
+  ])('deficitCap(%i, waivers %i) is %i', (profit, waivers, cap) => {
+    expect(deficitCap(CLOSING, profit, waivers)).toBe(cap)
+  })
+
+  it('says when @kledg/law holds no rule for the day, never computing with another year', () => {
+    expect(() => deficitCap('2019-12-31', 1)).toThrow(LawNotHeldError)
+    expect(() => computeCorporateTax(input({ closingDate: '2022-12-31', accountingResultCents: 100_000 * EUR }))).toThrow(/2022-12-31/)
   })
 
   it('raises the 1 000 000 € limit by the debt waivers of a conciliation or an insolvency procedure', () => {
     // Profit 3 000 000 €, waivers 500 000 €: 1 500 000 € + 50 % of 1 500 000 € = 2 250 000 € (2 000 000 € without them).
-    expect(deficitCap(3_000_000 * EUR)).toBe(2_000_000 * EUR)
-    expect(deficitCap(3_000_000 * EUR, 500_000 * EUR)).toBe(2_250_000 * EUR)
+    expect(deficitCap(CLOSING, 3_000_000 * EUR)).toBe(2_000_000 * EUR)
+    expect(deficitCap(CLOSING, 3_000_000 * EUR, 500_000 * EUR)).toBe(2_250_000 * EUR)
     const c = computeCorporateTax(input({ accountingResultCents: 3_000_000 * EUR, deficitsOpeningCents: 5_000_000 * EUR, debtWaiversCents: 500_000 * EUR }))
     expect(c.deficits).toMatchObject({ capCents: 2_250_000 * EUR, imputedCents: 2_250_000 * EUR, waiversCents: 500_000 * EUR, closingCents: 2_750_000 * EUR })
     expect(c.taxableProfitCents).toBe(750_000 * EUR)
@@ -80,20 +64,20 @@ describe('deficits carried forward (CGI art. 209, I)', () => {
 })
 
 describe('carry-back of a deficit (CGI art. 220 quinquies)', () => {
-  const previous = { profitCents: 200_000 * EUR, reducedRate: true, ceilingCents: REDUCED_RATE_PROFIT_CEILING_CENTS }
+  const previous = { profitCents: 200_000 * EUR, reducedRate: true, ceilingCents: reducedRateCeiling('2025-12-31'), closingDate: '2025-12-31' }
 
-  it('carries back at most the deficit, the previous profit and 1 000 000 €, like the law', () => {
-    for (const [deficit, requested, profit] of [
-      [300_000, 300_000, 200_000],
-      [150_000, 300_000, 200_000],
-      [300_000, 50_000, 200_000],
-      [30_000_000, 30_000_000, 25_000_000],
+  it('carries back at most the deficit, the previous profit and 1 000 000 €', () => {
+    for (const [deficit, requested, profit, back, forward] of [
+      [300_000, 300_000, 200_000, 200_000, 100_000],
+      [150_000, 300_000, 200_000, 150_000, 0],
+      [300_000, 50_000, 200_000, 50_000, 250_000],
+      // Above 2^31 cents: the 1 000 000 € limit.
+      [30_000_000, 30_000_000, 25_000_000, 1_000_000, 29_000_000],
     ] as const) {
       const c = computeCorporateTax(input({ accountingResultCents: -deficit * EUR, carryBack: { requestedCents: requested * EUR, previous: { ...previous, profitCents: profit * EUR } } }))
-      const law = applicable(carryBack({ asOf: CLOSING, deficitCents: deficit * EUR, optionCents: requested * EUR, previousProfitCents: profit * EUR }))
-      expect(c.carryBack?.carriedBackCents).toBe(law.carriedBackCents)
-      expect(c.deficits.createdCents).toBe(law.carriedForwardCents)
-      expect(c.deficits.closingCents).toBe(law.carriedForwardCents)
+      expect(c.carryBack?.carriedBackCents).toBe(back * EUR)
+      expect(c.deficits.createdCents).toBe(forward * EUR)
+      expect(c.deficits.closingCents).toBe(forward * EUR)
     }
   })
 
@@ -116,107 +100,111 @@ describe('carry-back of a deficit (CGI art. 220 quinquies)', () => {
   })
 })
 
-describe('IS and contribution sociale against the law', () => {
-  it.each([42_500, 42_501, 100_000.4, 100_000.5, 30_000_000])('taxAtRates on %d € is corporateTax', (profitEuros) => {
-    const profit = Math.round(profitEuros * EUR)
-    const law = applicable(corporateTax({ asOf: CLOSING, taxableProfitCents: profit, turnoverCents: 500_000 * EUR, length: { months: 12 }, capitalFullyPaidUp: true, heldByNaturalPersons75: true }))
-    const c = computeCorporateTax(input({ accountingResultCents: profit }))
-    expect(c.corporateTaxCents).toBe(law.taxCents)
-    expect(c.reducedRate.taxCents).toBe(law.reducedTaxCents)
+describe('IS and contribution sociale', () => {
+  it.each([
+    [42_500, 6_375, 6_375],
+    [42_501, 6_375, 6_375],
+    [100_000.4, 20_750, 6_375],
+    [100_000.5, 20_750, 6_375],
+    [30_000_000, 7_495_750, 6_375],
+  ])('taxes %d € at %d € (%d € at the reduced rate)', (profitEuros, taxEuros, reducedEuros) => {
+    const c = computeCorporateTax(input({ accountingResultCents: Math.round(profitEuros * EUR) }))
+    expect(c.corporateTaxCents).toBe(taxEuros * EUR)
+    expect(c.reducedRate.taxCents).toBe(reducedEuros * EUR)
   })
 
-  it('computes the contribution sociale of a large profit like the law', () => {
-    const profit = 40_000_000 * EUR
-    const turnover = 900_000_000 * EUR
-    const c = computeCorporateTax(input({ accountingResultCents: profit, turnoverCents: turnover }))
-    const law = applicable(socialContribution({ asOf: CLOSING, corporateTaxCents: c.corporateTaxCents, turnoverCents: turnover, length: { months: 12 }, capitalFullyPaidUp: true, heldByNaturalPersons75: true }))
-    expect(c.socialContribution.cents).toBe(law.contributionCents)
+  it('computes the contribution sociale of a large profit', () => {
+    const c = computeCorporateTax(input({ accountingResultCents: 40_000_000 * EUR, turnoverCents: 900_000_000 * EUR }))
     expect(c.socialContribution.cents).toBe(304_821 * EUR)
   })
 })
 
 describe('acomptes (CGI art. 1668; annexe III, art. 359; relevé 2571-SD)', () => {
-  it('rounds the profit brought to twelve months to the euro before the rates, like the law', () => {
+  it('rounds the profit brought to twelve months to the euro before the rates', () => {
     // Nine months, 100 000,37 €: 133 333,826... € a year, taxed on 133 334 €.
-    for (const [profit, duration, length] of [
-      [10_000_037, durationOf('2026-01-01', '2026-09-30'), { months: 9 }],
-      [9_999_950, durationOf('2026-01-01', '2026-07-31'), { months: 7 }],
-      [3_300_000_049, durationOf('2026-01-15', '2026-12-31'), { days: 351 }],
-      [4_250_050, YEAR, { months: 12 }],
+    for (const [profit, duration, reduced, normal] of [
+      [10_000_037, durationOf('2026-01-01', '2026-09-30'), 2_908_400, 3_333_400],
+      [9_999_950, durationOf('2026-01-01', '2026-07-31'), 3_860_700, 4_285_700],
+      [3_300_000_049, durationOf('2026-01-15', '2026-12-31'), 857_481_000, 857_906_000],
+      [4_250_050, YEAR, 637_500, 1_062_500],
     ] as const) {
-      for (const reducedRate of [true, false]) {
-        const law = applicable(corporateTaxInstalment({ asOf: '2027-03-15', referenceProfitCents: profit, length, reducedRate }))
-        expect(referenceTax({ profitCents: profit, duration, reducedRate })).toBe(law.referenceTaxCents)
-        expect(quarterOf(law.referenceTaxCents)).toBe(law.instalmentCents)
-      }
+      expect(referenceTax({ profitCents: profit, duration, reducedRate: true }, '2027-03-15')).toBe(reduced)
+      expect(referenceTax({ profitCents: profit, duration, reducedRate: false }, '2027-03-15')).toBe(normal)
     }
+    expect(quarterOf(857_481_000, '2027-03-15')).toBe(214_370_300)
   })
 
   it('fills lines A01, A02 and A04 like the aide au calcul of the 2571-SD, each line rounded to the euro', () => {
-    for (const profit of [14_250_000, 10_000_100, 4_250_300, 2_147_483_648 + 4_250_000, 99_999_900]) {
-      const lines = acompteFormLines({ profitCents: profit, duration: YEAR, reducedRate: true })
-      const form = isInstalment2571({ millesime: 2026, normalRateProfitCents: lines.normalBaseCents, reducedRateProfitCents: lines.reducedBaseCents })
-      if (!form.available) throw new Error('form 2571 of 2026 not held')
-      expect(lines.a01Cents).toBe(form.lineA01 * EUR)
-      expect(lines.a02Cents).toBe(form.lineA02 * EUR)
-      expect(lines.a04Cents).toBe(form.lineA04 * EUR)
-    }
     // 42 500 € at 3,75 % = 1 593,75 €, typed 1 594 €; 57 501 € at 6,25 % = 3 593,81 €, typed 3 594 €.
-    expect(acompteFormLines({ profitCents: 100_001 * EUR, duration: YEAR, reducedRate: true })).toMatchObject({ a01Cents: 3_594 * EUR, a02Cents: 1_594 * EUR, a04Cents: 5_188 * EUR })
+    expect(acompteFormLines({ profitCents: 100_001 * EUR, duration: YEAR, reducedRate: true }, '2027-03-15')).toMatchObject({ a01Cents: 3_594 * EUR, a02Cents: 1_594 * EUR, a04Cents: 5_188 * EUR })
+    // 21 517 336 €: 21 474 836 € at 6,25 % = 1 342 177,25 €.
+    expect(acompteFormLines({ profitCents: 2_151_733_648, duration: YEAR, reducedRate: true }, '2027-03-15')).toMatchObject({ a01Cents: 1_342_177 * EUR, a02Cents: 1_594 * EUR, a04Cents: 1_343_771 * EUR })
+    // A later year reads the latest relevé held.
+    expect(acompteFormLines({ profitCents: 100_001 * EUR, duration: YEAR, reducedRate: true }, '2029-03-15').a04Cents).toBe(5_188 * EUR)
   })
 
   it('schedules the amount of the form and the versements of the contribution sociale', () => {
     const dues = [1, 2, 3, 4].map((number) => ({ number, date: `2027-0${number * 3}-15`, legalDate: `2027-0${number * 3}-15`, deadlineId: `is-acompte:2027-12-31:${number}` }))
     const current = { label: 'exercice 2026', profitCents: 40_000_000 * EUR, duration: YEAR, reducedRate: false, filed: true }
-    const schedule = scheduleAcomptes({ dues, current, previous: null, firstOnPrevious: false, socialContributionExempt: false, turnoverTwelveMonthsCents: 300_000_000 * EUR })
+    const schedule = scheduleAcomptes({ dues, asOf: CLOSING, current, previous: null, firstOnPrevious: false, socialContributionExempt: false, turnoverTwelveMonthsCents: 300_000_000 * EUR })
     expect(schedule.items.map((i) => i.amountCents)).toEqual([2_500_000 * EUR, 2_500_000 * EUR, 2_500_000 * EUR, 2_500_000 * EUR])
     // IS 10 000 000 €, less 763 000 €: 9 237 000 € x 3,3 % = 304 821 €; 0,825 % a quarter = 76 205,25 €, typed 76 205 €.
-    const law = applicable(socialContributionInstalments({ asOf: '2027-03-15', previousCorporateTaxCents: 10_000_000 * EUR, allowanceCents: 763_000 * EUR }))
-    expect(schedule.socialContribution).toMatchObject({ baseCents: law.baseCents, annualCents: law.totalCents, instalmentCents: 76_205 * EUR, exempt: false })
+    expect(schedule.socialContribution).toMatchObject({ baseCents: 9_237_000 * EUR, annualCents: 304_821 * EUR, instalmentCents: 76_205 * EUR, exempt: false })
     expect(schedule.lastAcompteFloorPercent).toBe(95)
     expect(schedule.items[3].note).toContain('95 %')
     expect(schedule.items[0].note).not.toContain('95 %')
   })
 
   it('pays no versement of contribution sociale when exempt or at 3 000 € or less', () => {
-    expect(socialContributionAcompte(10_000_000 * EUR, true)).toMatchObject({ exempt: true, instalmentCents: 0 })
+    expect(socialContributionAcompte('2027-03-15', 10_000_000 * EUR, true)).toMatchObject({ exempt: true, instalmentCents: 0 })
     // 763 000 € + 90 909 € of IS: 3,3 % = 2 999,997 €.
-    expect(socialContributionAcompte(853_909 * EUR, false)).toMatchObject({ exempt: true, instalmentCents: 0 })
-    expect(socialContributionAcompte(900_000 * EUR, false)).toMatchObject({ exempt: false, instalmentCents: 1_130 * EUR })
+    expect(socialContributionAcompte('2027-03-15', 853_909 * EUR, false)).toMatchObject({ exempt: true, instalmentCents: 0 })
+    expect(socialContributionAcompte('2027-03-15', 900_000 * EUR, false)).toMatchObject({ exempt: false, instalmentCents: 1_130 * EUR })
+    // The dispense of CGI ann. III art. 366 L (socialContributionAdvancePayment): 90 910 € x 3,3 % = 3 000,03 € is above 3 000 €
+    expect(socialContributionAcompte('2027-03-15', 853_910 * EUR, false)).toMatchObject({ exempt: false })
+    // Above 2^31 cents
+    expect(socialContributionAcompte('2027-03-15', 50_763_000 * EUR, false)).toMatchObject({ exempt: false, baseCents: 50_000_000 * EUR, instalmentCents: 412_500 * EUR })
   })
 
   it('computes the acompte of the contribution sur les revenus locatifs like line B01', () => {
-    for (const rents of [399_900, 400_100, 12_345_678, 5_000_000_000]) {
-      const form = isInstalment2571({ millesime: 2026, rentalIncomeCents: rents })
-      if (!form.available) throw new Error('form 2571 of 2026 not held')
-      expect(rentalContributionAcompte(rents)).toEqual({ grossCents: form.lineB01 * EUR, payableCents: form.rentalContributionPayable * EUR })
+    for (const [rents, gross, payable] of [
+      [399_900, 100, 0],
+      [400_100, 100, 0],
+      [12_345_678, 3_086, 3_086],
+      [5_000_000_000, 1_250_000, 1_250_000],
+    ] as const) {
+      expect(rentalContributionAcompte('2027-12-15', rents)).toEqual({ grossCents: gross * EUR, payableCents: payable * EUR })
     }
-    expect(rentalContributionAcompte(4_000 * EUR).payableCents).toBe(0)
+    expect(rentalContributionAcompte('2027-12-15', 4_000 * EUR).payableCents).toBe(0)
   })
 
-  it('sets the floor of the last acompte of a large company like the law', () => {
-    for (const [turnover, estimated, paid] of [
-      [249_999_999 * EUR, 1_000_000 * EUR, 0],
-      [250_000_000 * EUR, 1_000_000 * EUR, 600_000 * EUR],
-      [1_000_000_000 * EUR, 1_000_000.37 * EUR, 600_000 * EUR],
-      [1_000_000_001 * EUR, 30_000_000 * EUR, 22_500_000 * EUR],
-      [300_000_000 * EUR, 1_000_000 * EUR, 990_000 * EUR],
+  it('sets the floor of the last acompte of a large company', () => {
+    for (const [turnover, estimated, paid, percent, minimum] of [
+      [249_999_999 * EUR, 1_000_000 * EUR, 0, 0, 0],
+      [250_000_000 * EUR, 1_000_000 * EUR, 600_000 * EUR, 95, 350_000 * EUR],
+      [1_000_000_000 * EUR, 100_000_037, 600_000 * EUR, 95, 350_000 * EUR],
+      [1_000_000_001 * EUR, 30_000_000 * EUR, 22_500_000 * EUR, 98, 6_900_000 * EUR],
+      [300_000_000 * EUR, 1_000_000 * EUR, 990_000 * EUR, 95, 0],
     ] as const) {
-      const law = applicable(lastInstalmentMinimum({ asOf: '2026-12-15', turnoverTwelveMonthsCents: turnover, estimatedTaxCents: Math.round(estimated), paidCents: paid }))
-      expect(lastAcompteFloor(turnover, Math.round(estimated), paid)).toEqual({ percent: law.percent, minimumCents: law.minimumCents })
+      expect(lastAcompteFloor('2026-12-15', turnover, estimated, paid)).toEqual({ percent, minimumCents: minimum })
     }
   })
 
   it('exempts the bodies of art. 1668, 1 and lets a company stop once the acomptes reach the IS (4 bis)', () => {
-    const dues = [1, 2, 3, 4].map((number) => ({ number, legalDate: `2026-0${number * 3}-15` }))
+    const dues = [1, 2, 3, 4].map((number) => ({ number, legalDate: `2026-${String(number * 3).padStart(2, '0')}-15` }))
     const base = { dues, previous: { profitCents: 500_000 * EUR, duration: YEAR, reducedRate: false }, beforePrevious: null, previousReturnDue: '2026-05-05' }
     expect(acomptesNotDue(base)).toEqual([])
-    for (const body of [{ nonProfit: true, lastTurnoverCents: 83_999 * EUR }, { nonProfit: true, lastTurnoverCents: 84_000 * EUR }, { article219bis: true }, { nonProfit: true }]) {
-      const law = applicable(instalmentExemption({ asOf: '2026-03-15', ...body }))
-      expect(bodyExemptFromAcomptes(body)).toBe(body.lastTurnoverCents === undefined && body.nonProfit ? false : law.exempt)
-      expect(acomptesNotDue({ ...base, body })).toEqual(bodyExemptFromAcomptes(body) ? [1, 2, 3, 4] : [])
+    for (const [body, exempt] of [
+      [{ nonProfit: true, lastTurnoverCents: 83_999 * EUR }, true],
+      [{ nonProfit: true, lastTurnoverCents: 84_000 * EUR }, false],
+      [{ article219bis: true }, true],
+      // Chiffre d'affaires not known: not exempt.
+      [{ nonProfit: true }, false],
+    ] as const) {
+      expect(bodyExemptFromAcomptes('2026-03-15', body)).toBe(exempt)
+      expect(acomptesNotDue({ ...base, body })).toEqual(exempt ? [1, 2, 3, 4] : [])
     }
-    expect(mayStopAcomptes(100_000 * EUR, 100_000 * EUR)).toBe(applicable(instalmentExemption({ asOf: '2026-09-15', paidCoverTax: true })).exempt)
+    expect(mayStopAcomptes(100_000 * EUR, 100_000 * EUR)).toBe(true)
     expect(mayStopAcomptes(99_999 * EUR, 100_000 * EUR)).toBe(false)
     expect(mayStopAcomptes(0, 0)).toBe(false)
   })
@@ -228,9 +216,7 @@ describe('titres de participation and mécénat (manual lines)', () => {
 
   it('deducts the net gain at 0 % and adds back 12 % of the gross gains (CGI art. 219, I, a quinquies)', () => {
     const r = manualAdjustments([line('participation-gain', 30_000_000), line('participation-loss', 5_000_000)], context)
-    const law = applicable(longTermGainTax({ asOf: CLOSING, kind: 'participation_shares', netGainCents: 25_000_000 * EUR, grossGainsCents: 30_000_000 * EUR }))
-    expect(law).toMatchObject({ rateBp: 0, costShareBp: 1200 })
-    expect(r.participation).toEqual({ grossGainsCents: 30_000_000 * EUR, lossesCents: 5_000_000 * EUR, netCents: 25_000_000 * EUR, costShareCents: law.costShareCents })
+    expect(r.participation).toEqual({ grossGainsCents: 30_000_000 * EUR, lossesCents: 5_000_000 * EUR, netCents: 25_000_000 * EUR, costShareCents: 3_600_000 * EUR })
     expect(r.adjustments.map((a) => [a.id, a.kind, a.amountCents, a.form.normal])).toEqual([
       ['participation-net-gain', 'deduction', 25_000_000 * EUR, 'WH'],
       ['participation-cost-share', 'reintegration', 3_600_000 * EUR, 'WQ'],
@@ -252,9 +238,7 @@ describe('titres de participation and mécénat (manual lines)', () => {
 
   it('adds the gifts back and sets the mécénat reduction off within the IS (CGI art. 238 bis)', () => {
     const r = manualAdjustments([line('patronage', 30_000)], context)
-    const law = applicable(patronageReduction({ asOf: CLOSING, giftsCents: 30_000 * EUR, turnoverCents: 1_000_000 * EUR }))
     // Ceiling 20 000 € (5 per mille of 1 000 000 € is 5 000 €): 60 % of 20 000 €.
-    expect(law.reductionCents).toBe(12_000 * EUR)
     expect(r.patronage).toMatchObject({ giftsCents: 30_000 * EUR, ceilingCents: 20_000 * EUR, reductionCents: 12_000 * EUR, carriedForwardGiftsCents: 10_000 * EUR, declarationRequired: true })
     expect(r.adjustments).toMatchObject([{ id: 'patronage-gifts', kind: 'reintegration', amountCents: 30_000 * EUR }])
     expect(r.credits).toEqual([{ id: 'patronage-reduction', label: 'Réduction d’impôt mécénat (CGI, art. 238 bis)', amountCents: 12_000 * EUR, nonRefundable: true }])
@@ -282,8 +266,6 @@ describe('fonds commercial (CGI art. 39, 1, 2°): the window of the text in forc
     expect(isDeductibleGoodwill('2025-06-30', '2026-01-31')).toBe(true)
     // Before 2022 the article did not hold the rule.
     expect(isDeductibleGoodwill('2021-06-30', '2021-12-31')).toBe(false)
-    // Without a closing day: the window in force.
-    expect(isDeductibleGoodwill('2026-01-10')).toBe(true)
   })
 
   it('adds back the amortisation of a fonds acquired in January 2026 for an exercice closed before 21 February 2026', () => {
@@ -293,9 +275,9 @@ describe('fonds commercial (CGI art. 39, 1, 2°): the window of the text in forc
   })
 })
 
-describe('taxAtRates stays what the law package says for the remuneration simulator', () => {
-  it('matches on a profit above 2^31 cents', () => {
-    const law = applicable(corporateTax({ asOf: CLOSING, taxableProfitCents: 2_147_483_648 + 99, turnoverCents: 0, length: { months: 12 }, capitalFullyPaidUp: true, heldByNaturalPersons75: true }))
-    expect(taxAtRates(law.roundedProfitCents, true, REDUCED_RATE_PROFIT_CEILING_CENTS).taxCents).toBe(law.taxCents)
+describe('taxAtRates for the remuneration simulator', () => {
+  it('taxes a profit above 2^31 cents at the rates of the day', () => {
+    // 21 474 837 €: 42 500 € at 15 % and 21 432 337 € at 25 %.
+    expect(taxAtRates(CLOSING, 2_147_483_700, true, reducedRateCeiling(CLOSING)).taxCents).toBe(536_445_900)
   })
 })

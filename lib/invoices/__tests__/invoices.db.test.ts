@@ -643,7 +643,7 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       )
     })
 
-    it('books the VAT the company owes on a reverse charged purchase: 4452 due, 44566 deducted, nothing waiting (CGI art. 283, 2 and 2 bis; GAPS 45)', async () => {
+    it('books the VAT the company owes on a reverse charged purchase: 44572 due (a supplier not shown in the Union, PCG art. 1214-44), 44566 deducted, nothing waiting (CGI art. 283, 2 and 2 bis; GAPS 45)', async () => {
       const invoice = await invoices.createInvoice(books.companyId, {
         direction: 'PURCHASE',
         tiersId: books.supplierId,
@@ -659,7 +659,8 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       expect(invoice.totalInclTaxCents).toBe(100000)
       const posted = await posting.postInvoice(books.companyId, invoice.id)
       const lines = await entryLines(posted.entryId)
-      expect(lines.filter((l) => l.code.startsWith('4452')).map((l) => l.credit)).toEqual(['200'])
+      expect(lines.filter((l) => l.code.startsWith('4452')).map((l) => l.credit)).toEqual([])
+      expect(lines.filter((l) => l.code.startsWith('44572')).map((l) => l.credit)).toEqual(['200'])
       expect(lines.filter((l) => l.code.startsWith('44566')).map((l) => l.debit)).toEqual(['200'])
       expect(lines.some((l) => l.code === '44588')).toBe(false)
       // The supplier is owed the price without VAT

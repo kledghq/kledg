@@ -19,6 +19,20 @@ import { downloadFile } from '@/components/features/reports/download-file'
 import { responseError } from '@/hooks/use-cursor-list'
 import type { ThirdPartyKind } from '@/lib/reports/third-parties/third-party-balances'
 import type { AuxiliaryBalanceReport } from '@/lib/reports/third-parties/get-third-party-reports.service'
+import { fecFieldSpec, purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
+
+/** Collective customer and supplier accounts of the PCG (art. 1214-40, 1214-41), through @kledg/law. */
+const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
+const SUPPLIER_ACCOUNT = purchaseInvoiceAccounts('goodsOrServices').supplier.number
+
+/** The FEC zone of the auxiliary account number and its rank (LPF art. A47 A-1, VII), from fecFieldSpec today; null when the law holds none. */
+function auxiliaryFecZone(): string | null {
+  const spec = fecFieldSpec({ asOf: lawToday() })
+  if (!spec.applicable) return null
+  const field = spec.fields.find((f) => f.name === 'CompAuxNum')
+  return field ? `${field.name}, zone ${field.rank} du FEC` : null
+}
 
 const KIND_TITLES: Record<ThirdPartyKind, string> = { customers: 'Clients', suppliers: 'Fournisseurs' }
 
@@ -43,6 +57,7 @@ export default function AuxiliaryBalancePage() {
   const [startDate, setStartDate] = React.useState('')
   const [endDate, setEndDate] = React.useState('')
   const [kind, setKind] = React.useState<ThirdPartyKind>('customers')
+  const auxiliaryZone = React.useMemo(() => auxiliaryFecZone(), [])
   const [report, setReport] = React.useState<AuxiliaryBalanceReport | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
@@ -199,8 +214,8 @@ export default function AuxiliaryBalancePage() {
             <CardTitle className="flex items-center gap-1.5">
               {KIND_TITLES[kind]}
               <HelpTip term="Compte auxiliaire">
-                Chaque client ou fournisseur a son compte auxiliaire (le CompAuxNum du FEC), rattaché au compte collectif 411 ou 401. Sans
-                compte auxiliaire, le tiers est le compte lui-même (411DUPONT par exemple).
+                Chaque client ou fournisseur a son compte auxiliaire{auxiliaryZone ? ` (${auxiliaryZone})` : ''}, rattaché au compte collectif {CUSTOMER_ACCOUNT} ou {SUPPLIER_ACCOUNT}. Sans
+                compte auxiliaire, le tiers est le compte lui-même ({CUSTOMER_ACCOUNT}DUPONT par exemple).
               </HelpTip>
             </CardTitle>
             {report ? (
@@ -215,7 +230,7 @@ export default function AuxiliaryBalancePage() {
               <EmptyState
                 icon={Contact}
                 title={kind === 'customers' ? 'Aucun client sur la période' : 'Aucun fournisseur sur la période'}
-                description="Les comptes 411 et 401 apparaissent ici dès qu'ils portent des écritures validées."
+                description={`Les comptes ${CUSTOMER_ACCOUNT} et ${SUPPLIER_ACCOUNT} apparaissent ici dès qu'ils portent des écritures validées.`}
               />
             ) : (
               <>

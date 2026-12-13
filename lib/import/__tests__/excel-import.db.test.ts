@@ -316,14 +316,15 @@ describe.skipIf(!available)('Excel journal import (PostgreSQL)', () => {
       const entries = await entriesWithLines()
       expect(entries.map((e) => [e.description, e.fiscalYearId, e.entryNumber])).toEqual([
         ['Fin 2025', ids.fy2025, '1'],
-        ['Début 2026', fy2026, '1'],
+        // 2025 is open with a validated entry: number 1 of 2026 is kept for its opening entry (A47 A-1, VII 3°)
+        ['Début 2026', fy2026, '2'],
       ])
       const accounts = await prisma.account.findMany({ where: { companyId: ids.company }, orderBy: [{ fiscalYearId: 'asc' }, { code: 'asc' }] })
       expect(accounts.map((a) => `${a.fiscalYearId === ids.fy2025 ? 2025 : 2026}:${a.code}`).sort()).toEqual(['2025:512000', '2025:706000', '2026:512000', '2026:706000'])
     })
   })
 
-  it('returns the PCG art. 511-1 warning for an entry without description', async () => {
+  it('returns the R123-174 warning for an entry without description', async () => {
     const file = await workbook([
       ['2025-06-01', 'OD', 'W1', '512000', 10, null, null, null],
       ['2025-06-01', 'OD', 'W1', '706000', null, 10, null, null],
@@ -337,10 +338,10 @@ describe.skipIf(!available)('Excel journal import (PostgreSQL)', () => {
         entryNumber: 'W1',
         warnings: [
           {
-            code: 'PCG-511-1',
-            message: 'Description vide, considérer ajouter une description significative pour la clarté (PCG Art. 511-1)',
+            code: 'R123-174',
+            message: "Description vide\u00a0: l'écriture indique son contenu, ajoutez un libellé significatif (Code de commerce, art. R123-174)",
             severity: 'info',
-            article: '511-1',
+            article: 'R123-174',
           },
         ],
       },
@@ -421,7 +422,7 @@ describe.skipIf(!available)('Excel journal import (PostgreSQL)', () => {
 
       // Numbers are assigned at validation in the fiscal year sequence (PCG art. 1031-3)
       expect(entry).toMatchObject({ entryNumber: '1', status: 'validated', fiscalYearId: ids.fy2025 })
-      expect(warnings.map((w) => w.code)).toEqual(['PCG-511-1'])
+      expect(warnings.map((w) => w.code)).toEqual(['R123-174'])
 
       const draft = await createAccountingEntryWithWarnings({
         companyId: ids.company,

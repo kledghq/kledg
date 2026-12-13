@@ -426,6 +426,9 @@ model AccountingEntry {
   reversalOf              AccountingEntry?         @relation("EntryReversal", fields: [reversalOfId], references: [id], onDelete: NoAction)
   reversedBy              AccountingEntry?         @relation("EntryReversal")
   invoice                 Invoice?                 @relation("InvoiceEntry")
+  invoiceVatDue           Invoice?                 @relation("InvoiceVatDueEntry")
+  invoiceWriteOff         Invoice?                 @relation("InvoiceWriteOffEntry")
+  simpleModeVatDue        SimpleModeEntry?         @relation("SimpleModeVatDueEntry")
   expenseReport           ExpenseReport?           @relation("ExpenseReportEntry")
   vatTransfers            InvoicePayment[]         @relation("InvoicePaymentVatTransfer")
   simpleModeEntry         SimpleModeEntry?
@@ -1012,6 +1015,11 @@ model FixedAsset {
   vatLiabilityPercent     Int?
   vatTaxationPercent      Int?
   vatAdmissionPercent     Int?
+  /// Day of the last change of use regularised from 2027 (CIBS art. L223-32 to
+  /// L223-34): the next calendar year is the year of taking into account, without
+  /// the 10-point tolerance (art. L223-31), and the reference of the later years
+  /// (art. L223-34). Null when none.
+  vatChangeOfUseDate      DateTime?
   /// How the asset entered the books (PCG art. 213-1 to 213-3): purchase,
   /// production, contribution (in kind), exchange or gift (free acquisition).
   /// Check constraint in migration 20270207090000.
@@ -1093,6 +1101,10 @@ model TaxRegimeHistory {
   isVatExempt     Boolean   @default(false) // Indique si ce régime inclut une exonération de TVA
   vatExemptReason String? // Raison de l'exonération (ex: "organisme de formation")
   establishmentId String? // ID de l'établissement concerné par l'exonération (null = tous les établissements)
+  /// corporateTax: the main activity that sets the turnover ceilings of the regime, "sales_lodging" or "other" (CGI art. 302 septies A bis, III, b; art. 50-0, 1). Null: not answered.
+  mainActivity    String?
+  /// corporateTax, micro: turnover excluding tax by category of CGI art. 50-0, 1 of the two calendar years before the regime starts, as typed when it was chosen (lib/companies/regime-turnover.ts, MicroTurnoverSchema).
+  microTurnover   Json?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -2108,7 +2120,9 @@ model Invoice {
   qontoDraft           Boolean               @default(false)
   issueDate            DateTime
   dueDate              DateTime
-  /// UNTDID 1001 (EN 16931 BT-3): 380 invoice, 381 credit note.
+  /// Day the goods were delivered or the service performed (EN 16931 BT-72; CGI ann. II art. 242 nonies A, I, 10°: on the invoice when it differs from its date). Null: not known, or the invoice date. Decides when the VAT of a reverse charged purchase is due (lib/invoices/reverse-charge.ts).
+  deliveryDate         DateTime?
+  /// UNTDID 1001 (EN 16931 BT-3): 380 invoice, 381 credit note, 386 deposit invoice (facture d'acompte).
   typeCode             String                @default("380")
   currency             String                @default("EUR")
   label                String?
@@ -2132,6 +2146,10 @@ model Invoice {
   totalInclTax         Decimal               @db.Decimal(15, 2)
   /// Draft entry created by posting (null: brouillon). Deleting that draft brings the invoice back to brouillon.
   entryId              String?               @unique
+  /// Entry booking the self-assessed VAT of a reverse charged purchase on the day it was due, when that day is in an earlier month than the invoice (CGI art. 269, 2, b bis and d). Null: the VAT is in the invoice's entry.
+  vatDueEntryId        String?               @unique
+  /// Entry writing off what is left unpaid of a sales invoice (créance irrécouvrable, lib/invoices/write-off-invoice.service.ts). Deleting that draft undoes the write-off.
+  writeOffEntryId      String?               @unique
   source               InvoiceSource         @default(MANUAL)
   /// Provider id (Qonto invoice uuid): a re-import updates the same invoice.
   externalId           String?
@@ -2150,6 +2168,8 @@ model Invoice {
   tiers                 Tiers                 @relation(fields: [tiersId], references: [id], onDelete: Restrict)
   documentFile          ReceiptFile?          @relation(fields: [documentFileId], references: [id], onDelete: NoAction)
   entry                 AccountingEntry?      @relation("InvoiceEntry", fields: [entryId], references: [id], onDelete: SetNull)
+  vatDueEntry           AccountingEntry?      @relation("InvoiceVatDueEntry", fields: [vatDueEntryId], references: [id], onDelete: SetNull)
+  writeOffEntry         AccountingEntry?      @relation("InvoiceWriteOffEntry", fields: [writeOffEntryId], references: [id], onDelete: SetNull)
   creditedInvoice       Invoice?              @relation("CreditedInvoice", fields: [creditedInvoiceId], references: [id], onDelete: SetNull)
   creditNotes           Invoice[]             @relation("CreditedInvoice")
   lines                 InvoiceLine[]
@@ -2666,6 +2686,22 @@ enum ProvisionNature {
   EXCEPTIONAL // Dotations 687, reprises 787
 }
 
+/// What a provision covers for its tax deductibility (CGI art. 39, 1, 5°
+/// and 2; `provisionDeductibility` of @kledg/law).
+enum ProvisionTaxNature {
+  PROBABLE_LOSS_OR_CHARGE // General case: losses or charges nettement précisées made probable by events in progress
+  RETIREMENT // Allowances on the retirement or early retirement of staff or corporate officers: never deductible
+  LOSS_ON_CONTRACT_IN_PROGRESS // Loss on operations in progress: deductible up to the excess of the cost of the work done over its price
+  UNSOLD_STOCK_MARKETING // Costs not yet incurred to sell products in stock: never deductible
+  ARTWORK // Impairment of a work of art: above 7 600 EUR of cost, only when an approved expert finds it
+  LENT_PLEDGED_OR_REPO_SECURITIES // Securities lent, under repurchase agreement or pledged: never deductible
+  REAL_ESTATE_COMPANY_SHARES // Shares of sociétés à prépondérance immobilière: not deductible up to the latent gains of the set
+  ECONOMIC_REDUNDANCY // Redundancy payments for economic reasons: never deductible
+  EXCHANGE_RISK_ON_OPTED_LOANS // Exchange risk on loans under the option of CGI art. 38, 4: never deductible
+  INVESTMENT_PROPERTY_IMPAIRMENT // Impairment of investment property: not deductible up to the latent gains of the set
+  FINES_AND_PENALTIES // Fines and penalties (CGI art. 39, 2): never deductible
+}
+
 /// A provision for risks and charges (PCG art. 322-1 et seq.) or an
 /// impairment of an asset (PCG art. 214-15 et seq.), followed from one
 /// closing to the next (lib/provisions, docs/provisions-et-subventions.md).
@@ -2674,7 +2710,7 @@ enum ProvisionNature {
 /// The balance required at each closing is a ProvisionAssessment; the
 /// movement is proposed as a draft entry the user validates.
 model Provision {
-  id            String            @id @default(cuid())
+  id            String             @id @default(cuid())
   companyId     String
   category      ProvisionCategory
   label         String
@@ -2682,11 +2718,13 @@ model Provision {
   justification String
   /// Allowance account credited by a dotation (15xx, 29xx, 39x, 49x, 59x).
   accountCode   String
-  nature        ProvisionNature   @default(OPERATING)
-  /// Deductible for corporate tax (CGI art. 39, 1-5°); a non-deductible one is added back on the tax return.
-  taxDeductible Boolean           @default(true)
+  nature        ProvisionNature    @default(OPERATING)
+  /// The conditions of CGI art. 39, 1, 5° are met (loss or charge nettement précisée and probable, booked); false adds every dotation back on the tax return.
+  taxDeductible Boolean            @default(true)
+  /// What the provision covers for its deductibility (CGI art. 39, 1, 5° and 2).
+  taxNature     ProvisionTaxNature @default(PROBABLE_LOSS_OR_CHARGE)
   /// False for an impairment of goodwill (fonds commercial), which is never reversed (PCG art. 214-19).
-  reversible    Boolean           @default(true)
+  reversible    Boolean            @default(true)
   fixedAssetId  String?
   /// Auxiliary account number (or account) of the doubtful customer of a receivable impairment.
   tiersCode     String?
@@ -2695,9 +2733,9 @@ model Provision {
   /// Day the risk ended or the asset left the books: no assessment is expected after it.
   closedOn      DateTime?
   /// Balance already booked before Kledg followed it (opening entries of a company migrated to Kledg).
-  carriedAmount Decimal           @default(0) @db.Decimal(15, 2)
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
+  carriedAmount Decimal            @default(0) @db.Decimal(15, 2)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
 
   company     Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
   fixedAsset  FixedAsset?           @relation(fields: [fixedAssetId], references: [id], onDelete: SetNull)
@@ -2870,9 +2908,9 @@ model AccountsApproval {
 /// counterparty feeds the next suggestions. Deleted with its entry (a draft
 /// removed by undoing the reconciliation).
 model SimpleModeEntry {
-  id                String   @id @default(cuid())
+  id                String    @id @default(cuid())
   companyId         String
-  entryId           String   @unique
+  entryId           String    @unique
   bankTransactionId String?
   /// Category of the catalogue (lib/simple/categories.ts); null when a transaction rule chose the lines.
   categoryId        String?
@@ -2884,21 +2922,26 @@ model SimpleModeEntry {
   /// Normalized counterparty (lib/subscriptions/detect.ts counterpartyKey): the history key.
   counterpartyKey   String
   /// The entry was left a draft for the accountant (company setting at confirmation).
-  needsReview       Boolean  @default(false)
+  needsReview       Boolean   @default(false)
   /// Transaction rule created or updated from this choice after repeated identical choices.
   learnedRuleId     String?
   /// web or mcp.
-  source            String   @default("web")
+  source            String    @default("web")
   /// Fixed asset created with the entry (durable equipment); null once the asset is deleted.
-  fixedAssetId      String?  @unique
+  fixedAssetId      String?   @unique
   /// Sales invoice a customer payment confirmed in simple mode pays; recorded on it (invoice_payments) once the entry is validated. The invoice cannot be deleted while it is named here.
   invoiceId         String?
+  /// Day the service of a supplier established outside France was performed, when the user gave it: its self-assessed VAT was due that day (CGI art. 269, 2, b bis).
+  serviceDate       DateTime?
+  /// Entry booking that VAT on the day it was due, when it is in an earlier month than the payment. Null: the VAT is in the entry of the payment.
+  vatDueEntryId     String?   @unique
   createdById       String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   company         Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
   entry           AccountingEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  vatDueEntry     AccountingEntry? @relation("SimpleModeVatDueEntry", fields: [vatDueEntryId], references: [id], onDelete: SetNull)
   bankTransaction BankTransaction? @relation(fields: [bankTransactionId], references: [id], onDelete: SetNull)
   fixedAsset      FixedAsset?      @relation(fields: [fixedAssetId], references: [id], onDelete: SetNull)
   invoice         Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: NoAction)
@@ -3277,13 +3320,15 @@ model AccountingChange {
 /// validated by AnnexeDetailsSchema (lib/annexe/schemas.ts) on every write.
 /// The figures come from the books; nothing here is a figure Kledg can read.
 model AnnexeNote {
-  id           String   @id @default(cuid())
-  companyId    String
-  fiscalYearId String
-  details      Json
-  updatedById  String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String   @id @default(cuid())
+  companyId     String
+  fiscalYearId  String
+  details       Json
+  /// What only the user knows for the liasse fiscale of the year (revaluation, derogatory depreciation by line, deferred gains, special reserve...), validated by LiasseAnswersSchema (lib/liasse/answers.ts) on every write. Null: nothing typed.
+  liasseAnswers Json?
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
   fiscalYear FiscalYear @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: Cascade)

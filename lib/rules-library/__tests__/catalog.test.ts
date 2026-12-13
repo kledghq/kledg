@@ -173,6 +173,8 @@ describe('rules library catalog', () => {
 
   it('self-assesses 20 % on a service of a supplier established outside France (CGI art. 283, 2)', async () => {
     const template = ruleTemplateById('github')!
+    // The BOFiP source names the text in force on each side of 2027 (GAPS 38)
+    expect(template.sources.map((s) => s.label)).toContain('BOI-TVA-DECLA-10-10-20 (autoliquidation, CGI art. 283, 2 jusqu’au 31 décembre 2026, CIBS art. L215-5 ensuite)')
     const result = await simulateRuleFromData({ entryLines: template.lines.map((line, order) => ({ ...line, order })) }, { amount: 120, side: 'debit' })
     const rows = result.entryLines.map((l) => [l.account.code, Math.round(l.debit * 100), Math.round(l.credit * 100)])
     expect(rows).toEqual([
@@ -183,15 +185,10 @@ describe('rules library catalog', () => {
   })
 
   it('books press at 2,1 %, and at 1,05 % for a company of Guadeloupe, Martinique or La Réunion, as the law (CGI art. 298 septies; CIBS art. L213-212 from 2027; GAPS 54)', async () => {
-    const { pressVatRate } = await import('@kledg/law')
-    const { PRESS_RATE_BP } = await import('../catalog/services')
-    const { vatRateOfLine } = await import('../template')
-    for (const asOf of ['2022-01-01', '2026-12-31', '2027-01-01']) {
-      for (const medium of ['printed', 'digitised', 'online_service'] as const) {
-        expect(pressVatRate({ asOf, medium, territory: 'mainland', conditionsMet: true })).toMatchObject({ applicable: true, eligible: true, rateBasisPoints: PRESS_RATE_BP.mainland })
-        expect(pressVatRate({ asOf, medium, territory: 'overseas', conditionsMet: true })).toMatchObject({ applicable: true, eligible: true, rateBasisPoints: PRESS_RATE_BP.overseas })
-      }
-    }
+    const { pressRates } = await import('../catalog/services')
+    const { vatRateOfLine, templateVatRates } = await import('../template')
+    for (const asOf of ['2022-01-01', '2026-12-31', '2027-01-01']) expect(pressRates(asOf)).toEqual({ mainland: 2.1, overseas: 1.05 })
+    expect(templateVatRates('2026-06-30')).toEqual({ normal: 20, intermediate: 10 })
     const template = ruleTemplateById('presse')!
     const line = template.lines[0]
     expect(vatRateOfLine(line, 'mainland')).toBe(2.1)

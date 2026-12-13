@@ -66,8 +66,8 @@
  * art. L. 421-135 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053545036.
  */
 
-import { vehicleCo2TariffNedc, vehicleCo2TariffPower, vehicleCo2TariffWltp, vehicleE85Allowance, vehiclePollutantTariff, vehicleTaxAmount, type PollutantCategory } from '@kledg/law'
-import { mulDivRound } from './rules'
+import { vehicleCo2TariffNedc, vehicleCo2TariffPower, vehicleCo2TariffWltp, vehicleE85Allowance, vehiclePollutantTariff, vehicleTaxAmount, touristVehicleTaxLine, type PollutantCategory } from '@kledg/law'
+import { LawNotHeldError, mulDivRound } from './rules'
 
 /** Scale of the CO2 tax (CIBS art. L. 421-119-1). */
 export type Co2Scale = 'wltp' | 'nedc' | 'power'
@@ -219,16 +219,31 @@ export type VehicleTaxVatRegime = 'normal' | 'simplified' | 'none'
  * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049803714;
  * forms 3310-A-SD and 3517-S-SD 2026.
  */
+/** Latest millésime of the 3310-A and 3517-S whose vehicle tax lines @kledg/law holds. */
+const LATEST_VEHICLE_TAX_FORM_MILLESIME = 2026
+
+/** Lines 117 and 118 (3310-A) or 70B and 70C (3517-S) of the form filed in `millesime` (the latest held for a later one), from @kledg/law touristVehicleTaxLine. */
+function vehicleTaxLines(form: '3310-A' | '3517-S', millesime: number): string {
+  const lines = (['co2', 'pollutants'] as const).map((tax) => {
+    let law = touristVehicleTaxLine({ form, millesime, tax })
+    if (!law.available && millesime > LATEST_VEHICLE_TAX_FORM_MILLESIME) law = touristVehicleTaxLine({ form, millesime: LATEST_VEHICLE_TAX_FORM_MILLESIME, tax })
+    if (!law.available) throw new LawNotHeldError(`les lignes de l’annexe ${form}`, `${millesime}-01-01`)
+    return law.line
+  })
+  return `lignes ${lines[0]} et ${lines[1]}`
+}
+
 export function vehicleTaxDeclaration(year: number, regime: VehicleTaxVatRegime): { month: string | null; label: string } {
-  if (regime === 'simplified') {
-    return { month: null, label: `Avec la déclaration annuelle de TVA 3517-S (CA12), lignes 70B et 70C, de l’exercice au cours duquel l’année ${year} s’achève.` }
-  }
   const next = year + 1
+  if (regime === 'simplified') {
+    return { month: null, label: `Avec la déclaration annuelle de TVA 3517-S (CA12), ${vehicleTaxLines('3517-S', next)}, de l’exercice au cours duquel l’année ${year} s’achève.` }
+  }
+  const lines = vehicleTaxLines('3310-A', next)
   return {
     month: `${next}-01`,
     label:
       regime === 'normal'
-        ? `En janvier ${next}, sur l’annexe 3310-A (lignes 117 et 118) de la déclaration de TVA de décembre ou du quatrième trimestre ${year}.`
-        : `En janvier ${next}, sur l’annexe 3310-A (lignes 117 et 118), déposée seule par une entreprise qui ne déclare pas de TVA.`,
+        ? `En janvier ${next}, sur l’annexe 3310-A (${lines}) de la déclaration de TVA de décembre ou du quatrième trimestre ${year}.`
+        : `En janvier ${next}, sur l’annexe 3310-A (${lines}), déposée seule par une entreprise qui ne déclare pas de TVA.`,
   }
 }

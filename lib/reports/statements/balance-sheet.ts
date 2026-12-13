@@ -51,7 +51,14 @@ export interface BuildBalanceSheetInput {
   rules: BalanceSheetRule[]
   /** Balances of every account of the year, closing entries excluded. */
   accounts: AccountTotals[]
+  /** First day of the fiscal year (YYYY-MM-DD): the date the law places the balances at. */
+  fiscalYearStart: string
 }
+
+/** Notice of a balance sheet the IR4 tables of @kledg/law do not cover. */
+export const SIGN_RULE_NOTICE =
+  "Les tableaux de passage du PCG (commentaires IR4 de l'ANC) lus par Kledg s'appliquent aux exercices ouverts à compter du 1er janvier 2025 : pour cet exercice, un solde débiteur est classé à l'actif et un solde créditeur au passif dès qu'une ligne de ce côté reprend le compte (règle de Kledg)."
+
 
 /** Flattens a configuration tree (children arrays) into a list with parentId set. */
 export function flattenRules<T extends { id: string; parentId?: string | null; children?: T[] }>(
@@ -109,6 +116,7 @@ interface LineCents {
 export function buildBalanceSheet(input: BuildBalanceSheetInput): BalanceSheetData & {
   netResult: number
   warnings: string[]
+  notices: string[]
 } {
   const rules = flattenRules(input.rules)
   const byId = new Map<string, BalanceSheetRule>(rules.map((r) => [r.id, r]))
@@ -120,7 +128,10 @@ export function buildBalanceSheet(input: BuildBalanceSheetInput): BalanceSheetDa
   )
   const yearResult = resultCents(input.accounts)
 
-  const allocation = allocateAccounts(rules, bsAccounts, 'balance-sheet')
+  const allocation = allocateAccounts(rules, bsAccounts, 'balance-sheet', {
+    variant: input.reportVariant,
+    asOf: input.fiscalYearStart,
+  })
   const cents = new Map<string, LineCents>()
   for (const leaf of leaves) cents.set(leaf.id, { main: 0, amort: 0, accounts: [] })
   for (const a of allocation.allocations) {
@@ -249,6 +260,7 @@ export function buildBalanceSheet(input: BuildBalanceSheetInput): BalanceSheetDa
 
   const imbalanceCents = actifCents - passifCents
   const warnings: string[] = []
+  const notices = allocation.signRuleNotApplicable ? [SIGN_RULE_NOTICE] : []
   const configurationIssues: ImbalanceDiagnostic['causes']['configurationIssues'] = []
   if (!resultRule) {
     configurationIssues.push({
@@ -311,6 +323,7 @@ export function buildBalanceSheet(input: BuildBalanceSheetInput): BalanceSheetDa
     diagnostic,
     netResult: fromCents(yearResult),
     warnings,
+    notices,
     generatedAt: new Date(),
   }
 }

@@ -19,17 +19,19 @@ import { fromCents } from '@/lib/utils/money'
 import { kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { companyGuard } from '@/lib/mcp/company-access'
 import { mcpGroupAccess } from '@/lib/mcp/corporate-tax-tools'
-import { prepareCorporateTaxEntry } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
+import { IS_ACCOUNTS, prepareCorporateTaxEntry } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import { CORPORATE_TAX_WRITE } from '@/lib/corporate-tax/permissions'
 import { createVehicle, deleteVehicle, updateVehicle, VehicleBodySchema } from '@/lib/corporate-tax/vehicle-register.service'
 import { assistantInput, forAssistant, routeBody } from '@/lib/mcp/euros'
 import { draftTool, type RegisterDraftTool } from './define'
 
+const { charge: IS_CHARGE, state: IS_STATE, bank: IS_BANK } = IS_ACCOUNTS
+
 const prepareCorporateTaxEntryTool = draftTool({
   name: 'prepare_corporate_tax_entry',
   title: 'Préparer une écriture d’impôt sur les sociétés',
   summary:
-    'Prepares as a DRAFT entry, from the worksheet of get_corporate_tax: kind charge, the IS and contribution sociale of the fiscal year (debit 695, credit 444, journal OD, last day of the year, reference IS-<year>); kind acompte with its number, the payment of that acompte of the next fiscal year (debit 444, credit 512, journal BQ, on its due date, reference IS-AC-<year>-<n>, in the next fiscal year, which must exist). Idempotent: status unchanged when the draft already matches, replaced when a stale draft was deleted and prepared again, validated when the entry is already validated (nothing changed), nothing when the amount is zero.',
+    `Prepares as a DRAFT entry, from the worksheet of get_corporate_tax: kind charge, the IS and contribution sociale of the fiscal year (debit ${IS_CHARGE.code}, credit ${IS_STATE.code}, journal OD, last day of the year, reference IS-<year>); kind acompte with its number, the payment of that acompte of the next fiscal year (debit ${IS_STATE.code}, credit ${IS_BANK.code}, journal BQ, on its due date, reference IS-AC-<year>-<n>, in the next fiscal year, which must exist). Idempotent: status unchanged when the draft already matches, replaced when a stale draft was deleted and prepared again, validated when the entry is already validated (nothing changed), nothing when the amount is zero.`,
   never: 'validates or posts an entry, files or submits a return, pays a tax, or changes a validated entry.',
   amounts: 'euros',
   input: {

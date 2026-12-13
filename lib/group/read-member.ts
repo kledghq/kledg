@@ -11,6 +11,7 @@
 
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { currentAccountAccounts } from '@kledg/law'
 import { isCashAccount } from '@/lib/dashboard/cash-accounts'
 import { ledgerCashByMonth, type CashPoint } from '@/lib/dashboard/ledger-cash'
 import { IS_CLOSING } from '@/lib/reports/ledger/aggregate'
@@ -24,6 +25,7 @@ import { parseCents, toCents } from '@/lib/utils/money'
 import type { FlowCategory, IntragroupObservation, KeyFigures } from './combine'
 import { companyBySiren, companyNamedIn, type GroupCompanyRef } from './match'
 import { percentToBp, pickFiscalYear, type YearSpan } from './periods'
+import { toIsoDateUtc } from '@/lib/utils/date'
 
 export interface MemberFiscalYear extends YearSpan {
   year: number
@@ -46,10 +48,11 @@ export async function matchFiscalYear(companyId: string, start: Date, end: Date)
  * rules as the financial indicators (SIG, balance sheet lines) and the
  * default PCG balance sheet layout for the total.
  */
-export function figuresOf(companyId: string, fiscalYearId: string, accounts: AccountTotals[]): KeyFigures {
+export function figuresOf(companyId: string, fiscalYear: { id: string; startDate: Date }, accounts: AccountTotals[]): KeyFigures {
   const sig = computeSig(accounts)
-  const bilan = computeBalanceIndicators(accounts)
-  const sheet = buildBalanceSheet({ companyId, fiscalYearId, reportVariant: 'complete', rules: defaultBalanceSheetRules('complete'), accounts })
+  const fiscalYearStart = toIsoDateUtc(fiscalYear.startDate)
+  const bilan = computeBalanceIndicators(accounts, fiscalYearStart)
+  const sheet = buildBalanceSheet({ companyId, fiscalYearId: fiscalYear.id, reportVariant: 'complete', rules: defaultBalanceSheetRules('complete'), accounts, fiscalYearStart })
   return {
     chiffreAffairesCents: sig.chiffreAffairesCents,
     ebeCents: sig.ebeCents,
@@ -74,10 +77,11 @@ export async function readMemberBooks(companyId: string, fiscalYear: MemberFisca
     loadStatementAccounts(companyId, fiscalYear),
     ledgerCashByMonth({ companyId, fiscalYearId: fiscalYear.id, months }),
   ])
-  return { fiscalYear, accounts, figures: figuresOf(companyId, fiscalYear.id, accounts), treasury: cash.points }
+  return { fiscalYear, accounts, figures: figuresOf(companyId, fiscalYear, accounts), treasury: cash.points }
 }
 
 /** Accounts read for intragroup balances, and their category. */
+const CURRENT_ACCOUNTS = currentAccountAccounts()
 const BALANCE_CATEGORIES: Array<[string, FlowCategory]> = [
   ['401', 'trade'],
   ['403', 'trade'],
@@ -88,8 +92,9 @@ const BALANCE_CATEGORIES: Array<[string, FlowCategory]> = [
   ['413', 'trade'],
   ['418', 'trade'],
   ['419', 'trade'],
-  ['451', 'current_account'],
-  ['455', 'current_account'],
+  // Current accounts of the group (451) and of the partners (455), PCG art. 1214-45
+  [CURRENT_ACCOUNTS.group.number, 'current_account'],
+  [CURRENT_ACCOUNTS.partners.number, 'current_account'],
   ['267', 'loan'],
   ['168', 'loan'],
 ]

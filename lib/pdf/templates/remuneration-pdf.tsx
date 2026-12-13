@@ -8,7 +8,9 @@
 import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
 import type { RemunerationView } from '@/lib/remuneration/load-remuneration.service'
-import { breakdownRows, DISCLAIMER, SCENARIO_ORDER, STATUS_LABELS, TAXATION_LABELS } from '@/lib/remuneration/breakdown'
+import { corporateTaxRates } from '@/lib/corporate-tax/rules'
+import { breakdownRows, DISCLAIMER, householdText, SCENARIO_ORDER, STATUS_LABELS, taxationLabels } from '@/lib/remuneration/breakdown'
+import { RULES_YEAR } from '@/lib/remuneration/rules'
 import { formatAmount } from '../utils'
 
 const styles = StyleSheet.create({
@@ -37,6 +39,10 @@ export function RemunerationPDF({ view, companyName, generatedOn }: { view: Remu
   const fy = view.fiscalYear
   if (!sim || !inputs) return null
   const rows = breakdownRows(sim)
+  // The year of the rules the simulation applied: the IS of its last day (CGI art. 219, I), the dividends received that year.
+  const year = inputs.ceilingYear ?? RULES_YEAR
+  const reducedBp = corporateTaxRates(`${year}-12-31`).reducedBp
+  const taxation = taxationLabels(year)
   return (
     <Document title={`Rémunération et dividendes ${fy?.year ?? ''} ${companyName}`}>
       <Page size="A4" style={styles.page} wrap>
@@ -52,10 +58,10 @@ export function RemunerationPDF({ view, companyName, generatedOn }: { view: Remu
         {[
           ['Résultat avant rémunération et impôt', money(inputs.resultBeforePayCents)],
           ['Statut du dirigeant', STATUS_LABELS[inputs.status]],
-          ['Taux réduit de 15 % de l’impôt sur les sociétés', inputs.reducedRate ? `Oui, jusqu’à ${money(inputs.reducedRateCeilingCents)}` : 'Non'],
+          [`Taux réduit de ${percent(reducedBp)} de l’impôt sur les sociétés`, inputs.reducedRate ? `Oui, jusqu’à ${money(inputs.reducedRateCeilingCents)}` : 'Non'],
           ['Part du capital détenue', percent(inputs.shareBp)],
           ['Part du bénéfice distribuable versée', percent(inputs.distributionBp)],
-          ['Parts du foyer fiscal', inputs.householdParts.toLocaleString('fr-FR')],
+          ['Foyer fiscal', householdText(inputs)],
           ['Autres revenus imposables du foyer', money(inputs.otherIncomeCents)],
           ['Capital social, réserve légale, pertes antérieures', `${money(inputs.capitalCents)} ; ${money(inputs.legalReserveCents)} ; ${money(inputs.priorLossesCents)}`],
         ].map(([label, value]) => (
@@ -100,7 +106,7 @@ export function RemunerationPDF({ view, companyName, generatedOn }: { view: Remu
             </Text>
           ))}
         </View>
-        <Text style={styles.item}>PFU&nbsp;: {TAXATION_LABELS.pfu}. Barème&nbsp;: {TAXATION_LABELS.bareme}.</Text>
+        <Text style={styles.item}>PFU&nbsp;: {taxation.pfu}. Barème&nbsp;: {taxation.bareme}.</Text>
 
         {[...view.checks, ...sim.notes].length > 0 ? <Text style={styles.section}>À savoir</Text> : null}
         {[...view.checks, ...sim.notes].map((text) => (

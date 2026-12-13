@@ -3,7 +3,8 @@
  * company's turnover against them. Pure (plain values, cents, calendar
  * days): the loader (franchise-check.service.ts) feeds it from the books.
  *
- * Dated parameters, verified on 2026-12-10 in the LEGI database:
+ * The ceilings and the prorata are the Catala rules of @kledg/law
+ * (`franchiseEligibility`, `proratedFranchiseCeiling`); the texts:
  * - until 2026-12-31, CGI art. 293 B, I and I bis (LEGIARTI000052488142,
  *   version in force from 2025-03-01): 85 000 € (previous calendar year) and
  *   93 500 € (current year) for all operations, 37 500 € and 41 250 € for
@@ -51,6 +52,7 @@
 
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr } from '@/lib/utils/date'
+import { franchiseEligibility, proratedFranchiseCeiling } from '@kledg/law'
 
 export type FranchiseActivity = 'general' | 'lawyer_author_performer'
 
@@ -62,70 +64,39 @@ export interface CeilingPair {
 }
 
 export interface FranchiseCeilings {
-  /** First day the values apply (yyyy-mm-dd). */
-  from: string
   /** All operations (general activity) or professional operations (avocats, auteurs, artistes-interprètes). */
   total: CeilingPair
   /** Services (general activity) or other operations (avocats, auteurs, artistes-interprètes). */
   services: CeilingPair
-  source: { label: string; url: string }
+  sources: Array<{ label: string; url: string }>
 }
 
-const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
-
-/** The ceilings by activity, most recent first. */
-export const FRANCHISE_CEILINGS: Record<FranchiseActivity, FranchiseCeilings[]> = {
-  general: [
-    {
-      from: '2027-01-01',
-      total: { previousCents: 8_500_000, currentCents: 9_350_000 },
-      services: { previousCents: 3_750_000, currentCents: 4_125_000 },
-      source: { label: 'CIBS, art. L233-9', url: `${LEGIFRANCE}LEGIARTI000054524566` },
-    },
-    {
-      from: '2025-03-01',
-      total: { previousCents: 8_500_000, currentCents: 9_350_000 },
-      services: { previousCents: 3_750_000, currentCents: 4_125_000 },
-      source: { label: 'CGI, art. 293 B, I', url: `${LEGIFRANCE}LEGIARTI000052488142` },
-    },
-  ],
-  lawyer_author_performer: [
-    {
-      from: '2027-01-01',
-      total: { previousCents: 5_000_000, currentCents: 5_500_000 },
-      services: { previousCents: 3_500_000, currentCents: 3_850_000 },
-      source: { label: 'CIBS, art. L233-10 et L233-11', url: `${LEGIFRANCE}LEGIARTI000054524564` },
-    },
-    {
-      from: '2025-03-01',
-      total: { previousCents: 5_000_000, currentCents: 5_500_000 },
-      services: { previousCents: 3_500_000, currentCents: 3_850_000 },
-      source: { label: 'CGI, art. 293 B, I bis', url: `${LEGIFRANCE}LEGIARTI000052488142` },
-    },
-  ],
-}
-
-/** The ceilings in force on `day`; null before the first dated value Kledg holds. */
+/**
+ * The ceilings in force on `day`, read from @kledg/law
+ * (`franchiseEligibility`: CGI art. 293 B until 2026, CIBS art. L233-9 and
+ * L233-10 from 2027); null before the first version it holds (1 March 2025).
+ */
 export function franchiseCeilingsOn(activity: FranchiseActivity, day: string): FranchiseCeilings | null {
-  return FRANCHISE_CEILINGS[activity].find((c) => c.from <= day) ?? null
-}
-
-const daysInYear = (year: number) => (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 366 : 365)
-
-function dayIndex(day: string): number {
-  const [y, m, d] = day.split('-').map(Number)
-  return Date.UTC(y, m - 1, d) / 86_400_000
+  const zero = activity === 'general' ? { allCents: 0, servicesCents: 0 } : { professionalCents: 0, otherCents: 0 }
+  const law = franchiseEligibility({ asOf: day, activity, previousYear: zero, currentYear: zero })
+  if (!law.applicable) return null
+  return {
+    total: { previousCents: law.mainCeiling.previousYearCents, currentCents: law.mainCeiling.currentYearCents },
+    services: { previousCents: law.secondaryCeiling.previousYearCents, currentCents: law.secondaryCeiling.currentYearCents },
+    sources: law.sources,
+  }
 }
 
 /**
  * A ceiling of the year the activity started, in proportion of the part of
  * the year left from the start (CGI art. 293 D, III; CIBS art. L233-13),
- * rounded down to the cent.
+ * from @kledg/law (`proratedFranchiseCeiling`, rounded to the nearest cent).
  */
 export function proratedCeiling(ceilingCents: number, year: number, activityStart: string | null): number {
   if (!activityStart || Number(activityStart.slice(0, 4)) !== year) return ceilingCents
-  const remaining = dayIndex(`${year}-12-31`) - dayIndex(activityStart) + 1
-  return Math.floor((ceilingCents * remaining) / daysInYear(year))
+  const law = proratedFranchiseCeiling({ asOf: `${year}-12-31`, year, activityStart, ceilingCents })
+  if (!law.applicable) throw new Error(`No prorata of the franchise ceilings held for ${year}`)
+  return law.ceilingCents
 }
 
 export interface TurnoverDay {
@@ -265,7 +236,7 @@ export function checkFranchiseCeilings(input: FranchiseCheckInput): FranchiseChe
 
   const lawyer = input.activity === 'lawyer_author_performer'
   const label = (kind: 'total' | 'services') => (kind === 'total' ? (lawyer ? 'opérations de la profession' : 'chiffre d’affaires total') : lawyer ? 'autres opérations' : 'prestations de services')
-  const sources = [...new Set([ceilingsPrevious.source, ceilingsNow.source])]
+  const sources = [...new Map([...ceilingsPrevious.sources, ...ceilingsNow.sources].map((source) => [source.url + source.label, source])).values()]
   const legalEnd = year >= 2027 ? 'CIBS, art. L233-3' : 'CGI, art. 293 B'
 
   if (previous.some((c) => c.exceeded)) {

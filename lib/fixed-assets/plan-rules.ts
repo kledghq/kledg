@@ -59,7 +59,7 @@ export function decliningRefusal(input: { asOf: string; durationYears: number | 
   if (excludedAsUsed) {
     return "L'amortissement dégressif est exclu pour un bien déjà usagé au moment de son acquisition (CGI, annexe II, art. 22) : choisissez l'amortissement linéaire."
   }
-  const byDuration = decliningDurationRefusal(input.durationYears)
+  const byDuration = decliningDurationRefusal(input.durationYears, input.asOf)
   if (byDuration) return byDuration
   if (input.assetAccountCode && neverDecliningAccount(input.assetAccountCode)) {
     return `L'amortissement dégressif est réservé aux biens d'équipement énumérés par l'article 22 de l'annexe II au CGI (matériels et outillages, matériels de manutention, machines de bureau, installations...) : une immobilisation du compte ${input.assetAccountCode} n'en fait pas partie, choisissez l'amortissement linéaire.`

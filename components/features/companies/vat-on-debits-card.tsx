@@ -11,6 +11,25 @@ import { Button } from '@/components/ui/button'
 import { Field } from '@/components/shared'
 import { AccessNotice, useCompanyAccess } from '@/components/features/companies/company-access'
 import { responseError } from '@/hooks/use-cursor-list'
+import { vatAccountsFor, vatDueRule } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
+
+/** Collected VAT (PCG art. 1214-44, 44571 of the list) and the sub-account of 4457 Kledg opens for the VAT of services waiting for the payment (art. 1131-1). */
+const COLLECTED = vatAccountsFor('collected')
+const COLLECTED_VAT = COLLECTED.subdivision?.number ?? COLLECTED.account.number
+const PENDING_VAT = `${COLLECTED.account.number}4`
+
+const DUE_MOMENTS = { payment: 'à l’encaissement', invoice: 'à la facturation', supply: 'à l’exécution de la prestation', invoice_or_15th_of_next_month: 'à la facture ou au 15 du mois suivant' } as const
+
+/** When the VAT of a service is due, without and with the option for debits (CGI art. 269, 2, c; CIBS L214-6 from 2027), through @kledg/law. */
+function servicesVatRule(): string {
+  const asOf = lawToday()
+  const without = vatDueRule({ asOf, operation: 'services' })
+  const withOption = vatDueRule({ asOf, operation: 'services', debitsOption: true })
+  if (!without.applicable || !withOption.applicable) return 'Kledg ne connaît pas la règle d’exigibilité de la TVA des prestations à cette date.'
+  const option = withOption.dueOn !== without.dueOn ? ', sauf option pour les débits' : ''
+  return `La TVA d’une prestation est exigible ${DUE_MOMENTS[without.dueOn]}${option} (${without.sources[0].label}).`
+}
 
 interface VatSettings {
   servicesVatOnDebits: boolean
@@ -70,8 +89,8 @@ export function VatOnDebitsCard({ companyId }: { companyId: string }) {
           {settings.franchise
             ? 'La société relève aujourd’hui de la franchise en base de TVA (CGI art. 293 B)\u00a0: ses factures de vente sont sans TVA et la TVA de ses achats n’est pas déductible. Le régime en vigueur à la date de chaque opération fait foi (historique des régimes).'
             : settings.isVatExempt
-              ? 'La société est exonérée de TVA\u00a0: ses opérations exonérées sont facturées sans TVA, ses opérations taxables portent la TVA. La TVA d’une prestation taxable est exigible à l’encaissement, sauf option pour les débits (CGI art. 269, 2, c).'
-              : 'La TVA d’une prestation est exigible à l’encaissement, sauf option pour les débits (CGI art. 269, 2, c). Sans option, la TVA d’une facture de prestations attend au compte 44574 et passe au 44571 quand son règlement est enregistré. Les livraisons de biens restent taxées à la livraison.'}
+              ? `La société est exonérée de TVA\u00a0: ses opérations exonérées sont facturées sans TVA, ses opérations taxables portent la TVA. ${servicesVatRule()}`
+              : `${servicesVatRule()} Sans option, la TVA d’une facture de prestations attend au compte ${PENDING_VAT} et passe au ${COLLECTED_VAT} quand son règlement est enregistré. Les livraisons de biens restent taxées à la livraison.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

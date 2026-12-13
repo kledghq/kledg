@@ -19,6 +19,7 @@ import { collectGroupHolders } from './get-group-persons.service'
 import { perimeterWarnings } from './members'
 import { companyKey } from './ownership'
 import { readIfAllowed, type UnreachableSubsidiary } from './perimeter'
+import { lawToday } from '@/lib/utils/law-format'
 import { buildGroupStructure, type GroupStructure, type StructureHiddenInput, type StructureHolderInput, type StructureHoldingInput } from './structure'
 
 export interface GroupStructureReport extends GroupStructure {
@@ -67,6 +68,7 @@ export async function getGroupStructure(holdingId: string, access: GroupAccess):
 
   const structure = buildGroupStructure({
     holdingId,
+    asOf: lawToday(),
     companies: read.members.map((m) => ({
       id: m.ref.id,
       name: m.ref.name,

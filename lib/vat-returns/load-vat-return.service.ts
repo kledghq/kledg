@@ -35,6 +35,7 @@ import { vatTerritoryOf } from '@/lib/invoices/vat-rates'
 import { parseBaseLines, toComputeAdjustments, type StoredVatAdjustments } from './adjustments'
 import {
   classifyEntries,
+  declaredRates,
   inferableRates,
   isAcompteCode,
   isAutoliquidationCode,
@@ -474,7 +475,9 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   ])
 
   // A company seated in Guadeloupe, Martinique or La Réunion also sells and buys press at 1,05 % (classify.ts)
-  const movements = classifyEntries(entries, { rates: inferableRates(vatTerritoryOf(context.company.postalCode)) })
+  // The rates in force at the end of the period (@kledg/law)
+  const rates = declaredRates(period.end)
+  const movements = classifyEntries(entries, { rates: inferableRates(vatTerritoryOf(context.company.postalCode), rates) })
   const { opening, movedSettlements } = openingBalances
   // The credit of the previous return, with its settlement moved into this period (#122)
   const carriedCode = mainCode(opening, isCreditCarriedCode, '44567')
@@ -486,6 +489,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   const computation = computeVatReturn({
     form: period.form,
     movements,
+    rates,
     creditCarriedCents,
     periodEnd: period.end,
     refundRequestedCents,
@@ -499,7 +503,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   const declaredCollected = movements.groups.collected
   const balances: BalanceRow[] = [
     { group: 'collected', label: 'TVA collectée (4457)', balanceCents: -end(isCollectedCode), declaredCents: declaredCollected },
-    { group: 'autoliquidation', label: 'TVA due intracommunautaire (4452)', balanceCents: -end(isAutoliquidationCode), declaredCents: movements.groups.autoliquidation },
+    { group: 'autoliquidation', label: 'TVA autoliquidée (4452 et sous-comptes de 4457)', balanceCents: -end(isAutoliquidationCode), declaredCents: movements.groups.autoliquidation },
     { group: 'deductibleFixedAssets', label: 'TVA sur immobilisations (44562)', balanceCents: end(isDeductibleFixedAssetsCode), declaredCents: movements.groups.deductibleFixedAssets },
     { group: 'deductibleOther', label: 'TVA sur autres biens et services (44566)', balanceCents: end(isDeductibleOtherCode), declaredCents: movements.groups.deductibleOther },
   ]

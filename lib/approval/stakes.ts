@@ -16,17 +16,20 @@
  * not exceed at the opening; "plus du" is strict, and the third is exact
  * (three times the share against the whole).
  *
- * Pure, and imported by the approval form through the pack: the fractions
- * are local, and the tests compare every outcome with the Catala rule of
- * @kledg/law (`stakeTaken`).
+ * The fractions and the outcome are the Catala rule of @kledg/law
+ * (`stakeTaken`, named import: the approval form bundles it); this module
+ * only names the fractions in French. Pure.
  */
 
+import { stakeTaken } from '@kledg/law'
+
+/** The fractions of L233-6, lowest first, as @kledg/law names them (`StakeThreshold`), with their French wording. */
 export const STAKE_THRESHOLDS = [
-  { id: 'twentieth', label: 'le vingtième', of: 'du vingtième', numerator: 1, denominator: 20 },
-  { id: 'tenth', label: 'le dixième', of: 'du dixième', numerator: 1, denominator: 10 },
-  { id: 'fifth', label: 'le cinquième', of: 'du cinquième', numerator: 1, denominator: 5 },
-  { id: 'third', label: 'le tiers', of: 'du tiers', numerator: 1, denominator: 3 },
-  { id: 'half', label: 'la moitié', of: 'de la moitié', numerator: 1, denominator: 2 },
+  { id: 'twentieth', label: 'le vingtième', of: 'du vingtième' },
+  { id: 'tenth', label: 'le dixième', of: 'du dixième' },
+  { id: 'fifth', label: 'le cinquième', of: 'du cinquième' },
+  { id: 'third', label: 'le tiers', of: 'du tiers' },
+  { id: 'half', label: 'la moitié', of: 'de la moitié' },
 ] as const
 
 export type StakeThresholdId = (typeof STAKE_THRESHOLDS)[number]['id']
@@ -56,15 +59,27 @@ export interface StakeOutcome {
 /** A share in percent (two decimals at most) as basis points. */
 export const basisPointsOf = (percent: number): number => Math.round(percent * 100)
 
-const exceeds = (basisPoints: number, t: (typeof STAKE_THRESHOLDS)[number]) => basisPoints * t.denominator > 10_000 * t.numerator
+/** Rank of the highest fraction a share exceeds (-1 below a twentieth), from @kledg/law `stakeTaken`. */
+function exceededRank(basisPoints: number, asOf: string): number {
+  const law = stakeTaken({ asOf, openingBasisPoints: basisPoints, closingBasisPoints: basisPoints, seatInFrance: true })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L233-6 on ${asOf}`)
+  return STAKE_THRESHOLDS.findIndex((t) => t.id === law.thresholdExceeded)
+}
 
-/** The fractions of L233-6 a stake crossed during the year, and whether the report mentions it. */
-export function stakeOutcome(stake: Pick<StakeInput, 'seatInFrance' | 'openingPercent' | 'closingPercent' | 'controlTaken'>): StakeOutcome {
-  const opening = basisPointsOf(stake.openingPercent)
-  const closing = basisPointsOf(stake.closingPercent)
-  const crossed = STAKE_THRESHOLDS.filter((t) => exceeds(closing, t) && !exceeds(opening, t)).map((t) => t.id)
-  const exceeded = [...STAKE_THRESHOLDS].reverse().find((t) => exceeds(closing, t))?.id ?? null
-  return { crossed, exceeded, mentionRequired: stake.seatInFrance && (crossed.length > 0 || stake.controlTaken) }
+/**
+ * The fractions of L233-6 a stake crossed during the year, and whether the
+ * report mentions it (@kledg/law `stakeTaken`, read on `asOf`, the closing
+ * day of the fiscal year).
+ */
+export function stakeOutcome(stake: Pick<StakeInput, 'seatInFrance' | 'openingPercent' | 'closingPercent' | 'controlTaken'>, asOf: string): StakeOutcome {
+  const openingBasisPoints = basisPointsOf(stake.openingPercent)
+  const closingBasisPoints = basisPointsOf(stake.closingPercent)
+  const law = stakeTaken({ asOf, openingBasisPoints, closingBasisPoints, seatInFrance: stake.seatInFrance, controlTaken: stake.controlTaken })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L233-6 on ${asOf}`)
+  const opening = exceededRank(openingBasisPoints, asOf)
+  const closing = STAKE_THRESHOLDS.findIndex((t) => t.id === law.thresholdExceeded)
+  const crossed = STAKE_THRESHOLDS.slice(opening + 1, closing + 1).map((t) => t.id)
+  return { crossed, exceeded: closing >= 0 ? STAKE_THRESHOLDS[closing].id : null, mentionRequired: law.mentionRequired }
 }
 
 /** "12,5 %": a share in percent, French decimal comma, no-break space before the sign. */
@@ -76,8 +91,8 @@ const joinFr = (items: string[]): string => (items.length <= 1 ? items.join('') 
  * The mention of a stake in the report, in French; null when the text asks
  * for none (seat outside France, or no fraction crossed and no control taken).
  */
-export function stakeMention(stake: StakeInput): string | null {
-  const outcome = stakeOutcome(stake)
+export function stakeMention(stake: StakeInput, asOf: string): string | null {
+  const outcome = stakeOutcome(stake, asOf)
   if (!outcome.mentionRequired) return null
   const name = stake.company ?? ''
   const shares = `sa part du capital est passée de ${percentFr(stake.openingPercent)} à l'ouverture de l'exercice à ${percentFr(stake.closingPercent)} à la clôture`

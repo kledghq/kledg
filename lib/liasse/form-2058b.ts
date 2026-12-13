@@ -16,7 +16,8 @@
  * Box codes: form n° 2058-B-SD 2026 and notice n° 2032-NOT-SD.
  */
 
-import { amount, cell, field, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
+import { form2058BNonDeductibleProvisions } from '@kledg/law'
+import { amount, cell, eurosAmount, field, lawForm, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import { deficitsSection, type DeficitCodes, type DeficitsInput } from './deficits'
 import type { ProvisionRegisterItem } from './provisions'
 
@@ -46,30 +47,32 @@ export interface Form2058BInput {
 }
 
 /** The provisions of a kind in the slots of the form: one per slot, the rest added up in the last one. */
-function slotRows(prefix: string, items: readonly ProvisionRegisterItem[], slots: ReadonlyArray<[string, string]>, empty: string): LiasseRow[] {
+function slotRows(prefix: string, items: readonly ProvisionRegisterItem[], slots: ReadonlyArray<[string, string]>, empty: string, cents: Record<string, number>, millesime: number): LiasseRow[] {
   return slots.map(([dotationBox, repriseBox], i) => {
     const last = i === slots.length - 1
     const here = last ? items.slice(i) : items.slice(i, i + 1)
     if (here.length === 0) {
-      return { id: `${prefix}-${i}`, label: empty, cells: [cell(dotationBox, 'Dotation de l\'exercice', amount(0), 'record'), cell(repriseBox, "Reprises sur l'exercice", amount(0), 'record')] }
+      return { id: `${prefix}-${i}`, label: empty, cells: [cell(dotationBox, 'Dotation de l\'exercice', amount(0, liasseDay(millesime)), 'record'), cell(repriseBox, "Reprises sur l'exercice", amount(0, liasseDay(millesime)), 'record')] }
     }
     const dotation = here.reduce((s, p) => s + Math.max(p.movementCents, 0), 0)
     const reprise = here.reduce((s, p) => s + Math.max(-p.movementCents, 0), 0)
+    cents[dotationBox] = dotation
+    cents[repriseBox] = reprise
     const label = here.length === 1 ? here[0].label : `${here.length} provisions (détail sur feuillet séparé) : ${here.map((p) => p.label).join(', ')}`
     const accounts = [...new Set(here.map((p) => p.accountCode))]
     return {
       id: `${prefix}-${i}`,
       label,
       cells: [
-        cell(dotationBox, "Dotation de l'exercice", amount(dotation), 'record', { accounts, note: 'Provision marquée non déductible dans le registre des provisions.' }),
-        cell(repriseBox, "Reprises sur l'exercice", amount(reprise), 'record', { accounts }),
+        cell(dotationBox, "Dotation de l'exercice", amount(dotation, liasseDay(millesime)), 'record', { accounts, note: 'Provision marquée non déductible dans le registre des provisions.' }),
+        cell(repriseBox, "Reprises sur l'exercice", amount(reprise, liasseDay(millesime)), 'record', { accounts }),
       ],
     }
   })
 }
 
-export function buildForm2058B(input: Form2058BInput): LiasseForm {
-  const deficits = deficitsSection('deficits', 'I. Suivi des déficits', DEFICIT_CODES_2058B, input.deficits, input.deficitsWhy)
+export function buildForm2058B(input: Form2058BInput, millesime: number): LiasseForm {
+  const deficits = deficitsSection('deficits', 'I. Suivi des déficits', DEFICIT_CODES_2058B, input.deficits, input.deficitsWhy, millesime)
   const nonDeductible = input.register.filter((p) => !p.taxDeductible && p.movementCents !== 0)
   const risks = nonDeductible.filter((p) => p.category === 'RISK_CHARGE')
   const impairments = nonDeductible.filter((p) => p.category !== 'RISK_CHARGE')
@@ -87,15 +90,17 @@ export function buildForm2058B(input: Form2058BInput): LiasseForm {
     label: 'Charges à payer non déductibles',
     cells: [manual(d, "Dotation de l'exercice", "Kledg ne sait pas quelles charges à payer ne sont pas déductibles : ajoutez-les s'il y en a."), manual(r, "Reprises sur l'exercice", 'Voir la dotation.')],
   }))
+  const cents: Record<string, number> = {}
   const rows: LiasseRow[] = [
     paidLeave,
-    ...slotRows('risks', risks, RISK_SLOTS, 'Provisions pour risques et charges (aucune non déductible au registre)'),
-    ...slotRows('impairments', impairments, IMPAIRMENT_SLOTS, 'Provisions pour dépréciation (aucune non déductible au registre)'),
+    ...slotRows('risks', risks, RISK_SLOTS, 'Provisions pour risques et charges (aucune non déductible au registre)', cents, millesime),
+    ...slotRows('impairments', impairments, IMPAIRMENT_SLOTS, 'Provisions pour dépréciation (aucune non déductible au registre)', cents, millesime),
     ...accruals,
   ]
   const column = (i: number) => rows.map((r) => r.cells[i])
-  const yn = sumCells('YN', "Total des dotations, à reporter ligne WI du tableau n° 2058-A-SD", column(0), 'record')
-  const yo = sumCells('YO', 'Total des reprises, à reporter ligne WU du tableau n° 2058-A-SD', column(1), 'record')
+  const law = lawForm(form2058BNonDeductibleProvisions({ millesime, boxes: cents }), '2058-B-SD')
+  const yn = { ...sumCells('YN', "Total des dotations, à reporter ligne WI du tableau n° 2058-A-SD", column(0), 'record'), value: eurosAmount(law.lines.YN) }
+  const yo = { ...sumCells('YO', 'Total des reprises, à reporter ligne WU du tableau n° 2058-A-SD', column(1), 'record'), value: eurosAmount(law.lines.YO) }
   rows.push({ id: 'totals', label: 'Totaux', total: true, cells: [yn, yo] })
 
   const components: LiasseCell[] = [

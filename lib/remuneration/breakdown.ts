@@ -4,6 +4,11 @@
  * Pure: built from the simulation, so every output shows the same figures.
  */
 
+import { dividendAbatement, dividendFlatTax } from '@kledg/law'
+import { held } from '@/lib/corporate-tax/rules'
+import { householdOf, taxDay } from './income-tax'
+import { dividendLevies, RULES_YEAR } from './rules'
+import type { RemunerationInputs } from './schemas'
 import type { ScenarioId, ScenarioResult, Simulation } from './simulate'
 
 export const SCENARIO_ORDER: readonly ScenarioId[] = ['allPay', 'allDividends', 'mix', 'optimum']
@@ -34,7 +39,7 @@ const ROWS = [
   row('net-pay', 'Rémunération nette', 'pay', (s) => s.pay.netCents),
   row('received', 'Dividendes reçus', 'dividends', (s) => s.dividends.receivedCents),
   row('family-received', 'Dividendes du conjoint et des enfants mineurs', 'dividends', (s) => s.dividends.familyReceivedCents),
-  row('levies', 'Prélèvements sociaux (18,6 %)', 'dividends', (s) => s.dividends.socialLeviesCents + s.dividends.familySocialLeviesCents),
+  row('levies', 'Prélèvements sociaux', 'dividends', (s) => s.dividends.socialLeviesCents + s.dividends.familySocialLeviesCents),
   row('tns-dividends', 'Cotisations sur la part des dividendes au-delà de 10 %', 'dividends', (s) => s.dividends.tnsContributionsCents),
   row('ir', 'Impôt sur le revenu dû à ces revenus', 'tax', (s) => s.person.incomeTaxCents),
   row('net', 'Net pour vous, après impôt', 'result', (s) => s.person.netIncomeCents, true),
@@ -47,16 +52,45 @@ const OPTIONAL_ROWS = new Set(['family-received'])
 export function breakdownRows(simulation: Simulation): BreakdownRow[] {
   // TNS with a spouse, PACS partner or minor children holding shares: their dividends are in the household's net.
   const family = SCENARIO_ORDER.some((id) => simulation.scenarios[id].dividends.familyReceivedCents > 0)
+  const levies = `Prélèvements sociaux (${percentText(dividendLevies(simulation.inputs.ceilingYear ?? RULES_YEAR).totalBp)})`
   return ROWS.filter((r) => !OPTIONAL_ROWS.has(r.id) || SCENARIO_ORDER.some((id) => r.value(simulation.scenarios[id]) !== 0)).map((r) => ({
     id: r.id,
-    label: r.id === 'net' && family ? 'Net pour votre foyer, après impôt' : r.label,
+    label: r.id === 'net' && family ? 'Net pour votre foyer, après impôt' : r.id === 'levies' ? levies : r.label,
     section: r.section,
     strong: r.strong || undefined,
     values: Object.fromEntries(SCENARIO_ORDER.map((id) => [id, r.value(simulation.scenarios[id])])) as Record<ScenarioId, number>,
   }))
 }
 
-export const TAXATION_LABELS = { pfu: 'Prélèvement forfaitaire unique (31,4 %)', bareme: 'Barème progressif après abattement de 40 %' } as const
+/** A rate in basis points in French: "31,4 %". */
+const percentText = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })}\u00a0%`
+
+/**
+ * The two ways to tax the dividends received in `year`, with the rates of @kledg/law: the PFU (12,8 % of CGI art.
+ * 200 A plus the prélèvements sociaux) and the scale after the abatement of CGI art. 158, 3, 2°.
+ */
+export function taxationLabels(year: number): { pfu: string; bareme: string } {
+  const asOf = `${year}-12-31`
+  const flatBp = Math.round(held(dividendFlatTax({ asOf, grossCents: 0 }), 'le prélèvement forfaitaire unique (CGI, art. 200 A)', asOf).rate * 10_000)
+  // The abatement is a share of the dividends: read on 100 €, in basis points.
+  const abatementBp = held(dividendAbatement({ asOf, dividendsCents: 10_000 }), 'l’abattement sur les dividendes (CGI, art. 158, 3, 2°)', asOf).abatementCents
+  return {
+    pfu: `Prélèvement forfaitaire unique (${percentText(flatBp + dividendLevies(year).totalBp)})`,
+    bareme: `Barème progressif après abattement de ${percentText(abatementBp)}`,
+  }
+}
+
+/** The labels of the year of the rules, for the page (a client component). */
+export const TAXATION_LABELS = taxationLabels(RULES_YEAR)
+
+/** The household of a simulation in French, with its parts of quotient familial (CGI art. 194, @kledg/law): "Marié ou pacsé, 2 enfants : 3 parts". */
+export function householdText(inputs: RemunerationInputs): string {
+  const h = householdOf(inputs, taxDay(inputs.ceilingYear ?? RULES_YEAR))
+  const situation = { single: 'Personne seule', married: 'Marié ou pacsé', widowed: 'Veuf' }[h.situation]
+  const children = h.mainChildren + h.alternatingChildren
+  const childText = children === 0 ? 'sans enfant à charge' : `${children}\u00a0enfant${children > 1 ? 's' : ''}${h.alternatingChildren > 0 ? ` dont ${h.alternatingChildren} en résidence alternée` : ''}`
+  return `${situation}, ${childText}\u00a0: ${h.parts.toLocaleString('fr-FR')}\u00a0part${h.parts >= 2 ? 's' : ''}`
+}
 
 export const STATUS_LABELS = { assimile: 'Assimilé salarié', tns: 'Travailleur non salarié (gérant majoritaire)' } as const
 

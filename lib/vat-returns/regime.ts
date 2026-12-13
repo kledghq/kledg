@@ -5,11 +5,20 @@
  * one, and no acompte of July and December is due after it (#142). For an
  * exercice that does not end on 31 December the regime lasts until the end
  * of the exercice that includes 31 December 2026 (CGI art. 287, NOTA,
- * LEGIARTI000051190827): simplifiedVatEnd in lib/deadlines/engine.ts.
+ * LEGIARTI000051190827): simplifiedVatEnd in lib/deadlines/engine.ts. Both
+ * read @kledg/law (`simplifiedVatRegimeEnd`, art. 38, VI).
  */
-export const SIMPLIFIED_VAT_LAST_YEAR = 2026
 
-/** True when the CA12 of a period ending on `endDay` is the last one: no acompte follows it. */
+import { simplifiedVatRegimeEnd } from '@kledg/law'
+import { addIsoDays } from '@/lib/utils/date'
+
+/**
+ * True when the CA12 of a calendar period ending on `endDay` is the last
+ * one: the day after it is the first day without the simplified regime, so
+ * no acompte follows it. Before loi n° 2025-127 no end of the regime was
+ * set: false.
+ */
 export function lastSimplifiedReturn(endDay: string): boolean {
-  return Number(endDay.slice(0, 4)) >= SIMPLIFIED_VAT_LAST_YEAR
+  const law = simplifiedVatRegimeEnd({ asOf: endDay })
+  return law.applicable && addIsoDays(endDay, 1) >= law.firstDayAfter
 }

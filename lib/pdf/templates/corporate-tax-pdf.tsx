@@ -1,7 +1,7 @@
 /**
  * Impôt sur les sociétés worksheet as a PDF
  * (lib/corporate-tax/export-corporate-tax.service.tsx): the tax result with
- * the lines of the 2033-B-SD or 2058-A-SD, the IS at 15 % and 25 %, the
+ * the lines of the 2033-B-SD or 2058-A-SD, the IS at its reduced and normal rates, the
  * contribution sociale, the balance and the acomptes of the next year, the
  * checks and what stays to fill by hand. A worksheet, never the official
  * form.
@@ -9,7 +9,9 @@
 
 import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
+import { socialContribution } from '@kledg/law'
 import type { CorporateTaxView } from '@/lib/corporate-tax/load-corporate-tax.service'
+import { corporateTaxRates, held, lengthOf } from '@/lib/corporate-tax/rules'
 import { formatAmount } from '../utils'
 
 const styles = StyleSheet.create({
@@ -32,6 +34,20 @@ const styles = StyleSheet.create({
 const ORIGIN = { books: 'Comptes', group: 'Filiales', manual: 'Saisi', total: 'Total' } as const
 const money = (cents: number | null) => (cents === null ? 'à calculer' : formatAmount(cents / 100))
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
+/** A rate in basis points in French: "3,3 %". */
+const percent = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })}\u00a0%`
+
+/**
+ * Rate of the contribution sociale on the IS on `asOf` (CGI art. 235 ter ZC, @kledg/law), basis points: read on an
+ * IS of 1 000 000 € above the allowance of a twelve-month exercice not exempt.
+ */
+function socialContributionBp(asOf: string): number {
+  const probe = (corporateTaxCents: number) =>
+    held(socialContribution({ asOf, corporateTaxCents, turnoverCents: 0, length: lengthOf({ months: 12, days: 365 }), capitalFullyPaidUp: false, heldByNaturalPersons75: false }), 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf)
+  const allowance = probe(0).allowanceCents
+  const r = probe(allowance + 100_000_000)
+  return Math.round((r.contributionCents * 10_000) / r.baseCents)
+}
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
@@ -45,6 +61,8 @@ function Row({ label, value }: { label: string; value: string }) {
 export function CorporateTaxPDF({ view, companyName, generatedOn }: { view: CorporateTaxView; companyName: string; generatedOn: string }) {
   const c = view.computation
   const fy = view.fiscalYear
+  // The rates of the closing day of the exercice (CGI art. 219, I and 235 ter ZC), as the computation applied them.
+  const rates = c && fy ? { ...corporateTaxRates(fy.endDate), socialBp: socialContributionBp(fy.endDate) } : null
   return (
     <Document title={`IS ${fy?.year ?? ''} ${companyName}`}>
       <Page size="A4" style={styles.page} wrap>
@@ -78,10 +96,10 @@ export function CorporateTaxPDF({ view, companyName, generatedOn }: { view: Corp
         {c ? (
           <View>
             <Text style={styles.section}>Impôt sur les sociétés</Text>
-            <Row label={`Taux réduit de 15 % sur ${money(c.reducedRate.baseCents)} €`} value={money(c.reducedRate.taxCents)} />
-            <Row label={`Taux normal de 25 % sur ${money(c.normalRate.baseCents)} €`} value={money(c.normalRate.taxCents)} />
+            <Row label={`Taux réduit${rates ? ` de ${percent(rates.reducedBp)}` : ''} sur ${money(c.reducedRate.baseCents)} €`} value={money(c.reducedRate.taxCents)} />
+            <Row label={`Taux normal${rates ? ` de ${percent(rates.normalBp)}` : ''} sur ${money(c.normalRate.baseCents)} €`} value={money(c.normalRate.taxCents)} />
             <Row label="Impôt sur les sociétés" value={money(c.corporateTaxCents)} />
-            <Row label={c.socialContribution.exempt ? 'Contribution sociale (exonérée)' : 'Contribution sociale de 3,3 %'} value={money(c.socialContribution.cents)} />
+            <Row label={c.socialContribution.exempt ? 'Contribution sociale (exonérée)' : `Contribution sociale${rates ? ` de ${percent(rates.socialBp)}` : ''}`} value={money(c.socialContribution.cents)} />
             <Row label="Crédits d’impôt" value={money(c.creditsCents)} />
             <Row label="Total de l’exercice" value={money(c.totalCents)} />
           </View>

@@ -5,7 +5,8 @@
  * including account code simplification and parent account resolution.
  */
 
-import { getAccountByCode } from '@/lib/accounting/pcg-utils'
+import { pcgAccount } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
 
 /**
  * Account mapping type: FEC account code -> Kledg account ID (or null to create)
@@ -47,33 +48,24 @@ export function simplifyAccountCode(code: string): string {
  * @param code - Account code
  * @returns Parent account code or null if no parent
  */
-export function getParentAccountCode(code: string): string | null {
+export function getParentAccountCode(code: string, asOf: string = lawToday()): string | null {
   if (!code || code.length <= 2) return null
-  
+
   // First simplify the code
   const simplifiedCode = simplifyAccountCode(code)
-  
-  // First check in PCG
-  const pcgAccount = getAccountByCode(simplifiedCode)
-  if (pcgAccount?.parentCode) {
-    return pcgAccount.parentCode
-  }
-  
-  // Otherwise, use standard hierarchical logic
-  // For an 8-digit code, the parent is 7 digits, then 6, etc.
-  for (let i = simplifiedCode.length - 1; i >= 2; i--) {
-    const parentCode = simplifiedCode.substring(0, i)
-    const parentPcgAccount = getAccountByCode(parentCode)
-    if (parentPcgAccount) {
-      return parentCode
-    }
-  }
-  
-  // If no PCG parent found, return the class code (first 2 digits)
+
+  // The account of the list it subdivides: the longest of its first digits in the list (PCG art. 1131-1, `pcgAccount` of @kledg/law)
+  const account = pcgAccount(simplifiedCode, asOf)
+  if (account.applicable && account.parent) return account.parent.number
+
+  // No account of the list starts it: Kledg files it under its first two digits
   if (simplifiedCode.length > 2) {
     return simplifiedCode.substring(0, 2)
   }
-  
+
+  // A two-digit account of the list sits under its class (PCG art. 1121-1)
+  if (account.applicable && account.inList && account.accountClass !== null) return String(account.accountClass)
+
   return null
 }
 

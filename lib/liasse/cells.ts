@@ -7,6 +7,8 @@
  * not guessed (docs/liasse-fiscale.md).
  */
 
+import { taxBaseRounding } from '@kledg/law'
+
 /**
  * What a cell holds: an amount in whole euros, a count, a percentage in
  * hundredths, a number of months, a yes or no, a text.
@@ -17,8 +19,8 @@
  * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006306979).
  * A total adds the rounded amounts of its lines, never the cents: the
  * tables carry no cents, totals included, so a total is the sum of the
- * boxes printed above it (same arithmetic as @kledg/law,
- * formulaires-liasse; cells.test.ts compares the two).
+ * boxes printed above it. The builders take the totals of the forms from
+ * the form rules of @kledg/law (formulaires-liasse) through lawForm.
  */
 export type CellValue =
   | { kind: 'amount'; euros: number }
@@ -95,18 +97,35 @@ export interface LiasseForm {
 }
 
 /**
- * Cents to the nearest euro, half a euro counting for one; a negative amount
- * rounds like its absolute value (-2,50 gives -3), as ArrondiFiscal of
- * @kledg/law does.
+ * The result of a form rule of @kledg/law for the millésime of the liasse
+ * (each builder takes it: `liasseMillesimeOf` of the closing, the nearest
+ * one @kledg/law holds); throws when the law does not hold the form, so a
+ * total is never computed locally. The box codes of the builders are those
+ * of the 2026 forms, and of the 2025 forms where they differ.
  */
-export function wholeEuros(cents: number): number {
-  const abs = Math.abs(cents)
-  const euros = Math.floor(abs / 100) + (abs % 100 >= 50 ? 1 : 0)
-  return cents < 0 && euros !== 0 ? -euros : euros
+export function lawForm<T extends { available: boolean; millesime: number }>(result: T, form: string): Extract<T, { available: true }> {
+  if (!result.available) throw new Error(`Kledg ne connaît pas les règles du formulaire ${form} (millésime ${result.millesime}).`)
+  return result as Extract<T, { available: true }>
 }
 
+/**
+ * Cents to the nearest euro, half a euro counting for one; a negative amount
+ * rounds like its absolute value (-2,50 gives -3): CGI art. 1649 undecies,
+ * `taxBaseRounding` of @kledg/law; notice 2032-NOT-SD 2026, "Les arrondis
+ * fiscaux". `asOf`: the closing day (`liasseDay` for a builder that knows
+ * the millésime only). Throws when the law holds no text for the day.
+ */
+export function wholeEuros(cents: number, asOf: string): number {
+  const rule = taxBaseRounding({ asOf, amountCents: cents })
+  if (!rule.applicable) throw new Error(`Kledg ne connaît pas la règle d’arrondi des bases d’imposition (CGI, art. 1649 undecies) en vigueur le ${asOf}.`)
+  return rule.euros === 0 ? 0 : rule.euros
+}
+
+/** The first closing day a liasse of `millesime` covers (31 December of the year before, as `liasseMillesimeOf`): the day its amounts are rounded at. */
+export const liasseDay = (millesime: number): string => `${millesime - 1}-12-31`
+
 /** An amount of the books (cents), rounded to the euro for its box. */
-export const amount = (cents: number): CellValue => ({ kind: 'amount', euros: wholeEuros(cents) })
+export const amount = (cents: number, asOf: string): CellValue => ({ kind: 'amount', euros: wholeEuros(cents, asOf) })
 /** An amount already in whole euros: a total or a difference of rounded boxes. */
 export const eurosAmount = (euros: number): CellValue => ({ kind: 'amount', euros })
 export const count = (value: number): CellValue => ({ kind: 'count', value })

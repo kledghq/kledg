@@ -15,6 +15,7 @@
  * Every write goes through assertEntryWritableInFiscalYear (closed years).
  */
 
+import { entryCanChange, entryMentions } from '@kledg/law'
 import { writeAuditLogInTx } from '@/lib/audit/in-transaction'
 import { CLOSING_JOURNAL, OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { Prisma } from '@prisma/client'
@@ -282,17 +283,36 @@ export interface CreateEntryInput {
   closingEntry?: boolean
 }
 
-/** PCG warnings that do not block the entry. */
-export function entryWarnings(description: string | null | undefined): PCGWarning[] {
-  if (description && description.trim().length > 0) return []
+/**
+ * Warnings that do not block the entry: an entry states its content, its
+ * label (Code de commerce art. R123-174, al. 2, entryMentions of
+ * @kledg/law), read on the day of the entry.
+ */
+export function entryWarnings(description: string | null | undefined, date: Date | string): PCGWarning[] {
+  const day = calendarDayOf(date)
+  if (!day) return []
+  const mentions = entryMentions({
+    asOf: day,
+    origin: true,
+    content: !!description && description.trim().length > 0,
+    imputation: true,
+    pieceReference: true,
+  })
+  if (!mentions.applicable || !mentions.missing.includes('content')) return []
   return [
     {
-      code: 'PCG-511-1',
-      message: 'Description vide, considérer ajouter une description significative pour la clarté (PCG Art. 511-1)',
+      code: 'R123-174',
+      message: "Description vide\u00a0: l'écriture indique son contenu, ajoutez un libellé significatif (Code de commerce, art. R123-174)",
       severity: 'info',
-      article: '511-1',
+      article: 'R123-174',
     },
   ]
+}
+
+/** Throws unless the entry may still be modified or deleted: a validated entry is final (entryCanChange of @kledg/law, PCG art. 1031-3). */
+function assertEntryCanChange(entry: { status: string; entryNumber: string }, change: 'modify' | 'delete'): void {
+  const finality = entryCanChange({ validated: entry.status === 'validated' })
+  if (change === 'modify' ? !finality.canModify : !finality.canDelete) throw new ConflictError(immutableEntryMessage(entry.entryNumber))
 }
 
 /**
@@ -504,7 +524,7 @@ export async function updateDraftEntry(
       },
     })
     if (!existing) throw new NotFoundError('Écriture introuvable')
-    if (existing.status === 'validated') throw new ConflictError(immutableEntryMessage(existing.entryNumber))
+    assertEntryCanChange(existing, 'modify')
 
     const changesContent =
       data.journalId !== undefined ||
@@ -593,7 +613,7 @@ export async function deleteDraftEntryInTx(
     select: { id: true, entryNumber: true, status: true, fiscalYearId: true, date: true, description: true, reference: true },
   })
   if (!entry) throw new NotFoundError('Écriture introuvable')
-  if (entry.status === 'validated') throw new ConflictError(immutableEntryMessage(entry.entryNumber))
+  assertEntryCanChange(entry, 'delete')
   await guardFiscalYear(db, companyId, entry.fiscalYearId, entry.date, 'delete')
   // A fixed asset created with the entry (simple mode) goes with it, or the deletion is refused
   await deleteFixedAssetsAcquiredByEntryInTx(db, companyId, entry.id)

@@ -23,6 +23,7 @@ import { CompanyNameWithForm } from '@/components/features/companies/legal-form-
 import { cn } from '@/lib/utils'
 import { docsUrl } from '@/lib/docs-links'
 import { formatIsoDateFr, localDateToIso } from '@/lib/utils/date'
+import { formatEuros } from '@/lib/utils/law-format'
 import { LEGAL_FORMS, isLegalType, legalFormName, type LegalType } from '@/lib/companies/legal-forms'
 import { sirenChecksumValid, type SirenLookupResult } from '@/lib/companies/siren-lookup'
 import {
@@ -33,6 +34,9 @@ import {
   type CreateCompanyData,
   type CreateCompanyInput,
 } from '@/lib/companies/company-wizard'
+import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
+import { ca3Periodicity, firstCorporateTaxPeriod, fiscalYearLength, franchiseEligibility, returnAttachments, simplifiedRegimeInstalments, type ReturnDocument } from '@kledg/law'
+import { plural } from '@/lib/utils/plural'
 import { DisplayModeStep } from './display-mode-step'
 
 const STEPS = ['Identité', 'Exercice et impôts', 'Capital et associés', 'Vérifier'] as const
@@ -49,41 +53,112 @@ const STEP_FIELDS: Array<Array<FieldPath<CreateCompanyInput>>> = [
   [],
 ]
 
-const VAT_OPTIONS = [
-  {
-    value: 'simplified',
-    label: 'Réel simplifié',
-    help: "Une déclaration annuelle (CA12) et deux acomptes dans l'année. Le cas le plus courant d'une petite société.",
-  },
-  {
-    value: 'normal',
-    label: 'Réel normal',
-    help: "Une déclaration chaque mois (CA3). Obligatoire au-delà des seuils du réel simplifié, possible sur option.",
-  },
-  {
-    value: 'franchise',
-    label: 'Franchise en base',
-    help: 'Pas de TVA facturée ni récupérée, sous un plafond de chiffre d\'affaires. Les factures portent la mention "TVA non applicable, art. 293 B du CGI".',
-  },
-] as const
+type VatOption = { value: 'simplified' | 'normal' | 'franchise'; label: string; help: string }
 
-const IS_OPTIONS = [
-  {
-    value: 'simplified',
-    label: "Régime simplifié d'imposition",
-    help: 'Liasse simplifiée (2033), pour les sociétés sous les seuils du réel normal. Le cas le plus courant.',
-  },
-  {
+const VAT_LABELS: Record<VatOption['value'], string> = {
+  simplified: 'Réel simplifié',
+  normal: 'Réel normal',
+  franchise: 'Franchise en base',
+}
+
+/**
+ * The VAT regimes a new company can choose for its first fiscal year: the
+ * réel simplifié only while it still exists for that exercice (loi n°
+ * 2025-127, art. 38, VI, `simplifiedVatRegimeEnd`), its acomptes and the
+ * franchise text from @kledg/law on the first day of the exercice.
+ */
+function vatOptions(input: { start: string; end: string; today: string }): { options: VatOption[]; simplifiedNote: string | null } {
+  const day = input.today > input.start ? input.today : input.start
+  const simplified = simplifiedVatRegimeAvailability({ start: input.start, asOf: input.today, exerciceEnd: input.end })
+  const options: VatOption[] = []
+  if (simplified.offered) {
+    const instalments = simplifiedRegimeInstalments({ asOf: day, previousExerciceVatCents: Number.MAX_SAFE_INTEGER, transitionalExerciceEnd: input.end })
+    const count = instalments.applicable && instalments.instalmentsProvided ? instalments.instalments.length : 0
+    const acomptes = count === 0 ? 'sans acompte' : `et ${count === 2 ? 'deux' : count} acomptes dans l'année`
+    options.push({ value: 'simplified', label: VAT_LABELS.simplified, help: `Une déclaration annuelle (CA12) ${acomptes}. ${simplified.note ?? ''}`.trim() })
+  }
+  const ca3 = ca3PeriodicityText(day)
+  options.push({
     value: 'normal',
-    label: 'Régime réel normal',
-    help: 'Liasse complète (2050 à 2059), au-delà des seuils ou sur option.',
-  },
-  {
-    value: 'none',
-    label: "Pas d'impôt sur les sociétés",
-    help: "Le résultat est imposé chez les associés à l'impôt sur le revenu\u00a0: cas habituel d'une SCI, d'une SNC ou d'un entrepreneur individuel.",
-  },
-] as const
+    label: VAT_LABELS.normal,
+    help: simplified.offered ? `${ca3} Obligatoire au-delà des seuils du réel simplifié, possible sur option.` : ca3,
+  })
+  const franchise = franchiseEligibility({ asOf: day, activity: 'general', previousYear: NO_TURNOVER, currentYear: NO_TURNOVER })
+  const article = franchise.applicable ? franchise.sources.map((s) => s.label).join(', ') : null
+  options.push({
+    value: 'franchise',
+    label: VAT_LABELS.franchise,
+    help: `Pas de TVA facturée ni récupérée, sous un plafond de chiffre d'affaires. ${
+      article ? `Les factures portent la mention "TVA non applicable" suivie de l'article qui l'accorde (${article}).` : 'Kledg ne connaît pas la règle de la franchise à cette date.'
+    }`,
+  })
+  return { options, simplifiedNote: simplified.offered ? null : simplified.note }
+}
+
+const NO_TURNOVER = { allCents: 0, servicesCents: 0 }
+
+/** CA3 periodicity of a new company at the réel normal on `day` (CGI art. 287), from ca3Periodicity with no turnover nor VAT yet. */
+function ca3PeriodicityText(day: string): string {
+  const rule = ca3Periodicity({ asOf: day, previousYearCents: 0, currentYearCents: 0, annualVatCents: 0 })
+  if (!rule.applicable) return 'Une déclaration CA3 par période. Kledg ne connaît pas la règle de périodicité de la CA3 à cette date.'
+  const source = rule.sources.map((s) => s.label).join(', ')
+  if (rule.annualVatThresholdCents !== null) return `Une déclaration CA3 chaque mois, ou chaque trimestre si la TVA de l'année est inférieure à ${formatEuros(rule.annualVatThresholdCents)} (${source}).`
+  if (rule.turnoverThresholds) return `Une déclaration CA3 chaque trimestre tant que le chiffre d'affaires ne dépasse pas ${formatEuros(rule.turnoverThresholds.previousYearCents)} l'année précédente et ${formatEuros(rule.turnoverThresholds.currentYearCents)} l'année en cours, chaque mois au-delà ou sur option (${source}).`
+  return `Une déclaration CA3 ${rule.periodicity === 'monthly' ? 'chaque mois' : 'chaque trimestre'} (${source}).`
+}
+
+/** End of the first IS period of a company created on `created` whose first exercice closes on `firstClosing` (CGI art. 209, I), in a sentence. */
+function firstIsPeriodText(created: string | null, firstClosing: string): string {
+  const fallback = "Pour une société à l'impôt sur les sociétés, la première période d'imposition (CGI, art. 209, I)"
+  const isDay = (d: string | null): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d)
+  if (!isDay(created) || !isDay(firstClosing) || firstClosing < created) return `${fallback} dépend des dates de création et de clôture du premier exercice.`
+  const rule = firstCorporateTaxPeriod({ created, firstClosing })
+  if (!rule.applicable) return `${fallback}\u00a0: Kledg ne connaît pas la règle à cette date.`
+  const source = rule.sources.map((s) => s.label).join(', ')
+  if (!rule.ruleApplies) return `Pour une société à l'impôt sur les sociétés, la première période d'imposition est le premier exercice (${source}).`
+  return rule.twoPeriods
+    ? `Pour une société à l'impôt sur les sociétés, la première période d'imposition se termine le ${formatIsoDateFr(rule.firstPeriodEnd)}, avant la clôture choisie\u00a0: le premier exercice est imposé en deux périodes (${source}).`
+    : `Pour une société à l'impôt sur les sociétés, la première période d'imposition se termine avec le premier exercice, au plus tard le ${formatIsoDateFr(rule.firstPeriodEnd)} (${source}).`
+}
+
+// LAW-MISSING: the DGFiP tables carrying the documents of each regime (2033-A to 2033-G under the régime simplifié,
+// 2050 to 2059-G under the réel normal): DGFiP practice, not in CGI ann. III art. 38 (returnAttachments lists the documents)
+const LIASSE_TABLES = { simplified: '2033', normal: '2050 à 2059' } as const
+
+/** The statements among the documents of the return (the rest are its annexed tables). */
+const STATEMENTS: ReadonlySet<ReturnDocument> = new Set(['balanceSheet', 'incomeStatement', 'simplifiedBalanceSheet', 'simplifiedIncomeStatement'])
+
+/**
+ * The corporate tax regimes, with the documents each attaches to the return
+ * of results (CGI ann. III, art. 38, II and III, `returnAttachments` of
+ * @kledg/law) at the closing of the first fiscal year.
+ */
+function isOptions(input: { closing: string; legalPerson: boolean }): Array<{ value: 'simplified' | 'normal' | 'none'; label: string; help: string }> {
+  const documents = (regime: 'simplified' | 'normal') => {
+    const r = returnAttachments({ asOf: input.closing, regime, legalPerson: input.legalPerson })
+    if (!r.applicable) return 'documents à joindre non connus de Kledg à cette date'
+    const annexes = r.documents.filter((d) => !STATEMENTS.has(d)).length
+    const statements = regime === 'simplified' ? 'bilan et compte de résultat simplifiés' : 'bilan et compte de résultat'
+    return `${statements} et ${plural(annexes, 'tableau annexe', 'tableaux annexes')}`
+  }
+  return [
+    {
+      value: 'simplified',
+      label: "Régime simplifié d'imposition",
+      help: `Liasse simplifiée (${LIASSE_TABLES.simplified})\u00a0: ${documents('simplified')}, pour les sociétés sous les seuils du réel normal. Le cas le plus courant.`,
+    },
+    {
+      value: 'normal',
+      label: 'Régime réel normal',
+      help: `Liasse complète (${LIASSE_TABLES.normal})\u00a0: ${documents('normal')}, au-delà des seuils ou sur option.`,
+    },
+    {
+      value: 'none',
+      label: "Pas d'impôt sur les sociétés",
+      help: "Le résultat est imposé chez les associés à l'impôt sur le revenu\u00a0: cas habituel d'une SCI, d'une SNC ou d'un entrepreneur individuel.",
+    },
+  ]
+}
 
 type LookupState =
   | { status: 'idle' }
@@ -183,6 +258,17 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
     subjectToCorporateTax: values.corporateTaxRegime !== null,
     foundationDate: values.foundationDate,
   })
+  const vat = vatOptions({ start: fiscalYear.startDate || today, end: fiscalYear.endDate || fiscalYear.startDate || today, today })
+  const corporateTaxOptions = isOptions({ closing: fiscalYear.endDate || fiscalYear.startDate || today, legalPerson: !isIndividual })
+  const simplifiedOffered = vat.options.some((option) => option.value === 'simplified')
+  // A first fiscal year moved past the end of the réel simplifié drops that choice
+  useEffect(() => {
+    if (!simplifiedOffered && getValues('vatRegime') === 'simplified') setValue('vatRegime', undefined as never, { shouldDirty: true })
+  }, [simplifiedOffered, getValues, setValue])
+  // L123-12 through @kledg/law: its article and the inventory day of an exercice longer than a year
+  const lengthRule = fiscalYear.startDate ? fiscalYearLength({ start: fiscalYear.startDate, end: `${Number(fiscalYear.startDate.slice(0, 4)) + 3}${fiscalYear.startDate.slice(4)}` }) : null
+  const lengthSource = lengthRule?.applicable ? lengthRule.sources.map((s) => s.label).join(', ') : null
+  const inventoryDueBy = lengthRule?.applicable ? lengthRule.inventoryDueBy : null
   const capitalCents = shareCapitalCents(values.totalShares, values.shareNominalValueCents)
   const heldShares = (values.shareholders ?? []).reduce((sum, s) => sum + (Number(s.numberOfShares) || 0), 0)
 
@@ -545,7 +631,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
             <CardHeader>
               <CardTitle>Premier exercice dans Kledg</CardTitle>
               <CardDescription>
-                L&apos;exercice est la période couverte par les comptes annuels, en principe 12 mois. Kledg ouvre cet
+                L&apos;exercice est la période couverte par les comptes annuels, en principe un an. Kledg ouvre cet
                 exercice et y prépare le plan comptable.{' '}
                 <a href={docsUrl('fiscalYear')} target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">
                   Comprendre l&apos;exercice
@@ -570,7 +656,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                       id="fy-first"
                       value="first"
                       label="La société vient d'être créée"
-                      help="C'est son premier exercice&nbsp;: il commence à la création et peut durer de quelques mois à 24 mois."
+                      help="C'est son premier exercice&nbsp;: il commence à la création et peut durer moins ou plus d&apos;un an."
                     />
                     <ChoiceCard
                       id="fy-existing"
@@ -644,17 +730,17 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                 <summary className="text-foreground cursor-pointer font-medium">Les règles de durée</summary>
                 <ul className="mt-2 list-disc space-y-1 pl-5">
                   <li>
-                    Un exercice dure en principe 12 mois&nbsp;: les comptes sont arrêtés et l&apos;inventaire fait au moins une
-                    fois tous les douze mois (Code de commerce, art. L123-12).
+                    Un exercice dure en principe un an&nbsp;: les comptes sont arrêtés et l&apos;inventaire fait au moins une
+                    fois tous les douze mois ({lengthSource ?? 'Code de commerce, art. L123-12'}).
                   </li>
                   <li>
-                    Le premier exercice peut être plus court ou plus long. Aucune durée minimale&nbsp;; 24 mois au plus selon
-                    l&apos;usage admis par les greffes.
+                    Le premier exercice peut être plus court ou plus long&nbsp;: aucun texte ne fixe de durée minimale ni
+                    maximale.{' '}
+                    {inventoryDueBy
+                      ? `S'il dépasse un an, un inventaire est à établir au plus tard le ${formatIsoDateFr(inventoryDueBy)}.`
+                      : null}
                   </li>
-                  <li>
-                    Pour une société à l&apos;impôt sur les sociétés, la première période d&apos;imposition se termine au
-                    plus tard le 31 décembre de l&apos;année qui suit la création (CGI, art. 209, I).
-                  </li>
+                  <li>{firstIsPeriodText(values.foundationDate || fiscalYear.startDate || null, fiscalYear.endDate)}</li>
                 </ul>
               </details>
             </CardContent>
@@ -677,12 +763,13 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                 name="vatRegime"
                 render={({ field }) => (
                   <RadioGroup aria-label="Régime de TVA" value={field.value ?? ''} onValueChange={field.onChange} className="gap-2">
-                    {VAT_OPTIONS.map((option) => (
+                    {vat.options.map((option) => (
                       <ChoiceCard key={option.value} id={`vat-${option.value}`} {...option} />
                     ))}
                   </RadioGroup>
                 )}
               />
+              {vat.simplifiedNote ? <p className="text-muted-foreground text-sm">{vat.simplifiedNote}</p> : null}
               {errors.vatRegime?.message ? <p className="text-destructive text-sm">{errors.vatRegime.message}</p> : null}
             </CardContent>
           </Card>
@@ -711,7 +798,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                     }}
                     className="gap-2"
                   >
-                    {IS_OPTIONS.map((option) => (
+                    {corporateTaxOptions.map((option) => (
                       <ChoiceCard key={option.value} id={`is-${option.value}`} {...option} />
                     ))}
                   </RadioGroup>
@@ -912,11 +999,11 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                 Du {formatIsoDateFr(fiscalYear.startDate)} au {formatIsoDateFr(fiscalYear.endDate)} ({fiscalCheck.months} mois)
                 {fiscalYear.isFirst ? ', premier exercice de la société' : ''}
               </SummaryRow>
-              <SummaryRow label="TVA">{VAT_OPTIONS.find((o) => o.value === values.vatRegime)?.label ?? 'À choisir'}</SummaryRow>
+              <SummaryRow label="TVA">{values.vatRegime ? VAT_LABELS[values.vatRegime as VatOption['value']] ?? values.vatRegime : 'À choisir'}</SummaryRow>
               <SummaryRow label="Impôt sur les sociétés">
                 {values.corporateTaxRegime === null
                   ? "Pas d'impôt sur les sociétés"
-                  : (IS_OPTIONS.find((o) => o.value === values.corporateTaxRegime)?.label ?? 'À choisir')}
+                  : (corporateTaxOptions.find((o) => o.value === values.corporateTaxRegime)?.label ?? 'À choisir')}
               </SummaryRow>
               {!isIndividual && capitalCents !== null ? (
                 <SummaryRow label="Capital">

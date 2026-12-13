@@ -5,8 +5,9 @@
  *
  * Each category names what a person who does not know accounting
  * recognises ("Téléphone et internet"), and maps it to:
- * - the PCG 2026 account of the chart Kledg seeds (lib/accounting/pcg-data.ts:
- *   accounts of four digits at most, plus 44562, 44566 and 44571); the entry
+ * - the account of the chart Kledg seeds (lib/accounting/pcg-data.ts, the
+ *   list of PCG art. 1121-1 of @kledg/law: accounts of four digits at most,
+ *   plus 44562, 44566 and 44571); the entry
  *   uses that account, or the closest one of the company's chart
  *   (lib/simple/accounts.ts);
  * - the default VAT rate of the operation in basis points (2000 = 20 %),
@@ -38,6 +39,7 @@
  * (banking and insurance operations) and 261, 4, 5° (postal universal service).
  */
 
+import { fuelVatDeduction, lowValueAsset, lowValueGift, pcgAccount, vatRates, type LowValueAssetKind } from '@kledg/law'
 import type { VatRule } from '@/lib/expense-reports/categories'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
 
@@ -107,10 +109,13 @@ export interface Question {
   help: string
   answers: QuestionAnswer[]
   /**
-   * Asked only when the amount excluding VAT exceeds this (cents). The
-   * durable equipment question: below, the purchase is expensed.
+   * The durable equipment question: the kind of asset of BOI-BIC-CHG-20-30-10
+   * (@kledg/law lowValueAsset). Below the low-value threshold the answer
+   * defaults to `LOW_VALUE_EXPENSED_ANSWER` (expensed); the user answers that
+   * it is an asset when using it is the object of the business (§ 1) or when
+   * office furniture is part of a first fit-out or a complete renewal (§ 30).
    */
-  aboveExclTaxCents?: number
+  lowValueAsset?: LowValueAssetKind
   /** An earlier answer for the same counterparty is reused (a vehicle stays a vehicle; a purchase is new each time). */
   reusable: boolean
   /**
@@ -146,38 +151,82 @@ export interface SimpleCategory {
    * that account, its parent 4456 would hide it.
    */
   exactAccount?: boolean
+  /** With the `detected` rule: the note when the receipt shows no VAT; default, an exempt banking operation (CGI art. 261 C, 1°). */
+  detectedNoneNote?: string
 }
 
-/** Small equipment of a unit value of 500 € HT at most may be expensed (BOI-BIC-CHG-20-30-10). */
-export const ASSET_THRESHOLD_EXCL_TAX_CENTS = 50_000
+/** The answer of the durable equipment question that expenses the purchase: its default below the low-value threshold. */
+export const LOW_VALUE_EXPENSED_ANSWER = 'consumable'
 
-const STANDARD = 2000
-const INTERMEDIATE = 1000
-const REDUCED = 550
+const today = () => new Date().toISOString().slice(0, 10)
 
-const durable = (assetAccount: string, yes: string, no: string): Question => ({
+/**
+ * The general rates of mainland France today (CGI art. 278, 279, 278-0 bis;
+ * @kledg/law vatRates): the default rate of a category, the user's receipt
+ * or answer giving the one that applies.
+ */
+const RATES = (() => {
+  const rates = vatRates({ asOf: today(), territory: 'mainland' })
+  if (!rates.applicable) throw new RangeError(`No VAT rates on ${today()}`)
+  return rates
+})()
+const STANDARD = RATES.normalBp
+const INTERMEDIATE = RATES.intermediateBp
+const REDUCED = RATES.reducedBp
+/** 2,1 %: CGI art. 281 quater and 281 sexies until 2026, the taux très réduit of CIBS art. L213-151 from 2027. */
+const SUPER_REDUCED = (() => {
+  if (RATES.superReducedBp === undefined) throw new RangeError(`No 2,1 % rate on ${today()}`)
+  return RATES.superReducedBp
+})()
+
+/** A rate in basis points in French: 2000 -> "20 %", 550 -> "5,5 %". */
+const ratePercent = (bp: number) => `${String(bp / 100).replace('.', ',')}\u00a0%`
+
+/** Today's deductible share of the VAT on the petrol and diesel of a passenger car (CGI art. 298, 4, 1°, a; @kledg/law fuelVatDeduction). */
+const FUEL_SHARE = (() => {
+  const law = fuelVatDeduction({ asOf: today(), fuel: 'petrol', excludedVehicle: true, vatCents: 10_000 })
+  return law.applicable ? `${100 - law.nonDeductiblePercent}\u00a0%` : 'une partie'
+})()
+
+/** Today's ceiling of gifts of very low value, TTC per beneficiary and per year (CGI ann. IV art. 28-00 A; @kledg/law lowValueGift). */
+const GIFT_CEILING = (() => {
+  const law = lowValueGift({ asOf: today(), valueInclVatCents: 0 })
+  return law.applicable ? `${Math.round(law.ceilingCents / 100)}\u00a0€ TTC` : 'le plafond des biens de très faible valeur'
+})()
+
+/** Today's unit value excluding VAT up to which small equipment may be expensed (BOI-BIC-CHG-20-30-10; @kledg/law lowValueAsset). */
+const LOW_VALUE_CEILING = (() => {
+  const law = lowValueAsset({ asOf: today(), kind: 'tools', unitValueExclTaxCents: 0 })
+  return law.applicable ? `${Math.round(law.thresholdExclTaxCents / 100)} € HT` : 'le seuil des biens de faible valeur'
+})()
+
+const durable = (assetAccount: string, yes: string, no: string, kind: LowValueAssetKind): Question => ({
   id: 'durable',
   text: "Allez-vous l'utiliser plus d'un an ?",
-  help: "Au-delà de 500 € HT, le coût d'un bien durable s'étale sur plusieurs années. Kledg l'ajoute à vos équipements et s'en occupe pour vous.",
+  help:
+    `Au-delà de ${LOW_VALUE_CEILING}, le coût d'un bien durable s'étale sur plusieurs années. Kledg l'ajoute à vos équipements et s'en occupe pour vous. ` +
+    (kind === 'office'
+      ? "En dessous, il passe en charges, sauf si l'utiliser est l'objet même de votre activité ou s'il fait partie du premier équipement ou d'un renouvellement complet du bureau : répondez alors Oui."
+      : "En dessous, il passe en charges, sauf si l'utiliser est l'objet même de votre activité : répondez alors Oui."),
   answers: [
     { id: 'durable', label: yes, posting: { account: assetAccount } },
-    { id: 'consumable', label: no, posting: {} },
+    { id: LOW_VALUE_EXPENSED_ANSWER, label: no, posting: {} },
   ],
-  aboveExclTaxCents: ASSET_THRESHOLD_EXCL_TAX_CENTS,
+  lowValueAsset: kind,
   reusable: false,
-  source: 'BOI-BIC-CHG-20-30-10 (tolérance de 500 € HT); PCG art. 212-1, 213-1 (immobilisation); PCG art. 1214-44 (TVA sur immobilisations, 44562)',
+  source: 'BOI-BIC-CHG-20-30-10 (biens de faible valeur, § 1 et 30); PCG art. 212-1, 212-6, 213-1 (immobilisation); PCG art. 1214-44 (TVA sur immobilisations, 44562)',
 })
 
 const vehicle = (account: string): Question => ({
   id: 'vehicle',
   text: "C'est pour quel véhicule ?",
-  help: "La TVA n'est pas récupérable sur une voiture de tourisme, sauf 80 % de celle du carburant.",
+  help: `La TVA n'est pas récupérable sur une voiture de tourisme, sauf ${FUEL_SHARE} de celle du carburant.`,
   answers: [
     { id: 'passenger-car', label: 'Une voiture de tourisme', posting: { account } },
     { id: 'utility', label: 'Un utilitaire', posting: { account, vatRule: 'standard' } },
   ],
   reusable: true,
-  source: 'CGI ann. II art. 206, IV, 2, 6° (véhicules de tourisme et services qui s’y rapportent); CGI art. 298, 4, 1°, a (carburant, 80 %); BOI-TVA-DED-30-30-20 et -40',
+  source: 'CGI ann. II art. 206, IV, 2, 6° (véhicules de tourisme et services qui s’y rapportent); CGI art. 298, 4, 1°, a (carburant); BOI-TVA-DED-30-30-20 et -40',
 })
 
 /**
@@ -211,6 +260,7 @@ export function answersFor(question: Question, incomeTax: boolean): Array<Questi
     .map((a) => ({ ...a, shownLabel: incomeTax && a.incomeTaxLabel ? a.incomeTaxLabel : a.label }))
 }
 
+// LAW-MISSING: letting of bare premises exempt unless the lessor opted, CGI art. 261 D, 2° and 260, 2°
 const RENT_VAT: Question = {
   id: 'rent-vat',
   text: 'Votre bail ou votre quittance mentionne-t-il de la TVA ?',
@@ -260,15 +310,15 @@ const SALE_VAT_RATE: Question = {
   text: 'Quelle TVA figure sur votre facture ?',
   help: 'Kledg reprend le taux de votre facture. Sans TVA : client à l’étranger ou activité exonérée.',
   answers: [
-    { id: 'standard', label: '20 %', posting: { vatRateBp: STANDARD, vatRule: 'standard' } },
-    { id: 'intermediate', label: '10 %', posting: { vatRateBp: INTERMEDIATE, vatRule: 'standard' } },
-    { id: 'reduced', label: '5,5 %', posting: { vatRateBp: REDUCED, vatRule: 'standard' } },
-    { id: 'super-reduced', label: '2,1 %', posting: { vatRateBp: 210, vatRule: 'standard' } },
+    { id: 'standard', label: ratePercent(STANDARD), posting: { vatRateBp: STANDARD, vatRule: 'standard' } },
+    { id: 'intermediate', label: ratePercent(INTERMEDIATE), posting: { vatRateBp: INTERMEDIATE, vatRule: 'standard' } },
+    { id: 'reduced', label: ratePercent(REDUCED), posting: { vatRateBp: REDUCED, vatRule: 'standard' } },
+    { id: 'super-reduced', label: ratePercent(SUPER_REDUCED), posting: { vatRateBp: SUPER_REDUCED, vatRule: 'standard' } },
     { id: 'none', label: 'Sans TVA', posting: { vatRateBp: 0, vatRule: 'none' } },
   ],
   reusable: true,
   defaultAnswerId: 'standard',
-  source: 'CGI art. 278 (20 %), 279 (10 %), 278-0 bis (5,5 %), 281 quater à 298 septies (2,1 %), 262 ter et 262, I (exportations et livraisons intracommunautaires), 259 et 283, 2 (services taxés chez le client), 261 (exonérations)',
+  source: `CGI art. 278 (${ratePercent(STANDARD)}), 279 (${ratePercent(INTERMEDIATE)}), 278-0 bis (${ratePercent(REDUCED)}), 281 quater à 298 septies (${ratePercent(SUPER_REDUCED)}), 262 ter et 262, I (exportations et livraisons intracommunautaires), 261 (exonérations) ; ${vatCitationBoth('servicePlace')} (lieu des services entre assujettis) et ${vatCitationBoth('customerLiable')} (services taxés chez le client)`,
 }
 
 /**
@@ -292,203 +342,217 @@ const OWNER_MONEY: Question = {
   source: 'PCG art. 1121-1, comptes 455 Associés, comptes courants, 1013 Capital souscrit, appelé, versé, 706 Prestations de services; C. com. art. L223-32 et L225-127 à L225-129 (augmentation de capital)',
 }
 
-const pcg = (account: string, label: string) => `PCG art. 1121-1, compte ${account} ${label}`
+/** An account of the list of PCG art. 1121-1 with its label there (@kledg/law pcgAccount), as a source. */
+const pcg = (account: string) => {
+  const listed = pcgAccount(account, '2025-01-01')
+  if (!listed.applicable || !listed.inList) throw new Error(`${account} is not in the list of PCG art. 1121-1`)
+  return `PCG art. 1121-1, compte ${listed.number} ${listed.label}`
+}
 
 type Def = Omit<SimpleCategory, 'posting'> & { account: string; vatRateBp: number; vatRule: SimpleVatRule }
 
 const DEFS: Def[] = [
   // Locaux
   { id: 'loyer', label: 'Loyer des locaux', group: 'Locaux', kind: 'expense', account: '6132', vatRateBp: STANDARD, vatRule: 'standard', question: RENT_VAT,
-    hint: 'Loyer et charges du bureau, de la boutique ou de l’atelier.', keywords: ['loyer', 'bail', 'bureau', 'local', 'charges locatives'], source: pcg('6132', 'Locations immobilières') },
+    hint: 'Loyer et charges du bureau, de la boutique ou de l’atelier.', keywords: ['loyer', 'bail', 'bureau', 'local', 'charges locatives'], source: pcg('6132') },
   { id: 'coworking', label: 'Coworking et domiciliation', group: 'Locaux', kind: 'expense', account: '6132', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Poste en espace partagé, adresse du siège.', keywords: ['coworking', 'domiciliation', 'siege', 'espace'], source: pcg('6132', 'Locations immobilières') },
+    hint: 'Poste en espace partagé, adresse du siège.', keywords: ['coworking', 'domiciliation', 'siege', 'espace'], source: pcg('6132') },
   { id: 'energie', label: 'Électricité, gaz et eau', group: 'Locaux', kind: 'expense', account: '6061', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Factures d’énergie et d’eau des locaux.', keywords: ['electricite', 'gaz', 'eau', 'energie', 'edf', 'engie'], source: pcg('6061', 'Fournitures non stockables (eau, énergie)') },
+    hint: 'Factures d’énergie et d’eau des locaux.', keywords: ['electricite', 'gaz', 'eau', 'energie', 'edf', 'engie'], source: pcg('6061') },
   { id: 'entretien-locaux', label: 'Ménage et entretien des locaux', group: 'Locaux', kind: 'expense', account: '6152', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Nettoyage, petits travaux, dépannage des locaux.', keywords: ['menage', 'nettoyage', 'entretien', 'travaux', 'plombier'], source: pcg('6152', 'Entretien et réparation sur biens immobiliers') },
+    hint: 'Nettoyage, petits travaux, dépannage des locaux.', keywords: ['menage', 'nettoyage', 'entretien', 'travaux', 'plombier'], source: pcg('6152') },
   { id: 'maintenance', label: 'Réparations et maintenance', group: 'Locaux', kind: 'expense', account: '6156', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Contrats de maintenance, réparation de matériel.', keywords: ['maintenance', 'reparation', 'sav', 'depannage'], source: pcg('6156', 'Maintenance') },
+    hint: 'Contrats de maintenance, réparation de matériel.', keywords: ['maintenance', 'reparation', 'sav', 'depannage'], source: pcg('6156') },
 
   // Équipement
   { id: 'materiel-informatique', label: 'Matériel informatique', group: 'Équipement', kind: 'expense', account: '6063', vatRateBp: STANDARD, vatRule: 'standard',
-    question: durable('2183', 'Oui, un ordinateur ou un écran', 'Non, un accessoire'),
+    question: durable('2183', 'Oui, un ordinateur ou un écran', 'Non, un accessoire', 'office'),
     hint: 'Ordinateur, écran, téléphone, accessoires.', keywords: ['ordinateur', 'informatique', 'ecran', 'telephone', 'clavier', 'souris', 'apple', 'imprimante'],
-    source: `${pcg('6063', 'Fournitures d’entretien et de petit équipement')}; ${pcg('2183', 'Matériel de bureau et matériel informatique')}` },
+    source: `${pcg('6063')}; ${pcg('2183')}` },
   { id: 'mobilier', label: 'Mobilier de bureau', group: 'Équipement', kind: 'expense', account: '6063', vatRateBp: STANDARD, vatRule: 'standard',
-    question: durable('2184', 'Oui, un meuble durable', 'Non, un petit accessoire'),
-    hint: 'Bureau, chaise, rangement.', keywords: ['mobilier', 'meuble', 'chaise', 'bureau', 'ikea'], source: `${pcg('6063', 'Fournitures d’entretien et de petit équipement')}; ${pcg('2184', 'Mobilier')}` },
+    question: durable('2184', 'Oui, un meuble durable', 'Non, un petit accessoire', 'office'),
+    hint: 'Bureau, chaise, rangement.', keywords: ['mobilier', 'meuble', 'chaise', 'bureau', 'ikea'], source: `${pcg('6063')}; ${pcg('2184')}` },
   { id: 'outillage', label: 'Outils et machines', group: 'Équipement', kind: 'expense', account: '6063', vatRateBp: STANDARD, vatRule: 'standard',
-    question: durable('2155', 'Oui, une machine ou un outil durable', 'Non, un consommable'),
-    hint: 'Outillage, machines, petit équipement d’atelier.', keywords: ['outil', 'outillage', 'machine', 'bricolage'], source: `${pcg('6063', 'Fournitures d’entretien et de petit équipement')}; ${pcg('2155', 'Outillages industriels')}` },
+    question: durable('2155', 'Oui, une machine ou un outil durable', 'Non, un consommable', 'tools'),
+    hint: 'Outillage, machines, petit équipement d’atelier.', keywords: ['outil', 'outillage', 'machine', 'bricolage'], source: `${pcg('6063')}; ${pcg('2155')}` },
   { id: 'fournitures', label: 'Fournitures de bureau', group: 'Équipement', kind: 'expense', account: '6064', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Papier, cartouches, petites fournitures.', keywords: ['fournitures', 'papeterie', 'papier', 'cartouche', 'stylo'], source: pcg('6064', 'Fournitures administratives') },
+    hint: 'Papier, cartouches, petites fournitures.', keywords: ['fournitures', 'papeterie', 'papier', 'cartouche', 'stylo'], source: pcg('6064') },
 
   // Achats et sous-traitance
   { id: 'marchandises', label: 'Marchandises à revendre', group: 'Achats et sous-traitance', kind: 'expense', account: '607', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Ce que vous achetez pour le revendre tel quel.', keywords: ['marchandises', 'stock', 'revente', 'grossiste'], source: pcg('607', 'Achats de marchandises') },
+    hint: 'Ce que vous achetez pour le revendre tel quel.', keywords: ['marchandises', 'stock', 'revente', 'grossiste'], source: pcg('607') },
   { id: 'matieres-premieres', label: 'Matières premières', group: 'Achats et sous-traitance', kind: 'expense', account: '601', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Ce que vous transformez pour fabriquer vos produits.', keywords: ['matieres', 'premieres', 'fabrication', 'composants'], source: pcg('601', 'Achats stockés, matières premières et fournitures') },
+    hint: 'Ce que vous transformez pour fabriquer vos produits.', keywords: ['matieres', 'premieres', 'fabrication', 'composants'], source: pcg('601') },
   { id: 'emballages', label: 'Emballages', group: 'Achats et sous-traitance', kind: 'expense', account: '6026', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Cartons, sachets, matériel d’expédition.', keywords: ['emballage', 'carton', 'colis', 'raja'], source: pcg('6026', 'Emballages') },
+    hint: 'Cartons, sachets, matériel d’expédition.', keywords: ['emballage', 'carton', 'colis', 'raja'], source: pcg('6026') },
   { id: 'sous-traitance', label: 'Sous-traitance', group: 'Achats et sous-traitance', kind: 'expense', account: '611', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Une partie de votre travail confiée à un autre professionnel.', keywords: ['sous-traitance', 'freelance', 'prestataire', 'sous traitant'], source: pcg('611', 'Sous-traitance générale') },
+    hint: 'Une partie de votre travail confiée à un autre professionnel.', keywords: ['sous-traitance', 'freelance', 'prestataire', 'sous traitant'], source: pcg('611') },
   { id: 'prestations', label: 'Études et prestations achetées', group: 'Achats et sous-traitance', kind: 'expense', account: '604', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Études, prestations intégrées à ce que vous vendez.', keywords: ['etude', 'prestation', 'service'], source: pcg('604', 'Achats d’études et prestations de services') },
+    hint: 'Études, prestations intégrées à ce que vous vendez.', keywords: ['etude', 'prestation', 'service'], source: pcg('604') },
   { id: 'livraisons', label: 'Livraisons et transport de marchandises', group: 'Achats et sous-traitance', kind: 'expense', account: '6241', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Envoi de colis, transporteur, coursier.', keywords: ['livraison', 'transporteur', 'colissimo', 'chronopost', 'dhl', 'ups', 'coursier'], source: pcg('6241', 'Transports sur achats') },
+    hint: 'Envoi de colis, transporteur, coursier.', keywords: ['livraison', 'transporteur', 'colissimo', 'chronopost', 'dhl', 'ups', 'coursier'], source: pcg('6241') },
 
   // Communication et logiciels
   { id: 'telephone-internet', label: 'Téléphone et internet', group: 'Communication et logiciels', kind: 'expense', account: '626', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Forfait mobile, box internet, ligne fixe.', keywords: ['telephone', 'internet', 'mobile', 'box', 'forfait', 'free', 'orange', 'sfr', 'bouygues'], source: pcg('626', 'Frais postaux et de télécommunications') },
+    hint: 'Forfait mobile, box internet, ligne fixe.', keywords: ['telephone', 'internet', 'mobile', 'box', 'forfait', 'free', 'orange', 'sfr', 'bouygues'], source: pcg('626') },
   { id: 'logiciels', label: 'Logiciels et abonnements', group: 'Communication et logiciels', kind: 'expense', account: '6511', vatRateBp: STANDARD, vatRule: 'standard', question: SUPPLIER_VAT,
     hint: 'Abonnements en ligne, licences de logiciels.', keywords: ['logiciel', 'abonnement', 'saas', 'licence', 'application', 'adobe', 'microsoft', 'google'],
-    source: `${pcg('6511', 'Redevances pour concessions, brevets, licences, solutions informatiques')} (règlement ANC n° 2022-06)` },
+    source: `${pcg('6511')} (règlement ANC n° 2022-06)` },
   { id: 'hebergement-web', label: 'Hébergement web et noms de domaine', group: 'Communication et logiciels', kind: 'expense', account: '6511', vatRateBp: STANDARD, vatRule: 'standard', question: SUPPLIER_VAT,
-    hint: 'Serveurs, site internet, noms de domaine.', keywords: ['hebergement', 'serveur', 'domaine', 'site', 'cloud', 'ovh'], source: pcg('6511', 'Redevances pour solutions informatiques') },
+    hint: 'Serveurs, site internet, noms de domaine.', keywords: ['hebergement', 'serveur', 'domaine', 'site', 'cloud', 'ovh'], source: pcg('6511') },
+  // LAW-MISSING: universal postal service exempt, CGI art. 261, 4, 11°
   { id: 'courrier', label: 'Courrier et timbres', group: 'Communication et logiciels', kind: 'expense', account: '626', vatRateBp: 0, vatRule: 'none',
     hint: 'Timbres et lettres recommandées (sans TVA).', keywords: ['courrier', 'timbre', 'poste', 'recommande', 'lettre'],
-    source: `${pcg('626', 'Frais postaux et de télécommunications')}; CGI art. 261, 4, 11° (service universel postal exonéré)` },
+    source: `${pcg('626')}; CGI art. 261, 4, 11° (service universel postal exonéré)` },
   { id: 'publicite', label: 'Publicité et marketing', group: 'Communication et logiciels', kind: 'expense', account: '623', vatRateBp: STANDARD, vatRule: 'standard', question: SUPPLIER_VAT,
-    hint: 'Annonces en ligne, cartes de visite, flyers, site.', keywords: ['publicite', 'marketing', 'annonce', 'ads', 'flyer', 'cartes de visite', 'communication'], source: pcg('623', 'Publicité, publications, relations publiques') },
+    hint: 'Annonces en ligne, cartes de visite, flyers, site.', keywords: ['publicite', 'marketing', 'annonce', 'ads', 'flyer', 'cartes de visite', 'communication'], source: pcg('623') },
   { id: 'salons', label: 'Salons et événements', group: 'Communication et logiciels', kind: 'expense', account: '6233', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Stand, inscription à un salon professionnel.', keywords: ['salon', 'foire', 'exposition', 'evenement', 'stand'], source: pcg('6233', 'Foires et expositions') },
+    hint: 'Stand, inscription à un salon professionnel.', keywords: ['salon', 'foire', 'exposition', 'evenement', 'stand'], source: pcg('6233') },
   { id: 'cadeaux-clients', label: 'Cadeaux clients', group: 'Communication et logiciels', kind: 'expense', account: '6234', vatRateBp: STANDARD, vatRule: 'gift',
-    hint: 'TVA récupérable jusqu’à 73 € TTC par personne et par an.', keywords: ['cadeau', 'cadeaux', 'clients', 'chocolats', 'vin'],
-    source: `${pcg('6234', 'Cadeaux à la clientèle')}; CGI ann. II art. 206, IV, 2, 3° et ann. IV art. 28-00 A (73 € TTC)` },
+    hint: `TVA récupérable jusqu’à ${GIFT_CEILING} par personne et par an.`, keywords: ['cadeau', 'cadeaux', 'clients', 'chocolats', 'vin'],
+    source: `${pcg('6234')}; CGI ann. II art. 206, IV, 2, 3° et ann. IV art. 28-00 A` },
 
   // Déplacements et repas
   { id: 'deplacements', label: 'Déplacements', group: 'Déplacements et repas', kind: 'expense', account: '6251', vatRateBp: INTERMEDIATE, vatRule: 'passenger-transport',
     hint: 'Train, avion, taxi, VTC (TVA non récupérable).', keywords: ['train', 'avion', 'taxi', 'vtc', 'uber', 'sncf', 'voyage', 'deplacement', 'billet'],
-    source: `${pcg('6251', 'Voyages et déplacements')}; CGI ann. II art. 206, IV, 2, 5° (transport de personnes)` },
+    source: `${pcg('6251')}; CGI ann. II art. 206, IV, 2, 5° (transport de personnes)` },
   { id: 'hotel', label: 'Hôtel en déplacement', group: 'Déplacements et repas', kind: 'expense', account: '6256', vatRateBp: INTERMEDIATE, vatRule: 'staff-lodging',
     hint: 'Nuits d’hôtel lors d’un déplacement (TVA non récupérable).', keywords: ['hotel', 'nuit', 'hebergement', 'airbnb', 'booking'],
-    source: `${pcg('6256', 'Missions')}; CGI ann. II art. 206, IV, 2, 2° (logement des dirigeants et du personnel)` },
+    source: `${pcg('6256')}; CGI ann. II art. 206, IV, 2, 2° (logement des dirigeants et du personnel)` },
   { id: 'repas-affaires', label: "Repas d'affaires", group: 'Déplacements et repas', kind: 'expense', account: '6257', vatRateBp: INTERMEDIATE, vatRule: 'standard',
     question: MEAL_GUESTS, notePrompt: 'Avec qui ? Ajoutez une note pour votre comptable',
-    hint: 'Restaurant avec des clients, ou repas seul en déplacement.', keywords: ['restaurant', 'repas', 'dejeuner', 'diner', 'resto', 'brasserie'], source: `${pcg('6257', 'Réceptions')}; ${MEAL_GUESTS.source}` },
+    hint: 'Restaurant avec des clients, ou repas seul en déplacement.', keywords: ['restaurant', 'repas', 'dejeuner', 'diner', 'resto', 'brasserie'], source: `${pcg('6257')}; ${MEAL_GUESTS.source}` },
   { id: 'peages-parking', label: 'Péages et parking', group: 'Déplacements et repas', kind: 'expense', account: '6251', vatRateBp: STANDARD, vatRule: 'standard',
     hint: 'Autoroute, stationnement lors de déplacements professionnels.', keywords: ['peage', 'autoroute', 'parking', 'stationnement'],
-    source: `${pcg('6251', 'Voyages et déplacements')}; BOI-TVA-DED-40-40, § 30 (stationnement) et § 330 (péages autoroutiers : TVA déductible par l’usager)` },
+    source: `${pcg('6251')}; BOI-TVA-DED-40-40, § 30 (stationnement) et § 330 (péages autoroutiers : TVA déductible par l’usager)` },
 
   // Véhicule
   { id: 'carburant', label: 'Carburant', group: 'Véhicule', kind: 'expense', account: '6061', vatRateBp: STANDARD, vatRule: 'fuel', question: vehicle('6061'),
     // Electricity is not in the fuel limitation of CGI art. 298, 4, 1° (gazoles, essences; GPL and gaz naturels 50 %;
     // CIBS art. L221-38 from 2027): a recharge is not steered to this 80 % rule.
     hint: 'Essence, gazole.', keywords: ['carburant', 'essence', 'gazole', 'diesel', 'station', 'total', 'shell', 'esso'],
-    source: `${pcg('6061', 'Fournitures non stockables (eau, énergie)')}; CGI art. 298, 4, 1°, a` },
+    source: `${pcg('6061')}; CGI art. 298, 4, 1°, a` },
   { id: 'location-vehicule', label: 'Location ou leasing de véhicule', group: 'Véhicule', kind: 'expense', account: '6135', vatRateBp: STANDARD, vatRule: 'passenger-vehicle', question: vehicle('6135'),
     hint: 'Location courte durée, location longue durée, leasing.', keywords: ['location', 'leasing', 'lld', 'loa', 'voiture', 'vehicule'],
-    source: `${pcg('6135', 'Locations mobilières')}; CGI ann. II art. 206, IV, 2, 6°` },
+    source: `${pcg('6135')}; CGI ann. II art. 206, IV, 2, 6°` },
   { id: 'entretien-vehicule', label: 'Entretien et réparation du véhicule', group: 'Véhicule', kind: 'expense', account: '6155', vatRateBp: STANDARD, vatRule: 'passenger-vehicle', question: vehicle('6155'),
     hint: 'Garage, pneus, contrôle technique.', keywords: ['garage', 'pneus', 'vidange', 'controle technique', 'reparation', 'norauto', 'midas'],
-    source: `${pcg('6155', 'Entretien et réparation sur biens mobiliers')}; CGI ann. II art. 206, IV, 2, 6°` },
+    source: `${pcg('6155')}; CGI ann. II art. 206, IV, 2, 6°` },
 
   // Services et honoraires
   { id: 'honoraires', label: 'Honoraires (comptable, avocat, conseil)', group: 'Services et honoraires', kind: 'expense', account: '6226', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Expert-comptable, avocat, consultant.', keywords: ['honoraires', 'comptable', 'avocat', 'conseil', 'consultant', 'notaire'], source: pcg('6226', 'Honoraires') },
-  { id: 'formalites', label: 'Formalités et frais juridiques', group: 'Services et honoraires', kind: 'expense', account: '6227', vatRateBp: 0, vatRule: 'none',
-    hint: 'Greffe, annonces légales, dépôt de marque.', keywords: ['greffe', 'formalites', 'kbis', 'inpi', 'annonce legale', 'juridique'], source: pcg('6227', 'Frais d’actes et de contentieux') },
+    hint: 'Expert-comptable, avocat, consultant.', keywords: ['honoraires', 'comptable', 'avocat', 'conseil', 'consultant', 'notaire'], source: pcg('6226') },
+  // LAW-MISSING: VAT on the émoluments of the greffiers des tribunaux de commerce and on legal notices (services at the normal rate, CGI art. 256 and 278), none on the redevances of the INPI (CGI art. 256 B)
+  // Greffe émoluments bear VAT, INPI redevances do not: the VAT shown on the receipt is deducted, none when it shows none (GAPS 151)
+  { id: 'formalites', label: 'Formalités et frais juridiques', group: 'Services et honoraires', kind: 'expense', account: '6227', vatRateBp: 0, vatRule: 'detected',
+    detectedNoneNote: 'Aucune TVA lue sur le justificatif (redevances de l’INPI, droits sans TVA)',
+    hint: 'Greffe, Kbis, dépôt de marque (la TVA du justificatif est récupérée).', keywords: ['greffe', 'formalites', 'kbis', 'inpi', 'juridique'],
+    source: `${pcg('6227')}; CGI art. 256 (émoluments du greffe soumis à la TVA), 256 B (INPI)` },
+  // Legal notices are a service of the newspaper taxed at the normal rate (GAPS 151)
+  { id: 'annonces-legales', label: 'Annonces légales', group: 'Services et honoraires', kind: 'expense', account: '6231', vatRateBp: STANDARD, vatRule: 'standard',
+    hint: 'Publication d’une annonce légale dans un journal habilité (avec TVA).', keywords: ['annonce legale', 'annonces legales', 'jal', 'publication legale', 'bodacc'],
+    source: `${pcg('6231')}; CGI art. 256 et 278 (taux normal)` },
   { id: 'assurances', label: 'Assurances', group: 'Services et honoraires', kind: 'expense', account: '616', vatRateBp: 0, vatRule: 'none',
     hint: 'Responsabilité civile, multirisque, assurance du local (sans TVA).', keywords: ['assurance', 'rc pro', 'multirisque', 'axa', 'allianz', 'hiscox'],
-    source: `${pcg('616', 'Primes d’assurances')}; CGI art. 261 C, 2° (opérations d’assurance exonérées)` },
+    source: `${pcg('616')}; CGI art. 261 C, 2° (opérations d’assurance exonérées)` },
   { id: 'formation', label: 'Formation', group: 'Services et honoraires', kind: 'expense', account: '6185', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Stage, cours, conférence, séminaire.', keywords: ['formation', 'stage', 'cours', 'seminaire', 'conference'], source: pcg('6185', 'Frais de colloques, séminaires, conférences') },
+    hint: 'Stage, cours, conférence, séminaire.', keywords: ['formation', 'stage', 'cours', 'seminaire', 'conference'], source: pcg('6185') },
   { id: 'documentation', label: 'Livres, presse et documentation', group: 'Services et honoraires', kind: 'expense', account: '6181', vatRateBp: REDUCED, vatRule: 'standard',
     hint: 'Livres, abonnements de presse professionnelle.', keywords: ['livre', 'presse', 'journal', 'magazine', 'documentation'],
-    source: `${pcg('6181', 'Documentation générale')}; CGI art. 278-0 bis, A (livres, 5,5 %)` },
+    source: `${pcg('6181')}; CGI art. 278-0 bis, A (livres, ${ratePercent(REDUCED)})` },
   { id: 'cotisations-pro', label: 'Cotisations professionnelles', group: 'Services et honoraires', kind: 'expense', account: '6281', vatRateBp: 0, vatRule: 'none',
-    hint: 'Syndicat, ordre, association professionnelle.', keywords: ['cotisation', 'syndicat', 'ordre', 'association', 'adhesion'], source: pcg('6281', 'Concours divers (cotisations)') },
+    hint: 'Syndicat, ordre, association professionnelle.', keywords: ['cotisation', 'syndicat', 'ordre', 'association', 'adhesion'], source: pcg('6281') },
   { id: 'recrutement', label: 'Recrutement', group: 'Services et honoraires', kind: 'expense', account: '6284', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Annonces d’emploi, cabinet de recrutement.', keywords: ['recrutement', 'emploi', 'annonce', 'indeed', 'welcome'], source: pcg('6284', 'Frais de recrutement de personnel') },
+    hint: 'Annonces d’emploi, cabinet de recrutement.', keywords: ['recrutement', 'emploi', 'annonce', 'indeed', 'welcome'], source: pcg('6284') },
   { id: 'interim', label: 'Intérim', group: 'Services et honoraires', kind: 'expense', account: '6211', vatRateBp: STANDARD, vatRule: 'standard',
-    hint: 'Personnel mis à disposition par une agence.', keywords: ['interim', 'agence', 'adecco', 'manpower', 'randstad'], source: pcg('6211', 'Personnel intérimaire') },
+    hint: 'Personnel mis à disposition par une agence.', keywords: ['interim', 'agence', 'adecco', 'manpower', 'randstad'], source: pcg('6211') },
   { id: 'dons', label: 'Dons et pourboires', group: 'Services et honoraires', kind: 'expense', account: '6238', vatRateBp: 0, vatRule: 'none',
-    hint: 'Dons courants à une association, pourboires.', keywords: ['don', 'pourboire', 'association', 'mecenat'], source: pcg('6238', 'Divers (pourboires, dons courants)') },
+    hint: 'Dons courants à une association, pourboires.', keywords: ['don', 'pourboire', 'association', 'mecenat'], source: pcg('6238') },
   { id: 'amendes', label: 'Amendes et pénalités', group: 'Services et honoraires', kind: 'expense', account: '6582', vatRateBp: 0, vatRule: 'none',
     hint: 'Contravention, pénalité de retard (non déductibles du bénéfice).', keywords: ['amende', 'contravention', 'penalite', 'antai', 'majoration'],
-    source: `${pcg('6582', 'Pénalités, amendes fiscales et pénales')}; CGI art. 39, 2` },
+    source: `${pcg('6582')}; CGI art. 39, 2` },
 
   // Banque et finances
   { id: 'frais-bancaires', label: 'Frais bancaires', group: 'Banque et finances', kind: 'expense', account: '627', vatRateBp: 0, vatRule: 'detected',
     hint: 'Abonnement du compte, frais de carte, commissions.', keywords: ['frais', 'banque', 'commission', 'carte', 'abonnement bancaire', 'qonto', 'shine'],
-    source: `${pcg('627', 'Services bancaires et assimilés')}; CGI art. 261 C, 1° (opérations bancaires exonérées) et 260 B (option de la banque : seule la TVA lue sur la facture est déduite)` },
+    source: `${pcg('627')}; CGI art. 261 C, 1° (opérations bancaires exonérées) et 260 B (option de la banque : seule la TVA lue sur la facture est déduite)` },
   { id: 'commissions-paiement', label: 'Commissions de paiement en ligne', group: 'Banque et finances', kind: 'expense', account: '6278', vatRateBp: 0, vatRule: 'detected',
     hint: 'Frais de Stripe, SumUp, PayPal sur vos encaissements.', keywords: ['stripe', 'sumup', 'paypal', 'commission', 'terminal'],
-    source: `${pcg('6278', 'Autres frais et commissions sur prestations de services')}; CGI art. 261 C, 1° et 260 B (seule la TVA lue sur la facture est déduite)` },
+    source: `${pcg('6278')}; CGI art. 261 C, 1° et 260 B (seule la TVA lue sur la facture est déduite)` },
   { id: 'agios', label: 'Agios et intérêts bancaires', group: 'Banque et finances', kind: 'expense', account: '6616', vatRateBp: 0, vatRule: 'none',
-    hint: 'Intérêts de découvert.', keywords: ['agios', 'decouvert', 'interets debiteurs'], source: pcg('6616', 'Intérêts bancaires et sur opérations de financement') },
+    hint: 'Intérêts de découvert.', keywords: ['agios', 'decouvert', 'interets debiteurs'], source: pcg('6616') },
   { id: 'interets-emprunt', label: "Intérêts d'emprunt", group: 'Banque et finances', kind: 'expense', account: '6611', vatRateBp: 0, vatRule: 'none',
-    hint: 'La part d’intérêts d’une échéance de prêt.', keywords: ['interets', 'emprunt', 'pret'], source: pcg('6611', 'Intérêts des emprunts et dettes') },
+    hint: 'La part d’intérêts d’une échéance de prêt.', keywords: ['interets', 'emprunt', 'pret'], source: pcg('6611') },
   { id: 'remboursement-emprunt', label: "Remboursement d'emprunt", group: 'Banque et finances', kind: 'other', account: '164', vatRateBp: 0, vatRule: 'none',
     hint: 'Échéance d’un prêt bancaire : votre comptable isolera les intérêts.', keywords: ['emprunt', 'pret', 'echeance', 'credit', 'remboursement'],
-    source: pcg('164', 'Emprunts auprès des établissements de crédit') },
+    source: pcg('164') },
 
   // Personnel et dirigeant
   { id: 'salaires', label: 'Salaires versés', group: 'Personnel et dirigeant', kind: 'other', account: '421', vatRateBp: 0, vatRule: 'none',
-    hint: 'Virement du salaire net à un salarié.', keywords: ['salaire', 'paie', 'remuneration', 'net'], source: pcg('421', 'Personnel, rémunérations dues') },
+    hint: 'Virement du salaire net à un salarié.', keywords: ['salaire', 'paie', 'remuneration', 'net'], source: pcg('421') },
   { id: 'remuneration-dirigeant', label: 'Rémunération du dirigeant', group: 'Personnel et dirigeant', kind: 'expense', account: '6411', vatRateBp: 0, vatRule: 'none',
-    hint: 'Ce que la société verse au gérant ou au président pour son travail.', keywords: ['remuneration', 'gerant', 'president', 'dirigeant'], source: pcg('6411', 'Salaires, appointements') },
+    hint: 'Ce que la société verse au gérant ou au président pour son travail.', keywords: ['remuneration', 'gerant', 'president', 'dirigeant'], source: pcg('6411') },
   { id: 'charges-sociales', label: 'Charges sociales des salariés', group: 'Personnel et dirigeant', kind: 'other', account: '431', vatRateBp: 0, vatRule: 'none',
-    hint: 'Cotisations URSSAF sur les salaires.', keywords: ['urssaf', 'cotisations', 'charges sociales', 'dsn'], source: pcg('431', 'Sécurité sociale') },
+    hint: 'Cotisations URSSAF sur les salaires.', keywords: ['urssaf', 'cotisations', 'charges sociales', 'dsn'], source: pcg('431') },
   { id: 'retraite-salaries', label: 'Retraite complémentaire des salariés', group: 'Personnel et dirigeant', kind: 'other', account: '437', vatRateBp: 0, vatRule: 'none',
-    hint: 'Agirc-Arrco et caisses de retraite des salariés.', keywords: ['retraite', 'agirc', 'arrco', 'complementaire'], source: pcg('437', 'Autres organismes sociaux') },
+    hint: 'Agirc-Arrco et caisses de retraite des salariés.', keywords: ['retraite', 'agirc', 'arrco', 'complementaire'], source: pcg('437') },
   { id: 'cotisations-dirigeant', label: 'Cotisations sociales du dirigeant', group: 'Personnel et dirigeant', kind: 'expense', account: '646', vatRateBp: 0, vatRule: 'none',
-    hint: 'URSSAF des indépendants, caisse de retraite du gérant.', keywords: ['cotisations', 'urssaf', 'independant', 'cipav', 'retraite', 'gerant', 'tns'], source: pcg('646', 'Cotisations sociales personnelles de l’exploitant') },
+    hint: 'URSSAF des indépendants, caisse de retraite du gérant.', keywords: ['cotisations', 'urssaf', 'independant', 'cipav', 'retraite', 'gerant', 'tns'], source: pcg('646') },
   { id: 'mutuelle', label: 'Mutuelle et prévoyance', group: 'Personnel et dirigeant', kind: 'expense', account: '6452', vatRateBp: 0, vatRule: 'none',
     hint: 'Complémentaire santé et prévoyance des salariés (sans TVA).', keywords: ['mutuelle', 'prevoyance', 'sante', 'alan', 'malakoff'],
-    source: `${pcg('6452', 'Cotisations aux mutuelles')}; CGI art. 261 C, 2°` },
+    source: `${pcg('6452')}; CGI art. 261 C, 2°` },
   { id: 'medecine-travail', label: 'Médecine du travail', group: 'Personnel et dirigeant', kind: 'expense', account: '6475', vatRateBp: 0, vatRule: 'none',
-    hint: 'Service de santé au travail.', keywords: ['medecine', 'travail', 'sante au travail'], source: pcg('6475', 'Médecine du travail, pharmacie') },
+    hint: 'Service de santé au travail.', keywords: ['medecine', 'travail', 'sante au travail'], source: pcg('6475') },
   { id: 'prelevement-source', label: 'Prélèvement à la source des salariés', group: 'Personnel et dirigeant', kind: 'other', account: '4421', vatRateBp: 0, vatRule: 'none',
-    hint: 'Impôt sur le revenu retenu sur les salaires et reversé aux impôts.', keywords: ['prelevement a la source', 'pas', 'impot', 'salaries'], source: pcg('4421', 'Prélèvements à la source (impôt sur le revenu)') },
+    hint: 'Impôt sur le revenu retenu sur les salaires et reversé aux impôts.', keywords: ['prelevement a la source', 'pas', 'impot', 'salaries'], source: pcg('4421') },
 
   // Impôts et taxes
   { id: 'impots-taxes', label: 'Impôts et taxes (CFE, taxe foncière)', group: 'Impôts et taxes', kind: 'expense', account: '6351', vatRateBp: 0, vatRule: 'none',
-    hint: 'Cotisation foncière des entreprises, taxes locales.', keywords: ['cfe', 'taxe', 'impots', 'fonciere', 'cvae'], source: pcg('6351', 'Impôts directs (sauf impôts sur les bénéfices)') },
+    hint: 'Cotisation foncière des entreprises, taxes locales.', keywords: ['cfe', 'taxe', 'impots', 'fonciere', 'cvae'], source: pcg('6351') },
   { id: 'impot-societes', label: 'Impôt sur les sociétés', group: 'Impôts et taxes', kind: 'other', account: '444', vatRateBp: 0, vatRule: 'none',
-    hint: 'Acomptes et solde de l’impôt sur les bénéfices.', keywords: ['impot sur les societes', 'is', 'acompte', 'benefices'], source: pcg('444', 'État, impôts sur les bénéfices') },
+    hint: 'Acomptes et solde de l’impôt sur les bénéfices.', keywords: ['impot sur les societes', 'is', 'acompte', 'benefices'], source: pcg('444') },
   { id: 'tva-payee', label: 'TVA payée aux impôts', group: 'Impôts et taxes', kind: 'other', account: '4455', vatRateBp: 0, vatRule: 'none',
-    hint: 'Paiement de votre déclaration de TVA.', keywords: ['tva', 'declaration', 'ca3', 'ca12'], source: pcg('4455', 'Taxes sur le chiffre d’affaires à décaisser') },
+    hint: 'Paiement de votre déclaration de TVA.', keywords: ['tva', 'declaration', 'ca3', 'ca12'], source: pcg('4455') },
 
   // Mouvements d'argent
   { id: 'retrait-especes', label: "Retrait d'espèces", group: "Mouvements d'argent", kind: 'other', account: '53', vatRateBp: 0, vatRule: 'none',
-    hint: 'Argent retiré au distributeur pour la caisse de la société.', keywords: ['retrait', 'especes', 'distributeur', 'dab', 'caisse'], source: pcg('53', 'Caisse') },
+    hint: 'Argent retiré au distributeur pour la caisse de la société.', keywords: ['retrait', 'especes', 'distributeur', 'dab', 'caisse'], source: pcg('53') },
   { id: 'virement-interne', label: 'Virement entre vos comptes', group: "Mouvements d'argent", kind: 'other', account: '58', vatRateBp: 0, vatRule: 'none',
-    hint: 'Argent passé d’un compte de la société à un autre.', keywords: ['virement', 'interne', 'transfert', 'epargne', 'compte'], source: pcg('58', 'Virements internes') },
+    hint: 'Argent passé d’un compte de la société à un autre.', keywords: ['virement', 'interne', 'transfert', 'epargne', 'compte'], source: pcg('58') },
   { id: 'compte-courant-associe', label: 'Compte courant d’associé', group: "Mouvements d'argent", kind: 'other', account: '455', vatRateBp: 0, vatRule: 'none',
-    hint: 'Argent prêté par un associé à la société, ou qui lui est rendu.', keywords: ['associe', 'compte courant', 'apport', 'remboursement'], source: pcg('455', 'Associés, comptes courants') },
+    hint: 'Argent prêté par un associé à la société, ou qui lui est rendu.', keywords: ['associe', 'compte courant', 'apport', 'remboursement'], source: pcg('455') },
   { id: 'dividendes', label: 'Dividendes versés', group: "Mouvements d'argent", kind: 'other', account: '457', vatRateBp: 0, vatRule: 'none',
-    hint: 'Bénéfices distribués aux associés.', keywords: ['dividendes', 'distribution', 'associes'], source: pcg('457', 'Associés, dividendes à payer') },
+    hint: 'Bénéfices distribués aux associés.', keywords: ['dividendes', 'distribution', 'associes'], source: pcg('457') },
 
   // Recettes
   { id: 'ventes-prestations', label: 'Ventes de prestations', group: 'Recettes', kind: 'income', account: '706', vatRateBp: STANDARD, vatRule: 'standard', question: SALE_VAT_RATE,
-    hint: 'Ce que vos clients vous paient pour un service.', keywords: ['vente', 'prestation', 'client', 'facture', 'mission', 'honoraires'], source: `${pcg('706', 'Prestations de services')}; ${pcg('44571', 'TVA collectée')}` },
+    hint: 'Ce que vos clients vous paient pour un service.', keywords: ['vente', 'prestation', 'client', 'facture', 'mission', 'honoraires'], source: `${pcg('706')}; ${pcg('44571')}` },
   { id: 'ventes-marchandises', label: 'Ventes de marchandises', group: 'Recettes', kind: 'income', account: '707', vatRateBp: STANDARD, vatRule: 'standard', question: SALE_VAT_RATE,
-    hint: 'Revente de produits achetés.', keywords: ['vente', 'marchandises', 'boutique', 'commande'], source: `${pcg('707', 'Ventes de marchandises')}; ${pcg('44571', 'TVA collectée')}` },
+    hint: 'Revente de produits achetés.', keywords: ['vente', 'marchandises', 'boutique', 'commande'], source: `${pcg('707')}; ${pcg('44571')}` },
   { id: 'ventes-produits', label: 'Ventes de produits fabriqués', group: 'Recettes', kind: 'income', account: '701', vatRateBp: STANDARD, vatRule: 'standard', question: SALE_VAT_RATE,
-    hint: 'Vente de ce que vous fabriquez.', keywords: ['vente', 'produits', 'fabrication'], source: `${pcg('701', 'Ventes de produits finis')}; ${pcg('44571', 'TVA collectée')}` },
+    hint: 'Vente de ce que vous fabriquez.', keywords: ['vente', 'produits', 'fabrication'], source: `${pcg('701')}; ${pcg('44571')}` },
   { id: 'paiement-client', label: 'Paiement d’une facture déjà enregistrée', group: 'Recettes', kind: 'other', account: '411', vatRateBp: 0, vatRule: 'none',
-    hint: 'Le client règle une facture que vous avez déjà saisie dans Kledg.', keywords: ['client', 'reglement', 'facture', 'paiement'], source: pcg('411', 'Clients') },
+    hint: 'Le client règle une facture que vous avez déjà saisie dans Kledg.', keywords: ['client', 'reglement', 'facture', 'paiement'], source: pcg('411') },
   { id: 'subvention', label: "Subvention d'exploitation", group: 'Recettes', kind: 'income', account: '741', vatRateBp: 0, vatRule: 'none',
     hint: 'Aide publique pour votre activité : région, État, Bpifrance, CAF, aide à l’embauche.', keywords: ['subvention', 'aide', 'region', 'bpi', 'caf', 'asp', 'france travail', 'embauche', 'apprentissage'],
-    source: `${pcg('741', 'Subventions d’exploitation')}; CGI art. 256 et BOI-TVA-BASE-10-10-10 (subvention sans contrepartie : hors champ de la TVA)` },
+    source: `${pcg('741')}; CGI art. 256 et BOI-TVA-BASE-10-10-10 (subvention sans contrepartie : hors champ de la TVA)` },
   { id: 'interets-recus', label: 'Intérêts reçus', group: 'Recettes', kind: 'income', account: '768', vatRateBp: 0, vatRule: 'none',
-    hint: 'Intérêts d’un compte rémunéré ou d’un placement.', keywords: ['interets', 'livret', 'placement', 'remuneration'], source: `${pcg('768', 'Autres produits financiers')}; CGI art. 261 C, 1° (opérations financières exonérées)` },
+    hint: 'Intérêts d’un compte rémunéré ou d’un placement.', keywords: ['interets', 'livret', 'placement', 'remuneration'], source: `${pcg('768')}; CGI art. 261 C, 1° (opérations financières exonérées)` },
   { id: 'indemnites-recues', label: 'Indemnités et remboursements reçus', group: 'Recettes', kind: 'income', account: '758', vatRateBp: 0, vatRule: 'none',
-    hint: 'Indemnité d’assurance, dédommagement.', keywords: ['indemnite', 'assurance', 'dedommagement', 'remboursement'], source: pcg('758', 'Indemnités et autres produits') },
+    hint: 'Indemnité d’assurance, dédommagement.', keywords: ['indemnite', 'assurance', 'dedommagement', 'remboursement'], source: pcg('758') },
   { id: 'versement-associe', label: 'Argent versé par un associé ou le dirigeant', group: 'Recettes', kind: 'other', account: '455', vatRateBp: 0, vatRule: 'none', question: OWNER_MONEY,
-    hint: 'Virement de votre compte personnel vers celui de la société.', keywords: ['associe', 'dirigeant', 'gerant', 'president', 'virement', 'personnel', 'apport'], source: `${pcg('455', 'Associés, comptes courants')}; ${OWNER_MONEY.source}` },
+    hint: 'Virement de votre compte personnel vers celui de la société.', keywords: ['associe', 'dirigeant', 'gerant', 'president', 'virement', 'personnel', 'apport'], source: `${pcg('455')}; ${OWNER_MONEY.source}` },
   { id: 'apport-capital', label: 'Apport en capital', group: 'Recettes', kind: 'other', account: '1013', vatRateBp: 0, vatRule: 'none',
-    hint: 'Argent versé par les associés à la création ou lors d’une augmentation de capital.', keywords: ['capital', 'apport', 'creation', 'augmentation'], source: pcg('1013', 'Capital souscrit, appelé, versé') },
+    hint: 'Argent versé par les associés à la création ou lors d’une augmentation de capital.', keywords: ['capital', 'apport', 'creation', 'augmentation'], source: pcg('1013') },
   { id: 'emprunt-recu', label: 'Emprunt reçu', group: 'Recettes', kind: 'other', account: '164', vatRateBp: 0, vatRule: 'none',
-    hint: 'Somme prêtée par la banque ou Bpifrance, versée sur votre compte.', keywords: ['emprunt', 'pret', 'deblocage', 'credit'], source: pcg('164', 'Emprunts auprès des établissements de crédit') },
+    hint: 'Somme prêtée par la banque ou Bpifrance, versée sur votre compte.', keywords: ['emprunt', 'pret', 'deblocage', 'credit'], source: pcg('164') },
   { id: 'remboursement-tva', label: 'Remboursement de TVA', group: 'Recettes', kind: 'other', account: '44567', vatRateBp: 0, vatRule: 'none', exactAccount: true,
     hint: 'Crédit de TVA remboursé par les impôts.', keywords: ['tva', 'remboursement', 'credit de tva'],
-    source: `${pcg('44567', 'Crédit de TVA à reporter')}; PCG art. 1214-44; BOI-TVA-DED-50-20-20 (remboursement des crédits de TVA)` },
+    source: `${pcg('44567')}; PCG art. 1214-44; BOI-TVA-DED-50-20-20 (remboursement des crédits de TVA)` },
   { id: 'depot-garantie-rendu', label: 'Dépôt de garantie rendu', group: 'Recettes', kind: 'other', account: '275', vatRateBp: 0, vatRule: 'none',
-    hint: 'Caution de vos locaux ou d’une location que l’on vous restitue.', keywords: ['caution', 'depot de garantie', 'restitution', 'garantie'], source: pcg('275', 'Dépôts et cautionnements versés') },
+    hint: 'Caution de vos locaux ou d’une location que l’on vous restitue.', keywords: ['caution', 'depot de garantie', 'restitution', 'garantie'], source: pcg('275') },
   { id: 'depot-especes', label: "Dépôt d'espèces", group: 'Recettes', kind: 'other', account: '53', vatRateBp: 0, vatRule: 'none',
-    hint: 'Argent de la caisse déposé à la banque.', keywords: ['especes', 'versement', 'depot', 'caisse', 'liquide'], source: pcg('53', 'Caisse') },
+    hint: 'Argent de la caisse déposé à la banque.', keywords: ['especes', 'versement', 'depot', 'caisse', 'liquide'], source: pcg('53') },
 ]
 
 export const SIMPLE_CATEGORIES: readonly SimpleCategory[] = DEFS.map(({ account, vatRateBp, vatRule, ...rest }) => ({ ...rest, posting: { account, vatRateBp, vatRule } }))

@@ -78,6 +78,7 @@ const FULL_CONTROL_TOOLS: Record<string, boolean> = {
   unletter_entry_lines: true,
   create_draft_invoice: true,
   import_e_invoice: true,
+  write_off_invoice: true,
   manage_accounts: true,
   manage_journals: true,
   manage_fiscal_years: true,
@@ -152,6 +153,7 @@ const DRAFT_TOOLS = [
   'manage_accounting_methods',
   'manage_accounting_changes',
   'update_annexe_notes',
+  'update_liasse_answers',
   'accept_expense_suggestion',
   'prepare_vat_settlement',
   'set_vat_return_adjustments',
@@ -386,7 +388,7 @@ describe('draft tools', () => {
   // checks every right of the tool through the company guard before the
   // service runs.
   const dir = path.resolve(__dirname, '../drafts')
-  const toolFiles = ['budgets.ts', 'analytics.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'training.ts']
+  const toolFiles = ['budgets.ts', 'analytics.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'liasse.ts', 'training.ts']
   const define = readFileSync(path.join(dir, 'define.ts'), 'utf8')
 
   it('checks the company guard first, in the single registration path', () => {

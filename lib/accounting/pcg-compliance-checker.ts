@@ -9,7 +9,9 @@
  * - Livre IV, Titre XII : Fonctionnement des comptes et schémas d'écriture (IR5)
  */
 
+import { accountNumber, PCG_CLASSES, pcgMinimalPlan } from '@kledg/law'
 import { PCG_ACCOUNTS, type PCGAccount } from './pcg-data'
+import { PCG_LIST_FROM } from './pcg-labels'
 
 export interface ComplianceCheckResult {
   valid: boolean
@@ -22,26 +24,20 @@ export interface ComplianceCheckResult {
   }
 }
 
+/** Les classes de la liste de l'art. 1121-1 (`PCG_CLASSES` de @kledg/law). */
+const MAIN_CLASSES = [...PCG_CLASSES.keys()].map(String)
+
 /**
- * Liste des comptes minimaux obligatoires selon Art. 1121-1
+ * Comptes exigés : les classes et les comptes du plan minimal de l'art.
+ * 1121-1 (ceux de la liste qui ne sont pas en italique), tels que
+ * `pcgMinimalPlan` de @kledg/law les donne pour les exercices ouverts à
+ * compter du 1er janvier 2025.
  */
-const REQUIRED_MINIMAL_ACCOUNTS = [
-  // Classe 1 - Financement permanent
-  '1', '10', '101', '11', '12', '15', '16',
-  // Classe 2 - Immobilisations
-  '2', '20', '21', '26', '27',
-  // Classe 3 - Stocks
-  '3', '30', '31', '37',
-  // Classe 4 - Tiers
-  '4', '40', '41', '42', '43', '44', '45', '46', '47', '48',
-  // Classe 5 - Financiers
-  '5', '51', '52', '53', '54', '58',
-  // Classe 6 - Charges
-  '6', '60', '61', '62', '63', '64', '65', '66', '67', '68', '69',
-  // Classe 7 - Produits
-  // 79 (transferts de charges) was removed by règlement ANC n° 2022-06
-  '7', '70', '71', '72', '73', '74', '75', '76', '77', '78',
-]
+const REQUIRED_MINIMAL_ACCOUNTS = (() => {
+  const plan = pcgMinimalPlan(PCG_LIST_FROM)
+  if (!plan.applicable) throw new Error(`No minimal plan of PCG art. 1121-1 on ${PCG_LIST_FROM}`)
+  return [...MAIN_CLASSES, ...plan.minimal.map((account) => account.number)]
+})()
 
 /**
  * Vérifie la conformité du plan de comptes (Art. 1121-1)
@@ -56,8 +52,7 @@ export function checkPCGAccountStructureCompliance(): ComplianceCheckResult {
   }
 
   // Vérifier la présence des classes principales (1 à 7)
-  const mainClasses = ['1', '2', '3', '4', '5', '6', '7']
-  for (const mainClass of mainClasses) {
+  for (const mainClass of MAIN_CLASSES) {
     const classAccount = PCG_ACCOUNTS.find(acc => acc.code === mainClass)
     if (!classAccount) {
       errors.push(`Classe principale ${mainClass} manquante (Art. 1121-1)`)
@@ -67,7 +62,7 @@ export function checkPCGAccountStructureCompliance(): ComplianceCheckResult {
   // Compter les comptes par classe
   for (const account of PCG_ACCOUNTS) {
     const mainClass = account.code[0]
-    if (mainClass && ['1', '2', '3', '4', '5', '6', '7'].includes(mainClass)) {
+    if (mainClass && MAIN_CLASSES.includes(mainClass)) {
       stats.classes[mainClass] = (stats.classes[mainClass] || 0) + 1
     }
   }
@@ -110,8 +105,10 @@ export function checkPCGAccountStructureCompliance(): ComplianceCheckResult {
 
   // Vérifier que les comptes de classe 2 ont leurs comptes d'amortissement (28XX) et dépréciations (29XX)
   const class2Accounts = PCG_ACCOUNTS.filter(acc => acc.code.startsWith('2') && acc.code.length >= 3)
-  const has28XX = PCG_ACCOUNTS.some(acc => acc.code.startsWith('28'))
-  const has29XX = PCG_ACCOUNTS.some(acc => acc.code.startsWith('29'))
+  // 28: depreciation of class 2 (PCG art. 1131-3, I); 29: its impairments (art. 1131-4, I), from accountNumber of @kledg/law
+  const groupOf = (code: string) => (code.length >= 2 && code.startsWith('2') ? accountNumber(code.slice(0, 2)).ending : null)
+  const has28XX = PCG_ACCOUNTS.some(acc => groupOf(acc.code) === 'depreciation')
+  const has29XX = PCG_ACCOUNTS.some(acc => groupOf(acc.code) === 'impairment')
   
   if (class2Accounts.length > 0 && !has28XX) {
     warnings.push(

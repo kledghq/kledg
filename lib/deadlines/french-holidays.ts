@@ -1,10 +1,8 @@
 /**
  * French public holidays (jours fériés légaux) and business days, on ISO
- * calendar days (yyyy-mm-dd). Pure, only the pure day helpers of
- * lib/utils/date.ts: usable on both sides.
- *
- * The list is the one of the Code du travail, art. L3133-1
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033020901):
+ * calendar days (yyyy-mm-dd). Pure, usable on both sides. The holidays are the Catala rule of
+ * @kledg/law (`publicHolidays`), the list of the Code du travail, art.
+ * L3133-1 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033020901):
  * 1er janvier, lundi de Pâques, 1er mai, 8 mai, Ascension, lundi de
  * Pentecôte, 14 juillet, 15 août, 1er novembre, 11 novembre, 25 décembre.
  * Local holidays (Alsace-Moselle: Vendredi saint and 26 décembre; overseas
@@ -15,31 +13,21 @@
  * suivant le 1er mai" and for deadlines postponed to the next business day.
  */
 
-import { addIsoDays, toIsoDateUtc, utcDate } from '@/lib/utils/date'
+import { publicHolidays } from '@kledg/law'
+import { addIsoDays } from '@/lib/utils/date'
 
-const iso = (year: number, month: number, day: number): string => toIsoDateUtc(utcDate(year, month, day))
 const shift = addIsoDays
 
-/**
- * Easter Sunday of a Gregorian year (anonymous Gregorian algorithm, Meeus,
- * "Astronomical Algorithms", ch. 8), as yyyy-mm-dd.
- */
+/** The holidays of a year as the law reads them; throws for a year no version of art. L3133-1 holds (before 2009). */
+function lawHolidays(year: number): { easter: string; holidays: string[] } {
+  const law = publicHolidays(year)
+  if (!law.applicable) throw new Error(`Kledg ne connaît pas les jours fériés de ${year} (C. trav., art. L3133-1).`)
+  return law
+}
+
+/** Easter Sunday of a year, as yyyy-mm-dd (@kledg/law `publicHolidays`). */
 export function easterSunday(year: number): string {
-  const a = year % 19
-  const b = Math.floor(year / 100)
-  const c = year % 100
-  const d = Math.floor(b / 4)
-  const e = b % 4
-  const f = Math.floor((b + 8) / 25)
-  const g = Math.floor((b - f + 1) / 3)
-  const h = (19 * a + b - d - g + 15) % 30
-  const i = Math.floor(c / 4)
-  const k = c % 4
-  const l = (32 + 2 * e + 2 * i - h - k) % 7
-  const m = Math.floor((a + 11 * h + 22 * l) / 451)
-  const month = Math.floor((h + l - 7 * m + 114) / 31)
-  const day = ((h + l - 7 * m + 114) % 31) + 1
-  return iso(year, month, day)
+  return lawHolidays(year).easter
 }
 
 export interface PublicHoliday {
@@ -47,26 +35,18 @@ export interface PublicHoliday {
   name: string
 }
 
+/** Names of the holidays, in the order of art. L3133-1 (the order @kledg/law returns them in). */
+const NAMES = ["Jour de l'an", 'Lundi de Pâques', 'Fête du travail', 'Victoire 1945', 'Ascension', 'Lundi de Pentecôte', 'Fête nationale', 'Assomption', 'Toussaint', 'Armistice 1918', 'Noël']
+
 const cache = new Map<number, PublicHoliday[]>()
 
 /** The eleven national public holidays of a year, in date order. */
 export function frenchPublicHolidays(year: number): PublicHoliday[] {
   const cached = cache.get(year)
   if (cached) return cached
-  const easter = easterSunday(year)
-  const holidays: PublicHoliday[] = [
-    { date: iso(year, 1, 1), name: "Jour de l'an" },
-    { date: shift(easter, 1), name: 'Lundi de Pâques' },
-    { date: iso(year, 5, 1), name: 'Fête du travail' },
-    { date: iso(year, 5, 8), name: 'Victoire 1945' },
-    { date: shift(easter, 39), name: 'Ascension' },
-    { date: shift(easter, 50), name: 'Lundi de Pentecôte' },
-    { date: iso(year, 7, 14), name: 'Fête nationale' },
-    { date: iso(year, 8, 15), name: 'Assomption' },
-    { date: iso(year, 11, 1), name: 'Toussaint' },
-    { date: iso(year, 11, 11), name: 'Armistice 1918' },
-    { date: iso(year, 12, 25), name: 'Noël' },
-  ].sort((x, y) => x.date.localeCompare(y.date))
+  const holidays = lawHolidays(year)
+    .holidays.map((date, i) => ({ date, name: NAMES[i] ?? 'Jour férié' }))
+    .sort((x, y) => x.date.localeCompare(y.date))
   cache.set(year, holidays)
   return holidays
 }

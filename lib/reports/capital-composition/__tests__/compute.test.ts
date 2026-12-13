@@ -30,7 +30,7 @@ describe('buildCapitalComposition', () => {
       holder('a', 'Camille Martin', 300, 3_000),
       holder('b', 'Holding Exemple', 650, 6_500, 'LEGAL'),
       holder('c', 'Louis Bernard', 50, 500),
-    ])
+    ], 2026)
     expect(result.rows.map((r) => [r.name, r.sharesPercentHundredths, r.nominalAmountCents, r.declared, r.majority])).toEqual([
       ['Holding Exemple', 6_500, 650_000, true, true],
       ['Camille Martin', 3_000, 300_000, true, false],
@@ -49,8 +49,18 @@ describe('buildCapitalComposition', () => {
     expect(result.shareKind).toBe('actions')
   })
 
+  it('lists the holders of exactly 10 % and says which millésime of the forms it read', () => {
+    const exact = buildCapitalComposition(company, [holder('a', 'Camille Martin', 900, 9_000), holder('b', 'Louis Bernard', 100, 1_000)], 2026)
+    expect(exact.rows.map((r) => r.declared)).toEqual([true, true])
+    expect(exact.formMillesime).toBe(2026)
+    const later = buildCapitalComposition(company, [holder('a', 'Camille Martin', 901, 9_010), holder('b', 'Louis Bernard', 99, 990)], 2027)
+    expect(later.rows.map((r) => r.declared)).toEqual([true, false])
+    expect(later.formMillesime).toBe(2026)
+    expect(later.checks).toEqual(['Les formulaires 2033-F et 2059-F de 2027 ne sont pas encore dans Kledg\u00a0: les associés à déclarer sont signalés selon ceux de 2026.'])
+  })
+
   it('lists the inconsistencies', () => {
-    const result = buildCapitalComposition({ ...company, shareCapitalCents: 1_500_000 }, [holder('a', 'Camille Martin', 300, 3_500), holder('b', 'Louis Bernard', 600, 6_000)])
+    const result = buildCapitalComposition({ ...company, shareCapitalCents: 1_500_000 }, [holder('a', 'Camille Martin', 300, 3_500), holder('b', 'Louis Bernard', 600, 6_000)], 2026)
     expect(result.checks).toEqual([
       "Le capital social (15 000,00 €) ne correspond pas au nombre d'actions multiplié par la valeur nominale (1\u00a0000 x 10,00 € = 10 000,00 €).",
       'Les actionnaires détiennent 900 actions sur 1\u00a0000\u00a0: complétez la répartition.',
@@ -63,7 +73,7 @@ describe('buildCapitalComposition', () => {
     const result = buildCapitalComposition({ legalType: 'SARL', shareCapitalCents: 100_000, totalShares: null, nominalCents: null }, [
       holder('a', 'Camille Martin', null, 9_050),
       holder('b', 'Louis Bernard', null, 950),
-    ])
+    ], 2026)
     expect(result.rows.map((r) => [r.name, r.declared])).toEqual([
       ['Camille Martin', true],
       ['Louis Bernard', false],
@@ -73,7 +83,7 @@ describe('buildCapitalComposition', () => {
   })
 
   it('asks for shareholders and for the capital when missing', () => {
-    expect(buildCapitalComposition({ legalType: null, shareCapitalCents: null, totalShares: null, nominalCents: null }, []).checks).toEqual([
+    expect(buildCapitalComposition({ legalType: null, shareCapitalCents: null, totalShares: null, nominalCents: null }, [], 2026).checks).toEqual([
       "Aucun actionnaire n'est enregistré\u00a0: ajoutez-les dans Société, Informations.",
       "Le capital social n'est pas renseigné dans les informations de la société.",
     ])

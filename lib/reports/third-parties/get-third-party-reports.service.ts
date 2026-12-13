@@ -22,7 +22,7 @@ import { calendarDay } from '@/lib/api/zod-fields'
 import { calendarDayOf, endOfDay, formatIsoDateFr, isoDateToUtc, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { getPaymentTerms } from '@/lib/companies/payment-terms.service'
-import type { CompanyPaymentTerms } from './payment-terms'
+import { DEFAULT_TERM_FROM_INVOICE_NOTICE, isLegalDefaultTerms, type CompanyPaymentTerms } from './payment-terms'
 import { buildTiersFlows, type FlowEntry, type TiersFlows } from './tiers-flows'
 import {
   buildAgedBalance,
@@ -165,6 +165,8 @@ export interface AgedBalanceReport {
   asOf: string
   /** The company's terms, with the sector of its sales (L441-11, II). */
   terms: CompanyPaymentTerms
+  /** The company's terms are the default term of L441-10, I, al. 1, counted here from the entry date (the receipt is not in the books): the approximation, in French; null otherwise. */
+  termsNotice: string | null
   customers: AgedSection
   suppliers: AgedSection
 }
@@ -179,7 +181,8 @@ export async function getAgedBalance(companyId: string, query: AgedBalanceQuery,
     loadThirdPartyLines(companyId, fiscalYear.id, asOf),
     loadTiersDirectory(companyId),
   ])
-  return { fiscalYear, asOf, terms, ...buildAgedBalance(lines, asOf, terms, directory) }
+  const termsNotice = isLegalDefaultTerms(terms, asOf) ? DEFAULT_TERM_FROM_INVOICE_NOTICE : null
+  return { fiscalYear, asOf, terms, termsNotice, ...buildAgedBalance(lines, asOf, terms, directory) }
 }
 
 export interface AuxiliaryBalanceReport {

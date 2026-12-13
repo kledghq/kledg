@@ -54,8 +54,8 @@ describe('aggregation of the books (agrégation, not consolidation)', () => {
   it('computes the indicators of the sum, intragroup fees left on both sides', () => {
     const indicators = aggregateIndicators(
       [
-        { accounts: holding, vat: { collecteeCents: 600_000, deductibleCents: 0 } },
-        { accounts: subsidiary, vat: { collecteeCents: 4_000_000, deductibleCents: 2_400_000 } },
+        { accounts: holding, vat: { collecteeCents: 600_000, deductibleCents: 0 }, fiscalYearStart: '2026-01-01' },
+        { accounts: subsidiary, vat: { collecteeCents: 4_000_000, deductibleCents: 2_400_000 }, fiscalYearStart: '2026-01-01' },
       ],
       365,
     )

@@ -44,7 +44,7 @@ const HOLDERS = [
 ]
 
 const capital = (holders = HOLDERS, company = COMPANY, compositionChecks: string[] = []) =>
-  buildCapitalForm({ form: { id: '2033-F', number: '2033-F-SD', title: 'Composition du capital social' }, codes: CAPITAL_CODES_2033F, identifier: 'siren', company, holders, compositionChecks })
+  buildCapitalForm({ form: { id: '2033-F', number: '2033-F-SD', title: 'Composition du capital social' }, codes: CAPITAL_CODES_2033F, identifier: 'siren', company, holders, compositionChecks }, 2026)
 
 describe('form 2033-F-SD, composition du capital', () => {
   it('counts the shareholders and their shares in boxes 901 to 906', () => {
@@ -106,7 +106,7 @@ describe('form 2033-G-SD, filiales et participations', () => {
       titresCents: 500_000,
       unattributed: [],
       ...overrides,
-    })
+    }, 2026)
 
   it('lists the companies held for 10 % or more and counts them in box 905', () => {
     const form = subsidiaries()

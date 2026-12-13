@@ -17,7 +17,10 @@ import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Field, HelpTip, useConfirm } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
-import { FRENCH_VAT_RATES_BP, formatVatRate } from '@/lib/invoices/amounts'
+import { formatVatRate, frenchVatRatesBp } from '@/lib/invoices/amounts'
+import { generalCapDays } from '@/lib/reports/third-parties/payment-terms'
+import { lawToday } from '@/lib/utils/law-format'
+import { vatDeductionRule } from '@kledg/law'
 import { checkIdentifiers } from '@/lib/tiers/identifiers'
 import {
   PAYMENT_SECTOR_CHOICES,
@@ -119,6 +122,17 @@ interface TiersFormProps {
 }
 
 const text = (value: string) => (value.trim() ? value.trim() : null)
+
+const DEDUCTIBLE_ON = { supply: 'à la réalisation', payment: 'au paiement', invoice: 'à la facture', invoice_or_15th_of_next_month: 'à la facture ou le 15 du mois suivant' } as const
+
+/** When the VAT of a supplier's services is deducted, with and without its option for debits (vatDeductionRule of @kledg/law, on `day`). */
+function debitsOptionNote(day: string): string {
+  const withOption = vatDeductionRule({ asOf: day, operation: 'services', supplierDebitsOption: true })
+  const without = vatDeductionRule({ asOf: day, operation: 'services', supplierDebitsOption: false })
+  if (!withOption.applicable || !without.applicable) return 'La mention figure sur ses factures. Kledg ne connaît pas la règle de déduction de la TVA à cette date.'
+  const sources = [...new Set([...withOption.sources, ...without.sources].map((s) => s.label))].join(', ')
+  return `La mention figure sur ses factures. Sa TVA sur prestations est alors déduite ${DEDUCTIBLE_ON[withOption.deductibleOn]}\u00a0; sinon elle est déduite ${DEDUCTIBLE_ON[without.deductibleOn]} (${sources}).`
+}
 
 export function TiersForm({ companyId, tiersId, initial, locked = false, canWrite, canDelete = false }: TiersFormProps) {
   const router = useRouter()
@@ -286,7 +300,7 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={NO_RATE}>Aucun</SelectItem>
-                      {FRENCH_VAT_RATES_BP.map((rate) => (
+                      {frenchVatRatesBp().map((rate) => (
                         <SelectItem key={rate} value={String(rate)}>
                           {formatVatRate(rate)}
                         </SelectItem>
@@ -318,7 +332,7 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
                     render={({ field }) => (
                       <label className="flex items-center gap-2 self-end pb-2 text-sm">
                         <Checkbox checked={field.value} onCheckedChange={(c) => field.onChange(c === true)} />
-                        Fin de mois (45 jours au plus en règle générale)
+                        Fin de mois ({generalCapDays().endOfMonthDays} jours au plus en règle générale)
                       </label>
                     )}
                   />
@@ -365,7 +379,7 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
                       <span>
                         Ce fournisseur a opté pour le paiement de la TVA d’après les débits
                         <span className="block text-muted-foreground">
-                          La mention figure sur ses factures. Sa TVA sur prestations est alors déduite à la facture ; sinon elle est déduite au paiement (CGI, art. 271 et 269).
+                          {debitsOptionNote(lawToday())}
                         </span>
                       </span>
                     </label>

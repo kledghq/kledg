@@ -31,18 +31,22 @@ enregistré garde l'année des règles qui l'ont calculé (`rulesYear`).
 | Comptes courants | Solde créditeur des comptes 455, tous associés, en aide pour le seuil des 10 % d'un non salarié |
 | Dividendes proposés | L'affectation proposée dans l'approbation des comptes de l'exercice |
 
-Hypothèses saisies (`RemunerationInputsSchema`) : la situation du foyer (parts,
-autres revenus imposables), l'imposition des dividendes (prélèvement
+Hypothèses saisies (`RemunerationInputsSchema`) : la situation du foyer
+(situation de famille, enfants à charge, enfants en résidence alternée,
+parent vivant seul, autres revenus imposables ; les parts en découlent par
+`familyQuotientParts` de `@kledg/law`, CGI, art. 194 ; un scénario enregistré
+avec des parts seulement est relu comme un couple à partir de deux parts, et
+la page le dit), l'imposition des dividendes (prélèvement
 forfaitaire, barème, ou le plus favorable), la part du bénéfice distribuable
 versée, la part du mixte ; pour un non salarié les primes d'émission, le
 compte courant moyen, la part du capital du conjoint, du partenaire de PACS
 et des enfants mineurs et la contribution à la formation (commerçant, avec
 conjoint collaborateur, artisan) ; pour un assimilé salarié l'effectif de la
-société, le taux d'accidents du travail notifié, le taux local du
+société et ceux des cinq années précédentes, le taux d'accidents du travail notifié, le taux local du
 versement mobilité et les mois de rémunération sur l'exercice (par défaut ceux
 de l'exercice, douze pour un exercice d'un an) ; pour les hauts revenus, les
 autres montants du revenu fiscal de référence, le nombre de personnes à
-charge (estimé d'après les parts sinon) et les revenus fiscaux de référence
+charge (les enfants sinon) et les revenus fiscaux de référence
 des deux années précédentes (lissage). Elles surchargent les chiffres des comptes sans rien
 enregistrer. Une rémunération du dirigeant comptabilisée en 641 et 645 avec
 celle des salariés n'est pas reconnue : elle s'ajoute au résultat à la main.
@@ -109,10 +113,14 @@ Plafond annuel de la sécurité sociale 2026 : **48 060 €** (arrêté du
 22 décembre 2025). T1 : jusqu'à un plafond ; T2 : d'un à huit plafonds.
 
 Kledg applique le plafond et le SMIC de l'année civile où l'exercice se
-termine : 43 992 € en 2023, 46 368 € en 2024, 47 100 € en 2025, 48 060 € en
-2026 (CSS, art. D242-17 et arrêtés annuels). Pour une année qu'il ne connaît
-pas (2027 tant que l'arrêté n'est pas intégré), il prend la plus proche et
-la page le dit. Les taux restent ceux de 2026.
+termine, lus dans `@kledg/law` (`socialSecurityCeiling`, `minimumWage`) :
+43 992 € en 2023, 46 368 € en 2024, 47 100 € en 2025, 48 060 € en 2026,
+48 900 € en 2027 (CSS, art. D242-17 et arrêtés annuels). Une année que la
+bibliothèque ne tient pas est refusée avec un message, sans valeur de
+remplacement ; un plafond reporté faute d'arrêté de l'année est signalé.
+Les seuils d'effectif, les taux du FNAL, de la formation, du forfait social
+et de l'Agirc-Arrco sont ceux de l'année ; les autres taux restent ceux de
+2026.
 
 Assimilé salarié : le plafond est celui des mois de rémunération de
 l'exercice (`payMonths`, de 1 à 24 ; par défaut les mois de l'exercice) :
@@ -122,8 +130,7 @@ valeur mensuelle, réduite pour une période non couverte (CSS, art. R242-2,
 I), puis régularisée chaque mois sur le cumul depuis le 1er janvier (II) :
 pour une paie répartie sur ces mois, l'assiette plafonnée de l'année est
 la paie dans la limite de la somme des plafonds de ces mois, ce que le
-simulateur calcule (comparé à `periodCeiling` et `cappedBase` de
-`@kledg/law`). Reste approché : un mois entamé (le texte compte en jours),
+simulateur calcule. Reste approché : un mois entamé (le texte compte en jours),
 une paie concentrée sur quelques mois d'un exercice à cheval sur deux années
 civiles (chaque année est régularisée à part) et un exercice sur deux années
 dont les plafonds diffèrent (la valeur de l'année de clôture sert pour tous
@@ -143,7 +150,7 @@ assujetti) :
 | Allocations familiales | 5,25 % | | Totalité |
 | Contribution solidarité autonomie | 0,30 % | | Totalité |
 | FNAL (CCH, art. L813-5) | 0,10 % sous 50 salariés ; 0,50 % à partir de 50 | | T1 sous 50 salariés ; totalité à partir de 50 |
-| Accidents du travail | Le taux notifié à la société, à saisir ; sans saisie, 0,75 % à titre indicatif, et la page le dit | | Totalité |
+| Accidents du travail | Le taux notifié à la société, à saisir. Aucun texte ne fixe un taux commun : sans saisie, Kledg retient 0,75 % (`PRODUCT_DEFAULTS`), un choix de produit et non une valeur légale, et la page le dit | | Totalité |
 | Agirc-Arrco | 4,72 % T1, 12,95 % T2 | 3,15 % T1, 8,64 % T2 | |
 | Contribution d'équilibre général | 1,29 % T1, 1,62 % T2 | 0,86 % T1, 1,08 % T2 | |
 | Contribution d'équilibre technique | 0,21 % | 0,14 % | Totalité jusqu'à 8 plafonds, au-delà d'un plafond |
@@ -154,7 +161,15 @@ assujetti) :
 | Versement mobilité (CGCT, art. L2333-64), à partir de 11 salariés | Le taux local, à saisir | | Totalité |
 | CSG déductible, CSG non déductible et CRDS (CSS, art. L136-2, I) | | 6,8 %, 2,9 % | 98,25 % du brut jusqu'à 4 plafonds, plus la contribution patronale de prévoyance sans abattement |
 
-Sans effectif saisi, Kledg retient moins de onze salariés.
+Les taux du FNAL, de la formation, du forfait social et de l'Agirc-Arrco
+(Agirc-Arrco, CEG, CET, APEC) viennent de `@kledg/law` pour l'année
+(`fnalContribution`, `trainingContribution`, `forfaitSocial`,
+`complementaryPensionRates`), les seuils d'effectif de `employerThresholds` :
+un seuil ne s'applique qu'atteint cinq années civiles consécutives (CSS,
+art. L130-1, II). Sans effectifs des années précédentes, Kledg suppose le
+même effectif ces cinq années et le dit ; sans effectif saisi, aucun
+salarié. `generalReductionSplit` ne sert pas : un mandataire sans contrat de
+travail n'a pas de réduction générale.
 
 La société dépense le brut et ses cotisations ; Kledg cherche le plus grand
 brut dont le coût tient dans le budget. Le revenu imposable est le net plus la
@@ -170,7 +185,14 @@ n° 2024-688 du 5 juillet 2024), appliquée aux revenus depuis 2025 : le revenu
 avant cotisations, ici tout ce que la société dépense pour le gérant
 (rémunération et cotisations qu'elle paie pour lui), moins un abattement de
 26 % (au moins 1,76 % et au plus 130 % du plafond). Une seule base pour
-toutes les cotisations et la CSG-CRDS :
+toutes les cotisations et la CSG-CRDS. Chaque cotisation vient de `@kledg/law`
+(`selfEmployedCsgBase`, `selfEmployedContributionBase`,
+`selfEmployedHealthContribution`, `selfEmployedDailyAllowanceContribution`,
+`selfEmployedBasicPension`, `selfEmployedSupplementaryPension`,
+`selfEmployedDisabilityDeath`, `selfEmployedFamilyAllowance`, `csgRate`,
+`crdsContribution`, `deductibleCsg`, `selfEmployedTrainingContribution`) au
+1er janvier de l'année ; pour une année antérieure à 2025, le simulateur
+applique les règles de 2025 sur le plafond de l'année, et la page le dit :
 
 | Cotisation | Taux |
 | --- | --- |
@@ -194,9 +216,14 @@ urssaf.fr.
 
 ## Impôt sur le revenu
 
+L'impôt est lu dans `@kledg/law` (`incomeTaxByScale`, `familyQuotientParts`,
+`flatRateExpenseDeduction`, `directTaxRounding`, `highIncomeContribution`),
+dans les versions en vigueur à la fin de l'année qui suit celle des revenus.
 Le barème des revenus de 2026 viendra avec la loi de finances pour 2027 :
 Kledg utilise le dernier voté, celui des revenus de 2025 (LFI 2026, art. 4,
-indexé de 0,9 %), et la page le dit.
+indexé de 0,9 %), et la page le dit. La contribution différentielle (CGI,
+art. 224) reste calculée par Kledg : la bibliothèque n'en tient pas la
+règle.
 
 | Tranche par part | Taux |
 | --- | --- |
@@ -206,9 +233,10 @@ indexé de 0,9 %), et la page le dit.
 | De 84 577 € à 181 917 € | 41 % |
 | Au-delà de 181 917 € | 45 % |
 
-- Quotient familial (CGI, art. 197, I, 2) : l'avantage de chaque demi-part
-  au-delà d'une part (personne seule) ou de deux (couple) est plafonné à
-  1 807 €. Le plafond particulier d'un parent isolé n'est pas simulé.
+- Quotient familial (CGI, art. 194 et 197, I, 2) : les parts viennent de
+  la situation de famille et des enfants ; l'avantage de chaque demi-part
+  au-delà d'une part (personne seule) ou de deux (couple marié ou pacsé,
+  imposé en commun) est plafonné à 1 807 €. Le plafond particulier d'un parent isolé n'est pas simulé.
 - Décote (CGI, art. 197, I, 4) : 897 € (1 483 € pour un couple) moins
   45,25 % de l'impôt.
 - Déduction de 10 % pour frais professionnels sur les salaires et la
@@ -219,7 +247,7 @@ indexé de 0,9 %), et la page le dit.
 - Contribution exceptionnelle sur les hauts revenus (CGI, art. 223 sexies) :
   3 % du revenu fiscal de référence entre 250 000 € et 500 000 € et 4 %
   au-delà pour une personne seule ; entre 500 000 € et 1 000 000 € et au-delà
-  pour un couple (deux parts ou plus dans le simulateur). Le revenu fiscal
+  pour un couple marié ou pacsé (imposition commune). Le revenu fiscal
   de référence est celui de l'article 1417, IV, 1° du CGI pour ce que le
   simulateur connaît : le revenu net imposable du foyer (arrondi à l'euro),
   plus les dividendes au PFU, plus l'abattement de 40 % au barème (a bis),
@@ -337,8 +365,8 @@ comptabilise.
   PFU contre barème ; seuils de l'impôt sur les sociétés ; réserve légale ;
   optimum au moins égal à chaque scénario et croissant avec le résultat ;
   formulation du mode simple sans jargon.
-- `lib/remuneration/__tests__/law.test.ts` : les chiffres du simulateur
-  comparés aux règles de `@kledg/law` (plafond par année, assiette minimale
+- `lib/remuneration/__tests__/law.test.ts` : des cas connus, chiffrés
+  d'après les textes (plafond par année, assiette minimale
   de la retraite de base, seuil de 10 % des dividendes, assiette de la CSG,
   formation, APEC, FNAL, forfait social, versement mobilité, contribution
   sur les hauts revenus et son lissage, plafond des mois payés et

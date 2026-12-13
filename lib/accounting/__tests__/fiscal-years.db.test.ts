@@ -323,7 +323,7 @@ describe.skipIf(!available)('fiscal years (PostgreSQL)', () => {
       expect(result.errors).toEqual([
         '1 écriture en brouillon doit être validée ou supprimée avant la clôture.',
         "L'exercice contient déjà 1 écriture du journal de clôture (CL) : supprimez-la avant de clôturer.",
-        "L'exercice 2026 a déjà des à-nouveaux validés (journal AN) qui ne reprennent pas les soldes de clôture de 2025 (Code de commerce art. L123-19) : comptes 11 et 12 : 0,00 € attendu, 10,00 € créditeur enregistré ; compte 512000 : 0,00 € attendu, 10,00 € débiteur enregistré. Corrigez les écritures de 2025, ou passez une écriture complémentaire au journal AN de 2026.",
+        "L'exercice 2026 a déjà des à-nouveaux validés (journal AN) qui ne reprennent pas les soldes de clôture de 2025 (Code de commerce art. L123-19, avant affectation du résultat, PCG art. 112-2) : compte 110000 : 0,00 € attendu, 10,00 € créditeur enregistré ; compte 512000 : 0,00 € attendu, 10,00 € débiteur enregistré. Corrigez les écritures de 2025, ou passez une écriture complémentaire au journal AN de 2026.",
       ])
     })
 

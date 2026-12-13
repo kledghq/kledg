@@ -15,7 +15,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Amount, Field, HelpTip, formatDisplayDate, useConfirm } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import { isMonthKey, type MonthKey } from '@/lib/budgets/months'
-import { ACCOUNT_PREFIX } from '@/lib/budgets/prefixes'
+import { accountNumber } from '@kledg/law'
 import { BUDGET_FREQUENCIES, FREQUENCY_LABELS, plannedByMonth, spreadEvenly, type BudgetFrequency } from '@/lib/budgets/recurring'
 import type { BudgetLineView } from '@/lib/budgets/manage-budgets.service'
 
@@ -29,11 +29,21 @@ const itemSchema = z
   })
   .refine((item) => !item.endMonth || item.endMonth >= item.startMonth, { message: 'Le dernier mois précède le premier', path: ['endMonth'] })
 
+/** Classes of the income statement (PCG art. 1111-1, `accountNumber` of @kledg/law): expenses, then income. */
+const [EXPENSE_CLASS, INCOME_CLASS] = [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => accountNumber(String(n)).kind === 'incomeStatement')
+
+/** A budget line follows an account or the start of one of the income statement: digits only, at most 12. */
+function isIncomeStatementPrefix(prefix: string): boolean {
+  return /^\d{1,12}$/.test(prefix) && accountNumber(prefix).kind === 'incomeStatement'
+}
+
+const PREFIX_MESSAGE = `Un compte ou un début de compte de charges (${EXPENSE_CLASS}) ou de produits (${INCOME_CLASS}), par exemple ${EXPENSE_CLASS}06 ou ${INCOME_CLASS}06`
+
 const formSchema = z.object({
   accountPrefix: z
     .string()
     .trim()
-    .regex(ACCOUNT_PREFIX, 'Un compte ou un début de compte de charges (6) ou de produits (7), par exemple 606 ou 706'),
+    .refine(isIncomeStatementPrefix, PREFIX_MESSAGE),
   label: z.string().max(120, '120 caractères au maximum'),
   months: z.array(z.number().nullable()),
   recurringItems: z.array(itemSchema),
@@ -164,7 +174,7 @@ export function BudgetLineSheet({ open, onOpenChange, budgetId, months, line, on
                 error={formState.errors.accountPrefix?.message}
                 help={
                   <HelpTip term="Début de compte">
-                    62 couvre tous les comptes 62 (autres services extérieurs), 6226 les seuls honoraires. Classe 6 pour les charges, classe 7
+                    62 couvre tous les comptes 62 (autres services extérieurs), 6226 les seuls honoraires. Classe {EXPENSE_CLASS} pour les charges, classe {INCOME_CLASS}
                     pour les produits.
                   </HelpTip>
                 }

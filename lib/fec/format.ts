@@ -14,12 +14,31 @@
  * - Dates "au format AAAAMMJJ sans séparateur".
  * - Amounts in decimal mode with a comma as decimal separator and no
  *   thousands separator.
- * - Character set: ASCII, ISO 8859-15 or UTF-8. Kledg writes UTF-8 (no BOM).
+ * - Character set: those of XII 1° (fecCharacterSet of @kledg/law: ASCII,
+ *   ISO 8859-15 or UTF-8). Kledg writes UTF-8 (no BOM).
  * - File name "SirenFECAAAAMMJJ", AAAAMMJJ being the closing date of the
  *   fiscal year.
  */
 
-/** The 18 fields of LPF art. A47 A-1, in order. */
+import { fecCharacterSet, fecFileName as lawFecFileName, sireneNumberForm, type FecCharacterSet } from '@kledg/law'
+
+/** The character set Kledg writes the FEC in: UTF-8, without BOM. */
+export const FEC_CHARACTER_SET: FecCharacterSet = 'utf8'
+
+/**
+ * Whether the FEC may be encoded in `characterSet` (LPF art. A47 A-1, XII 1°,
+ * @kledg/law fecCharacterSet) on `asOf`, the day the file is handed over;
+ * null when Kledg holds no version of the article for that day.
+ */
+export function fecCharacterSetAllowed(characterSet: FecCharacterSet, asOf: string): boolean | null {
+  const law = fecCharacterSet({ asOf, characterSet })
+  return law.applicable ? law.allowed : null
+}
+
+/**
+ * The 18 fields of a Kledg FEC record (the record shape). The header and
+ * its order come from fecFieldSpec of @kledg/law (export.ts, validator.ts).
+ */
 export const FEC_FIELDS = [
   'JournalCode',
   'JournalLib',
@@ -44,26 +63,8 @@ export const FEC_FIELDS = [
 export type FecField = (typeof FEC_FIELDS)[number]
 export type FecRecord = Record<FecField, string>
 
-/**
- * Fields that must not be blank. The others are "à blanc si non utilisé"
- * (CompAuxNum, CompAuxLib, EcritureLet, DateLet, Montantdevise, Idevise).
- */
-export const FEC_REQUIRED_FIELDS: readonly FecField[] = [
-  'JournalCode',
-  'JournalLib',
-  'EcritureNum',
-  'EcritureDate',
-  'CompteNum',
-  'CompteLib',
-  'PieceRef',
-  'PieceDate',
-  'EcritureLib',
-  'Debit',
-  'Credit',
-  'ValidDate',
-]
-
-export const FEC_SEPARATOR = '\t'
+// The zone separator comes from fecFieldSpec of @kledg/law (export.ts, validator.ts).
+// LAW-MISSING: record separator of the flat file (CR and/or LF), LPF art. A47 A-1, VI 1°: not in the A47 A-1 Catala
 export const FEC_LINE_END = '\r\n'
 
 /** Journals holding the opening entries (écritures d'à-nouveaux). */
@@ -86,15 +87,28 @@ export function sanitizeFecField(value: string | null | undefined): string {
     .trim()
 }
 
-/** "123 456 789" -> "123456789"; null unless 9 digits. */
-export function normalizeSiren(siren: string | null | undefined): string | null {
+/**
+ * "123 456 789" -> "123456789"; null unless it has the form of a SIREN
+ * (C. com. art. R123-221, @kledg/law sireneNumberForm: nine digits) on
+ * `asOf` (today by default).
+ */
+export function normalizeSiren(siren: string | null | undefined, asOf: string = new Date().toISOString().slice(0, 10)): string | null {
   const digits = (siren ?? '').replace(/\s/g, '')
-  return /^\d{9}$/.test(digits) ? digits : null
+  if (digits === '') return null
+  const law = sireneNumberForm({ asOf, siren: digits })
+  return law.applicable && law.sirenConforming ? digits : null
 }
 
-/** File name "SirenFECAAAAMMJJ.txt" (closing date of the fiscal year, AAAAMMJJ). */
+/**
+ * File name "SirenFECAAAAMMJJ.txt" (closing date of the fiscal year,
+ * AAAAMMJJ): fecFileName of @kledg/law (art. A47 A-1, IX), with the ".txt"
+ * of a flat file.
+ */
 export function fecFileName(siren: string, closingDateAaaammjj: string): string {
-  return `${siren}FEC${closingDateAaaammjj}.txt`
+  const closing = `${closingDateAaaammjj.slice(0, 4)}-${closingDateAaaammjj.slice(4, 6)}-${closingDateAaaammjj.slice(6, 8)}`
+  const name = lawFecFileName({ siren, closingDate: closing })
+  if (!name.applicable) throw new RangeError(`no version of LPF art. A47 A-1 on ${closing}`)
+  return `${name.fileName}.txt`
 }
 
 /** Matches a FEC file name, with or without extension. */

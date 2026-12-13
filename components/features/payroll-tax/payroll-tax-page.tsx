@@ -21,6 +21,8 @@ import { useCompanyAccess } from '@/components/features/companies/company-access
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { PayrollTaxView } from '@/lib/payroll-tax/load-payroll-tax.service'
 import type { PayrollTaxEntryResult } from '@/lib/payroll-tax/prepare-payroll-tax-entry.service'
+import { formatBp, formatEuros, formatLawDay, formatPercent, lawToday } from '@/lib/utils/law-format'
+import { annualReturnFigures, csgReductionBp, franchiseUpToCents, liabilityShareBp, paymentFrequencyFigures, payrollTaxRates, vatGroupShareBp } from './payroll-law-figures'
 
 const LOAD_ERROR = 'La taxe sur les salaires ne s’est pas chargée. Réessayez dans un instant.'
 const SAVE_ERROR = 'Les informations n’ont pas été enregistrées. Réessayez dans un instant.'
@@ -32,20 +34,40 @@ const LIABILITY: Record<PayrollTaxView['liability'], string> = {
   'group-exempt': 'Exonérée (membre d’un assujetti unique, CGI art. 231 A)',
   unknown: 'À déterminer',
 }
-const TERRITORY: Record<PayrollTaxView['data']['territory'], string> = {
-  mainland: 'Métropole',
-  guadeloupe_martinique_reunion: 'Guadeloupe, Martinique, La Réunion (2,95 %)',
-  guyane_mayotte: 'Guyane, Mayotte (2,55 %)',
+const LAW_NOT_HELD = 'règle non disponible pour cette année dans @kledg/law'
+
+/** Territories of CGI art. 231, 5, with the single overseas rate of `year` read from @kledg/law. */
+function territoryLabels(year: number): Record<PayrollTaxView['data']['territory'], string> {
+  const rates = payrollTaxRates(year)
+  const rate = (percent: number | null | undefined) => (percent == null ? '' : ` (${formatPercent(percent)})`)
+  return {
+    mainland: 'Métropole',
+    guadeloupe_martinique_reunion: `Guadeloupe, Martinique, La Réunion${rate(rates?.guadeloupeMartiniqueReunion)}`,
+    guyane_mayotte: `Guyane, Mayotte${rate(rates?.guyaneMayotte)}`,
+  }
 }
+const TERRITORIES: Array<PayrollTaxView['data']['territory']> = ['mainland', 'guadeloupe_martinique_reunion', 'guyane_mayotte']
 const EVENT: Record<'none' | NonNullable<PayrollTaxView['data']['event']>['kind'], string> = {
   none: 'Aucun',
   transfer_or_end: 'Cession ou cessation d’activité',
   death: 'Décès de l’employeur',
 }
-const FREQUENCY: Record<PayrollTaxView['frequency'], string> = {
-  monthly: 'Relevés 2501 mensuels (taxe de l’année précédente au-delà de 10 000 €)',
-  quarterly: 'Relevés 2501 trimestriels (taxe de l’année précédente de 4 000 € à 10 000 €)',
-  annual: 'Paiement annuel avec la 2502 (taxe de l’année précédente sous 4 000 €)',
+/** How the tax of `year` is paid, with the thresholds of CGI ann. III art. 369, 1 read from @kledg/law. */
+function frequencyLabel(frequency: PayrollTaxView['frequency'], year: number): string {
+  const f = paymentFrequencyFigures(year)
+  if (!f) return `Rythme de paiement (CGI, annexe III, art. 369, 1) : ${LAW_NOT_HELD}`
+  const quarterly = formatEuros(f.quarterlyFromCents)
+  const monthly = formatEuros(f.monthlyAboveCents)
+  if (frequency === 'monthly') return `Relevés 2501 mensuels (taxe de l’année précédente au-delà de ${monthly})`
+  if (frequency === 'quarterly') return `Relevés 2501 trimestriels (taxe de l’année précédente de ${quarterly} à ${monthly})`
+  return `Paiement annuel avec la 2502 (taxe de l’année précédente sous ${quarterly})`
+}
+
+/** Days and months of the 2502 after an event of `year` (CGI ann. III art. 369, 4), read from @kledg/law. */
+function eventHint(year: number): string {
+  const r = annualReturnFigures(year)
+  if (!r) return `Déclaration 2502 après un événement (CGI, annexe III, art. 369, 4) : ${LAW_NOT_HELD}.`
+  return `La déclaration 2502 est alors due dans les ${r.transferDays} jours (cession, cessation) ou dans les ${r.deathMonths} mois (décès), au plus tard le ${formatLawDay(r.latestDay).replace(/ \d{4}$/, '')} (CGI, annexe III, art. 369, 4).`
 }
 
 type Employee = PayrollTaxView['data']['employees'][number]
@@ -73,6 +95,10 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
   const [groupMember, setGroupMember] = React.useState(view.data.vatGroup !== null)
   const [groupDeductible, setGroupDeductible] = React.useState<number | null>(view.data.vatGroup?.deductibleTurnoverCents ?? null)
   const [groupTaxable, setGroupTaxable] = React.useState<number | null>(view.data.vatGroup?.taxableTurnoverCents ?? null)
+  const groupShare = vatGroupShareBp(`${view.year}-12-31`)
+  const csgReduction = csgReductionBp(view.year)
+  const groupShareHint =
+    groupShare === null ? `Exonération des membres d’un assujetti unique (CGI, art. 231 A) : ${LAW_NOT_HELD}.` : `L’exonération demande au moins ${formatBp(groupShare)}, et que la société ne soit pas redevable seule.`
   const [eventKind, setEventKind] = React.useState<keyof typeof EVENT>(view.data.event?.kind ?? 'none')
   const [eventDate, setEventDate] = React.useState(view.data.event?.date ?? '')
   const [saving, setSaving] = React.useState(false)
@@ -114,7 +140,7 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
           <h2>Rémunérations {view.year}</h2>
         </CardTitle>
         <CardDescription>
-          Les comptes donnent le total des salaires, pas la base de chaque salarié&nbsp;: saisissez la base annuelle de chacun (rémunérations retenues pour la CSG, avantages en nature compris, sans l’abattement de 1,75&nbsp;%). Les tranches s’appliquent salarié par salarié.
+          Les comptes donnent le total des salaires, pas la base de chaque salarié&nbsp;: saisissez la base annuelle de chacun (rémunérations retenues pour la CSG, avantages en nature compris, sans l’abattement {csgReduction === null ? 'de la CSG' : `de ${formatBp(csgReduction)}`}). Les tranches s’appliquent salarié par salarié.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -158,15 +184,15 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(Object.keys(TERRITORY) as Array<keyof typeof TERRITORY>).map((t) => (
+                {TERRITORIES.map((t) => (
                   <SelectItem key={t} value={t}>
-                    {TERRITORY[t]}
+                    {territoryLabels(view.year)[t]}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </Field>
-          <Field label={`Événement de l’année ${view.year}`} htmlFor="ts-event" hint="La déclaration 2502 est alors due dans les soixante jours (cession, cessation) ou dans les six mois (décès), au plus tard le 15 janvier (CGI, annexe III, art. 369, 4).">
+          <Field label={`Événement de l’année ${view.year}`} htmlFor="ts-event" hint={eventHint(view.year)}>
             <Select value={eventKind} onValueChange={(v) => setEventKind(v as keyof typeof EVENT)} disabled={!canWrite}>
               <SelectTrigger id="ts-event" className="w-full">
                 <SelectValue />
@@ -197,7 +223,7 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
             <Field label={`Chiffre d’affaires du groupe ouvrant droit à déduction en ${view.year - 1}`} htmlFor="ts-group-deductible">
               <AmountInput id="ts-group-deductible" value={groupDeductible} onValueChange={setGroupDeductible} disabled={!canWrite} />
             </Field>
-            <Field label={`Chiffre d’affaires imposable à la TVA du groupe en ${view.year - 1}`} htmlFor="ts-group-taxable" hint="L’exonération demande au moins 90 %, et que la société ne soit pas redevable seule.">
+            <Field label={`Chiffre d’affaires imposable à la TVA du groupe en ${view.year - 1}`} htmlFor="ts-group-taxable" hint={groupShareHint}>
               <AmountInput id="ts-group-taxable" value={groupTaxable} onValueChange={setGroupTaxable} disabled={!canWrite} />
             </Field>
           </div>
@@ -251,13 +277,16 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
     }
   }
   const c = view?.computation ?? null
+  const liabilityShare = liabilityShareBp(lawToday())
+  const rates = view ? payrollTaxRates(view.year) : null
+  const franchise = view ? franchiseUpToCents(view.year) : null
   const key = view ? `${view.year}:${JSON.stringify(view.data)}` : ''
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Taxe sur les salaires"
-        description="Due par les employeurs qui ne sont pas soumis à la TVA sur au moins 90 % de leur chiffre d’affaires de l’année précédente, comme un organisme de formation exonéré. Vous déclarez et payez sur impots.gouv.fr."
+        description={`Due par les employeurs qui ne sont pas soumis à la TVA sur au moins ${liabilityShare === null ? 'la part légale' : formatBp(liabilityShare)} de leur chiffre d’affaires de l’année précédente, comme un organisme de formation exonéré. Vous déclarez et payez sur impots.gouv.fr.`}
       />
       <Alert role="note">
         <Info aria-hidden />
@@ -299,7 +328,7 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
               hint={view.ratio.exactBasisPoints !== null ? `Recettes ${view.reference.year} sans droit à déduction : ${(view.ratio.exactBasisPoints / 100).toLocaleString('fr-FR')} %` : undefined}
             />
             <StatCard label="Rapport appliqué" value={`${view.ratio.appliedPercent} %`} hint={view.ratio.source === 'entered' ? 'Saisi' : view.ratio.source === 'books' ? `Arrondi à l’unité inférieure : ${view.ratio.truncatedPercent} %` : undefined} />
-            <StatCard label={`Taxe due ${view.year}`} value={c ? <Amount value={euros(c.dueCents)} decimals={0} /> : 'Non calculée'} hint={view.liability === 'liable' ? FREQUENCY[view.frequency] : undefined} />
+            <StatCard label={`Taxe due ${view.year}`} value={c ? <Amount value={euros(c.dueCents)} decimals={0} /> : 'Non calculée'} hint={view.liability === 'liable' ? frequencyLabel(view.frequency, view.year) : undefined} />
           </section>
 
           {view.hints.map((hint) => (
@@ -323,13 +352,13 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
               </CardHeader>
               <CardContent className="divide-y">
                 <Line label="A. Rémunérations imposables" value={<Amount value={euros(c.baseCents)} decimals={0} />} />
-                {c.baseRateHundredths === 425 ? (
+                {view.data.territory === 'mainland' ? (
                   <>
                     <Line label="A1. Fraction entre le premier et le second seuil" value={<Amount value={euros(c.firstBracketCents)} decimals={0} />} />
                     <Line label="A2. Fraction au-delà du second seuil" value={<Amount value={euros(c.secondBracketCents)} decimals={0} />} />
-                    <Line label="Taxe à 4,25 % sur A" value={<Amount value={euros(c.taxBaseCents)} decimals={0} />} />
-                    <Line label="Majoration de 4,25 % sur A1 (taux de 8,50 %)" value={<Amount value={euros(c.taxFirstCents)} decimals={0} />} />
-                    <Line label="Majoration de 9,35 % sur A2 (taux de 13,60 %)" value={<Amount value={euros(c.taxSecondCents)} decimals={0} />} />
+                    <Line label={rates ? `Taxe à ${formatPercent(rates.normal)} sur A` : 'Taxe sur A'} value={<Amount value={euros(c.taxBaseCents)} decimals={0} />} />
+                    <Line label={rates ? `Majoration de ${formatPercent(rates.first - rates.normal)} sur A1 (taux de ${formatPercent(rates.first)})` : 'Majoration sur A1'} value={<Amount value={euros(c.taxFirstCents)} decimals={0} />} />
+                    <Line label={rates ? `Majoration de ${formatPercent(rates.second - rates.first)} sur A2 (taux de ${formatPercent(rates.second)})` : 'Majoration sur A2'} value={<Amount value={euros(c.taxSecondCents)} decimals={0} />} />
                   </>
                 ) : (
                   <Line
@@ -340,9 +369,10 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
                 )}
                 <Line label="Total" value={<Amount value={euros(c.grossCents)} decimals={0} />} />
                 <Line label={`Après le rapport de ${c.ratioPercent} %`} value={<Amount value={euros(c.afterRatioCents)} decimals={0} />} />
-                <Line label={c.franchise ? 'Franchise (1 200 € ou moins)' : 'Décote'} value={<Amount value={euros(c.decoteCents)} decimals={0} />} hint="CGI, art. 1679" />
+                <Line label={c.franchise ? (franchise === null ? 'Franchise' : `Franchise (${formatEuros(franchise)} ou moins)`) : 'Décote'} value={<Amount value={euros(c.decoteCents)} decimals={0} />} hint="CGI, art. 1679" />
                 {view.data.association ? <Line label="Abattement des associations" value={<Amount value={euros(c.abatementCents)} decimals={0} />} hint="CGI, art. 1679 A, après franchise et décote" /> : null}
                 <Line label="Taxe due" value={<Amount value={euros(c.dueCents)} decimals={0} />} strong />
+                {/* LAW-MISSING: the pay accounts (641 personnel, 644 exploitant), PCG list art. 1121-1: no article assigns them; lib reads their totals */}
                 <Line label="Salaires bruts des comptes 641 et 644" value={<Amount value={euros(view.booksSalariesCents)} />} hint={`Bases saisies : ${(view.enteredBasesCents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €`} />
               </CardContent>
             </Card>
@@ -354,7 +384,7 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
                 <CardTitle>
                   <h2>Échéances</h2>
                 </CardTitle>
-                <CardDescription>{FREQUENCY[view.frequency]}. Elles figurent aussi dans le calendrier des échéances une fois les rémunérations enregistrées.</CardDescription>
+                <CardDescription>{frequencyLabel(view.frequency, view.year)}. Elles figurent aussi dans le calendrier des échéances une fois les rémunérations enregistrées.</CardDescription>
               </CardHeader>
               <CardContent>
                 <ul className="divide-y text-sm">

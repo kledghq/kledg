@@ -9,7 +9,6 @@
 
 import { describe, expect, it } from 'vitest'
 import type { SizeCategory } from '@/lib/approval/size'
-import { annexRequirements } from '@kledg/law'
 import { ACCRUED_CHARGES, ACCRUED_INCOME, annexeListOf, buildAnnexe, isHoldingActivityCode, type AccountYear, type AnnexeData } from '../build-annexe'
 import { buildFixedAssetReport } from '../fixed-asset-report'
 import { AnnexeDetailsSchema, emptyAnnexeDetails, type AnnexeDetails } from '../schemas'
@@ -101,14 +100,9 @@ describe('micro-entreprise managing participations and securities (C. com. art. 
     expect(annexeListOf('micro', 'normal', true)).toBe('small')
     expect(annexeListOf('micro', 'simplified', true)).toBe('simplified')
     expect(annexeListOf('micro', null, false)).toBe('micro')
-    // The same answers as annexRequirements of @kledg/law, whatever the category and the regime
-    for (const category of ['micro', 'small', 'medium', 'large'] as const) {
-      for (const regime of ['simplified', 'normal', null]) {
-        for (const holding of [true, false]) {
-          expect(annexeListOf(category, regime, holding)).toBe(annexRequirements({ category, simplifiedRegime: regime === 'simplified', securitiesHolding: holding }).list)
-        }
-      }
-    }
+    // The régime réel simplifié gives the abridged annex whatever the size (C. com. art. L123-25, al. 2)
+    expect(['micro', 'small', 'medium', 'large'].map((c) => annexeListOf(c as 'micro', 'simplified', true))).toEqual(['simplified', 'simplified', 'simplified', 'simplified'])
+    expect(['micro', 'small', 'medium', 'large'].map((c) => annexeListOf(c as 'micro', 'normal', false))).toEqual(['micro', 'small', 'full', 'full'])
   })
 
   it('builds the annexe of a petite entreprise once the user says so, and says why', () => {

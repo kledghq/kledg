@@ -1,23 +1,26 @@
 /**
- * Length of an exercice (#139). The accounts are closed "au moins une fois
- * tous les douze mois" (Code de commerce, art. L123-12); the first exercice,
- * or one after a change of closing date, may be longer, and the practice of
- * the greffes caps it at 24 months. Pure: used by the fiscal year service
- * and the FEC import.
+ * Length of an exercice (#139, GAPS 116). Code de commerce art. L123-12 caps
+ * nothing: it asks for an inventory "au moins une fois tous les douze mois".
+ * An exercice longer than twelve months is accepted, with a notice that an
+ * interim inventory is due before its closing (`fiscalYearLength` of
+ * @kledg/law). Pure: used by the fiscal year service, the FEC import and the
+ * company wizard (client side too).
  */
 
-import { ValidationError } from '@/lib/accounting/errors'
-import { formatIsoDateFr, periodEnd } from '@/lib/utils/date'
+import { fiscalYearLength } from '@kledg/law'
+import { formatIsoDateFr } from '@/lib/utils/date'
 
-/** Longest exercice accepted, in months. */
-export const FISCAL_YEAR_MAX_MONTHS = 24
-
-/** Refuses (400) an exercice from `startDay` to `endDay` (ISO days) longer than 24 months. */
-export function assertFiscalYearDuration(startDay: string, endDay: string): void {
-  const latest = periodEnd(startDay, FISCAL_YEAR_MAX_MONTHS)
-  if (endDay > latest) {
-    throw new ValidationError(
-      `Un exercice ne peut pas dépasser ${FISCAL_YEAR_MAX_MONTHS} mois : commencé le ${formatIsoDateFr(startDay)}, il se termine le ${formatIsoDateFr(latest)} au plus tard (Code de commerce, art. L123-12).`,
-    )
+/**
+ * The notice for an exercice from `startDay` to `endDay` (ISO days, both
+ * included): null within twelve months, else the interim inventory L123-12
+ * asks for, with the day it is due by. Dates the law holds no version of
+ * L123-12 for get a notice saying so.
+ */
+export function fiscalYearInventoryNotice(startDay: string, endDay: string): string | null {
+  const length = fiscalYearLength({ start: startDay, end: endDay })
+  if (!length.applicable) {
+    return `Durée de l'exercice non vérifiée : Kledg ne connaît pas la version de l'article L123-12 du Code de commerce en vigueur le ${formatIsoDateFr(startDay)}.`
   }
+  if (!length.interimInventoryRequired) return null
+  return `Exercice de plus de douze mois : un inventaire est à établir au plus tard le ${formatIsoDateFr(length.inventoryDueBy)}, avant la clôture (Code de commerce, art. L123-12, « au moins une fois tous les douze mois »).`
 }

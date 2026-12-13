@@ -26,11 +26,15 @@ export interface VatChangeResult {
   message: string
 }
 
-type ChangeKind = 'taxation_change' | 'admission_change'
+type ChangeKind = 'taxation_change' | 'admission_change' | 'sector_transfer' | 'deemed_supply'
 const KIND_LABELS: Record<ChangeKind, string> = {
   taxation_change: 'Coefficient de taxation',
   admission_change: 'Coefficient d’admission',
+  sector_transfer: 'Transfert entre secteurs (à compter de 2027)',
+  deemed_supply: 'Opération assimilée (à compter de 2027)',
 }
+/** Reallocations that keep the asset (CIBS art. L223-35, 2° and 3°): no new coefficient, the residual tax goes to a new deduction period. */
+const withoutPercent = (kind: ChangeKind) => kind === 'sector_transfer' || kind === 'deemed_supply'
 const KINDS = Object.keys(KIND_LABELS) as ChangeKind[]
 
 /**
@@ -74,13 +78,13 @@ export function VatChangeDialog({
   }
 
   const newPercent = /^\d{1,3}$/.test(percent.trim()) ? Number(percent.trim()) : null
-  const valid = date !== '' && newPercent !== null && newPercent <= 100
+  const valid = date !== '' && (withoutPercent(kind) || (newPercent !== null && newPercent <= 100))
 
   const send = async (dryRun: boolean): Promise<VatChangeResult> => {
     const response = await fetch(`/api/fixed-assets/${asset?.id}/vat-change`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date, kind, newPercent, dryRun }),
+      body: JSON.stringify({ date, kind, newPercent: withoutPercent(kind) ? null : newPercent, dryRun }),
     })
     if (!response.ok) throw new Error(await responseError(response, 'La régularisation n’a pas pu être calculée. Réessayez.'))
     return (await response.json()) as VatChangeResult
@@ -112,7 +116,7 @@ export function VatChangeDialog({
         <DialogHeader>
           <DialogTitle>Changement d&apos;utilisation{asset ? ` de « ${asset.label} »` : ''}</DialogTitle>
           <DialogDescription>
-            Jusqu&apos;en 2026, quand l&apos;immobilisation sert autrement aux opérations taxées, la TVA déduite à l&apos;acquisition est régularisée en une fois pour les années restantes (CGI, annexe II, art. 207, III). Kledg calcule le montant, prépare l&apos;écriture en brouillon et
+            Quand l&apos;immobilisation sert autrement aux opérations taxées, la TVA déduite à l&apos;acquisition est régularisée en une fois pour les années restantes (CGI, annexe II, art. 207, III, jusqu&apos;en 2026&nbsp;; à compter de 2027, taxe résiduelle déductible selon la nouvelle utilisation, CIBS, art. L223-32 à L223-34). Kledg calcule le montant, prépare l&apos;écriture en brouillon et
             met à jour le coefficient de référence de la fiche.
           </DialogDescription>
         </DialogHeader>
@@ -137,6 +141,7 @@ export function VatChangeDialog({
               </SelectContent>
             </Select>
           </div>
+          {withoutPercent(kind) ? null : (
           <div className="space-y-2">
             <Label htmlFor="vat-change-percent">Nouveau coefficient (%)</Label>
             <Input
@@ -152,10 +157,13 @@ export function VatChangeDialog({
               aria-describedby="vat-change-percent-hint"
             />
           </div>
+          )}
           <p id="vat-change-percent-hint" className="text-muted-foreground text-xs sm:col-span-3">
             {kind === 'taxation_change'
-              ? 'Part des opérations ouvrant droit à déduction auxquelles le bien sert désormais (art. 207, III, 1, 4°) : 0 s’il ne sert plus qu’à des opérations exonérées, 100 s’il ne sert plus qu’à des opérations taxées.'
-              : 'Nouvelle valeur fixée par la réglementation pour ce bien (art. 207, III, 1, 3°).'}
+              ? 'Part des opérations ouvrant droit à déduction auxquelles le bien sert désormais (art. 207, III, 1, 4° ; CIBS, art. L223-32 à compter de 2027) : 0 s’il ne sert plus qu’à des opérations exonérées, 100 s’il ne sert plus qu’à des opérations taxées.'
+              : kind === 'admission_change'
+                ? 'Nouvelle valeur fixée par la réglementation pour ce bien (art. 207, III, 1, 3° ; CIBS, art. L223-33 à compter de 2027).'
+                : 'Réaffectation du bien (CIBS, art. L223-35, 2° et 3°) : Kledg calcule la taxe résiduelle, déductible dans une nouvelle période (art. L223-39, 1°), sans préparer d’écriture.'}
           </p>
         </div>
 

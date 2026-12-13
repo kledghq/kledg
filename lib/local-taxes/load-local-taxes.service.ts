@@ -17,21 +17,20 @@ import { trackDeadlines } from '@/lib/declarations/load-declaration-statuses.ser
 import type { TrackedDeadline } from '@/lib/declarations/status'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
-import { parseCents } from '@/lib/utils/money'
+import { formatCentsFr, parseCents } from '@/lib/utils/money'
 import { cfeMinimum, cfeSchedule, cfeYearSituation, expectedCfeCharge, type CfeAvis, type CfeSchedule, type CfeYearSituation, type ExpectedCfeCharge } from './cfe'
 import {
   computeCvae,
   cvaeAcomptes,
   cvaeMaxRateLabel,
   cvaeYearStatus,
+  cvaeZeroRateBelowCents,
   plafonnementEstimate,
-  CVAE_DECLARATION_THRESHOLD_CENTS,
-  CVAE_PAYMENT_THRESHOLD_CENTS,
   type CvaeAcomptes,
   type CvaeComputation,
   type CvaeYearStatus,
 } from './cvae'
-import { annualize, annualizedByDays, cvaePeriodOf, type CvaePeriod } from './period'
+import { annualize, annualizedByDays, cvaePeriodOf, cvaeTurnoverFullYear, type CvaePeriod } from './period'
 import { LOCAL_TAX_SOURCES, type LocalTaxSource } from './sources'
 import { sumValueAdded, valueAddedFromBooks, type ValueAddedFromBooks } from './value-added'
 
@@ -78,6 +77,8 @@ export interface CvaeYearView {
   year: number
   status: CvaeYearStatus
   maxRate: string | null
+  /** The turnover up to which the rate of CVAE is nil (CGI art. 1586 quater, I, a, `cvaeRate`), null outside the years in force. */
+  zeroRateBelowCents: number | null
   period: CvaePeriod | null
   books: ValueAddedFromBooks | null
   adjustments: CvaeAdjustment[]
@@ -163,13 +164,16 @@ async function draftState(companyId: string, reference: string): Promise<DraftSt
   return { reference, status: entry ? (entry.status === 'validated' ? 'validated' : 'draft') : 'none', entryId: entry?.id ?? null, entryNumber: entry?.entryNumber ?? null }
 }
 
+/** Whole euros for a hint: "152 500 €". */
+const wholeEuros = (cents: number) => formatCentsFr(cents).replace(/,00\s€$/, ' €')
+
 /** The CVAE of a year: the period, the books, the adjustments and the computation. */
 async function cvaeYear(companyId: string, context: CompanyContext, year: number, adjustments: CvaeAdjustment[], boxes: CvaeBoxes, today: string): Promise<CvaeYearView> {
   const status = cvaeYearStatus(year)
   const period = cvaePeriodOf(year, context.fiscalYears, today)
   const books = status === 'in-force' ? await booksOf(companyId, period) : null
   const adjustmentsCents = adjustments.reduce((sum, a) => sum + a.amountCents, 0)
-  const turnoverAnnualCents = books && period ? annualize(books.turnoverCents, period) : null
+  const turnoverAnnualCents = books && period ? cvaeTurnoverFullYear(year, books.turnoverCents, period) : null
   const computation =
     books && turnoverAnnualCents !== null
       ? computeCvae({
@@ -183,7 +187,7 @@ async function cvaeYear(companyId: string, context: CompanyContext, year: number
           additionalTaxExempt: boxes.additionalTaxExempt,
         })
       : null
-  return { year, status, maxRate: cvaeMaxRateLabel(year), period, books, adjustments, adjustmentsCents, boxes, turnoverAnnualCents, annualizedByDays: period ? annualizedByDays(period) : false, computation }
+  return { year, status, maxRate: cvaeMaxRateLabel(year), zeroRateBelowCents: cvaeZeroRateBelowCents(year), period, books, adjustments, adjustmentsCents, boxes, turnoverAnnualCents, annualizedByDays: period ? annualizedByDays(period) : false, computation }
 }
 
 /** The deadline ids of the local taxes of `year` (the 1330-CVAE and the 1329-DEF of a year are filed the year after). */
@@ -240,7 +244,7 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
   const situation = cfeYearSituation(year, foundationYear)
   const avis = avisOf(row)
   const previousAvis = avisOf(previousRow)
-  const schedule = cfeSchedule(avis, previousAvis, situation)
+  const schedule = cfeSchedule(year, avis, previousAvis, situation)
   const expected = expectedCfeCharge(year, avis, previousAvis, situation)
 
   // CVAE of the year and of the year before (its amount decides the acomptes, art. 1679 septies)
@@ -267,15 +271,21 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
 
   const hints: string[] = []
   const turnover = current.turnoverAnnualCents
-  if (current.status === 'in-force' && turnover !== null) {
-    if (turnover > CVAE_DECLARATION_THRESHOLD_CENTS && !context.settings.cvae) {
-      hints.push('Votre chiffre d’affaires dépasse 152 500 € : la déclaration 1330-CVAE est due. Activez-la dans les paramètres des échéances.')
+  // The thresholds are the law's (computeCvae: CGI art. 1586 ter for the declaration, art. 1586 quater for a rate above zero)
+  const computation = current.computation
+  if (current.status === 'in-force' && turnover !== null && computation) {
+    if (computation.declarationRequired && !context.settings.cvae) {
+      hints.push(`Votre chiffre d’affaires dépasse ${wholeEuros(computation.declarationThresholdCents ?? 0)} : la déclaration 1330-CVAE est due. Activez-la dans les paramètres des échéances.`)
     }
-    if (turnover > CVAE_PAYMENT_THRESHOLD_CENTS && !context.settings.cvaeDue) {
-      hints.push('Votre chiffre d’affaires dépasse 500 000 € : la CVAE se liquide avec la 1329-DEF. Activez-la dans les paramètres des échéances.')
+    if (computation.taxable && !context.settings.cvaeDue) {
+      hints.push('Votre chiffre d’affaires rend la CVAE due : elle se liquide avec la 1329-DEF. Activez-la dans les paramètres des échéances.')
     }
   }
-  if (current.status === 'abolished') hints.push(`La CVAE est supprimée à partir de 2030 (loi de finances pour 2025) : rien à déclarer ni à payer pour ${year}.`)
+  if (current.status === 'abolished') {
+    let firstAbolished = year
+    while (cvaeYearStatus(firstAbolished - 1) === 'abolished') firstAbolished -= 1
+    hints.push(`La CVAE est supprimée à partir de ${firstAbolished} (loi de finances pour 2025) : rien à déclarer ni à payer pour ${year}.`)
+  }
 
   // The value added of the plafonnement is the one kept for the CVAE, "corrigé pour correspondre à une année pleine" (CGI art. 1647 B sexies, I).
   // Its floor (IV) is the cotisation minimum of the commune, when the user entered it.

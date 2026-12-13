@@ -10,6 +10,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { PersonAvatar } from '@/components/shared'
 import { cn } from '@/lib/utils'
 import { edgeLabel, layoutStructure, type GroupStructure, type StructureNode } from '@/lib/group/structure'
+import { formatBp, lawToday } from '@/lib/utils/law-format'
+import { participationThresholds, type ParticipationKind } from '@/lib/group/periods'
 import { ownership } from './space'
 
 /**
@@ -22,7 +24,12 @@ import { ownership } from './space'
  * is written as a list for screen readers ("Lire l'organigramme en texte").
  */
 
-const KIND_SHORT = { filiale: 'filiale', participation: 'participation', autre: 'moins de 10 %' } as const
+/** The kind of a holding in a few words; below a participation, the bound of C. com. L233-2 read today (@kledg/law participationKind). */
+function kindShort(kind: ParticipationKind): string {
+  if (kind !== 'autre') return kind
+  const bounds = participationThresholds(lawToday())
+  return bounds ? `moins de ${formatBp(bounds.participationFromBp)}` : 'ni filiale ni participation'
+}
 const NODE = { width: 208, height: 84, gapX: 28, gapY: 72, margin: 16 }
 const ZOOMS = [0.5, 0.65, 0.8, 1, 1.2] as const
 
@@ -110,7 +117,7 @@ function NodeCard({ node, simple, selected, onSelect }: { node: StructureNode; s
 function structureSentences(structure: GroupStructure): string[] {
   const label = new Map(structure.nodes.map((n) => [n.id, n.label]))
   return structure.edges.map((e) =>
-    e.bp === null ? `${label.get(e.from)} détient ${label.get(e.to)} (pourcentage non connu)` : `${label.get(e.from)} détient ${edgeLabel(e)} de ${label.get(e.to)}${e.kind ? ` (${KIND_SHORT[e.kind]})` : ''}`,
+    e.bp === null ? `${label.get(e.from)} détient ${label.get(e.to)} (pourcentage non connu)` : `${label.get(e.from)} détient ${edgeLabel(e)} de ${label.get(e.to)}${e.kind ? ` (${kindShort(e.kind)})` : ''}`,
   )
 }
 
@@ -137,11 +144,12 @@ export function StructureDiagram({ structure, simple = false }: { structure: Gro
   }, [layout.width])
 
   const sentences = structureSentences(structure)
+  const bounds = participationThresholds(lawToday())
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-muted-foreground text-xs">
-          {simple ? 'Les flèches vont de celui qui possède vers la société possédée.' : 'Les flèches vont du détenteur vers la société détenue\u00a0: plus de 50 %, filiale ; de 10 à 50 %, participation.'}
+          {simple ? 'Les flèches vont de celui qui possède vers la société possédée.' : bounds === null ? 'Les flèches vont du détenteur vers la société détenue (seuils de filiale et de participation du Code de commerce, art. L233-1 et L233-2, non disponibles dans @kledg/law à cette date).' : `Les flèches vont du détenteur vers la société détenue\u00a0: plus de ${formatBp(bounds.subsidiaryAboveBp)}, filiale\u00a0; de ${formatBp(bounds.participationFromBp)} à ${formatBp(bounds.subsidiaryAboveBp)}, participation.`}
         </p>
         <div className="flex items-center gap-1" role="group" aria-label="Zoom de l'organigramme">
           <Button variant="outline" size="icon-sm" aria-label="Zoom arrière" title="Zoom arrière" disabled={zoomIndex === 0} onClick={() => setZoomIndex((i) => Math.max(0, i - 1))}>
@@ -178,7 +186,7 @@ export function StructureDiagram({ structure, simple = false }: { structure: Gro
                 const ty = sameRow ? b.y + b.height / 2 : a.y < b.y ? b.y : b.y + b.height
                 const my = (sy + ty) / 2
                 const path = sameRow ? `M ${sx} ${sy} C ${(sx + tx) / 2} ${sy - 30} ${(sx + tx) / 2} ${ty - 30} ${tx} ${ty}` : `M ${sx} ${sy} C ${sx} ${my} ${tx} ${my} ${tx} ${ty}`
-                const text = simple || !e.kind ? edgeLabel(e) : `${edgeLabel(e)} · ${KIND_SHORT[e.kind]}`
+                const text = simple || !e.kind ? edgeLabel(e) : `${edgeLabel(e)} · ${kindShort(e.kind)}`
                 const lx = (sx + tx) / 2
                 const ly = sameRow ? sy - 22 : my
                 const highlighted = selectedId !== null && (e.to === selectedId || e.from === selectedId)

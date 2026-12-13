@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { microRegimeTurnoverCheck, simplifiedRegimeCeilingsOn, simplifiedRegimeCheck } from '../regime-turnover'
+import { MicroTurnoverSchema, microRegimeTurnoverCheck, microTurnoverRefusal, simplifiedRegimeCeilingsOn, simplifiedRegimeCheck } from '../regime-turnover'
 
 describe('ceilings of the régime simplifié', () => {
   it('from 2027 the article sets them: 840 000 € and 254 000 €', () => {
@@ -41,10 +41,24 @@ describe('simplifiedRegimeCheck', () => {
     expect(check.warning).toContain('régime réel normal')
   })
 
-  it('between the two ceilings the answer depends on the main activity, which Kledg does not know', () => {
+  it('between the two ceilings the answer depends on the main activity: until it is typed both are read', () => {
     const check = simplifiedRegimeCheck({ asOf, previousYearCents: 30_000_000, yearBeforeCents: 30_000_000 })
     expect(check.status).toBe('closed-unless-sales')
-    expect(check.warning).toContain('Kledg ne connaît pas l\'activité principale')
+    expect(check.warning).toContain('Indiquez l\'activité principale')
+  })
+
+  it('with the main activity typed, its ceiling alone is read (III, c: "en fonction de l\'activité principale")', () => {
+    const between = { asOf, previousYearCents: 30_000_000, yearBeforeCents: 30_000_000 }
+    expect(simplifiedRegimeCheck({ ...between, mainActivity: 'sales_lodging' })).toMatchObject({ status: 'open', warning: null })
+    const other = simplifiedRegimeCheck({ ...between, mainActivity: 'other' })
+    expect(other.status).toBe('closed')
+    expect(other.warning).toContain('activité principale de la société (254')
+    expect(other.warning).not.toContain('si telle est')
+    // The grace year on the ceiling of the main activity only
+    const grace = simplifiedRegimeCheck({ asOf, previousYearCents: 30_000_000, yearBeforeCents: 20_000_000, mainActivity: 'other' })
+    expect(grace.status).toBe('open')
+    expect(grace.warning).toContain('le régime est conservé cette année')
+    expect(simplifiedRegimeCheck({ asOf, previousYearCents: 300_000_000_050, yearBeforeCents: 300_000_000_050, mainActivity: 'sales_lodging' }).status).toBe('closed')
   })
 
   it('exactly at the ceiling is within it; one cent above is not', () => {
@@ -73,5 +87,20 @@ describe('microRegimeTurnoverCheck (CGI art. 50-0, 1)', () => {
     expect(check.warning).toContain('art. 50-0')
     const at = { salesCents: 0, otherCents: 8_360_000 }
     expect(microRegimeTurnoverCheck({ asOf: '2026-12-31', previousYear: at, yearBefore: over }).applies).toBe(true)
+  })
+})
+
+describe('microTurnoverRefusal (turnover typed when the micro regime is chosen)', () => {
+  const over = { salesCents: 0, otherCents: 8_360_001 }
+
+  it('reads the ceilings of the year the regime starts, refusing when the two years before exceed them', () => {
+    expect(microTurnoverRefusal('2026-01-01', { previousYear: over, yearBefore: over })).toContain('art. 50-0')
+    expect(microTurnoverRefusal('2026-01-01', { previousYear: { salesCents: 300_000_000_050, otherCents: 0 }, yearBefore: { salesCents: 0, otherCents: 0 } })).toBeNull()
+  })
+
+  it('takes amounts in whole cents, never negative', () => {
+    expect(MicroTurnoverSchema.safeParse({ previousYear: { salesCents: 1, otherCents: 0 }, yearBefore: { salesCents: 0, otherCents: 0, touristLettingsCents: 5 } }).success).toBe(true)
+    expect(MicroTurnoverSchema.safeParse({ previousYear: { salesCents: -1, otherCents: 0 }, yearBefore: { salesCents: 0, otherCents: 0 } }).success).toBe(false)
+    expect(MicroTurnoverSchema.safeParse({ previousYear: { salesCents: 1.5, otherCents: 0 }, yearBefore: { salesCents: 0, otherCents: 0 } }).success).toBe(false)
   })
 })

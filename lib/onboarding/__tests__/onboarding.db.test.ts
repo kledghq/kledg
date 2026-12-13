@@ -129,10 +129,10 @@ describe.skipIf(!available)('onboarding', () => {
 
     it('refuses an invalid wizard with the French reasons', async () => {
       const response = await call('admin', 'companies', 'POST', '/api/companies', {
-        body: { ...existingCompany, firstFiscalYear: { startDate: '2026-01-01', endDate: '2028-06-30', isFirst: true } },
+        body: { ...existingCompany, firstFiscalYear: { startDate: '2026-01-01', endDate: '2025-06-30', isFirst: true } },
       })
       expect(response.status).toBe(400)
-      expect(((await response.json()) as { error: string }).error).toMatch(/24 mois/)
+      expect(((await response.json()) as { error: string }).error).toMatch(/après sa date de début/)
     })
 
     it('creates the company with its first fiscal year, chart of accounts, journals, head office and shareholders', async () => {

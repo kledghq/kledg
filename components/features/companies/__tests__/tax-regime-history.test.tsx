@@ -6,6 +6,7 @@ const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('sonner', () => ({ toast }))
 
 import { TaxRegimeHistory } from '../tax-regime-history'
+import { MAIN_ACTIVITIES } from '@/lib/companies/regime-turnover'
 
 const ORIGINAL_TZ = process.env.TZ
 
@@ -35,7 +36,7 @@ const vat: Regime[] = [
   },
 ]
 const corporateTax: Regime[] = [
-  { id: 'is1', regimeType: 'corporateTax', regime: 'simplified', startDate: '2024-01-01T00:00:00.000Z', endDate: null, notes: null },
+  { id: 'is1', regimeType: 'corporateTax', regime: 'simplified', startDate: '2024-01-01T00:00:00.000Z', endDate: null, notes: null, mainActivity: 'other' },
 ]
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -184,7 +185,59 @@ describe('TaxRegimeHistory', () => {
     await user.click(await screen.findByRole('button', { name: /(^|\s)1 octobre 2026/i }))
     await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }))
     await waitFor(() => expect(sent('POST')).toBeDefined())
-    expect(sent('POST')?.body).toMatchObject({ regimeType: 'corporateTax', regime: 'micro', isVatExempt: false, vatExemptReason: null })
+    expect(sent('POST')?.body).toMatchObject({ regimeType: 'corporateTax', regime: 'micro', isVatExempt: false, vatExemptReason: null, mainActivity: null, microTurnover: null })
+  })
+
+  it('sends the main activity and, for the micro regime, the turnover by category typed in cents (CGI art. 50-0, 1)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-04T10:00:00.000Z') })
+    const user = userEvent.setup()
+    render(<TaxRegimeHistory companyId="alpha" />)
+    await screen.findByText('Franchise en base')
+    const isCard = screen.getByText("Historique des régimes d'IS").closest('[data-slot="card"]') as HTMLElement
+    await user.click(within(isCard).getByRole('button', { name: /Ajouter un régime/ }))
+    const dialog = await screen.findByRole('dialog')
+    // No turnover fields until the micro regime is chosen
+    expect(within(dialog).queryByRole('textbox', { name: 'Année civile précédente, Prestations de services' })).toBeNull()
+    await choose(within(dialog).getAllByRole('combobox')[1]!, 'Micro-entreprise (EI, EURL d’un associé personne physique)')
+    await choose(within(dialog).getByRole('combobox', { name: 'Activité principale' }), 'Prestations de services et autres activités')
+    await user.type(within(dialog).getByRole('textbox', { name: 'Année civile précédente, Prestations de services' }), '80 000,50')
+    await user.type(within(dialog).getByRole('textbox', { name: 'Année civile d’avant, Ventes et hébergement' }), '3 000 000 000')
+    await user.click(within(dialog).getByRole('button', { name: /Sélectionner la date de début/ }))
+    await user.click(await screen.findByRole('button', { name: /(^|\s)1 octobre 2026/i }))
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }))
+    await waitFor(() => expect(sent('POST')).toBeDefined())
+    expect(sent('POST')?.body).toMatchObject({
+      regimeType: 'corporateTax',
+      regime: 'micro',
+      mainActivity: 'other',
+      microTurnover: { previousYear: { salesCents: 0, otherCents: 8_000_050 }, yearBefore: { salesCents: 300_000_000_000, otherCents: 0 } },
+    })
+  })
+
+  it('shows the main activity of a corporate tax regime and keeps it when the regime is edited', async () => {
+    const user = userEvent.setup()
+    render(<TaxRegimeHistory companyId="alpha" />)
+    const row = (await screen.findByText('Régime simplifié')).closest('tr')!
+    expect(row).toHaveTextContent('Prestations de services et autres activités')
+    await user.click(within(row).getByRole('button', { name: 'Modifier' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('combobox', { name: 'Activité principale' })).toHaveTextContent('Prestations de services et autres activités')
+    // Not the micro regime: no turnover
+    expect(within(dialog).queryByText('Chiffre d’affaires hors taxes par catégorie')).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(sent('PATCH')).toBeDefined())
+    expect(sent('PATCH')?.body).toMatchObject({ id: 'is1', mainActivity: 'other', microTurnover: null })
+  })
+
+  it('offers every main activity the API takes, and "Non renseignée"', async () => {
+    // The component keeps its own list: regime-turnover.ts imports @kledg/law
+    const user = userEvent.setup()
+    render(<TaxRegimeHistory companyId="alpha" />)
+    const row = (await screen.findByText('Régime simplifié')).closest('tr')!
+    await user.click(within(row).getByRole('button', { name: 'Modifier' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('combobox', { name: 'Activité principale' }))
+    expect(await screen.findAllByRole('option')).toHaveLength(MAIN_ACTIVITIES.length + 1)
   })
 
   it.each(['Europe/Paris', 'America/Guadeloupe', 'Pacific/Kiritimati'])(

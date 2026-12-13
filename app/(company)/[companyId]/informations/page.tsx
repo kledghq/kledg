@@ -60,6 +60,15 @@ import { logger } from '@/lib/logger'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SECTOR_OPTIONS, type Sector } from '@/lib/companies/sectors'
 import { LEGAL_FORMS, isLegalType } from '@/lib/companies/legal-forms'
+import { bankBalances, pcgAccount } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
+
+/** The bank account of the PCG (art. 1215-51) and its class (art. 1121-1), through @kledg/law. */
+const BANK_ACCOUNT = bankBalances([]).account.number
+const BANK_CLASS = (() => {
+  const account = pcgAccount(BANK_ACCOUNT, lawToday())
+  return String(account.applicable && account.accountClass !== null ? account.accountClass : BANK_ACCOUNT.slice(0, 1))
+})()
 
 
 const months = [
@@ -868,7 +877,7 @@ export default function CompanyInformationsPage() {
                 <Label htmlFor="defaultBankAccountCode">Compte bancaire par défaut</Label>
                 <HelpTip term="Compte bancaire par défaut">
                   Ce compte est proposé par défaut pour les écritures créées lors du rapprochement bancaire. Il doit
-                  être un compte de classe 5 (ex&nbsp;: 512000, 531000). Le compte sera résolu dynamiquement selon
+                  être un compte de classe {BANK_CLASS} (ex&nbsp;: {BANK_ACCOUNT}000). Le compte sera résolu dynamiquement selon
                   l&apos;exercice actif.
                 </HelpTip>
               </div>
@@ -891,11 +900,11 @@ export default function CompanyInformationsPage() {
                     setValue('defaultBankAccountCode', account?.code || undefined, { shouldDirty: true })
                   }
                 }}
-                placeholder="Sélectionner un compte bancaire (classe 5)"
+                placeholder={`Sélectionner un compte bancaire (classe ${BANK_CLASS})`}
                 showNoneOption
                 noneOptionLabel="Aucun compte sélectionné"
                 className="w-full"
-                codePrefix="5"
+                codePrefix={BANK_CLASS}
               />
               {errors.defaultBankAccountCode && (
                 <p className="text-sm text-destructive">{errors.defaultBankAccountCode.message}</p>

@@ -69,7 +69,7 @@ describe('DisposalDialog', () => {
     expect(norm(document.querySelector('[data-slot="disposal-preview"]')?.textContent)).toContain('Plus-value')
     expect(screen.getByText(/pas encore comptabilisée/)).toBeInTheDocument()
     const sent = JSON.parse(String(fetchMock.mock.calls[0][1]?.body))
-    expect(sent).toEqual({ disposalDate: '2026-06-30', kind: 'sale', price: 9000, priceRecorded: false, saleSubjectToVat: null, dryRun: true })
+    expect(sent).toEqual({ disposalDate: '2026-06-30', kind: 'sale', price: 9000, priceRecorded: false, saleSubjectToVat: null, saleExemptWithDeduction: null, buyerHoldsAsInvestmentGood: null, vatLinkBroken: null, dryRun: true })
     expect(screen.queryByRole('table', { name: 'Écriture de régularisation de TVA' })).not.toBeInTheDocument()
     expect(fetchMock.mock.calls[0][0]).toBe('/api/fixed-assets/fa-1/disposal')
 
@@ -83,7 +83,7 @@ describe('DisposalDialog', () => {
     const user = userEvent.setup()
     const withVat: DisposalPreview = {
       ...PREVIEW,
-      vatRegularisation: { regime: 'cgi-ann2-207', event: 'sale_without_vat', remainingYears: 2, regularisationCents: -80_000, certificateVatCents: 96_000, residualCents: null },
+      vatRegularisation: { regime: 'cgi-ann2-207', event: 'sale_without_vat', treatment: null, remainingYears: 2, regularisationCents: -80_000, certificateVatCents: 96_000, residualCents: null },
       vatLines: [
         { code: '6352', label: "Taxe sur le chiffre d'affaires non récupérables", debitCents: 80_000, creditCents: 0 },
         { code: '44562', label: 'TVA sur immobilisations', debitCents: 0, creditCents: 80_000 },
@@ -98,14 +98,16 @@ describe('DisposalDialog', () => {
 
     await user.type(screen.getByLabelText('Date de sortie'), '30/06/2026')
     await user.click(screen.getByRole('combobox', { name: 'TVA sur la cession' }))
-    await user.click(await screen.findByRole('option', { name: 'Cession sans TVA' }))
+    await user.click(await screen.findByRole('option', { name: 'Cession sans TVA ni droit à déduction' }))
     await user.click(screen.getByRole('button', { name: 'Calculer' }))
 
     const vat = await screen.findByRole('table', { name: 'Écriture de régularisation de TVA' })
     expect(within(vat).getAllByRole('row')).toHaveLength(3)
     expect(norm(vat.textContent)).toContain('6352')
     expect(norm(vat.textContent)).toContain('800,00')
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).saleSubjectToVat).toBe(false)
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({ saleSubjectToVat: false, saleExemptWithDeduction: null, buyerHoldsAsInvestmentGood: false })
+    // From 2027 the buyer's status decides whether the residual tax passes to it (CIBS art. L223-39, 2°, b)
+    expect(screen.getByLabelText(/L'acquéreur est un assujetti/)).not.toBeChecked()
 
     // Changing the answer makes the result stale: it is computed again
     await user.click(screen.getByRole('combobox', { name: 'TVA sur la cession' }))
@@ -130,7 +132,7 @@ describe('DisposalDialog', () => {
     expect(screen.queryByRole('combobox', { name: 'TVA sur la cession' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Calculer' }))
     await screen.findByRole('table', { name: 'Écriture de sortie' })
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({ kind: 'scrap', saleSubjectToVat: null })
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({ kind: 'scrap', saleSubjectToVat: null, vatLinkBroken: true })
   })
 
   it('shows the refusal, and cancels a recorded exit', async () => {

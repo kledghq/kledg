@@ -29,12 +29,18 @@
  * them.
  *
  * Box codes: form n° 2056-SD 2026 (liasse 2050, impots.gouv.fr), the digit
- * zero printed "Ø" written "0"; notice n° 2032-NOT-SD.
+ * zero printed "Ø" written "0"; notice n° 2032-NOT-SD. The 2056-SD 2025
+ * has one more line of provisions for risks, "Provisions pour pertes sur
+ * marchés à terme" (4J to 4M), an account of the PCG before règlement ANC
+ * 2022-06 (1513) that Kledg's chart has not: like the lines without an
+ * account of their own.
  */
 
-import { amount, cell, manual, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
+import { form2056Provisions } from '@kledg/law'
+import { amount, cell, lawForm, manual, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import {
   gridRow,
+  provisionBoxesCents,
   provisionChecks,
   provisionEuros,
   provisionTotals,
@@ -85,35 +91,49 @@ export const PROVISIONS_2056: readonly ProvisionDef[] = [
   total('grandTotal', 'Total général (I + II + III)', [...REGULATED, ...RISKS, ...IMPAIRMENTS], c('7C', 'UB', 'UC', 'UD')),
 ]
 
-/** Lines without an account of their own, and the line that holds the rest of their accounts. */
-const SHARED_WITH: Record<string, string> = { mining: 'otherRegulated', investment: 'otherRegulated', installationLoans: 'otherRegulated', paidLeave: 'otherRisks' }
+/** Form 2056-SD 2025: the line of the provisions for losses on futures markets (4J to 4M) after the guarantees. */
+const PROVISIONS_2056_2025: readonly ProvisionDef[] = PROVISIONS_2056.flatMap((def): ProvisionDef[] => {
+  if (def.id === 'guarantees') return [def, line('futures', 'Provisions pour pertes sur marchés à terme', [], c('4J', '4K', '4L', '4M'))]
+  if (def.kind === 'total' && (def.id === 'risksTotal' || def.id === 'grandTotal')) return [{ ...def, of: def.of.flatMap((id) => (id === 'guarantees' ? [id, 'futures'] : [id])) }]
+  return [def]
+})
 
-export function buildForm2056(input: ProvisionsInput): LiasseForm {
-  const totals = provisionTotals(PROVISIONS_2056, input.movements)
-  const euros = provisionEuros(PROVISIONS_2056, totals)
+/** The lines of the 2056-SD of a millésime. */
+export function provisions2056(millesime: number): readonly ProvisionDef[] {
+  return millesime === 2025 ? PROVISIONS_2056_2025 : PROVISIONS_2056
+}
+
+/** Lines without an account of their own, and the line that holds the rest of their accounts. */
+const SHARED_WITH: Record<string, string> = { mining: 'otherRegulated', investment: 'otherRegulated', installationLoans: 'otherRegulated', futures: 'otherRisks', paidLeave: 'otherRisks' }
+
+export function buildForm2056(input: ProvisionsInput, millesime: number): LiasseForm {
+  const defs = provisions2056(millesime)
+  const totals = provisionTotals(defs, input.movements)
+  const law = lawForm(form2056Provisions({ millesime, boxes: provisionBoxesCents(defs, totals) }), '2056-SD')
+  const euros = provisionEuros(defs, totals, law.lines, millesime)
   const empty = (id: string) => PROVISION_COLUMNS.every((col) => totals.get(id)![col] === 0)
   const rows: LiasseRow[] = []
-  for (const def of PROVISIONS_2056) {
+  for (const def of defs) {
     const shared = SHARED_WITH[def.id]
     if (def.id === 'equityMethod') {
       rows.push({
         id: def.id,
         label: def.label,
-        cells: PROVISION_COLUMNS.map((col) => cell(def.codes[col], PROVISION_COLUMN_LABELS[col], amount(0), 'books', { note: "Le plan de comptes de Kledg n'a pas de compte de titres mis en équivalence." })),
+        cells: PROVISION_COLUMNS.map((col) => cell(def.codes[col], PROVISION_COLUMN_LABELS[col], amount(0, liasseDay(millesime)), 'books', { note: "Le plan de comptes de Kledg n'a pas de compte de titres mis en équivalence." })),
       })
     } else if (shared && !empty(shared)) {
       rows.push({
         id: def.id,
         label: def.label,
         cells: PROVISION_COLUMNS.map((col) =>
-          manual(def.codes[col], PROVISION_COLUMN_LABELS[col], `Ces provisions n'ont pas de compte propre : la ligne « ${PROVISIONS_2056.find((d) => d.id === shared)!.label} » comprend tout le compte. Ventilez-la si la société en a.`),
+          manual(def.codes[col], PROVISION_COLUMN_LABELS[col], `Ces provisions n'ont pas de compte propre : la ligne « ${defs.find((d) => d.id === shared)!.label} » comprend tout le compte. Ventilez-la si la société en a.`),
         ),
       })
     } else if (shared) {
       rows.push({
         id: def.id,
         label: def.label,
-        cells: PROVISION_COLUMNS.map((col) => cell(def.codes[col], PROVISION_COLUMN_LABELS[col], amount(0), 'books', { note: 'Aucun mouvement sur la ligne qui en comprend les comptes.' })),
+        cells: PROVISION_COLUMNS.map((col) => cell(def.codes[col], PROVISION_COLUMN_LABELS[col], amount(0, liasseDay(millesime)), 'books', { note: 'Aucun mouvement sur la ligne qui en comprend les comptes.' })),
       })
     } else {
       rows.push(gridRow(def, euros.get(def.id)!, totals.get(def.id)!.accounts))
@@ -127,7 +147,7 @@ export function buildForm2056(input: ProvisionsInput): LiasseForm {
         cells: PROVISION_COLUMNS.map(
           (col): LiasseCell =>
             none
-              ? cell(codes[col], PROVISION_COLUMN_LABELS[col], amount(0), 'books', { note: 'Aucun amortissement dérogatoire dans les écritures (compte 145).' })
+              ? cell(codes[col], PROVISION_COLUMN_LABELS[col], amount(0, liasseDay(millesime)), 'books', { note: 'Aucun amortissement dérogatoire dans les écritures (compte 145).' })
               : manual(codes[col], PROVISION_COLUMN_LABELS[col], 'Kledg ne distingue pas les majorations exceptionnelles de 30 % dans le compte 145 : indiquez la part qui en relève.'),
         ),
       })
@@ -137,19 +157,19 @@ export function buildForm2056(input: ProvisionsInput): LiasseForm {
   const is = input.incomeStatement
   const split: LiasseRow[] = is
     ? [
-        { id: 'operating', label: "Dont dotations et reprises d'exploitation", cells: [cell('UE', 'Dotations', amount(is.operating.dotationsCents), 'books', { accounts: ['6815', '6816', '6817'] }), cell('UF', 'Reprises', amount(is.operating.reprisesCents), 'books', { accounts: ['7815', '7816', '7817'] })] },
-        { id: 'financial', label: 'Dont dotations et reprises financières', cells: [cell('UG', 'Dotations', amount(is.financial.dotationsCents), 'books', { accounts: ['6865', '6866'] }), cell('UH', 'Reprises', amount(is.financial.reprisesCents), 'books', { accounts: ['7865', '7866'] })] },
+        { id: 'operating', label: "Dont dotations et reprises d'exploitation", cells: [cell('UE', 'Dotations', amount(is.operating.dotationsCents, liasseDay(millesime)), 'books', { accounts: ['6815', '6816', '6817'] }), cell('UF', 'Reprises', amount(is.operating.reprisesCents, liasseDay(millesime)), 'books', { accounts: ['7815', '7816', '7817'] })] },
+        { id: 'financial', label: 'Dont dotations et reprises financières', cells: [cell('UG', 'Dotations', amount(is.financial.dotationsCents, liasseDay(millesime)), 'books', { accounts: ['6865', '6866'] }), cell('UH', 'Reprises', amount(is.financial.reprisesCents, liasseDay(millesime)), 'books', { accounts: ['7865', '7866'] })] },
         {
           id: 'exceptional',
           label: 'Dont dotations et reprises exceptionnelles',
           cells: [
-            cell('UJ', 'Dotations', amount(is.exceptional.dotationsCents), 'books', { accounts: ['6872', '6873', '6874', '6875', '6876'] }),
-            cell('UK', 'Reprises', amount(is.exceptional.reprisesCents), 'books', { accounts: ['7872', '7873', '7874', '7875', '7876'] }),
+            cell('UJ', 'Dotations', amount(is.exceptional.dotationsCents, liasseDay(millesime)), 'books', { accounts: ['6872', '6873', '6874', '6875', '6876'] }),
+            cell('UK', 'Reprises', amount(is.exceptional.reprisesCents, liasseDay(millesime)), 'books', { accounts: ['7872', '7873', '7874', '7875', '7876'] }),
           ],
         },
       ]
     : []
-  const { checks, warnings } = provisionChecks(PROVISIONS_2056, totals, input)
+  const { checks, warnings } = provisionChecks(defs, totals, input)
   return {
     id: '2056',
     number: '2056-SD',

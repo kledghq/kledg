@@ -8,16 +8,12 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { disposalGainRegime, longTermGainTax } from '@kledg/law'
 import {
   computeDisposal,
   disposalEntryLines,
   isDisposableAssetAccount,
   isDisposalKind,
   isParticipationAccount,
-  PARTICIPATION_COST_SHARE_BP,
-  PARTICIPATION_LONG_TERM_RATE_BP,
-  twoYearsAfter,
 } from '../disposal'
 
 const base = {
@@ -73,22 +69,27 @@ describe('computeDisposal', () => {
     expect(computeDisposal({ ...leap, disposalDate: '2026-03-01' }).heldTwoYears).toBe(true)
   })
 
-  it('counts the two years as CGI art. 39 duodecies does in @kledg/law', () => {
-    for (const acquiredOn of ['2024-02-29', '2024-02-28', '2023-03-01', '2022-12-31', '2020-02-29']) {
-      const law = disposalGainRegime({ asOf: '2026-06-30', acquiredOn, depreciable: false, resultCents: 100, depreciationDeductedCents: 0 })
-      if (!law.applicable) throw new Error('no version of CGI art. 39 duodecies')
-      expect(twoYearsAfter(acquiredOn)).toBe(law.twoYearsOn)
-    }
+  it('counts the two years day to day, the last day of February for a 29 February', () => {
+    const at = (acquisitionDate: string, disposalDate: string) => computeDisposal({ ...base, acquisitionDate, disposalDate, priceCents: 0, taxation: 'IR' }).heldTwoYears
+    expect(at('2024-02-28', '2026-02-27')).toBe(false)
+    expect(at('2024-02-28', '2026-02-28')).toBe(true)
+    expect(at('2023-03-01', '2025-02-28')).toBe(false)
+    expect(at('2023-03-01', '2025-03-01')).toBe(true)
+    expect(at('2022-12-31', '2024-12-31')).toBe(true)
+    expect(at('2020-02-29', '2022-02-28')).toBe(true)
   })
 
-  it('splits a gain under IR as @kledg/law, above 2^31 cents too', () => {
+  it('splits a gain under IR above 2^31 cents', () => {
     const big = { grossCents: 9_000_000_000_00, depreciationCents: 4_000_000_000_00, priceCents: 12_000_000_000_00, acquisitionDate: '2020-01-01', disposalDate: '2026-06-30', depreciable: true }
     const r = computeDisposal({ ...big, taxation: 'IR' })
-    const law = disposalGainRegime({ asOf: big.disposalDate, acquiredOn: big.acquisitionDate, depreciable: true, resultCents: r.gainCents, depreciationDeductedCents: big.depreciationCents })
-    if (!law.applicable) throw new Error('no version of CGI art. 39 duodecies')
-    expect(r).toMatchObject({ shortTermCents: law.shortTermCents, longTermCents: law.longTermCents })
     expect(r.shortTermCents).toBe(4_000_000_000_00)
     expect(r.longTermCents).toBe(3_000_000_000_00)
+  })
+
+  it('splits nothing on a day the law holds no version of CGI art. 39 duodecies for', () => {
+    const r = computeDisposal({ ...base, acquisitionDate: '2010-01-01', disposalDate: '2015-06-30', priceCents: 1_500_000, taxation: 'IR' })
+    expect(r).toMatchObject({ gainCents: 1_200_000, heldTwoYears: null, shortTermCents: null, longTermCents: null })
+    expect(r.explanation).toContain('Kledg ne connaît pas')
   })
 
   it('cites the paragraph of CGI art. 39 duodecies that applies', () => {
@@ -111,14 +112,14 @@ describe('titres de participation at the impôt sur les sociétés (CGI art. 219
   it('held two years: the gain is long term at 0 %, with a share of costs of 12 % of the gross gain', () => {
     const r = computeDisposal({ ...shares, priceCents: 8_000_000 })
     expect(r).toMatchObject({ gainCents: 3_000_000, shortTermCents: 0, longTermCents: 3_000_000 })
-    expect(r.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 3_000_000, addedBackLossCents: 0, costShareCents: 360_000 })
+    expect(r.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 3_000_000, addedBackLossCents: 0, costShareCents: 360_000, costShareBp: 1_200 })
     expect(r.explanation).toContain('a quinquies')
   })
 
   it('held two years: a loss is long term, added back, without share of costs', () => {
     const r = computeDisposal({ ...shares, priceCents: 4_000_000 })
     expect(r).toMatchObject({ shortTermCents: 0, longTermCents: -1_000_000 })
-    expect(r.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 0, addedBackLossCents: 1_000_000, costShareCents: 0 })
+    expect(r.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 0, addedBackLossCents: 1_000_000, costShareCents: 0, costShareBp: 1_200 })
   })
 
   it('held less than two years: short term, in the result taxed at the normal rate', () => {
@@ -133,17 +134,13 @@ describe('titres de participation at the impôt sur les sociétés (CGI art. 219
     expect(r.participationLongTerm).toBeUndefined()
   })
 
-  it('has the rate and the share of costs of @kledg/law, above 2^31 cents too', () => {
-    for (const gainCents of [1, 49, 3_000_000, 123_456_789_01, 3_000_000_000_00]) {
-      const law = longTermGainTax({ asOf: '2026-12-31', kind: 'participation_shares', netGainCents: gainCents })
-      if (!law.applicable) throw new Error('no version of CGI art. 219')
-      expect(law.rateBp).toBe(PARTICIPATION_LONG_TERM_RATE_BP)
-      expect(law.costShareBp).toBe(PARTICIPATION_COST_SHARE_BP)
-      const r = computeDisposal({ ...shares, grossCents: 0, priceCents: gainCents })
-      expect(r.participationLongTerm?.costShareCents).toBe(law.costShareCents)
-    }
-    const other = longTermGainTax({ asOf: '2026-12-31', kind: 'other_asset', netGainCents: 100_000 })
-    expect(other.applicable && other.longTermRegime).toBe(false)
+  it('takes a share of costs of 12 % of the gain, rounded to the cent, above 2^31 cents too', () => {
+    const cost = (gainCents: number) => computeDisposal({ ...shares, grossCents: 0, priceCents: gainCents }).participationLongTerm?.costShareCents
+    expect(cost(1)).toBe(0)
+    expect(cost(49)).toBe(6)
+    expect(cost(3_000_000)).toBe(360_000)
+    expect(cost(123_456_789_01)).toBe(1_481_481_468)
+    expect(cost(3_000_000_000_00)).toBe(36_000_000_000)
   })
 
   it('leaves through 6671 and 7671', () => {
@@ -190,6 +187,18 @@ describe('disposalEntryLines', () => {
       ['657', 800_000, 0],
       ['2182', 0, 800_000],
     ])
+  })
+
+  it('books the insurance indemnity of a destroyed or stolen asset to 757, amounts above 2^31 cents (PCG art. 1222-75; GAPS 123)', () => {
+    const lines = disposalEntryLines({ ...accounts, grossCents: 5_000_000_000, depreciationCents: 3_000_000_000, priceCents: 2_500_000_000, withPrice: true, kind: 'theft' })
+    expect(lines.map((l) => [l.code, l.debitCents, l.creditCents])).toEqual([
+      ['28182', 3_000_000_000, 0],
+      ['657', 2_000_000_000, 0],
+      ['2182', 0, 5_000_000_000],
+      ['462', 2_500_000_000, 0],
+      ['757', 0, 2_500_000_000],
+    ])
+    expect(lines.find((l) => l.code === '757')?.label).toBe("Produits des cessions d'immobilisations incorporelles et corporelles")
   })
 })
 

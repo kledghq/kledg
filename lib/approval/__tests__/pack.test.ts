@@ -11,8 +11,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { accountsConfidentiality, managementReport, priorDividendsRecall, sarlRemoteParticipantsCounted, sarlWrittenConsultationAllowed } from '@kledg/law'
-import { buildApprovalPack, SARL_WRITTEN_ACCOUNTS_FROM, type DocumentId } from '../pack'
+import { buildApprovalPack, type DocumentId } from '../pack'
 import { buildDocument } from '../documents/build'
 import { renderMarkdown } from '../documents/markdown'
 import { eur } from '../documents/model'
@@ -95,14 +94,8 @@ describe('written consultation and remote participants of a SARL (GAPS 56, 57; C
     const from = at('2024-09-14')
     expect(from.decisionMode).toBe('written')
     expect(from.warnings.join(' ')).not.toMatch(/Jusqu'au 13 septembre 2024/)
-    // Same days as the Catala rule
-    for (const [asOf, allowed] of [['2024-09-13', false], ['2024-09-14', true]] as const) {
-      const law = sarlWrittenConsultationAllowed({ asOf, statutesAllowIt: true, accountsApproval: true })
-      expect(law.applicable && law.allowed).toBe(allowed)
-      expect(asOf >= SARL_WRITTEN_ACCOUNTS_FROM).toBe(allowed)
-    }
-    const noClause = sarlWrittenConsultationAllowed({ asOf: '2026-06-15', statutesAllowIt: false, accountsApproval: true })
-    expect(noClause.applicable && noClause.allowed).toBe(false)
+    // Before the first wording Kledg holds (2017), an assembly too
+    expect(at('2016-06-15').decisionMode).toBe('meeting')
     // A SAS is not bound by L223-27
     const sas = buildApprovalPack(contextFor('SAS', { fiscalYear: fy2023, today: '2024-10-01' }), complete({ decisionMode: 'written', meeting: { ...complete().meeting, date: '2024-06-15', convocationDate: '2024-05-20' } }))
     expect(sas.decisionMode).toBe('written')
@@ -116,8 +109,6 @@ describe('written consultation and remote participants of a SARL (GAPS 56, 57; C
     const sarl = buildApprovalPack(contextFor('SARL'), complete({ attendance }))
     expect(sarl.presentVotes).toBe(600)
     expect(sarl.warnings.join(' ')).toMatch(/ne sont pas réputés présents quand l'assemblée délibère sur les comptes annuels/)
-    const law = sarlRemoteParticipantsCounted({ asOf: '2026-06-15', statutesProvideIt: true, decidesOnAccounts: true })
-    expect(law.applicable && law.counted).toBe(false)
     // An SA or a SAS counts them (statuts)
     expect(buildApprovalPack(contextFor('SAS'), complete({ attendance })).presentVotes).toBe(1000)
   })
@@ -138,14 +129,8 @@ describe('recall of the dividends of the three previous exercices (GAPS 81, CGI 
     expect(md).toContain(`exercice 2023\u00a0: ${eur(150_000)}, dont ${eur(100_000)} éligibles à l'abattement de 40\u00a0% mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(50_000)} non éligibles`)
     expect(md).toContain('exercice 2024\u00a0: aucun dividende')
     expect(markdownOf('SARL', 'management-report')).toContain(`dont ${eur(100_000)} éligibles`)
-    // Same figures as the Catala rule
-    const law = priorDividendsRecall({ asOf: '2026-06-15', distributedCents: 150_000, eligibleCents: 100_000 })
-    if (!law.applicable) throw new Error('no rule')
-    expect(law).toMatchObject({ exercices: 3, allowanceBp: 4000, notEligibleCents: 50_000 })
     // Above 2^31 cents
-    const big = priorDividendsRecall({ asOf: '2026-06-15', distributedCents: 9_000_000_000, eligibleCents: 2_500_000_001 })
     const bigMd = markdownOf('SARL', 'decision', { priorDividends: [{ year: 2024, amountCents: 9_000_000_000, eligibleCents: 2_500_000_001 }, { year: 2023, amountCents: 0 }, { year: 2022, amountCents: 0 }] })
-    expect(big.applicable && big.notEligibleCents).toBe(6_499_999_999)
     expect(bigMd).toContain(`dont ${eur(2_500_000_001)} éligibles`)
     expect(bigMd).toContain(`et ${eur(6_499_999_999)} non éligibles`)
   })
@@ -165,6 +150,20 @@ describe('recall of the dividends of the three previous exercices (GAPS 81, CGI 
 describe('recall of prior dividends: every company, split by category of shares (GAPS 81, CGI art. 243 bis)', () => {
   const priorDividends = [{ year: 2024, amountCents: 0 }, { year: 2023, amountCents: 150_000 }, { year: 2022, amountCents: 0 }]
   const sciVotes = { statutoryRule: null, votes: { approval: { unanimous: true }, allocation: { unanimous: true }, powers: { unanimous: true } } }
+
+  it('reads an EURL with no regime recorded as at the income tax when its associé unique is a natural person (CGI art. 8, 4°, GAPS 145)', () => {
+    const natural = contextFor('EURL')
+    natural.company.corporateTaxRegime = null
+    expect(buildApprovalPack(natural, complete()).subjectToCorporateTax).toBe(false)
+    const legal = contextFor('EURL')
+    legal.company.corporateTaxRegime = null
+    legal.holders = [{ ...legal.holders[0], kind: 'LEGAL' }]
+    expect(buildApprovalPack(legal, complete()).subjectToCorporateTax).toBe(true)
+    // A SARL with several associés is at IS by law (CGI art. 206, 1)
+    const sarl = contextFor('SARL')
+    sarl.company.corporateTaxRegime = null
+    expect(buildApprovalPack(sarl, complete()).subjectToCorporateTax).toBe(true)
+  })
 
   it('asks the recall of a company not subject to corporate tax, without the split its distributions cannot have', () => {
     const sci = buildApprovalPack(contextFor('SCI'), complete({ ...sciVotes, priorDividends: null }))
@@ -366,6 +365,21 @@ describe('result and allocation (L232-10, CGI 243 bis and 223 quater)', () => {
     expect(md).toContain("aucune dépense ni charge visée à l'article 39, 4 du Code général des impôts")
   })
 
+  it('says the allocation brings the reserve to a tenth of the capital when the twentieth would exceed it (L232-10, GAPS 146)', () => {
+    // 50 000 € of profit: a twentieth is 2 500 €, capped at 1 000 €, the tenth of a 10 000 € capital
+    const capped = markdownOf('SARL', 'decision')
+    expect(capped).toContain('La dotation à la réserve légale la porte au dixième du capital social (C. com. art. L. 232-10).')
+    expect(capped).not.toContain('le vingtième du bénéfice')
+    // 10 000 € of profit, 100 000 € of capital: the twentieth, 500 €
+    const twentieth = markdownOf('SARL', 'decision', { allocation: { dividendsCents: 0 } }, { balances: { resultCents: 1_000_000, legalReserveCents: 0, capitalCents: 10_000_000, retainedEarningsCents: 0, priorLossesCents: 0 } })
+    expect(twentieth).toMatch(/à la réserve légale\s:\s500,00\s€/)
+    expect(twentieth).toContain('La dotation à la réserve légale représente le vingtième du bénéfice diminué, le cas échéant, des pertes antérieures (C. com. art. L. 232-10).')
+  })
+
+  it('dates the payment of the dividends nine months after the closing (L232-13)', () => {
+    expect(markdownOf('SARL', 'decision')).toContain("Les dividendes sont mis en paiement au plus tard le 30 septembre 2026, neuf mois après la clôture de l'exercice, sauf prolongation par décision de justice (C. com. art. L. 232-13).")
+  })
+
   it('says when the legal reserve has reached a tenth of the capital', () => {
     const md = markdownOf('SARL', 'decision', {}, { balances: { resultCents: 5_000_000, legalReserveCents: 100_000, capitalCents: 1_000_000, retainedEarningsCents: 0, priorLossesCents: 0 } })
     expect(md).toContain('La réserve légale ayant atteint le dixième du capital social')
@@ -400,9 +414,24 @@ describe('deadlines', () => {
     expect(buildApprovalPack(contextFor('SAS'), complete()).deadlines.filing).toBe('2026-07-30')
   })
 
+  it('SA: fifteen days before a meeting on first call, ten days on a later call (C. com. R225-69, GAPS 143)', () => {
+    const meeting = { date: '2026-06-20', convocationDate: '2026-06-08', place: 'au siège', time: '10 h' }
+    const first = buildApprovalPack(contextFor('SA'), complete({ meeting: { ...meeting, secondCall: false } }))
+    expect(first.deadlines.convocation).toBe('2026-06-05')
+    expect(first.warnings.join(' ')).toMatch(/moins de 15 jours avant l'assemblée/)
+    const second = buildApprovalPack(contextFor('SA'), complete({ meeting: { ...meeting, secondCall: true } }))
+    expect(second.deadlines.convocation).toBe('2026-06-10')
+    expect(second.warnings.join(' ')).not.toMatch(/jours avant l'assemblée/)
+  })
+
+  it('no court extension for an EURL or a SASU: the note and the warning do not offer one (L223-31, L227-9)', () => {
+    expect(buildApprovalPack(contextFor('EURL'), complete()).deadlines.approvalNote).toBe('Au plus tard le 30 juin 2026.')
+    expect(buildApprovalPack(contextFor('SARL'), complete()).deadlines.approvalNote).toMatch(/prolongation accordée par ordonnance/)
+  })
+
   it('warns about a late decision, a late convocation and missed deadlines', () => {
     const late = buildApprovalPack(contextFor('SARL', { today: '2026-09-15' }), complete({ meeting: { date: '2026-07-10', convocationDate: '2026-07-01', place: 'au siège', time: '10 h' } }))
-    expect(late.warnings.join(' ')).toMatch(/dépasse le délai de six mois \(30 juin 2026\)/)
+    expect(late.warnings.join(' ')).toMatch(/dépasse le délai d'approbation \(30 juin 2026\)/)
     expect(late.warnings.join(' ')).toMatch(/moins de 15 jours avant l'assemblée\u00a0: envoyez-la au plus tard le 25 juin 2026/)
     expect(late.warnings.join(' ')).toMatch(/délai de dépôt au greffe est dépassé depuis le 30 juillet 2026/)
   })
@@ -485,14 +514,19 @@ describe('management report and confidentiality (L232-1 IV, L232-25)', () => {
     expect(available({ size: { category: 'micro', employees: 2 } }, { company: { ...contextFor('SARL').company, isHolding: true } })).toEqual(['none', 'income_statement', 'simplified'])
   })
 
-  it('gives the options of the Catala rule (accountsConfidentiality) for every category, group and exclusion', () => {
+  it('gives the options of L232-25 for every category, group and exclusion', () => {
     // C. com. L232-25: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000038611013
     for (const category of ['micro', 'small', 'medium', 'large'] as const) {
       for (const groupMember of [false, true]) {
         for (const excludedEntity of [false, true]) {
           for (const isHolding of [false, true]) {
-            const law = accountsConfidentiality({ asOf: '2026-07-20', category, excludedEntity, holdsSecurities: isHolding, groupMember })
-            if (!law.applicable) throw new Error('no rule')
+            // Al. 1: micro, not excluded, not managing securities; al. 2: small (micro included), not excluded, not in a group;
+            // al. 3: medium (smaller ones included), not excluded, not in a group
+            const law = {
+              annualAccounts: category === 'micro' && !excludedEntity && !isHolding,
+              incomeStatement: (category === 'micro' || category === 'small') && !excludedEntity && !groupMember,
+              simplifiedPresentation: category !== 'large' && !excludedEntity && !groupMember,
+            }
             const choices = buildApprovalPack(
               contextFor('SARL', { company: { ...contextFor('SARL').company, isHolding } }),
               complete({ size: { category, employees: 10 }, groupMember, excludedEntity }),
@@ -518,11 +552,16 @@ describe('management report and confidentiality (L232-1 IV, L232-25)', () => {
     expect(inWindow.reason).toMatch(/entre le 1er janvier et le 2 mai 2025.*petites entreprises au sens de l’article L\. 230-1/)
     expect(report('micro', '2025-05-03', '2025-05-20').required).toBe(false)
     expect(report('small', '2025-03-01', '2025-03-20').required).toBe(false)
-    for (const [asOf, category] of [['2024-12-31', 'micro'], ['2025-01-01', 'micro'], ['2025-05-02', 'micro'], ['2025-05-03', 'micro'], ['2025-03-01', 'small'], ['2026-06-15', 'micro']] as const) {
-      const law = managementReport({ asOf, category, excludedEntity: false, holdsSecurities: false })
-      if (!law.applicable) throw new Error(`no rule on ${asOf}`)
+    for (const [asOf, category, required] of [
+      ['2024-12-31', 'micro', false],
+      ['2025-01-01', 'micro', true],
+      ['2025-05-02', 'micro', true],
+      ['2025-05-03', 'micro', false],
+      ['2025-03-01', 'small', false],
+      ['2026-06-15', 'micro', false],
+    ] as const) {
       const ours = buildApprovalPack(contextFor('SARL', { fiscalYear: fy2024, today: '2026-12-01' }), complete({ size: { category, employees: 2 }, meeting: { ...complete().meeting, convocationDate: asOf, date: asOf } })).managementReport.required
-      expect(ours, `${asOf} ${category}`).toBe(!law.exempt)
+      expect(ours, `${asOf} ${category}`).toBe(required)
     }
   })
 
@@ -632,5 +671,15 @@ describe('Markdown rendering', () => {
     expect(md).toContain('\\- tiret')
     expect(eur(123_456_789)).toBe('1 234 567,89 €')
     expect(eur(-5)).toBe('-0,05 €')
+  })
+})
+
+describe('medium category before 31 May 2019 (GAPS 128; C. com. L123-16, D123-200 of 2014)', () => {
+  it('warns that the medium category did not exist for a fiscal year opened earlier', () => {
+    const fy2018 = { id: 'fy18', year: 2018, startDate: '2018-01-01', endDate: '2018-12-31', isClosed: true }
+    const old = buildApprovalPack(contextFor('SAS', { today: '2019-05-20', fiscalYear: fy2018 }), complete({ size: { category: 'medium', employees: 60 } }))
+    expect(old.warnings.join(' ')).toMatch(/ne connaît pas de moyenne entreprise/)
+    const recent = buildApprovalPack(contextFor('SAS'), complete({ size: { category: 'medium', employees: 60 } }))
+    expect(recent.warnings.join(' ')).not.toMatch(/ne connaît pas de moyenne entreprise/)
   })
 })

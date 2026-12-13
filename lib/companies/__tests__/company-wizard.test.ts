@@ -1,11 +1,11 @@
 /**
  * Company creation wizard: validation shared by the form and the API, and
  * the first fiscal year rules (Code de commerce art. L123-12: twelve months;
- * first exercice up to 24 months by common practice; CGI art. 209, I: first
+ * no maximum, an interim inventory past twelve months; CGI art. 209, I: first
  * tax period ends at the latest on 31 December of the year after creation).
  */
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CreateCompanySchema,
   checkFirstFiscalYear,
@@ -55,11 +55,12 @@ describe('period arithmetic', () => {
 describe('checkFirstFiscalYear', () => {
   const first = { isFirst: true, subjectToCorporateTax: true }
 
-  it('accepts a first exercice up to 24 months and refuses beyond (common practice)', () => {
-    expect(checkFirstFiscalYear({ ...first, startDate: '2026-03-14', endDate: '2028-03-13' }).errors).toEqual([])
-    const tooLong = checkFirstFiscalYear({ ...first, startDate: '2026-03-14', endDate: '2028-03-31' })
-    expect(tooLong.errors[0]).toMatch(/24 mois/)
-    expect(tooLong.errors[0]).toMatch(/13\/03\/2028/)
+  it('accepts a first exercice of any length and asks for an interim inventory past twelve months (L123-12, GAPS 116)', () => {
+    expect(checkFirstFiscalYear({ ...first, startDate: '2026-03-14', endDate: '2027-03-13' }).warnings).toEqual([])
+    const long = checkFirstFiscalYear({ ...first, startDate: '2026-03-14', endDate: '2028-03-31' })
+    expect(long.errors).toEqual([])
+    expect(long.warnings.join(' ')).toMatch(/inventaire est à établir au plus tard le 13\/03\/2027/)
+    expect(checkFirstFiscalYear({ ...first, startDate: '2026-03-14', endDate: '2029-12-31' }).errors).toEqual([])
   })
 
   it('warns an IS company whose first exercice closes after 31 December of the next year (CGI art. 209, I)', () => {
@@ -67,7 +68,7 @@ describe('checkFirstFiscalYear', () => {
     expect(late.errors).toEqual([])
     expect(late.warnings.join(' ')).toMatch(/31\/12\/2027.*CGI art\. 209/)
     const ir = checkFirstFiscalYear({ ...first, subjectToCorporateTax: false, startDate: '2026-03-14', endDate: '2028-02-29' })
-    expect(ir.warnings).toEqual([])
+    expect(ir.warnings.join(' ')).not.toMatch(/CGI art\. 209/)
   })
 
   it('allows a short first exercice with a note (no minimum duration)', () => {
@@ -92,6 +93,22 @@ describe('checkFirstFiscalYear', () => {
 })
 
 describe('CreateCompanySchema', () => {
+  // The réel simplifié of VAT is checked on the day of the creation (GAPS 141)
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-13T10:00:00Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('refuses the réel simplifié of VAT after its end (loi n° 2025-127, art. 38, VI), as the wizard hides it', () => {
+    expect(issues({ ...valid, firstFiscalYear: { startDate: '2027-01-01', endDate: '2027-12-31', isFirst: true } })).toEqual([
+      expect.stringMatching(/^Le réel simplifié de TVA n'existe plus à compter du 1er janvier 2027/),
+    ])
+    expect(issues({ ...valid, vatRegime: 'normal', firstFiscalYear: { startDate: '2027-01-01', endDate: '2027-12-31', isFirst: true } })).toEqual([])
+    vi.setSystemTime(new Date('2027-02-01T10:00:00Z'))
+    expect(issues(valid)).toEqual([expect.stringMatching(/^Le réel simplifié de TVA a pris fin le 31 décembre 2026/)])
+  })
+
   it('accepts a complete wizard and normalizes the SIREN', () => {
     const parsed = CreateCompanySchema.parse(valid)
     expect(parsed.siren).toBe('912345675')
@@ -109,10 +126,8 @@ describe('CreateCompanySchema', () => {
     expect(issues({ ...valid, headOffice: { siret: '' } })).toEqual([])
   })
 
-  it('refuses a first exercice longer than 24 months', () => {
-    expect(
-      issues({ ...valid, firstFiscalYear: { startDate: '2026-03-14', endDate: '2028-12-31', isFirst: true } }).join(' '),
-    ).toMatch(/24 mois/)
+  it('accepts a first exercice longer than 24 months (no text caps it, GAPS 116)', () => {
+    expect(issues({ ...valid, firstFiscalYear: { startDate: '2026-03-14', endDate: '2028-12-31', isFirst: true } })).toEqual([])
   })
 
   it('only accepts the VAT and IS regimes offered', () => {

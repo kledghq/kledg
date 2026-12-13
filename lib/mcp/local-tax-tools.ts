@@ -24,8 +24,30 @@ import { loadLocalTaxes } from '@/lib/local-taxes/load-local-taxes.service'
 import { cvaeStatusText } from '@/lib/local-taxes/export-local-taxes.service'
 import { LOCAL_TAXES_READ } from '@/lib/local-taxes/permissions'
 import { fromCents } from '@/lib/utils/money'
+import { cfeInstalment, cfeMinimumBase, cfeYearSituation, cvaeChamberTax, cvaeInstalments, cvaeLiability, cvaeRate, cvaeValueAddedCap } from '@kledg/law'
+import { formatEuros, formatFraction, formatPercent, inForce, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null | undefined) => (cents === null || cents === undefined ? null : fromCents(cents))
+
+/**
+ * get_local_taxes: what the tool returns, with the figures of the year in
+ * force read from @kledg/law (the output carries those of the year asked).
+ */
+function localTaxesSummary(asOf: string): string {
+  const year = Number(asOf.slice(0, 4))
+  const firstTaxed = inForce(cfeYearSituation({ year: year + 1, creationYear: year }), 'CGI art. 1478')
+  const probeCfe = 100_000_000
+  const instalment = inForce(cfeInstalment({ year, previousYearCfeCents: probeCfe }), 'CGI art. 1679 quinquies')
+  const minimum = inForce(cfeMinimumBase({ asOf, turnoverCents: 0, months: 12 }), 'CGI art. 1647 D')
+  const maxRate = inForce(cvaeRate({ year, turnoverCents: 100_000_000_000 }), 'CGI art. 1586 quater')
+  const liability = inForce(cvaeLiability({ year, turnoverCents: 0 }), 'CGI art. 1586 ter')
+  const smallCap = inForce(cvaeValueAddedCap({ year, turnoverCents: 100, valueAddedCents: 0 }), 'CGI art. 1586 sexies')
+  const largeCap = inForce(cvaeValueAddedCap({ year, turnoverCents: 100_000_000_000, valueAddedCents: 0 }), 'CGI art. 1586 sexies')
+  const chamber = inForce(cvaeChamberTax({ year, cvaeCents: 0 }), 'CGI art. 1600')
+  const cvaeAcomptes = inForce(cvaeInstalments({ year, previousYearCvaeCents: 0, referenceCvaeCents: 0 }), 'CGI art. 1679 septies')
+  const chamberText = chamber.ratePercent === null ? `no rate held for ${year}` : `${formatPercent(chamber.ratePercent)} of the CVAE of ${year}`
+  return `The local taxes of a calendar year. CFE: the avis d’imposition the user entered (Kledg cannot compute the rental value of CGI art. 1467 nor the commune rate), the situation (creation year: no CFE; the year after: base at ${formatFraction(firstTaxed.baseShare)}, CGI art. 1478), the acompte (${formatFraction(instalment.instalmentCents / probeCfe)} of last year’s CFE when it reached ${formatEuros(instalment.thresholdCents)}, due ${instalment.dueOn ?? 'on the day of the avis'} in ${year}, CGI art. 1679 quinquies) and the balance (payable from ${instalment.balancePayableFrom}), the expected charge by month with its account, the cotisation minimum (art. 1647 D, I, 1: turnover of year N-2 brought to twelve months, ${minimum.exemptionProvided ? 'the smallest turnovers exempt, ' : ''}else the band of the table and the limits between which the commune sets the minimum base), the CFE drafts. CVAE: status of the year (computed for the years @kledg/law holds, earlier years not covered, abolished by loi n° 2025-127 art. 62; up to 2023 the CVAE is raised to the cotisation minimum of art. 1586 septies of the year, given in the output, unless box G exempts the whole of it), maximum rate (${formatPercent(maxRate.ratePercent)} in ${year}), turnover and value added of the fiscal years closed in the year from the SIG plus 74, 75, 791 minus 65 and manual adjustments, capped at ${formatPercent(smallCap.capPercent)} or ${formatPercent(largeCap.capPercent)} of turnover, declaration 1330 when the turnover requires it, CVAE above ${formatEuros(liability.thresholdCents)}, effective rate rounded to the hundredth, dégrèvement of art. 1586 quater, franchise of art. 1586 septies, contribution complémentaire of 2025, taxe additionnelle for the chambers of commerce (CGI art. 1600, III: ${chamberText}, the rate of the year asked in the output; nil when the user ticked the exemption, box M0 / J0), boxes the user entered with save_local_taxes (boxes: D0 no cap of the value added, G exemptions, H réduction supplémentaire, for the 1329-DEF and for each relevé 1329-AC), amounts in whole euros as on the 1329-DEF, acomptes 1329-AC when last year’s CVAE exceeded ${formatEuros(cvaeAcomptes.thresholdCents)} (each with its taxe additionnelle; no payment when a relevé is under the dispense printed on the forms Kledg holds, dispenseNotChecked for another year; in 2025 the single instalment of the contribution complémentaire). Plafonnement estimate (art. 1647 B sexies; floored by the cotisation minimum of the commune when the user entered it, floorIgnored otherwise). Deadlines of both taxes with their status. Sources.`
+}
 
 /** A deadline with its status, as the tools return it (amounts in euros). */
 export function deadlineStatusJson(d: TrackedDeadline) {
@@ -78,7 +100,7 @@ export function registerLocalTaxReadTools(server: McpServer, guard: CompanyGuard
       title: 'Impôts locaux (CFE, CVAE)',
       description: describeTool({
         summary:
-          'The local taxes of a calendar year. CFE: the avis d’imposition the user entered (Kledg cannot compute the rental value of CGI art. 1467 nor the commune rate), the situation (creation year: no CFE; the year after: base halved, CGI art. 1478), the acompte of 15 June (50 % of last year’s CFE when it reached 3 000 €, CGI art. 1679 quinquies) and the balance of 15 December, the expected charge on 63511 by month, the cotisation minimum (art. 1647 D, I, 1: turnover of year N-2 brought to twelve months, exempt at 5 000 € or less, else the band of the table and the limits between which the commune sets the minimum base), the CFE drafts. CVAE: status of the year (computed for 2014 to 2029, abolished from 2030 by loi n° 2025-127 art. 62, earlier years not covered; until 2023 the CVAE is raised to the cotisation minimum of art. 1586 septies: 250 € until 2020, 125 € in 2021 and 2022, 63 € in 2023, unless box G exempts the whole of it), maximum rate (0,28 % in 2026), turnover and value added of the fiscal years closed in the year from the SIG plus 74, 75, 791 minus 65 and manual adjustments, capped at 80 or 85 % of turnover, declaration 1330 due above 152 500 €, CVAE above 500 000 €, effective rate rounded to the hundredth, dégrèvement under 2 M€, franchise of 63 € (art. 1586 septies), contribution complémentaire of 2025, taxe additionnelle for the chambers of commerce (CGI art. 1600, III: 13,84 % of the CVAE of 2025, 9,23 % in 2024, 2026 and 2027, 6,92 % in 2023, 3,46 % in 2021 and 2022, 1,73 % in 2020, 5,59 % in 2014, not held from 2015 to 2019; nil when the user ticked the exemption, box M0 / J0), boxes the user entered with save_local_taxes (boxes: D0 no cap of the value added, G exemptions, H réduction supplémentaire, for the 1329-DEF and for each relevé 1329-AC), amounts in whole euros as on the 1329-DEF, acomptes 1329-AC when last year’s CVAE exceeded 1 500 € (each with its taxe additionnelle; no payment when a relevé of 2026 totals 750 € or less, dispenseNotChecked for another year, whose form Kledg does not hold; in 2025 the single instalment of the contribution complémentaire of 15 September). Plafonnement estimate (art. 1647 B sexies; floored by the cotisation minimum of the commune when the user entered it, floorIgnored otherwise). Deadlines of both taxes with their status. Sources.',
+          localTaxesSummary(lawToday()),
         access: 'read',
         permission: LOCAL_TAXES_READ,
         amounts: 'euros',

@@ -1,3 +1,5 @@
+import { newCa3RuleOn, liasseLegalDate as lawLiasseLegalDate } from '../engine'
+import { importVatFilingDay, importVatFiledOn24th } from '../vat-filing-day'
 /**
  * Deadline engine (lib/deadlines/engine.ts). Each rule is checked against its
  * source, verified on 4 October 2026:
@@ -27,13 +29,11 @@
  */
 
 import { afterAll, describe, expect, it } from 'vitest'
-import { accountsFiling, equityBelowHalfCapital } from '@kledg/law'
 import { simplifiedRegimeAdditionalPeriod, simplifiedRegimeFirstPeriod, simplifiedRegimeLastPeriod, simplifiedVatRegimeConditions, vatInstalmentsOfShiftedExercice } from '@kledg/law'
 import {
   ACOMPTE_REFERENCE_NOT_FOLLOWED_NOTE,
   approvalDeadlineOf,
   filingDeadlineOf,
-  addMonthsDayToDay,
   addMonthsEom,
   computeDeadlines,
   exerciceEndOf,
@@ -497,6 +497,46 @@ describe('TVA, réel simplifié in 2026: the monthly CA3 cases of CGI art. 287, 
     expect(note).toMatch(/12.03.2026/)
     expect(note).toMatch(/3 ter/)
   })
+
+  it('reads the versions of 287, 3 bis and 3 ter: no monthly CA3 before 2015, nor for acquisitions before 2022', () => {
+    const in2014 = byId(run({ company: { ...simplified, vatDueCentsByYear: { 2013: 2_000_000 } }, fiscalYears: [], from: '2014-01-01', to: '2015-06-30' }), 'tva-ca12:2014')
+    expect(in2014?.note ?? '').not.toMatch(/3 bis/)
+    const in2015 = byId(run({ company: { ...simplified, vatDueCentsByYear: { 2014: 2_000_000 } }, fiscalYears: [], from: '2015-01-01', to: '2016-06-30' }), 'tva-ca12:2015')
+    expect(in2015?.note).toMatch(/TVA due en 2014 dépasse 15.000.€/)
+    const goods2021 = byId(run({ company: { ...simplified, goodsAcquisitionFirstDayByYear: { 2021: '2021-03-12' } }, fiscalYears: [], from: '2021-01-01', to: '2022-06-30' }), 'tva-ca12:2021')
+    expect(goods2021?.note ?? '').not.toMatch(/3 ter/)
+    const goods2022 = byId(run({ company: { ...simplified, goodsAcquisitionFirstDayByYear: { 2022: '2022-03-12' } }, fiscalYears: [], from: '2022-01-01', to: '2023-06-30' }), 'tva-ca12:2022')
+    expect(goods2022?.note).toMatch(/trimestrielle si la TVA annuelle est inférieure à 4.000.€ \(CGI, art\. 287, 3 ter\)/)
+  })
+})
+
+describe('TVA, acomptes of the réel simplifié of a calendar exercice (CGI art. 287, 3; @kledg/law simplifiedRegimeInstalments)', () => {
+  it('pays a quarter in April, July and October and a fifth in December before 2015, 55 % and 40 % from 2015', () => {
+    const simplified = { ...SAS, vatRegime: 'simplified' }
+    const in2014 = ofRule(run({ company: simplified, fiscalYears: [], from: '2014-01-01', to: '2014-12-31' }), 'tva-acompte')
+    expect(in2014.map((d) => [d.id, d.label.replace(/\u00a0/g, ' ')])).toEqual([
+      ['tva-acompte:2014-04', "Acompte de TVA d'avril 2014 (25 % de la TVA de 2013)"],
+      ['tva-acompte:2014-07', 'Acompte de TVA de juillet 2014 (25 % de la TVA de 2013)'],
+      ['tva-acompte:2014-10', "Acompte de TVA d'octobre 2014 (25 % de la TVA de 2013)"],
+      ['tva-acompte:2014-12', 'Acompte de TVA de décembre 2014 (20 % de la TVA de 2013)'],
+    ])
+    expect(in2014[0].condition).toMatch(/inférieure à 1.000.€/)
+    const in2015 = ofRule(run({ company: simplified, fiscalYears: [], from: '2015-01-01', to: '2015-12-31' }), 'tva-acompte')
+    expect(in2015.map((d) => d.label.replace(/\u00a0/g, ' '))).toEqual(['Acompte de TVA de juillet 2015 (55 % de la TVA de 2014)', 'Acompte de TVA de décembre 2015 (40 % de la TVA de 2014)'])
+  })
+})
+
+describe('TVA, annual return of a shifted exercice: its due date from @kledg/law (vatReturnDueDate)', () => {
+  const simplified = { ...SAS, vatRegime: 'simplified' }
+
+  it('is due three months after a closing within a month from 2025 (CIBS art. A161-28), indicative before (242 septies A names a month-end closing)', () => {
+    const mid2025 = run({ company: simplified, fiscalYears: [fy('2024-06-16', '2025-06-15')], from: '2025-01-01', to: '2025-12-31' })
+    expect(byId(mid2025, 'tva-ca12:exercice-2025-06-15')).toMatchObject({ legalDate: '2025-09-15', estimated: false })
+    const mid2024 = run({ company: simplified, fiscalYears: [fy('2023-06-16', '2024-06-15')], from: '2024-01-01', to: '2024-12-31' })
+    const indicative = byId(mid2024, 'tva-ca12:exercice-2024-06-15')
+    expect(indicative).toMatchObject({ legalDate: '2024-09-15', estimated: true })
+    expect(indicative?.note).toMatch(/Date indicative/)
+  })
 })
 
 describe('TVA of exempt companies with taxable operations (CGI art. 261: exemptions are per operation)', () => {
@@ -570,9 +610,9 @@ describe('IS acomptes (CGI art. 1668, 1; BOI-IS-DECLA-20-10)', () => {
 })
 
 describe('equity below half the share capital (C. com. L223-42, L225-248)', () => {
-  const approvals = (over: Record<string, unknown> = {}) => ({ 'fy-2025-12-31': { approvedOn: '2026-06-20', filedOn: null, equityBelowHalfCapital: true, ...over } })
+  const approvals = (over: Record<string, unknown> = {}) => ({ 'fy-2025-12-31': { approvedOn: '2026-06-20', filedOn: null, equityBelowHalfCapital: true, equityDecisionBy: '2026-10-20', equityRestoreBy: '2028-12-31', ...over } })
 
-  it('adds the dissolution decision four months after the approval and the restoration three years after the close', () => {
+  it('adds the dissolution decision and the restoration the approval pack computed (lib/approval/equity.ts)', () => {
     const deadlines = run({ approvals: approvals(), to: '2028-12-31' })
     expect(byId(deadlines, 'capitaux-propres-decision:2025-12-31')).toMatchObject({ legalDate: '2026-10-20', category: 'juridique' })
     expect(byId(deadlines, 'capitaux-propres-reconstitution:2025-12-31')).toMatchObject({ legalDate: '2028-12-31', condition: 'Sauf dissolution décidée par les associés.' })
@@ -591,6 +631,8 @@ describe('equity below half the share capital (C. com. L223-42, L225-248)', () =
   it('adds nothing without the alert or before the approval is recorded', () => {
     expect(ofRule(run({ approvals: approvals({ equityBelowHalfCapital: false }), to: '2028-12-31' }), 'capitaux-propres-decision')).toEqual([])
     expect(ofRule(run({ approvals: approvals({ approvedOn: null }), to: '2028-12-31' }), 'capitaux-propres-reconstitution')).toEqual([])
+    // No restoration day from the law: nothing is guessed
+    expect(ofRule(run({ approvals: approvals({ equityRestoreBy: undefined }), to: '2031-12-31' }), 'capitaux-propres-reconstitution')).toEqual([])
   })
 })
 
@@ -666,6 +708,10 @@ describe('DAS2 and CVAE (on demand)', () => {
     expect(ofRule(run(), 'cvae')).toEqual([])
     expect(byId(run({ settings: { cvae: true } }), 'cvae:2025')).toMatchObject({ date: '2026-05-05', extendedDate: '2026-05-20', form: '1330-CVAE' })
   })
+
+  it('conditions the CVAE balance on the turnover under which the rate is nil (CGI art. 1586 quater, I, a; @kledg/law cvaeRate)', () => {
+    expect(byId(run({ settings: { cvaeDue: true } }), 'cvae-solde:2025')?.condition).toBe("Chiffre d'affaires supérieur à 500 000 € hors taxes.")
+  })
 })
 
 describe('CFE (CGI art. 1679 quinquies, art. 1478)', () => {
@@ -723,30 +769,29 @@ describe('comptes annuels (Code de commerce)', () => {
     expect(byId(answered, 'depot-comptes:2025-12-31')).toMatchObject({ date: '2026-07-20', note: "Deux mois après l'approbation du 20/05/2026, pour un dépôt en ligne." })
     const filed = run({ approvals: { 'fy-2025-12-31': { approvedOn: '2026-05-20', filedOn: '2026-06-02' } } })
     expect(byId(filed, 'depot-comptes:2025-12-31')?.note).toBe('Comptes déposés le 02/06/2026.')
-    expect(approvalDeadlineOf('2026-02-28')).toBe('2026-08-31')
-    expect(filingDeadlineOf('2026-06-15', true)).toBe('2026-08-15')
+    expect(approvalDeadlineOf('2026-02-28', 'SARL')).toEqual({ deadline: '2026-08-31', extendableByCourt: true })
+    expect(approvalDeadlineOf('2026-02-28', 'EURL')).toEqual({ deadline: '2026-08-31', extendableByCourt: false })
+    expect(approvalDeadlineOf('2026-02-28', 'SAS')).toEqual({ deadline: null, extendableByCourt: false })
+    expect(approvalDeadlineOf('1990-12-31', 'SARL')).toBeNull()
+    expect(filingDeadlineOf('2026-06-15', 'SARL', true)).toEqual({ required: true, deadline: '2026-08-15' })
   })
 
-  it('counts the filing and the dissolution decision day to day from the approval, as the Catala rules of @kledg/law (accountsFiling, equityBelowHalfCapital)', () => {
-    // C. com. L232-22 (LEGIARTI000048535223) and L232-23 (LEGIARTI000051559583): "dans le mois suivant l'approbation"
-    expect(filingDeadlineOf('2026-06-30', false)).toBe('2026-07-30')
-    expect(filingDeadlineOf('2026-06-30', true)).toBe('2026-08-30')
-    expect(filingDeadlineOf('2026-01-31', false)).toBe('2026-02-28')
-    expect(filingDeadlineOf('2027-12-31', true)).toBe('2028-02-29')
-    expect(addMonthsDayToDay('2025-10-30', 4)).toBe('2026-02-28')
-    for (const approvedOn of ['2026-06-30', '2026-01-31', '2026-05-20', '2027-12-31', '2028-02-29', '2026-08-31', '2026-11-30']) {
-      for (const online of [false, true]) {
-        for (const form of ['SARL', 'SA', 'SNC'] as const) {
-          const law = accountsFiling({ asOf: approvedOn, form, online })
-          if (!law.applicable) throw new Error('no rule')
-          expect(filingDeadlineOf(approvedOn, online), `${form} ${approvedOn} ${online}`).toBe(law.deadline)
-        }
-      }
-      const equity = equityBelowHalfCapital({ asOf: approvedOn, form: 'SARL', equityCents: 0, shareCapitalCents: 100_000, lossesNotedYearEnd: '2026-12-31' })
-      if (!equity.applicable) throw new Error('no rule')
-      expect(addMonthsDayToDay(approvedOn, 4), approvedOn).toBe(equity.decisionDeadline)
-    }
-    const approvals = { 'fy-2025-12-31': { approvedOn: '2026-06-30', filedOn: null, equityBelowHalfCapital: true } }
+  it('shows the approval of a multi-partner SAS as indicative: L227-9 leaves its deadline to the statuts', () => {
+    const deadlines = run({ company: { ...SAS, legalType: 'SAS' } })
+    expect(byId(deadlines, 'approbation:2025-12-31')).toMatchObject({ date: '2026-06-30', estimated: true })
+    expect(byId(run({ company: { ...SAS, legalType: 'SARL' } }), 'approbation:2025-12-31')).toMatchObject({ date: '2026-06-30', estimated: false })
+  })
+
+  it('counts the filing day to day from the approval (C. com. L232-21 to L232-23)', () => {
+    // "dans le mois suivant l'approbation": 30 June gives 30 July, or 30 August online
+    expect(filingDeadlineOf('2026-06-30', 'SARL', false)).toEqual({ required: true, deadline: '2026-07-30' })
+    expect(filingDeadlineOf('2026-06-30', 'SA', true)).toEqual({ required: true, deadline: '2026-08-30' })
+    expect(filingDeadlineOf('2026-01-31', 'SASU', false)).toEqual({ required: true, deadline: '2026-02-28' })
+    expect(filingDeadlineOf('2027-12-31', 'EURL', true)).toEqual({ required: true, deadline: '2028-02-29' })
+    // SNC: filed only when every partner with unlimited liability is a SARL or a société par actions (L232-21)
+    expect(filingDeadlineOf('2026-06-30', 'SNC', false)?.required).toBe(false)
+    expect(filingDeadlineOf('2026-06-30', 'SNC', false, true)?.required).toBe(true)
+    const approvals = { 'fy-2025-12-31': { approvedOn: '2026-06-30', filedOn: null, equityBelowHalfCapital: true, equityDecisionBy: '2026-10-30', equityRestoreBy: '2028-12-31' } }
     const deadlines = run({ company: { ...SAS, legalType: 'SARL' }, approvals })
     expect(byId(deadlines, 'depot-comptes:2025-12-31')?.date).toBe('2026-07-30')
     expect(byId(deadlines, 'capitaux-propres-decision:2025-12-31')?.date).toBe('2026-10-30')
@@ -868,5 +913,24 @@ describe('DAS2 penalties', () => {
     expect(RULES.das2.summary).toMatch(/1738, 2/)
     expect(RULES.das2.summary).toMatch(/50\s%.*1736, I, 1/)
     expect(RULES.das2.sources.map((s) => s.url)).toEqual(expect.arrayContaining([expect.stringContaining('LEGIARTI000054373979'), expect.stringContaining('LEGIARTI000037312444')]))
+  })
+})
+
+describe('dates and periods read from @kledg/law', () => {
+  it('applies the CA3 rule of the 2027 text from 1 January 2027 (CGI art. 287, NOTA)', () => {
+    expect(newCa3RuleOn('2026-12-01')).toBe(false)
+    expect(newCa3RuleOn('2027-01-01')).toBe(true)
+    expect(newCa3RuleOn('2020-01-01')).toBe(false)
+  })
+
+  it('files a period with import VAT on the 24th (CIBS art. A161-30)', () => {
+    expect(importVatFilingDay('2026-05-15')).toBe(24)
+    expect(importVatFiledOn24th('2026-05-15')).toBe(true)
+  })
+
+  it('dates the liasse on the second business day after 1 May, three months after another closing (CGI art. 223, 1)', () => {
+    expect(lawLiasseLegalDate('2026-12-31')).toBe('2027-05-04')
+    expect(lawLiasseLegalDate('2026-06-30')).toBe('2026-09-30')
+    expect(lawLiasseLegalDate('2014-12-31')).toBe('2015-05-05')
   })
 })

@@ -15,7 +15,6 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { foreignCashClosing, foreignCurrencyClosing, impairmentTest } from '@kledg/law'
 import {
   accountNature,
   convertCurrency,
@@ -167,12 +166,6 @@ describe('conversion at the closing rate (PCG art. 420-5 and 420-7)', () => {
       ['1515', 0, 24_54, null],
     ])
     expect(c).toMatchObject({ unrealisedLossCents: 24_54, unrealisedGainCents: 0, requiredProvisionCents: 24_54, provisionMovementCents: 24_54 })
-    // Same figures as @kledg/law
-    expect(foreignCurrencyClosing({ kind: 'receivable', foreignAmount: '1000.50', closingRate: '0.925', bookedCents: 950_00 })).toMatchObject({
-      convertedCents: 925_46,
-      assetDifferenceCents: 24_54,
-      provisionCents: 24_54,
-    })
   })
 
   it('books an unrealised gain on a receivable in 4771, without provision', () => {
@@ -283,7 +276,6 @@ describe('conversion at the closing rate (PCG art. 420-5 and 420-7)', () => {
     ])
     expect(gain.conversionLines).toEqual([])
     expect(gain.requiredProvisionCents).toBe(0)
-    expect(foreignCashClosing({ foreignAmount: '1000.55', spotRate: '0.925', bookedCents: 900_00 })).toMatchObject({ convertedCents: 925_51, exchangeGainCents: 25_51, inResult: true })
     const loss = convertCurrency('USD', [{ ...cash, bookedCents: 950_00 }], '0.925', 0)
     expect(flat(loss.resultLines)).toEqual([
       ['666', 24_49, 0, null],
@@ -450,8 +442,6 @@ describe('yearly impairment test of goodwill (PCG art. 214-15, al. 2)', () => {
   })
 
   it('is due every year for goodwill that is not depreciated, with or without an indication of loss', () => {
-    expect(impairmentTest({ indicationOfLoss: false, goodwillWithUnlimitedLife: true }).required).toBe(true)
-    expect(impairmentTest({ indicationOfLoss: false, goodwillWithUnlimitedLife: false }).required).toBe(false)
     expect(goodwillTests([asset({})], YEAR)).toEqual([{ assetId: 'a1', label: 'Fonds de commerce', accountCode: '207000', netBookValueCents: 80_000_00, tested: false }])
   })
 
