@@ -24,6 +24,10 @@ import { GRANT_ACCOUNT_CODES, GRANT_SPREADINGS, SPREADING_LABELS, type GrantSpre
 import type { GrantView } from '@/lib/year-end/get-year-end-inventory.service'
 import type { YearRef } from '@/lib/year-end/inventory'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
+import { investmentGrantAccounts } from '@kledg/law'
+
+/** The account the grant is received on (PCG art. 1211-13), through @kledg/law. */
+const GRANT_ACCOUNTS = investmentGrantAccounts({ shareCents: 0 })
 
 interface AssetOption {
   id: string
@@ -291,7 +295,7 @@ function GrantForm({ companyId, grant, onOpenChange, onSaved }: { companyId: str
     <>
       <DialogHeader>
         <DialogTitle>{grant ? `Modifier ${grant.label}` : "Nouvelle subvention d'investissement"}</DialogTitle>
-        <DialogDescription>Enregistrez d&apos;abord la subvention au compte 131 (écriture de réception)&nbsp;; Kledg calcule ensuite sa reprise de chaque exercice.</DialogDescription>
+        <DialogDescription>Enregistrez d&apos;abord la subvention au compte {GRANT_ACCOUNTS.granted.number} (écriture de réception)&nbsp;; Kledg calcule ensuite sa reprise de chaque exercice.</DialogDescription>
       </DialogHeader>
       <form id="grant-form" onSubmit={submit} className="space-y-4" noValidate>
         <Field label="Libellé" htmlFor="grant-label" required>

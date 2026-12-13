@@ -19,7 +19,10 @@ import type { AdjustmentStatus } from '@/lib/year-end/inventory'
 import { movementText, provisionsPageUrl } from './provisions-page'
 import { CurrencyClosingItem, EntryLink } from './currency-closing-item'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
-import { conversionDifferenceAccount } from '@kledg/law'
+import { conversionDifferenceAccount, investmentGrantAccounts } from '@kledg/law'
+
+/** The grant account and the accounts of its yearly share (PCG art. 1211-13), through @kledg/law. */
+const GRANT_ACCOUNTS = investmentGrantAccounts({ shareCents: 0 })
 
 /** Conversion difference accounts (PCG art. 420-8): a receivable that decreases goes to the asset side, one that increases to the liability side, through @kledg/law. */
 const CONVERSION_ASSET = conversionDifferenceAccount({ item: 'receivable', increase: false }).account?.number
@@ -132,7 +135,7 @@ export function YearEndPage({ companyId }: { companyId: string }) {
           <div className="grid gap-4 sm:grid-cols-3">
             <StatCard label="Dotations à comptabiliser" value={<Amount value={euros(data.totals.dotationsCents)} />} hint="Provisions et dépréciations en hausse" />
             <StatCard label="Reprises à comptabiliser" value={<Amount value={euros(data.totals.reprisesCents)} />} hint="Risques réduits ou disparus" />
-            <StatCard label="Quotes-parts de subventions" value={<Amount value={euros(data.totals.transfersCents)} />} hint="Du compte 139 au compte 747" />
+            <StatCard label="Quotes-parts de subventions" value={<Amount value={euros(data.totals.transfersCents)} />} hint={`Du compte ${GRANT_ACCOUNTS.shareDebit.number} au compte ${GRANT_ACCOUNTS.shareCredit.number}`} />
           </div>
           {data.totals.toAssess > 0 ? (
             <p className="text-sm" role="status">

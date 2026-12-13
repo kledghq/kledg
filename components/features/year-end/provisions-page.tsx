@@ -15,14 +15,14 @@ import { Amount, EmptyState, PageHeader, StatusBadge, formatAmount, formatDispla
 import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year-selector'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { docsUrl } from '@/lib/docs-links'
-import { CATEGORY_LABELS, NATURE_LABELS, receivableBaseExclTaxCents } from '@/lib/provisions/rules'
+import { CATEGORY_LABELS, NATURE_LABELS, defaultAllowanceAccount, receivableBaseExclTaxCents } from '@/lib/provisions/rules'
 import { deductibilityOf } from '@/lib/provisions/tax'
 import type { ProvisionView } from '@/lib/year-end/get-year-end-inventory.service'
 import type { YearRef } from '@/lib/year-end/inventory'
 import type { DoubtfulReceivable } from '@/lib/provisions/doubtful-receivables.service'
 import { AssessmentDialog, ProvisionDialog, type ProvisionDraft } from './provision-dialogs'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
-import { salesInvoiceAccounts, vatRates } from '@kledg/law'
+import { provisionAccounts, salesInvoiceAccounts, vatRates } from '@kledg/law'
 import { formatBp } from '@/lib/utils/law-format'
 
 export type ProvisionGroup = 'risks' | 'impairments'
@@ -276,7 +276,8 @@ export function ProvisionsPage({ companyId, group }: { companyId: string; group:
 
 /**
  * Customers overdue at the closing (aged balance), as candidates for an
- * impairment of their receivable (491) and a transfer to 416.
+ * impairment of their receivable (a subdivision of 49, PCG art. 1214-49) and a
+ * transfer to the doubtful customers account (416).
  */
 function DoubtfulReceivablesCard({
   companyId,
@@ -316,14 +317,16 @@ function DoubtfulReceivablesCard({
     }
   }
 
+  // The impairment account of third-party accounts and its allowance account (PCG art. 1214-49), through @kledg/law
+  const impairment = provisionAccounts({ item: 'thirdParties' })
   // The base excluding the VAT at the normal rate of the closing day (CGI art. 278; CIBS L213-1 from 2027), through @kledg/law
   const rates = vatRates({ asOf: fiscalYear.endDate, territory: 'mainland' })
   const baseNote = (openInclTaxCents: number) =>
     rates.applicable ? `Base hors taxe à ${formatBp(rates.normalBp)} : ${formatAmount(receivableBaseExclTaxCents(openInclTaxCents, rates.normalBp) / 100)}. ` : ''
   const draftFor = (item: DoubtfulReceivable): ProvisionDraft => ({
     category: 'RECEIVABLE',
-    // LAW-MISSING: the impairment account of customer receivables, 491, PCG list art. 1121-1 (depreciationAllowanceAccounts leaves the impairment credit to the item)
-    accountCode: '491',
+    // Kledg's default subdivision of 49 for customers (lib/provisions/rules.ts)
+    accountCode: defaultAllowanceAccount('RECEIVABLE'),
     tiersCode: item.tiersCode,
     label: `Créance douteuse ${item.label}`,
     openedOn: fiscalYear.endDate,
@@ -336,7 +339,7 @@ function DoubtfulReceivablesCard({
         <CardTitle>Créances en retard à la clôture</CardTitle>
         <CardDescription>
           Les clients dont des factures restent impayées au {formatDisplayDate(fiscalYear.endDate, 'short')}, d&apos;après la balance âgée. Jugez le risque de chacun&nbsp;:
-          la dépréciation porte sur le montant hors taxe (la TVA d&apos;une créance perdue se récupère) et sur la perte probable, pas sur toute la créance.
+          la dépréciation (compte {impairment.account.number}, dotation au {impairment.allowance.number}) porte sur le montant hors taxe (la TVA d&apos;une créance perdue se récupère) et sur la perte probable, pas sur toute la créance.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -386,7 +389,7 @@ function DoubtfulReceivablesCard({
                     ) : null}
                     {item.accountCodes.length === 1 ? (
                       <Button size="xs" variant="outline" loading={busy === item.tiersCode} onClick={() => reclassify(item)}>
-                        Reclasser en 416
+                        Reclasser en {salesInvoiceAccounts().doubtfulCustomers.number}
                       </Button>
                     ) : null}
                   </div>
