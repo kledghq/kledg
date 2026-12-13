@@ -22,23 +22,23 @@ const stake = (openingPercent: number, closingPercent: number, over: Partial<Par
 
 describe('stakeOutcome (C. com. L233-6)', () => {
   it('finds the fractions crossed upwards during the year: more than 1/20, 1/10, 1/5, 1/3, 1/2', () => {
-    expect(stakeOutcome(stake(0, 12))).toEqual({ crossed: ['twentieth', 'tenth'], exceeded: 'tenth', mentionRequired: true })
-    expect(stakeOutcome(stake(4, 5))).toEqual({ crossed: [], exceeded: null, mentionRequired: false })
+    expect(stakeOutcome(stake(0, 12), '2026-12-31')).toEqual({ crossed: ['twentieth', 'tenth'], exceeded: 'tenth', mentionRequired: true })
+    expect(stakeOutcome(stake(4, 5), '2026-12-31')).toEqual({ crossed: [], exceeded: null, mentionRequired: false })
     // "Plus du vingtième": exactly 5 % does not exceed it, 5,01 % does
-    expect(stakeOutcome(stake(5, 5.01)).crossed).toEqual(['twentieth'])
+    expect(stakeOutcome(stake(5, 5.01), '2026-12-31').crossed).toEqual(['twentieth'])
     // The third is exact: 33,33 % is below it, 33,34 % above
-    expect(stakeOutcome(stake(25, 33.33)).crossed).toEqual([])
-    expect(stakeOutcome(stake(25, 33.34)).crossed).toEqual(['third'])
-    expect(stakeOutcome(stake(50, 50.01))).toEqual({ crossed: ['half'], exceeded: 'half', mentionRequired: true })
+    expect(stakeOutcome(stake(25, 33.33), '2026-12-31').crossed).toEqual([])
+    expect(stakeOutcome(stake(25, 33.34), '2026-12-31').crossed).toEqual(['third'])
+    expect(stakeOutcome(stake(50, 50.01), '2026-12-31')).toEqual({ crossed: ['half'], exceeded: 'half', mentionRequired: true })
     // A share that went down, or stayed above the same fractions, is not "taken"
-    expect(stakeOutcome(stake(60, 30))).toEqual({ crossed: [], exceeded: 'fifth', mentionRequired: false })
-    expect(stakeOutcome(stake(21, 30)).mentionRequired).toBe(false)
+    expect(stakeOutcome(stake(60, 30), '2026-12-31')).toEqual({ crossed: [], exceeded: 'fifth', mentionRequired: false })
+    expect(stakeOutcome(stake(21, 30), '2026-12-31').mentionRequired).toBe(false)
   })
 
   it('mentions a control taken without a fraction crossed, and nothing for a seat outside France', () => {
-    expect(stakeOutcome(stake(40, 45, { controlTaken: true }))).toEqual({ crossed: [], exceeded: 'third', mentionRequired: true })
-    expect(stakeOutcome(stake(0, 60, { seatInFrance: false }))).toMatchObject({ crossed: ['twentieth', 'tenth', 'fifth', 'third', 'half'], mentionRequired: false })
-    expect(stakeOutcome(stake(0, 60, { seatInFrance: false, controlTaken: true })).mentionRequired).toBe(false)
+    expect(stakeOutcome(stake(40, 45, { controlTaken: true }), '2026-12-31')).toEqual({ crossed: [], exceeded: 'third', mentionRequired: true })
+    expect(stakeOutcome(stake(0, 60, { seatInFrance: false }), '2026-12-31')).toMatchObject({ crossed: ['twentieth', 'tenth', 'fifth', 'third', 'half'], mentionRequired: false })
+    expect(stakeOutcome(stake(0, 60, { seatInFrance: false, controlTaken: true }), '2026-12-31').mentionRequired).toBe(false)
   })
 
   it('reads the fractions on the closing day given, and refuses a day before the first version held', () => {
@@ -53,13 +53,13 @@ describe('stakeOutcome (C. com. L233-6)', () => {
 
 describe('mention in the management report', () => {
   it('writes the company, the shares at the opening and at the closing, and the fractions crossed', () => {
-    expect(stakeMention(stake(4, 12.5))).toBe(
+    expect(stakeMention(stake(4, 12.5), '2026-12-31')).toBe(
       "Au cours de l'exercice, la société a pris une participation dans la société Atelier Boréal, dont le siège social est en France, représentant plus du vingtième et du dixième du capital de cette société : sa part du capital est passée de 4 % à l'ouverture de l'exercice à 12,5 % à la clôture.",
     )
-    expect(stakeMention(stake(0, 51, { controlTaken: true }))).toMatch(/plus du vingtième, du dixième, du cinquième, du tiers et de la moitié du capital.*La société s’en est assuré le contrôle au cours de l’exercice\.$/)
-    expect(stakeMention(stake(40, 45, { controlTaken: true }))).toMatch(/^Au cours de l'exercice, la société s'est assuré le contrôle de la société Atelier Boréal/)
-    expect(stakeMention(stake(4, 5))).toBeNull()
-    expect(stakeMention(stake(0, 60, { seatInFrance: false }))).toBeNull()
+    expect(stakeMention(stake(0, 51, { controlTaken: true }), '2026-12-31')).toMatch(/plus du vingtième, du dixième, du cinquième, du tiers et de la moitié du capital.*La société s’en est assuré le contrôle au cours de l’exercice\.$/)
+    expect(stakeMention(stake(40, 45, { controlTaken: true }), '2026-12-31')).toMatch(/^Au cours de l'exercice, la société s'est assuré le contrôle de la société Atelier Boréal/)
+    expect(stakeMention(stake(4, 5), '2026-12-31')).toBeNull()
+    expect(stakeMention(stake(0, 60, { seatInFrance: false }), '2026-12-31')).toBeNull()
     expect(percentFr(33.34)).toBe('33,34 %')
   })
 

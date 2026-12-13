@@ -1068,7 +1068,7 @@ export function ApprovalForm({
                         openingPercent: stakeValues[index]?.openingPercent ?? 0,
                         closingPercent: stakeValues[index]?.closingPercent ?? 0,
                         controlTaken: stakeValues[index]?.controlTaken ?? false,
-                      })
+                      }, context.fiscalYear.endDate)
                       return (
                         <div key={f.id} className="space-y-2 rounded-md border p-3">
                           <div className="grid items-end gap-3 sm:grid-cols-[1fr_8rem_8rem_auto]">

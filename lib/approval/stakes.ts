@@ -66,14 +66,12 @@ function exceededRank(basisPoints: number, asOf: string): number {
   return STAKE_THRESHOLDS.findIndex((t) => t.id === law.thresholdExceeded)
 }
 
-const todayIso = () => new Date().toISOString().slice(0, 10)
-
 /**
  * The fractions of L233-6 a stake crossed during the year, and whether the
  * report mentions it (@kledg/law `stakeTaken`, read on `asOf`, the closing
- * day; today by default).
+ * day of the fiscal year).
  */
-export function stakeOutcome(stake: Pick<StakeInput, 'seatInFrance' | 'openingPercent' | 'closingPercent' | 'controlTaken'>, asOf: string = todayIso()): StakeOutcome {
+export function stakeOutcome(stake: Pick<StakeInput, 'seatInFrance' | 'openingPercent' | 'closingPercent' | 'controlTaken'>, asOf: string): StakeOutcome {
   const openingBasisPoints = basisPointsOf(stake.openingPercent)
   const closingBasisPoints = basisPointsOf(stake.closingPercent)
   const law = stakeTaken({ asOf, openingBasisPoints, closingBasisPoints, seatInFrance: stake.seatInFrance, controlTaken: stake.controlTaken })
@@ -93,7 +91,7 @@ const joinFr = (items: string[]): string => (items.length <= 1 ? items.join('') 
  * The mention of a stake in the report, in French; null when the text asks
  * for none (seat outside France, or no fraction crossed and no control taken).
  */
-export function stakeMention(stake: StakeInput, asOf?: string): string | null {
+export function stakeMention(stake: StakeInput, asOf: string): string | null {
   const outcome = stakeOutcome(stake, asOf)
   if (!outcome.mentionRequired) return null
   const name = stake.company ?? ''
