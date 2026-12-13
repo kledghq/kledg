@@ -218,6 +218,10 @@ model Company {
   payrollTaxYears            PayrollTaxYear[]
   dividendDistributions      DividendDistribution[]
   dividendPayments           DividendPayment[]
+  shareMovements             ShareMovement[]
+  companyDecisions           CompanyDecision[]
+  beneficialOwnerControls    BeneficialOwnerControl[]
+  beneficialOwnerDecls       BeneficialOwnerDeclaration[]
   invitations                CompanyInvitation[]
   ledgerSeals                LedgerSeal[]
   receiptFiles               ReceiptFile[]
@@ -286,7 +290,12 @@ model Shareholder {
   company            Company  @relation("CompanyShareholders", fields: [companyId], references: [id], onDelete: Cascade)
   companyShareholder Company? @relation("CompanyAsShareholder", fields: [companyShareholderId], references: [id], onDelete: SetNull)
   person             Person?  @relation(fields: [personId], references: [id], onDelete: SetNull)
+  /// Movements of the share register (lib/registers) debiting or crediting this holder's account.
+  movementsFrom      ShareMovement[] @relation("ShareMovementFrom")
+  movementsTo        ShareMovement[] @relation("ShareMovementTo")
 
+  /// Target of the composite foreign keys of share_movements: a movement only names holders of its company.
+  @@unique([id, companyId])
   @@index([companyId])
   @@index([companyShareholderId])
   @@index([personId])
@@ -328,6 +337,7 @@ model FiscalYear {
   annexeNote               AnnexeNote?
   trainingReports          TrainingReport[]
   dividendDistributions    DividendDistribution[]
+  companyDecisions         CompanyDecision[]
 
   @@unique([companyId, year])
   /// Target of composite foreign keys that keep a child row in the company of its fiscal year (budgets).
@@ -1175,6 +1185,7 @@ model Person {
   address          Address?          @relation(fields: [addressId], references: [id], onDelete: SetNull)
   shareholders     Shareholder[] // Link to shareholders (type PHYSICAL)
   expenseClaimants ExpenseClaimant[]
+  beneficialOwnerControls BeneficialOwnerControl[]
   company          Company?          @relation(fields: [companyId], references: [id])
   companyId        String?
 
@@ -3745,6 +3756,8 @@ model DividendDistribution {
   /// On (fiscalYearId, companyId): the exercice is always one of the company's.
   fiscalYear FiscalYear        @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: Cascade)
   payments   DividendPayment[]
+  /// The entry of the decision in the register of decisions (lib/registers), once inscribed.
+  decision   CompanyDecision?
 
   @@index([companyId])
   @@index([fiscalYearId, companyId])
@@ -3786,4 +3799,148 @@ model DividendPayment {
   @@index([companyId, paidOn])
   @@index([distributionId])
   @@map("dividend_payments")
+}
+
+/// The register of the registered shares of a share company (lib/registers,
+/// docs/registres.md): the comptes-titres the issuer keeps (CMF L211-3,
+/// L211-4, R211-1, R211-2; C. com. L228-1, R228-8), as a chronological list
+/// of movements numbered without gaps. The account of a holder is the
+/// Shareholder row; its number of shares, percentage and capital held are
+/// recomputed from the movements once the register is opened, so the
+/// capital table and the register never disagree. A movement is never
+/// edited: the last one may be cancelled (an input error), the others are
+/// corrected by a new movement.
+model ShareMovement {
+  id                String    @id @default(cuid())
+  companyId         String
+  /// Number in the register (1, 2, 3...), in the order of inscription.
+  number            Int
+  /// Day of the inscription in the accounts: the transfer of ownership (CMF L211-17, C. com. R228-10).
+  date              DateTime
+  /// opening, subscription, transfer, gift, inheritance, pledge, pledge-release or cancellation (lib/registers/share-ledger.ts).
+  kind              String
+  /// Account debited (transferor, holder of a pledge or of cancelled shares); null for an opening or a subscription.
+  fromShareholderId String?
+  /// Account credited; null for a pledge, its release and a cancellation.
+  toShareholderId   String?
+  shares            Int
+  shareCategory     String    @default("ordinaires")
+  firstShareNumber  Int?
+  lastShareNumber   Int?
+  /// Price paid or value of the shares moved (subscription: nominal and premium), euros with cents.
+  amount            Decimal?  @db.Decimal(15, 2)
+  /// Day of the ordre de mouvement signed by the holder (transfer, gift, inheritance).
+  orderDate         DateTime?
+  /// Creditor of a pledge (nantissement du compte-titres, CMF L211-20).
+  pledgee           String?
+  /// A pledge-release: the pledge movement it lifts.
+  releasesId        String?
+  /// The decision of the register of decisions behind it (capital change, approval of a transfer).
+  decisionId        String?
+  note              String?
+  createdById       String?
+  createdAt         DateTime  @default(now())
+
+  company  Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  from     Shareholder?     @relation("ShareMovementFrom", fields: [fromShareholderId, companyId], references: [id, companyId], onDelete: NoAction)
+  to       Shareholder?     @relation("ShareMovementTo", fields: [toShareholderId, companyId], references: [id, companyId], onDelete: NoAction)
+  decision CompanyDecision? @relation(fields: [decisionId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, number])
+  @@index([companyId, date])
+  @@index([fromShareholderId])
+  @@index([toShareholderId])
+  @@index([decisionId])
+  @@map("share_movements")
+}
+
+/// The register of the decisions of the associés (lib/registers): for a
+/// SASU, the decisions of the associé unique "répertoriées dans un registre"
+/// (C. com. L227-9, al. 3), with the agreements of L227-10, al. 4. Numbered
+/// without gaps; the text is frozen when inscribed (blocks of
+/// lib/approval/documents/model.ts). The approval of the accounts and a
+/// distribution of dividends are inscribed from their own pages' data
+/// (fiscalYearId, distributionId), which then no longer change.
+model CompanyDecision {
+  id             String   @id @default(cuid())
+  companyId      String
+  number         Int
+  decidedOn      DateTime
+  /// accounts-approval, dividend-distribution, capital-increase, capital-reduction, president-appointment, president-revocation, regulated-agreement, seat-transfer, share-transfer-approval or other.
+  kind           String
+  title          String
+  /// The decision as inscribed: Block[] (JSON), frozen.
+  blocks         Json     @default("[]")
+  /// The facts of the decision by kind (lib/registers/schemas.ts), JSON.
+  details        Json     @default("{}")
+  fiscalYearId   String?
+  distributionId String?  @unique
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  company      Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear   FiscalYear?           @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: NoAction)
+  distribution DividendDistribution? @relation(fields: [distributionId], references: [id], onDelete: NoAction)
+  movements    ShareMovement[]
+
+  @@unique([companyId, number])
+  /// One approval of the accounts per exercice.
+  @@unique([fiscalYearId, companyId])
+  @@index([companyId, decidedOn])
+  @@map("company_decisions")
+}
+
+/// What the share register cannot tell about the beneficial owners (CMF
+/// L561-2-2, R561-1; lib/registers/beneficial-owners.ts): a natural person
+/// holding more than the threshold of the votes or, indirectly, of the
+/// capital through holders Kledg does not know, controlling the company by
+/// other means (C. com. L233-3, I, 3° and 4°), or its legal representative
+/// when no one else qualifies. Dated, so the history is kept.
+model BeneficialOwnerControl {
+  id          String    @id @default(cuid())
+  companyId   String
+  personId    String?
+  name        String
+  /// votes, indirect-capital, de-facto-control, appointment-power, legal-representative, or identity (no criterion: completes the identity of a beneficial owner the register gives).
+  criterion   String
+  /// Share held, in basis points, for votes and indirect-capital.
+  percentBp   Int?
+  description String?
+  /// Nationality of the person (CMF R561-56, 2°, a), which the company record does not hold.
+  nationality String?
+  startedOn   DateTime
+  endedOn     DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  person  Person? @relation(fields: [personId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([personId])
+  @@map("beneficial_owner_controls")
+}
+
+/// A declaration of the beneficial owners filed at the registry through the
+/// guichet unique (CMF L561-46, R561-55): the change it declares (the day the
+/// beneficial owners changed), what was declared, frozen, and the day it
+/// was filed. Kledg never files: the user records it here.
+model BeneficialOwnerDeclaration {
+  id          String   @id @default(cuid())
+  companyId   String
+  /// First day of the beneficial owners declared.
+  effectiveOn DateTime
+  /// The beneficial owners as declared (JSON).
+  owners      Json     @default("[]")
+  declaredOn  DateTime
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, effectiveOn])
+  @@map("beneficial_owner_declarations")
 }

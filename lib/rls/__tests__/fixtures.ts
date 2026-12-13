@@ -510,6 +510,23 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('dividend_payments'), companyId, distributionId: id('dividend_distributions'), beneficiaryId: 'a', paidOn: day('2027-06-15'), regime: 'pfnl-dispensed', incomeTaxRateBp: 0, gross: 1_000, incomeTax: 0, csg: 0, crds: 0, solidarity: 0, net: 1_000, reference: `DIV-RLS-${p}` },
       })
       record('dividend_payments', p, id('dividend_payments'))
+      // The registers of a share company (migration 20270217090000): a decision, a movement, a control, a declaration
+      await prisma.companyDecision.create({
+        data: { id: id('company_decisions'), companyId, number: 1, decidedOn: day('2026-02-01'), kind: 'president-appointment', title: 'Nomination du président', blocks: [], details: { name: 'Jeanne' } },
+      })
+      record('company_decisions', p, id('company_decisions'))
+      await prisma.shareMovement.create({
+        data: { id: id('share_movements'), companyId, number: 1, date: day('2026-01-01'), kind: 'opening', toShareholderId: id('shareholders'), shares: 100 },
+      })
+      record('share_movements', p, id('share_movements'))
+      await prisma.beneficialOwnerControl.create({
+        data: { id: id('beneficial_owner_controls'), companyId, name: 'Jeanne', criterion: 'identity', nationality: 'française', startedOn: day('2026-01-01') },
+      })
+      record('beneficial_owner_controls', p, id('beneficial_owner_controls'))
+      await prisma.beneficialOwnerDeclaration.create({
+        data: { id: id('beneficial_owner_declarations'), companyId, effectiveOn: day('2026-01-01'), owners: [], declaredOn: day('2026-01-15') },
+      })
+      record('beneficial_owner_declarations', p, id('beneficial_owner_declarations'))
       // Invitation of a member by email (migration 20261128090000)
       await prisma.companyInvitation.create({
         data: { id: id('company_invitations'), companyId, email: `invite-${p}@rls.test`, role: 'viewer', tokenHash: p.charCodeAt(0).toString(16).padStart(64, '0'), expiresAt: new Date('2099-01-01') },
