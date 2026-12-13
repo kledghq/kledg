@@ -587,30 +587,50 @@ export function ApprovalForm({
               render={({ field }) => {
                 const rows = field.value ?? null
                 const amountOf = (year: number) => rows?.find((r) => r.year === year)?.amountCents ?? 0
+                const eligibleOf = (year: number) => rows?.find((r) => r.year === year)?.eligibleCents ?? null
+                const rowOf = (y: number, patch: { year: number; amountCents?: number; eligibleCents?: number | null }) => ({
+                  year: y,
+                  amountCents: y === patch.year && patch.amountCents !== undefined ? patch.amountCents : amountOf(y),
+                  eligibleCents: y === patch.year && patch.eligibleCents !== undefined ? patch.eligibleCents : eligibleOf(y),
+                })
                 return (
                   <fieldset className="space-y-3 sm:col-span-2">
                     <legend className="flex items-center gap-1 text-sm font-medium">
                       Dividendes des trois exercices précédents
-                      <HelpTip term="Article 243 bis du CGI">Le procès-verbal rappelle les dividendes distribués au titre des trois exercices précédents.</HelpTip>
+                      <HelpTip term="Article 243 bis du CGI">
+                        Le procès-verbal rappelle les dividendes distribués au titre des trois exercices précédents, et pour chacun la part éligible à l&apos;abattement de 40&nbsp;% (dividendes
+                        versés à des personnes physiques domiciliées en France, CGI art. 158, 3, 2°) et la part non éligible.
+                      </HelpTip>
                     </legend>
                     <div className="flex items-center gap-2">
                       <Checkbox
                         id="prior-answered"
                         checked={rows !== null}
-                        onCheckedChange={(c) => field.onChange(c === true ? previousYears.map((year) => ({ year, amountCents: 0 })) : null)}
+                        onCheckedChange={(c) => field.onChange(c === true ? previousYears.map((year) => ({ year, amountCents: 0, eligibleCents: null })) : null)}
                       />
                       <Label htmlFor="prior-answered">Renseigner les montants (0 quand aucun dividende)</Label>
                     </div>
                     {rows !== null ? (
                       <div className="grid gap-3 sm:grid-cols-3">
                         {previousYears.map((year) => (
-                          <Field key={year} label={`Exercice ${year}`} htmlFor={`prior-${year}`}>
-                            <AmountInput
-                              id={`prior-${year}`}
-                              value={amountOf(year)}
-                              onValueChange={(c) => field.onChange(previousYears.map((y) => ({ year: y, amountCents: y === year ? (c ?? 0) : amountOf(y) })))}
-                            />
-                          </Field>
+                          <div key={year} className="space-y-2">
+                            <Field label={`Exercice ${year}`} htmlFor={`prior-${year}`}>
+                              <AmountInput
+                                id={`prior-${year}`}
+                                value={amountOf(year)}
+                                onValueChange={(c) => field.onChange(previousYears.map((y) => rowOf(y, { year, amountCents: c ?? 0 })))}
+                              />
+                            </Field>
+                            {amountOf(year) > 0 ? (
+                              <Field label={`Dont éligible à l'abattement de 40\u00a0% (${year})`} htmlFor={`prior-eligible-${year}`}>
+                                <AmountInput
+                                  id={`prior-eligible-${year}`}
+                                  value={eligibleOf(year)}
+                                  onValueChange={(c) => field.onChange(previousYears.map((y) => rowOf(y, { year, eligibleCents: c })))}
+                                />
+                              </Field>
+                            ) : null}
+                          </div>
                         ))}
                       </div>
                     ) : null}

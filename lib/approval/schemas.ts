@@ -130,9 +130,20 @@ export const ApprovalDetailsSchema = z.object({
       fromReservesCents: cents.default(0),
     })
     .prefault({}),
-  /** Dividends of the three previous fiscal years (CGI art. 243 bis); null until answered. */
+  /**
+   * Dividends of the three previous fiscal years (CGI art. 243 bis); null
+   * until answered. `eligibleCents`: the part eligible to the 40 % allowance
+   * of CGI art. 158, 3, 2°, the rest being not eligible; null until answered.
+   */
   priorDividends: z
-    .array(z.object({ year: z.number().int().min(1900).max(2200), amountCents: cents }))
+    .array(
+      z
+        .object({ year: z.number().int().min(1900).max(2200), amountCents: cents, eligibleCents: cents.nullable().default(null) })
+        .refine((d) => d.eligibleCents === null || d.eligibleCents <= d.amountCents, {
+          message: 'La part éligible à l’abattement ne peut pas dépasser le dividende de l’exercice.',
+          path: ['eligibleCents'],
+        }),
+    )
     .max(3)
     .nullable()
     .optional(),

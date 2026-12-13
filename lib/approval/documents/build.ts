@@ -101,6 +101,17 @@ function subjectOf(regime: ApprovalRegime, mode: ApprovalPack['decisionMode']): 
  * The allocation of the result: decided (`subject` decides) in the minutes,
  * proposed (`subject` null: "Nous vous proposons") in the management report.
  */
+/**
+ * CGI art. 243 bis (LEGIARTI000006304154): next to the dividends of each of the three previous exercices, the
+ * income eligible to the 40 % allowance of art. 158, 3, 2° and the income that is not. Empty for an exercice
+ * without dividends, or whose split was not entered (minutes approved before Kledg asked for it).
+ */
+function allowanceSplit(d: { amountCents: number; eligibleCents?: number | null }): string {
+  if (d.amountCents <= 0 || d.eligibleCents == null) return ''
+  const eligible = Math.min(d.eligibleCents, d.amountCents)
+  return `, dont ${eur(eligible)} éligibles à l'abattement de 40\u00a0% mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(d.amountCents - eligible)} non éligibles`
+}
+
 function allocationParagraphs(plan: AllocationPlan, input: Input, subject: string | null): Block[] {
   const { context, details, pack } = input
   const decides = (rest: string) => (subject ? `${subject} décide ${rest}` : `Nous vous proposons ${rest}`)
@@ -164,7 +175,7 @@ function allocationParagraphs(plan: AllocationPlan, input: Input, subject: strin
       })
       blocks.push({
         kind: 'list',
-        items: [...details.priorDividends].sort((a, b) => b.year - a.year).map((d) => `exercice ${d.year} : ${d.amountCents > 0 ? eur(d.amountCents) : 'aucun dividende'}`),
+        items: [...details.priorDividends].sort((a, b) => b.year - a.year).map((d) => `exercice ${d.year} : ${d.amountCents > 0 ? eur(d.amountCents) : 'aucun dividende'}${allowanceSplit(d)}`),
       })
     }
   }

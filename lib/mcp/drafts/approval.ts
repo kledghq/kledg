@@ -76,11 +76,17 @@ const input = {
     .optional()
     .describe('Allocation proposed to the decision, in euros (Kledg computes the legal reserve and the retained earnings).'),
   priorDividends: z
-    .array(z.object({ year: z.number().int().min(1900).max(2200), amount: eurosInput.min(0) }))
+    .array(
+      z.object({
+        year: z.number().int().min(1900).max(2200),
+        amount: eurosInput.min(0),
+        eligible: eurosInput.min(0).nullable().optional().describe('Part of the dividend eligible to the 40 % allowance of CGI art. 158, 3, 2° (the rest is not eligible); at most the amount.'),
+      }),
+    )
     .max(3)
     .nullable()
     .optional()
-    .describe('Dividends of the three previous fiscal years (CGI art. 243 bis), in euros.'),
+    .describe('Dividends of the three previous fiscal years and, for each, the part eligible to the 40 % allowance (CGI art. 243 bis), in euros.'),
   nonDeductibleExpenses: eurosInput.min(0).nullable().optional().describe('Expenses not deductible (CGI art. 39, 4), in euros.'),
   confidentiality: z.enum(CONFIDENTIALITY_OPTIONS).optional(),
   filedOnline: z.boolean().nullable().optional(),
@@ -136,7 +142,12 @@ function merged(current: ApprovalDetails, args: Input): { details: Record<string
     fields.push(...Object.keys(args.allocation).map((k) => `allocation.${k}`))
   }
   if (args.priorDividends !== undefined) {
-    details.priorDividends = args.priorDividends?.map((d) => ({ year: d.year, amountCents: centsFromEuros(d.amount, `Dividendes ${d.year}`) })) ?? null
+    details.priorDividends =
+      args.priorDividends?.map((d) => ({
+        year: d.year,
+        amountCents: centsFromEuros(d.amount, `Dividendes ${d.year}`),
+        eligibleCents: d.eligible == null ? null : centsFromEuros(d.eligible, `Dividendes ${d.year} éligibles à l'abattement`),
+      })) ?? null
     fields.push('priorDividends')
   }
   if (args.nonDeductibleExpenses !== undefined) {

@@ -11,12 +11,13 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { accountsConfidentiality, managementReport, sarlRemoteParticipantsCounted, sarlWrittenConsultationAllowed } from '@kledg/law'
+import { accountsConfidentiality, managementReport, priorDividendsRecall, sarlRemoteParticipantsCounted, sarlWrittenConsultationAllowed } from '@kledg/law'
 import { buildApprovalPack, SARL_WRITTEN_ACCOUNTS_FROM, type DocumentId } from '../pack'
 import { buildDocument } from '../documents/build'
 import { renderMarkdown } from '../documents/markdown'
 import { eur } from '../documents/model'
 import { complete, contextFor, details } from './fixtures'
+import { ApprovalDetailsSchema } from '../schemas'
 
 const markdownOf = (legalType: string, id: DocumentId, patch = {}, contextPatch = {}) => {
   const context = contextFor(legalType, contextPatch)
@@ -127,6 +128,37 @@ describe('written consultation and remote participants of a SARL (GAPS 56, 57; C
     expect(outcome([{ shareholderId: 'h1', status: 'present' }, { shareholderId: 'h2', status: 'present' }])).toBe(true)
     // "Unanimous" among those present is not the unanimity of the associés
     expect(outcome([{ shareholderId: 'h1', status: 'present' }, { shareholderId: 'h2', status: 'absent' }])).toBe(false)
+  })
+})
+
+describe('recall of the dividends of the three previous exercices (GAPS 81, CGI art. 243 bis)', () => {
+  // https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006304154
+  it('splits each dividend between the income eligible to the 40 % allowance and the rest', () => {
+    const md = markdownOf('SARL', 'decision')
+    expect(md).toContain(`exercice 2023\u00a0: ${eur(150_000)}, dont ${eur(100_000)} éligibles à l'abattement de 40\u00a0% mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(50_000)} non éligibles`)
+    expect(md).toContain('exercice 2024\u00a0: aucun dividende')
+    expect(markdownOf('SARL', 'management-report')).toContain(`dont ${eur(100_000)} éligibles`)
+    // Same figures as the Catala rule
+    const law = priorDividendsRecall({ asOf: '2026-06-15', distributedCents: 150_000, eligibleCents: 100_000 })
+    if (!law.applicable) throw new Error('no rule')
+    expect(law).toMatchObject({ exercices: 3, allowanceBp: 4000, notEligibleCents: 50_000 })
+    // Above 2^31 cents
+    const big = priorDividendsRecall({ asOf: '2026-06-15', distributedCents: 9_000_000_000, eligibleCents: 2_500_000_001 })
+    const bigMd = markdownOf('SARL', 'decision', { priorDividends: [{ year: 2024, amountCents: 9_000_000_000, eligibleCents: 2_500_000_001 }, { year: 2023, amountCents: 0 }, { year: 2022, amountCents: 0 }] })
+    expect(big.applicable && big.notEligibleCents).toBe(6_499_999_999)
+    expect(bigMd).toContain(`dont ${eur(2_500_000_001)} éligibles`)
+    expect(bigMd).toContain(`et ${eur(6_499_999_999)} non éligibles`)
+  })
+
+  it('asks for the split of a dividend paid, and refuses an eligible part above the dividend', () => {
+    const priorDividends = [{ year: 2024, amountCents: 0 }, { year: 2023, amountCents: 150_000 }, { year: 2022, amountCents: 0 }]
+    const missing = (patch: object) => buildApprovalPack(contextFor('SARL'), complete({ priorDividends, ...patch })).documents.find((d) => d.id === 'decision')?.missing ?? []
+    expect(missing({})).toEqual(['Part des dividendes des exercices précédents éligible à l’abattement de 40\u00a0% (CGI art. 243 bis)'])
+    // Minutes already approved keep the wording they were adopted with
+    expect(missing({ approvedOn: '2026-06-15' })).toEqual([])
+    expect(markdownOf('SARL', 'decision', { priorDividends, approvedOn: '2026-06-15' })).not.toContain('éligibles')
+    expect(ApprovalDetailsSchema.safeParse({ priorDividends: [{ year: 2023, amountCents: 100, eligibleCents: 101 }] }).success).toBe(false)
+    expect(ApprovalDetailsSchema.safeParse({ priorDividends: [{ year: 2023, amountCents: 100, eligibleCents: 100 }] }).success).toBe(true)
   })
 })
 

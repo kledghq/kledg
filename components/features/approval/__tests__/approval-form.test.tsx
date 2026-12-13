@@ -84,6 +84,9 @@ describe('ApprovalForm', () => {
     // Allocation: statutory reserves and distribution drawn on the reserves (L232-11)
     expect(screen.getByLabelText('Réserves statutaires')).toBeInTheDocument()
     expect(screen.getByLabelText('Distribution prélevée sur les autres réserves')).toBeInTheDocument()
+    // CGI art. 243 bis: the part of a prior dividend eligible to the 40 % allowance, asked for the years with a dividend
+    expect(screen.getByLabelText(/Dont éligible à l'abattement de 40\s% \(2023\)/)).toHaveValue('1 000,00')
+    expect(screen.queryByLabelText(/Dont éligible à l'abattement de 40\s% \(2024\)/)).not.toBeInTheDocument()
     second.unmount()
 
     // SA: higher quorum of the statuts on first call (L225-98)

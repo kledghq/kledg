@@ -58,7 +58,8 @@ export const COMPLETE: ApprovalDetailsInput = {
   allocation: { dividendsCents: 2_000_000 },
   priorDividends: [
     { year: 2024, amountCents: 0 },
-    { year: 2023, amountCents: 150_000 },
+    // 1 000 € paid to a natural person resident in France (eligible to the 40 % allowance), 500 € to a company
+    { year: 2023, amountCents: 150_000, eligibleCents: 100_000 },
     { year: 2022, amountCents: 0 },
   ],
   nonDeductibleExpensesCents: 0,

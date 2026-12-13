@@ -462,6 +462,13 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (plan.errors.length > 0 && resultCents !== 0) missingDecision.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
   if (resultCents === 0) missingDecision.push("Résultat de l'exercice : aucun résultat dans les écritures validées (comptes 6, 7, 120 et 129 soldés)")
   if (priorDividendsRequired && details.priorDividends == null) missingDecision.push('Dividendes des trois exercices précédents (CGI art. 243 bis)')
+  // CGI art. 243 bis: the recall splits each dividend between the income eligible to the 40 % allowance and the rest.
+  // Minutes already approved keep the wording they were adopted with.
+  const allowanceSplitMissing =
+    priorDividendsRequired && !details.approvedOn && (details.priorDividends ?? []).some((d) => d.amountCents > 0 && d.eligibleCents == null)
+      ? 'Part des dividendes des exercices précédents éligible à l’abattement de 40\u00a0% (CGI art. 243 bis)'
+      : null
+  if (allowanceSplitMissing) missingDecision.push(allowanceSplitMissing)
   if (regime?.regulatedAgreements && details.regulatedAgreements == null) missingDecision.push('Conventions réglementées conclues ou non au cours de l’exercice')
 
   const missingConvocation = [...missingCommon, ...missingOfficers, ...missingHolders]
@@ -512,6 +519,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (!details.signatureCity) missingReport.push('Ville de signature')
   if (plan.errors.length > 0 && resultCents !== 0) missingReport.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
   if (priorDividendsRequired && details.priorDividends == null) missingReport.push('Dividendes des trois exercices précédents (CGI art. 243 bis)')
+  if (allowanceSplitMissing) missingReport.push(allowanceSplitMissing)
 
   const choices = regime ? confidentialityChoices(category, details, context) : []
   const chosen = details.confidentiality
