@@ -116,8 +116,18 @@ export async function seedCompany(prefix: 'a' | 'b', name: string, slug: string,
     data: { accountingEntryId: payment.id, accountId: receivable.id, accountFiscalYearId: fy.id, accountingEntryNumber: '4', debit: 0, credit: 120, auxiliaryAccountNumber: 'C001', letteringCode: 'AA', letteringDate: new Date('2026-03-04T00:00:00Z') },
   })
   await prisma.entryLine.create({ data: { accountingEntryId: payment.id, accountId: bank.id, accountFiscalYearId: fy.id, accountingEntryNumber: '4', debit: 120, credit: 0 } })
-  await prisma.accountingEntry.updateMany({ where: { id: { in: [invoice.id, payment.id] } }, data: { status: 'validated' } })
-  // Tiers and invoices: the customer of the lettered invoice above (posted, paid), a draft invoice and a tiers without invoices
+  // A second validated invoice of the customer, left unpaid (not lettered): the one a write-off preview can read
+  const unpaid = await prisma.accountingEntry.create({
+    data: { companyId: company.id, fiscalYearId: fy.id, journalId: journal.id, entryNumber: '5', date: new Date('2026-03-06T00:00:00Z'), description: 'Facture impayée', status: 'draft' },
+  })
+  await prisma.entryLine.createMany({
+    data: [
+      { accountingEntryId: unpaid.id, accountId: receivable.id, accountFiscalYearId: fy.id, accountingEntryNumber: '5', debit: 120, credit: 0, auxiliaryAccountNumber: 'C001' },
+      { accountingEntryId: unpaid.id, accountId: sales.id, accountFiscalYearId: fy.id, accountingEntryNumber: '5', debit: 0, credit: 120 },
+    ],
+  })
+  await prisma.accountingEntry.updateMany({ where: { id: { in: [invoice.id, payment.id, unpaid.id] } }, data: { status: 'validated' } })
+  // Tiers and invoices: the customer of the lettered invoice above (posted, paid) and of the unpaid one, a draft invoice and a tiers without invoices
   const customer = await prisma.tiers.create({ data: { companyId: company.id, kind: 'CUSTOMER', name: `Client ${prefix}`, auxiliaryAccountNumber: 'C001' } })
   const freeTiers = await prisma.tiers.create({ data: { companyId: company.id, kind: 'SUPPLIER', name: `Fournisseur ${prefix}`, auxiliaryAccountNumber: 'F001' } })
   const invoiceLines = (vatRateBp: number) => ({
@@ -128,6 +138,12 @@ export async function seedCompany(prefix: 'a' | 'b', name: string, slug: string,
     data: {
       companyId: company.id, direction: 'SALE', tiersId: customer.id, number: 'V-1', issueDate: new Date('2026-03-03T00:00:00Z'), dueDate: new Date('2026-04-02T00:00:00Z'),
       totalExclTax: 100, totalVat: 20, totalInclTax: 120, entryId: invoice.id, ...invoiceLines(2000),
+    },
+  })
+  const unpaidInvoice = await prisma.invoice.create({
+    data: {
+      companyId: company.id, direction: 'SALE', tiersId: customer.id, number: 'V-3', issueDate: new Date('2026-03-06T00:00:00Z'), dueDate: new Date('2026-04-05T00:00:00Z'),
+      totalExclTax: 100, totalVat: 20, totalInclTax: 120, entryId: unpaid.id, ...invoiceLines(2000),
     },
   })
   const draftInvoice = await prisma.invoice.create({
@@ -141,6 +157,7 @@ export async function seedCompany(prefix: 'a' | 'b', name: string, slug: string,
     [`${prefix}Tiers`]: customer.id,
     [`${prefix}FreeTiers`]: freeTiers.id,
     [`${prefix}PostedInvoice`]: postedInvoice.id,
+    [`${prefix}UnpaidInvoice`]: unpaidInvoice.id,
     [`${prefix}DraftInvoice`]: draftInvoice.id,
     [`${prefix}DraftInvoiceLine`]: draftInvoice.lines[0].id,
   })
@@ -1107,7 +1124,7 @@ export const READS: Call[] = [
   { label: 'read tiers', route: 'tiersOne', method: 'GET', path: () => `/api/tiers/${ids.aTiers}`, params: p({ id: () => ids.aTiers }) },
   { label: 'list invoices', route: 'invoices', method: 'GET', path: () => `/api/invoices?companyId=${A()}&direction=SALE` },
   { label: 'read invoice', route: 'invoice', method: 'GET', path: () => `/api/invoices/${ids.aPostedInvoice}`, params: p({ id: () => ids.aPostedInvoice }) },
-  { label: 'invoice write-off preview', route: 'invoiceWriteOff', method: 'GET', path: () => `/api/invoices/${ids.aPostedInvoice}/write-off?date=2026-11-30`, params: p({ id: () => ids.aPostedInvoice }) },
+  { label: 'invoice write-off preview', route: 'invoiceWriteOff', method: 'GET', path: () => `/api/invoices/${ids.aUnpaidInvoice}/write-off?date=2026-11-30`, params: p({ id: () => ids.aUnpaidInvoice }) },
   { label: 'invoice payment candidates', route: 'invoicePaymentCandidates', method: 'GET', path: () => `/api/invoices/${ids.aPostedInvoice}/payments/candidates`, params: p({ id: () => ids.aPostedInvoice }) },
   { label: 'VAT settings', route: 'vatSettings', method: 'GET', path: () => `/api/companies/${A()}/vat-settings`, params: p({ id: A }) },
   { label: 'invoice numbering', route: 'invoiceNumbering', method: 'GET', path: () => `/api/companies/${A()}/invoice-numbering`, params: p({ id: A }) },

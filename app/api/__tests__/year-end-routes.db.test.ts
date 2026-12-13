@@ -300,7 +300,11 @@ describe.skipIf(!available)('year-end routes (PostgreSQL)', () => {
     expect(report.fiscalYear).toMatchObject({ year: 2026 })
     // Nothing booked in 101: the check names the difference with the capital
     expect(report.bookedCapitalCents).toBe(0)
-    expect(report.checks).toEqual([expect.stringMatching(/^Le capital comptabilisé au compte 101 à la clôture de l'exercice 2026/)])
+    // The 2027 forms of the 2026 accounts are not in Kledg yet: the notice says the 2026 ones are used
+    expect(report.checks).toEqual([
+      expect.stringMatching(/^Les formulaires 2033-F et 2059-F de 2027 ne sont pas encore dans Kledg.*selon ceux de 2026\.$/),
+      expect.stringMatching(/^Le capital comptabilisé au compte 101 à la clôture de l'exercice 2026/),
+    ])
     expect((await call('outsider', 'capital', 'GET', `/api/reports/capital-composition?companyId=${books.companyId}`)).status).toBe(404)
     expect((await call('viewer', 'capital', 'GET', `/api/reports/capital-composition?companyId=${books.companyId}&fiscalYearId=${other.fiscalYearId}`)).status).toBe(404)
   })
