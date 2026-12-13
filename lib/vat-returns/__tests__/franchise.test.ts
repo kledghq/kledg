@@ -104,7 +104,7 @@ describe('franchise check', () => {
   it('cites the CIBS from 2027 (L233-3)', () => {
     const check = checkFranchiseCeilings(input({ asOf: '2027-03-01', currentYear: [{ day: '2027-02-10', totalCents: 9_350_001, servicesCents: 0 }] }))
     expect(check?.message).toMatch(/L233-3/)
-    expect(check?.sources.map((s) => s.label)).toEqual(['CIBS, art. L233-3', 'CIBS, art. L233-9', 'CIBS, art. L233-10'])
+    expect(check?.sources.map((s) => s.label)).toEqual(['CIBS, art. L233-3', 'CIBS, art. L233-9', 'CIBS, art. L233-10', 'CIBS, art. L233-21'])
   })
 })
 
