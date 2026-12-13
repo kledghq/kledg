@@ -235,7 +235,11 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
   // 3. Legal reserve and dividends
   const legalReserve =
     inputs.legalReserveRequired && profitAfterTax > 0
-      ? legalReserveFor({ resultCents: profitAfterTax, legalReserveCents: inputs.legalReserveCents, capitalCents: inputs.capitalCents, retainedEarningsCents: 0, priorLossesCents: inputs.priorLossesCents })
+      ? legalReserveFor(
+          { resultCents: profitAfterTax, legalReserveCents: inputs.legalReserveCents, capitalCents: inputs.capitalCents, retainedEarningsCents: 0, priorLossesCents: inputs.priorLossesCents },
+          // Decided at the latest six months after the closing of the year simulated (calendar year assumed)
+          `${context.year + 1}-06-30`,
+        )
       : 0
   const distributable = Math.max(profitAfterTax - inputs.priorLossesCents - legalReserve, 0)
   const dividends = Math.floor((distributable * inputs.distributionBp) / 10_000)
