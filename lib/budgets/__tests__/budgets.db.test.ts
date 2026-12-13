@@ -83,13 +83,13 @@ describe.skipIf(!available)('budgets (PostgreSQL)', () => {
       expect(budget).toMatchObject({ fiscalYear: { year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', isClosed: false }, editable: true, lineCount: 7, chargesCents: 0 })
       expect(budget.months).toHaveLength(12)
       expect(budget.lines.map((l) => [l.accountPrefix, l.label, l.side])).toEqual([
-        ['60', 'Achats', 'charges'],
+        ['60', 'Achats (sauf 603)', 'charges'],
         ['61', 'Services extérieurs', 'charges'],
         ['62', 'Autres services extérieurs', 'charges'],
         ['63', 'Impôts, taxes et versements assimilés', 'charges'],
         ['64', 'Charges de personnel', 'charges'],
         ['65', 'Autres charges de gestion courante', 'charges'],
-        ['70', 'Ventes', 'produits'],
+        ['70', 'Ventes de produits fabriqués, prestations de services, marchandises', 'produits'],
       ])
       await expect(budgets.createBudget(books.companyId, { fiscalYearId: books.fiscalYearId, template: 'empty' })).rejects.toMatchObject({
         statusCode: 409,
