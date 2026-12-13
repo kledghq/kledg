@@ -1,9 +1,9 @@
 /**
  * "Détermination des effectifs et de la valeur ajoutée": form 2033-E-SD
  * (régime simplifié) and form 2059-E-SD (régime normal), 2026, on plain
- * values (pure; inputs in cents, boxes in whole euros, the totals adding
- * the rounded lines as form2033EValueAdded and form2059EValueAdded of
- * @kledg/law do). Same lines on both forms, different box codes.
+ * values (pure; inputs in cents, boxes in whole euros, the totals and
+ * the value added from form2033EValueAdded and form2059EValueAdded of
+ * @kledg/law, which add the rounded lines). Same lines on both forms, different box codes.
  *
  * Read in the balances of the income statement accounts of the year
  * (closing entry excluded), with the accounts named by the notice
@@ -44,7 +44,8 @@
 import { annualize, type FiscalYearDuration } from '@/lib/corporate-tax/rules'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { formatCentsFr } from '@/lib/utils/money'
-import { amount, cell, count, eurosAmount, eurosOf, field, manual, months, sumCells, text, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
+import { form2033EValueAdded, form2059EValueAdded } from '@kledg/law'
+import { amount, cell, count, eurosAmount, field, LIASSE_MILLESIME, lawForm, manual, months, sumCells, text, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
 
 /** Chiffre d'affaires above which the form is due (notice 2033-NOT-SD), in cents. */
 export const VALUE_ADDED_TURNOVER_THRESHOLD_CENTS = 15_250_000
@@ -194,10 +195,23 @@ export function buildValueAddedForm(input: ValueAddedInput): LiasseForm {
   }
 }
 
+/** Totals 1, 2, 3 and the value added of the 2033-E-SD or the 2059-E-SD (form2033EValueAdded, form2059EValueAdded). */
+function lawValueAdded(codes: ValueAddedCodes, cents: Record<string, number>): { total1: number; total2: number; total3: number; valueAdded: number } {
+  if (codes.valueAdded === 'OG') {
+    const law = lawForm(form2059EValueAdded({ millesime: LIASSE_MILLESIME, boxes: cents }), '2059-E-SD')
+    return { total1: law.lines.OX, total2: law.lines.OM, total3: law.lines.OJ, valueAdded: law.lines.OG }
+  }
+  const law = lawForm(form2033EValueAdded({ millesime: LIASSE_MILLESIME, boxes: cents }), '2033-E-SD')
+  return { total1: law.lines['106'], total2: law.lines['144'], total3: law.lines['152'], valueAdded: law.lines['137'] }
+}
+
 function valueAddedForm(input: ValueAddedInput): LiasseForm {
   const { accounts, codes } = input
+  /** Cents of the computed boxes, for the form rule of @kledg/law. */
+  const cents: Record<string, number> = {}
   const books = (box: string, label: string, prefixes: string[], except: string[], side: 'credit' | 'debit') => {
     const b = balance(accounts, prefixes, except, side)
+    cents[box] = b.cents
     return cell(box, label, amount(b.cents), 'books', { accounts: b.accounts })
   }
   const hintOf = (prefixes: string[], except: string[], side: 'credit' | 'debit') => {
@@ -250,6 +264,8 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
     hintOf(['72'], [], 'credit'),
   )
   const subsidies = books(codes.subsidies, "Subventions d'exploitation reçues et certains abandons de créances à caractère commercial", ['74'], [], 'credit')
+  cents[codes.stockIncrease] = Math.max(stock.cents, 0)
+  cents[codes.stockDecrease] = Math.max(-stock.cents, 0)
   const stockIncrease = cell(codes.stockIncrease, 'Variation positive des stocks', amount(Math.max(stock.cents, 0)), 'books', { accounts: stock.accounts })
   const recoveries = manual(
     codes.recoveries,
@@ -289,12 +305,14 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   )
   const total3 = sumCells(codes.total3, 'Total 3', [purchases, stockDecrease, external, rents, taxes, otherCharges, capitalizedCharges, leasedDepreciation, losses])
 
-  // IV. Valeur ajoutée
-  const t1 = eurosOf(total1) ?? 0
-  const t2 = eurosOf(total2) ?? 0
-  const t3 = eurosOf(total3) ?? 0
+  // IV. Valeur ajoutée: the totals and the value added from the form rule of @kledg/law
+  const law = lawValueAdded(codes, cents)
+  total1.value = eurosAmount(law.total1)
+  total2.value = eurosAmount(law.total2)
+  total3.value = eurosAmount(law.total3)
+  const [t1, t2, t3] = [law.total1, law.total2, law.total3]
   const pending = [...(total1.pending ?? []), ...(total2.pending ?? []), ...(total3.pending ?? [])]
-  const valueAdded: LiasseCell = { box: codes.valueAdded, label: 'Calcul de la valeur ajoutée (total 1 + total 2 - total 3)', value: eurosAmount(t1 + t2 - t3), source: 'books', ...(pending.length ? { pending } : {}) }
+  const valueAdded: LiasseCell = { box: codes.valueAdded, label: 'Calcul de la valeur ajoutée (total 1 + total 2 - total 3)', value: eurosAmount(law.valueAdded), source: 'books', ...(pending.length ? { pending } : {}) }
 
   // V. CVAE
   const cvae = [

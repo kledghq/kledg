@@ -19,12 +19,12 @@
  * lines are used.
  *
  * Whole euros: each typed amount is rounded, the amount left comes from the
- * rounded columns (form2059BDeferredGains of @kledg/law; typed-forms.test.ts
- * compares). The form prints no box code. Source: form n° 2059-B-SD 2026.
+ * rounded columns: both come from form2059BDeferredGains of @kledg/law. The form prints no box code. Source: form n° 2059-B-SD 2026.
  */
 
 import { CONTRIBUTION_GAIN_ROWS, EARLIER_GAIN_ROWS, YEAR_GAIN_ROWS, answered, centsAt, rowAnswered, textAt, type GridRow, type LiasseAnswers, type LiasseGridId } from './answers'
-import { cell, check, eurosAmount, manual, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
+import { form2059BDeferredGains } from '@kledg/law'
+import { cell, check, eurosAmount, LIASSE_MILLESIME, lawForm, manual, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
 
 const COLUMNS = ["Montant net des plus-values réalisées à l'origine", 'Montant antérieurement réintégré', "Montant rapporté au résultat de l'exercice", 'Montant restant à réintégrer'] as const
 const COMPUTED = 'Calculé sur les montants saisis.'
@@ -38,21 +38,25 @@ function group(answers: LiasseAnswers, grid: LiasseGridId, rows: readonly GridRo
   const lines = rows
     // Cadre B lists the operations typed only; cadre A prints every line
     .filter((r) => !withOrigin || rowAnswered(answers, grid, r.id))
-    .map((r) => {
-      const net = wholeEuros(centsAt(answers, grid, r.id, 'netGain'))
-      const previously = wholeEuros(centsAt(answers, grid, r.id, 'previously'))
-      const reintegrated = wholeEuros(centsAt(answers, grid, r.id, 'reintegrated'))
-      const origin = textAt(answers, grid, r.id, 'origin')
-      return { id: r.id, label: withOrigin ? origin || r.label : r.label, values: [net, previously, reintegrated, net - previously - reintegrated] }
-    })
-  const totals = COLUMNS.map((_, i) => lines.reduce((s, l) => s + l.values[i], 0))
+    .map((r) => ({
+      id: r.id,
+      label: withOrigin ? textAt(answers, grid, r.id, 'origin') || r.label : r.label,
+      cents: { netGainCents: centsAt(answers, grid, r.id, 'netGain'), previouslyReintegratedCents: centsAt(answers, grid, r.id, 'previously'), reintegratedThisYearCents: centsAt(answers, grid, r.id, 'reintegrated') },
+    }))
+  // The amount left on each line and the four totals: form2059BDeferredGains of @kledg/law
+  const law = lawForm(form2059BDeferredGains({ millesime: LIASSE_MILLESIME, rows: lines.map((l) => l.cents) }), '2059-B-SD')
+  const withValues = lines.map((l, i) => ({
+    ...l,
+    values: [wholeEuros(l.cents.netGainCents), wholeEuros(l.cents.previouslyReintegratedCents), wholeEuros(l.cents.reintegratedThisYearCents), law.remaining[i]],
+  }))
+  const totals = [law.totals.netGains, law.totals.previouslyReintegrated, law.totals.reintegratedThisYear, law.totals.remaining]
   const rowOf = (id: string, label: string, values: readonly number[], total: boolean): LiasseRow => ({
     id,
     label,
     ...(total ? { total } : {}),
     cells: COLUMNS.map((column, i) => cell(null, column, eurosAmount(values[i]), 'answer', total || i === 3 ? { note: COMPUTED } : {})),
   })
-  return { rows: [...lines.map((l) => rowOf(`${grid}-${l.id}`, l.label, l.values, false)), rowOf(`${grid}-total`, totalLabel, totals, true)], excess: lines.filter((l) => l.values[3] < 0).map((l) => l.label) }
+  return { rows: [...withValues.map((l) => rowOf(`${grid}-${l.id}`, l.label, l.values, false)), rowOf(`${grid}-total`, totalLabel, totals, true)], excess: withValues.filter((l) => l.values[3] < 0).map((l) => l.label) }
 }
 
 export function buildForm2059B(answers: LiasseAnswers): LiasseForm {

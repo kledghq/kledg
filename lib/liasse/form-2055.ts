@@ -32,14 +32,15 @@
  * accounts 4816, 169, 6812, 6861).
  *
  * Whole euros: each column is rounded, the amount at the end comes from the
- * rounded columns (form2055DerogatoryDepreciation and
- * form2055DeferredCharges of @kledg/law; whole-euros.test.ts compares).
+ * rounded columns: both come from form2055DerogatoryDepreciation and
+ * form2055DeferredCharges of @kledg/law.
  * Source: form n° 2055-SD 2026 (liasse 2050) and notice n° 2032-NOT-SD.
  */
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { ACQUISITION_COSTS_ROW, DEROGATORY_LINES, answered, centsAt, type LiasseAnswers } from './answers'
-import { cell, check, eurosAmount, manual, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
+import { form2055DeferredCharges, form2055DerogatoryDepreciation } from '@kledg/law'
+import { cell, check, eurosAmount, LIASSE_MILLESIME, lawForm, manual, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { AccountMovement } from './provisions'
 
@@ -69,11 +70,6 @@ type Seven = readonly [string, string, string, string, string, string, string]
 const TOTAL_I: Seven = ['RW', 'RX', 'RY', 'RZ', 'SB', 'SC', 'SD']
 const TOTAL_II: Seven = ['X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8']
 const GRAND_TOTAL: Seven = ['NP', 'NQ', 'NR', 'NS', 'NT', 'NU', 'NV']
-
-/** Seven boxes of a line in whole euros: the six columns rounded, the net movement from the rounded columns. */
-function sevenEuros(six: readonly number[]): number[] {
-  return [...six, six[0] + six[1] + six[2] - six[3] - six[4] - six[5]]
-}
 
 /** The amounts typed in the given columns of every line of cadre B, in cents. */
 function typedCents(answers: LiasseAnswers, columns: readonly string[]): number {
@@ -105,15 +101,20 @@ function derogatoryRows(answers: LiasseAnswers | undefined, moved: boolean): { r
     }
   }
   const typedCell = (euros: number, computed: boolean) => (box: string | null, column: string) => cell(box, column, eurosAmount(euros), 'answer', computed ? { note: 'Calculé sur les montants saisis.' } : {})
+  // The six typed columns of each line, in cents; the net movements and every total come from form2055DerogatoryDepreciation
+  const boxes: Record<string, number> = {}
+  for (const l of DEROGATORY_LINES) COLUMN_IDS.forEach((c, i) => (boxes[l.boxes[i]] = centsAt(answers, GRID, l.id, c)))
+  boxes.NL = centsAt(answers, GRID, ACQUISITION_COSTS_ROW, 'c1')
+  boxes.NM = centsAt(answers, GRID, ACQUISITION_COSTS_ROW, 'c4')
+  const law = lawForm(form2055DerogatoryDepreciation({ millesime: LIASSE_MILLESIME, boxes }), '2055-SD').lines as Readonly<Record<string, number>>
   const euros = new Map<string, number[]>()
-  for (const l of DEROGATORY_LINES) euros.set(l.id, sevenEuros(COLUMN_IDS.map((c) => wholeEuros(centsAt(answers, GRID, l.id, c)))))
-  const sumOf = (group: 'intangible' | 'tangible') => COLUMN_LABELS.map((_, i) => DEROGATORY_LINES.filter((l) => l.group === group).reduce((s, l) => s + euros.get(l.id)![i], 0))
-  const totalI = sumOf('intangible')
-  const totalII = sumOf('tangible')
-  const nl = wholeEuros(centsAt(answers, GRID, ACQUISITION_COSTS_ROW, 'c1'))
-  const nm = wholeEuros(centsAt(answers, GRID, ACQUISITION_COSTS_ROW, 'c4'))
-  const totalIII = [nl, 0, 0, nm, 0, 0, nl - nm]
-  const grand = COLUMN_LABELS.map((_, i) => totalI[i] + totalII[i] + totalIII[i])
+  for (const l of DEROGATORY_LINES) euros.set(l.id, [...COLUMN_IDS.map((_, i) => wholeEuros(boxes[l.boxes[i]])), law[l.boxes[6]]])
+  const totalI = TOTAL_I.map((box) => law[box])
+  const totalII = TOTAL_II.map((box) => law[box])
+  const nl = wholeEuros(boxes.NL)
+  const nm = wholeEuros(boxes.NM)
+  const totalIII = [nl, 0, 0, nm, 0, 0, law.NO]
+  const grand = GRAND_TOTAL.map((box) => law[box])
   const rowOf = (id: string, label: string, boxes: readonly (string | null)[], values: readonly number[], total = false) =>
     lineRow(id, label, boxes, (box, column, i) => typedCell(values[i], total || i === 6)(box, column), total)
   return {
@@ -130,12 +131,20 @@ function derogatoryRows(answers: LiasseAnswers | undefined, moved: boolean): { r
   }
 }
 
-function deferredRow(id: string, label: string, prefix: string, dotationBox: string, closingBox: string, accounts: readonly AccountYear[]): { row: LiasseRow; used: boolean } {
+function deferredRow(id: string, label: string, prefix: string, dotationBox: 'Z9' | 'SP', closingBox: 'Z8' | 'SR', accounts: readonly AccountYear[]): { row: LiasseRow; used: boolean } {
   const list = accounts.filter((a) => a.code.startsWith(prefix))
   const codes = list.map((a) => a.code)
-  const opening = wholeEuros(list.reduce((s, a) => s + a.openingCents, 0))
-  const increase = wholeEuros(list.reduce((s, a) => s + a.debitCents, 0))
-  const dotation = wholeEuros(list.reduce((s, a) => s + a.creditCents, 0))
+  const openingCents = list.reduce((s, a) => s + a.openingCents, 0)
+  const increasesCents = list.reduce((s, a) => s + a.debitCents, 0)
+  const dotationCents = list.reduce((s, a) => s + a.creditCents, 0)
+  const charge = { openingCents, increasesCents }
+  const law = lawForm(
+    form2055DeferredCharges({ millesime: LIASSE_MILLESIME, ...(dotationBox === 'Z9' ? { issueCosts: charge } : { redemptionPremiums: charge }), boxes: { [dotationBox]: dotationCents } }),
+    '2055-SD',
+  )
+  const opening = wholeEuros(openingCents)
+  const increase = wholeEuros(increasesCents)
+  const dotation = wholeEuros(dotationCents)
   const extra = codes.length ? { accounts: codes } : {}
   return {
     used: list.some((a) => a.openingCents !== 0 || a.debitCents !== 0 || a.creditCents !== 0),
@@ -146,7 +155,7 @@ function deferredRow(id: string, label: string, prefix: string, dotationBox: str
         cell(null, "Montant net au début de l'exercice", eurosAmount(opening), 'books', extra),
         cell(null, 'Augmentations', eurosAmount(increase), 'books', extra),
         cell(dotationBox, "Dotations de l'exercice aux amortissements", eurosAmount(dotation), 'books', extra),
-        cell(closingBox, "Montant net à la fin de l'exercice", eurosAmount(opening + increase - dotation), 'books', extra),
+        cell(closingBox, "Montant net à la fin de l'exercice", eurosAmount(law.lines[closingBox]), 'books', extra),
       ],
     },
   }
@@ -158,14 +167,16 @@ export function buildForm2055(input: Form2055Input): LiasseForm {
   const extra = codes.length ? { accounts: codes } : {}
   const dotationsCents = derogatory.reduce((s, m) => s + m.increaseCents, 0)
   const reprisesCents = derogatory.reduce((s, m) => s + m.decreaseCents, 0)
-  const nw = wholeEuros(dotationsCents)
-  const ny = wholeEuros(reprisesCents)
+  // Account 145 does not say the line or the column: its dotations go to column 1 and its reprises to column 4 of one line, which gives NW, NY and NZ
+  const unsplit = lawForm(form2055DerogatoryDepreciation({ millesime: LIASSE_MILLESIME, boxes: { Q2: dotationsCents, Q5: reprisesCents } }), '2055-SD').lines
+  const nw = unsplit.NW
+  const ny = unsplit.NY
   const moved = nw !== 0 || ny !== 0
 
   const totals: LiasseRow[] = [
     cell('NW', 'Total général non ventilé des dotations (NP + NQ + NR)', eurosAmount(nw), 'books', { ...extra, note: 'Case TM du tableau n° 2056-SD.' }),
     cell('NY', 'Total général non ventilé des reprises (NS + NT + NU)', eurosAmount(ny), 'books', { ...extra, note: 'Case TN du tableau n° 2056-SD.' }),
-    cell('NZ', "Mouvement net des amortissements à la fin de l'exercice (NW − NY)", eurosAmount(nw - ny), 'books', extra),
+    cell('NZ', "Mouvement net des amortissements à la fin de l'exercice (NW − NY)", eurosAmount(unsplit.NZ), 'books', extra),
   ].map((c, i) => ({ id: `derogatory-unsplit-${i}`, label: c.label, total: true, cells: [c] }))
   const split = derogatoryRows(input.answers, moved)
   const checks: LiasseCheck[] = split.typed

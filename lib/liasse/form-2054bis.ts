@@ -17,13 +17,14 @@
  * provision it was imputed on, line 3 is line 1 less line 2.
  *
  * Whole euros: each typed amount is rounded, the computed columns come from
- * the rounded ones (form2054BisRevaluation and form2054BisImputedDeficits
- * of @kledg/law; typed-forms.test.ts compares). The form prints no box
+ * the rounded ones, by form2054BisRevaluation and form2054BisImputedDeficits
+ * of @kledg/law. The form prints no box
  * code. Source: form n° 2054 bis-SD 2026 (liasse 2050, cerfa n° 15949*08).
  */
 
 import { REVALUATION_ROWS, answered, centsAt, rowAnswered, type LiasseAnswers } from './answers'
-import { cell, check, eurosAmount, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
+import { form2054BisImputedDeficits, form2054BisRevaluation } from '@kledg/law'
+import { cell, check, eurosAmount, LIASSE_MILLESIME, lawForm, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
 
 const GRID = 'revaluation2054bis' as const
 const DEFICITS = 'imputedDeficits2054bis' as const
@@ -37,26 +38,30 @@ const COLUMNS = [
 ] as const
 const COMPUTED = 'Calculé sur les montants saisis.'
 
-/** line 2 of cadre B: (col. 3 + col. 4) x deficit / provision, to the nearest euro, exact above 2^53 (BigInt). */
-function imputedShare(columnsEuros: number, deficitCents: number, provisionCents: number): number {
-  if (provisionCents <= 0) return 0
-  const numerator = BigInt(columnsEuros) * BigInt(deficitCents)
-  const denominator = BigInt(provisionCents)
-  return Number((numerator * BigInt(2) + denominator) / (denominator * BigInt(2)))
-}
-
 export function buildForm2054Bis(answers: LiasseAnswers): LiasseForm {
   const typed = answered(answers, GRID, DEFICITS)
-  const lines = REVALUATION_ROWS.map((r) => {
-    const euros = (column: string) => wholeEuros(centsAt(answers, GRID, r.id, column))
-    const gross = euros('grossIncrease')
-    const depreciation = euros('depreciationIncrease')
-    const extra = euros('extraDepreciation')
-    const residual = euros('residualFraction')
-    const cumulative = euros('previousCumulative') + extra + residual
-    return { id: r.id, label: r.label, values: [gross, depreciation, extra, residual, cumulative, gross - depreciation - cumulative] }
+  const typedRows = REVALUATION_ROWS.map((r) => {
+    const cents = (column: string) => centsAt(answers, GRID, r.id, column)
+    return {
+      grossIncreaseCents: cents('grossIncrease'),
+      depreciationIncreaseCents: cents('depreciationIncrease'),
+      extraDepreciationCents: cents('extraDepreciation'),
+      residualFractionCents: cents('residualFraction'),
+      previousCumulativeCents: cents('previousCumulative'),
+    }
   })
-  const totals = COLUMNS.map((_, i) => lines.reduce((s, l) => s + l.values[i], 0))
+  // Columns 5 and 6 and line 10: form2054BisRevaluation of @kledg/law
+  const law = lawForm(form2054BisRevaluation({ millesime: LIASSE_MILLESIME, rows: typedRows }), '2054 bis-SD')
+  const lines = REVALUATION_ROWS.map((r, i) => {
+    const t = typedRows[i]
+    const computed = law.rows[i]
+    return {
+      id: r.id,
+      label: r.label,
+      values: [wholeEuros(t.grossIncreaseCents), wholeEuros(t.depreciationIncreaseCents), wholeEuros(t.extraDepreciationCents), wholeEuros(t.residualFractionCents), computed.cumulative, computed.specialProvision],
+    }
+  })
+  const totals = law.totals
   const rowOf = (id: string, label: string, values: readonly number[], total: boolean): LiasseRow => ({
     id,
     label,
@@ -64,11 +69,23 @@ export function buildForm2054Bis(answers: LiasseAnswers): LiasseForm {
     cells: COLUMNS.map((column, i) => cell(null, column, eurosAmount(values[i]), 'answer', total || i >= 4 ? { note: COMPUTED } : {})),
   })
   const line1 = wholeEuros(centsAt(answers, DEFICITS, 'cadreB', 'openingFraction'))
-  const line2 = imputedShare(totals[2] + totals[3], centsAt(answers, DEFICITS, 'cadreB', 'imputedDeficit'), centsAt(answers, DEFICITS, 'cadreB', 'provisionAtImputation'))
+  const sumOf = (key: 'extraDepreciationCents' | 'residualFractionCents') => typedRows.reduce((s, t) => s + t[key], 0)
+  const cadreBLaw = lawForm(
+    form2054BisImputedDeficits({
+      millesime: LIASSE_MILLESIME,
+      openingFractionCents: centsAt(answers, DEFICITS, 'cadreB', 'openingFraction'),
+      column3TotalCents: sumOf('extraDepreciationCents'),
+      column4TotalCents: sumOf('residualFractionCents'),
+      imputedDeficitCents: centsAt(answers, DEFICITS, 'cadreB', 'imputedDeficit'),
+      provisionAtImputationCents: centsAt(answers, DEFICITS, 'cadreB', 'provisionAtImputation'),
+    }),
+    '2054 bis-SD',
+  )
+  const line2 = cadreBLaw.line2
   const cadreB = [
     cell(null, "1. Fraction incluse dans la provision spéciale au début de l'exercice", eurosAmount(line1), 'answer'),
     cell(null, "2. Fraction rattachée au résultat de l'exercice", eurosAmount(line2), 'answer', { note: 'Colonnes 3 et 4 du cadre A, multipliées par le déficit imputé sur la provision au moment de l’imputation.' }),
-    cell(null, "3. Fraction incluse dans la provision spéciale en fin d'exercice", eurosAmount(line1 - line2), 'answer', { note: COMPUTED }),
+    cell(null, "3. Fraction incluse dans la provision spéciale en fin d'exercice", eurosAmount(cadreBLaw.line3), 'answer', { note: COMPUTED }),
   ]
   const negative = lines.filter((l) => l.values[5] < 0)
   const checks: LiasseCheck[] = typed

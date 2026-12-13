@@ -19,14 +19,15 @@
  * of column 3 are added back to the taxable profit (line WQ of the
  * 2058-A-SD): a warning says so, the worksheet does not take it by itself.
  *
- * Whole euros: each typed amount is rounded, totals from the rounded lines
- * (form2059DSpecialReserve and form2059DPriceFluctuationReserve of
- * @kledg/law; typed-forms.test.ts compares). The form prints no box code.
+ * Whole euros: each typed amount is rounded; lines 3, 6, 7 and the closing
+ * of cadre II come from form2059DSpecialReserve and
+ * form2059DPriceFluctuationReserve of @kledg/law (totals of rounded lines). The form prints no box code.
  * Source: form n° 2059-D-SD 2026.
  */
 
 import { RESERVE_RATES, answered, centsAt, type LiasseAnswers } from './answers'
-import { cell, check, eurosAmount, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
+import { form2059DPriceFluctuationReserve, form2059DSpecialReserve } from '@kledg/law'
+import { cell, check, eurosAmount, LIASSE_MILLESIME, lawForm, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
 
 const GRID = 'specialReserve2059D' as const
 const FLUCTUATION = 'priceFluctuation2059D' as const
@@ -43,20 +44,32 @@ const LINES: ReadonlyArray<{ line: string; label: string }> = [
 
 export function buildForm2059D(answers: LiasseAnswers): LiasseForm {
   const typed = answered(answers, GRID, FLUCTUATION)
+  const cents = (line: string, rate: string) => centsAt(answers, GRID, line, rate)
+  // Lines 3, 6 and 7 of each sub-account: form2059DSpecialReserve of @kledg/law
+  const law = lawForm(
+    form2059DSpecialReserve({
+      millesime: LIASSE_MILLESIME,
+      accounts: Object.fromEntries(
+        RESERVE_RATES.map((rate) => [rate, { previousClosingCents: cents('1', rate), absorbedCents: cents('2', rate), withdrawnWithTaxCents: cents('4', rate), withdrawnWithoutTaxCents: cents('5', rate) }]),
+      ),
+    }),
+    '2059-D-SD',
+  )
   const accounts = RESERVE_RATES.map((rate) => {
-    const euros = (line: string) => wholeEuros(centsAt(answers, GRID, line, rate))
-    const l1 = euros('1')
-    const l2 = euros('2')
-    const l4 = euros('4')
-    const l5 = euros('5')
-    return { rate, values: { '1': l1, '2': l2, '3': l1 + l2, '4': l4, '5': l5, '6': l4 + l5, '7': l1 + l2 - l4 - l5 } as Record<string, number> }
+    const euros = (line: string) => wholeEuros(cents(line, rate))
+    const lines = law.accounts[rate]
+    return { rate, values: { '1': euros('1'), '2': euros('2'), '3': lines.line3, '4': euros('4'), '5': euros('5'), '6': lines.line6, '7': lines.line7 } as Record<string, number> }
   })
   const rows: LiasseRow[] = LINES.map(({ line, label }) => {
     const computed = line === '3' || line === '6' || line === '7'
     return { id: `reserve-${line}`, label, ...(computed ? { total: true } : {}), cells: accounts.map((a) => cell(null, `Taxées à ${a.rate} %`, eurosAmount(a.values[line]), 'answer', computed ? { note: COMPUTED } : {})) }
   })
-  const f = (column: string) => wholeEuros(centsAt(answers, FLUCTUATION, 'reserve', column))
-  const closing = f('opening') + f('absorbed') - f('withdrawnWithTax') - f('withdrawnWithoutTax')
+  const fc = (column: string) => centsAt(answers, FLUCTUATION, 'reserve', column)
+  const f = (column: string) => wholeEuros(fc(column))
+  const { closing } = lawForm(
+    form2059DPriceFluctuationReserve({ millesime: LIASSE_MILLESIME, openingCents: fc('opening'), absorbedCents: fc('absorbed'), withdrawnWithTaxCents: fc('withdrawnWithTax'), withdrawnWithoutTaxCents: fc('withdrawnWithoutTax') }),
+    '2059-D-SD',
+  )
   const fluctuation: LiasseRow = {
     id: 'price-fluctuation',
     label: 'Réserve spéciale des provisions pour fluctuation des cours',

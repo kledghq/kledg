@@ -25,10 +25,17 @@
  */
 
 import { formatCentsFr } from '@/lib/utils/money'
-import { cell, check, count, field, manual, percent, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
+import { form2059FCapital, form2059GSubsidiaries } from '@kledg/law'
+import { cell, check, count, field, LIASSE_MILLESIME, lawForm, manual, percent, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
 
-/** Threshold of both forms, hundredths of a percent. */
-export const DECLARATION_THRESHOLD_HUNDREDTHS = 1_000
+/**
+ * For each holding (hundredths of a percent), whether the 2059-G-SD lists it:
+ * held at 10 % at least (form2059GSubsidiaries of @kledg/law; the 2033-G-SD
+ * has the same threshold).
+ */
+export function listedHoldings(hundredths: readonly number[]): boolean[] {
+  return lawForm(form2059GSubsidiaries({ millesime: LIASSE_MILLESIME, holdingsHundredths: [...hundredths] }), '2059-G-SD').listed
+}
 
 export interface AddressText {
   street: string
@@ -141,7 +148,13 @@ export function buildCapitalForm(input: CapitalInput): LiasseForm {
       : manual(codes.totalShares, `Total des lignes ${codes.legalShares} + ${codes.naturalShares}`, "Le nombre de parts ou d'actions manque pour au moins un associé."),
   ]
 
-  const declared = (h: HolderIdentity) => h.percentHundredths >= DECLARATION_THRESHOLD_HUNDREDTHS
+  // Who holds 10 % at least: form2059FCapital of @kledg/law (same threshold on the 2033-F-SD)
+  const listedHolders = lawForm(
+    form2059FCapital({ millesime: LIASSE_MILLESIME, legalHolders: legal.length, legalShares: 0, naturalHolders: natural.length, naturalShares: 0, holdingsHundredths: holders.map((h) => h.percentHundredths) }),
+    '2059-F-SD',
+  ).listed
+  const declaredIds = new Set(holders.filter((_, i) => listedHolders[i]).map((h) => h.id))
+  const declared = (h: HolderIdentity) => declaredIds.has(h.id)
   const sharesCell = (h: HolderIdentity) =>
     h.shares !== null ? cell(null, "Nb de parts ou actions", count(h.shares), 'record') : manual(null, 'Nb de parts ou actions', "Complétez le nombre de parts de l'associé dans Société, Informations.")
   const legalRows: LiasseRow[] = legal.filter(declared).map((h) => ({
@@ -241,7 +254,8 @@ export interface SubsidiariesInput {
 
 /** Filiales et participations (2033-G-SD, 2059-G-SD). */
 export function buildSubsidiariesForm(input: SubsidiariesInput): LiasseForm {
-  const listed = input.subsidiaries.filter((s) => s.ownershipHundredths >= DECLARATION_THRESHOLD_HUNDREDTHS)
+  const listedFlags = listedHoldings(input.subsidiaries.map((s) => s.ownershipHundredths))
+  const listed = input.subsidiaries.filter((_, i) => listedFlags[i])
   const countCell: LiasseCell =
     input.unreachable > 0
       ? manual(input.countBox, "Nombre total de filiales détenues par l'entreprise", `${input.unreachable} filiale${input.unreachable > 1 ? 's' : ''} enregistrée${input.unreachable > 1 ? 's' : ''} dans Kledg ne vous ${input.unreachable > 1 ? 'sont' : 'est'} pas accessible${input.unreachable > 1 ? 's' : ''} : ajoutez-la${input.unreachable > 1 ? 's' : ''} au décompte.`, count(listed.length))

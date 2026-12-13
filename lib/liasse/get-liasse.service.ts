@@ -39,7 +39,7 @@ import { todayParis } from '@/lib/accounting/entry-date'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents, toCents } from '@/lib/utils/money'
 import { assembleLiasse, type LiasseView } from './build-liasse'
-import { buildCapitalForm, buildSubsidiariesForm, CAPITAL_CODES_2033F, CAPITAL_CODES_2059F, DECLARATION_THRESHOLD_HUNDREDTHS, type AddressText, type CompanyIdentity, type HolderIdentity, type SubsidiaryIdentity } from './capital'
+import { buildCapitalForm, buildSubsidiariesForm, CAPITAL_CODES_2033F, CAPITAL_CODES_2059F, listedHoldings, type AddressText, type CompanyIdentity, type HolderIdentity, type SubsidiaryIdentity } from './capital'
 import type { LiasseForm } from './cells'
 import type { DeficitsInput } from './deficits'
 import { buildForm2033D } from './form-2033d'
@@ -351,7 +351,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
   ]
   const duration = durationOf(fiscalYear.startDate, fiscalYear.endDate)
   const vat = vatTotals(vatLines)
-  const listed = subsidiaries.filter((x) => x.ownershipHundredths >= DECLARATION_THRESHOLD_HUNDREDTHS).length
+  const listed = listedHoldings(subsidiaries.map((x) => x.ownershipHundredths)).filter(Boolean).length
   if (regime === 'simplified') {
     forms.push(
       buildForm2033D({ provisions, deficits, deficitsWhy, vat }),
