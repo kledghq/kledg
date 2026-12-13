@@ -41,9 +41,19 @@ export interface CreateFixedAssetData {
   expenseAccountId: string
   isFullyPaid?: boolean
   /**
-   * How the asset entered the books (PCG art. 213-1 to 213-3). Kledg's asset
-   * record does not hold it yet, so callers that do not know it leave it out
-   * and the asset is checked as acquired for a price.
+   * How the asset entered the books, which decides the article its entry
+   * value is checked under:
+   * - `purchase`: acquired for a price, acquisition cost (PCG art. 213-1);
+   * - `production`: produced by the entity, production cost (art. 213-1);
+   * - `gift`: received free of charge, market value (art. 213-1);
+   * - `exchange`: market value, unless the exchange has no commercial
+   *   substance (art. 213-3);
+   * - `contribution`: contribution in kind, value of the traité d'apport
+   *   (art. 213-2).
+   * Optional: the asset register (model FixedAsset) holds no entry mode, so
+   * a caller that does not know it leaves the argument out and the asset is
+   * checked as a `purchase`. A caller that knows it passes it, and the
+   * warnings then cite the article of that mode.
    */
   acquisitionType?: AcquisitionType
 }
