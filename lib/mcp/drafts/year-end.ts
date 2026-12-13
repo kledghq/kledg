@@ -23,6 +23,18 @@ import { setClosingRate } from '@/lib/year-end/set-closing-rate.service'
 import { fromCents, parseCents } from '@/lib/utils/money'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
+import { assetImpairment, conversionDifferenceAccount, depreciationAllowanceAccounts, impairmentMovement, investmentGrantTransfer, reversalAccounts, type AllowanceLevel } from '@kledg/law'
+
+/** Accounts and articles the descriptions name, from the PCG in @kledg/law. */
+const LEVELS: AllowanceLevel[] = ['operating', 'financial', 'exceptional']
+const PROVISION_CHARGES = LEVELS.map((level) => depreciationAllowanceAccounts({ element: 'provision', level }).debit.number).join('/')
+const PROVISION_REVERSALS = LEVELS.map((level) => reversalAccounts({ element: 'provision', level }).credit.number).join('/')
+const CONVERSION_ASSET = conversionDifferenceAccount({ item: 'receivable', increase: false }).account?.number ?? ''
+const CONVERSION_LIABILITY = conversionDifferenceAccount({ item: 'receivable', increase: true }).account?.number ?? ''
+const articles = (sources: ReadonlyArray<{ label: string }>) => sources.map((source) => source.label).join(', ')
+const GOODWILL_NEVER_REVERSED = articles(impairmentMovement({ bookedCents: 0, requiredCents: 0, goodwill: true }).sources)
+const ASSET_IMPAIRMENT = articles(assetImpairment({ netBookValueBeforeImpairmentCents: 0, currentValueCents: 0, depreciable: true }).sources)
+const GRANT_TRANSFER = articles(investmentGrantTransfer({ amountCents: 0, asset: null, inalienabilityYears: null, yearsElapsed: 1 }).sources)
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format AAAA-MM-JJ')
 const fiscalYearId = z.string().min(1, "L'exercice est requis").max(64).describe('Fiscal year id, from list_fiscal_years.')
@@ -34,16 +46,19 @@ const createProvisionTool = draftTool({
   name: 'create_provision',
   title: 'Enregistrer une provision ou une dépréciation',
   summary:
-    'Records a provision for risks and charges (category RISK_CHARGE, accounts 151, 152) or an impairment (FIXED_ASSET 29, INVENTORY 39, RECEIVABLE 49, SECURITY 59) with its justification (object and how the amount is estimated, PCG art. 322-1), its origin date and, for a fixed asset followed in Kledg, the asset. Kledg checks the account against the category and the nature of its movements; an impairment of goodwill (2907) is never reversed (PCG art. 214-19). Then record the balance required at the closing with record_provision_assessment.',
+    // LAW-MISSING: provision and impairment accounts by category (151, 152; 29, 39, 49, 59; goodwill 2907), PCG art. 1121-1 list of accounts: no function in @kledg/law 0.7.0
+    `Records a provision for risks and charges (category RISK_CHARGE, accounts 151, 152) or an impairment (FIXED_ASSET 29, INVENTORY 39, RECEIVABLE 49, SECURITY 59) with its justification (object and how the amount is estimated, PCG art. 322-1), its origin date and, for a fixed asset followed in Kledg, the asset. Kledg checks the account against the category and the nature of its movements; an impairment of goodwill (2907) is never reversed (${GOODWILL_NEVER_REVERSED}). Then record the balance required at the closing with record_provision_assessment.`,
   never: NEVER_BOOKS,
   amounts: 'euros',
   input: {
     category: z.enum(PROVISION_CATEGORIES),
     label: z.string().min(1).max(200),
     justification: z.string().min(1).max(4000).describe('Object of the provision and how its amount is estimated.'),
+    // LAW-MISSING: provision and impairment accounts (see the summary above), PCG art. 1121-1
     accountCode: z.string().regex(/^\d{3,10}$/, 'Numéro de compte invalide').describe('Allowance account: 151 or 152, 29..., 39..., 49..., 59...'),
     nature: z.enum(PROVISION_NATURES).optional().describe('OPERATING, FINANCIAL or EXCEPTIONAL; defaults to the usual nature of the account.'),
     taxDeductible: z.boolean().optional().describe('The conditions of CGI art. 39, 1, 5° are met (loss or charge precise and probable); defaults to true.'),
+    // LAW-MISSING: usual tax nature of a provision by account (1514 fines, 1521 retirement, 1516 losses on contracts), a Kledg mapping onto CGI art. 39, 1, 5° and 2 (provisionDeductibility takes the nature, not the account)
     taxNature: z.enum(PROVISION_TAX_NATURES).optional().describe('What the provision covers for its deductibility (CGI art. 39, 1, 5° and 2); defaults to the usual nature of the account (1514 fines, 1521 retirement, 1516 losses on contracts in progress).'),
     fixedAssetId: z.string().max(64).optional().describe('Fixed asset impaired (FIXED_ASSET only).'),
     customer: z.string().max(40).optional().describe('Customer auxiliary account (RECEIVABLE only), from list_doubtful_receivables.'),
@@ -84,7 +99,7 @@ const recordAssessmentTool = draftTool({
   name: 'record_provision_assessment',
   title: 'Évaluer une provision à la clôture',
   summary:
-    'Records the balance a provision or an impairment requires at the closing of a fiscal year (best estimate reviewed at each closing, PCG art. 323-2), or, for the impairment of a fixed asset followed in Kledg, its current value: the impairment is then the excess of the net book value over it (PCG art. 214-15). Give exactly one of requiredBalance and currentValue. It replaces the assessment of that year; a draft entry linked to it is deleted, to be prepared again with prepare_year_end_entries; once its entry is validated, the change is refused (409) until the entry is reversed.',
+    `Records the balance a provision or an impairment requires at the closing of a fiscal year (best estimate reviewed at each closing, PCG art. 323-2), or, for the impairment of a fixed asset followed in Kledg, its current value: the impairment is then the excess of the net book value over it (${ASSET_IMPAIRMENT}). Give exactly one of requiredBalance and currentValue. It replaces the assessment of that year; a draft entry linked to it is deleted, to be prepared again with prepare_year_end_entries; once its entry is validated, the change is refused (409) until the entry is reversed.`,
   never: NEVER_VALIDATES,
   amounts: 'euros',
   input: {
@@ -118,7 +133,8 @@ const createGrantTool = draftTool({
   name: 'create_investment_grant',
   title: 'Enregistrer une subvention d’investissement',
   summary:
-    'Records an investment grant (account 131 by default, 138 possible; transfers to 139 and income to 747 by default) with its amount, grant date and spreading: ASSET follows the depreciation of the financed fixed asset (PCG art. 312-1), LINEAR over a duration in years, INALIENABILITY over the inalienability period for a non-depreciable asset, TENTHS by tenths without such clause. The share of each fiscal year is booked by prepare_year_end_entries, as a draft.',
+    // LAW-MISSING: accounts of investment grants (131, 138, 139, 747), PCG art. 1121-1 list of accounts: investmentGrantTransfer gives the amount, not the accounts
+    `Records an investment grant (account 131 by default, 138 possible; transfers to 139 and income to 747 by default) with its amount, grant date and spreading: ASSET follows the depreciation of the financed fixed asset (${GRANT_TRANSFER}), LINEAR over a duration in years, INALIENABILITY over the inalienability period for a non-depreciable asset, TENTHS by tenths without such clause. The share of each fiscal year is booked by prepare_year_end_entries, as a draft.`,
   never: NEVER_BOOKS,
   amounts: 'euros',
   input: {
@@ -203,7 +219,8 @@ const prepareYearEndTool = draftTool({
   name: 'prepare_year_end_entries',
   title: 'Préparer les écritures de clôture',
   summary:
-    'Prepares the year-end entries of a fiscal year as DRAFTS in the OD journal on its last day: dotations and reprises of the provisions and impairments assessed (681/686/687, 781/786/787) and the shares of investment grants transferred to the result (139 to 747), and the conversion of the receivables, debts and cash in a foreign currency at the closing rate recorded or given in closingRates (476/477, provision 1515, 666/766). Idempotent: a second call creates nothing more; a linked draft that no longer matches is replaced; a validated entry that no longer matches is reported, never changed. Answers the drafts created and the items skipped with the reason. A person then checks and validates the drafts in Kledg; the closing refuses a year that still holds drafts.',
+    // LAW-MISSING: accounts of the grant transfer (139 to 747), of the provision for exchange losses (1515) and of exchange gains and losses on cash (666/766), PCG art. 1121-1 list of accounts: no function in @kledg/law 0.7.0
+    `Prepares the year-end entries of a fiscal year as DRAFTS in the OD journal on its last day: dotations and reprises of the provisions and impairments assessed (${PROVISION_CHARGES}, ${PROVISION_REVERSALS}) and the shares of investment grants transferred to the result (139 to 747), and the conversion of the receivables, debts and cash in a foreign currency at the closing rate recorded or given in closingRates (${CONVERSION_ASSET}/${CONVERSION_LIABILITY}, provision 1515, 666/766). Idempotent: a second call creates nothing more; a linked draft that no longer matches is replaced; a validated entry that no longer matches is reported, never changed. Answers the drafts created and the items skipped with the reason. A person then checks and validates the drafts in Kledg; the closing refuses a year that still holds drafts.`,
   never: NEVER_VALIDATES,
   amounts: 'euros',
   input: {

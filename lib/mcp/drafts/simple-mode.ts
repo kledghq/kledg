@@ -18,6 +18,20 @@ import { CATEGORY_IDS } from '@/lib/simple/categories'
 import { confirmExpense } from '@/lib/simple/confirm-expense.service'
 import { fromCents } from '@/lib/utils/money'
 import { draftTool, type RegisterDraftTool } from './define'
+import { bankBalances, fuelVatDeduction, lowValueGift, salesInvoiceAccounts, vatAccountsFor, vatDueRule } from '@kledg/law'
+import { formatBp, formatEuros, inForce, lawToday } from '@/lib/utils/law-format'
+
+/** Figures and accounts of the descriptions, from @kledg/law on the day the server starts. */
+const LAW_DAY = lawToday()
+const BANK_ACCOUNT = bankBalances([]).account.number
+const COLLECTED_VAT = vatAccountsFor('collected')
+const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
+// The deductible share of 10 000 cents of VAT on diesel for an excluded car reads as basis points
+const FUEL_SHARE = formatBp(inForce(fuelVatDeduction({ asOf: LAW_DAY, fuel: 'diesel', excludedVehicle: true, vatCents: 10_000 }), 'CGI art. 298, 4').deductibleCents)
+const GIFT_CEILING = formatEuros(inForce(lowValueGift({ asOf: LAW_DAY, valueInclVatCents: 0 }), 'CGI ann. IV art. 28-00 A').ceilingCents)
+const REVERSE_CHARGE_DUE = inForce(vatDueRule({ asOf: LAW_DAY, operation: 'reverse_charged_services' }), 'CGI art. 269, 2, b bis')
+  .sources.map((source) => source.label)
+  .join('; ')
 
 export function registerSimpleModeDraftTools(register: RegisterDraftTool): void {
   register(
@@ -25,7 +39,8 @@ export function registerSimpleModeDraftTools(register: RegisterDraftTool): void 
       name: 'accept_expense_suggestion',
       title: 'Classer une dépense ou une recette à vérifier',
       summary:
-        'Confirms one bank transaction of list_expenses_to_review as a DRAFT entry reconciled with it: the bank line on 512, the charge or product of the category and its VAT (recoverable VAT per the category rule: none on passenger transport, staff lodging and passenger vehicles, 80 % on passenger car fuel, gifts up to 73 € TTC), in the BQ journal, on the accounts of the fiscal year of the transaction date. Money in (side credit) works the same way: an income category (sale with its collected VAT on 44571, subsidy, interest...), a movement (loan received, partner current account, VAT refund) or the refund of an expense (the charge and its VAT reversed); or, with invoiceId (suggestion.invoice.invoiceId), the payment of an open sales invoice: bank line and customer line (411 of the invoice, customer auxiliary account), the payment being recorded on the invoice and lettered by the invoices module once a person validates the entry. Without categoryId, ruleId nor invoiceId it confirms the suggestion as proposed; with categoryId, that category of the catalogue (answers: { questionId: answerId } when the category asks a question; for a company taxed at the impôt sur le revenu, the meal answer alone means the exploitant or an associé: the charge is split, only the frais supplémentaires on 6256, the rest on 62568 to add back, BOI-BNC-BASE-40-60-60, explained in mealNote; alone-employee keeps it whole); with ruleId, the entry that transaction rule produces. Returns the entry id and its lines. 409 when the transaction is already reconciled or the invoice already paid; 404 for an invoice of another company.',
+        // LAW-MISSING: VAT exclusions of passenger transport, staff lodging and passenger vehicles (CGI ann. II art. 206, IV, 2), and the meal split accounts 6256 / 62568 (BOI-BNC-BASE-40-60-60): no function in @kledg/law 0.7.0
+        `Confirms one bank transaction of list_expenses_to_review as a DRAFT entry reconciled with it: the bank line on ${BANK_ACCOUNT}, the charge or product of the category and its VAT (recoverable VAT per the category rule: none on passenger transport, staff lodging and passenger vehicles, ${FUEL_SHARE} on passenger car fuel, gifts up to ${GIFT_CEILING} TTC), in the BQ journal, on the accounts of the fiscal year of the transaction date. Money in (side credit) works the same way: an income category (sale with its collected VAT on ${COLLECTED_VAT.subdivision?.number ?? COLLECTED_VAT.account.number}, subsidy, interest...), a movement (loan received, partner current account, VAT refund) or the refund of an expense (the charge and its VAT reversed); or, with invoiceId (suggestion.invoice.invoiceId), the payment of an open sales invoice: bank line and customer line (${CUSTOMER_ACCOUNT} of the invoice, customer auxiliary account), the payment being recorded on the invoice and lettered by the invoices module once a person validates the entry. Without categoryId, ruleId nor invoiceId it confirms the suggestion as proposed; with categoryId, that category of the catalogue (answers: { questionId: answerId } when the category asks a question; for a company taxed at the impôt sur le revenu, the meal answer alone means the exploitant or an associé: the charge is split, only the frais supplémentaires on 6256, the rest on 62568 to add back, BOI-BNC-BASE-40-60-60, explained in mealNote; alone-employee keeps it whole); with ruleId, the entry that transaction rule produces. Returns the entry id and its lines. 409 when the transaction is already reconciled or the invoice already paid; 404 for an invoice of another company.`,
       never: 'validates the entry (it stays a draft whatever the company setting, a person validates it in Kledg), creates a transaction rule, or sends a receipt to the bank.',
       amounts: 'euros',
       units: 'Line amounts returned in euros.',
@@ -41,7 +56,7 @@ export function registerSimpleModeDraftTools(register: RegisterDraftTool): void 
           .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu\u00a0: AAAA-MM-JJ')
           .optional()
           .describe(
-            'Day the service of a supplier established outside France was performed (self-assessed VAT, the supplier-vat answer foreign), when the user knows it: its VAT is due that day (CGI art. 269, 2, b bis; CIBS art. L214-7 from 2027). In an earlier month than the payment, the VAT goes to a second draft entry dated that day (vatNote says so). Ignored for other categories.',
+            `Day the service of a supplier established outside France was performed (self-assessed VAT, the supplier-vat answer foreign), when the user knows it: its VAT is due that day (${REVERSE_CHARGE_DUE}). In an earlier month than the payment, the VAT goes to a second draft entry dated that day (vatNote says so). Ignored for other categories.`,
           ),
       },
       permission: [{ banking: ['reconcile'] }, { entries: ['create'] }],

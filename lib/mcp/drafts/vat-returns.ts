@@ -23,12 +23,21 @@ import { prepareVatSettlement } from '@/lib/vat-returns/prepare-vat-settlement.s
 import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { VAT_RETURN_WRITE } from '@/lib/vat-returns/permissions'
 import { draftTool, type RegisterDraftTool } from './define'
+import { vatAccountsFor, vatSettlementAccounts } from '@kledg/law'
+
+/** VAT accounts of the settlement, from the PCG in @kledg/law (art. 1214-44 and the list of art. 1121-1). */
+const vatAccount = (kind: Parameters<typeof vatAccountsFor>[0]) => {
+  const accounts = vatAccountsFor(kind)
+  return (accounts.subdivision ?? accounts.account).number
+}
+const SETTLEMENT = vatSettlementAccounts()
 
 const prepareVatSettlementTool = draftTool({
   name: 'prepare_vat_settlement',
   title: 'Préparer l’écriture de liquidation de la TVA',
   summary:
-    'Prepares, as a DRAFT entry in the OD journal dated on the last day of the period, the settlement of the VAT return of a period (get_vat_return): debit of the collected VAT (4457) and self-assessed VAT (4452) of the period, credit of the deductible VAT (44562, 44566, 44563), of the credit carried (44567) and, on a CA12, of the acomptes (44581), then credit of 44551 by the amount due on the form or debit of 44567 by the credit to carry; the rounding of the form to the euro goes to 658 or 758. Reference TVA-<form>-<period>. Idempotent: status unchanged when the draft already matches, replaced when a stale draft was deleted and prepared again, validated when the settlement is already validated (nothing changed), nothing when the period has no VAT.',
+    // LAW-MISSING: account 44563 (TVA transférée par d'autres entreprises) and the rounding accounts 658 / 758, PCG art. 1121-1 list of accounts: no function in @kledg/law 0.7.0
+    `Prepares, as a DRAFT entry in the OD journal dated on the last day of the period, the settlement of the VAT return of a period (get_vat_return): debit of the collected VAT (${SETTLEMENT.debit.number}) and self-assessed VAT (${vatAccount('intraCommunityDue')}) of the period, credit of the deductible VAT (${vatAccount('deductibleFixedAssets')}, ${vatAccount('deductibleGoodsAndServices')}, 44563), of the credit carried (${vatAccount('creditCarriedForward')}) and, on a CA12, of the acomptes (${vatAccount('simplifiedRegimeInstalments')}), then credit of ${vatAccount('toPay')} by the amount due on the form or debit of ${vatAccount('creditCarriedForward')} by the credit to carry; the rounding of the form to the euro goes to 658 or 758. Reference TVA-<form>-<period>. Idempotent: status unchanged when the draft already matches, replaced when a stale draft was deleted and prepared again, validated when the settlement is already validated (nothing changed), nothing when the period has no VAT.`,
   never: 'validates or posts an entry, files or submits a return, pays a tax, or changes a validated entry.',
   amounts: 'euros',
   input: {

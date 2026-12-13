@@ -26,6 +26,18 @@ import { SavePayrollTaxBodySchema, savePayrollTax } from '@/lib/payroll-tax/save
 import { PayrollTaxEntryBodySchema, preparePayrollTaxEntry } from '@/lib/payroll-tax/prepare-payroll-tax-entry.service'
 import { PAYROLL_TAX_WRITE } from '@/lib/payroll-tax/permissions'
 import { draftTool, type RegisterDraftTool } from './define'
+import { employeeCsgBase, vatAccountsFor } from '@kledg/law'
+import { formatBp, inForce, lawToday } from '@/lib/utils/law-format'
+
+/** Accounts and figures of the descriptions, from @kledg/law (PCG art. 1214-44; CSS L136-1-2) on the day the server starts. */
+const subdivision = (kind: Parameters<typeof vatAccountsFor>[0]) => {
+  const accounts = vatAccountsFor(kind)
+  return (accounts.subdivision ?? accounts.account).number
+}
+const VAT_GOODS = subdivision('deductibleGoodsAndServices')
+const VAT_FIXED_ASSETS = subdivision('deductibleFixedAssets')
+// The reduction on 10 000 cents of gross pay, far under the ceilings, reads as basis points
+const CSG_REDUCTION = formatBp(inForce(employeeCsgBase({ asOf: lawToday(), grossCents: 10_000, ceilingCents: 1_000_000_00 }), 'CSS art. L136-1-2').reductionCents)
 
 const ORIGIN_LIST = TRAINING_ORIGINS.map((o) => `${o.code} (${o.line ? `ligne ${o.line}` : 'hors formation'})`).join(', ')
 
@@ -52,7 +64,8 @@ const prepareRegularisationTool = draftTool({
   name: 'prepare_vat_coefficient_regularisation',
   title: 'Préparer la régularisation du coefficient de déduction',
   summary:
-    'Prepares, as a DRAFT entry in the OD journal dated 31 March of the following year, the regularisation of the coefficient de déduction of a finished calendar year: complement of deduction (44566 / 758, CA3 line 21) or VAT to pay back (658 / 44566, CA3 line 15), definitive coefficient x VAT borne - VAT actually deducted in the year (CGI ann. II art. 207, I). Reference COEF-TVA-<year>. With fixedAssets true, prepares instead the yearly regularisations of the VAT deducted on fixed assets (CGI ann. II art. 207, II; CIBS art. L223-25 from 2027), which that draft leaves out: one DRAFT for the complements (44562 / 758, reference COEF-TVA-IMMO-<year>-COMP) and one for the VAT to pay back (6352 / 44562, COEF-TVA-IMMO-<year>-REV). Idempotent: unchanged, replaced, deleted, validated (nothing changed) or nothing.',
+    // LAW-MISSING: counterpart accounts of the VAT regularisations (758, 658, 6352) and their CA3 lines 21 / 15, PCG art. 1121-1 and 3310-CA3-SD notice: no function in @kledg/law 0.7.0
+    `Prepares, as a DRAFT entry in the OD journal dated 31 March of the following year, the regularisation of the coefficient de déduction of a finished calendar year: complement of deduction (${VAT_GOODS} / 758, CA3 line 21) or VAT to pay back (658 / ${VAT_GOODS}, CA3 line 15), definitive coefficient x VAT borne - VAT actually deducted in the year (CGI ann. II art. 207, I). Reference COEF-TVA-<year>. With fixedAssets true, prepares instead the yearly regularisations of the VAT deducted on fixed assets (CGI ann. II art. 207, II, then CIBS art. L223-25 for the years it governs), which that draft leaves out: one DRAFT for the complements (${VAT_FIXED_ASSETS} / 758, reference COEF-TVA-IMMO-<year>-COMP) and one for the VAT to pay back (6352 / ${VAT_FIXED_ASSETS}, COEF-TVA-IMMO-<year>-REV). Idempotent: unchanged, replaced, deleted, validated (nothing changed) or nothing.`,
   never: 'validates the entry, files the return or pays.',
   amounts: 'euros',
   input: { ...VatRegularisationBodySchema.shape, fixedAssets: z.boolean().optional().describe('True: the regularisations of the fixed assets of the year instead of the one of the coefficient.') },
@@ -113,7 +126,7 @@ const savePayrollTaxTool = draftTool({
   name: 'save_payroll_tax',
   title: 'Saisir les rémunérations de la taxe sur les salaires',
   summary:
-    'Records the taxe sur les salaires data of a calendar year the books cannot give: the annual base of each employee (euros; the remunerations retained for the CSG on activity income, without the 1,75 % abatement), association (abattement of CGI art. 1679 A), the share of the receipts without a right to deduct entered in percent, two decimals at most (ratioPercent, 10.4: liable above 10 %, CGI art. 231, 1; null: from the books of the year before), the tax of the year before when Kledg does not hold it, the territory (mainland, or an overseas department with its single rate), vatGroup (member of a VAT group: the group’s turnover of the year before that opens a right to deduct and its taxable turnover, euros; CGI art. 231 A), event (transfer or end of business, or death of the employer, in the year, with its day: the annual return is then due within sixty days or six months, CGI ann. III art. 369, 4), a note. Replaces the year as a whole; the computation is then written for the deadline calendar. Read it with get_payroll_tax.',
+    `Records the taxe sur les salaires data of a calendar year the books cannot give: the annual base of each employee (euros; the remunerations retained for the CSG on activity income, without the ${CSG_REDUCTION} abatement), association (abattement of CGI art. 1679 A), the share of the receipts without a right to deduct entered in percent, two decimals at most (ratioPercent, e.g. 10.4: liable above the share of CGI art. 231, 1; null: from the books of the year before), the tax of the year before when Kledg does not hold it, the territory (mainland, or an overseas department with its single rate), vatGroup (member of a VAT group: the group’s turnover of the year before that opens a right to deduct and its taxable turnover, euros; CGI art. 231 A), event (transfer or end of business, or death of the employer, in the year, with its day: the annual return is then due earlier, CGI ann. III art. 369, 4, the day given by get_payroll_tax), a note. Replaces the year as a whole; the computation is then written for the deadline calendar. Read it with get_payroll_tax.`,
   never: 'files a relevé or a declaration, pays, or posts an entry (prepare_payroll_tax_entry prepares it as a draft).',
   amounts: 'euros',
   input: assistantShape(SavePayrollTaxBodySchema),
@@ -132,6 +145,7 @@ const preparePayrollTaxTool = draftTool({
   name: 'prepare_payroll_tax_entry',
   title: 'Préparer l’écriture de taxe sur les salaires',
   summary:
+    // LAW-MISSING: accounts of the taxe sur les salaires posting (6311 Taxe sur les salaires, 447 Autres impôts, taxes et versements assimilés), PCG art. 1121-1 list of accounts
     'Prepares the taxe sur les salaires of a year as a DRAFT entry in the OD journal dated 31 December: debit 6311, credit 447. Reference TS-<year>. Idempotent: unchanged, replaced, validated (nothing changed) or nothing when no tax is due.',
   never: 'validates the entry, files or pays anything.',
   amounts: 'euros',

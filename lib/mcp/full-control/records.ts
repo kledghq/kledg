@@ -41,6 +41,15 @@ import { fullControlTool, type RegisterTool } from './define'
 import { companyLock, expenseReportTarget, invoiceTarget, rowTargets } from './fingerprint'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { accountIdsByCode, ownedFiscalYear } from './resolve'
+import { depreciationAllowanceAccounts, disposalEntryAccounts, vatAccountsFor } from '@kledg/law'
+
+/** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-44, 1214-46, 1212-28). */
+const VAT_FIXED_ASSETS = (() => {
+  const accounts = vatAccountsFor('deductibleFixedAssets')
+  return (accounts.subdivision ?? accounts.account).number
+})()
+const DISPOSAL = disposalEntryAccounts({ asset: 'intangibleOrTangible' })
+const DEPRECIATION_ACCOUNT = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' }).credit?.number ?? ''
 
 const need = (value: string | undefined | null, field: string): string => {
   if (!value) throw new ValidationError(`${field} est requis pour cette action.`)
@@ -380,10 +389,11 @@ const autoLetterTool = fullControlTool({
 
 // Fixed assets
 
+// LAW-MISSING: counterpart accounts of the VAT regularisations (758, 6352), PCG art. 1121-1 list of accounts: no function in @kledg/law 0.7.0
 const manageFixedAssetTool = fullControlTool({
   name: 'manage_fixed_asset',
   title: 'Modifier ou supprimer une immobilisation',
-  description: `Action update changes the fields given of a fixed asset (label, dates, values, depreciation method, duration or rate, coefficient, disposal date, accounts by number in the current fiscal year, paid, active, entry mode acquisitionType, acquiredUsed, initialVat and the three reference VAT coefficients in whole percents); the result carries pcgWarnings, the warnings of the legal checks of the plan; action delete deletes it with its depreciation records and its draft depreciation entries, refused while validated depreciation entries exist (reverse them, or record a disposal instead); action vat_change records a change of use (vatChange: day, kind admission_change or taxation_change, newPercent): it computes the global regularisation of the VAT deducted on the asset (CGI ann. II art. 207, III, 1, 3° and 4° until 2026; from 2027 the residual tax deductible at the new share, CIBS art. L223-32 to L223-34, the next year becoming the year of taking into account of the yearly regularisations), prepares it as a DRAFT on the day of the change, reference COEF-TVA-USAGE-<asset>-<day> (44562 / 758 or 6352 / 44562), and replaces the reference coefficient of the asset (art. 207, V, 2; CIBS art. L223-34); from 2027 kinds sector_transfer and deemed_supply (CIBS art. L223-35, 2° and 3°) give the residual tax and the first year of its new deduction period (art. L223-39, 1°), without a draft. Create one with create_fixed_asset. ${ACTS_AS_USER} Action delete is high impact: ${TWO_STEP}`,
+  description: `Action update changes the fields given of a fixed asset (label, dates, values, depreciation method, duration or rate, coefficient, disposal date, accounts by number in the current fiscal year, paid, active, entry mode acquisitionType, acquiredUsed, initialVat and the three reference VAT coefficients in whole percents); the result carries pcgWarnings, the warnings of the legal checks of the plan; action delete deletes it with its depreciation records and its draft depreciation entries, refused while validated depreciation entries exist (reverse them, or record a disposal instead); action vat_change records a change of use (vatChange: day, kind admission_change or taxation_change, newPercent): it computes the global regularisation of the VAT deducted on the asset (CGI ann. II art. 207, III, 1, 3° and 4°; for changes the CIBS governs, the residual tax deductible at the new share, CIBS art. L223-32 to L223-34, the next year becoming the year of taking into account of the yearly regularisations), prepares it as a DRAFT on the day of the change, reference COEF-TVA-USAGE-<asset>-<day> (${VAT_FIXED_ASSETS} / 758 or 6352 / ${VAT_FIXED_ASSETS}), and replaces the reference coefficient of the asset (art. 207, V, 2; CIBS art. L223-34); under the CIBS, kinds sector_transfer and deemed_supply (CIBS art. L223-35, 2° and 3°) give the residual tax and the first year of its new deduction period (art. L223-39, 1°), without a draft. Create one with create_fixed_asset. ${ACTS_AS_USER} Action delete is high impact: ${TWO_STEP}`,
   input: {
     action: z.enum(['update', 'delete', 'vat_change']),
     fixedAssetId: z.string().min(1).max(64).describe('From list_fixed_assets.'),
@@ -392,7 +402,7 @@ const manageFixedAssetTool = fullControlTool({
         date: z.string().max(10).describe('Day of the change, yyyy-mm-dd.'),
         kind: z
           .enum(['admission_change', 'taxation_change', 'sector_transfer', 'deemed_supply'])
-          .describe('admission_change: the rules change the coefficient d’admission (3°); taxation_change: the asset serves taxed operations in another proportion (4°); from 2027 sector_transfer, deemed_supply.'),
+          .describe('admission_change: the rules change the coefficient d’admission (3°); taxation_change: the asset serves taxed operations in another proportion (4°); under the CIBS also sector_transfer, deemed_supply.'),
         newPercent: z.number().int().min(0).max(100).optional().describe('New coefficient, whole percent (admission_change, taxation_change).'),
       })
       .optional()
@@ -463,10 +473,11 @@ const manageDepreciationRecordTool = fullControlTool({
   audit: ({ action, fixedAssetId, recordId }) => ({ action, fixedAssetId, recordId }),
 })
 
+// LAW-MISSING: the asset accounts that may leave (20 to 23, titres de participation 261 and 266) and the VAT regularisation counterparts (758, 6352), PCG art. 1121-1 list of accounts: no function in @kledg/law 0.7.0
 const recordDisposalTool = fullControlTool({
   name: 'record_fixed_asset_disposal',
   title: "Enregistrer la sortie d'une immobilisation",
-  description: `Action record records the exit of an intangible or tangible fixed asset (accounts 20 to 23) or of titres de participation (261, 266): day, kind (sale, scrap, destruction, theft), sale price or compensation excluding VAT in euros, whether a sale invoice already books the price (priceRecorded), for a sale whether it bears VAT (saleSubjectToVat), and from 2027 whether it is exempt with a right to deduct (saleExemptWithDeduction), whether the buyer holds the asset as an investment good (buyerHoldsAsInvestmentGood), and for a scrap, destruction or theft whether the link with the taxed operations is broken (vatLinkBroken). It computes the net book value (depreciation runs to the day of exit), the gain or loss and its tax character (short or long term: everything short term under IS; CGI art. 39 duodecies under IR), and prepares the exit entry as a DRAFT in the OD journal (28 and 657 debit, 2x credit; 462 debit and 757 credit for a price not booked yet), replacing an earlier draft. When the VAT borne is recorded on the asset and the exit falls inside its regularisation period, it also computes the global VAT regularisation (CGI ann. II art. 207, III; from 2027 the residual tax of CIBS art. L223-29 and L223-35 to L223-42, with what becomes of it: vatRegularisation.treatment) and prepares it as a second DRAFT on the day of exit, reference COEF-TVA-SORTIE-<asset> (44562 / 758 for a complement, 6352 / 44562 for VAT paid back): vatRegularisation, vatLines, vatEntry. The preview shows all of it with the warnings (allowance of the year not booked, VAT, impairment, grant). Action cancel deletes the drafts and puts the asset back. Both are refused (409) once the exit entry is validated: reverse it first. ${ACTS_AS_USER} ${TWO_STEP}`,
+  description: `Action record records the exit of an intangible or tangible fixed asset (accounts 20 to 23) or of titres de participation (261, 266): day, kind (sale, scrap, destruction, theft), sale price or compensation excluding VAT in euros, whether a sale invoice already books the price (priceRecorded), for a sale whether it bears VAT (saleSubjectToVat), and under the CIBS whether it is exempt with a right to deduct (saleExemptWithDeduction), whether the buyer holds the asset as an investment good (buyerHoldsAsInvestmentGood), and for a scrap, destruction or theft whether the link with the taxed operations is broken (vatLinkBroken). It computes the net book value (depreciation runs to the day of exit), the gain or loss and its tax character (short or long term: everything short term under IS; CGI art. 39 duodecies under IR), and prepares the exit entry as a DRAFT in the OD journal (${DEPRECIATION_ACCOUNT} and ${DISPOSAL.exit.number} debit, 2x credit; ${DISPOSAL.receivable.number} debit and ${DISPOSAL.price.number} credit for a price not booked yet), replacing an earlier draft. When the VAT borne is recorded on the asset and the exit falls inside its regularisation period, it also computes the global VAT regularisation (CGI ann. II art. 207, III; under the CIBS the residual tax of CIBS art. L223-29 and L223-35 to L223-42, with what becomes of it: vatRegularisation.treatment) and prepares it as a second DRAFT on the day of exit, reference COEF-TVA-SORTIE-<asset> (${VAT_FIXED_ASSETS} / 758 for a complement, 6352 / ${VAT_FIXED_ASSETS} for VAT paid back): vatRegularisation, vatLines, vatEntry. The preview shows all of it with the warnings (allowance of the year not booked, VAT, impairment, grant). Action cancel deletes the drafts and puts the asset back. Both are refused (409) once the exit entry is validated: reverse it first. ${ACTS_AS_USER} ${TWO_STEP}`,
   input: {
     action: z.enum(['record', 'cancel']),
     fixedAssetId: z.string().min(1).max(64).describe('From list_fixed_assets.'),
@@ -475,12 +486,12 @@ const recordDisposalTool = fullControlTool({
     price: z.number().min(0).optional().describe('Sale price or compensation excluding VAT, in euros; omit for none.'),
     priceRecorded: z.boolean().optional().describe('A sale invoice already credits 757 with the price: the entry leaves it out.'),
     saleSubjectToVat: z.boolean().optional().describe('Kind sale: true when the sale bears VAT on its whole price, false for a sale without VAT. Decides the VAT regularisation; read as true when omitted, the other amount being given in the warnings.'),
-    saleExemptWithDeduction: z.boolean().optional().describe('Kind sale, from 2027: the sale is exempt with a right to deduct (export, intra-EU supply): the residual tax is fully deductible (CIBS art. L223-41).'),
-    buyerHoldsAsInvestmentGood: z.boolean().optional().describe('Kind sale without a right to deduct, from 2027: the buyer is a taxable person for whom the asset is an investment good; the residual tax passes to it (CIBS art. L223-39, 2°, b and L223-40).'),
+    saleExemptWithDeduction: z.boolean().optional().describe('Kind sale, under the CIBS: the sale is exempt with a right to deduct (export, intra-EU supply): the residual tax is fully deductible (CIBS art. L223-41).'),
+    buyerHoldsAsInvestmentGood: z.boolean().optional().describe('Kind sale without a right to deduct, under the CIBS: the buyer is a taxable person for whom the asset is an investment good; the residual tax passes to it (CIBS art. L223-39, 2°, b and L223-40).'),
     vatLinkBroken: z
       .boolean()
       .optional()
-      .describe('Kinds scrap, destruction, theft, from 2027: true when the asset leaves the economic activity (CIBS art. L223-35, 5°: residual tax not deductible), false when it only stops being an investment good (1°, art. L223-38; a destruction or theft linked to the activity, art. L221-17). Read as true for a scrap, false otherwise, when omitted.'),
+      .describe('Kinds scrap, destruction, theft, under the CIBS: true when the asset leaves the economic activity (CIBS art. L223-35, 5°: residual tax not deductible), false when it only stops being an investment good (1°, art. L223-38; a destruction or theft linked to the activity, art. L221-17). Read as true for a scrap, false otherwise, when omitted.'),
   },
   permission: { ledger: ['manage'] },
   actions: { record: { ledger: ['manage'], entries: ['create'] }, cancel: { ledger: ['manage'], entries: ['delete'] } },

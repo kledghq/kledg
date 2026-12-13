@@ -22,6 +22,18 @@ import { saveApproval } from '@/lib/approval/save-approval.service'
 import { ApprovalDetailsSchema, CONFIDENTIALITY_OPTIONS, DECISION_MODES, RESOLUTION_IDS, type ApprovalDetails } from '@/lib/approval/schemas'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
+import { priorDividendsRecall, saExtraordinaryMeetingVote, saOrdinaryMeetingVote } from '@kledg/law'
+import { formatBp, formatPercent, inForce, lawToday } from '@/lib/utils/law-format'
+
+/** Figures of the descriptions, from @kledg/law on the day the server starts. */
+const LAW_DAY = lawToday()
+const saQuorum = (vote: typeof saOrdinaryMeetingVote, secondCall: boolean) =>
+  formatPercent(inForce(vote({ asOf: LAW_DAY, votingShares: 100, presentShares: 100, votesFor: 1, votesAgainst: 0, secondCall }), 'C. com. quorum').legalQuorumPercent)
+const SA_ORDINARY_QUORUM = saQuorum(saOrdinaryMeetingVote, false)
+const SA_EXTRAORDINARY_QUORUM_FIRST = saQuorum(saExtraordinaryMeetingVote, false)
+const SA_EXTRAORDINARY_QUORUM_SECOND = saQuorum(saExtraordinaryMeetingVote, true)
+const PRIOR_DIVIDENDS = inForce(priorDividendsRecall({ asOf: LAW_DAY, distributedCents: 0, eligibleCents: 0 }), 'CGI art. 243 bis')
+const DIVIDEND_ALLOWANCE = formatBp(PRIOR_DIVIDENDS.allowanceBp)
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format AAAA-MM-JJ')
 const text = (max: number) => z.string().max(max).nullable().optional()
@@ -47,16 +59,16 @@ const input = {
     .object({ first: text(120), second: text(120) })
     .optional()
     .describe('SA meeting: the two scrutateurs, the shareholders present with the most votes who accept (C. com. R225-101); members of the bureau with the chair and the secretary.'),
-  statutesAllowWrittenConsultation: z.boolean().optional().describe('The statuts provide that decisions may be taken by written consultation: required for that decision mode (SARL: C. com. L223-27, and for the approval of the accounts only from 14 September 2024; société civile: C. civ. 1853; SAS: C. com. L227-9).'),
+  statutesAllowWrittenConsultation: z.boolean().optional().describe('The statuts provide that decisions may be taken by written consultation: required for that decision mode (SARL: C. com. L223-27, which covers the approval of the accounts only in its versions that allow it, applied by date; société civile: C. civ. 1853; SAS: C. com. L227-9).'),
   statutesExcludeSecondConsultation: z.boolean().optional().describe('SARL: the statuts set aside the rule of the second consultation (majority of the votes cast, C. com. L223-29 al. 2): more than half of the parts is still required.'),
-  saStatutoryQuorumPercent: z.number().min(0).max(100).nullable().optional().describe('SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than one fifth (C. com. L225-98); null: the legal fifth. A figure below the legal quorum is refused.'),
-  saListed: z.boolean().optional().describe('SA whose shares are admitted to trading on a regulated market: until 31 December 2020 its statuts could not raise the quorums (C. com. L225-96, L225-98).'),
+  saStatutoryQuorumPercent: z.number().min(0).max(100).nullable().optional().describe(`SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than the legal quorum (${SA_ORDINARY_QUORUM} today, C. com. L225-98); null: the legal quorum. A figure below the legal quorum is refused.`),
+  saListed: z.boolean().optional().describe('SA whose shares are admitted to trading on a regulated market: under the former versions of C. com. L225-96 and L225-98 its statuts could not raise the quorums (applied by the date of the meeting).'),
   safeguardProceedings: z.boolean().optional().describe('The company is in sauvegarde or redressement judiciaire, or under such a plan: the rules on equity below half the capital do not apply (C. com. L223-42 and L225-248, last alinéa).'),
-  sarlBefore2005: z.boolean().optional().describe('SARL formed on or before 3 August 2005 that never opted, unanimously, for the 2005 rule: amending the statuts (the decision not to dissolve early) needs three quarters of all the parts, no quorum (C. com. L223-30).'),
+  sarlBefore2005: z.boolean().optional().describe('SARL formed before the rule of C. com. L223-30 al. 3 came in force (loi of 2 August 2005) that never opted, unanimously, for it: amending the statuts (the decision not to dissolve early) needs the majority of al. 2 over all the parts, no quorum (C. com. L223-30).'),
   extraordinaryStatutoryQuorum: z
     .object({ firstCallPercent: z.number().min(0).max(100).nullable().optional(), secondCallPercent: z.number().min(0).max(100).nullable().optional() })
     .optional()
-    .describe('SA, and SARL under the 2005 rule: quorums of the statuts for the extraordinary decisions (the early dissolution when equity is below half the capital), in percent of the voting shares or parts, when higher than the legal quarter on first call and fifth on second call (C. com. L225-96 al. 2, L223-30 al. 3); null: the legal quorum. Only the fields given change.'),
+    .describe(`SA, and SARL under the 2005 rule: quorums of the statuts for the extraordinary decisions (the early dissolution when equity is below half the capital), in percent of the voting shares or parts, when higher than the legal quorum (today ${SA_EXTRAORDINARY_QUORUM_FIRST} on first call and ${SA_EXTRAORDINARY_QUORUM_SECOND} on second call, C. com. L225-96 al. 2, L223-30 al. 3); null: the legal quorum. Only the fields given change.`),
   stakesTaken: z
     .array(
       z.object({
@@ -69,7 +81,7 @@ const input = {
     )
     .max(50)
     .optional()
-    .describe('Stakes in other companies that changed during the year (the list given replaces the saved one). Kledg computes the fractions of C. com. L233-6 crossed (more than 1/20, 1/10, 1/5, 1/3, 1/2 of the capital) and writes the mention in the management report.'),
+    .describe('Stakes in other companies that changed during the year (the list given replaces the saved one). Kledg computes the fractions of the capital of C. com. L233-6 crossed and writes the mention in the management report.'),
   hasAuditor: z.boolean().nullable().optional(),
   auditorName: text(120),
   regulatedAgreements: z.enum(['none', 'some']).nullable().optional().describe('Conventions réglementées of the year.'),
@@ -99,7 +111,7 @@ const input = {
       z.object({
         year: z.number().int().min(1900).max(2200),
         amount: eurosInput.min(0),
-        eligible: eurosInput.min(0).nullable().optional().describe('Part of the dividend eligible to the 40 % allowance of CGI art. 158, 3, 2° (the rest is not eligible); at most the amount.'),
+        eligible: eurosInput.min(0).nullable().optional().describe(`Part of the dividend eligible to the ${DIVIDEND_ALLOWANCE} allowance of CGI art. 158, 3, 2° (the rest is not eligible); at most the amount.`),
         byCategory: z
           .array(
             z.object({
@@ -113,10 +125,10 @@ const input = {
           .describe('The same amounts per category of shares or parts, for a company with several (shareCategories): the amount and the eligible part of the year are then their sums.'),
       }),
     )
-    .max(3)
+    .max(PRIOR_DIVIDENDS.exercices)
     .nullable()
     .optional()
-    .describe('Dividends of the three previous fiscal years and, for each, the part eligible to the 40 % allowance (CGI art. 243 bis), in euros. Recalled by every company whose associés decide on the result; the eligible part is asked of the companies subject to corporate tax.'),
+    .describe(`Dividends of the ${PRIOR_DIVIDENDS.exercices} previous fiscal years and, for each, the part eligible to the ${DIVIDEND_ALLOWANCE} allowance (CGI art. 243 bis), in euros. Recalled by every company whose associés decide on the result; the eligible part is asked of the companies subject to corporate tax.`),
   shareCategories: z
     .array(z.string().min(1).max(80))
     .max(8)
@@ -209,7 +221,7 @@ const updateApprovalTool = draftTool({
   name: 'update_year_end_formalities',
   title: 'Renseigner l’approbation des comptes',
   summary:
-    'Fills the data of the approval of the accounts of a fiscal year in Kledg: decision mode, meeting date, place and convocation, chair, secretary and scrutateurs (SA), auditor, regulated agreements, size category and headcount, group membership, votes per resolution, allocation proposed (dividends, other reserves), dividends of the three previous years (by category of shares when the company has several), non-deductible expenses, quorum of the statuts for extraordinary decisions, stakes in other companies that changed during the year, confidentiality at filing. Only the fields given change; the others keep what was saved. Kledg checks the dates against the closing (decision after it, convocation before the meeting). Answers the fields changed and what each document still misses (as get_year_end_formalities).',
+    'Fills the data of the approval of the accounts of a fiscal year in Kledg: decision mode, meeting date, place and convocation, chair, secretary and scrutateurs (SA), auditor, regulated agreements, size category and headcount, group membership, votes per resolution, allocation proposed (dividends, other reserves), dividends of the previous years recalled (by category of shares when the company has several), non-deductible expenses, quorum of the statuts for extraordinary decisions, stakes in other companies that changed during the year, confidentiality at filing. Only the fields given change; the others keep what was saved. Kledg checks the dates against the closing (decision after it, convocation before the meeting). Answers the fields changed and what each document still misses (as get_year_end_formalities).',
   never: 'records the approval or filing day (the user does, on the Approbation des comptes page), generates or signs a document, files the accounts, approves anything for the shareholders, changes approved minutes or books the allocation of the result (allocate_result does, in full control).',
   amounts: 'euros',
   units: 'Dates as yyyy-mm-dd, votes as numbers of votes.',
