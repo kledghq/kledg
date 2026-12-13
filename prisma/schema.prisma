@@ -220,6 +220,9 @@ model Company {
   employmentContracts        EmploymentContract[]
   payrollPeriods             PayrollPeriod[]
   payslips                   Payslip[]
+  payElements                PayElement[]
+  payrollSettings            PayrollSettings?
+  dsnFiles                   DsnFile[]
   invitations                CompanyInvitation[]
   ledgerSeals                LedgerSeal[]
   receiptFiles               ReceiptFile[]
@@ -253,6 +256,7 @@ model Establishment {
   company          Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   address          Address?           @relation(fields: [addressId], references: [id], onDelete: SetNull)
   taxRegimeHistory TaxRegimeHistory[] // Historique des régimes fiscaux pour cet établissement
+  payrollSettings  PayrollSettings[]
 
   @@index([companyId])
   @@index([siret])
@@ -3438,77 +3442,141 @@ model PayrollTaxYear {
   @@map("payroll_tax_years")
 }
 
-/// Payroll (docs/paie.md, lib/payroll): an employee of the company. Personal
-/// data kept to what a payslip needs; no NIR in the draft.
+/// Payroll (docs/paie.md): an employee of the company, with the identity
+/// the DSN declares (NIR, birth, address). The NIR is personal data that only
+/// payroll readers see (lib/payroll/permissions.ts).
 model Employee {
-  id        String   @id @default(cuid())
-  companyId String
-  firstName String
-  lastName  String
-  jobTitle  String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id              String    @id @default(cuid())
+  companyId       String
+  firstName       String
+  /// Nom de famille.
+  lastName        String
+  /// Nom d'usage, when it differs.
+  usageName       String?
+  jobTitle        String?
+  /// Matricule.
+  employeeNumber  String?
+  /// NIR without its key (13 characters, 2A/2B for Corsica).
+  nir             String?
+  birthDate       DateTime? @db.Date
+  birthPlace      String?
+  /// Department of birth (2 or 3 characters, 99 abroad).
+  birthDepartment String?
+  /// ISO 3166 code of the country of birth.
+  birthCountry    String?
+  addressLine     String?
+  postalCode      String?
+  city            String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   company   Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
   contracts EmploymentContract[]
   payslips  Payslip[]
 
+  @@unique([companyId, nir])
   @@index([companyId])
   @@map("employees")
 }
 
 /// Payroll: the employment contract a payslip is computed from (kind,
 /// cadre or not, monthly gross pay, working time, rate of the prélèvement
-/// à la source sent by the administration).
+/// à la source sent by the administration) and what the DSN declares of it.
 model EmploymentContract {
-  id                String    @id @default(cuid())
-  companyId         String
-  employeeId        String
+  id                 String    @id @default(cuid())
+  companyId          String
+  employeeId         String
   /// permanent (CDI) or fixed_term (CDD).
-  kind              String    @default("permanent")
+  kind               String    @default("permanent")
   /// Cadre (AGIRC-ARRCO executive: APEC, prévoyance des cadres).
-  executive         Boolean   @default(false)
-  startDate         DateTime  @db.Date
-  endDate           DateTime? @db.Date
-  monthlyGross      Decimal   @db.Decimal(15, 2)
+  executive          Boolean   @default(false)
+  startDate          DateTime  @db.Date
+  endDate            DateTime? @db.Date
+  monthlyGross       Decimal   @db.Decimal(15, 2)
   /// Contractual working time over the legal one, 1 for full time.
-  workingTimeShare  Decimal   @default(1) @db.Decimal(5, 4)
+  workingTimeShare   Decimal   @default(1) @db.Decimal(5, 4)
   /// Personalised rate of the prélèvement à la source, basis points; null: the default rate (CGI art. 204 H, III).
-  withholdingRateBp Int?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  withholdingRateBp  Int?
+  /// Numéro du contrat declared in the DSN (S21.G00.40.009).
+  contractNumber     String?
+  /// Statut conventionnel (S21.G00.40.002), code of the DSN norm.
+  conventionalStatus String?
+  /// PCS-ESE code of the job (S21.G00.40.004).
+  pcsEse             String?
+  /// IDCC of the collective agreement (S21.G00.40.017), 9999 without one.
+  idcc               String?
+  /// Motif de la rupture (S21.G00.62.002), code of the DSN norm, when the contract ended.
+  endReason          String?
+  /// Motif de recours of a CDD (S21.G00.40.021).
+  fixedTermReason    String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employee Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  payslips Payslip[]
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee    Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  payslips    Payslip[]
+  payElements PayElement[]
 
   @@index([companyId])
   @@index([employeeId])
   @@map("employment_contracts")
 }
 
-/// Payroll: a month of pay of the company, with the values @kledg/law takes
-/// as inputs (hourly SMIC, notified AT/MP rate, local versement mobilité
-/// rate, headcount) and the draft entry prepared from its payslips.
-model PayrollPeriod {
+/// Payroll: what the DSN of the company needs beyond its establishments
+/// (contact, organisms it pays) and the headcounts of the five previous
+/// years (CSS art. L130-1, II).
+model PayrollSettings {
   id                 String   @id @default(cuid())
-  companyId          String
-  /// First day of the month.
-  month              DateTime @db.Date
-  /// Hourly SMIC of the month (decree), not yet in @kledg/law.
-  hourlySmic         Decimal  @db.Decimal(15, 2)
-  /// Headcount of the employer (CSS art. L130-1).
-  headcount          Int      @default(1)
-  /// The threshold of eleven employees applies (CSS art. L130-1, II): training contribution, taxe d'apprentissage.
-  elevenOrMore       Boolean  @default(false)
-  /// AT/MP rate notified to the establishment, basis points.
-  accidentRateBp     Int
-  /// Versement mobilité rate voted by the mobility authority, basis points; 0: none.
-  mobilityRateBp     Int      @default(0)
-  /// Population of the mobility area, for the highest rate allowed (CGCT art. L2333-67).
-  mobilityPopulation Int?
+  companyId          String   @unique
+  /// Establishment declared (S21.G00.11); null: the main one.
+  establishmentId    String?
+  contactName        String?
+  contactEmail       String?
+  contactPhone       String?
+  /// SIRET of the URSSAF the contributions are paid to (S21.G00.20.001).
+  urssafId           String?
+  /// SIRET of the AGIRC-ARRCO group the pension institution belongs to (S21.G00.20.001).
+  pensionId          String?
+  /// IBAN debited for the payments the DSN orders (S21.G00.20.004).
+  paymentIban        String?
+  /// Code risque accident du travail of the establishment (S21.G00.40.040, table RAT).
+  accidentRiskCode   String?
+  /// Annual headcounts of the five previous calendar years, most recent first.
+  previousHeadcounts Int[]    @default([])
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
+
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  establishment Establishment? @relation(fields: [establishmentId], references: [id], onDelete: SetNull)
+
+  @@index([establishmentId])
+  @@map("payroll_settings")
+}
+
+/// Payroll: a month of pay of the company, with the values @kledg/law takes
+/// as inputs (notified AT/MP rate, local versement mobilité rate, headcount).
+/// `closed` freezes its payslips; `dsn` months come from an imported DSN and
+/// only give the year-to-date amounts of the months after them.
+model PayrollPeriod {
+  id                 String    @id @default(cuid())
+  companyId          String
+  /// First day of the month.
+  month              DateTime  @db.Date
+  /// kledg (computed) or dsn (imported).
+  source             String    @default("kledg")
+  /// open or closed.
+  status             String    @default("open")
+  closedAt           DateTime?
+  /// Annual headcount of the employer (CSS art. L130-1, I).
+  headcount          Int       @default(1)
+  /// AT/MP rate notified to the establishment, basis points.
+  accidentRateBp     Int?
+  /// Versement mobilité rate voted by the mobility authority, basis points; 0: none.
+  mobilityRateBp     Int       @default(0)
+  /// Population of the mobility area, for the highest rate allowed (CGCT art. L2333-67).
+  mobilityPopulation Int?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   payslips Payslip[]
@@ -3518,9 +3586,43 @@ model PayrollPeriod {
   @@map("payroll_periods")
 }
 
+/// Payroll: the variable elements of a contract for a month, entered
+/// before the payslip is computed (absences, overtime by week, bonus,
+/// benefits in kind, advance, paid leave taken).
+model PayElement {
+  id               String   @id @default(cuid())
+  companyId        String
+  contractId       String
+  /// First day of the month.
+  month            DateTime @db.Date
+  /// Unpaid hours of absence, deducted from the pay.
+  absenceHours     Decimal  @default(0) @db.Decimal(7, 2)
+  /// Calendar days of these absences, that reduce the ceiling (CSS art. R242-2).
+  absenceDays      Int      @default(0)
+  /// Overtime or complementary hours of each week of the month.
+  weeklyOvertime   Json     @default("[]")
+  bonus            Decimal  @default(0) @db.Decimal(15, 2)
+  benefitInKind    Decimal  @default(0) @db.Decimal(15, 2)
+  /// Advance paid during the month, deducted from the net pay.
+  advance          Decimal  @default(0) @db.Decimal(15, 2)
+  leaveDaysTaken   Decimal  @default(0) @db.Decimal(5, 2)
+  /// The end-of-contract indemnity of a CDD is owed (C. trav. art. L1243-8, L1243-10).
+  endIndemnityOwed Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  company  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contract EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([contractId, month])
+  @@index([companyId])
+  @@map("pay_elements")
+}
+
 /// Payroll: the payslip of a contract for a period, computed by
-/// lib/payroll/compute-payslip.ts. `detail` is the snapshot of its lines,
-/// each with the version and sources of the rule that gave it, and notes.
+/// lib/payroll/compute-payslip.ts or read from an imported DSN. `detail` is
+/// the snapshot of its pay items and lines, each with the version and
+/// sources of the rule that gave it, its notes and the year-to-date amounts.
 model Payslip {
   id                    String   @id @default(cuid())
   companyId             String
@@ -3532,16 +3634,20 @@ model Payslip {
   employerContributions Decimal  @db.Decimal(15, 2)
   taxable               Decimal  @db.Decimal(15, 2)
   withholding           Decimal  @db.Decimal(15, 2)
+  /// Benefits in kind: in the gross, not paid.
+  benefitsInKind        Decimal  @default(0) @db.Decimal(15, 2)
+  /// Advance already paid, deducted from the net pay.
+  advance               Decimal  @default(0) @db.Decimal(15, 2)
   netPay                Decimal  @db.Decimal(15, 2)
   employerCost          Decimal  @db.Decimal(15, 2)
   detail                Json     @default("{}")
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
-  company  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  period   PayrollPeriod      @relation(fields: [payrollPeriodId], references: [id], onDelete: Cascade)
-  employee Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  contract EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  company       Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payrollPeriod PayrollPeriod      @relation(fields: [payrollPeriodId], references: [id], onDelete: Cascade)
+  employee      Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  contract      EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
 
   @@unique([payrollPeriodId, contractId])
   @@index([companyId])
@@ -3549,6 +3655,25 @@ model Payslip {
   @@index([employeeId])
   @@index([contractId])
   @@map("payslips")
+}
+
+/// Payroll: a DSN file imported (a past month) or generated (the month to
+/// declare), kept as it was read or written.
+model DsnFile {
+  id        String   @id @default(cuid())
+  companyId String
+  /// First day of the month declared.
+  month     DateTime @db.Date
+  /// import or export.
+  direction String
+  fileName  String
+  content   String
+  createdAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("dsn_files")
 }
 
 /// Invitation of a person to a company by its administrators (GitHub issue

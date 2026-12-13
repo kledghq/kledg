@@ -1,7 +1,7 @@
 /**
  * The payroll of a month as a DRAFT entry, never validated (docs/paie.md):
  * gross pay to 6411, employer contributions to 645x and 633x, the net pay
- * to 421, the URSSAF to 431, AGIRC-ARRCO and prévoyance to 437, the
+ * to 421, the advance to 425, the URSSAF to 431, AGIRC-ARRCO and prévoyance to 437, the
  * prélèvement à la source to 4421 (lines from payrollEntryLines). Journal
  * OD, dated the last day of the month, reference "PAIE-2026-03", in the
  * fiscal year that contains that day (it must exist and be open).
@@ -12,7 +12,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { NotFoundError } from '@/lib/accounting/errors'
+import { ConflictError, NotFoundError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
 import { resolveCodes, writeDraft, type Planned } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import type { SettlementLine } from '@/lib/vat-returns/settlement'
@@ -35,6 +35,7 @@ export async function preparePayrollEntry(companyId: string, input: PayrollEntry
   const { month } = PayrollEntryBodySchema.parse(input)
   const view = await payslipsOfMonth(companyId, month)
   const reference = payrollReference(month)
+  if (view.source === 'dsn') throw new ConflictError(`La paie de ${month} vient d’une DSN importée : son écriture a été passée avec l’ancien logiciel.`)
   if (!view.payslips.length) return { status: 'nothing', reference, entryId: null, entryNumber: null, lines: [], message: `Aucun bulletin pour ${month} : il n’y a rien à comptabiliser.` }
 
   const { last } = monthBounds(month)

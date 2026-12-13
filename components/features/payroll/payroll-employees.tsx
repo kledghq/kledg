@@ -1,0 +1,369 @@
+'use client'
+
+import * as React from 'react'
+import { toast } from 'sonner'
+import { Pencil, UserPlus } from 'lucide-react'
+
+import { AmountInput } from '@/components/ui/amount-input'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { DateInput } from '@/components/ui/date-input'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Amount, DateDisplay, EmptyState, Field } from '@/components/shared'
+import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
+import type { EmployeeContractView, EmployeeView } from '@/lib/payroll/manage-employees.service'
+import { LOAD_ERROR, parseRateBp, rateInput } from './payroll-format'
+
+const SAVE_ERROR = 'Le salarié n’a pas été enregistré. Réessayez dans un instant.'
+const orNull = (v: string) => (v.trim() === '' ? null : v.trim())
+
+/** The text fields of an employee, as typed. */
+interface IdentityForm {
+  firstName: string
+  lastName: string
+  usageName: string
+  jobTitle: string
+  employeeNumber: string
+  nir: string
+  birthDate: string
+  birthPlace: string
+  birthDepartment: string
+  birthCountry: string
+  addressLine: string
+  postalCode: string
+  city: string
+}
+
+const EMPTY_IDENTITY: IdentityForm = { firstName: '', lastName: '', usageName: '', jobTitle: '', employeeNumber: '', nir: '', birthDate: '', birthPlace: '', birthDepartment: '', birthCountry: 'FR', addressLine: '', postalCode: '', city: '' }
+
+const identityOf = (e: EmployeeView): IdentityForm => ({
+  firstName: e.firstName,
+  lastName: e.lastName,
+  usageName: e.usageName ?? '',
+  jobTitle: e.jobTitle ?? '',
+  employeeNumber: e.employeeNumber ?? '',
+  nir: e.nir ?? '',
+  birthDate: e.birthDate ?? '',
+  birthPlace: e.birthPlace ?? '',
+  birthDepartment: e.birthDepartment ?? '',
+  birthCountry: e.birthCountry ?? '',
+  addressLine: e.addressLine ?? '',
+  postalCode: e.postalCode ?? '',
+  city: e.city ?? '',
+})
+
+const identityBody = (f: IdentityForm) => ({
+  firstName: f.firstName,
+  lastName: f.lastName,
+  usageName: orNull(f.usageName),
+  jobTitle: orNull(f.jobTitle),
+  employeeNumber: orNull(f.employeeNumber),
+  nir: orNull(f.nir),
+  birthDate: orNull(f.birthDate),
+  birthPlace: orNull(f.birthPlace),
+  birthDepartment: orNull(f.birthDepartment),
+  birthCountry: orNull(f.birthCountry),
+  addressLine: orNull(f.addressLine),
+  postalCode: orNull(f.postalCode),
+  city: orNull(f.city),
+})
+
+function IdentityFields({ form, set, prefix }: { form: IdentityForm; set: (patch: Partial<IdentityForm>) => void; prefix: string }) {
+  const text = (key: keyof IdentityForm, label: string, extra: { optional?: boolean; hint?: string; inputMode?: 'numeric' } = {}) => (
+    <Field label={label} htmlFor={`${prefix}-${key}`} optional={extra.optional} hint={extra.hint}>
+      <Input id={`${prefix}-${key}`} inputMode={extra.inputMode} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
+    </Field>
+  )
+  return (
+    <>
+      {text('firstName', 'Prénom')}
+      {text('lastName', 'Nom de naissance')}
+      {text('usageName', 'Nom d’usage', { optional: true })}
+      {text('jobTitle', 'Emploi', { optional: true })}
+      {text('employeeNumber', 'Matricule', { optional: true })}
+      {text('nir', 'NIR', { optional: true, hint: 'Les 13 premiers caractères du numéro de sécurité sociale, sans la clé. Requis pour la DSN.' })}
+      <Field label="Date de naissance" htmlFor={`${prefix}-birthDate`} optional>
+        <DateInput id={`${prefix}-birthDate`} value={form.birthDate} onValueChange={(v) => set({ birthDate: v })} />
+      </Field>
+      {text('birthPlace', 'Lieu de naissance', { optional: true })}
+      {text('birthDepartment', 'Département de naissance', { optional: true, hint: '99 à l’étranger.' })}
+      {text('birthCountry', 'Pays de naissance', { optional: true, hint: 'Code ISO, FR par exemple.' })}
+      {text('addressLine', 'Adresse', { optional: true })}
+      {text('postalCode', 'Code postal', { optional: true, inputMode: 'numeric' })}
+      {text('city', 'Commune', { optional: true })}
+    </>
+  )
+}
+
+function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; employee: EmployeeView; onClose: () => void; onSaved: () => void }) {
+  const contract: EmployeeContractView | undefined = employee.contracts[0]
+  const [form, setForm] = React.useState(identityOf(employee))
+  const [endDate, setEndDate] = React.useState(contract?.endDate ?? '')
+  const [endReason, setEndReason] = React.useState(contract?.endReason ?? '')
+  const [gross, setGross] = React.useState<number | null>(contract ? contract.monthlyGrossCents : null)
+  const [share, setShare] = React.useState(contract ? String(Math.round(contract.workingTimeShare * 100)) : '100')
+  const [withholding, setWithholding] = React.useState(contract?.withholdingRateBp === null || !contract ? '' : rateInput(contract.withholdingRateBp))
+  const [executive, setExecutive] = React.useState(contract?.executive ?? false)
+  const [idcc, setIdcc] = React.useState(contract?.idcc ?? '')
+  const [pcsEse, setPcsEse] = React.useState(contract?.pcsEse ?? '')
+  const [status, setStatus] = React.useState(contract?.conventionalStatus ?? '')
+  const [reason, setReason] = React.useState(contract?.fixedTermReason ?? '')
+  const [saving, setSaving] = React.useState(false)
+  const set = (patch: Partial<IdentityForm>) => setForm((f) => ({ ...f, ...patch }))
+
+  const save = async () => {
+    const withholdingRateBp = withholding.trim() === '' ? null : parseRateBp(withholding)
+    if (withholding.trim() !== '' && withholdingRateBp === null) return void toast.error('Le taux de prélèvement à la source est un pourcentage, deux décimales au plus.')
+    const sharePercent = Number(share.replace(',', '.'))
+    if (!(sharePercent > 0 && sharePercent <= 100)) return void toast.error('Le temps de travail est un pourcentage du temps plein, entre 1 et 100.')
+    setSaving(true)
+    try {
+      const body = {
+        employeeId: employee.id,
+        ...identityBody(form),
+        contract: contract
+          ? {
+              contractId: contract.id,
+              endDate: orNull(endDate),
+              endReason: orNull(endReason),
+              executive,
+              monthlyGrossCents: gross ?? 0,
+              workingTimeShare: sharePercent / 100,
+              withholdingRateBp,
+              idcc: orNull(idcc),
+              pcsEse: orNull(pcsEse),
+              conventionalStatus: orNull(status),
+              fixedTermReason: contract.kind === 'fixed_term' ? orNull(reason) : undefined,
+            }
+          : undefined,
+      }
+      await sendJson(url, 'PATCH', body, SAVE_ERROR)
+      toast.success(`${form.firstName} ${form.lastName} enregistré`)
+      onSaved()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>
+            {employee.firstName} {employee.lastName}
+          </DialogTitle>
+          <DialogDescription>Identité déclarée dans la DSN et contrat dont les bulletins sont calculés.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <IdentityFields form={form} set={set} prefix="edit" />
+          {contract ? (
+            <>
+              <Field label="Salaire brut mensuel" htmlFor="edit-gross" hint="Pour un temps plein ou le temps du contrat.">
+                <AmountInput id="edit-gross" value={gross} onValueChange={setGross} />
+              </Field>
+              <Field label="Temps de travail (%)" htmlFor="edit-share" hint="100 pour un temps plein.">
+                <Input id="edit-share" inputMode="decimal" value={share} onChange={(e) => setShare(e.target.value)} />
+              </Field>
+              <Field label="Taux de prélèvement à la source" htmlFor="edit-pas" optional hint="Vide : taux neutre.">
+                <Input id="edit-pas" inputMode="decimal" value={withholding} onChange={(e) => setWithholding(e.target.value)} />
+              </Field>
+              <Field label="IDCC" htmlFor="edit-idcc" optional hint="9999 sans convention collective.">
+                <Input id="edit-idcc" value={idcc} onChange={(e) => setIdcc(e.target.value)} />
+              </Field>
+              <Field label="PCS-ESE" htmlFor="edit-pcs" optional hint="Code de la profession, 462b par exemple. Requis pour la DSN.">
+                <Input id="edit-pcs" value={pcsEse} onChange={(e) => setPcsEse(e.target.value)} />
+              </Field>
+              <Field label="Statut conventionnel (code DSN)" htmlFor="edit-status" optional hint="04 cadre, 05 profession intermédiaire, 06 employé, 07 ouvrier.">
+                <Input id="edit-status" inputMode="numeric" value={status} onChange={(e) => setStatus(e.target.value)} />
+              </Field>
+              {contract.kind === 'fixed_term' ? (
+                <Field label="Motif de recours (code DSN)" htmlFor="edit-recourse" optional hint="01 remplacement, 02 accroissement d’activité, 03 saisonnier.">
+                  <Input id="edit-recourse" inputMode="numeric" value={reason} onChange={(e) => setReason(e.target.value)} />
+                </Field>
+              ) : null}
+              <Field label="Date de fin du contrat" htmlFor="edit-end" optional hint="Dernier jour travaillé ou de préavis.">
+                <DateInput id="edit-end" value={endDate} onValueChange={setEndDate} />
+              </Field>
+              <Field label="Motif de fin (code DSN)" htmlFor="edit-reason" optional hint="031 pour la fin d’un CDD, par exemple.">
+                <Input id="edit-reason" inputMode="numeric" value={endReason} onChange={(e) => setEndReason(e.target.value)} />
+              </Field>
+              <div className="flex items-center gap-2 self-end pb-2">
+                <Checkbox id="edit-executive" checked={executive} onCheckedChange={(c) => setExecutive(c === true)} />
+                <Label htmlFor="edit-executive" className="font-normal">
+                  Cadre
+                </Label>
+              </div>
+            </>
+          ) : null}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Annuler
+          </Button>
+          <Button onClick={() => void save()} loading={saving}>
+            Enregistrer
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export function EmployeesCard({ companyId, canWrite, version, onChange }: { companyId: string; canWrite: boolean; version: number; onChange: () => void }) {
+  const url = `/api/companies/${encodeURIComponent(companyId)}/payroll/employees`
+  const { data, error, loading, reload } = useJson<{ employees: EmployeeView[] }>(`${url}?v=${version}`, LOAD_ERROR)
+  const [form, setForm] = React.useState<IdentityForm>(EMPTY_IDENTITY)
+  const [kind, setKind] = React.useState<'permanent' | 'fixed_term'>('permanent')
+  const [executive, setExecutive] = React.useState(false)
+  const [startDate, setStartDate] = React.useState('')
+  const [endDate, setEndDate] = React.useState('')
+  const [gross, setGross] = React.useState<number | null>(null)
+  const [share, setShare] = React.useState('100')
+  const [withholding, setWithholding] = React.useState('')
+  const [saving, setSaving] = React.useState(false)
+  const [editing, setEditing] = React.useState<EmployeeView | null>(null)
+  const set = (patch: Partial<IdentityForm>) => setForm((f) => ({ ...f, ...patch }))
+
+  const add = async () => {
+    const withholdingRateBp = withholding.trim() === '' ? null : parseRateBp(withholding)
+    if (withholding.trim() !== '' && withholdingRateBp === null) return void toast.error('Le taux de prélèvement à la source est un pourcentage, deux décimales au plus.')
+    const sharePercent = Number(share.replace(',', '.'))
+    if (!(sharePercent > 0 && sharePercent <= 100)) return void toast.error('Le temps de travail est un pourcentage du temps plein, entre 1 et 100.')
+    setSaving(true)
+    try {
+      const contract = { kind, executive, startDate, endDate: kind === 'fixed_term' && endDate ? endDate : null, monthlyGrossCents: gross ?? 0, workingTimeShare: sharePercent / 100, withholdingRateBp }
+      await sendJson(url, 'POST', { ...identityBody(form), contract }, SAVE_ERROR)
+      toast.success(`${form.firstName} ${form.lastName} ajouté`)
+      setForm(EMPTY_IDENTITY)
+      setGross(null)
+      reload()
+      onChange()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Salariés</h2>
+        </CardTitle>
+        <CardDescription>Chaque salarié, son identité pour la DSN et le contrat dont ses bulletins sont calculés.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error ? (
+          <EmptyState title="Les salariés ne se sont pas chargés" description={error} action={<Button size="sm" onClick={reload}>Réessayer</Button>} />
+        ) : !data || loading ? (
+          <Skeleton aria-busy className="h-24 w-full" />
+        ) : data.employees.length === 0 ? (
+          <EmptyState title="Aucun salarié" description="Ajoutez un salarié et son contrat, ou importez la DSN d’un mois passé." />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Salarié</TableHead>
+                <TableHead>Contrat</TableHead>
+                <TableHead>Du</TableHead>
+                <TableHead>Au</TableHead>
+                <TableHead className="text-right">Brut mensuel</TableHead>
+                {canWrite ? <TableHead className="sr-only">Actions</TableHead> : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.employees.map((e) => {
+                const c = e.contracts[0]
+                return (
+                  <TableRow key={e.id}>
+                    <TableCell>
+                      {e.firstName} {e.lastName}
+                      {e.nir ? null : <span className="text-warning ml-2 text-xs">NIR manquant</span>}
+                    </TableCell>
+                    <TableCell>{c ? `${c.kind === 'fixed_term' ? 'CDD' : 'CDI'}${c.executive ? ', cadre' : ''}${c.workingTimeShare < 1 ? `, ${Math.round(c.workingTimeShare * 100)} %` : ''}` : 'Aucun'}</TableCell>
+                    <TableCell>{c ? <DateDisplay value={c.startDate} /> : null}</TableCell>
+                    <TableCell>{c?.endDate ? <DateDisplay value={c.endDate} /> : null}</TableCell>
+                    <TableCell className="text-right">{c ? <Amount value={euros(c.monthlyGrossCents)} /> : null}</TableCell>
+                    {canWrite ? (
+                      <TableCell className="text-right">
+                        <Button variant="ghost" size="sm" onClick={() => setEditing(e)} aria-label={`Modifier ${e.firstName} ${e.lastName}`}>
+                          <Pencil aria-hidden />
+                        </Button>
+                      </TableCell>
+                    ) : null}
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        )}
+        {canWrite ? (
+          <div className="grid gap-3 border-t pt-4 sm:grid-cols-3">
+            <IdentityFields form={form} set={set} prefix="pay" />
+            <Field label="Contrat" htmlFor="pay-kind">
+              <Select value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
+                <SelectTrigger id="pay-kind" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="permanent">CDI</SelectItem>
+                  <SelectItem value="fixed_term">CDD</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label="Date d’embauche" htmlFor="pay-start">
+              <DateInput id="pay-start" value={startDate} onValueChange={setStartDate} />
+            </Field>
+            {kind === 'fixed_term' ? (
+              <Field label="Date de fin" htmlFor="pay-end">
+                <DateInput id="pay-end" value={endDate} onValueChange={setEndDate} />
+              </Field>
+            ) : null}
+            <Field label="Salaire brut mensuel" htmlFor="pay-gross">
+              <AmountInput id="pay-gross" value={gross} onValueChange={setGross} />
+            </Field>
+            <Field label="Temps de travail (%)" htmlFor="pay-share" hint="100 pour un temps plein.">
+              <Input id="pay-share" inputMode="decimal" value={share} onChange={(e) => setShare(e.target.value)} />
+            </Field>
+            <Field label="Taux de prélèvement à la source" htmlFor="pay-pas" optional hint="Le taux transmis par l’administration, en pourcentage. Vide : taux neutre.">
+              <Input id="pay-pas" inputMode="decimal" value={withholding} onChange={(e) => setWithholding(e.target.value)} />
+            </Field>
+            <div className="flex items-center gap-2 sm:col-span-3">
+              <Checkbox id="pay-executive" checked={executive} onCheckedChange={(c) => setExecutive(c === true)} />
+              <Label htmlFor="pay-executive" className="font-normal">
+                Cadre (APEC, prévoyance des cadres)
+              </Label>
+            </div>
+            <div className="sm:col-span-3">
+              <Button variant="outline" onClick={() => void add()} loading={saving}>
+                <UserPlus aria-hidden />
+                Ajouter le salarié
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </CardContent>
+      {editing ? (
+        <EditEmployeeDialog
+          url={url}
+          employee={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null)
+            reload()
+            onChange()
+          }}
+        />
+      ) : null}
+    </Card>
+  )
+}

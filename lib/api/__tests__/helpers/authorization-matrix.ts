@@ -370,6 +370,13 @@ export async function seed() {
     })
     ids[key] = vehicle.id
   }
+  // An employee with a contract and a payslip imported from a DSN, so the payroll writes are allowed by role (not a 404)
+  await prisma.employee.create({ data: { id: 'employee-a', companyId: ids.aCompany, firstName: 'Alice', lastName: 'Martin' } })
+  await prisma.employmentContract.create({ data: { id: 'contract-a', companyId: ids.aCompany, employeeId: 'employee-a', startDate: new Date('2026-01-01T00:00:00Z'), monthlyGross: 2_500 } })
+  await prisma.payrollPeriod.create({ data: { id: 'pay-period-a', companyId: ids.aCompany, month: new Date('2026-01-01T00:00:00Z'), source: 'dsn', status: 'closed', closedAt: new Date('2026-02-05T00:00:00Z') } })
+  await prisma.payslip.create({
+    data: { id: 'payslip-a', companyId: ids.aCompany, payrollPeriodId: 'pay-period-a', employeeId: 'employee-a', contractId: 'contract-a', gross: 2_500, employeeContributions: 500, employerContributions: 600, taxable: 2_050, withholding: 0, netPay: 2_000, employerCost: 3_100, detail: { source: 'dsn' } },
+  })
   // A saved remuneration scenario, so deleting it or proposing its dividends is allowed by role (not a 404)
   await prisma.remunerationScenario.create({
     data: {
@@ -493,6 +500,11 @@ export const ROUTE_MODULES = {
   payrollEmployees: () => import('@/app/api/companies/[id]/payroll/employees/route'),
   payrollPeriods: () => import('@/app/api/companies/[id]/payroll/periods/route'),
   payrollEntries: () => import('@/app/api/companies/[id]/payroll/entries/route'),
+  payrollSettings: () => import('@/app/api/companies/[id]/payroll/settings/route'),
+  payrollElements: () => import('@/app/api/companies/[id]/payroll/elements/route'),
+  payrollPeriodClose: () => import('@/app/api/companies/[id]/payroll/periods/close/route'),
+  payrollPayslips: () => import('@/app/api/companies/[id]/payroll/payslips/route'),
+  payrollDsn: () => import('@/app/api/companies/[id]/payroll/dsn/route'),
   declarationStatus: () => import('@/app/api/companies/[id]/declarations/status/route'),
   users: () => import('@/app/api/users/route'),
   reconciliation: () => import('@/app/api/banking/reconciliation/route'),
@@ -848,7 +860,16 @@ export const WRITES: Call[] = [
   { label: 'payroll employees', route: 'payrollEmployees', method: 'GET', path: () => `/api/companies/${A()}/payroll/employees`, params: p({ id: A }) },
   { label: 'create payroll employee', route: 'payrollEmployees', method: 'POST', path: () => `/api/companies/${A()}/payroll/employees`, params: p({ id: A }), body: () => ({ firstName: 'Alice', lastName: 'Martin', contract: { startDate: '2025-09-01', monthlyGrossCents: 250_000 } }) },
   { label: 'pay period', route: 'payrollPeriods', method: 'GET', path: () => `/api/companies/${A()}/payroll/periods?month=2026-03`, params: p({ id: A }) },
-  { label: 'compute pay period', route: 'payrollPeriods', method: 'PUT', path: () => `/api/companies/${A()}/payroll/periods`, params: p({ id: A }), body: () => ({ month: '2026-03', settings: { hourlySmicCents: 1_202, headcount: 1, accidentRateBp: 75 } }) },
+  { label: 'compute pay period', route: 'payrollPeriods', method: 'PUT', path: () => `/api/companies/${A()}/payroll/periods`, params: p({ id: A }), body: () => ({ month: '2026-03', settings: { headcount: 1, accidentRateBp: 75 } }) },
+  { label: 'delete pay period', route: 'payrollPeriods', method: 'DELETE', path: () => `/api/companies/${A()}/payroll/periods?month=2026-03`, params: p({ id: A }) },
+  { label: 'update payroll employee', route: 'payrollEmployees', method: 'PATCH', path: () => `/api/companies/${A()}/payroll/employees`, params: p({ id: A }), body: () => ({ employeeId: 'employee-a', jobTitle: 'Comptable' }) },
+  { label: 'payroll settings', route: 'payrollSettings', method: 'GET', path: () => `/api/companies/${A()}/payroll/settings`, params: p({ id: A }) },
+  { label: 'save payroll settings', route: 'payrollSettings', method: 'PUT', path: () => `/api/companies/${A()}/payroll/settings`, params: p({ id: A }), body: () => ({ contactName: 'Alice Martin' }) },
+  { label: 'save pay elements', route: 'payrollElements', method: 'PUT', path: () => `/api/companies/${A()}/payroll/elements`, params: p({ id: A }), body: () => ({ month: '2026-03', contractId: 'contract-a', elements: {} }) },
+  { label: 'close pay period', route: 'payrollPeriodClose', method: 'POST', path: () => `/api/companies/${A()}/payroll/periods/close`, params: p({ id: A }), body: () => ({ month: '2026-03' }) },
+  { label: 'payslip PDF', route: 'payrollPayslips', method: 'GET', path: () => `/api/companies/${A()}/payroll/payslips?payslipId=payslip-a`, params: p({ id: A }) },
+  { label: 'export DSN', route: 'payrollDsn', method: 'GET', path: () => `/api/companies/${A()}/payroll/dsn?month=2026-03`, params: p({ id: A }) },
+  { label: 'import DSN', route: 'payrollDsn', method: 'POST', path: () => `/api/companies/${A()}/payroll/dsn`, params: p({ id: A }), body: () => ({ fileName: 'mars.dsn', content: "S10.G00.00.001,'Kledg'" }) },
   { label: 'prepare payroll entry', route: 'payrollEntries', method: 'POST', path: () => `/api/companies/${A()}/payroll/entries`, params: p({ id: A }), body: () => ({ month: '2026-03' }) },
   { label: 'prepare payroll tax entry', route: 'payrollTaxEntries', method: 'POST', path: () => `/api/companies/${A()}/payroll-tax/entries`, params: p({ id: A }), body: () => ({ year: 2026 }) },
   { label: 'prepare CFE entry', route: 'localTaxesEntries', method: 'POST', path: () => `/api/companies/${A()}/local-taxes/entries`, params: p({ id: A }), body: () => ({ year: 2026, kind: 'solde' }) },

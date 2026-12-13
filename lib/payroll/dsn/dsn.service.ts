@@ -1,0 +1,373 @@
+/**
+ * DSN mensuelle (docs/paie.md): export of a month computed in Kledg, import
+ * of the DSN of a past month. Both files are kept in dsn_files.
+ *
+ * The import brings the employees (matched by NIR, else by name and birth
+ * date), their contracts (matched by number, else by start date) and the
+ * payslips of the month as declared, in a closed period of source dsn. The
+ * year-to-date amounts carry into the months Kledg computes next
+ * (yearToDateAfterDeclaredMonth). Months are imported in order: a month
+ * already in Kledg, or followed by one, is refused.
+ */
+
+import { prisma } from '@/lib/prisma'
+import { ConflictError, ValidationError } from '@/lib/accounting/errors'
+import { writeAuditLog } from '@/lib/audit'
+import type { GeneratedFile } from '@/lib/api/download'
+import { calendarDayOf, isoDateToUtc, lastDayOfMonth, parisIsoDay } from '@/lib/utils/date'
+import { centsToDecimal } from '@/lib/utils/money'
+import { EMPTY_YEAR_TO_DATE, yearToDateAfterDeclaredMonth, type PayItem, type PayslipLine, type YearToDate } from '../compute-payslip'
+import { loadEmployerIdentity } from '../employer-identity'
+import { parseDetail, payslipsOfMonth, previousMonth, type PayslipDetail } from '../pay-period.service'
+import { ExportDsnQuerySchema, ImportDsnBodySchema, type ImportDsnBody } from '../schemas'
+import { readDsn, type ReadContract, type ReadIndividual, type ReadPayment } from './read-dsn'
+import { writeDsn, type DsnContract, type DsnEmployee } from './write-dsn'
+
+export interface DsnExport {
+  file: GeneratedFile
+  warnings: string[]
+}
+
+export interface DsnImportResult {
+  month: string
+  employeesCreated: number
+  contractsCreated: number
+  payslips: number
+  warnings: string[]
+}
+
+const DSN_CONTENT_TYPE = 'text/plain; charset=ISO-8859-1'
+const MAX_INDIVIDUALS = 500
+
+/** The file in ISO-8859-1, the encoding of the norm; characters outside it become spaces. */
+function latin1Bytes(text: string): Uint8Array {
+  const bytes = new Uint8Array(text.length)
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    bytes[i] = code <= 0xff ? code : 0x20
+  }
+  return bytes
+}
+
+export async function exportDsn(companyId: string, query: { month: string; test?: boolean | string }): Promise<DsnExport> {
+  const { month, test } = ExportDsnQuerySchema.parse({ month: query.month, test: String(query.test ?? 'false') })
+  const view = await payslipsOfMonth(companyId, month)
+  if (view.source === 'dsn') throw new ConflictError(`La paie de ${month} vient d’une DSN importée : elle a déjà été déclarée.`)
+  const firstDay = isoDateToUtc(`${month}-01`)
+  const [identity, settings, period, contracts, exports] = await Promise.all([
+    loadEmployerIdentity(companyId),
+    prisma.payrollSettings.findUnique({ where: { companyId }, select: { paymentIban: true, accidentRiskCode: true } }),
+    prisma.payrollPeriod.findUniqueOrThrow({ where: { companyId_month: { companyId, month: firstDay } }, select: { accidentRateBp: true } }),
+    prisma.employmentContract.findMany({
+      where: { companyId, id: { in: view.payslips.map((p) => p.contractId) } },
+      select: {
+        id: true,
+        kind: true,
+        executive: true,
+        startDate: true,
+        endDate: true,
+        workingTimeShare: true,
+        contractNumber: true,
+        conventionalStatus: true,
+        pcsEse: true,
+        idcc: true,
+        endReason: true,
+        fixedTermReason: true,
+        employee: { select: { firstName: true, lastName: true, usageName: true, jobTitle: true, employeeNumber: true, nir: true, birthDate: true, birthPlace: true, birthDepartment: true, birthCountry: true, addressLine: true, postalCode: true, city: true } },
+      },
+    }),
+    prisma.dsnFile.count({ where: { companyId, direction: 'export' } }),
+  ])
+  const byId = new Map(contracts.map((c) => [c.id, c]))
+
+  const output = writeDsn({
+    month,
+    test,
+    orderNumber: exports + 1,
+    createdOn: parisIsoDay(new Date()),
+    employer: {
+      siren: identity.siren,
+      name: identity.name,
+      activityCode: identity.activityCode,
+      headOffice: identity.headOffice,
+      establishment: identity.establishment,
+      contact: { name: identity.contactName, email: identity.contactEmail, phone: identity.contactPhone },
+      urssafId: identity.urssafId,
+      pensionId: identity.pensionId,
+      paymentIban: settings?.paymentIban ?? null,
+      accidentRiskCode: settings?.accidentRiskCode ?? null,
+      accidentRateBp: period.accidentRateBp,
+    },
+    payslips: view.payslips.map((payslip) => {
+      const c = byId.get(payslip.contractId)
+      if (!c) throw new ConflictError('Contrat d’un bulletin introuvable : recalculez la paie du mois.')
+      const employee: DsnEmployee = { ...c.employee, birthDate: calendarDayOf(c.employee.birthDate) }
+      const contract: DsnContract = {
+        id: c.id,
+        kind: c.kind === 'fixed_term' ? 'fixed_term' : 'permanent',
+        executive: c.executive,
+        startDate: calendarDayOf(c.startDate) as string,
+        endDate: calendarDayOf(c.endDate),
+        workingTimeShare: Number(c.workingTimeShare),
+        contractNumber: c.contractNumber,
+        conventionalStatus: c.conventionalStatus,
+        pcsEse: c.pcsEse,
+        idcc: c.idcc,
+        endReason: c.endReason,
+        fixedTermReason: c.fixedTermReason,
+      }
+      return { employee, contract, payslip }
+    }),
+  })
+
+  await prisma.dsnFile.create({ data: { companyId, month: firstDay, direction: 'export', fileName: output.fileName, content: output.content }, select: { id: true } })
+  await writeAuditLog('info', `DSN ${month} exported`, { action: 'EXPORT_DSN', companyId, metadata: { month, test, payslips: view.payslips.length } })
+  return { file: { content: latin1Bytes(output.content), fileName: output.fileName, contentType: DSN_CONTENT_TYPE }, warnings: output.warnings }
+}
+
+/** The payment of a contract: the one naming its number, else the only or the last one. */
+function paymentOf(individual: ReadIndividual, contract: ReadContract): ReadPayment | null {
+  const named = individual.payments.find((p) => p.contractNumber !== null && p.contractNumber === contract.number)
+  if (named) return named
+  if (individual.contracts.length === 1) return individual.payments.reduce<ReadPayment | null>((sum, p) => (sum ? merge(sum, p) : p), null)
+  return individual.contracts[individual.contracts.length - 1] === contract ? (individual.payments.find((p) => p.contractNumber === null) ?? null) : null
+}
+
+/** Two payments of one contract in the month (a regularisation, say) add up. */
+function merge(a: ReadPayment, b: ReadPayment): ReadPayment {
+  const out = { ...a, contributions: [...a.contributions, ...b.contributions] }
+  for (const key of Object.keys(a) as Array<keyof ReadPayment>) {
+    if (typeof a[key] === 'number' && typeof b[key] === 'number' && key !== 'withholdingRateBp') (out[key] as number) = (a[key] as number) + (b[key] as number)
+  }
+  return out
+}
+
+const CONTRIBUTION_LABELS: Record<string, string> = {
+  '018': 'Réduction générale des cotisations patronales',
+  '040': 'Assurance chômage',
+  '045': 'Accidents du travail',
+  '048': 'AGS',
+  '049': 'FNAL',
+  '068': 'Contribution solidarité autonomie',
+  '071': 'Forfait social',
+  '072': 'CSG',
+  '074': 'Allocations familiales',
+  '075': 'Maladie',
+  '076': 'Vieillesse',
+  '079': 'CRDS',
+  '081': 'Versement mobilité',
+  '100': 'Contribution au dialogue social',
+  '102': 'Allocations familiales, complément',
+  '106': 'Réduction générale imputée sur la retraite complémentaire',
+  '114': 'Réduction salariale sur les heures supplémentaires',
+  '021': 'Déduction patronale sur les heures supplémentaires',
+  '128': 'Contribution à la formation professionnelle',
+  '129': 'Contribution CPF des CDD',
+  '130': 'Taxe d’apprentissage',
+  '131': 'Retraite complémentaire AGIRC-ARRCO',
+  '132': 'APEC',
+  '907': 'Maladie, complément',
+}
+
+/** The stored payslip of a declared month: amounts as declared, contributions without their split between employee and employer. */
+function declaredPayslip(payment: ReadPayment, contract: ReadContract, month: string, ytd: YearToDate) {
+  const items: PayItem[] = []
+  const item = (key: PayItem['key'], label: string, amountCents: number) => amountCents && items.push({ key, label, quantity: null, unit: null, rateCents: null, amountCents, version: '', sources: [] })
+  item('salaire-base', 'Salaire de base', payment.basePayCents)
+  item('heures-supplementaires', 'Heures supplémentaires et complémentaires', payment.overtimePayCents)
+  item('prime', 'Primes', payment.bonusCents)
+  item('indemnite-fin-cdd', 'Indemnité de fin de contrat', payment.endIndemnityCents)
+  item('avantage-nature', 'Avantages en nature', payment.benefitsInKindCents)
+  const other = payment.grossCents - items.reduce((s, i) => s + i.amountCents, 0)
+  item('autres-elements', 'Autres éléments de rémunération', other)
+
+  const lines: PayslipLine[] = payment.contributions
+    .filter((c) => c.collector !== 'autre' || c.amountCents !== 0)
+    .map((c) => ({
+      key: `dsn-${c.code}`,
+      label: CONTRIBUTION_LABELS[c.code] ?? `Cotisation de code ${c.code}`,
+      baseCents: c.baseCents,
+      employeeRateBp: null,
+      employerRateBp: c.rateBp,
+      employeeCents: 0,
+      employerCents: c.amountCents,
+      collector: c.collector === 'retraite' ? 'retraite' : c.collector === 'urssaf' ? 'urssaf' : 'prevoyance',
+      chargeAccount: c.collector === 'retraite' ? '6453' : '6451',
+      nonDeductible: false,
+      version: '',
+      sources: [],
+    }))
+
+  // The net pay is after the prélèvement and the benefits in kind; the contributions of the employee are what remains.
+  const employeeContributionsCents = Math.max(payment.grossCents - payment.netPayCents - payment.withholdingCents - payment.benefitsInKindCents, 0)
+  const totalContributionsCents = lines.reduce((s, l) => s + l.employerCents, 0)
+  const employerContributionsCents = totalContributionsCents - employeeContributionsCents
+  const year = Number(month.slice(0, 4))
+  const daysInMonth = lastDayOfMonth(year, Number(month.slice(5, 7)))
+  const yearToDate = yearToDateAfterDeclaredMonth(ytd, {
+    month,
+    contract: { startDate: contract.startDate, endDate: contract.endDate, workingTimeShare: contract.workingTimeShare },
+    grossCents: payment.grossCents,
+    basePayCents: payment.basePayCents,
+    restoredPayCents: payment.restoredPayCents,
+    cappedBaseCents: payment.cappedBaseCents,
+    reductionCents: payment.reductionCents,
+    overtimeHours: payment.overtimeHours,
+    overtimeExemptCents: payment.overtimeExemptCents,
+    taxableCents: payment.taxableCents,
+    withholdingCents: payment.withholdingCents,
+    netPayCents: payment.netPayCents,
+  })
+  const detail: PayslipDetail = {
+    source: 'dsn',
+    items,
+    lines,
+    notes: ['Bulletin repris de la DSN déposée : cotisations par code DSN, parts salariale et patronale non distinguées.'],
+    yearToDate,
+    daysEmployed: null,
+    daysInMonth,
+    contractHours: null,
+    workedHours: null,
+    overtimeHours: payment.overtimeHours,
+    hourlySmicCents: null,
+    ceilingCents: yearToDate.ceilingsCents - ytd.ceilingsCents,
+    withholdingRateBp: payment.withholdingRateBp,
+    netBeforeTaxCents: payment.grossCents - employeeContributionsCents,
+    leaveDaysTaken: 0,
+    overtimeExemptCents: payment.overtimeExemptCents,
+  }
+  return {
+    gross: payment.grossCents,
+    employeeContributions: employeeContributionsCents,
+    employerContributions: employerContributionsCents,
+    taxable: payment.taxableCents,
+    withholding: payment.withholdingCents,
+    benefitsInKind: payment.benefitsInKindCents,
+    netPay: payment.netPayCents,
+    employerCost: payment.grossCents + employerContributionsCents,
+    detail,
+  }
+}
+
+/** The monthly gross of a contract created from a DSN: the salary restored to a whole month. */
+function monthlyGrossOf(payment: ReadPayment | null, contract: ReadContract, month: string): number {
+  if (!payment) return 0
+  const monthStart = `${month}-01`
+  const daysInMonth = lastDayOfMonth(Number(month.slice(0, 4)), Number(month.slice(5, 7)))
+  const monthEnd = `${month}-${String(daysInMonth).padStart(2, '0')}`
+  const from = contract.startDate > monthStart ? contract.startDate : monthStart
+  const to = contract.endDate && contract.endDate < monthEnd ? contract.endDate : monthEnd
+  const days = from > to ? daysInMonth : Number(to.slice(8, 10)) - Number(from.slice(8, 10)) + 1
+  return Math.round(((payment.restoredPayCents || payment.basePayCents) * daysInMonth) / days)
+}
+
+export async function importDsn(companyId: string, input: ImportDsnBody): Promise<DsnImportResult> {
+  const { fileName, content } = ImportDsnBodySchema.parse(input)
+  const dsn = readDsn(content)
+  const { month } = dsn
+  const warnings = [...dsn.warnings]
+  if (dsn.individuals.length > MAX_INDIVIDUALS) throw new ValidationError(`Plus de ${MAX_INDIVIDUALS} salariés dans la DSN : Kledg n’en importe pas autant.`)
+  if (dsn.test) warnings.push('Fichier marqué « test » (S10.G00.00.005 = 01) : importé comme la déclaration du mois.')
+
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { siren: true } })
+  if (company?.siren && company.siren !== dsn.siren) throw new ValidationError(`Cette DSN est celle de l’entreprise de SIREN ${dsn.siren}, pas de cette société (${company.siren}).`)
+  const firstDay = isoDateToUtc(`${month}-01`)
+  const [existing, later] = await Promise.all([
+    prisma.payrollPeriod.findUnique({ where: { companyId_month: { companyId, month: firstDay } }, select: { id: true } }),
+    prisma.payrollPeriod.findFirst({ where: { companyId, month: { gt: firstDay } }, select: { month: true }, orderBy: { month: 'asc' } }),
+  ])
+  if (existing) throw new ConflictError(`La paie de ${month} est déjà dans Kledg : supprimez-la avant d’importer sa DSN.`)
+  if (later) throw new ConflictError(`La paie de ${(calendarDayOf(later.month) as string).slice(0, 7)} suit ${month} : importez les DSN dans l’ordre des mois.`)
+  const before = previousMonth(month)
+  if (before.slice(0, 4) === month.slice(0, 4) && !(await prisma.payrollPeriod.findUnique({ where: { companyId_month: { companyId, month: isoDateToUtc(`${before}-01`) } }, select: { id: true } }))) {
+    warnings.push(`Pas de paie de ${before} dans Kledg : les cumuls de l’année partent de cette DSN.`)
+  }
+
+  const yearStart = isoDateToUtc(`${month.slice(0, 4)}-01-01`)
+  let employeesCreated = 0
+  let contractsCreated = 0
+  let payslips = 0
+
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:payroll-period:${companyId}:${month}`}))`
+      const period = await tx.payrollPeriod.create({ data: { companyId, month: firstDay, source: 'dsn', status: 'closed', closedAt: new Date(), headcount: Math.max(dsn.individuals.length, 1) }, select: { id: true } })
+
+      for (const individual of dsn.individuals) {
+        const e = individual.employee
+        const who = `${e.firstName} ${e.lastName}`
+        let employee = e.nir ? await tx.employee.findFirst({ where: { companyId, nir: e.nir }, select: { id: true } }) : null
+        if (!employee && e.birthDate) {
+          employee = await tx.employee.findFirst({ where: { companyId, lastName: { equals: e.lastName, mode: 'insensitive' }, firstName: { equals: e.firstName, mode: 'insensitive' }, birthDate: isoDateToUtc(e.birthDate) }, select: { id: true } })
+        }
+        if (!employee) {
+          employee = await tx.employee.create({ data: { companyId, ...e, birthDate: e.birthDate ? isoDateToUtc(e.birthDate) : null }, select: { id: true } })
+          employeesCreated++
+        }
+        if (!individual.contracts.length) {
+          warnings.push(`${who} : aucun contrat (S21.G00.40) dans la DSN, versement non importé.`)
+          continue
+        }
+
+        // The year to date of the employee before this month.
+        const last = await tx.payslip.findFirst({ where: { companyId, employeeId: employee.id, payrollPeriod: { month: { gte: yearStart, lt: firstDay } } }, select: { detail: true }, orderBy: { payrollPeriod: { month: 'desc' } } })
+        let ytd = last ? parseDetail(last.detail).yearToDate : EMPTY_YEAR_TO_DATE
+
+        for (const c of individual.contracts) {
+          const payment = paymentOf(individual, c)
+          let contract = c.number ? await tx.employmentContract.findFirst({ where: { companyId, employeeId: employee.id, contractNumber: c.number }, select: { id: true } }) : null
+          contract ??= await tx.employmentContract.findFirst({ where: { companyId, employeeId: employee.id, startDate: isoDateToUtc(c.startDate) }, select: { id: true } })
+          const fields = {
+            kind: c.kind,
+            executive: c.executive,
+            endDate: c.endDate ? isoDateToUtc(c.endDate) : null,
+            workingTimeShare: c.workingTimeShare,
+            contractNumber: c.number && c.number.length <= 20 ? c.number : null,
+            conventionalStatus: c.conventionalStatus,
+            pcsEse: c.pcsEse,
+            idcc: c.idcc,
+            endReason: c.endReason,
+            fixedTermReason: c.fixedTermReason,
+          }
+          if (contract) {
+            await tx.employmentContract.update({ where: { id: contract.id }, data: { ...fields, ...(payment?.transmittedRateBp != null ? { withholdingRateBp: payment.transmittedRateBp } : {}) } })
+          } else {
+            contract = await tx.employmentContract.create({
+              data: { companyId, employeeId: employee.id, startDate: isoDateToUtc(c.startDate), monthlyGross: centsToDecimal(monthlyGrossOf(payment, c, month)), withholdingRateBp: payment?.transmittedRateBp ?? null, ...fields },
+              select: { id: true },
+            })
+            contractsCreated++
+          }
+          if (!payment) continue
+          const declared = declaredPayslip(payment, c, month, ytd)
+          ytd = declared.detail.yearToDate
+          await tx.payslip.create({
+            data: {
+              companyId,
+              payrollPeriodId: period.id,
+              employeeId: employee.id,
+              contractId: contract.id,
+              gross: centsToDecimal(declared.gross),
+              employeeContributions: centsToDecimal(declared.employeeContributions),
+              employerContributions: centsToDecimal(declared.employerContributions),
+              taxable: centsToDecimal(declared.taxable),
+              withholding: centsToDecimal(declared.withholding),
+              benefitsInKind: centsToDecimal(declared.benefitsInKind),
+              netPay: centsToDecimal(declared.netPay),
+              employerCost: centsToDecimal(declared.employerCost),
+              detail: declared.detail as object,
+            },
+          })
+          payslips++
+        }
+        if (individual.payments.length && !individual.contracts.some((c) => paymentOf(individual, c))) warnings.push(`${who} : versement sans contrat correspondant, non importé.`)
+      }
+      await tx.dsnFile.create({ data: { companyId, month: firstDay, direction: 'import', fileName, content }, select: { id: true } })
+    },
+    { timeout: 60_000 },
+  )
+
+  await writeAuditLog('info', `DSN ${month} imported`, { action: 'IMPORT_DSN', companyId, metadata: { month, employeesCreated, contractsCreated, payslips } })
+  return { month, employeesCreated, contractsCreated, payslips, warnings }
+}
+

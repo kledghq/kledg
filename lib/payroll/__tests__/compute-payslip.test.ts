@@ -16,12 +16,12 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { computePayslip, type PayslipInput } from '../compute-payslip'
+import { computePayslip, EMPTY_YEAR_TO_DATE, NO_ELEMENTS, type PayslipInput, type YearToDate } from '../compute-payslip'
 import { payrollEntryLines } from '../payroll-entry'
 
-const EMPLOYER: PayslipInput['employer'] = { hourlySmicCents: 1_202, headcount: 5, elevenOrMore: false, accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null }
-const NON_CADRE: PayslipInput['contract'] = { kind: 'permanent', executive: false, monthlyGrossCents: 250_000, workingTimeShare: 1, withholdingRateBp: null }
-const CADRE: PayslipInput['contract'] = { kind: 'permanent', executive: true, monthlyGrossCents: 600_000, workingTimeShare: 1, withholdingRateBp: 1_000 }
+const EMPLOYER: PayslipInput['employer'] = { headcount: 5, previousHeadcounts: [5, 5, 4, 3, 2], accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null }
+const NON_CADRE: PayslipInput['contract'] = { kind: 'permanent', executive: false, startDate: '2025-09-01', endDate: null, monthlyGrossCents: 250_000, workingTimeShare: 1, withholdingRateBp: null }
+const CADRE: PayslipInput['contract'] = { kind: 'permanent', executive: true, startDate: '2024-01-15', endDate: null, monthlyGrossCents: 600_000, workingTimeShare: 1, withholdingRateBp: 1_000 }
 
 const line = (p: ReturnType<typeof computePayslip>, key: string) => {
   const found = p.lines.find((l) => l.key === key)
@@ -77,6 +77,8 @@ describe('computePayslip, non-cadre at 2 500 € (March 2026)', () => {
     expect(p.employerContributionsCents).toBe(60_775)
     expect(p.employerCostCents).toBe(310_775)
     expect(p.netPayCents).toBe(p.netBeforeTaxCents - p.withholdingCents)
+    expect(p.hourlySmicCents).toBe(1_202) // décret 2025-1228, read from @kledg/law
+    expect(p.items).toEqual([expect.objectContaining({ key: 'salaire-base', amountCents: 250_000 })])
     expect(p.notes.join(' ')).toMatch(/taux neutre/)
   })
 })
@@ -122,7 +124,7 @@ describe('computePayslip, other cases', () => {
   })
 
   it('owes the forfait social on the prévoyance from eleven employees', () => {
-    const p = computePayslip({ month: '2026-03', contract: CADRE, employer: { ...EMPLOYER, headcount: 12, elevenOrMore: true } })
+    const p = computePayslip({ month: '2026-03', contract: CADRE, employer: { ...EMPLOYER, headcount: 12, previousHeadcounts: [12, 12, 12, 12, 12] } })
     expect(line(p, 'forfait-social').employer).toBe(481) // 8 % of 60,08
     expect(line(p, 'formation').employer).toBe(6_000) // 1 % from eleven
   })
@@ -136,7 +138,6 @@ describe('computePayslip, other cases', () => {
   it('refuses months before 2026 and invalid inputs', () => {
     expect(() => computePayslip({ month: '2025-12', contract: NON_CADRE, employer: EMPLOYER })).toThrow(/janvier 2026/)
     expect(() => computePayslip({ month: '2026-13', contract: NON_CADRE, employer: EMPLOYER })).toThrow(/Mois invalide/)
-    expect(() => computePayslip({ month: '2026-03', contract: NON_CADRE, employer: { ...EMPLOYER, hourlySmicCents: 0 } })).toThrow(/SMIC/)
   })
 
   it('cites a source and a version on every line', () => {
@@ -145,6 +146,88 @@ describe('computePayslip, other cases', () => {
       expect(l.version, l.key).not.toBe('')
       expect(l.sources.length, l.key).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('computePayslip, variable elements (April 2026)', () => {
+  // 151,67 h a month (C. trav. L3121-27); hourly rate 2 500 / 151,67 = 16,48 €
+  const p = computePayslip({
+    month: '2026-04',
+    contract: NON_CADRE,
+    employer: EMPLOYER,
+    elements: { ...NO_ELEMENTS, absenceHours: 7, absenceDays: 1, weeklyOvertimeHours: [4, 0, 2, 0], bonusCents: 20_000, benefitInKindCents: 5_000, advanceCents: 30_000 },
+  })
+  const item = (key: string) => p.items.find((i) => i.key === key)?.amountCents
+
+  it('deducts the absence at the hourly rate of the contract', () => {
+    expect(item('absence')).toBe(-11_538) // 2 500 x 7 / 151,67
+    expect(p.workedHours).toBe(144.67)
+  })
+
+  it('pays overtime with the 25 % premium of the first eight hours (C. trav. L3121-36)', () => {
+    expect(item('heures-supplementaires')).toBe(12_360) // 6 h x 16,48 x 1,25
+    expect(p.overtimeHours).toBe(6)
+  })
+
+  it('adds the bonus and the benefit in kind to the gross, then takes back the benefit and the advance from the net', () => {
+    expect(p.grossCents).toBe(250_000 - 11_538 + 12_360 + 20_000 + 5_000)
+    expect(p.netPayCents).toBe(p.netBeforeTaxCents - p.withholdingCents - 5_000 - 30_000)
+  })
+
+  it('reduces the ceiling for the day of absence (CSS R242-2: 4 005 x 29 / 30)', () => {
+    expect(p.ceilingCents).toBe(387_150)
+  })
+
+  it('applies the employee reduction and the employer deduction on overtime (CSS L241-17, L241-18)', () => {
+    expect(line(p, 'reduction-salariale-hs').employee).toBeLessThan(0)
+    expect(line(p, 'deduction-patronale-hs').employer).toBe(-900) // 1,50 € an hour under twenty employees
+  })
+})
+
+describe('computePayslip, a month not worked in full', () => {
+  it('prorates a CDD of ten days on calendar days, with its end-of-contract indemnity (C. trav. L1243-8)', () => {
+    const p = computePayslip({ month: '2026-05', contract: { ...NON_CADRE, kind: 'fixed_term', startDate: '2026-05-11', endDate: '2026-05-20' }, employer: EMPLOYER })
+    expect([p.daysEmployed, p.daysInMonth]).toEqual([10, 31])
+    expect(p.items.map((i) => [i.key, i.amountCents])).toEqual([
+      ['salaire-base', 80_645], // 2 500 x 10 / 31
+      ['indemnite-fin-cdd', 8_065], // 10 % of the gross
+    ])
+    expect(p.ceilingCents).toBe(129_194) // 4 005 x 10 / 31 (CSS R242-2)
+  })
+
+  it('pays no indemnity when it is not owed', () => {
+    const p = computePayslip({ month: '2026-05', contract: { ...NON_CADRE, kind: 'fixed_term', startDate: '2026-05-11', endDate: '2026-05-20' }, employer: EMPLOYER, elements: { ...NO_ELEMENTS, endIndemnityOwed: false } })
+    expect(p.items.some((i) => i.key === 'indemnite-fin-cdd')).toBe(false)
+  })
+
+  it('computes no payslip for a contract outside the month', () => {
+    expect(() => computePayslip({ month: '2026-03', contract: { ...NON_CADRE, startDate: '2026-04-01' }, employer: EMPLOYER })).toThrow()
+  })
+})
+
+describe('computePayslip, year to date', () => {
+  const months = (['2026-01', '2026-02', '2026-03'] as const).reduce<{ ytd: YearToDate; slips: ReturnType<typeof computePayslip>[] }>(
+    (acc, month, index) => {
+      const p = computePayslip({ month, contract: NON_CADRE, employer: EMPLOYER, elements: { ...NO_ELEMENTS, bonusCents: index === 2 ? 150_000 : 0 }, yearToDate: acc.ytd })
+      return { ytd: p.yearToDate, slips: [...acc.slips, p] }
+    },
+    { ytd: EMPTY_YEAR_TO_DATE, slips: [] },
+  )
+  const reduction = (p: ReturnType<typeof computePayslip>) => p.lines.filter((l) => l.key.startsWith('reduction-generale')).reduce((s, l) => s + l.employerCents, 0)
+
+  it('regularises the réduction générale over the year (CSS D241-9)', () => {
+    expect(reduction(months.slips[0])).toBe(-42_975)
+    expect(reduction(months.slips[1])).toBe(-42_975)
+    // On 9 000 € since January: 3 x 5 469,09 / 9 000 = 1,82303; coefficient 0,09990; 899,10 € in all, less 859,50 € already taken
+    expect(reduction(months.slips[2])).toBe(-3_960)
+    expect(months.ytd.reductionCents).toBe(89_910)
+  })
+
+  it('keeps the cumulated gross, ceilings and taxable pay', () => {
+    expect(months.ytd.grossCents).toBe(900_000)
+    expect(months.ytd.ceilingsCents).toBe(1_201_500)
+    expect(months.ytd.cappedBaseCents).toBe(900_000)
+    expect(months.ytd.taxableCents).toBe(months.slips.reduce((s, p) => s + p.taxableCents, 0))
   })
 })
 
@@ -164,6 +247,15 @@ describe('payrollEntryLines', () => {
     expect(amount('6411')).toBe(850_000)
     expect(amount('421')).toBe(-(slips[0].netPayCents + slips[1].netPayCents))
     expect(amount('4421')).toBe(-(slips[0].withholdingCents + slips[1].withholdingCents))
+  })
+
+  it('leaves the benefits in kind out of 6411 and credits the advance to 425', () => {
+    const slip = computePayslip({ month: '2026-03', contract: NON_CADRE, employer: EMPLOYER, elements: { ...NO_ELEMENTS, benefitInKindCents: 5_000, advanceCents: 30_000 } })
+    const withExtras = payrollEntryLines([slip])
+    const of = (code: string) => withExtras.filter((l) => l.code === code).reduce((s, l) => s + l.debitCents - l.creditCents, 0)
+    expect(of('6411')).toBe(slip.grossCents - 5_000)
+    expect(of('425')).toBe(-30_000)
+    expect(withExtras.reduce((s, l) => s + l.debitCents - l.creditCents, 0)).toBe(0)
   })
 
   it('posts the employer cost to 645 and 633, and what each organism collects to 431 and 437', () => {

@@ -1,18 +1,23 @@
 /**
  * Lines of the payroll entry of a month, from its payslips (docs/paie.md):
  *
- * - debit 6411 "Salaires, appointements": the gross pay;
+ * - debit 6411 "Salaires, appointements": the gross pay less the benefits
+ *   in kind (their cost is already in the expense account of the thing
+ *   provided: they are in the gross only for the contributions and tax);
  * - debit the charge account of each employer line (6451 URSSAF, 6452
  *   prévoyance, 6453 retraite complémentaire, 6454 assurance chômage, 6331
  *   versement mobilité, 6333 formation and apprentissage), the general
  *   reduction netted on 6451 and 6453;
  * - credit 421 "Personnel, rémunérations dues": the net pay;
+ * - credit 425 "Personnel, avances et acomptes": the advance paid during
+ *   the month, now deducted;
  * - credit 431 "Sécurité sociale" (everything the URSSAF collects), 437
  *   "Autres organismes sociaux" (AGIRC-ARRCO, prévoyance), 4421
  *   "Prélèvements à la source": employee and employer parts together.
  *
  * Accounts of the PCG list of accounts (art. 932-1). Pure: it balances by
- * construction (gross = net + employee parts + withholding), which the test
+ * construction (gross = net + employee parts + withholding + benefits in
+ * kind + advance), which the test
  * checks in cents.
  */
 
@@ -23,6 +28,8 @@ export interface PayslipTotals {
   grossCents: number
   netPayCents: number
   withholdingCents: number
+  benefitsInKindCents: number
+  advanceCents: number
   lines: Pick<PayslipLine, 'employeeCents' | 'employerCents' | 'collector' | 'chargeAccount'>[]
 }
 
@@ -35,6 +42,7 @@ const LABELS: Record<string, string> = {
   '6331': 'Versement de transport',
   '6333': 'Contribution unique des employeurs à la formation professionnelle',
   '421': 'Personnel - Rémunérations dues',
+  '425': 'Personnel - Avances et acomptes',
   '431': 'Sécurité sociale',
   '437': 'Autres organismes sociaux',
   '4421': 'Prélèvements à la source (Impôt sur le revenu)',
@@ -47,8 +55,9 @@ export function payrollEntryLines(payslips: PayslipTotals[]): SettlementLine[] {
   const net = new Map<string, number>()
   const move = (code: string, cents: number) => net.set(code, (net.get(code) ?? 0) + cents)
   for (const p of payslips) {
-    move('6411', p.grossCents)
+    move('6411', p.grossCents - p.benefitsInKindCents)
     move('421', -p.netPayCents)
+    if (p.advanceCents) move('425', -p.advanceCents)
     if (p.withholdingCents) move(PAYABLE.etat, -p.withholdingCents)
     for (const l of p.lines) {
       if (l.employerCents) {
