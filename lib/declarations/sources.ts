@@ -10,6 +10,7 @@
  * | IS acompte n | Acomptes paid of the exercice (lib/corporate-tax); not due when the filed return of its reference exercice shows an IS of 3 000 € or less (CGI art. 1668, 1) | paid, amount, not due | paid |
  * | Approval, filing of the accounts | Approval pack (lib/approval) | approved, filed with the greffe | filed |
  * | CFE, CFE acompte | Avis entered (lib/local-taxes) | not due when the avis says zero | nothing |
+ * | Payment of the dividends (dividendes-paiement) | Payments recorded (lib/dividends) | paid on the last payment once the whole distribution is paid; the amount withheld of each 2777 | paid |
  */
 
 import { vatPaymentDay } from '@kledg/law'
@@ -49,6 +50,10 @@ export interface SourceData {
   approvals: ReadonlyMap<string, ApprovalFact>
   /** By calendar year. */
   localTaxes: ReadonlyMap<number, LocalTaxFact>
+  /** By distribution id: the voted total, what was paid and the day of the last payment. */
+  dividendDistributions?: ReadonlyMap<string, { totalCents: number; paidCents: number; lastPaidOn: string | null }>
+  /** By month (yyyy-mm): the amount withheld that the 2777 declares. */
+  dividend2777?: ReadonlyMap<string, number>
 }
 
 const keyOf = (id: string) => id.slice(id.indexOf(':') + 1)
@@ -112,6 +117,18 @@ export function sourceFactsOf(deadline: Pick<Deadline, 'id' | 'ruleId'>, data: S
       if (amount !== 0) return null
       // An avis of zero (exemption, or an acompte the avis does not ask): nothing to pay.
       return { source: 'local-taxes', notDue: true, amountCents: 0, locked: [], page: `impots-locaux?annee=${key}`, pageLabel: 'Impôts locaux' }
+    }
+    case 'dividendes-paiement': {
+      const row = data.dividendDistributions?.get(key)
+      if (!row) return null
+      const paid = row.paidCents >= row.totalCents ? row.lastPaidOn : null
+      return { source: 'dividends', paidOn: paid, amountCents: row.paidCents, locked: ['paidOn'], page: 'dividendes', pageLabel: 'Dividendes' }
+    }
+    case 'dividendes-2777': {
+      const amount = data.dividend2777?.get(key)
+      if (amount === undefined) return null
+      // The amount to declare comes from the payments; filing and paying the 2777 stay the user's acts, recorded in the tracker
+      return { source: 'dividends', amountCents: amount, locked: [], page: 'dividendes', pageLabel: 'Dividendes' }
     }
     default:
       return null

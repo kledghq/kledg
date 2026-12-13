@@ -67,6 +67,8 @@ import { importVatFilingDay, legalVatFilingDay } from './vat-filing-day'
 import type { Deadline } from './types'
 import { bpfDeadlineOf } from '@/lib/training-report/deadline'
 import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll-tax/rules'
+import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
+import { paymentDeadlineOf } from '@/lib/dividends/rules'
 
 export interface RegimePeriod {
   regimeType: string
@@ -228,6 +230,14 @@ export interface DeadlineApproval {
   capitalReductionBy?: string | null
 }
 
+export interface DeadlineDividends {
+  distributions: Array<{ id: string; closing: string; decidedOn: string; totalCents: number; paidCents: number; lastPaidOn: string | null }>
+  /** Months (yyyy-mm) with a 2777 to file, and the amount withheld. */
+  forms2777: Array<{ month: string; totalCents: number }>
+  /** Calendar years with dividends paid. */
+  ifuYears: number[]
+}
+
 export interface DeadlineInput {
   company: DeadlineCompany
   fiscalYears: DeadlineFiscalYear[]
@@ -248,6 +258,13 @@ export interface DeadlineInput {
    * (lib/payroll-tax): liability and frequency of the relevés 2501.
    */
   payrollTax?: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual'; dueCents?: number; known?: boolean; annualTaxCents?: number | null; association?: boolean; event?: { kind: 'transfer_or_end' | 'death'; date: string } | null }>
+  /**
+   * Dividends recorded on the dividends page (lib/dividends): each
+   * distribution with the closing of its exercice (nine months to pay it,
+   * C. com. L232-13), the months whose payments bore a withholding (a
+   * 2777-SD each) and the years with payments (an IFU each).
+   */
+  dividends?: DeadlineDividends
   /** First and last day of the range, both included (yyyy-mm-dd). */
   from: string
   to: string
@@ -1422,9 +1439,58 @@ function payrollTaxDeadlines(input: DeadlineInput): Candidate[] {
   return out
 }
 
+// ------------------------------------------------------------ dividends
+
+/**
+ * The dividend deadlines (lib/dividends): the payment of each distribution
+ * within nine months of the closing (dividendPaymentDeadline), the 2777-SD
+ * of each month with a withholding and the IFU of each year with payments
+ * (their days from lib/dividends/law-missing.ts until @kledg/law gives
+ * them). Kept as written, not postponed.
+ */
+function dividendDeadlines(input: DeadlineInput): Candidate[] {
+  const dividends = input.dividends
+  if (!dividends) return []
+  const out: Candidate[] = []
+  for (const d of dividends.distributions) {
+    const law = paymentDeadlineOf(d.closing)
+    if (law === null) continue
+    const left = d.totalCents - d.paidCents
+    out.push({
+      key: d.id,
+      ruleId: 'dividendes-paiement',
+      legalDate: law.deadline,
+      label: `Paiement des dividendes votés le ${formatIsoDateFr(d.decidedOn)} (${formatCentsFr(d.totalCents)})`,
+      note:
+        left <= 0
+          ? 'Dividendes entièrement payés.'
+          : `Reste à payer\u00a0: ${formatCentsFr(left)}, au plus tard neuf mois après la clôture du ${formatIsoDateFr(d.closing)} (sauf prolongation par décision de justice).`,
+    })
+  }
+  for (const f of dividends.forms2777) {
+    const [y, m] = f.month.split('-').map(Number)
+    out.push({
+      key: f.month,
+      ruleId: 'dividendes-2777',
+      legalDate: form2777DueDate(f.month).dueDate,
+      label: `Déclaration 2777 et paiement des prélèvements sur les dividendes de ${MONTHS[m - 1]} ${y}`,
+      note: `Montant retenu à verser\u00a0: ${formatCentsFr(f.totalCents)}.`,
+    })
+  }
+  for (const year of dividends.ifuYears) {
+    out.push({
+      key: String(year),
+      ruleId: 'dividendes-ifu',
+      legalDate: ifuDueDate(year).dueDate,
+      label: `IFU (2561) des dividendes payés en ${year} et copie aux bénéficiaires`,
+    })
+  }
+  return out
+}
+
 // ------------------------------------------------------------ entry point
 
-const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7 } as const
+const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7, dividendes: 8 } as const
 
 /** The deadlines dated from `from` to `to` (both included), in date order. */
 export function computeDeadlines(given: DeadlineInput): Deadline[] {
@@ -1440,6 +1506,7 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...legalDeadlines(input, spans),
     ...trainingDeadlines(input, spans),
     ...payrollTaxDeadlines(input),
+    ...dividendDeadlines(input),
   ]
   const byId = new Map<string, Deadline>()
   for (const candidate of candidates) {
