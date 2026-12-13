@@ -37,6 +37,7 @@ interface Detail {
   /** A sale due beyond the general rule of L441-10, with the cases that allow it. */
   dueDateWarning?: string | null
   vatRateWarning?: string | null
+  ossThresholdWarning?: string | null
   label: string | null
   status: InvoiceStatus
   source: 'MANUAL' | 'QONTO' | 'STRIPE' | 'E_INVOICE'
@@ -473,6 +474,11 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
             {invoice.vatRateWarning ? (
               <p className="text-muted-foreground text-sm" data-testid="vat-rate-warning">
                 {invoice.vatRateWarning}
+              </p>
+            ) : null}
+            {invoice.ossThresholdWarning ? (
+              <p className="text-muted-foreground text-sm" data-testid="oss-threshold-warning">
+                {invoice.ossThresholdWarning}
               </p>
             ) : null}
             {invoice.vatExemptionMentions?.length ? (

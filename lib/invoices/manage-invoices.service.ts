@@ -51,6 +51,7 @@ import { assertInvoiceAmountsFit } from './amount-bounds'
 import { assertOutsideRunningSeries, loadNumberingSettings, lockInvoiceNumbers, peekNextNumber } from './numbering/series'
 import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
 import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './vat-rates'
+import { ossThresholdOn } from './oss-threshold.service'
 import { defaultDueDate, dueDateWarning, invoiceStatus, remainingCents, type InvoiceStatus } from './status'
 import { MAX_TERMS_DAYS } from '@/lib/reports/third-parties/payment-terms'
 import { checkApprovedState } from '@/lib/approved-state/guard'
@@ -350,9 +351,17 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
   // The seat decides the VAT territory; the company's address when no seat is recorded
   const seat = company?.headquartersAddress ?? company?.address ?? null
   const companyMention = hasExempt ? (company?.vatExemptionMention ?? null) : null
+  // A sale taxed in another member state: the 10 000 EUR threshold on what Kledg booked (oss-threshold.service.ts)
+  const day = calendarDayOf(row.issueDate) as string
+  const ossThreshold =
+    sale && row.vatCountry && row.typeCode !== '381'
+      ? await ossThresholdOn(companyId, day, { db, unpostedCents: row.entryId ? 0 : (parseCents(row.totalExclTax) ?? 0) })
+      : null
   return {
     ...summaryOf(row),
     provisionalNumber,
+    /** A sale taxed abroad while the sales taxed abroad are below the threshold of CGI art. 259 D, II, 1: right only with the option. */
+    ossThresholdWarning: ossThreshold?.warning ?? null,
     /** A sale at a rate of another French territory than the seller's (vat-rates.ts); never for a sale taxed in another member state. */
     vatRateWarning:
       sale && !row.vatCountry
