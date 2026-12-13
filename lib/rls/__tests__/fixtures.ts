@@ -440,6 +440,9 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('vat_return_filings'), companyId, form: 'CA3', periodKey: '2026-09', periodStart: day('2026-09-01'), periodEnd: day('2026-09-30'), filedOn: day('2026-10-15'), amountDue: 120, creditAmount: 0 },
       })
       record('vat_return_filings', p, id('vat_return_filings'))
+      // What the user typed for that return and the books do not hold (lib/vat-returns/adjustments.ts)
+      await prisma.vatReturnAdjustment.create({ data: { id: id('vat_return_adjustments'), companyId, form: 'CA3', periodKey: '2026-09', assimilatedTaxes: 70 } })
+      record('vat_return_adjustments', p, id('vat_return_adjustments'))
       // The impôt sur les sociétés of the fiscal year, filed (lib/corporate-tax)
       await prisma.corporateTaxReturn.create({
         data: {

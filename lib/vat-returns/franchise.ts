@@ -28,8 +28,20 @@
  * the "exonération dérogatoire" of L233-15, 1°) and the sales taxed in
  * another member state (not "réalisées en France", 293 D, I, A; from 2027
  * they count only for the European ceiling, L233-14). Exports and
- * intra-Community supplies stay in (293 D, I, B, 3° and 4°). Sales booked
- * without a Kledg invoice cannot be told apart and stay in. Services
+ * intra-Community supplies stay in (293 D, I, B, 3° and 4°). The entry
+ * lines carry no VAT code and the PCG accounts do not separate exempt sales
+ * from taxed ones, so sales booked without a Kledg invoice are told apart
+ * by one marker only: the treatment the company gives a class 70 account on
+ * the deduction coefficient page (revenue_account_settings, longest root
+ * first, lib/vat-deduction/revenue.ts). An account marked "excluded"
+ * (débours, accessory financial or real estate income, non-taxable
+ * subsidies: in neither term of the coefficient, CGI ann. II art. 206, III,
+ * 3) is left out (withoutExcludedAccounts below): those amounts are no
+ * consideration for a supply, or accessory operations 293 D, I, B, 5° does
+ * not count. An account marked "exempt" stays in: that marker also covers
+ * the real estate, financial and insurance operations that count when they
+ * are the usual activity (293 D, I, B, 5°; from 2027 CIBS art. L233-16),
+ * and leaving them out would under-count. Services
  * are 704, 705 and 706; sales to consume on the spot and lodging cannot be
  * told apart and count as services (the cautious side). For an avocat,
  * auteur or artiste-interprète, the whole turnover is compared with the
@@ -144,6 +156,47 @@ export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[]): 
     const cap = (cents: number, off: number) => (cents >= 0 ? Math.max(cents - off, 0) : cents - off)
     return { day: d.day, totalCents: cap(d.totalCents, less.totalCents), servicesCents: cap(d.servicesCents, less.servicesCents) }
   })
+}
+
+/** Turnover of one class 70 account on a day (books or invoice lines), cents. */
+export interface AccountTurnoverDay {
+  day: string
+  accountCode: string
+  totalCents: number
+}
+
+/** The treatment a company gives a revenue account or one of its roots (revenue_account_settings). */
+export interface RevenueTreatment {
+  accountCode: string
+  vatTreatment: string | null
+}
+
+/** Services in the sense of the services ceiling: 704, 705 and 706. */
+const isServicesAccount = (code: string) => code.startsWith('704') || code.startsWith('705') || code.startsWith('706')
+
+/** The setting of an account: exact code, else its longest root (as lib/vat-deduction/revenue.ts settingFor). */
+function treatmentOf(code: string, settings: readonly RevenueTreatment[]): string | null {
+  let best: RevenueTreatment | null = null
+  for (const s of settings) if (code.startsWith(s.accountCode) && (!best || s.accountCode.length > best.accountCode.length)) best = s
+  return best?.vatTreatment ?? null
+}
+
+/**
+ * Turnover by day without the class 70 accounts the company marked
+ * "excluded" (see the header): the books and the invoice lines alike, so
+ * an invoiced line on such an account is not taken off twice. Services are
+ * the lines on 704, 705 and 706.
+ */
+export function withoutExcludedAccounts(rows: readonly AccountTurnoverDay[], settings: readonly RevenueTreatment[]): TurnoverDay[] {
+  const days = new Map<string, TurnoverDay>()
+  for (const row of rows) {
+    if (treatmentOf(row.accountCode, settings) === 'excluded') continue
+    const day = days.get(row.day) ?? { day: row.day, totalCents: 0, servicesCents: 0 }
+    day.totalCents += row.totalCents
+    if (isServicesAccount(row.accountCode)) day.servicesCents += row.totalCents
+    days.set(row.day, day)
+  }
+  return [...days.values()].sort((a, b) => a.day.localeCompare(b.day))
 }
 
 export interface FranchiseCheckInput {

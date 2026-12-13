@@ -14,10 +14,13 @@
  *   2, 3 and 3 bis, LEGIARTI000051190827);
  * - réel simplifié: CA12 of the calendar year for an exercice closed on
  *   31 December (CGI art. 287, 3; BOI-TVA-DECLA-20-20-30-10), until 2026;
- *   the annual return of an exercice that does not end on 31 December
- *   (due three months after the closing, CIBS art. A161-28; kept until the
- *   end of the exercice that includes 31 December 2026, art. 287, NOTA) is
- *   'not-covered': the calendar dates it, the worksheet does not prepare it;
+ *   for an exercice that does not end on 31 December, the annual return of
+ *   the exercice (due three months after the closing, CIBS art. A161-28;
+ *   kept until the end of the exercice that includes 31 December 2026, art.
+ *   287, NOTA) and the start and end periods of CIBS art. D162-2 (from
+ *   1 January to the first closing, from the opening to 31 December when
+ *   the regime stops, the calendar year without a closing): the deadline
+ *   calendar dates them and gives their days (rangePeriodsOf below);
  * - réel simplifié after its end: CA3 as above (loi n° 2025-127, art. 38);
  * - franchise en base (CGI art. 293 B), or exemption without taxable
  *   operations: no return.
@@ -25,7 +28,8 @@
 
 import { vatFilingAt, type DeadlineCompany } from '@/lib/deadlines/engine'
 import type { DeadlineSettings } from '@/lib/deadlines/settings'
-import { parsePeriodKey } from './period-keys'
+import { formatIsoDateFr } from '@/lib/utils/date'
+import { isRangePeriodKey, parsePeriodKey } from './period-keys'
 
 export { PERIOD_KEY_PATTERN } from './period-keys'
 
@@ -50,7 +54,11 @@ const QUARTERS = ['1er', '2e', '3e', '4e']
 const pad = (n: number) => String(n).padStart(2, '0')
 const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate()
 
-/** The period of a key (the form follows the key: a year is a CA12, a month or a quarter a CA3). */
+/**
+ * The period of a calendar key (the form follows the key: a year is a CA12,
+ * a month or a quarter a CA3). Null for a key that is not one, and for the
+ * CA12 keyed by its days: its dates are the company's (rangePeriodsOf).
+ */
 export function periodOfKey(key: string): VatPeriod | null {
   const parsed = parsePeriodKey(key)
   if (!parsed) return null
@@ -127,9 +135,37 @@ export function deadlineIdOfPeriod(period: Pick<VatPeriod, 'id' | 'form'>): stri
   return `${period.form === 'CA12' ? 'tva-ca12' : 'tva-ca3'}:${period.id}`
 }
 
-/** The period before `period` of the same frequency (the previous return). */
+/**
+ * The CA12 the deadline calendar dates for an exercice that does not end on
+ * 31 December (lib/deadlines/engine.ts, `period` of its tva-ca12
+ * deadlines): the return of the exercice, and the periods of CIBS art.
+ * D162-2 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049803740;
+ * `simplifiedRegimeFirstPeriod`, `simplifiedRegimeLastPeriod` and
+ * `simplifiedRegimeAdditionalPeriod` of @kledg/law, called by the engine):
+ * "1° La première période déclarative relevant du régime simplifié débute
+ * le 1er janvier et s'achève à la clôture de l'exercice comptable
+ * intervenant la même année", "2° La dernière période déclarative [...]
+ * débute à l'ouverture de l'exercice comptable et s'achève le 31 décembre
+ * de la même année", 3° the calendar year without any closing.
+ * Keyed like the deadline ("exercice-2026-06-30",
+ * "periode-2026-07-01-2026-12-31"), the same CA12 form (3517-S-SD, CA12 E).
+ */
+export function rangePeriodsOf(deadlines: ReadonlyArray<{ id: string; ruleId: string; period?: { start: string; end: string } }>): VatPeriod[] {
+  const out: VatPeriod[] = []
+  for (const deadline of deadlines) {
+    if (deadline.ruleId !== 'tva-ca12' || !deadline.period) continue
+    const id = deadline.id.slice(deadline.id.indexOf(':') + 1)
+    if (!isRangePeriodKey(id) || out.some((p) => p.id === id)) continue
+    const { start, end } = deadline.period
+    out.push({ id, form: 'CA12', frequency: 'annual', start, end, label: `du ${formatIsoDateFr(start)} au ${formatIsoDateFr(end)}` })
+  }
+  return out
+}
+
+/** The period before `period` of the same frequency (the previous return); for a CA12 keyed by its days, the calendar year before it. */
 export function previousPeriodKey(period: Pick<VatPeriod, 'id'>): string {
-  const parsed = parsePeriodKey(period.id) as { year: number; month?: number; quarter?: number }
+  const parsed = parsePeriodKey(period.id)
+  if (!parsed) return String(Number(/\d{4}/.exec(period.id)?.[0] ?? 0) - 1)
   if (parsed.month) return parsed.month === 1 ? `${parsed.year - 1}-12` : `${parsed.year}-${pad(parsed.month - 1)}`
   if (parsed.quarter) return parsed.quarter === 1 ? `${parsed.year - 1}-T4` : `${parsed.year}-T${parsed.quarter - 1}`
   return String(parsed.year - 1)

@@ -197,6 +197,7 @@ model Company {
   accountsApprovals          AccountsApproval[]
   simpleModeEntries          SimpleModeEntry[]
   vatReturnFilings           VatReturnFiling[]
+  vatReturnAdjustments       VatReturnAdjustment[]
   corporateTaxReturns        CorporateTaxReturn[]
   remunerationScenarios      RemunerationScenario[]
   localTaxYears              LocalTaxYear[]
@@ -2867,7 +2868,7 @@ model VatReturnFiling {
   companyId    String
   /// CA3 or CA12.
   form         String
-  /// yyyy-mm (monthly CA3), yyyy-Tn (quarterly CA3) or yyyy (CA12), as the deadline calendar keys them.
+  /// yyyy-mm (monthly CA3), yyyy-Tn (quarterly CA3) or yyyy (CA12), as the deadline calendar keys them; exercice-<end> or periode-<start>-<end> for the CA12 of a shifted exercice (CIBS art. D162-2).
   periodKey    String
   periodStart  DateTime
   periodEnd    DateTime
@@ -2888,6 +2889,41 @@ model VatReturnFiling {
   @@unique([companyId, periodKey])
   @@index([companyId])
   @@map("vat_return_filings")
+}
+
+/// What a VAT return asks and the books do not hold
+/// (docs/declarations-tva.md, lib/vat-returns/adjustments.service.ts): the
+/// amounts the user types for a period, which the worksheet then carries to
+/// their lines and totals (CA3 lines X5, 28, 29, Z5, AA, AB, 32; CA12 lines
+/// X5, 54, 55, Z5, 56). A null amount is not answered: its line stays to
+/// fill by hand.
+model VatReturnAdjustment {
+  id               String   @id @default(cuid())
+  companyId        String
+  /// CA3 or CA12.
+  form             String
+  /// Period key of the worksheet (lib/vat-returns/period-keys.ts).
+  periodKey        String
+  /// Energy excise credits found (line X4): imputed on the VAT on line X5, within the VAT due.
+  exciseCredit     Decimal? @db.Decimal(15, 2)
+  /// Energy excise due (line Z4, carried to line Z5).
+  exciseDue        Decimal? @db.Decimal(15, 2)
+  /// Taxes assimilées: CA3 line 29 (total of annex 3310 A), CA12 line 55 (total of lines 36 to 94).
+  assimilatedTaxes Decimal? @db.Decimal(15, 2)
+  /// CA3: member of a group that opted for the consolidated payment (CGI art. 1693 ter): lines AA and AB.
+  groupMember      Boolean  @default(false)
+  /// Bases typed for the lines of operations the books cannot tell (CA3 A5, B1, B3, E4 to E6, F1, F3 to F7, F9; CA12 01, 3B, 4B, 4D): line code to integer cents.
+  baseLines        Json     @default("{}")
+  updatedById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  /// One row per period of a company.
+  @@unique([companyId, periodKey])
+  @@index([companyId])
+  @@map("vat_return_adjustments")
 }
 
 /// The impôt sur les sociétés of a fiscal year (docs/impot-societes.md):

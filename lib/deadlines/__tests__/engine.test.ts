@@ -318,7 +318,12 @@ describe('TVA, réel simplifié with an exercice not closed on 31 December (CGI 
     ])
     expect(annual[0].label).toBe("Déclaration annuelle de TVA de l'exercice clos le 30/06/2026")
     expect(annual[1].note).toMatch(/exercice qui comprend le 31 décembre 2026/)
-    expect(annual[1].note).toMatch(/ne prépare pas/)
+    // Their days, for the worksheet of the VAT returns page (GAPS 41)
+    expect(annual.map((d) => d.period)).toEqual([
+      { start: '2025-07-01', end: '2026-06-30' },
+      { start: '2026-07-01', end: '2027-06-30' },
+    ])
+    expect(annual[1].note).not.toMatch(/ne prépare pas/)
     // No calendar-year CA12, no CA3 before the end of the exercice
     expect(byId(deadlines, 'tva-ca12:2026')).toBeUndefined()
     expect(ofRule(deadlines, 'tva-ca3').map((d) => d.id)).toEqual(['tva-ca3:2027-T3'])
@@ -400,7 +405,7 @@ describe('TVA, réel simplifié: start and end periods of a shifted exercice (CI
     ])
     const last = byId(deadlines, 'tva-ca12:periode-2025-07-01-2025-12-31')
     expect(last?.note).toContain('CIBS, art. D162-2, 2°')
-    expect(last?.note).toMatch(/ne prépare pas/)
+    expect(last?.period).toEqual({ start: '2025-07-01', end: '2025-12-31' })
     expect(simplifiedRegimeLastPeriod({ asOf: '2025-12-31', exerciceStart: '2025-07-01' })).toMatchObject({ applicable: true, start: '2025-07-01', end: '2025-12-31' })
     // CA3 from January 2026, no return of the exercice closed on 30 June 2026
     expect(byId(deadlines, 'tva-ca12:exercice-2026-06-30')).toBeUndefined()

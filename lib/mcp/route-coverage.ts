@@ -260,6 +260,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'GET /api/companies/[id]/vat-returns': { tools: ['get_vat_return'] },
   'GET /api/companies/[id]/vat-returns/oss': { tools: ['get_oss_return'] },
   'POST /api/companies/[id]/vat-returns/settlement': { tools: ['prepare_vat_settlement'] },
+  'PUT /api/companies/[id]/vat-returns/adjustments': { tools: ['set_vat_return_adjustments'] },
   'GET /api/companies/[id]/invoice-numbering': { tools: ['get_company_settings'] },
   'PUT /api/companies/[id]/invoice-numbering': { tools: ['update_company_settings'] },
   'GET /api/companies/[id]/vat-settings': { tools: ['get_company_settings'] },

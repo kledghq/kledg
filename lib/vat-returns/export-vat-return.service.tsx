@@ -23,7 +23,7 @@ export const VatReturnExportQuerySchema = VatReturnQuerySchema.extend({
 })
 export type VatReturnExportQuery = z.infer<typeof VatReturnExportQuerySchema>
 
-const STATUS = { computed: 'Calculé', manual: 'À remplir', total: 'Total' } as const
+const STATUS = { computed: 'Calculé', entered: 'Saisi', manual: 'À remplir', total: 'Total' } as const
 const SEVERITY = { blocking: 'À corriger', warning: 'À vérifier', info: 'Information', ok: 'OK' } as const
 const books = (cents: number | null) => (cents === null ? '' : centsToFecAmount(cents))
 

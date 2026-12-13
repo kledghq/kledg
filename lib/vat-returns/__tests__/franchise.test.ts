@@ -16,7 +16,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { franchiseReferenceAmounts } from '@kledg/law'
-import { checkFranchiseCeilings, franchiseCeilingsOn, franchiseTurnover, proratedCeiling, type FranchiseCheckInput } from '../franchise'
+import { checkFranchiseCeilings, franchiseCeilingsOn, franchiseTurnover, proratedCeiling, withoutExcludedAccounts, type FranchiseCheckInput } from '../franchise'
 
 const input = (over: Partial<FranchiseCheckInput> = {}): FranchiseCheckInput => ({
   asOf: '2026-12-10',
@@ -133,6 +133,33 @@ describe('turnover compared with the French ceilings (CGI art. 293 D, I, LEGIART
     // The credit note of an exempt sale lowered class 70 by 1 000 €: it comes back in, the sale itself being left out
     expect(franchiseTurnover([{ day: '2027-02-03', totalCents: -100_000, servicesCents: 0 }], [{ day: '2027-02-03', totalCents: -100_000, servicesCents: 0 }])).toEqual([{ day: '2027-02-03', totalCents: 0, servicesCents: 0 }])
     expect(franchiseTurnover([{ day: '2027-02-03', totalCents: 400_000, servicesCents: 0 }], [{ day: '2027-02-03', totalCents: -100_000, servicesCents: 0 }])).toEqual([{ day: '2027-02-03', totalCents: 500_000, servicesCents: 0 }])
+  })
+
+  it('leaves out the class 70 accounts marked "excluded", invoiced or not, and keeps the ones marked "exempt" (293 D, I, B, 5°; L233-16; GAPS 32)', () => {
+    const rows = [
+      { day: '2026-02-01', accountCode: '706000', totalCents: 500_000 },
+      { day: '2026-02-01', accountCode: '707000', totalCents: 2 ** 31 + 1 },
+      // Débours re-invoiced on 7088, marked excluded on its root 708
+      { day: '2026-02-01', accountCode: '708800', totalCents: 300_000 },
+      // A taxable sub-account under the excluded root: the longest root wins
+      { day: '2026-02-02', accountCode: '708500', totalCents: 100_000 },
+      // Real estate let without VAT, marked exempt: counted when it is the usual activity
+      { day: '2026-02-02', accountCode: '706300', totalCents: 200_000 },
+    ]
+    const settings = [
+      { accountCode: '708', vatTreatment: 'excluded' },
+      { accountCode: '7085', vatTreatment: 'taxable' },
+      { accountCode: '7063', vatTreatment: 'exempt' },
+    ]
+    expect(withoutExcludedAccounts(rows, settings)).toEqual([
+      { day: '2026-02-01', totalCents: 2 ** 31 + 500_001, servicesCents: 500_000 },
+      { day: '2026-02-02', totalCents: 300_000, servicesCents: 200_000 },
+    ])
+    // Without settings: every account counts, services on 704, 705 and 706
+    expect(withoutExcludedAccounts(rows, [])).toEqual([
+      { day: '2026-02-01', totalCents: 2 ** 31 + 800_001, servicesCents: 500_000 },
+      { day: '2026-02-02', totalCents: 300_000, servicesCents: 200_000 },
+    ])
   })
 
   it('agrees with @kledg/law from 2027: the French ceiling counts the national operations only, the European one adds the other member states', () => {

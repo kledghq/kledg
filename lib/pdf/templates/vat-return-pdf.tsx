@@ -30,7 +30,7 @@ const styles = StyleSheet.create({
 
 const euros = (value: number | null) => (value === null ? '' : String(value))
 const books = (cents: number | null) => (cents === null ? '' : formatAmount(cents / 100))
-const STATUS = { computed: 'Calculé', manual: 'À remplir', total: 'Total' } as const
+const STATUS = { computed: 'Calculé', entered: 'Saisi', manual: 'À remplir', total: 'Total' } as const
 
 export function VatReturnPDF({ view, companyName, generatedOn }: { view: VatReturnView; companyName: string; generatedOn: string }) {
   const period = view.period
