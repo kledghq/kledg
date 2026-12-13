@@ -33,7 +33,7 @@ import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { calendarDayOf, todayUtc, utcDaysInclusive } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { mulDiv } from './income-tax'
-import { contributionContext, PASS_CENTS, RULES_YEAR } from './rules'
+import { contributionContext, fiscalYearMonths, PASS_CENTS, RULES_YEAR } from './rules'
 import { RemunerationOverridesSchema, type DirectorStatus, type RemunerationInputs } from './schemas'
 import { toSavedScenario, type SavedScenario } from './save-remuneration-scenario.service'
 import { simulate, type Simulation } from './simulate'
@@ -300,6 +300,8 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     mixBp: 5_000,
     // The ceiling and the SMIC are those of the calendar year the fiscal year ends in (the nearest year known otherwise).
     ceilingYear: Number(fy.endDate.slice(0, 4)),
+    // A fiscal year that is not of twelve months: the ceiling of its months (CSS art. R242-2).
+    ...(fiscalYearMonths(fy.startDate, fy.endDate) !== 12 && { payMonths: fiscalYearMonths(fy.startDate, fy.endDate) }),
   }
   const scenario = scenarioRow ? toSavedScenario(scenarioRow) : null
   const inputs: RemunerationInputs = { ...defaults, ...(scenario?.inputs ?? {}), ...overrides }

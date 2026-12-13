@@ -43,6 +43,17 @@ const InputSchema = z.object({
   headcount: z.number().int().min(0).max(1_000_000).optional().describe('Assimilé salarié: headcount of the company. From 11: forfait social of 8 % on prévoyance, versement mobilité, training contribution at 1 %; from 50: FNAL at 0,50 %. Fewer than 11 by default.'),
   accidentRatePercent: percent.optional().describe('Assimilé salarié: AT/MP rate notified to the company, in percent (an indicative 0,75 % by default).'),
   mobilityRatePercent: z.number().min(0).max(5).multipleOf(0.01).optional().describe('Assimilé salarié: local rate of the versement mobilité, in percent, applied from 11 employees.'),
+  payMonths: z.number().int().min(1).max(24).optional().describe('Assimilé salarié: months of the fiscal year the director is in office and paid (1 to 24); the social security ceiling is that of these months (CSS R242-2). By default the months of the fiscal year.'),
+  otherReferenceIncome: eurosInput.min(0).optional().describe('Other amounts of the household’s revenu fiscal de référence (CGI 1417, IV, 1°, a to e: deducted PER contributions, exempt income...), in euros; added to the net taxable income for the contributions on high incomes.'),
+  highIncomeSmoothing: z
+    .object({
+      previousYearReferenceIncome: eurosInput.min(0).describe('Revenu fiscal de référence of the previous year, in euros.'),
+      yearBeforeReferenceIncome: eurosInput.min(0).describe('Revenu fiscal de référence of the year before, in euros.'),
+      liableBothYears: z.boolean().describe('The household was liable to the income tax both years for more than half of its income.'),
+    })
+    .optional()
+    .describe('Smoothing of an exceptional income of the contribution on high incomes (CGI 223 sexies, II, 1). None by default.'),
+  dependents: z.number().int().min(0).max(40).optional().describe('Dependants of the household (CGI 196 to 196 B), 1 500 € each in the contribution différentielle (CGI 224); estimated from the parts by default.'),
   ceilingYear: z.number().int().min(2000).max(2100).optional().describe('Year of the social security ceiling and of the SMIC; by default the year the fiscal year ends in. A year Kledg does not know is replaced by the nearest one, with a note.'),
   dividendTaxation: z.enum(DIVIDEND_TAXATIONS).optional().describe('pfu (flat tax), bareme (progressive scale with the 40 % abatement) or best (the better of the two).'),
   distributionPercent: percent.optional().describe('Share of the distributable profit paid as dividends, in percent (100 by default).'),
@@ -59,7 +70,7 @@ export function registerRemunerationReadTools(server: McpServer, guard: CompanyG
       title: 'Simulation rémunération et dividendes du dirigeant',
       description: describeTool({
         summary:
-          'Simulates, for the director-shareholder of a company at the IS, what remains after pay or dividends for a fiscal year: the result before the director’s pay is read from the books (year to date, projected, or last closed year; 644 and 646 added back) and can be overridden; the status comes from the legal form (assimilé salarié for SAS, SASU, SA, minority gérant; TNS for a majority gérant of SARL or EURL). Compares four scenarios side by side: all remuneration, all dividends, a mix, and the optimum that maximises the director’s net income within the distributable profit. Each scenario gives the cost for the company, the IS (15 % then 25 %), the legal reserve (C. com. L232-10), the dividends, the social contributions (approximated 2026 rates, with the social security ceiling of the year the fiscal year ends in: 48 060 € in 2026; FNAL, forfait social, versement mobilité and training contribution by headcount), the prélèvements sociaux of 18,6 % or the TNS contributions on the dividends of the manager, the spouse or PACS partner and the minor children above 10 % of their capital, premiums and current accounts (CSS L136-3, II, 2°), the income tax (scale of LFI 2026, quotient familial, PFU 12,8 % or scale with the 40 % abatement, contribution exceptionnelle sur les hauts revenus of CGI 223 sexies) and the net income. An indicative simulation, never advice: repeat the disclaimer to the user.',
+          'Simulates, for the director-shareholder of a company at the IS, what remains after pay or dividends for a fiscal year: the result before the director’s pay is read from the books (year to date, projected, or last closed year; 644 and 646 added back) and can be overridden; the status comes from the legal form (assimilé salarié for SAS, SASU, SA, minority gérant; TNS for a majority gérant of SARL or EURL). Compares four scenarios side by side: all remuneration, all dividends, a mix, and the optimum that maximises the director’s net income within the distributable profit. Each scenario gives the cost for the company, the IS (15 % then 25 %), the legal reserve (C. com. L232-10), the dividends, the social contributions (approximated 2026 rates, with the social security ceiling of the year the fiscal year ends in: 48 060 € in 2026; FNAL, forfait social, versement mobilité and training contribution by headcount), the prélèvements sociaux of 18,6 % or the TNS contributions on the dividends of the manager, the spouse or PACS partner and the minor children above 10 % of their capital, premiums and current accounts (CSS L136-3, II, 2°), the income tax (scale of LFI 2026, quotient familial, PFU 12,8 % or scale with the 40 % abatement, contribution exceptionnelle sur les hauts revenus of CGI 223 sexies with the smoothing of II when the two previous reference incomes are given, contribution différentielle of CGI 224 from the 2025 incomes, on the revenu fiscal de référence of CGI 1417, IV) and the net income (of the household when the spouse or minor children of a TNS hold shares: their dividends are in its income). An indicative simulation, never advice: repeat the disclaimer to the user.',
         access: 'read',
         permission: REMUNERATION_READ,
         amounts: 'euros',
@@ -87,6 +98,16 @@ export function registerRemunerationReadTools(server: McpServer, guard: CompanyG
           ...(args.headcount !== undefined && { headcount: args.headcount }),
           ...(args.accidentRatePercent !== undefined && { accidentRateBp: bp(args.accidentRatePercent) }),
           ...(args.mobilityRatePercent !== undefined && { mobilityRateBp: bp(args.mobilityRatePercent) }),
+          ...(args.payMonths !== undefined && { payMonths: args.payMonths }),
+          ...(args.otherReferenceIncome !== undefined && { otherReferenceIncomeCents: centsFromEuros(args.otherReferenceIncome, 'Autres montants du revenu fiscal de référence') }),
+          ...(args.highIncomeSmoothing !== undefined && {
+            highIncomeSmoothing: {
+              previousYearCents: centsFromEuros(args.highIncomeSmoothing.previousYearReferenceIncome, 'Revenu fiscal de référence de l’année précédente'),
+              yearBeforeCents: centsFromEuros(args.highIncomeSmoothing.yearBeforeReferenceIncome, 'Revenu fiscal de référence de l’avant-dernière année'),
+              liableBothYears: args.highIncomeSmoothing.liableBothYears,
+            },
+          }),
+          ...(args.dependents !== undefined && { dependents: args.dependents }),
           ...(args.ceilingYear !== undefined && { ceilingYear: args.ceilingYear }),
           ...(args.dividendTaxation !== undefined && { dividendTaxation: args.dividendTaxation }),
           ...(args.distributionPercent !== undefined && { distributionBp: bp(args.distributionPercent) }),
@@ -126,6 +147,12 @@ export function registerRemunerationReadTools(server: McpServer, guard: CompanyG
                 headcount: i.headcount ?? null,
                 accidentRatePercent: i.accidentRateBp === undefined ? null : i.accidentRateBp / 100,
                 mobilityRatePercent: (i.mobilityRateBp ?? 0) / 100,
+                payMonths: i.payMonths ?? 12,
+                otherReferenceIncome: euros(i.otherReferenceIncomeCents ?? 0),
+                highIncomeSmoothing: i.highIncomeSmoothing
+                  ? { previousYearReferenceIncome: euros(i.highIncomeSmoothing.previousYearCents), yearBeforeReferenceIncome: euros(i.highIncomeSmoothing.yearBeforeCents), liableBothYears: i.highIncomeSmoothing.liableBothYears }
+                  : null,
+                dependents: i.dependents ?? null,
                 ceilingYear: i.ceilingYear ?? view.rulesYear,
                 socialSecurityCeiling: euros(view.passCents),
                 householdParts: i.householdParts,
@@ -144,8 +171,8 @@ export function registerRemunerationReadTools(server: McpServer, guard: CompanyG
                   remunerationPercent: s.remunerationShareBp / 100,
                   company: Object.fromEntries(Object.entries(s.company).map(([k, v]) => [k.replace(/Cents$/, ''), euros(v)])),
                   pay: { gross: euros(s.pay.grossCents), employerContributions: euros(s.pay.employerContributionsCents), employeeContributions: euros(s.pay.employeeContributionsCents), net: euros(s.pay.netCents), taxable: euros(s.pay.taxableCents) },
-                  dividends: { received: euros(s.dividends.receivedCents), tnsThreshold: euros(s.dividends.thresholdCents), activityPart: euros(s.dividends.activityPartCents), householdActivityPart: euros(s.dividends.householdActivityPartCents), socialLevies: euros(s.dividends.socialLeviesCents), tnsContributions: euros(s.dividends.tnsContributionsCents), taxation: s.dividends.taxation },
-                  incomeTax: { director: euros(s.incomeTax.directorCents), highIncomeContribution: euros(s.incomeTax.highIncomeContributionCents), marginalRatePercent: s.incomeTax.marginalRateBp / 100, other: s.incomeTax.other ? { taxation: s.incomeTax.other.taxation, director: euros(s.incomeTax.other.directorCents) } : null },
+                  dividends: { received: euros(s.dividends.receivedCents), tnsThreshold: euros(s.dividends.thresholdCents), activityPart: euros(s.dividends.activityPartCents), householdActivityPart: euros(s.dividends.householdActivityPartCents), socialLevies: euros(s.dividends.socialLeviesCents), familyReceived: euros(s.dividends.familyReceivedCents), familySocialLevies: euros(s.dividends.familySocialLeviesCents), tnsContributions: euros(s.dividends.tnsContributionsCents), taxation: s.dividends.taxation },
+                  incomeTax: { director: euros(s.incomeTax.directorCents), highIncomeContribution: euros(s.incomeTax.highIncomeContributionCents), highIncomeSmoothed: s.incomeTax.highIncomeSmoothed, differentialContribution: euros(s.incomeTax.differentialContributionCents), referenceIncome: euros(s.incomeTax.referenceIncomeCents), marginalRatePercent: s.incomeTax.marginalRateBp / 100, other: s.incomeTax.other ? { taxation: s.incomeTax.other.taxation, director: euros(s.incomeTax.other.directorCents) } : null },
                   netIncome: euros(s.person.netIncomeCents),
                   levies: euros(s.leviesCents),
                 }

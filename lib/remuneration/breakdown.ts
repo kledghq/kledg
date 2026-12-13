@@ -33,17 +33,23 @@ const ROWS = [
   row('employee', 'Cotisations retenues sur la paie', 'pay', (s) => s.pay.employeeContributionsCents),
   row('net-pay', 'Rémunération nette', 'pay', (s) => s.pay.netCents),
   row('received', 'Dividendes reçus', 'dividends', (s) => s.dividends.receivedCents),
-  row('levies', 'Prélèvements sociaux (18,6 %)', 'dividends', (s) => s.dividends.socialLeviesCents),
+  row('family-received', 'Dividendes du conjoint et des enfants mineurs', 'dividends', (s) => s.dividends.familyReceivedCents),
+  row('levies', 'Prélèvements sociaux (18,6 %)', 'dividends', (s) => s.dividends.socialLeviesCents + s.dividends.familySocialLeviesCents),
   row('tns-dividends', 'Cotisations sur la part des dividendes au-delà de 10 %', 'dividends', (s) => s.dividends.tnsContributionsCents),
   row('ir', 'Impôt sur le revenu dû à ces revenus', 'tax', (s) => s.person.incomeTaxCents),
   row('net', 'Net pour vous, après impôt', 'result', (s) => s.person.netIncomeCents, true),
   row('total-levies', 'Total des impôts et cotisations', 'result', (s) => s.leviesCents, true),
 ]
 
+/** Rows shown only when a scenario has a figure for them. */
+const OPTIONAL_ROWS = new Set(['family-received'])
+
 export function breakdownRows(simulation: Simulation): BreakdownRow[] {
-  return ROWS.map((r) => ({
+  // TNS with a spouse, PACS partner or minor children holding shares: their dividends are in the household's net.
+  const family = SCENARIO_ORDER.some((id) => simulation.scenarios[id].dividends.familyReceivedCents > 0)
+  return ROWS.filter((r) => !OPTIONAL_ROWS.has(r.id) || SCENARIO_ORDER.some((id) => r.value(simulation.scenarios[id]) !== 0)).map((r) => ({
     id: r.id,
-    label: r.label,
+    label: r.id === 'net' && family ? 'Net pour votre foyer, après impôt' : r.label,
     section: r.section,
     strong: r.strong || undefined,
     values: Object.fromEntries(SCENARIO_ORDER.map((id) => [id, r.value(simulation.scenarios[id])])) as Record<ScenarioId, number>,

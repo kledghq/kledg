@@ -16,27 +16,32 @@
  *    lib/accounting/result-allocation/compute.ts), the distributable profit
  *    of the year (L232-11, here without the report à nouveau of earlier
  *    years) and the share distributed;
- * 4. the director's dividends (his share of the capital), their
- *    prélèvements sociaux of 18,6 %, or, for a TNS, the social contributions
- *    on the part of the dividends of the manager, the spouse or PACS partner
- *    and the minor children above 10 % of the capital and premiums they
- *    hold and of their current accounts (CSS art. L136-3, II, 2°);
+ * 4. the director's dividends (his share of the capital) and, for a TNS,
+ *    those of the spouse or PACS partner and the minor children (their
+ *    share, familyShareBp), their prélèvements sociaux of 18,6 %, or the
+ *    social contributions on the part of these dividends above 10 % of the
+ *    capital and premiums they hold and of their current accounts, owed by
+ *    the director (CSS art. L136-3, II, 2°);
  * 5. the household's income tax with and without this pay and these
- *    dividends (income-tax.ts): the difference is the director's; dividends
- *    at the PFU of 12,8 % or at the scale after the 40 % abatement (CGI art.
+ *    dividends (the director's and the family's, taxed in the same
+ *    household; income-tax.ts): the difference is due to them; dividends at
+ *    the PFU of 12,8 % or at the scale after the 40 % abatement (CGI art.
  *    158, 3, 2°) with the 6,8 % CSG deductible, the better of the two when
- *    asked; and the contribution exceptionnelle sur les hauts revenus (CGI
- *    art. 223 sexies) on the revenu fiscal de référence with and without
- *    them, approximated as the net taxable income plus the dividends not
- *    in it (the 40 % abatement, or the dividends at the PFU: CGI art. 1417,
- *    IV, 1°).
- * The optimiser searches the part C that gives the director the highest
+ *    asked; the contribution exceptionnelle sur les hauts revenus (CGI art.
+ *    223 sexies) on the revenu fiscal de référence, with the smoothing of II
+ *    when the two previous years are given; and the contribution
+ *    différentielle sur les hauts revenus (CGI art. 224) from the incomes of
+ *    2025. The revenu fiscal de référence is that of CGI art. 1417, IV, 1°,
+ *    for the parts the simulator holds: the net taxable income (the scale),
+ *    plus the dividends at the PFU, plus the 40 % abatement (a bis), plus the
+ *    other amounts of a to e entered as one figure.
+ * The optimiser searches the part C that gives the household the highest
  * net income, from 0 to R, on a grid refined around the best point.
  */
 
 import { taxAtRates } from '@/lib/corporate-tax/rules'
 import { legalReserveFor } from '@/lib/accounting/result-allocation/compute'
-import { highIncomeContribution, incomeTax, jointTaxation, mulDiv, rate, salaryAfterDeduction } from './income-tax'
+import { dependentsFromParts, differentialContribution, highIncomeContribution, incomeTax, jointTaxation, mulDiv, rate, salaryAfterDeduction, smoothingApplies, type IncomeTaxResult } from './income-tax'
 import { contributionContext, RULES, RULES_YEAR } from './rules'
 import { employeePayForCost, tnsContributions, tnsPayForCost, type ContributionLine } from './social-contributions'
 import type { DividendTaxation, RemunerationInputs } from './schemas'
@@ -86,6 +91,10 @@ export interface ScenarioResult {
     /** TNS: part of the dividends of the director, the spouse or PACS partner and the minor children above the threshold: the base of the contributions on dividends, owed by the director. */
     householdActivityPartCents: number
     socialLeviesCents: number
+    /** TNS: dividends of the spouse or PACS partner and the minor children (their share of the capital), in the household's income. */
+    familyReceivedCents: number
+    /** Prélèvements sociaux on the family's dividends under the threshold. */
+    familySocialLeviesCents: number
     tnsContributionsCents: number
     taxation: 'pfu' | 'bareme'
     /** IR part of the PFU (12,8 %); 0 with the scale (the dividends are in the scale). */
@@ -98,6 +107,12 @@ export interface ScenarioResult {
     directorCents: number
     /** Part of it that is the contribution exceptionnelle sur les hauts revenus due to these incomes (CGI art. 223 sexies). */
     highIncomeContributionCents: number
+    /** The smoothing of an exceptional income (CGI art. 223 sexies, II, 1) applies with these incomes. */
+    highIncomeSmoothed: boolean
+    /** Part of it that is the contribution différentielle sur les hauts revenus due to these incomes (CGI art. 224). */
+    differentialContributionCents: number
+    /** Revenu fiscal de référence of the household with these incomes (CGI art. 1417, IV, 1°, for the parts held). */
+    referenceIncomeCents: number
     marginalRateBp: number
     /** The other way to tax the dividends, for comparison. */
     other: { taxation: 'pfu' | 'bareme'; directorCents: number } | null
@@ -124,28 +139,62 @@ export interface Simulation {
   notes: string[]
 }
 
+interface HighIncomeLevies {
+  referenceIncomeCents: number
+  highIncomeCents: number
+  smoothed: boolean
+  differentialCents: number
+}
+
+/**
+ * The contributions on high incomes of a household from its income tax by the scale, its dividends at the
+ * PFU (and the PFU on them) and the 40 % abatement of its dividends at the scale.
+ * - Revenu fiscal de référence (CGI art. 1417, IV, 1°): the net taxable income (rounded to the euro as the
+ *   scale is applied), plus the dividends at the PFU, plus the abatement (a bis), plus the other amounts entered.
+ * - CGI art. 223 sexies on it, smoothed (II, 1) when the two previous years are given.
+ * - CGI art. 224 from the incomes of 2025 (the year of the ceiling, the year the fiscal year ends): its
+ *   revenu de référence is the revenu fiscal de référence less the abatement (II, 1°); the contribution of
+ *   223 sexies is taken without the smoothing (IV, B, 1°) and less its part of the abatement (IV, B, 2°),
+ *   in proportion of the incomes (BOI-IR-CDHR-10 §380).
+ */
+function highIncomeLevies(inputs: RemunerationInputs, scale: IncomeTaxResult, flatDividendsCents: number, flatTaxCents: number, abatementCents: number): HighIncomeLevies {
+  const joint = jointTaxation(inputs.householdParts)
+  const reference = scale.taxableIncomeCents + flatDividendsCents + abatementCents + (inputs.otherReferenceIncomeCents ?? 0)
+  const smoothing = inputs.highIncomeSmoothing
+  const highIncomeCents = highIncomeContribution(reference, joint, smoothing)
+  const smoothed = smoothing !== undefined && smoothingApplies(reference, joint, smoothing)
+  let differentialCents = 0
+  if ((inputs.ceilingYear ?? RULES_YEAR) >= RULES.incomeTax.differential.fromIncomeYear) {
+    const income = reference - abatementCents
+    const unsmoothed = highIncomeContribution(reference, joint)
+    differentialCents = differentialContribution({
+      referenceIncomeCents: income,
+      joint,
+      incomeTaxCents: scale.taxCents + flatTaxCents,
+      highIncomeContributionCents: reference > 0 ? mulDiv(unsmoothed, income, reference) : 0,
+      dependents: inputs.dependents ?? dependentsFromParts(inputs.householdParts),
+    })
+  }
+  return { referenceIncomeCents: reference, highIncomeCents, smoothed, differentialCents }
+}
+
 /**
  * Income tax of the household for a given remuneration and dividends, the
- * dividends at the PFU or at the scale, and its contribution on high
- * incomes. The revenu fiscal de référence is approximated: the net taxable
- * income, plus the dividends at the PFU, or plus the 40 % abatement of the
- * dividends at the scale (CGI art. 1417, IV, 1°), so the whole dividends
- * either way, less the deductible CSG at the scale.
+ * dividends at the PFU or at the scale, and its contributions on high
+ * incomes.
  */
 function householdTax(inputs: RemunerationInputs, payTaxableCents: number, dividendCents: number, leviedCents: number, taxation: 'pfu' | 'bareme') {
   const pay = salaryAfterDeduction(payTaxableCents)
-  const joint = jointTaxation(inputs.householdParts)
   if (taxation === 'pfu') {
     const scale = incomeTax(inputs.otherIncomeCents + pay, inputs.householdParts)
-    const highIncomeCents = highIncomeContribution(scale.taxableIncomeCents + dividendCents, joint)
-    return { scaleCents: scale.taxCents, pfuCents: rate(dividendCents, RULES.dividends.pfuIncomeTaxBp), highIncomeCents, marginalRateBp: scale.marginalRateBp }
+    const pfuCents = rate(dividendCents, RULES.dividends.pfuIncomeTaxBp)
+    return { scaleCents: scale.taxCents, pfuCents, marginalRateBp: scale.marginalRateBp, ...highIncomeLevies(inputs, scale, dividendCents, pfuCents, 0) }
   }
   const abatement = rate(dividendCents, RULES.dividends.abatementBp)
   const dividends = dividendCents - abatement
   const deductibleCsg = rate(leviedCents, RULES.dividends.deductibleCsgBp)
   const scale = incomeTax(Math.max(inputs.otherIncomeCents + pay + dividends - deductibleCsg, 0), inputs.householdParts)
-  const highIncomeCents = highIncomeContribution(scale.taxableIncomeCents + abatement, joint)
-  return { scaleCents: scale.taxCents, pfuCents: 0, highIncomeCents, marginalRateBp: scale.marginalRateBp }
+  return { scaleCents: scale.taxCents, pfuCents: 0, marginalRateBp: scale.marginalRateBp, ...highIncomeLevies(inputs, scale, 0, 0, abatement) }
 }
 
 /** One scenario: `costCents` of the budget spent on the remuneration. */
@@ -196,6 +245,7 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
   let threshold: number | null = null
   let activityPart = 0
   let householdActivityPart = 0
+  let familyReceived = 0
   let tnsOnDividends = 0
   if (tns) {
     // CSS art. L136-3, II, 2°: the dividends "perçus par les travailleurs indépendants, leurs conjoints ou les
@@ -207,29 +257,33 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
     const householdReceived = Math.max(Math.floor((dividends * householdShareBp) / 10_000), received)
     const capitalHeld = mulDiv(inputs.capitalCents, householdShareBp, 10_000)
     threshold = rate(capitalHeld + inputs.premiumsCents + inputs.currentAccountCents, RULES.dividends.tnsThresholdBp)
+    // The family's dividends: their share of the distribution, in the household's income (CGI art. 6, 1 and 3).
+    familyReceived = householdReceived - received
     householdActivityPart = Math.max(householdReceived - threshold, 0)
     activityPart = householdReceived > 0 ? mulDiv(householdActivityPart, received, householdReceived) : 0
     if (householdActivityPart > 0) tnsOnDividends = tnsContributions(cost + householdActivityPart, context).totalCents - tnsContributions(cost, context).totalCents
   }
   const levied = received - activityPart
   const socialLevies = rate(levied, RULES.dividends.socialLeviesBp)
+  const familyLevied = familyReceived - (householdActivityPart - activityPart)
+  const familySocialLevies = rate(familyLevied, RULES.dividends.socialLeviesBp)
 
   // 5. Income tax
   const before = incomeTax(inputs.otherIncomeCents, inputs.householdParts)
-  const highIncomeBefore = highIncomeContribution(before.taxableIncomeCents, jointTaxation(inputs.householdParts))
-  const without = before.taxCents + highIncomeBefore
+  const leviesBefore = highIncomeLevies(inputs, before, 0, 0, 0)
+  const without = before.taxCents + leviesBefore.highIncomeCents + leviesBefore.differentialCents
   const options = (['pfu', 'bareme'] as const).map((taxation) => {
-    const t = householdTax(inputs, pay.taxableCents, received, levied, taxation)
-    return { taxation, withCents: t.scaleCents + t.pfuCents + t.highIncomeCents, scaleCents: t.scaleCents, pfuCents: t.pfuCents, highIncomeCents: t.highIncomeCents, marginalRateBp: t.marginalRateBp }
+    const t = householdTax(inputs, pay.taxableCents, received + familyReceived, levied + familyLevied, taxation)
+    return { taxation, withCents: t.scaleCents + t.pfuCents + t.highIncomeCents + t.differentialCents, ...t }
   })
   const choice: DividendTaxation = inputs.dividendTaxation
   const chosen =
     choice === 'best' ? (options[1].withCents < options[0].withCents ? options[1] : options[0]) : options.find((o) => o.taxation === choice) ?? options[0]
-  const other = received > 0 ? options.find((o) => o.taxation !== chosen.taxation) ?? null : null
+  const other = received + familyReceived > 0 ? options.find((o) => o.taxation !== chosen.taxation) ?? null : null
   const directorTax = chosen.withCents - without
 
-  const social = pay.employerContributionsCents + pay.employeeContributionsCents + socialLevies + tnsOnDividends
-  const net = pay.netCents + received - socialLevies - tnsOnDividends - directorTax
+  const social = pay.employerContributionsCents + pay.employeeContributionsCents + socialLevies + familySocialLevies + tnsOnDividends
+  const net = pay.netCents + received + familyReceived - socialLevies - familySocialLevies - tnsOnDividends - directorTax
   return {
     id,
     label: SCENARIO_LABELS[id],
@@ -252,6 +306,8 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
       activityPartCents: activityPart,
       householdActivityPartCents: householdActivityPart,
       socialLeviesCents: socialLevies,
+      familyReceivedCents: familyReceived,
+      familySocialLeviesCents: familySocialLevies,
       tnsContributionsCents: tnsOnDividends,
       taxation: chosen.taxation,
       pfuCents: chosen.pfuCents,
@@ -260,7 +316,10 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
       householdWithoutCents: without,
       householdWithCents: chosen.withCents,
       directorCents: directorTax,
-      highIncomeContributionCents: chosen.highIncomeCents - highIncomeBefore,
+      highIncomeContributionCents: chosen.highIncomeCents - leviesBefore.highIncomeCents,
+      highIncomeSmoothed: chosen.smoothed,
+      differentialContributionCents: chosen.differentialCents - leviesBefore.differentialCents,
+      referenceIncomeCents: chosen.referenceIncomeCents,
       marginalRateBp: chosen.marginalRateBp,
       other: other ? { taxation: other.taxation, directorCents: other.withCents - without } : null,
     },
@@ -339,7 +398,14 @@ function simulationNotes(inputs: RemunerationInputs, scenarios: Record<ScenarioI
   if (inputs.shareBp < 10_000) notes.push('Les dividendes versés aux autres associés sortent aussi de la société : l’optimum ne regarde que votre revenu.')
   if (Object.values(scenarios).some((s) => s.incomeTax.highIncomeContributionCents > 0)) {
     notes.push(
-      'Au-delà de 250 000 € de revenu fiscal de référence (500 000 € pour un couple), la contribution exceptionnelle sur les hauts revenus de 3 % puis 4 % est ajoutée à l’impôt (CGI, art. 223 sexies), sans le lissage d’un revenu exceptionnel. La contribution différentielle (CGI, art. 224) n’est pas simulée.',
+      inputs.highIncomeSmoothing
+        ? 'Au-delà de 250 000 € de revenu fiscal de référence (500 000 € pour un couple), la contribution exceptionnelle sur les hauts revenus de 3 % puis 4 % est ajoutée à l’impôt (CGI, art. 223 sexies), avec le lissage d’un revenu exceptionnel quand ses conditions sont remplies (II, 1) d’après les revenus fiscaux de référence des deux années précédentes saisis.'
+        : 'Au-delà de 250 000 € de revenu fiscal de référence (500 000 € pour un couple), la contribution exceptionnelle sur les hauts revenus de 3 % puis 4 % est ajoutée à l’impôt (CGI, art. 223 sexies). Saisissez les revenus fiscaux de référence des deux années précédentes pour appliquer le lissage d’un revenu exceptionnel (II, 1).',
+    )
+  }
+  if (Object.values(scenarios).some((s) => s.incomeTax.differentialContributionCents !== 0)) {
+    notes.push(
+      `La contribution différentielle sur les hauts revenus (CGI, art. 224) porte l’imposition du foyer à 20\u00a0% de son revenu de référence (revenu fiscal de référence sans l’abattement de 40\u00a0%), après 1\u00a0500\u00a0€ par personne à charge${inputs.dependents === undefined ? ' (nombre estimé d’après les parts)' : ''} et 12\u00a0500\u00a0€ pour un couple. Les revenus exceptionnels retenus pour le quart, les réductions et crédits d’impôt et l’acompte de décembre ne sont pas simulés.`,
     )
   }
   const context = contributionContext(inputs)
@@ -352,7 +418,10 @@ function simulationNotes(inputs: RemunerationInputs, scenarios: Record<ScenarioI
     notes.push('Le taux d’accidents du travail est indicatif (0,75 %)\u00a0: saisissez le taux notifié à la société. Sans effectif saisi, la simulation retient moins de onze salariés (FNAL à 0,10 %, ni forfait social ni versement mobilité).')
   }
   if (inputs.status === 'tns' && (inputs.familyShareBp ?? 0) > 0) {
-    notes.push('Les dividendes reçus par votre conjoint, votre partenaire de PACS ou vos enfants mineurs ne sont pas dans votre revenu ici\u00a0: ajoutez-les aux autres revenus du foyer s’ils sont imposés avec vous.')
+    notes.push('Les dividendes de votre conjoint, de votre partenaire de PACS et de vos enfants mineurs (leur part du capital) sont ajoutés aux revenus du foyer et au net\u00a0: ne les saisissez pas aussi dans les autres revenus. Un conjoint imposé à part (déclaration séparée) n’est pas simulé.')
+  }
+  if (inputs.status === 'assimile' && context.payMonths !== 12) {
+    notes.push(`Rémunération sur ${context.payMonths}\u00a0mois\u00a0: le plafond de la sécurité sociale est celui de ces mois (CSS, art. R242-2), soit ${(context.periodCeilingCents / 100).toLocaleString('fr-FR')}\u00a0€, la rémunération étant supposée répartie sur ces mois. Pour un exercice sur deux années civiles, chaque année est régularisée à part avec son propre plafond\u00a0: la simulation applique celui de ${context.year} à tous les mois.`)
   }
   if (inputs.dividendTaxation !== 'pfu') notes.push('L’option pour le barème est globale : elle vaut pour tous les revenus de capitaux mobiliers et plus-values du foyer de l’année (CGI, art. 200 A, 2).')
   return notes

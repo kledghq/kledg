@@ -25,6 +25,7 @@ import { docsUrl } from '@/lib/docs-links'
 import { breakdownRows, DISCLAIMER, SCENARIO_ORDER, STATUS_LABELS, TAXATION_LABELS } from '@/lib/remuneration/breakdown'
 import { contributionContext, DEFAULT_ACCIDENT_RATE_BP, TNS_TRAINING_KINDS, type TnsTrainingKind } from '@/lib/remuneration/rules'
 import { simulate, type ScenarioId } from '@/lib/remuneration/simulate'
+import { dependentsFromParts } from '@/lib/remuneration/income-tax'
 import type { Basis, RemunerationView } from '@/lib/remuneration/load-remuneration.service'
 import type { DirectorStatus, DividendTaxation, RemunerationInputs } from '@/lib/remuneration/schemas'
 import type { SavedScenario } from '@/lib/remuneration/save-remuneration-scenario.service'
@@ -93,6 +94,14 @@ function PageSkeleton() {
 function InputsCard({ view, inputs, onChange, onReset, changed }: { view: RemunerationView; inputs: RemunerationInputs; onChange: (patch: Partial<RemunerationInputs>) => void; onReset: () => void; changed: boolean }) {
   const [partsText, setPartsText] = React.useState(inputs.householdParts.toLocaleString('fr-FR'))
   const [headcountText, setHeadcountText] = React.useState(inputs.headcount === undefined ? '' : String(inputs.headcount))
+  const [monthsText, setMonthsText] = React.useState(inputs.payMonths === undefined ? '' : String(inputs.payMonths))
+  const [dependentsText, setDependentsText] = React.useState(inputs.dependents === undefined ? '' : String(inputs.dependents))
+  const [previousYear, setPreviousYear] = React.useState<number | null>(inputs.highIncomeSmoothing?.previousYearCents ?? null)
+  const [yearBefore, setYearBefore] = React.useState<number | null>(inputs.highIncomeSmoothing?.yearBeforeCents ?? null)
+  const [liableBothYears, setLiableBothYears] = React.useState(inputs.highIncomeSmoothing?.liableBothYears ?? true)
+  // The smoothing of CGI art. 223 sexies, II needs both previous years: until then, none.
+  const smoothing = (previous: number | null, before: number | null, liable: boolean) =>
+    onChange({ highIncomeSmoothing: previous !== null && before !== null ? { previousYearCents: previous, yearBeforeCents: before, liableBothYears: liable } : undefined })
   return (
     <Card>
       <CardHeader>
@@ -227,9 +236,93 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
               <Field label="Taux du versement mobilité" htmlFor="rem-mobility-rate" hint="Le taux voté là où la société est établie ; appliqué à partir de 11 salariés (CGCT, art. L2333-64).">
                 <PercentInput id="rem-mobility-rate" valueBp={inputs.mobilityRateBp ?? 0} onChange={(mobilityRateBp) => { if (mobilityRateBp <= 500) onChange({ mobilityRateBp }) }} />
               </Field>
+              <Field
+                label="Mois de rémunération sur l’exercice"
+                htmlFor="rem-pay-months"
+                optional
+                hint="Mandat commencé ou terminé en cours d’année, exercice de plus ou moins de douze mois : le plafond de la sécurité sociale est celui de ces mois (CSS, art. R242-2). Vide : douze mois."
+              >
+                <Input
+                  id="rem-pay-months"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={monthsText}
+                  onChange={(e) => {
+                    setMonthsText(e.target.value)
+                    const months = Number(e.target.value.replace(/\s/g, ''))
+                    if (e.target.value.trim() === '') onChange({ payMonths: undefined })
+                    else if (Number.isInteger(months) && months >= 1 && months <= 24) onChange({ payMonths: months })
+                  }}
+                />
+              </Field>
             </>
           ) : null}
         </div>
+        <details className="text-sm">
+          <summary className="cursor-pointer font-medium">Hauts revenus du foyer</summary>
+          <p className="text-muted-foreground mt-2">Contribution exceptionnelle (CGI, art. 223 sexies) et contribution différentielle (CGI, art. 224) sur les hauts revenus, au-delà de 250&nbsp;000&nbsp;€ de revenu fiscal de référence (500&nbsp;000&nbsp;€ pour un couple).</p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Field
+              label="Autres montants du revenu fiscal de référence"
+              htmlFor="rem-other-reference"
+              optional
+              hint="Ajoutés au revenu net imposable (CGI, art. 1417, IV, 1°) : versements sur un PER déduits, revenus exonérés, revenus soumis à un prélèvement libératoire..."
+            >
+              <AmountInput id="rem-other-reference" value={inputs.otherReferenceIncomeCents ?? null} onValueChange={(v) => onChange({ otherReferenceIncomeCents: v ?? undefined })} />
+            </Field>
+            <Field label="Personnes à charge" htmlFor="rem-dependents" optional hint={`1 500 € chacune dans la contribution différentielle. Vide : ${dependentsFromParts(inputs.householdParts)}, d’après les parts.`}>
+              <Input
+                id="rem-dependents"
+                inputMode="numeric"
+                autoComplete="off"
+                value={dependentsText}
+                onChange={(e) => {
+                  setDependentsText(e.target.value)
+                  const dependents = Number(e.target.value.replace(/\s/g, ''))
+                  if (e.target.value.trim() === '') onChange({ dependents: undefined })
+                  else if (Number.isInteger(dependents) && dependents >= 0 && dependents <= 40) onChange({ dependents })
+                }}
+              />
+            </Field>
+            <Field label="Revenu fiscal de référence de l’année précédente" htmlFor="rem-rfr-previous" optional hint="Avec celui de l’avant-dernière année, il permet le lissage d’un revenu exceptionnel (CGI, art. 223 sexies, II).">
+              <AmountInput
+                id="rem-rfr-previous"
+                value={previousYear}
+                onValueChange={(v) => {
+                  setPreviousYear(v)
+                  smoothing(v, yearBefore, liableBothYears)
+                }}
+              />
+            </Field>
+            <Field label="Revenu fiscal de référence de l’avant-dernière année" htmlFor="rem-rfr-before" optional>
+              <AmountInput
+                id="rem-rfr-before"
+                value={yearBefore}
+                onValueChange={(v) => {
+                  setYearBefore(v)
+                  smoothing(previousYear, v, liableBothYears)
+                }}
+              />
+            </Field>
+            <Field label="Imposable à l’impôt sur le revenu ces deux années" htmlFor="rem-rfr-liable" hint="Pour plus de la moitié des revenus du foyer, condition du lissage.">
+              <Select
+                value={liableBothYears ? 'yes' : 'no'}
+                onValueChange={(v) => {
+                  setLiableBothYears(v === 'yes')
+                  smoothing(previousYear, yearBefore, v === 'yes')
+                }}
+              >
+                <SelectTrigger id="rem-rfr-liable" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="yes">Oui</SelectItem>
+                  <SelectItem value="no">Non</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+        </details>
         <details className="text-sm">
           <summary className="cursor-pointer font-medium">Capital, réserve légale et pertes antérieures</summary>
           <div className="mt-3 grid gap-4 sm:grid-cols-3">
