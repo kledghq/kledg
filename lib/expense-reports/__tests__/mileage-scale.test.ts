@@ -1,9 +1,9 @@
 /**
  * Mileage allowances by the official scale (lib/expense-reports/mileage-scale.ts).
- * Source: arrêté du 27 mars 2023 (JORF du 7 avril 2023),
- * BOI-BAREME-000001-20230720; the same scale kept for 2024, 2025 and 2026
- * (URSSAF, Indemnités kilométriques). Electric vehicles: +20 %
- * (BOI-BAREME-000001). Figures below are computed by hand from the
+ * Source: CGI annexe IV, art. 6 B (LEGIARTI000047417683, as written by the
+ * arrêté du 27 mars 2023, JORF du 7 avril 2023), BOI-BAREME-000001-20230720;
+ * the same scale kept for 2024, 2025 and 2026 (URSSAF, Indemnités
+ * kilométriques). Electric vehicles: +20 % (art. 6 B, II). Figures below are computed by hand from the
  * published formulas.
  */
 
@@ -16,7 +16,7 @@ const trip = (over: Partial<Parameters<typeof mileageAllowance>[0]> = {}) =>
 describe('mileage scale per year', () => {
   it('knows the scales of 2022 to 2026, each with its source, and refuses any other year', () => {
     expect(Object.keys(MILEAGE_SCALES).map(Number)).toEqual([2022, 2023, 2024, 2025, 2026])
-    for (const year of [2022, 2023, 2024, 2025, 2026]) expect(mileageScaleOf(year)?.source).toMatch(/Arrêté du 27 mars 2023/)
+    for (const year of [2022, 2023, 2024, 2025, 2026]) expect(mileageScaleOf(year)?.source).toMatch(/^CGI, annexe IV, art\. 6 B \(rédaction de l’arrêté du 27 mars 2023/)
     expect(mileageScaleOf(2026)?.source).toMatch(/reconduit/)
     const unknown = trip({ year: 2027 })
     expect(unknown.ok).toBe(false)
