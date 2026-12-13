@@ -73,6 +73,7 @@ describe.skipIf(!available)('year-end routes (PostgreSQL)', () => {
       grant: await import('@/app/api/investment-grants/[id]/route'),
       yearEnd: await import('@/app/api/year-end/route'),
       entries: await import('@/app/api/year-end/entries/route'),
+      closingRates: await import('@/app/api/year-end/closing-rates/route'),
       capital: await import('@/app/api/reports/capital-composition/route'),
     })
   })
@@ -161,6 +162,75 @@ describe.skipIf(!available)('year-end routes (PostgreSQL)', () => {
     const foreignAssessment = await call('accountant', 'assessment', 'PUT', `/api/provisions/${created.id}/assessment`, { fiscalYearId: other.fiscalYearId, amountCents: 100 }, { id: created.id })
     expect(foreignAssessment.status).toBe(404)
     expect(await prisma.provisionAssessment.count()).toBe(0)
+  })
+
+  // PCG art. 420-5, 420-7 (closing rate), 420-6, 3° (overall exchange position)
+  it('records the closing rate of a foreign currency for the fiscal year, read back by the inventory and the preparation', async () => {
+    await svc.createEntry({
+      companyId: books.companyId,
+      journalId: books.journals.VE,
+      date: '2026-11-10',
+      description: 'Facture Acme Inc.',
+      status: 'validated',
+      lines: [
+        { accountId: books.accounts['411000'], debit: '950', credit: '0', auxiliaryAccountNumber: 'C00001', currencyAmount: '1000', currencyCode: 'USD' },
+        { accountId: books.accounts['706000'], debit: '0', credit: '950' },
+      ],
+    })
+    const body = { companyId: books.companyId, fiscalYearId: books.fiscalYearId, currency: 'usd', rate: '0,925' }
+    expect((await call('viewer', 'closingRates', 'PUT', '/api/year-end/closing-rates', body)).status).toBe(403)
+    expect((await call('outsider', 'closingRates', 'PUT', '/api/year-end/closing-rates', body)).status).toBe(404)
+    expect(await prisma.closingExchangeRate.count()).toBe(0)
+
+    const saved = await call('accountant', 'closingRates', 'PUT', '/api/year-end/closing-rates', body)
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toEqual({ currency: 'USD', rate: '0.925', globalPosition: false })
+    const stored = await prisma.closingExchangeRate.findMany({ select: { companyId: true, fiscalYearId: true, currency: true, rate: true, globalPosition: true } })
+    expect(stored.map((r) => ({ ...r, rate: r.rate.toFixed() }))).toEqual([{ companyId: books.companyId, fiscalYearId: books.fiscalYearId, currency: 'USD', rate: '0.925', globalPosition: false }])
+
+    let inventory = await (await call('viewer', 'yearEnd', 'GET', `/api/year-end?companyId=${books.companyId}&fiscalYearId=${books.fiscalYearId}`)).json()
+    expect(inventory.currencies).toEqual([
+      expect.objectContaining({ currency: 'USD', status: 'to_post', rate: '0.925', globalPosition: false, conversion: expect.objectContaining({ unrealisedLossCents: 25_00, requiredProvisionCents: 25_00 }) }),
+    ])
+
+    // Prepared without the rate in the request
+    const prepared = await (await call('accountant', 'entries', 'POST', '/api/year-end/entries', { companyId: books.companyId, fiscalYearId: books.fiscalYearId })).json()
+    expect(prepared.created.map((c: { kind: string; itemId: string; cents: number }) => [c.kind, c.itemId, c.cents])).toEqual([
+      ['currency', 'USD', 25_00],
+      ['currency', 'USD', 25_00],
+    ])
+
+    // The option of art. 420-6 is recorded with the rate; the rate is removed with null
+    const ticked = await call('accountant', 'closingRates', 'PUT', '/api/year-end/closing-rates', { ...body, globalPosition: true })
+    expect(await ticked.json()).toEqual({ currency: 'USD', rate: '0.925', globalPosition: true })
+    const removed = await call('accountant', 'closingRates', 'PUT', '/api/year-end/closing-rates', { ...body, rate: null })
+    expect(await removed.json()).toEqual({ currency: 'USD', rate: null, globalPosition: false })
+    expect(await prisma.closingExchangeRate.count()).toBe(0)
+    inventory = await (await call('viewer', 'yearEnd', 'GET', `/api/year-end?companyId=${books.companyId}&fiscalYearId=${books.fiscalYearId}`)).json()
+    expect(inventory.currencies[0]).toMatchObject({ rate: null, status: 'draft' })
+  })
+
+  it('refuses a closing rate that is not one, with French messages', async () => {
+    const put = (body: Record<string, unknown>) => call('accountant', 'closingRates', 'PUT', '/api/year-end/closing-rates', { companyId: books.companyId, fiscalYearId: books.fiscalYearId, ...body })
+    const notANumber = await put({ currency: 'USD', rate: 'abc' })
+    expect(notANumber.status).toBe(400)
+    expect((await notANumber.json()).error).toMatch(/Cours de clôture invalide.*le nombre d'euros pour une unité de la devise, par exemple 0,925/)
+    const zero = await put({ currency: 'USD', rate: '0,00' })
+    expect(zero.status).toBe(400)
+    expect((await zero.json()).error).toMatch(/Cours de clôture USD invalide/)
+    const euro = await put({ currency: 'EUR', rate: '1' })
+    expect(euro.status).toBe(400)
+    expect((await euro.json()).error).toMatch(/L'euro n'a pas de cours de clôture/)
+    const longCode = await put({ currency: 'DOLLAR', rate: '1' })
+    expect(longCode.status).toBe(400)
+    expect((await longCode.json()).error).toMatch(/Code de devise invalide \(trois lettres, par exemple USD\)/)
+    expect((await put({ currency: 'USD', rate: '0.9', globalPosition: 'oui' })).status).toBe(400)
+    expect((await put({ currency: 'USD' })).status).toBe(400)
+    // Another company's fiscal year is missing; a closed one refuses
+    expect((await call('accountant', 'closingRates', 'PUT', '/api/year-end/closing-rates', { companyId: books.companyId, fiscalYearId: other.fiscalYearId, currency: 'USD', rate: '0.9' })).status).toBe(404)
+    const closed = await call('accountant', 'closingRates', 'PUT', '/api/year-end/closing-rates', { companyId: books.companyId, fiscalYearId: books.closedFiscalYearId, currency: 'USD', rate: '0.9' })
+    expect(closed.status).toBe(409)
+    expect(await prisma.closingExchangeRate.count()).toBe(0)
   })
 
   it('records, changes and deletes an investment grant', async () => {

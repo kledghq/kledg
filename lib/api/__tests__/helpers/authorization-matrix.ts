@@ -646,6 +646,7 @@ export const ROUTE_MODULES = {
   investmentGrant: () => import('@/app/api/investment-grants/[id]/route'),
   yearEnd: () => import('@/app/api/year-end/route'),
   yearEndEntries: () => import('@/app/api/year-end/entries/route'),
+  closingRates: () => import('@/app/api/year-end/closing-rates/route'),
   capitalComposition: () => import('@/app/api/reports/capital-composition/route'),
   // KLEDG-R3-AUTHZ-06: the company routes the matrix did not call before
   bankAccount: () => import('@/app/api/banking/accounts/[id]/route'),
@@ -954,6 +955,7 @@ export const WRITES: Call[] = [
   { label: 'assess provision', route: 'provisionAssessment', method: 'PUT', path: () => `/api/provisions/${ids.aProvision}/assessment`, params: p({ id: () => ids.aProvision }), body: () => ({ fiscalYearId: ids.aFy, amountCents: 80_000 }) },
   { label: 'delete provision assessment', route: 'provisionAssessment', method: 'DELETE', path: () => `/api/provisions/${ids.aProvision}/assessment?fiscalYearId=${ids.aFy}`, params: p({ id: () => ids.aProvision }) },
   { label: 'prepare year-end entries', route: 'yearEndEntries', method: 'POST', path: () => '/api/year-end/entries', body: () => ({ companyId: A(), fiscalYearId: ids.aFy }) },
+  { label: 'record closing exchange rate', route: 'closingRates', method: 'PUT', path: () => '/api/year-end/closing-rates', body: () => ({ companyId: A(), fiscalYearId: ids.aFy, currency: 'USD', rate: '0.925' }) },
   { label: 'reclassify doubtful receivable', route: 'doubtfulReclassify', method: 'POST', path: () => '/api/provisions/doubtful-receivables/reclassify', body: () => ({ companyId: A(), fiscalYearId: ids.aFy, tiersCode: 'C00001' }) },
   { label: 'create investment grant', route: 'investmentGrants', method: 'POST', path: () => '/api/investment-grants', body: () => ({ companyId: A(), label: 'Aide', amountCents: 100_000, grantedOn: '2026-03-01', spreading: 'TENTHS' }) },
   { label: 'update investment grant', route: 'investmentGrant', method: 'PATCH', path: () => `/api/investment-grants/${ids.aGrant}`, params: p({ id: () => ids.aGrant }), body: () => ({ label: 'Aide', amountCents: 100_000, grantedOn: '2026-02-01', spreading: 'TENTHS' }) },

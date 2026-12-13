@@ -145,6 +145,7 @@ const DRAFT_TOOLS = [
   'create_provision',
   'record_provision_assessment',
   'create_investment_grant',
+  'record_closing_rate',
   'prepare_year_end_entries',
   'create_draft_expense_report',
   'update_year_end_formalities',

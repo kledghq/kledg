@@ -239,7 +239,8 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `create_provision` | Enregistrer une provision ou une dépréciation (compte, nature, justification) | `entries:create` | Non | Non |
 | `record_provision_assessment` | Montant requis à la clôture, ou valeur actuelle d'une immobilisation ; supprime le brouillon lié, refusé si son écriture est validée | `entries:create` | Oui | Oui |
 | `create_investment_grant` | Enregistrer une subvention d'investissement et son rythme de reprise | `entries:create` | Non | Non |
-| `prepare_year_end_entries` | Préparer dotations, reprises et quotes-parts de subventions en **brouillons** au journal OD ; une seconde fois ne crée rien | `entries:create` | Oui (brouillons périmés) | Oui |
+| `record_closing_rate` | Cours de clôture d'une devise pour l'exercice (euros pour une unité) et position globale de change (PCG art. 420-6) ; `rate` à `null` le retire ; ne comptabilise rien | `entries:create` | Oui | Oui |
+| `prepare_year_end_entries` | Préparer dotations, reprises et quotes-parts de subventions, écarts de conversion des devises en **brouillons** au journal OD ; une seconde fois ne crée rien | `entries:create` | Oui (brouillons périmés) | Oui |
 | `create_draft_expense_report` | Note de frais en **brouillon** pour l'utilisateur ou, s'il valide les notes, un autre bénéficiaire ; `dryRun` pour un aperçu | `expenses:submit` | Non | Non |
 | `update_year_end_formalities` | Renseigner l'approbation des comptes (dates, taille, mode de décision, votes, affectation proposée, dépôt) ; seuls les champs donnés changent | `closing:execute` | Oui | Oui |
 | `manage_accounting_methods` | Registre des méthodes comptables (créer, modifier, supprimer) ; une méthode de référence le reste (PCG art. 121-5) | `entries:create`, `entries:update` pour modifier, `entries:delete` pour supprimer | Oui | Non |
@@ -410,7 +411,7 @@ Le serveur publie des prompts MCP (capacité `prompts`, `lib/mcp/prompts.ts`) : 
 | Prompt | Titre | Arguments | Outils enchaînés |
 | --- | --- | --- | --- |
 | `cloture_du_mois` | Clôture du mois | `companyId`, `month` (AAAA-MM, le mois écoulé par défaut) | `get_bank_sync_status`, `list_bank_transactions`, `create_draft_entry` (brouillons), `list_missing_receipts`, `get_vat_return` (déclaration de TVA due), `list_tax_deadlines` |
-| `preparer_cloture_exercice` | Préparer la clôture de l'exercice | `companyId`, `fiscalYearId` | `get_year_end_inventory`, `list_doubtful_receivables`, `create_provision`, `record_provision_assessment`, `create_investment_grant`, `prepare_year_end_entries` (brouillons), `list_entries`, `get_aged_balance`, `get_auxiliary_balance`, `get_trial_balance` |
+| `preparer_cloture_exercice` | Préparer la clôture de l'exercice | `companyId`, `fiscalYearId` | `get_year_end_inventory`, `list_doubtful_receivables`, `create_provision`, `record_provision_assessment`, `create_investment_grant`, `record_closing_rate`, `prepare_year_end_entries` (brouillons), `list_entries`, `get_aged_balance`, `get_auxiliary_balance`, `get_trial_balance` |
 | `revue_budgetaire` | Revue budgétaire | `companyId`, `fiscalYearId`, `throughMonth` | `list_budgets`, `get_budget_report`, `list_detected_subscriptions`, `classify_subscription`, `add_subscription_to_budget`, `get_budget`, `update_budget_line`, `create_budget_line` |
 | `sante_financiere` | Santé financière | `companyId`, `fiscalYearId` | `get_sig`, `get_financial_ratios`, `get_aged_balance` |
 | `approbation_des_comptes` | Approbation des comptes | `companyId`, `fiscalYearId` | `get_year_end_formalities`, `get_capital_composition`, `list_tax_deadlines`, `update_year_end_formalities` |
@@ -444,7 +445,7 @@ Ce que l'assistant peut faire de chaque fonctionnalité récente (L : lecture, `
 | Indicateurs financiers, SIG et ratios ([indicateurs](indicateurs-financiers.md)) | `get_sig`, `get_financial_ratios`, `get_monthly_pnl`, `export_report` (CSV, Excel) | | | Widgets |
 | Provisions et dépréciations ([provisions](provisions-et-subventions.md)) | `get_year_end_inventory`, `list_doubtful_receivables` | `create_provision`, `update_provision`, `record_provision_assessment`, `reclassify_doubtful_receivable` (416, brouillon) | `delete_year_end_items` | |
 | Subventions d'investissement | `get_year_end_inventory` | `create_investment_grant`, `update_investment_grant` | `delete_year_end_items` | |
-| Travaux de clôture | `get_year_end_inventory` | `prepare_year_end_entries` (brouillons) | `validate_entries`, `generate_depreciation`, `close_fiscal_year`, `allocate_result` | |
+| Travaux de clôture | `get_year_end_inventory` | `record_closing_rate`, `prepare_year_end_entries` (brouillons) | `validate_entries`, `generate_depreciation`, `close_fiscal_year`, `allocate_result` | |
 | Composition du capital | `get_capital_composition`, `get_company_settings` | | `manage_company_records` (associés, personnes) | |
 | Approbation des comptes ([approbation](approbation-des-comptes.md)) | `get_year_end_formalities` (statut et données manquantes) | `update_year_end_formalities` | | Générer, signer et déposer les documents |
 | Annexe et formulaires 2054, 2055, 2033-C ([annexe](annexe-et-2054.md)) | `get_annexe`, `get_fixed_asset_movements`, `export_report` (annexe en PDF ou Markdown, formulaires en PDF ou CSV) | `manage_accounting_methods`, `manage_accounting_changes` (écritures en brouillon), `update_annexe_notes` | `validate_entries` | |
@@ -956,5 +957,6 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `DELETE /api/users/[id]` | administrateur de l’instance | Exclu : administration de l'instance |
 | `GET /api/users` | administrateur de l’instance | Exclu : administration de l'instance |
 | `POST /api/users` | administrateur de l’instance | Exclu : administration de l'instance |
+| `PUT /api/year-end/closing-rates` | entries:create | `record_closing_rate` (B) |
 | `POST /api/year-end/entries` | entries:create | `prepare_year_end_entries` (B) |
 | `GET /api/year-end` | reports:read | `get_year_end_inventory` (L) |

@@ -71,6 +71,7 @@ export const COMPANY_TABLES: readonly string[] = [
   'provision_assessments',
   'investment_grants',
   'investment_grant_transfers',
+  'closing_exchange_rates',
   'accounts_approvals',
   'accounting_methods',
   'accounting_changes',

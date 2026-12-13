@@ -31,6 +31,8 @@ interface EntryLine {
   debit: number
   credit: number
   description?: string | null
+  currencyAmount?: number | string | null
+  currencyCode?: string | null
   account: {
     id: string
     code: string
@@ -121,6 +123,9 @@ export default function EditEntryPage() {
         debit: (parseCents(String(line.debit)) ?? 0) / 100,
         credit: (parseCents(String(line.credit)) ?? 0) / 100,
         description: line.description || '',
+        // Foreign amount and currency of the line, kept by the form (stored unsigned or signed: the side of the line decides)
+        currencyAmountCents: line.currencyAmount == null ? null : Math.abs(parseCents(String(line.currencyAmount)) ?? 0) || null,
+        currencyCode: line.currencyCode ?? null,
       })),
     }
   }, [entry])
