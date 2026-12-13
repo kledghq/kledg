@@ -392,6 +392,8 @@ export async function seed() {
   await prisma.dividendPayment.create({
     data: { id: 'divpay-a', companyId: ids.aCompany, distributionId: 'div-a-paid', beneficiaryId: 'b1', paidOn: new Date('2026-06-01T00:00:00Z'), regime: 'pfnl-dispensed', incomeTaxRateBp: 0, gross: 1_000, incomeTax: 0, csg: 0, crds: 0, solidarity: 0, net: 1_000, reference: 'DIV-MATRIX-A' },
   })
+  // A life cycle status typed by the user on the posted sale, so deleting it is allowed by role (not a 404)
+  await prisma.eInvoiceStatusEvent.create({ data: { id: 'einv-status-a', companyId: ids.aCompany, invoiceId: ids.aPostedInvoice, status: 'deposee', occurredOn: new Date('2026-03-04T00:00:00Z'), source: 'user' } })
   // A deadline marked in the tracker, so removing the mark is allowed by role (not a 404)
   await prisma.declarationStatus.create({ data: { companyId: ids.aCompany, deadlineId: 'cfe:2025', note: 'CFE 2025 réglée par prélèvement' } })
   const members: Array<[string, string, string]> = [
@@ -503,6 +505,12 @@ export const ROUTE_MODULES = {
   dividendPayment: () => import('@/app/api/companies/[id]/dividends/payments/[paymentId]/route'),
   dividend2777Entry: () => import('@/app/api/companies/[id]/dividends/2777-entry/route'),
   dividendsExport: () => import('@/app/api/companies/[id]/dividends/export/route'),
+  eInvoicing: () => import('@/app/api/companies/[id]/e-invoicing/route'),
+  eReporting: () => import('@/app/api/companies/[id]/e-invoicing/e-reporting/route'),
+  eReportingExport: () => import('@/app/api/companies/[id]/e-invoicing/e-reporting/export/route'),
+  invoiceEInvoice: () => import('@/app/api/invoices/[id]/e-invoice/route'),
+  invoiceEInvoiceStatuses: () => import('@/app/api/invoices/[id]/e-invoice/statuses/route'),
+  invoiceEInvoiceStatus: () => import('@/app/api/invoices/[id]/e-invoice/statuses/[eventId]/route'),
   payrollTaxEntries: () => import('@/app/api/companies/[id]/payroll-tax/entries/route'),
   declarationStatus: () => import('@/app/api/companies/[id]/declarations/status/route'),
   users: () => import('@/app/api/users/route'),
@@ -862,6 +870,11 @@ export const WRITES: Call[] = [
   { label: 'record dividend payment', route: 'dividendPayments', method: 'POST', path: () => `/api/companies/${A()}/dividends/payments`, params: p({ id: A }), body: () => ({ distributionId: 'div-a', beneficiaryId: 'b1', paidOn: '2026-06-15', grossCents: 100_000 }) },
   { label: 'delete dividend payment', route: 'dividendPayment', method: 'DELETE', path: () => `/api/companies/${A()}/dividends/payments/divpay-a`, params: p({ id: A, paymentId: () => 'divpay-a' }) },
   { label: 'prepare 2777 entry', route: 'dividend2777Entry', method: 'POST', path: () => `/api/companies/${A()}/dividends/2777-entry`, params: p({ id: A }), body: () => ({ month: '2026-06' }) },
+  { label: 'save e-invoicing settings', route: 'eInvoicing', method: 'PUT', path: () => `/api/companies/${A()}/e-invoicing`, params: p({ id: A }), body: () => ({ headcount: 2, category: null, singleTaxableMember: false, platformName: null }) },
+  { label: 'record e-invoice status', route: 'invoiceEInvoiceStatuses', method: 'POST', path: () => `/api/invoices/${ids.aPostedInvoice}/e-invoice/statuses`, params: p({ id: () => ids.aPostedInvoice }), body: () => ({ status: 'approuvee', occurredOn: '2026-03-10' }) },
+  { label: 'delete e-invoice status', route: 'invoiceEInvoiceStatus', method: 'DELETE', path: () => `/api/invoices/${ids.aPostedInvoice}/e-invoice/statuses/einv-status-a`, params: p({ id: () => ids.aPostedInvoice, eventId: () => 'einv-status-a' }) },
+  { label: 'export e-invoice', route: 'invoiceEInvoice', method: 'GET', path: () => `/api/invoices/${ids.aPostedInvoice}/e-invoice?format=cii`, params: p({ id: () => ids.aPostedInvoice }) },
+  { label: 'export e-reporting', route: 'eReportingExport', method: 'GET', path: () => `/api/companies/${A()}/e-invoicing/e-reporting/export?from=2026-03-01&to=2026-03-31&format=csv`, params: p({ id: A }) },
   { label: 'export dividends IFU', route: 'dividendsExport', method: 'GET', path: () => `/api/companies/${A()}/dividends/export?document=ifu&year=2026`, params: p({ id: A }) },
   { label: 'prepare payroll tax entry', route: 'payrollTaxEntries', method: 'POST', path: () => `/api/companies/${A()}/payroll-tax/entries`, params: p({ id: A }), body: () => ({ year: 2026 }) },
   { label: 'prepare CFE entry', route: 'localTaxesEntries', method: 'POST', path: () => `/api/companies/${A()}/local-taxes/entries`, params: p({ id: A }), body: () => ({ year: 2026, kind: 'solde' }) },
@@ -1158,6 +1171,9 @@ export const READS: Call[] = [
   { label: 'remuneration simulation', route: 'remuneration', method: 'GET', path: () => `/api/companies/${A()}/remuneration?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
   { label: 'coefficient de déduction', route: 'vatDeduction', method: 'GET', path: () => `/api/companies/${A()}/vat-deduction?year=2026`, params: p({ id: A }) },
   { label: 'training report', route: 'trainingReport', method: 'GET', path: () => `/api/companies/${A()}/training-report`, params: p({ id: A }) },
+  { label: 'e-invoicing readiness', route: 'eInvoicing', method: 'GET', path: () => `/api/companies/${A()}/e-invoicing`, params: p({ id: A }) },
+  { label: 'e-reporting data', route: 'eReporting', method: 'GET', path: () => `/api/companies/${A()}/e-invoicing/e-reporting?from=2026-03-01&to=2026-03-31`, params: p({ id: A }) },
+  { label: 'e-invoice statuses', route: 'invoiceEInvoiceStatuses', method: 'GET', path: () => `/api/invoices/${ids.aPostedInvoice}/e-invoice/statuses`, params: p({ id: () => ids.aPostedInvoice }) },
   { label: 'dividends', route: 'dividends', method: 'GET', path: () => `/api/companies/${A()}/dividends`, params: p({ id: A }) },
   { label: 'payroll tax', route: 'payrollTax', method: 'GET', path: () => `/api/companies/${A()}/payroll-tax?year=2026`, params: p({ id: A }) },
   { label: 'local taxes', route: 'localTaxes', method: 'GET', path: () => `/api/companies/${A()}/local-taxes?year=2026`, params: p({ id: A }) },
@@ -1259,6 +1275,7 @@ export const LEAVE_COMPANY: Call = { label: 'leave company', route: 'membership'
 /** What the accountant must not do. */
 export const ACCOUNTANT_FORBIDDEN = new Set([
   'delete company',
+  'save e-invoicing settings',
   'update company',
   'read bank credentials',
   'update integration',
