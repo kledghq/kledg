@@ -25,7 +25,7 @@
  * left out, so a mistaken acquisition reversed is not shown as a disposal.
  */
 
-import { form2033CFixedAssets, form2054FixedAssets } from '@kledg/law'
+import { form2033CDepreciation, form2033CFixedAssets, form2054FixedAssets, form2055Depreciation } from '@kledg/law'
 import { wholeEuros } from '@/lib/liasse/cells'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import {
@@ -272,16 +272,53 @@ export function fixedAssetFormsNotice(asOf: string): string | null {
   return formMillesime(asOf, held2054).notice
 }
 
-/** Rows of 2055-SD cadre A or 2033-C-SD cadre II. */
-export function depreciationRows(form: readonly FormEntryDef<DepreciationColumn>[], accounts: readonly DepreciationAccountMovement[], asOf: string): FormRow<DepreciationColumn>[] {
-  return rows(
+/**
+ * Rows of 2055-SD cadre A or 2033-C-SD cadre II. The boxes of the lines are
+ * the rounded amounts; the end of each 2055 line and the totals of both
+ * forms come from those boxes through @kledg/law (form2055Depreciation,
+ * form2033CDepreciation), the forms of the closing's millésime.
+ */
+export function depreciationRows(form: readonly FormEntryDef<DepreciationColumn>[], accounts: readonly DepreciationAccountMovement[], asOf: string, kind: '2055' | '2033C'): FormRow<DepreciationColumn>[] {
+  const built = rows(
     form,
     COLUMNS_DEPRECIATION,
     accounts.map((m) => ({ code: m.code, amounts: { opening: m.openingCents, allowance: m.allowanceCents, decrease: m.decreaseCents, closing: m.closingCents } })),
     (box) => box('opening') + box('allowance') - box('decrease'),
     asOf,
   )
+  const lineRows = built.filter((r) => !r.isTotal)
+  let lines: Record<string, number>
+  if (kind === '2055') {
+    const boxes: Record<string, number> = {}
+    for (const row of lineRows) {
+      for (const c of COLUMNS_DEPRECIATION) {
+        const code = row.codes[c]
+        const box = row.boxes[c]
+        if (c !== 'closing' && code && box !== null) boxes[code] = box * 100
+      }
+    }
+    const law = form2055Depreciation({ millesime: formMillesime(asOf, held2055).millesime, boxes })
+    if (!law.available) throw new Error(`Kledg ne connaît pas les règles du formulaire 2055-SD (millésime ${law.millesime}).`)
+    lines = law.lines as Record<string, number>
+  } else {
+    const cents = (c: DepreciationColumn) => lineRows.map((r) => (r.boxes[c] ?? 0) * 100)
+    const law = form2033CDepreciation({ millesime: formMillesime(asOf, held2033CDepreciation).millesime, openingCents: cents('opening'), increasesCents: cents('allowance'), decreasesCents: cents('decrease') })
+    if (!law.available) throw new Error(`Kledg ne connaît pas les règles du formulaire 2033-C-SD (millésime ${law.millesime}).`)
+    lines = law.lines as Record<string, number>
+  }
+  for (const row of built) {
+    for (const c of COLUMNS_DEPRECIATION) {
+      // 2055: the end of each line and every total; 2033-C cadre II: the totals
+      if (!row.isTotal && (kind === '2033C' || c !== 'closing')) continue
+      const code = row.codes[c]
+      if (code && code in lines) row.boxes[c] = lines[code]
+    }
+  }
+  return built
 }
+
+const held2055 = (millesime: number) => form2055Depreciation({ millesime, boxes: {} }).available
+const held2033CDepreciation = (millesime: number) => form2033CDepreciation({ millesime, openingCents: [], increasesCents: [], decreasesCents: [] }).available
 
 /** Rows of 2033-C-SD cadre I: one increase column (revaluations included) and one decrease column (transfers included). */
 export function form2033cRows(form: readonly FormEntryDef<SimplifiedAssetColumn>[], assets: readonly AssetAccountMovement[], asOf: string): FormRow<SimplifiedAssetColumn>[] {
