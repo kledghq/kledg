@@ -145,12 +145,11 @@ export function StructureDiagram({ structure, simple = false }: { structure: Gro
 
   const sentences = structureSentences(structure)
   const bounds = participationThresholds(lawToday())
-  const filiale = bounds === null ? 'plus de la moitié' : `plus de ${formatBp(bounds.subsidiaryAboveBp)}`
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-muted-foreground text-xs">
-          {simple ? 'Les flèches vont de celui qui possède vers la société possédée.' : `Les flèches vont du détenteur vers la société détenue\u00a0: ${filiale}, filiale ; ${bounds === null ? 'participation en dessous, selon le Code de commerce' : `de ${formatBp(bounds.participationFromBp)} à ${formatBp(bounds.subsidiaryAboveBp)}, participation`}.`}
+          {simple ? 'Les flèches vont de celui qui possède vers la société possédée.' : bounds === null ? 'Les flèches vont du détenteur vers la société détenue (seuils de filiale et de participation du Code de commerce, art. L233-1 et L233-2, non disponibles dans @kledg/law à cette date).' : `Les flèches vont du détenteur vers la société détenue\u00a0: plus de ${formatBp(bounds.subsidiaryAboveBp)}, filiale\u00a0; de ${formatBp(bounds.participationFromBp)} à ${formatBp(bounds.subsidiaryAboveBp)}, participation.`}
         </p>
         <div className="flex items-center gap-1" role="group" aria-label="Zoom de l'organigramme">
           <Button variant="outline" size="icon-sm" aria-label="Zoom arrière" title="Zoom arrière" disabled={zoomIndex === 0} onClick={() => setZoomIndex((i) => Math.max(0, i - 1))}>

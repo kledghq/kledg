@@ -37,6 +37,7 @@ function ParticipationsTab({ report, loading }: { report: ParticipationsReport |
         <CardTitle>
           <h2>Filiales et participations</h2>
         </CardTitle>
+        {/* LAW-MISSING: the accounts of participation securities (261) and their impairment (2961), PCG list art. 1121-1: no function assigns them (provisionAccounts gives the 29 heading only) */}
         <CardDescription>
           Les titres détenus par la holding (261, nets de la dépréciation 2961) et les chiffres de chaque filiale, pour le tableau des filiales et participations (formulaires 2059-G-SD ou
           2033-G-SD, annexe).{' '}
