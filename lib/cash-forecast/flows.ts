@@ -19,7 +19,8 @@
  * - Budget: the planned amounts of the months after the current one, spread
  *   over the days of each month; produits come in, charges go out; the
  *   non cash lines (dotations and reprises 68 and 78, stock variations 603
- *   and 713, book values of assets sold 675 and 775) are left out.
+ *   and 713, book values and prices of assets sold 657, 6671, 757 and 7671,
+ *   675 and 775 before 2025, grant shares 747 and 777) are left out.
  * - Recent pace: an average monthly change, repeated each month from the
  *   next one, spread over its days.
  */
@@ -129,8 +130,18 @@ export function recurringFlows(series: readonly RecurringSeries[], start: string
 
 // ------------------------------------------------------------------ budget
 
-/** Budget lines that move no cash: dotations and reprises (68, 78), stock variations (603, 713), book value and price of assets sold (675, 775: the sale itself is not a planned flow). */
-const NON_CASH_BUDGET_PREFIXES = ['68', '78', '603', '713', '675', '775'] as const
+/**
+ * Budget lines that move no cash: dotations and reprises (68, 78), stock
+ * variations (603, 713), book value and price of assets sold (the sale
+ * itself is not a planned flow) and the share of investment grants
+ * transferred to the result, a calculated product. The chart of règlement
+ * ANC n° 2022-06 (PCG art. 1121-1, fiscal years opened from 1 January 2025)
+ * holds them in 657 and 757 (intangible and tangible assets), 6671 and 7671
+ * (financial assets) and 747; a budget of an earlier fiscal year holds them
+ * in 675, 775 and 777, which no longer exist in the chart in force, so both
+ * numberings are listed whatever the year.
+ */
+const NON_CASH_BUDGET_PREFIXES = ['68', '78', '603', '713', '657', '757', '6671', '7671', '747', '675', '775', '777'] as const
 
 export interface BudgetPlan {
   /** Calendar months of the budget (yyyy-mm). */

@@ -6,10 +6,11 @@ import { toast } from 'sonner'
 import { ClipboardCheck, FilePlus2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Amount, EmptyState, PageHeader, StatCard, formatAmount, formatDisplayDate } from '@/components/shared'
+import { Amount, EmptyState, Field, PageHeader, StatCard, formatAmount, formatDisplayDate } from '@/components/shared'
 import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year-selector'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { docsUrl } from '@/lib/docs-links'
@@ -41,6 +42,8 @@ export function YearEndPage({ companyId }: { companyId: string }) {
   const [fiscalYearId, setFiscalYearId] = React.useState('')
   const [preparing, setPreparing] = React.useState(false)
   const [skipped, setSkipped] = React.useState<PrepareResult['skipped']>([])
+  // Closing rate typed per currency: euros for one unit (PCG art. 420-5, 420-7)
+  const [rates, setRates] = React.useState<Record<string, string>>({})
   const url = fiscalYearId ? `/api/year-end?${new URLSearchParams({ companyId, fiscalYearId })}` : null
   const { data, error, reload } = useJson<YearEndInventory>(url, "L'inventaire de clôture ne s'est pas chargé. Réessayez dans un instant.")
 
@@ -72,15 +75,19 @@ export function YearEndPage({ companyId }: { companyId: string }) {
     : []
   // Impairments only to assess: their page; otherwise the risks and charges first.
   const toAssessPage = data && data.provisions.some((p) => p.status === 'to_assess') && data.provisions.every((p) => p.status !== 'to_assess' || p.category !== 'RISK_CHARGE') ? 'impairments' : 'risks'
-  const toPrepare = rows.filter((r) => r.status === 'to_post' || (r.status === 'to_correct' && r.entry !== null)).length
+  const closingRates = Object.fromEntries(Object.entries(rates).flatMap(([currency, rate]) => (rate.trim() ? [[currency, rate.trim()]] : [])))
+  const toPrepare =
+    rows.filter((r) => r.status === 'to_post' || (r.status === 'to_correct' && r.entry !== null)).length +
+    (data?.currencies.filter((c) => c.status === 'to_post' || closingRates[c.currency] !== undefined).length ?? 0)
 
   const prepare = async () => {
     if (!data) return
     setPreparing(true)
     try {
-      const result = await sendJson<PrepareResult>('/api/year-end/entries', 'POST', { companyId, fiscalYearId: data.fiscalYear.id }, "Les écritures n'ont pas été préparées. Réessayez dans un instant.")
+      const result = await sendJson<PrepareResult>('/api/year-end/entries', 'POST', { companyId, fiscalYearId: data.fiscalYear.id, ...(Object.keys(closingRates).length > 0 ? { closingRates } : {}) }, "Les écritures n'ont pas été préparées. Réessayez dans un instant.")
       const count = result?.created.length ?? 0
       setSkipped(result?.skipped ?? [])
+      setRates({})
       toast.success(count === 0 ? 'Rien à préparer' : count === 1 ? '1 écriture préparée en brouillon' : `${count} écritures préparées en brouillon`)
       reload()
     } catch (e) {
@@ -137,13 +144,92 @@ export function YearEndPage({ companyId }: { companyId: string }) {
           {skipped.length > 0 ? (
             <ul className="text-sm" role="alert">
               {skipped.map((s) => (
-                <li key={s.itemId}>
+                <li key={`${s.kind}-${s.itemId}`}>
                   <span className="font-medium">{s.label}</span>&nbsp;: {s.reason}
                 </li>
               ))}
             </ul>
           ) : null}
-          {rows.length === 0 ? (
+          {data.goodwillTests.some((g) => !g.tested) ? (
+            <p className="text-sm" role="status">
+              Fonds commercial non amorti ({data.goodwillTests.filter((g) => !g.tested).map((g) => g.label).join(', ')})&nbsp;: un test de dépréciation est à réaliser à chaque clôture,
+              même sans indice de perte de valeur (PCG art. 214-15). Comparez sa valeur nette comptable à sa valeur actuelle, puis{' '}
+              <Link className="text-link underline-offset-4 hover:underline" href={provisionsPageUrl(companyId, 'impairments')}>
+                enregistrez le résultat dans Dépréciations
+              </Link>
+              , même s&apos;il est nul.
+            </p>
+          ) : null}
+          {data.conversionReversals.length > 0 ? (
+            <p className="text-sm" role="status">
+              Écarts de conversion de l&apos;exercice précédent à contre-passer au {formatDisplayDate(data.fiscalYear.startDate, 'short')}&nbsp;:{' '}
+              {data.conversionReversals.map((r, i) => (
+                <React.Fragment key={r.entryId}>
+                  {i > 0 ? ', ' : null}
+                  {r.currency} <EntryLink companyId={companyId} entry={{ id: r.entryId, entryNumber: r.entryNumber }} />
+                </React.Fragment>
+              ))}
+              . Les créances et dettes en devises reviennent ainsi à leur montant d&apos;origine.
+            </p>
+          ) : null}
+          {data.currencies.length > 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Créances, dettes et liquidités en devises</CardTitle>
+                <CardDescription>
+                  Converties au dernier cours de l&apos;exercice (PCG art. 420-5 et 420-7)&nbsp;: écarts de conversion aux comptes 476 et 477, provision pour pertes de change au
+                  compte 1515, écarts sur les liquidités aux comptes 666 et 766. Indiquez le cours de clôture, soit le nombre d&apos;euros pour une unité de la devise, puis préparez
+                  les écritures. Seules les écritures portant un montant en devise sont lues.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ul className="divide-y rounded-md border" aria-label="Devises à convertir">
+                  {data.currencies.map((c) => (
+                    <li key={c.currency} className="space-y-2 px-3 py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium">{c.currency}</span>
+                        <AdjustmentBadge status={c.status} />
+                        {c.conversionEntry ? <EntryLink companyId={companyId} entry={c.conversionEntry} /> : null}
+                        {c.resultEntry ? <EntryLink companyId={companyId} entry={c.resultEntry} /> : null}
+                      </div>
+                      {c.positions.length > 0 ? (
+                        <ul className="text-muted-foreground text-sm">
+                          {c.positions.map((p) => (
+                            <li key={`${p.accountCode}-${p.auxiliaryAccountNumber ?? ''}`}>
+                              {POSITION_LABELS[p.kind]} {p.accountCode}
+                              {p.auxiliaryAccountNumber ? ` ${p.auxiliaryAccountNumber}` : ''}&nbsp;: {formatAmount(p.foreignCents / 100, { currency: false })} {c.currency}, comptabilisé pour{' '}
+                              <Amount value={euros(p.bookedCents)} />
+                            </li>
+                          ))}
+                        </ul>
+                      ) : c.status === 'to_post' ? (
+                        <p className="text-muted-foreground text-sm">
+                          Plus rien dans cette devise&nbsp;: la provision pour pertes de change de <Amount value={euros(c.bookedProvisionCents)} /> est à reprendre.
+                        </p>
+                      ) : null}
+                      {c.warnings.map((w) => (
+                        <p key={w} className="text-sm" role="alert">
+                          {w}
+                        </p>
+                      ))}
+                      {canPrepare && !data.fiscalYear.isClosed && c.positions.length > 0 ? (
+                        <Field label={`Cours de clôture, euros pour 1 ${c.currency}`} htmlFor={`closing-rate-${c.currency}`} className="max-w-xs">
+                          <Input
+                            id={`closing-rate-${c.currency}`}
+                            inputMode="decimal"
+                            placeholder="0,925"
+                            value={rates[c.currency] ?? ''}
+                            onChange={(e) => setRates((previous) => ({ ...previous, [c.currency]: e.target.value }))}
+                          />
+                        </Field>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          ) : null}
+          {rows.length === 0 && data.currencies.length > 0 ? null : rows.length === 0 ? (
             <EmptyState
               bordered
               icon={ClipboardCheck}
@@ -221,6 +307,8 @@ export function YearEndPage({ companyId }: { companyId: string }) {
     </div>
   )
 }
+
+const POSITION_LABELS = { receivable: 'Créance', debt: 'Dette', cash: 'Liquidités' } as const
 
 function EntryLink({ companyId, entry }: { companyId: string; entry: { id: string; entryNumber: string } }) {
   return (

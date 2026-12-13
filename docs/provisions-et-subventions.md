@@ -76,7 +76,22 @@ Statuts calculés par la page Travaux de clôture pour chaque provision, dépré
 
 Ce qui est comptabilisé se lit dans les lignes de l'écriture liée (crédit moins débit du compte de provision, débit moins crédit du 139), jamais dans une copie : un brouillon modifié à la main est lu tel qu'il est, une écriture contre-passée compte pour zéro.
 
-Les contrôles de la clôture (`lib/accounting/fiscal-year-closure/validate-fiscal-year-closure.service.ts`) avertissent des provisions sans évaluation, des écritures d'inventaire à préparer et de celles à corriger. Les brouillons, eux, bloquent la clôture.
+Les contrôles de la clôture (`lib/accounting/fiscal-year-closure/validate-fiscal-year-closure.service.ts`) avertissent des provisions sans évaluation, des écritures d'inventaire à préparer et de celles à corriger, des devises à convertir, des écarts de conversion à contre-passer et du test de dépréciation du fonds commercial à enregistrer. Les brouillons, eux, bloquent la clôture.
+
+### Créances, dettes et liquidités en devises
+
+À la clôture, les créances et les dettes en monnaie étrangère sont converties au dernier cours de change : la différence va aux comptes 4761 et 4762 (pertes latentes) ou 4771 et 4772 (gains latents), et les pertes latentes font l'objet d'une provision au compte 1515 (PCG art. 420-5, art. 1121-1). Les liquidités en devises sont converties au dernier cours au comptant et l'écart va au résultat, comptes 666 et 766 (PCG art. 420-7). Le calcul vient de `@kledg/law` (`foreignCurrencyClosing`, `foreignCashClosing`), les écritures de `lib/year-end/foreign-currency.ts`.
+
+- **Ce que Kledg lit** : les lignes d'écriture qui portent un montant en devise (`currencyAmount`, `currencyCode`, colonnes Montantdevise et Idevise du FEC). Créances et dettes (comptes 16, 17, 267, 268, 27, 40 à 46, hors avances 4091 et 4191) : les lignes de l'exercice non lettrées à la date de clôture, par compte et compte auxiliaire. Liquidités (51, 53) : toutes les lignes du compte jusqu'à la clôture.
+- **Le cours de clôture** (euros pour une unité de la devise) est saisi dans Travaux de clôture et envoyé avec la préparation (`closingRates` de `POST /api/year-end/entries`) ; il n'est pas enregistré, il figure dans le libellé des écritures.
+- **Deux brouillons par devise**, retrouvés par leur référence : `ECART-{exercice}-{devise}` (écarts de conversion 476 et 477) et `CHANGE-{exercice}-{devise}` (dotation 6865 ou reprise 7865 de la provision 1515, écarts sur liquidités). Mêmes garanties que les autres écritures d'inventaire : idempotent, brouillon remplacé si le cours change, écriture validée jamais touchée.
+- **À l'ouverture de l'exercice suivant**, l'écriture `ECART` est à contre-passer (les créances et dettes reviennent à leur montant d'origine) : Travaux de clôture et les contrôles de la clôture le rappellent tant que ce n'est pas fait. La provision, elle, est ajustée à la clôture suivante : dotation ou reprise de la différence avec le montant requis, reprise entière quand il ne reste rien dans la devise.
+
+Limites : une créance ou une dette née d'un exercice antérieur n'est pas reprise (les à-nouveaux ne portent pas de devise) ; les pertes et gains latents d'une même devise ne sont pas compensés et les couvertures ne sont pas prises en compte (PCG art. 420-6), la provision est la perte latente entière ; l'écran de saisie ne propose pas le montant en devise, qui vient des imports (FEC) et de l'API.
+
+### Test de dépréciation du fonds commercial
+
+Un fonds commercial dont la durée d'utilisation n'est pas limitée n'est pas amorti et fait l'objet d'un test de dépréciation à chaque exercice, même sans indice de perte de valeur (PCG art. 214-15, al. 2 ; `impairmentTest` de `@kledg/law`). Travaux de clôture et les contrôles de la clôture le rappellent pour chaque immobilisation au compte 207 sans amortissement détenue à la clôture (`lib/year-end/goodwill.ts`), jusqu'à ce qu'une dépréciation rattachée à cette immobilisation porte une évaluation pour l'exercice, à zéro si le test ne montre aucune perte.
 
 ### Données et garanties
 

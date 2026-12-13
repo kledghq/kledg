@@ -871,7 +871,9 @@ export const PCG_ACCOUNTS: PCGAccount[] = [
   { code: '7875', label: 'Reprises sur provisions exceptionnelles', parentCode: '787' },
   { code: '7876', label: 'Reprises sur dépréciations exceptionnelles', parentCode: '787' },
 
-  // Classe 8 - Comptes spéciaux
+  // Classe 8 - Comptes spéciaux. Not in the list of art. 1121-1: the accounts
+  // are those the PCG describes in art. 1231-80 (80 Engagements), 1231-88
+  // (88 Résultat en instance d'affectation) and 1231-89 (89 Bilan).
   { code: '8', label: 'Comptes spéciaux' },
   { code: '80', label: 'Engagements hors bilan', parentCode: '8' },
   { code: '801', label: 'Engagements donnés par l\'entité', parentCode: '80' },
@@ -891,7 +893,6 @@ export const PCG_ACCOUNTS: PCGAccount[] = [
   { code: '809', label: 'Contrepartie des engagements', parentCode: '80' },
   { code: '8091', label: 'Contrepartie de 801 (engagements donnés)', parentCode: '809' },
   { code: '8092', label: 'Contrepartie de 802 (engagements reçus)', parentCode: '809' },
-  { code: '81', label: 'Immobilisations en non-valeurs', parentCode: '8' },
   { code: '88', label: 'Résultats en instance d\'affectation', parentCode: '8' },
   { code: '89', label: 'Bilan', parentCode: '8' },
   { code: '890', label: 'Bilan d\'ouverture', parentCode: '89' },

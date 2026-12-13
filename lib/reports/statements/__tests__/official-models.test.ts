@@ -3,7 +3,7 @@
  * forms 2050-SD to 2053-SD (régime réel normal) and 2033-A-SD, 2033-B-SD
  * (régime simplifié), as published on impots.gouv.fr with their notices
  * 2032-NOT-SD and 2033-NOT-SD 2026, after règlement ANC n° 2022-06 (PCG art.
- * 821-1 balance sheet model, 821-3 income statement model).
+ * 821-1 balance sheet model, 821-2 income statement model).
  *
  * 1. Every account of Kledg's seeded chart lands in one box of each model,
  *    with the side rules of the models (soldes débiteurs à l'actif,

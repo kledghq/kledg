@@ -13,7 +13,7 @@
  *   of the totals.
  * - Total produits - total charges is the net result; with every account
  *   mapped it equals the result of classes 6 and 7 used by the balance sheet
- *   (PCG art. 821-3 and 821-1).
+ *   (PCG art. 821-2 and 821-1).
  *
  * The closing entries of the year (journal CL) must be excluded from
  * `accounts`: they bring 6 and 7 to zero.

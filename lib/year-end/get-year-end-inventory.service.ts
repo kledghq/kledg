@@ -1,8 +1,11 @@
 /**
  * Year-end inventory of a fiscal year (inventaire de clôture): every
  * provision, impairment and investment grant of the company with what it
- * needs at this closing (lib/year-end/inventory.ts for the rules). Read
- * only; the entries are prepared by prepare-year-end-entries.service.ts.
+ * needs at this closing (lib/year-end/inventory.ts for the rules), the
+ * goodwill whose yearly impairment test is due (lib/year-end/goodwill.ts)
+ * and the positions in foreign currencies to convert
+ * (lib/year-end/foreign-currency.ts). Read only; the entries are prepared
+ * by prepare-year-end-entries.service.ts.
  *
  * Every query is scoped by company; the fiscal year of another company is
  * a 404. Takes a client so the closing checks and the preparation read it
@@ -19,6 +22,8 @@ import { cumulativeDepreciationCents, type CumulativeDepreciationInput } from '@
 import { allowanceAccountLabel, type ProvisionCategory, type ProvisionNature } from '@/lib/provisions/rules'
 import type { FinancedAsset, GrantSpreading } from '@/lib/investment-grants/schedule'
 import { grantYear, provisionYear, type GrantYear, type LinkedEntry, type ProvisionYear, type YearRef } from './inventory'
+import { GOODWILL_ACCOUNT_PREFIX, goodwillTests, type GoodwillTest } from './goodwill'
+import { loadForeignCurrencyClosing, type ConversionReversalDue, type CurrencyClosingView } from './load-foreign-currency.service'
 
 type Client = Prisma.TransactionClient | typeof prisma
 
@@ -92,8 +97,16 @@ export interface GrantView extends GrantYear {
 
 export interface YearEndInventory {
   fiscalYear: YearRef
+  /** Every fiscal year of the company, oldest first. */
+  years: YearRef[]
   provisions: ProvisionView[]
   grants: GrantView[]
+  /** Goodwill with an unlimited useful life held at the closing: its impairment test is due every year (PCG art. 214-15, al. 2). */
+  goodwillTests: GoodwillTest[]
+  /** Receivables, debts and cash in a foreign currency to convert at the closing rate (PCG art. 420-5, 420-7). */
+  currencies: CurrencyClosingView[]
+  /** Conversion differences of earlier closings to reverse at the opening of this year. */
+  conversionReversals: ConversionReversalDue[]
   totals: {
     /** Dotations still to book (cents). */
     dotationsCents: number
@@ -105,6 +118,10 @@ export interface YearEndInventory {
     toAssess: number
     /** Items whose linked entry no longer matches. */
     toCorrect: number
+    /** Goodwill whose yearly impairment test is not recorded for this closing. */
+    goodwillToTest: number
+    /** Foreign currencies whose closing rate is expected, or whose earlier provision is to reverse. */
+    currenciesToConvert: number
   }
 }
 
@@ -168,13 +185,30 @@ export async function getYearEndInventory(companyId: string, fiscalYearId: strin
     orderBy: [{ grantedOn: 'asc' }, { createdAt: 'asc' }],
   })
   const assetIds = [...new Set([...provisions, ...grants].flatMap((p) => (p.fixedAssetId ? [p.fixedAssetId] : [])))]
-  const assets = assetIds.length
-    ? await client.fixedAsset.findMany({
-        where: { companyId, id: { in: assetIds } },
-        include: { depreciations: { select: { fiscalYearId: true, amount: true } } },
-      })
-    : []
+  // The assets followed by a provision or a grant, and every goodwill (its yearly test, PCG art. 214-15)
+  const assets = await client.fixedAsset.findMany({
+    where: { companyId, OR: [{ id: { in: assetIds } }, { assetAccount: { code: { startsWith: GOODWILL_ACCOUNT_PREFIX } } }] },
+    include: { depreciations: { select: { fiscalYearId: true, amount: true } }, assetAccount: { select: { code: true } } },
+  })
   const assetsAtEnd = new Map(assets.map((a) => [a.id, assetAtYearEnd(a, yearRows, year, row.endDate)]))
+  const goodwill = goodwillTests(
+    assets.map((a) => {
+      const atEnd = assetsAtEnd.get(a.id)!
+      return {
+        id: a.id,
+        label: a.label,
+        accountCode: a.assetAccount.code,
+        acquiredOn: day(a.acquisitionDate),
+        disposedOn: a.disposalDate ? day(a.disposalDate) : null,
+        depreciated: atEnd.financed.depreciable,
+        netBookValueCents: atEnd.ref.netBookValueCents,
+        assessedFiscalYearIds: provisions.filter((p) => p.category === 'FIXED_ASSET' && p.fixedAssetId === a.id).flatMap((p) => p.assessments.map((s) => s.fiscalYearId)),
+      }
+    }),
+    year,
+  )
+  const foreign = await loadForeignCurrencyClosing(companyId, year, years, client)
+  const currencies = foreign.currencies.filter((c) => c.status !== 'up_to_date' || c.warnings.length > 0)
 
   const provisionViews: ProvisionView[] = provisions.map((p) => {
     const computed = provisionYear(
@@ -257,14 +291,20 @@ export async function getYearEndInventory(companyId: string, fiscalYearId: strin
   const live = provisionViews.filter((p) => p.status !== 'not_in_year')
   return {
     fiscalYear: year,
+    years,
     provisions: provisionViews,
     grants: grantViews,
+    goodwillTests: goodwill,
+    currencies,
+    conversionReversals: foreign.reversalsDue,
     totals: {
       dotationsCents: live.filter((p) => p.status === 'to_post' && p.proposedCents > 0).reduce((s, p) => s + p.proposedCents, 0),
       reprisesCents: live.filter((p) => p.status === 'to_post' && p.proposedCents < 0).reduce((s, p) => s - p.proposedCents, 0),
       transfersCents: grantViews.filter((g) => g.status === 'to_post').reduce((s, g) => s + g.proposedCents, 0),
       toAssess: live.filter((p) => p.status === 'to_assess').length,
       toCorrect: live.filter((p) => p.status === 'to_correct').length + grantViews.filter((g) => g.status === 'to_correct').length,
+      goodwillToTest: goodwill.filter((g) => !g.tested).length,
+      currenciesToConvert: currencies.filter((c) => c.status === 'to_assess' || c.status === 'to_post').length,
     },
   }
 }

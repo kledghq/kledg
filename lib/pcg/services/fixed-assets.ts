@@ -6,8 +6,8 @@
 
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
-import { validateAcquisitionCost } from '../assets/initial-valuation'
-import { validateDepreciationPlan, calculateLinearDepreciation } from '../assets/depreciation'
+import { acquisitionArticle, validateAcquisitionCost, type AcquisitionType } from '../assets/initial-valuation'
+import { validateDepreciationPlan } from '../assets/depreciation'
 import { ValidationError } from '@/lib/accounting/errors'
 import { decliningCoefficientWarning, planDurationYears } from '@/lib/fixed-assets/depreciation-plan'
 
@@ -40,6 +40,12 @@ export interface CreateFixedAssetData {
   depreciationAccountId: string
   expenseAccountId: string
   isFullyPaid?: boolean
+  /**
+   * How the asset entered the books (PCG art. 213-1 to 213-3). Kledg's asset
+   * record does not hold it yet, so callers that do not know it leave it out
+   * and the asset is checked as acquired for a price.
+   */
+  acquisitionType?: AcquisitionType
 }
 
 /**
@@ -51,11 +57,13 @@ export async function createFixedAssetWithPCGValidation(
 ): Promise<ServiceResult<{ id: string; warnings: PCGWarning[] }>> {
   const warnings: PCGWarning[] = []
 
-  // Valider le coût d'acquisition selon Art. 213-1
+  // Valider la valeur d'entrée selon le mode d'entrée (Art. 213-1 à 213-3)
+  const acquisitionType: AcquisitionType = data.acquisitionType ?? 'purchase'
+  const entryArticle = acquisitionArticle(acquisitionType)
   const costValidation = validateAcquisitionCost({
     id: 'temp',
     assetId: 'temp',
-    acquisitionType: 'purchase', // Par défaut, à améliorer si on a le type
+    acquisitionType,
     purchasePrice: data.acquisitionValue,
     additionalCosts: 0, // À améliorer si on a les coûts additionnels
     totalCost: data.acquisitionValue,
@@ -67,10 +75,10 @@ export async function createFixedAssetWithPCGValidation(
 
   costValidation.warnings.forEach(w => {
     warnings.push({
-      code: 'PCG-213-1',
+      code: `PCG-${entryArticle}`,
       message: w,
       severity: 'warning',
-      article: '213-1',
+      article: entryArticle,
     })
   })
 
@@ -78,10 +86,10 @@ export async function createFixedAssetWithPCGValidation(
   const amortizableAmount = data.amortizableAmount || data.acquisitionValue
   if (amortizableAmount > data.acquisitionValue) {
     warnings.push({
-      code: 'PCG-213-1',
-      message: `Le montant amortissable (${amortizableAmount}) est supérieur à la valeur d'acquisition (${data.acquisitionValue}). Vérifier la cohérence (Art. 213-1).`,
+      code: 'PCG-214-4',
+      message: `Le montant amortissable (${amortizableAmount}) est supérieur à la valeur d'acquisition (${data.acquisitionValue}). Vérifier la cohérence (Art. 214-4).`,
       severity: 'warning',
-      article: '213-1',
+      article: '214-4',
     })
   }
 

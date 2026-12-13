@@ -1,7 +1,7 @@
 /**
  * Allocation of balances to statement lines and the statements built from it.
  * Sources: PCG art. 821-1 (balance sheet model: soldes débiteurs à l'actif,
- * créditeurs au passif, "(D)" / "(C)" accounts), art. 821-3 (income
+ * créditeurs au passif, "(D)" / "(C)" accounts), art. 821-2 (income
  * statement), notices of forms 2033-A/B and 2050 to 2053.
  */
 

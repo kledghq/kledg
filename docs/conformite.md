@@ -32,7 +32,7 @@ Kledg est un logiciel de comptabilité. Il n'est ni un logiciel de caisse, ni un
 
 ## Bilan et compte de résultat
 
-États, Bilan et Compte de résultat ; code : `lib/reports/statements`. Deux présentations, chacune calquée sur les formulaires de la liasse fiscale du millésime 2026 (règlement ANC n° 2022-06 appliqué) : le système de base, sur les formulaires 2050-SD à 2053-SD (PCG art. 821-1 et 821-3), et le système simplifié, sur les formulaires 2033-A-SD et 2033-B-SD.
+États, Bilan et Compte de résultat ; code : `lib/reports/statements`. Deux présentations, chacune calquée sur les formulaires de la liasse fiscale du millésime 2026 (règlement ANC n° 2022-06 appliqué) : le système de base, sur les formulaires 2050-SD à 2053-SD (PCG art. 821-1 et 821-2), et le système simplifié, sur les formulaires 2033-A-SD et 2033-B-SD.
 
 - **Chaque compte du plan de Kledg a sa case** dans chaque présentation, en solde débiteur comme en solde créditeur. La table complète est `lib/reports/statements/__tests__/fixtures/pcg-account-boxes.ts`, revue compte par compte et vérifiée par les tests : aucun compte sans case, aucun compte sur deux lignes, aucune case qui n'existe pas sur le formulaire de 2026.
 - **Soldes selon leur sens** : les soldes débiteurs vont à l'actif et les soldes créditeurs au passif. Une banque créditrice (512) est un concours bancaire, en 2051 DU ou en 2033-A 156. Un fournisseur débiteur (401) est une autre créance (BZ, 072) et un client créditeur une autre dette (EA, 175). Les avances versées (4091) et reçues (4191) ont leurs lignes (BV, DW ; 064, 164).

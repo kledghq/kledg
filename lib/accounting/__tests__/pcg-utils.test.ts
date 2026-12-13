@@ -5,8 +5,10 @@
 
 import { describe, expect, it } from 'vitest'
 import { getAccountByCode, getAccountClass } from '../pcg-utils'
+import { PCG_ACCOUNTS } from '../pcg-data'
 import { isAccountCode } from '../account-code'
 import { validateAccountCode } from '../validator'
+import { accountNumber } from '@kledg/law'
 
 describe('getAccountByCode', () => {
   it('finds the account of the chart with its parent', () => {
@@ -32,11 +34,33 @@ describe('account number format (KLEDG-R3-QUAL-27, lib/accounting/account-code.t
     ['5', false],
     ['512a', false],
     ['0123', false],
+    // PCG art. 1111-1: eight classes, no account starts with 9
+    ['9', false],
+    ['91', false],
+    ['921000', false],
+    ['80', true],
+    ['8011', true],
     ['', false],
     ['1'.repeat(21), false],
   ])('%s -> %s', (code, valid) => {
     expect(isAccountCode(code)).toBe(valid)
     expect(validateAccountCode(code)).toBe(valid)
+  })
+})
+
+describe('account classes of the cadre comptable (PCG art. 1111-1, https://www.anc.gouv.fr, PCG au 1er janvier 2026)', () => {
+  it('accepts exactly the classes the PCG holds, as @kledg/law reads them', () => {
+    for (let digit = 0; digit <= 9; digit++) {
+      const code = `${digit}12`
+      expect(isAccountCode(code), code).toBe(accountNumber(code).inFramework)
+    }
+    expect(accountNumber('912').inFramework).toBe(false)
+    expect(accountNumber('801').kind).toBe('special')
+  })
+
+  it('holds no class 8 account outside those of art. 1231-80, 1231-88 and 1231-89', () => {
+    const classEight = PCG_ACCOUNTS.filter((a) => a.code.startsWith('8') && a.code.length === 2).map((a) => a.code)
+    expect(classEight).toEqual(['80', '88', '89'])
   })
 })
 

@@ -56,6 +56,7 @@ const grantInput = { id: 'g1', label: 'Aide', amountCents: 500_000, spreading: '
 const common = { justification: 'x', accountLabel: 'Provisions pour litiges', taxDeductible: true, fixedAsset: null, tiersCode: null, carriedCents: 0 }
 const inventory: YearEndInventory = {
   fiscalYear: year,
+  years: [year],
   provisions: [
     { ...provisionYear(provisionInput, year, [year]), ...common, id: 'p1', category: 'RISK_CHARGE', label: 'Litige', accountCode: '1511', nature: 'OPERATING', reversible: true, openedOn: '2026-02-01', closedOn: null },
     { ...provisionYear(later, year, [year]), ...common, id: 'p2', category: 'RISK_CHARGE', label: 'Futur', accountCode: '1511', nature: 'OPERATING', reversible: true, openedOn: '2027-03-01', closedOn: null },
@@ -67,7 +68,10 @@ const inventory: YearEndInventory = {
       fixedAsset: null, accountCode: '131', transferAccountCode: '139', incomeAccountCode: '747', carriedCents: 0, notes: null,
     },
   ],
-  totals: { dotationsCents: 1_234_567, reprisesCents: 0, transfersCents: 50_000, toAssess: 0, toCorrect: 0 },
+  goodwillTests: [],
+  currencies: [],
+  conversionReversals: [],
+  totals: { dotationsCents: 1_234_567, reprisesCents: 0, transfersCents: 50_000, toAssess: 0, toCorrect: 0, goodwillToTest: 0, currenciesToConvert: 0 },
 }
 
 beforeEach(() => {

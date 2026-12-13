@@ -142,6 +142,27 @@ describe('budgetFlows', () => {
       { component: 'budget', label: 'Dépenses prévues au budget, décembre 2026', day: '2026-12-01', until: '2026-12-31', amountCents: -400_000 },
     ])
   })
+
+  // PCG art. 1121-1 (règlement ANC n° 2022-06, fiscal years opened from 1 January 2025):
+  // book value and price of assets sold are 657 and 757 (6671 and 7671 for financial
+  // assets), the grant share 747; 675, 775 and 777 are the numbers of earlier years.
+  it.each(['657', '6571', '757', '6671', '7671', '747', '675', '775', '777'])('leaves the non cash line %s out of the flows', (accountPrefix) => {
+    const items = budgetFlows(
+      [
+        {
+          months: ['2026-11'],
+          lines: [
+            { accountPrefix: '706', plannedMonths: [3_000_000_000_00] },
+            { accountPrefix: '658', plannedMonths: [200_00] },
+            { accountPrefix, plannedMonths: [900_000_00] },
+          ],
+        },
+      ],
+      '2026-11-01',
+      '2026-11-30',
+    )
+    expect(items.map((i) => i.amountCents)).toEqual([3_000_000_000_00, -200_00])
+  })
 })
 
 describe('recent pace', () => {

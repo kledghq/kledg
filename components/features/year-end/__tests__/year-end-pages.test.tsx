@@ -53,9 +53,13 @@ const impairment: ProvisionView = {
 }
 const INVENTORY: YearEndInventory = {
   fiscalYear: YEAR,
+  years: [YEAR],
   provisions: [provision],
   grants: [grant],
-  totals: { dotationsCents: 1_234_567, reprisesCents: 0, transfersCents: 50_000, toAssess: 0, toCorrect: 0 },
+  goodwillTests: [],
+  currencies: [],
+  conversionReversals: [],
+  totals: { dotationsCents: 1_234_567, reprisesCents: 0, transfersCents: 50_000, toAssess: 0, toCorrect: 0, goodwillToTest: 0, currenciesToConvert: 0 },
 }
 
 describe('year-end pages', () => {
@@ -182,6 +186,50 @@ describe('year-end pages', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('1 écriture préparée en brouillon'))
     const [, init] = fetchMock.mock.calls.find(([u]) => u === '/api/year-end/entries') as [string, RequestInit]
     expect(JSON.parse(init.body as string)).toEqual({ companyId: 'acme', fiscalYearId: 'fy26' })
+  })
+
+  // PCG art. 420-5, 420-7 (closing rate of foreign currencies) and 214-15 al. 2 (yearly test of goodwill)
+  it('takes the closing rate of a foreign currency and reminds the test of goodwill and the reversal of last year', async () => {
+    const user = userEvent.setup()
+    const withCurrency: YearEndInventory = {
+      ...INVENTORY,
+      provisions: [],
+      grants: [],
+      goodwillTests: [{ assetId: 'a1', label: 'Fonds de commerce', accountCode: '207', netBookValueCents: 8_000_000, tested: false }],
+      conversionReversals: [{ entryId: 'e9', entryNumber: 'OD-2025-0042', currency: 'USD', year: 2025 }],
+      currencies: [
+        {
+          currency: 'USD',
+          status: 'to_assess',
+          bookedProvisionCents: 0,
+          conversionEntry: null,
+          resultEntry: null,
+          warnings: [],
+          positions: [
+            { currency: 'USD', kind: 'receivable', accountCode: '411000', accountLabel: 'Clients', auxiliaryAccountNumber: 'C001', auxiliaryAccountLabel: 'Acme', foreignCents: 100_000, bookedCents: 95_000, owed: false },
+          ],
+        },
+      ],
+    }
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/companies/acme/fiscal-years')) return new Response(JSON.stringify(FISCAL_YEARS), { status: 200 })
+      if (init?.method === 'POST') return new Response(JSON.stringify({ created: [{ kind: 'currency', itemId: 'USD', label: 'Devise USD', entryId: 'e1', cents: 2_500 }], skipped: [] }), { status: 201 })
+      return new Response(JSON.stringify(withCurrency), { status: 200 })
+    })
+    render(<YearEndPage companyId="acme" />)
+    const list = await screen.findByRole('list', { name: 'Devises à convertir' })
+    expect(plain(list.textContent)).toContain('Créance 411000 C001 : 1 000,00 USD, comptabilisé pour 950,00 €')
+    expect(plain(document.body.textContent)).toMatch(/Fonds commercial non amorti \(Fonds de commerce\) : un test de dépréciation est à réaliser à chaque clôture.*PCG art\. 214-15/)
+    expect(screen.getByRole('link', { name: 'OD-2025-0042' })).toHaveAttribute('href', '/acme/entries/e9')
+    // Nothing to prepare until a rate is typed
+    const button = screen.getByRole('button', { name: 'Préparer les écritures' })
+    expect(button).toBeDisabled()
+    await user.type(screen.getByLabelText('Cours de clôture, euros pour 1 USD'), '0,925')
+    expect(button).toBeEnabled()
+    await user.click(button)
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('1 écriture préparée en brouillon'))
+    const [, init] = fetchMock.mock.calls.find(([u]) => u === '/api/year-end/entries') as [string, RequestInit]
+    expect(JSON.parse(init.body as string)).toEqual({ companyId: 'acme', fiscalYearId: 'fy26', closingRates: { USD: '0,925' } })
   })
 
   it('shows the capital composition with its checks', async () => {

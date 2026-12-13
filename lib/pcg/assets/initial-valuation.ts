@@ -3,9 +3,25 @@
  * 
  * Les immobilisations corporelles ou incorporelles et les stocks doivent être
  * évalués initialement à leur coût.
+ *
+ * Art. 213-1 knows four ways an asset enters the books: acquired for a price
+ * (acquisition cost), produced (production cost), received free of charge and
+ * exchanged (market value; art. 213-3 for the exchange). A contribution in
+ * kind is not one of them: art. 213-2 gives it the values of the traité
+ * d'apport, and treats isolated assets contributed as exchanges (art. 213-3).
  */
 
-export type AcquisitionType = 'purchase' | 'production' | 'gift' | 'exchange' | 'contribution'
+/** The four entry modes of PCG art. 213-1 (the `AssetEntryMode` of @kledg/law). */
+type EntryMode = 'purchase' | 'production' | 'gift' | 'exchange'
+
+/** An entry mode of art. 213-1, or a contribution in kind (art. 213-2). */
+export type AcquisitionType = EntryMode | 'contribution'
+
+/** Article of the PCG that gives the entry value of an asset entered this way. */
+export function acquisitionArticle(type: AcquisitionType): '213-1' | '213-2' | '213-3' {
+  if (type === 'contribution') return '213-2'
+  return type === 'exchange' ? '213-3' : '213-1'
+}
 
 export interface AssetAcquisition {
   id: string
@@ -47,7 +63,7 @@ export function calculateAcquisitionCost(acquisition: AssetAcquisition): number 
 }
 
 /**
- * Valide le coût d'acquisition selon le type d'acquisition (Art. 213-1)
+ * Valide la valeur d'entrée selon le mode d'entrée (Art. 213-1 ; apport en nature : art. 213-2 ; échange : art. 213-3)
  */
 export function validateAcquisitionCost(
   acquisition: AssetAcquisition
@@ -92,7 +108,7 @@ export function validateAcquisitionCost(
       break
       
     case 'contribution':
-      // Apport en nature → valeur du traité d'apport
+      // Apport en nature → valeurs figurant dans le traité d'apport (Art. 213-2, not a case of art. 213-1)
       if (acquisition.purchasePrice <= 0) {
         errors.push('La valeur du traité d\'apport doit être positive')
       }

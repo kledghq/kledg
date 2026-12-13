@@ -202,7 +202,7 @@ export async function deleteProvision(companyId: string, provisionId: string): P
 
 /**
  * Records the balance a provision requires at the closing of a fiscal year
- * (PCG art. 322-1 et seq.: best estimate, reviewed at each closing). For an
+ * (PCG art. 323-2: best estimate; art. 323-10: reviewed at each closing). For an
  * impairment of a fixed asset followed in Kledg, the current value may be
  * given instead: the impairment is then the excess of the net book value
  * at the end of the year over it (PCG art. 214-15 et seq.). A linked draft

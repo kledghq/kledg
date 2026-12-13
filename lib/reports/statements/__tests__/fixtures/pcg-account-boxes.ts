@@ -10,7 +10,7 @@
  * marks a balance shown against its usual side, as a negative amount in the
  * box (a debit report à nouveau). Reviewed account by account against the
  * forms and notices 2032-NOT-SD and 2033-NOT-SD 2026 and the PCG model
- * (art. 821-1, 821-3); the choices the texts leave open are listed in
+ * (art. 821-1, 821-2); the choices the texts leave open are listed in
  * docs/conformite.md. A change here is a change of the statements: review
  * it the same way.
  */
