@@ -503,7 +503,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   const declaredCollected = movements.groups.collected
   const balances: BalanceRow[] = [
     { group: 'collected', label: 'TVA collectée (4457)', balanceCents: -end(isCollectedCode), declaredCents: declaredCollected },
-    { group: 'autoliquidation', label: 'TVA due intracommunautaire (4452)', balanceCents: -end(isAutoliquidationCode), declaredCents: movements.groups.autoliquidation },
+    { group: 'autoliquidation', label: 'TVA autoliquidée (4452 et sous-comptes de 4457)', balanceCents: -end(isAutoliquidationCode), declaredCents: movements.groups.autoliquidation },
     { group: 'deductibleFixedAssets', label: 'TVA sur immobilisations (44562)', balanceCents: end(isDeductibleFixedAssetsCode), declaredCents: movements.groups.deductibleFixedAssets },
     { group: 'deductibleOther', label: 'TVA sur autres biens et services (44566)', balanceCents: end(isDeductibleOtherCode), declaredCents: movements.groups.deductibleOther },
   ]

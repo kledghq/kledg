@@ -22,7 +22,9 @@ import { OVERDUE_DAYS } from './relative'
 import { RULE_LIST } from './rules'
 import { parseDeadlineSettings, type DeadlineSettings } from './settings'
 import type { DeadlineRule } from './types'
+import { Prisma } from '@prisma/client'
 import { trackDeadlines } from '@/lib/declarations/load-declaration-statuses.service'
+import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import type { TrackedDeadline } from '@/lib/declarations/status'
 import { loadFranchiseCheck } from '@/lib/vat-returns/franchise-check.service'
 
@@ -159,7 +161,12 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   // - the intra-Community acquisitions of goods (purchases 60 except 604, and fixed assets 2): CGI art. 283, 2 bis,
   //   "Pour les acquisitions intracommunautaires de biens imposables mentionnées à l'article 258 C, la taxe doit
   //   être acquittée par l'acquéreur" (Légifrance, version of 14 March 2026); BOI-TVA-DECLA-10-20 § 1.
-  // Not the purchases of art. 283, 1, second paragraph (44528): outside "2 à 2 decies".
+  // Not the purchases of art. 283, 1, second paragraph (44528, 44576 since PCG art. 1214-44 is followed): outside
+  // "2 à 2 decies". The other self-assessments are on 4452 or on sub-accounts of 4457 (self-assessed-accounts.ts).
+  const foreignServices = `${SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.code}%`
+  const domestic = `${SELF_ASSESSED_DUE_ACCOUNTS.domestic.code}%`
+  const imports = `${SELF_ASSESSED_DUE_ACCOUNTS.imports.code}%`
+  const selfAssessed4457 = Prisma.sql`a."code" LIKE ${foreignServices} OR a."code" LIKE ${domestic} OR a."code" LIKE ${imports} OR a."code" LIKE ${`${SELF_ASSESSED_DUE_ACCOUNTS.art2831.code}%`}`
   const selfAssessed = await prisma.$queryRaw<Array<{ year: number; cents: bigint }>>`
     SELECT extract(year FROM e."date")::int AS year, round(sum(l."debit" - l."credit") * 100)::bigint AS cents
     FROM "entry_lines" l
@@ -169,18 +176,20 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       AND (a."code" LIKE '6%' OR a."code" LIKE '2%')
       AND EXISTS (
         SELECT 1 FROM "entry_lines" v JOIN "accounts" va ON va."id" = v."accountId"
-        WHERE v."accountingEntryId" = e."id" AND va."code" LIKE '4452%' AND va."code" NOT LIKE '44528%' AND v."credit" > 0
+        WHERE v."accountingEntryId" = e."id" AND v."credit" > 0
+          AND ((va."code" LIKE '4452%' AND va."code" NOT LIKE '44528%') OR va."code" LIKE ${foreignServices} OR va."code" LIKE ${domestic} OR va."code" LIKE ${imports})
       )
     GROUP BY 1
   `
   // VAT of each calendar year, settlements left out (an entry touching 4455, 44567, 44581 or 44583 settles or pays a
-  // return): what was collected (4457 except 44578 taxes assimilées and 44579 OSS), self-assessed (4452) and deducted
+  // return): what was collected (4457 except 44578 taxes assimilées, 44579 OSS and the self-assessed sub-accounts),
+  // self-assessed (4452 and the sub-accounts of 4457 of self-assessed-accounts.ts) and deducted
   // (4456). Collected VAT tells an exempt company that made taxable operations (engine.ts, normalizeVat); the VAT
   // due, the 15 000 € test of CGI art. 287, 3 bis (2026 text).
   const vatByYear = await prisma.$queryRaw<Array<{ year: number; collected: bigint | null; selfAssessed: bigint | null; deducted: bigint | null }>>`
     SELECT extract(year FROM e."date")::int AS year,
-      round(sum(l."credit" - l."debit") FILTER (WHERE a."code" LIKE '4457%' AND a."code" NOT LIKE '44578%' AND a."code" NOT LIKE '44579%') * 100)::bigint AS collected,
-      round(sum(l."credit" - l."debit") FILTER (WHERE a."code" LIKE '4452%') * 100)::bigint AS "selfAssessed",
+      round(sum(l."credit" - l."debit") FILTER (WHERE a."code" LIKE '4457%' AND a."code" NOT LIKE '44578%' AND a."code" NOT LIKE '44579%' AND NOT (${selfAssessed4457})) * 100)::bigint AS collected,
+      round(sum(l."credit" - l."debit") FILTER (WHERE a."code" LIKE '4452%' OR (${selfAssessed4457})) * 100)::bigint AS "selfAssessed",
       round(sum(l."debit" - l."credit") FILTER (WHERE a."code" LIKE '4456%') * 100)::bigint AS deducted
     FROM "entry_lines" l
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
@@ -200,11 +209,11 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     WHERE e."companyId" = ${companyId} AND e."status" = 'validated'
       AND EXISTS (
         SELECT 1 FROM "entry_lines" v JOIN "accounts" va ON va."id" = v."accountId"
-        WHERE v."accountingEntryId" = e."id" AND va."code" LIKE '4452%' AND va."code" NOT LIKE '44528%' AND v."credit" > 0
-          AND (va."code" LIKE '44527%' OR EXISTS (
+        WHERE v."accountingEntryId" = e."id" AND v."credit" > 0
+          AND (va."code" LIKE '44527%' OR va."code" LIKE ${imports} OR (va."code" LIKE '4452%' AND va."code" NOT LIKE '44528%' AND EXISTS (
             SELECT 1 FROM "entry_lines" g JOIN "accounts" ga ON ga."id" = g."accountId"
             WHERE g."accountingEntryId" = e."id" AND g."debit" > 0 AND ((ga."code" LIKE '60%' AND ga."code" NOT LIKE '604%') OR ga."code" LIKE '2%')
-          ))
+          )))
       )
     GROUP BY 1
   `
@@ -215,7 +224,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     FROM "entry_lines" l
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
     JOIN "accounts" a ON a."id" = l."accountId"
-    WHERE e."companyId" = ${companyId} AND e."status" = 'validated' AND a."code" LIKE '44527%' AND l."credit" > 0
+    WHERE e."companyId" = ${companyId} AND e."status" = 'validated' AND (a."code" LIKE '44527%' OR a."code" LIKE ${imports}) AND l."credit" > 0
   `
   const thresholdCents = new Map<number, number>()
   for (const row of [...turnover, ...selfAssessed]) thresholdCents.set(row.year, (thresholdCents.get(row.year) ?? 0) + Number(row.cents))

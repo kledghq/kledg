@@ -219,7 +219,7 @@ describe('parseEInvoice: warnings to check', () => {
     )
     // A French seller: a domestic reverse charge, booked with the invoice (GAPS 45)
     expect(invoice.reverseCharge).toBe('DOMESTIC')
-    expect(invoice.warnings).toEqual([expect.stringMatching(/Kledg la comptabilise avec la facture, à 20\s%, due au compte 4452/)])
+    expect(invoice.warnings).toEqual([expect.stringMatching(/Kledg la comptabilise avec la facture, à 20\s%, due au compte 44573/)])
     expect(invoice.warnings[0]).toContain('CGI art. 283, 2 quinquies à 2 decies')
   })
 

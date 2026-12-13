@@ -211,8 +211,9 @@ describe.skipIf(!available)('delivery date, deposit invoices and write-off (Post
       const oldPosted = await posting.postInvoice(books.companyId, old.id)
       expect(sorted(await entryLines(oldPosted.entryId))).toEqual([
         ['401000', '0', '1000'],
-        ['4452', '0', '200'],
         ['445660', '200', '0'],
+        // A supplier established outside the Union: due on a sub-account of 4457, not 4452 (PCG art. 1214-44)
+        ['44572', '0', '200'],
         ['6241', '1000', '0'],
       ])
       const detail = await invoices.getInvoice(books.companyId, old.id)

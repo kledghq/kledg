@@ -46,7 +46,8 @@ import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { formatVatRate } from './amounts'
 import { isFrenchVatRateOn } from './vat-rates'
-import { DOMESTIC_REVERSE_CHARGE_ACCOUNT, earlierVatDueDay, selfAssessedVatDueDay } from './reverse-charge'
+import { earlierVatDueDay, selfAssessedVatDueDay } from './reverse-charge'
+import { SELF_ASSESSED_DUE_ACCOUNTS, selfAssessedKindOf } from './self-assessed-accounts'
 import { isOssCountry, MAX_EU_VAT_RATE_BP, OSS_VAT_ACCOUNT, OSS_VAT_ACCOUNT_LABEL } from './oss'
 import { accountByRoot, accountsByCode } from './ledger-accounts'
 import { invoiceName, lockInvoice, INVOICE_NOT_FOUND } from './manage-invoices.service'
@@ -64,10 +65,12 @@ export const VAT_ACCOUNT_ROOTS: Record<VatAccountKey, { root: string; label: str
   deductiblePending: { root: '44588', label: 'TVA déductible en attente de paiement' },
   // Same account: the VAT of a fixed asset that is a service waits there too, and moves to 44562 when paid
   deductibleFixedAssetsPending: { root: '44588', label: 'TVA déductible en attente de paiement' },
-  // VAT the company owes on a reverse charged purchase (PCG art. 1121-1: 4452 "TVA due intracommunautaire")
-  selfAssessedDue: { root: '4452', label: 'TVA due intracommunautaire' },
-  // Subaccount for a French operation whose buyer is liable: the VAT return reads it on line A2
-  selfAssessedDomestic: { root: DOMESTIC_REVERSE_CHARGE_ACCOUNT, label: 'TVA due, autoliquidation en France' },
+  // VAT the company owes on a reverse charged purchase (PCG art. 1214-44, self-assessed-accounts.ts):
+  // 4452 "TVA due intracommunautaire" for an intra-Community operation, a sub-account of 4457 otherwise
+  selfAssessedDue: { root: SELF_ASSESSED_DUE_ACCOUNTS.intraCommunity.code, label: SELF_ASSESSED_DUE_ACCOUNTS.intraCommunity.label },
+  selfAssessedForeignServices: { root: SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.code, label: SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.label },
+  // A French operation whose buyer is liable: the VAT return reads it on line A2
+  selfAssessedDomestic: { root: SELF_ASSESSED_DUE_ACCOUNTS.domestic.code, label: SELF_ASSESSED_DUE_ACCOUNTS.domestic.label },
 }
 
 /**
@@ -86,7 +89,7 @@ export async function pendingDeductibleAccountId(tx: Prisma.TransactionClient, c
  * 44579, the VAT due in another member state through the one-stop shop
  * (oss.ts).
  */
-export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collectedOss' | 'selfAssessedDue' | 'selfAssessedDomestic'): Promise<string> {
+export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collectedOss' | 'selfAssessedDue' | 'selfAssessedForeignServices' | 'selfAssessedDomestic'): Promise<string> {
   const { root, label } = VAT_ACCOUNT_ROOTS[key]
   const found = await loadRootAccount(tx, companyId, fiscalYear.id, root)
   if (found) return found.id
@@ -154,7 +157,8 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
         vatCountry: true,
         reverseCharge: true,
         reverseChargeRateBp: true,
-        tiers: { select: { name: true, auxiliaryAccountNumber: true, collectiveAccountCode: true, defaultAccountCode: true, vatOnDebits: true } },
+        tiers: { select: { name: true, auxiliaryAccountNumber: true, collectiveAccountCode: true, defaultAccountCode: true, vatOnDebits: true, vatNumber: true, address: { select: { country: true } } } },
+        sellerVatNumber: true,
         lines: { orderBy: { position: 'asc' }, select: { label: true, totalExclTax: true, vatRateBp: true, accountCode: true, nature: true, fixedAsset: true } },
         vatBreakdown: { select: { vatRateBp: true, baseAmount: true, vatAmount: true } },
       },
@@ -193,7 +197,12 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
     }
 
     // A purchase whose VAT the company owes: self-assessed at a French rate in force on the day of the invoice
-    const reverseCharge = invoice.reverseCharge && invoice.reverseChargeRateBp ? { kind: invoice.reverseCharge, rateBp: invoice.reverseChargeRateBp } : null
+    // A service of a supplier established outside the Union is not intra-Community: its VAT is due on a sub-account of 4457 (PCG art. 1214-44)
+    const supplier = { vatNumber: invoice.sellerVatNumber ?? invoice.tiers.vatNumber, country: invoice.tiers.address?.country ?? null }
+    const reverseCharge =
+      invoice.reverseCharge && invoice.reverseChargeRateBp
+        ? { kind: invoice.reverseCharge, rateBp: invoice.reverseChargeRateBp, outsideEu: selfAssessedKindOf(invoice.reverseCharge, supplier) === 'foreignServices' }
+        : null
     if (reverseCharge && !isFrenchVatRateOn(reverseCharge.rateBp, day)) {
       throw new ValidationError(`Le taux de ${formatVatRate(reverseCharge.rateBp)} à autoliquider n’est pas un taux de TVA français au ${formatIsoDateFr(day)}\u00a0: corrigez la facture.`)
     }
@@ -266,7 +275,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       const { root, label } = VAT_ACCOUNT_ROOTS[key]
       vatAccounts[key] =
         // 4452 is in the PCG list, yet a chart imported from elsewhere may lack it: opened like the others
-        key === 'deductiblePending' || key === 'deductibleFixedAssetsPending' || key === 'collectedOss' || key === 'selfAssessedDue' || key === 'selfAssessedDomestic'
+        key === 'deductiblePending' || key === 'deductibleFixedAssetsPending' || key === 'collectedOss' || key === 'selfAssessedDue' || key === 'selfAssessedForeignServices' || key === 'selfAssessedDomestic'
           ? await openedVatAccountId(tx, companyId, vatYear, key)
           : (await accountByRoot(tx, companyId, vatYear, root, label)).id
     }

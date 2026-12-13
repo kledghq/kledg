@@ -53,7 +53,8 @@
  * so they sum exactly to the transaction amount. Amounts are integer cents.
  */
 
-import { vatRates } from '@kledg/law'
+import { vatAccountsFor, vatRates } from '@kledg/law'
+import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { trustedBankVatCents } from '@/lib/banking/bank-vat'
 import { vatOnBaseCents } from '@/lib/invoices/amounts'
 import { vatCitation } from '@/lib/invoices/vat-citations'
@@ -72,11 +73,16 @@ export type Resolution =
   | { status: 'invalid'; question: Question; message: string }
   | { status: 'ready'; posting: Posting; answers: Answers; question: Question | null; kind: CategoryKind }
 
-// LAW-MISSING: the VAT accounts 44562, 44566, 44571 and 4452, PCG art. 1214-44 (liste des comptes)
-/** Deductible VAT on fixed assets and on other goods and services, collected VAT (PCG art. 1214-44). */
-export const VAT_ON_ASSETS = '44562'
-export const VAT_DEDUCTIBLE = '44566'
-export const VAT_COLLECTED = '44571'
+/** The subdivision `vatAccountsFor` of @kledg/law names (PCG art. 1214-44 and list of accounts art. 1121-1). */
+const vatSubdivision = (kind: 'deductibleFixedAssets' | 'deductibleGoodsAndServices' | 'collected'): string => {
+  const accounts = vatAccountsFor(kind)
+  return (accounts.subdivision ?? accounts.account).number
+}
+
+/** Deductible VAT on fixed assets (44562) and on other goods and services (44566), collected VAT (44571). */
+export const VAT_ON_ASSETS = vatSubdivision('deductibleFixedAssets')
+export const VAT_DEDUCTIBLE = vatSubdivision('deductibleGoodsAndServices')
+export const VAT_COLLECTED = vatSubdivision('collected')
 
 /** Amount excluding VAT at a rate: what the 500 € HT threshold compares. */
 export function exclTaxCents(amountCents: number, rateBp: number, bankVatCents?: number | null, asOf?: string): number {
@@ -216,8 +222,16 @@ export function buildPostingLines(input: PostingInput): PostingPlan {
 }
 
 
-/** Self-assessed VAT due (PCG art. 1214-44, compte 4452 TVA due intracommunautaire): a service of a supplier established outside France. */
-export const VAT_SELF_ASSESSED = '4452'
+/**
+ * Self-assessed VAT due on a service of a supplier established outside
+ * France (PCG art. 1214-44, lib/invoices/self-assessed-accounts.ts): 4452,
+ * the account of an intra-Community service. A bank line does not tell
+ * whether the supplier is established in another member state or outside
+ * the Union (44572): the suppliers simple mode knows bill French
+ * businesses from Ireland for most of them. The user moves the VAT of a
+ * supplier established outside the Union to 44572 in the entry.
+ */
+export const VAT_SELF_ASSESSED = SELF_ASSESSED_DUE_ACCOUNTS.intraCommunity.code
 
 const DETECTED_NONE_NOTE = 'Opération exonérée (CGI art. 261 C, 1°)\u00a0: aucune TVA lue sur la facture'
 /**
