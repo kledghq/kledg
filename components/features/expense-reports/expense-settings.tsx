@@ -17,6 +17,10 @@ import type { CategoryRule } from '@/lib/expense-reports/category-rules'
 import { CLAIMANT_KIND_LABELS, DEFAULT_CLAIMANT_ACCOUNT } from '@/lib/expense-reports/status'
 import { plural } from '@/lib/utils/plural'
 
+// LAW-MISSING: the accounts a claimant of an expense report is credited on (421 personnel, 425 avances, 455 associés,
+// 467 autres comptes), PCG list art. 1121-1: no @kledg/law function gives them; Kledg's defaults and the advances account
+const CLAIMANT_ACCOUNTS = `${DEFAULT_CLAIMANT_ACCOUNT.EMPLOYEE.root}, 425, ${DEFAULT_CLAIMANT_ACCOUNT.ASSOCIE.root} ou ${DEFAULT_CLAIMANT_ACCOUNT.DIRIGEANT.root}`
+
 type Kind = 'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE'
 
 interface Claimant {
@@ -129,8 +133,8 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
         <CardHeader>
           <CardTitle>Bénéficiaires</CardTitle>
           <CardDescription>
-            Un salarié est crédité au compte 421, un associé à son compte courant 455, un dirigeant ni salarié ni associé au compte 467. Un dirigeant assimilé salarié se
-            règle sur 421, un dirigeant associé sur 455. Un membre qui dépose sa première note devient salarié par défaut.
+            Un salarié est crédité au compte {DEFAULT_CLAIMANT_ACCOUNT.EMPLOYEE.root}, un associé à son compte courant {DEFAULT_CLAIMANT_ACCOUNT.ASSOCIE.root}, un dirigeant ni salarié ni associé au compte {DEFAULT_CLAIMANT_ACCOUNT.DIRIGEANT.root}. Un dirigeant assimilé salarié se
+            règle sur {DEFAULT_CLAIMANT_ACCOUNT.EMPLOYEE.root}, un dirigeant associé sur {DEFAULT_CLAIMANT_ACCOUNT.ASSOCIE.root}. Un membre qui dépose sa première note devient salarié par défaut.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -197,7 +201,7 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="Compte" optional hint="Vide&nbsp;: le compte de sa qualité. Sinon 421, 425, 455 ou 467 et leurs sous-comptes.">
+              <Field label="Compte" optional hint={`Vide\u00a0: le compte de sa qualité. Sinon ${CLAIMANT_ACCOUNTS} et leurs sous-comptes.`}>
                 <Input value={claimant.accountCode} onChange={(e) => setClaimant({ ...claimant, accountCode: e.target.value.trim() })} placeholder="ex. 4551" className="font-mono" />
               </Field>
               <div className="sm:col-span-2">
