@@ -45,19 +45,17 @@ export const WRITE_OFF_EVENT_LABELS: Record<WriteOffEvent, string> = {
   court_ordered_liquidation: 'Liquidation judiciaire du client prononcée',
 }
 
-// LAW-MISSING: the account of an irrecoverable receivable whose loss is not habitual (badDebtAccount gives none), PCG art. 1221-65
-/** Account of the loss (`badDebtAccount` of @kledg/law); Kledg books every write-off as a habitual loss, in 654. */
-const lossAccount = (currentYear: boolean) => {
-  const { account } = badDebtAccount({ habitual: true, currentYear })
-  if (!account) throw new Error('No account for an irrecoverable receivable in PCG art. 1221-65')
+/**
+ * Account of the loss (`badDebtAccount` of @kledg/law, PCG art. 1221-65 and
+ * 1221-67): a habitual loss given the activity on 6541 (receivable of the
+ * fiscal year of the write-off) or 6544 (earlier one); a loss that is not
+ * habitual and is exceptional by its nature, on 678.
+ */
+export function lossAccountOf(input: { currentYear: boolean; exceptional: boolean }): { code: string; label: string } {
+  const { account } = input.exceptional ? badDebtAccount({ habitual: false, currentYear: input.currentYear, exceptional: true }) : badDebtAccount({ habitual: true, currentYear: input.currentYear })
+  if (!account) throw new Error('No account for an irrecoverable receivable in PCG art. 1221-65 and 1221-67')
   return chartAccount(account)
 }
-
-/** 6541 for a receivable of the fiscal year of the write-off, 6544 for an earlier one (PCG art. 1221-65 and list of accounts). */
-export const LOSS_ACCOUNTS = {
-  sameYear: lossAccount(true),
-  earlierYear: lossAccount(false),
-} as const
 
 export interface WriteOffInput {
   /** Day of the write-off (yyyy-mm-dd): the text in force that day decides. */

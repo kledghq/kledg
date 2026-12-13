@@ -33,7 +33,7 @@ import { formatVatRate } from '@/lib/invoices/amounts'
 import { formatCentsFr } from '@/lib/utils/money'
 import { OSS_VAT_ACCOUNT } from '@/lib/invoices/oss'
 import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
-import { shiftedExerciceVatReturnDueDate, simplifiedRegimeInstalments, simplifiedVatRegimeEnd, vatAccountsFor, type Ca12Totals, type Ca3Totals, type VatAccountKind } from '@kledg/law'
+import { shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatAccountsFor, type Ca12Totals, type Ca3Totals, type VatAccountKind } from '@kledg/law'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -62,13 +62,6 @@ const vatAccount = (kind: VatAccountKind) => {
   return (accounts.subdivision ?? accounts.account).number
 }
 
-/** The day after a calendar day (yyyy-mm-dd). */
-function dayAfter(day: string): string {
-  const next = new Date(`${day}T00:00:00.000Z`)
-  next.setUTCDate(next.getUTCDate() + 1)
-  return next.toISOString().slice(0, 10)
-}
-
 /** End of the simplified regime of VAT (loi n° 2025-127, art. 38, VI) read on `day`, null when @kledg/law holds no rule. */
 function simplifiedRegimeEnd(day: string) {
   const end = simplifiedVatRegimeEnd({ asOf: day })
@@ -87,11 +80,9 @@ function regimeEndsHint(periodEnd: string): string {
   return end ? `Régime simplifié supprimé en ${end.firstDayAfter.slice(0, 4)}` : 'Fin du régime simplifié inconnue de Kledg'
 }
 
-/** No instalment next year: the base is under the threshold of CGI art. 287, 3, read for the next exercice. */
-function noInstalmentHint(periodEnd: string): string {
-  const rule = simplifiedRegimeInstalments({ asOf: dayAfter(periodEnd), previousExerciceVatCents: 0 })
-  const threshold = rule.applicable ? rule.exemptionThresholdCents : null
-  return threshold === null ? 'Pas d’acompte' : `Pas d’acompte\u00a0: base sous ${formatEuros(threshold)}`
+/** No instalment next year: the base is under the threshold of CGI art. 287, 3 for the next exercice (`acomptes.exemptionThresholdEuros`). */
+function noInstalmentHint(thresholdEuros: number | null): string {
+  return thresholdEuros === null ? 'Pas d’acompte' : `Pas d’acompte\u00a0: base sous ${formatEuros(thresholdEuros * 100)}`
 }
 
 /**
@@ -925,8 +916,8 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
               </CardHeader>
               <CardContent className="grid gap-4 sm:grid-cols-3">
                 <StatCard label="Acomptes payés dans l’année" value={<Amount value={euros(computation.acomptes.paidCents)} />} hint={`Compte ${vatAccount('simplifiedRegimeInstalments')}, ligne ${ca12Box('line30')}`} />
-                <StatCard label="Acompte de juillet" value={<Amount value={computation.acomptes.nextJulyEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? regimeEndsHint(view.period.end) : computation.acomptes.nextDue ? `${computation.acomptes.nextInstalments.find((i) => i.month === 7)?.percent ?? 0}\u00a0% de la ligne ${ca12Box('line57')}` : computation.acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : noInstalmentHint(view.period.end)} />
-                <StatCard label="Acompte de décembre" value={<Amount value={computation.acomptes.nextDecemberEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? regimeEndsHint(view.period.end) : computation.acomptes.nextDue ? `${computation.acomptes.nextInstalments.find((i) => i.month === 12)?.percent ?? 0}\u00a0% de la ligne ${ca12Box('line57')}` : computation.acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : noInstalmentHint(view.period.end)} />
+                <StatCard label="Acompte de juillet" value={<Amount value={computation.acomptes.nextJulyEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? regimeEndsHint(view.period.end) : computation.acomptes.nextDue ? `${computation.acomptes.nextInstalments.find((i) => i.month === 7)?.percent ?? 0}\u00a0% de la ligne ${ca12Box('line57')}` : computation.acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : noInstalmentHint(computation.acomptes.exemptionThresholdEuros)} />
+                <StatCard label="Acompte de décembre" value={<Amount value={computation.acomptes.nextDecemberEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? regimeEndsHint(view.period.end) : computation.acomptes.nextDue ? `${computation.acomptes.nextInstalments.find((i) => i.month === 12)?.percent ?? 0}\u00a0% de la ligne ${ca12Box('line57')}` : computation.acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : noInstalmentHint(computation.acomptes.exemptionThresholdEuros)} />
               </CardContent>
             </Card>
           ) : null}

@@ -26,6 +26,7 @@ const debit = (code: string, cents: number) => ({ code, debitCents: cents, credi
 const credit = (code: string, cents: number) => ({ code, debitCents: 0, creditCents: cents })
 
 const base: CheckInput = {
+  closingDate: '2026-12-31',
   drafts: { count: 0, numbers: [] },
   unreconciled: { count: 0, totalCents: 0 },
   yearInProgress: false,

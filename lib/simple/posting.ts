@@ -53,7 +53,7 @@
  * so they sum exactly to the transaction amount. Amounts are integer cents.
  */
 
-import { accountNumber, vatAccountsFor, vatRates } from '@kledg/law'
+import { accountNumber, lowValueAsset, vatAccountsFor, vatRates } from '@kledg/law'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { trustedBankVatCents } from '@/lib/banking/bank-vat'
 import { vatOnBaseCents } from '@/lib/invoices/amounts'
@@ -63,7 +63,7 @@ import { deductibleVatCents, selfAssessedSplit } from '@/lib/vat-deduction/share
 import { wholePercentOf } from '@/lib/utils/money'
 import { recoverableVatByRule, vatIncludedCents, RECOVERY_LABELS } from '@/lib/expense-reports/vat-recovery'
 import { NON_DEDUCTIBLE_MEALS_ACCOUNT, splitExploitantMeal, type MealSplit } from '@/lib/expense-reports/exploitant-meals'
-import { EXPLOITANT_MEAL_ANSWER, type CategoryKind, type Posting, type Question, type SimpleCategory } from './categories'
+import { EXPLOITANT_MEAL_ANSWER, LOW_VALUE_EXPENSED_ANSWER, type CategoryKind, type Posting, type Question, type SimpleCategory } from './categories'
 
 export type Side = 'debit' | 'credit'
 export type Answers = Record<string, string>
@@ -89,19 +89,27 @@ function deductibleVatAccountOf(account: string): string {
   return accountNumber(account).accountClass === 2 ? VAT_ON_ASSETS : VAT_DEDUCTIBLE
 }
 
-/** Amount excluding VAT at a rate: what the 500 € HT threshold compares. */
+/** Amount excluding VAT at a rate: what the low-value threshold compares (@kledg/law lowValueAsset). */
 export function exclTaxCents(amountCents: number, rateBp: number, bankVatCents?: number | null, asOf?: string): number {
   if (rateBp <= 0) return amountCents
   const vat = plausibleBankVat(amountCents, bankVatCents, asOf) ?? vatIncludedCents(amountCents, rateBp)
   return amountCents - vat
 }
 
-/** Whether the category asks its question for this amount. */
-export function questionApplies(category: SimpleCategory, amountCents: number, bankVatCents?: number | null, asOf?: string): boolean {
+/**
+ * The answer a question takes when the user gives none. The durable
+ * equipment question: expensed when @kledg/law `lowValueAsset` (BOI-BIC-
+ * CHG-20-30-10) lets the unit value excluding VAT be expensed on `asOf` (the
+ * day of the purchase; today when not given), none above (the user
+ * answers); none when the doctrine holds no rule that day.
+ */
+export function defaultAnswerOf(category: SimpleCategory, amountCents: number, bankVatCents?: number | null, asOf?: string): string | undefined {
   const question = category.question
-  if (!question) return false
-  if (question.aboveExclTaxCents === undefined) return true
-  return exclTaxCents(amountCents, category.posting.vatRateBp, bankVatCents, asOf) > question.aboveExclTaxCents
+  if (!question) return undefined
+  if (question.lowValueAsset === undefined) return question.defaultAnswerId
+  const day = asOf ?? new Date().toISOString().slice(0, 10)
+  const law = lowValueAsset({ asOf: day, kind: question.lowValueAsset, unitValueExclTaxCents: exclTaxCents(amountCents, category.posting.vatRateBp, bankVatCents, day) })
+  return law.applicable && law.expensed ? LOW_VALUE_EXPENSED_ANSWER : undefined
 }
 
 /**
@@ -111,10 +119,10 @@ export function questionApplies(category: SimpleCategory, amountCents: number, b
  */
 export function resolvePosting(category: SimpleCategory, answers: Answers, amountCents: number, bankVatCents?: number | null, asOf?: string): Resolution {
   const question = category.question
-  if (!question || !questionApplies(category, amountCents, bankVatCents, asOf)) {
+  if (!question) {
     return { status: 'ready', posting: { ...category.posting }, answers: {}, question: null, kind: category.kind }
   }
-  const answerId = answers[question.id] ?? question.defaultAnswerId
+  const answerId = answers[question.id] ?? defaultAnswerOf(category, amountCents, bankVatCents, asOf)
   if (!answerId) return { status: 'pending', question }
   const answer = question.answers.find((a) => a.id === answerId)
   if (!answer) {

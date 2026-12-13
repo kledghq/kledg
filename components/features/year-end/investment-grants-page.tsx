@@ -20,7 +20,7 @@ import { Amount, EmptyState, Field, PageHeader, formatDisplayDate, useConfirm } 
 import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year-selector'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { docsUrl } from '@/lib/docs-links'
-import { GRANT_SPREADINGS, SPREADING_LABELS, type GrantSpreading } from '@/lib/investment-grants/schedule'
+import { GRANT_ACCOUNT_CODES, GRANT_SPREADINGS, SPREADING_LABELS, type GrantSpreading } from '@/lib/investment-grants/schedule'
 import type { GrantView } from '@/lib/year-end/get-year-end-inventory.service'
 import type { YearRef } from '@/lib/year-end/inventory'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
@@ -141,8 +141,9 @@ export function InvestmentGrantsPage({ companyId }: { companyId: string }) {
         <Card>
           <CardHeader>
             <CardTitle>Exercice {data.fiscalYear.year}</CardTitle>
-            {/* LAW-MISSING: accounts of the transfer of an investment grant, 139 to 747, PCG art. 312-1 and list art. 1121-1 (investmentGrantTransfer gives the amount, not the accounts) */}
-            <CardDescription>La quote-part de l&apos;exercice passe du compte 139 au compte 747&nbsp;; le reste demeure en capitaux propres.</CardDescription>
+            <CardDescription>
+              La quote-part de l&apos;exercice passe du compte {GRANT_ACCOUNT_CODES.transfer} au compte {GRANT_ACCOUNT_CODES.income}&nbsp;; le reste demeure en capitaux propres.
+            </CardDescription>
           </CardHeader>
           <CardContent className="@container/list">
             <ul className="divide-y rounded-md border @min-[56rem]/list:hidden" aria-label="Subventions">

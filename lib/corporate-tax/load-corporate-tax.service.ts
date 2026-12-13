@@ -781,6 +781,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     if (naturalPersons75 === null) unanswered.push('Le capital est-il détenu à 75 % au moins par des personnes physiques, directement ou par des sociétés qui remplissent les mêmes conditions ?')
   }
   const checks = corporateTaxChecks({
+    closingDate: fy.endDate,
     drafts: { count: draftCount, numbers: drafts.map((x) => x.entryNumber) },
     unreconciled: { count: unreconciled._count._all, totalCents: Math.abs(cents(unreconciled._sum.amount)) },
     yearInProgress: today <= fy.endDate,

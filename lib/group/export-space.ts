@@ -22,7 +22,7 @@ import type { GroupTreasuryReport } from './get-group-treasury.service'
 import type { GroupStructureReport } from './get-group-structure.service'
 import type { GroupTaxReport } from './get-group-tax.service'
 import type { PeriodRef } from './get-group-view.service'
-import { FLOW_CATEGORY_LABELS, FIGURE_ROWS, PARTICIPATION_KIND_LABELS } from './labels'
+import { FLOW_CATEGORY_LABELS, FIGURE_ROWS } from './labels'
 import type { GroupTransaction } from './list-group-transactions.service'
 import type { GroupCompanyLink } from './members'
 
@@ -242,7 +242,7 @@ export function structureDoc(report: GroupStructureReport, year: number): Export
   const edges: Section = {
     name: 'Détentions',
     header: ['Détenteur', 'Société détenue', 'Pourcentage', 'Catégorie'],
-    rows: report.edges.map((e) => [labelOf.get(e.from) ?? '', labelOf.get(e.to) ?? '', e.bp === null ? 'Non lu' : percentCell(e.bp), e.kind ? PARTICIPATION_KIND_LABELS[e.kind] : '']),
+    rows: report.edges.map((e) => [labelOf.get(e.from) ?? '', labelOf.get(e.to) ?? '', e.bp === null ? 'Non lu' : percentCell(e.bp), e.kindLabel ?? '']),
     amountColumns: [],
   }
   return { title: `Structure du groupe ${report.holding.name}`, holdingName: report.holding.name, year, sections: [nodes, edges] }

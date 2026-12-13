@@ -5,7 +5,7 @@
  * holds no rule on that day.
  */
 
-import { dividendCostShare, groupDividendDeduction, groupHolding, isSubsidiary, parentSubsidiaryRegime } from '@kledg/law'
+import { dividendCostShare, groupDividendDeduction, groupHolding, parentSubsidiaryRegime } from '@kledg/law'
 import { largestWhere } from '@/components/features/corporate-tax/is-law-figures'
 
 const PROBE_CENTS = 1_000_000_000
@@ -34,11 +34,3 @@ export function taxGroupFigures(asOf: string): { holdingThresholdBp: number; cos
   return { holdingThresholdBp: Math.round(holding.thresholdRate * BP), costShareBp: Math.round(share.rate * BP), deductedBp: Math.round(deduction.deductedRate * BP) }
 }
 
-/** Share of the capital above which a company is a filiale (C. com. L233-1), read from isSubsidiary: "plus de" that share. */
-export function subsidiaryThresholdBp(asOf: string): number | null {
-  const notSubsidiary = largestWhere(BP, (bp) => {
-    const r = isSubsidiary({ asOf, capitalBasisPoints: bp })
-    return r.applicable && !r.subsidiary
-  })
-  return notSubsidiary === null || notSubsidiary >= BP ? null : notSubsidiary
-}

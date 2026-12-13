@@ -5,7 +5,7 @@
  * tax period ends at the latest on 31 December of the year after creation).
  */
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CreateCompanySchema,
   checkFirstFiscalYear,
@@ -93,6 +93,22 @@ describe('checkFirstFiscalYear', () => {
 })
 
 describe('CreateCompanySchema', () => {
+  // The réel simplifié of VAT is checked on the day of the creation (GAPS 141)
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-13T10:00:00Z'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('refuses the réel simplifié of VAT after its end (loi n° 2025-127, art. 38, VI), as the wizard hides it', () => {
+    expect(issues({ ...valid, firstFiscalYear: { startDate: '2027-01-01', endDate: '2027-12-31', isFirst: true } })).toEqual([
+      expect.stringMatching(/^Le réel simplifié de TVA n'existe plus à compter du 1er janvier 2027/),
+    ])
+    expect(issues({ ...valid, vatRegime: 'normal', firstFiscalYear: { startDate: '2027-01-01', endDate: '2027-12-31', isFirst: true } })).toEqual([])
+    vi.setSystemTime(new Date('2027-02-01T10:00:00Z'))
+    expect(issues(valid)).toEqual([expect.stringMatching(/^Le réel simplifié de TVA a pris fin le 31 décembre 2026/)])
+  })
+
   it('accepts a complete wizard and normalizes the SIREN', () => {
     const parsed = CreateCompanySchema.parse(valid)
     expect(parsed.siren).toBe('912345675')

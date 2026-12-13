@@ -28,6 +28,7 @@ import {
   allowedNatures,
   defaultNature,
   fixedAssetImpairmentCents,
+  allowanceAccountsOf,
   isAllowanceAccountOf,
   isReversibleAllowance,
   NATURE_LABELS,
@@ -100,9 +101,8 @@ interface Normalized {
 
 async function normalize(companyId: string, body: ProvisionBody): Promise<Normalized> {
   const { category, accountCode } = body
-  // LAW-MISSING: the allowance accounts a provision of each category may use (151, 152, 29, 39, 49, 59), PCG art. 1121-1 and 1221-68
   if (!isAllowanceAccountOf(category, accountCode)) {
-    const expected = { RISK_CHARGE: '151 ou 152', FIXED_ASSET: '29', INVENTORY: '39', RECEIVABLE: '49', SECURITY: '59' }[category]
+    const expected = allowanceAccountsOf(category).join(' ou ')
     throw new ValidationError(`Le compte ${accountCode} ne convient pas\u00a0: utilisez un compte ${expected} pour ce type.`)
   }
   const nature = body.nature ?? defaultNature(category, accountCode)

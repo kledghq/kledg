@@ -9,8 +9,9 @@
  * - Livre IV, Titre XII : Fonctionnement des comptes et schémas d'écriture (IR5)
  */
 
-import { accountNumber, pcgAccountNumbers } from '@kledg/law'
+import { accountNumber, PCG_CLASSES, pcgMinimalPlan } from '@kledg/law'
 import { PCG_ACCOUNTS, type PCGAccount } from './pcg-data'
+import { PCG_LIST_FROM } from './pcg-labels'
 
 export interface ComplianceCheckResult {
   valid: boolean
@@ -23,14 +24,20 @@ export interface ComplianceCheckResult {
   }
 }
 
-// LAW-MISSING: the accounts of the minimal plan (in italics in the PDF: the optional ones), PCG art. 1121-1 and 1122-1
+/** Les classes de la liste de l'art. 1121-1 (`PCG_CLASSES` de @kledg/law). */
+const MAIN_CLASSES = [...PCG_CLASSES.keys()].map(String)
+
 /**
- * Comptes exigés : les classes 1 à 7 et les comptes à deux chiffres de la
- * liste de l'art. 1121-1, tels que `pcgAccountNumbers` de @kledg/law les
- * donne pour les exercices ouverts à compter du 1er janvier 2025 (la loi ne
- * distingue pas les comptes facultatifs du plan minimal).
+ * Comptes exigés : les classes et les comptes du plan minimal de l'art.
+ * 1121-1 (ceux de la liste qui ne sont pas en italique), tels que
+ * `pcgMinimalPlan` de @kledg/law les donne pour les exercices ouverts à
+ * compter du 1er janvier 2025.
  */
-const REQUIRED_MINIMAL_ACCOUNTS = ['1', '2', '3', '4', '5', '6', '7', ...pcgAccountNumbers('2025-01-01').filter((code) => code.length === 2)]
+const REQUIRED_MINIMAL_ACCOUNTS = (() => {
+  const plan = pcgMinimalPlan(PCG_LIST_FROM)
+  if (!plan.applicable) throw new Error(`No minimal plan of PCG art. 1121-1 on ${PCG_LIST_FROM}`)
+  return [...MAIN_CLASSES, ...plan.minimal.map((account) => account.number)]
+})()
 
 /**
  * Vérifie la conformité du plan de comptes (Art. 1121-1)
@@ -45,8 +52,7 @@ export function checkPCGAccountStructureCompliance(): ComplianceCheckResult {
   }
 
   // Vérifier la présence des classes principales (1 à 7)
-  const mainClasses = ['1', '2', '3', '4', '5', '6', '7']
-  for (const mainClass of mainClasses) {
+  for (const mainClass of MAIN_CLASSES) {
     const classAccount = PCG_ACCOUNTS.find(acc => acc.code === mainClass)
     if (!classAccount) {
       errors.push(`Classe principale ${mainClass} manquante (Art. 1121-1)`)
@@ -56,7 +62,7 @@ export function checkPCGAccountStructureCompliance(): ComplianceCheckResult {
   // Compter les comptes par classe
   for (const account of PCG_ACCOUNTS) {
     const mainClass = account.code[0]
-    if (mainClass && ['1', '2', '3', '4', '5', '6', '7'].includes(mainClass)) {
+    if (mainClass && MAIN_CLASSES.includes(mainClass)) {
       stats.classes[mainClass] = (stats.classes[mainClass] || 0) + 1
     }
   }

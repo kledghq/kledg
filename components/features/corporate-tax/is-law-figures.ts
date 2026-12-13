@@ -5,6 +5,7 @@
  * A rule with no version on that day gives null, and the copy says so.
  */
 
+import { largestWhere } from '@/lib/utils/largest-where'
 import { corporateTax, corporateTaxInstalment, deficitCarryForward, isInstalment2571, socialContribution, socialContributionInstalments } from '@kledg/law'
 
 const TWELVE_MONTHS = { months: 12 } as const
@@ -18,18 +19,7 @@ export function formatPrecisePercent(percent: number): string {
   return `${percent.toLocaleString('fr-FR', { maximumFractionDigits: 3 })}\u202f%`
 }
 
-/** Largest whole number in [0, max] for which `holds` is true, `holds` being true then false. */
-export function largestWhere(max: number, holds: (n: number) => boolean): number | null {
-  if (!holds(0)) return null
-  let lo = 0
-  let hi = max
-  while (lo < hi) {
-    const mid = Math.floor((lo + hi + 1) / 2)
-    if (holds(mid)) lo = mid
-    else hi = mid - 1
-  }
-  return lo
-}
+export { largestWhere } from '@/lib/utils/largest-where'
 
 function memo<T>(compute: (key: string) => T): (key: string) => T {
   const cache = new Map<string, T>()

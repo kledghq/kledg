@@ -277,7 +277,7 @@ describe.skipIf(!available)('group view routes (PostgreSQL)', () => {
     const csv = await call('group', 'export', `/api/group/export?companyId=${holding.companyId}&fiscalYearId=${holding.fiscalYearId}&report=participations&format=csv`)
     expect(csv.status).toBe(200)
     const text = await csv.text()
-    expect(text).toContain('Filiale (plus de 50 %)')
+    expect(text).toContain('Filiale (plus de 50\u202f%)')
     expect(text).toContain('80000,00')
   })
 

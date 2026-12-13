@@ -21,7 +21,7 @@ import { bytes, ciiXml, sampleInvoice, ublXml } from '../e-invoice/__tests__/fix
 import { DEPOSIT_INVOICE_TYPE, pendingPurchaseVatWeights, planInvoiceEntry, vatAccountsNeeded, vatWaitsForPayment, type PlanInput, type PlanLine } from '../posting-plan'
 import { earlierVatDueDay, reverseChargeNote, selfAssessedVatDueDay } from '../reverse-charge'
 import { invoiceStatus, remainingCents } from '../status'
-import { LOSS_ACCOUNTS, planWriteOff, unpaidVatCents, writeOffMention } from '../write-off'
+import { lossAccountOf, planWriteOff, unpaidVatCents, writeOffMention } from '../write-off'
 
 const VAT = { deductible: 'acc-44566', deductibleFixedAssets: 'acc-44562', deductiblePending: 'acc-44588', deductibleFixedAssetsPending: 'acc-44588', collected: 'acc-44571', collectedPending: 'acc-44574', collectedOss: 'acc-44579', selfAssessedDue: 'acc-4452', selfAssessedDomestic: 'acc-44526' }
 
@@ -195,8 +195,9 @@ describe('write-off of an unpaid sale (GAPS 37)', () => {
   })
 
   it('books the loss on 6541 or 6544 (PCG art. 1121-1)', () => {
-    expect(LOSS_ACCOUNTS.sameYear.code).toBe('6541')
-    expect(LOSS_ACCOUNTS.earlierYear.code).toBe('6544')
+    expect(lossAccountOf({ currentYear: true, exceptional: false }).code).toBe('6541')
+    expect(lossAccountOf({ currentYear: false, exceptional: false }).code).toBe('6544')
+    expect(lossAccountOf({ currentYear: true, exceptional: true }).code).toBe('678')
   })
 
   it('makes the invoice "passée en perte", with nothing left to collect', () => {

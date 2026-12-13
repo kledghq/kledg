@@ -27,6 +27,7 @@ import { GroupViewQuerySchema, periodRef, resolveHoldingFiscalYear, type GroupVi
 import { companyNamedIn } from './match'
 import { readIfAllowed, resolveGroup, type UnreachableSubsidiary } from './perimeter'
 import { participationKindOf, samePeriod, shareOfCents, type ParticipationKind } from './periods'
+import { participationKindLabel } from './labels'
 import { matchFiscalYear, readBalanceObservations, readDividendObservations } from './read-member'
 
 export const ParticipationsQuerySchema = GroupViewQuerySchema
@@ -36,7 +37,10 @@ export interface ParticipationRow {
   subsidiaryId: string
   name: string
   siren: string | null
-  kind: ParticipationKind
+  /** Null when @kledg/law holds no rule of L233-1 and L233-2 on the closing day. */
+  kind: ParticipationKind | null
+  /** The kind in French, with the bounds in force on the closing day of the holding's year. */
+  kindLabel: string
   ownershipBp: number
   numberOfShares: number | null
   /** Titres 261 attributed to the subsidiary, gross, in the holding's books. */
@@ -85,6 +89,8 @@ const CAPITAL_PREFIXES = ['101', '104', '108']
 
 export async function getParticipations(holdingId: string, query: ParticipationsQuery, access: GroupAccess): Promise<ParticipationsReport> {
   const fy = await resolveHoldingFiscalYear(holdingId, query.fiscalYearId)
+  // L233-1 and L233-2 read on the closing day of the holding's year
+  const closing = periodRef(fy).endDate
   const perimeter = await resolveGroup(holdingId, access)
   const subs = perimeter.subsidiaries
   const refs = [perimeter.holding, ...subs]
@@ -128,6 +134,7 @@ export async function getParticipations(holdingId: string, query: Participations
     }
     const { year, accounts: subAccounts } = read.value
     const ownershipBp = sub.stake?.percentBp ?? 0
+    const kind = participationKindOf(ownershipBp, closing)
     const book = titres.get(sub.id) ?? { gross: 0, depreciation: 0 }
     const capitauxPropres = year ? computeBalanceIndicators(subAccounts).capitauxPropresCents : null
     const sig = year ? computeSig(subAccounts) : null
@@ -136,7 +143,8 @@ export async function getParticipations(holdingId: string, query: Participations
       subsidiaryId: sub.id,
       name: sub.name,
       siren: sub.siren,
-      kind: participationKindOf(ownershipBp),
+      kind,
+      kindLabel: kind ? participationKindLabel(kind, closing) : 'Catégorie non déterminée',
       ownershipBp,
       numberOfShares: sub.stake?.numberOfShares ?? null,
       bookValueGrossCents: book.gross,

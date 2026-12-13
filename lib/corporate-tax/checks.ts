@@ -45,8 +45,12 @@
  * - a chiffre d'affaires of 250 M€ or more: floor of the last acompte.
  */
 
+import { patronageReduction, vehicleDepreciationCap } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
+import { largestWhere } from '@/lib/utils/largest-where'
+import { formatBp, formatEuros } from '@/lib/utils/law-format'
 import { longDayFr } from './adjustments'
+import { carryBackCap, corporateTaxRates } from './rules'
 import { passiveSharePercent, type NonProfessionalAssetsTest, NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
 
 /** The acquisition window of the deductible fonds (CGI art. 39, 1, 2°): "entre le 1 janvier 2022 et le 31 décembre 2029". */
@@ -65,6 +69,8 @@ export interface CorporateTaxCheck {
 }
 
 export interface CheckInput {
+  /** Closing day of the exercice: the day the legal figures of the messages are read on. */
+  closingDate: string
   drafts: { count: number; numbers: string[] }
   unreconciled: { count: number; totalCents: number }
   yearInProgress: boolean
@@ -108,6 +114,56 @@ export interface CheckInput {
   largeCompanyFloorPercent?: 95 | 98 | null
 }
 
+/** Upper bound of the threshold searches (10 Md€). */
+const SEARCH_MAX_CENTS = 1_000_000_000_000
+
+/**
+ * The figures of the mécénat reduction (CGI art. 238 bis) on `asOf`, read
+ * from @kledg/law `patronageReduction`: rate, the gifts above which the
+ * second rate applies, the fixed ceiling and its share of the turnover, and
+ * the gifts above which a declaration is due (null when none is).
+ */
+function patronageFigures(asOf: string) {
+  const run = (giftsCents: number, turnoverCents: number) => patronageReduction({ asOf, giftsCents, turnoverCents })
+  const probe = run(100_000, SEARCH_MAX_CENTS)
+  if (!probe.applicable) return null
+  const rateBp = (probe.reductionBeforeCeilingCents * 10_000) / 100_000
+  // In hundreds of euros, where the reduction at the first rate is exact (no rounding)
+  const hundreds = largestWhere(SEARCH_MAX_CENTS / 10_000, (n) => {
+    const r = run(n * 10_000, SEARCH_MAX_CENTS)
+    return r.applicable && r.reductionBeforeCeilingCents === n * rateBp
+  })
+  const firstRateUpTo = hundreds === null ? null : hundreds * 10_000
+  const above = firstRateUpTo === null ? null : run(firstRateUpTo + 100_000, SEARCH_MAX_CENTS)
+  const below = firstRateUpTo === null ? null : run(firstRateUpTo, SEARCH_MAX_CENTS)
+  const secondRateBp = above?.applicable && below?.applicable ? ((above.reductionBeforeCeilingCents - below.reductionBeforeCeilingCents) * 10_000) / 100_000 : null
+  const fixed = run(0, 0)
+  const share = run(0, SEARCH_MAX_CENTS)
+  const declarationFrom = largestWhere(SEARCH_MAX_CENTS, (g) => {
+    const r = run(g, SEARCH_MAX_CENTS)
+    return r.applicable && !r.declarationRequired
+  })
+  return {
+    rateBp,
+    firstRateUpTo: firstRateUpTo !== null && firstRateUpTo < SEARCH_MAX_CENTS ? firstRateUpTo : null,
+    secondRateBp,
+    fixedCeilingCents: fixed.applicable ? fixed.ceilingCents : null,
+    /** Per mille of the turnover. */
+    turnoverPerMille: share.applicable ? (share.ceilingCents * 1000) / SEARCH_MAX_CENTS : null,
+    declarationAboveCents: declarationFrom !== null && declarationFrom < SEARCH_MAX_CENTS ? declarationFrom : null,
+  }
+}
+
+/** Lowest and highest depreciation caps of a passenger car acquired on `asOf` (CGI art. 39, 4, a, @kledg/law `vehicleDepreciationCap`). */
+function vehicleCapRange(asOf: string): { lowCents: number; highCents: number } | null {
+  const cap = (co2GramsPerKm: number) => vehicleDepreciationCap({ asOf, acquiredOn: asOf, co2GramsPerKm, wltp: true, acquisitionPriceCents: 0, depreciationCents: 0 })
+  const high = cap(0)
+  const low = cap(1_000)
+  return high.applicable && low.applicable ? { lowCents: low.capCents, highCents: high.capCents } : null
+}
+
+const perMilleFr = (n: number) => `${String(n).replace('.', ',')}\u00a0‰`
+
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
 /** "1 790,00 €": formatCentsFr already ends with the euro sign. */
 const euros = (cents: number) => formatCentsFr(cents)
@@ -150,7 +206,10 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'reduced-rate',
       severity: 'warning',
       title: 'Conditions du taux réduit à confirmer',
-      detail: 'Tant qu’une condition n’est pas confirmée, Kledg calcule tout le bénéfice au taux normal de 25 % et indique ce que donnerait le taux réduit de 15 %.',
+      detail: (() => {
+        const rates = corporateTaxRates(input.closingDate)
+        return `Tant qu’une condition n’est pas confirmée, Kledg calcule tout le bénéfice au taux normal de ${formatBp(rates.normalBp)} et indique ce que donnerait le taux réduit de ${formatBp(rates.reducedBp)}.`
+      })(),
       items: input.unanswered,
     })
   }
@@ -270,7 +329,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
     const items: string[] = []
     if (carryBack.deficitCents === 0) items.push('L’exercice n’est pas déficitaire : il n’y a rien à reporter en arrière.')
     if (!carryBack.previousKnown) items.push('Le dépôt de la déclaration de l’exercice précédent n’est pas enregistré : son bénéfice, limite du report, n’est pas connu.')
-    else if (carryBack.requestedCents > carryBack.carriedBackCents && carryBack.deficitCents > 0) items.push(`Montant demandé ramené à ${euros(carryBack.carriedBackCents)} : au plus le déficit de l’exercice, le bénéfice de l’exercice précédent et 1 000 000 €.`)
+    else if (carryBack.requestedCents > carryBack.carriedBackCents && carryBack.deficitCents > 0) items.push(`Montant demandé ramené à ${euros(carryBack.carriedBackCents)} : au plus le déficit de l’exercice, le bénéfice de l’exercice précédent et ${formatEuros(carryBackCap(input.closingDate))}.`)
     if (carryBack.carriedBackCents > 0 && carryBack.bookedCents !== carryBack.receivableCents) items.push(`Créance estimée à ${euros(carryBack.receivableCents)}, compte 699 créditeur de ${euros(carryBack.bookedCents)} : comptabilisez la créance (débit 444, crédit 699) ou vérifiez son montant.`)
     checks.push({
       id: 'carry-back',
@@ -285,12 +344,18 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
     const items: string[] = [`Réduction d’impôt : ${euros(patronage.reductionCents)} (plafond des dons retenus : ${euros(patronage.ceilingCents)}).`]
     if (patronage.carriedForwardGiftsCents > 0) items.push(`${euros(patronage.carriedForwardGiftsCents)} de dons dépassent le plafond : ils ouvrent droit à la réduction sur les cinq exercices suivants.`)
     if ((input.creditsLostCents ?? 0) > 0) items.push(`${euros(input.creditsLostCents ?? 0)} de réduction dépassent l’impôt de l’exercice : non remboursés, à reporter sur l’impôt des cinq exercices suivants.`)
-    if (patronage.declarationRequired) items.push('Dons de plus de 10 000 € : déclarez les montants, les bénéficiaires et les contreparties sur la déclaration des réductions et crédits d’impôt (art. 238 bis, 6).')
+    const figures = patronageFigures(input.closingDate)
+    if (patronage.declarationRequired) {
+      const above = figures?.declarationAboveCents
+      items.push(`${above ? `Dons de plus de ${formatEuros(above)}` : 'Dons au-delà du seuil de déclaration'} : déclarez les montants, les bénéficiaires et les contreparties sur la déclaration des réductions et crédits d’impôt (art. 238 bis, 6).`)
+    }
     checks.push({
       id: 'patronage',
       severity: 'info',
       title: 'Réduction d’impôt mécénat',
-      detail: 'Kledg réintègre les dons saisis et calcule la réduction (CGI, art. 238 bis) : 60 % des dons, 40 % au-delà de 2 000 000 €, retenus dans la limite de 20 000 € ou de 5 ‰ du chiffre d’affaires. Les dons à des organismes d’aide aux personnes en difficulté restent à 60 % : saisis ici, ils sont comptés avec les autres.',
+      detail: figures
+        ? `Kledg réintègre les dons saisis et calcule la réduction (CGI, art. 238 bis) : ${formatBp(figures.rateBp)} des dons${figures.firstRateUpTo !== null && figures.secondRateBp !== null ? `, ${formatBp(figures.secondRateBp)} au-delà de ${formatEuros(figures.firstRateUpTo)}` : ''}${figures.fixedCeilingCents !== null && figures.turnoverPerMille !== null ? `, retenus dans la limite de ${formatEuros(figures.fixedCeilingCents)} ou de ${perMilleFr(figures.turnoverPerMille)} du chiffre d’affaires` : ''}. Les dons à des organismes d’aide aux personnes en difficulté restent à ${formatBp(figures.rateBp)} : saisis ici, ils sont comptés avec les autres.`
+        : 'Kledg réintègre les dons saisis et calcule la réduction (CGI, art. 238 bis).',
       items,
     })
   }
@@ -313,11 +378,12 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
           : `${v.registration} : émissions de CO2 non renseignées, le plafond ne peut pas être déterminé. Réintégrez à la main la part d’amortissement qui dépasse le plafond.`,
       ),
     ]
+    const capRange = vehicleCapRange(input.closingDate)
     checks.push({
       id: 'vehicle-depreciation',
       severity: 'warning',
       title: 'Amortissement de véhicules de tourisme à plafonner à la main',
-      detail: 'L’amortissement d’un véhicule de tourisme n’est déductible que pour la part de son prix d’acquisition sous un plafond de 9 900 € à 30 000 € selon ses émissions de CO2 (CGI, art. 39, 4). Kledg le calcule pour les véhicules possédés rattachés à une immobilisation ; pour ceux-ci, il ne le peut pas (2058-A ligne WE, 2033-B ligne 318).',
+      detail: `L’amortissement d’un véhicule de tourisme n’est déductible que pour la part de son prix d’acquisition sous un plafond${capRange ? ` de ${formatEuros(capRange.lowCents)} à ${formatEuros(capRange.highCents)}` : ''} selon ses émissions de CO2 (CGI, art. 39, 4). Kledg le calcule pour les véhicules possédés rattachés à une immobilisation ; pour ceux-ci, il ne le peut pas (2058-A ligne WE, 2033-B ligne 318).`,
       link: { label: 'Registre des véhicules', page: 'impot-societes/vehicules' },
       items,
     })

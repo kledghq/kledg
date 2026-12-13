@@ -12,7 +12,6 @@ import { describe, expect, it } from 'vitest'
 import { isOptionalPcgAccount, PCG_ACCOUNTS } from '@/lib/accounting/pcg-data'
 import {
   ALL_CATEGORIES,
-  ASSET_THRESHOLD_EXCL_TAX_CENTS,
   CATEGORY_GROUPS,
   CATEGORY_IDS,
   REFUND_CATEGORIES,
@@ -24,7 +23,7 @@ import {
   searchCategories,
   SIMPLE_CATEGORIES,
 } from '../categories'
-import { questionApplies, resolvePosting } from '../posting'
+import { defaultAnswerOf, resolvePosting } from '../posting'
 
 /** [id, account, VAT rate (bp), recovery rule, kind, question] */
 const EXPECTED: Array<[string, string, number, string, string, string?]> = [
@@ -214,16 +213,25 @@ describe('simple mode catalogue', () => {
 describe('questions, one test per branch', () => {
   const at = (id: string, amountCents: number, answers: Record<string, string> = {}) => resolvePosting(findCategory(id)!, answers, amountCents)
 
-  describe('durable equipment (BOI-BIC-CHG-20-30-10: 500 € HT)', () => {
-    it('expenses small equipment without asking: 600,00 € TTC is 500,00 € HT', () => {
-      expect(questionApplies(findCategory('materiel-informatique')!, 60_000)).toBe(false)
-      expect(at('materiel-informatique', 60_000)).toMatchObject({ status: 'ready', posting: { account: '6063' }, question: null })
-      expect(ASSET_THRESHOLD_EXCL_TAX_CENTS).toBe(50_000)
+  describe('durable equipment (BOI-BIC-CHG-20-30-10: 500 € HT, @kledg/law lowValueAsset)', () => {
+    it('expenses small equipment by default: 600,00 € TTC is 500,00 € HT', () => {
+      expect(defaultAnswerOf(findCategory('materiel-informatique')!, 60_000, null, '2026-06-15')).toBe('consumable')
+      expect(at('materiel-informatique', 60_000)).toMatchObject({ status: 'ready', posting: { account: '6063' }, answers: { durable: 'consumable' } })
+    })
+
+    it('lets the user book small equipment as an asset (core business, first fit-out of the office: § 1 and 30)', () => {
+      expect(at('mobilier', 30_000, { durable: 'durable' })).toMatchObject({ status: 'ready', posting: { account: '2184' } })
+      expect(findCategory('mobilier')!.question!.help).toMatch(/premier équipement ou d'un renouvellement complet du bureau/)
+      expect(findCategory('outillage')!.question!.help).not.toMatch(/bureau/)
     })
 
     it('asks above 500 € HT', () => {
-      expect(questionApplies(findCategory('materiel-informatique')!, 60_002)).toBe(true)
+      expect(defaultAnswerOf(findCategory('materiel-informatique')!, 60_002, null, '2026-06-15')).toBeUndefined()
       expect(at('materiel-informatique', 149_900)).toMatchObject({ status: 'pending', question: { id: 'durable' } })
+    })
+
+    it('asks at any amount before the doctrine held (1 March 2017)', () => {
+      expect(defaultAnswerOf(findCategory('materiel-informatique')!, 1_000, null, '2016-06-15')).toBeUndefined()
     })
 
     it.each([

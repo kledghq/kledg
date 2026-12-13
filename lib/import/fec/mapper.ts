@@ -42,7 +42,7 @@ export function getParentAccountCode(code: string): string | null {
     return account.parent.number;
   }
 
-  // Class 8, which the list does not hold (pcg-data.ts, LAW-MISSING): the longest prefix Kledg seeds
+  // Class 8, which the list does not hold (pcg-data.ts, pcgSpecialAccounts of @kledg/law): the longest prefix Kledg seeds
   // For an 8-digit code, the parent is 7 digits, then 6, etc.
   for (let i = simplifiedCode.length - 1; i >= 2; i--) {
     const parentCode = simplifiedCode.substring(0, i);

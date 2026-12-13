@@ -39,7 +39,7 @@
  * (banking and insurance operations) and 261, 4, 5° (postal universal service).
  */
 
-import { fuelVatDeduction, lowValueGift, pcgAccount, vatRates } from '@kledg/law'
+import { fuelVatDeduction, lowValueAsset, lowValueGift, pcgAccount, vatRates, type LowValueAssetKind } from '@kledg/law'
 import type { VatRule } from '@/lib/expense-reports/categories'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
 
@@ -109,10 +109,13 @@ export interface Question {
   help: string
   answers: QuestionAnswer[]
   /**
-   * Asked only when the amount excluding VAT exceeds this (cents). The
-   * durable equipment question: below, the purchase is expensed.
+   * The durable equipment question: the kind of asset of BOI-BIC-CHG-20-30-10
+   * (@kledg/law lowValueAsset). Below the low-value threshold the answer
+   * defaults to `LOW_VALUE_EXPENSED_ANSWER` (expensed); the user answers that
+   * it is an asset when using it is the object of the business (§ 1) or when
+   * office furniture is part of a first fit-out or a complete renewal (§ 30).
    */
-  aboveExclTaxCents?: number
+  lowValueAsset?: LowValueAssetKind
   /** An earlier answer for the same counterparty is reused (a vehicle stays a vehicle; a purchase is new each time). */
   reusable: boolean
   /**
@@ -152,9 +155,8 @@ export interface SimpleCategory {
   detectedNoneNote?: string
 }
 
-// LAW-MISSING: small equipment of a unit value of 500 € HT at most expensed, BOI-BIC-CHG-20-30-10 (doctrine; lowValueAsset is not in @kledg/law 0.7.0)
-/** Small equipment of a unit value of 500 € HT at most may be expensed (BOI-BIC-CHG-20-30-10). */
-export const ASSET_THRESHOLD_EXCL_TAX_CENTS = 50_000
+/** The answer of the durable equipment question that expenses the purchase: its default below the low-value threshold. */
+export const LOW_VALUE_EXPENSED_ANSWER = 'consumable'
 
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -171,6 +173,11 @@ const RATES = (() => {
 const STANDARD = RATES.normalBp
 const INTERMEDIATE = RATES.intermediateBp
 const REDUCED = RATES.reducedBp
+/** 2,1 %: CGI art. 281 quater and 281 sexies until 2026, the taux très réduit of CIBS art. L213-151 from 2027. */
+const SUPER_REDUCED = (() => {
+  if (RATES.superReducedBp === undefined) throw new RangeError(`No 2,1 % rate on ${today()}`)
+  return RATES.superReducedBp
+})()
 
 /** A rate in basis points in French: 2000 -> "20 %", 550 -> "5,5 %". */
 const ratePercent = (bp: number) => `${String(bp / 100).replace('.', ',')}\u00a0%`
@@ -187,17 +194,27 @@ const GIFT_CEILING = (() => {
   return law.applicable ? `${Math.round(law.ceilingCents / 100)}\u00a0€ TTC` : 'le plafond des biens de très faible valeur'
 })()
 
-const durable = (assetAccount: string, yes: string, no: string): Question => ({
+/** Today's unit value excluding VAT up to which small equipment may be expensed (BOI-BIC-CHG-20-30-10; @kledg/law lowValueAsset). */
+const LOW_VALUE_CEILING = (() => {
+  const law = lowValueAsset({ asOf: today(), kind: 'tools', unitValueExclTaxCents: 0 })
+  return law.applicable ? `${Math.round(law.thresholdExclTaxCents / 100)} € HT` : 'le seuil des biens de faible valeur'
+})()
+
+const durable = (assetAccount: string, yes: string, no: string, kind: LowValueAssetKind): Question => ({
   id: 'durable',
   text: "Allez-vous l'utiliser plus d'un an ?",
-  help: "Au-delà de 500 € HT, le coût d'un bien durable s'étale sur plusieurs années. Kledg l'ajoute à vos équipements et s'en occupe pour vous.",
+  help:
+    `Au-delà de ${LOW_VALUE_CEILING}, le coût d'un bien durable s'étale sur plusieurs années. Kledg l'ajoute à vos équipements et s'en occupe pour vous. ` +
+    (kind === 'office'
+      ? "En dessous, il passe en charges, sauf si l'utiliser est l'objet même de votre activité ou s'il fait partie du premier équipement ou d'un renouvellement complet du bureau : répondez alors Oui."
+      : "En dessous, il passe en charges, sauf si l'utiliser est l'objet même de votre activité : répondez alors Oui."),
   answers: [
     { id: 'durable', label: yes, posting: { account: assetAccount } },
-    { id: 'consumable', label: no, posting: {} },
+    { id: LOW_VALUE_EXPENSED_ANSWER, label: no, posting: {} },
   ],
-  aboveExclTaxCents: ASSET_THRESHOLD_EXCL_TAX_CENTS,
+  lowValueAsset: kind,
   reusable: false,
-  source: 'BOI-BIC-CHG-20-30-10 (tolérance de 500 € HT); PCG art. 212-1, 213-1 (immobilisation); PCG art. 1214-44 (TVA sur immobilisations, 44562)',
+  source: 'BOI-BIC-CHG-20-30-10 (biens de faible valeur, § 1 et 30); PCG art. 212-1, 212-6, 213-1 (immobilisation); PCG art. 1214-44 (TVA sur immobilisations, 44562)',
 })
 
 const vehicle = (account: string): Question => ({
@@ -296,8 +313,7 @@ const SALE_VAT_RATE: Question = {
     { id: 'standard', label: ratePercent(STANDARD), posting: { vatRateBp: STANDARD, vatRule: 'standard' } },
     { id: 'intermediate', label: ratePercent(INTERMEDIATE), posting: { vatRateBp: INTERMEDIATE, vatRule: 'standard' } },
     { id: 'reduced', label: ratePercent(REDUCED), posting: { vatRateBp: REDUCED, vatRule: 'standard' } },
-    // LAW-MISSING: the 2,1 % rate, set operation by operation before 2027 (CGI art. 281 quater to 281 nonies, 298 septies), not in vatRates
-    { id: 'super-reduced', label: '2,1 %', posting: { vatRateBp: 210, vatRule: 'standard' } },
+    { id: 'super-reduced', label: ratePercent(SUPER_REDUCED), posting: { vatRateBp: SUPER_REDUCED, vatRule: 'standard' } },
     { id: 'none', label: 'Sans TVA', posting: { vatRateBp: 0, vatRule: 'none' } },
   ],
   reusable: true,
@@ -350,14 +366,14 @@ const DEFS: Def[] = [
 
   // Équipement
   { id: 'materiel-informatique', label: 'Matériel informatique', group: 'Équipement', kind: 'expense', account: '6063', vatRateBp: STANDARD, vatRule: 'standard',
-    question: durable('2183', 'Oui, un ordinateur ou un écran', 'Non, un accessoire'),
+    question: durable('2183', 'Oui, un ordinateur ou un écran', 'Non, un accessoire', 'office'),
     hint: 'Ordinateur, écran, téléphone, accessoires.', keywords: ['ordinateur', 'informatique', 'ecran', 'telephone', 'clavier', 'souris', 'apple', 'imprimante'],
     source: `${pcg('6063')}; ${pcg('2183')}` },
   { id: 'mobilier', label: 'Mobilier de bureau', group: 'Équipement', kind: 'expense', account: '6063', vatRateBp: STANDARD, vatRule: 'standard',
-    question: durable('2184', 'Oui, un meuble durable', 'Non, un petit accessoire'),
+    question: durable('2184', 'Oui, un meuble durable', 'Non, un petit accessoire', 'office'),
     hint: 'Bureau, chaise, rangement.', keywords: ['mobilier', 'meuble', 'chaise', 'bureau', 'ikea'], source: `${pcg('6063')}; ${pcg('2184')}` },
   { id: 'outillage', label: 'Outils et machines', group: 'Équipement', kind: 'expense', account: '6063', vatRateBp: STANDARD, vatRule: 'standard',
-    question: durable('2155', 'Oui, une machine ou un outil durable', 'Non, un consommable'),
+    question: durable('2155', 'Oui, une machine ou un outil durable', 'Non, un consommable', 'tools'),
     hint: 'Outillage, machines, petit équipement d’atelier.', keywords: ['outil', 'outillage', 'machine', 'bricolage'], source: `${pcg('6063')}; ${pcg('2155')}` },
   { id: 'fournitures', label: 'Fournitures de bureau', group: 'Équipement', kind: 'expense', account: '6064', vatRateBp: STANDARD, vatRule: 'standard',
     hint: 'Papier, cartouches, petites fournitures.', keywords: ['fournitures', 'papeterie', 'papier', 'cartouche', 'stylo'], source: pcg('6064') },

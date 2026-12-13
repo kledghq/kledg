@@ -3,10 +3,9 @@
  * then 1 to 19 digits or upper case letters. The cadre comptable has eight
  * classes (PCG art. 1111-1: balance sheet accounts 1 to 5, income statement
  * accounts 6 and 7, special accounts 8), so a number starting with 0 or 9
- * has no place in it: `isAccountCode` asks `accountNumber` of @kledg/law.
- * `ACCOUNT_CODE_PATTERN` is the same check written as a regular expression
- * for the zod schemas of forms; the characters and the length are Kledg's
- * limits, not the text's. Kledg's own charts are numeric, but a chart imported from a FEC
+ * has no place in it: `isAccountCode` asks `accountNumber` of @kledg/law,
+ * and the zod schemas of forms refine with it; the characters and the
+ * length are Kledg's limits, not the text's. Kledg's own charts are numeric, but a chart imported from a FEC
  * (CompteNum, LPF art. A47 A-1, alphanumeric) or extended by Kledg (62568
  * padded to the length of the chart) may hold longer or alphanumeric
  * numbers: every form and API accepts what the chart can hold. Forms that
@@ -23,18 +22,27 @@
  * Pure: usable on the client.
  */
 
-import { accountNumber } from '@kledg/law'
+import { accountNumber, isSubdivisionOf } from '@kledg/law'
 
 /** Characters and length Kledg stores: 2 to 20 digits or upper case letters (a product limit). */
 const ACCOUNT_CODE_CHARACTERS = /^[0-9A-Z]{2,20}$/
-
-export const ACCOUNT_CODE_PATTERN = /^[1-8][0-9A-Z]{1,19}$/
 
 export const ACCOUNT_CODE_MESSAGE = 'Numéro de compte invalide : 2 à 20 chiffres ou lettres majuscules, en commençant par le chiffre de la classe.'
 
 /** An account being created or renumbered: a class of the cadre comptable, 1 to 8 (PCG art. 1111-1, accountNumber). */
 export function isAccountCode(code: unknown): code is string {
   return typeof code === 'string' && ACCOUNT_CODE_CHARACTERS.test(code) && accountNumber(code).inFramework
+}
+
+/**
+ * An account being created of class `accountClass` (a digit) or under the
+ * root `root` (two digits or more): the root itself or one of its
+ * subdivisions (PCG art. 1131-1, isSubdivisionOf).
+ */
+export function isAccountCodeUnder(code: unknown, root: string): code is string {
+  if (!isAccountCode(code)) return false
+  if (root.length === 1) return accountNumber(code).accountClass === Number(root)
+  return code === root || isSubdivisionOf(code, root).subdivision
 }
 
 /** An account that already exists in a chart: the same format, class 9 of an imported chart included. */

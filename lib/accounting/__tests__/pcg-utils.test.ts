@@ -87,7 +87,7 @@ describe('account classes of the cadre comptable (PCG art. 1111-1, https://www.a
 
   it('holds no class 8 account outside those of art. 1231-80, 1231-88 and 1231-89', () => {
     const classEight = PCG_ACCOUNTS.filter((a) => a.code.startsWith('8') && a.code.length === 2).map((a) => a.code)
-    expect(classEight).toEqual(['80', '88', '89'])
+    expect(classEight.sort()).toEqual(['80', '88', '89'])
   })
 })
 

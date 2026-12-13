@@ -23,6 +23,8 @@ import { z } from 'zod'
 import { LEGAL_TYPES } from './legal-forms'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth, periodEnd } from '@/lib/utils/date'
 import { fiscalYearInventoryNotice } from '@/lib/accounting/fiscal-year-duration'
+import { lawToday } from '@/lib/utils/law-format'
+import { simplifiedVatRegimeAvailability } from './simplified-vat-regime'
 
 export { periodEnd }
 
@@ -186,6 +188,11 @@ export const CreateCompanySchema = z
       foundationDate: value.foundationDate,
     })
     for (const message of check.errors) ctx.addIssue({ code: 'custom', path: ['firstFiscalYear', 'endDate'], message })
+    // The réel simplifié of VAT ends with loi n° 2025-127, art. 38, VI (simplifiedVatRegimeEnd, GAPS 141): the server refuses it as the wizard hides it
+    if (value.vatRegime === 'simplified') {
+      const simplified = simplifiedVatRegimeAvailability({ start: value.firstFiscalYear.startDate, asOf: lawToday(), exerciceEnd: value.firstFiscalYear.endDate })
+      if (!simplified.offered) ctx.addIssue({ code: 'custom', path: ['vatRegime'], message: simplified.note ?? "Le réel simplifié de TVA n'est plus ouvert pour cet exercice." })
+    }
     if (value.shareholders.length > 0) {
       if (!value.totalShares) {
         ctx.addIssue({ code: 'custom', path: ['totalShares'], message: 'Indiquez le nombre total de parts pour répartir le capital.' })

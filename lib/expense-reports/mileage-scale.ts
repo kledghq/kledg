@@ -32,12 +32,9 @@ export const VEHICLE_LABELS: Record<VehicleType, string> = {
 
 const LAW_VEHICLE: Record<VehicleType, MileageVehicle> = { CAR: 'car', MOTORCYCLE: 'motorcycle', MOPED: 'moped' }
 
-// LAW-MISSING: names of the power columns of the scale (the law takes the fiscal power and returns no column), CGI annexe IV, art. 6 B, I
-/** Label of the power column of the scale a vehicle falls in, shown on the line. */
-export function powerClassLabel(vehicle: VehicleType, fiscalPower: number): string {
-  if (vehicle === 'MOPED') return 'Toutes puissances'
-  if (vehicle === 'MOTORCYCLE') return fiscalPower <= 2 ? '1 ou 2 CV' : fiscalPower <= 5 ? '3, 4 ou 5 CV' : 'Plus de 5 CV'
-  return fiscalPower <= 3 ? '3 CV et moins' : fiscalPower >= 7 ? '7 CV et plus' : `${fiscalPower} CV`
+/** Label of the power column of the scale, shown on the line: the heading of @kledg/law (`powerLabel`), "Toutes puissances" for the one row of a moped. */
+function powerClassOf(powerLabel: string | null): string {
+  return powerLabel === null ? 'Toutes puissances' : powerLabel.charAt(0).toUpperCase() + powerLabel.slice(1)
 }
 
 export interface MileageScaleRef {
@@ -47,10 +44,10 @@ export interface MileageScaleRef {
 }
 
 /** Amount of the scale for a year's distance with the vehicle, electric increase included, in cents; null when the law holds no scale for the year. */
-export function annualAllowanceCents(input: { year: number; vehicle: VehicleType; fiscalPower: number; electric: boolean; distanceKm: number }): { cents: number; source: string } | null {
+export function annualAllowanceCents(input: { year: number; vehicle: VehicleType; fiscalPower: number; electric: boolean; distanceKm: number }): { cents: number; source: string; powerClass: string } | null {
   const law = lawMileageAllowance({ year: input.year, vehicle: LAW_VEHICLE[input.vehicle], fiscalPower: input.fiscalPower, distanceKm: input.distanceKm, electric: input.electric })
   if (!law.applicable) return null
-  return { cents: law.amountCents, source: law.sources.map((s) => s.label).join(', ') }
+  return { cents: law.amountCents, source: law.sources.map((s) => s.label).join(', '), powerClass: powerClassOf(law.powerLabel) }
 }
 
 export interface MileageInput {
@@ -83,7 +80,7 @@ export function mileageAllowance(input: MileageInput): MileageResult {
     ok: true,
     amountCents: after.cents - before.cents,
     scale: { year: input.year, source: after.source },
-    powerClass: powerClassLabel(input.vehicle, input.fiscalPower),
+    powerClass: after.powerClass,
     annualAfterCents: after.cents,
   }
 }

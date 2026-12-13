@@ -9,7 +9,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { annualAllowanceCents, mileageAllowance, powerClassLabel, type VehicleType } from '../mileage-scale'
+import { annualAllowanceCents, mileageAllowance, type VehicleType } from '../mileage-scale'
+
+const powerClassLabel = (vehicle: VehicleType, fiscalPower: number) => annualAllowanceCents({ year: 2026, vehicle, fiscalPower, electric: false, distanceKm: 1 })?.powerClass
 
 const annual = (vehicle: VehicleType, fiscalPower: number, distanceKm: number, electric = false, year = 2026) => annualAllowanceCents({ year, vehicle, fiscalPower, distanceKm, electric })?.cents
 
@@ -50,7 +52,9 @@ describe('mileage scale per year', () => {
     expect(annual('MOTORCYCLE', 4, 4_000)).toBe(148_600)
     expect(powerClassLabel('MOTORCYCLE', 2)).toBe('1 ou 2 CV')
     // Cyclomoteur 50 km: 50 x 0,315 = 15,75 €, no fiscal power needed
-    expect(mileageAllowance({ year: 2026, vehicle: 'MOPED', fiscalPower: 0, electric: false, distanceKm: 50, priorDistanceKm: 0 })).toMatchObject({ ok: true, amountCents: 1_575 })
+    expect(mileageAllowance({ year: 2026, vehicle: 'MOPED', fiscalPower: 0, electric: false, distanceKm: 50, priorDistanceKm: 0 })).toMatchObject({ ok: true, amountCents: 1_575, powerClass: 'Toutes puissances' })
+    expect(powerClassLabel('MOTORCYCLE', 9)).toBe('Plus de 5 CV')
+    expect(powerClassLabel('CAR', 5)).toBe('5 CV')
   })
 
   it('increases the amount by 20 % for an electric vehicle, rounded to the cent', () => {

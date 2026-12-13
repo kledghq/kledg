@@ -4,7 +4,7 @@
  * it (`PCG_ACCOUNT_LIST`, `PCG_CLASSES`, consolidation of 1 January 2026,
  * for fiscal years opened from 1 January 2025), each account attached to
  * the account of the list it subdivides (`pcgAccount`, art. 1131-1), and
- * the class 8 accounts, which the list does not hold.
+ * the class 8 accounts, which the list does not hold (`pcgSpecialAccounts`).
  *
  * Labels are those of the list, as a chart shows them: typographic
  * apostrophes and dashes made plain, the notes of the text that are not
@@ -13,7 +13,7 @@
  * 772) given the name the note says.
  */
 
-import { PCG_ACCOUNT_LIST, PCG_CLASSES, pcgAccount, vatAccountsFor } from '@kledg/law'
+import { PCG_ACCOUNT_LIST, PCG_CLASSES, pcgAccount, pcgSpecialAccounts, vatAccountsFor } from '@kledg/law'
 import { chartLabel, PCG_LIST_FROM } from './pcg-labels'
 
 export { chartLabel } from './pcg-labels'
@@ -37,32 +37,27 @@ function listAccounts(): PCGAccount[] {
   return [...classes, ...accounts]
 }
 
-// LAW-MISSING: the class 8 accounts (80 engagements, 88 résultat en instance d'affectation, 89 bilan), PCG art. 1231-80, 1231-88 and 1231-89
-const CLASS_8: PCGAccount[] = [
-  { code: '8', label: 'Comptes spéciaux' },
-  { code: '80', label: 'Engagements hors bilan', parentCode: '8' },
-  { code: '801', label: 'Engagements donnés par l\'entité', parentCode: '80' },
-  { code: '8011', label: 'Avals, cautions, garanties', parentCode: '801' },
-  { code: '8014', label: 'Effets circulant sous l\'endos de l\'entité', parentCode: '801' },
-  { code: '8016', label: 'Redevances crédit-bail restant à courir', parentCode: '801' },
-  { code: '80161', label: 'Crédit-bail mobilier', parentCode: '8016' },
-  { code: '80165', label: 'Crédit-bail immobilier', parentCode: '8016' },
-  { code: '8018', label: 'Autres engagements donnés', parentCode: '801' },
-  { code: '802', label: 'Engagements reçus par l\'entité', parentCode: '80' },
-  { code: '8021', label: 'Avals, cautions, garanties reçues', parentCode: '802' },
-  { code: '8024', label: 'Créances escomptées non échues', parentCode: '802' },
-  { code: '8026', label: 'Engagements reçus pour utilisation en crédit-bail', parentCode: '802' },
-  { code: '80261', label: 'Crédit-bail mobilier reçu', parentCode: '8026' },
-  { code: '80265', label: 'Crédit-bail immobilier reçu', parentCode: '8026' },
-  { code: '8028', label: 'Autres engagements reçus', parentCode: '802' },
-  { code: '809', label: 'Contrepartie des engagements', parentCode: '80' },
-  { code: '8091', label: 'Contrepartie de 801 (engagements donnés)', parentCode: '809' },
-  { code: '8092', label: 'Contrepartie de 802 (engagements reçus)', parentCode: '809' },
-  { code: '88', label: 'Résultats en instance d\'affectation', parentCode: '8' },
-  { code: '89', label: 'Bilan', parentCode: '8' },
-  { code: '890', label: 'Bilan d\'ouverture', parentCode: '89' },
-  { code: '891', label: 'Bilan de clôture', parentCode: '89' },
-]
+/**
+ * The class 8 accounts of PCG art. 1231-80, 1231-88 and 1231-89 (@kledg/law
+ * `pcgSpecialAccounts`): commitments (80), result pending allocation (88),
+ * opening and closing balance (890, 891); each attached to the longest of
+ * them it starts with.
+ */
+function specialAccounts(): PCGAccount[] {
+  const law = pcgSpecialAccounts(PCG_LIST_FROM)
+  if (!law.applicable) throw new Error(`No class 8 accounts of the PCG on ${PCG_LIST_FROM}`)
+  const refs = [...law.commitments, law.resultPendingAllocation, law.openingBalance, law.closingBalance].filter((r): r is NonNullable<typeof r> => r !== null)
+  // LAW-MISSING: the label of class 8 ("Comptes spéciaux") and of account 89 ("Bilan"), PCG art. 1111-1 and 1231-89 (pcgSpecialAccounts gives the accounts, not the class nor 89)
+  const groups: PCGAccount[] = [
+    { code: '8', label: 'Comptes spéciaux' },
+    { code: '89', label: 'Bilan', parentCode: '8' },
+  ]
+  const codes = [...groups.map((g) => g.code), ...refs.map((r) => r.number)]
+  const parentOf = (code: string) => codes.filter((c) => c !== code && code.startsWith(c)).sort((a, b) => b.length - a.length)[0]
+  return [...groups, ...refs.map((r) => ({ code: r.number, label: chartLabel(r.label), parentCode: parentOf(r.number) }))]
+}
+
+const CLASS_8 = specialAccounts()
 
 /** The accounts Kledg seeds: the list of PCG art. 1121-1 (@kledg/law) and class 8. */
 export const PCG_ACCOUNTS: PCGAccount[] = [...listAccounts(), ...CLASS_8]

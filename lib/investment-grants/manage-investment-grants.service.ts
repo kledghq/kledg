@@ -24,7 +24,7 @@ import { calendarDay, optionalText } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
-import { GRANT_SPREADINGS } from './schedule'
+import { GRANT_ACCOUNT_CODES, GRANT_SPREADINGS } from './schedule'
 import { accountCodeOfClass } from '@/lib/api/zod-fields'
 
 export const GRANT_NOT_FOUND = "Subvention d'investissement introuvable"
@@ -47,7 +47,11 @@ export const GrantBodySchema = z.object({
   fixedAssetId: z.string().max(64).nullable().optional(),
   durationYears: z.number().int('Durée en années entières').min(1, 'Durée invalide').max(100, 'Durée invalide').nullable().optional(),
   accountCode: z.string().trim().regex(/^13\d{0,8}$/, 'Compte de subvention invalide (13)').optional(),
-  transferAccountCode: z.string().trim().regex(/^139\d{0,7}$/, 'Compte de reprise invalide (139)').optional(),
+  transferAccountCode: z
+    .string()
+    .trim()
+    .refine((code) => code.startsWith(GRANT_ACCOUNT_CODES.transfer) && /^\d{3,10}$/.test(code), `Compte de reprise invalide (${GRANT_ACCOUNT_CODES.transfer})`)
+    .optional(),
   incomeAccountCode: accountCodeOfClass('7', 'Compte de produit invalide (classe 7)').optional(),
   carriedCents: cents('Montant déjà repris invalide').optional(),
   notes: optionalText(2000),
@@ -57,9 +61,11 @@ export type GrantBody = z.infer<typeof GrantBodySchema>
 export const CreateGrantBodySchema = GrantBodySchema.extend({ companyId: z.string() })
 
 async function normalize(companyId: string, body: GrantBody) {
-  // LAW-MISSING: a grant is booked on 131 or 138, its transfers to the result on 139, PCG art. 312-1 and 1121-1
-  const accountCode = body.accountCode ?? '131'
-  if (accountCode.startsWith('139')) throw new ValidationError('Le compte 139 reçoit les reprises, pas la subvention\u00a0: utilisez un compte 131 ou 138.')
+  // The accounts of PCG art. 1211-13 (GRANT_ACCOUNT_CODES); 138 "Autres subventions d'investissement" of the list is the user's choice
+  const accountCode = body.accountCode ?? GRANT_ACCOUNT_CODES.grant
+  if (accountCode.startsWith(GRANT_ACCOUNT_CODES.transfer)) {
+    throw new ValidationError(`Le compte ${GRANT_ACCOUNT_CODES.transfer} reçoit les reprises, pas la subvention\u00a0: utilisez un compte ${GRANT_ACCOUNT_CODES.grant} ou 138.`)
+  }
   const carried = body.carriedCents ?? 0
   if (carried > body.amountCents) throw new ValidationError('Le montant déjà repris dépasse celui de la subvention.')
   let fixedAssetId: string | null = null
@@ -92,8 +98,8 @@ async function normalize(companyId: string, body: GrantBody) {
     fixedAssetId,
     durationYears: needsDuration ? (body.durationYears ?? null) : null,
     accountCode,
-    transferAccountCode: body.transferAccountCode ?? '139',
-    incomeAccountCode: body.incomeAccountCode ?? '747',
+    transferAccountCode: body.transferAccountCode ?? GRANT_ACCOUNT_CODES.transfer,
+    incomeAccountCode: body.incomeAccountCode ?? GRANT_ACCOUNT_CODES.income,
     carriedAmount: centsToDecimal(carried),
     notes: body.notes ?? null,
   }

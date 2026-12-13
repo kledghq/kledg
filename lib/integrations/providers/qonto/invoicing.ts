@@ -175,7 +175,19 @@ export interface QontoNewClientInvoice {
   currency: string
   status: 'unpaid' | 'draft'
   payment_methods: { iban: string }
-  items: Array<{ title: string; description?: string; quantity: string; unit_price: QontoMoney; vat_rate: string }>
+  /** Day of the delivery or of the end of the service when it differs from the issue date (CGI ann. II art. 242 nonies A, I, 10°). */
+  performance_start_date?: string
+  /** Free mentions printed on the invoice (525 characters at most): the exemption mentions (same article, 12°). */
+  terms_and_conditions?: string
+  items: Array<{
+    title: string
+    description?: string
+    quantity: string
+    unit_price: QontoMoney
+    vat_rate: string
+    /** Qonto's code of the legal basis of an exempt line ('S261': CGI art. 261). */
+    vat_exemption_reason?: string
+  }>
 }
 
 /**

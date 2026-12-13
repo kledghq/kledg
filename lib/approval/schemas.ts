@@ -13,7 +13,7 @@
  * (requirements.ts), never filled with a default value.
  */
 
-import { saExtraordinaryMeetingVote, saOrdinaryMeetingVote } from '@kledg/law'
+import { saExtraordinaryMeetingVote, saOrdinaryMeetingVote, sarlStatutesAmendment } from '@kledg/law'
 import { z } from 'zod'
 
 const day = z
@@ -302,19 +302,25 @@ const legalQuorumWords = (percent: number) => (percent === 20 ? 'au cinquième' 
 
 /**
  * The quorums of the statuts and the legal quorum of their call, read by
- * @kledg/law on the day of the decision (L225-98 al. 2, L225-96 al. 2);
- * null before the first version it holds.
+ * @kledg/law on the day of the decision (L225-98 al. 2, L225-96 al. 2 for
+ * the SA; L223-30 al. 3 for the SARL under the 2005 rule); null before the
+ * first version it holds. The form is not known here: the extraordinary
+ * quorum is checked against the higher of the SA and SARL quorums.
  */
 function statutoryQuorumChecks(
-  details: { saStatutoryQuorumPercent: number | null; extraordinaryStatutoryQuorum: { firstCallPercent: number | null; secondCallPercent: number | null } },
+  details: { saStatutoryQuorumPercent: number | null; extraordinaryStatutoryQuorum: { firstCallPercent: number | null; secondCallPercent: number | null }; sarlBefore2005: boolean },
   asOf: string,
 ): Array<[path: string[], percent: number | null, legal: number | null]> {
   const count = { votingShares: 1, presentShares: 0, votesFor: 0, votesAgainst: 0 }
   const ordinary = saOrdinaryMeetingVote({ asOf, ...count })
-  // LAW-MISSING: the legal quorums of L223-30 al. 3 as figures (a quarter, a fifth), Code de commerce art. L223-30 al. 3 (sarlStatutesAmendment says only whether they are met): those of the SA, the same, stand for them
   const extraordinary = (secondCall: boolean) => {
-    const law = saExtraordinaryMeetingVote({ asOf, ...count, secondCall })
-    return law.applicable ? law.legalQuorumPercent : null
+    const sa = saExtraordinaryMeetingVote({ asOf, ...count, secondCall })
+    // A SARL formed on the day of the decision: the 2005 rule of al. 3 applies
+    const sarl = details.sarlBefore2005
+      ? null
+      : sarlStatutesAmendment({ asOf, decision: 'other', formedOn: asOf, totalParts: 1, presentParts: 0, votesFor: 0, secondCall })
+    const floors = [sa.applicable ? sa.legalQuorumPercent : null, sarl?.applicable ? sarl.legalQuorumPercent : null].filter((p): p is number => p !== null)
+    return floors.length ? Math.max(...floors) : null
   }
   return [
     [['saStatutoryQuorumPercent'], details.saStatutoryQuorumPercent, ordinary.applicable ? ordinary.legalQuorumPercent : null],

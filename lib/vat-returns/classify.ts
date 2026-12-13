@@ -102,6 +102,7 @@ import { REGULARISATION_REFERENCE_PREFIX } from '@/lib/vat-deduction/rules'
 import { isOssVatCode } from '@/lib/invoices/oss'
 import { isSelfAssessedDueCode, isSelfAssessedDueOf } from '@/lib/invoices/self-assessed-accounts'
 import { listedAccount, openedSubdivision, vatAccount } from '@/lib/invoices/law-accounts'
+import { listedAccountBefore2025 } from '@/lib/accounting/pcg-labels'
 import { disposalEntryAccounts, pressVatRate, vatAccountsFor, vatRates } from '@kledg/law'
 import { ValidationError } from '@/lib/accounting/errors'
 
@@ -340,12 +341,13 @@ const isPendingDeductibleCode = (code: string) => code.startsWith(VAT_RETURN_ACC
 export const isRefundRequestedCode = (code: string) => code.startsWith(VAT_RETURN_ACCOUNTS.refundRequested)
 /**
  * Proceeds of the disposal of fixed assets: 757 "Produits des cessions
- * d'immobilisations" (PCG in force from 2025, ANC 2022-06) and 775, its
- * account before. Notices 3310-NOT-CA3-SD (line A2: "les cessions
+ * d'immobilisations" (PCG in force from 2025, ANC 2022-06) and 775
+ * "Produits des cessions d'éléments d'actif", its account in the list before
+ * (PCG art. 932-1, @kledg/law `pcgAccountBefore2025`). Notices 3310-NOT-CA3-SD (line A2: "les cessions
  * d'immobilisations") and 3517-S-NOT-SD (line 11).
  */
-// LAW-MISSING: the list of accounts before ANC 2022-06 (775 "Produits des cessions d'éléments d'actif"), PCG art. 1121-1 in its version before 2025
-export const isAssetDisposalCode = (code: string) => starts(code, disposalEntryAccounts({ asset: 'intangibleOrTangible' }).price.number, '775')
+const DISPOSAL_PROCEEDS_BEFORE_2025 = listedAccountBefore2025('775', '2024-12-31').code
+export const isAssetDisposalCode = (code: string) => starts(code, disposalEntryAccounts({ asset: 'intangibleOrTangible' }).price.number, DISPOSAL_PROCEEDS_BEFORE_2025)
 /**
  * Self-supply of a fixed asset: "Le compte 72 « Production immobilisée »
  * enregistre le coût des travaux faits par l'entité pour elle-même", by the

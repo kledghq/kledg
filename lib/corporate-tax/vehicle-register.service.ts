@@ -27,6 +27,7 @@
  */
 
 import { z } from 'zod'
+import { cibsTaxRoundedToEuro } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
@@ -153,7 +154,16 @@ export const VEHICLES_NOT_COVERED: readonly string[] = [
 ]
 
 const day = (value: Date) => calendarDayOf(value) as string
-const wholeEuros = (cents: number) => Math.round(cents / 100)
+/**
+ * The sum to declare for one tax of a calendar year, in whole euros: the
+ * total of the tax over the vehicles, rounded as CIBS art. L171-3 says
+ * (@kledg/law cibsTaxRoundedToEuro, read on 31 December of the year).
+ */
+function declaredEuros(cents: number, year: number): number {
+  const law = cibsTaxRoundedToEuro({ asOf: `${year}-12-31`, amountCents: cents })
+  if (!law.applicable) throw new RangeError(`No rounding rule of CIBS art. L171-3 for ${year}`)
+  return law.amountCents / 100
+}
 
 const SELECT = {
   id: true,
@@ -272,8 +282,8 @@ export function vehicleTaxYears(vehicles: readonly VehicleRow[], options: { year
       co2Cents,
       pollutantsCents,
       totalCents: co2Cents + pollutantsCents,
-      co2Euros: wholeEuros(co2Cents),
-      pollutantsEuros: wholeEuros(pollutantsCents),
+      co2Euros: declaredEuros(co2Cents, year),
+      pollutantsEuros: declaredEuros(pollutantsCents, year),
       counts,
       declaration: vehicleTaxDeclaration(year, options.vatRegime),
     }

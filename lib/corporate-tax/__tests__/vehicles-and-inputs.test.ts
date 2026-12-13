@@ -34,7 +34,7 @@ const EUR = 100
 const YEAR = durationOf('2026-01-01', '2026-12-31')
 const CLOSING = '2026-12-31'
 
-const CHECKS_BASE: CheckInput = { drafts: { count: 0, numbers: [] }, unreconciled: { count: 0, totalCents: 0 }, yearInProgress: false, unanswered: [], deficitsKnown: true, otherDividendsCents: 0, unreachableSubsidiaries: 0, receptionsCents: 0, foreignTaxCents: 0, taxGroupCents: 0, acomptes: { recordedCents: 0, bookedCents: 0 } }
+const CHECKS_BASE: CheckInput = { closingDate: '2026-12-31', drafts: { count: 0, numbers: [] }, unreconciled: { count: 0, totalCents: 0 }, yearInProgress: false, unanswered: [], deficitsKnown: true, otherDividendsCents: 0, unreachableSubsidiaries: 0, receptionsCents: 0, foreignTaxCents: 0, taxGroupCents: 0, acomptes: { recordedCents: 0, bookedCents: 0 } }
 const checksOf = (over: Partial<CheckInput>) => corporateTaxChecks({ ...CHECKS_BASE, ...over })
 
 describe('annual taxes on vehicles: scales, E85, exemptions', () => {

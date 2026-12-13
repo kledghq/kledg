@@ -13,6 +13,7 @@
  */
 
 import {
+  cibsVatEntryIntoForce,
   distanceSalePlace,
   distanceSalesThreshold,
   intraEuVatDueDate,
@@ -25,12 +26,22 @@ import {
   vatRecoveryOnUnpaidSale,
   type Dated,
 } from '@kledg/law'
+import { formatLawDay, lawToday } from '@/lib/utils/law-format'
 
-// LAW-MISSING: first day of the CIBS articles on VAT, ordonnance n° 2025-1247 du 17 décembre 2025, art. 49 (no constant in @kledg/law; its rules switch on that day)
-export const CIBS_VAT_FROM = '2027-01-01'
+/**
+ * First day of the CIBS articles on VAT: the entry into force of ordonnance
+ * n° 2025-1247 by the wording of its art. 49 in force today (@kledg/law
+ * cibsVatEntryIntoForce).
+ */
+export const CIBS_VAT_FROM: string = (() => {
+  const today = lawToday()
+  const law = cibsVatEntryIntoForce(today)
+  if (!law.applicable) throw new Error(`Ordonnance n° 2025-1247, art. 49: no rule of @kledg/law on ${today}`)
+  return law.entryIntoForce
+})()
 
-/** Last day of the CGI articles, cited when the law holds no rule on the day asked. */
-const LAST_CGI_DAY = '2026-12-31'
+/** Last day of the CGI articles, the day before: cited when the law holds no rule on the day asked. */
+const LAST_CGI_DAY = new Date(Date.parse(`${CIBS_VAT_FROM}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
 
 type Sources = (asOf: string) => Dated<unknown>[]
 
@@ -107,5 +118,5 @@ export function vatCitation(key: VatCitationKey, day: string): string {
 
 /** Both articles, for a text that is not about one day: "CGI art. 283, 2 jusqu’au 31 décembre 2026, CIBS art. L215-5 ensuite". */
 export function vatCitationBoth(key: VatCitationKey): string {
-  return `${vatCitation(key, LAST_CGI_DAY)} jusqu’au 31 décembre 2026, ${vatCitation(key, CIBS_VAT_FROM)} ensuite`
+  return `${vatCitation(key, LAST_CGI_DAY)} jusqu’au ${formatLawDay(LAST_CGI_DAY)}, ${vatCitation(key, CIBS_VAT_FROM)} ensuite`
 }
