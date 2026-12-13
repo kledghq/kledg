@@ -414,7 +414,8 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   const fa = data.fixedAssets
   if (hasAssets) {
     const gross = fa.rubriques.filter((r) => r.openingCents !== 0 || r.closingCents !== 0 || r.increaseCents !== 0 || r.decreaseCents !== 0)
-    const total = { opening: sum(gross, (r) => r.openingCents), increase: sum(gross, (r) => r.increaseCents), decrease: sum(gross, (r) => r.decreaseCents), closing: sum(gross, (r) => r.closingCents) }
+    const t = fa.rubriquesTotal
+    const total = { opening: t.openingCents, increase: t.increasesCents, decrease: t.decreasesCents, closing: t.closingCents }
     const blocks: Block[] = [
       table(
         ['Rubrique', 'Valeur brute au début', 'Augmentations', 'Diminutions', 'Valeur brute à la fin'],
@@ -438,7 +439,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
 
     const dep = fa.form2055.filter((r) => !r.isTotal && Object.values(r.amounts).some((v) => v !== null && v !== 0))
     if (dep.length > 0) {
-      const t = fa.form2055.find((r) => r.id === 'grandTotal')!
+      const t = fa.depreciationTotal
       notes.push({
         id: 'depreciation',
         title: 'Amortissements',
@@ -448,7 +449,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
             ['Poste', 'Au début', 'Dotations', 'Diminutions', 'À la fin'],
             [
               ...dep.map((r) => [r.label, eur(r.amounts.opening ?? 0), eur(r.amounts.allowance ?? 0), eur(r.amounts.decrease ?? 0), eur(r.amounts.closing ?? 0)]),
-              ['Total', eur(t.amounts.opening ?? 0), eur(t.amounts.allowance ?? 0), eur(t.amounts.decrease ?? 0), eur(t.amounts.closing ?? 0)],
+              ['Total', eur(t.openingCents), eur(t.increasesCents), eur(t.decreasesCents), eur(t.closingCents)],
             ],
           ),
           p("Les dotations aux amortissements sont comprises dans les dotations d'exploitation du compte de résultat (comptes 6811 et 6812)."),
