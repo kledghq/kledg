@@ -137,6 +137,28 @@ describe.skipIf(!available)('sales invoice numbering (PostgreSQL)', () => {
       expect((await posting.postInvoice(books.companyId, sameDay.id)).number).toBe('F2026-0002')
     })
 
+    it('checks the series with @kledg/law: a continuous series passes, a gap after the last number is refused', async () => {
+      const first = await draft('2026-03-02')
+      const second = await draft('2026-03-03')
+      expect((await posting.postInvoice(books.companyId, first.id)).number).toBe('F2026-0001')
+      expect((await posting.postInvoice(books.companyId, second.id)).number).toBe('F2026-0002')
+      // A counter ahead of the series (F2026-0003 to 0005 never issued): the next number would leave a gap
+      await prisma.invoiceNumberCounter.updateMany({ where: { companyId: books.companyId }, data: { lastValue: 5 } })
+      const third = await draft('2026-03-04')
+      await expect(posting.postInvoice(books.companyId, third.id)).rejects.toThrow(/F2026-0002 est la dernière de la série : le numéro F2026-0006 laisserait un trou/)
+      expect(await numberOf(third.id)).toBeNull()
+      await prisma.invoiceNumberCounter.updateMany({ where: { companyId: books.companyId }, data: { lastValue: 2 } })
+      expect((await posting.postInvoice(books.companyId, third.id)).number).toBe('F2026-0003')
+    })
+
+    it('accepts the first number after a raised start, numbers in between issued in another tool', async () => {
+      await configure({}, { invoice: 120 })
+      // An older invoice of the other tool, recorded after the raise
+      await invoices.createInvoice(books.companyId, { direction: 'SALE', tiersId: books.customerId, number: 'F2026-0050', numbering: 'recorded', issueDate: '2026-02-01', typeCode: '380', lines: [line('Ancienne')] })
+      const invoice = await draft('2026-03-02')
+      expect((await posting.postInvoice(books.companyId, invoice.id)).number).toBe('F2026-0120')
+    })
+
     it('refuses a typed number while the numbering is automatic', async () => {
       await expect(draft('2026-03-02', { number: 'F2026-0100' })).rejects.toThrow(/numérotation automatique est active/)
     })
