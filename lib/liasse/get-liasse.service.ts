@@ -24,7 +24,8 @@ import type { LedgerLine } from '@/lib/annexe/movements'
 import { loadAccountYears, parseStoredAnnexeDetails } from '@/lib/annexe/get-annexe.service'
 import { parseStoredDetails } from '@/lib/approval/get-approval.service'
 import { buildCorporateTax } from '@/lib/corporate-tax/load-corporate-tax.service'
-import { durationOf } from '@/lib/corporate-tax/rules'
+import { annualize, durationOf } from '@/lib/corporate-tax/rules'
+import { simplifiedRegimeCheck } from '@/lib/companies/regime-turnover'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { getParticipations } from '@/lib/group/get-participations.service'
 import { readIfAllowed } from '@/lib/group/perimeter'
@@ -256,6 +257,24 @@ async function loadPreviousAllocation(companyId: string, startDate: Date) {
   return { year: previous.year, dividendsCents: allocation.dividendsCents, otherReservesCents: allocation.otherReservesCents }
 }
 
+/**
+ * Turnover excluding tax (accounts 70) of the two fiscal years before this
+ * one, each adjusted to twelve months: what the turnover condition of the
+ * régime simplifié reads (CGI art. 302 septies A bis, III, b). Null for a
+ * year Kledg does not hold. The fiscal year stands for the calendar year.
+ */
+async function loadPreviousTurnovers(companyId: string, startDate: Date): Promise<[number | null, number | null]> {
+  const years = await prisma.fiscalYear.findMany({ where: { companyId, endDate: { lt: startDate } }, orderBy: { endDate: 'desc' }, take: 2, select: { id: true, startDate: true, endDate: true } })
+  const turnovers = await Promise.all(
+    years.map(async (y) => {
+      const accounts = await loadStatementAccounts(companyId, y)
+      const cents = accounts.filter((a) => a.code.startsWith('70')).reduce((sum, a) => sum + a.creditCents - a.debitCents, 0)
+      return annualize(Math.max(cents, 0), durationOf(day(y.startDate), day(y.endDate)))
+    }),
+  )
+  return [turnovers[0] ?? null, turnovers[1] ?? null]
+}
+
 export async function getLiasse(companyId: string, fiscalYearId: string, access: GroupAccess | null, now?: Date): Promise<LiasseView> {
   const fy = await ownedFiscalYear(companyId, fiscalYearId)
   const fiscalYear = { id: fy.id, year: fy.year, startDate: day(fy.startDate), endDate: day(fy.endDate), isClosed: fy.isClosed }
@@ -370,5 +389,10 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
   }
   const warnings = drafts > 0 ? [`${drafts} écriture${drafts > 1 ? 's' : ''} en brouillon sur l'exercice : elle${drafts > 1 ? 's' : ''} ne compte${drafts > 1 ? 'nt' : ''} qu'une fois validée${drafts > 1 ? 's' : ''}.`] : []
   if (fiscalYear.endDate >= todayParis(now)) warnings.push("L'exercice n'est pas terminé : la liasse se prépare après la clôture, sur les comptes définitifs.")
+  if (regime === 'simplified') {
+    const [previousYearCents, yearBeforeCents] = await loadPreviousTurnovers(companyId, fy.startDate)
+    const check = simplifiedRegimeCheck({ asOf: fiscalYear.endDate, previousYearCents, yearBeforeCents })
+    if (check.warning) warnings.push(check.warning)
+  }
   return assembleLiasse({ ...base, status: 'ready', regime, forms, warnings })
 }

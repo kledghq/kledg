@@ -9,6 +9,8 @@ La page États, Liasse fiscale (`/reports/liasse-fiscale`) réunit tous les tabl
 
 Pour chaque tableau, la page dit où Kledg le prépare : sur cette page (case par case), sur une autre page (bilan, compte de résultat, impôt sur les sociétés, immobilisations), ou nulle part (à remplir à la main). Code : `lib/liasse` ; API `GET /api/reports/liasse` et `GET /api/reports/liasse/export?format=pdf|csv` ; outils MCP `get_liasse_fiscale` et `export_report` (rapport `liasse`), voir [mcp.md](mcp.md).
 
+Le régime est celui que la société déclare dans ses régimes fiscaux. Au régime simplifié, la liasse compare le chiffre d'affaires (comptes 70, ramené à douze mois) des deux exercices précédents aux seuils du régime (`lib/companies/regime-turnover.ts` ; CGI art. 302 septies A bis, III et IV ; seuils de l'article L. 162-4 du CIBS jusqu'en 2026, 840 000 € et 254 000 € ensuite) et avertit quand le régime n'est plus ouvert, ou n'est conservé que pour l'année qui suit le dépassement. Kledg ne connaît pas l'activité principale : entre les deux seuils, l'avertissement le dit. Le régime n'est pas changé d'office.
+
 Une société qui n'est pas à l'impôt sur les sociétés (impôt sur le revenu, micro) n'a pas de tableau (statut `not-subject`) ; une société dont le régime n'est pas renseigné est invitée à le choisir (`missing-regime`).
 
 ## La règle : ce que les livres ne disent pas est demandé
