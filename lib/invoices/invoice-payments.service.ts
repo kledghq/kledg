@@ -230,6 +230,19 @@ export function advancePaymentWarning(input: Parameters<typeof advancePaymentVat
   return `Ce règlement du ${formatIsoDateFr(input.paymentDay)} précède la facture du ${formatIsoDateFr(input.invoiceDay)} : c’est un acompte sur une livraison de biens, dont la TVA est exigible dès son encaissement, à concurrence du montant encaissé (${vat.source}). ${formatCentsFr(vat.dueCents)} de TVA sont à déclarer sur la période du ${formatIsoDateFr(input.paymentDay)}, alors que l’écriture de la facture les porte à sa date : corrigez la déclaration de cette période ou passez l’écriture de TVA à la date de l’acompte.`
 }
 
+/**
+ * The share of the VAT waiting for the payment that a part payment makes
+ * due (or deductible): the VAT in proportion of the payment in the price
+ * including tax, rounded to the nearest cent (vatDueOnPayment of
+ * @kledg/law, CGI art. 269, 2, c; CIBS art. L216-7). The last payment takes
+ * what is left, so the parts sum to the VAT.
+ */
+export function pendingVatShare(paymentDay: string, pendingVatCents: number, totalInclTaxCents: number, paymentCents: number): number {
+  const due = vatDueOnPayment({ asOf: paymentDay, vatCents: pendingVatCents, totalInclTaxCents, paymentCents })
+  if (!due.applicable) throw new ValidationError(`Kledg ne connaît pas la règle d’exigibilité de la TVA au ${formatIsoDateFr(paymentDay)}.`)
+  return due.dueCents
+}
+
 export interface SettlementResult {
   paidCents: number
   remainingCents: number
@@ -330,9 +343,7 @@ export async function recordInvoicePayment(
       const transferEntryIds = invoice.payments.map((p) => p.vatTransferEntryId).filter((id): id is string => !!id)
       const movedCents = await movedVatCents(tx, invoice.direction, transferEntryIds)
       const last = amountCents === remaining
-      const share = last
-        ? pendingVatCents - movedCents
-        : Number((BigInt(pendingVatCents) * BigInt(2 * amountCents) + BigInt(totalCents)) / BigInt(2 * totalCents))
+      const share = last ? pendingVatCents - movedCents : pendingVatShare(calendarDayOf(line.accountingEntry.date) as string, pendingVatCents, totalCents, amountCents)
       if (share !== 0) {
         // The part of fixed assets that are services goes to 44562 (posting-plan.ts)
         const fixedAssetsCents = await fixedAssetsPartInTx(tx, invoice, { pendingCents: pendingVatCents, shareCents: share, transferEntryIds, last })

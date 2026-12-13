@@ -30,6 +30,7 @@
  *   consommation via le mini-guichet unique") and CA12 line 03.
  */
 
+// LAW-MISSING: the 27 member states of the European Union (since 1 February 2020), TUE art. 52
 /** Member states of the European Union (ISO 3166-1 alpha-2, European Commission: 27 since 1 February 2020). */
 export const EU_MEMBER_STATES: ReadonlySet<string> = new Set([
   'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT',

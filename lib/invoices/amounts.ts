@@ -105,6 +105,7 @@ export function lineTotalCents(quantityThousandths: number, unitPriceCents: numb
   return Number(divideRounded(BigInt(quantityThousandths) * BigInt(unitPriceCents), BigInt(1000)))
 }
 
+// LAW-MISSING: VAT computed once per rate on the base of the rate, rounded to the nearest cent (CGI ann. II art. 242 nonies A, I, 14°; BOI-TVA-DECLA-30-20-20-10)
 /** VAT in cents on a base at a rate (basis points), rounded half away from zero. */
 export function vatOnBaseCents(baseCents: number, rateBp: number): number {
   return Number(divideRounded(BigInt(baseCents) * BigInt(rateBp), BigInt(10000)))

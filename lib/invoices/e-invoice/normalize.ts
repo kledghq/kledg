@@ -29,6 +29,7 @@ import { computeInvoiceTotals, formatVatRate, lineTotalCents, parseQuantity, rat
 import { isValidSiren, isValidSiret, isValidVatNumber, normalizeIdentifier, normalizeVatNumber } from '@/lib/tiers/identifiers'
 import { REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp, reverseChargeCitation, reverseChargeOfCategories, selfAssessedDueAccountText } from '../reverse-charge'
 import { addIsoDays } from '@/lib/utils/date'
+import { intraEuVatDueDate, purchaseInvoiceAccounts } from '@kledg/law'
 import { fitsAmountColumn, formatCentsFr, parseCents } from '@/lib/utils/money'
 import type { EInvoiceLine, EInvoiceParseResult, EInvoiceParty, RawEInvoice, RawParty } from './types'
 
@@ -210,10 +211,17 @@ export function normalizeEInvoice(raw: RawEInvoice): EInvoiceParseResult {
   const depositAcquisition = typeCode === '386' && detected === 'INTRA_EU_ACQUISITION'
   const reverseCharge = depositAcquisition ? null : detected
   if (typeCode === '386') {
-    warnings.push('Facture d’acompte : Kledg la comptabilise au compte 4091 (avances et acomptes versés), sa TVA est déductible au paiement de l’acompte. Sur la facture définitive, déduisez l’acompte par une écriture.')
+    const advances = purchaseInvoiceAccounts('goodsOrServices').advancesPaid.number
+    warnings.push(`Facture d’acompte : Kledg la comptabilise au compte ${advances} (avances et acomptes versés), sa TVA est déductible au paiement de l’acompte. Sur la facture définitive, déduisez l’acompte par une écriture.`)
   }
   if (depositAcquisition) {
-    warnings.push('Acompte sur une acquisition intracommunautaire (catégorie K) : il ne rend pas la TVA exigible (CGI art. 269, 2, d). Kledg n’autoliquide rien sur cet acompte : la TVA est due le 15 du mois qui suit la livraison, ou à la facture définitive.')
+    // intraEuVatDueDate of @kledg/law: a deposit invoice leaves the VAT due on the 15th of the month after the supply
+    const rule = intraEuVatDueDate({ supplyDate: raw.issueDate, invoiceDate: raw.issueDate, depositInvoice: true })
+    const citation = rule.applicable ? ` (${rule.sources.map((source) => source.label.replace(', art.', ' art.')).join(', ')})` : ''
+    const due = rule.applicable
+      ? `la TVA est due le ${Number(rule.fifteenthOfNextMonth.slice(8, 10))} du mois qui suit la livraison, ou à la facture définitive`
+      : 'Kledg ne connaît pas la règle d’exigibilité de cette TVA à cette date'
+    warnings.push(`Acompte sur une acquisition intracommunautaire (catégorie K) : il ne rend pas la TVA exigible${citation}. Kledg n’autoliquide rien sur cet acompte : ${due}.`)
   } else if (reverseCharge) {
     const defaultRate = reverseChargeDefaultRateBp(raw.issueDate)
     warnings.push(

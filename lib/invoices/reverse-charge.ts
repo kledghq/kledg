@@ -23,25 +23,24 @@
  *   emission allowances and guarantees (2 septies), telecoms bought to be
  *   resold (2 octies), construction subcontracting (2 nonies), operations
  *   named by an order against fraud (2 decies), all of CGI art. 283. From
- *   2027-01-01 construction subcontracting is CIBS art. L231-38; @kledg/law
- *   0.5.0 does not hold the CIBS articles of the others, so the note cites
- *   none for them after 2026.
+ *   2027-01-01 construction subcontracting is CIBS art. L231-38; the note
+ *   cites the articles vatLiablePerson of @kledg/law holds on the day.
  *
  * Kledg books the VAT when the invoice is posted (posting-plan.ts): due on
  * 4452 for an intra-Community operation, on a sub-account of 4457 otherwise
  * (self-assessed-accounts.ts), deducted on 44566 or 44562, in the invoice's entry or, when the
  * delivery date of the invoice shows it was due in an earlier month, in an
  * entry of its own dated on the day it was due (selfAssessedVatDueDay,
- * earlierVatDueDay). It calls vatLiablePerson, intraEuVatDueDate and
- * vatRates of @kledg/law through named imports (the invoice form imports
+ * earlierVatDueDay). It calls vatLiablePerson, intraEuVatDueDate,
+ * vatDueRule and vatRates of @kledg/law through named imports (the invoice form imports
  * it).
  */
 
-import { intraEuVatDueDate, vatLiablePerson, vatRates } from '@kledg/law'
+import { intraEuVatDueDate, vatDueRule, vatLiablePerson, vatRates, type VatLiableOperation } from '@kledg/law'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatVatRate, vatOnBaseCents } from './amounts'
-import { CIBS_VAT_FROM, vatCitation } from './vat-citations'
+import { vatCitation } from './vat-citations'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from './self-assessed-accounts'
 
 /**
@@ -74,16 +73,51 @@ export function reverseChargeDefaultRateBp(day: string): number | null {
   return rule.applicable ? rule.normalBp : null
 }
 
+/** The operations of the French reverse charge Kledg books as DOMESTIC (CGI art. 283, 2 quinquies to 2 decies; CIBS art. L231-38). */
+const DOMESTIC_OPERATIONS: readonly VatLiableOperation[] = [
+  'gas_or_electricity_resale',
+  'waste',
+  'emission_allowances',
+  'guarantees_of_origin',
+  'capacity_guarantees',
+  'production_certificates',
+  'telecoms',
+  'construction_subcontracting',
+  'anti_fraud_order',
+]
+
+/**
+ * The articles that make a French customer liable on a day, from
+ * `vatLiablePerson` of @kledg/law, grouped by article: "CGI art. 283, 2
+ * quinquies, 2 sexies...". Null when the law holds none for that day.
+ */
+function domesticReverseChargeCitation(day: string): string | null {
+  const byArticle = new Map<string, string[]>()
+  for (const operation of DOMESTIC_OPERATIONS) {
+    const rule = vatLiablePerson({ asOf: day, operation, supplierEstablishedInFrance: true, customerTaxable: true, customerIdentifiedInFrance: true })
+    if (!rule.applicable || rule.liable !== 'customer') continue
+    for (const { label } of rule.sources) {
+      const [code, article, ...rest] = label.split(', ')
+      const key = `${code} ${article}`
+      const details = byArticle.get(key) ?? []
+      const detail = rest.join(', ')
+      if (detail && !details.includes(detail)) details.push(detail)
+      byArticle.set(key, details)
+    }
+  }
+  if (byArticle.size === 0) return null
+  return [...byArticle.entries()].map(([article, details]) => [article, ...details].join(', ')).join('\u00a0; ')
+}
+
 /** The article that makes the buyer liable, in force on a day; null when Kledg holds none for that day. */
 export function reverseChargeCitation(kind: ReverseChargeKind, day: string): string | null {
-  const cibs = day >= CIBS_VAT_FROM
   if (kind === 'FOREIGN_SERVICES') return vatCitation('customerLiable', day)
   if (kind === 'INTRA_EU_ACQUISITION') {
     // The article of `vatLiablePerson` (@kledg/law); none on a day it holds no rule for
     const rule = vatLiablePerson({ asOf: day, operation: 'intra_eu_acquisition', supplierEstablishedInFrance: false, customerTaxable: true, customerIdentifiedInFrance: true, customerEstablishedInFrance: true })
     return rule.applicable && rule.liable === 'customer' && rule.sources.length > 0 ? rule.sources[0].label.replace(', art.', ' art.') : null
   }
-  return cibs ? 'CIBS art. L231-38 pour la sous-traitance de travaux immobiliers' : 'CGI art. 283, 2 quinquies à 2 decies'
+  return domesticReverseChargeCitation(day)
 }
 
 /**
@@ -96,6 +130,17 @@ export function reverseChargeCitation(kind: ReverseChargeKind, day: string): str
 export function intraEuAcquisitionVatDueDay(input: { supplyDay: string; invoiceDay?: string | null; depositInvoice?: boolean }): string | null {
   const rule = intraEuVatDueDate({ supplyDate: input.supplyDay, invoiceDate: input.invoiceDay ?? undefined, depositInvoice: input.depositInvoice })
   return rule.applicable ? rule.dueDate : null
+}
+
+/**
+ * The day of the month after the delivery on which the VAT of an
+ * intra-Community acquisition is due when no earlier invoice comes
+ * (intraEuVatDueDate of @kledg/law: the 15th, CGI art. 269, 2, d; CIBS art.
+ * L214-3), read for a delivery on `day`; null when the law gives none.
+ */
+export function intraEuDueDayOfMonth(day: string): number | null {
+  const rule = intraEuVatDueDate({ supplyDate: day })
+  return rule.applicable ? Number(rule.fifteenthOfNextMonth.slice(8, 10)) : null
 }
 
 /** VAT the company self-assesses on a reverse charged purchase. */
@@ -117,7 +162,11 @@ export function reverseChargeVatCents(totalExclTaxCents: number, rateBp: number)
 export function selfAssessedVatDueDay(input: { kind: ReverseChargeKind; invoiceDay: string; supplyDay: string | null | undefined }): string | null {
   if (!input.supplyDay) return null
   if (input.kind === 'INTRA_EU_ACQUISITION') return intraEuAcquisitionVatDueDay({ supplyDay: input.supplyDay, invoiceDay: input.invoiceDay })
-  if (input.kind === 'FOREIGN_SERVICES') return input.supplyDay
+  if (input.kind === 'FOREIGN_SERVICES') {
+    // Due when the service is performed (CGI art. 269, 2, b bis; CIBS art. L214-7): vatDueRule of @kledg/law
+    const rule = vatDueRule({ asOf: input.supplyDay, operation: 'reverse_charged_services' })
+    return rule.applicable && rule.dueOn === 'supply' ? input.supplyDay : null
+  }
   return null
 }
 
@@ -159,7 +208,9 @@ export function reverseChargeNote(input: { kind: ReverseChargeKind; rateBp: numb
     return `${head} Cette TVA est exigible le ${formatIsoDateFr(dueDay)} (${dueCitation}) : la date de la facture tombe dans la bonne période.`
   }
   if (kind === 'INTRA_EU_ACQUISITION') {
-    return `${head} Cette TVA est exigible le 15 du mois qui suit la livraison, ou à la date de la facture si elle est antérieure (${vatCitation('intraEuAcquisitionDue', day)}) : la date de la facture tombe dans le bon mois pour une livraison faite depuis le début du mois précédent. Pour une livraison plus ancienne, indiquez la date de livraison sur la facture : Kledg comptabilise alors la TVA à la date où elle était exigible.`
+    const dayOfMonth = intraEuDueDayOfMonth(day)
+    if (dayOfMonth === null) return `${head} Kledg ne connaît pas la règle d’exigibilité de cette TVA à cette date\u00a0: vérifiez sa période de déclaration.`
+    return `${head} Cette TVA est exigible le ${dayOfMonth} du mois qui suit la livraison, ou à la date de la facture si elle est antérieure (${vatCitation('intraEuAcquisitionDue', day)}) : la date de la facture tombe dans le bon mois pour une livraison faite depuis le début du mois précédent. Pour une livraison plus ancienne, indiquez la date de livraison sur la facture : Kledg comptabilise alors la TVA à la date où elle était exigible.`
   }
   if (kind === 'FOREIGN_SERVICES') {
     return `${head} Cette TVA est exigible à la réalisation de la prestation, ou au versement d’un acompte (${vatCitation('reverseChargedServiceDue', day)}) : si la prestation a été réalisée sur une période antérieure, indiquez sa date de réalisation sur la facture, Kledg comptabilise alors la TVA à cette date.`

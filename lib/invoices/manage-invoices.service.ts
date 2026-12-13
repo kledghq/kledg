@@ -43,7 +43,8 @@
  *   due (CGI art. 269, 2, d, second paragraph).
  */
 
-import { purchaseInvoiceAccounts } from '@kledg/law'
+import { purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { vatAccount } from './law-accounts'
 import { Prisma, type InvoiceDirection, type InvoiceOrigin } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
@@ -63,7 +64,7 @@ import { assertInvoiceAmountsFit } from './amount-bounds'
 import { assertOutsideRunningSeries, loadNumberingSettings, lockInvoiceNumbers, peekNextNumber } from './numbering/series'
 import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
 import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './vat-rates'
-import { REVERSE_CHARGE_KINDS, reverseChargeDefaultRateBp, reverseChargeNote, reverseChargeVatCents } from './reverse-charge'
+import { intraEuDueDayOfMonth, REVERSE_CHARGE_KINDS, reverseChargeDefaultRateBp, reverseChargeNote, reverseChargeVatCents } from './reverse-charge'
 import { DEPOSIT_INVOICE_TYPE } from './posting-plan'
 import { ossThresholdOn } from './oss-threshold.service'
 import { vatCitation } from './vat-citations'
@@ -120,7 +121,7 @@ function reverseChargeData(
 ) {
   if (!input.reverseCharge) return { reverseCharge: null, reverseChargeRateBp: null }
   if (direction !== 'PURCHASE') throw new ValidationError('Seule une facture d’achat porte une TVA autoliquidée.')
-  if (input.typeCode === DEPOSIT_INVOICE_TYPE && input.reverseCharge === 'INTRA_EU_ACQUISITION') throw new ValidationError(DEPOSIT_INTRA_EU)
+  if (input.typeCode === DEPOSIT_INVOICE_TYPE && input.reverseCharge === 'INTRA_EU_ACQUISITION') throw new ValidationError(depositIntraEu(input.issueDate))
   if (input.lines.some((line) => line.vatRateBp !== 0)) {
     throw new ValidationError('Une facture en autoliquidation ne porte pas de TVA\u00a0: passez toutes ses lignes à 0 %, Kledg calcule la TVA due par la société.')
   }
@@ -130,9 +131,11 @@ function reverseChargeData(
   return { reverseCharge: input.reverseCharge, reverseChargeRateBp: rateBp }
 }
 
-/** CGI art. 269, 2, d, second paragraph: a deposit invoice does not make the VAT of an intra-Community acquisition due. */
-const DEPOSIT_INTRA_EU =
-  'Un acompte sur une acquisition intracommunautaire ne rend pas la TVA exigible (CGI art. 269, 2, d) : enregistrez la facture d’acompte sans autoliquidation, la TVA est due le 15 du mois qui suit la livraison ou à la facture définitive.'
+/** CGI art. 269, 2, d, second paragraph: a deposit invoice does not make the VAT of an intra-Community acquisition due (day of the month from intraEuVatDueDate, read on the invoice day). */
+const depositIntraEu = (day: string) => {
+  const dayOfMonth = intraEuDueDayOfMonth(day)
+  return `Un acompte sur une acquisition intracommunautaire ne rend pas la TVA exigible (${vatCitation('intraEuAcquisitionDue', day)}) : enregistrez la facture d’acompte sans autoliquidation, la TVA est due ${dayOfMonth === null ? 'à la livraison' : `le ${dayOfMonth} du mois qui suit la livraison`} ou à la facture définitive.`
+}
 
 /** The delivery day to store: within ten years before and a year after the invoice (a bound on typing errors). */
 function deliveryDay(issueDay: string, typed: string | null | undefined): string | null {
@@ -143,6 +146,7 @@ function deliveryDay(issueDay: string, typed: string | null | undefined): string
   return typed
 }
 
+// LAW-MISSING: the mandatory mentions of an invoice (no export of CGI ann. II art. 242 nonies A, I, 10°: delivery date)
 /**
  * The mention of a sales invoice whose delivery date differs from its date
  * (CGI ann. II art. 242 nonies A, I, 10°: "La date à laquelle est effectuée,
@@ -164,11 +168,13 @@ export function deliveryMention(input: { typeCode: string; issueDay: string; del
  */
 export function depositInvoiceNote(direction: InvoiceDirection, day: string): string {
   const advances = purchaseInvoiceAccounts('goodsOrServices').advancesPaid
+  const received = salesInvoiceAccounts().advancesReceived
+  const collected = vatAccount('collected').root
   const tangible = purchaseInvoiceAccounts('tangibleAsset').advancesAtYearEnd
   const intangible = purchaseInvoiceAccounts('intangibleAsset').advancesAtYearEnd
   const due = `la TVA d’un acompte sur une livraison de biens est exigible à son encaissement (${vatCitation('goodsDue', day)}), comme celle d’un acompte sur une prestation`
   return direction === 'SALE'
-    ? `Facture d’acompte : l’acompte est comptabilisé au compte 4191 (avances et acomptes reçus), pas en produits ; ${due}. Kledg la passe au compte 44571 quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte 4191 et reprend la TVA déjà collectée sur l’acompte.`
+    ? `Facture d’acompte : l’acompte est comptabilisé au compte ${received.number} (avances et acomptes reçus), pas en produits ; ${due}. Kledg la passe au compte ${collected} quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte ${received.number} et reprend la TVA déjà collectée sur l’acompte.`
     : `Facture d’acompte : l’acompte est comptabilisé au compte ${advances.number} (avances et acomptes versés), pas en charges, même pour une immobilisation ; ${due} et déductible au même moment. Kledg la passe en TVA déductible quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte ${advances.number} et reprend la TVA déjà déduite sur l’acompte. Pour une commande d’immobilisation encore en cours à la clôture, virez l’acompte au compte ${tangible?.number} (immobilisation corporelle) ou ${intangible?.number} (incorporelle) et contre-passez ce virement à l’ouverture de l’exercice suivant (PCG art. 1214-40) : Kledg ne le fait pas.`
 }
 
@@ -828,8 +834,8 @@ const DRAFT_ONLY = (invoice: { number: string | null }) =>
 /** An edit that leaves the reverse charge as it is: still checked against the new type. */
 async function keptReverseCharge(tx: Prisma.TransactionClient, id: string, typeCode: string): Promise<Record<string, never>> {
   if (typeCode !== DEPOSIT_INVOICE_TYPE) return {}
-  const kept = await tx.invoice.findUniqueOrThrow({ where: { id }, select: { reverseCharge: true } })
-  if (kept.reverseCharge === 'INTRA_EU_ACQUISITION') throw new ValidationError(DEPOSIT_INTRA_EU)
+  const kept = await tx.invoice.findUniqueOrThrow({ where: { id }, select: { reverseCharge: true, issueDate: true } })
+  if (kept.reverseCharge === 'INTRA_EU_ACQUISITION') throw new ValidationError(depositIntraEu(calendarDayOf(kept.issueDate) as string))
   return {}
 }
 

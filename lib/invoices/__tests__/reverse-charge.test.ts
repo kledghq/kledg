@@ -52,7 +52,8 @@ describe('who owes the VAT (CGI art. 283; GAPS 45)', () => {
     expect(reverseChargeCitation('INTRA_EU_ACQUISITION', '2027-06-01')).toBeNull()
     expect(reverseChargeCitation('FOREIGN_SERVICES', '2026-12-31')).toBe('CGI art. 283, 2')
     expect(reverseChargeCitation('FOREIGN_SERVICES', '2027-01-01')).toBe('CIBS art. L215-5')
-    expect(reverseChargeCitation('DOMESTIC', '2026-06-01')).toBe('CGI art. 283, 2 quinquies à 2 decies')
+    // The articles of vatLiablePerson for each domestic case, grouped
+    expect(reverseChargeCitation('DOMESTIC', '2026-06-01')).toBe('CGI art. 283, 2 quinquies, 2 sexies, 2 septies, 2 octies, 2 nonies, 2 decies')
     expect(reverseChargeCitation('DOMESTIC', '2027-06-01')).toContain('CIBS art. L231-38')
   })
 })
