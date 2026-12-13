@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
 
-import { payloadOf } from '../create-in-qonto.service'
+import { customerSelfAssesses, payloadOf } from '../create-in-qonto.service'
 
 const line = (position: number, vatRateBp: number, vatExemption: string | null) => ({ position, label: `Ligne ${position}`, quantity: { toString: () => '1' }, unitPrice: { toString: () => '100' }, vatRateBp, vatExemption }) as never
 
@@ -52,5 +52,22 @@ describe('payload of a Qonto client invoice (GAPS 148)', () => {
     expect(in2027.terms_and_conditions).toBe('TVA non applicable, article L. 233-21 du CIBS')
     const professional = payloadOf(invoice({ lines: [line(1, 2000, null)] }), 'c', 'FR76', { franchise: false, professionalCustomer: true })
     expect(professional.terms_and_conditions).toBe('Indemnité forfaitaire pour frais de recouvrement en cas de retard de paiement\u00a0: 40\u00a0€ (C. com. art. L. 441-10 et D. 441-5).')
+  })
+
+  it('marks a service the customer self-assesses "Autoliquidation" (GAPS 177)', () => {
+    const service = (vatRateBp: number, vatExemption: string | null = null, nature = 'SERVICES') => ({ vatRateBp, vatExemption, nature })
+    const day = '2026-03-10'
+    expect(customerSelfAssesses({ lines: [service(0)], tiers: { vatNumber: 'DE123456789' } }, day)).toBe(true)
+    expect(customerSelfAssesses({ lines: [service(0)], tiers: { vatNumber: 'EL123456789' } }, '2027-03-10')).toBe(true)
+    // French customer, customer outside the Union, no VAT number: not a reverse charge Kledg can tell
+    expect(customerSelfAssesses({ lines: [service(0)], tiers: { vatNumber: 'FR40303265045' } }, day)).toBe(false)
+    expect(customerSelfAssesses({ lines: [service(0)], tiers: { vatNumber: 'CHE123456789' } }, day)).toBe(false)
+    expect(customerSelfAssesses({ lines: [service(0)], tiers: null }, day)).toBe(false)
+    // Goods at 0 % (intra-Community supply), exempt or taxed services
+    expect(customerSelfAssesses({ lines: [service(0, null, 'GOODS')], tiers: { vatNumber: 'DE123456789' } }, day)).toBe(false)
+    expect(customerSelfAssesses({ lines: [service(0, 'training')], tiers: { vatNumber: 'DE123456789' } }, day)).toBe(false)
+    expect(customerSelfAssesses({ lines: [service(2000)], tiers: { vatNumber: 'DE123456789' } }, day)).toBe(false)
+    const payload = payloadOf(invoice({ lines: [line(1, 0, null)] }), 'c', 'FR76', { franchise: false, professionalCustomer: true, customerSelfAssesses: true })
+    expect(payload.terms_and_conditions?.split('\n')[0]).toBe('Autoliquidation')
   })
 })

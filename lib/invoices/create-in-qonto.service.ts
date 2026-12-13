@@ -33,7 +33,7 @@
  *   its Qonto id and completes its number and document.
  */
 
-import { franchiseOperationExemption, invoiceVatTotals, latePaymentMentions } from '@kledg/law'
+import { franchiseOperationExemption, invoiceVatTotals, latePaymentMentions, servicePlace } from '@kledg/law'
 import { Prisma, type Tiers } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, ExternalServiceError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
@@ -48,6 +48,7 @@ import { createInvoice, getInvoice, lockInvoice, originOfNewInvoice, type Create
 import { loadNumberingSettings } from './numbering/series'
 import { mapClientInvoice } from './qonto-mapping'
 import { invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
+import { supplierInOtherMemberState } from './self-assessed-accounts'
 
 const cents = (value: { toString(): string }) => parseCents(value) ?? 0
 
@@ -237,7 +238,7 @@ async function loadForQonto(companyId: string, invoiceId: string) {
       totalInclTax: true,
       tiers: { select: { name: true, siren: true, vatNumber: true } },
       company: { select: { vatExemptionMention: true } },
-      lines: { orderBy: { position: 'asc' }, select: { position: true, label: true, quantity: true, unitPrice: true, vatRateBp: true, vatExemption: true } },
+      lines: { orderBy: { position: 'asc' }, select: { position: true, label: true, quantity: true, unitPrice: true, vatRateBp: true, vatExemption: true, nature: true } },
     },
   })
   if (!invoice) throw new NotFoundError('Facture introuvable')
@@ -273,10 +274,32 @@ function recoveryIndemnityMention(day: string): string | null {
   return `Indemnité forfaitaire pour frais de recouvrement en cas de retard de paiement\u00a0: ${euros}\u00a0€ (C. com. art. L. 441-10 et D. 441-5).`
 }
 
-/** Facts of the invoice date the payload depends on: the franchise en base of the company, and whether the customer is a professional (it has a SIREN or a VAT number). */
+// LAW-MISSING: the wording of the mention, "Autoliquidation" (CGI ann. II art. 242 nonies A, I, 13°): no function of @kledg/law returns invoice mentions for it
+const SELF_ASSESSMENT_MENTION = 'Autoliquidation'
+
+/**
+ * Whether the customer owes the VAT of a service the invoice bills
+ * (CGI ann. II art. 242 nonies A, I, 13°: the invoice then bears
+ * "Autoliquidation"): a service line at 0 % that is not an exempt supply,
+ * to a customer identified for VAT in another member state, so a taxable
+ * person there, where the service is located (servicePlace of @kledg/law,
+ * CGI art. 259, 1° under the general rule; Kledg does not hold the
+ * exceptions of 259 A to 259 D). Goods at 0 % to such a customer are an
+ * exempt intra-Community supply, not a reverse charge.
+ */
+export function customerSelfAssesses(invoice: { lines: ReadonlyArray<{ vatRateBp: number; vatExemption: string | null; nature: string }>; tiers: { vatNumber: string | null } | null }, day: string): boolean {
+  if (!invoice.tiers?.vatNumber || !supplierInOtherMemberState({ vatNumber: invoice.tiers.vatNumber })) return false
+  if (!invoice.lines.some((line) => line.nature === 'SERVICES' && line.vatRateBp === 0 && !isVatExemption(line.vatExemption))) return false
+  const place = servicePlace({ asOf: day, customerTaxable: true, seat: 'abroad' })
+  if (!place.applicable) throw new ValidationError(`Kledg ne connaît pas la règle du lieu des prestations de services en vigueur le ${day}.`)
+  return !place.inFrance
+}
+
+/** Facts of the invoice date the payload depends on: the franchise en base of the company, whether the customer is a professional (it has a SIREN or a VAT number) and whether it self-assesses the VAT (customerSelfAssesses). */
 export interface QontoPayloadFacts {
   franchise: boolean
   professionalCustomer: boolean
+  customerSelfAssesses?: boolean
 }
 
 /**
@@ -285,9 +308,8 @@ export interface QontoPayloadFacts {
  * nonies A, I, 12°) in the notes, the mention of the franchise en base, the
  * fixed recovery indemnity for a professional customer, and the date of the
  * delivery or of the end of the service when it differs from the invoice
- * date (same article, 10°). No "Autoliquidation" mention: Kledg records a
- * reverse charge on purchases only, and a 0 % sale may be an exempt supply,
- * an export or a service taxed abroad, which Kledg does not tell apart.
+ * date (same article, 10°), and "Autoliquidation" when the customer owes
+ * the VAT (13°, customerSelfAssesses).
  */
 export function payloadOf(
   invoice: Pick<LoadedInvoice, 'issueDate' | 'dueDate' | 'deliveryDate' | 'qontoDraft' | 'lines' | 'company'>,
@@ -303,6 +325,7 @@ export function payloadOf(
   const mentions = [
     ...invoiceExemptionMentions(invoice.lines, invoice.company.vatExemptionMention, issueDay).map((m) => m.text),
     ...(facts.franchise ? [franchiseMention(issueDay)] : []),
+    ...(facts.customerSelfAssesses ? [SELF_ASSESSMENT_MENTION] : []),
     ...(facts.professionalCustomer ? [recoveryIndemnityMention(issueDay)].filter((m): m is string => m !== null) : []),
   ].join('\n')
   return {
@@ -432,9 +455,10 @@ async function send(companyId: string, invoiceId: string, qonto: QontoInvoicing,
       return getInvoice(companyId, invoiceId)
     }
   }
-  const { franchise } = await vatRegimeOn(companyId, calendarDayOf(invoice.issueDate) as string)
+  const issueDay = calendarDayOf(invoice.issueDate) as string
+  const { franchise } = await vatRegimeOn(companyId, issueDay)
   const professionalCustomer = Boolean(invoice.tiers?.siren || invoice.tiers?.vatNumber)
-  const outcome = await qonto.createClientInvoice(payloadOf(invoice, clientId, iban, { franchise, professionalCustomer }))
+  const outcome = await qonto.createClientInvoice(payloadOf(invoice, clientId, iban, { franchise, professionalCustomer, customerSelfAssesses: customerSelfAssesses(invoice, issueDay) }))
   if (outcome.kind === 'created') {
     await adopt(companyId, invoiceId, outcome.value)
     return getInvoice(companyId, invoiceId)
