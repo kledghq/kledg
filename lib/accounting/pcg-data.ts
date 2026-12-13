@@ -41,23 +41,22 @@ function listAccounts(): PCGAccount[] {
 }
 
 /**
- * The class 8 accounts of PCG art. 1231-80, 1231-88 and 1231-89 (@kledg/law
- * `pcgSpecialAccounts`): commitments (80), result pending allocation (88),
- * opening and closing balance (890, 891); each attached to the longest of
- * them it starts with.
+ * The class 8 accounts of PCG art. 1111-1, 1231-80, 1231-88 and 1231-89
+ * (@kledg/law `pcgSpecialAccounts`): the class itself (« Comptes
+ * spéciaux »), commitments (80), result pending allocation (88), balance
+ * sheet (89) with the opening and closing balance (890, 891); each attached
+ * to the longest of them it starts with.
  */
 function specialAccounts(): PCGAccount[] {
   const law = pcgSpecialAccounts(CHART_DAY)
   if (!law.applicable) throw new Error(`No class 8 accounts of the PCG on ${CHART_DAY}`)
-  const refs = [...law.commitments, law.resultPendingAllocation, law.openingBalance, law.closingBalance].filter((r): r is NonNullable<typeof r> => r !== null)
-  // LAW-MISSING: the label of class 8 ("Comptes spéciaux") and of account 89 ("Bilan"), PCG art. 1111-1 and 1231-89 (pcgSpecialAccounts gives the accounts, not the class nor 89)
-  const groups: PCGAccount[] = [
-    { code: '8', label: 'Comptes spéciaux' },
-    { code: '89', label: 'Bilan', parentCode: '8' },
-  ]
-  const codes = [...groups.map((g) => g.code), ...refs.map((r) => r.number)]
+  const refs = [...law.commitments, law.resultPendingAllocation, law.balanceSheet, law.openingBalance, law.closingBalance]
+    .filter((r): r is NonNullable<typeof r> => r !== null)
+    .sort((a, b) => a.number.localeCompare(b.number))
+  const codes = [law.specialClass.number, ...refs.map((r) => r.number)]
   const parentOf = (code: string) => codes.filter((c) => c !== code && code.startsWith(c)).sort((a, b) => b.length - a.length)[0]
-  return [...groups, ...refs.map((r) => ({ code: r.number, label: chartLabel(r.label), parentCode: parentOf(r.number) }))]
+  const specialClass: PCGAccount = { code: law.specialClass.number, label: chartLabel(law.specialClass.label) }
+  return [specialClass, ...refs.map((r) => ({ code: r.number, label: chartLabel(r.label), parentCode: parentOf(r.number) }))]
 }
 
 const CLASS_8 = specialAccounts()
