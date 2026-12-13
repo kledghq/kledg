@@ -198,32 +198,35 @@ export function computePayrollTax(input: {
   association: boolean
   territory?: PayrollTaxTerritory
 }): PayrollTaxComputation {
-  const { lowerCents, upperCents } = input.rules
+  const year = input.rules.year
   const territory = input.territory ?? 'mainland'
-  const overseas = territory !== 'mainland'
-  const rates = payrollTaxRates(input.rules.year, territory)
-  if (!rates) throw new Error(`No rates of the taxe sur les salaires held for ${input.rules.year}`)
+  const rates = payrollTaxRates(year, territory)
+  if (!rates) throw new Error(`No rates of the taxe sur les salaires held for ${year}`)
+  // Each employee's pay split between the brackets by @kledg/law (`payrollTaxOnEmployee`; no higher brackets overseas, art. 231, 2 bis):
+  // A is all the pay, A1 the part between the limits, A2 the part above.
   let base = 0
   let first = 0
   let second = 0
   for (const raw of input.employeeBasesCents) {
-    const b = Math.max(raw, 0)
-    base += b
-    // No higher rates for an employer established overseas (art. 231, 2 bis, second paragraph).
-    if (overseas) continue
-    first += Math.max(Math.min(b, upperCents) - lowerCents, 0)
-    second += Math.max(b - upperCents, 0)
+    const pay = Math.max(raw, 0)
+    if (pay === 0) continue
+    const law = payrollTaxOnEmployee({ year, annualPayCents: pay, territory })
+    if (!law.applicable) throw new Error(`No rule of CGI art. 231 held for ${year}`)
+    base += pay
+    first += law.firstHigherBaseCents
+    second += law.secondHigherBaseCents
   }
-  const A = roundEuro(base)
-  const A1 = roundEuro(first)
-  const A2 = roundEuro(second)
-  // The 2502 of the year when @kledg/law holds its form: every line from the bases, in whole euros.
+  // The 2502 of the year when @kledg/law holds its form: every line from the bases, which it rounds to the euro.
   const form = payrollTax2502({
-    millesime: input.rules.year,
-    ...(territory === 'mainland' ? { baseACents: A, baseA1Cents: A1, baseA2Cents: A2 } : territory === 'guadeloupe_martinique_reunion' ? { baseBCents: A } : { baseCCents: A }),
+    millesime: year,
+    ...(territory === 'mainland' ? { baseACents: base, baseA1Cents: first, baseA2Cents: second } : territory === 'guadeloupe_martinique_reunion' ? { baseBCents: base } : { baseCCents: base }),
     taxablePercent: input.ratioPercent,
     article1679AEmployer: input.association,
   })
+  // The bases as the form prints them, in whole euros
+  const A = roundEuro(base)
+  const A1 = roundEuro(first)
+  const A2 = roundEuro(second)
   if (form.available) {
     const euros = (n: number) => n * 100
     // Line J (franchise) takes the whole tax of line I; a nil tax is within the franchise too.
@@ -247,15 +250,19 @@ export function computePayrollTax(input: {
     }
   }
   // A year whose 2502 @kledg/law does not hold: the lines of the notice (section C) at the rates of the year.
+  // LAW-MISSING: the lines of the 2502-SD of a millésime other than 2025 and 2026 (bases rounded, each line rounded, rapport applied), notice 2502-SD section C (payrollTax2502 holds those two)
   const { d0, d1, d2, gross } = lineTaxes(A, A1, A2, rates)
   const afterRatio = roundEuro(Number((BigInt(gross) * BigInt(input.ratioPercent) * BigInt(2) + BigInt(100)) / BigInt(200)))
   // Franchise and décote of art. 1679 (@kledg/law `payrollTaxRelief`), the décote rounded to the euro as the 2502 does
-  const relief = payrollTaxRelief({ asOf: `${input.rules.year}-12-31`, annualTaxCents: afterRatio })
-  if (!relief.applicable) throw new Error(`No rule of CGI art. 1679 held for ${input.rules.year}`)
+  const relief = payrollTaxRelief({ asOf: `${year}-12-31`, annualTaxCents: afterRatio })
+  if (!relief.applicable) throw new Error(`No rule of CGI art. 1679 held for ${year}`)
   const franchise = relief.franchise
   const decote = franchise ? afterRatio : roundEuro(relief.decoteCents)
   const afterDecote = Math.max(afterRatio - decote, 0)
-  const abatement = input.association ? Math.min(input.rules.associationAbatementCents, afterDecote) : 0
+  // The abattement of art. 1679 A after franchise and décote (@kledg/law `payrollTaxAssociationAbatement`)
+  const abated = payrollTaxAssociationAbatement({ year, taxCents: afterDecote })
+  if (input.association && !abated.applicable) throw new Error(`No rule of CGI art. 1679 A held for ${year}`)
+  const abatement = input.association && abated.applicable ? afterDecote - abated.dueCents : 0
   return {
     baseCents: A,
     firstBracketCents: A1,
