@@ -19,7 +19,7 @@ describe('balances compare in cents', () => {
   it('a one cent imbalance is an imbalance, float noise is not', () => {
     const date = new Date('2026-03-01T00:00:00Z')
     const unbalanced = checkEntryCompliance({ date, lines: [{ accountId: 'a', debit: 10, credit: 0 }, { accountId: 'b', debit: 0, credit: 9.99 }] })
-    expect(unbalanced.violations.map((v) => v.ruleId)).toContain('112-2')
+    expect(unbalanced.violations.map((v) => v.ruleId)).toContain('1031-1')
     const noise = checkEntryCompliance({ date, lines: [{ accountId: 'a', debit: 0.1 + 0.2, credit: 0 }, { accountId: 'b', debit: 0, credit: 0.3 }] })
     expect(noise.compliant).toBe(true)
     expect(validateEntryBalance([{ accountId: 'a', debit: 0.1 + 0.2, credit: 0, description: '' }, { accountId: 'b', debit: 0, credit: 0.3, description: '' }])).toBe(true)

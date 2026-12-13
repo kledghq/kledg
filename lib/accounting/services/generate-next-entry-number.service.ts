@@ -85,6 +85,7 @@ export async function lockEntryNumbering(
   await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:entry-number:${fiscalYearId}`}))`
 }
 
+// LAW-MISSING: continuous chronological numbering of the entries per fiscal year, number 1 kept for the opening entry, LPF art. A47 A-1, VII 3° and BOI-CF-IOR-60-40-20 § 100 (fecEntryOrder checks a file, not the numbering rule)
 /**
  * Next definitive number of a fiscal year: one more than the largest
  * sequence number of its validated entries (index

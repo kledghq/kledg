@@ -160,12 +160,12 @@ describe('deposit invoice (type 386, GAPS 34)', () => {
 
 describe('write-off of an unpaid sale (GAPS 37)', () => {
   it('takes back the VAT of what is left, in proportion, rounded half up, above 2^31 cents', () => {
-    expect(unpaidVatCents(20_000, 120_000, 120_000)).toBe(20_000)
-    expect(unpaidVatCents(20_000, 120_000, 60_000)).toBe(10_000)
+    expect(unpaidVatCents('2026-06-30', 20_000, 120_000, 120_000)).toBe(20_000)
+    expect(unpaidVatCents('2026-06-30', 20_000, 120_000, 60_000)).toBe(10_000)
     // 20 000 x 1 / 3 = 6 666,67 cents
-    expect(unpaidVatCents(20_000, 120_000, 40_000)).toBe(6_667)
-    expect(unpaidVatCents(20_000, 120_000, 0)).toBe(0)
-    expect(unpaidVatCents(1_000_000_000_000, 6_000_000_000_000, 3_000_000_000_001)).toBe(500_000_000_000)
+    expect(unpaidVatCents('2026-06-30', 20_000, 120_000, 40_000)).toBe(6_667)
+    expect(unpaidVatCents('2026-06-30', 20_000, 120_000, 0)).toBe(0)
+    expect(unpaidVatCents('2026-06-30', 1_000_000_000_000, 6_000_000_000_000, 3_000_000_000_001)).toBe(500_000_000_000)
   })
 
   it('until 2026, an irrecoverable receivable needs the corrected invoice', () => {

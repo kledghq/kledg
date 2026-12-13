@@ -37,6 +37,7 @@
  */
 
 import { ANALYTIC_TARGET_INCLUDE, applyAnalyticTargetsInTx } from '@/lib/analytics/rule-analytics'
+import { vatAccountsFor } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { assertEntryWritableInFiscalYear, fiscalYearContaining, GUARDED_FISCAL_YEAR_SELECT } from '@/lib/accounting/entry-guards'
@@ -56,7 +57,12 @@ export const EXPENSE_JOURNALS = ['NDF', 'OD'] as const
 
 const PURPOSE = 'les notes de frais'
 
-const DEDUCTIBLE_VAT = { root: '44566', label: 'TVA sur autres biens et services' }
+/** 44566 TVA sur autres biens et services (PCG art. 1214-44, @kledg/law vatAccountsFor). */
+const DEDUCTIBLE_VAT = (() => {
+  const account = vatAccountsFor('deductibleGoodsAndServices').subdivision
+  if (!account) throw new Error('PCG art. 1121-1 names no subdivision of 4456 for goods and services')
+  return { root: account.number, label: account.label }
+})()
 
 const cents = (value: { toString(): string }) => parseCents(value) ?? 0
 

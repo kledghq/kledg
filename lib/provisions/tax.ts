@@ -26,6 +26,7 @@
 
 import { provisionDeductibility, provisionReversalTaxable, type ProvisionNature as LawProvisionNature } from '@kledg/law'
 import type { ProvisionCategory } from './rules'
+import { parisIsoDay } from '@/lib/utils/date'
 
 export const PROVISION_TAX_NATURES = [
   'PROBABLE_LOSS_OR_CHARGE',
@@ -70,23 +71,30 @@ const LAW_NATURE: Record<ProvisionTaxNature, LawProvisionNature> = {
   FINES_AND_PENALTIES: 'finesAndPenalties',
 }
 
-/** Natures the text never admits in deduction (art. 39, 1, 5° and 2). */
-const NEVER_DEDUCTIBLE: readonly ProvisionTaxNature[] = [
-  'RETIREMENT',
-  'UNSOLD_STOCK_MARKETING',
-  'LENT_PLEDGED_OR_REPO_SECURITIES',
-  'ECONOMIC_REDUNDANCY',
-  'EXCHANGE_RISK_ON_OPTED_LOANS',
-  'FINES_AND_PENALTIES',
-]
-
 /**
  * How much of a provision the text admits: all (when the conditions are
  * met), none, or a part Kledg computes at the closing (operations in
- * progress, works of art, investment property, real-estate shares).
+ * progress, works of art, investment property, real-estate shares). The
+ * law (provisionDeductibility of @kledg/law, CGI art. 39, 1, 5° and 2) is
+ * asked about an allowance with amounts under which every admitted nature
+ * keeps a deductible part: a nature that keeps none is never deductible.
  */
-export function deductibilityOf(nature: ProvisionTaxNature, conditionsMet: boolean): 'full' | 'none' | 'partial' {
-  if (!conditionsMet || NEVER_DEDUCTIBLE.includes(nature)) return 'none'
+export function deductibilityOf(nature: ProvisionTaxNature, conditionsMet: boolean, asOf: string = parisIsoDay(new Date())): 'full' | 'none' | 'partial' {
+  if (!conditionsMet) return 'none'
+  const law = applied(
+    provisionDeductibility({
+      asOf,
+      nature: LAW_NATURE[nature],
+      allowanceCents: 100,
+      workCostCents: 200,
+      workPriceCents: 100,
+      artworkCostCents: 0,
+      realValueCents: 0,
+      correctedCostCents: 100,
+    }),
+    asOf,
+  )
+  if (law.deductibleCents === 0) return 'none'
   return nature === 'PROBABLE_LOSS_OR_CHARGE' ? 'full' : 'partial'
 }
 
@@ -145,8 +153,6 @@ export interface ProvisionTaxYear {
   /** What Kledg could not know (French), for the user to check. */
   notices: string[]
 }
-
-const ARTWORK_THRESHOLD_CENTS = 760_000
 
 function applied<T extends { applicable: boolean }>(r: T, asOf: string): Extract<T, { applicable: true }> {
   if (!r.applicable) throw new RangeError(`No rule on the deductibility of provisions on ${asOf}`)
@@ -214,7 +220,7 @@ export function provisionTaxOfYear(records: readonly ProvisionTaxRecord[], closi
       }
       if (r.nature === 'ARTWORK' && r.conditionsMet) {
         if (r.assetCostCents === null) notices.add(`${r.label} : rattachez l’œuvre d’art à son immobilisation. Sans son coût d’acquisition, Kledg admet la dotation comme pour une œuvre de 7 600 € au plus.`)
-        else if (r.assetCostCents > ARTWORK_THRESHOLD_CENTS) notices.add(`${r.label} : œuvre de plus de 7 600 €, la dépréciation n’est déductible que si un expert agréé l’a constatée. Kledg la réintègre ; si l’expert l’a constatée, déduisez-la à la main.`)
+        else if (nonDeductibleOf(r, c, m.dotationCents) > 0) notices.add(`${r.label} : œuvre de plus de 7 600 €, la dépréciation n’est déductible que si un expert agréé l’a constatée. Kledg la réintègre ; si l’expert l’a constatée, déduisez-la à la main.`)
       }
     }
     // Dotations judged on the set: investment property, shares of sociétés à prépondérance immobilière

@@ -151,6 +151,20 @@ describe('recall of prior dividends: every company, split by category of shares 
   const priorDividends = [{ year: 2024, amountCents: 0 }, { year: 2023, amountCents: 150_000 }, { year: 2022, amountCents: 0 }]
   const sciVotes = { statutoryRule: null, votes: { approval: { unanimous: true }, allocation: { unanimous: true }, powers: { unanimous: true } } }
 
+  it('reads an EURL with no regime recorded as at the income tax when its associé unique is a natural person (CGI art. 8, 4°, GAPS 145)', () => {
+    const natural = contextFor('EURL')
+    natural.company.corporateTaxRegime = null
+    expect(buildApprovalPack(natural, complete()).subjectToCorporateTax).toBe(false)
+    const legal = contextFor('EURL')
+    legal.company.corporateTaxRegime = null
+    legal.holders = [{ ...legal.holders[0], kind: 'LEGAL' }]
+    expect(buildApprovalPack(legal, complete()).subjectToCorporateTax).toBe(true)
+    // A SARL with several associés is at IS by law (CGI art. 206, 1)
+    const sarl = contextFor('SARL')
+    sarl.company.corporateTaxRegime = null
+    expect(buildApprovalPack(sarl, complete()).subjectToCorporateTax).toBe(true)
+  })
+
   it('asks the recall of a company not subject to corporate tax, without the split its distributions cannot have', () => {
     const sci = buildApprovalPack(contextFor('SCI'), complete({ ...sciVotes, priorDividends: null }))
     expect(sci.priorDividendsRequired).toBe(true)
@@ -351,6 +365,21 @@ describe('result and allocation (L232-10, CGI 243 bis and 223 quater)', () => {
     expect(md).toContain("aucune dépense ni charge visée à l'article 39, 4 du Code général des impôts")
   })
 
+  it('says the allocation brings the reserve to a tenth of the capital when the twentieth would exceed it (L232-10, GAPS 146)', () => {
+    // 50 000 € of profit: a twentieth is 2 500 €, capped at 1 000 €, the tenth of a 10 000 € capital
+    const capped = markdownOf('SARL', 'decision')
+    expect(capped).toContain('La dotation à la réserve légale la porte au dixième du capital social (C. com. art. L. 232-10).')
+    expect(capped).not.toContain('le vingtième du bénéfice')
+    // 10 000 € of profit, 100 000 € of capital: the twentieth, 500 €
+    const twentieth = markdownOf('SARL', 'decision', { allocation: { dividendsCents: 0 } }, { balances: { resultCents: 1_000_000, legalReserveCents: 0, capitalCents: 10_000_000, retainedEarningsCents: 0, priorLossesCents: 0 } })
+    expect(twentieth).toMatch(/à la réserve légale\s:\s500,00\s€/)
+    expect(twentieth).toContain('La dotation à la réserve légale représente le vingtième du bénéfice diminué, le cas échéant, des pertes antérieures (C. com. art. L. 232-10).')
+  })
+
+  it('dates the payment of the dividends nine months after the closing (L232-13)', () => {
+    expect(markdownOf('SARL', 'decision')).toContain("Les dividendes sont mis en paiement au plus tard le 30 septembre 2026, neuf mois après la clôture de l'exercice, sauf prolongation par décision de justice (C. com. art. L. 232-13).")
+  })
+
   it('says when the legal reserve has reached a tenth of the capital', () => {
     const md = markdownOf('SARL', 'decision', {}, { balances: { resultCents: 5_000_000, legalReserveCents: 100_000, capitalCents: 1_000_000, retainedEarningsCents: 0, priorLossesCents: 0 } })
     expect(md).toContain('La réserve légale ayant atteint le dixième du capital social')
@@ -383,6 +412,21 @@ describe('deadlines', () => {
     expect(buildApprovalPack(contextFor('SA'), complete()).deadlines.approval).toBe('2026-06-30')
     // SAS: filing counted from the usual six months until the approval day is recorded.
     expect(buildApprovalPack(contextFor('SAS'), complete()).deadlines.filing).toBe('2026-07-30')
+  })
+
+  it('SA: fifteen days before a meeting on first call, ten days on a later call (C. com. R225-69, GAPS 143)', () => {
+    const meeting = { date: '2026-06-20', convocationDate: '2026-06-08', place: 'au siège', time: '10 h' }
+    const first = buildApprovalPack(contextFor('SA'), complete({ meeting: { ...meeting, secondCall: false } }))
+    expect(first.deadlines.convocation).toBe('2026-06-05')
+    expect(first.warnings.join(' ')).toMatch(/moins de 15 jours avant l'assemblée/)
+    const second = buildApprovalPack(contextFor('SA'), complete({ meeting: { ...meeting, secondCall: true } }))
+    expect(second.deadlines.convocation).toBe('2026-06-10')
+    expect(second.warnings.join(' ')).not.toMatch(/jours avant l'assemblée/)
+  })
+
+  it('no court extension for an EURL or a SASU: the note and the warning do not offer one (L223-31, L227-9)', () => {
+    expect(buildApprovalPack(contextFor('EURL'), complete()).deadlines.approvalNote).toBe('Six mois après la clôture.')
+    expect(buildApprovalPack(contextFor('SARL'), complete()).deadlines.approvalNote).toMatch(/prolongation accordée par ordonnance/)
   })
 
   it('warns about a late decision, a late convocation and missed deadlines', () => {

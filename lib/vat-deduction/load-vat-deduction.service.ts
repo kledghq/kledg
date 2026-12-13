@@ -287,15 +287,17 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
     }
   }
   if (form === 'CA12') {
-    hints.push('Au régime simplifié, aucun texte consulté ne dit sur quelle CA12 porter la régularisation due avant le 25 avril (avant le 31 décembre pour une société devenue redevable en cours d’année) : vérifiez avec votre service des impôts.')
+    hints.push(`Au régime simplifié, aucun texte consulté ne dit sur quelle CA12 porter la régularisation due au plus tard le ${formatIsoDateFr(regularisationDeadline(year))} (le ${formatIsoDateFr(regularisationDeadline(year, true))} pour une société devenue redevable en cours d’année) : vérifiez avec votre service des impôts.`)
   }
 
   const dueRows = assetRows.filter((r) => r.due)
+  // Last day of the yearly regularisation (CGI ann. II art. 207, II, @kledg/law annualVatRegularisation)
+  const deadline = dueRows.map((r) => r.deadline).find((d): d is string => d !== null) ?? null
   if (dueRows.length > 0) {
     hints.push(
       year >= 2027
-        ? `Biens d’investissement : le coefficient de ${year} s’écarte de plus de 10 % de celui de la première année pour ${dueRows.length} immobilisation${dueRows.length > 1 ? 's' : ''} (CIBS, art. L223-25 et L223-26). Kledg affiche l’écart, hors du brouillon de régularisation du coefficient : préparez son écriture dans « Immobilisations ${year} ».`
-        : `Immobilisations : ${dueRows.length} régularisation${dueRows.length > 1 ? 's' : ''} par cinquième ou vingtième ${dueRows.length > 1 ? 'sont dues' : 'est due'} pour ${year} (CGI, annexe II, art. 207, II), hors du brouillon de régularisation du coefficient : préparez ${dueRows.length > 1 ? 'leur' : 'son'} écriture dans « Immobilisations ${year} » et déclarez-${dueRows.length > 1 ? 'les' : 'la'} avant le 25 avril ${year + 1}.`,
+        ? `Biens d’investissement : le coefficient de ${year} s’écarte de celui de la première année au-delà de l’écart toléré pour ${dueRows.length} immobilisation${dueRows.length > 1 ? 's' : ''} (CIBS, art. L223-25 et L223-26). Kledg affiche l’écart, hors du brouillon de régularisation du coefficient : préparez son écriture dans « Immobilisations ${year} ».`
+        : `Immobilisations : ${dueRows.length} régularisation${dueRows.length > 1 ? 's' : ''} par cinquième ou vingtième ${dueRows.length > 1 ? 'sont dues' : 'est due'} pour ${year} (CGI, annexe II, art. 207, II), hors du brouillon de régularisation du coefficient : préparez ${dueRows.length > 1 ? 'leur' : 'son'} écriture dans « Immobilisations ${year} » et déclarez-${dueRows.length > 1 ? 'les' : 'la'}${deadline ? ` au plus tard le ${formatIsoDateFr(deadline)}` : ''}.`,
     )
   }
   if (assetRows.length > 0 && year >= 2027 && assetRows.some((r) => r.firstYear < 2027)) {

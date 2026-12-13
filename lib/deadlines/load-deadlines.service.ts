@@ -181,6 +181,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       )
     GROUP BY 1
   `
+  // LAW-MISSING: which accounts make the annual VAT of the ca3Periodicity / 15 000 € tests, CGI art. 287, 3 bis and PCG art. 1214-44 (collected 4457, self-assessed 4452, deducted 4456)
   // VAT of each calendar year, settlements left out (an entry touching 4455, 44567, 44581 or 44583 settles or pays a
   // return): what was collected (4457 except 44578 taxes assimilées, 44579 OSS and the self-assessed sub-accounts),
   // self-assessed (4452 and the sub-accounts of 4457 of self-assessed-accounts.ts) and deducted
@@ -267,6 +268,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
           filedOn: a.filedOn ? day(a.filedOn) : null,
           filedOnline: filedOnlineOf(a.details),
           equityBelowHalfCapital: belowHalf.has(a.fiscalYearId),
+          equityDecisionBy: belowHalf.get(a.fiscalYearId)?.decisionDeadline ?? null,
           equityRestoreBy: belowHalf.get(a.fiscalYearId)?.restoreBy,
           equityRestoreAssumed: belowHalf.get(a.fiscalYearId)?.restoreByAssumed,
           capitalReductionBy: belowHalf.get(a.fiscalYearId)?.capitalReduction?.reduceBy ?? null,

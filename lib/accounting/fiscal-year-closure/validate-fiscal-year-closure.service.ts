@@ -4,9 +4,11 @@
  */
 
 import type { Prisma } from '@prisma/client'
+import { inventoryDeadline } from '@kledg/law'
+import { entryBalance } from '../entry-balance'
 import { prisma } from '@/lib/prisma'
 import { transactionOfCompany } from '@/lib/api/resources'
-import { calendarDayOf, endOfDay, formatTransactionDate, normalizeDate, startOfDay, todayUtc } from '@/lib/utils/date'
+import { addIsoDays, calendarDayOf, endOfDay, formatIsoDateFr, formatTransactionDate, normalizeDate, startOfDay, todayUtc } from '@/lib/utils/date'
 import { CLOSING_JOURNAL, OPENING_JOURNAL } from './constants'
 import { applyLines, computeClosingEntry, computeOpeningEntry, OpeningEntryImbalanceError, type ClosingLine } from './closing-entries'
 import { findNextFiscalYear, loadYearBalances, nextFiscalYearConflict, nextFiscalYearDates, type Tx } from './ledger'
@@ -27,6 +29,38 @@ type Client = Prisma.TransactionClient | typeof prisma
 
 const formatAmount = (cents: number) =>
   (cents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** Most unbalanced entries named in the error. */
+const MAX_UNBALANCED_SHOWN = 20
+
+/** Validated entries of the year whose debits and credits differ (entryIsBalanced of @kledg/law, entry-balance.ts), the first MAX_UNBALANCED_SHOWN. */
+async function unbalancedEntries(
+  client: Client,
+  companyId: string,
+  fiscalYearId: string,
+): Promise<Array<{ entryNumber: string; differenceCents: number }>> {
+  const rows = await client.$queryRaw<Array<{ entryId: string; entryNumber: string; debit: string; credit: string }>>`
+    SELECT e."id" AS "entryId", e."entryNumber", l."debit"::text AS debit, l."credit"::text AS credit
+    FROM "accounting_entries" e
+    JOIN "entry_lines" l ON l."accountingEntryId" = e."id"
+    WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
+    ORDER BY e."id"
+  `
+  const entries = new Map<string, { entryNumber: string; lines: Array<{ debitCents: number; creditCents: number }> }>()
+  for (const row of rows) {
+    const entry = entries.get(row.entryId) ?? { entryNumber: row.entryNumber, lines: [] }
+    entry.lines.push({ debitCents: parseCents(row.debit) ?? 0, creditCents: parseCents(row.credit) ?? 0 })
+    entries.set(row.entryId, entry)
+  }
+  const out: Array<{ entryNumber: string; differenceCents: number }> = []
+  for (const entry of entries.values()) {
+    const balance = entryBalance(entry.lines)
+    if (balance.sidesEqual) continue
+    out.push({ entryNumber: entry.entryNumber, differenceCents: Number(balance.totalDebitCents - balance.totalCreditCents) })
+    if (out.length === MAX_UNBALANCED_SHOWN) break
+  }
+  return out
+}
 
 export async function validateFiscalYearClosure(
   companyId: string,
@@ -86,22 +120,26 @@ export async function validateFiscalYearClosure(
     )
   }
 
-  // Unbalanced entries would make the opening balances unbalanced.
-  const unbalanced = await client.$queryRaw<Array<{ entryNumber: string; difference: Prisma.Decimal }>>`
-    SELECT e."entryNumber", SUM(l."debit") - SUM(l."credit") AS difference
-    FROM "accounting_entries" e
-    JOIN "entry_lines" l ON l."accountingEntryId" = e."id"
-    WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
-    GROUP BY e."id", e."entryNumber"
-    HAVING SUM(l."debit") <> SUM(l."credit")
-    LIMIT 20
-  `
+  // Unbalanced entries would make the opening balances unbalanced (entryIsBalanced, PCG art. 1031-1).
+  const unbalanced = await unbalancedEntries(client, companyId, fiscalYearId)
   if (unbalanced.length > 0) {
     errors.push(
       `${pluralWord(unbalanced.length, 'Écriture déséquilibrée', 'Écritures déséquilibrées')}\u00a0: ${unbalanced
-        .map((u) => `n° ${u.entryNumber} (écart ${formatAmount((parseCents(u.difference) ?? 0))} €)`)
+        .map((u) => `n° ${u.entryNumber} (écart ${formatAmount(u.differenceCents)} €)`)
         .join(', ')}.`
     )
+  }
+
+  // An inventory at least once every twelve months (Code de commerce art. L123-12, al. 2): a longer year needs one before its closing.
+  const yearStart = calendarDayOf(fiscalYear.startDate)
+  const yearEnd = calendarDayOf(fiscalYear.endDate)
+  if (yearStart && yearEnd) {
+    const inventoryCheck = inventoryDeadline({ previousInventory: addIsoDays(yearStart, -1), inventoryDate: yearEnd })
+    if (inventoryCheck.applicable && !inventoryCheck.inTime) {
+      warnings.push(
+        `L'exercice ${fiscalYear.year} dure plus de douze mois\u00a0: un inventaire est dû au plus tard le ${formatIsoDateFr(inventoryCheck.lastDay)} (Code de commerce, art. L123-12).`
+      )
+    }
   }
 
   // The next year must still be open. Draft opening entries there are

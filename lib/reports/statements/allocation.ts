@@ -26,6 +26,8 @@
  * Amounts are integer cents.
  */
 
+// LAW-MISSING: debit balances to the assets and credit balances to the liabilities ("comptes (D) / (C)"), PCG art. 821-1 and notices 2032-NOT-SD, 2033-NOT-SD
+
 export type StatementSection = 'actif' | 'passif' | 'produits' | 'charges'
 export type StatementKind = 'balance-sheet' | 'income-statement'
 export type AllocationSlot = 'main' | 'amortissement'

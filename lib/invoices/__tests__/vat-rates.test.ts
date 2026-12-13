@@ -66,6 +66,8 @@ describe('territory of a company', () => {
   it('gives none where French VAT does not apply or the code is not French', () => {
     // Guyane and Mayotte (CGI art. 294, 1), Saint-Pierre-et-Miquelon, Polynésie
     for (const code of ['97300', '97600', '97500', '98700']) expect(vatTerritoryOf(code)).toBeNull()
+    // Saint-Barthélemy and Saint-Martin share the 971 prefix of Guadeloupe but are outside French VAT (GAPS 147)
+    for (const code of ['97133', '97150']) expect(vatTerritoryOf(code)).toBeNull()
     expect(vatTerritoryOf('1000', 'BE')).toBeNull()
     expect(vatTerritoryOf('75001', 'DE')).toBeNull()
     expect(vatTerritoryOf('')).toBeNull()

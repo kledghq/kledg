@@ -39,6 +39,12 @@ export interface LineInput {
   /** VAT shown on the receipt; null: computed from the TTC and the rate. */
   vatCents: number | null
   receiptKind: ReceiptKind
+  /**
+   * The receipt the line comes from (its attachment id or reference): the
+   * lines of one receipt (one per rate) are one bill for the ceiling of a
+   * restaurant bill (vat-recovery.ts); null or absent, the line alone.
+   */
+  receiptKey?: string | null
   vehicleType?: VehicleType | null
   fiscalPower?: number | null
   electric?: boolean
@@ -91,7 +97,29 @@ function deductibleOn(day: string, vatCents: number, percent: number): number | 
   return law.applicable ? law.deductibleCents : null
 }
 
-export function computeLine(line: LineInput, company: { vatExempt: boolean }): ComputedLine {
+/**
+ * The amount HT of the receipt each line comes from: the lines of a report
+ * with the same receiptKey, receipt kind RECEIPT and day, added up (TTC
+ * minus the VAT shown or computed). Null for a line without a key.
+ */
+function receiptTotals(lines: readonly LineInput[]): Array<number | null> {
+  const keyOf = (line: LineInput) => (line.kind === 'EXPENSE' && line.receiptKind === 'RECEIPT' && line.receiptKey ? `${line.date}|${line.receiptKey}` : null)
+  const exclTax = (line: LineInput) => {
+    const amount = Math.max(0, line.amountInclTaxCents)
+    return amount - Math.min(amount, Math.max(0, line.vatCents ?? vatIncludedCents(amount, line.vatRateBp)))
+  }
+  const totals = new Map<string, number>()
+  for (const line of lines) {
+    const key = keyOf(line)
+    if (key) totals.set(key, (totals.get(key) ?? 0) + exclTax(line))
+  }
+  return lines.map((line) => {
+    const key = keyOf(line)
+    return key ? (totals.get(key) as number) : null
+  })
+}
+
+export function computeLine(line: LineInput, company: { vatExempt: boolean }, receiptTotalExclTaxCents: number | null = null): ComputedLine {
   if (line.kind === 'MILEAGE') {
     const result = mileageAllowance({
       year: yearOf(line.date),
@@ -124,7 +152,7 @@ export function computeLine(line: LineInput, company: { vatExempt: boolean }): C
   else if (Math.abs(vat - computed) > VAT_TOLERANCE_CENTS) {
     error = `La TVA ne correspond pas au taux\u00a0: environ ${formatCentsFr(computed)} pour ce montant. Une note à deux taux se saisit sur deux lignes.`
   }
-  const recovery = recoverableVat({ category: line.category, date: line.date, receiptKind: line.receiptKind, amountInclTaxCents: amount, vatCents: error ? 0 : vat, vatExempt: company.vatExempt || line.franchise === true, giftYearTotalInclTaxCents: line.giftYearTotalInclTaxCents ?? null })
+  const recovery = recoverableVat({ category: line.category, date: line.date, receiptKind: line.receiptKind, amountInclTaxCents: amount, vatCents: error ? 0 : vat, vatExempt: company.vatExempt || line.franchise === true, giftYearTotalInclTaxCents: line.giftYearTotalInclTaxCents ?? null, receiptTotalExclTaxCents })
   const coefficient = line.deductionPercent ?? null
   const partial = coefficient !== null && coefficient < 100 && recovery.recoverableVatCents > 0
   const atCoefficient = partial ? deductibleOn(line.date, recovery.recoverableVatCents, coefficient) : null
@@ -143,7 +171,8 @@ export function computeLine(line: LineInput, company: { vatExempt: boolean }): C
 }
 
 export function computeReport(lines: readonly LineInput[], company: { vatExempt: boolean }): ReportTotals {
-  const computed = lines.map((line) => computeLine(line, company))
+  const receipts = receiptTotals(lines)
+  const computed = lines.map((line, i) => computeLine(line, company, receipts[i]))
   const byRate = new Map<number, number>()
   computed.forEach((line, i) => {
     if (line.recoverableVatCents > 0) byRate.set(lines[i].vatRateBp, (byRate.get(lines[i].vatRateBp) ?? 0) + line.recoverableVatCents)

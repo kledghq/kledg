@@ -36,6 +36,17 @@ const trip = (over: Partial<LineInput> = {}): LineInput => ({
 const company = { vatExempt: false }
 
 describe('expense line amounts', () => {
+  it('adds the lines of one restaurant bill for its 150 € HT ceiling (BOI-TVA-DECLA-30-20-20-20, § 130)', () => {
+    // 90 € HT at 10 % and 70 € HT at 20 %, one bill of 160 € HT: no recovery on either line
+    const lines = [
+      expense({ category: 'MEALS', receiptKind: 'RECEIPT', receiptKey: 'att-1', amountInclTaxCents: 9_900, vatRateBp: 1000 }),
+      expense({ category: 'MEALS', receiptKind: 'RECEIPT', receiptKey: 'att-1', amountInclTaxCents: 8_400, vatRateBp: 2000 }),
+    ]
+    expect(computeReport(lines, company).recoverableVatCents).toBe(0)
+    // The same two lines from two bills: each under the ceiling
+    expect(computeReport([lines[0], { ...lines[1], receiptKey: 'att-2' }], company).recoverableVatCents).toBe(900 + 1_400)
+  })
+
   it('computes the VAT from the amount when it is not typed, and the charge as TTC minus the recoverable VAT', () => {
     expect(computeLine(expense(), company)).toMatchObject({ amountInclTaxCents: 11_000, vatCents: 1_000, recoverableVatCents: 1_000, expenseCents: 10_000, error: null })
     // Train ticket: VAT 10 % shown but not recoverable, the whole ticket is a charge

@@ -22,6 +22,8 @@
  */
 
 import { z } from 'zod'
+import { vatAccountsFor } from '@kledg/law'
+import { chartAccount, listedAccount } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
@@ -45,11 +47,18 @@ export interface VatRegularisationResult {
   message: string
 }
 
+/** 44566 from @kledg/law (PCG art. 1214-44); the counterparts 758 and 658 are Kledg's defaults, labels from the list of art. 1121-1. */
 const ACCOUNTS = {
-  vat: { code: '44566', label: 'TVA sur autres biens et services' },
-  income: { code: '758', label: 'Indemnités et autres produits' },
-  charge: { code: '658', label: 'Pénalités et autres charges' },
+  vat: chartAccount(deductibleGoodsAndServices()),
+  income: listedAccount('758'),
+  charge: listedAccount('658'),
 } as const
+
+function deductibleGoodsAndServices(): { number: string; label: string } {
+  const { subdivision } = vatAccountsFor('deductibleGoodsAndServices')
+  if (!subdivision) throw new Error('PCG art. 1214-44 names no subdivision for deductibleGoodsAndServices')
+  return subdivision
+}
 
 export async function prepareVatRegularisation(companyId: string, input: VatRegularisationBody, options: { now?: Date; source?: 'web' | 'mcp' } = {}): Promise<VatRegularisationResult> {
   const body = VatRegularisationBodySchema.parse(input)

@@ -27,6 +27,7 @@ export interface ForeignSupplier {
 
 const SELF_ASSESSED = RULE_TEMPLATES.filter((t) => t.vat.treatment === 'self-assessed').map((t) => ({ template: t, rule: templateAsRule(t), side: sideOf(t) }))
 
+// LAW-MISSING: a service bought from a supplier established outside France is taxed in France and the VAT is due by the business customer, CGI art. 259, 1° and 283, 2 (vatLiablePerson gives domestic cases only)
 /** The supplier of a bank line when the rules library knows it bills without French VAT, null otherwise. */
 export function foreignSupplierOf(tx: { label: string | null; counterpartyName: string | null }): ForeignSupplier | null {
   const text = [tx.counterpartyName, tx.label].filter(Boolean).join(' ').trim()

@@ -147,6 +147,7 @@ export function ossQuarterKeyOf(day: string): string {
   return `${start.slice(0, 4)}-T${Math.floor((Number(start.slice(5, 7)) - 1) / 3) + 1}`
 }
 
+// LAW-MISSING: a credit note of an earlier quarter corrects that quarter, per member state, Directive 2006/112/CE art. 369 octies; Reg. (UE) 282/2011 art. 61
 /**
  * Rows (member state, rate, goods or services), corrections of earlier
  * quarters and totals per member state of the documents of a quarter

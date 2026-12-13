@@ -14,8 +14,8 @@
  *   28 + 29 + Z5 to line AB, paid by the head of the group;
  * - the bases of the lines of operations the books cannot tell.
  * Notices 3310-NOT-CA3-SD n° 50449#29 and 3517-S-NOT-SD n° 51306#18; the
- * totals are compared with `ca3Totals` and `ca12Totals` of @kledg/law in
- * the tests.
+ * totals are computed by `ca3Totals` and `ca12Totals` of @kledg/law
+ * (compute.ts).
  *
  * A null amount is not answered: its line stays to fill by hand. Amounts
  * in cents; the form takes them rounded to the euro.

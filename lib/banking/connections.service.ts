@@ -18,6 +18,7 @@ import { PONTO_REFRESH_INTERVAL_MS, refreshRetryAfter } from '@/lib/banking/sync
 import { compactIban, isValidIban } from '@/lib/banking/iban'
 import { MANUAL_ACCOUNT_ID_PREFIX } from '@/lib/banking/import/importer'
 import { BankAuthorizationError, errorReason, QONTO_CREDENTIALS_REFUSED } from '@/lib/banking/errors'
+import { BANK_ACCOUNT_ROOT } from '@/lib/banking/ledger-code'
 import { syncIntegration } from '@/lib/integrations/sync'
 import { IntegrationFeature, type SyncResult } from '@/lib/integrations/types'
 
@@ -26,13 +27,14 @@ export function companyOfBankConnection(id: string): Promise<{ companyId: string
   return prisma.bankConnection.findUnique({ where: { id }, select: { companyId: true } })
 }
 
-/** A 512 ledger account code (Banques, PCG art. 512): 512, 5121, 512100... */
-export const LEDGER_BANK_CODE = /^512\d{0,5}$/
+/** A 512 ledger account code (Banques, PCG art. 1215-51): 512, 5121, 512100... */
+export const LEDGER_BANK_CODE = new RegExp(`^${BANK_ACCOUNT_ROOT}\\d{0,5}$`)
 /**
  * A Stripe balance may also be held on 517 (Autres organismes financiers)
- * or 467 (Divers comptes débiteurs), lib/banking/stripe-setup.service.ts.
+ * or 467 (Divers comptes débiteurs), lib/banking/stripe-setup.service.ts:
+ * a choice of Kledg, the PCG names no account for a payment provider.
  */
-export const LEDGER_STRIPE_CODE = /^(512|517|467)\d{0,5}$/
+export const LEDGER_STRIPE_CODE = new RegExp(`^(${BANK_ACCOUNT_ROOT}|517|467)\\d{0,5}$`)
 
 async function assertLedgerAccount(companyId: string, code: string, provider?: string): Promise<void> {
   if (provider === 'STRIPE') {

@@ -386,7 +386,7 @@ describe.skipIf(!available)('expense reports (PostgreSQL)', () => {
 
   describe('posting', () => {
     it('posts an employee’s report to 421 with the expense accounts HT, the recoverable VAT on 44566 and the claimant line TTC, in OD', async () => {
-      const report = await validatedReport(books, EMPLOYEE, [meal(), train(), meal({ category: 'SUPPLIES', accountCode: '6064', amountInclTaxCents: 2_400, vatRateBp: 2000, receiptKind: 'RECEIPT' }), trip()])
+      const report = await validatedReport(books, EMPLOYEE, [meal(), train(), meal({ category: 'SUPPLIES', accountCode: '6064', amountInclTaxCents: 2_400, vatRateBp: 2000, receiptKind: 'INVOICE' }), trip()])
       const posted = await posting.postExpenseReport(books.companyId, report.id)
       expect(posted).toMatchObject({ journal: 'OD', fiscalYear: 2026 })
       const entry = await prisma.accountingEntry.findUniqueOrThrow({ where: { id: posted.entryId }, select: { date: true, status: true, journalId: true, reference: true, fiscalYearId: true } })

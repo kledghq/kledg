@@ -106,6 +106,7 @@ export function defaultAllowanceAccount(category: ProvisionCategory): string {
   return { RISK_CHARGE: '1511', FIXED_ASSET: '2918', INVENTORY: '397', RECEIVABLE: '491', SECURITY: '5908' }[category]
 }
 
+// LAW-MISSING: the impairment account of a fixed asset account (2X to 29X), PCG art. 1121-1 (list of accounts)
 /**
  * Impairment account of a fixed asset account: 29 followed by the second and
  * third digits of the asset account (2154 to 2915, 207 to 2907, 261 to
@@ -149,9 +150,19 @@ export function defaultNature(category: ProvisionCategory, accountCode: string):
   return allowedNatures(category, accountCode)[0]
 }
 
-/** Goodwill (fonds commercial, 2907): its impairments are never reversed (PCG art. 214-19). */
+// LAW-MISSING: which account holds the impairments of goodwill (fonds commercial, 2907), PCG art. 214-19 and 1121-1
+/** Goodwill (fonds commercial, 2907). */
 export function isGoodwillImpairment(accountCode: string): boolean {
   return accountCode.startsWith('2907')
+}
+
+/**
+ * Whether an allowance may be reversed: the law refuses the reversal of a
+ * goodwill impairment (impairmentMovement of @kledg/law, PCG art. 214-19).
+ */
+export function isReversibleAllowance(category: ProvisionCategory, accountCode: string): boolean {
+  const goodwill = category === 'FIXED_ASSET' && isGoodwillImpairment(accountCode)
+  return !impairmentMovement({ bookedCents: 1, requiredCents: 0, goodwill }).reversalRefused
 }
 
 export interface MovementAccounts {
@@ -254,6 +265,7 @@ export function fixedAssetImpairmentCents(netBookValueCents: number, currentValu
  * 1 until 2026-12-31; CIBS art. L214-14 from 2027-01-01). `vatRateBp` in
  * basis points (2000 = 20 %).
  */
+// LAW-MISSING: a doubtful receivable is impaired on its amount excluding VAT, PCG art. 214-25 with CGI art. 272, 1 (CIBS art. L214-14 from 2027-01-01)
 export function receivableBaseExclTaxCents(inclTaxCents: number, vatRateBp: number): number {
   if (vatRateBp < 0) throw new RangeError('VAT rate must not be negative')
   return Math.round((inclTaxCents * 10_000) / (10_000 + vatRateBp))
@@ -309,6 +321,7 @@ export function lostReceivableVat(input: { asOf: string; event: LostReceivableEv
   }
   // Not recoverable otherwise: only the correction of the invoice (CGI art. 272, 1) is missing
   if (!law.recoverable) {
+    // LAW-MISSING: the mention of the duplicate of an unpaid invoice, CGI art. 272, 1, third paragraph (vatRecoveryOnUnpaidSale gives the answer, not the text)
     return no('Rectifiez d’abord la facture initiale : un avoir, ou un duplicata de la facture portant la mention « Facture demeurée impayée pour la somme de ... € (prix hors taxe) et pour la somme de ... € (TVA correspondante) qui ne peut faire l’objet d’une déduction ».')
   }
   const reason =

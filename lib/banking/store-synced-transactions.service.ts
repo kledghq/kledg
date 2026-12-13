@@ -37,6 +37,10 @@ import { isPostableTransaction } from '@/lib/banking/postable'
 import { normalizeBankSide, signedBankCents } from '@/lib/banking/side'
 import { centsToDecimal, toCents } from '@/lib/utils/money'
 import { addIsoDays, calendarDayOf, isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
+import { entryCanChange } from '@kledg/law'
+
+/** Statuses of an accounting entry (AccountingEntry.status). */
+const ENTRY_STATUSES = ['draft', 'validated'] as const
 
 type Tx = Prisma.TransactionClient
 
@@ -170,6 +174,8 @@ interface MovedTransaction {
  */
 export async function followMovedTransactions(db: Tx, companyId: string, moved: readonly MovedTransaction[]): Promise<number> {
   if (moved.length === 0) return 0
+  // Statuses whose entry may still change (PCG art. 1031-3, @kledg/law entryCanChange): drafts only.
+  const changeable = ENTRY_STATUSES.filter((status) => entryCanChange({ validated: status === 'validated' }).canModify)
   return db.$executeRaw`
     UPDATE "accounting_entries" AS e
     SET "date" = m.to_date, "updatedAt" = now()
@@ -179,7 +185,7 @@ export async function followMovedTransactions(db: Tx, companyId: string, moved: 
       AND t."reconciled" = true
       AND e."id" = t."reconciledWith"
       AND e."companyId" = ${companyId}
-      AND e."status" = 'draft'
+      AND e."status" = ANY(${changeable}::text[])
       AND e."date" = m.from_date
       AND f."id" = e."fiscalYearId"
       AND f."isClosed" = false

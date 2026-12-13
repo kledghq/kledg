@@ -16,6 +16,7 @@
  * Every query is scoped by the company.
  */
 
+import { franchiseOperationExemption } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { calendarDayOf } from '@/lib/utils/date'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
@@ -43,10 +44,23 @@ interface CompanyVat {
  * dérogatoire", which opens no right to deduct). A franchise ended by a
  * regime change deducts again from the change.
  */
+/**
+ * A company under the franchise deducts no VAT. From 2027 its operations are
+ * an "exonération dérogatoire" that opens no right to deduct (CIBS art.
+ * L233-21, @kledg/law `franchiseOperationExemption`); before, CGI art. 293
+ * E has no rule in @kledg/law.
+ */
+function franchiseDeductsNothing(day: string): boolean {
+  const law = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
+  if (law.applicable) return law.derogatoryExemption
+  // LAW-MISSING: no deduction under the franchise before 2027, CGI art. 293 E, I ("ne peuvent opérer aucune déduction de la taxe sur la valeur ajoutée")
+  return true
+}
+
 export async function deductionModeOn(companyId: string, day: string): Promise<{ mode: DeductionMode; company: CompanyVat | null }> {
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { isVatExempt: true, partialVatDeduction: true, vatRegime: true } })
   if (!company) return { mode: 'full', company }
-  if ((await vatRegimeOn(companyId, day, { fallback: company.vatRegime })).franchise) return { mode: 'franchise', company }
+  if ((await vatRegimeOn(companyId, day, { fallback: company.vatRegime })).franchise && franchiseDeductsNothing(day)) return { mode: 'franchise', company }
   if (!company.isVatExempt && !company.partialVatDeduction) return { mode: 'full', company }
   return { mode: 'coefficient', company }
 }

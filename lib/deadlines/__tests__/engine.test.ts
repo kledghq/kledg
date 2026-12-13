@@ -29,13 +29,11 @@ import { importVatFilingDay, importVatFiledOn24th } from '../vat-filing-day'
  */
 
 import { afterAll, describe, expect, it } from 'vitest'
-import { accountsFiling, equityBelowHalfCapital } from '@kledg/law'
 import { simplifiedRegimeAdditionalPeriod, simplifiedRegimeFirstPeriod, simplifiedRegimeLastPeriod, simplifiedVatRegimeConditions, vatInstalmentsOfShiftedExercice } from '@kledg/law'
 import {
   ACOMPTE_REFERENCE_NOT_FOLLOWED_NOTE,
   approvalDeadlineOf,
   filingDeadlineOf,
-  addMonthsDayToDay,
   addMonthsEom,
   computeDeadlines,
   exerciceEndOf,
@@ -612,9 +610,9 @@ describe('IS acomptes (CGI art. 1668, 1; BOI-IS-DECLA-20-10)', () => {
 })
 
 describe('equity below half the share capital (C. com. L223-42, L225-248)', () => {
-  const approvals = (over: Record<string, unknown> = {}) => ({ 'fy-2025-12-31': { approvedOn: '2026-06-20', filedOn: null, equityBelowHalfCapital: true, ...over } })
+  const approvals = (over: Record<string, unknown> = {}) => ({ 'fy-2025-12-31': { approvedOn: '2026-06-20', filedOn: null, equityBelowHalfCapital: true, equityDecisionBy: '2026-10-20', equityRestoreBy: '2028-12-31', ...over } })
 
-  it('adds the dissolution decision four months after the approval and the restoration three years after the close', () => {
+  it('adds the dissolution decision and the restoration the approval pack computed (lib/approval/equity.ts)', () => {
     const deadlines = run({ approvals: approvals(), to: '2028-12-31' })
     expect(byId(deadlines, 'capitaux-propres-decision:2025-12-31')).toMatchObject({ legalDate: '2026-10-20', category: 'juridique' })
     expect(byId(deadlines, 'capitaux-propres-reconstitution:2025-12-31')).toMatchObject({ legalDate: '2028-12-31', condition: 'Sauf dissolution décidée par les associés.' })
@@ -633,6 +631,8 @@ describe('equity below half the share capital (C. com. L223-42, L225-248)', () =
   it('adds nothing without the alert or before the approval is recorded', () => {
     expect(ofRule(run({ approvals: approvals({ equityBelowHalfCapital: false }), to: '2028-12-31' }), 'capitaux-propres-decision')).toEqual([])
     expect(ofRule(run({ approvals: approvals({ approvedOn: null }), to: '2028-12-31' }), 'capitaux-propres-reconstitution')).toEqual([])
+    // No restoration day from the law: nothing is guessed
+    expect(ofRule(run({ approvals: approvals({ equityRestoreBy: undefined }), to: '2031-12-31' }), 'capitaux-propres-reconstitution')).toEqual([])
   })
 })
 
@@ -769,30 +769,29 @@ describe('comptes annuels (Code de commerce)', () => {
     expect(byId(answered, 'depot-comptes:2025-12-31')).toMatchObject({ date: '2026-07-20', note: "Deux mois après l'approbation du 20/05/2026, pour un dépôt en ligne." })
     const filed = run({ approvals: { 'fy-2025-12-31': { approvedOn: '2026-05-20', filedOn: '2026-06-02' } } })
     expect(byId(filed, 'depot-comptes:2025-12-31')?.note).toBe('Comptes déposés le 02/06/2026.')
-    expect(approvalDeadlineOf('2026-02-28')).toBe('2026-08-31')
-    expect(filingDeadlineOf('2026-06-15', true)).toBe('2026-08-15')
+    expect(approvalDeadlineOf('2026-02-28', 'SARL')).toEqual({ deadline: '2026-08-31', extendableByCourt: true })
+    expect(approvalDeadlineOf('2026-02-28', 'EURL')).toEqual({ deadline: '2026-08-31', extendableByCourt: false })
+    expect(approvalDeadlineOf('2026-02-28', 'SAS')).toEqual({ deadline: null, extendableByCourt: false })
+    expect(approvalDeadlineOf('1990-12-31', 'SARL')).toBeNull()
+    expect(filingDeadlineOf('2026-06-15', 'SARL', true)).toEqual({ required: true, deadline: '2026-08-15' })
   })
 
-  it('counts the filing and the dissolution decision day to day from the approval, as the Catala rules of @kledg/law (accountsFiling, equityBelowHalfCapital)', () => {
-    // C. com. L232-22 (LEGIARTI000048535223) and L232-23 (LEGIARTI000051559583): "dans le mois suivant l'approbation"
-    expect(filingDeadlineOf('2026-06-30', false)).toBe('2026-07-30')
-    expect(filingDeadlineOf('2026-06-30', true)).toBe('2026-08-30')
-    expect(filingDeadlineOf('2026-01-31', false)).toBe('2026-02-28')
-    expect(filingDeadlineOf('2027-12-31', true)).toBe('2028-02-29')
-    expect(addMonthsDayToDay('2025-10-30', 4)).toBe('2026-02-28')
-    for (const approvedOn of ['2026-06-30', '2026-01-31', '2026-05-20', '2027-12-31', '2028-02-29', '2026-08-31', '2026-11-30']) {
-      for (const online of [false, true]) {
-        for (const form of ['SARL', 'SA', 'SNC'] as const) {
-          const law = accountsFiling({ asOf: approvedOn, form, online })
-          if (!law.applicable) throw new Error('no rule')
-          expect(filingDeadlineOf(approvedOn, online), `${form} ${approvedOn} ${online}`).toBe(law.deadline)
-        }
-      }
-      const equity = equityBelowHalfCapital({ asOf: approvedOn, form: 'SARL', equityCents: 0, shareCapitalCents: 100_000, lossesNotedYearEnd: '2026-12-31' })
-      if (!equity.applicable) throw new Error('no rule')
-      expect(addMonthsDayToDay(approvedOn, 4), approvedOn).toBe(equity.decisionDeadline)
-    }
-    const approvals = { 'fy-2025-12-31': { approvedOn: '2026-06-30', filedOn: null, equityBelowHalfCapital: true } }
+  it('shows the approval of a multi-partner SAS as indicative: L227-9 leaves its deadline to the statuts', () => {
+    const deadlines = run({ company: { ...SAS, legalType: 'SAS' } })
+    expect(byId(deadlines, 'approbation:2025-12-31')).toMatchObject({ date: '2026-06-30', estimated: true })
+    expect(byId(run({ company: { ...SAS, legalType: 'SARL' } }), 'approbation:2025-12-31')).toMatchObject({ date: '2026-06-30', estimated: false })
+  })
+
+  it('counts the filing day to day from the approval (C. com. L232-21 to L232-23)', () => {
+    // "dans le mois suivant l'approbation": 30 June gives 30 July, or 30 August online
+    expect(filingDeadlineOf('2026-06-30', 'SARL', false)).toEqual({ required: true, deadline: '2026-07-30' })
+    expect(filingDeadlineOf('2026-06-30', 'SA', true)).toEqual({ required: true, deadline: '2026-08-30' })
+    expect(filingDeadlineOf('2026-01-31', 'SASU', false)).toEqual({ required: true, deadline: '2026-02-28' })
+    expect(filingDeadlineOf('2027-12-31', 'EURL', true)).toEqual({ required: true, deadline: '2028-02-29' })
+    // SNC: filed only when every partner with unlimited liability is a SARL or a société par actions (L232-21)
+    expect(filingDeadlineOf('2026-06-30', 'SNC', false)?.required).toBe(false)
+    expect(filingDeadlineOf('2026-06-30', 'SNC', false, true)?.required).toBe(true)
+    const approvals = { 'fy-2025-12-31': { approvedOn: '2026-06-30', filedOn: null, equityBelowHalfCapital: true, equityDecisionBy: '2026-10-30', equityRestoreBy: '2028-12-31' } }
     const deadlines = run({ company: { ...SAS, legalType: 'SARL' }, approvals })
     expect(byId(deadlines, 'depot-comptes:2025-12-31')?.date).toBe('2026-07-30')
     expect(byId(deadlines, 'capitaux-propres-decision:2025-12-31')?.date).toBe('2026-10-30')

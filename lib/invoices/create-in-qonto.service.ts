@@ -45,6 +45,7 @@ import { centsToDecimal, parseCents, toCents } from '@/lib/utils/money'
 import { createInvoice, getInvoice, lockInvoice, originOfNewInvoice, type CreateInvoiceInput, type InvoiceDetail } from './manage-invoices.service'
 import { loadNumberingSettings } from './numbering/series'
 import { mapClientInvoice } from './qonto-mapping'
+import { invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
 
 const cents = (value: { toString(): string }) => parseCents(value) ?? 0
 
@@ -230,9 +231,11 @@ async function loadForQonto(companyId: string, invoiceId: string) {
       createdAt: true,
       issueDate: true,
       dueDate: true,
+      deliveryDate: true,
       totalInclTax: true,
       tiers: { select: { name: true } },
-      lines: { orderBy: { position: 'asc' }, select: { label: true, quantity: true, unitPrice: true, vatRateBp: true } },
+      company: { select: { vatExemptionMention: true } },
+      lines: { orderBy: { position: 'asc' }, select: { position: true, label: true, quantity: true, unitPrice: true, vatRateBp: true, vatExemption: true } },
     },
   })
   if (!invoice) throw new NotFoundError('Facture introuvable')
@@ -241,15 +244,32 @@ async function loadForQonto(companyId: string, invoiceId: string) {
 
 type LoadedInvoice = Awaited<ReturnType<typeof loadForQonto>>
 
-function payloadOf(invoice: LoadedInvoice, clientId: string, iban: string) {
+/** Qonto's code of the legal basis of an exempt line (items[].vat_exemption_reason): training is CGI art. 261, 4, 4° a. */
+const QONTO_EXEMPTION_REASON: Record<VatExemption, 'S261'> = { training: 'S261' }
+/** Length Qonto accepts for terms_and_conditions. */
+const QONTO_TERMS_MAX = 525
+
+/**
+ * What Kledg sends to Qonto (GAPS 148): with the lines, the legal basis of
+ * each exempt line and the mention of the exemption (CGI ann. II art. 242
+ * nonies A, I, 12°) in the notes, and the date of the delivery or of the end
+ * of the service when it differs from the invoice date (same article, 10°).
+ */
+// LAW-MISSING: the late payment mentions (rate of the penalties and fixed compensation of 40 €), C. com. L441-9 and D441-5: Kledg sends none, Qonto prints those of the organization's settings
+export function payloadOf(invoice: Pick<LoadedInvoice, 'issueDate' | 'dueDate' | 'deliveryDate' | 'qontoDraft' | 'lines' | 'company'>, clientId: string, iban: string) {
+  const issueDay = calendarDayOf(invoice.issueDate) as string
+  const deliveryDay = calendarDayOf(invoice.deliveryDate)
+  const mentions = invoiceExemptionMentions(invoice.lines, invoice.company.vatExemptionMention).map((m) => m.text).join('\n')
   return {
     client_id: clientId,
-    issue_date: calendarDayOf(invoice.issueDate) as string,
+    issue_date: issueDay,
     due_date: calendarDayOf(invoice.dueDate) as string,
     currency: 'EUR',
     // Finalized (numbered by Qonto) unless the user asked for a draft in Qonto.
     status: invoice.qontoDraft ? ('draft' as const) : ('unpaid' as const),
     payment_methods: { iban },
+    ...(deliveryDay && deliveryDay !== issueDay ? { performance_start_date: deliveryDay } : {}),
+    ...(mentions ? { terms_and_conditions: mentions.slice(0, QONTO_TERMS_MAX) } : {}),
     items: invoice.lines.map((line) => ({
       // Qonto: title at most 40 characters, the full label in the description (1800).
       title: line.label.slice(0, 40),
@@ -257,6 +277,7 @@ function payloadOf(invoice: LoadedInvoice, clientId: string, iban: string) {
       quantity: quantityText(line.quantity),
       unit_price: { value: euros(cents(line.unitPrice)), currency: 'EUR' },
       vat_rate: String(line.vatRateBp / 10000),
+      ...(isVatExemption(line.vatExemption) ? { vat_exemption_reason: QONTO_EXEMPTION_REASON[line.vatExemption] } : {}),
     })),
   }
 }

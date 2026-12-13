@@ -54,6 +54,7 @@ import { isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
 import { toCents } from '@/lib/utils/money'
 import { formatVatRate } from './amounts'
 import { accountByRoot } from './ledger-accounts'
+import { listedAccount, vatAccount } from './law-accounts'
 import { openedVatAccountId } from './post-invoice.service'
 import { STRIPE_CHARGE_OPERATION } from './stripe-payments.service'
 import { checkoutTaxOf, refundTaxOf, type StoredPayoutTax, type StoredStripeTax } from './stripe-tax-mapping'
@@ -97,6 +98,10 @@ async function salesAccountCodeOf(companyId: string, transactionId: string, matc
 
 type Matcher = Awaited<ReturnType<typeof import('@/lib/transactions/rule-service').loadRuleMatcher>>
 
+/** Sales account of a payment with no rule (706 Prestations de services, a subdivision of 70, PCG art. 1214-41) and its collected VAT (44571, vatAccountsFor). */
+const DEFAULT_SALES = listedAccount('706')
+const COLLECTED_VAT = vatAccount('collected')
+
 interface PaymentLine {
   id: string
   date: Date
@@ -113,10 +118,10 @@ async function bookPayment(companyId: string, transaction: PaymentLine, chargeId
   const fiscalYear = dateCheck.fiscalYear
   const bank = await resolveBankAccountLedger(companyId, fiscalYear.id, transaction.bankAccountId)
   if (!bank) throw new ValidationError(bankAccountMissingMessage(fiscalYear.year))
-  const sales = (await loadRootAccount(prisma, companyId, fiscalYear.id, salesCode)) ?? (await accountByRoot(prisma, companyId, fiscalYear, '706', 'Prestations de services', 'ce paiement'))
+  const sales = (await loadRootAccount(prisma, companyId, fiscalYear.id, salesCode)) ?? (await accountByRoot(prisma, companyId, fiscalYear, DEFAULT_SALES.root, DEFAULT_SALES.label, 'ce paiement'))
   const vatAccountId = tax.country
     ? await openedVatAccountId(prisma, companyId, fiscalYear, 'collectedOss')
-    : (await accountByRoot(prisma, companyId, fiscalYear, '44571', 'TVA collectée', 'ce paiement')).id
+    : (await accountByRoot(prisma, companyId, fiscalYear, COLLECTED_VAT.root, COLLECTED_VAT.label, 'ce paiement')).id
   const journal = await journalByCode(prisma, companyId, 'BQ', { create: { label: 'Banque' } })
 
   const refund = Boolean(tax.refundOf)

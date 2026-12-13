@@ -36,6 +36,15 @@ describe('recoverable VAT of an expense line', () => {
     expect(recoverableVat({ ...base, receiptKind: 'INVOICE', category: 'MEALS', amountInclTaxCents: 16_511, vatCents: 1_510 }).recoverableVatCents).toBe(1_510)
   })
 
+  it('applies the 150 € HT tolerance to restaurant bills only, per bill (GAPS 149)', () => {
+    // A supplies ticket is not an invoice, whatever its amount
+    expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'SUPPLIES', amountInclTaxCents: 2_400, vatCents: 400 })).toEqual({ recoverableVatCents: 0, reason: 'receipt-not-invoice' })
+    // A completed toll or parking receipt is deductible with no ceiling (BOI-TVA-DED-40-40)
+    expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'TOLLS_PARKING', amountInclTaxCents: 24_000, vatCents: 4_000 }).recoverableVatCents).toBe(4_000)
+    // One restaurant bill of 160 € HT typed on two lines (one per rate): 100 € HT and 60 € HT, both over
+    expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 11_000, vatCents: 1_000, receiptTotalExclTaxCents: 16_000 })).toEqual({ recoverableVatCents: 0, reason: 'receipt-over-150' })
+  })
+
   it('says it does not know the receipt tolerance before the doctrine of 19 January 2022 (@kledg/law restaurantBillTolerance)', () => {
     expect(simplifiedReceiptMaxExclTaxCents('2021-06-01')).toBeNull()
     expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 11_000, vatCents: 1_000, date: '2021-06-01' })).toEqual({ recoverableVatCents: 0, reason: 'unknown-rule' })

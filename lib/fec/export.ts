@@ -18,6 +18,9 @@
  * - One record per entry line; amounts from Decimal(15, 2) as exact cents.
  * - PieceRef falls back to the entry number and EcritureLib to the entry
  *   description, then the account label, so no mandatory field is blank.
+ *   The entry number is not a piece reference (R123-174, al. 2, entryMentions
+ *   of @kledg/law): the export counts the entries without one and the
+ *   compliance report warns about them, so the fallback hides nothing.
  * - Drafts left in the year are counted: the export report warns that the
  *   file is not the final book of the year while they remain (the FEC holds
  *   "l'ensemble des données comptables", BOFiP § 20; a draft is not yet an
@@ -28,14 +31,13 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { fecDateOf, parisDayOf } from '@/lib/accounting/entry-date'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
-import { fecFieldSpec } from '@kledg/law'
+import { entryCanChange, entryMentions, fecEntryOrder, fecFieldSpec } from '@kledg/law'
 import { centsToFecAmount, parseCents, unsignedSides } from '@/lib/utils/money'
 import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import {
   FEC_FIELDS,
   FEC_LINE_END,
-  FEC_SEPARATOR,
   fecFileName,
   isOpeningJournal,
   normalizeSiren,
@@ -86,7 +88,8 @@ function validDateOf(entry: FecLedgerEntry): string {
 /**
  * Order of the file: opening entries first, then validation order (sequence
  * number; journal and raw number break ties for imported per-journal
- * numbering).
+ * numbering). The order is produced here; fecEntryOrder of @kledg/law checks
+ * it (validator.ts, VII 1° and 3°).
  */
 export function sortFecEntries<T extends Pick<FecLedgerEntry, 'journalCode' | 'entryNumber'>>(entries: T[]): T[] {
   const seq = (n: string) => sequentialPartOf(n) ?? Number.MAX_SAFE_INTEGER
@@ -102,12 +105,49 @@ export function sortFecEntries<T extends Pick<FecLedgerEntry, 'journalCode' | 'e
 }
 
 /**
- * The entries a FEC holds: all of them but the closing entry that brings the
- * accounts of classes 6 and 7 to the result (journal CL, LPF art. A47 A-1,
- * VII, 1°: "hors écritures de solde des comptes de charges et de produits").
+ * The entries a FEC holds (fecEntryOrder of @kledg/law, LPF art. A47 A-1,
+ * VII, 1°: "hors écritures de centralisation et hors écritures de solde des
+ * comptes de charges et de produits"): all of them but the closing entry
+ * that brings the accounts of classes 6 and 7 to the result (journal CL).
+ * Kledg writes no centralisation entry. `closingDay`: the closing date of
+ * the fiscal year (yyyy-mm-dd).
  */
-export function fecEntriesOfYear<T extends Pick<FecLedgerEntry, 'journalCode'>>(entries: T[]): T[] {
-  return entries.filter((entry) => entry.journalCode.trim().toUpperCase() !== CLOSING_JOURNAL.code)
+export function fecEntriesOfYear<T extends Pick<FecLedgerEntry, 'journalCode' | 'entryNumber' | 'date' | 'validatedAt'>>(
+  entries: T[],
+  closingDay: string,
+): T[] {
+  const order = fecEntryOrder({
+    asOf: closingDay,
+    entries: entries.map((entry) => ({
+      number: sequentialPartOf(entry.entryNumber) ?? 0,
+      validatedOn: entry.validatedAt ? parisDayOf(entry.validatedAt) : (calendarDayOf(entry.date) ?? closingDay),
+      opening: isOpeningJournal(entry.journalCode),
+      incomeExpenseClosing: entry.journalCode.trim().toUpperCase() === CLOSING_JOURNAL.code,
+    })),
+  })
+  if (!order.applicable) {
+    throw new ValidationError(`Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur le ${formatIsoDateFr(closingDay)} : le FEC ne peut pas être produit.`)
+  }
+  const excluded = new Set(order.excluded)
+  return entries.filter((_, index) => !excluded.has(index))
+}
+
+/**
+ * Entries without the reference of their supporting document (R123-174,
+ * al. 2, entryMentions of @kledg/law): the FEC writes their number in
+ * PieceRef, which is not a piece reference.
+ */
+export function entriesWithoutPieceReference(entries: Pick<FecLedgerEntry, 'reference'>[], closingDay: string): number {
+  return entries.filter((entry) => {
+    const mentions = entryMentions({
+      asOf: closingDay,
+      origin: true,
+      content: true,
+      imputation: true,
+      pieceReference: sanitizeFecField(entry.reference) !== '',
+    })
+    return mentions.applicable && mentions.missing.includes('pieceReference')
+  }).length
 }
 
 /** FEC records of the entries (one per line), in file order. */
@@ -149,19 +189,26 @@ export function fecRecords(entries: FecLedgerEntry[]): FecRecord[] {
 }
 
 /**
- * The fields of the file, in order, as LPF art. A47 A-1 lists them at the
- * closing date (fecFieldSpec of @kledg/law, accounts kept under commercial
- * law, "Debit" and "Credit").
+ * The fields of the file, in order, and the zone separator, as LPF art.
+ * A47 A-1 sets them at the closing date (fecFieldSpec of @kledg/law,
+ * accounts kept under commercial law, "Debit" and "Credit"). Kledg writes
+ * the first separator the article allows, the tabulation.
  */
-export function fecHeaderFields(closingDay: string): FecField[] {
+export function fecLayout(closingDay: string): { fields: FecField[]; separator: string } {
   const spec = fecFieldSpec({ asOf: closingDay })
   if (!spec.applicable) {
     throw new ValidationError(`Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur le ${formatIsoDateFr(closingDay)} : le FEC ne peut pas être produit.`)
   }
-  return spec.fields.map((f) => {
+  const fields = spec.fields.map((f) => {
     if (!(FEC_FIELDS as readonly string[]).includes(f.name)) throw new ValidationError(`Zone ${f.name} du FEC inconnue de Kledg.`)
     return f.name as FecField
   })
+  return { fields, separator: spec.separators[0] }
+}
+
+/** The fields of the file, in order, at the closing date (fecLayout). */
+export function fecHeaderFields(closingDay: string): FecField[] {
+  return fecLayout(closingDay).fields
 }
 
 /**
@@ -174,9 +221,9 @@ export function buildFec(entries: FecLedgerEntry[], closingDay?: string): string
     const day = calendarDayOf(e.date)
     return day && (max === null || day > max) ? day : max
   }, null)
-  const fields = fecHeaderFields(closingDay ?? latest ?? parisDayOf(new Date()))
-  const rows = [fields.join(FEC_SEPARATOR)]
-  for (const record of fecRecords(entries)) rows.push(fields.map((f) => record[f]).join(FEC_SEPARATOR))
+  const { fields, separator } = fecLayout(closingDay ?? latest ?? parisDayOf(new Date()))
+  const rows = [fields.join(separator)]
+  for (const record of fecRecords(entries)) rows.push(fields.map((f) => record[f]).join(separator))
   return rows.join(FEC_LINE_END) + FEC_LINE_END
 }
 
@@ -188,6 +235,7 @@ interface FecLineRow {
   pieceDate: Date | null
   entryDescription: string | null
   validatedAt: Date | null
+  status: string
   journalCode: string
   journalLabel: string
   accountCode: string
@@ -204,16 +252,21 @@ interface FecLineRow {
 }
 
 /**
- * Validated entries of a fiscal year, as the FEC needs them. One flat query
+ * Final entries of a fiscal year, as the FEC needs them: a validated entry
+ * is final (PCG art. 1031-3, entryCanChange of @kledg/law), a draft is not
+ * an entry yet and is only counted. One flat query
  * (no nested relation loading, whose IN lists exceed the bind parameter limit
  * on a year of tens of thousands of lines). Amounts are read as text: the
  * exact Decimal(15, 2) value, converted to cents by fecRecords. Lines keep
  * their creation order within the entry.
  */
-export async function loadFecLedger(companyId: string, fiscalYearId: string): Promise<FecLedgerEntry[]> {
+export async function loadFecLedger(
+  companyId: string,
+  fiscalYearId: string,
+): Promise<{ entries: FecLedgerEntry[]; drafts: number }> {
   const rows = await prisma.$queryRaw<FecLineRow[]>`
     SELECT e."id" AS "entryId", e."entryNumber", e."date", e."reference", e."pieceDate",
-           e."description" AS "entryDescription", e."validatedAt",
+           e."description" AS "entryDescription", e."validatedAt", e."status"::text AS "status",
            j."code" AS "journalCode", j."label" AS "journalLabel",
            a."code" AS "accountCode", a."label" AS "accountLabel",
            l."auxiliaryAccountNumber", l."auxiliaryAccountLabel", l."description",
@@ -223,12 +276,17 @@ export async function loadFecLedger(companyId: string, fiscalYearId: string): Pr
     JOIN "journals" j ON j."id" = e."journalId"
     JOIN "entry_lines" l ON l."accountingEntryId" = e."id"
     JOIN "accounts" a ON a."id" = l."accountId"
-    WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
+    WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" IN ('validated', 'draft')
     ORDER BY e."id", l."createdAt", l."id"
   `
   const entries: FecLedgerEntry[] = []
+  const draftIds = new Set<string>()
   let current: { id: string; entry: FecLedgerEntry } | null = null
   for (const row of rows) {
+    if (!entryCanChange({ validated: row.status === 'validated' }).final) {
+      draftIds.add(row.entryId)
+      continue
+    }
     if (!current || current.id !== row.entryId) {
       current = {
         id: row.entryId,
@@ -260,7 +318,7 @@ export async function loadFecLedger(companyId: string, fiscalYearId: string): Pr
       currencyCode: row.currencyCode,
     })
   }
-  return entries
+  return { entries, drafts: draftIds.size }
 }
 
 export interface FecExport {
@@ -270,6 +328,8 @@ export interface FecExport {
   lines: number
   /** Draft entries of the year, left out of the file. */
   drafts: number
+  /** Entries without a piece reference, their number written in PieceRef (R123-174, al. 2). */
+  withoutPieceReference: number
   /** The fiscal year exported. */
   fiscalYearId: string
 }
@@ -289,16 +349,15 @@ export async function exportFec(companyId: string, fiscalYearId: string): Promis
   const closingDay = calendarDayOf(fiscalYear.endDate)
   if (!closingDay) throw new ValidationError("Date de clôture de l'exercice invalide")
 
-  const [ledger, drafts] = await Promise.all([
-    loadFecLedger(companyId, fiscalYearId).then(fecEntriesOfYear),
-    prisma.accountingEntry.count({ where: { companyId, fiscalYearId, status: 'draft' } }),
-  ])
+  const loaded = await loadFecLedger(companyId, fiscalYearId)
+  const ledger = fecEntriesOfYear(loaded.entries, closingDay)
   return {
     fileName: fecFileName(siren, closingDay.replace(/-/g, '')),
     content: buildFec(ledger, closingDay),
     entries: ledger.length,
     lines: ledger.reduce((n, e) => n + e.lines.length, 0),
-    drafts,
+    drafts: loaded.drafts,
+    withoutPieceReference: entriesWithoutPieceReference(ledger, closingDay),
     fiscalYearId,
   }
 }

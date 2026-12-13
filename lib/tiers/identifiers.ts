@@ -35,6 +35,7 @@ function luhnValid(digits: string): boolean {
   return sum % 10 === 0
 }
 
+// LAW-MISSING: shape and key of SIREN and SIRET numbers (9 and 14 digits, Luhn key, La Poste exception), INSEE SIRENE, décret n° 73-314 du 14 mars 1973
 /** Whether a SIREN is 9 digits with a valid Luhn key (La Poste accepted). */
 export function isValidSiren(value: string): boolean {
   if (!/^\d{9}$/.test(value)) return false

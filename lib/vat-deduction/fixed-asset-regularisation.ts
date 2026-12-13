@@ -63,12 +63,14 @@ import {
   investmentGoodYearlyDeduction,
   regularisationPeriod,
   residualTaxOnExit as lawResidualTaxOnExit,
+  vatAccountsFor,
   type ChangeOfUseEvent,
   type Coefficients,
   type InvestmentGoodExit,
   type ResidualTaxTreatment,
 } from '@kledg/law'
 import { ValidationError } from '@/lib/accounting/errors'
+import { chartAccount, listedAccount } from '@/lib/accounting/pcg-labels'
 import { deductibleAtPercent, deductionPercent } from './rules'
 
 /**
@@ -483,10 +485,17 @@ export function cibsChangeOfUseRegularisation(asset: VatFollowedAsset, date: str
  * deduction, corrected by the regularisations of art. 207).
  */
 export const FIXED_ASSET_VAT_ACCOUNTS = {
-  vat: { code: '44562', label: 'TVA sur immobilisations' },
-  income: { code: '758', label: 'Indemnités et autres produits' },
-  charge: { code: '6352', label: "Taxe sur le chiffre d'affaires non récupérables" },
+  vat: chartAccount(vatSubdivision('deductibleFixedAssets')),
+  income: listedAccount('758'),
+  charge: listedAccount('6352'),
 } as const
+
+/** The subdivision of the list that `vatAccountsFor` names (PCG art. 1214-44 and art. 1121-1); throws when there is none (a bug). */
+function vatSubdivision(kind: 'deductibleFixedAssets'): { number: string; label: string } {
+  const { subdivision } = vatAccountsFor(kind)
+  if (!subdivision) throw new Error(`PCG art. 1214-44 names no subdivision for ${kind}`)
+  return subdivision
+}
 
 export interface VatRegularisationLine {
   code: string

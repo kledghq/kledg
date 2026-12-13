@@ -32,13 +32,14 @@ export async function exportFecOfYear(companyId: string, fiscalYearId?: string):
 /**
  * The compliance report of an exported FEC, with its counts. Drafts of the
  * year are not in the file: a warning says so, since the file is then not
- * the final book of the year.
+ * the final book of the year. Entries without a piece reference are
+ * reported too: their number stands in PieceRef (#152).
  */
 export function fecComplianceReport(
   fec: FecExport,
   /** Problems of the integrity check of the ledger (lib/accounting/integrity, #147): errors of the report. */
   integrityProblems: string[] = [],
-): FecValidationReport & Pick<FecExport, 'fileName' | 'entries' | 'lines' | 'drafts'> {
+): FecValidationReport & Pick<FecExport, 'fileName' | 'entries' | 'lines' | 'drafts' | 'withoutPieceReference'> {
   const report = validateFec(fec.content, { fileName: fec.fileName, closingDate: FEC_FILE_NAME.exec(fec.fileName)?.[2] })
   report.errors.unshift(...integrityProblems.map((message) => ({ line: null, message })))
   if (integrityProblems.length > 0) report.valid = false
@@ -49,5 +50,19 @@ export function fecComplianceReport(
       message: `${drafts} de l'exercice ne figure${fec.drafts === 1 ? '' : 'nt'} pas dans le fichier : validez-les ou supprimez-les avant de remettre le FEC.`,
     })
   }
-  return { fileName: fec.fileName, entries: fec.entries, lines: fec.lines, drafts: fec.drafts, ...report }
+  if (fec.withoutPieceReference > 0) {
+    const entries = fec.withoutPieceReference === 1 ? '1 écriture' : `${fec.withoutPieceReference} écritures`
+    report.warnings.push({
+      line: null,
+      message: `${entries} sans référence de pièce justificative : le FEC reprend leur numéro dans PieceRef, qui n'en est pas une (art. R123-174 du Code de commerce). Renseignez la référence de la pièce.`,
+    })
+  }
+  return {
+    fileName: fec.fileName,
+    entries: fec.entries,
+    lines: fec.lines,
+    drafts: fec.drafts,
+    withoutPieceReference: fec.withoutPieceReference,
+    ...report,
+  }
 }

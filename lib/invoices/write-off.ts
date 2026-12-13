@@ -32,7 +32,7 @@
  * never paid gives back its whole VAT.
  */
 
-import { badDebtAccount } from '@kledg/law'
+import { badDebtAccount, vatDueOnPayment } from '@kledg/law'
 import { chartAccount } from '@/lib/accounting/pcg-labels'
 import { lostReceivableVat } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -93,15 +93,21 @@ export interface WriteOffPlan {
   source: string
 }
 
-/** VAT of the unpaid part: the VAT of the invoice x what is left / its total, rounded half up. */
-export function unpaidVatCents(totalVatCents: number, totalInclTaxCents: number, remainingCents: number): number {
+/**
+ * VAT of the unpaid part: the VAT of the invoice in proportion of what is
+ * left in its total, rounded to the nearest cent, as a part payment makes
+ * its share due (vatDueOnPayment of @kledg/law, read on the day of the
+ * write-off); the whole VAT when nothing was paid.
+ */
+export function unpaidVatCents(day: string, totalVatCents: number, totalInclTaxCents: number, remainingCents: number): number {
   if (totalInclTaxCents <= 0 || remainingCents <= 0 || totalVatCents <= 0) return 0
   if (remainingCents >= totalInclTaxCents) return totalVatCents
-  // BigInt: the product goes beyond 2^53 for large invoices
-  const product = BigInt(totalVatCents) * BigInt(remainingCents) * BigInt(2) + BigInt(totalInclTaxCents)
-  return Number(product / (BigInt(totalInclTaxCents) * BigInt(2)))
+  const share = vatDueOnPayment({ asOf: day, vatCents: totalVatCents, totalInclTaxCents, paymentCents: remainingCents })
+  if (!share.applicable) throw new RangeError(`No rule of CGI art. 269 on ${day}`)
+  return share.dueCents
 }
 
+// LAW-MISSING: the mention of the duplicate of an unpaid invoice, BOI-TVA-DED-40-10-20 § 110
 /**
  * The mention of the duplicate of the invoice sent to the customer
  * (BOI-TVA-DED-40-10-20, § 110: "Facture demeurée impayée pour la somme de
@@ -114,7 +120,7 @@ export function writeOffMention(lossCents: number, vatCents: number): string {
 
 export function planWriteOff(input: WriteOffInput): WriteOffPlan {
   const receivableCents = Math.max(0, Math.min(input.remainingCents, input.totalInclTaxCents))
-  const vatCents = unpaidVatCents(input.totalVatCents, input.totalInclTaxCents, receivableCents)
+  const vatCents = unpaidVatCents(input.day, input.totalVatCents, input.totalInclTaxCents, receivableCents)
   const pendingVatCents = Math.min(Math.max(input.pendingVatCents, 0), vatCents)
   const collectedVatCents = vatCents - pendingVatCents
   const rule = lostReceivableVat({ asOf: input.day, event: input.event, invoiceCorrected: input.invoiceCorrected, vatCents: collectedVatCents })

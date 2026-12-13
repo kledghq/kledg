@@ -15,14 +15,15 @@ import { TRAINING_REPORT_SOURCES } from '../sources'
 import { RULES } from '@/lib/deadlines/rules'
 
 describe('bpfDeadlineOf', () => {
-  it('is the last day before 30 April of the year after the closing, as the Catala rule of R6352-23', () => {
-    for (const endDate of ['2023-12-31', '2024-06-30', '2025-12-31', '2026-03-31', '2027-12-31']) {
-      const filingYear = Number(endDate.slice(0, 4)) + 1
-      const law = trainingReportDeadline({ asOf: `${filingYear}-01-01`, filingYear })
-      if (!law.applicable) throw new Error('R6352-23 applies')
-      expect(bpfDeadlineOf(endDate).date).toBe(law.lastDay)
-      expect(law.before).toBe(`${filingYear}-04-30`)
-    }
+  it('is 29 April of the year after the closing, the last day before 30 April (R6352-23)', () => {
+    expect(bpfDeadlineOf('2023-12-31')?.date).toBe('2024-04-29')
+    expect(bpfDeadlineOf('2024-06-30')?.date).toBe('2025-04-29')
+    expect(bpfDeadlineOf('2026-03-31')?.date).toBe('2027-04-29')
+    expect(bpfDeadlineOf('2027-12-31')?.date).toBe('2028-04-29')
+  })
+
+  it('gives no deadline before the first version of R6352-23 @kledg/law holds', () => {
+    expect(bpfDeadlineOf('1999-12-31')).toBeNull()
   })
 
   it('lists only the extension the administration announced, for 2026', () => {

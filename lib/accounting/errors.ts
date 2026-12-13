@@ -3,6 +3,7 @@
  */
 
 import { Prisma } from '@prisma/client'
+import { accountingRecordsRetention } from '@kledg/law'
 import { ZodError } from 'zod'
 import { logger } from '@/lib/logger'
 import { parseDatabaseGuard } from './database-guard'
@@ -98,9 +99,19 @@ export class RateLimitError extends AccountingError {
   }
 }
 
-/** Refusal to delete a company that holds books (service check and trigger KLEDG_COMPANY_HAS_BOOKS, migration 20261011100000). */
-export const COMPANY_HAS_BOOKS_MESSAGE =
-  'Cette société a des écritures validées ou un exercice clôturé : ses livres doivent être conservés 10 ans (Code de commerce, art. L123-22). Archivez-la plutôt : elle passera en lecture seule et disparaîtra des listes.'
+/**
+ * Refusal to delete a company that holds books (service check and trigger
+ * KLEDG_COMPANY_HAS_BOOKS, migration 20261011100000), with the retention
+ * period of the books on `asOf` (accountingRecordsRetention of @kledg/law,
+ * Code de commerce art. L123-22, al. 2).
+ */
+export function companyHasBooksMessage(asOf: string = new Date().toISOString().slice(0, 10)): string {
+  const retention = accountingRecordsRetention({ asOf })
+  const kept = retention.applicable ? `conservés ${retention.years} ans` : 'conservés'
+  return `Cette société a des écritures validées ou un exercice clôturé\u00a0: ses livres doivent être ${kept} (Code de commerce, art. L123-22). Archivez-la plutôt\u00a0: elle passera en lecture seule et disparaîtra des listes.`
+}
+
+export const COMPANY_HAS_BOOKS_MESSAGE = companyHasBooksMessage()
 
 /** Marker of the database error raised when a closed fiscal year would change (lib/accounting/fiscal-year-closure/lock.ts). */
 export const CLOSED_FISCAL_YEAR_MARKER = 'KLEDG_FISCAL_YEAR_CLOSED'

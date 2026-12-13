@@ -255,7 +255,7 @@ describe.skipIf(!available)('SQL aggregates match the line by line reports', () 
 
   it('FEC: the same file, byte for byte', async () => {
     for (const year of YEARS) {
-      const actual = fec.buildFec(await fec.loadFecLedger(company, fy(year)))
+      const actual = fec.buildFec((await fec.loadFecLedger(company, fy(year))).entries)
       const expected = fec.buildFec(await ref.referenceFecLedger(company, fy(year)))
       expect(actual).toBe(expected)
       expect(actual.split('\r\n').length).toBeGreaterThan(1000)

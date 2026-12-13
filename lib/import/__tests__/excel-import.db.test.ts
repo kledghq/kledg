@@ -324,7 +324,7 @@ describe.skipIf(!available)('Excel journal import (PostgreSQL)', () => {
     })
   })
 
-  it('returns the PCG art. 511-1 warning for an entry without description', async () => {
+  it('returns the R123-174 warning for an entry without description', async () => {
     const file = await workbook([
       ['2025-06-01', 'OD', 'W1', '512000', 10, null, null, null],
       ['2025-06-01', 'OD', 'W1', '706000', null, 10, null, null],
@@ -338,10 +338,10 @@ describe.skipIf(!available)('Excel journal import (PostgreSQL)', () => {
         entryNumber: 'W1',
         warnings: [
           {
-            code: 'PCG-511-1',
-            message: 'Description vide, considérer ajouter une description significative pour la clarté (PCG Art. 511-1)',
+            code: 'R123-174',
+            message: "Description vide\u00a0: l'écriture indique son contenu, ajoutez un libellé significatif (Code de commerce, art. R123-174)",
             severity: 'info',
-            article: '511-1',
+            article: 'R123-174',
           },
         ],
       },
@@ -422,7 +422,7 @@ describe.skipIf(!available)('Excel journal import (PostgreSQL)', () => {
 
       // Numbers are assigned at validation in the fiscal year sequence (PCG art. 1031-3)
       expect(entry).toMatchObject({ entryNumber: '1', status: 'validated', fiscalYearId: ids.fy2025 })
-      expect(warnings.map((w) => w.code)).toEqual(['PCG-511-1'])
+      expect(warnings.map((w) => w.code)).toEqual(['R123-174'])
 
       const draft = await createAccountingEntryWithWarnings({
         companyId: ids.company,

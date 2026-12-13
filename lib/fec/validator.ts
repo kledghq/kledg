@@ -11,6 +11,10 @@
  * - the entries the file holds and their order (`fecEntryOrder`: no closing
  *   of the income and expense accounts, chronological order of validation, a
  *   continuous numbering, opening entries on the first numbers);
+ * - one convention for "Sens" in the whole file, D/C or +1/-1
+ *   (`fecDirectionConvention`, X);
+ * - each entry balanced on two lines at least (`entryIsBalanced`, PCG art.
+ *   1031-1, through lib/accounting/entry-balance.ts);
  * - the chronological recording of L123-12 (`recordingChronology`), a warning;
  * - the file name (`fecFileName`).
  *
@@ -19,6 +23,7 @@
  */
 
 import {
+  fecDirectionConvention,
   fecEntryOrder,
   fecFieldSpec,
   fecFileName as lawFecFileName,
@@ -29,6 +34,7 @@ import {
   type FecPresentation,
 } from '@kledg/law'
 import { centsToFecAmount } from '@/lib/utils/money'
+import { entryBalance } from '@/lib/accounting/entry-balance'
 import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { FEC_FILE_NAME, isOpeningJournal, type FecField } from './format'
@@ -99,6 +105,18 @@ function closingDayOf(rows: string[], separator: string, options: FecValidationO
   return latest ? isoOfFecDate(latest) : null
 }
 
+/**
+ * The zone separators of VI 1° c (fecFieldSpec of @kledg/law), read on the
+ * closing date given, else today: the closing date read from the lines needs
+ * the separator first.
+ */
+function fecSeparators(options: FecValidationOptions): readonly string[] {
+  const given = options.closingDate ?? (options.fileName ? FEC_FILE_NAME.exec(options.fileName)?.[2] : undefined)
+  const asOf = given && isFecDate(given) ? isoOfFecDate(given) : new Date().toISOString().slice(0, 10)
+  const spec = fecFieldSpec({ asOf })
+  return spec.applicable ? spec.separators : []
+}
+
 const MALFORMED_DATE = (field: string, value: string) => `${field} « ${value} » : date attendue au format AAAAMMJJ`
 const MALFORMED_NUMBER = (field: string, value: string) =>
   `${field} « ${value} » : montant attendu en mode décimal, virgule comme séparateur décimal, sans séparateur de milliers`
@@ -129,9 +147,9 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     return done()
   }
 
-  // Header: the field names, in order, separated by tabs or "|" (VI 1° c)
+  // Header: the field names, in order, separated by tabs or "|" (VI 1° c, fecFieldSpec separators)
   const header = rows[0]
-  const separator = header.includes('\t') ? '\t' : header.includes('|') ? '|' : null
+  const separator = fecSeparators(options).find((candidate) => header.includes(candidate)) ?? null
   stats.separator = separator === '\t' ? 'tab' : separator === '|' ? 'pipe' : null
   if (!separator) {
     error(1, "Séparateur de zones absent : tabulation ou « | » obligatoire (art. A47 A-1)")
@@ -188,14 +206,13 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     date: string
     validDate: string
     dates: Set<string>
-    debit: bigint
-    credit: bigint
-    lines: number
+    lines: Array<{ debitCents: number; creditCents: number }>
   }
   const entries = new Map<string, EntryAcc>()
   const order: EntryAcc[] = []
   let totalDebit = BigInt(0)
   let totalCredit = BigInt(0)
+  const directions: string[] = []
 
   for (let i = 1; i < rows.length; i++) {
     const lineNo = i + 1
@@ -219,6 +236,7 @@ export function validateFec(content: string, options: FecValidationOptions = {})
       }
     }
 
+    // LAW-MISSING: zones filled together (DateLet and EcritureLet, CompAuxNum and CompAuxLib, Montantdevise and Idevise), LPF art. A47 A-1, VII 1° (informations 7-8, 14-15, 17-18): not in fecLineErrors
     const dateLet = at(values, 'DateLet')
     const letter = at(values, 'EcritureLet')
     if (dateLet !== '' && letter === '') warn(lineNo, 'DateLet renseignée sans EcritureLet', 'DateLet')
@@ -249,6 +267,7 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     }
     if (presentation === 'amountDirection' && readable && debit !== null) {
       const sens = at(values, 'Sens')
+      directions.push(sens)
       if (sens === 'C' || sens === '-1') {
         credit = debit
         debit = BigInt(0)
@@ -278,17 +297,13 @@ export function validateFec(content: string, options: FecValidationOptions = {})
         date: at(values, 'EcritureDate'),
         validDate: at(values, 'ValidDate'),
         dates: new Set(),
-        debit: BigInt(0),
-        credit: BigInt(0),
-        lines: 0,
+        lines: [],
       }
       entries.set(key, entry)
       order.push(entry)
     }
     entry.dates.add(at(values, 'EcritureDate'))
-    entry.lines++
-    entry.debit += debit ?? BigInt(0)
-    entry.credit += credit ?? BigInt(0)
+    entry.lines.push({ debitCents: Number(debit ?? BigInt(0)), creditCents: Number(credit ?? BigInt(0)) })
     totalDebit += debit ?? BigInt(0)
     totalCredit += credit ?? BigInt(0)
   }
@@ -297,15 +312,25 @@ export function validateFec(content: string, options: FecValidationOptions = {})
   stats.totalDebit = centsToFecAmount(totalDebit)
   stats.totalCredit = centsToFecAmount(totalCredit)
 
+  // One convention for the "Sens" of the whole file: D and C, or +1 and -1 (X)
+  if (directions.length > 0) {
+    const convention = fecDirectionConvention({ asOf, values: directions })
+    if (convention.applicable && !convention.conforming && convention.letters && convention.digits) {
+      error(null, 'Sens : le fichier mêle D/C et +1/-1, une seule de ces deux conventions est admise (art. A47 A-1, X)', 'Sens')
+    }
+  }
+
   for (const entry of order) {
     const name = `Écriture ${entry.journal} n° ${entry.number}`
-    if (entry.debit !== entry.credit) {
+    // Double entry: debits equal credits, on two lines at least (PCG art. 1031-1)
+    const balance = entryBalance(entry.lines)
+    if (balance.totalDebitCents !== balance.totalCreditCents) {
       error(
         entry.firstLine,
-        `${name} non équilibrée : débit ${centsToFecAmount(entry.debit)}, crédit ${centsToFecAmount(entry.credit)}`,
+        `${name} non équilibrée : débit ${centsToFecAmount(balance.totalDebitCents)}, crédit ${centsToFecAmount(balance.totalCreditCents)}`,
       )
     }
-    if (entry.lines < 2) error(entry.firstLine, `${name} : une seule ligne (partie double)`)
+    if (!balance.atLeastTwoLines) error(entry.firstLine, `${name} : une seule ligne (partie double)`)
     if (entry.dates.size > 1) error(entry.firstLine, `${name} : plusieurs dates d'écriture (${[...entry.dates].join(', ')})`)
   }
   if (totalDebit !== totalCredit) {

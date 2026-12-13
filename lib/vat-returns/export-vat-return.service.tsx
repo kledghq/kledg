@@ -15,7 +15,7 @@ import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { VatReturnPDF } from '@/lib/pdf/templates/vat-return-pdf'
 import { ConflictError } from '@/lib/accounting/errors'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
-import { centsToFecAmount } from '@/lib/utils/money'
+import { centsToFecAmount, formatCentsFr } from '@/lib/utils/money'
 import { buildVatReturn, VatReturnQuerySchema, type VatReturnView } from './load-vat-return.service'
 
 export const VatReturnExportQuerySchema = VatReturnQuerySchema.extend({
@@ -41,7 +41,7 @@ function vatReturnCsv(view: VatReturnView, companyName: string): string {
   ]
   const acomptes = view.computation?.acomptes
   if (acomptes) {
-    rows.push([], ['Acomptes de l’année suivante', 'Base (ligne 57)', acomptes.nextBaseEuros, `Juillet (${acomptes.nextInstalments.find((i) => i.month === 7)?.percent ?? 0}\u00a0%)`, acomptes.nextJulyEuros, `Décembre (${acomptes.nextInstalments.find((i) => i.month === 12)?.percent ?? 0}\u00a0%)`, acomptes.nextDecemberEuros, acomptes.nextDue ? 'Dus' : acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : acomptes.regimeEnds ? 'Régime simplifié supprimé' : 'Pas d’acompte, base sous 1 000 €'])
+    rows.push([], ['Acomptes de l’année suivante', 'Base (ligne 57)', acomptes.nextBaseEuros, `Juillet (${acomptes.nextInstalments.find((i) => i.month === 7)?.percent ?? 0}\u00a0%)`, acomptes.nextJulyEuros, `Décembre (${acomptes.nextInstalments.find((i) => i.month === 12)?.percent ?? 0}\u00a0%)`, acomptes.nextDecemberEuros, acomptes.nextDue ? 'Dus' : acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : acomptes.regimeEnds ? 'Régime simplifié supprimé' : acomptes.exemptionThresholdEuros === null ? 'Pas d’acompte' : `Pas d’acompte, base sous ${formatCentsFr(acomptes.exemptionThresholdEuros * 100)}`])
   }
   rows.push([], ['Contrôle', 'Résultat', 'Détail'])
   for (const check of view.checks) {

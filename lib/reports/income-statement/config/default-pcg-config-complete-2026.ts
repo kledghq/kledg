@@ -26,6 +26,7 @@
  * checked by lib/reports/statements/__tests__/default-mapping.test.ts.
  */
 
+// LAW-MISSING: the accounts of each line of the income statement (2052-SD, 2053-SD), PCG art. 821-2 and notice 2032-NOT-SD
 /**
  * Section for first-level entries (like actif/passif for balance sheet)
  */

@@ -68,6 +68,7 @@ import { checkEntryDate } from '@/lib/reconciliation/validation'
 import { isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
 import { formatVatRate } from './amounts'
 import { accountByRoot } from './ledger-accounts'
+import { listedAccount, vatAccount } from './law-accounts'
 import { openedVatAccountId } from './post-invoice.service'
 import type { StoredPayoutTax, StoredStripeTax } from './stripe-tax-mapping'
 import { logger } from '@/lib/logger'
@@ -76,6 +77,10 @@ import { createEntryAndReconcile, type GeneratedLine } from '@/lib/reconciliatio
 import { invoicePaymentEntry, invoiceToPay, type InvoiceToPay } from '@/lib/simple/invoice-receipts.service'
 import { recordInvoicePayment } from './invoice-payments.service'
 import { parseCents, toCents } from '@/lib/utils/money'
+
+/** Sales account of a payout with no rule (706, a subdivision of 70, PCG art. 1214-41) and its collected VAT (44571, vatAccountsFor). */
+const DEFAULT_SALES = listedAccount('706')
+const COLLECTED_VAT = vatAccount('collected')
 
 /** Operation type of a Stripe charge line (lib/banking/providers/stripe/map.ts). */
 export const STRIPE_CHARGE_OPERATION = 'stripe.charge'
@@ -250,9 +255,9 @@ async function bookPayoutLines(companyId: string, byCharge: Map<string, InvoiceB
       // The payments Stripe taxed: the sale (the rule's class 7 account, else 706) and the VAT by country and rate
       const taxedLines: GeneratedLine[] = []
       if (taxed.length > 0) {
-        const salesCode = match ? ((await prisma.transactionRuleEntryLine.findFirst({ where: { ruleId: match.ruleId, rule: { companyId }, accountCode: { startsWith: '7' } }, orderBy: { order: 'asc' }, select: { accountCode: true } }))?.accountCode ?? '706') : '706'
+        const salesCode = match ? ((await prisma.transactionRuleEntryLine.findFirst({ where: { ruleId: match.ruleId, rule: { companyId }, accountCode: { startsWith: '7' } }, orderBy: { order: 'asc' }, select: { accountCode: true } }))?.accountCode ?? DEFAULT_SALES.root) : DEFAULT_SALES.root
         const fiscalYear = { id: base.fiscalYearId, year: base.year }
-        const sales = (await loadRootAccount(prisma, companyId, fiscalYear.id, salesCode)) ?? (await accountByRoot(prisma, companyId, fiscalYear, '706', 'Prestations de services', 'ce virement'))
+        const sales = (await loadRootAccount(prisma, companyId, fiscalYear.id, salesCode)) ?? (await accountByRoot(prisma, companyId, fiscalYear, DEFAULT_SALES.root, DEFAULT_SALES.label, 'ce virement'))
         taxedLines.push({ accountId: sales.id, ...side(taxed.reduce((t, x) => t + x.rates.reduce((u, r) => u + r.baseCents, 0), 0)), description })
         const vat = new Map<string, number>()
         for (const tax of taxed) for (const rate of tax.rates) {
@@ -264,7 +269,7 @@ async function bookPayoutLines(companyId: string, byCharge: Map<string, InvoiceB
           const [country, rateBp] = key.split('|')
           const accountId = country
             ? await openedVatAccountId(prisma, companyId, fiscalYear, 'collectedOss')
-            : (await accountByRoot(prisma, companyId, fiscalYear, '44571', 'TVA collectée', 'ce virement')).id
+            : (await accountByRoot(prisma, companyId, fiscalYear, COLLECTED_VAT.root, COLLECTED_VAT.label, 'ce virement')).id
           taxedLines.push({ accountId, ...side(cents), description: `${description}, TVA ${country ? `${country} ` : ''}${formatVatRate(Number(rateBp))}${country ? ' (guichet unique)' : ''}` })
         }
       }

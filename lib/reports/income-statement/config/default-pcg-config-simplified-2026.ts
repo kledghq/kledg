@@ -22,6 +22,7 @@
 import type { IncomeStatementRootEntry } from './default-pcg-config-complete-2026'
 import { createConfig } from './default-pcg-config-complete-2026'
 
+// LAW-MISSING: the accounts of each line of the simplified income statement (2033-B-SD), PCG art. 822-2 and notice 2033-NOT-SD
 /**
  * Simplified income statement configuration based on PCG 2026
  * Two root blocks: PRODUITS then CHARGES (like complete config)

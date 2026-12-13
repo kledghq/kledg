@@ -28,6 +28,7 @@
 import type { DefaultBalanceSheetConfigEntry } from './default-pcg-config-complete-2026'
 import { createConfig } from './default-pcg-config-complete-2026'
 
+// LAW-MISSING: the accounts of each line of the simplified balance sheet (2033-A-SD), PCG art. 822-1 and notice 2033-NOT-SD
 /**
  * Simplified balance sheet configuration based on PCG 2026 Bilan Simplifié
  * Grouped lines per official form; account codes aligned with complete config

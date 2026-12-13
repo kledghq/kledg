@@ -29,7 +29,7 @@ import {
   defaultNature,
   fixedAssetImpairmentCents,
   isAllowanceAccountOf,
-  isGoodwillImpairment,
+  isReversibleAllowance,
   NATURE_LABELS,
   PROVISION_CATEGORIES,
   PROVISION_NATURES,
@@ -100,6 +100,7 @@ interface Normalized {
 
 async function normalize(companyId: string, body: ProvisionBody): Promise<Normalized> {
   const { category, accountCode } = body
+  // LAW-MISSING: the allowance accounts a provision of each category may use (151, 152, 29, 39, 49, 59), PCG art. 1121-1 and 1221-68
   if (!isAllowanceAccountOf(category, accountCode)) {
     const expected = { RISK_CHARGE: '151 ou 152', FIXED_ASSET: '29', INVENTORY: '39', RECEIVABLE: '49', SECURITY: '59' }[category]
     throw new ValidationError(`Le compte ${accountCode} ne convient pas\u00a0: utilisez un compte ${expected} pour ce type.`)
@@ -130,7 +131,7 @@ async function normalize(companyId: string, body: ProvisionBody): Promise<Normal
     taxDeductible: body.taxDeductible ?? true,
     taxNature: body.taxNature ?? defaultTaxNature(category, accountCode),
     // PCG art. 214-19: impairments of goodwill are never reversed
-    reversible: !(category === 'FIXED_ASSET' && isGoodwillImpairment(accountCode)),
+    reversible: isReversibleAllowance(category, accountCode),
     fixedAssetId,
     tiersCode: category === 'RECEIVABLE' ? (body.tiersCode ?? null) : null,
     openedOn: isoDateToUtc(body.openedOn),

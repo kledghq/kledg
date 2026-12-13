@@ -8,6 +8,7 @@
 
 import { renderToStream } from '@react-pdf/renderer'
 import { z } from 'zod'
+import { cvaeLiability } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
 import { LocalTaxesPDF } from '@/lib/pdf/templates/local-taxes-pdf'
@@ -30,7 +31,11 @@ export function cvaeStatusText(view: LocalTaxesView): string {
   if (view.cvae.status === 'not-covered') return `Année antérieure à 2014, non calculée par Kledg`
   const c = view.cvae.computation
   if (!c) return 'Aucun exercice clos cette année : rien à calculer'
-  if (!c.declarationRequired) return 'Chiffre d’affaires jusqu’à 152 500 € : ni déclaration ni CVAE'
+  if (!c.declarationRequired) {
+    // CGI art. 1586 ter (@kledg/law `cvaeLiability`): the threshold of the 1330-CVAE
+    const liability = cvaeLiability({ year: view.year, turnoverCents: 0 })
+    return liability.applicable ? `Chiffre d’affaires jusqu’à ${formatCentsFr(liability.thresholdCents).replace(/,00\s€$/, '\u00a0€')}\u00a0: ni déclaration ni CVAE` : 'Pas de déclaration 1330-CVAE\u00a0: ni déclaration ni CVAE'
+  }
   if (!c.taxable) return `Déclaration 1330-CVAE seulement : pas de CVAE jusqu’à ${formatCentsFr(c.zeroRateBelowCents ?? 0).replace(/,00\s€$/, '\u00a0€')} de chiffre d’affaires`
   return c.franchise ? 'CVAE de 63 € ou moins : non due' : `CVAE due au taux de ${c.rateLabel}`
 }

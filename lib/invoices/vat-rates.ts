@@ -68,18 +68,25 @@ export function isFrenchVatRateOn(rateBp: number, day: string): boolean {
   return (frenchVatRatesOn(day) ?? frenchVatRatesOn(VAT_RATES_HELD_FROM) ?? []).includes(rateBp)
 }
 
+/** Saint-Barthélemy (97133) and Saint-Martin (97150): collectivités of art. 74 of the Constitution sharing the 971 prefix, outside French VAT (GAPS 147). */
+const OUTSIDE_VAT_IN_971 = ['97133', '97150']
+
+// LAW-MISSING: the VAT territory of a postal code (CGI art. 294 and 296: VAT in the départements of Guadeloupe, Martinique and La Réunion, not in Saint-Barthélemy, Saint-Martin, Guyane, Mayotte)
 /**
  * VAT territory of a company from the postal code of its seat: 20xxx is
  * Corsica, 971 Guadeloupe, 972 Martinique and 974 La Réunion are the
  * overseas departments where VAT applies (CGI art. 294 and 296). Null where
- * French VAT does not apply (Guyane 973, Mayotte 976, the other overseas
- * collectivities, a seat abroad) or when the code is not a French one.
+ * French VAT does not apply (Guyane 973, Mayotte 976, Saint-Barthélemy
+ * 97133 and Saint-Martin 97150, which are collectivités and no longer part
+ * of Guadeloupe, the other overseas collectivities, a seat abroad) or when
+ * the code is not a French one.
  */
 export function vatTerritoryOf(postalCode: string | null | undefined, country: string | null | undefined = 'FR'): VatTerritory | null {
   if (country && country !== 'FR') return null
   const code = (postalCode ?? '').replace(/\s/g, '')
   if (!/^\d{5}$/.test(code)) return null
   if (code.startsWith('20')) return 'corsica'
+  if (OUTSIDE_VAT_IN_971.includes(code)) return null
   if (/^97[124]/.test(code)) return 'overseas'
   if (/^9[78]/.test(code)) return null
   return 'mainland'

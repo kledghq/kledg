@@ -15,6 +15,8 @@
  * - Amounts in decimal mode with a comma as decimal separator and no
  *   thousands separator.
  * - Character set: ASCII, ISO 8859-15 or UTF-8. Kledg writes UTF-8 (no BOM).
+ *   LAW-MISSING: character set of the file, LPF art. A47 A-1, XII 1° ("ASCII,
+ *   ISO 8859-15 ou UTF-8"): not in the A47 A-1 Catala.
  * - File name "SirenFECAAAAMMJJ", AAAAMMJJ being the closing date of the
  *   fiscal year.
  */
@@ -49,7 +51,8 @@ export const FEC_FIELDS = [
 export type FecField = (typeof FEC_FIELDS)[number]
 export type FecRecord = Record<FecField, string>
 
-export const FEC_SEPARATOR = '\t'
+// The zone separator comes from fecFieldSpec of @kledg/law (export.ts, validator.ts).
+// LAW-MISSING: record separator of the flat file (CR and/or LF), LPF art. A47 A-1, VI 1°: not in the A47 A-1 Catala
 export const FEC_LINE_END = '\r\n'
 
 /** Journals holding the opening entries (écritures d'à-nouveaux). */
@@ -72,6 +75,7 @@ export function sanitizeFecField(value: string | null | undefined): string {
     .trim()
 }
 
+// LAW-MISSING: shape of the SIREN (9 digits) that names the FEC, décret 73-314 (SIRENE) and LPF art. A47 A-1, IX: no identifier rule in @kledg/law
 /** "123 456 789" -> "123456789"; null unless 9 digits. */
 export function normalizeSiren(siren: string | null | undefined): string | null {
   const digits = (siren ?? '').replace(/\s/g, '')

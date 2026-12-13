@@ -73,6 +73,7 @@ const CVAE_INSTALMENT_DISPENSE_CENTS = 75_000
  * September of that year held by @kledg/law; its liquidation is box L1 of
  * the 1329-DEF (0 the other years).
  */
+// LAW-MISSING: the contribution complémentaire of 2025 (47,4 % of the CVAE), loi n° 2025-127 art. 62 (not codified; @kledg/law holds it only as box O of the 1329-AC of 2025)
 const COMPLEMENTARY_YEAR = 2025
 
 export type CvaeYearStatus = 'in-force' | 'abolished' | 'not-covered'
@@ -139,6 +140,7 @@ function divRound(a: bigint, b: bigint): bigint {
   return a < ZERO ? -q : q
 }
 
+// LAW-MISSING: rounding of the CVAE to the euro, CGI art. 1724 (taxRoundedToEuro is not in @kledg/law 0.7.0)
 /** An amount in cents rounded to the nearest euro, 0,50 counting for 1 (still in cents). */
 export function roundToEuro(cents: number): number {
   return Number(divRound(big(cents), BigInt(100))) * 100
@@ -169,6 +171,7 @@ interface Base {
   grossCents: number
 }
 
+// LAW-MISSING: boxes B to E of the 1329 for the years @kledg/law holds no form of (it holds 1329-DEF and 1329-AC 2025 and 2026), CGI art. 1586 sexies and 1586 quater
 /** Boxes B to E, shared by the liquidation and the instalments; null when the law holds no rule for the year. */
 function baseOf(year: number, turnoverCents: number, turnoverAnnualCents: number, valueAddedCents: number, noValueAddedCap = false): Base | null {
   const rate = cvaeRate({ year, turnoverCents: roundToEuro(turnoverAnnualCents) })

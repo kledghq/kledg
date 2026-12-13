@@ -22,6 +22,7 @@
  * 20261108090000_period_lock.
  */
 
+import { entryRecordingDate } from '@kledg/law'
 import { ConflictError, NotFoundError, ValidationError } from './errors'
 import { isDayWithin, requireDay, type CalendarDay } from './entry-date'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
@@ -97,14 +98,16 @@ export function assertEntryWritableInFiscalYear(
     )
   }
   const lockedThrough = calendarDayOf(fiscalYear.periodLockedThrough ?? null)
-  if (action !== 'delete' && lockedThrough && day <= lockedThrough) {
-    throw new ConflictError(closedPeriodMessage(lockedThrough))
+  if (action !== 'delete' && lockedThrough) {
+    // An operation of a closed period is recorded on the first day not yet closed, its own day stated (PCG art. 1031-4)
+    const recording = entryRecordingDate({ operationDate: day, firstOpenDay: addIsoDays(lockedThrough, 1) })
+    if (recording.occurrenceDateRequired) throw new ConflictError(closedPeriodMessage(lockedThrough, recording.recordedOn))
   }
 }
 
 /** Refusal of an entry dated in a closed period: where to book it instead (PCG art. 1031-4). */
-function closedPeriodMessage(lockedThrough: CalendarDay): string {
-  return `La période est clôturée jusqu'au ${formatIsoDateFr(lockedThrough)} (PCG art. 1031-4) : datez l'écriture du ${formatIsoDateFr(addIsoDays(lockedThrough, 1))} au plus tôt et indiquez sa date réelle en date de pièce.`
+function closedPeriodMessage(lockedThrough: CalendarDay, recordedOn: string): string {
+  return `La période est clôturée jusqu'au ${formatIsoDateFr(lockedThrough)} (PCG art. 1031-4) : datez l'écriture du ${formatIsoDateFr(recordedOn)} au plus tôt et indiquez sa date réelle en date de pièce.`
 }
 
 /** The fiscal year (among `fiscalYears`) whose days contain `day`. */

@@ -14,6 +14,7 @@
  * Uses nested structure with children arrays instead of linePath
  */
 
+// LAW-MISSING: the accounts of each line of the balance sheet (2050-SD, 2051-SD), PCG art. 821-1 and notice 2032-NOT-SD
 /**
  * Default config entry with nested children structure
  */

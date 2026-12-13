@@ -33,9 +33,10 @@
  */
 
 import type { VatPeriod } from './periods'
+import { isDeductibleFixedAssetsCode, isDeductibleOtherCode, VAT_RETURN_ACCOUNTS } from './classify'
 import { vatAccountsFor } from '@kledg/law'
 import { pickRootAccount } from '@/lib/accounting/root-account'
-import { chartAccount, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
+import { chartAccount, listedAccount, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
 import { isSelfAssessedDueCode, SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 
 export interface SettlementLine {
@@ -70,13 +71,15 @@ const SETTLEMENT_ACCOUNTS = {
   toPay: vatSubdivision('toPay'),
   credit: vatSubdivision('creditCarriedForward'),
   refund: vatSubdivision('refundRequested'),
-  roundingCharge: { code: '658', label: 'Pénalités et autres charges' },
-  roundingIncome: { code: '758', label: 'Indemnités et autres produits' },
+  // The rounding of the return to the euro: Kledg's choice of account, labels from the list of PCG art. 1121-1
+  roundingCharge: listedAccount('658'),
+  roundingIncome: listedAccount('758'),
 } as const
 
 const LABELS: Array<[string, string]> = [
   ['44574', 'TVA collectée en attente d’encaissement'],
   ...Object.values(SELF_ASSESSED_DUE_ACCOUNTS).map((a): [string, string] => [a.code, a.label]),
+  // LAW-MISSING: the accounts of the list before ANC 2022-06 (44526, 44527, 44528), PCG art. 1121-1 in its version before 2025
   ['44526', 'TVA due, autoliquidation en France'],
   ['44527', 'TVA autoliquidée, importations'],
   ['44528', 'TVA autoliquidée, achats auprès d’un assujetti non établi en France'],
@@ -89,14 +92,13 @@ const LABELS: Array<[string, string]> = [
 
 const labelOf = (code: string) => LABELS.find(([root]) => code.startsWith(root))?.[1] ?? `Compte ${code}`
 
-/** Accounts the settlement clears by their period movement. */
+/** Accounts the settlement clears by their period movement: 4457 except pending VAT and taxes assimilées, self-assessed VAT due, 44562, 44563, 44566 and 4456 (classify.ts, from @kledg/law). */
 const isSettledCode = (code: string) =>
-  (code.startsWith('4457') && !code.startsWith('44574') && !code.startsWith('44578')) ||
+  (code.startsWith(VAT_RETURN_ACCOUNTS.collected) && !code.startsWith(VAT_RETURN_ACCOUNTS.pendingCollected) && !code.startsWith(VAT_RETURN_ACCOUNTS.collectedOtherTaxes)) ||
   isSelfAssessedDueCode(code) ||
-  code.startsWith('44562') ||
-  code.startsWith('44563') ||
-  code.startsWith('44566') ||
-  code === '4456'
+  isDeductibleFixedAssetsCode(code) ||
+  code.startsWith(VAT_RETURN_ACCOUNTS.transferred) ||
+  isDeductibleOtherCode(code)
 
 /** "TVA-CA3-2026-09", "TVA-CA12-2026": the reference that makes the preparation idempotent. */
 export function settlementReference(period: Pick<VatPeriod, 'id' | 'form'>): string {
