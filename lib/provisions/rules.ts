@@ -36,9 +36,17 @@
  *   deductible: retirement allowances (same article), fines and penalties
  *   (CGI art. 39, 2). BOFiP BOI-BIC-PROV-20-10 (conditions de fond) and
  *   BOI-BIC-PROV-20-20 (conditions de forme).
- * - CGI art. 272, 1: the VAT collected on a receivable that becomes
- *   definitively uncollectable is recovered, so a doubtful receivable is
- *   written down on its amount excluding tax.
+ * - The VAT collected on a sale that is cancelled, or whose receivable
+ *   becomes definitively irrecoverable, is taken back, so a doubtful
+ *   receivable is written down on its amount excluding tax. Until
+ *   2026-12-31: CGI art. 272, 1
+ *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031817248).
+ *   From 2027-01-01: CIBS art. L214-12 (cancelled sale,
+ *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525629)
+ *   and L214-14 (irrecoverable receivable,
+ *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525625);
+ *   the liquidation judiciaire stays under CGI art. 272, 1, second
+ *   paragraph. The conditions are lostReceivableVat below.
  */
 
 export const PROVISION_CATEGORIES = ['RISK_CHARGE', 'FIXED_ASSET', 'INVENTORY', 'RECEIVABLE', 'SECURITY'] as const
@@ -289,11 +297,75 @@ export function fixedAssetImpairmentCents(netBookValueCents: number, currentValu
 /**
  * Amount excluding tax of a receivable including tax, in cents: the base of
  * its impairment, since the VAT is recovered if it is lost (CGI art. 272,
- * 1). `vatRateBp` in basis points (2000 = 20 %).
+ * 1 until 2026-12-31; CIBS art. L214-14 from 2027-01-01). `vatRateBp` in
+ * basis points (2000 = 20 %).
  */
 export function receivableBaseExclTaxCents(inclTaxCents: number, vatRateBp: number): number {
   if (vatRateBp < 0) throw new RangeError('VAT rate must not be negative')
   return Math.round((inclTaxCents * 10_000) / (10_000 + vatRateBp))
+}
+
+/**
+ * What happened to an unpaid sale:
+ * - unpaid: the customer is late, nothing else;
+ * - cancelled: the sale is cancelled or terminated;
+ * - irrecoverable: the receivable is definitively irrecoverable (a
+ *   certificate of irrecoverability, the closing of the insolvency
+ *   proceedings without payment, fruitless pursuits);
+ * - court_ordered_liquidation: a court ordered the customer's liquidation
+ *   judiciaire: the VAT can be taken back from the day of the judgment.
+ */
+export type LostReceivableEvent = 'unpaid' | 'cancelled' | 'irrecoverable' | 'court_ordered_liquidation'
+
+export interface LostReceivableVat {
+  recoverable: boolean
+  /** VAT the seller takes back (debit 44571), cents; 0 when not recoverable. */
+  recoverableCents: number
+  /** Why, or what is missing (French). */
+  reason: string
+  /** Text in force on the day of the event (French citation). */
+  source: string
+}
+
+/** First day of CIBS art. L214-12 and L214-14, which take over CGI art. 272, 1 (ordonnance 2025-1247). */
+const CIBS_VAT_FROM = '2027-01-01'
+
+/**
+ * Whether the VAT collected on a sale can be taken back, and how much:
+ * the sale is cancelled, its receivable is definitively irrecoverable, or
+ * a court ordered the customer's liquidation judiciaire. A late payment
+ * alone gives nothing back. Until 2026-12-31 the seller must first correct
+ * the invoice (a credit note, or a duplicate of the invoice marked as
+ * unpaid for its amount excluding tax and its VAT that cannot be deducted,
+ * CGI art. 272, 1, third paragraph); from 2027-01-01 CIBS art. L214-12 and
+ * L214-14 do not name that correction, which the liquidation judiciaire,
+ * still under CGI art. 272, 1, keeps. Same rule as vatRecoveryOnUnpaidSale
+ * of @kledg/law (compared in the tests; this module is used by the client
+ * and holds the rule itself).
+ *
+ * Booking, once recoverable: debit 654 "Pertes sur créances irrécouvrables"
+ * for the amount excluding tax and 44571 for this VAT, credit 411 or 416
+ * for the receivable including tax; the impairment (491) is then reversed.
+ */
+export function lostReceivableVat(input: { asOf: string; event: LostReceivableEvent; invoiceCorrected: boolean; vatCents: number }): LostReceivableVat {
+  const cibs = input.asOf >= CIBS_VAT_FROM
+  const source =
+    input.event === 'court_ordered_liquidation' || !cibs ? 'CGI art. 272, 1' : input.event === 'cancelled' ? 'CIBS art. L214-12' : 'CIBS art. L214-14'
+  const no = (reason: string): LostReceivableVat => ({ recoverable: false, recoverableCents: 0, reason, source })
+  if (input.event === 'unpaid') {
+    return no('Un simple retard de paiement ne permet pas de récupérer la TVA : il faut que la vente soit annulée, que la créance soit définitivement irrécouvrable ou que la liquidation judiciaire du client soit prononcée.')
+  }
+  const correctionRequired = !cibs || input.event === 'court_ordered_liquidation'
+  if (correctionRequired && !input.invoiceCorrected) {
+    return no('Rectifiez d’abord la facture initiale : un avoir, ou un duplicata de la facture portant la mention « Facture demeurée impayée pour la somme de ... € (prix hors taxe) et pour la somme de ... € (TVA correspondante) qui ne peut faire l’objet d’une déduction ».')
+  }
+  const reason =
+    input.event === 'cancelled'
+      ? 'Vente annulée ou résiliée : la TVA collectée est récupérée.'
+      : input.event === 'irrecoverable'
+        ? 'Créance définitivement irrécouvrable : la TVA collectée est récupérée.'
+        : 'Liquidation judiciaire du client prononcée : la TVA collectée peut être récupérée dès la date du jugement.'
+  return { recoverable: true, recoverableCents: Math.max(input.vatCents, 0), reason, source }
 }
 
 /** Share `rateBp` (basis points, 5000 = 50 %) of an amount, in cents, rounded half up. */
