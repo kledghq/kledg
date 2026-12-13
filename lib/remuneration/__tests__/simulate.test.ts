@@ -3,7 +3,8 @@
  * examples per status, the TNS dividends above 10 % of the capital, PFU
  * against the scale, the IS thresholds, the legal reserve, the income tax
  * and the optimiser. Fictitious figures. Sources: CGI art. 83, 158, 197,
- * 200 A, 219; CSS art. L131-6, L136-8 (LFSS 2026); C. com. L232-10;
+ * 200 A, 219, 223 sexies, 1657; CSS art. L131-6, L136-2, L136-3, L136-8
+ * (LFSS 2026); C. com. L232-10;
  * décret n° 2024-688; PASS 2026 (48 060 €).
  */
 
@@ -77,14 +78,15 @@ describe('income tax (CGI art. 197, scale of LFI 2026)', () => {
 describe('assimilé salarié contributions (cadre, 2026)', () => {
   it('computes each contribution on its base for a gross pay of 40 000 €', () => {
     const pay = employeePay(k(40_000))
-    // Employer: 13 + 8,55 + 2,11 + 5,25 + 0,30 + 0,10 + 0,75 + 4,72 + 1,29 + 0,04 + 1,50 + 0,55 + 0,68 = 38,84 %
-    expect(pay.employerCents).toBe(k(15_536))
-    // Employee: 6,90 + 0,40 + 3,15 + 0,86 + 0,02 % of the gross, CSG and CRDS 9,7 % of 98,25 %
-    expect(pay.employeeCents).toBe(k(8_344.1))
-    expect(pay.netCents).toBe(k(31_655.9))
-    // The non deductible CSG and CRDS (2,9 % of 39 300 €) stay taxable
-    expect(pay.taxableCents).toBe(k(32_795.6))
-    expect(pay.employee.find((l) => l.id === 'csg-crds')?.baseCents).toBe(k(39_300))
+    // Employer: 13 + 8,55 + 2,11 + 5,25 + 0,30 + 0,10 + 0,75 + 4,72 + 1,29 + 0,036 + 1,50 + 0,55 + 0,68 = 38,836 %
+    expect(pay.employerCents).toBe(k(15_534.4))
+    // Employee: 6,90 + 0,40 + 3,15 + 0,86 + 0,024 % of the gross, CSG and CRDS 9,7 % of 39 900 €
+    expect(pay.employeeCents).toBe(k(8_403.9))
+    expect(pay.netCents).toBe(k(31_596.1))
+    // The non deductible CSG and CRDS (2,9 % of 39 900 €) stay taxable
+    expect(pay.taxableCents).toBe(k(32_753.2))
+    // CSS art. L136-2, I: 98,25 % of 40 000 € plus the employer's prévoyance contribution (600 €) without reduction
+    expect(pay.employee.find((l) => l.id === 'csg-crds')?.baseCents).toBe(k(39_900))
   })
 
   it('adds the T2 contributions above the PASS (48 060 €)', () => {
@@ -184,7 +186,7 @@ describe('SASU président, 100 000 € before pay (worked example)', () => {
 })
 
 describe('EURL gérant majoritaire (TNS), 50 000 € before pay (worked example)', () => {
-  it('all in dividends: the part above 10 % of capital and current account bears the TNS contributions (CSS L131-6)', () => {
+  it('all in dividends: the part above 10 % of capital and current account bears the TNS contributions (CSS L136-3, II, 2°)', () => {
     const s = simulateScenario(EURL, 0, 'allDividends')
     // IS 42 500 x 15 % + 7 500 x 25 % = 8 250; legal reserve 1 000 (a tenth of the capital, below 5 %)
     expect(s.company.corporateTaxCents).toBe(k(8_250))
@@ -235,8 +237,51 @@ describe('PFU against the scale (CGI art. 200 A, 158, 3, 2°)', () => {
   it('prefers the PFU for a household already in the top brackets', () => {
     const s = simulateScenario({ ...SASU, otherIncomeCents: k(250_000) }, 0)
     expect(s.dividends.taxation).toBe('pfu')
-    expect(s.incomeTax.directorCents).toBe(k(10_144))
-    expect(s.incomeTax.other?.directorCents).toBeGreaterThan(k(10_144))
+    // PFU of 12,8 % on 79 250 € of dividends, plus the contribution on high incomes: 3 % of the 79 250 € above
+    // 250 000 € of revenu fiscal de référence for a single person (CGI art. 223 sexies).
+    expect(s.incomeTax.highIncomeContributionCents).toBe(k(2_377.5))
+    expect(s.incomeTax.directorCents).toBe(k(10_144 + 2_377.5))
+    expect(s.incomeTax.other?.directorCents).toBeGreaterThan(k(10_144 + 2_377.5))
+  })
+
+  it('owes no contribution on high incomes under the threshold, doubled for a couple', () => {
+    expect(simulateScenario(SASU, 0).incomeTax.highIncomeContributionCents).toBe(0)
+    const couple = simulateScenario({ ...SASU, otherIncomeCents: k(250_000), householdParts: 2 }, 0)
+    expect(couple.incomeTax.highIncomeContributionCents).toBe(0)
+  })
+
+  it('counts the whole dividends in the reference income at the scale too (the 40 % abatement is added back)', () => {
+    const s = simulateScenario({ ...SASU, otherIncomeCents: k(250_000), dividendTaxation: 'bareme' }, 0)
+    // 79 250 € of dividends less the deductible CSG (6,8 %): 3 % of 73 861 €
+    expect(s.incomeTax.highIncomeContributionCents).toBe(k(2_215.83))
+  })
+
+  it('says the contribution on high incomes is in the tax, and names the year of the ceiling', () => {
+    const high = simulate({ ...SASU, otherIncomeCents: k(250_000) }).notes.join(' ')
+    expect(high).toContain('223 sexies')
+    expect(simulate(SASU).notes.join(' ')).not.toContain('223 sexies')
+    expect(simulate({ ...SASU, ceilingYear: 2025 }).notes.join(' ')).toContain('SMIC de 2025')
+    expect(simulate({ ...SASU, ceilingYear: 2027 }).notes.join(' ')).toContain('Le plafond de la sécurité sociale 2027 n’est pas dans Kledg')
+    expect(simulate(SASU).notes.join(' ')).toContain('taux notifié')
+    expect(simulate({ ...SASU, accidentRateBp: 120 }).notes.join(' ')).not.toContain('taux notifié')
+  })
+})
+
+describe('optional inputs (RemunerationInputsSchema)', () => {
+  it('accepts a simulation without them and with them, and refuses a versement mobilité rate above 5 %', () => {
+    expect(RemunerationInputsSchema.safeParse(SASU).success).toBe(true)
+    const full = { ...SASU, familyShareBp: 4_000, ceilingYear: 2025, tnsTraining: 'craft', headcount: 60, accidentRateBp: 120, mobilityRateBp: 295 }
+    expect(RemunerationInputsSchema.parse(full)).toMatchObject({ headcount: 60, tnsTraining: 'craft', ceilingYear: 2025 })
+    expect(RemunerationInputsSchema.safeParse({ ...SASU, mobilityRateBp: 600 }).success).toBe(false)
+    expect(RemunerationInputsSchema.safeParse({ ...SASU, tnsTraining: 'farmer' }).success).toBe(false)
+    expect(RemunerationInputsSchema.safeParse({ ...SASU, headcount: 1.5 }).success).toBe(false)
+  })
+
+  it('costs more for the company from eleven and from fifty employees', () => {
+    const cost = (headcount: number) => simulateScenario({ ...SASU, headcount, mobilityRateBp: 200 }, k(60_000)).pay.grossCents ?? 0
+    // Within the same budget, a higher employer rate leaves a lower gross pay
+    expect(cost(11)).toBeLessThan(cost(10))
+    expect(cost(50)).toBeLessThan(cost(11))
   })
 })
 
@@ -332,6 +377,8 @@ describe('inputs, sources and plain words', () => {
 
   it('cites the TNS texts for a gérant, the URSSAF rates for a président', () => {
     expect(sourcesFor('tns').map((s) => s.label).join(' ')).toContain('L131-6')
+    expect(sourcesFor('tns').map((s) => s.label).join(' ')).toContain('L136-3, II, 2°')
+    expect(sourcesFor('assimile').map((s) => s.label).join(' ')).toContain('L136-2')
     expect(sourcesFor('assimile').map((s) => s.label).join(' ')).toContain('URSSAF')
     expect(sourcesFor('assimile').every((s) => s.url.startsWith('https://'))).toBe(true)
   })

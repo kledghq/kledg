@@ -11,6 +11,7 @@ import { AmountInput } from '@/components/ui/amount-input'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DateInput } from '@/components/ui/date-input'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -28,7 +29,18 @@ const LIABILITY: Record<PayrollTaxView['liability'], string> = {
   liable: 'Redevable',
   'not-liable': 'Non redevable',
   franchise: "Non redevable (chiffre d'affaires sous les seuils de la franchise)",
+  'group-exempt': 'Exonérée (membre d’un assujetti unique, CGI art. 231 A)',
   unknown: 'À déterminer',
+}
+const TERRITORY: Record<PayrollTaxView['data']['territory'], string> = {
+  mainland: 'Métropole',
+  guadeloupe_martinique_reunion: 'Guadeloupe, Martinique, La Réunion (2,95 %)',
+  guyane_mayotte: 'Guyane, Mayotte (2,55 %)',
+}
+const EVENT: Record<'none' | NonNullable<PayrollTaxView['data']['event']>['kind'], string> = {
+  none: 'Aucun',
+  transfer_or_end: 'Cession ou cessation d’activité',
+  death: 'Décès de l’employeur',
 }
 const FREQUENCY: Record<PayrollTaxView['frequency'], string> = {
   monthly: 'Relevés 2501 mensuels (taxe de l’année précédente au-delà de 10 000 €)',
@@ -57,6 +69,12 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
   const [association, setAssociation] = React.useState(view.data.association)
   const [ratio, setRatio] = React.useState(view.data.ratioPercent === null ? '' : String(view.data.ratioPercent).replace('.', ','))
   const [previous, setPrevious] = React.useState<number | null>(view.data.previousYearTaxCents)
+  const [territory, setTerritory] = React.useState(view.data.territory)
+  const [groupMember, setGroupMember] = React.useState(view.data.vatGroup !== null)
+  const [groupDeductible, setGroupDeductible] = React.useState<number | null>(view.data.vatGroup?.deductibleTurnoverCents ?? null)
+  const [groupTaxable, setGroupTaxable] = React.useState<number | null>(view.data.vatGroup?.taxableTurnoverCents ?? null)
+  const [eventKind, setEventKind] = React.useState<keyof typeof EVENT>(view.data.event?.kind ?? 'none')
+  const [eventDate, setEventDate] = React.useState(view.data.event?.date ?? '')
   const [saving, setSaving] = React.useState(false)
 
   const save = async () => {
@@ -66,12 +84,18 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
       toast.error('Le rapport est un pourcentage de 0 à 100, avec deux décimales au plus.')
       return
     }
+    if (eventKind !== 'none' && !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) {
+      toast.error('Indiquez la date de la cession, de la cessation ou du décès.')
+      return
+    }
+    const vatGroup = groupMember ? { deductibleTurnoverCents: groupDeductible ?? 0, taxableTurnoverCents: groupTaxable ?? 0 } : null
+    const event = eventKind === 'none' ? null : { kind: eventKind, date: eventDate }
     setSaving(true)
     try {
       await sendJson(
         `/api/companies/${encodeURIComponent(companyId)}/payroll-tax`,
         'PUT',
-        { year: view.year, data: { employees, association, ratioPercent, previousYearTaxCents: previous, note: view.data.note } },
+        { year: view.year, data: { employees, association, ratioPercent, previousYearTaxCents: previous, territory, vatGroup, event, note: view.data.note } },
         SAVE_ERROR,
       )
       toast.success(`Taxe sur les salaires ${view.year} enregistrée`)
@@ -127,6 +151,57 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
             Association, fondation, syndicat ou mutuelle&nbsp;: abattement de l’article 1679 A du CGI
           </Label>
         </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Lieu d’établissement de l’employeur" htmlFor="ts-territory" hint="Outre-mer, un taux unique remplace le barème, sans taux majorés (CGI, art. 231, 2 bis et 5).">
+            <Select value={territory} onValueChange={(v) => setTerritory(v as typeof territory)} disabled={!canWrite}>
+              <SelectTrigger id="ts-territory" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(TERRITORY) as Array<keyof typeof TERRITORY>).map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {TERRITORY[t]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label={`Événement de l’année ${view.year}`} htmlFor="ts-event" hint="La déclaration 2502 est alors due dans les soixante jours (cession, cessation) ou dans les six mois (décès), au plus tard le 15 janvier (CGI, annexe III, art. 369, 4).">
+            <Select value={eventKind} onValueChange={(v) => setEventKind(v as keyof typeof EVENT)} disabled={!canWrite}>
+              <SelectTrigger id="ts-event" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(EVENT) as Array<keyof typeof EVENT>).map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {EVENT[k]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          {eventKind !== 'none' ? (
+            <Field label="Date de l’événement" htmlFor="ts-event-date">
+              <DateInput id="ts-event-date" value={eventDate} onValueChange={setEventDate} disabled={!canWrite} />
+            </Field>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-2">
+          <Checkbox id="ts-vat-group" checked={groupMember} onCheckedChange={(c) => setGroupMember(c === true)} disabled={!canWrite} />
+          <Label htmlFor="ts-vat-group" className="font-normal">
+            Membre d’un assujetti unique à la TVA (groupe TVA)&nbsp;: exonération de l’article 231 A du CGI
+          </Label>
+        </div>
+        {groupMember ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={`Chiffre d’affaires du groupe ouvrant droit à déduction en ${view.year - 1}`} htmlFor="ts-group-deductible">
+              <AmountInput id="ts-group-deductible" value={groupDeductible} onValueChange={setGroupDeductible} disabled={!canWrite} />
+            </Field>
+            <Field label={`Chiffre d’affaires imposable à la TVA du groupe en ${view.year - 1}`} htmlFor="ts-group-taxable" hint="L’exonération demande au moins 90 %, et que la société ne soit pas redevable seule.">
+              <AmountInput id="ts-group-taxable" value={groupTaxable} onValueChange={setGroupTaxable} disabled={!canWrite} />
+            </Field>
+          </div>
+        ) : null}
         {canWrite ? (
           <div className="flex justify-end">
             <Button onClick={() => void save()} loading={saving}>
@@ -248,11 +323,21 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
               </CardHeader>
               <CardContent className="divide-y">
                 <Line label="A. Rémunérations imposables" value={<Amount value={euros(c.baseCents)} decimals={0} />} />
-                <Line label="A1. Fraction entre le premier et le second seuil" value={<Amount value={euros(c.firstBracketCents)} decimals={0} />} />
-                <Line label="A2. Fraction au-delà du second seuil" value={<Amount value={euros(c.secondBracketCents)} decimals={0} />} />
-                <Line label="Taxe à 4,25 % sur A" value={<Amount value={euros(c.taxBaseCents)} decimals={0} />} />
-                <Line label="Majoration de 4,25 % sur A1 (taux de 8,50 %)" value={<Amount value={euros(c.taxFirstCents)} decimals={0} />} />
-                <Line label="Majoration de 9,35 % sur A2 (taux de 13,60 %)" value={<Amount value={euros(c.taxSecondCents)} decimals={0} />} />
+                {c.baseRateHundredths === 425 ? (
+                  <>
+                    <Line label="A1. Fraction entre le premier et le second seuil" value={<Amount value={euros(c.firstBracketCents)} decimals={0} />} />
+                    <Line label="A2. Fraction au-delà du second seuil" value={<Amount value={euros(c.secondBracketCents)} decimals={0} />} />
+                    <Line label="Taxe à 4,25 % sur A" value={<Amount value={euros(c.taxBaseCents)} decimals={0} />} />
+                    <Line label="Majoration de 4,25 % sur A1 (taux de 8,50 %)" value={<Amount value={euros(c.taxFirstCents)} decimals={0} />} />
+                    <Line label="Majoration de 9,35 % sur A2 (taux de 13,60 %)" value={<Amount value={euros(c.taxSecondCents)} decimals={0} />} />
+                  </>
+                ) : (
+                  <Line
+                    label={`Taxe à ${(c.baseRateHundredths / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} % sur A`}
+                    value={<Amount value={euros(c.taxBaseCents)} decimals={0} />}
+                    hint="Taux unique outre-mer, sans taux majorés (CGI, art. 231, 2 bis et 5)"
+                  />
+                )}
                 <Line label="Total" value={<Amount value={euros(c.grossCents)} decimals={0} />} />
                 <Line label={`Après le rapport de ${c.ratioPercent} %`} value={<Amount value={euros(c.afterRatioCents)} decimals={0} />} />
                 <Line label={c.franchise ? 'Franchise (1 200 € ou moins)' : 'Décote'} value={<Amount value={euros(c.decoteCents)} decimals={0} />} hint="CGI, art. 1679" />

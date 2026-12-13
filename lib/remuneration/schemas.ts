@@ -7,6 +7,7 @@
  */
 
 import { z } from 'zod'
+import { TNS_TRAINING_KINDS } from './rules'
 
 const MAX_CENTS = 100_000_000_000_000
 const cents = (message: string) => z.number({ error: message }).int(message).min(0, message).max(MAX_CENTS, 'Montant trop élevé')
@@ -34,11 +35,11 @@ export const RemunerationInputsSchema = z.object({
   capitalCents: cents('Capital invalide'),
   legalReserveCents: cents('Réserve légale invalide'),
   priorLossesCents: cents('Report à nouveau débiteur invalide'),
-  /** Share of the capital held by the director (and, for a TNS, the household), in basis points. */
+  /** Share of the capital held by the director himself, in basis points: his dividends. */
   shareBp: bp('Part du capital invalide : entre 0 et 100 %'),
-  /** Share premiums held by the director (TNS threshold of CSS L131-6). */
+  /** Share premiums held by the director, the spouse or PACS partner and the minor children (TNS threshold of CSS art. L136-3, II, 2°). */
   premiumsCents: cents('Primes d’émission invalides'),
-  /** Average balance of the director's current account over the year (TNS threshold of CSS L131-6). */
+  /** Average balance over the year of the current accounts of the same persons (TNS threshold of CSS art. L136-3, II, 2°). */
   currentAccountCents: cents('Compte courant invalide'),
   /** Parts of quotient familial of the household, by quarters (1, 1,5, 2, 2,5...). */
   householdParts: z
@@ -53,6 +54,21 @@ export const RemunerationInputsSchema = z.object({
   distributionBp: bp('Part distribuée invalide : entre 0 et 100 %'),
   /** Share of the budget spent on the director's pay in the "mix" scenario (slider). */
   mixBp: bp('Part de la rémunération invalide : entre 0 et 100 %'),
+  /**
+   * TNS: share of the capital held by the spouse or PACS partner and the minor children. Their capital and
+   * their dividends count with the director's in the 10 % threshold (CSS art. L136-3, II, 2°). Absent: none.
+   */
+  familyShareBp: bp('Part du capital du conjoint et des enfants invalide\u00a0: entre 0 et 100 %').optional(),
+  /** Year of the social security ceiling and of the SMIC (the year the fiscal year ends). Absent: the rules year. */
+  ceilingYear: z.number({ error: 'Année du plafond invalide' }).int('Année du plafond invalide').min(2000, 'Année du plafond invalide').max(2100, 'Année du plafond invalide').optional(),
+  /** TNS: training contribution of a trader (0,25 % of the ceiling), with a conjoint collaborateur (0,34 %) or of a craft business (0,29 %). Absent: trader. */
+  tnsTraining: z.enum(TNS_TRAINING_KINDS, { error: 'Contribution à la formation inconnue\u00a0: trade, trade_with_spouse ou craft' }).optional(),
+  /** Assimilé salarié: headcount of the company (FNAL from 50; forfait social, versement mobilité and 1 % training contribution from 11). Absent: fewer than eleven. */
+  headcount: z.number({ error: 'Effectif invalide' }).int('Effectif invalide').min(0, 'Effectif invalide').max(1_000_000, 'Effectif invalide').optional(),
+  /** Assimilé salarié: AT/MP rate notified to the company, in basis points. Absent: an indicative 0,75 %. */
+  accidentRateBp: z.number({ error: 'Taux d’accidents du travail invalide' }).int('Taux d’accidents du travail invalide').min(0, 'Taux d’accidents du travail invalide').max(10_000, 'Taux d’accidents du travail invalide').optional(),
+  /** Assimilé salarié: rate of the versement mobilité where the company is set up, in basis points; applied from eleven employees. Absent: none. */
+  mobilityRateBp: z.number({ error: 'Taux du versement mobilité invalide' }).int('Taux du versement mobilité invalide').min(0, 'Taux du versement mobilité invalide').max(500, 'Taux du versement mobilité invalide\u00a0: 5 % au plus').optional(),
 })
 export type RemunerationInputs = z.infer<typeof RemunerationInputsSchema>
 

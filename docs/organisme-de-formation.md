@@ -126,9 +126,10 @@ d'affectation).
 
 ## Bilan pédagogique et financier
 
-Chaque prestataire déclaré adresse avant le 30 avril de chaque année, sur Mon
-Activité Formation, le bilan de son **dernier exercice comptable clos**
-(Code du travail, art. L6352-11, R6352-22, R6352-23 ; cerfa n° 10443*17,
+Chaque prestataire déclaré adresse avant le 30 avril de chaque année (Code du
+travail, art. R6352-23, qui permet l'envoi dématérialisé, sur Mon Activité
+Formation) le bilan de son **dernier exercice comptable clos**
+(art. L6352-11, R6352-22 ; cerfa n° 10443*17,
 notice n° 50199#17). Kledg le prépare par exercice, le dernier clos par
 défaut.
 
@@ -156,16 +157,18 @@ seules les prolongations annoncées sont affichées
 | Rapport d'assujettissement | Recettes sans droit à déduction / total des recettes de l'année précédente, lues comme pour le coefficient de taxation ; arrondi à l'unité inférieure (faculté) ; de 10 à 20 %, le tableau de lissage (10 donne 0, 11 donne 2... 20 donne 20) ; un rapport saisi l'emporte (première année, recettes hors du champ de la TVA) | BOI-TPS-TS-20-30 §80 et §220 ; notice 2502 |
 | Assiette | Base annuelle de chaque salarié, saisie : rémunérations retenues pour la CSG, sans l'abattement de 1,75 % ; les comptes 641 et 644 servent de contrôle | CGI, art. 231, 1 |
 | Calcul | Bases additionnées par tranche (A, A1, A2) puis arrondies à l'euro ; 4,25 % de A, 4,25 % de plus sur A1, 9,35 % de plus sur A2 (taux de 8,50 % et 13,60 %), chacun arrondi ; rapport appliqué au total | art. 231, 2 bis ; notice 2502, exemple 5 |
-| Seuils | 2025 : 9 147 € et 18 259 € ; 2026 : 9 229 € et 18 423 € par salarié et par an ; autres années non calculées | Notices 2501-SD 2025 et 2026 |
+| Seuils | De 2019 à la dernière année publiée, lus dans la version de l'article 231 qui porte les montants de l'année (`payrollTaxYearRules`, règle Catala `payrollTaxThresholds` de `@kledg/law`) : 2025 : 9 147 € et 18 259 € ; 2026 : 9 229 € et 18 423 € par salarié et par an ; une année sans seuils publiés n'est pas calculée | CGI, art. 231, 2 bis ; notices 2501-SD 2025 et 2026 |
+| Outre-mer | Employeur établi en Guadeloupe, en Martinique ou à La Réunion : taux unique de 2,95 % ; en Guyane ou à Mayotte : 2,55 % ; pas de taux majorés (territoire saisi, `territory`) | CGI, art. 231, 2 bis, second alinéa, et 5 |
+| Membre d'un assujetti unique | Exonération quand la société ne serait pas redevable seule et que 90 % au moins du chiffre d'affaires imposable du groupe de l'année précédente ouvre droit à déduction (chiffres du groupe saisis, `vatGroup`). Sous 90 %, la société est redevable et Kledg ne calcule pas la taxe : le rapport applicable est à déterminer | CGI, art. 231 A (depuis le 16 février 2025) |
 | Franchise et décote | Rien de dû jusqu'à 1 200 € ; jusqu'à 2 040 €, décote de 3/4 de la différence | CGI, art. 1679 |
-| Abattement | Associations, fondations, syndicats, mutuelles : 24 041 € en 2025, 24 256 € en 2026, après franchise et décote, jamais remboursé | CGI, art. 1679 A ; notice 2502 C.4 ; BOI-TPS-TS-30 §560 |
-| Paiement | Relevés 2501 mensuels si la taxe de l'année précédente dépassait 10 000 €, trimestriels de 4 000 € à 10 000 € (15 avril, 15 juillet, 15 octobre), sinon annuel ; pas de relevé pour décembre ni le 4e trimestre ; déclaration 2502 et solde au 15 janvier (31 janvier admis) ; ni relevé ni déclaration quand la taxe calculée est nulle (franchise de 1 200 €, décote, abattement) | ann. III, art. 369, 5 ; notice 2501 ; BOI-TPS-TS-40 §280 |
+| Abattement | Associations, fondations, syndicats, mutuelles : le montant de l'année, lu dans la version de l'article 1679 A qui le porte (24 041 € en 2025, 24 256 € en 2026), après franchise et décote, jamais remboursé | CGI, art. 1679 A ; notice 2502 C.4 ; BOI-TPS-TS-30 §560 |
+| Paiement | Relevés 2501 mensuels si la taxe de l'année précédente dépassait 10 000 €, trimestriels de 4 000 € à 10 000 € (15 avril, 15 juillet, 15 octobre), sinon annuel ; pas de relevé pour décembre ni le 4e trimestre ; déclaration 2502 et solde au 15 janvier (31 janvier admis) ; après une cession ou une cessation d'activité dans l'année, déclaration dans les soixante jours, après le décès de l'employeur dans les six mois, au plus tard le 15 janvier, sans tolérance (événement saisi, `event`) ; ni relevé ni déclaration quand la taxe calculée est nulle (franchise de 1 200 €, décote, abattement) | ann. III, art. 369, 3, 4 et 5 ; notice 2501 ; BOI-TPS-TS-40 §280 |
 | Écriture | Brouillon 6311 / 447 au 31 décembre, référence `TS-<année>` | PCG, liste des comptes |
 
 La taxe de l'année précédente vient de Kledg quand ses bases y sont saisies,
 sinon du montant saisi. Le calendrier lit la situation enregistrée avec les
-rémunérations (redevable, fréquence), sans relire les comptes. Non couverts :
-taux des DOM, exonérations particulières (art. 231 bis), secteurs distincts,
+rémunérations (redevable, fréquence, événement), sans relire les comptes. Non couverts :
+exonérations particulières (art. 231 bis), secteurs distincts,
 calcul mois par mois des relevés (seuils au douzième ou au quart) et
 régularisation de fin d'année.
 
@@ -222,10 +225,10 @@ société : les quatre politiques `kledg_rls_*` sur `companyId`
 ## Sources
 
 - [CGI, ann. II, art. 205 et 206](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000036174761/), [art. 207](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031699880), [art. 242 nonies A](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000050811276)
-- [CGI, art. 261, 4, 4° a](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042909959/), [art. 293 B](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000045035275), [art. 231](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051764961), [art. 1679](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000026950015), [art. 1679 A](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049641164)
+- [CGI, art. 261, 4, 4° a](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042909959/), [art. 293 B](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000045035275), [art. 231](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054370158), [art. 231 A](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051203013), [annexe III, art. 369](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000026848794), [art. 1679](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000026950015), [art. 1679 A](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373070)
 - [BOI-TVA-DED-20-10](https://bofip.impots.gouv.fr/bofip/1637-PGP.html), [BOI-TVA-DED-20-10-20](https://bofip.impots.gouv.fr/bofip/1665-PGP.html), [BOI-TVA-DED-20-10-40](https://bofip.impots.gouv.fr/bofip/1674-PGP.html), [BOI-TVA-DED-60-10](https://bofip.impots.gouv.fr/bofip/1678-PGP.html), [BOI-TVA-DED-20-20](https://bofip.impots.gouv.fr/bofip/1404-PGP.html), [BOI-TVA-CHAMP-30-10-20-50](https://bofip.impots.gouv.fr/bofip/943-PGP.html), [BOI-TVA-DECLA-30-20-20-10](https://bofip.impots.gouv.fr/bofip/140-PGP.html)
 - [BOI-TPS-TS-20-30](https://bofip.impots.gouv.fr/bofip/6693-PGP.html/identifiant=BOI-TPS-TS-20-30-20220330), [BOI-TPS-TS-30](https://bofip.impots.gouv.fr/bofip/6686-PGP.html/identifiant=BOI-TPS-TS-30-20200624), [BOI-TPS-TS-40](https://bofip.impots.gouv.fr/bofip/6683-PGP.html/identifiant=BOI-TPS-TS-40-20200624)
 - Notices [3310-CA3-SD 2026](https://www.impots.gouv.fr/sites/default/files/formulaires/3310-ca3-sd/2026/3310-ca3-sd_5426.pdf), [3517-S-SD 2026](https://www.impots.gouv.fr/sites/default/files/formulaires/3517-s-sd/2026/3517-s-sd_5424.pdf), [2501-SD 2026](https://www.impots.gouv.fr/sites/default/files/formulaires/2501-sd/2026/2501-sd_5272.pdf), [2501-SD 2025](https://www.impots.gouv.fr/sites/default/files/formulaires/2501-sd/2025/2501-sd_4914.pdf), [2502-SD](https://www.impots.gouv.fr/sites/default/files/formulaires/2502-sd/2025/2502-sd_5241.pdf) ; [impots.gouv.fr, taxe sur les salaires](https://www.impots.gouv.fr/professionnel/questions/comment-declarer-et-payer-ma-taxe-sur-les-salaires-ts)
-- Code du travail, [art. L6352-11](https://code.travail.gouv.fr/code-du-travail/l6352-11), [art. R6352-22 à R6352-24](https://www.legifrance.gouv.fr/codes/id/LEGISCTA000018522310), [art. L6351-6](https://code.travail.gouv.fr/code-du-travail/l6351-6) ; [cerfa n° 10443*17](https://www.formulaires.service-public.gouv.fr/gf/cerfa_10443_17.do) et [notice n° 50199#17](https://www.formulaires.service-public.gouv.fr/gf/getNotice.do?cerfaNotice=50199&cerfaFormulaire=10443) ; [Mon Activité Formation](https://www.monactiviteformation.emploi.gouv.fr/mon-activite-formation/) ; [DREETS Bretagne, campagne 2026](https://bretagne.dreets.gouv.fr/Campagne-2026-Depot-de-votre-Bilan-pedagogique-et-financier-BPF)
+- Code du travail, [art. L6352-11](https://code.travail.gouv.fr/code-du-travail/l6352-11), [art. R6352-22](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000039355607), [art. R6352-23](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043766609), [art. L6351-6](https://code.travail.gouv.fr/code-du-travail/l6351-6) ; [cerfa n° 10443*17](https://www.formulaires.service-public.gouv.fr/gf/cerfa_10443_17.do) et [notice n° 50199#17](https://www.formulaires.service-public.gouv.fr/gf/getNotice.do?cerfaNotice=50199&cerfaFormulaire=10443) ; [Mon Activité Formation](https://www.monactiviteformation.emploi.gouv.fr/mon-activite-formation/) ; [DREETS Bretagne, campagne 2026](https://bretagne.dreets.gouv.fr/Campagne-2026-Depot-de-votre-Bilan-pedagogique-et-financier-BPF)
 - [Décret n° 2020-1545 du 9 décembre 2020](https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000042636412) (DREETS, DRIEETS)
 - [PCG, liste des comptes 2025](https://www.anc.gouv.fr/files/anc/files/1_Normes_fran%C3%A7aises/Plans%20comptables/Plan-de-comptes-PCG-2025.pdf) (6311, 447, 44566, 658, 758)

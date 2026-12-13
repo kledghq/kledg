@@ -106,7 +106,7 @@ export function registerTrainingReadTools(server: McpServer, guard: CompanyGuard
       title: 'Bilan pédagogique et financier',
       description: describeTool({
         summary:
-          'The bilan pédagogique et financier (cerfa 10443*17) of a closed fiscal year of a training organisation (Code du travail L6352-11, R6352-22, sent before 30 April on Mon Activité Formation): frame C (origin of the products excluding tax, lines 1, a to h, 2, 3 to 11, total and share of turnover, rounded to the euro) from the revenue accounts (70, 74) and the origin assigned to each customer or account, the revenue left to assign, frame D (charges, of which trainers’ salaries 6411 and training purchases 604 and 6226) from the books unless entered, the frames entered by hand (B distance learning, E trainers, F-1 to F-4 trainees, objectives, specialities, G entrusted), the consistency checks of the notice, the deadline and the sources.',
+          'The bilan pédagogique et financier (cerfa 10443*17) of a closed fiscal year of a training organisation (Code du travail L6352-11, R6352-22; sent before 30 April, R6352-23, which allows sending it online on Mon Activité Formation): frame C (origin of the products excluding tax, lines 1, a to h, 2, 3 to 11, total and share of turnover, rounded to the euro) from the revenue accounts (70, 74) and the origin assigned to each customer or account, the revenue left to assign, frame D (charges, of which trainers’ salaries 6411 and training purchases 604 and 6226) from the books unless entered, the frames entered by hand (B distance learning, E trainers, F-1 to F-4 trainees, objectives, specialities, G entrusted), the consistency checks of the notice, the deadline and the sources.',
         access: 'read',
         permission: TRAINING_REPORT_READ,
         amounts: 'euros',
@@ -148,7 +148,7 @@ export function registerTrainingReadTools(server: McpServer, guard: CompanyGuard
       title: 'Taxe sur les salaires',
       description: describeTool({
         summary:
-          'The taxe sur les salaires of a calendar year (current by default; CGI art. 231): liability (not subject to VAT on 90 % of the turnover of the year before; franchise en base not liable), rapport d’assujettissement from the revenue of the year before (truncated to the whole percent, smoothing table between 10 and 20 %) or entered, the computation of the 2502 from the annual base of each employee entered (bases by bracket A, A1, A2 rounded to the euro, 4,25 %, 4,25 % and 9,35 %, rapport, franchise of 1 200 €, décote up to 2 040 €, association abattement after them), the barème of 2025 and 2026 only, the salaries of the books (641, 644) as a check, the frequency of the relevés 2501 from the tax of the year before (monthly above 10 000 €, quarterly from 4 000 €), the schedule, the draft and the sources.',
+          'The taxe sur les salaires of a calendar year (current by default; CGI art. 231): liability (not subject to VAT on 90 % of the turnover of the year before; franchise en base not liable), rapport d’assujettissement from the revenue of the year before (truncated to the whole percent, smoothing table between 10 and 20 %) or entered, the computation of the 2502 from the annual base of each employee entered (bases by bracket A, A1, A2 rounded to the euro, 4,25 %, 4,25 % and 9,35 %, rapport, franchise of 1 200 €, décote up to 2 040 €, association abattement after them), the single rate overseas (2,95 % or 2,55 %, no higher rates), the exemption of a member of a VAT group (CGI art. 231 A), the barème of 2019 to the last year published in art. 231, the salaries of the books (641, 644) as a check, the frequency of the relevés 2501 from the tax of the year before (monthly above 10 000 €, quarterly from 4 000 €), the schedule, the draft and the sources.',
         access: 'read',
         permission: PAYROLL_TAX_READ,
         amounts: 'euros',
@@ -172,6 +172,9 @@ export function registerTrainingReadTools(server: McpServer, guard: CompanyGuard
           ratio: view.ratio,
           employees: view.data.employees.map((e) => ({ id: e.id, label: e.label, base: euros(e.baseCents) })),
           association: view.data.association,
+          territory: view.data.territory,
+          vatGroup: view.vatGroup,
+          event: view.data.event,
           computation: c
             ? {
                 baseA: euros(c.baseCents),

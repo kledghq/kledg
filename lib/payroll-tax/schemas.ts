@@ -9,6 +9,8 @@
 import { z } from 'zod'
 
 const cents = z.number({ error: 'Montant invalide' }).int('Montant en centimes').min(0, 'Pas de montant négatif').max(100_000_000_000, 'Montant trop élevé')
+/** Turnover of a VAT group: larger than a pay. */
+const groupCents = z.number({ error: 'Montant invalide' }).int('Montant en centimes').min(0, 'Pas de montant négatif').max(100_000_000_000_000, 'Montant trop élevé')
 
 export const PayrollTaxDataSchema = z.object({
   /** Annual base of each employee: the remunerations retained for the CSG on activity income (art. 231, 1), without the 1,75 % abatement. */
@@ -32,6 +34,24 @@ export const PayrollTaxDataSchema = z.object({
     .default(null),
   /** Tax of the year before when Kledg does not hold it: decides the frequency of the relevés. */
   previousYearTaxCents: cents.nullable().default(null),
+  /** Where the employer is established: overseas, one rate of 2,95 % or 2,55 % without the higher rates (CGI art. 231, 2 bis and 5). */
+  territory: z.enum(['mainland', 'guadeloupe_martinique_reunion', 'guyane_mayotte'], { error: 'Territoire inconnu' }).default('mainland'),
+  /**
+   * Member of a VAT group (assujetti unique, CGI art. 231 A): the group's turnover of the year before that
+   * opens a right to deduct, and its whole taxable turnover. Null: not a member.
+   */
+  vatGroup: z.object({ deductibleTurnoverCents: groupCents, taxableTurnoverCents: groupCents }).nullable().default(null),
+  /**
+   * Transfer or end of the business, or death of the employer, during the year (CGI ann. III art. 369, 4, b
+   * and c): the annual return is due within sixty days or six months. Null: none.
+   */
+  event: z
+    .object({
+      kind: z.enum(['transfer_or_end', 'death'], { error: 'Événement inconnu : cession ou cessation, ou décès' }),
+      date: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Date invalide (AAAA-MM-JJ)').refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00.000Z`)) && new Date(`${v}T00:00:00.000Z`).toISOString().slice(0, 10) === v, 'Date invalide (AAAA-MM-JJ)'),
+    })
+    .nullable()
+    .default(null),
   note: z.string().max(2000).nullable().default(null),
 })
 export type PayrollTaxInput = z.input<typeof PayrollTaxDataSchema>
@@ -47,6 +67,8 @@ const PayrollTaxComputedSchema = z.object({
   dueCents: z.number().int().min(0),
   /** The tax was computed (barème of the year known, bases entered): dueCents is the amount due, 0 included. Rows saved before it read false. */
   known: z.boolean().default(false),
+  /** Transfer, end of business or death of the year (the annual return is due early); rows saved before it read null. */
+  event: z.object({ kind: z.enum(['transfer_or_end', 'death']), date: z.string() }).nullable().default(null),
 })
 export type PayrollTaxComputed = z.infer<typeof PayrollTaxComputedSchema>
 

@@ -185,7 +185,7 @@ export interface DeadlineInput {
    * Taxe sur les salaires of each calendar year as last saved
    * (lib/payroll-tax): liability and frequency of the relevés 2501.
    */
-  payrollTax?: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual'; dueCents?: number; known?: boolean }>
+  payrollTax?: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual'; dueCents?: number; known?: boolean; event?: { kind: 'transfer_or_end' | 'death'; date: string } | null }>
   /** First and last day of the range, both included (yyyy-mm-dd). */
   from: string
   to: string
@@ -979,7 +979,7 @@ function payrollTaxDeadlines(input: DeadlineInput): Candidate[] {
     // Nothing to file when the computed tax is nil (CGI ann. III art. 369, 5).
     if (nothingToFile({ liable: tax.liable, dueCents: tax.dueCents ?? 0, known: tax.known ?? false })) continue
     const year = Number(yearText)
-    for (const r of releveDates(year, tax.frequency)) {
+    for (const r of releveDates(year, tax.frequency, tax.event)) {
       const quarter = r.period.includes('T')
       out.push({
         key: r.key,
@@ -988,8 +988,20 @@ function payrollTaxDeadlines(input: DeadlineInput): Candidate[] {
         label: quarter ? `Taxe sur les salaires du ${QUARTERS[Number(r.period.slice(-1)) - 1]} trimestre ${year}` : `Taxe sur les salaires de ${MONTHS[monthOf(`${r.period}-01`) - 1]} ${year}`,
       })
     }
-    const declaration = annualDeclarationDate(year)
-    out.push({ key: `${year}`, ruleId: 'ts-2502', legalDate: declaration.date, extendedDate: declaration.extendedDate, label: `Déclaration annuelle et solde de la taxe sur les salaires ${year}`, note: 'Dépôt admis jusqu’au 31 janvier (BOI-TPS-TS-40 §280).' })
+    // After a transfer, an end of business or a death in the year: sixty days or six months, 15 January at the latest, without the admitted extension (CGI ann. III art. 369, 4).
+    const declaration = annualDeclarationDate(year, tax.event)
+    out.push({
+      key: `${year}`,
+      ruleId: 'ts-2502',
+      legalDate: declaration.date,
+      extendedDate: declaration.extendedDate ?? undefined,
+      label: `Déclaration annuelle et solde de la taxe sur les salaires ${year}`,
+      note: declaration.early
+        ? tax.event?.kind === 'death'
+          ? 'Dans les six mois du décès de l’employeur, au plus tard le 15 janvier de l’année suivante (CGI, annexe III, art. 369, 4, c).'
+          : 'Dans les soixante jours de la cession ou de la cessation d’activité, au plus tard le 15 janvier de l’année suivante (CGI, annexe III, art. 369, 4, b).'
+        : 'Dépôt admis jusqu’au 31 janvier (BOI-TPS-TS-40 §280).',
+    })
   }
   return out
 }

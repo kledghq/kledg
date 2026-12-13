@@ -126,6 +126,22 @@ describe('RemunerationPage', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /Revenir aux chiffres des comptes/ })).not.toBeInTheDocument())
   })
 
+  it('asks an assimilé salarié for the headcount, the notified AT/MP rate and the versement mobilité rate', async () => {
+    const user = userEvent.setup()
+    renderAs('viewer')
+    await screen.findByText('Simulation indicative, pas un conseil')
+    // Not the questions of a non salarié
+    expect(screen.queryByLabelText(/Part du capital détenue par votre conjoint/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Taux d’accidents du travail notifié')).toHaveValue('0,75')
+    expect(screen.getByText(/Le taux d’accidents du travail est indicatif/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Effectif de la société'), '60')
+    const rate = screen.getByLabelText('Taux d’accidents du travail notifié')
+    await user.clear(rate)
+    await user.type(rate, '1,2')
+    await waitFor(() => expect(screen.queryByText(/Le taux d’accidents du travail est indicatif/)).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /Revenir aux chiffres des comptes/ })).toBeInTheDocument()
+  })
+
   it('saves a scenario and proposes its dividends for an accountant', async () => {
     const user = userEvent.setup()
     renderAs('accountant')

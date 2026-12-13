@@ -387,7 +387,7 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       const data = { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 3_000_000 }, { id: 'e2', label: 'Assistant', baseCents: 800_000 }] }
       expect((await call('viewer', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data })).status).toBe(403)
       const saved = await json<{ computed: { liable: boolean; frequency: string; dueCents: number } }>(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data }))
-      expect(saved.computed).toEqual({ liable: true, frequency: 'annual', dueCents: 117_200, known: true })
+      expect(saved.computed).toEqual({ liable: true, frequency: 'annual', dueCents: 117_200, known: true, event: null })
       const view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
       expect(view).toMatchObject({ liability: 'liable', ratio: { source: 'books', truncatedPercent: 50, appliedPercent: 50 }, computation: { grossCents: 308_800, afterRatioCents: 154_400, decoteCents: 37_200, dueCents: 117_200 } })
       expect(view.schedule).toEqual([{ key: '2026', label: 'Déclaration annuelle 2502 des salaires 2026', date: '2027-01-15', extendedDate: '2027-01-31' }])
@@ -441,6 +441,61 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       const { computeDeadlines } = await import('@/lib/deadlines/engine')
       const context = await loadDeadlineContext(a.companyId)
       expect(computeDeadlines({ ...context, from: '2026-01-01', to: '2027-01-31' }).filter((d) => d.id.startsWith('ts-') && d.id.includes('2026'))).toEqual([])
+    })
+
+    // GAPS 65. CGI art. 231, 2 bis and 5: overseas, one rate of 2,95 % or 2,55 %, without the higher rates.
+    it('applies the single overseas rate to an employer established in Guyane', async () => {
+      const data = { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 30_000_000 }], ratioPercent: 100, territory: 'guyane_mayotte' }
+      await json(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data }))
+      const view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
+      // 300 000 x 2,55 % = 7 650 €, where the mainland scale gives 39 468 €
+      expect(view.computation).toMatchObject({ baseRateHundredths: 255, firstBracketCents: 0, secondBracketCents: 0, grossCents: 765_000, dueCents: 765_000 })
+      expect(view.hints.join(' ')).toMatch(/Guyane ou à Mayotte\u00a0: taux unique de 2,55\u00a0%/)
+      expect((await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data: { ...data, territory: 'corse' } })).status).toBe(400)
+    })
+
+    // GAPS 65. CGI art. 231 A: the pay of a member of a VAT group is exempt when it would not be liable on its own
+    // and at least 90 % of the group's taxable turnover of the year before opens a right to deduct.
+    it('exempts a member of a VAT group only when it would not be liable alone and the group is at 90 %', async () => {
+      const employees = [{ id: 'e1', label: 'Formatrice', baseCents: 30_000_000 }]
+      const group = (deductibleTurnoverCents: number) => ({ deductibleTurnoverCents, taxableTurnoverCents: 500_000_000_000 })
+      const put = async (data: object) => json<{ computed: { liable: boolean; known: boolean; dueCents: number } }>(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data }))
+      const get = async () => json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
+
+      // Not liable on its own (5 % without a right to deduct), group at 90 %: exempt, nothing to file
+      expect((await put({ employees, ratioPercent: 5, vatGroup: group(450_000_000_000) })).computed).toMatchObject({ liable: false })
+      let view = await get()
+      expect(view).toMatchObject({ liability: 'group-exempt', vatGroup: { deductibleSharePercent: 90, applies: true, exempt: true }, computation: null, schedule: [] })
+      expect(view.hints.join(' ')).toMatch(/exonérées \(CGI, art\. 231 A\)/)
+
+      // Group under 90 %: not exempt; Kledg does not know the rapport, computes nothing and keeps the 2502 in the calendar
+      expect((await put({ employees, ratioPercent: 5, vatGroup: group(449_999_999_999) })).computed).toMatchObject({ liable: true, known: false })
+      view = await get()
+      expect(view).toMatchObject({ liability: 'liable', vatGroup: { deductibleSharePercent: 89, exempt: false }, computation: null })
+      expect(view.schedule.map((s) => s.key)).toEqual(['2026'])
+      expect(view.hints.join(' ')).toMatch(/sous les 90\u00a0% de l’article 231 A/)
+
+      // Liable on its own (books: 50 %): art. 231 A does not apply, the tax is computed as for any employer
+      expect((await put({ employees, vatGroup: group(500_000_000_000) })).computed).toMatchObject({ liable: true, known: true })
+      view = await get()
+      expect(view).toMatchObject({ liability: 'liable', vatGroup: { exempt: false }, ratio: { source: 'books', appliedPercent: 50 } })
+      expect(view.computation?.dueCents).toBeGreaterThan(0)
+    })
+
+    // GAPS 102. CGI ann. III art. 369, 4, b and c: sixty days after a transfer or an end of business, six months after a death.
+    it('dates the 2502 from the end of the business, on the page and in the calendar', async () => {
+      const data = { employees: [{ id: 'e1', label: 'Formatrice', baseCents: 30_000_000 }], ratioPercent: 100, event: { kind: 'transfer_or_end', date: '2026-03-10' } }
+      const saved = await json<{ computed: { event: unknown } }>(await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data }))
+      expect(saved.computed.event).toEqual({ kind: 'transfer_or_end', date: '2026-03-10' })
+      const view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
+      expect(view.schedule).toEqual([{ key: '2026', label: 'Déclaration annuelle 2502 des salaires 2026', date: '2026-05-09' }])
+      expect(view.hints.join(' ')).toMatch(/dans les soixante jours et au plus tard le 15 janvier 2027 \(CGI, annexe III, art\. 369, 4, b\)/)
+      const { loadDeadlineContext } = await import('@/lib/deadlines/load-deadlines.service')
+      const { computeDeadlines } = await import('@/lib/deadlines/engine')
+      const context = await loadDeadlineContext(a.companyId)
+      const declaration = computeDeadlines({ ...context, from: '2026-01-01', to: '2027-01-31' }).find((d) => d.id === 'ts-2502:2026')
+      expect(declaration?.legalDate ?? declaration?.date).toBe('2026-05-09')
+      expect((await call('accountant', routes.payroll.PUT, 'PUT', '/x', { year: 2026, data: { ...data, event: { kind: 'death', date: '2026-02-30' } } })).status).toBe(400)
     })
   })
 })

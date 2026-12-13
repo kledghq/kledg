@@ -2,21 +2,25 @@
  * Mileage allowances (indemnités kilométriques) by the official scale.
  * Pure module without imports: the line editor and the server share it.
  *
- * The scale ("barème forfaitaire permettant l'évaluation des frais de
- * déplacement relatifs à l'utilisation d'un véhicule") is set by arrêté. An
- * allowance paid by the employer within the scale is presumed to be used as
- * intended and is not subject to contributions (URSSAF, Indemnités
- * kilométriques; arrêté du 20 décembre 2002, art. 4). Versions:
+ * The scale ("barème forfaitaire" of CGI art. 83, 3°) is CGI annexe IV,
+ * art. 6 B (LEGIARTI000047417683, in force since 8 April 2023): the arrêté
+ * du 27 mars 2023 only amended that article, it is not the scale itself.
+ * An allowance paid by the employer within the scale is presumed to be used
+ * as intended and is not subject to contributions (URSSAF, Indemnités
+ * kilométriques). The arrêté du 20 décembre 2002 that said so was repealed
+ * on 7 September 2025 (ABROGE in LEGI, JORFTEXT000000782916); the arrêté du
+ * 4 septembre 2025 on professional expenses (JORFTEXT000052198430) replaced
+ * it. Versions:
  *
  * | Years | Source |
  * | --- | --- |
- * | 2022 to 2026 | Arrêté du 27 mars 2023 (JORF du 7 avril 2023), BOI-BAREME-000001-20230720; kept unchanged for 2024, 2025 and 2026 (URSSAF, "Indemnités kilométriques", barème 2026 reconduit) |
+ * | 2022 to 2026 | CGI, annexe IV, art. 6 B, as written by the arrêté du 27 mars 2023 (JORF du 7 avril 2023), BOI-BAREME-000001-20230720; kept unchanged for 2024, 2025 and 2026 (URSSAF, "Indemnités kilométriques", barème 2026 reconduit) |
  *
  * A year missing here is refused: Kledg never guesses a scale. Add the new
  * year with its source when the arrêté is published.
  *
- * Electric vehicles: the amount is increased by 20 % (BOI-BAREME-000001,
- * from the income of 2020).
+ * Electric vehicles: the amount is increased by 20 % (CGI annexe IV, art.
+ * 6 B, II; BOI-BAREME-000001, from the income of 2020).
  *
  * The bands are annual: the distance d of the formulas is the distance of
  * the year with that vehicle. A trip is paid the difference between the
@@ -58,7 +62,7 @@ export interface MileageScale {
 }
 
 const SCALE_2023: Omit<MileageScale, 'year'> = {
-  source: 'Arrêté du 27 mars 2023 (JORF du 7 avril 2023), BOI-BAREME-000001-20230720',
+  source: 'CGI, annexe IV, art. 6 B (rédaction de l’arrêté du 27 mars 2023, JORF du 7 avril 2023), BOI-BAREME-000001-20230720',
   vehicles: {
     CAR: [
       { minPower: 0, label: '3 CV et moins', bands: [{ upToKm: 5000, rateMillis: 529, fixedEuros: 0 }, { upToKm: 20000, rateMillis: 316, fixedEuros: 1065 }, { upToKm: null, rateMillis: 370, fixedEuros: 0 }] },
@@ -87,7 +91,7 @@ export const MILEAGE_SCALES: Readonly<Record<number, MileageScale>> = {
   2026: { year: 2026, ...SCALE_2023, source: `${SCALE_2023.source}, ${UNCHANGED}` },
 }
 
-/** Increase for electric vehicles, in percent (BOI-BAREME-000001). */
+/** Increase for electric vehicles, in percent (CGI annexe IV, art. 6 B, II; BOI-BAREME-000001). */
 export const ELECTRIC_INCREASE_PERCENT = 20
 
 export function mileageScaleOf(year: number): MileageScale | null {

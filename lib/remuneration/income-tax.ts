@@ -16,9 +16,15 @@
  *   gérant) after a 10 % deduction for professional expenses, within a
  *   minimum and a maximum per person.
  *
- * Not modelled: reductions and credits, the contribution exceptionnelle sur
- * les hauts revenus (CGI art. 223 sexies) and the différentielle of art.
- * 224, the single parent half part cap.
+ * - CGI art. 1657, 1 (LEGIARTI000051219510): the base is rounded to the
+ *   nearest euro, 0,50 € counted as 1.
+ * - CGI art. 223 sexies, I: the contribution exceptionnelle sur les hauts
+ *   revenus, on the revenu fiscal de référence (highIncomeContribution),
+ *   without the smoothing of an exceptional income (II), which needs the
+ *   reference incomes of the two previous years.
+ *
+ * Not modelled: reductions and credits, the contribution différentielle of
+ * art. 224, the single parent half part cap.
  */
 
 import { RULES } from './rules'
@@ -64,7 +70,7 @@ function taxWithParts(incomeCents: number, parts: number): number {
 }
 
 export interface IncomeTaxResult {
-  /** Revenu net imposable, rounded down to the euro as the scale is applied. */
+  /** Revenu net imposable, rounded to the nearest euro as the scale is applied (CGI art. 1657, 1). */
   taxableIncomeCents: number
   /** Tax by the scale with the cap of the quotient familial. */
   grossTaxCents: number
@@ -78,7 +84,8 @@ export interface IncomeTaxResult {
 
 /** Income tax of a household with `parts` parts on its net taxable income (scale, quotient familial cap, décote). */
 export function incomeTax(netTaxableIncomeCents: number, parts: number): IncomeTaxResult {
-  const income = Math.max(Math.floor(netTaxableIncomeCents / 100) * 100, 0)
+  // CGI art. 1657, 1: rounded to the nearest euro, the half counted as 1.
+  const income = Math.max(Math.floor((netTaxableIncomeCents + 50) / 100) * 100, 0)
   const baseParts = parts >= 2 ? 2 : 1
   const full = taxWithParts(income, parts)
   const base = taxWithParts(income, baseParts)
@@ -100,4 +107,22 @@ export function incomeTax(netTaxableIncomeCents: number, parts: number): IncomeT
     marginalRateBp: reached.length ? reached[reached.length - 1].rateBp : 0,
     capped,
   }
+}
+
+/** Whether the simulator reads the household as a couple taxed jointly: two parts or more (as the base parts of the scale). */
+export const jointTaxation = (parts: number) => parts >= 2
+
+/**
+ * Contribution exceptionnelle sur les hauts revenus of a household (CGI art.
+ * 223 sexies, I, 1) on its revenu fiscal de référence: 3 % of the part from
+ * 250 000 € to 500 000 € and 4 % above; thresholds doubled for a couple
+ * taxed jointly. To the cent; the smoothing of II is not applied.
+ */
+export function highIncomeContribution(referenceIncomeCents: number, joint: boolean): number {
+  const { lowerCents, upperCents, lowerRateBp, upperRateBp, jointFactor } = RULES.incomeTax.highIncome
+  const factor = joint ? jointFactor : 1
+  const lower = lowerCents * factor
+  const upper = upperCents * factor
+  const income = Math.max(referenceIncomeCents, 0)
+  return rate(Math.max(Math.min(income, upper) - lower, 0), lowerRateBp) + rate(Math.max(income - upper, 0), upperRateBp)
 }

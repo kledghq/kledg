@@ -4,7 +4,11 @@
  *
  * Assimilé salarié: each contribution of RULES.employee on its base (the
  * whole gross pay, T1 up to 1 PASS, T2 from 1 to 8 PASS, CSG and CRDS on
- * 98,25 % of the gross pay up to 4 PASS). The company spends the gross pay
+ * 98,25 % of the gross pay up to 4 PASS plus the employer's prévoyance
+ * contribution, CSS art. L136-2, I). The lines that depend on the employer
+ * follow the contribution context (rules.ts): FNAL by headcount, AT/MP at
+ * the notified rate, training contribution, forfait social and versement
+ * mobilité from eleven employees. The company spends the gross pay
  * plus the employer contributions; the director receives the gross pay
  * minus the employee contributions. A budget is turned into a gross pay by
  * searching the gross pay whose cost fits it (the cost grows with the pay).
@@ -18,12 +22,24 @@
  * minimum contributions the pay is negative: the gérant owes them anyway.
  *
  * Approximations, stated on the page: no réduction générale, AT/MP at an
- * indicative rate, prévoyance of the cadres included, no mutuelle, no
- * provisional instalments of the TNS (only the regularised year).
+ * indicative rate unless the notified one is entered, prévoyance of the
+ * cadres included, no mutuelle, no provisional instalments of the TNS (only
+ * the regularised year). The ceiling is the annual one: a year of twelve
+ * months of pay, without the proration of a year begun or ended in the
+ * year nor the month by month regularisation (CSS art. R242-2), which give
+ * the same annual total for a full year.
+ *
+ * Every function takes the contribution context (ceiling and SMIC of the
+ * year, employer's figures); without it, the 2026 defaults.
  */
 
 import { mulDiv, rate } from './income-tax'
-import { PASS_CENTS, RULES, type ContributionBase } from './rules'
+import { contributionContext, ELEVEN_EMPLOYEES, FNAL_HEADCOUNT, RULES, type ContributionBase, type ContributionContext } from './rules'
+
+const DEFAULT_CONTEXT = contributionContext()
+const FORFAIT_SOCIAL_PREVOYANCE_BP = 800
+const TRAINING_FROM_ELEVEN_BP = 100
+const FNAL_FROM_FIFTY_BP = 50
 
 export interface ContributionLine {
   id: string
@@ -32,24 +48,22 @@ export interface ContributionLine {
   cents: number
 }
 
-const passShare = (bp: number) => mulDiv(PASS_CENTS, bp, 10_000)
-
-function baseOf(kind: ContributionBase, gross: number): number {
-  const t1 = Math.min(gross, PASS_CENTS)
+function baseOf(kind: ContributionBase, gross: number, pass: number): number {
+  const t1 = Math.min(gross, pass)
   switch (kind) {
     case 'total':
       return gross
     case 't1':
       return t1
     case 't2':
-      return Math.max(Math.min(gross, 8 * PASS_CENTS) - PASS_CENTS, 0)
+      return Math.max(Math.min(gross, 8 * pass) - pass, 0)
     case 'cet':
       // CET: on the whole pay up to 8 PASS, only when it exceeds 1 PASS.
-      return gross > PASS_CENTS ? Math.min(gross, 8 * PASS_CENTS) : 0
+      return gross > pass ? Math.min(gross, 8 * pass) : 0
     case 'apec':
-      return Math.min(gross, 4 * PASS_CENTS)
+      return Math.min(gross, 4 * pass)
     case 'csg': {
-      const ceiling = RULES.employee.csgAbatementCeilingPass * PASS_CENTS
+      const ceiling = RULES.employee.csgAbatementCeilingPass * pass
       const abated = Math.min(gross, ceiling)
       return abated - rate(abated, RULES.employee.csgAbatementBp) + Math.max(gross - ceiling, 0)
     }
@@ -70,16 +84,39 @@ export interface EmployeePay {
   taxableCents: number
 }
 
+type ContributionRule = { id: string; label: string; base: ContributionBase; rateBp: number; ratePpm?: number }
+
+/** The employer lines that depend on the employer: FNAL, AT/MP and training contribution by headcount and notified rate. */
+function employerRule(c: ContributionRule, context: ContributionContext): ContributionRule {
+  if (c.id === 'fnal' && context.headcount >= FNAL_HEADCOUNT) return { ...c, label: 'FNAL (50 salariés et plus)', base: 'total', rateBp: FNAL_FROM_FIFTY_BP }
+  if (c.id === 'at-mp') return context.accidentRateIndicative ? c : { ...c, label: 'Accidents du travail (taux notifié saisi)', rateBp: context.accidentRateBp }
+  if (c.id === 'formation' && context.headcount >= ELEVEN_EMPLOYEES) return { ...c, label: 'Formation professionnelle (11 salariés et plus)', rateBp: TRAINING_FROM_ELEVEN_BP }
+  return c
+}
+
 /** Contributions of an assimilé salarié on a gross pay. */
-export function employeePay(grossCents: number): EmployeePay {
+export function employeePay(grossCents: number, context: ContributionContext = DEFAULT_CONTEXT): EmployeePay {
   const gross = Math.max(grossCents, 0)
-  const lines = (list: ReadonlyArray<{ id: string; label: string; base: ContributionBase; rateBp: number }>) =>
-    list.map((c) => {
-      const base = baseOf(c.base, gross)
-      return { id: c.id, label: c.label, baseCents: base, cents: rate(base, c.rateBp) }
-    })
-  const employer = lines(RULES.employee.employer)
-  const employee = lines(RULES.employee.employee)
+  const pass = context.passCents
+  const line = (c: ContributionRule, base: number): ContributionLine => ({
+    id: c.id,
+    label: c.label,
+    baseCents: base,
+    cents: c.ratePpm === undefined ? rate(base, c.rateBp) : mulDiv(base, c.ratePpm, 1_000_000),
+  })
+  const employer = RULES.employee.employer.map((c) => {
+    const rule = employerRule(c, context)
+    return line(rule, baseOf(rule.base, gross, pass))
+  })
+  const prevoyance = employer.find((l) => l.id === 'prevoyance')?.cents ?? 0
+  if (context.headcount >= ELEVEN_EMPLOYEES) {
+    // Forfait social of 8 % on the employer's prévoyance contribution, from eleven employees (CSS art. L137-15, L137-16).
+    employer.push({ id: 'forfait-social', label: 'Forfait social sur la prévoyance (8 %, 11 salariés et plus)', baseCents: prevoyance, cents: rate(prevoyance, FORFAIT_SOCIAL_PREVOYANCE_BP) })
+    // Versement mobilité at the rate voted where the company is set up, from eleven employees (CGCT art. L2333-64, L2333-67).
+    if (context.mobilityRateBp > 0) employer.push({ id: 'versement-mobilite', label: 'Versement mobilité (taux local saisi)', baseCents: gross, cents: rate(gross, context.mobilityRateBp) })
+  }
+  // CSG and CRDS: the gross pay after the 1,75 % reduction, plus the employer's prévoyance contribution without it (CSS art. L136-2, I).
+  const employee = RULES.employee.employee.map((c: ContributionRule) => line(c, baseOf(c.base, gross, pass) + (c.base === 'csg' ? prevoyance : 0)))
   const employerCents = employer.reduce((s, l) => s + l.cents, 0)
   const employeeCents = employee.reduce((s, l) => s + l.cents, 0)
   const netCents = gross - employeeCents
@@ -88,17 +125,23 @@ export function employeePay(grossCents: number): EmployeePay {
 }
 
 /** The largest gross pay whose cost for the company does not exceed `costCents` (binary search, the cost grows with the pay). */
-export function employeePayForCost(costCents: number): EmployeePay {
-  if (costCents <= 0) return employeePay(0)
+export function employeePayForCost(costCents: number, context: ContributionContext = DEFAULT_CONTEXT): EmployeePay {
+  if (costCents <= 0) return employeePay(0, context)
   let low = 0
   let high = costCents
   while (low < high) {
     const mid = Math.ceil((low + high) / 2)
-    if (employeePay(mid).costCents <= costCents) low = mid
+    if (employeePay(mid, context).costCents <= costCents) low = mid
     else high = mid - 1
   }
-  return employeePay(low)
+  return employeePay(low, context)
 }
+
+const TRAINING_LABELS = {
+  trade: 'Contribution à la formation professionnelle (0,25 % du plafond)',
+  trade_with_spouse: 'Contribution à la formation professionnelle (0,34 % du plafond, avec conjoint collaborateur)',
+  craft: 'Contribution à la formation professionnelle (0,29 % du plafond, artisan)',
+} as const
 
 export interface TnsContributions {
   /** Income before social contributions (the budget, plus dividends taxed as activity income). */
@@ -113,8 +156,8 @@ export interface TnsContributions {
 }
 
 /** Rate on the whole base by linear interpolation between points (share of PASS in bp, rate in bp). */
-function interpolatedRate(base: number, points: ReadonlyArray<readonly [number, number]>): number {
-  const share = mulDiv(base, 10_000, PASS_CENTS)
+function interpolatedRate(base: number, points: ReadonlyArray<readonly [number, number]>, pass: number): number {
+  const share = mulDiv(base, 10_000, pass)
   if (share <= points[0][0]) return points[0][1]
   for (let i = 1; i < points.length; i++) {
     const [x0, y0] = points[i - 1]
@@ -125,32 +168,35 @@ function interpolatedRate(base: number, points: ReadonlyArray<readonly [number, 
 }
 
 /** Contributions of a travailleur non salarié on an income before social contributions. */
-export function tnsContributions(incomeCents: number): TnsContributions {
+export function tnsContributions(incomeCents: number, context: ContributionContext = DEFAULT_CONTEXT): TnsContributions {
   const t = RULES.tns
+  const pass = context.passCents
+  const passShare = (bp: number) => mulDiv(pass, bp, 10_000)
   const income = Math.max(incomeCents, 0)
   const abatement = income === 0 ? 0 : Math.min(Math.max(rate(income, t.abatementBp), passShare(t.abatementMinPassBp)), passShare(t.abatementMaxPassBp))
   const base = Math.max(income - abatement, 0)
   const lines: ContributionLine[] = []
   const add = (id: string, label: string, baseCents: number, cents: number) => lines.push({ id, label, baseCents, cents })
 
-  const sicknessCeiling = t.sicknessCeilingPass * PASS_CENTS
+  const sicknessCeiling = t.sicknessCeilingPass * pass
   const sicknessBelow = Math.min(base, sicknessCeiling)
-  const sicknessRate = base >= sicknessCeiling ? t.sicknessPoints[t.sicknessPoints.length - 1][1] : interpolatedRate(base, t.sicknessPoints)
+  const sicknessRate = base >= sicknessCeiling ? t.sicknessPoints[t.sicknessPoints.length - 1][1] : interpolatedRate(base, t.sicknessPoints, pass)
   add('maladie', 'Maladie-maternité', base, Math.round((sicknessBelow * sicknessRate) / 10_000) + rate(Math.max(base - sicknessCeiling, 0), t.sicknessAboveRateBp))
-  const daily = Math.min(Math.max(base, passShare(t.dailyAllowanceMinPassBp)), t.dailyAllowanceCeilingPass * PASS_CENTS)
+  const daily = Math.min(Math.max(base, passShare(t.dailyAllowanceMinPassBp)), t.dailyAllowanceCeilingPass * pass)
   add('indemnites-journalieres', 'Indemnités journalières', daily, rate(daily, t.dailyAllowanceBp))
-  const pensionBase = Math.max(base, passShare(t.basicPensionMinPassBp))
-  add('retraite-base', 'Retraite de base', pensionBase, rate(Math.min(pensionBase, PASS_CENTS), t.basicPensionT1Bp) + rate(pensionBase, t.basicPensionTotalBp))
-  const complementary = Math.min(base, t.complementaryCeilingPass * PASS_CENTS)
-  add('retraite-complementaire', 'Retraite complémentaire', complementary, rate(Math.min(complementary, PASS_CENTS), t.complementaryT1Bp) + rate(Math.max(complementary - PASS_CENTS, 0), t.complementaryT2Bp))
-  const disability = Math.min(Math.max(base, passShare(t.disabilityMinPassBp)), PASS_CENTS)
+  // Minimum base: 450 times the hourly SMIC of 1 January (CSS art. D633-2), 11,5 % of the PASS until 2023.
+  const pensionBase = Math.max(base, context.basicPensionMinBaseCents)
+  add('retraite-base', 'Retraite de base', pensionBase, rate(Math.min(pensionBase, pass), t.basicPensionT1Bp) + rate(pensionBase, t.basicPensionTotalBp))
+  const complementary = Math.min(base, t.complementaryCeilingPass * pass)
+  add('retraite-complementaire', 'Retraite complémentaire', complementary, rate(Math.min(complementary, pass), t.complementaryT1Bp) + rate(Math.max(complementary - pass, 0), t.complementaryT2Bp))
+  const disability = Math.min(Math.max(base, passShare(t.disabilityMinPassBp)), pass)
   add('invalidite-deces', 'Invalidité-décès', disability, rate(disability, t.disabilityBp))
   const low = passShare(t.familyLowPassBp)
   const high = passShare(t.familyHighPassBp)
   const familyRate = base <= low ? 0 : base >= high ? t.familyRateBp : (t.familyRateBp * (base - low)) / (high - low)
   add('allocations-familiales', 'Allocations familiales', base, Math.round((base * familyRate) / 10_000))
   add('csg-crds', 'CSG et CRDS', base, rate(base, t.csgCrdsBp))
-  add('formation', 'Contribution à la formation professionnelle', PASS_CENTS, passShare(t.trainingPassBp))
+  add('formation', TRAINING_LABELS[context.tnsTraining], pass, passShare(context.tnsTrainingPassBp))
 
   return {
     incomeCents: income,
@@ -173,9 +219,9 @@ export interface TnsPay {
 }
 
 /** Pay of a TNS gérant for a budget of the company. */
-export function tnsPayForCost(costCents: number): TnsPay {
+export function tnsPayForCost(costCents: number, context: ContributionContext = DEFAULT_CONTEXT): TnsPay {
   const cost = Math.max(costCents, 0)
-  const contributions = tnsContributions(cost)
+  const contributions = tnsContributions(cost, context)
   const net = cost - contributions.totalCents
   return { costCents: cost, contributions, netCents: net, taxableCents: Math.max(net + contributions.nonDeductibleCents, 0) }
 }

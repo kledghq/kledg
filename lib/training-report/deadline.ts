@@ -4,7 +4,8 @@
  * fiscal year, so 29 April at the latest, the cautious reading. The ministry
  * extends the campaign each year by announcement, never by a text: in 2026
  * until 31 May (DREETS, campagne 2026). Only announced extensions are listed
- * here. Pure.
+ * here. The date is checked against the Catala rule of @kledg/law
+ * (`trainingReportDeadline`, LEGIARTI000043766609) in the tests. Pure.
  */
 
 /** Campaign extensions announced by the administration, by filing year. */

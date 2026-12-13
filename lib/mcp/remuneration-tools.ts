@@ -18,6 +18,7 @@ import { BASES, loadRemuneration } from '@/lib/remuneration/load-remuneration.se
 import { breakdownRows, DISCLAIMER, SCENARIO_ORDER } from '@/lib/remuneration/breakdown'
 import { DIRECTOR_STATUSES, DIVIDEND_TAXATIONS, type RemunerationOverrides } from '@/lib/remuneration/schemas'
 import { REMUNERATION_READ } from '@/lib/remuneration/permissions'
+import { TNS_TRAINING_KINDS } from '@/lib/remuneration/rules'
 import { fromCents } from '@/lib/utils/money'
 import { percentInput } from '@/lib/mcp/euros'
 
@@ -35,8 +36,14 @@ const InputSchema = z.object({
   sharePercent: percent.optional().describe('Share of the capital held by the director, in percent.'),
   householdParts: z.number().min(1).max(20).optional().describe('Parts of quotient familial of the household (1, 1.5, 2, 2.5...).'),
   otherIncome: eurosInput.min(0).optional().describe('Other net taxable income of the household, in euros.'),
-  premiums: eurosInput.min(0).optional().describe('Share premiums held by a TNS director, in euros.'),
-  currentAccount: eurosInput.min(0).optional().describe('Average balance of a TNS director’s current account, in euros.'),
+  premiums: eurosInput.min(0).optional().describe('Share premiums held by a TNS director, the spouse or PACS partner and the minor children, in euros.'),
+  currentAccount: eurosInput.min(0).optional().describe('Average balance of the current accounts of a TNS director, the spouse or PACS partner and the minor children, in euros.'),
+  familySharePercent: percent.optional().describe('TNS: share of the capital held by the spouse or PACS partner and the minor children, in percent; their capital and dividends count in the 10 % threshold (CSS L136-3, II, 2°). 0 by default.'),
+  tnsTraining: z.enum(TNS_TRAINING_KINDS).optional().describe('TNS training contribution (Code du travail L6331-48): trade (0,25 % of the ceiling, default), trade_with_spouse (0,34 %, conjoint collaborateur) or craft (0,29 %).'),
+  headcount: z.number().int().min(0).max(1_000_000).optional().describe('Assimilé salarié: headcount of the company. From 11: forfait social of 8 % on prévoyance, versement mobilité, training contribution at 1 %; from 50: FNAL at 0,50 %. Fewer than 11 by default.'),
+  accidentRatePercent: percent.optional().describe('Assimilé salarié: AT/MP rate notified to the company, in percent (an indicative 0,75 % by default).'),
+  mobilityRatePercent: z.number().min(0).max(5).multipleOf(0.01).optional().describe('Assimilé salarié: local rate of the versement mobilité, in percent, applied from 11 employees.'),
+  ceilingYear: z.number().int().min(2000).max(2100).optional().describe('Year of the social security ceiling and of the SMIC; by default the year the fiscal year ends in. A year Kledg does not know is replaced by the nearest one, with a note.'),
   dividendTaxation: z.enum(DIVIDEND_TAXATIONS).optional().describe('pfu (flat tax), bareme (progressive scale with the 40 % abatement) or best (the better of the two).'),
   distributionPercent: percent.optional().describe('Share of the distributable profit paid as dividends, in percent (100 by default).'),
   mixPercent: percent.optional().describe('Share of the result spent on the remuneration in the mix scenario, in percent.'),
@@ -52,7 +59,7 @@ export function registerRemunerationReadTools(server: McpServer, guard: CompanyG
       title: 'Simulation rémunération et dividendes du dirigeant',
       description: describeTool({
         summary:
-          'Simulates, for the director-shareholder of a company at the IS, what remains after pay or dividends for a fiscal year: the result before the director’s pay is read from the books (year to date, projected, or last closed year; 644 and 646 added back) and can be overridden; the status comes from the legal form (assimilé salarié for SAS, SASU, SA, minority gérant; TNS for a majority gérant of SARL or EURL). Compares four scenarios side by side: all remuneration, all dividends, a mix, and the optimum that maximises the director’s net income within the distributable profit. Each scenario gives the cost for the company, the IS (15 % then 25 %), the legal reserve (C. com. L232-10), the dividends, the social contributions (approximated 2026 rates, PASS 48 060 €), the prélèvements sociaux of 18,6 % or the TNS contributions above 10 % of capital (CSS L131-6), the income tax (scale of LFI 2026, quotient familial, PFU 12,8 % or scale with the 40 % abatement) and the net income. An indicative simulation, never advice: repeat the disclaimer to the user.',
+          'Simulates, for the director-shareholder of a company at the IS, what remains after pay or dividends for a fiscal year: the result before the director’s pay is read from the books (year to date, projected, or last closed year; 644 and 646 added back) and can be overridden; the status comes from the legal form (assimilé salarié for SAS, SASU, SA, minority gérant; TNS for a majority gérant of SARL or EURL). Compares four scenarios side by side: all remuneration, all dividends, a mix, and the optimum that maximises the director’s net income within the distributable profit. Each scenario gives the cost for the company, the IS (15 % then 25 %), the legal reserve (C. com. L232-10), the dividends, the social contributions (approximated 2026 rates, with the social security ceiling of the year the fiscal year ends in: 48 060 € in 2026; FNAL, forfait social, versement mobilité and training contribution by headcount), the prélèvements sociaux of 18,6 % or the TNS contributions on the dividends of the manager, the spouse or PACS partner and the minor children above 10 % of their capital, premiums and current accounts (CSS L136-3, II, 2°), the income tax (scale of LFI 2026, quotient familial, PFU 12,8 % or scale with the 40 % abatement, contribution exceptionnelle sur les hauts revenus of CGI 223 sexies) and the net income. An indicative simulation, never advice: repeat the disclaimer to the user.',
         access: 'read',
         permission: REMUNERATION_READ,
         amounts: 'euros',
@@ -75,6 +82,12 @@ export function registerRemunerationReadTools(server: McpServer, guard: CompanyG
           ...(args.otherIncome !== undefined && { otherIncomeCents: centsFromEuros(args.otherIncome, 'Autres revenus') }),
           ...(args.premiums !== undefined && { premiumsCents: centsFromEuros(args.premiums, 'Primes d’émission') }),
           ...(args.currentAccount !== undefined && { currentAccountCents: centsFromEuros(args.currentAccount, 'Compte courant') }),
+          ...(args.familySharePercent !== undefined && { familyShareBp: bp(args.familySharePercent) }),
+          ...(args.tnsTraining !== undefined && { tnsTraining: args.tnsTraining }),
+          ...(args.headcount !== undefined && { headcount: args.headcount }),
+          ...(args.accidentRatePercent !== undefined && { accidentRateBp: bp(args.accidentRatePercent) }),
+          ...(args.mobilityRatePercent !== undefined && { mobilityRateBp: bp(args.mobilityRatePercent) }),
+          ...(args.ceilingYear !== undefined && { ceilingYear: args.ceilingYear }),
           ...(args.dividendTaxation !== undefined && { dividendTaxation: args.dividendTaxation }),
           ...(args.distributionPercent !== undefined && { distributionBp: bp(args.distributionPercent) }),
           ...(args.mixPercent !== undefined && { mixBp: bp(args.mixPercent) }),
@@ -108,6 +121,13 @@ export function registerRemunerationReadTools(server: McpServer, guard: CompanyG
                 sharePercent: i.shareBp / 100,
                 premiums: euros(i.premiumsCents),
                 currentAccount: euros(i.currentAccountCents),
+                familySharePercent: (i.familyShareBp ?? 0) / 100,
+                tnsTraining: i.tnsTraining ?? 'trade',
+                headcount: i.headcount ?? null,
+                accidentRatePercent: i.accidentRateBp === undefined ? null : i.accidentRateBp / 100,
+                mobilityRatePercent: (i.mobilityRateBp ?? 0) / 100,
+                ceilingYear: i.ceilingYear ?? view.rulesYear,
+                socialSecurityCeiling: euros(view.passCents),
                 householdParts: i.householdParts,
                 otherIncome: euros(i.otherIncomeCents),
                 dividendTaxation: i.dividendTaxation,
@@ -124,8 +144,8 @@ export function registerRemunerationReadTools(server: McpServer, guard: CompanyG
                   remunerationPercent: s.remunerationShareBp / 100,
                   company: Object.fromEntries(Object.entries(s.company).map(([k, v]) => [k.replace(/Cents$/, ''), euros(v)])),
                   pay: { gross: euros(s.pay.grossCents), employerContributions: euros(s.pay.employerContributionsCents), employeeContributions: euros(s.pay.employeeContributionsCents), net: euros(s.pay.netCents), taxable: euros(s.pay.taxableCents) },
-                  dividends: { received: euros(s.dividends.receivedCents), tnsThreshold: euros(s.dividends.thresholdCents), activityPart: euros(s.dividends.activityPartCents), socialLevies: euros(s.dividends.socialLeviesCents), tnsContributions: euros(s.dividends.tnsContributionsCents), taxation: s.dividends.taxation },
-                  incomeTax: { director: euros(s.incomeTax.directorCents), marginalRatePercent: s.incomeTax.marginalRateBp / 100, other: s.incomeTax.other ? { taxation: s.incomeTax.other.taxation, director: euros(s.incomeTax.other.directorCents) } : null },
+                  dividends: { received: euros(s.dividends.receivedCents), tnsThreshold: euros(s.dividends.thresholdCents), activityPart: euros(s.dividends.activityPartCents), householdActivityPart: euros(s.dividends.householdActivityPartCents), socialLevies: euros(s.dividends.socialLeviesCents), tnsContributions: euros(s.dividends.tnsContributionsCents), taxation: s.dividends.taxation },
+                  incomeTax: { director: euros(s.incomeTax.directorCents), highIncomeContribution: euros(s.incomeTax.highIncomeContributionCents), marginalRatePercent: s.incomeTax.marginalRateBp / 100, other: s.incomeTax.other ? { taxation: s.incomeTax.other.taxation, director: euros(s.incomeTax.other.directorCents) } : null },
                   netIncome: euros(s.person.netIncomeCents),
                   levies: euros(s.leviesCents),
                 }

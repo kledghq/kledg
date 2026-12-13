@@ -2,8 +2,9 @@
  * Official sources of the "Rémunération et dividendes" simulator
  * (docs/remuneration-dividendes.md). Every rule of lib/remuneration names
  * one of these; the page, the exports and the MCP tool list them. Pure
- * data, usable on both sides. Checked on 5 October 2026. An article whose
- * permanent link was not verified links to its code on Légifrance.
+ * data, usable on both sides. Checked on 13 December 2026: every article
+ * links to its version in force (LEGIARTI), the one @kledg/law cites
+ * (__tests__/law.test.ts compares them).
  */
 
 export interface RemunerationSource {
@@ -11,20 +12,30 @@ export interface RemunerationSource {
   url: string
 }
 
-const REMUNERATION_SOURCES = {
+export const REMUNERATION_SOURCES = {
   lfi2026: { label: 'Loi n° 2026-103 du 19 février 2026 de finances pour 2026 (art. 4 : barème de l’impôt sur le revenu)', url: 'https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000053508155' },
   lfss2026: { label: 'Loi n° 2025-1403 du 30 décembre 2025 de financement de la sécurité sociale pour 2026 (art. 12 : CSG de 10,6 % sur les revenus de capitaux)', url: 'https://www.legifrance.gouv.fr/jorf/article_jo/JORFARTI000053226452' },
-  cgi197: { label: 'CGI, art. 197 (barème, quotient familial et son plafonnement, décote)', url: 'https://www.service-public.gouv.fr/particuliers/vosdroits/F1419' },
+  cgi197: { label: 'CGI, art. 197 (barème, quotient familial et son plafonnement, décote)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542636' },
   cgi83: { label: 'CGI, art. 83, 3° et BOI-BAREME-000035 (déduction de 10 % : 509 € à 14 555 €)', url: 'https://bofip.impots.gouv.fr/bofip/10855-PGP.html/identifiant=BOI-BAREME-000035-20260217' },
-  cgi62: { label: 'CGI, art. 62 (rémunération des gérants majoritaires, imposée comme un salaire)', url: 'https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000006069577' },
-  cgi200A: { label: 'CGI, art. 200 A (prélèvement forfaitaire unique de 12,8 % et option globale pour le barème)', url: 'https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000006069577' },
-  cgi158: { label: 'CGI, art. 158, 3, 2° (abattement de 40 % sur les dividendes au barème)', url: 'https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000006069577' },
-  cgi154quinquies: { label: 'CGI, art. 154 quinquies, II (CSG déductible de 6,8 % au barème)', url: 'https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000006069577' },
-  cgi219: { label: 'CGI, art. 219, I (impôt sur les sociétés : 15 % jusqu’à 42 500 €, 25 % au-delà)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046868562' },
-  ccomL232_10: { label: 'Code de commerce, art. L232-10 (réserve légale : un vingtième du bénéfice jusqu’au dixième du capital)', url: 'https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000005634379' },
-  ccomL232_11: { label: 'Code de commerce, art. L232-11 (bénéfice distribuable)', url: 'https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000005634379' },
-  cssL131_6: { label: 'CSS, art. L131-6 (assiette des travailleurs indépendants ; dividendes au-delà de 10 % du capital, des primes et du compte courant)', url: 'https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000006073189' },
-  cssL136_8: { label: 'CSS, art. L136-8 (taux de la CSG)', url: 'https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000006073189' },
+  cgi62: { label: 'CGI, art. 62 (rémunération des gérants majoritaires, imposée comme un salaire)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000019288260' },
+  cgi200A: { label: 'CGI, art. 200 A (prélèvement forfaitaire unique de 12,8 % et option globale pour le barème)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053546896' },
+  cgi158: { label: 'CGI, art. 158, 3, 2° (abattement de 40 % sur les dividendes au barème)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373673' },
+  cgi154quinquies: { label: 'CGI, art. 154 quinquies, II (CSG déductible de 6,8 % au barème)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054336634' },
+  cgi219: { label: 'CGI, art. 219, I (impôt sur les sociétés : 15 % jusqu’à 42 500 €, 25 % au-delà)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542939' },
+  ccomL232_10: { label: 'Code de commerce, art. L232-10 (réserve légale : un vingtième du bénéfice jusqu’au dixième du capital)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051322888' },
+  ccomL232_11: { label: 'Code de commerce, art. L232-11 (bénéfice distribuable)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006229026' },
+  cssL131_6: { label: 'CSS, art. L131-6 (assiette des cotisations des travailleurs indépendants : celle de la CSG, art. L136-3)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048683707' },
+  cssL136_3: { label: 'CSS, art. L136-3, II, 2° (dividendes du travailleur indépendant, de son conjoint ou partenaire de PACS et de ses enfants mineurs au-delà de 10 % du capital, des primes d’émission et des comptes courants qu’ils détiennent)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051284498' },
+  cssD633_2: { label: 'CSS, art. D633-2 (assiette minimale de la retraite de base : 450 fois le SMIC horaire du 1er janvier)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048838330' },
+  ctravL6331_48: { label: 'Code du travail, art. L6331-48 (contribution à la formation des indépendants : 0,25 % du plafond, 0,34 % avec un conjoint collaborateur, 0,29 % pour un artisan)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044056633' },
+  cssL136_2: { label: 'CSS, art. L136-2, I (CSG sur le salaire brut réduit de 1,75 % jusqu’à quatre plafonds ; contribution patronale de prévoyance ajoutée sans réduction)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042683568' },
+  cchL813_5: { label: 'Code de la construction et de l’habitation, art. L813-5 (FNAL : 0,10 % plafonné sous 50 salariés, 0,50 % à partir de 50)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000038839912' },
+  cssL137_15: { label: 'CSS, art. L137-15 et L137-16 (forfait social de 8 % sur la prévoyance, à partir de 11 salariés)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000047452686' },
+  cgctL2333_64: { label: 'CGCT, art. L2333-64 (versement mobilité, à partir de 11 salariés, au taux local)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042913444' },
+  ctravL6331_3: { label: 'Code du travail, art. L6331-1 et L6331-3 (contribution à la formation : 0,55 % sous 11 salariés, 1 % à partir de 11)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044981918' },
+  cgi223sexies: { label: 'CGI, art. 223 sexies (contribution exceptionnelle sur les hauts revenus : 3 % puis 4 % du revenu fiscal de référence)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000036427364' },
+  cgi1657: { label: 'CGI, art. 1657, 1 (base de l’impôt arrondie à l’euro le plus proche)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051219510' },
+  cssL136_8: { label: 'CSS, art. L136-8 (taux de la CSG)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054336623' },
   decret2024_688: { label: 'Décret n° 2024-688 du 5 juillet 2024 (assiette unique et taux des cotisations des indépendants : maladie 8,5 % jusqu’à 3 PASS, retraite de base, abattement de 26 %)', url: 'https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000049888566' },
   urssafTns: { label: 'URSSAF, réforme du calcul des cotisations des indépendants', url: 'https://www.urssaf.fr/accueil/independant/comprendre-payer-cotisations/reforme-cotisations-independants.html' },
   urssafRates: { label: 'URSSAF, taux de cotisations du secteur privé 2026', url: 'https://www.urssaf.fr/accueil/outils-documentation/taux-baremes/taux-cotisations-secteur-prive.html' },
@@ -38,8 +49,11 @@ export type RemunerationSourceKey = keyof typeof REMUNERATION_SOURCES
 
 /** Sources that apply to a status (every simulation cites the IS, the reserve, the dividends and the income tax). */
 export function sourcesFor(status: 'assimile' | 'tns'): RemunerationSource[] {
-  const common: RemunerationSourceKey[] = ['cgi219', 'ccomL232_10', 'ccomL232_11', 'cgi200A', 'cgi158', 'cgi154quinquies', 'lfss2026', 'cssL136_8', 'cgi197', 'cgi83', 'lfi2026', 'pass2026']
-  const own: RemunerationSourceKey[] = status === 'tns' ? ['cgi62', 'cssL131_6', 'decret2024_688', 'urssafTns'] : ['urssafRates', 'agircArrco', 'boss']
+  const common: RemunerationSourceKey[] = ['cgi219', 'ccomL232_10', 'ccomL232_11', 'cgi200A', 'cgi158', 'cgi154quinquies', 'lfss2026', 'cssL136_8', 'cgi197', 'cgi1657', 'cgi223sexies', 'cgi83', 'lfi2026', 'pass2026']
+  const own: RemunerationSourceKey[] =
+    status === 'tns'
+      ? ['cgi62', 'cssL131_6', 'cssL136_3', 'cssD633_2', 'ctravL6331_48', 'decret2024_688', 'urssafTns']
+      : ['cssL136_2', 'cchL813_5', 'cssL137_15', 'cgctL2333_64', 'ctravL6331_3', 'urssafRates', 'agircArrco', 'boss']
   const keys: RemunerationSourceKey[] = [...common, ...own, 'simulator']
   return keys.map((key) => REMUNERATION_SOURCES[key])
 }

@@ -34,8 +34,12 @@ enregistré garde l'année des règles qui l'ont calculé (`rulesYear`).
 Hypothèses saisies (`RemunerationInputsSchema`) : la situation du foyer (parts,
 autres revenus imposables), l'imposition des dividendes (prélèvement
 forfaitaire, barème, ou le plus favorable), la part du bénéfice distribuable
-versée, la part du mixte, et pour un non salarié les primes d'émission et le
-compte courant moyen. Elles surchargent les chiffres des comptes sans rien
+versée, la part du mixte ; pour un non salarié les primes d'émission, le
+compte courant moyen, la part du capital du conjoint, du partenaire de PACS
+et des enfants mineurs et la contribution à la formation (commerçant, avec
+conjoint collaborateur, artisan) ; pour un assimilé salarié l'effectif de la
+société, le taux d'accidents du travail notifié et le taux local du
+versement mobilité. Elles surchargent les chiffres des comptes sans rien
 enregistrer. Une rémunération du dirigeant comptabilisée en 641 et 645 avec
 celle des salariés n'est pas reconnue : elle s'ajoute au résultat à la main.
 
@@ -90,7 +94,7 @@ La courbe montre le net pour chaque part de 0 à 100 % en rémunération.
 | Option pour le barème | Globale et annuelle, pour tous les revenus du foyer entrant dans le champ du PFU | CGI, art. 200 A, 2 |
 | Abattement au barème | 40 % | CGI, art. 158, 3, 2° |
 | CSG déductible au barème | 6,8 % des dividendes soumis aux prélèvements sociaux, déduite du revenu de l'année de paiement ; la hausse de 1,4 point n'est pas déductible | CGI, art. 154 quinquies, II |
-| Non salarié : dividendes soumis aux cotisations | La part qui dépasse 10 % du capital détenu, des primes d'émission et du solde moyen du compte courant (dirigeant, conjoint, enfants mineurs) : cotisations des indépendants au lieu des prélèvements sociaux ; elle reste un dividende pour l'impôt sur le revenu | CSS, art. L131-6 |
+| Non salarié : dividendes soumis aux cotisations | La part des dividendes du gérant, de son conjoint ou partenaire de PACS et de ses enfants mineurs qui dépasse 10 % du capital et des primes d'émission qu'ils détiennent et du solde moyen de leurs comptes courants : cotisations des indépendants, dues par le gérant, au lieu des prélèvements sociaux ; elle reste un dividende pour l'impôt sur le revenu. Saisissez la part du capital du conjoint et des enfants : leur capital et leurs dividendes entrent dans le calcul du seuil | CSS, art. L136-3, II, 2° (depuis le 28 décembre 2023 ; avant, art. L131-6) |
 
 « Le plus favorable » calcule chaque scénario avec les deux impositions et
 garde la plus basse ; le tableau indique laquelle, et l'autre montant.
@@ -99,6 +103,15 @@ garde la plus basse ; le tableau indique laquelle, et l'autre montant.
 
 Plafond annuel de la sécurité sociale 2026 : **48 060 €** (arrêté du
 22 décembre 2025). T1 : jusqu'à un plafond ; T2 : d'un à huit plafonds.
+
+Kledg applique le plafond et le SMIC de l'année civile où l'exercice se
+termine : 43 992 € en 2023, 46 368 € en 2024, 47 100 € en 2025, 48 060 € en
+2026 (CSS, art. D242-17 et arrêtés annuels). Pour une année qu'il ne connaît
+pas (2027 tant que l'arrêté n'est pas intégré), il prend la plus proche et
+la page le dit. Les taux restent ceux de 2026. Le plafond est annuel : ni
+prorata pour une année commencée ou finie en cours d'année, ni
+régularisation progressive mois par mois (CSS, art. R242-2), qui donnent le
+même total pour une année entière.
 
 ### Assimilé salarié (approximation)
 
@@ -113,15 +126,19 @@ assujetti) :
 | Vieillesse déplafonnée | 2,11 % | 0,40 % | Totalité |
 | Allocations familiales | 5,25 % | | Totalité |
 | Contribution solidarité autonomie | 0,30 % | | Totalité |
-| FNAL (moins de 50 salariés) | 0,10 % | | T1 |
-| Accidents du travail | 0,75 % (indicatif, le taux réel est notifié à la société) | | Totalité |
+| FNAL (CCH, art. L813-5) | 0,10 % sous 50 salariés ; 0,50 % à partir de 50 | | T1 sous 50 salariés ; totalité à partir de 50 |
+| Accidents du travail | Le taux notifié à la société, à saisir ; sans saisie, 0,75 % à titre indicatif, et la page le dit | | Totalité |
 | Agirc-Arrco | 4,72 % T1, 12,95 % T2 | 3,15 % T1, 8,64 % T2 | |
 | Contribution d'équilibre général | 1,29 % T1, 1,62 % T2 | 0,86 % T1, 1,08 % T2 | |
 | Contribution d'équilibre technique | 0,21 % | 0,14 % | Totalité jusqu'à 8 plafonds, au-delà d'un plafond |
-| APEC | 0,036 % (arrondi à 0,04 %) | 0,024 % (arrondi à 0,02 %) | Jusqu'à 4 plafonds |
+| APEC | 0,036 % | 0,024 % | Jusqu'à 4 plafonds |
 | Prévoyance des cadres | 1,50 % | | T1 |
-| Formation professionnelle (moins de 11 salariés), taxe d'apprentissage | 0,55 %, 0,68 % | | Totalité |
-| CSG déductible, CSG non déductible et CRDS | | 6,8 %, 2,9 % | 98,25 % du brut jusqu'à 4 plafonds |
+| Formation professionnelle (Code du travail, art. L6331-1 et L6331-3), taxe d'apprentissage | 0,55 % sous 11 salariés, 1 % à partir de 11 ; 0,68 % | | Totalité |
+| Forfait social sur la prévoyance (CSS, art. L137-15 et L137-16), à partir de 11 salariés | 8 % | | Contribution patronale de prévoyance |
+| Versement mobilité (CGCT, art. L2333-64), à partir de 11 salariés | Le taux local, à saisir | | Totalité |
+| CSG déductible, CSG non déductible et CRDS (CSS, art. L136-2, I) | | 6,8 %, 2,9 % | 98,25 % du brut jusqu'à 4 plafonds, plus la contribution patronale de prévoyance sans abattement |
+
+Sans effectif saisi, Kledg retient moins de onze salariés.
 
 La société dépense le brut et ses cotisations ; Kledg cherche le plus grand
 brut dont le coût tient dans le budget. Le revenu imposable est le net plus la
@@ -143,12 +160,12 @@ toutes les cotisations et la CSG-CRDS :
 | --- | --- |
 | Maladie-maternité (CSS, art. D621-1) | 8,5 % jusqu'à 3 plafonds et 6,5 % au-delà ; réduit sous 3 plafonds : 0 % sous 20 % du plafond, puis 1,5 % à 40 %, 4 % à 60 %, 6,5 % à 110 %, 7,7 % à 200 %, 8,5 % à 300 %, en ligne droite entre ces points, appliqué à toute l'assiette |
 | Indemnités journalières | 0,5 % jusqu'à 5 plafonds, assiette minimale de 40 % du plafond |
-| Retraite de base (CSS, art. D633-3) | 17,15 % jusqu'à un plafond et 0,72 % sur toute l'assiette, assiette minimale de 11,5 % du plafond |
+| Retraite de base (CSS, art. D633-2 et D633-3) | 17,15 % jusqu'à un plafond et 0,72 % sur toute l'assiette, assiette minimale de 450 fois le SMIC horaire du 1er janvier (5 409 € en 2026 ; 11,5 % du plafond jusqu'en 2023) |
 | Retraite complémentaire | 8,1 % jusqu'à un plafond, 9,1 % d'un à quatre plafonds |
 | Invalidité-décès | 1,3 % jusqu'à un plafond, assiette minimale de 11,5 % du plafond |
 | Allocations familiales | 0 % jusqu'à 110 % du plafond, puis jusqu'à 3,1 % à 140 %, appliqué à toute l'assiette |
 | CSG-CRDS | 9,7 %, dont 6,8 % déductible |
-| Formation professionnelle | 0,25 % du plafond (commerçant) |
+| Formation professionnelle (Code du travail, art. L6331-48) | 0,25 % du plafond ; 0,34 % avec un conjoint collaborateur ; 0,29 % pour un artisan (à choisir) |
 
 La rémunération nette est le budget moins les cotisations ; sous les
 cotisations minimales, elle est négative (le gérant les doit même sans
@@ -181,7 +198,17 @@ indexé de 0,9 %), et la page le dit.
 - Déduction de 10 % pour frais professionnels sur les salaires et la
   rémunération d'un gérant majoritaire (CGI, art. 83, 3° et 62), entre 509 €
   et 14 555 € (BOI-BAREME-000035).
-- Le revenu est arrondi à l'euro inférieur avant le barème.
+- Le revenu est arrondi à l'euro le plus proche avant le barème, 0,50 €
+  comptant pour 1 (CGI, art. 1657, 1).
+- Contribution exceptionnelle sur les hauts revenus (CGI, art. 223 sexies) :
+  3 % du revenu fiscal de référence entre 250 000 € et 500 000 € et 4 %
+  au-delà pour une personne seule ; entre 500 000 € et 1 000 000 € et au-delà
+  pour un couple (deux parts ou plus dans le simulateur). Kledg approche le
+  revenu fiscal de référence par le revenu net imposable du foyer plus les
+  dividendes qui n'y sont pas (ceux au PFU, ou l'abattement de 40 % au
+  barème : CGI, art. 1417, IV, 1°), et ajoute à l'impôt du dirigeant la
+  différence avec et sans ses revenus. Le lissage d'un revenu exceptionnel
+  (art. 223 sexies, II) n'est pas appliqué.
 
 ## Impôt sur les sociétés
 
@@ -193,9 +220,12 @@ Les déficits reportables ne sont pas imputés dans la simulation.
 
 ## Ce qui n'est pas simulé
 
-- Contribution exceptionnelle sur les hauts revenus (au-delà de 250 000 € de
-  revenu fiscal de référence, 500 000 € pour un couple) et contribution
-  différentielle : la page le signale quand les revenus approchent ce seuil.
+- Contribution différentielle sur les hauts revenus (CGI, art. 224) et
+  lissage de la contribution exceptionnelle (CGI, art. 223 sexies, II).
+- Prorata du plafond de la sécurité sociale et régularisation progressive.
+- Dividendes reçus par le conjoint et les enfants : ils servent au seuil de
+  10 % du gérant, mais ne sont pas ajoutés au revenu du foyer (à saisir dans
+  les autres revenus).
 - Réductions et crédits d'impôt, pensions alimentaires, autres revenus de
   capitaux du foyer (l'option pour le barème vaut pour tous).
 - Mutuelle, avantages en nature, frais professionnels réels, épargne
@@ -269,6 +299,11 @@ comptabilise.
   PFU contre barème ; seuils de l'impôt sur les sociétés ; réserve légale ;
   optimum au moins égal à chaque scénario et croissant avec le résultat ;
   formulation du mode simple sans jargon.
+- `lib/remuneration/__tests__/law.test.ts` : les chiffres du simulateur
+  comparés aux règles de `@kledg/law` (plafond par année, assiette minimale
+  de la retraite de base, seuil de 10 % des dividendes, assiette de la CSG,
+  formation, APEC, FNAL, forfait social, versement mobilité, contribution
+  sur les hauts revenus, barème, liens des articles).
 - `lib/remuneration/__tests__/remuneration.db.test.ts` (PostgreSQL, aussi
   avec `KLEDG_RLS=enforce`) : préremplissage depuis les comptes, gérant
   majoritaire, SCI, routes pour chaque rôle, scénarios enregistrés, remplacés
@@ -281,10 +316,11 @@ comptabilise.
 
 - [Loi n° 2026-103 du 19 février 2026 de finances pour 2026](https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000053508155) (art. 4 : barème)
 - [Loi n° 2025-1403 du 30 décembre 2025 de financement de la sécurité sociale pour 2026, art. 12](https://www.legifrance.gouv.fr/jorf/article_jo/JORFARTI000053226452) (CSG de 10,6 % sur les revenus de capitaux)
-- [CGI](https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000006069577) : art. 62, 83, 154 quinquies, 158, 197, 200 A ; [art. 219](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046868562)
+- CGI : [art. 62](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000019288260), [83](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373766), [154 quinquies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054336634), [158](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373673), [197](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542636), [200 A](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053546896), [219](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542939), [223 sexies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000036427364), [1657](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051219510)
 - [Barème de l'impôt sur le revenu](https://www.service-public.gouv.fr/particuliers/vosdroits/F1419) et [BOI-BAREME-000035](https://bofip.impots.gouv.fr/bofip/10855-PGP.html/identifiant=BOI-BAREME-000035-20260217) (déduction de 10 %)
-- [Code de commerce](https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000005634379) : art. L232-10, L232-11
-- [Code de la sécurité sociale](https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000006073189) : art. L131-6, L136-8, L311-3, D621-1, D633-3
+- Code de commerce : [art. L232-10](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051322888), [L232-11](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006229026)
+- Code de la sécurité sociale : [art. L131-6](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048683707), [L136-2](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042683568), [L136-3](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051284498), [L136-8](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054336623), [L137-15](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000047452686), [L137-16](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044626637), [L311-3](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051284232), [D621-1](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049904610), [D633-2](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048838330), [D633-3](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049904636)
+- Code du travail : [art. L6331-1](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044981927), [L6331-3](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044981918), [L6331-48](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044056633) ; CCH : [art. L813-5](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000038839912) ; CGCT : [art. L2333-64](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042913444)
 - [Décret n° 2024-688 du 5 juillet 2024](https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000049888566) (assiette unique des indépendants)
 - [Arrêté du 22 décembre 2025](https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000053143451) (plafond de la sécurité sociale 2026)
 - URSSAF : [taux du secteur privé](https://www.urssaf.fr/accueil/outils-documentation/taux-baremes/taux-cotisations-secteur-prive.html), [réforme des indépendants](https://www.urssaf.fr/accueil/independant/comprendre-payer-cotisations/reforme-cotisations-independants.html) ; [Agirc-Arrco](https://www.agirc-arrco.fr) ; [BOSS](https://boss.gouv.fr)

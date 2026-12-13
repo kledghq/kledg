@@ -31,8 +31,34 @@
  *   year before exceeded 10 000 €, quarterly from 4 000 € to 10 000 €,
  *   annually below; no relevé for December or the fourth quarter, paid with
  *   the 2502 by 15 January of the following year (31 January admitted,
- *   BOI-TPS-TS-40 §280).
+ *   BOI-TPS-TS-40 §280). After a transfer or an end of business the 2502 is
+ *   due within sixty days, after the death of the employer within six
+ *   months, and by 15 January of the following year at the latest (ann. III
+ *   art. 369, 4, b and c).
+ * - Overseas (art. 231, 2 bis, second paragraph, and 5): one rate of 2,95 %
+ *   in Guadeloupe, Martinique and La Réunion, 2,55 % in Guyane and Mayotte,
+ *   without the higher rates.
+ * - Member of a VAT group (assujetti unique; art. 231 A, from 16 February
+ *   2025): the pay is exempt when the member would not be liable on its own
+ *   and at least 90 % of the group's taxable turnover of the year before
+ *   opens a right to deduct.
+ *
+ * The limits of the higher rates, the abattement of associations, the
+ * exemption of art. 231 A and the day of the annual return are the Catala
+ * rules of @kledg/law (`payrollTaxThresholds`, `payrollTaxAssociationAbatement`,
+ * `payrollTaxVatGroupExemption`, `payrollTaxAnnualReturnDueDate`), each read
+ * in the version of the article that holds the year: the scale is known
+ * from 2019 to the last year whose limits are published. This module is
+ * imported by server code and the deadline engine only.
  */
+
+import {
+  payrollTaxAnnualReturnDueDate,
+  payrollTaxAssociationAbatement,
+  payrollTaxThresholds,
+  payrollTaxVatGroupExemption,
+  type LawSource,
+} from '@kledg/law'
 
 export interface PayrollTaxYearRules {
   /** Lower and upper thresholds of the annual individual remuneration, cents. */
@@ -42,14 +68,33 @@ export interface PayrollTaxYearRules {
   associationAbatementCents: number
 }
 
-/** Values of the remunerations paid in each year (notices 2501-SD 2025 and 2026, art. 231, 2 bis, art. 1679 A). */
-export const PAYROLL_TAX_YEARS: Record<number, PayrollTaxYearRules> = {
-  2025: { lowerCents: 914_700, upperCents: 1_825_900, associationAbatementCents: 2_404_100 },
-  2026: { lowerCents: 922_900, upperCents: 1_842_300, associationAbatementCents: 2_425_600 },
+/**
+ * Values of the remunerations paid in `year` (CGI art. 231, 2 bis and art.
+ * 1679 A, in the version that holds the amounts of that year), with the
+ * articles read; null for a year whose amounts Kledg does not hold (before
+ * 2019, or not published yet).
+ */
+export function payrollTaxYearRules(year: number): (PayrollTaxYearRules & { sources: LawSource[] }) | null {
+  const thresholds = payrollTaxThresholds({ year })
+  // The abattement of the year: what the rule takes off a tax larger than any abattement.
+  const abatement = payrollTaxAssociationAbatement({ year, taxCents: Number.MAX_SAFE_INTEGER })
+  if (!thresholds.applicable || !abatement.applicable) return null
+  return {
+    lowerCents: thresholds.lowerCents,
+    upperCents: thresholds.upperCents,
+    associationAbatementCents: abatement.abatementCents,
+    sources: [...thresholds.sources, ...abatement.sources],
+  }
 }
+
+/** Where the employer is established: mainland, or an overseas department with its own single rate (art. 231, 5). */
+export const PAYROLL_TAX_TERRITORIES = ['mainland', 'guadeloupe_martinique_reunion', 'guyane_mayotte'] as const
+export type PayrollTaxTerritory = (typeof PAYROLL_TAX_TERRITORIES)[number]
 
 /** Rates in hundredths of a percent: 4,25 % on everything, 4,25 % more above the lower threshold, 9,35 % more above the upper one. */
 const RATE_BASE = 425
+/** Overseas: the 4,25 % rate is 2,95 % or 2,55 %, and the higher rates do not apply (art. 231, 2 bis and 5). */
+const OVERSEAS_RATE: Record<Exclude<PayrollTaxTerritory, 'mainland'>, number> = { guadeloupe_martinique_reunion: 295, guyane_mayotte: 255 }
 const RATE_FIRST = 425
 const RATE_SECOND = 935
 const FRANCHISE_CENTS = 120_000
@@ -81,8 +126,8 @@ export function isLiable(nonDeductibleCents: number, totalCents: number): boolea
 }
 
 /** Lines D0, D1, D2 and G of the 2502 from the bases A, A1 and A2 (rounded to the euro). */
-export function lineTaxes(A: number, A1: number, A2: number): { d0: number; d1: number; d2: number; gross: number } {
-  const d0 = taxOf(A, RATE_BASE)
+export function lineTaxes(A: number, A1: number, A2: number, baseRateHundredths: number = RATE_BASE): { d0: number; d1: number; d2: number; gross: number } {
+  const d0 = taxOf(A, baseRateHundredths)
   const d1 = taxOf(A1, RATE_FIRST)
   const d2 = taxOf(A2, RATE_SECOND)
   return { d0, d1, d2, gross: d0 + d1 + d2 }
@@ -93,6 +138,8 @@ export interface PayrollTaxComputation {
   baseCents: number
   firstBracketCents: number
   secondBracketCents: number
+  /** Rate applied to A, in hundredths of a percent: 425, or 295 or 255 overseas. */
+  baseRateHundredths: number
   taxBaseCents: number
   taxFirstCents: number
   taxSecondCents: number
@@ -106,22 +153,33 @@ export interface PayrollTaxComputation {
   dueCents: number
 }
 
-export function computePayrollTax(input: { rules: PayrollTaxYearRules; employeeBasesCents: readonly number[]; ratioPercent: number; association: boolean }): PayrollTaxComputation {
+export function computePayrollTax(input: {
+  rules: PayrollTaxYearRules
+  employeeBasesCents: readonly number[]
+  ratioPercent: number
+  association: boolean
+  territory?: PayrollTaxTerritory
+}): PayrollTaxComputation {
   const { lowerCents, upperCents } = input.rules
+  const territory = input.territory ?? 'mainland'
+  const overseas = territory !== 'mainland'
+  const baseRate = territory === 'mainland' ? RATE_BASE : OVERSEAS_RATE[territory]
   let base = 0
   let first = 0
   let second = 0
   for (const raw of input.employeeBasesCents) {
     const b = Math.max(raw, 0)
     base += b
+    // No higher rates for an employer established overseas (art. 231, 2 bis, second paragraph).
+    if (overseas) continue
     first += Math.max(Math.min(b, upperCents) - lowerCents, 0)
     second += Math.max(b - upperCents, 0)
   }
   const A = roundEuro(base)
   const A1 = roundEuro(first)
   const A2 = roundEuro(second)
-  const { d0, d1, d2, gross } = lineTaxes(A, A1, A2)
-  const afterRatio = roundEuro(Math.floor((gross * input.ratioPercent * 2 + 100) / 200))
+  const { d0, d1, d2, gross } = lineTaxes(A, A1, A2, baseRate)
+  const afterRatio = roundEuro(Number((BigInt(gross) * BigInt(input.ratioPercent) * BigInt(2) + BigInt(100)) / BigInt(200)))
   const franchise = afterRatio <= FRANCHISE_CENTS
   const decote = franchise ? afterRatio : afterRatio < DECOTE_LIMIT_CENTS ? roundEuro(Math.floor(((DECOTE_LIMIT_CENTS - afterRatio) * 3 * 2 + 4) / 8)) : 0
   const afterDecote = Math.max(afterRatio - decote, 0)
@@ -130,6 +188,7 @@ export function computePayrollTax(input: { rules: PayrollTaxYearRules; employeeB
     baseCents: A,
     firstBracketCents: A1,
     secondBracketCents: A2,
+    baseRateHundredths: baseRate,
     taxBaseCents: d0,
     taxFirstCents: d1,
     taxSecondCents: d2,
@@ -153,17 +212,68 @@ export function frequencyOf(previousYearTaxCents: number): PayrollTaxFrequency {
   return 'annual'
 }
 
-/** Days of the relevés 2501 of a year ("dans les quinze premiers jours" of the next month or quarter; none for December or Q4). */
-export function releveDates(year: number, frequency: PayrollTaxFrequency): Array<{ key: string; period: string; date: string }> {
+/** A transfer or an end of business (ann. III art. 369, 4, b) or the death of the employer (4, c) during the year, and its day. */
+export interface PayrollTaxEvent {
+  kind: 'transfer_or_end' | 'death'
+  date: string
+}
+
+/**
+ * Days of the relevés 2501 of a year ("dans les quinze premiers jours" of
+ * the next month or quarter; none for December or Q4). After a transfer, an
+ * end of business or a death in the year, the periods that begin after that
+ * day have no relevé: the annual return, due early, settles the year.
+ */
+export function releveDates(year: number, frequency: PayrollTaxFrequency, event?: PayrollTaxEvent | null): Array<{ key: string; period: string; date: string }> {
   const pad = (n: number) => String(n).padStart(2, '0')
-  if (frequency === 'monthly') return Array.from({ length: 11 }, (_, i) => ({ key: `${year}-${pad(i + 1)}`, period: `${year}-${pad(i + 1)}`, date: `${year}-${pad(i + 2)}-15` }))
-  if (frequency === 'quarterly') return [1, 2, 3].map((q) => ({ key: `${year}-T${q}`, period: `${year}-T${q}`, date: `${year}-${pad(q * 3 + 1)}-15` }))
+  const stop = event && event.date.slice(0, 4) === String(year) ? event.date : null
+  const begins = (month: number) => `${year}-${pad(month)}-01`
+  if (frequency === 'monthly') {
+    return Array.from({ length: 11 }, (_, i) => ({ key: `${year}-${pad(i + 1)}`, period: `${year}-${pad(i + 1)}`, date: `${year}-${pad(i + 2)}-15`, start: begins(i + 1) }))
+      .filter((r) => stop === null || r.start <= stop)
+      .map(({ key, period, date }) => ({ key, period, date }))
+  }
+  if (frequency === 'quarterly') {
+    return [1, 2, 3]
+      .map((q) => ({ key: `${year}-T${q}`, period: `${year}-T${q}`, date: `${year}-${pad(q * 3 + 1)}-15`, start: begins(q * 3 - 2) }))
+      .filter((r) => stop === null || r.start <= stop)
+      .map(({ key, period, date }) => ({ key, period, date }))
+  }
   return []
 }
 
-/** The annual declaration 2502 of the remunerations of `year`: 15 January of the following year, 31 January admitted. */
-export function annualDeclarationDate(year: number): { date: string; extendedDate: string } {
-  return { date: `${year + 1}-01-15`, extendedDate: `${year + 1}-01-31` }
+/**
+ * The annual declaration 2502 of the remunerations of `year`: 15 January of
+ * the following year (CGI ann. III art. 369, 3), 31 January admitted
+ * (BOI-TPS-TS-40 §280). After a transfer or an end of business in the year
+ * it is due within sixty days, after the death of the employer within six
+ * months, and by 15 January of the following year at the latest (art. 369,
+ * 4, b and c): no admitted extension then. The day is the Catala rule of
+ * @kledg/law (`payrollTaxAnnualReturnDueDate`).
+ */
+export function annualDeclarationDate(year: number, event?: PayrollTaxEvent | null): { date: string; extendedDate: string | null; early: boolean } {
+  const ordinary = `${year + 1}-01-15`
+  if (!event || event.date.slice(0, 4) !== String(year)) return { date: ordinary, extendedDate: `${year + 1}-01-31`, early: false }
+  const due = payrollTaxAnnualReturnDueDate({ asOf: event.date, year, event })
+  const date = due.applicable ? due.dueDate : ordinary
+  return { date, extendedDate: null, early: true }
+}
+
+/**
+ * Exemption of the pay of a member of a VAT group (assujetti unique) under
+ * CGI art. 231 A, for the pay of `year`: the member would not be liable on
+ * its own and at least 90 % of the group's taxable turnover of the year
+ * before opens a right to deduct. Null when the article does not apply yet
+ * (in force from 16 February 2025).
+ */
+export function vatGroupExemption(input: { year: number; liableOnItsOwn: boolean; deductibleTurnoverCents: number; taxableTurnoverCents: number }): { exempt: boolean; deductibleSharePercent: number; sources: LawSource[] } | null {
+  const result = payrollTaxVatGroupExemption({
+    asOf: `${input.year}-12-31`,
+    liableOnItsOwn: input.liableOnItsOwn,
+    deductibleTurnoverCents: input.deductibleTurnoverCents,
+    taxableTurnoverCents: input.taxableTurnoverCents,
+  })
+  return result.applicable ? { exempt: result.exempt, deductibleSharePercent: result.deductibleSharePercent, sources: result.sources } : null
 }
 
 /**
