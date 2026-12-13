@@ -15,6 +15,7 @@ import {
   MAX_PAYMENT_DAYS,
   paymentTermsErrors,
   paymentTermsWarnings,
+  shorterSectorCapsNotice,
   type PaymentTerms,
 } from '@/lib/reports/third-parties/payment-terms'
 
@@ -49,7 +50,8 @@ export function PaymentTermsDialog({ companyId, open, onOpenChange, terms, onSav
   const parsed = /^\d{1,3}$/.test(days.trim()) ? Number(days.trim()) : Number.NaN
   const errors = paymentTermsErrors({ days: parsed, endOfMonth })
   const error = submitted ? errors[0] : undefined
-  const warning = errors.length === 0 ? paymentTermsWarnings({ days: parsed, endOfMonth })[0] : undefined
+  // The general cap first, then the sectors with a shorter one (L441-11, II): Kledg does not know the sector
+  const warning = errors.length === 0 ? [paymentTermsWarnings({ days: parsed, endOfMonth })[0], shorterSectorCapsNotice({ days: parsed, endOfMonth })].filter(Boolean).join(' ') || undefined : undefined
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault()

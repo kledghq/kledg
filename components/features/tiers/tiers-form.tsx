@@ -19,7 +19,7 @@ import { Field, HelpTip, useConfirm } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import { FRENCH_VAT_RATES_BP, formatVatRate } from '@/lib/invoices/amounts'
 import { checkIdentifiers } from '@/lib/tiers/identifiers'
-import { paymentTermsErrors, paymentTermsWarnings } from '@/lib/reports/third-parties/payment-terms'
+import { paymentTermsErrors, paymentTermsWarnings, shorterSectorCapsNotice } from '@/lib/reports/third-parties/payment-terms'
 import { accountCodeError, auxiliaryNumberError, DEFAULT_COLLECTIVE, normalizeAuxiliaryNumber, type TiersKindValue } from '@/lib/tiers/rules'
 
 const NO_RATE = 'none'
@@ -120,7 +120,10 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
   const termsDays = useWatch({ control, name: 'termsDays' })
   const termsEndOfMonth = useWatch({ control, name: 'termsEndOfMonth' })
   // Above the general caps of L441-10: saved, with the cases where the law allows it
-  const termsWarning = ownTerms && termsDays.trim() !== '' ? paymentTermsWarnings({ days: Number(termsDays), endOfMonth: termsEndOfMonth })[0] : undefined
+  const typedTerms = { days: Number(termsDays), endOfMonth: termsEndOfMonth }
+  // The general cap first, then the sectors with a shorter one (L441-11, II): Kledg does not know the sector
+  const termsWarning =
+    ownTerms && termsDays.trim() !== '' ? [paymentTermsWarnings(typedTerms)[0], shorterSectorCapsNotice(typedTerms)].filter(Boolean).join(' ') || undefined : undefined
 
   React.useEffect(() => {
     if (!formState.isDirty || submitting) return
