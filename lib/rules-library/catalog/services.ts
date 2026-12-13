@@ -4,7 +4,7 @@
  * docs/bibliotheque-de-regles.md to add one.
  */
 
-import { DEBIT, detectedVatLine, exemptionToday, frenchPercent, labelMatches, reducedVatLine, selfAssessedLine, standardVatLine, templateVatRates, type RuleTemplate, type RuleTemplateCategory } from '../template'
+import { DEBIT, detectedVatLine, exemptionToday, frenchPercent, labelMatches, normalRateArticle, reducedVatLine, reverseChargeArticles, selfAssessedLine, standardVatLine, templateVatRates, type RuleTemplate, type RuleTemplateCategory } from '../template'
 import { SOURCES } from './sources'
 import { pressVatRate } from '@kledg/law'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
@@ -34,7 +34,7 @@ const PRESS = pressRates()
 const BARE_RENTAL = exemptionToday({ kind: 'bare_rental' })
 const POSTAL = exemptionToday({ kind: 'universal_postal_service', byUniversalProvider: true })
 
-const FRENCH_SUPPLIER_WHY = `Fournisseur établi en France : TVA à ${NORMAL} % (CGI art. 278) sur la facture, détectée par la banque, ${NORMAL} % sinon, déductible.`
+const FRENCH_SUPPLIER_WHY = `Fournisseur établi en France : TVA à ${NORMAL} % (${normalRateArticle()}) sur la facture, détectée par la banque, ${NORMAL} % sinon, déductible.`
 
 /**
  * Self-assessment of a service bought from a supplier established outside
@@ -116,7 +116,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     lines: [detectedVatLine('6511')],
     vat: {
       treatment: 'detected',
-      why: "La TVA dépend de l'entité qui facture : seule la TVA détectée par la banque est déduite. Si la facture mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire (CGI art. 283, 2 jusqu’au 31 décembre 2026, CIBS art. L215-5 ensuite).",
+      why: `La TVA dépend de l'entité qui facture : seule la TVA détectée par la banque est déduite. Si la facture mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire (${reverseChargeArticles()}).`,
     },
     sources: [SOURCES.reverseCharge],
     samples: { match: ['GOOGLE *GSUITE_MONDOMAINE', 'Google Workspace', 'GOOGLE GSUITE'], noMatch: ['GOOGLE *ADS1234567', 'GOOGLE PLAY'] },
@@ -130,7 +130,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     lines: [detectedVatLine('6511')],
     vat: {
       treatment: 'detected',
-      why: "La TVA dépend de l'entité qui facture : seule la TVA détectée par la banque est déduite. Si la facture mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire (CGI art. 283, 2 jusqu’au 31 décembre 2026, CIBS art. L215-5 ensuite).",
+      why: `La TVA dépend de l'entité qui facture : seule la TVA détectée par la banque est déduite. Si la facture mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire (${reverseChargeArticles()}).`,
     },
     sources: [SOURCES.reverseCharge],
     samples: { match: ['AWS EMEA', 'Amazon Web Services EMEA SARL', 'AWS EMEA AWS.AMAZON.CO'], noMatch: ['AMAZON EU SARL', 'CB LAWSON'] },
@@ -165,6 +165,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     description: 'Loyer des locaux professionnels, en locations immobilières (6132).',
     conditions: [DEBIT, labelMatches('\\bloyers?\\b', 'LOYER')],
     lines: [detectedVatLine('6132')],
+    // LAW-MISSING: the article of the lessor's option (CGI art. 260, 2°): vatExemption says the option exists, not where
     vat: {
       treatment: 'detected',
       why: `Location de locaux nus exonérée (${BARE_RENTAL.provision})${BARE_RENTAL.optionPossible ? ' sauf option du bailleur pour la TVA (CGI art. 260, 2°)' : ''} : seule la TVA détectée par la banque est déduite ; le bail ou l'avis d'échéance le dit.`,

@@ -33,6 +33,20 @@ export function templateVatRates(asOf: string = new Date().toISOString().slice(0
   return { normal: law.normalBp / 100, intermediate: law.intermediateBp / 100 }
 }
 
+/** The article that sets the normal rate today, as @kledg/law vatRates cites it first (CGI art. 278; CIBS from 2027). */
+export function normalRateArticle(asOf: string = new Date().toISOString().slice(0, 10)): string {
+  const law = vatRates({ asOf, territory: 'mainland' })
+  if (!law.applicable || law.sources.length === 0) throw new Error(`Kledg ne connaît pas les taux de TVA en vigueur le ${asOf}.`)
+  return law.sources[0].label
+}
+
+/** The articles that make the taxable customer liable for a service bought outside France today (vatLiablePerson: CGI art. 283, 2; CIBS art. L215-5 from 2027). */
+export function reverseChargeArticles(asOf: string = new Date().toISOString().slice(0, 10)): string {
+  const law = vatLiablePerson({ asOf, operation: 'service_b2b', supplierEstablishedInFrance: false, customerTaxable: true, customerIdentifiedInFrance: true })
+  if (!law.applicable || !law.reverseCharge) throw new Error(`Kledg ne connaît pas le redevable de la TVA d’un service acheté hors de France le ${asOf}.`)
+  return law.sources.map((source) => source.label).join(' ; ')
+}
+
 /** A rate in percent the French way, for the copy of the templates: 20, 5,5, 2,1, 1,05. */
 export function frenchPercent(rate: number): string {
   return rate.toLocaleString('fr-FR', { maximumFractionDigits: 2 })

@@ -21,7 +21,7 @@
  *   nets to zero once both lines are posted.
  */
 
-import { CREDIT, DEBIT, collectedVatLine, exemptionToday, frenchPercent, labelMatches, noVatLine, operationTypeMatches, pcgListAccount, selfAssessedLine, templateVatRates, type RuleTemplate } from '../template'
+import { CREDIT, DEBIT, collectedVatLine, exemptionToday, frenchPercent, labelMatches, noVatLine, operationTypeMatches, normalRateArticle, pcgListAccount, reverseChargeArticles, selfAssessedLine, templateVatRates, type RuleTemplate } from '../template'
 import { SOURCES } from './sources'
 
 /** The normal rate of today (vatRates of @kledg/law, read when the catalogue loads), for the copy. */
@@ -30,7 +30,7 @@ const NORMAL = frenchPercent(templateVatRates().normal)
 const INTERNAL_TRANSFERS = pcgListAccount('58')
 
 const SALE_WHY =
-  `Vente au taux normal de ${NORMAL} % (CGI art. 278), TVA prise sur le montant payé par le client. Vous vendez des biens (707), à un autre taux ou hors de France : changez le compte ou le taux de la règle.`
+  `Vente au taux normal de ${NORMAL} % (${normalRateArticle()}), TVA prise sur le montant payé par le client. Vous vendez des biens (707), à un autre taux ou hors de France : changez le compte ou le taux de la règle.`
 
 const TRANSFER_WHY = `Un virement entre deux comptes de la société n'est pas une opération soumise à la TVA : il passe par le compte ${INTERNAL_TRANSFERS.code} « ${INTERNAL_TRANSFERS.label} ».`
 
@@ -80,7 +80,7 @@ export const STRIPE_TEMPLATES: RuleTemplate[] = [
     lines: [selfAssessedLine('6278', 'intracom')],
     vat: {
       treatment: 'self-assessed',
-      why: `Stripe facture ces services depuis l'Irlande, sans TVA, à une entreprise qui lui a donné son numéro de TVA : la société autoliquide ${NORMAL} % (CGI art. 283, 2 jusqu’au 31 décembre 2026, CIBS art. L215-5 ensuite), déductible et due dans la même écriture.`,
+      why: `Stripe facture ces services depuis l'Irlande, sans TVA, à une entreprise qui lui a donné son numéro de TVA : la société autoliquide ${NORMAL} % (${reverseChargeArticles()}), déductible et due dans la même écriture.`,
     },
     sources: [SOURCES.reverseCharge, SOURCES.stripeFees],
     samples: { match: ['Frais Stripe', 'Frais Stripe Tax'], operationType: 'stripe.service_fee' },
