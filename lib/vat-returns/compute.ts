@@ -44,7 +44,7 @@
  *   by hand. The form adds nothing in cadre A (`ca3CadreA` of @kledg/law):
  *   a typed base changes no other line;
  * - T2 the press at 1,05 % of Guadeloupe, Martinique and La Réunion
- *   (classify.ts, OVERSEAS_PRESS_RATE_BP), when the period has some;
+ *   (classify.ts, `overseasPress` of declaredRates), when the period has some;
  * - 26 refund of the credit requested on form 3519 (#173): what the user
  *   recorded with the filing, never more than line 25 ("Le crédit de TVA
  *   dont le remboursement n'est pas demandé (ligne 25 - ligne 26) est
@@ -91,11 +91,11 @@
  */
 
 import type { VatMovements, RateBucket } from './classify'
-import { DECLARED_RATES_BP, OVERSEAS_PRESS_RATE_BP } from './classify'
-import { CA12_LINES, CA3_LINES, RATE_LINES, type FormLineDef } from './forms'
+import { mainlandRates, type DeclaredRates } from './classify'
+import { CA12_LINES, CA3_LINES, RATE_LINES, type FormLineDef, type RateLineKind } from './forms'
 import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
-import { vatCreditRefundMinimum, type VatRefundRequest } from '@kledg/law'
+import { vatCreditRefundMinimum, vatInstalment3514, type VatRefundRequest } from '@kledg/law'
 
 type LineStatus = 'computed' | 'entered' | 'manual' | 'total'
 
@@ -175,6 +175,8 @@ export interface VatReturnComputation {
 export interface ComputeInput {
   form: VatForm
   movements: VatMovements
+  /** The rates of the rate lines in force for the period (classify.ts, declaredRates). */
+  rates: DeclaredRates
   /** Debit balance of 44567 before the period: the credit carried forward (CA3 line 22, CA12 line 24). */
   creditCarriedCents: number
   /** Last day of the period (yyyy-mm-dd): a CA12 ending in 2026 or later announces no acompte. */
@@ -227,13 +229,13 @@ export function refundMinimumEuros(form: VatForm, periodEnd: string | undefined)
   return law.applicable ? law.minimumCents / 100 : null
 }
 
-/** Import rate lines of the CA3 Kledg fills (notice 3310-CA3-SD 2026: I1 20 %, I2 10 %, I4 5,5 %, I5 2,1 %). */
-const IMPORT_RATE_LINES = [
-  [2000, CA3_LINES.I1],
-  [1000, CA3_LINES.I2],
-  [550, CA3_LINES.I4],
-  [210, CA3_LINES.I5],
-] as const
+/** Import rate lines of the CA3 Kledg fills (notice 3310-CA3-SD 2026: I1 normal, I2 intermediate, I4 reduced, I5 2,1 %). */
+const IMPORT_RATE_LINES: ReadonlyArray<readonly [RateLineKind, FormLineDef]> = [
+  ['normal', CA3_LINES.I1],
+  ['intermediate', CA3_LINES.I2],
+  ['reduced', CA3_LINES.I4],
+  ['superReduced', CA3_LINES.I5],
+]
 
 /** Cents to whole euros, half up (notices: "les fractions d'euro supérieures ou égales à 0,50 sont comptées pour 1"). */
 export function roundEuros(cents: number): number {
@@ -241,8 +243,21 @@ export function roundEuros(cents: number): number {
   return (sign * Math.floor((Math.abs(cents) + 50) / 100)) || 0
 }
 
-/** Threshold under which no acompte of the réel simplifié is due, in euros (BOI-TVA-DECLA-20-20-30-10). */
-const ACOMPTE_THRESHOLD_EUROS = 1000
+/**
+ * Whether the acomptes of the réel simplifié are due on line 57: none under
+ * 1 000 € (BOI-TVA-DECLA-20-20-30-10), the exemption of the avis d'acompte
+ * 3514-SD (`vatInstalment3514` of @kledg/law, millésime 2015, the latest
+ * form published).
+ */
+function acomptesDue(line57Euros: number): boolean {
+  const form = vatInstalment3514({ millesime: 2015, previousYearVatCents: line57Euros * 100, instalmentCents: 0 })
+  if (!form.available) throw new Error('Avis d’acompte 3514-SD 2015 absent de @kledg/law')
+  return !form.exempt
+}
+
+// LAW-MISSING: shares of the acomptes of the réel simplifié, 55 % in July and 40 % in December of line 57 (CGI art. 287, 3; BOI-TVA-DECLA-20-20-30-10): only `ca12Totals` of the 2026 millésime holds them
+const JULY_ACOMPTE_PERCENT = 55
+const DECEMBER_ACOMPTE_PERCENT = 40
 
 const sum = (values: number[]) => values.reduce((s, v) => s + v, 0)
 
@@ -286,32 +301,30 @@ function byRate(buckets: RateBucket[][]): Map<number, { baseCents: number; vatCe
 }
 
 /** Rates outside the declared lines (8,5 %, 13 %...): folded into the unidentified VAT, to declare by hand. */
-function otherRates(rates: Map<number, { baseCents: number; vatCents: number }>) {
-  const declared = new Set<number>([...DECLARED_RATES_BP, OVERSEAS_PRESS_RATE_BP])
+function otherRates(rates: Map<number, { baseCents: number; vatCents: number }>, declaredRates: DeclaredRates) {
+  const declared = new Set<number>([...mainlandRates(declaredRates), declaredRates.overseasPress])
   const others = [...rates.entries()].filter(([rate]) => !declared.has(rate))
   return { baseCents: sum(others.map(([, v]) => v.baseCents)), vatCents: sum(others.map(([, v]) => v.vatCents)) }
 }
 
 const UNIDENTIFIED_DEF: FormLineDef = { code: '?', box: null, label: 'TVA dont le taux n’a pas pu être déterminé, à répartir sur les lignes de taux', columns: 'base-tax' }
 
-/** The order of the rate lines on both forms: CA3 08, 09, 9B, T6; CA12 5A, 06, 6C, 09. */
-const FORM_RATE_ORDER = [2000, 550, 1000, 210] as const
-
 const rateLabel = (rate: number) => `${rate % 100 === 0 ? rate / 100 : String(rate / 100).replace('.', ',')} %`
 
-function rateLines(form: VatForm, rates: Map<number, { baseCents: number; vatCents: number }>, unidentified: { baseCents: number; vatCents: number }): VatReturnLine[] {
+function rateLines(form: VatForm, rates: Map<number, { baseCents: number; vatCents: number }>, declared: DeclaredRates, unidentified: { baseCents: number; vatCents: number }): VatReturnLine[] {
   // Press at 1,05 % in Guadeloupe, Martinique and La Réunion: its own line T2 on the CA3, line 09 with the 2,1 % on the CA12
-  const press = rates.get(OVERSEAS_PRESS_RATE_BP)
-  const lines = FORM_RATE_ORDER.flatMap((rate) => {
+  const press = rates.get(declared.overseasPress)
+  const lines = RATE_LINES[form].flatMap(([kind, def]) => {
+    const rate = declared[kind]
     const values = rates.get(rate) ?? { baseCents: 0, vatCents: 0 }
-    const row = lineOf(RATE_LINES[form][rate], 'computed', { baseCents: values.baseCents, amountCents: values.vatCents }, `Base et TVA au taux de ${rateLabel(rate)} : ventes (44571) et TVA autoliquidée (4452).`)
-    if (rate !== 210 || !press) return [row]
+    const row = lineOf(def, 'computed', { baseCents: values.baseCents, amountCents: values.vatCents }, `Base et TVA au taux de ${rateLabel(rate)} : ventes (44571) et TVA autoliquidée (4452).`)
+    if (kind !== 'superReduced' || !press) return [row]
     if (form === 'CA3') {
       return [lineOf(CA3_LINES.T2, 'computed', { baseCents: press.baseCents, amountCents: press.vatCents }, 'Base et TVA au taux de 1,05 % (presse en Guadeloupe, en Martinique et à La Réunion) : ventes (44571) et TVA autoliquidée (4452).'), row]
     }
     return [
       lineOf(
-        RATE_LINES.CA12[rate],
+        def,
         'computed',
         { baseCents: values.baseCents + press.baseCents, amountCents: values.vatCents + press.vatCents },
         'Base et TVA aux taux de 2,1 % et de 1,05 % (presse en Guadeloupe, en Martinique et à La Réunion) : ventes (44571) et TVA autoliquidée (4452).',
@@ -329,12 +342,13 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
   const L = CA3_LINES
   // Disposals and self-supplies of fixed assets: base on line A2, tax on the rate lines with the sales
   const rates = byRate([m.collected, m.assetDisposals, m.selfSupplies, m.autoliquidationGoods, m.autoliquidationServices, m.autoliquidationArt2831, m.autoliquidationDomestic])
-  const other = otherRates(rates)
+  const other = otherRates(rates, input.rates)
   const unidentified = { baseCents: sum(m.unidentified.map((u) => u.baseCents)) + other.baseCents, vatCents: sum(m.unidentified.map((u) => u.vatCents)) + other.vatCents }
-  const rateRows = rateLines('CA3', rates, unidentified)
+  const rateRows = rateLines('CA3', rates, input.rates, unidentified)
   // Imports (44527, #143): their own rate lines I1 to I6; 8,5 % and 1,05 % (I3, I6) are not read
   const imports = byRate([m.autoliquidationImports])
-  const importRows = IMPORT_RATE_LINES.map(([rate, def]) => {
+  const importRows = IMPORT_RATE_LINES.map(([kind, def]) => {
+    const rate = input.rates[kind]
     const values = imports.get(rate) ?? { baseCents: 0, vatCents: 0 }
     return lineOf(def, 'computed', { baseCents: values.baseCents, amountCents: values.vatCents }, `Importations au taux de ${rateLabel(rate)} : TVA autoliquidée au sous-compte 44527.`)
   })
@@ -468,13 +482,13 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   // No line of intra-Community acquisitions on the CA12: they are taxed on the rate lines (notice 3517-S-SD 2026, lines 5A to 13)
   const rates = byRate([m.collected, m.autoliquidationGoods])
   // No import line on the CA12 (a company that imports files under the réel normal): to split by hand
-  const other = otherRates(rates)
+  const other = otherRates(rates, input.rates)
   const imported = { baseCents: sum(m.autoliquidationImports.map((b) => b.baseCents)), vatCents: sum(m.autoliquidationImports.map((b) => b.vatCents)) }
   const unidentified = {
     baseCents: sum(m.unidentified.map((u) => u.baseCents)) + other.baseCents + imported.baseCents,
     vatCents: sum(m.unidentified.map((u) => u.vatCents)) + other.vatCents + imported.vatCents,
   }
-  const rateRows = rateLines('CA12', rates, unidentified)
+  const rateRows = rateLines('CA12', rates, input.rates, unidentified)
   const ac = lineOf(
     L.AC,
     'computed',
@@ -546,7 +560,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   // Line 57 = 16 - (11 + 12 + 22): line 21 is not in the books
   const l57 = Math.max(taxEuros - (l11?.amount ?? 0) - (l12?.amount ?? 0) - (l20.amount ?? 0), 0)
   const regimeEnds = input.lastReturn ?? (input.periodEnd !== undefined && lastSimplifiedReturn(input.periodEnd))
-  const nextDue = !regimeEnds && l57 >= ACOMPTE_THRESHOLD_EUROS
+  const nextDue = !regimeEnds && acomptesDue(l57)
   const booksNetCents = grossCents - deductibleCents - Math.max(m.acomptesPaidCents, 0)
 
   const lines: VatReturnLine[] = [
@@ -640,8 +654,8 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
       nextBaseEuros: l57,
       nextDue,
       regimeEnds,
-      nextJulyEuros: nextDue ? Math.floor((l57 * 55 + 50) / 100) : 0,
-      nextDecemberEuros: nextDue ? Math.floor((l57 * 40 + 50) / 100) : 0,
+      nextJulyEuros: nextDue ? Math.floor((l57 * JULY_ACOMPTE_PERCENT + 50) / 100) : 0,
+      nextDecemberEuros: nextDue ? Math.floor((l57 * DECEMBER_ACOMPTE_PERCENT + 50) / 100) : 0,
     },
   }
 }

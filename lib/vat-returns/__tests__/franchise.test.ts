@@ -32,20 +32,20 @@ describe('franchise ceilings (dated parameters)', () => {
     expect(franchiseCeilingsOn('general', '2026-12-31')).toMatchObject({
       total: { previousCents: 8_500_000, currentCents: 9_350_000 },
       services: { previousCents: 3_750_000, currentCents: 4_125_000 },
-      source: { label: 'CGI, art. 293 B, I' },
+      sources: [{ label: 'CGI, art. 293 B, I, I bis et II' }],
     })
-    expect(franchiseCeilingsOn('general', '2027-01-01')?.source.label).toBe('CIBS, art. L233-9')
+    expect(franchiseCeilingsOn('general', '2027-01-01')?.sources.map((s) => s.label)).toContain('CIBS, art. L233-9')
     expect(franchiseCeilingsOn('lawyer_author_performer', '2027-06-01')).toMatchObject({
       total: { previousCents: 5_000_000, currentCents: 5_500_000 },
       services: { previousCents: 3_500_000, currentCents: 3_850_000 },
-      source: { label: 'CIBS, art. L233-10 et L233-11' },
+      sources: expect.arrayContaining([{ label: 'CIBS, art. L233-10', url: expect.any(String) }]),
     })
     expect(franchiseCeilingsOn('general', '2025-01-01')).toBeNull()
   })
 
   it('prorates the ceiling of the year the activity started (CGI art. 293 D, III; CIBS art. L233-13)', () => {
-    // 1 July 2026: 184 days left out of 365
-    expect(proratedCeiling(9_350_000, 2026, '2026-07-01')).toBe(Math.floor((9_350_000 * 184) / 365))
+    // 1 July 2026: 184 days left out of 365, 47 134,246... € rounded to the nearest cent
+    expect(proratedCeiling(9_350_000, 2026, '2026-07-01')).toBe(4_713_425)
     expect(proratedCeiling(9_350_000, 2026, '2025-07-01')).toBe(9_350_000)
     expect(proratedCeiling(9_350_000, 2026, null)).toBe(9_350_000)
   })
@@ -105,7 +105,7 @@ describe('franchise check', () => {
   it('cites the CIBS from 2027 (L233-3)', () => {
     const check = checkFranchiseCeilings(input({ asOf: '2027-03-01', currentYear: [{ day: '2027-02-10', totalCents: 9_350_001, servicesCents: 0 }] }))
     expect(check?.message).toMatch(/L233-3/)
-    expect(check?.sources.map((s) => s.label)).toEqual(['CIBS, art. L233-9'])
+    expect(check?.sources.map((s) => s.label)).toEqual(['CIBS, art. L233-3', 'CIBS, art. L233-9', 'CIBS, art. L233-10'])
   })
 })
 

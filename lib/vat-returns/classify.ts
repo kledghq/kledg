@@ -93,25 +93,56 @@ import { allocateCents, vatOnBaseCents } from '@/lib/invoices/amounts'
 import { REGULARISATION_REFERENCE_PREFIX } from '@/lib/vat-deduction/rules'
 import { isOssVatCode } from '@/lib/invoices/oss'
 import { DOMESTIC_REVERSE_CHARGE_ACCOUNT } from '@/lib/invoices/reverse-charge'
+import { pressVatRate, vatRates } from '@kledg/law'
+import { ValidationError } from '@/lib/accounting/errors'
 
-/** Rates of the metropolitan lines of the CA3 (08, 9B, 09, T6) and the CA12 (5A, 6C, 06, 09). */
-export const DECLARED_RATES_BP = [2000, 1000, 550, 210] as const
 /**
- * Rate of the press in Guadeloupe, Martinique and La Réunion: 1,05 %, half
- * the 2,1 % of the mainland (CGI art. 298 septies, "au taux de 2,1 % dans
- * les départements de la France métropolitaine et de 1,05 % dans les
- * départements de la Guadeloupe, de la Martinique et de la Réunion",
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983740;
- * from 2027-01-01 CIBS art. L213-212,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525829).
- * Declared on CA3 line T2 ("Opérations réalisées dans les DOM et imposables
- * au taux de 1,05 %") and CA12 line 09 (notice 3517-S-NOT-SD: "Les
- * entreprises établies dans les DOM utilisent aussi cette ligne pour
- * déclarer les opérations soumises au taux de 1,05 %"). Compared with
- * `pressVatRate` of @kledg/law in the tests.
+ * The rates of the rate lines of the CA3 (08 normal, 9B intermediate, 09
+ * reduced, T6 2,1 %) and the CA12 (5A, 6C, 06, 09) in force on a day, in
+ * basis points, read from @kledg/law: the general rates of the mainland
+ * (`vatRates`: CGI art. 278, 279, 278-0 bis; CIBS art. L213-151 from
+ * 2027), and 2,1 %, which until 2026 has no general article but one per
+ * operation: it is read from the press (`pressVatRate`, CGI art. 298
+ * septies; from 2027 the taux très réduit of L213-151).
+ *
+ * `overseasPress`: the press in Guadeloupe, Martinique and La Réunion,
+ * 1,05 % (`pressVatRate`, CGI art. 298 septies, "au taux de 2,1 % dans les
+ * départements de la France métropolitaine et de 1,05 % dans les
+ * départements de la Guadeloupe, de la Martinique et de la Réunion"; CIBS
+ * art. L213-212 from 2027). Declared on CA3 line T2 ("Opérations réalisées
+ * dans les DOM et imposables au taux de 1,05 %") and CA12 line 09 (notice
+ * 3517-S-NOT-SD: "Les entreprises établies dans les DOM utilisent aussi
+ * cette ligne pour déclarer les opérations soumises au taux de 1,05 %").
+ *
+ * Throws on a day before the first version @kledg/law holds (2014 for the
+ * general rates): Kledg declares no return of that time.
  */
-export const OVERSEAS_PRESS_RATE_BP = 105
-export type DeclaredRate = (typeof DECLARED_RATES_BP)[number] | typeof OVERSEAS_PRESS_RATE_BP
+export interface DeclaredRates {
+  normal: number
+  intermediate: number
+  reduced: number
+  superReduced: number
+  overseasPress: number
+}
+
+export function declaredRates(asOf: string): DeclaredRates {
+  const general = vatRates({ asOf, territory: 'mainland' })
+  const press = pressVatRate({ asOf, territory: 'mainland', conditionsMet: true })
+  const overseas = pressVatRate({ asOf, territory: 'overseas', conditionsMet: true })
+  if (!general.applicable || !press.applicable || !press.eligible || !overseas.applicable || !overseas.eligible) {
+    throw new ValidationError(`Kledg ne connaît pas les taux de TVA en vigueur le ${asOf}.`)
+  }
+  return {
+    normal: general.normalBp,
+    intermediate: general.intermediateBp,
+    reduced: general.reducedBp,
+    superReduced: general.superReducedBp ?? press.rateBasisPoints,
+    overseasPress: overseas.rateBasisPoints,
+  }
+}
+
+/** The rates of the mainland rate lines: normal, intermediate, reduced, 2,1 %. */
+export const mainlandRates = (rates: DeclaredRates): number[] => [rates.normal, rates.intermediate, rates.reduced, rates.superReduced]
 
 /**
  * The rates an entry without an invoice is read against (rule 3 below): the
@@ -120,8 +151,8 @@ export type DeclaredRate = (typeof DECLARED_RATES_BP)[number] | typeof OVERSEAS_
  * vatTerritoryOf in lib/invoices/vat-rates.ts). The mainland never reads
  * 1,05 %: that rate does not exist there.
  */
-export function inferableRates(territory: 'mainland' | 'corsica' | 'overseas' | null | undefined): readonly DeclaredRate[] {
-  return territory === 'overseas' ? [...DECLARED_RATES_BP, OVERSEAS_PRESS_RATE_BP] : DECLARED_RATES_BP
+export function inferableRates(territory: 'mainland' | 'corsica' | 'overseas' | null | undefined, rates: DeclaredRates): readonly number[] {
+  return territory === 'overseas' ? [...mainlandRates(rates), rates.overseasPress] : mainlandRates(rates)
 }
 
 interface VatEntryLine {
@@ -318,7 +349,7 @@ function mulDiv(a: number, b: number, c: number): number {
  * The one declared rate whose VAT on `baseCents` is `vatCents` within
  * `tolerance` cents; null when none or several fit.
  */
-export function inferRate(vatCents: number, baseCents: number, tolerance = 1, rates: readonly DeclaredRate[] = DECLARED_RATES_BP): DeclaredRate | null {
+export function inferRate(vatCents: number, baseCents: number, rates: readonly number[], tolerance = 1): number | null {
   if (vatCents <= 0 || baseCents <= 0) return null
   const fits = rates.filter((rate) => Math.abs(vatOnBaseCents(baseCents, rate) - vatCents) <= tolerance)
   return fits.length === 1 ? fits[0] : null
@@ -398,7 +429,7 @@ const net = (lines: VatEntryLine[], test: (code: string) => boolean) =>
 const isGoodsPurchase = (code: string) => (code.startsWith('60') && !starts(code, '604')) || code.startsWith('2')
 
 /** The rate split of collected VAT `vatCents` (> 0) due in this entry, or null. */
-function collectedSplit(entry: VatEntry, vatCents: number, revenueCents: number, rates: readonly DeclaredRate[]): RateBucket[] | null {
+function collectedSplit(entry: VatEntry, vatCents: number, revenueCents: number, rates: readonly number[]): RateBucket[] | null {
   const hasPending = entry.lines.some((l) => isPendingCode(l.code))
   if (entry.invoice) {
     const split = splitInvoiceVat(entry.invoice, hasPending)
@@ -412,7 +443,7 @@ function collectedSplit(entry: VatEntry, vatCents: number, revenueCents: number,
     if (split) return split
   }
   const lineCount = entry.lines.filter((l) => l.code.startsWith('7') || isCollectedCode(l.code)).length
-  const rate = inferRate(vatCents, revenueCents, Math.max(1, lineCount - 1), rates)
+  const rate = inferRate(vatCents, revenueCents, rates, Math.max(1, lineCount - 1))
   return rate ? [{ rateBp: rate, baseCents: revenueCents, vatCents }] : null
 }
 
@@ -473,8 +504,8 @@ function ossSalesSplit(entry: VatEntry): { goods: number; services: number } {
   return { goods, services: sales - goods }
 }
 
-export function classifyEntries(entries: VatEntry[], options: { rates?: readonly DeclaredRate[] } = {}): VatMovements {
-  const rates = options.rates ?? DECLARED_RATES_BP
+export function classifyEntries(entries: VatEntry[], options: { rates: readonly number[] }): VatMovements {
+  const rates = options.rates
   const m = emptyMovements()
   const unhandled = new Map<string, UnhandledAccount>()
   for (const entry of entries) {
@@ -523,7 +554,7 @@ export function classifyEntries(entries: VatEntry[], options: { rates?: readonly
       // An import (44527): base on A4, tax on the import rate lines, deducted VAT of the entry on line 24
       const baseLines = lines.filter((l) => l.code.startsWith('6') || l.code.startsWith('2'))
       const base = baseLines.reduce((s, l) => s + l.debitCents - l.creditCents, 0)
-      const rate = inferRate(autoliquidated, base, Math.max(1, baseLines.length), rates)
+      const rate = inferRate(autoliquidated, base, rates, Math.max(1, baseLines.length))
       if (rate && base > 0) addTo(m.autoliquidationImports, [{ rateBp: rate, baseCents: base, vatCents: autoliquidated }])
       else m.unidentified.push({ id: entry.id, number: entry.number, date: entry.date, vatCents: autoliquidated, baseCents: Math.max(base, 0), kind: 'autoliquidation' })
       const deducted = net(lines, isDeductibleFixedAssetsCode) + net(lines, isDeductibleOtherCode)
@@ -535,7 +566,7 @@ export function classifyEntries(entries: VatEntry[], options: { rates?: readonly
       // A French operation whose buyer is liable (44526): base on A2, tax on the rate lines
       const baseLines = lines.filter((l) => l.code.startsWith('6') || l.code.startsWith('2'))
       const base = baseLines.reduce((s, l) => s + l.debitCents - l.creditCents, 0)
-      const rate = inferRate(autoliquidated, base, Math.max(1, baseLines.length), rates)
+      const rate = inferRate(autoliquidated, base, rates, Math.max(1, baseLines.length))
       if (rate && base > 0) addTo(m.autoliquidationDomestic, [{ rateBp: rate, baseCents: base, vatCents: autoliquidated }])
       else m.unidentified.push({ id: entry.id, number: entry.number, date: entry.date, vatCents: autoliquidated, baseCents: Math.max(base, 0), kind: 'autoliquidation' })
     } else if (autoliquidated > 0 && domestic !== 0) {
@@ -545,7 +576,7 @@ export function classifyEntries(entries: VatEntry[], options: { rates?: readonly
       // A purchase of art. 283, 1 (44528): goods and services alike on B4 (CA3) or AB (CA12)
       const baseLines = lines.filter((l) => l.code.startsWith('6') || l.code.startsWith('2'))
       const base = baseLines.reduce((s, l) => s + l.debitCents - l.creditCents, 0)
-      const rate = inferRate(autoliquidated, base, Math.max(1, baseLines.length), rates)
+      const rate = inferRate(autoliquidated, base, rates, Math.max(1, baseLines.length))
       if (rate && base > 0) addTo(m.autoliquidationArt2831, [{ rateBp: rate, baseCents: base, vatCents: autoliquidated }])
       else m.unidentified.push({ id: entry.id, number: entry.number, date: entry.date, vatCents: autoliquidated, baseCents: Math.max(base, 0), kind: 'autoliquidation' })
     } else if (autoliquidated > 0 && art2831 !== 0) {
@@ -555,7 +586,7 @@ export function classifyEntries(entries: VatEntry[], options: { rates?: readonly
       const baseLines = lines.filter((l) => l.code.startsWith('6') || l.code.startsWith('2'))
       const goods = baseLines.filter((l) => isGoodsPurchase(l.code)).reduce((s, l) => s + l.debitCents - l.creditCents, 0)
       const services = baseLines.filter((l) => !isGoodsPurchase(l.code)).reduce((s, l) => s + l.debitCents - l.creditCents, 0)
-      const rate = inferRate(autoliquidated, goods + services, Math.max(1, baseLines.length), rates)
+      const rate = inferRate(autoliquidated, goods + services, rates, Math.max(1, baseLines.length))
       if (rate && goods >= 0 && services >= 0) {
         const [goodsVat, servicesVat] = allocateCents(autoliquidated, [goods, services])
         if (goods > 0) addTo(m.autoliquidationGoods, [{ rateBp: rate, baseCents: goods, vatCents: goodsVat }])
