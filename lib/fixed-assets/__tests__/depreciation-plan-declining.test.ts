@@ -65,10 +65,20 @@ describe('declining depreciation plan (CGI art. 39 A)', () => {
     expect([3, 4, 5, 6, 7, 10, 20].map(legal)).toEqual([1.25, 1.25, 1.75, 1.75, 2.25, 2.25, 2.25])
     // Under three years the text gives no coefficient (and CGI ann. II art. 22 refuses the method)
     expect([0, 1, 2, 2.5].map(legal)).toEqual([null, null, null, null])
-    // Before 2018-12-31 the law holds no text: the current one is read, and the entry says so
-    expect(legalDecliningCoefficient(5, '2009-06-01')).toBe(1.75)
-    expect(decliningCoefficientWarning(5, null, '2009-06-01')).toContain('Kledg ne connaît pas')
-    expect(decliningCoefficientWarning(5, 2.25, '2009-06-01')).toMatch(/1,75/)
+    // Acquired from 2008-12-04 to 2009-12-31: raised by 0,5 (loi n° 2008-1443, art. 29); the text of 2006-12-31 before
+    expect([3, 5, 7].map((years) => legalDecliningCoefficient(years, '2009-06-01'))).toEqual([1.75, 2.25, 2.75])
+    expect([3, 5, 7].map((years) => legalDecliningCoefficient(years, '2008-12-04'))).toEqual([1.75, 2.25, 2.75])
+    expect([3, 5, 7].map((years) => legalDecliningCoefficient(years, '2008-12-03'))).toEqual([1.25, 1.75, 2.25])
+    expect([3, 5, 7].map((years) => legalDecliningCoefficient(years, '2010-01-01'))).toEqual([1.25, 1.75, 2.25])
+    expect(decliningCoefficientWarning(5, null, '2009-06-01')).toBeNull()
+    expect(decliningCoefficientWarning(5, 2.25, '2009-06-01')).toBeNull()
+    expect(decliningCoefficientWarning(5, 1.75, '2009-06-01')).toMatch(/2,25/)
+    // Before 2006-12-31 the law holds no text: no coefficient, the entry asks for the one of the plan
+    expect(legalDecliningCoefficient(5, '2005-06-01')).toBeNull()
+    expect(decliningCoefficientWarning(5, null, '2005-06-01')).toContain('Kledg ne connaît pas')
+    expect(decliningCoefficientWarning(5, null, '2005-06-01')).not.toContain('31/12/2018')
+    // 5 years acquired in 2009: 20 % x 2,25 = 45 % of 8 000 = 3 600,00 the first year (12 months)
+    expect(yearCents(declining(8000, 5, '2009-01-01', null), 2009)).toBe(360000)
     // 4 years: 25 % x 1,25 = 31,25 % of 8 000 = 2 500,00 the first year
     expect(yearCents(declining(8000, 4, '2025-01-01', null), 2025)).toBe(250000)
     // 10 years: 10 % x 2,25 = 22,5 % of 8 000 = 1 800,00

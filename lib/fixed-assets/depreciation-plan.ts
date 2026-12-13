@@ -88,13 +88,10 @@ function daysInWindow(
   return utcDaysInclusive(effectiveStart, windowEnd)
 }
 
-// LAW-MISSING: the versions of CGI art. 39 A, 1 before 2018-12-31, among them the coefficients raised by 0,5 for the assets acquired or made from 2008-12-04 to 2009-12-31 (loi n° 2008-1443 du 30 décembre 2008, art. 29), CGI art. 39 A, 1
-/** First day @kledg/law holds CGI art. 39 A, 1 for: an earlier asset is read with that text, and the entry says so (decliningCoefficientWarning). */
-const DECLINING_FIRST_KNOWN_DAY = '2018-12-31'
 // LAW-MISSING: the versions of CGI ann. II art. 22 before 1996-07-18, CGI ann. II art. 22
 const DECLINING_ALLOWED_FIRST_KNOWN_DAY = '1996-07-18'
 
-/** Whether @kledg/law holds the coefficients of the declining method for an asset acquired that day. */
+/** Whether @kledg/law holds the coefficients of the declining method for an asset acquired that day (versions from 2006-12-31). */
 export function decliningCoefficientKnownOn(asOf: string): boolean {
   return decliningBalance({ asOf, usefulLifeYears: 5 }).applicable
 }
@@ -102,14 +99,17 @@ export function decliningCoefficientKnownOn(asOf: string): boolean {
 /**
  * Coefficient of the declining method by normal duration of use, when the
  * asset does not give one (@kledg/law `decliningBalance`, CGI art. 39 A, 1:
- * 1,25 for 3 or 4 years, 1,75 for 5 or 6 years, 2,25 beyond). Null under
- * three years: the text gives no coefficient there, and CGI ann. II art. 22
- * excludes these assets from the declining method. `asOf`: the day the
- * asset was acquired (yyyy-mm-dd).
+ * 1,25 for 3 or 4 years, 1,75 for 5 or 6 years, 2,25 beyond; raised by 0,5
+ * for an asset acquired from 2008-12-04 to 2009-12-31, loi n° 2008-1443,
+ * art. 29). Null under three years: the text gives no coefficient there,
+ * and CGI ann. II art. 22 excludes these assets from the declining method.
+ * Null too when @kledg/law holds no text for the day (before 2006-12-31):
+ * decliningCoefficientWarning asks for the coefficient of the plan.
+ * `asOf`: the day the asset was acquired (yyyy-mm-dd).
  */
 export function legalDecliningCoefficient(duration: number, asOf: string): number | null {
   if (!Number.isFinite(duration) || duration <= 0) return null
-  const rule = decliningBalance({ asOf: decliningCoefficientKnownOn(asOf) ? asOf : DECLINING_FIRST_KNOWN_DAY, usefulLifeYears: duration })
+  const rule = decliningBalance({ asOf, usefulLifeYears: duration })
   return rule.applicable && rule.coefficientExists ? rule.coefficient : null
 }
 
@@ -147,7 +147,7 @@ export function decliningDurationRefusal(duration: number | null, asOf: string):
 export function decliningCoefficientWarning(duration: number | null, coefficient: number | null | undefined, asOf: string): string | null {
   if (duration === null) return null
   if (!decliningCoefficientKnownOn(asOf) && (!coefficient || coefficient <= 0)) {
-    return `Kledg ne connaît pas les coefficients dégressifs en vigueur pour un bien acquis le ${formatIsoDateFr(asOf)} (CGI, art. 39 A, 1) : il applique ceux du texte en vigueur depuis le 31/12/2018. Indiquez le coefficient de votre plan (majoré de 0,5 pour un bien acquis du 04/12/2008 au 31/12/2009).`
+    return `Kledg ne connaît pas les coefficients dégressifs en vigueur pour un bien acquis le ${formatIsoDateFr(asOf)} (CGI, art. 39 A, 1) : indiquez le coefficient de votre plan.`
   }
   if (!coefficient || coefficient <= 0) return null
   const legal = legalDecliningCoefficient(duration, asOf)
