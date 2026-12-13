@@ -15,8 +15,8 @@ import { json, run } from '@/lib/mcp/tool-result'
 import { parseInput } from '@/lib/api/zod-fields'
 import { READ_ONLY, centsFromEuros, describeTool, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { BASES, loadRemuneration } from '@/lib/remuneration/load-remuneration.service'
-import { breakdownRows, DISCLAIMER, SCENARIO_ORDER } from '@/lib/remuneration/breakdown'
-import { DIRECTOR_STATUSES, DIVIDEND_TAXATIONS, type RemunerationOverrides } from '@/lib/remuneration/schemas'
+import { breakdownRows, DISCLAIMER, householdText, SCENARIO_ORDER } from '@/lib/remuneration/breakdown'
+import { DIRECTOR_STATUSES, DIVIDEND_TAXATIONS, FAMILY_SITUATIONS, type RemunerationOverrides } from '@/lib/remuneration/schemas'
 import { REMUNERATION_READ } from '@/lib/remuneration/permissions'
 import { TNS_TRAINING_KINDS } from '@/lib/remuneration/rules'
 import { fromCents } from '@/lib/utils/money'
@@ -34,15 +34,19 @@ const InputSchema = z.object({
   status: z.enum(DIRECTOR_STATUSES).optional().describe('assimile (président of SAS, minority gérant) or tns (majority gérant of SARL, EURL); by default from the legal form and the share held.'),
   reducedRate: z.boolean().optional().describe('Whether the 15 % IS rate applies (CGI art. 219, I, b).'),
   sharePercent: percent.optional().describe('Share of the capital held by the director, in percent.'),
-  householdParts: z.number().min(1).max(20).optional().describe('Parts of quotient familial of the household (1, 1.5, 2, 2.5...).'),
+  familySituation: z.enum(FAMILY_SITUATIONS).optional().describe('single (célibataire, divorcé or taxed apart), married (married or PACS, taxed jointly) or widowed; with the children it gives the parts of quotient familial (CGI 194). single by default.'),
+  children: z.number().int().min(0).max(30).optional().describe('Children in the exclusive or main charge of the household. 0 by default.'),
+  alternatingChildren: z.number().int().min(0).max(30).optional().describe('Minor children in alternating residence. 0 by default.'),
+  livesAlone: z.boolean().optional().describe('A single or divorced parent living alone (CGI 194, II). false by default.'),
   otherIncome: eurosInput.min(0).optional().describe('Other net taxable income of the household, in euros.'),
   premiums: eurosInput.min(0).optional().describe('Share premiums held by a TNS director, the spouse or PACS partner and the minor children, in euros.'),
   currentAccount: eurosInput.min(0).optional().describe('Average balance of the current accounts of a TNS director, the spouse or PACS partner and the minor children, in euros.'),
   familySharePercent: percent.optional().describe('TNS: share of the capital held by the spouse or PACS partner and the minor children, in percent; their capital and dividends count in the 10 % threshold (CSS L136-3, II, 2°). 0 by default.'),
   tnsTraining: z.enum(TNS_TRAINING_KINDS).optional().describe('TNS training contribution (Code du travail L6331-48): trade (0,25 % of the ceiling, default), trade_with_spouse (0,34 %, conjoint collaborateur) or craft (0,29 %).'),
-  headcount: z.number().int().min(0).max(1_000_000).optional().describe('Assimilé salarié: headcount of the company. From 11: forfait social of 8 % on prévoyance, versement mobilité, training contribution at 1 %; from 50: FNAL at 0,50 %. Fewer than 11 by default.'),
-  accidentRatePercent: percent.optional().describe('Assimilé salarié: AT/MP rate notified to the company, in percent (an indicative 0,75 % by default).'),
-  mobilityRatePercent: z.number().min(0).max(5).multipleOf(0.01).optional().describe('Assimilé salarié: local rate of the versement mobilité, in percent, applied from 11 employees.'),
+  headcount: z.number().int().min(0).max(1_000_000).optional().describe('Assimilé salarié: annual headcount of the company; the thresholds of the FNAL, forfait social on prévoyance, versement mobilité and training contribution come from @kledg/law. 0 by default.'),
+  previousHeadcounts: z.array(z.number().int().min(0).max(1_000_000)).max(5).optional().describe('Assimilé salarié: annual headcounts of the five previous years, most recent first; a threshold applies once reached five consecutive years (CSS L130-1, II). By default the headcount of the year, those five years.'),
+  accidentRatePercent: percent.optional().describe('Assimilé salarié: AT/MP rate notified to the company, in percent. No text sets a common rate; by default Kledg uses 0,75 %, a product choice and not a legal value.'),
+  mobilityRatePercent: z.number().min(0).max(5).multipleOf(0.01).optional().describe('Assimilé salarié: local rate of the versement mobilité, in percent, applied once its headcount threshold applies.'),
   payMonths: z.number().int().min(1).max(24).optional().describe('Assimilé salarié: months of the fiscal year the director is in office and paid (1 to 24); the social security ceiling is that of these months (CSS R242-2). By default the months of the fiscal year.'),
   otherReferenceIncome: eurosInput.min(0).optional().describe('Other amounts of the household’s revenu fiscal de référence (CGI 1417, IV, 1°, a to e: deducted PER contributions, exempt income...), in euros; added to the net taxable income for the contributions on high incomes.'),
   highIncomeSmoothing: z
@@ -53,8 +57,8 @@ const InputSchema = z.object({
     })
     .optional()
     .describe('Smoothing of an exceptional income of the contribution on high incomes (CGI 223 sexies, II, 1). None by default.'),
-  dependents: z.number().int().min(0).max(40).optional().describe('Dependants of the household (CGI 196 to 196 B), 1 500 € each in the contribution différentielle (CGI 224); estimated from the parts by default.'),
-  ceilingYear: z.number().int().min(2000).max(2100).optional().describe('Year of the social security ceiling and of the SMIC; by default the year the fiscal year ends in. A year Kledg does not know is replaced by the nearest one, with a note.'),
+  dependents: z.number().int().min(0).max(40).optional().describe('Dependants of the household (CGI 196 to 196 B), 1 500 € each in the contribution différentielle (CGI 224); the children by default.'),
+  ceilingYear: z.number().int().min(2000).max(2100).optional().describe('Year of the social security ceiling and of the SMIC; by default the year the fiscal year ends in. Values from @kledg/law; a year it does not hold is refused.'),
   dividendTaxation: z.enum(DIVIDEND_TAXATIONS).optional().describe('pfu (flat tax), bareme (progressive scale with the 40 % abatement) or best (the better of the two).'),
   distributionPercent: percent.optional().describe('Share of the distributable profit paid as dividends, in percent (100 by default).'),
   mixPercent: percent.optional().describe('Share of the result spent on the remuneration in the mix scenario, in percent.'),
@@ -89,13 +93,17 @@ export function registerRemunerationReadTools(server: McpServer, guard: CompanyG
           ...(args.status !== undefined && { status: args.status }),
           ...(args.reducedRate !== undefined && { reducedRate: args.reducedRate }),
           ...(args.sharePercent !== undefined && { shareBp: bp(args.sharePercent) }),
-          ...(args.householdParts !== undefined && { householdParts: args.householdParts }),
+          ...(args.familySituation !== undefined && { familySituation: args.familySituation }),
+          ...(args.children !== undefined && { children: args.children }),
+          ...(args.alternatingChildren !== undefined && { alternatingChildren: args.alternatingChildren }),
+          ...(args.livesAlone !== undefined && { livesAlone: args.livesAlone }),
           ...(args.otherIncome !== undefined && { otherIncomeCents: centsFromEuros(args.otherIncome, 'Autres revenus') }),
           ...(args.premiums !== undefined && { premiumsCents: centsFromEuros(args.premiums, 'Primes d’émission') }),
           ...(args.currentAccount !== undefined && { currentAccountCents: centsFromEuros(args.currentAccount, 'Compte courant') }),
           ...(args.familySharePercent !== undefined && { familyShareBp: bp(args.familySharePercent) }),
           ...(args.tnsTraining !== undefined && { tnsTraining: args.tnsTraining }),
           ...(args.headcount !== undefined && { headcount: args.headcount }),
+          ...(args.previousHeadcounts !== undefined && { previousHeadcounts: args.previousHeadcounts }),
           ...(args.accidentRatePercent !== undefined && { accidentRateBp: bp(args.accidentRatePercent) }),
           ...(args.mobilityRatePercent !== undefined && { mobilityRateBp: bp(args.mobilityRatePercent) }),
           ...(args.payMonths !== undefined && { payMonths: args.payMonths }),
@@ -145,6 +153,7 @@ export function registerRemunerationReadTools(server: McpServer, guard: CompanyG
                 familySharePercent: (i.familyShareBp ?? 0) / 100,
                 tnsTraining: i.tnsTraining ?? 'trade',
                 headcount: i.headcount ?? null,
+                previousHeadcounts: i.previousHeadcounts ?? null,
                 accidentRatePercent: i.accidentRateBp === undefined ? null : i.accidentRateBp / 100,
                 mobilityRatePercent: (i.mobilityRateBp ?? 0) / 100,
                 payMonths: i.payMonths ?? 12,
@@ -155,7 +164,7 @@ export function registerRemunerationReadTools(server: McpServer, guard: CompanyG
                 dependents: i.dependents ?? null,
                 ceilingYear: i.ceilingYear ?? view.rulesYear,
                 socialSecurityCeiling: euros(view.passCents),
-                householdParts: i.householdParts,
+                household: householdText(i),
                 otherIncome: euros(i.otherIncomeCents),
                 dividendTaxation: i.dividendTaxation,
                 distributionPercent: i.distributionBp / 100,

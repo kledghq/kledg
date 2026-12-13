@@ -8,7 +8,7 @@
 import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
 import type { RemunerationView } from '@/lib/remuneration/load-remuneration.service'
-import { breakdownRows, DISCLAIMER, SCENARIO_ORDER, STATUS_LABELS, TAXATION_LABELS } from '@/lib/remuneration/breakdown'
+import { breakdownRows, DISCLAIMER, householdText, SCENARIO_ORDER, STATUS_LABELS, TAXATION_LABELS } from '@/lib/remuneration/breakdown'
 import { formatAmount } from '../utils'
 
 const styles = StyleSheet.create({
@@ -55,7 +55,7 @@ export function RemunerationPDF({ view, companyName, generatedOn }: { view: Remu
           ['Taux réduit de 15 % de l’impôt sur les sociétés', inputs.reducedRate ? `Oui, jusqu’à ${money(inputs.reducedRateCeilingCents)}` : 'Non'],
           ['Part du capital détenue', percent(inputs.shareBp)],
           ['Part du bénéfice distribuable versée', percent(inputs.distributionBp)],
-          ['Parts du foyer fiscal', inputs.householdParts.toLocaleString('fr-FR')],
+          ['Foyer fiscal', householdText(inputs)],
           ['Autres revenus imposables du foyer', money(inputs.otherIncomeCents)],
           ['Capital social, réserve légale, pertes antérieures', `${money(inputs.capitalCents)} ; ${money(inputs.legalReserveCents)} ; ${money(inputs.priorLossesCents)}`],
         ].map(([label, value]) => (
