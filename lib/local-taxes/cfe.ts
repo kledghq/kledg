@@ -9,20 +9,26 @@
  * - Not due the year of creation; the base is halved the year after
  *   (CGI art. 1478, II). The initial declaration 1447-C-SD is filed by
  *   31 December of the year of creation (CGI art. 1477, II).
- * - Cotisation minimum on a base the commune sets within a scale by
- *   turnover (CGI art. 1647 D); no cotisation minimum when the turnover of
- *   the reference period (the year N-2) is 5 000 € or less.
- * - Acompte of 50 % of the CFE of the year before, by 15 June, when that
- *   CFE reached 3 000 €; the balance by 15 December (CGI art. 1679
- *   quinquies). The monthly payment option is not covered.
+ * - Cotisation minimum on a base the commune sets within the limits of a
+ *   table of six bands of turnover (CGI art. 1647 D, I, 1); no cotisation
+ *   minimum when the turnover of the reference period (the year N-2, CGI
+ *   art. 1467 A), brought to twelve months, is 5 000 € or less. The band,
+ *   its limits and the exemption are the Catala rule of @kledg/law
+ *   (`cfeMinimumBase`); the base itself is voted by the commune and stays
+ *   unknown to Kledg.
+ * - Acompte of 50 % of the CFE of the year before when that CFE reached
+ *   3 000 €, payable on 31 May and paid by 15 June; the balance is payable
+ *   from 1 December (CGI art. 1679 quinquies) and its payment deadline is
+ *   15 December (BOI-IF-CFE-40-10 §110). The monthly payment option is not
+ *   covered.
+ *
+ * Server side only (imports @kledg/law).
  */
 
+import { cfeMinimumBase } from '@kledg/law'
 import { CFE_ACOMPTE_THRESHOLD_CENTS } from '@/lib/deadlines/engine'
 
 export { CFE_ACOMPTE_THRESHOLD_CENTS }
-
-/** No cotisation minimum up to this turnover of the reference year (CGI art. 1647 D, I). */
-const CFE_MINIMUM_EXEMPT_TURNOVER_CENTS = 500_000
 
 /** The PCG account of the CET (CFE and CVAE): 63511 "Contribution économique territoriale". */
 export const CFE_CHARGE_ACCOUNT = { code: '63511', label: 'Contribution économique territoriale' } as const
@@ -126,7 +132,45 @@ export function expectedCfeCharge(year: number, avis: CfeAvis | null, previous: 
   return { ...base, cents: total, source: avis ? 'avis' : 'previous-year', months }
 }
 
-/** Whether the turnover of the reference year (N-2) exempts the company from the cotisation minimum (CGI art. 1647 D). */
-export function cfeMinimumExempt(referenceTurnoverCents: number | null): boolean | null {
-  return referenceTurnoverCents === null ? null : referenceTurnoverCents <= CFE_MINIMUM_EXEMPT_TURNOVER_CENTS
+export interface CfeMinimum {
+  /** Turnover of the reference period brought to twelve months. */
+  turnoverTwelveMonthsCents: number
+  /** Turnover of 5 000 € at most: no cotisation minimum. */
+  exempt: boolean
+  /** Band of the table of art. 1647 D, I, 1: 1 (up to 10 000 €) to 6 (above 500 000 €). */
+  band: number
+  /** Limits between which the commune sets the minimum base of the band, in the version of the table used. */
+  baseFloorCents: number
+  baseCeilingCents: number
+  /** The version of the article the limits come from. */
+  source: { label: string; url: string }
+}
+
+/**
+ * The cotisation minimum of the CFE of `year` (CGI art. 1647 D, I, 1) from
+ * the turnover of the reference period and its length in months: the
+ * turnover "ramené ou porté, selon le cas, à douze mois", the exemption up
+ * to 5 000 €, the band of the table and the limits of its minimum base.
+ *
+ * The limits are revalued every year and the new table is published in the
+ * course of the year it applies to (the table "en vigueur au 1er janvier
+ * 2023" of BOI-IF-CFE-20-20-40-10 §150 is the version of 3 June 2023), so
+ * Kledg reads the version in force on 31 December of the year: for a year
+ * whose table is not published yet, that is the latest one, which the page
+ * says. The bands of turnover and the 5 000 € do not change with it. Null
+ * without a turnover, or before the first version held (2014).
+ */
+export function cfeMinimum(year: number, referenceTurnoverCents: number | null, months = 12): CfeMinimum | null {
+  if (referenceTurnoverCents === null || months <= 0) return null
+  // A negative turnover (credit notes above the sales) falls in the first band, as zero does.
+  const base = cfeMinimumBase({ asOf: `${year}-12-31`, turnoverCents: Math.max(referenceTurnoverCents, 0), months })
+  if (!base.applicable) return null
+  return {
+    turnoverTwelveMonthsCents: base.turnoverTwelveMonthsCents,
+    exempt: base.exemptionProvided && base.exempt,
+    band: base.band,
+    baseFloorCents: base.floorCents,
+    baseCeilingCents: base.ceilingCents,
+    source: base.sources[0],
+  }
 }

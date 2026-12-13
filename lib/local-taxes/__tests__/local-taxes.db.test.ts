@@ -9,7 +9,7 @@
  *   15 June (CGI art. 1679 quinquies), balance 2 250 €, the charge on 63511;
  * - idempotent drafts 63511 / 512 and 63511 / 447, dated from the tracker;
  * - a company created in 2026: no CFE, the 1447-C-SD; 2030: no CVAE;
- *   2023: not covered;
+ *   2023: computed (no fiscal year here), 2013: not covered;
  * - routes for every role, exports, the database constraints.
  * Fictitious data.
  */
@@ -147,12 +147,12 @@ describe.skipIf(!available)('local taxes (PostgreSQL)', () => {
     expect(v.cvae).toMatchObject({ status: 'in-force', maxRate: '0,28 %', turnoverAnnualCents: e(2_700_000) })
     expect(v.cvae.period?.estimate).toBe(true)
     expect(v.cvae.books).toMatchObject({ turnoverCents: e(2_700_000), sigValueAddedCents: e(1_200_000), valueAddedCents: e(1_200_000) })
-    expect(v.cvae.computation).toMatchObject({ declarationRequired: true, taxable: true, rateLabel: '0,08 %', cvaeCents: e(960), totalCents: e(960) })
+    expect(v.cvae.computation).toMatchObject({ declarationRequired: true, taxable: true, rateLabel: '0,08 %', cvaeCents: e(960), totalCents: e(960), additionalTaxCents: e(89), additionalTaxRateLabel: '9,23 %', totalWithAdditionalTaxCents: e(1_049) }) // 960 x 9,23 % = 88,61 €
     // The calendar does not ask for the 1330 nor the 1329-DEF yet: the page says so
     expect(v.cvae.hints.join(' ')).toMatch(/1330-CVAE/)
     expect(v.cvae.hints.join(' ')).toMatch(/1329-DEF/)
     // CVAE of 2025: no turnover in the closed year, no acompte in 2026
-    expect(v.cvae.acomptes).toEqual({ due: false, eachCents: null })
+    expect(v.cvae.acomptes).toEqual({ due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false })
     expect(v.sources.some((s) => /2025-127/.test(s.label))).toBe(true)
   })
 
@@ -238,12 +238,20 @@ describe.skipIf(!available)('local taxes (PostgreSQL)', () => {
     expect(((await response.json()) as CfeEntryResult).status).toBe('nothing')
   })
 
-  it('says the CVAE is abolished from 2030 and does not compute years before 2024', async () => {
+  it('says the CVAE is abolished from 2030 and does not compute years before 2014', async () => {
     const abolished = await view(2030)
     expect(abolished.cvae).toMatchObject({ status: 'abolished', computation: null, maxRate: null })
     expect(abolished.cvae.hints.join(' ')).toMatch(/supprimée à partir de 2030/)
     expect(abolished.plafonnement).toBeNull()
-    expect((await view(2023)).cvae).toMatchObject({ status: 'not-covered', computation: null })
+    expect((await view(2023)).cvae).toMatchObject({ status: 'in-force', maxRate: '0,375 %', computation: null })
+    expect((await view(2013)).cvae).toMatchObject({ status: 'not-covered', computation: null })
+  })
+
+  it('ranks the turnover of N-2 in the table of the cotisation minimum (CGI art. 1647 D, I, 1)', async () => {
+    // No books for 2024: nothing to say for the CFE of 2026
+    expect((await view(2026)).cfe.minimum).toEqual({ referenceYear: 2024, turnoverCents: null, turnoverTwelveMonthsCents: null, exempt: null, band: null, baseFloorCents: null, baseCeilingCents: null })
+    // CFE of 2028: the 2 700 000 € of 2026, last band, base between 250 € and 7 769 € (latest table published)
+    expect((await view(2028)).cfe.minimum).toEqual({ referenceYear: 2026, turnoverCents: e(2_700_000), turnoverTwelveMonthsCents: e(2_700_000), exempt: false, band: 6, baseFloorCents: e(250), baseCeilingCents: e(7_769) })
   })
 
   it('reads for every member, 404 outside the company, 401 without a session', async () => {

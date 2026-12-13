@@ -4,10 +4,14 @@
  * do not match it. A fiscal year closing later in the year counts while it
  * runs, as an estimate. Pure.
  *
- * The rate and the thresholds use the turnover brought to twelve months
- * (art. 1586 quater, I): in months when the period runs from a 1st to a
- * month end, else in days over 365 (same rule as the IS worksheet,
- * lib/corporate-tax/rules.ts).
+ * The rate and the thresholds use the turnover "corrigé pour correspondre à
+ * une année pleine" (art. 1586 quinquies, II; LEGIARTI000023380915). The
+ * article gives no method; the BOFiP counts in months (BOI-CVAE-LIQ-10,
+ * example of a period of 21 months: x 12 / 21), which is the reading of
+ * @kledg/law (`cvaeFullYearTurnover`, compared in the tests). A period that
+ * is not made of whole months has no number of months to divide by: Kledg
+ * then counts in days over 365 and says so (`annualizedByDays`), a reading
+ * of its own.
  */
 
 import { durationOf, mulDivRound } from '@/lib/corporate-tax/rules'
@@ -40,10 +44,15 @@ export function cvaePeriodOf(year: number, fiscalYears: readonly PeriodFiscalYea
   return { fiscalYears: withProgress, months, days, estimate: withProgress.some((fy) => fy.inProgress) }
 }
 
-/** The turnover brought to twelve months: x 12 / months, or x 365 / days; unchanged for twelve months. */
+/** Whether `annualize` counts in days: the period is not made of whole months, and is not a full year either. */
+export function annualizedByDays(period: Pick<CvaePeriod, 'months' | 'days'>): boolean {
+  return period.months === null && period.days !== 365 && period.days !== 366
+}
+
+/** An amount of the period brought to twelve months: x 12 / months, or x 365 / days when the period is not in whole months; unchanged for twelve months. */
 export function annualize(turnoverCents: number, period: Pick<CvaePeriod, 'months' | 'days'>): number {
   if (period.months === 12) return turnoverCents
   if (period.months !== null) return mulDivRound(turnoverCents, 12, period.months)
-  if (period.days === 365 || period.days === 366) return turnoverCents
+  if (!annualizedByDays(period)) return turnoverCents
   return mulDivRound(turnoverCents, 365, period.days)
 }

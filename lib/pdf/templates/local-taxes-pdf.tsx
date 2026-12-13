@@ -69,6 +69,12 @@ export function LocalTaxesPDF({ view, companyName, generatedOn, statusText }: { 
             <Row label="CVAE" value={money(c.cvaeCents)} />
             {c.complementaryCents > 0 ? <Row label="Contribution complémentaire (2025)" value={money(c.complementaryCents)} /> : null}
             <Row label="Total" value={money(c.totalCents)} />
+            {c.additionalTaxCents !== null && c.taxable ? (
+              <>
+                <Row label={`Taxe additionnelle, ${c.additionalTaxRateLabel} de la CVAE (CGI, art. 1600, III), sauf exonération`} value={money(c.additionalTaxCents)} />
+                <Row label="Total avec la taxe additionnelle" value={money(c.totalWithAdditionalTaxCents)} />
+              </>
+            ) : null}
           </>
         ) : null}
         {view.plafonnement ? <Row label="Plafonnement en fonction de la valeur ajoutée (estimation)" value={money(view.plafonnement.excessCents)} /> : null}

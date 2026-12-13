@@ -40,7 +40,7 @@ const VIEW = {
     previous: { year: 2025, totalCents: 350_000 },
     schedule: { acompteCents: 175_000, acompteFrom: 'previous-year', balanceCents: 225_000 },
     expected: { year: 2026, cents: 400_000, source: 'avis', account: { code: '63511', label: 'Contribution économique territoriale' }, months: [{ month: '2026-06', cents: 175_000 }, { month: '2026-12', cents: 225_000 }] },
-    minimum: { referenceYear: 2024, turnoverCents: null, exempt: null },
+    minimum: { referenceYear: 2024, turnoverCents: 3_000_000, turnoverTwelveMonthsCents: 6_000_000, exempt: false, band: 3, baseFloorCents: 25_000, baseCeilingCents: 250_900 },
     drafts: { acompte: { reference: 'CFE-2026-AC', status: 'none', entryId: null, entryNumber: null }, solde: { reference: 'CFE-2026-SOLDE', status: 'none', entryId: null, entryNumber: null } },
   },
   cvae: {
@@ -52,23 +52,28 @@ const VIEW = {
     adjustments: [],
     adjustmentsCents: 0,
     turnoverAnnualCents: 270_000_000,
+    annualizedByDays: false,
     computation: {
       year: 2026,
       status: 'in-force',
       declarationRequired: true,
       taxable: true,
       valueAdded: { beforeCapCents: 120_000_000, capCents: 216_000_000, capped: false, cents: 120_000_000 },
-      rateHundredths: 8,
+      ratePercent: 0.08,
       rateLabel: '0,08 %',
       grossCents: 96_000,
       degrevementCents: 0,
       cvaeCents: 96_000,
       franchise: false,
+      minimumNotApplied: false,
       complementaryCents: 0,
       totalCents: 96_000,
+      additionalTaxCents: 8_900,
+      additionalTaxRateLabel: '9,23 %',
+      totalWithAdditionalTaxCents: 104_900,
     },
     previous: { year: 2025, cvaeCents: 0 },
-    acomptes: { due: false, eachCents: null },
+    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false },
     hints: ['Votre chiffre d’affaires dépasse 152 500 € : la déclaration 1330-CVAE est due. Activez-la dans les paramètres des échéances.'],
   },
   plafonnement: { rate: 1531, ceilingCents: 1_837_200, excessCents: 0 },
@@ -110,6 +115,12 @@ describe('local taxes page', () => {
     expect(screen.getByText('Charge prévue au compte 63511')).toBeInTheDocument()
     expect(screen.getByText('0,08 %')).toBeInTheDocument()
     expect(screen.getByText(/Taux maximal de 0,28 % en 2026/)).toBeInTheDocument()
+    // Taxe additionnelle of CGI art. 1600, III and the total of the 1329-DEF, in whole euros
+    expect(screen.getByText(/Taxe additionnelle pour frais de chambres de commerce et d’industrie \(9,23 % de la CVAE\)/).closest('div')?.parentElement).toHaveTextContent(/89,00\s€/)
+    expect(screen.getByText('Total de la déclaration 1329-DEF, avant acomptes versés').closest('div')?.parentElement).toHaveTextContent(/1\s049,00\s€/)
+    // Cotisation minimum: turnover brought to twelve months, band of the table
+    expect(screen.getByText(/soit 60\s000\s€ ramené à douze mois/)).toHaveTextContent(/entre 250\s€ et 2\s509\s€/)
+    expect(screen.getByText(/Exigible à partir du 1er décembre/)).toBeInTheDocument()
     expect(screen.getByText(/la déclaration 1330-CVAE est due/)).toBeInTheDocument()
     const deadlines = screen.getByRole('list', { name: 'Échéances des impôts locaux' })
     expect(within(deadlines).getByText('Solde de la CFE 2026')).toBeInTheDocument()

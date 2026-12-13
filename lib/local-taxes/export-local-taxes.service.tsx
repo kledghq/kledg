@@ -27,7 +27,7 @@ const amount = (cents: number | null | undefined) => (cents === null || cents ==
 /** French wording of the CVAE status of a year, shared by the page, the exports and the MCP tool. */
 export function cvaeStatusText(view: LocalTaxesView): string {
   if (view.cvae.status === 'abolished') return `Supprimée à partir de 2030 : aucune CVAE pour ${view.year}`
-  if (view.cvae.status === 'not-covered') return `Année antérieure à 2024, non calculée par Kledg`
+  if (view.cvae.status === 'not-covered') return `Année antérieure à 2014, non calculée par Kledg`
   const c = view.cvae.computation
   if (!c) return 'Aucun exercice clos cette année : rien à calculer'
   if (!c.declarationRequired) return 'Chiffre d’affaires jusqu’à 152 500 € : ni déclaration ni CVAE'
@@ -67,9 +67,18 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
       ['CVAE', amount(c.cvaeCents)],
       ['Contribution complémentaire', amount(c.complementaryCents)],
       ['Total', amount(c.totalCents)],
+      [`Taxe additionnelle (CGI, art. 1600, III)${c.additionalTaxRateLabel ? `, ${c.additionalTaxRateLabel} de la CVAE` : ''}`, amount(c.additionalTaxCents), c.additionalTaxCents === null ? 'Taux non connu de Kledg pour cette année' : 'Sauf exonération'],
+      ['Total avec la taxe additionnelle', amount(c.totalWithAdditionalTaxCents)],
     )
   }
-  if (view.plafonnement) rows.push(['Plafonnement en fonction de la valeur ajoutée, estimation', amount(view.plafonnement.excessCents)])
+  if (cvae.acomptes.due && cvae.acomptes.eachCents !== null) {
+    rows.push(
+      ['Acompte 1329-AC, chacun', amount(cvae.acomptes.eachCents)],
+      ['Taxe additionnelle sur chaque acompte', amount(cvae.acomptes.additionalTaxCents)],
+      ['Total de chaque relevé 1329-AC', amount(cvae.acomptes.totalCents), cvae.acomptes.dispensed ? 'Dispense de paiement : 750 € ou moins' : ''],
+    )
+  }
+  if (view.plafonnement) rows.push(['Plafonnement en fonction de la valeur ajoutée, estimation', amount(view.plafonnement.excessCents), 'Sans le plancher de la cotisation minimum'])
   rows.push([], ['Échéance', 'Date', 'Statut', 'Déposée le', 'Payée le', 'Montant'])
   for (const d of view.deadlines) rows.push([d.label, d.date, d.status.label, d.status.filedOn ?? '', d.status.paidOn ?? '', amount(d.status.amountCents)])
   rows.push([], ['Sources'])
