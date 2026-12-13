@@ -61,7 +61,7 @@ import { calendarDay } from '@/lib/api/zod-fields'
 import { AccountingError } from '@/lib/accounting/errors'
 import { assertEntryWritableInFiscalYear, fiscalYearContaining, GUARDED_FISCAL_YEAR_SELECT } from '@/lib/accounting/entry-guards'
 import { createEntryInTx, validateEntryInTx } from '@/lib/accounting/services/entry-lifecycle.service'
-import { earlierVatDueDay } from '@/lib/invoices/reverse-charge'
+import { earlierVatDueDay, selfAssessedVatDueDay } from '@/lib/invoices/reverse-charge'
 import { addIsoDays } from '@/lib/utils/date'
 import { journalByCode } from '@/lib/accounting/journal-by-code'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
@@ -201,7 +201,8 @@ const SERVICE_DAY_BOUNDS = { before: -3653, after: 366 } as const
  * entry can be written on it (an open fiscal year, a period not locked).
  */
 async function vatDueTarget(companyId: string, serviceDay: string | null, paymentDay: string): Promise<{ day: string; fiscalYearId: string; year: number } | null> {
-  const dueDay = earlierVatDueDay(serviceDay, paymentDay)
+  // Due when the service is performed (vatDueRule of @kledg/law, through selfAssessedVatDueDay)
+  const dueDay = earlierVatDueDay(selfAssessedVatDueDay({ kind: 'FOREIGN_SERVICES', invoiceDay: paymentDay, supplyDay: serviceDay }), paymentDay)
   if (!dueDay) return null
   const years = await prisma.fiscalYear.findMany({ where: { companyId }, select: GUARDED_FISCAL_YEAR_SELECT, orderBy: { startDate: 'asc' } })
   const fiscalYear = fiscalYearContaining(years, dueDay)
@@ -236,6 +237,7 @@ function canLearn(category: SimpleCategory, posting: Posting, franchise: boolean
   if (category.kind === 'refund') return false
   if (category.question && !category.question.reusable) return false
   if (posting.vatRule === 'fuel' || posting.vatRule === 'gift') return false
+  // LAW-MISSING: a company under the franchise en base collects no VAT on its sales, CGI art. 293 B (franchiseOperationExemption answers from 2027 only)
   // A rule books the collected VAT of its rate: a company under the franchise collects none (CGI art. 293 B)
   if (franchise && category.kind === 'income' && posting.vatRateBp > 0) return false
   return true

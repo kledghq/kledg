@@ -53,7 +53,7 @@
  * so they sum exactly to the transaction amount. Amounts are integer cents.
  */
 
-import { vatAccountsFor, vatRates } from '@kledg/law'
+import { accountNumber, vatAccountsFor, vatRates } from '@kledg/law'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { trustedBankVatCents } from '@/lib/banking/bank-vat'
 import { vatOnBaseCents } from '@/lib/invoices/amounts'
@@ -83,6 +83,11 @@ const vatSubdivision = (kind: 'deductibleFixedAssets' | 'deductibleGoodsAndServi
 export const VAT_ON_ASSETS = vatSubdivision('deductibleFixedAssets')
 export const VAT_DEDUCTIBLE = vatSubdivision('deductibleGoodsAndServices')
 export const VAT_COLLECTED = vatSubdivision('collected')
+
+/** The VAT of a fixed asset (class 2) goes to 44562, of other goods and services to 44566 (PCG art. 1214-44). */
+function deductibleVatAccountOf(account: string): string {
+  return accountNumber(account).accountClass === 2 ? VAT_ON_ASSETS : VAT_DEDUCTIBLE
+}
 
 /** Amount excluding VAT at a rate: what the 500 € HT threshold compares. */
 export function exclTaxCents(amountCents: number, rateBp: number, bankVatCents?: number | null, asOf?: string): number {
@@ -285,7 +290,7 @@ function selfAssessedPlan(input: PostingInput, line: (accountCode: string, cents
     side === 'debit'
       ? { accountCode: VAT_SELF_ASSESSED, debitCents: 0, creditCents: split.dueCents, role: 'vat' }
       : { accountCode: VAT_SELF_ASSESSED, debitCents: split.dueCents, creditCents: 0, role: 'vat' }
-  const vatAccount = posting.account.startsWith('2') ? VAT_ON_ASSETS : VAT_DEDUCTIBLE
+  const vatAccount = deductibleVatAccountOf(posting.account)
   if (separate) {
     // The bank entry keeps the price; the VAT due, its deductible part and the part left in the charge go to the entry of the service day
     return {
@@ -316,6 +321,7 @@ function selfAssessedRateBp(day: string | undefined): number {
   return rates.normalBp
 }
 
+// LAW-MISSING: no deduction of the VAT on passenger vehicles and the services relating to them, CGI ann. II art. 206, IV, 2, 6°
 const PASSENGER_VEHICLE_NOTE = 'Véhicule de tourisme : TVA non récupérable (CGI ann. II art. 206, IV, 2, 6°)'
 
 /** The counterpart lines of the entry, summing to the amount on the side opposite to the bank line. */
@@ -336,7 +342,7 @@ function buildPlainPostingLines(input: PostingInput): PostingPlan {
       : posting.vatRateBp <= 0
         ? 0
         : (plausibleBankVat(amountCents, input.bankVatCents, input.day) ?? vatIncludedCents(amountCents, posting.vatRateBp))
-  if (vatCents <= 0) return single(posting.vatRule === 'detected' ? DETECTED_NONE_NOTE : RECOVERY_LABELS['no-vat'])
+  if (vatCents <= 0) return single(posting.vatRule === 'detected' ? (category.detectedNoneNote ?? DETECTED_NONE_NOTE) : RECOVERY_LABELS['no-vat'])
 
   if (kind === 'income') {
     if (input.franchise) return { ...single('Franchise en base de TVA : pas de TVA collectée (CGI art. 293 B)'), vatCents }
@@ -365,7 +371,7 @@ function buildPlainPostingLines(input: PostingInput): PostingPlan {
     vatNote = coefficientNote(input.recoveryRatio)
   }
   if (recoverable <= 0) return { ...single(vatNote), vatCents }
-  const vatAccount = posting.account.startsWith('2') ? VAT_ON_ASSETS : VAT_DEDUCTIBLE
+  const vatAccount = deductibleVatAccountOf(posting.account)
   return {
     lines: [line(posting.account, amountCents - recoverable, 'base'), line(vatAccount, recoverable, 'vat')],
     vatCents,
