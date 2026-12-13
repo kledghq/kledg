@@ -305,6 +305,34 @@ describe('reduced rate once and deficits', () => {
     expect(sim.group?.taxableProfitCents).toBe(100_000 * EUR)
   })
 
+  it('caps the deficits from before the group on each member’s own profit (CGI art. 223 I, 4 and 209, I, preGroupDeficits)', () => {
+    const sim = simulateTaxIntegration(
+      input({
+        companies: [
+          company('h'),
+          company('a', { resultBeforeDeficitsCents: 3_000_000 * EUR, deficitsOpeningCents: 3_000_000 * EUR }),
+          company('b', { resultBeforeDeficitsCents: 3_000_000 * EUR, deficitsOpeningCents: 3_000_000 * EUR }),
+        ],
+        holdings: ['a', 'b'].map((id) => ({ holderId: 'h', companyId: id, bp: 10000 })),
+      }),
+    )
+    // Each: 1 000 000 € + 50 % of the 2 000 000 € above = 2 000 000 €, so 4 000 000 € (not 3 500 000 € on the total)
+    expect(sim.deficits).toMatchObject({ openingCents: 6_000_000 * EUR, usableCents: 4_000_000 * EUR, imputedCents: 4_000_000 * EUR, groupDeficitCents: 0 })
+    expect(sim.deficits.byCompany.map((b) => b.usableCents)).toEqual([0, 2_000_000 * EUR, 2_000_000 * EUR])
+    expect(sim.group?.taxableProfitCents).toBe(2_000_000 * EUR)
+  })
+
+  it('leaves a loss of the group when a member’s own deficits cover its profit and another member loses', () => {
+    const sim = simulateTaxIntegration(
+      input({
+        companies: [company('h', { resultBeforeDeficitsCents: -50_000 * EUR }), company('a', { resultBeforeDeficitsCents: 100_000 * EUR, deficitsOpeningCents: 100_000 * EUR })],
+        holdings: [{ holderId: 'h', companyId: 'a', bp: 10000 }],
+      }),
+    )
+    expect(sim.deficits).toMatchObject({ imputedCents: 100_000 * EUR, groupDeficitCents: 50_000 * EUR })
+    expect(sim.group?.taxableProfitCents).toBe(0)
+  })
+
   it('carries a loss of the group forward at the group level, without tax', () => {
     const sim = simulateTaxIntegration(
       input({
