@@ -23,9 +23,10 @@
  * revenu (2031), the first tax period of a first exercice longer than the
  * calendar year (CGI art. 209, I), the four acomptes of the réel simplifié
  * of a calendar exercice before 2015, and Alsace-Moselle holidays. The
- * start and end periods of the simplified return of a shifted exercice
- * (CIBS art. D162-2) are produced as deadlines; Kledg does not prepare
- * their worksheet.
+ * annual return of a shifted exercice and the start and end periods of the
+ * simplified return (CIBS art. D162-2) carry the days they cover (`period`):
+ * the VAT returns page prepares their worksheet from them
+ * (lib/vat-returns/periods.ts).
  */
 
 import {
@@ -580,6 +581,8 @@ interface Candidate {
   note?: string
   extendedDate?: string
   projected?: boolean
+  /** First and last day of the period a CA12 keyed by its days covers (CIBS art. D162-2). */
+  period?: { start: string; end: string }
 }
 
 function toDeadline(c: Candidate): Deadline {
@@ -599,6 +602,7 @@ function toDeadline(c: Candidate): Deadline {
   if (c.condition) deadline.condition = c.condition
   if (c.note) deadline.note = c.note
   if (c.extendedDate) deadline.extendedDate = c.extendedDate
+  if (c.period) deadline.period = c.period
   return deadline
 }
 
@@ -786,10 +790,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
             ? 'Dernière CA12 : le régime simplifié de TVA est supprimé au 1er janvier 2027.'
             : `Dernière déclaration annuelle : pour un exercice qui ne finit pas le 31 décembre, le régime simplifié de TVA s'applique jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026, puis la TVA se déclare sur CA3 (CGI, art. 287, NOTA ; loi n° 2025-127, art. 38, VI).`
           : undefined
-        const notCovered = calendarExercice
-          ? undefined
-          : "Kledg ne prépare pas la déclaration annuelle d'un exercice qui ne finit pas le 31 décembre : remplissez-la à partir des comptes de l'exercice."
-        const note = [lastNote, monthlyNote, notCovered].filter(Boolean).join(' ') || undefined
+        const note = [lastNote, monthlyNote].filter(Boolean).join(' ') || undefined
         if (calendarExercice) {
           out.push({ key: `${y}`, ruleId: 'tva-ca12', legalDate: secondBusinessDayAfterMayFirst(y + 1), label: `Déclaration annuelle de TVA ${y}`, note })
         } else {
@@ -805,6 +806,8 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
             ruleId: 'tva-ca12',
             legalDate: addMonthsEom(filing.exerciceEnd, 3),
             postpone: true,
+            // The worksheet of the return (lib/vat-returns/periods.ts, rangePeriodsOf) reads its days here
+            period: { start: startsInJanuary ? firstStart : exerciceStartOf(filing.exerciceEnd), end: filing.exerciceEnd },
             label: startsInJanuary
               ? `Déclaration annuelle de TVA du ${formatIsoDateFr(firstStart)} au ${formatIsoDateFr(filing.exerciceEnd)}`
               : `Déclaration annuelle de TVA de l'exercice clos le ${formatIsoDateFr(filing.exerciceEnd)}`,
@@ -822,7 +825,6 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
         const yearEnd = `${y}-12-31`
         const leaving = !isCa12(isoOf(y + 1, 1, 1))
         const opening = exerciceStartOf(filing.exerciceEnd)
-        const notPrepared = 'Kledg ne prépare pas cette déclaration : remplissez-la à partir des comptes de la période.'
         if (leaving) {
           // After a year without closing the period restarts on 1 January (3°)
           const localStart = opening < `${y}-01-01` ? `${y}-01-01` : opening
@@ -832,11 +834,11 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
             key: `periode-${start}-${yearEnd}`,
             ruleId: 'tva-ca12',
             legalDate: secondBusinessDayAfterMayFirst(y + 1),
+            period: { start, end: yearEnd },
             label: `Déclaration annuelle de TVA du ${formatIsoDateFr(start)} au ${formatIsoDateFr(yearEnd)}`,
             note: [
               `Sortie du régime simplifié de TVA au 1er janvier ${y + 1} en cours d'exercice : une déclaration annuelle couvre la période de l'ouverture de l'exercice au 31 décembre (CIBS, art. D162-2, 2°).`,
               monthlyNote,
-              notPrepared,
             ]
               .filter(Boolean)
               .join(' '),
@@ -849,11 +851,11 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
             key: `periode-${start}-${yearEnd}`,
             ruleId: 'tva-ca12',
             legalDate: secondBusinessDayAfterMayFirst(y + 1),
+            period: { start, end: yearEnd },
             label: `Déclaration annuelle de TVA du ${formatIsoDateFr(start)} au ${formatIsoDateFr(yearEnd)}`,
             note: [
               `Aucun exercice n'est clos en ${y} : une déclaration annuelle couvre l'année civile, la suivante ira du 1er janvier à la clôture (CIBS, art. D162-2, 3° et 1°).`,
               monthlyNote,
-              notPrepared,
             ]
               .filter(Boolean)
               .join(' '),

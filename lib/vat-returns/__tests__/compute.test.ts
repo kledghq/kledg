@@ -7,10 +7,11 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { classifyEntries, inferRate, isSettlementEntry, splitInvoiceVat, type VatEntry, type VatInvoiceSource } from '../classify'
-import { ca12Totals, ca3CadreA, ca3Totals, vatCreditRefundMinimum, vatRefund3519 } from '@kledg/law'
+import { classifyEntries, inferableRates, inferRate, isSettlementEntry, OVERSEAS_PRESS_RATE_BP, splitInvoiceVat, type VatEntry, type VatInvoiceSource } from '../classify'
+import { ca12Totals, ca3CadreA, ca3Totals, pressVatRate, vatCreditRefundMinimum, vatRefund3519 } from '@kledg/law'
+import { EMPTY_VAT_ADJUSTMENTS, isEmptyAdjustments, parseBaseLines, toComputeAdjustments, typedBaseLineCodes } from '../adjustments'
 import { computeVatReturn, refundMinimumEuros, roundEuros, type VatReturnAdjustments, type VatReturnComputation } from '../compute'
-import { CA12_LINES, CA3_LINES } from '../forms'
+import { CA12_LINES, CA3_LINES, TYPED_BASE_LINES } from '../forms'
 import { planSettlement, resolveRootCode, sameLines, settlementReference } from '../settlement'
 
 let counter = 0
@@ -685,9 +686,9 @@ describe('CA3, the whole of cadres A and B against the form (3310-CA3-SD 2026, @
       refundRequestedCents,
       yearEnd: periodEnd.slice(5, 7) === '12',
       groupMember: adjustments?.groupMember,
-      exciseCreditCents: adjustments?.exciseCreditCents,
-      exciseDueCents: adjustments?.exciseDueCents,
-      assimilatedTaxesCents: adjustments?.assimilatedTaxesCents,
+      exciseCreditCents: adjustments?.exciseCreditCents ?? undefined,
+      exciseDueCents: adjustments?.exciseDueCents ?? undefined,
+      assimilatedTaxesCents: adjustments?.assimilatedTaxesCents ?? undefined,
     })
     if (!law.available) throw new Error('no 2026 form')
     expect({
@@ -821,11 +822,15 @@ describe('CA12, cadres VI and VII against the form (3517-S-SD 2026, @kledg/law c
   const amount = (c: VatReturnComputation, code: string) => line(c, code).amount ?? 0
   const acompte = (cents: number) => entry([['445810', cents, 0], ['512000', 0, cents]], { journalCode: 'BQ' })
   const disposal = entry([['462000', 120_000, 0], ['757000', 0, 100_000], ['445710', 0, 20_000]], { journalCode: 'OD' })
+  // A building made by the company for itself, 3 000,50: the asset by 72, the VAT of the livraison à soi-même collected and deducted
+  const selfSupply = entry([['213100', 300_050, 0], ['722000', 0, 300_050], ['445620', 60_010, 0], ['445710', 0, 60_010]], { journalCode: 'OD' })
+  const subcontracting = entry([['604000', 100_000, 0], ['445660', 20_000, 0], ['445260', 0, 20_000], ['401000', 0, 100_000]], { journalCode: 'AC' })
   const cases: Array<{ name: string; entries: VatEntry[]; creditCarriedCents?: number; refundRequestedCents?: number; adjustments?: VatReturnAdjustments }> = [
     { name: 'a balance due with taxes assimilées and excise', entries: [sale(2_500_000, 500_000), disposal, purchase(500_000, 100_000), acompte(200_000)], adjustments: { assimilatedTaxesCents: 3_000, exciseCreditCents: 1_000, exciseDueCents: 549 } },
     { name: 'an excise credit above line 33', entries: [sale(2_500_000, 500_000), purchase(500_000, 100_000)], adjustments: { exciseCreditCents: 9_900_000, exciseDueCents: 1_234, assimilatedTaxesCents: 5_678 } },
     { name: 'a credit partly refunded', entries: [sale(250_000, 50_000), purchase(500_000, 100_000), entry([['2183', 1_500_000, 0], ['445620', 300_000, 0], ['404000', 0, 1_800_000]], { journalCode: 'AC' }), acompte(20_000)], refundRequestedCents: 100_000 },
     { name: 'an overpayment of acomptes', entries: [sale(2_500_000, 500_000), purchase(500_000, 100_000), acompte(900_000)] },
+    { name: 'a self-supply of a fixed asset (line 12) and subcontracted building work (line 13)', entries: [sale(2_500_000, 500_000), disposal, selfSupply, subcontracting, purchase(500_000, 100_000), acompte(200_000)], adjustments: { assimilatedTaxesCents: 3_049 } },
     { name: 'a refund above the surplus is capped', entries: [sale(250_000, 50_000), purchase(500_000, 100_000)], refundRequestedCents: 9_900_000 },
     { name: 'amounts above 2^31 cents', entries: [sale(15_000_000_000, 3_000_000_000), purchase(1_000_000_000, 200_000_000), acompte(2 ** 31 + 51)], creditCarriedCents: 2 ** 31 + 149, adjustments: { assimilatedTaxesCents: 2 ** 32 } },
   ]
@@ -835,8 +840,9 @@ describe('CA12, cadres VI and VII against the form (3517-S-SD 2026, @kledg/law c
     const cents = (code: string) => line(ca12, code).amountCents ?? 0
     const law = ca12Totals({
       millesime: 2026,
-      taxDueCents: ['5A', '06', '6C', '09', 'AB', 'AC', '11'].map(cents),
+      taxDueCents: ['5A', '06', '6C', '09', 'AB', 'AC', '11', '12', '13'].map(cents),
       line11Cents: cents('11'),
+      line12Cents: cents('12'),
       vatToRepayCents: cents('18'),
       invoiceDeductionsCents: cents('20'),
       fixedAssetsVatCents: cents('23'),
@@ -844,9 +850,9 @@ describe('CA12, cadres VI and VII against the form (3517-S-SD 2026, @kledg/law c
       extraDeductionsCents: cents('25'),
       instalmentsPaidCents: cents('30'),
       refundRequestedCents,
-      exciseCreditCents: adjustments?.exciseCreditCents,
-      exciseDueCents: adjustments?.exciseDueCents,
-      assimilatedTaxesCents: adjustments?.assimilatedTaxesCents,
+      exciseCreditCents: adjustments?.exciseCreditCents ?? undefined,
+      exciseDueCents: adjustments?.exciseDueCents ?? undefined,
+      assimilatedTaxesCents: adjustments?.assimilatedTaxesCents ?? undefined,
     })
     if (!law.available) throw new Error('no 2026 form')
     const codes = { line16: '16', line19: '19', line22: '22', line26: '26', line28: '28', line29: '29', line30: '30', line33: '33', line34: '34', line35: '35', line49: '49', line50: '50', line51: '51', lineX5: 'X5', line54: '54', line55: '55', lineZ5: 'Z5', line56: '56', line57: '57', boxA: 'VII a', boxB: 'VII b', boxC: 'VII c', boxD: 'VII d', boxE: 'VII e' } as const
@@ -907,5 +913,184 @@ describe('CA12, cadres VI and VII against the form (3517-S-SD 2026, @kledg/law c
     const none = computeVatReturn({ form: 'CA12', movements, creditCarriedCents: 0, periodEnd: '2026-12-31' })
     expect(line(none, 'VII a').hint).toContain('inférieur à 150')
     expect(none.result).toMatchObject({ refundEuros: 0, creditEuros: 300, refundUnderMinimum: false })
+  })
+})
+
+describe('what the user types for the period (vat_return_adjustments; notices 3310-NOT-CA3-SD and 3517-S-NOT-SD; GAPS 5, 87, 88)', () => {
+  const entries = [sale(500_000, 100_000), purchase(100_000, 20_000)]
+
+  it('carries a typed base to its line of cadre A, rounded as the form rounds it, and changes no other line (ca3CadreA: the form adds nothing there)', () => {
+    const baseLines = { A5: 123_449, B1: 50, B3: 2 ** 31 + 50, E4: 99_950, E5: 1, E6: 0, F1: 250_000, F3: 10_000, F4: 20_000, F5: 30_000, F6: 2 ** 32, F7: 40_000, F9: 77_777 }
+    const without = computeVatReturn({ form: 'CA3', movements: classifyEntries(entries), creditCarriedCents: 0, periodEnd: '2026-09-30' })
+    const ca3 = computeVatReturn({ form: 'CA3', movements: classifyEntries(entries), creditCarriedCents: 0, periodEnd: '2026-09-30', adjustments: { baseLines } })
+    const taxed = ['A1', 'A2', 'A3', 'A4', 'A5', 'B1', 'B2', 'B3', 'B4']
+    const untaxed = ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F9']
+    const law = ca3CadreA({ millesime: 2026, taxedCents: taxed.map((c) => line(ca3, c).baseCents ?? 0), untaxedCents: untaxed.map((c) => line(ca3, c).baseCents ?? 0) })
+    if (!law.available) throw new Error('no 2026 form')
+    expect(taxed.map((c) => line(ca3, c).base)).toEqual(law.taxed)
+    expect(untaxed.map((c) => line(ca3, c).base)).toEqual(law.untaxed)
+    expect(line(ca3, 'A5')).toMatchObject({ base: 1_234, baseCents: 123_449, status: 'entered', amount: null })
+    expect(line(ca3, 'B1').base).toBe(1)
+    expect(line(ca3, 'B3')).toMatchObject({ base: 21_474_837, status: 'entered' })
+    expect(line(ca3, 'B3').hint).toContain('A3 ou B2')
+    expect(line(ca3, 'F6').base).toBe(42_949_673)
+    // A base typed as zero is an answer: the line is no longer to fill
+    expect(line(ca3, 'E6')).toMatchObject({ base: 0, status: 'entered' })
+    for (const def of TYPED_BASE_LINES.CA3) expect(line(without, def.code).status).toBe('manual')
+    // Nothing else moves
+    const others = (c: VatReturnComputation) => c.lines.filter((l) => !(l.code in baseLines)).map((l) => [l.code, l.base, l.amount, l.status])
+    expect(others(ca3)).toEqual(others(without))
+    expect(ca3.result).toEqual(without.result)
+  })
+
+  it('ignores a base typed for a line Kledg computes or does not know', () => {
+    const ca3 = computeVatReturn({ form: 'CA3', movements: classifyEntries(entries), creditCarriedCents: 0, adjustments: toComputeAdjustments('CA3', { ...EMPTY_VAT_ADJUSTMENTS, baseLines: { A1: 9_900, ZZ: 100, F9: 12_300 } }) })
+    expect(line(ca3, 'A1')).toMatchObject({ base: 5_000, status: 'computed' })
+    expect(line(ca3, 'F9')).toMatchObject({ base: 123, status: 'entered' })
+    expect(parseBaseLines('CA3', { A5: 100, B1: -1, B3: 1.5, E4: '12', F1: null })).toEqual({ A5: 100 })
+    expect(parseBaseLines('CA3', ['A5'])).toEqual({})
+    expect(parseBaseLines('CA12', { '01': 100, A5: 100 })).toEqual({ '01': 100 })
+    expect(typedBaseLineCodes('CA3')).toEqual(['A5', 'B1', 'B3', 'E4', 'E5', 'E6', 'F1', 'F3', 'F4', 'F5', 'F6', 'F7', 'F9'])
+    expect(typedBaseLineCodes('CA12')).toEqual(['01', '3B', '4B', '4D'])
+  })
+
+  it('types the same operations on lines 01, 3B, 4B and 4D of the CA12', () => {
+    const ca12 = computeVatReturn({ form: 'CA12', movements: classifyEntries(entries), creditCarriedCents: 0, periodEnd: '2025-12-31', adjustments: { baseLines: { '01': 150_050, '4D': 2 ** 31 + 149 } } })
+    expect(line(ca12, '01')).toMatchObject({ box: '0037', base: 1_501, status: 'entered' })
+    expect(line(ca12, '4D')).toMatchObject({ box: '0029', base: 21_474_838, status: 'entered' })
+    expect(line(ca12, '4D').hint).toContain('ligne 03')
+    expect(line(ca12, '3B').status).toBe('manual')
+    expect(line(ca12, '52').status).toBe('manual')
+  })
+
+  it('marks the typed amounts as entered, the imputed excise credit as computed, and an amount not answered as to fill', () => {
+    const ca3 = computeVatReturn({ form: 'CA3', movements: classifyEntries(entries), creditCarriedCents: 0, adjustments: { exciseCreditCents: 30_000, exciseDueCents: null, assimilatedTaxesCents: 7_050 } })
+    expect(line(ca3, 'X5')).toMatchObject({ amount: 300, status: 'computed' })
+    expect(line(ca3, '29')).toMatchObject({ amount: 71, status: 'entered' })
+    expect(line(ca3, 'Z5')).toMatchObject({ amount: 0, status: 'manual' })
+    expect(line(ca3, '32').amount).toBe(571)
+    expect(ca3.result).toMatchObject({ dueEuros: 500, vatDueEuros: 800, totalToPayEuros: 571, transferredEuros: 0 })
+    const ca12 = computeVatReturn({ form: 'CA12', movements: classifyEntries(entries), creditCarriedCents: 0, periodEnd: '2025-12-31', adjustments: { exciseCreditCents: 30_000, assimilatedTaxesCents: 7_050, exciseDueCents: 0 } })
+    expect(line(ca12, '55')).toMatchObject({ amount: 71, status: 'entered' })
+    expect(line(ca12, 'Z5')).toMatchObject({ amount: 0, status: 'entered' })
+    expect(ca12.result).toMatchObject({ dueEuros: 500, vatDueEuros: 800, totalToPayEuros: 571 })
+  })
+
+  it('keeps the payment group for the CA3: the CA12 has no line AA or AB', () => {
+    const stored = { ...EMPTY_VAT_ADJUSTMENTS, groupMember: true }
+    expect(toComputeAdjustments('CA3', stored)?.groupMember).toBe(true)
+    expect(toComputeAdjustments('CA12', stored)?.groupMember).toBe(false)
+    expect(toComputeAdjustments('CA3', null)).toBeUndefined()
+    expect(isEmptyAdjustments(EMPTY_VAT_ADJUSTMENTS)).toBe(true)
+    expect(isEmptyAdjustments({ ...EMPTY_VAT_ADJUSTMENTS, exciseDueCents: 0 })).toBe(false)
+    expect(isEmptyAdjustments({ ...EMPTY_VAT_ADJUSTMENTS, baseLines: { A5: 0 } })).toBe(false)
+    // A member with a credit: line 25 to AA, nothing on 27; the settlement keeps the credit on 44567
+    const member = computeVatReturn({ form: 'CA3', movements: classifyEntries([sale(50_000, 10_000), purchase(1_000_000, 200_000)]), creditCarriedCents: 0, adjustments: toComputeAdjustments('CA3', stored) })
+    expect(line(member, 'AA')).toMatchObject({ box: '8005', amount: 1_900, status: 'total' })
+    expect(member.result).toMatchObject({ creditEuros: 0, transferredEuros: 1_900, refundableEuros: 0 })
+  })
+
+  it('settles the VAT itself: an excise credit imputed on line 28 leaves 44551 at line TD, without a rounding line', () => {
+    const movements = classifyEntries(entries)
+    const ca3 = computeVatReturn({ form: 'CA3', movements, creditCarriedCents: 0, adjustments: { exciseCreditCents: 30_000 } })
+    expect(ca3.result).toMatchObject({ dueEuros: 500, vatDueEuros: 800 })
+    const lines = planSettlement({
+      period: { id: '2026-09', form: 'CA3', label: 'septembre 2026' },
+      periodNetByCode: new Map([['445710', -100_000], ['445660', 20_000]]),
+      creditCarried: { cents: 0, code: '44567' },
+      acomptes: null,
+      dueEuros: ca3.result.vatDueEuros,
+      creditEuros: ca3.result.creditEuros + ca3.result.transferredEuros,
+    })
+    expect(lines.map((l) => [l.code, l.debitCents, l.creditCents])).toEqual([['445660', 0, 20_000], ['445710', 100_000, 0], ['44551', 0, 80_000]])
+  })
+})
+
+describe('self-supply of a fixed asset (PCG art. 1222-72, account 72; CGI art. 257; CA3 line A2, CA12 line 12)', () => {
+  const selfSupply = entry([['213100', 300_050, 0], ['722000', 0, 300_050], ['445620', 60_010, 0], ['445710', 0, 60_010]], { journalCode: 'OD' })
+  const subcontracting = entry([['604000', 100_000, 0], ['445660', 20_000, 0], ['445260', 0, 20_000], ['401000', 0, 100_000]], { journalCode: 'AC' })
+
+  it('reads it from the entries whose collected VAT has no other revenue than 72', () => {
+    const movements = classifyEntries([sale(1_000_000, 200_000), selfSupply])
+    expect(movements.selfSupplies).toEqual([{ rateBp: 2000, baseCents: 300_050, vatCents: 60_010 }])
+    expect(movements.collected).toEqual([{ rateBp: 2000, baseCents: 1_000_000, vatCents: 200_000 }])
+    // With a sale in the same entry the split is not known: it stays with the sales
+    const mixed = entry([['411000', 120_000, 0], ['213100', 100_000, 0], ['706000', 0, 100_000], ['722000', 0, 100_000], ['445710', 0, 20_000]])
+    expect(classifyEntries([mixed]).selfSupplies).toEqual([])
+  })
+
+  it('declares its base on line A2 of the CA3 and its VAT on the rate line', () => {
+    const ca3 = computeVatReturn({ form: 'CA3', movements: classifyEntries([sale(1_000_000, 200_000), selfSupply]), creditCarriedCents: 0 })
+    expect(line(ca3, 'A1').base).toBe(10_000)
+    expect(line(ca3, 'A2')).toMatchObject({ base: 3_001, status: 'computed' })
+    expect(line(ca3, '08')).toMatchObject({ base: 13_001, amount: 2_600 })
+    expect(line(ca3, '19').amount).toBe(600)
+  })
+
+  it('declares it on line 12 of the CA12 and the subcontracted work on line 13, both in line 16, line 12 off the base of the acomptes', () => {
+    const ca12 = computeVatReturn({ form: 'CA12', movements: classifyEntries([sale(1_000_000, 200_000), selfSupply, subcontracting]), creditCarriedCents: 0, periodEnd: '2025-12-31' })
+    expect(line(ca12, '5A')).toMatchObject({ base: 10_000, amount: 2_000 })
+    expect(line(ca12, '12')).toMatchObject({ box: '0980', base: 3_001, amount: 600, status: 'computed' })
+    expect(line(ca12, '13')).toMatchObject({ box: '0981', base: 1_000, amount: 200, status: 'computed' })
+    expect(line(ca12, '16').amount).toBe(2_800)
+    // 57 = 16 - (11 + 12 + 22) = 2 800 - 600 - 200
+    expect(line(ca12, '57').amount).toBe(2_000)
+    const without = computeVatReturn({ form: 'CA12', movements: classifyEntries([sale(1_000_000, 200_000)]), creditCarriedCents: 0 })
+    expect(line(without, '12').status).toBe('manual')
+    expect(line(without, '13').status).toBe('manual')
+  })
+})
+
+describe('press at 1,05 % in Guadeloupe, Martinique and La Réunion (CGI art. 298 septies; CIBS art. L213-212 from 2027; GAPS 54)', () => {
+  // 10 000,00 of press sold at 1,05 %: 105,00 of VAT
+  const press = sale(1_000_000, 10_500, '701000')
+
+  it('holds the rate of the law', () => {
+    for (const asOf of ['2026-12-31', '2027-01-01']) {
+      expect(pressVatRate({ asOf, territory: 'overseas', conditionsMet: true })).toMatchObject({ applicable: true, eligible: true, rateBasisPoints: OVERSEAS_PRESS_RATE_BP })
+      expect(pressVatRate({ asOf, territory: 'mainland', conditionsMet: true })).toMatchObject({ rateBasisPoints: 210 })
+    }
+    expect(inferableRates('overseas')).toEqual([2000, 1000, 550, 210, 105])
+    for (const territory of ['mainland', 'corsica', null, undefined] as const) expect(inferableRates(territory)).toEqual([2000, 1000, 550, 210])
+  })
+
+  it('reads the rate for a company seated there only: on the mainland the VAT stays to identify', () => {
+    expect(inferRate(10_500, 1_000_000, 1, inferableRates('overseas'))).toBe(105)
+    expect(inferRate(21_000, 1_000_000, 1, inferableRates('overseas'))).toBe(210)
+    expect(inferRate(10_500, 1_000_000)).toBeNull()
+    expect(classifyEntries([press]).unidentified).toHaveLength(1)
+    const movements = classifyEntries([press], { rates: inferableRates('overseas') })
+    expect(movements.unidentified).toEqual([])
+    expect(movements.collected).toEqual([{ rateBp: 105, baseCents: 1_000_000, vatCents: 10_500 }])
+  })
+
+  it('declares it on line T2 of the CA3, in the total of line 16 as ca3Totals adds it, and on line 09 of the CA12', () => {
+    const movements = classifyEntries([press, sale(100_000, 2_100)], { rates: inferableRates('overseas') })
+    const ca3 = computeVatReturn({ form: 'CA3', movements, creditCarriedCents: 0 })
+    expect(line(ca3, 'T2')).toMatchObject({ box: '1110', base: 10_000, amount: 105, status: 'computed' })
+    expect(line(ca3, 'T6')).toMatchObject({ base: 1_000, amount: 21 })
+    expect(ca3.lines.map((l) => l.code).indexOf('T2')).toBe(ca3.lines.map((l) => l.code).indexOf('T6') - 1)
+    const law = ca3Totals({ millesime: 2026, grossVatCents: ['08', '09', '9B', 'T2', 'T6', '15'].map((code) => line(ca3, code).amountCents ?? 0), deductibleVatCents: [] })
+    if (!law.available) throw new Error('no 2026 form')
+    expect(line(ca3, '16').amount).toBe(law.line16)
+    expect(law.line16).toBe(126)
+    const ca12 = computeVatReturn({ form: 'CA12', movements, creditCarriedCents: 0 })
+    expect(line(ca12, '09')).toMatchObject({ box: '0950', base: 11_000, amount: 126 })
+    expect(line(ca12, '16').amount).toBe(126)
+    // No line T2 without such an operation
+    expect(computeVatReturn({ form: 'CA3', movements: classifyEntries([sale(100_000, 20_000)]), creditCarriedCents: 0 }).lines.some((l) => l.code === 'T2')).toBe(false)
+  })
+})
+
+describe('CA12 of a shifted exercice: the last return of the regime is told by the calendar (CGI art. 287, NOTA; GAPS 41)', () => {
+  const movements = classifyEntries([sale(2_500_000, 500_000), purchase(500_000, 100_000)])
+
+  it('announces the acomptes after an exercice closed in June 2026, none after the one closed in June 2027', () => {
+    const first = computeVatReturn({ form: 'CA12', movements, creditCarriedCents: 0, periodEnd: '2026-06-30', lastReturn: false })
+    expect(first.acomptes).toMatchObject({ regimeEnds: false, nextDue: true, nextBaseEuros: 4_000, nextJulyEuros: 2_200, nextDecemberEuros: 1_600 })
+    const last = computeVatReturn({ form: 'CA12', movements, creditCarriedCents: 0, periodEnd: '2027-06-30', lastReturn: true })
+    expect(last.acomptes).toMatchObject({ regimeEnds: true, nextDue: false, nextJulyEuros: 0 })
+    // A calendar year keeps the rule of regime.ts
+    expect(computeVatReturn({ form: 'CA12', movements, creditCarriedCents: 0, periodEnd: '2026-12-31' }).acomptes?.regimeEnds).toBe(true)
   })
 })

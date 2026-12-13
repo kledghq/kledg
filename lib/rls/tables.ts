@@ -77,6 +77,7 @@ export const COMPANY_TABLES: readonly string[] = [
   'annexe_notes',
   'simple_mode_entries',
   'vat_return_filings',
+  'vat_return_adjustments',
   'corporate_tax_returns',
   'remuneration_scenarios',
   'local_taxes',

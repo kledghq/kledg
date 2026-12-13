@@ -30,11 +30,21 @@
  *   group paying through its head (CGI art. 1693 ter) transfers the credit
  *   of line 25 to line AA, carries nothing on line 27 and has its total
  *   (28 + 29 + Z5) paid by the head on line AB. X4, Z4, line 29 and the
- *   group are not in the books: `adjustments` of the input, else the lines
+ *   group are not in the books: the user types them for the period
+ *   (`adjustments` of the input, adjustments.service.ts), else the lines
  *   stay to fill by hand and the totals leave them out;
- * - A2 taxed disposals of fixed assets (757, 775) booked alone in their
- *   entry, F8 credit notes on sales without VAT; the other lines of cadre A
- *   (A5, B1, B3, E4 to E6, F1, F3 to F7, F9) are listed to fill by hand;
+ * - A2 taxed disposals of fixed assets (757, 775) and self-supplies of
+ *   fixed assets (72) booked alone in their entry, and French purchases
+ *   whose buyer is liable (44526); F8 credit notes on sales without VAT;
+ * - the other lines of cadre A (A5, B1, B3, E4 to E6, F1, F3 to F7, F9)
+ *   are operations neither the books nor the invoices tell apart (customs
+ *   regimes, petroleum products, energy bought or sold across the border,
+ *   purchases without VAT under CGI art. 275, the assujetti unique): the
+ *   user types their base (`adjustments.baseLines`), else they stay to fill
+ *   by hand. The form adds nothing in cadre A (`ca3CadreA` of @kledg/law):
+ *   a typed base changes no other line;
+ * - T2 the press at 1,05 % of Guadeloupe, Martinique and La Réunion
+ *   (classify.ts, OVERSEAS_PRESS_RATE_BP), when the period has some;
  * - 26 refund of the credit requested on form 3519 (#173): what the user
  *   recorded with the filing, never more than line 25 ("Le crédit de TVA
  *   dont le remboursement n'est pas demandé (ligne 25 - ligne 26) est
@@ -56,15 +66,22 @@
  * - 20 deductions on invoices, 22 (20 + 21), 23 fixed assets, 24 credit
  *   not used nor refunded (line 51 of the previous CA12), 25 complements
  *   of deductions, 26 total (22 + 23 + 24 + 25 + AE);
- * - 11 taxed disposals of fixed assets (757, 775) booked alone in their
- *   entry, part of line 16;
+ * - 11 taxed disposals of fixed assets (757, 775) and 12 self-supplies of
+ *   fixed assets (72) booked alone in their entry, 13 French purchases
+ *   whose buyer is liable (44526: "les opérations visées à l'article 283-2
+ *   sexies du CGI [...] et les travaux de construction [...] visés à
+ *   l'article 283-2 nonies", notice 3517-S-NOT-SD), all part of line 16;
+ *   01, 3B, 4B and 4D typed like the lines of cadre A of the CA3;
  * - 28 VAT due (19 - 26) or 29 credit (26 - 19), 30 acomptes paid,
  *   33 balance due (28 - 30) or 34 overpayment (30 - 28), 35 surplus
  *   (29 + 34);
  * - cadre VI: 49 surplus (line 35), 50 refund requested in cadre VII, 51
  *   credit to carry (49 - 50 - 52), X5 energy excise credit imputed,
  *   capped at line 33, 54 net VAT due (33 - X5), 56 total to pay
- *   (54 + 55 + Z5), 57 base of next year's acomptes (16 - (11 + 12 + 22)):
+ *   (54 + 55 + Z5), X4, Z4 and line 55 typed by the user as on the CA3; 52
+ *   (credit set against the next acomptes, form 3516) stays to fill by
+ *   hand: the settlement entry has no account for it and no acompte follows
+ *   the last CA12; 57 base of next year's acomptes (16 - (11 + 12 + 22)):
  *   55 % in July and 40 % in December, none when that VAT is under 1 000 €
  *   (CGI art. 287, 3; BOI-TVA-DECLA-20-20-30-10);
  * - cadre VII, the refund request: a the credit of line 29 when it reaches
@@ -74,13 +91,13 @@
  */
 
 import type { VatMovements, RateBucket } from './classify'
-import { DECLARED_RATES_BP } from './classify'
+import { DECLARED_RATES_BP, OVERSEAS_PRESS_RATE_BP } from './classify'
 import { CA12_LINES, CA3_LINES, RATE_LINES, type FormLineDef } from './forms'
 import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
 import { vatCreditRefundMinimum, type VatRefundRequest } from '@kledg/law'
 
-type LineStatus = 'computed' | 'manual' | 'total'
+type LineStatus = 'computed' | 'entered' | 'manual' | 'total'
 
 export interface VatReturnLine {
   code: string
@@ -94,7 +111,7 @@ export interface VatReturnLine {
   /** What to type on the form, in whole euros. */
   base: number | null
   amount: number | null
-  /** computed: from the books; manual: to fill by hand (Kledg cannot know it); total: computed from other lines. */
+  /** computed: from the books; entered: typed by the user for the period (adjustments); manual: to fill by hand (Kledg cannot know it); total: computed from other lines. */
   status: LineStatus
   /** How the figure is computed, or what to fill. */
   hint: string
@@ -122,6 +139,16 @@ interface VatReturnResult {
   refundUnderMinimum: boolean
   /** From the books, in cents, before rounding: positive due, negative credit. */
   booksNetCents: number
+  /**
+   * The VAT due before the energy excise credit, whole euros: CA3 line TD,
+   * CA12 line 33. What the settlement entry books on 44551: the excise
+   * credit imputed (X5) is not VAT and is not in the VAT accounts.
+   */
+  vatDueEuros: number
+  /** CA3 line 32, CA12 line 56, whole euros: the VAT net of the excise credit, plus the taxes assimilées and the excise due, less what the head of a group pays. */
+  totalToPayEuros: number
+  /** CA3 line AA, whole euros: the credit a group member transfers to the head of the group (CGI art. 1693 ter); 0 otherwise. */
+  transferredEuros: number
 }
 
 interface CA12Acomptes {
@@ -156,17 +183,21 @@ export interface ComputeInput {
   refundRequestedCents?: number
   /** What the forms ask and the books do not hold; without it the lines stay to fill by hand. */
   adjustments?: VatReturnAdjustments
+  /** CA12 of a shifted exercice: whether it is the last one of the regime (no acompte follows); by default from the year of `periodEnd` (regime.ts). */
+  lastReturn?: boolean
 }
 
 export interface VatReturnAdjustments {
-  /** Energy excise credits found: CA3 line X4, CA12 line X4, in cents. */
-  exciseCreditCents?: number
+  /** Energy excise credits found: CA3 line X4, CA12 line X4, in cents; null or absent: not answered. */
+  exciseCreditCents?: number | null
   /** Energy excise due: line Z4, in cents. */
-  exciseDueCents?: number
+  exciseDueCents?: number | null
   /** Taxes assimilées: CA3 line 29 (annex 3310 A), CA12 line 55 (lines 36 to 94), in cents. */
-  assimilatedTaxesCents?: number
+  assimilatedTaxesCents?: number | null
   /** CA3: member of a group that opted for the consolidated payment (CGI art. 1693 ter). */
   groupMember?: boolean
+  /** Bases typed for the lines the books cannot tell (forms.ts, TYPED_BASE_LINES), by line code, in cents. */
+  baseLines?: Record<string, number>
 }
 
 /**
@@ -233,6 +264,14 @@ function lineOf(def: FormLineDef, status: LineStatus, values: { baseCents?: numb
 }
 
 const manual = (def: FormLineDef, hint: string) => lineOf(def, 'manual', {}, hint)
+/** A base-only line the user may type for the period: the typed base, else the line to fill by hand. */
+const typedBase = (adjustments: VatReturnAdjustments, def: FormLineDef, toFill: string, entered = 'Montant saisi pour cette période, hors comptabilité.') => {
+  const cents = adjustments.baseLines?.[def.code]
+  return cents === undefined ? manual(def, toFill) : lineOf(def, 'entered', { baseCents: Math.max(cents, 0) }, entered)
+}
+/** An amount line the user may type: `euros` on the form when typed, else the line to fill by hand. */
+const typedAmount = (def: FormLineDef, cents: number | null | undefined, euros: number, status: LineStatus, filled: string, toFill: string) =>
+  cents === undefined || cents === null ? manual(def, toFill) : lineOf(def, status, { amountCents: Math.max(cents, 0), amount: euros }, filled)
 const total = (def: FormLineDef, euros: number, cents: number, hint: string) => lineOf(def, 'total', { amountCents: cents, amount: euros }, hint)
 
 function byRate(buckets: RateBucket[][]): Map<number, { baseCents: number; vatCents: number }> {
@@ -248,7 +287,7 @@ function byRate(buckets: RateBucket[][]): Map<number, { baseCents: number; vatCe
 
 /** Rates outside the declared lines (8,5 %, 13 %...): folded into the unidentified VAT, to declare by hand. */
 function otherRates(rates: Map<number, { baseCents: number; vatCents: number }>) {
-  const declared = new Set<number>(DECLARED_RATES_BP)
+  const declared = new Set<number>([...DECLARED_RATES_BP, OVERSEAS_PRESS_RATE_BP])
   const others = [...rates.entries()].filter(([rate]) => !declared.has(rate))
   return { baseCents: sum(others.map(([, v]) => v.baseCents)), vatCents: sum(others.map(([, v]) => v.vatCents)) }
 }
@@ -261,9 +300,23 @@ const FORM_RATE_ORDER = [2000, 550, 1000, 210] as const
 const rateLabel = (rate: number) => `${rate % 100 === 0 ? rate / 100 : String(rate / 100).replace('.', ',')} %`
 
 function rateLines(form: VatForm, rates: Map<number, { baseCents: number; vatCents: number }>, unidentified: { baseCents: number; vatCents: number }): VatReturnLine[] {
-  const lines = FORM_RATE_ORDER.map((rate) => {
+  // Press at 1,05 % in Guadeloupe, Martinique and La Réunion: its own line T2 on the CA3, line 09 with the 2,1 % on the CA12
+  const press = rates.get(OVERSEAS_PRESS_RATE_BP)
+  const lines = FORM_RATE_ORDER.flatMap((rate) => {
     const values = rates.get(rate) ?? { baseCents: 0, vatCents: 0 }
-    return lineOf(RATE_LINES[form][rate], 'computed', { baseCents: values.baseCents, amountCents: values.vatCents }, `Base et TVA au taux de ${rateLabel(rate)} : ventes (44571) et TVA autoliquidée (4452).`)
+    const row = lineOf(RATE_LINES[form][rate], 'computed', { baseCents: values.baseCents, amountCents: values.vatCents }, `Base et TVA au taux de ${rateLabel(rate)} : ventes (44571) et TVA autoliquidée (4452).`)
+    if (rate !== 210 || !press) return [row]
+    if (form === 'CA3') {
+      return [lineOf(CA3_LINES.T2, 'computed', { baseCents: press.baseCents, amountCents: press.vatCents }, 'Base et TVA au taux de 1,05 % (presse en Guadeloupe, en Martinique et à La Réunion) : ventes (44571) et TVA autoliquidée (4452).'), row]
+    }
+    return [
+      lineOf(
+        RATE_LINES.CA12[rate],
+        'computed',
+        { baseCents: values.baseCents + press.baseCents, amountCents: values.vatCents + press.vatCents },
+        'Base et TVA aux taux de 2,1 % et de 1,05 % (presse en Guadeloupe, en Martinique et à La Réunion) : ventes (44571) et TVA autoliquidée (4452).',
+      ),
+    ]
   })
   if (unidentified.vatCents !== 0 || unidentified.baseCents !== 0) {
     lines.push(lineOf(UNIDENTIFIED_DEF, 'manual', { baseCents: unidentified.baseCents, amountCents: unidentified.vatCents }, 'Écritures dont la TVA ne correspond à aucun taux unique : répartissez ces montants sur les lignes de taux. Ils sont compris dans le total de la TVA brute.'))
@@ -274,8 +327,8 @@ function rateLines(form: VatForm, rates: Map<number, { baseCents: number; vatCen
 function computeCA3(input: ComputeInput): VatReturnComputation {
   const m = input.movements
   const L = CA3_LINES
-  // Disposals of fixed assets: base on line A2, tax on the rate lines with the sales
-  const rates = byRate([m.collected, m.assetDisposals, m.autoliquidationGoods, m.autoliquidationServices, m.autoliquidationArt2831, m.autoliquidationDomestic])
+  // Disposals and self-supplies of fixed assets: base on line A2, tax on the rate lines with the sales
+  const rates = byRate([m.collected, m.assetDisposals, m.selfSupplies, m.autoliquidationGoods, m.autoliquidationServices, m.autoliquidationArt2831, m.autoliquidationDomestic])
   const other = otherRates(rates)
   const unidentified = { baseCents: sum(m.unidentified.map((u) => u.baseCents)) + other.baseCents, vatCents: sum(m.unidentified.map((u) => u.vatCents)) + other.vatCents }
   const rateRows = rateLines('CA3', rates, unidentified)
@@ -320,19 +373,18 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
   const toPay = netDue + l29Euros + z5 - paidByHead
   const dueCents = Math.max(grossCents - deductibleCents, 0)
   const minimum = refundMinimumEuros('CA3', input.periodEnd)
-  const typed = (def: FormLineDef, cents: number | undefined, euros: number, filled: string, toFill: string) =>
-    cents === undefined ? manual(def, toFill) : lineOf(def, 'computed', { amountCents: Math.max(cents, 0), amount: euros }, filled)
+  const base = (def: FormLineDef, toFill: string, entered?: string) => typedBase(adjustments, def, toFill, entered)
   const lines: VatReturnLine[] = [
     lineOf(L.A1, 'computed', { baseCents: sum(m.collected.map((b) => b.baseCents)) }, 'Ventes et prestations taxées : base des ventes dont la TVA est au compte 44571 (exigible sur la période).'),
-    m.assetDisposals.length > 0 || m.autoliquidationDomestic.length > 0
-      ? lineOf(L.A2, 'computed', { baseCents: sum([...m.assetDisposals, ...m.autoliquidationDomestic].map((b) => b.baseCents)) }, 'Cessions d’immobilisations taxées (comptes 757 ou 775 seuls dans leur écriture) et achats en France dont la société est redevable (TVA autoliquidée au sous-compte 44526) ; leur TVA est sur les lignes de taux. Ajoutez les livraisons à soi-même, que Kledg compte en A1.')
-      : manual(L.A2, 'Cessions d’immobilisations, livraisons à soi-même : Kledg les compte en A1, déplacez-les ici. Les achats en France dont la société est redevable (sous-traitance du bâtiment, déchets) y viennent seuls quand leur TVA est au sous-compte 44526.'),
+    m.assetDisposals.length > 0 || m.selfSupplies.length > 0 || m.autoliquidationDomestic.length > 0
+      ? lineOf(L.A2, 'computed', { baseCents: sum([...m.assetDisposals, ...m.selfSupplies, ...m.autoliquidationDomestic].map((b) => b.baseCents)) }, 'Cessions d’immobilisations taxées (comptes 757 ou 775 seuls dans leur écriture), livraisons à soi-même d’immobilisations (compte 72 seul dans son écriture) et achats en France dont la société est redevable (TVA autoliquidée au sous-compte 44526) ; leur TVA est sur les lignes de taux. Ajoutez les autres livraisons à soi-même, que Kledg compte en A1.')
+      : manual(L.A2, 'Cessions d’immobilisations, livraisons à soi-même : Kledg les compte en A1, déplacez-les ici, sauf celles comptabilisées seules dans leur écriture (comptes 757, 775 ou 72). Les achats en France dont la société est redevable (sous-traitance du bâtiment, déchets) y viennent seuls quand leur TVA est au sous-compte 44526.'),
     lineOf(L.A3, 'computed', { baseCents: sum(m.autoliquidationServices.map((b) => b.baseCents)) }, 'Services achetés à un prestataire non établi en France (TVA autoliquidée au compte 4452, contrepartie hors comptes 60 et 2).'),
     lineOf(L.A4, 'computed', { baseCents: sum(m.autoliquidationImports.map((b) => b.baseCents)) }, 'Importations : TVA autoliquidée au sous-compte 44527 (CGI, art. 1695), base en charges ou immobilisations de la même écriture.'),
-    manual(L.A5, 'Sorties de régime fiscal suspensif taxées (CGI, art. 277 A) : à remplir à la main.'),
-    manual(L.B1, 'Redevables de l’accise sur les produits pétroliers seulement : à remplir à la main.'),
+    base(L.A5, 'Sorties de régime fiscal suspensif taxées (CGI, art. 277 A) : à remplir à la main.'),
+    base(L.B1, 'Redevables de l’accise sur les produits pétroliers seulement : à remplir à la main.'),
     lineOf(L.B2, 'computed', { baseCents: sum(m.autoliquidationGoods.map((b) => b.baseCents)) }, 'Acquisitions intracommunautaires de biens (TVA autoliquidée au compte 4452, contrepartie en achats 60 ou immobilisations 2).'),
-    manual(L.B3, 'Achats d’électricité, de gaz naturel, de chaleur ou de froid auprès d’un fournisseur établi hors de France : à déplacer depuis A3 ou B2.'),
+    base(L.B3, 'Achats d’électricité, de gaz naturel, de chaleur ou de froid auprès d’un fournisseur établi hors de France : à déplacer depuis A3 ou B2.', 'Montant saisi pour cette période, hors comptabilité. Retirez-le de la ligne A3 ou B2, où Kledg compte ces achats.'),
     lineOf(L.B4, 'computed', { baseCents: sum(m.autoliquidationArt2831.map((b) => b.baseCents)) }, 'Achats auprès d’un assujetti non établi en France dont la société est redevable (article 283-1, second alinéa) : TVA autoliquidée au sous-compte 44528, taxée sur les lignes de taux, jamais ligne 17.'),
     lineOf(L.B5, 'computed', { baseCents: m.salesCreditNotes.baseCents }, 'Avoirs et rabais accordés aux clients : base des écritures qui diminuent le compte 44571.'),
     manual(L.E1, 'Exportations hors UE : à déplacer depuis E2.'),
@@ -345,18 +397,18 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
         : 'Ventes (comptes 70) sans TVA : à répartir entre E1, E2 et F2 selon leur nature.',
     ),
     lineOf(L.E3, 'computed', { baseCents: Math.max(m.ossGoodsSalesCents, 0) }, 'Ventes à distance de biens taxées dans un autre État membre et déclarées au guichet unique : base des ventes dont la TVA est au compte 44579 (sa TVA ne figure pas sur la CA3).'),
-    manual(L.E4, 'Importations dont la TVA due est nulle (exonération, suspension), hors achats en franchise : à remplir à la main.'),
-    manual(L.E5, 'Sorties de régime fiscal suspensif dont la TVA due est nulle : à remplir à la main.'),
-    manual(L.E6, 'Importations placées sous un régime fiscal suspensif (CGI, art. 277 A, I, 3°) : à remplir à la main.'),
-    manual(L.F1, 'Acquisitions intracommunautaires non taxées : à remplir à la main.'),
+    base(L.E4, 'Importations dont la TVA due est nulle (exonération, suspension), hors achats en franchise : à remplir à la main.'),
+    base(L.E5, 'Sorties de régime fiscal suspensif dont la TVA due est nulle : à remplir à la main.'),
+    base(L.E6, 'Importations placées sous un régime fiscal suspensif (CGI, art. 277 A, I, 3°) : à remplir à la main.'),
+    base(L.F1, 'Acquisitions intracommunautaires non taxées : à remplir à la main.'),
     manual(L.F2, 'Livraisons intracommunautaires : à déplacer depuis E2.'),
-    manual(L.F3, 'Livraisons d’électricité, de gaz naturel, de chaleur ou de froid à un acquéreur non établi en France : à déplacer depuis E2.'),
-    manual(L.F4, 'Redevables de l’accise sur les produits pétroliers seulement : à remplir à la main.'),
-    manual(L.F5, 'Redevables de l’accise sur les produits pétroliers seulement : à remplir à la main.'),
-    manual(L.F6, 'Achats, acquisitions intracommunautaires et importations en franchise de taxe (CGI, art. 275) : à remplir à la main.'),
-    manual(L.F7, 'Assujettis non établis en France seulement : ventes dont le client acquitte la TVA (CGI, art. 283-1, second alinéa).'),
+    base(L.F3, 'Livraisons d’électricité, de gaz naturel, de chaleur ou de froid à un acquéreur non établi en France : à déplacer depuis E2.', 'Montant saisi pour cette période, hors comptabilité. Retirez-le de la ligne E2, où Kledg compte ces ventes.'),
+    base(L.F4, 'Redevables de l’accise sur les produits pétroliers seulement : à remplir à la main.'),
+    base(L.F5, 'Redevables de l’accise sur les produits pétroliers seulement : à remplir à la main.'),
+    base(L.F6, 'Achats, acquisitions intracommunautaires et importations en franchise de taxe (CGI, art. 275) : à remplir à la main.'),
+    base(L.F7, 'Assujettis non établis en France seulement : ventes dont le client acquitte la TVA (CGI, art. 283-1, second alinéa).'),
     lineOf(L.F8, 'computed', { baseCents: m.nonTaxedCreditNotesCents }, 'Avoirs et rabais sur des ventes sans TVA : écritures sans TVA qui diminuent les comptes 70. Jamais de montant négatif sur cette ligne.'),
-    manual(L.F9, 'Représentant d’un assujetti unique seulement (CGI, art. 256 C) : opérations internes entre ses membres.'),
+    base(L.F9, 'Représentant d’un assujetti unique seulement (CGI, art. 256 C) : opérations internes entre ses membres.'),
     ...rateRows,
     ...importRows,
     l15,
@@ -379,10 +431,10 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
       ? total(L.AA, transferred, creditCents, 'Membre d’un groupe (CGI, art. 1693 ter) : report de la ligne 25, transmis à la société tête de groupe ; rien ne se reporte ligne 27.')
       : manual(L.AA, 'Membres d’un groupe ayant opté pour la consolidation du paiement (CGI, art. 1693 ter) seulement : report de la ligne 25.'),
     total(L.L27, carried, group ? 0 : Math.max(creditCents - refund * 100, 0), 'Ligne 25 moins ligne 26 : à reporter ligne 22 de la prochaine déclaration.'),
-    typed(L.X5, adjustments.exciseCreditCents, x5, 'Crédit d’accise sur les énergies imputé sur la TVA, dans la limite de la ligne TD ; le reliquat se demande en remboursement ligne Y5.', 'Consommateurs d’énergie : crédit d’accise de la ligne X4, dans la limite de la ligne TD. À remplir à la main ; il diminue les lignes 28 et 32.'),
+    typedAmount(L.X5, adjustments.exciseCreditCents, x5, 'computed', 'Crédit d’accise sur les énergies imputé sur la TVA, dans la limite de la ligne TD ; le reliquat se demande en remboursement ligne Y5.', 'Consommateurs d’énergie : crédit d’accise de la ligne X4, dans la limite de la ligne TD. À remplir à la main ; il diminue les lignes 28 et 32.'),
     total(L.L28, netDue, Math.max(dueCents - x5 * 100, 0), 'Ligne TD moins le crédit d’accise imputé (X5).'),
-    typed(L.L29, adjustments.assimilatedTaxesCents, l29Euros, 'Total des lignes 47 à 133 de l’annexe 3310 A.', 'Taxes assimilées de l’annexe 3310 A : à remplir à la main. Elles s’ajoutent à la ligne 32, même avec un crédit de TVA.'),
-    typed(L.Z5, adjustments.exciseDueCents, z5, 'Accise sur les énergies due, report de la ligne Z4.', 'Consommateurs d’énergie : accise due de la ligne Z4. À remplir à la main ; elle s’ajoute à la ligne 32, même avec un crédit de TVA.'),
+    typedAmount(L.L29, adjustments.assimilatedTaxesCents, l29Euros, 'entered', 'Total des lignes 47 à 133 de l’annexe 3310 A.', 'Taxes assimilées de l’annexe 3310 A : à remplir à la main. Elles s’ajoutent à la ligne 32, même avec un crédit de TVA.'),
+    typedAmount(L.Z5, adjustments.exciseDueCents, z5, 'entered', 'Accise sur les énergies due, report de la ligne Z4.', 'Consommateurs d’énergie : accise due de la ligne Z4. À remplir à la main ; elle s’ajoute à la ligne 32, même avec un crédit de TVA.'),
     group
       ? total(L.AB, paidByHead, paidByHead * 100, 'Membre d’un groupe (CGI, art. 1693 ter) : lignes 28 + 29 + Z5, acquittées par la société tête de groupe.')
       : manual(L.AB, 'Membres d’un groupe ayant opté pour la consolidation du paiement (CGI, art. 1693 ter) seulement : lignes 28 + 29 + Z5.'),
@@ -402,6 +454,9 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
       overpaymentEuros: 0,
       refundUnderMinimum: refundUnderMinimum('CA3', { refundMinimumEuros: minimum, refundableOfRightEuros: credit, overpaymentEuros: 0 }, refund),
       booksNetCents: grossCents - deductibleCents,
+      vatDueEuros: due,
+      totalToPayEuros: toPay,
+      transferredEuros: transferred,
     },
     acomptes: null,
   }
@@ -411,7 +466,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   const m = input.movements
   const L = CA12_LINES
   // No line of intra-Community acquisitions on the CA12: they are taxed on the rate lines (notice 3517-S-SD 2026, lines 5A to 13)
-  const rates = byRate([m.collected, m.autoliquidationGoods, m.autoliquidationDomestic])
+  const rates = byRate([m.collected, m.autoliquidationGoods])
   // No import line on the CA12 (a company that imports files under the réel normal): to split by hand
   const other = otherRates(rates)
   const imported = { baseCents: sum(m.autoliquidationImports.map((b) => b.baseCents)), vatCents: sum(m.autoliquidationImports.map((b) => b.vatCents)) }
@@ -437,8 +492,19 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
     m.assetDisposals.length > 0
       ? lineOf(L.L11, 'computed', { baseCents: sum(m.assetDisposals.map((b) => b.baseCents)), amountCents: sum(m.assetDisposals.map((b) => b.vatCents)) }, 'Cessions d’immobilisations taxées : écritures dont la TVA collectée n’a pour produit que les comptes 757 ou 775. Déduites de la base des acomptes (ligne 57).')
       : null
-  const taxEuros = sum(rateRows.map((r) => r.amount ?? 0)) + (ab.amount ?? 0) + (ac.amount ?? 0) + (l11?.amount ?? 0)
-  const taxCents = sum(rateRows.map((r) => r.amountCents ?? 0)) + (ab.amountCents ?? 0) + (ac.amountCents ?? 0) + (l11?.amountCents ?? 0)
+  // Self-supplies of fixed assets (72) alone in their entry: line 12, in line 16 and off the base of the acomptes
+  const l12 =
+    m.selfSupplies.length > 0
+      ? lineOf(L.L12, 'computed', { baseCents: sum(m.selfSupplies.map((b) => b.baseCents)), amountCents: sum(m.selfSupplies.map((b) => b.vatCents)) }, 'Livraisons à soi-même d’immobilisations : écritures dont la TVA collectée n’a pour produit que le compte 72 (production immobilisée). Déduites de la base des acomptes (ligne 57).')
+      : null
+  // French purchases whose buyer is liable (44526): line 13 (notice: art. 283-2 sexies, octies and nonies)
+  const l13 =
+    m.autoliquidationDomestic.length > 0
+      ? lineOf(L.L13, 'computed', { baseCents: sum(m.autoliquidationDomestic.map((b) => b.baseCents)), amountCents: sum(m.autoliquidationDomestic.map((b) => b.vatCents)) }, 'Achats en France dont la société est redevable (sous-traitance du bâtiment, déchets, communications électroniques) : TVA autoliquidée au sous-compte 44526. Ajoutez les droits d’auteur soumis à la retenue de TVA.')
+      : null
+  const special = [ab, ac, l11, l12, l13]
+  const taxEuros = sum(rateRows.map((r) => r.amount ?? 0)) + sum(special.map((l) => l?.amount ?? 0))
+  const taxCents = sum(rateRows.map((r) => r.amountCents ?? 0)) + sum(special.map((l) => l?.amountCents ?? 0))
   const l18 = lineOf(L.L18, 'computed', { amountCents: m.deductibleReversalCents }, 'TVA déduite reversée : avoirs de fournisseurs (crédit net des comptes 44562, 44566 et 44563 sur une écriture).')
   const grossEuros = taxEuros + (l18.amount ?? 0)
   const grossCents = taxCents + m.deductibleReversalCents
@@ -476,16 +542,15 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   const l55 = roundEuros(Math.max(adjustments.assimilatedTaxesCents ?? 0, 0))
   const z5 = roundEuros(Math.max(adjustments.exciseDueCents ?? 0, 0))
   const l56 = l54 + l55 + z5
-  const typed = (def: FormLineDef, cents: number | undefined, euros: number, filled: string, toFill: string) =>
-    cents === undefined ? manual(def, toFill) : lineOf(def, 'computed', { amountCents: Math.max(cents, 0), amount: euros }, filled)
-  // Line 57 = 16 - (11 + 12 + 22): lines 12 and 21 are not in the books
-  const l57 = Math.max(taxEuros - (l11?.amount ?? 0) - (l20.amount ?? 0), 0)
-  const regimeEnds = input.periodEnd !== undefined && lastSimplifiedReturn(input.periodEnd)
+  const base = (def: FormLineDef, toFill: string, entered?: string) => typedBase(adjustments, def, toFill, entered)
+  // Line 57 = 16 - (11 + 12 + 22): line 21 is not in the books
+  const l57 = Math.max(taxEuros - (l11?.amount ?? 0) - (l12?.amount ?? 0) - (l20.amount ?? 0), 0)
+  const regimeEnds = input.lastReturn ?? (input.periodEnd !== undefined && lastSimplifiedReturn(input.periodEnd))
   const nextDue = !regimeEnds && l57 >= ACOMPTE_THRESHOLD_EUROS
   const booksNetCents = grossCents - deductibleCents - Math.max(m.acomptesPaidCents, 0)
 
   const lines: VatReturnLine[] = [
-    manual(L.L01, 'Achats, acquisitions intracommunautaires et importations en franchise de taxe (CGI, art. 275) : à remplir à la main.'),
+    base(L.L01, 'Achats, acquisitions intracommunautaires et importations en franchise de taxe (CGI, art. 275) : à remplir à la main.'),
     manual(L.L02, 'Exportations hors UE : à déplacer depuis la ligne 03.'),
     lineOf(
       L.L03,
@@ -496,10 +561,10 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
         : 'Ventes (comptes 70) sans TVA : à répartir entre les lignes 02, 03 et 04 selon leur nature.',
     ),
     lineOf(L.L3A, 'computed', { baseCents: Math.max(m.ossGoodsSalesCents, 0) }, 'Ventes à distance de biens taxées dans un autre État membre et déclarées au guichet unique : base des ventes dont la TVA est au compte 44579 (sa TVA ne figure pas sur la CA12).'),
-    manual(L.L3B, 'Redevables de l’accise sur les produits pétroliers seulement : à remplir à la main.'),
+    base(L.L3B, 'Redevables de l’accise sur les produits pétroliers seulement : à remplir à la main.'),
     manual(L.L04, 'Livraisons intracommunautaires : à déplacer depuis la ligne 03.'),
-    manual(L.L4B, 'Assujettis non établis en France seulement : ventes dont le client acquitte la TVA (CGI, art. 283-1, second alinéa).'),
-    manual(L.L4D, 'Livraisons d’électricité, de gaz naturel, de chaleur ou de froid à un acquéreur non établi en France : à déplacer depuis la ligne 03.'),
+    base(L.L4B, 'Assujettis non établis en France seulement : ventes dont le client acquitte la TVA (CGI, art. 283-1, second alinéa).'),
+    base(L.L4D, 'Livraisons d’électricité, de gaz naturel, de chaleur ou de froid à un acquéreur non établi en France : à déplacer depuis la ligne 03.', 'Montant saisi pour cette période, hors comptabilité. Retirez-le de la ligne 03, où Kledg compte ces ventes.'),
     ...rateRows,
     manual(L.L5B, 'Produits pétroliers au taux normal : à remplir à la main.'),
     manual(L.L07, 'Opérations réalisées dans les DOM au taux de 8,5 % : à remplir à la main.'),
@@ -510,8 +575,8 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
     ab,
     ac,
     l11 ?? manual(L.L11, 'Cessions d’immobilisations : Kledg les compte avec les ventes, déplacez-les ici.'),
-    manual(L.L12, 'Livraisons à soi-même : à remplir à la main.'),
-    manual(L.L13, 'Autres opérations imposables (achats à des non-redevables, autoliquidations du BTP...) : Kledg les compte sur les lignes de taux, déplacez-les ici.'),
+    l12 ?? manual(L.L12, 'Livraisons à soi-même : Kledg lit celles d’immobilisations au compte 72, seul dans son écriture ; les autres sont comptées avec les ventes, déplacez-les ici.'),
+    l13 ?? manual(L.L13, 'Autres opérations imposables : droits d’auteur soumis à la retenue de TVA, à remplir à la main. Les achats en France dont la société est redevable (sous-traitance du bâtiment, déchets) y viennent seuls quand leur TVA est au sous-compte 44526.'),
     total(L.L16, taxEuros, taxCents, 'Somme des lignes 5A à 13 arrondies.'),
     manual(L.L17, 'Remboursements provisionnels obtenus dans l’année : à remplir à la main.'),
     l18,
@@ -538,13 +603,13 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
       : manual(L.L50, `Remboursement demandé au cadre VII : indiquez-le avec le dépôt, il diminue la ligne 51 et va au compte 44583.${minimum === null ? '' : ` Le crédit de la ligne 29 se rembourse à partir de ${minimum}\u00a0€ (CGI, annexe II, art. 242-0 C).`}`),
     total(L.L51, l51, Math.max(-booksNetCents - refund * 100, 0), 'Ligne 49 moins les lignes 50 et 52 : à reporter ligne 24 de la prochaine CA12.'),
     manual(L.L52, 'Crédit imputé sur les prochains acomptes (imprimé n° 3516) : à remplir à la main, il diminue la ligne 51.'),
-    typed(L.X5, adjustments.exciseCreditCents, x5, 'Crédit d’accise sur les énergies imputé sur la TVA, dans la limite de la ligne 33 ; le reliquat se demande en remboursement ligne Y5.', 'Consommateurs d’énergie : crédit d’accise de la ligne X4, dans la limite de la ligne 33. À remplir à la main ; il diminue les lignes 54 et 56.'),
+    typedAmount(L.X5, adjustments.exciseCreditCents, x5, 'computed', 'Crédit d’accise sur les énergies imputé sur la TVA, dans la limite de la ligne 33 ; le reliquat se demande en remboursement ligne Y5.', 'Consommateurs d’énergie : crédit d’accise de la ligne X4, dans la limite de la ligne 33. À remplir à la main ; il diminue les lignes 54 et 56.'),
     manual(L.Y5, 'Consommateurs d’énergie : reliquat du crédit d’accise à rembourser (report de la ligne Y4).'),
     total(L.L54, l54, Math.max(Math.max(booksNetCents, 0) - x5 * 100, 0), 'Ligne 33 moins le crédit d’accise imputé (X5).'),
-    typed(L.L55, adjustments.assimilatedTaxesCents, l55, 'Total des lignes 36 à 94.', 'Taxes assimilées (lignes 36 à 94) : à remplir à la main. Elles s’ajoutent à la ligne 56, même avec un crédit de TVA.'),
-    typed(L.Z5, adjustments.exciseDueCents, z5, 'Accise sur les énergies due, report de la ligne Z4.', 'Consommateurs d’énergie : accise due de la ligne Z4. À remplir à la main ; elle s’ajoute à la ligne 56, même avec un crédit de TVA.'),
+    typedAmount(L.L55, adjustments.assimilatedTaxesCents, l55, 'entered', 'Total des lignes 36 à 94.', 'Taxes assimilées (lignes 36 à 94) : à remplir à la main. Elles s’ajoutent à la ligne 56, même avec un crédit de TVA.'),
+    typedAmount(L.Z5, adjustments.exciseDueCents, z5, 'entered', 'Accise sur les énergies due, report de la ligne Z4.', 'Consommateurs d’énergie : accise due de la ligne Z4. À remplir à la main ; elle s’ajoute à la ligne 56, même avec un crédit de TVA.'),
     total(L.L56, l56, l56 * 100, 'Lignes 54 + 55 + Z5 : la TVA nette due, plus les taxes assimilées et l’accise sur les énergies.'),
-    total(L.L57, l57, Math.max(taxCents - (l11?.amountCents ?? 0) - m.deductibleOtherCents, 0), regimeEnds ? 'Ligne 16 moins les lignes 11, 12 et 22. Dernière CA12 : le régime simplifié est supprimé au 1er janvier 2027, aucun acompte n’est dû ensuite.' : 'Ligne 16 moins les lignes 11, 12 et 22 : 55 % en juillet et 40 % en décembre de l’année suivante.'),
+    total(L.L57, l57, Math.max(taxCents - (l11?.amountCents ?? 0) - (l12?.amountCents ?? 0) - m.deductibleOtherCents, 0), regimeEnds ? 'Ligne 16 moins les lignes 11, 12 et 22. Dernière CA12 : le régime simplifié est supprimé au 1er janvier 2027, aucun acompte n’est dû ensuite.' : 'Ligne 16 moins les lignes 11, 12 et 22 : 55 % en juillet et 40 % en décembre de l’année suivante.'),
     total(L.VIIa, boxA, boxA * 100, minimum !== null && l29 > 0 && boxA === 0 ? `Le crédit de la ligne 29 est inférieur à ${minimum}\u00a0€ : il n’est pas remboursable (sauf cession, décès ou entrée dans un groupe TVA) et se reporte.` : 'Crédit de la ligne 29.'),
     total(L.VIIb, l34, l34 * 100, 'Excédent de versement de la ligne 34.'),
     total(L.VIIc, boxC, boxC * 100, 'Lignes a + b : le plus que la demande peut porter.'),
@@ -566,6 +631,9 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
       // The request, or the credit of line 29 it rests on, is under the minimum
       refundUnderMinimum: underMinimum,
       booksNetCents,
+      vatDueEuros: l33,
+      totalToPayEuros: l56,
+      transferredEuros: 0,
     },
     acomptes: {
       paidCents: Math.max(m.acomptesPaidCents, 0),

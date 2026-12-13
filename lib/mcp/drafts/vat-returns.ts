@@ -7,11 +7,18 @@
  * replaced, a validated settlement is never touched. It never validates
  * the entry and never files the return: the user files it on
  * impots.gouv.fr, then validates the draft in Kledg.
+ *
+ * set_vat_return_adjustments saves what the return of a period asks and
+ * the books do not hold (energy excise, taxes assimilées, payment group,
+ * typed lines), through the service of
+ * PUT /api/companies/[id]/vat-returns/adjustments, with the same right.
  */
 
 import { z } from 'zod'
 import { fromCents } from '@/lib/utils/money'
-import { kledgPageUrl } from '@/lib/mcp/tool-meta'
+import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
+import { parseInput } from '@/lib/api/zod-fields'
+import { saveVatAdjustments, VatAdjustmentsBodySchema } from '@/lib/vat-returns/adjustments.service'
 import { prepareVatSettlement } from '@/lib/vat-returns/prepare-vat-settlement.service'
 import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { VAT_RETURN_WRITE } from '@/lib/vat-returns/permissions'
@@ -25,7 +32,7 @@ const prepareVatSettlementTool = draftTool({
   never: 'validates or posts an entry, files or submits a return, pays a tax, or changes a validated entry.',
   amounts: 'euros',
   input: {
-    period: z.string().regex(PERIOD_KEY_PATTERN, 'Période invalide : aaaa-mm, aaaa-Tn ou aaaa.').describe('yyyy-mm (monthly CA3), yyyy-Tn (quarterly CA3) or yyyy (CA12), from get_vat_return.'),
+    period: z.string().regex(PERIOD_KEY_PATTERN, 'Période invalide : aaaa-mm, aaaa-Tn ou aaaa.').describe('yyyy-mm (monthly CA3), yyyy-Tn (quarterly CA3) or yyyy (CA12), from get_vat_return. A CA12 of an exercice that does not end on 31 December, or of a start or end period of the régime simplifié, has the key listed by get_vat_return (exercice-yyyy-mm-dd, periode-yyyy-mm-dd-yyyy-mm-dd).'),
   },
   permission: VAT_RETURN_WRITE,
   destructive: true,
@@ -44,6 +51,58 @@ const prepareVatSettlementTool = draftTool({
   audit: (args, result) => (result.status === 'created' || result.status === 'replaced' ? { period: args.period, entryId: result.entryId } : null),
 })
 
+const euroAmount = (line: string) => eurosInput.nullable().optional().describe(`${line} In euros (two decimals at most), never negative; null or absent: not answered, the line stays to fill by hand; 0: nothing to declare.`)
+
+const setVatReturnAdjustmentsTool = draftTool({
+  name: 'set_vat_return_adjustments',
+  title: 'Saisir les montants hors comptabilité d’une déclaration de TVA',
+  summary:
+    'Saves, for the VAT return of a period (get_vat_return), what the form asks and neither the books nor the invoices hold: the energy excise credit found (line X4, imputed on line X5 within the VAT due), the energy excise due (line Z4, carried to Z5), the taxes assimilées (CA3 line 29, total of annex 3310 A; CA12 line 55, total of lines 36 to 94), on a CA3 the membership of a group paying the VAT together (CGI art. 1693 ter: the credit goes to line AA, the total to pay to line AB) and the bases of the lines of operations the books cannot tell (CA3: A5, B1, B3, E4, E5, E6, F1, F3, F4, F5, F6, F7, F9; CA12: 01, 3B, 4B, 4D). get_vat_return then computes these lines and the totals (CA3 lines 28 and 32, CA12 lines 54 and 56) with them, source entered. The call REPLACES the amounts of the period as a whole: send every amount to keep; a call with the period alone removes them. Ask the user for the amounts: never guess them.',
+  never: 'files or submits a return, pays a tax, posts an entry or changes the books.',
+  amounts: 'euros',
+  input: {
+    period: z.string().regex(PERIOD_KEY_PATTERN, 'Période invalide : aaaa-mm, aaaa-Tn ou aaaa.').describe('The period, from get_vat_return.'),
+    exciseCredit: euroAmount('Energy excise credit found (line X4).'),
+    exciseDue: euroAmount('Energy excise due (line Z4).'),
+    assimilatedTaxes: euroAmount('Taxes assimilées: CA3 line 29, CA12 line 55.'),
+    groupMember: z.boolean().optional().describe('CA3 only: member of a group that opted for the consolidated payment of the VAT (CGI art. 1693 ter).'),
+    baseLines: z.record(z.string().max(10), eurosInput).optional().describe('Bases excluding tax by line code, in euros, e.g. {"A5": 1234.5, "F6": 0}; a line left out is not answered.'),
+  },
+  permission: VAT_RETURN_WRITE,
+  destructive: true,
+  idempotent: true,
+  async execute(args, ctx) {
+    const cents = (value: number | null | undefined, field: string) => (value === null || value === undefined ? null : centsFromEuros(value, field))
+    const body = parseInput(VatAdjustmentsBodySchema, {
+      period: args.period,
+      exciseCreditCents: cents(args.exciseCredit, 'exciseCredit'),
+      exciseDueCents: cents(args.exciseDue, 'exciseDue'),
+      assimilatedTaxesCents: cents(args.assimilatedTaxes, 'assimilatedTaxes'),
+      groupMember: args.groupMember,
+      baseLines: Object.fromEntries(Object.entries(args.baseLines ?? {}).map(([code, value]) => [code, centsFromEuros(value, `baseLines.${code}`)])),
+    })
+    const saved = await saveVatAdjustments(args.companyId, body, { userId: ctx.access.user.id, source: 'mcp' })
+    const euros = (value: number | null) => (value === null ? null : fromCents(value))
+    const adjustments = {
+      exciseCredit: euros(saved.exciseCreditCents),
+      exciseDue: euros(saved.exciseDueCents),
+      assimilatedTaxes: euros(saved.assimilatedTaxesCents),
+      groupMember: saved.groupMember,
+      baseLines: Object.fromEntries(Object.entries(saved.baseLines).map(([code, value]) => [code, fromCents(value)])),
+    }
+    return {
+      period: saved.period,
+      kept: saved.kept,
+      adjustments,
+      changes: { period: saved.period, kept: saved.kept, adjustments },
+      reviewUrl: kledgPageUrl(args.companyId, `declarations-tva?periode=${saved.period}`),
+      message: saved.kept ? 'Montants hors comptabilité enregistrés pour cette période. Relisez la déclaration : ses lignes et ses totaux les reprennent.' : 'Plus aucun montant hors comptabilité pour cette période.',
+    }
+  },
+  audit: (args) => ({ period: args.period }),
+})
+
 export function registerVatReturnDraftTools(register: RegisterDraftTool): void {
   register(prepareVatSettlementTool)
+  register(setVatReturnAdjustmentsTool)
 }

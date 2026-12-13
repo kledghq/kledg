@@ -23,9 +23,12 @@
  * - the form rounds every line to the euro: the difference with the books
  *   goes to 658 "Pénalités et autres charges" or 758 "Indemnités et autres
  *   produits" (PCG 2025 accounts of other operating charges and income).
- * Other lines the user fills by hand (taxes assimilées, regularisations
- * of earlier returns) are not in the books of the period and not in this
- * entry. Pure; settle-vat-return.service.ts books it as a draft.
+ * Other lines the user types or fills by hand (taxes assimilées, energy
+ * excise, regularisations of earlier returns) are not in the VAT accounts
+ * of the period and not in this entry: the amount due is the VAT before
+ * the excise credit imputed (CA3 line TD, CA12 line 33), and the credit a
+ * group member transfers to the head of its group (CA3 line AA, CGI art.
+ * 1693 ter) stays on 44567 until the user books it on the group's account. Pure; settle-vat-return.service.ts books it as a draft.
  */
 
 import type { VatPeriod } from './periods'

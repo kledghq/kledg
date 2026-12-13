@@ -60,4 +60,6 @@ export interface Deadline {
   extendedDate?: string
   /** Derived from a fiscal year Kledg extrapolated (the next one is not created yet). */
   projected: boolean
+  /** A CA12 that is not the one of a calendar year (shifted exercice, CIBS art. D162-2): the first and last day it covers. */
+  period?: { start: string; end: string }
 }

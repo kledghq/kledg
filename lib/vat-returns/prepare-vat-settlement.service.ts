@@ -63,8 +63,10 @@ export async function prepareVatSettlement(companyId: string, periodKey: string,
     periodNetByCode: basis.periodNetByCode,
     creditCarried: basis.creditCarried,
     acomptes: basis.acomptes,
-    dueEuros: view.computation.result.dueEuros,
-    creditEuros: view.computation.result.creditEuros,
+    // The VAT itself (CA3 line TD, CA12 line 33): an energy excise credit imputed on it (X5) is not in the VAT accounts
+    dueEuros: view.computation.result.vatDueEuros,
+    // The credit a group member transfers to the head of the group (CA3 line AA) stays on 44567 until the user books it on the group's account
+    creditEuros: view.computation.result.creditEuros + view.computation.result.transferredEuros,
     refundEuros: view.computation.result.refundEuros,
   })
   if (planned.length === 0) {

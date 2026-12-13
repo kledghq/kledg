@@ -23,17 +23,23 @@ calendrier (`vatFilingAt`, `lib/deadlines/engine.ts`) :
 
 | Régime | Déclaration | Période | Source |
 | --- | --- | --- | --- |
-| Réel normal (et mini réel), jusqu'en 2026 | 3310-CA3-SD | Le mois ; le trimestre quand la TVA annuelle est inférieure à 4 000 € (option « trimestrielle » des paramètres des échéances) | CGI art. 287, 2 ; BOI-TVA-DECLA-20-20-10-10 |
-| Réel normal, à partir de 2027 | 3310-CA3-SD | Le trimestre par défaut quand le chiffre d'affaires (comptes 70 des écritures validées) ne dépasse pas 1 000 000 € l'année civile précédente et 1 100 000 € l'année en cours ; le mois au-delà de 1 000 000 € l'année précédente, ou sur option (« Mensuelle » dans les paramètres des échéances). Au-delà de 1 100 000 € dans l'année, l'échéance l'indique (mois d'office dès le dépassement). La condition de 4 000 € de TVA disparaît | CGI art. 287, 3 et 3 bis (LEGIARTI000051190827) |
-| Réel simplifié, jusqu'en 2026 | 3517-S-SD CA12 | L'année civile, avec deux acomptes en juillet (55 %) et en décembre (40 %). Pour un exercice qui ne finit pas le 31 décembre, l'exercice : déclaration dans les trois mois de la clôture, régime gardé jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. Kledg la date dans les échéances, la page affiche « non couverte » | CGI art. 287, 3 (et NOTA de la version 2027) ; CIBS art. A161-28 ; BOI-TVA-DECLA-20-20-30-10 |
-| Réel simplifié, à partir de 2027 | 3310-CA3-SD | Le trimestre par défaut, le mois sur demande : le régime simplifié de TVA est supprimé au 1er janvier 2027. Le trimestre suppose un chiffre d'affaires (comptes 70 des écritures validées) d'au plus 1 000 000 € l'année civile précédente et 1 100 000 € l'année en cours : au-delà de 1 000 000 € l'année précédente, Kledg passe au mois ; au-delà de 1 100 000 € dans l'année, l'échéance l'indique (mois d'office dès le dépassement) | loi n° 2025-127, art. 38 ; impots.gouv.fr |
-| Franchise en base ; exonération sans opération taxable | Aucune | La page indique qu'il n'y a rien à déposer et, en franchise, compare le chiffre d'affaires aux plafonds (voir [Franchise en base](#franchise-en-base)). Une société exonérée qui a collecté de la TVA dans l'année ou l'année précédente, ou qui est partiellement redevable, dépose ses déclarations selon son régime | CGI art. 293 B ; BOI-TVA-DECLA-40 |
+| Réel normal (et mini réel), jusqu'en 2026 | 3310-CA3-SD | Le mois ; le trimestre quand la TVA annuelle est inférieure à 4 000 € (option « trimestrielle » des paramètres des échéances) | CGI art. 287, 2 ; BOI-TVA-DECLA-20-20-10-10 |
+| Réel normal, à partir de 2027 | 3310-CA3-SD | Le trimestre par défaut quand le chiffre d'affaires (comptes 70 des écritures validées) ne dépasse pas 1 000 000 € l'année civile précédente et 1 100 000 € l'année en cours ; le mois au-delà de 1 000 000 € l'année précédente, ou sur option (« Mensuelle » dans les paramètres des échéances). Au-delà de 1 100 000 € dans l'année, l'échéance l'indique (mois d'office dès le dépassement). La condition de 4 000 € de TVA disparaît | CGI art. 287, 3 et 3 bis (LEGIARTI000051190827) |
+| Réel simplifié, jusqu'en 2026 | 3517-S-SD CA12 | L'année civile, avec deux acomptes en juillet (55 %) et en décembre (40 %). Pour un exercice qui ne finit pas le 31 décembre, l'exercice : déclaration dans les trois mois de la clôture, régime gardé jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. Kledg la prépare sur les jours de l'exercice, ainsi que les périodes de début et de fin du régime simplifié (du 1er janvier à la première clôture, de l'ouverture de l'exercice au 31 décembre quand le régime s'arrête, l'année civile sans clôture) | CGI art. 287, 3 (et NOTA de la version 2027) ; CIBS art. A161-28 et [D162-2](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049803740) ; BOI-TVA-DECLA-20-20-30-10 |
+| Réel simplifié, à partir de 2027 | 3310-CA3-SD | Le trimestre par défaut, le mois sur demande : le régime simplifié de TVA est supprimé au 1er janvier 2027. Le trimestre suppose un chiffre d'affaires (comptes 70 des écritures validées) d'au plus 1 000 000 € l'année civile précédente et 1 100 000 € l'année en cours : au-delà de 1 000 000 € l'année précédente, Kledg passe au mois ; au-delà de 1 100 000 € dans l'année, l'échéance l'indique (mois d'office dès le dépassement) | loi n° 2025-127, art. 38 ; impots.gouv.fr |
+| Franchise en base ; exonération sans opération taxable | Aucune | La page indique qu'il n'y a rien à déposer et, en franchise, compare le chiffre d'affaires aux plafonds (voir [Franchise en base](#franchise-en-base)). Une société exonérée qui a collecté de la TVA dans l'année ou l'année précédente, ou qui est partiellement redevable, dépose ses déclarations selon son régime | CGI art. 293 B ; BOI-TVA-DECLA-40 |
 | Inconnu | Aucune | La page demande de renseigner le régime | |
 
 Les périodes sont nommées comme les échéances du calendrier : `2026-09`
 (CA3 de septembre), `2026-T3` (CA3 du 3e trimestre), `2026` (CA12 de
-l'année). Par défaut, la page ouvre la dernière période terminée dont la
-déclaration n'est pas encore échue ; sinon la période en cours. Chaque
+l'année). Une CA12 qui ne couvre pas l'année civile (exercice décalé, périodes
+de début et de fin du régime simplifié, CIBS art. D162-2) porte la clé de son
+échéance : `exercice-2026-06-30` (exercice clos le 30 juin 2026),
+`periode-2025-07-01-2025-12-31` (période allant au 31 décembre). Ses jours
+viennent du calendrier des échéances (`period` des échéances `tva-ca12`,
+`rangePeriodsOf` dans `lib/vat-returns/periods.ts`) ; la dernière d'entre
+elles n'annonce aucun acompte. Par défaut, la page ouvre la dernière période terminée dont la
+déclaration n'est pas encore échue ; sinon la période en cours. Chaque
 échéance de TVA de la page Échéances porte un lien « Préparer la
 déclaration » vers sa période ; un acompte de juillet ou de décembre ouvre
 la CA12 de l'année précédente, sur laquelle il est calculé.
@@ -46,8 +52,7 @@ déclare chaque mois sur CA3 : TVA due de l'année précédente supérieure à
 44527 pour une importation. Un avertissement seulement : Kledg ne change pas
 le régime.
 
-Non couvert : la déclaration annuelle d'un exercice qui ne finit pas le
-31 décembre (datée, pas préparée), un changement de régime au milieu d'un
+Non couvert : un changement de régime au milieu d'un
 trimestre ou d'une année (la période reste celle du premier mois), les
 déclarations des DOM.
 
@@ -78,8 +83,18 @@ société exonérée peut facturer de la TVA.
   échéances). Plafond de l'année de création proratisé (CGI art. 293 D, III ;
   CIBS art. L233-13).
 - Contrôle (`franchise-check.service.ts`) : chiffre d'affaires des comptes 70
-  des écritures validées, par jour. Dépassement l'année précédente : la
-  franchise prend fin le 1er janvier ; dépassement dans l'année : le jour du
+  des écritures validées, par jour, sans les lignes exonérées et les ventes
+  taxées dans un autre État membre que disent les factures de vente de
+  Kledg (CGI art. 293 D, I ; CIBS art. L233-14 et L233-15). Une vente
+  comptabilisée sans facture ne se distingue que par le traitement de son
+  compte 70 sur la page Coefficient de déduction de TVA : un compte
+  « exclu » (débours, produits immobiliers ou financiers accessoires,
+  subventions non imposables) est retiré ; un compte « exonéré » reste
+  compté, car il peut porter des opérations immobilières, financières ou
+  d'assurance qui comptent quand elles sont l'activité habituelle (293 D,
+  I, B, 5° ; CIBS art. L233-16). Les lignes d'écriture ne portent aucun
+  code de TVA. Dépassement l'année précédente : la
+  franchise prend fin le 1er janvier ; dépassement dans l'année : le jour du
   dépassement (CIBS art. L233-3). Un avertissement sur la page des
   déclarations, la page Échéances et le widget du tableau de bord : Kledg ne
   change pas le régime.
@@ -97,14 +112,14 @@ période et sont laissées de côté.
 | --- | --- |
 | 4457 TVA collectée (44571), sauf 44574, 44578 et 44579 | TVA due sur les ventes de la période |
 | 44579 TVA collectée due dans un autre État membre (guichet unique) | TVA des ventes à des particuliers taxées dans un autre État membre (CGI art. 258 A, 259 D et 259 B ; déclarée au guichet unique OSS, CGI art. 298 sexdecies G). Jamais sur la CA3 ni la CA12 : leur base va en E3 (biens) ou E2 (services) de la CA3, en 3A ou 03 de la CA12. Sous-compte de 44571 ouvert par Kledg (PCG art. 1131-1). Voir [guichet unique OSS](#guichet-unique-oss) |
-| 44574 TVA collectée en attente d'encaissement | Pas encore due : les prestations de services sont taxées à l'encaissement (CGI art. 269, 2, c). Elle est déclarée quand le règlement de la facture la vire au 44571 ([factures et tiers](factures-et-tiers.md)) ; la page affiche le montant en attente |
+| 44574 TVA collectée en attente d'encaissement | Pas encore due : les prestations de services sont taxées à l'encaissement (CGI art. 269, 2, c). Elle est déclarée quand le règlement de la facture la vire au 44571 ([factures et tiers](factures-et-tiers.md)) ; la page affiche le montant en attente |
 | 4452 TVA due intracommunautaire | TVA autoliquidée : acquisitions intracommunautaires de biens (CGI art. 256 bis) et services d'un prestataire non établi en France (CGI art. 283, 2). La TVA déductible correspondante est au 4456 de la même écriture ; son sous-compte 44528 porte la TVA due au titre de l'article 283, 1, second alinéa (lignes B4 et AB), son sous-compte 44527 la TVA des importations (CGI art. 1695, II ; lignes A4, I1 à I6 et 24) |
 | 44562 TVA sur immobilisations | TVA déductible, ligne 19 de la CA3, ligne 23 de la CA12 |
 | 44566 TVA sur autres biens et services | TVA déductible, ligne 20 de la CA3 et de la CA12 |
 | 44563 TVA transférée par d'autres entités | Autre TVA à déduire, ligne 21 de la CA3, ligne 25 de la CA12 |
 | 44588 TVA déductible en attente de paiement | Pas encore déductible : TVA des prestations achetées, déductible une fois payées (CGI art. 271, I, 2). Elle est déduite quand le règlement de la facture la vire au 44566 ([factures et tiers](factures-et-tiers.md)) ; la page affiche le montant en attente |
 | 44567 Crédit de TVA à reporter | Son solde débiteur au début de la période est le crédit reporté : ligne 22 de la CA3, ligne 24 de la CA12. Il se lit sur les écritures validées de l'exercice datées avant la période et ses à-nouveaux, plus les exercices précédents pas encore clôturés (le crédit de décembre se déclare en janvier, avant la clôture), plus la liquidation d'une période antérieure datée dans la période parce que la sienne était clôturée (date de pièce avant la période) |
-| 44581 Acomptes, régime simplifié | Acomptes payés dans l'année : ligne 30 de la CA12 |
+| 44581 Acomptes, régime simplifié | Acomptes payés dans l'année : ligne 30 de la CA12 |
 | 4455 Taxes à décaisser | Liquidation et paiement des déclarations, jamais une opération |
 | 44586, 44587 | TVA sur factures non parvenues ou à établir : écritures d'inventaire, pas encore exigibles, laissées de côté |
 | 44583 Remboursement de taxes sur le chiffre d'affaires demandé | Remboursement d'un crédit demandé sur le formulaire 3519 (ligne 26 de la CA3) : la liquidation le débite, le remboursement reçu le solde. Jamais une opération de la déclaration, laissé de côté |
@@ -115,16 +130,20 @@ période et sont laissées de côté.
 Le grand livre porte des montants, pas des taux. Le taux de la TVA collectée
 d'une écriture vient, dans l'ordre :
 
-1. d'une **facture de vente** comptabilisée par Kledg : son détail de TVA par
+1. d'une **facture de vente** comptabilisée par Kledg : son détail de TVA par
    taux et ses lignes (biens ou services), réparties entre 44571 et 44574
    exactement comme l'écriture de la facture les a réparties
    (`lib/invoices/posting-plan.ts`) ;
 2. du **virement de 44574 vers 44571** créé par un règlement : la TVA en
    attente de la facture, par taux, au prorata ;
 3. sinon du **rapport entre la TVA et la base** de l'écriture (comptes 7
-   pour les ventes, comptes 6 et 2 pour l'autoliquidation) : le seul taux
+   pour les ventes, comptes 6 et 2 pour l'autoliquidation) : le seul taux
    français (20 %, 10 %, 5,5 % ou 2,1 %, CGI art. 278 à 281 nonies) dont la
-   TVA sur cette base tombe juste à un centime près par ligne.
+   TVA sur cette base tombe juste à un centime près par ligne. Pour une
+   société dont le siège est en Guadeloupe, en Martinique ou à La Réunion
+   (code postal), 1,05 % s'y ajoute : le taux de la presse dans ces
+   départements (CGI art. 298 septies ; CIBS art. L213-212 à partir de
+   2027), ligne T2 de la CA3 et ligne 09 de la CA12.
 
 Quand aucun taux ne convient (plusieurs taux dans une écriture sans
 facture), le montant reste « à répartir » : il est compris dans le total de
@@ -182,17 +201,19 @@ Formulaires et notices 2026 : 3310-CA3-SD (cerfa n° 10963*31, notice
 n° 50449#29) et 3517-S-SD (cerfa n° 11417*27, notice n° 51306#18), règles
 de BOI-TVA-DECLA-20-20 et BOI-TVA-DECLA-20-20-20-10. Les codes à quatre
 chiffres sont ceux des cases du formulaire. « Calculé » : depuis les
-comptes ; « À remplir » : Kledg ne peut pas le savoir ; « Total » : calculé
-depuis d'autres lignes, comme le formulaire.
+comptes ; « Saisi » : montant saisi pour la période dans « Montants hors
+comptabilité » ; « À remplir » : Kledg ne peut pas le savoir ; « Total » :
+calculé depuis d'autres lignes, comme le formulaire.
 
 ### CA3 (3310-CA3-SD)
 
 | Ligne | Case | Libellé | Kledg |
 | --- | --- | --- | --- |
 | A1 | 0979 | Ventes, prestations de services | Calculé : bases des ventes dont la TVA est au 44571 dans la période |
-| A2 | 0981 | Autres opérations imposables | À remplir : cessions d'immobilisations, livraisons à soi-même, autoliquidations du BTP (comptées en A1 par Kledg) |
-| A3 | 0044 | Achats de prestations de services d'un assujetti non établi en France (283-2) | Calculé : autoliquidation 4452, contrepartie de services |
+| A2 | 0981 | Autres opérations imposables | Calculé : cessions d'immobilisations (757, 775) et livraisons à soi-même d'immobilisations (72) seules dans leur écriture, achats en France autoliquidés au sous-compte 44526 ; les autres restent en A1, à déplacer |
+| A3 | 0044 | Achats de prestations de services d'un assujetti non établi en France (283-2) | Calculé : autoliquidation 4452, contrepartie de services |
 | A4 | 0056 | Importations (hors produits pétroliers) | Calculé : autoliquidation au sous-compte 44527, base |
+| A5, B1, B3, E4 à E6, F1, F3 à F7, F9 | | Régimes suspensifs, produits pétroliers, énergie achetée ou vendue hors de France, importations sans TVA, acquisitions non taxées, achats en franchise (CGI art. 275), ventes d'un assujetti non établi, assujetti unique | Saisi (base), sinon à remplir : ni les comptes ni les factures ne distinguent ces opérations |
 | B2 | 0031 | Acquisitions intracommunautaires | Calculé : autoliquidation 4452, contrepartie de biens |
 | B4 | 0040 | Achats auprès d'un assujetti non établi en France (283-1) | Calculé : autoliquidation au sous-compte 44528 |
 | B5 | 0036 | Régularisations | Calculé : base des avoirs clients |
@@ -203,6 +224,7 @@ depuis d'autres lignes, comme le formulaire.
 | 08 | 0207 | Taux normal 20 % | Calculé : base et taxe (ventes et autoliquidation) |
 | 09 | 0105 | Taux réduit 5,5 % | Calculé |
 | 9B | 0151 | Taux réduit 10 % | Calculé |
+| T2 | 1110 | DOM au taux de 1,05 % | Calculé, pour une société de Guadeloupe, de Martinique ou de La Réunion |
 | T6 | 1010 | France continentale au taux de 2,1 % | Calculé |
 | I1, I2, I4, I5 | 0210, 0211, 0213, 0214 | Importations aux taux de 20, 10, 5,5 et 2,1 % | Calculé : base et taxe du sous-compte 44527 (I3 et I6, 8,5 et 1,05 % : à remplir) |
 | 15 | 0600 | TVA antérieurement déduite à reverser | Calculé : avoirs fournisseurs |
@@ -220,14 +242,19 @@ depuis d'autres lignes, comme le formulaire.
 | TD | 8900 | TVA due (16 - 23) | Total |
 | 26 | 8002 | Remboursement demandé (3519) | Le montant enregistré avec le dépôt, au plus la ligne 25 ; à remplir sinon |
 | 27 | 8003 | Crédit à reporter (25 - 26) | Total |
+| AA | | Crédit transféré à la société tête de groupe (CGI art. 1693 ter) | Total pour un membre de groupe saisi : la ligne 25, rien en ligne 27 |
+| X5 | | Crédit d'accise sur les énergies imputé | Calculé depuis le crédit saisi (X4), au plus la ligne TD |
 | 28 | 8901 | TVA nette due (TD - X5) | Total |
-| 29 | 9979 | Taxes assimilées (annexe 3310 A) | À remplir |
+| 29 | 9979 | Taxes assimilées (annexe 3310 A) | Saisi, sinon à remplir |
+| Z5 | | Accise sur les énergies due (Z4) | Saisi, sinon à remplir |
+| AB | | Total acquitté par la société tête de groupe (28 + 29 + Z5) | Total pour un membre de groupe saisi |
 | 32 | 9992 | Total à payer (28 + 29 + Z5 - AB) | Total |
 
 ### CA12 (3517-S-SD)
 
 | Ligne | Case | Libellé | Kledg |
 | --- | --- | --- | --- |
+| 01, 3B, 4B, 4D | | Achats en franchise, produits pétroliers, ventes d'un assujetti non établi, énergie vendue hors de France | Saisi (base), sinon à remplir |
 | 02 | 0032 | Exportations hors UE | À remplir, depuis 03 |
 | 03 | 0033 | Autres opérations non imposables | Calculé : ventes sans TVA, à répartir entre 02, 03 et 04, plus les prestations de services déclarées au guichet unique |
 | 3A | 0047 | Ventes à distance taxables dans un autre État membre au profit de personnes non assujetties | Calculé : ventes de biens dont la TVA est au compte 44579 |
@@ -235,11 +262,12 @@ depuis d'autres lignes, comme le formulaire.
 | 5A | 0207 | Taux normal 20 % | Calculé : base et taxe (ventes et acquisitions intracommunautaires) |
 | 06 | 0105 | Taux réduit 5,5 % | Calculé |
 | 6C | 0151 | Taux réduit 10 % | Calculé |
-| 09 | 0950 | Opérations imposables à un taux particulier | Calculé : 2,1 % en métropole (notice, ligne 09) |
+| 09 | 0950 | Opérations imposables à un taux particulier | Calculé : 2,1 % en métropole, et 1,05 % pour une société des DOM (notice, ligne 09) |
 | AB | 0040 | Achats auprès d'un assujetti non établi en France (283-1) | Calculé : autoliquidation au sous-compte 44528, base et taxe |
-| AC | 0044 | Achats de prestations d'un assujetti non établi en France (283-2) | Calculé : autoliquidation de services, base et taxe |
-| 11 | 0970 | Cessions d'immobilisations | À remplir (comptées avec les ventes par Kledg) |
-| 12 | 0980 | Livraisons à soi-même | À remplir |
+| AC | 0044 | Achats de prestations d'un assujetti non établi en France (283-2) | Calculé : autoliquidation de services, base et taxe |
+| 11 | 0970 | Cessions d'immobilisations | Calculé quand la cession (757, 775) est seule dans son écriture ; à remplir sinon |
+| 12 | 0980 | Livraisons à soi-même | Calculé quand la livraison d'immobilisation (72) est seule dans son écriture ; à remplir sinon |
+| 13 | | Autres opérations imposables | Calculé : achats en France autoliquidés au sous-compte 44526 ; droits d'auteur à remplir |
 | 16 | | Total de la taxe due (5A à 13) | Total |
 | 17 | 0983 | Remboursements provisionnels obtenus | À remplir |
 | 18 | 0600 | TVA antérieurement déduite à reverser | Calculé : avoirs fournisseurs |
@@ -255,13 +283,16 @@ depuis d'autres lignes, comme le formulaire.
 | 26 | | Total TVA déductible (22 + 23 + 24 + 25 + AE) | Total |
 | 28 | 8900 | TVA due (19 - 26) | Total |
 | 29 | 0705 | Crédit (26 - 19) | Total |
-| 30 | 0018 | Acomptes payés et / ou restant dus | Calculé : débit net de 44581 dans l'année (colonne 1) ; les acomptes restant dus (colonne 2) sont à ajouter |
+| 30 | 0018 | Acomptes payés et / ou restant dus | Calculé : débit net de 44581 dans l'année (colonne 1) ; les acomptes restant dus (colonne 2) sont à ajouter |
 | 33 | | Solde dû (28 - 30) | Total |
 | 34 | | Excédent de versement (30 - 28) | Total |
 | 35 | 0020 | Solde excédentaire (29 + 34) | Total |
-| 55 | | Taxes assimilées (36 à 94) | À remplir |
+| X5 | 8103 | Crédit d'accise sur les énergies imputé | Calculé depuis le crédit saisi (X4), au plus la ligne 33 |
+| 54 | 8901 | TVA nette due (33 - X5) | Total |
+| 55 | | Taxes assimilées (36 à 94) | Saisi, sinon à remplir |
+| Z5 | | Accise sur les énergies due (Z4) | Saisi, sinon à remplir |
 | 56 | 9992 | Total à payer (54 + 55 + Z5) | Total |
-| 57 | | Base des acomptes de l'année suivante : 16 - (11 + 12 + 22) | Total ; acompte de juillet 55 %, de décembre 40 %, aucun sous 1 000 € (BOI-TVA-DECLA-20-20-30-10) |
+| 57 | | Base des acomptes de l'année suivante : 16 - (11 + 12 + 22) | Total ; acompte de juillet 55 %, de décembre 40 %, aucun sous 1 000 € (BOI-TVA-DECLA-20-20-30-10) |
 
 La CA12 n'a pas de ligne propre aux acquisitions intracommunautaires de
 biens : Kledg les porte sur les lignes de taux avec les ventes. Les achats de
@@ -281,14 +312,41 @@ Listé avec chaque déclaration (page, PDF, CSV, outil MCP) : les opérations
 non comptabilisées ou comptabilisées après la préparation ; la ventilation
 des ventes sans TVA (export, livraison intracommunautaire, exonération) ;
 les autres opérations imposables (A2, lignes 11 et 12 de la CA12) ; les
-importations sans base dans l'écriture ou aux taux des DOM ; les régimes particuliers
+importations sans base dans l'écriture ou aux taux des DOM ; les régimes particuliers
 (TVA sur la marge des biens d'occasion, des agences de voyage et des
 terrains à bâtir, DOM, Corse, produits pétroliers, droits d'auteur, anciens
 taux) ; le coefficient de déduction des assujettis partiels et les
 déductions limitées (véhicules de tourisme, logement) : Kledg reprend la TVA
-comptabilisée en 4456 ; les taxes assimilées, l'accise sur les énergies,
-les régularisations de déclarations antérieures (5B, 2C, AD, AE) et la
-demande de remboursement.
+comptabilisée en 4456 ; les taxes assimilées, l'accise sur les énergies et
+les lignes du cadre A que les comptes ne distinguent pas, à saisir (voir
+ci-dessous) ; les régularisations de déclarations antérieures (5B, 2C, AD,
+AE) et la demande de remboursement.
+
+### Montants hors comptabilité
+
+Ce que la déclaration demande et que ni les comptes ni les factures ne
+contiennent se saisit pour la période (table `vat_return_adjustments`,
+`lib/vat-returns/adjustments.ts` et `adjustments.service.ts`, route
+`PUT /api/companies/[id]/vat-returns/adjustments`, droit `entries:create`,
+outil MCP `set_vat_return_adjustments`) : le crédit d'accise sur les
+énergies constaté (X4), l'accise due (Z4), les taxes assimilées (ligne 29 de
+la CA3, 55 de la CA12), l'appartenance à un groupe en paiement consolidé
+(CGI art. 1693 ter, CA3 seulement : lignes AA et AB) et les bases des lignes
+A5, B1, B3, E4 à E6, F1, F3 à F7, F9 (CA3) ou 01, 3B, 4B, 4D (CA12). Un
+champ vide n'est pas répondu, sa ligne reste à remplir ; 0 est une réponse.
+Une saisie remplace celles de la période ; rien de saisi supprime la ligne.
+Les totaux (CA3 lignes 28 et 32, CA12 lignes 54 et 56) les reprennent,
+vérifiés contre `ca3Totals` et `ca12Totals` de @kledg/law. Le formulaire
+n'additionne rien au cadre A (`ca3CadreA`) : une base saisie ne change
+aucune autre ligne ; une base de B3 ou F3 est à retirer de la ligne où
+Kledg compte ces opérations (A3 ou B2, E2). L'écriture de liquidation
+reste celle de la TVA (ligne TD, ligne 33) : le crédit d'accise imputé, les
+taxes assimilées et l'accise ne sont pas dans les comptes de TVA, et le
+crédit transféré à la tête de groupe reste au 44567.
+
+Restent à la main : les lignes 5B, 2C, AD et AE (régularisations), la ligne
+17 et la ligne 52 de la CA12 (crédit imputé sur les prochains acomptes,
+imprimé 3516), Y5 (reliquat du crédit d'accise), la ventilation de E2 ou 03.
 
 ## Guichet unique OSS
 
@@ -299,7 +357,7 @@ services électroniques dans l'Union, ou a opté (CGI art. 258 A, 259 B et
 du guichet unique (OSS, CGI art. 298 sexdecies G ; directive 2006/112/CE
 art. 369a à 369k), pas sur la CA3 ni la CA12 (#190).
 
-- **D'où viennent ces ventes** : les factures Stripe taxées dans un autre
+- **D'où viennent ces ventes** : les factures Stripe taxées dans un autre
   État membre ([factures et tiers](factures-et-tiers.md#import-stripe)) ;
   la facture garde l'État (`Invoice.vatCountry`, ISO 3166-1, un seul par
   facture). Kledg ne crée pas lui-même de facture au taux d'un autre État.
@@ -394,7 +452,7 @@ journal OD daté du dernier jour de la période, référence `TVA-<formulaire>-<
 
 Les comptes nommés par leur racine prennent le numéro du plan de l'exercice
 (445510, 445670...), créés au besoin. L'opération est **idempotente**, sous
-un verrou par société et période et le verrou de l'exercice : un brouillon
+un verrou par société et période et le verrou de l'exercice : un brouillon
 identique est gardé, un brouillon périmé (une écriture ajoutée depuis) est
 supprimé et préparé de nouveau, une liquidation validée n'est jamais
 modifiée (elle se corrige par contre-passation). Kledg ne valide jamais

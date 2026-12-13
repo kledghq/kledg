@@ -10,6 +10,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import { DateInput } from '@/components/ui/date-input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -19,13 +20,14 @@ import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-wit
 import { Amount, ConfirmDialog, DateDisplay, EmptyState, Field, PageHeader, StatCard, StatusBadge, formatDisplayDate, type StatusTone } from '@/components/shared'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
-import { plural } from '@/lib/utils/plural'
+import { isPlural, plural } from '@/lib/utils/plural'
 import { docsUrl } from '@/lib/docs-links'
 import type { VatReturnView } from '@/lib/vat-returns/load-vat-return.service'
 import type { VatReturnLine } from '@/lib/vat-returns/compute'
 import type { CheckSeverity } from '@/lib/vat-returns/checks'
 import type { VatSettlementResult } from '@/lib/vat-returns/prepare-vat-settlement.service'
 import type { VatFilingSaved } from '@/lib/vat-returns/record-vat-filing.service'
+import { TYPED_BASE_LINES } from '@/lib/vat-returns/forms'
 import type { OssReturn } from '@/lib/vat-returns/oss-return.service'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -39,6 +41,7 @@ const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
 
 const ORIGIN: Record<VatReturnLine['status'], { tone: StatusTone; label: string }> = {
   computed: { tone: 'success', label: 'Calculé' },
+  entered: { tone: 'info', label: 'Saisi' },
   manual: { tone: 'warning', label: 'À remplir' },
   total: { tone: 'neutral', label: 'Total' },
 }
@@ -277,6 +280,104 @@ function FilingCard({ companyId, view, canWrite, onSaved }: { companyId: string;
         loading={saving}
         onConfirm={remove}
       />
+    </Card>
+  )
+}
+
+/**
+ * What the return asks and the books do not hold (lib/vat-returns/adjustments.ts): the energy excise, the taxes
+ * assimilées, the payment group of a CA3 and the bases of the lines the books cannot tell. An empty field is not
+ * answered: its line stays to fill by hand.
+ */
+function AdjustmentsCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: VatReturnView; canWrite: boolean; onSaved: () => void }) {
+  const stored = view.adjustments ?? null
+  const [exciseCredit, setExciseCredit] = React.useState<number | null>(stored?.exciseCreditCents ?? null)
+  const [exciseDue, setExciseDue] = React.useState<number | null>(stored?.exciseDueCents ?? null)
+  const [taxes, setTaxes] = React.useState<number | null>(stored?.assimilatedTaxesCents ?? null)
+  const [groupMember, setGroupMember] = React.useState(stored?.groupMember ?? false)
+  const [baseLines, setBaseLines] = React.useState<Record<string, number | null>>(stored?.baseLines ?? {})
+  const [saving, setSaving] = React.useState(false)
+  const period = view.period
+  if (!period) return null
+  const ca3 = period.form === 'CA3'
+  const lines = TYPED_BASE_LINES[period.form]
+  const typedCount = stored ? [stored.exciseCreditCents, stored.exciseDueCents, stored.assimilatedTaxesCents].filter((v) => v !== null).length + Object.keys(stored.baseLines).length + (stored.groupMember ? 1 : 0) : 0
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setSaving(true)
+    try {
+      const typed = Object.fromEntries(Object.entries(baseLines).filter((entry): entry is [string, number] => entry[1] !== null))
+      await sendJson(
+        `/api/companies/${encodeURIComponent(companyId)}/vat-returns/adjustments`,
+        'PUT',
+        { period: period.id, exciseCreditCents: exciseCredit, exciseDueCents: exciseDue, assimilatedTaxesCents: taxes, groupMember: ca3 && groupMember, baseLines: typed },
+        'Les montants n’ont pas été enregistrés. Réessayez dans un instant.',
+      )
+      toast.success('Montants enregistrés')
+      onSaved()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Montants hors comptabilité</h2>
+        </CardTitle>
+        <CardDescription>
+          Ce que la déclaration demande et que ni les comptes ni les factures ne distinguent. Kledg les reporte sur leurs lignes et les compte dans les totaux. Un champ vide laisse sa ligne à remplir à la main&nbsp;; saisissez 0 pour indiquer qu’il n’y a rien.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {canWrite ? (
+          <form onSubmit={save} className="space-y-6">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field label="Crédit d’accise sur les énergies" htmlFor="vat-adj-excise-credit" hint={ca3 ? 'Ligne X4. Imputé ligne X5, dans la limite de la TVA due (ligne TD).' : 'Ligne X4. Imputé ligne X5, dans la limite de la ligne 33.'}>
+                <AmountInput id="vat-adj-excise-credit" value={exciseCredit} onValueChange={setExciseCredit} />
+              </Field>
+              <Field label="Accise sur les énergies due" htmlFor="vat-adj-excise-due" hint={ca3 ? 'Ligne Z4, reportée ligne Z5 et ajoutée à la ligne 32.' : 'Ligne Z4, reportée ligne Z5 et ajoutée à la ligne 56.'}>
+                <AmountInput id="vat-adj-excise-due" value={exciseDue} onValueChange={setExciseDue} />
+              </Field>
+              <Field label="Taxes assimilées" htmlFor="vat-adj-taxes" hint={ca3 ? 'Ligne 29 : total de l’annexe 3310 A.' : 'Ligne 55 : total des lignes 36 à 94.'}>
+                <AmountInput id="vat-adj-taxes" value={taxes} onValueChange={setTaxes} />
+              </Field>
+            </div>
+            {ca3 ? (
+              <div className="flex items-start gap-2">
+                <Checkbox id="vat-adj-group" checked={groupMember} onCheckedChange={(value) => setGroupMember(value === true)} />
+                <div className="space-y-1">
+                  <Label htmlFor="vat-adj-group">Membre d’un groupe en paiement consolidé (CGI, art. 1693 ter)</Label>
+                  <p className="text-muted-foreground text-sm">Le crédit de la ligne 25 est transféré à la société tête de groupe (ligne AA) et le total à payer est acquitté par elle (ligne AB).</p>
+                </div>
+              </div>
+            ) : null}
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-medium">Opérations que la comptabilité ne distingue pas (bases hors taxes)</legend>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {lines.map((line) => (
+                  <Field key={line.code} label={`Ligne ${line.code}`} htmlFor={`vat-adj-line-${line.code}`} hint={line.label}>
+                    <AmountInput id={`vat-adj-line-${line.code}`} value={baseLines[line.code] ?? null} onValueChange={(value) => setBaseLines((current) => ({ ...current, [line.code]: value }))} />
+                  </Field>
+                ))}
+              </div>
+            </fieldset>
+            <Button type="submit" loading={saving}>
+              Enregistrer les montants
+            </Button>
+          </form>
+        ) : (
+          <p className="text-muted-foreground text-sm">
+            {typedCount > 0
+              ? `${plural(typedCount, 'montant saisi', 'montants saisis')} pour cette période : ${isPlural(typedCount) ? 'ils figurent sur leurs lignes' : 'il figure sur sa ligne'} avec l’origine « Saisi ».`
+              : 'Aucun montant saisi pour cette période.'}
+          </p>
+        )}
+      </CardContent>
     </Card>
   )
 }
@@ -588,8 +689,8 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
         <EmptyState
           bordered
           icon={Info}
-          title="Déclaration annuelle d’un exercice décalé non couverte"
-          description="La société est au régime simplifié avec un exercice qui ne finit pas le 31 décembre : sa déclaration annuelle porte sur l’exercice et se dépose dans les trois mois de la clôture. Kledg la date dans les échéances mais ne la prépare pas. Le régime simplifié s’arrête à la fin de l’exercice qui comprend le 31 décembre 2026 (CGI, art. 287) : les déclarations CA3 suivantes sont préparées ici."
+          title="Aucun exercice pour la déclaration annuelle"
+          description="La société est au régime simplifié avec un exercice qui ne finit pas le 31 décembre : sa déclaration annuelle porte sur l’exercice et se dépose dans les trois mois de la clôture. Kledg la prépare pour chaque exercice ouvert dans les exercices comptables : aucun ne couvre encore la période en cours. Le régime simplifié s’arrête à la fin de l’exercice qui comprend le 31 décembre 2026 (CGI, art. 287) : les déclarations CA3 suivantes sont préparées ici."
         />
       ) : view.status === 'missing-regime' ? (
         <EmptyState
@@ -769,6 +870,8 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
             <FilingCard key={view.period.id} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
           </div>
 
+          <AdjustmentsCard key={`adjustments-${view.period.id}`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
+
           <OssReturnCard companyId={companyId} />
 
           <Card>
@@ -776,7 +879,7 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
               <CardTitle>
                 <h2>Ce que Kledg ne peut pas savoir</h2>
               </CardTitle>
-              <CardDescription>À vérifier et compléter à la main sur la déclaration.</CardDescription>
+              <CardDescription>À saisir dans « Montants hors comptabilité » quand Kledg le propose, sinon à vérifier et compléter à la main sur la déclaration.</CardDescription>
             </CardHeader>
             <CardContent>
               <ul className="list-disc space-y-1 pl-5 text-sm">

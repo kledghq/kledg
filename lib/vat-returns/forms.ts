@@ -106,6 +106,7 @@ export const CA3_LINES = {
   L08: line('08', '0207', 'Taux normal 20 %', 'base-tax'),
   L09: line('09', '0105', 'Taux réduit 5,5 %', 'base-tax'),
   L9B: line('9B', '0151', 'Taux réduit 10 %', 'base-tax'),
+  T2: line('T2', '1110', 'Opérations réalisées dans les DOM et imposables au taux de 1,05 %', 'base-tax'),
   T6: line('T6', '1010', 'Opérations réalisées en France continentale au taux de 2,1 %', 'base-tax'),
   I1: line('I1', '0210', 'Importations, taux normal 20 %', 'base-tax'),
   I2: line('I2', '0211', 'Importations, taux réduit 10 %', 'base-tax'),
@@ -204,6 +205,25 @@ export const RATE_LINES: Record<VatForm, Record<number, FormLineDef>> = {
   CA12: { 2000: CA12_LINES.L5A, 1000: CA12_LINES.L6C, 550: CA12_LINES.L06, 210: CA12_LINES.L09 },
 }
 
+/**
+ * Lines of operations neither the books nor the invoices tell apart: the
+ * user types their base for the period (adjustments.service.ts), in the
+ * order of the form. CA3 cadre A (notice 3310-NOT-CA3-SD): A5, E5 and E6
+ * customs and tax warehouse regimes (CGI art. 277 A), B1, F4 and F5
+ * petroleum products (payers of the excise only), B3 and F3 electricity,
+ * gas, heat or cold bought from or sold to a business not established in
+ * France, E4 imports whose VAT is nil, F1 intra-Community acquisitions not
+ * taxed, F6 purchases without VAT under CGI art. 275, F7 sales of a
+ * business not established in France, F9 operations inside an assujetti
+ * unique (CGI art. 256 C). CA12: the same operations on lines 01, 3B, 4B
+ * and 4D. Bases only: the form adds nothing there, their tax, when there
+ * is one, is on the rate lines from the books.
+ */
+export const TYPED_BASE_LINES: Record<VatForm, readonly FormLineDef[]> = {
+  CA3: [CA3_LINES.A5, CA3_LINES.B1, CA3_LINES.B3, CA3_LINES.E4, CA3_LINES.E5, CA3_LINES.E6, CA3_LINES.F1, CA3_LINES.F3, CA3_LINES.F4, CA3_LINES.F5, CA3_LINES.F6, CA3_LINES.F7, CA3_LINES.F9],
+  CA12: [CA12_LINES.L01, CA12_LINES.L3B, CA12_LINES.L4B, CA12_LINES.L4D],
+}
+
 export const FORM_TITLES: Record<VatForm, string> = {
   CA3: 'Déclaration 3310-CA3-SD (régime réel normal)',
   CA12: 'Déclaration annuelle 3517-S-SD CA12 (régime simplifié)',
@@ -217,21 +237,23 @@ export const NOT_FROM_THE_BOOKS: Record<VatForm, string[]> = {
   CA3: [
     'Les opérations qui ne sont pas comptabilisées dans Kledg, ou comptabilisées après la préparation.',
     'La ventilation des ventes sans TVA entre exportations (E1), livraisons intracommunautaires (F2) et autres opérations non imposables (E2) : Kledg les place en E2.',
-    'Les autres opérations imposables de la ligne A2 (cessions d’immobilisations, livraisons à soi-même, sous-traitance du BTP en autoliquidation) : Kledg les compte en A1, sauf une cession d’immobilisation comptabilisée seule dans son écriture au compte 757 ou 775, et un achat en France dont la société est redevable, autoliquidé au sous-compte 44526, portés en A2.',
+    'Les autres opérations imposables de la ligne A2 (cessions d’immobilisations, livraisons à soi-même, sous-traitance du BTP en autoliquidation) : Kledg les compte en A1, sauf une cession d’immobilisation comptabilisée seule dans son écriture au compte 757 ou 775, une livraison à soi-même d’immobilisation comptabilisée seule dans son écriture au compte 72, et un achat en France dont la société est redevable, autoliquidé au sous-compte 44526, portés en A2.',
     'Les achats auprès d’un assujetti non établi en France de l’article 283-1 (ligne B4) : Kledg les lit sur le sous-compte 44528 ; comptabilisés au 4452, ils comptent comme des acquisitions intracommunautaires (B2) ou des services (A3). Les importations (A4, I1 à I6) : Kledg les lit sur le sous-compte 44527, avec une base en charges (6) ou immobilisations (2) dans la même écriture ; les taux de 8,5 % et 1,05 % (I3, I6) se remplissent à la main.',
+    'Les régularisations des lignes 5B et 2C et la demande de remboursement (ligne 26, à indiquer avec le dépôt).',
     'Les régimes particuliers : TVA sur la marge (biens d’occasion, agences de voyage, terrains à bâtir), opérations dans les DOM ou en Corse, produits pétroliers, droits d’auteur, anciens taux.',
     'Les déductions limitées (véhicules de tourisme, logement) : Kledg reprend la TVA comptabilisée en 4456. Le coefficient de taxation d’un assujetti partiel (ligne 22A) est celui de la page Coefficient de déduction de TVA.',
-    'Les taxes assimilées de l’annexe 3310 A (ligne 29), l’accise sur les énergies (lignes X à Z), les régularisations des lignes 5B et 2C, la demande de remboursement (ligne 26). Les taxes assimilées et l’accise due s’ajoutent au total à payer (ligne 32), le crédit d’accise imputé diminue la ligne 28 : Kledg calcule ces deux lignes sans eux.',
+    'Les taxes assimilées de l’annexe 3310 A (ligne 29), l’accise sur les énergies (lignes X à Z), l’option pour le paiement consolidé d’un groupe (lignes AA et AB) et les opérations des lignes A5, B1, B3, E4 à E6, F1, F3 à F7 et F9 (régimes suspensifs, produits pétroliers, énergie achetée ou vendue hors de France, achats en franchise, assujetti unique) : ni les comptes ni les factures ne les distinguent. Saisissez-les dans « Montants hors comptabilité » : les taxes assimilées et l’accise due s’ajoutent au total à payer (ligne 32), le crédit d’accise imputé diminue la ligne 28. Sans saisie, Kledg calcule ces deux lignes sans eux.',
   ],
   CA12: [
     'Les opérations qui ne sont pas comptabilisées dans Kledg, ou comptabilisées après la préparation.',
     'La ventilation des ventes sans TVA entre exportations (02), livraisons intracommunautaires (04) et autres opérations non imposables (03) : Kledg les place en 03.',
-    'Les cessions d’immobilisations (ligne 11) et les livraisons à soi-même (ligne 12) : Kledg les compte avec les ventes au taux correspondant. Seule une cession comptabilisée seule dans son écriture au compte 757 ou 775 est portée ligne 11 et retirée de la base des acomptes (ligne 57).',
+    'Les cessions d’immobilisations (ligne 11) et les livraisons à soi-même (ligne 12) : Kledg les compte avec les ventes au taux correspondant. Seules une cession comptabilisée seule dans son écriture au compte 757 ou 775 (ligne 11) et une livraison à soi-même d’immobilisation comptabilisée seule dans son écriture au compte 72 (ligne 12) y sont portées et retirées de la base des acomptes (ligne 57).',
     'Les importations : la CA12 n’a pas de ligne d’importation, une société qui importe déclare au réel normal (CGI, art. 287). La TVA du sous-compte 44527 reste à répartir.',
     'Les achats auprès d’un assujetti non établi en France de l’article 283-1 (ligne AB) : Kledg les lit sur le sous-compte 44528 ; comptabilisés au 4452, ils comptent comme des acquisitions intracommunautaires (lignes de taux) ou des services (AC).',
     'Les régimes particuliers : TVA sur la marge, opérations dans les DOM ou en Corse, produits pétroliers, anciens taux.',
     'La déduction forfaitaire (ligne 21) et les déductions limitées : Kledg reprend la TVA comptabilisée en 4456. Le coefficient de taxation d’un assujetti partiel (ligne 25A) est celui de la page Coefficient de déduction de TVA.',
-    'Les remboursements provisionnels (ligne 17), les sommes des lignes AD et AE, les taxes assimilées (lignes 36 à 94), l’accise sur les énergies, la demande de remboursement (cadre VII). Les taxes assimilées et l’accise due s’ajoutent au total à payer (ligne 56), le crédit d’accise imputé diminue la ligne 54 : Kledg calcule ces deux lignes sans eux.',
+    'Les taxes assimilées (lignes 36 à 94), l’accise sur les énergies et les opérations des lignes 01, 3B, 4B et 4D (achats en franchise, produits pétroliers, ventes d’un assujetti non établi en France, énergie vendue hors de France) : ni les comptes ni les factures ne les distinguent. Saisissez-les dans « Montants hors comptabilité » : les taxes assimilées et l’accise due s’ajoutent au total à payer (ligne 56), le crédit d’accise imputé diminue la ligne 54. Sans saisie, Kledg calcule ces deux lignes sans eux.',
+    'Les remboursements provisionnels (ligne 17), les sommes des lignes AD et AE, le crédit imputé sur les prochains acomptes (ligne 52, imprimé n° 3516), la demande de remboursement (cadre VII, à indiquer avec le dépôt).',
     'Les acomptes restant dus (colonne 2 de la ligne 30) : Kledg reprend les acomptes payés, comptabilisés au compte 44581.',
   ],
 }

@@ -11,7 +11,8 @@
  * - the VAT balances before the period (credit carried on 44567, 4455 and
  *   the other VAT accounts for the checks);
  * - the drafts and bank lines of the period, the settlement entry already
- *   prepared and the filings recorded;
+ *   prepared, the filings recorded and what the user typed for the period
+ *   (adjustments.ts: excise, taxes assimilées, payment group, typed lines);
  * then runs the pure modules: classify.ts, compute.ts, checks.ts.
  */
 
@@ -26,12 +27,15 @@ import type { FranchiseCheck } from './franchise'
 import { COEFFICIENT_LINE } from '@/lib/vat-deduction/rules'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { transactionOfCompany } from '@/lib/api/resources'
-import { computeDeadlines, simplifiedThresholdNote, simplifiedThresholdWarnings } from '@/lib/deadlines/engine'
-import { loadDeadlineContext, type CompanyContext } from '@/lib/deadlines/load-deadlines.service'
+import { computeDeadlines, simplifiedThresholdNote, simplifiedThresholdWarnings, vatFilingAt } from '@/lib/deadlines/engine'
+import { loadDeadlineContext } from '@/lib/deadlines/load-deadlines.service'
 import { addIsoDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
+import { vatTerritoryOf } from '@/lib/invoices/vat-rates'
+import { parseBaseLines, toComputeAdjustments, type StoredVatAdjustments } from './adjustments'
 import {
   classifyEntries,
+  inferableRates,
   isAcompteCode,
   isAutoliquidationCode,
   isBalanceEntry,
@@ -49,7 +53,8 @@ import {
 import { computeVatReturn, type VatReturnComputation } from './compute'
 import { isReliable, vatChecks, type BalanceRow, type VatCheck } from './checks'
 import { FORM_TITLES, NOT_FROM_THE_BOOKS, VAT_SOURCES, type VatSource } from './forms'
-import { deadlineIdOfPeriod, listPeriods, periodOfKey, periodOfMonth, PERIOD_KEY_PATTERN, previousPeriodKey, type VatPeriod } from './periods'
+import { isRangePeriodKey } from './period-keys'
+import { deadlineIdOfPeriod, listPeriods, periodOfKey, periodOfMonth, PERIOD_KEY_PATTERN, previousPeriodKey, rangePeriodsOf, type VatPeriod } from './periods'
 import { settlementReference } from './settlement'
 
 /** Entries of one period read at most: a small company books a few hundred a month. */
@@ -100,6 +105,8 @@ export interface VatReturnView {
   movements: Pick<VatMovements, 'entries' | 'pendingCollectedCents' | 'unidentified' | 'unhandled'> | null
   settlement: { reference: string; status: 'none' | 'draft' | 'validated'; entryId: string | null; entryNumber: string | null }
   filing: VatFilingRecord | null
+  /** What the user typed for the period and the books do not hold (adjustments.ts); null when nothing is typed. */
+  adjustments: StoredVatAdjustments | null
   notFromTheBooks: string[]
   sources: VatSource[]
   /** Franchise en base today: the check of the ceilings (franchise.ts), with the date the franchise ends when one is exceeded. */
@@ -352,15 +359,12 @@ function emptyView(today: string, status: VatReturnView['status'], periods: VatR
     movements: null,
     settlement: { reference: '', status: 'none', entryId: null, entryNumber: null },
     filing: null,
+    adjustments: null,
     notFromTheBooks: [],
     sources: status === 'exempt' ? [VAT_SOURCES.cgi293B, VAT_SOURCES.bofipFranchise] : [],
     franchiseCheck: null,
     deductionCoefficient: null,
   }
-}
-
-function deadlinesAround(context: CompanyContext, from: string, to: string) {
-  return computeDeadlines({ ...context, from, to })
 }
 
 async function filingsOf(companyId: string, keys: string[]): Promise<Map<string, VatFilingRecord>> {
@@ -373,6 +377,26 @@ async function filingsOf(companyId: string, keys: string[]): Promise<Map<string,
     rows.map((r) => [r.periodKey, { filedOn: day(r.filedOn), amountDueCents: cents(r.amountDue), creditCents: cents(r.creditAmount), refundCents: cents(r.refundAmount) }]),
   )
 }
+
+/** What the user typed for the period (vat_return_adjustments), null when nothing. */
+async function adjustmentsOf(companyId: string, period: VatPeriod): Promise<StoredVatAdjustments | null> {
+  const row = await prisma.vatReturnAdjustment.findUnique({
+    where: { companyId_periodKey: { companyId, periodKey: period.id } },
+    select: { exciseCredit: true, exciseDue: true, assimilatedTaxes: true, groupMember: true, baseLines: true },
+  })
+  if (!row) return null
+  const amount = (value: { toString(): string } | null) => (value === null ? null : cents(value))
+  return {
+    exciseCreditCents: amount(row.exciseCredit),
+    exciseDueCents: amount(row.exciseDue),
+    assimilatedTaxesCents: amount(row.assimilatedTaxes),
+    groupMember: period.form === 'CA3' && row.groupMember,
+    baseLines: parseBaseLines(period.form, row.baseLines),
+  }
+}
+
+/** Days ahead the calendar is read: the return of an exercice in progress is due three months after its closing. */
+const DEADLINE_HORIZON_DAYS = 500
 
 export interface BuiltVatReturn {
   view: VatReturnView
@@ -389,22 +413,28 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   const firstStart = context.fiscalYears[0]?.startDate ?? null
   const earliest = `${Number(today.slice(0, 4)) - 5}-01-01`
   const from = firstStart && firstStart > earliest ? firstStart : earliest
-  const periods = firstStart ? listPeriods(context.company, context.settings, from, today).slice(0, MAX_PERIODS) : []
+  // The CA12 of an exercice that does not end on 31 December and the start and end periods of the régime simplifié
+  // (CIBS art. D162-2) are dated by the calendar, which gives their days (periods.ts, rangePeriodsOf)
+  const calendar = firstStart ? computeDeadlines({ ...context, from, to: addIsoDays(today, DEADLINE_HORIZON_DAYS) }) : []
+  const ranges = rangePeriodsOf(calendar).filter((p) => p.start <= today && p.end >= from)
+  const periods = firstStart
+    ? [...listPeriods(context.company, context.settings, from, today), ...ranges].sort((a, b) => b.start.localeCompare(a.start)).slice(0, MAX_PERIODS)
+    : []
 
   const requested = periodKey ? periodOfKey(periodKey) : null
   if (periodKey && !periods.some((p) => p.id === periodKey)) {
     if (current === 'none' && periods.length === 0) return { view: { ...emptyView(today, 'exempt'), franchiseCheck: await loadFranchiseCheck(companyId, now) }, basis: null }
     throw new ValidationError(`Aucune déclaration de TVA pour la période ${requested?.label ?? periodKey} : choisissez une période de la liste.`)
   }
-  // Réel simplifié with an exercice that does not end on 31 December: the annual return of the exercice is not prepared
-  // here (periods.ts), say so rather than show another period.
-  if (!periodKey && current === 'not-covered') return { view: emptyView(today, 'not-covered'), basis: null }
+  // Réel simplifié with an exercice that does not end on 31 December and no return the calendar dates (no fiscal
+  // year covers it): say so rather than show another period.
+  if (!periodKey && current === 'not-covered' && ranges.length === 0) return { view: emptyView(today, 'not-covered'), basis: null }
   if (periods.length === 0) {
     const status = current === 'none' ? 'exempt' : current === 'unknown' ? 'missing-regime' : 'no-period'
     return { view: { ...emptyView(today, status), franchiseCheck: status === 'exempt' ? await loadFranchiseCheck(companyId, now) : null }, basis: null }
   }
 
-  const deadlines = deadlinesAround(context, periods[periods.length - 1].end, addIsoDays(today, 400))
+  const deadlines = calendar.filter((d) => d.date >= periods[periods.length - 1].end)
   const dueDates = new Map(deadlines.map((d) => [d.id, d.date]))
   const period = (periodKey ? periods.find((p) => p.id === periodKey) : defaultPeriod(periods, dueDates, today)) as VatPeriod
   const index = periods.indexOf(period)
@@ -417,7 +447,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   // NOT on a nullable column would leave out the drafts without a reference.
   const notSettlement = { OR: [{ reference: null }, { reference: { not: reference } }] }
 
-  const [entries, openingBalances, drafts, draftCount, unreconciled, settlementEntry, filings, rejectedPosted] = await Promise.all([
+  const [entries, openingBalances, drafts, draftCount, unreconciled, settlementEntry, filings, rejectedPosted, adjustments] = await Promise.all([
     loadPeriodEntries(companyId, period),
     openingVatBalances(companyId, context.fiscalYears, fiscalYear?.id ?? null, period.start, reference),
     prisma.accountingEntry.findMany({
@@ -440,16 +470,28 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
       _count: { _all: true },
       _sum: { amount: true },
     }),
+    adjustmentsOf(companyId, period),
   ])
 
-  const movements = classifyEntries(entries)
+  // A company seated in Guadeloupe, Martinique or La Réunion also sells and buys press at 1,05 % (classify.ts)
+  const movements = classifyEntries(entries, { rates: inferableRates(vatTerritoryOf(context.company.postalCode)) })
   const { opening, movedSettlements } = openingBalances
   // The credit of the previous return, with its settlement moved into this period (#122)
   const carriedCode = mainCode(opening, isCreditCarriedCode, '44567')
   const creditCarriedCents = Math.max(sumWhere(opening, isCreditCarriedCode) + sumWhere(movedSettlements, isCreditCarriedCode), 0)
   // The refund requested with the filing (CA3 line 26, CA12 line 50) splits the credit between 44583 and 44567 (#173)
   const refundRequestedCents = filings.get(period.id)?.refundCents ?? 0
-  const computation = computeVatReturn({ form: period.form, movements, creditCarriedCents, periodEnd: period.end, refundRequestedCents })
+  // A CA12 keyed by its days is the last one when the month after it is no longer under the régime simplifié
+  const lastReturn = isRangePeriodKey(period.id) ? vatFilingAt(context.company, context.settings, `${addIsoDays(period.end, 1).slice(0, 7)}-01`)?.form !== 'CA12' : undefined
+  const computation = computeVatReturn({
+    form: period.form,
+    movements,
+    creditCarriedCents,
+    periodEnd: period.end,
+    refundRequestedCents,
+    adjustments: toComputeAdjustments(period.form, adjustments),
+    lastReturn,
+  })
 
   // Balances at the end of the period, without this period's settlement (classify left settlements out).
   const nets = periodNets(entries, reference)
@@ -516,6 +558,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
       entryNumber: settlementEntry?.entryNumber ?? null,
     },
     filing: filings.get(period.id) ?? null,
+    adjustments,
     notFromTheBooks: NOT_FROM_THE_BOOKS[period.form],
     sources:
       period.form === 'CA3'
