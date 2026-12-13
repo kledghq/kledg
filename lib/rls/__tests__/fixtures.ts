@@ -510,7 +510,7 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('dividend_payments'), companyId, distributionId: id('dividend_distributions'), beneficiaryId: 'a', paidOn: day('2027-06-15'), regime: 'pfnl-dispensed', incomeTaxRateBp: 0, gross: 1_000, incomeTax: 0, csg: 0, crds: 0, solidarity: 0, net: 1_000, reference: `DIV-RLS-${p}` },
       })
       record('dividend_payments', p, id('dividend_payments'))
-      // The inputs of the relevé des frais généraux and a beneficiary of the DAS2 (migration 20270219090000)
+      // The inputs of the relevé des frais généraux and a beneficiary of the DAS2 (migration 20270220090000)
       await prisma.generalExpensesStatement.create({ data: { id: id('general_expenses_statements'), companyId, fiscalYearId: id('fiscal_years'), inputs: { giftsCents: 100_000 } } })
       record('general_expenses_statements', p, id('general_expenses_statements'))
       await prisma.feesReturnBeneficiary.create({ data: { id: id('fees_return_beneficiaries'), companyId, tiersId: id('tiers'), profession: 'Avocat' } })
