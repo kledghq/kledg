@@ -56,7 +56,7 @@ Règles appliquées dans cet ordre, la première qui s'applique décide (`lib/ex
 4. **Exclusions** de l'article 206, IV, 2 de l'annexe II du CGI (version en vigueur depuis le 8 juillet 2024), dont le coefficient d'admission est nul :
    - 2° : la fourniture à titre gratuit du logement des dirigeants ou du personnel, donc l'hôtel d'un déplacement (BOI-TVA-DED-30-30-10) ;
    - 5° : les transports de personnes et leurs opérations accessoires (BOI-TVA-DED-30-30-30) ;
-   - 3° : les biens cédés sans rémunération, sauf ceux de très faible valeur, 73 € TTC par bénéficiaire et par an (CGI ann. IV art. 28-00 A). Kledg vérifie la ligne, d'où une ligne par bénéficiaire.
+   - 3° : les biens cédés sans rémunération, sauf ceux de très faible valeur, 73 € TTC « par objet et par an pour un même bénéficiaire » (CGI ann. IV art. 28-00 A ; 69 € du 13 juin 2016 au 11 juin 2021, 65 € avant). Une ligne de cadeau (`GIFTS`) peut nommer son bénéficiaire (`expense_lines.giftBeneficiary`, champ « Bénéficiaire du cadeau », argument `giftBeneficiary` des outils MCP) : Kledg additionne alors les cadeaux de l'année civile à ce bénéficiaire, ceux de la note et ceux des notes validées de la société, quel que soit le demandeur (noms comparés sans casse, accents ni espaces superflus ; `lib/expense-reports/gift-ceiling.ts`), et ne récupère la TVA d'aucun de ces cadeaux quand le total dépasse le plafond. Le calcul est refait à la validation de la note, avec les notes validées entre-temps. Sans bénéficiaire, la ligne est vérifiée seule et son résultat invite à le renseigner. La TVA déjà récupérée sur une note validée avant le dépassement n'est pas corrigée : le comptable la régularise.
 
    Dans le texte en vigueur, le 4° (publicité pour les boissons alcooliques) est abrogé : les exclusions utiles aux notes de frais sont les 2°, 3° et 5°.
 5. **Carburant** d'un véhicule de tourisme : 80 % de la TVA sur l'essence et le gazole (CGI art. 298, 4, 1°, a ; BOI-TVA-DED-30-30-40), arrondi au centime. Un véhicule utilitaire ouvre droit à 100 % : il relève d'une autre catégorie.
@@ -185,6 +185,6 @@ Un remboursement payé par Qonto arrive comme une transaction bancaire, rapproch
 - Kledg ne stocke pas les fichiers des justificatifs (voir Justificatifs).
 - Pas de note en devise : une dépense à l'étranger se saisit pour le montant débité en euros, à 0 % de TVA.
 - Pas d'avance sur frais ni de lettrage partiel : un remboursement partiel attend d'être complété pour lettrer la note.
-- La limite des cadeaux (73 € TTC par bénéficiaire et par an) est vérifiée par ligne, pas sur l'année.
+- La limite des cadeaux s'applique au total de l'année seulement aux lignes qui nomment leur bénéficiaire ; une ligne qui regroupe plusieurs objets ou bénéficiaires est vérifiée comme un seul cadeau.
 - Le cumul kilométrique de l'année compte les notes saisies dans Kledg : des trajets remboursés hors de Kledg dans l'année ne sont pas connus.
 - Repas de l'exploitant : les circonstances exceptionnelles qui justifieraient une dépense au-delà de la limite (BOI-BNC-BASE-40-60-60, § 150) ne sont pas saisies ; le comptable les apprécie et corrige l'écriture. Les seuils ne s'appliquent qu'au compte 62568 : Kledg ne prépare pas la 2031-SD ni la 2035-SD.

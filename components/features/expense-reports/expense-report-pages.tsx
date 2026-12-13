@@ -35,6 +35,7 @@ function formValuesOf(report: ExpenseReportDetailData): ExpenseFormValues {
       electric: l.electric,
       distanceKm: l.distanceKm ? String(l.distanceKm) : '',
       mealTaker: l.mealTaker ?? '',
+      giftBeneficiary: l.giftBeneficiary ?? '',
     })),
   }
 }
@@ -102,6 +103,7 @@ export function EditExpenseReportPage({ companyId, reportId }: { companyId: stri
         canManage={can({ expenses: ['validate'] })}
         canReadReceipts={can({ banking: ['read'] })}
         mileageBaselines={report.mileageBaselines}
+        giftBaselines={report.giftBaselines}
         vatExempt={report.vatExempt}
         deductionPercentByYear={report.deductionPercentByYear}
       />

@@ -222,6 +222,51 @@ describe.skipIf(!available)('expense reports (PostgreSQL)', () => {
     })
   })
 
+  describe('gifts per beneficiary and per year (CGI ann. IV art. 28-00 A)', () => {
+    // https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043644622: 73 € TTC "par objet et par an pour un même bénéficiaire"
+    const gift = (over: Partial<ExpenseLineBody> = {}) => meal({ supplierName: 'Cave du Port', label: 'Coffret', category: 'GIFTS', accountCode: '6257', amountInclTaxCents: 3_600, vatRateBp: 2000, ...over })
+
+    it('adds up the gifts of the year to the same beneficiary across validated reports, whoever the claimant', async () => {
+      // 40 € to Société Martin, validated: VAT recovered
+      const first = await validatedReport(books, EMPLOYEE, [gift({ amountInclTaxCents: 4_000, giftBeneficiary: 'Société Martin' })])
+      expect(first.lines[0]).toMatchObject({ giftBeneficiary: 'Société Martin', recoverableVatCents: 667 })
+      // Another claimant, 36 € more to the same beneficiary (other case, accents and spaces): 76 € in 2026, none recovered
+      const second = await reports.createExpenseReport(books.companyId, { ...period, lines: [gift({ giftBeneficiary: '  societe  MARTIN ' }), gift({ giftBeneficiary: 'Durand' })] }, OTHER)
+      expect(second.lines.map((l) => [l.giftBeneficiary, l.recoverableVatCents])).toEqual([
+        ['societe MARTIN', 0],
+        ['Durand', 600],
+      ])
+      expect(second.lines[0].recovery).toMatch(/^Cadeaux de l’année à ce bénéficiaire au-delà du plafond/)
+      expect(second.recoverableVatCents).toBe(600)
+      // Without a beneficiary: the line alone, with the note
+      const alone = await reports.createExpenseReport(books.companyId, { ...period, lines: [gift()] }, OTHER)
+      expect(alone.lines[0]).toMatchObject({ giftBeneficiary: null, recoverableVatCents: 600 })
+      expect(alone.lines[0].recovery).toMatch(/indiquez le bénéficiaire/)
+      // Another year starts from zero; a beneficiary on another category is not kept
+      const nextYear = await reports.createExpenseReport(books.companyId, { periodStart: '2027-01-01', periodEnd: '2027-01-31', lines: [gift({ date: '2027-01-10', giftBeneficiary: 'Société Martin' }), meal({ date: '2027-01-10', giftBeneficiary: 'Société Martin' })] }, OTHER)
+      expect(nextYear.lines.map((l) => [l.giftBeneficiary, l.recoverableVatCents])).toEqual([
+        ['Société Martin', 600],
+        [null, 1_000],
+      ])
+    })
+
+    it('computes the gifts again at validation, with the reports validated meanwhile', async () => {
+      // Two drafts of 40 € each to Durand: each alone stays under 73 €
+      const a = await reports.createExpenseReport(books.companyId, { ...period, lines: [gift({ amountInclTaxCents: 4_000, giftBeneficiary: 'Durand' })] }, EMPLOYEE)
+      const b = await reports.createExpenseReport(books.companyId, { ...period, lines: [gift({ amountInclTaxCents: 4_000, giftBeneficiary: 'Durand' })] }, OTHER)
+      expect([a.recoverableVatCents, b.recoverableVatCents]).toEqual([667, 667])
+      await reports.runExpenseWorkflow(books.companyId, a.id, { action: 'submit' }, EMPLOYEE)
+      expect((await reports.runExpenseWorkflow(books.companyId, a.id, { action: 'validate' }, BOSS)).recoverableVatCents).toBe(667)
+      // b is validated after a: 80 € to Durand in 2026, its VAT is no longer recovered
+      await reports.runExpenseWorkflow(books.companyId, b.id, { action: 'submit' }, OTHER)
+      const validated = await reports.runExpenseWorkflow(books.companyId, b.id, { action: 'validate' }, BOSS)
+      expect(validated).toMatchObject({ recoverableVatCents: 0, totalExpenseCents: 4_000, totalInclTaxCents: 4_000 })
+      expect(validated.lines[0]).toMatchObject({ recoverableVatCents: 0 })
+      const stored = await prisma.expenseLine.findFirstOrThrow({ where: { reportId: b.id } })
+      expect(Number(stored.recoverableVat)).toBe(0)
+    })
+  })
+
   describe('who sees and changes what', () => {
     it('scopes a member who only submits to their own reports; a validator sees every report', async () => {
       const own = await reports.createExpenseReport(books.companyId, { ...period, lines: [meal()] }, EMPLOYEE)

@@ -106,9 +106,30 @@ describe('ExpenseReportEditor', () => {
     const body = JSON.parse(init.body as string)
     expect(body).toMatchObject({ companyId: 'c1', periodStart: '2026-03-01', periodEnd: '2026-03-31' })
     expect(body.lines).toEqual([
-      { kind: 'EXPENSE', date: '2026-03-10', supplierName: null, label: 'Stylos', category: 'SUPPLIES', accountCode: null, amountInclTaxCents: 2_400, vatRateBp: 2000, vatCents: null, receiptKind: 'RECEIPT', receiptAttachmentId: null, receiptReference: null, mealTaker: null },
+      { kind: 'EXPENSE', date: '2026-03-10', supplierName: null, label: 'Stylos', category: 'SUPPLIES', accountCode: null, amountInclTaxCents: 2_400, vatRateBp: 2000, vatCents: null, receiptKind: 'RECEIPT', receiptAttachmentId: null, receiptReference: null, mealTaker: null, giftBeneficiary: null },
     ])
     expect(body.totalInclTax).toBeUndefined()
+  })
+
+  it('asks who received a gift, adds up the gifts of the year to that beneficiary and sends the name (CGI ann. IV art. 28-00 A)', async () => {
+    const user = userEvent.setup()
+    const gift = { ...emptyExpenseLine('EXPENSE', '2026-03-10'), label: 'Coffret', category: 'GIFTS', receiptKind: 'INVOICE' as const, vatRateBp: '2000', amountInclTaxCents: 3_600 }
+    render(<ExpenseReportEditor companyId="c1" canManage={false} initial={initial([gift])} giftBaselines={{ '2026:societe martin': 4_000 }} />)
+    // No beneficiary: the line alone is checked, and the outcome says to name the beneficiary
+    expect(plain(screen.getByTestId('line-outcome'))).toMatch(/indiquez le bénéficiaire pour que Kledg les additionne : 6,00 €$/)
+    // 40 € already given in validated reports + 36 € = 76 € > 73 €: no VAT recovered
+    await user.type(screen.getByLabelText(/Bénéficiaire du cadeau/), '  Société  MARTIN ')
+    await waitFor(() => expect(plain(screen.getByTestId('line-outcome'))).toMatch(/^Cadeaux de l’année à ce bénéficiaire au-delà du plafond .* : 0,00 €$/))
+    expect(plain(screen.getByTestId('total-vat'))).toBe('0,00 €')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer la note de frais' }))
+    await waitFor(() => expect(router.push).toHaveBeenCalled())
+    const [, init] = fetchMock.mock.calls.find(([url, options]) => url === '/api/expense-reports' && options?.method === 'POST') as [string, RequestInit]
+    expect(JSON.parse(init.body as string).lines[0]).toMatchObject({ category: 'GIFTS', giftBeneficiary: 'Société  MARTIN' })
+  })
+
+  it('does not ask for a beneficiary outside gifts', () => {
+    render(<ExpenseReportEditor companyId="c1" canManage={false} initial={initial([{ ...emptyExpenseLine('EXPENSE', '2026-03-10'), category: 'SUPPLIES' }])} />)
+    expect(screen.queryByLabelText(/Bénéficiaire du cadeau/)).not.toBeInTheDocument()
   })
 
   it('says what to fix before sending', async () => {
