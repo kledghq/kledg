@@ -434,10 +434,15 @@ export function bodyExemptFromAcomptes(asOf: string, body: AcompteExemptionInput
 
 /**
  * The company may stop paying acomptes once those paid for the exercice
- * reach the IS it expects for it, before credits (CGI art. 1668, 4 bis).
+ * reach the IS it expects for it, before credits (CGI art. 1668, 4 bis):
+ * whether they cover it is Kledg's comparison, the exemption that follows
+ * is instalmentExemption's (@kledg/law) on `asOf`. False when the law holds
+ * no text that day.
  */
-export function mayStopAcomptes(paidCents: number, expectedTaxCents: number): boolean {
-  return paidCents > 0 && paidCents >= Math.max(expectedTaxCents, 0)
+export function mayStopAcomptes(paidCents: number, expectedTaxCents: number, asOf: string): boolean {
+  const paidCoverTax = paidCents > 0 && paidCents >= Math.max(expectedTaxCents, 0)
+  const law = instalmentExemption({ asOf, paidCoverTax })
+  return law.applicable && law.exempt
 }
 
 /**

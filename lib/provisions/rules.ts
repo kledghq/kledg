@@ -318,6 +318,16 @@ export interface LostReceivableVat {
   source: string
 }
 
+// LAW-MISSING: the mention of the duplicate of an unpaid invoice, BOI-TVA-DED-40-10-20 § 110 (CGI art. 272, 1 gives no wording; vatRecoveryOnUnpaidSale gives the answer, not the text)
+/**
+ * The mention of the duplicate of an unpaid invoice sent to the customer,
+ * in the BOFiP wording (BOI-TVA-DED-40-10-20, § 110), with the amounts
+ * already formatted. The one wording of Kledg (GAPS 172).
+ */
+export function unpaidInvoiceMention(netAmount: string, vatAmount: string): string {
+  return `Facture demeurée impayée pour la somme de ${netAmount} (prix net) et pour la somme de ${vatAmount} (TVA correspondante) qui ne peut faire l’objet d’une déduction (CGI, art. 272)`
+}
+
 /**
  * Whether the VAT collected on a sale can be taken back, and how much:
  * the sale is cancelled, its receivable is definitively irrecoverable, or
@@ -346,8 +356,7 @@ export function lostReceivableVat(input: { asOf: string; event: LostReceivableEv
   }
   // Not recoverable otherwise: only the correction of the invoice (CGI art. 272, 1) is missing
   if (!law.recoverable) {
-    // LAW-MISSING: the mention of the duplicate of an unpaid invoice, CGI art. 272, 1, third paragraph (vatRecoveryOnUnpaidSale gives the answer, not the text)
-    return no('Rectifiez d’abord la facture initiale : un avoir, ou un duplicata de la facture portant la mention « Facture demeurée impayée pour la somme de ... € (prix hors taxe) et pour la somme de ... € (TVA correspondante) qui ne peut faire l’objet d’une déduction ».')
+    return no(`Rectifiez d’abord la facture initiale : un avoir, ou un duplicata de la facture portant la mention « ${unpaidInvoiceMention('... €', '... €')} ».`)
   }
   const reason =
     input.event === 'cancelled'

@@ -307,10 +307,12 @@ function confidentialityChoices(category: SizeCategory | null, details: Approval
     category !== null && details.groupMember != null
       ? accountsConfidentiality({ asOf: filingDay, category, excludedEntity: excluded, holdsSecurities: context.company.isHolding, groupMember: details.groupMember })
       : null
-  const closed = (open: (l: { annualAccounts: boolean; incomeStatement: boolean; simplifiedPresentation: boolean }) => boolean, why: string | null): string | null => {
+  // GAPS 171: each option says why the law closes it, the simplified publication only since 24 May 2019 (al. 3)
+  const closedByLaw = `L’article L. 232-25 du Code de commerce en vigueur le ${longDate(filingDay)} n’ouvre pas cette option à la société.`
+  const closed = (open: (l: { annualAccounts: boolean; incomeStatement: boolean; simplifiedPresentation: boolean }) => boolean, why: string | null, lawWhy: string = closedByLaw): string | null => {
     if (why !== null || law === null) return why
     if (!law.applicable) return `Kledg ne connaît pas la rédaction de l’article L. 232-25 du Code de commerce en vigueur le ${longDate(filingDay)}.`
-    return open(law) ? null : 'La publication simplifiée n’existe que pour les comptes déposés depuis le 24 mai 2019 (C. com. art. L. 232-25, al. 3).'
+    return open(law) ? null : lawWhy
   }
   return [
     choice('none', 'Publication de tous les comptes', null),
@@ -326,7 +328,7 @@ function confidentialityChoices(category: SizeCategory | null, details: Approval
     choice(
       'simplified',
       'Bilan et annexe publiés sous forme simplifiée (moyenne entreprise)',
-      closed((l) => l.simplifiedPresentation, notCategory('medium') ?? excludedWhy ?? group),
+      closed((l) => l.simplifiedPresentation, notCategory('medium') ?? excludedWhy ?? group, 'La publication simplifiée n’existe que pour les comptes déposés depuis le 24 mai 2019 (C. com. art. L. 232-25, al. 3).'),
     ),
   ]
 }

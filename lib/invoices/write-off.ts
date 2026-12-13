@@ -34,7 +34,7 @@
 
 import { badDebtAccount, vatDueOnPayment } from '@kledg/law'
 import { chartAccount } from '@/lib/accounting/pcg-labels'
-import { lostReceivableVat } from '@/lib/provisions/rules'
+import { lostReceivableVat, unpaidInvoiceMention } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
 
 export const WRITE_OFF_EVENTS = ['irrecoverable', 'court_ordered_liquidation'] as const
@@ -105,15 +105,9 @@ export function unpaidVatCents(day: string, totalVatCents: number, totalInclTaxC
   return share.dueCents
 }
 
-// LAW-MISSING: the mention of the duplicate of an unpaid invoice, BOI-TVA-DED-40-10-20 § 110
-/**
- * The mention of the duplicate of the invoice sent to the customer
- * (BOI-TVA-DED-40-10-20, § 110: "Facture demeurée impayée pour la somme de
- * ... euros (prix net) et pour la somme de ... euros (TVA correspondante)
- * qui ne peut faire l'objet d'une déduction (CGI, art. 272)").
- */
+/** The mention of the duplicate of the invoice sent to the customer (unpaidInvoiceMention, lib/provisions/rules.ts). */
 export function writeOffMention(lossCents: number, vatCents: number): string {
-  return `Facture demeurée impayée pour la somme de ${formatCentsFr(lossCents)} (prix net) et pour la somme de ${formatCentsFr(vatCents)} (TVA correspondante) qui ne peut faire l’objet d’une déduction (CGI, art. 272)`
+  return unpaidInvoiceMention(formatCentsFr(lossCents), formatCentsFr(vatCents))
 }
 
 export function planWriteOff(input: WriteOffInput): WriteOffPlan {

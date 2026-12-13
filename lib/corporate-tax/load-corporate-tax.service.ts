@@ -835,7 +835,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
       window: goodwillWindow(fy.endDate),
     },
     scs: context.company.legalType === 'SCS',
-    acomptesCoverTax: today <= fy.endDate && mayStopAcomptes(paidCents, computation.corporateTaxCents),
+    acomptesCoverTax: today <= fy.endDate && mayStopAcomptes(paidCents, computation.corporateTaxCents, today),
     carryBack: computation.carryBack ? { ...computation.carryBack, bookedCents: Math.max(-sumWhere(accounts, (code) => code.startsWith('699')), 0), deficitCents: Math.max(-computation.resultBeforeDeficitsCents, 0) } : null,
     creditsLostCents: computation.creditsLostCents,
     patronage: manual.patronage,

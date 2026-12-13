@@ -204,9 +204,11 @@ describe('acomptes (CGI art. 1668; annexe III, art. 359; relevé 2571-SD)', () =
       expect(bodyExemptFromAcomptes('2026-03-15', body)).toBe(exempt)
       expect(acomptesNotDue({ ...base, body })).toEqual(exempt ? [1, 2, 3, 4] : [])
     }
-    expect(mayStopAcomptes(100_000 * EUR, 100_000 * EUR)).toBe(true)
-    expect(mayStopAcomptes(99_999 * EUR, 100_000 * EUR)).toBe(false)
-    expect(mayStopAcomptes(0, 0)).toBe(false)
+    expect(mayStopAcomptes(100_000 * EUR, 100_000 * EUR, '2026-09-01')).toBe(true)
+    expect(mayStopAcomptes(99_999 * EUR, 100_000 * EUR, '2026-09-01')).toBe(false)
+    expect(mayStopAcomptes(0, 0, '2026-09-01')).toBe(false)
+    // Above 2^31 cents
+    expect(mayStopAcomptes(30_000_000 * EUR, 30_000_000 * EUR, '2026-09-01')).toBe(true)
   })
 })
 

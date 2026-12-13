@@ -1107,6 +1107,13 @@ export function cfeAcompteDue(year: number, settings: Pick<DeadlineSettings, 'cf
   return { due: settings.cfeAcompte, known: false }
 }
 
+/** Threshold and share of the CFE acompte of `year` (cfeInstalment of @kledg/law, CGI art. 1679 quinquies), for the copy. */
+function cfeTerms(year: number): { threshold: string; percent: number } {
+  const law = cfeInstalment({ year, previousYearCfeCents: 1_000_000 })
+  if (!law.applicable) return { threshold: 'le seuil légal', percent: 0 }
+  return { threshold: wholeEuros(law.thresholdCents), percent: Math.round((law.instalmentCents / 1_000_000) * 100) }
+}
+
 /** Day the CFE acompte of `year` is due, 15 June (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`); null when no version gives it. */
 function cfeInstalmentDayOf(year: number): string | null {
   const law = cfeInstalment({ year, previousYearCfeCents: 0 })
@@ -1203,8 +1210,8 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         legalDate: instalmentDay,
         postpone: true,
         label: `Acompte de CFE ${y}`,
-        condition: acompte.known ? undefined : "Si la CFE de l'année précédente atteignait 3 000 €.",
-        note: acompte.known ? `La CFE de ${y - 1} atteignait 3 000 €\u00a0: acompte de 50 % de son montant.` : undefined,
+        condition: acompte.known ? undefined : `Si la CFE de l'année précédente atteignait ${cfeTerms(y).threshold}.`,
+        note: acompte.known ? `La CFE de ${y - 1} atteignait ${cfeTerms(y).threshold}\u00a0: acompte de ${cfeTerms(y).percent}\u00a0% de son montant.` : undefined,
       })
     }
     // LAW-MISSING: CFE balance due on 15 December, BOI-IF-CFE-20-30 (the law gives only the payable day, 1 December: cfeInstalment.balancePayableFrom)
