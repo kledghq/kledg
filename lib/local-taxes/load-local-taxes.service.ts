@@ -24,6 +24,7 @@ import {
   cvaeAcomptes,
   cvaeMaxRateLabel,
   cvaeYearStatus,
+  cvaeZeroRateBelowCents,
   plafonnementEstimate,
   type CvaeAcomptes,
   type CvaeComputation,
@@ -76,6 +77,8 @@ export interface CvaeYearView {
   year: number
   status: CvaeYearStatus
   maxRate: string | null
+  /** The turnover up to which the rate of CVAE is nil (CGI art. 1586 quater, I, a, `cvaeRate`), null outside the years in force. */
+  zeroRateBelowCents: number | null
   period: CvaePeriod | null
   books: ValueAddedFromBooks | null
   adjustments: CvaeAdjustment[]
@@ -184,7 +187,7 @@ async function cvaeYear(companyId: string, context: CompanyContext, year: number
           additionalTaxExempt: boxes.additionalTaxExempt,
         })
       : null
-  return { year, status, maxRate: cvaeMaxRateLabel(year), period, books, adjustments, adjustmentsCents, boxes, turnoverAnnualCents, annualizedByDays: period ? annualizedByDays(period) : false, computation }
+  return { year, status, maxRate: cvaeMaxRateLabel(year), zeroRateBelowCents: cvaeZeroRateBelowCents(year), period, books, adjustments, adjustmentsCents, boxes, turnoverAnnualCents, annualizedByDays: period ? annualizedByDays(period) : false, computation }
 }
 
 /** The deadline ids of the local taxes of `year` (the 1330-CVAE and the 1329-DEF of a year are filed the year after). */

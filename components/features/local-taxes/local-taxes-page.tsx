@@ -385,7 +385,7 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         <CardDescription>
-          Taux maximal de {cvae.maxRate} en {year}, au-delà de 50 millions d’euros de chiffre d’affaires. La CVAE est supprimée à partir de 2030. Déclaration 1330-CVAE au-delà de 152&nbsp;500&nbsp;€ de chiffre d’affaires, CVAE due au-delà de 500&nbsp;000&nbsp;€.
+          Taux maximal de {cvae.maxRate} en {year}, au-delà de 50 millions d’euros de chiffre d’affaires. La CVAE est supprimée à partir de 2030. Déclaration 1330-CVAE au-delà de 152&nbsp;500&nbsp;€ de chiffre d’affaires{cvae.zeroRateBelowCents === null ? '' : `, CVAE due au-delà de ${frEuros(cvae.zeroRateBelowCents)}\u00a0€`}.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -431,7 +431,7 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
             </div>
             <AdjustmentsEditor companyId={companyId} view={view} canWrite={canWrite} onSaved={onSaved} />
             <div className="grid gap-3 sm:grid-cols-3">
-              <StatCard label="Taux effectif" value={c.taxable ? c.rateLabel : 'Non imposable'} hint={c.taxable ? 'Arrondi au centième (CGI, art. 1586 quater)' : 'Chiffre d’affaires jusqu’à 500 000 €'} />
+              <StatCard label="Taux effectif" value={c.taxable ? c.rateLabel : 'Non imposable'} hint={c.taxable ? 'Arrondi au centième (CGI, art. 1586 quater)' : `Chiffre d’affaires jusqu’à ${frEuros(c.zeroRateBelowCents)}\u00a0€`} />
               <StatCard label="CVAE" value={<Amount value={euros(c.cvaeCents)} />} hint={c.franchise ? 'Non due : 63 € ou moins' : c.minimumApplied ? 'Cotisation minimum (CGI, art. 1586 septies)' : c.exemptionsCents + c.reductionCents > 0 ? `Après ${frEuros(c.exemptionsCents + c.reductionCents)} € d’exonérations et de réduction (cases G et H)` : c.degrevementCents > 0 ? `Après un dégrèvement de ${(c.degrevementCents / 100).toLocaleString('fr-FR')} €` : 'Après dégrèvement'} />
               <StatCard label="Déclaration 1330-CVAE" value={c.declarationRequired ? 'Obligatoire' : 'Non requise'} hint="Au-delà de 152 500 € de chiffre d’affaires" />
             </div>
