@@ -289,19 +289,22 @@ export function releveDates(year: number, frequency: PayrollTaxFrequency, event?
 
 /**
  * The annual declaration 2502 of the remunerations of `year`: 15 January of
- * the following year (CGI ann. III art. 369, 3), 31 January admitted
- * (BOI-TPS-TS-40 §280). After a transfer or an end of business in the year
- * it is due within sixty days, after the death of the employer within six
- * months, and by 15 January of the following year at the latest (art. 369,
- * 4, b and c): no admitted extension then. The day is the Catala rule of
+ * the following year (CGI ann. III art. 369, 3). After a transfer or an end
+ * of business in the year it is due within sixty days, after the death of
+ * the employer within six months, and by 15 January of the following year
+ * at the latest (art. 369, 4, b and c). `extendedDate`: the day the
+ * administration admits instead (BOI-TPS-TS-40, § 50 and § 280), 31 January
+ * of the following year, or the sixty days or six months when they end
+ * before; null when it is not later than the legal day, or before the
+ * publication of 24 June 2020. Both days are the Catala rules of
  * @kledg/law (`payrollTaxAnnualReturnDueDate`).
  */
 export function annualDeclarationDate(year: number, event?: PayrollTaxEvent | null): { date: string; extendedDate: string | null; early: boolean } {
   const early = event !== null && event !== undefined && event.date.slice(0, 4) === String(year)
   const due = early ? payrollTaxAnnualReturnDueDate({ asOf: event.date, year, event }) : payrollTaxAnnualReturnDueDate({ asOf: `${year}-12-31`, year })
   if (!due.applicable) throw new Error(`No rule of CGI ann. III art. 369 held for ${year}`)
-  // LAW-MISSING: filing admitted until 31 January, BOI-TPS-TS-40 §280 (doctrine, no article)
-  return { date: due.dueDate, extendedDate: early ? null : `${year + 1}-01-31`, early }
+  const extendedDate = due.admittedDueDate !== null && due.admittedDueDate > due.dueDate ? due.admittedDueDate : null
+  return { date: due.dueDate, extendedDate, early }
 }
 
 /**
@@ -340,7 +343,7 @@ export function vatGroupMemberRatioPercent(ratio: { truncatedPercent: number | n
   return ratio.truncatedPercent ?? 0
 }
 
-// LAW-MISSING: the PCG accounts of sales of goods (701 to 703, 707 and their rebates), read for the services ceiling of CGI art. 293 B, I
+// LAW-MISSING: which PCG accounts are sales of goods (701 to 703, 707 and their rebates) for the services ceiling, CGI art. 293 B, I (PCG_ACCOUNT_LIST of @kledg/law 0.7.0 names the accounts but does not class them as goods or services)
 /** Accounts of sales of goods (produits finis, intermédiaires, résiduels, marchandises, and their rebates); every other receipt counts as services. */
 const GOODS_ROOTS = ['701', '702', '703', '707', '7091', '7092', '7093', '7097']
 
