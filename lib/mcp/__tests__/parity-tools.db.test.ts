@@ -783,6 +783,12 @@ describe.skipIf(!available)('MCP tools covering the API', () => {
       expect(saved.changes.year).toBe(2025)
       const local = await ok(await apiKey('read'), 'get_local_taxes', { companyId: ids.aCompany, year: 2025 })
       expect(JSON.stringify(local)).toContain('1234.56')
+      // The cotisation minimum of the commune and the boxes of the CVAE forms, in euros
+      await ok(writer, 'save_local_taxes', { companyId: ids.aCompany, year: 2025, cfeMinimum: 532.5, cvaeBoxes: { additionalTaxExempt: true, noValueAddedCap: true, exemptions: 120, acompteReduction: 40.5 } })
+      const boxes = await ok(await apiKey('read'), 'get_local_taxes', { companyId: ids.aCompany, year: 2025 })
+      expect(boxes.cfe.cotisationMinimum.cotisation).toBe(532.5)
+      expect(boxes.cvae.boxes).toEqual({ additionalTaxExempt: true, noValueAddedCap: true, exemptions: 120, reduction: null, acompteExemptions: null, acompteReduction: 40.5 })
+      expect(boxes.cfe.avis.total).toBe(1234.56)
       const cfe = await call(writer, 'prepare_cfe_entry', { companyId: ids.aCompany, year: 2025, kind: 'acompte' })
       expect(cfe.ok, cfe.text).toBe(true)
 

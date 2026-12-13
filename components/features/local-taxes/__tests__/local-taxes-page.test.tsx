@@ -2,7 +2,9 @@
  * Impôts locaux page (LocalTaxesPage): the CFE from the avis (acompte of
  * 50 % of last year, balance, charge on 63511), the CVAE from the books at
  * the rate of 2026, the deadlines with their status, the inputs by role,
- * an abolished year (2030) and the errors. fetch is mocked.
+ * the cotisation minimum of the commune (floor of the plafonnement), the
+ * boxes of the CVAE forms (M0 / J0, D0, G, H), an abolished year (2030)
+ * and the errors. fetch is mocked.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -40,7 +42,7 @@ const VIEW = {
     previous: { year: 2025, totalCents: 350_000 },
     schedule: { acompteCents: 175_000, acompteFrom: 'previous-year', balanceCents: 225_000 },
     expected: { year: 2026, cents: 400_000, source: 'avis', account: { code: '63511', label: 'Contribution économique territoriale' }, months: [{ month: '2026-06', cents: 175_000 }, { month: '2026-12', cents: 225_000 }] },
-    minimum: { referenceYear: 2024, turnoverCents: 3_000_000, turnoverTwelveMonthsCents: 6_000_000, exempt: false, band: 3, baseFloorCents: 25_000, baseCeilingCents: 250_900 },
+    minimum: { referenceYear: 2024, turnoverCents: 3_000_000, turnoverTwelveMonthsCents: 6_000_000, exempt: false, band: 3, baseFloorCents: 25_000, baseCeilingCents: 250_900, cotisationCents: null },
     drafts: { acompte: { reference: 'CFE-2026-AC', status: 'none', entryId: null, entryNumber: null }, solde: { reference: 'CFE-2026-SOLDE', status: 'none', entryId: null, entryNumber: null } },
   },
   cvae: {
@@ -51,6 +53,7 @@ const VIEW = {
     books: { turnoverCents: 270_000_000, sigValueAddedCents: 120_000_000, subsidiesCents: 0, otherProductsCents: 0, chargeTransfersCents: 0, otherChargesCents: 0, valueAddedCents: 120_000_000 },
     adjustments: [],
     adjustmentsCents: 0,
+    boxes: { additionalTaxExempt: false, noValueAddedCap: false, exemptionsCents: null, reductionCents: null, acompteExemptionsCents: null, acompteReductionCents: null },
     turnoverAnnualCents: 270_000_000,
     annualizedByDays: false,
     computation: {
@@ -63,20 +66,23 @@ const VIEW = {
       rateLabel: '0,08 %',
       grossCents: 96_000,
       degrevementCents: 0,
+      exemptionsCents: 0,
+      reductionCents: 0,
       cvaeCents: 96_000,
       franchise: false,
-      minimumNotApplied: false,
+      minimumApplied: false,
       complementaryCents: 0,
       totalCents: 96_000,
       additionalTaxCents: 8_900,
+      additionalTaxExempt: false,
       additionalTaxRateLabel: '9,23 %',
       totalWithAdditionalTaxCents: 104_900,
     },
     previous: { year: 2025, cvaeCents: 0 },
-    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false },
+    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null },
     hints: ['Votre chiffre d’affaires dépasse 152 500 € : la déclaration 1330-CVAE est due. Activez-la dans les paramètres des échéances.'],
   },
-  plafonnement: { rate: 1531, ceilingCents: 1_837_200, excessCents: 0 },
+  plafonnement: { rate: 1531, ceilingCents: 1_837_200, excessCents: 0, minimumCfeCents: null },
   deadlines: [{ ...cfeDeadline, status: deriveStatus(cfeDeadline, null, null, '2026-10-05') }],
   sources: [{ label: 'CGI, art. 1586 quater', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048860944' }],
 }
@@ -127,6 +133,10 @@ describe('local taxes page', () => {
     expect(within(deadlines).getByText(/dans 71 jours/)).toBeInTheDocument()
     // Read-only: no inputs, no drafts, no marks
     expect(screen.queryByRole('button', { name: 'Enregistrer l’avis' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Enregistrer la cotisation minimum' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Cases des déclarations de CVAE' })).not.toBeInTheDocument()
+    // The estimate of the plafonnement says its floor is missing
+    expect(screen.getByText(/saisissez-la dans la carte de la CFE, l’estimation l’ignore tant qu’elle manque/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Préparer le solde/ })).not.toBeInTheDocument()
     expect(within(deadlines).queryByRole('button', { name: /Enregistrer/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'PDF' })).not.toBeInTheDocument()
@@ -143,6 +153,99 @@ describe('local taxes page', () => {
     const put = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')
     expect(JSON.parse(String((put?.[1] as RequestInit).body))).toEqual({ year: 2026, cfe: { totalCents: 420_000, acompteCents: null, noticeOn: '2026-09-20' } })
     expect(screen.getByRole('link', { name: 'PDF' })).toHaveAttribute('href', '/api/companies/c1/local-taxes/export?year=2026&format=pdf')
+  })
+
+  it('saves the cotisation minimum of the commune, and drops the warning of the plafonnement once it is known', async () => {
+    const user = userEvent.setup()
+    renderAs('accountant')
+    const minimum = await screen.findByLabelText(/Cotisation minimum de la commune/)
+    expect(minimum).toHaveAccessibleDescription(/CGI, art\. 1647 B sexies, IV/)
+    await user.type(minimum, '3900')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer la cotisation minimum' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Cotisation minimum enregistrée'))
+    const put = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')
+    expect(JSON.parse(String((put?.[1] as RequestInit).body))).toEqual({ year: 2026, cfeMinimumCents: 390_000 })
+  })
+
+  it('shows the floor of the plafonnement when the cotisation minimum is entered, read-only for a viewer', async () => {
+    view = { ...VIEW, cfe: { ...VIEW.cfe, minimum: { ...VIEW.cfe.minimum, cotisationCents: 390_000 } }, plafonnement: { rate: 1531, ceilingCents: 306_200, excessCents: 26_000, minimumCfeCents: 390_000 } }
+    renderAs('viewer')
+    expect(await screen.findByText(/Sans ramener la contribution sous la cotisation minimum de la commune \(3\s900\s€\)/)).toBeInTheDocument()
+    expect(screen.queryByText(/l’estimation l’ignore/)).not.toBeInTheDocument()
+    expect(screen.getByText('Cotisation minimum de la commune').closest('div')?.parentElement).toHaveTextContent(/3\s900,00\s€/)
+    expect(screen.queryByLabelText(/Cotisation minimum de la commune/)).not.toBeInTheDocument()
+  })
+
+  it('saves the boxes of the CVAE forms: exemption from the taxe additionnelle, D0, G and H', async () => {
+    const user = userEvent.setup()
+    renderAs('accountant')
+    const form = await screen.findByRole('form', { name: 'Cases des déclarations de CVAE' })
+    const exempt = within(form).getByRole('checkbox', { name: 'Société exonérée de la taxe additionnelle (cases M0 et J0)' })
+    expect(exempt).not.toBeChecked()
+    // Who is exempt, from the notice of the 1329-DEF
+    expect(exempt).toHaveAccessibleDescription(/activité exclusivement non commerciale/)
+    expect(exempt).toHaveAccessibleDescription(/artisans inscrits au répertoire des métiers/)
+    await user.click(exempt)
+    await user.click(within(form).getByRole('checkbox', { name: 'Valeur ajoutée non plafonnée (case D0)' }))
+    await user.type(within(form).getByLabelText(/Exonérations \(case G de la 1329-DEF\)/), '520')
+    await user.type(within(form).getByLabelText(/Réduction supplémentaire \(case H de la 1329-DEF\)/), '100,50')
+    await user.type(within(form).getByLabelText(/Exonérations de chaque acompte \(case G de la 1329-AC\)/), '260')
+    await user.click(within(form).getByRole('button', { name: 'Enregistrer les cases' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Cases des déclarations de CVAE enregistrées'))
+    const put = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')
+    expect(JSON.parse(String((put?.[1] as RequestInit).body))).toEqual({
+      year: 2026,
+      cvaeBoxes: { additionalTaxExempt: true, noValueAddedCap: true, exemptionsCents: 52_000, reductionCents: 10_050, acompteExemptionsCents: 26_000, acompteReductionCents: null },
+    })
+  })
+
+  it('shows an exempt company, boxes G and H, and the value added without cap', async () => {
+    view = {
+      ...VIEW,
+      cvae: {
+        ...VIEW.cvae,
+        boxes: { ...VIEW.cvae.boxes, additionalTaxExempt: true, noValueAddedCap: true, exemptionsCents: 52_000, reductionCents: 10_000 },
+        computation: { ...VIEW.cvae.computation, valueAdded: { beforeCapCents: 120_000_000, capCents: 0, capped: false, cents: 120_000_000 }, exemptionsCents: 52_000, reductionCents: 10_000, cvaeCents: 34_000, totalCents: 34_000, additionalTaxCents: 0, additionalTaxExempt: true, totalWithAdditionalTaxCents: 34_000 },
+      },
+    }
+    renderAs('accountant')
+    expect(await screen.findByText(/Société exonérée \(case J0 de la déclaration 1329-DEF, M0 des relevés 1329-AC\)/)).toBeInTheDocument()
+    expect(screen.getByText('Exonérations (case G)').closest('div')?.parentElement).toHaveTextContent(/-520,00\s€/)
+    expect(screen.getByText('Réduction supplémentaire (case H)').closest('div')?.parentElement).toHaveTextContent(/-100,00\s€/)
+    expect(screen.getByText(/Sans plafonnement \(case D0\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Après 620\s€ d’exonérations et de réduction \(cases G et H\)/)).toBeInTheDocument()
+    expect(screen.getByText('Total de la déclaration 1329-DEF, avant acomptes versés').closest('div')?.parentElement).toHaveTextContent(/340,00\s€/)
+    // The form opens on what is saved
+    const form = screen.getByRole('form', { name: 'Cases des déclarations de CVAE' })
+    expect(within(form).getByRole('checkbox', { name: /Société exonérée de la taxe additionnelle/ })).toBeChecked()
+    expect(within(form).getByRole('checkbox', { name: /Valeur ajoutée non plafonnée/ })).toBeChecked()
+    expect(within(form).getByLabelText(/Exonérations \(case G de la 1329-DEF\)/)).toHaveValue('520,00')
+  })
+
+  it('says the dispense of 750 € is not checked outside 2026, the single instalment of 2025 and the cotisation minimum of 2023', async () => {
+    search = new URLSearchParams({ annee: '2025' })
+    view = {
+      ...VIEW,
+      year: 2025,
+      cvae: {
+        ...VIEW.cvae,
+        year: 2025,
+        computation: { ...VIEW.cvae.computation, year: 2025, additionalTaxRateLabel: '13,84 %' },
+        previous: { year: 2024, cvaeCents: 160_000 },
+        acomptes: { due: true, eachCents: 26_600, additionalTaxCents: 3_700, totalCents: 30_300, dispensed: false, dispenseNotChecked: true, complementaryCents: 25_200 },
+      },
+    }
+    const first = renderAs('viewer')
+    expect(await screen.findByText(/le relevé 1329-AC de 2026 dispense alors du paiement \(ligne 19\)\. Kledg n’a pas le relevé de 2025/)).toBeInTheDocument()
+    expect(screen.queryByText(/vous êtes dispensé du paiement/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Acompte unique de contribution complémentaire, à verser au plus tard le 15 septembre 2025/)).toHaveTextContent(/252,00\s€/)
+    first.unmount()
+
+    search = new URLSearchParams({ annee: '2023' })
+    view = { ...VIEW, year: 2023, cvae: { ...VIEW.cvae, year: 2023, computation: { ...VIEW.cvae.computation, year: 2023, cvaeCents: 6_300, minimumApplied: true, additionalTaxRateLabel: '6,92 %', additionalTaxCents: 400 } } }
+    renderAs('viewer')
+    expect(await screen.findByText(/la CVAE de 2023 est portée à ce montant/)).toBeInTheDocument()
+    expect(screen.getByText('Cotisation minimum (CGI, art. 1586 septies)')).toBeInTheDocument()
   })
 
   it('says the CVAE is abolished from 2030', async () => {

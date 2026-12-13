@@ -15,7 +15,11 @@ export const GET = companyRoute(
   async ({ companyId, query }) => NextResponse.json(await loadLocalTaxes(companyId, query), { headers: NO_CACHE_HEADERS }),
 )
 
-/** PUT /api/companies/[id]/local-taxes { year, cfe?: { totalCents, acompteCents?, noticeOn?, note? } | null, cvaeAdjustments? }. */
+/**
+ * PUT /api/companies/[id]/local-taxes { year, cfe?: { totalCents, acompteCents?, noticeOn?, note? } | null, cvaeAdjustments?,
+ * cfeMinimumCents?, cvaeBoxes?: { additionalTaxExempt?, noValueAddedCap?, exemptionsCents?, reductionCents?,
+ * acompteExemptionsCents?, acompteReductionCents? } }.
+ */
 export const PUT = companyRoute(
   { company: fromParam(), permission: LOCAL_TAXES_WRITE, body: SaveLocalTaxesBodySchema },
   async ({ companyId, body, user }) => NextResponse.json(await saveLocalTaxes(companyId, body, { userId: user.id })),

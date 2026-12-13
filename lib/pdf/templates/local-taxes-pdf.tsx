@@ -53,6 +53,7 @@ export function LocalTaxesPDF({ view, companyName, generatedOn, statusText }: { 
         <Row label="Acompte du 15 juin" value={money(cfe.schedule.acompteCents)} />
         <Row label="Solde du 15 décembre" value={money(cfe.schedule.balanceCents)} />
         <Row label={`Charge prévue au compte ${cfe.expected.account.code}`} value={money(cfe.expected.cents)} />
+        {cfe.minimum.cotisationCents !== null ? <Row label="Cotisation minimum de la commune" value={money(cfe.minimum.cotisationCents)} /> : null}
 
         <Text style={styles.section}>Cotisation sur la valeur ajoutée des entreprises</Text>
         <Text style={styles.item}>{statusText}</Text>
@@ -66,18 +67,33 @@ export function LocalTaxesPDF({ view, companyName, generatedOn, statusText }: { 
             <Row label="Taux effectif" value={c.rateLabel} />
             <Row label="CVAE brute" value={money(c.grossCents)} />
             <Row label="Dégrèvement" value={money(c.degrevementCents)} />
-            <Row label="CVAE" value={money(c.cvaeCents)} />
+            {c.exemptionsCents > 0 ? <Row label="Exonérations (case G)" value={money(c.exemptionsCents)} /> : null}
+            {c.reductionCents > 0 ? <Row label="Réduction supplémentaire (case H)" value={money(c.reductionCents)} /> : null}
+            <Row label={c.minimumApplied ? 'CVAE, portée à la cotisation minimum (CGI, art. 1586 septies)' : 'CVAE'} value={money(c.cvaeCents)} />
             {c.complementaryCents > 0 ? <Row label="Contribution complémentaire (2025)" value={money(c.complementaryCents)} /> : null}
             <Row label="Total" value={money(c.totalCents)} />
             {c.additionalTaxCents !== null && c.taxable ? (
               <>
-                <Row label={`Taxe additionnelle, ${c.additionalTaxRateLabel} de la CVAE (CGI, art. 1600, III), sauf exonération`} value={money(c.additionalTaxCents)} />
+                <Row label={`Taxe additionnelle, ${c.additionalTaxRateLabel} de la CVAE (CGI, art. 1600, III), ${c.additionalTaxExempt ? 'exonérée (case J0)' : 'sauf exonération'}`} value={money(c.additionalTaxCents)} />
                 <Row label="Total avec la taxe additionnelle" value={money(c.totalWithAdditionalTaxCents)} />
               </>
             ) : null}
           </>
         ) : null}
-        {view.plafonnement ? <Row label="Plafonnement en fonction de la valeur ajoutée (estimation)" value={money(view.plafonnement.excessCents)} /> : null}
+        {cvae.acomptes.due && cvae.acomptes.eachCents !== null ? (
+          <>
+            <Row label="Acompte 1329-AC, chacun" value={money(cvae.acomptes.eachCents)} />
+            {cvae.acomptes.additionalTaxCents !== null ? <Row label="Taxe additionnelle sur chaque acompte" value={money(cvae.acomptes.additionalTaxCents)} /> : null}
+            <Row label={`Total de chaque relevé 1329-AC${cvae.acomptes.dispensed ? ' (dispense de paiement : 750 € ou moins)' : cvae.acomptes.dispenseNotChecked ? ' (dispense de 750 € du relevé 2026 : à vérifier sur le relevé de l’année)' : ''}`} value={money(cvae.acomptes.totalCents)} />
+            {cvae.acomptes.complementaryCents !== null ? <Row label="Acompte unique de contribution complémentaire, 15 septembre 2025" value={money(cvae.acomptes.complementaryCents)} /> : null}
+          </>
+        ) : null}
+        {view.plafonnement ? (
+          <Row
+            label={`Plafonnement en fonction de la valeur ajoutée (estimation${view.plafonnement.minimumCfeCents === null ? ', sans le plancher de la cotisation minimum' : ''})`}
+            value={money(view.plafonnement.excessCents)}
+          />
+        ) : null}
 
         <Text style={styles.section}>Échéances</Text>
         {view.deadlines.map((d) => (

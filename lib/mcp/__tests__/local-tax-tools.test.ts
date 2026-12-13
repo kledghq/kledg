@@ -106,7 +106,7 @@ const VIEW = {
     previous: { year: 2025, totalCents: 350_000 },
     schedule: { acompteCents: 175_000, acompteFrom: 'previous-year', balanceCents: 225_000 },
     expected: { year: 2026, cents: 400_000, source: 'avis', account: { code: '63511', label: 'Contribution économique territoriale' }, months: [{ month: '2026-06', cents: 175_000 }, { month: '2026-12', cents: 225_000 }] },
-    minimum: { referenceYear: 2024, turnoverCents: null, turnoverTwelveMonthsCents: null, exempt: null, band: null, baseFloorCents: null, baseCeilingCents: null },
+    minimum: { referenceYear: 2024, turnoverCents: null, turnoverTwelveMonthsCents: null, exempt: null, band: null, baseFloorCents: null, baseCeilingCents: null, cotisationCents: 390_000 },
     drafts: { acompte: { reference: 'CFE-2026-AC', status: 'none', entryId: null, entryNumber: null }, solde: { reference: 'CFE-2026-SOLDE', status: 'none', entryId: null, entryNumber: null } },
   },
   cvae: {
@@ -117,6 +117,7 @@ const VIEW = {
     books: { turnoverCents: 270_000_000, sigValueAddedCents: 120_000_000, subsidiesCents: 0, otherProductsCents: 0, chargeTransfersCents: 0, otherChargesCents: 0, valueAddedCents: 120_000_000 },
     adjustments: [{ id: 'cb', label: 'Loyers de crédit-bail', amountCents: 30_000_000 }],
     adjustmentsCents: 30_000_000,
+    boxes: { additionalTaxExempt: false, noValueAddedCap: false, exemptionsCents: 5_000, reductionCents: null, acompteExemptionsCents: null, acompteReductionCents: null },
     turnoverAnnualCents: 270_000_000,
     annualizedByDays: false,
     computation: {
@@ -129,9 +130,12 @@ const VIEW = {
       rateLabel: '0,08 %',
       grossCents: 120_000,
       degrevementCents: 0,
+      exemptionsCents: 0,
+      reductionCents: 0,
       cvaeCents: 120_000,
       franchise: false,
-      minimumNotApplied: false,
+      minimumApplied: false,
+      additionalTaxExempt: false,
       complementaryCents: 0,
       additionalTaxCents: 11_100,
       additionalTaxRateLabel: '9,23 %',
@@ -139,10 +143,10 @@ const VIEW = {
       totalCents: 120_000,
     },
     previous: { year: 2025, cvaeCents: 0 },
-    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false },
+    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null },
     hints: [],
   },
-  plafonnement: { rate: 1531, ceilingCents: 2_296_500, excessCents: 0 },
+  plafonnement: { rate: 1531, ceilingCents: 2_296_500, excessCents: 0, minimumCfeCents: 390_000 },
   deadlines: [ACOMPTE, CFE],
   sources: [{ label: 'CGI, art. 1586 quater', url: 'https://www.legifrance.gouv.fr/' }],
 } as unknown as LocalTaxesView
@@ -168,8 +172,11 @@ describe('get_local_taxes', () => {
     expect(data.cvae).toMatchObject({ status: 'in-force', maxRate: '0,28 %', rate: '0,08 %', cvae: 1_200, valueAdded: { retained: 1_500_000, adjustments: [{ label: 'Loyers de crédit-bail', amount: 300_000 }] } })
     expect(data.cvae.summary).toMatch(/0,08 %/)
     // Taxe additionnelle of CGI art. 1600, III: 1 200 x 9,23 % = 110,76 €, 111 €
-    expect(data.cvae).toMatchObject({ additionalTax: 111, additionalTaxRate: '9,23 %', totalWithAdditionalTax: 1_311, acomptes: { due: false, each: null, additionalTax: null, total: null, dispensed: false } })
-    expect(data.plafonnement).toMatchObject({ rate: '1,531 %', ceiling: 22_965, possibleRelief: 0 })
+    expect(data.cvae).toMatchObject({ additionalTax: 111, additionalTaxRate: '9,23 %', totalWithAdditionalTax: 1_311, acomptes: { due: false, each: null, additionalTax: null, total: null, dispensed: false, dispenseNotChecked: false, complementaryInstalment: null } })
+    // What the user entered: the boxes of the forms and the cotisation minimum of the commune, floor of the plafonnement
+    expect(data.cvae).toMatchObject({ minimumApplied: false, boxes: { additionalTaxExempt: false, noValueAddedCap: false, exemptions: 50, reduction: null, acompteExemptions: null, acompteReduction: null } })
+    expect(data.cfe.cotisationMinimum.cotisation).toBe(3_900)
+    expect(data.plafonnement).toMatchObject({ rate: '1,531 %', ceiling: 22_965, possibleRelief: 0, minimumCfe: 3_900, floorIgnored: false })
     expect(data.deadlines[0]).toMatchObject({ deadlineId: 'cfe-acompte:2026', status: 'paid', paidOn: '2026-06-12', amount: 1_750, attachmentReference: 'Télépaiement 4321' })
     expect(data.reviewUrl).toMatch(/impots-locaux\?annee=2026$/)
   })

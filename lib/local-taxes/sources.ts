@@ -27,6 +27,7 @@ export const LOCAL_TAX_SOURCES = {
   cgi1586sexies: { label: 'CGI, art. 1586 sexies, I, 7 (valeur ajoutée plafonnée à 80 % ou 85 % du chiffre d’affaires)', url: `${LEGIFRANCE}LEGIARTI000043048297` },
   cgi1586quinquies: { label: 'CGI, art. 1586 quinquies (période de référence ; chiffre d’affaires corrigé pour correspondre à une année pleine)', url: `${LEGIFRANCE}LEGIARTI000023380915` },
   cgi1586septies: { label: 'CGI, art. 1586 septies (pas de CVAE quand son montant annuel n’excède pas 63 €)', url: `${LEGIFRANCE}LEGIARTI000048846991` },
+  cgi1586septies2023: { label: 'CGI, art. 1586 septies, version de 2023 (cotisation minimum de CVAE jusqu’en 2023 : 250 € jusqu’en 2020, 125 € en 2021 et 2022, 63 € en 2023)', url: `${LEGIFRANCE}LEGIARTI000046875474` },
   cgi1586octies: { label: 'CGI, art. 1586 octies (déclaration de la valeur ajoutée au-delà de 152 500 €)', url: `${LEGIFRANCE}LEGIARTI000042909509` },
   cgi1679septies: { label: 'CGI, art. 1679 septies (acomptes 1329-AC et solde 1329-DEF de la CVAE)', url: `${LEGIFRANCE}LEGIARTI000042908204` },
   cgi1600: { label: 'CGI, art. 1600, III (taxe additionnelle à la CVAE pour frais de chambres de commerce et d’industrie, 9,23 % en 2026 et 2027)', url: `${LEGIFRANCE}LEGIARTI000053562172` },
