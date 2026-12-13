@@ -9,7 +9,7 @@
  *   and 7, plus any balance left in the 12 accounts (a previous result not
  *   yet allocated). The closing entries of the year (journal CL) must be
  *   excluded from `accounts`: the statements of a year are drawn up before
- *   its closing entry (PCG art. 821-1 and 821-3: the result of the income
+ *   its closing entry (PCG art. 821-1 and 821-2: the result of the income
  *   statement is the result shown in the balance sheet).
  * - Totals are sums of the lines: Actif = Passif holds by construction when
  *   the ledger is balanced and every account is mapped; otherwise the

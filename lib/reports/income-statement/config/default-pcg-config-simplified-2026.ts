@@ -8,7 +8,7 @@
  * Account codes from simplified table: Produits (701-709, 71, 72, 74, 75 sauf 755, 781),
  * Charges (601-629, 61, 62, 63, 641, 648, 649, 645, 647, 6811, 6816, 6817, 6815, 65 sauf 655).
  *
- * Account mapping (PCG art. 821-3 and the notice of form 2033-B): every
+ * Account mapping (PCG art. 822-2 and the notice of form 2033-B): every
  * account of classes 6 and 7 belongs to exactly one line. Account codes are
  * prefixes and the most specific prefix wins
  * (lib/reports/statements/allocation.ts): "68" catches the dotations that

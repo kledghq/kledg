@@ -1,6 +1,6 @@
 /**
  * Result of the balance sheet against the income statement (PCG art. 821-1
- * and 821-3), with both statements mocked: a gap is reported in French with
+ * and 821-2), with both statements mocked: a gap is reported in French with
  * both results and the difference, compared in cents, and the warnings of
  * both statements are passed on. The matching case on real entries is in
  * lib/reports/__tests__/statement-exports.db.test.ts.

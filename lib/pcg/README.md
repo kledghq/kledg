@@ -5,7 +5,7 @@ Contrôles de conformité au Plan Comptable Général 2026 utilisés par la sais
 ```
 lib/pcg/
 ├── principles/          # Image fidèle (Art. 121-1) et prudence (Art. 121-3), appelés par lib/accounting/validator.ts
-├── assets/              # Coût d'entrée (Art. 213-1 s.) et plans d'amortissement (Art. 214-1 s.)
+├── assets/              # Valeur d'entrée (Art. 213-1 à 213-9) et contrôle des plans d'amortissement (Art. 214-1, 214-4, 214-13)
 ├── services/            # Création d'immobilisations avec avertissements PCG (app/api/fixed-assets)
 ├── reports/             # Validation de la structure des états (bilan, compte de résultat)
 ├── compliance-checker.ts  # Contrôle de conformité d'une écriture

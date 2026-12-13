@@ -7,7 +7,7 @@
  * reprises (781, 786, 787) on the operating, financial and exceptional
  * lines, the grant transfer (747) in operating income.
  *
- * Sources: PCG art. 821-1 and 821-3 (models of the balance sheet and of the
+ * Sources: PCG art. 821-1 and 821-2 (models of the balance sheet and of the
  * income statement); notices of forms 2050 to 2053 (lines DJ, DP, DQ, FO,
  * FP, GA to GD, GM, GQ, HD, HH) and 2033-A, 2033-B (lines 137, 230, 254,
  * 256).

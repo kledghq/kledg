@@ -6,7 +6,7 @@
  * result of the balance sheet.
  *
  * Sources: PCG art. 821-1 (balance sheet model, soldes débiteurs à l'actif,
- * créditeurs au passif, "(D)" / "(C)" accounts), art. 821-3 (income
+ * créditeurs au passif, "(D)" / "(C)" accounts), art. 821-2 (income
  * statement model), notices of forms 2033-A, 2033-B, 2050 to 2053.
  * Class 8 (comptes spéciaux: engagements, bilan d'ouverture et de clôture)
  * is outside both statements.

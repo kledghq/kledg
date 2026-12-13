@@ -1,8 +1,16 @@
 /**
- * Amortissements (Art. 214-7 à 214-15)
- * 
- * Les éléments de l'actif immobilisé dont la durée d'utilisation est limitée
- * sont amortis sur cette durée selon un plan d'amortissement.
+ * Amortissements (PCG art. 214-1, 214-4, 214-11 à 214-14)
+ *
+ * Un actif immobilisé dont la durée d'utilisation est limitée fait l'objet
+ * d'un amortissement (art. 214-1) : la répartition de son montant amortissable
+ * (valeur brute moins valeur résiduelle, art. 214-4) selon un plan (art.
+ * 214-13), à compter du début de consommation des avantages économiques (art.
+ * 214-12).
+ *
+ * This module only checks the terms of a plan. The plan itself (prorata
+ * temporis from the start date, in cents, linear or declining) is computed
+ * by lib/fixed-assets/depreciation-plan.ts: the calculators that stood here
+ * counted whole years of 365 days without prorata and were removed.
  */
 
 export type DepreciationMethod = 'linear' | 'declining' | 'units-of-production'
@@ -11,123 +19,16 @@ export interface DepreciationPlan {
   id: string
   assetId: string
   method: DepreciationMethod
-  usefulLife: number // Durée d'utilisation en années (Art. 214-7)
-  usefulLifeUnlimited: boolean // Durée d'utilisation non limitée (Art. 214-7)
-  residualValue: number // Valeur résiduelle (Art. 214-12)
+  usefulLife: number // Durée d'utilisation en années (Art. 214-1)
+  usefulLifeUnlimited: boolean // Durée d'utilisation non limitée (Art. 214-1)
+  residualValue: number // Valeur résiduelle (Art. 214-4)
   acquisitionCost: number
   startDate: Date
   endDate?: Date
 }
 
-export interface DepreciationCalculation {
-  period: { start: Date; end: Date }
-  annualDepreciation: number
-  accumulatedDepreciation: number
-  netBookValue: number
-}
-
 /**
- * Calcule l'amortissement linéaire (Art. 214-13)
- */
-export function calculateLinearDepreciation(
-  plan: DepreciationPlan,
-  asOfDate: Date
-): DepreciationCalculation {
-  if (plan.usefulLifeUnlimited || !plan.usefulLife) {
-    return {
-      period: { start: plan.startDate, end: asOfDate },
-      annualDepreciation: 0,
-      accumulatedDepreciation: 0,
-      netBookValue: plan.acquisitionCost,
-    }
-  }
-  
-  // Amortissement linéaire = (Coût d'acquisition - Valeur résiduelle) / Durée d'utilisation
-  const depreciableAmount = plan.acquisitionCost - plan.residualValue
-  const annualDepreciation = depreciableAmount / plan.usefulLife
-  
-  // Calculer le nombre d'années écoulées
-  const yearsElapsed = Math.floor(
-    (asOfDate.getTime() - plan.startDate.getTime()) / (1000 * 60 * 60 * 24 * 365)
-  )
-  
-  const accumulatedDepreciation = Math.min(
-    annualDepreciation * yearsElapsed,
-    depreciableAmount
-  )
-  
-  const netBookValue = plan.acquisitionCost - accumulatedDepreciation
-  
-  return {
-    period: { start: plan.startDate, end: asOfDate },
-    annualDepreciation,
-    accumulatedDepreciation,
-    netBookValue: Math.max(netBookValue, plan.residualValue),
-  }
-}
-
-/**
- * Calcule l'amortissement dégressif (Art. 214-13)
- */
-export function calculateDecliningDepreciation(
-  plan: DepreciationPlan,
-  asOfDate: Date,
-  coefficient: number = 1.75 // Coefficient dégressif par défaut
-): DepreciationCalculation {
-  if (plan.usefulLifeUnlimited || !plan.usefulLife) {
-    return {
-      period: { start: plan.startDate, end: asOfDate },
-      annualDepreciation: 0,
-      accumulatedDepreciation: 0,
-      netBookValue: plan.acquisitionCost,
-    }
-  }
-  
-  const depreciableAmount = plan.acquisitionCost - plan.residualValue
-  const linearRate = 1 / plan.usefulLife
-  const decliningRate = linearRate * coefficient
-  
-  // Calculer année par année
-  let accumulatedDepreciation = 0
-  let currentBookValue = plan.acquisitionCost
-  const yearsElapsed = Math.floor(
-    (asOfDate.getTime() - plan.startDate.getTime()) / (1000 * 60 * 60 * 24 * 365)
-  )
-  
-  for (let year = 0; year < yearsElapsed; year++) {
-    const annualDepreciation = currentBookValue * decliningRate
-    accumulatedDepreciation += annualDepreciation
-    currentBookValue -= annualDepreciation
-    
-    // Basculer en linéaire si l'amortissement linéaire devient supérieur
-    const remainingYears = plan.usefulLife - year - 1
-    if (remainingYears > 0) {
-      const linearDepreciation = currentBookValue / remainingYears
-      if (linearDepreciation > annualDepreciation) {
-        // Basculer en linéaire pour les années restantes
-        const linearTotal = currentBookValue - plan.residualValue
-        accumulatedDepreciation += linearTotal
-        currentBookValue = plan.residualValue
-        break
-      }
-    }
-  }
-  
-  const netBookValue = Math.max(plan.acquisitionCost - accumulatedDepreciation, plan.residualValue)
-  const annualDepreciation = yearsElapsed > 0
-    ? accumulatedDepreciation / yearsElapsed
-    : 0
-  
-  return {
-    period: { start: plan.startDate, end: asOfDate },
-    annualDepreciation,
-    accumulatedDepreciation: Math.min(accumulatedDepreciation, depreciableAmount),
-    netBookValue,
-  }
-}
-
-/**
- * Valide un plan d'amortissement (Art. 214-7)
+ * Valide un plan d'amortissement (Art. 214-1 : durée d'utilisation ; art. 214-4 : valeur résiduelle ; art. 214-13 : mode)
  */
 export function validateDepreciationPlan(plan: DepreciationPlan): {
   valid: boolean
@@ -140,7 +41,7 @@ export function validateDepreciationPlan(plan: DepreciationPlan): {
   // Vérifier la durée d'utilisation
   if (!plan.usefulLifeUnlimited) {
     if (!plan.usefulLife || plan.usefulLife <= 0) {
-      errors.push('La durée d\'utilisation doit être positive (Art. 214-7)')
+      errors.push('La durée d\'utilisation doit être positive (Art. 214-1)')
     }
     
     if (plan.usefulLife > 100) {
@@ -176,7 +77,7 @@ export function validateDepreciationPlan(plan: DepreciationPlan): {
 }
 
 /**
- * Détermine si une immobilisation a une durée d'utilisation limitée (Art. 214-7)
+ * Détermine si une immobilisation a une durée d'utilisation limitée (Art. 214-1)
  */
 export function hasLimitedUsefulLife(asset: {
   type: string

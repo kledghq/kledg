@@ -13,7 +13,7 @@
  * 
  * Uses nested structure with children arrays instead of linePath
  *
- * Account mapping (PCG art. 821-3 and the notices of forms 2052 and 2053):
+ * Account mapping (PCG art. 821-2 and the notices of forms 2052 and 2053):
  * every account of classes 6 and 7 belongs to exactly one line. Account
  * codes are prefixes and the most specific prefix wins
  * (lib/reports/statements/allocation.ts). The notice lets 608, 609, 708 and

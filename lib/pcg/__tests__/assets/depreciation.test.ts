@@ -1,100 +1,16 @@
 /**
- * Tests pour les Amortissements (Art. 214-7 à 214-15)
+ * Tests pour les Amortissements (PCG art. 214-1, 214-4, 214-13)
  */
 
 import { describe, it, expect } from 'vitest'
 import {
-  calculateLinearDepreciation,
-  calculateDecliningDepreciation,
   validateDepreciationPlan,
   hasLimitedUsefulLife,
 } from '../../assets/depreciation'
 import type { DepreciationPlan } from '../../assets/depreciation'
+import { depreciableAmount } from '@kledg/law'
 
-describe('Amortissements (Art. 214-7 à 214-15)', () => {
-  describe('calculateLinearDepreciation', () => {
-    it('devrait calculer l\'amortissement linéaire correctement', () => {
-      const plan: DepreciationPlan = {
-        id: '1',
-        assetId: 'asset-1',
-        method: 'linear',
-        usefulLife: 5,
-        usefulLifeUnlimited: false,
-        residualValue: 0,
-        acquisitionCost: 10000,
-        startDate: new Date('2024-01-01'),
-      }
-      
-      const asOfDate = new Date('2025-01-01') // 1 an écoulé
-      const result = calculateLinearDepreciation(plan, asOfDate)
-      
-      expect(result.annualDepreciation).toBe(2000) // 10000 / 5
-      expect(result.accumulatedDepreciation).toBe(2000)
-      expect(result.netBookValue).toBe(8000)
-    })
-    
-    it('devrait gérer la valeur résiduelle', () => {
-      const plan: DepreciationPlan = {
-        id: '1',
-        assetId: 'asset-1',
-        method: 'linear',
-        usefulLife: 5,
-        usefulLifeUnlimited: false,
-        residualValue: 2000,
-        acquisitionCost: 10000,
-        startDate: new Date('2024-01-01'),
-      }
-      
-      const asOfDate = new Date('2025-01-01')
-      const result = calculateLinearDepreciation(plan, asOfDate)
-      
-      expect(result.annualDepreciation).toBe(1600) // (10000 - 2000) / 5
-      expect(result.netBookValue).toBe(8400)
-    })
-    
-    it('devrait retourner 0 pour une durée d\'utilisation non limitée', () => {
-      const plan: DepreciationPlan = {
-        id: '1',
-        assetId: 'asset-1',
-        method: 'linear',
-        usefulLife: 0,
-        usefulLifeUnlimited: true,
-        residualValue: 0,
-        acquisitionCost: 10000,
-        startDate: new Date('2024-01-01'),
-      }
-      
-      const asOfDate = new Date('2025-01-01')
-      const result = calculateLinearDepreciation(plan, asOfDate)
-      
-      expect(result.annualDepreciation).toBe(0)
-      expect(result.accumulatedDepreciation).toBe(0)
-      expect(result.netBookValue).toBe(10000)
-    })
-  })
-  
-  describe('calculateDecliningDepreciation', () => {
-    it('devrait calculer l\'amortissement dégressif', () => {
-      const plan: DepreciationPlan = {
-        id: '1',
-        assetId: 'asset-1',
-        method: 'declining',
-        usefulLife: 5,
-        usefulLifeUnlimited: false,
-        residualValue: 0,
-        acquisitionCost: 10000,
-        startDate: new Date('2024-01-01'),
-      }
-      
-      const asOfDate = new Date('2025-01-01')
-      const result = calculateDecliningDepreciation(plan, asOfDate, 1.75)
-      
-      // Première année: 10000 * (1/5 * 1.75) = 3500
-      expect(result.accumulatedDepreciation).toBeGreaterThan(0)
-      expect(result.netBookValue).toBeLessThan(plan.acquisitionCost)
-    })
-  })
-  
+describe('Amortissements (PCG art. 214-1, 214-4, 214-13)', () => {
   describe('validateDepreciationPlan', () => {
     it('devrait valider un plan d\'amortissement valide', () => {
       const plan: DepreciationPlan = {
@@ -132,6 +48,25 @@ describe('Amortissements (Art. 214-7 à 214-15)', () => {
     })
   })
   
+  // PCG art. 214-1 (durée d'utilisation limitée) and 214-4 (montant amortissable):
+  // https://www.anc.gouv.fr, PCG au 1er janvier 2026, pages 22 and 23
+  it('cites art. 214-1 for the useful life and matches the depreciable amount of art. 214-4', () => {
+    const plan: DepreciationPlan = {
+      id: '1',
+      assetId: 'asset-1',
+      method: 'linear',
+      usefulLife: 0,
+      usefulLifeUnlimited: false,
+      residualValue: 2000,
+      acquisitionCost: 10000,
+      startDate: new Date('2024-01-01'),
+    }
+    expect(validateDepreciationPlan(plan).errors).toEqual(["La durée d'utilisation doit être positive (Art. 214-1)"])
+    // The residual value reduces the depreciable amount only below the gross value
+    expect(depreciableAmount({ grossCents: 10_000_00, residualCents: 2_000_00, residualSignificantAndMeasurable: true }).amountCents).toBe(8_000_00)
+    expect(depreciableAmount({ grossCents: 40_000_000_000_00, residualCents: 1, residualSignificantAndMeasurable: true }).amountCents).toBe(3_999_999_999_999)
+  })
+
   describe('hasLimitedUsefulLife', () => {
     it('devrait identifier une durée d\'utilisation limitée', () => {
       expect(hasLimitedUsefulLife({
