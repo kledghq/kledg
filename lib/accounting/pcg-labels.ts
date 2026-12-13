@@ -11,10 +11,9 @@
  * says.
  */
 
-import { pcgAccount } from '@kledg/law'
+import { pcgAccount, pcgAccountBefore2025 } from '@kledg/law'
 
-// LAW-MISSING: the list of accounts for fiscal years opened before 2025-01-01 (PCG before règlement ANC n° 2022-06), PCG art. 1121-1
-/** First day of the fiscal years the list of @kledg/law holds for (règlement ANC n° 2022-06, art. 27). */
+/** First day of the fiscal years the list of PCG art. 1121-1 holds for (règlement ANC n° 2022-06, art. 27); before, the list of art. 932-1 (`listedAccountBefore2025`). */
 export const PCG_LIST_FROM = '2025-01-01'
 
 export interface ChartAccountRef {
@@ -43,6 +42,18 @@ export function chartAccount(ref: { number: string; label: string }): ChartAccou
 export function listedAccount(code: string): ChartAccountRef {
   const account = pcgAccount(code, PCG_LIST_FROM)
   if (!account.applicable || !account.inList || account.label === null) throw new Error(`Account ${code} is not in the list of PCG art. 1121-1`)
+  return { code, label: chartLabel(account.label) }
+}
+
+/**
+ * An account of the list of PCG art. 932-1 that fiscal years opened before
+ * 2025 use (consolidation of 2019 and its amendments, @kledg/law
+ * `pcgAccountBefore2025`, read on `asOf`, a day of such a year), with its
+ * chart label; throws when that list does not hold it (a bug).
+ */
+export function listedAccountBefore2025(code: string, asOf: string): ChartAccountRef {
+  const account = pcgAccountBefore2025(code, asOf)
+  if (!account.applicable || !account.inList || account.label === null) throw new Error(`Account ${code} is not in the list of PCG art. 932-1 on ${asOf}`)
   return { code, label: chartLabel(account.label) }
 }
 

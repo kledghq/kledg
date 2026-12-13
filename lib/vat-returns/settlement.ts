@@ -79,7 +79,7 @@ const SETTLEMENT_ACCOUNTS = {
 const LABELS: Array<[string, string]> = [
   ['44574', 'TVA collectée en attente d’encaissement'],
   ...Object.values(SELF_ASSESSED_DUE_ACCOUNTS).map((a): [string, string] => [a.code, a.label]),
-  // LAW-MISSING: the accounts of the list before ANC 2022-06 (44526, 44527, 44528), PCG art. 1121-1 in its version before 2025
+  // Kledg's subdivisions of 4452 for the VAT it self-assesses (PCG art. 1131-1): neither list names them, before 2025 (pcgAccountBefore2025) nor after
   ['44526', 'TVA due, autoliquidation en France'],
   ['44527', 'TVA autoliquidée, importations'],
   ['44528', 'TVA autoliquidée, achats auprès d’un assujetti non établi en France'],
