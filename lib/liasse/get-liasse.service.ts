@@ -34,6 +34,7 @@ import { getCapitalComposition } from '@/lib/reports/capital-composition/get-cap
 import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balance-sheet.service'
 import type { BalanceSheetLine } from '@/lib/reports/balance-sheet/types'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
+import { deductibilityOf } from '@/lib/provisions/tax'
 import { getYearEndInventory } from '@/lib/year-end/get-year-end-inventory.service'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { calendarDayOf } from '@/lib/utils/date'
@@ -144,7 +145,7 @@ async function loadRegister(companyId: string, fiscalYearId: string): Promise<Pr
     .filter((p) => p.status !== 'not_in_year' || p.openingCents !== 0)
     .map((p) => {
       const validated = p.entry?.status === 'validated' ? p.bookedCents : 0
-      return { label: p.label, category: p.category, accountCode: p.accountCode, taxDeductible: p.taxDeductible, movementCents: validated, closingCents: p.openingCents + validated }
+      return { label: p.label, category: p.category, accountCode: p.accountCode, taxDeductible: deductibilityOf(p.taxNature, p.taxDeductible) !== 'none', movementCents: validated, closingCents: p.openingCents + validated }
     })
 }
 

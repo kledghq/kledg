@@ -117,16 +117,27 @@ describe('fonds commercial (CGI art. 39, 1, 2°)', () => {
 })
 
 describe('provisions non déductibles (CGI art. 39, 1, 5°)', () => {
-  it('reintegrates the dotations and deducts the reprises', () => {
-    const lines = provisionAdjustments([
-      { label: 'Indemnités de départ à la retraite', dotationCents: e(4_000), repriseCents: 0 },
-      { label: 'Amende contestée', dotationCents: 0, repriseCents: e(1_500) },
-    ])
+  it('reintegrates the non-deductible part of the dotations and deducts the part of the reprises already taxed', () => {
+    const lines = provisionAdjustments({
+      lines: [
+        { label: 'Indemnités de départ à la retraite', dotationCents: e(4_000), repriseCents: 0, nonDeductibleCents: e(4_000), nonTaxableCents: 0 },
+        { label: 'Chantier Durand', dotationCents: e(5_000), repriseCents: 0, nonDeductibleCents: e(2_000), nonTaxableCents: 0 },
+        { label: 'Amende contestée', dotationCents: 0, repriseCents: e(1_500), nonDeductibleCents: 0, nonTaxableCents: e(1_500) },
+        { label: 'Litige', dotationCents: e(9_000), repriseCents: 0, nonDeductibleCents: 0, nonTaxableCents: 0 },
+      ],
+      notices: [],
+    })
     expect(lines).toEqual([
-      expect.objectContaining({ id: 'provisions-dotations', kind: 'reintegration', amountCents: e(4_000), form: { simplified: '322', normal: 'WI' } }),
+      expect.objectContaining({ id: 'provisions-dotations', kind: 'reintegration', amountCents: e(6_000), form: { simplified: '322', normal: 'WI' } }),
       expect.objectContaining({ id: 'provisions-reprises', kind: 'deduction', amountCents: e(1_500), form: { simplified: '350', normal: 'WU' } }),
     ])
-    expect(provisionAdjustments([])).toEqual([])
+    expect(lines[0].hint).not.toMatch(/Litige/)
+    expect(provisionAdjustments({ lines: [], notices: [] })).toEqual([])
+  })
+
+  it('shows what Kledg does not know as a check', () => {
+    const check = corporateTaxChecks({ ...base, provisionNotices: ['Chantier Durand : à compléter.'] }).find((c) => c.id === 'provisions')
+    expect(check).toMatchObject({ severity: 'warning', items: ['Chantier Durand : à compléter.'] })
   })
 })
 

@@ -15,6 +15,7 @@ import { z } from 'zod'
 import { parseInput } from '@/lib/api/zod-fields'
 import { AssessmentBodySchema, ProvisionBodySchema, createProvision, saveAssessment } from '@/lib/provisions/manage-provisions.service'
 import { PROVISION_CATEGORIES, PROVISION_NATURES } from '@/lib/provisions/rules'
+import { PROVISION_TAX_NATURES } from '@/lib/provisions/tax'
 import { GrantBodySchema, createInvestmentGrant } from '@/lib/investment-grants/manage-investment-grants.service'
 import { GRANT_SPREADINGS } from '@/lib/investment-grants/schedule'
 import { prepareYearEndEntries } from '@/lib/year-end/prepare-year-end-entries.service'
@@ -42,7 +43,8 @@ const createProvisionTool = draftTool({
     justification: z.string().min(1).max(4000).describe('Object of the provision and how its amount is estimated.'),
     accountCode: z.string().regex(/^\d{3,10}$/, 'Numéro de compte invalide').describe('Allowance account: 151 or 152, 29..., 39..., 49..., 59...'),
     nature: z.enum(PROVISION_NATURES).optional().describe('OPERATING, FINANCIAL or EXCEPTIONAL; defaults to the usual nature of the account.'),
-    taxDeductible: z.boolean().optional(),
+    taxDeductible: z.boolean().optional().describe('The conditions of CGI art. 39, 1, 5° are met (loss or charge precise and probable); defaults to true.'),
+    taxNature: z.enum(PROVISION_TAX_NATURES).optional().describe('What the provision covers for its deductibility (CGI art. 39, 1, 5° and 2); defaults to the usual nature of the account (1514 fines, 1521 retirement, 1516 losses on contracts in progress).'),
     fixedAssetId: z.string().max(64).optional().describe('Fixed asset impaired (FIXED_ASSET only).'),
     customer: z.string().max(40).optional().describe('Customer auxiliary account (RECEIVABLE only), from list_doubtful_receivables.'),
     openedOn: day.describe('Origin of the risk or of the loss of value.'),
@@ -60,6 +62,7 @@ const createProvisionTool = draftTool({
       accountCode: args.accountCode,
       nature: args.nature,
       taxDeductible: args.taxDeductible,
+      taxNature: args.taxNature,
       fixedAssetId: args.fixedAssetId ?? null,
       tiersCode: args.customer,
       openedOn: args.openedOn,
@@ -69,7 +72,7 @@ const createProvisionTool = draftTool({
     const provision = await createProvision(args.companyId, body)
     return {
       provisionId: provision.id,
-      changes: { provisionCreated: provision.id, category: provision.category, account: provision.accountCode, nature: provision.nature, taxDeductible: provision.taxDeductible, reversible: provision.reversible },
+      changes: { provisionCreated: provision.id, category: provision.category, account: provision.accountCode, nature: provision.nature, taxDeductible: provision.taxDeductible, taxNature: provision.taxNature, reversible: provision.reversible },
       reviewUrl: kledgPageUrl(args.companyId, 'provisions'),
       message: `« ${provision.label} » enregistrée : indiquez le montant requis à la clôture, puis préparez les écritures.`,
     }

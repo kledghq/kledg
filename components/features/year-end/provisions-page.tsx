@@ -16,6 +16,7 @@ import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { docsUrl } from '@/lib/docs-links'
 import { CATEGORY_LABELS, NATURE_LABELS, receivableBaseExclTaxCents } from '@/lib/provisions/rules'
+import { deductibilityOf } from '@/lib/provisions/tax'
 import type { ProvisionView } from '@/lib/year-end/get-year-end-inventory.service'
 import type { YearRef } from '@/lib/year-end/inventory'
 import type { DoubtfulReceivable } from '@/lib/provisions/doubtful-receivables.service'
@@ -130,7 +131,7 @@ export function ProvisionsPage({ companyId, group }: { companyId: string; group:
       `${p.accountCode} ${p.accountLabel}`,
       p.category === 'RISK_CHARGE' ? null : CATEGORY_LABELS[p.category],
       NATURE_LABELS[p.nature].toLowerCase(),
-      p.taxDeductible ? null : 'non déductible',
+      { full: null, none: 'non déductible', partial: 'déductible en partie' }[deductibilityOf(p.taxNature, p.taxDeductible)],
       p.fixedAsset ? `${p.fixedAsset.label}, valeur nette ${formatAmount(p.fixedAsset.netBookValueCents / 100)}` : null,
       p.tiersCode ? `client ${p.tiersCode}` : null,
       p.closedOn ? `fin le ${formatDisplayDate(p.closedOn, 'short')}` : null,

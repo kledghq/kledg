@@ -40,7 +40,7 @@ const provision: ProvisionView = {
     [YEAR],
   ),
   id: 'p1', category: 'RISK_CHARGE', label: 'Litige fournisseur', justification: 'Assignation', accountCode: '1511', accountLabel: 'Provisions pour litiges',
-  nature: 'OPERATING', taxDeductible: true, reversible: true, fixedAsset: null, tiersCode: null, openedOn: '2026-02-01', closedOn: null, carriedCents: 0,
+  nature: 'OPERATING', taxDeductible: true, taxNature: 'PROBABLE_LOSS_OR_CHARGE', reversible: true, fixedAsset: null, tiersCode: null, openedOn: '2026-02-01', closedOn: null, carriedCents: 0,
 }
 const grant: GrantView = {
   ...grantYear({ id: 'g1', label: 'Aide régionale', amountCents: 500_000, spreading: 'TENTHS', grantedOn: '2026-04-01', durationYears: null, transferAccountCode: '139', carriedCents: 0, transfers: [] }, YEAR, [YEAR], null),

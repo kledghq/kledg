@@ -59,7 +59,6 @@ import {
   type GoodwillAsset,
   type ManualLine,
   type ManualResult,
-  type NonDeductibleProvision,
   type SubsidiaryDividend,
 } from './adjustments'
 import { nonProfessionalAssetsTest } from './non-professional-assets'
@@ -70,6 +69,7 @@ import { carryBackForm2039, FORM_TITLES, NOT_FROM_THE_BOOKS, sourcesFor, type Ca
 import { partnerInterest, type PartnerInterest } from './partner-interest'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle, type VehicleDepreciationResult } from './vehicle-depreciation'
 import { loadVehicles, type VehicleRow } from './vehicle-register.service'
+import { provisionTaxOfYear, type ProvisionTaxRecord, type ProvisionTaxYear } from '@/lib/provisions/tax'
 import { carriedBackOf, durationOf, LawNotHeldError, reducedRateCeiling, type FiscalYearDuration } from './rules'
 import type { CorporateTaxSource } from './sources'
 
@@ -361,25 +361,52 @@ async function goodwillOf(companyId: string, fy: Fy): Promise<{ assets: Goodwill
   }
 }
 
-/** The movements of the year of the provisions marked not deductible, read on the validated entries of their assessments. */
-async function nonDeductibleProvisionsOf(companyId: string, fiscalYearId: string): Promise<NonDeductibleProvision[]> {
-  const rows = await prisma.provisionAssessment.findMany({
-    where: { companyId, fiscalYearId, provision: { taxDeductible: false }, entry: { status: 'validated' } },
+/**
+ * The provisions with their validated movements up to the closing, for the
+ * deductibility of their dotations and the taxation of their reprises
+ * (provisionTaxOfYear of lib/provisions/tax.ts replays the earlier closings).
+ */
+async function provisionTaxOf(companyId: string, fy: Fy): Promise<ProvisionTaxYear> {
+  const rows = await prisma.provision.findMany({
+    where: { companyId, assessments: { some: { fiscalYear: { endDate: { lte: utc(fy.endDate) } }, entry: { status: 'validated' } } } },
     take: MAX_PROVISIONS,
+    orderBy: { id: 'asc' },
     select: {
-      provision: { select: { label: true } },
-      entry: { select: { lines: { select: { debit: true, credit: true, account: { select: { code: true } } } } } },
+      id: true,
+      label: true,
+      taxNature: true,
+      taxDeductible: true,
+      carriedAmount: true,
+      fixedAsset: { select: { acquisitionValue: true } },
+      assessments: {
+        where: { fiscalYear: { endDate: { lte: utc(fy.endDate) } }, entry: { status: 'validated' } },
+        select: {
+          currentValue: true,
+          fiscalYear: { select: { endDate: true } },
+          entry: { select: { lines: { select: { debit: true, credit: true, account: { select: { code: true } } } } } },
+        },
+      },
     },
   })
-  return rows.map((row) => {
-    const lines = row.entry?.lines ?? []
-    const on = (root: string) => lines.filter((l) => l.account.code.startsWith(root))
-    return {
-      label: row.provision.label,
-      dotationCents: on('68').reduce((sum, l) => sum + cents(l.debit) - cents(l.credit), 0),
-      repriseCents: on('78').reduce((sum, l) => sum + cents(l.credit) - cents(l.debit), 0),
-    }
-  })
+  const records: ProvisionTaxRecord[] = rows.map((p) => ({
+    id: p.id,
+    label: p.label,
+    nature: p.taxNature,
+    conditionsMet: p.taxDeductible,
+    carriedCents: cents(p.carriedAmount),
+    assetCostCents: p.fixedAsset ? cents(p.fixedAsset.acquisitionValue) : null,
+    movements: p.assessments.map((a) => {
+      const lines = a.entry?.lines ?? []
+      const on = (root: string) => lines.filter((l) => l.account.code.startsWith(root))
+      return {
+        closing: day(a.fiscalYear.endDate),
+        dotationCents: on('68').reduce((sum, l) => sum + cents(l.debit) - cents(l.credit), 0),
+        repriseCents: on('78').reduce((sum, l) => sum + cents(l.credit) - cents(l.debit), 0),
+        currentValueCents: a.currentValue === null ? null : cents(a.currentValue),
+      }
+    }),
+  }))
+  return provisionTaxOfYear(records, fy.endDate)
 }
 
 /**
@@ -584,7 +611,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     draftState(companyId, chargeRef),
     options.access ? groupDividends(companyId, fy.id, options.access) : Promise.resolve({ dividends: [] as SubsidiaryDividend[], unreachable: 0 }),
     goodwillOf(companyId, fy),
-    nonDeductibleProvisionsOf(companyId, fy.id),
+    provisionTaxOf(companyId, fy),
     loadVehicles(companyId),
   ])
   const vehicleDepreciation = vehicleDepreciationAdjustments(await depreciatedVehiclesOf(companyId, fy, registered), fy.endDate)
@@ -765,6 +792,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     taxGroupCents: sumWhere(accounts, (code) => code.startsWith('698')),
     acomptes: { recordedCents: paidCents, bookedCents: acomptesBookedCents },
     nonProfessionalAssets: nonProfessionalAssetsTest({ endDate: fy.endDate, accounts, rentsIn706: context.company.legalType === 'SCI' }),
+    provisionNotices: provisions.notices,
     goodwill: {
       deductibleLabels: goodwillLines.deductible.map((a) => a.label),
       unmatchedBookedCents: goodwill.assets.length === 0 ? goodwill.bookedCents : 0,

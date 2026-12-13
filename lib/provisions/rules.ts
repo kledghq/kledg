@@ -29,12 +29,9 @@
  *   risques, 152 provisions pour charges, 29, 39, 49, 59 dépréciations,
  *   681/686/687 dotations, 781/786/787 reprises. The codes of the former
  *   chart (153 to 158) no longer exist.
- * - CGI art. 39, 1-5°: a provision is deductible when it covers losses or
- *   charges nettement précisées that events in progress make probable, is
- *   booked in the accounts of the year and listed on the relevé des
- *   provisions (form 2056, 2033-D in the simplified regime). Not
- *   deductible: retirement allowances (same article), fines and penalties
- *   (CGI art. 39, 2). BOFiP BOI-BIC-PROV-20-10 (conditions de fond) and
+ * - CGI art. 39, 1-5° and 2: the tax deductibility of the dotations, by the
+ *   nature of the provision, is in tax.ts (`provisionDeductibility` of
+ *   @kledg/law). BOFiP BOI-BIC-PROV-20-10 (conditions de fond) and
  *   BOI-BIC-PROV-20-20 (conditions de forme).
  * - The VAT collected on a sale that is cancelled, or whose receivable
  *   becomes definitively irrecoverable, is taken back, so a doubtful
@@ -150,18 +147,6 @@ export function defaultNature(category: ProvisionCategory, accountCode: string):
   if (category === 'RISK_CHARGE') return accountCode.startsWith('1515') ? 'FINANCIAL' : 'OPERATING'
   if (category === 'RECEIVABLE') return accountCode.startsWith('495') ? 'FINANCIAL' : 'OPERATING'
   return allowedNatures(category, accountCode)[0]
-}
-
-/**
- * Deductibility by default of a provision on this account (CGI art. 39):
- * fines and penalties (1514, CGI art. 39, 2) and retirement allowances
- * (1521, CGI art. 39, 1-5°) are not deductible. The user can change it: a
- * provision for taxes (1523) is not deductible when it covers corporate
- * tax (CGI art. 213), for instance.
- */
-// LAW-MISSING: provisions not deductible (fines, retirement allowances), CGI art. 39, 1-5° and 39, 2
-export function defaultTaxDeductible(accountCode: string): boolean {
-  return !(accountCode.startsWith('1514') || accountCode.startsWith('1521'))
 }
 
 /** Goodwill (fonds commercial, 2907): its impairments are never reversed (PCG art. 214-19). */

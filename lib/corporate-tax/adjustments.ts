@@ -31,10 +31,10 @@
  *   fonds acquired from 1 January 2022 to 31 December 2029 (CGI art. 39,
  *   1, 2°, second and third paragraphs, as amended by the loi de finances
  *   pour 2026, art. 13). 2033-B 318, 2058-A WE;
- * - dotations of the provisions marked not deductible (CGI art. 39, 1, 5°:
- *   retirement allowances; art. 39, 2: fines) reintegrated, 2033-B 322,
- *   2058-A WI; their reprises deducted, as already taxed, 2033-B 350,
- *   2058-A WU.
+ * - the non-deductible part of the dotations to provisions (CGI art. 39,
+ *   1, 5° and 2, by the nature of each provision, lib/provisions/tax.ts)
+ *   reintegrated, 2033-B 322, 2058-A WI; the part of their reprises that
+ *   was not deducted, deducted as already taxed, 2033-B 350, 2058-A WU.
  * Not read, because the account alone does not say it: réceptions (6257),
  * gifts, vehicle depreciation above the ceilings of art. 39-4 (needs the
  * CO2 rate), sumptuary expenses: manual lines, flagged by the checks when
@@ -80,6 +80,7 @@
  */
 
 import { deficitCarryForward, goodwillAmortisation, longTermGainTax, patronageReduction } from '@kledg/law'
+import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
 import { NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
@@ -236,21 +237,18 @@ export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCent
   }
 }
 
-/** A provision marked not deductible and its movement of the fiscal year, read on the lines of its entry. */
-export interface NonDeductibleProvision {
-  label: string
-  /** Debit of the 68 lines (dotation), cents. */
-  dotationCents: number
-  /** Credit of the 78 lines (reprise), cents. */
-  repriseCents: number
-}
-
-/** Dotations of non-deductible provisions reintegrated, their reprises deducted (already taxed). */
-export function provisionAdjustments(provisions: readonly NonDeductibleProvision[]): Adjustment[] {
-  const dotations = provisions.filter((p) => p.dotationCents > 0)
-  const reprises = provisions.filter((p) => p.repriseCents > 0)
+/**
+ * The non-deductible part of the dotations added back, the part of the
+ * reprises already taxed deducted (CGI art. 39, 1, 5° and 2,
+ * `provisionDeductibility` and `provisionReversalTaxable` of @kledg/law,
+ * computed by provisionTaxOfYear of lib/provisions/tax.ts). What Kledg
+ * cannot know (`year.notices`) is shown by the check 'provisions'.
+ */
+export function provisionAdjustments(year: ProvisionTaxYear): Adjustment[] {
+  const dotations = year.lines.filter((p) => p.nonDeductibleCents > 0)
+  const reprises = year.lines.filter((p) => p.nonTaxableCents > 0)
   const out: Adjustment[] = []
-  const dotationCents = dotations.reduce((s, p) => s + p.dotationCents, 0)
+  const dotationCents = dotations.reduce((s, p) => s + p.nonDeductibleCents, 0)
   if (dotationCents > 0) {
     out.push({
       id: 'provisions-dotations',
@@ -260,10 +258,10 @@ export function provisionAdjustments(provisions: readonly NonDeductibleProvision
       amountCents: dotationCents,
       form: { simplified: '322', normal: 'WI' },
       source: 'cgi39',
-      hint: `Provisions marquées non déductibles : ${dotations.map((p) => p.label).join(', ')} (CGI, art. 39, 1, 5° ; amendes et pénalités, art. 39, 2). À reporter aussi sur le relevé des provisions (2033-D ou 2058-B).`,
+      hint: `Part non déductible des dotations : ${dotations.map((p) => p.label).join(', ')} (CGI, art. 39, 1, 5° ; amendes et pénalités, art. 39, 2). À reporter aussi sur le relevé des provisions (2033-D ou 2058-B).`,
     })
   }
-  const repriseCents = reprises.reduce((s, p) => s + p.repriseCents, 0)
+  const repriseCents = reprises.reduce((s, p) => s + p.nonTaxableCents, 0)
   if (repriseCents > 0) {
     out.push({
       id: 'provisions-reprises',
@@ -273,7 +271,7 @@ export function provisionAdjustments(provisions: readonly NonDeductibleProvision
       amountCents: repriseCents,
       form: { simplified: '350', normal: 'WU' },
       source: 'cgi39',
-      hint: `Reprises de ${reprises.map((p) => p.label).join(', ')} : leur dotation a été réintégrée, la reprise n’est pas imposée une seconde fois. Si la dotation n’avait pas été réintégrée, compensez cette déduction par une réintégration à la main du même montant.`,
+      hint: `Reprises de ${reprises.map((p) => p.label).join(', ')} : la part de la provision qui n’avait pas été déduite n’est pas imposée une seconde fois (CGI, art. 39, 1, 5°).`,
     })
   }
   return out
