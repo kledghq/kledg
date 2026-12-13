@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { cfeInstalment, corporateTaxInstalmentDates, cvaeInstalments, cvaeLiability, feesReturnThreshold, payrollTaxPaymentFrequency, simplifiedRegimeInstalments } from '@kledg/law'
+import { ca3Periodicity, cfeInstalment, corporateTaxInstalmentDates, cvaeChamberTax, cvaeInstalments, cvaeLiability, cvaeRate, feesReturnThreshold, payrollTaxPaymentFrequency, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/sources'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
@@ -59,6 +59,43 @@ const PAYROLL_FREQUENCY = (() => {
   return law
 })()
 const PAYROLL_RELIEF = reliefAmounts(`${summaryYear}-12-31`)
+/** A law amount the summaries quote for a fixed year or day; throws when @kledg/law holds no rule for it. */
+function heldValue<T extends { applicable: boolean }>(law: T, what: string): Extract<T, { applicable: true }> {
+  if (!law.applicable) throw new Error(`No version of ${what} held by @kledg/law`)
+  return law as Extract<T, { applicable: true }>
+}
+/** CA3 periodicity: the annual VAT threshold of the 2011-2026 version, the turnover thresholds from 2027 (CGI art. 287, 2). */
+const CA3_VAT_THRESHOLD_CENTS = heldValue(ca3Periodicity({ asOf: '2026-01-01', previousYearCents: 0, currentYearCents: 0, annualVatCents: 0 }), 'CGI art. 287 (2026)').annualVatThresholdCents
+const CA3_TURNOVER_THRESHOLDS = heldValue(ca3Periodicity({ asOf: '2027-01-01', previousYearCents: 0, currentYearCents: 0 }), 'CGI art. 287 (2027)').turnoverThresholds
+/** Thresholds of the réel simplifié of 2026, the last year it exists (CIBS art. L162-4 and L162-5). */
+const RSI_2026 = {
+  sales: heldValue(simplifiedVatRegimeThresholds({ asOf: '2026-12-31', year: 2026, activity: 'sales_lodging' }), 'CIBS art. L162-4 (2026)'),
+  other: heldValue(simplifiedVatRegimeThresholds({ asOf: '2026-12-31', year: 2026, activity: 'other' }), 'CIBS art. L162-4 (2026)'),
+}
+/** CVAE figures the summaries quote: no CVAE under the turnover of the zero rate (art. 1586 quater), none due at or under the franchise of art. 1586 septies, the share of each instalment (art. 1679 septies). */
+const CVAE_ZERO_RATE_BELOW_CENTS = lawAmount((year) => {
+  const law = cvaeRate({ year, turnoverCents: 0 })
+  return law.applicable ? { applicable: true, thresholdCents: law.zeroRateBelowCents } : { applicable: false }
+}, 'CGI art. 1586 quater')
+/** Each CVAE instalment as a share of the CVAE of reference (CGI art. 1679 septies, cvaeInstalments), as a French percentage. */
+const CVAE_INSTALMENT_SHARE = (() => {
+  const law = heldValue(cvaeInstalments({ year: 2026, previousYearCvaeCents: 100_000_000, referenceCvaeCents: 100_000_000 }), 'CGI art. 1679 septies (2026)')
+  return percent((law.instalmentCents / 100_000_000) * 100)
+})()
+/** The acompte of the CFE of the current year: its share of the CFE of the year before and its day (CGI art. 1679 quinquies, cfeInstalment). */
+const CFE_INSTALMENT = (() => {
+  const law = heldValue(cfeInstalment({ year: summaryYear, previousYearCfeCents: 100_000_000 }), 'CGI art. 1679 quinquies')
+  if (!law.dueOn) throw new Error('CGI art. 1679 quinquies gives no day for the acompte')
+  const dueOn = new Date(`${law.dueOn}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+  return { share: percent((law.instalmentCents / 100_000_000) * 100), dueOn }
+})()
+// LAW-MISSING: the franchise of 63 € of CGI art. 1586 septies is a boolean of cvaeDue, not an amount the summaries can quote
+/** Taxe additionnelle of CGI art. 1600, III, 1 of a year, as a French percentage. */
+const chamberRate = (year: number) => percent(heldValue(cvaeChamberTax({ year, cvaeCents: 10_000 }), `CGI art. 1600 (${year})`).ratePercent)
+function percent(value: number | null): string {
+  if (value === null) throw new Error('@kledg/law gives no rate')
+  return `${String(Math.round(value * 100) / 100).replace('.', ',')}\u00a0%`
+}
 /** Whole euros with no-break spaces: "152 500 €". */
 const euros = (cents: number) => formatCentsFr(cents).replace(/,00\s€$/, '\u00a0€').replace(/ /g, '\u00a0')
 
@@ -190,7 +227,7 @@ export const RULES = {
     category: 'tva',
     form: 'CA3',
     summary:
-      `Au réel normal, la TVA est déclarée et payée sur CA3 le mois suivant la période, à une date comprise entre le ${VAT_FILING_DAY_MIN} et le ${VAT_FILING_DAY_MAX} selon la forme juridique, le département et le numéro SIREN. Kledg calcule ce jour pour une société dont l'adresse et le SIREN sont renseignés ; sinon il retient le plus tôt possible (le ${defaultVatFilingDay('SARL')} pour une société, le ${defaultVatFilingDay('SA')} pour une SA, le ${defaultVatFilingDay('EI')} pour un entrepreneur individuel). Une période qui comprend de la TVA à l'importation se déclare le 24. Jusqu'en 2026, la déclaration est mensuelle, trimestrielle quand la TVA annuelle est inférieure à 4 000 €. À partir du 1er janvier 2027, elle est trimestrielle quand le chiffre d'affaires majoré des acquisitions taxables ne dépasse pas 1 000 000 € l'année précédente et 1 100 000 € l'année en cours, mensuelle au-delà ou sur option. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.`,
+      `Au réel normal, la TVA est déclarée et payée sur CA3 le mois suivant la période, à une date comprise entre le ${VAT_FILING_DAY_MIN} et le ${VAT_FILING_DAY_MAX} selon la forme juridique, le département et le numéro SIREN. Kledg calcule ce jour pour une société dont l'adresse et le SIREN sont renseignés ; sinon il retient le plus tôt possible (le ${defaultVatFilingDay('SARL')} pour une société, le ${defaultVatFilingDay('SA')} pour une SA, le ${defaultVatFilingDay('EI')} pour un entrepreneur individuel). Une période qui comprend de la TVA à l'importation se déclare le 24. Jusqu'en 2026, la déclaration est mensuelle, trimestrielle quand la TVA annuelle est inférieure à ${euros(CA3_VAT_THRESHOLD_CENTS ?? 0)}. À partir du 1er janvier 2027, elle est trimestrielle quand le chiffre d'affaires majoré des acquisitions taxables ne dépasse pas ${euros(CA3_TURNOVER_THRESHOLDS?.previousYearCents ?? 0)} l'année précédente et ${euros(CA3_TURNOVER_THRESHOLDS?.currentYearCents ?? 0)} l'année en cours, mensuelle au-delà ou sur option. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.`,
     sources: [CGI_287, CGI_287_2027, CIBS_A161_29, CIBS_A161_30, BOI_TVA_DATES],
   },
   'tva-ca12': {
@@ -198,7 +235,7 @@ export const RULES = {
     category: 'tva',
     form: 'CA12',
     summary:
-      "Au réel simplifié, la déclaration annuelle porte sur l'exercice : pour un exercice clos le 31 décembre, CA12 due le deuxième jour ouvré qui suit le 1er mai ; pour un autre exercice, dans les trois mois de la clôture. Le régime simplifié est supprimé au 1er janvier 2027 : la dernière CA12, celle de 2026, est due le 4 mai 2027. Pour un exercice qui ne finit pas le 31 décembre, le régime s'applique jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. La TVA se déclare ensuite sur CA3, trimestrielle par défaut. Quand le régime commence ou cesse un 1er janvier en cours d'exercice, ou qu'aucun exercice n'est clos dans l'année, une déclaration couvre la période depuis le 1er janvier ou jusqu'au 31 décembre (CIBS, art. D162-2). Le régime suppose un chiffre d'affaires sous les seuils des articles L162-4 et L162-5 du CIBS (en 2026, 945 000 € ou 286 000 € l'année précédente, 1 040 000 € ou 323 000 € dans l'année).",
+      `Au réel simplifié, la déclaration annuelle porte sur l'exercice : pour un exercice clos le 31 décembre, CA12 due le deuxième jour ouvré qui suit le 1er mai ; pour un autre exercice, dans les trois mois de la clôture. Le régime simplifié est supprimé au 1er janvier 2027 : la dernière CA12, celle de 2026, est due le 4 mai 2027. Pour un exercice qui ne finit pas le 31 décembre, le régime s'applique jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. La TVA se déclare ensuite sur CA3, trimestrielle par défaut. Quand le régime commence ou cesse un 1er janvier en cours d'exercice, ou qu'aucun exercice n'est clos dans l'année, une déclaration couvre la période depuis le 1er janvier ou jusqu'au 31 décembre (CIBS, art. D162-2). Le régime suppose un chiffre d'affaires sous les seuils des articles L162-4 et L162-5 du CIBS (en 2026, ${euros(RSI_2026.sales.previousYearCents)} pour la vente de biens ou l'hébergement, ${euros(RSI_2026.other.previousYearCents)} pour les autres activités l'année précédente, ${euros(RSI_2026.sales.currentYearCents)} ou ${euros(RSI_2026.other.currentYearCents)} dans l'année).`,
     sources: [CGI_287, CGI_287_2027, CIBS_A161_28, CIBS_D162_2, CIBS_L162_4, CIBS_L162_5, CIBS_A162_7, BOI_TVA_RSI, BOI_TVA_RSI_SHIFTED, RSI_ABOLISHED],
   },
   'tva-acompte': {
@@ -254,7 +291,7 @@ export const RULES = {
     category: 'cvae',
     form: '1329-AC',
     summary:
-      `Quand la CVAE de l'année précédente dépasse ${euros(CVAE_INSTALMENT_CENTS)}, deux acomptes de 50 % de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les 15 juin et 15 septembre avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (9,23 % de l'acompte en 2026 et 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas 750 €. Plus d'acompte à partir de 2030, année de la suppression de la CVAE.`,
+      `Quand la CVAE de l'année précédente dépasse ${euros(CVAE_INSTALMENT_CENTS)}, deux acomptes de ${CVAE_INSTALMENT_SHARE} de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les 15 juin et 15 septembre avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (${chamberRate(2026)} de l'acompte en 2026, ${chamberRate(2027)} en 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas 750 €. Plus d'acompte à partir de 2030, année de la suppression de la CVAE.`,
     sources: [CGI_1679_SEPTIES, CGI_1600, FORM_1329_AC, LF_2025_ART_62],
   },
   'cvae-solde': {
@@ -262,7 +299,7 @@ export const RULES = {
     category: 'cvae',
     form: '1329-DEF',
     summary:
-      "Le solde de la CVAE d'une année, ou toute la CVAE en l'absence d'acompte, est payé avec la déclaration de liquidation 1329-DEF au plus tard le deuxième jour ouvré qui suit le 1er mai de l'année suivante. Pas de CVAE sous 500 000 € de chiffre d'affaires, ni quand son montant ne dépasse pas 63 €. La taxe additionnelle pour frais de chambres de commerce et d'industrie se liquide sur la même déclaration (13,84 % de la CVAE de 2025, 9,23 % de celles de 2026 et 2027, sauf exonération). La dernière 1329-DEF est celle de 2029.",
+      `Le solde de la CVAE d'une année, ou toute la CVAE en l'absence d'acompte, est payé avec la déclaration de liquidation 1329-DEF au plus tard le deuxième jour ouvré qui suit le 1er mai de l'année suivante. Pas de CVAE sous ${euros(CVAE_ZERO_RATE_BELOW_CENTS)} de chiffre d'affaires, ni quand son montant ne dépasse pas 63 €. La taxe additionnelle pour frais de chambres de commerce et d'industrie se liquide sur la même déclaration (${chamberRate(2025)} de la CVAE de 2025, ${chamberRate(2026)} de celle de 2026, ${chamberRate(2027)} de celle de 2027, sauf exonération). La dernière 1329-DEF est celle de 2029.`,
     sources: [CGI_1679_SEPTIES, CVAE_SECTION, CGI_1586_SEPTIES, CGI_1600, LF_2025_ART_62],
   },
   'cfe-acompte': {
@@ -270,7 +307,7 @@ export const RULES = {
     category: 'cfe',
     form: 'CFE',
     summary:
-      `Un acompte de 50 % de la CFE de l'année précédente est payé au plus tard le 15 juin quand cette cotisation atteignait ${euros(CFE_INSTALMENT_CENTS)}. Une date qui tombe un samedi, un dimanche ou un jour férié est reportée au jour ouvrable suivant.`,
+      `Un acompte de ${CFE_INSTALMENT.share} de la CFE de l'année précédente est payé au plus tard le ${CFE_INSTALMENT.dueOn} quand cette cotisation atteignait ${euros(CFE_INSTALMENT_CENTS)}. Une date qui tombe un samedi, un dimanche ou un jour férié est reportée au jour ouvrable suivant.`,
     sources: [CGI_1679_QUINQUIES],
   },
   cfe: {
