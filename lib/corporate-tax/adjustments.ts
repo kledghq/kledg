@@ -118,6 +118,8 @@ export function bookAdjustments(accounts: readonly AccountTotals[], closingDate:
   const vehicleTax = liasseLinesOf(closingDate, 'companyVehicleTax')
   const penalties = liasseLinesOf(closingDate, 'finesAndPenalties')
   const carryBackLines = liasseLinesOf(closingDate, 'carryBackClaim')
+  const incomeTaxRefund = liasseLinesOf(closingDate, 'corporateTaxRefund')
+  const nonProfessionalAssets = liasseLinesOf(closingDate, 'nonProfessionalAssetsTax')
   const out: Array<Adjustment | null> = [
     signed(
       {
@@ -131,8 +133,7 @@ export function bookAdjustments(accounts: readonly AccountTotals[], closingDate:
       debitBalance(accounts, isIncomeTax),
       {
         label: `Reprise d’impôt sur les sociétés (comptes ${IS_ACCOUNTS.charge.number} et 696 créditeurs)`,
-        // LAW-MISSING: the line of the deduction of an IS reversed (credit balance of the IS charge and 696), 2033-B-SD line 350 and 2058-A-SD line XG (notice 2032; liasseAdjustmentLine names only the add-back of the IS)
-        form: { simplified: '350', normal: 'XG' },
+        form: incomeTaxRefund.form,
         hint: 'Un impôt comptabilisé en trop puis repris n’est pas un produit imposable.',
       },
     ),
@@ -165,9 +166,9 @@ export function bookAdjustments(accounts: readonly AccountTotals[], closingDate:
         id: 'books-non-professional-assets',
         origin: 'books',
         label: `Taxe sur les actifs non professionnels (compte ${NON_PROFESSIONAL_ASSETS_ACCOUNT})`,
-        form: { simplified: '324', normal: 'WQ' },
+        form: nonProfessionalAssets.form,
         source: 'cgi235terC',
-        hint: 'La taxe sur les actifs non professionnels n’est pas déductible (CGI, art. 235 ter C, IX, et art. 39, 1, 4°). Case à confirmer sur les formulaires de l’année, pas encore publiés.',
+        hint: 'La taxe sur les actifs non professionnels n’est pas déductible (CGI, art. 235 ter C, IX, et art. 39, 1, 4°).',
       },
       debitBalance(accounts, isNonProfessionalAssetsTax),
       null,
@@ -259,8 +260,7 @@ export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCent
  * computed by provisionTaxOfYear of lib/provisions/tax.ts). What Kledg
  * cannot know (`year.notices`) is shown by the check 'provisions'.
  */
-export function provisionAdjustments(year: ProvisionTaxYear): Adjustment[] {
-  // LAW-MISSING: the lines of the tax result tables for provisions, dotations not deductible added back (2033-B-SD 322, 2058-A-SD WI) and reprises already taxed deducted (2033-B-SD 350, 2058-A-SD WU), notices n° 2033-NOT-SD and 2032-NOT-SD (liasseAdjustmentLine has no provision kind)
+export function provisionAdjustments(year: ProvisionTaxYear, closingDate: string): Adjustment[] {
   const dotations = year.lines.filter((p) => p.nonDeductibleCents > 0)
   const reprises = year.lines.filter((p) => p.nonTaxableCents > 0)
   const out: Adjustment[] = []
@@ -272,7 +272,7 @@ export function provisionAdjustments(year: ProvisionTaxYear): Adjustment[] {
       origin: 'books',
       label: 'Dotations aux provisions non déductibles',
       amountCents: dotationCents,
-      form: { simplified: '322', normal: 'WI' },
+      form: liasseLinesOf(closingDate, 'nonDeductibleProvisions').form,
       source: 'cgi39',
       hint: `Part non déductible des dotations : ${dotations.map((p) => p.label).join(', ')} (CGI, art. 39, 1, 5° ; amendes et pénalités, art. 39, 2). À reporter aussi sur le relevé des provisions (2033-D ou 2058-B).`,
     })
@@ -285,7 +285,7 @@ export function provisionAdjustments(year: ProvisionTaxYear): Adjustment[] {
       origin: 'books',
       label: 'Reprises de provisions non déductibles, déjà taxées',
       amountCents: repriseCents,
-      form: { simplified: '350', normal: 'WU' },
+      form: liasseLinesOf(closingDate, 'nonDeductibleProvisionReversals').form,
       source: 'cgi39',
       hint: `Reprises de ${reprises.map((p) => p.label).join(', ')} : la part de la provision qui n’avait pas été déduite n’est pas imposée une seconde fois (CGI, art. 39, 1, 5°).`,
     })
@@ -322,7 +322,9 @@ export function parentSubsidiaryAdjustments(closing: string, dividends: readonly
   const threshold = formatBp(parentSubsidiaryThresholdBp(closing))
   const rate = formatFraction(parentQuotePartRate(closing))
   const groupRate = formatFraction(parentQuotePartRate(closing, true))
-  // LAW-MISSING: the lines of the tax result tables for the parent-subsidiary regime, dividends deducted net on 2058-A-SD XA with the quote-part in box 2A, or on 2033-B-SD 350 with the quote-part added back on 330, notices n° 2032-NOT-SD and 2033-NOT-SD (liasseAdjustmentLine has no kind for them)
+  // The lines of the dividends and of the quote-part (`liasseAdjustmentLine`): 2058-A-SD XA net with the quote-part in its box 2A, 2033-B-SD 350 with the quote-part added back on 330
+  const dividendLines = liasseLinesOf(closing, 'parentSubsidiaryDividends')
+  const costShareLines = liasseLinesOf(closing, 'parentSubsidiaryCostShare')
   if (regime === 'normal') {
     return {
       qualifying,
@@ -333,8 +335,8 @@ export function parentSubsidiaryAdjustments(closing: string, dividends: readonly
           origin: 'group',
           label: `Dividendes de filiales, régime des sociétés mères, nets de la quote-part de frais et charges de ${rate}`,
           amountCents: total - quotePart,
-          form: { simplified: '350', normal: 'XA' },
-          memo: { simplified: null, normal: '2A', amountCents: quotePart, label: 'Quote-part de frais et charges restant imposable' },
+          form: dividendLines.form,
+          memo: { simplified: null, normal: costShareLines.memo.normal, amountCents: quotePart, label: 'Quote-part de frais et charges restant imposable' },
           source: 'cgi145',
         hint: `Filiales détenues à ${threshold} au moins d’après les associés enregistrés : ${names}. À vérifier : titres nominatifs, conservés deux ans, option pour le régime sur la déclaration.`,
         },
@@ -350,7 +352,7 @@ export function parentSubsidiaryAdjustments(closing: string, dividends: readonly
         origin: 'group',
         label: 'Dividendes de filiales, régime des sociétés mères',
         amountCents: total,
-        form: { simplified: '350', normal: 'XA' },
+        form: dividendLines.form,
         source: 'cgi145',
         hint: `Filiales détenues à ${threshold} au moins d’après les associés enregistrés : ${names}. À vérifier : titres nominatifs, conservés deux ans, option pour le régime sur la déclaration.`,
       },
@@ -360,9 +362,9 @@ export function parentSubsidiaryAdjustments(closing: string, dividends: readonly
         origin: 'group',
         label: `Quote-part de frais et charges de ${rate} sur ces dividendes`,
         amountCents: quotePart,
-        form: { simplified: '330', normal: 'XA' },
+        form: costShareLines.form,
         source: 'cgi216',
-        hint: `Sur le tableau 2033-B, les dividendes sont déduits ligne 350 et la quote-part de ${rate} réintégrée ligne 330. ${groupRate} au lieu de ${rate} dans un groupe intégré : non couvert.`,
+        hint: `Sur le tableau 2033-B, les dividendes sont déduits ligne ${dividendLines.form.simplified} et la quote-part de ${rate} réintégrée ligne ${costShareLines.form.simplified}. ${groupRate} au lieu de ${rate} dans un groupe intégré : non couvert.`,
       },
     ],
   }

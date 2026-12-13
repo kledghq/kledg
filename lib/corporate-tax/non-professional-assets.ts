@@ -128,6 +128,7 @@ export function passiveSharePercent(test: Pick<NonProfessionalAssetsTest, 'passi
 /** Upper bound of the search of the assets threshold, in euros (10 Md€). */
 const SEARCH_MAX_EUROS = 10_000_000_000
 
+// LAW-MISSING: a parameter function giving the figures of the tax on non-professional assets (CGI art. 235 ter C: its rate, the 5 000 000 € of assets of I, A, 1° and the 50 % held by a natural person of I, A, 2°), e.g. nonProfessionalAssetsTaxRules({ asOf }); read meanwhile from nonProfessionalAssetsTax
 /**
  * The figures of the tax on `asOf` the check cites, read from @kledg/law
  * `nonProfessionalAssetsTax`: its rate (a fraction), the market value of

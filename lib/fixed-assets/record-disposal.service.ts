@@ -265,6 +265,7 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
     warnings.push("Une subvention d'investissement finance cette immobilisation : virez au résultat la part qui reste au bilan à la sortie (Subventions d'investissement).")
   }
   if (taxation.taxation === 'IR' && result.gainCents !== 0) {
+    // LAW-MISSING: smallBusinessGainExemption (CGI art. 151 septies) needs the category of activity (sales or accommodation, other, farming) and the average receipts of the exercices closed in the two calendar years before the closing (IV), which the disposal does not hold; 238 quindecies and 151 septies B are not written in @kledg/law
     warnings.push(
       "Exonérations possibles (CGI art. 151 septies selon les recettes, 238 quindecies, 151 septies B pour le long terme) : Kledg ne les applique pas, vérifiez-les avec votre conseil.",
     )

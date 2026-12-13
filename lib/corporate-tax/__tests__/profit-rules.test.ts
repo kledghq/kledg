@@ -131,13 +131,13 @@ describe('provisions non déductibles (CGI art. 39, 1, 5°)', () => {
         { label: 'Litige', dotationCents: e(9_000), repriseCents: 0, nonDeductibleCents: 0, nonTaxableCents: 0 },
       ],
       notices: [],
-    })
+    }, '2025-12-31')
     expect(lines).toEqual([
       expect.objectContaining({ id: 'provisions-dotations', kind: 'reintegration', amountCents: e(6_000), form: { simplified: '322', normal: 'WI' } }),
       expect.objectContaining({ id: 'provisions-reprises', kind: 'deduction', amountCents: e(1_500), form: { simplified: '350', normal: 'WU' } }),
     ])
     expect(lines[0].hint).not.toMatch(/Litige/)
-    expect(provisionAdjustments({ lines: [], notices: [] })).toEqual([])
+    expect(provisionAdjustments({ lines: [], notices: [] }, '2025-12-31')).toEqual([])
   })
 
   it('shows what Kledg does not know as a check', () => {

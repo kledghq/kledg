@@ -89,11 +89,18 @@ describe('annual taxes on vehicles: scales, E85, exemptions', () => {
     expect(vehicleTaxesOfYear({ ...vehicle, usedTo: '2026-01-31' }, 2026)).toMatchObject({ daysUsed: 31 })
   })
 
-  it('says where and when the taxes are declared, by VAT regime', () => {
-    expect(vehicleTaxDeclaration(2026, 'normal')).toMatchObject({ month: '2027-01' })
+  it('says where and when the taxes are declared, by VAT regime (CIBS art. D. 421-48, A. 161-28)', () => {
+    // A calendar year under the monthly or quarterly regime is due with the return of April N+1 since 2025, not January
+    expect(vehicleTaxDeclaration(2026, 'normal')).toMatchObject({ month: '2027-04' })
     expect(vehicleTaxDeclaration(2026, 'normal').label).toContain('3310-A')
+    expect(vehicleTaxDeclaration(2026, 'normal').label).toContain('avril 2027')
+    expect(vehicleTaxDeclaration(2026, 'simplified')).toMatchObject({ month: null })
     expect(vehicleTaxDeclaration(2026, 'simplified').label).toContain('3517')
-    expect(vehicleTaxDeclaration(2026, 'none').label).toContain('3310-A')
+    expect(vehicleTaxDeclaration(2026, 'none')).toMatchObject({ month: '2027-04' })
+    expect(vehicleTaxDeclaration(2026, 'none').label).toContain('régime annuel')
+    // Before the texts @kledg/law holds (2025): a notice, no month
+    expect(vehicleTaxDeclaration(2024, 'normal')).toMatchObject({ month: null })
+    expect(vehicleTaxDeclaration(2024, 'normal').label).toContain('Kledg ne connaît pas')
   })
 })
 

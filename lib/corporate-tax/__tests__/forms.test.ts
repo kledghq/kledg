@@ -106,7 +106,7 @@ describe('parent-subsidiary regime on the form of each regime (CGI art. 216, I)'
 describe('relevé de solde 2572-SD', () => {
   it('sets the credits off in the order of the form, each within the tax due', () => {
     // 100 000 € at 25 % and 42 500 € at 15 %: 25 000 + 6 375 = 31 375 €.
-    const form = balance2572({ filingYear: 2027, normalRateBaseCents: 100_000 * EUR, reducedRateBaseCents: 42_500 * EUR, carriedCreditsCents: [12_000 * EUR], refundableCreditsCents: [5_000 * EUR], acomptesPaidCents: 10_000 * EUR, socialContributionBaseCents: 0 })
+    const form = balance2572({ filingYear: 2027, closingDate: '2026-12-31', normalRateBaseCents: 100_000 * EUR, reducedRateBaseCents: 42_500 * EUR, carriedCreditsCents: [12_000 * EUR], refundableCreditsCents: [5_000 * EUR], acomptesPaidCents: 10_000 * EUR, socialContributionBaseCents: 0 })
     if (!form) throw new Error('2572 not held')
     // The form of 2027 is not published on the day of the test: the one of 2026 serves.
     expect(form).toMatchObject({ millesime: 2026, published: false })
@@ -115,7 +115,7 @@ describe('relevé de solde 2572-SD', () => {
   })
 
   it('caps a carried reduction at the tax and refunds a refundable credit', () => {
-    const form = balance2572({ filingYear: 2026, normalRateBaseCents: 0, reducedRateBaseCents: 20_000 * EUR, carriedCreditsCents: [12_000 * EUR], refundableCreditsCents: [5_000 * EUR], acomptesPaidCents: 0, socialContributionBaseCents: 0 })
+    const form = balance2572({ filingYear: 2026, closingDate: '2025-12-31', normalRateBaseCents: 0, reducedRateBaseCents: 20_000 * EUR, carriedCreditsCents: [12_000 * EUR], refundableCreditsCents: [5_000 * EUR], acomptesPaidCents: 0, socialContributionBaseCents: 0 })
     if (!form) throw new Error('2572 not held')
     const euros = Object.fromEntries(form.lines.map((l) => [l.code, l.euros]))
     // IS 3 000 €: the mécénat reduction (12 000 € on II-B22) brings it to nothing; the relevé asks no payment and
@@ -126,17 +126,17 @@ describe('relevé de solde 2572-SD', () => {
 
   it('fills the form of 2025, whose sub-totals of II-C are II-C25 and II-C26, and the nearest held for an older year', () => {
     const input = { normalRateBaseCents: 100_000 * EUR, reducedRateBaseCents: 42_500 * EUR, carriedCreditsCents: [12_000 * EUR], refundableCreditsCents: [5_000 * EUR], acomptesPaidCents: 10_000 * EUR, socialContributionBaseCents: 0 }
-    const form = balance2572({ filingYear: 2025, ...input })
+    const form = balance2572({ filingYear: 2025, closingDate: '2024-12-31', ...input })
     if (!form) throw new Error('2572 not held')
     expect(form).toMatchObject({ millesime: 2025, published: true })
     const euros = Object.fromEntries(form.lines.map((l) => [l.code, l.euros]))
     expect(euros).toMatchObject({ 'I-A05': 31_375, 'II-B23': 19_375, 'II-C25': 5_000, 'II-C26': 14_375, '01': 4_375, '11': 4_375 })
     expect(euros['II-C24']).toBeUndefined()
-    expect(balance2572({ filingYear: 2024, ...input })).toMatchObject({ millesime: 2025, published: false })
+    expect(balance2572({ filingYear: 2024, closingDate: '2023-12-31', ...input })).toMatchObject({ millesime: 2025, published: false })
   })
 
   it('holds amounts above 2^31 cents and the contribution sociale', () => {
-    const form = balance2572({ filingYear: 2026, normalRateBaseCents: 40_000_000 * EUR, reducedRateBaseCents: 0, carriedCreditsCents: [], refundableCreditsCents: [], acomptesPaidCents: 9_000_000 * EUR, socialContributionBaseCents: 9_237_000 * EUR })
+    const form = balance2572({ filingYear: 2026, closingDate: '2025-12-31', normalRateBaseCents: 40_000_000 * EUR, reducedRateBaseCents: 0, carriedCreditsCents: [], refundableCreditsCents: [], acomptesPaidCents: 9_000_000 * EUR, socialContributionBaseCents: 9_237_000 * EUR })
     if (!form) throw new Error('2572 not held')
     const euros = Object.fromEntries(form.lines.map((l) => [l.code, l.euros]))
     expect(euros).toMatchObject({ 'I-A05': 10_000_000, '01': 1_000_000, 'III-A01': 304_821, '03': 304_821, '11': 1_304_821 })

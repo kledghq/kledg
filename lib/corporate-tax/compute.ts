@@ -43,9 +43,9 @@
  *    off within the IS.
  */
 
-import { carryBack as lawCarryBack, deficitCarryForward, form2033BTaxResult, form2058ATaxResult, type Form2033BTaxResult, type Form2058A } from '@kledg/law'
+import { carryBack as lawCarryBack, carryBackClaim, deficitCarryForward, form2033BTaxResult, form2058ATaxResult, type Form2033BTaxResult, type Form2058A } from '@kledg/law'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
-import { carryBackCap, corporateTaxAsFiled, corporateTaxOf, deficitShareAboveBp, deficitWholeImputationCents, held, LawNotHeldError, liasseMillesimeOf, reducedRateTurnover, roundToEuro, socialContributionOf, type FiscalYearDuration } from './rules'
+import { carryBackCap, corporateTaxAsFiled, corporateTaxOf, deficitShareAboveBp, deficitWholeImputationCents, held, LawNotHeldError, lengthOf, liasseMillesimeOf, reducedRateTurnover, roundToEuro, socialContributionOf, type FiscalYearDuration } from './rules'
 import type { CorporateTaxSourceKey } from './sources'
 
 export type CorporateTaxRegime = 'normal' | 'simplified'
@@ -304,10 +304,24 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
     const rule = held(lawCarryBack({ asOf: input.closingDate, deficitCents, optionCents: requestedCents, previousProfitCents: previousProfit, distributedCents, creditPaidProfitCents: excludedCents }), 'le report en arrière des déficits (CGI, art. 220 quinquies)', input.closingDate)
     const ceilingCents = rule.limitCents
     const carriedBackCents = Math.min(rule.carriedBackCents, deficitCents)
-    // The créance: the excess of IS of the exercice before, at the rates it bore (art. 220 quinquies, I, fourth paragraph).
+    // The créance: the excess of IS of the exercice before, at the rates it bore (art. 220 quinquies, I, fourth paragraph, `carryBackClaim`).
+    // The exercice before is read as filed: the reduced rate as it had it, the turnover and capital set to the values that open or close it (`corporateTaxAsFiled`).
     const previousBases = previous ? corporateTaxAsFiled(previous.closingDate, previousProfit, previous.reducedRate, previous.duration) : null
-    const receivableCents = previous && previousBases
-      ? previousBases.taxCents - corporateTaxAsFiled(previous.closingDate, previousProfit - carriedBackCents, previous.reducedRate, previous.duration).taxCents
+    const receivableCents = previous
+      ? held(
+          carryBackClaim({
+            asOf: input.closingDate,
+            previousClosing: previous.closingDate,
+            previousTaxedProfitCents: previousProfit,
+            carriedBackCents,
+            previousTurnoverCents: 0,
+            previousLength: lengthOf(previous.duration),
+            capitalFullyPaidUp: previous.reducedRate,
+            heldByNaturalPersons75: previous.reducedRate,
+          }),
+          'la créance de report en arrière (CGI, art. 220 quinquies)',
+          input.closingDate,
+        ).claimCents
       : 0
     carryBack = {
       requestedCents,

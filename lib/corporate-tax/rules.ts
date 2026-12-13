@@ -13,7 +13,7 @@
  * - CGI art. 1668, 1, a and b: floor of the last acompte of a large
  *   company, `lastInstalmentMinimum`.
  * - CGI art. 145 and 216: parent-subsidiary regime from 5 % of the capital
- *   and quote-part de frais et charges, `parentSubsidiaryRegime` and
+ *   and quote-part de frais et charges, `parentSubsidiaryThresholds` and
  *   `dividendCostShare`.
  *
  * A day the law holds no rule for throws (French message): Kledg never
@@ -23,7 +23,24 @@
  * points of a percent (500 = 5 %), as lib/group reads them.
  */
 
-import { carryBack, corporateTax, deficitCarryForward, directTaxRounding, dividendCostShare, instalmentExemption, lastInstalmentMinimum, parentSubsidiaryRegime, socialContribution, taxBaseRounding, taxRoundedToEuro, type ExerciceLength } from '@kledg/law'
+import {
+  carryBack,
+  carryBackCap as lawCarryBackCap,
+  corporateTax,
+  corporateTaxRates as lawCorporateTaxRates,
+  deficitCarryForward,
+  deficitCarryForwardLimits,
+  directTaxRounding,
+  dividendCostShare,
+  instalmentExemption,
+  lastInstalmentMinimum,
+  parentSubsidiaryThresholds,
+  socialContribution,
+  socialContributionRates,
+  taxBaseRounding,
+  taxRoundedToEuro,
+  type ExerciceLength,
+} from '@kledg/law'
 import { largestWhere } from '@/lib/utils/largest-where'
 
 const DAY_MS = 86_400_000
@@ -137,14 +154,14 @@ export function lengthOf(duration: FiscalYearDuration): ExerciceLength {
 }
 
 const TWELVE_MONTHS: ExerciceLength = { months: 12 }
-/** A profit of 10 000 €: the IS on it, in euros, is the rate in basis points (always under the reduced-rate ceiling). */
-const RATE_PROBE_CENTS = 1_000_000
 
-/** Normal and reduced rates of art. 219, I on `asOf`, in basis points (`corporateTax`). */
+/** A percent of @kledg/law in basis points (25 gives 2 500). */
+const bpOf = (percent: number) => Math.round(percent * 100)
+
+/** Normal and reduced rates of art. 219, I on `asOf`, in basis points (`corporateTaxRates`). */
 export function corporateTaxRates(asOf: string): { normalBp: number; reducedBp: number } {
-  const probe = (eligible: boolean) =>
-    held(corporateTax({ asOf, taxableProfitCents: RATE_PROBE_CENTS, turnoverCents: 0, length: TWELVE_MONTHS, capitalFullyPaidUp: eligible, heldByNaturalPersons75: eligible }), 'les taux de l’impôt sur les sociétés (CGI, art. 219)', asOf)
-  return { normalBp: probe(false).normalTaxCents / 100, reducedBp: probe(true).reducedTaxCents / 100 }
+  const rule = held(lawCorporateTaxRates({ asOf }), 'les taux de l’impôt sur les sociétés (CGI, art. 219)', asOf)
+  return { normalBp: bpOf(rule.normalRatePercent), reducedBp: bpOf(rule.reducedRatePercent) }
 }
 
 /** Profit taxed at the reduced rate for a fiscal year of `duration` (42 500 € per twelve months, art. 219, I, b), rounded to the euro. */
@@ -290,15 +307,9 @@ export function socialContributionOf(
   return { exempt: rule.exempt, allowanceCents: rule.allowanceCents, baseCents: rule.baseCents, cents: rule.contributionCents }
 }
 
-/** Whether a stake reaches the threshold of the parent-subsidiary regime (5 % of the capital, CGI art. 145, `parentSubsidiaryRegime`). */
+/** Whether a stake reaches the threshold of the parent-subsidiary regime (5 % of the capital, CGI art. 145, 1, b, `parentSubsidiaryThresholds`). */
 export function parentSubsidiaryStakeMet(asOf: string, stakeBp: number): boolean {
-  const share = Math.min(Math.max(stakeBp, 0), 10_000) / 10_000
-  const rule = held(
-    parentSubsidiaryRegime({ asOf, capitalShare: share, votingShare: share, registeredOrDeposited: true, fullOrBareOwnership: true, acquiredOn: asOf }),
-    'le régime des sociétés mères (CGI, art. 145)',
-    asOf,
-  )
-  return rule.ordinaryThresholdMet
+  return stakeBp >= parentSubsidiaryThresholdBp(asOf)
 }
 
 /** Quote-part de frais et charges on the dividends of the parent-subsidiary regime (CGI art. 216, I, `dividendCostShare`): 5 % outside a tax group. */
@@ -312,15 +323,15 @@ export function carriedBackOf(asOf: string, deficitCents: number, requestedCents
   return rule.applicable ? Math.min(rule.carriedBackCents, deficitCents) : null
 }
 
-/** The legal cap of the carry-back of art. 220 quinquies, I in force on `asOf` (1 000 000 €), read from `carryBack` on a profit and a deficit above it. */
+/** The legal cap of the carry-back of art. 220 quinquies, I in force on `asOf` (1 000 000 €), from `carryBackCap`. */
 export function carryBackCap(asOf: string): number {
-  const probe = 1_000_000_000_000
-  return held(carryBack({ asOf, deficitCents: probe, previousProfitCents: probe }), 'le report en arrière des déficits (CGI, art. 220 quinquies)', asOf).limitCents
+  return held(lawCarryBackCap({ asOf }), 'le report en arrière des déficits (CGI, art. 220 quinquies)', asOf).capCents
 }
 
 /** Upper bound of the threshold searches, in euros (10 Md€). */
 const SEARCH_MAX_EUROS = 10_000_000_000
 
+// LAW-MISSING: a parameter function giving the turnover threshold of the last acompte of large companies (CGI art. 1668, 1, a: 250 000 000 €), e.g. lastInstalmentMinimumRules({ asOf }); read meanwhile from lastInstalmentMinimum
 /**
  * Chiffre d'affaires, brought to twelve months, from which the last acompte
  * of a large company has a floor on `asOf` (CGI art. 1668, 1, a; 250 M€),
@@ -332,11 +343,9 @@ export function largeCompanyTurnoverCents(asOf: string): number {
   return (below + 1) * 100
 }
 
-/** Share of the capital from which the parent-subsidiary regime is open on `asOf` (CGI art. 145, 1, b; 5 %), in basis points, read from `parentSubsidiaryRegime`. */
+/** Share of the capital from which the parent-subsidiary regime is open on `asOf` (CGI art. 145, 1, b; 5 %), in basis points, from `parentSubsidiaryThresholds`. */
 export function parentSubsidiaryThresholdBp(asOf: string): number {
-  const below = largestWhere(10_000, (bp) => !parentSubsidiaryStakeMet(asOf, bp))
-  if (below === null || below >= 10_000) throw new LawNotHeldError('le seuil du régime des sociétés mères (CGI, art. 145)', asOf)
-  return below + 1
+  return bpOf(held(parentSubsidiaryThresholds({ asOf }), 'le seuil du régime des sociétés mères (CGI, art. 145)', asOf).capitalSharePercent)
 }
 
 /** Rate of the quote-part de frais et charges (CGI art. 216, I, `dividendCostShare`) as a fraction: 0.05, or within a tax group between members for more than one exercice (0.01 from 2016). */
@@ -348,54 +357,35 @@ export function parentQuotePartRate(asOf: string, inTaxGroup = false): number {
   ).rate
 }
 
-/** Rate of the contribution sociale (CGI art. 235 ter ZC; 3,3 %) on `asOf`, in basis points, read from `socialContribution` on 10 000 € of IS above the allowance. */
+/** Rate of the contribution sociale (CGI art. 235 ter ZC; 3,3 %) on `asOf`, in basis points, from `socialContributionRates`. */
 export function socialContributionRateBp(asOf: string): number {
-  const run = (taxCents: number) =>
-    held(
-      socialContribution({ asOf, corporateTaxCents: taxCents, turnoverCents: 0, length: TWELVE_MONTHS, capitalFullyPaidUp: false, heldByNaturalPersons75: false }),
-      'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)',
-      asOf,
-    )
-  const allowance = run(0).allowanceCents
-  // 3,3 % of 10 000 € is a whole number of euros: the rounding of the contribution does not move it
-  return run(allowance + RATE_PROBE_CENTS).contributionCents / 100
+  return bpOf(held(socialContributionRates({ asOf }), 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf).ratePercent)
 }
 
-/** Profit up to which the deficits are imputed in full on `asOf` (CGI art. 209, I; 1 000 000 €), in cents, read from `deficitCarryForward`. */
+const deficitLimits = (asOf: string) => held(deficitCarryForwardLimits({ asOf }), 'la limite d’imputation des déficits (CGI, art. 209, I)', asOf)
+
+/** Profit up to which the deficits are imputed in full on `asOf` (CGI art. 209, I; 1 000 000 €), in cents, from `deficitCarryForwardLimits`. */
 export function deficitWholeImputationCents(asOf: string): number {
-  const whole = largestWhere(SEARCH_MAX_EUROS, (euros) => euros === 0 || deficitCap(asOf, euros * 100) >= euros * 100)
-  if (whole === null || whole >= SEARCH_MAX_EUROS) throw new LawNotHeldError('la limite d’imputation des déficits (CGI, art. 209, I)', asOf)
-  return whole * 100
+  return deficitLimits(asOf).fixedLimitCents
 }
 
-/** Share of the profit above `deficitWholeImputationCents` the deficits may also absorb on `asOf` (CGI art. 209, I; 50 %), in basis points, read from `deficitCarryForward` on 10 000 € above it. */
+/** Share of the profit above `deficitWholeImputationCents` the deficits may also absorb on `asOf` (CGI art. 209, I; 50 %), in basis points, from `deficitCarryForwardLimits`. */
 export function deficitShareAboveBp(asOf: string): number {
-  const whole = deficitWholeImputationCents(asOf)
-  return Math.round(((deficitCap(asOf, whole + RATE_PROBE_CENTS) - whole) * 10_000) / RATE_PROBE_CENTS)
+  return bpOf(deficitLimits(asOf).shareAbovePercent)
 }
 
 /**
  * Shares of the capital and of the voting rights from which a holding company controlled by non-profit bodies
  * meets the threshold of the parent-subsidiary regime on `asOf` (CGI art. 145, 1, b; 2,5 % and 5 %), in basis
- * points, read from `parentSubsidiaryRegime`; null when the version of the day has no such threshold.
+ * points, from `parentSubsidiaryThresholds`; null when the version of the day has no such threshold.
  */
 export function parentSubsidiaryNonProfitThresholds(asOf: string): { capitalBp: number; votingBp: number } | null {
-  const what = 'le seuil du régime des sociétés mères (CGI, art. 145)'
-  // Eligible by either threshold, for a holding company controlled by non-profit bodies
-  const eligible = (capitalBp: number, votingBp: number) =>
-    held(
-      parentSubsidiaryRegime({ asOf, capitalShare: capitalBp / 10_000, votingShare: votingBp / 10_000, controlledByNonProfitBodies: true, registeredOrDeposited: true, fullOrBareOwnership: true, acquiredOn: asOf }),
-      what,
-      asOf,
-    ).eligible
-  const capital = largestWhere(10_000, (bp) => !eligible(bp, 10_000))
-  if (capital === null || capital >= 10_000) return null
-  const voting = largestWhere(10_000, (bp) => !eligible(capital + 1, bp))
-  // No lower threshold in the version of the day: the ordinary one
-  if (voting === null || voting >= 10_000 || capital + 1 >= parentSubsidiaryThresholdBp(asOf)) return null
-  return { capitalBp: capital + 1, votingBp: voting + 1 }
+  const rule = held(parentSubsidiaryThresholds({ asOf }), 'le seuil du régime des sociétés mères (CGI, art. 145)', asOf)
+  if (rule.derogatoryCapitalSharePercent <= 0 || rule.derogatoryCapitalSharePercent >= rule.capitalSharePercent) return null
+  return { capitalBp: bpOf(rule.derogatoryCapitalSharePercent), votingBp: bpOf(rule.derogatoryVotingSharePercent) }
 }
 
+// LAW-MISSING: a parameter function giving the turnover under which a non-profit body pays no acompte (CGI art. 1668, 1: 84 000 €), e.g. instalmentExemptionRules({ asOf }); read meanwhile from instalmentExemption
 /** Chiffre d'affaires under which a non-profit body of art. 206, 1 bis pays no acompte on `asOf` (CGI art. 1668, 1; 84 000 €), in cents, read from `instalmentExemption`. */
 export function nonProfitAcompteTurnoverCents(asOf: string): number {
   const what = 'les dispenses d’acomptes d’impôt sur les sociétés (CGI, art. 1668, 1)'

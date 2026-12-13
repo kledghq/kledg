@@ -66,8 +66,8 @@
  * art. L. 421-135 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053545036.
  */
 
-import { vehicleCo2TariffNedc, vehicleCo2TariffPower, vehicleCo2TariffWltp, vehicleE85Allowance, vehiclePollutantTariff, vehicleTaxAmount, touristVehicleTaxLine, type PollutantCategory } from '@kledg/law'
-import { LawNotHeldError, mulDivRound } from './rules'
+import { vatReturnDueDate, vehicleCo2TariffNedc, vehicleCo2TariffPower, vehicleCo2TariffWltp, vehicleE85Allowance, vehiclePollutantTariff, vehicleTaxAmount, vehicleTaxExemption, vehicleTaxFilingPeriod, vehicleTaxWeightedTariff, touristVehicleTaxLine, type CibsFilingRegime, type PollutantCategory, type VehicleExemptionGround } from '@kledg/law'
+import { LawNotHeldError } from './rules'
 
 /** Scale of the CO2 tax (CIBS art. L. 421-119-1). */
 export type Co2Scale = 'wltp' | 'nedc' | 'power'
@@ -135,14 +135,25 @@ function periodsOf(from: string, to: string, tariffOn: (day: string) => number):
   return periods
 }
 
-/** The tax of the year: with one tariff, the rule of art. L. 421-107; with several, the weighted average of art. L. 421-108. */
-function amountOf(periods: VehicleTaxPeriod[], asOf: string, daysInYear: number): number {
-  if (periods.length === 1) {
-    const one = vehicleTaxAmount({ asOf, daysUsed: periods[0].days, yearlyTariffCents: periods[0].yearlyTariffCents })
-    if (one.applicable) return one.amountCents
-  }
-  const weighted = periods.reduce((s, p) => s + p.days * p.yearlyTariffCents, 0)
-  return mulDivRound(weighted, 1, daysInYear)
+/**
+ * The tax of the year (CIBS art. L. 421-107): the yearly tariff, or the
+ * average of the tariffs weighted by their days when several follow each
+ * other (art. L. 421-108, `vehicleTaxWeightedTariff`), in proportion of the
+ * days of use (`vehicleTaxAmount`). Null when @kledg/law holds no text for
+ * the year.
+ */
+function amountOf(periods: VehicleTaxPeriod[], asOf: string): { amountCents: number; daysUsed: number; daysInYear: number } | null {
+  const weighted = vehicleTaxWeightedTariff({ asOf, periods: periods.map(({ from, to, yearlyTariffCents }) => ({ from, to, yearlyTariffCents })) })
+  if (!weighted.applicable) return null
+  const amount = vehicleTaxAmount({ asOf, daysUsed: weighted.daysUsed, yearlyTariffCents: weighted.yearlyTariffCents })
+  if (!amount.applicable) return null
+  return { amountCents: amount.amountCents, daysUsed: weighted.daysUsed, daysInYear: amount.daysInYear }
+}
+
+/** Whether a ground exempts the vehicle from a tax on `asOf` (CIBS art. L. 421-123 to L. 421-132, L. 421-136 to L. 421-144, `vehicleTaxExemption`); null when @kledg/law holds no text for it. */
+function exempts(asOf: string, tax: 'co2' | 'pollutants', ground: VehicleExemptionGround): boolean | null {
+  const rule = vehicleTaxExemption({ asOf, tax, ground })
+  return rule.applicable ? rule.exempt : null
 }
 
 /** Yearly CO2 tariff of the vehicle on a day; null when no text is held or the figure of its scale is missing. */
@@ -163,11 +174,16 @@ function co2TariffOn(input: VehicleTaxInput, day: string): { tariffCents: number
 export function vehicleTaxes(input: VehicleTaxInput): VehicleTaxes | null {
   if (input.usedFrom > input.usedTo || input.usedFrom.slice(0, 4) !== input.usedTo.slice(0, 4)) return null
   const year = Number(input.usedFrom.slice(0, 4))
-  const probe = vehicleTaxAmount({ asOf: input.usedTo, daysUsed: 1, yearlyTariffCents: 0 })
-  if (!probe.applicable) return null
-  const daysInYear = probe.daysInYear
-  const exemption = input.exemption ?? null
-  const co2Exemption = exemption ?? (input.pollutantCategory === 'E' ? 'electric-or-hydrogen' : null)
+  const yearEnd = `${year}-12-31`
+  const ground = input.exemption ?? null
+  // The ground recorded for the whole period, read on the last day of use; electricity and hydrogen (category E) exempt from the CO2 tax only (L. 421-124), the pollutant tax having a tariff of 0 € for them
+  const groundExempts = (tax: 'co2' | 'pollutants') => (ground ? exempts(input.usedTo, tax, ground) : false)
+  const co2ByGround = groundExempts('co2')
+  const pollutantsByGround = groundExempts('pollutants')
+  const co2ByEnergy = input.pollutantCategory === 'E' ? exempts(input.usedTo, 'co2', 'electric-hydrogen') : false
+  if (co2ByGround === null || pollutantsByGround === null || co2ByEnergy === null) return null
+  const co2Exemption: VehicleTaxes['co2Exemption'] = co2ByGround ? ground : co2ByEnergy ? 'electric-or-hydrogen' : null
+  const pollutantsExemption: VehicleExemption | null = pollutantsByGround ? ground : null
   let missing = false
   let e85Applied = false
   const co2Periods = periodsOf(input.usedFrom, input.usedTo, (day) => {
@@ -178,15 +194,17 @@ export function vehicleTaxes(input: VehicleTaxInput): VehicleTaxes | null {
     return tariff?.tariffCents ?? 0
   })
   const pollutantPeriods = periodsOf(input.usedFrom, input.usedTo, (day) => {
-    if (exemption) return 0
+    if (pollutantsExemption) return 0
     const rule = vehiclePollutantTariff({ asOf: day, category: input.pollutantCategory })
     return rule.applicable && rule.tariffProvided ? rule.tariffCents : 0
   })
   if (missing) return null
-  const daysUsed = co2Periods.reduce((s, p) => s + p.days, 0)
-  const co2 = { periods: co2Periods, amountCents: amountOf(co2Periods, `${year}-12-31`, daysInYear) }
-  const pollutants = { periods: pollutantPeriods, amountCents: amountOf(pollutantPeriods, `${year}-12-31`, daysInYear) }
-  return { daysUsed, daysInYear, scale: input.scale, e85Applied, co2Exemption, pollutantsExemption: exemption, co2, pollutants, totalCents: co2.amountCents + pollutants.amountCents }
+  const co2Amount = amountOf(co2Periods, yearEnd)
+  const pollutantsAmount = amountOf(pollutantPeriods, yearEnd)
+  if (!co2Amount || !pollutantsAmount) return null
+  const co2 = { periods: co2Periods, amountCents: co2Amount.amountCents }
+  const pollutants = { periods: pollutantPeriods, amountCents: pollutantsAmount.amountCents }
+  return { daysUsed: co2Amount.daysUsed, daysInYear: co2Amount.daysInYear, scale: input.scale, e85Applied, co2Exemption, pollutantsExemption, co2, pollutants, totalCents: co2.amountCents + pollutants.amountCents }
 }
 
 /** A vehicle of the register, as the taxes read it. */
@@ -206,19 +224,6 @@ export function vehicleTaxesOfYear(vehicle: TaxedVehicle, year: number): Vehicle
 /** How a company declares the taxes of a calendar year, by its VAT regime. */
 export type VehicleTaxVatRegime = 'normal' | 'simplified' | 'none'
 
-/**
- * Where and when the taxes of a calendar year are declared and paid: the
- * declarative period is the calendar year for a company at the monthly or
- * quarterly VAT regime (CIBS art. D. 421-48) and for one that is not
- * identified for VAT (art. D. 161-26, 2° and D. 161-27, 5°), on annex
- * 3310-A (lines 117 and 118) in January of the next year; a company at the
- * simplified VAT regime declares them on its yearly return 3517-S (lines
- * 70B and 70C; art. D. 161-27, 4°).
- * Sources: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049804000,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049803712,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049803714;
- * forms 3310-A-SD and 3517-S-SD 2026.
- */
 /** Latest millésime of the 3310-A and 3517-S whose vehicle tax lines @kledg/law holds. */
 const LATEST_VEHICLE_TAX_FORM_MILLESIME = 2026
 
@@ -233,17 +238,40 @@ function vehicleTaxLines(form: '3310-A' | '3517-S', millesime: number): string {
   return `lignes ${lines[0]} et ${lines[1]}`
 }
 
+/** The régime déclaratif of CIBS art. D. 161-26 of each VAT regime of the register: a company that files no VAT return is at the annual one. */
+const FILING_REGIMES = { normal: 'monthly', simplified: 'simplified', none: 'annual' } as const satisfies Record<VehicleTaxVatRegime, CibsFilingRegime>
+
+/** "avril 2027" of a month (yyyy-mm). */
+const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+/**
+ * Where and when the taxes of a calendar year are declared and paid, from
+ * @kledg/law `vehicleTaxFilingPeriod` (CIBS art. D. 421-48, D. 161-27): the
+ * calendar year for a company at the monthly or quarterly VAT regime, on
+ * annex 3310-A (lines 117 and 118), due with the return of April of the next
+ * year (CIBS art. A. 161-28, `vatReturnDueDate`); the exercice for a company
+ * at the simplified regime, on its yearly return 3517-S (lines 70B and
+ * 70C); the calendar year for one that files no VAT return (annual regime).
+ * The filing day of the month (15th to 24th, `vatFilingDay`) does not move
+ * the month shown. A year before the texts held (2025) gives a notice.
+ */
 export function vehicleTaxDeclaration(year: number, regime: VehicleTaxVatRegime): { month: string | null; label: string } {
   const next = year + 1
-  if (regime === 'simplified') {
+  const periodEnd = `${year}-12-31`
+  const filing = vehicleTaxFilingPeriod({ asOf: periodEnd, regime: FILING_REGIMES[regime] })
+  if (!filing.applicable) return { month: null, label: new LawNotHeldError('la période de déclaration des taxes sur les véhicules (CIBS, art. D. 421-48)', periodEnd).message }
+  if (filing.form === '3517-S') {
     return { month: null, label: `Avec la déclaration annuelle de TVA 3517-S (CA12), ${vehicleTaxLines('3517-S', next)}, de l’exercice au cours duquel l’année ${year} s’achève.` }
   }
-  const lines = vehicleTaxLines('3310-A', next)
-  return {
-    month: `${next}-01`,
-    label:
-      regime === 'normal'
-        ? `En janvier ${next}, sur l’annexe 3310-A (${lines}) de la déclaration de TVA de décembre ou du quatrième trimestre ${year}.`
-        : `En janvier ${next}, sur l’annexe 3310-A (${lines}), déposée seule par une entreprise qui ne déclare pas de TVA.`,
+  const due = vatReturnDueDate(
+    filing.form === '3310-A'
+      ? { asOf: periodEnd, regime: 'monthly_or_quarterly', period: 'calendar_year', periodEnd, filingDay: 24 }
+      : { asOf: periodEnd, regime: 'annual', period: 'calendar_year', periodEnd },
+  )
+  const month = due.applicable && due.dueDate ? due.dueDate.slice(0, 7) : null
+  const when = month ? `En ${monthLabel(month)}` : 'À l’échéance de la déclaration (date non disponible dans @kledg/law)'
+  if (filing.form === '3310-A') {
+    return { month, label: `${when}, sur l’annexe 3310-A (${vehicleTaxLines('3310-A', next)}) de la déclaration de TVA du mois ou du trimestre (CIBS, art. D. 421-48 et A. 161-28).` }
   }
+  return { month, label: `${when}, sur la déclaration du régime annuel, par une entreprise qui ne déclare pas de TVA (CIBS, art. D. 161-27 et A. 161-28).` }
 }

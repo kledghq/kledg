@@ -47,7 +47,7 @@ import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { corporateTaxInstalmentReference, corporateTaxLiability, deficitCarryForward, reducedRateCapitalConditions, type CompanyForm } from '@kledg/law'
+import { corporateTaxInstalmentReference, corporateTaxLiability, deficitCarryForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
 import { mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
 import { balance2572, type Balance2572 } from './form-2572'
 import {
@@ -100,8 +100,6 @@ const TAX_FORM: Record<string, CompanyForm | null> = { SASU: 'SAS', SAS: 'SAS', 
  */
 function incomeTaxForm(legalType: string | null | undefined, closing: string): boolean {
   if (!legalType) return false
-  // LAW-MISSING: the profits of an entrepreneur individuel taxed at the impôt sur le revenu unless he opts for the IS, CGI art. 1655 sexies (no form of art. 206 in corporateTaxLiability)
-  if (legalType === 'EI') return true
   const form = TAX_FORM[legalType]
   if (!form) return false
   const law = corporateTaxLiability({ asOf: closing, form })
@@ -272,9 +270,14 @@ type Fy = CompanyContext['fiscalYears'][number]
 /** Whether the company is subject to IS for a fiscal year, and at which regime. */
 export function corporateTaxStatusOf(company: CompanyContext['company'], fy: Pick<Fy, 'endDate'>): { status: 'ready'; regime: CorporateTaxRegime } | { status: 'not-subject' | 'missing-regime' } {
   const regime = corporateTaxRegimeAt(company, fy.endDate)
+  const value = corporateTaxRegimeValueAt(company, fy.endDate)
+  // An entrepreneur individuel is at the IS only by the option for the assimilation to an EURL, open outside the micro regimes (CGI art. 1655 sexies): the IS regime recorded is that option
+  if (company.legalType === 'EI') {
+    const law = soleTraderCorporateTax({ asOf: fy.endDate, kind: 'soleTrader', microRegime: value === 'micro', opted: regime !== null })
+    return law.applicable && law.corporateTax && regime ? { status: 'ready', regime } : { status: 'not-subject' }
+  }
   if (regime) return { status: 'ready', regime }
   // Micro regime, or the impôt sur le revenu recorded (lib/companies/profit-taxation.ts), or a form at IR by default
-  const value = corporateTaxRegimeValueAt(company, fy.endDate)
   if (value === 'micro' || value === INCOME_TAX_REGIME || incomeTaxForm(company.legalType, fy.endDate)) return { status: 'not-subject' }
   return { status: 'missing-regime' }
 }
@@ -709,7 +712,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const manualLines = parseList(ManualLineSchema, row?.manualLines)
   const books = bookAdjustments(accounts, fy.endDate)
   const goodwillLines = goodwillAdjustments(goodwill.assets, goodwill.bookedCents, fy.endDate)
-  const provisionLines = provisionAdjustments(provisions)
+  const provisionLines = provisionAdjustments(provisions, fy.endDate)
   const parent = parentSubsidiaryAdjustments(fy.endDate, group.dividends, regime)
   const manual = manualAdjustments(manualLines, { closing: fy.endDate, turnoverCents: sig.chiffreAffairesCents })
   const interestBookedCents = Math.max(sumWhere(accounts, (code) => code.startsWith('6615')), 0)
@@ -822,6 +825,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const unanswered: string[] = []
   if (computation.eligibility.turnoverOk) {
     if (capitalPaidUp === null) unanswered.push('Le capital est-il entièrement libéré ?')
+    // LAW-MISSING: a parameter function giving the share natural persons must hold for the reduced rate (CGI art. 219, I, b: 75 %); reducedRateCapitalConditions answers only for a given share
     if (naturalPersons75 === null) unanswered.push('Le capital est-il détenu à 75 % au moins par des personnes physiques, directement ou par des sociétés qui remplissent les mêmes conditions ?')
   }
   const checks = corporateTaxChecks({
@@ -865,6 +869,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   })
   const form2572 = balance2572({
     filingYear: Number((solde?.legalDate ?? addMonthsEom(fy.endDate, 4)).slice(0, 4)),
+    closingDate: fy.endDate,
     normalRateBaseCents: computation.normalRate.baseCents,
     reducedRateBaseCents: computation.reducedRate.baseCents,
     carriedCreditsCents: manual.credits.filter((credit) => credit.nonRefundable).map((credit) => credit.amountCents),

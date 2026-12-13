@@ -13,16 +13,13 @@ import type { CorporateTaxComputation, CorporateTaxRegime } from './compute'
 import { CORPORATE_TAX_SOURCES, type CorporateTaxSource } from './sources'
 import { carryBackClaimRefund, carryBackClaimUse, form2039, longTermGainRate, type LongTermGainKind } from '@kledg/law'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
-import { rentalContributionAcompte } from './acomptes'
+import { releve2571Rates } from './acomptes'
 import { applyRate, carryBackCap, corporateTaxRates, held, largeCompanyTurnoverCents, LawNotHeldError, mulDivRound, nonProfitAcompteTurnoverCents, parentSubsidiaryNonProfitThresholds, parentSubsidiaryThresholdBp, roundTaxToEuro } from './rules'
 
 export const FORM_TITLES: Record<CorporateTaxRegime, string> = {
   simplified: 'Déclaration 2065-SD et tableau 2033-B-SD (régime simplifié)',
   normal: 'Déclaration 2065-SD et tableau 2058-A-SD (régime réel normal)',
 }
-
-/** Rents fed to the relevé d'acompte to read the rate of the contribution sur les revenus locatifs (100 000 €). */
-const RENT_PROBE_CENTS = 10_000_000
 
 /**
  * What Kledg cannot read in the books: listed with every worksheet (page,
@@ -35,7 +32,7 @@ export function notFromTheBooks(asOf: string): string[] {
   const rate = (kind: LongTermGainKind) => held(longTermGainRate({ asOf, kind }), 'les taux des plus-values à long terme (CGI, art. 219, I, a)', asOf)
   const participation = rate('participation_shares')
   const nonProfit = parentSubsidiaryNonProfitThresholds(asOf)
-  const rentalBp = (rentalContributionAcompte(asOf, RENT_PROBE_CENTS).grossCents * 10_000) / RENT_PROBE_CENTS
+  const rentalBp = Math.round(releve2571Rates(asOf).rentalRatePercent * 100)
   return [
     'Les opérations qui ne sont pas comptabilisées dans Kledg, et les écritures validées après la préparation.',
     'Dépenses somptuaires (chasse, pêche, yachts, résidences de plaisance) et charges non déductibles de l’article 39, 4 du CGI, dont le montant est soumis à l’approbation des associés (art. 223 quater).',
