@@ -6,6 +6,7 @@ import { Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DateInput } from '@/components/ui/date-input'
 import { FileInput } from '@/components/ui/file-input'
 import { Textarea } from '@/components/ui/textarea'
 import { Field, formatAmount } from '@/components/shared'
@@ -19,6 +20,8 @@ export interface CategoryChoice {
   categoryId: string
   answers: Answers
   note: string
+  /** Day the service of a supplier established outside France was performed (self-assessed VAT); empty: not given. */
+  serviceDate?: string
 }
 
 interface CategoryDialogProps {
@@ -45,6 +48,7 @@ function CategoryDialogBody({ expense, onOpenChange, onConfirm, onReceipt, initi
   const [categoryId, setCategoryId] = React.useState<string | null>(expense.suggestion.categoryId)
   const [answers, setAnswers] = React.useState<Answers>(expense.suggestion.answers)
   const [note, setNote] = React.useState(initialNote)
+  const [serviceDate, setServiceDate] = React.useState('')
   const [sending, setSending] = React.useState(false)
 
   const categories = categoriesForSide(expense.side)
@@ -69,6 +73,8 @@ function CategoryDialogBody({ expense, onOpenChange, onConfirm, onReceipt, initi
           exploitantMeal: { year: Number(expense.date.slice(0, 4)) },
         }).mealSplit ?? null)
       : null
+  // A service of a supplier established outside France: its self-assessed VAT is due on the day it was performed (CGI art. 269, 2, b bis)
+  const selfAssessed = resolution?.status === 'ready' && resolution.posting.vatRule === 'self-assessed' && resolution.kind !== 'other'
   const mealUnknown = expense.mealRule === 'unknown' && resolution?.status === 'ready' && isExploitantMeal(resolution.answers)
 
   return (
@@ -150,6 +156,17 @@ function CategoryDialogBody({ expense, onOpenChange, onConfirm, onReceipt, initi
           </fieldset>
         ) : null}
 
+        {selfAssessed ? (
+          <Field
+            label="Date de réalisation de la prestation"
+            htmlFor="service-date"
+            optional
+            hint="Si la prestation a été réalisée un mois antérieur au paiement, Kledg comptabilise la TVA autoliquidée à cette date, pour qu’elle soit déclarée sur la bonne période."
+          >
+            <DateInput id="service-date" value={serviceDate} onValueChange={setServiceDate} />
+          </Field>
+        ) : null}
+
         <Field label="Note pour votre comptable" optional hint={category?.notePrompt}>
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} rows={2} placeholder="ex. déjeuner avec Studio Nord" />
         </Field>
@@ -181,7 +198,7 @@ function CategoryDialogBody({ expense, onOpenChange, onConfirm, onReceipt, initi
           <Button
             loading={busy}
             disabled={!ready || Boolean(expense.blockedReason)}
-            onClick={() => category && onConfirm(expense, { categoryId: category.id, answers: chosen, note })}
+            onClick={() => category && onConfirm(expense, { categoryId: category.id, answers: chosen, note, ...(selfAssessed && serviceDate ? { serviceDate } : {}) })}
           >
             {expense.side === 'credit' ? 'Classer la recette' : 'Classer la dépense'}
           </Button>

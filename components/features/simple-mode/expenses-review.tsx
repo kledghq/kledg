@@ -192,7 +192,7 @@ export function ExpensesReview({ companyId, side = 'debit' }: { companyId: strin
     else toast.success(message)
   }
 
-  const confirm = async (expense: ExpenseToReview, body: { categoryId?: string; ruleId?: string; invoiceId?: string; answers?: Answers; note?: string }) => {
+  const confirm = async (expense: ExpenseToReview, body: { categoryId?: string; ruleId?: string; invoiceId?: string; answers?: Answers; note?: string; serviceDate?: string }) => {
     setBusyFor(expense.id, true)
     try {
       const response = await fetch(`/api/simple/expenses/${encodeURIComponent(expense.id)}/confirm`, {
@@ -219,7 +219,7 @@ export function ExpensesReview({ companyId, side = 'debit' }: { companyId: strin
   }
 
   const confirmChoice = (expense: ExpenseToReview, choice: CategoryChoice) =>
-    confirm(expense, { categoryId: choice.categoryId, answers: choice.answers, note: choice.note.trim() || undefined })
+    confirm(expense, { categoryId: choice.categoryId, answers: choice.answers, note: choice.note.trim() || undefined, serviceDate: choice.serviceDate || undefined })
 
   const confirmAll = async () => {
     if (!data) return

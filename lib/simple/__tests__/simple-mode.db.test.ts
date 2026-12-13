@@ -239,6 +239,44 @@ describe.skipIf(!available)('simple mode (PostgreSQL)', () => {
     ])
   })
 
+  it('books the self-assessed VAT of a foreign service on the day it was performed, in an entry of its own (CGI art. 269, 2, b bis; GAPS 35)', async () => {
+    await addAccountant()
+    const notion = await transaction(a, 'CB NOTION LABS INC', 10)
+    const response = await confirm('owner', notion.id, { categoryId: 'logiciels', answers: { 'supplier-vat': 'foreign' }, serviceDate: '2026-02-20' })
+    expect(response.status).toBe(201)
+    const result = await response.json()
+    expect(result).toMatchObject({ status: 'draft' })
+    expect(result.vatNote).toMatch(/Prestation réalisée le 20\/02\/2026.*écriture à part/)
+    // The bank entry keeps the price
+    expect(linesOf(await entryOf(result.entryId))).toEqual([
+      ['5121', 0, 1_000],
+      ['6511', 1_000, 0],
+    ])
+    const row = await prisma.simpleModeEntry.findFirstOrThrow({ where: { entryId: result.entryId } })
+    expect(row.serviceDate?.toISOString().slice(0, 10)).toBe('2026-02-20')
+    const due = await prisma.accountingEntry.findUniqueOrThrow({ where: { id: row.vatDueEntryId! }, include: { journal: true } })
+    expect(due).toMatchObject({ status: 'draft', journal: { code: 'OD' } })
+    expect(due.date.toISOString().slice(0, 10)).toBe('2026-02-20')
+    expect(linesOf(await entryOf(due.id))).toEqual([
+      ['4452', 0, 200],
+      ['44566', 200, 0],
+    ])
+    // Undoing the reconciliation deletes both drafts
+    const undo = await call('accountant', 'reconcile', 'DELETE', `/api/transactions/${notion.id}/reconcile`, { params: { id: notion.id } })
+    expect(undo.status).toBe(200)
+    expect(await prisma.accountingEntry.count({ where: { id: { in: [result.entryId, due.id] } } })).toBe(0)
+
+    // Performed in the month of the payment: the VAT stays in the bank entry. Before any fiscal year: it stays too, and the note says so
+    const same = await transaction(a, 'CB NOTION LABS INC', 10)
+    const inMonth = await (await confirm('owner', same.id, { categoryId: 'logiciels', answers: { 'supplier-vat': 'foreign' }, serviceDate: '2026-03-02' })).json()
+    expect(linesOf(await entryOf(inMonth.entryId)).map((l) => l[0])).toEqual(['4452', '44566', '5121', '6511'])
+    const old = await transaction(a, 'CB NOTION LABS INC', 10)
+    const before = await (await confirm('owner', old.id, { categoryId: 'logiciels', answers: { 'supplier-vat': 'foreign' }, serviceDate: '2025-11-30' })).json()
+    expect(linesOf(await entryOf(before.entryId)).map((l) => l[0])).toEqual(['4452', '44566', '5121', '6511'])
+    expect(before.vatNote).toContain('aucune écriture ne peut plus être passée ce jour-là')
+    expect(await prisma.simpleModeEntry.count({ where: { vatDueEntryId: { not: null } } })).toBe(0)
+  })
+
   it('with an accountant member, leaves a draft to validate, which the accountant validates through the usual route', async () => {
     await addAccountant()
     const meal = await transaction(a, 'CB LE PETIT BISTROT', 64.5, { day: '2026-09-25' })
