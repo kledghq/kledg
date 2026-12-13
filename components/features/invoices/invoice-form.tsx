@@ -55,7 +55,9 @@ const formSchema = z.object({
   qontoStatus: z.enum(['finalized', 'draft']).optional(),
   issueDate: z.string().min(1, 'La date est requise'),
   dueDate: z.string(),
-  typeCode: z.enum(['380', '381']),
+  /** Day of the delivery or of the service, when it differs from the invoice date; empty: none. */
+  deliveryDate: z.string().optional(),
+  typeCode: z.enum(['380', '381', '386']),
   label: z.string().max(500),
   lines: z.array(lineSchema).min(1, 'Ajoutez au moins une ligne'),
   /** A purchase whose VAT the company owes (lib/invoices/reverse-charge.ts); absent or NONE: none. */
@@ -176,7 +178,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
 
   // Qonto does not let Kledg create credit notes: an avoir is numbered by Kledg.
   React.useEffect(() => {
-    if (typeCode === '381' && choice === 'qonto') setValue('numbering', 'kledg')
+    if (typeCode !== '380' && choice === 'qonto') setValue('numbering', 'kledg')
   }, [typeCode, choice, setValue])
 
   const typed = numberIsTyped(sale, choice, numbering, edited)
@@ -235,6 +237,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
         number: typed ? values.number : (edited?.number ?? null),
         issueDate: values.issueDate,
         dueDate: values.dueDate || null,
+        deliveryDate: values.deliveryDate || null,
         typeCode: values.typeCode,
         label: values.label || null,
         ...(sale
@@ -306,7 +309,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                     className="flex-wrap"
                   >
                     {numbering?.qonto.connected ? (
-                      <ToggleGroupItem value="qonto" disabled={!numbering.qonto.active || typeCode === '381'}>
+                      <ToggleGroupItem value="qonto" disabled={!numbering.qonto.active || typeCode !== '380'}>
                         Créer la facture dans Qonto
                       </ToggleGroupItem>
                     ) : null}
@@ -424,6 +427,18 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
           >
             <Controller control={control} name="dueDate" render={({ field }) => <DateInput id="invoice-due-date" value={field.value} onValueChange={field.onChange} />} />
           </Field>
+          <Field
+            label={typeCode === '386' ? 'Date de versement de l’acompte' : 'Date de livraison ou de réalisation'}
+            htmlFor="invoice-delivery-date"
+            optional
+            hint={
+              sale
+                ? 'Si elle diffère de la date de la facture\u00a0: la facture la mentionne (CGI, annexe II, art. 242 nonies A, I, 10°).'
+                : 'Si elle diffère de la date de la facture. Pour un achat en autoliquidation, Kledg date la TVA due par la société d’après cette date.'
+            }
+          >
+            <Controller control={control} name="deliveryDate" render={({ field }) => <DateInput id="invoice-delivery-date" value={field.value ?? ''} onValueChange={field.onChange} />} />
+          </Field>
           <div className="space-y-2">
             <p className="text-sm font-medium">Type</p>
             <Controller
@@ -440,9 +455,15 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                 >
                   <ToggleGroupItem value="380">Facture</ToggleGroupItem>
                   <ToggleGroupItem value="381">Avoir</ToggleGroupItem>
+                  <ToggleGroupItem value="386">Acompte</ToggleGroupItem>
                 </ToggleGroup>
               )}
             />
+            {typeCode === '386' ? (
+              <p className="text-muted-foreground text-xs" data-testid="deposit-hint">
+                Facture d’acompte&nbsp;: comptabilisée en avances et acomptes ({sale ? '4191' : '4091'}), sa TVA est exigible à l’encaissement de l’acompte, y compris pour une livraison de biens (CGI art. 269, 2, a).
+              </p>
+            ) : null}
           </div>
           <Field label="Libellé" optional>
             <Input {...register('label')} placeholder="ex. Maintenance de septembre" />

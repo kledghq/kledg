@@ -52,6 +52,7 @@ export default function EditInvoicePage() {
             numbering: 'kledg',
             issueDate: invoice.issueDate,
             dueDate: invoice.dueDate,
+            deliveryDate: invoice.deliveryDate ?? '',
             typeCode: invoice.typeCode,
             label: invoice.label ?? '',
             ...(invoice.reverseCharge ? { reverseCharge: invoice.reverseCharge.kind, reverseChargeRateBp: String(invoice.reverseCharge.rateBp) } : {}),

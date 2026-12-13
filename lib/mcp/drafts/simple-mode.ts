@@ -36,6 +36,13 @@ export function registerSimpleModeDraftTools(register: RegisterDraftTool): void 
         invoiceId: z.string().min(1).max(64).optional().describe('Open sales invoice a credit pays (suggestion.invoice.invoiceId), instead of a category.'),
         answers: z.record(z.string().max(40), z.string().max(40)).optional().describe('Answer to the category question, { questionId: answerId }, e.g. { "durable": "durable" }.'),
         note: z.string().max(1000).optional().describe('Note for the accountant (the guests of a business meal...).'),
+        serviceDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu\u00a0: AAAA-MM-JJ')
+          .optional()
+          .describe(
+            'Day the service of a supplier established outside France was performed (self-assessed VAT, the supplier-vat answer foreign), when the user knows it: its VAT is due that day (CGI art. 269, 2, b bis; CIBS art. L214-7 from 2027). In an earlier month than the payment, the VAT goes to a second draft entry dated that day (vatNote says so). Ignored for other categories.',
+          ),
       },
       permission: [{ banking: ['reconcile'] }, { entries: ['create'] }],
       destructive: false,
@@ -44,7 +51,7 @@ export function registerSimpleModeDraftTools(register: RegisterDraftTool): void 
         const result = await confirmExpense(
           args.companyId,
           args.transactionId,
-          { categoryId: args.categoryId, ruleId: args.ruleId, invoiceId: args.invoiceId, answers: args.answers, note: args.note, learn: false },
+          { categoryId: args.categoryId, ruleId: args.ruleId, invoiceId: args.invoiceId, answers: args.answers, note: args.note, serviceDate: args.serviceDate ?? null, learn: false },
           { userId: access.user.id, canValidate: false, source: 'mcp' },
         )
         return {

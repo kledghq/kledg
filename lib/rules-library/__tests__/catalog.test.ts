@@ -173,6 +173,8 @@ describe('rules library catalog', () => {
 
   it('self-assesses 20 % on a service of a supplier established outside France (CGI art. 283, 2)', async () => {
     const template = ruleTemplateById('github')!
+    // The BOFiP source names the text in force on each side of 2027 (GAPS 38)
+    expect(template.sources.map((s) => s.label)).toContain('BOI-TVA-DECLA-10-10-20 (autoliquidation, CGI art. 283, 2 jusqu’au 31 décembre 2026, CIBS art. L215-5 ensuite)')
     const result = await simulateRuleFromData({ entryLines: template.lines.map((line, order) => ({ ...line, order })) }, { amount: 120, side: 'debit' })
     const rows = result.entryLines.map((l) => [l.account.code, Math.round(l.debit * 100), Math.round(l.credit * 100)])
     expect(rows).toEqual([

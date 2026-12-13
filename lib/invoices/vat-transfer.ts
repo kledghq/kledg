@@ -46,7 +46,7 @@ import { bookingDayInTx } from '@/lib/accounting/period-lock/booking-day'
 import { calendarDayOf } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { accountByRoot } from './ledger-accounts'
-import { fixedAssetsPartOfTransfer, pendingPurchaseVatWeights } from './posting-plan'
+import { DEPOSIT_INVOICE_TYPE, fixedAssetsPartOfTransfer, pendingPurchaseVatWeights } from './posting-plan'
 import { pendingDeductibleAccountId, VAT_ACCOUNT_ROOTS } from './post-invoice.service'
 
 type Direction = 'SALE' | 'PURCHASE'
@@ -174,6 +174,7 @@ export async function fixedAssetsPartInTx(
   const row = await tx.invoice.findUnique({
     where: { id: invoice.id },
     select: {
+      typeCode: true,
       tiers: { select: { defaultAccountCode: true } },
       lines: { select: { totalExclTax: true, vatRateBp: true, nature: true, fixedAsset: true, accountCode: true } },
     },
@@ -187,6 +188,8 @@ export async function fixedAssetsPartInTx(
       // Same rule as the posting: a class 2 account is a fixed asset (post-invoice.service.ts)
       fixedAsset: line.fixedAsset || (line.accountCode ?? row.tiers.defaultAccountCode ?? '').startsWith('2'),
     })),
+    // The VAT of the goods of a deposit invoice waits for the payment too
+    row.typeCode === DEPOSIT_INVOICE_TYPE,
   )
   if (weights.fixedAssets <= 0) return 0
   const moved = input.transferEntryIds.length

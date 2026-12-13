@@ -34,7 +34,13 @@
  *    `self-assessed`, CGI art. 259, 1° and 283, 2 until 2026-12-31, CIBS
  *    art. L211-92 and L215-5 from 2027-01-01): the amount paid is the
  *    price without VAT; the VAT at the category's rate is due on 4452 and
- *    deducted on 44566, as the rules library templates book it.
+ *    deducted on 44566, as the rules library templates book it. That VAT
+ *    is due when the service is performed, or on an advance payment (CGI
+ *    art. 269, 2, b bis; CIBS art. L214-7 from 2027): when the user gives
+ *    the day of the service (serviceDay) and it falls in an earlier month
+ *    than the payment, the VAT lines leave the bank entry for an entry of
+ *    their own dated on that day (vatDueLines, booked on vatDueDay), so the
+ *    VAT return of that period reads them.
  *
  * 6. A meal alone of the exploitant at a company taxed at the impôt sur le
  *    revenu (answer "alone" of the meal question, exploitantMeal set by the
@@ -50,6 +56,7 @@
 import { trustedBankVatCents } from '@/lib/banking/bank-vat'
 import { vatOnBaseCents } from '@/lib/invoices/amounts'
 import { vatCitation } from '@/lib/invoices/vat-citations'
+import { formatIsoDateFr } from '@/lib/utils/date'
 import { deductibleVatCents, selfAssessedSplit } from '@/lib/vat-deduction/share'
 import { wholePercentOf } from '@/lib/utils/money'
 import { recoverableVatByRule, vatIncludedCents, RECOVERY_LABELS } from '@/lib/expense-reports/vat-recovery'
@@ -131,6 +138,13 @@ export interface PostingPlan {
   vatNote: string
   /** Split of a meal of the exploitant (exploitantMeal), null otherwise. */
   mealSplit?: MealSplit | null
+  /**
+   * Self-assessed VAT booked apart, on PostingInput.vatDueDay: the VAT due
+   * (4452), its deductible part and, for a partly exempt company, the part
+   * that stays in the charge. Balanced on their own; absent when the VAT is
+   * in `lines`.
+   */
+  vatDueLines?: CounterpartLine[]
 }
 
 export interface PostingInput {
@@ -164,6 +178,14 @@ export interface PostingInput {
   exploitantMeal?: { year: number } | null
   /** Day of the bank payment (yyyy-mm-dd): the notes cite the text in force that day. Absent: a preview, today's text. */
   day?: string
+  /** Day the service of a supplier established outside France was performed (rule `self-assessed`), when the user knows it. */
+  serviceDay?: string | null
+  /**
+   * Day the self-assessed VAT is booked apart: the day of the service when
+   * it falls in an earlier month than the payment and an entry can still be
+   * written on it (the caller checks). Null or absent: with the payment.
+   */
+  vatDueDay?: string | null
 }
 
 /** Whether a resolved meal answer is the meal alone of the exploitant (the caller checks the company is at IR). */
@@ -209,9 +231,19 @@ const DETECTED_NONE_NOTE = 'Opération exonérée (CGI art. 261 C, 1°)\u00a0: a
  * Kledg does not know the day of the service: the note says so, for the
  * accountant who validates the entry.
  */
-function selfAssessedNote(day: string | undefined): string {
+function selfAssessedNote(day: string | undefined, serviceDay?: string | null, vatDueDay?: string | null): string {
   // Without a day (a preview): the text in force today
   const on = day ?? new Date().toISOString().slice(0, 10)
+  const opening = `TVA autoliquidée\u00a0: fournisseur établi hors de France (${vatCitation('servicePlace', on)} et ${vatCitation('customerLiable', on).replace(/^(CGI|CIBS) art\. /, '')})`
+  if (serviceDay) {
+    // The text in force on the day the VAT was due
+    const due = vatCitation('reverseChargedServiceDue', vatDueDay ?? serviceDay)
+    if (vatDueDay) return `${opening}. Prestation réalisée le ${formatIsoDateFr(serviceDay)}\u00a0: sa TVA, exigible à cette date (${due}), est comptabilisée ce jour-là dans une écriture à part et se déclare sur cette période`
+    if (serviceDay.slice(0, 7) < on.slice(0, 7)) {
+      return `${opening}. Prestation réalisée le ${formatIsoDateFr(serviceDay)}\u00a0: sa TVA était exigible à cette date (${due}), mais aucune écriture ne peut plus être passée ce jour-là (exercice absent ou clôturé, période verrouillée). Elle est datée du paiement\u00a0: régularisez-la sur la déclaration de TVA`
+    }
+    return `${opening}. Prestation réalisée le ${formatIsoDateFr(serviceDay)}\u00a0: sa TVA est exigible sur la période du paiement (${vatCitation('reverseChargedServiceDue', on)})`
+  }
   return `TVA autoliquidée\u00a0: fournisseur établi hors de France (${vatCitation('servicePlace', on)} et ${vatCitation('customerLiable', on).replace(/^(CGI|CIBS) art\. /, '')}). Datée du paiement\u00a0: si la prestation a été réalisée sur une période antérieure, sa TVA était exigible à cette date (${vatCitation('reverseChargedServiceDue', on)}) et se déclare sur cette période`
 }
 
@@ -230,13 +262,24 @@ function selfAssessedPlan(input: PostingInput, line: (accountCode: string, cents
   // Due in full, deducted at the coefficient, the rest in the charge (lib/vat-deduction/share.ts)
   const split = selfAssessedSplit(vatCents, input.recoveryRatio)
   const recoverable = split.deductibleCents
-  const note = selfAssessedNote(input.day)
+  const separate = !!input.vatDueDay && !!input.serviceDay
+  const note = selfAssessedNote(input.day, input.serviceDay, separate ? input.vatDueDay : null)
   const vatNote = input.recoveryRatio !== null ? `${note}. ${coefficientNote(input.recoveryRatio)}` : note
   const due: CounterpartLine =
     side === 'debit'
       ? { accountCode: VAT_SELF_ASSESSED, debitCents: 0, creditCents: split.dueCents, role: 'vat' }
       : { accountCode: VAT_SELF_ASSESSED, debitCents: split.dueCents, creditCents: 0, role: 'vat' }
   const vatAccount = posting.account.startsWith('2') ? VAT_ON_ASSETS : VAT_DEDUCTIBLE
+  if (separate) {
+    // The bank entry keeps the price; the VAT due, its deductible part and the part left in the charge go to the entry of the service day
+    return {
+      lines: [line(posting.account, amountCents, 'base')],
+      vatDueLines: [...(vatCents - recoverable > 0 ? [line(posting.account, vatCents - recoverable, 'base')] : []), ...(recoverable > 0 ? [line(vatAccount, recoverable, 'vat')] : []), due],
+      vatCents,
+      vatBookedCents: vatCents,
+      vatNote,
+    }
+  }
   return {
     lines: [line(posting.account, amountCents + vatCents - recoverable, 'base'), ...(recoverable > 0 ? [line(vatAccount, recoverable, 'vat')] : []), due],
     vatCents,

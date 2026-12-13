@@ -10,20 +10,24 @@
  *   stays unlettered and the paid amount comes from the payments recorded;
  * - payée: its tiers line is lettered (with its payments, or by hand in
  *   Lettrage), or the payments recorded cover it (lettering then follows as
- *   soon as both entries are validated in the same fiscal year).
+ *   soon as both entries are validated in the same fiscal year);
+ * - passée en perte: what was left unpaid of a sale was written off as an
+ *   irrecoverable receivable (write-off-invoice.service.ts). Nothing is
+ *   left to collect; the invoice was not paid.
  */
 
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { maxPaymentDueDate } from '@kledg/law'
 import { dueDateOf, PAYMENT_TERMS_DEROGATIONS, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
 
-export type InvoiceStatus = 'draft' | 'posted' | 'partially_paid' | 'paid'
+export type InvoiceStatus = 'draft' | 'posted' | 'partially_paid' | 'paid' | 'written_off'
 
 export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   draft: 'Brouillon',
   posted: 'Comptabilisée',
   partially_paid: 'Payée partiellement',
   paid: 'Payée',
+  written_off: 'Passée en perte',
 }
 
 export const INVOICE_STATUS_TONES: Record<InvoiceStatus, 'neutral' | 'info' | 'warning' | 'success'> = {
@@ -31,6 +35,7 @@ export const INVOICE_STATUS_TONES: Record<InvoiceStatus, 'neutral' | 'info' | 'w
   posted: 'info',
   partially_paid: 'warning',
   paid: 'success',
+  written_off: 'neutral',
 }
 
 export interface StatusInput {
@@ -40,19 +45,23 @@ export interface StatusInput {
   paidCents: number
   /** The tiers line of its entry carries a lettering code. */
   lettered: boolean
+  /** Part of the invoice written off as an irrecoverable receivable. Absent: none. */
+  writtenOffCents?: number
 }
 
 export function invoiceStatus(input: StatusInput): InvoiceStatus {
   if (!input.posted) return 'draft'
+  const writtenOff = input.writtenOffCents ?? 0
+  if (writtenOff > 0) return 'written_off'
   if (input.lettered || (input.totalInclTaxCents > 0 && input.paidCents >= input.totalInclTaxCents)) return 'paid'
   if (input.paidCents > 0) return 'partially_paid'
   return 'posted'
 }
 
-/** Amount still due, in cents (0 once lettered). */
-export function remainingCents(input: Pick<StatusInput, 'totalInclTaxCents' | 'paidCents' | 'lettered'>): number {
+/** Amount still due, in cents (0 once lettered): the total less the payments and what was written off. */
+export function remainingCents(input: Pick<StatusInput, 'totalInclTaxCents' | 'paidCents' | 'lettered' | 'writtenOffCents'>): number {
   if (input.lettered) return 0
-  return Math.max(0, input.totalInclTaxCents - input.paidCents)
+  return Math.max(0, input.totalInclTaxCents - input.paidCents - (input.writtenOffCents ?? 0))
 }
 
 /**

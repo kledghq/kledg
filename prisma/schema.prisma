@@ -422,6 +422,9 @@ model AccountingEntry {
   reversalOf              AccountingEntry?         @relation("EntryReversal", fields: [reversalOfId], references: [id], onDelete: NoAction)
   reversedBy              AccountingEntry?         @relation("EntryReversal")
   invoice                 Invoice?                 @relation("InvoiceEntry")
+  invoiceVatDue           Invoice?                 @relation("InvoiceVatDueEntry")
+  invoiceWriteOff         Invoice?                 @relation("InvoiceWriteOffEntry")
+  simpleModeVatDue        SimpleModeEntry?         @relation("SimpleModeVatDueEntry")
   expenseReport           ExpenseReport?           @relation("ExpenseReportEntry")
   vatTransfers            InvoicePayment[]         @relation("InvoicePaymentVatTransfer")
   simpleModeEntry         SimpleModeEntry?
@@ -2108,7 +2111,9 @@ model Invoice {
   qontoDraft           Boolean               @default(false)
   issueDate            DateTime
   dueDate              DateTime
-  /// UNTDID 1001 (EN 16931 BT-3): 380 invoice, 381 credit note.
+  /// Day the goods were delivered or the service performed (EN 16931 BT-72; CGI ann. II art. 242 nonies A, I, 10°: on the invoice when it differs from its date). Null: not known, or the invoice date. Decides when the VAT of a reverse charged purchase is due (lib/invoices/reverse-charge.ts).
+  deliveryDate         DateTime?
+  /// UNTDID 1001 (EN 16931 BT-3): 380 invoice, 381 credit note, 386 deposit invoice (facture d'acompte).
   typeCode             String                @default("380")
   currency             String                @default("EUR")
   label                String?
@@ -2132,6 +2137,10 @@ model Invoice {
   totalInclTax         Decimal               @db.Decimal(15, 2)
   /// Draft entry created by posting (null: brouillon). Deleting that draft brings the invoice back to brouillon.
   entryId              String?               @unique
+  /// Entry booking the self-assessed VAT of a reverse charged purchase on the day it was due, when that day is in an earlier month than the invoice (CGI art. 269, 2, b bis and d). Null: the VAT is in the invoice's entry.
+  vatDueEntryId        String?               @unique
+  /// Entry writing off what is left unpaid of a sales invoice (créance irrécouvrable, lib/invoices/write-off-invoice.service.ts). Deleting that draft undoes the write-off.
+  writeOffEntryId      String?               @unique
   source               InvoiceSource         @default(MANUAL)
   /// Provider id (Qonto invoice uuid): a re-import updates the same invoice.
   externalId           String?
@@ -2150,6 +2159,8 @@ model Invoice {
   tiers                 Tiers                 @relation(fields: [tiersId], references: [id], onDelete: Restrict)
   documentFile          ReceiptFile?          @relation(fields: [documentFileId], references: [id], onDelete: NoAction)
   entry                 AccountingEntry?      @relation("InvoiceEntry", fields: [entryId], references: [id], onDelete: SetNull)
+  vatDueEntry           AccountingEntry?      @relation("InvoiceVatDueEntry", fields: [vatDueEntryId], references: [id], onDelete: SetNull)
+  writeOffEntry         AccountingEntry?      @relation("InvoiceWriteOffEntry", fields: [writeOffEntryId], references: [id], onDelete: SetNull)
   creditedInvoice       Invoice?              @relation("CreditedInvoice", fields: [creditedInvoiceId], references: [id], onDelete: SetNull)
   creditNotes           Invoice[]             @relation("CreditedInvoice")
   lines                 InvoiceLine[]
@@ -2870,9 +2881,9 @@ model AccountsApproval {
 /// counterparty feeds the next suggestions. Deleted with its entry (a draft
 /// removed by undoing the reconciliation).
 model SimpleModeEntry {
-  id                String   @id @default(cuid())
+  id                String    @id @default(cuid())
   companyId         String
-  entryId           String   @unique
+  entryId           String    @unique
   bankTransactionId String?
   /// Category of the catalogue (lib/simple/categories.ts); null when a transaction rule chose the lines.
   categoryId        String?
@@ -2884,21 +2895,26 @@ model SimpleModeEntry {
   /// Normalized counterparty (lib/subscriptions/detect.ts counterpartyKey): the history key.
   counterpartyKey   String
   /// The entry was left a draft for the accountant (company setting at confirmation).
-  needsReview       Boolean  @default(false)
+  needsReview       Boolean   @default(false)
   /// Transaction rule created or updated from this choice after repeated identical choices.
   learnedRuleId     String?
   /// web or mcp.
-  source            String   @default("web")
+  source            String    @default("web")
   /// Fixed asset created with the entry (durable equipment); null once the asset is deleted.
-  fixedAssetId      String?  @unique
+  fixedAssetId      String?   @unique
   /// Sales invoice a customer payment confirmed in simple mode pays; recorded on it (invoice_payments) once the entry is validated. The invoice cannot be deleted while it is named here.
   invoiceId         String?
+  /// Day the service of a supplier established outside France was performed, when the user gave it: its self-assessed VAT was due that day (CGI art. 269, 2, b bis).
+  serviceDate       DateTime?
+  /// Entry booking that VAT on the day it was due, when it is in an earlier month than the payment. Null: the VAT is in the entry of the payment.
+  vatDueEntryId     String?   @unique
   createdById       String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   company         Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
   entry           AccountingEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  vatDueEntry     AccountingEntry? @relation("SimpleModeVatDueEntry", fields: [vatDueEntryId], references: [id], onDelete: SetNull)
   bankTransaction BankTransaction? @relation(fields: [bankTransactionId], references: [id], onDelete: SetNull)
   fixedAsset      FixedAsset?      @relation(fields: [fixedAssetId], references: [id], onDelete: SetNull)
   invoice         Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: NoAction)

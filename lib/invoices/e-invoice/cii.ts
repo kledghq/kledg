@@ -91,6 +91,8 @@ export function readCii(root: XmlNode, format: 'cii' | 'factur-x'): RawEInvoice 
     typeCode: text(document, 'TypeCode'),
     issueDate: isoDay(text(document, 'IssueDateTime', 'DateTimeString')),
     dueDate: dueDate ?? null,
+    // BT-72 actual delivery date
+    deliveryDate: isoDay(text(transaction, 'ApplicableHeaderTradeDelivery', 'ActualDeliverySupplyChainEvent', 'OccurrenceDateTime', 'DateTimeString')),
     currency,
     seller: party(child(agreement, 'SellerTradeParty')),
     buyer: party(child(agreement, 'BuyerTradeParty')),

@@ -266,7 +266,7 @@ describe('parseEInvoice: warnings to check', () => {
 describe('parseEInvoice: refusals', () => {
   it('refuses another currency, another document type and a MINIMUM profile without VAT breakdown', () => {
     expect(refused(cii(sampleInvoice({ currency: 'USD' })))).toContain('facture en USD')
-    expect(refused(cii(sampleInvoice({ typeCode: '386' })))).toContain('document de type 386')
+    expect(refused(cii(sampleInvoice({ typeCode: '384' })))).toContain('document de type 384')
     expect(refused(cii(sampleInvoice({ lines: [], vat: [] })))).toContain('profil MINIMUM')
   })
 
