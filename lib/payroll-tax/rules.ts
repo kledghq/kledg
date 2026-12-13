@@ -221,18 +221,16 @@ export function computePayrollTax(input: {
     taxablePercent: input.ratioPercent,
     article1679AEmployer: input.association,
   })
-  // The bases as the form prints them, in whole euros
-  const A = roundEuro(base)
-  const A1 = roundEuro(first)
-  const A2 = roundEuro(second)
   if (form.available) {
     const euros = (n: number) => n * 100
     // Line J (franchise) takes the whole tax of line I; a nil tax is within the franchise too.
     const franchise = form.lineJ > 0 || form.lineI === 0
+    // The bases as the form takes them, rounded to the euro: A, A1, A2 in mainland France, B or C overseas
+    const formBase = territory === 'mainland' ? form.lineA : territory === 'guadeloupe_martinique_reunion' ? form.lineB : form.lineC
     return {
-      baseCents: A,
-      firstBracketCents: A1,
-      secondBracketCents: A2,
+      baseCents: euros(formBase),
+      firstBracketCents: euros(form.lineA1),
+      secondBracketCents: euros(form.lineA2),
       baseRateHundredths: rates.base,
       taxBaseCents: euros(form.lineD0 + form.lineE + form.lineF),
       taxFirstCents: euros(form.lineD1),
@@ -249,6 +247,9 @@ export function computePayrollTax(input: {
   }
   // A year whose 2502 @kledg/law does not hold: the lines of the notice (section C) at the rates of the year.
   // LAW-MISSING: the lines of the 2502-SD of a millésime other than 2025 and 2026 (bases rounded, each line rounded, rapport applied), notice 2502-SD section C (payrollTax2502 holds those two)
+  const A = roundEuro(base)
+  const A1 = roundEuro(first)
+  const A2 = roundEuro(second)
   const { d0, d1, d2, gross } = lineTaxes(A, A1, A2, rates)
   const afterRatio = roundEuro(Number((BigInt(gross) * BigInt(input.ratioPercent) * BigInt(2) + BigInt(100)) / BigInt(200)))
   // Franchise and décote of art. 1679 (@kledg/law `payrollTaxRelief`), the décote rounded to the euro as the 2502 does
