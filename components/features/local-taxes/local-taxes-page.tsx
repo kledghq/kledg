@@ -474,7 +474,7 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
                   </>
                 ) : null}
                 {cvae.acomptes.dispensed ? ' Ce total ne dépasse pas 750 € : vous êtes dispensé du paiement de l’acompte (relevé 1329-AC, ligne 19).' : null}
-                {cvae.acomptes.dispenseNotChecked ? ` Ce total ne dépasse pas 750 € : le relevé 1329-AC de 2026 dispense alors du paiement (ligne 19). Kledg n’a pas le relevé de ${year} : vérifiez-le avant de ne rien payer.` : null}
+                {cvae.acomptes.dispenseNotChecked ? ` Ce total ne dépasse pas 750 € : les relevés 1329-AC de 2025 et 2026 dispensent alors du paiement (ligne 19). Kledg n’a pas le relevé de ${year} : vérifiez-le avant de ne rien payer.` : null}
                 {cvae.acomptes.complementaryCents !== null ? (
                   <>
                     {' '}

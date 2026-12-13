@@ -84,7 +84,7 @@ export function LocalTaxesPDF({ view, companyName, generatedOn, statusText }: { 
           <>
             <Row label="Acompte 1329-AC, chacun" value={money(cvae.acomptes.eachCents)} />
             {cvae.acomptes.additionalTaxCents !== null ? <Row label="Taxe additionnelle sur chaque acompte" value={money(cvae.acomptes.additionalTaxCents)} /> : null}
-            <Row label={`Total de chaque relevé 1329-AC${cvae.acomptes.dispensed ? ' (dispense de paiement : 750 € ou moins)' : cvae.acomptes.dispenseNotChecked ? ' (dispense de 750 € du relevé 2026 : à vérifier sur le relevé de l’année)' : ''}`} value={money(cvae.acomptes.totalCents)} />
+            <Row label={`Total de chaque relevé 1329-AC${cvae.acomptes.dispensed ? ' (dispense de paiement : 750 € ou moins)' : cvae.acomptes.dispenseNotChecked ? ' (dispense de 750 € des relevés 2025 et 2026 : à vérifier sur le relevé de l’année)' : ''}`} value={money(cvae.acomptes.totalCents)} />
             {cvae.acomptes.complementaryCents !== null ? <Row label="Acompte unique de contribution complémentaire, 15 septembre 2025" value={money(cvae.acomptes.complementaryCents)} /> : null}
           </>
         ) : null}
