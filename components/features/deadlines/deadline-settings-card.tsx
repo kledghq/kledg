@@ -23,8 +23,9 @@ import {
   type PeriodAutoLockMode,
   PERIOD_AUTO_LOCK_MAX_DELAY,
 } from '@/lib/deadlines/settings'
-import { accountsFiling, ca3Periodicity, cfeBareRental, cfeInstalment, cvaeLiability, franchiseEligibility, periodClosingDeadline, simplifiedRegimeInstalments, vatFilingDay, type Ca3Periodicity, type FranchiseActivity } from '@kledg/law'
+import { accountsFiling, ca3Periodicity, cfeBareRental, cfeInstalment, cvaeLiability, feesReturnThreshold, franchiseEligibility, periodClosingDeadline, simplifiedRegimeInstalments, vatFilingDay, type Ca3Periodicity, type FranchiseActivity } from '@kledg/law'
 import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
+import { instalmentFigures } from '@/components/features/corporate-tax/is-law-figures'
 
 type BooleanSetting = 'vatSimplifiedAcomptes' | 'isAcomptes' | 'cfe' | 'cfeAcompte' | 'cfeChanges' | 'das2' | 'cvae' | 'cvaeDue' | 'cvaeAcomptes' | 'accountsFiledOnline' | 'partnersAllLimitedCompanies'
 
@@ -42,6 +43,20 @@ function vatInstalmentsHint(today: string): string {
   if (!rule.applicable) return 'Kledg ne connaît pas la règle des acomptes à cette date.'
   if (rule.exemptionThresholdCents === null) return 'Le régime simplifié de TVA ne prévoit plus d’acompte à cette date (loi n° 2025-127, art. 38).'
   return `Désactivez si la TVA de l'année précédente est inférieure à ${formatEuros(rule.exemptionThresholdCents)}.`
+}
+
+/** Hint of the IS acomptes: the reference tax up to which none is due (CGI art. 1668, 1) on `today`. */
+function isInstalmentsHint(today: string): string {
+  const figures = instalmentFigures(today)
+  if (!figures || figures.exemptUpToCents === null) return 'Désactivez si la société n’a pas d’acompte à payer (CGI, art. 1668)\u00a0: Kledg ne connaît pas le seuil à cette date.'
+  return `Désactivez si l'impôt de l'exercice de référence ne dépasse pas ${formatEuros(figures.exemptUpToCents)}\u00a0: l'impôt se paie alors en une fois, au solde (CGI, art. 1668, 1).`
+}
+
+/** Hint of the DAS2 filed in `year`: the threshold per beneficiary on the sums paid the year before (BOI-BIC-DECLA-30-70-20, § 140), from feesReturnThreshold. */
+function das2Hint(year: number): string {
+  const rule = feesReturnThreshold({ paymentYear: year - 1, paidCents: 0 })
+  const threshold = rule.applicable ? `plus de ${formatEuros(rule.thresholdCents)}` : 'plus que le seuil de la doctrine (non disponible dans @kledg/law pour cette année)'
+  return `Si la société a versé ${threshold} d'honoraires, commissions, courtages, droits d'auteur ou autres rémunérations à un même bénéficiaire en ${year - 1}. Dépôt en ligne uniquement.`
 }
 
 /** Hint of the CFE: the receipts threshold of bare lettings (CGI art. 1447, I) of the year. */
@@ -146,7 +161,7 @@ function switchesOf(today: string): Array<{ key: BooleanSetting; label: string; 
   {
     key: 'isAcomptes',
     label: "Acomptes d'impôt sur les sociétés",
-    hint: "Désactivez si l'impôt de l'exercice de référence ne dépasse pas 3 000 € : l'impôt se paie alors en une fois, au solde.",
+    hint: isInstalmentsHint(today),
   },
   {
     key: 'vatSimplifiedAcomptes',
@@ -166,7 +181,7 @@ function switchesOf(today: string): Array<{ key: BooleanSetting; label: string; 
   {
     key: 'das2',
     label: 'Déclaration des honoraires (DAS2)',
-    hint: "Si la société verse plus de 2 400 € d'honoraires, commissions, courtages, droits d'auteur ou autres rémunérations à un même bénéficiaire dans l'année. Dépôt en ligne uniquement.",
+    hint: das2Hint(year),
   },
   {
     key: 'cvae',
