@@ -89,6 +89,8 @@ export const COMPANY_TABLES: readonly string[] = [
   'revenue_account_settings',
   'training_reports',
   'payroll_tax_years',
+  'dividend_distributions',
+  'dividend_payments',
   'company_invitations',
   'ledger_seals',
   'receipt_files',

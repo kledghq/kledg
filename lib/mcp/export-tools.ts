@@ -1,7 +1,7 @@
 /**
  * Read tool of the file exports: export_report, one tool for the sixteen
  * export routes (balance sheet and income statement PDF and Excel, annexe,
- * fixed asset movements, corporate tax, VAT return, local taxes,
+ * fixed asset movements, corporate tax, VAT return, local taxes, dividends,
  * remuneration, bilan pédagogique et financier, financial indicators, aged and auxiliary balances, journal,
  * cash forecast, group). For each report, the same rule as its route:
  * - the company guard with the route's right (reports:export, the
@@ -46,6 +46,9 @@ import { exportLocalTaxes, LocalTaxesExportQuerySchema } from '@/lib/local-taxes
 import { exportTrainingReport, TrainingReportExportQuerySchema } from '@/lib/training-report/export-training-report.service'
 import { TRAINING_REPORT_EXPORT } from '@/lib/training-report/permissions'
 import { LOCAL_TAXES_EXPORT } from '@/lib/local-taxes/permissions'
+import { exportDividends } from '@/lib/dividends/export-dividends.service'
+import { DIVIDENDS_EXPORT } from '@/lib/dividends/permissions'
+import { DividendsExportQuerySchema } from '@/lib/dividends/schemas'
 import { exportRemuneration, RemunerationExportQuerySchema } from '@/lib/remuneration/export-remuneration.service'
 import { REMUNERATION_EXPORT } from '@/lib/remuneration/permissions'
 import {
@@ -99,6 +102,8 @@ const EXPORTS = {
   vat_return: exportOf(VAT_RETURN_EXPORT, VatReturnExportQuerySchema, (companyId, query) => exportVatReturn(companyId, query)),
   /** GET /api/companies/[id]/local-taxes/export */
   local_taxes: exportOf(LOCAL_TAXES_EXPORT, LocalTaxesExportQuerySchema, (companyId, query) => exportLocalTaxes(companyId, query)),
+  /** GET /api/companies/[id]/dividends/export */
+  dividends: exportOf(DIVIDENDS_EXPORT, DividendsExportQuerySchema, (companyId, query) => exportDividends(companyId, query)),
   /** GET /api/companies/[id]/training-report/export */
   training_report: exportOf(TRAINING_REPORT_EXPORT, TrainingReportExportQuerySchema, (companyId, query) => exportTrainingReport(companyId, query)),
   /** GET /api/companies/[id]/remuneration/export */
@@ -139,7 +144,10 @@ const InputSchema = z.object({
   asOf: text(30).optional().describe('aged_balance_excel: the day of the aged balance, yyyy-mm-dd.'),
   journalId: text(100).optional().describe('journal_excel: one journal (all journals by default).'),
   period: text(20).optional().describe('vat_return: the period, yyyy-mm, yyyy-Tn or yyyy (the next return due by default).'),
-  year: z.number().int().optional().describe('local_taxes: the year.'),
+  year: z.number().int().optional().describe('local_taxes: the year; dividends with document ifu: the year of the payments.'),
+  document: z.enum(['2777', 'ifu']).optional().describe('dividends: 2777 (the 2777-SD of a month, with month) or ifu (the IFU of a year, with year).'),
+  month: text(7).optional().describe('dividends with document 2777: the month of the payments, yyyy-mm.'),
+  beneficiaryId: text(100).optional().describe('dividends with document ifu: only the copy of this beneficiary (its id or its shareholder id, from get_dividends).'),
   deadline: text(60).optional().describe('corporate_tax: a deadline id from list_tax_deadlines (is-acompte, is-solde, liasse).'),
   scenarioId: text(100).optional().describe('remuneration: a saved scenario.'),
   basis: text(20).optional().describe('remuneration: current, projection or closed.'),
@@ -175,7 +183,7 @@ export function registerExportTools(server: McpServer, access: McpAccess, guard:
     {
       title: 'Exporter un état en fichier',
       description: describeTool({
-        summary: `Generates the file of a report, exactly as its download button in Kledg (same service, same checks), and returns it in the result as an embedded resource (base64 blob with its MIME type and file name): balance_sheet_pdf, balance_sheet_excel, income_statement_pdf, income_statement_excel, annexe (pdf or md), fixed_asset_movements (2054, 2055, 2033-C; pdf or csv), liasse (liasse fiscale of the regime, box by box; pdf or csv), corporate_tax, vat_return, local_taxes, remuneration (pdf or csv), training_report (bilan pédagogique et financier, csv), financial_indicators (csv or xlsx), aged_balance_excel, auxiliary_balance_excel, journal_excel, analytic_excel (result per tag of an analytic axis), cash_forecast (csv), group (holding and subsidiaries; csv or xlsx). Files above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB are refused: the user downloads them from Kledg. To read the figures, prefer the matching read tool (get_balance_sheet, get_vat_return...).`,
+        summary: `Generates the file of a report, exactly as its download button in Kledg (same service, same checks), and returns it in the result as an embedded resource (base64 blob with its MIME type and file name): balance_sheet_pdf, balance_sheet_excel, income_statement_pdf, income_statement_excel, annexe (pdf or md), fixed_asset_movements (2054, 2055, 2033-C; pdf or csv), liasse (liasse fiscale of the regime, box by box; pdf or csv), corporate_tax, vat_return, local_taxes, remuneration (pdf or csv), dividends (2777-SD of a month or IFU of a year, pdf), training_report (bilan pédagogique et financier, csv), financial_indicators (csv or xlsx), aged_balance_excel, auxiliary_balance_excel, journal_excel, analytic_excel (result per tag of an analytic axis), cash_forecast (csv), group (holding and subsidiaries; csv or xlsx). Files above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB are refused: the user downloads them from Kledg. To read the figures, prefer the matching read tool (get_balance_sheet, get_vat_return...).`,
         access: 'read',
         permission: REPORT_EXPORT,
         amounts: 'euros',

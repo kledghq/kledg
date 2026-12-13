@@ -17,7 +17,9 @@ import { parsePayrollTaxData } from '@/lib/payroll-tax/schemas'
 import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { approvalFormOf, equityBelowHalfCapital, equityFromBalances, type EquityAlert } from '@/lib/approval/equity'
-import { computeDeadlines, missingVatRegime, type DeadlineApproval, type DeadlineCompany, type DeadlineFiscalYear } from './engine'
+import { computeDeadlines, missingVatRegime, type DeadlineApproval, type DeadlineCompany, type DeadlineDividends, type DeadlineFiscalYear } from './engine'
+import { form2777Months } from '@/lib/dividends/rules'
+import { MAX_DISTRIBUTIONS, MAX_PAYMENTS, PAYMENT_SELECT, paymentOf } from '@/lib/dividends/rows'
 import { OVERDUE_DAYS } from './relative'
 import { RULE_LIST } from './rules'
 import { parseDeadlineSettings, type DeadlineSettings } from './settings'
@@ -67,6 +69,40 @@ export interface CompanyContext {
   trainingOrganisation: boolean
   /** Taxe sur les salaires as last saved, by calendar year (lib/payroll-tax). */
   payrollTax: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual'; dueCents: number; known: boolean; annualTaxCents: number | null; association: boolean; event: { kind: 'transfer_or_end' | 'death'; date: string } | null }>
+  /** Distributions and payments of dividends (lib/dividends): payment within nine months, 2777, IFU. */
+  dividends: DeadlineDividends
+}
+
+/** The dividend facts of the calendar: what each distribution voted and paid, the months of a 2777, the years of an IFU. */
+async function loadDividendFacts(companyId: string): Promise<DeadlineDividends> {
+  const [distributions, payments] = await Promise.all([
+    prisma.dividendDistribution.findMany({
+      where: { companyId },
+      orderBy: { decidedOn: 'asc' },
+      take: MAX_DISTRIBUTIONS,
+      select: { id: true, decidedOn: true, totalAmount: true, fiscalYear: { select: { endDate: true } } },
+    }),
+    prisma.dividendPayment.findMany({ where: { companyId }, orderBy: { paidOn: 'asc' }, take: MAX_PAYMENTS, select: PAYMENT_SELECT }),
+  ])
+  const recorded = payments.map(paymentOf)
+  const paid = new Map<string, number>()
+  const last = new Map<string, string>()
+  for (const p of recorded) {
+    paid.set(p.distributionId, (paid.get(p.distributionId) ?? 0) + p.grossCents)
+    if ((last.get(p.distributionId) ?? '') < p.paidOn) last.set(p.distributionId, p.paidOn)
+  }
+  return {
+    distributions: distributions.map((d) => ({
+      id: d.id,
+      closing: day(d.fiscalYear.endDate),
+      decidedOn: day(d.decidedOn),
+      totalCents: parseCents(d.totalAmount.toString()) ?? 0,
+      paidCents: paid.get(d.id) ?? 0,
+      lastPaidOn: last.get(d.id) ?? null,
+    })),
+    forms2777: form2777Months(recorded).map((f) => ({ month: f.month, totalCents: f.totalCents })),
+    ifuYears: [...new Set(recorded.map((p) => Number(p.paidOn.slice(0, 4))))].sort(),
+  }
 }
 
 /**
@@ -143,6 +179,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     prisma.payrollTaxYear.findMany({ where: { companyId }, orderBy: { year: 'asc' }, take: MAX_LOCAL_TAX_YEARS, select: { year: true, data: true } }),
   ])
   if (!company) throw new NotFoundError('Société non trouvée')
+  const dividends = await loadDividendFacts(companyId)
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
   const turnover = await prisma.$queryRaw<Array<{ year: number; cents: bigint }>>`
@@ -284,6 +321,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
         return computed ? [[row.year, { liable: computed.liable, frequency: computed.frequency, dueCents: computed.dueCents, known: computed.known, annualTaxCents: computed.annualTaxCents, association: computed.association, event: computed.event }]] : []
       }),
     ),
+    dividends,
   }
 }
 

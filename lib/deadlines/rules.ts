@@ -20,6 +20,8 @@
 
 import { ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
+import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
+import { paymentDeadlineOf } from '@/lib/dividends/rules'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -247,6 +249,12 @@ const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital
 // and filing one or two months (accountsFiling), days; four months, two exercices and 1 % of the balance sheet total
 // (equityBelowHalfCapital gives the threshold only for a balance sheet); DAS2 fines of 15 € and 50 % (CGI art. 1736, 1738),
 // 50 beneficiaries and the end of the CVAE in 2030 (LF 2025 art. 62): no function; CFE 15 December is doctrine (BOI-IF-CFE-40-10)
+
+/** Sources of the dividend deadlines (lib/dividends): from the functions that give their days. */
+const DIVIDEND_PAYMENT_SOURCES = (paymentDeadlineOf('2025-12-31')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
+const FORM_2777_SOURCES = form2777DueDate('2026-01').sources.map((s) => ({ label: s.label, url: s.url }))
+const IFU_SOURCES = ifuDueDate(2026).sources.map((s) => ({ label: s.label, url: s.url }))
+
 export const RULES = {
   'tva-ca3': {
     id: 'tva-ca3',
@@ -423,6 +431,30 @@ export const RULES = {
     summary:
       `Depuis le 11 mars 2023, quand les capitaux propres ne sont pas reconstitués à la clôture du deuxième exercice suivant celui de la constatation des pertes et que le capital social dépasse 1\u00a0% du total du bilan de la dernière clôture (ou, pour une SA, son capital minimal de ${euros(SA_MINIMUM_CAPITAL_CENTS)} s'il est plus élevé), la société ramène son capital à ce seuil au plus tard à la clôture du deuxième exercice suivant cette échéance.`,
     sources: [L223_42, R223_37, L225_248, R225_166_1],
+  },
+  'dividendes-paiement': {
+    id: 'dividendes-paiement',
+    category: 'dividendes',
+    form: 'Mise en paiement des dividendes',
+    summary:
+      "Les dividendes votés par les associés sont mis en paiement dans un délai maximal de neuf mois après la clôture de l'exercice, sauf prolongation par décision de justice. Kledg suit les paiements enregistrés sur la page Dividendes.",
+    sources: DIVIDEND_PAYMENT_SOURCES,
+  },
+  'dividendes-2777': {
+    id: 'dividendes-2777',
+    category: 'dividendes',
+    form: '2777-SD',
+    summary:
+      "La société qui paie des dividendes retient le prélèvement forfaitaire non libératoire (sauf dispense demandée par l'associé) et les prélèvements sociaux des associés personnes physiques domiciliés en France, et la retenue à la source des associés non-résidents ; elle les déclare sur la 2777-SD et les verse dans les quinze premiers jours du mois qui suit celui du paiement. Kledg prépare la déclaration, son dépôt et son paiement se font sur impots.gouv.fr.",
+    sources: FORM_2777_SOURCES,
+  },
+  'dividendes-ifu': {
+    id: 'dividendes-ifu',
+    category: 'dividendes',
+    form: 'IFU (2561)',
+    summary:
+      "La société qui a payé des revenus de capitaux mobiliers dans l'année déclare, avant le 16 février de l'année suivante, l'identité et l'adresse de chaque bénéficiaire, les montants payés et les prélèvements opérés (imprimé fiscal unique, 2561), et en remet une copie à chaque bénéficiaire. Kledg prépare la déclaration et les copies.",
+    sources: IFU_SOURCES,
   },
 } as const satisfies Record<string, DeadlineRule>
 

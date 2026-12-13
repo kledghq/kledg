@@ -113,6 +113,8 @@ export async function loadSourceData(companyId: string, context: CompanyContext,
     corporateTax,
     approvals,
     localTaxes: new Map(context.localTaxes.map((row) => [row.year, { cfeTotalCents: row.cfeTotalCents, cfeAcompteCents: row.cfeAcompteCents }])),
+    dividendDistributions: new Map((context.dividends?.distributions ?? []).map((d) => [d.id, { totalCents: d.totalCents, paidCents: d.paidCents, lastPaidOn: d.lastPaidOn }])),
+    dividend2777: new Map((context.dividends?.forms2777 ?? []).map((f) => [f.month, f.totalCents])),
   }
 }
 
