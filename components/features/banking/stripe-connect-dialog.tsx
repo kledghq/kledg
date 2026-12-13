@@ -347,7 +347,7 @@ export function StripeConnectDialog({ companyId, open, onOpenChange, onConnected
           )}
           {editing ? null : (
             <p className="text-muted-foreground text-xs">
-              {/* Accounts of the Stripe rules of the catalog (lib/rules-library/catalog/stripe.ts); the rate is the normal rate of the law */}
+              {/* LAW-MISSING: the accounts of the Stripe rules (706 services, 6278 bank charges, 58 internal transfers), PCG list art. 1121-1: no article assigns them; lib/rules-library/catalog/stripe.ts sets them. The rate is the normal rate of the law */}
               Kledg ajoute aussi les règles Stripe&nbsp;: paiements en ventes (706{normalRate ? `, TVA ${normalRate}` : ''}), commissions (6278), frais des logiciels Stripe (6278, TVA autoliquidée), virements vers la banque (58). Modifiez-les dans Règles.
             </p>
           )}

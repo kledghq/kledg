@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from 'react'
 import type { LedgerAccountOption } from './types'
-import { bankBalances } from '@kledg/law'
+import { isBankAccount } from '@kledg/law'
 
-/** The bank accounts of the PCG (512, art. 1215-51): bankBalances of @kledg/law names the account. */
-const BANK = bankBalances([]).account.number
+/** A subdivision of 512 opened for a bank account (PCG art. 1215-51, isBankAccount of @kledg/law). */
+const isBank = (code: string) => /^\d+$/.test(code) && isBankAccount(code).bankAccount
 // LAW-MISSING: the other accounts a Stripe balance may use (517 autres organismes financiers, 467 autres comptes
 // débiteurs ou créditeurs), a classification under the list of PCG art. 1121-1 that no @kledg/law function gives.
 const STRIPE_BALANCE_ROOTS = ['517', '467']
@@ -32,9 +32,9 @@ export function useLedgerBankAccounts(companyId: string | undefined): {
       .then((rows: Array<{ id: string; code: string; label: string }>) => {
         if (cancelled) return
         const options = (Array.isArray(rows) ? rows : []).map((row) => ({ id: row.id, code: row.code, label: row.label }))
-        setAccounts(options.filter((row) => row.code.startsWith(BANK)))
+        setAccounts(options.filter((row) => isBank(row.code)))
         // Detailed accounts only: the parents of the Stripe balance accounts hold no entry
-        setStripeAccounts(options.filter((row) => row.code.startsWith(BANK) || STRIPE_BALANCE_ROOTS.some((root) => row.code.startsWith(root) && row.code.length > root.length)))
+        setStripeAccounts(options.filter((row) => isBank(row.code) || STRIPE_BALANCE_ROOTS.some((root) => row.code.startsWith(root) && row.code.length > root.length)))
       })
       .catch(() => {
         if (!cancelled) {

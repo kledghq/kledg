@@ -5,7 +5,7 @@
  * year (limits not published yet, for instance).
  */
 
-import { payrollTaxAnnualReturnDueDate, payrollTaxLiability, payrollTaxOnEmployee, payrollTaxPaymentFrequency, payrollTaxRelief, payrollTaxThresholds, payrollTaxVatGroupExemption, type PayrollTaxTerritory } from '@kledg/law'
+import { csgBase, payrollTaxAnnualReturnDueDate, payrollTaxLiability, payrollTaxOnEmployee, payrollTaxPaymentFrequency, payrollTaxRelief, payrollTaxThresholds, payrollTaxVatGroupExemption, type PayrollTaxTerritory } from '@kledg/law'
 import { largestWhere } from '@/components/features/corporate-tax/is-law-figures'
 
 const BP = 10_000
@@ -79,4 +79,12 @@ export function vatGroupShareBp(asOf: string): number | null {
     return r.applicable && !r.exempt
   })
   return notExempt === null || notExempt >= BP ? null : notExempt + 1
+}
+
+/** Reduction of the base of the CSG on pay (CSS art. L136-2, I), in basis points, for the pay of `year`: what the base of the taxe sur les salaires leaves out. */
+export function csgReductionBp(year: number): number | null {
+  const payCents = 1_000_000
+  // A pay far below the ceiling of the reduced part: the reduction is its plain rate
+  const r = csgBase({ asOf: `${year}-12-31`, payCents, ceilingCents: payCents * 100 })
+  return r.applicable ? Math.round((r.reductionCents * BP) / payCents) : null
 }

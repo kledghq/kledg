@@ -14,12 +14,12 @@ import { AccessNotice, useCompanyAccess } from '@/components/features/companies/
 import { responseError } from '@/hooks/use-cursor-list'
 import { EXPENSE_CATEGORIES, EXPENSE_LINE_CATEGORIES, type ExpenseCategory } from '@/lib/expense-reports/categories'
 import type { CategoryRule } from '@/lib/expense-reports/category-rules'
-import { CLAIMANT_KIND_LABELS, DEFAULT_CLAIMANT_ACCOUNT } from '@/lib/expense-reports/status'
+import { CLAIMANT_KIND_LABELS } from '@/lib/expense-reports/status'
+import { claimantAccount } from './claimant-accounts'
 import { plural } from '@/lib/utils/plural'
 
-// LAW-MISSING: the accounts a claimant of an expense report is credited on (421 personnel, 425 avances, 455 associés,
-// 467 autres comptes), PCG list art. 1121-1: no @kledg/law function gives them; Kledg's defaults and the advances account
-const CLAIMANT_ACCOUNTS = `${DEFAULT_CLAIMANT_ACCOUNT.EMPLOYEE.root}, 425, ${DEFAULT_CLAIMANT_ACCOUNT.ASSOCIE.root} ou ${DEFAULT_CLAIMANT_ACCOUNT.DIRIGEANT.root}`
+// LAW-MISSING: the advances account 425 a claimant may also be credited on, PCG list art. 1121-1 (no article assigns it)
+const CLAIMANT_ACCOUNTS = `${claimantAccount('EMPLOYEE')}, 425, ${claimantAccount('ASSOCIE')} ou ${claimantAccount('DIRIGEANT')}`
 
 type Kind = 'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE'
 
@@ -133,8 +133,8 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
         <CardHeader>
           <CardTitle>Bénéficiaires</CardTitle>
           <CardDescription>
-            Un salarié est crédité au compte {DEFAULT_CLAIMANT_ACCOUNT.EMPLOYEE.root}, un associé à son compte courant {DEFAULT_CLAIMANT_ACCOUNT.ASSOCIE.root}, un dirigeant ni salarié ni associé au compte {DEFAULT_CLAIMANT_ACCOUNT.DIRIGEANT.root}. Un dirigeant assimilé salarié se
-            règle sur {DEFAULT_CLAIMANT_ACCOUNT.EMPLOYEE.root}, un dirigeant associé sur {DEFAULT_CLAIMANT_ACCOUNT.ASSOCIE.root}. Un membre qui dépose sa première note devient salarié par défaut.
+            Un salarié est crédité au compte {claimantAccount('EMPLOYEE')}, un associé à son compte courant {claimantAccount('ASSOCIE')}, un dirigeant ni salarié ni associé au compte {claimantAccount('DIRIGEANT')}. Un dirigeant assimilé salarié se
+            règle sur {claimantAccount('EMPLOYEE')}, un dirigeant associé sur {claimantAccount('ASSOCIE')}. Un membre qui dépose sa première note devient salarié par défaut.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -149,7 +149,7 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
                   <span className="min-w-0">
                     {c.name}
                     <span className="text-muted-foreground block text-xs">
-                      {CLAIMANT_KIND_LABELS[c.kind]}, compte <span className="font-mono">{c.accountCode ?? DEFAULT_CLAIMANT_ACCOUNT[c.kind].root}</span>, auxiliaire{' '}
+                      {CLAIMANT_KIND_LABELS[c.kind]}, compte <span className="font-mono">{c.accountCode ?? claimantAccount(c.kind)}</span>, auxiliaire{' '}
                       <span className="font-mono">{c.auxiliaryAccountNumber}</span>, {plural(c._count.reports, 'note de frais', 'notes de frais')}
                     </span>
                   </span>
@@ -175,7 +175,7 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
                   <SelectContent>
                     {(Object.keys(CLAIMANT_KIND_LABELS) as Kind[]).map((k) => (
                       <SelectItem key={k} value={k}>
-                        {CLAIMANT_KIND_LABELS[k]} (compte {DEFAULT_CLAIMANT_ACCOUNT[k].root})
+                        {CLAIMANT_KIND_LABELS[k]} (compte {claimantAccount(k)})
                       </SelectItem>
                     ))}
                   </SelectContent>

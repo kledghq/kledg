@@ -34,7 +34,8 @@ import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year
 import { DatePicker } from '@/components/ui/date-picker'
 import { logger } from '@/lib/logger'
 import { centsToDecimal, parseCents, sumCents } from '@/lib/utils/money'
-import { entryIsBalanced } from '@kledg/law'
+import { entryIsBalanced, fecPairedFields } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
 import { isoDateToLocal, localDateToIso } from '@/lib/utils/date'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { offeredAxes, useAnalyticAxes } from '@/components/features/analytics/analytic-target-fields'
@@ -47,7 +48,7 @@ function totalCents(lines: Array<{ debit: number; credit: number }>, side: 'debi
   return sumCents(lines.map((line) => parseCents(line[side] || 0) ?? 0))
 }
 
-/** ISO 4217 code of a foreign currency as typed: three letters, not the euro (the line is already in euros). */
+/** ISO 4217 code of a foreign currency as typed: three letters, not the euro (the line is already in euros); a Kledg format, the FEC text names the field only. */
 const isForeignCurrencyCode = (code: string) => /^[A-Za-z]{3}$/.test(code) && code.toUpperCase() !== 'EUR'
 
 // Montants négatifs autorisés (ex. compte en découvert)
@@ -83,17 +84,26 @@ function checkEntryBalance(lines: Array<z.infer<typeof entryLineSchema>>, ctx: z
   else if (balance.noAmount) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Saisissez au moins un montant au débit et au crédit' })
 }
 
-// LAW-MISSING: the pairing of the foreign amount and its currency code (both or none, three letters, not EUR), LPF art. A47 A-1 (Montantdevise, Idevise) and PCG art. 420-5 (fecLineErrors checks a FEC line, not this pairing)
-/** Checks the foreign amount and currency of each line: both or none, a three letter code. */
-function checkLineCurrencies(lines: Array<z.infer<typeof entryLineSchema>>, ctx: z.RefinementCtx) {
+/**
+ * Checks the foreign amount and currency of each line: Montantdevise and
+ * Idevise go together (`fecPairedFields` of @kledg/law, LPF art. A47 A-1, VII
+ * 1°, on the day of the entry), and the code is a foreign ISO code. No pairing
+ * check on a day the FEC text does not cover.
+ */
+function checkLineCurrencies(date: string, lines: Array<z.infer<typeof entryLineSchema>>, ctx: z.RefinementCtx) {
+  const asOf = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : lawToday()
   lines.forEach((line, index) => {
     const code = line.currencyCode?.trim() ?? ''
-    const hasAmount = line.currencyAmountCents != null
     if (code && !isForeignCurrencyCode(code)) {
-      ctx.addIssue({ code: 'custom', path: ['lines', index, 'currencyCode'], message: 'Devise invalide : le code à trois lettres de la devise étrangère, par exemple USD' })
-    } else if (hasAmount && !code) {
+      ctx.addIssue({ code: 'custom', path: ['lines', index, 'currencyCode'], message: 'Devise invalide\u00a0: le code à trois lettres de la devise étrangère, par exemple USD' })
+      return
+    }
+    const paired = fecPairedFields({ asOf, fields: { montantdevise: line.currencyAmountCents != null, idevise: code !== '' } })
+    if (!paired.applicable) return
+    // `unpaired` names the field filled alone
+    if (paired.unpaired.includes('Montantdevise')) {
       ctx.addIssue({ code: 'custom', path: ['lines', index, 'currencyCode'], message: 'Indiquez la devise du montant, par exemple USD' })
-    } else if (code && !hasAmount) {
+    } else if (paired.unpaired.includes('Idevise')) {
       ctx.addIssue({ code: 'custom', path: ['lines', index, 'currencyAmountCents'], message: 'Indiquez le montant en devise' })
     }
   })
@@ -128,7 +138,7 @@ const entrySchema = z
     lines: z.array(entryLineSchema),
   })
   .superRefine((data, ctx) => checkEntryBalance(data.lines, ctx))
-  .superRefine((data, ctx) => checkLineCurrencies(data.lines, ctx))
+  .superRefine((data, ctx) => checkLineCurrencies(data.date, data.lines, ctx))
 
 type EntryFormData = z.infer<typeof entrySchema>
 

@@ -22,7 +22,7 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { PayrollTaxView } from '@/lib/payroll-tax/load-payroll-tax.service'
 import type { PayrollTaxEntryResult } from '@/lib/payroll-tax/prepare-payroll-tax-entry.service'
 import { formatBp, formatEuros, formatLawDay, formatPercent, lawToday } from '@/lib/utils/law-format'
-import { annualReturnFigures, franchiseUpToCents, liabilityShareBp, paymentFrequencyFigures, payrollTaxRates, vatGroupShareBp } from './payroll-law-figures'
+import { annualReturnFigures, csgReductionBp, franchiseUpToCents, liabilityShareBp, paymentFrequencyFigures, payrollTaxRates, vatGroupShareBp } from './payroll-law-figures'
 
 const LOAD_ERROR = 'La taxe sur les salaires ne s’est pas chargée. Réessayez dans un instant.'
 const SAVE_ERROR = 'Les informations n’ont pas été enregistrées. Réessayez dans un instant.'
@@ -96,6 +96,7 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
   const [groupDeductible, setGroupDeductible] = React.useState<number | null>(view.data.vatGroup?.deductibleTurnoverCents ?? null)
   const [groupTaxable, setGroupTaxable] = React.useState<number | null>(view.data.vatGroup?.taxableTurnoverCents ?? null)
   const groupShare = vatGroupShareBp(`${view.year}-12-31`)
+  const csgReduction = csgReductionBp(view.year)
   const groupShareHint =
     groupShare === null ? `Exonération des membres d’un assujetti unique (CGI, art. 231 A) : ${LAW_NOT_HELD}.` : `L’exonération demande au moins ${formatBp(groupShare)}, et que la société ne soit pas redevable seule.`
   const [eventKind, setEventKind] = React.useState<keyof typeof EVENT>(view.data.event?.kind ?? 'none')
@@ -139,7 +140,7 @@ function InputsCard({ companyId, view, canWrite, onSaved }: { companyId: string;
           <h2>Rémunérations {view.year}</h2>
         </CardTitle>
         <CardDescription>
-          Les comptes donnent le total des salaires, pas la base de chaque salarié&nbsp;: saisissez la base annuelle de chacun (rémunérations retenues pour la CSG, avantages en nature compris, sans l’abattement de 1,75&nbsp;%). Les tranches s’appliquent salarié par salarié.
+          Les comptes donnent le total des salaires, pas la base de chaque salarié&nbsp;: saisissez la base annuelle de chacun (rémunérations retenues pour la CSG, avantages en nature compris, sans l’abattement {csgReduction === null ? 'de la CSG' : `de ${formatBp(csgReduction)}`}). Les tranches s’appliquent salarié par salarié.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -371,6 +372,7 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
                 <Line label={c.franchise ? (franchise === null ? 'Franchise' : `Franchise (${formatEuros(franchise)} ou moins)`) : 'Décote'} value={<Amount value={euros(c.decoteCents)} decimals={0} />} hint="CGI, art. 1679" />
                 {view.data.association ? <Line label="Abattement des associations" value={<Amount value={euros(c.abatementCents)} decimals={0} />} hint="CGI, art. 1679 A, après franchise et décote" /> : null}
                 <Line label="Taxe due" value={<Amount value={euros(c.dueCents)} decimals={0} />} strong />
+                {/* LAW-MISSING: the pay accounts (641 personnel, 644 exploitant), PCG list art. 1121-1: no article assigns them; lib reads their totals */}
                 <Line label="Salaires bruts des comptes 641 et 644" value={<Amount value={euros(view.booksSalariesCents)} />} hint={`Bases saisies : ${(view.enteredBasesCents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €`} />
               </CardContent>
             </Card>

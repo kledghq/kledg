@@ -6,7 +6,7 @@
  */
 
 import { largestWhere } from '@/lib/utils/largest-where'
-import { corporateTax, corporateTaxInstalment, deficitCarryForward, isInstalment2571, socialContribution, socialContributionInstalments } from '@kledg/law'
+import { corporateTax, corporateTaxInstalment, deficitCarryForward, isInstalment2571, isInstalmentCreditLine, socialContribution, socialContributionInstalments, type InstalmentCredit } from '@kledg/law'
 
 const TWELVE_MONTHS = { months: 12 } as const
 /** A round probe base (10 000 000 €), so a rate reads exactly from a tax rounded to the euro. */
@@ -125,3 +125,37 @@ export const instalmentFormFigures = memo((key: string): { a01Bp: number; a02Bp:
     b01FreeUpToCents: atBoundary && atBoundary.available ? atBoundary.lineB01 * 100 : null,
   }
 })
+
+/** The manual line kinds of the credits imputed on the acomptes (lib/corporate-tax/adjustments.ts), by credit of the relevé 2571-SD. */
+const INSTALMENT_CREDITS = {
+  'acompte-a07': { credit: 'cice', name: 'crédit d’impôt pour la compétitivité et l’emploi' },
+  'acompte-a08': { credit: 'carryBack', name: 'créance de report en arrière de déficit' },
+  'acompte-a09': { credit: 'corsicaInvestment', name: 'crédit d’impôt pour investissement en Corse' },
+  'acompte-a10': { credit: 'research', name: 'crédit d’impôt recherche' },
+  'acompte-a11': { credit: 'patronage', name: 'réduction d’impôt mécénat' },
+  'acompte-a12': { credit: 'overseas', name: 'réduction d’impôt outre-mer (investissements productifs, logement)' },
+  'acompte-a13': { credit: 'collaborativeResearch', name: 'crédit d’impôt recherche collaborative' },
+  'acompte-a14': { credit: 'intermediateHousing', name: 'créance en faveur du logement locatif intermédiaire' },
+  'acompte-a15': { credit: 'zeroRateMobilityLoan', name: 'réduction d’impôt prêt à taux zéro mobilité' },
+  'acompte-a16': { credit: 'previousYearSurplus', name: 'excédent de l’exercice précédent' },
+} as const satisfies Record<string, { credit: InstalmentCredit; name: string }>
+
+export type InstalmentCreditKind = keyof typeof INSTALMENT_CREDITS
+
+export const INSTALMENT_CREDIT_KINDS = Object.keys(INSTALMENT_CREDITS) as InstalmentCreditKind[]
+
+export function isInstalmentCreditKind(kind: string): kind is InstalmentCreditKind {
+  return kind in INSTALMENT_CREDITS
+}
+
+/**
+ * "Acomptes, ligne A10 : crédit d’impôt recherche": the line of the relevé
+ * 2571-SD of `millesime` the credit is imputed on, and whether the notice
+ * keeps it to the first acompte (`isInstalmentCreditLine` of @kledg/law).
+ */
+export function instalmentCreditLabel(kind: InstalmentCreditKind, millesime: number): string {
+  const { credit, name } = INSTALMENT_CREDITS[kind]
+  const line = isInstalmentCreditLine({ millesime, credit })
+  if (!line.available) return `Acomptes\u00a0: ${name} (relevé 2571-SD ${millesime} non tenu par Kledg)`
+  return `Acomptes, ligne ${line.line}\u00a0: ${name}${line.firstInstalmentOnly ? ' (premier acompte seulement)' : ''}`
+}

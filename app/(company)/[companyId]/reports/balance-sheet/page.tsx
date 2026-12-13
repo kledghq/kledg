@@ -29,6 +29,7 @@ import { flattenStatementLines, isZeroAmount, type StatementValue } from '@/comp
 import { useHideZeroLines } from '@/hooks/use-hide-zero-lines'
 import { cn } from '@/lib/utils'
 import { plural } from '@/lib/utils/plural'
+import { resultPendingAllocation } from '@kledg/law'
 
 const NET_COLUMNS: StatementColumn[] = [{ key: 'net', label: 'Net' }]
 // The actif is presented net of depreciation (PCG art. 821-1): Net is the
@@ -209,10 +210,16 @@ export default function BalanceSheetPage() {
   }
   // LAW-MISSING: the box of the result of the year in the passif, 2051-SD box DI and 2033-A-SD line 136 (form2051Liabilities and form2033ABalanceSheet give totals only)
   const resultLine = balanceSheet ? findByFormCode(balanceSheet.passif.lines, ['DI', '136']) : null
-  // LAW-MISSING: a previous result still in account 12 awaiting allocation, PCG art. 1211-10 and 1211-12 (resultOfTheYear covers only the year's result)
+  // A previous result still in account 12 awaiting allocation (PCG art. 1211-12, resultPendingAllocation of
+  // @kledg/law): the balance of the result line less the year's products minus charges (netResult)
+  const netResultCents = balanceSheet?.netResult !== undefined ? Math.round(balanceSheet.netResult * 100) : null
   const pendingAllocation =
-    resultLine && balanceSheet?.netResult !== undefined
-      ? Math.round((resultLine.net - balanceSheet.netResult) * 100) / 100
+    resultLine && netResultCents !== null
+      ? resultPendingAllocation({
+          account12BalanceCents: Math.round(resultLine.net * 100),
+          productsCents: Math.max(netResultCents, 0),
+          chargesCents: Math.max(-netResultCents, 0),
+        }).earlierResultCents / 100
       : 0
 
   // Check if any line in the section needs brut/amortissement/net display
