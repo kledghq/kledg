@@ -170,6 +170,9 @@ export async function prepareCorporateTaxEntry(
     const reference = acompteReference(schedule.exercice.year, item.number)
     if (item.amountCents === null) throw new ConflictError('Le montant de cet acompte n’est pas connu : enregistrez le dépôt de l’exercice précédent.')
     if (item.amountCents <= 0) return { status: 'nothing', reference, entryId: null, entryNumber: null, lines: [], message: 'Cet acompte est nul : il n’y a rien à comptabiliser.' }
+    // What is paid is line A18 of the relevé: the acompte less the credits set off on it (lines A07 to A16).
+    const paidCents = item.payableCents ?? item.amountCents
+    if (paidCents <= 0) return { status: 'nothing', reference, entryId: null, entryNumber: null, lines: [], message: 'Les crédits imputés couvrent cet acompte : il n’y a pas de paiement à comptabiliser.' }
     if (!nextFiscalYear) throw new NotFoundError('L’exercice qui paie cet acompte n’existe pas encore : créez-le pour préparer l’écriture de paiement.')
     const company = await prisma.company.findUnique({ where: { id: companyId }, select: { defaultBankAccountCode: true } })
     preferredBank = company?.defaultBankAccountCode ?? null
@@ -181,8 +184,8 @@ export async function prepareCorporateTaxEntry(
       description,
       reference,
       lines: [
-        { ...IS_ACCOUNTS.state, debitCents: item.amountCents, creditCents: 0 },
-        { ...IS_ACCOUNTS.bank, debitCents: 0, creditCents: item.amountCents },
+        { ...IS_ACCOUNTS.state, debitCents: paidCents, creditCents: 0 },
+        { ...IS_ACCOUNTS.bank, debitCents: 0, creditCents: paidCents },
       ],
     }
   }

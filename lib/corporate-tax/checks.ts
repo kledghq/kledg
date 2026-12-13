@@ -32,11 +32,16 @@
  *   220 quinquies);
  * - a mécénat reduction the IS cannot absorb, gifts above the ceiling or
  *   above 10 000 € (CGI art. 238 bis);
- * - vehicles in the books (2182) without any tax on vehicles booked
- *   (63514): the annual taxes on CO2 and pollutant emissions may be due
- *   (CIBS art. L. 421-94 and following; vehicle-taxes.ts computes them);
- * - interest paid to partners (6615): deductible within the rate of CGI
- *   art. 39, 1, 3° only;
+ * - vehicles in the books (2182) and none in the register of vehicles:
+ *   the annual taxes (CIBS art. L. 421-94 and following) and the
+ *   depreciation cap (CGI art. 39, 4) are computed from the register;
+ * - vehicles of the register whose depreciation cap Kledg cannot compute
+ *   (leased, not linked to an asset, emissions unknown);
+ * - interest paid to partners (6615) while the inputs of the limit of CGI
+ *   art. 39, 1, 3° are not typed;
+ * - debt waivers of art. 39, 1, 9° typed for an exercice whose text of art.
+ *   209, I does not count them;
+ * - credits typed for the relevés d'acompte that the acomptes cannot absorb;
  * - a chiffre d'affaires of 250 M€ or more: floor of the last acompte.
  */
 
@@ -46,7 +51,7 @@ import { passiveSharePercent, type NonProfessionalAssetsTest, NON_PROFESSIONAL_A
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface CorporateTaxCheck {
-  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'partner-interest' | 'last-acompte'
+  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits'
   severity: CheckSeverity
   title: string
   detail: string
@@ -82,10 +87,16 @@ export interface CheckInput {
   /** Part of a non-refundable reduction the IS could not absorb. */
   creditsLostCents?: number
   patronage?: { giftsCents: number; ceilingCents: number; reductionCents: number; carriedForwardGiftsCents: number; declarationRequired: boolean } | null
-  /** Vehicles in the books (2182, net debit) and taxes on vehicles booked (63514). */
-  vehicles?: { assetsCents: number; taxBookedCents: number }
+  /** Vehicles in the books (2182, net debit), taxes on vehicles booked (63514), and what the register holds: its vehicles, those leased, those the depreciation cap could not be computed for. */
+  vehicles?: { assetsCents: number; taxBookedCents: number; registered?: number; leased?: string[]; notComputed?: Array<{ registration: string; reason: 'no-asset' | 'no-emissions' }> }
   /** Interest on partners' current accounts booked (6615). */
   partnerInterestCents?: number
+  /** The limit of art. 39, 1, 3° was computed (the average sums and the rate are typed). */
+  partnerInterestComputed?: boolean
+  /** Debt waivers of art. 39, 1, 9° typed, and whether the text of art. 209, I at the closing counts them. */
+  article39Waivers?: { cents: number; counted: boolean } | null
+  /** Credits typed for the relevés d'acompte that no acompte could absorb. */
+  acompteCreditsLeftCents?: number
   /** 95 or 98 when the chiffre d'affaires reaches 250 M€ (CGI art. 1668, 1, a and b). */
   largeCompanyFloorPercent?: 95 | 98 | null
 }
@@ -248,7 +259,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'carry-back',
       severity: items.length > 0 ? 'warning' : 'info',
       title: 'Report en arrière du déficit',
-      detail: 'L’option se formule sur la déclaration de résultat (2058-A ligne ZL, 2033-B ligne 356) et le formulaire 2039-SD, que Kledg ne remplit pas. Kledg ne connaît ni la part du bénéfice précédent distribuée ou exonérée, ni l’impôt payé par des crédits : retirez-les du montant demandé (CGI, art. 220 quinquies). La créance se rembourse au terme de cinq ans si elle n’a pas servi à payer l’impôt.',
+      detail: 'L’option se formule sur la déclaration de résultat (2058-A ligne ZL, 2033-B ligne 356) et le formulaire 2039-SD, dont Kledg calcule les montants sans le remplir. Saisissez à la main la part du bénéfice précédent distribuée, et celle exonérée ou dont l’impôt a été payé par des crédits ou réductions : elles sont retirées du plafond (CGI, art. 220 quinquies). La créance se rembourse au terme de cinq ans si elle n’a pas servi à payer l’impôt.',
       items,
     })
   }
@@ -266,20 +277,56 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       items,
     })
   }
-  if (input.vehicles && input.vehicles.assetsCents > 0 && input.vehicles.taxBookedCents === 0) {
+  const vehicles = input.vehicles
+  if (vehicles && (vehicles.registered ?? 0) === 0 && vehicles.assetsCents > 0) {
     checks.push({
       id: 'vehicle-taxes',
       severity: 'info',
-      title: 'Taxes annuelles sur les véhicules à examiner',
-      detail: `${euros(input.vehicles.assetsCents)} de matériel de transport (compte 2182) et aucune taxe au compte 63514. Les voitures de tourisme affectées à l’activité supportent deux taxes annuelles, sur les émissions de CO2 et de polluants (CIBS, art. L. 421-94 et suivants), déclarées en janvier (annexe 3310-A de la déclaration de TVA au régime réel normal) et non déductibles du résultat. Kledg ne tient pas les caractéristiques des véhicules et ne les calcule pas ici.`,
+      title: 'Véhicules à inscrire au registre',
+      detail: `${euros(vehicles.assetsCents)} de matériel de transport (compte 2182) et aucun véhicule au registre. Les véhicules de tourisme affectés à l’activité supportent deux taxes annuelles, sur les émissions de CO2 et de polluants (CIBS, art. L. 421-94 et suivants), non déductibles du résultat, et leur amortissement n’est déductible que jusqu’à un plafond (CGI, art. 39, 4). Inscrivez-les au registre des véhicules : Kledg calcule les taxes de chaque année et l’amortissement à réintégrer.`,
+      link: { label: 'Registre des véhicules', page: 'impot-societes/vehicules' },
     })
   }
-  if ((input.partnerInterestCents ?? 0) > 0) {
+  if (vehicles && ((vehicles.leased?.length ?? 0) > 0 || (vehicles.notComputed?.length ?? 0) > 0)) {
+    const items = [
+      ...(vehicles.leased ?? []).map((name) => `${name} : véhicule loué ou en crédit-bail. Demandez au bailleur la part du loyer qui correspond à l’amortissement du prix au-delà du plafond et réintégrez-la à la main.`),
+      ...(vehicles.notComputed ?? []).map((v) =>
+        v.reason === 'no-asset'
+          ? `${v.registration} : véhicule possédé sans immobilisation rattachée. Rattachez-le à son immobilisation dans le registre pour que son amortissement soit plafonné.`
+          : `${v.registration} : émissions de CO2 non renseignées, le plafond ne peut pas être déterminé. Réintégrez à la main la part d’amortissement qui dépasse le plafond.`,
+      ),
+    ]
+    checks.push({
+      id: 'vehicle-depreciation',
+      severity: 'warning',
+      title: 'Amortissement de véhicules de tourisme à plafonner à la main',
+      detail: 'L’amortissement d’un véhicule de tourisme n’est déductible que pour la part de son prix d’acquisition sous un plafond de 9 900 € à 30 000 € selon ses émissions de CO2 (CGI, art. 39, 4). Kledg le calcule pour les véhicules possédés rattachés à une immobilisation ; pour ceux-ci, il ne le peut pas (2058-A ligne WE, 2033-B ligne 318).',
+      link: { label: 'Registre des véhicules', page: 'impot-societes/vehicules' },
+      items,
+    })
+  }
+  if ((input.partnerInterestCents ?? 0) > 0 && !input.partnerInterestComputed) {
     checks.push({
       id: 'partner-interest',
       severity: 'info',
       title: 'Intérêts des comptes courants d’associés',
-      detail: `${euros(input.partnerInterestCents ?? 0)} au compte 6615. Ces intérêts ne sont déductibles que dans la limite du taux effectif moyen des prêts à taux variable aux entreprises, publié chaque trimestre, et si le capital est entièrement libéré (CGI, art. 39, 1, 3°) : réintégrez l’excédent à la main (2058-A ligne WQ, 2033-B ligne 330).`,
+      detail: `${euros(input.partnerInterestCents ?? 0)} au compte 6615. Ces intérêts ne sont déductibles que dans la limite du taux effectif moyen des prêts à taux variable aux entreprises, publié chaque trimestre, et si le capital est entièrement libéré (CGI, art. 39, 1, 3°). Indiquez ci-dessous les sommes moyennes laissées par les associés et le taux limite de l’exercice : Kledg réintègre l’excédent (2058-A ligne XZ, 2033-B ligne 330).`,
+    })
+  }
+  if (input.article39Waivers && !input.article39Waivers.counted) {
+    checks.push({
+      id: 'debt-waivers-39',
+      severity: 'warning',
+      title: 'Abandons de créances de l’article 39, 1, 9° non retenus',
+      detail: `${euros(input.article39Waivers.cents)} saisis. Ces abandons n’ont relevé la limite de 1 000 000 € des déficits que dans la rédaction de l’article 209, I du CGI en vigueur du 31 décembre 2020 au 30 décembre 2023 : pour cet exercice, clos hors de cette période, ils ne sont pas comptés.`,
+    })
+  }
+  if ((input.acompteCreditsLeftCents ?? 0) > 0) {
+    checks.push({
+      id: 'acompte-credits',
+      severity: 'info',
+      title: 'Crédits non imputés sur les acomptes',
+      detail: `${euros(input.acompteCreditsLeftCents ?? 0)} de crédits saisis pour les relevés d’acompte dépassent les acomptes dus : le reste s’impute sur le solde (relevé 2572) ou se rembourse. L’excédent de l’exercice précédent (ligne A16) ne s’impute que sur le premier acompte.`,
     })
   }
   if (input.largeCompanyFloorPercent) {

@@ -55,10 +55,21 @@
  * applies the rule:
  * - debt waivers received in a conciliation or an insolvency procedure:
  *   they raise the 1 000 000 € limit of the deficits (CGI art. 209, I);
+ * - debt waivers of CGI art. 39, 1, 9° (rents waived during the health
+ *   crisis): they raised the same limit in the text of art. 209, I in force
+ *   from 2020-12-31 to 2023-12-30 (LEGIARTI000042909650), so they count for
+ *   an exercice closed in that window only (`deficitCarryForward`);
  * - deficits transferred on a merger with an agrément or de plein droit
  *   (CGI art. 209, II): 2058-B K4 bis, 2033-D 982 bis;
  * - the deficit of the year carried back, on option (CGI art. 220
- *   quinquies): 2058-A ZL, 2033-B 356;
+ *   quinquies): 2058-A ZL, 2033-B 356, with the part of the previous
+ *   profit that was distributed, and the part exempt or whose tax was paid
+ *   with credits or reductions, both taken off the ceiling of the option;
+ * - the rents subject to the contribution sur les revenus locatifs (CGI
+ *   art. 234 nonies): relevé de solde 2572-SD, part IV, and line B01 of
+ *   the last relevé d'acompte 2571-SD of the next exercice;
+ * - the credits set off on the relevés d'acompte 2571-SD of the next
+ *   exercice, line by line (A07 to A16);
  * - gross gains and losses on titres de participation held two years: the
  *   net gain is taxed at 0 % and deducted (2058-A WH), a net loss is not
  *   deductible (ZN), and a quote-part of 12 % of the gross gains is added
@@ -68,7 +79,7 @@
  *   back, and the reduction (`patronageReduction`) set off against the IS.
  */
 
-import { goodwillAmortisation, longTermGainTax, patronageReduction } from '@kledg/law'
+import { deficitCarryForward, goodwillAmortisation, longTermGainTax, patronageReduction } from '@kledg/law'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
 import { NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
@@ -340,9 +351,37 @@ export function parentSubsidiaryAdjustments(dividends: readonly SubsidiaryDivide
   }
 }
 
-export type ManualKind = 'reintegration' | 'deduction' | 'credit' | 'debt-waiver' | 'transferred-deficits' | 'carry-back' | 'participation-gain' | 'participation-loss' | 'patronage'
+/** Lines A07 to A16 of the relevé d'acompte 2571-SD (2026 form): the credits set off on an acompte. */
+export const ACOMPTE_CREDIT_LINES = ['A07', 'A08', 'A09', 'A10', 'A11', 'A12', 'A13', 'A14', 'A15', 'A16'] as const
+export type AcompteCreditLine = (typeof ACOMPTE_CREDIT_LINES)[number]
 
-export const MANUAL_KINDS = ['reintegration', 'deduction', 'credit', 'debt-waiver', 'transferred-deficits', 'carry-back', 'participation-gain', 'participation-loss', 'patronage'] as const satisfies readonly ManualKind[]
+export const MANUAL_KINDS = [
+  'reintegration',
+  'deduction',
+  'credit',
+  'debt-waiver',
+  'debt-waiver-39-1-9',
+  'transferred-deficits',
+  'carry-back',
+  'carry-back-distributed',
+  'carry-back-excluded',
+  'participation-gain',
+  'participation-loss',
+  'patronage',
+  'rental-income',
+  'acompte-a07',
+  'acompte-a08',
+  'acompte-a09',
+  'acompte-a10',
+  'acompte-a11',
+  'acompte-a12',
+  'acompte-a13',
+  'acompte-a14',
+  'acompte-a15',
+  'acompte-a16',
+] as const
+
+export type ManualKind = (typeof MANUAL_KINDS)[number]
 
 export interface ManualLine {
   id: string
@@ -366,8 +405,22 @@ export interface ManualResult {
   debtWaiversCents: number
   /** Deficits transferred to the company (2058-B K4 bis, 2033-D 982 bis). */
   transferredDeficitsCents: number
+  /**
+   * Debt waivers of CGI art. 39, 1, 9° typed by the user, and whether the
+   * text of art. 209, I in force at the closing counts them (exercices
+   * closed from 2020-12-31 to 2023-12-30); counted in debtWaiversCents then.
+   */
+  article39Waivers: { cents: number; counted: boolean } | null
   /** Amount of the year's deficit the company asks to carry back; null without the option. */
   carryBackRequestedCents: number | null
+  /** Part of the previous profit that was distributed, taken off the ceiling of the carry-back. */
+  carryBackDistributedCents: number
+  /** Part of the previous profit exempt, taxed under art. 219, I, f, or whose tax was paid with credits or reductions. */
+  carryBackExcludedCents: number
+  /** Rents subject to the contribution sur les revenus locatifs; null when none is typed. */
+  rentalIncomeCents: number | null
+  /** Credits set off on the relevés d'acompte of the next exercice, by line of the 2571-SD. */
+  acompteCredits: Array<{ line: AcompteCreditLine; cents: number }>
   /** Gains and losses on titres de participation, when typed. */
   participation: { grossGainsCents: number; lossesCents: number; netCents: number; costShareCents: number } | null
   /** Mécénat gifts and their reduction, when typed. */
@@ -473,10 +526,24 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
     }
   }
 
+  // Waivers of art. 39, 1, 9°: counted when the text of art. 209, I in force at the closing raises its limit by them.
+  let article39Waivers: ManualResult['article39Waivers'] = null
+  if (has('debt-waiver-39-1-9')) {
+    const cents = sumOf(lines, 'debt-waiver-39-1-9')
+    const without = context ? deficitCarryForward({ asOf: context.closing, taxResultCents: 0, openingDeficitsCents: 0 }) : null
+    const withThem = context ? deficitCarryForward({ asOf: context.closing, taxResultCents: 0, openingDeficitsCents: 0, article39WaiversCents: 100 }) : null
+    article39Waivers = { cents, counted: Boolean(without?.applicable && withThem?.applicable && withThem.limitCents > without.limitCents) }
+  }
+
   return {
     adjustments,
     credits,
-    debtWaiversCents: sumOf(lines, 'debt-waiver'),
+    debtWaiversCents: sumOf(lines, 'debt-waiver') + (article39Waivers?.counted ? article39Waivers.cents : 0),
+    article39Waivers,
+    carryBackDistributedCents: sumOf(lines, 'carry-back-distributed'),
+    carryBackExcludedCents: sumOf(lines, 'carry-back-excluded'),
+    rentalIncomeCents: has('rental-income') ? sumOf(lines, 'rental-income') : null,
+    acompteCredits: ACOMPTE_CREDIT_LINES.map((line) => ({ line, cents: sumOf(lines, `acompte-${line.toLowerCase()}` as ManualKind) })).filter((credit) => credit.cents > 0),
     transferredDeficitsCents: sumOf(lines, 'transferred-deficits'),
     carryBackRequestedCents: has('carry-back') ? sumOf(lines, 'carry-back') : null,
     participation,

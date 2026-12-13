@@ -346,6 +346,13 @@ export async function seed() {
   await prisma.corporateTaxReturn.create({
     data: { companyId: ids.aCompany, fiscalYearId: ids.aFy, filedOn: new Date('2027-01-15T00:00:00Z'), resultBeforeDeficits: 0, deficitsImputed: 0, corporateTax: 0, reducedRate: false },
   })
+  // Two vehicles of the register, so replacing one and deleting the other is allowed by role (not a 404)
+  for (const [key, registration] of [['aVehicle', 'AA-001-AA'], ['aVehicleToDelete', 'AA-002-AA']] as const) {
+    const vehicle = await prisma.companyVehicle.create({
+      data: { companyId: ids.aCompany, registration, firstRegistrationDate: new Date('2024-03-01T00:00:00Z'), co2Scale: 'wltp', co2GramsPerKm: 120, pollutantCategory: '1', usedFrom: new Date('2024-03-01T00:00:00Z'), holding: 'leased' },
+    })
+    ids[key] = vehicle.id
+  }
   // A saved remuneration scenario, so deleting it or proposing its dividends is allowed by role (not a 404)
   await prisma.remunerationScenario.create({
     data: {
@@ -449,6 +456,8 @@ export const ROUTE_MODULES = {
   corporateTaxInputs: () => import('@/app/api/companies/[id]/corporate-tax/inputs/route'),
   corporateTaxFiling: () => import('@/app/api/companies/[id]/corporate-tax/filing/route'),
   corporateTaxEntries: () => import('@/app/api/companies/[id]/corporate-tax/entries/route'),
+  corporateTaxVehicles: () => import('@/app/api/companies/[id]/corporate-tax/vehicles/route'),
+  corporateTaxVehicle: () => import('@/app/api/companies/[id]/corporate-tax/vehicles/[vehicleId]/route'),
   remuneration: () => import('@/app/api/companies/[id]/remuneration/route'),
   remunerationExport: () => import('@/app/api/companies/[id]/remuneration/export/route'),
   remunerationScenarios: () => import('@/app/api/companies/[id]/remuneration/scenarios/route'),
@@ -795,6 +804,9 @@ export const WRITES: Call[] = [
   { label: 'save corporate tax inputs', route: 'corporateTaxInputs', method: 'PUT', path: () => `/api/companies/${A()}/corporate-tax/inputs`, params: p({ id: A }), body: () => ({ fiscalYearId: ids.aFy, capitalPaidUp: true }) },
   { label: 'record corporate tax filing', route: 'corporateTaxFiling', method: 'PUT', path: () => `/api/companies/${A()}/corporate-tax/filing`, params: p({ id: A }), body: () => ({ fiscalYearId: ids.aFy, filedOn: '2027-01-15', resultBeforeDeficitsCents: 0, deficitsImputedCents: 0, corporateTaxCents: 0, reducedRate: false }) },
   { label: 'delete corporate tax filing', route: 'corporateTaxFiling', method: 'DELETE', path: () => `/api/companies/${A()}/corporate-tax/filing?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
+  { label: 'add company vehicle', route: 'corporateTaxVehicles', method: 'POST', path: () => `/api/companies/${A()}/corporate-tax/vehicles`, params: p({ id: A }), body: () => ({ registration: 'AB-123-CD', firstRegistrationDate: '2024-03-01', co2Scale: 'wltp', co2GramsPerKm: 120, pollutantCategory: '1', usedFrom: '2024-03-01', holding: 'leased' }) },
+  { label: 'replace company vehicle', route: 'corporateTaxVehicle', method: 'PUT', path: () => `/api/companies/${A()}/corporate-tax/vehicles/${ids.aVehicle}`, params: p({ id: A, vehicleId: () => ids.aVehicle }), body: () => ({ registration: 'AB-123-CD', firstRegistrationDate: '2024-03-01', co2Scale: 'wltp', co2GramsPerKm: 120, pollutantCategory: '1', usedFrom: '2024-03-01', holding: 'leased' }) },
+  { label: 'delete company vehicle', route: 'corporateTaxVehicle', method: 'DELETE', path: () => `/api/companies/${A()}/corporate-tax/vehicles/${ids.aVehicleToDelete}`, params: p({ id: A, vehicleId: () => ids.aVehicleToDelete }) },
   { label: 'prepare corporate tax entry', route: 'corporateTaxEntries', method: 'POST', path: () => `/api/companies/${A()}/corporate-tax/entries`, params: p({ id: A }), body: () => ({ kind: 'charge', fiscalYearId: ids.aFy }) },
   { label: 'export remuneration simulation', route: 'remunerationExport', method: 'GET', path: () => `/api/companies/${A()}/remuneration/export?fiscalYearId=${ids.aFy}&format=csv`, params: p({ id: A }) },
   { label: 'save remuneration scenario', route: 'remunerationScenarios', method: 'PUT', path: () => `/api/companies/${A()}/remuneration/scenarios`, params: p({ id: A }), body: () => ({ fiscalYearId: ids.aFy, name: 'Mixte', pick: 'mix', inputs: { resultBeforePayCents: 5_000_000, status: 'assimile', reducedRate: true, reducedRateCeilingCents: 4_250_000, legalReserveRequired: true, capitalCents: 100_000, legalReserveCents: 0, priorLossesCents: 0, shareBp: 10_000, premiumsCents: 0, currentAccountCents: 0, householdParts: 1, otherIncomeCents: 0, dividendTaxation: 'best', distributionBp: 10_000, mixBp: 5_000 } }) },
@@ -1086,6 +1098,7 @@ export const READS: Call[] = [
   { label: 'deadlines of a fiscal year', route: 'deadlines', method: 'GET', path: () => `/api/deadlines?companyId=${A()}&fiscalYearId=${ids.aFy}` },
   { label: 'VAT return worksheet', route: 'vatReturns', method: 'GET', path: () => `/api/companies/${A()}/vat-returns`, params: p({ id: A }) },
   { label: 'OSS return', route: 'vatOssReturn', method: 'GET', path: () => `/api/companies/${A()}/vat-returns/oss?quarter=2026-T1`, params: p({ id: A }) },
+  { label: 'company vehicles register', route: 'corporateTaxVehicles', method: 'GET', path: () => `/api/companies/${A()}/corporate-tax/vehicles`, params: p({ id: A }) },
   { label: 'corporate tax worksheet', route: 'corporateTax', method: 'GET', path: () => `/api/companies/${A()}/corporate-tax?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
   { label: 'remuneration simulation', route: 'remuneration', method: 'GET', path: () => `/api/companies/${A()}/remuneration?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
   { label: 'coefficient de déduction', route: 'vatDeduction', method: 'GET', path: () => `/api/companies/${A()}/vat-deduction?year=2026`, params: p({ id: A }) },
