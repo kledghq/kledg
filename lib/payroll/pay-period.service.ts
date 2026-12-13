@@ -23,6 +23,7 @@ import { writeAuditLog } from '@/lib/audit'
 import { calendarDayOf, isoDateToUtc, lastDayOfMonth } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { computePayslip, EMPTY_YEAR_TO_DATE, type ContractKind, FIRST_PAYROLL_MONTH, NO_ELEMENTS, type PayElements, type PayItem, type Payslip, type PayslipLine, type YearToDate } from './compute-payslip'
+import { dsnDeadlineOf, type DsnDeadlineView } from './dsn/deadline'
 import { contractKindOf, OFFICER_FORMS, officerOffice } from './officer'
 import { ComputePayPeriodBodySchema, MonthBodySchema, PayPeriodQuerySchema, SavePayElementsBodySchema, type ComputePayPeriodBody, type MonthBody, type PayPeriodSettings, type SavePayElementsBody } from './schemas'
 
@@ -47,6 +48,8 @@ export interface PayslipDetail {
   ceilingCents: number | null
   withholdingRateBp: number | null
   netBeforeTaxCents: number
+  /** Montant net social; null for a month imported from a DSN that did not declare it. */
+  socialNetCents: number | null
   leaveDaysTaken: number
   overtimeExemptCents: number
 }
@@ -88,7 +91,10 @@ export interface PayPeriodView {
   contracts: PayContractView[]
   payslips: PayslipView[]
   draft: { reference: string; status: 'none' | 'draft' | 'validated'; entryId: string | null; entryNumber: string | null }
+  /** Last day to send the DSN of the month, once a headcount is known; null otherwise. */
+  dsnDeadline: DsnDeadlineView | null
 }
+
 
 export const payrollReference = (month: string) => `PAIE-${month}`
 
@@ -125,6 +131,7 @@ export function parseDetail(json: unknown): PayslipDetail {
     ceilingCents: num(d.ceilingCents),
     withholdingRateBp: num(d.withholdingRateBp),
     netBeforeTaxCents: num(d.netBeforeTaxCents) ?? 0,
+    socialNetCents: num(d.socialNetCents),
     leaveDaysTaken: num(d.leaveDaysTaken) ?? 0,
     overtimeExemptCents: num(d.overtimeExemptCents) ?? 0,
   }
@@ -146,6 +153,7 @@ export function detailOf(payslip: Payslip): PayslipDetail {
     ceilingCents: payslip.ceilingCents,
     withholdingRateBp: payslip.withholdingRateBp,
     netBeforeTaxCents: payslip.netBeforeTaxCents,
+    socialNetCents: payslip.socialNetCents,
     leaveDaysTaken: payslip.leaveDaysTaken,
     overtimeExemptCents: payslip.overtimeExemptCents,
   }
@@ -275,6 +283,7 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
     contracts: contracts.map((c) => contractView(c, elementsOf(byContract.get(c.id)))),
     payslips: (period?.payslips ?? []).map(toPayslipView),
     draft: { reference, status: entry ? (entry.status === 'validated' ? 'validated' : 'draft') : 'none', entryId: entry?.id ?? null, entryNumber: entry?.entryNumber ?? null },
+    dsnDeadline: dsnDeadlineOf(month, period?.headcount ?? before?.headcount ?? null),
   }
 }
 

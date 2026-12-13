@@ -9,7 +9,7 @@
  * 1,29 % / 0,86 %, T2 12,95 % / 8,64 %, CEG 1,62 % / 1,08 %, CET 0,21 % /
  * 0,14 %, APEC 0,036 % / 0,024 % (ANI du 17 novembre 2017); prévoyance des
  * cadres 1,50 % of T1; formation 0,55 % under eleven (C. trav. L6331-1);
- * taxe d'apprentissage 0,68 % (L6241-1-1); CSG on 98,25 % of the pay, 6,80 %
+ * taxe d'apprentissage 0,68 % (L6241-1-1); dialogue social 0,016 % (D2135-34); CSG on 98,25 % of the pay, 6,80 %
  * deductible and 2,40 % not (CSS L136-2, L136-8; CGI 154 quinquies); CRDS
  * 0,50 %; réduction générale 2026 Tmin 2 % + Tdelta 37,81 % x ((3 SMIC /
  * pay - 1) / 2) ^ 1,75 (D241-7).
@@ -70,12 +70,19 @@ describe('computePayslip, non-cadre at 2 500 € (March 2026)', () => {
     expect(pension).toBe(-Math.round((42_975 * 601) / 3_981))
   })
 
+  it('gives the unemployment and AGS rates, and the contribution au dialogue social (C. trav. D2135-34)', () => {
+    expect(p.lines.find((l) => l.key === 'chomage')).toMatchObject({ employerRateBp: 400, employerCents: 10_000, employeeRateBp: null })
+    expect(p.lines.find((l) => l.key === 'ags')).toMatchObject({ employerRateBp: 20, employerCents: 500 })
+    expect(p.lines.find((l) => l.key === 'dialogue-social')).toMatchObject({ baseCents: 250_000, employerRateBp: 1.6, employerCents: 40, collector: 'urssaf' })
+  })
+
   it('gives the totals, the net pay and the cost', () => {
     expect(p.employeeContributionsCents).toBe(52_101)
     expect(p.netBeforeTaxCents).toBe(197_899)
     expect(p.taxableCents).toBe(205_022) // CSG not deductible and CRDS added back
-    expect(p.employerContributionsCents).toBe(60_775)
-    expect(p.employerCostCents).toBe(310_775)
+    expect(p.employerContributionsCents).toBe(60_815) // with the contribution au dialogue social
+    expect(p.employerCostCents).toBe(310_815)
+    expect(p.socialNetCents).toBe(197_899) // gross less the employee contributions (arrêté du 25 février 2016, art. 1, II)
     expect(p.netPayCents).toBe(p.netBeforeTaxCents - p.withholdingCents)
     expect(p.hourlySmicCents).toBe(1_202) // décret 2025-1228, read from @kledg/law
     expect(p.items).toEqual([expect.objectContaining({ key: 'salaire-base', amountCents: 250_000 })])

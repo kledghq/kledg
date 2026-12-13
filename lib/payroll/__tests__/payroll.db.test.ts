@@ -145,6 +145,7 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     expect(response.status).toBe(200)
     const view = (await response.json()) as PayPeriodView
     expect(view.status).toBe('open')
+    expect(view.dsnDeadline).toMatchObject({ dueDate: '2026-04-15', deadline: '2026-04-15' })
     expect(view.payslips.map((p) => [p.employeeName, p.grossCents])).toEqual([
       ['Bruno Durand', 600_000],
       ['Alice Martin', 250_000],
@@ -152,7 +153,8 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     ])
     const alice = view.payslips[1]
     expect(alice.employeeContributionsCents).toBe(52_101)
-    expect(alice.employerCostCents).toBe(310_775)
+    expect(alice.employerCostCents).toBe(310_815) // dialogue social included
+    expect(alice.socialNetCents).toBe(197_899)
     expect(alice.yearToDate.grossCents).toBe(750_000)
     expect(alice.lines.find((l) => l.key === 'maladie')?.sources[0].label).toBe('CSS, art. D242-3')
     expect(view.payslips[2].daysEmployed).toBe(17)

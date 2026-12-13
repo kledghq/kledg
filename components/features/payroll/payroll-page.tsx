@@ -17,7 +17,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Amount, EmptyState, Field, PageHeader } from '@/components/shared'
+import { Amount, DateDisplay, EmptyState, Field, PageHeader } from '@/components/shared'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { PayContractView, PayPeriodView, PayslipView } from '@/lib/payroll/pay-period.service'
@@ -431,6 +431,12 @@ function PeriodCard({ companyId, month, canWrite, version, onChange }: { company
               ) : null}
             </div>
           ) : null}
+          {view.dsnDeadline && view.source !== 'dsn' ? (
+            <p className="text-muted-foreground text-xs sm:col-span-3">
+              DSN du mois à déposer au plus tard le <DateDisplay value={view.dsnDeadline.deadline} />
+              {view.dsnDeadline.postponed ? ', échéance reportée après un samedi, un dimanche ou un jour férié' : ''} (CSS, art. R133-14 et R243-6, en supposant la paie versée dans le mois).
+            </p>
+          ) : null}
           {view.draft.entryId ? (
             <p className="text-muted-foreground text-xs sm:col-span-3">
               Écriture{' '}
@@ -485,7 +491,7 @@ export function PayrollPage({ companyId, initialMonth }: { companyId: string; in
         <Info aria-hidden />
         <AlertTitle>À vérifier avant usage</AlertTitle>
         <AlertDescription>
-          <p>Régime général, CDI et CDD, à partir de janvier 2026&nbsp;; pas d’arrêt maladie indemnisé, de mutuelle obligatoire, d’indemnité de congés payés ni d’Alsace-Moselle. Vérifiez chaque bulletin, et la DSN avec DSN-val, avant de les remettre.</p>
+          <p>Régime général, CDI, CDD et mandat social de président de SAS ou de SASU, à partir de janvier 2026&nbsp;; pas d’arrêt maladie indemnisé, de mutuelle obligatoire, d’indemnité de congés payés ni d’Alsace-Moselle. Vérifiez chaque bulletin, et la DSN avec DSN-val, avant de les remettre.</p>
         </AlertDescription>
       </Alert>
       {!canWrite ? (

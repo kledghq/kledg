@@ -186,6 +186,8 @@ export interface Payslip {
   withholdingRateBp: number
   /** Net pay before the prélèvement à la source. */
   netBeforeTaxCents: number
+  /** Montant net social (arrêté du 25 février 2016, art. 1, II), shown on the payslip and declared in DSN block S21.G00.58 type 03. */
+  socialNetCents: number
   benefitsInKindCents: number
   advanceCents: number
   /** Net pay of the overtime exempt of income tax this month (CGI art. 81 quater), declared in the DSN. */
@@ -346,6 +348,10 @@ export function computePayslip(input: PayslipInput): Payslip {
   const csa = need(law.solidarityAutonomyContribution({ asOf, baseCents: gross }), 'de la contribution solidarité autonomie (CSS, art. L137-40)')
   add({ key: 'csa', label: 'Contribution solidarité autonomie', baseCents: gross, employeeRateBp: null, employerRateBp: csa.rateBp, employeeCents: 0, employerCents: csa.contributionCents, collector: 'urssaf', chargeAccount: '6451', version: csa.version, sources: csa.sources })
 
+  // Contribution au dialogue social, on the base of CSS art. L242-1 (C. trav. art. L2135-10, L2135-15-1, D2135-34).
+  const dialogue = need(law.dialogueSocialContribution({ asOf, baseCents: gross }), 'de la contribution au dialogue social (C. trav., art. D2135-34)')
+  add({ key: 'dialogue-social', label: 'Contribution au dialogue social', baseCents: gross, employeeRateBp: null, employerRateBp: dialogue.rateBp, employeeCents: 0, employerCents: dialogue.contributionCents, collector: 'urssaf', chargeAccount: '6451', version: dialogue.version, sources: dialogue.sources })
+
   const fnal = need(law.fnalContribution({ asOf, headcount: employer.headcount, cappedBaseCents: cappedBase, totalBaseCents: gross }), 'du FNAL (CCH, art. L813-5)')
   add({ key: 'fnal', label: 'FNAL', baseCents: fnal.baseCents, employeeRateBp: null, employerRateBp: fnal.rateBp, employeeCents: 0, employerCents: fnal.contributionCents, collector: 'urssaf', chargeAccount: '6451', variant: fnal.capped ? 'plafonne' : 'totalite', version: fnal.version, sources: fnal.sources })
 
@@ -356,8 +362,8 @@ export function computePayslip(input: PayslipInput): Payslip {
   // Unemployment insurance and AGS, collected by the URSSAF; none for a corporate officer (C. trav. art. L5422-13).
   if (officer) notes.push('Mandataire social sans contrat de travail : ni assurance chômage ni AGS (C. trav., art. L5422-13), ni réduction générale (CSS, art. L241-13).')
   const unemployment = officer ? null : need(law.unemploymentInsurance({ asOf, grossCents: gross, ceilingCents: ceiling }), 'de l’assurance chômage (C. trav., art. L5422-9)')
-  if (unemployment) add({ key: 'chomage', label: 'Assurance chômage', baseCents: unemployment.baseCents, employeeRateBp: null, employerRateBp: null, employeeCents: unemployment.employeeCents, employerCents: unemployment.employerCents, collector: 'urssaf', chargeAccount: '6454', version: unemployment.version, sources: unemployment.sources })
-  if (unemployment) add({ key: 'ags', label: 'AGS (garantie des salaires)', baseCents: unemployment.baseCents, employeeRateBp: null, employerRateBp: null, employeeCents: 0, employerCents: unemployment.agsCents, collector: 'urssaf', chargeAccount: '6454', version: unemployment.version, sources: unemployment.sources })
+  if (unemployment) add({ key: 'chomage', label: 'Assurance chômage', baseCents: unemployment.baseCents, employeeRateBp: unemployment.employeeRateBp || null, employerRateBp: unemployment.employerRateBp, employeeCents: unemployment.employeeCents, employerCents: unemployment.employerCents, collector: 'urssaf', chargeAccount: '6454', version: unemployment.version, sources: unemployment.sources })
+  if (unemployment) add({ key: 'ags', label: 'AGS (garantie des salaires)', baseCents: unemployment.baseCents, employeeRateBp: null, employerRateBp: unemployment.agsRateBp, employeeCents: 0, employerCents: unemployment.agsCents, collector: 'urssaf', chargeAccount: '6454', version: unemployment.version, sources: unemployment.sources })
 
   // AGIRC-ARRCO, on the ceiling of the month.
   const executive = contract.executive || officer
@@ -468,6 +474,9 @@ export function computePayslip(input: PayslipInput): Payslip {
   const employerContributionsCents = sum(lines.map((l) => l.employerCents))
   const nonDeductibleCents = sum(lines.filter((l) => l.nonDeductible).map((l) => l.employeeCents))
   const netBeforeTaxCents = gross - employeeContributionsCents
+  // Montant net social: the gross (benefits in kind included) less the employee's social contributions; no subrogated
+  // daily allowances nor health cover payment in Kledg yet (arrêté du 25 février 2016, art. 1, II).
+  const socialNet = need(law.socialNetAmount({ asOf: monthEnd, grossCents: gross, employeeContributionsCents }), 'du montant net social (arrêté du 25 février 2016, art. 1)')
 
   // Income tax exemption of overtime (CGI art. 81 quater), within its yearly limit: the net pay of the hours
   // (their share of the net taxable pay before the exemption).
@@ -525,6 +534,7 @@ export function computePayslip(input: PayslipInput): Payslip {
     withholdingCents,
     withholdingRateBp,
     netBeforeTaxCents,
+    socialNetCents: socialNet.socialNetCents,
     benefitsInKindCents: elements.benefitInKindCents,
     advanceCents: elements.advanceCents,
     overtimeExemptCents,

@@ -61,7 +61,8 @@ montants en centimes.
 | Indemnité de fin de CDD | `fixedTermEndIndemnity` | C. trav., art. L1243-8 |
 | Plafond de la période, base plafonnée régularisée | `socialSecurityCeiling`, `periodCeiling`, `cappedBase` | CSS, art. R242-2 |
 | Maladie, vieillesse, allocations familiales, CSA, FNAL, AT/MP | `healthContribution`, `oldAgeContributions`, `familyContribution`, `solidarityAutonomyContribution`, `fnalContribution`, `workAccidentPricingMode` | CSS, art. D242-3, D242-4, D241-3-1, L137-40 ; CCH, art. L813-5 ; CSS, art. D242-6-2 |
-| Chômage et AGS | `unemploymentInsurance` | C. trav., art. L5422-9 |
+| Chômage et AGS, montants et taux | `unemploymentInsurance` | C. trav., art. L5422-9, L3253-18 |
+| Contribution au dialogue social (0,016 %) | `dialogueSocialContribution` | C. trav., art. L2135-15-1, D2135-34 |
 | AGIRC-ARRCO, CEG, CET, APEC, prévoyance des cadres | `complementaryPension`, `executiveDeathCover` | ANI du 17 novembre 2017 |
 | Forfait social, formation, taxe d'apprentissage, CPF-CDD, versement mobilité | `forfaitSocial`, `trainingContribution`, `employerThresholds`, `apprenticeshipTax`, `fixedTermTrainingContribution`, `mobilityPayment` | CSS, art. L137-15 ; C. trav., art. L6331-1, L6241-1-1, L6331-6 ; CGCT, art. L2333-64 |
 | CSG, CRDS | `csgBase`, `csgContribution`, `csgDeductibleSplit`, `crdsContribution` | CSS, art. L136-2, L136-8 ; CGI, art. 154 quinquies |
@@ -74,7 +75,11 @@ montants en centimes.
 Net avant impôt = brut - cotisations salariales ; net imposable = net
 avant impôt + CSG non déductible + CRDS - heures supplémentaires
 exonérées ; net à payer = net avant impôt - prélèvement - avantages en
-nature - acompte ; coût employeur = brut + cotisations patronales.
+nature - acompte ; coût employeur = brut + cotisations patronales. Le
+montant net social (`socialNetAmount`, arrêté du 25 février 2016, art. 1,
+II) est le brut, avantages en nature compris, moins les cotisations et
+contributions salariales : Kledg n'a ni indemnités journalières subrogées
+ni mutuelle à en retirer. Il figure sur le bulletin et dans la DSN.
 
 Les cumuls de l'année (`yearToDate` : brut, plafonds, base plafonnée, SMIC
 de référence, réduction appliquée, heures supplémentaires, net imposable,
@@ -176,7 +181,7 @@ déclaration (S10, S20), entreprise et établissement (S21.G00.06, 11),
 paiements à l'URSSAF, au groupe AGIRC-ARRCO et à la DGFiP quand un IBAN est
 réglé (S21.G00.20), bordereau URSSAF par CTP avec son qualifiant
 d'assiette (S21.G00.22, 23 : CTP 100 plafonné 921 et déplafonné 920 avec le
-taux AT, 260 CSG et CRDS, 332 ou 236 FNAL, 635 et 430, 772 et 937, 668
+taux AT, 027 dialogue social, 260 CSG et CRDS, 332 ou 236 FNAL, 635 et 430, 772 et 937, 668
 réduction générale, 959 ou 971 formation), puis chaque salarié : individu
 (30), contrat (40), fin de contrat (62), retraite complémentaire (71),
 versement (50) avec rémunérations (51 : types 001, 002, 003, 010 toujours,
@@ -184,14 +189,21 @@ sans heures sauf le type 017 des heures supplémentaires, contrôle SIG-13 de
 S21.G00.51.012) et, pour un contrat en heures, l'activité rattachée au
 type 002 (53 : `01` heures rémunérées, `02` absence non rémunérée,
 obligatoire selon le contrôle CCH-15 de S21.G00.40.011), primes (52), avantages en nature (54), heures
-supplémentaires exonérées (58), bases (78) et cotisations individuelles
-(81). Le fichier compte ses lignes en S90.
+supplémentaires exonérées et montant net social (58 types 01 et 03, ce
+dernier obligatoire selon le contrôle CCH-14 de S21.G00.58.003), bases
+(78) et cotisations individuelles (81, taux à deux ou trois décimales). Le
+fichier compte ses lignes en S90.
+
+L'échéance de la DSN du mois (`dsnDeadline`, CSS, art. R133-14 et R243-6)
+s'affiche avec le mois dès qu'un effectif est saisi : le 5 du mois suivant
+à partir de 50 salariés, le 15 sinon, reportée après un samedi, un
+dimanche ou un jour férié. Kledg ne note pas la date de paie et suppose la
+paie versée dans le mois, ce qui donne la date la plus proche.
 
 Ce qui manque à la DSN est refusé avec la liste en français (SIRET,
 contact, code risque AT, NIR, naissance, PCS-ESE, motif de recours). Ce que
 Kledg n'écrit pas encore revient en avertissements, dans l'en-tête
-`X-Dsn-Warnings` de la réponse et sous le bouton : montant net social
-(bloc 58 type 03), répartition des cotisations maladie et allocations
+`X-Dsn-Warnings` de la réponse et sous le bouton : répartition des cotisations maladie et allocations
 familiales entre les codes 075 et 907, 074 et 102, identifiant du taux de
 prélèvement (50.008), prévoyance (blocs 15 et 70), paiements sans IBAN. Le
 versement mobilité (code INSEE de la commune) bloque l'export. Kledg ne
@@ -253,28 +265,29 @@ en mode validation.
 - minima et méthodes des conventions collectives ;
 - sorties : solde de tout compte, attestation France Travail, DSN
   d'événement ;
-- DSN : montant net social, prévoyance, versement mobilité, DSN annule et
+- DSN : prévoyance, versement mobilité, DSN annule et
   remplace, fractions.
 
 ## Règles manquantes dans `@kledg/law`
 
-Relevées avec `@kledg/law` 0.12.0 :
+Relevées avec `@kledg/law` 0.15.0 :
 
-- **Montant net social** (bloc S21.G00.58 type 03, obligatoire) : aucune
-  fonction ;
-- **Contribution au dialogue social** (C. trav., art. L2135-10) ;
-- **Taux de chômage et d'AGS** en points de base : `unemploymentInsurance`
-  ne rend que les montants ;
-- **Part non déductible de la CSG et de la CRDS sur les heures
-  supplémentaires exonérées** (CGI, art. 154 quinquies) : signalée en note ;
 - **Répartition des cotisations maladie et allocations familiales** entre
-  taux réduit et complément (CTP 635 et 430, codes 907 et 102) ;
-- **Mutuelle obligatoire** (part patronale minimale, CSS, art. L911-7) et
-  son exclusion d'assiette ;
+  CTP 100 au taux réduit et compléments 635 et 430 (codes 907 et 102) à
+  partir de 2026 : `healthContributionSplit` et `familyContributionSplit`
+  s'arrêtent en 2025, les articles L241-2-1 et L241-6-1 étant abrogés,
+  alors que la DSN de 2026 garde cette répartition comme codification ;
+  chaque salarié porte la cotisation entière sous les codes 075 et 074,
+  avec un avertissement ;
+- **Exclusion d'assiette de la mutuelle obligatoire** (CSS, art. L242-1,
+  II, 4° ; D242-1) : `healthCoverEmployerShare` dit la part minimale de
+  l'employeur (L911-7), mais Kledg ne tient pas encore de mutuelle, donc ni
+  son financement sur le bulletin ni ce contrôle ;
+- **Heures supplémentaires exonérées** : `exemptOvertimeNet` (CSG non
+  déductible, CGI, art. 154 quinquies) existe, pas encore branché dans
+  `computePayslip`, qui le signale en note ;
 - **Période de référence des congés payés** et indemnité de congés par
   date ;
-- **Échéance de la DSN** (le 5 ou le 15 du mois suivant selon l'effectif et
-  la date de paie, CSS, art. R133-14, texte non relu) ;
 - **Régime local d'Alsace-Moselle** ;
 - **Cotisations dues sur la rémunération d'un mandataire assimilé
   salarié** : `managerTreatedAsEmployee` dit l'affiliation, mais aucune

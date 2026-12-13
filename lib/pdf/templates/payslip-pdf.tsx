@@ -155,6 +155,7 @@ export function PayslipPDF({ payslip, employer, employee, periodLabel, period }:
           <Text>Net payé</Text>
           <Text>{formatAmount(payslip.netPayCents / 100)} €</Text>
         </View>
+        {payslip.socialNetCents !== null ? <Text style={styles.small}>Montant net social&nbsp;: {formatAmount(payslip.socialNetCents / 100)} €</Text> : null}
         <Text style={styles.small}>Total versé par l’employeur (salaire brut et cotisations patronales)&nbsp;: {formatAmount(payslip.employerCostCents / 100)} €</Text>
         {payslip.leaveDaysTaken > 0 ? <Text style={styles.small}>Congés payés pris dans le mois&nbsp;: {payslip.leaveDaysTaken.toLocaleString('fr-FR')} jours, salaire maintenu.</Text> : null}
 

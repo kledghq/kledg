@@ -348,6 +348,9 @@ export function writeDsn(input: DsnInput): DsnOutput {
     if (item('indemnite-fin-cdd') > 0) put('S21.G00.52', [['001', BONUS.endOfContract], ['002', dsnAmount(item('indemnite-fin-cdd'))], ['006', number]])
     if (payslip.benefitsInKindCents > 0) put('S21.G00.54', [['001', BENEFIT_IN_KIND], ['002', dsnAmount(payslip.benefitsInKindCents)], ['005', number]])
     if (payslip.overtimeExemptCents > 0) put('S21.G00.58', [['001', first], ['002', last], ['003', NET_ELEMENT.exemptOvertime], ['004', dsnAmount(payslip.overtimeExemptCents)]])
+    // Montant net social, required for the month of the pay (CCH-14 of S21.G00.58.003).
+    if (payslip.socialNetCents !== null) put('S21.G00.58', [['001', first], ['002', last], ['003', NET_ELEMENT.netSocial], ['004', dsnAmount(payslip.socialNetCents)]])
+    else warnings.push(`${p.firstName} ${p.lastName} : montant net social (S21.G00.58 type 03) absent du bulletin ; recalculez le mois avant le dépôt.`)
 
     // Bases (S21.G00.78) and the individual contributions declared on each (S21.G00.81).
     const line = (key: string) => payslip.lines.find((l) => l.key === key)
@@ -376,7 +379,6 @@ export function writeDsn(input: DsnInput): DsnOutput {
         }
       }
     }
-    warnings.push(`${p.firstName} ${p.lastName} : montant net social (S21.G00.58 type 03) non déclaré, faute de règle dans @kledg/law ; ajoutez-le avant le dépôt.`)
   }
 
   out.push({ id: 'S90.G00.90.001', value: String(out.length + 2) }, { id: 'S90.G00.90.002', value: '1' })
