@@ -10,8 +10,8 @@ La documentation de Kledg est répartie en deux endroits :
 - [Architecture](architecture.md) : organisation du code et principes
 - [Conventions](conventions.md) : règles d'écriture du code, appliquées par le lint et les tests (en anglais)
 - [Design system](design-system.md) : jetons, composants et règles de l'interface (en anglais)
-- [Audit de l'interface](ui-audit.md) : audit de chaque écran, octobre 2026 (en anglais)
-- [Points d'extension](extension-points.md) : politique de l'instance et emplacements d'interface pour une instance personnalisée (en anglais)
+- [Audit de l'interface](ui-audit.md) : audit de chaque écran, octobre 2026 (en anglais)
+- [Points d'extension](extension-points.md) : politique de l'instance et emplacements d'interface pour une instance personnalisée (en anglais)
 - [Isolation des sociétés dans la base (RLS)](rls.md) : politiques PostgreSQL, rôle applicatif, contextes système (en anglais)
 - [Configuration](configuration.md) : toutes les variables d'environnement
 - [Auto-hébergement](self-hosting.md) : déployer Kledg sur Vercel et Neon, ou ailleurs ; [mettre à jour son instance](self-hosting.md#mettre-à-jour)
@@ -27,7 +27,7 @@ Chaque page renvoie à son guide sur le site.
 - [Membres et invitations](membres-et-invitations.md) : rôles, invitations par email des administrateurs de la société, acceptation, politique de l'instance
 - [Connexions bancaires](connexions-bancaires.md) : Qonto, Revolut Business, Ponto, synchronisation planifiée
 - [Importer un relevé bancaire](importer-un-releve-bancaire.md) : formats, détection, empreintes et doublons
-- [Règles d'affectation](regles-d-affectation.md) : application des règles, écritures créées
+- [Règles d'affectation](regles-d-affectation.md) : application des règles, écritures créées
 - [Bibliothèque de règles](bibliotheque-de-regles.md) : modèles de règles, suggestions, copie depuis une autre société ; format d'un modèle et contribution
 - [Lettrage et tiers](lettrage-et-tiers.md) : lettrage, balance auxiliaire, balance âgée, justificatifs manquants
 - [Factures et tiers](factures-et-tiers.md) : tiers, factures, comptabilisation, TVA sur les encaissements, règlements, import Qonto
@@ -35,7 +35,7 @@ Chaque page renvoie à son guide sur le site.
 - [Justificatifs par e-mail](justificatifs-email.md) : adresse de justificatifs d'une société, fournisseurs d'e-mails entrants (Resend, Postmark, Mailgun), webhook, sécurité et limites
 - [Notes de frais](notes-de-frais.md) : bénéficiaires, TVA récupérable, indemnités kilométriques, comptabilisation
 - [Mode simple](mode-simple.md) : affichage simple, standard ou expert, navigation
-- [Modes d'affichage et menu personnalisé](modes-et-menu.md) : mode Standard, entrées et groupes du menu masqués
+- [Modes d'affichage et menu personnalisé](modes-et-menu.md) : mode Standard, entrées et groupes du menu masqués
 - [Catégories simples](categories-simples.md) : catégories et comptes, propositions, règles apprises, validation
 - [Tableau de bord](tableau-de-bord.md) : widgets, sources de données, dispositions
 - [Abonnements](abonnements.md) : détection des paiements récurrents
@@ -53,6 +53,8 @@ Chaque page renvoie à son guide sur le site.
 - [Déclarations de TVA](declarations-tva.md) : CA3 et CA12, lignes et cases, liquidation
 - [Impôt sur les sociétés](impot-societes.md) : résultat fiscal, taux, acomptes, écritures
 - [Liasse fiscale](liasse-fiscale.md) : tableaux de la déclaration de résultat selon le régime, case par case, ce qui reste à remplir à la main, contrôles
+- [Relevé des frais généraux (2067)](frais-generaux.md) : relevé dû ou non, personnes les mieux rémunérées, catégories de l'article 4 J, feuille de travail
+- [Honoraires versés (DAS2)](das2.md) : montants payés par bénéficiaire et par catégorie, identité, feuille de travail et CSV
 - [Impôts locaux (CFE, CVAE)](impots-locaux.md) : CFE, CVAE, plafonnement
 - [Échéances et suivi des déclarations](echeances.md) : calendrier, statuts, dépôts et paiements
 - [Vue groupe](vue-groupe.md) : espace groupe d'une holding, flux et éliminations
