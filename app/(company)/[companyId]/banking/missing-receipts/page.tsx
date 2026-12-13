@@ -20,6 +20,8 @@ import { useCompanyAccess } from '@/components/features/companies/company-access
 import { responseError } from '@/hooks/use-cursor-list'
 import { centsToDecimal } from '@/lib/utils/money'
 import { plural } from '@/lib/utils/plural'
+import { accountingRecordsRetention } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
 import type { MissingReceipts, MissingReceipt } from '@/lib/banking/missing-receipts.service'
 import type { AiPromptTarget } from '@/lib/ai-assist/prompts'
 import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-with-ai-button'
@@ -36,6 +38,13 @@ function sideFromUrl(params: URLSearchParams | null): Side {
   return side === 'credit' || side === 'all' ? side : 'debit'
 }
 const ALL_ACCOUNTS = '__all__'
+
+/** The page description, with the retention period of a supporting document (C. com. L123-22, al. 2, through @kledg/law). */
+function receiptsDescription(): string {
+  const retention = accountingRecordsRetention({ asOf: lawToday() })
+  const keep = retention.applicable ? `, à conserver ${retention.years} ans (${retention.sources[0].label})` : ''
+  return `Les opérations bancaires sans pièce justificative. Chaque écriture s'appuie sur une pièce${keep} : déposez-la ci-dessous, ou dans votre banque puis synchronisez.`
+}
 const THRESHOLD_KEY = 'kledg:missingReceipts:threshold'
 
 function readThreshold(): number | null {
@@ -206,7 +215,7 @@ export default function MissingReceiptsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Justificatifs"
-        description="Les opérations bancaires sans pièce justificative. Chaque écriture s'appuie sur une pièce, à conserver dix ans (Code de commerce, art. L123-22)&nbsp;: déposez-la ci-dessous, ou dans votre banque puis synchronisez."
+        description={receiptsDescription()}
         actions={
           can({ banking: ['reconcile'] }) ? (
             <Button variant="outline" onClick={syncReceipts} disabled={syncing} loading={syncing}>

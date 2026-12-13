@@ -21,6 +21,9 @@ import {
   REVOLUT_API_PLANS_URL,
   REVOLUT_API_SETTINGS_URL,
 } from '@/lib/banking/links'
+import { bankBalances } from '@kledg/law'
+/** The bank account of the PCG (art. 1215-51), through @kledg/law. */
+const BANK_ACCOUNT = bankBalances([]).account.number
 
 interface RevolutSetup {
   integrationId: string
@@ -35,7 +38,7 @@ interface RevolutSetup {
 const STATUS_MESSAGES: Record<string, { title: string; body: string; tone: 'default' | 'destructive' }> = {
   connected: {
     title: 'Revolut Business est connecté',
-    body: 'Vos comptes en euros et leurs opérations terminées arrivent dans Kledg. Associez maintenant chaque compte à son compte comptable 512.',
+    body: `Vos comptes en euros et leurs opérations terminées arrivent dans Kledg. Associez maintenant chaque compte à son compte comptable ${BANK_ACCOUNT}.`,
     tone: 'default',
   },
   denied: {

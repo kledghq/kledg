@@ -25,6 +25,10 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { toast } from 'sonner'
 import { formatTransactionDate } from '@/lib/utils/date'
 import { plural, pluralWord } from '@/lib/utils/plural'
+import { depreciationAllowanceAccounts } from '@kledg/law'
+
+/** Accounts of an operating depreciation allowance (PCG art. 1221-68, 1212-28), through @kledg/law. */
+const ALLOWANCE = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
 
 interface DepreciationRow {
   id: string
@@ -259,7 +263,7 @@ export default function DepreciationReportPage() {
                 <span>
                   {plural(unposted.count, 'dotation')} de l'exercice {fiscalYear.year} {pluralWord(unposted.count, "n'est pas comptabilisée", 'ne sont pas comptabilisées')} (
                   {formatCurrency(unposted.amount)}). Les écritures sont passées au journal OD au{' '}
-                  {formatTransactionDate(fiscalYear.endDate)}, comptes 68 / 28.
+                  {formatTransactionDate(fiscalYear.endDate)}, comptes {ALLOWANCE.debit.number} / {ALLOWANCE.credit?.number}.
                 </span>
                 <Button onClick={generateEntries} disabled={generating}>
                   {generating && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}

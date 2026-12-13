@@ -19,6 +19,11 @@ import { downloadFile } from '@/components/features/reports/download-file'
 import { responseError } from '@/hooks/use-cursor-list'
 import type { ThirdPartyKind } from '@/lib/reports/third-parties/third-party-balances'
 import type { AuxiliaryBalanceReport } from '@/lib/reports/third-parties/get-third-party-reports.service'
+import { purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+
+/** Collective customer and supplier accounts of the PCG (art. 1214-40, 1214-41), through @kledg/law. */
+const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
+const SUPPLIER_ACCOUNT = purchaseInvoiceAccounts('goodsOrServices').supplier.number
 
 const KIND_TITLES: Record<ThirdPartyKind, string> = { customers: 'Clients', suppliers: 'Fournisseurs' }
 
@@ -199,8 +204,8 @@ export default function AuxiliaryBalancePage() {
             <CardTitle className="flex items-center gap-1.5">
               {KIND_TITLES[kind]}
               <HelpTip term="Compte auxiliaire">
-                Chaque client ou fournisseur a son compte auxiliaire (le CompAuxNum du FEC), rattaché au compte collectif 411 ou 401. Sans
-                compte auxiliaire, le tiers est le compte lui-même (411DUPONT par exemple).
+                Chaque client ou fournisseur a son compte auxiliaire (le CompAuxNum du FEC), rattaché au compte collectif {CUSTOMER_ACCOUNT} ou {SUPPLIER_ACCOUNT}. Sans
+                compte auxiliaire, le tiers est le compte lui-même ({CUSTOMER_ACCOUNT}DUPONT par exemple).
               </HelpTip>
             </CardTitle>
             {report ? (
