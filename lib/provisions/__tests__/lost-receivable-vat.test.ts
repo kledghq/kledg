@@ -1,7 +1,7 @@
 /**
  * VAT taken back on a cancelled or irrecoverable sale
- * (lib/provisions/rules.ts lostReceivableVat, GAPS 37), compared with
- * vatRecoveryOnUnpaidSale of @kledg/law: CGI art. 272, 1 until 2026-12-31
+ * (lib/provisions/rules.ts lostReceivableVat, GAPS 37, which calls
+ * vatRecoveryOnUnpaidSale of @kledg/law): CGI art. 272, 1 until 2026-12-31
  * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031817248),
  * CIBS art. L214-12 and L214-14 from 2027-01-01
  * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525629,
@@ -9,27 +9,28 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { vatRecoveryOnUnpaidSale } from '@kledg/law'
-import { lostReceivableVat, type LostReceivableEvent } from '../rules'
+import { lostReceivableVat } from '../rules'
 
-const EVENTS: LostReceivableEvent[] = ['unpaid', 'cancelled', 'irrecoverable', 'court_ordered_liquidation']
-const DAYS = ['2016-01-01', '2026-06-01', '2026-12-31', '2027-01-01', '2028-07-01']
+// Above 2^31 cents
+const VAT = 3_000_000_011
 
 describe('VAT of a lost receivable', () => {
-  it.each(DAYS.flatMap((asOf) => EVENTS.flatMap((event) => [true, false].map((invoiceCorrected) => [asOf, event, invoiceCorrected] as const))))(
-    'on %s, %s, invoice corrected %s: same answer as the law',
-    (asOf, event, invoiceCorrected) => {
-      // Above 2^31 cents
-      const vatCents = 3_000_000_011
-      const law = vatRecoveryOnUnpaidSale({ asOf, event, invoiceCorrected, vatCents })
-      if (!law.applicable) throw new Error('272, 1 is held on these days')
-      const own = lostReceivableVat({ asOf, event, invoiceCorrected, vatCents })
-      expect(own.recoverable).toBe(law.recoverable)
-      expect(own.recoverableCents).toBe(law.recoverableCents)
-      // Same article as the law cites ("CGI, art. 272, 1" there)
-      expect(law.sources.map((s) => s.label.replace(',', ''))).toContain(own.source)
-    },
-  )
+  it.each([
+    // [asOf, event, invoiceCorrected, recoverable, source]
+    ['2016-01-01', 'cancelled', true, true, 'CGI art. 272, 1'],
+    ['2016-01-01', 'cancelled', false, false, 'CGI art. 272, 1'],
+    ['2026-06-01', 'irrecoverable', true, true, 'CGI art. 272, 1'],
+    ['2026-12-31', 'court_ordered_liquidation', true, true, 'CGI art. 272, 1'],
+    ['2026-12-31', 'unpaid', true, false, 'CGI art. 272, 1'],
+    ['2027-01-01', 'cancelled', false, true, 'CIBS art. L214-12'],
+    ['2027-01-01', 'irrecoverable', false, true, 'CIBS art. L214-14'],
+    ['2028-07-01', 'unpaid', true, false, 'CIBS art. L214-14'],
+    ['2028-07-01', 'court_ordered_liquidation', false, false, 'CGI art. 272, 1'],
+    ['2028-07-01', 'court_ordered_liquidation', true, true, 'CGI art. 272, 1'],
+  ] as const)('on %s, %s, invoice corrected %s: recoverable %s under %s', (asOf, event, invoiceCorrected, recoverable, source) => {
+    const own = lostReceivableVat({ asOf, event, invoiceCorrected, vatCents: VAT })
+    expect(own).toMatchObject({ recoverable, recoverableCents: recoverable ? VAT : 0, source })
+  })
 
   it('gives nothing back for a late payment', () => {
     expect(lostReceivableVat({ asOf: '2026-06-01', event: 'unpaid', invoiceCorrected: true, vatCents: 2000 })).toMatchObject({ recoverable: false, recoverableCents: 0 })

@@ -1,6 +1,6 @@
 /**
  * Rules of provisions and impairments on plain values (pure module, usable
- * by the client): the allowance accounts of each category, the dotation and
+ * by the client; it calls @kledg/law by named imports): the allowance accounts of each category, the dotation and
  * reprise accounts a movement goes to, the movement that brings an
  * allowance to the balance required at a closing, the impairment of a fixed
  * asset from its current value and the base of a doubtful receivable.
@@ -49,6 +49,8 @@
  *   paragraph. The conditions are lostReceivableVat below.
  */
 
+import { assetImpairment, impairmentMovement, vatRecoveryOnUnpaidSale } from '@kledg/law'
+
 export const PROVISION_CATEGORIES = ['RISK_CHARGE', 'FIXED_ASSET', 'INVENTORY', 'RECEIVABLE', 'SECURITY'] as const
 export type ProvisionCategory = (typeof PROVISION_CATEGORIES)[number]
 
@@ -74,6 +76,7 @@ export interface AccountRef {
   label: string
 }
 
+// LAW-MISSING: the accounts of the chart and their labels (classes 15, 29, 39, 49, 59), PCG book IV (liste des comptes, ANC 2014-03 as amended by ANC 2022-06)
 /** Allowance accounts offered per category (official labels of the chart). */
 export const ALLOWANCE_ACCOUNTS: Record<ProvisionCategory, AccountRef[]> = {
   RISK_CHARGE: [
@@ -129,6 +132,7 @@ export const ALLOWANCE_ACCOUNTS: Record<ProvisionCategory, AccountRef[]> = {
   ],
 }
 
+// LAW-MISSING: the allowance accounts of each category, PCG book IV (liste des comptes, ANC 2014-03 as amended by ANC 2022-06)
 const CATEGORY_PREFIXES: Record<ProvisionCategory, string[]> = {
   RISK_CHARGE: ['151', '152'],
   FIXED_ASSET: ['29'],
@@ -197,6 +201,7 @@ export function defaultNature(category: ProvisionCategory, accountCode: string):
  * provision for taxes (1523) is not deductible when it covers corporate
  * tax (CGI art. 213), for instance.
  */
+// LAW-MISSING: provisions not deductible (fines, retirement allowances), CGI art. 39, 1-5° and 39, 2
 export function defaultTaxDeductible(accountCode: string): boolean {
   return !(accountCode.startsWith('1514') || accountCode.startsWith('1521'))
 }
@@ -211,6 +216,7 @@ export interface MovementAccounts {
   reprise: AccountRef
 }
 
+// LAW-MISSING: the dotation and reprise accounts (681 to 687, 781 to 787), PCG book IV (liste des comptes, ANC 2014-03 as amended by ANC 2022-06)
 const ACC = {
   d6815: { code: '6815', label: 'Dotations aux provisions d\'exploitation' },
   r7815: { code: '7815', label: 'Reprises sur provisions d\'exploitation' },
@@ -278,20 +284,21 @@ export interface Movement {
  * Movement bringing an allowance from `balanceCents` to `requiredCents`
  * (PCG art. 322-1 et seq., 214-15 et seq.): the difference, a dotation when
  * more is required, a reprise when less is. An allowance that is never
- * reversed keeps its balance (PCG art. 214-19).
+ * reversed keeps its balance (PCG art. 214-19, `impairmentMovement` of
+ * @kledg/law).
  */
 export function movementTo(requiredCents: number, balanceCents: number, reversible: boolean): Movement {
-  const cents = requiredCents - balanceCents
-  if (cents < 0 && !reversible) return { cents: 0, reversalRefused: true }
-  return { cents, reversalRefused: false }
+  const m = impairmentMovement({ bookedCents: balanceCents, requiredCents, goodwill: !reversible })
+  return { cents: m.chargeCents - m.reversalCents, reversalRefused: m.reversalRefused }
 }
 
 /**
  * Impairment a fixed asset needs at a closing (PCG art. 214-15 et seq.):
- * the excess of its net book value over its current value, never negative.
+ * the excess of its net book value over its current value, never negative
+ * (PCG art. 214-17, `assetImpairment` of @kledg/law).
  */
 export function fixedAssetImpairmentCents(netBookValueCents: number, currentValueCents: number): number {
-  return Math.max(0, netBookValueCents - currentValueCents)
+  return assetImpairment({ netBookValueBeforeImpairmentCents: netBookValueCents, currentValueCents, depreciable: true }).impairmentCents
 }
 
 /**
@@ -327,9 +334,6 @@ export interface LostReceivableVat {
   source: string
 }
 
-/** First day of CIBS art. L214-12 and L214-14, which take over CGI art. 272, 1 (ordonnance 2025-1247). */
-const CIBS_VAT_FROM = '2027-01-01'
-
 /**
  * Whether the VAT collected on a sale can be taken back, and how much:
  * the sale is cancelled, its receivable is definitively irrecoverable, or
@@ -339,24 +343,25 @@ const CIBS_VAT_FROM = '2027-01-01'
  * unpaid for its amount excluding tax and its VAT that cannot be deducted,
  * CGI art. 272, 1, third paragraph); from 2027-01-01 CIBS art. L214-12 and
  * L214-14 do not name that correction, which the liquidation judiciaire,
- * still under CGI art. 272, 1, keeps. Same rule as vatRecoveryOnUnpaidSale
- * of @kledg/law (compared in the tests; this module is used by the client
- * and holds the rule itself).
+ * still under CGI art. 272, 1, keeps. The answer and the article are
+ * vatRecoveryOnUnpaidSale of @kledg/law; a day before the first version it
+ * holds throws.
  *
  * Booking, once recoverable: debit 654 "Pertes sur créances irrécouvrables"
  * for the amount excluding tax and 44571 for this VAT, credit 411 or 416
  * for the receivable including tax; the impairment (491) is then reversed.
  */
 export function lostReceivableVat(input: { asOf: string; event: LostReceivableEvent; invoiceCorrected: boolean; vatCents: number }): LostReceivableVat {
-  const cibs = input.asOf >= CIBS_VAT_FROM
-  const source =
-    input.event === 'court_ordered_liquidation' || !cibs ? 'CGI art. 272, 1' : input.event === 'cancelled' ? 'CIBS art. L214-12' : 'CIBS art. L214-14'
+  const law = vatRecoveryOnUnpaidSale({ ...input, vatCents: Math.max(input.vatCents, 0) })
+  if (!law.applicable) throw new RangeError(`No rule on the VAT of a lost receivable on ${input.asOf}`)
+  // "CGI, art. 272, 1" in the law, "CGI art. 272, 1" in Kledg
+  const source = law.sources[0].label.replace(', art.', ' art.')
   const no = (reason: string): LostReceivableVat => ({ recoverable: false, recoverableCents: 0, reason, source })
   if (input.event === 'unpaid') {
     return no('Un simple retard de paiement ne permet pas de récupérer la TVA : il faut que la vente soit annulée, que la créance soit définitivement irrécouvrable ou que la liquidation judiciaire du client soit prononcée.')
   }
-  const correctionRequired = !cibs || input.event === 'court_ordered_liquidation'
-  if (correctionRequired && !input.invoiceCorrected) {
+  // Not recoverable otherwise: only the correction of the invoice (CGI art. 272, 1) is missing
+  if (!law.recoverable) {
     return no('Rectifiez d’abord la facture initiale : un avoir, ou un duplicata de la facture portant la mention « Facture demeurée impayée pour la somme de ... € (prix hors taxe) et pour la somme de ... € (TVA correspondante) qui ne peut faire l’objet d’une déduction ».')
   }
   const reason =
@@ -365,7 +370,7 @@ export function lostReceivableVat(input: { asOf: string; event: LostReceivableEv
       : input.event === 'irrecoverable'
         ? 'Créance définitivement irrécouvrable : la TVA collectée est récupérée.'
         : 'Liquidation judiciaire du client prononcée : la TVA collectée peut être récupérée dès la date du jugement.'
-  return { recoverable: true, recoverableCents: Math.max(input.vatCents, 0), reason, source }
+  return { recoverable: true, recoverableCents: law.recoverableCents, reason, source }
 }
 
 /** Share `rateBp` (basis points, 5000 = 50 %) of an amount, in cents, rounded half up. */
