@@ -26,6 +26,7 @@ import type {
   IncomeStatementLineConfig,
   IncomeStatementSection,
 } from '../income-statement/types'
+import { incomeStatementTotals } from '@kledg/law'
 import { fromCents } from '@/lib/utils/money'
 import {
   allocateAccounts,
@@ -44,29 +45,69 @@ export type IncomeStatementRule = StatementLineRule &
     children?: IncomeStatementRule[]
   }
 
-type Operand = { code: string; sign: 1 | -1 }
-const TOTAL_PRODUITS = '__TOTAL_PRODUITS__'
-const TOTAL_CHARGES = '__TOTAL_CHARGES__'
-const plus = (code: string): Operand => ({ code, sign: 1 })
-const minus = (code: string): Operand => ({ code, sign: -1 })
+/**
+ * The intermediate results by form code (2052-SD GG, GV, GW; 2053-SD HI,
+ * HL, HM, HN; 2033-B-SD 270, 310), and the lines of the model each one
+ * reads: a result is shown when the model has at least one of them.
+ */
+const RESULT_OPERANDS: Record<string, readonly string[]> = {
+  GG: ['FR', 'GF'],
+  '270': ['232', '264'],
+  GV: ['GP', 'GU', '280', '294'],
+  GW: ['GG', '270', 'FR', 'GF', '232', '264', 'GH', 'GI', 'GV', 'GP', 'GU', '280', '294'],
+  HI: ['HD', 'HH', '290', '300'],
+  HL: [],
+  HM: [],
+  HN: [],
+  '310': [],
+}
+
+/** The first of `codes` the model has a value for. */
+function firstOf(values: ReadonlyMap<string, number>, ...codes: string[]): number | undefined {
+  for (const code of codes) if (values.has(code)) return values.get(code)
+  return undefined
+}
 
 /**
- * Intermediate results by form code, as differences of other lines.
- * 2052: GG = FR - GF, GV = GP - GU, GW = GG + GH - GI + GV, HI = HD - HH,
- * HL / HM = totals, HN = HL - HM.
- * 2033-B style simplified model: 270 = 232 - 264, GV = 280 - 294,
- * GW = 270 + GH - GI + GV, HI = 290 - 300, 310 = produits - charges.
+ * The results of the income statement (PCG art. 821-2, @kledg/law
+ * `incomeStatementTotals`) from the lines of the model, in cents: operating
+ * income and charges (FR and GF, or 232 and 264), joint operations (GH, GI),
+ * financial income and charges (GP and GU, or 280 and 294), exceptional
+ * income and charges (HD and HH, or 290 and 300). A result the model shows
+ * on a line of its own (with accounts or children) is taken as it is.
  */
-const RESULT_FORMULAS: Record<string, Operand[]> = {
-  GG: [plus('FR'), minus('GF')],
-  GV: [plus('GP'), minus('GU'), plus('280'), minus('294')],
-  GW: [plus('GG'), plus('270'), plus('GH'), minus('GI'), plus('GV')],
-  HI: [plus('HD'), minus('HH'), plus('290'), minus('300')],
-  HL: [plus(TOTAL_PRODUITS)],
-  HM: [plus(TOTAL_CHARGES)],
-  HN: [plus(TOTAL_PRODUITS), minus(TOTAL_CHARGES)],
-  '270': [plus('232'), minus('264')],
-  '310': [plus(TOTAL_PRODUITS), minus(TOTAL_CHARGES)],
+function resultsOf(values: ReadonlyMap<string, number>, produitsCents: number, chargesCents: number) {
+  const ownOperating = firstOf(values, 'GG', '270')
+  const ownFinancial = firstOf(values, 'GV')
+  const ownExceptional = firstOf(values, 'HI')
+  const zero = <T extends string>(keys: readonly T[]) => Object.fromEntries(keys.map((k) => [k, 0])) as Record<T, number>
+  const totals = incomeStatementTotals({
+    operatingIncome: { ...zero(['salesOfGoods', 'productionSold', 'productionStored', 'productionCapitalised', 'subsidies', 'reversals', 'disposalProceeds'] as const), otherIncome: ownOperating ?? firstOf(values, 'FR', '232') ?? 0 },
+    operatingCharges: {
+      ...zero(['purchasesOfGoods', 'changeInGoodsStock', 'purchasesOfMaterials', 'changeInMaterialsStock', 'otherPurchasesAndExternalCharges', 'taxes', 'wages', 'socialCharges', 'depreciation', 'fixedAssetImpairment', 'currentAssetImpairment', 'provisions', 'disposedAssetsBookValue'] as const),
+      otherCharges: ownOperating === undefined ? (firstOf(values, 'GF', '264') ?? 0) : 0,
+    },
+    jointOperationsProfitCents: values.get('GH') ?? 0,
+    jointOperationsLossCents: values.get('GI') ?? 0,
+    financialIncome: { ...zero(['participations', 'otherSecuritiesAndReceivables', 'reversals', 'exchangeGains', 'disposalProceeds', 'netGainsOnMarketableSecurities'] as const), otherInterest: ownFinancial ?? firstOf(values, 'GP', '280') ?? 0 },
+    financialCharges: { ...zero(['allowances', 'exchangeLosses', 'disposedAssetsBookValue', 'netLossesOnMarketableSecurities'] as const), interest: ownFinancial === undefined ? (firstOf(values, 'GU', '294') ?? 0) : 0 },
+    exceptionalIncomeCents: ownExceptional ?? firstOf(values, 'HD', '290') ?? 0,
+    exceptionalChargesCents: ownExceptional === undefined ? (firstOf(values, 'HH', '300') ?? 0) : 0,
+    employeeProfitSharingCents: 0,
+    incomeTaxCents: 0,
+  })
+  // HL, HM, HN and 310: the totals of the model's own lines, every product and charge it holds
+  return {
+    GG: totals.operatingResultCents,
+    '270': totals.operatingResultCents,
+    GV: totals.financialResultCents,
+    GW: totals.currentResultBeforeTaxCents,
+    HI: totals.exceptionalResultCents,
+    HL: produitsCents,
+    HM: chargesCents,
+    HN: produitsCents - chargesCents,
+    '310': produitsCents - chargesCents,
+  } as Record<string, number>
 }
 
 export interface BuildIncomeStatementInput {
@@ -126,7 +167,7 @@ export function buildIncomeStatement(input: BuildIncomeStatementInput): IncomeSt
     !leafIds.has(rule.id) &&
     (childrenOf.get(rule.id)?.length ?? 0) === 0 &&
     !!rule.formCode &&
-    rule.formCode in RESULT_FORMULAS
+    rule.formCode in RESULT_OPERANDS
 
   // Values in cents of every non-formula line (sums bottom-up).
   const valueCents = new Map<string, number>()
@@ -154,20 +195,15 @@ export function buildIncomeStatement(input: BuildIncomeStatementInput): IncomeSt
       byFormCode.set(rule.formCode, valueCents.get(rule.id) ?? 0)
     }
   }
-  byFormCode.set(TOTAL_PRODUITS, produitsCents)
-  byFormCode.set(TOTAL_CHARGES, chargesCents)
-  // Every intermediate result whose operands exist in this model, dependencies
-  // first (GW uses GG or 270, and GV). A line of the model with that form
-  // code and children or accounts keeps its own value.
-  const formulaOrder = ['GG', '270', 'GV', 'GW', 'HI', 'HL', 'HM', 'HN', '310']
-  for (const code of formulaOrder) {
+  // Every intermediate result whose operands exist in this model. A line of
+  // the model with that form code and children or accounts keeps its own value.
+  const results = resultsOf(byFormCode, produitsCents, chargesCents)
+  const operandsHeld = new Set(byFormCode.keys())
+  for (const code of Object.keys(RESULT_OPERANDS)) {
     if (byFormCode.has(code)) continue
-    const operands = RESULT_FORMULAS[code].filter((op) => byFormCode.has(op.code))
-    if (operands.length === 0) continue
-    byFormCode.set(
-      code,
-      operands.reduce((sum, op) => sum + op.sign * byFormCode.get(op.code)!, 0)
-    )
+    const operands = RESULT_OPERANDS[code]
+    if (operands.length > 0 && !operands.some((op) => operandsHeld.has(op))) continue
+    byFormCode.set(code, results[code])
   }
   for (const rule of rules.filter(isFormula)) {
     valueCents.set(rule.id, byFormCode.get(rule.formCode!) ?? 0)
