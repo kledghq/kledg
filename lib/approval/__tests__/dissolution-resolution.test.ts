@@ -7,7 +7,6 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { sarlStatutesAmendment } from '@kledg/law'
 import { buildApprovalPack } from '../pack'
 import { buildDocument } from '../documents/build'
 import { renderMarkdown } from '../documents/markdown'
@@ -75,12 +74,11 @@ describe('extraordinaryOutcome', () => {
     const big = { totalVotes: 10_000_000_000, extraordinaryStatutoryQuorum: { firstCallPercent: 30, secondCallPercent: null } }
     expect(extraordinaryOutcome(sa, context({ ...big, presentVotes: 2_999_999_999 }), vote(2_999_999_999)).quorumMet).toBe(false)
     expect(extraordinaryOutcome(sa, context({ ...big, presentVotes: 3_000_000_000 }), vote(3_000_000_000)).quorumMet).toBe(true)
-    // The legal quorum is the one of the Catala rule of L223-30 (sarlStatutesAmendment), on both calls
+    // The legal quorum of L223-30 al. 3: a quarter of the parts on first call, a fifth on second call
     for (const secondCall of [false, true]) {
       for (const presentParts of [199, 200, 249, 250]) {
-        const law = sarlStatutesAmendment({ asOf: '2026-06-15', decision: 'other', formedOn: '2010-01-01', totalParts: 1000, presentParts, votesFor: presentParts, secondCall })
-        if (!law.applicable) throw new Error('no rule')
-        expect(extraordinaryOutcome(sarl, context({ presentVotes: presentParts, secondCall }), vote(presentParts)).quorumMet, `${presentParts} ${secondCall}`).toBe(law.quorumMet)
+        const quorum = presentParts * 100 >= (secondCall ? 20 : 25) * 1000
+        expect(extraordinaryOutcome(sarl, context({ presentVotes: presentParts, secondCall }), vote(presentParts)).quorumMet, `${presentParts} ${secondCall}`).toBe(quorum)
       }
     }
   })

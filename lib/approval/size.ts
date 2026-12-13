@@ -15,23 +15,23 @@
  *
  * Thresholds of C. com. D123-200 (and D230-1), picked by the opening day of
  * the fiscal year whose accounts are drawn up, the two years compared being
- * judged with the same set:
- * - fiscal years opened from 1 January 2024: décret n° 2024-152, art. 4
- *   (LEGIARTI000049216681);
- * - fiscal years opened from 9 February 2020: décret n° 2020-101
- *   (LEGIARTI000041553396). Earlier fiscal years are judged with this set
- *   too: @kledg/law holds no earlier version, so that reading is not
- *   checked.
+ * judged with the same set: the thresholds, the revenue brought to twelve
+ * months and the categories are the Catala rule of @kledg/law
+ * (`companySize`), which holds the versions of décret n° 2020-101
+ * (LEGIARTI000041553396, fiscal years opened from 9 February 2020) and of
+ * décret n° 2024-152, art. 4 (LEGIARTI000049216681, from 1 January 2024).
+ * A fiscal year opened earlier is judged with the first version held, the
+ * proposal saying so (`notice`) and never certain.
  *
- * This module is imported by the approval form (client): it does not import
- * @kledg/law. Its thresholds and its categories are compared with the Catala
- * rule (`companySize`) in the tests.
+ * Imported by the approval form (client) through named imports only.
  *
  * Kledg reads the balance sheet total and the revenue from the books; the
  * headcount is not in the books and is asked. The category is a proposal:
  * the user confirms it, since an earlier year may keep the company in its
  * previous category.
  */
+
+import { companySize, type CompanySize } from '@kledg/law'
 
 export const SIZE_CATEGORIES = ['micro', 'small', 'medium', 'large'] as const
 export type SizeCategory = (typeof SIZE_CATEGORIES)[number]
@@ -43,34 +43,30 @@ export const SIZE_LABELS: Record<SizeCategory, string> = {
   large: 'Grande entreprise',
 }
 
-interface Thresholds {
-  totalAssetsCents: number
-  revenueCents: number
-  employees: number
+export type ThresholdSet = CompanySize['thresholds']
+
+// LAW-MISSING: thresholds of C. com. D123-200 for fiscal years opened before 9 February 2020 (décret n° 2015-903 and earlier)
+/** First opening day @kledg/law holds the thresholds of (décret n° 2020-101): earlier fiscal years are judged with them, with a notice. */
+const FIRST_THRESHOLDS_DAY = '2020-02-09'
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+/** companySize on the opening day `openedOn` (today when not given), or on the first day held, with a notice, before it. */
+function sizeOn(year: YearSize, previous: YearSize | null, openedOn?: string | null): CompanySize & { notice: string | null } {
+  const asOf = openedOn ?? todayIso()
+  const held = asOf < FIRST_THRESHOLDS_DAY ? FIRST_THRESHOLDS_DAY : asOf
+  const law = companySize({ asOf: held, year, previousYear: previous })
+  if (!law.applicable) throw new RangeError(`No version of C. com. D123-200 on ${held}`)
+  const notice =
+    held === asOf
+      ? null
+      : `Exercice ouvert avant le 9\u00a0février 2020\u00a0: Kledg ne connaît pas les seuils de l’article D123-200 alors en vigueur et applique ceux du décret n°\u00a02020-101. Vérifiez la catégorie.`
+  return { ...law, notice }
 }
-
-type ThresholdSet = Record<Exclude<SizeCategory, 'large'>, Thresholds>
-
-/** D123-200 (décret n° 2024-152 du 28 février 2024, LEGIARTI000049216681): fiscal years opened from 1 January 2024. */
-export const SIZE_THRESHOLDS: ThresholdSet = {
-  micro: { totalAssetsCents: 45_000_000, revenueCents: 90_000_000, employees: 10 },
-  small: { totalAssetsCents: 750_000_000, revenueCents: 1_500_000_000, employees: 50 },
-  medium: { totalAssetsCents: 2_500_000_000, revenueCents: 5_000_000_000, employees: 250 },
-}
-
-/** D123-200 (décret n° 2020-101, LEGIARTI000041553396): fiscal years opened before 1 January 2024. */
-export const SIZE_THRESHOLDS_2020: ThresholdSet = {
-  micro: { totalAssetsCents: 35_000_000, revenueCents: 70_000_000, employees: 10 },
-  small: { totalAssetsCents: 600_000_000, revenueCents: 1_200_000_000, employees: 50 },
-  medium: { totalAssetsCents: 2_000_000_000, revenueCents: 4_000_000_000, employees: 250 },
-}
-
-/** First opening day judged with the thresholds of décret n° 2024-152 (its art. 4). */
-export const SIZE_THRESHOLDS_2024_FROM = '2024-01-01'
 
 /** The thresholds of a fiscal year opened on `openedOn` (yyyy-mm-dd); the current ones when the day is not given. */
 export function sizeThresholdsFor(openedOn?: string | null): ThresholdSet {
-  return openedOn && openedOn < SIZE_THRESHOLDS_2024_FROM ? SIZE_THRESHOLDS_2020 : SIZE_THRESHOLDS
+  return sizeOn({ totalAssetsCents: 0, revenueCents: 0, employees: 0 }, null, openedOn).thresholds
 }
 
 export interface YearSize {
@@ -98,29 +94,14 @@ export function fiscalYearMonths(startDate: string, endDate: string): number {
   return Math.max(1, whole + (days >= 15 ? 1 : days <= -15 ? -1 : 0))
 }
 
-/** Revenue "sur une base annuelle": brought to twelve months, to the nearest cent. */
-export function annualRevenueCents(year: YearSize): number {
-  const months = year.months ?? 12
-  return months === 12 || months <= 0 ? year.revenueCents : Math.round((year.revenueCents * 12) / months)
-}
-
-/** Whether a year stays within a set of thresholds: no more than one of the three exceeded. */
-function within(year: YearSize, t: Thresholds): boolean {
-  let exceeded = 0
-  if (year.totalAssetsCents > t.totalAssetsCents) exceeded++
-  if (annualRevenueCents(year) > t.revenueCents) exceeded++
-  if (year.employees === null) return exceeded === 0
-  if (year.employees > t.employees) exceeded++
-  return exceeded <= 1
+/** Revenue "sur une base annuelle": brought to twelve months, to the nearest cent (L123-16). */
+export function annualRevenueCents(year: YearSize, openedOn?: string | null): number {
+  return sizeOn(year, null, openedOn).annualRevenueCents
 }
 
 /** The category of one fiscal year taken alone, with the thresholds of a fiscal year opened on `openedOn`. */
 export function categoryOfYear(year: YearSize, openedOn?: string | null): SizeCategory {
-  const thresholds = sizeThresholdsFor(openedOn)
-  if (within(year, thresholds.micro)) return 'micro'
-  if (within(year, thresholds.small)) return 'small'
-  if (within(year, thresholds.medium)) return 'medium'
-  return 'large'
+  return sizeOn(year, null, openedOn).categoryOfYear
 }
 
 /**
@@ -140,10 +121,14 @@ export function categoryOfYear(year: YearSize, openedOn?: string | null): SizeCa
  * `openedOn` is the opening day of the fiscal year whose accounts are drawn
  * up: both years are judged with its thresholds (D123-200).
  */
-export function proposeCategory(current: YearSize, previous: YearSize | null, openedOn?: string | null): { category: SizeCategory; certain: boolean } {
-  const now = categoryOfYear(current, openedOn)
-  if (!previous) return { category: now, certain: false }
-  const before = categoryOfYear(previous, openedOn)
-  if (now === before) return { category: now, certain: current.employees !== null && previous.employees !== null }
-  return { category: before, certain: false }
+export function proposeCategory(
+  current: YearSize,
+  previous: YearSize | null,
+  openedOn?: string | null,
+): { category: SizeCategory; certain: boolean; notice: string | null } {
+  const size = sizeOn(current, previous, openedOn)
+  if (!previous) return { category: size.category, certain: false, notice: size.notice }
+  const before = sizeOn(previous, null, openedOn).categoryOfYear
+  const certain = size.notice === null && size.categoryOfYear === before && current.employees !== null && previous.employees !== null
+  return { category: size.category, certain, notice: size.notice }
 }

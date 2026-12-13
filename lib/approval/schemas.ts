@@ -105,6 +105,7 @@ export const ApprovalDetailsSchema = z.object({
   /** SARL: the statuts set aside the second consultation rule, the majority of the votes cast (C. com. L223-29 al. 2). */
   statutesExcludeSecondConsultation: z.boolean().default(false),
   /** SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than one fifth (C. com. L225-98 al. 2). */
+  // LAW-MISSING: the legal quorum of the SA ordinary meeting (one fifth), Code de commerce art. L225-98 al. 2
   saStatutoryQuorumPercent: z.number().min(20).max(100).nullable().default(null),
   /**
    * SA, and SARL under the 2005 rule: quorums of the statuts for the
@@ -114,6 +115,7 @@ export const ApprovalDetailsSchema = z.object({
    * peuvent prévoir des quorums plus élevés"; L223-30 al. 3: "des quorums ou
    * une majorité plus élevés"); null: the legal quorum.
    */
+  // LAW-MISSING: the legal quorums of an extraordinary decision (a quarter, a fifth), Code de commerce art. L225-96 al. 2 and L223-30 al. 3
   extraordinaryStatutoryQuorum: z
     .object({
       firstCallPercent: z.number().min(25, 'Le quorum des statuts ne peut être inférieur au quart').max(100).nullable().default(null),
