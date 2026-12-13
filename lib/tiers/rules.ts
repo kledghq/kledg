@@ -6,12 +6,13 @@
  *   digits, "-", "_" and ".", 17 characters at most (the length most
  *   accounting software reads), stored in uppercase.
  * - Collective account: a customer posts to 41 (411 Clients), a supplier to
- *   40 (401 Fournisseurs, 404 for fixed asset suppliers), PCG art. 1121-1.
+ *   40 (401 Fournisseurs, 404 for fixed asset suppliers), PCG art. 1121-1
+ *   (listedAccountFor of @kledg/law).
  * - Default line account: expenses (class 6) or fixed assets (class 2) for a
  *   supplier, revenue (class 7) for a customer.
  */
 
-import { accountNumber, purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { accountNumber, listedAccountFor, purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
 
 export type TiersKindValue = 'CUSTOMER' | 'SUPPLIER'
 
@@ -27,15 +28,21 @@ export const DEFAULT_COLLECTIVE: Record<TiersKindValue, string> = {
   SUPPLIER: purchaseInvoiceAccounts('goodsOrServices').supplier.number,
 }
 
-/** Two-digit account a collective account of the kind starts with: 41 for customers, 40 for suppliers (401, 404). */
-const COLLECTIVE_PREFIX: Record<TiersKindValue, string> = {
-  CUSTOMER: DEFAULT_COLLECTIVE.CUSTOMER.slice(0, 2),
-  SUPPLIER: DEFAULT_COLLECTIVE.SUPPLIER.slice(0, 2),
+/** The calendar day in France, the day the list of accounts is read on when no date is given. */
+function parisToday(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 }
 
-/** Whether an account is a collective account of the kind: under 41 for customers, 40 for suppliers (the group of 411 and 401). */
-export function isCollectiveAccountOf(kind: TiersKindValue, code: string): boolean {
-  return code.startsWith(COLLECTIVE_PREFIX[kind])
+/**
+ * Two-digit account a collective account of the kind starts with, from the
+ * list of accounts in force on `asOf` (listedAccountFor of @kledg/law, PCG
+ * art. 1121-1, 932-1 before 2025): 41 Clients et comptes rattachés, 40
+ * Fournisseurs et comptes rattachés (401, 404). Null when Kledg holds no
+ * list for that day (before 2019).
+ */
+export function collectivePrefixOf(kind: TiersKindValue, asOf: string = parisToday()): string | null {
+  const heading = listedAccountFor(kind === 'CUSTOMER' ? 'customers' : 'suppliers', asOf)
+  return heading.applicable ? heading.account.number : null
 }
 
 export function normalizeAuxiliaryNumber(value: string): string {
@@ -50,11 +57,12 @@ export function auxiliaryNumberError(value: string): string | null {
 }
 
 /** Why an account code does not fit this kind of tiers, null when it does. */
-export function accountCodeError(kind: TiersKindValue, role: 'collective' | 'line', code: string): string | null {
+export function accountCodeError(kind: TiersKindValue, role: 'collective' | 'line', code: string, asOf?: string): string | null {
   const number = /^[0-9][0-9A-Z]{1,19}$/.test(code) ? accountNumber(code) : null
   if (!number?.inFramework) return `Le compte ${code} n'est pas un numéro de compte valide.`
   if (role === 'collective') {
-    const prefix = COLLECTIVE_PREFIX[kind]
+    const prefix = collectivePrefixOf(kind, asOf)
+    if (prefix === null) return `Kledg ne connaît pas la liste des comptes du PCG en vigueur à cette date : le compte collectif ${code} ne peut pas être vérifié.`
     return code.startsWith(prefix)
       ? null
       : `Le compte collectif d'un ${kind === 'CUSTOMER' ? 'client' : 'fournisseur'} commence par ${prefix} (ex. ${DEFAULT_COLLECTIVE[kind]}).`

@@ -36,7 +36,7 @@ import { createEntryInTx, deleteDraftEntryInTx } from '@/lib/accounting/services
 import { calendarDay } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
-import { isCollectiveAccountOf } from '@/lib/tiers/rules'
+import { collectivePrefixOf } from '@/lib/tiers/rules'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { accountByRoot, accountsByCode } from './ledger-accounts'
 import { INVOICE_NOT_FOUND, invoiceName, lockInvoice } from './manage-invoices.service'
@@ -108,7 +108,10 @@ async function loadForWriteOff(db: Db, companyId: string, invoiceId: string) {
   if (!invoice.entry) throw new ConflictError(`${name} n’est pas comptabilisée : il n’y a pas de créance à passer en perte.`)
   if (invoice.writeOffEntryId) throw new ConflictError(`${name} est déjà passée en perte.`)
   if (invoice.entry.status !== 'validated') throw new ConflictError(`Validez d’abord l’écriture de ${name.replace(/^La/, 'la')} : une créance se passe en perte sur une écriture définitive.`)
-  const tiersLine = invoice.entry.lines.find((l) => isCollectiveAccountOf('CUSTOMER', l.account.code) && l.auxiliaryAccountNumber === invoice.tiers.auxiliaryAccountNumber)
+  const issueDay = calendarDayOf(invoice.issueDate) as string
+  const customerHeading = collectivePrefixOf('CUSTOMER', issueDay)
+  if (customerHeading === null) throw new ValidationError(`Kledg ne connaît pas la liste des comptes du PCG en vigueur le ${formatIsoDateFr(issueDay)} : la créance ne peut pas être passée en perte.`)
+  const tiersLine = invoice.entry.lines.find((l) => l.account.code.startsWith(customerHeading) && l.auxiliaryAccountNumber === invoice.tiers.auxiliaryAccountNumber)
   if (!tiersLine) throw new ConflictError('L’écriture de cette facture n’a plus de ligne de tiers : vérifiez-la dans Écritures.')
   if (tiersLine.letteringCode) throw new ConflictError(`${name} est lettrée (${tiersLine.letteringCode}) : elle est payée, il n’y a rien à passer en perte.`)
   const totalInclTaxCents = cents(invoice.totalInclTax)
@@ -120,7 +123,7 @@ async function loadForWriteOff(db: Db, companyId: string, invoiceId: string) {
   const pending = pendingVatOf('SALE', invoice.entry.lines.filter((l) => l.account.code.startsWith(pendingRoot)))
   const transferIds = invoice.payments.map((p) => p.vatTransferEntryId).filter((id): id is string => !!id)
   const pendingVatCents = Math.max(0, pending - (await movedVatCents(db as Prisma.TransactionClient, 'SALE', transferIds)))
-  return { invoice, tiersLine, totalInclTaxCents, totalVatCents: cents(invoice.totalVat), remaining, pendingVatCents, issueDay: calendarDayOf(invoice.issueDate) as string }
+  return { invoice, tiersLine, totalInclTaxCents, totalVatCents: cents(invoice.totalVat), remaining, pendingVatCents, issueDay }
 }
 
 async function yearOfWriteOff(db: Db, companyId: string, day: string, issueDay: string) {
