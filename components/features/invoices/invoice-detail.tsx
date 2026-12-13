@@ -38,6 +38,8 @@ interface Detail {
   dueDateWarning?: string | null
   vatRateWarning?: string | null
   ossThresholdWarning?: string | null
+  /** A purchase whose VAT the company owes: what Kledg books and what to check. */
+  reverseCharge?: { kind: string; rateBp: number; vatCents: number; note: string } | null
   label: string | null
   status: InvoiceStatus
   source: 'MANUAL' | 'QONTO' | 'STRIPE' | 'E_INVOICE'
@@ -475,6 +477,11 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
             {invoice.vatRateWarning ? (
               <p className="text-muted-foreground text-sm" data-testid="vat-rate-warning">
                 {invoice.vatRateWarning}
+              </p>
+            ) : null}
+            {invoice.reverseCharge ? (
+              <p className="text-muted-foreground text-sm" data-testid="reverse-charge-note">
+                {invoice.reverseCharge.note}
               </p>
             ) : null}
             {invoice.ossThresholdWarning ? (

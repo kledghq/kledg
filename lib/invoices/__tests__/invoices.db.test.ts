@@ -608,6 +608,40 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       )
     })
 
+    it('books the VAT the company owes on a reverse charged purchase: 4452 due, 44566 deducted, nothing waiting (CGI art. 283, 2 and 2 bis; GAPS 45)', async () => {
+      const invoice = await invoices.createInvoice(books.companyId, {
+        direction: 'PURCHASE',
+        tiersId: books.supplierId,
+        number: 'FA-G45',
+        issueDate: '2026-03-18',
+        typeCode: '380',
+        lines: [line('Abonnement logiciel', '1', 100000, 0)],
+        reverseCharge: 'FOREIGN_SERVICES',
+      })
+      // The standard rate when none is given
+      expect(invoice.reverseCharge).toMatchObject({ kind: 'FOREIGN_SERVICES', rateBp: 2000, vatCents: 20000 })
+      expect(invoice.reverseCharge!.note).toContain('CGI art. 283, 2')
+      expect(invoice.totalInclTaxCents).toBe(100000)
+      const posted = await posting.postInvoice(books.companyId, invoice.id)
+      const lines = await entryLines(posted.entryId)
+      expect(lines.filter((l) => l.code.startsWith('4452')).map((l) => l.credit)).toEqual(['200'])
+      expect(lines.filter((l) => l.code.startsWith('44566')).map((l) => l.debit)).toEqual(['200'])
+      expect(lines.some((l) => l.code === '44588')).toBe(false)
+      // The supplier is owed the price without VAT
+      expect(lines.filter((l) => l.code.startsWith('401')).map((l) => l.credit)).toEqual(['1000'])
+    })
+
+    it('refuses a reverse charge on an invoice that bears VAT, on a sale, or at a rate that is not French (GAPS 45)', async () => {
+      const purchase = { direction: 'PURCHASE' as const, tiersId: books.supplierId, issueDate: '2026-03-18', typeCode: '380' as const }
+      await expect(invoices.createInvoice(books.companyId, { ...purchase, number: 'FA-G45-B', lines: [line('Marchandises', '1', 100000, 2000)], reverseCharge: 'INTRA_EU_ACQUISITION' })).rejects.toThrow(/ne porte pas de TVA/)
+      await expect(
+        invoices.createInvoice(books.companyId, { ...purchase, number: 'FA-G45-C', lines: [line('Marchandises', '1', 100000, 0)], reverseCharge: 'INTRA_EU_ACQUISITION', reverseChargeRateBp: 1900 }),
+      ).rejects.toThrow(/n’est pas un taux de TVA français/)
+      await expect(
+        invoices.createInvoice(books.companyId, { direction: 'SALE', tiersId: books.customerId, number: 'FV-G45', numbering: 'recorded', issueDate: '2026-03-18', typeCode: '380', lines: [line('Vente', '1', 100000, 0)], reverseCharge: 'DOMESTIC' }),
+      ).rejects.toThrow(/facture d’achat/)
+    })
+
     it('moves the VAT of a purchase paid before its invoice on the day of the invoice from 2027 only (CIBS art. L224-2; GAPS 39)', async () => {
       const { transferDayOf } = await import('../vat-transfer')
       const at = (day: string, fiscalYearId: string) => ({ date: new Date(`${day}T00:00:00Z`), fiscalYearId })

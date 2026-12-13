@@ -101,7 +101,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     lines: [detectedVatLine('6511')],
     vat: {
       treatment: 'detected',
-      why: "La TVA dépend de l'entité qui facture : seule la TVA détectée par la banque est déduite. Si la facture mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire (CGI art. 283, 2).",
+      why: "La TVA dépend de l'entité qui facture : seule la TVA détectée par la banque est déduite. Si la facture mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire (CGI art. 283, 2 jusqu’au 31 décembre 2026, CIBS art. L215-5 ensuite).",
     },
     sources: [SOURCES.reverseCharge],
     samples: { match: ['GOOGLE *GSUITE_MONDOMAINE', 'Google Workspace', 'GOOGLE GSUITE'], noMatch: ['GOOGLE *ADS1234567', 'GOOGLE PLAY'] },
@@ -115,7 +115,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     lines: [detectedVatLine('6511')],
     vat: {
       treatment: 'detected',
-      why: "La TVA dépend de l'entité qui facture : seule la TVA détectée par la banque est déduite. Si la facture mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire (CGI art. 283, 2).",
+      why: "La TVA dépend de l'entité qui facture : seule la TVA détectée par la banque est déduite. Si la facture mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire (CGI art. 283, 2 jusqu’au 31 décembre 2026, CIBS art. L215-5 ensuite).",
     },
     sources: [SOURCES.reverseCharge],
     samples: { match: ['AWS EMEA', 'Amazon Web Services EMEA SARL', 'AWS EMEA AWS.AMAZON.CO'], noMatch: ['AMAZON EU SARL', 'CB LAWSON'] },

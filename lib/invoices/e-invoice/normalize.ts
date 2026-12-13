@@ -27,6 +27,7 @@
 import { isFrenchVatRateOn } from '../vat-rates'
 import { computeInvoiceTotals, formatVatRate, lineTotalCents, parseQuantity, rateToBasisPoints, totalsOfBreakdown, type VatBreakdownRow } from '../amounts'
 import { isValidSiren, isValidSiret, isValidVatNumber, normalizeIdentifier, normalizeVatNumber } from '@/lib/tiers/identifiers'
+import { REVERSE_CHARGE_DEFAULT_RATE_BP, REVERSE_CHARGE_LABELS, reverseChargeCitation, reverseChargeOfCategories } from '../reverse-charge'
 import { fitsAmountColumn, formatCentsFr, parseCents } from '@/lib/utils/money'
 import type { EInvoiceLine, EInvoiceParseResult, EInvoiceParty, RawEInvoice, RawParty } from './types'
 
@@ -200,11 +201,20 @@ export function normalizeEInvoice(raw: RawEInvoice): EInvoiceParseResult {
     }))
   }
 
-  if (breakdown.categories.has('AE')) {
-    warnings.push('Autoliquidation (catégorie AE) : la TVA due par l’acheteur n’est pas sur la facture, Kledg ne la comptabilise pas. Passez-la dans une écriture (CGI art. 283).')
-  }
-  if (breakdown.categories.has('K')) {
-    warnings.push('Acquisition intracommunautaire (catégorie K) : la TVA due par l’acheteur n’est pas sur la facture, Kledg ne la comptabilise pas. Passez-la dans une écriture (CGI art. 256 bis).')
+  // The buyer owes the VAT (K, AE): Kledg books it with the invoice when it can tell the case (reverse-charge.ts)
+  const sellerCountry = seller.address?.country ?? (seller.siren ? 'FR' : (seller.vatNumber?.slice(0, 2).toUpperCase() ?? null))
+  const reverseCharge = rows.every((row) => row.vatRateBp === 0 && row.vatCents === 0) ? reverseChargeOfCategories(breakdown.categories, sellerCountry) : null
+  if (reverseCharge) {
+    warnings.push(
+      `${REVERSE_CHARGE_LABELS[reverseCharge]} : la TVA due par l’acheteur n’est pas sur la facture. Kledg la comptabilise avec la facture, à ${formatVatRate(REVERSE_CHARGE_DEFAULT_RATE_BP)}, due au compte 4452 et déduite dans la même écriture${reverseChargeCitation(reverseCharge, raw.issueDate) ? ` (${reverseChargeCitation(reverseCharge, raw.issueDate)})` : ''} : vérifiez le taux sur la facture enregistrée.`,
+    )
+  } else {
+    if (breakdown.categories.has('AE')) {
+        warnings.push('Autoliquidation (catégorie AE) : la TVA due par l’acheteur n’est pas sur la facture, Kledg ne la comptabilise pas. Passez-la dans une écriture (CGI art. 283).')
+    }
+    if (breakdown.categories.has('K')) {
+        warnings.push('Acquisition intracommunautaire (catégorie K) : la TVA due par l’acheteur n’est pas sur la facture, Kledg ne la comptabilise pas. Passez-la dans une écriture (CGI art. 256 bis).')
+    }
   }
   for (const row of rows) {
     if (row.vatRateBp > 0 && !isFrenchVatRateOn(row.vatRateBp, raw.issueDate)) warnings.push(`Taux de ${formatVatRate(row.vatRateBp)} : ce n’est pas un taux de TVA français, Kledg ne comptabilisera pas cette facture : saisissez la TVA étrangère à la main.`)
@@ -224,6 +234,6 @@ export function normalizeEInvoice(raw: RawEInvoice): EInvoiceParseResult {
   const dueDate = raw.dueDate && raw.dueDate >= raw.issueDate ? raw.dueDate : null
   return {
     kind: 'ok',
-    invoice: { format: raw.format, specification: raw.specification, number, typeCode, issueDate: raw.issueDate, dueDate, seller, buyer, lines, totals, prepaidCents, warnings },
+    invoice: { format: raw.format, specification: raw.specification, number, typeCode, issueDate: raw.issueDate, dueDate, seller, buyer, lines, totals, reverseCharge, prepaidCents, warnings },
   }
 }

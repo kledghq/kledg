@@ -10,7 +10,8 @@
  * services), then, for a sale, the company's activity code (NAF divisions
  * 10 to 33, manufacturing, and 45 to 47, trade, sell goods), else
  * services: for a purchase, its VAT then waits for the payment, deducted
- * later rather than too early (CGI art. 271, I-2). Pure, no imports.
+ * later rather than too early (CGI art. 271, I, 2 until 2026-12-31, CIBS
+ * art. L222-2 from 2027-01-01). Pure, no imports.
  */
 
 export type LineNature = 'GOODS' | 'SERVICES'

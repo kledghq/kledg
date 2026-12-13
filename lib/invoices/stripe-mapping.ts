@@ -28,7 +28,8 @@
  *   customer, not collecting) is a line at 0 %, whatever its country.
  * - VAT of another EU member state (an EU distance sale or B2C service
  *   taxable there, declared through the one-stop shop, CGI art. 258 A,
- *   259 D and 298 sexdecies G, #190): the invoice takes that member state
+ *   259 D (CIBS art. L232-16 and L232-18 from 2027-01-01) and 298
+ *   sexdecies G, #190): the invoice takes that member state
  *   (vatCountry) and its rates as Stripe Tax applied them, the tax on the
  *   base within one cent, up to the highest rate of the Union (oss.ts). Its
  *   VAT posts to 44579, outside the CA3. One member state per invoice: an

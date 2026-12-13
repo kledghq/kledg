@@ -19,6 +19,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Field, HelpTip } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import { FRENCH_VAT_RATES_BP, formatVatRate, parseQuantity } from '@/lib/invoices/amounts'
+import { REVERSE_CHARGE_DEFAULT_RATE_BP, REVERSE_CHARGE_KINDS, REVERSE_CHARGE_LABELS } from '@/lib/invoices/reverse-charge'
 import { localDateToIso } from '@/lib/utils/date'
 import { InvoiceTotals } from './invoice-totals'
 
@@ -42,6 +43,9 @@ const lineSchema = z.object({
   fixedAsset: z.boolean(),
 })
 
+/** Select value of a purchase without reverse charge. */
+const NO_REVERSE_CHARGE = 'NONE'
+
 const formSchema = z.object({
   tiersId: z.string().min(1, 'Choisissez le tiers'),
   /** Checked on submit: required only when the number is typed (numberIsTyped). */
@@ -54,6 +58,10 @@ const formSchema = z.object({
   typeCode: z.enum(['380', '381']),
   label: z.string().max(500),
   lines: z.array(lineSchema).min(1, 'Ajoutez au moins une ligne'),
+  /** A purchase whose VAT the company owes (lib/invoices/reverse-charge.ts); absent or NONE: none. */
+  reverseCharge: z.enum([NO_REVERSE_CHARGE, ...REVERSE_CHARGE_KINDS]).optional(),
+  /** Rate self-assessed, in basis points as a string. */
+  reverseChargeRateBp: z.string().optional(),
 })
 
 /** The same schema when the number is typed: required. */
@@ -146,6 +154,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
   const lines = useWatch({ control, name: 'lines' })
   const choice = useWatch({ control, name: 'numbering' })
   const typeCode = useWatch({ control, name: 'typeCode' })
+  const reverseChargeChoice = useWatch({ control, name: 'reverseCharge' })
   const qontoStatus = useWatch({ control, name: 'qontoStatus' })
 
   // A new sales invoice follows the company's numbering: created in Qonto first when it is on.
@@ -208,11 +217,13 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
   const amountLines = (lines ?? []).map((line) => ({
     quantityThousandths: parseQuantity(line.quantity) ?? 0,
     unitPriceCents: line.unitPriceCents ?? 0,
-    vatRateBp: rateOf(line.vatRateBp),
+    // A reverse charged purchase bears no VAT: its total is the amount excluding tax
+    vatRateBp: !sale && reverseChargeChoice && reverseChargeChoice !== NO_REVERSE_CHARGE ? 0 : rateOf(line.vatRateBp),
   }))
 
   const onSubmit = async (values: InvoiceFormValues) => {
     setSubmitting(true)
+    const reverseCharge = !sale && values.reverseCharge && values.reverseCharge !== NO_REVERSE_CHARGE ? values.reverseCharge : null
     setFormError(null)
     try {
       const body = {
@@ -226,11 +237,17 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
         dueDate: values.dueDate || null,
         typeCode: values.typeCode,
         label: values.label || null,
+        ...(sale
+          ? {}
+          : reverseCharge
+            ? { reverseCharge, reverseChargeRateBp: Number(values.reverseChargeRateBp ?? REVERSE_CHARGE_DEFAULT_RATE_BP) }
+            : { reverseCharge: null }),
         lines: values.lines.map((line) => ({
           label: line.label,
           quantity: line.quantity.replace(',', '.'),
           unitPriceCents: line.unitPriceCents ?? 0,
-          vatRateBp: rateOf(line.vatRateBp),
+          // A reverse charged invoice bears no VAT: its lines are at 0 %, Kledg computes the VAT the company owes
+          vatRateBp: reverseCharge ? 0 : rateOf(line.vatRateBp),
           vatExemption: sale && line.vatRateBp === EXEMPT_TRAINING ? 'training' : null,
           accountCode: line.accountCode || null,
           nature: line.nature,
@@ -430,6 +447,54 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
           <Field label="Libellé" optional>
             <Input {...register('label')} placeholder="ex. Maintenance de septembre" />
           </Field>
+          {sale ? null : (
+            <>
+              <Field label="TVA due par la société (autoliquidation)" htmlFor="invoice-reverse-charge" className="sm:col-span-2">
+                <Controller
+                  control={control}
+                  name="reverseCharge"
+                  render={({ field }) => (
+                    <Select value={field.value ?? NO_REVERSE_CHARGE} onValueChange={field.onChange}>
+                      <SelectTrigger id="invoice-reverse-charge" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_REVERSE_CHARGE}>Non, la TVA est sur la facture</SelectItem>
+                        {REVERSE_CHARGE_KINDS.map((kind) => (
+                          <SelectItem key={kind} value={kind}>
+                            {REVERSE_CHARGE_LABELS[kind]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
+              {reverseChargeChoice && reverseChargeChoice !== NO_REVERSE_CHARGE ? (
+                <Field label="Taux à autoliquider" htmlFor="invoice-reverse-charge-rate">
+                  <Controller
+                    control={control}
+                    name="reverseChargeRateBp"
+                    render={({ field }) => (
+                      <Select value={field.value ?? String(REVERSE_CHARGE_DEFAULT_RATE_BP)} onValueChange={field.onChange}>
+                        <SelectTrigger id="invoice-reverse-charge-rate" className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {FRENCH_VAT_RATES_BP.filter((rate) => rate > 0).map((rate) => (
+                            <SelectItem key={rate} value={String(rate)}>
+                              {formatVatRate(rate)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
+                  <p className="text-muted-foreground mt-1 text-sm">La facture est sans TVA : Kledg calcule la TVA due par la société sur le total hors taxe et la déduit dans la même écriture.</p>
+                </Field>
+              ) : null}
+            </>
+          )}
         </CardContent>
       </Card>
 
