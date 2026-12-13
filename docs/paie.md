@@ -9,6 +9,22 @@ Page : `/<société>/paie` (menu États, « Paie »). Code : `lib/payroll`,
 `components/features/payroll`, `app/api/companies/[id]/payroll`,
 `lib/pdf/templates/payslip-pdf.tsx`.
 
+## Module en version bêta, désactivé par défaut
+
+La paie est en version bêta. L'exploitant de l'instance l'active avec
+`KLEDG_PAYROLL=beta` ([configuration.md](configuration.md)) ;
+`lib/payroll/feature.ts` lit ce réglage. Désactivée, la page répond 404,
+l'entrée « Paie » n'apparaît pas dans le menu (`payroll` de
+`lib/companies/nav-features.ts`), les routes de
+`app/api/companies/[id]/payroll` répondent 404 avant tout autre contrôle
+(`payrollCompany`) et les outils MCP de paie ne sont pas listés. Activée,
+l'entrée du menu et la page portent un badge « Bêta », et la page, le
+bulletin PDF, l'écran d'export de la DSN et la description de chaque outil
+MCP de paie rappellent que les résultats sont à vérifier et que le journal
+de paie du logiciel ou du prestataire de paie de l'utilisateur reste la
+référence (`lib/payroll/beta-notice.ts`). La paie est hors du champ de
+[conformite.md](conformite.md).
+
 ## Principe : toute valeur légale vient de `@kledg/law`
 
 Le calcul (`lib/payroll/compute-payslip.ts`) ne contient ni taux, ni

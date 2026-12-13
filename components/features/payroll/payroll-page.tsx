@@ -24,6 +24,7 @@ import type { PayContractView, PayPeriodView, PayslipView } from '@/lib/payroll/
 import type { PayrollEntryResult } from '@/lib/payroll/prepare-payroll-entry.service'
 import { toIsoDateUtc } from '@/lib/utils/date'
 import { EmployeesCard } from './payroll-employees'
+import { PAYROLL_BETA_NOTICE } from '@/lib/payroll/beta-notice'
 import { formatRate, LOAD_ERROR, monthLabel, parseDecimal, parseRateBp, rateInput } from './payroll-format'
 import { DsnCard, PayrollSettingsCard } from './payroll-settings-card'
 
@@ -486,11 +487,14 @@ export function PayrollPage({ companyId, initialMonth }: { companyId: string; in
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Paie" description="Les salariés, leurs bulletins du mois, l’écriture de paie et la DSN, calculés avec les règles de @kledg/law." />
+      <PageHeader title="Paie" description="Les salariés, leurs bulletins du mois, l’écriture de paie et la DSN, calculés avec les règles de @kledg/law.">
+        <Badge variant="info">Bêta</Badge>
+      </PageHeader>
       <Alert role="note">
         <Info aria-hidden />
-        <AlertTitle>À vérifier avant usage</AlertTitle>
+        <AlertTitle>Version bêta, à vérifier avant usage</AlertTitle>
         <AlertDescription>
+          <p>{PAYROLL_BETA_NOTICE}</p>
           <p>Régime général, CDI, CDD et mandat social de président de SAS ou de SASU, à partir de janvier 2026&nbsp;; pas d’arrêt maladie indemnisé, de mutuelle obligatoire, d’indemnité de congés payés ni d’Alsace-Moselle. Vérifiez chaque bulletin, et la DSN avec DSN-val, avant de les remettre.</p>
         </AlertDescription>
       </Alert>

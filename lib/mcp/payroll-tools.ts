@@ -9,6 +9,7 @@
  *   resource (lib/mcp/file-result.ts), with the export rate limit.
  */
 
+import { payrollBeta } from '@/lib/payroll/beta-notice'
 import type { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { ValidationError } from '@/lib/accounting/errors'
@@ -53,7 +54,7 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
       title: 'Paie',
       description: describeTool({
         summary:
-          'The payroll of a company (docs/paie.md). section employees: employees with their DSN identity (NIR, birth) and contracts (CDI or CDD, dates, monthly gross, working time share, withholding rate, contract number, statut conventionnel, PCS-ESE, IDCC, end reason). section settings: establishment declared, DSN contact, SIRET of the URSSAF and of the AGIRC-ARRCO group, IBAN, AT risk code, headcounts of the five previous years. section period with month: status (none, open, closed), source (kledg computed, dsn imported), the inputs of the month, the contracts with their variable elements, every payslip (items, contributions by line with base, rates, amounts, the version and the sources of the rule of @kledg/law, year-to-date amounts, notes) and the draft payroll entry.',
+          payrollBeta('The payroll of a company (docs/paie.md). section employees: employees with their DSN identity (NIR, birth) and contracts (CDI or CDD, dates, monthly gross, working time share, withholding rate, contract number, statut conventionnel, PCS-ESE, IDCC, end reason). section settings: establishment declared, DSN contact, SIRET of the URSSAF and of the AGIRC-ARRCO group, IBAN, AT risk code, headcounts of the five previous years. section period with month: status (none, open, closed), source (kledg computed, dsn imported), the inputs of the month, the contracts with their variable elements, every payslip (items, contributions by line with base, rates, amounts, the version and the sources of the rule of @kledg/law, year-to-date amounts, notes) and the draft payroll entry.'),
         access: 'read',
         permission: PAYROLL_READ,
         amounts: 'euros',
@@ -80,7 +81,7 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
       title: 'Exporter un bulletin ou la DSN',
       description: describeTool({
         summary:
-          'Generates a payroll file exactly as its button in Kledg (same service, same checks) and returns it as an embedded resource (base64 blob with its MIME type and file name). file payslip: the PDF of a payslip computed in Kledg (mentions of C. trav. art. R3243-1). file dsn: the DSN mensuelle of a month computed in Kledg (norm P26V01, ISO-8859-1), refused with the list of what is missing; its warnings list what the file leaves out. The DSN is kept in Kledg with its order number; it must be checked with DSN-val and filed on net-entreprises.fr by the user.',
+          payrollBeta('Generates a payroll file exactly as its button in Kledg (same service, same checks) and returns it as an embedded resource (base64 blob with its MIME type and file name). file payslip: the PDF of a payslip computed in Kledg (mentions of C. trav. art. R3243-1). file dsn: the DSN mensuelle of a month computed in Kledg (norm P26V01, ISO-8859-1), refused with the list of what is missing; its warnings list what the file leaves out. The DSN is kept in Kledg with its order number; it must be checked with DSN-val and filed on net-entreprises.fr by the user.'),
         access: 'read',
         permission: PAYROLL_WRITE,
         amounts: 'euros',

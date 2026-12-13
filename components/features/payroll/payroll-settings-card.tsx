@@ -18,6 +18,8 @@ import { downloadFile } from '@/components/features/reports/download-file'
 import type { DsnImportResult } from '@/lib/payroll/dsn/dsn.service'
 import type { PayrollSettingsView } from '@/lib/payroll/payroll-settings.service'
 import { LOAD_ERROR, monthLabel } from './payroll-format'
+import { Badge } from '@/components/ui/badge'
+import { PAYROLL_BETA_NOTICE } from '@/lib/payroll/beta-notice'
 
 const orNull = (v: string) => (v.trim() === '' ? null : v.trim())
 
@@ -251,6 +253,12 @@ export function DsnCard({ companyId, month, onImported }: { companyId: string; m
               ))}
             </div>
           ) : null}
+          <p className="text-muted-foreground w-full text-xs">
+            <Badge variant="info" className="mr-2">
+              Bêta
+            </Badge>
+            {PAYROLL_BETA_NOTICE}
+          </p>
           <p className="text-muted-foreground w-full text-xs">Contrôlez le fichier avec DSN-val avant de le déposer sur net-entreprises.fr&nbsp;: Kledg ne le dépose pas et ne paie pas les cotisations.</p>
         </div>
       </CardContent>

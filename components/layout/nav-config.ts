@@ -80,9 +80,12 @@ export interface NavItem {
   /**
    * Shown only to companies that have this feature (lib/companies/nav-features.ts):
    * training (an establishment is an organisme de formation), vatCoefficient
-   * (VAT deducted by a coefficient). The page stays reachable by URL.
+   * (VAT deducted by a coefficient), payroll (the instance enabled the beta
+ * payroll module). The page stays reachable by URL, except payroll's when it is off.
    */
   feature?: NavFeature
+  /** A module released as a beta: the entry carries a "Bêta" badge. */
+  beta?: boolean
   /** A count shown next to the entry (simple mode, NavCounts of nav-main.tsx). */
   count?: NavCountKey
 }
@@ -184,7 +187,7 @@ export const navGroups: NavGroup[] = [
       { title: "Liasse fiscale", url: "/reports/liasse-fiscale", icon: Files },
       { title: "Rémunération et dividendes", url: "/remuneration", icon: PiggyBank },
       { title: "Dividendes versés (2777, IFU)", url: "/dividendes", icon: Coins },
-      { title: "Paie", url: "/paie", icon: ContactRound },
+      { title: "Paie", url: "/paie", icon: ContactRound, feature: "payroll", beta: true },
       { title: "Impôts locaux (CFE, CVAE)", url: "/impots-locaux", icon: MapPinned },
       { title: "Taxe sur les salaires", url: "/taxe-sur-les-salaires", icon: Banknote, feature: "vatCoefficient" },
       { title: "Bilan pédagogique et financier", url: "/bilan-pedagogique-financier", icon: GraduationCap, feature: "training" },
