@@ -16,7 +16,7 @@
  */
 
 import { z } from 'zod'
-import { form2033DDeficits, form2058BDeficits } from '@kledg/law'
+import { exceptionalContributionTurnover, form2033DDeficits, form2058BDeficits } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ownedFiscalYear } from '@/lib/accounting/manage-fiscal-years.service'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
@@ -25,7 +25,7 @@ import type { LedgerLine } from '@/lib/annexe/movements'
 import { loadAccountYears, parseStoredAnnexeDetails } from '@/lib/annexe/get-annexe.service'
 import { parseStoredDetails } from '@/lib/approval/get-approval.service'
 import { buildCorporateTax } from '@/lib/corporate-tax/load-corporate-tax.service'
-import { annualize, durationOf, liasseMillesimeOf } from '@/lib/corporate-tax/rules'
+import { annualize, durationOf, liasseMillesimeOf, type FiscalYearDuration } from '@/lib/corporate-tax/rules'
 import { isMainActivity, simplifiedRegimeCheck } from '@/lib/companies/regime-turnover'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { getParticipations } from '@/lib/group/get-participations.service'
@@ -264,22 +264,47 @@ async function loadPreviousAllocation(companyId: string, startDate: Date) {
   return { year: previous.year, dividendsCents: allocation.dividendsCents, otherReservesCents: allocation.otherReservesCents }
 }
 
-/**
- * Turnover excluding tax (accounts 70) of the two fiscal years before this
- * one, each adjusted to twelve months: what the turnover condition of the
- * régime simplifié reads (CGI art. 302 septies A bis, III, b). Null for a
- * year Kledg does not hold. The fiscal year stands for the calendar year.
- */
-async function loadPreviousTurnovers(companyId: string, startDate: Date): Promise<[number | null, number | null]> {
+/** Turnover excluding tax (accounts 70) of a fiscal year, cents, and its length. */
+interface YearTurnover {
+  cents: number
+  duration: FiscalYearDuration
+}
+
+/** Turnover of the two fiscal years before this one, the latest first; null for a year Kledg does not hold. */
+async function loadPreviousTurnovers(companyId: string, startDate: Date): Promise<[YearTurnover | null, YearTurnover | null]> {
   const years = await prisma.fiscalYear.findMany({ where: { companyId, endDate: { lt: startDate } }, orderBy: { endDate: 'desc' }, take: 2, select: { id: true, startDate: true, endDate: true } })
   const turnovers = await Promise.all(
     years.map(async (y) => {
       const accounts = await loadStatementAccounts(companyId, y)
       const cents = accounts.filter((a) => a.code.startsWith('70')).reduce((sum, a) => sum + a.creditCents - a.debitCents, 0)
-      return annualize(Math.max(cents, 0), durationOf(day(y.startDate), day(y.endDate)))
+      return { cents: Math.max(cents, 0), duration: durationOf(day(y.startDate), day(y.endDate)) }
     }),
   )
   return [turnovers[0] ?? null, turnovers[1] ?? null]
+}
+
+/**
+ * The turnover of a year adjusted to twelve months as the turnover
+ * condition of the régime simplifié reads it (CGI art. 302 septies A bis,
+ * III, b). The fiscal year stands for the calendar year.
+ */
+// LAW-MISSING: simplifiedRegime takes one ceiling for the two years while simplifiedRegimeProratedThreshold prorates the threshold of each calendar year by its days of activity (creation, cessation), which Kledg does not hold apart from the exercice: the turnover is still brought to twelve months (annualize)
+const simplifiedRegimeTurnover = (year: YearTurnover | null) => (year ? annualize(year.cents, year.duration) : null)
+
+/**
+ * The turnover of the fiscal year before « ramené le cas échéant à douze
+ * mois » as the contribution exceptionnelle sur les bénéfices des grandes
+ * entreprises reads it (loi n° 2025-127, art. 48, II, second alinéa,
+ * @kledg/law `exceptionalContributionTurnover`), the article read at
+ * `closing`, the closing of the exercice whose contribution is computed
+ * (2065-SD cadre F). Null when Kledg does not hold the year or the library
+ * no rule on that day.
+ */
+function contributionTurnover(year: YearTurnover | null, closing: string): number | null {
+  if (!year) return null
+  const length = year.duration.months !== null ? { months: year.duration.months } : { days: year.duration.days }
+  const law = exceptionalContributionTurnover({ asOf: closing, turnoverCents: year.cents, length })
+  return law.applicable ? law.turnoverCents : null
 }
 
 /** IS at the rates of art. 219 of the fiscal year before this one, as filed (page Impôt sur les sociétés); null when its return is not recorded. */
@@ -356,7 +381,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
   const titresCents = accounts.filter((a) => a.code.startsWith('261')).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
   const salariesCents = accounts.filter((a) => a.code.startsWith('641')).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
 
-  const [[previousYearCents, yearBeforeCents], previousCorporateTaxCents] = await Promise.all([loadPreviousTurnovers(companyId, fy.startDate), loadPreviousCorporateTax(companyId, fy.startDate)])
+  const [[previousYear, yearBefore], previousCorporateTaxCents] = await Promise.all([loadPreviousTurnovers(companyId, fy.startDate), loadPreviousCorporateTax(companyId, fy.startDate)])
   const forms: LiasseForm[] = [
     buildCoverForm({
       regime,
@@ -375,7 +400,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
       salariesCents,
       exceptionalContribution: {
         turnoverCents: computation ? computation.eligibility.turnoverAnnualCents : null,
-        previousTurnoverCents: previousYearCents,
+        previousTurnoverCents: contributionTurnover(previousYear, fiscalYear.endDate),
         corporateTaxCents: computation ? computation.corporateTaxCents : null,
         previousCorporateTaxCents,
       },
@@ -444,7 +469,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
       orderBy: { startDate: 'desc' },
       select: { mainActivity: true },
     })
-    const check = simplifiedRegimeCheck({ asOf: fiscalYear.endDate, previousYearCents, yearBeforeCents, mainActivity: isMainActivity(regimeRow?.mainActivity) ? regimeRow.mainActivity : null })
+    const check = simplifiedRegimeCheck({ asOf: fiscalYear.endDate, previousYearCents: simplifiedRegimeTurnover(previousYear), yearBeforeCents: simplifiedRegimeTurnover(yearBefore), mainActivity: isMainActivity(regimeRow?.mainActivity) ? regimeRow.mainActivity : null })
     if (check.warning) warnings.push(check.warning)
   }
   return assembleLiasse({ ...base, status: 'ready', regime, forms, warnings })

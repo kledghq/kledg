@@ -493,7 +493,10 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
       // Rate of the net gain and share of costs of art. 219, I, a quinquies (0 % and 12 %), from `longTermGainTax`
       const rateFr = formatBp(rule.rateBp)
       const shareFr = formatBp(rule.costShareBp)
-      // LAW-MISSING: the boxes of the net long-term gain on titres de participation, deducted on 2033-B-SD 350 and 2058-A-SD WH, the net loss added back on 330 and ZN, the share of costs on 330 and WQ with the « dont » box M8, notices 2032-NOT-SD and 2033-NOT-SD (liasseAdjustmentLine has no long-term gain kind)
+      // The lines of the net gain, the net loss and the share of costs (`liasseAdjustmentLine`, notices 2032-NOT-SD and 2033-NOT-SD)
+      const gainLines = liasseLinesOf(context.closing, 'participationNetGain')
+      const lossLines = liasseLinesOf(context.closing, 'participationNetLoss')
+      const costShareLines = liasseLinesOf(context.closing, 'participationCostShare')
       if (netCents > 0) {
         adjustments.push({
           id: 'participation-net-gain',
@@ -501,7 +504,7 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
           origin: 'manual',
           label: `Plus-value nette à long terme sur titres de participation, imposée à ${rateFr}`,
           amountCents: netCents,
-          form: { simplified: '350', normal: 'WH' },
+          form: gainLines.form,
           source: 'cgi219LongTerm',
           hint: `Titres de participation détenus depuis deux ans au moins (CGI, art. 219, I, a quinquies) : la plus-value nette à long terme est imposée à ${rateFr}, donc retirée du résultat imposé au taux normal. Hors titres de sociétés à prépondérance immobilière et de sociétés d’un État non coopératif. À reporter aussi sur le tableau des plus-values (2059-A ou 2033-C).`,
         })
@@ -512,7 +515,7 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
           origin: 'manual',
           label: 'Moins-value nette à long terme sur titres de participation, non déductible',
           amountCents: -netCents,
-          form: { simplified: '330', normal: 'ZN' },
+          form: lossLines.form,
           source: 'cgi219LongTerm',
           hint: `La moins-value nette à long terme relevant du taux de ${rateFr} ne se déduit pas du résultat et ne se reporte pas (CGI, art. 219, I, a quinquies).`,
         })
@@ -524,8 +527,8 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
           origin: 'manual',
           label: `Quote-part de frais et charges de ${shareFr} des plus-values brutes sur titres de participation`,
           amountCents: costShareCents,
-          form: { simplified: '330', normal: 'WQ' },
-          memo: { simplified: null, normal: 'M8', amountCents: costShareCents, label: `Quote-part de ${shareFr} des plus-values à taux zéro` },
+          form: costShareLines.form,
+          memo: { ...costShareLines.memo, amountCents: costShareCents, label: `Quote-part de ${shareFr} des plus-values à taux zéro` },
           source: 'cgi219LongTerm',
           hint: `${shareFr} du montant brut des plus-values de cession de l’exercice, imposés au taux normal, même quand le résultat net des cessions est une moins-value (CGI, art. 219, I, a quinquies).`,
         })

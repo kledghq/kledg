@@ -77,9 +77,9 @@ export function mulDivRound(a: number, b: number, c: number): number {
  * made of whole months, else by days over 365. The IS rules of @kledg/law
  * bring their own amounts to twelve months (`corporateTax`,
  * `corporateTaxInstalment`, `socialContribution`); this one serves the
- * turnover of the régime simplifié only.
+ * turnover of the régime simplifié only (lib/liasse/get-liasse.service.ts
+ * says why it is not the threshold of `simplifiedRegimeProratedThreshold`).
  */
-// LAW-MISSING: the chiffre d'affaires of the two years before "ajusté, le cas échéant, au prorata du temps d'exploitation" for the régime simplifié, CGI art. 302 septies A bis, III
 export function annualize(cents: number, duration: FiscalYearDuration): number {
   if (duration.months !== null) return mulDivRound(cents, 12, duration.months)
   return mulDivRound(cents, 365, duration.days)

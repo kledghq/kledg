@@ -47,7 +47,7 @@ import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { corporateTaxInstalmentReference, corporateTaxLiability, deficitCarryForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
+import { corporateTaxAccounts, corporateTaxInstalmentReference, corporateTaxLiability, deficitCarryForward, reducedRateCapitalConditions, soleTraderCorporateTax, type CompanyForm } from '@kledg/law'
 import { mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
 import { balance2572, type Balance2572 } from './form-2572'
 import {
@@ -838,9 +838,10 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     otherDividendsCents: Math.max(dividends761 - qualifyingCents, 0),
     unreachableSubsidiaries: group.unreachable,
     receptionsCents: Math.max(sumWhere(accounts, (code) => code.startsWith('6257')), 0),
-    // LAW-MISSING: accounts 6954 (impôts sur les bénéfices dus hors de France) and 698 (intégration fiscale), PCG art. 1121-1 list of accounts: corporateTaxAccounts names 444, 695 and 699 only
+    // LAW-MISSING: account 6954 (impôts sur les bénéfices dus hors de France), PCG art. 1121-1 list of accounts: corporateTaxAccounts names 444, 695, 698 and 699
     foreignTaxCents: sumWhere(accounts, (code) => code.startsWith('6954')),
-    taxGroupCents: sumWhere(accounts, (code) => code.startsWith('698')),
+    // 698 « Intégration fiscale » (PCG art. 1221-69, `corporateTaxAccounts`)
+    taxGroupCents: sumWhere(accounts, (code) => code.startsWith(corporateTaxAccounts().taxGroup.number)),
     acomptes: { recordedCents: paidCents, bookedCents: acomptesBookedCents },
     nonProfessionalAssets: nonProfessionalAssetsTest({ endDate: fy.endDate, accounts, rentsIn706: context.company.legalType === 'SCI' }),
     provisionNotices: provisions.notices,
