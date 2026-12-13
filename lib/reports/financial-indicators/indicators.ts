@@ -26,6 +26,7 @@
  * still to come.
  */
 
+import { vatAccountsFor } from '@kledg/law'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { computeCaf, computeSig, type Caf, type Sig } from './sig'
 import { computeBalanceIndicators, type BalanceIndicators } from './balance-indicators'
@@ -122,14 +123,28 @@ export function computeFinancialIndicators(input: {
   }
 }
 
-/** VAT flows of the year from the movements of its accounts (opening entry excluded). */
+/** The VAT accounts of the flows (vatAccountsFor of @kledg/law, PCG art. 1214-44). */
+const COLLECTED = vatAccountsFor('collected').account.number
+const DEDUCTIBLE_GOODS_AND_SERVICES = vatAccountSubdivision('deductibleGoodsAndServices')
+const INTRA_COMMUNITY_DUE = vatAccountsFor('intraCommunityDue').account.number
+
+function vatAccountSubdivision(kind: 'deductibleGoodsAndServices'): string {
+  const accounts = vatAccountsFor(kind)
+  return (accounts.subdivision ?? accounts.account).number
+}
+
+/**
+ * VAT flows of the year from the movements of its accounts (opening entry
+ * excluded): collected on 4457; deductible on goods and services 44566,
+ * less the intra-EU VAT self-assessed on 4452.
+ */
 export function vatFlowsOf(movements: ReadonlyArray<{ code: string; debitCents: number; creditCents: number }>): VatFlows {
   let collecteeCents = 0
   let deductibleCents = 0
   for (const m of movements) {
-    if (m.code.startsWith('4457')) collecteeCents += m.creditCents
-    if (m.code.startsWith('44566')) deductibleCents += m.debitCents
-    if (m.code.startsWith('4452')) deductibleCents -= m.creditCents
+    if (m.code.startsWith(COLLECTED)) collecteeCents += m.creditCents
+    if (m.code.startsWith(DEDUCTIBLE_GOODS_AND_SERVICES)) deductibleCents += m.debitCents
+    if (m.code.startsWith(INTRA_COMMUNITY_DUE)) deductibleCents -= m.creditCents
   }
   return { collecteeCents, deductibleCents: Math.max(0, deductibleCents) }
 }

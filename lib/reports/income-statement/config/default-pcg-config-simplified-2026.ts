@@ -22,6 +22,7 @@
 import type { IncomeStatementRootEntry } from './default-pcg-config-complete-2026'
 import { createConfig } from './default-pcg-config-complete-2026'
 
+// LAW-MISSING: the accounts of each line of the simplified income statement (2033-B-SD), PCG art. 822-2 and notice 2033-NOT-SD
 /**
  * Simplified income statement configuration based on PCG 2026
  * Two root blocks: PRODUITS then CHARGES (like complete config)
@@ -333,7 +334,7 @@ export const SIMPLIFIED_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[]
   }),
 
   // 2 - Bénéfice ou perte (form 310)
-  createConfig('simplified', '2 - BÉNÉFICES OU PERTES : Produits (I + III + IV) - Charges (II + V + VI + VII)', {
+  createConfig('simplified', '2 - BÉNÉFICES OU PERTES : Produits (I + III + IV) - Charges (II + V + VI + VII)', {
     section: 'produits',
     lineType: 'sum',
     formCode: '310',

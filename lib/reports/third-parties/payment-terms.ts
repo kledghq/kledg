@@ -113,6 +113,7 @@ export const MAX_TERMS_DAYS = 365
 
 const LEGAL_SOURCE = 'Code de commerce, art. L441-10'
 
+// LAW-MISSING: the derogations above the general caps (90 days for goods bought free of VAT for export, contracts under a foreign law), Code de commerce art. L441-12
 /** Why the derogations may apply, in French: said with every warning above the general caps. */
 export const PAYMENT_TERMS_DEROGATIONS =
   'un délai plus long n’est possible que dans les cas prévus par la loi\u00a0: délais propres à certains secteurs (Code de commerce, art. L441-11), 90 jours pour des biens achetés en franchise de TVA en vue de leur exportation (art. L441-12), contrat soumis à une loi étrangère'
