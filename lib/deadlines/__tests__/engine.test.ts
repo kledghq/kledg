@@ -72,6 +72,8 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     from: overrides.from ?? '2026-01-01',
     to: overrides.to ?? '2026-12-31',
     approvals: overrides.approvals,
+    generalExpenses: overrides.generalExpenses,
+    feesReturnYears: overrides.feesReturnYears,
   })
 }
 
@@ -680,6 +682,20 @@ describe('IS solde (2572) and liasse (2065)', () => {
   })
 })
 
+describe('relevé des frais généraux 2067 (CGI art. 54 quater)', () => {
+  it('files the 2067 with the results return of an exercice whose relevé is due or to check, never otherwise', () => {
+    const fy2025 = CALENDAR_YEARS.find((f) => f.endDate === '2025-12-31')!
+    expect(ofRule(run(), '2067')).toEqual([])
+    expect(ofRule(run({ generalExpenses: { [fy2025.id]: 'not-required' } }), '2067')).toEqual([])
+    const due = byId(run({ generalExpenses: { [fy2025.id]: 'required' } }), '2067:2025-12-31')
+    expect(due).toMatchObject({ date: byId(run(), 'liasse:2025-12-31')?.date, extendedDate: '2026-05-20', form: '2067-SD', category: 'liasse', label: 'Relevé des frais généraux de l\'exercice clos le 31/12/2025' })
+    expect(due?.condition).toBeUndefined()
+    expect(byId(run({ generalExpenses: { [fy2025.id]: 'to-check' } }), '2067:2025-12-31')?.condition).toMatch(/article 4 J/)
+    // Not at IS: no 2065, no relevé
+    expect(ofRule(run({ company: { ...SAS, corporateTaxRegime: null, legalType: 'ASSOCIATION' }, generalExpenses: { [fy2025.id]: 'required' } }), '2067')).toEqual([])
+  })
+})
+
 describe('DAS2 and CVAE (on demand)', () => {
   it('files the DAS2 with the results return when the company says it pays fees', () => {
     expect(ofRule(run(), 'das2')).toEqual([])
@@ -702,6 +718,13 @@ describe('DAS2 and CVAE (on demand)', () => {
     expect(das2).toMatchObject({ date: '2026-05-05', extendedDate: '2026-05-20', label: 'Déclaration des honoraires versés en 2025' })
     // A non-calendar exercice changes nothing: the payments of the calendar year.
     expect(byId(run({ company: notUnderIs, fiscalYears: [fy('2025-07-01', '2026-06-30')], settings: { das2: true } }), 'das2:2025')?.date).toBe('2026-05-05')
+  })
+
+  it('files the DAS2 when the books show a supplier paid fees above the threshold, whatever the setting', () => {
+    expect(byId(run({ feesReturnYears: [2025] }), 'das2:2025')).toMatchObject({ date: '2026-05-05', form: 'DAS2' })
+    expect(ofRule(run({ feesReturnYears: [2024] }), 'das2').map((d) => d.id)).not.toContain('das2:2025')
+    const notUnderIs: DeadlineCompany = { ...SAS, legalType: 'ASSOCIATION', corporateTaxRegime: null }
+    expect(byId(run({ company: notUnderIs, feesReturnYears: [2025] }), 'das2:2025')?.date).toBe('2026-05-05')
   })
 
   it('files the 1330-CVAE the second business day after 1 May, 15 more days online', () => {

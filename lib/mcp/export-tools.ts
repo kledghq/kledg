@@ -1,7 +1,8 @@
 /**
- * Read tool of the file exports: export_report, one tool for the sixteen
+ * Read tool of the file exports: export_report, one tool for the eighteen
  * export routes (balance sheet and income statement PDF and Excel, annexe,
  * fixed asset movements, corporate tax, VAT return, local taxes, dividends,
+ * relevé des frais généraux (2067), DAS2,
  * remuneration, bilan pédagogique et financier, financial indicators, aged and auxiliary balances, journal,
  * cash forecast, group). For each report, the same rule as its route:
  * - the company guard with the route's right (reports:export, the
@@ -49,6 +50,12 @@ import { LOCAL_TAXES_EXPORT } from '@/lib/local-taxes/permissions'
 import { exportDividends } from '@/lib/dividends/export-dividends.service'
 import { DIVIDENDS_EXPORT } from '@/lib/dividends/permissions'
 import { DividendsExportQuerySchema } from '@/lib/dividends/schemas'
+import { exportGeneralExpenses } from '@/lib/general-expenses/export-general-expenses.service'
+import { GENERAL_EXPENSES_EXPORT } from '@/lib/general-expenses/permissions'
+import { GeneralExpensesQuerySchema } from '@/lib/general-expenses/schemas'
+import { exportFeesReturn } from '@/lib/fees-return/export-fees-return.service'
+import { FEES_RETURN_EXPORT } from '@/lib/fees-return/permissions'
+import { FeesReturnExportQuerySchema } from '@/lib/fees-return/schemas'
 import { exportRemuneration, RemunerationExportQuerySchema } from '@/lib/remuneration/export-remuneration.service'
 import { REMUNERATION_EXPORT } from '@/lib/remuneration/permissions'
 import {
@@ -104,6 +111,10 @@ const EXPORTS = {
   local_taxes: exportOf(LOCAL_TAXES_EXPORT, LocalTaxesExportQuerySchema, (companyId, query) => exportLocalTaxes(companyId, query)),
   /** GET /api/companies/[id]/dividends/export */
   dividends: exportOf(DIVIDENDS_EXPORT, DividendsExportQuerySchema, (companyId, query) => exportDividends(companyId, query)),
+  /** GET /api/companies/[id]/general-expenses/export (payroll rights: names and pay) */
+  general_expenses: exportOf(GENERAL_EXPENSES_EXPORT, GeneralExpensesQuerySchema, (companyId, query) => exportGeneralExpenses(companyId, query)),
+  /** GET /api/companies/[id]/fees-return/export */
+  fees_return: exportOf(FEES_RETURN_EXPORT, FeesReturnExportQuerySchema, (companyId, query) => exportFeesReturn(companyId, query)),
   /** GET /api/companies/[id]/training-report/export */
   training_report: exportOf(TRAINING_REPORT_EXPORT, TrainingReportExportQuerySchema, (companyId, query) => exportTrainingReport(companyId, query)),
   /** GET /api/companies/[id]/remuneration/export */
@@ -132,10 +143,10 @@ const text = (max: number) => z.string().max(max)
 const InputSchema = z.object({
   companyId: z.string().describe('Company id, from list_companies (the holding for report group).'),
   report: z.enum(REPORTS, { error: 'Rapport inconnu' }).describe('The file to generate.'),
-  fiscalYearId: text(100).optional().describe('Fiscal year id, from list_fiscal_years. Required for balance_sheet_*, income_statement_*, annexe, fixed_asset_movements and liasse; optional elsewhere (current or latest year; training_report: the last closed one).'),
+  fiscalYearId: text(100).optional().describe('Fiscal year id, from list_fiscal_years. Required for balance_sheet_*, income_statement_*, annexe, fixed_asset_movements, liasse and general_expenses; optional elsewhere (current or latest year; training_report: the last closed one).'),
   previousFiscalYearId: text(100).optional().describe('balance_sheet_excel: the N-1 column.'),
   variant: z.enum(['complete', 'simplified']).optional().describe('balance_sheet_*, income_statement_*: layout (complete by default).'),
-  format: text(10).optional().describe('annexe: pdf or md; fixed_asset_movements, liasse, corporate_tax, vat_return, local_taxes, remuneration: pdf or csv; financial_indicators, group: csv or xlsx. The default of the route otherwise.'),
+  format: text(10).optional().describe('annexe: pdf or md; fixed_asset_movements, liasse, corporate_tax, vat_return, local_taxes, remuneration, fees_return: pdf or csv; financial_indicators, group: csv or xlsx. The default of the route otherwise.'),
   startDate: text(30).optional().describe('auxiliary_balance_excel, journal_excel, analytic_excel, group (transactions): first day, yyyy-mm-dd.'),
   endDate: text(30).optional().describe('auxiliary_balance_excel, journal_excel, analytic_excel, group (transactions): last day, yyyy-mm-dd.'),
   axisId: text(100).optional().describe('analytic_excel: the analytic axis, from list_analytic_axes (required).'),
@@ -144,7 +155,7 @@ const InputSchema = z.object({
   asOf: text(30).optional().describe('aged_balance_excel: the day of the aged balance, yyyy-mm-dd.'),
   journalId: text(100).optional().describe('journal_excel: one journal (all journals by default).'),
   period: text(20).optional().describe('vat_return: the period, yyyy-mm, yyyy-Tn or yyyy (the next return due by default).'),
-  year: z.number().int().optional().describe('local_taxes: the year; dividends with document ifu: the year of the payments.'),
+  year: z.number().int().optional().describe('local_taxes: the year; dividends with document ifu, fees_return (required): the year of the payments.'),
   document: z.enum(['2777', 'ifu']).optional().describe('dividends: 2777 (the 2777-SD of a month, with month) or ifu (the IFU of a year, with year).'),
   month: text(7).optional().describe('dividends with document 2777: the month of the payments, yyyy-mm.'),
   beneficiaryId: text(100).optional().describe('dividends with document ifu: only the copy of this beneficiary (its id or its shareholder id, from get_dividends).'),
@@ -183,7 +194,7 @@ export function registerExportTools(server: McpServer, access: McpAccess, guard:
     {
       title: 'Exporter un état en fichier',
       description: describeTool({
-        summary: `Generates the file of a report, exactly as its download button in Kledg (same service, same checks), and returns it in the result as an embedded resource (base64 blob with its MIME type and file name): balance_sheet_pdf, balance_sheet_excel, income_statement_pdf, income_statement_excel, annexe (pdf or md), fixed_asset_movements (2054, 2055, 2033-C; pdf or csv), liasse (liasse fiscale of the regime, box by box; pdf or csv), corporate_tax, vat_return, local_taxes, remuneration (pdf or csv), dividends (2777-SD of a month or IFU of a year, pdf), training_report (bilan pédagogique et financier, csv), financial_indicators (csv or xlsx), aged_balance_excel, auxiliary_balance_excel, journal_excel, analytic_excel (result per tag of an analytic axis), cash_forecast (csv), group (holding and subsidiaries; csv or xlsx). Files above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB are refused: the user downloads them from Kledg. To read the figures, prefer the matching read tool (get_balance_sheet, get_vat_return...).`,
+        summary: `Generates the file of a report, exactly as its download button in Kledg (same service, same checks), and returns it in the result as an embedded resource (base64 blob with its MIME type and file name): balance_sheet_pdf, balance_sheet_excel, income_statement_pdf, income_statement_excel, annexe (pdf or md), fixed_asset_movements (2054, 2055, 2033-C; pdf or csv), liasse (liasse fiscale of the regime, box by box; pdf or csv), corporate_tax, vat_return, local_taxes, remuneration (pdf or csv), dividends (2777-SD of a month or IFU of a year, pdf), general_expenses (relevé des frais généraux 2067-SD of a fiscal year, pdf worksheet), fees_return (DAS2 of a calendar year: pdf worksheet or csv of the online form's fields), training_report (bilan pédagogique et financier, csv), financial_indicators (csv or xlsx), aged_balance_excel, auxiliary_balance_excel, journal_excel, analytic_excel (result per tag of an analytic axis), cash_forecast (csv), group (holding and subsidiaries; csv or xlsx). Files above ${MAX_MCP_FILE_BYTES / 1024 / 1024} MB are refused: the user downloads them from Kledg. To read the figures, prefer the matching read tool (get_balance_sheet, get_vat_return...).`,
         access: 'read',
         permission: REPORT_EXPORT,
         amounts: 'euros',

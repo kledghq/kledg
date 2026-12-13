@@ -32,6 +32,7 @@ const DECLARATION_KINDS: Record<string, DeclarationKind> = {
   'is-solde': 'pay',
   liasse: 'file',
   das2: 'file',
+  '2067': 'file',
   cvae: 'file',
   'cvae-acompte': 'pay',
   'cvae-solde': 'file-and-pay',
