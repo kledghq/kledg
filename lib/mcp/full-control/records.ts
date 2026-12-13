@@ -22,6 +22,9 @@ import { deleteTiers, getTiers } from '@/lib/tiers/manage-tiers.service'
 import { deleteDistribution } from '@/lib/dividends/save-distribution.service'
 import { deleteDividendPayment } from '@/lib/dividends/record-dividend-payment.service'
 import { DIVIDENDS_WRITE } from '@/lib/dividends/permissions'
+import { REGISTERS_WRITE } from '@/lib/registers/permissions'
+import { cancelLastDecision } from '@/lib/registers/record-decision.service'
+import { cancelLastShareMovement } from '@/lib/registers/record-share-movement.service'
 import { deleteBudget, deleteBudgetLine, getBudget } from '@/lib/budgets/manage-budgets.service'
 import { AssessmentQuerySchema, deleteAssessment, deleteProvision, getProvision } from '@/lib/provisions/manage-provisions.service'
 import { deleteInvestmentGrant, getInvestmentGrant } from '@/lib/investment-grants/manage-investment-grants.service'
@@ -210,6 +213,39 @@ const deleteDividendItemsTool = fullControlTool({
     return { deleted: distributionId }
   },
   audit: ({ kind, distributionId, paymentId }) => ({ kind, distributionId: distributionId ?? null, paymentId: paymentId ?? null }),
+})
+
+const cancelRegisterEntryTool = fullControlTool({
+  name: 'cancel_register_entry',
+  title: 'Annuler la dernière inscription d’un registre',
+  description: `Cancels the last inscription of a register, an input error: the last share movement (kind movement, movementId from get_registers; the capital table follows) or the last decision (kind decision, decisionId), so the register stays numbered without gaps. Any earlier entry is corrected by a new one. ${ACTS_AS_USER} ${TWO_STEP}`,
+  input: {
+    kind: z.enum(['movement', 'decision']),
+    movementId: z.string().max(64).optional(),
+    decisionId: z.string().max(64).optional(),
+  },
+  permission: REGISTERS_WRITE,
+  amounts: 'none',
+  never: 'cancels an entry other than the last one of its register.',
+  targetState: ({ companyId, kind, movementId, decisionId }) => [
+    companyLock(companyId),
+    ...(kind === 'movement' ? rowTargets('share_movements', companyId, movementId) : rowTargets('company_decisions', companyId, decisionId)),
+  ],
+  confirmation: true,
+  destructive: true,
+  preview: async ({ companyId, kind, movementId, decisionId }) => {
+    if (kind === 'movement') {
+      if (!movementId) throw new ValidationError('Indiquez le mouvement (movementId)')
+      const movement = await prisma.shareMovement.findFirst({ where: { id: movementId, companyId }, select: { id: true, number: true, date: true, kind: true, shares: true } })
+      return { movement: forAssistant(movement) }
+    }
+    if (!decisionId) throw new ValidationError('Indiquez la décision (decisionId)')
+    const decision = await prisma.companyDecision.findFirst({ where: { id: decisionId, companyId }, select: { id: true, number: true, decidedOn: true, kind: true, title: true } })
+    return { decision: forAssistant(decision) }
+  },
+  execute: async ({ companyId, kind, movementId, decisionId }) =>
+    kind === 'movement' ? { cancelled: await cancelLastShareMovement(companyId, movementId as string) } : { cancelled: await cancelLastDecision(companyId, decisionId as string) },
+  audit: ({ kind, movementId, decisionId }) => ({ kind, movementId: movementId ?? null, decisionId: decisionId ?? null }),
 })
 
 const deleteBudgetItemsTool = fullControlTool({
@@ -565,6 +601,7 @@ export function registerRecordTools(register: RegisterTool) {
   register(importStripeInvoicesTool)
   register(deleteTiersTool)
   register(deleteDividendItemsTool)
+  register(cancelRegisterEntryTool)
   register(deleteBudgetItemsTool)
   register(deleteYearEndItemsTool)
   register(manageExpenseReportTool)

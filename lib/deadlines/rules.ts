@@ -22,6 +22,7 @@ import { ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxInst
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
 import { paymentDeadlineOf } from '@/lib/dividends/rules'
+import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -254,6 +255,7 @@ const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital
 // 50 beneficiaries and the end of the CVAE in 2030 (LF 2025 art. 62): no function; CFE 15 December is doctrine (BOI-IF-CFE-40-10)
 
 /** Sources of the dividend deadlines (lib/dividends): from the functions that give their days. */
+const BENEFICIAL_OWNER_SOURCES = beneficialOwnerUpdateDeadline({ changedOn: '2026-01-01' }).sources.map((s) => ({ label: s.label, url: s.url }))
 const DIVIDEND_PAYMENT_SOURCES = (paymentDeadlineOf('2025-12-31')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const FORM_2777_SOURCES = form2777DueDate('2026-01').sources.map((s) => ({ label: s.label, url: s.url }))
 const IFU_SOURCES = ifuDueDate(2026).sources.map((s) => ({ label: s.label, url: s.url }))
@@ -466,6 +468,14 @@ export const RULES = {
     summary:
       "La société qui a payé des revenus de capitaux mobiliers dans l'année déclare, avant le 16 février de l'année suivante, l'identité et l'adresse de chaque bénéficiaire, les montants payés et les prélèvements opérés (imprimé fiscal unique, 2561), et en remet une copie à chaque bénéficiaire. Kledg prépare la déclaration et les copies.",
     sources: IFU_SOURCES,
+  },
+  'beneficiaires-effectifs': {
+    id: 'beneficiaires-effectifs',
+    category: 'juridique',
+    form: 'Déclaration modificative des bénéficiaires effectifs',
+    summary:
+      "Quand les bénéficiaires effectifs de la société changent (cession ou souscription d'actions, contrôle par d'autres moyens, changement de représentant légal faute de bénéficiaire au-delà du seuil), la société dépose une déclaration modificative au registre des bénéficiaires effectifs dans les trente jours du fait qui la rend nécessaire, par le guichet unique. Kledg déduit les bénéficiaires du registre des mouvements de titres et des contrôles indiqués, prépare le document d'information et ne dépose rien.",
+    sources: BENEFICIAL_OWNER_SOURCES,
   },
 } as const satisfies Record<string, DeadlineRule>
 

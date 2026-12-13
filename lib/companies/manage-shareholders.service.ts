@@ -14,13 +14,18 @@
  *   viewer of it cannot declare one); a legal person that is not a company
  *   of the instance has a name (and optionally a SIRET).
  *
+ * - once the share register is opened (lib/registers, a movement exists),
+ *   the shares and percentages of the holders come from its movements: they
+ *   are not entered here any more, a new holder starts at 0 and a holder
+ *   named by a movement is not deleted.
+ *
  * Ids of other companies are answered like missing rows.
  */
 
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
-import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { getUserRolesForCompany, isGlobalAdmin, rolesGrant } from '@/lib/rbac/authorize'
 import { withUserContext } from '@/lib/rls/context'
 import type { CurrentUser } from '@/lib/session'
@@ -32,6 +37,13 @@ import {
 } from './shareholder-values'
 
 const SHAREHOLDER_NOT_FOUND_MESSAGE = 'Actionnaire introuvable'
+export const REGISTER_OWNS_SHARES_MESSAGE =
+  'Le registre des mouvements de titres est ouvert : le nombre d’actions et le pourcentage de chaque associé viennent de ses inscriptions (page Registres légaux). Inscrivez une souscription ou une cession plutôt que de modifier la fiche.'
+
+/** Whether the share register of the company has a movement: it then owns the shares of the holders. */
+async function registerOpened(tx: Prisma.TransactionClient, companyId: string): Promise<boolean> {
+  return (await tx.shareMovement.count({ where: { companyId } })) > 0
+}
 const UNKNOWN_PERSON_MESSAGE = "La personne spécifiée n'existe pas"
 const UNKNOWN_COMPANY_MESSAGE = "La société actionnaire spécifiée n'existe pas"
 export const SHAREHOLDER_COMPANY_FORBIDDEN_MESSAGE =
@@ -74,8 +86,8 @@ const COMPANY_SHAREHOLDER_SELECT = { id: true, name: true, siren: true, legalTyp
 
 type Actor = Pick<CurrentUser, 'id' | 'role'>
 
-/** Serializes writes to the capital table of one company (the 100 % check reads, then writes). */
-async function lockCapitalTable(tx: Prisma.TransactionClient, companyId: string): Promise<void> {
+/** Serializes writes to the capital table of one company (the 100 % check reads, then writes; the share register, lib/registers, takes it too). */
+export async function lockCapitalTable(tx: Prisma.TransactionClient, companyId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:shareholders:${companyId}`}))`
 }
 
@@ -181,6 +193,9 @@ export async function createShareholder(companyId: string, input: CreateSharehol
     const capitalAmount = parseCapitalAmount(input.capitalAmount)
 
     await lockCapitalTable(tx, companyId)
+    if ((shareHundredths > 0 || (sharesCount(input.numberOfShares) ?? 0) > 0 || capitalAmount !== null) && (await registerOpened(tx, companyId))) {
+      throw new ValidationError(REGISTER_OWNS_SHARES_MESSAGE)
+    }
     await assertCapitalTableTotal(tx, companyId, shareHundredths)
 
     // A company has a SIREN, not a SIRET: the SIRET stays empty for company shareholders
@@ -222,9 +237,16 @@ export async function updateShareholder(
   return prisma.$transaction(async (tx) => {
     const existing = await tx.shareholder.findFirst({
       where: { id: shareholderId, companyId },
-      select: { id: true, type: true, personId: true },
+      select: { id: true, type: true, personId: true, sharePercentage: true, numberOfShares: true, capitalAmount: true },
     })
     if (!existing) throw new NotFoundError(SHAREHOLDER_NOT_FOUND_MESSAGE)
+    // The register owns the shares: a form sending them back unchanged is fine, a change is not
+    const percentChanged = input.sharePercentage !== undefined && input.sharePercentage !== null && parseSharePercentage(input.sharePercentage) !== parseSharePercentage(existing.sharePercentage)
+    const sharesChanged = input.numberOfShares !== undefined && sharesCount(input.numberOfShares) !== existing.numberOfShares
+    const capitalChanged = input.capitalAmount !== undefined && parseCapitalAmount(input.capitalAmount) !== (existing.capitalAmount === null ? null : parseCapitalAmount(existing.capitalAmount))
+    if ((percentChanged || sharesChanged || capitalChanged) && (await registerOpened(tx, companyId))) {
+      throw new ValidationError(REGISTER_OWNS_SHARES_MESSAGE)
+    }
 
     let shareHundredths: number | undefined
     if (input.sharePercentage !== undefined && input.sharePercentage !== null) {
@@ -277,6 +299,11 @@ export async function updateShareholder(
 }
 
 export async function deleteShareholder(companyId: string, shareholderId: string): Promise<void> {
-  const { count } = await prisma.shareholder.deleteMany({ where: { id: shareholderId, companyId } })
-  if (count === 0) throw new NotFoundError(SHAREHOLDER_NOT_FOUND_MESSAGE)
+  await prisma.$transaction(async (tx) => {
+    await lockCapitalTable(tx, companyId)
+    const moved = await tx.shareMovement.count({ where: { companyId, OR: [{ fromShareholderId: shareholderId }, { toShareholderId: shareholderId }] } })
+    if (moved > 0) throw new ConflictError('Cet associé a un compte au registre des mouvements de titres : son historique est conservé, il ne peut pas être supprimé.')
+    const { count } = await tx.shareholder.deleteMany({ where: { id: shareholderId, companyId } })
+    if (count === 0) throw new NotFoundError(SHAREHOLDER_NOT_FOUND_MESSAGE)
+  })
 }

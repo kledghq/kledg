@@ -44,6 +44,7 @@ Chaque page renvoie à son guide sur le site.
 - [Prévision de trésorerie](prevision-tresorerie.md) : solde bancaire projeté, sources de la prévision, seuil d'alerte
 - [Indicateurs financiers](indicateurs-financiers.md) : SIG, CAF, BFR, trésorerie nette, ratios, avec leurs comptes
 - [Provisions et subventions](provisions-et-subventions.md) : provisions, dépréciations, subventions d'investissement, travaux de clôture
+- [Registres légaux](registres.md) : registre des mouvements de titres, bénéficiaires effectifs, registre des décisions
 - [Approbation des comptes](approbation-des-comptes.md) : documents d'approbation selon la forme juridique, dépôt
 - [Annexe, méthodes comptables et formulaires 2054, 2055, 2033-C](annexe-et-2054.md) : annexe selon la catégorie de taille, registre des méthodes, tableaux des immobilisations et des amortissements
 - [Rémunération et dividendes](remuneration-dividendes.md) : simulation indicative rémunération, dividendes ou mixte, scénarios enregistrés

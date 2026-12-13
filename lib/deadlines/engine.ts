@@ -71,6 +71,7 @@ import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll
 import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
 import { paymentDeadlineOf } from '@/lib/dividends/rules'
 import type { StatementStatus } from '@/lib/general-expenses/rules'
+import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
 
 export interface RegimePeriod {
   regimeType: string
@@ -279,6 +280,12 @@ export interface DeadlineInput {
    * das2 setting is off.
    */
   feesReturnYears?: number[]
+  /**
+   * Changes of the beneficial owners derived from the registers
+   * (lib/registers): each period after the first is a change to declare
+   * within the delay of beneficialOwnerUpdateDeadline (CMF R561-55).
+   */
+  beneficialOwnerChanges?: Array<{ effectiveOn: string; owners: string }>
   /** First and last day of the range, both included (yyyy-mm-dd). */
   from: string
   to: string
@@ -1533,6 +1540,19 @@ function dividendDeadlines(input: DeadlineInput): Candidate[] {
   return out
 }
 
+// ------------------------------------------------------------ beneficial owners
+
+/** One deadline per change of the beneficial owners (lib/registers), at the day of beneficialOwnerUpdateDeadline; kept as written. */
+function beneficialOwnerDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.beneficialOwnerChanges ?? []).map((c) => ({
+    key: c.effectiveOn,
+    ruleId: 'beneficiaires-effectifs' as const,
+    legalDate: beneficialOwnerUpdateDeadline({ changedOn: c.effectiveOn }).dueDate,
+    label: `Déclaration modificative des bénéficiaires effectifs (changement du ${formatIsoDateFr(c.effectiveOn)})`,
+    note: `Bénéficiaires effectifs depuis le ${formatIsoDateFr(c.effectiveOn)}\u00a0: ${c.owners}. Document d'information sur la page Registres légaux.`,
+  }))
+}
+
 // ------------------------------------------------------------ entry point
 
 const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7, dividendes: 8 } as const
@@ -1552,6 +1572,7 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...trainingDeadlines(input, spans),
     ...payrollTaxDeadlines(input),
     ...dividendDeadlines(input),
+    ...beneficialOwnerDeadlines(input),
   ]
   const byId = new Map<string, Deadline>()
   for (const candidate of candidates) {

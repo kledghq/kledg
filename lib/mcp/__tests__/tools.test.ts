@@ -101,6 +101,7 @@ const FULL_CONTROL_TOOLS: Record<string, boolean> = {
   import_stripe_invoices: true,
   delete_tiers: true,
   delete_dividend_items: true,
+  cancel_register_entry: true,
   delete_budget_items: true,
   delete_year_end_items: true,
   manage_expense_report: true,
@@ -183,6 +184,11 @@ const DRAFT_TOOLS = [
   'prepare_2777_entry',
   'save_general_expenses_inputs',
   'save_fees_return_beneficiary',
+  'record_share_movement',
+  'open_share_register',
+  'record_company_decision',
+  'save_beneficial_owner_controls',
+  'record_beneficial_owner_declaration',
   'save_corporate_tax_inputs',
   'save_company_vehicle',
   'save_remuneration_scenario',
@@ -403,7 +409,7 @@ describe('draft tools', () => {
   // checks every right of the tool through the company guard before the
   // service runs.
   const dir = path.resolve(__dirname, '../drafts')
-  const toolFiles = ['budgets.ts', 'analytics.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'liasse.ts', 'training.ts', 'dividends.ts', 'payroll.ts', 'general-expenses.ts']
+  const toolFiles = ['budgets.ts', 'analytics.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'liasse.ts', 'training.ts', 'dividends.ts', 'payroll.ts', 'registers.ts', 'general-expenses.ts']
   const define = readFileSync(path.join(dir, 'define.ts'), 'utf8')
 
   it('checks the company guard first, in the single registration path', () => {

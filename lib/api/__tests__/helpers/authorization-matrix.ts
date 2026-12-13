@@ -399,6 +399,10 @@ export async function seed() {
   await prisma.dividendPayment.create({
     data: { id: 'divpay-a', companyId: ids.aCompany, distributionId: 'div-a-paid', beneficiaryId: 'b1', paidOn: new Date('2026-06-01T00:00:00Z'), regime: 'pfnl-dispensed', incomeTaxRateBp: 0, gross: 1_000, incomeTax: 0, csg: 0, crds: 0, solidarity: 0, net: 1_000, reference: 'DIV-MATRIX-A' },
   })
+  // A share movement, a decision and a declaration of the registers, so cancelling the last ones and removing the record is allowed by role (not a 404)
+  await prisma.shareMovement.create({ data: { id: 'mov-a', companyId: ids.aCompany, number: 1, date: new Date('2026-01-02T00:00:00Z'), kind: 'opening', toShareholderId: ids.aShareholder, shares: 100 } })
+  await prisma.companyDecision.create({ data: { id: 'dec-a', companyId: ids.aCompany, number: 1, decidedOn: new Date('2026-01-02T00:00:00Z'), kind: 'other', title: 'Décision', blocks: [] } })
+  await prisma.beneficialOwnerDeclaration.create({ data: { companyId: ids.aCompany, effectiveOn: new Date('2026-01-02T00:00:00Z'), declaredOn: new Date('2026-01-20T00:00:00Z'), owners: [] } })
   // A deadline marked in the tracker, so removing the mark is allowed by role (not a 404)
   await prisma.declarationStatus.create({ data: { companyId: ids.aCompany, deadlineId: 'cfe:2025', note: 'CFE 2025 réglée par prélèvement' } })
   const members: Array<[string, string, string]> = [
@@ -515,6 +519,15 @@ export const ROUTE_MODULES = {
   feesReturn: () => import('@/app/api/companies/[id]/fees-return/route'),
   feesReturnExport: () => import('@/app/api/companies/[id]/fees-return/export/route'),
   feesReturnBeneficiary: () => import('@/app/api/companies/[id]/fees-return/beneficiaries/[tiersId]/route'),
+  registers: () => import('@/app/api/companies/[id]/registers/route'),
+  registerMovements: () => import('@/app/api/companies/[id]/registers/movements/route'),
+  registerMovement: () => import('@/app/api/companies/[id]/registers/movements/[movementId]/route'),
+  registerOpen: () => import('@/app/api/companies/[id]/registers/open/route'),
+  registerDecisions: () => import('@/app/api/companies/[id]/registers/decisions/route'),
+  registerDecision: () => import('@/app/api/companies/[id]/registers/decisions/[decisionId]/route'),
+  registerControls: () => import('@/app/api/companies/[id]/registers/beneficial-owners/controls/route'),
+  registerDeclarations: () => import('@/app/api/companies/[id]/registers/beneficial-owners/declarations/route'),
+  registersExport: () => import('@/app/api/companies/[id]/registers/export/route'),
   payrollTaxEntries: () => import('@/app/api/companies/[id]/payroll-tax/entries/route'),
   payrollEmployees: () => import('@/app/api/companies/[id]/payroll/employees/route'),
   payrollPeriods: () => import('@/app/api/companies/[id]/payroll/periods/route'),
@@ -882,6 +895,14 @@ export const WRITES: Call[] = [
   { label: 'record dividend payment', route: 'dividendPayments', method: 'POST', path: () => `/api/companies/${A()}/dividends/payments`, params: p({ id: A }), body: () => ({ distributionId: 'div-a', beneficiaryId: 'b1', paidOn: '2026-06-15', grossCents: 100_000 }) },
   { label: 'delete dividend payment', route: 'dividendPayment', method: 'DELETE', path: () => `/api/companies/${A()}/dividends/payments/divpay-a`, params: p({ id: A, paymentId: () => 'divpay-a' }) },
   { label: 'prepare 2777 entry', route: 'dividend2777Entry', method: 'POST', path: () => `/api/companies/${A()}/dividends/2777-entry`, params: p({ id: A }), body: () => ({ month: '2026-06' }) },
+  { label: 'record share movement', route: 'registerMovements', method: 'POST', path: () => `/api/companies/${A()}/registers/movements`, params: p({ id: A }), body: () => ({ kind: 'subscription', date: '2026-02-01', toShareholderId: ids.aShareholder, shares: 10 }) },
+  { label: 'cancel last share movement', route: 'registerMovement', method: 'DELETE', path: () => `/api/companies/${A()}/registers/movements/mov-a`, params: p({ id: A, movementId: () => 'mov-a' }) },
+  { label: 'open share register', route: 'registerOpen', method: 'POST', path: () => `/api/companies/${A()}/registers/open`, params: p({ id: A }), body: () => ({ date: '2026-01-01' }) },
+  { label: 'record company decision', route: 'registerDecisions', method: 'POST', path: () => `/api/companies/${A()}/registers/decisions`, params: p({ id: A }), body: () => ({ kind: 'other', decidedOn: '2026-02-01', title: 'Décision', text: 'Texte de la décision.' }) },
+  { label: 'cancel last company decision', route: 'registerDecision', method: 'DELETE', path: () => `/api/companies/${A()}/registers/decisions/dec-a`, params: p({ id: A, decisionId: () => 'dec-a' }) },
+  { label: 'save beneficial owner controls', route: 'registerControls', method: 'PUT', path: () => `/api/companies/${A()}/registers/beneficial-owners/controls`, params: p({ id: A }), body: () => ({ controls: [] }) },
+  { label: 'record beneficial owner declaration', route: 'registerDeclarations', method: 'PUT', path: () => `/api/companies/${A()}/registers/beneficial-owners/declarations`, params: p({ id: A }), body: () => ({ effectiveOn: '2026-01-02', declaredOn: null }) },
+  { label: 'export registers', route: 'registersExport', method: 'GET', path: () => `/api/companies/${A()}/registers/export?document=movements`, params: p({ id: A }) },
   { label: 'export dividends IFU', route: 'dividendsExport', method: 'GET', path: () => `/api/companies/${A()}/dividends/export?document=ifu&year=2026`, params: p({ id: A }) },
   { label: 'general expenses statement', route: 'generalExpenses', method: 'GET', path: () => `/api/companies/${A()}/general-expenses?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
   { label: 'save general expenses inputs', route: 'generalExpenses', method: 'PUT', path: () => `/api/companies/${A()}/general-expenses`, params: p({ id: A }), body: () => ({ fiscalYearId: ids.aFy, giftsCents: 100_000 }) },
@@ -1197,6 +1218,7 @@ export const READS: Call[] = [
   { label: 'remuneration simulation', route: 'remuneration', method: 'GET', path: () => `/api/companies/${A()}/remuneration?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
   { label: 'coefficient de déduction', route: 'vatDeduction', method: 'GET', path: () => `/api/companies/${A()}/vat-deduction?year=2026`, params: p({ id: A }) },
   { label: 'training report', route: 'trainingReport', method: 'GET', path: () => `/api/companies/${A()}/training-report`, params: p({ id: A }) },
+  { label: 'registers', route: 'registers', method: 'GET', path: () => `/api/companies/${A()}/registers`, params: p({ id: A }) },
   { label: 'dividends', route: 'dividends', method: 'GET', path: () => `/api/companies/${A()}/dividends`, params: p({ id: A }) },
   { label: 'fees return', route: 'feesReturn', method: 'GET', path: () => `/api/companies/${A()}/fees-return?year=2026`, params: p({ id: A }) },
   { label: 'payroll tax', route: 'payrollTax', method: 'GET', path: () => `/api/companies/${A()}/payroll-tax?year=2026`, params: p({ id: A }) },
@@ -1330,6 +1352,13 @@ export const ACCOUNTANT_FORBIDDEN = new Set([
   'create shareholder',
   'update shareholder',
   'delete shareholder',
+  'record share movement',
+  'cancel last share movement',
+  'open share register',
+  'record company decision',
+  'cancel last company decision',
+  'save beneficial owner controls',
+  'record beneficial owner declaration',
   'add tax regime',
   'update tax regime',
   'delete tax regime',
