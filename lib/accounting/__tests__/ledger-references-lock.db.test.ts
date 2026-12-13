@@ -22,6 +22,7 @@ await vi.hoisted(async () => {
 vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn().mockResolvedValue(undefined) }))
 
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
+import { ACCOUNT_CODE_MESSAGE } from '@/lib/accounting/account-code'
 
 const available = await testDatabaseAvailable()
 
@@ -111,6 +112,40 @@ describe.skipIf(!available)('journals and accounts used by validated entries', (
     await expect(accounts.updateAccount(ids.company, ids.sales, { label: 'Prestations de services' })).resolves.toMatchObject({
       account: { label: 'Prestations de services' },
     })
+  })
+
+  // PCG art. 1111-1 (https://www.anc.gouv.fr, PCG au 1er janvier 2026, page 131): the cadre comptable has
+  // eight classes. A class 9 account of a chart imported earlier stays usable; none is created or renumbered to.
+  it('keeps a class 9 account of an imported chart usable and refuses a new one', async () => {
+    const analytic = await prisma.account.create({ data: { companyId: ids.company, fiscalYearId: ids.fy, code: '921000', label: 'Atelier, section' } })
+    const reflected = await prisma.account.create({ data: { companyId: ids.company, fiscalYearId: ids.fy, code: '905000', label: 'Charges réfléchies' } })
+    // Relabelled, with its own number sent back as the forms do
+    await expect(accounts.updateAccount(ids.company, analytic.id, { code: '921000', label: 'Section atelier' })).resolves.toMatchObject({
+      account: { code: '921000', label: 'Section atelier' },
+    })
+    // Used by an entry
+    const { createEntry } = await import('@/lib/accounting/services/entry-lifecycle.service')
+    const created = await createEntry({
+      companyId: ids.company,
+      fiscalYearId: ids.fy,
+      journalId: ids.journal,
+      date: '2025-06-30',
+      description: 'Charges de la section',
+      lines: [
+        { accountId: analytic.id, debit: '25000000.01', credit: 0 },
+        { accountId: reflected.id, debit: 0, credit: '25000000.01' },
+      ],
+    })
+    expect(created.lines.map((l) => l.account.code)).toEqual(['921000', '905000'])
+    // No account enters class 9: neither by renumbering nor by creation
+    await expect(accounts.updateAccount(ids.company, ids.sales, { code: '921100' })).rejects.toMatchObject({ statusCode: 400, message: ACCOUNT_CODE_MESSAGE })
+    await expect(accounts.updateAccount(ids.company, reflected.id, { code: '906000' })).rejects.toMatchObject({ statusCode: 400, message: ACCOUNT_CODE_MESSAGE })
+    const { createAccount } = await import('@/lib/accounting/create-account.service')
+    await expect(createAccount(ids.company, { code: '921100', label: 'Autre section', parentId: analytic.id, fiscalYearId: ids.fy })).rejects.toMatchObject({
+      statusCode: 400,
+      message: ACCOUNT_CODE_MESSAGE,
+    })
+    expect(await prisma.account.count({ where: { companyId: ids.company, code: { startsWith: '9' } } })).toBe(2)
   })
 
   it('freezes labels with the closed fiscal year', async () => {

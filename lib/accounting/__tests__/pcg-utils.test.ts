@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { getAccountByCode, getAccountClass } from '../pcg-utils'
 import { PCG_ACCOUNTS } from '../pcg-data'
-import { isAccountCode } from '../account-code'
+import { isAccountCode, isAccountReference } from '../account-code'
 import { validateAccountCode } from '../validator'
 import { accountNumber } from '@kledg/law'
 
@@ -45,6 +45,33 @@ describe('account number format (KLEDG-R3-QUAL-27, lib/accounting/account-code.t
   ])('%s -> %s', (code, valid) => {
     expect(isAccountCode(code)).toBe(valid)
     expect(validateAccountCode(code)).toBe(valid)
+  })
+})
+
+describe('existing account referenced (lib/accounting/account-code.ts)', () => {
+  // PCG art. 1111-1: class 9 is outside the cadre comptable, so no account is created there (isAccountCode);
+  // a class 9 account a chart imported earlier already holds is still accepted where it is referenced
+  it.each([
+    ['921000', true],
+    ['90', true],
+    ['9ANA', true],
+    ['512', true],
+    ['80', true],
+    ['9', false],
+    ['0123', false],
+    ['92a', false],
+    ['9'.repeat(21), false],
+    [921000, false],
+  ])('%s -> %s', (code, valid) => {
+    expect(isAccountReference(code)).toBe(valid)
+  })
+
+  it('accepts every number a new account may take', () => {
+    for (const code of ['51', '401DUPONT', '625680000', '8011']) {
+      expect(isAccountCode(code)).toBe(true)
+      expect(isAccountReference(code)).toBe(true)
+    }
+    expect(isAccountCode('921000')).toBe(false)
   })
 })
 

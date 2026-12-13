@@ -115,7 +115,9 @@ export async function updateAccount(companyId: string, id: string, input: Update
   }
 
   if (code !== undefined) {
-    if (!validateAccountCode(code)) throw new ValidationError(ACCOUNT_CODE_MESSAGE)
+    // A new number is one of the eight classes (PCG art. 1111-1); the number the account already
+    // holds is not checked again, so a class 9 account of an imported chart can still be relabelled
+    if (code !== account.code && !validateAccountCode(code)) throw new ValidationError(ACCOUNT_CODE_MESSAGE)
     if (code !== account.code) {
       const existing = await prisma.account.findFirst({
         where: { companyId, code, fiscalYearId: account.fiscalYearId },
