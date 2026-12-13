@@ -15,6 +15,13 @@
  * - the global one of a change of use (art. 207, III, 1, 3° and 4°), on the
  *   day of the change ("COEF-TVA-USAGE-<asset>-<day>"); the reference
  *   coefficient of the asset then takes its new value (art. 207, V, 2, 2°).
+ *   From 2027 the residual tax of the change, deductible at the new share
+ *   (CIBS art. L223-32 to L223-34); the day of the change is kept on the
+ *   asset (fixed_assets.vatChangeOfUseDate), its next year being the year of
+ *   taking into account of the yearly regularisations (art. L223-31);
+ * - a transfer between sectors or a deemed supply from 2027 (CIBS art.
+ *   L223-35, 2° and 3°): its residual tax and the new deduction period
+ *   (art. L223-39, 1°) are computed and said, no draft is prepared.
  *
  * Accounts: 44562 with 758 (complement) or 6352 (VAT paid back), defaults
  * the accountant may change before validating (FIXED_ASSET_VAT_ACCOUNTS).
@@ -38,9 +45,11 @@ import { centsToDecimal, formatCentsFr, parseCents } from '@/lib/utils/money'
 import { resolveRootCode, sameLines } from '@/lib/vat-returns/settlement'
 import {
   changeOfUseVatRegularisation,
+  cibsChangeOfUseRegularisation,
+  cibsInvestmentGoodsOn,
   fixedAssetVatChangeReference,
   fixedAssetVatYearReference,
-  INVESTMENT_GOODS_REGIME_START,
+  residualTaxOnExit,
   vatRegularisationLines,
   type ChangeOfUseKind,
   type VatFollowedAsset,
@@ -246,8 +255,16 @@ export async function prepareFixedAssetVatRegularisation(
 export const VatChangeOfUseBodySchema = z.object({
   /** Day of the change, yyyy-mm-dd. */
   date: z.string({ error: 'Indiquez la date du changement' }).min(1, 'Indiquez la date du changement').max(10, 'Date invalide'),
-  kind: z.enum(['admission_change', 'taxation_change'], { error: 'Nature du changement invalide : admission_change (coefficient d’admission) ou taxation_change (coefficient de taxation)' }),
-  newPercent: z.number({ error: 'Indiquez le nouveau coefficient' }).int('Le coefficient est un pourcentage entier de 0 à 100').min(0, 'Le coefficient est un pourcentage entier de 0 à 100').max(100, 'Le coefficient est un pourcentage entier de 0 à 100'),
+  kind: z.enum(['admission_change', 'taxation_change', 'sector_transfer', 'deemed_supply'], {
+    error: 'Nature du changement invalide : admission_change (coefficient d’admission), taxation_change (coefficient de taxation), sector_transfer (transfert entre secteurs) ou deemed_supply (opération assimilée)',
+  }),
+  /** New coefficient, for admission_change and taxation_change. */
+  newPercent: z
+    .number({ error: 'Indiquez le nouveau coefficient' })
+    .int('Le coefficient est un pourcentage entier de 0 à 100')
+    .min(0, 'Le coefficient est un pourcentage entier de 0 à 100')
+    .max(100, 'Le coefficient est un pourcentage entier de 0 à 100')
+    .nullish(),
   /** Only compute: nothing is written. */
   dryRun: z.boolean({ error: 'Indicateur de simulation invalide' }).nullish(),
 })
@@ -256,7 +273,7 @@ export type VatChangeOfUseBody = z.infer<typeof VatChangeOfUseBodySchema>
 export interface VatChangeOfUseResult {
   fixedAsset: { id: string; label: string }
   date: string
-  kind: ChangeOfUseKind
+  kind: ChangeOfUseKind | 'sector_transfer' | 'deemed_supply'
   previousPercent: number
   newPercent: number
   remainingYears: number
@@ -268,6 +285,10 @@ export interface VatChangeOfUseResult {
   /** The reference coefficient of the asset was replaced by the new one. */
   referenceUpdated: boolean
   message: string
+  /** From 2027: the residual tax of the change (CIBS art. L223-29); null before. */
+  residualCents: number | null
+  /** Transfer between sectors or deemed supply: first year of the new deduction period (CIBS art. L223-39, 1°). */
+  newPeriodFirstYear: number | null
   sources: Array<{ label: string; url: string }>
 }
 
@@ -301,12 +322,8 @@ export async function prepareVatChangeOfUse(
   if (!isIsoDate(body.date)) throw new ValidationError('Date du changement invalide : attendu aaaa-mm-jj.')
   const asset = await prisma.fixedAsset.findFirst({ where: { id: fixedAssetId, companyId }, select: CHANGE_ASSET_SELECT })
   if (!asset) throw new NotFoundError('Immobilisation introuvable')
-  const ART = 'CGI, annexe II, art. 207, III'
-  if (body.date >= INVESTMENT_GOODS_REGIME_START) {
-    throw new ConflictError(
-      'À compter de 2027, un changement d’utilisation ne donne plus lieu à une régularisation globale : la taxe de chaque année restante se calcule avec la nouvelle utilisation (CIBS, art. L223-34). Modifiez le coefficient de référence sur la fiche de l’immobilisation.',
-    )
-  }
+  const cibs = cibsInvestmentGoodsOn(body.date)
+  const ART = cibs ? 'CIBS, art. L223-32 à L223-34' : 'CGI, annexe II, art. 207, III'
   const acquisitionDate = day(asset.acquisitionDate)
   if (body.date < acquisitionDate) throw new ValidationError(`La date du changement précède l’acquisition (${formatIsoDateFr(acquisitionDate)}).`)
   if (asset.disposalDate && body.date > day(asset.disposalDate)) throw new ValidationError('L’immobilisation est sortie avant cette date.')
@@ -322,22 +339,65 @@ export async function prepareVatChangeOfUse(
   if (followed.initialVatCents <= 0) {
     throw new ConflictError(`Renseignez la TVA supportée à l’acquisition sur la fiche de l’immobilisation : Kledg en a besoin pour calculer la régularisation (${ART}).`)
   }
-  const computed = changeOfUseVatRegularisation(followed, body.date, body.kind, body.newPercent)
+  if (body.kind === 'sector_transfer' || body.kind === 'deemed_supply') {
+    if (!cibs) {
+      throw new ValidationError(
+        body.kind === 'sector_transfer'
+          ? 'Jusqu’en 2026, un transfert entre secteurs d’activité donne lieu à la régularisation d’une cession sans TVA (CGI, annexe II, art. 207, III, 1, 1°) : enregistrez-le comme un changement du coefficient de taxation à 0 %.'
+          : 'Kledg traite les opérations assimilées à compter de 2027 (CIBS, art. L223-35, 3°).',
+      )
+    }
+    const what = body.kind === 'sector_transfer' ? 'Transfert entre secteurs (CIBS, art. L223-35, 2° et L223-36)' : 'Opération assimilée grevant le bien de taxe (CIBS, art. L223-35, 3°)'
+    const residual = residualTaxOnExit(followed, body.date, { kind: body.kind })
+    if (!residual) throw new ConflictError(`La période de déduction de cette immobilisation est terminée, ou se termine cette année : aucune taxe résiduelle (CIBS, art. L223-27).`)
+    return {
+      fixedAsset: { id: asset.id, label: asset.label },
+      date: body.date,
+      kind: body.kind,
+      previousPercent: 0,
+      newPercent: 0,
+      remainingYears: residual.remainingYears,
+      regularisationCents: 0,
+      lines: [],
+      draft: null,
+      referenceUpdated: false,
+      residualCents: residual.residualCents,
+      newPeriodFirstYear: residual.newPeriodFirstYear,
+      // Kledg follows one deduction period per asset (fixed_assets.initialVat and depreciationStartDate): the new one is said, not followed
+      message: `${what} : taxe résiduelle de ${formatCentsFr(residual.residualCents)} (${residual.remainingYears} ${residual.remainingYears > 1 ? 'années restantes' : 'année restante'}, art. L223-29), déductible dans une nouvelle période de déduction${residual.newPeriodFirstYear ? ` débutant le 1er janvier ${residual.newPeriodFirstYear}` : ''} (art. L223-39, 1°). Kledg ne suit pas cette nouvelle période : calculez-la avec votre conseil. Aucune écriture n’est préparée.`,
+      sources: residual.sources,
+    }
+  }
+  if (body.newPercent === null || body.newPercent === undefined) throw new ValidationError('Indiquez le nouveau coefficient')
+  const newPercent = body.newPercent
+  const kind: ChangeOfUseKind = body.kind
+  const previousPercent = (kind === 'admission_change' ? asset.vatAdmissionPercent : asset.vatTaxationPercent) ?? 100
+  const fromCibs = cibs && previousPercent !== newPercent ? cibsChangeOfUseRegularisation(followed, body.date, kind, newPercent) : null
+  const computed = cibs
+    ? previousPercent === newPercent
+      ? { kind, previousPercent, newPercent, remainingYears: 0, regularisationCents: 0, sources: [] as Array<{ label: string; url: string }>, residualCents: null as number | null }
+      : fromCibs && { kind, previousPercent, newPercent, remainingYears: fromCibs.remainingYears, regularisationCents: fromCibs.regularisationCents, sources: fromCibs.sources, residualCents: fromCibs.residualCents as number | null }
+    : (() => {
+        const old = changeOfUseVatRegularisation(followed, body.date, kind, newPercent)
+        return old && { ...old, residualCents: null as number | null }
+      })()
   if (!computed) {
     throw new ConflictError(`La période de régularisation de cette immobilisation est terminée, ou se termine cette année : aucune régularisation n’est due (${ART}).`)
   }
-  const coefficient = body.kind === 'admission_change' ? 'd’admission' : 'de taxation'
-  const paragraph = body.kind === 'admission_change' ? '3°' : '4°'
+  const coefficient = kind === 'admission_change' ? 'd’admission' : 'de taxation'
+  const paragraph = kind === 'admission_change' ? (cibs ? 'art. L223-33' : '1, 3°') : cibs ? 'art. L223-32' : '1, 4°'
   const lines = vatRegularisationLines(computed.regularisationCents)
   const base = {
     fixedAsset: { id: asset.id, label: asset.label },
     date: body.date,
-    kind: body.kind,
+    kind,
     previousPercent: computed.previousPercent,
     newPercent: computed.newPercent,
     remainingYears: computed.remainingYears,
     regularisationCents: computed.regularisationCents,
     lines,
+    residualCents: computed.residualCents,
+    newPeriodFirstYear: null,
     sources: computed.sources,
   }
   const years = `${computed.remainingYears} ${computed.remainingYears > 1 ? 'années restantes' : 'année restante'}`
@@ -345,7 +405,9 @@ export async function prepareVatChangeOfUse(
     computed.regularisationCents === 0
       ? 'aucune régularisation'
       : `${computed.regularisationCents > 0 ? 'déduction complémentaire' : 'reversement'} de ${formatCentsFr(Math.abs(computed.regularisationCents))}`
-  const what = `Coefficient ${coefficient} de ${computed.previousPercent} % à ${computed.newPercent} % (${years}, ${ART}, 1, ${paragraph}) : ${amount}`
+  const what = cibs
+    ? `Coefficient ${coefficient} de ${computed.previousPercent} % à ${computed.newPercent} % (${years}, CIBS, ${paragraph} et L223-34${fromCibs ? ` ; taxe résiduelle de ${formatCentsFr(fromCibs.residualCents)}, déductible à ${fromCibs.newDeductionPercent} % au lieu de ${fromCibs.previousDeductionPercent} %` : ''}) : ${amount}`
+    : `Coefficient ${coefficient} de ${computed.previousPercent} % à ${computed.newPercent} % (${years}, ${ART}, ${paragraph}) : ${amount}`
   if (body.dryRun) return { ...base, draft: null, referenceUpdated: false, message: `${what}.` }
   if (computed.previousPercent === computed.newPercent) {
     return { ...base, draft: null, referenceUpdated: false, message: `Le coefficient ${coefficient} de référence est déjà de ${computed.newPercent} % : rien à régulariser.` }
@@ -357,7 +419,7 @@ export async function prepareVatChangeOfUse(
     await tx.$queryRaw`SELECT "id" FROM "fixed_assets" WHERE "id" = ${asset.id} AND "companyId" = ${companyId} FOR UPDATE`
     // Read again under the lock: a concurrent change already replaced the reference
     const current = await tx.fixedAsset.findFirstOrThrow({ where: { id: asset.id, companyId }, select: { vatTaxationPercent: true, vatAdmissionPercent: true } })
-    const currentPercent = (body.kind === 'admission_change' ? current.vatAdmissionPercent : current.vatTaxationPercent) ?? 100
+    const currentPercent = (kind === 'admission_change' ? current.vatAdmissionPercent : current.vatTaxationPercent) ?? 100
     if (currentPercent !== computed.previousPercent) throw new ConflictError('Le coefficient de référence de cette immobilisation vient de changer : relancez le calcul.')
     const written = await syncVatRegularisationDraftInTx(tx, companyId, {
       fiscalYearId: fiscalYear.id,
@@ -366,8 +428,15 @@ export async function prepareVatChangeOfUse(
       reference,
       regularisationCents: computed.regularisationCents,
     })
-    // Art. 207, V, 2, 2°: after the regularisation the reference coefficient takes the new value
-    await tx.fixedAsset.update({ where: { id: asset.id }, data: body.kind === 'admission_change' ? { vatAdmissionPercent: body.newPercent } : { vatTaxationPercent: body.newPercent } })
+    // Art. 207, V, 2, 2° (CIBS art. L223-34 from 2027): after the regularisation the reference coefficient takes the new value;
+    // from 2027 the day of the change sets the year of taking into account of the yearly regularisations (art. L223-31)
+    await tx.fixedAsset.update({
+      where: { id: asset.id },
+      data: {
+        ...(kind === 'admission_change' ? { vatAdmissionPercent: newPercent } : { vatTaxationPercent: newPercent }),
+        ...(cibs ? { vatChangeOfUseDate: new Date(`${body.date}T00:00:00.000Z`) } : {}),
+      },
+    })
     return written
   })
   await writeAuditLog('info', `Fixed asset VAT change of use recorded (${reference})`, {
@@ -381,6 +450,6 @@ export async function prepareVatChangeOfUse(
     lines: draft.lines.length > 0 ? draft.lines : lines,
     draft,
     referenceUpdated: true,
-    message: `${what}.${entry} Le coefficient ${coefficient} de référence de la fiche est désormais de ${computed.newPercent} % (art. 207, V, 2).`,
+    message: `${what}.${entry} Le coefficient ${coefficient} de référence de la fiche est désormais de ${computed.newPercent} % (${cibs ? 'CIBS, art. L223-34' : 'art. 207, V, 2'}).`,
   }
 }

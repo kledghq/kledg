@@ -219,10 +219,10 @@ describe.skipIf(!available)('drafts of the VAT regularisations of fixed assets',
     expect(done.body).toMatchObject({ kind: 'admission_change', previousPercent: 100, newPercent: 50, remainingYears: 1, regularisationCents: -160_000, referenceUpdated: true })
     expect((await prisma.fixedAsset.findUniqueOrThrow({ where: { id: ids.machine } })).vatAdmissionPercent).toBe(50)
 
-    // From 2027 the yearly computation takes the new use (CIBS art. L223-34)
+    // 2027 is the last year of the period of the machine: no residual tax (CIBS art. L223-27)
     const cibs = await change({ date: '2027-02-01', kind: 'taxation_change', newPercent: 0 })
     expect(cibs.status).toBe(409)
-    expect(cibs.body.error).toContain('L223-34')
+    expect(cibs.body.error).toContain('L223-3')
     expect((await change({ date: '2022-02-01', kind: 'taxation_change', newPercent: 0 })).status).toBe(400)
     expect((await change({ date: '2026-02-01', kind: 'taxation_change', newPercent: 101 })).status).toBe(400)
     expect((await change({ date: '2026-02-01', kind: 'sale', newPercent: 10 })).status).toBe(400)
@@ -230,5 +230,49 @@ describe.skipIf(!available)('drafts of the VAT regularisations of fixed assets',
     const unknown = await change({ date: '2026-02-01', kind: 'taxation_change', newPercent: 0 })
     expect(unknown.status).toBe(409)
     expect(unknown.body.error).toContain('TVA supportée')
+  })
+
+  it('from 2027, regularises the residual tax at the new share and keeps the day of the change (CIBS art. L223-31 to L223-34, GAPS 113 and 115)', async () => {
+    const asset = await prisma.fixedAsset.findUniqueOrThrow({ where: { id: ids.machine } })
+    // 20 000 € of VAT deducted at 80 %, in service in 2027: period 2027 to 2031, 4 000 € a year
+    const press = await prisma.fixedAsset.create({
+      data: {
+        companyId: ids.company,
+        label: 'Presse',
+        acquisitionDate: day('2027-02-01'),
+        acquisitionValue: 100000,
+        depreciationStartDate: day('2027-02-01'),
+        depreciationDuration: 5,
+        assetAccountId: asset.assetAccountId,
+        depreciationAccountId: asset.assetAccountId,
+        expenseAccountId: asset.assetAccountId,
+        initialVat: 20000,
+        vatTaxationPercent: 80,
+      },
+    })
+    const changeOf = async (body: unknown) => {
+      const res = await post(changeRoute.POST, `/api/fixed-assets/${press.id}/vat-change`, body, press.id)
+      return { status: res.status, body: (await res.json()) as VatChangeOfUseResult & { error?: string } }
+    }
+    // Change on 2027-09-30: 2028 to 2031 left, 16 000 €; 80 % to 30 %: 4 800 € deductible against 12 800 €, -8 000 €
+    const done = await changeOf({ date: '2027-09-30', kind: 'taxation_change', newPercent: 30 })
+    expect(done.status).toBe(201)
+    expect(done.body).toMatchObject({ previousPercent: 80, newPercent: 30, remainingYears: 4, residualCents: 1_600_000, regularisationCents: -800_000, referenceUpdated: true })
+    expect(done.body.message).toContain('L223-32')
+    const [entry] = await entriesOf(`COEF-TVA-USAGE-${press.id.slice(-8)}-2027-09-30`)
+    expect(linesOf(entry)).toEqual([
+      ['445620', 0, 8000],
+      ['6352', 8000, 0],
+    ])
+    const after = await prisma.fixedAsset.findUniqueOrThrow({ where: { id: press.id } })
+    expect(after.vatTaxationPercent).toBe(30)
+    expect(after.vatChangeOfUseDate?.toISOString().slice(0, 10)).toBe('2027-09-30')
+
+    // A transfer between sectors: the residual tax and its new period are said, nothing is booked (L223-35, 2°; L223-39, 1°)
+    const transfer = await changeOf({ date: '2027-11-30', kind: 'sector_transfer', dryRun: true })
+    expect(transfer.status).toBe(200)
+    expect(transfer.body).toMatchObject({ kind: 'sector_transfer', residualCents: 1_600_000, newPeriodFirstYear: 2028, draft: null, lines: [] })
+    expect((await changeOf({ date: '2026-11-30', kind: 'sector_transfer', dryRun: true })).status).toBe(400)
+    expect((await changeOf({ date: '2027-11-30', kind: 'taxation_change', dryRun: true })).status).toBe(400)
   })
 })

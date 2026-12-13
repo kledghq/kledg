@@ -1011,6 +1011,11 @@ model FixedAsset {
   vatLiabilityPercent     Int?
   vatTaxationPercent      Int?
   vatAdmissionPercent     Int?
+  /// Day of the last change of use regularised from 2027 (CIBS art. L223-32 to
+  /// L223-34): the next calendar year is the year of taking into account, without
+  /// the 10-point tolerance (art. L223-31), and the reference of the later years
+  /// (art. L223-34). Null when none.
+  vatChangeOfUseDate      DateTime?
   /// How the asset entered the books (PCG art. 213-1 to 213-3): purchase,
   /// production, contribution (in kind), exchange or gift (free acquisition).
   /// Check constraint in migration 20270207090000.

@@ -28,7 +28,8 @@
  * components, so the plan does not depend on the server timezone.
  */
 
-import { toUtcDateOnly, utcDaysInclusive } from '@/lib/utils/date'
+import { decliningBalance, decliningDepreciationAllowed } from '@kledg/law'
+import { formatIsoDateFr, toUtcDateOnly, utcDaysInclusive } from '@/lib/utils/date'
 import { fromCents, toCents } from '@/lib/utils/money'
 
 type Num = number | string | { toString(): string } | null | undefined
@@ -87,23 +88,30 @@ function daysInWindow(
   return utcDaysInclusive(effectiveStart, windowEnd)
 }
 
-/**
- * Coefficient of the declining method by normal duration of use, when the
- * asset does not give one (CGI art. 39 A, 1): 1,25 for 3 or 4 years, 1,75
- * for 5 or 6 years, 2,25 beyond 6 years. Null under three years: the text
- * gives no coefficient there, and CGI ann. II art. 22 excludes these assets
- * from the declining method.
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000037987291
- */
-export function legalDecliningCoefficient(duration: number): number | null {
-  if (duration > 6) return 2.25
-  if (duration >= 5) return 1.75
-  if (duration >= 3) return 1.25
-  return null
+// LAW-MISSING: the versions of CGI art. 39 A, 1 before 2018-12-31, among them the coefficients raised by 0,5 for the assets acquired or made from 2008-12-04 to 2009-12-31 (loi n° 2008-1443 du 30 décembre 2008, art. 29), CGI art. 39 A, 1
+/** First day @kledg/law holds CGI art. 39 A, 1 for: an earlier asset is read with that text, and the entry says so (decliningCoefficientWarning). */
+const DECLINING_FIRST_KNOWN_DAY = '2018-12-31'
+// LAW-MISSING: the versions of CGI ann. II art. 22 before 1996-07-18, CGI ann. II art. 22
+const DECLINING_ALLOWED_FIRST_KNOWN_DAY = '1996-07-18'
+
+/** Whether @kledg/law holds the coefficients of the declining method for an asset acquired that day. */
+export function decliningCoefficientKnownOn(asOf: string): boolean {
+  return decliningBalance({ asOf, usefulLifeYears: 5 }).applicable
 }
 
-/** Shortest normal duration of use of an asset depreciated by the declining method (CGI ann. II art. 22, last paragraph). */
-export const DECLINING_MIN_DURATION = 3
+/**
+ * Coefficient of the declining method by normal duration of use, when the
+ * asset does not give one (@kledg/law `decliningBalance`, CGI art. 39 A, 1:
+ * 1,25 for 3 or 4 years, 1,75 for 5 or 6 years, 2,25 beyond). Null under
+ * three years: the text gives no coefficient there, and CGI ann. II art. 22
+ * excludes these assets from the declining method. `asOf`: the day the
+ * asset was acquired (yyyy-mm-dd).
+ */
+export function legalDecliningCoefficient(duration: number, asOf: string): number | null {
+  if (!Number.isFinite(duration) || duration <= 0) return null
+  const rule = decliningBalance({ asOf: decliningCoefficientKnownOn(asOf) ? asOf : DECLINING_FIRST_KNOWN_DAY, usefulLifeYears: duration })
+  return rule.applicable && rule.coefficientExists ? rule.coefficient : null
+}
 
 /** Duration in years of a plan given by its duration, else by its annual rate in percent (100 / rate). */
 export function planDurationYears(duration: number | null | undefined, ratePercent: number | null | undefined): number | null {
@@ -119,9 +127,15 @@ export function planDurationYears(duration: number | null | undefined, ratePerce
  * trois ans" (CGI ann. II art. 22; the coefficients of CGI art. 39 A, 1
  * start at three years). Null when the duration is allowed or unknown.
  */
-export function decliningDurationRefusal(duration: number | null): string | null {
-  if (duration === null || duration >= DECLINING_MIN_DURATION) return null
-  return `L'amortissement dégressif n'est ouvert qu'aux biens dont la durée normale d'utilisation est d'au moins ${DECLINING_MIN_DURATION} ans (CGI, annexe II, art. 22) : choisissez l'amortissement linéaire ou une durée de ${DECLINING_MIN_DURATION} ans au moins.`
+export function decliningDurationRefusal(duration: number | null, asOf: string): string | null {
+  if (duration === null) return null
+  const read = (day: string) => decliningDepreciationAllowed({ asOf: day, listedCategory: true, usedWhenAcquired: false, normalDurationYears: duration })
+  // Before 1996-07-18 @kledg/law holds no version of the article: the same check, read from its first text (as plan-rules.ts)
+  const at = read(asOf)
+  const rule = at.applicable ? at : read(DECLINING_ALLOWED_FIRST_KNOWN_DAY)
+  if (!rule.applicable || !rule.excludedByDuration) return null
+  const years = rule.minimumDurationYears
+  return `L'amortissement dégressif n'est ouvert qu'aux biens dont la durée normale d'utilisation est d'au moins ${years} ans (CGI, annexe II, art. 22) : choisissez l'amortissement linéaire ou une durée de ${years} ans au moins.`
 }
 
 /**
@@ -130,9 +144,13 @@ export function decliningDurationRefusal(duration: number | null): string | null
  * only admitted for a continuous use of the equipment (same article); the
  * depreciation above the legal plan is not deductible.
  */
-export function decliningCoefficientWarning(duration: number | null, coefficient: number | null | undefined): string | null {
-  if (duration === null || !coefficient || coefficient <= 0) return null
-  const legal = legalDecliningCoefficient(duration)
+export function decliningCoefficientWarning(duration: number | null, coefficient: number | null | undefined, asOf: string): string | null {
+  if (duration === null) return null
+  if (!decliningCoefficientKnownOn(asOf) && (!coefficient || coefficient <= 0)) {
+    return `Kledg ne connaît pas les coefficients dégressifs en vigueur pour un bien acquis le ${formatIsoDateFr(asOf)} (CGI, art. 39 A, 1) : il applique ceux du texte en vigueur depuis le 31/12/2018. Indiquez le coefficient de votre plan (majoré de 0,5 pour un bien acquis du 04/12/2008 au 31/12/2009).`
+  }
+  if (!coefficient || coefficient <= 0) return null
+  const legal = legalDecliningCoefficient(duration, asOf)
   if (legal === null) return null
   if (Math.abs(coefficient - legal) < 0.001) return null
   const fr = (n: number) => n.toLocaleString('fr-FR', { minimumFractionDigits: 2 })
@@ -286,7 +304,7 @@ function buildTheoreticalPlan(asset: FixedAssetPlanInput): DepreciationPlan {
   if (method === 'declining') {
     const given = toNumber(asset.decliningCoefficient)
     // Under three years the law gives no coefficient (the method is refused on entry): the linear rate
-    const coef = given > 0 ? given : (legalDecliningCoefficient(duration) ?? 1)
+    const coef = given > 0 ? given : (legalDecliningCoefficient(duration, start.toISOString().slice(0, 10)) ?? 1)
     return {
       ...empty,
       byMonth: buildDecliningMonthlyMap(baseCents, duration, coef, start, (asset.fiscalYearClosingMonth ?? 12) - 1, asset.fiscalYears ?? []),
