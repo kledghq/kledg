@@ -195,10 +195,12 @@ const COLUMNS_2033C: readonly SimplifiedAssetColumn[] = ['opening', 'increase', 
 
 /**
  * Rows of 2054-SD. The original value of revalued items (cadre B, column 4)
- * is left empty: Kledg does not follow a legal revaluation item by item.
+ * is not in the books: Kledg does not follow a legal revaluation item by
+ * item. `originCents` is what the user typed by line (lib/liasse/answers.ts,
+ * grid origin2054); without it the column stays empty (null).
  */
-export function form2054Rows(form: readonly FormEntryDef<AssetColumn>[], assets: readonly AssetAccountMovement[]): FormRow<AssetColumn>[] {
-  return rows(
+export function form2054Rows(form: readonly FormEntryDef<AssetColumn>[], assets: readonly AssetAccountMovement[], originCents?: Readonly<Record<string, number>> | null): FormRow<AssetColumn>[] {
+  const built = rows(
     form,
     COLUMNS_2054,
     assets.map((m) => ({
@@ -208,6 +210,16 @@ export function form2054Rows(form: readonly FormEntryDef<AssetColumn>[], assets:
     (box) => box('opening') + box('revaluation') + box('increase') - box('transferOut') - box('disposal'),
     ['origin'],
   )
+  if (!originCents || Object.keys(originCents).length === 0) return built
+  const byId = new Map(built.map((r) => [r.id, r]))
+  for (const entry of form) {
+    const target = byId.get(entry.id)!
+    const parts = entry.kind === 'line' ? [entry.id] : entry.of
+    // A line: the typed amount rounded; a total: the rounded lines added
+    target.amounts.origin = parts.reduce((sum, id) => sum + (originCents[id] ?? 0), 0)
+    target.boxes.origin = parts.reduce((sum, id) => sum + wholeEuros(originCents[id] ?? 0), 0)
+  }
+  return built
 }
 
 /** Rows of 2055-SD cadre A or 2033-C-SD cadre II. */

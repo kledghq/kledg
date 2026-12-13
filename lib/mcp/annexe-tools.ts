@@ -112,11 +112,11 @@ export function registerAnnexeReadTools(server: McpServer, access: McpAccess, gu
       title: 'Immobilisations, amortissements, plus et moins-values (2054, 2055, 2033-C, 2059-A)',
       description: describeTool({
         summary:
-          'Movements of fixed assets and depreciation of a fiscal year, line by line of the official 2026 forms with their box codes: 2054-SD (gross value at the start, increases from revaluation, acquisitions and transfers in, transfers out, disposals, gross value at the end), 2055-SD cadre A (depreciation at the start, allowances, decreases, at the end) and 2033-C-SD cadres I and II for the régime simplifié; the disposals of the year recorded on the fixed assets (2033-C-SD cadre III with its box totals, 2059-A-SD columns 2 to 10: gross value, depreciation to the day of exit, residual value, price, gain or loss, short and long term); totals by rubrique; and the checks: gross value at the end against the "Actif immobilisé" of the balance sheet (box BJ), depreciation plus impairments against its depreciation column, acquisitions, disposals, gross values and allowances of the fixed asset register against the lines. Read from the validated entries of the year (opening entry included, closing entry excluded).',
+          'Movements of fixed assets and depreciation of a fiscal year, line by line of the official 2026 forms with their box codes: 2054-SD (gross value at the start, increases from revaluation, acquisitions and transfers in, transfers out, disposals, gross value at the end), 2055-SD cadre A (depreciation at the start, allowances, decreases, at the end) and 2033-C-SD cadres I and II for the régime simplifié; the disposals of the year recorded on the fixed assets (2033-C-SD cadre III with its box totals, 2059-A-SD columns 2 to 10: gross value, revalued net value and other depreciation as typed, depreciation to the day of exit, residual value, price, gain or loss, short and long term, with form2059a: the lines 13 to 20 as typed and the cadres A, B (by rate) and C, and form2059c: under the impôt sur le revenu the net long-term gain or loss of the year carried to 2059-C-SD cadre I, line N); the original value of revalued items (2054-SD cadre B, column 4, box origin) and the components (components2054, boxes L9, M1, M2, M3) when typed with update_liasse_answers; totals by rubrique; and the checks: gross value at the end against the "Actif immobilisé" of the balance sheet (box BJ), depreciation plus impairments against its depreciation column, acquisitions, disposals, gross values and allowances of the fixed asset register against the lines. Read from the validated entries of the year (opening entry included, closing entry excluded).',
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
-        never: 'computes the cadres B and C of the 2055 (on the liasse, get_liasse_fiscale), the original value of revalued items or regularisations of capital gains (revaluation, irregular depreciation), the gains of securities (26, 27), or changes anything (read only).',
+        never: 'computes the cadres B and C of the 2055 (on the liasse, get_liasse_fiscale), guesses the original value of revalued items, the revalued net value or the regularisations of capital gains (typed with update_liasse_answers), the gains of securities other than titres de participation (27), or changes anything (read only).',
       }),
       inputSchema: z.object({
         companyId: z.string().describe('Company id, from list_companies.'),
@@ -131,6 +131,7 @@ export function registerAnnexeReadTools(server: McpServer, access: McpAccess, gu
         return json({
           fiscalYear: report.fiscalYear,
           form2054: report.form2054.map(formRow),
+          components2054: report.components2054,
           form2055: report.form2055.map(formRow),
           form2033c: { assets: report.form2033c.assets.map(formRow), depreciation: report.form2033c.depreciation.map(formRow) },
           rubriques: report.rubriques.map((r) => ({ rubrique: r.label, opening: euros(r.openingCents), increase: euros(r.increaseCents), decrease: euros(r.decreaseCents), closing: euros(r.closingCents) })),

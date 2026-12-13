@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { Prisma } from '@prisma/client'
 import {
   getActiveRegime,
   getVATRegime,
@@ -136,9 +137,58 @@ describe('Tax Regimes', () => {
           isVatExempt: false,
           vatExemptReason: null,
           establishmentId: null,
+          mainActivity: null,
         },
       })
       expect(result.regime).toBe('simplified')
+    })
+
+    it('stores the main activity of a corporate tax regime and refuses it on a VAT regime', async () => {
+      db.taxRegimeHistory.updateMany.mockResolvedValue({ count: 0 })
+      db.taxRegimeHistory.create.mockImplementation(async ({ data }) => ({ id: 'r', endDate: null, microTurnover: null, ...data }))
+      const result = await addTaxRegime(companyId, AddTaxRegimeSchema.parse({ regimeType: 'corporateTax', regime: 'simplified', startDate: '2027-01-01', mainActivity: 'other' }))
+      expect(db.taxRegimeHistory.create).toHaveBeenCalledWith({ data: expect.objectContaining({ mainActivity: 'other' }) })
+      expect(result.mainActivity).toBe('other')
+      expect(AddTaxRegimeSchema.safeParse({ regimeType: 'corporateTax', regime: 'simplified', startDate: '2027-01-01', mainActivity: 'trade' }).success).toBe(false)
+      await addTaxRegime(companyId, AddTaxRegimeSchema.parse({ regimeType: 'vat', regime: 'normal', startDate: '2027-01-01', mainActivity: 'other' }))
+      expect(db.taxRegimeHistory.create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ mainActivity: null }) })
+    })
+
+    describe('micro regime and its turnover (CGI art. 50-0, 1)', () => {
+      const over = { salesCents: 0, otherCents: 8_360_001 }
+      const huge = { salesCents: 300_000_000_050, otherCents: 0 }
+      beforeEach(() => {
+        db.company.findFirst.mockResolvedValue({ legalType: 'EI' })
+        db.shareholder.findMany.mockResolvedValue([])
+        db.taxRegimeHistory.updateMany.mockResolvedValue({ count: 0 })
+        db.taxRegimeHistory.create.mockImplementation(async ({ data }) => ({ id: 'r', endDate: null, ...data }))
+      })
+
+      it('refuses the regime when the turnover typed exceeds the ceilings the two years before', async () => {
+        const input = AddTaxRegimeSchema.parse({ regimeType: 'corporateTax', regime: 'micro', startDate: '2026-01-01', microTurnover: { previousYear: over, yearBefore: over } })
+        await expect(addTaxRegime(companyId, input)).rejects.toThrow('régime micro-entreprise')
+        expect(db.taxRegimeHistory.create).not.toHaveBeenCalled()
+      })
+
+      it('stores the turnover typed when one of the two years is within the ceilings, and nothing is checked without it', async () => {
+        const microTurnover = { previousYear: over, yearBefore: { salesCents: 0, otherCents: 0 } }
+        const result = await addTaxRegime(companyId, AddTaxRegimeSchema.parse({ regimeType: 'corporateTax', regime: 'micro', startDate: '2026-01-01', microTurnover }))
+        expect(db.taxRegimeHistory.create).toHaveBeenCalledWith({ data: expect.objectContaining({ microTurnover }) })
+        expect(result.microTurnover).toEqual(microTurnover)
+        await addTaxRegime(companyId, AddTaxRegimeSchema.parse({ regimeType: 'corporateTax', regime: 'micro', startDate: '2026-01-01' }))
+        expect(db.taxRegimeHistory.create).toHaveBeenLastCalledWith({ data: expect.not.objectContaining({ microTurnover: expect.anything() }) })
+        // Values above 2^31 cents
+        await expect(addTaxRegime(companyId, AddTaxRegimeSchema.parse({ regimeType: 'corporateTax', regime: 'micro', startDate: '2026-01-01', microTurnover: { previousYear: huge, yearBefore: huge } }))).rejects.toThrow('50-0')
+      })
+
+      it('checks the stored turnover again when the start date moves, and drops it when the regime leaves micro', async () => {
+        db.taxRegimeHistory.findFirst.mockResolvedValue({ id: 'r', regimeType: 'corporateTax', regime: 'micro', startDate: new Date('2026-01-01T00:00:00.000Z'), microTurnover: { previousYear: over, yearBefore: over } })
+        await expect(updateTaxRegime(companyId, 'r', { startDate: '2026-03-01' })).rejects.toThrow('50-0')
+        db.taxRegimeHistory.update.mockResolvedValue({ id: 'r', regimeType: 'corporateTax', regime: 'simplified', microTurnover: null, mainActivity: 'sales_lodging' })
+        const result = await updateTaxRegime(companyId, 'r', { regime: 'simplified', mainActivity: 'sales_lodging' })
+        expect(db.taxRegimeHistory.update).toHaveBeenCalledWith({ where: { id: 'r' }, data: { regime: 'simplified', mainActivity: 'sales_lodging', microTurnover: Prisma.DbNull } })
+        expect(result).toMatchObject({ mainActivity: 'sales_lodging', microTurnover: null })
+      })
     })
 
     it('reads a start date sent as a local midnight timestamp as its calendar day', () => {
@@ -209,7 +259,7 @@ describe('Tax Regimes', () => {
       const { id, ...input } = UpdateTaxRegimeSchema.parse({ id: regimeId, regime: 'simplified', endDate: '2024-12-31', notes: 'Updated notes' })
       const result = await updateTaxRegime(companyId, id, input)
 
-      expect(db.taxRegimeHistory.findFirst).toHaveBeenCalledWith({ where: { id: regimeId, companyId }, select: { id: true, regimeType: true } })
+      expect(db.taxRegimeHistory.findFirst).toHaveBeenCalledWith({ where: { id: regimeId, companyId }, select: { id: true, regimeType: true, regime: true, startDate: true, microTurnover: true } })
       expect(db.taxRegimeHistory.update).toHaveBeenCalledWith({
         where: { id: regimeId },
         data: { regime: 'simplified', endDate: new Date('2024-12-31T00:00:00.000Z'), notes: 'Updated notes' },

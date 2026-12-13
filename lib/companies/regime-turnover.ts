@@ -16,13 +16,46 @@
  * year before within the ceilings of each category.
  * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373853
  *
- * Kledg does not know the main activity of a company: both ceilings are
- * read, the excess is certain above the higher one and depends on the
- * activity between the two.
+ * The main activity ("commerce principal": selling goods, food and drink or
+ * providing lodging, or another business) is typed with the regime in the
+ * company's tax settings (tax_regime_history.mainActivity): its ceiling
+ * alone is read. Until it is answered both ceilings are read, the excess is
+ * certain above the higher one and depends on the activity between the two.
+ * The turnover by category of the micro regime is typed when the regime is
+ * chosen (MicroTurnoverSchema): the books do not tell lodging from the
+ * other services.
  */
 
+import { z } from 'zod'
 import { microRegime, simplifiedRegime, simplifiedRegimeCeilings, simplifiedVatRegimeThresholds, type MicroTurnover } from '@kledg/law'
 import { eur } from '@/lib/approval/documents/model'
+
+/** Main activity of CGI art. 302 septies A bis, III, b and art. 50-0, 1: sales of goods and lodging, or another business. */
+export const MAIN_ACTIVITIES = ['sales_lodging', 'other'] as const
+export type MainActivity = (typeof MAIN_ACTIVITIES)[number]
+
+export function isMainActivity(value: unknown): value is MainActivity {
+  return typeof value === 'string' && (MAIN_ACTIVITIES as readonly string[]).includes(value)
+}
+
+const turnoverCents = z.number({ error: "Chiffre d'affaires invalide" }).int("Chiffre d'affaires en centimes entiers").min(0, "Le chiffre d'affaires ne peut pas être négatif").max(1e15, "Chiffre d'affaires trop élevé")
+const YearTurnover = z.object({
+  /** 1°: sales of goods, food and drink, lodging. */
+  salesCents: turnoverCents,
+  /** 1° bis: furnished tourist lettings that are not classified. */
+  touristLettingsCents: turnoverCents.optional(),
+  /** 2°: the other businesses (services). */
+  otherCents: turnoverCents,
+})
+
+/**
+ * Turnover excluding tax by category of CGI art. 50-0, 1, of the calendar
+ * year before the one the micro regime applies to and of the year before
+ * that one, each adjusted to a full year ("ajusté s'il y a lieu au prorata
+ * du temps d'exploitation").
+ */
+export const MicroTurnoverSchema = z.object({ previousYear: YearTurnover, yearBefore: YearTurnover })
+export type MicroTurnoverInput = z.infer<typeof MicroTurnoverSchema>
 
 export interface SimplifiedRegimeTurnover {
   /** Last day of the fiscal year declared (calendar day). */
@@ -31,6 +64,8 @@ export interface SimplifiedRegimeTurnover {
   previousYearCents: number | null
   /** The same for the year before that one. */
   yearBeforeCents: number | null
+  /** Main activity of the company, when its tax settings say it: its ceiling alone is read. */
+  mainActivity?: MainActivity | null
 }
 
 export interface SimplifiedRegimeCheck {
@@ -63,6 +98,23 @@ export function simplifiedRegimeCheck(input: SimplifiedRegimeTurnover): Simplifi
   const other = open(ceilings.otherCents)
   if (!sales.applicable || !other.applicable) return { ceilings, status: 'unknown', warning: null }
   const source = 'CGI, art. 302 septies A bis, III et IV'
+  if (input.mainActivity) {
+    const own = input.mainActivity === 'sales_lodging' ? { result: sales, ceilingCents: ceilings.salesCents, label: "les ventes et l'hébergement" } : { result: other, ceilingCents: ceilings.otherCents, label: "les activités autres que les ventes et l'hébergement" }
+    if (!own.result.open) {
+      return {
+        ceilings,
+        status: 'closed',
+        warning: `Le chiffre d'affaires des deux exercices précédents dépasse le seuil du régime simplifié d'imposition pour ${own.label}, activité principale de la société (${eur(own.ceilingCents)}) : la société relève du régime réel normal (liasse 2050), à renseigner dans ses régimes fiscaux (${source}).`,
+      }
+    }
+    return {
+      ceilings,
+      status: 'open',
+      warning: own.result.keptAfterExcess
+        ? `Le chiffre d'affaires de l'exercice précédent (${eur(previous)}) dépasse le seuil du régime simplifié d'imposition (${eur(own.ceilingCents)}) : le régime est conservé cette année, la première après le dépassement, et le régime réel normal s'applique l'an prochain si le seuil reste dépassé (${source}).`
+        : null,
+    }
+  }
   const grace = (r: { keptAfterExcess: boolean }, ceilingCents: number) =>
     r.keptAfterExcess
       ? `Le chiffre d'affaires de l'exercice précédent (${eur(previous)}) dépasse le seuil du régime simplifié d'imposition (${eur(ceilingCents)}) : le régime est conservé cette année, la première après le dépassement, et le régime réel normal s'applique l'an prochain si le seuil reste dépassé (${source}).`
@@ -78,7 +130,7 @@ export function simplifiedRegimeCheck(input: SimplifiedRegimeTurnover): Simplifi
     return {
       ceilings,
       status: 'closed-unless-sales',
-      warning: `Le chiffre d'affaires des deux exercices précédents dépasse le seuil du régime simplifié d'imposition des activités autres que les ventes et l'hébergement (${eur(ceilings.otherCents)}) : si telle est l'activité principale de la société, elle relève du régime réel normal (liasse 2050). Kledg ne connaît pas l'activité principale (${source}).`,
+      warning: `Le chiffre d'affaires des deux exercices précédents dépasse le seuil du régime simplifié d'imposition des activités autres que les ventes et l'hébergement (${eur(ceilings.otherCents)}) : si telle est l'activité principale de la société, elle relève du régime réel normal (liasse 2050). Indiquez l'activité principale dans les régimes fiscaux de la société pour lever le doute (${source}).`,
     }
   }
   return { ceilings, status: 'open', warning: grace(sales, ceilings.salesCents) ?? grace(other, ceilings.otherCents) }
@@ -98,4 +150,14 @@ export function microRegimeTurnoverCheck(input: { asOf: string; previousYear: Mi
     warning:
       "Le chiffre d'affaires des deux années précédentes dépasse les seuils du régime micro-entreprise : le bénéfice relève d'un régime réel, à renseigner dans les régimes fiscaux de la société (CGI, art. 50-0, 1).",
   }
+}
+
+/**
+ * Why the micro regime cannot start on `startDate` with the turnover typed,
+ * or null. The regime of a year reads the two calendar years before it, with
+ * the ceilings in force on 31 December of that year (microCeilings of
+ * @kledg/law). Null too when the law of that day gives no ceiling.
+ */
+export function microTurnoverRefusal(startDate: string, turnover: MicroTurnoverInput): string | null {
+  return microRegimeTurnoverCheck({ asOf: `${startDate.slice(0, 4)}-12-31`, previousYear: turnover.previousYear, yearBefore: turnover.yearBefore }).warning
 }

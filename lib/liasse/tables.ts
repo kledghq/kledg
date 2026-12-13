@@ -5,6 +5,8 @@
  * - page: on another page of Kledg (balance sheet, income statement,
  *   impôt sur les sociétés, fixed assets), linked;
  * - manual: not prepared by Kledg, to fill by hand.
+ * Some tables prepared here or on a page take figures the user types
+ * (answers.ts): Kledg stores them and computes the totals.
  *
  * Régime simplifié (CGI art. 302 septies A bis): declaration 2065-SD with
  * the tables 2033-A-SD to 2033-G-SD (liasse 2033-SD 2026, notice
@@ -53,8 +55,8 @@ export const LIASSE_TABLES: Record<CorporateTaxRegime, readonly LiasseTableDef[]
     t('2051', '2051-SD', 'Bilan : passif avant répartition', 'page', '/reports/balance-sheet', 'Présentation complète du bilan.'),
     t('2052', '2052-SD', 'Compte de résultat de l\'exercice (en liste)', 'page', '/reports/income-statement', 'Présentation complète.'),
     t('2053', '2053-SD', 'Compte de résultat de l\'exercice (suite)', 'page', '/reports/income-statement', 'Présentation complète.'),
-    t('2054', '2054-SD', 'Immobilisations', 'page', '/reports/fixed-asset-movements', "La colonne de la valeur d'origine des immobilisations réévaluées reste à remplir à la main."),
-    t('2054-bis', '2054 bis-SD', 'Tableau des écarts de réévaluation sur immobilisations amortissables', 'manual', null, 'Seulement après une réévaluation légale : Kledg ne la suit pas.'),
+    t('2054', '2054-SD', 'Immobilisations', 'page', '/reports/fixed-asset-movements', "La valeur d'origine des immobilisations réévaluées (cadre B, colonne 4) et les composants se saisissent sur la page."),
+    t('2054-bis', '2054 bis-SD', 'Tableau des écarts de réévaluation sur immobilisations amortissables', 'here'),
     t('2055', '2055-SD', 'Amortissements : cadre A', 'page', '/reports/fixed-asset-movements', 'Amortissements techniques.'),
     t('2055-BC', '2055-SD', 'Amortissements : cadres B et C', 'here'),
     t('2056', '2056-SD', 'Provisions inscrites au bilan', 'here'),
@@ -62,10 +64,10 @@ export const LIASSE_TABLES: Record<CorporateTaxRegime, readonly LiasseTableDef[]
     t('2058-A', '2058-A-SD', 'Détermination du résultat fiscal', 'page', '/impot-societes', 'Lignes WA à XO.'),
     t('2058-B', '2058-B-SD', 'Déficits, indemnités pour congés à payer et provisions non déductibles', 'here'),
     t('2058-C', '2058-C-SD', 'Tableau d\'affectation du résultat et renseignements divers', 'here'),
-    t('2059-A', '2059-A-SD', 'Détermination des plus et moins-values', 'page', '/reports/fixed-asset-movements', 'Cadre I (immobilisations) : sorties enregistrées au registre. Le cadre II (régularisations, titres) reste à remplir à la main.'),
-    t('2059-B', '2059-B-SD', 'Suivi des plus-values à court terme et des plus-values de fusion ou d\'apport', 'manual', null, "Seulement en cas d'étalement de plus-values (fusion, apport, indemnité d'assurance) : Kledg ne le suit pas."),
-    t('2059-C', '2059-C-SD', 'Suivi des moins-values à long terme', 'manual', null, "À l'IS, le long terme ne vise que les titres de participation : Kledg ne suit pas les moins-values à long terme."),
-    t('2059-D', '2059-D-SD', 'Réserve spéciale des plus-values à long terme', 'manual', null, 'Kledg ne suit pas la réserve spéciale des plus-values à long terme : à remplir à la main.'),
+    t('2059-A', '2059-A-SD', 'Détermination des plus et moins-values', 'page', '/reports/fixed-asset-movements', 'Lignes 1 à 12 : sorties enregistrées au registre. La valeur nette réévaluée, les autres amortissements et les lignes 13 à 20 se saisissent sur la page.'),
+    t('2059-B', '2059-B-SD', 'Suivi des plus-values à court terme et des plus-values de fusion ou d\'apport', 'here'),
+    t('2059-C', '2059-C-SD', 'Suivi des moins-values à long terme', 'manual', null, "À l'IS, le cadre II ne suit que les moins-values à long terme à 15 % ou 19 % (titres de FCPR, de SCR, de sociétés immobilières cotées) : Kledg ne les suit pas. À l'IR, la moins-value nette à long terme de l'exercice (cadre I, ligne N) est sur la page Immobilisations et amortissements."),
+    t('2059-D', '2059-D-SD', 'Réserve spéciale des plus-values à long terme', 'here'),
     t('2059-E', '2059-E-SD', 'Détermination des effectifs et de la valeur ajoutée', 'here'),
     t('2059-F', '2059-F-SD', 'Composition du capital social', 'here'),
     t('2059-G', '2059-G-SD', 'Filiales et participations', 'here'),

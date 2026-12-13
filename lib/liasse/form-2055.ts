@@ -6,13 +6,22 @@
  * dérogatoires: the form splits dotations (columns 1 to 3) and reprises
  * (columns 4 to 6) by nature of asset and by cause (différentiel de durée,
  * mode dégressif, amortissement fiscal exceptionnel). Account 145 does not
- * say which asset or which cause a movement belongs to, so the lines stay
- * to fill by hand; the three totals that do not depend on the split come
+ * say which asset or which cause a movement belongs to, so the lines are
+ * typed by the user (answers.ts, grid derogatory2055) and stay to fill by
+ * hand until they are; the three totals that do not depend on the split come
  * from the books: NW (total of the dotations, "NP + NQ + NR"), NY (total of
  * the reprises, "NS + NT + NU") and NZ ("NW - NY"). They are the credits
  * and debits of account 145, the amounts of boxes TM and TN of the 2056-SD:
  * "La case NZ correspond à l'agrégation des cases TM et TN" (notice
- * n° 2032-NOT-SD, tableau 2055-SD, cadre B).
+ * n° 2032-NOT-SD, tableau 2055-SD, cadre B). The typed lines give the net
+ * movement of each line (columns 1 to 3 less columns 4 to 6), total I (RW to
+ * SD), total II (X2 to X8), total III of the frais d'acquisition de titres
+ * de participations (NL, NM, NO), "le montant des dotations et reprises est
+ * mentionné dans les colonnes 1 et 4", and the grand total (NP to NV); two
+ * checks compare the dotations and the reprises typed with the credits and
+ * debits of account 145, in cents before any rounding, so the split adds up
+ * to the movements of the account (GAPS 104); rounded box by box,
+ * NP + NQ + NR may then differ from NW by an euro or so.
  *
  * Cadre C, charges réparties sur plusieurs exercices: frais d'émission
  * d'emprunt à étaler (account 4816) and primes de remboursement des
@@ -29,7 +38,9 @@
  */
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
-import { cell, eurosAmount, manual, wholeEuros, type LiasseForm, type LiasseRow } from './cells'
+import { ACQUISITION_COSTS_ROW, DEROGATORY_LINES, answered, centsAt, type LiasseAnswers } from './answers'
+import { cell, check, eurosAmount, manual, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
+import { formatCentsFr } from '@/lib/utils/money'
 import type { AccountMovement } from './provisions'
 
 export interface Form2055Input {
@@ -37,10 +48,87 @@ export interface Form2055Input {
   movements: readonly AccountMovement[]
   /** Accounts of the year with their opening balance. */
   accounts: readonly AccountYear[]
+  /** What the user typed for the lines of cadre B (grid derogatory2055). */
+  answers?: LiasseAnswers
 }
 
 const DEROGATORY = '145'
-const NO_SPLIT = "Le compte 145 ne dit ni l'immobilisation ni la cause du mouvement (différentiel de durée, mode dégressif, amortissement fiscal exceptionnel) : ventilez les totaux ci-dessus dans les lignes du cadre B."
+const GRID = 'derogatory2055' as const
+const NO_SPLIT = "Le compte 145 ne dit ni l'immobilisation ni la cause du mouvement (différentiel de durée, mode dégressif, amortissement fiscal exceptionnel) : saisissez la ventilation dans les saisies de la liasse."
+const COLUMN_LABELS = [
+  'Dotations : différentiel de durée et autres',
+  'Dotations : mode dégressif',
+  'Dotations : amortissement fiscal exceptionnel',
+  'Reprises : différentiel de durée et autres',
+  'Reprises : mode dégressif',
+  'Reprises : amortissement fiscal exceptionnel',
+  "Mouvement net des amortissements à la fin de l'exercice",
+] as const
+const COLUMN_IDS = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'] as const
+type Seven = readonly [string, string, string, string, string, string, string]
+const TOTAL_I: Seven = ['RW', 'RX', 'RY', 'RZ', 'SB', 'SC', 'SD']
+const TOTAL_II: Seven = ['X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8']
+const GRAND_TOTAL: Seven = ['NP', 'NQ', 'NR', 'NS', 'NT', 'NU', 'NV']
+
+/** Seven boxes of a line in whole euros: the six columns rounded, the net movement from the rounded columns. */
+function sevenEuros(six: readonly number[]): number[] {
+  return [...six, six[0] + six[1] + six[2] - six[3] - six[4] - six[5]]
+}
+
+/** The amounts typed in the given columns of every line of cadre B, in cents. */
+function typedCents(answers: LiasseAnswers, columns: readonly string[]): number {
+  const rows = [...DEROGATORY_LINES.map((l) => l.id), ACQUISITION_COSTS_ROW]
+  return rows.reduce((sum, rowId) => sum + columns.reduce((s, c) => s + centsAt(answers, GRID, rowId, c), 0), 0)
+}
+
+function derogatoryRows(answers: LiasseAnswers | undefined, moved: boolean): { rows: LiasseRow[]; typed: { dotationsCents: number; reprisesCents: number } | null } {
+  const lineRow = (id: string, label: string, boxes: readonly (string | null)[], cells: (box: string | null, column: string, i: number) => LiasseCell, total = false): LiasseRow => ({
+    id,
+    label,
+    ...(total ? { total } : {}),
+    cells: COLUMN_LABELS.map((column, i) => cells(boxes[i], column, i)),
+  })
+  const acquisitionBoxes = ['NL', null, null, 'NM', null, null, 'NO']
+  if (!answers || !answered(answers, GRID)) {
+    const blank = (box: string | null, column: string) =>
+      moved ? manual(box, column, NO_SPLIT) : cell(box, column, eurosAmount(0), 'books', { note: 'Aucun amortissement dérogatoire dans les écritures (compte 145).' })
+    return {
+      rows: [
+        ...DEROGATORY_LINES.filter((l) => l.group === 'intangible').map((l) => lineRow(`derogatory-${l.id}`, l.label, l.boxes, blank)),
+        lineRow('derogatory-total-1', 'Total I', TOTAL_I, blank, true),
+        ...DEROGATORY_LINES.filter((l) => l.group === 'tangible').map((l) => lineRow(`derogatory-${l.id}`, l.label, l.boxes, blank)),
+        lineRow('derogatory-total-2', 'Total II', TOTAL_II, blank, true),
+        lineRow('derogatory-total-3', "Frais d'acquisition de titres de participations (total III)", acquisitionBoxes, blank, true),
+        lineRow('derogatory-grand-total', 'Total général (I + II + III)', GRAND_TOTAL, blank, true),
+      ],
+      typed: null,
+    }
+  }
+  const typedCell = (euros: number, computed: boolean) => (box: string | null, column: string) => cell(box, column, eurosAmount(euros), 'answer', computed ? { note: 'Calculé sur les montants saisis.' } : {})
+  const euros = new Map<string, number[]>()
+  for (const l of DEROGATORY_LINES) euros.set(l.id, sevenEuros(COLUMN_IDS.map((c) => wholeEuros(centsAt(answers, GRID, l.id, c)))))
+  const sumOf = (group: 'intangible' | 'tangible') => COLUMN_LABELS.map((_, i) => DEROGATORY_LINES.filter((l) => l.group === group).reduce((s, l) => s + euros.get(l.id)![i], 0))
+  const totalI = sumOf('intangible')
+  const totalII = sumOf('tangible')
+  const nl = wholeEuros(centsAt(answers, GRID, ACQUISITION_COSTS_ROW, 'c1'))
+  const nm = wholeEuros(centsAt(answers, GRID, ACQUISITION_COSTS_ROW, 'c4'))
+  const totalIII = [nl, 0, 0, nm, 0, 0, nl - nm]
+  const grand = COLUMN_LABELS.map((_, i) => totalI[i] + totalII[i] + totalIII[i])
+  const rowOf = (id: string, label: string, boxes: readonly (string | null)[], values: readonly number[], total = false) =>
+    lineRow(id, label, boxes, (box, column, i) => typedCell(values[i], total || i === 6)(box, column), total)
+  return {
+    rows: [
+      ...DEROGATORY_LINES.filter((l) => l.group === 'intangible').map((l) => rowOf(`derogatory-${l.id}`, l.label, l.boxes, euros.get(l.id)!)),
+      rowOf('derogatory-total-1', 'Total I', TOTAL_I, totalI, true),
+      ...DEROGATORY_LINES.filter((l) => l.group === 'tangible').map((l) => rowOf(`derogatory-${l.id}`, l.label, l.boxes, euros.get(l.id)!)),
+      rowOf('derogatory-total-2', 'Total II', TOTAL_II, totalII, true),
+      rowOf('derogatory-total-3', "Frais d'acquisition de titres de participations (total III)", acquisitionBoxes, totalIII, true),
+      rowOf('derogatory-grand-total', 'Total général (I + II + III)', GRAND_TOTAL, grand, true),
+    ],
+    // In cents, as typed: the split is compared with the account before any rounding
+    typed: { dotationsCents: typedCents(answers, ['c1', 'c2', 'c3']), reprisesCents: typedCents(answers, ['c4', 'c5', 'c6']) },
+  }
+}
 
 function deferredRow(id: string, label: string, prefix: string, dotationBox: string, closingBox: string, accounts: readonly AccountYear[]): { row: LiasseRow; used: boolean } {
   const list = accounts.filter((a) => a.code.startsWith(prefix))
@@ -68,48 +156,54 @@ export function buildForm2055(input: Form2055Input): LiasseForm {
   const derogatory = input.movements.filter((m) => m.code.startsWith(DEROGATORY))
   const codes = derogatory.map((m) => m.code)
   const extra = codes.length ? { accounts: codes } : {}
-  const nw = wholeEuros(derogatory.reduce((s, m) => s + m.increaseCents, 0))
-  const ny = wholeEuros(derogatory.reduce((s, m) => s + m.decreaseCents, 0))
+  const dotationsCents = derogatory.reduce((s, m) => s + m.increaseCents, 0)
+  const reprisesCents = derogatory.reduce((s, m) => s + m.decreaseCents, 0)
+  const nw = wholeEuros(dotationsCents)
+  const ny = wholeEuros(reprisesCents)
   const moved = nw !== 0 || ny !== 0
 
-  const totals: LiasseRow = {
-    id: 'derogatory-total',
-    label: 'Total général non ventilé',
-    total: true,
-    cells: [
-      cell('NW', 'Dotations (NP + NQ + NR)', eurosAmount(nw), 'books', { ...extra, note: 'Case TM du tableau n° 2056-SD.' }),
-      cell('NY', 'Reprises (NS + NT + NU)', eurosAmount(ny), 'books', { ...extra, note: 'Case TN du tableau n° 2056-SD.' }),
-      cell('NZ', "Mouvement net des amortissements à la fin de l'exercice (NW − NY)", eurosAmount(nw - ny), 'books', extra),
-    ],
-  }
-  const split: LiasseRow = {
-    id: 'derogatory-lines',
-    label: "Ventilation par nature d'immobilisation et par cause",
-    cells: moved
-      ? [manual(null, 'Dotations, colonnes 1 à 3', NO_SPLIT), manual(null, 'Reprises, colonnes 4 à 6', NO_SPLIT), manual(null, 'Mouvement net, colonne 7', NO_SPLIT)]
-      : ['Dotations, colonnes 1 à 3', 'Reprises, colonnes 4 à 6', 'Mouvement net, colonne 7'].map((label) =>
-          cell(null, label, eurosAmount(0), 'books', { note: 'Aucun amortissement dérogatoire dans les écritures (compte 145).' }),
+  const totals: LiasseRow[] = [
+    cell('NW', 'Total général non ventilé des dotations (NP + NQ + NR)', eurosAmount(nw), 'books', { ...extra, note: 'Case TM du tableau n° 2056-SD.' }),
+    cell('NY', 'Total général non ventilé des reprises (NS + NT + NU)', eurosAmount(ny), 'books', { ...extra, note: 'Case TN du tableau n° 2056-SD.' }),
+    cell('NZ', "Mouvement net des amortissements à la fin de l'exercice (NW − NY)", eurosAmount(nw - ny), 'books', extra),
+  ].map((c, i) => ({ id: `derogatory-unsplit-${i}`, label: c.label, total: true, cells: [c] }))
+  const split = derogatoryRows(input.answers, moved)
+  const checks: LiasseCheck[] = split.typed
+    ? [
+        check(
+          '2055-dotations',
+          'Dotations ventilées (NP + NQ + NR) et dotations du compte 145 (NW)',
+          split.typed.dotationsCents === dotationsCents,
+          `Les dotations saisies par ligne font ${formatCentsFr(split.typed.dotationsCents)}, le compte 145 en porte ${formatCentsFr(dotationsCents)} (case TM du tableau n° 2056-SD) : corrigez la ventilation, ou les écritures.`,
         ),
-  }
+        check(
+          '2055-reprises',
+          'Reprises ventilées (NS + NT + NU) et reprises du compte 145 (NY)',
+          split.typed.reprisesCents === reprisesCents,
+          `Les reprises saisies par ligne font ${formatCentsFr(split.typed.reprisesCents)}, le compte 145 en porte ${formatCentsFr(reprisesCents)} (case TN du tableau n° 2056-SD) : corrigez la ventilation, ou les écritures.`,
+        ),
+      ]
+    : []
 
   const issue = deferredRow('issue-costs', "Frais d'émission d'emprunt à étaler", '4816', 'Z9', 'Z8', input.accounts)
   const premiums = deferredRow('redemption-premiums', 'Primes de remboursement des obligations', '169', 'SP', 'SR', input.accounts)
-  const used = moved || issue.used || premiums.used
+  const used = moved || split.typed !== null || issue.used || premiums.used
 
   return {
     id: '2055-BC',
     number: '2055-SD',
     title: 'Amortissements : cadres B et C',
     sections: [
-      { id: 'derogatory', title: 'Cadre B. Mouvements affectant la provision pour amortissements dérogatoires', columns: ['Ligne', 'Dotations', 'Reprises', 'Mouvement net'], rows: [split, totals] },
+      { id: 'derogatory', title: 'Cadre B. Mouvements affectant la provision pour amortissements dérogatoires', columns: [...COLUMN_LABELS], rows: split.rows },
+      { id: 'derogatory-unsplit', title: 'Cadre B. Totaux non ventilés', columns: null, rows: totals },
       {
         id: 'deferred',
         title: 'Cadre C. Mouvements affectant les charges réparties sur plusieurs exercices',
-        columns: ['Ligne', "Montant net au début de l'exercice", 'Augmentations', "Dotations de l'exercice aux amortissements", "Montant net à la fin de l'exercice"],
+        columns: ["Montant net au début de l'exercice", 'Augmentations', "Dotations de l'exercice aux amortissements", "Montant net à la fin de l'exercice"],
         rows: [issue.row, premiums.row],
       },
     ],
-    checks: [],
+    checks,
     warnings: [],
     required: { value: true, reason: used ? null : "Aucun amortissement dérogatoire (compte 145) ni charge répartie (comptes 4816 et 169) dans les écritures : cadres B et C à zéro." },
   }

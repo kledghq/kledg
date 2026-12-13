@@ -430,6 +430,8 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'GET /api/reports/fixed-asset-movements': { tools: ['get_fixed_asset_movements'] },
   'GET /api/reports/liasse/export': { tools: ['export_report'] },
   'GET /api/reports/liasse': { tools: ['get_liasse_fiscale'] },
+  'GET /api/reports/liasse/answers': { tools: ['get_liasse_fiscale'] },
+  'PUT /api/reports/liasse/answers': { tools: ['update_liasse_answers'] },
   'GET /api/reports/financial-indicators/export': { tools: ['export_report'] },
   'GET /api/reports/financial-indicators': { tools: ['get_sig', 'get_financial_ratios'] },
   'GET /api/reports/grand-livre': { tools: ['get_ledger_report'] },

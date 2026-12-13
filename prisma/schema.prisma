@@ -1075,6 +1075,10 @@ model TaxRegimeHistory {
   isVatExempt     Boolean   @default(false) // Indique si ce régime inclut une exonération de TVA
   vatExemptReason String? // Raison de l'exonération (ex: "organisme de formation")
   establishmentId String? // ID de l'établissement concerné par l'exonération (null = tous les établissements)
+  /// corporateTax: the main activity that sets the turnover ceilings of the regime, "sales_lodging" or "other" (CGI art. 302 septies A bis, III, b; art. 50-0, 1). Null: not answered.
+  mainActivity    String?
+  /// corporateTax, micro: turnover excluding tax by category of CGI art. 50-0, 1 of the two calendar years before the regime starts, as typed when it was chosen (lib/companies/regime-turnover.ts, MicroTurnoverSchema).
+  microTurnover   Json?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -3122,13 +3126,15 @@ model AccountingChange {
 /// validated by AnnexeDetailsSchema (lib/annexe/schemas.ts) on every write.
 /// The figures come from the books; nothing here is a figure Kledg can read.
 model AnnexeNote {
-  id           String   @id @default(cuid())
-  companyId    String
-  fiscalYearId String
-  details      Json
-  updatedById  String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String   @id @default(cuid())
+  companyId     String
+  fiscalYearId  String
+  details       Json
+  /// What only the user knows for the liasse fiscale of the year (revaluation, derogatory depreciation by line, deferred gains, special reserve...), validated by LiasseAnswersSchema (lib/liasse/answers.ts) on every write. Null: nothing typed.
+  liasseAnswers Json?
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
   fiscalYear FiscalYear @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: Cascade)
