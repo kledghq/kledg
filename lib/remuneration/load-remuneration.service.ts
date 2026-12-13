@@ -33,7 +33,7 @@ import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { calendarDayOf, todayUtc, utcDaysInclusive } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { mulDiv } from './income-tax'
-import { contributionContext, fiscalYearMonths, PASS_CENTS, RULES_YEAR } from './rules'
+import { contributionContext, fiscalYearMonths, RULES_YEAR } from './rules'
 import { RemunerationOverridesSchema, type DirectorStatus, type RemunerationInputs } from './schemas'
 import { toSavedScenario, type SavedScenario } from './save-remuneration-scenario.service'
 import { simulate, type Simulation } from './simulate'
@@ -182,7 +182,7 @@ function emptyView(today: string, status: RemunerationView['status'], extra: Par
     today,
     status,
     rulesYear: RULES_YEAR,
-    passCents: PASS_CENTS,
+    passCents: contributionContext().passCents,
     legalType: null,
     fiscalYears: [],
     fiscalYear: null,
@@ -303,12 +303,11 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     shareBp,
     premiumsCents: 0,
     currentAccountCents: 0,
-    householdParts: 1,
     otherIncomeCents: 0,
     dividendTaxation: 'best',
     distributionBp: 10_000,
     mixBp: 5_000,
-    // The ceiling and the SMIC are those of the calendar year the fiscal year ends in (the nearest year known otherwise).
+    // The ceiling, the SMIC and the rates are those of the calendar year the fiscal year ends in (@kledg/law).
     ceilingYear: Number(fy.endDate.slice(0, 4)),
     // A fiscal year that is not of twelve months: the ceiling of its months (CSS art. R242-2).
     ...(fiscalYearMonths(fy.startDate, fy.endDate) !== 12 && { payMonths: fiscalYearMonths(fy.startDate, fy.endDate) }),
@@ -325,14 +324,24 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
   if (!director) checks.push('Aucun associé personne physique enregistré : la simulation suppose que le dirigeant détient tout le capital.')
   if (defaultBasis === 'projection' && figure.daysElapsed < 90) checks.push('Moins de trois mois d’écritures : la projection sur l’année est fragile, saisissez plutôt le résultat attendu.')
 
+  // A year whose values @kledg/law does not hold: said to the user, not simulated with other values.
+  let passCents: number
+  let simulation: ReturnType<typeof simulate>
+  try {
+    passCents = contributionContext(inputs).passCents
+    simulation = simulate(inputs)
+  } catch (error) {
+    if (error instanceof LawNotHeldError) throw new ValidationError(error.message)
+    throw error
+  }
   return {
     ...emptyView(today, 'ready', common),
     reducedRateEligible: eligible,
     defaults,
     inputs,
-    passCents: contributionContext(inputs).passCents,
+    passCents,
     scenario,
-    simulation: simulate(inputs),
+    simulation,
     checks,
     sources: sourcesFor(inputs.status),
   }

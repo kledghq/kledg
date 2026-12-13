@@ -200,6 +200,7 @@ describe('corporate tax page', () => {
           { id: 'carried-back', label: 'Déficit reporté en arrière', euros: 120_000 },
           { id: 'receivable', label: 'Créance née du report en arrière', euros: 30_000 },
         ],
+        useFrom: '2027-01-01',
         refundAfter: '2031-12-31',
       },
       acomptes: {

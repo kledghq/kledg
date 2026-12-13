@@ -148,6 +148,8 @@ function rows<C extends string>(
   amountsByAccount: Array<{ code: string; amounts: Partial<Record<C, number>> }>,
   /** The amount at the end from the rounded columns of a line. */
   closingOf: (box: (column: C) => number) => number,
+  /** The closing day: the rounding of CGI art. 1649 undecies in force then. */
+  asOf: string,
   nullColumns: readonly C[] = [],
 ): FormRow<C>[] {
   const empty = () => Object.fromEntries(columns.map((c) => [c, nullColumns.includes(c) ? null : 0])) as Record<C, number | null>
@@ -168,7 +170,7 @@ function rows<C extends string>(
   for (const row of lineRows.values()) {
     for (const c of columns) {
       if (nullColumns.includes(c) || c === ('closing' as C)) continue
-      row.boxes[c] = wholeEuros(row.amounts[c] ?? 0)
+      row.boxes[c] = wholeEuros(row.amounts[c] ?? 0, asOf)
     }
     row.boxes['closing' as C] = closingOf((column) => row.boxes[column] ?? 0)
   }
@@ -199,7 +201,7 @@ const COLUMNS_2033C: readonly SimplifiedAssetColumn[] = ['opening', 'increase', 
  * item. `originCents` is what the user typed by line (lib/liasse/answers.ts,
  * grid origin2054); without it the column stays empty (null).
  */
-export function form2054Rows(form: readonly FormEntryDef<AssetColumn>[], assets: readonly AssetAccountMovement[], originCents?: Readonly<Record<string, number>> | null): FormRow<AssetColumn>[] {
+export function form2054Rows(form: readonly FormEntryDef<AssetColumn>[], assets: readonly AssetAccountMovement[], asOf: string, originCents?: Readonly<Record<string, number>> | null): FormRow<AssetColumn>[] {
   const built = rows(
     form,
     COLUMNS_2054,
@@ -208,6 +210,7 @@ export function form2054Rows(form: readonly FormEntryDef<AssetColumn>[], assets:
       amounts: { opening: m.openingCents, revaluation: m.revaluationCents, increase: m.increaseCents, transferOut: m.transferOutCents, disposal: m.disposalCents, closing: m.closingCents },
     })),
     (box) => box('opening') + box('revaluation') + box('increase') - box('transferOut') - box('disposal'),
+    asOf,
     ['origin'],
   )
   if (!originCents || Object.keys(originCents).length === 0) return built
@@ -217,23 +220,24 @@ export function form2054Rows(form: readonly FormEntryDef<AssetColumn>[], assets:
     const parts = entry.kind === 'line' ? [entry.id] : entry.of
     // A line: the typed amount rounded; a total: the rounded lines added
     target.amounts.origin = parts.reduce((sum, id) => sum + (originCents[id] ?? 0), 0)
-    target.boxes.origin = parts.reduce((sum, id) => sum + wholeEuros(originCents[id] ?? 0), 0)
+    target.boxes.origin = parts.reduce((sum, id) => sum + wholeEuros(originCents[id] ?? 0, asOf), 0)
   }
   return built
 }
 
 /** Rows of 2055-SD cadre A or 2033-C-SD cadre II. */
-export function depreciationRows(form: readonly FormEntryDef<DepreciationColumn>[], accounts: readonly DepreciationAccountMovement[]): FormRow<DepreciationColumn>[] {
+export function depreciationRows(form: readonly FormEntryDef<DepreciationColumn>[], accounts: readonly DepreciationAccountMovement[], asOf: string): FormRow<DepreciationColumn>[] {
   return rows(
     form,
     COLUMNS_DEPRECIATION,
     accounts.map((m) => ({ code: m.code, amounts: { opening: m.openingCents, allowance: m.allowanceCents, decrease: m.decreaseCents, closing: m.closingCents } })),
     (box) => box('opening') + box('allowance') - box('decrease'),
+    asOf,
   )
 }
 
 /** Rows of 2033-C-SD cadre I: one increase column (revaluations included) and one decrease column (transfers included). */
-export function form2033cRows(form: readonly FormEntryDef<SimplifiedAssetColumn>[], assets: readonly AssetAccountMovement[]): FormRow<SimplifiedAssetColumn>[] {
+export function form2033cRows(form: readonly FormEntryDef<SimplifiedAssetColumn>[], assets: readonly AssetAccountMovement[], asOf: string): FormRow<SimplifiedAssetColumn>[] {
   return rows(
     form,
     COLUMNS_2033C,
@@ -242,6 +246,7 @@ export function form2033cRows(form: readonly FormEntryDef<SimplifiedAssetColumn>
       amounts: { opening: m.openingCents, increase: m.revaluationCents + m.increaseCents, decrease: m.transferOutCents + m.disposalCents, closing: m.closingCents },
     })),
     (box) => box('opening') + box('increase') - box('decrease'),
+    asOf,
   )
 }
 

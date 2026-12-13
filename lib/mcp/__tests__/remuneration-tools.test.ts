@@ -72,7 +72,7 @@ const INPUTS: RemunerationInputs = {
   shareBp: 10_000,
   premiumsCents: 0,
   currentAccountCents: 0,
-  householdParts: 1,
+  familySituation: 'single',
   otherIncomeCents: 0,
   dividendTaxation: 'best',
   distributionBp: 10_000,
@@ -109,14 +109,14 @@ beforeEach(() => vi.clearAllMocks())
 describe('simulate_remuneration', () => {
   it('checks reports:read, passes the changes in cents and basis points, answers euros with the disclaimer', async () => {
     vi.mocked(loadRemuneration).mockResolvedValue(VIEW)
-    const data = parse(await tools(false).get('simulate_remuneration')!({ companyId: 'c1', resultBeforePay: 100_000, sharePercent: 60, householdParts: 2, dividendTaxation: 'pfu' }))
+    const data = parse(await tools(false).get('simulate_remuneration')!({ companyId: 'c1', resultBeforePay: 100_000, sharePercent: 60, familySituation: 'married', children: 1, dividendTaxation: 'pfu' }))
     expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
     const query = vi.mocked(loadRemuneration).mock.calls[0][1]
-    expect(JSON.parse(query.inputs as string)).toEqual({ resultBeforePayCents: 10_000_000, shareBp: 6_000, householdParts: 2, dividendTaxation: 'pfu' })
+    expect(JSON.parse(query.inputs as string)).toEqual({ resultBeforePayCents: 10_000_000, shareBp: 6_000, familySituation: 'married', children: 1, dividendTaxation: 'pfu' })
     expect(data.disclaimer).toContain('pas un conseil')
     const allDividends = data.scenarios.find((s: { id: string }) => s.id === 'allDividends')
     expect(allDividends).toMatchObject({ remunerationPercent: 0, company: { corporateTax: 20_750, dividends: 79_250 }, netIncome: 58_757.21 })
-    expect(data.inputs).toMatchObject({ resultBeforePay: 100_000, sharePercent: 100, householdParts: 1 })
+    expect(data.inputs).toMatchObject({ resultBeforePay: 100_000, sharePercent: 100, household: expect.stringMatching(/^Personne seule, sans enfant à charge\s: 1\spart$/) })
     expect(data.savedScenarios).toEqual([{ id: 's1', name: 'Optimum', rulesYear: 2026, remunerationCost: 860, dividends: 78_605, netIncome: 58_825.58 }])
     expect(data.reviewUrl).toMatch(/\/c1\/remuneration\?exercice=fy26$/)
   })

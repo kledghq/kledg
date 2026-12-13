@@ -229,11 +229,11 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   const books = (box: string, label: string, prefixes: string[], except: string[], side: 'credit' | 'debit') => {
     const b = balance(accounts, prefixes, except, side)
     cents[box] = b.cents
-    return cell(box, label, amount(b.cents), 'books', { accounts: b.accounts })
+    return cell(box, label, amount(b.cents, input.fiscalYear.endDate), 'books', { accounts: b.accounts })
   }
   const hintOf = (prefixes: string[], except: string[], side: 'credit' | 'debit') => {
     const b = balance(accounts, prefixes, except, side)
-    return b.cents !== 0 ? amount(b.cents) : undefined
+    return b.cents !== 0 ? amount(b.cents, input.fiscalYear.endDate) : undefined
   }
 
   // Header and headcount
@@ -299,7 +299,7 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   const subsidies = books(codes.subsidies, "Subventions d'exploitation reçues et certains abandons de créances à caractère commercial", ['74'], [], 'credit')
   cents[codes.stockIncrease] = Math.max(stock.cents, 0)
   cents[codes.stockDecrease] = Math.max(-stock.cents, 0)
-  const stockIncrease = cell(codes.stockIncrease, 'Variation positive des stocks', amount(Math.max(stock.cents, 0)), 'books', { accounts: stock.accounts })
+  const stockIncrease = cell(codes.stockIncrease, 'Variation positive des stocks', amount(Math.max(stock.cents, 0), input.fiscalYear.endDate), 'books', { accounts: stock.accounts })
   const recoveries = manual(
     codes.recoveries,
     "Rentrées sur créances amorties lorsqu'elles se rapportent au résultat d'exploitation",
@@ -311,7 +311,7 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
 
   // III. Charges
   const purchases = books(codes.purchases, 'Achats', ['60'], ['603'], 'debit')
-  const stockDecrease = cell(codes.stockDecrease, 'Variation négative des stocks', amount(Math.max(-stock.cents, 0)), 'books', { accounts: stock.accounts })
+  const stockDecrease = cell(codes.stockDecrease, 'Variation négative des stocks', amount(Math.max(-stock.cents, 0), input.fiscalYear.endDate), 'books', { accounts: stock.accounts })
   const external = books(codes.external, "Services extérieurs, à l'exception des loyers et des redevances", ['61', '62'], ['612', '613'], 'debit')
   const rents = manual(
     codes.rents,
@@ -352,7 +352,7 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   const cvae = [
     manual(codes.cvae, 'Valeur ajoutée assujettie à la CVAE', 'La valeur ajoutée diminuée des exonérations de plein droit de CFE (articles 1449 à 1463 B du CGI) ; 0 si elle est négative.'),
     manual(codes.mono, 'Mono-établissement au sens de la CVAE (case à cocher)', 'Conditions de la notice 1330-CVAE-SD.'),
-    { ...cell(codes.turnover12, "Chiffre d'affaires de référence CVAE (report de la ligne du total 1, le cas échéant ajusté à 12 mois)", amount(annualize(t1 * 100, input.duration)), 'books'), ...(total1.pending ? { pending: total1.pending } : {}) },
+    { ...cell(codes.turnover12, "Chiffre d'affaires de référence CVAE (report de la ligne du total 1, le cas échéant ajusté à 12 mois)", amount(annualize(t1 * 100, input.duration), input.fiscalYear.endDate), 'books'), ...(total1.pending ? { pending: total1.pending } : {}) },
     manual(codes.cvaeEmployees, 'Effectifs au sens de la CVAE', 'Notice 1330-CVAE-SD, répartition des salariés.'),
     manual(codes.groupTurnover, "Chiffre d'affaires du groupe économique (entreprises répondant aux conditions de détention fixées à l'article 223 A du CGI)", "Somme des chiffres d'affaires des sociétés du groupe économique."),
     cell(codes.periodStart, 'Période de référence : début', text(frDay(input.fiscalYear.startDate)), 'record', { note: "L'exercice de douze mois clos au cours de l'année d'imposition (notice 2033-NOT-SD)." }),

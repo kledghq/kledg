@@ -27,7 +27,7 @@
 
 import { RESERVE_RATES, answered, centsAt, type LiasseAnswers } from './answers'
 import { form2059DPriceFluctuationReserve, form2059DSpecialReserve } from '@kledg/law'
-import { cell, check, eurosAmount, lawForm, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
+import { cell, check, eurosAmount, lawForm, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 
 const GRID = 'specialReserve2059D' as const
 const FLUCTUATION = 'priceFluctuation2059D' as const
@@ -56,7 +56,7 @@ export function buildForm2059D(answers: LiasseAnswers, millesime: number): Liass
     '2059-D-SD',
   )
   const accounts = RESERVE_RATES.map((rate) => {
-    const euros = (line: string) => wholeEuros(cents(line, rate))
+    const euros = (line: string) => wholeEuros(cents(line, rate), liasseDay(millesime))
     const lines = law.accounts[rate]
     return { rate, values: { '1': euros('1'), '2': euros('2'), '3': lines.line3, '4': euros('4'), '5': euros('5'), '6': lines.line6, '7': lines.line7 } as Record<string, number> }
   })
@@ -65,7 +65,7 @@ export function buildForm2059D(answers: LiasseAnswers, millesime: number): Liass
     return { id: `reserve-${line}`, label, ...(computed ? { total: true } : {}), cells: accounts.map((a) => cell(null, `Taxées à ${a.rate} %`, eurosAmount(a.values[line]), 'answer', computed ? { note: COMPUTED } : {})) }
   })
   const fc = (column: string) => centsAt(answers, FLUCTUATION, 'reserve', column)
-  const f = (column: string) => wholeEuros(fc(column))
+  const f = (column: string) => wholeEuros(fc(column), liasseDay(millesime))
   const { closing } = lawForm(
     form2059DPriceFluctuationReserve({ millesime, openingCents: fc('opening'), absorbedCents: fc('absorbed'), withdrawnWithTaxCents: fc('withdrawnWithTax'), withdrawnWithoutTaxCents: fc('withdrawnWithoutTax') }),
     '2059-D-SD',

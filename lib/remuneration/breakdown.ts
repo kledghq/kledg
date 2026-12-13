@@ -4,6 +4,9 @@
  * Pure: built from the simulation, so every output shows the same figures.
  */
 
+import { householdOf, taxDay } from './income-tax'
+import { RULES_YEAR } from './rules'
+import type { RemunerationInputs } from './schemas'
 import type { ScenarioId, ScenarioResult, Simulation } from './simulate'
 
 export const SCENARIO_ORDER: readonly ScenarioId[] = ['allPay', 'allDividends', 'mix', 'optimum']
@@ -57,6 +60,15 @@ export function breakdownRows(simulation: Simulation): BreakdownRow[] {
 }
 
 export const TAXATION_LABELS = { pfu: 'Prélèvement forfaitaire unique (31,4 %)', bareme: 'Barème progressif après abattement de 40 %' } as const
+
+/** The household of a simulation in French, with its parts of quotient familial (CGI art. 194, @kledg/law): "Marié ou pacsé, 2 enfants : 3 parts". */
+export function householdText(inputs: RemunerationInputs): string {
+  const h = householdOf(inputs, taxDay(inputs.ceilingYear ?? RULES_YEAR))
+  const situation = { single: 'Personne seule', married: 'Marié ou pacsé', widowed: 'Veuf' }[h.situation]
+  const children = h.mainChildren + h.alternatingChildren
+  const childText = children === 0 ? 'sans enfant à charge' : `${children}\u00a0enfant${children > 1 ? 's' : ''}${h.alternatingChildren > 0 ? ` dont ${h.alternatingChildren} en résidence alternée` : ''}`
+  return `${situation}, ${childText}\u00a0: ${h.parts.toLocaleString('fr-FR')}\u00a0part${h.parts >= 2 ? 's' : ''}`
+}
 
 export const STATUS_LABELS = { assimile: 'Assimilé salarié', tns: 'Travailleur non salarié (gérant majoritaire)' } as const
 

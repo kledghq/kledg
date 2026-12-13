@@ -9,8 +9,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { incomeTax, salaryAfterDeduction } from '../income-tax'
-import { PASS_CENTS } from '../rules'
+import { householdOf, incomeTax, salaryAfterDeduction, taxDay } from '../income-tax'
 import { employeePay, employeePayForCost, tnsContributions, tnsPayForCost } from '../social-contributions'
 import { optimalCost, simulate, simulateScenario } from '../simulate'
 import { breakdownRows, SCENARIO_ORDER } from '../breakdown'
@@ -20,6 +19,14 @@ import { simpleCardSentence, simpleSplitSentence, SIMPLE_CARD_HINT, SIMPLE_CARD_
 import { jargonIn } from '@/lib/simple/vocabulary'
 
 const k = (euros: number) => Math.round(euros * 100)
+
+/** Plafond annuel de la sécurité sociale 2026 (arrêté du 22 décembre 2025). */
+const PASS_CENTS = k(48_060)
+/** The tax on the incomes of 2026, read from @kledg/law on 31 December 2027 (the scale of LFI 2026, the latest held). */
+const TAX_DAY = taxDay(2026)
+const SINGLE = householdOf({}, TAX_DAY)
+const COUPLE = householdOf({ familySituation: 'married' }, TAX_DAY)
+const COUPLE_ONE_CHILD = householdOf({ familySituation: 'married', children: 1 }, TAX_DAY)
 
 /** A SASU whose président holds the whole capital, single, no other income. */
 const SASU: RemunerationInputs = {
@@ -34,7 +41,7 @@ const SASU: RemunerationInputs = {
   shareBp: 10_000,
   premiumsCents: 0,
   currentAccountCents: 0,
-  householdParts: 1,
+  familySituation: 'single',
   otherIncomeCents: 0,
   dividendTaxation: 'best',
   distributionBp: 10_000,
@@ -47,31 +54,31 @@ const EURL: RemunerationInputs = { ...SASU, status: 'tns', resultBeforePayCents:
 describe('income tax (CGI art. 197, scale of LFI 2026)', () => {
   it('applies the scale per part', () => {
     // (29 579 - 11 600) x 11 % + (30 000 - 29 579) x 30 % = 1 977,69 + 126,30
-    expect(incomeTax(k(30_000), 1).taxCents).toBe(k(2_103.99))
-    expect(incomeTax(k(30_000), 1).marginalRateBp).toBe(3_000)
-    expect(incomeTax(k(11_600), 1).taxCents).toBe(0)
+    expect(incomeTax(k(30_000), SINGLE, TAX_DAY).taxCents).toBe(k(2_103.99))
+    expect(incomeTax(k(30_000), SINGLE, TAX_DAY).marginalRateBp).toBe(3_000)
+    expect(incomeTax(k(11_600), SINGLE, TAX_DAY).taxCents).toBe(0)
   })
 
   it('grants the décote under 1 982 € of tax for a single person', () => {
     // 924 € by the scale; décote 897 - 45,25 % x 924 = 478,89
-    const r = incomeTax(k(20_000), 1)
+    const r = incomeTax(k(20_000), SINGLE, TAX_DAY)
     expect(r.grossTaxCents).toBe(k(924))
     expect(r.decoteCents).toBe(k(478.89))
     expect(r.taxCents).toBe(k(445.11))
   })
 
   it('caps the advantage of each half part above the couple at 1 807 €', () => {
-    const couple = incomeTax(k(150_000), 2)
-    const withChild = incomeTax(k(150_000), 2.5)
+    const couple = incomeTax(k(150_000), COUPLE, TAX_DAY)
+    const withChild = incomeTax(k(150_000), COUPLE_ONE_CHILD, TAX_DAY)
     expect(withChild.capped).toBe(true)
     expect(withChild.taxCents).toBe(couple.taxCents - k(1_807))
   })
 
   it('deducts 10 % for professional expenses within 509 € and 14 555 € (CGI art. 83, 3°)', () => {
-    expect(salaryAfterDeduction(k(40_000))).toBe(k(36_000))
-    expect(salaryAfterDeduction(k(3_000))).toBe(k(2_491))
-    expect(salaryAfterDeduction(k(200_000))).toBe(k(185_445))
-    expect(salaryAfterDeduction(0)).toBe(0)
+    expect(salaryAfterDeduction(k(40_000), TAX_DAY)).toBe(k(36_000))
+    expect(salaryAfterDeduction(k(3_000), TAX_DAY)).toBe(k(2_491))
+    expect(salaryAfterDeduction(k(200_000), TAX_DAY)).toBe(k(185_445))
+    expect(salaryAfterDeduction(0, TAX_DAY)).toBe(0)
   })
 })
 
@@ -246,7 +253,7 @@ describe('PFU against the scale (CGI art. 200 A, 158, 3, 2°)', () => {
 
   it('owes no contribution on high incomes under the threshold, doubled for a couple', () => {
     expect(simulateScenario(SASU, 0).incomeTax.highIncomeContributionCents).toBe(0)
-    const couple = simulateScenario({ ...SASU, otherIncomeCents: k(250_000), householdParts: 2 }, 0)
+    const couple = simulateScenario({ ...SASU, otherIncomeCents: k(250_000), familySituation: 'married' }, 0)
     expect(couple.incomeTax.highIncomeContributionCents).toBe(0)
   })
 
@@ -260,8 +267,9 @@ describe('PFU against the scale (CGI art. 200 A, 158, 3, 2°)', () => {
     const high = simulate({ ...SASU, otherIncomeCents: k(250_000) }).notes.join(' ')
     expect(high).toContain('223 sexies')
     expect(simulate(SASU).notes.join(' ')).not.toContain('223 sexies')
-    expect(simulate({ ...SASU, ceilingYear: 2025 }).notes.join(' ')).toContain('SMIC de 2025')
-    expect(simulate({ ...SASU, ceilingYear: 2027 }).notes.join(' ')).toContain('Le plafond de la sécurité sociale 2027 n’est pas dans Kledg')
+    expect(simulate({ ...SASU, ceilingYear: 2025 }).notes.join(' ')).toMatch(/SMIC, .*impôt sur le revenu de 2025, l’année de l’exercice/)
+    // 2027: the ceiling of 2027 (arrêté held by @kledg/law), the scale of the incomes of 2025, the latest published.
+    expect(simulate({ ...SASU, ceilingYear: 2027 }).notes.join(' ')).toMatch(/Le barème de l’impôt sur les revenus de 2027 n’est pas encore publié\s: celui des revenus de 2025 est appliqué/)
     expect(simulate(SASU).notes.join(' ')).toContain('taux notifié')
     expect(simulate({ ...SASU, accidentRateBp: 120 }).notes.join(' ')).not.toContain('taux notifié')
   })

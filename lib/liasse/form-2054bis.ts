@@ -24,7 +24,7 @@
 
 import { REVALUATION_ROWS, answered, centsAt, rowAnswered, type LiasseAnswers } from './answers'
 import { form2054BisImputedDeficits, form2054BisRevaluation } from '@kledg/law'
-import { cell, check, eurosAmount, lawForm, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
+import { cell, check, eurosAmount, lawForm, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 
 const GRID = 'revaluation2054bis' as const
 const DEFICITS = 'imputedDeficits2054bis' as const
@@ -58,7 +58,7 @@ export function buildForm2054Bis(answers: LiasseAnswers, millesime: number): Lia
     return {
       id: r.id,
       label: r.label,
-      values: [wholeEuros(t.grossIncreaseCents), wholeEuros(t.depreciationIncreaseCents), wholeEuros(t.extraDepreciationCents), wholeEuros(t.residualFractionCents), computed.cumulative, computed.specialProvision],
+      values: [wholeEuros(t.grossIncreaseCents, liasseDay(millesime)), wholeEuros(t.depreciationIncreaseCents, liasseDay(millesime)), wholeEuros(t.extraDepreciationCents, liasseDay(millesime)), wholeEuros(t.residualFractionCents, liasseDay(millesime)), computed.cumulative, computed.specialProvision],
     }
   })
   const totals = law.totals
@@ -68,7 +68,7 @@ export function buildForm2054Bis(answers: LiasseAnswers, millesime: number): Lia
     ...(total ? { total } : {}),
     cells: COLUMNS.map((column, i) => cell(null, column, eurosAmount(values[i]), 'answer', total || i >= 4 ? { note: COMPUTED } : {})),
   })
-  const line1 = wholeEuros(centsAt(answers, DEFICITS, 'cadreB', 'openingFraction'))
+  const line1 = wholeEuros(centsAt(answers, DEFICITS, 'cadreB', 'openingFraction'), liasseDay(millesime))
   const sumOf = (key: 'extraDepreciationCents' | 'residualFractionCents') => typedRows.reduce((s, t) => s + t[key], 0)
   const cadreBLaw = lawForm(
     form2054BisImputedDeficits({

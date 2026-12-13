@@ -52,6 +52,7 @@ import { balance2572, type Balance2572 } from './form-2572'
 import {
   bookAdjustments,
   goodwillAdjustments,
+  goodwillWindow,
   manualAdjustments,
   MANUAL_KINDS,
   parentSubsidiaryAdjustments,
@@ -796,6 +797,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     goodwill: {
       deductibleLabels: goodwillLines.deductible.map((a) => a.label),
       unmatchedBookedCents: goodwill.assets.length === 0 ? goodwill.bookedCents : 0,
+      window: goodwillWindow(fy.endDate),
     },
     scs: context.company.legalType === 'SCS',
     acomptesCoverTax: today <= fy.endDate && mayStopAcomptes(paidCents, computation.corporateTaxCents),

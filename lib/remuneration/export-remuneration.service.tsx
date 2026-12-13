@@ -16,7 +16,7 @@ import { buildCsv } from '@/lib/reports/csv-safe'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { centsToFecAmount } from '@/lib/utils/money'
-import { breakdownRows, DISCLAIMER, SCENARIO_ORDER, STATUS_LABELS } from './breakdown'
+import { breakdownRows, DISCLAIMER, householdText, SCENARIO_ORDER, STATUS_LABELS } from './breakdown'
 import { loadRemuneration, RemunerationQuerySchema, type RemunerationView } from './load-remuneration.service'
 
 export const RemunerationExportQuerySchema = RemunerationQuerySchema.extend({
@@ -46,7 +46,7 @@ function remunerationCsv(view: RemunerationView, companyName: string): string {
       ['Plafond du taux réduit', centsToFecAmount(inputs.reducedRateCeilingCents)],
       ['Part du capital détenue', percent(inputs.shareBp)],
       ['Part distribuée', percent(inputs.distributionBp)],
-      ['Parts du foyer', String(inputs.householdParts).replace('.', ',')],
+      ['Foyer fiscal', householdText(inputs)],
       ['Autres revenus imposables du foyer', centsToFecAmount(inputs.otherIncomeCents)],
       ['Capital social', centsToFecAmount(inputs.capitalCents)],
       ['Réserve légale', centsToFecAmount(inputs.legalReserveCents)],

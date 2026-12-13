@@ -42,7 +42,7 @@
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
 import { form2058CAllocation, form2058CDetail } from '@kledg/law'
-import { amount, cell, check, count, eurosAmount, eurosOf, field, lawForm, manual, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm } from './cells'
+import { amount, cell, check, count, eurosAmount, eurosOf, field, lawForm, manual, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
 import type { VatTotals } from './vat'
 
 export interface Form2058CInput {
@@ -69,7 +69,7 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const debits = (prefixes: string[], except: string[] = []) => pick(prefixes, except).reduce((s, a) => s + a.debitCents, 0)
   /** Debit minus credit over the year (income statement accounts). */
   const charge = (prefixes: string[], except: string[] = []) => pick(prefixes, except).reduce((s, a) => s + a.openingCents + a.debitCents - a.creditCents, 0)
-  const books = (box: string, label: string, cents: number, prefixes: string[], except: string[] = []) => cell(box, label, amount(cents), 'books', { accounts: codes(pick(prefixes, except)) })
+  const books = (box: string, label: string, cents: number, prefixes: string[], except: string[] = []) => cell(box, label, amount(cents, liasseDay(millesime)), 'books', { accounts: codes(pick(prefixes, except)) })
 
   // Affectation du résultat
   const retainedOpening = books('0C', "Report à nouveau figurant au bilan de l'exercice antérieur à celui pour lequel la déclaration est établie", opening(['11']), ['11'])
@@ -117,12 +117,12 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const staffCell = books('YU', "Personnel extérieur à l'entreprise", staff, ['621'])
   const feesCell = books('SS', "Rémunérations d'intermédiaires et honoraires (hors rétrocessions)", fees, ['622'], ['6224'])
   const retrocessionsCell = books('YV', "Rétrocessions d'honoraires, commissions et courtage", retrocessions, ['6224'])
-  const otherExternal = cell('ST', 'Autres comptes', amount(externalTotal - subcontracting - rents - staff - fees - retrocessions), 'books', { note: 'Le reste des autres achats et charges externes.' })
+  const otherExternal = cell('ST', 'Autres comptes', amount(externalTotal - subcontracting - rents - staff - fees - retrocessions, liasseDay(millesime)), 'books', { note: 'Le reste des autres achats et charges externes.' })
   const externalParts = [subcontractingCell, rentsCell, staffCell, feesCell, retrocessionsCell, otherExternal]
   const cetCell = books('YW', 'CFE et CVAE', cet, ['63511'])
-  const otherTaxes = cell('9Z', 'Autres impôts, taxes et versements assimilés', amount(taxesTotal - cet), 'books')
+  const otherTaxes = cell('9Z', 'Autres impôts, taxes et versements assimilés', amount(taxesTotal - cet, liasseDay(millesime)), 'books')
   const divers: LiasseCell[] = [
-    manual('YQ', 'Engagements de crédit-bail mobilier', "Redevances restant à payer des contrats de crédit-bail mobilier : l'annexe ne distingue pas le mobilier de l'immobilier.", input.leasingCommitmentsCents ? amount(input.leasingCommitmentsCents) : undefined),
+    manual('YQ', 'Engagements de crédit-bail mobilier', "Redevances restant à payer des contrats de crédit-bail mobilier : l'annexe ne distingue pas le mobilier de l'immobilier.", input.leasingCommitmentsCents ? amount(input.leasingCommitmentsCents, liasseDay(millesime)) : undefined),
     manual('J7', 'Prix de revient des biens pris en crédit-bail', "Prix de revient d'origine des biens du contrat (notice 2032-NOT-SD)."),
     manual('YR', 'Engagements de crédit-bail immobilier', 'Voir la case YQ.'),
     manual('YS', "Effets portés à l'escompte et non échus", 'Kledg ne suit pas les effets escomptés.'),
@@ -133,18 +133,18 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
     feesCell,
     retrocessionsCell,
     otherExternal,
-    manual('ES', 'Dont cotisations versées aux organisations syndicales et professionnelles', 'Le compte 6281 peut comprendre d\'autres cotisations.', unions > 0 ? amount(unions) : undefined),
+    manual('ES', 'Dont cotisations versées aux organisations syndicales et professionnelles', 'Le compte 6281 peut comprendre d\'autres cotisations.', unions > 0 ? amount(unions, liasseDay(millesime)) : undefined),
     { ...sumCells('ZJ', 'Total du poste correspondant à la ligne FW du tableau n° 2052-SD', externalParts), value: eurosAmount(detail.lines.ZJ), accounts: codes(pick(['604', '605', '606', '608', '609', '61', '62'])) },
     cetCell,
     otherTaxes,
     manual('ZS', 'Dont taxe intérieure de consommation sur les produits énergétiques', 'Kledg ne la distingue pas des autres taxes.'),
     { ...sumCells('YX', 'Total du poste correspondant à la ligne FX du tableau n° 2052-SD', [cetCell, otherTaxes]), value: eurosAmount(detail.lines.YX), accounts: codes(pick(['63'])) },
-    cell('YY', 'Montant de la TVA collectée', amount(input.vat.collectedCents), 'books', { accounts: input.vat.collectedAccounts, note: input.vat.note }),
-    cell('YZ', "Montant de la TVA déductible comptabilisée au cours de l'exercice au titre des biens et services ne constituant pas des immobilisations", amount(input.vat.deductibleCents), 'books', {
+    cell('YY', 'Montant de la TVA collectée', amount(input.vat.collectedCents, liasseDay(millesime)), 'books', { accounts: input.vat.collectedAccounts, note: input.vat.note }),
+    cell('YZ', "Montant de la TVA déductible comptabilisée au cours de l'exercice au titre des biens et services ne constituant pas des immobilisations", amount(input.vat.deductibleCents, liasseDay(millesime)), 'books', {
       accounts: input.vat.deductibleAccounts,
       note: input.vat.note,
     }),
-    manual('0B', 'Montant brut des salaires (cf. la dernière déclaration sociale nominative DSN)', 'Sans les sommes versées aux apprentis sous contrat et aux handicapés (notice 2032-NOT-SD) : la DSN fait foi.', salaries > 0 ? amount(salaries) : undefined),
+    manual('0B', 'Montant brut des salaires (cf. la dernière déclaration sociale nominative DSN)', 'Sans les sommes versées aux apprentis sous contrat et aux handicapés (notice 2032-NOT-SD) : la DSN fait foi.', salaries > 0 ? amount(salaries, liasseDay(millesime)) : undefined),
     manual('0S', "Montant de la plus-value constatée en franchise d'impôt lors de la première option pour le régime simplifié d'imposition", 'Seulement pour les entreprises concernées depuis 1984.'),
     manual('ZK', 'Taux d\'intérêt le plus élevé servi aux associés à raison des sommes mises à la disposition de la société', 'Selon les conventions de comptes courants : Kledg ne connaît pas les taux.'),
     input.subsidiaries.unreachable > 0

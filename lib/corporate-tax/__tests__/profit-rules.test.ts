@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { bookAdjustments, goodwillAdjustments, isDeductibleGoodwill, provisionAdjustments } from '../adjustments'
+import { bookAdjustments, goodwillAdjustments, goodwillWindow, isDeductibleGoodwill, provisionAdjustments } from '../adjustments'
 import { corporateTaxChecks, type CheckInput } from '../checks'
 import { bookAssetsCents, nonProfessionalAssetsTest, passiveIncomeOf, passiveSharePercent } from '../non-professional-assets'
 
@@ -63,7 +63,7 @@ describe('taxe sur les actifs non professionnels (CGI art. 235 ter C)', () => {
 
   it('flags the exercices closed from 31 December 2026 with assets of 5 M€ or more and passive income above half', () => {
     const test = nonProfessionalAssetsTest({ endDate: '2026-12-31', accounts: holding, rentsIn706: false })
-    expect(test).toMatchObject({ applies: true, assetsOver: true, passiveOver: true, possible: true })
+    expect(test).toMatchObject({ applies: true, assetsOver: true, passiveOver: true, possible: true, firstClosing: '2026-12-31' })
     expect(passiveSharePercent(test)).toBe(70)
     expect(nonProfessionalAssetsTest({ endDate: '2026-12-30', accounts: holding, rentsIn706: false }).possible).toBe(false)
     // Exactly half is not "plus de 50 %"
@@ -81,6 +81,7 @@ describe('taxe sur les actifs non professionnels (CGI art. 235 ter C)', () => {
     expect(check?.detail).toMatch(/235 ter C/)
     expect(check?.detail).toMatch(/personne physique/)
     expect(check?.detail).toMatch(/63516/)
+    expect(check?.detail).toContain('clos à compter du 31 décembre 2026')
     expect(corporateTaxChecks({ ...base, nonProfessionalAssets: { ...test, possible: false } }).map((c) => c.id)).not.toContain('non-professional-assets')
   })
 
@@ -110,9 +111,12 @@ describe('fonds commercial (CGI art. 39, 1, 2°)', () => {
   })
 
   it('reminds of the related-party exclusion, and warns on 2807 booked without a fonds in the register', () => {
-    const checks = corporateTaxChecks({ ...base, goodwill: { deductibleLabels: ['Fonds du port'], unmatchedBookedCents: e(1_000) } }).filter((c) => c.id === 'goodwill')
+    const checks = corporateTaxChecks({ ...base, goodwill: { deductibleLabels: ['Fonds du port'], unmatchedBookedCents: e(1_000), window: goodwillWindow('2026-12-31') } }).filter((c) => c.id === 'goodwill')
     expect(checks.map((c) => c.severity)).toEqual(['info', 'warning'])
     expect(checks[0].detail).toMatch(/entreprise liée/)
+    // The window of the text in force at the closing (goodwillAmortisation().windowStart and windowEnd)
+    expect(checks[0].detail).toContain('entre le 1 janvier 2022 et le 31 décembre 2029')
+    expect(goodwillWindow('2026-01-31')).toEqual({ start: '2022-01-01', end: '2025-12-31' })
   })
 })
 

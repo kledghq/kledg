@@ -39,7 +39,7 @@
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
 import { form2057Debts, form2057Receivables } from '@kledg/law'
-import { amount, cell, check, eurosAmount, eurosOf, lawForm, manual, sumCells, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
+import { amount, cell, check, eurosAmount, eurosOf, lawForm, manual, sumCells, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 
 interface LineDef {
   id: string
@@ -145,7 +145,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   const receivableCents: Partial<Record<ReceivableBox, number>> = {}
   for (const def of RECEIVABLES) {
     const g = receivables.get(def.id)!
-    const gross = cell(def.box, 'Montant brut', amount(g.cents), 'books', { accounts: g.accounts })
+    const gross = cell(def.box, 'Montant brut', amount(g.cents, liasseDay(millesime)), 'books', { accounts: g.accounts })
     receivableGross.push(gross)
     receivableCents[def.box as ReceivableBox] = g.cents
     const [shortBox, longBox] = def.split ?? [null, null]
@@ -153,7 +153,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
       rm === null
         ? [manual(shortBox, 'À 1 an au plus', ASK_RECEIVABLES), manual(longBox, "À plus d'un an", ASK_RECEIVABLES)]
         : rm.overOneYearCents === 0
-          ? [cell(shortBox, 'À 1 an au plus', amount(g.cents), 'answer', { note: "Aucune créance à plus d'un an (réponse de l'annexe)." }), cell(longBox, "À plus d'un an", amount(0), 'answer')]
+          ? [cell(shortBox, 'À 1 an au plus', amount(g.cents, liasseDay(millesime)), 'answer', { note: "Aucune créance à plus d'un an (réponse de l'annexe)." }), cell(longBox, "À plus d'un an", amount(0, liasseDay(millesime)), 'answer')]
           : [manual(shortBox, 'À 1 an au plus', SPLIT_BY_HAND), manual(longBox, "À plus d'un an", SPLIT_BY_HAND)]
     receivableRows.push({ id: `receivable-${def.id}`, label: def.label, cells: [gross, ...split] })
     if (def.id === 'customers') {
@@ -172,17 +172,17 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
     total: true,
     cells: [
       vt,
-      rm === null ? manual('VU', 'À 1 an au plus', ASK_RECEIVABLES) : { ...cell('VU', 'À 1 an au plus', eurosAmount(vtEuros - wholeEuros(rm.overOneYearCents)), 'answer'), ...(vt.pending ? { pending: vt.pending } : {}) },
-      rm === null ? manual('VV', "À plus d'un an", ASK_RECEIVABLES) : cell('VV', "À plus d'un an", amount(rm.overOneYearCents), 'answer', { note: "Part répondue dans l'annexe." }),
+      rm === null ? manual('VU', 'À 1 an au plus', ASK_RECEIVABLES) : { ...cell('VU', 'À 1 an au plus', eurosAmount(vtEuros - wholeEuros(rm.overOneYearCents, liasseDay(millesime))), 'answer'), ...(vt.pending ? { pending: vt.pending } : {}) },
+      rm === null ? manual('VV', "À plus d'un an", ASK_RECEIVABLES) : cell('VV', "À plus d'un an", amount(rm.overOneYearCents, liasseDay(millesime)), 'answer', { note: "Part répondue dans l'annexe." }),
     ],
   })
   const loansGranted = sumOf(input.accounts, ['274'], 'debit')
   const loansRepaid = sumOf(input.accounts, ['274'], 'credit')
   const associatesDebit = input.accounts.filter((a) => a.code.startsWith('455')).reduce((s, a) => s + Math.max(balanceOf(a), 0), 0)
   const receivableNotes = [
-    cell('VD', 'Montant des prêts accordés en cours d\'exercice', amount(loansGranted), 'books', { accounts: ['274'] }),
-    cell('VE', 'Montant des remboursements obtenus en cours d\'exercice', amount(loansRepaid), 'books', { accounts: ['274'] }),
-    manual('VF', 'Prêts et avances consentis aux associés (personnes physiques)', "Kledg ne distingue pas les associés personnes physiques dans le compte 455.", associatesDebit > 0 ? amount(associatesDebit) : undefined),
+    cell('VD', 'Montant des prêts accordés en cours d\'exercice', amount(loansGranted, liasseDay(millesime)), 'books', { accounts: ['274'] }),
+    cell('VE', 'Montant des remboursements obtenus en cours d\'exercice', amount(loansRepaid, liasseDay(millesime)), 'books', { accounts: ['274'] }),
+    manual('VF', 'Prêts et avances consentis aux associés (personnes physiques)', "Kledg ne distingue pas les associés personnes physiques dans le compte 455.", associatesDebit > 0 ? amount(associatesDebit, liasseDay(millesime)) : undefined),
   ]
 
   // Cadre B
@@ -191,7 +191,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
     dm === null
       ? [manual(null, 'À 1 an au plus', ASK_DEBTS), manual(null, "À plus d'1 an et 5 ans au plus", ASK_DEBTS), manual(null, 'À plus de 5 ans', ASK_DEBTS)]
       : dm.overOneYearCents === 0
-        ? [cell(null, 'À 1 an au plus', amount(g), 'answer', { note: "Aucune dette à plus d'un an (réponse de l'annexe)." }), cell(null, "À plus d'1 an et 5 ans au plus", amount(0), 'answer'), cell(null, 'À plus de 5 ans', amount(0), 'answer')]
+        ? [cell(null, 'À 1 an au plus', amount(g, liasseDay(millesime)), 'answer', { note: "Aucune dette à plus d'un an (réponse de l'annexe)." }), cell(null, "À plus d'1 an et 5 ans au plus", amount(0, liasseDay(millesime)), 'answer'), cell(null, 'À plus de 5 ans', amount(0, liasseDay(millesime)), 'answer')]
         : [manual(null, 'À 1 an au plus', SPLIT_BY_HAND), manual(null, "À plus d'1 an et 5 ans au plus", SPLIT_BY_HAND), manual(null, 'À plus de 5 ans', SPLIT_BY_HAND)]
   const debtRows: LiasseRow[] = []
   const debtGross: LiasseCell[] = []
@@ -204,8 +204,8 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
       const loanAccounts = g.accounts.filter((code) => code.startsWith('164'))
       const loanCents = input.accounts.filter((a) => loanAccounts.includes(a.code)).reduce((s, a) => s - balanceOf(a), 0)
       const why = "Kledg ne connaît pas la durée à l'origine des emprunts du compte 164 : répartissez-les entre ces deux lignes."
-      const short = loanCents === 0 ? cell('VG', 'Montant brut', amount(g.cents), 'books', { accounts: g.accounts, note: 'Découverts et concours bancaires, à un an au plus à l\'origine.' }) : manual('VG', 'Montant brut', why, amount(g.cents - loanCents))
-      const long = loanCents === 0 ? cell('VH', 'Montant brut', amount(0), 'books') : manual('VH', 'Montant brut', why, amount(loanCents))
+      const short = loanCents === 0 ? cell('VG', 'Montant brut', amount(g.cents, liasseDay(millesime)), 'books', { accounts: g.accounts, note: 'Découverts et concours bancaires, à un an au plus à l\'origine.' }) : manual('VG', 'Montant brut', why, amount(g.cents - loanCents, liasseDay(millesime)))
+      const long = loanCents === 0 ? cell('VH', 'Montant brut', amount(0, liasseDay(millesime)), 'books') : manual('VH', 'Montant brut', why, amount(loanCents, liasseDay(millesime)))
       debtGross.push(short, long)
       if (loanCents === 0) {
         vyCents += g.cents
@@ -216,7 +216,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
       debtRows.push({ id: 'debt-bank-long', label: "Emprunts et dettes auprès des établissements de crédit : à plus d'1 an à l'origine", cells: [long, ...byHand(debtSplit(0))] })
       continue
     }
-    const gross = cell(def.box, 'Montant brut', amount(g.cents), 'books', { accounts: g.accounts })
+    const gross = cell(def.box, 'Montant brut', amount(g.cents, liasseDay(millesime)), 'books', { accounts: g.accounts })
     debtGross.push(gross)
     vyCents += g.cents
     debtCents[def.box as DebtBox] = g.cents
@@ -238,8 +238,8 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   // Kledg holds the parts at more than one and five years for all the debts,
   // not line by line, so form2057Debts cannot split them: the totals of the
   // columns are those of the annexe.
-  const overFive = dm ? wholeEuros(dm.overFiveYearsCents) : 0
-  const oneToFive = dm ? wholeEuros(dm.overOneYearCents - dm.overFiveYearsCents) : 0
+  const overFive = dm ? wholeEuros(dm.overFiveYearsCents, liasseDay(millesime)) : 0
+  const oneToFive = dm ? wholeEuros(dm.overOneYearCents - dm.overFiveYearsCents, liasseDay(millesime)) : 0
   debtRows.push({
     id: 'debt-total',
     label: 'Totaux',
@@ -255,9 +255,9 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   const loanExcept = ['1688', '169']
   const associatesCredit = input.accounts.filter((a) => a.code.startsWith('455')).reduce((s, a) => s + Math.max(-balanceOf(a), 0), 0)
   const debtNotes = [
-    cell('VJ', "Emprunts souscrits en cours d'exercice", amount(sumOf(input.accounts, loanPrefixes, 'credit', loanExcept)), 'books', { accounts: ['16'], note: 'Crédits des comptes 16, intérêts courus (1688) exclus.' }),
-    cell('VK', "Emprunts remboursés en cours d'exercice", amount(sumOf(input.accounts, loanPrefixes, 'debit', loanExcept)), 'books', { accounts: ['16'] }),
-    manual('VL', 'Montant des divers emprunts et dettes contractés auprès des associés personnes physiques', "Kledg ne distingue pas les associés personnes physiques dans le compte 455.", associatesCredit > 0 ? amount(associatesCredit) : undefined),
+    cell('VJ', "Emprunts souscrits en cours d'exercice", amount(sumOf(input.accounts, loanPrefixes, 'credit', loanExcept), liasseDay(millesime)), 'books', { accounts: ['16'], note: 'Crédits des comptes 16, intérêts courus (1688) exclus.' }),
+    cell('VK', "Emprunts remboursés en cours d'exercice", amount(sumOf(input.accounts, loanPrefixes, 'debit', loanExcept), liasseDay(millesime)), 'books', { accounts: ['16'] }),
+    manual('VL', 'Montant des divers emprunts et dettes contractés auprès des associés personnes physiques', "Kledg ne distingue pas les associés personnes physiques dans le compte 455.", associatesCredit > 0 ? amount(associatesCredit, liasseDay(millesime)) : undefined),
   ]
 
   const checks: LiasseCheck[] = []

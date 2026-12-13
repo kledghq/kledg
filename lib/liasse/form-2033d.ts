@@ -13,7 +13,7 @@
  *   of the notice 2033-NOT-SD, never computed by Kledg.
  */
 
-import { amount, cell, field, manual, type LiasseForm } from './cells'
+import { amount, cell, field, manual, type LiasseForm, liasseDay } from './cells'
 import { DEFICIT_CODES_2033D, deficitsSection, type DeficitsInput } from './deficits'
 import { provisions2033D, type ProvisionsInput } from './provisions'
 import type { VatTotals } from './vat'
@@ -35,8 +35,8 @@ export function buildForm2033D(input: Form2033DInput, millesime: number): Liasse
     manual('381', 'Primes et cotisations complémentaires facultatives', "Cotisations facultatives de l'exploitant ou du gérant (article 154 bis du CGI) : elles ne se distinguent pas dans les comptes."),
     manual('325', 'Dont montant déductible des cotisations facultatives Madelin (I de l’art. 154 bis du CGI)', 'Voir la case 381.'),
     manual('327', "Dont cotisations facultatives aux nouveaux plans d'épargne retraite", 'Voir la case 381.'),
-    cell('374', 'Montant de la TVA collectée', amount(input.vat.collectedCents), 'books', { accounts: input.vat.collectedAccounts, note: input.vat.note }),
-    cell('378', 'Montant de la TVA déductible sur biens et services (sauf immobilisations)', amount(input.vat.deductibleCents), 'books', { accounts: input.vat.deductibleAccounts, note: input.vat.note }),
+    cell('374', 'Montant de la TVA collectée', amount(input.vat.collectedCents, liasseDay(millesime)), 'books', { accounts: input.vat.collectedAccounts, note: input.vat.note }),
+    cell('378', 'Montant de la TVA déductible sur biens et services (sauf immobilisations)', amount(input.vat.deductibleCents, liasseDay(millesime)), 'books', { accounts: input.vat.deductibleAccounts, note: input.vat.note }),
     manual('399', "Montant des prélèvements personnels de l'exploitant", "Prélèvements de marchandises ou de services par l'exploitant ou le dirigeant, au coût réel ou au prix normal de facturation (notice 2033-NOT-SD) : Kledg ne les distingue pas."),
     manual('398', "Aides perçues ayant donné droit à la réduction d'impôt prévue au 4 de l'article 238 bis du CGI pour l'entreprise donatrice", 'Mécénat reçu : à indiquer par la société bénéficiaire.'),
     manual('397', "Montant de l'investissement reçu qui a donné lieu à amortissement exceptionnel chez l'entreprise investisseur dans le cadre de l'article 217 octies du CGI", "Information détenue par l'investisseur."),

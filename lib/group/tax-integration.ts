@@ -56,7 +56,8 @@
  *    have to be reviewed in that light.
  */
 
-import { applyRate, deficitCap, parentQuotePart, reducedRateCeiling, reducedRateTurnover, roundToEuro, socialContributionOf, taxAtRates } from '@/lib/corporate-tax/rules'
+import { dividendCostShare, groupDividendDeduction, groupHolding } from '@kledg/law'
+import { deficitCap, held, reducedRateCeiling, reducedRateTurnover, roundToEuro, socialContributionOf, taxAtRates } from '@/lib/corporate-tax/rules'
 import { formatCentsFr } from '@/lib/utils/money'
 
 const INTEGRATION_SOURCES = {
@@ -78,12 +79,33 @@ export type IntegrationSourceKey = keyof typeof INTEGRATION_SOURCES
 const INTEGRATION_NOTICE =
   'Simulation indicative de l’intégration fiscale pour un exercice, à faire vérifier par votre expert-comptable\u00a0: Kledg n’exerce pas l’option et ne dépose rien. Les retraitements que les livres ne montrent pas sont listés et ne comptent que si vous saisissez leur montant.'
 
-/** Quote-part de frais et charges on dividends between companies members of a group for more than one exercice (art. 216, I, 1°). */
-const GROUP_QUOTE_PART_BP = 100
-/** Dividends between members outside the régime mère-fille: deducted at 99 % (art. 223 B). */
-const NON_PARENT_DEDUCTION_BP = 9_900
-/** Holding giving access to the group (art. 223 A). */
-const INTEGRATION_MIN_BP = 9_500
+/** Holding giving access to the group on `asOf` (art. 223 A, I: 95 %), in basis points: `groupHolding().thresholdRate` (versions from 2014). */
+export function integrationThresholdBp(asOf: string): number {
+  const rule = held(groupHolding({ asOf, capitalSecurities: 1, heldSecurities: 0 }), 'le seuil de détention de l’intégration fiscale (CGI, art. 223 A)', asOf)
+  return Math.round(rule.thresholdRate * 10_000)
+}
+
+/**
+ * What dividends between members take off the résultat d'ensemble once the
+ * payer has been a member for more than one exercice (or would, for the
+ * first exercice): under the régime mère-fille, the quote-part of 5 % less
+ * that of art. 216, I, 1° within the group (`dividendCostShare`: 1 % from
+ * 2016) and, before 2016, the quote-part art. 223 B takes off
+ * (`groupDividendDeduction`); outside it, 100 % until 2018 and 99 % from
+ * 2019 (`groupDividendDeduction`).
+ */
+export function groupDividendEffect(asOf: string, dividendsCents: number, parentRegime: boolean, membersForMoreThanOneExercice: boolean): { amountCents: number; groupRate: number; outsideRate: number; deductedRate: number; costShareDeductedCents: number } {
+  const what = 'le régime des dividendes entre sociétés du groupe (CGI, art. 216 et 223 B)'
+  const deduction = held(groupDividendDeduction({ asOf, dividendsCents, parentSubsidiaryRegime: parentRegime, payerMemberForMoreThanOneExercice: membersForMoreThanOneExercice }), what, asOf)
+  const outside = held(dividendCostShare({ asOf, dividendsCents }), what, asOf)
+  const inGroup = held(dividendCostShare({ asOf, dividendsCents, sameTaxGroup: true, membersForMoreThanOneExercice }), what, asOf)
+  const offCents = parentRegime ? outside.costShareCents - inGroup.costShareCents + deduction.costShareDeductedCents : deduction.deductedCents
+  const amountCents = offCents === 0 ? 0 : -offCents
+  return { amountCents, groupRate: inGroup.rate, outsideRate: outside.rate, deductedRate: deduction.deductedRate, costShareDeductedCents: deduction.costShareDeductedCents }
+}
+
+/** A rate (0.99) in French: "99 %". */
+const percentFr = (rate: number) => `${(Math.round(rate * 10_000) / 100).toString().replace('.', ',')}\u00a0%`
 
 export interface IntegrationCompanyInput {
   id: string
@@ -230,7 +252,7 @@ const minOne = (a: Ratio): Ratio => (a.n > a.d ? ONE_RATIO : a)
 /** The fraction in basis points, rounded down: 94,9968 % is 9 499, never 9 500. */
 const floorBp = (a: Ratio): number => Number((a.n * BigInt(10_000)) / a.d)
 /** At least 95 %, compared exactly: n / d >= 9 500 / 10 000. */
-const reachesThreshold = (a: Ratio): boolean => a.n * BigInt(10_000) >= BigInt(INTEGRATION_MIN_BP) * a.d
+const reachesThreshold = (a: Ratio, thresholdBp: number): boolean => a.n * BigInt(10_000) >= BigInt(thresholdBp) * a.d
 
 /**
  * The parent's holding in each company through the members only (art. 223
@@ -248,7 +270,7 @@ const reachesThreshold = (a: Ratio): boolean => a.n * BigInt(10_000) >= BigInt(I
  * the threshold; the basis points returned are rounded down, so a holding
  * shown at 95 % is one.
  */
-export function integrationInterests(parentId: string, companyIds: readonly string[], holdings: ReadonlyArray<{ holderId: string; companyId: string; bp: number }>): Map<string, number> {
+export function integrationInterests(parentId: string, companyIds: readonly string[], holdings: ReadonlyArray<{ holderId: string; companyId: string; bp: number }>, thresholdBp: number): Map<string, number> {
   const direct = new Map<string, Map<string, Ratio>>()
   for (const h of holdings) {
     if (h.bp <= 0 || h.holderId === h.companyId) continue
@@ -267,7 +289,7 @@ export function integrationInterests(parentId: string, companyIds: readonly stri
       for (const [holder, fraction] of direct.get(id) ?? []) if (members.has(holder)) total = addRatio(total, fraction)
       next.set(id, minOne(total))
     }
-    const nextMembers = new Set([parentId, ...companyIds.filter((id) => id !== parentId && reachesThreshold(next.get(id) ?? ZERO_RATIO))])
+    const nextMembers = new Set([parentId, ...companyIds.filter((id) => id !== parentId && reachesThreshold(next.get(id) ?? ZERO_RATIO, thresholdBp))])
     const stable =
       nextMembers.size === members.size &&
       [...nextMembers].every((id) => members.has(id)) &&
@@ -317,6 +339,7 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
   const parentYear = parent.fiscalYear
   // Day the rules of @kledg/law are read at: the parent's closing day
   const asOf = parentYear?.endDate ?? new Date().toISOString().slice(0, 10)
+  const thresholdBp = integrationThresholdBp(asOf)
 
   // 1. The parent can head a group.
   const parentChecks: IntegrationCheck[] = [
@@ -329,14 +352,14 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
     },
     {
       id: 'parent-not-held',
-      label: 'La holding n’est pas elle-même détenue à 95 % ou plus par une société soumise à l’impôt sur les sociétés',
+      label: `La holding n’est pas elle-même détenue à ${formatBp(thresholdBp)} ou plus par une société soumise à l’impôt sur les sociétés`,
       status: input.parentHeldByCompany === null ? 'check' : input.parentHeldByCompany ? 'ko' : 'ok',
       detail:
         input.parentHeldByCompany === null
           ? 'Les associés de la holding ne sont pas tous connus\u00a0: à vérifier.'
           : input.parentHeldByCompany
-            ? 'Une société détient 95 % ou plus de la holding\u00a0: c’est elle qui pourrait être la tête du groupe.'
-            : 'Aucune société ne détient 95 % ou plus de la holding.',
+            ? `Une société détient ${formatBp(thresholdBp)} ou plus de la holding\u00a0: c’est elle qui pourrait être la tête du groupe.`
+            : `Aucune société ne détient ${formatBp(thresholdBp)} ou plus de la holding.`,
       source: 'bofipDetention',
     },
     {
@@ -368,6 +391,7 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
     input.holdingId,
     input.companies.map((c) => c.id),
     input.holdings,
+    thresholdBp,
   )
   const memberships: IntegrationMembership[] = input.companies.map((c) => {
     if (c.id === input.holdingId) return { companyId: c.id, name: c.name, role: c.role, interestBp: null, member: parentOk, checks: parentChecks }
@@ -376,8 +400,8 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
     const checks: IntegrationCheck[] = [
       {
         id: 'detention',
-        label: 'Détenue à 95 % au moins par la holding, directement ou par des sociétés du groupe',
-        status: bp >= INTEGRATION_MIN_BP ? 'ok' : 'ko',
+        label: `Détenue à ${formatBp(thresholdBp)} au moins par la holding, directement ou par des sociétés du groupe`,
+        status: bp >= thresholdBp ? 'ok' : 'ko',
         detail: `Détention par la holding et les membres du groupe\u00a0: ${formatBp(bp)}.`,
         source: 'cgiAnn3',
       },
@@ -418,9 +442,12 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
   let firstExerciceDividends = false
   for (const d of input.dividends) {
     if (!memberIds.has(d.receiverId) || !memberIds.has(d.payerId) || d.cents <= 0) continue
-    const cents = d.parentRegime ? -(parentQuotePart(asOf, d.cents) - applyRate(d.cents, GROUP_QUOTE_PART_BP)) : -applyRate(d.cents, NON_PARENT_DEDUCTION_BP)
-    if (!established) {
-      // First exercice of the group: neither the 1 % quote-part nor the 99 % deduction (art. 216, I, 1°; art. 223 B).
+    // What the law gives for the exercice simulated, and once the companies are members for more than one exercice
+    const effect = groupDividendEffect(asOf, d.cents, d.parentRegime, established)
+    const later = established ? effect : groupDividendEffect(asOf, d.cents, d.parentRegime, true)
+    const cents = later.amountCents
+    if (effect.amountCents !== later.amountCents) {
+      // First exercice of the group: neither the reduced quote-part nor the deduction (art. 216, I, 1°; art. 223 B).
       firstExerciceDividends = true
       adjustments.push({
         id: `dividends-${d.receiverId}-${d.payerId}`,
@@ -428,35 +455,44 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
         amountCents: 0,
         origin: 'info',
         detail: d.parentRegime
-          ? `Sur ${formatCentsFr(d.cents)} de dividendes, la quote-part de frais et charges reste de 5 % tant que les deux sociétés ne sont pas membres du groupe depuis plus d’un exercice\u00a0; ensuite elle passe à 1 % (${formatCentsFr(cents)} sur le résultat d’ensemble).`
-          : `Dividendes hors régime mère-fille\u00a0: ils restent imposés tant que les deux sociétés ne sont pas membres du groupe depuis plus d’un exercice\u00a0; ensuite 99 % en sont déduits (${formatCentsFr(cents)} sur le résultat d’ensemble).`,
+          ? `Sur ${formatCentsFr(d.cents)} de dividendes, la quote-part de frais et charges reste de ${percentFr(later.outsideRate)} tant que les deux sociétés ne sont pas membres du groupe depuis plus d’un exercice\u00a0; ensuite elle passe à ${percentFr(later.groupRate)} (${formatCentsFr(cents)} sur le résultat d’ensemble).`
+          : `Dividendes hors régime mère-fille\u00a0: ils restent imposés tant que les deux sociétés ne sont pas membres du groupe depuis plus d’un exercice\u00a0; ensuite ${percentFr(later.deductedRate)} en sont déduits (${formatCentsFr(cents)} sur le résultat d’ensemble).`,
         source: d.parentRegime ? 'cgi216' : 'cgi223',
       })
       continue
     }
-    if (d.parentRegime) {
+    if (d.parentRegime && effect.costShareDeductedCents > 0) {
       adjustments.push({
         id: `dividends-${d.receiverId}-${d.payerId}`,
-        label: `Dividendes de ${nameOf(d.payerId)} à ${nameOf(d.receiverId)}\u00a0: quote-part de 1 % au lieu de 5 %`,
+        label: `Dividendes de ${nameOf(d.payerId)} à ${nameOf(d.receiverId)}\u00a0: quote-part de frais et charges retranchée`,
         amountCents: cents,
         origin: 'books',
-        detail: `Sur ${formatCentsFr(d.cents)} de dividendes, la quote-part de frais et charges passe de 5 % à 1 %.`,
+        detail: `Sur ${formatCentsFr(d.cents)} de dividendes, la quote-part de frais et charges de ${percentFr(effect.outsideRate)} est retranchée du résultat d’ensemble (CGI, art. 223 B).`,
+        source: 'cgi223',
+      })
+    } else if (d.parentRegime) {
+      adjustments.push({
+        id: `dividends-${d.receiverId}-${d.payerId}`,
+        label: `Dividendes de ${nameOf(d.payerId)} à ${nameOf(d.receiverId)}\u00a0: quote-part de ${percentFr(effect.groupRate)} au lieu de ${percentFr(effect.outsideRate)}`,
+        amountCents: cents,
+        origin: 'books',
+        detail: `Sur ${formatCentsFr(d.cents)} de dividendes, la quote-part de frais et charges passe de ${percentFr(effect.outsideRate)} à ${percentFr(effect.groupRate)}.`,
         source: 'bofipDividendes',
       })
     } else {
       adjustments.push({
         id: `dividends-${d.receiverId}-${d.payerId}`,
-        label: `Dividendes de ${nameOf(d.payerId)} à ${nameOf(d.receiverId)} hors régime mère-fille\u00a0: déduits à 99 %`,
+        label: `Dividendes de ${nameOf(d.payerId)} à ${nameOf(d.receiverId)} hors régime mère-fille\u00a0: déduits à ${percentFr(effect.deductedRate)}`,
         amountCents: cents,
         origin: 'books',
-        detail: 'Dividendes entre sociétés du groupe imposés dans le résultat de la société qui les reçoit\u00a0: 99 % en sont déduits.',
+        detail: `Dividendes entre sociétés du groupe imposés dans le résultat de la société qui les reçoit\u00a0: ${percentFr(effect.deductedRate)} en sont déduits.`,
         source: 'cgi223',
       })
     }
   }
   if (firstExerciceDividends) {
     warnings.push(
-      'Dividendes entre sociétés du groupe\u00a0: la quote-part de 1 % et la déduction de 99 % ne valent que pour des sociétés membres du groupe depuis plus d’un exercice (CGI, art. 216, I, 1° et 223 B). La simulation est celle du premier exercice du groupe\u00a0; indiquez que le groupe existe depuis plus d’un exercice pour les appliquer.',
+      'Dividendes entre sociétés du groupe\u00a0: la quote-part réduite et la déduction ne valent que pour des sociétés membres du groupe depuis plus d’un exercice (CGI, art. 216, I, 1° et 223 B). La simulation est celle du premier exercice du groupe\u00a0; indiquez que le groupe existe depuis plus d’un exercice pour les appliquer.',
     )
   }
   for (const f of input.managementFees) {
@@ -488,7 +524,7 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
 
   const results = members.map((c) => ({ companyId: c.id, name: c.name, resultBeforeDeficitsCents: c.resultBeforeDeficitsCents }))
   const sumOfResultsCents = results.reduce((s, r) => s + r.resultBeforeDeficitsCents, 0)
-  const resultBeforeDeficitsCents = roundToEuro(sumOfResultsCents + adjustments.reduce((s, a) => s + (a.origin === 'info' ? 0 : a.amountCents), 0))
+  const resultBeforeDeficitsCents = roundToEuro(sumOfResultsCents + adjustments.reduce((s, a) => s + (a.origin === 'info' ? 0 : a.amountCents), 0), asOf)
 
   // 4. Deficits from before the group: each on its own profit, within art. 209, I on the total.
   const byCompany = members.map((c) => {
@@ -497,7 +533,7 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
   })
   const openingCents = byCompany.reduce((s, b) => s + Math.max(b.openingCents ?? 0, 0), 0)
   const usableCents = byCompany.reduce((s, b) => s + b.usableCents, 0)
-  const imputedCents = roundToEuro(Math.min(usableCents, deficitCap(asOf, resultBeforeDeficitsCents)))
+  const imputedCents = roundToEuro(Math.min(usableCents, deficitCap(asOf, resultBeforeDeficitsCents)), asOf)
   const groupDeficitCents = resultBeforeDeficitsCents < 0 ? -resultBeforeDeficitsCents : 0
   if (members.some((c) => c.deficitsOpeningCents === null)) {
     warnings.push('Les déficits antérieurs d’une société ne sont pas connus (sa page Impôt sur les sociétés)\u00a0: comptés à zéro.')

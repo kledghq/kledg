@@ -39,9 +39,6 @@ import { nonProfessionalAssetsTax } from '@kledg/law'
 
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 
-/** First closing day the tax is due for (LF 2026, art. 7, II). */
-// LAW-MISSING: first exercice the tax applies to (exercices closed from 31 December 2026), loi n° 2026-103 du 19 février 2026, art. 7, II (outside the CGI)
-export const NON_PROFESSIONAL_ASSETS_FIRST_CLOSING = '2026-12-31'
 /**
  * Sub-account where Kledg expects the tax when it is booked: 6351 impôts
  * directs (sauf impôts sur les bénéfices), a sub-account the PCG leaves
@@ -106,6 +103,8 @@ export interface NonProfessionalAssetsTest {
   passiveOver: boolean
   /** The two conditions Kledg can read are met: the user confirms the third. */
   possible: boolean
+  /** First closing day the tax is due for (`firstClosing`); null when @kledg/law holds no text for the day. */
+  firstClosing: string | null
 }
 
 export function nonProfessionalAssetsTest(input: NonProfessionalAssetsInput): NonProfessionalAssetsTest {
@@ -113,10 +112,11 @@ export function nonProfessionalAssetsTest(input: NonProfessionalAssetsInput): No
   const { passiveCents, productsCents } = passiveIncomeOf(input.accounts, { rentsIn706: input.rentsIn706 })
   // The conditions of I, A, 1° and 3° from @kledg/law (the holding of 2° is the user's to confirm)
   const rule = nonProfessionalAssetsTax({ asOf: input.endDate, assetsMarketValueCents: assetsCents, naturalPersonShare: 0, passiveIncomeCents: passiveCents, operatingAndFinancialIncomeCents: productsCents, baseCents: 0 })
-  const applies = rule.applicable && input.endDate >= NON_PROFESSIONAL_ASSETS_FIRST_CLOSING
+  // The exercices closed from `firstClosing` (loi n° 2026-103 du 19 février 2026, art. 7, II)
+  const applies = rule.applicable && rule.exerciceConcerned
   const assetsOver = rule.applicable && rule.assetsConditionMet
   const passiveOver = rule.applicable && productsCents > 0 && rule.passiveIncomeConditionMet
-  return { applies, assetsCents, passiveCents, productsCents, assetsOver, passiveOver, possible: applies && assetsOver && passiveOver }
+  return { applies, assetsCents, passiveCents, productsCents, assetsOver, passiveOver, possible: applies && assetsOver && passiveOver, firstClosing: rule.applicable ? rule.firstClosing : null }
 }
 
 /** Passive share in whole percent, rounded down (shown in the check). */
