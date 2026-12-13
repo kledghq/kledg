@@ -120,7 +120,7 @@ export interface YearEndInventory {
     toCorrect: number
     /** Goodwill whose yearly impairment test is not recorded for this closing. */
     goodwillToTest: number
-    /** Foreign currencies whose closing rate is expected, or whose earlier provision is to reverse. */
+    /** Foreign currencies whose closing rate is expected, whose entries are to prepare or to correct, or whose earlier provision is to reverse. */
     currenciesToConvert: number
   }
 }
@@ -208,7 +208,8 @@ export async function getYearEndInventory(companyId: string, fiscalYearId: strin
     year,
   )
   const foreign = await loadForeignCurrencyClosing(companyId, year, years, client)
-  const currencies = foreign.currencies.filter((c) => c.status !== 'up_to_date' || c.warnings.length > 0)
+  // A currency converted without any difference stays listed with its rate: it reads as evaluated
+  const currencies = foreign.currencies.filter((c) => c.status !== 'up_to_date' || c.warnings.length > 0 || c.positions.length > 0)
 
   const provisionViews: ProvisionView[] = provisions.map((p) => {
     const computed = provisionYear(
@@ -304,7 +305,7 @@ export async function getYearEndInventory(companyId: string, fiscalYearId: strin
       toAssess: live.filter((p) => p.status === 'to_assess').length,
       toCorrect: live.filter((p) => p.status === 'to_correct').length + grantViews.filter((g) => g.status === 'to_correct').length,
       goodwillToTest: goodwill.filter((g) => !g.tested).length,
-      currenciesToConvert: currencies.filter((c) => c.status === 'to_assess' || c.status === 'to_post').length,
+      currenciesToConvert: currencies.filter((c) => c.status === 'to_assess' || c.status === 'to_post' || c.status === 'to_correct').length,
     },
   }
 }

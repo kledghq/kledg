@@ -1,6 +1,6 @@
 /**
  * French public holidays (Code du travail, art. L3133-1,
- * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006902611)
+ * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033020901)
  * and business days. Easter dates checked against the published tables
  * (e.g. Easter 2024: 31 March, 2025: 20 April, 2026: 5 April, 2027: 28 March,
  * 2038: 25 April, the latest possible date; 2285: 22 March, the earliest).

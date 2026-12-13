@@ -273,6 +273,46 @@ describe('API /api/entries', () => {
       )
     })
 
+    // FEC Montantdevise and Idevise (LPF art. A47 A-1): the manual entry carries them too, so the closing
+    // converts the receivables, debts and cash in a foreign currency (PCG art. 420-5, 420-7)
+    describe('foreign currency of a line', () => {
+      const post = (lines: unknown[]) =>
+        POST(
+          new NextRequest('http://localhost/api/entries', {
+            method: 'POST',
+            body: JSON.stringify({ companyId: 'company-1', journalId: 'journal-1', date: '2026-11-10', description: 'Facture Acme Inc.', lines }),
+          }),
+        )
+
+      it('passes the amount as sent and the code in upper case, on the lines that carry them', async () => {
+        vi.mocked(createEntry).mockResolvedValue({ id: 'entry-1', entryNumber: 'BR-1', status: 'draft', companyId: 'company-1', lines: [] } as never)
+        const response = await post([
+          { accountId: 'acc-1', debit: 27000000000, credit: 0, currencyAmount: '30000000000.55', currencyCode: ' usd ' },
+          { accountId: 'acc-2', debit: 0, credit: 27000000000, currencyAmount: null, currencyCode: '' },
+        ])
+        expect(response.status).toBe(201)
+        const [{ lines }] = vi.mocked(createEntry).mock.calls[0]
+        expect(lines[0]).toMatchObject({ accountId: 'acc-1', currencyAmount: '30000000000.55', currencyCode: 'USD' })
+        expect(lines[1]).not.toHaveProperty('currencyAmount')
+        expect(lines[1]).not.toHaveProperty('currencyCode')
+      })
+
+      it.each([
+        ['an amount without its currency', { currencyAmount: '1000' }, /Le montant en devise et sa devise vont ensemble/],
+        ['a currency without its amount', { currencyCode: 'USD' }, /Le montant en devise et sa devise vont ensemble/],
+        ['a code that is not three letters', { currencyAmount: '1000', currencyCode: 'DOLLAR' }, /Devise invalide/],
+        ['an amount that is neither a number nor a text', { currencyAmount: { value: 1 }, currencyCode: 'USD' }, /Montant attendu/],
+      ])('refuses %s (400) before the service runs', async (_name, extra, message) => {
+        const response = await post([
+          { accountId: 'acc-1', debit: 950, credit: 0, ...extra },
+          { accountId: 'acc-2', debit: 0, credit: 950 },
+        ])
+        expect(response.status).toBe(400)
+        expect((await response.json()).error).toMatch(message)
+        expect(createEntry).not.toHaveBeenCalled()
+      })
+    })
+
     it('should return 400 if entry is unbalanced', async () => {
       const { ValidationError } = await import('@/lib/accounting/errors')
       vi.mocked(createEntry).mockRejectedValue(

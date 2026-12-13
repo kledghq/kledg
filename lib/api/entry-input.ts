@@ -12,16 +12,34 @@ import { EntryLineAnalyticsSchema } from '@/lib/analytics/set-entry-analytics.se
 const optionalText = z.string({ error: 'Texte attendu' }).nullish()
 const amount = z.union([z.number(), z.string()], { error: 'Montant attendu (nombre ou texte décimal)' }).nullish()
 
-export const EntryLineBody = z.object({
-  accountId: z.string({ error: 'Chaque ligne doit indiquer son compte' }),
-  debit: amount,
-  credit: amount,
-  description: optionalText,
-  auxiliaryAccountNumber: optionalText,
-  auxiliaryAccountLabel: optionalText,
-  /** Class 6 and 7 lines: per axis, a tag or a key ({ axisId } alone removes the tags of the axis). Needs entries:update. */
-  analytics: EntryLineAnalyticsSchema.nullish(),
-})
+const present = (value: unknown) => value !== undefined && value !== null && value !== ''
+
+export const EntryLineBody = z
+  .object({
+    accountId: z.string({ error: 'Chaque ligne doit indiquer son compte' }),
+    debit: amount,
+    credit: amount,
+    description: optionalText,
+    auxiliaryAccountNumber: optionalText,
+    auxiliaryAccountLabel: optionalText,
+    /**
+     * Operation in a foreign currency: the amount in that currency and its ISO 4217 code (FEC Montantdevise and
+     * Idevise, LPF art. A47 A-1), both or none. Debit and credit stay in euros. Receivables, debts and cash
+     * carrying them are converted at the closing rate (PCG art. 420-5, 420-7, lib/year-end/foreign-currency.ts).
+     */
+    currencyAmount: amount,
+    currencyCode: z
+      .string({ error: 'Texte attendu' })
+      .trim()
+      .regex(/^(?:[A-Za-z]{3})?$/, 'Devise invalide\u00a0: le code à trois lettres de la devise, par exemple USD')
+      .nullish(),
+    /** Class 6 and 7 lines: per axis, a tag or a key ({ axisId } alone removes the tags of the axis). Needs entries:update. */
+    analytics: EntryLineAnalyticsSchema.nullish(),
+  })
+  .refine((line) => present(line.currencyAmount) === present(line.currencyCode), {
+    path: ['currencyCode'],
+    message: 'Le montant en devise et sa devise vont ensemble\u00a0: indiquez les deux, ou aucun',
+  })
 
 const EntryLinesBody = z.array(EntryLineBody, { error: 'Les lignes doivent être une liste' })
 
@@ -57,6 +75,7 @@ export function entryLines(lines: z.infer<typeof EntryLineBody>[] | null | undef
     description: line.description ?? null,
     auxiliaryAccountNumber: line.auxiliaryAccountNumber ?? null,
     auxiliaryAccountLabel: line.auxiliaryAccountLabel ?? null,
+    ...(present(line.currencyAmount) && present(line.currencyCode) && { currencyAmount: line.currencyAmount, currencyCode: (line.currencyCode as string).toUpperCase() }),
     ...(line.analytics?.length && { analytics: line.analytics }),
   }))
 }

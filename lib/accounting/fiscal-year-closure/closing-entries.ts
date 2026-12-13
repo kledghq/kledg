@@ -30,6 +30,14 @@ export interface ClosingLine {
   /** Tiers of an opening line on a customer or supplier account (FEC CompAuxNum and CompAuxLib). */
   auxiliaryAccountNumber?: string
   auxiliaryAccountLabel?: string | null
+  /**
+   * Opening line of a receivable or debt in a foreign currency still open at
+   * the closing: its foreign amount (positive, hundredths) and ISO code (FEC
+   * Montantdevise and Idevise), so the next closing converts it too
+   * (PCG art. 420-5, openingCurrencyLines of lib/year-end/foreign-currency.ts).
+   */
+  currencyAmountCents?: number
+  currencyCode?: string
 }
 
 /** Balance of one tiers on one account (cents, debit positive). */

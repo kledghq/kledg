@@ -214,7 +214,7 @@ export async function validateFiscalYearClosure(
     )
   }
   // PCG art. 420-5 and 420-7: receivables, debts and cash in a foreign currency are converted at the closing rate
-  const toConvert = inventory.currencies.filter((c) => c.status === 'to_assess' || c.status === 'to_post').map((c) => c.currency)
+  const toConvert = inventory.currencies.filter((c) => c.status === 'to_assess' || c.status === 'to_post' || c.status === 'to_correct').map((c) => c.currency)
   if (toConvert.length > 0) {
     warnings.push(
       `Créances, dettes ou liquidités en devises (${toConvert.join(', ')}) à convertir au cours de clôture (PCG art. 420-5 et 420-7)\u00a0: indiquez le cours dans Saisie, Travaux de clôture, puis préparez et validez les écritures.`

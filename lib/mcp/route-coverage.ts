@@ -507,6 +507,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'DELETE /api/users/[id]': { excluded: 'instance' },
   'GET /api/users': { excluded: 'instance' },
   'POST /api/users': { excluded: 'instance' },
+  'PUT /api/year-end/closing-rates': { tools: ['record_closing_rate'] },
   'POST /api/year-end/entries': { tools: ['prepare_year_end_entries'] },
   'GET /api/year-end': { tools: ['get_year_end_inventory'] },
 }

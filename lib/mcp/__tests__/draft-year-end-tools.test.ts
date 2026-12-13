@@ -34,6 +34,7 @@ vi.mock('@/lib/investment-grants/manage-investment-grants.service', async (impor
   createInvestmentGrant: vi.fn(),
 }))
 vi.mock('@/lib/year-end/prepare-year-end-entries.service', () => ({ prepareYearEndEntries: vi.fn() }))
+vi.mock('@/lib/year-end/set-closing-rate.service', () => ({ setClosingRate: vi.fn() }))
 vi.mock('@/lib/approval/get-approval.service', () => ({ getApproval: vi.fn() }))
 vi.mock('@/lib/approval/save-approval.service', () => ({ saveApproval: vi.fn() }))
 
@@ -41,6 +42,7 @@ import { registerKledgTools } from '@/lib/mcp/tools'
 import { createProvision, saveAssessment } from '@/lib/provisions/manage-provisions.service'
 import { createInvestmentGrant } from '@/lib/investment-grants/manage-investment-grants.service'
 import { prepareYearEndEntries } from '@/lib/year-end/prepare-year-end-entries.service'
+import { setClosingRate } from '@/lib/year-end/set-closing-rate.service'
 import { getApproval } from '@/lib/approval/get-approval.service'
 import { saveApproval } from '@/lib/approval/save-approval.service'
 import { emptyDetails } from '@/lib/approval/schemas'
@@ -140,6 +142,7 @@ describe('draft year-end tools', () => {
     })
     const data = parse(await tools().get('prepare_year_end_entries')!({ companyId: 'c1', fiscalYearId: 'fy' }))
     expect(guard.require).toHaveBeenCalledWith('c1', { entries: ['create'] })
+    expect(prepareYearEndEntries).toHaveBeenCalledWith('c1', 'fy', {})
     expect(data.changes.draftsCreated).toEqual([
       { kind: 'provision', itemId: 'p1', label: 'Litige', entryId: 'e1', amount: 8000, movement: 'dotation' },
       { kind: 'provision', itemId: 'p2', label: 'Stock', entryId: 'e2', amount: -200, movement: 'reprise' },
@@ -147,6 +150,34 @@ describe('draft year-end tools', () => {
     ])
     expect(data.changes.skipped).toHaveLength(1)
     expect(data.message).toBe('3 écriture(s) préparée(s) en brouillon : elles doivent être vérifiées et validées dans Kledg.')
+  })
+
+  // PCG art. 420-5, 420-7: the closing rate of a foreign currency is an input of the preparation
+  it('prepare_year_end_entries passes the closing rates given, and refuses one that is not a rate', async () => {
+    vi.mocked(prepareYearEndEntries).mockResolvedValue({ created: [{ kind: 'currency', itemId: 'USD', label: 'Devise USD', entryId: 'e1', cents: 2_500 }], skipped: [] })
+    parse(await tools().get('prepare_year_end_entries')!({ companyId: 'c1', fiscalYearId: 'fy', closingRates: { USD: '0,925' } }))
+    expect(prepareYearEndEntries).toHaveBeenLastCalledWith('c1', 'fy', { closingRates: { USD: '0,925' } })
+    parse(await tools().get('prepare_year_end_entries')!({ companyId: 'c1', fiscalYearId: 'fy' }))
+    expect(prepareYearEndEntries).toHaveBeenLastCalledWith('c1', 'fy', {})
+  })
+
+  // PCG art. 420-5, 420-6 3°, 420-7: the closing rate and the overall exchange position are recorded per fiscal year
+  it('record_closing_rate records the rate and the overall exchange position, and removes a rate with null', async () => {
+    vi.mocked(setClosingRate).mockResolvedValueOnce({ currency: 'USD', rate: '0.925', globalPosition: true })
+    const data = parse(await tools().get('record_closing_rate')!({ companyId: 'c1', fiscalYearId: 'fy', currency: 'usd', rate: '0,925', globalPosition: true }))
+    expect(guard.require).toHaveBeenCalledWith('c1', { entries: ['create'] })
+    expect(setClosingRate).toHaveBeenCalledWith('c1', 'fy', { currency: 'usd', rate: '0,925', globalPosition: true })
+    expect(data.changes).toEqual({ fiscalYearId: 'fy', currency: 'USD', rate: '0.925', globalPosition: true })
+    vi.mocked(setClosingRate).mockResolvedValueOnce({ currency: 'USD', rate: null, globalPosition: false })
+    const removed = parse(await tools().get('record_closing_rate')!({ companyId: 'c1', fiscalYearId: 'fy', currency: 'USD', rate: null }))
+    expect(setClosingRate).toHaveBeenLastCalledWith('c1', 'fy', { currency: 'USD', rate: null, globalPosition: undefined })
+    expect(removed.message).toBe('Cours de clôture USD retiré.')
+  })
+
+  it('record_closing_rate refuses a rate that is not a number of euros, before the service', async () => {
+    const result = await tools().get('record_closing_rate')!({ companyId: 'c1', fiscalYearId: 'fy', currency: 'USD', rate: '1e3' })
+    expect(result.isError).toBe(true)
+    expect(setClosingRate).not.toHaveBeenCalled()
   })
 
   it('refuses a role without entries:create, before the service', async () => {

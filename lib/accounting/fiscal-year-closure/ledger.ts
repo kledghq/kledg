@@ -208,6 +208,7 @@ export async function createValidatedEntry(
         credit: centsToDecimal(line.creditCents),
         description: input.lineDescription(line),
         ...(line.auxiliaryAccountNumber && { auxiliaryAccountNumber: line.auxiliaryAccountNumber, auxiliaryAccountLabel: line.auxiliaryAccountLabel ?? null }),
+        ...(line.currencyCode && line.currencyAmountCents !== undefined && { currencyAmount: centsToDecimal(line.currencyAmountCents), currencyCode: line.currencyCode }),
       }
     }),
   })

@@ -3,11 +3,11 @@
  * and reprises of the provisions and impairments, and the shares of the
  * investment grants transferred to the result, each one entry in the OD
  * journal on the last day of the year, linked to its assessment or
- * transfer; and, for each foreign currency whose closing rate is given,
- * the conversion differences of the receivables and debts, the provision
- * for exchange losses and the exchange differences on cash (PCG art. 420-5
- * and 420-7, lib/year-end/foreign-currency.ts), found again by their
- * reference. Nothing is validated: the user checks and validates the drafts
+ * transfer; and, for each foreign currency whose closing rate is recorded
+ * for the fiscal year (set-closing-rate.service.ts), the conversion
+ * differences of the receivables and debts, the provision for exchange
+ * losses and the exchange differences on cash (PCG art. 420-5 to 420-7,
+ * lib/year-end/foreign-currency.ts), found again by their reference. Nothing is validated: the user checks and validates the drafts
  * like any entry (PCG art. 1031-3), and the closing refuses a year that
  * still holds drafts.
  *
@@ -21,7 +21,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { ClosedFiscalYearError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
+import { ClosedFiscalYearError, NotFoundError } from '@/lib/accounting/errors'
 import { createEntryInTx, deleteDraftEntryInTx } from '@/lib/accounting/services/entry-lifecycle.service'
 import { ensureAccounts, ensureJournal } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { lockFiscalYearRow } from '@/lib/accounting/fiscal-year-closure/lock'
@@ -31,8 +31,9 @@ import { allowanceAccountLabel, movementLines, movementTo } from '@/lib/provisio
 import { GRANT_ACCOUNTS, transferLines } from '@/lib/investment-grants/schedule'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { FISCAL_YEAR_NOT_FOUND, getYearEndInventory } from './get-year-end-inventory.service'
-import { conversionReference, convertCurrency, isClosingRate, linesSignature, resultReference, type ClosingLine } from './foreign-currency'
+import { conversionReference, linesSignature, resultReference, type ClosingLine } from './foreign-currency'
 import { loadForeignCurrencyClosing, type ClosingEntry } from './load-foreign-currency.service'
+import { saveClosingRateInTx } from './set-closing-rate.service'
 
 const OD_JOURNAL = { code: 'OD', label: 'Opérations diverses' }
 const TX_OPTIONS = { maxWait: 10_000, timeout: 60_000 }
@@ -48,7 +49,10 @@ export interface PreparedEntry {
 }
 
 export interface PrepareOptions {
-  /** Closing rate per currency (ISO code): euros for one unit, an exact decimal written with a dot ("0.925"). */
+  /**
+   * Closing rate per currency (ISO code): euros for one unit ("0.925" or "0,925"). Recorded for the fiscal
+   * year before the entries are prepared; without it the rates already recorded are used.
+   */
   closingRates?: Record<string, string>
 }
 
@@ -61,14 +65,14 @@ export interface PrepareResult {
 type Line = ClosingLine
 
 export async function prepareYearEndEntries(companyId: string, fiscalYearId: string, options: PrepareOptions = {}): Promise<PrepareResult> {
-  const closingRates = new Map(Object.entries(options.closingRates ?? {}).map(([currency, rate]) => [currency.trim().toUpperCase(), rate.trim().replace(',', '.')]))
-  for (const [currency, rate] of closingRates) {
-    if (!isClosingRate(rate)) throw new ValidationError(`Cours de clôture ${currency} invalide\u00a0: indiquez le nombre d'euros pour une unité de la devise, par exemple 0,925.`)
-  }
   const result = await prisma.$transaction(async (tx) => {
     const locked = await lockFiscalYearRow(tx, fiscalYearId, companyId)
     if (!locked) throw new NotFoundError(FISCAL_YEAR_NOT_FOUND)
     if (locked.closed) throw new ClosedFiscalYearError(locked.year)
+    // Rates sent with the request are recorded like those typed in Travaux de clôture, then read below
+    for (const [currency, rate] of Object.entries(options.closingRates ?? {})) {
+      await saveClosingRateInTx(tx, companyId, fiscalYearId, { currency, rate })
+    }
 
     const inventory = await getYearEndInventory(companyId, fiscalYearId, tx)
     const year = inventory.fiscalYear
@@ -132,12 +136,11 @@ export async function prepareYearEndEntries(companyId: string, fiscalYearId: str
     // Foreign currencies (PCG art. 420-5, 420-7): two entries per currency, found again by their reference
     const foreign = await loadForeignCurrencyClosing(companyId, year, inventory.years, tx)
     for (const view of foreign.currencies) {
-      const rate = closingRates.get(view.currency)
-      // Positions need the rate of the closing; the reprise of an earlier provision with nothing left does not
-      if (view.positions.length > 0 ? rate === undefined : view.bookedProvisionCents === 0) continue
-      const conversion = convertCurrency(view.currency, view.positions, rate ?? '1', view.bookedProvisionCents)
+      // Positions need the rate recorded for the closing; the reprise of an earlier provision with nothing left does not
+      const conversion = foreign.expected.get(view.currency)
+      if (!conversion) continue
       const label = `Devise ${view.currency}`
-      const rateText = rate === undefined ? '' : `, cours ${rate.replace('.', ',')}`
+      const rateText = view.rate === null || view.positions.length === 0 ? '' : `, cours ${view.rate.replace('.', ',')}`
       const existing = foreign.entries.get(view.currency) ?? { conversion: null, result: null }
       const targets: Array<{ entry: ClosingEntry | null; lines: Line[]; cents: number; description: string; reference: string }> = [
         {

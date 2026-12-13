@@ -1,7 +1,8 @@
 /**
  * Draft-level tools of the year-end work (docs/provisions-et-subventions.md):
  * record a provision or an impairment and the balance it requires at a
- * closing, record an investment grant, and prepare the year-end entries
+ * closing, record an investment grant, record the closing rate of a
+ * foreign currency, and prepare the year-end entries
  * (dotations, reprises, grant transfers) as DRAFTS. Thin wrappers over
  * lib/provisions/manage-provisions.service.ts,
  * lib/investment-grants/manage-investment-grants.service.ts and
@@ -17,6 +18,7 @@ import { PROVISION_CATEGORIES, PROVISION_NATURES } from '@/lib/provisions/rules'
 import { GrantBodySchema, createInvestmentGrant } from '@/lib/investment-grants/manage-investment-grants.service'
 import { GRANT_SPREADINGS } from '@/lib/investment-grants/schedule'
 import { prepareYearEndEntries } from '@/lib/year-end/prepare-year-end-entries.service'
+import { setClosingRate } from '@/lib/year-end/set-closing-rate.service'
 import { fromCents, parseCents } from '@/lib/utils/money'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
@@ -159,19 +161,65 @@ const createGrantTool = draftTool({
   audit: (_args, result) => ({ grantId: result.grantId }),
 })
 
-const prepareYearEndTool = draftTool({
-  name: 'prepare_year_end_entries',
-  title: 'Préparer les écritures de clôture',
+const recordClosingRateTool = draftTool({
+  name: 'record_closing_rate',
+  title: 'Enregistrer un cours de clôture',
   summary:
-    'Prepares the year-end entries of a fiscal year as DRAFTS in the OD journal on its last day: dotations and reprises of the provisions and impairments assessed (681/686/687, 781/786/787) and the shares of investment grants transferred to the result (139 to 747). Idempotent: a second call creates nothing more; a linked draft that no longer matches is replaced; a validated entry that no longer matches is reported, never changed. Answers the drafts created and the items skipped with the reason. A person then checks and validates the drafts in Kledg; the closing refuses a year that still holds drafts.',
-  never: NEVER_VALIDATES,
+    'Records the closing rate of a foreign currency for a fiscal year: euros for ONE unit of the currency on the last day of the year (PCG art. 420-5, 420-7), read by get_year_end_inventory and by prepare_year_end_entries. globalPosition (PCG art. 420-6, 3°) limits the provision for exchange losses to the excess of the unrealised losses over the unrealised gains of that currency; set it only when the user states that the receivables and debts have close terms, fall due within the same fiscal year and are neither hedges nor hedged. rate null removes the rate. Books nothing: drafts already prepared then read to correct until prepared again.',
+  never: NEVER_BOOKS,
   amounts: 'euros',
-  input: { fiscalYearId },
+  input: {
+    fiscalYearId,
+    currency: z.string().regex(/^[A-Za-z]{3}$/, 'Code de devise invalide (trois lettres, par exemple USD)').describe('ISO 4217 code of the foreign currency, e.g. USD.'),
+    rate: z
+      .string()
+      .trim()
+      .regex(/^\d{1,9}(?:[.,]\d{1,10})?$/, "Cours de clôture invalide : indiquez le nombre d'euros pour une unité de la devise, par exemple 0,925")
+      .nullable()
+      .describe('Euros for one unit, as a decimal text ("0.925"); null removes the rate recorded.'),
+    globalPosition: z.boolean().optional().describe('Overall exchange position of the currency (PCG art. 420-6, 3°); left as recorded when omitted.'),
+  },
   permission: { entries: ['create'] },
   destructive: true,
   idempotent: true,
   async execute(args) {
-    const result = await prepareYearEndEntries(args.companyId, args.fiscalYearId)
+    const saved = await setClosingRate(args.companyId, args.fiscalYearId, { currency: args.currency, rate: args.rate, globalPosition: args.globalPosition })
+    return {
+      changes: { fiscalYearId: args.fiscalYearId, currency: saved.currency, rate: saved.rate, globalPosition: saved.globalPosition },
+      reviewUrl: kledgPageUrl(args.companyId, 'year-end'),
+      message:
+        saved.rate === null
+          ? `Cours de clôture ${saved.currency} retiré.`
+          : `Cours de clôture ${saved.currency} enregistré : préparez les écritures de clôture (brouillons) puis faites-les valider dans Kledg.`,
+    }
+  },
+  audit: (_args, result) => ({ fiscalYearId: result.changes.fiscalYearId, currency: result.changes.currency }),
+})
+
+const prepareYearEndTool = draftTool({
+  name: 'prepare_year_end_entries',
+  title: 'Préparer les écritures de clôture',
+  summary:
+    'Prepares the year-end entries of a fiscal year as DRAFTS in the OD journal on its last day: dotations and reprises of the provisions and impairments assessed (681/686/687, 781/786/787) and the shares of investment grants transferred to the result (139 to 747), and the conversion of the receivables, debts and cash in a foreign currency at the closing rate recorded or given in closingRates (476/477, provision 1515, 666/766). Idempotent: a second call creates nothing more; a linked draft that no longer matches is replaced; a validated entry that no longer matches is reported, never changed. Answers the drafts created and the items skipped with the reason. A person then checks and validates the drafts in Kledg; the closing refuses a year that still holds drafts.',
+  never: NEVER_VALIDATES,
+  amounts: 'euros',
+  input: {
+    fiscalYearId,
+    closingRates: z
+      .record(
+        z.string().regex(/^[A-Za-z]{3}$/, 'Code de devise invalide (trois lettres, par exemple USD)'),
+        z.string().trim().regex(/^\d{1,9}(?:[.,]\d{1,10})?$/, "Cours de clôture invalide\u00a0: indiquez le nombre d'euros pour une unité de la devise, par exemple 0,925"),
+      )
+      .optional()
+      .describe(
+        'Closing rate per foreign currency (ISO 4217 code), as a decimal text: euros for ONE unit of the currency on the last day of the fiscal year, e.g. {"USD": "0.925"}. Recorded for the fiscal year (the page Travaux de clôture shows and changes it), then used to convert the receivables, debts and cash in that currency (PCG art. 420-5, 420-7). Omit to use the rates already recorded.',
+      ),
+  },
+  permission: { entries: ['create'] },
+  destructive: true,
+  idempotent: true,
+  async execute(args) {
+    const result = await prepareYearEndEntries(args.companyId, args.fiscalYearId, args.closingRates ? { closingRates: args.closingRates } : {})
     return {
       changes: {
         draftsCreated: result.created.map((c) => ({ kind: c.kind, itemId: c.itemId, label: c.label, entryId: c.entryId, amount: fromCents(c.cents), movement: c.kind === 'grant' ? 'transfer' : c.cents > 0 ? 'dotation' : 'reprise' })),
@@ -191,5 +239,6 @@ export function registerYearEndDraftTools(register: RegisterDraftTool) {
   register(createProvisionTool)
   register(recordAssessmentTool)
   register(createGrantTool)
+  register(recordClosingRateTool)
   register(prepareYearEndTool)
 }

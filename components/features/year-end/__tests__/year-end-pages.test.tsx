@@ -22,6 +22,7 @@ import { grantedPermissions } from '@/lib/rbac/granted-permissions'
 import { grantYear, provisionYear, type YearRef } from '@/lib/year-end/inventory'
 import { buildCapitalComposition } from '@/lib/reports/capital-composition/compute'
 import type { GrantView, ProvisionView, YearEndInventory } from '@/lib/year-end/get-year-end-inventory.service'
+import type { CurrencyClosingView } from '@/lib/year-end/load-foreign-currency.service'
 
 const plain = (text: string | null) => (text ?? '').replace(/[\s  ]+/g, ' ').trim()
 
@@ -189,47 +190,168 @@ describe('year-end pages', () => {
   })
 
   // PCG art. 420-5, 420-7 (closing rate of foreign currencies) and 214-15 al. 2 (yearly test of goodwill)
-  it('takes the closing rate of a foreign currency and reminds the test of goodwill and the reversal of last year', async () => {
-    const user = userEvent.setup()
-    const withCurrency: YearEndInventory = {
-      ...INVENTORY,
-      provisions: [],
-      grants: [],
-      goodwillTests: [{ assetId: 'a1', label: 'Fonds de commerce', accountCode: '207', netBookValueCents: 8_000_000, tested: false }],
-      conversionReversals: [{ entryId: 'e9', entryNumber: 'OD-2025-0042', currency: 'USD', year: 2025 }],
-      currencies: [
-        {
-          currency: 'USD',
-          status: 'to_assess',
-          bookedProvisionCents: 0,
-          conversionEntry: null,
-          resultEntry: null,
-          warnings: [],
-          positions: [
-            { currency: 'USD', kind: 'receivable', accountCode: '411000', accountLabel: 'Clients', auxiliaryAccountNumber: 'C001', auxiliaryAccountLabel: 'Acme', foreignCents: 100_000, bookedCents: 95_000, owed: false },
-          ],
-        },
+  describe('foreign currencies of the closing', () => {
+    const usd = (over: Partial<CurrencyClosingView> = {}): CurrencyClosingView => ({
+      currency: 'USD',
+      status: 'to_assess',
+      rate: null,
+      globalPosition: false,
+      conversion: null,
+      bookedProvisionCents: 0,
+      conversionEntry: null,
+      resultEntry: null,
+      warnings: [],
+      positions: [
+        { currency: 'USD', kind: 'receivable', accountCode: '411000', accountLabel: 'Clients', auxiliaryAccountNumber: 'C001', auxiliaryAccountLabel: 'Acme', foreignCents: 100_000, bookedCents: 95_000, owed: false },
       ],
-    }
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/api/companies/acme/fiscal-years')) return new Response(JSON.stringify(FISCAL_YEARS), { status: 200 })
-      if (init?.method === 'POST') return new Response(JSON.stringify({ created: [{ kind: 'currency', itemId: 'USD', label: 'Devise USD', entryId: 'e1', cents: 2_500 }], skipped: [] }), { status: 201 })
-      return new Response(JSON.stringify(withCurrency), { status: 200 })
+      ...over,
     })
-    render(<YearEndPage companyId="acme" />)
-    const list = await screen.findByRole('list', { name: 'Devises à convertir' })
-    expect(plain(list.textContent)).toContain('Créance 411000 C001 : 1 000,00 USD, comptabilisé pour 950,00 €')
-    expect(plain(document.body.textContent)).toMatch(/Fonds commercial non amorti \(Fonds de commerce\) : un test de dépréciation est à réaliser à chaque clôture.*PCG art\. 214-15/)
-    expect(screen.getByRole('link', { name: 'OD-2025-0042' })).toHaveAttribute('href', '/acme/entries/e9')
-    // Nothing to prepare until a rate is typed
-    const button = screen.getByRole('button', { name: 'Préparer les écritures' })
-    expect(button).toBeDisabled()
-    await user.type(screen.getByLabelText('Cours de clôture, euros pour 1 USD'), '0,925')
-    expect(button).toBeEnabled()
-    await user.click(button)
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('1 écriture préparée en brouillon'))
-    const [, init] = fetchMock.mock.calls.find(([u]) => u === '/api/year-end/entries') as [string, RequestInit]
-    expect(JSON.parse(init.body as string)).toEqual({ companyId: 'acme', fiscalYearId: 'fy26', closingRates: { USD: '0,925' } })
+    const inventoryWith = (currencies: CurrencyClosingView[], over: Partial<YearEndInventory> = {}): YearEndInventory => ({ ...INVENTORY, provisions: [], grants: [], currencies, ...over })
+    const RECORDED = usd({ status: 'to_post', rate: '0.925', conversion: { unrealisedLossCents: 2_500, unrealisedGainCents: 0, requiredProvisionCents: 2_500, exchangeLossCents: 0, exchangeGainCents: 0 } })
+
+    /** Serves `first`, then `afterSave` once a rate was saved. */
+    function serve(first: YearEndInventory, afterSave: YearEndInventory = first) {
+      let saved = false
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.startsWith('/api/companies/acme/fiscal-years')) return new Response(JSON.stringify(FISCAL_YEARS), { status: 200 })
+        if (init?.method === 'PUT' && url === '/api/year-end/closing-rates') {
+          saved = true
+          return new Response(JSON.stringify({ currency: 'USD', rate: '0.925', globalPosition: false }), { status: 200 })
+        }
+        if (init?.method === 'POST') return new Response(JSON.stringify({ created: [{ kind: 'currency', itemId: 'USD', label: 'Devise USD', entryId: 'e1', cents: 2_500 }], skipped: [] }), { status: 201 })
+        return new Response(JSON.stringify(saved ? afterSave : first), { status: 200 })
+      })
+    }
+    const putBody = () => {
+      const call = fetchMock.mock.calls.find(([u, i]) => u === '/api/year-end/closing-rates' && (i as RequestInit | undefined)?.method === 'PUT') as [string, RequestInit] | undefined
+      return call ? JSON.parse(call[1].body as string) : null
+    }
+
+    it('records the closing rate of a currency, then prepares the entries without sending it again', async () => {
+      const user = userEvent.setup()
+      serve(
+        inventoryWith([usd()], {
+          goodwillTests: [{ assetId: 'a1', label: 'Fonds de commerce', accountCode: '207', netBookValueCents: 8_000_000, tested: false }],
+          conversionReversals: [{ entryId: 'e9', entryNumber: 'OD-2025-0042', currency: 'USD', year: 2025 }],
+        }),
+        inventoryWith([RECORDED]),
+      )
+      render(<YearEndPage companyId="acme" />)
+      const list = await screen.findByRole('list', { name: 'Devises à convertir' })
+      expect(plain(list.textContent)).toContain('Créance 411000 C001 : 1 000,00 USD, comptabilisé pour 950,00 €')
+      expect(within(list).getByText('À évaluer')).toBeInTheDocument()
+      expect(plain(document.body.textContent)).toMatch(/Fonds commercial non amorti \(Fonds de commerce\) : un test de dépréciation est à réaliser à chaque clôture.*PCG art\. 214-15/)
+      expect(screen.getByRole('link', { name: 'OD-2025-0042' })).toHaveAttribute('href', '/acme/entries/e9')
+      // Nothing to prepare, and nothing to save, until a rate is typed
+      const prepare = screen.getByRole('button', { name: 'Préparer les écritures' })
+      const save = screen.getByRole('button', { name: 'Enregistrer le cours USD' })
+      expect(prepare).toBeDisabled()
+      expect(save).toBeDisabled()
+      await user.type(screen.getByLabelText('Cours de clôture, euros pour 1 USD'), '0,925')
+      expect(prepare).toBeDisabled()
+      await user.click(save)
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Cours de clôture USD enregistré'))
+      expect(putBody()).toEqual({ companyId: 'acme', fiscalYearId: 'fy26', currency: 'USD', rate: '0,925', globalPosition: false })
+
+      // Recorded: the rate is shown with what it gives, and the entries can be prepared
+      await waitFor(() => expect(within(screen.getByRole('list', { name: 'Devises à convertir' })).getByText('À comptabiliser')).toBeInTheDocument())
+      expect(plain(screen.getByTestId('conversion-USD').textContent)).toBe('Au cours de 0,925 : pertes latentes 25,00 €, gains latents 0,00 €, provision pour pertes de change requise 25,00 €.')
+      expect(screen.getByLabelText('Cours de clôture, euros pour 1 USD')).toHaveValue('0,925')
+      expect(screen.getByRole('button', { name: 'Enregistrer le cours USD' })).toBeDisabled()
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Préparer les écritures' })).toBeEnabled())
+      await user.click(screen.getByRole('button', { name: 'Préparer les écritures' }))
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('1 écriture préparée en brouillon'))
+      const [, init] = fetchMock.mock.calls.find(([u]) => u === '/api/year-end/entries') as [string, RequestInit]
+      expect(JSON.parse(init.body as string)).toEqual({ companyId: 'acme', fiscalYearId: 'fy26' })
+    })
+
+    it('refuses a rate that is not a positive number without calling the server', async () => {
+      const user = userEvent.setup()
+      serve(inventoryWith([usd()]))
+      render(<YearEndPage companyId="acme" />)
+      const field = await screen.findByLabelText('Cours de clôture, euros pour 1 USD')
+      for (const typed of ['abc', '0', '-1']) {
+        await user.clear(field)
+        await user.type(field, typed)
+        await user.click(screen.getByRole('button', { name: 'Enregistrer le cours USD' }))
+        expect(await screen.findByText("Indiquez le nombre d'euros pour une unité de la devise, par exemple 0,925.")).toBeInTheDocument()
+        expect(field).toHaveAttribute('aria-invalid', 'true')
+      }
+      expect(putBody()).toBeNull()
+    })
+
+    it('reads a currency converted without any difference as evaluated', async () => {
+      serve(
+        inventoryWith([
+          usd({ currency: 'GBP', status: 'up_to_date', rate: '1.2', conversion: { unrealisedLossCents: 0, unrealisedGainCents: 0, requiredProvisionCents: 0, exchangeLossCents: 0, exchangeGainCents: 0 } }),
+        ]),
+      )
+      render(<YearEndPage companyId="acme" />)
+      const list = await screen.findByRole('list', { name: 'Devises à convertir' })
+      expect(within(list).getByText('À jour')).toBeInTheDocument()
+      expect(within(list).queryByText('À évaluer')).toBeNull()
+      expect(plain(screen.getByTestId('conversion-GBP').textContent)).toBe('Au cours de 1,2 : aucun écart à comptabiliser.')
+      expect(screen.getByLabelText('Cours de clôture, euros pour 1 GBP')).toHaveValue('1,2')
+      expect(screen.getByRole('button', { name: 'Préparer les écritures' })).toBeDisabled()
+    })
+
+    // PCG art. 420-6, 3°: an option the user ticks, per currency
+    it('sends the overall exchange position with the rate recorded, and says what it does', async () => {
+      const user = userEvent.setup()
+      serve(inventoryWith([RECORDED]))
+      render(<YearEndPage companyId="acme" />)
+      const option = await screen.findByRole('checkbox', { name: 'Position globale de change en USD' })
+      expect(option).not.toBeChecked()
+      expect(option).toHaveAccessibleDescription(/limitée à l'excédent des pertes latentes sur les gains latents de la devise \(PCG art\. 420-6\).*termes voisins, échoient dans le même exercice/)
+      const save = screen.getByRole('button', { name: 'Enregistrer le cours USD' })
+      expect(save).toBeDisabled()
+      await user.click(option)
+      expect(save).toBeEnabled()
+      await user.click(save)
+      await waitFor(() => expect(putBody()).toEqual({ companyId: 'acme', fiscalYearId: 'fy26', currency: 'USD', rate: '0,925', globalPosition: true }))
+    })
+
+    it('shows a ticked position in the provision, the cash difference, and entries to correct', async () => {
+      serve(
+        inventoryWith([
+          usd({
+            status: 'to_correct',
+            rate: '0.89',
+            globalPosition: true,
+            conversion: { unrealisedLossCents: 6_000, unrealisedGainCents: 2_000, requiredProvisionCents: 4_000, exchangeLossCents: 1_000, exchangeGainCents: 0 },
+            conversionEntry: { id: 'e1', entryNumber: 'OD-BR-1', status: 'draft', cents: 4_000 },
+          }),
+        ]),
+      )
+      render(<YearEndPage companyId="acme" />)
+      expect(await screen.findByRole('checkbox', { name: 'Position globale de change en USD' })).toBeChecked()
+      expect(plain(screen.getByTestId('conversion-USD').textContent)).toBe(
+        'Au cours de 0,89 : pertes latentes 60,00 €, gains latents 20,00 €, provision pour pertes de change requise 40,00 € (position globale de change), écart sur les liquidités perte de 10,00 €.',
+      )
+      expect(screen.getByText(/Les écritures préparées ne correspondent plus au cours enregistré/)).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'OD-BR-1' })).toHaveAttribute('href', '/acme/entries/e1')
+      expect(screen.getByRole('button', { name: 'Préparer les écritures' })).toBeEnabled()
+    })
+
+    it('offers the position for receivables and debts only, and no field to a read-only member', async () => {
+      const cash = usd({ positions: [{ currency: 'USD', kind: 'cash', accountCode: '512400', accountLabel: 'Banque USD', auxiliaryAccountNumber: null, auxiliaryAccountLabel: null, foreignCents: 100_000, bookedCents: 90_000, owed: false }] })
+      serve(inventoryWith([cash]))
+      const { unmount } = render(<YearEndPage companyId="acme" />)
+      expect(await screen.findByLabelText('Cours de clôture, euros pour 1 USD')).toBeInTheDocument()
+      expect(screen.queryByRole('checkbox', { name: 'Position globale de change en USD' })).toBeNull()
+      unmount()
+
+      serve(inventoryWith([RECORDED]))
+      render(
+        <CompanyAccessProvider value={{ granted: grantedPermissions(['viewer'], false), roleLabel: 'Lecture seule' }}>
+          <YearEndPage companyId="acme" />
+        </CompanyAccessProvider>,
+      )
+      expect(await screen.findByTestId('conversion-USD')).toBeInTheDocument()
+      expect(screen.queryByLabelText('Cours de clôture, euros pour 1 USD')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Enregistrer le cours USD' })).toBeNull()
+      expect(screen.queryByRole('checkbox')).toBeNull()
+    })
   })
 
   it('shows the capital composition with its checks', async () => {

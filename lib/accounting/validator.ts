@@ -18,7 +18,7 @@ import { validatePrudence } from '@/lib/pcg/principles/prudence'
 import { checkEntryCompliance } from '@/lib/pcg/entry-compliance'
 import { formatCentsFr, fromCents, parseCents, sumCents, toCents, type AmountInput } from '@/lib/utils/money'
 import { addUtcDays, endOfDay, todayUtc } from '@/lib/utils/date'
-import { isAccountCode } from '@/lib/accounting/account-code'
+import { isAccountCode, isAccountReference } from '@/lib/accounting/account-code'
 
 /**
  * Validates that an entry is balanced (debit = credit), exactly.
@@ -227,7 +227,8 @@ function validateAccountUsage(accountId: string, accountCode?: string): boolean 
   if (!accountId) return false
 
   // If a code is provided, validate the format
-  if (accountCode && !validateAccountCode(accountCode)) {
+  // The account exists already: a class 9 account of an imported chart is accepted (account-code.ts)
+  if (accountCode && !isAccountReference(accountCode)) {
     return false
   }
 

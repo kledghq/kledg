@@ -4,7 +4,7 @@
  * lib/utils/date.ts: usable on both sides.
  *
  * The list is the one of the Code du travail, art. L3133-1
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006902611):
+ * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033020901):
  * 1er janvier, lundi de Pâques, 1er mai, 8 mai, Ascension, lundi de
  * Pentecôte, 14 juillet, 15 août, 1er novembre, 11 novembre, 25 décembre.
  * Local holidays (Alsace-Moselle: Vendredi saint and 26 décembre; overseas

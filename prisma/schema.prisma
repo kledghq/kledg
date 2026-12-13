@@ -197,6 +197,7 @@ model Company {
   managementFeeBilled        ManagementFeeBilling[]      @relation("ManagementFeeBillingSubsidiary")
   provisions                 Provision[]
   provisionAssessments       ProvisionAssessment[]
+  closingExchangeRates       ClosingExchangeRate[]
   investmentGrants           InvestmentGrant[]
   investmentGrantTransfers   InvestmentGrantTransfer[]
   accountsApprovals          AccountsApproval[]
@@ -315,6 +316,7 @@ model FiscalYear {
   fixedAssetDepreciations  FixedAssetDepreciation[]
   budgets                  Budget[]
   provisionAssessments     ProvisionAssessment[]
+  closingExchangeRates     ClosingExchangeRate[]
   investmentGrantTransfers InvestmentGrantTransfer[]
   accountsApproval         AccountsApproval?
   corporateTaxReturn       CorporateTaxReturn?
@@ -2722,6 +2724,31 @@ model ProvisionAssessment {
   @@index([companyId])
   @@index([fiscalYearId])
   @@map("provision_assessments")
+}
+
+/// Closing rate of a foreign currency for a fiscal year: the last exchange
+/// rate the receivables, debts and cash in that currency are converted at
+/// (PCG art. 420-5 and 420-7), kept so the year-end work reads it again
+/// instead of asking for it at each preparation.
+model ClosingExchangeRate {
+  id             String   @id @default(cuid())
+  companyId      String
+  fiscalYearId   String
+  /// ISO 4217 code, upper case, never EUR.
+  currency       String
+  /// Euros for one unit of the currency.
+  rate           Decimal  @db.Decimal(19, 10)
+  /// PCG art. 420-6, 3°: the unrealised losses and gains of this currency form an overall exchange position, so the provision is limited to the excess of the losses over the gains. Ticked by the user, who answers for the conditions of the article.
+  globalPosition Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear FiscalYear @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([fiscalYearId, currency])
+  @@index([companyId])
+  @@map("closing_exchange_rates")
 }
 
 enum InvestmentGrantSpreading {

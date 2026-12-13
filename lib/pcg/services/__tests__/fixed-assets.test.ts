@@ -120,8 +120,14 @@ describe('PCG checks of a new fixed asset', () => {
     expect(contribution.valid).toBe(false)
     expect(contribution.errors).toHaveLength(1)
     expect(contribution.errors[0]).toMatch(/La valeur du traité d'apport doit être positive$/)
+    // Produced by the entity: production cost, checked under art. 213-1 like a purchase
+    const production = await validateFixedAssetBeforeCreation(asset({ acquisitionType: 'production', acquisitionValue: 0 }))
+    expect(production.valid).toBe(false)
+    expect(production.errors).toHaveLength(1)
+    expect((await validateFixedAssetBeforeCreation(asset({ acquisitionType: 'production' }))).valid).toBe(true)
     // Without a mode the asset is checked as acquired for a price
     expect((await validateFixedAssetBeforeCreation(asset())).warnings).toEqual([])
+    expect(await validateFixedAssetBeforeCreation(asset())).toEqual(await validateFixedAssetBeforeCreation(asset({ acquisitionType: 'purchase' })))
   })
 
   it('refuses a negative useful life (PCG art. 214-1)', async () => {

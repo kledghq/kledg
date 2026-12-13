@@ -10,6 +10,14 @@
  * numbers: every form and API accepts what the chart can hold. Forms that
  * need one class add it with `accountCodeOfClass` (lib/api/zod-fields.ts).
  *
+ * Two checks, because a chart imported from a FEC before the pattern was
+ * narrowed may hold class 9 accounts (analytical accounting, which art.
+ * 1111-1 leaves out of the cadre comptable without forbidding a company to
+ * keep it): `isAccountCode` is the format of an account being created or
+ * renumbered (classes 1 to 8 only), `isAccountReference` the format of an
+ * account that already exists and is only referenced (classes 1 to 9), so
+ * such an account can still be read, relabelled and used.
+ *
  * Pure, no imports: usable on the client.
  */
 
@@ -19,4 +27,11 @@ export const ACCOUNT_CODE_MESSAGE = 'Numéro de compte invalide : 2 à 20 chiff
 
 export function isAccountCode(code: unknown): code is string {
   return typeof code === 'string' && ACCOUNT_CODE_PATTERN.test(code)
+}
+
+/** An account that already exists in a chart: the same format, class 9 of an imported chart included. */
+export const ACCOUNT_REFERENCE_PATTERN = /^[1-9][0-9A-Z]{1,19}$/
+
+export function isAccountReference(code: unknown): code is string {
+  return typeof code === 'string' && ACCOUNT_REFERENCE_PATTERN.test(code)
 }

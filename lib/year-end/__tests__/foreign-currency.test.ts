@@ -6,7 +6,9 @@
  * Sources: PCG (règlement ANC n° 2014-03, consolidation of 1 January 2026,
  * https://www.anc.gouv.fr/files/anc/files/1_Normes_fran%C3%A7aises/recueil/2026/PCG--1er-janvier-2026.pdf)
  * art. 420-5 (receivables and debts at the last rate, differences in 476
- * and 477, provision for the unrealised losses), art. 420-7 (cash at the
+ * and 477, provision for the unrealised losses), art. 420-6, 3° (overall
+ * exchange position: the provision may be limited to the excess of the
+ * losses over the gains), art. 420-7 (cash at the
  * last spot rate, difference in the result), art. 1121-1 (accounts 1515,
  * 4761, 4762, 4771, 4772, 666, 766, 6865, 7865) and art. 214-15, al. 2
  * (goodwill with an unlimited useful life tested every fiscal year).
@@ -24,11 +26,16 @@ import {
   foreignPositions,
   isClosingRate,
   linesSignature,
+  MAX_OPENING_ITEMS,
+  normalizeClosingRate,
+  openingCurrencyLines,
   provisionLines,
   resultReference,
   signedForeignCents,
   type CurrencyLine,
   type ForeignPosition,
+  type OpenCurrencyItem,
+  type OpeningCurrencyLine,
 } from '../foreign-currency'
 import { goodwillTests, type GoodwillAsset } from '../goodwill'
 
@@ -194,9 +201,60 @@ describe('conversion at the closing rate (PCG art. 420-5 and 420-7)', () => {
     expect(gain.requiredProvisionCents).toBe(0)
   })
 
-  it('does not set the gains of a currency against its losses: the provision is the full unrealised loss (art. 420-6 left to the user)', () => {
+  it('does not set the gains of a currency against its losses by default: the provision is the full unrealised loss', () => {
     const c = convertCurrency('USD', [position({ bookedCents: 950_00 }), position({ auxiliaryAccountNumber: 'C002', bookedCents: 900_00 })], '0.925', 0)
-    expect(c).toMatchObject({ unrealisedLossCents: 25_00, unrealisedGainCents: 25_00, requiredProvisionCents: 25_00 })
+    expect(c).toMatchObject({ unrealisedLossCents: 25_00, unrealisedGainCents: 25_00, requiredProvisionCents: 25_00, globalPosition: false })
+  })
+
+  // PCG art. 420-6, 3°: "le montant de la dotation peut être limité à l'excédent des pertes sur les gains",
+  // the position being set currency by currency and used for the provision only
+  describe('overall exchange position (PCG art. 420-6, 3°)', () => {
+    const receivable = position({ bookedCents: 950_00 }) // 1 000 USD
+    const debt = position({ kind: 'debt', accountCode: '401000', accountLabel: 'Fournisseurs', auxiliaryAccountNumber: 'F001', foreignCents: 2_000_00, bookedCents: 1_800_00 })
+
+    it('limits the provision to the excess of the losses over the gains, and leaves the differences in full', () => {
+      // 0,89: the receivable is worth 890 (loss 60), the debt 1 780 (gain 20)
+      const full = convertCurrency('USD', [receivable, debt], '0.89', 0)
+      const netted = convertCurrency('USD', [receivable, debt], '0.89', 0, { globalPosition: true })
+      expect(full).toMatchObject({ unrealisedLossCents: 60_00, unrealisedGainCents: 20_00, requiredProvisionCents: 60_00, globalPosition: false })
+      expect(netted).toMatchObject({ unrealisedLossCents: 60_00, unrealisedGainCents: 20_00, requiredProvisionCents: 40_00, provisionMovementCents: 40_00, globalPosition: true })
+      expect(netted.conversionLines).toEqual(full.conversionLines)
+      expect(flat(netted.resultLines)).toEqual([
+        ['6865', 40_00, 0, null],
+        ['1515', 0, 40_00, null],
+      ])
+    })
+
+    it('provides nothing when the gains cover the losses, and takes an earlier provision back', () => {
+      // 0,92: receivable 920 (loss 30), debt 1 840 (loss 40); with a second debt booked 2 000: 1 840 (gain 160)
+      const cheaper = { ...debt, auxiliaryAccountNumber: 'F002', bookedCents: 2_000_00 }
+      const netted = convertCurrency('USD', [receivable, debt, cheaper], '0.92', 55_00, { globalPosition: true })
+      expect(netted).toMatchObject({ unrealisedLossCents: 70_00, unrealisedGainCents: 160_00, requiredProvisionCents: 0, provisionMovementCents: -55_00 })
+      expect(flat(netted.resultLines)).toEqual([
+        ['1515', 55_00, 0, null],
+        ['7865', 0, 55_00, null],
+      ])
+    })
+
+    it('holds receivables and debts only: the difference on cash goes to the result and offsets nothing', () => {
+      const cash = position({ kind: 'cash', accountCode: '512400', accountLabel: 'Banque USD', auxiliaryAccountNumber: null, auxiliaryAccountLabel: null, foreignCents: 10_000_00, bookedCents: 8_000_00 })
+      const netted = convertCurrency('USD', [receivable, cash], '0.89', 0, { globalPosition: true })
+      expect(netted).toMatchObject({ unrealisedLossCents: 60_00, unrealisedGainCents: 0, requiredProvisionCents: 60_00, exchangeGainCents: 900_00 })
+    })
+
+    it('is set currency by currency: the gains of another currency are not in the position', () => {
+      const pounds = position({ currency: 'GBP', auxiliaryAccountNumber: 'C009', foreignCents: 1_000_00, bookedCents: 100_00 })
+      const netted = convertCurrency('USD', [receivable, pounds], '0.89', 0, { globalPosition: true })
+      expect(netted).toMatchObject({ unrealisedLossCents: 60_00, unrealisedGainCents: 0, requiredProvisionCents: 60_00 })
+    })
+
+    it('stays exact above 2^31 cents', () => {
+      const bigReceivable = position({ foreignCents: 5_000_000_000_00, bookedCents: 4_750_000_000_00 })
+      const bigDebt = position({ kind: 'debt', accountCode: '401000', auxiliaryAccountNumber: 'F001', foreignCents: 3_000_000_000_00, bookedCents: 2_760_000_000_00 })
+      // 0,9: receivable 4 500 000 000 (loss 250 000 000), debt 2 700 000 000 (gain 60 000 000)
+      const netted = convertCurrency('USD', [bigReceivable, bigDebt], '0.9', 0, { globalPosition: true })
+      expect(netted).toMatchObject({ unrealisedLossCents: 250_000_000_00, unrealisedGainCents: 60_000_000_00, requiredProvisionCents: 190_000_000_00 })
+    })
   })
 
   it('brings the provision of earlier closings to the amount required: dotation, reprise, nothing', () => {
@@ -257,6 +315,106 @@ describe('conversion at the closing rate (PCG art. 420-5 and 420-7)', () => {
 
   it('ignores the positions of another currency', () => {
     expect(convertCurrency('GBP', [position({})], '1.15', 0).positions).toEqual([])
+  })
+})
+
+describe('closing rate as typed', () => {
+  it('reads a comma or a dot and refuses what is not a positive decimal', () => {
+    expect(normalizeClosingRate(' 0,925 ')).toBe('0.925')
+    expect(normalizeClosingRate('1.0834')).toBe('1.0834')
+    expect(normalizeClosingRate('0')).toBeNull()
+    expect(normalizeClosingRate('0,00')).toBeNull()
+    expect(normalizeClosingRate('-1')).toBeNull()
+    expect(normalizeClosingRate('1e3')).toBeNull()
+    expect(normalizeClosingRate('abc')).toBeNull()
+  })
+})
+
+// PCG art. 420-5: every receivable and debt in a foreign currency is converted at the closing, those of
+// earlier years too; the à-nouveaux carry their foreign amount (FEC Montantdevise, Idevise) for that
+describe('opening lines of the receivables and debts in a foreign currency', () => {
+  const item = (over: Partial<OpenCurrencyItem>): OpenCurrencyItem => ({
+    accountCode: '411000',
+    auxiliaryAccountNumber: 'C001',
+    auxiliaryAccountLabel: 'Acme Inc.',
+    currency: 'USD',
+    bookedCents: 950_00,
+    foreignCents: 1_000_00,
+    ...over,
+  })
+  const total = (lines: OpeningCurrencyLine[]) => lines.reduce((s, l) => s + l.debitCents - l.creditCents, 0)
+
+  it('brings each open item forward with its foreign amount and the euros it was booked for, the rest without currency', () => {
+    // Balance of the tiers after the closing: 950 + 475 of two USD invoices, 300 in euros, less 37,50 of conversion differences
+    const opening: OpeningCurrencyLine[] = [
+      { code: '401000', debitCents: 0, creditCents: 500_00, auxiliaryAccountNumber: 'F001', auxiliaryAccountLabel: 'Durand' },
+      { code: '411000', debitCents: 1_687_50, creditCents: 0, auxiliaryAccountNumber: 'C001', auxiliaryAccountLabel: 'Acme Inc.' },
+      { code: '512000', debitCents: 10_000_00, creditCents: 0 },
+    ]
+    const lines = openingCurrencyLines(opening, [item({}), item({ bookedCents: 475_00, foreignCents: 500_00 })])
+    expect(lines).toEqual([
+      opening[0],
+      { code: '411000', debitCents: 950_00, creditCents: 0, auxiliaryAccountNumber: 'C001', auxiliaryAccountLabel: 'Acme Inc.', currencyAmountCents: 1_000_00, currencyCode: 'USD' },
+      { code: '411000', debitCents: 475_00, creditCents: 0, auxiliaryAccountNumber: 'C001', auxiliaryAccountLabel: 'Acme Inc.', currencyAmountCents: 500_00, currencyCode: 'USD' },
+      { code: '411000', debitCents: 262_50, creditCents: 0, auxiliaryAccountNumber: 'C001', auxiliaryAccountLabel: 'Acme Inc.' },
+      opening[2],
+    ])
+    expect(total(lines)).toBe(total(opening))
+  })
+
+  it('carries a debt on the credit side, a payment not lettered on the other side, and several currencies', () => {
+    const opening: OpeningCurrencyLine[] = [{ code: '401000', debitCents: 0, creditCents: 2_340_00, auxiliaryAccountNumber: 'F001', auxiliaryAccountLabel: 'Durand' }]
+    const lines = openingCurrencyLines(opening, [
+      item({ accountCode: '401000', auxiliaryAccountNumber: 'F001', bookedCents: -1_800_00, foreignCents: -2_000_00 }),
+      item({ accountCode: '401000', auxiliaryAccountNumber: 'F001', bookedCents: 460_00, foreignCents: 500_00 }),
+      item({ accountCode: '401000', auxiliaryAccountNumber: 'F001', currency: 'GBP', bookedCents: -1_000_00, foreignCents: -850_00 }),
+    ])
+    expect(lines.map((l) => [l.debitCents, l.creditCents, l.currencyCode ?? null, l.currencyAmountCents ?? null])).toEqual([
+      [0, 1_000_00, 'GBP', 850_00],
+      [0, 1_800_00, 'USD', 2_000_00],
+      [460_00, 0, 'USD', 500_00],
+    ])
+    expect(total(lines)).toBe(-2_340_00)
+  })
+
+  it('matches an item without tiers to the line of the account without tiers only', () => {
+    const opening: OpeningCurrencyLine[] = [
+      { code: '164000', debitCents: 0, creditCents: 9_000_000_000_00 },
+      { code: '411000', debitCents: 100_00, creditCents: 0, auxiliaryAccountNumber: 'C002', auxiliaryAccountLabel: 'Autre' },
+    ]
+    // Above 2^31 cents
+    const lines = openingCurrencyLines(opening, [item({ accountCode: '164000', auxiliaryAccountNumber: null, bookedCents: -9_000_000_000_00, foreignCents: -10_000_000_000_00 })])
+    expect(lines).toEqual([{ code: '164000', debitCents: 0, creditCents: 9_000_000_000_00, currencyAmountCents: 10_000_000_000_00, currencyCode: 'USD' }, opening[1]])
+  })
+
+  it('leaves in the rest an item whose foreign amount cannot be carried', () => {
+    const opening: OpeningCurrencyLine[] = [{ code: '411000', debitCents: 500_00, creditCents: 0, auxiliaryAccountNumber: 'C001', auxiliaryAccountLabel: 'Acme Inc.' }]
+    const untouched = openingCurrencyLines(opening, [item({ bookedCents: 0 }), item({ foreignCents: 0 }), item({ bookedCents: -10_00, foreignCents: 10_00 })])
+    expect(untouched).toEqual(opening)
+  })
+
+  it('brings forward one line per currency beyond the limit of open items', () => {
+    const opening: OpeningCurrencyLine[] = [{ code: '411000', debitCents: (MAX_OPENING_ITEMS + 1) * 95_00 + 10_00, creditCents: 0, auxiliaryAccountNumber: 'C001', auxiliaryAccountLabel: 'Acme Inc.' }]
+    const many = Array.from({ length: MAX_OPENING_ITEMS + 1 }, () => item({ bookedCents: 95_00, foreignCents: 100_00 }))
+    expect(openingCurrencyLines(opening, many.slice(1))).toHaveLength(MAX_OPENING_ITEMS + 1)
+    const lines = openingCurrencyLines(opening, many)
+    expect(lines.map((l) => [l.debitCents, l.currencyCode ?? null, l.currencyAmountCents ?? null])).toEqual([
+      [(MAX_OPENING_ITEMS + 1) * 95_00, 'USD', (MAX_OPENING_ITEMS + 1) * 100_00],
+      [10_00, null, null],
+    ])
+  })
+
+  it('is read again as the same position by the next closing', () => {
+    const opening: OpeningCurrencyLine[] = [{ code: '411000', debitCents: 1_400_00, creditCents: 0, auxiliaryAccountNumber: 'C001', auxiliaryAccountLabel: 'Acme Inc.' }]
+    const lines = openingCurrencyLines(opening, [item({}), item({ bookedCents: 475_00, foreignCents: 500_00 })])
+    const next = foreignPositions(
+      lines.flatMap((l) =>
+        l.currencyCode
+          ? [line({ debitCents: l.debitCents, creditCents: l.creditCents, currencyAmountCents: l.currencyAmountCents ?? null, currency: l.currencyCode })]
+          : [],
+      ),
+    )
+    expect(next.positions).toEqual([position({ foreignCents: 1_500_00, bookedCents: 1_425_00 })])
   })
 })
 
