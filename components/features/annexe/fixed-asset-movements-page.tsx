@@ -18,6 +18,8 @@ import { COLUMN_LABELS } from '@/lib/annexe/fixed-asset-document'
 import type { DisposalReport, FixedAssetReport } from '@/lib/annexe/fixed-asset-report'
 import type { FormRow } from '@/lib/annexe/movements'
 import type { LiasseGridId } from '@/lib/liasse/answers'
+import { longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import { formatBp } from '@/lib/utils/law-format'
 
 /** One form as a table: a row per line, the box code under each amount. */
 function FormTable<C extends string>({ rows, columns, labels, caption }: { rows: FormRow<C>[]; columns: readonly C[]; labels: Record<C, string>; caption: string }) {
@@ -146,18 +148,33 @@ function DisposalTable({ disposals }: { disposals: DisposalReport }) {
  * hold something, then cadres A, B and C; and, at the impôt sur le revenu,
  * what the year carries to 2059-C-SD cadre I.
  */
-function GainsSummary({ disposals }: { disposals: DisposalReport }) {
+/**
+ * Rates of the columns of 2059-A-SD, read from longTermGainRate at the closing
+ * of the exercice: 19 % (listed real-estate shares, also the rate of art. 208 C),
+ * 15 % (venture capital units) and 0 % (titres de participation), CGI art. 219, I, a.
+ */
+function gainRateLabels(asOf: string): { at19: string; at15: string; at0: string } {
+  const rate = (kind: LongTermGainKind) => {
+    const r = longTermGainRate({ asOf, kind })
+    return r.applicable && r.longTermRegime ? formatBp(r.rateBp) : 'taux non disponible'
+  }
+  // LAW-MISSING: 12,80 % rate of the long-term gains at the impôt sur le revenu, CGI art. 39 quindecies and 200 A (form label of the 2059-A-SD)
+  return { at19: rate('listed_real_estate_shares'), at15: `${rate('venture_capital_units')} ou 12,80\u00a0%`, at0: rate('participation_shares') }
+}
+
+function GainsSummary({ disposals, asOf }: { disposals: DisposalReport; asOf: string }) {
   const { otherItems, cadreA, cadreB, cadreC } = disposals.form2059a
+  const rates = gainRateLabels(asOf)
   const typed = otherItems.filter((i) => i.shortTerm !== 0 || i.longTerm19 !== 0 || i.longTerm15 !== 0 || i.longTerm0 !== 0 || i.taxableAt19 !== 0)
   if (disposals.rows.length === 0 && typed.length === 0) return null
   const unknown = <span className="text-muted-foreground">Non suivi</span>
   const results: Array<{ label: string; euros: number | null }> = [
     { label: 'Cadre A. Plus ou moins-value nette à court terme (colonne 9, lignes 1 à 20)', euros: cadreA },
     { label: 'Cadre B. Plus ou moins-value nette à long terme (colonne 10, lignes 1 à 20)', euros: cadreB?.total ?? null },
-    { label: 'Dont à 19 %', euros: cadreB?.at19 ?? null },
-    { label: 'Dont à 15 % ou 12,80 %', euros: cadreB?.at15 ?? null },
-    { label: 'Dont à 0 %', euros: cadreB?.at0 ?? null },
-    { label: 'Cadre C. Autres plus-values taxables à 19 % (colonne 11)', euros: cadreC },
+    { label: `Dont à ${rates.at19}`, euros: cadreB?.at19 ?? null },
+    { label: `Dont à ${rates.at15}`, euros: cadreB?.at15 ?? null },
+    { label: `Dont à ${rates.at0}`, euros: cadreB?.at0 ?? null },
+    { label: `Cadre C. Autres plus-values taxables à ${rates.at19} (colonne 11)`, euros: cadreC },
   ]
   return (
     <>
@@ -168,10 +185,10 @@ function GainsSummary({ disposals }: { disposals: DisposalReport }) {
               <TableRow>
                 <TableHead className="min-w-56">2059-A-SD, II. Autres éléments</TableHead>
                 <TableHead numeric className="min-w-28">Court terme</TableHead>
-                <TableHead numeric className="min-w-28">Long terme 19&nbsp;%</TableHead>
-                <TableHead numeric className="min-w-28">Long terme 15&nbsp;% ou 12,80&nbsp;%</TableHead>
-                <TableHead numeric className="min-w-28">Long terme 0&nbsp;%</TableHead>
-                <TableHead numeric className="min-w-28">Taxable à 19&nbsp;%</TableHead>
+                <TableHead numeric className="min-w-28">Long terme {rates.at19}</TableHead>
+                <TableHead numeric className="min-w-28">Long terme {rates.at15}</TableHead>
+                <TableHead numeric className="min-w-28">Long terme {rates.at0}</TableHead>
+                <TableHead numeric className="min-w-28">Taxable à {rates.at19}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -220,12 +237,13 @@ function GainsSummary({ disposals }: { disposals: DisposalReport }) {
             </TableHeader>
             <TableBody>
               <TableRow>
-                <TableCell>Rappel de la plus-value de l&apos;exercice relevant du taux de 15&nbsp;% ou de 12,8&nbsp;%</TableCell>
+                <TableCell>Rappel de la plus-value de l&apos;exercice relevant du taux de {rates.at15}</TableCell>
                 <TableCell numeric><Amount value={disposals.form2059c.yearGain} decimals={0} /></TableCell>
               </TableRow>
               <TableRow>
                 <TableCell>
                   Moins-values nettes de l&apos;exercice (ligne N, colonne 1)
+                  {/* LAW-MISSING: carry-forward period of the long-term losses (ten exercices), CGI art. 39 quindecies, I, 2; form2065BisLongTermLosses gives the balance, not the period */}
                   <span className="text-muted-foreground block text-xs">À imputer sur les plus-values à long terme des dix exercices suivants (CGI, art. 39 quindecies, I, 2).</span>
                 </TableCell>
                 <TableCell numeric><Amount value={disposals.form2059c.yearLoss} decimals={0} /></TableCell>
@@ -392,7 +410,7 @@ export function FixedAssetMovementsPage({ companyId }: { companyId: string }) {
               </HelpTip>
             </p>
             <DisposalTable disposals={data.disposals} />
-            <GainsSummary disposals={data.disposals} />
+            <GainsSummary disposals={data.disposals} asOf={data.fiscalYear.endDate} />
           </section>
           <LiasseAnswersEditor
             companyId={companyId}
