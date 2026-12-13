@@ -33,6 +33,8 @@ import {
   type CreateCompanyData,
   type CreateCompanyInput,
 } from '@/lib/companies/company-wizard'
+import { simplifiedVatRegimeAvailability } from '@/components/features/companies/simplified-vat-regime'
+import { fiscalYearLength, franchiseEligibility, simplifiedRegimeInstalments } from '@kledg/law'
 import { DisplayModeStep } from './display-mode-step'
 
 const STEPS = ['Identité', 'Exercice et impôts', 'Capital et associés', 'Vérifier'] as const
@@ -49,26 +51,54 @@ const STEP_FIELDS: Array<Array<FieldPath<CreateCompanyInput>>> = [
   [],
 ]
 
-const VAT_OPTIONS = [
-  {
-    value: 'simplified',
-    label: 'Réel simplifié',
-    help: "Une déclaration annuelle (CA12) et deux acomptes dans l'année. Le cas le plus courant d'une petite société.",
-  },
-  {
+type VatOption = { value: 'simplified' | 'normal' | 'franchise'; label: string; help: string }
+
+const VAT_LABELS: Record<VatOption['value'], string> = {
+  simplified: 'Réel simplifié',
+  normal: 'Réel normal',
+  franchise: 'Franchise en base',
+}
+
+/**
+ * The VAT regimes a new company can choose for its first fiscal year: the
+ * réel simplifié only while it still exists for that exercice (loi n°
+ * 2025-127, art. 38, VI, `simplifiedVatRegimeEnd`), its acomptes and the
+ * franchise text from @kledg/law on the first day of the exercice.
+ */
+function vatOptions(input: { start: string; end: string; today: string }): { options: VatOption[]; simplifiedNote: string | null } {
+  const day = input.today > input.start ? input.today : input.start
+  const simplified = simplifiedVatRegimeAvailability({ start: input.start, asOf: input.today, exerciceEnd: input.end })
+  const options: VatOption[] = []
+  if (simplified.offered) {
+    const instalments = simplifiedRegimeInstalments({ asOf: day, previousExerciceVatCents: Number.MAX_SAFE_INTEGER, transitionalExerciceEnd: input.end })
+    const count = instalments.applicable && instalments.instalmentsProvided ? instalments.instalments.length : 0
+    const acomptes = count === 0 ? 'sans acompte' : `et ${count === 2 ? 'deux' : count} acomptes dans l'année`
+    options.push({ value: 'simplified', label: VAT_LABELS.simplified, help: `Une déclaration annuelle (CA12) ${acomptes}. ${simplified.note ?? ''}`.trim() })
+  }
+  options.push({
     value: 'normal',
-    label: 'Réel normal',
-    help: "Une déclaration chaque mois (CA3). Obligatoire au-delà des seuils du réel simplifié, possible sur option.",
-  },
-  {
+    label: VAT_LABELS.normal,
+    help: simplified.offered
+      ? 'Une déclaration chaque mois (CA3). Obligatoire au-delà des seuils du réel simplifié, possible sur option.'
+      : 'Une déclaration CA3 chaque mois ou chaque trimestre selon le chiffre d’affaires.',
+  })
+  const franchise = franchiseEligibility({ asOf: day, activity: 'general', previousYear: NO_TURNOVER, currentYear: NO_TURNOVER })
+  const article = franchise.applicable ? franchise.sources.map((s) => s.label).join(', ') : null
+  options.push({
     value: 'franchise',
-    label: 'Franchise en base',
-    help: 'Pas de TVA facturée ni récupérée, sous un plafond de chiffre d\'affaires. Les factures portent la mention "TVA non applicable, art. 293 B du CGI".',
-  },
-] as const
+    label: VAT_LABELS.franchise,
+    help: `Pas de TVA facturée ni récupérée, sous un plafond de chiffre d'affaires. ${
+      article ? `Les factures portent la mention "TVA non applicable" suivie de l'article qui l'accorde (${article}).` : 'Kledg ne connaît pas la règle de la franchise à cette date.'
+    }`,
+  })
+  return { options, simplifiedNote: simplified.offered ? null : simplified.note }
+}
+
+const NO_TURNOVER = { allCents: 0, servicesCents: 0 }
 
 const IS_OPTIONS = [
   {
+    // LAW-MISSING: liasse of each regime (2033 under the régime simplifié, 2050 to 2059 under the réel normal), CGI ann. III art. 38 and CGI art. 302 septies A bis
     value: 'simplified',
     label: "Régime simplifié d'imposition",
     help: 'Liasse simplifiée (2033), pour les sociétés sous les seuils du réel normal. Le cas le plus courant.',
@@ -183,6 +213,16 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
     subjectToCorporateTax: values.corporateTaxRegime !== null,
     foundationDate: values.foundationDate,
   })
+  const vat = vatOptions({ start: fiscalYear.startDate || today, end: fiscalYear.endDate || fiscalYear.startDate || today, today })
+  const simplifiedOffered = vat.options.some((option) => option.value === 'simplified')
+  // A first fiscal year moved past the end of the réel simplifié drops that choice
+  useEffect(() => {
+    if (!simplifiedOffered && getValues('vatRegime') === 'simplified') setValue('vatRegime', undefined as never, { shouldDirty: true })
+  }, [simplifiedOffered, getValues, setValue])
+  // L123-12 through @kledg/law: its article and the inventory day of an exercice longer than a year
+  const lengthRule = fiscalYear.startDate ? fiscalYearLength({ start: fiscalYear.startDate, end: `${Number(fiscalYear.startDate.slice(0, 4)) + 3}${fiscalYear.startDate.slice(4)}` }) : null
+  const lengthSource = lengthRule?.applicable ? lengthRule.sources.map((s) => s.label).join(', ') : null
+  const inventoryDueBy = lengthRule?.applicable ? lengthRule.inventoryDueBy : null
   const capitalCents = shareCapitalCents(values.totalShares, values.shareNominalValueCents)
   const heldShares = (values.shareholders ?? []).reduce((sum, s) => sum + (Number(s.numberOfShares) || 0), 0)
 
@@ -545,7 +585,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
             <CardHeader>
               <CardTitle>Premier exercice dans Kledg</CardTitle>
               <CardDescription>
-                L&apos;exercice est la période couverte par les comptes annuels, en principe 12 mois. Kledg ouvre cet
+                L&apos;exercice est la période couverte par les comptes annuels, en principe un an. Kledg ouvre cet
                 exercice et y prépare le plan comptable.{' '}
                 <a href={docsUrl('fiscalYear')} target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">
                   Comprendre l&apos;exercice
@@ -570,7 +610,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                       id="fy-first"
                       value="first"
                       label="La société vient d'être créée"
-                      help="C'est son premier exercice&nbsp;: il commence à la création et peut durer moins ou plus de 12 mois."
+                      help="C'est son premier exercice&nbsp;: il commence à la création et peut durer moins ou plus d&apos;un an."
                     />
                     <ChoiceCard
                       id="fy-existing"
@@ -644,14 +684,18 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                 <summary className="text-foreground cursor-pointer font-medium">Les règles de durée</summary>
                 <ul className="mt-2 list-disc space-y-1 pl-5">
                   <li>
-                    Un exercice dure en principe 12 mois&nbsp;: les comptes sont arrêtés et l&apos;inventaire fait au moins une
-                    fois tous les douze mois (Code de commerce, art. L123-12).
+                    Un exercice dure en principe un an&nbsp;: les comptes sont arrêtés et l&apos;inventaire fait au moins une
+                    fois tous les douze mois ({lengthSource ?? 'Code de commerce, art. L123-12'}).
                   </li>
                   <li>
                     Le premier exercice peut être plus court ou plus long&nbsp;: aucun texte ne fixe de durée minimale ni
-                    maximale. Au-delà de 12 mois, un inventaire est à établir dans les douze mois du début de l&apos;exercice.
+                    maximale.{' '}
+                    {inventoryDueBy
+                      ? `S'il dépasse un an, un inventaire est à établir au plus tard le ${formatIsoDateFr(inventoryDueBy)}.`
+                      : null}
                   </li>
                   <li>
+                    {/* LAW-MISSING: first period of corporate tax ends at the latest on 31 December of the year after creation, CGI art. 209, I */}
                     Pour une société à l&apos;impôt sur les sociétés, la première période d&apos;imposition se termine au
                     plus tard le 31 décembre de l&apos;année qui suit la création (CGI, art. 209, I).
                   </li>
@@ -677,12 +721,13 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                 name="vatRegime"
                 render={({ field }) => (
                   <RadioGroup aria-label="Régime de TVA" value={field.value ?? ''} onValueChange={field.onChange} className="gap-2">
-                    {VAT_OPTIONS.map((option) => (
+                    {vat.options.map((option) => (
                       <ChoiceCard key={option.value} id={`vat-${option.value}`} {...option} />
                     ))}
                   </RadioGroup>
                 )}
               />
+              {vat.simplifiedNote ? <p className="text-muted-foreground text-sm">{vat.simplifiedNote}</p> : null}
               {errors.vatRegime?.message ? <p className="text-destructive text-sm">{errors.vatRegime.message}</p> : null}
             </CardContent>
           </Card>
@@ -912,7 +957,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                 Du {formatIsoDateFr(fiscalYear.startDate)} au {formatIsoDateFr(fiscalYear.endDate)} ({fiscalCheck.months} mois)
                 {fiscalYear.isFirst ? ', premier exercice de la société' : ''}
               </SummaryRow>
-              <SummaryRow label="TVA">{VAT_OPTIONS.find((o) => o.value === values.vatRegime)?.label ?? 'À choisir'}</SummaryRow>
+              <SummaryRow label="TVA">{values.vatRegime ? VAT_LABELS[values.vatRegime as VatOption['value']] ?? values.vatRegime : 'À choisir'}</SummaryRow>
               <SummaryRow label="Impôt sur les sociétés">
                 {values.corporateTaxRegime === null
                   ? "Pas d'impôt sur les sociétés"

@@ -59,8 +59,9 @@ export function formatEuros(cents: number): string {
   return `${sign}${integer}${fraction ? `,${String(fraction).padStart(2, '0')}` : ''}${NBSP}€`
 }
 
-/** A day (yyyy-mm-dd) as "14 septembre 2024". */
+/** A day (yyyy-mm-dd) as "14 septembre 2024", the first of a month as "1er janvier 2027". */
 export function formatLawDay(day: string): string {
   const [y, m, d] = day.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const text = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+  return d === 1 ? text.replace(/^1 /, '1er ') : text
 }

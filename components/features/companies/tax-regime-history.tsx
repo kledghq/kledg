@@ -43,6 +43,8 @@ import { toast } from 'sonner'
 import { Plus, Trash2, Edit, Loader2 } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AmountInput } from '@/components/ui/amount-input'
+import { microCeilings } from '@kledg/law'
+import { simplifiedVatRegimeAvailability } from './simplified-vat-regime'
 
 /** Main activity that sets the turnover ceilings of the regimes (CGI art. 302 septies A bis and 50-0). */
 type MainActivity = 'sales_lodging' | 'other'
@@ -96,6 +98,7 @@ interface TaxRegimeHistoryProps {
   companyId: string
 }
 
+/** VAT regimes of the picker; the réel simplifié is offered only while it exists on the start date (simplifiedVatRegimeAvailability). */
 const vatRegimes = [
   { value: 'normal', label: 'Régime normal' },
   { value: 'simplified', label: 'Régime simplifié' },
@@ -112,6 +115,7 @@ const corporateTaxRegimes = [
   { value: 'income_tax', label: 'Impôt sur le revenu (pas d’IS)' },
 ]
 
+// LAW-MISSING: grounds of VAT exemption, CGI art. 261, 261 C, 262, 262 ter (CIBS from 2027-01-01)
 const vatExemptReasons = [
   // Enseignement et formation (art. 261 CGI, 4°-4°)
   { value: 'Enseignement scolaire, universitaire ou technique', label: 'Enseignement scolaire, universitaire ou technique' },
@@ -261,6 +265,14 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
       return
     }
 
+    if (formData.regimeType === 'vat' && formData.regime === 'simplified') {
+      const simplified = simplifiedVatRegimeAvailability({ start: localDateToIso(formData.startDate) })
+      if (!simplified.offered) {
+        toast.error(simplified.note ?? 'Le réel simplifié de TVA ne s’applique plus à cette date.')
+        return
+      }
+    }
+
     if (formData.isVatExempt && formData.regimeType === 'vat') {
       if (!formData.vatExemptReason) {
         toast.error('Veuillez sélectionner une raison d\'exonération')
@@ -377,7 +389,16 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
     }
   }
 
-  const currentRegimes = formData.regimeType === 'vat' ? vatRegimes : corporateTaxRegimes
+  // Loi n° 2025-127, art. 38, VI: no réel simplifié of VAT for a period starting after its end
+  const simplifiedVat = formData.regimeType === 'vat' && formData.startDate ? simplifiedVatRegimeAvailability({ start: localDateToIso(formData.startDate) }) : null
+  // CGI art. 50-0, 1: the 1° bis (unclassified tourist lettings) exists only in the versions whose ceilings carry it (microCeilings)
+  const microStart = formData.startDate ? localDateToIso(formData.startDate) : null
+  const micro = microStart ? microCeilings({ asOf: `${microStart.slice(0, 4)}-12-31` }) : null
+  const turnoverFields = micro?.applicable && micro.touristLettingsCeilingCents === null ? TURNOVER_FIELDS.filter((f) => f.key !== 'touristLettings') : TURNOVER_FIELDS
+  const currentRegimes =
+    formData.regimeType === 'vat'
+      ? vatRegimes.filter((r) => r.value !== 'simplified' || simplifiedVat === null || simplifiedVat.offered || formData.regime === 'simplified')
+      : corporateTaxRegimes
 
   return (
     <div className="space-y-8">
@@ -633,6 +654,9 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
                 }
                 placeholder="Sélectionner la date de début"
               />
+              {simplifiedVat?.note && (formData.regime === 'simplified' || !simplifiedVat.offered) ? (
+                <p className={simplifiedVat.offered ? 'text-muted-foreground text-sm' : 'text-destructive text-sm'}>{simplifiedVat.note}</p>
+              ) : null}
             </div>
 
             {/* Exonération de TVA (uniquement pour les régimes TVA) */}
@@ -770,7 +794,7 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
                   <div key={year.key} className="space-y-1">
                     <p className="text-sm">{year.label}</p>
                     <div className="grid gap-2 sm:grid-cols-3">
-                      {TURNOVER_FIELDS.map((field) => (
+                      {turnoverFields.map((field) => (
                         <div key={field.key} className="space-y-1">
                           <Label htmlFor={`regime-${year.key}-${field.key}`} className="text-xs font-normal">
                             {field.label}
