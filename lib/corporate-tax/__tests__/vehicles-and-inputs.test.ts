@@ -227,17 +227,26 @@ describe('carry-back: the profit distributed or exempt leaves the ceiling (CGI a
     const c = computeCorporateTax(input({ accountingResultCents: -300_000 * EUR, carryBack: { requestedCents: 300_000 * EUR, distributedCents: 50_000 * EUR, excludedCents: 30_000 * EUR, previous } }))
     const form = carryBackForm2039(c.carryBack, CLOSING)
     expect(form?.refundAfter).toBe('2031-12-31')
+    // form2039 (millésime 2027): 42 500 € of the previous profit in the 15 % column, 157 500 € in the 25 % column with the
+    // 50 000 € distributed and the 30 000 € paid with credits; line 7 keeps 30 000 x 107 500 / 157 500 = 20 476 of the latter
     expect(Object.fromEntries(form!.lines.map((l) => [l.id, l.euros]))).toEqual({
       deficit: 300_000,
       'previous-profit': 200_000,
       distributed: 50_000,
-      excluded: 30_000,
-      'imputation-base': 120_000,
+      excluded: 20_476,
+      'imputation-base': 129_524,
       'legal-cap': 1_000_000,
-      'carried-back': 120_000,
-      'carried-forward': 180_000,
-      receivable: Math.round(c.carryBack!.receivableCents / 100),
+      'carried-back': 129_524,
+      'carried-forward': 170_476,
+      // 87 024 x 25 % + 42 500 x 15 %
+      receivable: 28_131,
     })
+    // The worksheet (carryBack of @kledg/law) takes off the whole 30 000 €: the card says so
+    expect(c.carryBack?.carriedBackCents).toBe(120_000 * EUR)
+    expect(form?.notice).toContain('ligne 7')
+    // A closing whose millésime @kledg/law does not hold: no lines, a notice
+    const old = carryBackForm2039(c.carryBack, '2025-12-31')
+    expect(old).toMatchObject({ lines: [], notice: expect.stringContaining('millésime 2026') })
     expect(carryBackForm2039(null, CLOSING)).toBeNull()
     const unknown = computeCorporateTax(input({ accountingResultCents: -300_000 * EUR, carryBack: { requestedCents: 300_000 * EUR, previous: null } }))
     expect(carryBackForm2039(unknown.carryBack, CLOSING)).toBeNull()

@@ -177,6 +177,8 @@ export interface CorporateTaxComputation {
     carriedBackCents: number
     /** The créance: the IS the exercice before bore on the part carried back. */
     receivableCents: number
+    /** The exercice before: its closing day and its profit by rate (the two columns of form 2039-SD); null when not known. */
+    previous: { closingDate: string; normalProfitCents: number; reducedProfitCents: number } | null
   } | null
   /** Taxable profit after deficits (2033-B 370, 2058-A XN), 0 for a loss. */
   taxableProfitCents: number
@@ -268,7 +270,19 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
       ? taxAtRates(previous.closingDate, previousProfit, previous.reducedRate, previous.ceilingCents).taxCents -
         taxAtRates(previous.closingDate, previousProfit - carriedBackCents, previous.reducedRate, previous.ceilingCents).taxCents
       : 0
-    carryBack = { requestedCents, previousKnown: previous !== null, deficitCents, previousProfitCents: previousProfit, distributedCents, excludedCents, ceilingCents, carriedBackCents, receivableCents }
+    const previousBases = previous ? taxAtRates(previous.closingDate, previousProfit, previous.reducedRate, previous.ceilingCents) : null
+    carryBack = {
+      requestedCents,
+      previousKnown: previous !== null,
+      deficitCents,
+      previousProfitCents: previousProfit,
+      distributedCents,
+      excludedCents,
+      ceilingCents,
+      carriedBackCents,
+      receivableCents,
+      previous: previous && previousBases ? { closingDate: previous.closingDate, normalProfitCents: previousBases.normalBaseCents, reducedProfitCents: previousBases.reducedBaseCents } : null,
+    }
   }
   const carriedBackCents = carryBack?.carriedBackCents ?? 0
   const createdCents = deficitCents - carriedBackCents
