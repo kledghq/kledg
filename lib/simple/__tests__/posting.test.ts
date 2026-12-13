@@ -73,7 +73,7 @@ describe('expense VAT lines', () => {
   it('recovers nothing on renting or repairing a passenger car', () => {
     const p = plan('location-vehicule', 36_000, { answers: { vehicle: 'passenger-car' } })
     expect(lines(p)).toEqual([['6135', 36_000, 0]])
-    expect(p.vatNote).toMatch(/206, IV, 2, 6°/)
+    expect(p.vatNote).toMatch(/206, IV, 2, 10°/)
     expect(lines(plan('entretien-vehicule', 24_000, { answers: { vehicle: 'utility' } }))).toEqual([
       ['6155', 20_000, 0],
       ['44566', 4_000, 0],

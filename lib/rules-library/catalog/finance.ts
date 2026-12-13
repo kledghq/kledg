@@ -4,13 +4,18 @@
  */
 
 import { corporateTaxAccounts, otherTaxAccounts, vatAccountsFor } from '@kledg/law'
-import { CREDIT, DEBIT, detectedVatLine, labelMatches, noVatLine, type RuleTemplate } from '../template'
+import { CREDIT, DEBIT, detectedVatLine, exemptionToday, labelMatches, noVatLine, type RuleTemplate } from '../template'
 import { SOURCES } from './sources'
 
-const BANK_FEES_WHY =
-  "Opérations bancaires exonérées (CGI art. 261 C, 1°) sauf option de la banque (CGI art. 260 B) : seule la TVA que la banque détecte sur la facture est déduite."
+/** Banking (payments, account keeping) and insurance operations, exempt today (vatExemption of @kledg/law). */
+const BANKING = exemptionToday({ kind: 'money_transfer' })
+const INSURANCE = exemptionToday({ kind: 'insurance' })
 
-const INSURANCE_WHY = "Opérations d'assurance exonérées de TVA (CGI art. 261 C, 2°) : la prime est une charge sans TVA."
+// LAW-MISSING: the bank's option for VAT on banking operations, CGI art. 260 B (vatExemption gives optionPossible false for them)
+const BANK_FEES_WHY =
+  `Opérations bancaires exonérées (${BANKING.provision}) sauf option de la banque (CGI art. 260 B) : seule la TVA que la banque détecte sur la facture est déduite.`
+
+const INSURANCE_WHY = `Opérations d'assurance exonérées de TVA (${INSURANCE.provision}) : la prime est une charge sans TVA.`
 
 /** An insurer whose premiums are debited from the bank account (616, no VAT). */
 function insurer(id: string, name: string, pattern: string, words: string, match: string[], noMatch: string[] = []): RuleTemplate {

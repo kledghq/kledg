@@ -58,7 +58,7 @@
  * the law holds no rule for recovers nothing, and says so ('unknown-rule').
  */
 
-import { franchiseOperationExemption, fuelVatDeduction, lowValueGift, restaurantBillTolerance } from '@kledg/law'
+import { franchiseOperationExemption, fuelVatDeduction, lowValueGift, restaurantBillTolerance, vatDeductionExclusion } from '@kledg/law'
 import { vatIncludedInCents } from '@/lib/invoices/amounts'
 import { EXPENSE_CATEGORIES, type ExpenseCategory, type ReceiptRule, type VatRule } from './categories'
 
@@ -222,12 +222,15 @@ export function recoverableVatByRule(vatRule: VatRule, input: Omit<RecoveryInput
       if (tolerance === 'over') return { recoverableVatCents: 0, reason: 'receipt-over-150' }
     }
   }
-  // LAW-MISSING: the exclusions of CGI ann. II art. 206, IV, 2, 2° (lodging of dirigeants and staff) and 5° (passenger transport), admission coefficient nil
   switch (vatRule) {
+    // Excluded from the right of deduction (CGI ann. II art. 206, IV, 2, 5° and 2°, @kledg/law vatDeductionExclusion)
     case 'passenger-transport':
-      return { recoverableVatCents: 0, reason: 'passenger-transport' }
-    case 'staff-lodging':
-      return { recoverableVatCents: 0, reason: 'staff-lodging' }
+    case 'staff-lodging': {
+      const law = vatDeductionExclusion({ asOf: input.date ?? today(), expense: { kind: vatRule === 'passenger-transport' ? 'passenger_transport' : 'free_lodging' } })
+      if (!law.applicable) return { recoverableVatCents: 0, reason: 'unknown-rule' }
+      if (law.excluded) return { recoverableVatCents: 0, reason: vatRule }
+      return { recoverableVatCents: input.vatCents, reason: 'full' }
+    }
     case 'gift': {
       const ceiling = giftMaxInclTaxCents(input.date)
       if (ceiling === null) return { recoverableVatCents: 0, reason: 'unknown-rule' }

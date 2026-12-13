@@ -21,7 +21,7 @@
  *   nets to zero once both lines are posted.
  */
 
-import { CREDIT, DEBIT, collectedVatLine, frenchPercent, labelMatches, noVatLine, operationTypeMatches, pcgListAccount, selfAssessedLine, templateVatRates, type RuleTemplate } from '../template'
+import { CREDIT, DEBIT, collectedVatLine, exemptionToday, frenchPercent, labelMatches, noVatLine, operationTypeMatches, pcgListAccount, selfAssessedLine, templateVatRates, type RuleTemplate } from '../template'
 import { SOURCES } from './sources'
 
 /** The normal rate of today (vatRates of @kledg/law, read when the catalogue loads), for the copy. */
@@ -57,7 +57,6 @@ export const STRIPE_TEMPLATES: RuleTemplate[] = [
     sources: [SOURCES.standardRate],
     samples: { match: ['Remboursement', 'Remboursement : REFUND FOR CHARGE'], operationType: 'stripe.refund' },
   },
-  // LAW-MISSING: services of payment exempt, CGI art. 261 C, 1° (CIBS from 2027)
   {
     id: 'stripe-commissions',
     name: 'Commissions Stripe',
@@ -67,7 +66,7 @@ export const STRIPE_TEMPLATES: RuleTemplate[] = [
     lines: [noVatLine('6278')],
     vat: {
       treatment: 'none',
-      why: "Commissions sur des services de paiement, exonérées (CGI art. 261 C, 1°) : Stripe les facture sans TVA aux comptes français. Si sa facture mensuelle mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire.",
+      why: `Commissions sur des services de paiement, exonérées (${exemptionToday({ kind: 'money_transfer' }).provision}) : Stripe les facture sans TVA aux comptes français. Si sa facture mensuelle mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire.`,
     },
     sources: [SOURCES.bankFees, SOURCES.stripeFees],
     samples: { match: ['Frais Stripe : paiement ch_3QxYz', 'Frais Stripe : remboursement re_3QxYz'], operationType: 'stripe.fee' },

@@ -25,6 +25,7 @@ import { duplicateStatus, sideOf, type DuplicateStatus, type ExistingRule } from
 import { rankTemplateSuggestions, type TemplateSuggestion } from './suggestions'
 import { RULE_TEMPLATE_CATEGORIES, vatRateOfLine, type RuleTemplate } from './template'
 import { vatTerritoryOf, type VatTerritory } from '@/lib/invoices/vat-rates'
+import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 
 export const TEMPLATE_NOT_FOUND_MESSAGE = 'Modèle de règle introuvable'
 export const NO_FISCAL_YEAR_MESSAGE = "La société n'a pas d'exercice ouvert : créez-en un pour que les comptes de la règle existent."
@@ -33,8 +34,11 @@ export const NO_FISCAL_YEAR_MESSAGE = "La société n'a pas d'exercice ouvert :
 export const SUGGESTION_TRANSACTION_CAP = 5000
 const SUGGESTION_DAYS = 365
 
-/** Labels of the standard PCG accounts, for the accounts to create. */
-export const PCG_LABELS: ReadonlyMap<string, string> = new Map(PCG_ACCOUNTS.map((a) => [a.code, a.label]))
+/** Labels of the standard PCG accounts, and of the sub-accounts of 4457 Kledg opens for self-assessed VAT, for the accounts to create. */
+export const PCG_LABELS: ReadonlyMap<string, string> = new Map([
+  ...PCG_ACCOUNTS.map((a): [string, string] => [a.code, a.label]),
+  ...Object.values(SELF_ASSESSED_DUE_ACCOUNTS).map((a): [string, string] => [a.code, a.label]),
+])
 
 /** The chart of the active fiscal year (empty without an open fiscal year). */
 export async function loadActiveChart(companyId: string): Promise<{ fiscalYear: { id: string; year: number } | null; chart: ChartAccount[] }> {

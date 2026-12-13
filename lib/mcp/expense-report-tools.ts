@@ -115,7 +115,7 @@ export function registerExpenseReportReadTools(server: McpServer, access: McpAcc
       title: 'Note de frais',
       description: describeTool({
         summary:
-          // LAW-MISSING: VAT exclusions of passenger transport and staff lodging, CGI ann. II art. 206, IV, 2 (no exported function in @kledg/law 0.11.0)
+          // The exclusions of passenger transport and staff lodging are vatDeductionExclusion's (@kledg/law), applied by lib/expense-reports/vat-recovery.ts
           `One expense report with its lines: date, supplier, category, account, amount paid, VAT shown and the part recoverable with the reason (no recovery on passenger transport and staff lodging, CGI ann. II art. 206, IV, 2; a receipt over ${TICKET_CEILING} HT needs an invoice in the company name), mileage trips with the scale year applied, its entry and status. For a company taxed at the impôt sur le revenu, each meal alone (MEALS) of the exploitant or an associé carries meal: the deductible part (frais supplémentaires above the home meal value, up to the yearly limit, BOI-BNC-BASE-40-60-60) and the non-deductible part posted to 62568 and added back on the return, with the year’s thresholds and source; status ask when who took the meal is unknown (posting is refused until mealTaker is given). mealRule gives the company taxation and the claimant role.`,
         access: 'read',
         permission: { entries: ['read'] },

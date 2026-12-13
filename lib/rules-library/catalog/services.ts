@@ -4,7 +4,7 @@
  * docs/bibliotheque-de-regles.md to add one.
  */
 
-import { DEBIT, detectedVatLine, frenchPercent, labelMatches, reducedVatLine, selfAssessedLine, standardVatLine, templateVatRates, type RuleTemplate, type RuleTemplateCategory } from '../template'
+import { DEBIT, detectedVatLine, exemptionToday, frenchPercent, labelMatches, reducedVatLine, selfAssessedLine, standardVatLine, templateVatRates, type RuleTemplate, type RuleTemplateCategory } from '../template'
 import { SOURCES } from './sources'
 import { pressVatRate } from '@kledg/law'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
@@ -29,6 +29,10 @@ export function pressRates(asOf: string = new Date().toISOString().slice(0, 10))
 const NORMAL = frenchPercent(templateVatRates().normal)
 /** Today's press rates (pressVatRate), for the copy. */
 const PRESS = pressRates()
+
+/** Bare premises and the universal postal service, exempt today (vatExemption of @kledg/law). */
+const BARE_RENTAL = exemptionToday({ kind: 'bare_rental' })
+const POSTAL = exemptionToday({ kind: 'universal_postal_service', byUniversalProvider: true })
 
 const FRENCH_SUPPLIER_WHY = `Fournisseur établi en France : TVA à ${NORMAL} % (CGI art. 278) sur la facture, détectée par la banque, ${NORMAL} % sinon, déductible.`
 
@@ -154,7 +158,6 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     sources: [SOURCES.energy],
   },
 
-  // LAW-MISSING: letting of bare premises exempt unless the lessor opted, CGI art. 261 D, 2° and 260, 2°
   {
     id: 'loyer-bureaux',
     name: 'Loyer des bureaux',
@@ -164,7 +167,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     lines: [detectedVatLine('6132')],
     vat: {
       treatment: 'detected',
-      why: "Location de locaux nus exonérée (CGI art. 261 D, 2°) sauf option du bailleur pour la TVA (CGI art. 260, 2°) : seule la TVA détectée par la banque est déduite ; le bail ou l'avis d'échéance le dit.",
+      why: `Location de locaux nus exonérée (${BARE_RENTAL.provision})${BARE_RENTAL.optionPossible ? ' sauf option du bailleur pour la TVA (CGI art. 260, 2°)' : ''} : seule la TVA détectée par la banque est déduite ; le bail ou l'avis d'échéance le dit.`,
     },
     sources: [SOURCES.rentExempt, SOURCES.rentOption],
     samples: { match: ['PRLV LOYER BUREAUX MARS', 'VIR SEPA LOYER LOCAL COMMERCIAL', 'Loyer 03/2026'], noMatch: ['VIR SEPA EMPLOYER'] },
@@ -193,7 +196,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
   },
   frenchSupplier('fournitures-bureau', 'Fournitures de bureau', 'fournitures', '6064', 'Bureau Vallée, Lyreco, Office Depot : fournitures administratives (6064).', '\\b(bureau vall.e|lyreco|office depot|viking direct|top office)\\b', 'BUREAU VALLEE, LYRECO, OFFICE DEPOT, TOP OFFICE', ['CB BUREAU VALLEE PARIS 15', 'LYRECO FRANCE', 'OFFICE DEPOT FRANCE']),
 
-  // LAW-MISSING: stamps and the universal postal service exempt, CGI art. 261 C, 3° and 261, 4, 11°
+  // LAW-MISSING: stamps sold at face value exempt, CGI art. 261 C, 3° (vatExemption holds the universal postal service only)
   {
     id: 'la-poste',
     name: 'La Poste',
@@ -203,7 +206,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     lines: [detectedVatLine('626')],
     vat: {
       treatment: 'detected',
-      why: 'Timbres et service universel postal exonérés (CGI art. 261 C, 3° et art. 261, 4, 11°) ; les autres envois peuvent porter la TVA : seule la TVA détectée par la banque est déduite.',
+      why: `Timbres et service universel postal exonérés (CGI art. 261 C, 3° ; ${POSTAL.provision}) ; les autres envois peuvent porter la TVA : seule la TVA détectée par la banque est déduite.`,
     },
     sources: [SOURCES.postal],
     samples: { match: ['CB LA POSTE PARIS LOUVRE', 'LAPOSTE.FR BOUTIQUE', 'COLISSIMO'], noMatch: ['CB AFFICHE POSTER'] },
