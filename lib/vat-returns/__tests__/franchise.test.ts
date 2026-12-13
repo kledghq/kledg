@@ -15,7 +15,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { checkFranchiseCeilings, franchiseCeilingsOn, proratedCeiling, type FranchiseCheckInput } from '../franchise'
+import { franchiseReferenceAmounts } from '@kledg/law'
+import { checkFranchiseCeilings, franchiseCeilingsOn, franchiseTurnover, proratedCeiling, type FranchiseCheckInput } from '../franchise'
 
 const input = (over: Partial<FranchiseCheckInput> = {}): FranchiseCheckInput => ({
   asOf: '2026-12-10',
@@ -105,5 +106,41 @@ describe('franchise check', () => {
     const check = checkFranchiseCeilings(input({ asOf: '2027-03-01', currentYear: [{ day: '2027-02-10', totalCents: 9_350_001, servicesCents: 0 }] }))
     expect(check?.message).toMatch(/L233-3/)
     expect(check?.sources.map((s) => s.label)).toEqual(['CIBS, art. L233-9'])
+  })
+})
+
+describe('turnover compared with the French ceilings (CGI art. 293 D, I, LEGIARTI000052488147; CIBS art. L233-14 LEGIARTI000054524552 and L233-15, 1° LEGIARTI000054524550)', () => {
+  it('takes the exempt sales and the sales located in another member state off the class 70 turnover, day by day', () => {
+    const days = [
+      { day: '2027-02-01', totalCents: 5_000_000, servicesCents: 3_000_000 },
+      { day: '2027-03-01', totalCents: 2 ** 31 + 500, servicesCents: 0 },
+    ]
+    const leftOut = [
+      { day: '2027-02-01', totalCents: 600_000, servicesCents: 600_000 },
+      { day: '2027-02-01', totalCents: 400_000, servicesCents: 0 },
+      { day: '2027-03-01', totalCents: 500, servicesCents: 0 },
+      { day: '2027-04-01', totalCents: 900_000, servicesCents: 0 },
+    ]
+    expect(franchiseTurnover(days, leftOut)).toEqual([
+      { day: '2027-02-01', totalCents: 4_000_000, servicesCents: 2_400_000 },
+      { day: '2027-03-01', totalCents: 2 ** 31, servicesCents: 0 },
+    ])
+    expect(franchiseTurnover(days, [])).toEqual(days)
+  })
+
+  it('never takes more than a day of sales holds, and gives back the credit note of a sale left out', () => {
+    expect(franchiseTurnover([{ day: '2027-02-01', totalCents: 100_000, servicesCents: 0 }], [{ day: '2027-02-01', totalCents: 250_000, servicesCents: 250_000 }])).toEqual([{ day: '2027-02-01', totalCents: 0, servicesCents: 0 }])
+    // The credit note of an exempt sale lowered class 70 by 1 000 €: it comes back in, the sale itself being left out
+    expect(franchiseTurnover([{ day: '2027-02-03', totalCents: -100_000, servicesCents: 0 }], [{ day: '2027-02-03', totalCents: -100_000, servicesCents: 0 }])).toEqual([{ day: '2027-02-03', totalCents: 0, servicesCents: 0 }])
+    expect(franchiseTurnover([{ day: '2027-02-03', totalCents: 400_000, servicesCents: 0 }], [{ day: '2027-02-03', totalCents: -100_000, servicesCents: 0 }])).toEqual([{ day: '2027-02-03', totalCents: 500_000, servicesCents: 0 }])
+  })
+
+  it('agrees with @kledg/law from 2027: the French ceiling counts the national operations only, the European one adds the other member states', () => {
+    const national = 5_000_000
+    const elsewhere = 1_000_000
+    const law = franchiseReferenceAmounts({ asOf: '2027-06-30', nationalOperationsCents: national, otherMemberStatesOperationsCents: elsewhere })
+    expect(law).toMatchObject({ applicable: true, frenchCeilingAmountCents: national, europeanCeilingAmountCents: national + elsewhere })
+    const [day] = franchiseTurnover([{ day: '2027-06-30', totalCents: national + elsewhere, servicesCents: 0 }], [{ day: '2027-06-30', totalCents: elsewhere, servicesCents: 0 }])
+    expect(day.totalCents).toBe(law.applicable ? law.frenchCeilingAmountCents : NaN)
   })
 })
