@@ -4,7 +4,7 @@
  * (load-vat-return.service.ts) feeds it, the unit tests feed it worked
  * examples.
  *
- * Accounts (PCG art. 944-44, list of accounts art. 932-1; a subdivision
+ * Accounts (PCG art. 1214-44, list of accounts art. 1121-1; a subdivision
  * counts as its root, 445710 is 44571):
  * - 4457 "Taxes sur le chiffre d'affaires collectées" (44571, except 44574,
  *   44578 and 44579): VAT due on sales. 44574 "TVA collectée en attente
@@ -92,6 +92,7 @@
 import { allocateCents, vatOnBaseCents } from '@/lib/invoices/amounts'
 import { REGULARISATION_REFERENCE_PREFIX } from '@/lib/vat-deduction/rules'
 import { isOssVatCode } from '@/lib/invoices/oss'
+import { DOMESTIC_REVERSE_CHARGE_ACCOUNT } from '@/lib/invoices/reverse-charge'
 
 /** Rates of the metropolitan lines of the CA3 (08, 9B, 09, T6) and the CA12 (5A, 6C, 06, 09). */
 export const DECLARED_RATES_BP = [2000, 1000, 550, 210] as const
@@ -166,6 +167,8 @@ export interface VatMovements {
   autoliquidationServices: RateBucket[]
   /** Self-assessed purchases of CGI art. 283, 1, second paragraph, on 44528 (CA3 B4, CA12 AB). */
   autoliquidationArt2831: RateBucket[]
+  /** French operations whose buyer is liable (CGI art. 283, 2 sexies and following), on 44526: CA3 line A2, rate lines of the CA12. */
+  autoliquidationDomestic: RateBucket[]
   /** Self-assessed imports on 44527 (CA3 A4 and I1 to I6; not on the CA12). */
   autoliquidationImports: RateBucket[]
   /** VAT deducted in the import entries (44562, 44566), at most their VAT: CA3 line 24, part of lines 19 and 20. */
@@ -221,6 +224,8 @@ const ART_283_1_ACCOUNT = '44528'
 const isArt2831Code = (code: string) => code.startsWith(ART_283_1_ACCOUNT)
 /** Subaccount of 4452 for the VAT of imports self-assessed under CGI art. 1695 (CA3 A4, I1 to I6, 24). */
 export const IMPORT_VAT_ACCOUNT = '44527'
+/** Subaccount of 4452 for the VAT of a French operation whose buyer is liable (lib/invoices/reverse-charge.ts). */
+const isDomesticReverseChargeCode = (code: string) => code.startsWith(DOMESTIC_REVERSE_CHARGE_ACCOUNT)
 const isImportCode = (code: string) => code.startsWith(IMPORT_VAT_ACCOUNT)
 export const isDeductibleFixedAssetsCode = (code: string) => code.startsWith('44562')
 export const isDeductibleOtherCode = (code: string) => code.startsWith('44566') || code === '4456'
@@ -373,6 +378,7 @@ function emptyMovements(): VatMovements {
     autoliquidationGoods: [],
     autoliquidationServices: [],
     autoliquidationArt2831: [],
+    autoliquidationDomestic: [],
     autoliquidationImports: [],
     deductibleImportsCents: 0,
     unidentified: [],
@@ -398,7 +404,7 @@ function emptyMovements(): VatMovements {
 }
 
 /** Sorts the VAT of validated entries dated in the period (balance and settlement entries are skipped). */
-/** Sales of goods by account when no invoice says: 701 to 703 (products) and 707 (merchandise), PCG art. 947-70. */
+/** Sales of goods by account when no invoice says: 701 to 703 (products) and 707 (merchandise), PCG art. 1222-70. */
 const isGoodsSaleCode = (code: string) => starts(code, '701', '702', '703', '707')
 
 /**
@@ -462,6 +468,7 @@ export function classifyEntries(entries: VatEntry[]): VatMovements {
 
     const art2831 = -net(lines, isArt2831Code)
     const imported = -net(lines, isImportCode)
+    const domestic = -net(lines, isDomesticReverseChargeCode)
     if (autoliquidated > 0 && imported === autoliquidated) {
       // An import (44527): base on A4, tax on the import rate lines, deducted VAT of the entry on line 24
       const baseLines = lines.filter((l) => l.code.startsWith('6') || l.code.startsWith('2'))
@@ -473,6 +480,16 @@ export function classifyEntries(entries: VatEntry[]): VatMovements {
       m.deductibleImportsCents += Math.min(Math.max(deducted, 0), autoliquidated)
     } else if (autoliquidated > 0 && imported !== 0) {
       // An import and other self-assessed VAT in one entry: the split by line is not known
+      m.unidentified.push({ id: entry.id, number: entry.number, date: entry.date, vatCents: autoliquidated, baseCents: 0, kind: 'autoliquidation' })
+    } else if (autoliquidated > 0 && domestic === autoliquidated) {
+      // A French operation whose buyer is liable (44526): base on A2, tax on the rate lines
+      const baseLines = lines.filter((l) => l.code.startsWith('6') || l.code.startsWith('2'))
+      const base = baseLines.reduce((s, l) => s + l.debitCents - l.creditCents, 0)
+      const rate = inferRate(autoliquidated, base, Math.max(1, baseLines.length))
+      if (rate && base > 0) addTo(m.autoliquidationDomestic, [{ rateBp: rate, baseCents: base, vatCents: autoliquidated }])
+      else m.unidentified.push({ id: entry.id, number: entry.number, date: entry.date, vatCents: autoliquidated, baseCents: Math.max(base, 0), kind: 'autoliquidation' })
+    } else if (autoliquidated > 0 && domestic !== 0) {
+      // A French reverse charge and other self-assessed VAT in one entry: the split by line is not known
       m.unidentified.push({ id: entry.id, number: entry.number, date: entry.date, vatCents: autoliquidated, baseCents: 0, kind: 'autoliquidation' })
     } else if (autoliquidated > 0 && art2831 === autoliquidated) {
       // A purchase of art. 283, 1 (44528): goods and services alike on B4 (CA3) or AB (CA12)

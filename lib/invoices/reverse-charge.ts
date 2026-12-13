@@ -37,6 +37,13 @@ import { formatCentsFr } from '@/lib/utils/money'
 import { formatVatRate, vatOnBaseCents } from './amounts'
 import { CIBS_VAT_FROM, vatCitation } from './vat-citations'
 
+/**
+ * Subaccount of 4452 where the VAT of a French operation whose buyer is
+ * liable is due. The VAT return (lib/vat-returns/classify.ts) reads it on
+ * CA3 line A2 "Autres opérations imposables".
+ */
+export const DOMESTIC_REVERSE_CHARGE_ACCOUNT = '44526'
+
 export const REVERSE_CHARGE_KINDS = ['INTRA_EU_ACQUISITION', 'FOREIGN_SERVICES', 'DOMESTIC'] as const
 export type ReverseChargeKind = (typeof REVERSE_CHARGE_KINDS)[number]
 
@@ -94,7 +101,7 @@ export function reverseChargeNote(input: { kind: ReverseChargeKind; rateBp: numb
   if (kind === 'FOREIGN_SERVICES') {
     return `${head} Cette TVA est exigible à la réalisation de la prestation, ou au versement d’un acompte (${vatCitation('reverseChargedServiceDue', day)}) : si la prestation a été réalisée sur une période antérieure, déclarez-la sur cette période.`
   }
-  return `${head} Sur la déclaration de TVA, Kledg compte la base de cet achat avec les achats autoliquidés (ligne A3 ou B2 de la CA3) : déplacez-la en ligne A2 « Autres opérations imposables ».`
+  return `${head} Sur la déclaration de TVA, la base de cet achat est en ligne A2 « Autres opérations imposables » de la CA3 (TVA due au sous-compte ${DOMESTIC_REVERSE_CHARGE_ACCOUNT}).`
 }
 
 /**

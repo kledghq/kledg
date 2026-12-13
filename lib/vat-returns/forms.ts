@@ -62,7 +62,7 @@ export const VAT_SOURCES = {
     label: 'BOI-TVA-DECLA-40 (franchise en base)',
     url: 'https://bofip.impots.gouv.fr/bofip/218-PGP.html/identifiant=BOI-TVA-DECLA-40-20170705',
   },
-  pcg944: { label: 'PCG, art. 944-44 (comptes de taxes sur le chiffre d’affaires)', url: 'https://www.anc.gouv.fr/normes-comptables-francaises/reglements-de-lanc' },
+  pcg944: { label: 'PCG, art. 1214-44 (comptes de taxes sur le chiffre d’affaires)', url: 'https://www.anc.gouv.fr/normes-comptables-francaises/reglements-de-lanc' },
 } as const satisfies Record<string, VatSource>
 
 export interface FormLineDef {
@@ -217,7 +217,7 @@ export const NOT_FROM_THE_BOOKS: Record<VatForm, string[]> = {
   CA3: [
     'Les opérations qui ne sont pas comptabilisées dans Kledg, ou comptabilisées après la préparation.',
     'La ventilation des ventes sans TVA entre exportations (E1), livraisons intracommunautaires (F2) et autres opérations non imposables (E2) : Kledg les place en E2.',
-    'Les autres opérations imposables de la ligne A2 (cessions d’immobilisations, livraisons à soi-même, sous-traitance du BTP en autoliquidation) : Kledg les compte en A1, sauf une cession d’immobilisation comptabilisée seule dans son écriture au compte 757 ou 775, portée en A2.',
+    'Les autres opérations imposables de la ligne A2 (cessions d’immobilisations, livraisons à soi-même, sous-traitance du BTP en autoliquidation) : Kledg les compte en A1, sauf une cession d’immobilisation comptabilisée seule dans son écriture au compte 757 ou 775, et un achat en France dont la société est redevable, autoliquidé au sous-compte 44526, portés en A2.',
     'Les achats auprès d’un assujetti non établi en France de l’article 283-1 (ligne B4) : Kledg les lit sur le sous-compte 44528 ; comptabilisés au 4452, ils comptent comme des acquisitions intracommunautaires (B2) ou des services (A3). Les importations (A4, I1 à I6) : Kledg les lit sur le sous-compte 44527, avec une base en charges (6) ou immobilisations (2) dans la même écriture ; les taux de 8,5 % et 1,05 % (I3, I6) se remplissent à la main.',
     'Les régimes particuliers : TVA sur la marge (biens d’occasion, agences de voyage, terrains à bâtir), opérations dans les DOM ou en Corse, produits pétroliers, droits d’auteur, anciens taux.',
     'Les déductions limitées (véhicules de tourisme, logement) : Kledg reprend la TVA comptabilisée en 4456. Le coefficient de taxation d’un assujetti partiel (ligne 22A) est celui de la page Coefficient de déduction de TVA.',

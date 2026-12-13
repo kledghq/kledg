@@ -48,6 +48,8 @@ export interface DeficitsInput {
   createdCents: number
   /** Part of the deficit of the year carried back on option (356 / ZL); 0 or left out without the option. */
   carriedBackCents?: number
+  /** Deficits transferred by right (CGI art. 209, II, 2), typed on the corporate tax page; 0 or left out without one. */
+  transferredCents?: number
 }
 
 /** Box of the carry-back on the tax result table, by deficits table. */
@@ -62,12 +64,13 @@ export function deficitsSection(id: string, title: string, codes: DeficitCodes, 
     input && input.known
       ? cell(codes.opening, "Déficits restant à reporter au titre de l'exercice précédent", amount(input.openingCents), 'worksheet', { note: FROM_WORKSHEET })
       : unknown(codes.opening, "Déficits restant à reporter au titre de l'exercice précédent")
-  const transferred = manual(codes.transferred, 'Déficits transférés de plein droit (article 209-II-2 du CGI)', "Kledg ne suit pas les fusions, scissions et apports partiels d'actif : laissez vide sans opération de ce type.")
+  const transferredCents = Math.max(input?.transferredCents ?? 0, 0)
+  const transferred = transferredCents > 0 ? cell(codes.transferred, 'Déficits transférés de plein droit (article 209-II-2 du CGI)', amount(transferredCents), 'worksheet', { note: FROM_WORKSHEET }) : manual(codes.transferred, 'Déficits transférés de plein droit (article 209-II-2 du CGI)', "Kledg ne suit pas les fusions, scissions et apports partiels d'actif : laissez vide sans opération de ce type.")
   const operations = manual(codes.operations, "Nombre d'opérations sur l'exercice", 'À remplir avec la case des déficits transférés, opération par opération sur un feuillet séparé.')
   const imputed: LiasseCell = input && input.known ? cell(codes.imputed, 'Déficits imputés', amount(input.imputedCents), 'worksheet', { note: FROM_WORKSHEET }) : unknown(codes.imputed, 'Déficits imputés')
   const reportable: LiasseCell =
     input && input.known
-      ? { ...sumCells(codes.reportable, 'Déficits reportables', [opening, transferred], 'worksheet'), value: eurosAmount(wholeEuros(input.openingCents) - wholeEuros(input.imputedCents)) }
+      ? { ...sumCells(codes.reportable, 'Déficits reportables', [opening, transferred], 'worksheet'), value: eurosAmount(wholeEuros(input.openingCents) + wholeEuros(transferredCents) - wholeEuros(input.imputedCents)) }
       : unknown(codes.reportable, 'Déficits reportables')
   const carriedBack = Math.min(Math.max(input?.carriedBackCents ?? 0, 0), Math.max(input?.createdCents ?? 0, 0))
   const carryBackNote =

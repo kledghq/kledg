@@ -18,7 +18,7 @@
  */
 
 import { formatCentsFr } from '@/lib/utils/money'
-import { computeDisposal, DISPOSAL_KIND_LABELS, type DisposalKind, type ProfitTaxationKind } from '@/lib/fixed-assets/disposal'
+import { computeDisposal, isParticipationAccount, DISPOSAL_KIND_LABELS, type DisposalKind, type ProfitTaxationKind } from '@/lib/fixed-assets/disposal'
 import {
   FORM_2033C_ASSETS,
   FORM_2033C_DEPRECIATION,
@@ -156,7 +156,7 @@ export interface FixedAssetReport {
 }
 
 const NOT_FOLLOWED_LONG_TERM_IS =
-  "À l'impôt sur les sociétés, le long terme ne vise que les titres de participation (CGI art. 219, I-a ter), dont Kledg ne prépare pas la cession."
+  "À l'impôt sur les sociétés, le long terme ne vise que les titres de participation (CGI art. 219, I, a quinquies) : une cession des comptes 261 ou 266 détenue deux ans est suivie à part, au taux de 0 % avec une quote-part de frais de 12 %."
 const NOT_FOLLOWED_REGULARISATION =
   'Régularisations (provision spéciale de réévaluation, amortissements exclus des charges déductibles ou irrégulièrement différés) : Kledg ne les suit pas, à ajouter à la main le cas échéant.'
 
@@ -174,6 +174,7 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
       disposalDate: asset.disposalDate as string,
       depreciable,
       taxation,
+      participation: isParticipationAccount(asset.assetAccountCode),
     })
     rows.push({
       fixedAssetId: asset.id,

@@ -3,7 +3,7 @@
  * the fiscal year of the invoice). Separate from the service so the
  * accounting rules are tested without a database.
  *
- * Purchase (journal AC), PCG art. 932-1 list of accounts:
+ * Purchase (journal AC), PCG art. 1121-1 list of accounts:
  * - 401 Fournisseurs, credit of the total including tax, with the tiers'
  *   auxiliary account (FEC CompAuxNum);
  * - expense accounts (class 6) or fixed asset accounts (class 2), debit of
@@ -42,7 +42,7 @@
  *   gas and electricity, emission allowances, CGI art. 283, 2 quinquies
  *   to 2 decies): the invoice bears no VAT, every line is at
  *   0 %. The VAT at `rateBp` on the total excluding tax is due, credit of
- *   4452 "TVA due intracommunautaire" (PCG art. 944-44), and deducted in
+ *   4452 "TVA due intracommunautaire" (PCG art. 1214-44), and deducted in
  *   the same entry, debit of 44566 (44562 for the fixed asset lines), for
  *   the share the company deducts; the rest is a cost of the lines. Never
  *   waiting for the payment: the right to deduct arises when the tax is
@@ -90,7 +90,7 @@ import { allocateCents, formatVatRate, vatOnBaseCents, type VatBreakdownRow } fr
  * service, waiting for its payment: it shares the account of
  * `deductiblePending` (44588) and moves to 44562, not 44566, when paid.
  */
-export type VatAccountKey = 'deductible' | 'deductibleFixedAssets' | 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collected' | 'collectedPending' | 'collectedOss' | 'selfAssessedDue'
+export type VatAccountKey = 'deductible' | 'deductibleFixedAssets' | 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collected' | 'collectedPending' | 'collectedOss' | 'selfAssessedDomestic' | 'selfAssessedDue'
 
 export type { ReverseChargeKind }
 
@@ -263,10 +263,18 @@ function selfAssessedVat(input: Pick<PlanInput, 'direction' | 'lines' | 'vatExem
   return { dueCents, fixedAssetsCents, otherCents, costCents: allocateCents(dueCents - deductibleCents, bases) }
 }
 
+/**
+ * Account of the VAT due: 4452 for an operation with another country, its
+ * subaccount 44526 for a French operation whose buyer is liable (CGI art. 283,
+ * 2 sexies and following), so that the VAT return reads it on line A2
+ * "Autres opérations imposables" and not with the purchases from abroad.
+ */
+const selfAssessedDueKey = (reverseCharge: PlanInput['reverseCharge']): VatAccountKey => (reverseCharge?.kind === 'DOMESTIC' ? 'selfAssessedDomestic' : 'selfAssessedDue')
+
 function selfAssessedAccountsNeeded(input: Pick<PlanInput, 'direction' | 'lines' | 'vatExempt' | 'deductionPercent' | 'reverseCharge'>): VatAccountKey[] {
   const vat = selfAssessedVat(input)
   if (vat.dueCents === 0) return []
-  return [...(vat.otherCents > 0 ? (['deductible'] as const) : []), ...(vat.fixedAssetsCents > 0 ? (['deductibleFixedAssets'] as const) : []), 'selfAssessedDue']
+  return [...(vat.otherCents > 0 ? (['deductible'] as const) : []), ...(vat.fixedAssetsCents > 0 ? (['deductibleFixedAssets'] as const) : []), selfAssessedDueKey(input.reverseCharge)]
 }
 
 const REVERSE_CHARGE_LABELS: Record<ReverseChargeKind, string> = {
@@ -275,7 +283,7 @@ const REVERSE_CHARGE_LABELS: Record<ReverseChargeKind, string> = {
   DOMESTIC: 'opération dont l’acheteur est redevable',
 }
 
-const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending', 'collected', 'collectedPending', 'collectedOss', 'selfAssessedDue']
+const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending', 'collected', 'collectedPending', 'collectedOss', 'selfAssessedDue', 'selfAssessedDomestic']
 
 export function planInvoiceEntry(input: PlanInput): PostingPlan {
   if (input.lines.length === 0) throw new ValidationError('La facture n’a aucune ligne : ajoutez au moins une ligne avant de la comptabiliser.')
@@ -360,7 +368,7 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
     }
     push('deductible', vat.otherCents, 'debit', ', déductible')
     push('deductibleFixedAssets', vat.fixedAssetsCents, 'debit', ', déductible sur immobilisations')
-    push('selfAssessedDue', vat.dueCents, 'credit', ', due')
+    push(selfAssessedDueKey(input.reverseCharge), vat.dueCents, 'credit', ', due')
   }
 
   const lines: PlannedLine[] = [

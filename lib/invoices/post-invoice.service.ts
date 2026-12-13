@@ -35,6 +35,7 @@ import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { formatVatRate } from './amounts'
 import { isFrenchVatRateOn } from './vat-rates'
+import { DOMESTIC_REVERSE_CHARGE_ACCOUNT } from './reverse-charge'
 import { isOssCountry, MAX_EU_VAT_RATE_BP, OSS_VAT_ACCOUNT, OSS_VAT_ACCOUNT_LABEL } from './oss'
 import { accountByRoot, accountsByCode } from './ledger-accounts'
 import { invoiceName, lockInvoice, INVOICE_NOT_FOUND } from './manage-invoices.service'
@@ -42,7 +43,7 @@ import { assignSeriesNumber } from './numbering/series'
 import { planInvoiceEntry, vatAccountsNeeded, type PlanLine, type VatAccountKey } from './posting-plan'
 import { vatDeductionOn } from '@/lib/vat-deduction/coefficient'
 
-/** PCG roots of the VAT accounts (PCG art. 932-1; 44574 is a subdivision of 4457). */
+/** PCG roots of the VAT accounts (PCG art. 1121-1; 44574 is a subdivision of 4457). */
 export const VAT_ACCOUNT_ROOTS: Record<VatAccountKey, { root: string; label: string }> = {
   deductible: { root: '44566', label: 'TVA sur autres biens et services' },
   deductibleFixedAssets: { root: '44562', label: 'TVA sur immobilisations' },
@@ -52,14 +53,16 @@ export const VAT_ACCOUNT_ROOTS: Record<VatAccountKey, { root: string; label: str
   deductiblePending: { root: '44588', label: 'TVA déductible en attente de paiement' },
   // Same account: the VAT of a fixed asset that is a service waits there too, and moves to 44562 when paid
   deductibleFixedAssetsPending: { root: '44588', label: 'TVA déductible en attente de paiement' },
-  // VAT the company owes on a reverse charged purchase (PCG art. 932-1: 4452 "TVA due intracommunautaire")
+  // VAT the company owes on a reverse charged purchase (PCG art. 1121-1: 4452 "TVA due intracommunautaire")
   selfAssessedDue: { root: '4452', label: 'TVA due intracommunautaire' },
+  // Subaccount for a French operation whose buyer is liable: the VAT return reads it on line A2
+  selfAssessedDomestic: { root: DOMESTIC_REVERSE_CHARGE_ACCOUNT, label: 'TVA due, autoliquidation en France' },
 }
 
 /**
  * 44588, the account Kledg posts the VAT of services waiting for their
  * payment to: a subdivision of 4458 the PCG list does not name (PCG art.
- * 933-1 lets the company open it), created in the fiscal year when the
+ * 1131-1 lets the company open it), created in the fiscal year when the
  * chart does not have it, so posting a purchase never fails on it.
  */
 export async function pendingDeductibleAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }): Promise<string> {
@@ -68,18 +71,18 @@ export async function pendingDeductibleAccountId(tx: Prisma.TransactionClient, c
 
 /**
  * A VAT account the PCG list does not name, which Kledg opens in the fiscal
- * year when the chart does not have it (PCG art. 933-1): 44588 (above) and
+ * year when the chart does not have it (PCG art. 1131-1): 44588 (above) and
  * 44579, the VAT due in another member state through the one-stop shop
  * (oss.ts).
  */
-export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collectedOss' | 'selfAssessedDue'): Promise<string> {
+export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collectedOss' | 'selfAssessedDue' | 'selfAssessedDomestic'): Promise<string> {
   const { root, label } = VAT_ACCOUNT_ROOTS[key]
   const found = await loadRootAccount(tx, companyId, fiscalYear.id, root)
   if (found) return found.id
   return (await ensureAccounts(tx, companyId, fiscalYear.id, [{ code: root, label }])).get(root)!
 }
 
-/** Revenue account of a sale line without one: 706 for services, 707 for goods (PCG art. 932-1). */
+/** Revenue account of a sale line without one: 706 for services, 707 for goods (PCG art. 1121-1). */
 const DEFAULT_SALE_ACCOUNT = { SERVICES: '706', GOODS: '707' } as const
 
 const JOURNALS = { PURCHASE: { code: 'AC', label: 'Achats' }, SALE: { code: 'VE', label: 'Ventes' } } as const
@@ -221,7 +224,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       const { root, label } = VAT_ACCOUNT_ROOTS[key]
       vatAccounts[key] =
         // 4452 is in the PCG list, yet a chart imported from elsewhere may lack it: opened like the others
-        key === 'deductiblePending' || key === 'deductibleFixedAssetsPending' || key === 'collectedOss' || key === 'selfAssessedDue'
+        key === 'deductiblePending' || key === 'deductibleFixedAssetsPending' || key === 'collectedOss' || key === 'selfAssessedDue' || key === 'selfAssessedDomestic'
           ? await openedVatAccountId(tx, companyId, fiscalYear, key)
           : (await accountByRoot(tx, companyId, fiscalYear, root, label)).id
     }

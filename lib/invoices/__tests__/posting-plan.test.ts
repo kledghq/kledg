@@ -1,5 +1,5 @@
 /**
- * The entry an invoice posts (lib/invoices/posting-plan.ts), PCG art. 932-1:
+ * The entry an invoice posts (lib/invoices/posting-plan.ts), PCG art. 1121-1:
  * purchases 401 credit TTC, class 6 debit HT per line, 44566 (44562 for
  * fixed assets) debit VAT per rate; sales 411 debit TTC, class 7 credit HT,
  * 44571 credit VAT per rate, or 44574 for services under VAT on receipts
@@ -13,7 +13,7 @@ import { computeInvoiceTotals, formatVatRate } from '../amounts'
 import { vatDeductionRule } from '@kledg/law'
 import { fixedAssetsPartOfTransfer, pendingPurchaseVatWeights, planInvoiceEntry, vatAccountsNeeded, type PlanInput, type PlanLine } from '../posting-plan'
 
-const VAT = { deductible: 'acc-44566', deductibleFixedAssets: 'acc-44562', deductiblePending: 'acc-44588', deductibleFixedAssetsPending: 'acc-44588', collected: 'acc-44571', collectedPending: 'acc-44574', collectedOss: 'acc-44579', selfAssessedDue: 'acc-4452' }
+const VAT = { deductible: 'acc-44566', deductibleFixedAssets: 'acc-44562', deductiblePending: 'acc-44588', deductibleFixedAssetsPending: 'acc-44588', collected: 'acc-44571', collectedPending: 'acc-44574', collectedOss: 'acc-44579', selfAssessedDue: 'acc-4452', selfAssessedDomestic: 'acc-44526' }
 
 function input(direction: 'SALE' | 'PURCHASE', lines: Array<Omit<PlanLine, 'totalExclTaxCents'> & { quantity: number; unitPriceCents: number }>, over: Partial<PlanInput> = {}): PlanInput {
   const totals = computeInvoiceTotals(lines.map((l) => ({ quantityThousandths: l.quantity * 1000, unitPriceCents: l.unitPriceCents, vatRateBp: l.vatRateBp })))
@@ -218,8 +218,10 @@ describe('reverse charged purchase: the company owes the VAT (CGI art. 283, 2, 2
       'acc-401': { debit: 0, credit: 100000 },
       'acc-6511': { debit: 108000, credit: 0 },
       'acc-44566': { debit: 12000, credit: 0 },
-      'acc-4452': { debit: 0, credit: 20000 },
+      // A French operation whose buyer is liable: on 44526, which the VAT return reads on line A2
+      'acc-44526': { debit: 0, credit: 20000 },
     })
+    expect(vatAccountsNeeded({ ...input('PURCHASE', [service], { reverseCharge: { kind: 'DOMESTIC', rateBp: 2000 } }) })).toEqual(['deductible', 'selfAssessedDomestic'])
   })
 
   it('is due without any deduction under the franchise (CGI art. 293 B covers the sales of the company only)', () => {

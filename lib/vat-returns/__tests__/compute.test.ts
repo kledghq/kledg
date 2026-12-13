@@ -3,7 +3,7 @@
  * plain values: entries -> classify -> compute -> settlement. Fictitious
  * figures, in cents. Sources: forms and notices 3310-CA3-SD (cerfa
  * 10963*31, notice 50449#29) and 3517-S-SD (cerfa 11417*27, notice
- * 51306#18), BOI-TVA-DECLA-20-20, PCG art. 944-44.
+ * 51306#18), BOI-TVA-DECLA-20-20, PCG art. 1214-44.
  */
 
 import { describe, expect, it } from 'vitest'
@@ -262,6 +262,30 @@ describe('services from outside the EU and purchases of art. 283-1 (notices 3310
     expect(line(ca12, 'AC')).toMatchObject({ box: '0044', base: 10, amount: 2 })
     expect(line(ca12, '5A')).toMatchObject({ base: 500, amount: 100 })
     expect(line(ca12, '16').amount).toBe(302)
+  })
+})
+
+describe('French operation whose buyer is liable (CGI art. 283, 2 sexies and following; subaccount 44526; GAPS 45)', () => {
+  // Subcontracted building work of 1 000,00: VAT of 200,00 due on 44526 and deducted in the same entry
+  const subcontracting = entry(
+    [
+      ['604000', 100_000, 0],
+      ['445660', 20_000, 0],
+      ['445260', 0, 20_000],
+      ['401000', 0, 100_000],
+    ],
+    { journalCode: 'AC' },
+  )
+  const movements = classifyEntries([subcontracting])
+
+  it('declares its base on line A2 of the CA3, not with the purchases from abroad', () => {
+    const ca3 = computeVatReturn({ form: 'CA3', movements, creditCarriedCents: 0 })
+    expect(line(ca3, 'A2')).toMatchObject({ base: 1_000, status: 'computed' })
+    expect(line(ca3, 'A3').base).toBe(0)
+    expect(line(ca3, 'B2').base).toBe(0)
+    expect(line(ca3, 'B4').base).toBe(0)
+    expect(movements.autoliquidationDomestic).toEqual([{ rateBp: 2000, baseCents: 100_000, vatCents: 20_000 }])
+    expect(movements.unidentified).toEqual([])
   })
 })
 

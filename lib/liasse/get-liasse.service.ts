@@ -320,7 +320,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
   }
   const computation = is.computation
   const deficits: DeficitsInput | null = computation
-    ? { known: computation.deficits.known, openingCents: computation.deficits.openingCents, imputedCents: computation.deficits.imputedCents, createdCents: computation.deficits.createdCents }
+    ? { known: computation.deficits.known, openingCents: computation.deficits.openingCents, imputedCents: computation.deficits.imputedCents, createdCents: computation.deficits.createdCents + computation.deficits.carriedBackCents, carriedBackCents: computation.deficits.carriedBackCents, transferredCents: computation.deficits.transferredCents }
     : null
   const deficitsWhy = computation && !computation.deficits.known ? "Les déficits reportés à l'ouverture ne sont pas connus : indiquez-les sur la page Impôt sur les sociétés." : "Aucun calcul de l'impôt sur les sociétés pour cet exercice."
   const employees = annexe.employees !== null ? { value: annexe.employees, from: 'annexe' as const } : approval.size.employees !== null ? { value: approval.size.employees, from: 'approval' as const } : null
