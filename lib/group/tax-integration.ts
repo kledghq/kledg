@@ -13,7 +13,9 @@
  *    to IS and not itself held at 95 % or more by another company liable to
  *    IS, and each company it holds at 95 % at least, directly or indirectly
  *    through companies of the group: indirect holdings multiply the
- *    successive percentages and only chains through members count. Every
+ *    successive percentages, a company holding 95 % at least of another
+ *    counting as holding it in full (CGI, annexe III, art. 46 quater-0 ZF),
+ *    and only chains through members count. Every
  *    member is liable to IS and closes on the same dates, twelve-month
  *    exercices (BOI-IS-GPE-10-30). French tax residence and the option
  *    (notified by the parent at the latest when the result return of the
@@ -22,9 +24,15 @@
  * 2. Résultat d'ensemble (art. 223 B): the sum of the members' tax results,
  *    each as its own worksheet computes it (before deficits), then:
  *    - dividends between members eligible to the régime mère-fille: the
- *      quote-part de frais et charges is 1 % instead of 5 % (art. 216, I;
- *      BOI-IS-GPE-20-20-20-20), so 4 % of them come off; dividends between
- *      members outside that régime are deducted at 99 % (art. 223 B);
+ *      quote-part de frais et charges is 1 % instead of 5 % (art. 216, I,
+ *      1°; BOI-IS-GPE-20-20-20-20), so 4 % of them come off; dividends
+ *      between members outside that régime are deducted at 99 % (art. 223
+ *      B). Since the versions in force from 2023-12-31, both only hold for
+ *      companies "membre[s] de ce groupe depuis plus d'un exercice": in the
+ *      first exercice of a group the 5 % stays and nothing is deducted. The
+ *      input says whether the companies have been members for more than one
+ *      exercice; by default they have not (a group to form), the lines are
+ *      listed with what they will give from the second exercice;
  *    - management fees between members are a produit of one and a charge of
  *      the other: neutral in the sum, nothing to adjust (shown with the gap
  *      when the two books disagree);
@@ -63,11 +71,12 @@ import {
 import { formatCentsFr } from '@/lib/utils/money'
 
 const INTEGRATION_SOURCES = {
-  cgi223A: { label: 'CGI, art. 223 A (société mère, détention de 95 % au moins, exercices, option pour cinq exercices)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042340402/' },
+  cgi223A: { label: 'CGI, art. 223 A (société mère, détention de 95 % au moins, exercices, option pour cinq exercices)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048834056' },
+  cgiAnn3: { label: 'CGI, annexe III, art. 46 quater-0 ZF (détention indirecte\u00a0: produit des taux successifs, une société détenue à 95 % au moins étant tenue pour détenue en totalité)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031391602' },
   cgi223: { label: 'CGI, art. 223 A à 223 U (régime des groupes de sociétés\u00a0: résultat d’ensemble, art. 223 B\u00a0; déficits, art. 223 C et 223 I\u00a0; cessions entre sociétés du groupe, art. 223 F)', url: 'https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069577/LEGISCTA000006162535/' },
-  cgi216: { label: 'CGI, art. 216, I (quote-part de frais et charges de 1 % pour les dividendes entre sociétés d’un groupe)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048831340' },
-  cgi209: { label: 'CGI, art. 209, I (imputation des déficits\u00a0: 1 000 000 € majorés de 50 %)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042909650/' },
-  cgi219: { label: 'CGI, art. 219, I, b (taux réduit de 15 %\u00a0: chiffre d’affaires du groupe, conditions appréciées chez la société mère)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046868562' },
+  cgi216: { label: 'CGI, art. 216, I, 1° (quote-part de frais et charges de 1 % pour les dividendes entre sociétés membres d’un groupe depuis plus d’un exercice)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048831340' },
+  cgi209: { label: 'CGI, art. 209, I (imputation des déficits\u00a0: 1 000 000 € majorés de 50 %)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048847486' },
+  cgi219: { label: 'CGI, art. 219, I, b (taux réduit de 15 %\u00a0: chiffre d’affaires du groupe, conditions appréciées chez la société mère)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542939' },
   cgi235terZC: { label: 'CGI, art. 235 ter ZC (contribution sociale de 3,3 %, due par la société mère pour le groupe)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031011715' },
   bofipDetention: { label: 'BOI-IS-GPE-10-20-10 (détention de 95 %, directe ou indirecte par des sociétés du groupe)', url: 'https://bofip.impots.gouv.fr/bofip/5049-PGP.html/identifiant=BOI-IS-GPE-10-20-10-20210324' },
   bofipExercices: { label: 'BOI-IS-GPE-10-30 (formation du groupe, exercices de douze mois aux mêmes dates)', url: 'https://bofip.impots.gouv.fr/bofip/10058-PGP.html/identifiant=BOI-IS-GPE-10-30-50-20200415' },
@@ -80,7 +89,7 @@ export type IntegrationSourceKey = keyof typeof INTEGRATION_SOURCES
 const INTEGRATION_NOTICE =
   'Simulation indicative de l’intégration fiscale pour un exercice, à faire vérifier par votre expert-comptable\u00a0: Kledg n’exerce pas l’option et ne dépose rien. Les retraitements que les livres ne montrent pas sont listés et ne comptent que si vous saisissez leur montant.'
 
-/** Quote-part de frais et charges on dividends between members of an integrated group (art. 216, I). */
+/** Quote-part de frais et charges on dividends between companies members of a group for more than one exercice (art. 216, I, 1°). */
 const GROUP_QUOTE_PART_BP = 100
 /** Dividends between members outside the régime mère-fille: deducted at 99 % (art. 223 B). */
 const NON_PARENT_DEDUCTION_BP = 9_900
@@ -117,6 +126,13 @@ export interface IntegrationInput {
   holdings: Array<{ holderId: string; companyId: string; bp: number }>
   /** Whether a company liable to IS holds 95 % or more of the parent: true, false, or null (not known). */
   parentHeldByCompany: boolean | null
+  /**
+   * The companies have been members of the group for more than one exercice
+   * (CGI art. 216, I, 1° and 223 B, versions from 2023-12-31): the 1 %
+   * quote-part and the 99 % deduction only apply then. Absent or false: the
+   * first exercice of a group, where they do not apply.
+   */
+  membersForMoreThanOneExercice?: boolean
   /** Dividends a company received from another company of the group, and whether its worksheet applied the régime mère-fille. */
   dividends: Array<{ receiverId: string; payerId: string; cents: number; parentRegime: boolean }>
   /** Management fees between companies of the group: the seller's produit, the buyer's charge. */
@@ -232,11 +248,17 @@ const reachesThreshold = (a: Ratio): boolean => a.n * BigInt(10_000) >= BigInt(I
  * The parent's holding in each company through the members only (art. 223
  * A): the members are the companies held at 95 % at least that way, so the
  * two are found together, step after step until nothing changes. An
- * indirect holding is the product of the successive rates (BOI-IS-GPE-10-20-10
- * § 140, "en multipliant entre eux les taux de détention successifs"), so
- * 99,86 % x 95,13 % = 94,996818 %: below "95 % au moins" (§ 130). Exact
- * fractions (BigInt), compared exactly with the threshold; the basis points
- * returned are rounded down, so a holding shown at 95 % is one.
+ * indirect holding is the product of the successive rates, but "la société
+ * qui détient 95 % au moins du capital d'une autre société est considérée
+ * comme détenant ce capital en totalité" (CGI, annexe III, art. 46
+ * quater-0 ZF, https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031391602):
+ * a member, held at 95 % at least, counts as held in full, so its own
+ * holdings count for their whole rate. 99,86 % x 95,13 % is read as
+ * 100 % x 95,13 % = 95,13 %: a member. The rule does not serve to judge
+ * the holding of the parent itself (same article), which is another check
+ * (parentHeldByCompany). Exact fractions (BigInt), compared exactly with
+ * the threshold; the basis points returned are rounded down, so a holding
+ * shown at 95 % is one.
  */
 export function integrationInterests(parentId: string, companyIds: readonly string[], holdings: ReadonlyArray<{ holderId: string; companyId: string; bp: number }>): Map<string, number> {
   const direct = new Map<string, Map<string, Ratio>>()
@@ -253,7 +275,8 @@ export function integrationInterests(parentId: string, companyIds: readonly stri
     for (const id of companyIds) {
       if (id === parentId) continue
       let total = ZERO_RATIO
-      for (const [holder, fraction] of direct.get(id) ?? []) if (members.has(holder)) total = addRatio(total, mulRatio(fraction, interest.get(holder) ?? ZERO_RATIO))
+      // A member is held at 95 % at least: held in full for this count (art. 46 quater-0 ZF).
+      for (const [holder, fraction] of direct.get(id) ?? []) if (members.has(holder)) total = addRatio(total, fraction)
       next.set(id, minOne(total))
     }
     const nextMembers = new Set([parentId, ...companyIds.filter((id) => id !== parentId && reachesThreshold(next.get(id) ?? ZERO_RATIO))])
@@ -362,7 +385,7 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
         label: 'Détenue à 95 % au moins par la holding, directement ou par des sociétés du groupe',
         status: bp >= INTEGRATION_MIN_BP ? 'ok' : 'ko',
         detail: `Détention par la holding et les membres du groupe\u00a0: ${formatBp(bp)}.`,
-        source: 'bofipDetention',
+        source: 'cgiAnn3',
       },
       {
         id: 'is',
@@ -397,10 +420,27 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
 
   // 3. Résultat d'ensemble.
   const adjustments: IntegrationAdjustment[] = []
+  const established = input.membersForMoreThanOneExercice === true
+  let firstExerciceDividends = false
   for (const d of input.dividends) {
     if (!memberIds.has(d.receiverId) || !memberIds.has(d.payerId) || d.cents <= 0) continue
+    const cents = d.parentRegime ? -(applyRate(d.cents, PARENT_QUOTE_PART_BP) - applyRate(d.cents, GROUP_QUOTE_PART_BP)) : -applyRate(d.cents, NON_PARENT_DEDUCTION_BP)
+    if (!established) {
+      // First exercice of the group: neither the 1 % quote-part nor the 99 % deduction (art. 216, I, 1°; art. 223 B).
+      firstExerciceDividends = true
+      adjustments.push({
+        id: `dividends-${d.receiverId}-${d.payerId}`,
+        label: `Dividendes de ${nameOf(d.payerId)} à ${nameOf(d.receiverId)}\u00a0: aucun retraitement le premier exercice du groupe`,
+        amountCents: 0,
+        origin: 'info',
+        detail: d.parentRegime
+          ? `Sur ${formatCentsFr(d.cents)} de dividendes, la quote-part de frais et charges reste de 5 % tant que les deux sociétés ne sont pas membres du groupe depuis plus d’un exercice\u00a0; ensuite elle passe à 1 % (${formatCentsFr(cents)} sur le résultat d’ensemble).`
+          : `Dividendes hors régime mère-fille\u00a0: ils restent imposés tant que les deux sociétés ne sont pas membres du groupe depuis plus d’un exercice\u00a0; ensuite 99 % en sont déduits (${formatCentsFr(cents)} sur le résultat d’ensemble).`,
+        source: d.parentRegime ? 'cgi216' : 'cgi223',
+      })
+      continue
+    }
     if (d.parentRegime) {
-      const cents = -(applyRate(d.cents, PARENT_QUOTE_PART_BP) - applyRate(d.cents, GROUP_QUOTE_PART_BP))
       adjustments.push({
         id: `dividends-${d.receiverId}-${d.payerId}`,
         label: `Dividendes de ${nameOf(d.payerId)} à ${nameOf(d.receiverId)}\u00a0: quote-part de 1 % au lieu de 5 %`,
@@ -413,12 +453,17 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
       adjustments.push({
         id: `dividends-${d.receiverId}-${d.payerId}`,
         label: `Dividendes de ${nameOf(d.payerId)} à ${nameOf(d.receiverId)} hors régime mère-fille\u00a0: déduits à 99 %`,
-        amountCents: -applyRate(d.cents, NON_PARENT_DEDUCTION_BP),
+        amountCents: cents,
         origin: 'books',
         detail: 'Dividendes entre sociétés du groupe imposés dans le résultat de la société qui les reçoit\u00a0: 99 % en sont déduits.',
         source: 'cgi223',
       })
     }
+  }
+  if (firstExerciceDividends) {
+    warnings.push(
+      'Dividendes entre sociétés du groupe\u00a0: la quote-part de 1 % et la déduction de 99 % ne valent que pour des sociétés membres du groupe depuis plus d’un exercice (CGI, art. 216, I, 1° et 223 B). La simulation est celle du premier exercice du groupe\u00a0; indiquez que le groupe existe depuis plus d’un exercice pour les appliquer.',
+    )
   }
   for (const f of input.managementFees) {
     if (!memberIds.has(f.sellerId) || !memberIds.has(f.buyerId)) continue
@@ -476,7 +521,7 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
     warnings.push(parentOk ? 'Aucune filiale lue ne remplit les conditions\u00a0: pas de groupe à simuler.' : 'La holding ne peut pas être tête de groupe\u00a0: voyez les conditions.')
   }
 
-  const used = new Set<IntegrationSourceKey>(['cgi223A', 'cgi223', 'bofipDetention', 'bofipExercices', 'cgi216', 'bofipDividendes', 'cgi209', 'cgi219', 'cgi235terZC', 'ce2025'])
+  const used = new Set<IntegrationSourceKey>(['cgi223A', 'cgiAnn3', 'cgi223', 'bofipDetention', 'bofipExercices', 'cgi216', 'bofipDividendes', 'cgi209', 'cgi219', 'cgi235terZC', 'ce2025'])
   return {
     possible,
     checks: parentChecks,

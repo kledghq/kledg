@@ -697,7 +697,7 @@ export function registerGroupTools(
       title: "Simulation d'intégration fiscale",
       description: describeTool({
         summary:
-          "Indicative simulation of a French tax consolidation (intégration fiscale, CGI art. 223 A to 223 U) for a holding's group and fiscal year: each company's own corporate tax (as its worksheet computes it), the régime mère-fille between them (CGI art. 145), the eligibility of each company (95 % held directly or through members, liable to IS, same twelve-month fiscal year, parent not held 95 % by another IS company; residence and option to confirm), the group result (sum of the members' tax results, 1 % instead of 5 % quote-part on dividends between members, management fees neutral, retraitements the books cannot show listed and counted only when given), pre-group deficits on each member's own profit, the group's IS with the reduced rate once and the contribution sociale once, against the sum of the separate taxes: the saving or the cost. To review with an accountant; every rule cites its source.",
+          "Indicative simulation of a French tax consolidation (intégration fiscale, CGI art. 223 A to 223 U) for a holding's group and fiscal year: each company's own corporate tax (as its worksheet computes it), the régime mère-fille between them (CGI art. 145), the eligibility of each company (95 % held directly or through members, a member counting as held in full: CGI annexe III art. 46 quater-0 ZF, liable to IS, same twelve-month fiscal year, parent not held 95 % by another IS company; residence and option to confirm), the group result (sum of the members' tax results, 1 % instead of 5 % quote-part on dividends between members once they have been members for more than one fiscal year (establishedGroup), management fees neutral, retraitements the books cannot show listed and counted only when given), pre-group deficits on each member's own profit, the group's IS with the reduced rate once and the contribution sociale once, against the sum of the separate taxes: the saving or the cost. To review with an accountant; every rule cites its source.",
         access: "read",
         permission: { reports: ["read"] },
         amounts: "euros",
@@ -710,6 +710,7 @@ export function registerGroupTools(
         waivers: z.number().optional().describe("Euros, signed: gap left by debt waivers and subsidies between group companies."),
         financialCharges: z.number().optional().describe("Euros: reintegration under the group financial charges limit (art. 223 B bis)."),
         other: z.number().optional().describe("Euros, signed: any other retraitement the accountant retains."),
+        establishedGroup: z.boolean().optional().describe("True when the companies have been members of the tax group for more than one fiscal year: only then do the 1 % quote-part and the 99 % deduction on dividends between members apply (CGI art. 216, I, 1° and 223 B). Default false: first fiscal year of the group."),
       }),
       annotations: READ_ONLY,
     },
@@ -726,6 +727,7 @@ export function registerGroupTools(
             waivers: cents(args.waivers),
             financial_charges: cents(args.financialCharges),
             other: cents(args.other),
+            established: args.establishedGroup ? "1" : undefined,
           },
           group,
         );
