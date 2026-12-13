@@ -49,6 +49,16 @@ describe('extraordinaryOutcome', () => {
     expect(extraordinaryOutcome(sa, context({ presentVotes: 300 }), vote(100, 0, 200)).adopted).toBe(true)
   })
 
+  it('SA before 21 July 2019: two thirds of the votes of the shareholders present, an abstention counting against (GAPS 127)', () => {
+    const sa = regimeOf('SA')
+    // 300 present: 100 for and 200 abstentions is two thirds of the votes cast, not of the votes present
+    expect(extraordinaryOutcome(sa, context({ presentVotes: 300, decisionDay: '2019-07-20' }), vote(100, 0, 200)).adopted).toBe(false)
+    expect(extraordinaryOutcome(sa, context({ presentVotes: 300, decisionDay: '2019-07-21' }), vote(100, 0, 200)).adopted).toBe(true)
+    expect(extraordinaryOutcome(sa, context({ presentVotes: 300, decisionDay: '2019-07-20' }), vote(200, 0, 100)).adopted).toBe(true)
+    // Before the first version the law holds, Kledg does not decide
+    expect(extraordinaryOutcome(sa, context({ presentVotes: 300, decisionDay: '2009-03-31' }), vote(300))).toMatchObject({ adopted: null, quorumMet: null })
+  })
+
   it('SA and SARL: the higher quorums of the statuts replace the quarter and the fifth (GAPS 57; L225-96 al. 2, L223-30 al. 3)', () => {
     const sa = regimeOf('SA')
     const sarl = regimeOf('SARL')
@@ -67,6 +77,10 @@ describe('extraordinaryOutcome', () => {
     expect(extraordinaryQuorumPercent({ secondCall: false })).toBe(25)
     expect(extraordinaryQuorumPercent({ secondCall: true })).toBe(20)
     expect(extraordinaryQuorumPercent({ secondCall: false, extraordinaryStatutoryQuorum: statutes })).toBe(50)
+    // A listed SA could not raise its quorums until 31 December 2020 (L225-96 al. 2)
+    expect(extraordinaryQuorumPercent({ secondCall: false, extraordinaryStatutoryQuorum: statutes, saListed: true, decisionDay: '2020-12-31' })).toBe(25)
+    expect(extraordinaryQuorumPercent({ secondCall: false, extraordinaryStatutoryQuorum: statutes, saListed: true, decisionDay: '2021-01-01' })).toBe(50)
+    expect(extraordinaryOutcome(sa, context({ presentVotes: 400, extraordinaryStatutoryQuorum: statutes, saListed: true, decisionDay: '2020-06-30' }), vote(400))).toMatchObject({ quorumMet: true, adopted: true })
     // The minutes name the quorum of the statuts when it is the one missed
     expect(extraordinaryOutcome(sa, context({ presentVotes: 400, extraordinaryStatutoryQuorum: statutes }), vote(400)).wording).toMatch(/quorum de 50\u00a0% fixé par les statuts/)
     expect(extraordinaryOutcome(sa, context({ presentVotes: 200 }), vote(200)).wording).toMatch(/^Le quorum requis pour une décision extraordinaire/)
@@ -106,6 +120,9 @@ describe('extraordinaryOutcome', () => {
     // The schema refuses a quorum of the statuts below the legal one
     expect(() => complete({ extraordinaryStatutoryQuorum: { firstCallPercent: 24 } })).toThrow()
     expect(() => complete({ extraordinaryStatutoryQuorum: { secondCallPercent: 19 } })).toThrow()
+    expect(() => complete({ saStatutoryQuorumPercent: 19 })).toThrow()
+    // A day that is not a calendar day is refused before the law reads it
+    expect(() => complete({ meeting: { ...complete().meeting, date: '2026-02-30' } })).toThrow(/Date invalide/)
   })
 
   it('SAS: decided only when unanimous, otherwise left to the statuts; sole partner decides alone', () => {

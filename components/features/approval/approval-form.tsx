@@ -177,6 +177,7 @@ function formDefaults(view: ApprovalView): FormInput {
     tellers: { first: d.tellers.first ?? null, second: d.tellers.second ?? null },
     statutoryRule: d.statutoryRule ?? null,
     sarlBefore2005: d.sarlBefore2005 ?? false,
+    saListed: d.saListed ?? false,
     extraordinaryStatutoryQuorum: {
       firstCallPercent: d.extraordinaryStatutoryQuorum?.firstCallPercent ?? null,
       secondCallPercent: d.extraordinaryStatutoryQuorum?.secondCallPercent ?? null,
@@ -375,6 +376,21 @@ export function ApprovalForm({
                 render={({ field }) => <NumberInput id="approval-sa-quorum" value={field.value ?? null} onChange={field.onChange} placeholder="20" />}
               />
             </Field>
+          ) : null}
+          {regime.majority === 'sa' ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="saListed"
+                  render={({ field }) => <Checkbox id="approval-sa-listed" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-sa-listed">Actions admises aux négociations sur un marché réglementé</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                Jusqu&apos;au 31 décembre 2020, les statuts d&apos;une société cotée ne pouvaient pas prévoir de quorum plus élevé que le quorum légal (C. com. art. L. 225-96 et L. 225-98).
+              </p>
+            </div>
           ) : null}
           {regime.form === 'SARL' && resolutionIds.includes('continuation') ? (
             <div className="space-y-1 sm:col-span-2">
