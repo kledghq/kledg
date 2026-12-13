@@ -21,6 +21,10 @@ import { TRAINING_ORIGINS, type TrainingOrigin } from '@/lib/training-report/ori
 import type { CountHours, TrainingReportData } from '@/lib/training-report/schemas'
 import type { TrainingReportView } from '@/lib/training-report/load-training-report.service'
 import { trainingReportBefore } from './report-deadline'
+import { TRAINING_REPORT_C_LINES } from '@kledg/law'
+
+/** Line 10 of cadre C of the BPF (cerfa 10443*17, TRAINING_REPORT_C_LINES of @kledg/law): products of contracts with other training providers. */
+const C_LINE_10 = TRAINING_REPORT_C_LINES.find((l) => l.line === '10')!
 
 const LOAD_ERROR = 'Le bilan pédagogique et financier ne s’est pas chargé. Réessayez dans un instant.'
 const SAVE_ERROR = 'Le bilan n’a pas été enregistré. Réessayez dans un instant.'
@@ -234,8 +238,7 @@ function FramesForm({ companyId, view, canWrite, onSaved }: { companyId: string;
         </CardContent>
       </Card>
 
-      {/* LAW-MISSING: line 10 of cadre C of the BPF (products from another training provider), cerfa 10443; no form function for the BPF in @kledg/law */}
-      <FrameTable title="G. Stagiaires confiés par un autre organisme de formation" description="Correspond aux produits de la ligne 10 du cadre C.">
+      <FrameTable title="G. Stagiaires confiés par un autre organisme de formation" description={`Correspond aux produits de la ligne ${C_LINE_10.line} du cadre C, ${C_LINE_10.label}.`}>
         <PairRow code="5" label="Formations confiées à votre organisme par un autre organisme" value={data.entrusted} onChange={(v) => set('entrusted', v)} disabled={disabled} />
       </FrameTable>
 

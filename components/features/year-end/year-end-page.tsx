@@ -19,7 +19,7 @@ import type { AdjustmentStatus } from '@/lib/year-end/inventory'
 import { movementText, provisionsPageUrl } from './provisions-page'
 import { CurrencyClosingItem, EntryLink } from './currency-closing-item'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
-import { conversionDifferenceAccount, investmentGrantAccounts } from '@kledg/law'
+import { conversionDifferenceAccount, investmentGrantAccounts, listedAccountFor, type ListedAccountRole } from '@kledg/law'
 
 /** The grant account and the accounts of its yearly share (PCG art. 1211-13), through @kledg/law. */
 const GRANT_ACCOUNTS = investmentGrantAccounts({ shareCents: 0 })
@@ -27,6 +27,12 @@ const GRANT_ACCOUNTS = investmentGrantAccounts({ shareCents: 0 })
 /** Conversion difference accounts (PCG art. 420-8): a receivable that decreases goes to the asset side, one that increases to the liability side, through @kledg/law. */
 const CONVERSION_ASSET = conversionDifferenceAccount({ item: 'receivable', increase: false }).account?.number
 const CONVERSION_LIABILITY = conversionDifferenceAccount({ item: 'receivable', increase: true }).account?.number
+
+/** The account of the list of PCG art. 1121-1 (932-1 before 2025) for a role, in the fiscal year opened on `asOf` (listedAccountFor of @kledg/law). */
+function listedNumber(role: ListedAccountRole, asOf: string): string {
+  const listed = listedAccountFor(role, asOf)
+  return listed.applicable ? listed.account.number : 'de la liste du PCG'
+}
 
 interface Row {
   id: string
@@ -182,9 +188,10 @@ export function YearEndPage({ companyId }: { companyId: string }) {
               <CardHeader>
                 <CardTitle>Créances, dettes et liquidités en devises</CardTitle>
                 <CardDescription>
-                  {/* LAW-MISSING: provision for exchange losses on 1515 and cash differences on 666 and 766, PCG art. 420-6, 420-7 and list art. 1121-1 (exchangeLossProvision and foreignCashClosing give amounts, not accounts) */}
+                  {/* 1515, 666 and 766 from the list of accounts of the fiscal year (listedAccountFor, PCG art. 1121-1) */}
                   Converties au dernier cours de l&apos;exercice (PCG art. 420-5 et 420-7)&nbsp;: écarts de conversion aux comptes {CONVERSION_ASSET} et {CONVERSION_LIABILITY}, provision pour pertes de change au
-                  compte 1515, écarts sur les liquidités aux comptes 666 et 766. Enregistrez le cours de clôture, soit le nombre d&apos;euros pour une unité de la devise, puis préparez
+                  compte {listedNumber('exchangeLossProvision', data.fiscalYear.startDate)}, écarts sur les liquidités aux comptes {listedNumber('financialExchangeLosses', data.fiscalYear.startDate)} et{' '}
+                  {listedNumber('financialExchangeGains', data.fiscalYear.startDate)}. Enregistrez le cours de clôture, soit le nombre d&apos;euros pour une unité de la devise, puis préparez
                   les écritures. Seules les écritures portant un montant en devise sont lues.
                 </CardDescription>
               </CardHeader>
