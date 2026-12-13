@@ -94,6 +94,48 @@ describe('ApprovalForm', () => {
     expect(screen.getByLabelText(/Quorum des statuts/)).toBeInTheDocument()
     expect(screen.queryByLabelText('Les statuts écartent la règle de la deuxième consultation')).not.toBeInTheDocument()
   })
+  it('asks the quorum of the statuts for the extraordinary decision of an SA or a SARL under the 2005 rule (GAPS 57)', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async () => {})
+    const viewOf = (legalType: string, saved = complete()): ApprovalView => {
+      const context = contextFor(legalType, { equityCents: 400_000 })
+      return { context, details: saved, saved: null, pack: buildApprovalPack(context, saved), persons: [], sources: [] }
+    }
+    // No early dissolution to decide: the field is not shown
+    const healthy = render(<ApprovalForm view={viewFor('SA', complete())} saving={false} onSave={vi.fn()} />)
+    expect(screen.queryByLabelText(/Quorum des statuts pour les décisions extraordinaires/)).not.toBeInTheDocument()
+    healthy.unmount()
+
+    const sa = render(<ApprovalForm view={viewOf('SA')} saving={false} onSave={onSave} />)
+    const quorum = screen.getByLabelText(/Quorum des statuts pour les décisions extraordinaires/)
+    expect(screen.getByText(/plus élevé que le quart des actions ayant le droit de vote/)).toBeInTheDocument()
+    await user.type(quorum, '50')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    const sent = (onSave.mock.calls[0] as unknown[])[0] as Parameters<typeof buildApprovalPack>[1]
+    expect(sent.extraordinaryStatutoryQuorum).toEqual({ firstCallPercent: 50, secondCallPercent: null })
+    // A quorum below the legal quarter is refused with its reason
+    await user.clear(quorum)
+    await user.type(quorum, '10')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(await screen.findByText('Le quorum des statuts ne peut être inférieur au quart')).toBeInTheDocument()
+    expect(onSave).toHaveBeenCalledTimes(1)
+    sa.unmount()
+
+    // Second call: the quorum of that call, a fifth by law
+    const second = render(<ApprovalForm view={viewOf('SARL', complete({ meeting: { ...complete().meeting, secondCall: true } }))} saving={false} onSave={vi.fn()} />)
+    expect(screen.getByLabelText(/Quorum des statuts pour les décisions extraordinaires, deuxième convocation/)).toBeInTheDocument()
+    expect(screen.getByText(/plus élevé que le cinquième des parts sociales/)).toBeInTheDocument()
+    second.unmount()
+
+    // A SARL under the former rule (three quarters of all the parts, no quorum) and a SAS are not asked
+    const former = render(<ApprovalForm view={viewOf('SARL', complete({ sarlBefore2005: true }))} saving={false} onSave={vi.fn()} />)
+    expect(screen.queryByLabelText(/Quorum des statuts pour les décisions extraordinaires/)).not.toBeInTheDocument()
+    former.unmount()
+    render(<ApprovalForm view={viewOf('SAS')} saving={false} onSave={vi.fn()} />)
+    expect(screen.queryByLabelText(/Quorum des statuts pour les décisions extraordinaires/)).not.toBeInTheDocument()
+  })
+
   it('lets a company in sauvegarde say so when its equity is below half the capital (GAPS 59)', async () => {
     const user = userEvent.setup()
     const onSave = vi.fn(async () => {})

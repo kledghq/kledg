@@ -131,6 +131,10 @@ function formDefaults(view: ApprovalView): FormInput {
     tellers: { first: d.tellers.first ?? null, second: d.tellers.second ?? null },
     statutoryRule: d.statutoryRule ?? null,
     sarlBefore2005: d.sarlBefore2005 ?? false,
+    extraordinaryStatutoryQuorum: {
+      firstCallPercent: d.extraordinaryStatutoryQuorum?.firstCallPercent ?? null,
+      secondCallPercent: d.extraordinaryStatutoryQuorum?.secondCallPercent ?? null,
+    },
     votes: Object.fromEntries(view.pack.resolutions.map((r) => [r.id, d.votes[r.id] ?? NO_VOTE])),
     priorDividends: d.priorDividends ?? null,
     nonDeductibleExpensesCents: d.nonDeductibleExpensesCents ?? null,
@@ -162,6 +166,7 @@ export function ApprovalForm({
   const produce = useWatch({ control, name: 'managementReport.produce' })
   const secondCall = useWatch({ control, name: 'meeting.secondCall' })
   const safeguard = useWatch({ control, name: 'safeguardProceedings' })
+  const sarlBefore2005 = useWatch({ control, name: 'sarlBefore2005' })
   const category = useWatch({ control, name: 'size.category' })
 
   React.useEffect(() => reset(defaults), [defaults, reset])
@@ -334,6 +339,29 @@ export function ApprovalForm({
                 Sauf option prise à l&apos;unanimité pour la règle de 2005, la décision sur la dissolution anticipée se prend aux trois quarts des parts sociales, sans quorum (C. com. art. L. 223-30).
               </p>
             </div>
+          ) : null}
+          {resolutionIds.includes('continuation') && (regime.form === 'SA' || (regime.form === 'SARL' && !sarlBefore2005)) ? (
+            <Controller
+              key={secondCall ? 'second' : 'first'}
+              control={control}
+              name={secondCall ? 'extraordinaryStatutoryQuorum.secondCallPercent' : 'extraordinaryStatutoryQuorum.firstCallPercent'}
+              render={({ field, fieldState }) => (
+                <Field
+                  label={secondCall ? 'Quorum des statuts pour les décisions extraordinaires, deuxième convocation (%)' : 'Quorum des statuts pour les décisions extraordinaires (%)'}
+                  htmlFor="approval-extraordinary-quorum"
+                  optional
+                  className="sm:col-span-2"
+                  error={fieldState.error?.message}
+                  hint={
+                    regime.form === 'SA'
+                      ? `À remplir si les statuts prévoient un quorum plus élevé que ${secondCall ? 'le cinquième' : 'le quart'} des actions ayant le droit de vote pour la décision sur la dissolution anticipée (C. com. art. L. 225-96).`
+                      : `À remplir si les statuts prévoient un quorum plus élevé que ${secondCall ? 'le cinquième' : 'le quart'} des parts sociales pour la décision sur la dissolution anticipée (C. com. art. L. 223-30).`
+                  }
+                >
+                  <NumberInput id="approval-extraordinary-quorum" value={field.value ?? null} onChange={field.onChange} placeholder={secondCall ? '20' : '25'} />
+                </Field>
+              )}
+            />
           ) : null}
           {pack.equityAlert || safeguard ? (
             <div className="space-y-1 sm:col-span-2">

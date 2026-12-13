@@ -52,6 +52,10 @@ const input = {
   saStatutoryQuorumPercent: z.number().min(20).max(100).nullable().optional().describe('SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than one fifth (C. com. L225-98); null: the legal fifth.'),
   safeguardProceedings: z.boolean().optional().describe('The company is in sauvegarde or redressement judiciaire, or under such a plan: the rules on equity below half the capital do not apply (C. com. L223-42 and L225-248, last alinéa).'),
   sarlBefore2005: z.boolean().optional().describe('SARL formed on or before 3 August 2005 that never opted, unanimously, for the 2005 rule: amending the statuts (the decision not to dissolve early) needs three quarters of all the parts, no quorum (C. com. L223-30).'),
+  extraordinaryStatutoryQuorum: z
+    .object({ firstCallPercent: z.number().min(25).max(100).nullable().optional(), secondCallPercent: z.number().min(20).max(100).nullable().optional() })
+    .optional()
+    .describe('SA, and SARL under the 2005 rule: quorums of the statuts for the extraordinary decisions (the early dissolution when equity is below half the capital), in percent of the voting shares or parts, when higher than the legal quarter on first call and fifth on second call (C. com. L225-96 al. 2, L223-30 al. 3); null: the legal quorum. Only the fields given change.'),
   hasAuditor: z.boolean().nullable().optional(),
   auditorName: text(120),
   regulatedAgreements: z.enum(['none', 'some']).nullable().optional().describe('Conventions réglementées of the year.'),
@@ -123,6 +127,10 @@ function merged(current: ApprovalDetails, args: Input): { details: Record<string
   if (args.tellers) {
     details.tellers = { ...current.tellers, ...args.tellers }
     fields.push('tellers')
+  }
+  if (args.extraordinaryStatutoryQuorum) {
+    details.extraordinaryStatutoryQuorum = { ...current.extraordinaryStatutoryQuorum, ...args.extraordinaryStatutoryQuorum }
+    fields.push(...Object.keys(args.extraordinaryStatutoryQuorum).map((k) => `extraordinaryStatutoryQuorum.${k}`))
   }
   if (args.size) {
     details.size = { ...current.size, ...args.size }

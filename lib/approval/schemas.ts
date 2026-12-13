@@ -91,6 +91,20 @@ export const ApprovalDetailsSchema = z.object({
   /** SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than one fifth (C. com. L225-98 al. 2). */
   saStatutoryQuorumPercent: z.number().min(20).max(100).nullable().default(null),
   /**
+   * SA, and SARL under the 2005 rule: quorums of the statuts for the
+   * extraordinary decisions (here the early dissolution), in percent of the
+   * voting shares or of the parts, when higher than the legal quarter on
+   * first call and fifth on second call (C. com. L225-96 al. 2: "Les statuts
+   * peuvent prévoir des quorums plus élevés"; L223-30 al. 3: "des quorums ou
+   * une majorité plus élevés"); null: the legal quorum.
+   */
+  extraordinaryStatutoryQuorum: z
+    .object({
+      firstCallPercent: z.number().min(25, 'Le quorum des statuts ne peut être inférieur au quart').max(100).nullable().default(null),
+      secondCallPercent: z.number().min(20, 'Le quorum des statuts ne peut être inférieur au cinquième').max(100).nullable().default(null),
+    })
+    .prefault({}),
+  /**
    * SARL formed on or before 3 August 2005 (publication of loi n° 2005-882)
    * that has not opted, unanimously, for the 2005 rule: amendments of the
    * statuts need three quarters of all the parts, without quorum

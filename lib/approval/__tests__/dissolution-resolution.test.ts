@@ -7,11 +7,12 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { sarlStatutesAmendment } from '@kledg/law'
 import { buildApprovalPack } from '../pack'
 import { buildDocument } from '../documents/build'
 import { renderMarkdown } from '../documents/markdown'
 import { regimeOf } from '../legal-regime'
-import { extraordinaryOutcome, type VoteContext } from '../votes'
+import { extraordinaryOutcome, extraordinaryQuorumPercent, type VoteContext } from '../votes'
 import { complete, contextFor } from './fixtures'
 
 const context = (over: Partial<VoteContext> = {}): VoteContext => ({ totalVotes: 1000, presentVotes: 1000, secondCall: false, statutoryRule: null, ...over })
@@ -47,6 +48,65 @@ describe('extraordinaryOutcome', () => {
     expect(extraordinaryOutcome(sa, context({ presentVotes: 300 }), vote(200, 100, 0)).adopted).toBe(true)
     expect(extraordinaryOutcome(sa, context({ presentVotes: 300 }), vote(199, 100, 1)).adopted).toBe(false)
     expect(extraordinaryOutcome(sa, context({ presentVotes: 300 }), vote(100, 0, 200)).adopted).toBe(true)
+  })
+
+  it('SA and SARL: the higher quorums of the statuts replace the quarter and the fifth (GAPS 57; L225-96 al. 2, L223-30 al. 3)', () => {
+    const sa = regimeOf('SA')
+    const sarl = regimeOf('SARL')
+    const statutes = { firstCallPercent: 50, secondCallPercent: 33.34 }
+    for (const regime of [sa, sarl]) {
+      // First call: 499 of 1 000 present is below the half the statuts ask, 500 reaches it
+      expect(extraordinaryOutcome(regime, context({ presentVotes: 499, extraordinaryStatutoryQuorum: statutes }), vote(499))).toMatchObject({ adopted: false, quorumMet: false })
+      expect(extraordinaryOutcome(regime, context({ presentVotes: 500, extraordinaryStatutoryQuorum: statutes }), vote(500))).toMatchObject({ adopted: true, quorumMet: true })
+      // Second call: its own statutory quorum (33,34 %), not the one of the first call
+      expect(extraordinaryOutcome(regime, context({ presentVotes: 333, secondCall: true, extraordinaryStatutoryQuorum: statutes }), vote(333)).quorumMet).toBe(false)
+      expect(extraordinaryOutcome(regime, context({ presentVotes: 334, secondCall: true, extraordinaryStatutoryQuorum: statutes }), vote(334)).quorumMet).toBe(true)
+      // Without a clause, or with one of the other call only: the legal quorum
+      expect(extraordinaryOutcome(regime, context({ presentVotes: 250, extraordinaryStatutoryQuorum: { firstCallPercent: null, secondCallPercent: 40 } }), vote(250)).quorumMet).toBe(true)
+      expect(extraordinaryOutcome(regime, context({ presentVotes: 249, extraordinaryStatutoryQuorum: null }), vote(249)).quorumMet).toBe(false)
+    }
+    expect(extraordinaryQuorumPercent({ secondCall: false })).toBe(25)
+    expect(extraordinaryQuorumPercent({ secondCall: true })).toBe(20)
+    expect(extraordinaryQuorumPercent({ secondCall: false, extraordinaryStatutoryQuorum: statutes })).toBe(50)
+    // The minutes name the quorum of the statuts when it is the one missed
+    expect(extraordinaryOutcome(sa, context({ presentVotes: 400, extraordinaryStatutoryQuorum: statutes }), vote(400)).wording).toMatch(/quorum de 50\u00a0% fixé par les statuts/)
+    expect(extraordinaryOutcome(sa, context({ presentVotes: 200 }), vote(200)).wording).toMatch(/^Le quorum requis pour une décision extraordinaire/)
+    // Shares above 2^31: the quorum is still exact
+    const big = { totalVotes: 10_000_000_000, extraordinaryStatutoryQuorum: { firstCallPercent: 30, secondCallPercent: null } }
+    expect(extraordinaryOutcome(sa, context({ ...big, presentVotes: 2_999_999_999 }), vote(2_999_999_999)).quorumMet).toBe(false)
+    expect(extraordinaryOutcome(sa, context({ ...big, presentVotes: 3_000_000_000 }), vote(3_000_000_000)).quorumMet).toBe(true)
+    // The legal quorum is the one of the Catala rule of L223-30 (sarlStatutesAmendment), on both calls
+    for (const secondCall of [false, true]) {
+      for (const presentParts of [199, 200, 249, 250]) {
+        const law = sarlStatutesAmendment({ asOf: '2026-06-15', decision: 'other', formedOn: '2010-01-01', totalParts: 1000, presentParts, votesFor: presentParts, secondCall })
+        expect(extraordinaryOutcome(sarl, context({ presentVotes: presentParts, secondCall }), vote(presentParts)).quorumMet, `${presentParts} ${secondCall}`).toBe(law.quorumMet)
+      }
+    }
+  })
+
+  it('the pack reads the quorum of the statuts for an SA and a SARL under the 2005 rule only', () => {
+    const outcome = (form: string, patch: Parameters<typeof complete>[0] = {}) =>
+      buildApprovalPack(
+        contextFor(form, { equityCents: 300_000 }),
+        complete({
+          attendance: [
+            { shareholderId: 'h1', status: 'absent' },
+            { shareholderId: 'h2', status: 'present' },
+          ],
+          extraordinaryStatutoryQuorum: { firstCallPercent: 50 },
+          votes: { continuation: { for: 400, against: 0 } },
+          ...patch,
+        }),
+      ).resolutions.find((r) => r.id === 'continuation')?.outcome
+    // 400 of 1 000 present: above the legal quarter, below the half of the statuts
+    expect(outcome('SA')).toMatchObject({ quorumMet: false, adopted: false })
+    expect(outcome('SARL')).toMatchObject({ quorumMet: false, adopted: false })
+    expect(outcome('SARL', { extraordinaryStatutoryQuorum: {} })).toMatchObject({ quorumMet: true, adopted: true })
+    // A SARL under the former rule has no quorum (L223-30 al. 2): the clause is not read
+    expect(outcome('SARL', { sarlBefore2005: true })).toMatchObject({ quorumMet: true })
+    // The schema refuses a quorum of the statuts below the legal one
+    expect(() => complete({ extraordinaryStatutoryQuorum: { firstCallPercent: 24 } })).toThrow()
+    expect(() => complete({ extraordinaryStatutoryQuorum: { secondCallPercent: 19 } })).toThrow()
   })
 
   it('SAS: decided only when unanimous, otherwise left to the statuts; sole partner decides alone', () => {

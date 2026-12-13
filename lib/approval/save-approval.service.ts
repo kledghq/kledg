@@ -35,6 +35,7 @@ const MINUTES_FIELDS = [
   'statutesExcludeSecondConsultation',
   'saStatutoryQuorumPercent',
   'sarlBefore2005',
+  'extraordinaryStatutoryQuorum',
   'votes',
   'allocation',
   'priorDividends',

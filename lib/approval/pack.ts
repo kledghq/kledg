@@ -379,6 +379,8 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     decisionDay: details.meeting.date ?? null,
     statutesExcludeSecondConsultation: regime?.form === 'SARL' && details.statutesExcludeSecondConsultation,
     saStatutoryQuorumPercent: regime?.form === 'SA' ? details.saStatutoryQuorumPercent : null,
+    // L225-96 al. 2 (SA) and L223-30 al. 3 (SARL under the 2005 rule) let the statuts set higher quorums
+    extraordinaryStatutoryQuorum: regime?.form === 'SA' || (regime?.form === 'SARL' && !details.sarlBefore2005) ? details.extraordinaryStatutoryQuorum : null,
     totalHolders: holderCount,
     presentHolders: holders.filter((h) => counted(h.status)).length,
   }
