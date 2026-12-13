@@ -361,7 +361,13 @@ function decisionDocument(input: Input): GeneratedDocument {
     }
   }
   blocks.push(holdersTable(input, false))
-  blocks.push({ kind: 'paragraph', text: majorityRuleText(regime, { secondCall: details.meeting.secondCall, statutoryRule: details.statutoryRule ?? null }) })
+  blocks.push({ kind: 'paragraph', text: majorityRuleText(regime, {
+      secondCall: details.meeting.secondCall,
+      statutoryRule: details.statutoryRule ?? null,
+      decisionDay: details.meeting.date ?? null,
+      statutesExcludeSecondConsultation: details.statutesExcludeSecondConsultation,
+      saStatutoryQuorumPercent: details.saStatutoryQuorumPercent,
+    }) })
   const quorum = pack.resolutions[0]?.outcome.quorumMet
   if (regime.form === 'SA' && quorum !== null && quorum !== undefined) {
     blocks.push({

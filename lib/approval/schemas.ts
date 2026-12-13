@@ -81,7 +81,17 @@ export const ApprovalDetailsSchema = z.object({
     .max(500)
     .default([]),
   /**
-   * SARL formed before the publication of loi n° 2005-882 (3 August 2005)
+   * The statuts provide that decisions may be taken by written consultation:
+   * required for that mode (SARL: C. com. L223-27 al. 1; société civile:
+   * C. civ. 1853; SAS: the statuts set the forms, C. com. L227-9).
+   */
+  statutesAllowWrittenConsultation: z.boolean().default(false),
+  /** SARL: the statuts set aside the second consultation rule, the majority of the votes cast (C. com. L223-29 al. 2). */
+  statutesExcludeSecondConsultation: z.boolean().default(false),
+  /** SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than one fifth (C. com. L225-98 al. 2). */
+  saStatutoryQuorumPercent: z.number().min(20).max(100).nullable().default(null),
+  /**
+   * SARL formed on or before 3 August 2005 (publication of loi n° 2005-882)
    * that has not opted, unanimously, for the 2005 rule: amendments of the
    * statuts need three quarters of all the parts, without quorum
    * (C. com. L223-30 al. 2 and 4).

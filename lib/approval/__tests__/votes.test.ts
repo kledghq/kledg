@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { civilCompanyDecision, saOrdinaryMeetingVote, sarlOrdinaryVote } from '@kledg/law'
 import { regimeOf } from '../legal-regime'
 import { majorityRuleText, quorumMet, voteOutcome, type VoteContext } from '../votes'
 
@@ -89,3 +90,83 @@ it('leaves the outcome open until votes are entered', () => {
   expect(voteOutcome(regimeOf('SARL'), ctx(), vote(0)).adopted).toBeNull()
   expect(voteOutcome(regimeOf('SARL'), ctx({ totalVotes: 0 }), vote(10)).adopted).toBeNull()
 })
+
+/**
+ * GAPS 57. The outcomes are compared with the Catala rules of @kledg/law.
+ * C. com. L223-29 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000038799356),
+ * L225-98 (LEGIARTI000042339455; wording of 2009: LEGIARTI000020148456),
+ * C. civ. 1852 (LEGIARTI000006444292).
+ */
+describe('votes: dated SA majority, statutory clauses, unanimity by head (GAPS 57)', () => {
+  const sarl = regimeOf('SARL')
+  const sa = regimeOf('SA')
+  const sci = regimeOf('SCI')
+
+  it('SARL: a clause of the statuts sets the second consultation rule aside (L223-29 al. 2)', () => {
+    const excluded = ctx({ presentVotes: 400, secondCall: true, statutesExcludeSecondConsultation: true })
+    expect(voteOutcome(sarl, excluded, vote(300, 100)).adopted).toBe(false)
+    expect(voteOutcome(sarl, excluded, vote(501, 0)).adopted).toBe(true)
+    expect(majorityRuleText(sarl, excluded)).toMatch(/les statuts écartant la règle de la majorité des votes émis.*plus de la moitié des parts sociales \(C\. com\. art\. L\. 223-29\)/)
+    for (const secondConsultation of [false, true]) {
+      for (const statutesExcludeSecondConsultation of [false, true]) {
+        for (const [f, a] of [[300, 100], [500, 500], [501, 499], [100, 300], [501, 0], [1, 0]] as const) {
+          const law = sarlOrdinaryVote({ asOf: '2026-06-15', totalParts: 1000, votesFor: f, votesAgainst: a, secondConsultation, statutesExcludeSecondConsultation })
+          if (!law.applicable) throw new Error('no rule')
+          const ours = voteOutcome(sarl, ctx({ presentVotes: f + a, secondCall: secondConsultation, statutesExcludeSecondConsultation }), vote(f, a))
+          expect(ours.adopted, `${secondConsultation} ${statutesExcludeSecondConsultation} ${f} ${a}`).toBe(law.adopted)
+        }
+      }
+    }
+  })
+
+  it('SA: before 21 July 2019 an abstention counts against (majority of the votes present or represented)', () => {
+    // 600 votes present: 290 for, 100 against, 210 abstentions
+    expect(voteOutcome(sa, ctx({ presentVotes: 600, decisionDay: '2019-07-20' }), vote(290, 100, 210)).adopted).toBe(false)
+    expect(voteOutcome(sa, ctx({ presentVotes: 600, decisionDay: '2019-07-21' }), vote(290, 100, 210)).adopted).toBe(true)
+    expect(voteOutcome(sa, ctx({ presentVotes: 600, decisionDay: null }), vote(290, 100, 210)).adopted).toBe(true)
+    expect(majorityRuleText(sa, ctx({ decisionDay: '2019-06-28' }))).toMatch(/majorité des voix dont disposent les actionnaires présents ou représentés/)
+    expect(majorityRuleText(sa, ctx({ decisionDay: '2019-07-21' }))).toMatch(/majorité des voix exprimées/)
+    for (const asOf of ['2018-06-30', '2019-07-20', '2019-07-21', '2020-12-31', '2021-01-01', '2026-06-15']) {
+      for (const secondCall of [false, true]) {
+        for (const [present, f, a] of [[600, 290, 100], [600, 300, 100], [600, 301, 299], [199, 199, 0], [200, 101, 99], [200, 100, 100], [1000, 500, 0], [1000, 501, 0]] as const) {
+          const law = saOrdinaryMeetingVote({ asOf, votingShares: 1000, presentShares: present, votesFor: f, votesAgainst: a, secondCall })
+          if (!law.applicable) throw new Error(`no rule on ${asOf}`)
+          const ours = voteOutcome(sa, ctx({ presentVotes: present, secondCall, decisionDay: asOf }), vote(f, a, present - f - a))
+          expect(ours.quorumMet, `${asOf} ${secondCall} ${present}`).toBe(law.quorumMet)
+          // Without quorum nothing is put to the vote
+          expect(ours.adopted, `${asOf} ${secondCall} ${present} ${f} ${a}`).toBe(law.quorumMet && law.adopted)
+        }
+      }
+    }
+  })
+
+  it('SA: a higher quorum of the statuts applies on first call only (L225-98 al. 2)', () => {
+    const quarter = ctx({ presentVotes: 240, saStatutoryQuorumPercent: 25 })
+    expect(quorumMet(sa, quarter)).toBe(false)
+    expect(quorumMet(sa, { ...quarter, presentVotes: 250 })).toBe(true)
+    expect(quorumMet(sa, { ...quarter, secondCall: true })).toBe(true)
+    // A lower figure never goes under the legal fifth
+    expect(quorumMet(sa, ctx({ presentVotes: 199, saStatutoryQuorumPercent: 10 }))).toBe(false)
+    expect(majorityRuleText(sa, quarter)).toMatch(/au moins 25\u00a0%, quorum fixé par les statuts, des actions ayant le droit de vote/)
+    expect(majorityRuleText(sa, ctx())).toMatch(/au moins le cinquième des actions/)
+  })
+
+  it('SCI, statuts silent: every associé takes part and votes for (C. civ. 1852)', () => {
+    const heads = (presentHolders: number, presentVotes: number) => ctx({ totalHolders: 3, presentHolders, presentVotes })
+    expect(voteOutcome(sci, heads(3, 1000), vote(1000)).adopted).toBe(true)
+    expect(voteOutcome(sci, heads(3, 1000), { unanimous: true, for: 0, against: 0, abstain: 0 }).adopted).toBe(true)
+    expect(voteOutcome(sci, heads(2, 900), { unanimous: true, for: 0, against: 0, abstain: 0 }).adopted).toBe(false)
+    expect(voteOutcome(sci, heads(3, 1000), vote(900, 0, 100)).adopted).toBe(false)
+    // An associé without a vote entered still counts by head: all the votes do not make the unanimity
+    expect(voteOutcome(sci, ctx({ totalHolders: 3, presentHolders: 2, presentVotes: 1000 }), vote(1000)).adopted).toBe(false)
+    for (const associatesFor of [0, 2, 3]) {
+      const law = civilCompanyDecision({ asOf: '2026-06-15', statutesSetRule: false, totalAssociates: 3, associatesFor })
+      if (!law.applicable) throw new Error('no rule')
+      expect(law.unanimityRequired).toBe(true)
+      if (associatesFor > 0) {
+        expect(voteOutcome(sci, heads(associatesFor, associatesFor * 300), { unanimous: true, for: 0, against: 0, abstain: 0 }).adopted).toBe(law.adopted)
+      }
+    }
+  })
+})
+

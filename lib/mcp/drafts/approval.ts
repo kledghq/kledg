@@ -47,7 +47,10 @@ const input = {
     .object({ first: text(120), second: text(120) })
     .optional()
     .describe('SA meeting: the two scrutateurs, the shareholders present with the most votes who accept (C. com. R225-101); members of the bureau with the chair and the secretary.'),
-  sarlBefore2005: z.boolean().optional().describe('SARL formed before 3 August 2005 that never opted, unanimously, for the 2005 rule: amending the statuts (the decision not to dissolve early) needs three quarters of all the parts, no quorum (C. com. L223-30).'),
+  statutesAllowWrittenConsultation: z.boolean().optional().describe('The statuts provide that decisions may be taken by written consultation: required for that decision mode (SARL: C. com. L223-27, and for the approval of the accounts only from 14 September 2024; société civile: C. civ. 1853; SAS: C. com. L227-9).'),
+  statutesExcludeSecondConsultation: z.boolean().optional().describe('SARL: the statuts set aside the rule of the second consultation (majority of the votes cast, C. com. L223-29 al. 2): more than half of the parts is still required.'),
+  saStatutoryQuorumPercent: z.number().min(20).max(100).nullable().optional().describe('SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than one fifth (C. com. L225-98); null: the legal fifth.'),
+  sarlBefore2005: z.boolean().optional().describe('SARL formed on or before 3 August 2005 that never opted, unanimously, for the 2005 rule: amending the statuts (the decision not to dissolve early) needs three quarters of all the parts, no quorum (C. com. L223-30).'),
   hasAuditor: z.boolean().nullable().optional(),
   auditorName: text(120),
   regulatedAgreements: z.enum(['none', 'some']).nullable().optional().describe('Conventions réglementées of the year.'),
@@ -90,7 +93,7 @@ type Input = z.infer<z.ZodObject<typeof input>>
 
 // The approval and filing days are the user's to record in Kledg (#134): they settle the approval and filing
 // deadlines, a fact an assistant at draft level does not assert.
-const SCALARS = ['decisionMode', 'rcsCity', 'secretary', 'sarlBefore2005', 'hasAuditor', 'auditorName', 'regulatedAgreements', 'groupMember', 'confidentiality', 'filedOnline', 'signatureCity'] as const
+const SCALARS = ['decisionMode', 'rcsCity', 'secretary', 'statutesAllowWrittenConsultation', 'statutesExcludeSecondConsultation', 'saStatutoryQuorumPercent', 'sarlBefore2005', 'hasAuditor', 'auditorName', 'regulatedAgreements', 'groupMember', 'confidentiality', 'filedOnline', 'signatureCity'] as const
 
 /** What is saved, with the fields given replacing theirs (objects merged one level down). */
 function merged(current: ApprovalDetails, args: Input): { details: Record<string, unknown>; fields: string[] } {

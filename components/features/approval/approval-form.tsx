@@ -160,6 +160,7 @@ export function ApprovalForm({
   const officers = useFieldArray({ control, name: 'officers' })
   const mode = useWatch({ control, name: 'decisionMode' }) ?? pack.decisionMode
   const produce = useWatch({ control, name: 'managementReport.produce' })
+  const secondCall = useWatch({ control, name: 'meeting.secondCall' })
   const category = useWatch({ control, name: 'size.category' })
 
   React.useEffect(() => reset(defaults), [defaults, reset])
@@ -208,6 +209,25 @@ export function ApprovalForm({
                 )}
               />
             </Field>
+          ) : null}
+          {!sole && mode === 'written' ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="statutesAllowWrittenConsultation"
+                  render={({ field }) => <Checkbox id="approval-written-clause" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-written-clause">Les statuts prévoient la consultation écrite</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                {regime.form === 'SARL'
+                  ? "Sans cette clause, la décision se prend en assemblée. Depuis le 14 septembre 2024, elle peut porter sur l'approbation des comptes (C. com. art. L. 223-27)."
+                  : regime.form === 'SCI'
+                    ? 'Sans cette clause, la décision se prend en assemblée (C. civ. art. 1853).'
+                    : 'Les statuts fixent les formes des décisions collectives (C. com. art. L. 227-9).'}
+              </p>
+            </div>
           ) : null}
           <Field label={`Date ${meetingWord}`} htmlFor="approval-date">
             <Controller control={control} name="meeting.date" render={({ field }) => <DateInput id="approval-date" value={field.value ?? ''} onValueChange={field.onChange} />} />
@@ -270,6 +290,35 @@ export function ApprovalForm({
               <Label htmlFor="approval-second">{regime.majority === 'sarl' ? 'Deuxième consultation' : 'Deuxième convocation'}</Label>
             </div>
           ) : null}
+          {regime.majority === 'sarl' && secondCall ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="statutesExcludeSecondConsultation"
+                  render={({ field }) => <Checkbox id="approval-second-excluded" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-second-excluded">Les statuts écartent la règle de la deuxième consultation</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                Sauf stipulation contraire des statuts, la deuxième consultation se décide à la majorité des votes émis. Si les statuts l&apos;écartent, il faut encore plus de la moitié des parts sociales (C. com. art. L. 223-29).
+              </p>
+            </div>
+          ) : null}
+          {regime.majority === 'sa' && !secondCall ? (
+            <Field
+              label="Quorum des statuts (%)"
+              htmlFor="approval-sa-quorum"
+              optional
+              hint="À remplir si les statuts prévoient un quorum plus élevé que le cinquième des actions ayant le droit de vote (C. com. art. L. 225-98)."
+            >
+              <Controller
+                control={control}
+                name="saStatutoryQuorumPercent"
+                render={({ field }) => <NumberInput id="approval-sa-quorum" value={field.value ?? null} onChange={field.onChange} placeholder="20" />}
+              />
+            </Field>
+          ) : null}
           {regime.form === 'SARL' && resolutionIds.includes('continuation') ? (
             <div className="space-y-1 sm:col-span-2">
               <div className="flex items-center gap-2">
@@ -278,7 +327,7 @@ export function ApprovalForm({
                   name="sarlBefore2005"
                   render={({ field }) => <Checkbox id="approval-sarl-2005" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
                 />
-                <Label htmlFor="approval-sarl-2005">SARL constituée avant le 3 août 2005</Label>
+                <Label htmlFor="approval-sarl-2005">SARL constituée le 3 août 2005 au plus tard</Label>
               </div>
               <p className="text-muted-foreground text-xs">
                 Sauf option prise à l&apos;unanimité pour la règle de 2005, la décision sur la dissolution anticipée se prend aux trois quarts des parts sociales, sans quorum (C. com. art. L. 223-30).

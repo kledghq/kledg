@@ -32,6 +32,8 @@ const MINUTES_FIELDS = [
   'officers',
   'attendance',
   'statutoryRule',
+  'statutesExcludeSecondConsultation',
+  'saStatutoryQuorumPercent',
   'sarlBefore2005',
   'votes',
   'allocation',

@@ -11,7 +11,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { buildApprovalPack, type DocumentId } from '../pack'
+import { sarlRemoteParticipantsCounted, sarlWrittenConsultationAllowed } from '@kledg/law'
+import { buildApprovalPack, SARL_WRITTEN_ACCOUNTS_FROM, type DocumentId } from '../pack'
 import { buildDocument } from '../documents/build'
 import { renderMarkdown } from '../documents/markdown'
 import { eur } from '../documents/model'
@@ -66,6 +67,66 @@ describe('documents of the pack per legal form', () => {
     const md = markdownOf('SARL', 'decision', { decisionMode: 'written' })
     expect(md).toContain('La réponse de chaque associé est annexée au présent procès-verbal.')
     expect(markdownOf('SARL', 'decision')).not.toContain('La réponse de chaque associé')
+  })
+})
+
+describe('written consultation and remote participants of a SARL (GAPS 56, 57; C. com. L223-27)', () => {
+  // https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049720548 (from 2024-09-14), LEGIARTI000038799336 (before)
+  it('asks for the clause of the statuts before a written consultation', () => {
+    const pack = buildApprovalPack(contextFor('SARL'), complete({ decisionMode: 'written', statutesAllowWrittenConsultation: false }))
+    expect(pack.decisionMode).toBe('written')
+    const clause = 'Clause des statuts prévoyant la consultation écrite (C. com. art. L. 223-27)\u00a0: confirmez-la, ou choisissez l’assemblée'
+    expect(pack.documents.find((d) => d.id === 'decision')?.missing).toContain(clause)
+    expect(pack.documents.find((d) => d.id === 'convocation')?.missing).toContain(clause)
+    const sci = buildApprovalPack(contextFor('SCI'), complete({ decisionMode: 'written', statutesAllowWrittenConsultation: false }))
+    expect(sci.documents.find((d) => d.id === 'decision')?.missing.join(' ')).toContain('C. civ. art. 1853')
+    // Not asked for an assembly
+    expect(buildApprovalPack(contextFor('SARL'), complete({ statutesAllowWrittenConsultation: false })).documents.find((d) => d.id === 'decision')?.missing).toEqual([])
+  })
+
+  it('holds an assembly for a SARL decision before 14 September 2024, whatever the statuts say', () => {
+    const fy2023 = { id: 'fy23', year: 2023, startDate: '2023-01-01', endDate: '2023-12-31', isClosed: true }
+    const at = (date: string) =>
+      buildApprovalPack(contextFor('SARL', { fiscalYear: fy2023, today: '2024-10-01' }), complete({ decisionMode: 'written', meeting: { ...complete().meeting, date, convocationDate: '2024-05-20' } }))
+    const before = at('2024-09-13')
+    expect(before.decisionMode).toBe('meeting')
+    expect(before.warnings.join(' ')).toMatch(/Jusqu'au 13 septembre 2024.*consultation écrite \(C\. com\. art\. L\. 223-27/)
+    const from = at('2024-09-14')
+    expect(from.decisionMode).toBe('written')
+    expect(from.warnings.join(' ')).not.toMatch(/Jusqu'au 13 septembre 2024/)
+    // Same days as the Catala rule
+    for (const [asOf, allowed] of [['2024-09-13', false], ['2024-09-14', true]] as const) {
+      const law = sarlWrittenConsultationAllowed({ asOf, statutesAllowIt: true, accountsApproval: true })
+      expect(law.applicable && law.allowed).toBe(allowed)
+      expect(asOf >= SARL_WRITTEN_ACCOUNTS_FROM).toBe(allowed)
+    }
+    const noClause = sarlWrittenConsultationAllowed({ asOf: '2026-06-15', statutesAllowIt: false, accountsApproval: true })
+    expect(noClause.applicable && noClause.allowed).toBe(false)
+    // A SAS is not bound by L223-27
+    const sas = buildApprovalPack(contextFor('SAS', { fiscalYear: fy2023, today: '2024-10-01' }), complete({ decisionMode: 'written', meeting: { ...complete().meeting, date: '2024-06-15', convocationDate: '2024-05-20' } }))
+    expect(sas.decisionMode).toBe('written')
+  })
+
+  it('leaves the associés of a SARL taking part remotely out of the votes present', () => {
+    const attendance = [
+      { shareholderId: 'h1', status: 'present' as const },
+      { shareholderId: 'h2', status: 'remote' as const },
+    ]
+    const sarl = buildApprovalPack(contextFor('SARL'), complete({ attendance }))
+    expect(sarl.presentVotes).toBe(600)
+    expect(sarl.warnings.join(' ')).toMatch(/ne sont pas réputés présents quand l'assemblée délibère sur les comptes annuels/)
+    const law = sarlRemoteParticipantsCounted({ asOf: '2026-06-15', statutesProvideIt: true, decidesOnAccounts: true })
+    expect(law.applicable && law.counted).toBe(false)
+    // An SA or a SAS counts them (statuts)
+    expect(buildApprovalPack(contextFor('SAS'), complete({ attendance })).presentVotes).toBe(1000)
+  })
+
+  it('SCI without a rule in the statuts: unanimity of the associés by head (C. civ. 1852)', () => {
+    const outcome = (attendance: Array<{ shareholderId: string; status: 'present' | 'absent' }>) =>
+      buildApprovalPack(contextFor('SCI'), complete({ statutoryRule: null, attendance, votes: { approval: { unanimous: true } } })).resolutions.find((r) => r.id === 'approval')?.outcome.adopted
+    expect(outcome([{ shareholderId: 'h1', status: 'present' }, { shareholderId: 'h2', status: 'present' }])).toBe(true)
+    // "Unanimous" among those present is not the unanimity of the associés
+    expect(outcome([{ shareholderId: 'h1', status: 'present' }, { shareholderId: 'h2', status: 'absent' }])).toBe(false)
   })
 })
 

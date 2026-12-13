@@ -5,15 +5,27 @@
  *
  * - SARL: adopted by associés holding more than half of the parts; on a
  *   second consultation, by the majority of the votes cast, unless the
- *   statuts say otherwise (C. com. L223-29). Remote participants are not
- *   counted for the approval of the accounts (L223-27).
- * - SA: quorum of one fifth of the voting shares on first call, none on
- *   second call; majority of the votes cast, abstentions, blank and void
- *   votes not counted (L225-98).
+ *   statuts say otherwise (C. com. L223-29 al. 2, LEGIARTI000038799356:
+ *   `statutesExcludeSecondConsultation` keeps the first rule). Remote
+ *   participants are not counted when the assembly decides on the accounts,
+ *   whatever the statuts say (L223-27 al. 3, LEGIARTI000049720548): the pack
+ *   leaves them out of the votes present.
+ * - SA: quorum of one fifth of the voting shares on first call, or the
+ *   higher quorum of the statuts, none on second call (L225-98 al. 2,
+ *   LEGIARTI000042339455). Majority of the votes cast, abstentions, blank
+ *   and void votes not counted, for a meeting held from 21 July 2019
+ *   (loi n° 2019-744); before, majority of the votes of the shareholders
+ *   present or represented, an abstention counting against (L225-98 al. 3,
+ *   wording of 2009, LEGIARTI000020148456).
  * - SAS and SCI: the rule of the statuts (L227-9; C. civ. 1853), unanimity
- *   of the associés when the statuts of a société civile are silent
- *   (C. civ. 1852).
+ *   of the associés, counted by head, when the statuts of a société civile
+ *   are silent (C. civ. 1852, LEGIARTI000006444292).
  * - EURL and SASU: the associé unique decides alone (L223-31, L227-9).
+ *
+ * The dates and fractions are local (the approval form imports types from
+ * this folder); the tests compare the outcomes with the Catala rules of
+ * @kledg/law (`sarlOrdinaryVote`, `saOrdinaryMeetingVote`,
+ * `civilCompanyDecision`).
  */
 
 import type { ApprovalRegime } from './legal-regime'
@@ -26,9 +38,27 @@ export interface VoteContext {
   presentVotes: number
   secondCall: boolean
   statutoryRule: ApprovalDetails['statutoryRule']
-  /** SARL formed before 3 August 2005 under the former rule of L223-30 al. 2. */
+  /** SARL formed on or before 3 August 2005 (the day loi n° 2005-882 was published) under the former rule of L223-30 al. 2. */
   sarlBefore2005?: boolean
+  /** Day of the decision (yyyy-mm-dd): picks the SA majority rule; null or absent: the rule in force now. */
+  decisionDay?: string | null
+  /** SARL: the statuts set aside the second consultation rule of L223-29 al. 2. */
+  statutesExcludeSecondConsultation?: boolean
+  /** SA: quorum of the statuts on first call, in percent of the voting shares, when higher than one fifth (L225-98 al. 2). */
+  saStatutoryQuorumPercent?: number | null
+  /** Société civile: associés of the company and those present or represented, counted by head (C. civ. 1852). */
+  totalHolders?: number
+  presentHolders?: number
 }
+
+/** First day of the SA majority "of the votes cast" (loi n° 2019-744 of 19 July 2019, in force 21 July 2019). */
+export const SA_VOTES_CAST_FROM = '2019-07-21'
+
+/** Whether the SA majority counts the votes cast only (true) or every vote present or represented (false). */
+const saVotesCast = (context: Pick<VoteContext, 'decisionDay'>) => !context.decisionDay || context.decisionDay >= SA_VOTES_CAST_FROM
+
+/** SA quorum on first call, in percent: one fifth, or the higher quorum of the statuts. */
+const saQuorumPercent = (context: Pick<VoteContext, 'saStatutoryQuorumPercent'>) => Math.max(20, context.saStatutoryQuorumPercent ?? 0)
 
 export interface VoteOutcome {
   /** null: the counts do not let Kledg decide (no holder or vote entered). */
@@ -46,7 +76,7 @@ const abstentions = (n: number) => (n > 1 ? `${count(n)} abstentions` : `${count
 /** Quorum of a regime, null when the law or the statuts set none. */
 export function quorumMet(regime: ApprovalRegime, context: VoteContext): boolean | null {
   if (context.totalVotes <= 0) return null
-  if (regime.majority === 'sa') return context.secondCall ? true : context.presentVotes * 5 >= context.totalVotes
+  if (regime.majority === 'sa') return context.secondCall ? true : context.presentVotes * 100 >= saQuorumPercent(context) * context.totalVotes
   if (regime.majority === 'statutes' && context.statutoryRule?.quorumPercent != null) {
     return context.presentVotes * 100 >= context.statutoryRule.quorumPercent * context.totalVotes
   }
@@ -54,18 +84,33 @@ export function quorumMet(regime: ApprovalRegime, context: VoteContext): boolean
 }
 
 /** The rule in one sentence, for the opening of the minutes. */
-export function majorityRuleText(regime: ApprovalRegime, context: Pick<VoteContext, 'secondCall' | 'statutoryRule'>): string {
+export function majorityRuleText(
+  regime: ApprovalRegime,
+  context: Pick<VoteContext, 'secondCall' | 'statutoryRule' | 'decisionDay' | 'statutesExcludeSecondConsultation' | 'saStatutoryQuorumPercent'>,
+): string {
   switch (regime.majority) {
     case 'sole':
       return "L'associé unique exerce les pouvoirs dévolus à la collectivité des associés."
     case 'sarl':
+      if (context.secondCall && context.statutesExcludeSecondConsultation) {
+        return 'Sur deuxième consultation, les statuts écartant la règle de la majorité des votes émis, les décisions restent adoptées par un ou plusieurs associés représentant plus de la moitié des parts sociales (C. com. art. L. 223-29).'
+      }
       return context.secondCall
         ? "Sur deuxième consultation, les décisions sont prises à la majorité des votes émis, quel que soit le nombre de votants, sauf stipulation contraire des statuts (C. com. art. L. 223-29)."
         : 'Les décisions sont adoptées par un ou plusieurs associés représentant plus de la moitié des parts sociales (C. com. art. L. 223-29).'
-    case 'sa':
+    case 'sa': {
+      if (!saVotesCast(context)) {
+        return context.secondCall
+          ? "Sur deuxième convocation, l'assemblée délibère valablement quel que soit le nombre d'actions représentées et statue à la majorité des voix dont disposent les actionnaires présents ou représentés (C. com. art. L. 225-98)."
+          : `L'assemblée délibère valablement si les actionnaires présents ou représentés possèdent au moins ${saQuorumText(context)} des actions ayant le droit de vote, et statue à la majorité des voix dont disposent les actionnaires présents ou représentés (C. com. art. L. 225-98).`
+      }
+      if (!context.secondCall && saQuorumPercent(context) > 20) {
+        return `L'assemblée délibère valablement si les actionnaires présents ou représentés possèdent au moins ${saQuorumText(context)} des actions ayant le droit de vote, et statue à la majorité des voix exprimées (C. com. art. L. 225-98).`
+      }
       return context.secondCall
         ? "Sur deuxième convocation, l'assemblée délibère valablement quel que soit le nombre d'actions représentées et statue à la majorité des voix exprimées (C. com. art. L. 225-98)."
         : "L'assemblée délibère valablement si les actionnaires présents ou représentés possèdent au moins le cinquième des actions ayant le droit de vote, et statue à la majorité des voix exprimées (C. com. art. L. 225-98)."
+    }
     case 'statutes': {
       const rule = context.statutoryRule
       const where = rule?.article ? `à l'article ${rule.article} des statuts` : 'aux statuts'
@@ -81,6 +126,12 @@ export function majorityRuleText(regime: ApprovalRegime, context: Pick<VoteConte
       return `Les décisions sont prises ${threshold} ${base}${quorum}, conformément ${where}.`
     }
   }
+}
+
+/** "le cinquième", or the higher quorum of the statuts in percent. */
+function saQuorumText(context: Pick<VoteContext, 'saStatutoryQuorumPercent'>): string {
+  const percent = saQuorumPercent(context)
+  return percent > 20 ? `${String(percent).replace('.', ',')}\u00a0%, quorum fixé par les statuts,` : 'le cinquième'
 }
 
 /** Whether a resolution is adopted, and the sentence that says so. */
@@ -106,18 +157,24 @@ export function voteOutcome(regime: ApprovalRegime, context: VoteContext, vote: 
   let adopted: boolean
   switch (regime.majority) {
     case 'sarl':
-      adopted = context.secondCall ? forVotes > against : forVotes * 2 > context.totalVotes
+      // L223-29 al. 2: the majority of the votes cast on a second consultation, "sauf stipulation contraire des statuts"
+      adopted = context.secondCall && !context.statutesExcludeSecondConsultation ? forVotes > against : forVotes * 2 > context.totalVotes
       break
     case 'sa':
-      adopted = forVotes > against
+      // L225-98 al. 3: votes cast from 21 July 2019; before, every vote present or represented (an abstention counts against)
+      adopted = saVotesCast(context) ? forVotes > against : forVotes * 2 > context.presentVotes
       break
     case 'statutes': {
       const rule = context.statutoryRule
       if (!rule) {
         // SAS: no legal default, the statuts must say; Kledg does not guess.
         if (regime.form !== 'SCI') return { adopted: null, quorumMet: quorum, wording: '' }
-        // Société civile: unanimity of the associés when the statuts are silent (C. civ. 1852).
-        adopted = forVotes === context.totalVotes
+        // Société civile: unanimity of the associés when the statuts are silent (C. civ. 1852), counted by head:
+        // every associé takes part and none votes against or abstains.
+        adopted =
+          context.totalHolders !== undefined && context.presentHolders !== undefined
+            ? context.totalHolders > 0 && context.presentHolders === context.totalHolders && against === 0 && abstain === 0 && forVotes === context.presentVotes
+            : forVotes === context.totalVotes
         break
       }
       if (rule.kind === 'unanimity') {
@@ -145,8 +202,9 @@ function resultWording(adopted: boolean | null, unanimous: boolean, forVotes: nu
  * to amend the statuts.
  * - SARL (L223-30): quorum of a quarter of the parts on first call, a fifth
  *   on second call; adopted by two thirds of the parts held by the associés
- *   present or represented. A SARL formed before the publication of loi
- *   n° 2005-882 (3 August 2005) keeps al. 2 unless its associés opted
+ *   present or represented. A SARL formed on or before the day loi
+ *   n° 2005-882 was published (3 August 2005: al. 3 covers the companies
+ *   formed "après la publication") keeps al. 2 unless its associés opted
  *   unanimously for al. 3 (al. 4): three quarters of all the parts, no
  *   quorum.
  * - SA (L225-96): quorum of a quarter of the voting shares on first call, a

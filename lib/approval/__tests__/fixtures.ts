@@ -52,6 +52,8 @@ export const COMPLETE: ApprovalDetailsInput = {
     { shareholderId: 'h2', status: 'represented', proxy: 'Paul Durand' },
   ],
   statutoryRule: { kind: 'majority', base: 'cast', percent: 50, article: '18' },
+  // Needed by the written consultation only (C. com. L223-27, C. civ. 1853)
+  statutesAllowWrittenConsultation: true,
   votes: { approval: { unanimous: true }, agreements: { unanimous: true }, allocation: { for: 600, against: 400 }, powers: { unanimous: true } },
   allocation: { dividendsCents: 2_000_000 },
   priorDividends: [

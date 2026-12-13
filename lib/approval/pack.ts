@@ -172,6 +172,9 @@ export interface ApprovalPack {
 
 const ATTENDING: ReadonlySet<AttendanceStatus> = new Set(['present', 'represented', 'remote'])
 
+/** First day a SARL may approve its accounts by written consultation (C. com. L223-27 al. 1, loi n° 2024-537 of 13 June 2024, art. 14). */
+export const SARL_WRITTEN_ACCOUNTS_FROM = '2024-09-14'
+
 /**
  * First day the management report describes the company's mécénat (C. com.
  * L232-1 II 5° bis, LEGIARTI000054140365, added by loi n° 2026-403 art. 6,
@@ -249,13 +252,22 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const unsupported = regime ? null : unsupportedReason(context.company.legalType)
   const warnings: string[] = []
 
+  // L223-27 al. 1: until 13 September 2024 a SARL could not approve its accounts by written consultation
+  // (loi n° 2024-537, art. 14, in force 14 September 2024); the day of the decision picks the wording.
+  const writtenExcludedByLaw =
+    regime?.form === 'SARL' && details.decisionMode === 'written' && (details.meeting.date ?? context.today) < SARL_WRITTEN_ACCOUNTS_FROM
   const mode: DecisionMode | null = regime
     ? regime.sole
       ? 'sole'
-      : details.decisionMode && regime.decisionModes.includes(details.decisionMode)
+      : details.decisionMode && regime.decisionModes.includes(details.decisionMode) && !writtenExcludedByLaw
         ? details.decisionMode
         : defaultDecisionMode(regime)
     : null
+  if (writtenExcludedByLaw) {
+    warnings.push(
+      "Jusqu'au 13 septembre 2024, l'approbation des comptes annuels d'une SARL ne pouvait pas se décider par consultation écrite (C. com. art. L. 223-27, rédaction alors en vigueur)\u00a0: la décision se prend en assemblée.",
+    )
+  }
 
   // Holders, attendance and votes (one vote per part or share).
   const attendance = new Map(details.attendance.map((a) => [a.shareholderId, a]))
@@ -265,7 +277,11 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   })
   const sumShares = holders.reduce((s, h) => s + h.votes, 0)
   const totalVotes = context.totalShares && context.totalShares > 0 ? context.totalShares : sumShares
-  const presentVotes = holders.filter((h) => h.status && ATTENDING.has(h.status)).reduce((s, h) => s + h.votes, 0)
+  // SARL: the associés taking part remotely are not deemed present when the assembly decides on the accounts,
+  // whatever the statuts say (L223-27 al. 3, "hors les cas où l'assemblée délibère sur les opérations mentionnées
+  // aux articles L. 232-1 et L. 233-16")
+  const counted = (status: AttendanceStatus | null) => status !== null && ATTENDING.has(status) && !(regime?.form === 'SARL' && status === 'remote')
+  const presentVotes = holders.filter((h) => counted(h.status)).reduce((s, h) => s + h.votes, 0)
 
   // Result and allocation, as Kledg books it (L232-10, L232-11).
   const plan = planAllocation(context.balances, details.allocation, { legalReserveRequired: legalReserveApplies(context.company.legalType) })
@@ -330,6 +346,11 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     secondCall: details.meeting.secondCall,
     statutoryRule: details.statutoryRule ?? null,
     sarlBefore2005: regime?.form === 'SARL' && details.sarlBefore2005,
+    decisionDay: details.meeting.date ?? null,
+    statutesExcludeSecondConsultation: regime?.form === 'SARL' && details.statutesExcludeSecondConsultation,
+    saStatutoryQuorumPercent: regime?.form === 'SA' ? details.saStatutoryQuorumPercent : null,
+    totalHolders: holderCount,
+    presentHolders: holders.filter((h) => counted(h.status)).length,
   }
   const resolutionIds: ResolutionId[] = ['approval']
   if (regime?.regulatedAgreements && !(regime.sole && details.regulatedAgreements !== 'some')) resolutionIds.push('agreements')
@@ -405,6 +426,12 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   missingDecision.push(...missingBureau)
   if (!details.signatureCity) missingDecision.push('Ville de signature')
   if (mode === 'written' && !details.meeting.convocationDate) missingDecision.push('Date d’envoi de la consultation')
+  // A written consultation needs a clause of the statuts (SARL: L223-27 al. 1; société civile: C. civ. 1853; SAS: L227-9)
+  const writtenClauseMissing =
+    mode === 'written' && !details.statutesAllowWrittenConsultation
+      ? `Clause des statuts prévoyant la consultation écrite (${regime?.form === 'SCI' ? 'C. civ. art. 1853' : regime?.form === 'SAS' ? 'C. com. art. L. 227-9' : 'C. com. art. L. 223-27'})\u00a0: confirmez-la, ou choisissez l’assemblée`
+      : null
+  if (writtenClauseMissing) missingDecision.push(writtenClauseMissing)
   if (mode !== 'sole' && regime && holders.some((h) => h.status === null)) missingDecision.push('Présence de chaque associé')
   if (regime?.majority === 'statutes' && regime.form === 'SAS' && !details.statutoryRule) missingDecision.push('Règle de majorité des statuts')
   if (regime && mode !== 'sole') {
@@ -422,6 +449,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (mode === 'meeting' && !details.meeting.time) missingConvocation.push("Heure de l'assemblée")
   if (mode === 'meeting' && !details.meeting.place) missingConvocation.push("Lieu de l'assemblée")
   if (!details.meeting.convocationDate) missingConvocation.push('Date d’envoi de la convocation')
+  if (writtenClauseMissing) missingConvocation.push(writtenClauseMissing)
   if (!details.signatureCity) missingConvocation.push('Ville de signature')
 
   const missingAttendance = [...missingCommon, ...missingHolders]
@@ -609,7 +637,9 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     warnings.push(`La convocation du ${longDate(details.meeting.convocationDate)} arrive moins de ${regime?.convocation?.minDays} jours avant l'assemblée : envoyez-la au plus tard le ${longDate(convocation)}.`)
   }
   if (regime?.form === 'SARL' && holders.some((h) => h.status === 'remote')) {
-    warnings.push("Dans une SARL, les associés qui participent à distance ne sont pas comptés pour l'approbation des comptes (C. com. art. L. 223-27) : ne comptez pas leurs voix sur cette résolution.")
+    warnings.push(
+      "Dans une SARL, les associés qui participent à distance ne sont pas réputés présents quand l'assemblée délibère sur les comptes annuels, quoi que prévoient les statuts (C. com. art. L. 223-27)\u00a0: Kledg ne les compte pas parmi les présents, ne comptez pas leurs voix.",
+    )
   }
   if (meetingDate && meetingDate <= context.fiscalYear.endDate) warnings.push("La date de la décision doit être postérieure à la clôture de l'exercice.")
   if (details.filedOn && details.approvedOn && details.filedOn < details.approvedOn) warnings.push("La date de dépôt précède la date d'approbation.")
