@@ -9,6 +9,7 @@
  * for natural persons: birth data and addresses stay on their record.
  */
 
+import { resultAllocationAccounts, resultPendingAllocation } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ownedFiscalYear } from '@/lib/accounting/manage-fiscal-years.service'
 import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
@@ -48,19 +49,30 @@ async function yearFigures(companyId: string, fy: YearRow) {
   const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code] })
   const credit = (test: (code: string) => boolean) => rows.filter((r) => test(r.code)).reduce((s, r) => s + r.creditCents - r.debitCents, 0)
   const result = credit((c) => c.startsWith('6') || c.startsWith('7'))
-  // LAW-MISSING: accounts of the allocation (1061 legal reserve, 101 capital, 110 and 119 report à nouveau, 1062, 1063, 105, 1068), PCG art. 1141-1 and C. com. L232-11
+  // Accounts of the allocation (PCG art. 1211-10 to 1211-12, @kledg/law resultAllocationAccounts): 1061 legal reserve, 110 and 119
+  // report à nouveau, 1062 and 1063 non-distributable reserves, 1068 free reserves, 120 and 129 the result not yet allocated
+  const profitAccounts = resultAllocationAccounts({ form: 'company', profit: true })
+  const lossAccounts = resultAllocationAccounts({ form: 'company', profit: false })
+  const reserves = profitAccounts.reserves
+  // LAW-MISSING: the capital (101) and the revaluation reserve (105) of C. com. L232-11 al. 3, PCG art. 1141-1 (resultAllocationAccounts names the reserves of 106 only)
+  const CAPITAL = '101'
+  const REVALUATION = '105'
   const balances: AllocationBalances = {
     resultCents: result,
-    legalReserveCents: Math.max(0, credit((c) => c.startsWith('1061'))),
-    capitalCents: Math.max(0, credit((c) => c.startsWith('101'))),
-    retainedEarningsCents: Math.max(0, credit((c) => c.startsWith('110'))),
-    priorLossesCents: Math.max(0, -credit((c) => c.startsWith('119'))),
+    legalReserveCents: Math.max(0, credit((c) => c.startsWith(reserves.legal.number))),
+    capitalCents: Math.max(0, credit((c) => c.startsWith(CAPITAL))),
+    retainedEarningsCents: Math.max(0, credit((c) => c.startsWith(profitAccounts.unallocated.number))),
+    priorLossesCents: Math.max(0, -credit((c) => c.startsWith(lossAccounts.unallocated.number))),
     // L232-11 al. 3: reserves that cannot be distributed (legal, indisponibles, statutaires, écart de réévaluation) and those at the meeting's disposal
-    nonDistributableReservesCents: ['1061', '1062', '1063', '105'].reduce((s, prefix) => s + Math.max(0, credit((c) => c.startsWith(prefix))), 0),
-    freeReservesCents: Math.max(0, credit((c) => c.startsWith('1068'))),
+    nonDistributableReservesCents: [reserves.legal.number, reserves.unavailable.number, reserves.statutory.number, REVALUATION].reduce((s, prefix) => s + Math.max(0, credit((c) => c.startsWith(prefix))), 0),
+    freeReservesCents: Math.max(0, credit((c) => c.startsWith(reserves.other.number))),
   }
-  // 120 / 129 carried forward and not allocated yet: the previous year's result.
-  const unallocatedPreviousCents = credit((c) => c.startsWith('120') || c.startsWith('129'))
+  // 120 / 129 carried forward and not allocated yet: the part of account 12 that is not the result of the year (PCG art. 1211-12,
+  // resultPendingAllocation). The balances are read before this year's closing entry, which would carry the result to 12.
+  const productsCents = credit((c) => c.startsWith('7'))
+  const chargesCents = -credit((c) => c.startsWith('6'))
+  const account12Cents = credit((c) => c.startsWith(profitAccounts.result.number) || c.startsWith(lossAccounts.result.number)) + productsCents - chargesCents
+  const unallocatedPreviousCents = resultPendingAllocation({ account12BalanceCents: account12Cents, productsCents, chargesCents }).earlierResultCents
   const revenueCents = credit((c) => c.startsWith('70'))
   // Capitaux propres (PCG art. 1141-1): classes 10 to 14, with the result of the year not yet allocated
   const { equityCents } = equityFromBalances(rows)
@@ -190,8 +202,8 @@ async function annexeDocumentOf(companyId: string, fiscalYearId: string, pack: A
     employees: details.size.employees,
     access,
   })
-  // LAW-MISSING: no annex for a micro-entreprise, C. com. L123-16-1
-  const micro = view.annexe.list === 'micro'
+  // A micro company may skip the annex, C. com. L123-16-1 (annexRequirements of @kledg/law, in loadAnnexe)
+  const micro = !view.annexe.required
   return {
     id: 'annexe',
     title: annexeTitle(view.annexe),

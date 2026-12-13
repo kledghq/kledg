@@ -14,14 +14,26 @@
  * - Dates "au format AAAAMMJJ sans séparateur".
  * - Amounts in decimal mode with a comma as decimal separator and no
  *   thousands separator.
- * - Character set: ASCII, ISO 8859-15 or UTF-8. Kledg writes UTF-8 (no BOM).
- *   LAW-MISSING: character set of the file, LPF art. A47 A-1, XII 1° ("ASCII,
- *   ISO 8859-15 ou UTF-8"): not in the A47 A-1 Catala.
+ * - Character set: those of XII 1° (fecCharacterSet of @kledg/law: ASCII,
+ *   ISO 8859-15 or UTF-8). Kledg writes UTF-8 (no BOM).
  * - File name "SirenFECAAAAMMJJ", AAAAMMJJ being the closing date of the
  *   fiscal year.
  */
 
-import { fecFileName as lawFecFileName } from '@kledg/law'
+import { fecCharacterSet, fecFileName as lawFecFileName, sireneNumberForm, type FecCharacterSet } from '@kledg/law'
+
+/** The character set Kledg writes the FEC in: UTF-8, without BOM. */
+export const FEC_CHARACTER_SET: FecCharacterSet = 'utf8'
+
+/**
+ * Whether the FEC may be encoded in `characterSet` (LPF art. A47 A-1, XII 1°,
+ * @kledg/law fecCharacterSet) on `asOf`, the day the file is handed over;
+ * null when Kledg holds no version of the article for that day.
+ */
+export function fecCharacterSetAllowed(characterSet: FecCharacterSet, asOf: string): boolean | null {
+  const law = fecCharacterSet({ asOf, characterSet })
+  return law.applicable ? law.allowed : null
+}
 
 /**
  * The 18 fields of a Kledg FEC record (the record shape). The header and
@@ -75,11 +87,16 @@ export function sanitizeFecField(value: string | null | undefined): string {
     .trim()
 }
 
-// LAW-MISSING: shape of the SIREN (9 digits) that names the FEC, décret 73-314 (SIRENE) and LPF art. A47 A-1, IX: no identifier rule in @kledg/law
-/** "123 456 789" -> "123456789"; null unless 9 digits. */
-export function normalizeSiren(siren: string | null | undefined): string | null {
+/**
+ * "123 456 789" -> "123456789"; null unless it has the form of a SIREN
+ * (C. com. art. R123-221, @kledg/law sireneNumberForm: nine digits) on
+ * `asOf` (today by default).
+ */
+export function normalizeSiren(siren: string | null | undefined, asOf: string = new Date().toISOString().slice(0, 10)): string | null {
   const digits = (siren ?? '').replace(/\s/g, '')
-  return /^\d{9}$/.test(digits) ? digits : null
+  if (digits === '') return null
+  const law = sireneNumberForm({ asOf, siren: digits })
+  return law.applicable && law.sirenConforming ? digits : null
 }
 
 /**

@@ -32,6 +32,7 @@
 
 import { vehicleDepreciationCap } from '@kledg/law'
 import type { Adjustment } from './compute'
+import { liasseLinesOf } from './liasse-lines'
 import type { Co2Scale } from './vehicle-taxes'
 
 export interface DepreciatedVehicle {
@@ -110,7 +111,7 @@ export function vehicleDepreciationAdjustments(vehicles: readonly DepreciatedVeh
             origin: 'books',
             label: 'Amortissement des véhicules de tourisme au-delà du plafond (CGI, art. 39, 4)',
             amountCents: nonDeductibleCents,
-            form: { simplified: '318', normal: 'WE' },
+            form: liasseLinesOf(closing, 'excessDepreciation').form,
             source: 'cgi39',
             hint: `Part de l’amortissement de l’exercice calculée sur le prix d’acquisition qui dépasse le plafond : ${over.map((r) => `${nameOf(r)}, plafond ${(r.capCents / 100).toLocaleString('fr-FR')} €`).join(' ; ')}. Le plafond dépend des émissions de CO2, de la méthode de mesure et de la date d’acquisition. La part réintégrée reste retenue pour calculer la plus-value de cession du véhicule.`,
           },

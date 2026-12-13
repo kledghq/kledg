@@ -48,10 +48,11 @@
 import { patronageReduction, vehicleDepreciationCap } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
 import { largestWhere } from '@/lib/utils/largest-where'
-import { formatBp, formatEuros } from '@/lib/utils/law-format'
+import { formatBp, formatEuros, formatFraction, formatLawDay } from '@/lib/utils/law-format'
 import { longDayFr } from './adjustments'
-import { carryBackCap, corporateTaxRates } from './rules'
-import { passiveSharePercent, type NonProfessionalAssetsTest, NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
+import { carryBackClaimRefund } from '@kledg/law'
+import { carryBackCap, corporateTaxRates, deficitWholeImputationCents, largeCompanyTurnoverCents, parentQuotePartRate, parentSubsidiaryThresholdBp } from './rules'
+import { nonProfessionalAssetsFigures, passiveSharePercent, type NonProfessionalAssetsTest, NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
 
 /** The acquisition window of the deductible fonds (CGI art. 39, 1, 2°): "entre le 1 janvier 2022 et le 31 décembre 2029". */
 const goodwillWindowFr = (window: { start: string; end: string } | null) => (window === null ? 'quand le texte en admet la déduction' : `entre le ${longDayFr(window.start)} et le ${longDayFr(window.end)}`)
@@ -162,6 +163,12 @@ function vehicleCapRange(asOf: string): { lowCents: number; highCents: number } 
   return high.applicable && low.applicable ? { lowCents: low.capCents, highCents: high.capCents } : null
 }
 
+/** When the carry-back claim of the exercice closed on `asOf` is refunded if unused (CGI art. 220 quinquies, I, `carryBackClaimRefund`). */
+function refundTermFr(asOf: string): string {
+  const rule = carryBackClaimRefund({ asOf, claimCents: 0, usedCents: 0, requestOn: asOf })
+  return rule.applicable ? `La créance se rembourse après le ${formatLawDay(rule.term)} si elle n’a pas servi à payer l’impôt.` : 'La créance se rembourse si elle n’a pas servi à payer l’impôt dans le délai du texte.'
+}
+
 const perMilleFr = (n: number) => `${String(n).replace('.', ',')}\u00a0‰`
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
@@ -226,7 +233,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'dividends',
       severity: 'warning',
       title: 'Produits de participations à examiner',
-      detail: `${euros(input.otherDividendsCents)} de produits de participations (761) ne viennent pas d’une filiale détenue à 5 % au moins d’après les associés enregistrés : ils restent imposables. Si le régime des sociétés mères s’applique (CGI, art. 145), ajoutez la déduction et la quote-part de 5 % à la main.`,
+      detail: `${euros(input.otherDividendsCents)} de produits de participations (761) ne viennent pas d’une filiale détenue à ${formatBp(parentSubsidiaryThresholdBp(input.closingDate))} au moins d’après les associés enregistrés : ils restent imposables. Si le régime des sociétés mères s’applique (CGI, art. 145), ajoutez la déduction et la quote-part de ${formatFraction(parentQuotePartRate(input.closingDate))} à la main.`,
     })
   }
   if (input.unreachableSubsidiaries > 0) {
@@ -273,11 +280,13 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
   }
   const assets = input.nonProfessionalAssets
   if (assets?.possible && assets.firstClosing) {
+    // Rate and thresholds of the closing day (CGI art. 235 ter C), from @kledg/law
+    const tanp = nonProfessionalAssetsFigures(input.closingDate)
     checks.push({
       id: 'non-professional-assets',
       severity: 'warning',
       title: 'Taxe sur les actifs non professionnels à examiner',
-      detail: `Actif de ${euros(assets.assetsCents)} en valeur nette comptable et revenus passifs (loyers, dividendes, intérêts, redevances) de ${passiveSharePercent(assets)} % des produits d’exploitation et financiers\u00a0: la société remplit deux des conditions de la taxe de 20 % sur ses actifs non professionnels (CGI, art. 235 ter C), due pour les exercices clos à compter du ${longDayFr(assets.firstClosing)}. Elle est due si, de plus, une personne physique, avec son conjoint ou partenaire, ses ascendants, descendants, frères et sœurs, détient au moins 50 % des droits de vote ou des droits financiers, directement ou non, ou exerce en fait le pouvoir de décision\u00a0: Kledg ne peut pas le vérifier. Le seuil de 5 000 000 € porte sur la valeur vénale des actifs. La taxe porte sur les biens non affectés à l’activité (chasse, pêche, véhicules de tourisme, yachts, aéronefs, bijoux, chevaux, vins, logements dont l’associé se réserve la jouissance)\u00a0: Kledg ne la calcule pas. Elle se déclare sur une annexe à la déclaration de résultat et se paie au plus tard avec le solde de l’impôt sur les sociétés (relevé 2572). Comptabilisée au compte ${NON_PROFESSIONAL_ASSETS_ACCOUNT}, Kledg la réintègre (non déductible).`,
+      detail: `Actif de ${euros(assets.assetsCents)} en valeur nette comptable et revenus passifs (loyers, dividendes, intérêts, redevances) de ${passiveSharePercent(assets)} % des produits d’exploitation et financiers\u00a0: la société remplit deux des conditions de la taxe${tanp ? ` de ${formatFraction(tanp.rate)}` : ''} sur ses actifs non professionnels (CGI, art. 235 ter C), due pour les exercices clos à compter du ${longDayFr(assets.firstClosing)}. Elle est due si, de plus, une personne physique, avec son conjoint ou partenaire, ses ascendants, descendants, frères et sœurs, détient au moins ${tanp ? formatBp(tanp.holdingFromBp) : 'la moitié'} des droits de vote ou des droits financiers, directement ou non, ou exerce en fait le pouvoir de décision\u00a0: Kledg ne peut pas le vérifier. ${tanp ? `Le seuil de ${formatEuros(tanp.assetsFromCents)} porte` : 'Le seuil d’actif porte'} sur la valeur vénale des actifs. La taxe porte sur les biens non affectés à l’activité (chasse, pêche, véhicules de tourisme, yachts, aéronefs, bijoux, chevaux, vins, logements dont l’associé se réserve la jouissance)\u00a0: Kledg ne la calcule pas. Elle se déclare sur une annexe à la déclaration de résultat et se paie au plus tard avec le solde de l’impôt sur les sociétés (relevé 2572). Comptabilisée au compte ${NON_PROFESSIONAL_ASSETS_ACCOUNT}, Kledg la réintègre (non déductible).`,
     })
   }
   if (input.goodwill && input.goodwill.deductibleLabels.length > 0) {
@@ -335,7 +344,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'carry-back',
       severity: items.length > 0 ? 'warning' : 'info',
       title: 'Report en arrière du déficit',
-      detail: 'L’option se formule sur la déclaration de résultat (2058-A ligne ZL, 2033-B ligne 356) et le formulaire 2039-SD, dont Kledg calcule les montants sans le remplir. Saisissez à la main la part du bénéfice précédent distribuée, et celle dont l’impôt a été payé par des crédits ou réductions, dont seule la part non distribuée est retirée du plafond (CGI, art. 220 quinquies ; BOI-IS-DEF-20-10 § 180). La créance se rembourse au terme de cinq ans si elle n’a pas servi à payer l’impôt.',
+      detail: `L’option se formule sur la déclaration de résultat (2058-A ligne ZL, 2033-B ligne 356) et le formulaire 2039-SD, dont Kledg calcule les montants sans le remplir. Saisissez à la main la part du bénéfice précédent distribuée, et celle dont l’impôt a été payé par des crédits ou réductions, dont seule la part non distribuée est retirée du plafond (CGI, art. 220 quinquies ; BOI-IS-DEF-20-10 § 180). ${refundTermFr(input.closingDate)}`,
       items,
     })
   }
@@ -401,7 +410,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'debt-waivers-39',
       severity: 'warning',
       title: 'Abandons de créances de l’article 39, 1, 9° non retenus',
-      detail: `${euros(input.article39Waivers.cents)} saisis. Ces abandons n’ont relevé la limite de 1 000 000 € des déficits que dans la rédaction de l’article 209, I du CGI en vigueur du 31 décembre 2020 au 30 décembre 2023 : pour cet exercice, clos hors de cette période, ils ne sont pas comptés.`,
+      detail: `${euros(input.article39Waivers.cents)} saisis. Ces abandons n’ont relevé la limite de ${formatEuros(deficitWholeImputationCents(input.closingDate))} des déficits que dans la rédaction de l’article 209, I du CGI en vigueur du 31 décembre 2020 au 30 décembre 2023 : pour cet exercice, clos hors de cette période, ils ne sont pas comptés.`,
     })
   }
   if ((input.acompteCreditsLeftCents ?? 0) > 0) {
@@ -417,7 +426,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'last-acompte',
       severity: 'warning',
       title: 'Dernier acompte des grandes entreprises',
-      detail: `Chiffre d’affaires de 250 M€ ou plus : le dernier acompte de l’exercice suivant doit porter le total des acomptes à ${input.largeCompanyFloorPercent} % au moins de l’impôt estimé pour cet exercice (CGI, art. 1668, 1). Kledg calcule le quart de l’impôt de référence : ajustez le dernier acompte à votre estimation.`,
+      detail: `Chiffre d’affaires de ${formatEuros(largeCompanyTurnoverCents(input.closingDate))} ou plus : le dernier acompte de l’exercice suivant doit porter le total des acomptes à ${input.largeCompanyFloorPercent} % au moins de l’impôt estimé pour cet exercice (CGI, art. 1668, 1). Kledg calcule le quart de l’impôt de référence : ajustez le dernier acompte à votre estimation.`,
     })
   }
   return checks

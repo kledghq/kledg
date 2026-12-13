@@ -56,18 +56,18 @@
  *    have to be reviewed in that light.
  */
 
-import { dividendCostShare, groupDividendDeduction, groupHolding } from '@kledg/law'
-import { deficitCap, held, reducedRateCeiling, reducedRateTurnover, roundToEuro, socialContributionOf, taxAtRates } from '@/lib/corporate-tax/rules'
+import { deficitCarryForward, dividendCostShare, groupDividendDeduction, groupHolding } from '@kledg/law'
+import { held, reducedRateCeiling, reducedRateTurnover, roundToEuro, socialContributionOf, taxAtRates } from '@/lib/corporate-tax/rules'
 import { formatCentsFr } from '@/lib/utils/money'
 
 const INTEGRATION_SOURCES = {
-  cgi223A: { label: 'CGI, art. 223 A (société mère, détention de 95 % au moins, exercices, option pour cinq exercices)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048834056' },
+  cgi223A: { label: 'CGI, art. 223 A (société mère, seuil de détention, exercices, durée de l’option)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048834056' },
   cgiAnn3: { label: 'CGI, annexe III, art. 46 quater-0 ZF (détention indirecte\u00a0: produit des taux successifs, une société détenue à 95 % au moins étant tenue pour détenue en totalité)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031391602' },
   cgi223: { label: 'CGI, art. 223 A à 223 U (régime des groupes de sociétés\u00a0: résultat d’ensemble, art. 223 B\u00a0; déficits, art. 223 C et 223 I\u00a0; cessions entre sociétés du groupe, art. 223 F)', url: 'https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069577/LEGISCTA000006162535/' },
-  cgi216: { label: 'CGI, art. 216, I, 1° (quote-part de frais et charges de 1 % pour les dividendes entre sociétés membres d’un groupe depuis plus d’un exercice)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048831340' },
-  cgi209: { label: 'CGI, art. 209, I (imputation des déficits\u00a0: 1 000 000 € majorés de 50 %)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048847486' },
-  cgi219: { label: 'CGI, art. 219, I, b (taux réduit de 15 %\u00a0: chiffre d’affaires du groupe, conditions appréciées chez la société mère)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542939' },
-  cgi235terZC: { label: 'CGI, art. 235 ter ZC (contribution sociale de 3,3 %, due par la société mère pour le groupe)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031011715' },
+  cgi216: { label: 'CGI, art. 216, I, 1° (quote-part de frais et charges réduite pour les dividendes entre sociétés membres d’un groupe depuis plus d’un exercice)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048831340' },
+  cgi209: { label: 'CGI, art. 209, I (imputation des déficits et sa limite)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048847486' },
+  cgi219: { label: 'CGI, art. 219, I, b (taux réduit des PME\u00a0: chiffre d’affaires du groupe, conditions appréciées chez la société mère)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542939' },
+  cgi235terZC: { label: 'CGI, art. 235 ter ZC (contribution sociale, due par la société mère pour le groupe)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031011715' },
   bofipDetention: { label: 'BOI-IS-GPE-10-20-10 (détention de 95 %, directe ou indirecte par des sociétés du groupe)', url: 'https://bofip.impots.gouv.fr/bofip/5049-PGP.html/identifiant=BOI-IS-GPE-10-20-10-20210324' },
   bofipExercices: { label: 'BOI-IS-GPE-10-30 (formation du groupe, exercices de douze mois aux mêmes dates)', url: 'https://bofip.impots.gouv.fr/bofip/10058-PGP.html/identifiant=BOI-IS-GPE-10-30-50-20200415' },
   bofipDividendes: { label: 'BOI-IS-GPE-20-20-20-20 (quote-part de frais et charges des dividendes entre sociétés du groupe)', url: 'https://bofip.impots.gouv.fr/bofip/8531-PGP.html/identifiant=BOI-IS-GPE-20-20-20-20-20161005' },
@@ -533,7 +533,8 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
   })
   const openingCents = byCompany.reduce((s, b) => s + Math.max(b.openingCents ?? 0, 0), 0)
   const usableCents = byCompany.reduce((s, b) => s + b.usableCents, 0)
-  const imputedCents = roundToEuro(Math.min(usableCents, deficitCap(asOf, resultBeforeDeficitsCents)), asOf)
+  // LAW-MISSING: the deficits of a member from before the group only offset that member's own profit, CGI art. 223 I, 4 (usableCents is read member by member above)
+  const imputedCents = resultBeforeDeficitsCents <= 0 ? 0 : roundToEuro(held(deficitCarryForward({ asOf, taxResultCents: resultBeforeDeficitsCents, openingDeficitsCents: usableCents }), 'la limite d’imputation des déficits (CGI, art. 209, I)', asOf).imputedCents, asOf)
   const groupDeficitCents = resultBeforeDeficitsCents < 0 ? -resultBeforeDeficitsCents : 0
   if (members.some((c) => c.deficitsOpeningCents === null)) {
     warnings.push('Les déficits antérieurs d’une société ne sont pas connus (sa page Impôt sur les sociétés)\u00a0: comptés à zéro.')

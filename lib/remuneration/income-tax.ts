@@ -20,9 +20,8 @@
  *   exceptionnelle sur les hauts revenus on the revenu fiscal de référence,
  *   with the smoothing of an exceptional income (II, 1) when the reference
  *   incomes of the two previous years are given.
- * - CGI art. 224 (LEGIARTI000053561826): the contribution différentielle sur
- *   les hauts revenus, from the incomes of 2025 (differentialContribution),
- *   local: @kledg/law holds no rule for it.
+ * - CGI art. 224 (highIncomeDifferentialContribution): the contribution
+ *   différentielle sur les hauts revenus, from the incomes of 2025.
  *
  * Not modelled: reductions and credits, the half parts of CGI art. 195, the
  * special caps of art. 197, I, 2, the change of family situation of 223
@@ -30,9 +29,9 @@
  * (counted for a quarter).
  */
 
-import { familyQuotientParts, flatRateExpenseDeduction, highIncomeContribution as lawHighIncomeContribution, incomeTaxByScale, type FamilySituation } from '@kledg/law'
+import { familyQuotientParts, flatRateExpenseDeduction, highIncomeContribution as lawHighIncomeContribution, highIncomeDifferentialContribution, incomeTaxByScale, type FamilySituation } from '@kledg/law'
 import { held, roundTaxToEuro } from '@/lib/corporate-tax/rules'
-import { RULES } from './rules'
+import { RULES_YEAR } from './rules'
 
 /** a x b / c rounded half away from zero (BigInt, exact for any amount). */
 export function mulDiv(a: number, b: number, c: number): number {
@@ -56,6 +55,16 @@ export function scaleIncomeYear(asOf: string): number | null {
   const scale = incomeTaxByScale({ asOf, taxableIncomeCents: 0, parts: 1, jointTaxation: false })
   const from = scale.applicable ? /(\d{4})_\d{2}_\d{2}$/.exec(scale.version) : null
   return from ? Number(from[1]) - 1 : null
+}
+
+/**
+ * The year of the incomes whose scale the simulator applies for the incomes
+ * of `incomeYear` (RULES_YEAR by default): the last scale voted
+ * (incomeTaxByScale), null when none is held. Pure, client-safe.
+ */
+export function appliedScaleIncomeYear(incomeYear: number = RULES_YEAR): number | null {
+  const year = scaleIncomeYear(taxDay(incomeYear))
+  return year === null ? null : Math.min(year, incomeYear)
 }
 
 /** Taxable salary after the 10 % deduction for professional expenses (CGI art. 83, 3°), within its minimum and maximum. */
@@ -166,31 +175,35 @@ function childrenFromSavedParts(parts: number): number {
 }
 
 export interface DifferentialContributionInput {
-  /** Revenu de référence of art. 224, II: the revenu fiscal de référence less the 40 % abatement on dividends (II, 1°). */
+  /** Year of the incomes: the contribution applies from the incomes of 2025. */
+  incomeYear: number
+  /** Revenu fiscal de référence of the household (CGI art. 1417, IV, 1°). */
   referenceIncomeCents: number
+  /** Items left out of the revenu de référence of art. 224, II: here the 40 % abatement on dividends (II, 1°). */
+  excludedCents: number
   joint: boolean
   /** Income tax of the household (scale and flat rate of 12,8 %), III, 2°. */
   incomeTaxCents: number
-  /** Contribution of art. 223 sexies without the smoothing, less its part of the items left out of the revenu de référence (IV, B). */
-  highIncomeContributionCents: number
   dependents: number
 }
 
 /**
- * Contribution différentielle sur les hauts revenus (CGI art. 224): when the revenu de référence is above
- * 250 000 € (500 000 € taxed jointly), 20 % of it (III, 1°), within 82,5 % of the part above that threshold up
- * to 330 000 € (660 000 €; V), less the income tax, the contribution on high incomes, 1 500 € per dependant and
- * 12 500 € for a couple (III, 2°), when positive. To the cent.
+ * Contribution différentielle sur les hauts revenus (CGI art. 224, @kledg/law highIncomeDifferentialContribution):
+ * 20 % of the revenu de référence above its threshold, within the décote of V, less the income tax, the
+ * contribution of art. 223 sexies (without its smoothing), 1 500 € per dependant and 12 500 € for a couple. Nil
+ * for the incomes before 2025, which it does not cover. To the cent.
  */
 export function differentialContribution(input: DifferentialContributionInput): number {
-  // LAW-MISSING: the contribution différentielle sur les hauts revenus (above 250 000 € or 500 000 € of revenu de référence, 20 % of it less the income tax, the contribution of art. 223 sexies, 1 500 € per dependant and 12 500 € for a couple; décote up to 330 000 € or 660 000 €), CGI art. 224
-  const { thresholdCents, jointFactor, rateBp, decoteCeilingCents, decoteRateBp, perDependentCents, coupleCents } = RULES.incomeTax.differential
-  const factor = input.joint ? jointFactor : 1
-  const threshold = thresholdCents * factor
-  const income = input.referenceIncomeCents
-  if (income <= threshold) return 0
-  const full = rate(income, rateBp)
-  const first = income <= decoteCeilingCents * factor ? Math.min(full, rate(income - threshold, decoteRateBp)) : full
-  const second = input.incomeTaxCents + input.highIncomeContributionCents + input.dependents * perDependentCents + (input.joint ? coupleCents : 0)
-  return Math.max(first - second, 0)
+  const r = highIncomeDifferentialContribution({
+    incomeYear: input.incomeYear,
+    referenceIncomeCents: Math.max(input.referenceIncomeCents, 0),
+    excludedCents: Math.max(input.excludedCents, 0),
+    jointTaxation: input.joint,
+    dependants: input.dependents,
+    incomeTaxCents: input.incomeTaxCents,
+    addedBackCents: 0,
+    takenOffCents: 0,
+    withholdingCents: 0,
+  })
+  return r.applicable ? r.contributionCents : 0
 }

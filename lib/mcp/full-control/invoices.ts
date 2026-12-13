@@ -24,6 +24,7 @@ import { analyzeEInvoice, importEInvoice, type EInvoiceAnalysis } from '@/lib/in
 import { assertFileSize } from '@/lib/api/files'
 import { enforceRateLimit } from '@/lib/rate-limit'
 import { fromCents, toCents } from '@/lib/utils/money'
+import { mainlandVatRatesText, otherTerritoryVatRatesText } from '@/lib/mcp/law-copy'
 import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { companyLock, invoiceTarget } from './fingerprint'
@@ -78,7 +79,7 @@ const input = {
         label: z.string().min(1).max(500),
         quantity: z.number().positive().max(1e9),
         unitPrice: z.number().min(0).max(1e11).describe('Unit price excluding tax, in euros, two decimals at most.'),
-        vatRate: z.number().min(0).max(100).describe('VAT rate in percent: 20, 10, 5.5, 2.1 or 0 (also 13, 8.5, 1.75, 1.05, 0.9 for Corsica and overseas).'),
+        vatRate: z.number().min(0).max(100).describe(`VAT rate in percent: ${mainlandVatRatesText(true)} (also ${otherTerritoryVatRatesText()} for Corsica and overseas).`),
         accountCode: z.string().max(20).optional().describe('Expense (class 6), fixed asset (class 2) or revenue (class 7) account, from search_accounts.'),
         nature: z.enum(['GOODS', 'SERVICES']).default('SERVICES'),
         fixedAsset: z.boolean().default(false),

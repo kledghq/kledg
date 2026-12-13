@@ -87,7 +87,7 @@ describe('taxe sur les actifs non professionnels (CGI art. 235 ter C)', () => {
   })
 
   it('reintegrates the tax booked on 63516, not deductible (IX)', () => {
-    const line = bookAdjustments([debit('63516', e(12_000))]).find((a) => a.id === 'books-non-professional-assets')
+    const line = bookAdjustments([debit('63516', e(12_000))], '2026-12-31').find((a) => a.id === 'books-non-professional-assets')
     expect(line).toMatchObject({ kind: 'reintegration', amountCents: e(12_000), source: 'cgi235terC' })
   })
 })

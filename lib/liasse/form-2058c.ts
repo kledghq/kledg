@@ -41,7 +41,7 @@
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
-import { form2058CAllocation, form2058CDetail } from '@kledg/law'
+import { form2058CAllocation, form2058CDetail, form2058CVat } from '@kledg/law'
 import { amount, cell, check, count, eurosAmount, eurosOf, field, lawForm, manual, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
 import type { VatTotals } from './vat'
 
@@ -112,6 +112,8 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
     }),
     '2058-C-SD',
   )
+  // YY and YZ rounded to the euro (form2058CVat of @kledg/law)
+  const vat = lawForm(form2058CVat({ millesime, collectedVatCents: input.vat.collectedCents, deductibleVatCents: input.vat.deductibleCents }), '2058-C-SD')
   const subcontractingCell = books('YT', 'Sous-traitance', subcontracting, ['611'])
   const rentsCell = books('XQ', 'Locations, charges locatives et de copropriété', rents, ['613', '614'])
   const staffCell = books('YU', "Personnel extérieur à l'entreprise", staff, ['621'])
@@ -139,9 +141,8 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
     otherTaxes,
     manual('ZS', 'Dont taxe intérieure de consommation sur les produits énergétiques', 'Kledg ne la distingue pas des autres taxes.'),
     { ...sumCells('YX', 'Total du poste correspondant à la ligne FX du tableau n° 2052-SD', [cetCell, otherTaxes]), value: eurosAmount(detail.lines.YX), accounts: codes(pick(['63'])) },
-    // LAW-MISSING: 2058-C-SD lines YY and YZ, form n° 2058-C-SD and notice 2032-NOT-SD (form2058CVat is not in @kledg/law 0.10.0)
-    cell('YY', 'Montant de la TVA collectée', amount(input.vat.collectedCents, liasseDay(millesime)), 'books', { accounts: input.vat.collectedAccounts, note: input.vat.note }),
-    cell('YZ', "Montant de la TVA déductible comptabilisée au cours de l'exercice au titre des biens et services ne constituant pas des immobilisations", amount(input.vat.deductibleCents, liasseDay(millesime)), 'books', {
+    cell('YY', 'Montant de la TVA collectée', eurosAmount(vat.lines.YY), 'books', { accounts: input.vat.collectedAccounts, note: input.vat.note }),
+    cell('YZ', "Montant de la TVA déductible comptabilisée au cours de l'exercice au titre des biens et services ne constituant pas des immobilisations", eurosAmount(vat.lines.YZ), 'books', {
       accounts: input.vat.deductibleAccounts,
       note: input.vat.note,
     }),

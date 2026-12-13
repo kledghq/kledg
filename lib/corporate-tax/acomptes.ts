@@ -61,8 +61,9 @@
  * lastInstalmentMinimum, instalmentExemption).
  */
 
-import { corporateTaxInstalment, instalmentExemption, isInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
-import { annualize, held, lastAcompteFloor, LawNotHeldError, lengthOf, mulDivRound, reducedRateCeiling, roundTaxToEuro, roundToEuro, taxAtRates, type FiscalYearDuration } from './rules'
+import { corporateTaxInstalment, instalmentExemption, isInstalment2571, isInstalmentCreditLine, type InstalmentCredit, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
+import { formatEuros } from '@/lib/utils/law-format'
+import { annualize, held, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, lengthOf, mulDivRound, reducedRateCeiling, roundTaxToEuro, roundToEuro, taxAtRates, type FiscalYearDuration } from './rules'
 
 /** Latest millésime of the relevé 2571-SD held by @kledg/law: used for a later year until its form is published. */
 const LATEST_2571_MILLESIME = 2026
@@ -134,6 +135,16 @@ export function acompteFormLines(reference: FiledReference, asOf: string): Acomp
   const bases = referenceBases(reference, asOf)
   const form = releve2571(asOf, { normalRateProfitCents: bases.normalBaseCents, reducedRateProfitCents: bases.reducedBaseCents })
   return { normalBaseCents: bases.normalBaseCents, reducedBaseCents: bases.reducedBaseCents, a01Cents: form.lineA01 * 100, a02Cents: form.lineA02 * 100, a04Cents: form.lineA04 * 100 }
+}
+
+/** Bases of 1 000 000 € fed to the relevé to read its rates: every line is a whole number of euros. */
+const RATE_PROBE_CENTS = 100_000_000
+
+/** Rates of lines A01 and A02 of the relevé of `asOf` (6,25 % and 3,75 %) and of one versement of the contribution sociale (B03, 0,825 %), in percent, read from `isInstalment2571`. */
+export function acompteFormRates(asOf: string): { a01Percent: number; a02Percent: number; b03Percent: number } {
+  const form = releve2571(asOf, { normalRateProfitCents: RATE_PROBE_CENTS, reducedRateProfitCents: RATE_PROBE_CENTS, socialContributionReferenceTaxCents: RATE_PROBE_CENTS })
+  const percent = (euros: number) => (euros * 100 * 100) / RATE_PROBE_CENTS
+  return { a01Percent: percent(form.lineA01), a02Percent: percent(form.lineA02), b03Percent: percent(form.lineB03) }
 }
 
 /** Versements anticipés of the contribution sociale on a reference exercice (CGI art. 1668 D; 2571-SD line B03). */
@@ -253,8 +264,26 @@ export interface ScheduleInput {
   credits?: AcompteCredit[]
 }
 
-/** Line of the 2571-SD that holds the excess of the exercice before: first acompte only. */
-const FIRST_ACOMPTE_ONLY_LINE = 'A16'
+/** The credits and surpluses a relevé 2571-SD sets off (lines A07 to A16), as @kledg/law names them. */
+const INSTALMENT_CREDITS: readonly InstalmentCredit[] = [
+  'cice', 'carryBack', 'corsicaInvestment', 'research', 'patronage', 'overseas',
+  'collaborativeResearch', 'intermediateHousing', 'zeroRateMobilityLoan', 'previousYearSurplus',
+]
+
+/**
+ * The lines of the relevé 2571-SD of the year of `asOf` (the latest held
+ * for a later year) on which a credit is set off, with whether the notice
+ * allows it on the first acompte only (@kledg/law isInstalmentCreditLine).
+ */
+export function instalmentCreditLines(asOf: string): Array<{ credit: InstalmentCredit; line: string; code: number; firstInstalmentOnly: boolean }> {
+  const year = Number(asOf.slice(0, 4))
+  return INSTALMENT_CREDITS.map((credit) => {
+    let law = isInstalmentCreditLine({ millesime: year, credit })
+    if (!law.available && year > LATEST_2571_MILLESIME) law = isInstalmentCreditLine({ millesime: LATEST_2571_MILLESIME, credit })
+    if (!law.available) throw new LawNotHeldError('le relevé d’acompte 2571-SD', asOf)
+    return { credit, line: law.line, code: law.code, firstInstalmentOnly: law.firstInstalmentOnly }
+  })
+}
 
 /**
  * Sets the credits off on the acomptes in the order of their dates (lines
@@ -263,14 +292,16 @@ const FIRST_ACOMPTE_ONLY_LINE = 'A16'
  */
 function setOffCredits(items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsCents' | 'payableCents'>>, credits: readonly AcompteCredit[], asOf: string): { items: ScheduledAcompte[]; leftCents: number } {
   const left = credits.map((credit) => ({ line: credit.line, cents: roundTaxToEuro(Math.max(credit.cents, 0), asOf) })).filter((credit) => credit.cents > 0)
+  // The lines the notice allows on the first acompte only (A16, the excess of the exercice before)
+  const firstOnly = new Set(instalmentCreditLines(asOf).filter((l) => l.firstInstalmentOnly).map((l) => l.line))
   const out = items.map((item, index) => {
     if (item.amountCents === null) return { ...item, credits: [], creditsCents: 0, payableCents: null }
     let room = item.amountCents
     const used: AcompteCredit[] = []
-    // A16 can go on the first acompte only: it is set off there before the other lines.
-    const order = index === 0 ? [...left.filter((c) => c.line === FIRST_ACOMPTE_ONLY_LINE), ...left.filter((c) => c.line !== FIRST_ACOMPTE_ONLY_LINE)] : left
+    // A line for the first acompte only is set off there before the other lines.
+    const order = index === 0 ? [...left.filter((c) => firstOnly.has(c.line)), ...left.filter((c) => !firstOnly.has(c.line))] : left
     for (const credit of order) {
-      if (credit.line === FIRST_ACOMPTE_ONLY_LINE && index > 0) continue
+      if (firstOnly.has(credit.line) && index > 0) continue
       const part = Math.min(credit.cents, room)
       if (part <= 0) continue
       used.push({ line: credit.line, cents: part })
@@ -359,7 +390,7 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
 
   if (lastAcompteFloorPercent !== null && items.length > 0) {
     const last = items[items.length - 1]
-    last.note = `${last.note} Chiffre d’affaires de 250 M€ ou plus : ce dernier acompte ne peut être inférieur à ${lastAcompteFloorPercent} % de l’impôt estimé pour l’exercice, moins les acomptes déjà versés (CGI, art. 1668, 1).`
+    last.note = `${last.note} Chiffre d’affaires de ${formatEuros(largeCompanyTurnoverCents(at))} ou plus : ce dernier acompte ne peut être inférieur à ${lastAcompteFloorPercent} % de l’impôt estimé pour l’exercice, moins les acomptes déjà versés (CGI, art. 1668, 1).`
   }
   const rental = input.rentalIncomeCents === null || input.rentalIncomeCents === undefined ? null : rentalContributionAcompte(input.dues[input.dues.length - 1]?.legalDate ?? at, input.rentalIncomeCents)
   const rentalContribution = rental ? { rentsCents: roundToEuro(Math.max(input.rentalIncomeCents ?? 0, 0), at), ...rental, number: items.length > 0 ? items[items.length - 1].number : null } : null
@@ -449,10 +480,4 @@ export function acomptesNotDue(input: AcompteExemptionInput): number[] {
       return input.beforePrevious === 'none' || exemptReference(input.beforePrevious, due.legalDate)
     })
     .map((due) => due.number)
-}
-
-/** The relevé de solde (2572-SD): the tax of the year less the acomptes paid; negative, an excess to claim back. */
-export function balanceOf(totalCents: number, paid: readonly AcomptePaid[]): { paidCents: number; balanceCents: number } {
-  const paidCents = paid.reduce((s, p) => s + p.amountCents, 0)
-  return { paidCents, balanceCents: totalCents - paidCents }
 }

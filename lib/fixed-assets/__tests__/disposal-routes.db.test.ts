@@ -195,7 +195,7 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     await prisma.fixedAsset.update({ where: { id: ids.shares }, data: { acquisitionDate: day('2024-06-30') } })
     const late = (await (await post(ids.shares, { disposalDate: '2026-06-30', kind: 'sale', price: 6000, dryRun: true })).json()) as DisposalPreview
     expect(late.result).toMatchObject({ heldTwoYears: true, shortTermCents: 0, longTermCents: 100_000 })
-    expect(late.result.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 100_000, addedBackLossCents: 0, costShareCents: 12_000 })
+    expect(late.result.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 100_000, addedBackLossCents: 0, costShareCents: 12_000, costShareBp: 1_200 })
     expect(late.warnings.some((w) => w.includes('a quinquies') && w.includes('120,00'))).toBe(true)
     await prisma.fixedAsset.update({ where: { id: ids.shares }, data: { acquisitionDate: day('2025-01-01') } })
   })

@@ -7,7 +7,8 @@
 
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { coverageOf, type LiasseForm } from './cells'
-import { FILING_NOTE, LIASSE_TABLES, liasseSources, type LiasseSource, type TableStatus } from './tables'
+import { returnAttachments } from '@kledg/law'
+import { FILING_NOTE, LIASSE_TABLES, liasseSources, RETURN_DOCUMENT_LABELS, type LiasseSource, type TableStatus } from './tables'
 
 export interface LiasseTable {
   id: string
@@ -62,8 +63,22 @@ export function assembleLiasse(input: AssembleInput): LiasseView {
     fiscalYear: input.fiscalYear,
     tables,
     forms: regime ? input.forms : [],
-    warnings: input.warnings,
+    warnings: regime ? [...input.warnings, ...attachmentWarnings(regime, input.fiscalYear.endDate)] : input.warnings,
     sources: regime ? liasseSources(regime) : [],
     filing: FILING_NOTE,
   }
+}
+
+/**
+ * The documents CGI ann. III art. 38 asks to attach for the regime at the
+ * closing (@kledg/law returnAttachments, a company being a legal person;
+ * value added and revaluation as the tables 2033-E, 2059-E and 2054 bis
+ * already ask) that no table of the liasse carries: a notice to attach them.
+ */
+function attachmentWarnings(regime: CorporateTaxRegime, closing: string): string[] {
+  const law = returnAttachments({ asOf: closing, regime, legalPerson: true, valueAddedDeclarant: true, revaluation: true })
+  if (!law.applicable) return [`Kledg ne connaît pas la liste des documents à joindre à la déclaration de résultat en vigueur le ${closing} (CGI, annexe III, art. 38).`]
+  const carried = new Set(LIASSE_TABLES[regime].flatMap((t) => t.documents))
+  const missing = law.documents.filter((d) => !carried.has(d))
+  return missing.length === 0 ? [] : [`À joindre aussi à la déclaration, hors des tableaux de la liasse : ${missing.map((d) => RETURN_DOCUMENT_LABELS[d]).join(' ; ')} (CGI, annexe III, art. 38).`]
 }

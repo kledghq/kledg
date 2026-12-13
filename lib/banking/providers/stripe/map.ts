@@ -153,6 +153,7 @@ export function mapStripeBalanceTransaction(txn: StripeBalanceTransaction, accou
   return lines
 }
 
+// LAW-MISSING: operations recorded by an at least monthly recap of their totals, PCG art. 1031-2 (centralisationPeriods covers R123-176, the centralisation of auxiliary journals, not this)
 /**
  * Granularity "per payout": the lines of an automatic payout, from the
  * balance transactions it took (client.listPayoutTransactions).

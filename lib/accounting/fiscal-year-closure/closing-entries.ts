@@ -16,7 +16,7 @@
  *    clôture de l'exercice précédent").
  */
 
-import { resultOfTheYear } from '@kledg/law'
+import { accountNumber, resultAllocationAccounts, resultOfTheYear } from '@kledg/law'
 
 export interface ClosingAccountBalance {
   code: string
@@ -89,11 +89,17 @@ export function splitOpeningByTiers(opening: ClosingLine[], auxiliary: Auxiliary
   return out
 }
 
-export const PROFIT_ACCOUNT = { code: '120', label: "Résultat de l'exercice - bénéfice" } as const
-export const LOSS_ACCOUNT = { code: '129', label: "Résultat de l'exercice - perte" } as const
+/** Result accounts of a company, number and label of the list (resultAllocationAccounts of @kledg/law, PCG art. 1211-12 and 1121-1). */
+const resultAccount = (profit: boolean) => {
+  const { number, label } = resultAllocationAccounts({ form: 'company', profit }).result
+  return { code: number, label }
+}
+export const PROFIT_ACCOUNT = resultAccount(true)
+export const LOSS_ACCOUNT = resultAccount(false)
 
-const isIncomeStatementAccount = (code: string) => code.startsWith('6') || code.startsWith('7')
-const isBalanceSheetAccount = (code: string) => /^[1-5]/.test(code)
+// Income statement accounts (classes 6 and 7) and balance sheet accounts (classes 1 to 5): accountNumber of @kledg/law (PCG art. 1111-1)
+const isIncomeStatementAccount = (code: string) => code.length > 0 && accountNumber(code).kind === 'incomeStatement'
+const isBalanceSheetAccount = (code: string) => code.length > 0 && accountNumber(code).kind === 'balanceSheet'
 
 /**
  * Lines of the closing entry: each class 6 and 7 balance reversed, and the
@@ -111,7 +117,7 @@ export function computeClosingEntry(balances: ClosingAccountBalance[]): {
     if (!isIncomeStatementAccount(b.code)) continue
     const balance = b.debitCents - b.creditCents
     if (balance === 0) continue
-    if (b.code.startsWith('7')) incomeCents -= balance
+    if (accountNumber(b.code).accountClass === 7) incomeCents -= balance
     else expensesCents += balance
     lines.push(
       balance > 0

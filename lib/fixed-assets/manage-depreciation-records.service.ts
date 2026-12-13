@@ -14,6 +14,7 @@
  * or company is a 404.
  */
 
+import { depreciationAllowanceAccounts, type AllowanceLevel } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ClosedFiscalYearError, ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { createValidatedEntry, ensureAccounts, ensureJournal } from '@/lib/accounting/fiscal-year-closure/ledger'
@@ -179,6 +180,18 @@ export async function deleteDepreciationRecord(companyId: string, fixedAssetId: 
 }
 
 /**
+ * The accounts of a depreciation allowance (PCG art. 1221-68, with art.
+ * 1212-28; @kledg/law `depreciationAllowanceAccounts`): debited 681, 686 or
+ * 687 by level, credited 28.
+ */
+const ALLOWANCE_LEVELS: readonly AllowanceLevel[] = ['operating', 'financial', 'exceptional']
+const ALLOWANCE_DEBITS = ALLOWANCE_LEVELS.map((level) => depreciationAllowanceAccounts({ element: 'depreciation', level }).debit.number)
+const ALLOWANCE_CREDIT = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' }).credit?.number ?? '28'
+const ALLOWANCE_DEBITS_FR = `${ALLOWANCE_DEBITS.slice(0, -1).join(', ')} ou ${ALLOWANCE_DEBITS[ALLOWANCE_DEBITS.length - 1]}`
+const isAllowanceDebit = (code: string) => ALLOWANCE_DEBITS.some((root) => code.startsWith(root))
+const isAllowanceCredit = (code: string) => code.startsWith(ALLOWANCE_CREDIT)
+
+/**
  * Links a record to an existing entry of the company dated within the
  * record's fiscal year, or unlinks it (null). One entry may cover several
  * records (a yearly allowance booked for several assets).
@@ -200,11 +213,11 @@ export async function linkDepreciationRecord(
     if (entryDate < new Date(record.fiscalYear.startDate) || entryDate > new Date(record.fiscalYear.endDate)) {
       throw new ValidationError("L'écriture doit être dans le même exercice fiscal que l'amortissement")
     }
-    // A depreciation allowance: a 68 debit and a 28 credit (PCG art. 1221-68), else the allowance would never be booked (#135)
-    const debits68 = entry.lines.some((l) => l.account.code.startsWith('68') && centsOf(l.debit) > 0)
-    const credits28 = entry.lines.some((l) => l.account.code.startsWith('28') && centsOf(l.credit) > 0)
+    // A depreciation allowance: a 681, 686 or 687 debit and a 28 credit (PCG art. 1221-68), else the allowance would never be booked (#135)
+    const debits68 = entry.lines.some((l) => isAllowanceDebit(l.account.code) && centsOf(l.debit) > 0)
+    const credits28 = entry.lines.some((l) => isAllowanceCredit(l.account.code) && centsOf(l.credit) > 0)
     if (!debits68 || !credits28) {
-      throw new ValidationError("Cette écriture n'est pas une dotation aux amortissements\u00a0: elle doit débiter un compte 68 et créditer un compte 28.")
+      throw new ValidationError(`Cette écriture n'est pas une dotation aux amortissements\u00a0: elle doit débiter un compte ${ALLOWANCE_DEBITS_FR} et créditer un compte ${ALLOWANCE_CREDIT}.`)
     }
   }
   if (record.accountingEntryId !== accountingEntryId) await assertRecordBooked(record, accountingEntryId ? 'relie à une autre écriture' : 'détache')
@@ -250,8 +263,8 @@ export async function listLinkCandidates(companyId: string, fixedAssetId: string
   }
 
   const candidates = entries.map((e) => {
-    const hasExpense = e.lines.some((l) => l.account.code.startsWith('68') && centsOf(l.debit) > 0)
-    const hasDepreciation = e.lines.some((l) => l.account.code.startsWith('28') && centsOf(l.credit) > 0)
+    const hasExpense = e.lines.some((l) => isAllowanceDebit(l.account.code) && centsOf(l.debit) > 0)
+    const hasDepreciation = e.lines.some((l) => isAllowanceCredit(l.account.code) && centsOf(l.credit) > 0)
     return {
       id: e.id,
       entryNumber: e.entryNumber,

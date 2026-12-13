@@ -7,6 +7,7 @@
 
 import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
+import { cfePaymentLabels } from '@/lib/local-taxes/cfe'
 import type { LocalTaxesView } from '@/lib/local-taxes/load-local-taxes.service'
 import { formatAmount } from '../utils'
 
@@ -39,6 +40,7 @@ function Row({ label, value }: { label: string; value: string }) {
 export function LocalTaxesPDF({ view, companyName, generatedOn, statusText }: { view: LocalTaxesView; companyName: string; generatedOn: string; statusText: string }) {
   const { cfe, cvae } = view
   const c = cvae.computation
+  const payments = cfePaymentLabels(view.year, view.deadlines)
   return (
     <Document title={`Impôts locaux ${view.year} ${companyName}`}>
       <Page size="A4" style={styles.page} wrap>
@@ -50,8 +52,8 @@ export function LocalTaxesPDF({ view, companyName, generatedOn, statusText }: { 
 
         <Text style={styles.section}>Cotisation foncière des entreprises</Text>
         <Row label="Avis d’imposition" value={money(cfe.avis?.totalCents)} />
-        <Row label="Acompte du 15 juin" value={money(cfe.schedule.acompteCents)} />
-        <Row label="Solde du 15 décembre" value={money(cfe.schedule.balanceCents)} />
+        <Row label={payments.acompte} value={money(cfe.schedule.acompteCents)} />
+        <Row label={payments.balance} value={money(cfe.schedule.balanceCents)} />
         <Row label={`Charge prévue au compte ${cfe.expected.account.code}`} value={money(cfe.expected.cents)} />
         {cfe.minimum.cotisationCents !== null ? <Row label="Cotisation minimum de la commune" value={money(cfe.minimum.cotisationCents)} /> : null}
 

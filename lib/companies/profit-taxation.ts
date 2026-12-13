@@ -1,7 +1,7 @@
 /**
  * How the profits of a company are taxed on a day: impôt sur les sociétés
  * (IS) or impôt sur le revenu of the exploitant or the associés (IR), on
- * plain values. Pure module (no imports): the expense report and simple
+ * plain values. Pure module (its one import is @kledg/law): the expense report and simple
  * mode rules on meals (lib/expense-reports/exploitant-meals.ts), the
  * services and the UI share it.
  *
@@ -43,6 +43,8 @@
  * 3. no legal form: unknown.
  */
 
+import { corporateTaxLiability, type CompanyForm } from '@kledg/law'
+
 export type ProfitTaxationKind = 'IS' | 'IR' | 'unknown'
 
 /** Where the answer comes from: the recorded regime, the legal form, or nothing. */
@@ -58,6 +60,8 @@ export interface ProfitTaxation {
 }
 
 export interface ProfitTaxationInput {
+  /** The day (yyyy-mm-dd): the version of CGI art. 206 read for the legal form; today by default. */
+  asOf?: string
   legalType: string | null
   /** Corporate tax regime of the day: history row covering it, else Company.corporateTaxRegime. */
   regime: string | null
@@ -76,9 +80,22 @@ const PROFIT_REGIME_LABELS: Record<string, string> = {
   [INCOME_TAX_REGIME]: 'Impôt sur le revenu (régime réel)',
 }
 
-const PARTNERSHIP_FORMS = new Set(['EI', 'SNC', 'SCI'])
 const SINGLE_MEMBER_SARL_FORMS = new Set(['EURL', 'SELARL'])
-const CAPITAL_FORMS = new Set(['SARL', 'SAS', 'SASU', 'SA', 'SELAS', 'SCA'])
+
+/** The form of CGI art. 206 for each legal form of a company (EI is no company: its profit is its own income). */
+const TAX_FORMS: Record<string, CompanyForm> = {
+  SARL: 'SARL',
+  EURL: 'SARL',
+  SELARL: 'SARL',
+  SAS: 'SAS',
+  SASU: 'SAS',
+  SELAS: 'SAS',
+  SA: 'SA',
+  SCA: 'SCA',
+  SNC: 'SNC',
+  SCS: 'SCS',
+  SCI: 'civil',
+}
 
 const SET_REGIME_HINT = 'Renseignez le régime d’imposition des bénéfices dans Informations de la société, Régimes fiscaux.'
 
@@ -100,42 +117,15 @@ export function profitTaxationOf(input: ProfitTaxationInput): ProfitTaxation {
   }
   const form = input.legalType
   if (!form) return { taxation: 'unknown', micro: false, basis: 'none', explanation: `Forme juridique et régime d’imposition des bénéfices non renseignés. ${SET_REGIME_HINT}` }
-  if (form === 'SCS') {
-    return {
-      taxation: 'unknown',
-      micro: false,
-      basis: 'none',
-      explanation: `SCS : la part des bénéfices des commandités est imposée à l’impôt sur le revenu (CGI, art. 8), celle des commanditaires à l’impôt sur les sociétés, même sans option (CGI, art. 206, 4). ${SET_REGIME_HINT}`,
-    }
+  if (form === 'EI') {
+    return { taxation: 'IR', micro: false, basis: 'legal-form', explanation: 'Entrepreneur individuel : bénéfice imposé à l’impôt sur le revenu (option pour l’IS à renseigner dans les régimes fiscaux le cas échéant).' }
   }
-  if (PARTNERSHIP_FORMS.has(form)) {
-    return {
-      taxation: 'IR',
-      micro: false,
-      basis: 'legal-form',
-      explanation:
-        form === 'EI'
-          ? 'Entrepreneur individuel : bénéfice imposé à l’impôt sur le revenu (option pour l’IS à renseigner dans les régimes fiscaux le cas échéant).'
-          : form === 'SCI'
-            ? 'SCI : bénéfice imposé à l’impôt sur le revenu des associés (CGI, art. 8), sauf option pour l’IS ou activité commerciale (location meublée habituelle, achat-revente d’immeubles : impôt sur les sociétés de plein droit, CGI, art. 206, 2), à renseigner dans les régimes fiscaux.'
-            : `${form} : bénéfice imposé à l’impôt sur le revenu des associés (CGI, art. 8), sauf option pour l’IS à renseigner dans les régimes fiscaux.`,
-    }
-  }
-  if (SINGLE_MEMBER_SARL_FORMS.has(form)) {
-    const [only, ...others] = input.shareholders
-    if (only && others.length === 0) {
-      return only.type === 'PHYSICAL'
-        ? {
-            taxation: 'IR',
-            micro: false,
-            basis: 'legal-form',
-            explanation: `${form} dont l’associé unique est une personne physique : impôt sur le revenu par défaut (CGI, art. 8, 4°). Si la société a opté pour l’IS, renseignez-le dans les régimes fiscaux.`,
-          }
-        : { taxation: 'IS', micro: false, basis: 'legal-form', explanation: `${form} dont l’associé unique est une société : impôt sur les sociétés (CGI, art. 206, 1).` }
-    }
-    if (form === 'SELARL' && others.length > 0) {
-      return { taxation: 'IS', micro: false, basis: 'legal-form', explanation: 'SELARL à plusieurs associés : impôt sur les sociétés (CGI, art. 206, 1).' }
-    }
+  const taxForm = TAX_FORMS[form]
+  if (!taxForm) return { taxation: 'unknown', micro: false, basis: 'none', explanation: `Régime d’imposition des bénéfices non renseigné. ${SET_REGIME_HINT}` }
+  // A single-member SARL: its associé decides (CGI art. 8, 4°, art. 206, 1); unknown while none is recorded
+  const [only, ...others] = input.shareholders
+  const singleMember = SINGLE_MEMBER_SARL_FORMS.has(form) && (form === 'EURL' || others.length === 0)
+  if (singleMember && (!only || others.length > 0)) {
     return {
       taxation: 'unknown',
       micro: false,
@@ -143,15 +133,43 @@ export function profitTaxationOf(input: ProfitTaxationInput): ProfitTaxation {
       explanation: `${form} : l’associé unique n’est pas renseigné, Kledg ne sait pas si le bénéfice est imposé à l’IR ou à l’IS. ${SET_REGIME_HINT}`,
     }
   }
-  if (CAPITAL_FORMS.has(form)) {
+  const soleNaturalPersonPartner = singleMember && only?.type === 'PHYSICAL'
+  // Liable to IS by law, or not, from the legal form (corporateTaxLiability of @kledg/law, CGI art. 206)
+  const asOf = input.asOf ?? new Date().toISOString().slice(0, 10)
+  const law = corporateTaxLiability({ asOf, form: taxForm, soleNaturalPersonPartner })
+  if (!law.applicable) {
+    return { taxation: 'unknown', micro: false, basis: 'none', explanation: `Kledg ne connaît pas la rédaction de l’article 206 du CGI en vigueur le ${asOf}. ${SET_REGIME_HINT}` }
+  }
+  if (law.liability === 'limitedPartnersShare') {
     return {
-      taxation: 'IS',
+      taxation: 'unknown',
       micro: false,
-      basis: 'legal-form',
-      explanation: `${form} : impôt sur les sociétés par défaut (CGI, art. 206, 1). Si la société a opté pour l’impôt sur le revenu (SARL de famille, option temporaire), renseignez-le dans les régimes fiscaux.`,
+      basis: 'none',
+      explanation: `${form} : la part des bénéfices des commandités est imposée à l’impôt sur le revenu (CGI, art. 8), celle des commanditaires à l’impôt sur les sociétés, même sans option (CGI, art. 206, 4). ${SET_REGIME_HINT}`,
     }
   }
-  return { taxation: 'unknown', micro: false, basis: 'none', explanation: `Régime d’imposition des bénéfices non renseigné. ${SET_REGIME_HINT}` }
+  if (law.liability === 'none') {
+    return {
+      taxation: 'IR',
+      micro: false,
+      basis: 'legal-form',
+      explanation: singleMember
+        ? `${form} dont l’associé unique est une personne physique : impôt sur le revenu par défaut (CGI, art. 8, 4°). Si la société a opté pour l’IS, renseignez-le dans les régimes fiscaux.`
+        : form === 'SCI'
+          ? 'SCI : bénéfice imposé à l’impôt sur le revenu des associés (CGI, art. 8), sauf option pour l’IS ou activité commerciale (location meublée habituelle, achat-revente d’immeubles : impôt sur les sociétés de plein droit, CGI, art. 206, 2), à renseigner dans les régimes fiscaux.'
+          : `${form} : bénéfice imposé à l’impôt sur le revenu des associés (CGI, art. 8), sauf option pour l’IS à renseigner dans les régimes fiscaux.`,
+    }
+  }
+  return {
+    taxation: 'IS',
+    micro: false,
+    basis: 'legal-form',
+    explanation: singleMember
+      ? `${form} dont l’associé unique est une société : impôt sur les sociétés (CGI, art. 206, 1).`
+      : SINGLE_MEMBER_SARL_FORMS.has(form)
+        ? `${form} à plusieurs associés : impôt sur les sociétés (CGI, art. 206, 1).`
+        : `${form} : impôt sur les sociétés par défaut (CGI, art. 206, 1). Si la société a opté pour l’impôt sur le revenu (SARL de famille, option temporaire), renseignez-le dans les régimes fiscaux.`,
+  }
 }
 
 /** Forms that may use the micro regime besides the EI: an SARL whose sole associé is a natural person who manages it. */

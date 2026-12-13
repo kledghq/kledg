@@ -44,7 +44,7 @@ import {
 } from '@kledg/law'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { LIASSE_GRIDS, OTHER_GAIN_ROWS, centsAt, type LiasseAnswers } from '@/lib/liasse/answers'
-import { accountMovements, amountOf, depreciationRows, form2033cRows, form2054Rows, type FormRow, type LedgerLine } from './movements'
+import { accountMovements, amountOf, depreciationRows, fixedAssetFormsNotice, form2033cRows, form2054Rows, type FormRow, type LedgerLine } from './movements'
 
 export interface RegisterAsset {
   id: string
@@ -551,5 +551,8 @@ export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetR
   if (input.draftEntries > 0) {
     warnings.push(`${input.draftEntries} écriture${input.draftEntries > 1 ? 's' : ''} en brouillon touche${input.draftEntries > 1 ? 'nt' : ''} les immobilisations : elles ne comptent qu'une fois validées.`)
   }
+  // The totals of 2054-SD and 2033-C-SD follow the nearest millésime @kledg/law holds (movements.ts)
+  const formsNotice = fixedAssetFormsNotice(asOf)
+  if (formsNotice) warnings.push(formsNotice)
   return { fiscalYear: input.fiscalYear, form2054, components2054, form2055, form2033c, rubriques, rubriquesTotal: assetTable.total, depreciationTotal, impairmentCents: input.impairmentCents, disposals, checks, warnings }
 }

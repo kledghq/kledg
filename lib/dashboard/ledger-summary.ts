@@ -8,6 +8,7 @@
  * first digit is the class, the following digits subdivide it).
  */
 
+import { pcgAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatSettlementAccounts } from '@kledg/law'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { CASH_ACCOUNT_PREFIXES } from './cash-accounts'
 
@@ -26,20 +27,37 @@ function hasMovement(accounts: readonly AccountTotals[], prefixes: readonly stri
   return accounts.some((a) => prefixes.some((p) => a.code.startsWith(p)) && (a.debitCents !== 0 || a.creditCents !== 0))
 }
 
+/** First day of the list of accounts of PCG art. 1121-1 that @kledg/law holds (ANC 2022-06). */
+const PCG_LIST_DAY = '2025-01-01'
+
+/** Label of an account of the list of PCG art. 1121-1, read from @kledg/law. */
+function listLabel(code: string): string {
+  const account = pcgAccount(code, PCG_LIST_DAY)
+  if (!account.applicable || !account.inList || account.label === null) throw new Error(`PCG art. 1121-1 has no account ${code}`)
+  return account.label
+}
+
 /**
  * Charges by post, class 6 subdivisions 60 to 65 (PCG, list of accounts:
  * 60 Achats, 61 Services extérieurs, 62 Autres services extérieurs, 63
  * Impôts, taxes et versements assimilés, 64 Charges de personnel, 65 Autres
- * charges de gestion courante). Labels as in lib/accounting/pcg-data.ts.
+ * charges de gestion courante), labels from @kledg/law pcgAccount.
  */
-export const EXPENSE_POSTS = [
-  { code: '60', label: 'Achats' },
-  { code: '61', label: 'Services extérieurs' },
-  { code: '62', label: 'Autres services extérieurs' },
-  { code: '63', label: 'Impôts, taxes et versements assimilés' },
-  { code: '64', label: 'Charges de personnel' },
-  { code: '65', label: 'Autres charges de gestion courante' },
-] as const
+export const EXPENSE_POSTS: ReadonlyArray<{ code: string; label: string }> = ['60', '61', '62', '63', '64', '65'].map((code) => ({
+  code,
+  label: listLabel(code),
+}))
+
+/** 70 (ventes, PCG art. 1214-41), 411 clients and 401 fournisseurs (art. 1214-40, 1214-41), from @kledg/law. */
+const SALES_ACCOUNT = salesInvoiceAccounts().sales.number
+const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
+const SUPPLIER_ACCOUNT = purchaseInvoiceAccounts('goodsOrServices').supplier.number
+/** 445 État, taxes sur le chiffre d'affaires: the account above 4455, 4456 and 4457 (PCG art. 1214-44). */
+const TURNOVER_TAX_ACCOUNT = (() => {
+  const parent = pcgAccount(vatSettlementAccounts().toPay.number, PCG_LIST_DAY)
+  if (!parent.applicable || !parent.parent) throw new Error('PCG art. 1121-1 has no account above 4455')
+  return parent.parent.number
+})()
 
 /**
  * Marge commerciale as the cerfa 2052 (compte de résultat, régime réel
@@ -95,11 +113,11 @@ export function summarizeLedger(accounts: readonly AccountTotals[]): LedgerSumma
     produitsCents,
     chargesCents,
     resultatCents: produitsCents - chargesCents,
-    chiffreAffairesCents: creditBalance(accounts, ['70']),
+    chiffreAffairesCents: creditBalance(accounts, [SALES_ACCOUNT]),
     marge: hasMerchandise ? { ventesCents, coutCents, margeCents: ventesCents - coutCents } : null,
-    tvaCents: hasMovement(accounts, ['445']) ? creditBalance(accounts, ['445']) : null,
-    creancesClientsCents: debitBalance(accounts, ['411']),
-    dettesFournisseursCents: creditBalance(accounts, ['401']),
+    tvaCents: hasMovement(accounts, [TURNOVER_TAX_ACCOUNT]) ? creditBalance(accounts, [TURNOVER_TAX_ACCOUNT]) : null,
+    creancesClientsCents: debitBalance(accounts, [CUSTOMER_ACCOUNT]),
+    dettesFournisseursCents: creditBalance(accounts, [SUPPLIER_ACCOUNT]),
     banqueCents: debitBalance(accounts, CASH_ACCOUNT_PREFIXES),
     chargesParPoste,
     autresChargesCents: chargesCents - postsCents,

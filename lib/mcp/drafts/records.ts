@@ -35,11 +35,12 @@ import { linkDepreciationRecord, saveDepreciationRecord } from '@/lib/fixed-asse
 import { postOpeningBalances } from '@/lib/accounting/opening-balance/post-opening-balances.service'
 import { ConfirmAllBodySchema, confirmHighConfidenceExpenses } from '@/lib/simple/confirm-expense.service'
 import { draftTool, type RegisterDraftTool } from './define'
-import { bankBalances, salesInvoiceAccounts } from '@kledg/law'
+import { bankBalances, otherTaxAccounts, salesInvoiceAccounts } from '@kledg/law'
 
-/** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-41, 1215-51). */
+/** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-41, 1214-44, 1215-51). */
 const SALES = salesInvoiceAccounts()
 const BANK_ACCOUNT = bankBalances([]).account.number
+const CET = otherTaxAccounts('cet')
 
 const id = (what: string) => z.string().min(1, `${what} est requis`).max(64)
 
@@ -240,8 +241,7 @@ const prepareCfeTool = draftTool({
   name: 'prepare_cfe_entry',
   title: 'Préparer l’écriture de CFE',
   summary:
-    // LAW-MISSING: accounts of the CFE postings (63511 Cotisation foncière des entreprises, 447 Autres impôts, taxes et versements assimilés), PCG art. 1121-1 list of accounts
-    `Prepares the CFE entry of a year as a DRAFT: the payment of the acompte or of the solde (63511 / ${BANK_ACCOUNT}) or the charge (63511 / 447 with counterpart payable). A matching draft is kept, a stale one replaced, a validated entry left alone.`,
+    `Prepares the CFE entry of a year as a DRAFT: the payment of the acompte or of the solde (${CET.charge.number} / ${BANK_ACCOUNT}) or the charge (${CET.charge.number} / ${CET.credit.number} with counterpart payable). A matching draft is kept, a stale one replaced, a validated entry left alone.`,
   never: 'validates the entry, pays or files anything.',
   amounts: 'euros',
   input: CfeEntryBodySchema.shape,

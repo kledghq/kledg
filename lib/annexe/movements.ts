@@ -25,7 +25,9 @@
  * left out, so a mistaken acquisition reversed is not shown as a disposal.
  */
 
+import { form2033CFixedAssets, form2054FixedAssets } from '@kledg/law'
 import { wholeEuros } from '@/lib/liasse/cells'
+import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import {
   isDepreciationAccount,
   isGrossFixedAssetAccount,
@@ -213,16 +215,61 @@ export function form2054Rows(form: readonly FormEntryDef<AssetColumn>[], assets:
     asOf,
     ['origin'],
   )
-  if (!originCents || Object.keys(originCents).length === 0) return built
+  const withOrigin = !!originCents && Object.keys(originCents).length > 0
   const byId = new Map(built.map((r) => [r.id, r]))
-  for (const entry of form) {
-    const target = byId.get(entry.id)!
-    const parts = entry.kind === 'line' ? [entry.id] : entry.of
-    // A line: the typed amount rounded; a total: the rounded lines added
-    target.amounts.origin = parts.reduce((sum, id) => sum + (originCents[id] ?? 0), 0)
-    target.boxes.origin = parts.reduce((sum, id) => sum + wholeEuros(originCents[id] ?? 0, asOf), 0)
+  if (withOrigin) {
+    for (const entry of form) {
+      const target = byId.get(entry.id)!
+      const parts = entry.kind === 'line' ? [entry.id] : entry.of
+      // A line: the typed amount rounded; a total: its lines (form2054FixedAssets below)
+      target.amounts.origin = parts.reduce((sum, id) => sum + (originCents[id] ?? 0), 0)
+      if (entry.kind === 'line') target.boxes.origin = wholeEuros(originCents[entry.id] ?? 0, asOf)
+    }
+  }
+  // The end of each line and the totals, from the rounded boxes of the lines (form2054FixedAssets of @kledg/law)
+  const boxes: Record<string, number> = {}
+  for (const row of built) {
+    if (row.isTotal) continue
+    for (const c of COLUMNS_2054) {
+      const code = row.codes[c]
+      const box = row.boxes[c]
+      if (c !== 'closing' && code && box !== null) boxes[code] = box * 100
+    }
+  }
+  const law = form2054FixedAssets({ millesime: formMillesime(asOf, held2054).millesime, boxes })
+  if (!law.available) throw new Error(`Kledg ne connaît pas les règles du formulaire 2054-SD (millésime ${law.millesime}).`)
+  const lines = law.lines as Record<string, number>
+  for (const row of built) {
+    for (const c of COLUMNS_2054) {
+      if (row.isTotal ? c === 'origin' && !withOrigin : c !== 'closing') continue
+      const code = row.codes[c]
+      if (code) row.boxes[c] = lines[code] ?? null
+    }
   }
   return built
+}
+
+const held2054 = (millesime: number) => form2054FixedAssets({ millesime, boxes: {} }).available
+const held2033C = (millesime: number) => form2033CFixedAssets({ millesime, openingCents: [], increasesCents: [], decreasesCents: [] }).available
+
+/**
+ * The millésime of the forms of a closing (liasseMillesimeOf) when
+ * @kledg/law holds the form, else the nearest one it holds (as the
+ * disposals of fixed-asset-report.ts); `notice` says so.
+ */
+function formMillesime(asOf: string, held: (millesime: number) => boolean): { millesime: number; notice: string | null } {
+  const wanted = liasseMillesimeOf(asOf)
+  for (let gap = 0; gap <= 10; gap++) {
+    for (const m of gap === 0 ? [wanted] : [wanted + gap, wanted - gap]) {
+      if (held(m)) return { millesime: m, notice: m === wanted ? null : `Kledg ne tient pas encore les formulaires 2054-SD et 2033-C-SD du millésime ${wanted}\u00a0: les totaux des immobilisations suivent ceux du millésime ${m}.` }
+    }
+  }
+  return { millesime: wanted, notice: null }
+}
+
+/** Why the totals of 2054-SD and 2033-C-SD follow another millésime than the closing's; null when they follow its own. */
+export function fixedAssetFormsNotice(asOf: string): string | null {
+  return formMillesime(asOf, held2054).notice
 }
 
 /** Rows of 2055-SD cadre A or 2033-C-SD cadre II. */
@@ -238,7 +285,7 @@ export function depreciationRows(form: readonly FormEntryDef<DepreciationColumn>
 
 /** Rows of 2033-C-SD cadre I: one increase column (revaluations included) and one decrease column (transfers included). */
 export function form2033cRows(form: readonly FormEntryDef<SimplifiedAssetColumn>[], assets: readonly AssetAccountMovement[], asOf: string): FormRow<SimplifiedAssetColumn>[] {
-  return rows(
+  const built = rows(
     form,
     COLUMNS_2033C,
     assets.map((m) => ({
@@ -248,6 +295,20 @@ export function form2033cRows(form: readonly FormEntryDef<SimplifiedAssetColumn>
     (box) => box('opening') + box('increase') - box('decrease'),
     asOf,
   )
+  // Totals 490 to 496 from the rounded lines (form2033CFixedAssets of @kledg/law)
+  const lines = built.filter((r) => !r.isTotal)
+  const cents = (c: SimplifiedAssetColumn) => lines.map((r) => (r.boxes[c] ?? 0) * 100)
+  const law = form2033CFixedAssets({ millesime: formMillesime(asOf, held2033C).millesime, openingCents: cents('opening'), increasesCents: cents('increase'), decreasesCents: cents('decrease') })
+  if (!law.available) throw new Error(`Kledg ne connaît pas les règles du formulaire 2033-C-SD (millésime ${law.millesime}).`)
+  const totals = law.lines as Record<string, number>
+  for (const row of built) {
+    if (!row.isTotal) continue
+    for (const c of COLUMNS_2033C) {
+      const code = row.codes[c]
+      if (code) row.boxes[c] = totals[code] ?? null
+    }
+  }
+  return built
 }
 
 /** The amount of a row's column, 0 when absent. */

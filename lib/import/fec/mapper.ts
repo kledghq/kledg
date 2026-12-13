@@ -5,23 +5,29 @@
  * according to PCG (Plan Comptable Général) standards.
  */
 
-import { pcgAccount } from '@kledg/law';
+import { accountNumber, pcgAccount } from '@kledg/law';
 import { getAccountByCode } from '@/lib/accounting/pcg-utils';
 import { PCG_LIST_FROM } from '@/lib/accounting/pcg-labels';
 
 /**
- * Simplifies an account code by removing trailing zeros
- * 
+ * Simplifies an account code by removing its global trailing zeros: a
+ * number of three digits and more ending 0 with no analysis below is the
+ * upper account itself (accountNumber of @kledg/law, PCG art. 1131-2). An
+ * imported chart says nothing of the siblings, so every such zero is read
+ * as global; a two-digit account is never shortened (art. 1111-1).
+ *
  * @param code - Account code to simplify
  * @returns Simplified account code
  * @example
  * simplifyAccountCode("65110000") // returns "6511"
  * simplifyAccountCode("41100000") // returns "411"
+ * simplifyAccountCode("6000") // returns "60"
  */
 export function simplifyAccountCode(code: string): string {
   if (!code) return code;
-  // Remove trailing zeros
-  return code.replace(/0+$/, '') || code;
+  let simplified = code;
+  while (simplified.length > 2 && accountNumber(simplified).ending === 'globalZero') simplified = simplified.slice(0, -1);
+  return simplified;
 }
 
 /**

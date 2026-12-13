@@ -16,6 +16,7 @@ import { buildCsv } from '@/lib/reports/csv-safe'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { centsToFecAmount, formatCentsFr } from '@/lib/utils/money'
+import { cfePaymentLabels } from './cfe'
 import { loadLocalTaxes, LocalTaxesQuerySchema, type LocalTaxesView } from './load-local-taxes.service'
 
 export const LocalTaxesExportQuerySchema = LocalTaxesQuerySchema.extend({
@@ -43,14 +44,15 @@ export function cvaeStatusText(view: LocalTaxesView): string {
 function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
   const { cfe, cvae } = view
   const c = cvae.computation
+  const payments = cfePaymentLabels(view.year, view.deadlines)
   const rows: Array<Array<string | number | null>> = [
     ['Société', companyName],
     ['Année', view.year],
     [],
     ['CFE', 'Montant'],
     ['Avis d’imposition', amount(cfe.avis?.totalCents)],
-    ['Acompte du 15 juin', amount(cfe.schedule.acompteCents)],
-    ['Solde du 15 décembre', amount(cfe.schedule.balanceCents)],
+    [payments.acompte, amount(cfe.schedule.acompteCents)],
+    [payments.balance, amount(cfe.schedule.balanceCents)],
     ['Charge prévue au 63511', amount(cfe.expected.cents)],
     ...(cfe.minimum.cotisationCents !== null ? [['Cotisation minimum de la commune', amount(cfe.minimum.cotisationCents)]] : []),
     [],

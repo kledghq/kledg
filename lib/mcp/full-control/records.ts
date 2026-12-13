@@ -389,7 +389,7 @@ const autoLetterTool = fullControlTool({
 
 // Fixed assets
 
-// LAW-MISSING: counterpart accounts of the VAT regularisations (758, 6352), PCG art. 1121-1 list of accounts: no function in @kledg/law 0.7.0
+// LAW-MISSING: counterpart accounts of the VAT regularisations (758, 6352), PCG art. 1121-1 list of accounts: no function in @kledg/law 0.11.0
 const manageFixedAssetTool = fullControlTool({
   name: 'manage_fixed_asset',
   title: 'Modifier ou supprimer une immobilisation',
@@ -473,7 +473,7 @@ const manageDepreciationRecordTool = fullControlTool({
   audit: ({ action, fixedAssetId, recordId }) => ({ action, fixedAssetId, recordId }),
 })
 
-// LAW-MISSING: the asset accounts that may leave (20 to 23, titres de participation 261 and 266) and the VAT regularisation counterparts (758, 6352), PCG art. 1121-1 list of accounts: no function in @kledg/law 0.7.0
+// LAW-MISSING: the asset accounts that may leave (20 to 23, titres de participation 261 and 266) and the VAT regularisation counterparts (758, 6352), PCG art. 1121-1 list of accounts: no function in @kledg/law 0.11.0
 const recordDisposalTool = fullControlTool({
   name: 'record_fixed_asset_disposal',
   title: "Enregistrer la sortie d'une immobilisation",

@@ -425,13 +425,13 @@ describe('deadlines', () => {
   })
 
   it('no court extension for an EURL or a SASU: the note and the warning do not offer one (L223-31, L227-9)', () => {
-    expect(buildApprovalPack(contextFor('EURL'), complete()).deadlines.approvalNote).toBe('Six mois après la clôture.')
+    expect(buildApprovalPack(contextFor('EURL'), complete()).deadlines.approvalNote).toBe('Au plus tard le 30 juin 2026.')
     expect(buildApprovalPack(contextFor('SARL'), complete()).deadlines.approvalNote).toMatch(/prolongation accordée par ordonnance/)
   })
 
   it('warns about a late decision, a late convocation and missed deadlines', () => {
     const late = buildApprovalPack(contextFor('SARL', { today: '2026-09-15' }), complete({ meeting: { date: '2026-07-10', convocationDate: '2026-07-01', place: 'au siège', time: '10 h' } }))
-    expect(late.warnings.join(' ')).toMatch(/dépasse le délai de six mois \(30 juin 2026\)/)
+    expect(late.warnings.join(' ')).toMatch(/dépasse le délai d'approbation \(30 juin 2026\)/)
     expect(late.warnings.join(' ')).toMatch(/moins de 15 jours avant l'assemblée\u00a0: envoyez-la au plus tard le 25 juin 2026/)
     expect(late.warnings.join(' ')).toMatch(/délai de dépôt au greffe est dépassé depuis le 30 juillet 2026/)
   })

@@ -27,7 +27,7 @@
  * in `missing`, and the document is not generated until it is answered.
  */
 
-import { annexRequirements, type Annex } from '@kledg/law'
+import { annexRequirements, participationKind, type Annex } from '@kledg/law'
 import { eur, type Block } from '@/lib/approval/documents/model'
 import { SIZE_LABELS, type SizeCategory } from '@/lib/approval/size'
 import type { FixedAssetReport } from './fixed-asset-report'
@@ -184,6 +184,13 @@ const balanceOf = (a: AccountYear) => a.openingCents + a.debitCents - a.creditCe
 const matches = (code: string, prefixes: readonly string[]) => prefixes.some((p) => code.startsWith(p))
 const sum = <T>(items: readonly T[], f: (item: T) => number) => items.reduce((s, i) => s + f(i), 0)
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
+/** Subsidiary (L233-1) or participation (L233-2) by the share of the capital held at the closing (participationKind of @kledg/law). */
+function holdingKindLabel(ownershipBp: number, closing: string): string {
+  const held = participationKind({ asOf: closing.slice(0, 10), capitalBasisPoints: ownershipBp })
+  if (!held.applicable) return 'Règle non disponible à cette date'
+  return held.kind === 'subsidiary' ? 'Filiale' : held.kind === 'participation' ? 'Participation' : 'Ni filiale ni participation'
+}
+
 const pct = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %`
 const maybe = (cents: number | null) => (cents === null ? 'non renseigné' : eur(cents))
 
@@ -519,10 +526,11 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
         source: 'PCG art. 832-5, C. com. art. L233-15',
         blocks: [
           table(
-            ['Société', 'Quote-part du capital', 'Capital', 'Capitaux propres', 'Valeur comptable brute', 'Valeur comptable nette', 'Prêts et avances', "Chiffre d'affaires", 'Résultat', 'Dividendes encaissés'],
+            ['Société', 'Quote-part du capital', 'Qualification', 'Capital', 'Capitaux propres', 'Valeur comptable brute', 'Valeur comptable nette', 'Prêts et avances', "Chiffre d'affaires", 'Résultat', 'Dividendes encaissés'],
             rows.map((r) => [
               `${r.name}${r.siren ? ` (${r.siren})` : ''}`,
               pct(r.ownershipBp),
+              holdingKindLabel(r.ownershipBp, fy.endDate),
               maybe(r.capitalCents),
               maybe(r.equityCents),
               maybe(r.bookValueGrossCents),
@@ -533,7 +541,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
               maybe(r.dividendsCents),
             ]),
           ),
-          p('Filiale : plus de 50 % du capital détenu (C. com. art. L233-1) ; participation : de 10 à 50 % (art. L233-2).'),
+          p('Qualification à la clôture selon la part du capital détenue : filiale (C. com. art. L233-1) ou participation (art. L233-2).'),
         ],
       })
     }
@@ -705,7 +713,8 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
       list,
       listLabel: listLabelOf(list, data.size.category).label,
       listSource: listLabelOf(list, data.size.category).source,
-      required: list !== 'micro',
+      // A micro company may skip the annex (C. com. L123-16-1, annexRequirements optional)
+      required: !annex.optional,
       category: data.size.category,
       categoryLabel: SIZE_LABELS[data.size.category],
       categoryConfirmed: data.size.confirmed,

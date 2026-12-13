@@ -24,7 +24,7 @@
 import type { FECColumnMapping } from '@/lib/import/types'
 import type { FECLine } from '@/lib/import/fec/types'
 import { ValidationError } from '@/lib/accounting/errors'
-import { FEC_FIELDS } from '@/lib/fec/format'
+import { FEC_FIELDS, fecCharacterSetAllowed } from '@/lib/fec/format'
 import { fecDirectionConvention, fecFieldSpec, fecHeaderErrors, isFecDate, isFecNumber, type FecPresentation } from '@kledg/law'
 import { parseAmount } from '@/lib/utils/money'
 import { isIsoDate } from '@/lib/utils/date'
@@ -42,15 +42,31 @@ export const MAX_FEC_LINES = 200_000
 /** Unreadable records reported in detail; the others are only counted. */
 export const MAX_FEC_PARSE_ERRORS = 1_000
 
-// LAW-MISSING: character set of the file (ASCII, ISO 8859-15 or UTF-8), LPF art. A47 A-1, XII 1°: not in the A47 A-1 Catala
-/** Decodes FEC bytes: UTF-8 when valid (BOM removed), ISO 8859-15 otherwise. */
-export function decodeFecBytes(bytes: Uint8Array): { text: string; encoding: FecEncoding } {
-  try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    return { text: text.replace(/^\uFEFF/, ''), encoding: 'UTF-8' }
-  } catch {
-    return { text: new TextDecoder('iso-8859-15').decode(bytes), encoding: 'ISO-8859-15' }
+/** The character sets Kledg can decode, in the order it tries them (ASCII is read as either). */
+const DECODERS: ReadonlyArray<{ characterSet: 'utf8' | 'iso8859-15'; encoding: FecEncoding; label: string }> = [
+  { characterSet: 'utf8', encoding: 'UTF-8', label: 'utf-8' },
+  { characterSet: 'iso8859-15', encoding: 'ISO-8859-15', label: 'iso-8859-15' },
+]
+
+/**
+ * Decodes FEC bytes in the first character set a FEC may use on `asOf`
+ * (LPF art. A47 A-1, XII 1°, @kledg/law fecCharacterSet; today by
+ * default) that reads them: UTF-8 when valid (BOM removed), ISO 8859-15
+ * otherwise.
+ */
+export function decodeFecBytes(bytes: Uint8Array, asOf: string = new Date().toISOString().slice(0, 10)): { text: string; encoding: FecEncoding } {
+  const allowed = DECODERS.filter((d) => fecCharacterSetAllowed(d.characterSet, asOf) === true)
+  if (allowed.length === 0) throw new ValidationError(`Kledg ne connaît pas les jeux de caractères admis pour un FEC le ${asOf} (LPF, art. A47 A-1, XII) : le fichier ne peut pas être lu.`)
+  for (const [i, d] of allowed.entries()) {
+    try {
+      // The last decoder reads any byte (ISO 8859-15); a stricter one fails on bytes it does not know
+      const text = new TextDecoder(d.label, { fatal: i < allowed.length - 1 }).decode(bytes)
+      return { text: text.replace(/^\uFEFF/, ''), encoding: d.encoding }
+    } catch {
+      continue
+    }
   }
+  throw new ValidationError('Fichier FEC illisible : jeu de caractères inconnu.')
 }
 
 /** A parsed record with its line number in the file (header = line 1). */

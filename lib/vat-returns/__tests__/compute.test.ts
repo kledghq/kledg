@@ -164,6 +164,24 @@ describe('CA3 of a month with several rates (notice 3310-CA3-SD, lines A1, 08, 9
     expect(sameLines(lines, [...lines].reverse())).toBe(true)
   })
 
+  it('leaves the VAT due in another member state (44579, one-stop shop) out of the settlement', () => {
+    const lines = planSettlement({
+      period: { id: '2026-09', form: 'CA3', label: 'septembre 2026' },
+      periodNetByCode: new Map([
+        ['445710', -20_000],
+        ['445790', -5_000],
+      ]),
+      creditCarried: { cents: 0, code: '44567' },
+      acomptes: null,
+      dueEuros: 200,
+      creditEuros: 0,
+    })
+    expect(lines).toEqual([
+      { code: '445710', label: 'TVA collectée', debitCents: 20_000, creditCents: 0 },
+      { code: '44551', label: 'TVA à décaisser', debitCents: 0, creditCents: 20_000 },
+    ])
+  })
+
   it('takes the chart’s own code for an account named by its root (445510 for 44551)', () => {
     expect(resolveRootCode('44551', ['445510', '44551000'])).toBe('445510')
     expect(resolveRootCode('44567', ['44567'])).toBe('44567')
@@ -621,7 +639,7 @@ describe('CA12 with acomptes and the annual regularisation (notice 3517-S-SD, li
       { code: '445660', label: 'TVA sur autres biens et services', debitCents: 0, creditCents: 800_000 },
       { code: '445710', label: 'TVA collectée', debitCents: 2_000_000, creditCents: 0 },
       { code: '44567', label: 'Crédit de TVA à reporter', debitCents: 0, creditCents: 100_000 },
-      { code: '445810', label: 'Acomptes, régime simplifié d’imposition', debitCents: 0, creditCents: 500_000 },
+      { code: '445810', label: "Acomptes - Régime simplifié d'imposition", debitCents: 0, creditCents: 500_000 },
       { code: '44551', label: 'TVA à décaisser', debitCents: 0, creditCents: 600_000 },
     ])
   })

@@ -125,10 +125,12 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData): Pr
   const fromBooks = appliedRatio(nonDeductible, total)
   let ratio: PayrollTaxView['ratio']
   let liability: Liability
-  if ((receipts && withinFranchiseCeilings(year, receipts)) || mode === 'franchise') {
+  if (receipts ? withinFranchiseCeilings(year, receipts) : mode === 'franchise') {
     // Art. 231, 1, second alinéa: the turnover of the year before within the VAT franchise ceilings (art. 293 B,
-    // CIBS L233-9 from 2027), whether or not the company applies the franchise: not liable. A company that
-    // records the franchise regime is within them too.
+    // CIBS L233-9 from 2027, @kledg/law franchiseEligibility), whether or not the company applies the franchise:
+    // not liable. The books of that year decide; without them, a company that records the franchise regime at
+    // its end is taken as within the ceilings (Kledg's assumption: the franchise goes on up to the higher
+    // ceilings of 293 B, so it does not prove the turnover under the ceilings of art. 231).
     ratio = { source: 'none', exactBasisPoints: null, truncatedPercent: null, appliedPercent: 0 }
     liability = 'franchise'
   } else if (data.ratioPercent !== null) {

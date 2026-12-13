@@ -38,8 +38,9 @@
  * (prepare-fixed-asset-regularisation.service.ts).
  */
 
-import { deductibleVat, deductionCoefficient, type DeductionCoefficient, type DeductionCoefficientInput } from '@kledg/law'
+import { ca12RegularisationLine, ca3RegularisationLine, deductibleVat, deductionCoefficient, type DeductionCoefficient, type DeductionCoefficientInput, type VatRegularisation } from '@kledg/law'
 import { ValidationError } from '@/lib/accounting/errors'
+import { CA12_LINES, CA3_LINES, VAT_FORMS_MILLESIME } from '@/lib/vat-returns/forms'
 
 /** The coefficients of ann. II art. 206 (@kledg/law, `deductionCoefficient`) of the calendar year of `asOf`. */
 function coefficientOf(asOf: string, input: Omit<DeductionCoefficientInput, 'asOf' | 'use'>): DeductionCoefficient {
@@ -161,17 +162,35 @@ export function becameLiableDuring(
 export const regularisationReference = (year: number) => `COEF-TVA-${year}`
 export const REGULARISATION_REFERENCE_PREFIX = 'COEF-TVA-'
 
-// LAW-MISSING: the lines of a regularisation of the coefficient (CA3 line 21 or 15, CA12 line 25 or 18, boxes 0059 and 0600), notices 3310-CA3-SD and 3517-S-SD 2026
-/** The return line of a regularisation (notices 3310-CA3-SD and 3517-S-SD 2026). */
-export function regularisationLine(form: 'CA3' | 'CA12', cents: number): { code: string; box: string; label: string } {
-  if (cents >= 0) {
-    return form === 'CA3'
-      ? { code: '21', box: '0059', label: 'Autre TVA à déduire' }
-      : { code: '25', box: '0059', label: 'Omissions ou compléments de déductions' }
+/** Where a regularisation goes on the form of the millésime Kledg's lines follow (@kledg/law ca3RegularisationLine, ca12RegularisationLine). */
+function lawRegularisationLine(form: 'CA3' | 'CA12', regularisation: VatRegularisation): { line: string | null; frame: string | null } {
+  if (form === 'CA3') {
+    const law = ca3RegularisationLine({ millesime: VAT_FORMS_MILLESIME, regularisation })
+    if (!law.available) throw new Error(`Kledg ne connaît pas les lignes de régularisation de la CA3 (millésime ${law.millesime}).`)
+    return { line: law.line, frame: law.frame22A ? '22A' : null }
   }
-  return { code: form === 'CA3' ? '15' : '18', box: '0600', label: 'TVA antérieurement déduite à reverser' }
+  const law = ca12RegularisationLine({ millesime: VAT_FORMS_MILLESIME, regularisation })
+  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes de régularisation de la CA12 (millésime ${law.millesime}).`)
+  return law.line === '25A' ? { line: null, frame: '25A' } : { line: law.line, frame: null }
 }
 
-// LAW-MISSING: the line of the coefficient of deduction (CA3 22A, CA12 25A), notices 3310-CA3-SD and 3517-S-SD 2026
-/** The line where the coefficient itself is written: 22A on the CA3, 25A on the CA12. */
-export const COEFFICIENT_LINE = { CA3: '22A', CA12: '25A' } as const
+/**
+ * The return line of a regularisation of the coefficient: a complement of
+ * deduction (CA3 21, CA12 25) or VAT deducted to pay back (CA3 15, CA12
+ * 18), with the box code and label of the line (forms.ts).
+ */
+export function regularisationLine(form: 'CA3' | 'CA12', cents: number): { code: string; box: string; label: string } {
+  const { line } = lawRegularisationLine(form, cents >= 0 ? 'additionalDeduction' : 'deductedVatToRepay')
+  const lines: Record<string, { code: string; box: string | null; label: string }> = form === 'CA3' ? CA3_LINES : CA12_LINES
+  const def = Object.values(lines).find((l) => l.code === line)
+  if (!def || def.box === null) throw new Error(`Ligne de régularisation ${line ?? '?'} absente du formulaire ${form}.`)
+  return { code: def.code, box: def.box, label: def.label }
+}
+
+/** The frame where the coefficient itself is written: 22A on the CA3, 25A on the CA12 (the flat-rate coefficient of the notices). */
+function coefficientFrame(form: 'CA3' | 'CA12'): string {
+  const { frame } = lawRegularisationLine(form, 'flatRateCoefficient')
+  if (frame === null) throw new Error(`Cadre du coefficient absent du formulaire ${form}.`)
+  return frame
+}
+export const COEFFICIENT_LINE = { CA3: coefficientFrame('CA3'), CA12: coefficientFrame('CA12') } as const

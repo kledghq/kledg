@@ -51,7 +51,7 @@ const percent = (hundredths: number) => `${(hundredths / 100).toLocaleString('fr
  * ends (from the décote of a tax just above the franchise). Null when the
  * law holds no version that day.
  */
-function reliefAmounts(asOf: string): { franchiseCents: number; decoteLimitCents: number; url: string } | null {
+export function reliefAmounts(asOf: string): { franchiseCents: number; decoteLimitCents: number; url: string } | null {
   const at = (annualTaxCents: number) => payrollTaxRelief({ asOf, annualTaxCents })
   const first = at(0)
   if (!first.applicable) return null

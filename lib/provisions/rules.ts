@@ -46,7 +46,7 @@
  *   paragraph. The conditions are lostReceivableVat below.
  */
 
-import { allowanceCreditAccount, assetImpairment, depreciationAllowanceAccounts, impairmentMovement, reversalAccounts, vatRecoveryOnUnpaidSale, type AllowanceItem } from '@kledg/law'
+import { allowanceCreditAccount, assetImpairment, depreciationAllowanceAccounts, impairmentMovement, isSubdivisionOf, provisionAccounts, reversalAccounts, vatRecoveryOnUnpaidSale, type ProvisionItem } from '@kledg/law'
 import { listedAccount, listedSubdivision } from '@/lib/accounting/pcg-labels'
 
 export const PROVISION_CATEGORIES = ['RISK_CHARGE', 'FIXED_ASSET', 'INVENTORY', 'RECEIVABLE', 'SECURITY'] as const
@@ -87,16 +87,27 @@ export const ALLOWANCE_ACCOUNTS: Record<ProvisionCategory, AccountRef[]> = {
   SECURITY: ['5903', '5906', '5908'].map(listedAccount),
 }
 
-/** The accounts credited with the impairments and provisions of each category, a subdivision of which Kledg books (PCG art. 1221-68, @kledg/law `allowanceCreditAccount`). */
-const CATEGORY_ITEMS: Record<ProvisionCategory, AllowanceItem[]> = {
-  RISK_CHARGE: ['risks', 'charges'],
-  FIXED_ASSET: ['fixedAssets'],
-  INVENTORY: ['inventories'],
-  RECEIVABLE: ['thirdPartyAccounts'],
-  SECURITY: ['financialAccounts'],
+/** What each category covers, as PCG art. 1211-15, 1212-29, 1213-39, 1214-49 and 1215-59 name it (@kledg/law `provisionAccounts`). */
+const CATEGORY_ITEMS: Record<ProvisionCategory, ProvisionItem> = {
+  RISK_CHARGE: 'riskOrCharge',
+  FIXED_ASSET: 'fixedAssets',
+  INVENTORY: 'stocks',
+  RECEIVABLE: 'thirdParties',
+  SECURITY: 'securities',
 }
+/**
+ * The accounts an allowance account of the category is a subdivision of:
+ * 29, 39, 49 and 590 (`provisionAccounts`); for the provisions of 15, its
+ * subdivisions 151 and 152 the allowance is credited to (PCG art. 1221-68,
+ * `allowanceCreditAccount`), as the database checks.
+ */
 const CATEGORY_PREFIXES = Object.fromEntries(
-  Object.entries(CATEGORY_ITEMS).map(([category, items]) => [category, items.map((item) => allowanceCreditAccount(item).account.number)]),
+  Object.entries(CATEGORY_ITEMS).map(([category, item]) => {
+    const account = provisionAccounts({ item }).account.number
+    if (item !== 'riskOrCharge') return [category, [account]]
+    const subdivisions = (['risks', 'charges'] as const).map((i) => allowanceCreditAccount(i).account.number)
+    return [category, subdivisions.filter((code) => isSubdivisionOf(code, account).subdivision)]
+  }),
 ) as Record<ProvisionCategory, string[]>
 
 /** The accounts of the category (151 and 152, 29, 39, 49, 59), of which an allowance account is a subdivision. */
@@ -111,7 +122,13 @@ export function isAllowanceAccountOf(category: ProvisionCategory, code: string):
 
 /** Default allowance account of a category. */
 export function defaultAllowanceAccount(category: ProvisionCategory): string {
-  return { RISK_CHARGE: '1511', FIXED_ASSET: '2918', INVENTORY: '397', RECEIVABLE: '491', SECURITY: '5908' }[category]
+  return DEFAULT_ALLOWANCE_ACCOUNTS[category]
+}
+
+/** Kledg's default account of each category (a product choice), each checked to be one of the category's accounts of the PCG (provisionAccounts). */
+const DEFAULT_ALLOWANCE_ACCOUNTS: Record<ProvisionCategory, string> = { RISK_CHARGE: '1511', FIXED_ASSET: '2918', INVENTORY: '397', RECEIVABLE: '491', SECURITY: '5908' }
+for (const [category, code] of Object.entries(DEFAULT_ALLOWANCE_ACCOUNTS) as Array<[ProvisionCategory, string]>) {
+  if (!isAllowanceAccountOf(category, code)) throw new Error(`Default allowance account ${code} is not an account of ${category} (PCG, provisionAccounts)`)
 }
 
 // LAW-MISSING: the impairment account of a fixed asset account (2X to 29X), PCG art. 1121-1 (list of accounts)

@@ -26,7 +26,8 @@ import { SavePayrollTaxBodySchema, savePayrollTax } from '@/lib/payroll-tax/save
 import { PayrollTaxEntryBodySchema, preparePayrollTaxEntry } from '@/lib/payroll-tax/prepare-payroll-tax-entry.service'
 import { PAYROLL_TAX_WRITE } from '@/lib/payroll-tax/permissions'
 import { draftTool, type RegisterDraftTool } from './define'
-import { employeeCsgBase, vatAccountsFor } from '@kledg/law'
+import { employeeCsgBase, otherTaxAccounts, vatAccountsFor } from '@kledg/law'
+import { regularisationLine } from '@/lib/vat-deduction/rules'
 import { formatBp, inForce, lawToday } from '@/lib/utils/law-format'
 
 /** Accounts and figures of the descriptions, from @kledg/law (PCG art. 1214-44; CSS L136-1-2) on the day the server starts. */
@@ -36,6 +37,9 @@ const subdivision = (kind: Parameters<typeof vatAccountsFor>[0]) => {
 }
 const VAT_GOODS = subdivision('deductibleGoodsAndServices')
 const VAT_FIXED_ASSETS = subdivision('deductibleFixedAssets')
+const CA3_COMPLEMENT = regularisationLine('CA3', 1).code
+const CA3_REPAY = regularisationLine('CA3', -1).code
+const PAYROLL_TAX_ACCOUNTS = otherTaxAccounts('payrollTax')
 // The reduction on 10 000 cents of gross pay, far under the ceilings, reads as basis points
 const CSG_REDUCTION = formatBp(inForce(employeeCsgBase({ asOf: lawToday(), grossCents: 10_000, ceilingCents: 1_000_000_00 }), 'CSS art. L136-1-2').reductionCents)
 
@@ -64,8 +68,8 @@ const prepareRegularisationTool = draftTool({
   name: 'prepare_vat_coefficient_regularisation',
   title: 'Préparer la régularisation du coefficient de déduction',
   summary:
-    // LAW-MISSING: counterpart accounts of the VAT regularisations (758, 658, 6352) and their CA3 lines 21 / 15, PCG art. 1121-1 and 3310-CA3-SD notice: no function in @kledg/law 0.7.0
-    `Prepares, as a DRAFT entry in the OD journal dated 31 March of the following year, the regularisation of the coefficient de déduction of a finished calendar year: complement of deduction (${VAT_GOODS} / 758, CA3 line 21) or VAT to pay back (658 / ${VAT_GOODS}, CA3 line 15), definitive coefficient x VAT borne - VAT actually deducted in the year (CGI ann. II art. 207, I). Reference COEF-TVA-<year>. With fixedAssets true, prepares instead the yearly regularisations of the VAT deducted on fixed assets (CGI ann. II art. 207, II, then CIBS art. L223-25 for the years it governs), which that draft leaves out: one DRAFT for the complements (${VAT_FIXED_ASSETS} / 758, reference COEF-TVA-IMMO-<year>-COMP) and one for the VAT to pay back (6352 / ${VAT_FIXED_ASSETS}, COEF-TVA-IMMO-<year>-REV). Idempotent: unchanged, replaced, deleted, validated (nothing changed) or nothing.`,
+    // LAW-MISSING: counterpart accounts of the VAT regularisations (758, 658, 6352), PCG art. 1121-1 list of accounts: no function in @kledg/law 0.11.0
+    `Prepares, as a DRAFT entry in the OD journal dated 31 March of the following year, the regularisation of the coefficient de déduction of a finished calendar year: complement of deduction (${VAT_GOODS} / 758, CA3 line ${CA3_COMPLEMENT}) or VAT to pay back (658 / ${VAT_GOODS}, CA3 line ${CA3_REPAY}), definitive coefficient x VAT borne - VAT actually deducted in the year (CGI ann. II art. 207, I). Reference COEF-TVA-<year>. With fixedAssets true, prepares instead the yearly regularisations of the VAT deducted on fixed assets (CGI ann. II art. 207, II, then CIBS art. L223-25 for the years it governs), which that draft leaves out: one DRAFT for the complements (${VAT_FIXED_ASSETS} / 758, reference COEF-TVA-IMMO-<year>-COMP) and one for the VAT to pay back (6352 / ${VAT_FIXED_ASSETS}, COEF-TVA-IMMO-<year>-REV). Idempotent: unchanged, replaced, deleted, validated (nothing changed) or nothing.`,
   never: 'validates the entry, files the return or pays.',
   amounts: 'euros',
   input: { ...VatRegularisationBodySchema.shape, fixedAssets: z.boolean().optional().describe('True: the regularisations of the fixed assets of the year instead of the one of the coefficient.') },
@@ -145,8 +149,7 @@ const preparePayrollTaxTool = draftTool({
   name: 'prepare_payroll_tax_entry',
   title: 'Préparer l’écriture de taxe sur les salaires',
   summary:
-    // LAW-MISSING: accounts of the taxe sur les salaires posting (6311 Taxe sur les salaires, 447 Autres impôts, taxes et versements assimilés), PCG art. 1121-1 list of accounts
-    'Prepares the taxe sur les salaires of a year as a DRAFT entry in the OD journal dated 31 December: debit 6311, credit 447. Reference TS-<year>. Idempotent: unchanged, replaced, validated (nothing changed) or nothing when no tax is due.',
+    `Prepares the taxe sur les salaires of a year as a DRAFT entry in the OD journal dated 31 December: debit ${PAYROLL_TAX_ACCOUNTS.charge.number}, credit ${PAYROLL_TAX_ACCOUNTS.credit.number}. Reference TS-<year>. Idempotent: unchanged, replaced, validated (nothing changed) or nothing when no tax is due.`,
   never: 'validates the entry, files or pays anything.',
   amounts: 'euros',
   input: PayrollTaxEntryBodySchema.shape,

@@ -20,6 +20,7 @@
  */
 
 import { z } from 'zod'
+import { bankBalances, corporateTaxAccounts } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ClosedFiscalYearError, ConflictError, NotFoundError } from '@/lib/accounting/errors'
 import { createEntryInTx, deleteDraftEntryInTx } from '@/lib/accounting/services/entry-lifecycle.service'
@@ -54,10 +55,13 @@ export interface CorporateTaxEntryResult {
 const TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 } as const
 const OD_JOURNAL = { code: 'OD', label: 'Opérations diverses' }
 const BANK_JOURNAL = { code: 'BQ', label: 'Banque' }
+// PCG art. 1214-44: the IS is charged to 695 by the credit of 444, paid through a cash account (512, bankBalances).
+const IS_LAW = corporateTaxAccounts()
+const BANK = bankBalances([]).account
 export const IS_ACCOUNTS = {
-  charge: { code: '695', label: 'Impôts sur les bénéfices' },
-  state: { code: '444', label: 'État - Impôts sur les bénéfices' },
-  bank: { code: '512', label: 'Banques' },
+  charge: { code: IS_LAW.charge.number, label: IS_LAW.charge.label },
+  state: { code: IS_LAW.state.number, label: IS_LAW.state.label },
+  bank: { code: BANK.number, label: BANK.label },
 } as const
 
 /** A draft entry to write (also used by the CFE drafts, lib/local-taxes). */

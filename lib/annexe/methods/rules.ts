@@ -28,7 +28,7 @@
  * produits exceptionnels; 444 État, impôts sur les bénéfices.
  */
 
-import { pcgAccount } from '@kledg/law'
+import { accountingChangeTreatment, pcgAccount, type AccountingChange, type AccountingChangeTreatment } from '@kledg/law'
 
 export const METHOD_TOPICS = [
   'inventory_valuation',
@@ -100,17 +100,33 @@ export const CHANGE_SOURCES: Record<ChangeKind, string> = {
   ERROR_CORRECTION: 'PCG art. 122-6 et 831-2',
 }
 
-/** Treatments a kind admits, the first being the default. */
+/** Kledg's treatment for where the law books the effect of a change. */
+const TREATMENT_OF_BOOKING: Record<NonNullable<AccountingChangeTreatment['booking']>, ChangeTreatment> = {
+  openingRetainedEarnings: 'EQUITY',
+  equity: 'EQUITY',
+  resultOutsideCurrentResult: 'RESULT',
+  resultOfTheYear: 'RESULT',
+  currentAndFutureYears: 'PROSPECTIVE',
+}
+
+/**
+ * The cases of each kind the form offers, the usual one first: for a method
+ * change, effect at the opening computable (report à nouveau), tax rules
+ * imposing the result, effect not computable (prospective); for an error,
+ * an ordinary entry, then one booked directly in equity.
+ */
+const METHOD_CASES = [{ openingEffectComputable: true }, { openingEffectComputable: true, taxRulesRequireResult: true }, { openingEffectComputable: false }]
+const CHANGE_CASES: Record<ChangeKind, AccountingChange[]> = {
+  REGULATION_CHANGE: METHOD_CASES.map((c) => ({ kind: 'regulation', ...c })),
+  METHOD_CHANGE: METHOD_CASES.map((c) => ({ kind: 'entityMethod', choiceBetweenMethods: true, betterInformation: true, ...c })),
+  ESTIMATE_CHANGE: [{ kind: 'estimate' }],
+  ERROR_CORRECTION: [false, true].map((correctsEquityEntry) => ({ kind: 'error', correctsEquityEntry, significant: true })),
+}
+
+/** Treatments a kind admits, the first being the default (accountingChangeTreatment of @kledg/law, PCG art. 122-1 to 122-6). */
 export function allowedTreatments(kind: ChangeKind): readonly ChangeTreatment[] {
-  switch (kind) {
-    case 'REGULATION_CHANGE':
-    case 'METHOD_CHANGE':
-      return ['EQUITY', 'RESULT', 'PROSPECTIVE']
-    case 'ESTIMATE_CHANGE':
-      return ['PROSPECTIVE']
-    case 'ERROR_CORRECTION':
-      return ['RESULT', 'EQUITY']
-  }
+  const treatments = CHANGE_CASES[kind].map((change) => accountingChangeTreatment(change).booking).filter((b) => b !== null).map((b) => TREATMENT_OF_BOOKING[b])
+  return [...new Set(treatments)]
 }
 
 export function defaultTreatment(kind: ChangeKind): ChangeTreatment {
@@ -158,9 +174,23 @@ export function pcgLabel(code: string, asOf: string): string {
   return law.label
 }
 
-/** The impact after tax, in the direction of the impact (PCG art. 122-3). */
+/**
+ * Whether a method held as giving better information (a reference method)
+ * may be given up for another one: never, the change is refused (PCG art.
+ * 121-5 and 122-2, accountingChangeTreatment of @kledg/law with
+ * revertsBetterMethod).
+ */
+export function referenceMethodReversible(): boolean {
+  const law = accountingChangeTreatment({ kind: 'entityMethod', choiceBetweenMethods: true, betterInformation: false, revertsBetterMethod: true, openingEffectComputable: true })
+  return law.qualification !== 'methodChangeRefused'
+}
+
+/** The impact after tax, the tax (positive) going against the impact (accountingChangeTreatment of @kledg/law, PCG art. 122-3). */
 export function netImpactCents(impactCents: number, taxCents: number): number {
-  return impactCents >= 0 ? impactCents - taxCents : impactCents + taxCents
+  const signedTax = impactCents >= 0 ? taxCents : -taxCents
+  const law = accountingChangeTreatment({ kind: 'regulation', openingEffectComputable: true, effectBeforeTaxCents: impactCents, taxCents: signedTax })
+  if (law.impactAfterTaxCents === null) throw new Error('Impact après impôt non calculé (PCG art. 122-3).')
+  return law.impactAfterTaxCents
 }
 
 /**
