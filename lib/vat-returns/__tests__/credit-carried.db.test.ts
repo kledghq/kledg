@@ -183,6 +183,11 @@ describe.skipIf(!available)('VAT credit carried forward (PostgreSQL)', () => {
     expect(filed.computation?.result).toMatchObject({ refundEuros: 500, creditEuros: 500, refundMinimumEuros: 150, refundUnderMinimum: false })
     expect(filed.checks.some((c) => c.id === 'refund-minimum')).toBe(false)
     expect(filed.sources.some((s) => s.url.includes('LEGIARTI000030066036'))).toBe(true)
+    // Turnover of 2026 under the thresholds of the régime simplifié: no warning; above 1 040 000 €, one (CIBS art. L162-5)
+    expect(filed.checks.some((c) => c.id === 'regime')).toBe(false)
+    await book(books, books.accounts, 'VE', '2026-10-05', [['411000', 1_050_000, 0], ['707000', 0, 1_050_000]])
+    const { view: over } = await load.buildVatReturn(books.companyId, period, now)
+    expect(over.checks.find((c) => c.id === 'regime')?.detail).toContain('CIBS, art. L162-5 et A162-7')
   })
 
   it('records a CA3 refund under 760 € and warns, in the answer and in the checks (shown, not enforced)', async () => {

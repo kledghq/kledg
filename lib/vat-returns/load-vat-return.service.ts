@@ -26,7 +26,7 @@ import type { FranchiseCheck } from './franchise'
 import { COEFFICIENT_LINE } from '@/lib/vat-deduction/rules'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { transactionOfCompany } from '@/lib/api/resources'
-import { computeDeadlines } from '@/lib/deadlines/engine'
+import { computeDeadlines, simplifiedThresholdNote, simplifiedThresholdWarnings } from '@/lib/deadlines/engine'
 import { loadDeadlineContext, type CompanyContext } from '@/lib/deadlines/load-deadlines.service'
 import { addIsoDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
@@ -490,6 +490,8 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     pendingDeductibleCents: movements.pendingDeductibleCents,
     paidPendingInvoices: await paidInvoicesWithPendingVat(companyId),
     refund: { form: period.form, refundEuros: computation.result.refundEuros, minimumEuros: computation.result.refundMinimumEuros, underMinimum: computation.result.refundUnderMinimum },
+    // Thresholds of the régime simplifié (CIBS art. L162-4 and L162-5), on the CA12 only: the regime stays the company's
+    regimeWarnings: period.form === 'CA12' ? [simplifiedThresholdNote(simplifiedThresholdWarnings(context.company, Number(period.end.slice(0, 4))))].filter((note): note is string => note !== undefined) : [],
   })
 
   const deadline = deadlines.find((d) => d.id === deadlineIdOfPeriod(period)) ?? null
