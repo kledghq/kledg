@@ -249,7 +249,7 @@ Un paiement Checkout ou Payment Link ne crée pas de facture Stripe (sauf option
 
 ## Facturation électronique
 
-**Kledg n'est pas une plateforme agréée** (PA, longtemps appelée plateforme de dématérialisation partenaire) et ne se connecte à aucune : il n'émet ni ne transmet de facture électronique, et ne fait pas d'e-reporting. Il **importe** le fichier d'une facture reçue, que la plateforme de la société lui remet ([ci-dessous](#import-dune-facture-électronique)). Calendrier de la réforme (CGI art. 289 bis et 290, tels que modifiés par la loi n° 2026-103 de finances pour 2026, qui n'a pas changé les dates ; [impots.gouv.fr](https://www.impots.gouv.fr/professionnel/questions/partir-de-quand-suis-je-concerne-par-la-reforme-de-la-facturation)) :
+**Kledg n'est pas une plateforme agréée** (PA, longtemps appelée plateforme de dématérialisation partenaire) et ne transmet rien. Il **produit** la facture électronique d'une vente (Factur-X, CII, UBL), les statuts et les données d'e-reporting, que la société dépose sur sa plateforme ([facturation électronique](facturation-electronique.md)), et il **importe** le fichier d'une facture reçue ([ci-dessous](#import-dune-facture-électronique)). Calendrier de la réforme (CGI art. 289 bis et 290, tels que modifiés par la loi n° 2026-103 de finances pour 2026, qui n'a pas changé les dates ; [impots.gouv.fr](https://www.impots.gouv.fr/professionnel/questions/partir-de-quand-suis-je-concerne-par-la-reforme-de-la-facturation)) :
 
 | Date | Obligation |
 | --- | --- |
@@ -258,8 +258,8 @@ Un paiement Checkout ou Payment Link ne crée pas de facture Stripe (sauf option
 
 Conséquences pour Kledg :
 
-- La réception et l'émission passent par la plateforme agréée choisie par la société (liste DGFiP sur impots.gouv.fr ; Chorus Pro reste le portail du secteur public). Kledg enregistre ensuite les factures : saisie, import Qonto, import du fichier d'une facture reçue (Factur-X, CII ou UBL). La réception directe depuis une plateforme, par son API, n'existe pas encore.
-- Les mentions de la réforme (SIREN du client, adresse de livraison si elle diffère, catégorie de l'opération, option pour le paiement de la TVA d'après les débits, CGI ann. II art. 242 nonies A, I, 1°, 7° bis, 8° bis et 11° bis) sont portées par le document émis par l'outil de facturation ou la plateforme. Kledg garde celles dont la comptabilité a besoin.
+- La réception et l'émission passent par la plateforme agréée choisie par la société (liste DGFiP sur impots.gouv.fr ; Chorus Pro reste le portail du secteur public). Kledg enregistre les factures reçues (saisie, import Qonto, import du fichier Factur-X, CII ou UBL) et produit le fichier des ventes. La liaison directe avec une plateforme, par son API, n'a qu'une interface et un double de test (`lib/e-invoicing/platform`).
+- Les mentions de la réforme (SIREN du client, adresse de livraison si elle diffère, catégorie de l'opération, option pour le paiement de la TVA d'après les débits, CGI ann. II art. 242 nonies A, I, 1°, 7° bis, 8° bis et 11° bis) sont portées par la facture électronique de Kledg. L'**adresse de livraison** se saisit sur une facture de vente (`deliveryAddress` : rue, complément, code postal, ville, pays ; `null` l'efface), quand elle diffère de celle du client.
 
 Le modèle de facture de Kledg est déjà aligné sur la norme EN 16931, pour qu'un import électronique produise les mêmes données qu'une saisie :
 
@@ -322,7 +322,7 @@ L'écriture d'une facture reprise est celle que `postInvoice` crée dans l'exerc
 
 ## Limites
 
-- Kledg n'émet ni n'envoie de facture, et ne gère ni retenue de garantie, ni facture en devise ; une facture d'acompte se comptabilise, mais sa déduction sur la facture définitive se passe à la main. La date de livraison n'est pas envoyée à Qonto pour une facture créée dans Qonto : la mention se porte dans Qonto. Il ne produit donc pas les mentions obligatoires d'une facture (CGI ann. II art. 242 nonies A, Code de commerce art. L441-9), qui relèvent de l'outil de facturation.
+- Kledg produit la facture électronique d'une vente mais ne l'envoie pas ([facturation électronique](facturation-electronique.md)), et ne gère ni retenue de garantie, ni facture en devise ; une facture d'acompte se comptabilise, mais sa déduction sur la facture définitive se passe à la main. La date de livraison n'est pas envoyée à Qonto pour une facture créée dans Qonto : la mention se porte dans Qonto. Une facture créée dans Qonto porte les mentions que Qonto imprime ; la facture électronique de Kledg porte celles de la réforme.
 - Un avoir (381) n'enregistre pas la référence de la facture qu'il rectifie, que le document de l'avoir doit porter (BOI-TVA-DECLA-30-20-20-20) : à porter dans le libellé.
 - Les factures de frais de gestion sont numérotées par Kledg dans la série de la convention. Supprimer un brouillon qui n'est pas le dernier de la série laisse un trou dans la numérotation (CGI ann. II art. 242 nonies A, I, 7°) : une facture émise s'annule plutôt par un avoir.
 - Une facture d'achat importée de Qonto n'a qu'une ligne par taux : Qonto ne fournit pas les lignes des factures fournisseurs.
