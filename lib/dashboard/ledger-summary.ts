@@ -8,7 +8,7 @@
  * first digit is the class, the following digits subdivide it).
  */
 
-import { pcgAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatSettlementAccounts } from '@kledg/law'
+import { accountNumber, pcgAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatSettlementAccounts } from '@kledg/law'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { CASH_ACCOUNT_PREFIXES } from './cash-accounts'
 
@@ -22,6 +22,16 @@ function debitBalance(accounts: readonly AccountTotals[], prefixes: readonly str
 }
 
 const creditBalance = (accounts: readonly AccountTotals[], prefixes: readonly string[]) => -debitBalance(accounts, prefixes)
+
+/** Debit minus credit of the income statement accounts of a class (PCG art. 1111-1: class 6 charges, class 7 produits; @kledg/law accountNumber). */
+function classDebitBalance(accounts: readonly AccountTotals[], accountClass: 6 | 7): number {
+  let cents = 0
+  for (const a of accounts) {
+    const number = accountNumber(a.code)
+    if (number.kind === 'incomeStatement' && number.accountClass === accountClass) cents += a.debitCents - a.creditCents
+  }
+  return cents
+}
 
 function hasMovement(accounts: readonly AccountTotals[], prefixes: readonly string[]): boolean {
   return accounts.some((a) => prefixes.some((p) => a.code.startsWith(p)) && (a.debitCents !== 0 || a.creditCents !== 0))
@@ -38,7 +48,8 @@ function listLabel(code: string): string {
 }
 
 /**
- * Charges by post, class 6 subdivisions 60 to 65 (PCG, list of accounts:
+ * Charges by post, class 6 subdivisions 60 to 65 (the posts the dashboard
+ * shows, a Kledg choice; PCG, list of accounts:
  * 60 Achats, 61 Services extérieurs, 62 Autres services extérieurs, 63
  * Impôts, taxes et versements assimilés, 64 Charges de personnel, 65 Autres
  * charges de gestion courante), labels from @kledg/law pcgAccount.
@@ -100,8 +111,8 @@ export interface LedgerSummary {
 }
 
 export function summarizeLedger(accounts: readonly AccountTotals[]): LedgerSummary {
-  const produitsCents = creditBalance(accounts, ['7'])
-  const chargesCents = debitBalance(accounts, ['6'])
+  const produitsCents = -classDebitBalance(accounts, 7)
+  const chargesCents = classDebitBalance(accounts, 6)
   const ventesCents = creditBalance(accounts, MERCHANDISE_SALES)
   const coutCents = debitBalance(accounts, MERCHANDISE_COST)
   const hasMerchandise = hasMovement(accounts, [...MERCHANDISE_SALES, ...MERCHANDISE_COST])
