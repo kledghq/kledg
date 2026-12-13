@@ -46,10 +46,13 @@ import { termsOfTiers } from '@/lib/tiers/manage-tiers.service'
 import { accountCodeError } from '@/lib/tiers/rules'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
-import { computeInvoiceTotals, formatVatRate, isFrenchVatRate, parseQuantity, type InvoiceTotals } from './amounts'
+import { computeInvoiceTotals, formatVatRate, parseQuantity, type InvoiceTotals } from './amounts'
 import { assertInvoiceAmountsFit } from './amount-bounds'
 import { assertOutsideRunningSeries, loadNumberingSettings, lockInvoiceNumbers, peekNextNumber } from './numbering/series'
 import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
+import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './vat-rates'
+import { REVERSE_CHARGE_DEFAULT_RATE_BP, REVERSE_CHARGE_KINDS, reverseChargeNote, reverseChargeVatCents } from './reverse-charge'
+import { ossThresholdOn } from './oss-threshold.service'
 import { defaultDueDate, dueDateWarning, invoiceStatus, remainingCents, type InvoiceStatus } from './status'
 import { MAX_TERMS_DAYS } from '@/lib/reports/third-parties/payment-terms'
 import { checkApprovedState } from '@/lib/approved-state/guard'
@@ -82,6 +85,29 @@ const invoiceFields = {
   typeCode: z.enum(['380', '381']).default('380'),
   label: optionalText(500),
   lines: z.array(lineSchema, { error: 'Ajoutez au moins une ligne' }).min(1, 'Ajoutez au moins une ligne').max(200, '200 lignes au plus'),
+  /** A purchase whose VAT the company owes (reverse-charge.ts); null or absent: none. */
+  reverseCharge: z.enum(REVERSE_CHARGE_KINDS, { error: 'Autoliquidation inconnue' }).nullish(),
+  /** Rate self-assessed, in basis points; absent: the standard rate. */
+  reverseChargeRateBp: z.number({ error: 'Taux de TVA invalide' }).int().min(1).max(10000).nullish(),
+}
+
+/**
+ * Columns of the reverse charge of an invoice: only a purchase whose lines
+ * are all at 0 % (the invoice bears no VAT), at a French rate in force on
+ * the day of the invoice.
+ */
+function reverseChargeData(
+  direction: InvoiceDirection,
+  input: { reverseCharge?: (typeof REVERSE_CHARGE_KINDS)[number] | null; reverseChargeRateBp?: number | null; lines: ReadonlyArray<{ vatRateBp: number }>; issueDate: string },
+) {
+  if (!input.reverseCharge) return { reverseCharge: null, reverseChargeRateBp: null }
+  if (direction !== 'PURCHASE') throw new ValidationError('Seule une facture d’achat porte une TVA autoliquidée.')
+  if (input.lines.some((line) => line.vatRateBp !== 0)) {
+    throw new ValidationError('Une facture en autoliquidation ne porte pas de TVA\u00a0: passez toutes ses lignes à 0 %, Kledg calcule la TVA due par la société.')
+  }
+  const rateBp = input.reverseChargeRateBp ?? REVERSE_CHARGE_DEFAULT_RATE_BP
+  if (!isFrenchVatRateOn(rateBp, input.issueDate)) throw new ValidationError(`Le taux de ${formatVatRate(rateBp)} à autoliquider n’est pas un taux de TVA français.`)
+  return { reverseCharge: input.reverseCharge, reverseChargeRateBp: rateBp }
 }
 
 /**
@@ -309,6 +335,9 @@ export async function listInvoices(companyId: string, query: ListInvoicesQuery &
 
 const DETAIL_SELECT = {
   ...SUMMARY_SELECT,
+  vatCountry: true,
+  reverseCharge: true,
+  reverseChargeRateBp: true,
   sellerSiren: true,
   sellerVatNumber: true,
   buyerSiren: true,
@@ -341,10 +370,39 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
   const provisionalNumber =
     row.origin === 'AUTO' && row.number === null ? await peekNextNumber(db, companyId, row.typeCode, calendarDayOf(row.issueDate) as string).catch(() => null) : null
   const hasExempt = row.lines.some((l) => l.vatExemption !== null)
-  const companyMention = hasExempt ? ((await db.company.findUnique({ where: { id: companyId }, select: { vatExemptionMention: true } }))?.vatExemptionMention ?? null) : null
+  const sale = row.direction === 'SALE'
+  const ADDRESS = { select: { postalCode: true, country: true } } as const
+  const company =
+    hasExempt || sale ? await db.company.findUnique({ where: { id: companyId }, select: { vatExemptionMention: true, headquartersAddress: ADDRESS, address: ADDRESS } }) : null
+  // The seat decides the VAT territory; the company's address when no seat is recorded
+  const seat = company?.headquartersAddress ?? company?.address ?? null
+  const companyMention = hasExempt ? (company?.vatExemptionMention ?? null) : null
+  // A sale taxed in another member state: the 10 000 EUR threshold on what Kledg booked (oss-threshold.service.ts)
+  const day = calendarDayOf(row.issueDate) as string
+  const ossThreshold =
+    sale && row.vatCountry && row.typeCode !== '381'
+      ? await ossThresholdOn(companyId, day, { db, unpostedCents: row.entryId ? 0 : (parseCents(row.totalExclTax) ?? 0) })
+      : null
   return {
     ...summaryOf(row),
     provisionalNumber,
+    /** A sale taxed abroad while the sales taxed abroad are below the threshold of CGI art. 259 D, II, 1: right only with the option. */
+    ossThresholdWarning: ossThreshold?.warning ?? null,
+    /** A purchase whose VAT the company owes: the VAT Kledg books when the invoice is posted, and what to check (reverse-charge.ts). */
+    reverseCharge:
+      row.reverseCharge && row.reverseChargeRateBp
+        ? {
+            kind: row.reverseCharge,
+            rateBp: row.reverseChargeRateBp,
+            vatCents: reverseChargeVatCents(parseCents(row.totalExclTax) ?? 0, row.reverseChargeRateBp),
+            note: reverseChargeNote({ kind: row.reverseCharge, rateBp: row.reverseChargeRateBp, totalExclTaxCents: parseCents(row.totalExclTax) ?? 0, day }),
+          }
+        : null,
+    /** A sale at a rate of another French territory than the seller's (vat-rates.ts); never for a sale taxed in another member state. */
+    vatRateWarning:
+      sale && !row.vatCountry
+        ? vatRateTerritoryWarning({ ratesBp: row.lines.map((l) => l.vatRateBp), territory: vatTerritoryOf(seat?.postalCode, seat?.country), day: calendarDayOf(row.issueDate) as string })
+        : null,
     /** A sale due beyond the general rule of L441-10 (60 days or 45 days end of month): the reasons that allow it. */
     dueDateWarning: row.direction === 'SALE' ? dueDateWarning(calendarDayOf(row.issueDate) as string, calendarDayOf(row.dueDate) as string) : null,
     numberAssignedAt: row.numberAssignedAt?.toISOString() ?? null,
@@ -406,7 +464,7 @@ function prepareLines(
     const n = index + 1
     const quantity = parseQuantity(line.quantity)
     if (quantity === null || quantity <= 0) errors.push(`Ligne ${n} : la quantité est un nombre positif, trois décimales au plus.`)
-    if (!isFrenchVatRate(line.vatRateBp)) errors.push(`Ligne ${n} : ${formatVatRate(line.vatRateBp)} n’est pas un taux de TVA français.`)
+    if (!isFrenchVatRateOn(line.vatRateBp, vat.issueDate)) errors.push(`Ligne ${n} : ${formatVatRate(line.vatRateBp)} n’est pas un taux de TVA français.`)
     // The regime of the invoice date decides (CGI art. 293 B, II; CIBS art. L233-3 from 2027: the franchise ends on the
     // day a ceiling is exceeded). An exempt company (isVatExempt) is not refused: its exemptions are per operation (CGI
     // art. 261; CIBS art. L213-78 and following), a taxable sale carries VAT.
@@ -603,6 +661,7 @@ export async function createInvoice(
         dueDate: dayToDate(dueDate),
         typeCode: input.typeCode,
         label: input.label ?? null,
+        ...reverseChargeData(input.direction, input),
         ...partiesOf(input.direction, company, tiers),
         ...amountData(totals),
         lines: { create: lineRows(prepared, totals) },
@@ -700,6 +759,8 @@ export async function updateInvoice(companyId: string, id: string, input: Update
         dueDate: dayToDate(dueDate),
         typeCode: input.typeCode,
         label: input.label ?? null,
+        // Absent from the body: the invoice keeps its reverse charge (a caller that does not know the field)
+        ...(input.reverseCharge === undefined ? {} : reverseChargeData(current.direction, input)),
         ...partiesOf(current.direction, company, tiers),
         ...amountData(totals),
         lines: { create: lineRows(prepared, totals) },

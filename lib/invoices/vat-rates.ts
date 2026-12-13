@@ -1,0 +1,134 @@
+/**
+ * French VAT rates by territory and by day. Pure module without imports
+ * (the forms use it): the levels are held here and compared with
+ * `vatRates` of @kledg/law in the tests, so a change of rate in the law
+ * fails the tests until this table follows.
+ *
+ * Three territories apply French VAT at their own rates:
+ * - mainland France: 20 %, 10 %, 5,5 %, and 2,1 % for the operations the
+ *   law names one by one (press, reimbursed medicines...);
+ * - Corsica: the mainland rates, and the particular rates of 13 % and
+ *   0,9 %;
+ * - Guadeloupe, Martinique and La Réunion: 8,5 %, 2,1 %, and the particular
+ *   rates of 1,75 % and 1,05 %. In Guyane and Mayotte VAT is provisionally
+ *   not applicable (CGI art. 294, 1): no rate, no territory here.
+ *
+ * Sources, until 2026-12-31: CGI art. 278
+ * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000026950057),
+ * 279 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053562872),
+ * 278-0 bis (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053562844),
+ * 296 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000028419532),
+ * 296 bis (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006309578),
+ * 297 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048827176).
+ * From 2027-01-01: CIBS art. L213-151
+ * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054526012),
+ * which names the five levels (normal, intermédiaire, réduit, très réduit,
+ * nul) for each territory.
+ *
+ * The rate of an operation follows the place where it is taxed, not the
+ * seat of the seller: a mainland company working on a building in Corsica
+ * or in La Réunion bills that territory's rate. So a rate of another
+ * territory is a warning on a sale, never a refusal; a rate of no
+ * territory is refused (isFrenchVatRate, amounts.ts).
+ */
+
+export type VatTerritory = 'mainland' | 'corsica' | 'overseas'
+
+interface RateVersion {
+  /** First day of the version (yyyy-mm-dd). */
+  from: string
+  ratesBp: Record<VatTerritory, readonly number[]>
+}
+
+/**
+ * Versions of the rates, oldest first. The levels have not moved since
+ * 2014-01-01 (20 % and 10 % replaced 19,6 % and 7 % that day); earlier days
+ * are not held, as in @kledg/law.
+ */
+const VERSIONS: readonly RateVersion[] = [
+  {
+    from: '2014-01-01',
+    ratesBp: {
+      mainland: [2000, 1000, 550, 210, 0],
+      corsica: [2000, 1300, 1000, 550, 210, 90, 0],
+      overseas: [850, 210, 175, 105, 0],
+    },
+  },
+]
+
+/** First day the rates are held for. */
+export const VAT_RATES_HELD_FROM = VERSIONS[0].from
+
+const TERRITORIES: readonly VatTerritory[] = ['mainland', 'corsica', 'overseas']
+
+function versionOn(day: string): RateVersion | null {
+  let found: RateVersion | null = null
+  for (const version of VERSIONS) if (version.from <= day) found = version
+  return found
+}
+
+/** Rates in force in a territory on a day (basis points, highest first); null before the first version held. */
+export function vatRatesOfTerritory(territory: VatTerritory, day: string): readonly number[] | null {
+  return versionOn(day)?.ratesBp[territory] ?? null
+}
+
+/** Every French rate in force on a day, all territories together, highest first; null before the first version held. */
+export function frenchVatRatesOn(day: string): number[] | null {
+  const version = versionOn(day)
+  if (!version) return null
+  return [...new Set(TERRITORIES.flatMap((t) => version.ratesBp[t]))].sort((a, b) => b - a)
+}
+
+/**
+ * Whether a rate is a French VAT rate on a day, in any territory. A day
+ * before the first version held is judged on that version (Kledg holds no
+ * older rate).
+ */
+export function isFrenchVatRateOn(rateBp: number, day: string): boolean {
+  return (frenchVatRatesOn(day) ?? frenchVatRatesOn(VAT_RATES_HELD_FROM) ?? []).includes(rateBp)
+}
+
+/**
+ * VAT territory of a company from the postal code of its seat: 20xxx is
+ * Corsica, 971 Guadeloupe, 972 Martinique and 974 La Réunion are the
+ * overseas departments where VAT applies (CGI art. 294 and 296). Null where
+ * French VAT does not apply (Guyane 973, Mayotte 976, the other overseas
+ * collectivities, a seat abroad) or when the code is not a French one.
+ */
+export function vatTerritoryOf(postalCode: string | null | undefined, country: string | null | undefined = 'FR'): VatTerritory | null {
+  if (country && country !== 'FR') return null
+  const code = (postalCode ?? '').replace(/\s/g, '')
+  if (!/^\d{5}$/.test(code)) return null
+  if (code.startsWith('20')) return 'corsica'
+  if (/^97[124]/.test(code)) return 'overseas'
+  if (/^9[78]/.test(code)) return null
+  return 'mainland'
+}
+
+const TERRITORY_NAMES: Record<VatTerritory, string> = {
+  mainland: 'en France métropolitaine',
+  corsica: 'en Corse',
+  overseas: 'en Guadeloupe, en Martinique et à La Réunion',
+}
+
+const percent = (rateBp: number) => `${String(rateBp / 100).replace('.', ',')} %`
+
+/**
+ * Warning (French) on a sale whose rates are not all rates of the seller's
+ * territory on the day of the invoice: the rate is one of another French
+ * territory, right only when the operation is taxed there. Null when every
+ * rate is one of the territory, when the territory is unknown or the day
+ * is before the rates held.
+ */
+export function vatRateTerritoryWarning(input: { ratesBp: readonly number[]; territory: VatTerritory | null; day: string }): string | null {
+  if (!input.territory) return null
+  const own = vatRatesOfTerritory(input.territory, input.day)
+  if (!own) return null
+  const foreign = [...new Set(input.ratesBp.filter((rate) => !own.includes(rate)))].sort((a, b) => b - a)
+  if (foreign.length === 0) return null
+  const elsewhere = TERRITORIES.filter((t) => t !== input.territory && foreign.some((rate) => vatRatesOfTerritory(t, input.day)?.includes(rate)))
+  const source = input.day >= '2027-01-01' ? 'CIBS art. L213-151' : 'CGI art. 278 à 279, 296 et 297'
+  return `${foreign.length > 1 ? 'Les taux de' : 'Le taux de'} ${foreign.map(percent).join(', ')} ${foreign.length > 1 ? 'ne sont pas des taux applicables' : 'n’est pas un taux applicable'} ${TERRITORY_NAMES[input.territory]}, où la société a son siège${
+    elsewhere.length > 0 ? ` : ${foreign.length > 1 ? 'ils s’appliquent' : 'il s’applique'} ${elsewhere.map((t) => TERRITORY_NAMES[t]).join(' ou ')}` : ''
+  }. Vérifiez que l’opération y est bien taxée (${source}).`
+}

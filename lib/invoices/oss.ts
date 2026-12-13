@@ -4,12 +4,16 @@
  * Stripe import, the posting of an invoice and the VAT returns.
  *
  * - Which sales: B2C distance sales of goods and B2C services whose place of
- *   taxation is the member state of consumption (CGI art. 258 A and 259 D:
- *   above the 10 000 EUR threshold of art. 259 D, 2, or by option), declared
- *   and paid in France through the OSS return (CGI art. 298 sexdecies G,
- *   Directive 2006/112/CE art. 369a to 369k). Kledg takes the member state
- *   and the rate the seller's tool (Stripe Tax) applied; it does not judge
- *   the threshold.
+ *   taxation is the member state of consumption: above the 10 000 EUR
+ *   threshold, or by option (until 2026-12-31: CGI art. 258 A for the goods,
+ *   art. 259 D, II, 1 for the threshold of a seller established in France
+ *   and II, 2 for its option; from 2027-01-01: CIBS art. L232-16 and
+ *   L232-18), declared and paid in France through the OSS return (CGI art.
+ *   298 sexdecies G, Directive 2006/112/CE art. 369a to 369k). Kledg takes
+ *   the member state and the rate the seller's tool (Stripe Tax) applied,
+ *   and checks them against the threshold on what it booked
+ *   (oss-threshold.service.ts): an invoice taxed abroad while the sales
+ *   taxed abroad are below the threshold carries a warning.
  * - Account: their VAT is owed to the other member state, paid through the
  *   OSS return, never on the CA3. The PCG names no account for it; Kledg
  *   opens 44579 "TVA collectée due dans un autre État membre (guichet

@@ -36,6 +36,10 @@ interface Detail {
   dueDate: string
   /** A sale due beyond the general rule of L441-10, with the cases that allow it. */
   dueDateWarning?: string | null
+  vatRateWarning?: string | null
+  ossThresholdWarning?: string | null
+  /** A purchase whose VAT the company owes: what Kledg books and what to check. */
+  reverseCharge?: { kind: string; rateBp: number; vatCents: number; note: string } | null
   label: string | null
   status: InvoiceStatus
   source: 'MANUAL' | 'QONTO' | 'STRIPE' | 'E_INVOICE'
@@ -205,8 +209,9 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
     )
   const recordPayment = (entryLineId: string) =>
     run(async () => {
-      const result = (await send(`/api/invoices/${invoiceId}/payments`, 'POST', { entryLineId })) as { letteringPending: string | null; lettered: boolean; letteringCode: string | null }
+      const result = (await send(`/api/invoices/${invoiceId}/payments`, 'POST', { entryLineId })) as { letteringPending: string | null; lettered: boolean; letteringCode: string | null; advancePaymentWarning?: string | null }
       if (result.letteringPending) toast.info(result.letteringPending)
+      if (result.advancePaymentWarning) toast.warning(result.advancePaymentWarning)
       else if (result.lettered) toast.info(`Facture lettrée ${result.letteringCode} avec ses règlements`)
     }, 'Règlement enregistré')
   const removePayment = async (paymentId: string) => {
@@ -467,6 +472,21 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
             {invoice.dueDateWarning ? (
               <p className="text-muted-foreground text-sm" data-testid="due-date-warning">
                 {invoice.dueDateWarning}
+              </p>
+            ) : null}
+            {invoice.vatRateWarning ? (
+              <p className="text-muted-foreground text-sm" data-testid="vat-rate-warning">
+                {invoice.vatRateWarning}
+              </p>
+            ) : null}
+            {invoice.reverseCharge ? (
+              <p className="text-muted-foreground text-sm" data-testid="reverse-charge-note">
+                {invoice.reverseCharge.note}
+              </p>
+            ) : null}
+            {invoice.ossThresholdWarning ? (
+              <p className="text-muted-foreground text-sm" data-testid="oss-threshold-warning">
+                {invoice.ossThresholdWarning}
               </p>
             ) : null}
             {invoice.vatExemptionMentions?.length ? (

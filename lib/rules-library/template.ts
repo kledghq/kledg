@@ -57,8 +57,8 @@ const CATEGORY_IDS = RULE_TEMPLATE_CATEGORIES.map((c) => c.id) as [RuleTemplateC
  *   opted, mixed sellers): VAT detected by the bank only, no fallback rate;
  *   needs a source;
  * - `self-assessed`: a supplier established outside France, VAT
- *   autoliquidée at 20 % on 44566 and 4452 (CGI art. 283, 2); needs a
- *   source;
+ *   autoliquidée at 20 % on 44566 and 4452 (CGI art. 283, 2 until
+ *   2026-12-31, CIBS art. L215-5 from 2027-01-01); needs a source;
  * - `partial`: VAT deductible on a share of the amount only (fuel of
  *   passenger cars): a percentage line with VAT, the rest without; needs a
  *   source;
@@ -95,6 +95,12 @@ const TemplateLineSchema = z.object({
   vatType: z.enum(['none', 'deductible', 'intracom', 'import', 'collectible']).optional(),
   vatRateSource: z.enum(['fixed', 'transaction']).optional(),
   vatRate: z.number().min(0).max(100).optional(),
+  /**
+   * The rate in Guadeloupe, Martinique and La Réunion when the law sets
+   * another one there for the operation (press: 1,05 %): taken instead of
+   * `vatRate` for a company seated there (vatRateOfLine).
+   */
+  overseasVatRate: z.number().min(0).max(100).optional(),
   vatAccountCode: pcgCode.optional(),
   vatAccount2Code: pcgCode.optional(),
   /** Collected VAT on the debit side: a refund, which reverses the VAT of the sale (entry-line-calculator.ts). */
@@ -158,6 +164,15 @@ export function detectedVatLine(accountCode: string): RuleTemplateLine {
   return { accountCode, lineType: 'debit', amountType: 'full', vatType: 'deductible', vatRateSource: 'transaction', vatAccountCode: '44566' }
 }
 
+/**
+ * Fallback rate of a template line for a company: `overseasVatRate` when
+ * the line has one and the company's seat is in Guadeloupe, Martinique or
+ * La Réunion (lib/invoices/vat-rates.ts vatTerritoryOf), else `vatRate`.
+ */
+export function vatRateOfLine(line: Pick<RuleTemplateLine, 'vatRate' | 'overseasVatRate'>, territory: 'mainland' | 'corsica' | 'overseas' | null): number | undefined {
+  return territory === 'overseas' && line.overseasVatRate !== undefined ? line.overseasVatRate : line.vatRate
+}
+
 /** Expense line with VAT deductible at a reduced rate, detected by the bank, `rate` when it detects nothing. */
 export function reducedVatLine(accountCode: string, rate: number): RuleTemplateLine {
   return { accountCode, lineType: 'debit', amountType: 'full', vatType: 'deductible', vatRateSource: 'transaction', vatRate: rate, vatAccountCode: '44566' }
@@ -166,7 +181,8 @@ export function reducedVatLine(accountCode: string, rate: number): RuleTemplateL
 /**
  * Service bought from a supplier established outside France: the amount
  * paid is the price without VAT, the company self-assesses 20 % (deductible
- * on 44566, due on 4452), CGI art. 283, 2. `intracom` for a supplier in the
+ * on 44566, due on 4452), CGI art. 283, 2 until 2026-12-31, CIBS art.
+ * L215-5 from 2027-01-01. `intracom` for a supplier in the
  * European Union, `import` outside it: the entry is the same.
  */
 export function selfAssessedLine(accountCode: string, vatType: 'intracom' | 'import'): RuleTemplateLine {

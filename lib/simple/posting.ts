@@ -31,7 +31,8 @@
  *    bank opted, CGI art. 261 C, 1° and 260 B): the VAT the bank read is
  *    deducted, none otherwise.
  *    A service of a supplier established outside France (rule
- *    `self-assessed`, CGI art. 259, 1° and 283, 2): the amount paid is the
+ *    `self-assessed`, CGI art. 259, 1° and 283, 2 until 2026-12-31, CIBS
+ *    art. L211-92 and L215-5 from 2027-01-01): the amount paid is the
  *    price without VAT; the VAT at the category's rate is due on 4452 and
  *    deducted on 44566, as the rules library templates book it.
  *
@@ -48,6 +49,7 @@
 
 import { trustedBankVatCents } from '@/lib/banking/bank-vat'
 import { vatOnBaseCents } from '@/lib/invoices/amounts'
+import { vatCitation } from '@/lib/invoices/vat-citations'
 import { deductibleVatCents, selfAssessedSplit } from '@/lib/vat-deduction/share'
 import { wholePercentOf } from '@/lib/utils/money'
 import { recoverableVatByRule, vatIncludedCents, RECOVERY_LABELS } from '@/lib/expense-reports/vat-recovery'
@@ -160,6 +162,8 @@ export interface PostingInput {
    * (isExploitantMeal tells when). Null or absent: no split.
    */
   exploitantMeal?: { year: number } | null
+  /** Day of the bank payment (yyyy-mm-dd): the notes cite the text in force that day. Absent: a preview, today's text. */
+  day?: string
 }
 
 /** Whether a resolved meal answer is the meal alone of the exploitant (the caller checks the company is at IR). */
@@ -192,7 +196,24 @@ export function buildPostingLines(input: PostingInput): PostingPlan {
 export const VAT_SELF_ASSESSED = '4452'
 
 const DETECTED_NONE_NOTE = 'Opération exonérée (CGI art. 261 C, 1°)\u00a0: aucune TVA lue sur la facture'
-const SELF_ASSESSED_NOTE = 'TVA autoliquidée\u00a0: fournisseur établi hors de France (CGI art. 259, 1° et 283, 2)'
+/**
+ * Note of a self-assessed service, with the text in force on the day of
+ * the payment (lib/invoices/vat-citations.ts). The entry is dated on the
+ * bank payment, while this VAT is due when the service is performed, or on
+ * an advance payment (CGI art. 269, 2, b bis,
+ * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827;
+ * CIBS art. L214-7 from 2027-01-01,
+ * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525645): a
+ * payment in advance or on the spot (a card subscription) is on the right
+ * day, a service paid after it was performed in an earlier period is not.
+ * Kledg does not know the day of the service: the note says so, for the
+ * accountant who validates the entry.
+ */
+function selfAssessedNote(day: string | undefined): string {
+  // Without a day (a preview): the text in force today
+  const on = day ?? new Date().toISOString().slice(0, 10)
+  return `TVA autoliquidée\u00a0: fournisseur établi hors de France (${vatCitation('servicePlace', on)} et ${vatCitation('customerLiable', on).replace(/^(CGI|CIBS) art\. /, '')}). Datée du paiement\u00a0: si la prestation a été réalisée sur une période antérieure, sa TVA était exigible à cette date (${vatCitation('reverseChargedServiceDue', on)}) et se déclare sur cette période`
+}
 
 const coefficientNote = (ratio: number) => `Coefficient de déduction provisoire\u00a0: ${wholePercentOf(ratio)} % de la TVA récupérable (CGI ann. II art. 206)`
 
@@ -209,7 +230,8 @@ function selfAssessedPlan(input: PostingInput, line: (accountCode: string, cents
   // Due in full, deducted at the coefficient, the rest in the charge (lib/vat-deduction/share.ts)
   const split = selfAssessedSplit(vatCents, input.recoveryRatio)
   const recoverable = split.deductibleCents
-  const vatNote = input.recoveryRatio !== null ? `${SELF_ASSESSED_NOTE}. ${coefficientNote(input.recoveryRatio)}` : SELF_ASSESSED_NOTE
+  const note = selfAssessedNote(input.day)
+  const vatNote = input.recoveryRatio !== null ? `${note}. ${coefficientNote(input.recoveryRatio)}` : note
   const due: CounterpartLine =
     side === 'debit'
       ? { accountCode: VAT_SELF_ASSESSED, debitCents: 0, creditCents: split.dueCents, role: 'vat' }

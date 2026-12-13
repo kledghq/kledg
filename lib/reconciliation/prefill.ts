@@ -13,6 +13,7 @@ import { findMatchingRules } from '@/lib/transactions/rule-service'
 import { prepareRuleEntry } from '@/lib/transactions/rule-executor'
 import type { EnrichedTransaction } from '@/lib/transactions/types'
 import { toCents } from '@/lib/utils/money'
+import { FRENCH_VAT_RATES_BP } from '@/lib/invoices/amounts'
 import { formatIsoDateFr, toIsoDateUtc } from '@/lib/utils/date'
 import { transactionOfCompany } from '@/lib/api/resources'
 import { normalizeBankSide } from '@/lib/banking/side'
@@ -51,8 +52,13 @@ export function enrichTransaction(transaction: Transaction): EnrichedTransaction
   }
 }
 
-/** French VAT rates (CGI art. 278 to 281 nonies, Corse and DOM rates included). */
-const KNOWN_VAT_RATES = [20, 13, 10, 8.5, 5.5, 2.1, 1.75, 1.05, 0.9]
+/**
+ * French VAT rates in percent, Corsica and the overseas departments
+ * included: the one list of lib/invoices/amounts.ts (kept equal to the
+ * rates of the law by territory and by day, lib/invoices/vat-rates.ts),
+ * without the zero rate.
+ */
+const KNOWN_VAT_RATES = FRENCH_VAT_RATES_BP.filter((rateBp) => rateBp > 0).map((rateBp) => rateBp / 100)
 
 /** VAT rate implied by lines (deductible or collected VAT over the tax-free base), snapped to a legal rate. */
 function vatRateOf(lines: Array<{ accountCode: string; debitCents: number; creditCents: number }>): number | null {

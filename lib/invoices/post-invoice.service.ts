@@ -33,7 +33,8 @@ import { writeAuditLog } from '@/lib/audit'
 import { DEFAULT_COLLECTIVE } from '@/lib/tiers/rules'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
-import { formatVatRate, isFrenchVatRate } from './amounts'
+import { formatVatRate } from './amounts'
+import { isFrenchVatRateOn } from './vat-rates'
 import { isOssCountry, MAX_EU_VAT_RATE_BP, OSS_VAT_ACCOUNT, OSS_VAT_ACCOUNT_LABEL } from './oss'
 import { accountByRoot, accountsByCode } from './ledger-accounts'
 import { invoiceName, lockInvoice, INVOICE_NOT_FOUND } from './manage-invoices.service'
@@ -49,6 +50,10 @@ export const VAT_ACCOUNT_ROOTS: Record<VatAccountKey, { root: string; label: str
   collectedPending: { root: '44574', label: 'TVA collectée en attente d’encaissement' },
   collectedOss: { root: OSS_VAT_ACCOUNT, label: OSS_VAT_ACCOUNT_LABEL },
   deductiblePending: { root: '44588', label: 'TVA déductible en attente de paiement' },
+  // Same account: the VAT of a fixed asset that is a service waits there too, and moves to 44562 when paid
+  deductibleFixedAssetsPending: { root: '44588', label: 'TVA déductible en attente de paiement' },
+  // VAT the company owes on a reverse charged purchase (PCG art. 932-1: 4452 "TVA due intracommunautaire")
+  selfAssessedDue: { root: '4452', label: 'TVA due intracommunautaire' },
 }
 
 /**
@@ -67,7 +72,7 @@ export async function pendingDeductibleAccountId(tx: Prisma.TransactionClient, c
  * 44579, the VAT due in another member state through the one-stop shop
  * (oss.ts).
  */
-export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'collectedOss'): Promise<string> {
+export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collectedOss' | 'selfAssessedDue'): Promise<string> {
   const { root, label } = VAT_ACCOUNT_ROOTS[key]
   const found = await loadRootAccount(tx, companyId, fiscalYear.id, root)
   if (found) return found.id
@@ -120,6 +125,8 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
         issueDate: true,
         totalInclTax: true,
         vatCountry: true,
+        reverseCharge: true,
+        reverseChargeRateBp: true,
         tiers: { select: { name: true, auxiliaryAccountNumber: true, collectiveAccountCode: true, defaultAccountCode: true, vatOnDebits: true } },
         lines: { orderBy: { position: 'asc' }, select: { label: true, totalExclTax: true, vatRateBp: true, accountCode: true, nature: true, fixedAsset: true } },
         vatBreakdown: { select: { vatRateBp: true, baseAmount: true, vatAmount: true } },
@@ -150,11 +157,18 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       const outOfRange = invoice.vatBreakdown.find((row) => row.vatRateBp < 0 || row.vatRateBp > MAX_EU_VAT_RATE_BP)
       if (outOfRange) throw new ValidationError(`Le taux de ${formatVatRate(outOfRange.vatRateBp)} n’est pas un taux de TVA de l’Union : corrigez la facture.`)
     }
-    const unknownRate = ossCountry ? undefined : invoice.vatBreakdown.find((row) => !isFrenchVatRate(row.vatRateBp))
+    // A French rate in force on the day of the invoice, in any territory (vat-rates.ts)
+    const unknownRate = ossCountry ? undefined : invoice.vatBreakdown.find((row) => !isFrenchVatRateOn(row.vatRateBp, day))
     if (unknownRate) {
       throw new ValidationError(
         `Le taux de ${formatVatRate(unknownRate.vatRateBp)} n’est pas un taux de TVA français : Kledg ne comptabilise pas cette facture (TVA étrangère ou autoliquidation à saisir à la main).`,
       )
+    }
+
+    // A purchase whose VAT the company owes: self-assessed at a French rate in force on the day of the invoice
+    const reverseCharge = invoice.reverseCharge && invoice.reverseChargeRateBp ? { kind: invoice.reverseCharge, rateBp: invoice.reverseChargeRateBp } : null
+    if (reverseCharge && !isFrenchVatRateOn(reverseCharge.rateBp, day)) {
+      throw new ValidationError(`Le taux de ${formatVatRate(reverseCharge.rateBp)} à autoliquider n’est pas un taux de TVA français au ${formatIsoDateFr(day)}\u00a0: corrigez la facture.`)
     }
 
     // A standard journal Kledg posts to: created when missing (lib/accounting/journal-by-code.ts)
@@ -200,12 +214,14 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       vatExempt: company.isVatExempt && deductionPercent === undefined,
       deductionPercent,
       ossCountry,
+      reverseCharge,
     })
     const vatAccounts: Partial<Record<VatAccountKey, string>> = {}
     for (const key of needed) {
       const { root, label } = VAT_ACCOUNT_ROOTS[key]
       vatAccounts[key] =
-        key === 'deductiblePending' || key === 'collectedOss'
+        // 4452 is in the PCG list, yet a chart imported from elsewhere may lack it: opened like the others
+        key === 'deductiblePending' || key === 'deductibleFixedAssetsPending' || key === 'collectedOss' || key === 'selfAssessedDue'
           ? await openedVatAccountId(tx, companyId, fiscalYear, key)
           : (await accountByRoot(tx, companyId, fiscalYear, root, label)).id
     }
@@ -233,6 +249,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       vatExempt: company.isVatExempt && deductionPercent === undefined,
       deductionPercent,
       ossCountry,
+      reverseCharge,
     })
 
     const entry = await createEntryInTx(tx, {

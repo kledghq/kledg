@@ -39,6 +39,7 @@
  */
 
 import type { VatRule } from '@/lib/expense-reports/categories'
+import { vatCitationBoth } from '@/lib/invoices/vat-citations'
 
 /**
  * Expense (a debit, usually), income (a credit), a movement that is neither
@@ -57,7 +58,8 @@ export type CategoryKind = 'expense' | 'income' | 'other' | 'refund'
  *   receipt is deducted, none when it reads nothing (the rules library
  *   template "qonto-frais" books the same);
  * - `self-assessed`: a service of a supplier established outside France
- *   (CGI art. 259, 1° and 283, 2): the amount paid holds no French VAT, the
+ *   (CGI art. 259, 1° and 283, 2 until 2026-12-31, CIBS art. L211-92 and
+ *   L215-5 from 2027-01-01): the amount paid holds no French VAT, the
  *   company self-assesses it at the category's rate on the amount (4452)
  *   and deducts it (44566), as the rules library templates of foreign
  *   suppliers book it (lib/simple/foreign-suppliers.ts).
@@ -224,8 +226,9 @@ const RENT_VAT: Question = {
 /**
  * Software, hosting and advertising are often bought from suppliers
  * established outside France, who bill a French business without French
- * VAT: the service is taxed in France (CGI art. 259, 1°) and the customer
- * pays the VAT (CGI art. 283, 2), self-assessed and deducted in the same
+ * VAT: the service is taxed in France (CGI art. 259, 1° until 2026-12-31,
+ * CIBS art. L211-92 from 2027-01-01) and the customer pays the VAT (CGI
+ * art. 283, 2, then CIBS art. L215-5), self-assessed and deducted in the same
  * entry (BOI-TVA-DECLA-10-10-20). A supplier the rules library knows
  * (lib/simple/foreign-suppliers.ts) is answered for the user; the answer is
  * kept for the same counterparty.
@@ -240,7 +243,7 @@ export const SUPPLIER_VAT: Question = {
   ],
   reusable: true,
   defaultAnswerId: 'french',
-  source: 'CGI art. 259, 1° (lieu des services entre assujettis) et 283, 2 (TVA due par le preneur) ; BOI-TVA-DECLA-10-10-20',
+  source: `${vatCitationBoth('servicePlace')} (lieu des services entre assujettis) ; ${vatCitationBoth('customerLiable')} (TVA due par le preneur) ; BOI-TVA-DECLA-10-10-20`,
 }
 
 /**

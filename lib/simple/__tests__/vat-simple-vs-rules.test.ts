@@ -13,6 +13,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { vatDueRule } from '@kledg/law'
 import { bankText, matchDictionary, PAYEES } from '../payees'
 import { findCategory, SUPPLIER_VAT } from '../categories'
 import { foreignSupplierOf, supplierVatAnswerOf } from '../foreign-suppliers'
@@ -41,6 +42,17 @@ describe('foreign SaaS and ads: self-assessed, as the rules library books them (
       ['4452', 0, 200],
     ])
     expect(plan.vatNote).toMatch(/autoliquidée/)
+    // Dated on the payment: the note says when this VAT was due, with the text in force that day (GAPS 35, 38)
+    const category = findCategory('logiciels')!
+    const resolution = resolvePosting(category, { [SUPPLIER_VAT.id]: 'foreign' }, 1000, null)
+    if (resolution.status !== 'ready') throw new Error(resolution.status)
+    const noted = (day: string) => buildPostingLines({ category, posting: resolution.posting, side: 'debit', amountCents: 1000, recoveryRatio: null, day }).vatNote
+    expect(noted('2026-12-31')).toContain('CGI art. 259, 1° et 283, 2')
+    expect(noted('2026-12-31')).toContain('sa TVA était exigible à cette date (CGI art. 269, 2, b bis)')
+    expect(noted('2027-01-01')).toContain('CIBS art. L211-92 et L215-5')
+    expect(noted('2027-01-01')).toContain('CIBS art. L214-7')
+    expect(vatDueRule({ asOf: '2026-12-31', operation: 'reverse_charged_services' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: true })
+    expect(vatDueRule({ asOf: '2027-01-01', operation: 'reverse_charged_services' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: true })
     // The template of the rules library: the whole 10,00 on 6511, 20 % self-assessed
     const line = ruleTemplateById('notion')!.lines[0]
     expect(line.vatType).toBe('import')

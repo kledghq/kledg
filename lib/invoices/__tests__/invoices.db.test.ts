@@ -267,6 +267,27 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       expect(await findSamePurchaseInvoice(prisma, books.companyId, { ...doc, totalInclTaxCents: 99900, issueDate: new Date('2026-05-01T00:00:00Z') })).toBeNull()
     })
 
+    it('warns on a sale at a rate of another French territory than the seat, and refuses a rate of none (GAPS 23)', async () => {
+      const sale = { direction: 'SALE' as const, tiersId: books.customerId, issueDate: '2026-04-06', typeCode: '380' as const }
+      // No seat recorded: the territory is unknown, nothing to say
+      const unknown = await invoices.createInvoice(books.companyId, { ...sale, number: 'V-G23-0', lines: [line('Travaux', '1', 10000, 850)] })
+      expect(unknown.vatRateWarning).toBeNull()
+      const address = await prisma.address.create({ data: { companyId: books.companyId, street: '1 rue de la Paix', postalCode: '75002', city: 'Paris' } })
+      await prisma.company.update({ where: { id: books.companyId }, data: { headquartersAddressId: address.id } })
+      try {
+        const overseas = await invoices.createInvoice(books.companyId, { ...sale, number: 'V-G23-1', lines: [line('Travaux à La Réunion', '1', 10000, 850)] })
+        expect(overseas.vatRateWarning).toMatch(/8,5\u202f% n’est pas un taux applicable en France métropolitaine/)
+        const mainland = await invoices.createInvoice(books.companyId, { ...sale, number: 'V-G23-2', lines: [line('Conseil', '1', 10000, 2000)] })
+        expect(mainland.vatRateWarning).toBeNull()
+        // A purchase is billed at the supplier's rates: never a warning
+        const purchase = await invoices.createInvoice(books.companyId, { direction: 'PURCHASE', tiersId: books.supplierId, number: 'FA-G23', issueDate: '2026-04-06', typeCode: '380', lines: [line('Hôtel à Ajaccio', '1', 10000, 1000)] })
+        expect(purchase.vatRateWarning).toBeNull()
+        await expect(invoices.createInvoice(books.companyId, { ...sale, number: 'V-G23-3', lines: [line('Conseil', '1', 10000, 1960)] })).rejects.toThrow(/n’est pas un taux de TVA français/)
+      } finally {
+        await prisma.company.update({ where: { id: books.companyId }, data: { headquartersAddressId: null } })
+      }
+    })
+
     it('posts the VAT of a purchase on a class 2 account to 44562 even without the fixed asset flag (#137)', async () => {
       const invoice = await invoices.createInvoice(books.companyId, {
         direction: 'PURCHASE',
@@ -548,6 +569,138 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       expect(debitLines.find((l) => l.code === '445660')).toMatchObject({ debit: '20' })
       expect(debitLines.find((l) => l.code === '44588')).toBeUndefined()
       await tiersSvc.updateTiers(books.companyId, books.supplierId, { vatOnDebits: false })
+    })
+
+    it('deducts the VAT of a fixed asset that is a service once paid: 44588 on the invoice, 44562 with the payments (CGI art. 271, I, 2 with 269, 2, c; GAPS 33)', async () => {
+      const invoice = await invoices.createInvoice(books.companyId, {
+        direction: 'PURCHASE',
+        tiersId: books.supplierId,
+        number: 'FA-G33',
+        issueDate: '2026-03-17',
+        typeCode: '380',
+        lines: [line('Logiciel sur mesure', '1', 100000, 2000, { accountCode: '2183' }), line('Formation', '1', 50000, 2000), line('Écran', '1', 30000, 2000, { accountCode: '2183', nature: 'GOODS' })],
+      })
+      const posted = await posting.postInvoice(books.companyId, invoice.id)
+      const lines = await entryLines(posted.entryId)
+      // The good: 60,00 on 44562 at once; the services wait: 200,00 (fixed asset) and 100,00
+      expect(lines.filter((l) => l.code === '445620').map((l) => l.debit)).toEqual(['60'])
+      expect(lines.filter((l) => l.code === '44588').map((l) => l.debit).sort()).toEqual(['100', '200'])
+      await svc.validateEntries(books.companyId, [posted.entryId])
+
+      // 2 160,00 in all: a first payment of a third, then the rest
+      const first = await payments.recordInvoicePayment(books.companyId, invoice.id, await books.payment('supplier', '2026-04-10', '720.00'), { now: NOW })
+      const firstMove = await entryLines(first.vatTransferEntryId!)
+      expect(firstMove).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ code: '445620', debit: '66.67' }),
+          expect.objectContaining({ code: '445660', debit: '33.33' }),
+          expect.objectContaining({ code: '44588', credit: '100' }),
+        ]),
+      )
+      const last = await payments.recordInvoicePayment(books.companyId, invoice.id, await books.payment('supplier', '2026-05-11', '1440.00'), { now: NOW })
+      const lastMove = await entryLines(last.vatTransferEntryId!)
+      expect(lastMove).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ code: '445620', debit: '133.33' }),
+          expect.objectContaining({ code: '445660', debit: '66.67' }),
+          expect.objectContaining({ code: '44588', credit: '200' }),
+        ]),
+      )
+    })
+
+    it('books the VAT the company owes on a reverse charged purchase: 4452 due, 44566 deducted, nothing waiting (CGI art. 283, 2 and 2 bis; GAPS 45)', async () => {
+      const invoice = await invoices.createInvoice(books.companyId, {
+        direction: 'PURCHASE',
+        tiersId: books.supplierId,
+        number: 'FA-G45',
+        issueDate: '2026-03-18',
+        typeCode: '380',
+        lines: [line('Abonnement logiciel', '1', 100000, 0)],
+        reverseCharge: 'FOREIGN_SERVICES',
+      })
+      // The standard rate when none is given
+      expect(invoice.reverseCharge).toMatchObject({ kind: 'FOREIGN_SERVICES', rateBp: 2000, vatCents: 20000 })
+      expect(invoice.reverseCharge!.note).toContain('CGI art. 283, 2')
+      expect(invoice.totalInclTaxCents).toBe(100000)
+      const posted = await posting.postInvoice(books.companyId, invoice.id)
+      const lines = await entryLines(posted.entryId)
+      expect(lines.filter((l) => l.code.startsWith('4452')).map((l) => l.credit)).toEqual(['200'])
+      expect(lines.filter((l) => l.code.startsWith('44566')).map((l) => l.debit)).toEqual(['200'])
+      expect(lines.some((l) => l.code === '44588')).toBe(false)
+      // The supplier is owed the price without VAT
+      expect(lines.filter((l) => l.code.startsWith('401')).map((l) => l.credit)).toEqual(['1000'])
+    })
+
+    it('refuses a reverse charge on an invoice that bears VAT, on a sale, or at a rate that is not French (GAPS 45)', async () => {
+      const purchase = { direction: 'PURCHASE' as const, tiersId: books.supplierId, issueDate: '2026-03-18', typeCode: '380' as const }
+      await expect(invoices.createInvoice(books.companyId, { ...purchase, number: 'FA-G45-B', lines: [line('Marchandises', '1', 100000, 2000)], reverseCharge: 'INTRA_EU_ACQUISITION' })).rejects.toThrow(/ne porte pas de TVA/)
+      await expect(
+        invoices.createInvoice(books.companyId, { ...purchase, number: 'FA-G45-C', lines: [line('Marchandises', '1', 100000, 0)], reverseCharge: 'INTRA_EU_ACQUISITION', reverseChargeRateBp: 1900 }),
+      ).rejects.toThrow(/n’est pas un taux de TVA français/)
+      await expect(
+        invoices.createInvoice(books.companyId, { direction: 'SALE', tiersId: books.customerId, number: 'FV-G45', numbering: 'recorded', issueDate: '2026-03-18', typeCode: '380', lines: [line('Vente', '1', 100000, 0)], reverseCharge: 'DOMESTIC' }),
+      ).rejects.toThrow(/facture d’achat/)
+    })
+
+    it('moves the VAT of a purchase paid before its invoice on the day of the invoice from 2027 only (CIBS art. L224-2; GAPS 39)', async () => {
+      const { transferDayOf } = await import('../vat-transfer')
+      const at = (day: string, fiscalYearId: string) => ({ date: new Date(`${day}T00:00:00Z`), fiscalYearId })
+      // 2027: the buyer does not hold the invoice on the day of the advance payment
+      expect(transferDayOf('PURCHASE', at('2027-01-20', 'fy27'), at('2027-02-10', 'fy27'))).toEqual(at('2027-02-10', 'fy27'))
+      // A payment of December 2026 for an invoice of January 2027: deductible in the invoice's year
+      expect(transferDayOf('PURCHASE', at('2026-12-20', 'fy26'), at('2027-01-05', 'fy27'))).toEqual(at('2027-01-05', 'fy27'))
+      // Paid on or after the invoice: the payment day
+      expect(transferDayOf('PURCHASE', at('2027-03-01', 'fy27'), at('2027-02-10', 'fy27'))).toEqual(at('2027-03-01', 'fy27'))
+      expect(transferDayOf('PURCHASE', at('2027-02-10', 'fy27'), at('2027-02-10', 'fy27'))).toEqual(at('2027-02-10', 'fy27'))
+      // Until 2026-12-31 the invoice is not a condition of the date (CGI art. 271, II): the payment day
+      expect(transferDayOf('PURCHASE', at('2026-03-05', 'fy26'), at('2026-03-20', 'fy26'))).toEqual(at('2026-03-05', 'fy26'))
+      // A sale is due on receipt, whatever the invoice (CGI art. 269, 2, c)
+      expect(transferDayOf('SALE', at('2027-01-20', 'fy27'), at('2027-02-10', 'fy27'))).toEqual(at('2027-01-20', 'fy27'))
+
+      // In the books, 2026: an advance payment of 5 March on an invoice of 20 March moves the VAT on 5 March
+      const invoice = await invoices.createInvoice(books.companyId, { direction: 'PURCHASE', tiersId: books.supplierId, number: 'FA-G39', issueDate: '2026-03-20', typeCode: '380', lines: [line('Honoraires', '1', 10000, 2000)] })
+      const posted = await posting.postInvoice(books.companyId, invoice.id)
+      await svc.validateEntries(books.companyId, [posted.entryId])
+      const paid = await payments.recordInvoicePayment(books.companyId, invoice.id, await books.payment('supplier', '2026-03-05', '120.00'), { now: NOW })
+      const transfer = await prisma.accountingEntry.findUniqueOrThrow({ where: { id: paid.vatTransferEntryId! } })
+      expect(transfer.date.toISOString().slice(0, 10)).toBe('2026-03-05')
+    })
+
+    it('warns that an advance payment on goods made their VAT due when received, since 2023 (CGI art. 269, 2, a; CIBS art. L214-2; GAPS 34)', async () => {
+      const { vatDueRule } = await import('@kledg/law')
+      // The law: no VAT on a deposit for goods until 2022, due on receipt from 2023; services, always
+      expect(vatDueRule({ asOf: '2022-12-31', operation: 'goods' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: false })
+      expect(vatDueRule({ asOf: '2023-01-01', operation: 'goods' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: true })
+      expect(vatDueRule({ asOf: '2027-01-01', operation: 'goods' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: true })
+      const base = { vatOnDeliveryCents: 20_000, totalInclTaxCents: 120_000, paymentCents: 36_000 }
+      expect(payments.advancePaymentVat({ ...base, paymentDay: '2026-03-10', invoiceDay: '2026-04-02' })).toEqual({ dueCents: 6_000, source: 'CGI art. 269, 2, a' })
+      expect(payments.advancePaymentVat({ ...base, paymentDay: '2027-03-10', invoiceDay: '2027-04-02' })).toEqual({ dueCents: 6_000, source: 'CIBS art. L214-2, 1°' })
+      expect(payments.advancePaymentVat({ ...base, paymentDay: '2022-12-10', invoiceDay: '2023-01-05' })).toBeNull()
+      expect(payments.advancePaymentVat({ ...base, paymentDay: '2026-04-02', invoiceDay: '2026-04-02' })).toBeNull()
+      expect(payments.advancePaymentVat({ ...base, vatOnDeliveryCents: 0, paymentDay: '2026-03-10', invoiceDay: '2026-04-02' })).toBeNull()
+      // Above 2^31 cents: a third of 600 000 000,00 of VAT
+      expect(payments.advancePaymentVat({ vatOnDeliveryCents: 60_000_000_000, totalInclTaxCents: 360_000_000_000, paymentCents: 120_000_000_000, paymentDay: '2026-03-10', invoiceDay: '2026-04-02' })?.dueCents).toBe(20_000_000_000)
+      // Same month: the same period at the earliest, nothing to say
+      expect(payments.advancePaymentWarning({ ...base, paymentDay: '2026-04-01', invoiceDay: '2026-04-02' })).toBeNull()
+
+      const { invoice, posted } = await postedSale('V-G34', 100000, 'GOODS')
+      await svc.validateEntries(books.companyId, [posted.entryId])
+      // The sale is dated 2026-03-01 (postedSale): a deposit of 360,00 received on 10 February
+      const day = (await prisma.accountingEntry.findUniqueOrThrow({ where: { id: posted.entryId } })).date.toISOString().slice(0, 10)
+      expect(day).toBe('2026-03-01')
+      const deposit = await payments.recordInvoicePayment(books.companyId, invoice.id, await books.payment('customer', '2026-02-10', '360.00'), { now: NOW })
+      expect(deposit.advancePaymentWarning).toMatch(/acompte sur une livraison de biens/)
+      expect(deposit.advancePaymentWarning).toMatch(/60,00 € de TVA/)
+      expect(deposit.advancePaymentWarning).toContain('CGI art. 269, 2, a')
+      // The balance, paid after the invoice: no warning
+      const balance = await payments.recordInvoicePayment(books.companyId, invoice.id, await books.payment('customer', '2026-03-20', '840.00'), { now: NOW })
+      expect(balance.advancePaymentWarning).toBeNull()
+
+      // Services: their VAT waits for each payment anyway (44574), no warning
+      const services = await postedSale('V-G34-S', 100000, 'SERVICES')
+      await svc.validateEntries(books.companyId, [services.posted.entryId])
+      const paid = await payments.recordInvoicePayment(books.companyId, services.invoice.id, await books.payment('customer', '2026-02-11', '360.00'), { now: NOW })
+      expect(paid.advancePaymentWarning).toBeNull()
     })
 
     it('posts the VAT of services to 44571 at once with the option for debits', async () => {

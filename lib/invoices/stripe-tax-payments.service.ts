@@ -24,7 +24,8 @@
  * - a refund (stripe.refund debit, re_...) of a payment booked with its
  *   tax names its charge (GET /v1/refunds/:id): it takes back its share of
  *   each rate (refundTaxOf), the same accounts on the opposite sides, which
- *   reduces the VAT of its own period (CGI art. 272, 1) and, for another
+ *   reduces the VAT of its own period (CGI art. 272, 1 until 2026-12-31,
+ *   CIBS art. L214-12 from 2027-01-01) and, for another
  *   member state, the OSS return of its quarter. The refund of any other
  *   payment stays with the "Remboursements Stripe" rule.
  *

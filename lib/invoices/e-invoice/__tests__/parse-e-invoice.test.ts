@@ -217,6 +217,31 @@ describe('parseEInvoice: warnings to check', () => {
         }),
       ),
     )
+    // A French seller: a domestic reverse charge, booked with the invoice (GAPS 45)
+    expect(invoice.reverseCharge).toBe('DOMESTIC')
+    expect(invoice.warnings).toEqual([expect.stringMatching(/Kledg la comptabilise avec la facture, à 20\s%, due au compte 4452/)])
+    expect(invoice.warnings[0]).toContain('CGI art. 283, 2 quinquies à 2 decies')
+  })
+
+  it('does not book a reverse charge it cannot tell: AE next to a taxed category keeps the warning', () => {
+    const invoice = ok(
+      cii(
+        sampleInvoice({
+          lines: [
+            { name: 'Travaux', quantity: '1', price: '1000.00', net: '1000.00', category: 'AE', rate: '0' },
+            { name: 'Fournitures', quantity: '1', price: '100.00', net: '100.00', category: 'S', rate: '20' },
+          ],
+          vat: [
+            { category: 'AE', rate: '0', base: '1000.00', amount: '0.00' },
+            { category: 'S', rate: '20', base: '100.00', amount: '20.00' },
+          ],
+          taxBasis: '1100.00',
+          taxTotal: '20.00',
+          grandTotal: '1120.00',
+        }),
+      ),
+    )
+    expect(invoice.reverseCharge).toBeNull()
     expect(invoice.warnings).toEqual([expect.stringContaining('Autoliquidation (catégorie AE)')])
   })
 

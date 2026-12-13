@@ -10,18 +10,54 @@
  *   each line's total excluding tax;
  * - deductible VAT, debit per rate: 44566 "TVA sur autres biens et
  *   services", or 44562 "TVA sur immobilisations" for fixed asset lines.
- *   The VAT of services is deductible once paid (CGI art. 271, I-2: the
+ *   The VAT of services is deductible once paid (CGI art. 271, I, 2: the
  *   right to deduct arises when the tax is due at the supplier, on receipt
  *   of the price, art. 269, 2, c; BOI-TVA-DED-20-10-20): until the payment
  *   it waits in 44588 "TVA déductible en attente de paiement" (subdivision
  *   of 4458 "taxes à régulariser ou en attente"), moved to 44566 when the
  *   payment is recorded or the invoice lettered (vat-transfer.ts), unless
  *   the supplier opted for debits (Tiers.vatOnDebits, a mention of its
- *   invoices). Fixed asset lines keep 44562 on the invoice (#120).
+ *   invoices). The rule is the same for a fixed asset that is a service
+ *   (software made to order, installation works): its VAT waits in 44588
+ *   too and moves to 44562 with the payment; a fixed asset that is a good
+ *   keeps 44562 on the invoice (CGI art. 269, 2, a: due on delivery).
+ *   Until 2026-12-31: CGI art. 271, I, 2
+ *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053545646)
+ *   with art. 269, 2, c
+ *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827).
+ *   From 2027-01-01: CIBS art. L222-2
+ *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525181)
+ *   and L224-2 with L214-6; the first paragraph of CGI art. 269, 2, c stays
+ *   in force (ordonnance 2025-1247, art. 15). The rule is vatDeductionRule
+ *   of @kledg/law, compared in the tests.
  *   A company under the VAT franchise (CGI art. 293 B) deducts nothing: the
  *   VAT is part of the cost of each line. A partly exempt company deducts
  *   the share of its coefficient de déduction (CGI ann. II art. 205), the
  *   rest is part of the cost of each line, in proportion to the bases.
+ *
+ * - A purchase whose VAT the company itself owes (reverseCharge: an
+ *   intra-Community acquisition of goods, a service of a supplier not
+ *   established in France, or a domestic operation the law makes the
+ *   customer liable for: construction subcontracting, waste, telecoms,
+ *   gas and electricity, emission allowances, CGI art. 283, 2 quinquies
+ *   to 2 decies): the invoice bears no VAT, every line is at
+ *   0 %. The VAT at `rateBp` on the total excluding tax is due, credit of
+ *   4452 "TVA due intracommunautaire" (PCG art. 944-44), and deducted in
+ *   the same entry, debit of 44566 (44562 for the fixed asset lines), for
+ *   the share the company deducts; the rest is a cost of the lines. Never
+ *   waiting for the payment: the right to deduct arises when the tax is
+ *   due, and it is due on the operation, not on its payment. Until
+ *   2026-12-31: CGI art. 283, 2 and 2 bis
+ *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051214570),
+ *   due under art. 269, 2, b bis and d
+ *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827).
+ *   From 2027-01-01: CIBS art. L215-5
+ *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525595),
+ *   due under art. L214-7 and L214-3. The VAT return reads 4452 with a
+ *   class 60 or 2 counterpart as acquisitions (CA3 B2), any other as
+ *   services (A3), lib/vat-returns/classify.ts: a domestic reverse charge
+ *   lands on one of them too, its base is to be moved to line A2 by hand
+ *   (the invoice says so).
  *
  * Sale (journal VE):
  * - 411 Clients, debit of the total including tax, with the auxiliary account;
@@ -45,10 +81,18 @@
  * the VAT lines always sum to the VAT of the document.
  */
 
+import type { ReverseChargeKind } from './reverse-charge'
 import { ValidationError } from '@/lib/accounting/errors'
-import { allocateCents, formatVatRate, type VatBreakdownRow } from './amounts'
+import { allocateCents, formatVatRate, vatOnBaseCents, type VatBreakdownRow } from './amounts'
 
-export type VatAccountKey = 'deductible' | 'deductibleFixedAssets' | 'deductiblePending' | 'collected' | 'collectedPending' | 'collectedOss'
+/**
+ * `deductibleFixedAssetsPending` is the VAT of a fixed asset that is a
+ * service, waiting for its payment: it shares the account of
+ * `deductiblePending` (44588) and moves to 44562, not 44566, when paid.
+ */
+export type VatAccountKey = 'deductible' | 'deductibleFixedAssets' | 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collected' | 'collectedPending' | 'collectedOss' | 'selfAssessedDue'
+
+export type { ReverseChargeKind }
 
 export interface PlanLine {
   label: string
@@ -85,6 +129,12 @@ export interface PlanInput {
    * line. Absent or 100: all of it.
    */
   deductionPercent?: number
+  /**
+   * Purchase whose VAT the company owes (autoliquidation): the rate it
+   * self-assesses on the total excluding tax, in basis points. Every line
+   * of the invoice is at 0 %.
+   */
+  reverseCharge?: { kind: ReverseChargeKind; rateBp: number } | null
 }
 
 export interface PlannedLine {
@@ -102,6 +152,56 @@ export interface PostingPlan {
   lines: PlannedLine[]
   /** VAT waiting for the payment: credited to 44574 (sale) or debited to 44588 (purchase). */
   pendingVatCents: number
+  /** Part of pendingVatCents that is the VAT of fixed assets (purchase): it moves to 44562 when paid. */
+  pendingFixedAssetsVatCents: number
+}
+
+/**
+ * Weights of the VAT of a purchase waiting for its payment, from its lines:
+ * the VAT of the services that are fixed assets and of the other services,
+ * each base at its rate. The move of a payment splits its VAT between 44562
+ * and 44566 in that proportion (vat-transfer.ts); the amounts posted may
+ * differ by the rounding of a coefficient de déduction, the proportion does
+ * not.
+ */
+export function pendingPurchaseVatWeights(lines: ReadonlyArray<Pick<PlanLine, 'totalExclTaxCents' | 'vatRateBp' | 'nature' | 'fixedAsset'>>): { fixedAssets: number; other: number } {
+  let fixedAssets = 0
+  let other = 0
+  for (const line of lines) {
+    if (line.nature !== 'SERVICES' || line.vatRateBp <= 0) continue
+    const vat = vatOnBaseCents(line.totalExclTaxCents, line.vatRateBp)
+    if (line.fixedAsset) fixedAssets += vat
+    else other += vat
+  }
+  return { fixedAssets, other }
+}
+
+/**
+ * Part of `shareCents` (VAT of a purchase moved out of 44588 by a payment)
+ * that goes to 44562: the share at the proportion of the fixed assets, or,
+ * for the payment that completes the invoice (`last`), what is left of the
+ * fixed assets' part of the whole pending VAT, so the parts sum to it.
+ * Signed like the share (a credit note is negative).
+ */
+export function fixedAssetsPartOfTransfer(input: {
+  weights: { fixedAssets: number; other: number }
+  pendingCents: number
+  shareCents: number
+  /** Already moved to 44562 by earlier payments. */
+  movedFixedAssetsCents: number
+  last: boolean
+}): number {
+  const { weights, pendingCents, shareCents } = input
+  if (weights.fixedAssets <= 0 || pendingCents === 0 || shareCents === 0) return 0
+  const sign = shareCents < 0 ? -1 : 1
+  const pair = [weights.fixedAssets, weights.other]
+  if (input.last) {
+    const whole = allocateCents(Math.abs(pendingCents), pair)[0] * (pendingCents < 0 ? -1 : 1)
+    const rest = whole - input.movedFixedAssetsCents
+    // Never more than the share, never on the other side
+    return sign * Math.min(Math.max(sign * rest, 0), Math.abs(shareCents))
+  }
+  return sign * allocateCents(Math.abs(shareCents), pair)[0]
 }
 
 function vatKeyOf(
@@ -110,18 +210,21 @@ function vatKeyOf(
 ): VatAccountKey {
   if (input.direction === 'SALE' && input.ossCountry) return 'collectedOss'
   if (input.direction === 'PURCHASE') {
-    if (line.fixedAsset) return 'deductibleFixedAssets'
-    return line.nature === 'SERVICES' && !input.supplierVatOnDebits ? 'deductiblePending' : 'deductible'
+    // A service is deductible once paid, a fixed asset included (CGI art. 271, I, 2 with 269, 2, c)
+    const pending = line.nature === 'SERVICES' && !input.supplierVatOnDebits
+    if (line.fixedAsset) return pending ? 'deductibleFixedAssetsPending' : 'deductibleFixedAssets'
+    return pending ? 'deductiblePending' : 'deductible'
   }
   return line.nature === 'SERVICES' && !input.servicesVatOnDebits ? 'collectedPending' : 'collected'
 }
 
-const PENDING_KEYS: ReadonlySet<VatAccountKey> = new Set(['collectedPending', 'deductiblePending'])
+const PENDING_KEYS: ReadonlySet<VatAccountKey> = new Set(['collectedPending', 'deductiblePending', 'deductibleFixedAssetsPending'])
 
 /** VAT accounts an invoice needs, to resolve before planning. */
 export function vatAccountsNeeded(
-  input: Pick<PlanInput, 'direction' | 'lines' | 'breakdown' | 'servicesVatOnDebits' | 'supplierVatOnDebits' | 'vatExempt' | 'deductionPercent' | 'ossCountry'>,
+  input: Pick<PlanInput, 'direction' | 'lines' | 'breakdown' | 'servicesVatOnDebits' | 'supplierVatOnDebits' | 'vatExempt' | 'deductionPercent' | 'ossCountry' | 'reverseCharge'>,
 ): VatAccountKey[] {
+  if (input.direction === 'PURCHASE' && input.reverseCharge) return selfAssessedAccountsNeeded(input)
   if (input.direction === 'PURCHASE' && (input.vatExempt || input.deductionPercent === 0)) return []
   const keys = new Set<VatAccountKey>()
   for (const row of input.breakdown) {
@@ -133,7 +236,46 @@ export function vatAccountsNeeded(
   return [...keys]
 }
 
-const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'collected', 'collectedPending', 'collectedOss']
+/** Whole percent of its VAT a purchase deducts: 0 under the franchise, the coefficient de déduction, else 100. */
+function deductionPercentOf(input: Pick<PlanInput, 'direction' | 'vatExempt' | 'deductionPercent'>): number {
+  if (input.direction !== 'PURCHASE') return 100
+  if (input.vatExempt) return 0
+  return input.deductionPercent !== undefined ? Math.min(Math.max(input.deductionPercent, 0), 100) : 100
+}
+
+/** Deductible part of a VAT at a whole percent, rounded half up. */
+function deductiblePart(vatCents: number, percent: number): number {
+  return percent === 100 ? vatCents : Math.floor((vatCents * percent * 2 + 100) / 200)
+}
+
+/**
+ * Self-assessed VAT of a reverse charged purchase: the VAT due, its
+ * deductible part split between 44566 and 44562 by the bases of the lines,
+ * and the part that stays a cost of each line.
+ */
+function selfAssessedVat(input: Pick<PlanInput, 'direction' | 'lines' | 'vatExempt' | 'deductionPercent' | 'reverseCharge'>) {
+  const bases = input.lines.map((line) => line.totalExclTaxCents)
+  const dueCents = vatOnBaseCents(bases.reduce((sum, base) => sum + base, 0), input.reverseCharge!.rateBp)
+  const deductibleCents = deductiblePart(dueCents, deductionPercentOf(input))
+  const fixedBase = input.lines.reduce((sum, line) => sum + (line.fixedAsset ? line.totalExclTaxCents : 0), 0)
+  const otherBase = bases.reduce((sum, base) => sum + base, 0) - fixedBase
+  const [fixedAssetsCents, otherCents] = allocateCents(deductibleCents, [fixedBase, otherBase])
+  return { dueCents, fixedAssetsCents, otherCents, costCents: allocateCents(dueCents - deductibleCents, bases) }
+}
+
+function selfAssessedAccountsNeeded(input: Pick<PlanInput, 'direction' | 'lines' | 'vatExempt' | 'deductionPercent' | 'reverseCharge'>): VatAccountKey[] {
+  const vat = selfAssessedVat(input)
+  if (vat.dueCents === 0) return []
+  return [...(vat.otherCents > 0 ? (['deductible'] as const) : []), ...(vat.fixedAssetsCents > 0 ? (['deductibleFixedAssets'] as const) : []), 'selfAssessedDue']
+}
+
+const REVERSE_CHARGE_LABELS: Record<ReverseChargeKind, string> = {
+  INTRA_EU_ACQUISITION: 'acquisition intracommunautaire',
+  FOREIGN_SERVICES: 'prestation d’un fournisseur non établi en France',
+  DOMESTIC: 'opération dont l’acheteur est redevable',
+}
+
+const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending', 'collected', 'collectedPending', 'collectedOss', 'selfAssessedDue']
 
 export function planInvoiceEntry(input: PlanInput): PostingPlan {
   if (input.lines.length === 0) throw new ValidationError('La facture n’a aucune ligne : ajoutez au moins une ligne avant de la comptabiliser.')
@@ -150,6 +292,13 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
 
   const purchase = input.direction === 'PURCHASE'
   const exempt = purchase && input.vatExempt
+  if (input.reverseCharge) {
+    if (!purchase) throw new ValidationError('Seule une facture d’achat porte une TVA autoliquidée.')
+    if (breakdownVat !== 0 || input.lines.some((line) => line.vatRateBp !== 0)) {
+      throw new ValidationError('Une facture en autoliquidation ne porte pas de TVA\u00a0: toutes ses lignes sont à 0 %. Retirez l’autoliquidation, ou corrigez les lignes.')
+    }
+    if (!Number.isInteger(input.reverseCharge.rateBp) || input.reverseCharge.rateBp <= 0) throw new ValidationError('Le taux de la TVA à autoliquider est invalide\u00a0: corrigez la facture.')
+  }
   // Sides of a purchase invoice; a sale and a credit note swap them.
   const swap = (input.direction === 'SALE') !== (input.typeCode === '381')
   const side = (cents: number, purchaseSide: 'debit' | 'credit'): Pick<PlannedLine, 'debitCents' | 'creditCents'> => {
@@ -161,6 +310,7 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
   const extraVat = new Array<number>(input.lines.length).fill(0)
   const vatLines: PlannedLine[] = []
   let pendingVatCents = 0
+  let pendingFixedAssetsVatCents = 0
   for (const row of input.breakdown) {
     if (row.vatCents === 0) continue
     const indexes = input.lines.map((line, i) => (line.vatRateBp === row.vatRateBp ? i : -1)).filter((i) => i >= 0)
@@ -187,13 +337,30 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
       const accountId = input.vatAccounts[key]
       if (!accountId) throw new ValidationError('Compte de TVA introuvable pour cette facture.')
       if (PENDING_KEYS.has(key)) pendingVatCents += amounts[k]
+      if (key === 'deductibleFixedAssetsPending') pendingFixedAssetsVatCents += amounts[k]
       vatLines.push({
         accountId,
         ...side(amounts[k], 'debit'),
-        description: `${input.description}, TVA ${key === 'collectedOss' ? `${input.ossCountry} ` : ''}${formatVatRate(row.vatRateBp)}${key === 'collectedPending' ? ' en attente d’encaissement' : key === 'deductiblePending' ? ' en attente de paiement' : key === 'collectedOss' ? ' (guichet unique)' : ''}`,
+        description: `${input.description}, TVA ${key === 'collectedOss' ? `${input.ossCountry} ` : ''}${formatVatRate(row.vatRateBp)}${key === 'collectedPending' ? ' en attente d’encaissement' : key === 'deductiblePending' ? ' en attente de paiement' : key === 'deductibleFixedAssetsPending' ? ' sur immobilisations en attente de paiement' : key === 'collectedOss' ? ' (guichet unique)' : ''}`,
         vat: key,
       })
     })
+  }
+
+  // Reverse charge: the VAT the company owes, due on 4452 and deducted in the same entry
+  if (input.reverseCharge) {
+    const vat = selfAssessedVat(input)
+    vat.costCents.forEach((cents, i) => (extraVat[i] += cents))
+    const label = `${input.description}, TVA autoliquidée ${formatVatRate(input.reverseCharge.rateBp)}, ${REVERSE_CHARGE_LABELS[input.reverseCharge.kind]}`
+    const push = (key: VatAccountKey, cents: number, purchaseSide: 'debit' | 'credit', suffix: string) => {
+      if (cents === 0) return
+      const accountId = input.vatAccounts[key]
+      if (!accountId) throw new ValidationError('Compte de TVA introuvable pour cette facture.')
+      vatLines.push({ accountId, ...side(cents, purchaseSide), description: `${label}${suffix}`, vat: key })
+    }
+    push('deductible', vat.otherCents, 'debit', ', déductible')
+    push('deductibleFixedAssets', vat.fixedAssetsCents, 'debit', ', déductible sur immobilisations')
+    push('selfAssessedDue', vat.dueCents, 'credit', ', due')
   }
 
   const lines: PlannedLine[] = [
@@ -214,5 +381,5 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
   const debit = lines.reduce((sum, l) => sum + l.debitCents, 0)
   const credit = lines.reduce((sum, l) => sum + l.creditCents, 0)
   if (debit !== credit) throw new ValidationError('L’écriture de la facture ne serait pas équilibrée : corrigez ses montants.')
-  return { lines, pendingVatCents }
+  return { lines, pendingVatCents, pendingFixedAssetsVatCents }
 }
