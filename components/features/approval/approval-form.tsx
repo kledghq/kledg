@@ -161,6 +161,7 @@ export function ApprovalForm({
   const mode = useWatch({ control, name: 'decisionMode' }) ?? pack.decisionMode
   const produce = useWatch({ control, name: 'managementReport.produce' })
   const secondCall = useWatch({ control, name: 'meeting.secondCall' })
+  const safeguard = useWatch({ control, name: 'safeguardProceedings' })
   const category = useWatch({ control, name: 'size.category' })
 
   React.useEffect(() => reset(defaults), [defaults, reset])
@@ -331,6 +332,21 @@ export function ApprovalForm({
               </div>
               <p className="text-muted-foreground text-xs">
                 Sauf option prise à l&apos;unanimité pour la règle de 2005, la décision sur la dissolution anticipée se prend aux trois quarts des parts sociales, sans quorum (C. com. art. L. 223-30).
+              </p>
+            </div>
+          ) : null}
+          {pack.equityAlert || safeguard ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="safeguardProceedings"
+                  render={({ field }) => <Checkbox id="approval-safeguard" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-safeguard">Société en sauvegarde ou en redressement judiciaire, ou bénéficiant d&apos;un plan</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                Les règles sur les capitaux propres inférieurs à la moitié du capital ne s&apos;appliquent alors pas (C. com. art. L. 223-42 et L. 225-248, dernier alinéa).
               </p>
             </div>
           ) : null}

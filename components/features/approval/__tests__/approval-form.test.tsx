@@ -94,4 +94,20 @@ describe('ApprovalForm', () => {
     expect(screen.getByLabelText(/Quorum des statuts/)).toBeInTheDocument()
     expect(screen.queryByLabelText('Les statuts écartent la règle de la deuxième consultation')).not.toBeInTheDocument()
   })
+  it('lets a company in sauvegarde say so when its equity is below half the capital (GAPS 59)', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async () => {})
+    expect(viewFor('SARL', complete()).pack.equityAlert).toBeNull()
+    const context = contextFor('SARL', { equityCents: 400_000 })
+    const saved = complete()
+    const view: ApprovalView = { context, details: saved, saved: null, pack: buildApprovalPack(context, saved), persons: [], sources: [] }
+    expect(view.pack.equityAlert).not.toBeNull()
+    render(<ApprovalForm view={view} saving={false} onSave={onSave} />)
+    await user.click(screen.getByLabelText(/Société en sauvegarde ou en redressement judiciaire/))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    const sent = (onSave.mock.calls[0] as unknown[])[0] as Parameters<typeof buildApprovalPack>[1]
+    expect(sent.safeguardProceedings).toBe(true)
+    expect(buildApprovalPack(context, sent).equityAlert).toBeNull()
+  })
 })
