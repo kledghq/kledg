@@ -31,6 +31,7 @@ const PREVIEW: DisposalPreview = {
     { code: '462', label: 'Créances sur cessions', debitCents: 900_000, creditCents: 0 },
     { code: '757', label: 'Produits des cessions', debitCents: 0, creditCents: 900_000 },
   ],
+  vatRegularisation: null,
   warnings: ['La dotation de l’exercice 2026 n’est pas encore comptabilisée.'],
   entry: null,
 }

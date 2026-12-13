@@ -18,6 +18,14 @@
  * - What Kledg cannot know is said, never guessed: VAT on the sale,
  *   impairment (29) or investment grant still attached to the asset,
  *   exemptions of the gain.
+ * - Titres de participation (261, 266) leave through 6671 and 7671; at the
+ *   impôt sur les sociétés the preview gives what the tax return takes
+ *   (CGI art. 219, I, a quinquies: gain at 0 %, share of costs of 12 %).
+ * - VAT deducted on the asset: an exit inside the regularisation period
+ *   triggers the global regularisation of CGI ann. II art. 207, III,
+ *   computed when the VAT borne is recorded on the asset
+ *   (fixed_assets.initialVat), flagged otherwise. From 2027-01-01 the exit
+ *   is a "réaffectation" of CIBS art. L223-35: flagged, not computed.
  */
 
 import type { Prisma } from '@prisma/client'
@@ -38,10 +46,12 @@ import {
   DISPOSAL_KINDS,
   disposalEntryLines,
   isDisposableAssetAccount,
+  isParticipationAccount,
   isDisposalKind,
   type DisposalPreview,
 } from './disposal'
 import { amountCents, dateOf } from './inputs'
+import { disposalVatRegularisation, exitInsideVatPeriod, INVESTMENT_GOODS_REGIME_START, type DisposalVatEvent, type VatFollowedAsset } from '@/lib/vat-deduction/fixed-asset-regularisation'
 import { FIXED_ASSET_NOT_FOUND } from './read-fixed-assets.service'
 
 export type { DisposalPreview }
@@ -58,6 +68,8 @@ export const RecordDisposalSchema = z.object({
   price: z.union([z.number(), z.string()], { error: 'Prix de cession invalide' }).nullish(),
   /** The price is already booked (sale invoice crediting 757): the entry leaves it out. */
   priceRecorded: z.boolean({ error: 'Indicateur de prix comptabilisé invalide' }).nullish(),
+  /** The sale is subject to VAT on its whole price (CGI ann. II art. 207, III, 1, 2°); false for a sale without VAT (1°). Read for the VAT regularisation only. */
+  saleSubjectToVat: z.boolean({ error: 'Indicateur de vente soumise à la TVA invalide' }).nullish(),
   /** Only compute: nothing is written. */
   dryRun: z.boolean({ error: 'Indicateur de simulation invalide' }).nullish(),
 })
@@ -76,6 +88,10 @@ const DISPOSAL_ASSET_SELECT = {
   depreciationStartDate: true,
   openingDepreciation: true,
   openingDepreciationDate: true,
+  initialVat: true,
+  vatLiabilityPercent: true,
+  vatTaxationPercent: true,
+  vatAdmissionPercent: true,
   disposalKind: true,
   assetAccount: { select: { code: true, label: true } },
   depreciationAccount: { select: { code: true, label: true } },
@@ -104,7 +120,7 @@ async function loadAsset(db: Db, companyId: string, fixedAssetId: string): Promi
 async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, input: RecordDisposalInput): Promise<DisposalPreview> {
   if (!isDisposableAssetAccount(asset.assetAccount.code)) {
     throw new ValidationError(
-      `L'immobilisation est au compte ${asset.assetAccount.code} : Kledg prépare la sortie des immobilisations incorporelles et corporelles (comptes 20 à 23). Une cession de titres (26, 27) se saisit en écriture.`,
+      `L'immobilisation est au compte ${asset.assetAccount.code} : Kledg prépare la sortie des immobilisations incorporelles et corporelles (comptes 20 à 23) et des titres de participation (261, 266). Une cession d'autres immobilisations financières (27) se saisit en écriture.`,
     )
   }
   const booked = bookedExit(asset)
@@ -130,7 +146,8 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
   const plan = buildDepreciationPlan({ ...asset, fiscalYearClosingMonth: closingMonthOf(fiscalYear.endDate), fiscalYears: years })
   const recorded = new Map<string, number>()
   for (const r of asset.depreciations) recorded.set(r.fiscalYearId, (recorded.get(r.fiscalYearId) ?? 0) + cents(r.amount))
-  const depreciable = asset.depreciationMethod !== 'none'
+  const participation = isParticipationAccount(asset.assetAccount.code)
+  const depreciable = !participation && asset.depreciationMethod !== 'none'
   const depreciationCents = depreciable
     ? cumulativeDepreciationCents({ plan, fiscalYears: years, recordedByFiscalYear: recorded, until: fiscalYear.endDate, disposalDate: date })
     : 0
@@ -138,7 +155,7 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
 
   const resolveTaxation = await loadProfitTaxationResolver(companyId, db)
   const taxation = resolveTaxation(disposalDate)
-  const result = computeDisposal({ grossCents, depreciationCents, priceCents, acquisitionDate, disposalDate, depreciable, taxation: taxation.taxation })
+  const result = computeDisposal({ grossCents, depreciationCents, priceCents, acquisitionDate, disposalDate, depreciable, taxation: taxation.taxation, participation })
   const priceRecorded = input.priceRecorded === true
   const lines = disposalEntryLines({
     asset: asset.assetAccount,
@@ -147,6 +164,7 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
     depreciationCents,
     priceCents,
     withPrice: !priceRecorded,
+    participation,
   })
 
   const warnings: string[] = []
@@ -165,13 +183,15 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
       )
     }
   }
-  if (priceCents > 0 && !priceRecorded) {
+  if (priceCents > 0 && !priceRecorded && participation) {
+    warnings.push("Le prix est porté en créance (462) et en produit (7671).")
+  } else if (priceCents > 0 && !priceRecorded) {
     warnings.push(
       "Le prix est porté HT en créance (462) et en produit (757). Si la vente est soumise à la TVA, ajoutez la TVA collectée à l'écriture et portez la créance TTC, ou enregistrez plutôt la facture de vente et indiquez que le prix est déjà comptabilisé.",
     )
   }
   if (priceRecorded && priceCents > 0) {
-    warnings.push("Le prix n'est pas dans l'écriture : la facture de vente doit le créditer au compte 757.")
+    warnings.push(`Le prix n'est pas dans l'écriture : la facture de vente doit le créditer au compte ${participation ? '7671' : '757'}.`)
   }
   if (asset._count.provisions > 0) {
     warnings.push("Une dépréciation (29) est enregistrée sur cette immobilisation : reprenez-la à la sortie (registre des provisions).")
@@ -186,6 +206,81 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
   }
   if (taxation.taxation === 'unknown') warnings.push(taxation.explanation)
 
+  if (participation) {
+    warnings.push(
+      "Dépréciation des titres (296) : reprenez-la à la sortie. Les titres de même nature sont réputés cédés dans l'ordre de leur acquisition (CGI art. 39 duodecies, 6) : le prix de revient et la date d'acquisition retenus sont ceux de la fiche.",
+    )
+    if (result.participationLongTerm) {
+      const lt = result.participationLongTerm
+      warnings.push(
+        lt.deductedGainCents > 0
+          ? `Résultat fiscal (2058-A) : déduisez la plus-value à long terme imposée à 0 % (${formatCentsFr(lt.deductedGainCents)}) et réintégrez la quote-part de frais et charges de 12 % (${formatCentsFr(lt.costShareCents)}), calculée sur les plus-values brutes de l'exercice (CGI art. 219, I, a quinquies).`
+          : `Résultat fiscal (2058-A) : réintégrez la moins-value à long terme (${formatCentsFr(lt.addedBackLossCents)}), qui ne s'impute que sur des plus-values à long terme de même taux (CGI art. 219, I, a quinquies).`,
+      )
+      warnings.push(
+        "Le taux de 0 % ne vaut pas pour les titres de sociétés à prépondérance immobilière (19 % si cotées, taux normal sinon), ni pour ceux de sociétés d'un État ou territoire non coopératif ; les titres dont le prix de revient atteint 22,8 M€ sans 5 % du capital sortent du régime (CGI art. 219, I, a, a sexies-0 à a sexies-0 ter) : vérifiez la qualification des titres.",
+      )
+    }
+  }
+
+  // VAT deducted on the asset: global regularisation of the years left (CGI ann. II art. 207, III)
+  let vatRegularisation: DisposalPreview['vatRegularisation'] = null
+  if (!participation) {
+    const followed: VatFollowedAsset = {
+      assetAccountCode: asset.assetAccount.code,
+      acquisitionDate,
+      inServiceDate: day(asset.depreciationStartDate),
+      initialVatCents: cents(asset.initialVat),
+      liabilityPercent: asset.vatLiabilityPercent,
+      taxationPercent: asset.vatTaxationPercent,
+      admissionPercent: asset.vatAdmissionPercent,
+    }
+    const ART_207 = 'CGI, annexe II, art. 207, III'
+    if (exitInsideVatPeriod(followed, disposalDate)) {
+      if (disposalDate >= INVESTMENT_GOODS_REGIME_START) {
+        warnings.push(
+          "TVA : la sortie d'un bien d'investissement pendant sa période de déduction est une réaffectation (CIBS, art. L223-35), qui clôt la période à la fin de l'année (art. L223-37). Kledg ne calcule pas la taxe résiduelle (art. L223-38 à L223-40) : vérifiez-la avec votre conseil.",
+        )
+      } else if (input.kind === 'destruction') {
+        warnings.push(`TVA : aucune régularisation de la TVA déduite n'est due pour un bien détruit, s'il est justifié de la destruction (${ART_207}, 4) : conservez-en la preuve.`)
+      } else if (followed.initialVatCents <= 0) {
+        warnings.push(
+          `TVA : le bien sort pendant sa période de régularisation. Une régularisation globale de la TVA déduite à l'acquisition est due (${ART_207}) : reversement si la cession n'est pas soumise à la TVA ou si le bien cesse d'être utilisé à des opérations imposables, déduction complémentaire si elle y est soumise et que la déduction initiale était partielle. Renseignez la TVA supportée à l'acquisition sur la fiche pour que Kledg la calcule.`,
+        )
+      } else {
+        const event: DisposalVatEvent = input.kind !== 'sale' ? 'no_longer_taxable' : input.saleSubjectToVat === false ? 'sale_without_vat' : 'sale_with_vat'
+        const computed = disposalVatRegularisation(followed, disposalDate, event)
+        if (computed) {
+          vatRegularisation = { event, remainingYears: computed.remainingYears, regularisationCents: computed.regularisationCents, certificateVatCents: computed.certificateVatCents }
+          const amount = formatCentsFr(Math.abs(computed.regularisationCents))
+          const years = `${computed.remainingYears} ${computed.remainingYears > 1 ? 'années restantes' : 'année restante'}`
+          const what =
+            event === 'sale_with_vat'
+              ? 'cession soumise à la TVA'
+              : event === 'sale_without_vat'
+                ? 'cession non soumise à la TVA'
+                : "mise au rebut : le bien cesse d'être utilisé à des opérations imposables"
+          if (computed.regularisationCents === 0) {
+            warnings.push(`TVA : aucune régularisation de la TVA déduite à l'acquisition (${what}, ${years}, ${ART_207}).`)
+          } else {
+            warnings.push(
+              `TVA : régularisation globale de la TVA déduite à l'acquisition (${what}, ${years}, ${ART_207}) : ${computed.regularisationCents > 0 ? 'déduction complémentaire' : 'reversement'} de ${amount}, à porter sur la déclaration de TVA${computed.certificateVatCents > 0 ? ` ; l'attestation remise à l'acquéreur peut mentionner ${formatCentsFr(computed.certificateVatCents)} de TVA (III, 3)` : ''}. Kledg ne prépare pas cette écriture.`,
+            )
+          }
+          if (input.kind === 'sale' && input.saleSubjectToVat == null) {
+            const other = disposalVatRegularisation(followed, disposalDate, 'sale_without_vat')
+            if (other && other.regularisationCents !== computed.regularisationCents) {
+              warnings.push(`TVA : si la cession n'est pas soumise à la TVA, le reversement est de ${formatCentsFr(Math.abs(other.regularisationCents))} (${ART_207}, 1, 1°).`)
+            }
+          }
+          if (input.kind === 'scrap') {
+            warnings.push(`TVA : aucune régularisation n'est due si le bien est détruit et qu'il en est justifié (${ART_207}, 4).`)
+          }
+        }
+      }
+    }
+  }
+
   return {
     fixedAsset: { id: asset.id, label: asset.label, assetAccount: asset.assetAccount.code, depreciationAccount: asset.depreciationAccount.code },
     fiscalYear: { id: fiscalYear.id, year: fiscalYear.year },
@@ -199,6 +294,7 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
     result,
     taxation: taxation.explanation,
     lines,
+    vatRegularisation,
     warnings,
     entry: null,
   }

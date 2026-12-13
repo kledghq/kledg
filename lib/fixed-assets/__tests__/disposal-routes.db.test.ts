@@ -180,10 +180,53 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     expect((await call(disposalRoute.DELETE, 'DELETE', `/api/fixed-assets/${ids.van}/disposal`, undefined, { id: ids.van })).status).toBe(400)
   })
 
-  it('refuses securities, a day outside the fiscal years and a date before the acquisition', async () => {
-    const shares = await post(ids.shares, { disposalDate: '2026-06-30', kind: 'sale', price: 6000 })
-    expect(shares.status).toBe(400)
-    expect(((await shares.json()) as { error: string }).error).toContain('26, 27')
+  it('previews a sale of titres de participation: 6671 and 7671, and what the tax return takes (CGI art. 219, I, a quinquies)', async () => {
+    // Bought 2025-01-01, sold 2026-06-30: held less than two years, short term
+    const early = (await (await post(ids.shares, { disposalDate: '2026-06-30', kind: 'sale', price: 6000, dryRun: true })).json()) as DisposalPreview
+    expect(early.lines.map((l) => [l.code, l.debitCents, l.creditCents])).toEqual([
+      ['6671', 500_000, 0],
+      ['261000', 0, 500_000],
+      ['462', 600_000, 0],
+      ['7671', 0, 600_000],
+    ])
+    expect(early.result).toMatchObject({ heldTwoYears: false, shortTermCents: 100_000, longTermCents: 0 })
+    expect(early.vatRegularisation).toBeNull()
+    // Held two years: long term at 0 %, share of costs of 12 % of the gain
+    await prisma.fixedAsset.update({ where: { id: ids.shares }, data: { acquisitionDate: day('2024-06-30') } })
+    const late = (await (await post(ids.shares, { disposalDate: '2026-06-30', kind: 'sale', price: 6000, dryRun: true })).json()) as DisposalPreview
+    expect(late.result).toMatchObject({ heldTwoYears: true, shortTermCents: 0, longTermCents: 100_000 })
+    expect(late.result.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 100_000, addedBackLossCents: 0, costShareCents: 12_000 })
+    expect(late.warnings.some((w) => w.includes('a quinquies') && w.includes('120,00'))).toBe(true)
+    await prisma.fixedAsset.update({ where: { id: ids.shares }, data: { acquisitionDate: day('2025-01-01') } })
+  })
+
+  it('computes the global VAT regularisation of the exit when the VAT borne is recorded (CGI ann. II art. 207, III)', async () => {
+    // Without the VAT borne: flagged, not computed
+    const unknown = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, dryRun: true })).json()) as DisposalPreview
+    expect(unknown.vatRegularisation).toBeNull()
+    expect(unknown.warnings.some((w) => w.includes('art. 207, III') && w.includes('Renseignez la TVA'))).toBe(true)
+    // 2 400 € of VAT deducted in full in 2025; sold in 2026: 2027, 2028 and 2029 left
+    await prisma.fixedAsset.update({ where: { id: ids.van }, data: { initialVat: 2400 } })
+    const withVat = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, saleSubjectToVat: true, dryRun: true })).json()) as DisposalPreview
+    expect(withVat.vatRegularisation).toEqual({ event: 'sale_with_vat', remainingYears: 3, regularisationCents: 0, certificateVatCents: 0 })
+    const withoutVat = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, saleSubjectToVat: false, dryRun: true })).json()) as DisposalPreview
+    // 2 400 x 3 / 5 = 1 440 € to pay back
+    expect(withoutVat.vatRegularisation).toEqual({ event: 'sale_without_vat', remainingYears: 3, regularisationCents: -144_000, certificateVatCents: 144_000 })
+    expect(withoutVat.warnings.some((w) => w.includes('reversement') && w.includes('1 440,00'))).toBe(true)
+    // Not said: computed with VAT, and the other case is given
+    const unsaid = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, dryRun: true })).json()) as DisposalPreview
+    expect(unsaid.vatRegularisation?.event).toBe('sale_with_vat')
+    expect(unsaid.warnings.some((w) => w.includes("n'est pas soumise à la TVA") && w.includes('1 440,00'))).toBe(true)
+    // Scrap: the asset leaves taxable operations; destruction with proof: none
+    const scrap = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'scrap', dryRun: true })).json()) as DisposalPreview
+    expect(scrap.vatRegularisation).toMatchObject({ event: 'no_longer_taxable', regularisationCents: -144_000 })
+    const destroyed = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'destruction', dryRun: true })).json()) as DisposalPreview
+    expect(destroyed.vatRegularisation).toBeNull()
+    expect(destroyed.warnings.some((w) => w.includes('détruit'))).toBe(true)
+    await prisma.fixedAsset.update({ where: { id: ids.van }, data: { initialVat: null } })
+  })
+
+  it('refuses a day outside the fiscal years and a date before the acquisition', async () => {
     expect((await post(ids.van, { disposalDate: '2027-06-30', kind: 'sale' })).status).toBe(400)
     expect((await post(ids.van, { disposalDate: '2024-06-30', kind: 'sale' })).status).toBe(400)
     expect((await post(ids.van, { disposalDate: '2026-06-30', kind: 'donation' })).status).toBe(400)

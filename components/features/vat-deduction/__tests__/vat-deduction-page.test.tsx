@@ -59,6 +59,7 @@ const VIEW = {
     entryDate: '2027-03-31',
     draft: { reference: 'COEF-TVA-2026', status: 'none', entryId: null, entryNumber: null },
   },
+  fixedAssets: { rows: [], totalCents: 0 },
   settings: { estimatedTaxationPercent: null, assujettissementPercent: 100, incurredVatCents: null, note: null },
   accountSettings: [],
   hints: ['Des ventes sans TVA ni exonération sont à classer.'],

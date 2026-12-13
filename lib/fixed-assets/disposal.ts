@@ -2,8 +2,8 @@
  * Disposal of a fixed asset (pure module, amounts in cents, days as
  * yyyy-mm-dd): the gain or loss, its tax character, and the exit entry.
  *
- * Gain or loss (PCG art. 214-10 and 942-65 / 942-75, chart as amended by
- * règlement ANC n° 2022-06): sale price excluding VAT less the net book
+ * Gain or loss (PCG art. 1221-65 and 1222-75, accounts 657 and 757, chart
+ * as amended by règlement ANC n° 2022-06): sale price excluding VAT less the net book
  * value, gross value less the depreciation accumulated up to the day of
  * exit (the "dotation complémentaire" of the year runs to that day,
  * lib/fixed-assets/depreciation-plan.ts). A retirement (scrap, destruction)
@@ -18,25 +18,38 @@
  *   debit 462  "Créances sur cessions d'immobilisations"
  *   credit 757 "Produits des cessions d'immobilisations incorporelles et
  *              corporelles", the price excluding VAT.
- * Financial assets (26, 27) leave through 667 / 767 and follow other tax
- * rules (titres de participation): they are outside this module.
+ * Titres de participation (261, 266) leave through 6671 "Valeurs comptables
+ * des immobilisations financières cédées" and 7671 "Produits des cessions
+ * d'immobilisations financières", with no depreciation. The other financial
+ * assets (27) are outside this module.
  *
  * Tax character (form 2033-C-SD cadre III and 2059-A-SD, notices
  * 2033-NOT-SD and 2032-NOT-SD 2026):
- * - impôt sur les sociétés: the long-term regime only covers titres de
- *   participation and similar shares (CGI art. 219, I-a ter and a
- *   quinquies; notice 2033-NOT-SD, cadre III: "Pour l'impôt sur les
- *   sociétés, le régime des plus et moins-values à long terme concerne
- *   uniquement les titres de participations et assimilés"). A gain or loss
- *   on an intangible or tangible asset is short term, already in the
- *   accounting result and taxed at the normal rate: nothing to add or
- *   deduct on 2033-B / 2058-A;
+ * - impôt sur les sociétés: the long-term regime no longer applies to the
+ *   disposal of "éléments d'actif, à l'exception des parts ou actions
+ *   visées aux premier et troisième alinéas du a ter" (CGI art. 219, I,
+ *   a quater; a ter is the same exclusion for portfolio securities). A gain
+ *   or loss on an intangible or tangible asset is short term, already in
+ *   the accounting result and taxed at the normal rate: nothing to add or
+ *   deduct on 2033-B / 2058-A. What stays in the regime: titres de
+ *   participation held two years (a quinquies: 0 %, with a share of costs
+ *   of 12 % of the gross gains added to the result), units of venture
+ *   capital funds held five years (a, a ter: 15 %), shares of listed
+ *   real-estate companies (a, third paragraph: 19 %) and, on option, the
+ *   net income of patents of art. 238 (a, second paragraph: 10 %). Kledg
+ *   computes the first; the others are not followed.
+ *   CGI art. 219: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542939
  * - impôt sur le revenu (CGI art. 39 duodecies): an asset held less than
- *   two years gives a short-term gain or loss; held two years or more, a
- *   depreciable asset gives a short-term gain up to the depreciation
- *   deducted and a long-term gain beyond it, and a short-term loss; a
- *   non-depreciable asset gives a long-term gain or loss. Long-term net
- *   gains are taxed at 12.8 % (CGI art. 39 quindecies, I-1).
+ *   two years gives a short-term gain (2, a) or loss (4, a and b); held two
+ *   years or more, a depreciable asset gives a short-term gain up to the
+ *   depreciation deducted (2, b) and a long-term gain beyond it (3), and a
+ *   short-term loss (4, b); a non-depreciable asset gives a long-term gain
+ *   (3) or loss (5). Long-term net gains are taxed at 12.8 % (CGI art. 39
+ *   quindecies, I-1).
+ *   CGI art. 39 duodecies: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051203546
+ * - two years: counted day to day; an asset acquired on 29 February has
+ *   been held two years on 28 February two years later (no 29th that year:
+ *   the last day of the month), as `disposalGainRegime` of @kledg/law.
  * Exemptions (CGI art. 151 septies, 238 quindecies...) depend on facts
  * Kledg does not hold: they are flagged, never applied.
  */
@@ -61,10 +74,33 @@ export const DISPOSAL_ACCOUNTS = {
   receivable: { code: '462', label: "Créances sur cessions d'immobilisations" },
 } as const
 
-/** Intangible and tangible assets (20 to 23): the ones this module handles. */
-export function isDisposableAssetAccount(code: string): boolean {
-  return /^2[0-3]/.test(code)
+/** Accounts of the exit entry of titres de participation (PCG chart, règlement ANC n° 2022-06). */
+export const SECURITIES_DISPOSAL_ACCOUNTS = {
+  bookValue: { code: '6671', label: 'Valeurs comptables des immobilisations financières cédées' },
+  proceeds: { code: '7671', label: "Produits des cessions d'immobilisations financières" },
+  receivable: DISPOSAL_ACCOUNTS.receivable,
+} as const
+
+/** Titres de participation (261) and other forms of participation (266): "revêtant ce caractère sur le plan comptable" (CGI art. 219, I, a quinquies). */
+export function isParticipationAccount(code: string): boolean {
+  return /^26[16]/.test(code)
 }
+
+/** Intangible and tangible assets (20 to 23) and titres de participation: the ones this module handles. */
+export function isDisposableAssetAccount(code: string): boolean {
+  return /^2[0-3]/.test(code) || isParticipationAccount(code)
+}
+
+/**
+ * Titres de participation at the impôt sur les sociétés (CGI art. 219, I,
+ * a quinquies): the net long-term gain is taxed apart at 0 %, and "une
+ * quote-part de frais et charges égale à 12 % du montant brut des
+ * plus-values de cession est prise en compte pour la détermination du
+ * résultat imposable". Compared with longTermGainTax of @kledg/law in the
+ * tests (this module is read by the browser: no import of the package).
+ */
+export const PARTICIPATION_LONG_TERM_RATE_BP = 0
+export const PARTICIPATION_COST_SHARE_BP = 1_200
 
 export type ProfitTaxationKind = 'IS' | 'IR' | 'unknown'
 
@@ -78,6 +114,20 @@ export interface DisposalInput {
   /** The asset has a depreciation plan. */
   depreciable: boolean
   taxation: ProfitTaxationKind
+  /** Titres de participation (account 261 or 266); an intangible or tangible asset when absent. */
+  participation?: boolean
+}
+
+/** What the tax return takes from a disposal of titres de participation held two years, at the impôt sur les sociétés. */
+export interface ParticipationLongTerm {
+  /** Rate of the separate taxation of the net long-term gain, in basis points (0). */
+  rateBp: number
+  /** Gain taken out of the result taxed at the normal rate (2058-A, deduction), 0 for a loss. */
+  deductedGainCents: number
+  /** Long-term loss, positive: not deductible from the result (2058-A, add-back); it only sets off against long-term gains of the same rate. */
+  addedBackLossCents: number
+  /** 12 % of the gross gain, added to the result taxed at the normal rate; 0 for a loss. */
+  costShareCents: number
 }
 
 export interface DisposalResult {
@@ -91,11 +141,20 @@ export interface DisposalResult {
   longTermCents: number | null
   /** Why the split is what it is (French, for the page and the tool). */
   explanation: string
+  /** Set for titres de participation in the long-term regime of the impôt sur les sociétés. */
+  participationLongTerm?: ParticipationLongTerm
 }
 
-/** The same day two years later, as text: compared as text, 29 February is passed on 1 March. */
-function twoYearsAfter(day: string): string {
-  return `${Number(day.slice(0, 4)) + 2}${day.slice(4)}`
+/** The same day two years later; 28 February for a 29 February (the year two years after a leap year never has one). */
+export function twoYearsAfter(day: string): string {
+  const year = Number(day.slice(0, 4)) + 2
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  return `${year}${day.slice(5) === '02-29' && !leap ? '-02-28' : day.slice(4)}`
+}
+
+/** n x basis points / 10 000, rounded half up, exact above 2^31 cents (BigInt); 0 for a negative n. */
+function basisPointsOf(cents: number, bp: number): number {
+  return Number((BigInt(Math.max(0, cents)) * BigInt(bp) * BigInt(2) + BigInt(10_000)) / BigInt(20_000))
 }
 
 const euroWord = (cents: number) => (cents >= 0 ? 'plus-value' : 'moins-value')
@@ -107,30 +166,55 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
   const heldTwoYears = input.disposalDate >= twoYearsAfter(input.acquisitionDate)
   const base = { netBookValueCents, gainCents, heldTwoYears }
 
+  if (input.taxation === 'IS' && input.participation) {
+    if (!heldTwoYears) {
+      return {
+        ...base,
+        shortTermCents: gainCents,
+        longTermCents: 0,
+        explanation: `Titres de participation détenus moins de deux ans : la ${euroWord(gainCents)} est à court terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '2, a' : '4, a'}), dans le résultat imposé au taux normal.`,
+      }
+    }
+    return {
+      ...base,
+      shortTermCents: 0,
+      longTermCents: gainCents,
+      participationLongTerm: {
+        rateBp: PARTICIPATION_LONG_TERM_RATE_BP,
+        deductedGainCents: Math.max(0, gainCents),
+        addedBackLossCents: Math.max(0, -gainCents),
+        costShareCents: basisPointsOf(gainCents, PARTICIPATION_COST_SHARE_BP),
+      },
+      explanation:
+        gainCents >= 0
+          ? 'Titres de participation détenus au moins deux ans : la plus-value est à long terme, imposée séparément au taux de 0 % ; une quote-part de frais et charges de 12 % de la plus-value brute reste dans le résultat imposé au taux normal (CGI art. 219, I, a quinquies).'
+          : 'Titres de participation détenus au moins deux ans : la moins-value est à long terme au taux de 0 % (CGI art. 219, I, a quinquies ; art. 39 duodecies, 5) ; elle ne se déduit pas du résultat imposé au taux normal.',
+    }
+  }
   if (input.taxation === 'IS') {
     return {
       ...base,
       shortTermCents: gainCents,
       longTermCents: 0,
-      explanation: `À l'impôt sur les sociétés, la ${euroWord(gainCents)} sur une immobilisation incorporelle ou corporelle est à court terme (le long terme ne vise que les titres de participation, CGI art. 219, I-a ter) : elle est déjà dans le résultat comptable et imposée au taux normal.`,
+      explanation: `À l'impôt sur les sociétés, la ${euroWord(gainCents)} sur une immobilisation incorporelle ou corporelle est à court terme (le régime du long terme ne s'applique plus aux cessions d'éléments d'actif autres que certains titres, CGI art. 219, I, a quater) : elle est déjà dans le résultat comptable et imposée au taux normal.`,
     }
   }
   if (input.taxation === 'IR') {
     if (!heldTwoYears) {
-      return { ...base, shortTermCents: gainCents, longTermCents: 0, explanation: `Bien détenu moins de deux ans : la ${euroWord(gainCents)} est à court terme (CGI art. 39 duodecies, 2-a).` }
+      return { ...base, shortTermCents: gainCents, longTermCents: 0, explanation: `Bien détenu moins de deux ans : la ${euroWord(gainCents)} est à court terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '2, a' : input.depreciable ? '4, b' : '4, a'}).` }
     }
     if (!input.depreciable) {
-      return { ...base, shortTermCents: 0, longTermCents: gainCents, explanation: `Bien non amortissable détenu au moins deux ans : la ${euroWord(gainCents)} est à long terme (CGI art. 39 duodecies, 1 et 3).` }
+      return { ...base, shortTermCents: 0, longTermCents: gainCents, explanation: `Bien non amortissable détenu au moins deux ans : la ${euroWord(gainCents)} est à long terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '3' : '5'}).` }
     }
     if (gainCents <= 0) {
-      return { ...base, shortTermCents: gainCents, longTermCents: 0, explanation: 'Bien amortissable détenu au moins deux ans : la moins-value est à court terme (CGI art. 39 duodecies, 2-b).' }
+      return { ...base, shortTermCents: gainCents, longTermCents: 0, explanation: 'Bien amortissable détenu au moins deux ans : la moins-value est à court terme (CGI art. 39 duodecies, 4, b).' }
     }
     const shortTermCents = Math.min(gainCents, input.depreciationCents)
     return {
       ...base,
       shortTermCents,
       longTermCents: gainCents - shortTermCents,
-      explanation: 'Bien amortissable détenu au moins deux ans : la plus-value est à court terme à hauteur des amortissements déduits, à long terme au-delà (CGI art. 39 duodecies, 2-a et 3).',
+      explanation: 'Bien amortissable détenu au moins deux ans : la plus-value est à court terme à hauteur des amortissements déduits, à long terme au-delà (CGI art. 39 duodecies, 2, b et 3).',
     }
   }
   return {
@@ -159,17 +243,20 @@ export function disposalEntryLines(input: {
   depreciationCents: number
   priceCents: number
   withPrice: boolean
+  /** Titres de participation: 6671 and 7671 instead of 657 and 757. */
+  participation?: boolean
 }): DisposalLine[] {
+  const accounts = input.participation ? SECURITIES_DISPOSAL_ACCOUNTS : DISPOSAL_ACCOUNTS
   const lines: DisposalLine[] = []
   const bookValue = input.grossCents - input.depreciationCents
   if (input.depreciationCents > 0 && input.depreciation) {
     lines.push({ ...input.depreciation, debitCents: input.depreciationCents, creditCents: 0 })
   }
-  if (bookValue > 0) lines.push({ ...DISPOSAL_ACCOUNTS.bookValue, debitCents: bookValue, creditCents: 0 })
+  if (bookValue > 0) lines.push({ ...accounts.bookValue, debitCents: bookValue, creditCents: 0 })
   lines.push({ ...input.asset, debitCents: 0, creditCents: input.grossCents })
   if (input.withPrice && input.priceCents > 0) {
-    lines.push({ ...DISPOSAL_ACCOUNTS.receivable, debitCents: input.priceCents, creditCents: 0 })
-    lines.push({ ...DISPOSAL_ACCOUNTS.proceeds, debitCents: 0, creditCents: input.priceCents })
+    lines.push({ ...accounts.receivable, debitCents: input.priceCents, creditCents: 0 })
+    lines.push({ ...accounts.proceeds, debitCents: 0, creditCents: input.priceCents })
   }
   return lines
 }
@@ -189,6 +276,14 @@ export interface DisposalPreview {
   /** How the profits are taxed (IS or IR), with its source. */
   taxation: string
   lines: DisposalLine[]
+  /**
+   * Regularisation of the VAT deducted on the asset that the exit triggers
+   * (CGI ann. II art. 207, III; lib/vat-deduction/fixed-asset-regularisation.ts):
+   * positive for more VAT to deduct, negative for VAT to pay back. Null
+   * when Kledg cannot compute it (VAT borne not recorded, exit from 2027)
+   * or nothing is due (period over, asset destroyed).
+   */
+  vatRegularisation: { event: 'sale_with_vat' | 'sale_without_vat' | 'no_longer_taxable'; remainingYears: number; regularisationCents: number; certificateVatCents: number } | null
   warnings: string[]
   /** The draft entry, once recorded. */
   entry: { id: string; entryNumber: string } | null
