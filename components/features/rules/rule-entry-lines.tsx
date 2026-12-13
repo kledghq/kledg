@@ -23,6 +23,30 @@ import {
   type VatType,
 } from './rule-form'
 import { RuleSection } from './rule-section'
+import { bankBalances, vatAccountsFor, vatRates, type VatAccountKind } from '@kledg/law'
+import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
+import { lawToday } from '@/lib/utils/law-format'
+
+/** The account of a VAT movement (PCG art. 1214-44): the subdivision the article or the list names, else the account. */
+const vatAccount = (kind: VatAccountKind) => {
+  const accounts = vatAccountsFor(kind)
+  return (accounts.subdivision ?? accounts.account).number
+}
+/** Accounts of the presets: VAT of the list (PCG art. 1214-44), Kledg's sub-account of imports (self-assessed-accounts.ts), banks (art. 1215-51). */
+const COLLECTED = vatAccount('collected')
+const DEDUCTIBLE = vatAccount('deductibleGoodsAndServices')
+const DEDUCTIBLE_ROOT = vatAccountsFor('deductibleGoodsAndServices').account.number
+const INTRA_EU_DUE = vatAccount('intraCommunityDue')
+const IMPORT_DUE = SELF_ASSESSED_DUE_ACCOUNTS.imports.code
+const BANK = bankBalances([]).account.number
+/** Kledg's first bank sub-account. */
+const FIRST_BANK = `${BANK}101`
+
+/** The normal VAT rate of mainland France today, in percent (vatRates of @kledg/law); undefined when no rule is held. */
+function normalRatePercent(): number | undefined {
+  const rates = vatRates({ asOf: lawToday(), territory: 'mainland' })
+  return rates.applicable ? rates.normalBp / 100 : undefined
+}
 
 /** Balance of the entry the preview computed for its example transaction. */
 export type BalanceCheck =
@@ -79,11 +103,11 @@ export function RuleEntryLines({
     return accounts.find((a) => a.code.startsWith(codePrefix) && a.code.length > codePrefix.length)?.id ?? ''
   }
 
-  /** Preset: Achat intracommunautaire (2 lignes TVA: débit 445662, crédit 4452). */
+  /** Preset: Achat intracommunautaire (2 lignes TVA: deductible VAT debited, intra-Community VAT due credited). */
   const applyIntracomPurchase = () => {
     const baseOrder = lines.length
-    const vatAccountDebit = findAccountByCode('445662') || findAccountByCode('44566')
-    const vatAccount2 = findAccountByCode('4452')
+    const vatAccountDebit = findAccountByCode(DEDUCTIBLE)
+    const vatAccount2 = findAccountByCode(INTRA_EU_DUE)
     onChange([
       ...lines,
       { id: `temp-${Date.now()}-1`, accountId: '', lineType: 'credit', amountType: 'full', order: baseOrder, vatType: 'none', description: 'Fournisseur UE' },
@@ -94,23 +118,23 @@ export function RuleEntryLines({
         amountType: 'full',
         order: baseOrder + 1,
         vatType: 'intracom',
-        vatRate: 20,
+        vatRate: normalRatePercent(),
         vatAccountId: vatAccountDebit || undefined,
         vatAccount2Id: vatAccount2 || undefined,
         description: 'Achat HT + TVA autoliquidation',
       },
     ])
     toast.success(
-      'Modèle "Achat intracommunautaire" ajouté. Associez le compte de charge (6x), le compte TVA au débit (ex. 445662) et au crédit (ex. 4452).',
+      `Modèle "Achat intracommunautaire" ajouté. Associez le compte de charge (6x), le compte TVA au débit (ex. ${DEDUCTIBLE}) et au crédit (ex. ${INTRA_EU_DUE}).`,
     )
   }
 
-  /** Preset: Achat à l'import (banque 512101, TVA débit 445663, TVA crédit 445713 ; compte de charge non renseigné). */
+  /** Preset: Achat à l'import (bank, deductible VAT debited, import VAT due credited; no expense account). */
   const applyImportPurchase = () => {
     const baseOrder = lines.length
-    const bankAccount = findAccountByCode('512101') || findAccountByCode('512')
-    const vatAccountDebit = findAccountByCode('445663') || findAccountByCode('44566')
-    const vatAccountCredit = findAccountByCode('445713') || findAccountByCode('44571')
+    const bankAccount = findAccountByCode(FIRST_BANK) || findAccountByCode(BANK)
+    const vatAccountDebit = findAccountByCode(DEDUCTIBLE)
+    const vatAccountCredit = findAccountByCode(IMPORT_DUE)
     onChange([
       ...lines,
       { id: `temp-${Date.now()}-1`, accountId: bankAccount, lineType: 'credit', amountType: 'full', order: baseOrder, vatType: 'none', description: '' },
@@ -121,7 +145,7 @@ export function RuleEntryLines({
         amountType: 'full',
         order: baseOrder + 1,
         vatType: 'import',
-        vatRate: 20,
+        vatRate: normalRatePercent(),
         vatAccountId: vatAccountDebit || undefined,
         vatAccount2Id: vatAccountCredit || undefined,
         description: "Achat à l'import HT + TVA déductible",
@@ -130,11 +154,11 @@ export function RuleEntryLines({
     toast.success('Modèle "Achat à l\'import" ajouté. Associez le compte de charge (6x) si besoin.')
   }
 
-  /** Preset: Achat avec TVA déductible (banque 512 + TVA 44566 ; compte de charge à associer). */
+  /** Preset: Achat avec TVA déductible (bank and deductible VAT; expense account to set). */
   const applyPurchase = () => {
     const baseOrder = lines.length
-    const bankAccount = findAccountByCode('512101') || findAccountByCode('512')
-    const vatAccount = findAccountByCode('44566') || findAccountByCode('4456')
+    const bankAccount = findAccountByCode(FIRST_BANK) || findAccountByCode(BANK)
+    const vatAccount = findAccountByCode(DEDUCTIBLE) || findAccountByCode(DEDUCTIBLE_ROOT)
     const source = defaultVatRateSource('deductible', bankProvidesVat)
     onChange([
       ...lines,
@@ -146,14 +170,14 @@ export function RuleEntryLines({
         amountType: 'full',
         order: baseOrder + 1,
         vatType: 'deductible',
-        // Detected VAT when the bank provides it; 20 % stays the rate when it detects none
+        // Detected VAT when the bank provides it; the normal rate stays the rate when it detects none
         ...(source === 'transaction' ? { vatRateSource: source } : {}),
-        vatRate: 20,
+        vatRate: normalRatePercent(),
         vatAccountId: vatAccount || undefined,
         description: '',
       },
     ])
-    toast.success('Modèle "Achat" ajouté. Associez le compte de charge (6x) et le compte TVA (44566) si besoin.')
+    toast.success(`Modèle "Achat" ajouté. Associez le compte de charge (6x) et le compte TVA (${DEDUCTIBLE}) si besoin.`)
   }
 
   const showDefaultVatAccount = lines.some(hasVat) || !!defaultVatAccountId
@@ -379,8 +403,8 @@ function VatControls({
         className="max-w-xs"
         help={
           <HelpTip term="TVA de la ligne" docsHref={docsUrl('vat')}>
-            Collectée&nbsp;: ventes (ex. 44571). Déductible&nbsp;: achats (ex. 44566). Intracommunautaire et import&nbsp;: TVA
-            autoliquidée, au débit et au crédit (ex. 445662 et 4452). Exonérée et autoliquidation&nbsp;: pas de ligne de TVA.
+            Collectée&nbsp;: ventes (ex. {COLLECTED}). Déductible&nbsp;: achats (ex. {DEDUCTIBLE}). Intracommunautaire et import&nbsp;: TVA
+            autoliquidée, au débit et au crédit (ex. {DEDUCTIBLE} et {INTRA_EU_DUE}, {IMPORT_DUE} à l&apos;import). Exonérée et autoliquidation&nbsp;: pas de ligne de TVA.
           </HelpTip>
         }
       >
@@ -440,7 +464,7 @@ function VatControls({
                 step="0.01"
                 value={line.vatRate || ''}
                 onChange={(e) => onUpdate({ vatRate: parseFloat(e.target.value) || undefined })}
-                placeholder="Ex&nbsp;: 20"
+                placeholder={`Ex\u00a0: ${normalRatePercent() ?? ''}`}
               />
             </Field>
 
@@ -452,7 +476,7 @@ function VatControls({
                     accounts={accounts}
                     value={line.vatAccountId || defaultVatAccountId || 'none'}
                     onValueChange={(value) => onUpdate({ vatAccountId: value === 'none' ? undefined : value })}
-                    placeholder={line.vatType === 'intracom' ? 'Ex. 445662 - TVA déductible intracommunautaire' : 'Ex. 44566 - TVA déductible'}
+                    placeholder={line.vatType === 'intracom' ? `Ex. ${DEDUCTIBLE} - TVA déductible intracommunautaire` : `Ex. ${DEDUCTIBLE} - TVA déductible`}
                     showNoneOption
                     noneOptionLabel="Aucun compte"
                   />
@@ -463,7 +487,7 @@ function VatControls({
                     accounts={accounts}
                     value={line.vatAccount2Id || 'none'}
                     onValueChange={(value) => onUpdate({ vatAccount2Id: value === 'none' ? undefined : value })}
-                    placeholder={line.vatType === 'intracom' ? 'Ex. 4452 - TVA due intracommunautaire' : 'Ex. 4452 si applicable'}
+                    placeholder={line.vatType === 'intracom' ? `Ex. ${INTRA_EU_DUE} - TVA due intracommunautaire` : `Ex. ${INTRA_EU_DUE} si applicable`}
                     showNoneOption
                     noneOptionLabel="Aucun compte"
                   />

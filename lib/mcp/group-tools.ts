@@ -55,6 +55,8 @@ import {
   PARTICIPATION_KIND_LABELS,
 } from "@/lib/group/labels";
 import { fromCents, toCents } from "@/lib/utils/money";
+import { bankBalances, dividendCostShare, groupDividendDeduction, groupHolding, pcgAccount } from "@kledg/law";
+import { formatBp, formatFraction, inForce, lawToday } from "@/lib/utils/law-format";
 
 const input = z.object({
   companyId: z.string().describe("Holding company id, from list_companies."),
@@ -68,6 +70,29 @@ const input = z.object({
 
 const euros = (cents: number | null) =>
   cents === null ? null : fromCents(cents);
+
+/** An account number of the descriptions, checked against the PCG list of @kledg/law. */
+function account(number: string): string {
+  const found = inForce(pcgAccount(number, lawToday()), `PCG ${number}`);
+  if (!found.inList) throw new Error(`Compte ${number} absent de la liste du PCG`);
+  return found.number;
+}
+
+/** Bank accounts (512, PCG art. 1215-51, bankBalances) and other financial bodies read as the books' cash. */
+const CASH_ACCOUNTS = () => `${bankBalances([]).account.number} and ${account("517")}`;
+
+/** Holding, in basis points of the capital, that meets the tax group threshold of CGI art. 223 A (groupHolding of @kledg/law, thresholdRate). */
+function groupHoldingThresholdBp(asOf: string): number {
+  return Math.round(inForce(groupHolding({ asOf, capitalSecurities: 1, heldSecurities: 0 }), "CGI art. 223 A").thresholdRate * 10000);
+}
+
+/** Quote-part on dividends (CGI art. 216, I): ordinary, and between members of a tax group for more than one fiscal year, with the part deducted (groupDividendDeduction, CGI art. 223 B). */
+function groupDividendFigures(asOf: string) {
+  const ordinary = inForce(dividendCostShare({ asOf, dividendsCents: 10000 }), "CGI art. 216");
+  const group = inForce(dividendCostShare({ asOf, dividendsCents: 10000, sameTaxGroup: true, membersForMoreThanOneExercice: true }), "CGI art. 216");
+  const deduction = inForce(groupDividendDeduction({ asOf, dividendsCents: 10000, parentSubsidiaryRegime: false, payerMemberForMoreThanOneExercice: true }), "CGI art. 223 B");
+  return { ordinary: formatFraction(ordinary.rate), group: formatFraction(group.rate), deducted: formatFraction(deduction.deductedRate) };
+}
 const pct = (bp: number | null) => (bp === null ? null : bp / 100);
 
 function figures(f: KeyFigures | null) {
@@ -123,7 +148,7 @@ export function registerGroupTools(
       title: "Vue groupe",
       description: describeTool({
         summary:
-          "Combined (aggregated, 100 %) key figures of a holding and its subsidiaries for a fiscal year: revenue (accounts 70), EBITDA (EBE), net result, cash (512 and 517), equity, financial debt and balance sheet total per company and summed; the intragroup flows found in the books (management fees, invoices between group companies by SIREN, current accounts 451/455, loans, dividends 761) and the figures after eliminating them, with the gaps when both sides disagree. An indicative combined view, not consolidated accounts (no minority interests, investments not eliminated against equity). Subsidiaries the connection cannot read are counted, not read.",
+          `Combined (aggregated, 100 %) key figures of a holding and its subsidiaries for a fiscal year: revenue (accounts ${account("70")}), EBITDA (EBE), net result, cash (${CASH_ACCOUNTS()}), equity, financial debt and balance sheet total per company and summed; the intragroup flows found in the books (management fees, invoices between group companies by SIREN, current accounts ${account("451")}/${account("455")}, loans, dividends ${account("761")}) and the figures after eliminating them, with the gaps when both sides disagree. An indicative combined view, not consolidated accounts (no minority interests, investments not eliminated against equity). Subsidiaries the connection cannot read are counted, not read.`,
         access: "read",
         permission: { reports: ["read"] },
         amounts: "euros",
@@ -212,6 +237,7 @@ export function registerGroupTools(
     {
       title: "Filiales et participations",
       description: describeTool({
+        // LAW-MISSING: participationKind (filiale above 50 %, participation from 10 to 50 %), Code de commerce L233-1 and L233-2
         summary:
           "The holding's subsidiaries and participations for a fiscal year (forms 2059-G-SD / 2033-G-SD, annexe): category (more than 50 %: filiale, 10 to 50 %: participation), percentage held, number of shares, gross and net book value of the investments (261, 2961), the subsidiary's capital, equity, revenue and result, the share of its equity, loans and advances granted, dividends received. Investment accounts whose label names no readable subsidiary are listed apart. Subsidiaries the connection cannot read are counted, not read.",
         access: "read",
@@ -359,7 +385,7 @@ export function registerGroupTools(
       title: "Évolution du groupe",
       description: describeTool({
         summary:
-          "Month by month over the holding's fiscal year: income (class 7), expenses (class 6), result and cash (512 and 517 at month end) of every company of the group the connection can read, and their sum (an aggregate, intragroup flows included).",
+          `Month by month over the holding's fiscal year: income (class 7), expenses (class 6), result and cash (${CASH_ACCOUNTS()} at month end) of every company of the group the connection can read, and their sum (an aggregate, intragroup flows included).`,
         access: "read",
         permission: { reports: ["read"] },
         amounts: "euros",
@@ -400,7 +426,7 @@ export function registerGroupTools(
       title: "Trésorerie du groupe",
       description: describeTool({
         summary:
-          "Treasury of a holding's group: the bank accounts of every company the connection can read (masked IBAN, balance last reported by the bank, currency), totals by currency, the books' cash (512 and 517) per month, and the current accounts and loans between companies of the group (451, 455, 267, 168) with the gap when both sides disagree.",
+          `Treasury of a holding's group: the bank accounts of every company the connection can read (masked IBAN, balance last reported by the bank, currency), totals by currency, the books' cash (${CASH_ACCOUNTS()}) per month, and the current accounts and loans between companies of the group (${["451", "455", "267", "168"].map(account).join(", ")}) with the gap when both sides disagree.`,
         access: "read",
         permission: { reports: ["read"] },
         amounts: "euros",
@@ -648,6 +674,7 @@ export function registerGroupTools(
     {
       title: "Structure du groupe",
       description: describeTool({
+        // LAW-MISSING: participationKind (filiale above 50 %, participation from 10 to 50 %), Code de commerce L233-1 and L233-2
         summary:
           "The organigramme of a holding's group: the people and companies holding shares, the holding and its subsidiaries as nodes by level, the holdings between them as edges with their percentage and their kind (filiale above 50 %, participation from 10 to 50 %, Code de commerce art. L233-1 and L233-2), the holding's direct, indirect (product of the percentages along the chains through the group) and total interest in each company, who holds each company directly and indirectly, and the officers of each company. A subsidiary the connection cannot read is a node \"Société non accessible\" without name, id or percentage.",
         access: "read",
@@ -697,7 +724,7 @@ export function registerGroupTools(
       title: "Simulation d'intégration fiscale",
       description: describeTool({
         summary:
-          "Indicative simulation of a French tax consolidation (intégration fiscale, CGI art. 223 A to 223 U) for a holding's group and fiscal year: each company's own corporate tax (as its worksheet computes it), the régime mère-fille between them (CGI art. 145), the eligibility of each company (95 % held directly or through members, a member counting as held in full: CGI annexe III art. 46 quater-0 ZF, liable to IS, same twelve-month fiscal year, parent not held 95 % by another IS company; residence and option to confirm), the group result (sum of the members' tax results, 1 % instead of 5 % quote-part on dividends between members once they have been members for more than one fiscal year (establishedGroup), management fees neutral, retraitements the books cannot show listed and counted only when given), pre-group deficits on each member's own profit, the group's IS with the reduced rate once and the contribution sociale once, against the sum of the separate taxes: the saving or the cost. To review with an accountant; every rule cites its source.",
+          `Indicative simulation of a French tax consolidation (intégration fiscale, CGI art. 223 A to 223 U) for a holding's group and fiscal year: each company's own corporate tax (as its worksheet computes it), the régime mère-fille between them (CGI art. 145), the eligibility of each company (${formatBp(groupHoldingThresholdBp(lawToday()))} held directly or through members, a member counting as held in full: CGI annexe III art. 46 quater-0 ZF, liable to IS, same twelve-month fiscal year, parent not held ${formatBp(groupHoldingThresholdBp(lawToday()))} by another IS company; residence and option to confirm), the group result (sum of the members' tax results, ${groupDividendFigures(lawToday()).group} instead of ${groupDividendFigures(lawToday()).ordinary} quote-part on dividends between members once they have been members for more than one fiscal year (establishedGroup), management fees neutral, retraitements the books cannot show listed and counted only when given), pre-group deficits on each member's own profit, the group's IS with the reduced rate once and the contribution sociale once, against the sum of the separate taxes: the saving or the cost. To review with an accountant; every rule cites its source.`,
         access: "read",
         permission: { reports: ["read"] },
         amounts: "euros",
@@ -710,7 +737,7 @@ export function registerGroupTools(
         waivers: z.number().optional().describe("Euros, signed: gap left by debt waivers and subsidies between group companies."),
         financialCharges: z.number().optional().describe("Euros: reintegration under the group financial charges limit (art. 223 B bis)."),
         other: z.number().optional().describe("Euros, signed: any other retraitement the accountant retains."),
-        establishedGroup: z.boolean().optional().describe("True when the companies have been members of the tax group for more than one fiscal year: only then do the 1 % quote-part and the 99 % deduction on dividends between members apply (CGI art. 216, I, 1° and 223 B). Default false: first fiscal year of the group."),
+        establishedGroup: z.boolean().optional().describe(`True when the companies have been members of the tax group for more than one fiscal year: only then do the ${groupDividendFigures(lawToday()).group} quote-part and the ${groupDividendFigures(lawToday()).deducted} deduction on dividends between members apply (CGI art. 216, I, 1° and 223 B). Default false: first fiscal year of the group.`),
       }),
       annotations: READ_ONLY,
     },

@@ -14,6 +14,14 @@ import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year
 import { PageHeader } from '@/components/shared'
 import { docsUrl } from '@/lib/docs-links'
 import { plural } from '@/lib/utils/plural'
+import { fecFileName } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
+
+/** An example of the name of the FEC (LPF art. A47 A-1, IX), through @kledg/law: a SIREN and the last 31 December. */
+const FEC_NAME_EXAMPLE = (() => {
+  const name = fecFileName({ siren: '123456789', closingDate: `${Number(lawToday().slice(0, 4)) - 1}-12-31` })
+  return name.applicable ? name.fileName : 'aucune règle de nom connue à cette date'
+})()
 
 interface FecIssue {
   line: number | null
@@ -102,7 +110,8 @@ export default function FECExportPage() {
           <CardTitle>Exporter un exercice</CardTitle>
           <CardDescription>
             Un FEC par exercice, au format de l&apos;article A47 A-1 du livre des procédures fiscales&nbsp;: écritures validées
-            dans l&apos;ordre de validation, à-nouveaux en tête, fichier nommé SirenFECAAAAMMJJ. Kledg contrôle le fichier
+            dans l&apos;ordre de validation, à-nouveaux en tête, fichier nommé du SIREN, de FEC et de la date de clôture
+            ({FEC_NAME_EXAMPLE} par exemple). Kledg contrôle le fichier
             à l&apos;export&nbsp;; avant de le remettre, vous pouvez aussi le tester avec Test Compta Demat de la DGFiP.
           </CardDescription>
         </CardHeader>

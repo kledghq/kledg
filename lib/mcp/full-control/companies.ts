@@ -68,7 +68,7 @@ const createInput = {
     .object({
       startDate: day,
       endDate: day,
-      isFirst: z.boolean().describe("true for the company's very first exercice (any length; over twelve months, an interim inventory is due, C. com. L123-12)."),
+      isFirst: z.boolean().describe("true for the company's very first exercice (any length; when it runs past the interval between inventories of C. com. L123-12, an interim inventory is due)."),
     })
     .describe('The first fiscal year kept in Kledg.'),
   vatRegime: z.enum(VAT_REGIMES),

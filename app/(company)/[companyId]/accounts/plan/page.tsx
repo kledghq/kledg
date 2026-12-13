@@ -58,6 +58,7 @@ import { AccountCombobox } from '@/components/features/accounting/account-combob
 import { PageHeader, StatusBadge } from '@/components/shared'
 import { docsUrl } from '@/lib/docs-links'
 import { ACCOUNT_CODE_MESSAGE, ACCOUNT_CODE_PATTERN } from '@/lib/accounting/account-code'
+import { accountNumber, isSubdivisionOf } from '@kledg/law'
 
 interface Account {
   id: string
@@ -80,15 +81,16 @@ const accountSchema = z.object({
 
 type AccountFormData = z.infer<typeof accountSchema>
 
-const PCG_CLASSES = [
-  { code: '1', label: 'Comptes de capitaux' },
-  { code: '2', label: 'Comptes d\'immobilisations' },
-  { code: '3', label: 'Comptes de stocks et en-cours' },
-  { code: '4', label: 'Comptes de tiers' },
-  { code: '5', label: 'Comptes financiers' },
-  { code: '6', label: 'Comptes de charges' },
-  { code: '7', label: 'Comptes de produits' },
-]
+/** Classes of a kind (PCG art. 1111-1, through @kledg/law): "1 à 5", "6 et 7". */
+function classesOf(kind: 'balanceSheet' | 'incomeStatement'): string {
+  const classes = [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => accountNumber(String(n)).kind === kind)
+  if (classes.length === 0) return ''
+  if (classes.length === 1) return String(classes[0])
+  if (classes.length === 2) return `${classes[0]} et ${classes[1]}`
+  return `${classes[0]} à ${classes[classes.length - 1]}`
+}
+
+const PLAN_DESCRIPTION = `Les comptes de la société, classés selon le plan comptable général (PCG)\u00a0: classes ${classesOf('balanceSheet')} pour le bilan, ${classesOf('incomeStatement')} pour le compte de résultat.`
 
 function buildAccountTree(accounts: Account[]): AccountNode[] {
   const accountMap = new Map<string, AccountNode>()
@@ -403,7 +405,11 @@ export default function ChartOfAccountsPage() {
     // Validation: le code doit commencer par le code du parent
     if (data.parentId) {
       const parentAccount = accounts.find(acc => acc.id === data.parentId)
-      if (parentAccount && !data.code.startsWith(parentAccount.code)) {
+      // PCG art. 1131-1 through @kledg/law: a subdivision starts with its parent's number and is longer;
+      // under a one-digit class (art. 1111-1, not subdivided by 1131-1) the number only starts with it
+      const subdivision = parentAccount ? isSubdivisionOf(data.code, parentAccount.code) : null
+      const fits = subdivision ? (subdivision.parentSubdivisible ? subdivision.subdivision : subdivision.startsWithParent) : true
+      if (parentAccount && !fits) {
         setError(`Le code du compte enfant doit commencer par le code du parent (${parentAccount.code})`)
         toast.error(`Le code doit commencer par ${parentAccount.code}`)
         return
@@ -534,7 +540,7 @@ export default function ChartOfAccountsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Plan de comptes"
-        description="Les comptes de la société, classés selon le plan comptable général (PCG)&nbsp;: classes 1 à 5 pour le bilan, 6 et 7 pour le compte de résultat."
+        description={PLAN_DESCRIPTION}
         docsHref={docsUrl('chartOfAccounts')}
         actions={
           <>

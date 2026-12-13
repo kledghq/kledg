@@ -16,6 +16,7 @@ import { CompareBars } from './charts'
 import { Cents, CompanyLink, ExportButtons, LoadError, Notice, PerimeterNotes, roleLabel, useGroupReport, useReportUrl, SectionIntro, useGroupSpace } from './space'
 
 /** Chiffre d'affaires is a sum of SIG rows: shown as a row of its own here. */
+// LAW-MISSING: label of box FL of the 2052-SD in the source column (form2052IncomeStatement gives the box amounts, not their labels), 2052-SD
 const CHIFFRE_AFFAIRES: IndicatorRow = { id: 'chiffreAffaires', label: "Chiffre d'affaires", source: 'Comptes 70 (2052 FL)', kind: 'amount', value: (i) => i.sig.chiffreAffairesCents }
 const ALL_ROWS = [CHIFFRE_AFFAIRES, ...INDICATOR_SECTIONS.flatMap((s) => s.rows)]
 const rowById = (id: string) => ALL_ROWS.find((r) => r.id === id) as IndicatorRow

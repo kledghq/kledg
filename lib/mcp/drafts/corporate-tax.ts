@@ -24,12 +24,16 @@ import { CORPORATE_TAX_WRITE } from '@/lib/corporate-tax/permissions'
 import { createVehicle, deleteVehicle, updateVehicle, VehicleBodySchema } from '@/lib/corporate-tax/vehicle-register.service'
 import { assistantInput, forAssistant, routeBody } from '@/lib/mcp/euros'
 import { draftTool, type RegisterDraftTool } from './define'
+import { bankBalances } from '@kledg/law'
+
+const BANK_ACCOUNT = bankBalances([]).account.number
 
 const prepareCorporateTaxEntryTool = draftTool({
   name: 'prepare_corporate_tax_entry',
   title: 'Préparer une écriture d’impôt sur les sociétés',
+  // LAW-MISSING: accounts of the IS charge and its acomptes (695 Impôts sur les bénéfices, 444 État - Impôts sur les bénéfices), PCG art. 1121-1 list of accounts
   summary:
-    'Prepares as a DRAFT entry, from the worksheet of get_corporate_tax: kind charge, the IS and contribution sociale of the fiscal year (debit 695, credit 444, journal OD, last day of the year, reference IS-<year>); kind acompte with its number, the payment of that acompte of the next fiscal year (debit 444, credit 512, journal BQ, on its due date, reference IS-AC-<year>-<n>, in the next fiscal year, which must exist). Idempotent: status unchanged when the draft already matches, replaced when a stale draft was deleted and prepared again, validated when the entry is already validated (nothing changed), nothing when the amount is zero.',
+    `Prepares as a DRAFT entry, from the worksheet of get_corporate_tax: kind charge, the IS and contribution sociale of the fiscal year (debit 695, credit 444, journal OD, last day of the year, reference IS-<year>); kind acompte with its number, the payment of that acompte of the next fiscal year (debit 444, credit ${BANK_ACCOUNT}, journal BQ, on its due date, reference IS-AC-<year>-<n>, in the next fiscal year, which must exist). Idempotent: status unchanged when the draft already matches, replaced when a stale draft was deleted and prepared again, validated when the entry is already validated (nothing changed), nothing when the amount is zero.`,
   never: 'validates or posts an entry, files or submits a return, pays a tax, or changes a validated entry.',
   amounts: 'euros',
   input: {

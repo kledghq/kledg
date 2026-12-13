@@ -132,7 +132,9 @@ describe('corporate tax page', () => {
     expect(screen.getByText('1 écriture en brouillon sur l’exercice')).toBeInTheDocument()
     expect(screen.getByText('Acomptes de l’exercice 2027 (2571-SD)')).toBeInTheDocument()
     // The lines of the relevé 2571-SD, each rounded to the euro.
-    expect(screen.getByText(/ligne A01/)).toHaveTextContent(/à 6,25\s% = 9\s?375,00\s?€/)
+    // @kledg/law 0.7.0 holds no relevé 2571 of millésime 2027: the rates give way to a notice, the amounts stay
+    expect(screen.getByText(/ligne A01/)).toHaveTextContent(/à taux non disponible = 9\s?375,00\s?€/)
+    expect(screen.getByText(/ligne A01/)).toHaveTextContent(/Taux du relevé 2027\s?: règle non disponible/)
     expect(screen.getByRole('link', { name: /PDF/ })).toHaveAttribute('href', '/api/companies/c1/corporate-tax/export?fiscalYearId=fy26&format=pdf')
   })
 

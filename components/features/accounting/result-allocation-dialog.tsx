@@ -23,6 +23,9 @@ import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'
 import { DateInput } from '@/components/ui/date-input'
+import { resultAllocationAccount, resultAllocationAccounts } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
+import { legalReserveRule } from './legal-reserve-copy'
 
 interface Plan {
   result: number
@@ -47,6 +50,11 @@ interface Props {
   onOpenChange: (open: boolean) => void
   onDone: () => void
 }
+
+/** Accounts of the allocation of the result (PCG art. 1211-10 to 1211-12, 1214-45), through @kledg/law. */
+const ACCOUNTS = resultAllocationAccounts({ form: 'company', profit: true })
+const LOSS_ACCOUNTS = resultAllocationAccounts({ form: 'company', profit: false })
+const LOSS_CARRIED_FORWARD = resultAllocationAccount({ entity: 'company', remainderCents: -1 }).account
 
 const euros = (amount: number) =>
   new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(amount)
@@ -114,6 +122,7 @@ export function ResultAllocationDialog({ companyId, fiscalYear, open, onOpenChan
     }
   }
 
+  const reserveRule = legalReserveRule(lawToday())
   const previousYear = fiscalYear ? Number(fiscalYear.startDate.slice(0, 4)) - 1 : null
   const nothing = plan !== null && plan.result === 0
 
@@ -123,8 +132,10 @@ export function ResultAllocationDialog({ companyId, fiscalYear, open, onOpenChan
         <DialogHeader>
           <DialogTitle>Affecter le résultat {previousYear ?? ''}</DialogTitle>
           <DialogDescription>
-            Enregistre la décision des associés sur le résultat de l&apos;exercice précédent&nbsp;: réserve légale (5 % du
-            bénéfice jusqu&apos;à 10 % du capital pour les SARL, EURL, SA et SAS, Code de commerce art. L. 232-10),
+            Enregistre la décision des associés sur le résultat de l&apos;exercice précédent&nbsp;: réserve légale
+            {reserveRule
+              ? ` (${reserveRule.levy} du bénéfice jusqu'à ${reserveRule.cap} du capital pour les ${reserveRule.forms}, ${reserveRule.source})`
+              : " (Kledg ne connaît pas la règle de la réserve légale à cette date)"},
             dividendes (dans la limite du bénéfice distribuable, art. L. 232-11), autres réserves et report à nouveau.
             L&apos;écriture est validée au journal OD et ne peut plus être modifiée.
           </DialogDescription>
@@ -161,32 +172,32 @@ export function ResultAllocationDialog({ companyId, fiscalYear, open, onOpenChan
           {plan && !nothing && (
             <div className="rounded-md bg-muted p-3 text-sm space-y-1">
               <div className="flex justify-between">
-                <span>{plan.result >= 0 ? 'Bénéfice à affecter (120)' : 'Perte à reporter (129)'}</span>
+                <span>{plan.result >= 0 ? `Bénéfice à affecter (${ACCOUNTS.result.number})` : `Perte à reporter (${LOSS_ACCOUNTS.result.number})`}</span>
                 <span className="font-mono">{euros(plan.result)}</span>
               </div>
               {plan.result > 0 && (
                 <>
                   <div className="flex justify-between">
-                    <span>Réserve légale (1061){plan.legalReserveRequired ? '' : '\u00a0: non obligatoire pour cette forme'}</span>
+                    <span>Réserve légale ({ACCOUNTS.reserves.legal.number}){plan.legalReserveRequired ? '' : '\u00a0: non obligatoire pour cette forme'}</span>
                     <span className="font-mono">{euros(plan.legalReserve)}</span>
                   </div>
                   {(plan.statutoryReserves ?? 0) > 0 && (
                     <div className="flex justify-between">
-                      <span>Réserves statutaires (1063)</span>
+                      <span>Réserves statutaires ({ACCOUNTS.reserves.statutory.number})</span>
                       <span className="font-mono">{euros(plan.statutoryReserves ?? 0)}</span>
                     </div>
                   )}
                   <div className="flex justify-between">
-                    <span>Dividendes (457)</span>
+                    <span>Dividendes ({ACCOUNTS.dividendsPayable.number})</span>
                     <span className="font-mono">{euros(plan.dividends)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Autres réserves (1068)</span>
+                    <span>Autres réserves ({ACCOUNTS.reserves.other.number})</span>
                     <span className="font-mono">{euros(plan.otherReserves)}</span>
                   </div>
                   {plan.priorLossesCleared > 0 && (
                     <div className="flex justify-between">
-                      <span>Apurement du report à nouveau débiteur (119)</span>
+                      <span>Apurement du report à nouveau débiteur ({LOSS_CARRIED_FORWARD})</span>
                       <span className="font-mono">{euros(plan.priorLossesCleared)}</span>
                     </div>
                   )}
@@ -194,12 +205,12 @@ export function ResultAllocationDialog({ companyId, fiscalYear, open, onOpenChan
               )}
               {(plan.fromReserves ?? 0) > 0 && (
                 <div className="flex justify-between">
-                  <span>Distribution prélevée sur les autres réserves (1068 vers 457)</span>
+                  <span>Distribution prélevée sur les autres réserves ({ACCOUNTS.reserves.other.number} vers {ACCOUNTS.dividendsPayable.number})</span>
                   <span className="font-mono">{euros(plan.fromReserves ?? 0)}</span>
                 </div>
               )}
               <div className="flex justify-between font-medium border-t pt-1">
-                <span>Report à nouveau ({plan.retainedEarnings >= 0 ? '110' : '119'})</span>
+                <span>Report à nouveau ({resultAllocationAccount({ entity: 'company', remainderCents: Math.round(plan.retainedEarnings * 100) }).account})</span>
                 <span className="font-mono">{euros(plan.retainedEarnings)}</span>
               </div>
               {plan.result > 0 && (

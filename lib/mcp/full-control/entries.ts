@@ -19,6 +19,13 @@ import { fullControlTool, type RegisterTool } from './define'
 import { companyLock, entryTargets } from './fingerprint'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { accountIdsByCode, entryLineAnalytics, euros, fiscalYearOfDay, isoDate, journalIdByCode } from './resolve'
+import { entryCanChange } from '@kledg/law'
+
+/** Whether an entry may still change, and the article that says so (PCG art. 1031-3), from @kledg/law. */
+const finality = (status: string) => entryCanChange({ validated: status === 'validated', computerised: true })
+const ENTRY_FINALITY = finality('validated')
+  .sources.map((source) => source.label)
+  .join(', ')
 
 const ENTRY_NOT_FOUND = 'Écriture introuvable'
 const MAX_ENTRIES = 200
@@ -87,7 +94,7 @@ const entryIdsInput = z
 const validateEntriesTool = fullControlTool({
   name: 'validate_entries',
   title: 'Valider des écritures',
-  description: `Validates draft entries (validation des écritures): each one gets its definitive number in the fiscal year sequence, in date order, and can never be edited or deleted afterwards (PCG art. 1031-3), only reversed. ${ACTS_AS_USER} ${TWO_STEP} The dry run lists the entries, their totals, the numbers they would receive and the problems that would make some fail (unbalanced, closed fiscal year, already validated).`,
+  description: `Validates draft entries (validation des écritures): each one gets its definitive number in the fiscal year sequence, in date order, and can never be edited or deleted afterwards (${ENTRY_FINALITY}), only reversed. ${ACTS_AS_USER} ${TWO_STEP} The dry run lists the entries, their totals, the numbers they would receive and the problems that would make some fail (unbalanced, closed fiscal year, already validated).`,
   input: { entryIds: entryIdsInput },
   permission: { entries: ['validate'] },
   amounts: 'euros',
@@ -285,10 +292,8 @@ const deleteDraftEntryTool = fullControlTool({
   async preview({ companyId, entryId }) {
     const entry = await prisma.accountingEntry.findFirst({ where: { id: entryId, companyId }, select: ENTRY_SUMMARY_SELECT })
     if (!entry) throw new NotFoundError(ENTRY_NOT_FOUND)
-    const warnings =
-      entry.status === 'validated'
-        ? [`L'écriture n° ${entry.entryNumber} est validée : la suppression sera refusée (PCG art. 1031-3). Utilisez reverse_entry.`]
-        : []
+    const rule = finality(entry.status)
+    const warnings = rule.canDelete ? [] : [`L'écriture n° ${entry.entryNumber} est validée : la suppression sera refusée (${rule.sources.map((source) => source.label).join(', ')}). Utilisez reverse_entry.`]
     return { entryToDelete: summarize(entry), warnings }
   },
   async execute({ companyId, entryId }) {

@@ -29,6 +29,9 @@ import { ApprovalDetailsSchema, MAX_SHARE_CATEGORIES, RESOLUTION_IDS, categoryTo
 import type { ApprovalView } from '@/lib/approval/get-approval.service'
 import { SIZE_LABELS } from '@/lib/approval/size'
 import { STAKE_THRESHOLDS, stakeOutcome } from '@/lib/approval/stakes'
+import { legalReserveRule } from '@/components/features/accounting/legal-reserve-copy'
+import { formatPercent } from '@/lib/utils/law-format'
+import { decisionDay, priorDividendsRule, saQuorums, sarlAmendmentRule, sarlSecondConsultationHint, sarlWrittenConsultationHint } from './approval-law-copy'
 
 type FormInput = z.input<typeof ApprovalDetailsSchema>
 type FormOutput = z.output<typeof ApprovalDetailsSchema>
@@ -220,6 +223,13 @@ export function ApprovalForm({
   const safeguard = useWatch({ control, name: 'safeguardProceedings' })
   const sarlBefore2005 = useWatch({ control, name: 'sarlBefore2005' })
   const category = useWatch({ control, name: 'size.category' })
+  const meetingDate = useWatch({ control, name: 'meeting.date' })
+  // Rules of @kledg/law read on the day of the decision (today until it is typed)
+  const lawDay = decisionDay(meetingDate)
+  const { quorums, reserveRule, priorRule, sarlRule } = React.useMemo(
+    () => ({ quorums: saQuorums(lawDay), reserveRule: legalReserveRule(lawDay), priorRule: priorDividendsRule(lawDay), sarlRule: sarlAmendmentRule(lawDay) }),
+    [lawDay],
+  )
 
   React.useEffect(() => reset(defaults), [defaults, reset])
 
@@ -280,7 +290,7 @@ export function ApprovalForm({
               </div>
               <p className="text-muted-foreground text-xs">
                 {regime.form === 'SARL'
-                  ? "Sans cette clause, la décision se prend en assemblée. Depuis le 14 septembre 2024, elle peut porter sur l'approbation des comptes (C. com. art. L. 223-27)."
+                  ? sarlWrittenConsultationHint(lawDay)
                   : regime.form === 'SCI'
                     ? 'Sans cette clause, la décision se prend en assemblée (C. civ. art. 1853).'
                     : 'Les statuts fixent les formes des décisions collectives (C. com. art. L. 227-9).'}
@@ -359,7 +369,7 @@ export function ApprovalForm({
                 <Label htmlFor="approval-second-excluded">Les statuts écartent la règle de la deuxième consultation</Label>
               </div>
               <p className="text-muted-foreground text-xs">
-                Sauf stipulation contraire des statuts, la deuxième consultation se décide à la majorité des votes émis. Si les statuts l&apos;écartent, il faut encore plus de la moitié des parts sociales (C. com. art. L. 223-29).
+                {sarlSecondConsultationHint(lawDay)}
               </p>
             </div>
           ) : null}
@@ -368,12 +378,16 @@ export function ApprovalForm({
               label="Quorum des statuts (%)"
               htmlFor="approval-sa-quorum"
               optional
-              hint="À remplir si les statuts prévoient un quorum plus élevé que le cinquième des actions ayant le droit de vote (C. com. art. L. 225-98)."
+              hint={
+                quorums
+                  ? `À remplir si les statuts prévoient un quorum plus élevé que ${quorums.ordinary} des actions ayant le droit de vote (${quorums.ordinarySource}).`
+                  : "Kledg ne connaît pas le quorum légal à cette date."
+              }
             >
               <Controller
                 control={control}
                 name="saStatutoryQuorumPercent"
-                render={({ field }) => <NumberInput id="approval-sa-quorum" value={field.value ?? null} onChange={field.onChange} placeholder="20" />}
+                render={({ field }) => <NumberInput id="approval-sa-quorum" value={field.value ?? null} onChange={field.onChange} placeholder={quorums ? String(quorums.ordinaryPercent) : undefined} />}
               />
             </Field>
           ) : null}
@@ -388,7 +402,9 @@ export function ApprovalForm({
                 <Label htmlFor="approval-sa-listed">Actions admises aux négociations sur un marché réglementé</Label>
               </div>
               <p className="text-muted-foreground text-xs">
-                Jusqu&apos;au 31 décembre 2020, les statuts d&apos;une société cotée ne pouvaient pas prévoir de quorum plus élevé que le quorum légal (C. com. art. L. 225-96 et L. 225-98).
+                {quorums
+                  ? `À la date de l'assemblée, les statuts d'une société cotée ${quorums.listedMayRaise ? 'peuvent' : 'ne peuvent pas'} prévoir de quorum plus élevé que le quorum légal (${quorums.extraordinarySource} et ${quorums.ordinarySource}).`
+                  : "Kledg ne connaît pas la règle du quorum à cette date."}
               </p>
             </div>
           ) : null}
@@ -400,10 +416,13 @@ export function ApprovalForm({
                   name="sarlBefore2005"
                   render={({ field }) => <Checkbox id="approval-sarl-2005" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
                 />
+                {/* LAW-MISSING: the day after which the 2005 rule applies (3 August 2005), C. com. L223-30 al. 3 (sarlStatutesAmendment takes the day of formation, it does not export the cut-off) */}
                 <Label htmlFor="approval-sarl-2005">SARL constituée le 3 août 2005 au plus tard</Label>
               </div>
               <p className="text-muted-foreground text-xs">
-                Sauf option prise à l&apos;unanimité pour la règle de 2005, la décision sur la dissolution anticipée se prend aux trois quarts des parts sociales, sans quorum (C. com. art. L. 223-30).
+                {sarlRule
+                  ? `Sauf option prise à l'unanimité pour la règle de 2005, la décision sur la dissolution anticipée se prend à ${formatPercent(sarlRule.formerMajorityPercent)} des parts sociales${sarlRule.formerWithoutQuorum ? ', sans quorum' : ''} (${sarlRule.source}).`
+                  : 'Kledg ne connaît pas la règle à cette date.'}
               </p>
             </div>
           ) : null}
@@ -421,11 +440,28 @@ export function ApprovalForm({
                   error={fieldState.error?.message}
                   hint={
                     regime.form === 'SA'
-                      ? `À remplir si les statuts prévoient un quorum plus élevé que ${secondCall ? 'le cinquième' : 'le quart'} des actions ayant le droit de vote pour la décision sur la dissolution anticipée (C. com. art. L. 225-96).`
-                      : `À remplir si les statuts prévoient un quorum plus élevé que ${secondCall ? 'le cinquième' : 'le quart'} des parts sociales pour la décision sur la dissolution anticipée (C. com. art. L. 223-30).`
+                      ? quorums
+                        ? `À remplir si les statuts prévoient un quorum plus élevé que ${secondCall ? quorums.extraordinarySecond : quorums.extraordinaryFirst} des actions ayant le droit de vote pour la décision sur la dissolution anticipée (${quorums.extraordinarySource}).`
+                        : 'Kledg ne connaît pas le quorum légal à cette date.'
+                      : sarlRule
+                        ? `À remplir si les statuts prévoient un quorum plus élevé que ${formatPercent(secondCall ? sarlRule.secondCallPercent : sarlRule.firstCallPercent)} des parts sociales pour la décision sur la dissolution anticipée (${sarlRule.source}).`
+                        : 'Kledg ne connaît pas le quorum légal à cette date.'
                   }
                 >
-                  <NumberInput id="approval-extraordinary-quorum" value={field.value ?? null} onChange={field.onChange} placeholder={secondCall ? '20' : '25'} />
+                  <NumberInput
+                    id="approval-extraordinary-quorum"
+                    value={field.value ?? null}
+                    onChange={field.onChange}
+                    placeholder={
+                      regime.form === 'SA'
+                        ? quorums
+                          ? String(secondCall ? quorums.extraordinarySecondPercent : quorums.extraordinaryFirstPercent)
+                          : undefined
+                        : sarlRule
+                          ? String(secondCall ? sarlRule.secondCallPercent : sarlRule.firstCallPercent)
+                          : undefined
+                    }
+                  />
                 </Field>
               )}
             />
@@ -647,7 +683,11 @@ export function ApprovalForm({
           <CardTitle>Résultat et affectation</CardTitle>
           <CardDescription>
             Résultat de l&apos;exercice&nbsp;: <Amount value={euros(pack.resultCents)} tone="signed" />. La réserve légale est calculée par Kledg
-            {pack.plan.legalReserveRequired ? ' (5 % du bénéfice, jusqu’au dixième du capital, C. com. art. L. 232-10)' : ' (non applicable à cette forme)'}.
+            {pack.plan.legalReserveRequired
+              ? reserveRule
+                ? ` (${reserveRule.levy} du bénéfice, jusqu’à ${reserveRule.cap} du capital, ${reserveRule.source})`
+                : ''
+              : ' (non applicable à cette forme)'}.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -723,9 +763,9 @@ export function ApprovalForm({
                 return (
                   <fieldset className="space-y-3 sm:col-span-2">
                     <legend className="flex items-center gap-1 text-sm font-medium">
-                      Dividendes des trois exercices précédents
+                      Dividendes des {priorRule?.exercices ?? ''} exercices précédents
                       <HelpTip term="Article 243 bis du CGI">
-                        Le procès-verbal rappelle les dividendes distribués au titre des trois exercices précédents, et pour chacun la part éligible à l&apos;abattement de 40&nbsp;% (dividendes
+                        Le procès-verbal rappelle les dividendes distribués au titre des {priorRule?.exercices ?? ''} exercices précédents, et pour chacun la part éligible à l&apos;abattement de {priorRule?.allowance ?? ''} (dividendes
                         versés à des personnes physiques domiciliées en France, CGI art. 158, 3, 2°) et la part non éligible, ventilées par catégorie d&apos;actions ou de parts quand la société en a
                         plusieurs.
                       </HelpTip>
@@ -781,7 +821,7 @@ export function ApprovalForm({
                               />
                             </Field>
                             {amountOf(year) > 0 && pack.subjectToCorporateTax ? (
-                              <Field label={`Dont éligible à l'abattement de 40\u00a0% (${year})`} htmlFor={`prior-eligible-${year}`}>
+                              <Field label={`Dont éligible à l'abattement de ${priorRule?.allowance ?? ''} (${year})`} htmlFor={`prior-eligible-${year}`}>
                                 <AmountInput
                                   id={`prior-eligible-${year}`}
                                   value={eligibleOf(year)}
@@ -810,7 +850,7 @@ export function ApprovalForm({
                                   />
                                 </Field>
                                 {(categoryOf(year, name)?.amountCents ?? 0) > 0 && pack.subjectToCorporateTax ? (
-                                  <Field label={`Dont éligible à l'abattement de 40\u00a0% (${name}, ${year})`} htmlFor={`prior-eligible-${year}-category-${index}`}>
+                                  <Field label={`Dont éligible à l'abattement de ${priorRule?.allowance ?? ''} (${name}, ${year})`} htmlFor={`prior-eligible-${year}-category-${index}`}>
                                     <AmountInput
                                       id={`prior-eligible-${year}-category-${index}`}
                                       value={categoryOf(year, name)?.eligibleCents ?? null}

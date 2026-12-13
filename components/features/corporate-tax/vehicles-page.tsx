@@ -19,6 +19,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Amount, ConfirmDialog, EmptyState, Field, PageHeader, formatDisplayDate } from '@/components/shared'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
+import { vehicleE85Allowance } from '@kledg/law'
+import { formatPercent, lawToday } from '@/lib/utils/law-format'
+import { largestWhere } from './is-law-figures'
 import type { VehicleBody, VehicleRegisterView, VehicleRow, VehicleTaxYear, VehicleYearLine } from '@/lib/corporate-tax/vehicle-register.service'
 
 const LOAD_ERROR = 'Le registre des véhicules ne s’est pas chargé.'
@@ -247,7 +250,7 @@ function VehicleForm({
             <Checkbox id="vehicle-e85" checked={form.e85} onCheckedChange={(checked) => set('e85', checked === true)} />
             <div className="space-y-1">
               <Label htmlFor="vehicle-e85">Le véhicule roule au superéthanol E85</Label>
-              <p className="text-muted-foreground text-xs">Abattement de 40&nbsp;% sur les émissions de CO2 ou de 2 CV sur la puissance, sauf au-delà de 250&nbsp;g/km ou de 12&nbsp;CV (CIBS, art.&nbsp;L.&nbsp;421-125).</p>
+              <p className="text-muted-foreground text-xs">{e85AllowanceHint(lawToday())}</p>
             </div>
           </div>
           <Field label="Exonération" htmlFor="vehicle-exemption" className="sm:col-span-2" hint="Valable pour toute la période d’utilisation. Les véhicules électriques ou à hydrogène sont exonérés d’office de la taxe CO2.">
@@ -303,6 +306,31 @@ function exemptionNote(line: VehicleYearLine): string | null {
   if (line.co2Exemption && line.pollutantsExemption) return `Exonéré : ${EXEMPTION_NOTES[line.co2Exemption].toLowerCase()}`
   if (line.co2Exemption) return `Taxe CO2 non due : ${EXEMPTION_NOTES[line.co2Exemption].toLowerCase()}`
   return line.e85Applied ? 'Abattement E85 appliqué' : null
+}
+
+/**
+ * Allowance of a vehicle running on E85 (CIBS art. L421-125), read from
+ * vehicleE85Allowance on `asOf`: share taken off the emissions, CV taken off
+ * the power, and the largest emissions and power it still applies to.
+ */
+function e85AllowanceHint(asOf: string): string {
+  const run = (emissions: number, horsepower: number) => vehicleE85Allowance({ asOf, e85: true, emissions, horsepower })
+  const probe = run(100, 10)
+  if (!probe.applicable || !probe.allowanceProvided) return 'Abattement pour le superéthanol E85 (CIBS, art. L. 421-125) : règle non disponible pour cette date dans @kledg/law.'
+  // Searched from the probe values up (100 g/km, 10 CV), which the allowance covers.
+  const emissionsAbove = largestWhere(10_000, (n) => {
+    const r = run(100 + n, 10)
+    return r.applicable && r.emissions < 100 + n
+  })
+  const powerAbove = largestWhere(1_000, (n) => {
+    const r = run(100, 10 + n)
+    return r.applicable && r.horsepower < 10 + n
+  })
+  const emissionsMax = emissionsAbove === null ? null : 100 + emissionsAbove
+  const powerMax = powerAbove === null ? null : 10 + powerAbove
+  const share = formatPercent(100 - probe.emissions)
+  const cv = 10 - probe.horsepower
+  return `Abattement de ${share} sur les émissions de CO2 ou de ${cv} CV sur la puissance, sauf au-delà de ${emissionsMax ?? '?'} g/km ou de ${powerMax ?? '?'} CV (CIBS, art. L. 421-125).`
 }
 
 function YearCard({ year }: { year: VehicleTaxYear }) {
@@ -416,6 +444,7 @@ export function VehiclesPage({ companyId }: { companyId: string }) {
           {data.soleProprietor ? (
             <Alert role="note">
               <AlertTitle>Entrepreneur individuel</AlertTitle>
+              {/* LAW-MISSING: exemption of the vehicles of a sole trader, CIBS art. L421-127 and L421-139 (vehicleTaxAmount covers the tariff only) */}
               <AlertDescription>Les véhicules d’un entrepreneur individuel sont exonérés des deux taxes annuelles (CIBS, art.&nbsp;L.&nbsp;421-127 et L.&nbsp;421-139).</AlertDescription>
             </Alert>
           ) : null}

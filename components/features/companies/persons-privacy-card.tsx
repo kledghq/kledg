@@ -7,6 +7,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ConfirmDialog } from '@/components/shared'
+import { accountingRecordsRetention } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
+
+/** How long entries and supporting documents are kept (C. com. L123-22, al. 2), through @kledg/law. */
+function retentionNotice(): string {
+  const retention = accountingRecordsRetention({ asOf: lawToday() })
+  if (!retention.applicable) return 'Les écritures comptables et leurs pièces ne sont pas effacées.'
+  return `Les écritures comptables et leurs pièces sont conservées ${retention.years} ans (${retention.sources[0].label}) : elles ne sont pas effacées.`
+}
 
 interface ListedPerson {
   id: string
@@ -103,8 +112,7 @@ export function PersonsPrivacyCard({ companyId, canEdit }: PersonsPrivacyCardPro
         <CardDescription>
           Les personnes physiques enregistrées pour la société (associés, dirigeants, bénéficiaires de notes de frais).
           Exportez toutes les données qu’une personne vous demande, ou effacez-la quand rien ne vous oblige à les garder.
-          Les écritures comptables et leurs pièces sont conservées 10 ans (Code de commerce, art. L123-22)&nbsp;: elles
-          ne sont pas effacées.
+          {retentionNotice()}
         </CardDescription>
       </CardHeader>
       <CardContent>

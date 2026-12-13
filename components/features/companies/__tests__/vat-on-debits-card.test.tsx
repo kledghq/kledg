@@ -30,7 +30,7 @@ describe('VatOnDebitsCard', () => {
     fetchMock.mockResolvedValueOnce(json({ servicesVatOnDebits: false, isVatExempt: false })).mockResolvedValueOnce(json({ servicesVatOnDebits: true, isVatExempt: false }))
     const { container } = render(<VatOnDebitsCard companyId="c1" />)
     const toggle = await screen.findByRole('switch', { name: 'Option pour le paiement de la TVA d’après les débits' })
-    expect(screen.getByText(/CGI art\. 269, 2, c/)).toBeInTheDocument()
+    expect(screen.getByText(/CGI, art\. 269, 2, c/)).toBeInTheDocument()
     expect(container.querySelector('#tva-debits')).not.toBeNull()
     await user.click(toggle)
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('TVA sur les débits enregistrée'))

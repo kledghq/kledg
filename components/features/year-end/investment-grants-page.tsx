@@ -141,6 +141,7 @@ export function InvestmentGrantsPage({ companyId }: { companyId: string }) {
         <Card>
           <CardHeader>
             <CardTitle>Exercice {data.fiscalYear.year}</CardTitle>
+            {/* LAW-MISSING: accounts of the transfer of an investment grant, 139 to 747, PCG art. 312-1 and list art. 1121-1 (investmentGrantTransfer gives the amount, not the accounts) */}
             <CardDescription>La quote-part de l&apos;exercice passe du compte 139 au compte 747&nbsp;; le reste demeure en capitaux propres.</CardDescription>
           </CardHeader>
           <CardContent className="@container/list">

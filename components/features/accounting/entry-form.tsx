@@ -34,6 +34,7 @@ import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year
 import { DatePicker } from '@/components/ui/date-picker'
 import { logger } from '@/lib/logger'
 import { centsToDecimal, parseCents, sumCents } from '@/lib/utils/money'
+import { entryIsBalanced } from '@kledg/law'
 import { isoDateToLocal, localDateToIso } from '@/lib/utils/date'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { offeredAxes, useAnalyticAxes } from '@/components/features/analytics/analytic-target-fields'
@@ -71,6 +72,18 @@ const entryLineSchema = z.object({
     .optional(),
 })
 
+/**
+ * Double entry (PCG art. 1031-1, `entryIsBalanced` of @kledg/law): two lines
+ * at least, debits equal to credits to the cent, and some amount.
+ */
+function checkEntryBalance(lines: Array<z.infer<typeof entryLineSchema>>, ctx: z.RefinementCtx) {
+  const balance = entryIsBalanced(lines.map((line) => ({ debitCents: parseCents(line.debit || 0) ?? 0, creditCents: parseCents(line.credit || 0) ?? 0 })))
+  if (!balance.atLeastTwoLines) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Au moins 2 lignes requises' })
+  else if (balance.totalDebitCents !== balance.totalCreditCents) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Le total débit doit être égal au total crédit' })
+  else if (balance.noAmount) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Saisissez au moins un montant au débit et au crédit' })
+}
+
+// LAW-MISSING: the pairing of the foreign amount and its currency code (both or none, three letters, not EUR), LPF art. A47 A-1 (Montantdevise, Idevise) and PCG art. 420-5 (fecLineErrors checks a FEC line, not this pairing)
 /** Checks the foreign amount and currency of each line: both or none, a three letter code. */
 function checkLineCurrencies(lines: Array<z.infer<typeof entryLineSchema>>, ctx: z.RefinementCtx) {
   lines.forEach((line, index) => {
@@ -112,18 +125,9 @@ const entrySchema = z
     date: z.string().min(1, 'Date requise'),
     description: z.string().optional(),
     reference: z.string().optional(),
-    lines: z.array(entryLineSchema).min(2, 'Au moins 2 lignes requises'),
+    lines: z.array(entryLineSchema),
   })
-  .refine(
-    (data) => {
-      // Exact comparison in cents (the server refuses any difference)
-      return totalCents(data.lines, 'debit') === totalCents(data.lines, 'credit')
-    },
-    {
-      message: 'Le total débit doit être égal au total crédit',
-      path: ['lines'],
-    }
-  )
+  .superRefine((data, ctx) => checkEntryBalance(data.lines, ctx))
   .superRefine((data, ctx) => checkLineCurrencies(data.lines, ctx))
 
 type EntryFormData = z.infer<typeof entrySchema>

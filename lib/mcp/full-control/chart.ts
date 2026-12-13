@@ -30,6 +30,7 @@ import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { accountIdsByCode, isoDate, journalIdByCode, ownedFiscalYear } from './resolve'
 import { decodeBase64File } from './files'
 import { companyLock, rowTargets } from './fingerprint'
+import { periodClosingDeadline } from '@kledg/law'
 
 async function chartFiscalYear(companyId: string, fiscalYearId?: string) {
   if (fiscalYearId) return ownedFiscalYear(companyId, fiscalYearId)
@@ -157,10 +158,15 @@ const manageJournalsTool = fullControlTool({
   audit: ({ action, journalCode }) => ({ action, journalCode: journalCode ?? null }),
 })
 
+/** The article of the closing of periods, from @kledg/law (PCG art. 1031-4). */
+const PERIOD_CLOSING = periodClosingDeadline({ nextPeriodEnd: '2000-01-31', closedOn: '2000-01-31' })
+  .sources.map((source) => source.label)
+  .join(', ')
+
 const manageFiscalYearsTool = fullControlTool({
   name: 'manage_fiscal_years',
   title: 'Gérer les exercices',
-  description: `Creates or changes the fiscal years of the company: action create opens a fiscal year with its PCG chart (409 when the year exists); action update_dates changes the dates of an open fiscal year (409 when closed, 400 when they overlap another open year); action delete deletes an open fiscal year without entries (409 when closed or holding entries); action lock_period closes the periods of an open fiscal year up to the day \`through\` (PCG art. 1031-4): no entry dated on or before it can be created or validated any more, the lock only moves forward, stops before the last day of the year and is refused while drafts are dated in the period. Closing the year is close_fiscal_year. ${ACTS_AS_USER} Actions delete and lock_period are high impact: ${TWO_STEP}`,
+  description: `Creates or changes the fiscal years of the company: action create opens a fiscal year with its PCG chart (409 when the year exists); action update_dates changes the dates of an open fiscal year (409 when closed, 400 when they overlap another open year); action delete deletes an open fiscal year without entries (409 when closed or holding entries); action lock_period closes the periods of an open fiscal year up to the day \`through\` (${PERIOD_CLOSING}): no entry dated on or before it can be created or validated any more, the lock only moves forward, stops before the last day of the year and is refused while drafts are dated in the period. Closing the year is close_fiscal_year. ${ACTS_AS_USER} Actions delete and lock_period are high impact: ${TWO_STEP}`,
   input: {
     action: z.enum(['create', 'update_dates', 'delete', 'lock_period']),
     fiscalYearId: z.string().max(64).optional().describe('update_dates, delete and lock_period: from list_fiscal_years.'),
@@ -238,6 +244,7 @@ const importAccountingFileTool = fullControlTool({
     await enforceRateLimit('import', ctx.access.user.id)
     const bytes = decodeBase64File(contentBase64, MAX_MCP_IMPORT_BYTES)
     if (type !== 'fec') return { type, fileName, size: bytes.length }
+    // LAW-MISSING: encodings a FEC may use, LPF art. A47 A-1 (no FEC encoding function in @kledg/law 0.7.0)
     // UTF-8 (with or without BOM), else ISO 8859-15 like the importer (LPF art. A47 A-1).
     let content: string
     try {

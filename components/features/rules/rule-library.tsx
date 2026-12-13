@@ -27,6 +27,8 @@ import { plural } from '@/lib/utils/plural'
 import type { RuleLibrary, TemplateView } from '@/lib/rules-library/manage-rule-templates.service'
 import type { CopyRulesResult, CopySources } from '@/lib/rules-library/copy-rules.service'
 import { describeCondition } from './rule-form'
+import { fuelVatDeduction, vatRates } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
 
 type LoadState<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: T }
 
@@ -64,27 +66,40 @@ function useLoad<T>(url: string, errorMessage: string): [LoadState<T>, () => voi
 const LIBRARY_ERROR = 'La bibliothèque ne s’est pas chargée. Réessayez.'
 const SOURCES_ERROR = 'Les règles de vos autres sociétés ne se sont pas chargées. Réessayez.'
 
-/** VAT treatment of a template, in a few words for the card. */
+/** The normal VAT rate of mainland France today (vatRates of @kledg/law), "20 %"; empty when no rule is held. */
+function normalRateLabel(): string {
+  const rates = vatRates({ asOf: lawToday(), territory: 'mainland' })
+  return rates.applicable ? `${String(rates.normalBp / 100).replace('.', ',')} %` : ''
+}
+
+/** The share of the VAT on the fuel of a passenger car that is deductible today (fuelVatDeduction of @kledg/law, CGI art. 298, 4). */
+function carFuelDeductibleLabel(): string {
+  const fuel = fuelVatDeduction({ asOf: lawToday(), fuel: 'diesel', excludedVehicle: true, vatCents: 0 })
+  return fuel.applicable ? `TVA déductible à ${100 - fuel.nonDeductiblePercent} %` : 'TVA partiellement déductible'
+}
+
+/** VAT treatment of a template, in a few words for the card: the rate of the template, else the rate of the law today. */
 export function vatTreatmentLabel(template: Pick<TemplateView, 'vat' | 'lines'>): string {
   const rate = template.lines.find((l) => l.vatType && l.vatType !== 'none')?.vatRate
   const percent = rate != null ? `${String(rate).replace('.', ',')} %` : ''
+  const rateOrNormal = percent || normalRateLabel()
   switch (template.vat.treatment) {
     case 'standard':
-      return 'TVA déductible 20 %'
+      return `TVA déductible ${rateOrNormal}`.trim()
     case 'reduced':
       return `TVA déductible ${percent}`
     case 'detected':
       return 'TVA détectée par la banque'
     case 'self-assessed':
-      return 'TVA autoliquidée 20 %'
+      return `TVA autoliquidée ${rateOrNormal}`.trim()
     case 'partial':
-      return 'TVA déductible à 80 %'
+      return carFuelDeductibleLabel()
     case 'not-deductible':
       return 'TVA non déductible'
     case 'none':
       return 'Sans TVA'
     case 'collected':
-      return 'TVA collectée 20 %'
+      return `TVA collectée ${rateOrNormal}`.trim()
   }
 }
 

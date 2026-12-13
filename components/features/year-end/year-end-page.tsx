@@ -19,6 +19,11 @@ import type { AdjustmentStatus } from '@/lib/year-end/inventory'
 import { movementText, provisionsPageUrl } from './provisions-page'
 import { CurrencyClosingItem, EntryLink } from './currency-closing-item'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
+import { conversionDifferenceAccount } from '@kledg/law'
+
+/** Conversion difference accounts (PCG art. 420-8): a receivable that decreases goes to the asset side, one that increases to the liability side, through @kledg/law. */
+const CONVERSION_ASSET = conversionDifferenceAccount({ item: 'receivable', increase: false }).account?.number
+const CONVERSION_LIABILITY = conversionDifferenceAccount({ item: 'receivable', increase: true }).account?.number
 
 interface Row {
   id: string
@@ -174,7 +179,8 @@ export function YearEndPage({ companyId }: { companyId: string }) {
               <CardHeader>
                 <CardTitle>Créances, dettes et liquidités en devises</CardTitle>
                 <CardDescription>
-                  Converties au dernier cours de l&apos;exercice (PCG art. 420-5 et 420-7)&nbsp;: écarts de conversion aux comptes 476 et 477, provision pour pertes de change au
+                  {/* LAW-MISSING: provision for exchange losses on 1515 and cash differences on 666 and 766, PCG art. 420-6, 420-7 and list art. 1121-1 (exchangeLossProvision and foreignCashClosing give amounts, not accounts) */}
+                  Converties au dernier cours de l&apos;exercice (PCG art. 420-5 et 420-7)&nbsp;: écarts de conversion aux comptes {CONVERSION_ASSET} et {CONVERSION_LIABILITY}, provision pour pertes de change au
                   compte 1515, écarts sur les liquidités aux comptes 666 et 766. Enregistrez le cours de clôture, soit le nombre d&apos;euros pour une unité de la devise, puis préparez
                   les écritures. Seules les écritures portant un montant en devise sont lues.
                 </CardDescription>

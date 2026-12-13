@@ -207,7 +207,9 @@ export default function BalanceSheetPage() {
     }
     return null
   }
+  // LAW-MISSING: the box of the result of the year in the passif, 2051-SD box DI and 2033-A-SD line 136 (form2051Liabilities and form2033ABalanceSheet give totals only)
   const resultLine = balanceSheet ? findByFormCode(balanceSheet.passif.lines, ['DI', '136']) : null
+  // LAW-MISSING: a previous result still in account 12 awaiting allocation, PCG art. 1211-10 and 1211-12 (resultOfTheYear covers only the year's result)
   const pendingAllocation =
     resultLine && balanceSheet?.netResult !== undefined
       ? Math.round((resultLine.net - balanceSheet.netResult) * 100) / 100

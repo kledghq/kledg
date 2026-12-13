@@ -19,10 +19,30 @@ import {
   checkEntryDate,
   splitInclusiveAmount,
   validateReconciliation,
+  isVatAccount,
   vatOnBase,
   type Issue,
 } from '@/lib/reconciliation/validation'
 import type { ReconciliationContext } from '@/lib/reconciliation/types'
+import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
+import { bankBalances, salesInvoiceAccounts, vatAccountsFor, vatRates } from '@kledg/law'
+
+/** VAT and customer accounts of the PCG (art. 1214-44, 1214-41), through @kledg/law. */
+const DEDUCTIBLE_VAT = vatAccountsFor('deductibleGoodsAndServices').subdivision?.number ?? vatAccountsFor('deductibleGoodsAndServices').account.number
+const COLLECTED_VAT = vatAccountsFor('collected').subdivision?.number ?? vatAccountsFor('collected').account.number
+const CUSTOMER_ACCOUNT = salesInvoiceAccounts().customer.number
+// Sub-accounts of 44566 Kledg opens (art. 1131-1) for the VAT recovered on an intra-Community acquisition and on an import
+const DEDUCTIBLE_INTRA_EU = `${DEDUCTIBLE_VAT}2`
+const DEDUCTIBLE_IMPORT = `${DEDUCTIBLE_VAT}3`
+
+/** Mainland VAT rates on the day of the transaction (CGI art. 278 to 279; CIBS L213-1 from 2027), null when @kledg/law holds none. */
+function ratesOn(day: string) {
+  const rates = vatRates({ asOf: day, territory: 'mainland' })
+  return rates.applicable ? rates : null
+}
+
+/** "20", "5,5": a rate in basis points as the label writes it. */
+const rateLabel = (bp: number) => String(bp / 100).replace('.', ',')
 
 export interface ReconciliationAccount {
   id: string
@@ -122,7 +142,7 @@ function initialLines(context: ReconciliationContext): FormLine[] {
   if (vat && vat < transaction.amountCents) {
     return [
       line(counterSide, transaction.amountCents - vat),
-      line(counterSide, vat, { hints: counterSide === 'debit' ? ['44566'] : ['44571'], suggested: true }),
+      line(counterSide, vat, { hints: counterSide === 'debit' ? [DEDUCTIBLE_VAT] : [COLLECTED_VAT], suggested: true }),
     ]
   }
   return [line(counterSide, transaction.amountCents)]
@@ -132,19 +152,22 @@ type Template = { label: string; build: (keepCode: string) => FormLine[] }
 
 function templatesFor(context: ReconciliationContext): Template[] {
   const { amountCents, side, vatAmountCents } = context.transaction
+  // No rate template on a day @kledg/law holds no rates for (the user types the VAT line)
+  const rates = ratesOn(context.transaction.date)
+  const generalRates = rates ? [rates.normalBp, rates.intermediateBp, rates.reducedBp] : []
   if (side === 'debit') {
-    const purchase = (rate: number): Template => ({
-      label: `Achat TVA ${String(rate).replace('.', ',')} %`,
+    const purchase = (rateBp: number): Template => ({
+      label: `Achat TVA ${rateLabel(rateBp)} %`,
       build: (keep) => {
-        const { baseCents, vatCents } = splitInclusiveAmount(amountCents, rate)
-        return [line('debit', baseCents, { accountCode: keep }), line('debit', vatCents, { hints: ['44566'] })]
+        const { baseCents, vatCents } = splitInclusiveAmount(amountCents, rateBp / 100)
+        return [line('debit', baseCents, { accountCode: keep }), line('debit', vatCents, { hints: [DEDUCTIBLE_VAT] })]
       },
     })
     // Due in full, deducted at the company's coefficient de déduction, the rest in the charge (lib/vat-deduction/share.ts)
-    const selfAssessed = (label: string, deductible: string[], due: string[]): Template => ({
+    const selfAssessed = (label: string, normalBp: number, deductible: string[], due: string[]): Template => ({
       label,
       build: (keep) => {
-        const split = selfAssessedSplit(vatOnBase(amountCents, 20), context.transaction.vatDeductionShare ?? null, context.transaction.date)
+        const split = selfAssessedSplit(vatOnBase(amountCents, normalBp / 100), context.transaction.vatDeductionShare ?? null, context.transaction.date)
         return [
           line('debit', amountCents + split.nonDeductibleCents, { accountCode: keep }),
           ...(split.deductibleCents > 0 ? [line('debit', split.deductibleCents, { hints: deductible })] : []),
@@ -153,36 +176,37 @@ function templatesFor(context: ReconciliationContext): Template[] {
       },
     })
     return [
-      purchase(20),
-      purchase(10),
-      purchase(5.5),
+      ...generalRates.map(purchase),
       ...(vatAmountCents && vatAmountCents < amountCents
         ? [{
             label: 'TVA détectée par la banque',
             build: (keep: string) => [
               line('debit', amountCents - vatAmountCents, { accountCode: keep }),
-              line('debit', vatAmountCents, { hints: ['44566'] }),
+              line('debit', vatAmountCents, { hints: [DEDUCTIBLE_VAT] }),
             ],
           }]
         : []),
-      // Self-assessed VAT, 20 % on top of the amount paid (CGI art. 256 bis, 283-2)
-      selfAssessed('Achat intracommunautaire', ['445662', '44566'], ['4452']),
-      selfAssessed("Achat à l'import", ['445663', '44566'], ['445713', '44571']),
+      // Self-assessed VAT at the normal rate on top of the amount paid (CGI art. 256 bis, 283-2, 1695),
+      // due on 4452 or the sub-account of 4457 of imports (lib/invoices/self-assessed-accounts.ts)
+      ...(rates
+        ? [
+            selfAssessed('Achat intracommunautaire', rates.normalBp, [DEDUCTIBLE_INTRA_EU, DEDUCTIBLE_VAT], [SELF_ASSESSED_DUE_ACCOUNTS.intraCommunity.code]),
+            selfAssessed("Achat à l'import", rates.normalBp, [DEDUCTIBLE_IMPORT, DEDUCTIBLE_VAT], [SELF_ASSESSED_DUE_ACCOUNTS.imports.code]),
+          ]
+        : []),
       { label: 'Sans TVA', build: (keep) => [line('debit', amountCents, { accountCode: keep })] },
     ]
   }
-  const sale = (rate: number): Template => ({
-    label: `Vente TVA ${String(rate).replace('.', ',')} %`,
+  const sale = (rateBp: number): Template => ({
+    label: `Vente TVA ${rateLabel(rateBp)} %`,
     build: (keep) => {
-      const { baseCents, vatCents } = splitInclusiveAmount(amountCents, rate)
-      return [line('credit', baseCents, { accountCode: keep }), line('credit', vatCents, { hints: ['44571'] })]
+      const { baseCents, vatCents } = splitInclusiveAmount(amountCents, rateBp / 100)
+      return [line('credit', baseCents, { accountCode: keep }), line('credit', vatCents, { hints: [COLLECTED_VAT] })]
     },
   })
   return [
-    sale(20),
-    sale(10),
-    sale(5.5),
-    { label: 'Encaissement client', build: () => [line('credit', amountCents, { hints: ['411'] })] },
+    ...generalRates.map(sale),
+    { label: 'Encaissement client', build: () => [line('credit', amountCents, { hints: [CUSTOMER_ACCOUNT] })] },
     { label: 'Sans TVA', build: (keep) => [line('credit', amountCents, { accountCode: keep })] },
   ]
 }
@@ -257,7 +281,7 @@ export function EntryFormReconciliation({
   if (!context.bankAccount) {
     globalErrors.unshift({
       path: 'bank',
-      message: "Aucun compte bancaire 512 dans l'exercice\u00a0: créez-le ou choisissez le compte bancaire par défaut dans les informations de la société.",
+      message: `Aucun compte bancaire ${bankBalances([]).account.number} dans l'exercice\u00a0: créez-le ou choisissez le compte bancaire par défaut dans les informations de la société.`,
     })
   }
   const dateError = inputErrors.date ?? errorsAt('date')[0]
@@ -311,7 +335,7 @@ export function EntryFormReconciliation({
     updateLine(last.key, { debitCents: net > 0 ? net : null, creditCents: net < 0 ? -net : null })
   }
 
-  const firstChosenCode = lines.map((l) => l.accountCode).find((code) => code && !code.startsWith('445')) ?? ''
+  const firstChosenCode = lines.map((l) => l.accountCode).find((code) => code && !isVatAccount(code)) ?? ''
 
   async function submit(goToNext: boolean) {
     if (submittingRef.current) return

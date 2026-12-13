@@ -18,6 +18,7 @@ import type { Answers } from '@/lib/simple/posting'
 import type { ExpenseToReview, ExpensesToReview } from '@/lib/simple/expenses-to-review.service'
 import type { ConfirmAllResult, ConfirmResult } from '@/lib/simple/confirm-expense.service'
 import { CategoryDialog, type CategoryChoice } from './category-dialog'
+import { entryCanChange } from '@kledg/law'
 import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-with-ai-button'
 
 /** Event that makes the simple navigation reload its counts (components/layout/app-sidebar.tsx). */
@@ -188,7 +189,8 @@ export function ExpensesReview({ companyId, side = 'debit' }: { companyId: strin
 
   const toastFor = (result: ConfirmResult) => {
     const message = confirmedMessage(result, side)
-    if (result.status === 'draft') toast.success(message, { action: { label: 'Annuler', onClick: () => void undo(result) } })
+    // Undo deletes the entry: offered only while the PCG lets it change (entryCanChange, PCG art. 1031-3)
+    if (entryCanChange({ validated: result.status !== 'draft', computerised: true }).canDelete) toast.success(message, { action: { label: 'Annuler', onClick: () => void undo(result) } })
     else toast.success(message)
   }
 

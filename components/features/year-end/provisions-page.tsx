@@ -22,6 +22,8 @@ import type { YearRef } from '@/lib/year-end/inventory'
 import type { DoubtfulReceivable } from '@/lib/provisions/doubtful-receivables.service'
 import { AssessmentDialog, ProvisionDialog, type ProvisionDraft } from './provision-dialogs'
 import { AdjustmentBadge, euros, sendJson, useJson } from './shared'
+import { salesInvoiceAccounts, vatRates } from '@kledg/law'
+import { formatBp } from '@/lib/utils/law-format'
 
 export type ProvisionGroup = 'risks' | 'impairments'
 
@@ -298,7 +300,7 @@ function DoubtfulReceivablesCard({
   const reclassify = async (item: DoubtfulReceivable) => {
     const ok = await confirm({
       title: `Reclasser ${item.label} en clients douteux ?`,
-      description: `Une écriture en brouillon au ${formatDisplayDate(fiscalYear.endDate, 'short')} passe ${formatAmount(item.openInclTaxCents / 100)} du compte ${item.accountCodes.join(', ')} au compte 416. Vous la validerez depuis les écritures.`,
+      description: `Une écriture en brouillon au ${formatDisplayDate(fiscalYear.endDate, 'short')} passe ${formatAmount(item.openInclTaxCents / 100)} du compte ${item.accountCodes.join(', ')} au compte ${salesInvoiceAccounts().doubtfulCustomers.number}. Vous la validerez depuis les écritures.`,
       confirmLabel: 'Préparer le reclassement',
     })
     if (!ok) return
@@ -314,13 +316,18 @@ function DoubtfulReceivablesCard({
     }
   }
 
+  // The base excluding the VAT at the normal rate of the closing day (CGI art. 278; CIBS L213-1 from 2027), through @kledg/law
+  const rates = vatRates({ asOf: fiscalYear.endDate, territory: 'mainland' })
+  const baseNote = (openInclTaxCents: number) =>
+    rates.applicable ? `Base hors taxe à ${formatBp(rates.normalBp)} : ${formatAmount(receivableBaseExclTaxCents(openInclTaxCents, rates.normalBp) / 100)}. ` : ''
   const draftFor = (item: DoubtfulReceivable): ProvisionDraft => ({
     category: 'RECEIVABLE',
+    // LAW-MISSING: the impairment account of customer receivables, 491, PCG list art. 1121-1 (depreciationAllowanceAccounts leaves the impairment credit to the item)
     accountCode: '491',
     tiersCode: item.tiersCode,
     label: `Créance douteuse ${item.label}`,
     openedOn: fiscalYear.endDate,
-    justification: `${formatAmount(item.overdueInclTaxCents / 100)} TTC en retard depuis le ${item.oldestDueDate ? formatDisplayDate(item.oldestDueDate, 'short') : '?'}. Base hors taxe à 20 % : ${formatAmount(receivableBaseExclTaxCents(item.openInclTaxCents, 2000) / 100)}. Perte probable estimée à `,
+    justification: `${formatAmount(item.overdueInclTaxCents / 100)} TTC en retard depuis le ${item.oldestDueDate ? formatDisplayDate(item.oldestDueDate, 'short') : '?'}. ${baseNote(item.openInclTaxCents)}Perte probable estimée à `,
   })
 
   return (

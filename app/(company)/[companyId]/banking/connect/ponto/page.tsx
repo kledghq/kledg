@@ -26,6 +26,9 @@ import {
   PONTO_DASHBOARD_URL,
   PONTO_PRICING_URL,
 } from '@/lib/banking/links'
+import { bankBalances } from '@kledg/law'
+/** The bank account of the PCG (art. 1215-51), through @kledg/law. */
+const BANK_ACCOUNT = bankBalances([]).account.number
 
 const schema = z.object({
   clientId: z.string().trim().min(1, "Collez l'identifiant client (client ID) de l'intégration."),
@@ -159,7 +162,7 @@ export default function PontoSetupPage() {
           <CardHeader>
             <CardTitle>Associer les comptes</CardTitle>
             <CardDescription>
-              Choisissez pour chaque compte (IBAN) le compte comptable de banque 512 où ses opérations seront enregistrées.
+              Choisissez pour chaque compte (IBAN) le compte comptable de banque {BANK_ACCOUNT} où ses opérations seront enregistrées.
             </CardDescription>
           </CardHeader>
           <CardContent>

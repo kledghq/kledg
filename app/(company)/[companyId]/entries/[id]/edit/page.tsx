@@ -13,6 +13,7 @@ import { toIsoDateUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import Link from 'next/link'
+import { entryCanChange } from '@kledg/law'
 
 interface Journal {
   id: string
@@ -167,8 +168,8 @@ export default function EditEntryPage() {
     )
   }
 
-  // A validated entry is definitive (PCG art. 1031-3): no edit form
-  if (entry.status === 'validated') {
+  // A validated entry is definitive (PCG art. 1031-3, through @kledg/law): no edit form
+  if (!entryCanChange({ validated: entry.status === 'validated' }).canModify) {
     return (
       <div className="space-y-6">
         <PageHeader title={`Écriture n° ${entry.entryNumber}`} description="Écriture validée" />

@@ -68,13 +68,34 @@ import { listMembersWithRemoval, removeCompanyMember } from '@/lib/rbac/remove-m
 import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { companyLock, rowTargets } from './fingerprint'
+import { accountingRecordsRetention, maxPaymentDueDate } from '@kledg/law'
+import { inForce, lawToday } from '@/lib/utils/law-format'
+
+/**
+ * Caps of the general rule of C. com. L441-10, I and the retention period of
+ * L123-22, as day and year counts, from @kledg/law on the day the server
+ * starts: an invoice issued on the last day of a month makes the
+ * "end of month, then 45 days" reading a plain count of days.
+ */
+function lawFigures(today: string) {
+  const [y, m] = today.split('-').map(Number)
+  const monthEnd = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+  const due = inForce(maxPaymentDueDate({ asOf: monthEnd }), 'C. com. L441-10')
+  const days = (to: string) => Math.round((Date.parse(to) - Date.parse(monthEnd)) / 86_400_000)
+  return {
+    capDays: days(due.sixtyDays),
+    endOfMonthDays: days(due.endOfMonthThenFortyFiveDays),
+    retentionYears: inForce(accountingRecordsRetention({ asOf: today }), 'C. com. L123-22').years,
+  }
+}
+const LAW = lawFigures(lawToday())
 
 const SETTINGS_SECTIONS = ['company', 'payment_terms', 'vat_settings', 'simple_mode', 'deadline_settings', 'invoice_numbering', 'cash_forecast'] as const
 
 const updateCompanySettingsTool = fullControlTool({
   name: 'update_company_settings',
   title: 'Modifier les paramètres de la société',
-  description: `Changes one section of the company settings, like the Informations page: company (the fields given of the company card: name, SIREN, vatNumber for the intra-community VAT number, taxOffice for the service des impôts des entreprises, legal form, closing day and month, regimes, VAT exemption, shares and nominal value, contact, sector, holding, default bank account, color, logo as a data URL), payment_terms (days and end of month, up to 365 days; Code de commerce art. L441-10 sets 60 days or 45 days end of month as the general rule, longer terms being legal in the cases of L441-11 and L441-12; sector: the sector of the company's sales whose shorter term of L441-11, II applies, perishableFood, livestockAndFreshMeat, spirits, nonPerishableFarmProducts or transport, null for none, left as saved when absent), vat_settings (VAT on debits for services, CGI art. 269), simple_mode (accountantReview: whether simple mode entries wait for the accountant; null for the default), deadline_settings (options of the deadline calendar), invoice_numbering (numbering of sales invoices: settings with mode AUTO or MANUAL, prefix, year YYYY, YY or NONE, month, separator, padding, reset YEARLY, FISCAL_YEAR or NEVER, credit notes in the same series or their own with creditNotePrefix, qontoFirst true, false or null for the default; optional nextNumbers.invoice or nextNumbers.creditNote to resume the series of the current period after another tool, only upward), cash_forecast (the whole object: threshold in euros, the minimum cash the company wants to keep, null for no alert; horizonMonths 3, 6 or 12; components counted by the forecast and its alert). Read them with get_company_settings. ${ACTS_AS_USER} ${TWO_STEP}`,
+  description: `Changes one section of the company settings, like the Informations page: company (the fields given of the company card: name, SIREN, vatNumber for the intra-community VAT number, taxOffice for the service des impôts des entreprises, legal form, closing day and month, regimes, VAT exemption, shares and nominal value, contact, sector, holding, default bank account, color, logo as a data URL), payment_terms (days and end of month, up to 365 days; Code de commerce art. L441-10 sets ${LAW.capDays} days or ${LAW.endOfMonthDays} days end of month as the general rule, longer terms being legal in the cases of L441-11 and L441-12; sector: the sector of the company's sales whose shorter term of L441-11, II applies, perishableFood, livestockAndFreshMeat, spirits, nonPerishableFarmProducts or transport, null for none, left as saved when absent), vat_settings (VAT on debits for services, CGI art. 269), simple_mode (accountantReview: whether simple mode entries wait for the accountant; null for the default), deadline_settings (options of the deadline calendar), invoice_numbering (numbering of sales invoices: settings with mode AUTO or MANUAL, prefix, year YYYY, YY or NONE, month, separator, padding, reset YEARLY, FISCAL_YEAR or NEVER, credit notes in the same series or their own with creditNotePrefix, qontoFirst true, false or null for the default; optional nextNumbers.invoice or nextNumbers.creditNote to resume the series of the current period after another tool, only upward), cash_forecast (the whole object: threshold in euros, the minimum cash the company wants to keep, null for no alert; horizonMonths 3, 6 or 12; components counted by the forecast and its alert). Read them with get_company_settings. ${ACTS_AS_USER} ${TWO_STEP}`,
   input: {
     section: z.enum(SETTINGS_SECTIONS),
     company: assistantInput(UpdateCompanySchema).optional(),
@@ -167,7 +188,7 @@ const RECORD_ACTIONS = [
 const manageCompanyRecordsTool = fullControlTool({
   name: 'manage_company_records',
   title: 'Établissements, associés et régimes fiscaux',
-  description: `Changes the records of the company settings: establishments (create with a unique SIRET, update, deactivate), persons who may be shareholders (create, with their address; update_person corrects the fields given, RGPD art. 16; erase_person erases a person of the company, RGPD art. 17, refused while the person is an associate, the names carried by entries and expense reports being kept 10 years), shareholders (create, update, delete; percentages stay within 100 %), tax regimes (add a VAT or corporate tax regime from a date, which closes the open one the day before; update; delete), addresses (create, or reuse an identical one: its id). Ids come from get_company_settings. ${ACTS_AS_USER} ${TWO_STEP}`,
+  description: `Changes the records of the company settings: establishments (create with a unique SIRET, update, deactivate), persons who may be shareholders (create, with their address; update_person corrects the fields given, RGPD art. 16; erase_person erases a person of the company, RGPD art. 17, refused while the person is an associate, the names carried by entries and expense reports being kept ${LAW.retentionYears} years, C. com. L123-22), shareholders (create, update, delete; percentages stay within 100 %), tax regimes (add a VAT or corporate tax regime from a date, which closes the open one the day before; update; delete), addresses (create, or reuse an identical one: its id). Ids come from get_company_settings. ${ACTS_AS_USER} ${TWO_STEP}`,
   input: {
     action: z.enum(RECORD_ACTIONS),
     establishmentId: z.string().max(64).optional(),

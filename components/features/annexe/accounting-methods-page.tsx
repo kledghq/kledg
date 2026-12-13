@@ -33,10 +33,43 @@ import {
   type MethodTopic,
 } from '@/lib/annexe/methods/rules'
 import type { AccountingChangeView, AccountingMethodView } from '@/lib/annexe/methods/manage-accounting-methods.service'
+import { accountingChangeTreatment, type AccountingChangeTreatment } from '@kledg/law'
 
 interface Register {
   methods: AccountingMethodView[]
   changes: AccountingChangeView[]
+}
+
+const BOOKING_LABELS: Record<NonNullable<AccountingChangeTreatment['booking']>, string> = {
+  openingRetainedEarnings: 'impact calculé à l’ouverture, en report à nouveau',
+  resultOutsideCurrentResult: 'en résultat, hors résultat courant',
+  currentAndFutureYears: 'sur l’exercice en cours et les suivants',
+  resultOfTheYear: 'en résultat de l’exercice',
+  equity: 'en capitaux propres',
+}
+const PRESENTATION_LABELS: Record<AccountingChangeTreatment['presentation'], string> = {
+  separateLineOutsideCurrentResult: 'sur une ligne distincte hors résultat courant',
+  separateLineOfRetainedEarnings: 'sur une ligne distincte du report à nouveau',
+  ordinary: '',
+}
+const bookingOf = (t: AccountingChangeTreatment) => (t.booking ? BOOKING_LABELS[t.booking] : '')
+const applicationOf = (t: AccountingChangeTreatment) => (t.application === 'prospective' ? 'prospectif' : t.application === 'retrospective' ? 'rétrospectif' : '')
+
+/** Help of the treatment field, from the treatments accountingChangeTreatment gives (PCG art. 122-2 to 122-6). */
+function treatmentHelp(): string {
+  const method = accountingChangeTreatment({ kind: 'regulation', openingEffectComputable: true, effectBeforeTaxCents: 100, taxCents: 25 })
+  const taxRule = accountingChangeTreatment({ kind: 'regulation', openingEffectComputable: true, taxRulesRequireResult: true })
+  const notComputable = accountingChangeTreatment({ kind: 'regulation', openingEffectComputable: false })
+  const estimate = accountingChangeTreatment({ kind: 'estimate' })
+  const error = accountingChangeTreatment({ kind: 'error', correctsEquityEntry: false, significant: true })
+  const equityError = accountingChangeTreatment({ kind: 'error', correctsEquityEntry: true, significant: true })
+  const afterTax = method.impactAfterTaxCents !== null && method.impactAfterTaxCents !== 100 ? ', après impôt' : ''
+  const significant = PRESENTATION_LABELS[error.presentation]
+  return (
+    `Changement de méthode : ${bookingOf(method)}${afterTax}, sauf règle fiscale qui l'impose ${bookingOf(taxRule)} ; ${applicationOf(notComputable)} s'il ne peut être calculé objectivement (PCG art. 122-3). ` +
+    `Changement d'estimation : ${applicationOf(estimate)}, ${bookingOf(estimate)} (art. 122-5). ` +
+    `Correction d'erreur : ${bookingOf(error)}${significant ? `, ${significant} si elle est significative` : ''}, ou ${bookingOf(equityError)} si elle corrige une écriture imputée sur les capitaux propres (art. 122-6).`
+  )
 }
 
 function MethodDialog({ companyId, method, open, onOpenChange, onSaved }: { companyId: string; method: AccountingMethodView | null; open: boolean; onOpenChange: (open: boolean) => void; onSaved: () => void }) {
@@ -222,9 +255,7 @@ function ChangeDialog({
               htmlFor="change-treatment"
               required
               help={
-                <HelpTip term="Traitement">
-                  Changement de méthode&nbsp;: impact calculé à l&apos;ouverture, après impôt, en report à nouveau, sauf règle fiscale qui l&apos;impose en résultat&nbsp;; prospectif s&apos;il ne peut être calculé objectivement (PCG art. 122-3). Changement d&apos;estimation&nbsp;: toujours prospectif (art. 122-5). Correction d&apos;erreur&nbsp;: en résultat exceptionnel, ou en report à nouveau si elle corrige une écriture imputée sur les capitaux propres (art. 122-6).
-                </HelpTip>
+                <HelpTip term="Traitement">{treatmentHelp()}</HelpTip>
               }
             >
               <Select value={treatment} onValueChange={(v) => setTreatment(v as ChangeTreatment)}>
@@ -271,6 +302,7 @@ function ChangeDialog({
                   <AmountInput id="change-impact" value={impactCents} onValueChange={setImpactCents} allowNegative />
                 </Field>
                 {treatment === 'EQUITY' ? (
+                  // LAW-MISSING: account of the tax effect of a method change (444), PCG art. 122-3; accountingChangeTreatment gives the impact after tax, not the account
                   <Field label="Effet d'impôt" htmlFor="change-tax" optional hint="L'impact imputé en report à nouveau est net d'impôt (compte 444).">
                     <AmountInput id="change-tax" value={taxCents} onValueChange={setTaxCents} />
                   </Field>
