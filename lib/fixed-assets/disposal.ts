@@ -140,8 +140,10 @@ export interface ParticipationLongTerm {
   deductedGainCents: number
   /** Long-term loss, positive: not deductible from the result (2058-A, add-back); it only sets off against long-term gains of the same rate. */
   addedBackLossCents: number
-  /** 12 % of the gross gain, added to the result taxed at the normal rate; 0 for a loss. */
+  /** Share of costs of the gross gain (12 %, `costShareBp`), added to the result taxed at the normal rate; 0 for a loss. */
   costShareCents: number
+  /** Rate of the share of costs, in basis points (1 200). */
+  costShareBp: number
 }
 
 export interface DisposalResult {
@@ -205,6 +207,7 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
         deductedGainCents: Math.max(0, gainCents),
         addedBackLossCents: Math.max(0, -gainCents),
         costShareCents: tax.costShareCents,
+        costShareBp: tax.costShareBp,
       },
       explanation:
         gainCents >= 0

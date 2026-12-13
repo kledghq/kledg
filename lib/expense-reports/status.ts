@@ -11,7 +11,7 @@
  *   invoice.
  */
 
-import { pcgAccount } from '@kledg/law'
+import { currentAccountAccounts, pcgAccount } from '@kledg/law'
 
 export type StoredExpenseStatus = 'DRAFT' | 'SUBMITTED' | 'VALIDATED'
 export type ExpenseReportStatus = 'draft' | 'submitted' | 'validated' | 'posted' | 'reimbursed'
@@ -70,7 +70,8 @@ function listedAccount(code: string): { root: string; label: string } {
 export const DEFAULT_CLAIMANT_ACCOUNT: Record<'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE', { root: string; label: string }> = {
   EMPLOYEE: listedAccount('421'),
   DIRIGEANT: listedAccount('467'),
-  ASSOCIE: listedAccount('455'),
+  // Partners' current account (PCG art. 1214-45)
+  ASSOCIE: { root: currentAccountAccounts().partners.number, label: currentAccountAccounts().partners.label },
 }
 
 /** Prefix of the auxiliary numbers given to claimants (S00001 for salariés...). */

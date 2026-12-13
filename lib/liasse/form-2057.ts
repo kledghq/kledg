@@ -38,7 +38,10 @@
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
-import { form2057Debts, form2057Receivables } from '@kledg/law'
+import { currentAccountAccounts, form2057Debts, form2057Receivables } from '@kledg/law'
+
+/** The partners' current account, 455 (PCG art. 1214-45). */
+const PARTNERS_ACCOUNT = currentAccountAccounts().partners.number
 import { amount, cell, check, eurosAmount, eurosOf, lawForm, manual, sumCells, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 
 interface LineDef {
@@ -178,7 +181,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   })
   const loansGranted = sumOf(input.accounts, ['274'], 'debit')
   const loansRepaid = sumOf(input.accounts, ['274'], 'credit')
-  const associatesDebit = input.accounts.filter((a) => a.code.startsWith('455')).reduce((s, a) => s + Math.max(balanceOf(a), 0), 0)
+  const associatesDebit = input.accounts.filter((a) => a.code.startsWith(PARTNERS_ACCOUNT)).reduce((s, a) => s + Math.max(balanceOf(a), 0), 0)
   const receivableNotes = [
     cell('VD', 'Montant des prêts accordés en cours d\'exercice', amount(loansGranted, liasseDay(millesime)), 'books', { accounts: ['274'] }),
     cell('VE', 'Montant des remboursements obtenus en cours d\'exercice', amount(loansRepaid, liasseDay(millesime)), 'books', { accounts: ['274'] }),
@@ -253,7 +256,7 @@ export function buildForm2057(input: Form2057Input, millesime: number): LiasseFo
   })
   const loanPrefixes = ['16']
   const loanExcept = ['1688', '169']
-  const associatesCredit = input.accounts.filter((a) => a.code.startsWith('455')).reduce((s, a) => s + Math.max(-balanceOf(a), 0), 0)
+  const associatesCredit = input.accounts.filter((a) => a.code.startsWith(PARTNERS_ACCOUNT)).reduce((s, a) => s + Math.max(-balanceOf(a), 0), 0)
   const debtNotes = [
     cell('VJ', "Emprunts souscrits en cours d'exercice", amount(sumOf(input.accounts, loanPrefixes, 'credit', loanExcept), liasseDay(millesime)), 'books', { accounts: ['16'], note: 'Crédits des comptes 16, intérêts courus (1688) exclus.' }),
     cell('VK', "Emprunts remboursés en cours d'exercice", amount(sumOf(input.accounts, loanPrefixes, 'debit', loanExcept), liasseDay(millesime)), 'books', { accounts: ['16'] }),

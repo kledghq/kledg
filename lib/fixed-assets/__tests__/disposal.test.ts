@@ -112,14 +112,14 @@ describe('titres de participation at the impôt sur les sociétés (CGI art. 219
   it('held two years: the gain is long term at 0 %, with a share of costs of 12 % of the gross gain', () => {
     const r = computeDisposal({ ...shares, priceCents: 8_000_000 })
     expect(r).toMatchObject({ gainCents: 3_000_000, shortTermCents: 0, longTermCents: 3_000_000 })
-    expect(r.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 3_000_000, addedBackLossCents: 0, costShareCents: 360_000 })
+    expect(r.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 3_000_000, addedBackLossCents: 0, costShareCents: 360_000, costShareBp: 1_200 })
     expect(r.explanation).toContain('a quinquies')
   })
 
   it('held two years: a loss is long term, added back, without share of costs', () => {
     const r = computeDisposal({ ...shares, priceCents: 4_000_000 })
     expect(r).toMatchObject({ shortTermCents: 0, longTermCents: -1_000_000 })
-    expect(r.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 0, addedBackLossCents: 1_000_000, costShareCents: 0 })
+    expect(r.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 0, addedBackLossCents: 1_000_000, costShareCents: 0, costShareBp: 1_200 })
   })
 
   it('held less than two years: short term, in the result taxed at the normal rate', () => {

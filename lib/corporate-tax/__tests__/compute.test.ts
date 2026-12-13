@@ -12,7 +12,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { acomptesNotDue, balanceOf, quarterOf, referenceTax, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
+import { acomptesNotDue, quarterOf, referenceTax, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
+import { balance2572 } from '../form-2572'
 import { bookAdjustments, manualAdjustments, parentSubsidiaryAdjustments } from '../adjustments'
 import { corporateTaxChecks, isReliable, type CheckInput } from '../checks'
 import { computeCorporateTax, eligibilityOf, type Adjustment, type ComputeInput } from '../compute'
@@ -202,7 +203,7 @@ describe('reintegrations and deductions read from the accounts', () => {
   const acc = (code: string, debit: number, credit: number) => ({ accountId: code, code, label: code, debitCents: k(debit), creditCents: k(credit) })
 
   it('reintegrates the IS (art. 213), vehicle taxes (art. 213) and fines (art. 39, 2), never contractual penalties', () => {
-    const lines = bookAdjustments([acc('6951', 5_000, 0), acc('6954', 300, 0), acc('63514', 700, 0), acc('6582', 400, 0), acc('6712', 100, 0), acc('6581', 900, 0), acc('6257', 1_200, 0)])
+    const lines = bookAdjustments([acc('6951', 5_000, 0), acc('6954', 300, 0), acc('63514', 700, 0), acc('6582', 400, 0), acc('6712', 100, 0), acc('6581', 900, 0), acc('6257', 1_200, 0)], '2026-12-31')
     expect(lines.map((l) => [l.id, l.kind, l.amountCents, l.form.simplified, l.form.normal])).toEqual([
       ['books-income-tax', 'reintegration', k(5_000), '324', 'I7'],
       ['books-vehicle-tax', 'reintegration', k(700), '324', 'WG'],
@@ -211,7 +212,7 @@ describe('reintegrations and deductions read from the accounts', () => {
   })
 
   it('deducts an IS reversed and the carry-back credit (art. 220 quinquies)', () => {
-    const lines = bookAdjustments([acc('695', 0, 800), acc('699', 0, 2_000)])
+    const lines = bookAdjustments([acc('695', 0, 800), acc('699', 0, 2_000)], '2026-12-31')
     expect(lines.map((l) => [l.id, l.kind, l.amountCents])).toEqual([
       ['books-income-tax', 'deduction', k(800)],
       ['books-carry-back', 'deduction', k(2_000)],
@@ -249,7 +250,7 @@ describe('reintegrations and deductions read from the accounts', () => {
 
   it('lists the lines in the order of the form', () => {
     const adj: Adjustment = { id: 'x', kind: 'deduction', origin: 'books', label: 'D', amountCents: 100, form: { simplified: '350', normal: 'XG' }, source: null, hint: '' }
-    const c = computeCorporateTax(input({ adjustments: [adj, ...bookAdjustments([{ accountId: '695', code: '695', label: '', debitCents: 500, creditCents: 0 }])] }))
+    const c = computeCorporateTax(input({ adjustments: [adj, ...bookAdjustments([{ accountId: '695', code: '695', label: '', debitCents: 500, creditCents: 0 }], '2026-12-31')] }))
     expect(c.lines.map((l) => l.kind)).toEqual(['result', 'reintegration', 'deduction', 'subtotal', 'deficits', 'total'])
   })
 })
@@ -357,9 +358,14 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
     expect(s.totalCents).toBe(k(3 * 2_688))
   })
 
-  it('the balance is the tax less the acomptes paid, negative for an excess', () => {
-    expect(balanceOf(k(10_750), [{ number: 1, paidOn: '2026-03-15', amountCents: k(2_000) }, { number: 2, paidOn: '2026-06-15', amountCents: k(2_000) }])).toEqual({ paidCents: k(4_000), balanceCents: k(6_750) })
-    expect(balanceOf(k(1_000), [{ number: 1, paidOn: '2026-03-15', amountCents: k(2_500) }]).balanceCents).toBe(k(-1_500))
+  it('the balance of the relevé 2572 is the tax less the acomptes paid, an excess otherwise', () => {
+    const solde = (normalBase: number, reducedBase: number, paid: number) => {
+      const form = balance2572({ filingYear: 2027, normalRateBaseCents: k(normalBase), reducedRateBaseCents: k(reducedBase), carriedCreditsCents: [], refundableCreditsCents: [], acomptesPaidCents: k(paid), socialContributionBaseCents: 0 })
+      return form ? form.toPayEuros - form.excessEuros : null
+    }
+    // 6 375 € at 15 % and 4 375 € at 25 %, less 4 000 € of acomptes
+    expect(solde(17_500, 42_500, 4_000)).toBe(6_750)
+    expect(solde(4_000, 0, 2_500)).toBe(-1_500)
   })
 
   it('taxAtRates never taxes a loss', () => {

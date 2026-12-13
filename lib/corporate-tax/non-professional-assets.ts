@@ -36,6 +36,7 @@
  */
 
 import { nonProfessionalAssetsTax } from '@kledg/law'
+import { largestWhere } from '@/lib/utils/largest-where'
 
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 
@@ -122,4 +123,30 @@ export function nonProfessionalAssetsTest(input: NonProfessionalAssetsInput): No
 /** Passive share in whole percent, rounded down (shown in the check). */
 export function passiveSharePercent(test: Pick<NonProfessionalAssetsTest, 'passiveCents' | 'productsCents'>): number {
   return test.productsCents > 0 ? Math.floor((test.passiveCents * 100) / test.productsCents) : 0
+}
+
+/** Upper bound of the search of the assets threshold, in euros (10 Md€). */
+const SEARCH_MAX_EUROS = 10_000_000_000
+
+/**
+ * The figures of the tax on `asOf` the check cites, read from @kledg/law
+ * `nonProfessionalAssetsTax`: its rate (a fraction), the market value of
+ * the assets from which it may be due (I, A, 1°), and the share of the
+ * rights held by a natural person from which it is (I, A, 2°), in basis
+ * points. Null when the law holds no text on that day.
+ */
+export function nonProfessionalAssetsFigures(asOf: string): { rate: number; assetsFromCents: number; holdingFromBp: number } | null {
+  const run = (assetsCents: number, share: number) => nonProfessionalAssetsTax({ asOf, assetsMarketValueCents: assetsCents, naturalPersonShare: share, passiveIncomeCents: 0, operatingAndFinancialIncomeCents: 0, baseCents: 0 })
+  const probe = run(0, 0)
+  if (!probe.applicable) return null
+  const assetsBelow = largestWhere(SEARCH_MAX_EUROS, (euros) => {
+    const r = run(euros * 100, 0)
+    return r.applicable && !r.assetsConditionMet
+  })
+  const holdingBelow = largestWhere(10_000, (bp) => {
+    const r = run(0, bp / 10_000)
+    return r.applicable && !r.holdingConditionMet
+  })
+  if (assetsBelow === null || assetsBelow >= SEARCH_MAX_EUROS || holdingBelow === null || holdingBelow >= 10_000) return null
+  return { rate: probe.rate, assetsFromCents: (assetsBelow + 1) * 100, holdingFromBp: holdingBelow + 1 }
 }

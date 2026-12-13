@@ -43,8 +43,9 @@
  *    off within the IS.
  */
 
-import { carryBack as lawCarryBack, form2058ATaxResult } from '@kledg/law'
-import { deficitCap, held, LawNotHeldError, liasseMillesimeOf, reducedRateCeiling, reducedRateTurnover, roundToEuro, socialContributionOf, taxAtRates, type FiscalYearDuration } from './rules'
+import { carryBack as lawCarryBack, form2033BTaxResult, form2058ATaxResult } from '@kledg/law'
+import { formatBp, formatEuros } from '@/lib/utils/law-format'
+import { carryBackCap, deficitCap, deficitShareAboveBp, deficitWholeImputationCents, held, LawNotHeldError, liasseMillesimeOf, reducedRateCeiling, reducedRateTurnover, roundToEuro, socialContributionOf, taxAtRates, type FiscalYearDuration } from './rules'
 import type { CorporateTaxSourceKey } from './sources'
 
 export type CorporateTaxRegime = 'normal' | 'simplified'
@@ -206,9 +207,19 @@ const FORM_LINES = {
   taxable: { simplified: ['370', '372'], normal: ['XN', 'XO'] },
 } as const
 
-/** Sub-totals of the 2058-A-SD (notice n° 2032): the boxes each one adds. */
-/** Latest millésime of the 2058-A-SD held by @kledg/law: used for a later closing until its form is published. */
+/** Latest millésime of the 2058-A-SD and the 2033-B-SD held by @kledg/law: used for a later closing until its form is published. */
 const LATEST_2058A_MILLESIME = 2026
+const LATEST_2033B_MILLESIME = 2026
+
+/** The 2033-B-SD, cadre B, of the closing's millésime (`liasseMillesimeOf`; the latest held for a later one), from @kledg/law. */
+function form2033B(closingDate: string, resultCents: number, boxes: Record<string, number>) {
+  const year = liasseMillesimeOf(closingDate)
+  const input = { accountingResultCents: resultCents, boxes: boxes as Parameters<typeof form2033BTaxResult>[0]['boxes'] }
+  let form = form2033BTaxResult({ ...input, millesime: year })
+  if (!form.available && year > LATEST_2033B_MILLESIME) form = form2033BTaxResult({ ...input, millesime: LATEST_2033B_MILLESIME })
+  if (!form.available) throw new LawNotHeldError('le tableau 2033-B-SD', closingDate)
+  return form
+}
 
 /** The 2058-A-SD of the closing's millésime (`liasseMillesimeOf`; the latest held for a later one), from @kledg/law. */
 function form2058A(closingDate: string, resultCents: number, boxes: Record<string, number>) {
@@ -220,6 +231,7 @@ function form2058A(closingDate: string, resultCents: number, boxes: Record<strin
   return form
 }
 
+/** Sub-totals of the 2058-A-SD (notice n° 2032): the boxes each one adds. */
 const SUBTOTALS_2058A = [
   { id: 'subtotal-xe', formLine: 'XE', boxes: ['WD', 'WE', 'WF', 'WG', 'RA'], label: 'Charges non admises en déduction du résultat fiscal' },
   { id: 'subtotal-xw', formLine: 'XW', boxes: ['WI', 'WJ', 'XX', 'XZ'], label: 'Provisions, charges à payer, amendes et charges financières non déductibles' },
@@ -243,7 +255,20 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   // 1. Tax result: each line in whole euros, the totals add the rounded lines.
   const resultRounded = roundToEuro(input.accountingResultCents, input.closingDate)
   const sum = (list: Adjustment[]) => list.reduce((s, a) => s + roundToEuro(a.amountCents, input.closingDate), 0)
-  const resultBeforeDeficitsCents = resultRounded + sum(reintegrations) - sum(deductions)
+  // The table of the regime adds its boxes, each rounded to the euro (form2033BTaxResult, form2058ATaxResult of @kledg/law);
+  // an adjustment without a box of the table (none today) is added beside it.
+  const boxes: Record<string, number> = {}
+  for (const a of [...reintegrations, ...deductions]) {
+    const box = a.form[regime]
+    if (box !== null) boxes[box] = (boxes[box] ?? 0) + a.amountCents
+  }
+  const unboxed = (list: Adjustment[]) => sum(list.filter((a) => a.form[regime] === null))
+  const form2058 = regime === 'normal' ? form2058A(input.closingDate, resultRounded, boxes) : null
+  const beforeDeficitsEuros = form2058 ? form2058.lines.XI - form2058.lines.XJ : (() => {
+    const form = form2033B(input.closingDate, resultRounded, boxes)
+    return form.lines['352'] - form.lines['354']
+  })()
+  const resultBeforeDeficitsCents = beforeDeficitsEuros * 100 + unboxed(reintegrations) - unboxed(deductions)
 
   // 2. Deficits (art. 209, I) and the carry-back of the year's loss (art. 220 quinquies).
   const known = input.deficitsOpeningCents !== null
@@ -305,6 +330,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   const socialCents = social.cents
 
   // 5. Credits: a non-refundable reduction within the IS, the others in full.
+  // LAW-MISSING: the imputation of the reductions and credits on the IS of the year, a reduction not refundable (mécénat) within the IS and its excess carried forward, the refundable credits in full, CGI art. 238 bis, 4 and 220 (form 2572-SD, II-B and II-C)
   const nonRefundableCents = input.credits.filter((c) => c.nonRefundable).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
   const refundableCents = input.credits.filter((c) => !c.nonRefundable).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
   const creditsLostCents = Math.max(nonRefundableCents - tax.taxCents, 0)
@@ -328,11 +354,9 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   // 2058-A-SD: sub-totals of the boxes each one adds, then total I and total II.
   const reintegrationTotals: WorksheetLine[] = []
   const deductionTotals: WorksheetLine[] = []
-  if (regime === 'normal') {
+  if (form2058) {
     // The totals of the 2058-A-SD of the closing's millésime (`form2058ATaxResult`), on the lines rounded to the euro
-    const boxes: Record<string, number> = {}
-    for (const a of [...reintegrations, ...deductions]) if (a.form.normal !== null) boxes[a.form.normal] = (boxes[a.form.normal] ?? 0) + a.amountCents
-    const form = form2058A(input.closingDate, resultRounded, boxes)
+    const form = form2058
     for (const sub of SUBTOTALS_2058A) {
       const parts = reintegrations.filter((a) => a.form.normal !== null && (sub.boxes as readonly string[]).includes(a.form.normal))
       if (parts.length > 0) reintegrationTotals.push(total(sub.id, sub.label, sub.formLine, form.lines[sub.formLine] * 100, `Somme des cases ${sub.boxes.join(', ')}.`))
@@ -376,7 +400,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
       amountCents: imputedCents,
       euros: euros(imputedCents),
       hint: known
-        ? `Déficits reportables au début de l’exercice : ${euros(openingCents)} €${transferredCents > 0 ? `, déficits transférés (2058-B K4 bis, 2033-D 982 bis) : ${euros(transferredCents)} €` : ''}. Imputation limitée à ${waiversCents > 0 ? `1 000 000 € relevés de ${euros(waiversCents)} € d’abandons de créances reçus en conciliation ou en procédure collective` : '1 000 000 €'}, majorés de 50 % du bénéfice au-delà.`
+        ? `Déficits reportables au début de l’exercice : ${euros(openingCents)} €${transferredCents > 0 ? `, déficits transférés (2058-B K4 bis, 2033-D 982 bis) : ${euros(transferredCents)} €` : ''}. Imputation limitée à ${waiversCents > 0 ? `${formatEuros(deficitWholeImputationCents(input.closingDate))} relevés de ${euros(waiversCents)} € d’abandons de créances reçus en conciliation ou en procédure collective` : formatEuros(deficitWholeImputationCents(input.closingDate))}, majorés de ${formatBp(deficitShareAboveBp(input.closingDate))} du bénéfice au-delà.`
         : 'Déficits reportables au début de l’exercice non renseignés : comptés à zéro.',
       source: 'cgi209',
     },
@@ -392,7 +416,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
             euros: euros(carriedBackCents),
             hint: !carryBack.previousKnown
               ? 'Le bénéfice de l’exercice précédent n’est pas connu : enregistrez le dépôt de sa déclaration pour calculer le report en arrière.'
-              : `Option de l’article 220 quinquies du CGI, à exercer sur la déclaration de résultat et le formulaire 2039-SD : au plus le déficit de l’exercice, le bénéfice de l’exercice précédent et 1 000 000 € (plafond ${euros(carryBack.ceilingCents)} €). Créance estimée : ${euros(carryBack.receivableCents)} €, l’impôt supporté par l’exercice précédent sur la part reportée. ${carryBack.distributedCents + carryBack.excludedCents > 0 ? `Le plafond tient compte de ${euros(carryBack.distributedCents + carryBack.excludedCents)} € de bénéfice précédent distribué ou dont l’impôt a été payé par des crédits ou réductions (de ce dernier, seule la part non distribuée est retirée).` : 'Saisissez à la main la part de ce bénéfice distribuée, et celle dont l’impôt a été payé par des crédits ou réductions : elles sont retirées du plafond.'} L’option est exclue pour l’exercice d’une cession ou cessation totale, d’une fusion ou d’un jugement de liquidation.`,
+              : `Option de l’article 220 quinquies du CGI, à exercer sur la déclaration de résultat et le formulaire 2039-SD : au plus le déficit de l’exercice, le bénéfice de l’exercice précédent et ${formatEuros(carryBackCap(input.closingDate))} (plafond ${euros(carryBack.ceilingCents)} €). Créance estimée : ${euros(carryBack.receivableCents)} €, l’impôt supporté par l’exercice précédent sur la part reportée. ${carryBack.distributedCents + carryBack.excludedCents > 0 ? `Le plafond tient compte de ${euros(carryBack.distributedCents + carryBack.excludedCents)} € de bénéfice précédent distribué ou dont l’impôt a été payé par des crédits ou réductions (de ce dernier, seule la part non distribuée est retirée).` : 'Saisissez à la main la part de ce bénéfice distribuée, et celle dont l’impôt a été payé par des crédits ou réductions : elles sont retirées du plafond.'} L’option est exclue pour l’exercice d’une cession ou cessation totale, d’une fusion ou d’un jugement de liquidation.`,
             source: 'cgi220quinquies' as const,
           },
         ]

@@ -47,7 +47,8 @@ import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { balanceOf, mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
+import { corporateTaxLiability, type CompanyForm } from '@kledg/law'
+import { mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
 import { balance2572, type Balance2572 } from './form-2572'
 import {
   bookAdjustments,
@@ -66,7 +67,7 @@ import { nonProfessionalAssetsTest } from './non-professional-assets'
 import { corporateTaxChecks, isReliable, type CorporateTaxCheck } from './checks'
 import { computeCorporateTax, type CorporateTaxComputation, type CorporateTaxRegime } from './compute'
 import { corporateTaxDeadlineTarget, CORPORATE_TAX_DEADLINE_PATTERN } from './deadline-links'
-import { carryBackForm2039, FORM_TITLES, NOT_FROM_THE_BOOKS, sourcesFor, type CarryBackForm } from './forms'
+import { carryBackForm2039, FORM_TITLES, notFromTheBooks, sourcesFor, type CarryBackForm } from './forms'
 import { partnerInterest, type PartnerInterest } from './partner-interest'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle, type VehicleDepreciationResult } from './vehicle-depreciation'
 import { loadVehicles, type VehicleRow } from './vehicle-register.service'
@@ -82,18 +83,35 @@ export const CorporateTaxQuerySchema = z.object({
 export type CorporateTaxQuery = z.infer<typeof CorporateTaxQuerySchema>
 
 /**
- * Legal forms taxed at the impôt sur le revenu unless they opted for the IS
- * (then their IS regime is set). Not the SCS: the commanditaires' share of
- * its profit is at IS by law (CGI art. 206, 4), so its regime is asked.
+ * The form of CGI art. 206 of each legal type (@kledg/law
+ * `corporateTaxLiability`): EURL and SELARL are SARL, SASU and SELAS are
+ * SAS, an SCI a société civile. Null for an EI: an entrepreneur, not a
+ * company, outside art. 206.
  */
-const INCOME_TAX_FORMS = new Set(['EI', 'SCI', 'SNC'])
+const TAX_FORM: Record<string, CompanyForm | null> = { SASU: 'SAS', SAS: 'SAS', SELAS: 'SAS', SARL: 'SARL', EURL: 'SARL', SELARL: 'SARL', SA: 'SA', SCA: 'SCA', SNC: 'SNC', SCS: 'SCS', SCI: 'civil', EI: null }
+
+/**
+ * Whether the legal form is taxed at the impôt sur le revenu unless it
+ * opted for the IS (then its IS regime is set): `corporateTaxLiability` on
+ * the closing day says 'none' (an SNC, a société civile). Not the SCS: the
+ * commanditaires' share of its profit is at IS by law (CGI art. 206, 4), so
+ * its regime is asked. An EURL is read as by law: Kledg does not know here
+ * whether its associé unique is a natural person (art. 8, 4°).
+ */
+function incomeTaxForm(legalType: string | null | undefined, closing: string): boolean {
+  if (!legalType) return false
+  // LAW-MISSING: the profits of an entrepreneur individuel taxed at the impôt sur le revenu unless he opts for the IS, CGI art. 1655 sexies (no form of art. 206 in corporateTaxLiability)
+  if (legalType === 'EI') return true
+  const form = TAX_FORM[legalType]
+  if (!form) return false
+  const law = corporateTaxLiability({ asOf: closing, form })
+  return law.applicable && law.liability === 'none'
+}
 const MAX_RETURNS = 100
 const MAX_SHAREHOLDERS = 200
 const DRAFT_NUMBERS_SHOWN = 10
 const MAX_GOODWILL_ASSETS = 200
 const MAX_PROVISIONS = 500
-/** Most of a deficit that can be carried back (CGI art. 220 quinquies, I, third paragraph). */
-
 /** "IS-2026": the reference of the IS charge draft of a fiscal year. */
 export const chargeReference = (year: number) => `IS-${year}`
 /** "IS-AC-2027-1": the reference of an acompte payment draft, by the year of the exercice paying it. */
@@ -257,7 +275,7 @@ export function corporateTaxStatusOf(company: CompanyContext['company'], fy: Pic
   if (regime) return { status: 'ready', regime }
   // Micro regime, or the impôt sur le revenu recorded (lib/companies/profit-taxation.ts), or a form at IR by default
   const value = corporateTaxRegimeValueAt(company, fy.endDate)
-  if (value === 'micro' || value === INCOME_TAX_REGIME || (company.legalType && INCOME_TAX_FORMS.has(company.legalType))) return { status: 'not-subject' }
+  if (value === 'micro' || value === INCOME_TAX_REGIME || incomeTaxForm(company.legalType, fy.endDate)) return { status: 'not-subject' }
   return { status: 'missing-regime' }
 }
 
@@ -667,7 +685,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const deficitsOpeningCents = typedOpening ?? derivedOpening
 
   const manualLines = parseList(ManualLineSchema, row?.manualLines)
-  const books = bookAdjustments(accounts)
+  const books = bookAdjustments(accounts, fy.endDate)
   const goodwillLines = goodwillAdjustments(goodwill.assets, goodwill.bookedCents, fy.endDate)
   const provisionLines = provisionAdjustments(provisions)
   const parent = parentSubsidiaryAdjustments(fy.endDate, group.dividends, regime)
@@ -770,7 +788,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const acompteDrafts = await Promise.all(dues.map((due) => draftState(companyId, acompteReference(next.year, due.number))))
 
   const acomptesPaid = parseList(AcomptePaidSchema, row?.acomptesPaid)
-  const { paidCents, balanceCents } = balanceOf(computation.totalCents, acomptesPaid)
+  const paidCents = acomptesPaid.reduce((s, p) => s + p.amountCents, 0)
   const acomptesBookedCents = cents(booked444._sum.debit)
 
   const dividends761 = -sumWhere(accounts, (code) => code.startsWith('761'))
@@ -828,6 +846,9 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     socialContributionBaseCents: computation.socialContribution.baseCents,
     rentalIncomeCents: manual.rentalIncomeCents ?? undefined,
   })
+  // The solde of the relevé 2572-SD (`isBalance2572`): box 11 to pay, box 12 an excess (a refundable credit above the tax is claimed on the 2573-SD)
+  if (!form2572) throw new LawNotHeldError('le relevé de solde 2572-SD', fy.endDate)
+  const balanceCents = (form2572.toPayEuros - form2572.excessEuros) * 100
 
   const view: CorporateTaxView = {
     today,
@@ -866,7 +887,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     liasse: liasse ? { date: liasse.date, legalDate: liasse.legalDate } : null,
     charge,
     filing,
-    notFromTheBooks: NOT_FROM_THE_BOOKS,
+    notFromTheBooks: notFromTheBooks(fy.endDate),
     sources: sourcesFor(regime),
   }
   return { view, fiscalYear: fy, nextFiscalYear: nextFy }

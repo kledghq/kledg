@@ -50,6 +50,8 @@ import { createEntryInTx } from '@/lib/accounting/services/entry-lifecycle.servi
 import { loadProfitTaxationResolver } from '@/lib/companies/profit-taxation.service'
 import { calendarDayOf } from '@/lib/utils/date'
 import { centsToDecimal, formatCentsFr, parseCents, toCents } from '@/lib/utils/money'
+import { longTermGainRate } from '@kledg/law'
+import { formatBp } from '@/lib/utils/law-format'
 import { cumulativeDepreciationCents } from './cumulative-depreciation'
 import { buildDepreciationPlan, closingMonthOf, sumPlanCentsForPeriod } from './depreciation-plan'
 import {
@@ -80,6 +82,12 @@ import {
 } from '@/lib/vat-deduction/fixed-asset-regularisation'
 import { deleteVatRegularisationDraftInTx, syncVatRegularisationDraftInTx } from '@/lib/vat-deduction/prepare-fixed-asset-regularisation.service'
 import { FIXED_ASSET_NOT_FOUND } from './read-fixed-assets.service'
+
+/** Rate of the long-term gains on shares of listed real-estate companies on `asOf` (CGI art. 219, I, a, third paragraph; 19 %), from @kledg/law `longTermGainRate`; "le taux du texte" when it holds none. */
+function listedRealEstateRate(asOf: string): string {
+  const rule = longTermGainRate({ asOf, kind: 'listed_real_estate_shares' })
+  return rule.applicable ? formatBp(rule.rateBp) : 'le taux du texte'
+}
 
 export type { DisposalPreview }
 
@@ -264,11 +272,12 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
       const lt = result.participationLongTerm
       warnings.push(
         lt.deductedGainCents > 0
-          ? `Résultat fiscal (2058-A) : déduisez la plus-value à long terme imposée à 0 % (${formatCentsFr(lt.deductedGainCents)}) et réintégrez la quote-part de frais et charges de 12 % (${formatCentsFr(lt.costShareCents)}), calculée sur les plus-values brutes de l'exercice (CGI art. 219, I, a quinquies).`
+          ? `Résultat fiscal (2058-A) : déduisez la plus-value à long terme imposée à ${formatBp(lt.rateBp)} (${formatCentsFr(lt.deductedGainCents)}) et réintégrez la quote-part de frais et charges de ${formatBp(lt.costShareBp)} (${formatCentsFr(lt.costShareCents)}), calculée sur les plus-values brutes de l'exercice (CGI art. 219, I, a quinquies).`
           : `Résultat fiscal (2058-A) : réintégrez la moins-value à long terme (${formatCentsFr(lt.addedBackLossCents)}), qui ne s'impute que sur des plus-values à long terme de même taux (CGI art. 219, I, a quinquies).`,
       )
+      // LAW-MISSING: the cost price of 22 800 000 € from which shares held below 5 % of the capital leave the long-term regime, CGI art. 219, I, a sexies-0 (longTermGainRate gives the kind high_cost_shares, not the amount)
       warnings.push(
-        "Le taux de 0 % ne vaut pas pour les titres de sociétés à prépondérance immobilière (19 % si cotées, taux normal sinon), ni pour ceux de sociétés d'un État ou territoire non coopératif ; les titres dont le prix de revient atteint 22,8 M€ sans 5 % du capital sortent du régime (CGI art. 219, I, a, a sexies-0 à a sexies-0 ter) : vérifiez la qualification des titres.",
+        `Le taux de ${formatBp(lt.rateBp)} ne vaut pas pour les titres de sociétés à prépondérance immobilière (${listedRealEstateRate(disposalDate)} si cotées, taux normal sinon), ni pour ceux de sociétés d'un État ou territoire non coopératif ; les titres dont le prix de revient atteint 22,8 M€ sans 5 % du capital sortent du régime (CGI art. 219, I, a, a sexies-0 à a sexies-0 ter) : vérifiez la qualification des titres.`,
       )
     }
   }
