@@ -204,6 +204,9 @@ describe.skipIf(!available)('relevé des frais généraux (PostgreSQL)', () => {
   it('gives the deadlines the status of each exercice and lists the 2067 with the 2065', async () => {
     const { loadDeadlineContext } = await import('@/lib/deadlines/load-deadlines.service')
     const { computeDeadlines } = await import('@/lib/deadlines/engine')
+    const facts = await import('../deadline-facts.service')
+    const fiscalYears = await prisma.fiscalYear.findMany({ where: { companyId: books.companyId }, select: { id: true, startDate: true, endDate: true } })
+    expect(await facts.loadGeneralExpensesStatuses(books.companyId, fiscalYears, '2027-02-10')).toEqual({ [books.closedFiscalYearId]: 'not-required', [books.fiscalYearId]: 'required' })
     const context = await loadDeadlineContext(books.companyId)
     expect(context.generalExpenses).toEqual({ [books.closedFiscalYearId]: 'not-required', [books.fiscalYearId]: 'required' })
     const deadlines = computeDeadlines({ ...context, from: '2027-01-01', to: '2027-12-31' })
