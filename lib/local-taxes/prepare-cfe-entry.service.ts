@@ -44,6 +44,7 @@ export interface CfeEntryResult {
   message: string
 }
 
+// LAW-MISSING: CFE posting 63511 / 447 / 512, PCG art. 944-63 and the list of accounts (no @kledg/law posting for local taxes)
 const ACCOUNTS = {
   bank: { code: '512', label: 'Banques' },
   payable: { code: '447', label: 'Autres impôts, taxes et versements assimilés' },

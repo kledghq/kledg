@@ -1,3 +1,4 @@
+// LAW-MISSING: value added of the CVAE from the SIG plus 74, 75, 791 minus 65, CGI art. 1586 sexies, I (no account mapping in @kledg/law)
 /**
  * The value added of the CVAE (CGI art. 1586 sexies, I, general regime)
  * read from the soldes intermédiaires de gestion of the books

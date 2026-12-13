@@ -27,6 +27,7 @@
 
 import { cfeInstalment, cfeMinimumBase, cfeYearSituation as lawCfeYearSituation } from '@kledg/law'
 
+// LAW-MISSING: CFE charged to 63511 Contribution économique territoriale, PCG art. 944-63
 /** The PCG account of the CET (CFE and CVAE): 63511 "Contribution économique territoriale". */
 export const CFE_CHARGE_ACCOUNT = { code: '63511', label: 'Contribution économique territoriale' } as const
 
@@ -81,6 +82,7 @@ export interface CfeSchedule {
  * 3 000 € (CGI art. 1679 quinquies), and the balance once the avis gives
  * the total.
  */
+// LAW-MISSING: balance of the CFE due on 15 December, BOI-IF-CFE-20-30 (doctrine; the law gives the acompte of 15 June and the balance payable from 1 December, cfeInstalment)
 export function cfeSchedule(year: number, avis: CfeAvis | null, previous: CfeAvis | null, situation: CfeYearSituation): CfeSchedule {
   if (situation === 'creation-year') return { acompteCents: 0, acompteFrom: 'none', balanceCents: avis ? avis.totalCents : 0 }
   let acompteCents = 0
