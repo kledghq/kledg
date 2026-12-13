@@ -7,8 +7,13 @@
 
 import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
+import type { Ca12Totals } from '@kledg/law'
 import type { VatReturnView } from '@/lib/vat-returns/load-vat-return.service'
 import { formatAmount } from '../utils'
+
+/** The line of the 3517-S-SD the acomptes of the next year are computed on, as ca12Totals names it (line57). */
+const lineOf = <K extends keyof Ca12Totals & `line${string}`>(key: K) => key.slice(4)
+const NEXT_BASE_LINE = lineOf('line57')
 
 const styles = StyleSheet.create({
   page: { padding: 24, fontSize: 8.5, fontFamily: 'Helvetica', backgroundColor: '#ffffff', color: '#000' },
@@ -78,12 +83,12 @@ export function VatReturnPDF({ view, companyName, generatedOn }: { view: VatRetu
             <Text style={styles.section}>Acomptes de l’année suivante</Text>
             <Text style={styles.item}>
               {computation.acomptes.nextDue
-                ? `Base (ligne 57) : ${computation.acomptes.nextBaseEuros} €. ${computation.acomptes.nextInstalments.map((i) => `Acompte de ${i.monthName} (${i.percent}\u00a0%)\u00a0: ${i.euros} €`).join(', ')}.`
+                ? `Base (ligne ${NEXT_BASE_LINE}) : ${computation.acomptes.nextBaseEuros} €. ${computation.acomptes.nextInstalments.map((i) => `Acompte de ${i.monthName} (${i.percent}\u00a0%)\u00a0: ${i.euros} €`).join(', ')}.`
                 : computation.acomptes.exemptionThresholdEuros !== null
-                  ? `Base (ligne 57)\u00a0: ${computation.acomptes.nextBaseEuros} €, sous ${computation.acomptes.exemptionThresholdEuros.toLocaleString('fr-FR')}\u00a0€\u00a0: pas d’acompte l’année suivante.`
+                  ? `Base (ligne ${NEXT_BASE_LINE})\u00a0: ${computation.acomptes.nextBaseEuros} €, sous ${computation.acomptes.exemptionThresholdEuros.toLocaleString('fr-FR')}\u00a0€\u00a0: pas d’acompte l’année suivante.`
                   : computation.acomptes.ruleUnknown
-                    ? `Base (ligne 57)\u00a0: ${computation.acomptes.nextBaseEuros} €, acomptes de l’année suivante à calculer\u00a0: Kledg ne connaît pas la règle de cette année.`
-                    : `Base (ligne 57)\u00a0: ${computation.acomptes.nextBaseEuros} €, pas d’acompte l’année suivante.`}
+                    ? `Base (ligne ${NEXT_BASE_LINE})\u00a0: ${computation.acomptes.nextBaseEuros} €, acomptes de l’année suivante à calculer\u00a0: Kledg ne connaît pas la règle de cette année.`
+                    : `Base (ligne ${NEXT_BASE_LINE})\u00a0: ${computation.acomptes.nextBaseEuros} €, pas d’acompte l’année suivante.`}
             </Text>
           </View>
         ) : null}
