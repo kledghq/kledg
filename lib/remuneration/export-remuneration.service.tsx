@@ -7,6 +7,7 @@
  */
 
 import { renderToStream } from '@react-pdf/renderer'
+import { corporateTaxRates } from '@kledg/law'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { ConflictError } from '@/lib/accounting/errors'
@@ -26,6 +27,12 @@ export type RemunerationExportQuery = z.infer<typeof RemunerationExportQuerySche
 
 const percent = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %`
 
+/** "Taux réduit de 15 %", with the reduced IS rate of the closing (CGI art. 219, I, b) from @kledg/law. */
+function reducedRateLabel(closing: string): string {
+  const rates = corporateTaxRates({ asOf: closing })
+  return rates.applicable ? `Taux réduit de ${percent(rates.reducedRatePercent * 100)}` : 'Taux réduit de l’impôt sur les sociétés'
+}
+
 function remunerationCsv(view: RemunerationView, companyName: string): string {
   const sim = view.simulation
   const inputs = view.inputs
@@ -42,7 +49,7 @@ function remunerationCsv(view: RemunerationView, companyName: string): string {
       ['Hypothèse', 'Valeur'],
       ['Résultat avant rémunération et impôt', centsToFecAmount(inputs.resultBeforePayCents)],
       ['Statut du dirigeant', STATUS_LABELS[inputs.status]],
-      ['Taux réduit de 15 %', inputs.reducedRate ? 'Oui' : 'Non'],
+      [reducedRateLabel(fy?.endDate ?? `${view.rulesYear}-12-31`), inputs.reducedRate ? 'Oui' : 'Non'],
       ['Plafond du taux réduit', centsToFecAmount(inputs.reducedRateCeilingCents)],
       ['Part du capital détenue', percent(inputs.shareBp)],
       ['Part distribuée', percent(inputs.distributionBp)],

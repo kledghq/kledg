@@ -40,11 +40,12 @@
  * net income, from 0 to R, on a grid refined around the best point.
  */
 
-import { deductibleCsg, distributableProfit, dividendAbatement, dividendFlatTax, selfEmployedDividendShare } from '@kledg/law'
+import { deductibleCsg, distributableProfit, dividendAbatement, dividendAbatementRate, dividendFlatTax, highIncomeContributionScale, highIncomeDifferentialRules, selfEmployedDividendShare, selfEmployedDividendThreshold } from '@kledg/law'
+import { formatEuros, formatPercent } from '@/lib/utils/law-format'
 import { held, taxAtRates } from '@/lib/corporate-tax/rules'
 import { legalReserveFor } from '@/lib/accounting/result-allocation/compute'
 import { differentialContribution, highIncomeContribution, householdOf, incomeTax, mulDiv, rate, salaryAfterDeduction, scaleIncomeYear, taxDay, type Household, type IncomeTaxResult } from './income-tax'
-import { contributionContext, RULES_YEAR } from './rules'
+import { contributionContext, RULES_YEAR, solidarityLevyOn, type ContributionContext } from './rules'
 import { employeePayForCost, tnsContributions, tnsPayForCost, type ContributionLine } from './social-contributions'
 import type { DividendTaxation, RemunerationInputs } from './schemas'
 
@@ -207,7 +208,7 @@ function householdTax(inputs: RemunerationInputs, tax: TaxSetting, payTaxableCen
     const pfuCents = held(dividendFlatTax({ asOf: tax.incomeAsOf, grossCents: dividendCents }), 'le prélèvement forfaitaire unique (CGI, art. 200 A)', tax.incomeAsOf).taxCents
     return { scaleCents: scale.taxCents, pfuCents, marginalRateBp: scale.marginalRateBp, ...highIncomeLevies(inputs, tax, scale, dividendCents, pfuCents, 0) }
   }
-  const abatement = held(dividendAbatement({ asOf: tax.incomeAsOf, dividendsCents: dividendCents }), 'l’abattement de 40 % sur les dividendes (CGI, art. 158, 3, 2°)', tax.incomeAsOf).abatementCents
+  const abatement = held(dividendAbatement({ asOf: tax.incomeAsOf, dividendsCents: dividendCents }), 'l’abattement sur les dividendes (CGI, art. 158, 3, 2°)', tax.incomeAsOf).abatementCents
   const dividends = dividendCents - abatement
   const csgDeductible = held(deductibleCsg({ asOf: tax.incomeAsOf, income: 'capital_on_scale', baseCents: leviedCents }), 'la CSG déductible (CGI, art. 154 quinquies, II)', tax.incomeAsOf).deductibleCents
   const scale = incomeTax(Math.max(inputs.otherIncomeCents + pay + dividends - csgDeductible, 0), tax.household, tax.asOf)
@@ -215,6 +216,16 @@ function householdTax(inputs: RemunerationInputs, tax: TaxSetting, payTaxableCen
 }
 
 /** One scenario: `costCents` of the budget spent on the remuneration. */
+/**
+ * Prélèvements sociaux on `baseCents` of dividends received in the year of `context` (CSS art. L136-7): CSG and
+ * CRDS at the rates of the year, and the prélèvement de solidarité of @kledg/law on this base (CGI art. 235 ter).
+ */
+function dividendSocialLevies(baseCents: number, context: ContributionContext): number {
+  if (baseCents <= 0) return 0
+  const { csgBp, crdsBp } = context.dividendCsgCrdsBp
+  return rate(baseCents, csgBp + crdsBp) + solidarityLevyOn(context.asOf, baseCents).levyCents
+}
+
 export function simulateScenario(inputs: RemunerationInputs, costCents: number, id: ScenarioId = 'mix'): ScenarioResult {
   const budget = inputs.resultBeforePayCents
   const cost = Math.min(Math.max(costCents, 0), Math.max(budget, 0))
@@ -296,10 +307,10 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
     if (householdActivityPart > 0) tnsOnDividends = tnsContributions(cost + householdActivityPart, context).totalCents - tnsContributions(cost, context).totalCents
   }
   const levied = received - activityPart
-  // CSG, CRDS and prélèvement de solidarité of the year (rules.ts dividendLevies).
-  const socialLevies = rate(levied, context.dividendLeviesBp.totalBp)
+  // CSG, CRDS and prélèvement de solidarité of the year, on these dividends.
+  const socialLevies = dividendSocialLevies(levied, context)
   const familyLevied = familyReceived - (householdActivityPart - activityPart)
-  const familySocialLevies = rate(familyLevied, context.dividendLeviesBp.totalBp)
+  const familySocialLevies = dividendSocialLevies(familyLevied, context)
 
   // 5. Income tax
   const tax = taxSetting(inputs)
@@ -429,24 +440,29 @@ function simulationNotes(inputs: RemunerationInputs, scenarios: Record<ScenarioI
   if (inputs.status === 'assimile' && scenarios.optimum.pay.grossCents !== null && scenarios.optimum.pay.grossCents === 0) {
     notes.push('Sans rémunération, un assimilé salarié ne valide pas de trimestres de retraite et n’a pas d’indemnités journalières : les dividendes ne donnent aucun droit social.')
   }
+  const context = contributionContext(inputs)
+  const tax = taxSetting(inputs)
   if (inputs.status === 'tns') {
-    notes.push('Gérant non salarié : les cotisations minimales restent dues même sans rémunération, et la part des dividendes au-delà de 10 % du capital, des primes et du compte courant supporte les cotisations sociales (CSS, art. L136-3, II, 2°). Le capital, les primes, les comptes courants et les dividendes du conjoint, du partenaire de PACS et des enfants mineurs comptent avec ceux du gérant.')
+    const threshold = held(selfEmployedDividendThreshold({ asOf: context.asOf }), 'le seuil des dividendes d’un non salarié (CSS, art. L136-3, II, 2°)', context.asOf)
+    notes.push(`Gérant non salarié\u00a0: les cotisations minimales restent dues même sans rémunération, et la part des dividendes au-delà de ${formatPercent(threshold.thresholdPercent)} du capital, des primes et du compte courant supporte les cotisations sociales (CSS, art. L136-3, II, 2°). Le capital, les primes, les comptes courants et les dividendes du conjoint, du partenaire de PACS et des enfants mineurs comptent avec ceux du gérant.`)
   }
   if (inputs.shareBp < 10_000) notes.push('Les dividendes versés aux autres associés sortent aussi de la société : l’optimum ne regarde que votre revenu.')
   if (Object.values(scenarios).some((s) => s.incomeTax.highIncomeContributionCents > 0)) {
+    const scale = held(highIncomeContributionScale({ asOf: tax.asOf }), 'le barème de la contribution exceptionnelle sur les hauts revenus (CGI, art. 223 sexies)', tax.asOf)
+    const above = `Au-delà de ${formatEuros(scale.single.firstCents)} de revenu fiscal de référence (${formatEuros(scale.joint.firstCents)} pour un couple), la contribution exceptionnelle sur les hauts revenus de ${formatPercent(scale.firstRatePercent)} puis ${formatPercent(scale.secondRatePercent)} est ajoutée à l’impôt (CGI, art. 223 sexies)`
     notes.push(
       inputs.highIncomeSmoothing
-        ? 'Au-delà de 250 000 € de revenu fiscal de référence (500 000 € pour un couple), la contribution exceptionnelle sur les hauts revenus de 3 % puis 4 % est ajoutée à l’impôt (CGI, art. 223 sexies), avec le lissage d’un revenu exceptionnel quand ses conditions sont remplies (II, 1) d’après les revenus fiscaux de référence des deux années précédentes saisis.'
-        : 'Au-delà de 250 000 € de revenu fiscal de référence (500 000 € pour un couple), la contribution exceptionnelle sur les hauts revenus de 3 % puis 4 % est ajoutée à l’impôt (CGI, art. 223 sexies). Saisissez les revenus fiscaux de référence des deux années précédentes pour appliquer le lissage d’un revenu exceptionnel (II, 1).',
+        ? `${above}, avec le lissage d’un revenu exceptionnel quand ses conditions sont remplies (II, 1) d’après les revenus fiscaux de référence des deux années précédentes saisis.`
+        : `${above}. Saisissez les revenus fiscaux de référence des deux années précédentes pour appliquer le lissage d’un revenu exceptionnel (II, 1).`,
     )
   }
   if (Object.values(scenarios).some((s) => s.incomeTax.differentialContributionCents !== 0)) {
+    const rules = held(highIncomeDifferentialRules({ incomeYear: tax.incomeYear }), 'la contribution différentielle sur les hauts revenus (CGI, art. 224)', tax.asOf)
+    const abatement = held(dividendAbatementRate({ asOf: tax.incomeAsOf }), 'l’abattement sur les dividendes (CGI, art. 158, 3, 2°)', tax.incomeAsOf)
     notes.push(
-      `La contribution différentielle sur les hauts revenus (CGI, art. 224) porte l’imposition du foyer à 20\u00a0% de son revenu de référence (revenu fiscal de référence sans l’abattement de 40\u00a0%), après 1\u00a0500\u00a0€ par personne à charge${inputs.dependents === undefined ? ' (les enfants à charge, sauf nombre saisi)' : ''} et 12\u00a0500\u00a0€ pour un couple. Les revenus exceptionnels retenus pour le quart, les réductions et crédits d’impôt et l’acompte de décembre ne sont pas simulés.`,
+      `La contribution différentielle sur les hauts revenus (CGI, art. 224) porte l’imposition du foyer à ${formatPercent(rules.ratePercent)} de son revenu de référence (revenu fiscal de référence sans l’abattement de ${formatPercent(abatement.ratePercent)}), après ${formatEuros(rules.perDependantCents)} par personne à charge${inputs.dependents === undefined ? ' (les enfants à charge, sauf nombre saisi)' : ''} et ${formatEuros(rules.jointTaxationCents)} pour un couple. Les revenus exceptionnels retenus pour le quart, les réductions et crédits d’impôt et l’acompte de décembre ne sont pas simulés.`,
     )
   }
-  const context = contributionContext(inputs)
-  const tax = taxSetting(inputs)
   if (context.ceilingProvisional) notes.push(`Le plafond de la sécurité sociale de ${context.year} n’est pas encore publié\u00a0: le dernier connu est reporté.`)
   const scaleYear = scaleIncomeYear(tax.asOf)
   if (scaleYear !== null && scaleYear < tax.incomeYear) notes.push(`Le barème de l’impôt sur les revenus de ${tax.incomeYear} n’est pas encore publié\u00a0: celui des revenus de ${scaleYear} est appliqué.`)

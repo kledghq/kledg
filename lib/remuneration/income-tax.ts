@@ -70,7 +70,7 @@ export function appliedScaleIncomeYear(incomeYear: number = RULES_YEAR): number 
 /** Taxable salary after the 10 % deduction for professional expenses (CGI art. 83, 3°), within its minimum and maximum. */
 export function salaryAfterDeduction(taxableSalaryCents: number, asOf: string): number {
   if (taxableSalaryCents <= 0) return 0
-  return held(flatRateExpenseDeduction({ asOf, payCents: taxableSalaryCents }), 'la déduction de 10 % pour frais professionnels (CGI, art. 83)', asOf).netCents
+  return held(flatRateExpenseDeduction({ asOf, payCents: taxableSalaryCents }), 'la déduction forfaitaire pour frais professionnels (CGI, art. 83, 3°)', asOf).netCents
 }
 
 export interface IncomeTaxResult {

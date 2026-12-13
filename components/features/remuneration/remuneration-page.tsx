@@ -22,8 +22,8 @@ import { AccessNotice, useCompanyAccess } from '@/components/features/companies/
 import { compactEuros } from '@/components/features/accounting/chart-format'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import { docsUrl } from '@/lib/docs-links'
-import { breakdownRows, DISCLAIMER, SCENARIO_ORDER, STATUS_LABELS, TAXATION_LABELS } from '@/lib/remuneration/breakdown'
-import { contributionContext, PRODUCT_DEFAULTS, TNS_TRAINING_KINDS, type TnsTrainingKind } from '@/lib/remuneration/rules'
+import { breakdownRows, DISCLAIMER, SCENARIO_ORDER, simulatedDividendsCents, STATUS_LABELS, taxationLabels } from '@/lib/remuneration/breakdown'
+import { contributionContext, PRODUCT_DEFAULTS, RULES_YEAR, TNS_TRAINING_KINDS, type TnsTrainingKind } from '@/lib/remuneration/rules'
 import { appliedScaleIncomeYear } from '@/lib/remuneration/income-tax'
 import { simulate, type ScenarioId } from '@/lib/remuneration/simulate'
 import type { Basis, RemunerationView } from '@/lib/remuneration/load-remuneration.service'
@@ -101,7 +101,7 @@ function PageSkeleton() {
   )
 }
 
-function InputsCard({ view, inputs, onChange, onReset, changed }: { view: RemunerationView; inputs: RemunerationInputs; onChange: (patch: Partial<RemunerationInputs>) => void; onReset: () => void; changed: boolean }) {
+function InputsCard({ view, inputs, dividendsCents, onChange, onReset, changed }: { view: RemunerationView; inputs: RemunerationInputs; dividendsCents: number; onChange: (patch: Partial<RemunerationInputs>) => void; onReset: () => void; changed: boolean }) {
   const [childrenText, setChildrenText] = React.useState(String(inputs.children ?? 0))
   const [alternatingText, setAlternatingText] = React.useState(String(inputs.alternatingChildren ?? 0))
   const [previousHeadcountsText, setPreviousHeadcountsText] = React.useState(inputs.previousHeadcounts?.join(' ; ') ?? '')
@@ -109,7 +109,7 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
   const asOf = view.fiscalYear?.endDate ?? `${view.rulesYear}-12-31`
   const law = {
     reducedRate: corporateTaxRates(asOf),
-    dividends: dividendFigures(asOf),
+    dividends: dividendFigures(asOf, dividendsCents),
     expenses: expenseDeductionBp(asOf),
     tnsShare: selfEmployedDividendShareBp(asOf),
     mobility: mobilityHeadcount(asOf),
@@ -118,7 +118,7 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
   }
   const tnsShare = law.tnsShare === null ? 'du seuil' : `de ${formatBp(law.tnsShare)}`
   // Rates of the training contribution of the rules year (Code du travail L6331-48), as the simulator applies them
-  const tnsTrainingRates = tnsTrainingRatesBp(`${view.rulesYear}-01-01`)
+  const tnsTrainingRates = tnsTrainingRatesBp(`${view.rulesYear}-01-01`, contributionContext(inputs).passCents)
   const [headcountText, setHeadcountText] = React.useState(inputs.headcount === undefined ? '' : String(inputs.headcount))
   const [monthsText, setMonthsText] = React.useState(inputs.payMonths === undefined ? '' : String(inputs.payMonths))
   const [dependentsText, setDependentsText] = React.useState(inputs.dependents === undefined ? '' : String(inputs.dependents))
@@ -176,7 +176,6 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
           <Field label="Part du bénéfice distribuable versée en dividendes" htmlFor="rem-distribution" hint="Le reste demeure dans la société (réserves, report à nouveau).">
             <PercentInput id="rem-distribution" valueBp={inputs.distributionBp} onChange={(distributionBp) => onChange({ distributionBp })} />
           </Field>
-          {/* LAW-MISSING: total of the prélèvements sociaux on dividends (CSG, CRDS, solidarity levy), CSS L136-7 and following; @kledg/law gives the CSG rate only */}
           <Field
             label="Imposition des dividendes"
             htmlFor="rem-taxation"
@@ -510,6 +509,8 @@ function Charts({ sim }: { sim: ReturnType<typeof simulate> }) {
 
 function ComparisonCard({ sim, mixBp, onMix }: { sim: ReturnType<typeof simulate>; mixBp: number; onMix: (bp: number) => void }) {
   const rows = breakdownRows(sim)
+  // The rates of the year simulated, on its dividends (PFU of CGI art. 200 A, prélèvements sociaux, abatement of art. 158)
+  const taxation = taxationLabels(sim.inputs.ceilingYear ?? RULES_YEAR, simulatedDividendsCents(sim))
   return (
     <Card>
       <CardHeader>
@@ -595,7 +596,7 @@ function ComparisonCard({ sim, mixBp, onMix }: { sim: ReturnType<typeof simulate
           ))}
         </div>
         <p className="text-muted-foreground text-xs">
-          PFU&nbsp;: {TAXATION_LABELS.pfu}. Barème&nbsp;: {TAXATION_LABELS.bareme}.
+          PFU&nbsp;: {taxation.pfu}. Barème&nbsp;: {taxation.bareme}.
         </p>
       </CardContent>
     </Card>
@@ -916,7 +917,7 @@ export function RemunerationPage({ companyId }: { companyId: string }) {
             <StatCard label="Tout en rémunération" value={<Amount value={euros(sim.scenarios.allPay.person.netIncomeCents)} />} hint={`Coût pour la société : ${formatAmount(sim.scenarios.allPay.company.remunerationCostCents / 100)}`} />
           </div>
 
-          <InputsCard view={view} inputs={inputs} onChange={(patch) => setOverrides((o) => ({ ...o, ...patch }))} onReset={() => setOverrides({})} changed={Object.keys(overrides).length > 0} />
+          <InputsCard view={view} inputs={inputs} dividendsCents={simulatedDividendsCents(sim)} onChange={(patch) => setOverrides((o) => ({ ...o, ...patch }))} onReset={() => setOverrides({})} changed={Object.keys(overrides).length > 0} />
 
           <ComparisonCard sim={sim} mixBp={inputs.mixBp} onMix={(mixBp) => setOverrides((o) => ({ ...o, mixBp }))} />
 

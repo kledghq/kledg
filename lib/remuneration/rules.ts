@@ -17,9 +17,9 @@
  * security ceiling, SMIC and minimum base of the basic pension, headcount
  * thresholds and the employer rates that depend on them (FNAL, training
  * contribution, forfait social), AGIRC-ARRCO rates, the rates of the régime
- * général and the CSG and CRDS on dividends. RULES keeps only the lines of an
- * assimilé salarié and their bases; the prélèvement de solidarité on
- * dividends stays local (LAW-MISSING).
+ * général, and the CSG, CRDS and prélèvement de solidarité (CGI art. 235 ter)
+ * on dividends. RULES keeps only the lines of an assimilé salarié and their
+ * bases.
  */
 
 import {
@@ -43,11 +43,13 @@ import {
   selfEmployedTrainingContribution,
   socialSecurityCeiling,
   solidarityAutonomyContribution,
+  solidarityLevy,
   trainingContribution,
   type EmployerThreshold,
   type HeadcountMeasure,
+  type LawSource,
 } from '@kledg/law'
-import { held, LawNotHeldError } from '@/lib/corporate-tax/rules'
+import { held } from '@/lib/corporate-tax/rules'
 
 /** Year of the pay and dividends the rates apply to; saved with each scenario. */
 export const RULES_YEAR = 2026
@@ -130,8 +132,11 @@ export interface ContributionContext {
    */
   employerRatesBp: Record<'maladie' | 'vieillesse-plafonnee' | 'vieillesse-deplafonnee' | 'allocations-familiales' | 'csa' | 'prevoyance' | 'apprentissage', number>
   employeeRatesBp: Record<'vieillesse-plafonnee' | 'vieillesse-deplafonnee' | 'csg-deductible' | 'csg-crds', number>
-  /** Prélèvements sociaux on the dividends received in the year, basis points: CSG, CRDS, prélèvement de solidarité and their sum. */
-  dividendLeviesBp: DividendLevies
+  /**
+   * CSG and CRDS on the dividends received in the year, basis points. The prélèvement de solidarité (CGI art. 235
+   * ter) is read from @kledg/law on the dividends of each scenario (dividendSocialLevies).
+   */
+  dividendCsgCrdsBp: { csgBp: number; crdsBp: number }
   /** Months of pay of an assimilé salarié in the fiscal year (1 to 24); 12 by default. */
   payMonths: number
   /**
@@ -148,6 +153,9 @@ export interface DividendLevies {
   crdsBp: number
   solidarityBp: number
   totalBp: number
+  /** The prélèvement de solidarité on these dividends, cents, and the texts @kledg/law cites for it (CGI art. 235 ter). */
+  solidarityCents: number
+  solidaritySources: LawSource[]
 }
 
 export type ComplementaryLine = 'agirc-arrco-t1' | 'agirc-arrco-t2' | 'ceg-t1' | 'ceg-t2' | 'cet' | 'apec'
@@ -268,31 +276,36 @@ function readContext(settings: ContributionSettings): ContributionContext {
       'csg-deductible': csgSplit.deductibleBp,
       'csg-crds': csgSplit.nonDeductibleBp + crdsBp,
     },
-    dividendLeviesBp: dividendLevies(year),
+    dividendCsgCrdsBp: dividendCsgCrds(asOf),
     payMonths,
     // The ceilings of the months paid, added up as R242-2, II regularises them over the year (cappedBase takes their sum)
     periodCeilingCents: monthCeiling * payMonths,
   }
 }
 
-/**
- * Prélèvement de solidarité on income from capital (CSS art. L235-1, from 2019): 7,5 %.
- * LAW-MISSING: the prélèvement de solidarité on income from capital (7,5 % of the income of art. L136-6 and L136-7 from 2019), CSS art. L235-1
- */
-const SOLIDARITY_LEVY = { fromYear: 2019, rateBp: 750 } as const
-
-/**
- * Prélèvements sociaux on dividends received in `year` (CSS art. L136-7): the CSG on investment income (10,6 % from
- * 2026, LFSS 2026 art. 12), the CRDS, and the prélèvement de solidarité, read on the last day of the year.
- */
-export function dividendLevies(year: number): DividendLevies {
-  const asOf = `${year}-12-31`
+/** CSG on investment income (CSS art. L136-8, I, 2°) and CRDS on `asOf`, basis points. */
+function dividendCsgCrds(asOf: string): { csgBp: number; crdsBp: number } {
   const csgBp = Math.round(held(csgRate({ asOf, kind: 'investment' }), 'le taux de la CSG sur les revenus du capital (CSS, art. L136-8)', asOf).rate * 10_000)
   const crdsBp = held(crdsContribution({ asOf, baseCents: 0 }), 'la CRDS', asOf).rateBp
-  if (year < SOLIDARITY_LEVY.fromYear) throw new LawNotHeldError('le prélèvement de solidarité sur les revenus du capital (CSS, art. L235-1)', asOf)
-  const solidarityBp = SOLIDARITY_LEVY.rateBp
-  return { csgBp, crdsBp, solidarityBp, totalBp: csgBp + crdsBp + solidarityBp }
+  return { csgBp, crdsBp }
 }
+
+/**
+ * Prélèvements sociaux on `dividendsCents` received in `year` (CSS art. L136-7), read on the last day of the year:
+ * the CSG on investment income, the CRDS and the prélèvement de solidarité of CGI art. 235 ter (`solidarityLevy`,
+ * on the base of that CSG). LawNotHeldError when @kledg/law holds one of them on that day.
+ */
+export function dividendLevies(year: number, dividendsCents: number): DividendLevies {
+  const asOf = `${year}-12-31`
+  const { csgBp, crdsBp } = dividendCsgCrds(asOf)
+  const solidarity = solidarityLevyOn(asOf, dividendsCents)
+  const solidarityBp = Math.round(solidarity.rate * 10_000)
+  return { csgBp, crdsBp, solidarityBp, totalBp: csgBp + crdsBp + solidarityBp, solidarityCents: solidarity.levyCents, solidaritySources: solidarity.sources }
+}
+
+/** The prélèvement de solidarité of CGI art. 235 ter on `baseCents` of investment income on `asOf` (@kledg/law). */
+export const solidarityLevyOn = (asOf: string, baseCents: number) =>
+  held(solidarityLevy({ asOf, income: 'investment', baseCents }), 'le prélèvement de solidarité sur les revenus du capital (CGI, art. 235 ter)', asOf)
 
 /**
  * Months of a fiscal year, from 1 to 24: whole months from its first day, a month begun counted when at least

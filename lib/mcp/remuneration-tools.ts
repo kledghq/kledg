@@ -18,45 +18,43 @@ import { BASES, loadRemuneration } from '@/lib/remuneration/load-remuneration.se
 import { breakdownRows, DISCLAIMER, householdText, SCENARIO_ORDER } from '@/lib/remuneration/breakdown'
 import { DIRECTOR_STATUSES, DIVIDEND_TAXATIONS, FAMILY_SITUATIONS, type RemunerationOverrides } from '@/lib/remuneration/schemas'
 import { REMUNERATION_READ } from '@/lib/remuneration/permissions'
-import { TNS_TRAINING_KINDS, dividendLevies } from '@/lib/remuneration/rules'
+import { PRODUCT_DEFAULTS, TNS_TRAINING_KINDS } from '@/lib/remuneration/rules'
 import { fromCents } from '@/lib/utils/money'
 import { percentInput } from '@/lib/mcp/euros'
-import { corporateTax, dividendAbatement, dividendFlatTax, selfEmployedDividendShare, selfEmployedTrainingContribution, socialSecurityCeiling } from '@kledg/law'
-import { formatBp, formatEuros, formatFraction, inForce, lawToday } from '@/lib/utils/law-format'
+import { corporateTaxRates, dividendAbatementRate, dividendFlatTax, selfEmployedDividendThreshold, selfEmployedTrainingContribution, socialSecurityCeiling } from '@kledg/law'
+import { formatBp, formatEuros, formatFraction, formatPercent, inForce, lawToday } from '@/lib/utils/law-format'
 
 /** Two decimals at most: 12,345 % is refused, never rounded to 1 235 basis points. */
 const percent = percentInput
 
 /**
- * The figures the descriptions give, read from @kledg/law on `asOf` (the
- * simulation itself applies those of its fiscal year).
+ * The figures the descriptions give, read from the parameter functions of @kledg/law on `asOf` (the simulation
+ * itself applies those of its fiscal year, and its result gives the rates it applied).
  */
 function remunerationFigures(asOf: string) {
-  const probe = 1_000_000_00
-  const is = inForce(corporateTax({ asOf, taxableProfitCents: probe, turnoverCents: probe, length: { months: 12 }, capitalFullyPaidUp: true, heldByNaturalPersons75: true }), 'CGI art. 219')
-  const tns = inForce(selfEmployedDividendShare({ asOf, dividendsCents: probe, capitalAndPremiumsCents: probe, currentAccountsCents: 0 }), 'CSS L136-3')
-  const training = (craft: boolean, collaboratingSpouse: boolean) =>
-    formatFraction(inForce(selfEmployedTrainingContribution({ asOf, craft, collaboratingSpouse, ceilingCents: probe }), 'C. trav. L6331-48').rate)
+  const is = inForce(corporateTaxRates({ asOf }), 'CGI art. 219')
+  const tns = inForce(selfEmployedDividendThreshold({ asOf }), 'CSS L136-3')
   const ceiling = inForce(socialSecurityCeiling({ asOf }), 'PASS')
-  const abatement = inForce(dividendAbatement({ asOf, dividendsCents: probe }), 'CGI art. 158, 3, 2°')
+  // LAW-MISSING: a parameter function for the rates of the training contribution of a self-employed (Code du travail L6331-48): read from selfEmployedTrainingContribution on the ceiling of the day
+  const training = (craft: boolean, collaboratingSpouse: boolean) =>
+    formatFraction(inForce(selfEmployedTrainingContribution({ asOf, craft, collaboratingSpouse, ceilingCents: ceiling.yearlyCents }), 'C. trav. L6331-48').rate)
+  // LAW-MISSING: a parameter function for the rate of the PFU (CGI art. 200 A, 1, B, 1°): read from dividendFlatTax
+  const flatTax = inForce(dividendFlatTax({ asOf, grossCents: 0 }), 'CGI art. 200 A')
   return {
-    reducedRate: formatFraction(is.reducedTaxCents / is.reducedBaseCents),
-    normalRate: formatFraction(is.normalTaxCents / is.normalBaseCents),
-    tnsThreshold: formatFraction(tns.thresholdCents / probe),
+    reducedRate: formatPercent(is.reducedRatePercent),
+    normalRate: formatPercent(is.normalRatePercent),
+    tnsThreshold: formatPercent(tns.thresholdPercent),
     trainingTrade: training(false, false),
     trainingSpouse: training(false, true),
     trainingCraft: training(true, false),
     ceilingYear: asOf.slice(0, 4),
     ceiling: formatEuros(ceiling.yearlyCents),
-    flatTax: formatFraction(inForce(dividendFlatTax({ asOf, grossCents: probe }), 'CGI art. 200 A').rate),
-    abatement: formatFraction(abatement.abatementCents / probe),
+    flatTax: formatFraction(flatTax.rate),
+    abatement: formatPercent(inForce(dividendAbatementRate({ asOf }), 'CGI art. 158, 3, 2°').ratePercent),
   }
 }
 
 const LAW = remunerationFigures(lawToday())
-
-/** The prélèvements sociaux on dividends of this year, as the simulation applies them (dividendLevies: CSG and CRDS of @kledg/law, the prélèvement de solidarité). */
-const PRELEVEMENTS_SOCIAUX = formatBp(dividendLevies(Number(lawToday().slice(0, 4))).totalBp)
 
 const InputSchema = z.object({
   companyId: z.string().min(1, 'La société est requise').describe('Company id, from list_companies.'),
@@ -78,7 +76,7 @@ const InputSchema = z.object({
   tnsTraining: z.enum(TNS_TRAINING_KINDS).optional().describe(`TNS training contribution (Code du travail L6331-48): trade (${LAW.trainingTrade} of the ceiling, default), trade_with_spouse (${LAW.trainingSpouse}, conjoint collaborateur) or craft (${LAW.trainingCraft}).`),
   headcount: z.number().int().min(0).max(1_000_000).optional().describe('Assimilé salarié: annual headcount of the company; the thresholds of the FNAL, forfait social on prévoyance, versement mobilité and training contribution come from @kledg/law. 0 by default.'),
   previousHeadcounts: z.array(z.number().int().min(0).max(1_000_000)).max(5).optional().describe('Assimilé salarié: annual headcounts of the five previous years, most recent first; a threshold applies once reached five consecutive years (CSS L130-1, II). By default the headcount of the year, those five years.'),
-  accidentRatePercent: percent.optional().describe('Assimilé salarié: AT/MP rate notified to the company, in percent. No text sets a common rate; by default Kledg uses 0,75 %, a product choice and not a legal value.'),
+  accidentRatePercent: percent.optional().describe(`Assimilé salarié: AT/MP rate notified to the company, in percent. No text sets a common rate; by default Kledg uses ${formatBp(PRODUCT_DEFAULTS.accidentRateBp)}, a product choice and not a legal value.`),
   mobilityRatePercent: z.number().min(0).max(5).multipleOf(0.01).optional().describe('Assimilé salarié: local rate of the versement mobilité, in percent, applied once its headcount threshold applies.'),
   payMonths: z.number().int().min(1).max(24).optional().describe('Assimilé salarié: months of the fiscal year the director is in office and paid (1 to 24); the social security ceiling is that of these months (CSS R242-2). By default the months of the fiscal year.'),
   otherReferenceIncome: eurosInput.min(0).optional().describe('Other amounts of the household’s revenu fiscal de référence (CGI 1417, IV, 1°, a to e: deducted PER contributions, exempt income...), in euros; added to the net taxable income for the contributions on high incomes.'),
@@ -107,7 +105,7 @@ export function registerRemunerationReadTools(server: McpServer, guard: CompanyG
       title: 'Simulation rémunération et dividendes du dirigeant',
       description: describeTool({
         summary:
-          `Simulates, for the director-shareholder of a company at the IS, what remains after pay or dividends for a fiscal year: the result before the director’s pay is read from the books (year to date, projected, or last closed year; 644 and 646 added back) and can be overridden; the status comes from the legal form (assimilé salarié for SAS, SASU, SA, minority gérant; TNS for a majority gérant of SARL or EURL). Compares four scenarios side by side: all remuneration, all dividends, a mix, and the optimum that maximises the director’s net income within the distributable profit. Each scenario gives the cost for the company, the IS (${LAW.reducedRate} then ${LAW.normalRate}), the legal reserve (C. com. L232-10), the dividends, the social contributions (approximated rates, with the social security ceiling of the year the fiscal year ends in: ${LAW.ceiling} in ${LAW.ceilingYear}; FNAL, forfait social, versement mobilité and training contribution by headcount), the prélèvements sociaux of ${PRELEVEMENTS_SOCIAUX} or the TNS contributions on the dividends of the manager, the spouse or PACS partner and the minor children above ${LAW.tnsThreshold} of their capital, premiums and current accounts (CSS L136-3, II, 2°), the income tax (scale of the year, quotient familial, PFU ${LAW.flatTax} or scale with the ${LAW.abatement} abatement, contribution exceptionnelle sur les hauts revenus of CGI 223 sexies with the smoothing of II when the two previous reference incomes are given, contribution différentielle of CGI 224 for the years of income highIncomeDifferentialContribution holds, on the revenu fiscal de référence of CGI 1417, IV) and the net income (of the household when the spouse or minor children of a TNS hold shares: their dividends are in its income). An indicative simulation, never advice: repeat the disclaimer to the user.`,
+          `Simulates, for the director-shareholder of a company at the IS, what remains after pay or dividends for a fiscal year: the result before the director’s pay is read from the books (year to date, projected, or last closed year; 644 and 646 added back) and can be overridden; the status comes from the legal form (assimilé salarié for SAS, SASU, SA, minority gérant; TNS for a majority gérant of SARL or EURL). Compares four scenarios side by side: all remuneration, all dividends, a mix, and the optimum that maximises the director’s net income within the distributable profit. Each scenario gives the cost for the company, the IS (${LAW.reducedRate} then ${LAW.normalRate}), the legal reserve (C. com. L232-10), the dividends, the social contributions (approximated rates, with the social security ceiling of the year the fiscal year ends in: ${LAW.ceiling} in ${LAW.ceilingYear}; FNAL, forfait social, versement mobilité and training contribution by headcount), the prélèvements sociaux at the rates of the year (CSG, CRDS and the prélèvement de solidarité, read from @kledg/law on the dividends simulated: the table gives their total rate and the sources their texts) or the TNS contributions on the dividends of the manager, the spouse or PACS partner and the minor children above ${LAW.tnsThreshold} of their capital, premiums and current accounts (CSS L136-3, II, 2°), the income tax (scale of the year, quotient familial, PFU ${LAW.flatTax} or scale with the ${LAW.abatement} abatement, contribution exceptionnelle sur les hauts revenus of CGI 223 sexies with the smoothing of II when the two previous reference incomes are given, contribution différentielle of CGI 224 for the years of income highIncomeDifferentialContribution holds, on the revenu fiscal de référence of CGI 1417, IV) and the net income (of the household when the spouse or minor children of a TNS hold shares: their dividends are in its income). An indicative simulation, never advice: repeat the disclaimer to the user.`,
         access: 'read',
         permission: REMUNERATION_READ,
         amounts: 'euros',
