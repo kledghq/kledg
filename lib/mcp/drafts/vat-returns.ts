@@ -24,6 +24,7 @@ import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { VAT_RETURN_WRITE } from '@/lib/vat-returns/permissions'
 import { draftTool, type RegisterDraftTool } from './define'
 import { vatAccountsFor, vatSettlementAccounts } from '@kledg/law'
+import { typedBaseLineCodes } from '@/lib/vat-returns/adjustments'
 
 /** VAT accounts of the settlement, from the PCG in @kledg/law (art. 1214-44 and the list of art. 1121-1). */
 const vatAccount = (kind: Parameters<typeof vatAccountsFor>[0]) => {
@@ -36,7 +37,7 @@ const prepareVatSettlementTool = draftTool({
   name: 'prepare_vat_settlement',
   title: 'Préparer l’écriture de liquidation de la TVA',
   summary:
-    // LAW-MISSING: account 44563 (TVA transférée par d'autres entreprises) and the rounding accounts 658 / 758, PCG art. 1121-1 list of accounts: no function in @kledg/law 0.7.0
+    // LAW-MISSING: account 44563 (TVA transférée par d'autres entreprises) and the rounding accounts 658 / 758, PCG art. 1121-1 list of accounts: no function in @kledg/law 0.11.0
     `Prepares, as a DRAFT entry in the OD journal dated on the last day of the period, the settlement of the VAT return of a period (get_vat_return): debit of the collected VAT (${SETTLEMENT.debit.number}) and self-assessed VAT (${vatAccount('intraCommunityDue')}) of the period, credit of the deductible VAT (${vatAccount('deductibleFixedAssets')}, ${vatAccount('deductibleGoodsAndServices')}, 44563), of the credit carried (${vatAccount('creditCarriedForward')}) and, on a CA12, of the acomptes (${vatAccount('simplifiedRegimeInstalments')}), then credit of ${vatAccount('toPay')} by the amount due on the form or debit of ${vatAccount('creditCarriedForward')} by the credit to carry; the rounding of the form to the euro goes to 658 or 758. Reference TVA-<form>-<period>. Idempotent: status unchanged when the draft already matches, replaced when a stale draft was deleted and prepared again, validated when the settlement is already validated (nothing changed), nothing when the period has no VAT.`,
   never: 'validates or posts an entry, files or submits a return, pays a tax, or changes a validated entry.',
   amounts: 'euros',
@@ -66,7 +67,7 @@ const setVatReturnAdjustmentsTool = draftTool({
   name: 'set_vat_return_adjustments',
   title: 'Saisir les montants hors comptabilité d’une déclaration de TVA',
   summary:
-    'Saves, for the VAT return of a period (get_vat_return), what the form asks and neither the books nor the invoices hold: the energy excise credit found (line X4, imputed on line X5 within the VAT due), the energy excise due (line Z4, carried to Z5), the taxes assimilées (CA3 line 29, total of annex 3310 A; CA12 line 55, total of lines 36 to 94), on a CA3 the membership of a group paying the VAT together (CGI art. 1693 ter: the credit goes to line AA, the total to pay to line AB) and the bases of the lines of operations the books cannot tell (CA3: A5, B1, B3, E4, E5, E6, F1, F3, F4, F5, F6, F7, F9; CA12: 01, 3B, 4B, 4D). get_vat_return then computes these lines and the totals (CA3 lines 28 and 32, CA12 lines 54 and 56) with them, source entered. The call REPLACES the amounts of the period as a whole: send every amount to keep; a call with the period alone removes them. Ask the user for the amounts: never guess them.',
+    `Saves, for the VAT return of a period (get_vat_return), what the form asks and neither the books nor the invoices hold: the energy excise credit found (line X4, imputed on line X5 within the VAT due), the energy excise due (line Z4, carried to Z5), the taxes assimilées (CA3 line 29, total of annex 3310 A; CA12 line 55, total of lines 36 to 94), on a CA3 the membership of a group paying the VAT together (CGI art. 1693 ter: the credit goes to line AA, the total to pay to line AB) and the bases of the lines of operations the books cannot tell (CA3: ${typedBaseLineCodes('CA3').join(', ')}; CA12: ${typedBaseLineCodes('CA12').join(', ')}). get_vat_return then computes these lines and the totals (CA3 lines 28 and 32, CA12 lines 54 and 56) with them, source entered. The call REPLACES the amounts of the period as a whole: send every amount to keep; a call with the period alone removes them. Ask the user for the amounts: never guess them.`,
   never: 'files or submits a return, pays a tax, posts an entry or changes the books.',
   amounts: 'euros',
   input: {

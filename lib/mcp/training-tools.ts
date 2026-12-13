@@ -20,6 +20,7 @@ import { READ_ONLY, describeTool, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { fromCents } from '@/lib/utils/money'
 import { loadVatDeduction } from '@/lib/vat-deduction/load-vat-deduction.service'
 import { VAT_DEDUCTION_READ } from '@/lib/vat-deduction/permissions'
+import { regularisationLine } from '@/lib/vat-deduction/rules'
 import { loadTrainingReport } from '@/lib/training-report/load-training-report.service'
 import { TRAINING_REPORT_READ } from '@/lib/training-report/permissions'
 import { loadPayrollTax } from '@/lib/payroll-tax/load-payroll-tax.service'
@@ -80,9 +81,8 @@ export function registerTrainingReadTools(server: McpServer, guard: CompanyGuard
     {
       title: 'Coefficient de déduction de TVA',
       description: describeTool({
-        // LAW-MISSING: CA3 / CA12 lines of the coefficient regularisation (CA3 21 or 15, CA12 25 or 18), notices of the 3310-CA3-SD and 3517-S-SD
         summary:
-          `The coefficient de déduction of a company with taxed and exempt operations (training exempt under CGI art. 261, 4, 4° a) for a calendar year (the year before until 24 April, else the current year): mode (full deduction, franchise, coefficient), revenue by class 7 account split into taxable (opens a right to deduct: collected VAT, exports marked taxable), exempt (sales invoice lines marked exempt), to classify (no VAT and no exemption, counted as exempt) and excluded (accounts 71 to 79 by default), the coefficient de taxation rounded up to the whole percent (${coefficientFigures(lawToday()).coefficientSource}, V, 2), the provisional coefficient (from the year before, else the estimate, else the books to date), the definitive one, and the regularisation due with the return of the following year (by ${coefficientFigures(lawToday()).settleBy} for ${coefficientFigures(lawToday()).year}; definitive coefficient x VAT borne - VAT actually deducted in the year, ${coefficientFigures(lawToday()).deductibleSource} and CGI ann. II art. 207, I; the VAT borne must be entered when the coefficient applied changed during the year) with its return line (CA3 21 or 15, CA12 25 or 18) and the state of its draft.`,
+          `The coefficient de déduction of a company with taxed and exempt operations (training exempt under CGI art. 261, 4, 4° a) for a calendar year (the year before until 24 April, else the current year): mode (full deduction, franchise, coefficient), revenue by class 7 account split into taxable (opens a right to deduct: collected VAT, exports marked taxable), exempt (sales invoice lines marked exempt), to classify (no VAT and no exemption, counted as exempt) and excluded (accounts 71 to 79 by default), the coefficient de taxation rounded up to the whole percent (${coefficientFigures(lawToday()).coefficientSource}, V, 2), the provisional coefficient (from the year before, else the estimate, else the books to date), the definitive one, and the regularisation due with the return of the following year (by ${coefficientFigures(lawToday()).settleBy} for ${coefficientFigures(lawToday()).year}; definitive coefficient x VAT borne - VAT actually deducted in the year, ${coefficientFigures(lawToday()).deductibleSource} and CGI ann. II art. 207, I; the VAT borne must be entered when the coefficient applied changed during the year) with its return line (CA3 ${regularisationLine('CA3', 1).code} or ${regularisationLine('CA3', -1).code}, CA12 ${regularisationLine('CA12', 1).code} or ${regularisationLine('CA12', -1).code}) and the state of its draft.`,
         access: 'read',
         permission: VAT_DEDUCTION_READ,
         amounts: 'euros',

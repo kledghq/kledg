@@ -18,11 +18,11 @@ import { BASES, loadRemuneration } from '@/lib/remuneration/load-remuneration.se
 import { breakdownRows, DISCLAIMER, householdText, SCENARIO_ORDER } from '@/lib/remuneration/breakdown'
 import { DIRECTOR_STATUSES, DIVIDEND_TAXATIONS, FAMILY_SITUATIONS, type RemunerationOverrides } from '@/lib/remuneration/schemas'
 import { REMUNERATION_READ } from '@/lib/remuneration/permissions'
-import { TNS_TRAINING_KINDS } from '@/lib/remuneration/rules'
+import { TNS_TRAINING_KINDS, dividendLevies } from '@/lib/remuneration/rules'
 import { fromCents } from '@/lib/utils/money'
 import { percentInput } from '@/lib/mcp/euros'
 import { corporateTax, dividendAbatement, dividendFlatTax, selfEmployedDividendShare, selfEmployedTrainingContribution, socialSecurityCeiling } from '@kledg/law'
-import { formatEuros, formatFraction, inForce, lawToday } from '@/lib/utils/law-format'
+import { formatBp, formatEuros, formatFraction, inForce, lawToday } from '@/lib/utils/law-format'
 
 /** Two decimals at most: 12,345 % is refused, never rounded to 1 235 basis points. */
 const percent = percentInput
@@ -55,8 +55,8 @@ function remunerationFigures(asOf: string) {
 
 const LAW = remunerationFigures(lawToday())
 
-// LAW-MISSING: total rate of the prélèvements sociaux on capital income (CSG, CRDS, prélèvement de solidarité), CSS L136-7, L136-8; ordonnance 96-50 art. 16; CGI 235 ter
-const PRELEVEMENTS_SOCIAUX = '18,6 %'
+/** The prélèvements sociaux on dividends of this year, as the simulation applies them (dividendLevies: CSG and CRDS of @kledg/law, the prélèvement de solidarité). */
+const PRELEVEMENTS_SOCIAUX = formatBp(dividendLevies(Number(lawToday().slice(0, 4))).totalBp)
 
 const InputSchema = z.object({
   companyId: z.string().min(1, 'La société est requise').describe('Company id, from list_companies.'),
