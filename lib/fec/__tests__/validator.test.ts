@@ -93,10 +93,15 @@ describe('validateFec', () => {
     const header = HEADER.replace('Debit\tCredit', 'Montant\tSens')
     const line = (n: string, account: string, sens: string) =>
       row({ EcritureNum: n, CompteNum: account, Debit: '100,00', Credit: sens })
-    const content = [header, line('1', '512000', 'D'), line('1', '706000', 'C'), line('2', '512000', '+1'), line('2', '706000', '-1')].join('\r\n') + '\r\n'
-    const report = validateFec(content)
+    const letters = [header, line('1', '512000', 'D'), line('1', '706000', 'C'), line('2', '512000', 'D'), line('2', '706000', 'C')].join('\r\n') + '\r\n'
+    const report = validateFec(letters)
     expect(report.errors).toEqual([])
     expect(report.stats.totalDebit).toBe('200,00')
+    const digits = [header, line('1', '512000', '+1'), line('1', '706000', '-1')].join('\r\n') + '\r\n'
+    expect(validateFec(digits).errors).toEqual([])
+    // One convention for the whole file (X, fecDirectionConvention, #144)
+    const mixed = [header, line('1', '512000', 'D'), line('1', '706000', 'C'), line('2', '512000', '+1'), line('2', '706000', '-1')].join('\r\n') + '\r\n'
+    expect(validateFec(mixed).errors).toEqual([expect.objectContaining({ line: null, field: 'Sens', message: expect.stringContaining('mêle D/C et +1/-1') })])
     const wrong = [header, line('1', '512000', 'X'), line('1', '706000', 'C')].join('\r\n') + '\r\n'
     expect(messages(wrong)).toContain('Sens « X »')
   })

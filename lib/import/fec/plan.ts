@@ -20,7 +20,7 @@
  *   refused as a whole (a FEC covers one fiscal year, LPF art. A47 A-1).
  */
 
-import { centsToFecAmount, sumCents, unsignedSides } from '@/lib/utils/money'
+import { centsToFecAmount, unsignedSides } from '@/lib/utils/money'
 import { isDayWithin, type CalendarDay } from '@/lib/accounting/entry-date'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth } from '@/lib/utils/date'
 import { isFiscalYearClosed, fiscalYearDays, type GuardedFiscalYear } from '@/lib/accounting/entry-guards'
@@ -33,7 +33,7 @@ import { validateAccountingEntry } from '@/lib/accounting/validator'
 import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
 import { isOpeningJournal } from '@/lib/fec/format'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
-import { fecEntryOrder, fecLineErrors } from '@kledg/law'
+import { entryIsBalanced, fecEntryOrder, fecLineErrors } from '@kledg/law'
 
 /**
  * Most fiscal years one file may create or fill. A FEC covers one fiscal
@@ -378,11 +378,11 @@ export function planFecImport(lines: ParsedFecLine[], ctx: PlanContext): FecImpo
       })
     }
     if (problems.length > 0) { refuse(problems.join(' ; ')); continue }
-    if (planned.length < 2) { refuse('moins de deux lignes avec un montant (partie double)'); continue }
-    const debitTotal = sumCents(planned.map((l) => l.debitCents))
-    const creditTotal = sumCents(planned.map((l) => l.creditCents))
-    if (debitTotal !== creditTotal) {
-      refuse(`écriture non équilibrée : débit ${centsToFecAmount(debitTotal)}, crédit ${centsToFecAmount(creditTotal)}`)
+    // Double entry: two lines at least with an amount, debits equal credits (entryIsBalanced, PCG art. 1031-1)
+    const balance = entryIsBalanced(planned)
+    if (!balance.atLeastTwoLines) { refuse('moins de deux lignes avec un montant (partie double)'); continue }
+    if (!balance.balanced) {
+      refuse(`écriture non équilibrée : débit ${centsToFecAmount(balance.totalDebitCents)}, crédit ${centsToFecAmount(balance.totalCreditCents)}`)
       continue
     }
     // The checks of an entry written in Kledg (lib/accounting/validator.ts), as for any validation

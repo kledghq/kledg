@@ -7,7 +7,8 @@
 import { readFileSync } from 'fs'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { buildFec, fecRecords, sortFecEntries } from '../export'
+import { buildFec, entriesWithoutPieceReference, fecEntriesOfYear, fecRecords, sortFecEntries } from '../export'
+import { fecComplianceReport } from '../export-fec.service'
 import { FEC_FIELDS, fecFileName, isOpeningJournal, normalizeSiren, sanitizeFecField } from '../format'
 import { validateFec } from '../validator'
 import { GOLDEN_LEDGER } from './fixtures/ledger'
@@ -95,6 +96,30 @@ describe('FEC export', () => {
     expect(purchase.every((r) => r.PieceRef === '4' && r.PieceDate === '20251231')).toBe(true)
     const entry = { ...GOLDEN_LEDGER[2], description: null, lines: [{ ...GOLDEN_LEDGER[2].lines[0], description: null }] }
     expect(fecRecords([entry])[0].EcritureLib).toBe('Redevances')
+  })
+
+  it('counts the entries without a piece reference and warns about them (R123-174, #152)', () => {
+    // The purchase AC 4 has no reference: its number stands in PieceRef, which is not a piece reference
+    expect(entriesWithoutPieceReference(GOLDEN_LEDGER, '2025-12-31')).toBe(1)
+    const content = buildFec(GOLDEN_LEDGER)
+    const report = fecComplianceReport({
+      fileName: '123456789FEC20251231.txt',
+      content,
+      entries: 4,
+      lines: 10,
+      drafts: 0,
+      withoutPieceReference: 1,
+      fiscalYearId: 'fy',
+    })
+    expect(report.warnings).toEqual([
+      { line: null, message: expect.stringContaining('1 écriture sans référence de pièce justificative') },
+    ])
+  })
+
+  it('leaves the closing of classes 6 and 7 out of the file (fecEntryOrder, A47 A-1 VII 1°)', () => {
+    const closing = { ...GOLDEN_LEDGER[1], journalCode: 'CL', entryNumber: '5' }
+    const kept = fecEntriesOfYear([...GOLDEN_LEDGER, closing], '2025-12-31')
+    expect(kept.map((e) => `${e.journalCode}${e.entryNumber}`)).toEqual(GOLDEN_LEDGER.map((e) => `${e.journalCode}${e.entryNumber}`))
   })
 
   it('sums 0,10 + 0,20 exactly', () => {

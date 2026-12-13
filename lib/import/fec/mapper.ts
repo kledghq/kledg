@@ -5,7 +5,9 @@
  * according to PCG (Plan Comptable Général) standards.
  */
 
+import { pcgAccount } from '@kledg/law';
 import { getAccountByCode } from '@/lib/accounting/pcg-utils';
+import { PCG_LIST_FROM } from '@/lib/accounting/pcg-labels';
 
 /**
  * Simplifies an account code by removing trailing zeros
@@ -34,13 +36,13 @@ export function getParentAccountCode(code: string): string | null {
   // First simplify the code
   const simplifiedCode = simplifyAccountCode(code);
 
-  // Check in PCG
-  const pcgAccount = getAccountByCode(simplifiedCode);
-  if (pcgAccount?.parentCode) {
-    return pcgAccount.parentCode;
+  // The account of the list it subdivides (pcgAccount of @kledg/law, PCG art. 1131-1)
+  const account = pcgAccount(simplifiedCode, PCG_LIST_FROM);
+  if (account.applicable && account.parent) {
+    return account.parent.number;
   }
 
-  // Otherwise, use standard hierarchical logic
+  // Class 8, which the list does not hold (pcg-data.ts, LAW-MISSING): the longest prefix Kledg seeds
   // For an 8-digit code, the parent is 7 digits, then 6, etc.
   for (let i = simplifiedCode.length - 1; i >= 2; i--) {
     const parentCode = simplifiedCode.substring(0, i);

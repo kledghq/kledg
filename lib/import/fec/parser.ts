@@ -25,7 +25,7 @@ import type { FECColumnMapping } from '@/lib/import/types'
 import type { FECLine } from '@/lib/import/fec/types'
 import { ValidationError } from '@/lib/accounting/errors'
 import { FEC_FIELDS } from '@/lib/fec/format'
-import { isFecNumber } from '@kledg/law'
+import { fecDirectionConvention, fecFieldSpec, fecHeaderErrors, isFecDate, isFecNumber, type FecPresentation } from '@kledg/law'
 import { parseAmount } from '@/lib/utils/money'
 import { isIsoDate } from '@/lib/utils/date'
 
@@ -42,6 +42,7 @@ export const MAX_FEC_LINES = 200_000
 /** Unreadable records reported in detail; the others are only counted. */
 export const MAX_FEC_PARSE_ERRORS = 1_000
 
+// LAW-MISSING: character set of the file (ASCII, ISO 8859-15 or UTF-8), LPF art. A47 A-1, XII 1°: not in the A47 A-1 Catala
 /** Decodes FEC bytes: UTF-8 when valid (BOM removed), ISO 8859-15 otherwise. */
 export function decodeFecBytes(bytes: Uint8Array): { text: string; encoding: FecEncoding } {
   try {
@@ -104,6 +105,12 @@ function assertFecWithinLimits(content: string): void {
   }
 }
 
+/** Today in yyyy-mm-dd, the day the article is read on before the dates of the file are known. */
+const today = () => new Date().toISOString().slice(0, 10)
+
+/** "20251231" -> "2025-12-31". */
+const isoOfFecDate = (value: string) => `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`
+
 /**
  * Parses a FEC (already decoded). Throws a ValidationError when the file
  * cannot be read at all (no header, unknown separator, missing fields) or
@@ -116,7 +123,10 @@ export function parseFecFile(content: string, columnMapping?: FECColumnMapping):
   if (firstIndex < 0) throw new ValidationError('Fichier FEC vide')
   const headerRow = rows[firstIndex]
 
-  const separatorChar = headerRow.includes('\t') ? '\t' : headerRow.includes('|') ? '|' : headerRow.includes(';') ? ';' : null
+  // The separators of the article (VI 1° c, fecFieldSpec of @kledg/law), ";" tolerated
+  const spec = fecFieldSpec({ asOf: today() })
+  if (!spec.applicable) throw new ValidationError("Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur aujourd'hui : le FEC ne peut pas être lu.")
+  const separatorChar = spec.separators.find((candidate) => headerRow.includes(candidate)) ?? (headerRow.includes(';') ? ';' : null)
   if (!separatorChar) {
     throw new ValidationError("Fichier FEC illisible : l'en-tête doit séparer les zones par une tabulation ou « | » (art. A47 A-1 du LPF)")
   }
@@ -144,6 +154,7 @@ export function parseFecFile(content: string, columnMapping?: FECColumnMapping):
   const withSense = !columnOf.has('Debit') && !columnOf.has('Credit') && montantIndex >= 0 && sensIndex >= 0
   if (withSense) warnings.push('Montants lus dans les zones « Montant » et « Sens ».')
 
+  // Tolerant import: the zones Kledg needs to rebuild the entries; the official header is checked below (fecHeaderErrors)
   const required = ['JournalCode', 'EcritureNum', 'EcritureDate', 'CompteNum', ...(withSense ? [] : ['Debit', 'Credit'])]
   const missing = required.filter((f) => !columnOf.has(f))
   if (missing.length > 0) {
@@ -151,6 +162,7 @@ export function parseFecFile(content: string, columnMapping?: FECColumnMapping):
   }
 
   const lines: ParsedFecLine[] = []
+  const directions: string[] = []
   const errors: ParsedFecFile['errors'] = []
   let errorCount = 0
   const reject = (line: number, message: () => string) => {
@@ -192,6 +204,7 @@ export function parseFecFile(content: string, columnMapping?: FECColumnMapping):
       Idevise: get('Idevise'),
     }
     if (withSense) {
+      directions.push(unquote(values[sensIndex] ?? ''))
       const converted = amountWithSense(unquote(values[montantIndex] ?? ''), unquote(values[sensIndex] ?? ''))
       if (!converted) {
         reject(lineNumber, () => `Sens « ${unquote(values[sensIndex] ?? '')} » inconnu (attendu D ou C)`)
@@ -202,6 +215,23 @@ export function parseFecFile(content: string, columnMapping?: FECColumnMapping):
     }
     lines.push(line)
   }
+
+  // The article is read on the latest date of the file (the closing date), else today
+  const asOf = lines.reduce<string | null>((max, l) => (isFecDate(l.EcritureDate) && (max === null || l.EcritureDate > max) ? l.EcritureDate : max), null)
+  const readOn = asOf ? isoOfFecDate(asOf) : today()
+  if (!columnMapping) {
+    const presentation: FecPresentation = withSense ? 'amountDirection' : 'debitCredit'
+    const headerCheck = fecHeaderErrors({ asOf: readOn, presentation, header })
+    if (headerCheck.applicable && !headerCheck.conforming) {
+      warnings.push("En-tête différent de celui de l'article A47 A-1 du LPF (zones ou ordre) : fichier lu d'après le nom des zones.")
+    }
+  }
+  if (directions.length > 0) {
+    const convention = fecDirectionConvention({ asOf: readOn, values: directions })
+    if (convention.applicable && !convention.conforming) {
+      warnings.push("Zone « Sens » : le fichier ne s'en tient pas à une seule convention, D et C ou +1 et -1 (art. A47 A-1, X). Fichier lu quand même.")
+    }
+  }
   return { lines, separator, errors, errorCount, warnings }
 }
 
@@ -211,7 +241,9 @@ export function parseFecFile(content: string, columnMapping?: FECColumnMapping):
  */
 export function parseFecDay(value: string | undefined | null): string | null {
   const s = (value ?? '').trim()
-  let m = /^(\d{4})(\d{2})(\d{2})$/.exec(s) ?? /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
+  // The official format AAAAMMJJ (isFecDate of @kledg/law, art. A47 A-1, XII 4°)
+  if (isFecDate(s)) return isoOfFecDate(s)
+  let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
   let y: number, mo: number, d: number
   if (m) {
     ;[y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
