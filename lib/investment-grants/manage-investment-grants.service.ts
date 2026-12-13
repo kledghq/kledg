@@ -72,6 +72,11 @@ async function normalize(companyId: string, body: GrantBody) {
     }
     fixedAssetId = asset.id
   }
+  if (body.spreading === 'LINEAR' && fixedAssetId) {
+    throw new ValidationError(
+      "La subvention d'une immobilisation suivie dans Kledg se reprend sur la même durée et au même rythme que son amortissement (PCG art. 312-1, 1)\u00a0: choisissez la reprise au rythme de l'amortissement de l'immobilisation.",
+    )
+  }
   if (body.spreading === 'ASSET' && !fixedAssetId) throw new ValidationError("Choisissez l'immobilisation financée\u00a0: la reprise suit son amortissement.")
   const needsDuration = body.spreading === 'LINEAR' || body.spreading === 'INALIENABILITY'
   if (needsDuration && !body.durationYears) {

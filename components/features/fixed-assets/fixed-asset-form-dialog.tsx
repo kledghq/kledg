@@ -64,6 +64,11 @@ const fixedAssetSchema = z.object({
   // Amortissements comptabilisés avant le premier exercice suivi dans Kledg
   openingDepreciation: z.number().min(0, 'Montant invalide').optional().nullable(),
   openingDepreciationDate: z.string().optional().nullable(),
+  // Bien déjà usagé à l'acquisition : pas d'amortissement dégressif (CGI, annexe II, art. 22)
+  acquiredUsed: z.boolean().optional(),
+  // TVA supportée à l'acquisition et coefficient de taxation de référence (CGI, annexe II, art. 207)
+  initialVat: z.number().min(0, 'Montant invalide').optional().nullable(),
+  vatTaxationPercent: z.number().int('Pourcentage entier').min(0, 'De 0 à 100').max(100, 'De 0 à 100').optional().nullable(),
   // Coûts d'emprunt (Art. 213-9)
   borrowingCostsMethod: z.enum(['capitalize', 'expense']).optional(),
   borrowingCostsDirectlyAttributable: z.number().min(0).optional(),
@@ -147,6 +152,9 @@ interface FixedAssetFormDialogProps {
     isFullyPaid: boolean
     openingDepreciation?: number | null
     openingDepreciationDate?: string | null
+    acquiredUsed?: boolean
+    initialVat?: number | null
+    vatTaxationPercent?: number | null
   } | null
   accounts: Account[]
   submitting: boolean
@@ -305,7 +313,7 @@ function calculateDecliningYearlySchedule(
   if (!depreciationStartDate) return []
 
   // Without a coefficient, the legal one of the duration (CGI art. 39 A, 1), as the plan of the books
-  const coef = coefficient && coefficient > 0 ? Number(coefficient) : legalDecliningCoefficient(Number(duration))
+  const coef = coefficient && coefficient > 0 ? Number(coefficient) : (legalDecliningCoefficient(Number(duration)) ?? 1)
   const decliningRate = (1 / Number(duration)) * coef
   const schedule: DecliningYearScheduleItem[] = []
   let book = Number(baseAmount)
@@ -426,6 +434,9 @@ export function FixedAssetFormDialog({
       isFullyPaid: false,
       openingDepreciation: null,
       openingDepreciationDate: null,
+      acquiredUsed: false,
+      initialVat: null,
+      vatTaxationPercent: null,
       borrowingCostsMethod: 'expense',
       borrowingCostsDirectlyAttributable: 0,
       borrowingCostsGeneral: 0,
@@ -456,6 +467,9 @@ export function FixedAssetFormDialog({
         isFullyPaid: editingAsset.isFullyPaid || false,
         openingDepreciation: editingAsset.openingDepreciation ?? null,
         openingDepreciationDate: editingAsset.openingDepreciationDate ? editingAsset.openingDepreciationDate.split('T')[0] : null,
+        acquiredUsed: editingAsset.acquiredUsed ?? false,
+        initialVat: editingAsset.initialVat ?? null,
+        vatTaxationPercent: editingAsset.vatTaxationPercent ?? null,
       })
     } else if (open && !editingAsset) {
       reset({
@@ -476,6 +490,9 @@ export function FixedAssetFormDialog({
         isFullyPaid: false,
         openingDepreciation: null,
         openingDepreciationDate: null,
+        acquiredUsed: false,
+        initialVat: null,
+        vatTaxationPercent: null,
       })
     }
   }, [open, editingAsset, reset])
@@ -600,9 +617,13 @@ export function FixedAssetFormDialog({
                       {...register('amortizableAmount', { valueAsNumber: true })}
                       placeholder="0.00"
                       className="pr-8"
+                      aria-describedby="amortizableAmount-hint"
                     />
                     <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none">€</span>
                   </div>
+                  <p id="amortizableAmount-hint" className="text-muted-foreground text-xs">
+                    Valeur brute moins la valeur résiduelle, si celle-ci est significative et mesurable (PCG, art. 214-4). Laissez vide pour amortir toute la valeur d&apos;acquisition.
+                  </p>
                 </div>
               )}
             </div>
@@ -698,6 +719,47 @@ export function FixedAssetFormDialog({
                 </div>
               </div>
             </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="initialVat">TVA supportée à l&apos;acquisition</Label>
+                <div className="relative">
+                  <Input
+                    id="initialVat"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0"
+                    {...register('initialVat', { setValueAs: (v) => (v === '' || v === null || v === undefined ? null : Number(v)) })}
+                    placeholder="0.00"
+                    className="pr-8"
+                    aria-describedby="initialVat-hint"
+                  />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none">€</span>
+                </div>
+                {errors.initialVat && <p className="text-sm text-destructive">{errors.initialVat.message}</p>}
+                <p id="initialVat-hint" className="text-muted-foreground text-xs">
+                  Facultatif. Sert au calcul des régularisations de TVA (par cinquièmes ou vingtièmes, et à la sortie du bien&nbsp;: CGI, annexe II, art. 207).
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="vatTaxationPercent">Coefficient de taxation de référence (%)</Label>
+                <Input
+                  id="vatTaxationPercent"
+                  type="number"
+                  inputMode="numeric"
+                  step="1"
+                  min="0"
+                  max="100"
+                  {...register('vatTaxationPercent', { setValueAs: (v) => (v === '' || v === null || v === undefined ? null : Number(v)) })}
+                  placeholder="100"
+                  aria-describedby="vatTaxationPercent-hint"
+                />
+                {errors.vatTaxationPercent && <p className="text-sm text-destructive">{errors.vatTaxationPercent.message}</p>}
+                <p id="vatTaxationPercent-hint" className="text-muted-foreground text-xs">
+                  Coefficient définitif de l&apos;année d&apos;acquisition. Laissez vide si la TVA a été déduite en totalité.
+                </p>
+              </div>
+            </div>
             {watch('depreciationMethod') !== 'none' && (
             <>
             <div className="space-y-2">
@@ -730,11 +792,25 @@ export function FixedAssetFormDialog({
                   inputMode="decimal"
                   step="0.01"
                   {...register('decliningCoefficient', { valueAsNumber: true })}
-                  placeholder={String(legalDecliningCoefficient(Number(watch('depreciationDuration')) || 0)).replace('.', ',')}
+                  placeholder={String(legalDecliningCoefficient(Number(watch('depreciationDuration')) || 0) ?? '').replace('.', ',')}
                   aria-describedby="decliningCoefficient-hint"
                 />
                 <p id="decliningCoefficient-hint" className="text-muted-foreground text-xs">
                   Laissez vide pour le coefficient légal de la durée&nbsp;: 1,25 de 3 à 4 ans, 1,75 de 5 à 6 ans, 2,25 au-delà (CGI, art. 39 A). Durée de 3 ans au moins.
+                </p>
+                <div className="flex items-center space-x-2">
+                  <Switch
+                    id="acquiredUsed"
+                    checked={watch('acquiredUsed') ?? false}
+                    onCheckedChange={(checked) => setValue('acquiredUsed', checked)}
+                    aria-describedby="acquiredUsed-hint"
+                  />
+                  <Label htmlFor="acquiredUsed" className="cursor-pointer">
+                    Bien déjà usagé à son acquisition (occasion)
+                  </Label>
+                </div>
+                <p id="acquiredUsed-hint" className="text-muted-foreground text-xs">
+                  Le dégressif est réservé aux biens d&apos;équipement neufs énumérés par l&apos;article 22 de l&apos;annexe II au CGI&nbsp;: un bien d&apos;occasion s&apos;amortit en linéaire.
                 </p>
               </div>
             )}

@@ -20,8 +20,10 @@ import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
 import { ValidationError } from '@/lib/accounting/errors'
 import { centsToDecimal, fromCents, type AmountInput } from '@/lib/utils/money'
-import { amountCents, dateOf, decimalNumber } from './inputs'
-import { decliningDurationRefusal, planDurationYears } from './depreciation-plan'
+import { amountCents, dateOf, decimalNumber, wholePercent } from './inputs'
+import { planDurationYears } from './depreciation-plan'
+import { decliningCategoryWarning, decliningRefusal, depreciableAmountRefusal, usefulLifeWarnings } from './plan-rules'
+import { calendarDayOf } from '@/lib/utils/date'
 import { assertAllOwned } from '@/lib/api/resources'
 import { validateFixedAssetBeforeCreation, type PCGWarning } from '@/lib/pcg/services/fixed-assets'
 
@@ -45,7 +47,17 @@ export interface CreateFixedAssetInput {
   isFullyPaid?: boolean | null
   openingDepreciation?: AmountInput
   openingDepreciationDate?: string | Date | null
+  /** Already used when the company acquired it: no declining depreciation (CGI ann. II art. 22). */
+  acquiredUsed?: boolean | null
+  /** VAT borne on the acquisition and the reference coefficients of its deduction, whole percents (CGI ann. II art. 207, V). */
+  initialVat?: AmountInput
+  vatLiabilityPercent?: number | string | null
+  vatTaxationPercent?: number | string | null
+  vatAdmissionPercent?: number | string | null
 }
+
+/** A warning of the legal checks of lib/fixed-assets/plan-rules.ts, in the shape of the PCG ones. */
+const ruleWarning = (article: string, message: string): PCGWarning => ({ code: `RULE-${article}`, message, severity: 'warning', article })
 
 const MISSING_FIELDS = "Champs obligatoires manquants : libellé, date et valeur d'acquisition, compte d'immobilisation."
 
@@ -106,9 +118,14 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
   if (depreciable && !rate && !duration) {
     throw new ValidationError("Indiquez un taux ou une durée d'amortissement.")
   }
-  if (method === 'declining') {
-    const refusal = decliningDurationRefusal(planDurationYears(duration, rate))
-    if (refusal) throw new ValidationError(refusal)
+  const acquiredUsed = input.acquiredUsed === true
+  const refusedAmount = depreciable ? depreciableAmountRefusal(acquisitionCents, amortizableCents) : null
+  if (refusedAmount) throw new ValidationError(refusedAmount)
+  const initialVatCents = amountCents(input.initialVat, "TVA supportée à l'acquisition")
+  const vatPercents = {
+    vatLiabilityPercent: wholePercent(input.vatLiabilityPercent, "Coefficient d'assujettissement de référence"),
+    vatTaxationPercent: wholePercent(input.vatTaxationPercent, 'Coefficient de taxation de référence'),
+    vatAdmissionPercent: wholePercent(input.vatAdmissionPercent, "Coefficient d'admission de référence"),
   }
 
   const depreciationAccountId = depreciable ? input.depreciationAccountId : input.depreciationAccountId || assetAccountId
@@ -124,6 +141,14 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
     (ids) => db.account.count({ where: { id: { in: ids }, companyId } }),
     'Compte introuvable',
   )
+
+  const assetAccount = await db.account.findFirst({ where: { id: assetAccountId, companyId }, select: { code: true } })
+  const assetAccountCode = assetAccount?.code ?? ''
+  const planYears = planDurationYears(duration, rate)
+  if (method === 'declining') {
+    const refusal = decliningRefusal({ asOf: calendarDayOf(acquisitionDate) as string, durationYears: planYears, acquiredUsed, assetAccountCode })
+    if (refusal) throw new ValidationError(refusal)
+  }
 
   let warnings: PCGWarning[] = []
   if (depreciable) {
@@ -151,6 +176,9 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
       logger.warn(`PCG Warnings for fixed asset creation: ${warnings.map((w) => w.message).join('; ')}`, { companyId, label })
     }
   }
+  const category = decliningCategoryWarning(method, assetAccountCode)
+  if (category) warnings = [...warnings, ruleWarning('CGI-ann-II-22', category)]
+  warnings = [...warnings, ...usefulLifeWarnings({ assetAccountCode, method, durationYears: planYears }).map((message) => ruleWarning('214-3', message))]
 
   const fixedAsset = await db.fixedAsset.create({
     data: {
@@ -172,6 +200,9 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
       isFullyPaid: input.isFullyPaid || false,
       openingDepreciation: opening ? centsToDecimal(opening.cents) : null,
       openingDepreciationDate: opening?.date ?? null,
+      acquiredUsed,
+      initialVat: initialVatCents === null ? null : centsToDecimal(initialVatCents),
+      ...vatPercents,
       acquisitionEntryId: options.acquisitionEntryId ?? null,
     },
     include: { assetAccount: true, depreciationAccount: true, expenseAccount: true },

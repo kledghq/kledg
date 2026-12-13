@@ -10,7 +10,7 @@
  *   go with it), which frees the simple mode row; the edit is refused (409)
  *   while a depreciation is booked or a grant finances the asset;
  * - the amount debited to the asset's account changes: it is the acquisition
- *   value (PCG art. 213-1: acquisition cost, recoverable taxes excluded), so
+ *   value (PCG art. 213-8: purchase price, non-recoverable taxes included), so
  *   the asset takes it and its depreciation plan follows (the plan is
  *   computed from it, lib/fixed-assets/depreciation-plan.ts). Depreciation
  *   records not booked yet were computed on the old value: they are deleted,

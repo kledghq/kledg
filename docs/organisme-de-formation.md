@@ -120,9 +120,33 @@ déclaration de TVA lit cette écriture à part : ligne 21 ou 15.
 Non couverts : un coefficient de taxation propre à une dépense utilisée
 seulement pour des opérations taxées (1) ou seulement exonérées (0), les
 secteurs distincts d'activité (ann. II, art. 209, BOI-TVA-DED-20-20), les
-régularisations annuelles des immobilisations sur cinq ou vingt ans
-(art. 207, II), les régularisations globales (cession, changement
-d'affectation).
+régularisations globales pour changement d'affectation (art. 207, III, 1,
+3° et 4°).
+
+### Immobilisations
+
+Pour une immobilisation dont la TVA supportée à l'acquisition est renseignée
+sur sa fiche (`fixed_assets.initialVat`, avec les coefficients de référence,
+100 % par défaut), `lib/vat-deduction/fixed-asset-regularisation.ts` calcule :
+
+- jusqu'au 31 décembre 2026, la régularisation annuelle par cinquième (par
+  vingtième pour un immeuble, comptes 211 à 214), due quand le produit des
+  coefficients d'assujettissement et de taxation de l'année s'écarte de plus
+  d'un dixième de celui de référence (CGI, ann. II, art. 207, II), et, à la
+  sortie du bien, la régularisation globale des années restantes (art. 207,
+  III : cession soumise ou non à la TVA, mise au rebut ; aucune pour un bien
+  détruit avec justification) ;
+- à compter du 1er janvier 2027, la taxe déductible de l'année sur 20 % de la
+  TVA du bien (5 % pour un immeuble), l'écart avec la première année ne
+  comptant qu'au-delà de 10 % (CIBS, art. L223-24 à L223-26 et L231-31). La
+  sortie d'un bien est alors une réaffectation (art. L223-35) : Kledg la
+  signale sans calculer la taxe résiduelle. Les textes détenus ne disent rien
+  des biens dont la période a commencé avant 2027 : le régime de l'année
+  calculée leur est appliqué.
+
+L'année d'acquisition relève de la régularisation du coefficient de l'année.
+Ces montants s'affichent sur la page du coefficient et dans l'aperçu de la
+sortie d'une immobilisation ; Kledg ne prépare pas leur écriture.
 
 ## Bilan pédagogique et financier
 

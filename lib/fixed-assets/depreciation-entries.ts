@@ -5,7 +5,7 @@
  * one validated entry in the OD journal on the last day of the year:
  * debit the expense account (6811x, dotations aux amortissements), credit
  * the depreciation account (28xx) (PCG chart of accounts, comptes 6811 and
- * 28). PCG art. 214-13: depreciation runs from the in-service date; the
+ * 28). PCG art. 214-12: depreciation runs from the in-service date; the
  * amount is the linear plan's allowance for the year, prorata temporis
  * (lib/fixed-assets/depreciation-plan.ts, BOFiP BOI-BIC-AMT-20-20-20-10).
  *

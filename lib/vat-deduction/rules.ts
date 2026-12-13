@@ -30,9 +30,11 @@
  * Kledg applies one coefficient to every expense of the company (the
  * coefficient d'admission stays per expense, lib/expense-reports/vat-recovery.ts):
  * an expense used only for taxed sales (coefficient de taxation 1) or only
- * for exempt ones (0), the distinct sectors of art. 209 and the yearly
- * regularisations of fixed assets over five or twenty years (art. 207, II)
- * are adjusted by hand (docs/organisme-de-formation.md).
+ * for exempt ones (0) and the distinct sectors of art. 209 are adjusted by
+ * hand (docs/organisme-de-formation.md). The yearly regularisations of
+ * fixed assets over five or twenty years (art. 207, II; CIBS art. L223-25
+ * from 2027) and the global one on an exit (art. 207, III) are computed in
+ * fixed-asset-regularisation.ts, shown, never booked.
  */
 
 /** Ceiling of a / b in whole percent, 0 to 100; null when there is no denominator. Exact (BigInt). */

@@ -7,10 +7,13 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ValidationError } from '@/lib/accounting/errors'
-import { decliningDurationRefusal, planDurationYears } from './depreciation-plan'
+import { planDurationYears } from './depreciation-plan'
+import { decliningRefusal, depreciableAmountRefusal } from './plan-rules'
+import { calendarDayOf } from '@/lib/utils/date'
+import { toCents } from '@/lib/utils/money'
 import { assertAllOwned } from '@/lib/api/resources'
 import { centsToDecimal, type AmountInput } from '@/lib/utils/money'
-import { amountCents, dateOf, decimalNumber } from './inputs'
+import { amountCents, dateOf, decimalNumber, wholePercent } from './inputs'
 import { assertFixedAssetOwned, FIXED_ASSET_ACCOUNTS_INCLUDE } from './read-fixed-assets.service'
 import type { UpdateFixedAssetInput } from './schemas'
 
@@ -77,6 +80,15 @@ export function fixedAssetUpdateData(input: UpdateFixedAssetInput): Prisma.Fixed
   if (input.expenseAccountId) data.expenseAccountId = input.expenseAccountId
   if (input.isFullyPaid !== undefined && input.isFullyPaid !== null) data.isFullyPaid = input.isFullyPaid
   if (input.isActive !== undefined && input.isActive !== null) data.isActive = input.isActive
+  if (input.acquiredUsed !== undefined && input.acquiredUsed !== null) data.acquiredUsed = input.acquiredUsed
+  // VAT borne and reference coefficients (CGI ann. II art. 207, V): an empty value clears
+  if (input.initialVat !== undefined) {
+    const cents = amountCents(input.initialVat, "TVA supportée à l'acquisition")
+    data.initialVat = cents === null ? null : centsToDecimal(cents)
+  }
+  if (input.vatLiabilityPercent !== undefined) data.vatLiabilityPercent = wholePercent(input.vatLiabilityPercent, "Coefficient d'assujettissement de référence")
+  if (input.vatTaxationPercent !== undefined) data.vatTaxationPercent = wholePercent(input.vatTaxationPercent, 'Coefficient de taxation de référence')
+  if (input.vatAdmissionPercent !== undefined) data.vatAdmissionPercent = wholePercent(input.vatAdmissionPercent, "Coefficient d'admission de référence")
   // Opening depreciation: the pair together; an empty amount clears both (the database checks they go together)
   if (input.openingDepreciation !== undefined || input.openingDepreciationDate !== undefined) {
     if (!input.openingDepreciation && !input.openingDepreciationDate) {
@@ -108,15 +120,46 @@ export async function updateFixedAsset(companyId: string, fixedAssetId: string, 
     }
   }
 
-  // Declining method: the resulting plan must last three years at least (CGI ann. II art. 22)
-  if (data.depreciationMethod !== undefined || data.depreciationDuration !== undefined || data.depreciationRate !== undefined) {
-    const current = await prisma.fixedAsset.findFirst({ where: { id: fixedAssetId, companyId }, select: { depreciationMethod: true, depreciationDuration: true, depreciationRate: true } })
+  // Declining method: three years at least, not a used asset, an equipment account (CGI ann. II art. 22)
+  const touchesPlan = ['depreciationMethod', 'depreciationDuration', 'depreciationRate', 'acquiredUsed', 'assetAccountId', 'acquisitionValue', 'amortizableAmount'].some(
+    (field) => (data as Record<string, unknown>)[field] !== undefined,
+  )
+  if (touchesPlan) {
+    const current = await prisma.fixedAsset.findFirst({
+      where: { id: fixedAssetId, companyId },
+      select: {
+        depreciationMethod: true,
+        depreciationDuration: true,
+        depreciationRate: true,
+        acquiredUsed: true,
+        acquisitionDate: true,
+        acquisitionValue: true,
+        amortizableAmount: true,
+        assetAccount: { select: { code: true } },
+      },
+    })
     const method = data.depreciationMethod !== undefined ? (data.depreciationMethod as string) : current?.depreciationMethod
     if (method === 'declining') {
       const duration = data.depreciationDuration !== undefined ? (data.depreciationDuration as number | null) : (current?.depreciationDuration ?? null)
       const rateValue = data.depreciationRate !== undefined ? data.depreciationRate : current?.depreciationRate
-      const refusal = decliningDurationRefusal(planDurationYears(duration, rateValue === null || rateValue === undefined ? null : Number(rateValue)))
+      const acquisitionDate = (data.acquisitionDate as Date | undefined) ?? current?.acquisitionDate
+      const account = input.assetAccountId
+        ? await prisma.account.findFirst({ where: { id: input.assetAccountId, companyId }, select: { code: true } })
+        : current?.assetAccount
+      const refusal = decliningRefusal({
+        asOf: (acquisitionDate ? calendarDayOf(acquisitionDate) : null) ?? '2000-01-01',
+        durationYears: planDurationYears(duration, rateValue === null || rateValue === undefined ? null : Number(rateValue)),
+        acquiredUsed: data.acquiredUsed !== undefined ? data.acquiredUsed === true : (current?.acquiredUsed ?? false),
+        assetAccountCode: account?.code ?? null,
+      })
       if (refusal) throw new ValidationError(refusal)
+    }
+    // Depreciable amount: the gross value less the residual value, never above the gross value (PCG art. 214-4)
+    if (method !== 'none' && (data.acquisitionValue !== undefined || data.amortizableAmount !== undefined)) {
+      const gross = toCents((data.acquisitionValue as string | undefined) ?? current?.acquisitionValue ?? 0) ?? 0
+      const amortizable = data.amortizableAmount !== undefined ? data.amortizableAmount : current?.amortizableAmount
+      const refusedAmount = depreciableAmountRefusal(gross, amortizable === null || amortizable === undefined ? null : (toCents(amortizable as string) ?? null))
+      if (refusedAmount) throw new ValidationError(refusedAmount)
     }
   }
 

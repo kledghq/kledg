@@ -57,6 +57,28 @@ describe.skipIf(!available)('updateInvestmentGrant: amount already transferred',
     expect(none.carriedAmount.toString()).toBe('0')
   })
 
+  it('refuses the linear spreading for an asset of the register: the grant follows its depreciation (PCG art. 312-1, 1)', async () => {
+    const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
+    const fiscalYear = await prisma.fiscalYear.create({ data: { companyId: ids.company, year: 2025, startDate: day('2025-01-01'), endDate: day('2025-12-31') } })
+    const account = await prisma.account.create({ data: { companyId: ids.company, fiscalYearId: fiscalYear.id, code: '215400', label: 'Matériel industriel' } })
+    const asset = await prisma.fixedAsset.create({
+      data: {
+        companyId: ids.company,
+        label: 'Machine',
+        acquisitionDate: day('2025-02-01'),
+        acquisitionValue: 5000,
+        depreciationStartDate: day('2025-02-01'),
+        depreciationDuration: 5,
+        assetAccountId: account.id,
+        depreciationAccountId: account.id,
+        expenseAccountId: account.id,
+      },
+    })
+    await expect(service.createInvestmentGrant(ids.company, { ...BODY, fixedAssetId: asset.id })).rejects.toThrow('PCG art. 312-1, 1')
+    const followed = await service.createInvestmentGrant(ids.company, { ...BODY, spreading: 'ASSET', durationYears: null, fixedAssetId: asset.id })
+    expect(followed.spreading).toBe('ASSET')
+  })
+
   it('still refuses an amount already transferred above the grant', async () => {
     await expect(service.updateInvestmentGrant(ids.company, ids.grant, { ...BODY, amountCents: 10_000 })).rejects.toThrow('Le montant déjà repris dépasse celui de la subvention.')
   })

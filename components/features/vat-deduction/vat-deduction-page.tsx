@@ -236,6 +236,70 @@ function RevenueCard({ companyId, view, canWrite, onSaved }: { companyId: string
   )
 }
 
+/** Yearly regularisations of the VAT deducted on fixed assets (CGI ann. II art. 207, II; CIBS art. L223-25 from 2027). */
+function FixedAssetsCard({ view }: { view: VatDeductionView }) {
+  const { rows, totalCents } = view.fixedAssets
+  const cibs = view.year >= 2027
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Immobilisations {view.year}</h2>
+        </CardTitle>
+        <CardDescription>
+          {cibs
+            ? 'Chaque année de la période de déduction (cinq ans, vingt pour un immeuble) reçoit 20 % de la TVA du bien (5 %), déductible selon le coefficient de l’année ; l’écart avec la première année ne compte qu’au-delà de 10 % (CIBS, art. L223-24 à L223-26 et L231-31).'
+            : 'La TVA déduite sur une immobilisation se régularise chaque année par cinquième (par vingtième pour un immeuble) quand le coefficient de l’année s’écarte de plus d’un dixième du coefficient de référence (CGI, ann. II, art. 207, II).'}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Immobilisation</TableHead>
+                <TableHead>Période</TableHead>
+                <TableHead className="text-right">TVA initiale</TableHead>
+                <TableHead className="text-right">Référence</TableHead>
+                <TableHead className="text-right">{view.year}</TableHead>
+                <TableHead className="text-right">Régularisation</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.fixedAssetId}>
+                  <TableCell>
+                    {row.label} <span className="text-muted-foreground text-xs">({row.assetAccountCode})</span>
+                  </TableCell>
+                  <TableCell>
+                    {row.firstYear} à {row.lastYear}
+                  </TableCell>
+                  <TableCell className="text-right"><Amount value={euros(row.initialVatCents)} /></TableCell>
+                  <TableCell className="text-right">{row.referenceDeductionPercent}&nbsp;%</TableCell>
+                  <TableCell className="text-right">{row.yearDeductionPercent}&nbsp;%</TableCell>
+                  <TableCell className="text-right">
+                    {row.due ? <Amount value={euros(row.regularisationCents)} /> : <span className="text-muted-foreground text-xs">Aucune (écart dans la tolérance)</span>}
+                  </TableCell>
+                </TableRow>
+              ))}
+              <TableRow>
+                <TableCell className="font-medium" colSpan={5}>
+                  Total ({totalCents < 0 ? 'TVA à reverser' : 'complément de déduction'})
+                </TableCell>
+                <TableCell className="text-right font-medium"><Amount value={euros(totalCents)} /></TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </div>
+        <p className="text-muted-foreground text-xs">
+          Calculé pour les immobilisations dont la TVA supportée est renseignée sur leur fiche, hors année d’acquisition. Ces montants ne sont pas dans le brouillon de régularisation&nbsp;: comptabilisez-les.
+          {!view.yearClosed ? ` L’année ${view.year} n’est pas terminée : les montants sont une estimation.` : ''}
+        </p>
+      </CardContent>
+    </Card>
+  )
+}
+
 function RegularisationCard({ companyId, view, canWrite, onDone }: { companyId: string; view: VatDeductionView; canWrite: boolean; onDone: () => void }) {
   const [busy, setBusy] = React.useState(false)
   const r = view.regularisation
@@ -395,6 +459,7 @@ export function VatDeductionPage({ companyId }: { companyId: string }) {
           <SettingsCard key={`settings-${key}`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
           <RevenueCard key={`revenue-${key}`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
           {view.mode === 'coefficient' ? <RegularisationCard key={`regul-${key}`} companyId={companyId} view={view} canWrite={canWrite} onDone={reload} /> : null}
+          {view.fixedAssets.rows.length > 0 ? <FixedAssetsCard view={view} /> : null}
 
           <Card>
             <CardHeader>

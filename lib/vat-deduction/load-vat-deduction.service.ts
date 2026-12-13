@@ -30,6 +30,7 @@ import {
   regularisationReference,
 } from './rules'
 import { VAT_DEDUCTION_SOURCES, type VatDeductionSource } from './sources'
+import { yearlyVatRegularisation, type FixedAssetVatRegime } from './fixed-asset-regularisation'
 
 export const VatDeductionQuerySchema = z.object({
   year: z.coerce.number({ error: 'Année invalide' }).int('Année invalide').min(2000, 'Année invalide').max(2100, 'Année invalide').optional(),
@@ -74,13 +75,102 @@ export interface VatDeductionView {
     entryDate: string
     draft: DraftState
   }
+  /**
+   * Yearly regularisations of the VAT deducted on fixed assets, from the
+   * coefficients of the year (definitive once the year is over); empty
+   * outside the coefficient mode or without turnover. Not in the draft
+   * entry of the year: the accountant books them.
+   */
+  fixedAssets: { rows: FixedAssetVatRow[]; totalCents: number }
   settings: { estimatedTaxationPercent: number | null; assujettissementPercent: number; incurredVatCents: number | null; note: string | null }
   accountSettings: Array<{ accountCode: string; vatTreatment: VatTreatment | null }>
   hints: string[]
   sources: VatDeductionSource[]
 }
 
+/** One fixed asset whose deducted VAT is regularised for the year (lib/vat-deduction/fixed-asset-regularisation.ts). */
+export interface FixedAssetVatRow {
+  fixedAssetId: string
+  label: string
+  assetAccountCode: string
+  regime: FixedAssetVatRegime
+  firstYear: number
+  lastYear: number
+  initialVatCents: number
+  referenceDeductionPercent: number
+  yearDeductionPercent: number
+  due: boolean
+  /** Positive: more VAT to deduct; negative: VAT to pay back. */
+  regularisationCents: number
+  /** From 2027: VAT deductible for the year on its share of the VAT. */
+  deductibleCents: number | null
+  deadline: string | null
+}
+
+/** Fixed assets read at most for the regularisations of a year. */
+const MAX_FOLLOWED_ASSETS = 2_000
+
 const day = (value: Date) => calendarDayOf(value) as string
+
+/**
+ * The yearly regularisations of the fixed assets whose VAT borne is
+ * recorded, from the definitive coefficients of `year` (CGI ann. II art.
+ * 207, II until 2026; CIBS art. L223-25 and L223-26 from 2027).
+ */
+export async function fixedAssetVatRows(companyId: string, year: number, coefficients: { liabilityPercent: number; taxationPercent: number }): Promise<FixedAssetVatRow[]> {
+  const assets = await prisma.fixedAsset.findMany({
+    where: { companyId, initialVat: { gt: 0 }, acquisitionDate: { lt: utc(`${year}-01-01`) } },
+    select: {
+      id: true,
+      label: true,
+      acquisitionDate: true,
+      depreciationStartDate: true,
+      disposalDate: true,
+      initialVat: true,
+      vatLiabilityPercent: true,
+      vatTaxationPercent: true,
+      vatAdmissionPercent: true,
+      assetAccount: { select: { code: true } },
+    },
+    orderBy: [{ acquisitionDate: 'asc' }, { id: 'asc' }],
+    take: MAX_FOLLOWED_ASSETS,
+  })
+  const rows: FixedAssetVatRow[] = []
+  for (const asset of assets) {
+    const initialVatCents = parseCents(asset.initialVat?.toString() ?? '') ?? 0
+    const result = yearlyVatRegularisation(
+      {
+        assetAccountCode: asset.assetAccount.code,
+        acquisitionDate: day(asset.acquisitionDate),
+        inServiceDate: day(asset.depreciationStartDate),
+        initialVatCents,
+        liabilityPercent: asset.vatLiabilityPercent,
+        taxationPercent: asset.vatTaxationPercent,
+        admissionPercent: asset.vatAdmissionPercent,
+        disposalDate: asset.disposalDate ? day(asset.disposalDate) : null,
+      },
+      year,
+      coefficients,
+    )
+    if (!result) continue
+    rows.push({
+      fixedAssetId: asset.id,
+      label: asset.label,
+      assetAccountCode: asset.assetAccount.code,
+      regime: result.regime,
+      firstYear: result.firstYear,
+      lastYear: result.lastYear,
+      initialVatCents,
+      referenceDeductionPercent: result.referenceDeductionPercent,
+      yearDeductionPercent: result.yearDeductionPercent,
+      due: result.due,
+      regularisationCents: result.regularisationCents,
+      deductibleCents: result.deductibleCents,
+      deadline: result.deadline,
+    })
+  }
+  return rows
+}
 const utc = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
 
 /** VAT deducted on 44562 and 44566 between two days: validated entries, balances, settlements and regularisations aside. */
@@ -141,6 +231,7 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
   const incurredCents = entered ?? derived
   // CGI ann. II art. 207, I; BOI-TVA-DED-20-10-40, example 3: definitive x VAT borne - VAT deducted
   const amountCents = mode === 'coefficient' && definitive !== null && incurredCents !== null ? regularisationCents(incurredCents, deductedCents, definitive) : null
+  const assetRows = mode === 'coefficient' && taxation.percent !== null ? await fixedAssetVatRows(companyId, year, { liabilityPercent: assujettissement, taxationPercent: taxation.percent }) : []
   const filing = vatFilingAt(context.company, context.settings, `${year + 1}-03-01`)
   const form = filing && filing.form !== 'none' ? filing.form : null
 
@@ -168,6 +259,18 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
   }
   if (form === 'CA12') {
     hints.push('Au régime simplifié, aucun texte consulté ne dit sur quelle CA12 porter la régularisation due avant le 25 avril (avant le 31 décembre pour une société devenue redevable en cours d’année) : vérifiez avec votre service des impôts.')
+  }
+
+  const dueRows = assetRows.filter((r) => r.due)
+  if (dueRows.length > 0) {
+    hints.push(
+      year >= 2027
+        ? `Biens d’investissement : le coefficient de ${year} s’écarte de plus de 10 % de celui de la première année pour ${dueRows.length} immobilisation${dueRows.length > 1 ? 's' : ''} (CIBS, art. L223-25 et L223-26). Kledg affiche l’écart, hors du brouillon de régularisation : comptabilisez-le.`
+        : `Immobilisations : ${dueRows.length} régularisation${dueRows.length > 1 ? 's' : ''} par cinquième ou vingtième ${dueRows.length > 1 ? 'sont dues' : 'est due'} pour ${year} (CGI, annexe II, art. 207, II), hors du brouillon de régularisation : comptabilisez-${dueRows.length > 1 ? 'les' : 'la'} avant le 25 avril ${year + 1}.`,
+    )
+  }
+  if (assetRows.length > 0 && year >= 2027 && assetRows.some((r) => r.firstYear < 2027)) {
+    hints.push('Les textes que Kledg détient ne disent rien des biens dont la période a commencé avant 2027 : Kledg leur applique le régime du CIBS, vérifiez-le avec votre conseil.')
   }
 
   const firstYear = Math.min(...context.fiscalYears.map((fy) => Number(fy.startDate.slice(0, 4))), currentYear)
@@ -199,6 +302,7 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
       entryDate: `${year + 1}-03-31`,
       draft,
     },
+    fixedAssets: { rows: assetRows, totalCents: assetRows.reduce((sum, r) => sum + r.regularisationCents, 0) },
     settings: {
       estimatedTaxationPercent: row?.estimatedTaxationPercent ?? null,
       assujettissementPercent: assujettissement,
@@ -207,6 +311,6 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
     },
     accountSettings: accountSettings.filter((s) => s.vatTreatment !== null).map((s) => ({ accountCode: s.accountCode, vatTreatment: s.vatTreatment })),
     hints,
-    sources: [S.ann2art205, S.ann2art206, S.ann2art207, S.ann2art209, S.cgi261, S.cgi293E, S.bofipDed10, S.bofipTaxation, S.bofipRounding, S.bofipRegularisation, S.bofipTraining, S.ca3Notice, S.ca12Notice],
+    sources: [S.ann2art205, S.ann2art206, S.ann2art207, S.cibsL223_25, S.ann2art209, S.cgi261, S.cgi293E, S.bofipDed10, S.bofipTaxation, S.bofipRounding, S.bofipRegularisation, S.bofipTraining, S.ca3Notice, S.ca12Notice],
   }
 }

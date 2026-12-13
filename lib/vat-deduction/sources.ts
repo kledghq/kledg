@@ -19,6 +19,7 @@ export const VAT_DEDUCTION_SOURCES = {
     url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049904359',
   },
   ann2art207: { label: 'CGI, annexe II, art. 207 (régularisations, immobilisations)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046086720' },
+  cibsL223_25: { label: 'CIBS, art. L223-24 à L223-26 et L231-31 (biens d’investissement à compter de 2027 : période de déduction de cinq ou vingt années, 20 % ou 5 % par an, écart de 10 %)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525109' },
   ann2art209: { label: 'CGI, annexe II, art. 209 et BOI-TVA-DED-20-20 (secteurs distincts d’activité)', url: `${BOFIP}1404-PGP.html` },
   cgi261: { label: 'CGI, art. 261, 4, 4° a (formation professionnelle continue exonérée, attestation)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054374042' },
   cgi293E: { label: 'CGI, art. 293 E (franchise en base : pas de déduction ; CIBS, art. L233-21 à partir de 2027)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048826675' },
