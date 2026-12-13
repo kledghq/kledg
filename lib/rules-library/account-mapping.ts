@@ -65,7 +65,12 @@ export type AccountMapping =
 export interface MappingOptions {
   kind?: MappingKind
   prefer?: readonly string[]
-  /** Labels of standard PCG codes (pcg-data.ts), for the account to create. */
+  /**
+   * Labels of standard PCG codes, for the account to create and to find the
+   * account of the list a code subdivides: PCG_ACCOUNTS of
+   * lib/accounting/pcg-data.ts, the list of PCG art. 1121-1 that `PCG_ACCOUNT_LIST`
+   * of @kledg/law holds, plus class 8.
+   */
   pcgLabels: ReadonlyMap<string, string>
 }
 

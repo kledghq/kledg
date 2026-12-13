@@ -9,6 +9,7 @@
  * - Livre IV, Titre XII : Fonctionnement des comptes et schémas d'écriture (IR5)
  */
 
+import { pcgAccountNumbers } from '@kledg/law'
 import { PCG_ACCOUNTS, type PCGAccount } from './pcg-data'
 
 export interface ComplianceCheckResult {
@@ -22,26 +23,14 @@ export interface ComplianceCheckResult {
   }
 }
 
+// LAW-MISSING: the accounts of the minimal plan (in italics in the PDF: the optional ones), PCG art. 1121-1 and 1122-1
 /**
- * Liste des comptes minimaux obligatoires selon Art. 1121-1
+ * Comptes exigés : les classes 1 à 7 et les comptes à deux chiffres de la
+ * liste de l'art. 1121-1, tels que `pcgAccountNumbers` de @kledg/law les
+ * donne pour les exercices ouverts à compter du 1er janvier 2025 (la loi ne
+ * distingue pas les comptes facultatifs du plan minimal).
  */
-const REQUIRED_MINIMAL_ACCOUNTS = [
-  // Classe 1 - Financement permanent
-  '1', '10', '101', '11', '12', '15', '16',
-  // Classe 2 - Immobilisations
-  '2', '20', '21', '26', '27',
-  // Classe 3 - Stocks
-  '3', '30', '31', '37',
-  // Classe 4 - Tiers
-  '4', '40', '41', '42', '43', '44', '45', '46', '47', '48',
-  // Classe 5 - Financiers
-  '5', '51', '52', '53', '54', '58',
-  // Classe 6 - Charges
-  '6', '60', '61', '62', '63', '64', '65', '66', '67', '68', '69',
-  // Classe 7 - Produits
-  // 79 (transferts de charges) was removed by règlement ANC n° 2022-06
-  '7', '70', '71', '72', '73', '74', '75', '76', '77', '78',
-]
+const REQUIRED_MINIMAL_ACCOUNTS = ['1', '2', '3', '4', '5', '6', '7', ...pcgAccountNumbers('2025-01-01').filter((code) => code.length === 2)]
 
 /**
  * Vérifie la conformité du plan de comptes (Art. 1121-1)

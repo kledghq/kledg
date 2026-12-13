@@ -213,7 +213,7 @@ function creditMovements(accounts: readonly AccountYear[], group: Group) {
   return { label: group.label, opening, increase, decrease, closing: opening + increase - decrease }
 }
 
-// LAW-MISSING: the accounts of the headings of the balance sheet (provisions, equity, receivables, debts), PCG art. 821-1 to 821-4 and the liste des comptes
+// LAW-MISSING: the accounts of the headings of the balance sheet (provisions, equity, receivables, debts), PCG art. 821-1 to 821-4 (the accounts themselves are in the list of PCG art. 1121-1 of @kledg/law)
 const PROVISION_GROUPS: Group[] = [
   { label: 'Provisions pour risques et charges', prefixes: ['15'] },
   { label: 'Dépréciations des immobilisations incorporelles', prefixes: ['290'] },
@@ -269,7 +269,7 @@ const DEBT_GROUPS: Array<Group & { side: 'credit' }> = [
  * produits à recevoir. The former 4287, 4387, 4486, 4487, 4686 and 4687 no
  * longer exist, and 4482 is now a produit à recevoir.
  */
-// LAW-MISSING: the accounts of charges à payer and produits à recevoir, PCG art. 1121-1 (liste des comptes) and 832-19
+// LAW-MISSING: which accounts of the list hold charges à payer and produits à recevoir, PCG art. 832-19 (the accounts themselves are in the list of PCG art. 1121-1 of @kledg/law)
 export const ACCRUED_CHARGES = ['1688', '408', '4198', '428', '438', '4481', '468', '5181']
 export const ACCRUED_INCOME = ['2768', '418', '4098', '4482', '467', '5188']
 
