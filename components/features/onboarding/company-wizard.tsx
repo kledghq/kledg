@@ -33,7 +33,7 @@ import {
   type CreateCompanyData,
   type CreateCompanyInput,
 } from '@/lib/companies/company-wizard'
-import { simplifiedVatRegimeAvailability } from '@/components/features/companies/simplified-vat-regime'
+import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
 import { fiscalYearLength, franchiseEligibility, simplifiedRegimeInstalments } from '@kledg/law'
 import { DisplayModeStep } from './display-mode-step'
 

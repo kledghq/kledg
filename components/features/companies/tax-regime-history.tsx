@@ -44,7 +44,7 @@ import { Plus, Trash2, Edit, Loader2 } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AmountInput } from '@/components/ui/amount-input'
 import { microCeilings } from '@kledg/law'
-import { simplifiedVatRegimeAvailability } from './simplified-vat-regime'
+import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
 
 /** Main activity that sets the turnover ceilings of the regimes (CGI art. 302 septies A bis and 50-0). */
 type MainActivity = 'sales_lodging' | 'other'
