@@ -35,7 +35,7 @@ import {
   type CreateCompanyInput,
 } from '@/lib/companies/company-wizard'
 import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
-import { ca3Periodicity, firstCorporateTaxPeriod, fiscalYearLength, franchiseEligibility, returnAttachments, simplifiedRegimeInstalments, type ReturnDocument } from '@kledg/law'
+import { ca3Periodicity, firstCorporateTaxPeriod, fiscalYearLength, franchiseEligibility, returnAttachments, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, type ReturnDocument } from '@kledg/law'
 import { plural } from '@/lib/utils/plural'
 import { DisplayModeStep } from './display-mode-step'
 
@@ -78,7 +78,7 @@ function vatOptions(input: { start: string; end: string; today: string }): { opt
   options.push({
     value: 'normal',
     label: VAT_LABELS.normal,
-    help: simplified.offered ? `${ca3} Obligatoire au-delà des seuils du réel simplifié, possible sur option.` : ca3,
+    help: simplified.offered ? `${ca3} Obligatoire ${simplifiedThresholdsText(day)}, possible sur option.` : ca3,
   })
   const franchise = franchiseEligibility({ asOf: day, activity: 'general', previousYear: NO_TURNOVER, currentYear: NO_TURNOVER })
   const article = franchise.applicable ? franchise.sources.map((s) => s.label).join(', ') : null
@@ -93,6 +93,19 @@ function vatOptions(input: { start: string; end: string; today: string }): { opt
 }
 
 const NO_TURNOVER = { allCents: 0, servicesCents: 0 }
+
+/**
+ * Where the réel normal becomes compulsory: the thresholds of the réel simplifié of the year of `day`
+ * (simplifiedVatRegimeThresholds, CIBS art. L162-4 and L162-5), for both kinds of activity since the
+ * wizard does not ask it. Without thresholds held for that day, the sentence names them only.
+ */
+function simplifiedThresholdsText(day: string): string {
+  const sales = simplifiedVatRegimeThresholds({ asOf: day, activity: 'sales_lodging' })
+  const other = simplifiedVatRegimeThresholds({ asOf: day, activity: 'other' })
+  if (!sales.applicable || !other.applicable) return 'au-delà des seuils du réel simplifié'
+  const article = [...new Set([...sales.sources, ...other.sources].map((s) => s.label))].join(', ')
+  return `au-delà de ${formatEuros(sales.previousYearCents)} de chiffre d'affaires l'année précédente pour la vente de biens ou l'hébergement, ${formatEuros(other.previousYearCents)} pour les autres activités (${article})`
+}
 
 /**
  * The acomptes of the first exercice under the réel simplifié: CGI art. 287,
