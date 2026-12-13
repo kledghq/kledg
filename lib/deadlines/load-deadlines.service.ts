@@ -24,6 +24,8 @@ import { reportingRegime } from '@/lib/e-invoicing/e-reporting'
 import { parseEInvoicingSettings } from '@/lib/e-invoicing/settings'
 import { form2777Months } from '@/lib/dividends/rules'
 import { MAX_DISTRIBUTIONS, MAX_PAYMENTS, PAYMENT_SELECT, paymentOf } from '@/lib/dividends/rows'
+import { loadFeesReturnYears, loadGeneralExpensesStatuses } from '@/lib/general-expenses/deadline-facts.service'
+import type { StatementStatus } from '@/lib/general-expenses/rules'
 import { OVERDUE_DAYS } from './relative'
 import { RULE_LIST } from './rules'
 import { parseDeadlineSettings, type DeadlineSettings } from './settings'
@@ -75,6 +77,10 @@ export interface CompanyContext {
   payrollTax: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual'; dueCents: number; known: boolean; annualTaxCents: number | null; association: boolean; event: { kind: 'transfer_or_end' | 'death'; date: string } | null }>
   /** Distributions and payments of dividends (lib/dividends): payment within nine months, 2777, IFU. */
   dividends: DeadlineDividends
+  /** Status of the relevé des frais généraux (2067) of each exercice, by fiscal year id (lib/general-expenses). */
+  generalExpenses: Record<string, StatementStatus>
+  /** Calendar years with a supplier billed above the DAS2 threshold (lib/general-expenses/deadline-facts.service.ts). */
+  feesReturnYears: number[]
   /** The e-invoicing reform (lib/e-invoicing): its dates and the e-reporting the company owes. */
   eInvoicing: DeadlineEInvoicing
   beneficialOwnerChanges: Array<{ effectiveOn: string; owners: string }>
@@ -221,9 +227,13 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     prisma.payrollTaxYear.findMany({ where: { companyId }, orderBy: { year: 'asc' }, take: MAX_LOCAL_TAX_YEARS, select: { year: true, data: true } }),
   ])
   if (!company) throw new NotFoundError('Société non trouvée')
-  const dividends = await loadDividendFacts(companyId)
-  const eInvoicing = await loadEInvoicingFacts(companyId, company)
-  const beneficialOwnerChanges = await loadBeneficialOwnerChanges(companyId)
+  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears] = await Promise.all([
+    loadDividendFacts(companyId),
+    loadEInvoicingFacts(companyId, company),
+    loadBeneficialOwnerChanges(companyId),
+    loadGeneralExpensesStatuses(companyId, fiscalYears, todayParis()),
+    loadFeesReturnYears(companyId, todayParis()),
+  ])
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
   const turnover = await prisma.$queryRaw<Array<{ year: number; cents: bigint }>>`
@@ -366,6 +376,8 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       }),
     ),
     dividends,
+    generalExpenses,
+    feesReturnYears,
     eInvoicing,
     beneficialOwnerChanges,
   }

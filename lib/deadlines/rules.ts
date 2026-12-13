@@ -185,6 +185,9 @@ const BOI_DAS2 = {
   label: `BOI-BIC-DECLA-30-70-20, §\u00a0140 (DAS2\u00a0: seuil de ${euros(das2Threshold(2024))} par an et par bénéficiaire depuis les revenus de 2024, ${euros(das2Threshold(2023))} avant)`,
   url: `${BOFIP}8661-PGP.html/identifiant=BOI-BIC-DECLA-30-70-20-20250212`,
 }
+const CGI_54_QUATER = { label: 'CGI, art. 54 quater', url: `${LEGIFRANCE}LEGIARTI000021657803` }
+const CGI_ANN4_4J = { label: 'CGI, annexe IV, art. 4 J', url: `${LEGIFRANCE}LEGIARTI000051113363` }
+const CGI_ANN2_36 = { label: 'CGI, annexe II, art. 36', url: `${LEGIFRANCE}LEGIARTI000006293719` }
 const CGI_240 = { label: 'CGI, art. 240', url: `${LEGIFRANCE}LEGIARTI000030751913` }
 const CGI_241 = { label: 'CGI, art. 241 (droits d’auteur et d’inventeur)', url: `${LEGIFRANCE}LEGIARTI000030751910` }
 const CGI_1736 = { label: 'CGI, art. 1736, I, 1 (amende de 50 % des sommes non déclarées)', url: `${LEGIFRANCE}LEGIARTI000054373979` }
@@ -306,6 +309,14 @@ export const RULES = {
     summary:
       "La déclaration de résultat 2065 et la liasse fiscale (2033 au régime simplifié, 2050 à 2059 au régime normal) sont dues dans les trois mois de la clôture, et le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre. L'administration accorde chaque année 15 jours de plus en cas de télédéclaration. Kledg retient le dernier jour du troisième mois pour une clôture en fin de mois, ramené au jour ouvré précédent quand il tombe un week-end, comme le calendrier fiscal 2026 (clôture au 28 février 2026 : 29 mai 2026).",
     sources: [CGI_223, CALENDAR_MAY, CALENDAR_JUNE],
+  },
+  '2067': {
+    id: '2067',
+    category: 'liasse',
+    form: '2067-SD',
+    summary:
+      "Le relevé détaillé des frais généraux 2067-SD (CGI art. 54 quater) accompagne la déclaration de résultat d'une société à l'impôt sur les sociétés, à la même date, quand l'une des catégories de l'article 4 J de l'annexe IV au CGI dépasse son seuil sur l'exercice : rémunérations des personnes les mieux payées (cinq, ou dix au-delà de 200 salariés), frais de voyage et de déplacement, véhicules et immeubles hors des locaux, cadeaux, réceptions. Le relevé porte aussi les montants de l'exercice précédent (CGI, annexe II, art. 36). Kledg l'affiche quand ses écritures et sa paie dépassent un seuil, ou ne suffisent pas à conclure ; la page Frais généraux le prépare.",
+    sources: [CGI_54_QUATER, CGI_ANN4_4J, CGI_ANN2_36],
   },
   das2: {
     id: 'das2',

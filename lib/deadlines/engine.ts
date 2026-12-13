@@ -70,6 +70,7 @@ import { bpfDeadlineOf } from '@/lib/training-report/deadline'
 import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll-tax/rules'
 import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
 import { paymentDeadlineOf } from '@/lib/dividends/rules'
+import type { StatementStatus } from '@/lib/general-expenses/rules'
 import { eReportingSchedule, type ReportingRegime } from '@/lib/e-invoicing/law-missing'
 import { periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
@@ -281,6 +282,18 @@ export interface DeadlineInput {
    * 2777-SD each) and the years with payments (an IFU each).
    */
   dividends?: DeadlineDividends
+  /**
+   * Status of the relevé des frais généraux (2067-SD) of each exercice, by
+   * fiscal year id (lib/general-expenses/deadline-facts.service.ts): the
+   * relevé is shown when required or to check.
+   */
+  generalExpenses?: Record<string, StatementStatus>
+  /**
+   * Calendar years in which a supplier was billed more than the DAS2
+   * threshold on the fee accounts: the DAS2 is shown for them even when the
+   * das2 setting is off.
+   */
+  feesReturnYears?: number[]
   /**
    * The e-invoicing reform (lib/e-invoicing): the days reception and
    * issuance become mandatory, and the e-reporting periods once in force.
@@ -1138,9 +1151,26 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
       projected,
     })
 
+    // The relevé des frais généraux goes with the results return (CGI art. 54 quater, ann. II art. 36), when the books
+    // and the payroll exceed a threshold of ann. IV art. 4 J or do not settle it (lib/general-expenses)
+    const generalExpenses = input.generalExpenses?.[fy.id]
+    if (!projected && (generalExpenses === 'required' || generalExpenses === 'to-check')) {
+      out.push({
+        key: fy.endDate,
+        ruleId: '2067',
+        legalDate: liasseDate,
+        bringForward: !december,
+        label: `Relevé des frais généraux de ${exerciceLabel(fy)}`,
+        form: '2067-SD',
+        condition: generalExpenses === 'to-check' ? "Si l'une des catégories de l'article 4 J de l'annexe IV au CGI dépasse son seuil : la paie et les écritures de Kledg ne suffisent pas à conclure, vérifiez sur la page Frais généraux." : undefined,
+        extendedDate: addIsoDays(liasseDate, 15),
+        note: ONLINE_EXTENSION_NOTE,
+      })
+    }
+
     // With the results return, for the calendar year that ended before it (CGI art. 240, 1, @kledg/law `feesReturnDue`)
     const coveredYear = december ? closingYear : closingYear - 1
-    const fees = settings.das2 ? feesReturnDue({ asOf: liasseDate, paymentYear: coveredYear, resultsReturnDue: liasseDate }) : null
+    const fees = settings.das2 || input.feesReturnYears?.includes(coveredYear) ? feesReturnDue({ asOf: liasseDate, paymentYear: coveredYear, resultsReturnDue: liasseDate }) : null
     if (fees?.applicable) {
       out.push({
         key: `${coveredYear}`,
@@ -1196,7 +1226,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
     // DAS2 of a company not subject to IS: no results return to file it with,
     // so the second business day after 1 May (DGFiP specifications, revenus
     // 2026). A company under IS files it with its liasse (corporateTaxDeadlines).
-    const fees = settings.das2 && !corporateTaxRegimeAt(company, `${y}-12-31`) ? feesReturnDue({ asOf: `${y + 1}-01-01`, paymentYear: y, resultsReturnDue: secondBusinessDayAfterMayFirst(y + 1) }) : null
+    const fees = (settings.das2 || input.feesReturnYears?.includes(y)) && !corporateTaxRegimeAt(company, `${y}-12-31`) ? feesReturnDue({ asOf: `${y + 1}-01-01`, paymentYear: y, resultsReturnDue: secondBusinessDayAfterMayFirst(y + 1) }) : null
     if (fees?.applicable) {
       const date = fees.dueWithResultsReturn
       out.push({
