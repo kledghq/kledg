@@ -4,7 +4,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { inventoryDeadline } from '@kledg/law'
+import { accountNumber, inventoryDeadline } from '@kledg/law'
 import { entryBalance } from '../entry-balance'
 import { prisma } from '@/lib/prisma'
 import { transactionOfCompany } from '@/lib/api/resources'
@@ -137,7 +137,7 @@ export async function validateFiscalYearClosure(
     const inventoryCheck = inventoryDeadline({ previousInventory: addIsoDays(yearStart, -1), inventoryDate: yearEnd })
     if (inventoryCheck.applicable && !inventoryCheck.inTime) {
       warnings.push(
-        `L'exercice ${fiscalYear.year} dure plus de douze mois\u00a0: un inventaire est dû au plus tard le ${formatIsoDateFr(inventoryCheck.lastDay)} (Code de commerce, art. L123-12).`
+        `L'exercice ${fiscalYear.year} est clos après le ${formatIsoDateFr(inventoryCheck.lastDay)}\u00a0: un inventaire est dû au plus tard ce jour-là (${inventoryCheck.sources.map((source) => source.label).join(', ')}).`
       )
     }
   }
@@ -181,20 +181,19 @@ export async function validateFiscalYearClosure(
     }
   }
 
-  // Class 8 accounts are outside the statements and are not carried forward.
-  const special = await client.$queryRaw<Array<{ code: string; balance: Prisma.Decimal }>>`
+  // Special accounts (class 8, PCG art. 1111-1, the kind accountNumber gives) are outside the statements and are not carried forward.
+  const balances = await client.$queryRaw<Array<{ code: string; balance: Prisma.Decimal }>>`
     SELECT a."code", SUM(l."debit") - SUM(l."credit") AS balance
     FROM "entry_lines" l
     JOIN "accounts" a ON a."id" = l."accountId"
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
     WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
-      AND a."code" LIKE '8%'
     GROUP BY a."code"
     HAVING SUM(l."debit") <> SUM(l."credit")
   `
-  for (const s of special) {
+  for (const s of balances.filter((row) => accountNumber(row.code).kind === 'special')) {
     warnings.push(
-      `Le compte ${s.code} (classe 8) a un solde de ${formatAmount((parseCents(s.balance) ?? 0))} €\u00a0: il n'est pas reporté sur l'exercice suivant.`
+      `Le compte ${s.code} (classe ${accountNumber(s.code).accountClass}) a un solde de ${formatAmount((parseCents(s.balance) ?? 0))} €\u00a0: il n'est pas reporté sur l'exercice suivant.`
     )
   }
 

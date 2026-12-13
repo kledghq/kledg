@@ -5,7 +5,6 @@ import {
   validateAccountCode,
   validateDate,
   validateDateRange,
-  getAccountNature,
   validateAccountingEntry,
 } from '../accounting/validator'
 import type { EntryLine } from '../accounting/types'
@@ -225,23 +224,6 @@ describe('Service de Validation Comptable', () => {
       const futureDate = new Date()
       futureDate.setDate(futureDate.getDate() + 100) // Plus de 30 jours
       expect(validateDateRange(futureDate, 30)).toBe(false)
-    })
-  })
-
-  describe('getAccountNature', () => {
-    it('devrait identifier correctement la nature des comptes', () => {
-      expect(getAccountNature('101')).toBe('passif') // Capitaux propres
-      expect(getAccountNature('211')).toBe('actif') // Immobilisations
-      expect(getAccountNature('31')).toBe('actif') // Stocks
-      expect(getAccountNature('411')).toBe('actif') // Clients
-      expect(getAccountNature('512')).toBe('actif') // Banque
-      expect(getAccountNature('601')).toBe('charge') // Charges
-      expect(getAccountNature('701')).toBe('produit') // Produits
-    })
-
-    it('devrait retourner null pour un code invalide', () => {
-      expect(getAccountNature('')).toBe(null)
-      expect(getAccountNature('9')).toBe(null) // Classe inexistante
     })
   })
 

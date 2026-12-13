@@ -110,18 +110,22 @@ export function checkPCGAccountStructureCompliance(): ComplianceCheckResult {
   const has28XX = PCG_ACCOUNTS.some(acc => groupOf(acc.code) === 'depreciation')
   const has29XX = PCG_ACCOUNTS.some(acc => groupOf(acc.code) === 'impairment')
   
+  // The groups of class 2 and the articles that give them their meaning, from accountNumber (28: art. 1131-3, I; 29: art. 1131-4, I)
+  const group = (ending: 'depreciation' | 'impairment') => {
+    const code = ['20', '21', '22', '23', '24', '25', '26', '27', '28', '29'].find((c) => accountNumber(c).ending === ending) ?? ''
+    return { code, articles: accountNumber(code).sources.map((source) => source.label.replace(/^PCG, /, '')).join(', ') }
+  }
   if (class2Accounts.length > 0 && !has28XX) {
+    const depreciation = group('depreciation')
     warnings.push(
-      'Comptes d\'amortissement (28XX) manquants pour les immobilisations. ' +
+      `Comptes d'amortissement (${depreciation.code}) manquants pour les immobilisations (PCG ${depreciation.articles}). ` +
       'Ces comptes sont nécessaires pour le calcul de la valeur nette comptable.'
     )
   }
-  
+
   if (class2Accounts.length > 0 && !has29XX) {
-    warnings.push(
-      'Comptes de dépréciations (29XX) manquants pour les immobilisations. ' +
-      'Ces comptes sont nécessaires selon Art. 214-16 à 214-19.'
-    )
+    const impairment = group('impairment')
+    warnings.push(`Comptes de dépréciations (${impairment.code}) manquants pour les immobilisations (PCG ${impairment.articles}).`)
   }
 
   return {

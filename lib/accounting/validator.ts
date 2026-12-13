@@ -12,7 +12,6 @@
  * - Permanence des méthodes (Art. 121-5)
  */
 
-import { accountNumber } from '@kledg/law'
 import { entryBalance } from './entry-balance'
 import { type EntryLine, type EntryValidationResult } from './types'
 import { validateImageFidele } from '@/lib/pcg/principles/image-fidele'
@@ -90,7 +89,9 @@ export function validateEntryBalance(
   const unbalanced = !check.sidesEqual
   if (!check.atLeastTwoLines) errors.unshift('Une écriture doit comporter au moins deux lignes (partie double)')
 
-  if (unbalanced) {
+  if (check.tooLarge) {
+    errors.push(`L'écriture dépasse ${formatCentsFr(BigInt(Number.MAX_SAFE_INTEGER))} au débit ou au crédit\u00a0: Kledg ne peut pas en vérifier l'équilibre, scindez-la.`)
+  } else if (unbalanced) {
     errors.push(
       `L'écriture n'est pas équilibrée : débit ${formatCentsFr(debitCents)}, crédit ${formatCentsFr(creditCents)}, écart ${formatCentsFr(balanceCents < BigInt(0) ? -balanceCents : balanceCents)}`
     )
@@ -179,28 +180,6 @@ export function validateDateRange(date: Date, maxFutureDays: number = 30, now: D
   const minDate = new Date('1900-01-01') // Reasonable minimum date
 
   return date >= minDate && date <= maxDate
-}
-
-/**
- * Determines the nature of an account according to its PCG code
- * 
- * @param code - Account code
- * @returns Account nature: 'actif', 'passif', 'charge', 'produit', or null if invalid
- * 
- * @example
- * getAccountNature('411') // 'actif'
- * getAccountNature('512') // 'actif'
- * getAccountNature('601') // 'charge'
- * getAccountNature('701') // 'produit'
- */
-export function getAccountNature(code: string): 'actif' | 'passif' | 'charge' | 'produit' | null {
-  if (!code || code.length === 0) return null
-
-  // Balance sheet (1 to 5) or income statement (6 and 7) accounts: accountNumber of @kledg/law (PCG art. 1111-1)
-  const { accountClass, kind } = accountNumber(code)
-  if (kind === 'incomeStatement') return accountClass === 6 ? 'charge' : 'produit'
-  if (kind === 'balanceSheet') return accountClass === 1 ? 'passif' : 'actif'
-  return null
 }
 
 /**

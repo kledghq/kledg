@@ -341,7 +341,9 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     const name = `Écriture ${entry.journal} n° ${entry.number}`
     // Double entry: debits equal credits, on two lines at least (PCG art. 1031-1)
     const balance = entryBalance(entry.lines)
-    if (balance.totalDebitCents !== balance.totalCreditCents) {
+    if (balance.tooLarge) {
+      error(entry.firstLine, `${name} : montants trop élevés pour vérifier l'équilibre (débit ${centsToFecAmount(balance.totalDebitCents)}, crédit ${centsToFecAmount(balance.totalCreditCents)})`)
+    } else if (!balance.sidesEqual) {
       error(
         entry.firstLine,
         `${name} non équilibrée : débit ${centsToFecAmount(balance.totalDebitCents)}, crédit ${centsToFecAmount(balance.totalCreditCents)}`,
@@ -350,7 +352,9 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     if (!balance.atLeastTwoLines) error(entry.firstLine, `${name} : une seule ligne (partie double)`)
     if (entry.dates.size > 1) error(entry.firstLine, `${name} : plusieurs dates d'écriture (${[...entry.dates].join(', ')})`)
   }
-  if (totalDebit !== totalCredit) {
+  // The file adds up its entries: its debits equal its credits too (entryIsBalanced on its totals, entry-balance.ts)
+  const file = entryBalance([{ debitCents: Number(totalDebit), creditCents: Number(totalCredit) }])
+  if (file.tooLarge || !file.sidesEqual) {
     error(null, `Fichier non équilibré : total débit ${stats.totalDebit}, total crédit ${stats.totalCredit}`)
   }
 

@@ -382,6 +382,7 @@ export function planFecImport(lines: ParsedFecLine[], ctx: PlanContext): FecImpo
     // Double entry: two lines at least with an amount, debits equal credits (entryIsBalanced, PCG art. 1031-1)
     const balance = entryBalance(planned)
     if (!balance.atLeastTwoLines) { refuse('moins de deux lignes avec un montant (partie double)'); continue }
+    if (balance.tooLarge) { refuse(`montants trop élevés pour vérifier l'équilibre : débit ${centsToFecAmount(balance.totalDebitCents)}, crédit ${centsToFecAmount(balance.totalCreditCents)}`); continue }
     if (!balance.sidesEqual) {
       refuse(`écriture non équilibrée : débit ${centsToFecAmount(balance.totalDebitCents)}, crédit ${centsToFecAmount(balance.totalCreditCents)}`)
       continue
