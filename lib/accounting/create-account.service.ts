@@ -6,7 +6,8 @@
  * (PCG or not).
  */
 
-import { isSubdivisionOf } from '@kledg/law'
+import { isSubdivisionOf, pcgAccount } from '@kledg/law'
+import { PCG_LIST_FROM } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { validateAccountCode } from '@/lib/accounting/validator'
@@ -48,14 +49,22 @@ export async function createAccount(companyId: string, input: CreateAccountInput
     throw new ValidationError('Le compte parent doit appartenir au même exercice fiscal')
   }
   const subdivision = isSubdivisionOf(code, parent.code)
-  if (!subdivision.parentSubdivisible) {
+  // A class is not subdivided (PCG art. 1131-1), but an account of the list itself (58 under class 5) may be added
+  const listedUnderClass = code.startsWith(parent.code) && isListedAccount(code)
+  if (!subdivision.parentSubdivisible && !listedUnderClass) {
     throw new ValidationError(`Le compte ${parent.code} est une classe : choisissez comme parent un compte d'au moins deux chiffres (PCG, art. 1131-1)`)
   }
-  if (!subdivision.subdivision) {
+  if (!subdivision.subdivision && !listedUnderClass) {
     throw new ValidationError(`Le code du compte enfant doit commencer par le code du parent (${parent.code})`)
   }
 
   return prisma.account.create({
     data: { code, label, companyId, fiscalYearId, parentId, isPCG: parent.isPCG },
   })
+}
+
+/** An account of the list of PCG art. 1121-1 (@kledg/law pcgAccount). */
+function isListedAccount(code: string): boolean {
+  const account = pcgAccount(code, PCG_LIST_FROM)
+  return account.applicable && account.inList
 }
