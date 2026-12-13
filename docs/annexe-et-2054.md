@@ -75,7 +75,7 @@ Le 2055 (cadre A) suit les mêmes lignes sur les comptes 280 à 2818 (fonds comm
 
 Exports PDF et CSV (`GET /api/reports/fixed-asset-movements/export?format=pdf|csv`, droit `reports:export`) : une ligne CSV par formulaire, ligne, colonne et case.
 
-Non repris : le cadre B du 2055 (amortissements dérogatoires), son cadre C (charges réparties) et la colonne « valeur d'origine » des immobilisations réévaluées (réévaluation légale) : à remplir à la main.
+Les cadres B (amortissements dérogatoires) et C (charges réparties) du 2055 sont préparés sur la page Liasse fiscale ([liasse-fiscale.md](liasse-fiscale.md)). Non reprise : la colonne « valeur d'origine » des immobilisations réévaluées (réévaluation légale) : à remplir à la main.
 
 ## Sortie d'une immobilisation et plus ou moins-values (2033-C cadre III, 2059-A)
 

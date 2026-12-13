@@ -65,7 +65,8 @@ Formulaires vérifiés le 11 novembre 2026 : liasse n° 2050 2026 (tableaux 2050
 |---|---|---|---|
 | 2065-SD et 2065 bis-SD | Ici | Comme au régime simplifié | Comme au régime simplifié, sans le cadre J |
 | 2050-SD à 2053-SD | Pages Bilan et Compte de résultat, présentation complète | Toutes les cases | |
-| 2054-SD, 2055-SD | Page Immobilisations (2054, 2055) | 2054 et 2055 cadre A | Valeur d'origine des immobilisations réévaluées, 2055 cadres B et C |
+| 2054-SD, 2055-SD | Page Immobilisations (2054, 2055) | 2054 et 2055 cadre A | Valeur d'origine des immobilisations réévaluées |
+| 2055-SD, cadres B et C | Ici | Cadre B : totaux NW (dotations), NY (reprises) et NZ (NW − NY) lus dans le compte 145, soit les cases TM et TN du 2056. Cadre C : frais d'émission d'emprunt (4816 : Z9, Z8) et primes de remboursement des obligations (169 : SP, SR), montant net à la fin = début + augmentations − dotations | Lignes du cadre B par nature d'immobilisation et par cause (le compte 145 ne les distingue pas) |
 | 2054 bis-SD | Nulle part | | Tout (réévaluation légale) |
 | 2056-SD | Ici | 3V, 3X, 3Y, 3Z, 4A à 5E, EO à ER, 5V à 5Y, 5Z, 6A à 6H, 9U à 9X, 06 à 09, 6N à 7C et leurs colonnes, UB à UD, UE à UK ; 3T, 3U, IJ, 5R à zéro quand la ligne « autres » qui en comprend les comptes est vide ; 02 à 05 toujours à zéro (pas de compte de titres mis en équivalence) | D3 à D6 (majorations de 30 %) quand le compte 145 a bougé ; 3T, 3U, IJ, 5R quand la ligne « autres » a bougé ; case 10 |
 | 2057-SD | Ici | Montant brut de chaque ligne (UL à VS, 7Y à 8L sauf VG et VH avec un emprunt 164), UL à UW, totaux VT, VU, VV, VY, VZ et colonnes des dettes quand l'annexe dit qu'aucune créance ou dette n'est à plus d'un an, ou d'après la part répondue ; VD, VE, VJ, VK | Z1, UO, VX, Z2 ; VG et VH avec un emprunt 164 (repères) ; la ventilation ligne par ligne quand une part est à plus d'un an ; VF, VL (repères : 455) |

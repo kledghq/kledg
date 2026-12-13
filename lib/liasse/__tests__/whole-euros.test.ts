@@ -14,6 +14,8 @@ import {
   form2033DProvisions,
   form2033EValueAdded,
   form2054FixedAssets,
+  form2055DeferredCharges,
+  form2055DerogatoryDepreciation,
   form2055Depreciation,
   form2056Provisions,
   form2057Debts,
@@ -29,6 +31,7 @@ import { FORM_2054, FORM_2055 } from '@/lib/annexe/fixed-asset-forms'
 import { accountMovements, depreciationRows, form2054Rows, type LedgerLine } from '@/lib/annexe/movements'
 import { amount, cell, cellByBox, eurosOf, manual, sumCells, wholeEuros, type LiasseForm } from '../cells'
 import { DEFICIT_CODES_2033D, deficitsSection } from '../deficits'
+import { buildForm2055 } from '../form-2055'
 import { buildForm2056 } from '../form-2056'
 import { buildForm2057 } from '../form-2057'
 import { buildForm2058B } from '../form-2058b'
@@ -287,6 +290,42 @@ describe('2054-SD, 2055-SD and the disposals in whole euros', () => {
     expect([total('578'), total('580'), total('582'), total('584')]).toEqual([law.lines['578'], law.lines['580'], law.lines['582'], law.lines['584']])
     expect(total('578')).toBe(3_000_001_202)
     expect(total('586')).toBe(law.gainOrLoss)
+  })
+})
+
+describe('2055-SD, cadres B and C', () => {
+  it('NW, NY and NZ come from account 145, as TM and TN of the 2056 (form2055DerogatoryDepreciation)', () => {
+    const lines = [line('an', '145000', 0, 500_050, true), line('e1', '145000', 0, 100_050), line('e2', '145100', 0, 300_000_000_050), line('e3', '145000', 40_050, 0)]
+    const movements = provisionMovements(lines)
+    const form = buildForm2055({ movements, accounts: [] })
+    const form2056 = buildForm2056({ movements, register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null })
+    // The split by asset is not in the books: the whole dotation on one line of column 1, the whole reprise on one line of column 4
+    const law = held(form2055DerogatoryDepreciation({ millesime: MILLESIME, boxes: { Q2: 300_000_100_100, Q5: 40_050 }, provisions2056: { TM: 300_000_100_100, TN: 40_050 } }))
+    expect([box(form, 'NW'), box(form, 'NY'), box(form, 'NZ')]).toEqual([law.lines.NW, law.lines.NY, law.lines.NZ])
+    expect(law.matches2056).toBe(true)
+    expect([box(form, 'NW'), box(form, 'NY')]).toEqual([box(form2056, 'TM'), box(form2056, 'TN')])
+    expect(box(form, 'NZ')).toBe(3_000_001_001 - 401)
+    // The lines of the cadre stay to fill by hand
+    expect(form.sections[0].rows[0].cells.every((c) => c.source === 'manual')).toBe(true)
+    expect(form.required).toEqual({ value: true, reason: null })
+  })
+
+  it('cadre C: net amount at the end from the rounded columns (form2055DeferredCharges)', () => {
+    const accounts = [year('481600', 100_050, 20_050, 30_050), year('169000', 300_000_000_050, 0, 100_000_050)]
+    const form = buildForm2055({ movements: [], accounts })
+    const law = held(
+      form2055DeferredCharges({ millesime: MILLESIME, issueCosts: { openingCents: 100_050, increasesCents: 20_050 }, redemptionPremiums: { openingCents: 300_000_000_050 }, boxes: { Z9: 30_050, SP: 100_000_050 } }),
+    )
+    expect([box(form, 'Z9'), box(form, 'Z8'), box(form, 'SP'), box(form, 'SR')]).toEqual([301, law.lines.Z8, 1_000_001, law.lines.SR])
+    // 1 000,50 + 200,50 - 300,50 = 900,50 in the books; 1 001 + 201 - 301 = 901 on the form
+    expect(box(form, 'Z8')).toBe(901)
+  })
+
+  it('nothing in the books: zeros, nothing to fill', () => {
+    const form = buildForm2055({ movements: [], accounts: [year('411000', 0, 100, 0)] })
+    expect([box(form, 'NW'), box(form, 'NY'), box(form, 'NZ'), box(form, 'Z8'), box(form, 'SR')]).toEqual([0, 0, 0, 0, 0])
+    expect(form.sections.flatMap((s) => s.rows).flatMap((r) => r.cells).some((c) => c.source === 'manual')).toBe(false)
+    expect(form.required.reason).toContain('cadres B et C à zéro')
   })
 })
 

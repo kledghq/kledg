@@ -116,7 +116,7 @@ export function registerAnnexeReadTools(server: McpServer, access: McpAccess, gu
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
-        never: 'computes derogatory depreciation (2055 cadre B), the original value of revalued items or regularisations of capital gains (revaluation, irregular depreciation), the gains of securities (26, 27), or changes anything (read only).',
+        never: 'computes the cadres B and C of the 2055 (on the liasse, get_liasse_fiscale), the original value of revalued items or regularisations of capital gains (revaluation, irregular depreciation), the gains of securities (26, 27), or changes anything (read only).',
       }),
       inputSchema: z.object({
         companyId: z.string().describe('Company id, from list_companies.'),

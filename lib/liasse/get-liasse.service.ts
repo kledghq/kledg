@@ -45,6 +45,7 @@ import type { DeficitsInput } from './deficits'
 import { buildForm2033D } from './form-2033d'
 import { buildCoverForm } from './form-2065'
 import { incomeStatementProvisions, isProvisionAccount, provisionMovements, type ProvisionRegisterItem, type ProvisionsInput } from './provisions'
+import { buildForm2055 } from './form-2055'
 import { buildForm2056 } from './form-2056'
 import { buildForm2057 } from './form-2057'
 import { buildForm2058B } from './form-2058b'
@@ -366,6 +367,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
     const debts = findLine(sheet.passif.lines, 'EC')
     const leasing = annexe.commitments?.items.filter((c) => c.kind === 'leasing' && c.amountCents !== null).reduce((sum, c) => sum + (c.amountCents ?? 0), 0) ?? null
     forms.push(
+      buildForm2055({ movements: provisions.movements, accounts: accountYears }),
       buildForm2056(provisions),
       buildForm2057({
         accounts: accountYears,
