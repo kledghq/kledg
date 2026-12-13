@@ -39,7 +39,7 @@ import { ConflictError, ExternalServiceError, NotFoundError, ValidationError } f
 import { writeAuditLog } from '@/lib/audit'
 import { limitBankCalls } from '@/lib/banking/guard'
 import { getQontoCredentials, QONTO_NOT_CONNECTED_MESSAGE } from '@/lib/integrations/providers/qonto/get-credentials'
-import { QontoInvoicing, type QontoClientInvoice, type QontoCreateOutcome } from '@/lib/integrations/providers/qonto/invoicing'
+import { QontoInvoicing, type QontoClientInvoice, type QontoCreateOutcome, type QontoNewClientInvoice } from '@/lib/integrations/providers/qonto/invoicing'
 import { calendarDayOf } from '@/lib/utils/date'
 import { centsToDecimal, parseCents, toCents } from '@/lib/utils/money'
 import { createInvoice, getInvoice, lockInvoice, originOfNewInvoice, type CreateInvoiceInput, type InvoiceDetail } from './manage-invoices.service'
@@ -256,7 +256,7 @@ const QONTO_TERMS_MAX = 525
  * of the service when it differs from the invoice date (same article, 10°).
  */
 // LAW-MISSING: the late payment mentions (rate of the penalties and fixed compensation of 40 €), C. com. L441-9 and D441-5: Kledg sends none, Qonto prints those of the organization's settings
-export function payloadOf(invoice: Pick<LoadedInvoice, 'issueDate' | 'dueDate' | 'deliveryDate' | 'qontoDraft' | 'lines' | 'company'>, clientId: string, iban: string) {
+export function payloadOf(invoice: Pick<LoadedInvoice, 'issueDate' | 'dueDate' | 'deliveryDate' | 'qontoDraft' | 'lines' | 'company'>, clientId: string, iban: string): QontoNewClientInvoice {
   const issueDay = calendarDayOf(invoice.issueDate) as string
   const deliveryDay = calendarDayOf(invoice.deliveryDate)
   const mentions = invoiceExemptionMentions(invoice.lines, invoice.company.vatExemptionMention).map((m) => m.text).join('\n')
