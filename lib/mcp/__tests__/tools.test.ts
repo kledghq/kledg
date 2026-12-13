@@ -100,6 +100,7 @@ const FULL_CONTROL_TOOLS: Record<string, boolean> = {
   import_qonto_invoices: true,
   import_stripe_invoices: true,
   delete_tiers: true,
+  delete_dividend_items: true,
   delete_budget_items: true,
   delete_year_end_items: true,
   manage_expense_report: true,
@@ -168,6 +169,9 @@ const DRAFT_TOOLS = [
   'reclassify_doubtful_receivable',
   'save_local_taxes',
   'prepare_cfe_entry',
+  'record_dividend_distribution',
+  'record_dividend_payment',
+  'prepare_2777_entry',
   'save_corporate_tax_inputs',
   'save_company_vehicle',
   'save_remuneration_scenario',
@@ -388,7 +392,7 @@ describe('draft tools', () => {
   // checks every right of the tool through the company guard before the
   // service runs.
   const dir = path.resolve(__dirname, '../drafts')
-  const toolFiles = ['budgets.ts', 'analytics.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'liasse.ts', 'training.ts']
+  const toolFiles = ['budgets.ts', 'analytics.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'liasse.ts', 'training.ts', 'dividends.ts']
   const define = readFileSync(path.join(dir, 'define.ts'), 'utf8')
 
   it('checks the company guard first, in the single registration path', () => {

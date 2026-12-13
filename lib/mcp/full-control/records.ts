@@ -19,6 +19,9 @@ import { listPaymentCandidates, recordInvoicePayment, removeInvoicePayment, sett
 import { ImportQontoBodySchema, importQontoInvoices } from '@/lib/invoices/import-qonto-invoices.service'
 import { ImportStripeBodySchema, importStripeInvoices } from '@/lib/invoices/import-stripe-invoices.service'
 import { deleteTiers, getTiers } from '@/lib/tiers/manage-tiers.service'
+import { deleteDistribution } from '@/lib/dividends/save-distribution.service'
+import { deleteDividendPayment } from '@/lib/dividends/record-dividend-payment.service'
+import { DIVIDENDS_WRITE } from '@/lib/dividends/permissions'
 import { deleteBudget, deleteBudgetLine, getBudget } from '@/lib/budgets/manage-budgets.service'
 import { AssessmentQuerySchema, deleteAssessment, deleteProvision, getProvision } from '@/lib/provisions/manage-provisions.service'
 import { deleteInvestmentGrant, getInvestmentGrant } from '@/lib/investment-grants/manage-investment-grants.service'
@@ -168,6 +171,45 @@ const deleteTiersTool = fullControlTool({
   preview: async ({ companyId, tiersId }) => ({ tiers: forAssistant(await getTiers(companyId, tiersId)) }),
   execute: async ({ companyId, tiersId }) => ({ deleted: (await deleteTiers(companyId, tiersId)).id }),
   audit: ({ tiersId }) => ({ tiersId }),
+})
+
+const deleteDividendItemsTool = fullControlTool({
+  name: 'delete_dividend_items',
+  title: 'Supprimer une distribution ou un paiement de dividende',
+  description: `Deletes a dividend payment (kind payment, paymentId from get_dividends) with its draft entry, refused (409) once the entry is validated; or a distribution (kind distribution, distributionId), refused while it has payments. ${ACTS_AS_USER} ${TWO_STEP}`,
+  input: {
+    kind: z.enum(['distribution', 'payment']),
+    distributionId: z.string().max(64).optional(),
+    paymentId: z.string().max(64).optional(),
+  },
+  permission: DIVIDENDS_WRITE,
+  amounts: 'none',
+  never: 'deletes a validated entry, or a distribution that has payments.',
+  targetState: ({ companyId, kind, distributionId, paymentId }) => [
+    companyLock(companyId),
+    ...(kind === 'payment' ? rowTargets('dividend_payments', companyId, paymentId) : rowTargets('dividend_distributions', companyId, distributionId)),
+  ],
+  confirmation: true,
+  destructive: true,
+  preview: async ({ companyId, kind, distributionId, paymentId }) => {
+    if (kind === 'payment') {
+      if (!paymentId) throw new ValidationError('Indiquez le paiement (paymentId)')
+      const payment = await prisma.dividendPayment.findFirst({ where: { id: paymentId, companyId }, select: { id: true, paidOn: true, gross: true, net: true, reference: true } })
+      return { payment: forAssistant(payment) }
+    }
+    if (!distributionId) throw new ValidationError('Indiquez la distribution (distributionId)')
+    const distribution = await prisma.dividendDistribution.findFirst({ where: { id: distributionId, companyId }, select: { id: true, decidedOn: true, totalAmount: true, _count: { select: { payments: true } } } })
+    return { distribution: forAssistant(distribution) }
+  },
+  execute: async ({ companyId, kind, distributionId, paymentId }) => {
+    if (kind === 'payment') {
+      await deleteDividendPayment(companyId, paymentId as string)
+      return { deleted: paymentId }
+    }
+    await deleteDistribution(companyId, distributionId as string)
+    return { deleted: distributionId }
+  },
+  audit: ({ kind, distributionId, paymentId }) => ({ kind, distributionId: distributionId ?? null, paymentId: paymentId ?? null }),
 })
 
 const deleteBudgetItemsTool = fullControlTool({
@@ -522,6 +564,7 @@ export function registerRecordTools(register: RegisterTool) {
   register(importQontoInvoicesTool)
   register(importStripeInvoicesTool)
   register(deleteTiersTool)
+  register(deleteDividendItemsTool)
   register(deleteBudgetItemsTool)
   register(deleteYearEndItemsTool)
   register(manageExpenseReportTool)
