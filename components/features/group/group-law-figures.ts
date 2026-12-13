@@ -1,28 +1,22 @@
 /**
  * Figures of the group tax rules shown in copy, read from @kledg/law on the
- * closing day of the exercice: thresholds found by asking the law function
- * where its answer changes, rates read from its result. Null when the law
- * holds no rule on that day.
+ * closing day of the exercice: the thresholds of the parent-subsidiary
+ * regime from parentSubsidiaryThresholds, the rates the rules return (no
+ * parameter function yet for the quote-part, the group holding and the
+ * group deduction). Null when the law holds no rule on that day.
  */
 
-import { dividendCostShare, groupDividendDeduction, groupHolding, groupMemberExercice, parentSubsidiaryRegime } from '@kledg/law'
-import { largestWhere } from '@/components/features/corporate-tax/is-law-figures'
+import { dividendCostShare, groupDividendDeduction, groupHolding, groupMemberExercice, parentSubsidiaryThresholds } from '@kledg/law'
 
 const PROBE_CENTS = 1_000_000_000
 const BP = 10_000
 
-/** Parent-subsidiary regime (CGI art. 145 and 216): capital threshold, holding years and quote-part de frais et charges. */
+/** Parent-subsidiary regime (CGI art. 145, parentSubsidiaryThresholds, and 216): capital threshold, holding years and quote-part de frais et charges. */
 export function parentSubsidiaryFigures(asOf: string): { thresholdBp: number; holdingYears: number; costShareBp: number } | null {
-  const run = (bp: number) =>
-    parentSubsidiaryRegime({ asOf, capitalShare: bp / BP, votingShare: bp / BP, registeredOrDeposited: true, fullOrBareOwnership: true, acquiredOn: asOf })
-  const below = largestWhere(BP, (bp) => {
-    const r = run(bp)
-    return r.applicable && !r.ordinaryThresholdMet
-  })
-  const probe = run(BP)
+  const thresholds = parentSubsidiaryThresholds({ asOf })
   const share = dividendCostShare({ asOf, dividendsCents: PROBE_CENTS })
-  if (below === null || below >= BP || !probe.applicable || !share.applicable) return null
-  return { thresholdBp: below + 1, holdingYears: probe.holdingYears, costShareBp: Math.round(share.rate * BP) }
+  if (!thresholds.applicable || !share.applicable) return null
+  return { thresholdBp: Math.round(thresholds.capitalSharePercent * 100), holdingYears: thresholds.holdingYears, costShareBp: Math.round(share.rate * BP) }
 }
 
 /** Tax group (CGI art. 223 A, 223 B, 216, I, 1°): holding threshold (`groupHolding`), quote-part (`dividendCostShare`) and deducted share of dividends between members outside the parent-subsidiary regime (`groupDividendDeduction`). */
