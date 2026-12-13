@@ -1,0 +1,283 @@
+# Paie
+
+Cette page décrit le fonctionnement technique du module de paie : modèle de
+données, calcul d'un bulletin et d'un mois, règles de `@kledg/law`
+utilisées, écriture comptable, bulletin PDF, DSN, droits et limites. Il n'y
+a pas encore de guide d'utilisation sur le site.
+
+Page : `/<société>/paie` (menu États, « Paie »). Code : `lib/payroll`,
+`components/features/payroll`, `app/api/companies/[id]/payroll`,
+`lib/pdf/templates/payslip-pdf.tsx`.
+
+## Principe : toute valeur légale vient de `@kledg/law`
+
+Le calcul (`lib/payroll/compute-payslip.ts`) ne contient ni taux, ni
+plafond, ni seuil : chaque ligne appelle une fonction de `@kledg/law`
+([law-as-code.md](law-as-code.md)) à la date du premier jour du mois, et
+garde la version de la règle et ses sources. Une règle que `@kledg/law` ne
+tient pas pour le mois arrête le calcul avec un message en français : Kledg
+ne devine pas une règle.
+
+Les codes de la norme DSN (`lib/payroll/dsn/codes.ts`) sont des
+identifiants d'un format de fichier, pas des valeurs légales : ils restent
+dans Kledg, avec la citation du cahier technique.
+
+Ce que `@kledg/law` prend en entrée et que seul l'employeur connaît, Kledg
+le demande :
+
+| Valeur | Où | Pourquoi c'est une saisie |
+|---|---|---|
+| Taux AT/MP | Chaque mois (`payroll_periods`) | Notifié à l'établissement par la CARSAT (CSS, art. D242-6-2) |
+| Taux de versement mobilité, population de l'autorité | Chaque mois | Votés localement ; le taux maximal (CGCT, art. L2333-67) est vérifié |
+| Effectif annuel | Chaque mois | Fait de l'employeur (CSS, art. L130-1, I) |
+| Effectifs des cinq années précédentes | Réglages (`payroll_settings`) | Franchissement des seuils sur cinq ans (L130-1, II), par `employerThresholds` |
+| Taux de prélèvement à la source | Contrat | Transmis par la DGFiP ; sans lui, le taux neutre de `defaultWithholding` |
+
+## Modèle de données
+
+Migration `20270216090000_payroll`, sept tables de société avec leurs
+politiques `kledg_rls_*` ([rls.md](rls.md)) et des contraintes `CHECK`.
+
+| Table | Contenu |
+|---|---|
+| `employees` | Identité déclarée en DSN : nom, nom d'usage, prénoms, emploi, matricule, NIR (13 caractères, unique par société), naissance (date, lieu, département, pays), adresse |
+| `employment_contracts` | CDI, CDD ou mandat social (`corporate_officer`), cadre, dates, salaire brut mensuel, part du temps plein, taux de prélèvement, numéro de contrat, statut conventionnel, PCS-ESE, IDCC, motif de recours d'un CDD, motif de fin |
+| `payroll_settings` | Établissement déclaré, contact DSN, SIRET de l'URSSAF et du groupe AGIRC-ARRCO, IBAN prélevé, code risque AT, effectifs des cinq années précédentes |
+| `payroll_periods` | Mois de paie : source (`kledg` calculé ou `dsn` importé), statut (`open`, `closed`), saisies du mois |
+| `pay_elements` | Éléments variables d'un contrat pour un mois : absences (heures et jours), heures supplémentaires par semaine, prime, avantage en nature, acompte, congés pris, indemnité de fin de CDD due |
+| `payslips` | Bulletin d'un contrat pour un mois : totaux en `Decimal(15,2)` et `detail` (rubriques, lignes avec version et sources, cumuls de l'année, notes) |
+| `dsn_files` | DSN importées et exportées, gardées telles quelles |
+
+## Calcul d'un bulletin
+
+`computePayslip({ month, contract, employer, elements, yearToDate })`, pur,
+montants en centimes.
+
+| Rubrique ou ligne | Fonction `@kledg/law` | Texte |
+|---|---|---|
+| SMIC, durée légale, taux horaire | `minimumWage`, `legalWorkingTime` | Décrets SMIC ; C. trav., art. L3121-27 |
+| Salaire de base proratisé (jours calendaires), absence au taux horaire | | Méthode de Kledg, signalée en note |
+| Heures supplémentaires, complémentaires | `overtimePremium`, `complementaryHoursPremium` | C. trav., art. L3121-36, L3123-29 |
+| Indemnité de fin de CDD | `fixedTermEndIndemnity` | C. trav., art. L1243-8 |
+| Plafond de la période, base plafonnée régularisée | `socialSecurityCeiling`, `periodCeiling`, `cappedBase` | CSS, art. R242-2 |
+| Maladie, vieillesse, allocations familiales, CSA, FNAL, AT/MP | `healthContribution`, `oldAgeContributions`, `familyContribution`, `solidarityAutonomyContribution`, `fnalContribution`, `workAccidentPricingMode` | CSS, art. D242-3, D242-4, D241-3-1, L137-40 ; CCH, art. L813-5 ; CSS, art. D242-6-2 |
+| Chômage et AGS | `unemploymentInsurance` | C. trav., art. L5422-9 |
+| AGIRC-ARRCO, CEG, CET, APEC, prévoyance des cadres | `complementaryPension`, `executiveDeathCover` | ANI du 17 novembre 2017 |
+| Forfait social, formation, taxe d'apprentissage, CPF-CDD, versement mobilité | `forfaitSocial`, `trainingContribution`, `employerThresholds`, `apprenticeshipTax`, `fixedTermTrainingContribution`, `mobilityPayment` | CSS, art. L137-15 ; C. trav., art. L6331-1, L6241-1-1, L6331-6 ; CGCT, art. L2333-64 |
+| CSG, CRDS | `csgBase`, `csgContribution`, `csgDeductibleSplit`, `crdsContribution` | CSS, art. L136-2, L136-8 ; CGI, art. 154 quinquies |
+| Réduction générale, régularisée sur l'année | `generalReductionMinimumWage`, `generalReduction`, `generalReductionRegularisation`, `generalReductionSplit` | CSS, art. L241-13, D241-7, D241-9 |
+| Réduction salariale et déduction patronale des heures supplémentaires | `overtimeEmployeeReduction`, `overtimeEmployerDeduction` | CSS, art. L241-17, L241-18 |
+| Exonération d'impôt des heures supplémentaires | `overtimeTaxExemption` | CGI, art. 81 quater |
+| Prélèvement à la source | `defaultWithholding` ou taux transmis | CGI, art. 204 H |
+| Salaire horaire comparé au SMIC (note) | `minimumWageHourlyPay` | C. trav., art. D3231-6 |
+
+Net avant impôt = brut - cotisations salariales ; net imposable = net
+avant impôt + CSG non déductible + CRDS - heures supplémentaires
+exonérées ; net à payer = net avant impôt - prélèvement - avantages en
+nature - acompte ; coût employeur = brut + cotisations patronales.
+
+Les cumuls de l'année (`yearToDate` : brut, plafonds, base plafonnée, SMIC
+de référence, réduction appliquée, heures supplémentaires, net imposable,
+prélèvement, net payé) passent d'un mois au suivant : la base plafonnée et
+la réduction générale sont régularisées sur l'année. Les tests
+(`lib/payroll/__tests__/compute-payslip.test.ts`) vérifient à la main les
+bulletins de mars 2026, un mois d'avril avec absence et heures
+supplémentaires, une entrée en cours de mois et la régularisation.
+
+## Mandataire social assimilé salarié
+
+Le président d'une SAS, SASU ou SELAS et les dirigeants d'une SA sont
+affiliés au régime général comme des salariés (CSS, art. L311-3, 23° et
+12°). Leur contrat est un mandat social (`kind: corporate_officer`), créé
+seulement quand la forme juridique de la société en a (`lib/payroll/officer.ts`) ;
+l'affiliation elle-même est vérifiée par `managerTreatedAsEmployee` de
+`@kledg/law`, dont la version et les sources figurent sur la rubrique
+`remuneration-mandat` du bulletin. Le gérant de SARL n'est pas couvert.
+
+Le bulletin d'un mandataire suit les choix du simulateur de rémunération
+du dirigeant :
+
+- rémunération du mandat fixée par décision des associés, proratisée en
+  jours calendaires à l'entrée ou à la sortie, sans heures ;
+- ni assurance chômage ni AGS (C. trav., art. L5422-13 : le mandataire
+  sans contrat de travail n'est pas un salarié au sens de l'assurance
+  chômage) ;
+- ni réduction générale (CSS, art. L241-13, I : rémunérations des
+  salariés titulaires d'un contrat de travail) ;
+- cadre pour la retraite complémentaire, l'APEC et la prévoyance des
+  cadres (ANI du 17 novembre 2017, affiliation des assimilés salariés) ;
+- ni durée du travail, ni heures supplémentaires, ni congés payés, ni
+  comparaison au SMIC : les éléments d'absence, d'heures et de congés sont
+  refusés ;
+- prélèvement à la source comme pour un salarié : la rémunération est imposée en traitements et salaires (CGI, art. 80 ter, b et 204 A).
+
+En DSN (cahier technique 2026.1.2) : nature de contrat `80` (mandat
+social), statut catégoriel `01` et conventionnel `03` (contrôle CCH-11 de
+S21.G00.40.003), unité de mesure et modalité du temps de travail `99`,
+quotités `0.00`, rémunération de type 002 (salaire rétabli de l'assurance
+chômage) à `0.00`, aucune cotisation chômage ou AGS. La relecture d'une DSN
+importée rend la nature `80` en mandat social.
+
+## Calcul et clôture d'un mois
+
+`lib/payroll/pay-period.service.ts` :
+
+- `computePayPeriod` calcule le bulletin de chaque contrat qui couvre un
+  jour du mois et remplace les bulletins du mois dans une transaction, sous
+  un verrou consultatif par société et mois. Les mois se suivent : un mois
+  demande le mois précédent de la même année quand un contrat le couvrait,
+  et un mois suivi d'un autre ne se recalcule plus. La paie de Kledg
+  commence en janvier 2026 ; les mois d'avant s'importent par la DSN.
+- `closePayPeriod` clôture un mois, après les mois précédents ; un mois
+  clos ne change plus, une correction passe par un mois suivant.
+- `deletePayPeriod` supprime les bulletins du dernier mois ouvert.
+
+## Écriture de paie
+
+`preparePayrollEntry` prépare l'écriture du mois en brouillon, jamais
+validée (`writeDraft` : idempotent, un brouillon périmé est remplacé, une
+écriture validée jamais touchée). Journal OD, dernier jour du mois,
+référence `PAIE-2026-03`. Un mois importé d'une DSN n'a pas d'écriture : sa
+comptabilité est déjà tenue.
+
+| Compte (PCG) | Sens | Montant |
+|---|---|---|
+| 6411 Salaires, appointements | Débit | Brut moins les avantages en nature |
+| 6451, 6452, 6453, 6454 | Débit | Cotisations patronales par organisme, réduction générale déduite |
+| 6331, 6333 | Débit | Versement mobilité ; formation, taxe d'apprentissage, CPF-CDD |
+| 421 Personnel, rémunérations dues | Crédit | Net à payer |
+| 425 Personnel, avances et acomptes | Crédit | Acompte déjà versé |
+| 431, 437 | Crédit | Parts salariale et patronale, URSSAF et autres organismes |
+| 4421 Prélèvements à la source | Crédit | Prélèvement à la source |
+
+Les avantages en nature sont dans le brut mais pas payés : ils ne passent
+pas par 6411, ce qui garde l'écriture équilibrée (`payrollEntryLines`,
+`lib/payroll/payroll-entry.ts`, testé en centimes).
+
+## Bulletin PDF
+
+`exportPayslip` (`lib/payroll/export-payslip.service.tsx`) produit le
+bulletin d'un salarié avec les mentions de l'article R3243-1 du code du
+travail : employeur (SIRET, APE, convention collective), salarié (emploi,
+classification), période et heures, rubriques, cotisations par organisme
+avec taux et assiette, net à payer, net imposable, prélèvement, cumuls de
+l'année, notes, et la mention de conservation sans limitation de durée
+(R3243-5). Un bulletin importé d'une DSN n'a pas de PDF.
+
+## DSN
+
+`lib/payroll/dsn/`, selon le cahier technique DSN 2026.1.2 (norme P26V01,
+GIP-MDS), la table des codes types de personnel de l'URSSAF et le cahier
+d'aide à la codification AGIRC-ARRCO, cités dans `codes.ts`.
+
+**Export** (`writeDsn`, pur ; `exportDsn`) : la DSN mensuelle d'un mois
+calculé dans Kledg, en ISO-8859-1, une rubrique par ligne. Envoi et
+déclaration (S10, S20), entreprise et établissement (S21.G00.06, 11),
+paiements à l'URSSAF, au groupe AGIRC-ARRCO et à la DGFiP quand un IBAN est
+réglé (S21.G00.20), bordereau URSSAF par CTP avec son qualifiant
+d'assiette (S21.G00.22, 23 : CTP 100 plafonné 921 et déplafonné 920 avec le
+taux AT, 260 CSG et CRDS, 332 ou 236 FNAL, 635 et 430, 772 et 937, 668
+réduction générale, 959 ou 971 formation), puis chaque salarié : individu
+(30), contrat (40), fin de contrat (62), retraite complémentaire (71),
+versement (50) avec rémunérations (51 : types 001, 002, 003, 010 toujours,
+sans heures sauf le type 017 des heures supplémentaires, contrôle SIG-13 de
+S21.G00.51.012) et, pour un contrat en heures, l'activité rattachée au
+type 002 (53 : `01` heures rémunérées, `02` absence non rémunérée,
+obligatoire selon le contrôle CCH-15 de S21.G00.40.011), primes (52), avantages en nature (54), heures
+supplémentaires exonérées (58), bases (78) et cotisations individuelles
+(81). Le fichier compte ses lignes en S90.
+
+Ce qui manque à la DSN est refusé avec la liste en français (SIRET,
+contact, code risque AT, NIR, naissance, PCS-ESE, motif de recours). Ce que
+Kledg n'écrit pas encore revient en avertissements, dans l'en-tête
+`X-Dsn-Warnings` de la réponse et sous le bouton : montant net social
+(bloc 58 type 03), répartition des cotisations maladie et allocations
+familiales entre les codes 075 et 907, 074 et 102, identifiant du taux de
+prélèvement (50.008), prévoyance (blocs 15 et 70), paiements sans IBAN. Le
+versement mobilité (code INSEE de la commune) bloque l'export. Kledg ne
+dépose pas la DSN : elle se contrôle avec DSN-val puis se dépose sur
+net-entreprises.fr.
+
+**Import** (`readDsn`, pur ; `importDsn`) : la DSN mensuelle d'un mois
+passé, déposée avec l'ancien logiciel. Le SIREN doit être celui de la
+société. Les salariés sont retrouvés par NIR (sinon nom et date de
+naissance), les contrats par numéro (sinon date de début), créés s'ils
+manquent. Les bulletins du mois sont repris tels que déclarés dans une
+période de source `dsn`, close : brut, net imposable, net payé,
+prélèvement, cotisations par code individuel (sans séparer parts salariale
+et patronale), et les cumuls de l'année. Le plafond du mois et le SMIC de
+référence de la réduction générale ne sont pas dans la DSN : ils viennent
+de `@kledg/law` (`yearToDateAfterDeclaredMonth`), comme pour un mois
+calculé. Les mois s'importent dans l'ordre ; un mois déjà présent ou suivi
+d'un autre est refusé. Le test en base vérifie qu'après l'import de
+janvier et février, mars calculé dans Kledg a les mêmes cumuls et
+cotisations que s'il avait suivi deux mois calculés.
+
+## API et droits
+
+| Route | Rôle |
+|---|---|
+| `GET`, `POST`, `PATCH /api/companies/[id]/payroll/employees` | Salariés et contrats |
+| `GET`, `PUT /api/companies/[id]/payroll/settings` | Réglages |
+| `PUT /api/companies/[id]/payroll/elements` | Éléments variables d'un contrat |
+| `GET`, `PUT`, `DELETE /api/companies/[id]/payroll/periods?month=2026-03` | Mois : lecture, calcul, suppression |
+| `POST /api/companies/[id]/payroll/periods/close` | Clôture d'un mois |
+| `GET /api/companies/[id]/payroll/payslips?payslipId=...` | Bulletin PDF (limité comme un export) |
+| `GET /api/companies/[id]/payroll/dsn?month=2026-03&test=true` | DSN du mois (limitée comme un export) |
+| `POST /api/companies/[id]/payroll/dsn` | Import d'une DSN (limité comme un import) |
+| `POST /api/companies/[id]/payroll/entries` | Écriture de paie en brouillon |
+
+Toutes demandent `entries: create` : les salaires sont des données
+personnelles, même la lecture est fermée au rôle lecture seule. Le journal
+d'audit ne garde que des identifiants et des nombres.
+
+Par le serveur MCP ([mcp.md](mcp.md)) : `get_payroll` et
+`export_payroll_file` en lecture ; `create_employee`, `update_employee`,
+`save_payroll_settings`, `save_pay_elements`, `compute_pay_period`,
+`delete_pay_period` et `prepare_payroll_entry` en brouillons ;
+`close_pay_period` et `import_dsn` en contrôle total, approuvés dans Kledg
+en mode validation.
+
+## Limites
+
+- Congés payés : jours pris notés, ni acquisition ni comparaison avec la
+  règle du dixième (`paidLeaveAccrual` et `paidLeaveIndemnity` existent
+  dans `@kledg/law`, à brancher) ;
+- maladie et indemnités journalières, subrogation, maintien de salaire ;
+- mutuelle obligatoire, prévoyance conventionnelle, frais professionnels,
+  titres-restaurant ;
+- apprentis, contrats aidés, stagiaires, gérant de SARL minoritaire,
+  multi-employeurs ;
+- mandataire social : cumul avec un contrat de travail, fin de mandat
+  (aucun motif de fin propre au mandat relevé dans le cahier technique) ;
+- minima et méthodes des conventions collectives ;
+- sorties : solde de tout compte, attestation France Travail, DSN
+  d'événement ;
+- DSN : montant net social, prévoyance, versement mobilité, DSN annule et
+  remplace, fractions.
+
+## Règles manquantes dans `@kledg/law`
+
+Relevées avec `@kledg/law` 0.12.0 :
+
+- **Montant net social** (bloc S21.G00.58 type 03, obligatoire) : aucune
+  fonction ;
+- **Contribution au dialogue social** (C. trav., art. L2135-10) ;
+- **Taux de chômage et d'AGS** en points de base : `unemploymentInsurance`
+  ne rend que les montants ;
+- **Part non déductible de la CSG et de la CRDS sur les heures
+  supplémentaires exonérées** (CGI, art. 154 quinquies) : signalée en note ;
+- **Répartition des cotisations maladie et allocations familiales** entre
+  taux réduit et complément (CTP 635 et 430, codes 907 et 102) ;
+- **Mutuelle obligatoire** (part patronale minimale, CSS, art. L911-7) et
+  son exclusion d'assiette ;
+- **Période de référence des congés payés** et indemnité de congés par
+  date ;
+- **Échéance de la DSN** (le 5 ou le 15 du mois suivant selon l'effectif et
+  la date de paie, CSS, art. R133-14, texte non relu) ;
+- **Régime local d'Alsace-Moselle** ;
+- **Cotisations dues sur la rémunération d'un mandataire assimilé
+  salarié** : `managerTreatedAsEmployee` dit l'affiliation, mais aucune
+  fonction ne dit, cotisation par cotisation, ce qui s'applique (chômage et
+  AGS, réduction générale, statut cadre) : Kledg l'écrit dans
+  `computePayslip` avec les articles cités plus haut.

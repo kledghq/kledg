@@ -113,6 +113,8 @@ const FULL_CONTROL_TOOLS: Record<string, boolean> = {
   archive_company: true,
   restore_company: true,
   create_company: true,
+  close_pay_period: true,
+  import_dsn: true,
 }
 
 /** Full control tools acting outside any company (no companyId: the instance policy and a grant of every company). */
@@ -131,6 +133,13 @@ const DRAFT_TOOLS = [
   'save_training_origins',
   'save_payroll_tax',
   'prepare_payroll_tax_entry',
+  'create_employee',
+  'update_employee',
+  'save_payroll_settings',
+  'save_pay_elements',
+  'compute_pay_period',
+  'delete_pay_period',
+  'prepare_payroll_entry',
   'create_budget',
   'create_budget_line',
   'create_analytic_axis',
@@ -343,7 +352,7 @@ describe('full control tools', () => {
   // through registerFullControlTool (define.ts), which checks
   // guard.requireFullControl before any preview or action.
   const dir = path.resolve(__dirname, '../full-control')
-  const toolFiles = ['entries.ts', 'banking.ts', 'ledger.ts', 'year-end.ts', 'lettering.ts', 'invoices.ts', 'chart.ts', 'settings.ts', 'bank-admin.ts', 'records.ts', 'companies.ts', 'rules-library.ts']
+  const toolFiles = ['entries.ts', 'banking.ts', 'ledger.ts', 'year-end.ts', 'lettering.ts', 'invoices.ts', 'chart.ts', 'settings.ts', 'bank-admin.ts', 'records.ts', 'companies.ts', 'rules-library.ts', 'payroll.ts']
   const define = readFileSync(path.join(dir, 'define.ts'), 'utf8')
 
   it('checks full control first, in the single registration path', () => {
@@ -392,7 +401,7 @@ describe('draft tools', () => {
   // checks every right of the tool through the company guard before the
   // service runs.
   const dir = path.resolve(__dirname, '../drafts')
-  const toolFiles = ['budgets.ts', 'analytics.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'liasse.ts', 'training.ts', 'dividends.ts']
+  const toolFiles = ['budgets.ts', 'analytics.ts', 'year-end.ts', 'expense-reports.ts', 'approval.ts', 'simple-mode.ts', 'vat-returns.ts', 'corporate-tax.ts', 'records.ts', 'remuneration.ts', 'annexe.ts', 'liasse.ts', 'training.ts', 'dividends.ts', 'payroll.ts']
   const define = readFileSync(path.join(dir, 'define.ts'), 'utf8')
 
   it('checks the company guard first, in the single registration path', () => {

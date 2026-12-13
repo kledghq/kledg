@@ -1,0 +1,189 @@
+/**
+ * Employees of the payroll module and their employment contracts
+ * (docs/paie.md). An employee is created with the contract its payslips are
+ * computed from, in one transaction; later changes (a raise, the end of a
+ * contract, the identity the DSN declares) apply to the months computed
+ * after them. Bounded list, scoped by company. The audit log keeps ids only:
+ * names, NIR and pay are personal data.
+ */
+
+import { Prisma } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
+import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
+import { writeAuditLog } from '@/lib/audit'
+import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
+import { centsToDecimal, parseCents } from '@/lib/utils/money'
+import type { ContractKind } from './compute-payslip'
+import { contractKindOf, OFFICER_FORMS, officerOffice } from './officer'
+import { CreateEmployeeBodySchema, UpdateEmployeeBodySchema, type CreateEmployeeBody, type UpdateEmployeeBody } from './schemas'
+
+/** Employees listed at most (no paging yet). */
+const MAX_EMPLOYEES = 500
+
+export interface EmployeeContractView {
+  id: string
+  kind: ContractKind
+  executive: boolean
+  startDate: string
+  endDate: string | null
+  monthlyGrossCents: number
+  workingTimeShare: number
+  withholdingRateBp: number | null
+  contractNumber: string | null
+  conventionalStatus: string | null
+  pcsEse: string | null
+  idcc: string | null
+  fixedTermReason: string | null
+  endReason: string | null
+}
+
+export interface EmployeeView {
+  id: string
+  firstName: string
+  lastName: string
+  usageName: string | null
+  jobTitle: string | null
+  employeeNumber: string | null
+  nir: string | null
+  birthDate: string | null
+  birthPlace: string | null
+  birthDepartment: string | null
+  birthCountry: string | null
+  addressLine: string | null
+  postalCode: string | null
+  city: string | null
+  contracts: EmployeeContractView[]
+}
+
+export const EMPLOYEE_SELECT = {
+  id: true,
+  firstName: true,
+  lastName: true,
+  usageName: true,
+  jobTitle: true,
+  employeeNumber: true,
+  nir: true,
+  birthDate: true,
+  birthPlace: true,
+  birthDepartment: true,
+  birthCountry: true,
+  addressLine: true,
+  postalCode: true,
+  city: true,
+  contracts: {
+    select: { id: true, kind: true, executive: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, endReason: true, fixedTermReason: true },
+    orderBy: { startDate: 'desc' as const },
+    take: 20,
+  },
+} as const
+
+type Row = Prisma.EmployeeGetPayload<{ select: typeof EMPLOYEE_SELECT }>
+
+export function toEmployeeView(row: Row): EmployeeView {
+  return {
+    id: row.id,
+    firstName: row.firstName,
+    lastName: row.lastName,
+    usageName: row.usageName,
+    jobTitle: row.jobTitle,
+    employeeNumber: row.employeeNumber,
+    nir: row.nir,
+    birthDate: calendarDayOf(row.birthDate),
+    birthPlace: row.birthPlace,
+    birthDepartment: row.birthDepartment,
+    birthCountry: row.birthCountry,
+    addressLine: row.addressLine,
+    postalCode: row.postalCode,
+    city: row.city,
+    contracts: row.contracts.map((c) => ({
+      id: c.id,
+      kind: contractKindOf(c.kind),
+      executive: c.executive,
+      startDate: calendarDayOf(c.startDate) as string,
+      endDate: calendarDayOf(c.endDate),
+      monthlyGrossCents: parseCents(c.monthlyGross) ?? 0,
+      workingTimeShare: Number(c.workingTimeShare),
+      withholdingRateBp: c.withholdingRateBp,
+      contractNumber: c.contractNumber,
+      conventionalStatus: c.conventionalStatus,
+      pcsEse: c.pcsEse,
+      idcc: c.idcc,
+      endReason: c.endReason,
+      fixedTermReason: c.fixedTermReason,
+    })),
+  }
+}
+
+/** A NIR already used by another employee of the company: a French 409 instead of a database error. */
+function nirConflict(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictError('Un autre salarié de la société a déjà ce NIR.')
+  throw error
+}
+
+const day = (value: string | null | undefined) => (value === undefined ? undefined : value === null ? null : isoDateToUtc(value))
+
+export async function listEmployees(companyId: string): Promise<{ employees: EmployeeView[] }> {
+  const rows = await prisma.employee.findMany({ where: { companyId }, select: EMPLOYEE_SELECT, orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }], take: MAX_EMPLOYEES })
+  return { employees: rows.map(toEmployeeView) }
+}
+
+export async function createEmployee(companyId: string, input: CreateEmployeeBody): Promise<EmployeeView> {
+  const { contract: c, birthDate, ...identity } = CreateEmployeeBodySchema.parse(input)
+  if (c.kind === 'corporate_officer') {
+    const company = await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
+    if (!officerOffice(company?.legalType)) throw new ValidationError(OFFICER_FORMS)
+  }
+  const row = await prisma.employee
+    .create({
+      data: {
+        companyId,
+        ...identity,
+        birthDate: day(birthDate),
+        contracts: {
+          create: {
+            companyId,
+            kind: c.kind,
+            // A corporate officer is affiliated to AGIRC-ARRCO as a cadre (CSS art. L311-3): executive whatever was sent.
+            executive: c.kind === 'corporate_officer' || c.executive,
+            startDate: isoDateToUtc(c.startDate),
+            endDate: c.endDate ? isoDateToUtc(c.endDate) : null,
+            monthlyGross: centsToDecimal(c.monthlyGrossCents),
+            workingTimeShare: c.workingTimeShare,
+            withholdingRateBp: c.withholdingRateBp,
+            contractNumber: c.contractNumber,
+            conventionalStatus: c.conventionalStatus,
+            pcsEse: c.pcsEse,
+            idcc: c.idcc,
+            fixedTermReason: c.kind === 'fixed_term' ? c.fixedTermReason : null,
+          },
+        },
+      },
+      select: EMPLOYEE_SELECT,
+    })
+    .catch(nirConflict)
+  await writeAuditLog('info', 'Employee created', { action: 'CREATE_EMPLOYEE', companyId, metadata: { employeeId: row.id, contractId: row.contracts[0]?.id } })
+  return toEmployeeView(row)
+}
+
+export async function updateEmployee(companyId: string, input: UpdateEmployeeBody): Promise<EmployeeView> {
+  const { employeeId, contract, birthDate, ...identity } = UpdateEmployeeBodySchema.parse(input)
+  const employee = await prisma.employee.findFirst({ where: { id: employeeId, companyId }, select: { id: true } })
+  if (!employee) throw new NotFoundError('Salarié introuvable')
+
+  await prisma.$transaction(async (tx) => {
+    await tx.employee.update({ where: { id: employeeId }, data: { ...identity, birthDate: day(birthDate) } }).catch(nirConflict)
+    if (!contract) return
+    const { contractId, endDate, monthlyGrossCents, ...fields } = contract
+    const current = await tx.employmentContract.findFirst({ where: { id: contractId, companyId, employeeId }, select: { kind: true, startDate: true } })
+    if (!current) throw new NotFoundError('Contrat introuvable')
+    if (endDate && endDate < (calendarDayOf(current.startDate) as string)) throw new ValidationError('La date de fin précède la date d’embauche')
+    if (endDate === null && current.kind === 'fixed_term') throw new ValidationError('Un CDD a une date de fin.')
+    await tx.employmentContract.update({
+      where: { id: contractId },
+      data: { ...fields, endDate: day(endDate), monthlyGross: monthlyGrossCents === undefined ? undefined : centsToDecimal(monthlyGrossCents) },
+    })
+  })
+  await writeAuditLog('info', 'Employee updated', { action: 'UPDATE_EMPLOYEE', companyId, metadata: { employeeId, contractId: contract?.contractId ?? null } })
+  const row = await prisma.employee.findUniqueOrThrow({ where: { id: employeeId }, select: EMPLOYEE_SELECT })
+  return toEmployeeView(row)
+}

@@ -510,6 +510,23 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('dividend_payments'), companyId, distributionId: id('dividend_distributions'), beneficiaryId: 'a', paidOn: day('2027-06-15'), regime: 'pfnl-dispensed', incomeTaxRateBp: 0, gross: 1_000, incomeTax: 0, csg: 0, crds: 0, solidarity: 0, net: 1_000, reference: `DIV-RLS-${p}` },
       })
       record('dividend_payments', p, id('dividend_payments'))
+      // Payroll: an employee, its contract, settings, pay elements, a pay period, a payslip and a DSN file (migration 20270217090000)
+      await prisma.employee.create({ data: { id: id('employees'), companyId, firstName: 'Alice', lastName: 'Martin' } })
+      record('employees', p, id('employees'))
+      await prisma.employmentContract.create({ data: { id: id('employment_contracts'), companyId, employeeId: id('employees'), startDate: day('2025-09-01'), monthlyGross: 2_500 } })
+      record('employment_contracts', p, id('employment_contracts'))
+      await prisma.payrollSettings.create({ data: { id: id('payroll_settings'), companyId } })
+      record('payroll_settings', p, id('payroll_settings'))
+      await prisma.payElement.create({ data: { id: id('pay_elements'), companyId, contractId: id('employment_contracts'), month: day('2026-03-01') } })
+      record('pay_elements', p, id('pay_elements'))
+      await prisma.dsnFile.create({ data: { id: id('dsn_files'), companyId, month: day('2026-02-01'), direction: 'import', fileName: 'fevrier.dsn', content: "S10.G00.00.001,'Kledg'" } })
+      record('dsn_files', p, id('dsn_files'))
+      await prisma.payrollPeriod.create({ data: { id: id('payroll_periods'), companyId, month: day('2026-03-01'), accidentRateBp: 75 } })
+      record('payroll_periods', p, id('payroll_periods'))
+      await prisma.payslip.create({
+        data: { id: id('payslips'), companyId, payrollPeriodId: id('payroll_periods'), employeeId: id('employees'), contractId: id('employment_contracts'), gross: 2_500, employeeContributions: 500, employerContributions: 600, taxable: 2_050, withholding: 0, netPay: 2_000, employerCost: 3_100 },
+      })
+      record('payslips', p, id('payslips'))
       // Invitation of a member by email (migration 20261128090000)
       await prisma.companyInvitation.create({
         data: { id: id('company_invitations'), companyId, email: `invite-${p}@rls.test`, role: 'viewer', tokenHash: p.charCodeAt(0).toString(16).padStart(64, '0'), expiresAt: new Date('2099-01-01') },
