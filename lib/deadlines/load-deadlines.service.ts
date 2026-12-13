@@ -240,6 +240,8 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       })),
       // Chiffre d'affaires majoré des acquisitions taxables per calendar year: the threshold of the quarterly CA3 from 2027
       turnoverCentsByYear: Object.fromEntries(thresholdCents),
+      // Chiffre d'affaires alone: the thresholds of the régime simplifié (CIBS art. L162-4 and L162-5)
+      salesCentsByYear: Object.fromEntries(turnover.map((row) => [row.year, Number(row.cents)])),
       partialVatDeduction: company.partialVatDeduction,
       collectedVatCentsByYear: Object.fromEntries(vatByYear.map((r) => [r.year, Number(r.collected ?? 0)])),
       vatDueCentsByYear: Object.fromEntries(vatByYear.map((r) => [r.year, Number(r.collected ?? 0) + Number(r.selfAssessed ?? 0) - Number(r.deducted ?? 0)])),

@@ -10,12 +10,19 @@
  * 3310-NOT-CA3-SD n° 50449#29). So the refund is in whole euros, as every
  * line of the form, it comes only with a credit, never with an amount due,
  * and never exceeds the credit of the period (line 25). The settlement
- * entry then books it on 44583 instead of 44567 (settlement.ts). The
- * minimum amounts of a request (760 € for a month or a quarter, 150 € for
- * December or the fourth quarter: CGI ann. II art. 242-0 C, I, 1 and II;
- * notice 3310-NOT-CA3-SD, line 26) are shown, not enforced: the
- * administration rules on the request. On the CA12 the request is made on
- * the return itself (cadre VII), not recorded here.
+ * entry then books it on 44583 instead of 44567 (settlement.ts). On the
+ * CA12 the request is made on the return itself (cadre VII): the refund is
+ * line 50 (box d), at most the surplus of line 35, and line 51 carries the
+ * rest.
+ *
+ * The minimum amounts of a request (CGI ann. II art. 242-0 C,
+ * LEGIARTI000030066036: 760 € on a monthly or quarterly return, II; 150 €
+ * for the annual request, December or the fourth quarter, I, 1, and with
+ * the annual return of the régime simplifié, I, 2; notice 3310-NOT-CA3-SD,
+ * line 26) are shown, not enforced: the administration rules on the
+ * request. A refund under the minimum is recorded as declared and comes
+ * back with a warning (`warnings`), which the worksheet repeats in its
+ * checks (checks.ts, refundMinimumWarning).
  */
 
 import { z } from 'zod'
@@ -28,8 +35,9 @@ import { centsToDecimal, formatCentsFr, parseCents } from '@/lib/utils/money'
 import { buildVatReturn } from './load-vat-return.service'
 import { parseDeadlineSettings } from '@/lib/deadlines/settings'
 import { lockOpenYearsThrough, type AutoLockResult } from '@/lib/accounting/period-lock/auto-lock.service'
-import { PERIOD_KEY_PATTERN, periodOfKey, type VatForm } from './periods'
-import type { VatReturnComputation } from './compute'
+import { PERIOD_KEY_PATTERN, periodOfKey, type VatPeriod } from './periods'
+import { refundUnderMinimum, type VatReturnComputation } from './compute'
+import { refundMinimumWarning } from './checks'
 
 const periodField = z.string({ error: 'La période est requise' }).regex(PERIOD_KEY_PATTERN, 'Période invalide : aaaa-mm, aaaa-Tn ou aaaa.')
 
@@ -38,9 +46,9 @@ export const VatFilingBodySchema = z.object({
   filedOn: calendarDay('Date de dépôt invalide'),
   /** Amount paid with the return (CA3 line 28, CA12 line 33), in cents. */
   amountDueCents: centsField({ min: 0, negative: 'Le montant à payer ne peut pas être négatif' }),
-  /** Credit carried forward (CA3 line 27, CA12 line 35), in cents. */
+  /** Credit carried forward (CA3 line 27, CA12 line 51: line 35 less the refund), in cents. */
   creditCents: centsField({ min: 0, negative: 'Le crédit ne peut pas être négatif' }),
-  /** CA3 line 26: refund of the credit requested on form 3519, in cents of whole euros; 0 when none. */
+  /** Refund of the credit requested, in cents of whole euros; 0 when none: CA3 line 26 (form 3519), CA12 line 50 (cadre VII). */
   refundCents: centsField({ min: 0, negative: 'Le remboursement demandé ne peut pas être négatif' }).default(0),
 })
 export type VatFilingBody = z.infer<typeof VatFilingBodySchema>
@@ -55,6 +63,8 @@ export interface VatFilingSaved {
   amountDueCents: number
   creditCents: number
   refundCents: number
+  /** What the user should know about the amounts recorded: a refund under the minimum of a request (CGI ann. II art. 242-0 C). Never blocks. */
+  warnings: string[]
   /** Periods closed with the filing (automatic period closing "after_vat_filing"), null when off. */
   periodLock: AutoLockResult | null
 }
@@ -70,7 +80,7 @@ export async function recordVatFiling(companyId: string, input: VatFilingInput, 
   if (body.amountDueCents > 0 && (body.creditCents > 0 || body.refundCents > 0)) {
     throw new ValidationError('Une déclaration fait apparaître soit un montant à payer, soit un crédit : laissez l’un des deux à zéro.')
   }
-  if (body.refundCents > 0) refundRule(period.form, body.refundCents, view.computation)
+  const warnings = body.refundCents > 0 ? refundRule(period, body.refundCents, view.computation) : []
   if (body.filedOn < period.start) {
     throw new ValidationError('La date de dépôt précède la période déclarée.')
   }
@@ -106,6 +116,7 @@ export async function recordVatFiling(companyId: string, input: VatFilingInput, 
       : null
   return {
     periodLock,
+    warnings,
     period: saved.periodKey,
     filedOn: calendarDayOf(saved.filedOn) as string,
     amountDueCents: parseCents(saved.amountDue) ?? 0,
@@ -114,31 +125,34 @@ export async function recordVatFiling(companyId: string, input: VatFilingInput, 
   }
 }
 
-/** The credit of the period on line 25, whole euros: line 26 (refund) plus line 27 (carried). */
-function periodCreditEuros(computation: Pick<VatReturnComputation, 'result'>): number {
-  return computation.result.creditEuros + computation.result.refundEuros
-}
-
 /**
- * A refund requested on form 3519 (CA3 line 26): a CA3 only, whole euros,
- * at most the credit of the period (line 25), the rest carried on line 27
- * (notice 3310-NOT-CA3-SD n° 50449#29; BOI-TVA-DED-50-20-10).
+ * A refund requested with the return: CA3 line 26 (form 3519), CA12 line 50
+ * (cadre VII, d). Whole euros, at most the credit of the period (CA3 line
+ * 25, CA12 line 35), the rest carried on CA3 line 27 or CA12 line 51
+ * (notices 3310-NOT-CA3-SD n° 50449#29 and 3517-S-NOT-SD; BOI-TVA-DED-50-20-10).
+ * Returns the warning of a request under the minimum of CGI ann. II art.
+ * 242-0 C: shown, not enforced.
  */
-function refundRule(form: VatForm, refundCents: number, computation: Pick<VatReturnComputation, 'result'> | null): void {
-  if (form !== 'CA3') {
-    throw new ValidationError('Le remboursement demandé sur le formulaire 3519 se déclare ligne 26 de la CA3. Sur la CA12, la demande se fait sur la déclaration elle-même.')
-  }
+function refundRule(period: Pick<VatPeriod, 'form'>, refundCents: number, computation: Pick<VatReturnComputation, 'result'> | null): string[] {
+  const { form } = period
   if (refundCents % 100 !== 0) {
-    throw new ValidationError('Le remboursement demandé se déclare en euros entiers, comme la ligne 26 de la CA3.')
+    throw new ValidationError(
+      form === 'CA3' ? 'Le remboursement demandé se déclare en euros entiers, comme la ligne 26 de la CA3.' : 'Le remboursement demandé se déclare en euros entiers, comme la ligne 50 de la CA12.',
+    )
   }
-  const creditEuros = computation ? periodCreditEuros(computation) : 0
+  const creditEuros = computation ? computation.result.refundableEuros : 0
+  const creditLine = form === 'CA3' ? 'ligne 25' : 'ligne 35'
   if (refundCents > creditEuros * 100) {
     throw new ValidationError(
       creditEuros > 0
-        ? `Le remboursement demandé (${formatCentsFr(refundCents)}) dépasse le crédit de TVA de la période (ligne 25 : ${formatCentsFr(creditEuros * 100)}). Le crédit non remboursé se reporte ligne 27.`
-        : 'La déclaration de cette période ne fait pas apparaître de crédit de TVA (ligne 25) : il n’y a rien à rembourser.',
+        ? `Le remboursement demandé (${formatCentsFr(refundCents)}) dépasse le crédit de TVA de la période (${creditLine} : ${formatCentsFr(creditEuros * 100)}). Le crédit non remboursé se reporte ${form === 'CA3' ? 'ligne 27' : 'ligne 51'}.`
+        : `La déclaration de cette période ne fait pas apparaître de crédit de TVA (${creditLine}) : il n’y a rien à rembourser.`,
     )
   }
+  const refundEuros = refundCents / 100
+  const underMinimum = computation ? refundUnderMinimum(form, computation.result, refundEuros) : false
+  const warning = refundMinimumWarning({ form, refundEuros, minimumEuros: computation?.result.refundMinimumEuros ?? null, underMinimum })
+  return warning ? [warning] : []
 }
 
 export async function deleteVatFiling(companyId: string, periodKey: string): Promise<{ period: string }> {

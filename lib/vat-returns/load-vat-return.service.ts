@@ -26,7 +26,7 @@ import type { FranchiseCheck } from './franchise'
 import { COEFFICIENT_LINE } from '@/lib/vat-deduction/rules'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { transactionOfCompany } from '@/lib/api/resources'
-import { computeDeadlines } from '@/lib/deadlines/engine'
+import { computeDeadlines, simplifiedThresholdNote, simplifiedThresholdWarnings } from '@/lib/deadlines/engine'
 import { loadDeadlineContext, type CompanyContext } from '@/lib/deadlines/load-deadlines.service'
 import { addIsoDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
@@ -76,7 +76,7 @@ export interface VatFilingRecord {
   filedOn: string
   amountDueCents: number
   creditCents: number
-  /** CA3 line 26: refund of the credit requested on form 3519 (0 when none). */
+  /** Refund of the credit requested with the return: CA3 line 26 (form 3519), CA12 line 50 (cadre VII); 0 when none. */
   refundCents: number
 }
 
@@ -447,7 +447,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   // The credit of the previous return, with its settlement moved into this period (#122)
   const carriedCode = mainCode(opening, isCreditCarriedCode, '44567')
   const creditCarriedCents = Math.max(sumWhere(opening, isCreditCarriedCode) + sumWhere(movedSettlements, isCreditCarriedCode), 0)
-  // The refund requested with the filing (CA3 line 26) splits the credit between 44583 and 44567 (#173)
+  // The refund requested with the filing (CA3 line 26, CA12 line 50) splits the credit between 44583 and 44567 (#173)
   const refundRequestedCents = filings.get(period.id)?.refundCents ?? 0
   const computation = computeVatReturn({ form: period.form, movements, creditCarriedCents, periodEnd: period.end, refundRequestedCents })
 
@@ -489,6 +489,9 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     pendingCollectedCents: movements.pendingCollectedCents,
     pendingDeductibleCents: movements.pendingDeductibleCents,
     paidPendingInvoices: await paidInvoicesWithPendingVat(companyId),
+    refund: { form: period.form, refundEuros: computation.result.refundEuros, minimumEuros: computation.result.refundMinimumEuros, underMinimum: computation.result.refundUnderMinimum },
+    // Thresholds of the régime simplifié (CIBS art. L162-4 and L162-5), on the CA12 only: the regime stays the company's
+    regimeWarnings: period.form === 'CA12' ? [simplifiedThresholdNote(simplifiedThresholdWarnings(context.company, Number(period.end.slice(0, 4))))].filter((note): note is string => note !== undefined) : [],
   })
 
   const deadline = deadlines.find((d) => d.id === deadlineIdOfPeriod(period)) ?? null
@@ -516,8 +519,8 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     notFromTheBooks: NOT_FROM_THE_BOOKS[period.form],
     sources:
       period.form === 'CA3'
-        ? [VAT_SOURCES.ca3Form, VAT_SOURCES.ca3Notice, VAT_SOURCES.bofipDecla, VAT_SOURCES.bofipContent, VAT_SOURCES.cgi287, VAT_SOURCES.pcg944]
-        : [VAT_SOURCES.ca12Form, VAT_SOURCES.ca12Notice, VAT_SOURCES.bofipSimplified, VAT_SOURCES.bofipDecla, VAT_SOURCES.cgi287, VAT_SOURCES.pcg944],
+        ? [VAT_SOURCES.ca3Form, VAT_SOURCES.ca3Notice, VAT_SOURCES.bofipDecla, VAT_SOURCES.bofipContent, VAT_SOURCES.cgi287, VAT_SOURCES.cgiAnn2Art2420C, VAT_SOURCES.pcg944]
+        : [VAT_SOURCES.ca12Form, VAT_SOURCES.ca12Notice, VAT_SOURCES.bofipSimplified, VAT_SOURCES.bofipDecla, VAT_SOURCES.cgi287, VAT_SOURCES.cgiAnn2Art2420C, VAT_SOURCES.pcg944],
     franchiseCheck: null,
     deductionCoefficient: coefficient
       ? { year: coefficientYear, line: COEFFICIENT_LINE[period.form], taxationPercent: coefficient.taxationPercent, deductionPercent: coefficient.deductionPercent, source: coefficient.source }

@@ -25,6 +25,7 @@ import type { VatReturnView } from '@/lib/vat-returns/load-vat-return.service'
 import type { VatReturnLine } from '@/lib/vat-returns/compute'
 import type { CheckSeverity } from '@/lib/vat-returns/checks'
 import type { VatSettlementResult } from '@/lib/vat-returns/prepare-vat-settlement.service'
+import type { VatFilingSaved } from '@/lib/vat-returns/record-vat-filing.service'
 import type { OssReturn } from '@/lib/vat-returns/oss-return.service'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -155,12 +156,13 @@ function FilingCard({ companyId, view, canWrite, onSaved }: { companyId: string;
   const period = view.period
   if (!period) return null
   const url = `/api/companies/${encodeURIComponent(companyId)}/vat-returns/filing`
-  // CA3 line 25 = line 26 (refund on form 3519) + line 27 (credit carried)
-  const periodCreditCents = ((result?.creditEuros ?? 0) + (result?.refundEuros ?? 0)) * 100
-  const canRefund = period.form === 'CA3' && periodCreditCents > 0
-  // Fourth quarter or December: annual request, 150 € at least; another period, 760 € (CGI ann. II art. 242-0 C, I, 1 and II;
-  // notice 3310-NOT-CA3-SD, line 26)
-  const refundMinimum = period.id.endsWith('-12') || period.id.endsWith('-T4') ? '150\u00a0€' : '760\u00a0€'
+  // CA3 line 25 = line 26 (refund on form 3519) + line 27 (credit carried); CA12 line 35 = line 50 (cadre VII) + line 51
+  const periodCreditCents = (result?.refundableEuros ?? 0) * 100
+  const canRefund = periodCreditCents > 0
+  // The minimum of a request, read from the law by the computation (CGI ann. II art. 242-0 C: 760 € on a monthly or
+  // quarterly return, 150 € for December, the fourth quarter and the CA12). Shown, not enforced.
+  const minimumEuros = result?.refundMinimumEuros ?? null
+  const refundMinimum = minimumEuros === null ? '' : ` La demande porte sur au moins ${minimumEuros}\u00a0€ (CGI, annexe II, art. 242-0 C)\u00a0: en dessous, Kledg l’enregistre et vous prévient.`
   const changeRefund = (value: number | null) => {
     setRefund(value)
     setCredit(Math.max(periodCreditCents - (value ?? 0), 0))
@@ -170,8 +172,9 @@ function FilingCard({ companyId, view, canWrite, onSaved }: { companyId: string;
     event.preventDefault()
     setSaving(true)
     try {
-      await sendJson(url, 'PUT', { period: period.id, filedOn, amountDueCents: due ?? 0, creditCents: credit ?? 0, refundCents: canRefund ? (refund ?? 0) : 0 }, 'Le dépôt n’a pas été enregistré. Réessayez dans un instant.')
+      const saved = await sendJson<VatFilingSaved>(url, 'PUT', { period: period.id, filedOn, amountDueCents: due ?? 0, creditCents: credit ?? 0, refundCents: canRefund ? (refund ?? 0) : 0 }, 'Le dépôt n’a pas été enregistré. Réessayez dans un instant.')
       toast.success('Dépôt enregistré')
+      for (const warning of saved?.warnings ?? []) toast.warning(warning, { duration: 20_000 })
       onSaved()
     } catch (e) {
       toast.error((e as Error).message)
@@ -239,14 +242,18 @@ function FilingCard({ companyId, view, canWrite, onSaved }: { companyId: string;
             <Field label="Montant payé" htmlFor="vat-filed-due" hint="Ligne 28 de la CA3, ligne 33 de la CA12">
               <AmountInput id="vat-filed-due" value={due} onValueChange={setDue} />
             </Field>
-            <Field label="Crédit reporté" htmlFor="vat-filed-credit" hint="Ligne 27 de la CA3, ligne 35 de la CA12">
+            <Field label="Crédit reporté" htmlFor="vat-filed-credit" hint="Ligne 27 de la CA3, ligne 51 de la CA12">
               <AmountInput id="vat-filed-credit" value={credit} onValueChange={setCredit} />
             </Field>
             {canRefund ? (
               <Field
                 label="Remboursement demandé"
                 htmlFor="vat-filed-refund"
-                hint={`Ligne 26 de la CA3, en euros entiers, au plus le crédit de la ligne 25. Demande sur le formulaire 3519, au moins ${refundMinimum}. Porté au compte 44583.`}
+                hint={
+                  period.form === 'CA3'
+                    ? `Ligne 26 de la CA3, en euros entiers, au plus le crédit de la ligne 25. Demande sur le formulaire 3519. Porté au compte 44583.${refundMinimum}`
+                    : `Ligne 50 de la CA12 (cadre VII), en euros entiers, au plus le solde excédentaire de la ligne 35. Porté au compte 44583.${refundMinimum}`
+                }
               >
                 <AmountInput id="vat-filed-refund" value={refund} onValueChange={changeRefund} />
               </Field>

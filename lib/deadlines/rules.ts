@@ -28,6 +28,10 @@ const CGI_287 = { label: 'CGI, art. 287', url: `${LEGIFRANCE}LEGIARTI00004882685
 const CGI_287_2027 = { label: 'CGI, art. 287 (à partir du 1er janvier 2027)', url: `${LEGIFRANCE}LEGIARTI000051190827` }
 const CIBS_A161_28 = { label: 'CIBS, art. A161-28 (échéances déclaratives)', url: `${LEGIFRANCE}LEGIARTI000051359502` }
 const CGI_ANN2_242_SEPTIES_A = { label: 'CGI, annexe II, art. 242 septies A (exercice décalé)', url: `${LEGIFRANCE}LEGIARTI000049826453` }
+const CIBS_D162_2 = { label: 'CIBS, art. D162-2 (périodes de début et de fin du régime simplifié)', url: `${LEGIFRANCE}LEGIARTI000049803740` }
+const CIBS_L162_4 = { label: "CIBS, art. L162-4 (seuil de l'année précédente)", url: `${LEGIFRANCE}LEGIARTI000051216656` }
+const CIBS_L162_5 = { label: "CIBS, art. L162-5 (seuil de l'année en cours)", url: `${LEGIFRANCE}LEGIARTI000051216648` }
+const CIBS_A162_7 = { label: 'CIBS, art. A162-7 (seuils indexés)', url: `${LEGIFRANCE}LEGIARTI000053410100` }
 const CIBS_A161_29 = { label: 'CIBS, art. A161-29 (jour de dépôt)', url: `${LEGIFRANCE}LEGIARTI000051359495` }
 const CIBS_A161_30 = { label: "CIBS, art. A161-30 (le 24 en cas de TVA à l'importation)", url: `${LEGIFRANCE}LEGIARTI000049803722` }
 const BOI_TVA_DATES = {
@@ -37,6 +41,10 @@ const BOI_TVA_DATES = {
 const BOI_TVA_RSI = {
   label: 'BOI-TVA-DECLA-20-20-30-10 (régime simplifié)',
   url: `${BOFIP}2418-PGP.html/identifiant=BOI-TVA-DECLA-20-20-30-10-20230118`,
+}
+const BOI_TVA_RSI_SHIFTED = {
+  label: "BOI-TVA-DECLA-20-20-30-20 (régime simplifié, exercice qui ne finit pas le 31 décembre)",
+  url: `${BOFIP}2421-PGP.html/identifiant=BOI-TVA-DECLA-20-20-30-20-20150805`,
 }
 const RSI_ABOLISHED = {
   label: 'impots.gouv.fr : suppression du régime simplifié de TVA au 1er janvier 2027',
@@ -125,15 +133,15 @@ export const RULES = {
     category: 'tva',
     form: 'CA12',
     summary:
-      "Au réel simplifié, la déclaration annuelle porte sur l'exercice : pour un exercice clos le 31 décembre, CA12 due le deuxième jour ouvré qui suit le 1er mai ; pour un autre exercice, dans les trois mois de la clôture. Le régime simplifié est supprimé au 1er janvier 2027 : la dernière CA12, celle de 2026, est due le 4 mai 2027. Pour un exercice qui ne finit pas le 31 décembre, le régime s'applique jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. La TVA se déclare ensuite sur CA3, trimestrielle par défaut.",
-    sources: [CGI_287, CGI_287_2027, CIBS_A161_28, BOI_TVA_RSI, RSI_ABOLISHED],
+      "Au réel simplifié, la déclaration annuelle porte sur l'exercice : pour un exercice clos le 31 décembre, CA12 due le deuxième jour ouvré qui suit le 1er mai ; pour un autre exercice, dans les trois mois de la clôture. Le régime simplifié est supprimé au 1er janvier 2027 : la dernière CA12, celle de 2026, est due le 4 mai 2027. Pour un exercice qui ne finit pas le 31 décembre, le régime s'applique jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. La TVA se déclare ensuite sur CA3, trimestrielle par défaut. Quand le régime commence ou cesse un 1er janvier en cours d'exercice, ou qu'aucun exercice n'est clos dans l'année, une déclaration couvre la période depuis le 1er janvier ou jusqu'au 31 décembre (CIBS, art. D162-2). Le régime suppose un chiffre d'affaires sous les seuils des articles L162-4 et L162-5 du CIBS (en 2026, 945 000 € ou 286 000 € l'année précédente, 1 040 000 € ou 323 000 € dans l'année).",
+    sources: [CGI_287, CGI_287_2027, CIBS_A161_28, CIBS_D162_2, CIBS_L162_4, CIBS_L162_5, CIBS_A162_7, BOI_TVA_RSI, BOI_TVA_RSI_SHIFTED, RSI_ABOLISHED],
   },
   'tva-acompte': {
     id: 'tva-acompte',
     category: 'tva',
     form: 'Acompte CA12',
     summary:
-      "Au réel simplifié, deux acomptes sont versés en juillet (55 % de la TVA de l'exercice précédent) et en décembre (40 %), à la même date que la CA3 du mois pour la société ; pour un exercice qui ne finit pas le 31 décembre, la dernière déclaration annuelle déposée les fixe. Pas d'acompte quand la TVA de l'exercice précédent est inférieure à 1 000 €. Aucun acompte après la fin du régime simplifié.",
+      "Au réel simplifié, deux acomptes sont versés en juillet (55 % de la TVA de l'exercice précédent) et en décembre (40 %), à la même date que la CA3 du mois pour la société ; pour un exercice qui ne finit pas le 31 décembre, la déclaration annuelle les fixe selon le mois de son échéance (janvier, février, avril ou mai, les acomptes de juillet et de décembre de la même année ; juin à octobre, ceux de décembre et de juillet suivant ; novembre ou décembre, ceux de juillet et de décembre de l'année suivante). Pas d'acompte quand la TVA de l'exercice précédent est inférieure à 1 000 €. Aucun acompte après la fin du régime simplifié.",
     sources: [CGI_287, CGI_ANN2_242_SEPTIES_A, BOI_TVA_RSI, RSI_ABOLISHED],
   },
   'is-acompte': {

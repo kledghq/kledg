@@ -312,6 +312,53 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
     expect((await loadDeadlinesWidget(books.companyId, NOW)).franchiseAlert).toBeNull()
   })
 
+  it('leaves the exempt sales and the sales taxed in another member state out of the franchise turnover (CGI art. 293 D, I; CIBS art. L233-14 and L233-15, 1°)', async () => {
+    const { loadFranchiseCheck } = await import('../franchise-check.service')
+    await prisma.company.update({ where: { id: franchise.companyId }, data: { deadlineSettings: { vatFranchiseActivity: 'general' } } })
+    expect(await loadFranchiseCheck(franchise.companyId, NOW)).toMatchObject({ status: 'current', endsOn: '2026-09-02' })
+    // 10 000 € more in the books on 1 February: counted whole, the ceiling of 93 500 € would be passed on 20 August
+    const invoiced = async (number: string, date: string, euros: number, extra: { vatExemption?: string; vatCountry?: string; typeCode?: string }) => {
+      const sign = extra.typeCode === '381' ? -1 : 1
+      const entry = await svc.createEntry({
+        companyId: franchise.companyId,
+        journalId: franchise.journals.VE,
+        date,
+        description: number,
+        status: 'validated',
+        lines: [
+          { accountId: franchise.accounts['411000'], debit: sign > 0 ? euros.toFixed(2) : '0', credit: sign > 0 ? '0' : euros.toFixed(2) },
+          { accountId: franchise.accounts['707000'], debit: sign > 0 ? '0' : euros.toFixed(2), credit: sign > 0 ? euros.toFixed(2) : '0' },
+        ],
+      })
+      await prisma.invoice.create({
+        data: {
+          companyId: franchise.companyId,
+          direction: 'SALE',
+          tiersId: franchise.customerId,
+          number,
+          issueDate: new Date(`${date}T00:00:00Z`),
+          dueDate: new Date(`${date}T00:00:00Z`),
+          typeCode: extra.typeCode ?? '380',
+          vatCountry: extra.vatCountry ?? null,
+          totalExclTax: euros,
+          totalVat: 0,
+          totalInclTax: euros,
+          entryId: entry.id,
+          lines: { create: [{ position: 1, label: number, quantity: 1, unitPrice: euros, vatRateBp: 0, totalExclTax: euros, accountCode: '707000', vatExemption: extra.vatExemption ?? null }] },
+        },
+      })
+    }
+    await invoiced('FR-EXO-1', '2026-02-01', 6_000, { vatExemption: 'training' })
+    await invoiced('FR-OSS-1', '2026-02-02', 4_000, { vatCountry: 'DE' })
+    expect(await loadFranchiseCheck(franchise.companyId, NOW)).toMatchObject({ status: 'current', endsOn: '2026-09-02' })
+    // A credit note of the exempt sale takes nothing more off the turnover
+    await invoiced('AV-EXO-1', '2026-02-03', 1_000, { vatExemption: 'training', typeCode: '381' })
+    expect(await loadFranchiseCheck(franchise.companyId, NOW)).toMatchObject({ status: 'current', endsOn: '2026-09-02' })
+    // An export (0 % without exemption, CGI art. 262, I) stays in the turnover: 293 D, I, B, 3°
+    await invoiced('FR-EXP-1', '2026-02-04', 10_000, {})
+    expect(await loadFranchiseCheck(franchise.companyId, NOW)).toMatchObject({ status: 'current', endsOn: '2026-08-20' })
+  })
+
   it('reads the VAT collected, due and the intra-Community acquisitions of goods per year for the calendar (engine.ts)', async () => {
     const { loadDeadlineContext } = await import('@/lib/deadlines/load-deadlines.service')
     const { company } = await loadDeadlineContext(books.companyId)
@@ -398,7 +445,7 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
       expect((await call('viewer', routes.filing.PUT, 'PUT', `${base()}/filing`, { period: '2026-07', filedOn: '2026-08-20', amountDueCents: 0, creditCents: 0 })).status).toBe(403)
       const saved = await call('accountant', routes.filing.PUT, 'PUT', `${base()}/filing`, { period: '2026-07', filedOn: '2026-08-20', amountDueCents: 0, creditCents: 0 })
       expect(saved.status).toBe(200)
-      expect(await saved.json()).toEqual({ period: '2026-07', filedOn: '2026-08-20', amountDueCents: 0, creditCents: 0, refundCents: 0, periodLock: null })
+      expect(await saved.json()).toEqual({ period: '2026-07', filedOn: '2026-08-20', amountDueCents: 0, creditCents: 0, refundCents: 0, periodLock: null, warnings: [] })
       const removed = await call('accountant', routes.filing.DELETE, 'DELETE', `${base()}/filing?period=2026-07`)
       expect(removed.status).toBe(200)
       expect((await call('accountant', routes.filing.DELETE, 'DELETE', `${base()}/filing?period=2026-07`)).status).toBe(404)

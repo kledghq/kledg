@@ -21,7 +21,15 @@
  *
  * The base Kledg reads (class 70, by entry date) approximates the turnover
  * of 293 D, I (CIBS L233-14 and L233-15): operations located in France,
- * without the disposals of investment goods (775, not class 70). Services
+ * without the disposals of investment goods (775, not class 70). Two kinds
+ * of operations the texts leave out are taken off it when a validated
+ * sales invoice of Kledg tells them (franchiseTurnover below): the exempt
+ * lines (an exemption that is not among those 293 D, I, B lists; from 2027
+ * the "exonération dérogatoire" of L233-15, 1°) and the sales taxed in
+ * another member state (not "réalisées en France", 293 D, I, A; from 2027
+ * they count only for the European ceiling, L233-14). Exports and
+ * intra-Community supplies stay in (293 D, I, B, 3° and 4°). Sales booked
+ * without a Kledg invoice cannot be told apart and stay in. Services
  * are 704, 705 and 706; sales to consume on the spot and lodging cannot be
  * told apart and count as services (the cautious side). For an avocat,
  * auteur or artiste-interprète, the whole turnover is compared with the
@@ -114,6 +122,28 @@ export interface TurnoverDay {
   totalCents: number
   /** Of which services (704, 705, 706). */
   servicesCents: number
+}
+
+/**
+ * The turnover compared with the French ceilings: class 70 of the books
+ * less the operations left out (exempt lines and sales located in another
+ * member state, read from the invoices), day by day. A day of sales never
+ * goes under zero because of them: the invoices only correct what the
+ * books hold.
+ */
+export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[]): TurnoverDay[] {
+  const out = new Map<string, { totalCents: number; servicesCents: number }>()
+  for (const d of leftOut) {
+    const sum = out.get(d.day) ?? { totalCents: 0, servicesCents: 0 }
+    out.set(d.day, { totalCents: sum.totalCents + d.totalCents, servicesCents: sum.servicesCents + d.servicesCents })
+  }
+  return days.map((d) => {
+    const less = out.get(d.day)
+    if (!less) return d
+    // A credit note of a left-out sale lowered class 70 too: its negative amount comes back in
+    const cap = (cents: number, off: number) => (cents >= 0 ? Math.max(cents - off, 0) : cents - off)
+    return { day: d.day, totalCents: cap(d.totalCents, less.totalCents), servicesCents: cap(d.servicesCents, less.servicesCents) }
+  })
 }
 
 export interface FranchiseCheckInput {

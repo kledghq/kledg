@@ -162,14 +162,45 @@ describe.skipIf(!available)('VAT credit carried forward (PostgreSQL)', () => {
     expect(october.checks.some((c) => c.id === 'accounts')).toBe(false)
   })
 
-  it('refuses a refund on a CA12: the request is made on the return itself', async () => {
+  it('records a refund requested in cadre VII of a CA12 (line 50), with a warning under the minimum of CGI ann. II art. 242-0 C', async () => {
     const books = await company('credit-refund-ca12', '950000204')
     await prisma.company.update({ where: { id: books.companyId }, data: { vatRegime: 'simplified', deadlineSettings: { vatFilingDay: 21 } } })
+    // A credit of 1 000 € on line 29
     await book(books, books.accounts, 'AC', '2026-09-10', [['6064', 5_000, 0], ['445660', 1_000, 0], ['401000', 0, 6_000]])
-    const { view } = await load.buildVatReturn(books.companyId, undefined, new Date('2027-04-10T09:00:00Z'))
+    const now = new Date('2027-04-10T09:00:00Z')
+    const { view } = await load.buildVatReturn(books.companyId, undefined, now)
     expect(view.period?.form).toBe('CA12')
-    await expect(
-      filing.recordVatFiling(books.companyId, { period: view.period?.id as string, filedOn: '2027-04-10', amountDueCents: 0, creditCents: 0, refundCents: 50_000 }, { now: new Date('2027-04-10T09:00:00Z') }),
-    ).rejects.toThrow('ligne 26 de la CA3')
+    const period = view.period?.id as string
+    const record = (creditCents: number, refundCents: number) => filing.recordVatFiling(books.companyId, { period, filedOn: '2027-04-10', amountDueCents: 0, creditCents, refundCents }, { now })
+    await expect(record(0, 120_000)).rejects.toThrow('dépasse le crédit de TVA de la période (ligne 35\u00a0: 1 000,00 €)')
+    await expect(record(0, 50_050)).rejects.toThrow('ligne 50 de la CA12')
+
+    const saved = await record(50_000, 50_000)
+    expect(saved).toMatchObject({ creditCents: 50_000, refundCents: 50_000, warnings: [] })
+    const { view: filed } = await load.buildVatReturn(books.companyId, period, now)
+    expect(lineOf(filed, '50')).toMatchObject({ amount: 500, status: 'computed' })
+    expect(lineOf(filed, '51')?.amount).toBe(500)
+    expect(filed.computation?.result).toMatchObject({ refundEuros: 500, creditEuros: 500, refundMinimumEuros: 150, refundUnderMinimum: false })
+    expect(filed.checks.some((c) => c.id === 'refund-minimum')).toBe(false)
+    expect(filed.sources.some((s) => s.url.includes('LEGIARTI000030066036'))).toBe(true)
+    // Turnover of 2026 under the thresholds of the régime simplifié: no warning; above 1 040 000 €, one (CIBS art. L162-5)
+    expect(filed.checks.some((c) => c.id === 'regime')).toBe(false)
+    await book(books, books.accounts, 'VE', '2026-10-05', [['411000', 1_050_000, 0], ['707000', 0, 1_050_000]])
+    const { view: over } = await load.buildVatReturn(books.companyId, period, now)
+    expect(over.checks.find((c) => c.id === 'regime')?.detail).toContain('CIBS, art. L162-5 et A162-7')
+  })
+
+  it('records a CA3 refund under 760 € and warns, in the answer and in the checks (shown, not enforced)', async () => {
+    const books = await company('credit-refund-minimum', '950000205')
+    await book(books, books.accounts, 'AC', '2026-09-10', [['6064', 3_000, 0], ['445660', 600, 0], ['401000', 0, 3_600]])
+    const now = new Date('2026-10-16T09:00:00Z')
+    const saved = await filing.recordVatFiling(books.companyId, { period: '2026-09', filedOn: '2026-10-15', amountDueCents: 0, creditCents: 0, refundCents: 60_000 }, { now })
+    expect(saved.refundCents).toBe(60_000)
+    expect(saved.warnings).toHaveLength(1)
+    expect(saved.warnings[0]).toContain('inférieur au minimum de 760\u00a0€')
+    expect(saved.warnings[0]).toContain('CGI, annexe II, art. 242-0 C')
+    const { view } = await load.buildVatReturn(books.companyId, '2026-09', now)
+    expect(view.computation?.result).toMatchObject({ refundEuros: 600, refundUnderMinimum: true })
+    expect(view.checks.find((c) => c.id === 'refund-minimum')).toMatchObject({ severity: 'warning' })
   })
 })
