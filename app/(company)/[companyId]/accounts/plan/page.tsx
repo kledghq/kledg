@@ -57,7 +57,7 @@ import {
 import { AccountCombobox } from '@/components/features/accounting/account-combobox'
 import { PageHeader, StatusBadge } from '@/components/shared'
 import { docsUrl } from '@/lib/docs-links'
-import { ACCOUNT_CODE_MESSAGE, ACCOUNT_CODE_PATTERN } from '@/lib/accounting/account-code'
+import { ACCOUNT_CODE_MESSAGE, isAccountCode } from '@/lib/accounting/account-code'
 import { accountNumber, isSubdivisionOf } from '@kledg/law'
 
 interface Account {
@@ -74,7 +74,7 @@ interface AccountNode extends Account {
 }
 
 const accountSchema = z.object({
-  code: z.string().regex(ACCOUNT_CODE_PATTERN, ACCOUNT_CODE_MESSAGE),
+  code: z.string().refine(isAccountCode, ACCOUNT_CODE_MESSAGE),
   label: z.string().min(1, 'Le libellé est requis'),
   parentId: z.string().min(1, 'Le compte parent est requis'),
 })
@@ -339,7 +339,7 @@ export default function ChartOfAccountsPage() {
       }
 
       // The one account number format (lib/accounting/account-code.ts)
-      if (!ACCOUNT_CODE_PATTERN.test(watchedCode)) {
+      if (!isAccountCode(watchedCode)) {
         setCodeExists(false)
         return
       }
