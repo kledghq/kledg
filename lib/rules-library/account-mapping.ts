@@ -6,7 +6,7 @@
  *
  * Invariant: an account is never created silently. A code the chart lacks
  * comes back `missing`, with the account to create (its PCG label and the
- * existing account it subdivides, PCG art. 932-1) and, when the chart has
+ * existing account it subdivides, PCG art. 1121-1) and, when the chart has
  * one, the parent account to fall back on. The caller creates it only on an
  * explicit request (createMissingAccounts), or uses the fallback, or asks
  * the user.

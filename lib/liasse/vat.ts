@@ -5,7 +5,7 @@
  * Read in the validated entries of the year, opening entry, closing entry
  * and settlement entries left out (a settlement entry is one that touches
  * 4455 "Taxes sur le chiffre d'affaires à décaisser" or 44567 "Crédit de
- * TVA à reporter", PCG art. 944-44: it clears the period's VAT accounts,
+ * TVA à reporter", PCG art. 1214-44: it clears the period's VAT accounts,
  * lib/vat-returns/settlement.ts):
  * - collected: credits minus debits of 4457 "Taxes sur le chiffre
  *   d'affaires collectées", except 44574 (VAT on services not yet received,

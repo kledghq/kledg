@@ -18,7 +18,7 @@
  *   OSS return, never on the CA3. The PCG names no account for it; Kledg
  *   opens 44579 "TVA collectée due dans un autre État membre (guichet
  *   unique)", a subdivision of 4457 "Taxes sur le chiffre d'affaires
- *   collectées par l'entreprise" (PCG art. 932-1 list, art. 933-1 lets the
+ *   collectées par l'entreprise" (PCG art. 1121-1 list, art. 1131-1 lets the
  *   company open subdivisions), outside 44571 so the CA3 never declares it.
  * - CA3 and CA12 (notices 3310-CA3-SD and 3517-S-SD 2026): the base of the
  *   distance sales of goods on line E3 (CA3) or 3A (CA12), "Ventes à

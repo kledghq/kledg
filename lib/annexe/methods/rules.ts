@@ -23,7 +23,7 @@
  *   directly in equity (then on a separate line of report à nouveau);
  * - art. 831-2: the annexe mentions and justifies each of them with its impact.
  *
- * Accounts (PCG chart, art. 932-1): 110 report à nouveau (solde créditeur),
+ * Accounts (PCG chart, art. 1121-1): 110 report à nouveau (solde créditeur),
  * 119 (solde débiteur); 678 autres charges exceptionnelles, 778 autres
  * produits exceptionnels; 444 État, impôts sur les bénéfices.
  */

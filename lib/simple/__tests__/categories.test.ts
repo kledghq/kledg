@@ -2,7 +2,7 @@
  * Catalogue of simple mode (lib/simple/categories.ts): every category maps
  * to an account Kledg seeds in every chart (PCG 2026, lib/accounting/pcg-data.ts),
  * a default VAT rate and a recovery rule with its source; every question
- * branch books where its answer says. Sources: PCG art. 932-1 (accounts),
+ * branch books where its answer says. Sources: PCG art. 1121-1 (accounts),
  * CGI art. 278, 279, 278-0 bis, 261 C (rates and exemptions), CGI ann. II
  * art. 206, IV, 2 and CGI art. 298, 4, 1°, a (recovery), BOI-BIC-CHG-20-30-10
  * (500 € HT tolerance).

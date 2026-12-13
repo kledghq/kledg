@@ -158,7 +158,7 @@ describe('ledger KPI tiles', () => {
   })
 
   it('shows VAT to pay, a VAT credit as a positive amount, or no VAT', async () => {
-    // Comptes 445: credit minus debit, positive is VAT to pay (PCG art. 944-44).
+    // Comptes 445: credit minus debit, positive is VAT to pay (PCG art. 1214-44).
     serve(ledger({}, { tvaCents: 245_000 }))
     const first = renderKpi(TvaKpi, 'kpi-tva')
     await waitFor(() => expect(value().textContent).toMatch(eur('^2 450,00 €$')))

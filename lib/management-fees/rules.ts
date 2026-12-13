@@ -72,7 +72,7 @@ export const DEFAULT_REVENUE_ACCOUNT = '706'
 export const DEFAULT_EXPENSE_ACCOUNT = '6226'
 export const DEFAULT_INVOICE_PREFIX = 'FG'
 
-/** Revenue of a subsidiary for the REVENUE key: its class 70 accounts (chiffre d'affaires, PCG art. 946-70). */
+/** Revenue of a subsidiary for the REVENUE key: its class 70 accounts (chiffre d'affaires, PCG art. 1222-70). */
 export const REVENUE_PREFIX = '70'
 
 /** Whether an account code is in the cost pool: it matches an included prefix and no excluded one. */

@@ -1,6 +1,6 @@
 /**
  * Creates an account in the chart of a fiscal year (accounts are per fiscal
- * year). A new account is a subdivision of an existing one (PCG art. 932-1:
+ * year). A new account is a subdivision of an existing one (PCG art. 1121-1:
  * the chart can be subdivided as needed): its code starts with the parent's
  * code, it belongs to the same fiscal year and keeps the parent's nomenclature
  * (PCG or not).

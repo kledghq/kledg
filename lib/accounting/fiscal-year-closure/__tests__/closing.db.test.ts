@@ -5,7 +5,7 @@
  * closed year, and the depreciation entries. Skipped without the test
  * database.
  *
- * Sources: PCG art. 941-12 (result in 120 / 129 until its allocation),
+ * Sources: PCG art. 1211-12 (result in 120 / 129 until its allocation),
  * Code de commerce art. L. 123-19 (opening balance sheet = closing balance
  * sheet of the previous year), PCG art. 1031-3 and 1031-4 (entries of a
  * closed period are definitive), PCG art. 214-13 and BOFiP
@@ -877,7 +877,7 @@ describe.skipIf(!available)('result allocation (affectation du résultat)', () =
     expect(handleError(again).message).toMatch(/déjà été affecté/)
   })
 
-  it('keeps an interim dividend (1209) out of the result and settles it with the dividend voted (PCG art. 941-12)', async () => {
+  it('keeps an interim dividend (1209) out of the result and settles it with the dividend voted (PCG art. 1211-12)', async () => {
     const { c, next } = await closedSas()
     // 3 000 € paid as an interim dividend before the meeting
     const interim = await prisma.account.create({ data: { companyId: c.id, fiscalYearId: next, code: '1209', label: 'Acomptes sur dividendes', isPCG: true } })

@@ -47,7 +47,7 @@ export interface AllocationBalances {
   retainedEarningsCents: number
   /** Report à nouveau débiteur, prior losses (debit balance of 119). */
   priorLossesCents: number
-  /** Interim dividends already paid out of this result (debit balance of 1209, PCG art. 941-12); 0 when none. */
+  /** Interim dividends already paid out of this result (debit balance of 1209, PCG art. 1211-12); 0 when none. */
   interimDividendsCents?: number
   /**
    * Capitaux propres before the distribution, the result to allocate

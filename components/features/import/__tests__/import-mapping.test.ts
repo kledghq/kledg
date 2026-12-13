@@ -2,7 +2,7 @@
  * Pure helpers of the FEC import dialog: column detection from the file
  * header (the 18 columns of the FEC, LPF art. A47 A-1, and their usual French
  * spellings), account code simplification and parent in the PCG chart
- * (PCG art. 932-1), and the matching of the file's accounts with the
+ * (PCG art. 1121-1), and the matching of the file's accounts with the
  * company's accounts.
  */
 

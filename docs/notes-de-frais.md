@@ -8,7 +8,7 @@ Les dépenses qu'un salarié, un dirigeant ou un associé avance pour la sociét
 
 Page **Notes de frais, Bénéficiaires et catégories** (`/expense-reports/settings`), API `GET|POST /api/expense-claimants`, `PATCH|DELETE /api/expense-claimants/[id]`, `GET /api/expense-claimants/options`.
 
-Un bénéficiaire est une personne que la société rembourse, liée à une personne de la société (ou à un associé personne physique) ou à un membre. Sa qualité donne le compte crédité par ses notes (PCG art. 932-1, liste des comptes) :
+Un bénéficiaire est une personne que la société rembourse, liée à une personne de la société (ou à un associé personne physique) ou à un membre. Sa qualité donne le compte crédité par ses notes (PCG art. 1121-1, liste des comptes) :
 
 | Qualité | Compte par défaut | Pourquoi |
 | --- | --- | --- |

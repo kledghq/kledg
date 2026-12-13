@@ -4,7 +4,7 @@
  * balance sheet (lib/reports/statements/load.ts, closing entries excluded),
  * so the indicators match them to the cent.
  *
- * Accounts are matched by the prefix of their number (PCG, art. 932-1: the
+ * Accounts are matched by the prefix of their number (PCG, art. 1121-1: the
  * first digit is the class, the following digits subdivide it).
  */
 
@@ -63,7 +63,7 @@ export interface LedgerSummary {
   /** Null when the fiscal year has no merchandise sale or purchase. */
   marge: { ventesCents: number; coutCents: number; margeCents: number } | null
   /**
-   * Comptes 445 (État, taxes sur le chiffre d'affaires, PCG art. 944-44:
+   * Comptes 445 (État, taxes sur le chiffre d'affaires, PCG art. 1214-44:
    * 4455 à décaisser, 4456 déductible, 4457 collectée), credit minus debit:
    * positive is VAT to pay (TVA collectée above TVA déductible), negative a
    * credit. An estimate: it reads the ledger, not the return. Null without

@@ -6,7 +6,7 @@
  *   digits, "-", "_" and ".", 17 characters at most (the length most
  *   accounting software reads), stored in uppercase.
  * - Collective account: a customer posts to 41 (411 Clients), a supplier to
- *   40 (401 Fournisseurs, 404 for fixed asset suppliers), PCG art. 932-1.
+ *   40 (401 Fournisseurs, 404 for fixed asset suppliers), PCG art. 1121-1.
  * - Default line account: expenses (class 6) or fixed assets (class 2) for a
  *   supplier, revenue (class 7) for a customer.
  */

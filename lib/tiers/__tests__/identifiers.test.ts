@@ -1,7 +1,7 @@
 /**
  * SIREN and SIRET keys (Luhn, with the La Poste exception) and French VAT
  * numbers (key (12 + 3 x (SIREN mod 97)) mod 97), plus the rules of tiers
- * fields (auxiliary numbers, collective and line accounts, PCG art. 932-1).
+ * fields (auxiliary numbers, collective and line accounts, PCG art. 1121-1).
  */
 
 import { describe, expect, it } from 'vitest'

@@ -1,7 +1,7 @@
 /**
  * PCG compliance tooling used by scripts/check-pcg-*.ts: the chart of
  * accounts check (minimal accounts of every class, hierarchy and code format;
- * structure of the chart, PCG art. 932-1), the extraction of articles and
+ * structure of the chart, PCG art. 1121-1), the extraction of articles and
  * infra-regulatory comments from the PCG text, and the gap analysis report.
  */
 

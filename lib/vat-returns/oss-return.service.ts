@@ -143,7 +143,7 @@ export async function loadOssReturn(companyId: string, query: OssReturnQuery = {
     // A payout line holds the tax of each payment it sums (StoredPayoutTax)
     const taxes = stored?.kind === 'payout' ? Object.entries(stored.items) : stored ? [[entry.reference ?? '', stored] as const] : []
     const issueDate = calendarDayOf(entry.date) as string
-    // Goods when the sale is on a goods account (PCG art. 947-70), as classify.ts reads it
+    // Goods when the sale is on a goods account (PCG art. 1222-70), as classify.ts reads it
     const goodsSale = entry.lines.some((l) => /^(70[1-3]|707)/.test(l.account.code) && (cents(l.credit) > 0 || cents(l.debit) > 0))
     const nature = goodsSale ? 'GOODS' : 'SERVICES'
     for (const [id, tax] of taxes) {

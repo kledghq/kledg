@@ -91,7 +91,7 @@ describe('declining depreciation plan (CGI art. 39 A)', () => {
 
 describe('sumPlanCentsForPeriod', () => {
   it('sums the months of a fiscal year straddling two calendar years', () => {
-    // Linear 12 000 over 4 years from 01/01/2025: 3 000,00 a year, prorata in days (PCG art. 214-13)
+    // Linear 12 000 over 4 years from 01/01/2025: 3 000,00 a year, prorata in days (PCG art. 214-12)
     const plan = buildDepreciationPlan({
       acquisitionValue: 12000,
       amortizableAmount: null,

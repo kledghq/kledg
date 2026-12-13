@@ -1,6 +1,6 @@
 /**
  * Account code helpers (lib/accounting/pcg-utils.ts): lookup in the PCG 2026
- * chart of accounts (list of accounts, PCG art. 932-1), code format and class.
+ * chart of accounts (list of accounts, PCG art. 1121-1), code format and class.
  */
 
 import { describe, expect, it } from 'vitest'

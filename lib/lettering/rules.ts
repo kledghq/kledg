@@ -10,7 +10,7 @@
  * equal its credits to the cent: Kledg has no partial lettering (see
  * docs/lettrage.md), an unbalanced selection is refused with the gap.
  *
- * Which accounts can be lettered (PCG art. 944-40 and 944-46, comptes de
+ * Which accounts can be lettered (PCG art. 1214-40 and 1214-46, comptes de
  * tiers): customers 41 (411, 413, 416, 4181 factures à établir, 419 avances
  * reçues), suppliers 40 (401, 403, 404, 4081 factures non parvenues, 409
  * avances versées), personnel 42 (421 rémunérations dues, 425 avances),

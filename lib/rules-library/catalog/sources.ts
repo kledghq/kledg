@@ -12,7 +12,7 @@ const bofip = (label: string, id: number): Source => ({ label, url: `https://bof
 
 export const SOURCES = {
   /** CGI ann. II art. 206: exclusions from the right to deduct (IV, 2°: 2° free lodging of staff, 3° gifts, 5° passenger transport, 6° and 7° passenger cars). */
-  cgiAnnex2Art206: { label: 'CGI, annexe II, art. 206 (exclusions du droit à déduction)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000036174761/' },
+  cgiAnnex2Art206: { label: 'CGI, annexe II, art. 206 (exclusions du droit à déduction)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049904359/' },
   /** Reverse charge for services of a supplier not established in France, EU and third countries (CGI art. 283, 2 until 2026-12-31, CIBS art. L215-5 from 2027-01-01; §130). */
   reverseCharge: bofip('BOI-TVA-DECLA-10-10-20 (autoliquidation, CGI art. 283, 2)', 3218),
   /** Passenger transport at 10 % (CGI art. 279, b quater): trains, taxis, chauffeur-driven hire, domestic flights. */

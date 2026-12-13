@@ -75,7 +75,7 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
     rows.push(
       ['Acompte 1329-AC, chacun', amount(cvae.acomptes.eachCents)],
       ['Taxe additionnelle sur chaque acompte', amount(cvae.acomptes.additionalTaxCents)],
-      ['Total de chaque relevé 1329-AC', amount(cvae.acomptes.totalCents), cvae.acomptes.dispensed ? 'Dispense de paiement : 750 € ou moins' : ''],
+      ['Total de chaque relevé 1329-AC', amount(cvae.acomptes.totalCents), cvae.acomptes.dispensed ? 'Dispense de paiement : 750 € ou moins' : ''],
     )
   }
   if (view.plafonnement) rows.push(['Plafonnement en fonction de la valeur ajoutée, estimation', amount(view.plafonnement.excessCents), 'Sans le plancher de la cotisation minimum'])

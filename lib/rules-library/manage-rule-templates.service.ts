@@ -216,7 +216,7 @@ export async function getRuleTemplatePrefill(companyId: string, templateId: stri
 
 /**
  * Creates accounts the chart lacks, in the active fiscal year, each under
- * the existing account it subdivides (PCG art. 932-1). Only the proposals
+ * the existing account it subdivides (PCG art. 1121-1). Only the proposals
  * of a mapping: never a code the caller made up.
  */
 export async function createProposedAccounts(companyId: string, proposals: readonly AccountProposal[], chart: readonly ChartAccount[], fiscalYearId: string): Promise<string[]> {

@@ -3,7 +3,7 @@
  * vat.ts) on plain values. Sources: form n° 2033-D-SD 2026 and notice
  * 2033-NOT-SD (box codes, lines 982 to 870, 374 and 378); CGI art. 39, 1-5°
  * (provisions deductible when listed on the relevé); CGI art. 209, I
- * (deficits carried forward); PCG art. 944-44 (VAT accounts).
+ * (deficits carried forward); PCG art. 1214-44 (VAT accounts).
  */
 
 import { describe, expect, it } from 'vitest'

@@ -1,7 +1,7 @@
 /**
  * Plan comptable page: the account tree (classes first, sorted by number,
  * search that opens the parents of what it finds) and the creation of a
- * sub-account under a parent. PCG art. 932-1: the chart is organised in
+ * sub-account under a parent. PCG art. 1121-1: the chart is organised in
  * classes, and a sub-account number starts with the number of the account it
  * details. fetch is mocked; the requests the page sends are asserted.
  */

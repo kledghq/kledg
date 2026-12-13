@@ -1,6 +1,6 @@
 /**
  * Linear depreciation, prorata temporis in days from the in-service date.
- * Sources: PCG art. 214-13 (depreciation starts when the asset starts being
+ * Sources: PCG art. 214-12 (depreciation starts when the asset starts being
  * used), CGI art. 39, 1-2° and BOFiP BOI-BIC-AMT-20-20-20-10 (linear
  * allowance base x rate, reduced in proportion to the time of use in the
  * first year).

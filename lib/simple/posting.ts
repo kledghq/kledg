@@ -16,7 +16,7 @@
  *    art. 206, IV, 2). A company under VAT exemption recovers the share given
  *    by its provisional coefficient de déduction (lib/vat-deduction/coefficient.ts:
  *    nothing for a franchise, CGI art. 293 B). The recoverable VAT goes to 44562 for
- *    a fixed asset, 44566 otherwise (PCG art. 944-44); the rest stays in the
+ *    a fixed asset, 44566 otherwise (PCG art. 1214-44); the rest stays in the
  *    charge or the asset.
  * 4. Income: the collected VAT goes to 44571, unless the company is under
  *    the franchise (CGI art. 293 B). A partly exempt company (coefficient de
@@ -64,7 +64,7 @@ export type Resolution =
   | { status: 'invalid'; question: Question; message: string }
   | { status: 'ready'; posting: Posting; answers: Answers; question: Question | null; kind: CategoryKind }
 
-/** Deductible VAT on fixed assets and on other goods and services, collected VAT (PCG art. 944-44). */
+/** Deductible VAT on fixed assets and on other goods and services, collected VAT (PCG art. 1214-44). */
 export const VAT_ON_ASSETS = '44562'
 export const VAT_DEDUCTIBLE = '44566'
 export const VAT_COLLECTED = '44571'
@@ -192,7 +192,7 @@ export function buildPostingLines(input: PostingInput): PostingPlan {
 }
 
 
-/** Self-assessed VAT due (PCG art. 944-44, compte 4452 TVA due intracommunautaire): a service of a supplier established outside France. */
+/** Self-assessed VAT due (PCG art. 1214-44, compte 4452 TVA due intracommunautaire): a service of a supplier established outside France. */
 export const VAT_SELF_ASSESSED = '4452'
 
 const DETECTED_NONE_NOTE = 'Opération exonérée (CGI art. 261 C, 1°)\u00a0: aucune TVA lue sur la facture'

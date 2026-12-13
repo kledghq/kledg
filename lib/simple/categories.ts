@@ -20,7 +20,7 @@
  * - durable equipment above the 500 € HT tolerance (BOI-BIC-CHG-20-30-10,
  *   § 1 to 30: small equipment of a unit value of 500 € HT at most may be
  *   expensed; above, a good used more than a year is a fixed asset, PCG art.
- *   212-1 and 213-1, with its VAT on 44562, PCG art. 944-44);
+ *   212-1 and 213-1, with its VAT on 44562, PCG art. 1214-44);
  * - who a business meal was with (6257 réceptions or 6256 missions; the
  *   restaurant VAT is deductible since the exclusion of former CGI ann. II
  *   art. 236 was lifted and the exclusions moved to art. 206, IV, by décret
@@ -32,7 +32,7 @@
  * - whether the rent bears VAT (letting of bare commercial premises is
  *   exempt unless the lessor opted, CGI art. 261 D, 2° and 260, 2°).
  *
- * Accounts of the catalogue (PCG art. 932-1, liste des comptes) are cited
+ * Accounts of the catalogue (PCG art. 1121-1, liste des comptes) are cited
  * with each category. VAT rates: CGI art. 278 (20 %), 279 (10 %: restaurants,
  * passenger transport), 278-0 bis (5,5 %: books), exemptions of art. 261 C
  * (banking and insurance operations) and 261, 4, 5° (postal universal service).
@@ -165,7 +165,7 @@ const durable = (assetAccount: string, yes: string, no: string): Question => ({
   ],
   aboveExclTaxCents: ASSET_THRESHOLD_EXCL_TAX_CENTS,
   reusable: false,
-  source: 'BOI-BIC-CHG-20-30-10 (tolérance de 500 € HT); PCG art. 212-1, 213-1 (immobilisation); PCG art. 944-44 (TVA sur immobilisations, 44562)',
+  source: 'BOI-BIC-CHG-20-30-10 (tolérance de 500 € HT); PCG art. 212-1, 213-1 (immobilisation); PCG art. 1214-44 (TVA sur immobilisations, 44562)',
 })
 
 const vehicle = (account: string): Question => ({
@@ -198,7 +198,7 @@ const MEAL_GUESTS: Question = {
   ],
   reusable: false,
   defaultAnswerId: 'guests',
-  source: 'PCG art. 932-1 (6256 Missions, 6257 Réceptions); CGI ann. II art. 206, IV (ancien art. 236, abrogé par le décret n° 2007-566 du 16 avril 2007 : TVA des repas d’affaires déductible); BOI-BNC-BASE-40-60-60 (repas seul de l’exploitant à l’IR : frais supplémentaires seulement)',
+  source: 'PCG art. 1121-1 (6256 Missions, 6257 Réceptions); CGI ann. II art. 206, IV (ancien art. 236, abrogé par le décret n° 2007-566 du 16 avril 2007 : TVA des repas d’affaires déductible); BOI-BNC-BASE-40-60-60 (repas seul de l’exploitant à l’IR : frais supplémentaires seulement)',
 }
 
 /** The answer a meal alone of the exploitant gives, at a company taxed at the impôt sur le revenu. */
@@ -289,10 +289,10 @@ const OWNER_MONEY: Question = {
     { id: 'sale', label: 'Non, le paiement d’une vente', posting: { account: '706', vatRateBp: STANDARD, vatRule: 'standard' }, kind: 'income' },
   ],
   reusable: false,
-  source: 'PCG art. 932-1, comptes 455 Associés, comptes courants, 1013 Capital souscrit, appelé, versé, 706 Prestations de services; C. com. art. L223-32 et L225-127 à L225-129 (augmentation de capital)',
+  source: 'PCG art. 1121-1, comptes 455 Associés, comptes courants, 1013 Capital souscrit, appelé, versé, 706 Prestations de services; C. com. art. L223-32 et L225-127 à L225-129 (augmentation de capital)',
 }
 
-const pcg = (account: string, label: string) => `PCG art. 932-1, compte ${account} ${label}`
+const pcg = (account: string, label: string) => `PCG art. 1121-1, compte ${account} ${label}`
 
 type Def = Omit<SimpleCategory, 'posting'> & { account: string; vatRateBp: number; vatRule: SimpleVatRule }
 
@@ -484,7 +484,7 @@ const DEFS: Def[] = [
     hint: 'Somme prêtée par la banque ou Bpifrance, versée sur votre compte.', keywords: ['emprunt', 'pret', 'deblocage', 'credit'], source: pcg('164', 'Emprunts auprès des établissements de crédit') },
   { id: 'remboursement-tva', label: 'Remboursement de TVA', group: 'Recettes', kind: 'other', account: '44567', vatRateBp: 0, vatRule: 'none', exactAccount: true,
     hint: 'Crédit de TVA remboursé par les impôts.', keywords: ['tva', 'remboursement', 'credit de tva'],
-    source: `${pcg('44567', 'Crédit de TVA à reporter')}; PCG art. 944-44; BOI-TVA-DED-50-20-20 (remboursement des crédits de TVA)` },
+    source: `${pcg('44567', 'Crédit de TVA à reporter')}; PCG art. 1214-44; BOI-TVA-DED-50-20-20 (remboursement des crédits de TVA)` },
   { id: 'depot-garantie-rendu', label: 'Dépôt de garantie rendu', group: 'Recettes', kind: 'other', account: '275', vatRateBp: 0, vatRule: 'none',
     hint: 'Caution de vos locaux ou d’une location que l’on vous restitue.', keywords: ['caution', 'depot de garantie', 'restitution', 'garantie'], source: pcg('275', 'Dépôts et cautionnements versés') },
   { id: 'depot-especes', label: "Dépôt d'espèces", group: 'Recettes', kind: 'other', account: '53', vatRateBp: 0, vatRule: 'none',

@@ -3,7 +3,7 @@
  * docs/categories-simples.md#recettes-à-vérifier): a bank credit that pays an
  * open sales invoice. No accounting rule of its own: the entry is the usual
  * payment of a receivable (bank 512 debit, the invoice's customer account
- * 411 credit with the customer's auxiliary account, PCG art. 932-1), and the
+ * 411 credit with the customer's auxiliary account, PCG art. 1121-1), and the
  * payment is recorded on the invoice by the invoices module
  * (recordInvoicePayment, lib/invoices/invoice-payments.service.ts), which
  * letters the invoice once its payments cover it.

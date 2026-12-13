@@ -65,20 +65,20 @@ export function simplifiedRegimeCheck(input: SimplifiedRegimeTurnover): Simplifi
   const source = 'CGI, art. 302 septies A bis, III et IV'
   const grace = (r: { keptAfterExcess: boolean }, ceilingCents: number) =>
     r.keptAfterExcess
-      ? `Le chiffre d'affaires de l'exercice précédent (${eur(previous)}) dépasse le seuil du régime simplifié d'imposition (${eur(ceilingCents)}) : le régime est conservé cette année, la première après le dépassement, et le régime réel normal s'applique l'an prochain si le seuil reste dépassé (${source}).`
+      ? `Le chiffre d'affaires de l'exercice précédent (${eur(previous)}) dépasse le seuil du régime simplifié d'imposition (${eur(ceilingCents)}) : le régime est conservé cette année, la première après le dépassement, et le régime réel normal s'applique l'an prochain si le seuil reste dépassé (${source}).`
       : null
   if (!sales.open) {
     return {
       ceilings,
       status: 'closed',
-      warning: `Le chiffre d'affaires des deux exercices précédents dépasse le seuil du régime simplifié d'imposition (${eur(ceilings.salesCents)} pour les ventes et l'hébergement, ${eur(ceilings.otherCents)} pour les autres activités) : la société relève du régime réel normal (liasse 2050), à renseigner dans ses régimes fiscaux (${source}).`,
+      warning: `Le chiffre d'affaires des deux exercices précédents dépasse le seuil du régime simplifié d'imposition (${eur(ceilings.salesCents)} pour les ventes et l'hébergement, ${eur(ceilings.otherCents)} pour les autres activités) : la société relève du régime réel normal (liasse 2050), à renseigner dans ses régimes fiscaux (${source}).`,
     }
   }
   if (!other.open) {
     return {
       ceilings,
       status: 'closed-unless-sales',
-      warning: `Le chiffre d'affaires des deux exercices précédents dépasse le seuil du régime simplifié d'imposition des activités autres que les ventes et l'hébergement (${eur(ceilings.otherCents)}) : si telle est l'activité principale de la société, elle relève du régime réel normal (liasse 2050). Kledg ne connaît pas l'activité principale (${source}).`,
+      warning: `Le chiffre d'affaires des deux exercices précédents dépasse le seuil du régime simplifié d'imposition des activités autres que les ventes et l'hébergement (${eur(ceilings.otherCents)}) : si telle est l'activité principale de la société, elle relève du régime réel normal (liasse 2050). Kledg ne connaît pas l'activité principale (${source}).`,
     }
   }
   return { ceilings, status: 'open', warning: grace(sales, ceilings.salesCents) ?? grace(other, ceilings.otherCents) }
@@ -96,6 +96,6 @@ export function microRegimeTurnoverCheck(input: { asOf: string; previousYear: Mi
   return {
     applies: false,
     warning:
-      "Le chiffre d'affaires des deux années précédentes dépasse les seuils du régime micro-entreprise : le bénéfice relève d'un régime réel, à renseigner dans les régimes fiscaux de la société (CGI, art. 50-0, 1).",
+      "Le chiffre d'affaires des deux années précédentes dépasse les seuils du régime micro-entreprise : le bénéfice relève d'un régime réel, à renseigner dans les régimes fiscaux de la société (CGI, art. 50-0, 1).",
   }
 }

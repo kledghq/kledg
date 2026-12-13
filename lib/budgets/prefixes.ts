@@ -1,6 +1,6 @@
 /**
  * Accounts of a budget line. A line names the start of an account number
- * (PCG art. 932-1: the first digit is the class, each following digit
+ * (PCG art. 1121-1: the first digit is the class, each following digit
  * subdivides it): "62" is every account of Autres services extérieurs,
  * "6226" only Honoraires. A budget covers the charges (class 6) and the
  * produits (class 7), the two classes of the compte de résultat

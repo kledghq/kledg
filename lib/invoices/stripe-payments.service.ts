@@ -15,7 +15,7 @@
  *   rule would book. The fee is its own line and stays with the rules.
  * - recordValidatedStripeInvoicePayments: once that entry is validated, the
  *   payment is recorded on the invoice (recordInvoicePayment), which letters
- *   it when the invoice is paid in full (PCG art. 420-1 to 420-3 on the
+ *   it when the invoice is paid in full (PCG art. 1214-41 on the
  *   customer accounts; lettering, art. 911-4).
  *
  * A Stripe credit note (381) keeps the ids of the refunds that paid it back

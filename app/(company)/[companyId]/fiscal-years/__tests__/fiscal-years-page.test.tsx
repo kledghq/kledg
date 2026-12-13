@@ -127,7 +127,7 @@ describe('fiscal years page: closing', () => {
     await user.click((await screen.findAllByRole('button', { name: 'Clôturer' }))[0])
 
     const dialog = await screen.findByRole('alertdialog')
-    // PCG art. 941-12: the result goes to 120 (profit) until the shareholders allocate it
+    // PCG art. 1211-12: the result goes to 120 (profit) until the shareholders allocate it
     expect(await within(dialog).findByText(/porté au compte/)).toHaveTextContent('120')
     expect(within(dialog).getByText('2 écritures en brouillon seront ignorées')).toBeInTheDocument()
     expect(within(dialog).getByText(/1 écriture d'ouverture de 2 lignes, pour 2 comptes de bilan/)).toBeInTheDocument()

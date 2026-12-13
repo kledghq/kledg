@@ -79,7 +79,7 @@ const recordAssessmentTool = draftTool({
   name: 'record_provision_assessment',
   title: 'Évaluer une provision à la clôture',
   summary:
-    'Records the balance a provision or an impairment requires at the closing of a fiscal year (best estimate reviewed at each closing, PCG art. 322-1), or, for the impairment of a fixed asset followed in Kledg, its current value: the impairment is then the excess of the net book value over it (PCG art. 214-15). Give exactly one of requiredBalance and currentValue. It replaces the assessment of that year; a draft entry linked to it is deleted, to be prepared again with prepare_year_end_entries; once its entry is validated, the change is refused (409) until the entry is reversed.',
+    'Records the balance a provision or an impairment requires at the closing of a fiscal year (best estimate reviewed at each closing, PCG art. 323-2), or, for the impairment of a fixed asset followed in Kledg, its current value: the impairment is then the excess of the net book value over it (PCG art. 214-15). Give exactly one of requiredBalance and currentValue. It replaces the assessment of that year; a draft entry linked to it is deleted, to be prepared again with prepare_year_end_entries; once its entry is validated, the change is refused (409) until the entry is reversed.',
   never: NEVER_VALIDATES,
   amounts: 'euros',
   input: {

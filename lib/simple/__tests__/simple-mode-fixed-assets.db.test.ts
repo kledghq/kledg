@@ -5,7 +5,7 @@
  * - confirming a purchase the user will use more than a year books it to
  *   the fixed asset account and creates the fixed asset in the same
  *   transaction: amount excluding the recovered VAT, transaction date as
- *   acquisition and depreciation start (PCG art. 214-13), linear over the
+ *   acquisition and depreciation start (PCG art. 214-12), linear over the
  *   usual life of the category (BOI-BIC-AMT-10-40-30), linked to the entry
  *   and recorded on the simple mode row;
  * - a consumable answer or a purchase under 500 € HT creates none;

@@ -1,6 +1,6 @@
 /**
  * Categories of expense report lines: the label shown, the expense account
- * proposed (PCG art. 932-1, liste des comptes) and the VAT rule that applies
+ * proposed (PCG art. 1121-1, liste des comptes) and the VAT rule that applies
  * (vat-recovery.ts). Pure module (its one import is pure too): the line
  * editor and the server share it.
  *

@@ -61,7 +61,7 @@ async function yearFigures(companyId: string, fy: YearRow) {
   // 120 / 129 carried forward and not allocated yet: the previous year's result.
   const unallocatedPreviousCents = credit((c) => c.startsWith('120') || c.startsWith('129'))
   const revenueCents = credit((c) => c.startsWith('70'))
-  // Capitaux propres (PCG art. 934-1): classes 10 to 14, with the result of the year not yet allocated
+  // Capitaux propres (PCG art. 1141-1): classes 10 to 14, with the result of the year not yet allocated
   const { equityCents } = equityFromBalances(rows)
   balances.equityCents = equityCents
   const sheet = await generateBalanceSheet(companyId, fy.id, 'complete')

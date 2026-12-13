@@ -99,7 +99,7 @@ export function fixedAssetDocument(report: FixedAssetReport, company: { name: st
     ...(report.warnings.length > 0 ? [{ kind: 'list' as const, items: report.warnings }] : []),
     {
       kind: 'note',
-      text: "Montants lus dans les écritures validées de l'exercice (à-nouveaux compris, écriture de clôture exclue). Les cadres B (amortissements dérogatoires) et C (charges réparties) du 2055-SD sont sur la page Liasse fiscale ; la colonne « valeur d'origine » des immobilisations réévaluées n'est pas suivie par Kledg. Les plus et moins-values viennent des sorties enregistrées au registre (amortissements jusqu'au jour de la sortie). Formulaires DGFiP n° 2054-SD, 2055-SD, 2033-C-SD et 2059-A-SD, édition 2026.",
+      text: "Montants lus dans les écritures validées de l'exercice (à-nouveaux compris, écriture de clôture exclue). Les cadres B (amortissements dérogatoires) et C (charges réparties) du 2055-SD sont sur la page Liasse fiscale ; la colonne « valeur d'origine » des immobilisations réévaluées n'est pas suivie par Kledg. Les plus et moins-values viennent des sorties enregistrées au registre (amortissements jusqu'au jour de la sortie). Formulaires DGFiP n° 2054-SD, 2055-SD, 2033-C-SD et 2059-A-SD, édition 2026.",
     },
   ]
   return {

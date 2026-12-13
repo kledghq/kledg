@@ -1,7 +1,7 @@
 /**
  * Depreciation table of a fiscal year (calculateDepreciationTable), with a
  * mocked Prisma: recorded allowances win over the plan, the plan (linear,
- * prorata temporis in days, PCG art. 214-13 and BOFiP
+ * prorata temporis in days, PCG art. 214-12 and BOFiP
  * BOI-BIC-AMT-20-20-20-10) fills the years without records, the year's
  * allowance never goes past the depreciable base, and allowances without an
  * accounting entry are counted as not booked.

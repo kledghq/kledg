@@ -26,7 +26,7 @@ Les montants sont les soldes des comptes de l'exercice tirés des écritures
 validées, **écriture de clôture exclue** (journal CL) : exactement les totaux
 du compte de résultat et du bilan (`loadStatementAccounts`). L'exercice
 précédent est celui qui commence juste avant, sur toute sa durée. Le compte de
-chaque ligne est reconnu par son début de numéro (PCG, art. 932-1), le plus
+chaque ligne est reconnu par son début de numéro (PCG, art. 1121-1), le plus
 long gagnant : `6097` va au coût des marchandises, `609` aux consommations.
 
 Les numéros sont ceux du PCG en vigueur (règlement ANC 2014-03 modifié par le

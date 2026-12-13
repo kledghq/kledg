@@ -8,7 +8,7 @@ En mode simple, l'utilisateur confirme une **catégorie en langage courant** pou
 
 `lib/simple/categories.ts` compte 72 catégories, regroupées pour la recherche : Locaux, Équipement, Achats et sous-traitance, Communication et logiciels, Déplacements et repas, Véhicule, Services et honoraires, Banque et finances, Personnel et dirigeant, Impôts et taxes, Mouvements d'argent, Recettes ; s'y ajoutent les **remboursements de dépenses** (voir [Recettes à vérifier](#recettes-à-vérifier)). Chacune donne :
 
-- le **compte du PCG 2026** (art. 932-1, liste des comptes) parmi ceux que Kledg crée dans chaque plan (comptes de quatre chiffres au plus, plus 44562, 44566 et 44571) ;
+- le **compte du PCG 2026** (art. 1121-1, liste des comptes) parmi ceux que Kledg crée dans chaque plan (comptes de quatre chiffres au plus, plus 44562, 44566 et 44571) ;
 - le **taux de TVA par défaut** (CGI art. 278 : 20 % ; art. 279 : 10 % pour la restauration et le transport de voyageurs ; art. 278-0 bis : 5,5 % pour les livres), remplacé par la TVA que la banque a lue sur le justificatif quand elle en donne une plausible (au plus 20 % de la base ; zéro seulement avec un taux de 0 %, `lib/banking/bank-vat.ts`, la règle des règles d'affectation aussi) ;
 - la **règle de récupération de la TVA**, celle des notes de frais (`lib/expense-reports/vat-recovery.ts`) ;
 - une phrase d'aide, des mots-clés de recherche et la **source** (article du PCG, article du CGI ou BOFiP).
@@ -65,8 +65,8 @@ Quand l'utilisateur répond « Oui » à « Allez-vous l'utiliser plus d'un an ?
 
 - **libellé** : la catégorie et la contrepartie (« Matériel informatique (Apple Store Opera) ») ;
 - **valeur d'acquisition** : la ligne au débit du compte d'immobilisation, hors TVA récupérée (PCG art. 213-1 ; la TVA non récupérable reste dans le coût) ;
-- **date d'acquisition et début d'amortissement** : la date de la transaction, le bien étant mis en service le jour de son paiement (PCG art. 214-13) ;
-- **amortissement linéaire** sur la durée par défaut de la catégorie (`lib/simple/asset-lifetimes.ts`), au crédit du 2815 ou du 2818, en dotation au 6811 (PCG art. 932-1) ;
+- **date d'acquisition et début d'amortissement** : la date de la transaction, le bien étant mis en service le jour de son paiement (PCG art. 214-12) ;
+- **amortissement linéaire** sur la durée par défaut de la catégorie (`lib/simple/asset-lifetimes.ts`), au crédit du 2815 ou du 2818, en dotation au 6811 (PCG art. 1121-1) ;
 - **payée** (le paiement est la transaction bancaire), avec un commentaire qui rappelle d'où elle vient.
 
 | Catégorie | Compte | Amortissement | Durée | Source |
@@ -140,7 +140,7 @@ Pour chaque crédit, Kledg cherche d'abord la facture de vente ouverte qu'il pai
 
 La facture passe avant toute catégorie, même avant une règle d'affectation : une vente déjà facturée n'est jamais comptée deux fois.
 
-Confirmer n'ajoute **aucune règle comptable** : l'écriture est le règlement d'une créance, au journal BQ, dans l'exercice de la date du crédit, ligne de banque au débit du 512 du compte bancaire de la transaction (son compte 512 associé, sinon le compte bancaire par défaut de la société, `lib/banking/ledger-account.ts`) et ligne client au crédit du compte client de la facture (même numéro, 411 ou son sous-compte, PCG art. 932-1), avec le compte auxiliaire du client. Le règlement est ensuite enregistré sur la facture par le module des factures (`recordInvoicePayment`, [factures et tiers](factures-et-tiers.md)), qui lettre la facture avec ses règlements quand ils la couvrent ; un paiement partiel reste sans lettrage, et la TVA d'une prestation exigible à l'encaissement passe de 44574 à 44571 (CGI art. 269, 2, c). Le module n'enregistre un règlement que depuis une écriture validée :
+Confirmer n'ajoute **aucune règle comptable** : l'écriture est le règlement d'une créance, au journal BQ, dans l'exercice de la date du crédit, ligne de banque au débit du 512 du compte bancaire de la transaction (son compte 512 associé, sinon le compte bancaire par défaut de la société, `lib/banking/ledger-account.ts`) et ligne client au crédit du compte client de la facture (même numéro, 411 ou son sous-compte, PCG art. 1121-1), avec le compte auxiliaire du client. Le règlement est ensuite enregistré sur la facture par le module des factures (`recordInvoicePayment`, [factures et tiers](factures-et-tiers.md)), qui lettre la facture avec ses règlements quand ils la couvrent ; un paiement partiel reste sans lettrage, et la TVA d'une prestation exigible à l'encaissement passe de 44574 à 44571 (CGI art. 269, 2, c). Le module n'enregistre un règlement que depuis une écriture validée :
 
 - sans validation par le comptable, l'écriture est validée aussitôt et le règlement enregistré dans la foulée ;
 - avec la validation par le comptable (ou pour un assistant, toujours en brouillon), l'écriture reste en brouillon et la ligne `simple_mode_entries` garde la facture (`invoiceId`) : le règlement est enregistré quand l'écriture est validée, par la validation habituelle (`validateEntries`, `updateDraftEntry`, donc la validation en masse, le formulaire d'écriture et l'outil MCP `validate_entries`). La liste Saisies du mode simple montre « Paiement de la facture n° ... » et si le règlement est enregistré.
@@ -151,17 +151,17 @@ Un refus du module des factures après la validation (facture payée entre-temps
 
 | Catégorie | Compte | TVA | Source |
 | --- | --- | --- | --- |
-| Ventes de prestations, de marchandises, de produits fabriqués | 706, 707, 701 | collectée au taux de la facture (44571), voir la question | PCG art. 932-1 ; CGI art. 278 à 281 nonies |
-| Paiement d'une facture déjà enregistrée (hors module des factures) | 411 | aucune | PCG art. 932-1 |
-| Subvention d'exploitation (région, État, Bpifrance, CAF, ASP, France Travail) | 741 | hors champ (subvention sans contrepartie, BOI-TVA-BASE-10-10-10) | PCG art. 932-1, compte 74 |
-| Intérêts reçus | 768 | exonérés (CGI art. 261 C, 1°) | PCG art. 932-1 |
-| Indemnités et remboursements reçus (assurance) | 758 | aucune | PCG art. 932-1 |
-| Argent versé par un associé ou le dirigeant | 455, 1013 ou 706 selon la réponse | sur une vente seulement | PCG art. 932-1 ; C. com. art. L223-32, L225-127 |
-| Apport en capital | 1013 | aucune | PCG art. 932-1 |
-| Emprunt reçu (banque, Bpifrance) | 164 | aucune | PCG art. 932-1 |
-| Remboursement de TVA | 44567, jamais son compte parent | aucune | PCG art. 944-44 ; BOI-TVA-DED-50-20-20 |
-| Dépôt de garantie rendu | 275 | aucune | PCG art. 932-1 |
-| Dépôt d'espèces | 53 | aucune | PCG art. 932-1 |
+| Ventes de prestations, de marchandises, de produits fabriqués | 706, 707, 701 | collectée au taux de la facture (44571), voir la question | PCG art. 1121-1 ; CGI art. 278 à 281 nonies |
+| Paiement d'une facture déjà enregistrée (hors module des factures) | 411 | aucune | PCG art. 1121-1 |
+| Subvention d'exploitation (région, État, Bpifrance, CAF, ASP, France Travail) | 741 | hors champ (subvention sans contrepartie, BOI-TVA-BASE-10-10-10) | PCG art. 1121-1, compte 74 |
+| Intérêts reçus | 768 | exonérés (CGI art. 261 C, 1°) | PCG art. 1121-1 |
+| Indemnités et remboursements reçus (assurance) | 758 | aucune | PCG art. 1121-1 |
+| Argent versé par un associé ou le dirigeant | 455, 1013 ou 706 selon la réponse | sur une vente seulement | PCG art. 1121-1 ; C. com. art. L223-32, L225-127 |
+| Apport en capital | 1013 | aucune | PCG art. 1121-1 |
+| Emprunt reçu (banque, Bpifrance) | 164 | aucune | PCG art. 1121-1 |
+| Remboursement de TVA | 44567, jamais son compte parent | aucune | PCG art. 1214-44 ; BOI-TVA-DED-50-20-20 |
+| Dépôt de garantie rendu | 275 | aucune | PCG art. 1121-1 |
+| Dépôt d'espèces | 53 | aucune | PCG art. 1121-1 |
 
 Le **remboursement de TVA** solde le crédit de TVA reporté (44567), que la déclaration de TVA lit sur ce compte ([déclarations de TVA](declarations-tva.md)) : il n'est jamais passé sur le compte parent 4456, et sans compte 44567 dans le plan (créé par la liquidation d'une déclaration en crédit), la confirmation est refusée avec le message habituel du plan incomplet.
 

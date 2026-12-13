@@ -47,9 +47,9 @@ describe('barème', () => {
   // GAPS 65: the sources cited art. 1679 A of 2024 under "24 256 € en 2026" and a version of art. 231 that ended on 1 July 2026.
   it('cites art. 231 and 1679 A in the version that holds the amounts of the year', () => {
     const of = (year: number) => Object.fromEntries(payrollTaxSources(year).map((s) => [s.url.slice(-20), s.label]))
-    expect(of(2026).LEGIARTI000054370158).toMatch(/CGI, art\. 231 .*seuils de 2026 : 9 229 € et 18 423 €/)
+    expect(of(2026).LEGIARTI000054370158).toMatch(/CGI, art\. 231 .*seuils de 2026\s: 9 229 € et 18 423 €/)
     expect(of(2026).LEGIARTI000054373070).toBe('CGI, art. 1679 A (abattement des associations, 24 256 € en 2026)')
-    expect(of(2025).LEGIARTI000051764961).toMatch(/seuils de 2025 : 9 147 € et 18 259 €/)
+    expect(of(2025).LEGIARTI000051764961).toMatch(/seuils de 2025\s: 9 147 € et 18 259 €/)
     expect(of(2025).LEGIARTI000053278878).toBe('CGI, art. 1679 A (abattement des associations, 24 041 € en 2025)')
     // A year without a scale falls back to the articles in force, without amounts.
     expect(of(2027).LEGIARTI000054373070).toBe('CGI, art. 1679 A (abattement des associations)')

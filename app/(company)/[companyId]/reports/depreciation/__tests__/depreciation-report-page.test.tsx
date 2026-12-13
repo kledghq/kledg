@@ -1,7 +1,7 @@
 /**
  * Tableau d'amortissement page: the table of a fiscal year, the unposted
  * annuities and their generation (dotations aux amortissements, 68 / 28,
- * PCG art. 214-13, 942-28 and 946-68), and the CSV export. fetch is mocked.
+ * PCG art. 214-13, 1212-28 and 1221-68), and the CSV export. fetch is mocked.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

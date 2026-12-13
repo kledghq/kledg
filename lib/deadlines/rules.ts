@@ -245,7 +245,7 @@ export const RULES = {
     category: 'salaires',
     form: '2502',
     summary:
-      "La déclaration annuelle 2502 des salaires d'une année est déposée, avec le solde de la taxe, au plus tard le 15 janvier de l'année suivante ; il est admis qu'elle le soit jusqu'au 31 janvier. Après une cession ou une cessation d'activité, elle est déposée dans les soixante jours ; après le décès de l'employeur, dans les six mois ; dans les deux cas au plus tard le 15 janvier de l'année suivante. Rien à déposer quand la taxe n'est pas due (franchise de 1 200 €, abattement des associations).",
+      "La déclaration annuelle 2502 des salaires d'une année est déposée, avec le solde de la taxe, au plus tard le 15 janvier de l'année suivante ; il est admis qu'elle le soit jusqu'au 31 janvier. Après une cession ou une cessation d'activité, elle est déposée dans les soixante jours ; après le décès de l'employeur, dans les six mois ; dans les deux cas au plus tard le 15 janvier de l'année suivante. Rien à déposer quand la taxe n'est pas due (franchise de 1 200 €, abattement des associations).",
     sources: [CGI_231, CGI_ANN3_369, BOI_TS_DECLA],
   },
   bpf: {
@@ -253,7 +253,7 @@ export const RULES = {
     category: 'formation',
     form: 'BPF (cerfa 10443)',
     summary:
-      "Un organisme de formation adresse avant le 30 avril de chaque année le bilan pédagogique et financier de son dernier exercice clos ; il peut l'adresser par voie dématérialisée, sur Mon Activité Formation. Le ministère prolonge la campagne chaque année par annonce, sans texte (jusqu'au 31 mai en 2026). Sans bilan, la déclaration d'activité devient caduque (art. L6351-6).",
+      "Un organisme de formation adresse avant le 30 avril de chaque année le bilan pédagogique et financier de son dernier exercice clos ; il peut l'adresser par voie dématérialisée, sur Mon Activité Formation. Le ministère prolonge la campagne chaque année par annonce, sans texte (jusqu'au 31 mai en 2026). Sans bilan, la déclaration d'activité devient caduque (art. L6351-6).",
     sources: [R6352_23],
   },
   approbation: {

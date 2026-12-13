@@ -54,7 +54,7 @@ export interface CandidateTransaction {
   ledgerAccountCode: string | null
 }
 
-/** Whether a line books on a bank account (class 51, PCG art. 932-1). */
+/** Whether a line books on a bank account (class 51, PCG art. 1121-1). */
 const isBankLineCode = (code: string): boolean => code.startsWith('51')
 
 const DAY_MS = 86_400_000

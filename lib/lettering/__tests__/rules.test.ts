@@ -1,6 +1,6 @@
 /**
  * Lettering rules (lib/lettering/rules.ts): which accounts are lettered
- * (PCG art. 944-40 and 944-46, comptes de tiers), the code sequence written
+ * (PCG art. 1214-40 and 1214-46, comptes de tiers), the code sequence written
  * to FEC EcritureLet (LPF art. A47 A-1) and the balanced-only selection.
  */
 

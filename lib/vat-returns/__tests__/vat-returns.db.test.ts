@@ -12,7 +12,7 @@
  *   settlement idempotent (created, unchanged, replaced, validated), the
  *   filing record, the exports, the franchise company with nothing to
  *   file, the simple home's TVA à payer, the routes for every role.
- * Fictitious data. Sources: 3310-CA3-SD and its notice, PCG art. 944-44
+ * Fictitious data. Sources: 3310-CA3-SD and its notice, PCG art. 1214-44
  * and 1031-3, CGI art. 287 and 293 B.
  */
 

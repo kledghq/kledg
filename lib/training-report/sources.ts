@@ -15,7 +15,7 @@ export interface TrainingReportSource {
 export const TRAINING_REPORT_SOURCES = {
   l6352_11: { label: 'Code du travail, art. L6352-11 (bilan pédagogique et financier annuel)', url: 'https://code.travail.gouv.fr/code-du-travail/l6352-11' },
   r6352_22: { label: 'Code du travail, art. R6352-22 (contenu : activités de l’exercice comptable, stagiaires, heures, fonds reçus)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000039355607' },
-  r6352_23: { label: 'Code du travail, art. R6352-23 (envoi avant le 30 avril de chaque année ; le bilan peut être adressé par voie dématérialisée, par le téléservice)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043766609' },
+  r6352_23: { label: 'Code du travail, art. R6352-23 (envoi avant le 30 avril de chaque année ; le bilan peut être adressé par voie dématérialisée, par le téléservice)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043766609' },
   l6351_6: { label: 'Code du travail, art. L6351-6 (déclaration d’activité caduque sans bilan ou sans activité)', url: 'https://code.travail.gouv.fr/code-du-travail/l6351-6' },
   cerfa: { label: 'Formulaire cerfa n° 10443*17 (bilan pédagogique et financier)', url: 'https://www.formulaires.service-public.gouv.fr/gf/cerfa_10443_17.do' },
   notice: { label: 'Notice n° 50199#17 (cadres A à H, comptes 6411, 604 et 6226)', url: 'https://www.formulaires.service-public.gouv.fr/gf/getNotice.do?cerfaNotice=50199&cerfaFormulaire=10443' },

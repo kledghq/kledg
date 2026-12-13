@@ -40,7 +40,7 @@ export interface Form2055Input {
 }
 
 const DEROGATORY = '145'
-const NO_SPLIT = "Le compte 145 ne dit ni l'immobilisation ni la cause du mouvement (différentiel de durée, mode dégressif, amortissement fiscal exceptionnel) : ventilez les totaux ci-dessus dans les lignes du cadre B."
+const NO_SPLIT = "Le compte 145 ne dit ni l'immobilisation ni la cause du mouvement (différentiel de durée, mode dégressif, amortissement fiscal exceptionnel) : ventilez les totaux ci-dessus dans les lignes du cadre B."
 
 function deferredRow(id: string, label: string, prefix: string, dotationBox: string, closingBox: string, accounts: readonly AccountYear[]): { row: LiasseRow; used: boolean } {
   const list = accounts.filter((a) => a.code.startsWith(prefix))
@@ -99,7 +99,7 @@ export function buildForm2055(input: Form2055Input): LiasseForm {
   return {
     id: '2055-BC',
     number: '2055-SD',
-    title: 'Amortissements : cadres B et C',
+    title: 'Amortissements : cadres B et C',
     sections: [
       { id: 'derogatory', title: 'Cadre B. Mouvements affectant la provision pour amortissements dérogatoires', columns: ['Ligne', 'Dotations', 'Reprises', 'Mouvement net'], rows: [split, totals] },
       {
@@ -111,6 +111,6 @@ export function buildForm2055(input: Form2055Input): LiasseForm {
     ],
     checks: [],
     warnings: [],
-    required: { value: true, reason: used ? null : "Aucun amortissement dérogatoire (compte 145) ni charge répartie (comptes 4816 et 169) dans les écritures : cadres B et C à zéro." },
+    required: { value: true, reason: used ? null : "Aucun amortissement dérogatoire (compte 145) ni charge répartie (comptes 4816 et 169) dans les écritures : cadres B et C à zéro." },
   }
 }

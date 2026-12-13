@@ -63,7 +63,7 @@ const VIEW = {
   settings: { estimatedTaxationPercent: null, assujettissementPercent: 100, incurredVatCents: null, note: null },
   accountSettings: [],
   hints: ['Des ventes sans TVA ni exonération sont à classer.'],
-  sources: [{ label: 'CGI, annexe II, art. 206', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000036174761/' }],
+  sources: [{ label: 'CGI, annexe II, art. 206', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049904359/' }],
 }
 
 let fetchMock: ReturnType<typeof vi.fn>

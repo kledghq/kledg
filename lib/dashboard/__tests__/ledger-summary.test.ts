@@ -1,7 +1,7 @@
 /**
  * Dashboard indicators from account totals (lib/dashboard/ledger-summary.ts).
- * Sources: PCG art. 821-1 (produits class 7, charges class 6), art. 932-1
- * (account numbering), art. 944-44 (comptes 445), cerfa 2052 lines FC, FS
+ * Sources: PCG art. 821-1 (produits class 7, charges class 6), art. 1121-1
+ * (account numbering), art. 1214-44 (comptes 445), cerfa 2052 lines FC, FS
  * and FT (marge commerciale).
  */
 

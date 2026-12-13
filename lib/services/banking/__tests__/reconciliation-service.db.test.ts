@@ -1,7 +1,7 @@
 /**
  * Automatic bank reconciliation against PostgreSQL
  * (lib/services/banking/reconciliation-service.ts, skipped without the test
- * database server): a bank line of an entry (class 51, PCG art. 932-1)
+ * database server): a bank line of an entry (class 51, PCG art. 1121-1)
  * matches a transaction of the same amount to the cent, on the opposite side,
  * within one calendar day; one entry reconciles one transaction, a
  * transaction whose entry was deleted is released, and a second run links

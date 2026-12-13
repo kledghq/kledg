@@ -46,7 +46,7 @@ export const CLAIMANT_KIND_LABELS: Record<'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE', 
 }
 
 /**
- * Account credited by default for each kind of claimant (PCG art. 932-1,
+ * Account credited by default for each kind of claimant (PCG art. 1121-1,
  * liste des comptes, classe 4):
  * - a salarié: 421 "Personnel, rémunérations dues", where the company
  *   records what it owes its staff;

@@ -7,7 +7,7 @@
  *   (6°), 80 % on passenger car fuel (CGI art. 298, 4, 1°, a), gifts up to
  *   73 € TTC (3°; ann. IV art. 28-00 A); prorata of an exempt company
  *   (its provisional coefficient de déduction, lib/vat-deduction/coefficient.ts);
- * - 44562 on fixed assets, 44566 otherwise, 44571 collected (PCG art. 944-44);
+ * - 44562 on fixed assets, 44566 otherwise, 44571 collected (PCG art. 1214-44);
  * - counterpart lines always sum to the bank amount, on the opposite side.
  */
 

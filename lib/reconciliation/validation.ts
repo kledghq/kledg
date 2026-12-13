@@ -5,7 +5,7 @@
  *
  * The entry is the locked bank line plus the counterpart lines the user
  * types. The bank line is fixed by the transaction: account 512 (PCG art.
- * 932-1, classe 5 "Comptes financiers"), debited when money comes in,
+ * 1121-1, classe 5 "Comptes financiers"), debited when money comes in,
  * credited when it goes out, for the exact transaction amount.
  *
  * All amounts are integer cents: totals are exact, never float sums.
@@ -78,9 +78,9 @@ export const MESSAGES = {
  */
 export const MAX_VAT_RATE_PERCENT = 20
 
-/** Deductible VAT (PCG art. 944-44: 44562 on fixed assets, 44566 on goods and services). */
+/** Deductible VAT (PCG art. 1214-44: 44562 on fixed assets, 44566 on goods and services). */
 export const isDeductibleVatAccount = (code: string) => code.startsWith('44562') || code.startsWith('44566')
-/** Collected VAT (PCG art. 944-44: 44571). */
+/** Collected VAT (PCG art. 1214-44: 44571). */
 export const isCollectedVatAccount = (code: string) => code.startsWith('44571')
 /** Any VAT account (4452 autoliquidation, 4455 to pay, 4456 deductible, 4457 collected, 4458 to settle). */
 export const isVatAccount = (code: string) => code.startsWith('445')
@@ -209,7 +209,7 @@ const net = (line: ReconciliationLine) => (line.debitCents ?? 0) - (line.creditC
 /**
  * VAT consistency of the counterpart lines:
  * - deductible or collected VAT needs a tax-free base line (a VAT line alone
- *   is not an operation, PCG art. 944-44);
+ *   is not an operation, PCG art. 1214-44);
  * - that VAT cannot exceed 20 % of the base (CGI art. 278, highest rate),
  *   with one cent of rounding per VAT line.
  * VAT settlements (4455, 44567, 4458...) are not taxed operations and are not checked.

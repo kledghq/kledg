@@ -562,7 +562,7 @@ export async function confirmExpense(companyId: string, transactionId: string, i
             acquisitionValue: centsToDecimal(asset.acquisitionCents),
             depreciationMethod: 'linear',
             depreciationDuration: asset.years,
-            // Put into service the day it is paid (PCG art. 214-13)
+            // Put into service the day it is paid (PCG art. 214-12)
             depreciationStartDate: prepared.date,
             assetAccountId: asset.assetAccountId,
             depreciationAccountId: asset.depreciationAccountId,

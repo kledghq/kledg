@@ -93,10 +93,10 @@ TVA (référence `TVA-...`, ou toute écriture qui touche 4455, ou qui solde
 44567 avec la TVA collectée ou déductible) ne sont pas des opérations de la
 période et sont laissées de côté.
 
-| Compte (PCG art. 944-44 ; une subdivision compte comme sa racine, 445710 comme 44571) | Lecture |
+| Compte (PCG art. 1214-44 ; une subdivision compte comme sa racine, 445710 comme 44571) | Lecture |
 | --- | --- |
 | 4457 TVA collectée (44571), sauf 44574, 44578 et 44579 | TVA due sur les ventes de la période |
-| 44579 TVA collectée due dans un autre État membre (guichet unique) | TVA des ventes à des particuliers taxées dans un autre État membre (CGI art. 258 A, 259 D et 259 B ; déclarée au guichet unique OSS, CGI art. 298 sexdecies G). Jamais sur la CA3 ni la CA12 : leur base va en E3 (biens) ou E2 (services) de la CA3, en 3A ou 03 de la CA12. Sous-compte de 44571 ouvert par Kledg (PCG art. 933-1). Voir [guichet unique OSS](#guichet-unique-oss) |
+| 44579 TVA collectée due dans un autre État membre (guichet unique) | TVA des ventes à des particuliers taxées dans un autre État membre (CGI art. 258 A, 259 D et 259 B ; déclarée au guichet unique OSS, CGI art. 298 sexdecies G). Jamais sur la CA3 ni la CA12 : leur base va en E3 (biens) ou E2 (services) de la CA3, en 3A ou 03 de la CA12. Sous-compte de 44571 ouvert par Kledg (PCG art. 1131-1). Voir [guichet unique OSS](#guichet-unique-oss) |
 | 44574 TVA collectée en attente d'encaissement | Pas encore due : les prestations de services sont taxées à l'encaissement (CGI art. 269, 2, c). Elle est déclarée quand le règlement de la facture la vire au 44571 ([factures et tiers](factures-et-tiers.md)) ; la page affiche le montant en attente |
 | 4452 TVA due intracommunautaire | TVA autoliquidée : acquisitions intracommunautaires de biens (CGI art. 256 bis) et services d'un prestataire non établi en France (CGI art. 283, 2). La TVA déductible correspondante est au 4456 de la même écriture ; son sous-compte 44528 porte la TVA due au titre de l'article 283, 1, second alinéa (lignes B4 et AB), son sous-compte 44527 la TVA des importations (CGI art. 1695, II ; lignes A4, I1 à I6 et 24) |
 | 44562 TVA sur immobilisations | TVA déductible, ligne 19 de la CA3, ligne 23 de la CA12 |
@@ -373,7 +373,7 @@ incomplets : la page et le mode simple parlent alors d'estimation.
 « Préparer l'écriture » (droit `entries:create`) crée un **brouillon** au
 journal OD daté du dernier jour de la période, référence `TVA-<formulaire>-<période>`
 (`TVA-CA3-2026-09`), dans l'exercice qui contient ce jour
-(`lib/vat-returns/settlement.ts`, PCG art. 944-44) :
+(`lib/vat-returns/settlement.ts`, PCG art. 1214-44) :
 
 - débit de chaque compte de TVA collectée (4457 sauf 44574) et de 4452 par
   son mouvement net de la période, crédit de 44562, 44566 et 44563 par le
@@ -497,4 +497,4 @@ Outils MCP ([mcp.md](mcp.md)) : `get_vat_return` et `get_oss_return` (lecture) e
 - [CGI, art. 287](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048826856) (déclarations), [art. 293 B](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000045035275) (franchise en base), art. 269, 2, c (exigibilité des services), art. 256 bis et 283 (autoliquidation), art. 278 à 281 nonies (taux)
 - CGI, art. 298 sexdecies G (guichet unique), art. 258 A, 259 B et 259 D (ventes à distance et services aux particuliers de l'Union) ; [directive 2006/112/CE, art. 369a à 369k](https://eur-lex.europa.eu/legal-content/FR/TXT/?uri=CELEX:32006L0112) (régime de l'Union)
 - [Suppression du régime simplifié de TVA au 1er janvier 2027](https://www.impots.gouv.fr/actualite/le-regime-simplifie-dimposition-la-tva-est-supprime-compter-du-1er-janvier-2027)
-- PCG, art. 944-44 (comptes de taxes sur le chiffre d'affaires) et art. 1031-3 (validation des écritures)
+- PCG, art. 1214-44 (comptes de taxes sur le chiffre d'affaires) et art. 1031-3 (validation des écritures)

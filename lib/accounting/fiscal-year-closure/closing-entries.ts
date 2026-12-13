@@ -5,7 +5,7 @@
  * 1. Closing entry (journal CL, last day of the year): every class 6 and 7
  *    account is brought to zero and the difference, the result of the year,
  *    is booked in 120 "Résultat de l'exercice - bénéfice" (credit) or 129
- *    "Résultat de l'exercice - perte" (debit) (PCG art. 941-12, compte 12).
+ *    "Résultat de l'exercice - perte" (debit) (PCG art. 1211-12, compte 12).
  *    The result stays there until the shareholders decide its allocation
  *    (affectation to accounts 106, 11 or 457).
  * 2. Opening entry (journal AN, first day of the next year): the balance of

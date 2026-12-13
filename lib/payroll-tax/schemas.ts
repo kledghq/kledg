@@ -47,7 +47,7 @@ export const PayrollTaxDataSchema = z.object({
    */
   event: z
     .object({
-      kind: z.enum(['transfer_or_end', 'death'], { error: 'Événement inconnu : cession ou cessation, ou décès' }),
+      kind: z.enum(['transfer_or_end', 'death'], { error: 'Événement inconnu : cession ou cessation, ou décès' }),
       date: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Date invalide (AAAA-MM-JJ)').refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00.000Z`)) && new Date(`${v}T00:00:00.000Z`).toISOString().slice(0, 10) === v, 'Date invalide (AAAA-MM-JJ)'),
     })
     .nullable()

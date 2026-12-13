@@ -1,7 +1,7 @@
 /**
  * The settlement entry of a VAT return ("écriture de liquidation"), on plain
  * values: it clears the VAT accounts of the period and books what the
- * return declares, PCG art. 944-44 (4455 "Taxes sur le chiffre d'affaires à
+ * return declares, PCG art. 1214-44 (4455 "Taxes sur le chiffre d'affaires à
  * décaisser", 44567 "Crédit de TVA à reporter"):
  * - debit of the collected VAT (4457x except 44574) and of the
  *   self-assessed VAT (4452) of the period, credit of the deductible VAT
@@ -15,7 +15,7 @@
  *   carry (CA3 line 27, CA12 line 35);
  * - on a CA3 whose credit is partly or wholly refunded (#173): debit of
  *   44583 "Remboursement de taxes sur le chiffre d'affaires demandé" (PCG
- *   art. 944-44 and list of accounts art. 932-1) by the refund requested on
+ *   art. 1214-44 and list of accounts art. 1121-1) by the refund requested on
  *   form 3519 (line 26), only the rest (line 27 = line 25 - line 26, notice
  *   3310-NOT-CA3-SD n° 50449#29) on 44567: a credit whose refund is
  *   requested can no longer be carried (CGI ann. II art. 242-0 E,

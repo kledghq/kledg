@@ -2,7 +2,7 @@
  * Default depreciation of the fixed assets simple mode creates
  * (lib/simple/asset-lifetimes.ts). Usual rates of BOI-BIC-AMT-10-40-30
  * (I-B and I-C): mobilier 10 % (10 years), outillage 10 to 20 % (5 to 10
- * years); computer equipment 3 years by usage; accounts of PCG art. 932-1
+ * years); computer equipment 3 years by usage; accounts of PCG art. 1121-1
  * (2815, 2818, 6811), all seeded in every chart.
  */
 

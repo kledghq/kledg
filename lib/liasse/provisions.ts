@@ -19,7 +19,7 @@
  * The checks against the register, the balance sheet and the income
  * statement stay on the cents of the books.
  *
- * Accounts (PCG art. 932-1 as amended by règlement ANC 2022-06): 145
+ * Accounts (PCG art. 1121-1 as amended by règlement ANC 2022-06): 145
  * amortissements dérogatoires, other 14 provisions réglementées, 15
  * provisions pour risques et charges, 29 dépréciations des immobilisations,
  * 39 des stocks et en-cours, 491 des comptes clients, other 49 and 59 the
@@ -235,7 +235,7 @@ export interface IncomeStatementProvisions {
 
 /**
  * Dotations and reprises of provisions and dépréciations in the income
- * statement (PCG art. 946-68 and 947-78, chart amended by règlement ANC
+ * statement (PCG art. 1221-68 and 1222-78, chart amended by règlement ANC
  * 2022-06): 6815, 6816, 6817 and 7815, 7816, 7817 (exploitation); 6865,
  * 6866 and 7865, 7866 (financières); 6872 to 6876 and 7872 to 7876
  * (exceptionnelles). The amortissements (6811, 6861, 6862, 6871, 7811) are

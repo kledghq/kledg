@@ -25,7 +25,7 @@
  * the losses are noted is the one the approval falls in, and the exercices
  * Kledg does not hold yet are assumed to last twelve months.
  *
- * Capitaux propres are those of the balance sheet (PCG art. 934-1, classes
+ * Capitaux propres are those of the balance sheet (PCG art. 1141-1, classes
  * 10 to 14): capital, reserves, report à nouveau, result of the year,
  * investment grants and provisions réglementées.
  *

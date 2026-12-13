@@ -202,7 +202,7 @@ function calculateDepreciationSchedule(
   const schedule: DepreciationScheduleItem[] = []
 
   // Calculate total months of depreciation. A start after the first day of
-  // the month makes that month a prorata (PCG art. 214-13): the remainder
+  // the month makes that month a prorata (PCG art. 214-12): the remainder
   // falls in one more month after the last full year, so the plan still ends
   // on the full base, as in the server plan (lib/fixed-assets/depreciation-plan.ts).
   const firstMonthIsPartial = startDate.getDate() > 1

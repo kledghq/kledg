@@ -6,7 +6,7 @@
  * opening entry gives the start, credits are dotations, debits reprises, an
  * entry cancelled by its contre-passation of the same year is left out.
  *
- * Accounts (PCG art. 932-1 as amended by règlement ANC 2022-06), the most
+ * Accounts (PCG art. 1121-1 as amended by règlement ANC 2022-06), the most
  * specific prefix wins: 143 hausse des prix, 145 amortissements dérogatoires,
  * other 14 autres provisions réglementées; 1511 litiges, 1512 garanties,
  * 1514 amendes et pénalités, 1515 pertes de change, 1521 pensions, 1523

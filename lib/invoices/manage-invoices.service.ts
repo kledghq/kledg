@@ -467,7 +467,7 @@ function prepareLines(
     if (!isFrenchVatRateOn(line.vatRateBp, vat.issueDate)) errors.push(`Ligne ${n} : ${formatVatRate(line.vatRateBp)} n’est pas un taux de TVA français.`)
     // The regime of the invoice date decides (CGI art. 293 B, II; CIBS art. L233-3 from 2027: the franchise ends on the
     // day a ceiling is exceeded). An exempt company (isVatExempt) is not refused: its exemptions are per operation (CGI
-    // art. 261; CIBS art. L213-78 and following), a taxable sale carries VAT.
+    // art. 261; CIBS art. L213-78 and following from 1 January 2027), a taxable sale carries VAT.
     if (direction === 'SALE' && vat.franchise && line.vatRateBp !== 0) {
       errors.push(`Ligne ${n}\u00a0: le ${formatIsoDateFr(vat.issueDate)}, date de la facture, la société relève de la franchise en base de TVA (CGI art. 293 B)\u00a0: ses ventes sont sans TVA.`)
     }

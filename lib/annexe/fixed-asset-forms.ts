@@ -14,7 +14,7 @@
  * 2026 (liasse 2050, impots.gouv.fr) and 2033-C-SD 2026. The forms print the
  * digit zero as "Ø" in some codes ("ØG"): written "0" here.
  *
- * Account mapping (PCG art. 932-1, chart of accounts as amended by règlement
+ * Account mapping (PCG art. 1121-1, chart of accounts as amended by règlement
  * ANC 2022-06): prefixes, the most specific prefix wins, like the balance
  * sheet mapping (lib/reports/statements/allocation.ts). Gross values are the
  * accounts 20 to 27, except 269 and 279 (versements restant à effectuer,

@@ -18,7 +18,7 @@ import type { Deadline } from '@/lib/deadlines/types'
 export type DeclarationKind = 'file' | 'pay' | 'file-and-pay'
 
 const DECLARATION_KINDS: Record<string, DeclarationKind> = {
-  // The VAT is paid when the return is filed (CGI art. 1692): a CA3 or a CA12 is both.
+  // The VAT is paid when the return is filed (CGI art. 1692; CIBS art. L171-2 from 1 January 2027): a CA3 or a CA12 is both.
   'tva-ca3': 'file-and-pay',
   'tva-ca12': 'file-and-pay',
   'tva-acompte': 'pay',

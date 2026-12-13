@@ -6,7 +6,7 @@
  * - charge: the IS of the year (and the contribution sociale), debit of
  *   695 "Impôts sur les bénéfices", credit of 444 "État, impôts sur les
  *   bénéfices", journal OD, on the last day of the fiscal year, reference
- *   "IS-2026" (PCG art. 944-44 for 444; 695 in the list of accounts).
+ *   "IS-2026" (PCG art. 1214-44 for 444; 695 in the list of accounts).
  *   Credits d'impôt are booked by the user (their account depends on the
  *   credit);
  * - acompte n of the next fiscal year: debit of 444, credit of the bank

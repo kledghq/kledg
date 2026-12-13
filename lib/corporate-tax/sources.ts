@@ -14,7 +14,7 @@ export const CORPORATE_TAX_SOURCES = {
   cgi39: { label: 'CGI, art. 39 (charges déductibles ; 2 : sanctions et pénalités ; 4 : dépenses somptuaires)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542680' },
   cgi145: { label: 'CGI, art. 145 (régime des sociétés mères : 5 % du capital, titres nominatifs, deux ans)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051203497' },
   cgi209: { label: 'CGI, art. 209, I (report en avant des déficits : 1 000 000 € majorés de 50 %, limite relevée des abandons de créances reçus en conciliation ou en procédure collective)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048847486' },
-  cgi213: { label: 'CGI, art. 213 (l’impôt sur les sociétés et les taxes sur les véhicules ne sont pas déductibles)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006303491' },
+  cgi213: { label: 'CGI, art. 213 (l’impôt sur les sociétés et les taxes sur les véhicules ne sont pas déductibles)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373444' },
   cgi216: { label: 'CGI, art. 216, I (quote-part de frais et charges de 5 %)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048831340' },
   cgi219: { label: 'CGI, art. 219, I (taux normal de 25 %, taux réduit de 15 % jusqu’à 42 500 €)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542939' },
   cgi219LongTerm: {

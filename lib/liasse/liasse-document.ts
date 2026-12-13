@@ -108,7 +108,7 @@ export function liasseDocument(view: LiasseView): GeneratedDocument {
     },
     ...(view.warnings.length > 0 ? [{ kind: 'list' as const, items: view.warnings }] : []),
     ...view.forms.flatMap(formBlocks),
-    { kind: 'note', text: `Montants en euros, sans centimes : chaque montant est arrondi à l'euro le plus proche (0,50 € compte pour 1 €) et les totaux additionnent les montants arrondis. Montants lus dans les écritures validées de l'exercice (écriture de clôture exclue) et les fiches de la société. Sources : ${view.sources.map((s) => s.label).join(' ; ')}.` },
+    { kind: 'note', text: `Montants en euros, sans centimes : chaque montant est arrondi à l'euro le plus proche (0,50 € compte pour 1 €) et les totaux additionnent les montants arrondis. Montants lus dans les écritures validées de l'exercice (écriture de clôture exclue) et les fiches de la société. Sources : ${view.sources.map((s) => s.label).join(' ; ')}.` },
   ]
   return {
     header: [view.company.name, `SIREN ${view.company.siren.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')}`],

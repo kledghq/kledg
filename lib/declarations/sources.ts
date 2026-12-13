@@ -5,7 +5,7 @@
  *
  * | Deadline | Module | Fact | Locked in the tracker |
  * | --- | --- | --- | --- |
- * | CA3, CA12 (tva-ca3, tva-ca12) | VAT filing record (lib/vat-returns) | filed on the day recorded, paid the same day when an amount is due (CGI art. 1692: the VAT is paid with the return) | filed, paid |
+ * | CA3, CA12 (tva-ca3, tva-ca12) | VAT filing record (lib/vat-returns) | filed on the day recorded, paid the same day when an amount is due (CGI art. 1692, CIBS art. L171-2 from 1 January 2027: the VAT is paid with the return) | filed, paid |
  * | Liasse (2065) | Corporate tax filing (lib/corporate-tax) | filed | filed |
  * | IS acompte n | Acomptes paid of the exercice (lib/corporate-tax); not due when the filed return of its reference exercice shows an IS of 3 000 € or less (CGI art. 1668, 1) | paid, amount, not due | paid |
  * | Approval, filing of the accounts | Approval pack (lib/approval) | approved, filed with the greffe | filed |

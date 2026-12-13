@@ -96,7 +96,7 @@ export type SubscriptionKind = 'subscription' | 'recurring_charge'
 
 /**
  * Accounts whose payments recur without being subscriptions (PCG art.
- * 932-1): 16 emprunts et dettes assimilées, 42 personnel, 43 sécurité
+ * 1121-1): 16 emprunts et dettes assimilées, 42 personnel, 43 sécurité
  * sociale et autres organismes sociaux, 44 État et autres collectivités
  * publiques, 455 associés, comptes courants; and the charge accounts a
  * payment is sometimes booked to directly, without a third-party account:

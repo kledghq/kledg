@@ -6,7 +6,7 @@
  *
  * Booking a record writes a validated OD entry, debit the expense account
  * (6811, dotations aux amortissements) and credit the depreciation account
- * (28) (PCG art. 214-13; chart of accounts, comptes 6811 and 28), under the
+ * (28) (PCG art. 1221-68; chart of accounts, comptes 6811 and 28), under the
  * lock of the fiscal year row, so a record is never booked twice and never
  * in a closed year (PCG art. 1031-4).
  *
@@ -200,7 +200,7 @@ export async function linkDepreciationRecord(
     if (entryDate < new Date(record.fiscalYear.startDate) || entryDate > new Date(record.fiscalYear.endDate)) {
       throw new ValidationError("L'écriture doit être dans le même exercice fiscal que l'amortissement")
     }
-    // A depreciation allowance: a 68 debit and a 28 credit (PCG art. 214-13), else the allowance would never be booked (#135)
+    // A depreciation allowance: a 68 debit and a 28 credit (PCG art. 1221-68), else the allowance would never be booked (#135)
     const debits68 = entry.lines.some((l) => l.account.code.startsWith('68') && centsOf(l.debit) > 0)
     const credits28 = entry.lines.some((l) => l.account.code.startsWith('28') && centsOf(l.credit) > 0)
     if (!debits68 || !credits28) {
