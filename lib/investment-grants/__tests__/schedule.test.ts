@@ -3,15 +3,18 @@
  *
  * Sources: PCG art. 312-1 (same rhythm as the depreciation of the financed
  * asset; inalienability period; tenths without such a clause); CGI art. 42
- * septies and BOFiP BOI-BIC-PDSTK-10-30-10-20 (same spreading for tax, the
- * balance taken into the result when the asset is sold); chart of accounts
- * 139 and 747 (ANC 2022-06).
+ * septies, 1 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046868472:
+ * same spreading for tax, except the tenths, added "au bénéfice des dix
+ * années suivant celle de l'attribution de la subvention"; the balance taken
+ * into the result when the asset is sold); chart of accounts 139 and 747
+ * (ANC 2022-06).
  */
 
 import { describe, expect, it } from 'vitest'
 import { buildDepreciationPlan } from '@/lib/fixed-assets/depreciation-plan'
 import { cumulativeDepreciationCents } from '@/lib/fixed-assets/cumulative-depreciation'
-import { cumulativeTransferCents, transferDueCents, transferLines, GRANT_ACCOUNTS, type GrantTerms, type ScheduleYear } from '../schedule'
+import { investmentGrantShare } from '@kledg/law'
+import { cumulativeTransferCents, taxCumulativeTransferCents, taxTransferGapCents, transferDueCents, transferLines, GRANT_ACCOUNTS, type GrantTerms, type ScheduleYear } from '../schedule'
 import { PCG_ACCOUNTS } from '@/lib/accounting/pcg-data'
 
 const fy = (year: number): ScheduleYear => ({ year, startDate: `${year}-01-01`, endDate: `${year}-12-31` })
@@ -77,6 +80,53 @@ describe('grant financing a non-depreciable asset (PCG art. 312-1)', () => {
     expect(cumulativeTransferCents(terms, fy(2030), { grantYear: 2026 })).toBe(500_000)
     expect(cumulativeTransferCents(terms, fy(2035), { grantYear: 2026 })).toBe(1_000_000)
     expect(cumulativeTransferCents(terms, fy(2040), { grantYear: 2026 })).toBe(1_000_000)
+  })
+})
+
+describe('tax spreading of the tenths (CGI art. 42 septies, 1)', () => {
+  const terms: GrantTerms = { amountCents: 1_000_000, spreading: 'TENTHS', grantedOn: '2026-09-30', durationYears: null }
+  const context = { grantYear: 2026 }
+
+  it('starts the year after the grant: nothing in the grant year, the whole grant after ten more years', () => {
+    expect(taxCumulativeTransferCents(terms, fy(2026), context)).toBe(0)
+    expect(taxCumulativeTransferCents(terms, fy(2027), context)).toBe(100_000)
+    expect(taxCumulativeTransferCents(terms, fy(2035), context)).toBe(900_000)
+    expect(taxCumulativeTransferCents(terms, fy(2036), context)).toBe(1_000_000)
+    expect(taxCumulativeTransferCents(terms, fy(2040), context)).toBe(1_000_000)
+  })
+
+  it('gives the gap with the books: a tenth to deduct in the grant year, a tenth to add back in the eleventh', () => {
+    const gaps = [2026, 2027, 2035, 2036, 2037].map((y) => taxTransferGapCents(terms, fy(y), y === 2026 ? null : fy(y - 1), context))
+    expect(gaps).toEqual([-100_000, 0, 0, 100_000, 0])
+    // The other spreadings are the same in the books and for tax
+    const inalienable: GrantTerms = { amountCents: 100_000, spreading: 'INALIENABILITY', grantedOn: '2026-03-01', durationYears: 3 }
+    expect([2026, 2027, 2028].map((y) => taxTransferGapCents(inalienable, fy(y), y === 2026 ? null : fy(y - 1), context))).toEqual([0, 0, 0])
+  })
+
+  it('adds back each year the share of investmentGrantShare of @kledg/law, above 2^31 cents too', () => {
+    for (const amountCents of [1_000_000, 999_999, 7_000_000_000_01]) {
+      const grant = { ...terms, amountCents }
+      let taxed = 0
+      for (let y = 2026; y <= 2037; y++) {
+        const law = investmentGrantShare({
+          asOf: `${y}-12-31`,
+          grantCents: amountCents,
+          asset: { kind: 'nonDepreciable' },
+          costCents: 0,
+          depreciationCents: 0,
+          grantYear: 2026,
+          exerciceYear: y,
+          disposedDuringExercice: false,
+          alreadyTaxedCents: taxed,
+        })
+        if (!law.applicable) throw new Error('no version of CGI art. 42 septies')
+        taxed += law.shareCents
+        // To the cent: each share is rounded on its own in the text's reading, on the cumulative amount here
+        expect(Math.abs(taxCumulativeTransferCents(grant, fy(y), context) - taxed)).toBeLessThanOrEqual(10)
+      }
+      expect(taxed).toBe(amountCents)
+      expect(taxCumulativeTransferCents(grant, fy(2036), context)).toBe(amountCents)
+    }
   })
 })
 
