@@ -96,11 +96,13 @@
  * for the user to split by hand, and the checks say so.
  */
 
+// LAW-MISSING: the mapping of operation kinds (accounts and counterparts) to the lines of the CA3 and CA12, notices 3310-NOT-CA3-SD and 3517-S-NOT-SD 2026; PCG art. 1214-44
 import { allocateCents, vatOnBaseCents } from '@/lib/invoices/amounts'
 import { REGULARISATION_REFERENCE_PREFIX } from '@/lib/vat-deduction/rules'
 import { isOssVatCode } from '@/lib/invoices/oss'
 import { isSelfAssessedDueCode, isSelfAssessedDueOf } from '@/lib/invoices/self-assessed-accounts'
-import { pressVatRate, vatRates } from '@kledg/law'
+import { listedAccount, openedSubdivision, vatAccount } from '@/lib/invoices/law-accounts'
+import { disposalEntryAccounts, pressVatRate, vatAccountsFor, vatRates } from '@kledg/law'
 import { ValidationError } from '@/lib/accounting/errors'
 
 /**
@@ -287,8 +289,32 @@ export const SETTLEMENT_REFERENCE_PREFIX = 'TVA-'
 
 const starts = (code: string, ...roots: string[]) => roots.some((root) => code.startsWith(root))
 
-export const isCollectedCode = (code: string) => code.startsWith('4457') && !starts(code, '44574', '44578') && !isOssVatCode(code) && !isSelfAssessedDueCode(code)
-const isPendingCode = (code: string) => code.startsWith('44574')
+/**
+ * The VAT accounts the return reads, from @kledg/law (PCG art. 1214-44 and
+ * the list of art. 1121-1): 4457 collected, 44578 taxes assimilées, 44562
+ * and 44566 deductible, 4456 bare, 44563 transferred, 44567 credit carried,
+ * 44581 acomptes, 4455 to pay, 44583 refund requested, 44586 and 44587
+ * accruals; 44574 (pending collected VAT) and 44588 (pending deductible
+ * VAT) are subdivisions of 4457 and 4458 Kledg opens (art. 1131-1).
+ */
+export const VAT_RETURN_ACCOUNTS = {
+  collected: vatAccountsFor('collected').account.number,
+  collectedOtherTaxes: vatAccount('collectedOtherTaxes').root,
+  pendingCollected: openedSubdivision('44574', vatAccountsFor('collected').account.number, 'TVA collectée en attente').root,
+  deductibleFixedAssets: vatAccount('deductibleFixedAssets').root,
+  deductibleOther: vatAccount('deductibleGoodsAndServices').root,
+  deductible: vatAccountsFor('deductibleGoodsAndServices').account.number,
+  transferred: listedAccount('44563').root,
+  creditCarried: vatAccount('creditCarriedForward').root,
+  acomptes: vatAccount('simplifiedRegimeInstalments').root,
+  toPay: vatAccountsFor('toPay').account.number,
+  accruals: [listedAccount('44586').root, listedAccount('44587').root],
+  pendingDeductible: openedSubdivision('44588', vatAccountsFor('pending').account.number, 'TVA déductible en attente').root,
+  refundRequested: vatAccount('refundRequested').root,
+}
+
+export const isCollectedCode = (code: string) => code.startsWith(VAT_RETURN_ACCOUNTS.collected) && !starts(code, VAT_RETURN_ACCOUNTS.pendingCollected, VAT_RETURN_ACCOUNTS.collectedOtherTaxes) && !isOssVatCode(code) && !isSelfAssessedDueCode(code)
+const isPendingCode = (code: string) => code.startsWith(VAT_RETURN_ACCOUNTS.pendingCollected)
 /**
  * Self-assessed VAT due (lib/invoices/self-assessed-accounts.ts, PCG art.
  * 1214-44): 4452 and its subdivisions, and the sub-accounts of 4457 Kledg
@@ -303,22 +329,23 @@ const isDomesticReverseChargeCode = (code: string) => isSelfAssessedDueOf('domes
 const isImportCode = (code: string) => isSelfAssessedDueOf('imports', code)
 /** VAT of a service of a supplier established outside the Union (CA3 A3, CA12 AC): 44572, never an acquisition of goods. */
 const isForeignServicesCode = (code: string) => isSelfAssessedDueOf('foreignServices', code)
-export const isDeductibleFixedAssetsCode = (code: string) => code.startsWith('44562')
-export const isDeductibleOtherCode = (code: string) => code.startsWith('44566') || code === '4456'
-const isTransferredCode = (code: string) => code.startsWith('44563')
-export const isCreditCarriedCode = (code: string) => code.startsWith('44567')
-export const isAcompteCode = (code: string) => code.startsWith('44581')
-export const isToPayCode = (code: string) => code.startsWith('4455')
-const isAccrualCode = (code: string) => starts(code, '44586', '44587')
-const isPendingDeductibleCode = (code: string) => code.startsWith('44588')
-export const isRefundRequestedCode = (code: string) => code.startsWith('44583')
+export const isDeductibleFixedAssetsCode = (code: string) => code.startsWith(VAT_RETURN_ACCOUNTS.deductibleFixedAssets)
+export const isDeductibleOtherCode = (code: string) => code.startsWith(VAT_RETURN_ACCOUNTS.deductibleOther) || code === VAT_RETURN_ACCOUNTS.deductible
+const isTransferredCode = (code: string) => code.startsWith(VAT_RETURN_ACCOUNTS.transferred)
+export const isCreditCarriedCode = (code: string) => code.startsWith(VAT_RETURN_ACCOUNTS.creditCarried)
+export const isAcompteCode = (code: string) => code.startsWith(VAT_RETURN_ACCOUNTS.acomptes)
+export const isToPayCode = (code: string) => code.startsWith(VAT_RETURN_ACCOUNTS.toPay)
+const isAccrualCode = (code: string) => starts(code, ...VAT_RETURN_ACCOUNTS.accruals)
+const isPendingDeductibleCode = (code: string) => code.startsWith(VAT_RETURN_ACCOUNTS.pendingDeductible)
+export const isRefundRequestedCode = (code: string) => code.startsWith(VAT_RETURN_ACCOUNTS.refundRequested)
 /**
  * Proceeds of the disposal of fixed assets: 757 "Produits des cessions
  * d'immobilisations" (PCG in force from 2025, ANC 2022-06) and 775, its
  * account before. Notices 3310-NOT-CA3-SD (line A2: "les cessions
  * d'immobilisations") and 3517-S-NOT-SD (line 11).
  */
-export const isAssetDisposalCode = (code: string) => starts(code, '757', '775')
+// LAW-MISSING: the list of accounts before ANC 2022-06 (775 "Produits des cessions d'éléments d'actif"), PCG art. 1121-1 in its version before 2025
+export const isAssetDisposalCode = (code: string) => starts(code, disposalEntryAccounts({ asset: 'intangibleOrTangible' }).price.number, '775')
 /**
  * Self-supply of a fixed asset: "Le compte 72 « Production immobilisée »
  * enregistre le coût des travaux faits par l'entité pour elle-même", by the
@@ -331,7 +358,8 @@ export const isAssetDisposalCode = (code: string) => starts(code, '757', '775')
  * d'immobilisations") and 3517-S-NOT-SD (line 12: "l'ensemble des
  * livraisons à soi-même, y compris immobilières").
  */
-export const isSelfSupplyCode = (code: string) => code.startsWith('72')
+// LAW-MISSING: which operation kind goes on which line of the CA3 and CA12 (self-supplies on A2 and line 12), notices 3310-NOT-CA3-SD and 3517-S-NOT-SD 2026
+export const isSelfSupplyCode = (code: string) => code.startsWith(listedAccount('72').root)
 
 /** Opening (AN) and closing (CL) entries carry balances, not operations of the period. */
 export function isBalanceEntry(entry: Pick<VatEntry, 'journalCode' | 'reference'>): boolean {

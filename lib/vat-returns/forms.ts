@@ -18,6 +18,9 @@
 
 import type { VatForm } from './periods'
 
+/** The millésime of the forms these lines and box codes are read from: the totals are computed by `ca3Totals` and `ca12Totals` of @kledg/law for it. */
+export const VAT_FORMS_MILLESIME = 2026
+
 export interface VatSource {
   label: string
   url: string
@@ -76,6 +79,7 @@ export interface FormLineDef {
 
 const line = (code: string, box: string | null, label: string, columns: FormLineDef['columns']): FormLineDef => ({ code, box, label, columns })
 
+// LAW-MISSING: the box codes of the lines of the CA3, form 3310-CA3-SD (cerfa n° 10963*31, 2026) and notice n° 50449#29
 /** CA3 lines Kledg fills or lists, in the order of the form. */
 export const CA3_LINES = {
   A1: line('A1', '0979', 'Ventes, prestations de services', 'base'),
@@ -136,6 +140,7 @@ export const CA3_LINES = {
   L32: line('32', '9992', 'Total à payer (lignes 28 + 29 + Z5 - AB)', 'amount'),
 } as const
 
+// LAW-MISSING: the box codes of the lines of the CA12, form 3517-S-SD (cerfa n° 11417*27, 2026) and notice n° 51306#18
 /** CA12 lines Kledg fills or lists, in the order of the form. */
 export const CA12_LINES = {
   L01: line('01', '0037', 'Achats en franchise', 'base'),
@@ -192,7 +197,7 @@ export const CA12_LINES = {
   Z5: line('Z5', '8123', 'Total de l’accise sur les énergies dû par les consommateurs (report de la ligne Z4)', 'amount'),
   L56: line('56', '9992', 'Total à payer (lignes 54 + 55 + Z5)', 'amount'),
   L57: line('57', null, 'Base de calcul des acomptes dus au titre de l’exercice suivant : TVA [ligne 16 - (lignes 11 + 12 + 22)]', 'amount'),
-  VIIa: line('VII a', null, 'Demande de remboursement : crédit remboursable dégagé à la clôture (ligne 29, au moins 150 €)', 'amount'),
+  VIIa: line('VII a', null, 'Demande de remboursement : crédit remboursable dégagé à la clôture (ligne 29)', 'amount'),
   VIIb: line('VII b', null, 'Demande de remboursement : excédent de versement dégagé (ligne 34)', 'amount'),
   VIIc: line('VII c', null, 'Demande de remboursement : maximum remboursable (a + b)', 'amount'),
   VIId: line('VII d', null, 'Demande de remboursement : remboursement demandé', 'amount'),
@@ -202,6 +207,7 @@ export const CA12_LINES = {
 /** A rate line of the forms: which of the rates in force (classify.ts, declaredRates) it declares. */
 export type RateLineKind = 'normal' | 'reduced' | 'intermediate' | 'superReduced'
 
+// LAW-MISSING: which rate goes on which line (CA3 08, 9B, 09, T6; CA12 5A, 6C, 06, 09), forms 3310-CA3-SD and 3517-S-SD 2026
 /** The rate lines of each form, in the order of the form: CA3 08, 09, 9B, T6; CA12 5A, 06, 6C, 09. */
 export const RATE_LINES: Record<VatForm, ReadonlyArray<readonly [RateLineKind, FormLineDef]>> = {
   CA3: [
