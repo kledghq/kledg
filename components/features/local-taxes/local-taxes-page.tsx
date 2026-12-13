@@ -25,10 +25,15 @@ import type { TrackedDeadline } from '@/lib/declarations/status'
 import type { CvaeAdjustment, LocalTaxesView } from '@/lib/local-taxes/load-local-taxes.service'
 import type { CfeEntryResult } from '@/lib/local-taxes/prepare-cfe-entry.service'
 import { formatBp, formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
+import { bankBalances, otherTaxAccounts } from '@kledg/law'
 import { cfeCreationFigures, cfeInstalmentFigures, cfeMinimumExemptUpTo, cvaeFigures, cvaeInstalmentFigures } from './local-tax-law-figures'
 
 const LOAD_ERROR = 'Les impôts locaux ne se sont pas chargés. Réessayez dans un instant.'
 const SAVE_ERROR = 'Les informations n’ont pas été enregistrées. Réessayez dans un instant.'
+
+/** The CET charge and the State account it is credited to (PCG art. 1214-44), and the bank account (art. 1215-51), through @kledg/law. */
+const CET_ACCOUNTS = otherTaxAccounts('cet')
+const BANK_ACCOUNT = bankBalances([]).account.number
 
 const LAW_NOT_HELD = 'règle non disponible pour cette année dans @kledg/law'
 
@@ -241,10 +246,9 @@ function CfeCard({ companyId, view, canWrite, onSaved }: { companyId: string; vi
                   <SelectTrigger id="cfe-counterpart" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
-                  {/* LAW-MISSING: accounts of the CFE postings (63511, 512, 447), PCG art. 1121-1; no posting function for local taxes in @kledg/law */}
                   <SelectContent>
-                    <SelectItem value="bank">Paiement (63511 / 512)</SelectItem>
-                    <SelectItem value="payable">Charge à payer (63511 / 447)</SelectItem>
+                    <SelectItem value="bank">Paiement ({CET_ACCOUNTS.charge.number} / {BANK_ACCOUNT})</SelectItem>
+                    <SelectItem value="payable">Charge à payer ({CET_ACCOUNTS.charge.number} / {CET_ACCOUNTS.credit.number})</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
