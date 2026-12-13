@@ -17,7 +17,12 @@
  * and, for a sale whose price is not booked yet (no sale invoice):
  *   debit 462  "Créances sur cessions d'immobilisations"
  *   credit 757 "Produits des cessions d'immobilisations incorporelles et
- *              corporelles", the price excluding VAT.
+ *              corporelles", the price excluding VAT;
+ * for a destruction or a theft, the insurance indemnity goes to 757 like a
+ * price (PCG art. 1222-75).
+ * The accounts come from `disposalEntryAccounts`, `disposedAssetBookValue`
+ * and `otherOperatingIncomeAccount` of @kledg/law (PCG art. 1214-46,
+ * 1221-65, 1222-75).
  * Titres de participation (261, 266) leave through 6671 "Valeurs comptables
  * des immobilisations financières cédées" and 7671 "Produits des cessions
  * d'immobilisations financières", with no depreciation. The other financial
@@ -56,7 +61,8 @@
  * Kledg does not hold: they are flagged, never applied.
  */
 
-import { disposalGainRegime, longTermGainTax } from '@kledg/law'
+import { disposalEntryAccounts, disposalGainRegime, disposedAssetBookValue, longTermGainTax, otherOperatingIncomeAccount } from '@kledg/law'
+import { chartAccount } from '@/lib/accounting/pcg-labels'
 import { formatIsoDateFr } from '@/lib/utils/date'
 
 export const DISPOSAL_KINDS = ['sale', 'scrap', 'destruction', 'theft'] as const
@@ -73,18 +79,31 @@ export function isDisposalKind(value: unknown): value is DisposalKind {
   return typeof value === 'string' && (DISPOSAL_KINDS as readonly string[]).includes(value)
 }
 
-/** Accounts of the exit entry (PCG chart, règlement ANC n° 2022-06). */
+const intangibleOrTangible = disposalEntryAccounts({ asset: 'intangibleOrTangible' })
+const financial = disposalEntryAccounts({ asset: 'financial' })
+
+/** Accounts of the exit entry of an intangible or tangible asset (PCG art. 1214-46, 1221-65, 1222-75: `disposalEntryAccounts` of @kledg/law). */
 export const DISPOSAL_ACCOUNTS = {
-  bookValue: { code: '657', label: 'Valeurs comptables des immobilisations incorporelles et corporelles cédées' },
-  proceeds: { code: '757', label: "Produits des cessions d'immobilisations incorporelles et corporelles" },
-  receivable: { code: '462', label: "Créances sur cessions d'immobilisations" },
+  bookValue: chartAccount(intangibleOrTangible.exit),
+  proceeds: chartAccount(intangibleOrTangible.price),
+  receivable: chartAccount(intangibleOrTangible.receivable),
 } as const
 
-/** Accounts of the exit entry of titres de participation (PCG chart, règlement ANC n° 2022-06). */
+/**
+ * Income of an insurance indemnity for the total destruction or theft of a
+ * fixed asset: 757, like a disposal price (PCG art. 1222-75,
+ * `otherOperatingIncomeAccount` of @kledg/law; GAPS 123 of kledg-law).
+ */
+export const INSURANCE_TOTAL_LOSS_ACCOUNT = chartAccount(otherOperatingIncomeAccount('insuranceTotalLossOrTheft').account)
+
+// LAW-MISSING: the account of the receivable on the insurer for an indemnity of total destruction or theft (art. 1222-75 names no counterpart; Kledg uses 462 as for a disposal price), PCG art. 1222-75
+const INSURANCE_RECEIVABLE = DISPOSAL_ACCOUNTS.receivable
+
+/** Accounts of the exit entry of titres de participation (PCG art. 1214-46: `disposalEntryAccounts` of @kledg/law, financial assets). */
 export const SECURITIES_DISPOSAL_ACCOUNTS = {
-  bookValue: { code: '6671', label: 'Valeurs comptables des immobilisations financières cédées' },
-  proceeds: { code: '7671', label: "Produits des cessions d'immobilisations financières" },
-  receivable: DISPOSAL_ACCOUNTS.receivable,
+  bookValue: chartAccount(financial.exit),
+  proceeds: chartAccount(financial.price),
+  receivable: chartAccount(financial.receivable),
 } as const
 
 /** Titres de participation (261) and other forms of participation (266): "revêtant ce caractère sur le plan comptable" (CGI art. 219, I, a quinquies). */
@@ -239,10 +258,20 @@ export function disposalEntryLines(input: {
   withPrice: boolean
   /** Titres de participation: 6671 and 7671 instead of 657 and 757. */
   participation?: boolean
+  /** Destruction or theft: the price is the insurance indemnity (757, PCG art. 1222-75). */
+  kind?: DisposalKind
 }): DisposalLine[] {
-  const accounts = input.participation ? SECURITIES_DISPOSAL_ACCOUNTS : DISPOSAL_ACCOUNTS
+  const insurance = !input.participation && (input.kind === 'destruction' || input.kind === 'theft')
+  const accounts = input.participation
+    ? SECURITIES_DISPOSAL_ACCOUNTS
+    : insurance
+      ? { ...DISPOSAL_ACCOUNTS, proceeds: INSURANCE_TOTAL_LOSS_ACCOUNT, receivable: INSURANCE_RECEIVABLE }
+      : DISPOSAL_ACCOUNTS
   const lines: DisposalLine[] = []
-  const bookValue = input.grossCents - input.depreciationCents
+  // Gross value less depreciation (PCG art. 1221-65, `disposedAssetBookValue`); titres de participation have none
+  const bookValue = input.participation
+    ? input.grossCents - input.depreciationCents
+    : disposedAssetBookValue({ grossCents: input.grossCents, depreciationCents: input.depreciationCents }).bookValueCents
   if (input.depreciationCents > 0 && input.depreciation) {
     lines.push({ ...input.depreciation, debitCents: input.depreciationCents, creditCents: 0 })
   }

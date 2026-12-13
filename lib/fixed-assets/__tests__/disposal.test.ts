@@ -188,6 +188,18 @@ describe('disposalEntryLines', () => {
       ['2182', 0, 800_000],
     ])
   })
+
+  it('books the insurance indemnity of a destroyed or stolen asset to 757, amounts above 2^31 cents (PCG art. 1222-75; GAPS 123)', () => {
+    const lines = disposalEntryLines({ ...accounts, grossCents: 5_000_000_000, depreciationCents: 3_000_000_000, priceCents: 2_500_000_000, withPrice: true, kind: 'theft' })
+    expect(lines.map((l) => [l.code, l.debitCents, l.creditCents])).toEqual([
+      ['28182', 3_000_000_000, 0],
+      ['657', 2_000_000_000, 0],
+      ['2182', 0, 5_000_000_000],
+      ['462', 2_500_000_000, 0],
+      ['757', 0, 2_500_000_000],
+    ])
+    expect(lines.find((l) => l.code === '757')?.label).toBe("Produits des cessions d'immobilisations incorporelles et corporelles")
+  })
 })
 
 describe('accounts and kinds', () => {

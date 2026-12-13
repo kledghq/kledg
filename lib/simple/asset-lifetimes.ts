@@ -25,8 +25,13 @@
  * industriels) or 2818 (autres immobilisations corporelles).
  */
 
-/** The allowance account of every asset simple mode creates (PCG art. 1121-1). */
-export const DEPRECIATION_EXPENSE_ACCOUNT = '6811'
+import { depreciationAllowanceAccounts } from '@kledg/law'
+
+/** The allowance account of every asset simple mode creates: 6811, the subdivision of 681 for depreciation (PCG art. 1221-68, `depreciationAllowanceAccounts` of @kledg/law). */
+export const DEPRECIATION_EXPENSE_ACCOUNT = (() => {
+  const accounts = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' })
+  return (accounts.debitSubdivision ?? accounts.debit).number
+})()
 
 export interface AssetLifetime {
   /** Category of the catalogue (lib/simple/categories.ts) whose durable answer creates the asset. */

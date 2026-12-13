@@ -54,12 +54,15 @@ import { cumulativeDepreciationCents } from './cumulative-depreciation'
 import { buildDepreciationPlan, closingMonthOf, sumPlanCentsForPeriod } from './depreciation-plan'
 import {
   computeDisposal,
+  DISPOSAL_ACCOUNTS,
   DISPOSAL_KIND_LABELS,
   DISPOSAL_KINDS,
   disposalEntryLines,
+  INSURANCE_TOTAL_LOSS_ACCOUNT,
   isDisposableAssetAccount,
   isParticipationAccount,
   isDisposalKind,
+  SECURITIES_DISPOSAL_ACCOUNTS,
   type DisposalPreview,
 } from './disposal'
 import { amountCents, dateOf } from './inputs'
@@ -209,6 +212,7 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
     priceCents,
     withPrice: !priceRecorded,
     participation,
+    kind: input.kind,
   })
 
   const warnings: string[] = []
@@ -228,14 +232,16 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
     }
   }
   if (priceCents > 0 && !priceRecorded && participation) {
-    warnings.push("Le prix est porté en créance (462) et en produit (7671).")
+    warnings.push(`Le prix est porté en créance (${SECURITIES_DISPOSAL_ACCOUNTS.receivable.code}) et en produit (${SECURITIES_DISPOSAL_ACCOUNTS.proceeds.code}).`)
+  } else if (priceCents > 0 && !priceRecorded && (input.kind === 'destruction' || input.kind === 'theft')) {
+    warnings.push(`L'indemnité d'assurance est portée en créance (${DISPOSAL_ACCOUNTS.receivable.code}) et en produit (${INSURANCE_TOTAL_LOSS_ACCOUNT.code}, PCG art. 1222-75).`)
   } else if (priceCents > 0 && !priceRecorded) {
     warnings.push(
-      "Le prix est porté HT en créance (462) et en produit (757). Si la vente est soumise à la TVA, ajoutez la TVA collectée à l'écriture et portez la créance TTC, ou enregistrez plutôt la facture de vente et indiquez que le prix est déjà comptabilisé.",
+      `Le prix est porté HT en créance (${DISPOSAL_ACCOUNTS.receivable.code}) et en produit (${DISPOSAL_ACCOUNTS.proceeds.code}). Si la vente est soumise à la TVA, ajoutez la TVA collectée à l'écriture et portez la créance TTC, ou enregistrez plutôt la facture de vente et indiquez que le prix est déjà comptabilisé.`,
     )
   }
   if (priceRecorded && priceCents > 0) {
-    warnings.push(`Le prix n'est pas dans l'écriture : la facture de vente doit le créditer au compte ${participation ? '7671' : '757'}.`)
+    warnings.push(`Le prix n'est pas dans l'écriture : la facture de vente doit le créditer au compte ${participation ? SECURITIES_DISPOSAL_ACCOUNTS.proceeds.code : DISPOSAL_ACCOUNTS.proceeds.code}.`)
   }
   if (asset._count.provisions > 0) {
     warnings.push("Une dépréciation (29) est enregistrée sur cette immobilisation : reprenez-la à la sortie (registre des provisions).")
