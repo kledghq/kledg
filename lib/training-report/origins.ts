@@ -11,6 +11,7 @@
  * frame C and counts only in the global turnover.
  */
 
+// LAW-MISSING: lines of frame C of the bilan pédagogique et financier, cerfa 10443*17 and notice 50199#17
 export const TRAINING_ORIGINS = [
   { code: 'c1', line: '1', label: 'Produits provenant des entreprises pour la formation de leurs salariés' },
   { code: 'c2a', line: 'a', label: 'Organismes gestionnaires des fonds de la formation : contrats d’apprentissage' },

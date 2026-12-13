@@ -171,6 +171,7 @@ interface Base {
   grossCents: number
 }
 
+// LAW-MISSING: boxes B to E of the 1329 for the years @kledg/law holds no form of (it holds 1329-DEF and 1329-AC 2025 and 2026), CGI art. 1586 sexies and 1586 quater
 /** Boxes B to E, shared by the liquidation and the instalments; null when the law holds no rule for the year. */
 function baseOf(year: number, turnoverCents: number, turnoverAnnualCents: number, valueAddedCents: number, noValueAddedCap = false): Base | null {
   const rate = cvaeRate({ year, turnoverCents: roundToEuro(turnoverAnnualCents) })
