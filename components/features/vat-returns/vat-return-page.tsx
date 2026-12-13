@@ -553,7 +553,7 @@ function OssReturnCard({ companyId }: { companyId: string }) {
           <div className="space-y-2">
             <h3 className="text-sm font-medium">Corrections des trimestres précédents</h3>
             <p className="text-muted-foreground text-sm">
-              Avoirs et remboursements de ventes déclarées sur un trimestre précédent. Ils ne se retranchent pas des ventes de ce trimestre&nbsp;: saisissez-les dans la partie «&nbsp;Corrections&nbsp;» de cette déclaration, pour le trimestre d’origine (dans les 3 ans suivant sa date limite).
+              Avoirs et remboursements de ventes déclarées sur un trimestre précédent. Ils ne se retranchent pas des ventes de ce trimestre&nbsp;: saisissez-les dans la partie «&nbsp;Corrections&nbsp;» de cette déclaration, pour le trimestre d’origine, dans les trois ans qui suivent la date limite de sa déclaration (CGI, art. 298 sexdecies G, VI).
             </p>
             <Table>
               <TableHeader>
@@ -568,7 +568,12 @@ function OssReturnCard({ companyId }: { companyId: string }) {
                 {data.corrections.map((c) => (
                   <TableRow key={`${c.country}-${c.period ?? 'inconnu'}`}>
                     <TableCell>{countryName(c.country)}</TableCell>
-                    <TableCell>{c.period ? quarterLabel(c.period) : 'À préciser (vente d’origine inconnue)'}</TableCell>
+                    <TableCell>
+                      {c.period ? quarterLabel(c.period) : 'À préciser (vente d’origine inconnue)'}
+                      {c.inTime === false && c.lastDay ? (
+                        <span className="text-destructive block text-xs">Délai de correction expiré le {formatDisplayDate(c.lastDay, 'short')}&nbsp;: rapprochez-vous de l’État membre concerné.</span>
+                      ) : null}
+                    </TableCell>
                     <TableCell className="text-right">
                       <Amount value={euros(c.baseCents)} />
                     </TableCell>
@@ -854,13 +859,13 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
                 <CardDescription>
                   {computation.acomptes.regimeEnds
                     ? 'Dernière CA12 : le régime simplifié de TVA est supprimé au 1er janvier 2027. Aucun acompte n’est dû en 2027 ; la TVA se déclare ensuite sur la CA3, chaque mois ou chaque trimestre.'
-                    : 'Au régime simplifié, la TVA de l’année suivante se paie par deux acomptes, en juillet (55 %) et en décembre (40 %) de la base de la ligne 57.'}
+                    : `Au régime simplifié, la TVA de l’année suivante se paie par acomptes sur la base de la ligne 57${computation.acomptes.nextInstalments.length > 0 ? ` : ${computation.acomptes.nextInstalments.map((i) => `${i.percent}\u00a0% en ${i.monthName}`).join(', ')}` : ''}.`}
                 </CardDescription>
               </CardHeader>
               <CardContent className="grid gap-4 sm:grid-cols-3">
                 <StatCard label="Acomptes payés dans l’année" value={<Amount value={euros(computation.acomptes.paidCents)} />} hint="Compte 44581, ligne 30" />
-                <StatCard label="Acompte de juillet" value={<Amount value={computation.acomptes.nextJulyEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? 'Régime simplifié supprimé en 2027' : computation.acomptes.nextDue ? '55 % de la ligne 57' : 'Pas d’acompte : base sous 1 000 €'} />
-                <StatCard label="Acompte de décembre" value={<Amount value={computation.acomptes.nextDecemberEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? 'Régime simplifié supprimé en 2027' : computation.acomptes.nextDue ? '40 % de la ligne 57' : 'Pas d’acompte : base sous 1 000 €'} />
+                <StatCard label="Acompte de juillet" value={<Amount value={computation.acomptes.nextJulyEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? 'Régime simplifié supprimé en 2027' : computation.acomptes.nextDue ? `${computation.acomptes.nextInstalments.find((i) => i.month === 7)?.percent ?? 0}\u00a0% de la ligne 57` : computation.acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : 'Pas d’acompte : base sous 1 000 €'} />
+                <StatCard label="Acompte de décembre" value={<Amount value={computation.acomptes.nextDecemberEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? 'Régime simplifié supprimé en 2027' : computation.acomptes.nextDue ? `${computation.acomptes.nextInstalments.find((i) => i.month === 12)?.percent ?? 0}\u00a0% de la ligne 57` : computation.acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : 'Pas d’acompte : base sous 1 000 €'} />
               </CardContent>
             </Card>
           ) : null}

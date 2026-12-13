@@ -629,3 +629,13 @@ describe('Markdown rendering', () => {
     expect(eur(-5)).toBe('-0,05 €')
   })
 })
+
+describe('medium category before 31 May 2019 (GAPS 128; C. com. L123-16, D123-200 of 2014)', () => {
+  it('warns that the medium category did not exist for a fiscal year opened earlier', () => {
+    const fy2018 = { id: 'fy18', year: 2018, startDate: '2018-01-01', endDate: '2018-12-31', isClosed: true }
+    const old = buildApprovalPack(contextFor('SAS', { today: '2019-05-20', fiscalYear: fy2018 }), complete({ size: { category: 'medium', employees: 60 } }))
+    expect(old.warnings.join(' ')).toMatch(/ne connaît pas de moyenne entreprise/)
+    const recent = buildApprovalPack(contextFor('SAS'), complete({ size: { category: 'medium', employees: 60 } }))
+    expect(recent.warnings.join(' ')).not.toMatch(/ne connaît pas de moyenne entreprise/)
+  })
+})

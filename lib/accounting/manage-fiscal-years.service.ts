@@ -19,9 +19,9 @@ import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/
 import { closeFiscalYear, simulateFiscalYearClosure } from '@/lib/accounting/fiscal-year-closure'
 import { logger } from '@/lib/logger'
 import { calendarDayOf, formatIsoDateFr, isoDateToUtc } from '@/lib/utils/date'
-import { assertFiscalYearDuration } from './fiscal-year-duration'
+import { fiscalYearInventoryNotice } from './fiscal-year-duration'
 
-export { assertFiscalYearDuration } from './fiscal-year-duration'
+export { fiscalYearInventoryNotice } from './fiscal-year-duration'
 import { lockFiscalYearRow } from '@/lib/accounting/fiscal-year-closure/lock'
 import { seedPCG } from '@/prisma/seeds/pcg'
 
@@ -60,8 +60,15 @@ function datesOf(input: { startDate: string; endDate: string }): { start: Date; 
   const start = dayOf(input.startDate, 'Date de début')
   const end = dayOf(input.endDate, 'Date de fin')
   if (start >= end) throw new ValidationError('La date de début doit précéder la date de fin.')
-  assertFiscalYearDuration(calendarDayOf(start)!, calendarDayOf(end)!)
   return { start, end }
+}
+
+/**
+ * The fiscal year with `inventoryNotice`: the interim inventory an exercice
+ * over twelve months needs (Code de commerce art. L123-12), null otherwise.
+ */
+function withInventoryNotice<T extends { startDate: Date; endDate: Date }>(fiscalYear: T): T & { inventoryNotice: string | null } {
+  return { ...fiscalYear, inventoryNotice: fiscalYearInventoryNotice(calendarDayOf(fiscalYear.startDate)!, calendarDayOf(fiscalYear.endDate)!) }
 }
 
 export interface CreateFiscalYearInput {
@@ -149,7 +156,7 @@ export async function createFiscalYear(companyId: string, input: CreateFiscalYea
   } catch (error) {
     logger.error('Error seeding PCG for new fiscal year', { error, companyId, fiscalYearId: fiscalYear.id })
   }
-  return fiscalYear
+  return withInventoryNotice(fiscalYear)
 }
 
 /**
@@ -159,7 +166,7 @@ export async function createFiscalYear(companyId: string, input: CreateFiscalYea
  */
 export async function updateFiscalYearDates(companyId: string, fiscalYearId: string, input: { startDate: string; endDate: string }) {
   const { start, end } = datesOf(input)
-  return prisma.$transaction(async (tx) => {
+  const updated = await prisma.$transaction(async (tx) => {
     await lockCompanyFiscalYears(tx, companyId)
     // Row lock: a closing of this year waits, then sees the new dates
     const fiscalYear = await lockFiscalYearRow(tx, fiscalYearId, companyId)
@@ -184,6 +191,7 @@ export async function updateFiscalYearDates(companyId: string, fiscalYearId: str
     // Ownership checked by the lock above
     return tx.fiscalYear.update({ where: { id: fiscalYear.id }, data: { startDate: start, endDate: end } })
   })
+  return withInventoryNotice(updated)
 }
 
 /**

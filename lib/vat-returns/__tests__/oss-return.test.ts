@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { ossQuarterDue, ossQuarterKeyOf, ossQuarterOf, ossRowsOf, type OssInvoice } from '../oss-return'
+import { ossCorrectionWindow, ossQuarterDue, ossQuarterKeyOf, ossQuarterOf, ossRowsOf, type OssInvoice } from '../oss-return'
 
 const invoice = (over: Partial<OssInvoice>): OssInvoice => ({
   id: 'i1',
@@ -27,6 +27,8 @@ describe('quarters of the OSS return', () => {
     expect(ossQuarterOf('2026-T3')).toMatchObject({ start: '2026-07-01', end: '2026-09-30', dueDate: '2026-10-31' })
     expect(ossQuarterOf('2026-T4')).toMatchObject({ start: '2026-10-01', end: '2026-12-31', dueDate: '2027-01-31' })
     expect(ossQuarterOf('2026-09')).toBeNull()
+    // Before the first version of CGI art. 298 sexdecies G the law holds: no quarter
+    expect(ossQuarterOf('2014-T4')).toBeNull()
   })
 
   it('takes the last quarter ended by default', () => {
@@ -90,14 +92,23 @@ describe('rows of the OSS return', () => {
     expect(rows).toEqual([{ country: 'DE', rateBp: 1900, nature: 'SERVICES', baseCents: 10_000, vatCents: 1_900 }])
     expect(corrections).toEqual([
       // Its supply unknown: a correction of a quarter to name by hand
-      { country: 'AT', period: null, baseCents: -4_000, vatCents: -760 },
-      { country: 'DE', period: '2026-T2', baseCents: -8_000, vatCents: -1_520 },
+      { country: 'AT', period: null, baseCents: -4_000, vatCents: -760, lastDay: null, inTime: null },
+      // Correctable until three years after the day the 2026-T2 return was due (CGI art. 298 sexdecies G, VI)
+      { country: 'DE', period: '2026-T2', baseCents: -8_000, vatCents: -1_520, lastDay: '2029-07-31', inTime: true },
     ])
     expect(countries).toEqual([
       // A negative balance is refunded by that state, never set off against the others
       { country: 'AT', baseCents: 0, vatCents: 0, correctionVatCents: -760, balanceVatCents: -760 },
       { country: 'DE', baseCents: 10_000, vatCents: 1_900, correctionVatCents: -1_520, balanceVatCents: 380 },
     ])
+  })
+
+  it('says when a quarter can no longer be corrected in a later return (CGI art. 298 sexdecies G, VI)', () => {
+    // 2023-T2 was due 2023-07-31: correctable until 2026-07-31
+    expect(ossCorrectionWindow('2023-T2', '2026-07-31')).toEqual({ lastDay: '2026-07-31', inTime: true })
+    expect(ossCorrectionWindow('2023-T2', '2026-10-31')).toEqual({ lastDay: '2026-07-31', inTime: false })
+    const { corrections } = ossRowsOf([note({ correctedIssueDate: '2023-05-20' })], '2026-07-01')
+    expect(corrections).toEqual([{ country: 'DE', period: '2023-T2', baseCents: -4_000, vatCents: -760, lastDay: '2026-07-31', inTime: false }])
   })
 
   it('names the quarter of a day', () => {

@@ -69,6 +69,7 @@ export function registerYearEndReadTools(server: McpServer, guard: CompanyGuard)
               dotationAccount: p.accounts.dotation.code,
               repriseAccount: p.accounts.reprise.code,
               taxDeductible: p.taxDeductible,
+              taxNature: p.taxNature,
               reversible: p.reversible,
               fixedAsset: p.fixedAsset ? { id: p.fixedAsset.id, label: p.fixedAsset.label, netBookValue: fromCents(p.fixedAsset.netBookValueCents) } : null,
               customer: p.tiersCode,

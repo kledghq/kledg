@@ -34,6 +34,7 @@ const MINUTES_FIELDS = [
   'statutoryRule',
   'statutesExcludeSecondConsultation',
   'saStatutoryQuorumPercent',
+  'saListed',
   'sarlBefore2005',
   'extraordinaryStatutoryQuorum',
   'votes',

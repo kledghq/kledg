@@ -42,9 +42,6 @@ const TERRITORIES: readonly VatTerritory[] = ['mainland', 'corsica', 'overseas']
 // LAW-MISSING: before 2027 the 2,1 % rate is set article by article (CGI art. 281 quater to 281 nonies, 296, 297), not in the general levels of vatRates; Kledg also keeps 0 for the lines without VAT, which the law names only from 2027 (CIBS art. L213-151)
 const BEFORE_2027_BP = [210, 0]
 const CIBS_FROM = '2027-01-01'
-// LAW-MISSING: particular rates of Corsica (13 % and 0,9 %) from 2026-09-01 to 2026-12-31, CGI art. 297 (LEGI holds no version in force then)
-const CORSICA_PARTICULAR_BP = [1300, 90]
-const CORSICA_GAP = { from: '2026-09-01', to: '2026-12-31' }
 
 /** Rates in force in a territory on a day (basis points, highest first); null before the first version held. */
 export function vatRatesOfTerritory(territory: VatTerritory, day: string): readonly number[] | null {
@@ -52,7 +49,6 @@ export function vatRatesOfTerritory(territory: VatTerritory, day: string): reado
   if (!rule.applicable) return null
   const rates = [rule.normalBp, rule.intermediateBp, rule.reducedBp, ...(rule.superReducedBp === undefined ? [] : [rule.superReducedBp]), ...(rule.zeroBp === undefined ? [] : [rule.zeroBp]), ...(rule.particularBp ?? [])]
   if (day < CIBS_FROM) rates.push(...BEFORE_2027_BP)
-  if (territory === 'corsica' && rule.particularBp === undefined && day >= CORSICA_GAP.from && day <= CORSICA_GAP.to) rates.push(...CORSICA_PARTICULAR_BP)
   return [...new Set(rates)].sort((x, y) => y - x)
 }
 

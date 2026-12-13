@@ -55,7 +55,7 @@ import {
 import { lockFiscalYearRow } from './lock'
 import { openingCurrencyLines } from '@/lib/year-end/foreign-currency'
 import { loadOpenCurrencyItems } from '@/lib/year-end/load-foreign-currency.service'
-import { loadRecordedOpening, openingDifferences, openingDifferencesMessage } from './recorded-opening'
+import { loadRecordedOpening, openingDifferences, openingDifferencesMessage, openingUncheckedMessage } from './recorded-opening'
 import { bookingDayInTx } from '@/lib/accounting/period-lock/booking-day'
 import { calendarDayOf } from '@/lib/utils/date'
 
@@ -153,7 +153,9 @@ export async function closeFiscalYear(
         // the validation checked they bring forward these balances.
         const recorded = await loadRecordedOpening(tx, companyId, next.id)
         if (recorded) {
-          const differences = openingDifferences(opening, recorded)
+          const nextStart = calendarDayOf(next.startDate)!
+          const differences = openingDifferences(nextStart, opening, recorded)
+          if (!differences) throw new ClosingRefused([openingUncheckedMessage(next.year, nextStart)])
           if (differences.length > 0) throw new ClosingRefused([openingDifferencesMessage(fiscalYear.year, next.year, differences)])
         } else if (opening.length > 0) {
           const journal = await ensureJournal(tx, companyId, OPENING_JOURNAL)

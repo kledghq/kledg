@@ -238,15 +238,20 @@ describe('payment (ann. III art. 369, notice 2501, BOI-TPS-TS-40)', () => {
   it('files the 2502 within sixty days of a transfer or an end of business, six months of a death, 15 January at the latest', () => {
     // 10 March 2026 + 60 days = 9 May 2026
     expect(annualDeclarationDate(2026, { kind: 'transfer_or_end', date: '2026-03-10' })).toEqual({ date: '2026-05-09', extendedDate: null, early: true })
-    // 10 December 2026 + 60 days = 8 February 2027, capped at 15 January 2027
-    expect(annualDeclarationDate(2026, { kind: 'transfer_or_end', date: '2026-12-10' })).toEqual({ date: '2027-01-15', extendedDate: null, early: true })
+    // 10 December 2026 + 60 days = 8 February 2027, capped at 15 January 2027; 31 January admitted (BOI-TPS-TS-40, § 50)
+    expect(annualDeclarationDate(2026, { kind: 'transfer_or_end', date: '2026-12-10' })).toEqual({ date: '2027-01-15', extendedDate: '2027-01-31', early: true })
+    // 1 December 2026 + 60 days = 30 January 2027: admitted until then, before 31 January
+    expect(annualDeclarationDate(2026, { kind: 'transfer_or_end', date: '2026-12-01' })).toEqual({ date: '2027-01-15', extendedDate: '2027-01-30', early: true })
     // 10 February 2026 + 6 months = 10 August 2026
     expect(annualDeclarationDate(2026, { kind: 'death', date: '2026-02-10' })).toEqual({ date: '2026-08-10', extendedDate: null, early: true })
-    // 10 September 2026 + 6 months = 10 March 2027, capped at 15 January 2027
-    expect(annualDeclarationDate(2026, { kind: 'death', date: '2026-09-10' })).toEqual({ date: '2027-01-15', extendedDate: null, early: true })
+    // 10 September 2026 + 6 months = 10 March 2027, capped at 15 January 2027; 31 January admitted (BOI-TPS-TS-40, § 50)
+    expect(annualDeclarationDate(2026, { kind: 'death', date: '2026-09-10' })).toEqual({ date: '2027-01-15', extendedDate: '2027-01-31', early: true })
     // An event of another year does not move the return of this one
     expect(annualDeclarationDate(2026, { kind: 'transfer_or_end', date: '2025-11-03' })).toEqual({ date: '2027-01-15', extendedDate: '2027-01-31', early: false })
     expect(annualDeclarationDate(2026, null)).toEqual({ date: '2027-01-15', extendedDate: '2027-01-31', early: false })
+    // No tolerance before its publication of 24 June 2020 (payrollTaxAnnualReturnDueDate, admittedDueDate)
+    expect(annualDeclarationDate(2019)).toEqual({ date: '2020-01-15', extendedDate: null, early: false })
+    expect(annualDeclarationDate(2020)).toEqual({ date: '2021-01-15', extendedDate: '2021-01-31', early: false })
   })
 
   it('has no relevé for the periods that begin after the event', () => {

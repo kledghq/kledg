@@ -81,6 +81,21 @@ export function applyRate(cents: number, rateBp: number): number {
 }
 
 /** @kledg/law holds no rule for the day: the message says which (French). The server turns it into a ValidationError. */
+/**
+ * The millésime of the liasse fiscale (2065-SD, 2033-SD, 2050-LIASSE) of an
+ * exercice closed on `closingDate`: N for the exercices closed from 31
+ * December N-1 to 30 December N. The forms of a millésime are those of the
+ * returns filed that year: cadres F and I of the 2065-SD 2026 serve "les
+ * exercices clos à compter du 31 décembre 2025", and the 2033-SD and 2050
+ * 2026 follow the accounts of règlement ANC n° 2022-06 (exercices opened
+ * from 1 January 2025), which the 2025 tables, with the comptes 791 to 797,
+ * predate. The millésime is an input of the form rules of @kledg/law.
+ */
+export function liasseMillesimeOf(closingDate: string): number {
+  const year = Number(closingDate.slice(0, 4))
+  return closingDate.slice(5, 10) === '12-31' ? year + 1 : year
+}
+
 export class LawNotHeldError extends Error {
   constructor(what: string, asOf: string) {
     super(`Kledg ne connaît pas ${what} en vigueur le ${asOf} : @kledg/law n’en tient pas de version à cette date.`)

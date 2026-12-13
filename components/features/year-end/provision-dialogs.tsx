@@ -18,13 +18,13 @@ import {
   CATEGORY_LABELS,
   defaultAllowanceAccount,
   defaultNature,
-  defaultTaxDeductible,
   fixedAssetImpairmentCents,
   impairmentAccountOfAsset,
   NATURE_LABELS,
   type ProvisionCategory,
   type ProvisionNature,
 } from '@/lib/provisions/rules'
+import { defaultTaxNature, PROVISION_TAX_NATURES, TAX_NATURE_LABELS, type ProvisionTaxNature } from '@/lib/provisions/tax'
 import type { ProvisionView } from '@/lib/year-end/get-year-end-inventory.service'
 import { euros, sendJson, useJson } from './shared'
 
@@ -97,7 +97,8 @@ function ProvisionForm({
   const [tiersCode, setTiersCode] = React.useState(provision?.tiersCode ?? draft.tiersCode ?? '')
   const [openedOn, setOpenedOn] = React.useState(provision?.openedOn ?? draft.openedOn ?? '')
   const [closedOn, setClosedOn] = React.useState(provision?.closedOn ?? '')
-  const [taxDeductible, setTaxDeductible] = React.useState(provision?.taxDeductible ?? defaultTaxDeductible(initialAccount))
+  const [taxDeductible, setTaxDeductible] = React.useState(provision?.taxDeductible ?? true)
+  const [taxNature, setTaxNature] = React.useState<ProvisionTaxNature>(provision?.taxNature ?? defaultTaxNature(initialCategory, initialAccount))
   const [carriedCents, setCarriedCents] = React.useState<number | null>(provision ? provision.carriedCents || null : null)
   const [error, setError] = React.useState<string | null>(null)
   const [saving, setSaving] = React.useState(false)
@@ -112,12 +113,12 @@ function ProvisionForm({
     setCategory(next)
     setAccountCode(account)
     setNature(defaultNature(next, account))
-    setTaxDeductible(next === 'RISK_CHARGE' ? defaultTaxDeductible(account) : true)
+    setTaxNature(defaultTaxNature(next, account))
   }
   const chooseAccount = (code: string) => {
     setAccountCode(code)
     setNature(defaultNature(category, code))
-    if (isRisk) setTaxDeductible(defaultTaxDeductible(code))
+    setTaxNature(defaultTaxNature(category, code))
   }
   const chooseAsset = (id: string) => {
     setFixedAssetId(id)
@@ -142,6 +143,7 @@ function ProvisionForm({
       accountCode,
       nature,
       taxDeductible,
+      taxNature,
       fixedAssetId: category === 'FIXED_ASSET' && fixedAssetId ? fixedAssetId : null,
       tiersCode: category === 'RECEIVABLE' ? tiersCode.trim() || null : null,
       openedOn,
@@ -266,13 +268,36 @@ function ProvisionForm({
             <AmountInput id="provision-carried" value={carriedCents} onValueChange={setCarriedCents} />
           </Field>
         </div>
+        <Field
+          label="Nature fiscale"
+          htmlFor="provision-tax-nature"
+          help={
+            <HelpTip term="Nature fiscale">
+              Ce que couvre la provision pour sa déductibilité (CGI, art. 39, 1, 5° et 2)&nbsp;: certaines ne sont jamais déductibles, d’autres le sont en
+              partie. La part non déductible se réintègre sur la déclaration de résultat.
+            </HelpTip>
+          }
+        >
+          <Select value={taxNature} onValueChange={(v) => setTaxNature(v as ProvisionTaxNature)}>
+            <SelectTrigger id="provision-tax-nature" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PROVISION_TAX_NATURES.map((n) => (
+                <SelectItem key={n} value={n}>
+                  {TAX_NATURE_LABELS[n]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
         <div className="flex items-start gap-3">
           <Switch id="provision-deductible" checked={taxDeductible} onCheckedChange={setTaxDeductible} />
           <label htmlFor="provision-deductible" className="text-sm">
-            Déductible fiscalement
+            Conditions de déduction remplies
             <span className="text-muted-foreground block text-xs">
-              Non déductibles&nbsp;: amendes et pénalités, indemnités de départ à la retraite, impôt sur les sociétés. Une provision non déductible se réintègre
-              sur la déclaration de résultat.
+              Perte ou charge nettement précisée, rendue probable par des événements en cours, et comptabilisée. Sinon, toute la dotation se réintègre (une
+              provision pour impôt sur les sociétés, par exemple).
             </span>
           </label>
         </div>

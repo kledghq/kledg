@@ -28,7 +28,7 @@ import { lockFiscalYearRow } from '@/lib/accounting/fiscal-year-closure/lock'
 import { writeAuditLog } from '@/lib/audit'
 import { centsToDecimal } from '@/lib/utils/money'
 import { allowanceAccountLabel, movementLines, movementTo } from '@/lib/provisions/rules'
-import { GRANT_ACCOUNTS, transferLines } from '@/lib/investment-grants/schedule'
+import { grantAccountLabel, transferLines } from '@/lib/investment-grants/schedule'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { FISCAL_YEAR_NOT_FOUND, getYearEndInventory } from './get-year-end-inventory.service'
 import { conversionReference, linesSignature, resultReference, type ClosingLine } from './foreign-currency'
@@ -128,8 +128,8 @@ export async function prepareYearEndEntries(companyId: string, fiscalYearId: str
         description: `Quote-part de subvention virée au résultat ${year.year} - ${g.label}`,
         reference: `SUBV-${year.year}-${g.id.slice(-8)}`,
         lines: transferLines(cents, {
-          transfer: { code: g.transferAccountCode, label: GRANT_ACCOUNTS.transfer.label },
-          income: { code: g.incomeAccountCode, label: g.incomeAccountCode === GRANT_ACCOUNTS.income.code ? GRANT_ACCOUNTS.income.label : `Compte ${g.incomeAccountCode}` },
+          transfer: { code: g.transferAccountCode, label: grantAccountLabel(g.transferAccountCode, year.startDate) },
+          income: { code: g.incomeAccountCode, label: grantAccountLabel(g.incomeAccountCode, year.startDate) },
         }),
       })
     }

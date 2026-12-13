@@ -41,7 +41,7 @@ function vatReturnCsv(view: VatReturnView, companyName: string): string {
   ]
   const acomptes = view.computation?.acomptes
   if (acomptes) {
-    rows.push([], ['Acomptes de l’année suivante', 'Base (ligne 57)', acomptes.nextBaseEuros, 'Juillet (55 %)', acomptes.nextJulyEuros, 'Décembre (40 %)', acomptes.nextDecemberEuros, acomptes.nextDue ? 'Dus' : 'Pas d’acompte, base sous 1 000 €'])
+    rows.push([], ['Acomptes de l’année suivante', 'Base (ligne 57)', acomptes.nextBaseEuros, `Juillet (${acomptes.nextInstalments.find((i) => i.month === 7)?.percent ?? 0}\u00a0%)`, acomptes.nextJulyEuros, `Décembre (${acomptes.nextInstalments.find((i) => i.month === 12)?.percent ?? 0}\u00a0%)`, acomptes.nextDecemberEuros, acomptes.nextDue ? 'Dus' : acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : acomptes.regimeEnds ? 'Régime simplifié supprimé' : 'Pas d’acompte, base sous 1 000 €'])
   }
   rows.push([], ['Contrôle', 'Résultat', 'Détail'])
   for (const check of view.checks) {

@@ -43,6 +43,7 @@
  *   due (CGI art. 269, 2, d, second paragraph).
  */
 
+import { purchaseInvoiceAccounts } from '@kledg/law'
 import { Prisma, type InvoiceDirection, type InvoiceOrigin } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
@@ -162,10 +163,13 @@ export function deliveryMention(input: { typeCode: string; issueDay: string; del
  * VAT is due, and what is left to do by hand on the final invoice.
  */
 export function depositInvoiceNote(direction: InvoiceDirection, day: string): string {
+  const advances = purchaseInvoiceAccounts('goodsOrServices').advancesPaid
+  const tangible = purchaseInvoiceAccounts('tangibleAsset').advancesAtYearEnd
+  const intangible = purchaseInvoiceAccounts('intangibleAsset').advancesAtYearEnd
   const due = `la TVA d’un acompte sur une livraison de biens est exigible à son encaissement (${vatCitation('goodsDue', day)}), comme celle d’un acompte sur une prestation`
   return direction === 'SALE'
     ? `Facture d’acompte : l’acompte est comptabilisé au compte 4191 (avances et acomptes reçus), pas en produits ; ${due}. Kledg la passe au compte 44571 quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte 4191 et reprend la TVA déjà collectée sur l’acompte.`
-    : `Facture d’acompte : l’acompte est comptabilisé au compte 4091 (avances et acomptes versés), ou 238 pour une immobilisation, pas en charges ; ${due} et déductible au même moment. Kledg la passe en TVA déductible quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte 4091 et reprend la TVA déjà déduite sur l’acompte.`
+    : `Facture d’acompte : l’acompte est comptabilisé au compte ${advances.number} (avances et acomptes versés), pas en charges, même pour une immobilisation ; ${due} et déductible au même moment. Kledg la passe en TVA déductible quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte ${advances.number} et reprend la TVA déjà déduite sur l’acompte. Pour une commande d’immobilisation encore en cours à la clôture, virez l’acompte au compte ${tangible?.number} (immobilisation corporelle) ou ${intangible?.number} (incorporelle) et contre-passez ce virement à l’ouverture de l’exercice suivant (PCG art. 1214-40) : Kledg ne le fait pas.`
 }
 
 /**
@@ -614,14 +618,21 @@ async function loadTiersForInvoice(db: Db, companyId: string, tiersId: string, d
  * foreign law): the invoice then carries a warning (dueDateWarning, sales
  * only). Up to a year after the invoice (a bound on typing errors).
  */
-async function resolveDueDate(companyId: string, tiers: { paymentTermsDays: number | null; paymentTermsEndOfMonth: boolean | null }, issueDay: string, typed: string | null | undefined) {
+async function resolveDueDate(
+  companyId: string,
+  tiers: { paymentTermsDays: number | null; paymentTermsEndOfMonth: boolean | null },
+  issueDay: string,
+  typed: string | null | undefined,
+  /** Day the goods were delivered or the service performed, when known: the default term of L441-10 runs from it. */
+  deliveredOn: string | null,
+) {
   if (typed) {
     if (typed < issueDay) throw new ValidationError('L’échéance ne peut pas précéder la date de la facture.')
     const latest = addIsoDays(issueDay, MAX_TERMS_DAYS)
     if (typed > latest) throw new ValidationError(`L’échéance du ${formatIsoDateFr(typed)} tombe plus d’un an après la facture\u00a0: vérifiez la date (au plus tard le ${formatIsoDateFr(latest)}).`)
     return typed
   }
-  return defaultDueDate(issueDay, termsOfTiers(tiers) ?? (await getPaymentTerms(companyId)))
+  return defaultDueDate(issueDay, termsOfTiers(tiers) ?? (await getPaymentTerms(companyId)), deliveredOn)
 }
 
 async function assertNumberFree(db: Db, companyId: string, direction: InvoiceDirection, tiersId: string, number: string, exceptId?: string) {
@@ -742,8 +753,8 @@ export async function createInvoice(
       await assertNumberFree(tx, companyId, input.direction, tiers.id, number)
       if (origin === 'RECORDED') await assertOutsideRunningSeries(tx, companyId, number)
     }
-    const dueDate = await resolveDueDate(companyId, tiers, input.issueDate, input.dueDate)
     const delivery = deliveryDay(input.issueDate, input.deliveryDate)
+    const dueDate = await resolveDueDate(companyId, tiers, input.issueDate, input.dueDate, delivery)
     if (origin === 'QONTO' && input.typeCode === DEPOSIT_INVOICE_TYPE) throw new ValidationError('Kledg ne crée pas de facture d’acompte dans Qonto : numérotez-la dans Kledg, ou enregistrez une facture déjà émise.')
     const created = await tx.invoice.create({
       data: {
@@ -795,6 +806,7 @@ export async function lockInvoice(tx: Prisma.TransactionClient, companyId: strin
       origin: true,
       typeCode: true,
       issueDate: true,
+      deliveryDate: true,
       numberAssignedAt: true,
       qontoRequestedAt: true,
       qontoDraft: true,
@@ -852,7 +864,9 @@ export async function updateInvoice(companyId: string, id: string, input: Update
       await assertNumberFree(tx, companyId, current.direction, tiers.id, number, id)
       if (current.origin === 'RECORDED' && number !== current.number) await assertOutsideRunningSeries(tx, companyId, number)
     }
-    const dueDate = await resolveDueDate(companyId, tiers, input.issueDate, input.dueDate)
+    // Absent from the body: the delivery date kept
+    const delivery = input.deliveryDate === undefined ? calendarDayOf(current.deliveryDate) : deliveryDay(input.issueDate, input.deliveryDate)
+    const dueDate = await resolveDueDate(companyId, tiers, input.issueDate, input.dueDate, delivery)
     await tx.invoiceLine.deleteMany({ where: { invoiceId: id } })
     await tx.invoiceVatBreakdown.deleteMany({ where: { invoiceId: id } })
     await tx.invoice.update({

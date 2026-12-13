@@ -571,6 +571,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
           fiscalYear: report.fiscalYear,
           asOf: report.asOf,
           paymentTerms: report.terms,
+          ...(report.termsNotice && { paymentTermsNotice: report.termsNotice }),
           ...(kind !== 'suppliers' && { customers: section(report.customers) }),
           ...(kind !== 'customers' && { suppliers: section(report.suppliers) }),
         })

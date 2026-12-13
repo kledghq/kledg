@@ -570,7 +570,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                       id="fy-first"
                       value="first"
                       label="La société vient d'être créée"
-                      help="C'est son premier exercice&nbsp;: il commence à la création et peut durer de quelques mois à 24 mois."
+                      help="C'est son premier exercice&nbsp;: il commence à la création et peut durer moins ou plus de 12 mois."
                     />
                     <ChoiceCard
                       id="fy-existing"
@@ -648,8 +648,8 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                     fois tous les douze mois (Code de commerce, art. L123-12).
                   </li>
                   <li>
-                    Le premier exercice peut être plus court ou plus long. Aucune durée minimale&nbsp;; 24 mois au plus selon
-                    l&apos;usage admis par les greffes.
+                    Le premier exercice peut être plus court ou plus long&nbsp;: aucun texte ne fixe de durée minimale ni
+                    maximale. Au-delà de 12 mois, un inventaire est à établir dans les douze mois du début de l&apos;exercice.
                   </li>
                   <li>
                     Pour une société à l&apos;impôt sur les sociétés, la première période d&apos;imposition se termine au

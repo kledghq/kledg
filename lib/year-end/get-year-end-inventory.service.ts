@@ -12,6 +12,7 @@
  * inside their transaction.
  */
 
+import type { ProvisionTaxNature } from '@/lib/provisions/tax'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
@@ -71,6 +72,8 @@ export interface ProvisionView extends ProvisionYear {
   accountLabel: string
   nature: ProvisionNature
   taxDeductible: boolean
+  /** What the provision covers for its deductibility (CGI art. 39, 1, 5° and 2, lib/provisions/tax.ts). */
+  taxNature: ProvisionTaxNature
   reversible: boolean
   fixedAsset: AssetRef | null
   tiersCode: string | null
@@ -157,6 +160,7 @@ function assetAtYearEnd(
       baseCents: toCents(plan.baseAmount) ?? 0,
       depreciatedCents,
       disposed: disposalDay !== null && disposalDay <= year.endDate,
+      disposedOn: disposalDay,
     },
     ref: { id: asset.id, label: asset.label, netBookValueCents: Math.max(0, grossCents - depreciatedCents) },
   }
@@ -244,6 +248,7 @@ export async function getYearEndInventory(companyId: string, fiscalYearId: strin
       accountLabel: allowanceAccountLabel(p.category, p.accountCode),
       nature: p.nature,
       taxDeductible: p.taxDeductible,
+      taxNature: p.taxNature,
       reversible: p.reversible,
       fixedAsset: p.fixedAssetId ? (assetsAtEnd.get(p.fixedAssetId)?.ref ?? null) : null,
       tiersCode: p.tiersCode,

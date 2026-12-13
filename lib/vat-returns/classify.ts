@@ -20,22 +20,29 @@
  *   services on CA3 E2 and CA12 03 with the other non-taxable operations
  *   (notices 3310-CA3-SD and 3517-S-SD 2026). Goods or services by the
  *   invoice's lines, else by account (701 to 703 and 707 goods);
- * - 4452 "TVA due intracommunautaire": VAT the company self-assesses
- *   (autoliquidation, CGI art. 283, 2: services of a supplier not
- *   established in France, wherever it is established, CA3 line A3 and
- *   CA12 line AC; art. 256 bis: intra-Community acquisitions of goods, CA3
- *   line B2 and line 17, CA12 rate lines). The deductible side is on 4456
- *   in the same entry. Its subaccount 44528 holds the VAT of purchases from
- *   a taxable person not established in France for which the company is
- *   liable under the second paragraph of CGI art. 283, 1 (CA3 line B4,
- *   CA12 line AB, notices 2026): neither an intra-Community acquisition nor
- *   a service of art. 283, 2, they never go to B2, A3 or line 17. Its
- *   subaccount 44527 holds the VAT of imports the company self-assesses
- *   (CGI art. 1695, whose former II was repealed on 2022-01-01; CA3 line A4 for the base, I1 to I6 for the tax by
- *   rate, and line 24 for the VAT deducted in the same entry, notice
- *   3310-CA3-SD 2026, #143). A company that imports files under the réel
- *   normal (notice 3517-S-SD: CA12 has no import line), so on a CA12 they
- *   stay unidentified;
+ * - self-assessed VAT (autoliquidation, PCG art. 1214-44,
+ *   lib/invoices/self-assessed-accounts.ts): 4452 "TVA due
+ *   intracommunautaire" for intra-Community operations (CGI art. 256 bis:
+ *   acquisitions of goods, CA3 line B2 and line 17, CA12 rate lines; art.
+ *   283, 2: services of a supplier of another member state, CA3 line A3,
+ *   CA12 line AC; 4452 with a class 60 or 2 counterpart is read as goods,
+ *   any other as services), and sub-accounts of 4457 for the others, never
+ *   read as collected VAT: 44572 services of a supplier established outside
+ *   the Union (always A3 or AC); 44576 purchases from a taxable person not
+ *   established in France for which the company is liable under the second
+ *   paragraph of CGI art. 283, 1 (CA3 line B4, CA12 line AB, notices 2026:
+ *   neither an intra-Community acquisition nor a service of art. 283, 2,
+ *   they never go to B2, A3 or line 17); 44575 imports the company
+ *   self-assesses (CGI art. 1695, whose former II was repealed on
+ *   2022-01-01; CA3 line A4 for the base, I1 to I6 for the tax by rate, and
+ *   line 24 for the VAT deducted in the same entry, notice 3310-CA3-SD
+ *   2026, #143; a company that imports files under the réel normal, notice
+ *   3517-S-SD: CA12 has no import line, so on a CA12 they stay
+ *   unidentified); 44573 French operations whose buyer is liable (CA3
+ *   line A2 and line 13). Entries booked before these sub-accounts kept the
+ *   VAT on 4452 and its sub-accounts 44528, 44527 and 44526: read the same
+ *   way, so the returns of earlier periods do not change. The deductible
+ *   side is on 4456 (44566, 44562) in the same entry;
  * - 44562 "TVA sur immobilisations", 44566 "TVA sur autres biens et
  *   services": deductible VAT (CA3 lines 19 and 20, CA12 lines 23 and 20);
  * - 44563 "TVA transférée par d'autres entités": other VAT to deduct
@@ -92,7 +99,7 @@
 import { allocateCents, vatOnBaseCents } from '@/lib/invoices/amounts'
 import { REGULARISATION_REFERENCE_PREFIX } from '@/lib/vat-deduction/rules'
 import { isOssVatCode } from '@/lib/invoices/oss'
-import { DOMESTIC_REVERSE_CHARGE_ACCOUNT } from '@/lib/invoices/reverse-charge'
+import { isSelfAssessedDueCode, isSelfAssessedDueOf } from '@/lib/invoices/self-assessed-accounts'
 import { pressVatRate, vatRates } from '@kledg/law'
 import { ValidationError } from '@/lib/accounting/errors'
 
@@ -280,17 +287,22 @@ export const SETTLEMENT_REFERENCE_PREFIX = 'TVA-'
 
 const starts = (code: string, ...roots: string[]) => roots.some((root) => code.startsWith(root))
 
-export const isCollectedCode = (code: string) => code.startsWith('4457') && !starts(code, '44574', '44578') && !isOssVatCode(code)
+export const isCollectedCode = (code: string) => code.startsWith('4457') && !starts(code, '44574', '44578') && !isOssVatCode(code) && !isSelfAssessedDueCode(code)
 const isPendingCode = (code: string) => code.startsWith('44574')
-export const isAutoliquidationCode = (code: string) => code.startsWith('4452')
-/** Subaccount of 4452 for the VAT due under CGI art. 283, 1, second paragraph (CA3 B4, CA12 AB). */
-const ART_283_1_ACCOUNT = '44528'
-const isArt2831Code = (code: string) => code.startsWith(ART_283_1_ACCOUNT)
-/** Subaccount of 4452 for the VAT of imports self-assessed under CGI art. 1695 (CA3 A4, I1 to I6, 24). */
-export const IMPORT_VAT_ACCOUNT = '44527'
-/** Subaccount of 4452 for the VAT of a French operation whose buyer is liable (lib/invoices/reverse-charge.ts). */
-const isDomesticReverseChargeCode = (code: string) => code.startsWith(DOMESTIC_REVERSE_CHARGE_ACCOUNT)
-const isImportCode = (code: string) => code.startsWith(IMPORT_VAT_ACCOUNT)
+/**
+ * Self-assessed VAT due (lib/invoices/self-assessed-accounts.ts, PCG art.
+ * 1214-44): 4452 and its subdivisions, and the sub-accounts of 4457 Kledg
+ * opens for the other self-assessments (44572, 44573, 44575, 44576).
+ */
+export const isAutoliquidationCode = isSelfAssessedDueCode
+/** VAT due under CGI art. 283, 1, second paragraph (CA3 B4, CA12 AB): 44576, or 44528 before. */
+const isArt2831Code = (code: string) => isSelfAssessedDueOf('art2831', code)
+/** VAT of a French operation whose buyer is liable (lib/invoices/reverse-charge.ts): 44573, or 44526 before. */
+const isDomesticReverseChargeCode = (code: string) => isSelfAssessedDueOf('domestic', code)
+/** VAT of imports self-assessed under CGI art. 1695 (CA3 A4, I1 to I6, 24): 44575, or 44527 before. */
+const isImportCode = (code: string) => isSelfAssessedDueOf('imports', code)
+/** VAT of a service of a supplier established outside the Union (CA3 A3, CA12 AC): 44572, never an acquisition of goods. */
+const isForeignServicesCode = (code: string) => isSelfAssessedDueOf('foreignServices', code)
 export const isDeductibleFixedAssetsCode = (code: string) => code.startsWith('44562')
 export const isDeductibleOtherCode = (code: string) => code.startsWith('44566') || code === '4456'
 const isTransferredCode = (code: string) => code.startsWith('44563')
@@ -550,6 +562,7 @@ export function classifyEntries(entries: VatEntry[], options: { rates: readonly 
     const art2831 = -net(lines, isArt2831Code)
     const imported = -net(lines, isImportCode)
     const domestic = -net(lines, isDomesticReverseChargeCode)
+    const foreignServices = -net(lines, isForeignServicesCode)
     if (autoliquidated > 0 && imported === autoliquidated) {
       // An import (44527): base on A4, tax on the import rate lines, deducted VAT of the entry on line 24
       const baseLines = lines.filter((l) => l.code.startsWith('6') || l.code.startsWith('2'))
@@ -582,6 +595,13 @@ export function classifyEntries(entries: VatEntry[], options: { rates: readonly 
     } else if (autoliquidated > 0 && art2831 !== 0) {
       // Art. 283, 1 and other self-assessed VAT in one entry: the split by line is not known
       m.unidentified.push({ id: entry.id, number: entry.number, date: entry.date, vatCents: autoliquidated, baseCents: 0, kind: 'autoliquidation' })
+    } else if (autoliquidated > 0 && foreignServices === autoliquidated) {
+      // A service of a supplier established outside the Union (44572): services (A3, CA12 AC), whatever the counterpart
+      const baseLines = lines.filter((l) => l.code.startsWith('6') || l.code.startsWith('2'))
+      const base = baseLines.reduce((s, l) => s + l.debitCents - l.creditCents, 0)
+      const rate = inferRate(autoliquidated, base, rates, Math.max(1, baseLines.length))
+      if (rate && base > 0) addTo(m.autoliquidationServices, [{ rateBp: rate, baseCents: base, vatCents: autoliquidated }])
+      else m.unidentified.push({ id: entry.id, number: entry.number, date: entry.date, vatCents: autoliquidated, baseCents: Math.max(base, 0), kind: 'autoliquidation' })
     } else if (autoliquidated > 0) {
       const baseLines = lines.filter((l) => l.code.startsWith('6') || l.code.startsWith('2'))
       const goods = baseLines.filter((l) => isGoodsPurchase(l.code)).reduce((s, l) => s + l.debitCents - l.creditCents, 0)

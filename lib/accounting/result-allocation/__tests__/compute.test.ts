@@ -23,9 +23,13 @@ const balanced = (lines: Array<{ debitCents: number; creditCents: number }>) =>
 
 describe('legal reserve (L. 232-10)', () => {
   it('applies to SARL, EURL, SA, SAS and SCA, not to an SCI or an SNC', () => {
-    expect(['SARL', 'EURL', 'SELARL', 'SA', 'SAS', 'SASU', 'SELAS', 'SCA'].every(legalReserveApplies)).toBe(true)
-    expect(legalReserveApplies(null)).toBe(false)
-    expect(['SNC', 'SCS', 'SCI', 'EI'].some(legalReserveApplies)).toBe(false)
+    expect(['SARL', 'EURL', 'SELARL', 'SA', 'SAS', 'SASU', 'SELAS', 'SCA'].every((f) => legalReserveApplies(f, DAY))).toBe(true)
+    expect(legalReserveApplies(null, DAY)).toBe(false)
+    expect(['SNC', 'SCS', 'SCI', 'EI'].some((f) => legalReserveApplies(f, DAY))).toBe(false)
+  })
+
+  it('throws before the first version of L. 232-10 the law holds', () => {
+    expect(() => legalReserveApplies('SAS', '2000-01-01')).toThrow(RangeError)
   })
 
   it('takes 5 % of the profit less prior losses', () => {

@@ -299,7 +299,7 @@ describe('CompanyWizard, fiscal year and taxes', () => {
     expect(screen.getByRole('button', { name: 'Continuer' })).toBeEnabled()
   })
 
-  it('refuses a first exercice longer than 24 months (usage of the greffes)', async () => {
+  it('accepts a first exercice longer than 24 months with the interim inventory notice (L123-12, GAPS 116)', async () => {
     const user = userEvent.setup()
     render(<CompanyWizard />)
     await fillIdentity(user)
@@ -309,10 +309,8 @@ describe('CompanyWizard, fiscal year and taxes', () => {
     await user.clear(end)
     await user.type(end, '31/03/2028')
     await user.tab()
-    expect(
-      await screen.findByText(/Le premier exercice ne peut pas dépasser 24 mois .* au plus tard le 31\/12\/2027\./),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Continuer' })).toBeDisabled()
+    expect(await screen.findByText(/Exercice de plus de douze mois\s: un inventaire est à établir/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Continuer' })).toBeEnabled()
   })
 })
 

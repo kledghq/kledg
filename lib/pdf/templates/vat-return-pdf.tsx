@@ -78,7 +78,7 @@ export function VatReturnPDF({ view, companyName, generatedOn }: { view: VatRetu
             <Text style={styles.section}>Acomptes de l’année suivante</Text>
             <Text style={styles.item}>
               {computation.acomptes.nextDue
-                ? `Base (ligne 57) : ${computation.acomptes.nextBaseEuros} €. Acompte de juillet (55 %) : ${computation.acomptes.nextJulyEuros} €, acompte de décembre (40 %) : ${computation.acomptes.nextDecemberEuros} €.`
+                ? `Base (ligne 57) : ${computation.acomptes.nextBaseEuros} €. ${computation.acomptes.nextInstalments.map((i) => `Acompte de ${i.monthName} (${i.percent}\u00a0%)\u00a0: ${i.euros} €`).join(', ')}.`
                 : `Base (ligne 57) : ${computation.acomptes.nextBaseEuros} €, sous 1 000 € : pas d’acompte l’année suivante.`}
             </Text>
           </View>

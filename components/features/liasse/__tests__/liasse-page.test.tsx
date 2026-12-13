@@ -38,7 +38,7 @@ const READY = assembleLiasse({
       deficits: null,
       deficitsWhy: "Aucun calcul de l'impôt sur les sociétés pour cet exercice.",
       vat: vatTotals([]),
-    }),
+    }, 2026),
   ],
 })
 

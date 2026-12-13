@@ -61,7 +61,7 @@ const VIEW = assembleLiasse({
       deficits: { known: true, openingCents: 0, imputedCents: 0, createdCents: 0 },
       deficitsWhy: '',
       vat: vatTotals([]),
-    }),
+    }, 2026),
   ],
   warnings: [],
 })

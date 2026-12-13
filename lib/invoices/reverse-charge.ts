@@ -28,7 +28,8 @@
  *   none for them after 2026.
  *
  * Kledg books the VAT when the invoice is posted (posting-plan.ts): due on
- * 4452, deducted on 44566 or 44562, in the invoice's entry or, when the
+ * 4452 for an intra-Community operation, on a sub-account of 4457 otherwise
+ * (self-assessed-accounts.ts), deducted on 44566 or 44562, in the invoice's entry or, when the
  * delivery date of the invoice shows it was due in an earlier month, in an
  * entry of its own dated on the day it was due (selfAssessedVatDueDay,
  * earlierVatDueDay). It calls vatLiablePerson, intraEuVatDueDate and
@@ -41,13 +42,22 @@ import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatVatRate, vatOnBaseCents } from './amounts'
 import { CIBS_VAT_FROM, vatCitation } from './vat-citations'
+import { SELF_ASSESSED_DUE_ACCOUNTS } from './self-assessed-accounts'
 
 /**
- * Subaccount of 4452 where the VAT of a French operation whose buyer is
- * liable is due. The VAT return (lib/vat-returns/classify.ts) reads it on
- * CA3 line A2 "Autres opérations imposables".
+ * Where the VAT due of a reverse charge goes, as the notes say it
+ * (self-assessed-accounts.ts, PCG art. 1214-44): 4452 for an
+ * intra-Community acquisition; 4452 or its sub-account of 4457 for a
+ * service, by where the supplier is established; the sub-account of 4457 of
+ * the French reverse charge, which the VAT return reads on CA3 line A2
+ * "Autres opérations imposables".
  */
-export const DOMESTIC_REVERSE_CHARGE_ACCOUNT = '44526'
+export function selfAssessedDueAccountText(kind: ReverseChargeKind): string {
+  const accounts = SELF_ASSESSED_DUE_ACCOUNTS
+  if (kind === 'INTRA_EU_ACQUISITION') return `au compte ${accounts.intraCommunity.code}`
+  if (kind === 'DOMESTIC') return `au compte ${accounts.domestic.code}`
+  return `au compte ${accounts.intraCommunity.code} (fournisseur établi dans un autre État de l’Union) ou ${accounts.foreignServices.code} (hors de l’Union)`
+}
 
 export const REVERSE_CHARGE_KINDS = ['INTRA_EU_ACQUISITION', 'FOREIGN_SERVICES', 'DOMESTIC'] as const
 export type ReverseChargeKind = (typeof REVERSE_CHARGE_KINDS)[number]
@@ -140,11 +150,11 @@ export function reverseChargeNote(input: { kind: ReverseChargeKind; rateBp: numb
     const what = kind === 'INTRA_EU_ACQUISITION' ? `livraison du ${formatIsoDateFr(input.supplyDay as string)}` : `prestation réalisée le ${formatIsoDateFr(input.supplyDay as string)}`
     const head = `TVA autoliquidée${citation ? ` (${citation})` : ''} : ${vat} à ${formatVatRate(input.rateBp)}, exigible le ${formatIsoDateFr(earlier)} (${what}, ${dueCitation}).`
     if (input.separateEntry === false) {
-      return `${head} Kledg n’a pas pu la comptabiliser à cette date (exercice clôturé ou absent, ou période clôturée) : elle est dans l’écriture de la facture, due au compte 4452 et déduite. Déclarez-la sur la période du ${formatIsoDateFr(earlier)} par une déclaration rectificative.`
+      return `${head} Kledg n’a pas pu la comptabiliser à cette date (exercice clôturé ou absent, ou période clôturée) : elle est dans l’écriture de la facture, due ${selfAssessedDueAccountText(kind)} et déduite. Déclarez-la sur la période du ${formatIsoDateFr(earlier)} par une déclaration rectificative.`
     }
-    return `${head} Kledg la comptabilise à cette date, dans une écriture distincte de celle de la facture (due au compte 4452 et déduite), pour qu’elle figure sur la déclaration de TVA de cette période. Si cette déclaration est déjà déposée, corrigez-la.`
+    return `${head} Kledg la comptabilise à cette date, dans une écriture distincte de celle de la facture (due ${selfAssessedDueAccountText(kind)} et déduite), pour qu’elle figure sur la déclaration de TVA de cette période. Si cette déclaration est déjà déposée, corrigez-la.`
   }
-  const head = `TVA autoliquidée${citation ? ` (${citation})` : ''} : ${vat} à ${formatVatRate(input.rateBp)}, due au compte 4452 et déduite dans la même écriture, à la date de la facture.`
+  const head = `TVA autoliquidée${citation ? ` (${citation})` : ''} : ${vat} à ${formatVatRate(input.rateBp)}, due ${selfAssessedDueAccountText(kind)} et déduite dans la même écriture, à la date de la facture.`
   if (dueDay !== null) {
     return `${head} Cette TVA est exigible le ${formatIsoDateFr(dueDay)} (${dueCitation}) : la date de la facture tombe dans la bonne période.`
   }
@@ -154,7 +164,7 @@ export function reverseChargeNote(input: { kind: ReverseChargeKind; rateBp: numb
   if (kind === 'FOREIGN_SERVICES') {
     return `${head} Cette TVA est exigible à la réalisation de la prestation, ou au versement d’un acompte (${vatCitation('reverseChargedServiceDue', day)}) : si la prestation a été réalisée sur une période antérieure, indiquez sa date de réalisation sur la facture, Kledg comptabilise alors la TVA à cette date.`
   }
-  return `${head} Sur la déclaration de TVA, la base de cet achat est en ligne A2 « Autres opérations imposables » de la CA3 (TVA due au sous-compte ${DOMESTIC_REVERSE_CHARGE_ACCOUNT}).`
+  return `${head} Sur la déclaration de TVA, la base de cet achat est en ligne A2 « Autres opérations imposables » de la CA3 (TVA due ${selfAssessedDueAccountText(kind)}).`
 }
 
 /**

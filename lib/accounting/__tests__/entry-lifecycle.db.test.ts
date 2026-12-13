@@ -102,11 +102,12 @@ describe.skipIf(!available)('entry life cycle (PostgreSQL)', () => {
       expect(numbers).toEqual(Array.from({ length: 12 }, (_, i) => i + 1))
     })
 
-    it('restarts at 1 in each fiscal year', async () => {
+    it('restarts in each fiscal year, keeping number 1 for the opening entry while the previous year is open (A47 A-1, VII 3°)', async () => {
       const a = await draft('2025-06-01')
       const b = await draft('2026-01-01')
       const { validated } = await svc.validateEntries(ids.company, [a.id, b.id])
-      expect(validated.map((e) => e.entryNumber)).toEqual(['1', '1'])
+      // 2025 holds a validated entry and is not closed: its opening entry will take 2026's number 1
+      expect(validated.map((e) => e.entryNumber)).toEqual(['1', '2'])
       expect(validated.map((e) => e.fiscalYearId)).toEqual([ids.fy2025, ids.fy2026])
     })
 

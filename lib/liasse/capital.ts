@@ -26,15 +26,15 @@
 
 import { formatCentsFr } from '@/lib/utils/money'
 import { form2059FCapital, form2059GSubsidiaries } from '@kledg/law'
-import { cell, check, count, field, LIASSE_MILLESIME, lawForm, manual, percent, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
+import { cell, check, count, field, lawForm, manual, percent, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
 
 /**
  * For each holding (hundredths of a percent), whether the 2059-G-SD lists it:
  * held at 10 % at least (form2059GSubsidiaries of @kledg/law; the 2033-G-SD
  * has the same threshold).
  */
-export function listedHoldings(hundredths: readonly number[]): boolean[] {
-  return lawForm(form2059GSubsidiaries({ millesime: LIASSE_MILLESIME, holdingsHundredths: [...hundredths] }), '2059-G-SD').listed
+export function listedHoldings(hundredths: readonly number[], millesime: number): boolean[] {
+  return lawForm(form2059GSubsidiaries({ millesime, holdingsHundredths: [...hundredths] }), '2059-G-SD').listed
 }
 
 export interface AddressText {
@@ -127,7 +127,7 @@ const notRequiredForIndividual = (legalType: string | null) =>
   legalType === INDIVIDUAL ? { value: false, reason: "Les entreprises individuelles n'ont pas à servir ce tableau (notices 2033-NOT-SD et 2032-NOT-SD, annexe III au CGI, art. 38)." } : null
 
 /** Composition du capital social (2033-F-SD, 2059-F-SD). */
-export function buildCapitalForm(input: CapitalInput): LiasseForm {
+export function buildCapitalForm(input: CapitalInput, millesime: number): LiasseForm {
   const { codes, holders } = input
   const legal = holders.filter((h) => h.kind === 'LEGAL')
   const natural = holders.filter((h) => h.kind === 'PHYSICAL')
@@ -150,7 +150,7 @@ export function buildCapitalForm(input: CapitalInput): LiasseForm {
 
   // Who holds 10 % at least: form2059FCapital of @kledg/law (same threshold on the 2033-F-SD)
   const listedHolders = lawForm(
-    form2059FCapital({ millesime: LIASSE_MILLESIME, legalHolders: legal.length, legalShares: 0, naturalHolders: natural.length, naturalShares: 0, holdingsHundredths: holders.map((h) => h.percentHundredths) }),
+    form2059FCapital({ millesime, legalHolders: legal.length, legalShares: 0, naturalHolders: natural.length, naturalShares: 0, holdingsHundredths: holders.map((h) => h.percentHundredths) }),
     '2059-F-SD',
   ).listed
   const declaredIds = new Set(holders.filter((_, i) => listedHolders[i]).map((h) => h.id))
@@ -253,8 +253,8 @@ export interface SubsidiariesInput {
 }
 
 /** Filiales et participations (2033-G-SD, 2059-G-SD). */
-export function buildSubsidiariesForm(input: SubsidiariesInput): LiasseForm {
-  const listedFlags = listedHoldings(input.subsidiaries.map((s) => s.ownershipHundredths))
+export function buildSubsidiariesForm(input: SubsidiariesInput, millesime: number): LiasseForm {
+  const listedFlags = listedHoldings(input.subsidiaries.map((s) => s.ownershipHundredths), millesime)
   const listed = input.subsidiaries.filter((_, i) => listedFlags[i])
   const countCell: LiasseCell =
     input.unreachable > 0

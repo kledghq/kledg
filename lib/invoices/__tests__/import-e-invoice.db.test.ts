@@ -192,7 +192,7 @@ describe.skipIf(!available)('e-invoice import (PostgreSQL)', () => {
     expect(await prisma.receiptFile.count()).toBe(0)
   })
 
-  it('imports an invoice of category AE end to end: domestic reverse charge, delivery date kept, posted with the VAT due on 44526 (GAPS 36)', async () => {
+  it('imports an invoice of category AE end to end: domestic reverse charge, delivery date kept, posted with the VAT due on 44573, a sub-account of 4457 (GAPS 36, PCG art. 1214-44)', async () => {
     const xml = ciiXml(
       sampleInvoice({
         number: 'BTP-2026-07',
@@ -211,7 +211,7 @@ describe.skipIf(!available)('e-invoice import (PostgreSQL)', () => {
     expect(response.status).toBe(200)
     const result = await response.json()
     expect(result).toMatchObject({ created: true, totalExclTaxCents: 1_000_000, totalVatCents: 0, totalInclTaxCents: 1_000_000 })
-    expect(result.warnings).toEqual([expect.stringMatching(/due au compte 4452/)])
+    expect(result.warnings).toEqual([expect.stringMatching(/due au compte 44573/)])
 
     const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: result.invoiceId } })
     expect(invoice).toMatchObject({ reverseCharge: 'DOMESTIC', reverseChargeRateBp: 2000, typeCode: '380' })
@@ -224,8 +224,8 @@ describe.skipIf(!available)('e-invoice import (PostgreSQL)', () => {
     const lines = await prisma.entryLine.findMany({ where: { accountingEntryId: posted.entryId }, select: { debit: true, credit: true, account: { select: { code: true } } } })
     expect(lines.map((l) => [l.account.code, l.debit.toString(), l.credit.toString()]).sort((a, b) => a[0].localeCompare(b[0]))).toEqual([
       ['401000', '0', '10000'],
-      ['44526', '0', '2000'],
       ['445660', '2000', '0'],
+      ['44573', '0', '2000'],
       ['6064', '10000', '0'],
     ])
     // A domestic reverse charge follows the rule of the operation: no entry apart, whatever the delivery date

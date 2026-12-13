@@ -4,7 +4,8 @@
  * return declares, PCG art. 1214-44 (4455 "Taxes sur le chiffre d'affaires à
  * décaisser", 44567 "Crédit de TVA à reporter"):
  * - debit of the collected VAT (4457x except 44574) and of the
- *   self-assessed VAT (4452) of the period, credit of the deductible VAT
+ *   self-assessed VAT (4452 and the sub-accounts of 4457 of
+ *   lib/invoices/self-assessed-accounts.ts) of the period, credit of the deductible VAT
  *   (44562, 44566, 44563) of the period, each account by its own net
  *   movement, so the period's accounts end at zero;
  * - credit of 44567 by the credit carried forward the return uses (CA3
@@ -32,7 +33,10 @@
  */
 
 import type { VatPeriod } from './periods'
+import { vatAccountsFor } from '@kledg/law'
 import { pickRootAccount } from '@/lib/accounting/root-account'
+import { chartAccount, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
+import { isSelfAssessedDueCode, SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 
 export interface SettlementLine {
   code: string
@@ -56,18 +60,27 @@ export interface SettlementInput {
   refundEuros?: number
 }
 
+/** The subdivision of the list `vatAccountsFor` of @kledg/law names (PCG art. 1214-44 and art. 1121-1). */
+const vatSubdivision = (kind: 'toPay' | 'creditCarriedForward' | 'refundRequested'): ChartAccountRef => {
+  const accounts = vatAccountsFor(kind)
+  return chartAccount(accounts.subdivision ?? accounts.account)
+}
+
 const SETTLEMENT_ACCOUNTS = {
-  toPay: { code: '44551', label: 'TVA à décaisser' },
-  credit: { code: '44567', label: 'Crédit de TVA à reporter' },
-  refund: { code: '44583', label: 'Remboursement de taxes sur le chiffre d’affaires demandé' },
+  toPay: vatSubdivision('toPay'),
+  credit: vatSubdivision('creditCarriedForward'),
+  refund: vatSubdivision('refundRequested'),
   roundingCharge: { code: '658', label: 'Pénalités et autres charges' },
   roundingIncome: { code: '758', label: 'Indemnités et autres produits' },
 } as const
 
 const LABELS: Array<[string, string]> = [
   ['44574', 'TVA collectée en attente d’encaissement'],
+  ...Object.values(SELF_ASSESSED_DUE_ACCOUNTS).map((a): [string, string] => [a.code, a.label]),
+  ['44526', 'TVA due, autoliquidation en France'],
+  ['44527', 'TVA autoliquidée, importations'],
+  ['44528', 'TVA autoliquidée, achats auprès d’un assujetti non établi en France'],
   ['4457', 'TVA collectée'],
-  ['4452', 'TVA due intracommunautaire'],
   ['44562', 'TVA sur immobilisations'],
   ['44563', 'TVA transférée par d’autres entités'],
   ['44566', 'TVA sur autres biens et services'],
@@ -79,7 +92,7 @@ const labelOf = (code: string) => LABELS.find(([root]) => code.startsWith(root))
 /** Accounts the settlement clears by their period movement. */
 const isSettledCode = (code: string) =>
   (code.startsWith('4457') && !code.startsWith('44574') && !code.startsWith('44578')) ||
-  code.startsWith('4452') ||
+  isSelfAssessedDueCode(code) ||
   code.startsWith('44562') ||
   code.startsWith('44563') ||
   code.startsWith('44566') ||

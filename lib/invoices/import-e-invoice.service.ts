@@ -247,7 +247,7 @@ export async function importEInvoice(companyId: string, file: EInvoiceFile, opti
       }
 
       const terms = termsOfTiers(supplier) ?? (await getPaymentTerms(companyId))
-      const dueDate = invoice.dueDate ?? defaultDueDate(invoice.issueDate, terms)
+      const dueDate = invoice.dueDate ?? defaultDueDate(invoice.issueDate, terms, invoice.deliveryDate)
       const created = await tx.invoice.create({
         data: {
           companyId,

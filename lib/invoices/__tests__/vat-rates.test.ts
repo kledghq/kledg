@@ -14,7 +14,7 @@ describe('rates of each territory', () => {
   it.each([
     ['mainland', '2026-06-01', [2000, 1000, 550, 210, 0]],
     ['corsica', '2026-06-01', [2000, 1300, 1000, 550, 210, 90, 0]],
-    // CGI art. 297 has no version in LEGI from 2026-09-01: Kledg keeps 13 % and 0,9 %.
+    // CGI art. 297 applies until 2026-12-31 (@kledg/law vatRates: LEGI's end on 2026-09-01 was moved to 2027-01-01 by ordonnance n° 2025-1247, art. 49).
     ['corsica', '2026-12-13', [2000, 1300, 1000, 550, 210, 90, 0]],
     ['overseas', '2026-06-01', [850, 210, 175, 105, 0]],
     ['mainland', '2027-01-01', [2000, 1000, 550, 210, 0]],

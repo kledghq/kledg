@@ -6,9 +6,14 @@
  * Code de commerce art. L441-10, I (version in force 2027-01-01,
  * LEGIARTI000054567689, caps unchanged):
  * - al. 1: unless agreed otherwise, payment is due on the thirtieth day
- *   after the goods are received or the service performed: the default
- *   here is 30 days after the invoice date (Kledg knows the invoice, its
- *   entry date, not the delivery);
+ *   after the goods are received or the service performed (`paymentTerm`
+ *   of @kledg/law, legalDefaultDueDate). Kledg holds the receipt only as
+ *   the delivery date of an invoice (Invoice.deliveryDate, when given):
+ *   without it, and in the aged balance, which reads entries, the default
+ *   term is counted from the invoice date and Kledg says so
+ *   (DEFAULT_TERM_FROM_INVOICE_NOTICE). Terms recorded on the company or a
+ *   supplier equal to the default (legalDefaultTerms) are read as nothing
+ *   agreed; the database keeps 30 days as the company's default;
  * - al. 2 and 3: the agreed term "ne peut dépasser soixante jours après la
  *   date d'émission de la facture", or "quarante-cinq jours fin de mois"
  *   when expressly agreed.
@@ -58,7 +63,7 @@
  * components import this module.
  */
 
-import { maxPaymentDueDate, sectorPaymentDueDate } from '@kledg/law'
+import { maxPaymentDueDate, paymentTerm, sectorPaymentDueDate } from '@kledg/law'
 import { addIsoDays, lastDayOfMonth } from '@/lib/utils/date'
 
 export interface PaymentTerms {
@@ -68,9 +73,41 @@ export interface PaymentTerms {
   endOfMonth: boolean
 }
 
-// LAW-MISSING: the default term of 30 days when nothing is agreed, Code de commerce art. L441-10, I, al. 1 (maxPaymentDueDate gives the caps only)
-/** L441-10, I, al. 1: 30 days when nothing else is agreed. */
-export const DEFAULT_PAYMENT_TERMS: PaymentTerms = { days: 30, endOfMonth: false }
+/**
+ * Default due date of L441-10, I, al. 1 (`paymentTerm` of @kledg/law, read
+ * on the invoice day): 30 days after the goods are received or the service
+ * performed. Without that day (`receivedOrPerformedOn` null), counted from
+ * the invoice day, `fromInvoiceDay` true: an approximation Kledg states
+ * (DEFAULT_TERM_FROM_INVOICE_NOTICE). Null before the first version the
+ * law holds.
+ */
+export function legalDefaultDueDate(invoiceDay: string, receivedOrPerformedOn: string | null): { dueDate: string; fromInvoiceDay: boolean } | null {
+  const law = paymentTerm({ asOf: invoiceDay, receivedOrPerformedOn: receivedOrPerformedOn ?? invoiceDay })
+  return law.applicable ? { dueDate: law.defaultDueDate, fromInvoiceDay: receivedOrPerformedOn === null } : null
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10)
+
+/**
+ * The default term of L441-10, I, al. 1 as terms Kledg computes with (30
+ * days, not end of month), read by @kledg/law on `day` (today when not
+ * given); throws before the first version the law holds.
+ */
+export function legalDefaultTerms(day: string = todayIso()): PaymentTerms {
+  const law = legalDefaultDueDate(day, day)
+  if (!law) throw new RangeError(`No version of Code de commerce art. L441-10 on ${day}`)
+  return { days: daysBetween(day, law.dueDate), endOfMonth: false }
+}
+
+/** Terms equal to the default of L441-10, I, al. 1 on `day`: Kledg reads them as nothing agreed. */
+export function isLegalDefaultTerms(terms: PaymentTerms, day?: string): boolean {
+  const legal = legalDefaultTerms(day)
+  return !terms.endOfMonth && terms.days === legal.days
+}
+
+/** Said where the default term is counted from the invoice date (French). */
+export const DEFAULT_TERM_FROM_INVOICE_NOTICE =
+  'Sans délai convenu, le délai légal de 30\u00a0jours court à compter de la réception des marchandises ou de l’exécution de la prestation (Code de commerce, art. L441-10, I)\u00a0: faute de connaître cette date, Kledg le compte à partir de la date de la facture. Une livraison antérieure à la facture avance l’échéance.'
 /** Longest term Kledg records (a bound on typing errors, not a legal cap); also the database check. */
 export const MAX_TERMS_DAYS = 365
 
@@ -136,7 +173,7 @@ export function paymentTermsWarnings(terms: PaymentTerms): string[] {
 
 /** The terms as Kledg computes with them: whole days from 0 to MAX_TERMS_DAYS (a value typed by an assistant, or stored before a check). */
 export function capPaymentTerms(terms: PaymentTerms): PaymentTerms {
-  const days = Number.isFinite(terms.days) ? Math.max(0, Math.floor(terms.days)) : DEFAULT_PAYMENT_TERMS.days
+  const days = Number.isFinite(terms.days) ? Math.max(0, Math.floor(terms.days)) : legalDefaultTerms().days
   return { days: Math.min(days, MAX_TERMS_DAYS), endOfMonth: terms.endOfMonth }
 }
 

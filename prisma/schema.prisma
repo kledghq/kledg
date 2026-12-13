@@ -2682,6 +2682,22 @@ enum ProvisionNature {
   EXCEPTIONAL // Dotations 687, reprises 787
 }
 
+/// What a provision covers for its tax deductibility (CGI art. 39, 1, 5°
+/// and 2; `provisionDeductibility` of @kledg/law).
+enum ProvisionTaxNature {
+  PROBABLE_LOSS_OR_CHARGE // General case: losses or charges nettement précisées made probable by events in progress
+  RETIREMENT // Allowances on the retirement or early retirement of staff or corporate officers: never deductible
+  LOSS_ON_CONTRACT_IN_PROGRESS // Loss on operations in progress: deductible up to the excess of the cost of the work done over its price
+  UNSOLD_STOCK_MARKETING // Costs not yet incurred to sell products in stock: never deductible
+  ARTWORK // Impairment of a work of art: above 7 600 EUR of cost, only when an approved expert finds it
+  LENT_PLEDGED_OR_REPO_SECURITIES // Securities lent, under repurchase agreement or pledged: never deductible
+  REAL_ESTATE_COMPANY_SHARES // Shares of sociétés à prépondérance immobilière: not deductible up to the latent gains of the set
+  ECONOMIC_REDUNDANCY // Redundancy payments for economic reasons: never deductible
+  EXCHANGE_RISK_ON_OPTED_LOANS // Exchange risk on loans under the option of CGI art. 38, 4: never deductible
+  INVESTMENT_PROPERTY_IMPAIRMENT // Impairment of investment property: not deductible up to the latent gains of the set
+  FINES_AND_PENALTIES // Fines and penalties (CGI art. 39, 2): never deductible
+}
+
 /// A provision for risks and charges (PCG art. 322-1 et seq.) or an
 /// impairment of an asset (PCG art. 214-15 et seq.), followed from one
 /// closing to the next (lib/provisions, docs/provisions-et-subventions.md).
@@ -2690,7 +2706,7 @@ enum ProvisionNature {
 /// The balance required at each closing is a ProvisionAssessment; the
 /// movement is proposed as a draft entry the user validates.
 model Provision {
-  id            String            @id @default(cuid())
+  id            String             @id @default(cuid())
   companyId     String
   category      ProvisionCategory
   label         String
@@ -2698,11 +2714,13 @@ model Provision {
   justification String
   /// Allowance account credited by a dotation (15xx, 29xx, 39x, 49x, 59x).
   accountCode   String
-  nature        ProvisionNature   @default(OPERATING)
-  /// Deductible for corporate tax (CGI art. 39, 1-5°); a non-deductible one is added back on the tax return.
-  taxDeductible Boolean           @default(true)
+  nature        ProvisionNature    @default(OPERATING)
+  /// The conditions of CGI art. 39, 1, 5° are met (loss or charge nettement précisée and probable, booked); false adds every dotation back on the tax return.
+  taxDeductible Boolean            @default(true)
+  /// What the provision covers for its deductibility (CGI art. 39, 1, 5° and 2).
+  taxNature     ProvisionTaxNature @default(PROBABLE_LOSS_OR_CHARGE)
   /// False for an impairment of goodwill (fonds commercial), which is never reversed (PCG art. 214-19).
-  reversible    Boolean           @default(true)
+  reversible    Boolean            @default(true)
   fixedAssetId  String?
   /// Auxiliary account number (or account) of the doubtful customer of a receivable impairment.
   tiersCode     String?
@@ -2711,9 +2729,9 @@ model Provision {
   /// Day the risk ended or the asset left the books: no assessment is expected after it.
   closedOn      DateTime?
   /// Balance already booked before Kledg followed it (opening entries of a company migrated to Kledg).
-  carriedAmount Decimal           @default(0) @db.Decimal(15, 2)
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
+  carriedAmount Decimal            @default(0) @db.Decimal(15, 2)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
 
   company     Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
   fixedAsset  FixedAsset?           @relation(fields: [fixedAssetId], references: [id], onDelete: SetNull)

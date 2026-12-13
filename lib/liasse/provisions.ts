@@ -39,7 +39,7 @@ import { form2033DProvisions } from '@kledg/law'
 import { cancelledEntries, type LedgerLine } from '@/lib/annexe/movements'
 import type { ProvisionCategory } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
-import { amount, cell, check, eurosAmount, LIASSE_MILLESIME, lawForm, manual, sumCells, wholeEuros, type LiasseCheck, type LiasseRow, type LiasseSection } from './cells'
+import { amount, cell, check, eurosAmount, lawForm, manual, sumCells, wholeEuros, type LiasseCheck, type LiasseRow, type LiasseSection } from './cells'
 
 export type ProvisionColumn = 'opening' | 'increase' | 'decrease' | 'closing'
 export const PROVISION_COLUMNS: readonly ProvisionColumn[] = ['opening', 'increase', 'decrease', 'closing']
@@ -289,9 +289,9 @@ export interface ProvisionsResult {
 }
 
 /** Form 2033-D-SD cadre I: A (relevé), B (amortissements dérogatoires), C (non deductible). */
-export function provisions2033D(input: ProvisionsInput): ProvisionsResult {
+export function provisions2033D(input: ProvisionsInput, millesime: number): ProvisionsResult {
   const totals = provisionTotals(PROVISIONS_2033D, input.movements)
-  const law = lawForm(form2033DProvisions({ millesime: LIASSE_MILLESIME, ...provisionColumnsCents(PROVISIONS_2033D, totals) }), '2033-D-SD')
+  const law = lawForm(form2033DProvisions({ millesime, ...provisionColumnsCents(PROVISIONS_2033D, totals) }), '2033-D-SD')
   const euros = provisionEuros(PROVISIONS_2033D, totals, law.lines)
   const derogatory = totals.get('derogatory')!
   const noDerogatory = PROVISION_COLUMNS.every((col) => derogatory[col] === 0)

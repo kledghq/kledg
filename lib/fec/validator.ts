@@ -1,20 +1,42 @@
 /**
- * Checks a FEC against LPF art. A47 A-1 and BOI-CF-IOR-60-40-20 (see
- * lib/fec/format.ts for the rules and sources). Used on every Kledg export
- * (tests and the export report) and usable on any FEC.
+ * Checks a FEC against LPF art. A47 A-1 (see lib/fec/format.ts). Used on
+ * every Kledg export (tests and the export report) and usable on any FEC.
+ *
+ * The rules come from @kledg/law, read at the closing date of the fiscal year
+ * (the file name's date, or the latest EcritureDate of the file):
+ * - the header and the fields of a line (`fecHeaderErrors`, `fecLineErrors`:
+ *   required zones, dates AAAAMMJJ, numbers with a decimal comma and possibly
+ *   signed, three digits at the start of CompteNum, the "Sens" values), with
+ *   "Debit" and "Credit" or "Montant" and "Sens" (VII 2°);
+ * - the entries the file holds and their order (`fecEntryOrder`: no closing
+ *   of the income and expense accounts, chronological order of validation, a
+ *   continuous numbering, opening entries on the first numbers);
+ * - the chronological recording of L123-12 (`recordingChronology`), a warning;
+ * - the file name (`fecFileName`).
  *
  * Errors make the file non-compliant; warnings point at what an auditor
  * would question (numbering that cannot be checked, lines without amount...).
  */
 
+import {
+  fecEntryOrder,
+  fecFieldSpec,
+  fecFileName as lawFecFileName,
+  fecHeaderErrors,
+  fecLineErrors,
+  isFecDate,
+  recordingChronology,
+  type FecPresentation,
+} from '@kledg/law'
 import { centsToFecAmount } from '@/lib/utils/money'
 import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
-import { FEC_FIELDS, FEC_FILE_NAME, FEC_REQUIRED_FIELDS, isOpeningJournal, type FecField, type FecRecord } from './format'
+import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
+import { FEC_FILE_NAME, isOpeningJournal, type FecField } from './format'
 
 export interface FecIssue {
   /** 1-based line of the file (the header is line 1), null for the whole file. */
   line: number | null
-  field?: FecField
+  field?: FecField | string
   message: string
 }
 
@@ -40,38 +62,54 @@ export interface FecValidationOptions {
 }
 
 const MAX_ISSUES = 500
-const AMOUNT = /^-?\d+(,\d{1,2})?$/
 
-function isFecDate(value: string): boolean {
-  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(value)
-  if (!m) return false
-  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
-  if (y < 1900 || mo < 1 || mo > 12 || d < 1) return false
-  return d <= new Date(Date.UTC(y, mo, 0)).getUTCDate()
-}
+/** "20251231" -> "2025-12-31". */
+const isoOfFecDate = (value: string) => `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`
 
-/** Cents of a FEC amount ("1234,56", "-3", "0,5"). */
-function fecCents(value: string): bigint {
-  const negative = value.startsWith('-')
-  const [integer, fraction = ''] = value.replace('-', '').split(',')
-  const cents = BigInt(integer) * BigInt(100) + BigInt(fraction.padEnd(2, '0') || '0')
-  return negative ? -cents : cents
+/**
+ * Cents of a FEC number (XII 2°: "1234,56", signed by its first or last
+ * character: "-3", "3-"); null beyond the cent, which Kledg cannot hold.
+ */
+function fecCents(value: string): bigint | null {
+  const m = /^([+-]?)(\d+)(?:,(\d+))?([+-]?)$/.exec(value)
+  if (!m || (m[1] && m[4])) return null
+  const fraction = m[3] ?? ''
+  if (fraction.length > 2) return null
+  const cents = BigInt(m[2]) * BigInt(100) + BigInt(fraction.padEnd(2, '0') || '0')
+  return m[1] === '-' || m[4] === '-' ? -cents : cents
 }
 
 /** Splits a FEC into records (CR, LF or CR/LF), dropping the trailing empty record. */
 export function fecRows(content: string): string[] {
-  const rows = content.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/)
+  const rows = content.replace(/^﻿/, '').split(/\r\n|\n|\r/)
   while (rows.length > 0 && rows[rows.length - 1] === '') rows.pop()
   return rows
 }
 
+/** The closing date the file is read at: given, else the file name's, else its latest EcritureDate. */
+function closingDayOf(rows: string[], separator: string, options: FecValidationOptions): string | null {
+  const given = options.closingDate ?? (options.fileName ? FEC_FILE_NAME.exec(options.fileName)?.[2] : undefined)
+  if (given && isFecDate(given)) return isoOfFecDate(given)
+  let latest: string | null = null
+  for (let i = 1; i < rows.length; i++) {
+    // EcritureDate is the fourth field in both presentations (VII 1° and 2°)
+    const value = rows[i].split(separator)[3]?.trim() ?? ''
+    if (isFecDate(value) && (latest === null || value > latest)) latest = value
+  }
+  return latest ? isoOfFecDate(latest) : null
+}
+
+const MALFORMED_DATE = (field: string, value: string) => `${field} « ${value} » : date attendue au format AAAAMMJJ`
+const MALFORMED_NUMBER = (field: string, value: string) =>
+  `${field} « ${value} » : montant attendu en mode décimal, virgule comme séparateur décimal, sans séparateur de milliers`
+
 export function validateFec(content: string, options: FecValidationOptions = {}): FecValidationReport {
   const errors: FecIssue[] = []
   const warnings: FecIssue[] = []
-  const error = (line: number | null, message: string, field?: FecField) => {
+  const error = (line: number | null, message: string, field?: FecField | string) => {
     if (errors.length < MAX_ISSUES) errors.push({ line, field, message })
   }
-  const warn = (line: number | null, message: string, field?: FecField) => {
+  const warn = (line: number | null, message: string, field?: FecField | string) => {
     if (warnings.length < MAX_ISSUES) warnings.push({ line, field, message })
   }
   const stats: FecValidationReport['stats'] = {
@@ -84,25 +122,14 @@ export function validateFec(content: string, options: FecValidationOptions = {})
   }
   const done = (): FecValidationReport => ({ valid: errors.length === 0, errors, warnings, stats })
 
-  if (options.fileName !== undefined) {
-    const m = FEC_FILE_NAME.exec(options.fileName)
-    if (!m) {
-      error(null, `Nom de fichier « ${options.fileName} » non conforme : attendu SirenFECAAAAMMJJ (ex. 123456789FEC20251231.txt)`)
-    } else if (!isFecDate(m[2])) {
-      error(null, `Nom de fichier : la date de clôture ${m[2]} n'est pas une date AAAAMMJJ valide`)
-    } else if (options.closingDate && m[2] !== options.closingDate) {
-      error(null, `Nom de fichier : la date ${m[2]} n'est pas la date de clôture de l'exercice (${options.closingDate})`)
-    }
-  }
-
-  if (content.startsWith('\uFEFF')) warn(1, "Le fichier commence par une marque d'ordre des octets (BOM) UTF-8")
+  if (content.startsWith('﻿')) warn(1, "Le fichier commence par une marque d'ordre des octets (BOM) UTF-8")
   const rows = fecRows(content)
   if (rows.length === 0) {
     error(null, 'Fichier vide')
     return done()
   }
 
-  // Header: the field names, in order, separated by tabs or "|"
+  // Header: the field names, in order, separated by tabs or "|" (VI 1° c)
   const header = rows[0]
   const separator = header.includes('\t') ? '\t' : header.includes('|') ? '|' : null
   stats.separator = separator === '\t' ? 'tab' : separator === '|' ? 'pipe' : null
@@ -111,18 +138,55 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     return done()
   }
   const names = header.split(separator).map((n) => n.trim())
-  const headerOk = names.length === FEC_FIELDS.length && FEC_FIELDS.every((f, i) => names[i] === f)
-  if (!headerOk) {
-    error(1, `En-tête non conforme : attendu les 18 zones ${FEC_FIELDS.join(', ')} dans cet ordre, trouvé ${names.join(', ')}`)
+  let asOf = closingDayOf(rows, separator, options)
+  if (!asOf) {
+    // Nothing gives the closing date (dates unreadable): the file is read under the text in force today
+    asOf = new Date().toISOString().slice(0, 10)
+    warn(null, "Date de clôture introuvable (nom du fichier absent, dates d'écriture illisibles)\u00a0: le fichier est vérifié selon le texte en vigueur aujourd'hui")
+  }
+
+  if (options.fileName !== undefined) {
+    const m = FEC_FILE_NAME.exec(options.fileName)
+    if (!m) {
+      error(null, `Nom de fichier « ${options.fileName} » non conforme : attendu SirenFECAAAAMMJJ (ex. 123456789FEC20251231.txt)`)
+    } else if (!isFecDate(m[2])) {
+      error(null, `Nom de fichier : la date de clôture ${m[2]} n'est pas une date AAAAMMJJ valide`)
+    } else if (options.closingDate && m[2] !== options.closingDate) {
+      error(null, `Nom de fichier : la date ${m[2]} n'est pas la date de clôture de l'exercice (${options.closingDate})`)
+    } else {
+      const expected = lawFecFileName({ siren: m[1], closingDate: isoOfFecDate(m[2]) })
+      if (expected.applicable && !options.fileName.startsWith(expected.fileName)) {
+        error(null, `Nom de fichier « ${options.fileName} » non conforme : attendu ${expected.fileName} (art. A47 A-1, IX)`)
+      }
+    }
+  }
+
+  // "Debit" and "Credit", or "Montant" and "Sens" (VII 2°)
+  const presentation: FecPresentation = !names.includes('Debit') && names.includes('Montant') && names.includes('Sens') ? 'amountDirection' : 'debitCredit'
+  const spec = fecFieldSpec({ asOf, presentation })
+  if (!spec.applicable) {
+    error(null, `Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur le ${asOf.split('-').reverse().join('/')} : le fichier ne peut pas être vérifié`)
+    return done()
+  }
+  const headerCheck = fecHeaderErrors({ asOf, presentation, header: names })
+  if (!headerCheck.applicable || !headerCheck.conforming || names.length < spec.fields.length) {
+    const expected = spec.fields.map((f) => f.name)
+    error(1, `En-tête non conforme : attendu les ${expected.length} zones ${expected.join(', ')} dans cet ordre, trouvé ${names.join(', ')}`)
     return done()
   }
   if (rows.length < 2) warn(null, 'Aucune écriture dans le fichier')
+  const rankOf = (name: string) => names.indexOf(name)
+  const at = (values: string[], name: string) => {
+    const i = rankOf(name)
+    return i < 0 ? '' : (values[i] ?? '').trim()
+  }
 
   interface EntryAcc {
     firstLine: number
     journal: string
     number: string
     date: string
+    validDate: string
     dates: Set<string>
     debit: bigint
     credit: bigint
@@ -136,70 +200,83 @@ export function validateFec(content: string, options: FecValidationOptions = {})
   for (let i = 1; i < rows.length; i++) {
     const lineNo = i + 1
     const values = rows[i].split(separator)
-    if (values.length !== FEC_FIELDS.length) {
-      error(lineNo, `${values.length} zones au lieu de 18 (séparateur dans un libellé ?)`)
+    if (values.length !== names.length) {
+      error(lineNo, `${values.length} zones au lieu de ${names.length} (séparateur dans un libellé ?)`)
       continue
     }
     stats.records++
-    const record = Object.fromEntries(FEC_FIELDS.map((f, k) => [f, values[k]])) as FecRecord
 
-    for (const field of FEC_REQUIRED_FIELDS) {
-      if (record[field].trim() === '') error(lineNo, `Zone ${field} obligatoire non renseignée`, field)
-    }
-    for (const field of ['EcritureDate', 'PieceDate', 'ValidDate'] as const) {
-      if (record[field] !== '' && !isFecDate(record[field])) {
-        error(lineNo, `${field} « ${record[field]} » : date attendue au format AAAAMMJJ`, field)
+    const lineCheck = fecLineErrors({ asOf, presentation, fields: values })
+    if (lineCheck.applicable) {
+      for (const e of lineCheck.errors) {
+        const value = (values[e.rank - 1] ?? '').trim()
+        const type = spec.fields[e.rank - 1]?.type
+        if (e.kind === 'missingField' || e.kind === 'blank') error(lineNo, `Zone ${e.field} obligatoire non renseignée`, e.field)
+        else if (e.kind === 'malformed') error(lineNo, type === 'date' ? MALFORMED_DATE(e.field, value) : MALFORMED_NUMBER(e.field, value), e.field)
+        else if (e.kind === 'accountNotInChart') {
+          error(lineNo, `CompteNum « ${value} » : les trois premiers caractères du numéro de compte sont des chiffres (art. A47 A-1, VII 1°)`, e.field)
+        } else error(lineNo, `Sens « ${value} » : D, C, +1 ou -1 attendu (art. A47 A-1, X)`, e.field)
       }
     }
-    if (record.DateLet !== '' && !isFecDate(record.DateLet)) {
-      error(lineNo, `DateLet « ${record.DateLet} » : date attendue au format AAAAMMJJ`, 'DateLet')
-    }
-    if (record.DateLet !== '' && record.EcritureLet === '') warn(lineNo, 'DateLet renseignée sans EcritureLet', 'DateLet')
-    if (record.EcritureLet !== '' && record.DateLet === '') warn(lineNo, 'EcritureLet renseignée sans DateLet', 'EcritureLet')
-    if ((record.CompAuxNum === '') !== (record.CompAuxLib === '')) {
+
+    const dateLet = at(values, 'DateLet')
+    const letter = at(values, 'EcritureLet')
+    if (dateLet !== '' && letter === '') warn(lineNo, 'DateLet renseignée sans EcritureLet', 'DateLet')
+    if (letter !== '' && dateLet === '') warn(lineNo, 'EcritureLet renseignée sans DateLet', 'EcritureLet')
+    if ((at(values, 'CompAuxNum') === '') !== (at(values, 'CompAuxLib') === '')) {
       warn(lineNo, 'CompAuxNum et CompAuxLib doivent être renseignés ensemble', 'CompAuxNum')
     }
+    if (at(values, 'Montantdevise') !== '' && at(values, 'Idevise') === '') warn(lineNo, 'Montantdevise renseigné sans Idevise', 'Idevise')
 
+    // Amounts: signed numbers are allowed (XII 2°); Kledg reads them to the cent
     let debit: bigint | null = null
     let credit: bigint | null = null
-    for (const field of ['Debit', 'Credit'] as const) {
-      const value = record[field]
+    const amountFields = presentation === 'debitCredit' ? (['Debit', 'Credit'] as const) : (['Montant'] as const)
+    let readable = true
+    for (const field of amountFields) {
+      const value = at(values, field)
       if (value === '') continue
-      if (!AMOUNT.test(value)) {
-        error(
-          lineNo,
-          `${field} « ${value} » : montant attendu en mode décimal, virgule comme séparateur décimal, sans séparateur de milliers`,
-          field,
-        )
+      const cents = fecCents(value)
+      if (cents === null) {
+        readable = false
+        if (!lineCheck.applicable || !lineCheck.errors.some((e) => e.field === field)) {
+          error(lineNo, `${field} « ${value} » : montant au centime d'euro attendu (deux décimales au plus)`, field)
+        }
         continue
       }
-      if (field === 'Debit') debit = fecCents(value)
-      else credit = fecCents(value)
+      if (field === 'Credit') credit = cents
+      else debit = cents
     }
-    if (record.Montantdevise !== '') {
-      if (!AMOUNT.test(record.Montantdevise)) {
-        error(lineNo, `Montantdevise « ${record.Montantdevise} » : montant décimal à virgule attendu`, 'Montantdevise')
+    if (presentation === 'amountDirection' && readable && debit !== null) {
+      const sens = at(values, 'Sens')
+      if (sens === 'C' || sens === '-1') {
+        credit = debit
+        debit = BigInt(0)
+      } else if (sens === 'D' || sens === '+1') {
+        credit = BigInt(0)
+      } else {
+        debit = null
       }
-      if (record.Idevise.trim() === '') warn(lineNo, 'Montantdevise renseigné sans Idevise', 'Idevise')
     }
     if (debit !== null && credit !== null) {
-      if (debit < BigInt(0) || credit < BigInt(0)) {
-        error(lineNo, 'Montant négatif : les montants sont positifs, le sens (débit ou crédit) porte le signe')
-      } else if (debit !== BigInt(0) && credit !== BigInt(0)) {
+      if (debit !== BigInt(0) && credit !== BigInt(0)) {
         error(lineNo, 'Débit et crédit renseignés sur la même ligne : une ligne est soit au débit, soit au crédit')
       } else if (debit === BigInt(0) && credit === BigInt(0)) {
         warn(lineNo, 'Ligne sans montant (débit et crédit nuls)')
       }
     }
 
-    const key = `${record.JournalCode}\u0000${record.EcritureNum}`
+    const journal = at(values, 'JournalCode')
+    const number = at(values, 'EcritureNum')
+    const key = `${journal}\u0000${number}`
     let entry = entries.get(key)
     if (!entry) {
       entry = {
         firstLine: lineNo,
-        journal: record.JournalCode,
-        number: record.EcritureNum,
-        date: record.EcritureDate,
+        journal,
+        number,
+        date: at(values, 'EcritureDate'),
+        validDate: at(values, 'ValidDate'),
         dates: new Set(),
         debit: BigInt(0),
         credit: BigInt(0),
@@ -208,7 +285,7 @@ export function validateFec(content: string, options: FecValidationOptions = {})
       entries.set(key, entry)
       order.push(entry)
     }
-    entry.dates.add(record.EcritureDate)
+    entry.dates.add(at(values, 'EcritureDate'))
     entry.lines++
     entry.debit += debit ?? BigInt(0)
     entry.credit += credit ?? BigInt(0)
@@ -235,32 +312,26 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     error(null, `Fichier non équilibré : total débit ${stats.totalDebit}, total crédit ${stats.totalCredit}`)
   }
 
-  // Opening entries (à-nouveaux) first (BOI-CF-IOR-60-40-20 § 100)
-  const firstOther = order.findIndex((e) => !isOpeningJournal(e.journal))
-  const lateOpening = firstOther >= 0 ? order.slice(firstOther).find((e) => isOpeningJournal(e.journal)) : undefined
-  if (lateOpening) {
-    warn(lateOpening.firstLine, `Écriture d'à-nouveaux ${lateOpening.journal} n° ${lateOpening.number} après d'autres écritures : les à-nouveaux sont en principe les premières écritures`)
-  }
-
-  checkNumbering(order, stats, error, warn)
+  checkEntryOrder(asOf, order, stats, error, warn)
   return done()
 }
 
 /**
- * EcritureNum: "une séquence continue" (A47 A-1), "croissante dans le temps
- * et [sans] rupture" (BOFiP § 100), global or per journal. A number used by
- * two journals means per-journal numbering.
+ * The entries of the file and their order (VII 1° and 3°, information 3),
+ * by @kledg/law: global numbering, or per journal when a number is used by
+ * two journals; then the chronological recording of L123-12.
  */
-function checkNumbering(
-  order: Array<{ journal: string; number: string; firstLine: number }>,
+function checkEntryOrder(
+  asOf: string,
+  order: Array<{ journal: string; number: string; firstLine: number; date: string; validDate: string }>,
   stats: FecValidationReport['stats'],
   error: (line: number | null, message: string) => void,
   warn: (line: number | null, message: string) => void,
 ): void {
   if (order.length === 0) return
   const sequences = order.map((e) => sequentialPartOf(e.number))
-  if (sequences.some((s) => s === null)) {
-    warn(null, 'Numéros d\'écriture non numériques : la continuité de la numérotation n\'a pas pu être vérifiée')
+  if (sequences.some((s) => s === null) || order.some((e) => !isFecDate(e.validDate) || !isFecDate(e.date))) {
+    warn(null, "Numéros d'écriture non numériques ou dates illisibles : l'ordre et la continuité de la numérotation n'ont pas pu être vérifiés")
     return
   }
   // Same sequence number in two journals ("1" and "1", or "VT-1" and "AC-1"): per-journal numbering
@@ -274,30 +345,55 @@ function checkNumbering(
   const perJournal = [...journalsByNumber.values()].some((s) => s.size > 1)
   stats.numbering = perJournal ? 'journal' : 'global'
 
-  const groups = new Map<string, Array<{ seq: number; line: number; number: string; opening: boolean }>>()
+  const groups = new Map<string, Array<{ seq: number; entry: (typeof order)[number] }>>()
   order.forEach((e, i) => {
     const key = perJournal ? e.journal : ''
     const list = groups.get(key) ?? []
-    list.push({ seq: sequences[i] as number, line: e.firstLine, number: e.number, opening: isOpeningJournal(e.journal) })
+    list.push({ seq: sequences[i] as number, entry: e })
     groups.set(key, list)
   })
 
   for (const [journal, list] of groups) {
     const scope = perJournal ? ` du journal ${journal}` : ''
-    const seqs = [...new Set(list.map((x) => x.seq))].sort((a, b) => a - b)
-    for (let k = 1; k < seqs.length; k++) {
-      if (seqs[k] !== seqs[k - 1] + 1) {
-        error(null, `Numérotation${scope} non continue : rupture entre ${seqs[k - 1]} et ${seqs[k]}`)
-      }
+    const check = fecEntryOrder({
+      asOf,
+      entries: list.map(({ seq, entry }) => ({
+        number: seq,
+        validatedOn: isoOfFecDate(entry.validDate),
+        opening: isOpeningJournal(entry.journal),
+        incomeExpenseClosing: entry.journal.trim().toUpperCase() === CLOSING_JOURNAL.code,
+      })),
+    })
+    if (!check.applicable) return
+    for (const i of check.excluded) {
+      const e = list[i].entry
+      error(e.firstLine, `Écriture ${e.journal} n° ${e.number} : écriture de solde des comptes de charges et de produits, hors du FEC (art. A47 A-1, VII 1°)`)
     }
-    // Increasing in file order, opening entries aside (they may come first with a later number, BOFiP § 110)
-    let previous: { seq: number; number: string } | null = null
-    for (const x of list) {
-      if (x.opening) continue
-      if (previous && x.seq < previous.seq) {
-        warn(x.line, `Numérotation${scope} non croissante : n° ${x.number} après n° ${previous.number}`)
-      }
-      previous = x
+    const sorted = [...new Set(list.map((x) => x.seq))].sort((a, b) => a - b)
+    for (const n of check.sequenceBreaks) {
+      const next = sorted.find((s) => s > n)
+      if (next === undefined || next === n + 1) error(null, `Numérotation${scope} non continue : n° ${n} en double`)
+      else error(null, `Numérotation${scope} non continue : rupture entre ${n} et ${next}`)
+    }
+    for (const n of check.misnumberedOpenings) {
+      const e = list.find((x) => x.seq === n)?.entry
+      error(e?.firstLine ?? null, `Écriture d'à-nouveaux${e ? ` ${e.journal}` : ''} n° ${e?.number ?? n} : les à-nouveaux portent les premiers numéros du fichier (art. A47 A-1, VII 3°)`)
+    }
+    for (const i of check.outOfValidationOrder) {
+      const e = list[i].entry
+      warn(e.firstLine, `Écriture ${e.journal} n° ${e.number} validée avant la précédente : le fichier suit l'ordre chronologique de validation (art. A47 A-1, VII 1°)`)
+    }
+
+    // Entries dated before the one numbered before them (L123-12, "enregistrés chronologiquement")
+    const byNumber = list.filter((x) => !isOpeningJournal(x.entry.journal)).sort((a, b) => a.seq - b.seq)
+    const chronology = recordingChronology({ asOf, dates: byNumber.map((x) => isoOfFecDate(x.entry.date)) })
+    if (chronology.applicable && !chronology.chronological) {
+      const shown = chronology.outOfOrder.slice(0, 5).map((i) => `n° ${byNumber[i].entry.number}`)
+      const more = chronology.outOfOrder.length > shown.length ? ` et ${chronology.outOfOrder.length - shown.length} autre(s)` : ''
+      warn(
+        null,
+        `Numérotation${scope} : ${chronology.outOfOrder.length} écriture(s) datée(s) avant celle qui la précède (${shown.join(', ')}${more}) : les écritures sont enregistrées chronologiquement (Code de commerce, art. L123-12)`,
+      )
     }
   }
 }

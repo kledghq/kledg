@@ -254,7 +254,8 @@ describe.skipIf(!available)('lettering (PostgreSQL)', () => {
       const exported = await fecExport.exportFec(ledger.companyId, ledger.fiscalYearId)
       const report = validator.validateFec(exported.content)
       expect(report.errors).toEqual([])
-      expect(report.warnings).toEqual([])
+      // The ledger books payments dated before the invoices numbered before them: only the L123-12 notice
+      expect(report.warnings.map((w) => w.message)).toEqual([expect.stringContaining('Code de commerce, art. L123-12')])
       const records = exported.content.split('\r\n').slice(1).filter(Boolean).map((row) => row.split('\t'))
       const lettered = records.filter((r) => r[4] === '411000').map((r) => [r[6], r[13], r[14]])
       expect(lettered).toEqual(

@@ -24,7 +24,7 @@
 
 import { REVALUATION_ROWS, answered, centsAt, rowAnswered, type LiasseAnswers } from './answers'
 import { form2054BisImputedDeficits, form2054BisRevaluation } from '@kledg/law'
-import { cell, check, eurosAmount, LIASSE_MILLESIME, lawForm, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
+import { cell, check, eurosAmount, lawForm, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
 
 const GRID = 'revaluation2054bis' as const
 const DEFICITS = 'imputedDeficits2054bis' as const
@@ -38,7 +38,7 @@ const COLUMNS = [
 ] as const
 const COMPUTED = 'Calculé sur les montants saisis.'
 
-export function buildForm2054Bis(answers: LiasseAnswers): LiasseForm {
+export function buildForm2054Bis(answers: LiasseAnswers, millesime: number): LiasseForm {
   const typed = answered(answers, GRID, DEFICITS)
   const typedRows = REVALUATION_ROWS.map((r) => {
     const cents = (column: string) => centsAt(answers, GRID, r.id, column)
@@ -51,7 +51,7 @@ export function buildForm2054Bis(answers: LiasseAnswers): LiasseForm {
     }
   })
   // Columns 5 and 6 and line 10: form2054BisRevaluation of @kledg/law
-  const law = lawForm(form2054BisRevaluation({ millesime: LIASSE_MILLESIME, rows: typedRows }), '2054 bis-SD')
+  const law = lawForm(form2054BisRevaluation({ millesime, rows: typedRows }), '2054 bis-SD')
   const lines = REVALUATION_ROWS.map((r, i) => {
     const t = typedRows[i]
     const computed = law.rows[i]
@@ -72,7 +72,7 @@ export function buildForm2054Bis(answers: LiasseAnswers): LiasseForm {
   const sumOf = (key: 'extraDepreciationCents' | 'residualFractionCents') => typedRows.reduce((s, t) => s + t[key], 0)
   const cadreBLaw = lawForm(
     form2054BisImputedDeficits({
-      millesime: LIASSE_MILLESIME,
+      millesime,
       openingFractionCents: centsAt(answers, DEFICITS, 'cadreB', 'openingFraction'),
       column3TotalCents: sumOf('extraDepreciationCents'),
       column4TotalCents: sumOf('residualFractionCents'),

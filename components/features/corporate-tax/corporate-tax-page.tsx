@@ -591,7 +591,7 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
         </dl>
         {balance.form ? (
           <details className="text-sm">
-            <summary className="cursor-pointer">Lignes du relevé 2572-SD{balance.form.published ? '' : ` (formulaire ${balance.form.millesime}, celui de l’année n’est pas encore publié)`}</summary>
+            <summary className="cursor-pointer">Lignes du relevé 2572-SD{balance.form.published ? '' : ` (formulaire ${balance.form.millesime}\u00a0: Kledg ne tient pas celui de l’année)`}</summary>
             <ul className="mt-2 divide-y" aria-label="Lignes du relevé de solde">
               {balance.form.lines
                 .filter((line) => line.euros !== 0 || line.code === '11')

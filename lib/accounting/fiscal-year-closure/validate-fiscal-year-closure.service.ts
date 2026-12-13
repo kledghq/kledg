@@ -6,11 +6,11 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { transactionOfCompany } from '@/lib/api/resources'
-import { endOfDay, formatTransactionDate, normalizeDate, startOfDay, todayUtc } from '@/lib/utils/date'
+import { calendarDayOf, endOfDay, formatTransactionDate, normalizeDate, startOfDay, todayUtc } from '@/lib/utils/date'
 import { CLOSING_JOURNAL, OPENING_JOURNAL } from './constants'
 import { applyLines, computeClosingEntry, computeOpeningEntry, OpeningEntryImbalanceError, type ClosingLine } from './closing-entries'
 import { findNextFiscalYear, loadYearBalances, nextFiscalYearConflict, nextFiscalYearDates, type Tx } from './ledger'
-import { loadRecordedOpening, openingDifferences, openingDifferencesMessage } from './recorded-opening'
+import { loadRecordedOpening, openingDifferences, openingDifferencesMessage, openingUncheckedMessage } from './recorded-opening'
 import { GUARDED_FISCAL_YEAR_SELECT, isFiscalYearClosed } from '../entry-guards'
 import { findUnpostedDepreciation } from '@/lib/fixed-assets/depreciation-entries'
 import { getYearEndInventory } from '@/lib/year-end/get-year-end-inventory.service'
@@ -134,8 +134,10 @@ export async function validateFiscalYearClosure(
         if (!(error instanceof OpeningEntryImbalanceError)) throw error
       }
       if (expected) {
-        const differences = openingDifferences(expected, recorded)
-        if (differences.length > 0) errors.push(openingDifferencesMessage(fiscalYear.year, next.year, differences))
+        const nextStart = calendarDayOf(next.startDate)!
+        const differences = openingDifferences(nextStart, expected, recorded)
+        if (!differences) errors.push(openingUncheckedMessage(next.year, nextStart))
+        else if (differences.length > 0) errors.push(openingDifferencesMessage(fiscalYear.year, next.year, differences))
         else warnings.push(`Les à-nouveaux déjà validés de l'exercice ${next.year} reprennent les soldes de clôture\u00a0: la clôture n'en passe pas d'autres.`)
       }
     }

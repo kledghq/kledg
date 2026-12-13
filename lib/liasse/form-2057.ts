@@ -39,7 +39,7 @@
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
 import { form2057Debts, form2057Receivables } from '@kledg/law'
-import { amount, cell, check, eurosAmount, eurosOf, LIASSE_MILLESIME, lawForm, manual, sumCells, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
+import { amount, cell, check, eurosAmount, eurosOf, lawForm, manual, sumCells, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
 
 interface LineDef {
   id: string
@@ -131,7 +131,7 @@ const ASK_RECEIVABLES = "Indiquez la part des créances à plus d'un an dans l'a
 const ASK_DEBTS = "Indiquez la part des dettes à plus d'un an et à plus de cinq ans dans l'annexe (état des dettes)."
 const SPLIT_BY_HAND = "La part à plus d'un an répondue dans l'annexe n'est pas nulle : ventilez-la ligne par ligne."
 
-export function buildForm2057(input: Form2057Input): LiasseForm {
+export function buildForm2057(input: Form2057Input, millesime: number): LiasseForm {
   const euro = formatCentsFr
   const rm = input.receivableMaturities
   const dm = input.debtMaturities
@@ -162,7 +162,7 @@ export function buildForm2057(input: Form2057Input): LiasseForm {
       receivableRows.push({ id: 'receivable-lent', label: 'Créance représentative de titres prêtés ou remis en garantie', cells: [lent, manual(null, 'À 1 an au plus', 'Voir la case Z1.'), manual(null, "À plus d'un an", 'Voir la case Z1.')] })
     }
   }
-  const vt = { ...sumCells('VT', 'Montant brut', receivableGross), value: eurosAmount(lawForm(form2057Receivables({ millesime: LIASSE_MILLESIME, gross: receivableCents }), '2057-SD').lines.VT) }
+  const vt = { ...sumCells('VT', 'Montant brut', receivableGross), value: eurosAmount(lawForm(form2057Receivables({ millesime, gross: receivableCents }), '2057-SD').lines.VT) }
   const vtEuros = eurosOf(vt) ?? 0
   /** Exact total of the books, for the checks: the boxes are rounded. */
   const vtCents = [...receivables.values()].reduce((s, g) => s + g.cents, 0)
@@ -232,7 +232,7 @@ export function buildForm2057(input: Form2057Input): LiasseForm {
       debtRows.push({ id: 'debt-borrowed', label: 'Dette représentative de titres empruntés ou remis en garantie', cells: [borrowed, ...debtSplit(0).map((c) => ({ ...c, value: null, source: 'manual' as const, note: 'Voir la case Z2.' }))] })
     }
   }
-  const vy = { ...sumCells('VY', 'Montant brut', debtGross), value: eurosAmount(lawForm(form2057Debts({ millesime: LIASSE_MILLESIME, gross: debtCents }), '2057-SD').lines.VY) }
+  const vy = { ...sumCells('VY', 'Montant brut', debtGross), value: eurosAmount(lawForm(form2057Debts({ millesime, gross: debtCents }), '2057-SD').lines.VY) }
   const vyEuros = eurosOf(vy) ?? 0
   // Columns 3 and 4 are rounded, column 2 is the rest of the rounded total.
   // Kledg holds the parts at more than one and five years for all the debts,

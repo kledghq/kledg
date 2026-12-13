@@ -114,6 +114,10 @@ describe('capital reduction duty since 11 March 2023 and closes of the real fisc
     expect(equityBelowHalfCapital(input({ approvedOn: '2026-06-20', followingYears: [{ startDate: '2024-01-01', endDate: '2024-12-31' }] }))?.restoreBy).toBe('2028-12-31')
   })
 
+  it('throws before the first version of the article the law holds', () => {
+    expect(() => equityBelowHalfCapital(input({ form: 'SARL', fiscalYear: { startDate: '2001-01-01', endDate: '2001-12-31' }, approvedOn: '2002-06-30' }))).toThrow(RangeError)
+  })
+
   it('does not apply to a company in sauvegarde or redressement judiciaire (last alinéa)', () => {
     expect(equityBelowHalfCapital(input({ inSafeguardOrReceivership: true }))).toBeNull()
     const pack = buildApprovalPack(contextFor('SAS', { equityCents: 300_000 }), { ...complete(), safeguardProceedings: true })

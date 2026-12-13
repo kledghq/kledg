@@ -53,7 +53,7 @@ const provisionInput = {
 }
 const later = { ...provisionInput, id: 'p2', label: 'Futur', openedOn: '2027-03-01', assessments: [] }
 const grantInput = { id: 'g1', label: 'Aide', amountCents: 500_000, spreading: 'TENTHS' as const, grantedOn: '2026-04-01', durationYears: null, transferAccountCode: '139', carriedCents: 0, transfers: [] }
-const common = { justification: 'x', accountLabel: 'Provisions pour litiges', taxDeductible: true, fixedAsset: null, tiersCode: null, carriedCents: 0 }
+const common = { justification: 'x', accountLabel: 'Provisions pour litiges', taxDeductible: true, taxNature: 'PROBABLE_LOSS_OR_CHARGE' as const, fixedAsset: null, tiersCode: null, carriedCents: 0 }
 const inventory: YearEndInventory = {
   fiscalYear: year,
   years: [year],

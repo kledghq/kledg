@@ -5,8 +5,9 @@
  *
  * Each category names what a person who does not know accounting
  * recognises ("Téléphone et internet"), and maps it to:
- * - the PCG 2026 account of the chart Kledg seeds (lib/accounting/pcg-data.ts:
- *   accounts of four digits at most, plus 44562, 44566 and 44571); the entry
+ * - the account of the chart Kledg seeds (lib/accounting/pcg-data.ts, the
+ *   list of PCG art. 1121-1 of @kledg/law: accounts of four digits at most,
+ *   plus 44562, 44566 and 44571); the entry
  *   uses that account, or the closest one of the company's chart
  *   (lib/simple/accounts.ts);
  * - the default VAT rate of the operation in basis points (2000 = 20 %),

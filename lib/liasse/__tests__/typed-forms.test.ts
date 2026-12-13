@@ -71,7 +71,7 @@ describe('2055-SD cadre B typed by line (GAPS 104)', () => {
   }
 
   it('computes the net movement, the totals I, II, III and the grand total like the form (form2055DerogatoryDepreciation)', () => {
-    const form = buildForm2055({ movements, accounts: [], answers })
+    const form = buildForm2055({ movements, accounts: [], answers }, 2026)
     const codes = ['RV', 'Q8', 'RW', 'RX', 'SD', 'X2', 'X5', 'X8', 'NO', 'NP', 'NQ', 'NR', 'NS', 'NT', 'NU', 'NV']
     expect(codes.map((code) => box(form, code))).toEqual([1001, 2_999_999_600, 0, 1001, 1001, 3_000_000_001, 401, 2_999_999_600, 100, 3_000_000_202, 1001, 0, 502, 0, 0, 3_000_000_701])
     expect([box(form, 'Q2'), box(form, 'Q8'), box(form, 'NL'), box(form, 'NM'), box(form, 'NO')]).toEqual([3_000_000_001, 3_000_000_001 - 401, 201, 101, 100])
@@ -81,24 +81,24 @@ describe('2055-SD cadre B typed by line (GAPS 104)', () => {
   })
 
   it('checks the typed split against the movements of account 145 (NW and NY)', () => {
-    const form = buildForm2055({ movements, accounts: [], answers })
+    const form = buildForm2055({ movements, accounts: [], answers }, 2026)
     // Typed dotations: 1 001 + 3 000 000 001 + 201 = 3 000 001 203, books 3 000 001 001; reprises 401 + 101 against 401
     expect(form.checks.map((c) => [c.id, c.ok])).toEqual([
       ['2055-dotations', false],
       ['2055-reprises', false],
     ])
     expect(form.checks[0].message).toContain('compte 145')
-    const matching = buildForm2055({ movements, accounts: [], answers: { derogatory2055: { goodwill: { c2: 100_050 }, land: { c1: BIG, c4: 40_050 } } } })
+    const matching = buildForm2055({ movements, accounts: [], answers: { derogatory2055: { goodwill: { c2: 100_050 }, land: { c1: BIG, c4: 40_050 } } } }, 2026)
     expect(matching.checks.every((c) => c.ok)).toBe(true)
     // The NW of the books rounds the account, the typed lines round each box: 1 euro apart is told by the check, not hidden
     expect([box(matching, 'NP')! + box(matching, 'NQ')! + box(matching, 'NR')!, box(matching, 'NW')]).toEqual([3_000_001_002, 3_000_001_001])
   })
 
   it('without typed lines, the boxes stay to fill by hand when account 145 moved, and at zero otherwise', () => {
-    const moved = buildForm2055({ movements, accounts: [] })
+    const moved = buildForm2055({ movements, accounts: [] }, 2026)
     expect(cellByBox(moved, 'Q2')).toMatchObject({ value: null, source: 'manual' })
     expect(moved.checks).toEqual([])
-    const still = buildForm2055({ movements: [], accounts: [], answers: {} })
+    const still = buildForm2055({ movements: [], accounts: [], answers: {} }, 2026)
     expect(box(still, 'Q2')).toBe(0)
     expect(still.required.reason).toMatch(/cadres B et C à zéro/)
   })
@@ -114,7 +114,7 @@ describe('2054 bis-SD (GAPS 105)', () => {
   }
 
   it('computes columns 5 and 6 and line 10 like the form (form2054BisRevaluation)', () => {
-    const form = buildForm2054Bis(answers)
+    const form = buildForm2054Bis(answers, 2026)
     const line4 = rowEuros(form, 'revaluation', 'revaluation-4')
     // Column 5: 100 001 + 20 001 + 501; column 6: 3 000 000 001 - 1 000 001 - 120 503
     expect(line4).toEqual([3_000_000_001, 1_000_001, 20_001, 501, 120_503, 2_998_879_497])
@@ -125,17 +125,17 @@ describe('2054 bis-SD (GAPS 105)', () => {
   })
 
   it('cadre B: line 2 is columns 3 and 4 times the deficit over the provision (form2054BisImputedDeficits)', () => {
-    const form = buildForm2054Bis(answers)
+    const form = buildForm2054Bis(answers, 2026)
     const cells = form.sections.find((s) => s.id === 'imputed-deficits')!.rows.map((r) => eurosOf(r.cells[0]))
     expect(cells).toEqual([10_001, 5_126, 4_875])
     expect(cells[1]).toBe(5_126) // (20 001 + 501) x 30 000 / 120 000 = 5 125,5
   })
 
   it('flags a line that used more than its gap, and is a néant when nothing is typed', () => {
-    const over = buildForm2054Bis({ revaluation2054bis: { '3': { grossIncrease: 100_000, previousCumulative: 200_000 } } })
+    const over = buildForm2054Bis({ revaluation2054bis: { '3': { grossIncrease: 100_000, previousCumulative: 200_000 } } }, 2026)
     expect(over.checks[0]).toMatchObject({ ok: false })
     expect(over.checks[0].message).toContain('la ligne 3')
-    const empty = buildForm2054Bis({})
+    const empty = buildForm2054Bis({}, 2026)
     expect(empty.required).toMatchObject({ value: false })
     expect(empty.checks).toEqual([])
     expect(empty.sections.find((s) => s.id === 'imputed-deficits')!.rows).toEqual([])
@@ -148,7 +148,7 @@ describe('2059-B-SD (GAPS 105)', () => {
       yearGains2059B: { other: { netGain: BIG } },
       earlierGains2059B: { '10-N1': { netGain: 1_000_050, previously: 100_050, reintegrated: 100_050 }, '10-N2': { netGain: 500_050, previously: 250_050, reintegrated: 250_000 } },
       contributionGains2059B: { b1: { origin: 'Fusion Atelier, 01/07/2024', netGain: 900_050, previously: 180_050, reintegrated: 180_050 } },
-    })
+    }, 2026)
     expect(rowEuros(form, 'year-gains', 'yearGains2059B-total')).toEqual([3_000_000_001, 0, 0, 3_000_000_001])
     // 10 001 - 1 001 - 1 001; 5 001 - 2 501 - 2 500
     expect(rowEuros(form, 'earlier-gains', 'earlierGains2059B-10-N1')[3]).toBe(7999)
@@ -164,10 +164,10 @@ describe('2059-B-SD (GAPS 105)', () => {
   })
 
   it('flags a line reintegrated beyond its gain and the 3 or 10 year spreading, closed to the impôt sur les sociétés', () => {
-    const form = buildForm2059B({ yearGains2059B: { tenYears: { netGain: 100_000, reintegrated: 200_000 } } })
+    const form = buildForm2059B({ yearGains2059B: { tenYears: { netGain: 100_000, reintegrated: 200_000 } } }, 2026)
     expect(form.checks[0]).toMatchObject({ ok: false })
     expect(form.warnings[0]).toMatch(/ne s'applique pas aux entreprises soumises à l'impôt sur les sociétés/)
-    expect(buildForm2059B({}).required.value).toBe(false)
+    expect(buildForm2059B({}, 2026).required.value).toBe(false)
   })
 })
 
@@ -176,7 +176,7 @@ describe('2059-D-SD (GAPS 105)', () => {
     const form = buildForm2059D({
       specialReserve2059D: { '1': { '15': BIG, '19': 1_000_050 }, '2': { '15': 500_050 }, '4': { '15': 200_050 }, '5': { '19': 100_050 } },
       priceFluctuation2059D: { reserve: { opening: 800_050, absorbed: 100_050, withdrawnWithTax: 300_050, withdrawnWithoutTax: 50_050 } },
-    })
+    }, 2026)
     const column = (rate: string) => RESERVE_RATES.indexOf(rate as (typeof RESERVE_RATES)[number])
     const lines = (rate: string) => ['reserve-3', 'reserve-6', 'reserve-7'].map((row) => rowEuros(form, 'special-reserve', row)[column(rate)])
     expect(lines('15')).toEqual([3_000_005_002, 2001, 3_000_003_001])
@@ -189,10 +189,10 @@ describe('2059-D-SD (GAPS 105)', () => {
   })
 
   it('flags withdrawals above the reserve, and is a néant when nothing is typed', () => {
-    const form = buildForm2059D({ specialReserve2059D: { '1': { '10': 100_000 }, '4': { '10': 200_000 } }, priceFluctuation2059D: { reserve: { withdrawnWithoutTax: 100 } } })
+    const form = buildForm2059D({ specialReserve2059D: { '1': { '10': 100_000 }, '4': { '10': 200_000 } }, priceFluctuation2059D: { reserve: { withdrawnWithoutTax: 100 } } }, 2026)
     expect(form.checks.map((c) => c.ok)).toEqual([false, false])
     expect(form.checks[0].message).toContain('10 %')
-    expect(buildForm2059D({}).required.value).toBe(false)
+    expect(buildForm2059D({}, 2026).required.value).toBe(false)
   })
 })
 

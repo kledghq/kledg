@@ -152,6 +152,16 @@ describe('votes: dated SA majority, statutory clauses, unanimity by head (GAPS 5
     expect(majorityRuleText(sa, ctx())).toMatch(/au moins le cinquième des actions/)
   })
 
+  it('SA listed on a regulated market: the quorum of the statuts applies from 2021 only (GAPS 127)', () => {
+    const listed = ctx({ presentVotes: 240, saStatutoryQuorumPercent: 25, saListed: true })
+    expect(quorumMet(sa, { ...listed, decisionDay: '2020-12-31' })).toBe(true)
+    expect(quorumMet(sa, { ...listed, decisionDay: '2021-01-01' })).toBe(false)
+    expect(quorumMet(sa, { ...listed, saListed: false, decisionDay: '2020-12-31' })).toBe(false)
+    expect(majorityRuleText(sa, { ...listed, decisionDay: '2020-12-31' })).toMatch(/au moins le cinquième des actions/)
+    // Before the first version the law holds: no quorum decided
+    expect(quorumMet(sa, { ...listed, decisionDay: '2009-03-31' })).toBeNull()
+  })
+
   it('SCI, statuts silent: every associé takes part and votes for (C. civ. 1852)', () => {
     const heads = (presentHolders: number, presentVotes: number) => ctx({ totalHolders: 3, presentHolders, presentVotes })
     expect(voteOutcome(sci, heads(3, 1000), vote(1000)).adopted).toBe(true)

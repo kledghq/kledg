@@ -404,6 +404,7 @@ function decisionDocument(input: Input): GeneratedDocument {
       decisionDay: details.meeting.date ?? null,
       statutesExcludeSecondConsultation: details.statutesExcludeSecondConsultation,
       saStatutoryQuorumPercent: details.saStatutoryQuorumPercent,
+      saListed: details.saListed,
     }) })
   const quorum = pack.resolutions[0]?.outcome.quorumMet
   if (regime.form === 'SA' && quorum !== null && quorum !== undefined) {

@@ -39,13 +39,20 @@
  * mois, exceeds 152 500 € HT (notice 2033-NOT-SD, "Les informations du
  * formulaire n° 2033-E-SD doivent être fournies lorsque le chiffre
  * d'affaires [...] est supérieur à 152 500 € HT").
+ *
+ * The forms of the millésime 2025 (exercices closed before 31 December
+ * 2025) have two more lines, read in the comptes 791 to 797 of the PCG
+ * before règlement ANC n° 2022-06: the refacturations de frais (105 / OT,
+ * total 1) and the transferts de charges deductible from the value added
+ * (116 / OI, total 2); both to fill by hand, with the balance of 79 as a
+ * hint (the accounts do not say which transfer re-invoices a charge).
  */
 
 import { annualize, type FiscalYearDuration } from '@/lib/corporate-tax/rules'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { formatCentsFr } from '@/lib/utils/money'
 import { form2033EValueAdded, form2059EValueAdded } from '@kledg/law'
-import { amount, cell, count, eurosAmount, field, LIASSE_MILLESIME, lawForm, manual, months, sumCells, text, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
+import { amount, cell, count, eurosAmount, field, lawForm, manual, months, sumCells, text, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
 
 /** Chiffre d'affaires above which the form is due (notice 2033-NOT-SD), in cents. */
 export const VALUE_ADDED_TURNOVER_THRESHOLD_CENTS = 15_250_000
@@ -58,11 +65,15 @@ export interface ValueAddedCodes {
   sales: string
   royalties: string
   gains: string
+  /** Millésime 2025 only: refacturations de frais inscrites au compte de transfert de charges (total 1). */
+  chargeRebilling: string
   total1: string
   otherIncome: string
   capitalized: string
   subsidies: string
   stockIncrease: string
+  /** Millésime 2025 only: transferts de charges déductibles de la valeur ajoutée (total 2). */
+  chargeTransfers: string
   recoveries: string
   total2: string
   purchases: string
@@ -96,11 +107,13 @@ export const VALUE_ADDED_CODES_2059E: ValueAddedCodes = {
   sales: 'OA',
   royalties: 'OK',
   gains: 'OL',
+  chargeRebilling: 'OT',
   total1: 'OX',
   otherIncome: 'OH',
   capitalized: 'OE',
   subsidies: 'OF',
   stockIncrease: 'OD',
+  chargeTransfers: 'OI',
   recoveries: 'XT',
   total2: 'OM',
   purchases: 'ON',
@@ -132,11 +145,13 @@ export const VALUE_ADDED_CODES_2033E: ValueAddedCodes = {
   sales: '108',
   royalties: '118',
   gains: '119',
+  chargeRebilling: '105',
   total1: '106',
   otherIncome: '115',
   capitalized: '143',
   subsidies: '113',
   stockIncrease: '111',
+  chargeTransfers: '116',
   recoveries: '153',
   total2: '144',
   purchases: '121',
@@ -171,6 +186,8 @@ export interface ValueAddedInput {
   accounts: readonly AccountTotals[]
   /** Average headcount answered on the annexe or the approval, and where. */
   employees: { value: number; from: 'annexe' | 'approval' } | null
+  /** Millésime of the liasse (`liasseMillesimeOf` of the closing, the nearest held by @kledg/law). */
+  millesime: number
 }
 
 const matches = (code: string, prefixes: readonly string[]) => prefixes.some((p) => code.startsWith(p))
@@ -196,12 +213,12 @@ export function buildValueAddedForm(input: ValueAddedInput): LiasseForm {
 }
 
 /** Totals 1, 2, 3 and the value added of the 2033-E-SD or the 2059-E-SD (form2033EValueAdded, form2059EValueAdded). */
-function lawValueAdded(codes: ValueAddedCodes, cents: Record<string, number>): { total1: number; total2: number; total3: number; valueAdded: number } {
+function lawValueAdded(codes: ValueAddedCodes, cents: Record<string, number>, millesime: number): { total1: number; total2: number; total3: number; valueAdded: number } {
   if (codes.valueAdded === 'OG') {
-    const law = lawForm(form2059EValueAdded({ millesime: LIASSE_MILLESIME, boxes: cents }), '2059-E-SD')
+    const law = lawForm(form2059EValueAdded({ millesime, boxes: cents }), '2059-E-SD')
     return { total1: law.lines.OX, total2: law.lines.OM, total3: law.lines.OJ, valueAdded: law.lines.OG }
   }
-  const law = lawForm(form2033EValueAdded({ millesime: LIASSE_MILLESIME, boxes: cents }), '2033-E-SD')
+  const law = lawForm(form2033EValueAdded({ millesime, boxes: cents }), '2033-E-SD')
   return { total1: law.lines['106'], total2: law.lines['144'], total3: law.lines['152'], valueAdded: law.lines['137'] }
 }
 
@@ -246,7 +263,23 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
     "Plus-values de cession d'immobilisations corporelles ou incorporelles si rattachées à une activité normale et courante",
     "Seules les cessions qui entrent dans le cycle de production comptent ici : Kledg ne peut pas le savoir. Les produits et valeurs comptables des cessions courantes (757, 657) sont déjà dans les lignes des autres produits et des autres charges de gestion courante.",
   )
-  const total1 = sumCells(codes.total1, 'Total 1', [sales, royalties, gains])
+  // Millésime 2025: the transfers of the comptes 791 to 797, which re-invoice charges (total 1) or not (total 2)
+  const with2025 = input.millesime === 2025
+  const transfersHint = hintOf(['79'], [], 'credit')
+  const chargeRebilling = manual(
+    codes.chargeRebilling,
+    'Refacturations de frais inscrites au compte de transfert de charges',
+    'Les produits des comptes 791 à 797 qui refacturent des frais engagés par l’entreprise (charges externes, impôts et taxes, charges de personnel) : les comptes ne disent pas lesquels.',
+    transfersHint,
+  )
+  const chargeTransfers = manual(
+    codes.chargeTransfers,
+    'Transferts de charges déductibles de la valeur ajoutée',
+    'Les produits des comptes 791 à 797, sauf les refacturations de frais (déjà dans le total 1) et les transferts de charges non déductibles de la valeur ajoutée (charges financières, 796).',
+    transfersHint,
+  )
+  const turnoverLines = with2025 ? [sales, royalties, gains, chargeRebilling] : [sales, royalties, gains]
+  const total1 = sumCells(codes.total1, 'Total 1', turnoverLines)
 
   // II. Autres produits
   const stock = balance(accounts, ['603', '713'], [], 'credit')
@@ -273,7 +306,8 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
     'Kledg ne sait pas si la créance se rapporte au résultat d\'exploitation.',
     hintOf(['7583'], [], 'credit'),
   )
-  const total2 = sumCells(codes.total2, 'Total 2', [otherIncome, capitalized, subsidies, stockIncrease, recoveries])
+  const otherIncomeLines = with2025 ? [otherIncome, capitalized, subsidies, stockIncrease, chargeTransfers, recoveries] : [otherIncome, capitalized, subsidies, stockIncrease, recoveries]
+  const total2 = sumCells(codes.total2, 'Total 2', otherIncomeLines)
 
   // III. Charges
   const purchases = books(codes.purchases, 'Achats', ['60'], ['603'], 'debit')
@@ -306,7 +340,7 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   const total3 = sumCells(codes.total3, 'Total 3', [purchases, stockDecrease, external, rents, taxes, otherCharges, capitalizedCharges, leasedDepreciation, losses])
 
   // IV. Valeur ajoutée: the totals and the value added from the form rule of @kledg/law
-  const law = lawValueAdded(codes, cents)
+  const law = lawValueAdded(codes, cents, input.millesime)
   total1.value = eurosAmount(law.total1)
   total2.value = eurosAmount(law.total2)
   total3.value = eurosAmount(law.total3)
@@ -337,8 +371,8 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
     sections: [
       { id: 'header', title: 'Exercice', columns: null, rows: fields('header', header) },
       { id: 'headcount', title: 'Déclaration des effectifs', columns: null, rows: fields('headcount', headcount) },
-      { id: 'turnover', title: "I. Chiffre d'affaires de référence CVAE", columns: null, rows: fields('turnover', [sales, royalties, gains, total1]) },
-      { id: 'other-income', title: 'II. Autres produits à retenir pour le calcul de la valeur ajoutée', columns: null, rows: fields('other-income', [otherIncome, capitalized, subsidies, stockIncrease, recoveries, total2]) },
+      { id: 'turnover', title: "I. Chiffre d'affaires de référence CVAE", columns: null, rows: fields('turnover', [...turnoverLines, total1]) },
+      { id: 'other-income', title: 'II. Autres produits à retenir pour le calcul de la valeur ajoutée', columns: null, rows: fields('other-income', [...otherIncomeLines, total2]) },
       {
         id: 'charges',
         title: 'III. Charges à retenir pour le calcul de la valeur ajoutée',

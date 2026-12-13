@@ -296,7 +296,7 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     status,
     reducedRate: eligible === true,
     reducedRateCeilingCents: tax.computation?.reducedRate.ceilingCents ?? defaultCeiling(fy),
-    legalReserveRequired: legalReserveApplies(legalType),
+    legalReserveRequired: legalReserveApplies(legalType, today),
     capitalCents: capital,
     legalReserveCents: balances.legalReserveCents,
     priorLossesCents: balances.priorLossesCents,

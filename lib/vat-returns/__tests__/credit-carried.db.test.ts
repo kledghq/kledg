@@ -149,7 +149,7 @@ describe.skipIf(!available)('VAT credit carried forward (PostgreSQL)', () => {
 
     const settlement = await settle.prepareVatSettlement(books.companyId, '2026-09', { now })
     expect(settlement.lines.find((l) => l.code === '445670')).toMatchObject({ debitCents: 20_000, creditCents: 0 })
-    expect(settlement.lines.find((l) => l.code === '44583')).toMatchObject({ debitCents: 80_000, creditCents: 0, label: 'Remboursement de taxes sur le chiffre d’affaires demandé' })
+    expect(settlement.lines.find((l) => l.code === '44583')).toMatchObject({ debitCents: 80_000, creditCents: 0, label: "Remboursement de taxes sur le chiffre d'affaires demandé" })
     expect((await svc.validateEntries(books.companyId, [settlement.entryId as string])).errors).toEqual([])
 
     // October: line 22 takes line 27 only; the refund received clears 44583 without a blocking check

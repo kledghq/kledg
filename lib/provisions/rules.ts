@@ -29,12 +29,9 @@
  *   risques, 152 provisions pour charges, 29, 39, 49, 59 dépréciations,
  *   681/686/687 dotations, 781/786/787 reprises. The codes of the former
  *   chart (153 to 158) no longer exist.
- * - CGI art. 39, 1-5°: a provision is deductible when it covers losses or
- *   charges nettement précisées that events in progress make probable, is
- *   booked in the accounts of the year and listed on the relevé des
- *   provisions (form 2056, 2033-D in the simplified regime). Not
- *   deductible: retirement allowances (same article), fines and penalties
- *   (CGI art. 39, 2). BOFiP BOI-BIC-PROV-20-10 (conditions de fond) and
+ * - CGI art. 39, 1-5° and 2: the tax deductibility of the dotations, by the
+ *   nature of the provision, is in tax.ts (`provisionDeductibility` of
+ *   @kledg/law). BOFiP BOI-BIC-PROV-20-10 (conditions de fond) and
  *   BOI-BIC-PROV-20-20 (conditions de forme).
  * - The VAT collected on a sale that is cancelled, or whose receivable
  *   becomes definitively irrecoverable, is taken back, so a doubtful
@@ -49,7 +46,8 @@
  *   paragraph. The conditions are lostReceivableVat below.
  */
 
-import { assetImpairment, impairmentMovement, vatRecoveryOnUnpaidSale } from '@kledg/law'
+import { assetImpairment, depreciationAllowanceAccounts, impairmentMovement, reversalAccounts, vatRecoveryOnUnpaidSale } from '@kledg/law'
+import { listedAccount, listedSubdivision } from '@/lib/accounting/pcg-labels'
 
 export const PROVISION_CATEGORIES = ['RISK_CHARGE', 'FIXED_ASSET', 'INVENTORY', 'RECEIVABLE', 'SECURITY'] as const
 export type ProvisionCategory = (typeof PROVISION_CATEGORIES)[number]
@@ -76,63 +74,20 @@ export interface AccountRef {
   label: string
 }
 
-// LAW-MISSING: the accounts of the chart and their labels (classes 15, 29, 39, 49, 59), PCG book IV (liste des comptes, ANC 2014-03 as amended by ANC 2022-06)
-/** Allowance accounts offered per category (official labels of the chart). */
+/**
+ * Allowance accounts offered per category: which ones is Kledg's choice, the
+ * accounts and their labels are those of the list of PCG art. 1121-1
+ * (`listedAccount`, @kledg/law).
+ */
 export const ALLOWANCE_ACCOUNTS: Record<ProvisionCategory, AccountRef[]> = {
-  RISK_CHARGE: [
-    { code: '1511', label: 'Provisions pour litiges' },
-    { code: '1512', label: 'Provisions pour garanties données aux clients' },
-    { code: '1514', label: 'Provisions pour amendes et pénalités' },
-    { code: '1515', label: 'Provisions pour pertes de change' },
-    { code: '1516', label: 'Provisions pour pertes sur contrats' },
-    { code: '1518', label: 'Autres provisions pour risques' },
-    { code: '1521', label: 'Provisions pour pensions et obligations similaires' },
-    { code: '1522', label: 'Provisions pour restructurations' },
-    { code: '1523', label: 'Provisions pour impôts' },
-    { code: '1524', label: 'Provisions pour renouvellement des immobilisations - entreprises concessionnaires' },
-    { code: '1525', label: 'Provisions pour gros entretien ou grandes révisions' },
-    { code: '1526', label: 'Provisions pour remise en état' },
-    { code: '1527', label: 'Autres provisions pour charges' },
-  ],
-  FIXED_ASSET: [
-    { code: '2903', label: 'Frais de développement' },
-    { code: '2905', label: 'Marques, procédés, droits et valeurs similaires' },
-    { code: '2906', label: 'Droit au bail' },
-    { code: '2907', label: 'Fonds commercial' },
-    { code: '2908', label: 'Autres immobilisations incorporelles' },
-    { code: '2911', label: 'Terrains' },
-    { code: '2913', label: 'Constructions' },
-    { code: '2915', label: 'Installations techniques, matériels et outillages industriels' },
-    { code: '2918', label: 'Autres immobilisations corporelles' },
-    { code: '2931', label: 'Immobilisations corporelles en cours' },
-    { code: '2961', label: 'Titres de participation' },
-    { code: '2967', label: 'Créances rattachées à des participations' },
-    { code: '2971', label: 'Titres immobilisés autres que les titres immobilisés de l\'activité de portefeuille (droit de propriété)' },
-    { code: '2974', label: 'Prêts' },
-    { code: '2976', label: 'Autres créances immobilisées' },
-  ],
-  INVENTORY: [
-    { code: '391', label: 'Dépréciations des matières premières et fournitures' },
-    { code: '392', label: 'Dépréciations des autres approvisionnements' },
-    { code: '393', label: 'Dépréciations des en-cours de production de biens' },
-    { code: '394', label: 'Dépréciations des en-cours de production de services' },
-    { code: '395', label: 'Dépréciations des stocks de produits' },
-    { code: '397', label: 'Dépréciations des stocks de marchandises' },
-  ],
-  RECEIVABLE: [
-    { code: '491', label: 'Dépréciations des comptes de clients' },
-    { code: '4951', label: 'Comptes du groupe' },
-    { code: '4955', label: 'Comptes courants des associés' },
-    { code: '4967', label: 'Autres comptes débiteurs' },
-  ],
-  SECURITY: [
-    { code: '5903', label: 'Actions' },
-    { code: '5906', label: 'Obligations' },
-    { code: '5908', label: 'Autres valeurs mobilières de placement et créances assimilées' },
-  ],
+  RISK_CHARGE: ['1511', '1512', '1514', '1515', '1516', '1518', '1521', '1522', '1523', '1524', '1525', '1526', '1527'].map(listedAccount),
+  FIXED_ASSET: ['2903', '2905', '2906', '2907', '2908', '2911', '2913', '2915', '2918', '2931', '2961', '2967', '2971', '2974', '2976'].map(listedAccount),
+  INVENTORY: ['391', '392', '393', '394', '395', '397'].map(listedAccount),
+  RECEIVABLE: ['491', '4951', '4955', '4967'].map(listedAccount),
+  SECURITY: ['5903', '5906', '5908'].map(listedAccount),
 }
 
-// LAW-MISSING: the allowance accounts of each category, PCG book IV (liste des comptes, ANC 2014-03 as amended by ANC 2022-06)
+// LAW-MISSING: the impairment and provision accounts of each kind of item (15 for risks and charges, 29, 39, 49, 59), PCG art. 1221-68 (depreciationAllowanceAccounts gives no credit account for impairments and provisions)
 const CATEGORY_PREFIXES: Record<ProvisionCategory, string[]> = {
   RISK_CHARGE: ['151', '152'],
   FIXED_ASSET: ['29'],
@@ -194,18 +149,6 @@ export function defaultNature(category: ProvisionCategory, accountCode: string):
   return allowedNatures(category, accountCode)[0]
 }
 
-/**
- * Deductibility by default of a provision on this account (CGI art. 39):
- * fines and penalties (1514, CGI art. 39, 2) and retirement allowances
- * (1521, CGI art. 39, 1-5°) are not deductible. The user can change it: a
- * provision for taxes (1523) is not deductible when it covers corporate
- * tax (CGI art. 213), for instance.
- */
-// LAW-MISSING: provisions not deductible (fines, retirement allowances), CGI art. 39, 1-5° and 39, 2
-export function defaultTaxDeductible(accountCode: string): boolean {
-  return !(accountCode.startsWith('1514') || accountCode.startsWith('1521'))
-}
-
 /** Goodwill (fonds commercial, 2907): its impairments are never reversed (PCG art. 214-19). */
 export function isGoodwillImpairment(accountCode: string): boolean {
   return accountCode.startsWith('2907')
@@ -216,30 +159,34 @@ export interface MovementAccounts {
   reprise: AccountRef
 }
 
-// LAW-MISSING: the dotation and reprise accounts (681 to 687, 781 to 787), PCG book IV (liste des comptes, ANC 2014-03 as amended by ANC 2022-06)
+/** Dotation and reprise accounts of an element and a level (PCG art. 1221-68 and 1222-78, `depreciationAllowanceAccounts` and `reversalAccounts` of @kledg/law). */
+const allowance = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => depreciationAllowanceAccounts({ element, level }).debit
+const reversal = (element: 'provision' | 'impairment', level: 'operating' | 'financial' | 'exceptional') => reversalAccounts({ element, level }).credit
+
+/** The subdivisions of the list (PCG art. 1121-1) Kledg books each movement to, under the account the law names. */
 const ACC = {
-  d6815: { code: '6815', label: 'Dotations aux provisions d\'exploitation' },
-  r7815: { code: '7815', label: 'Reprises sur provisions d\'exploitation' },
-  d6865: { code: '6865', label: 'Dotations aux provisions financières' },
-  r7865: { code: '7865', label: 'Reprises sur provisions financières' },
-  d6875: { code: '6875', label: 'Dotations aux provisions exceptionnelles' },
-  r7875: { code: '7875', label: 'Reprises sur provisions exceptionnelles' },
-  d68161: { code: '68161', label: 'Immobilisations incorporelles' },
-  r78161: { code: '78161', label: 'Immobilisations incorporelles' },
-  d68162: { code: '68162', label: 'Immobilisations corporelles' },
-  r78162: { code: '78162', label: 'Immobilisations corporelles' },
-  d68173: { code: '68173', label: 'Stocks et en-cours' },
-  r78173: { code: '78173', label: 'Stocks et en-cours' },
-  d68174: { code: '68174', label: 'Créances' },
-  r78174: { code: '78174', label: 'Créances' },
-  d6866: { code: '6866', label: 'Dotations pour dépréciation des éléments financiers' },
-  r7866: { code: '7866', label: 'Reprises sur dépréciations des éléments financiers' },
-  d68662: { code: '68662', label: 'Immobilisations financières' },
-  r78662: { code: '78662', label: 'Immobilisations financières' },
-  d68665: { code: '68665', label: 'Valeurs mobilières de placement' },
-  r78665: { code: '78665', label: 'Valeurs mobilières de placement' },
-  d6876: { code: '6876', label: 'Dotations pour dépréciations exceptionnelles' },
-  r7876: { code: '7876', label: 'Reprises sur dépréciations exceptionnelles' },
+  d6815: listedSubdivision('6815', allowance('provision', 'operating')),
+  r7815: listedSubdivision('7815', reversal('provision', 'operating')),
+  d6865: listedSubdivision('6865', allowance('provision', 'financial')),
+  r7865: listedSubdivision('7865', reversal('provision', 'financial')),
+  d6875: listedSubdivision('6875', allowance('provision', 'exceptional')),
+  r7875: listedSubdivision('7875', reversal('provision', 'exceptional')),
+  d68161: listedSubdivision('68161', allowance('impairment', 'operating')),
+  r78161: listedSubdivision('78161', reversal('impairment', 'operating')),
+  d68162: listedSubdivision('68162', allowance('impairment', 'operating')),
+  r78162: listedSubdivision('78162', reversal('impairment', 'operating')),
+  d68173: listedSubdivision('68173', allowance('impairment', 'operating')),
+  r78173: listedSubdivision('78173', reversal('impairment', 'operating')),
+  d68174: listedSubdivision('68174', allowance('impairment', 'operating')),
+  r78174: listedSubdivision('78174', reversal('impairment', 'operating')),
+  d6866: listedSubdivision('6866', allowance('impairment', 'financial')),
+  r7866: listedSubdivision('7866', reversal('impairment', 'financial')),
+  d68662: listedSubdivision('68662', allowance('impairment', 'financial')),
+  r78662: listedSubdivision('78662', reversal('impairment', 'financial')),
+  d68665: listedSubdivision('68665', allowance('impairment', 'financial')),
+  r78665: listedSubdivision('78665', reversal('impairment', 'financial')),
+  d6876: listedSubdivision('6876', allowance('impairment', 'exceptional')),
+  r7876: listedSubdivision('7876', reversal('impairment', 'exceptional')),
 } as const
 
 /**

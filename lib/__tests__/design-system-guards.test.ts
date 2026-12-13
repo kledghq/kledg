@@ -38,7 +38,6 @@ const KNOWN_DASHES = new Set<string>([])
  * reference data whose labels are compared with stored layouts and charts.
  */
 const KNOWN_PLAIN_SPACES = new Set([
-  'lib/accounting/pcg-data.ts',
   'lib/reports/income-statement/config/default-pcg-config-complete-2026.ts',
   'lib/reports/income-statement/config/default-pcg-config-simplified-2026.ts',
 ])

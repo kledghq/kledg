@@ -17,8 +17,11 @@
  * the fiscal year whose accounts are drawn up, the two years compared being
  * judged with the same set: the thresholds, the revenue brought to twelve
  * months and the categories are the Catala rule of @kledg/law
- * (`companySize`), which holds the versions of décret n° 2020-101
- * (LEGIARTI000041553396, fiscal years opened from 9 February 2020) and of
+ * (`companySize`), which holds the versions of D123-200 of 2014
+ * (LEGIARTI000028620622, fiscal years opened from 20 February 2014: no
+ * medium companies, `thresholds.medium` null, above the small thresholds a
+ * company is large), of 2019 (LEGIARTI000038617141, from 31 May 2019), of
+ * décret n° 2020-101 (LEGIARTI000041553396, from 9 February 2020) and of
  * décret n° 2024-152, art. 4 (LEGIARTI000049216681, from 1 January 2024).
  * A fiscal year opened earlier is judged with the first version held, the
  * proposal saying so (`notice`) and never certain.
@@ -45,28 +48,37 @@ export const SIZE_LABELS: Record<SizeCategory, string> = {
 
 export type ThresholdSet = CompanySize['thresholds']
 
-// LAW-MISSING: thresholds of C. com. D123-200 for fiscal years opened before 9 February 2020 (décret n° 2015-903 and earlier)
-/** First opening day @kledg/law holds the thresholds of (décret n° 2020-101): earlier fiscal years are judged with them, with a notice. */
-const FIRST_THRESHOLDS_DAY = '2020-02-09'
+/** First opening day @kledg/law holds the thresholds of (D123-200 of 2014): earlier fiscal years are judged with them, with a notice. */
+const FIRST_THRESHOLDS_DAY = '2014-02-20'
 
 const todayIso = () => new Date().toISOString().slice(0, 10)
 
 /** companySize on the opening day `openedOn` (today when not given), or on the first day held, with a notice, before it. */
 function sizeOn(year: YearSize, previous: YearSize | null, openedOn?: string | null): CompanySize & { notice: string | null } {
   const asOf = openedOn ?? todayIso()
-  const held = asOf < FIRST_THRESHOLDS_DAY ? FIRST_THRESHOLDS_DAY : asOf
-  const law = companySize({ asOf: held, year, previousYear: previous })
+  let law = companySize({ asOf, year, previousYear: previous })
+  const held = law.applicable ? asOf : FIRST_THRESHOLDS_DAY
+  if (!law.applicable) law = companySize({ asOf: held, year, previousYear: previous })
   if (!law.applicable) throw new RangeError(`No version of C. com. D123-200 on ${held}`)
   const notice =
     held === asOf
       ? null
-      : `Exercice ouvert avant le 9\u00a0février 2020\u00a0: Kledg ne connaît pas les seuils de l’article D123-200 alors en vigueur et applique ceux du décret n°\u00a02020-101. Vérifiez la catégorie.`
+      : `Exercice ouvert avant le 20\u00a0février 2014\u00a0: Kledg ne connaît pas les seuils de l’article D123-200 alors en vigueur et applique ceux du décret n°\u00a02014-136. Vérifiez la catégorie.`
   return { ...law, notice }
 }
 
-/** The thresholds of a fiscal year opened on `openedOn` (yyyy-mm-dd); the current ones when the day is not given. */
+/** The thresholds of a fiscal year opened on `openedOn` (yyyy-mm-dd); the current ones when the day is not given. `medium` is null before 31 May 2019. */
 export function sizeThresholdsFor(openedOn?: string | null): ThresholdSet {
   return sizeOn({ totalAssetsCents: 0, revenueCents: 0, employees: 0 }, null, openedOn).thresholds
+}
+
+/**
+ * Whether the medium category exists for a fiscal year opened on
+ * `openedOn`: L123-16 and D123-200 know no medium companies for fiscal
+ * years opened before 31 May 2019 (the law's thresholds have no `medium`).
+ */
+export function mediumCategoryExists(openedOn?: string | null): boolean {
+  return sizeThresholdsFor(openedOn).medium !== null
 }
 
 export interface YearSize {

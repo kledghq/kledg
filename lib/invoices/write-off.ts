@@ -32,6 +32,8 @@
  * never paid gives back its whole VAT.
  */
 
+import { badDebtAccount } from '@kledg/law'
+import { chartAccount } from '@/lib/accounting/pcg-labels'
 import { lostReceivableVat } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
 
@@ -43,10 +45,18 @@ export const WRITE_OFF_EVENT_LABELS: Record<WriteOffEvent, string> = {
   court_ordered_liquidation: 'Liquidation judiciaire du client prononcée',
 }
 
-/** 6541 for a receivable of the fiscal year of the write-off, 6544 for an earlier one (PCG art. 1121-1). */
+// LAW-MISSING: the account of an irrecoverable receivable whose loss is not habitual (badDebtAccount gives none), PCG art. 1221-65
+/** Account of the loss (`badDebtAccount` of @kledg/law); Kledg books every write-off as a habitual loss, in 654. */
+const lossAccount = (currentYear: boolean) => {
+  const { account } = badDebtAccount({ habitual: true, currentYear })
+  if (!account) throw new Error('No account for an irrecoverable receivable in PCG art. 1221-65')
+  return chartAccount(account)
+}
+
+/** 6541 for a receivable of the fiscal year of the write-off, 6544 for an earlier one (PCG art. 1221-65 and list of accounts). */
 export const LOSS_ACCOUNTS = {
-  sameYear: { code: '6541', label: 'Pertes sur créances irrécouvrables, créances de l’exercice' },
-  earlierYear: { code: '6544', label: 'Pertes sur créances irrécouvrables, créances des exercices antérieurs' },
+  sameYear: lossAccount(true),
+  earlierYear: lossAccount(false),
 } as const
 
 export interface WriteOffInput {

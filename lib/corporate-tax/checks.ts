@@ -51,7 +51,7 @@ import { passiveSharePercent, type NonProfessionalAssetsTest, NON_PROFESSIONAL_A
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface CorporateTaxCheck {
-  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits'
+  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'provisions' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'vehicle-depreciation' | 'partner-interest' | 'last-acompte' | 'debt-waivers-39' | 'acompte-credits'
   severity: CheckSeverity
   title: string
   detail: string
@@ -78,6 +78,8 @@ export interface CheckInput {
   nonProfessionalAssets?: NonProfessionalAssetsTest
   /** Fonds commerciaux: those whose amortisation is deductible, and amortisation booked on 2807 without a fonds in the register. */
   goodwill?: { deductibleLabels: string[]; unmatchedBookedCents: number }
+  /** What Kledg could not know of the deductibility of the provisions (lib/provisions/tax.ts). */
+  provisionNotices?: string[]
   /** The company is a société en commandite simple. */
   scs?: boolean
   /** The exercice is in progress and the acomptes paid reach its IS (CGI art. 1668, 4 bis). */
@@ -230,6 +232,16 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       title: 'Amortissement d’un fonds commercial hors du registre',
       detail: `${euros(input.goodwill.unmatchedBookedCents)} d’amortissement au compte 2807 sans fonds commercial suivi dans les immobilisations. Il n’est déductible que pour un fonds acquis entre le 1er janvier 2022 et le 31 décembre 2029 (CGI, art. 39, 1, 2°)\u00a0: sinon, réintégrez-le à la main, ou enregistrez le fonds dans les immobilisations.`,
       link: { label: 'Voir les immobilisations', page: 'fixed-assets' },
+    })
+  }
+  if (input.provisionNotices && input.provisionNotices.length > 0) {
+    checks.push({
+      id: 'provisions',
+      severity: 'warning',
+      title: 'Déductibilité des provisions à compléter',
+      detail: 'Kledg applique les règles de déductibilité des provisions (CGI, art. 39, 1, 5° et 2) avec ce qu’il connaît. Pour ces provisions, une donnée lui manque : ajustez à la main la réintégration (2033-B ligne 322, 2058-A ligne WI) ou la déduction.',
+      items: input.provisionNotices,
+      link: { label: 'Voir les provisions', page: 'provisions' },
     })
   }
   if (input.scs) {

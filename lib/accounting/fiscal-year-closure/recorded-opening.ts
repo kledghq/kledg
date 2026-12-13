@@ -8,12 +8,15 @@
  * balance sheet is the closing balance sheet of the previous year) and
  * refuses with the differing accounts otherwise.
  *
- * The result of the year is compared on accounts 11 and 12 together: some
- * software brings it forward to report à nouveau (110 / 119) rather than to
- * 120 / 129.
+ * The comparison is the one of @kledg/law (`openingMatchesClosing`), account
+ * by account and before the allocation of the result (PCG art. 112-2, GAPS
+ * 118): à-nouveaux that bring the result forward to report à nouveau
+ * (110 / 119) rather than to 120 / 129 allocate it inside the opening entry,
+ * and are refused.
  */
 
 import type { Prisma } from '@prisma/client'
+import { openingMatchesClosing } from '@kledg/law'
 import { parseCents } from '@/lib/utils/money'
 import { OPENING_JOURNAL } from './constants'
 import type { ClosingLine } from './closing-entries'
@@ -37,30 +40,28 @@ export async function loadRecordedOpening(client: Client, companyId: string, fis
 }
 
 export interface OpeningDifference {
-  /** Account code, or "11/12" for the result and report à nouveau together. */
   code: string
   expectedCents: number
   recordedCents: number
 }
 
-const RESULT_BUCKET = '11/12'
-const bucketOf = (code: string) => (code.startsWith('11') || code.startsWith('12') ? RESULT_BUCKET : code)
+/**
+ * Accounts whose recorded opening balance differs from the closing balance
+ * (expected lines of computeOpeningEntry), for the next fiscal year starting
+ * on `nextStartDay` (Code de commerce art. L123-19, PCG art. 112-2). Null
+ * when @kledg/law holds no version of L123-19 at that date.
+ */
+export function openingDifferences(nextStartDay: string, expected: ClosingLine[], recorded: Map<string, number>): OpeningDifference[] | null {
+  const closing: Record<string, number> = {}
+  for (const line of expected) closing[line.code] = (closing[line.code] ?? 0) + line.debitCents - line.creditCents
+  const check = openingMatchesClosing({ asOf: nextStartDay, closing, opening: Object.fromEntries(recorded) })
+  if (!check.applicable) return null
+  return check.mismatches.map((m) => ({ code: m.account, expectedCents: m.closingCents, recordedCents: m.openingCents }))
+}
 
-/** Accounts whose recorded opening balance differs from the closing balance (expected lines of computeOpeningEntry). */
-export function openingDifferences(expected: ClosingLine[], recorded: Map<string, number>): OpeningDifference[] {
-  const sums = new Map<string, { expectedCents: number; recordedCents: number }>()
-  const at = (code: string) => {
-    const key = bucketOf(code)
-    let sum = sums.get(key)
-    if (!sum) sums.set(key, (sum = { expectedCents: 0, recordedCents: 0 }))
-    return sum
-  }
-  for (const line of expected) at(line.code).expectedCents += line.debitCents - line.creditCents
-  for (const [code, cents] of recorded) at(code).recordedCents += cents
-  return [...sums.entries()]
-    .filter(([, s]) => s.expectedCents !== s.recordedCents)
-    .map(([code, s]) => ({ code, ...s }))
-    .sort((a, b) => a.code.localeCompare(b.code))
+/** The French refusal when the law holds no version of L123-19 for that year. */
+export function openingUncheckedMessage(nextYear: number, nextStartDay: string): string {
+  return `Les à-nouveaux déjà validés de l'exercice ${nextYear} ne peuvent pas être comparés aux soldes de clôture\u00a0: Kledg ne connaît pas la version de l'article L123-19 du Code de commerce en vigueur le ${nextStartDay.split('-').reverse().join('/')}.`
 }
 
 const euros = (cents: number) =>
@@ -69,7 +70,7 @@ const signed = (cents: number) => (cents === 0 ? '0,00 €' : `${euros(Math.abs(
 
 /** The French refusal listing the differing accounts. */
 export function openingDifferencesMessage(year: number, nextYear: number, differences: OpeningDifference[]): string {
-  const shown = differences.slice(0, 10).map((d) => `${d.code === RESULT_BUCKET ? 'comptes 11 et 12' : `compte ${d.code}`}\u00a0: ${signed(d.expectedCents)} attendu, ${signed(d.recordedCents)} enregistré`)
+  const shown = differences.slice(0, 10).map((d) => `compte ${d.code}\u00a0: ${signed(d.expectedCents)} attendu, ${signed(d.recordedCents)} enregistré`)
   const more = differences.length > shown.length ? ` et ${differences.length - shown.length} autre(s)` : ''
-  return `L'exercice ${nextYear} a déjà des à-nouveaux validés (journal ${OPENING_JOURNAL.code}) qui ne reprennent pas les soldes de clôture de ${year} (Code de commerce art. L123-19)\u00a0: ${shown.join('\u00a0; ')}${more}. Corrigez les écritures de ${year}, ou passez une écriture complémentaire au journal ${OPENING_JOURNAL.code} de ${nextYear}.`
+  return `L'exercice ${nextYear} a déjà des à-nouveaux validés (journal ${OPENING_JOURNAL.code}) qui ne reprennent pas les soldes de clôture de ${year} (Code de commerce art. L123-19, avant affectation du résultat, PCG art. 112-2)\u00a0: ${shown.join('\u00a0; ')}${more}. Corrigez les écritures de ${year}, ou passez une écriture complémentaire au journal ${OPENING_JOURNAL.code} de ${nextYear}.`
 }

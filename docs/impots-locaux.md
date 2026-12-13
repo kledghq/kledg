@@ -129,9 +129,10 @@ de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
 - **Euros entiers** : comme sur les déclarations 1329-DEF et 1329-AC, la
   valeur ajoutée, son plafond, la CVAE brute, la CVAE, la taxe additionnelle
   et les acomptes sont arrondis à l'euro le plus proche (0,50 compte pour
-  1). Les tests comparent chaque case avec `cvaeLiquidation1329Def`
-  (millésime 2025) et `cvaeInstalment1329Ac` (millésime 2026) de
-  `@kledg/law`. Le chiffre d'affaires ramené à douze mois (art. 1586
+  1). Pour les années dont `@kledg/law` tient le formulaire, les cases
+  viennent de `cvaeLiquidation1329Def` (1329-DEF, millésimes 2024 et 2025)
+  et de `cvaeInstalment1329Ac` (1329-AC, millésimes 2025 et 2026) ; les
+  autres années, des règles des articles. Le chiffre d'affaires ramené à douze mois (art. 1586
   quinquies, II) vient de `cvaeFullYearTurnover`.
 - **Seuils** : déclaration 1330-CVAE au-delà de 152 500 € de chiffre
   d'affaires (art. 1586 octies, BOI-CVAE-DECLA-10), CVAE au-delà de

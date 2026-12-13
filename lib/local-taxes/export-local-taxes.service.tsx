@@ -14,7 +14,7 @@ import { LocalTaxesPDF } from '@/lib/pdf/templates/local-taxes-pdf'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
-import { centsToFecAmount } from '@/lib/utils/money'
+import { centsToFecAmount, formatCentsFr } from '@/lib/utils/money'
 import { loadLocalTaxes, LocalTaxesQuerySchema, type LocalTaxesView } from './load-local-taxes.service'
 
 export const LocalTaxesExportQuerySchema = LocalTaxesQuerySchema.extend({
@@ -31,7 +31,7 @@ export function cvaeStatusText(view: LocalTaxesView): string {
   const c = view.cvae.computation
   if (!c) return 'Aucun exercice clos cette année : rien à calculer'
   if (!c.declarationRequired) return 'Chiffre d’affaires jusqu’à 152 500 € : ni déclaration ni CVAE'
-  if (!c.taxable) return 'Déclaration 1330-CVAE seulement : pas de CVAE jusqu’à 500 000 € de chiffre d’affaires'
+  if (!c.taxable) return `Déclaration 1330-CVAE seulement : pas de CVAE jusqu’à ${formatCentsFr(c.zeroRateBelowCents ?? 0).replace(/,00\s€$/, '\u00a0€')} de chiffre d’affaires`
   return c.franchise ? 'CVAE de 63 € ou moins : non due' : `CVAE due au taux de ${c.rateLabel}`
 }
 

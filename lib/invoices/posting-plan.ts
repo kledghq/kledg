@@ -42,7 +42,9 @@
  *   gas and electricity, emission allowances, CGI art. 283, 2 quinquies
  *   to 2 decies): the invoice bears no VAT, every line is at
  *   0 %. The VAT at `rateBp` on the total excluding tax is due, credit of
- *   4452 "TVA due intracommunautaire" (PCG art. 1214-44), and deducted in
+ *   4452 "TVA due intracommunautaire" for an intra-Community operation, of
+ *   a sub-account of 4457 otherwise (PCG art. 1214-44,
+ *   self-assessed-accounts.ts), and deducted in
  *   the same entry, debit of 44566 (44562 for the fixed asset lines), for
  *   the share the company deducts; the rest is a cost of the lines. Never
  *   waiting for the payment: the right to deduct arises when the tax is
@@ -55,9 +57,8 @@
  *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525595),
  *   due under art. L214-7 and L214-3. The VAT return reads 4452 with a
  *   class 60 or 2 counterpart as acquisitions (CA3 B2), any other as
- *   services (A3), lib/vat-returns/classify.ts: a domestic reverse charge
- *   lands on one of them too, its base is to be moved to line A2 by hand
- *   (the invoice says so).
+ *   services (A3), 44572 as services (A3) and 44573 on line A2,
+ *   lib/vat-returns/classify.ts.
  *
  * Sale (journal VE):
  * - 411 Clients, debit of the total including tax, with the auxiliary account;
@@ -111,7 +112,7 @@ import { allocateCents, formatVatRate, vatOnBaseCents, type VatBreakdownRow } fr
  * service, waiting for its payment: it shares the account of
  * `deductiblePending` (44588) and moves to 44562, not 44566, when paid.
  */
-export type VatAccountKey = 'deductible' | 'deductibleFixedAssets' | 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collected' | 'collectedPending' | 'collectedOss' | 'selfAssessedDomestic' | 'selfAssessedDue'
+export type VatAccountKey = 'deductible' | 'deductibleFixedAssets' | 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collected' | 'collectedPending' | 'collectedOss' | 'selfAssessedDomestic' | 'selfAssessedDue' | 'selfAssessedForeignServices'
 
 export type { ReverseChargeKind }
 
@@ -157,7 +158,14 @@ export interface PlanInput {
    * self-assesses on the total excluding tax, in basis points. Every line
    * of the invoice is at 0 %.
    */
-  reverseCharge?: { kind: ReverseChargeKind; rateBp: number; /** Plan the VAT apart (vatDueLines): it goes to an entry of its own, on the day it was due. */ separate?: boolean } | null
+  reverseCharge?: {
+    kind: ReverseChargeKind
+    rateBp: number
+    /** Plan the VAT apart (vatDueLines): it goes to an entry of its own, on the day it was due. */
+    separate?: boolean
+    /** A service of a supplier established outside the Union (selfAssessedKindOf): its VAT is due on a sub-account of 4457, not 4452. */
+    outsideEu?: boolean
+  } | null
 }
 
 /** UNTDID 1001 code of a deposit invoice (facture d'acompte). */
@@ -313,12 +321,15 @@ function selfAssessedVat(input: Pick<PlanInput, 'direction' | 'lines' | 'vatExem
 }
 
 /**
- * Account of the VAT due: 4452 for an operation with another country, its
- * subaccount 44526 for a French operation whose buyer is liable (CGI art. 283,
- * 2 sexies and following), so that the VAT return reads it on line A2
+ * Account of the VAT due (lib/invoices/self-assessed-accounts.ts, PCG art.
+ * 1214-44): 4452 for an intra-Community operation, a sub-account of 4457
+ * otherwise: 44572 for a service of a supplier established outside the
+ * Union, 44573 for a French operation whose buyer is liable (CGI art. 283,
+ * 2 quinquies and following), which the VAT return reads on line A2
  * "Autres opérations imposables" and not with the purchases from abroad.
  */
-const selfAssessedDueKey = (reverseCharge: PlanInput['reverseCharge']): VatAccountKey => (reverseCharge?.kind === 'DOMESTIC' ? 'selfAssessedDomestic' : 'selfAssessedDue')
+const selfAssessedDueKey = (reverseCharge: PlanInput['reverseCharge']): VatAccountKey =>
+  reverseCharge?.kind === 'DOMESTIC' ? 'selfAssessedDomestic' : reverseCharge?.kind === 'FOREIGN_SERVICES' && reverseCharge.outsideEu ? 'selfAssessedForeignServices' : 'selfAssessedDue'
 
 function selfAssessedAccountsNeeded(input: Pick<PlanInput, 'direction' | 'lines' | 'vatExempt' | 'deductionPercent' | 'reverseCharge'>): VatAccountKey[] {
   const vat = selfAssessedVat(input)
@@ -332,7 +343,7 @@ const REVERSE_CHARGE_LABELS: Record<ReverseChargeKind, string> = {
   DOMESTIC: 'opération dont l’acheteur est redevable',
 }
 
-const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending', 'collected', 'collectedPending', 'collectedOss', 'selfAssessedDue', 'selfAssessedDomestic']
+const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending', 'collected', 'collectedPending', 'collectedOss', 'selfAssessedDue', 'selfAssessedForeignServices', 'selfAssessedDomestic']
 
 export function planInvoiceEntry(input: PlanInput): PostingPlan {
   if (input.lines.length === 0) throw new ValidationError('La facture n’a aucune ligne : ajoutez au moins une ligne avant de la comptabiliser.')
@@ -405,7 +416,7 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
     })
   }
 
-  // Reverse charge: the VAT the company owes, due on 4452 and deducted in the same entry,
+  // Reverse charge: the VAT the company owes, due on 4452 or a sub-account of 4457 and deducted in the same entry,
   // or planned apart when it was due in an earlier month (vatDueLines)
   const vatDueLines: PlannedLine[] = []
   if (input.reverseCharge) {

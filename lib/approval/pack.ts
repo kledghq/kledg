@@ -28,7 +28,7 @@ import { addIsoDays } from '@/lib/utils/date'
 import { approvalRegime, decisionTitle, defaultDecisionMode, unsupportedReason, type ApprovalRegime, type DecisionMode } from './legal-regime'
 import type { ApprovalDetails, AttendanceStatus, ConfidentialityOption, ResolutionId } from './schemas'
 import { equityBelowHalfCapital, type EquityAlert } from './equity'
-import { fiscalYearMonths, proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
+import { fiscalYearMonths, mediumCategoryExists, proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
 import { SOURCES, sourcesOn, type LegalSource, type SourceDayKind } from './sources'
 import { eur } from './documents/model'
 import { stakeMention, stakeOutcome, type StakeOutcome } from './stakes'
@@ -328,9 +328,10 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const presentVotes = holders.filter((h) => counted(h.status)).reduce((s, h) => s + h.votes, 0)
 
   // Result and allocation, as Kledg books it (L232-10, L232-11).
+  const allocationDay = details.meeting.date ?? context.today
   const plan = planAllocation(context.balances, details.allocation, {
-    legalReserveRequired: legalReserveApplies(context.company.legalType),
-    asOf: details.meeting.date ?? context.today,
+    legalReserveRequired: legalReserveApplies(context.company.legalType, allocationDay),
+    asOf: allocationDay,
   })
   const resultCents = context.balances.resultCents
 
@@ -410,6 +411,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     decisionDay: details.meeting.date ?? null,
     statutesExcludeSecondConsultation: regime?.form === 'SARL' && details.statutesExcludeSecondConsultation,
     saStatutoryQuorumPercent: regime?.form === 'SA' ? details.saStatutoryQuorumPercent : null,
+    saListed: regime?.form === 'SA' && details.saListed,
     // L225-96 al. 2 (SA) and L223-30 al. 3 (SARL under the 2005 rule) let the statuts set higher quorums
     extraordinaryStatutoryQuorum: regime?.form === 'SA' || (regime?.form === 'SARL' && !details.sarlBefore2005) ? details.extraordinaryStatutoryQuorum : null,
     totalHolders: holderCount,
@@ -767,6 +769,12 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (equityAlert) warnings.push(equityAlert.message)
   if (regime?.form === 'SA') warnings.push("Une SA établit aussi le rapport sur le gouvernement d'entreprise (C. com. art. L. 225-37), que Kledg ne génère pas.")
   if (proposal.notice) warnings.push(proposal.notice)
+  // L123-16 before 31 May 2019: no medium companies, above the small thresholds a company is large (D123-200 of 2014)
+  if (category === 'medium' && !mediumCategoryExists(context.fiscalYear.startDate)) {
+    warnings.push(
+      "Pour un exercice ouvert avant le 31\u00a0mai 2019, le Code de commerce ne connaît pas de moyenne entreprise (C. com. art. L. 123-16 et D. 123-200, rédaction de 2014)\u00a0: au-delà des seuils de la petite entreprise, la société est une grande entreprise.",
+    )
+  }
   if (category && proposal.category !== category) {
     warnings.push(`Les chiffres de Kledg suggèrent la catégorie ${SIZE_LABELS[proposal.category].toLowerCase()} : vérifiez la catégorie retenue (deux exercices consécutifs).`)
   }

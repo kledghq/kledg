@@ -24,7 +24,7 @@
 
 import { CONTRIBUTION_GAIN_ROWS, EARLIER_GAIN_ROWS, YEAR_GAIN_ROWS, answered, centsAt, rowAnswered, textAt, type GridRow, type LiasseAnswers, type LiasseGridId } from './answers'
 import { form2059BDeferredGains } from '@kledg/law'
-import { cell, check, eurosAmount, LIASSE_MILLESIME, lawForm, manual, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
+import { cell, check, eurosAmount, lawForm, manual, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
 
 const COLUMNS = ["Montant net des plus-values réalisées à l'origine", 'Montant antérieurement réintégré', "Montant rapporté au résultat de l'exercice", 'Montant restant à réintégrer'] as const
 const COMPUTED = 'Calculé sur les montants saisis.'
@@ -34,7 +34,7 @@ interface Group {
   excess: string[]
 }
 
-function group(answers: LiasseAnswers, grid: LiasseGridId, rows: readonly GridRow[], totalLabel: string, withOrigin: boolean): Group {
+function group(answers: LiasseAnswers, grid: LiasseGridId, rows: readonly GridRow[], totalLabel: string, withOrigin: boolean, millesime: number): Group {
   const lines = rows
     // Cadre B lists the operations typed only; cadre A prints every line
     .filter((r) => !withOrigin || rowAnswered(answers, grid, r.id))
@@ -44,7 +44,7 @@ function group(answers: LiasseAnswers, grid: LiasseGridId, rows: readonly GridRo
       cents: { netGainCents: centsAt(answers, grid, r.id, 'netGain'), previouslyReintegratedCents: centsAt(answers, grid, r.id, 'previously'), reintegratedThisYearCents: centsAt(answers, grid, r.id, 'reintegrated') },
     }))
   // The amount left on each line and the four totals: form2059BDeferredGains of @kledg/law
-  const law = lawForm(form2059BDeferredGains({ millesime: LIASSE_MILLESIME, rows: lines.map((l) => l.cents) }), '2059-B-SD')
+  const law = lawForm(form2059BDeferredGains({ millesime, rows: lines.map((l) => l.cents) }), '2059-B-SD')
   const withValues = lines.map((l, i) => ({
     ...l,
     values: [wholeEuros(l.cents.netGainCents), wholeEuros(l.cents.previouslyReintegratedCents), wholeEuros(l.cents.reintegratedThisYearCents), law.remaining[i]],
@@ -59,11 +59,11 @@ function group(answers: LiasseAnswers, grid: LiasseGridId, rows: readonly GridRo
   return { rows: [...withValues.map((l) => rowOf(`${grid}-${l.id}`, l.label, l.values, false)), rowOf(`${grid}-total`, totalLabel, totals, true)], excess: withValues.filter((l) => l.values[3] < 0).map((l) => l.label) }
 }
 
-export function buildForm2059B(answers: LiasseAnswers): LiasseForm {
+export function buildForm2059B(answers: LiasseAnswers, millesime: number): LiasseForm {
   const typed = answered(answers, 'yearGains2059B', 'earlierGains2059B', 'contributionGains2059B')
-  const year = group(answers, 'yearGains2059B', YEAR_GAIN_ROWS, 'Total 1', false)
-  const earlier = group(answers, 'earlierGains2059B', EARLIER_GAIN_ROWS, 'Total 2', false)
-  const contributions = group(answers, 'contributionGains2059B', CONTRIBUTION_GAIN_ROWS, 'Total', true)
+  const year = group(answers, 'yearGains2059B', YEAR_GAIN_ROWS, 'Total 1', false, millesime)
+  const earlier = group(answers, 'earlierGains2059B', EARLIER_GAIN_ROWS, 'Total 2', false, millesime)
+  const contributions = group(answers, 'contributionGains2059B', CONTRIBUTION_GAIN_ROWS, 'Total', true, millesime)
   const excess = [...year.excess, ...earlier.excess, ...contributions.excess]
   const checks: LiasseCheck[] = typed
     ? [

@@ -42,7 +42,7 @@
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
 import { form2058CAllocation, form2058CDetail } from '@kledg/law'
-import { amount, cell, check, count, eurosAmount, eurosOf, field, LIASSE_MILLESIME, lawForm, manual, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm } from './cells'
+import { amount, cell, check, count, eurosAmount, eurosOf, field, lawForm, manual, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm } from './cells'
 import type { VatTotals } from './vat'
 
 export interface Form2058CInput {
@@ -58,7 +58,7 @@ export interface Form2058CInput {
 
 const matches = (code: string, prefixes: readonly string[]) => prefixes.some((p) => code.startsWith(p))
 
-export function buildForm2058C(input: Form2058CInput): LiasseForm {
+export function buildForm2058C(input: Form2058CInput, millesime: number): LiasseForm {
   const euro = formatCentsFr
   const { accounts } = input
   const pick = (prefixes: string[], except: string[] = []) => accounts.filter((a) => matches(a.code, prefixes) && !matches(a.code, except))
@@ -85,7 +85,7 @@ export function buildForm2058C(input: Form2058CInput): LiasseForm {
   const retainedClosing = books('ZG', 'Report à nouveau', retainedClosingCents, ['11'])
   const allocation = lawForm(
     form2058CAllocation({
-      millesime: LIASSE_MILLESIME,
+      millesime,
       boxes: { '0C': opening(['11']), '0D': opening(['12']), '0E': fromReservesCents, ZB: credits(['1061']), ZD: credits(['106'], ['1061']), ZE: credits(['457']), ZG: retainedClosingCents },
     }),
     '2058-C-SD',
@@ -107,7 +107,7 @@ export function buildForm2058C(input: Form2058CInput): LiasseForm {
   // The totals ZJ and YX add their rounded lines (form2058CDetail of @kledg/law).
   const detail = lawForm(
     form2058CDetail({
-      millesime: LIASSE_MILLESIME,
+      millesime,
       boxes: { YT: subcontracting, XQ: rents, YU: staff, SS: fees, YV: retrocessions, ST: externalTotal - subcontracting - rents - staff - fees - retrocessions, YW: cet, '9Z': taxesTotal - cet },
     }),
     '2058-C-SD',
