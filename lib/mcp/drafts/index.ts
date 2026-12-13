@@ -20,6 +20,7 @@ import { registerVatReturnDraftTools } from './vat-returns'
 import { registerCorporateTaxDraftTools } from './corporate-tax'
 import { registerRecordDraftTools } from './records'
 import { registerDividendDraftTools } from './dividends'
+import { registerRegisterDraftTools } from './registers'
 import { registerRemunerationDraftTools } from './remuneration'
 import { registerTrainingDraftTools } from './training'
 import { registerAnalyticsDraftTools } from './analytics'
@@ -39,6 +40,7 @@ export function registerDraftTools(server: McpServer, access: McpAccess, guard: 
   registerCorporateTaxDraftTools(register)
   registerRecordDraftTools(register)
   registerDividendDraftTools(register)
+  registerRegisterDraftTools(register)
   registerRemunerationDraftTools(register)
   registerTrainingDraftTools(register)
   registerAnalyticsDraftTools(register)

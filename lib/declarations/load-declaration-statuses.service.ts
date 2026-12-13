@@ -105,6 +105,7 @@ export async function loadSourceData(companyId: string, context: CompanyContext,
       acomptesNotDue: acomptesNotDueOf(context, fy, rowOf, deadlines),
     })
   }
+  const declared = await prisma.beneficialOwnerDeclaration.findMany({ where: { companyId }, take: 1_000, select: { effectiveOn: true, declaredOn: true } })
   const approvals = new Map(
     context.fiscalYears.map((fy) => [fy.endDate, { fiscalYearId: fy.id, approvedOn: context.approvals[fy.id]?.approvedOn ?? null, filedOn: context.approvals[fy.id]?.filedOn ?? null }]),
   )
@@ -115,6 +116,7 @@ export async function loadSourceData(companyId: string, context: CompanyContext,
     localTaxes: new Map(context.localTaxes.map((row) => [row.year, { cfeTotalCents: row.cfeTotalCents, cfeAcompteCents: row.cfeAcompteCents }])),
     dividendDistributions: new Map((context.dividends?.distributions ?? []).map((d) => [d.id, { totalCents: d.totalCents, paidCents: d.paidCents, lastPaidOn: d.lastPaidOn }])),
     dividend2777: new Map((context.dividends?.forms2777 ?? []).map((f) => [f.month, f.totalCents])),
+    beneficialOwnerDeclarations: new Map(declared.map((d) => [day(d.effectiveOn), day(d.declaredOn)])),
   }
 }
 

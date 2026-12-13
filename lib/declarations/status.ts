@@ -47,6 +47,7 @@ const DECLARATION_KINDS: Record<string, DeclarationKind> = {
   'dividendes-paiement': 'pay',
   'dividendes-2777': 'file-and-pay',
   'dividendes-ifu': 'file',
+  'beneficiaires-effectifs': 'file',
 }
 
 /**
@@ -69,7 +70,7 @@ export type DeclarationStatusCode = 'todo' | 'filed' | 'paid' | 'overdue' | 'not
 export const DECLARATION_STATUS_CODES = ['todo', 'filed', 'paid', 'overdue', 'not-due'] as const satisfies readonly DeclarationStatusCode[]
 
 /** Where a fact comes from. */
-export type DeclarationSource = 'vat-return' | 'corporate-tax' | 'approval' | 'local-taxes' | 'dividends' | 'tracker'
+export type DeclarationSource = 'vat-return' | 'corporate-tax' | 'approval' | 'local-taxes' | 'dividends' | 'registers' | 'tracker'
 
 /** The tracker fields a source owns. */
 export type LockedField = 'filedOn' | 'paidOn' | 'notDue'

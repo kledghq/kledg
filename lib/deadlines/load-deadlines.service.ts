@@ -14,6 +14,7 @@ import { addIsoDays, calendarDayOf } from '@/lib/utils/date'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { parseCents } from '@/lib/utils/money'
 import { parsePayrollTaxData } from '@/lib/payroll-tax/schemas'
+import { loadRegisterData, ownerPeriods } from '@/lib/registers/register-data'
 import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { approvalFormOf, equityBelowHalfCapital, equityFromBalances, type EquityAlert } from '@/lib/approval/equity'
@@ -71,6 +72,7 @@ export interface CompanyContext {
   payrollTax: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual'; dueCents: number; known: boolean; annualTaxCents: number | null; association: boolean; event: { kind: 'transfer_or_end' | 'death'; date: string } | null }>
   /** Distributions and payments of dividends (lib/dividends): payment within nine months, 2777, IFU. */
   dividends: DeadlineDividends
+  beneficialOwnerChanges: Array<{ effectiveOn: string; owners: string }>
 }
 
 /** The dividend facts of the calendar: what each distribution voted and paid, the months of a 2777, the years of an IFU. */
@@ -145,6 +147,16 @@ async function equityBelowHalfYears(
   return new Map(below.filter((entry): entry is readonly [string, EquityAlert] => entry !== null))
 }
 
+/** The changes of the beneficial owners (lib/registers): every period after the first one Kledg knows. */
+async function loadBeneficialOwnerChanges(companyId: string): Promise<Array<{ effectiveOn: string; owners: string }>> {
+  const today = todayParis()
+  const data = await loadRegisterData(prisma, companyId, today)
+  if (data.movements.length === 0 && data.controls.length === 0) return []
+  return ownerPeriods(data, today)
+    .slice(1)
+    .map((p) => ({ effectiveOn: p.effectiveOn, owners: p.owners.map((o) => o.name).join(', ') || 'aucun' }))
+}
+
 /** What the engine needs for one company; also read by the VAT return worksheet (lib/vat-returns). */
 export async function loadDeadlineContext(companyId: string): Promise<CompanyContext> {
   const [company, fiscalYears, history, approvals, localTaxes, trainingEstablishments, payrollRows] = await Promise.all([
@@ -180,6 +192,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   ])
   if (!company) throw new NotFoundError('Société non trouvée')
   const dividends = await loadDividendFacts(companyId)
+  const beneficialOwnerChanges = await loadBeneficialOwnerChanges(companyId)
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
   const turnover = await prisma.$queryRaw<Array<{ year: number; cents: bigint }>>`
@@ -322,6 +335,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       }),
     ),
     dividends,
+    beneficialOwnerChanges,
   }
 }
 

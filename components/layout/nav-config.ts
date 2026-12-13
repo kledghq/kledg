@@ -37,6 +37,7 @@ import {
   Calculator,
   LayoutDashboard,
   Library,
+  NotebookPen,
   LineChart,
   Link2,
   ListChecks,
@@ -194,6 +195,7 @@ export const navGroups: NavGroup[] = [
     label: "Société",
     items: [
       { title: "Informations", url: "/informations", icon: Info },
+      { title: "Registres légaux", url: "/registres", icon: NotebookPen },
       { title: "Membres", url: "/members", icon: Users },
       { title: "Exercices", url: "/fiscal-years", icon: Calendar },
       { title: "Plan de comptes", url: "/accounts/plan", icon: ListTree },

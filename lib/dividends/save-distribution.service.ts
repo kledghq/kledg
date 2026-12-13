@@ -17,6 +17,7 @@ import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/
 import { writeAuditLog } from '@/lib/audit'
 import { centsToDecimal, formatCentsFr } from '@/lib/utils/money'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
+import { assertDistributionNotInscribed } from '@/lib/registers/record-decision.service'
 import { remainingByBeneficiary } from './rules'
 import { PAYMENT_SELECT, paymentOf } from './rows'
 import { DistributionBodySchema, type DistributionBody } from './schemas'
@@ -71,6 +72,7 @@ export async function updateDistribution(companyId: string, distributionId: stri
     await lockDistribution(tx, distributionId)
     const existing = await tx.dividendDistribution.findFirst({ where: { id: distributionId, companyId }, select: { id: true } })
     if (!existing) throw new NotFoundError('Distribution introuvable')
+    await assertDistributionNotInscribed(tx, companyId, distributionId)
     await checkFiscalYear(tx, companyId, body)
     const payments = (await tx.dividendPayment.findMany({ where: { companyId, distributionId }, select: PAYMENT_SELECT, take: 5_000 })).map(paymentOf)
     const firstPayment = payments.map((p) => p.paidOn).sort()[0]
@@ -101,6 +103,7 @@ export async function deleteDistribution(companyId: string, distributionId: stri
     const existing = await tx.dividendDistribution.findFirst({ where: { id: distributionId, companyId }, select: { id: true, _count: { select: { payments: true } } } })
     if (!existing) throw new NotFoundError('Distribution introuvable')
     if (existing._count.payments > 0) throw new ConflictError('Cette distribution a des paiements : supprimez-les d’abord.')
+    await assertDistributionNotInscribed(tx, companyId, distributionId)
     await tx.dividendDistribution.delete({ where: { id: distributionId } })
   })
   await writeAuditLog('info', 'Dividend distribution deleted', { action: 'DELETE_DIVIDEND_DISTRIBUTION', companyId, metadata: { distributionId } })
