@@ -6,8 +6,8 @@
  * (PCG or not).
  */
 
-import { isSubdivisionOf, pcgAccount } from '@kledg/law'
-import { PCG_LIST_FROM } from '@/lib/accounting/pcg-labels'
+import { isSubdivisionOf } from '@kledg/law'
+import { isListedOn } from '@/lib/accounting/pcg-labels'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { validateAccountCode } from '@/lib/accounting/validator'
@@ -29,12 +29,16 @@ export async function createAccount(companyId: string, input: CreateAccountInput
   if (!validateAccountCode(code)) throw new ValidationError(ACCOUNT_CODE_MESSAGE)
 
   let fiscalYearId: string
+  let fiscalYearStart: Date
   if (input.fiscalYearId) {
-    const fiscalYear = await prisma.fiscalYear.findFirst({ where: { id: input.fiscalYearId, companyId }, select: { id: true } })
+    const fiscalYear = await prisma.fiscalYear.findFirst({ where: { id: input.fiscalYearId, companyId }, select: { id: true, startDate: true } })
     if (!fiscalYear) throw new NotFoundError('Exercice introuvable')
     fiscalYearId = fiscalYear.id
+    fiscalYearStart = fiscalYear.startDate
   } else {
-    fiscalYearId = (await ensureActiveFiscalYear(companyId)).id
+    const active = await ensureActiveFiscalYear(companyId)
+    fiscalYearId = active.id
+    fiscalYearStart = active.startDate
   }
 
   const existing = await prisma.account.findUnique({
@@ -50,7 +54,7 @@ export async function createAccount(companyId: string, input: CreateAccountInput
   }
   const subdivision = isSubdivisionOf(code, parent.code)
   // A class is not subdivided (PCG art. 1131-1), but an account of the list itself (58 under class 5) may be added
-  const listedUnderClass = code.startsWith(parent.code) && isListedAccount(code)
+  const listedUnderClass = code.startsWith(parent.code) && isListedOn(code, fiscalYearStart.toISOString().slice(0, 10))
   if (!subdivision.parentSubdivisible && !listedUnderClass) {
     throw new ValidationError(`Le compte ${parent.code} est une classe : choisissez comme parent un compte d'au moins deux chiffres (PCG, art. 1131-1)`)
   }
@@ -61,10 +65,4 @@ export async function createAccount(companyId: string, input: CreateAccountInput
   return prisma.account.create({
     data: { code, label, companyId, fiscalYearId, parentId, isPCG: parent.isPCG },
   })
-}
-
-/** An account of the list of PCG art. 1121-1 (@kledg/law pcgAccount). */
-function isListedAccount(code: string): boolean {
-  const account = pcgAccount(code, PCG_LIST_FROM)
-  return account.applicable && account.inList
 }

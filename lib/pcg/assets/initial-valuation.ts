@@ -28,6 +28,9 @@ export type AcquisitionType = EntryMode | 'contribution'
  */
 function entryValueOf(type: AcquisitionType): AssetEntryValue | null {
   if (type === 'exchange') return null
+  // LAW-MISSING (Kledg data, not the law): a contribution is read without `isolatedAssets` (art. 213-2 values isolated assets
+  // as an exchange, art. 213-3); Kledg asks neither that nor the facts of an exchange (commercial substance, reliable market
+  // value, carrying amount of the asset given), which assetEntryValue takes to give the basis, the cost and the article
   const law = assetEntryValue({ mode: type })
   if (!law.applicable) throw new Error(`PCG art. 213-1 gives no entry value for ${type}`)
   return law

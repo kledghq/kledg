@@ -11,7 +11,7 @@
 
 import { accountNumber, PCG_CLASSES, pcgMinimalPlan } from '@kledg/law'
 import { PCG_ACCOUNTS, type PCGAccount } from './pcg-data'
-import { PCG_LIST_FROM } from './pcg-labels'
+import { currentChartDay } from './pcg-labels'
 
 export interface ComplianceCheckResult {
   valid: boolean
@@ -30,12 +30,13 @@ const MAIN_CLASSES = [...PCG_CLASSES.keys()].map(String)
 /**
  * Comptes exigés : les classes et les comptes du plan minimal de l'art.
  * 1121-1 (ceux de la liste qui ne sont pas en italique), tels que
- * `pcgMinimalPlan` de @kledg/law les donne pour les exercices ouverts à
- * compter du 1er janvier 2025.
+ * `pcgMinimalPlan` de @kledg/law les donne pour un exercice ouvert ce jour
+ * (`currentChartDay`).
  */
 const REQUIRED_MINIMAL_ACCOUNTS = (() => {
-  const plan = pcgMinimalPlan(PCG_LIST_FROM)
-  if (!plan.applicable) throw new Error(`No minimal plan of PCG art. 1121-1 on ${PCG_LIST_FROM}`)
+  const day = currentChartDay()
+  const plan = pcgMinimalPlan(day)
+  if (!plan.applicable) throw new Error(`No minimal plan of PCG art. 1121-1 on ${day}`)
   return [...MAIN_CLASSES, ...plan.minimal.map((account) => account.number)]
 })()
 
