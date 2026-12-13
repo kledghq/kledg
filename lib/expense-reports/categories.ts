@@ -1,8 +1,9 @@
 /**
  * Categories of expense report lines: the label shown, the expense account
  * proposed (PCG art. 1121-1, liste des comptes) and the VAT rule that applies
- * (vat-recovery.ts). Pure module (its one import is pure too): the line
- * editor and the server share it.
+ * (vat-recovery.ts), with what a receipt proves for it. Pure module (its
+ * imports are pure, the amounts and accounts are those of @kledg/law): the
+ * line editor and the server share it.
  *
  * Accounts (PCG, classe 6):
  * - 6251 Voyages et déplacements: train, plane, taxi, tolls and parking,
@@ -15,6 +16,7 @@
  * - 6234 Cadeaux à la clientèle.
  */
 
+import { fuelVatDeduction, lowValueGift, pcgAccount, restaurantBillTolerance } from '@kledg/law'
 import { isAccountCode } from '@/lib/accounting/account-code'
 
 export type ExpenseCategory =
@@ -34,20 +36,65 @@ export type ExpenseCategory =
 /** How the VAT of a category is recovered (vat-recovery.ts gives the sources). */
 export type VatRule = 'standard' | 'passenger-transport' | 'staff-lodging' | 'fuel' | 'fuel-gas' | 'gift' | 'none'
 
+/**
+ * What a receipt (ticket) proves for the VAT of a category (vat-recovery.ts):
+ * - 'restaurant-bill': a restaurant bill of 150 € HT at most completed with
+ *   the company's name (BOI-TVA-DECLA-30-20-20-20, § 130 to 150);
+ * - 'completed-receipt': a toll or parking receipt completed with the
+ *   user's identification (BOI-TVA-DED-40-40, § 30 and § 330);
+ * - 'invoice': nothing, an invoice is needed (CGI art. 271, II).
+ */
+export type ReceiptRule = 'restaurant-bill' | 'completed-receipt' | 'invoice'
+
 export interface CategoryDefinition {
   label: string
   /** PCG account proposed; null: the line must carry its own account. */
   account: string | null
   vatRule: VatRule
+  receipt: ReceiptRule
   /** Short help shown under the category in the line editor. */
   hint: string
+}
+
+const today = () => new Date().toISOString().slice(0, 10)
+
+/** First day of the list of accounts of PCG art. 1121-1 that Kledg reads. */
+const PCG_LIST_DAY = '2025-01-01'
+
+/** An account of the list of PCG art. 1121-1 (@kledg/law pcgAccount); throws on a number the list does not hold. */
+function listed(code: string): string {
+  const account = pcgAccount(code, PCG_LIST_DAY)
+  if (!account.applicable || !account.inList) throw new Error(`${code} is not in the list of PCG art. 1121-1`)
+  return account.number
+}
+
+/** Whole euros in French. */
+const euros = (cents: number) => `${Math.round(cents / 100)}\u00a0€`
+
+/** Today's ceiling of a restaurant bill, HT (@kledg/law restaurantBillTolerance). */
+function restaurantCeiling(): string {
+  const law = restaurantBillTolerance({ asOf: today(), amountExclVatCents: 0, customerIdentifiedThemselves: true })
+  return law.applicable ? `${euros(law.ceilingCents)} HT` : 'au plafond'
+}
+
+/** Today's deductible share of the VAT on a fuel of a passenger car, in percent (@kledg/law fuelVatDeduction). */
+function fuelShare(fuel: 'petrol' | 'lpg'): string {
+  const law = fuelVatDeduction({ asOf: today(), fuel, excludedVehicle: true, vatCents: 10_000 })
+  return law.applicable ? `à ${100 - law.nonDeductiblePercent}\u00a0%` : 'en partie'
+}
+
+/** Today's ceiling of gifts of very low value, TTC (@kledg/law lowValueGift). */
+function giftCeiling(): string {
+  const law = lowValueGift({ asOf: today(), valueInclVatCents: 0 })
+  return law.applicable ? `${euros(law.ceilingCents)} TTC` : 'le plafond'
 }
 
 export const EXPENSE_CATEGORIES: Record<ExpenseCategory, CategoryDefinition> = {
   TRANSPORT: {
     label: 'Transport (train, avion, taxi, VTC)',
-    account: '6251',
+    account: listed('6251'),
     vatRule: 'passenger-transport',
+    receipt: 'invoice',
     hint: 'TVA non récupérable sur le transport de personnes.',
   },
   // Tolls and parking are not passenger transport: their VAT is deductible by the user under the usual
@@ -56,68 +103,79 @@ export const EXPENSE_CATEGORIES: Record<ExpenseCategory, CategoryDefinition> = {
   // as simple mode and the rules library book them
   TOLLS_PARKING: {
     label: 'Péages et parking',
-    account: '6251',
+    account: listed('6251'),
     vatRule: 'standard',
+    receipt: 'completed-receipt',
     hint: 'TVA récupérable avec le reçu de péage ou de parking complété au nom de la société.',
   },
   LODGING: {
     label: 'Hébergement (hôtel)',
-    account: '6256',
+    account: listed('6256'),
     vatRule: 'staff-lodging',
+    receipt: 'invoice',
     hint: 'TVA non récupérable sur l’hébergement des dirigeants et du personnel.',
   },
   MEALS: {
     label: 'Repas en déplacement',
-    account: '6256',
+    account: listed('6256'),
     vatRule: 'standard',
-    hint: 'TVA récupérable avec une facture, ou un ticket détaillé de 150 € HT au plus.',
+    receipt: 'restaurant-bill',
+    hint: `TVA récupérable avec une facture, ou une note de restaurant de ${restaurantCeiling()} au plus complétée au nom de la société.`,
   },
   RECEPTION: {
     label: 'Repas d’affaires et réceptions',
-    account: '6257',
+    account: listed('6257'),
     vatRule: 'standard',
-    hint: 'TVA récupérable avec une facture, ou un ticket détaillé de 150 € HT au plus.',
+    receipt: 'restaurant-bill',
+    hint: `TVA récupérable avec une facture, ou une note de restaurant de ${restaurantCeiling()} au plus complétée au nom de la société.`,
   },
   FUEL: {
     label: 'Carburant (véhicule de tourisme)',
-    account: '6061',
+    account: listed('6061'),
     vatRule: 'fuel',
-    hint: 'TVA récupérable à 80 % sur l’essence et le gazole d’un véhicule de tourisme.',
+    receipt: 'invoice',
+    hint: `TVA récupérable ${fuelShare('petrol')} sur l’essence et le gazole d’un véhicule de tourisme, avec une facture.`,
   },
   FUEL_GAS: {
     label: 'Carburant GPL ou gaz naturel (véhicule de tourisme)',
-    account: '6061',
+    account: listed('6061'),
     vatRule: 'fuel-gas',
-    hint: 'TVA récupérable à 50 % sur le GPL et le gaz naturel d’un véhicule de tourisme.',
+    receipt: 'invoice',
+    hint: `TVA récupérable ${fuelShare('lpg')} sur le GPL et le gaz naturel d’un véhicule de tourisme, avec une facture.`,
   },
   SUPPLIES: {
     label: 'Petites fournitures',
-    account: '6064',
+    account: listed('6064'),
     vatRule: 'standard',
+    receipt: 'invoice',
     hint: 'Fournitures de bureau et petit matériel.',
   },
   POSTAGE: {
     label: 'Frais postaux et télécommunications',
-    account: '626',
+    account: listed('626'),
     vatRule: 'standard',
+    receipt: 'invoice',
     hint: 'Affranchissement, téléphone, internet.',
   },
   GIFTS: {
     label: 'Cadeaux à la clientèle',
-    account: '6234',
+    account: listed('6234'),
     vatRule: 'gift',
-    hint: 'TVA récupérable jusqu’à 73 € TTC par bénéficiaire et par an\u00a0: une ligne par bénéficiaire.',
+    receipt: 'invoice',
+    hint: `TVA récupérable jusqu’à ${giftCeiling()} par bénéficiaire et par an\u00a0: une ligne par bénéficiaire.`,
   },
   MILEAGE: {
     label: 'Indemnités kilométriques',
-    account: '6251',
+    account: listed('6251'),
     vatRule: 'none',
+    receipt: 'invoice',
     hint: 'Barème kilométrique de l’année, sans TVA.',
   },
   OTHER: {
     label: 'Autre dépense',
     account: null,
     vatRule: 'standard',
+    receipt: 'invoice',
     hint: 'Choisissez le compte de charge de la dépense.',
   },
 }
