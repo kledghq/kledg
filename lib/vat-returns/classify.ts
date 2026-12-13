@@ -153,6 +153,13 @@ export interface UnhandledAccount {
 export interface VatMovements {
   /** Sales taxed in France, by rate (CA3 A1 and lines 08 to T6; CA12 lines 5A to 09). */
   collected: RateBucket[]
+  /**
+   * Taxed disposals of fixed assets, by rate: entries whose collected VAT
+   * has no other revenue than 757 or 775 (isAssetDisposalCode). Base on CA3
+   * line A2, tax on the rate lines; base and tax on CA12 line 11, taken off
+   * the base of the acomptes (line 57 = 16 - (11 + 12 + 22)).
+   */
+  assetDisposals: RateBucket[]
   /** Self-assessed acquisitions of goods (intra-Community, CA3 B2 and line 17). */
   autoliquidationGoods: RateBucket[]
   /** Self-assessed services of a supplier not established in France (CA3 A3, CA12 AC). */
@@ -179,6 +186,8 @@ export interface VatMovements {
   coefficientComplementCents: number
   /** Sales (70) without any VAT: exports, intra-Community supplies, exempt sales, to split by hand (CA3 E1, E2, F2; CA12 02, 03, 04). */
   nonTaxedSalesCents: number
+  /** Credit notes on sales (70) without any VAT, as a positive amount: CA3 line F8 ("correctifs qui ont affecté des opérations non imposables", notice 3310-NOT-CA3-SD). */
+  nonTaxedCreditNotesCents: number
   /** Sales taxed in another member state through the one-stop shop (44579), goods: CA3 E3, CA12 3A (net of credit notes). */
   ossGoodsSalesCents: number
   /** The same, services: CA3 E2, CA12 03 (net of credit notes). */
@@ -222,6 +231,13 @@ export const isToPayCode = (code: string) => code.startsWith('4455')
 const isAccrualCode = (code: string) => starts(code, '44586', '44587')
 const isPendingDeductibleCode = (code: string) => code.startsWith('44588')
 export const isRefundRequestedCode = (code: string) => code.startsWith('44583')
+/**
+ * Proceeds of the disposal of fixed assets: 757 "Produits des cessions
+ * d'immobilisations" (PCG in force from 2025, ANC 2022-06) and 775, its
+ * account before. Notices 3310-NOT-CA3-SD (line A2: "les cessions
+ * d'immobilisations") and 3517-S-NOT-SD (line 11).
+ */
+export const isAssetDisposalCode = (code: string) => starts(code, '757', '775')
 
 /** Opening (AN) and closing (CL) entries carry balances, not operations of the period. */
 export function isBalanceEntry(entry: Pick<VatEntry, 'journalCode' | 'reference'>): boolean {
@@ -353,6 +369,7 @@ function collectedSplit(entry: VatEntry, vatCents: number, revenueCents: number)
 function emptyMovements(): VatMovements {
   return {
     collected: [],
+    assetDisposals: [],
     autoliquidationGoods: [],
     autoliquidationServices: [],
     autoliquidationArt2831: [],
@@ -367,6 +384,7 @@ function emptyMovements(): VatMovements {
     deductibleReversalCents: 0,
     coefficientComplementCents: 0,
     nonTaxedSalesCents: 0,
+    nonTaxedCreditNotesCents: 0,
     ossGoodsSalesCents: 0,
     ossServicesSalesCents: 0,
     ossVatCents: 0,
@@ -422,7 +440,10 @@ export function classifyEntries(entries: VatEntry[]): VatMovements {
 
     if (collected > 0) {
       const split = collectedSplit(entry, collected, revenue)
-      if (split) addTo(m.collected, split)
+      // A disposal of fixed assets alone in its entry: every revenue line is 757 or 775
+      const revenueLines = lines.filter((l) => l.code.startsWith('7') && l.creditCents !== l.debitCents)
+      const disposal = revenueLines.length > 0 && revenueLines.every((l) => isAssetDisposalCode(l.code))
+      if (split) addTo(disposal ? m.assetDisposals : m.collected, split)
       else m.unidentified.push({ id: entry.id, number: entry.number, date: entry.date, vatCents: collected, baseCents: Math.max(revenue, 0), kind: 'collected' })
     } else if (collected < 0) {
       m.salesCreditNotes.baseCents += Math.max(-revenue, 0)
@@ -436,6 +457,7 @@ export function classifyEntries(entries: VatEntry[]): VatMovements {
     } else if (pending === 0 && autoliquidated === 0) {
       const sales = -net(lines, (c) => c.startsWith('70'))
       if (sales > 0) m.nonTaxedSalesCents += sales
+      else if (sales < 0) m.nonTaxedCreditNotesCents += -sales
     }
 
     const art2831 = -net(lines, isArt2831Code)

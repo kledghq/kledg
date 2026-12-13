@@ -128,6 +128,26 @@ describe('consistency checks', () => {
     expect(checks.find((c) => c.id === 'credit')).toMatchObject({ severity: 'warning' })
   })
 
+  it('warns, without blocking, when the refund recorded is under the minimum of a request (CGI ann. II art. 242-0 C)', () => {
+    const under = vatChecks({ ...clean, refund: { form: 'CA3', refundEuros: 600, minimumEuros: 760, underMinimum: true } })
+    const warning = under.find((c) => c.id === 'refund-minimum')
+    expect(warning).toMatchObject({ severity: 'warning' })
+    expect(warning?.detail).toContain('600,00')
+    expect(warning?.detail).toContain('minimum de 760\u00a0€')
+    expect(warning?.detail).toContain('CGI, annexe II, art. 242-0 C')
+    expect(isReliable(under)).toBe(true)
+    const ca12 = vatChecks({ ...clean, refund: { form: 'CA12', refundEuros: 100, minimumEuros: 150, underMinimum: true } })
+    expect(ca12.find((c) => c.id === 'refund-minimum')?.detail).toContain('ligne 29')
+    expect(vatChecks({ ...clean, refund: { form: 'CA3', refundEuros: 800, minimumEuros: 760, underMinimum: false } }).some((c) => c.id === 'refund-minimum')).toBe(false)
+    expect(vatChecks({ ...clean, refund: { form: 'CA3', refundEuros: 0, minimumEuros: 760, underMinimum: false } }).some((c) => c.id === 'refund-minimum')).toBe(false)
+  })
+
+  it('repeats the threshold warnings of the régime simplifié (CIBS art. L162-4 and L162-5)', () => {
+    const checks = vatChecks({ ...clean, regimeWarnings: ['Seuil dépassé.', 'Autre.'] })
+    expect(checks.find((c) => c.id === 'regime')).toMatchObject({ severity: 'warning', detail: 'Seuil dépassé. Autre.' })
+    expect(vatChecks({ ...clean, regimeWarnings: [] }).some((c) => c.id === 'regime')).toBe(false)
+  })
+
   it('warns about posted operations the bank then declined or reversed (#118)', () => {
     const checks = vatChecks({ ...clean, rejectedPosted: { count: 1, totalCents: 4_800 } })
     expect(isReliable(checks)).toBe(true)

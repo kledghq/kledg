@@ -17,7 +17,15 @@
  *   return, or 4455 is not cleared once its deadline passed;
  * - the credit carried forward (44567) differs from the credit recorded on
  *   the previous return (CA3 line 22 must repeat line 27 of the previous
- *   return, CA12 line 24 line 51 of the previous CA12).
+ *   return, CA12 line 24 line 51 of the previous CA12);
+ * - the refund recorded with the filing is under the minimum of a request
+ *   (CGI ann. II art. 242-0 C, LEGIARTI000030066036: 760 € on a monthly or
+ *   quarterly return, 150 € for December, the fourth quarter and the
+ *   annual return). Kledg keeps the amount the user declared: the
+ *   administration rules on the request;
+ * - the turnover passes a threshold of the régime simplifié (CIBS art.
+ *   L162-4 and L162-5, lib/deadlines/engine.ts): the regime is the
+ *   company's, Kledg never changes it.
  */
 
 import { formatCentsFr } from '@/lib/utils/money'
@@ -26,7 +34,7 @@ import type { UnhandledAccount, UnidentifiedEntry } from './classify'
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface VatCheck {
-  id: 'drafts' | 'bank' | 'rates' | 'accounts' | 'balances' | 'to-pay' | 'credit' | 'pending' | 'rejected' | 'paid-pending' | 'pending-deductible'
+  id: 'drafts' | 'bank' | 'rates' | 'accounts' | 'balances' | 'to-pay' | 'credit' | 'pending' | 'rejected' | 'paid-pending' | 'pending-deductible' | 'refund-minimum' | 'regime'
   severity: CheckSeverity
   title: string
   detail: string
@@ -35,6 +43,10 @@ export interface VatCheck {
   /** Details: entries, accounts, balances. */
   items?: string[]
 }
+
+const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
+/** "1 790,00 €": formatCentsFr already ends with the euro sign. */
+const euros = (cents: number) => formatCentsFr(cents)
 
 export interface BalanceRow {
   /** collected, autoliquidation, deductibleFixedAssets, deductibleOther. */
@@ -70,11 +82,25 @@ export interface CheckInput {
   pendingDeductibleCents?: number
   /** Numbers of sales paid (lettered) whose VAT due on receipt still waits in 44574 (#121). */
   paidPendingInvoices?: string[]
+  /** The refund recorded with the filing (CA3 line 26, CA12 line 50) and the minimum of a request, whole euros (compute.ts). */
+  refund?: { form: 'CA3' | 'CA12'; refundEuros: number; minimumEuros: number | null; underMinimum: boolean }
+  /** Warnings on the regime of the period (thresholds of the régime simplifié), as the deadline engine words them. */
+  regimeWarnings?: string[]
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
-/** "1 790,00 €": formatCentsFr already ends with the euro sign. */
-const euros = (cents: number) => formatCentsFr(cents)
+/**
+ * The warning of a refund request under the minimum of CGI ann. II art.
+ * 242-0 C, null when the request reaches it: shared by the worksheet and
+ * the record of the filing (record-vat-filing.service.ts).
+ */
+export function refundMinimumWarning(refund: NonNullable<CheckInput['refund']>): string | null {
+  if (!refund.underMinimum || refund.minimumEuros === null) return null
+  const minimum = `${refund.minimumEuros}\u00a0€`
+  return refund.form === 'CA3'
+    ? `Le remboursement demandé (${euros(refund.refundEuros * 100)}) est inférieur au minimum de ${minimum} d’une demande sur cette déclaration : 760\u00a0€ pour un mois ou un trimestre, 150\u00a0€ pour décembre ou le quatrième trimestre (CGI, annexe II, art. 242-0 C). L’administration peut rejeter la demande ; le crédit se reporte alors sur la déclaration suivante.`
+    : `Le remboursement demandé (${euros(refund.refundEuros * 100)}) repose sur un crédit ou une demande inférieurs à ${minimum} : sur la déclaration annuelle, le crédit de la ligne 29 ne se rembourse qu’à partir de ${minimum}, sauf cession, décès ou entrée dans un groupe TVA (CGI, annexe II, art. 242-0 C ; cadre VII de la CA12). L’administration peut rejeter la demande ; le crédit se reporte alors sur la déclaration suivante.`
+}
+
 
 export function vatChecks(input: CheckInput): VatCheck[] {
   const checks: VatCheck[] = []
@@ -164,6 +190,20 @@ export function vatChecks(input: CheckInput): VatCheck[] {
       detail: 'Le crédit à reporter doit reprendre celui de la déclaration précédente (ligne 27 de la CA3, ligne 51 de la CA12). Kledg lit le solde du compte 44567 au début de la période.',
       items: [`Solde du compte 44567 : ${euros(input.credit.carriedCents)}`, `Crédit de la déclaration précédente : ${euros(input.credit.previousCreditCents)}`],
     })
+  }
+
+  const refundWarning = input.refund ? refundMinimumWarning(input.refund) : null
+  if (refundWarning) {
+    checks.push({
+      id: 'refund-minimum',
+      severity: 'warning',
+      title: 'Remboursement demandé inférieur au minimum d’une demande',
+      detail: `${refundWarning} Kledg garde le montant que vous avez déclaré.`,
+    })
+  }
+
+  if (input.regimeWarnings && input.regimeWarnings.length > 0) {
+    checks.push({ id: 'regime', severity: 'warning', title: 'Seuil du régime simplifié de TVA dépassé d’après les comptes', detail: input.regimeWarnings.join(' ') })
   }
 
   if (input.rejectedPosted && input.rejectedPosted.count > 0) {
