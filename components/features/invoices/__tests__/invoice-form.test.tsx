@@ -46,6 +46,20 @@ describe('InvoiceTotals', () => {
     expect(screen.getByText('Ajoutez une ligne pour voir la TVA.')).toBeInTheDocument()
     expect(plain(screen.getByTestId('total-incl'))).toBe('0,00 €')
   })
+
+  it('shows the totals as unavailable, naming the line, when a line exceeds its column (no throw while rendering)', () => {
+    render(
+      <InvoiceTotals
+        lines={[
+          { quantityThousandths: 1000, unitPriceCents: 10_000, vatRateBp: 2000 },
+          { quantityThousandths: 1000, unitPriceCents: 2_000_000_000_000_000, vatRateBp: 2000 },
+        ]}
+      />,
+    )
+    expect(screen.getByText('Totaux indisponibles.')).toBeInTheDocument()
+    expect(screen.getByTestId('totals-error').textContent).toMatch(/^Ligne 2 : Montant trop élevé : /)
+    expect(screen.queryByTestId('total-incl')).toBeNull()
+  })
 })
 
 describe('InvoiceForm', () => {
