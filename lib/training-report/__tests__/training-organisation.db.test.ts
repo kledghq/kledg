@@ -468,12 +468,15 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       expect(view).toMatchObject({ liability: 'group-exempt', vatGroup: { deductibleSharePercent: 90, applies: true, exempt: true }, computation: null, schedule: [] })
       expect(view.hints.join(' ')).toMatch(/exonérées \(CGI, art\. 231 A\)/)
 
-      // Group under 90 %: not exempt; Kledg does not know the rapport, computes nothing and keeps the 2502 in the calendar
-      expect((await put({ employees, ratioPercent: 5, vatGroup: group(449_999_999_999) })).computed).toMatchObject({ liable: true, known: false })
+      // Group under 90 %: not exempt; the member, no longer a VAT taxable person itself, is liable on its own rapport
+      // of 5 %, without the table of 10 % to 20 % (CGI art. 231, 1 and 256 C, III, 7; BOI-TVA-AU-30 §80). 300 000 €:
+      // 12 750 € + 391 € + 26 327 € = 39 468 €, x 5 % = 1 973 €, décote 3/4 x (2 040 € - 1 973 €) = 50 €: 1 923 €.
+      expect((await put({ employees, ratioPercent: 5, vatGroup: group(449_999_999_999) })).computed).toMatchObject({ liable: true, known: true, dueCents: 192_300 })
       view = await get()
-      expect(view).toMatchObject({ liability: 'liable', vatGroup: { deductibleSharePercent: 89, exempt: false }, computation: null })
+      expect(view).toMatchObject({ liability: 'liable', vatGroup: { deductibleSharePercent: 89, exempt: false }, ratio: { source: 'entered', truncatedPercent: 5, appliedPercent: 5 }, computation: { grossCents: 3_946_800, ratioPercent: 5, dueCents: 192_300 } })
       expect(view.schedule.map((s) => s.key)).toEqual(['2026'])
       expect(view.hints.join(' ')).toMatch(/sous les 90\u00a0% de l’article 231 A/)
+      expect(view.hints.join(' ')).toMatch(/son propre rapport d’assujettissement, 5\u00a0%/)
 
       // Liable on its own (books: 50 %): art. 231 A does not apply, the tax is computed as for any employer
       expect((await put({ employees, vatGroup: group(500_000_000_000) })).computed).toMatchObject({ liable: true, known: true })

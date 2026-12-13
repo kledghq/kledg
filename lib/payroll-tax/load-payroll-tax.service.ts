@@ -29,6 +29,7 @@ import {
   releveDates,
   payrollTaxYearRules,
   vatGroupExemption,
+  vatGroupMemberRatioPercent,
   type PayrollTaxComputation,
   type PayrollTaxFrequency,
 } from './rules'
@@ -100,8 +101,8 @@ interface YearCore {
   ratio: PayrollTaxView['ratio']
   reference: PayrollTaxView['reference']
   vatGroup: PayrollTaxView['vatGroup']
-  /** Member of a VAT group, not liable on its own, outside art. 231 A: Kledg does not know the rapport that applies. */
-  ratioUnknown: boolean
+  /** Member of a VAT group, not liable on its own, outside art. 231 A: liable on its own rapport, without the table of 10 % to 20 % (vatGroupMemberRatioPercent). */
+  memberOwnRatio: boolean
   computation: PayrollTaxComputation | null
 }
 
@@ -144,7 +145,7 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData): Pr
   // year before opens a right to deduct. The exemption of the franchise ceilings (art. 231, 1, second
   // paragraph) does not depend on it.
   let vatGroup: PayrollTaxView['vatGroup'] = null
-  let ratioUnknown = false
+  let memberOwnRatio = false
   if (data.vatGroup) {
     const result = vatGroupExemption({ year, liableOnItsOwn: liability === 'liable', ...data.vatGroup })
     const share = data.vatGroup.taxableTurnoverCents > 0 ? Number((BigInt(data.vatGroup.deductibleTurnoverCents) * BigInt(100)) / BigInt(data.vatGroup.taxableTurnoverCents)) : null
@@ -152,17 +153,19 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData): Pr
     if (liability === 'not-liable') {
       if (vatGroup.exempt) liability = 'group-exempt'
       else {
+        // Not a VAT taxable person itself, so liable (art. 231, 1), on its own rapport (art. 256 C, III, 7).
         liability = 'liable'
-        ratioUnknown = true
+        memberOwnRatio = true
+        ratio = { ...ratio, appliedPercent: vatGroupMemberRatioPercent(ratio) }
       }
     }
   }
   const rules = payrollTaxYearRules(year)
   const computation =
-    rules && liability === 'liable' && !ratioUnknown
+    rules && liability === 'liable'
       ? computePayrollTax({ rules, employeeBasesCents: data.employees.map((e) => e.baseCents), ratioPercent: ratio.appliedPercent, association: data.association, territory: data.territory })
       : null
-  return { liability, ratio, reference, vatGroup, ratioUnknown, computation }
+  return { liability, ratio, reference, vatGroup, memberOwnRatio, computation }
 }
 
 /** What the deadline calendar reads, written with the year's data (schemas.ts). */
@@ -230,11 +233,12 @@ export async function buildPayrollTax(
     const share = core.vatGroup.deductibleSharePercent === null ? 'non renseignée' : `${core.vatGroup.deductibleSharePercent}\u00a0%`
     if (core.liability === 'group-exempt') {
       hints.push(`Membre d’un assujetti unique\u00a0: la société ne serait pas redevable seule et ${share} du chiffre d’affaires imposable du groupe en ${year - 1} ouvre droit à déduction (90\u00a0% au moins). Les rémunérations ${year} sont exonérées (CGI, art. 231 A).`)
-    } else if (core.ratioUnknown) {
+    } else if (core.memberOwnRatio) {
+      const own = `La société n’est plus assujettie à la TVA elle-même\u00a0: elle est redevable de la taxe sur les salaires sur son propre rapport d’assujettissement, ${core.ratio.appliedPercent}\u00a0%, sans le tableau de 10 à 20\u00a0% (CGI, art. 231, 1 et 256 C, III, 7). Ses ventes aux autres membres du groupe comptent sans droit à déduction, au numérateur et au dénominateur (BOI-TVA-AU-30 §80)\u00a0: vérifiez qu’elles ne sont pas classées avec droit à déduction, ou saisissez le rapport.`
       hints.push(
         core.vatGroup.applies
-          ? `Membre d’un assujetti unique\u00a0: la part du chiffre d’affaires imposable du groupe ouvrant droit à déduction en ${year - 1} est de ${share}, sous les 90\u00a0% de l’article 231 A du CGI. Les rémunérations ne sont pas exonérées\u00a0; Kledg ne calcule pas la taxe dans ce cas, faites déterminer le rapport d’assujettissement.`
-          : `Membre d’un assujetti unique\u00a0: l’exonération de l’article 231 A du CGI ne s’applique qu’à compter du 16 février 2025. Kledg ne calcule pas la taxe ${year} dans ce cas, faites déterminer le rapport d’assujettissement.`,
+          ? `Membre d’un assujetti unique\u00a0: la part du chiffre d’affaires imposable du groupe ouvrant droit à déduction en ${year - 1} est de ${share}, sous les 90\u00a0% de l’article 231 A du CGI, les rémunérations ne sont pas exonérées. ${own}`
+          : `Membre d’un assujetti unique\u00a0: l’exonération de l’article 231 A du CGI ne s’applique qu’à compter du 16 février 2025. ${own}`,
       )
     } else if (core.liability === 'liable') {
       hints.push('Membre d’un assujetti unique\u00a0: la société serait redevable seule, l’exonération de l’article 231 A du CGI ne s’applique pas.')

@@ -41,7 +41,9 @@
  * - Member of a VAT group (assujetti unique; art. 231 A, from 16 February
  *   2025): the pay is exempt when the member would not be liable on its own
  *   and at least 90 % of the group's taxable turnover of the year before
- *   opens a right to deduct.
+ *   opens a right to deduct. Otherwise the member, which is no longer a VAT
+ *   taxable person itself (BOI-TVA-AU-30 §1), is liable, on its own rapport:
+ *   see vatGroupMemberRatioPercent.
  *
  * The limits of the higher rates, the abattement of associations, the
  * exemption of art. 231 A and the day of the annual return are the Catala
@@ -274,6 +276,25 @@ export function vatGroupExemption(input: { year: number; liableOnItsOwn: boolean
     taxableTurnoverCents: input.taxableTurnoverCents,
   })
   return result.applicable ? { exempt: result.exempt, deductibleSharePercent: result.deductibleSharePercent, sources: result.sources } : null
+}
+
+/**
+ * Rapport applied to the pay of a member of a VAT group that is liable only
+ * because it is a member: it would not be liable on its own (its rapport is
+ * 10 % or less) and is not exempt under art. 231 A. The group is "sans
+ * incidence sur les autres impôts [...] dont sont redevables ses membres"
+ * (CGI art. 256 C, III, 7, LEGIARTI000046872949; CIBS from 2027), so the
+ * base is the member's pay times its own rapport (art. 231, 1: receipts
+ * that did not open a right to deduct over all its receipts of the year
+ * before), the receipts of its operations with the other members counted
+ * as not opening a right to deduct, in the numerator and the denominator
+ * (BOI-TVA-AU-30 §80). The rapport is the whole percent below (BOI-TPS-TS-20-30
+ * §80, the employer's option), without the table of §220, which smooths
+ * the jump at the 10 % threshold of a taxable person: a member is liable
+ * whatever its rapport, so it applies as it is.
+ */
+export function vatGroupMemberRatioPercent(ratio: { truncatedPercent: number | null }): number {
+  return ratio.truncatedPercent ?? 0
 }
 
 /**

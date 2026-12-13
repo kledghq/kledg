@@ -23,6 +23,8 @@ export const PAYROLL_TAX_SOURCES = {
   /** Version in force from 1 July 2026 to 31 December 2026 (limits of 2026: 9 229 € and 18 423 €). */
   cgi231: { label: 'CGI, art. 231 (redevables, assiette, taux de 4,25 %, 8,50 % et 13,60 % ; 2,95 % et 2,55 % outre-mer, sans taux majorés)', url: `${LEGIFRANCE}LEGIARTI000054370158` },
   cgi231A: { label: 'CGI, art. 231 A (exonération des rémunérations versées par le membre d’un assujetti unique, depuis le 16 février 2025)', url: `${LEGIFRANCE}LEGIARTI000051203013` },
+  cgi256C: { label: 'CGI, art. 256 C, III, 7 (l’assujetti unique est sans incidence sur les autres impôts de ses membres : le membre non exonéré est redevable sur son propre rapport)', url: `${LEGIFRANCE}LEGIARTI000046872949` },
+  bofipVatGroup: { label: 'BOI-TVA-AU-30 §80 (taxe sur les salaires du membre d’un assujetti unique : opérations internes sans droit à déduction)', url: `${BOFIP}13463-PGP.html/identifiant=BOI-TVA-AU-30-20221025` },
   cgi1679: { label: 'CGI, art. 1679 (franchise de 1 200 €, décote jusqu’à 2 040 €)', url: `${LEGIFRANCE}LEGIARTI000026950015` },
   /** Version in force from 1 July 2026 (abattement of 2026: 24 256 €). */
   cgi1679A: { label: 'CGI, art. 1679 A (abattement des associations)', url: `${LEGIFRANCE}LEGIARTI000054373070` },

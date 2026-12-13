@@ -17,10 +17,11 @@ import {
   withinFranchiseCeilings,
   payrollTaxYearRules,
   vatGroupExemption,
+  vatGroupMemberRatioPercent,
   type PayrollTaxYearRules,
 } from '../rules'
 import { payrollTaxSources } from '../sources'
-import { payrollTaxOnEmployee } from '@kledg/law'
+import { payrollTaxLiability, payrollTaxOnEmployee, payrollTaxVatGroupExemption } from '@kledg/law'
 
 const amounts = (year: number): PayrollTaxYearRules | null => {
   const rules = payrollTaxYearRules(year)
@@ -160,6 +161,42 @@ describe('member of a VAT group (GAPS 65; CGI art. 231 A)', () => {
   it('does not exist before 16 February 2025', () => {
     expect(vatGroupExemption({ year: 2024, liableOnItsOwn: false, deductibleTurnoverCents: euro(100), taxableTurnoverCents: euro(100) })).toBeNull()
     expect(vatGroupExemption({ year: 2025, liableOnItsOwn: false, deductibleTurnoverCents: euro(100), taxableTurnoverCents: euro(100) })?.exempt).toBe(true)
+  })
+})
+
+// A member that is liable only because it is a member (not liable on its own, group under 90 %): the group is without
+// effect on the other taxes of its members (CGI art. 256 C, III, 7), so its own rapport applies (art. 231, 1), its
+// receipts from the other members counted without a right to deduct (BOI-TVA-AU-30 §80).
+describe('member of a VAT group liable on its own rapport (GAPS 65; CGI art. 231, 256 C, III, 7)', () => {
+  it('applies its own rapport below 10 %, without the table of 10 % to 20 %', () => {
+    // 6,4 % of receipts without a right to deduct: not liable alone, so 0 by the table, but 6 % for a member.
+    const own = appliedRatio(euro(64_000), euro(1_000_000))!
+    expect(own.appliedPercent).toBe(0)
+    expect(vatGroupMemberRatioPercent(own)).toBe(6)
+    expect(vatGroupMemberRatioPercent(appliedRatio(euro(150_000), euro(1_000_000))!)).toBe(15)
+    expect(vatGroupMemberRatioPercent({ truncatedPercent: null })).toBe(0)
+  })
+
+  it('is liable as the law reads it: not liable alone, not exempt, so the pay is taxed', () => {
+    const alone = payrollTaxLiability({ asOf: '2026-06-30', totalReceiptsCents: euro(1_000_000), nonDeductibleReceiptsCents: euro(64_000), withinVatFranchise: false })
+    expect(alone.applicable && alone.liable).toBe(false)
+    expect(isLiable(euro(64_000), euro(1_000_000))).toBe(false)
+    const group = payrollTaxVatGroupExemption({ asOf: '2026-06-30', liableOnItsOwn: false, deductibleTurnoverCents: euro(850_000), taxableTurnoverCents: euro(1_000_000) })
+    expect(group.applicable && group.exempt).toBe(false)
+  })
+
+  it('computes the tax on the pay times its rapport, with the bases of the law, above 2^31 cents', () => {
+    const pays = [euro(30_000), euro(250_000_000)]
+    const c = computePayrollTax({ rules: Y2026, employeeBasesCents: pays, ratioPercent: 6, association: false })
+    const law = pays.map((pay) => payrollTaxOnEmployee({ year: 2026, annualPayCents: pay }))
+    const roundEuro = (cents: number) => Math.floor((cents + 50) / 100) * 100
+    expect(c.baseCents).toBe(roundEuro(pays[0] + pays[1]))
+    expect(c.firstBracketCents).toBe(roundEuro(law.reduce((t, l) => t + (l.applicable ? l.firstHigherBaseCents : 0), 0)))
+    expect(c.secondBracketCents).toBe(roundEuro(law.reduce((t, l) => t + (l.applicable ? l.secondHigherBaseCents : 0), 0)))
+    expect(c.grossCents).toBeGreaterThan(2 ** 31)
+    expect(Math.abs(c.grossCents - law.reduce((t, l) => t + (l.applicable ? l.taxCents : 0), 0))).toBeLessThanOrEqual(150)
+    expect(c.afterRatioCents).toBe(roundEuro(Math.round((c.grossCents * 6) / 100)))
+    expect(c.dueCents).toBe(c.afterRatioCents)
   })
 })
 
