@@ -15,7 +15,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { fuelVatDeduction, lowValueGift } from '@kledg/law'
-import { recoverableVat, vatIncludedCents, giftMaxInclTaxCents, SIMPLIFIED_RECEIPT_MAX_EXCL_TAX_CENTS } from '../vat-recovery'
+import { recoverableVat, vatIncludedCents, giftMaxInclTaxCents, simplifiedReceiptMaxExclTaxCents } from '../vat-recovery'
 const FUEL_RECOVERY_PERCENT = 80
 const GAS_FUEL_RECOVERY_PERCENT = 50
 
@@ -28,12 +28,19 @@ describe('recoverable VAT of an expense line', () => {
   })
 
   it('accepts a detailed receipt up to 150 € HT, refuses it above (BOI-TVA-DECLA-30-20-20-20, § 130 to 150)', () => {
-    expect(SIMPLIFIED_RECEIPT_MAX_EXCL_TAX_CENTS).toBe(15_000)
+    expect(simplifiedReceiptMaxExclTaxCents('2026-06-01')).toBe(15_000)
     // 165 € TTC at 10 %: 150 € HT exactly, accepted
     expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 16_500, vatCents: 1_500 }).recoverableVatCents).toBe(1_500)
     // 165,11 € TTC: 150,01 € HT, an invoice is needed
     expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 16_511, vatCents: 1_510 })).toEqual({ recoverableVatCents: 0, reason: 'receipt-over-150' })
     expect(recoverableVat({ ...base, receiptKind: 'INVOICE', category: 'MEALS', amountInclTaxCents: 16_511, vatCents: 1_510 }).recoverableVatCents).toBe(1_510)
+  })
+
+  it('says it does not know the receipt tolerance before the doctrine of 19 January 2022 (@kledg/law restaurantBillTolerance)', () => {
+    expect(simplifiedReceiptMaxExclTaxCents('2021-06-01')).toBeNull()
+    expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 11_000, vatCents: 1_000, date: '2021-06-01' })).toEqual({ recoverableVatCents: 0, reason: 'unknown-rule' })
+    expect(recoverableVat({ ...base, receiptKind: 'RECEIPT', category: 'MEALS', amountInclTaxCents: 11_000, vatCents: 1_000, date: '2022-01-19' }).recoverableVatCents).toBe(1_000)
+    expect(recoverableVat({ ...base, receiptKind: 'INVOICE', category: 'MEALS', amountInclTaxCents: 11_000, vatCents: 1_000, date: '2021-06-01' }).recoverableVatCents).toBe(1_000)
   })
 
   it('recovers nothing without a receipt', () => {

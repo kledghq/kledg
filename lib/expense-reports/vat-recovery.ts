@@ -14,8 +14,9 @@
  *    for the mentions). Tolerance for small amounts: a detailed receipt
  *    (ticket) showing the rate and the VAT, of 150 € HT at most, on which
  *    the company adds its name and address, is accepted
- *    (BOI-TVA-DECLA-30-20-20-20, § 130 to 150). Without a receipt, or a
- *    ticket above 150 € HT: no recovery.
+ *    (BOI-TVA-DECLA-30-20-20-20, § 130 to 150, `restaurantBillTolerance`
+ *    of @kledg/law, from its publication of 19 January 2022). Without a
+ *    receipt, or a ticket above 150 € HT: no recovery.
  * 4. Exclusions of CGI ann. II art. 206, IV, 2 (version in force since
  *    8 July 2024, Légifrance LEGIARTI000049904359), whose admission
  *    coefficient is nil:
@@ -51,15 +52,31 @@
  * the law holds no rule for recovers nothing, and says so ('unknown-rule').
  */
 
-import { fuelVatDeduction, lowValueGift } from '@kledg/law'
+import { fuelVatDeduction, lowValueGift, restaurantBillTolerance } from '@kledg/law'
 import { vatIncludedInCents } from '@/lib/invoices/amounts'
 import { EXPENSE_CATEGORIES, type ExpenseCategory, type VatRule } from './categories'
 
-// LAW-MISSING: tolerance of the simplified receipt up to 150 € HT, BOI-TVA-DECLA-30-20-20-20 § 130 (doctrine)
-/** Simplified receipts are accepted up to this amount excluding tax (BOI-TVA-DECLA-30-20-20-20, § 130). */
-export const SIMPLIFIED_RECEIPT_MAX_EXCL_TAX_CENTS = 15_000
-
 const today = () => new Date().toISOString().slice(0, 10)
+
+/**
+ * The tolerance of the detailed receipt (BOI-TVA-DECLA-30-20-20-20, § 130
+ * to 150, @kledg/law `restaurantBillTolerance`): up to 150 € HT, the
+ * company writes its own name and address on the ticket and deducts the
+ * VAT. A receipt line is that completed ticket. 'over' above the ceiling,
+ * 'unknown' on a day the law holds no version of the doctrine (before 19
+ * January 2022).
+ */
+function receiptTolerance(amountExclVatCents: number, date: string | undefined): 'accepted' | 'over' | 'unknown' {
+  const law = restaurantBillTolerance({ asOf: date ?? today(), amountExclVatCents: Math.max(amountExclVatCents, 0), customerIdentifiedThemselves: true })
+  if (!law.applicable) return 'unknown'
+  return law.toleranceApplies && law.identificationSufficientToDeduct ? 'accepted' : 'over'
+}
+
+/** The ceiling of the detailed receipt on a day, HT (BOI-TVA-DECLA-30-20-20-20, § 130); null before the doctrine Kledg holds (19 January 2022). */
+export function simplifiedReceiptMaxExclTaxCents(date?: string): number | null {
+  const law = restaurantBillTolerance({ asOf: date ?? today(), amountExclVatCents: 0, customerIdentifiedThemselves: true })
+  return law.applicable ? law.ceilingCents : null
+}
 
 /**
  * The ceiling of gifts of very low value on a day (yyyy-mm-dd), TTC per
@@ -152,8 +169,10 @@ export function recoverableVatByRule(vatRule: VatRule, input: Omit<RecoveryInput
   if (input.mileage || input.vatCents <= 0) return { recoverableVatCents: 0, reason: 'no-vat' }
   if (input.vatExempt) return { recoverableVatCents: 0, reason: 'franchise' }
   if (input.receiptKind === 'NONE') return { recoverableVatCents: 0, reason: 'no-receipt' }
-  if (input.receiptKind === 'RECEIPT' && input.amountInclTaxCents - input.vatCents > SIMPLIFIED_RECEIPT_MAX_EXCL_TAX_CENTS) {
-    return { recoverableVatCents: 0, reason: 'receipt-over-150' }
+  if (input.receiptKind === 'RECEIPT') {
+    const tolerance = receiptTolerance(input.amountInclTaxCents - input.vatCents, input.date)
+    if (tolerance === 'unknown') return { recoverableVatCents: 0, reason: 'unknown-rule' }
+    if (tolerance === 'over') return { recoverableVatCents: 0, reason: 'receipt-over-150' }
   }
   switch (vatRule) {
     case 'passenger-transport':
