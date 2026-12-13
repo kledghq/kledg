@@ -34,7 +34,8 @@ import {
   type CreateCompanyInput,
 } from '@/lib/companies/company-wizard'
 import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
-import { fiscalYearLength, franchiseEligibility, simplifiedRegimeInstalments } from '@kledg/law'
+import { fiscalYearLength, franchiseEligibility, returnAttachments, simplifiedRegimeInstalments, type ReturnDocument } from '@kledg/law'
+import { plural } from '@/lib/utils/plural'
 import { DisplayModeStep } from './display-mode-step'
 
 const STEPS = ['Identité', 'Exercice et impôts', 'Capital et associés', 'Vérifier'] as const
@@ -96,24 +97,44 @@ function vatOptions(input: { start: string; end: string; today: string }): { opt
 
 const NO_TURNOVER = { allCents: 0, servicesCents: 0 }
 
-const IS_OPTIONS = [
-  {
-    // LAW-MISSING: liasse of each regime (2033 under the régime simplifié, 2050 to 2059 under the réel normal), CGI ann. III art. 38 and CGI art. 302 septies A bis
-    value: 'simplified',
-    label: "Régime simplifié d'imposition",
-    help: 'Liasse simplifiée (2033), pour les sociétés sous les seuils du réel normal. Le cas le plus courant.',
-  },
-  {
-    value: 'normal',
-    label: 'Régime réel normal',
-    help: 'Liasse complète (2050 à 2059), au-delà des seuils ou sur option.',
-  },
-  {
-    value: 'none',
-    label: "Pas d'impôt sur les sociétés",
-    help: "Le résultat est imposé chez les associés à l'impôt sur le revenu\u00a0: cas habituel d'une SCI, d'une SNC ou d'un entrepreneur individuel.",
-  },
-] as const
+// LAW-MISSING: the DGFiP tables carrying the documents of each regime (2033-A to 2033-G under the régime simplifié,
+// 2050 to 2059-G under the réel normal): DGFiP practice, not in CGI ann. III art. 38 (returnAttachments lists the documents)
+const LIASSE_TABLES = { simplified: '2033', normal: '2050 à 2059' } as const
+
+/** The statements among the documents of the return (the rest are its annexed tables). */
+const STATEMENTS: ReadonlySet<ReturnDocument> = new Set(['balanceSheet', 'incomeStatement', 'simplifiedBalanceSheet', 'simplifiedIncomeStatement'])
+
+/**
+ * The corporate tax regimes, with the documents each attaches to the return
+ * of results (CGI ann. III, art. 38, II and III, `returnAttachments` of
+ * @kledg/law) at the closing of the first fiscal year.
+ */
+function isOptions(input: { closing: string; legalPerson: boolean }): Array<{ value: 'simplified' | 'normal' | 'none'; label: string; help: string }> {
+  const documents = (regime: 'simplified' | 'normal') => {
+    const r = returnAttachments({ asOf: input.closing, regime, legalPerson: input.legalPerson })
+    if (!r.applicable) return 'documents à joindre non connus de Kledg à cette date'
+    const annexes = r.documents.filter((d) => !STATEMENTS.has(d)).length
+    const statements = regime === 'simplified' ? 'bilan et compte de résultat simplifiés' : 'bilan et compte de résultat'
+    return `${statements} et ${plural(annexes, 'tableau annexe', 'tableaux annexes')}`
+  }
+  return [
+    {
+      value: 'simplified',
+      label: "Régime simplifié d'imposition",
+      help: `Liasse simplifiée (${LIASSE_TABLES.simplified})\u00a0: ${documents('simplified')}, pour les sociétés sous les seuils du réel normal. Le cas le plus courant.`,
+    },
+    {
+      value: 'normal',
+      label: 'Régime réel normal',
+      help: `Liasse complète (${LIASSE_TABLES.normal})\u00a0: ${documents('normal')}, au-delà des seuils ou sur option.`,
+    },
+    {
+      value: 'none',
+      label: "Pas d'impôt sur les sociétés",
+      help: "Le résultat est imposé chez les associés à l'impôt sur le revenu\u00a0: cas habituel d'une SCI, d'une SNC ou d'un entrepreneur individuel.",
+    },
+  ]
+}
 
 type LookupState =
   | { status: 'idle' }
@@ -214,6 +235,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
     foundationDate: values.foundationDate,
   })
   const vat = vatOptions({ start: fiscalYear.startDate || today, end: fiscalYear.endDate || fiscalYear.startDate || today, today })
+  const corporateTaxOptions = isOptions({ closing: fiscalYear.endDate || fiscalYear.startDate || today, legalPerson: !isIndividual })
   const simplifiedOffered = vat.options.some((option) => option.value === 'simplified')
   // A first fiscal year moved past the end of the réel simplifié drops that choice
   useEffect(() => {
@@ -756,7 +778,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                     }}
                     className="gap-2"
                   >
-                    {IS_OPTIONS.map((option) => (
+                    {corporateTaxOptions.map((option) => (
                       <ChoiceCard key={option.value} id={`is-${option.value}`} {...option} />
                     ))}
                   </RadioGroup>
@@ -961,7 +983,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
               <SummaryRow label="Impôt sur les sociétés">
                 {values.corporateTaxRegime === null
                   ? "Pas d'impôt sur les sociétés"
-                  : (IS_OPTIONS.find((o) => o.value === values.corporateTaxRegime)?.label ?? 'À choisir')}
+                  : (corporateTaxOptions.find((o) => o.value === values.corporateTaxRegime)?.label ?? 'À choisir')}
               </SummaryRow>
               {!isIndividual && capitalCents !== null ? (
                 <SummaryRow label="Capital">
