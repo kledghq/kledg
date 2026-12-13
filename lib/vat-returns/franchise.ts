@@ -142,6 +142,7 @@ export interface RevenueTreatment {
   vatTreatment: string | null
 }
 
+// LAW-MISSING: which class 70 accounts are services for the services ceiling (CGI art. 293 B, I, 2°; CIBS L233-9 from 2027): incomeStatementPlacement puts 701 to 706 on the same poste "Production vendue" (PCG art. 821-2) without splitting goods from services; franchiseReferenceAmounts (CIBS L233-14, L233-15) composes the amounts from 2027 only, nothing before (CGI art. 293 D, I)
 /** Services in the sense of the services ceiling: 704, 705 and 706. */
 const isServicesAccount = (code: string) => code.startsWith('704') || code.startsWith('705') || code.startsWith('706')
 
