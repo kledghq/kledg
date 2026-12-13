@@ -191,11 +191,11 @@ export const CA12_LINES = {
   Z5: line('Z5', '8123', 'Total de l’accise sur les énergies dû par les consommateurs (report de la ligne Z4)', 'amount'),
   L56: line('56', '9992', 'Total à payer (lignes 54 + 55 + Z5)', 'amount'),
   L57: line('57', null, 'Base de calcul des acomptes dus au titre de l’exercice suivant : TVA [ligne 16 - (lignes 11 + 12 + 22)]', 'amount'),
-  VIIa: line('VII a', null, 'Demande de remboursement : crédit remboursable dégagé à la clôture (ligne 29, au moins 150 €)', 'amount'),
-  VIIb: line('VII b', null, 'Demande de remboursement : excédent de versement dégagé (ligne 34)', 'amount'),
-  VIIc: line('VII c', null, 'Demande de remboursement : maximum remboursable (a + b)', 'amount'),
-  VIId: line('VII d', null, 'Demande de remboursement : remboursement demandé', 'amount'),
-  VIIe: line('VII e', null, 'Demande de remboursement : crédit reportable (c - d)', 'amount'),
+  VIIa: line('VII a', null, 'Demande de remboursement : crédit remboursable dégagé à la clôture (ligne 29, au moins 150 €)', 'amount'),
+  VIIb: line('VII b', null, 'Demande de remboursement : excédent de versement dégagé (ligne 34)', 'amount'),
+  VIIc: line('VII c', null, 'Demande de remboursement : maximum remboursable (a + b)', 'amount'),
+  VIId: line('VII d', null, 'Demande de remboursement : remboursement demandé', 'amount'),
+  VIIe: line('VII e', null, 'Demande de remboursement : crédit reportable (c - d)', 'amount'),
 } as const
 
 /** The rate lines of each form, by rate in basis points. */
@@ -221,7 +221,7 @@ export const NOT_FROM_THE_BOOKS: Record<VatForm, string[]> = {
     'Les achats auprès d’un assujetti non établi en France de l’article 283-1 (ligne B4) : Kledg les lit sur le sous-compte 44528 ; comptabilisés au 4452, ils comptent comme des acquisitions intracommunautaires (B2) ou des services (A3). Les importations (A4, I1 à I6) : Kledg les lit sur le sous-compte 44527, avec une base en charges (6) ou immobilisations (2) dans la même écriture ; les taux de 8,5 % et 1,05 % (I3, I6) se remplissent à la main.',
     'Les régimes particuliers : TVA sur la marge (biens d’occasion, agences de voyage, terrains à bâtir), opérations dans les DOM ou en Corse, produits pétroliers, droits d’auteur, anciens taux.',
     'Les déductions limitées (véhicules de tourisme, logement) : Kledg reprend la TVA comptabilisée en 4456. Le coefficient de taxation d’un assujetti partiel (ligne 22A) est celui de la page Coefficient de déduction de TVA.',
-    'Les taxes assimilées de l’annexe 3310 A (ligne 29), l’accise sur les énergies (lignes X à Z), les régularisations des lignes 5B et 2C, la demande de remboursement (ligne 26). Les taxes assimilées et l’accise due s’ajoutent au total à payer (ligne 32), le crédit d’accise imputé diminue la ligne 28 : Kledg calcule ces deux lignes sans eux.',
+    'Les taxes assimilées de l’annexe 3310 A (ligne 29), l’accise sur les énergies (lignes X à Z), les régularisations des lignes 5B et 2C, la demande de remboursement (ligne 26). Les taxes assimilées et l’accise due s’ajoutent au total à payer (ligne 32), le crédit d’accise imputé diminue la ligne 28 : Kledg calcule ces deux lignes sans eux.',
   ],
   CA12: [
     'Les opérations qui ne sont pas comptabilisées dans Kledg, ou comptabilisées après la préparation.',
@@ -231,7 +231,7 @@ export const NOT_FROM_THE_BOOKS: Record<VatForm, string[]> = {
     'Les achats auprès d’un assujetti non établi en France de l’article 283-1 (ligne AB) : Kledg les lit sur le sous-compte 44528 ; comptabilisés au 4452, ils comptent comme des acquisitions intracommunautaires (lignes de taux) ou des services (AC).',
     'Les régimes particuliers : TVA sur la marge, opérations dans les DOM ou en Corse, produits pétroliers, anciens taux.',
     'La déduction forfaitaire (ligne 21) et les déductions limitées : Kledg reprend la TVA comptabilisée en 4456. Le coefficient de taxation d’un assujetti partiel (ligne 25A) est celui de la page Coefficient de déduction de TVA.',
-    'Les remboursements provisionnels (ligne 17), les sommes des lignes AD et AE, les taxes assimilées (lignes 36 à 94), l’accise sur les énergies, la demande de remboursement (cadre VII). Les taxes assimilées et l’accise due s’ajoutent au total à payer (ligne 56), le crédit d’accise imputé diminue la ligne 54 : Kledg calcule ces deux lignes sans eux.',
+    'Les remboursements provisionnels (ligne 17), les sommes des lignes AD et AE, les taxes assimilées (lignes 36 à 94), l’accise sur les énergies, la demande de remboursement (cadre VII). Les taxes assimilées et l’accise due s’ajoutent au total à payer (ligne 56), le crédit d’accise imputé diminue la ligne 54 : Kledg calcule ces deux lignes sans eux.',
     'Les acomptes restant dus (colonne 2 de la ligne 30) : Kledg reprend les acomptes payés, comptabilisés au compte 44581.',
   ],
 }

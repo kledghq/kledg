@@ -97,8 +97,8 @@ export function refundMinimumWarning(refund: NonNullable<CheckInput['refund']>):
   if (!refund.underMinimum || refund.minimumEuros === null) return null
   const minimum = `${refund.minimumEuros}\u00a0€`
   return refund.form === 'CA3'
-    ? `Le remboursement demandé (${euros(refund.refundEuros * 100)}) est inférieur au minimum de ${minimum} d’une demande sur cette déclaration : 760\u00a0€ pour un mois ou un trimestre, 150\u00a0€ pour décembre ou le quatrième trimestre (CGI, annexe II, art. 242-0 C). L’administration peut rejeter la demande ; le crédit se reporte alors sur la déclaration suivante.`
-    : `Le remboursement demandé (${euros(refund.refundEuros * 100)}) repose sur un crédit ou une demande inférieurs à ${minimum} : sur la déclaration annuelle, le crédit de la ligne 29 ne se rembourse qu’à partir de ${minimum}, sauf cession, décès ou entrée dans un groupe TVA (CGI, annexe II, art. 242-0 C ; cadre VII de la CA12). L’administration peut rejeter la demande ; le crédit se reporte alors sur la déclaration suivante.`
+    ? `Le remboursement demandé (${euros(refund.refundEuros * 100)}) est inférieur au minimum de ${minimum} d’une demande sur cette déclaration : 760\u00a0€ pour un mois ou un trimestre, 150\u00a0€ pour décembre ou le quatrième trimestre (CGI, annexe II, art. 242-0 C). L’administration peut rejeter la demande ; le crédit se reporte alors sur la déclaration suivante.`
+    : `Le remboursement demandé (${euros(refund.refundEuros * 100)}) repose sur un crédit ou une demande inférieurs à ${minimum} : sur la déclaration annuelle, le crédit de la ligne 29 ne se rembourse qu’à partir de ${minimum}, sauf cession, décès ou entrée dans un groupe TVA (CGI, annexe II, art. 242-0 C ; cadre VII de la CA12). L’administration peut rejeter la demande ; le crédit se reporte alors sur la déclaration suivante.`
 }
 
 
