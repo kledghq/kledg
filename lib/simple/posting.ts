@@ -65,6 +65,7 @@ export type Resolution =
   | { status: 'invalid'; question: Question; message: string }
   | { status: 'ready'; posting: Posting; answers: Answers; question: Question | null; kind: CategoryKind }
 
+// LAW-MISSING: the VAT accounts 44562, 44566, 44571 and 4452, PCG art. 1214-44 (liste des comptes)
 /** Deductible VAT on fixed assets and on other goods and services, collected VAT (PCG art. 1214-44). */
 export const VAT_ON_ASSETS = '44562'
 export const VAT_DEDUCTIBLE = '44566'
