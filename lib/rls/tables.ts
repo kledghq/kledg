@@ -98,6 +98,8 @@ export const COMPANY_TABLES: readonly string[] = [
   'payroll_settings',
   'pay_elements',
   'dsn_files',
+  'general_expenses_statements',
+  'fees_return_beneficiaries',
   'company_invitations',
   'ledger_seals',
   'receipt_files',
