@@ -11,7 +11,7 @@
  * d'apport, and treats isolated assets contributed as exchanges (art. 213-3).
  */
 
-import { acquisitionCost } from '@kledg/law'
+import { acquisitionCost, assetEntryValue, type AssetEntryValue } from '@kledg/law'
 import { fromCents, toCents } from '@/lib/utils/money'
 
 /** The four entry modes of PCG art. 213-1 (the `AssetEntryMode` of @kledg/law). */
@@ -20,10 +20,36 @@ type EntryMode = 'purchase' | 'production' | 'gift' | 'exchange'
 /** An entry mode of art. 213-1, or a contribution in kind (art. 213-2). */
 export type AcquisitionType = EntryMode | 'contribution'
 
-/** Article of the PCG that gives the entry value of an asset entered this way. */
+/**
+ * Entry value basis of an asset entered this way, from @kledg/law
+ * assetEntryValue (art. 213-1, 213-2); null for an exchange, whose basis
+ * depends on facts Kledg does not hold (commercial substance, reliable
+ * market value: art. 213-3).
+ */
+function entryValueOf(type: AcquisitionType): AssetEntryValue | null {
+  if (type === 'exchange') return null
+  const law = assetEntryValue({ mode: type })
+  if (!law.applicable) throw new Error(`PCG art. 213-1 gives no entry value for ${type}`)
+  return law
+}
+
+/** Article of the PCG that gives the entry value of an asset entered this way (the sources of assetEntryValue; art. 213-3 for an exchange). */
 export function acquisitionArticle(type: AcquisitionType): '213-1' | '213-2' | '213-3' {
-  if (type === 'contribution') return '213-2'
-  return type === 'exchange' ? '213-3' : '213-1'
+  const law = entryValueOf(type)
+  // LAW-MISSING: assetEntryValue needs the facts of an exchange to answer (art. 213-3), Kledg does not hold them
+  if (!law) return '213-3'
+  const article = law.sources.map((source) => /art\. (213-[123])\b/.exec(source.label)?.[1]).find(Boolean)
+  if (article !== '213-1' && article !== '213-2' && article !== '213-3') throw new Error(`No article of PCG 213-1 to 213-3 in the sources of assetEntryValue for ${type}`)
+  return article
+}
+
+/** What the entry value is called, by the basis assetEntryValue gives. */
+const VALUE_REQUIRED: Record<AssetEntryValue['basis'], string> = {
+  acquisitionCost: 'Le prix d\'achat doit être positif pour un actif acquis à titre onéreux',
+  productionCost: 'Le coût de production doit être positif',
+  marketValue: 'La valeur vénale doit être positive pour un actif acquis à titre gratuit',
+  contributionTreatyValues: 'La valeur du traité d\'apport doit être positive',
+  carryingAmountOfAssetGiven: 'La valeur comptable de l\'actif remis doit être positive',
 }
 
 export interface AssetAcquisition {
@@ -71,46 +97,16 @@ export function validateAcquisitionCost(
   const errors: string[] = []
   const warnings: string[] = []
   
-  // Vérifier selon le type d'acquisition
-  switch (acquisition.acquisitionType) {
-    case 'purchase':
-      // Actifs acquis à titre onéreux → coût d'acquisition
-      if (acquisition.purchasePrice <= 0) {
-        errors.push('Le prix d\'achat doit être positif pour un actif acquis à titre onéreux')
-      }
-      break
-      
-    case 'production':
-      // Actifs produits → coût de production
-      if (acquisition.purchasePrice <= 0) {
-        errors.push('Le coût de production doit être positif')
-      }
-      break
-      
-    case 'gift':
-      // Actifs acquis à titre gratuit → valeur vénale
-      if (acquisition.purchasePrice <= 0) {
-        errors.push('La valeur vénale doit être positive pour un actif acquis à titre gratuit')
-      }
-      warnings.push('Vérifier que la valeur vénale correspond au prix qui aurait été acquitté dans des conditions normales de marché')
-      break
-      
-    case 'exchange':
-      // Actifs acquis par échange → valeur vénale
-      if (acquisition.purchasePrice <= 0) {
-        errors.push('La valeur vénale doit être positive pour un actif acquis par échange')
-      }
-      warnings.push('Vérifier que l\'échange a une substance commerciale (Art. 213-3)')
-      break
-      
-    case 'contribution':
-      // Apport en nature → valeurs figurant dans le traité d'apport (Art. 213-2, not a case of art. 213-1)
-      if (acquisition.purchasePrice <= 0) {
-        errors.push('La valeur du traité d\'apport doit être positive')
-      }
-      break
+  // The value the entry basis asks (assetEntryValue of @kledg/law: art. 213-1, 213-2), an exchange apart (art. 213-3)
+  const law = entryValueOf(acquisition.acquisitionType)
+  if (acquisition.purchasePrice <= 0) {
+    errors.push(law ? VALUE_REQUIRED[law.basis] : 'La valeur vénale doit être positive pour un actif acquis par échange')
   }
-  
+  if (law?.basis === 'marketValue') {
+    warnings.push('Vérifier que la valeur vénale correspond au prix qui aurait été acquitté dans des conditions normales de marché')
+  }
+  if (!law) warnings.push('Vérifier que l\'échange a une substance commerciale (Art. 213-3)')
+
   // Vérifier que le coût total est cohérent
   const calculatedCost = calculateAcquisitionCost(acquisition)
   if (Math.abs(calculatedCost - acquisition.totalCost) > 0.01) {
