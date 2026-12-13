@@ -39,16 +39,25 @@ export const VAT_RATES_HELD_FROM = '2014-01-01'
 
 const TERRITORIES: readonly VatTerritory[] = ['mainland', 'corsica', 'overseas']
 
-// LAW-MISSING: before 2027 the 2,1 % rate is set article by article (CGI art. 281 quater to 281 nonies, 296, 297), not in the general levels of vatRates; Kledg also keeps 0 for the lines without VAT, which the law names only from 2027 (CIBS art. L213-151)
-const BEFORE_2027_BP = [210, 0]
-const CIBS_FROM = '2027-01-01'
+/**
+ * A line without VAT (an exempt or out-of-scope operation) carries 0 in
+ * Kledg on any day: not a rate of the law before 2027 (an exemption is not a
+ * rate; the taux nul of CIBS art. L213-151 exists from 2027), the way Kledg
+ * writes "no VAT".
+ */
+const NO_VAT_BP = 0
 
-/** Rates in force in a territory on a day (basis points, highest first); null before the first version held. */
+/**
+ * Rates in force in a territory on a day (basis points, highest first):
+ * the levels of @kledg/law `vatRates` (before 2027 the 2,1 % of CGI art. 281
+ * quater and 281 sexies in mainland France and Corsica, the 2,1 % reduced
+ * rate overseas), and 0 for the lines without VAT; null before the first
+ * version held.
+ */
 export function vatRatesOfTerritory(territory: VatTerritory, day: string): readonly number[] | null {
   const rule = vatRates({ asOf: day, territory })
   if (!rule.applicable) return null
-  const rates = [rule.normalBp, rule.intermediateBp, rule.reducedBp, ...(rule.superReducedBp === undefined ? [] : [rule.superReducedBp]), ...(rule.zeroBp === undefined ? [] : [rule.zeroBp]), ...(rule.particularBp ?? [])]
-  if (day < CIBS_FROM) rates.push(...BEFORE_2027_BP)
+  const rates = [rule.normalBp, rule.intermediateBp, rule.reducedBp, ...(rule.superReducedBp === undefined ? [] : [rule.superReducedBp]), ...(rule.zeroBp === undefined ? [] : [rule.zeroBp]), ...(rule.particularBp ?? []), NO_VAT_BP]
   return [...new Set(rates)].sort((x, y) => y - x)
 }
 
