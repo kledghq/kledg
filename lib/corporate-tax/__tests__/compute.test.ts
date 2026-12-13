@@ -369,6 +369,7 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
 
 describe('checks', () => {
   const base: CheckInput = {
+    closingDate: '2026-12-31',
     drafts: { count: 0, numbers: [] },
     unreconciled: { count: 0, totalCents: 0 },
     yearInProgress: false,

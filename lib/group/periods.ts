@@ -10,6 +10,7 @@
  */
 
 import { participationKind, type ParticipationKind as LawParticipationKind } from '@kledg/law'
+import { largestWhere } from '@/lib/utils/largest-where'
 
 export interface YearSpan {
   id: string
@@ -74,15 +75,7 @@ const WHOLE_BP = 10_000
 
 /** Largest bp in [0, WHOLE_BP] where `holds` is true, `holds` being true up to a point and false after; -1 when false at 0. */
 function lastHolding(holds: (bp: number) => boolean): number {
-  if (!holds(0)) return -1
-  let lo = 0
-  let hi = WHOLE_BP
-  while (lo < hi) {
-    const mid = Math.floor((lo + hi + 1) / 2)
-    if (holds(mid)) lo = mid
-    else hi = mid - 1
-  }
-  return lo
+  return largestWhere(WHOLE_BP, holds) ?? -1
 }
 
 /**

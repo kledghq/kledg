@@ -180,7 +180,7 @@ describe('annual taxes on vehicles (CIBS art. L. 421-107, L. 421-108)', () => {
 })
 
 describe('checks on what the worksheet now computes', () => {
-  const base: CheckInput = { drafts: { count: 0, numbers: [] }, unreconciled: { count: 0, totalCents: 0 }, yearInProgress: false, unanswered: [], deficitsKnown: true, otherDividendsCents: 0, unreachableSubsidiaries: 0, receptionsCents: 0, foreignTaxCents: 0, taxGroupCents: 0, acomptes: { recordedCents: 0, bookedCents: 0 } }
+  const base: CheckInput = { closingDate: '2026-12-31', drafts: { count: 0, numbers: [] }, unreconciled: { count: 0, totalCents: 0 }, yearInProgress: false, unanswered: [], deficitsKnown: true, otherDividendsCents: 0, unreachableSubsidiaries: 0, receptionsCents: 0, foreignTaxCents: 0, taxGroupCents: 0, acomptes: { recordedCents: 0, bookedCents: 0 } }
   const ids = (over: Partial<CheckInput>) => corporateTaxChecks({ ...base, ...over }).map((c) => c.id)
 
   it('tells when the acomptes paid already cover the IS of the exercice (CGI art. 1668, 4 bis)', () => {
@@ -212,6 +212,29 @@ describe('checks on what the worksheet now computes', () => {
     expect(ids({ vehicles: { assetsCents: 30_000 * EUR, taxBookedCents: 0, registered: 1 } })).not.toContain('vehicle-taxes')
     // The limit of the partners' interest is computed once its inputs are typed
     expect(ids({ partnerInterestCents: 1_200 * EUR, partnerInterestComputed: true })).not.toContain('partner-interest')
+  })
+
+  it('reads the legal figures of its messages from @kledg/law on the closing day (GAPS 140)', () => {
+    const plain = (text: string | undefined) => (text ?? '').replace(/[\u00a0\u202f]/g, ' ')
+    const line: ManualLine = { id: 'm', kind: 'patronage', label: 'Dons', amountCents: 30_000 * EUR }
+    const { patronage } = manualAdjustments([line], { closing: '2026-12-31', turnoverCents: 1_000_000 * EUR })
+    const checks = corporateTaxChecks({
+      ...base,
+      unanswered: ['Le capital est-il entièrement libéré ?'],
+      carryBack: { requestedCents: 5_000_000 * EUR, previousKnown: true, ceilingCents: 0, carriedBackCents: 1_000_000 * EUR, receivableCents: 0, bookedCents: 0, deficitCents: 2_000_000 * EUR },
+      patronage,
+      vehicles: { assetsCents: 1, taxBookedCents: 0, registered: 1, leased: ['AB-123-CD'] },
+    })
+    const byId = Object.fromEntries(checks.map((c) => [c.id, c]))
+    // CGI art. 219, I: 25 % and 15 %
+    expect(plain(byId['reduced-rate'].detail)).toContain('taux normal de 25 % et indique ce que donnerait le taux réduit de 15 %')
+    // CGI art. 220 quinquies, I: 1 000 000 €
+    expect(plain(byId['carry-back'].items?.[0])).toContain('le bénéfice de l’exercice précédent et 1 000 000 €.')
+    // CGI art. 238 bis: 60 %, 40 % above 2 000 000 €, 20 000 € or 5 ‰, declaration above 10 000 €
+    expect(plain(byId.patronage.detail)).toContain('60 % des dons, 40 % au-delà de 2 000 000 €, retenus dans la limite de 20 000 € ou de 5 ‰ du chiffre d’affaires')
+    expect(plain(byId.patronage.items?.at(-1))).toMatch(/^Dons de plus de 10 000 € :/)
+    // CGI art. 39, 4: 9 900 € to 30 000 €
+    expect(plain(byId['vehicle-depreciation'].detail)).toContain('sous un plafond de 9 900 € à 30 000 €')
   })
 })
 
