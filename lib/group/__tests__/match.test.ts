@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { companyBySiren, companyNamedIn, normalizeName } from '../match'
-import { participationKindOf, percentToBp, pickFiscalYear, samePeriod, shareOfCents } from '../periods'
+import { participationKindOf, participationThresholds, percentToBp, pickFiscalYear, samePeriod, shareOfCents } from '../periods'
 
 const NORD = { id: 'n', name: 'Filiale Nord SAS', siren: '931000020' }
 const NORD_SERVICES = { id: 'ns', name: 'Nord Services', siren: '931000038' }
@@ -88,9 +88,13 @@ describe('percentages', () => {
   })
 
   it('classifies a holding as filiale above 50 % (C. com. L233-1), participation from 10 % (L233-2)', () => {
-    expect(participationKindOf(5001)).toBe('filiale')
-    expect(participationKindOf(5000)).toBe('participation')
-    expect(participationKindOf(1000)).toBe('participation')
-    expect(participationKindOf(999)).toBe('autre')
+    expect(participationKindOf(5001, '2026-12-31')).toBe('filiale')
+    expect(participationKindOf(5000, '2026-12-31')).toBe('participation')
+    expect(participationKindOf(1000, '2026-12-31')).toBe('participation')
+    expect(participationKindOf(999, '2026-12-31')).toBe('autre')
+    // No version of L233-2 held before 2016: no kind
+    expect(participationKindOf(6000, '2015-12-31')).toBeNull()
+    expect(participationThresholds('2026-12-31')).toEqual({ participationFromBp: 1000, subsidiaryAboveBp: 5000 })
+    expect(participationThresholds('2015-12-31')).toBeNull()
   })
 })

@@ -52,8 +52,8 @@ import type { FinancialIndicators } from "@/lib/reports/financial-indicators/ind
 import {
   FLOW_CATEGORY_LABELS,
   INDICATIVE_NOTICE,
-  PARTICIPATION_KIND_LABELS,
 } from "@/lib/group/labels";
+import { participationThresholds } from "@/lib/group/periods";
 import { fromCents, toCents } from "@/lib/utils/money";
 import { bankBalances, dividendCostShare, groupDividendDeduction, groupHolding, pcgAccount } from "@kledg/law";
 import { formatBp, formatFraction, inForce, lawToday } from "@/lib/utils/law-format";
@@ -87,6 +87,13 @@ function groupHoldingThresholdBp(asOf: string): number {
 }
 
 /** Quote-part on dividends (CGI art. 216, I): ordinary, and between members of a tax group for more than one fiscal year, with the part deducted (groupDividendDeduction, CGI art. 223 B). */
+/** The bounds of a filiale and a participation (C. com. L233-1 and L233-2, @kledg/law participationKind) on `asOf`, in English copy. */
+function participationBounds(asOf: string): { above: string; from: string } {
+  const t = participationThresholds(asOf);
+  if (!t) throw new Error(`C. com. L233-1 and L233-2: no rule of @kledg/law on ${asOf}`);
+  return { above: formatBp(t.subsidiaryAboveBp), from: formatBp(t.participationFromBp) };
+}
+
 function groupDividendFigures(asOf: string) {
   const ordinary = inForce(dividendCostShare({ asOf, dividendsCents: 10000 }), "CGI art. 216");
   const group = inForce(dividendCostShare({ asOf, dividendsCents: 10000, sameTaxGroup: true, membersForMoreThanOneExercice: true }), "CGI art. 216");
@@ -237,9 +244,8 @@ export function registerGroupTools(
     {
       title: "Filiales et participations",
       description: describeTool({
-        // LAW-MISSING: participationKind (filiale above 50 %, participation from 10 to 50 %), Code de commerce L233-1 and L233-2
         summary:
-          "The holding's subsidiaries and participations for a fiscal year (forms 2059-G-SD / 2033-G-SD, annexe): category (more than 50 %: filiale, 10 to 50 %: participation), percentage held, number of shares, gross and net book value of the investments (261, 2961), the subsidiary's capital, equity, revenue and result, the share of its equity, loans and advances granted, dividends received. Investment accounts whose label names no readable subsidiary are listed apart. Subsidiaries the connection cannot read are counted, not read.",
+          `The holding's subsidiaries and participations for a fiscal year (forms 2059-G-SD / 2033-G-SD, annexe): category (more than ${participationBounds(lawToday()).above}: filiale, ${participationBounds(lawToday()).from} to ${participationBounds(lawToday()).above}: participation, Code de commerce art. L233-1 and L233-2, read on the closing day), percentage held, number of shares, gross and net book value of the investments (261, 2961), the subsidiary's capital, equity, revenue and result, the share of its equity, loans and advances granted, dividends received. Investment accounts whose label names no readable subsidiary are listed apart. Subsidiaries the connection cannot read are counted, not read.`,
         access: "read",
         permission: { reports: ["read"] },
         amounts: "euros",
@@ -265,7 +271,7 @@ export function registerGroupTools(
             id: r.subsidiaryId,
             name: r.name,
             siren: r.siren,
-            category: PARTICIPATION_KIND_LABELS[r.kind],
+            category: r.kindLabel,
             ownershipPercent: pct(r.ownershipBp),
             numberOfShares: r.numberOfShares,
             bookValueGross: fromCents(r.bookValueGrossCents),
@@ -674,9 +680,8 @@ export function registerGroupTools(
     {
       title: "Structure du groupe",
       description: describeTool({
-        // LAW-MISSING: participationKind (filiale above 50 %, participation from 10 to 50 %), Code de commerce L233-1 and L233-2
         summary:
-          "The organigramme of a holding's group: the people and companies holding shares, the holding and its subsidiaries as nodes by level, the holdings between them as edges with their percentage and their kind (filiale above 50 %, participation from 10 to 50 %, Code de commerce art. L233-1 and L233-2), the holding's direct, indirect (product of the percentages along the chains through the group) and total interest in each company, who holds each company directly and indirectly, and the officers of each company. A subsidiary the connection cannot read is a node \"Société non accessible\" without name, id or percentage.",
+          `The organigramme of a holding's group: the people and companies holding shares, the holding and its subsidiaries as nodes by level, the holdings between them as edges with their percentage and their kind (filiale above ${participationBounds(lawToday()).above}, participation from ${participationBounds(lawToday()).from} to ${participationBounds(lawToday()).above}, Code de commerce art. L233-1 and L233-2), the holding's direct, indirect (product of the percentages along the chains through the group) and total interest in each company, who holds each company directly and indirectly, and the officers of each company. A subsidiary the connection cannot read is a node "Société non accessible" without name, id or percentage.`,
         access: "read",
         permission: { reports: ["read"] },
         amounts: "none",
@@ -709,7 +714,7 @@ export function registerGroupTools(
             holder: labels.get(e.from),
             company: labels.get(e.to),
             percent: pct(e.bp),
-            kind: e.kind ? PARTICIPATION_KIND_LABELS[e.kind] : null,
+            kind: e.kindLabel,
           })),
           notAccessibleSubsidiaries: report.unreachable.length,
           warnings: report.warnings,

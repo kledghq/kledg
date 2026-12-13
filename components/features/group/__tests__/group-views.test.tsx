@@ -52,6 +52,7 @@ const summary: GroupSummary = {
 const structure: GroupStructureReport = {
   ...buildGroupStructure({
     holdingId: 'h',
+    asOf: '2026-12-31',
     companies: LINKS.map((l) => ({ id: l.id, name: l.name, slug: l.slug, role: l.role, logo: null, legalType: 'SAS', officers: l.id === 'a' ? [{ name: 'Claire Vasseur', title: 'Présidente' }] : [] })),
     hidden: [{ key: 'hidden-1', name: null }],
     holders: [

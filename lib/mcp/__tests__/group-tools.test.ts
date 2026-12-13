@@ -138,6 +138,7 @@ describe('get_participations', () => {
           name: 'Filiale Nord',
           siren: '931000020',
           kind: 'filiale',
+          kindLabel: 'Filiale (plus de 50\u202f%)',
           ownershipBp: 8000,
           numberOfShares: 800,
           bookValueGrossCents: 8_000_000,
@@ -161,7 +162,7 @@ describe('get_participations', () => {
     const data = parse(await server().get('get_participations')!({ companyId: 'h1', fiscalYearId: 'fy' }))
     expect(guard.require).toHaveBeenCalledWith('h1', { reports: ['read'] })
     expect(getParticipations).toHaveBeenCalledWith('h1', { fiscalYearId: 'fy' }, expect.objectContaining({ userId: 'u1' }))
-    expect(data.participations[0]).toMatchObject({ category: 'Filiale (plus de 50 %)', ownershipPercent: 80, bookValueNet: 80000, equityShare: 72000, dividendsReceived: 15000 })
+    expect(data.participations[0]).toMatchObject({ category: 'Filiale (plus de 50\u202f%)', ownershipPercent: 80, bookValueNet: 80000, equityShare: 72000, dividendsReceived: 15000 })
     expect(data.unattributedInvestments).toEqual([{ account: '261200', label: 'Titres B', amount: 30000 }])
   })
 })
@@ -321,6 +322,7 @@ describe('group space tools', () => {
     vi.mocked(getGroupStructure).mockResolvedValue({
       ...buildGroupStructure({
         holdingId: 'h1',
+        asOf: '2026-12-31',
         companies: [
           { id: 'h1', name: 'Holding', slug: 'holding', role: 'holding', logo: null, legalType: 'SAS', officers: [] },
           { id: 's1', name: 'Filiale Nord', slug: 'filiale-nord', role: 'subsidiary', logo: null, legalType: 'SAS', officers: [{ name: 'Claire Vasseur', title: 'Présidente' }] },
@@ -341,7 +343,7 @@ describe('group space tools', () => {
     expect(guard.require).toHaveBeenCalledWith('h1', { reports: ['read'] })
     expect(body.holdings).toEqual([
       { holder: 'Claire Vasseur', company: 'Holding', percent: 60, kind: null },
-      { holder: 'Holding', company: 'Filiale Nord', percent: 80, kind: 'Filiale (plus de 50 %)' },
+      { holder: 'Holding', company: 'Filiale Nord', percent: 80, kind: 'Filiale (plus de 50\u202f%)' },
       { holder: 'Holding', company: 'Société non accessible', percent: null, kind: null },
     ])
     expect(body.nodes.find((n: { name: string }) => n.name === 'Filiale Nord')).toMatchObject({ holdingInterest: { directPercent: 80, indirectPercent: 0, totalPercent: 80 }, officers: [{ name: 'Claire Vasseur', title: 'Présidente' }] })

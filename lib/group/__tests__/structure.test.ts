@@ -13,6 +13,7 @@ const company = (id: string, role: 'holding' | 'subsidiary' = 'subsidiary') => (
 /** Claire 60 % and Marc 40 % of H; H 80 % of A and 40 % of B; A 10 % of B; Marc 5 % of B. */
 const BASE: StructureInput = {
   holdingId: 'h',
+  asOf: '2026-12-31',
   companies: [{ ...company('h', 'holding'), officers: [{ name: 'Claire Vasseur', title: 'Présidente' }] }, company('a'), company('b')],
   hidden: [],
   holders: [
@@ -74,6 +75,7 @@ describe('buildGroupStructure', () => {
   it('guards cycles: two companies holding each other keep finite levels and interests', () => {
     const s = buildGroupStructure({
       holdingId: 'h',
+      asOf: '2026-12-31',
       companies: [company('h', 'holding'), company('a'), company('b')],
       hidden: [],
       holders: [],

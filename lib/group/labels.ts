@@ -1,10 +1,12 @@
 /**
  * French labels of the group view, shared by the page, the exports and the
- * MCP tools. Pure, no runtime imports: usable in client components.
+ * MCP tools. Pure, usable in client components (the thresholds of the
+ * participation kinds are @kledg/law's, through periods.ts).
  */
 
 import type { FlowCategory, KeyFigures } from './combine'
-import type { ParticipationKind } from './periods'
+import { participationThresholds, type ParticipationKind } from './periods'
+import { formatBp } from '@/lib/utils/law-format'
 
 export const FLOW_CATEGORY_LABELS: Record<FlowCategory, string> = {
   management_fee: 'Frais de gestion',
@@ -15,10 +17,17 @@ export const FLOW_CATEGORY_LABELS: Record<FlowCategory, string> = {
   loan: 'Prêt ou avance (267, 168)',
 }
 
-export const PARTICIPATION_KIND_LABELS: Record<ParticipationKind, string> = {
-  filiale: 'Filiale (plus de 50 %)',
-  participation: 'Participation (10 à 50 %)',
-  autre: 'Moins de 10 %',
+/**
+ * The label of a participation kind with the bounds of Code de commerce art.
+ * L233-1 and L233-2 in force on `asOf` (@kledg/law participationKind):
+ * "Filiale (plus de 50 %)", "Participation (10 à 50 %)", "Moins de 10 %".
+ */
+export function participationKindLabel(kind: ParticipationKind, asOf: string): string {
+  const t = participationThresholds(asOf)
+  if (!t) return { filiale: 'Filiale', participation: 'Participation', autre: 'Ni filiale ni participation' }[kind]
+  if (kind === 'filiale') return `Filiale (plus de ${formatBp(t.subsidiaryAboveBp)})`
+  if (kind === 'participation') return `Participation (${formatBp(t.participationFromBp).replace(/\s%$/, '')} à ${formatBp(t.subsidiaryAboveBp)})`
+  return `Moins de ${formatBp(t.participationFromBp)}`
 }
 
 export const FIGURE_ROWS: Array<{ key: keyof KeyFigures; label: string; hint: string }> = [

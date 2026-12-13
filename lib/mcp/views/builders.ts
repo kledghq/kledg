@@ -17,7 +17,7 @@ import { prisma } from '@/lib/prisma'
 import type { McpAccess } from '@/lib/mcp/company-access'
 import { kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { PCG_CLASSES, accountingRecordsRetention } from '@kledg/law'
-import { inForce, lawToday } from '@/lib/utils/law-format'
+import { formatBp, inForce, lawToday } from '@/lib/utils/law-format'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { id as promptId, QUOTED_DATA_NOTICE, quote } from '@/lib/ai-assist/prompts'
 import { formatCentsFr, fromCents, toCents } from '@/lib/utils/money'
@@ -33,7 +33,8 @@ import type { GroupView } from '@/lib/group/get-group-view.service'
 import type { GroupTreasuryReport } from '@/lib/group/get-group-treasury.service'
 import type { GroupStructureReport } from '@/lib/group/get-group-structure.service'
 import { flowDiagram, moneyFlows, MONEY_FLOW_LABELS, type MoneyFlowKind } from '@/lib/group/flows'
-import { INDICATIVE_NOTICE, PARTICIPATION_KIND_LABELS } from '@/lib/group/labels'
+import { INDICATIVE_NOTICE } from '@/lib/group/labels'
+import { participationThresholds } from '@/lib/group/periods'
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES, type InvoiceStatus } from '@/lib/invoices/status'
 import { qontoStanding } from '@/lib/invoices/origin'
 import { EXPENSE_STATUS_LABELS, EXPENSE_STATUS_TONES, type ExpenseReportStatus } from '@/lib/expense-reports/status'
@@ -275,6 +276,15 @@ export function tiersFlowsChart(companyId: string, report: TiersFlowsReport, kin
     ],
     links: [{ label: 'Ouvrir les tiers dans Kledg', url: kledgPageUrl(companyId, 'tiers') }],
   }
+}
+
+/** Subtitle of the organigramme, with the bounds of C. com. L233-1 and L233-2 in force today (@kledg/law participationKind). */
+function organigramSubtitle(): string {
+  const t = participationThresholds(lawToday())
+  const kinds = t
+    ? `filiale au-delà de ${formatBp(t.subsidiaryAboveBp)}, participation de ${formatBp(t.participationFromBp).replace(/\s%$/, '')} à ${formatBp(t.subsidiaryAboveBp)}`
+    : 'filiale et participation non déterminées à cette date'
+  return `Associés, holding et sociétés détenues\u00a0; ${kinds} (Code de commerce, art. L233-1 et L233-2)`
 }
 
 const FLOW_COLORS: Record<MoneyFlowKind, ChartColor> = {
@@ -787,8 +797,7 @@ export function groupStructureOrganigram(companyId: string, report: GroupStructu
   return {
     view: 'organigram',
     title: `Structure du groupe ${report.holding.name}`,
-    // LAW-MISSING: participationKind (filiale above 50 %, participation from 10 to 50 %), Code de commerce L233-1 and L233-2
-    subtitle: 'Associés, holding et sociétés détenues\u00a0; filiale au-delà de 50 %, participation de 10 à 50 % (Code de commerce, art. L233-1 et L233-2)',
+    subtitle: organigramSubtitle(),
     nodes: report.nodes.map((n) => ({
       id: n.id,
       label: n.label,
@@ -800,7 +809,7 @@ export function groupStructureOrganigram(companyId: string, report: GroupStructu
       holders: n.holders.map((h) => ({ label: h.label, percent: pct(h.totalBp) })),
       officers: n.officers.map((o) => (o.title ? `${o.name} (${o.title})` : o.name)),
     })),
-    edges: report.edges.map((e) => ({ from: e.from, to: e.to, percent: pct(e.bp), kind: e.kind ? PARTICIPATION_KIND_LABELS[e.kind] : null })),
+    edges: report.edges.map((e) => ({ from: e.from, to: e.to, percent: pct(e.bp), kind: e.kindLabel })),
     ...(warnings.length && { warnings }),
     links: [{ label: 'Ouvrir la structure dans Kledg', url: kledgPageUrl(companyId, 'group/structure') }],
   }
