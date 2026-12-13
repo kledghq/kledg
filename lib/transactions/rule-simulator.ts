@@ -15,7 +15,7 @@ import {
   calculateVATLineAmounts,
   vatLineDescription,
 } from './entry-line-calculator';
-import { todayUtc } from '@/lib/utils/date';
+import { todayUtc, toIsoDateUtc } from '@/lib/utils/date';
 import { fromCents, sumCents, toCents } from '@/lib/utils/money';
 import { selfAssessedSplit } from '@/lib/vat-deduction/share';
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors';
@@ -277,6 +277,8 @@ function calculateSimulationResult(
   transactionExample: TransactionExample,
   vatRecoveryRatio?: number | null
 ): SimulationResult {
+  // The coefficient is today's (deductionShareToday): so is the rule that applies it
+  const today = toIsoDateUtc(todayUtc());
   const transactionAmount = Math.abs(transactionExample.amount);
   const transactionSide = transactionExample.side;
   const transactionVat =
@@ -369,7 +371,7 @@ function calculateSimulationResult(
         vatAccount2
       ) {
         // Self-assessed VAT: due in full, deducted at the coefficient, the rest in the cost, as rule-executor.ts writes it
-        const split = selfAssessedSplit(toCents(vatAmount) ?? 0, vatRecoveryRatio ?? null);
+        const split = selfAssessedSplit(toCents(vatAmount) ?? 0, vatRecoveryRatio ?? null, today);
         if (split.nonDeductibleCents > 0) {
           if (mainLine.debit > 0) mainLine.debit = fromCents((toCents(mainLine.debit) ?? 0) + split.nonDeductibleCents);
           else if (mainLine.credit > 0) mainLine.credit = fromCents((toCents(mainLine.credit) ?? 0) + split.nonDeductibleCents);
@@ -395,7 +397,8 @@ function calculateSimulationResult(
           line.vatType,
           vatAmount,
           line.vatOnDebit,
-          vatRecoveryRatio
+          vatRecoveryRatio,
+          today
         );
         // Unrecovered deductible VAT stays in the cost, as rule-executor.ts writes it
         const unrecovered = line.vatType === 'deductible' ? vatAmount - vatDebit : 0;

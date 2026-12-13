@@ -228,7 +228,7 @@ function selfAssessedPlan(input: PostingInput, line: (accountCode: string, cents
   const { posting, side, amountCents } = input
   const vatCents = vatOnBaseCents(amountCents, posting.vatRateBp > 0 ? posting.vatRateBp : SELF_ASSESSED_RATE_BP)
   // Due in full, deducted at the coefficient, the rest in the charge (lib/vat-deduction/share.ts)
-  const split = selfAssessedSplit(vatCents, input.recoveryRatio)
+  const split = selfAssessedSplit(vatCents, input.recoveryRatio, input.day ?? new Date().toISOString().slice(0, 10))
   const recoverable = split.deductibleCents
   const note = selfAssessedNote(input.day)
   const vatNote = input.recoveryRatio !== null ? `${note}. ${coefficientNote(input.recoveryRatio)}` : note
@@ -293,7 +293,7 @@ function buildPlainPostingLines(input: PostingInput): PostingPlan {
     vatNote = RECOVERY_LABELS[recovery.reason]
   }
   if (input.recoveryRatio !== null && recoverable > 0) {
-    recoverable = deductibleVatCents(recoverable, input.recoveryRatio)
+    recoverable = deductibleVatCents(recoverable, input.recoveryRatio, input.day ?? new Date().toISOString().slice(0, 10))
     vatNote = coefficientNote(input.recoveryRatio)
   }
   if (recoverable <= 0) return { ...single(vatNote), vatCents }

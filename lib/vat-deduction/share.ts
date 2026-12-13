@@ -20,15 +20,19 @@
  * 1 000 € paid.
  */
 
-/** Share (0 to 1) as millionths: the coefficients are whole percents or ratios of cent sums. */
-function millionthsOf(share: number): number {
-  return Math.round(Math.min(Math.max(share, 0), 1) * 1_000_000)
-}
+import { deductibleVat } from '@kledg/law'
 
-/** The VAT deducted out of `vatCents` (>= 0) at `share` (0 to 1), half up; null share: all of it. */
-export function deductibleVatCents(vatCents: number, share: number | null): number {
+/**
+ * The VAT deducted out of `vatCents` (>= 0) at `share` (0 to 1, a whole
+ * percent over 100: the coefficient of coefficient.ts) on `asOf`, by the
+ * rule of ann. II art. 205 (@kledg/law `deductibleVat`); null share: all of it.
+ */
+export function deductibleVatCents(vatCents: number, share: number | null, asOf: string): number {
   if (share === null || vatCents <= 0) return Math.max(vatCents, 0)
-  return Math.floor((vatCents * millionthsOf(share) * 2 + 1_000_000) / 2_000_000)
+  const percent = Math.round(Math.min(Math.max(share, 0), 1) * 100)
+  const law = deductibleVat({ asOf, vatCents, deductionPercent: percent })
+  if (!law.applicable) throw new Error(`No rule of CGI ann. II art. 205 on ${asOf}`)
+  return law.deductibleCents
 }
 
 export interface SelfAssessedSplit {
@@ -40,9 +44,9 @@ export interface SelfAssessedSplit {
   nonDeductibleCents: number
 }
 
-/** The lines of a self-assessed VAT of `vatCents` for a company deducting `share` (null: all of it). */
-export function selfAssessedSplit(vatCents: number, share: number | null): SelfAssessedSplit {
+/** The lines of a self-assessed VAT of `vatCents` on `asOf` for a company deducting `share` (null: all of it). */
+export function selfAssessedSplit(vatCents: number, share: number | null, asOf: string): SelfAssessedSplit {
   const due = Math.max(vatCents, 0)
-  const deductible = deductibleVatCents(due, share)
+  const deductible = deductibleVatCents(due, share, asOf)
   return { dueCents: due, deductibleCents: deductible, nonDeductibleCents: due - deductible }
 }

@@ -136,8 +136,8 @@ describe('calculateVATLineAmounts', () => {
   })
 
   it('recovers only the ratio of deductible VAT of a partly exempt company (CGI ann. II art. 206)', () => {
-    expect(cents(calculateVATLineAmounts('deductible', 20, null, 0.6).vatDebit)).toBe(1200)
-    expect(calculateVATLineAmounts('deductible', 20, null, 0)).toEqual({ vatDebit: 0, vatCredit: 0 })
+    expect(cents(calculateVATLineAmounts('deductible', 20, null, 0.6, '2026-06-30').vatDebit)).toBe(1200)
+    expect(calculateVATLineAmounts('deductible', 20, null, 0, '2026-06-30')).toEqual({ vatDebit: 0, vatCredit: 0 })
     // The ratio concerns deductible VAT only
     expect(calculateVATLineAmounts('collectible', 20, false, 0.6)).toEqual({ vatDebit: 0, vatCredit: 20 })
   })

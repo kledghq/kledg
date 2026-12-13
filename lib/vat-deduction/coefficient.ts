@@ -21,7 +21,7 @@ import { calendarDayOf } from '@/lib/utils/date'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
 import { loadRevenueRows } from './load-revenue'
 import { summarizeRevenue, type AccountSetting, type RevenueSummary, type VatTreatment } from './revenue'
-import { deductionPercent, provisionalTaxation, roundUpPercent, type ProvisionalSource } from './rules'
+import { deductionPercent, provisionalTaxation, taxationPercent, type ProvisionalSource } from './rules'
 
 export type DeductionMode = 'full' | 'franchise' | 'coefficient'
 
@@ -70,7 +70,7 @@ export interface TaxationOfPeriod {
 export async function taxationOf(companyId: string, from: string, to: string, settings?: readonly AccountSetting[]): Promise<TaxationOfPeriod> {
   const [rows, accountSettings] = await Promise.all([loadRevenueRows(companyId, from, to), settings ? Promise.resolve(settings) : loadAccountSettings(companyId)])
   const revenue = summarizeRevenue(rows, accountSettings)
-  return { revenue, percent: roundUpPercent(revenue.numeratorCents, revenue.denominatorCents) }
+  return { revenue, percent: taxationPercent(revenue.numeratorCents, revenue.denominatorCents, to) }
 }
 
 export interface ProvisionalCoefficient {
@@ -98,7 +98,7 @@ export async function provisionalCoefficientOf(companyId: string, year: number, 
     taxationPercent: provisional.percent,
     source: provisional.source,
     assujettissementPercent: assujettissement,
-    deductionPercent: deductionPercent(assujettissement, provisional.percent),
+    deductionPercent: deductionPercent(`${year}-12-31`, assujettissement, provisional.percent),
   }
 }
 

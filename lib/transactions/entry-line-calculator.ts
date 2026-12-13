@@ -236,13 +236,15 @@ export function vatLineDescription(
  * @param vatAmount - VAT amount
  * @param vatOnDebit - Whether VAT is on debit (for collectible VAT)
  * @param vatRecoveryRatio - VAT recovery ratio (0-1) for exempt companies. If null, full recovery (default: null)
+ * @param asOf - Day of the entry (yyyy-mm-dd), required with a recovery ratio
  * @returns Debit and credit amounts for VAT line
  */
 export function calculateVATLineAmounts(
   vatType: string,
   vatAmount: number,
   vatOnDebit?: boolean | null,
-  vatRecoveryRatio?: number | null
+  vatRecoveryRatio?: number | null,
+  asOf?: string
 ): { vatDebit: number; vatCredit: number } {
   let vatDebit = 0;
   let vatCredit = 0;
@@ -250,7 +252,8 @@ export function calculateVATLineAmounts(
   // If company is VAT exempt, apply recovery ratio to deductible VAT
   if (vatRecoveryRatio !== null && vatRecoveryRatio !== undefined && vatType === 'deductible') {
     // Only the coefficient's share is recovered, half up to the cent (lib/vat-deduction/share.ts)
-    vatDebit = fromCents(deductibleVatCents(toCents(vatAmount) ?? 0, vatRecoveryRatio));
+    if (!asOf) throw new Error('calculateVATLineAmounts: the day of the entry is needed to apply a coefficient de déduction');
+    vatDebit = fromCents(deductibleVatCents(toCents(vatAmount) ?? 0, vatRecoveryRatio, asOf));
     return { vatDebit, vatCredit };
   }
 

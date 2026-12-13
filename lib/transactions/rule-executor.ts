@@ -274,7 +274,8 @@ export async function prepareRuleEntry(
       transactionSide,
       description,
       vatRecoveryRatio,
-      transactionVat
+      transactionVat,
+      entryDate
     );
     lines = toCentLines(balanceEntryLines(entryLines, bankAccount.id, description), bankAccount.id);
   } catch (error) {
@@ -410,8 +411,10 @@ function calculateEntryLines(
   transactionAmount: number,
   transactionSide: 'debit' | 'credit',
   transactionLabel: string,
-  vatRecoveryRatio?: number | null,
-  transactionVat?: { vatRate: number | null; vatAmount: number | null } | null
+  vatRecoveryRatio: number | null | undefined,
+  transactionVat: { vatRate: number | null; vatAmount: number | null } | null | undefined,
+  /** Day of the entry: the coefficient de déduction applies on it. */
+  asOf: string
 ): EntryLine[] {
   const entryLines: EntryLine[] = [];
 
@@ -491,7 +494,7 @@ function calculateEntryLines(
       ) {
         // Self-assessed VAT: due in full, deducted at the coefficient de déduction, the rest in the cost
         // (CGI ann. II art. 205; lib/vat-deduction/share.ts, the one rule for every posting)
-        const split = selfAssessedSplit(toCents(vatAmount) ?? 0, vatRecoveryRatio ?? null);
+        const split = selfAssessedSplit(toCents(vatAmount) ?? 0, vatRecoveryRatio ?? null, asOf);
         if (split.nonDeductibleCents > 0) {
           if (mainLine.debit > 0) mainLine.debit = fromCents((toCents(mainLine.debit) ?? 0) + split.nonDeductibleCents);
           else if (mainLine.credit > 0) mainLine.credit = fromCents((toCents(mainLine.credit) ?? 0) + split.nonDeductibleCents);
@@ -518,7 +521,8 @@ function calculateEntryLines(
           line.vatType,
           vatAmount,
           line.vatOnDebit,
-          vatRecoveryRatio
+          vatRecoveryRatio,
+          asOf
         );
         // The VAT sits on the side of its line, whose amount it splits (HT + VAT = TTC):
         // a supplier refund credits the charge and reverses the deductible VAT, a
