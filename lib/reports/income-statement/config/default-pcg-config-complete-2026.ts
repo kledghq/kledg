@@ -464,7 +464,7 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
         accountCodes: ['645', '646', '647'],
         balanceType: 'debit',
         order: 8,
-        notes: '646 : cotisations sociales personnelles de l\'exploitant',
+        notes: '646 : cotisations sociales personnelles de l\'exploitant',
       }),
       
       // Group: Dotations d'exploitation
@@ -475,7 +475,7 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
         order: 9,
         children: [
           // Sur immobilisations : dotations aux amortissements
-          createConfig('complete', 'Sur immobilisations : dotations aux amortissements', {
+          createConfig('complete', 'Sur immobilisations : dotations aux amortissements', {
             formCode: 'GA',
             accountCodes: ['6811', '681', '68'],
             balanceType: 'debit',
@@ -483,7 +483,7 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
           }),
           
           // Sur immobilisations : dotations aux dépréciations
-          createConfig('complete', 'Sur immobilisations : dotations aux dépréciations', {
+          createConfig('complete', 'Sur immobilisations : dotations aux dépréciations', {
             formCode: 'GB',
             accountCodes: ['6816'],
             balanceType: 'debit',
@@ -491,7 +491,7 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
           }),
           
           // Sur actif circulant : dotations aux dépréciations
-          createConfig('complete', 'Sur actif circulant : dotations aux dépréciations', {
+          createConfig('complete', 'Sur actif circulant : dotations aux dépréciations', {
             formCode: 'GC',
             accountCodes: ['6817'],
             balanceType: 'debit',
@@ -499,7 +499,7 @@ export const COMPLETE_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[] =
           }),
           
           // Pour risques et charges : dotations aux provisions
-          createConfig('complete', 'Pour risques et charges : dotations aux provisions', {
+          createConfig('complete', 'Pour risques et charges : dotations aux provisions', {
             formCode: 'GD',
             accountCodes: ['6815'],
             balanceType: 'debit',

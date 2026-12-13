@@ -334,7 +334,7 @@ export const SIMPLIFIED_INCOME_STATEMENT_CONFIG_2026: IncomeStatementRootEntry[]
   }),
 
   // 2 - Bénéfice ou perte (form 310)
-  createConfig('simplified', '2 - BÉNÉFICES OU PERTES : Produits (I + III + IV) - Charges (II + V + VI + VII)', {
+  createConfig('simplified', '2 - BÉNÉFICES OU PERTES : Produits (I + III + IV) - Charges (II + V + VI + VII)', {
     section: 'produits',
     lineType: 'sum',
     formCode: '310',
