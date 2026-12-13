@@ -25,6 +25,7 @@ import {
   nothingToFile,
   payrollTaxReference,
   receiptsOf,
+  franchiseCeilingsForPay,
   withinFranchiseCeilings,
   releveDates,
   payrollTaxYearRules,
@@ -106,6 +107,8 @@ interface YearCore {
   computation: PayrollTaxComputation | null
 }
 
+const liabilityOf = (liable: boolean | null): Liability => (liable === null ? 'unknown' : liable ? 'liable' : 'not-liable')
+
 /** Liability, rapport and tax of a year from its data and the revenue of the year before. */
 async function coreOf(companyId: string, year: number, data: PayrollTaxData): Promise<YearCore> {
   const [{ revenue }, { mode }, booksOfYearBefore] = await Promise.all([
@@ -122,7 +125,7 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData): Pr
   const fromBooks = appliedRatio(nonDeductible, total)
   let ratio: PayrollTaxView['ratio']
   let liability: Liability
-  if ((receipts && withinFranchiseCeilings(receipts)) || mode === 'franchise') {
+  if ((receipts && withinFranchiseCeilings(year, receipts)) || mode === 'franchise') {
     // Art. 231, 1, second alinéa: the turnover of the year before within the VAT franchise ceilings (art. 293 B,
     // CIBS L233-9 from 2027), whether or not the company applies the franchise: not liable. A company that
     // records the franchise regime is within them too.
@@ -132,10 +135,10 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData): Pr
     // Entered with its decimals: 10,4 % is above 10 %, liable (CGI art. 231, 1), whatever the rapport's rounding
     const basisPoints = Math.round(data.ratioPercent * 100)
     ratio = { source: 'entered', ...appliedRatio(basisPoints, 10_000)! }
-    liability = isLiable(basisPoints, 10_000) ? 'liable' : 'not-liable'
+    liability = liabilityOf(isLiable(year, basisPoints, 10_000))
   } else if (fromBooks) {
     ratio = { source: 'books', ...fromBooks }
-    liability = isLiable(nonDeductible, total) ? 'liable' : 'not-liable'
+    liability = liabilityOf(isLiable(year, nonDeductible, total))
   } else {
     ratio = { source: 'none', exactBasisPoints: null, truncatedPercent: null, appliedPercent: 0 }
     liability = 'unknown'
@@ -199,7 +202,7 @@ export async function buildPayrollTax(
     : data.previousYearTaxCents !== null
       ? { taxCents: data.previousYearTaxCents, source: 'entered' }
       : { taxCents: null, source: 'none' }
-  const frequency = frequencyOf(previous.taxCents ?? 0)
+  const frequency = frequencyOf(year, previous.taxCents ?? 0)
   const liable = core.liability === 'liable'
   const event = data.event && data.event.date.slice(0, 4) === String(year) ? data.event : null
   const declaration = annualDeclarationDate(year, event)
@@ -226,8 +229,9 @@ export async function buildPayrollTax(
         : `Cession ou cessation d’activité le ${event.date.split('-').reverse().join('/')}\u00a0: la déclaration annuelle 2502 est déposée, avec le paiement, dans les soixante jours et au plus tard le 15 janvier ${year + 1} (CGI, annexe III, art. 369, 4, b).`,
     )
   }
-  if (data.territory !== 'mainland' && core.liability === 'liable') {
-    hints.push(`Employeur établi ${data.territory === 'guyane_mayotte' ? 'en Guyane ou à Mayotte\u00a0: taux unique de 2,55\u00a0%' : 'en Guadeloupe, en Martinique ou à La Réunion\u00a0: taux unique de 2,95\u00a0%'}, sans les taux majorés (CGI, art. 231, 2 bis et 5).`)
+  if (data.territory !== 'mainland' && core.liability === 'liable' && core.computation) {
+    const rate = `${String(core.computation.baseRateHundredths / 100).replace('.', ',')}\u00a0%`
+    hints.push(`Employeur établi ${data.territory === 'guyane_mayotte' ? 'en Guyane ou à Mayotte' : 'en Guadeloupe, en Martinique ou à La Réunion'}\u00a0: taux unique de ${rate}, sans les taux majorés (CGI, art. 231, 2 bis et 5).`)
   }
   if (core.vatGroup) {
     const share = core.vatGroup.deductibleSharePercent === null ? 'non renseignée' : `${core.vatGroup.deductibleSharePercent}\u00a0%`
@@ -253,9 +257,10 @@ export async function buildPayrollTax(
   if (core.ratio.source === 'books') {
     hints.push('Les recettes hors du champ de la TVA (indemnités, dividendes...) entrent au dénominateur du rapport et ne sont pas lues dans les comptes : saisissez le rapport si vous en avez.')
   }
-  if (core.liability === 'franchise' && core.reference.receipts && withinFranchiseCeilings(core.reference.receipts)) {
+  const ceilings = franchiseCeilingsForPay(year)
+  if (core.liability === 'franchise' && core.reference.receipts && ceilings && withinFranchiseCeilings(year, core.reference.receipts)) {
     hints.push(
-      `Recettes ${year - 1} de ${formatCentsFr(core.reference.receipts.totalCents)}, dont ${formatCentsFr(core.reference.receipts.servicesCents)} hors ventes de biens\u00a0: sous les seuils de la franchise en base de TVA (85 000 € et 37 500 €), les rémunérations ${year} sont exonérées de taxe sur les salaires (CGI, art. 231, 1), que la société applique ou non la franchise.`,
+      `Recettes ${year - 1} de ${formatCentsFr(core.reference.receipts.totalCents)}, dont ${formatCentsFr(core.reference.receipts.servicesCents)} hors ventes de biens\u00a0: sous les seuils de la franchise en base de TVA (${formatCentsFr(ceilings.totalCents)} et ${formatCentsFr(ceilings.servicesCents)}), les rémunérations ${year} sont exonérées de taxe sur les salaires (CGI, art. 231, 1), que la société applique ou non la franchise.`,
     )
   }
   if (liable && core.computation && core.computation.dueCents === 0) {
