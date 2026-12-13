@@ -732,7 +732,7 @@ export function ApprovalForm({
                             htmlFor="prior-categories"
                             optional
                             error={fieldState.error?.message ?? (Array.isArray(fieldState.error) ? fieldState.error.find(Boolean)?.message : undefined)}
-                            hint="À remplir si la société a plusieurs catégories de titres, séparées par des virgules (ex. Actions ordinaires, Actions de préférence)\u00a0: le rappel est alors ventilé par catégorie (CGI art. 243 bis)."
+                            hint="À remplir si la société a plusieurs catégories de titres, séparées par des virgules (ex. Actions ordinaires, Actions de préférence) : le rappel est alors ventilé par catégorie (CGI art. 243 bis)."
                           >
                             <CategoriesInput
                               id="prior-categories"
