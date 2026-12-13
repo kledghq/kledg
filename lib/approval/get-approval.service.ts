@@ -23,6 +23,7 @@ import { toCents } from '@/lib/utils/money'
 import { equityFromBalances } from './equity'
 import { buildApprovalPack, type ApprovalContext, type ApprovalPack } from './pack'
 import { ApprovalDetailsSchema, emptyDetails, type ApprovalDetails } from './schemas'
+import { fiscalYearMonths } from './size'
 import { SOURCES, type LegalSource } from './sources'
 import { loadAnnexe } from '@/lib/annexe/get-annexe.service'
 import { annexeTitle } from '@/lib/annexe/annexe-document'
@@ -125,7 +126,10 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
     figures: {
       revenueCents: current.revenueCents,
       totalAssetsCents: current.totalAssetsCents,
-      previous: before ? { revenueCents: before.revenueCents, totalAssetsCents: before.totalAssetsCents } : null,
+      previous:
+        before && previous
+          ? { revenueCents: before.revenueCents, totalAssetsCents: before.totalAssetsCents, months: fiscalYearMonths(day(previous.startDate), day(previous.endDate)) }
+          : null,
       ...hints,
     },
     draftEntries: drafts,

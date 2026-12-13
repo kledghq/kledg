@@ -27,7 +27,7 @@ import { addIsoDays } from '@/lib/utils/date'
 import { approvalRegime, decisionTitle, defaultDecisionMode, unsupportedReason, type ApprovalRegime, type DecisionMode } from './legal-regime'
 import type { ApprovalDetails, AttendanceStatus, ConfidentialityOption, ResolutionId } from './schemas'
 import { equityBelowHalfCapital, type EquityAlert } from './equity'
-import { proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
+import { fiscalYearMonths, proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
 import { SOURCES, type LegalSource } from './sources'
 import { eur } from './documents/model'
 import { extraordinaryOutcome, voteOutcome, type VoteContext, type VoteOutcome } from './votes'
@@ -66,7 +66,8 @@ export interface ApprovalContext {
   figures: {
     revenueCents: number
     totalAssetsCents: number
-    previous: { revenueCents: number; totalAssetsCents: number } | null
+    /** `months`: length of the previous fiscal year (fiscalYearMonths), twelve when absent. */
+    previous: { revenueCents: number; totalAssetsCents: number; months?: number } | null
     /** Gifts booked in the year (debits of 6238 and 6713), a hint for the mécénat item; absent when not read. */
     donationsCents?: number
     /** Debits of 261 and 266 in the year, opening entries excluded: stakes acquired, a hint for L233-6; absent when not read. */
@@ -270,9 +271,16 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
 
   // Size category (L123-16, L230-1, D123-200).
   const employees = details.size.employees
+  // Thresholds of the opening day of the year, revenue brought to twelve months (L123-16 "sur une base annuelle")
   const proposal = proposeCategory(
-    { totalAssetsCents: context.figures.totalAssetsCents, revenueCents: context.figures.revenueCents, employees },
+    {
+      totalAssetsCents: context.figures.totalAssetsCents,
+      revenueCents: context.figures.revenueCents,
+      employees,
+      months: fiscalYearMonths(context.fiscalYear.startDate, context.fiscalYear.endDate),
+    },
     context.figures.previous ? { ...context.figures.previous, employees } : null,
+    context.fiscalYear.startDate,
   )
   const category = details.size.category
 
