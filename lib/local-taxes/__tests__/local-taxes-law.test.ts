@@ -185,10 +185,10 @@ describe('CVAE: taxe additionnelle (CGI art. 1600, III) and whole euros', () => 
   })
 
   it('works in whole euros, 0,50 counting for 1, as the forms do', () => {
-    expect(roundToEuro(149)).toBe(100)
-    expect(roundToEuro(150)).toBe(200)
-    expect(roundToEuro(-150)).toBe(-200)
-    expect(roundToEuro(858_993_459_250)).toBe(858_993_459_300)
+    expect(roundToEuro(149, 2025)).toBe(100)
+    expect(roundToEuro(150, 2025)).toBe(200)
+    expect(roundToEuro(-150, 2025)).toBe(-200)
+    expect(roundToEuro(858_993_459_250, 2025)).toBe(858_993_459_300)
     // Value added 1 234 567,49 € is 1 234 567 €; at 0,08 %: 987,65 €, 988 €; 9,23 %: 91,19 €, 91 €
     const c = computeCvae({ year: 2026, turnoverCents: 270_000_049, turnoverAnnualCents: 270_000_049, valueAddedCents: 123_456_749 })
     expect(c.valueAdded.cents).toBe(e(1_234_567))

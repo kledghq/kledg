@@ -55,7 +55,7 @@
  * particular value added of the companies of box D0.
  */
 
-import { cetCap, cvaeChamberTax, cvaeDue, cvaeInstalment1329Ac, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeValueAddedCap } from '@kledg/law'
+import { cetCap, cvaeChamberTax, cvaeDue, cvaeInstalment1329Ac, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeValueAddedCap, taxBaseRounding, taxRoundedToEuro } from '@kledg/law'
 
 // LAW-MISSING: dispense of an instalment of CVAE of 750 € at most for the years whose relevé 1329-AC @kledg/law does not hold (it holds 2025 and 2026, line 19; no article holds the rule)
 /**
@@ -128,7 +128,7 @@ function additionalTaxPercent(year: number): number | null {
  */
 function additionalTaxOn(year: number, cvaeCents: number): number | null {
   const tax = cvaeChamberTax({ year, cvaeCents })
-  return tax.applicable && tax.taxCents !== null ? roundToEuro(tax.taxCents) : null
+  return tax.applicable && tax.taxCents !== null ? dueToEuro(tax.taxCents, year) : null
 }
 
 const ZERO = BigInt(0)
@@ -140,10 +140,23 @@ function divRound(a: bigint, b: bigint): bigint {
   return a < ZERO ? -q : q
 }
 
-// LAW-MISSING: rounding of the CVAE to the euro, CGI art. 1724 (taxRoundedToEuro is not in @kledg/law 0.7.0)
-/** An amount in cents rounded to the nearest euro, 0,50 counting for 1 (still in cents). */
-export function roundToEuro(cents: number): number {
-  return Number(divRound(big(cents), BigInt(100))) * 100
+/**
+ * A base or box of the CVAE of `year` rounded to the nearest euro, 0,50
+ * counting for 1, a negative amount like its absolute value (CGI art. 1649
+ * undecies, @kledg/law `taxBaseRounding`, read on 31 December of the year);
+ * still in cents.
+ */
+export function roundToEuro(cents: number, year: number): number {
+  const law = taxBaseRounding({ asOf: `${year}-12-31`, amountCents: cents })
+  if (!law.applicable) throw new Error(`CGI art. 1649 undecies: no rule for ${year}`)
+  return law.roundedCents
+}
+
+/** A sum of CVAE or taxe additionnelle to pay for `year`, rounded to the euro (CGI art. 1724, @kledg/law `taxRoundedToEuro`); in cents. */
+function dueToEuro(cents: number, year: number): number {
+  const law = taxRoundedToEuro({ asOf: `${year}-12-31`, amountCents: cents })
+  if (!law.applicable) throw new Error(`CGI art. 1724: no rule for ${year}`)
+  return law.amountCents
 }
 
 /**
@@ -151,8 +164,8 @@ export function roundToEuro(cents: number): number {
  * forms compute a box from another (the Catala rules of the forms round a
  * product to the cent before rounding it to the euro).
  */
-function shareToEuro(cents: number, numerator: number, denominator: number): number {
-  return roundToEuro(Number(divRound(big(cents) * big(numerator), big(denominator))))
+function shareToEuro(cents: number, numerator: number, denominator: number, year: number): number {
+  return roundToEuro(Number(divRound(big(cents) * big(numerator), big(denominator))), year)
 }
 
 interface Base {
@@ -174,22 +187,22 @@ interface Base {
 // LAW-MISSING: boxes B to E of the 1329 for the years @kledg/law holds no form of (it holds 1329-DEF and 1329-AC 2025 and 2026), CGI art. 1586 sexies and 1586 quater
 /** Boxes B to E, shared by the liquidation and the instalments; null when the law holds no rule for the year. */
 function baseOf(year: number, turnoverCents: number, turnoverAnnualCents: number, valueAddedCents: number, noValueAddedCap = false): Base | null {
-  const rate = cvaeRate({ year, turnoverCents: roundToEuro(turnoverAnnualCents) })
-  const producedCents = roundToEuro(valueAddedCents)
-  const cap = cvaeValueAddedCap({ year, turnoverCents: Math.max(roundToEuro(turnoverCents), 0), valueAddedCents: producedCents })
+  const rate = cvaeRate({ year, turnoverCents: roundToEuro(turnoverAnnualCents, year) })
+  const producedCents = roundToEuro(valueAddedCents, year)
+  const cap = cvaeValueAddedCap({ year, turnoverCents: Math.max(roundToEuro(turnoverCents, year), 0), valueAddedCents: producedCents })
   if (!rate.applicable || !cap.applicable) return null
   // Box D0: no amount in box D, and E is C x B (forms 1329-DEF and 1329-AC).
-  const capCents = noValueAddedCap ? 0 : roundToEuro(cap.capCents)
+  const capCents = noValueAddedCap ? 0 : roundToEuro(cap.capCents, year)
   const capped = !noValueAddedCap && producedCents > capCents
   const keptCents = capped ? capCents : producedCents
   // The rate has at most three decimals (0,375 % in 2023): thousandths of a percent.
-  const grossCents = keptCents > 0 ? shareToEuro(keptCents, Math.round(rate.ratePercent * 1000), 100_000) : 0
+  const grossCents = keptCents > 0 ? shareToEuro(keptCents, Math.round(rate.ratePercent * 1000), 100_000, year) : 0
   return { ratePercent: rate.ratePercent, reliefCents: rate.reliefCents, producedCents, capCents, capped, keptCents, grossCents }
 }
 
 /** Boxes B to E as a form of @kledg/law gives them (1329-DEF or 1329-AC of the year), in whole euros; the dégrèvement from `cvaeRate`. */
 function baseOfForm(year: number, turnoverAnnualCents: number, form: { boxB: number; boxC: number; boxD: number; boxE: number }, noValueAddedCap = false): Base | null {
-  const rate = cvaeRate({ year, turnoverCents: roundToEuro(turnoverAnnualCents) })
+  const rate = cvaeRate({ year, turnoverCents: roundToEuro(turnoverAnnualCents, year) })
   if (!rate.applicable) return null
   const producedCents = form.boxC * 100
   const capCents = form.boxD * 100
@@ -258,7 +271,7 @@ export interface CvaeComputation {
 
 /** The 1329-DEF of the year with Kledg's figures, when @kledg/law holds it (2024 and 2025). */
 function liquidationForm(input: CvaeInput) {
-  const form = cvaeLiquidation1329Def({ millesime: input.year, ...formFigures(input) })
+  const form = cvaeLiquidation1329Def({ millesime: input.year, ...formFigures(input, input.year) })
   return form.available ? form : null
 }
 
@@ -287,7 +300,7 @@ export function computeCvae(input: CvaeInput): CvaeComputation {
   const additionalTaxExempt = input.additionalTaxExempt === true
   const nothing = { rateLabel: percentLabel(0), ratePercent: 0, grossCents: 0, degrevementCents: 0, exemptionsCents: 0, reductionCents: 0, cvaeCents: 0, franchise: false, minimumApplied: false, complementaryCents: 0, totalCents: 0, totalWithAdditionalTaxCents: 0, additionalTaxExempt }
   if (!base) {
-    const beforeCapCents = roundToEuro(input.valueAddedCents)
+    const beforeCapCents = roundToEuro(input.valueAddedCents, input.year)
     return { year: input.year, status, declarationRequired, declarationThresholdCents, taxable: false, zeroRateBelowCents, valueAdded: { beforeCapCents, capCents: 0, capped: false, cents: beforeCapCents }, ...nothing, additionalTaxCents: null, additionalTaxRateLabel: null }
   }
   const valueAdded = { beforeCapCents: base.producedCents, capCents: base.capCents, capped: base.capped, cents: base.keptCents }
@@ -298,20 +311,20 @@ export function computeCvae(input: CvaeInput): CvaeComputation {
   // Box F: the dégrèvement never makes the CVAE negative.
   const degrevementCents = Math.min(base.grossCents, base.reliefCents)
   // Boxes G and H, then I1 = F - G - H (never negative).
-  const exemptionsCents = Math.max(roundToEuro(input.exemptionsCents ?? 0), 0)
-  const reductionCents = Math.max(roundToEuro(input.reductionCents ?? 0), 0)
+  const exemptionsCents = Math.max(roundToEuro(input.exemptionsCents ?? 0, input.year), 0)
+  const reductionCents = Math.max(roundToEuro(input.reductionCents ?? 0, input.year), 0)
   const net = Math.max(base.grossCents - degrevementCents - exemptionsCents - reductionCents, 0)
   // CGI art. 1586 septies (@kledg/law `cvaeDue`): raised to the cotisation minimum until 2023, nothing due
   // under the franchise of 63 € from 2024. Until 2023 the minimum applied to a company "dont la valeur
   // ajoutée n'était pas intégralement exonérée" (notice of the 1329-DEF 2025, box I1): a box G covering the
   // whole of box F counts as a value added wholly exempt, and the minimum is not applied.
-  const due = cvaeDue({ year: input.year, turnoverCents: roundToEuro(input.turnoverAnnualCents), cvaeCents: net })
+  const due = cvaeDue({ year: input.year, turnoverCents: roundToEuro(input.turnoverAnnualCents, input.year), cvaeCents: net })
   if (!due.applicable) throw new Error(`CGI art. 1586 septies: no rule for ${input.year}`)
   const whollyExempt = exemptionsCents > 0 && exemptionsCents >= base.grossCents - degrevementCents
   const franchise = due.franchise && net > 0
   const minimumApplied = due.minimumApplied && !whollyExempt
   // Box I1, J1 (taxe additionnelle) and L1 (contribution complémentaire of 2025): the form's when the law holds it
-  const cvaeCents = form ? form.boxI1 * 100 : franchise ? 0 : minimumApplied ? roundToEuro(due.dueCents) : net
+  const cvaeCents = form ? form.boxI1 * 100 : franchise ? 0 : minimumApplied ? dueToEuro(due.dueCents, input.year) : net
   const additionalTaxCents = additionalTaxRateLabel === null ? null : additionalTaxExempt ? 0 : form ? form.boxJ1 * 100 : additionalTaxOn(input.year, cvaeCents)
   const complementaryCents = form ? form.boxL1 * 100 : 0
   return {
@@ -405,7 +418,7 @@ export function cvaeAcomptes(
     if (!reference) return null
     const form = cvaeInstalment1329Ac({
       millesime: year,
-      ...formFigures({ ...reference, noValueAddedCap: options.noValueAddedCap, exemptionsCents: options.exemptionsCents, reductionCents: options.reductionCents, additionalTaxExempt: options.additionalTaxExempt }),
+      ...formFigures({ ...reference, noValueAddedCap: options.noValueAddedCap, exemptionsCents: options.exemptionsCents, reductionCents: options.reductionCents, additionalTaxExempt: options.additionalTaxExempt }, year),
       period,
     })
     return form.available ? form : null
@@ -429,9 +442,9 @@ export function cvaeAcomptes(
   const base = reference ? baseOf(year, reference.turnoverCents, reference.turnoverAnnualCents, reference.valueAddedCents, options.noValueAddedCap) : null
   if (!base) return { due: true, ...NO_ACOMPTE }
   // Box F: (E - dégrèvement) x 50 %, nothing when E does not exceed the dégrèvement.
-  const beforeReductionCents = base.grossCents <= base.reliefCents ? 0 : shareToEuro(base.grossCents - base.reliefCents, 50, 100)
+  const beforeReductionCents = base.grossCents <= base.reliefCents ? 0 : shareToEuro(base.grossCents - base.reliefCents, 50, 100, year)
   // Box I: F - G - H, never negative; box L is box I without the adjustment of the first instalment (J and K).
-  const eachCents = Math.max(beforeReductionCents - Math.max(roundToEuro(options.exemptionsCents ?? 0), 0) - Math.max(roundToEuro(options.reductionCents ?? 0), 0), 0)
+  const eachCents = Math.max(beforeReductionCents - Math.max(roundToEuro(options.exemptionsCents ?? 0, year), 0) - Math.max(roundToEuro(options.reductionCents ?? 0, year), 0), 0)
   const additionalTaxCents = !additionalTaxHeld ? null : options.additionalTaxExempt ? 0 : additionalTaxOn(year, eachCents)
   const totalCents = eachCents + (additionalTaxCents ?? 0)
   return {
@@ -446,14 +459,14 @@ export function cvaeAcomptes(
 }
 
 /** The figures of Kledg as the boxes A1, A2, C, D0, G, H and J0 / M0 of the forms 1329-AC and 1329-DEF. */
-function formFigures(input: Pick<CvaeInput, 'turnoverCents' | 'turnoverAnnualCents' | 'valueAddedCents' | 'noValueAddedCap' | 'exemptionsCents' | 'reductionCents' | 'additionalTaxExempt'>) {
+function formFigures(input: Pick<CvaeInput, 'turnoverCents' | 'turnoverAnnualCents' | 'valueAddedCents' | 'noValueAddedCap' | 'exemptionsCents' | 'reductionCents' | 'additionalTaxExempt'>, year: number) {
   return {
-    turnoverCents: roundToEuro(input.turnoverAnnualCents),
-    actualTurnoverCents: input.turnoverCents === input.turnoverAnnualCents ? undefined : Math.max(roundToEuro(input.turnoverCents), 0),
-    addedValueCents: roundToEuro(input.valueAddedCents),
+    turnoverCents: roundToEuro(input.turnoverAnnualCents, year),
+    actualTurnoverCents: input.turnoverCents === input.turnoverAnnualCents ? undefined : Math.max(roundToEuro(input.turnoverCents, year), 0),
+    addedValueCents: roundToEuro(input.valueAddedCents, year),
     noAddedValueCap: input.noValueAddedCap ?? false,
-    exemptionsCents: Math.max(roundToEuro(input.exemptionsCents ?? 0), 0),
-    additionalReductionCents: Math.max(roundToEuro(input.reductionCents ?? 0), 0),
+    exemptionsCents: Math.max(roundToEuro(input.exemptionsCents ?? 0, year), 0),
+    additionalReductionCents: Math.max(roundToEuro(input.reductionCents ?? 0, year), 0),
     exemptFromAdditionalTax: input.additionalTaxExempt ?? false,
   }
 }
