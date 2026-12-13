@@ -20,7 +20,6 @@ import {
   paymentTermsWarnings,
   sectorMaxDueDate,
   sectorsWithShorterCap,
-  PAYMENT_SECTOR_CHOICES,
   paymentSectorOf,
   sectorTermsWarning,
   shorterSectorCapsNotice,
