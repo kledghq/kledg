@@ -431,8 +431,8 @@ export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetR
     label: r.label,
     euros: answers.components2054?.[r.id] ? wholeEuros(centsAt(answers, 'components2054', r.id, 'components'), asOf) : null,
   }))
-  const form2055 = depreciationRows(FORM_2055, depreciation, asOf)
-  const form2033c = { assets: form2033cRows(FORM_2033C_ASSETS, assets, asOf), depreciation: depreciationRows(FORM_2033C_DEPRECIATION, depreciation, asOf) }
+  const form2055 = depreciationRows(FORM_2055, depreciation, asOf, '2055')
+  const form2033c = { assets: form2033cRows(FORM_2033C_ASSETS, assets, asOf), depreciation: depreciationRows(FORM_2033C_DEPRECIATION, depreciation, asOf, '2033C') }
   const { startDate, endDate } = input.fiscalYear
 
   // The tables of the annexe (PCG art. 832-1 and 832-2) from fixedAssetsTable and depreciationTable of @kledg/law

@@ -43,7 +43,7 @@
  * 3. no legal form: unknown.
  */
 
-import { corporateTaxLiability, type CompanyForm } from '@kledg/law'
+import { corporateTaxLiability, microExclusion, type CompanyForm } from '@kledg/law'
 
 export type ProfitTaxationKind = 'IS' | 'IR' | 'unknown'
 
@@ -172,25 +172,37 @@ export function profitTaxationOf(input: ProfitTaxationInput): ProfitTaxation {
   }
 }
 
-/** Forms that may use the micro regime besides the EI: an SARL whose sole associé is a natural person who manages it. */
-const MICRO_SINGLE_MEMBER_FORMS = new Set(['EURL', 'SELARL'])
-
 /**
  * Why the micro regime (CGI art. 50-0 for the BIC, 102 ter for the BNC) is
- * refused for a company, null when it may apply. Excluded (art. 50-0, 2):
- * the sociétés de personnes of art. 8 (SNC, SCS, SCI...) except an SARL
- * whose sole associé is a natural person who manages it (c), and every
- * legal person subject to IS (d). Kledg accepts it for an EI, and for an
- * EURL or SELARL whose recorded associé is a single natural person (or
- * none recorded yet); it cannot check that the associé is the gérant.
- * Unknown legal form: accepted.
+ * refused for a company, null when it may apply: @kledg/law `microExclusion`
+ * (art. 50-0, 2, c and d) with the company's facts. Its liability to IS by
+ * law, and whether it is a société de personnes of art. 8, come from
+ * `corporateTaxLiability` (art. 206) on the legal form and the associés
+ * recorded. An EURL or SELARL whose recorded associé is a single natural
+ * person (or none recorded yet) is read as run by that associé: Kledg does
+ * not hold who the gérant is. EI and unknown legal form: accepted.
  */
-export function microRegimeRefusal(input: Pick<ProfitTaxationInput, 'legalType' | 'shareholders'>): string | null {
+export function microRegimeRefusal(input: Pick<ProfitTaxationInput, 'legalType' | 'shareholders' | 'asOf'>): string | null {
   const form = input.legalType
   if (!form || form === 'EI') return null
-  if (MICRO_SINGLE_MEMBER_FORMS.has(form)) {
-    const shareholders = input.shareholders
-    if (shareholders.length === 0 || (shareholders.length === 1 && shareholders[0].type === 'PHYSICAL')) return null
+  const taxForm = TAX_FORMS[form]
+  if (!taxForm) return null
+  const asOf = input.asOf ?? new Date().toISOString().slice(0, 10)
+  const [only, ...others] = input.shareholders
+  const singleMemberSarl = SINGLE_MEMBER_SARL_FORMS.has(form)
+  const soleNaturalPerson = singleMemberSarl && others.length === 0 && (!only || only.type === 'PHYSICAL')
+  const liability = corporateTaxLiability({ asOf, form: taxForm, soleNaturalPersonPartner: soleNaturalPerson })
+  const law = liability.applicable
+    ? microExclusion({
+        asOf,
+        partnership: liability.liability !== 'byLaw',
+        singleMemberSarlRunByItsOwner: soleNaturalPerson,
+        subjectToCorporateTax: liability.liability === 'byLaw' || liability.liability === 'limitedPartnersShare',
+      })
+    : null
+  if (!law || !law.applicable) return `Kledg ne connaît pas la rédaction de l’article 50-0 du CGI en vigueur le ${asOf} : il ne peut pas dire si le régime micro-entreprise est ouvert à cette société.`
+  if (!law.excluded) return null
+  if (singleMemberSarl) {
     return `Le régime micro-entreprise n’est ouvert à une ${form} que si son associé unique est une personne physique qui la dirige (CGI, art. 50-0, 2, c) : les associés enregistrés ne le permettent pas.`
   }
   return `Le régime micro-entreprise n’est pas ouvert à une ${form} : il exclut les sociétés de personnes et les sociétés soumises à l’impôt sur les sociétés (CGI, art. 50-0, 2, c et d). Choisissez l’impôt sur le revenu (régime réel) ou un régime d’impôt sur les sociétés.`

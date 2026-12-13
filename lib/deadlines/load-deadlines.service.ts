@@ -93,7 +93,7 @@ async function equityBelowHalfYears(
   const below = await Promise.all(
     candidates.map(async ({ fy, approvedOn, safeguard }) => {
       const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code] })
-      const { equityCents, capitalCents } = equityFromBalances(rows)
+      const { equityCents, capitalCents } = equityFromBalances(rows, day(fy.endDate))
       const alert = equityBelowHalfCapital({
         form,
         capitalCents: recorded ?? (capitalCents > 0 ? capitalCents : null),

@@ -104,6 +104,15 @@ export function cfeSchedule(year: number, avis: CfeAvis | null, previous: CfeAvi
   return { acompteCents, acompteFrom, balanceCents: avis ? Math.max(avis.totalCents - acompteCents, 0) : null }
 }
 
+/**
+ * The day the acompte of the CFE of `year` is due (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`), from the
+ * CFE of the year before; null when the article gives no day for the year.
+ */
+export function cfeAcompteDueOn(year: number, previousTotalCents: number): string | null {
+  const law = cfeInstalment({ year, previousYearCfeCents: Math.max(previousTotalCents, 0) })
+  return law.applicable ? law.dueOn : null
+}
+
 /** "15 juin" from 2026-06-15. */
 const dayMonth = (iso: string) => new Date(`${iso}T00:00:00.000Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 

@@ -6,9 +6,10 @@
  * like the server.
  *
  * Fiscal year rules (cited in the wizard):
- * - an exercice normally lasts twelve months: the accounts are closed and an
- *   inventory is taken "au moins une fois tous les douze mois" (Code de
- *   commerce, art. L123-12);
+ * - an exercice runs from one closing date of the statuts to the next, a
+ *   year in practice; no text sets its length: Code de commerce art. L123-12
+ *   asks for an inventory "au moins une fois tous les douze mois" (GAPS 179,
+ *   `fiscalYearLength` of @kledg/law gives the article);
  * - the first exercice may be shorter or longer. No text sets a maximum
  *   (GAPS 116): an exercice over twelve months gets the notice of the interim
  *   inventory L123-12 asks for (`fiscalYearLength` of @kledg/law);
@@ -20,7 +21,7 @@
  */
 
 import { z } from 'zod'
-import { firstCorporateTaxPeriod, minimumShareCapital } from '@kledg/law'
+import { firstCorporateTaxPeriod, fiscalYearLength, minimumShareCapital } from '@kledg/law'
 import { LEGAL_TYPES } from './legal-forms'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth, periodEnd } from '@/lib/utils/date'
 import { fiscalYearInventoryNotice } from '@/lib/accounting/fiscal-year-duration'
@@ -119,8 +120,12 @@ export function checkFirstFiscalYear(input: {
       errors.push("Le premier exercice ne peut pas commencer avant la date de création de la société.")
     }
   } else if (endDate !== periodEnd(startDate, 12)) {
+    // Kledg's check: an exercice after the first runs from one closing of the statuts to the next. L123-12 sets no
+    // length, it asks for an inventory at least every twelve months (GAPS 179): its article comes from fiscalYearLength
+    const length = fiscalYearLength({ start: startDate, end: endDate })
+    const article = length.applicable ? ` (${length.sources.map((s) => s.label).join(', ')})` : ''
     warnings.push(
-      "Un exercice dure normalement 12 mois (Code de commerce, art. L123-12). Une autre durée n'est possible que pour le premier exercice ou après un changement de date de clôture.",
+      `Hors premier exercice, un exercice va d'une date de clôture à la suivante, en principe un an\u00a0: une autre durée suppose un changement de date de clôture. Aucun texte ne fixe cette durée, la loi impose un inventaire au moins une fois tous les douze mois${article}.`,
     )
   }
   const inventory = fiscalYearInventoryNotice(startDate, endDate)

@@ -186,7 +186,14 @@ export async function deleteDepreciationRecord(companyId: string, fixedAssetId: 
  */
 const ALLOWANCE_LEVELS: readonly AllowanceLevel[] = ['operating', 'financial', 'exceptional']
 const ALLOWANCE_DEBITS = ALLOWANCE_LEVELS.map((level) => depreciationAllowanceAccounts({ element: 'depreciation', level }).debit.number)
-const ALLOWANCE_CREDIT = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' }).credit?.number ?? '28'
+const ALLOWANCE_CREDIT = allowanceCredit()
+
+/** Account credited by a depreciation allowance (28, PCG art. 1221-68): the law always names it for depreciation. */
+function allowanceCredit(): string {
+  const credit = depreciationAllowanceAccounts({ element: 'depreciation', level: 'operating' }).credit
+  if (!credit) throw new Error('@kledg/law names no account credited by a depreciation allowance (PCG art. 1221-68)')
+  return credit.number
+}
 const ALLOWANCE_DEBITS_FR = `${ALLOWANCE_DEBITS.slice(0, -1).join(', ')} ou ${ALLOWANCE_DEBITS[ALLOWANCE_DEBITS.length - 1]}`
 const isAllowanceDebit = (code: string) => ALLOWANCE_DEBITS.some((root) => code.startsWith(root))
 const isAllowanceCredit = (code: string) => code.startsWith(ALLOWANCE_CREDIT)

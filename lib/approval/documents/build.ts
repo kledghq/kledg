@@ -127,12 +127,18 @@ function categorySplit(
   d: { amountCents: number; byCategory?: ReadonlyArray<{ category: string; amountCents: number; eligibleCents: number | null }> },
   byCategory: boolean,
   subjectToCorporateTax: boolean,
+  asOf: string,
 ): string {
   if (!byCategory || d.amountCents <= 0 || !d.byCategory || d.byCategory.length === 0) return ''
   const parts = d.byCategory.map((c) => {
     if (c.amountCents <= 0) return `${c.category}\u00a0: aucun dividende`
     const given = c.eligibleCents ?? (subjectToCorporateTax ? null : 0)
-    const split = given == null ? '' : `, dont ${eur(Math.min(given, c.amountCents))} éligibles et ${eur(c.amountCents - Math.min(given, c.amountCents))} non éligibles`
+    if (given == null) return `${c.category}\u00a0: ${eur(c.amountCents)}`
+    // The part not eligible is the law's (priorDividendsRecall, CGI art. 243 bis)
+    const eligible = Math.min(given, c.amountCents)
+    const law = priorDividendsRecall({ asOf, distributedCents: c.amountCents, eligibleCents: eligible })
+    if (!law.applicable) throw new RangeError(`No version of CGI art. 243 bis on ${asOf}`)
+    const split = `, dont ${eur(eligible)} éligibles et ${eur(law.notEligibleCents)} non éligibles`
     return `${c.category}\u00a0: ${eur(c.amountCents)}${split}`
   })
   return `\u00a0; par catégorie de titres, ${parts.join('\u00a0; ')}`
@@ -236,7 +242,7 @@ function allocationParagraphs(plan: AllocationPlan, input: Input, subject: strin
       })
       blocks.push({
         kind: 'list',
-        items: [...details.priorDividends].sort((a, b) => b.year - a.year).map((d) => `exercice ${d.year} : ${d.amountCents > 0 ? eur(d.amountCents) : 'aucun dividende'}${allowanceSplit(d, details.meeting.date ?? context.today, pack.subjectToCorporateTax)}${categorySplit(d, pack.priorDividendsByCategory, pack.subjectToCorporateTax)}`),
+        items: [...details.priorDividends].sort((a, b) => b.year - a.year).map((d) => `exercice ${d.year} : ${d.amountCents > 0 ? eur(d.amountCents) : 'aucun dividende'}${allowanceSplit(d, details.meeting.date ?? context.today, pack.subjectToCorporateTax)}${categorySplit(d, pack.priorDividendsByCategory, pack.subjectToCorporateTax, details.meeting.date ?? context.today)}`),
       })
     }
   }

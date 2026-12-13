@@ -36,6 +36,7 @@ import { createEntryInTx, deleteDraftEntryInTx } from '@/lib/accounting/services
 import { calendarDay } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
+import { isCollectiveAccountOf } from '@/lib/tiers/rules'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { accountByRoot, accountsByCode } from './ledger-accounts'
 import { INVOICE_NOT_FOUND, invoiceName, lockInvoice } from './manage-invoices.service'
@@ -107,7 +108,7 @@ async function loadForWriteOff(db: Db, companyId: string, invoiceId: string) {
   if (!invoice.entry) throw new ConflictError(`${name} n’est pas comptabilisée : il n’y a pas de créance à passer en perte.`)
   if (invoice.writeOffEntryId) throw new ConflictError(`${name} est déjà passée en perte.`)
   if (invoice.entry.status !== 'validated') throw new ConflictError(`Validez d’abord l’écriture de ${name.replace(/^La/, 'la')} : une créance se passe en perte sur une écriture définitive.`)
-  const tiersLine = invoice.entry.lines.find((l) => l.account.code.startsWith('41') && l.auxiliaryAccountNumber === invoice.tiers.auxiliaryAccountNumber)
+  const tiersLine = invoice.entry.lines.find((l) => isCollectiveAccountOf('CUSTOMER', l.account.code) && l.auxiliaryAccountNumber === invoice.tiers.auxiliaryAccountNumber)
   if (!tiersLine) throw new ConflictError('L’écriture de cette facture n’a plus de ligne de tiers : vérifiez-la dans Écritures.')
   if (tiersLine.letteringCode) throw new ConflictError(`${name} est lettrée (${tiersLine.letteringCode}) : elle est payée, il n’y a rien à passer en perte.`)
   const totalInclTaxCents = cents(invoice.totalInclTax)

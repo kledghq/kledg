@@ -173,7 +173,7 @@ describe('citations of company law (GAPS 58)', () => {
     )
     const simplified = old.confidentiality.choices.find((c) => c.value === 'simplified')!
     expect(simplified.available).toBe(false)
-    expect(simplified.reason).toMatch(/24 mai 2019/)
+    expect(simplified.reason).toMatch(/L. 232-25 du Code de commerce en vigueur le 20 mai 2019 n’ouvre pas cette option/)
     expect(idsOf(old.documents.find((d) => d.id === 'confidentiality')!.sources)).toContain('LEGIARTI000031013036')
   })
 })

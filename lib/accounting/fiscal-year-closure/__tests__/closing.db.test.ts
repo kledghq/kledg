@@ -919,17 +919,16 @@ describe.skipIf(!available)('result allocation (affectation du résultat)', () =
     expect(amounts).toEqual({ '120': 8600, '1061': -430, '1063': -1000, '457': -7170 })
   })
 
-  it('refuses a distribution that brings the equity below the capital plus the non-distributable reserves (GAPS 61, C. com. L. 232-11 al. 3)', async () => {
+  it('counts uncalled capital (109) as an asset, not a deduction from equity (PCG art. 821-1, balanceSheetPlacement; GAPS 61 limit in compute.test.ts)', async () => {
     const { c, next } = await closedSas()
-    // Capital raised by 2 000 € not yet called (109): capital 12 000 €, equity still 18 600 €
+    // Capital raised by 2 000 € not yet called (109): capital 12 000 €, and 2 000 € of receivable on the asset side
     const uncalled = await prisma.account.create({ data: { companyId: c.id, fiscalYearId: next, code: '109', label: 'Actionnaires : capital souscrit - non appelé', isPCG: true } })
     const capital = await prisma.account.findFirstOrThrow({ where: { companyId: c.id, fiscalYearId: next, code: '101' } })
     await book(c, 'OD', '2026-02-01', [['109', 2000, 0], ['101', 0, 2000]], { fiscalYearId: next, accounts: new Map([['109', uncalled.id], ['101', capital.id]]) })
-    // Distributable profit 8 170 €, but 18 600 - (12 000 + 430) = 6 170 € at most may leave the equity
-    const refused = await allocateResult(c.id, next, { date: '2026-06-15', dividendsCents: 617_001, otherReservesCents: 0 }).then(() => null, (e: unknown) => e)
+    // Equity 20 600 €, capital and legal reserve 12 430 €: the whole distributable profit of 8 170 € may leave it
+    const refused = await allocateResult(c.id, next, { date: '2026-06-15', dividendsCents: 817_001, otherReservesCents: 0 }).then(() => null, (e: unknown) => e)
     expect(handleError(refused).statusCode).toBe(400)
-    expect(handleError(refused).message).toMatch(/6\s170,00\s€ au plus.*L\. 232-11, al\. 3/)
-    await allocateResult(c.id, next, { date: '2026-06-15', dividendsCents: 617_000, otherReservesCents: 0 })
+    await allocateResult(c.id, next, { date: '2026-06-15', dividendsCents: 817_000, otherReservesCents: 0 })
     expect(await prisma.accountingEntry.count({ where: { fiscalYearId: next, reference: 'AFF-2025' } })).toBe(1)
   })
 

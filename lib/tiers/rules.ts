@@ -33,6 +33,11 @@ const COLLECTIVE_PREFIX: Record<TiersKindValue, string> = {
   SUPPLIER: DEFAULT_COLLECTIVE.SUPPLIER.slice(0, 2),
 }
 
+/** Whether an account is a collective account of the kind: under 41 for customers, 40 for suppliers (the group of 411 and 401). */
+export function isCollectiveAccountOf(kind: TiersKindValue, code: string): boolean {
+  return code.startsWith(COLLECTIVE_PREFIX[kind])
+}
+
 export function normalizeAuxiliaryNumber(value: string): string {
   return value.trim().toUpperCase()
 }

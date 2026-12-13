@@ -21,6 +21,7 @@
  * is a separate entry of the next year, voted by the shareholders.
  */
 
+import { accountNumber } from '@kledg/law'
 import { sealFiscalYearInTx } from '@/lib/accounting/integrity/ledger-integrity.service'
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
@@ -158,6 +159,14 @@ export async function closeFiscalYear(
           if (!differences) throw new ClosingRefused([openingUncheckedMessage(next.year, nextStart)])
           if (differences.length > 0) throw new ClosingRefused([openingDifferencesMessage(fiscalYear.year, next.year, differences)])
         } else if (opening.length > 0) {
+          // The opening balance sheet is the closing one (L123-19, openingMatchesClosing of @kledg/law): the computed lines against the balances after closing
+          const nextStart = calendarDayOf(next.startDate)!
+          const closingSheet = applyLines(balances, closing.lines).filter((b) => accountNumber(b.code).kind === 'balanceSheet')
+          const openingByAccount = new Map<string, number>()
+          for (const line of opening) openingByAccount.set(line.code, (openingByAccount.get(line.code) ?? 0) + line.debitCents - line.creditCents)
+          const differences = openingDifferences(nextStart, closingSheet, openingByAccount)
+          if (!differences) throw new ClosingRefused([openingUncheckedMessage(next.year, nextStart)])
+          if (differences.length > 0) throw new ClosingRefused([openingDifferencesMessage(fiscalYear.year, next.year, differences)])
           const journal = await ensureJournal(tx, companyId, OPENING_JOURNAL)
           const labels = new Map(balances.map((b) => [b.code, b.label ?? '']))
           labels.set(PROFIT_ACCOUNT.code, PROFIT_ACCOUNT.label)

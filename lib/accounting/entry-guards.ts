@@ -84,14 +84,19 @@ export function assertEntryWritableInFiscalYear(
   action: EntryWriteAction = 'create',
 ): void {
   if (!fiscalYear) throw new NotFoundError('Exercice introuvable pour cette écriture')
-  if (isFiscalYearClosed(fiscalYear)) {
-    throw new ConflictError(
-      `L'exercice ${fiscalYear.year} est clôturé : aucune écriture ne peut y être ${ACTION_LABELS[action]}.`,
-    )
-  }
   const day = calendarDayOf(date)
-  if (!day) throw new ValidationError("Date de l'écriture invalide")
   const { start, end } = fiscalYearDays(fiscalYear)
+  if (isFiscalYearClosed(fiscalYear)) {
+    // A closed year is closed through its last day: an operation dated in it is recorded on the first day after it
+    // (PCG art. 1031-4, entryRecordingDate), so nothing is written, changed or deleted in the year itself
+    const recording = day ? entryRecordingDate({ operationDate: day, firstOpenDay: addIsoDays(end, 1) }) : null
+    if (action === 'delete' || !recording || recording.occurrenceDateRequired) {
+      throw new ConflictError(
+        `L'exercice ${fiscalYear.year} est clôturé : aucune écriture ne peut y être ${ACTION_LABELS[action]}.`,
+      )
+    }
+  }
+  if (!day) throw new ValidationError("Date de l'écriture invalide")
   if (!isDayWithin(day, start, end)) {
     throw new ValidationError(
       `La date du ${formatIsoDateFr(day)} est hors de l'exercice ${fiscalYear.year} (du ${formatIsoDateFr(start)} au ${formatIsoDateFr(end)}).`,

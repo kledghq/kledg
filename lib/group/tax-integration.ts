@@ -56,8 +56,8 @@
  *    have to be reviewed in that light.
  */
 
-import { deficitCarryForward, dividendCostShare, groupDividendDeduction, groupHolding, groupMemberExercice } from '@kledg/law'
-import { held, reducedRateCeiling, reducedRateTurnover, roundToEuro, socialContributionOf, taxAtRates } from '@/lib/corporate-tax/rules'
+import { corporateTax, deficitCarryForward, dividendCostShare, groupDividendDeduction, groupHolding, groupMemberExercice } from '@kledg/law'
+import { held, roundToEuro, socialContributionOf } from '@/lib/corporate-tax/rules'
 import { formatCentsFr } from '@/lib/utils/money'
 
 const INTEGRATION_SOURCES = {
@@ -311,14 +311,20 @@ const STATUS_REASON: Record<Exclude<IntegrationCompanyInput['status'], 'ready'>,
 }
 
 function taxOfGroup(asOf: string, taxableProfitCents: number, turnoverCents: number, parent: IntegrationCompanyInput): IntegrationTax {
-  // Twelve-month exercices (art. 223 A): the group's chiffre d'affaires and the rates of the parent's closing day (@kledg/law)
+  // Twelve-month exercices (art. 223 A): IS of the result d'ensemble at the rates of the parent's closing day, with the
+  // group's chiffre d'affaires and the parent's capital conditions (corporateTax of @kledg/law, CGI art. 219, I)
   const twelveMonths = { months: 12, days: 365 }
-  const { turnoverOk } = reducedRateTurnover(asOf, turnoverCents, twelveMonths)
+  const lawWith = (capitalFullyPaidUp: boolean, heldByNaturalPersons75: boolean) =>
+    held(
+      corporateTax({ asOf, taxableProfitCents, turnoverCents, length: { months: 12 }, capitalFullyPaidUp, heldByNaturalPersons75 }),
+      'l’impôt sur les sociétés du groupe (CGI, art. 219, I et 223 A)',
+      asOf,
+    )
+  const ifMet = lawWith(true, true)
   const answers = [parent.capitalPaidUp, parent.naturalPersons75]
-  const eligible = !turnoverOk || answers.includes(false) ? false : answers.includes(null) ? null : true
-  const ceilingCents = reducedRateCeiling(asOf, twelveMonths)
-  const tax = taxAtRates(asOf, taxableProfitCents, eligible === true, ceilingCents)
-  const ifEligibleCents = eligible === null ? taxAtRates(asOf, taxableProfitCents, true, ceilingCents).taxCents : null
+  const eligible = !ifMet.reducedRateApplies || answers.includes(false) ? false : answers.includes(null) ? null : true
+  const tax = eligible === true ? ifMet : lawWith(parent.capitalPaidUp === true, parent.naturalPersons75 === true)
+  const ifEligibleCents = eligible === null ? ifMet.taxCents : null
   const social = socialContributionOf(asOf, { taxCents: tax.taxCents, turnoverCents, duration: twelveMonths, capitalPaidUp: parent.capitalPaidUp, naturalPersons75: parent.naturalPersons75 })
   const exempt = social.exempt
   const socialCents = social.cents

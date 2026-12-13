@@ -9,7 +9,8 @@
  * for natural persons: birth data and addresses stay on their record.
  */
 
-import { resultAllocationAccounts, resultPendingAllocation } from '@kledg/law'
+import { accountNumber, resultAllocationAccounts, resultPendingAllocation, salesInvoiceAccounts } from '@kledg/law'
+import { equityOfBalances } from '@/lib/accounting/equity-accounts'
 import { prisma } from '@/lib/prisma'
 import { ownedFiscalYear } from '@/lib/accounting/manage-fiscal-years.service'
 import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
@@ -21,7 +22,6 @@ import { parseDeadlineSettings } from '@/lib/deadlines/settings'
 import { formatAddress } from '@/lib/utils/address'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { toCents } from '@/lib/utils/money'
-import { equityFromBalances } from './equity'
 import { buildApprovalPack, type ApprovalContext, type ApprovalPack } from './pack'
 import { ApprovalDetailsSchema, emptyDetails, type ApprovalDetails } from './schemas'
 import { fiscalYearMonths } from './size'
@@ -31,6 +31,8 @@ import { annexeTitle } from '@/lib/annexe/annexe-document'
 import type { GroupAccess } from '@/lib/management-fees/access'
 
 const day = (value: Date) => calendarDayOf(value) as string
+/** The account a sales invoice credits (70). */
+const SALES_ACCOUNT = salesInvoiceAccounts().sales.number
 
 interface YearRow {
   id: string
@@ -48,37 +50,39 @@ interface YearRow {
 async function yearFigures(companyId: string, fy: YearRow) {
   const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code] })
   const credit = (test: (code: string) => boolean) => rows.filter((r) => test(r.code)).reduce((s, r) => s + r.creditCents - r.debitCents, 0)
-  const result = credit((c) => c.startsWith('6') || c.startsWith('7'))
+  // Capitaux propres, capital (poste Capital) and écart de réévaluation (poste Ecarts de réévaluation) as the balance sheet
+  // places the accounts (balanceSheetPlacement, PCG art. 821-1), the result of classes 6 and 7 (accountNumber) included
+  const equity = equityOfBalances(rows, day(fy.endDate))
+  const result = equity.incomeStatementResultCents
   // Accounts of the allocation (PCG art. 1211-10 to 1211-12, @kledg/law resultAllocationAccounts): 1061 legal reserve, 110 and 119
   // report à nouveau, 1062 and 1063 non-distributable reserves, 1068 free reserves, 120 and 129 the result not yet allocated
   const profitAccounts = resultAllocationAccounts({ form: 'company', profit: true })
   const lossAccounts = resultAllocationAccounts({ form: 'company', profit: false })
   const reserves = profitAccounts.reserves
-  // LAW-MISSING: the capital (101) and the revaluation reserve (105) of C. com. L232-11 al. 3, PCG art. 1141-1 (resultAllocationAccounts names the reserves of 106 only)
-  const CAPITAL = '101'
-  const REVALUATION = '105'
   const balances: AllocationBalances = {
     resultCents: result,
     legalReserveCents: Math.max(0, credit((c) => c.startsWith(reserves.legal.number))),
-    capitalCents: Math.max(0, credit((c) => c.startsWith(CAPITAL))),
+    capitalCents: equity.capitalCents,
     retainedEarningsCents: Math.max(0, credit((c) => c.startsWith(profitAccounts.unallocated.number))),
     priorLossesCents: Math.max(0, -credit((c) => c.startsWith(lossAccounts.unallocated.number))),
     // L232-11 al. 3: reserves that cannot be distributed (legal, indisponibles, statutaires, écart de réévaluation) and those at the meeting's disposal
-    nonDistributableReservesCents: [reserves.legal.number, reserves.unavailable.number, reserves.statutory.number, REVALUATION].reduce((s, prefix) => s + Math.max(0, credit((c) => c.startsWith(prefix))), 0),
+    nonDistributableReservesCents:
+      [reserves.legal.number, reserves.unavailable.number, reserves.statutory.number].reduce((s, prefix) => s + Math.max(0, credit((c) => c.startsWith(prefix))), 0) +
+      Math.max(0, equity.revaluationCents),
     freeReservesCents: Math.max(0, credit((c) => c.startsWith(reserves.other.number))),
   }
   // 120 / 129 carried forward and not allocated yet: the part of account 12 that is not the result of the year (PCG art. 1211-12,
   // resultPendingAllocation). The balances are read before this year's closing entry, which would carry the result to 12.
-  const productsCents = credit((c) => c.startsWith('7'))
-  const chargesCents = -credit((c) => c.startsWith('6'))
+  const ofClass = (accountClass: number) => (c: string) => accountNumber(c).accountClass === accountClass
+  const productsCents = credit(ofClass(7))
+  const chargesCents = -credit(ofClass(6))
   const account12Cents = credit((c) => c.startsWith(profitAccounts.result.number) || c.startsWith(lossAccounts.result.number)) + productsCents - chargesCents
   const unallocatedPreviousCents = resultPendingAllocation({ account12BalanceCents: account12Cents, productsCents, chargesCents }).earlierResultCents
-  const revenueCents = credit((c) => c.startsWith('70'))
-  // Capitaux propres (PCG art. 1141-1): classes 10 to 14, with the result of the year not yet allocated
-  const { equityCents } = equityFromBalances(rows)
-  balances.equityCents = equityCents
+  // Turnover: the sales accounts a sales invoice credits (70, salesInvoiceAccounts, PCG art. 1214-41)
+  const revenueCents = credit((c) => c.startsWith(SALES_ACCOUNT))
+  balances.equityCents = equity.equityCents
   const sheet = await generateBalanceSheet(companyId, fy.id, 'complete')
-  return { balances, unallocatedPreviousCents, revenueCents, equityCents, totalAssetsCents: toCents(sheet.actifTotal) ?? 0 }
+  return { balances, unallocatedPreviousCents, revenueCents, equityCents: equity.equityCents, totalAssetsCents: toCents(sheet.actifTotal) ?? 0 }
 }
 
 /**
@@ -108,6 +112,7 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
         shareCapital: true,
         totalShares: true,
         isHolding: true,
+        foundationDate: true,
         corporateTaxRegime: true,
         deadlineSettings: true,
         address: { select: { street: true, street2: true, postalCode: true, city: true, country: true } },
@@ -143,6 +148,7 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
       isHolding: company.isHolding,
       corporateTaxRegime: company.corporateTaxRegime,
       accountsFiledOnline: parseDeadlineSettings(company.deadlineSettings).accountsFiledOnline,
+      foundedOn: company.foundationDate ? day(company.foundationDate) : null,
     },
     fiscalYear: { id: fiscalYear.id, year: fiscalYear.year, startDate: day(fiscalYear.startDate), endDate: day(fiscalYear.endDate), isClosed: fiscalYear.isClosed },
     followingYears: following.map((y) => ({ startDate: day(y.startDate), endDate: day(y.endDate) })),

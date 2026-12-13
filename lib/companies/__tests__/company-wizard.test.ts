@@ -1,6 +1,6 @@
 /**
  * Company creation wizard: validation shared by the form and the API, and
- * the first fiscal year rules (Code de commerce art. L123-12: twelve months;
+ * the first fiscal year rules (Code de commerce art. L123-12: an inventory every twelve months;
  * no maximum, an interim inventory past twelve months; CGI art. 209, I: first
  * tax period ends at the latest on 31 December of the year after creation).
  */
@@ -88,10 +88,12 @@ describe('checkFirstFiscalYear', () => {
     ).toMatch(/avant la date de création/)
   })
 
-  it('expects 12 months for the exercice of an existing company (Code de commerce art. L123-12)', () => {
+  it('expects a year for the exercice of an existing company, without making L123-12 set it (GAPS 179)', () => {
     const existing = { isFirst: false, subjectToCorporateTax: true }
     expect(checkFirstFiscalYear({ ...existing, startDate: '2026-01-01', endDate: '2026-12-31' }).warnings).toEqual([])
-    expect(checkFirstFiscalYear({ ...existing, startDate: '2026-01-01', endDate: '2027-03-31' }).warnings[0]).toMatch(/L123-12/)
+    const warning = checkFirstFiscalYear({ ...existing, startDate: '2026-01-01', endDate: '2027-03-31' }).warnings[0]
+    expect(warning).toMatch(/Aucun texte ne fixe cette durée, la loi impose un inventaire au moins une fois tous les douze mois \(Code de commerce, art\. L123-12\)/)
+    expect(warning).not.toMatch(/normalement 12 mois/)
   })
 })
 

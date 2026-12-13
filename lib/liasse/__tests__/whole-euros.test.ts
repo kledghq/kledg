@@ -210,7 +210,7 @@ describe('2054-SD, 2055-SD and the disposals in whole euros', () => {
   })
 
   it('2055: the same for the depreciation (form2055Depreciation)', () => {
-    const rows = depreciationRows(FORM_2055, depreciation, '2026-12-31')
+    const rows = depreciationRows(FORM_2055, depreciation, '2026-12-31', '2055')
     expect([rows.find((r) => r.id === 'transport')!.boxes.closing, rows.find((r) => r.id === 'grandTotal')!.boxes.allowance, rows.find((r) => r.id === 'grandTotal')!.boxes.closing]).toEqual([8002, 4602, 8603])
   })
 

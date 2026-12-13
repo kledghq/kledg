@@ -10,6 +10,7 @@ import { SOURCES } from './sources'
 /** Banking (payments, account keeping) and insurance operations, exempt today (vatExemption of @kledg/law). */
 const BANKING = exemptionToday({ kind: 'money_transfer' })
 const INSURANCE = exemptionToday({ kind: 'insurance' })
+const CREDIT_EXEMPTION = exemptionToday({ kind: 'credit' })
 
 // LAW-MISSING: the bank's option for VAT on banking operations, CGI art. 260 B (vatExemption gives optionPossible false for them)
 const BANK_FEES_WHY =
@@ -97,7 +98,7 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     description: 'Agios et intérêts du découvert prélevés par la banque, en intérêts bancaires (6616).',
     conditions: [DEBIT, labelMatches('\\b(agios|int.r.ts d.biteurs)\\b', 'AGIOS, INTERETS DEBITEURS')],
     lines: [noVatLine('6616')],
-    vat: { treatment: 'none', why: 'Intérêts : opération bancaire exonérée de TVA (CGI art. 261 C, 1°).' },
+    vat: { treatment: 'none', why: `Intérêts : opération de crédit exonérée de TVA (${CREDIT_EXEMPTION.provision}).` },
     sources: [SOURCES.bankFees],
     samples: { match: ['AGIOS TRIMESTRIELS', 'INTERETS DEBITEURS 3EME TRIM', 'Intérêts débiteurs'], noMatch: ['INTERETS CREDITEURS'] },
   },

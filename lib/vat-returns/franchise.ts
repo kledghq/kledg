@@ -202,18 +202,40 @@ export interface FranchiseCheck {
   message: string | null
 }
 
+/** Turnover in the shape franchiseEligibility reads for the activity. */
+function turnoverOf(activity: FranchiseActivity, totalCents: number, servicesCents: number) {
+  return activity === 'general' ? { allCents: totalCents, servicesCents } : { professionalCents: totalCents, otherCents: servicesCents }
+}
+
+const ZERO_TURNOVER = { totalCents: 0, servicesCents: 0 }
+
 export function checkFranchiseCeilings(input: FranchiseCheckInput): FranchiseCheck | null {
   const year = Number(input.asOf.slice(0, 4))
   const ceilingsNow = franchiseCeilingsOn(input.activity, input.asOf)
   // The previous-year ceiling is the one in force on 1 January of the current year (it decides the franchise of that year)
   const ceilingsPrevious = franchiseCeilingsOn(input.activity, `${year}-01-01`) ?? ceilingsNow
   if (!ceilingsNow || !ceilingsPrevious) return null
+  // Whether a ceiling is passed: franchiseEligibility decides (CGI 293 B, I and II; CIBS L233-3), read on `day`
+  const lawOn = (day: string, previousYear: { totalCents: number; servicesCents: number }, currentYear: { totalCents: number; servicesCents: number }) => {
+    const law = franchiseEligibility({
+      asOf: day,
+      activity: input.activity,
+      previousYear: turnoverOf(input.activity, previousYear.totalCents, previousYear.servicesCents),
+      currentYear: turnoverOf(input.activity, currentYear.totalCents, currentYear.servicesCents),
+    })
+    return law.applicable ? law : null
+  }
+  // LAW-MISSING: the comparison with a ceiling prorated for the year the activity started (CGI art. 293 D, III; CIBS art.
+  // L233-13): franchiseEligibility takes no start of activity, so a prorated year is compared here
+  const proratedYear = (y: number) => !!input.activityStart && Number(input.activityStart.slice(0, 4)) === y
 
   const previous: CeilingStatus[] = (['total', 'services'] as const).map((kind) => {
     const ceilingCents = proratedCeiling(ceilingsPrevious[kind].previousCents, year - 1, input.activityStart)
     const turnoverCents = kind === 'total' ? input.previousYear.totalCents : input.previousYear.servicesCents
     return { kind, ceilingCents, turnoverCents, exceeded: turnoverCents > ceilingCents }
   })
+  const previousLaw = proratedYear(year - 1) ? null : lawOn(`${year}-01-01`, input.previousYear, ZERO_TURNOVER)
+  const previousExceeded = previousLaw ? previousLaw.exceededPreviousYear : previous.some((c) => c.exceeded)
 
   // Current year: the first day the running total passes a ceiling ("à compter de la date du dépassement")
   const days = [...input.currentYear].filter((d) => d.day.startsWith(`${year}-`) && d.day <= input.asOf).sort((a, b) => a.day.localeCompare(b.day))
@@ -225,7 +247,9 @@ export function checkFranchiseCeilings(input: FranchiseCheckInput): FranchiseChe
   for (const d of days) {
     total += d.totalCents
     services += d.servicesCents
-    if (crossedOn === null && (total > ceilingTotal || services > ceilingServices)) crossedOn = d.day
+    if (crossedOn !== null) continue
+    const law = proratedYear(year) ? null : lawOn(d.day, ZERO_TURNOVER, { totalCents: total, servicesCents: services })
+    if (law ? law.exceededCurrentYear : total > ceilingTotal || services > ceilingServices) crossedOn = d.day
   }
   const current: CeilingStatus[] = [
     { kind: 'total', ceilingCents: ceilingTotal, turnoverCents: total, exceeded: total > ceilingTotal },
@@ -233,14 +257,16 @@ export function checkFranchiseCeilings(input: FranchiseCheckInput): FranchiseChe
   ]
   // Exceeded once, the franchise has ended even if credit notes bring the total back under the ceiling
   const currentExceeded = crossedOn !== null
+  // The article that ends the franchise, from the version the law reads on the day (CGI 293 B until 2026, CIBS L233-3 from 2027)
+  const version = lawOn(input.asOf, ZERO_TURNOVER, ZERO_TURNOVER)?.version
 
   const lawyer = input.activity === 'lawyer_author_performer'
   const label = (kind: 'total' | 'services') => (kind === 'total' ? (lawyer ? 'opérations de la profession' : 'chiffre d’affaires total') : lawyer ? 'autres opérations' : 'prestations de services')
   const sources = [...new Map([...ceilingsPrevious.sources, ...ceilingsNow.sources].map((source) => [source.url + source.label, source])).values()]
-  const legalEnd = year >= 2027 ? 'CIBS, art. L233-3' : 'CGI, art. 293 B'
+  const legalEnd = version === 'Cibs' ? 'CIBS, art. L233-3' : 'CGI, art. 293 B'
 
-  if (previous.some((c) => c.exceeded)) {
-    const over = previous.find((c) => c.exceeded) as CeilingStatus
+  if (previousExceeded) {
+    const over = previous.find((c) => c.exceeded) ?? previous[0]
     return {
       year,
       activity: input.activity,

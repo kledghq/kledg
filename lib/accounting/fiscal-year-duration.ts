@@ -22,5 +22,6 @@ export function fiscalYearInventoryNotice(startDay: string, endDay: string): str
     return `Durée de l'exercice non vérifiée : Kledg ne connaît pas la version de l'article L123-12 du Code de commerce en vigueur le ${formatIsoDateFr(startDay)}.`
   }
   if (!length.interimInventoryRequired) return null
-  return `Exercice de plus de douze mois : un inventaire est à établir au plus tard le ${formatIsoDateFr(length.inventoryDueBy)}, avant la clôture (Code de commerce, art. L123-12, « au moins une fois tous les douze mois »).`
+  const article = length.sources.map((s) => s.label).join(', ')
+  return `Un inventaire est à établir au plus tard le ${formatIsoDateFr(length.inventoryDueBy)}, avant la clôture du ${formatIsoDateFr(endDay)} (${article}).`
 }

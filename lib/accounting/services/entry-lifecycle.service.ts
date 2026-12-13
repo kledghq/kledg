@@ -18,6 +18,9 @@
 import { entryCanChange, entryMentions } from '@kledg/law'
 import { writeAuditLogInTx } from '@/lib/audit/in-transaction'
 import { CLOSING_JOURNAL, OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
+import { applyLines, computeClosingEntry, computeOpeningEntry } from '@/lib/accounting/fiscal-year-closure/closing-entries'
+import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
+import { loadRecordedOpening, openingDifferences } from '@/lib/accounting/fiscal-year-closure/recorded-opening'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
@@ -629,13 +632,19 @@ export interface ReverseEntryOptions {
 
 /**
  * Entries that are never reversed (#126): the closing entry (journal CL),
- * and the à-nouveaux of a year whose previous year is closed. They bring
- * forward the closing balances of that year, and the opening balance sheet
- * must be its closing balance sheet (Code de commerce art. L123-19). Before
+ * and the à-nouveaux of a year whose previous year is closed when their
+ * reversal would leave an opening balance sheet that is not the closing one
+ * of that year (Code de commerce art. L123-19, `openingMatchesClosing` of
+ * @kledg/law through openingDifferences): reversing a duplicate opening
+ * entry is accepted, as it brings the opening back to the closing. Before
  * that closing (balances entered by hand, an imported FEC), they can still
  * be corrected.
  */
-async function assertReversible(db: Db, companyId: string, original: { journalId: string; fiscalYearId: string; entryNumber: string }): Promise<void> {
+async function assertReversible(
+  db: Db,
+  companyId: string,
+  original: { id: string; journalId: string; fiscalYearId: string; entryNumber: string; lines: ReadonlyArray<{ debit: Prisma.Decimal; credit: Prisma.Decimal; account: { code: string } }> },
+): Promise<void> {
   const journal = await db.journal.findFirst({ where: { id: original.journalId, companyId }, select: { code: true } })
   if (journal?.code === CLOSING_JOURNAL.code) {
     throw new ConflictError(`L'écriture n° ${original.entryNumber} est l'écriture de clôture de l'exercice\u00a0: elle ne se contre-passe pas.`)
@@ -646,13 +655,19 @@ async function assertReversible(db: Db, companyId: string, original: { journalId
   const previousClosed = await db.fiscalYear.findFirst({
     where: { companyId, isClosed: true, endDate: { lt: year.startDate } },
     orderBy: { endDate: 'desc' },
-    select: { year: true },
+    select: { id: true, year: true },
   })
-  if (previousClosed) {
-    throw new ConflictError(
-      `L'écriture n° ${original.entryNumber} reprend les soldes de clôture de l'exercice ${previousClosed.year}\u00a0: elle ne se contre-passe pas, le bilan d'ouverture est le bilan de clôture de l'exercice précédent (Code de commerce art. L123-19). Corrigez par une écriture de l'exercice en cours.`,
-    )
-  }
+  if (!previousClosed) return
+  // The opening once this entry is reversed, against the closing balances of the closed year (L123-19)
+  const balances = await loadYearBalances(db, companyId, previousClosed.id)
+  const expected = computeOpeningEntry(applyLines(balances, computeClosingEntry(balances).lines))
+  const opening = (await loadRecordedOpening(db, companyId, original.fiscalYearId)) ?? new Map<string, number>()
+  for (const line of original.lines) opening.set(line.account.code, (opening.get(line.account.code) ?? 0) - ((parseCents(line.debit) ?? 0) - (parseCents(line.credit) ?? 0)))
+  const differences = openingDifferences(calendarDayOf(year.startDate)!, expected, opening)
+  if (differences && differences.length === 0) return
+  throw new ConflictError(
+    `L'écriture n° ${original.entryNumber} reprend les soldes de clôture de l'exercice ${previousClosed.year}\u00a0: elle ne se contre-passe pas, le bilan d'ouverture est le bilan de clôture de l'exercice précédent (Code de commerce art. L123-19). Corrigez par une écriture de l'exercice en cours.`,
+  )
 }
 
 /**

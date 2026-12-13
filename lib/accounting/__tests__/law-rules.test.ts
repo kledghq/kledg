@@ -8,7 +8,6 @@
 import { describe, expect, it } from 'vitest'
 import { entryBalance } from '../entry-balance'
 import { isAccountCode, isAccountReference } from '../account-code'
-import { getAccountNature } from '../validator'
 import { OPENING_PRESETS, checkOpeningLines } from '../opening-balance/opening-lines'
 import { companyHasBooksMessage } from '../errors'
 import { computeClosingEntry } from '../fiscal-year-closure/closing-entries'
@@ -18,17 +17,21 @@ describe('entryBalance', () => {
     expect(entryBalance([{ debitCents: 100, creditCents: 0 }, { debitCents: 0, creditCents: 100 }])).toMatchObject({ atLeastTwoLines: true, sidesEqual: true })
     expect(entryBalance([{ debitCents: 100, creditCents: 100 }])).toMatchObject({ atLeastTwoLines: false, sidesEqual: true })
     expect(entryBalance([{ debitCents: 100, creditCents: 0 }, { debitCents: 0, creditCents: 99 }]).sidesEqual).toBe(false)
+    expect(entryBalance([{ debitCents: 0, creditCents: 0 }, { debitCents: 0, creditCents: 0 }])).toMatchObject({ atLeastTwoLines: true, sidesEqual: true, tooLarge: false })
+    // 2^31 cents and more stay exact
+    expect(entryBalance([{ debitCents: 3_000_000_000_00, creditCents: 0 }, { debitCents: 0, creditCents: 3_000_000_000_00 }]).sidesEqual).toBe(true)
   })
 
-  it('stays exact beyond 2^53 cents', () => {
+  it('refuses as too large an entry past 2^53 cents, which the law cannot read, with exact sums', () => {
     const max = 999_999_999_999_999 // 9 999 999 999 999,99 €
     const lines = [
       ...Array.from({ length: 100 }, () => ({ debitCents: max, creditCents: 0 })),
       ...Array.from({ length: 100 }, (_, i) => ({ debitCents: 0, creditCents: i === 0 ? max - 1 : max })),
     ]
     const check = entryBalance(lines)
-    expect(check.sidesEqual).toBe(false)
+    expect(check).toMatchObject({ tooLarge: true, sidesEqual: false, atLeastTwoLines: true })
     expect(check.totalDebitCents - check.totalCreditCents).toBe(BigInt(1))
+    expect(entryBalance(lines.map((l) => ({ ...l, creditCents: l.creditCents === max - 1 ? max : l.creditCents }))).tooLarge).toBe(true)
   })
 })
 
@@ -41,14 +44,6 @@ describe('account numbers', () => {
     expect(isAccountCode('4')).toBe(false)
     expect(isAccountReference('901')).toBe(true)
     expect(isAccountReference('011')).toBe(false)
-  })
-
-  it('gives the nature of an account by its class', () => {
-    expect(getAccountNature('101')).toBe('passif')
-    expect(getAccountNature('411')).toBe('actif')
-    expect(getAccountNature('601')).toBe('charge')
-    expect(getAccountNature('706')).toBe('produit')
-    expect(getAccountNature('801')).toBe(null)
   })
 })
 

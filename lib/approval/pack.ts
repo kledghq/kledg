@@ -71,6 +71,8 @@ export interface ApprovalContext {
     corporateTaxRegime: string | null
     /** Deadline settings: accounts filed online by default. */
     accountsFiledOnline: boolean
+    /** Company.foundationDate: the day the company was formed (L223-30); null or absent when not recorded. */
+    foundedOn?: string | null
   }
   fiscalYear: { id: string; year: number; startDate: string; endDate: string; isClosed: boolean }
   /** The fiscal years of the company after this one, when Kledg holds them: closes of the equity deadlines (equity.ts). */
@@ -283,53 +285,50 @@ function isSubjectToCorporateTax(context: ApprovalContext, regime: ApprovalRegim
 /** The form of the approval and filing articles (@kledg/law `accountsApprovalDeadline`, `accountsFiling`); null for a société civile. */
 const DEADLINE_FORM: Record<ApprovalRegime['form'], ApprovalDeadlineForm | null> = { SARL: 'SARL', EURL: 'EURL', SAS: 'SAS', SASU: 'SASU', SA: 'SA', SCI: null }
 
-/** Size categories from the smallest: each one stays within the thresholds of the next (L123-16, L123-16-1). */
-const SIZE_RANK: Record<SizeCategory, number> = { micro: 0, small: 1, medium: 2, large: 3 }
+const SIZE_CATEGORIES = Object.keys(SIZE_LABELS) as SizeCategory[]
 
+/**
+ * The options of L232-25 (accountsConfidentiality of @kledg/law on the filing
+ * day) and, for a closed one, why: the fact without which the law would open
+ * it (the category, an entity of L123-16-2, the management of securities,
+ * a group within L233-16), each asked to the law with that fact changed.
+ * Membership of a group not said yet: an option is open when the law opens
+ * it whether or not the company belongs to one.
+ */
 function confidentialityChoices(category: SizeCategory | null, details: ApprovalDetails, context: ApprovalContext, filingDay: string): ConfidentialityChoice[] {
-  const excluded = details.excludedEntity
+  type Facts = { category: SizeCategory; excludedEntity: boolean; holdsSecurities: boolean; groupMember: boolean }
+  type Key = 'annualAccounts' | 'incomeStatement' | 'simplifiedPresentation'
   const choice = (value: ConfidentialityOption, label: string, why: string | null): ConfidentialityChoice => ({ value, label, available: why === null, reason: why })
-  // L232-25: the definitions nest (a micro-entreprise also "répond à la définition des petites entreprises" of L123-16,
-  // and a small one to that of the medium ones), so the options of al. 2 and 3 are open to the smaller categories too.
-  const notCategory = (needed: SizeCategory) =>
-    category === null ? 'Indiquez la catégorie de la société.' : SIZE_RANK[category] > SIZE_RANK[needed] ? `Réservé aux sociétés de catégorie ${SIZE_LABELS[needed].toLowerCase()}.` : null
-  // L232-25 al. 2 and 3: "appartenant à un groupe, au sens de l'article L. 233-16", that is controlling or controlled
-  // (exclusive or joint control, or significant influence), whether or not the group publishes consolidated accounts (L233-17).
-  const group =
-    details.groupMember === true
-      ? 'Exclu pour une société qui contrôle une autre société ou qui est contrôlée par une société, groupe au sens de l’article L. 233-16 du Code de commerce.'
-      : details.groupMember == null
-        ? 'Indiquez si la société contrôle une autre société ou est contrôlée par une société (C. com. art. L. 233-16).'
-        : null
-  const excludedWhy = excluded ? 'Exclu pour les entités de l’article L. 123-16-2 du Code de commerce.' : null
-  // Which options L232-25 opens on the filing day (accountsConfidentiality of @kledg/law); the reasons above say why one is closed
-  const law =
-    category !== null && details.groupMember != null
-      ? accountsConfidentiality({ asOf: filingDay, category, excludedEntity: excluded, holdsSecurities: context.company.isHolding, groupMember: details.groupMember })
-      : null
-  // GAPS 171: each option says why the law closes it, the simplified publication only since 24 May 2019 (al. 3)
+  const ask = (facts: Facts) => accountsConfidentiality({ asOf: filingDay, ...facts })
+  const unknown = `Kledg ne connaît pas la rédaction de l’article L. 232-25 du Code de commerce en vigueur le ${longDate(filingDay)}.`
   const closedByLaw = `L’article L. 232-25 du Code de commerce en vigueur le ${longDate(filingDay)} n’ouvre pas cette option à la société.`
-  const closed = (open: (l: { annualAccounts: boolean; incomeStatement: boolean; simplifiedPresentation: boolean }) => boolean, why: string | null, lawWhy: string = closedByLaw): string | null => {
-    if (why !== null || law === null) return why
-    if (!law.applicable) return `Kledg ne connaît pas la rédaction de l’article L. 232-25 du Code de commerce en vigueur le ${longDate(filingDay)}.`
-    return open(law) ? null : lawWhy
+  const reason = (key: Key): string | null => {
+    if (category === null) return 'Indiquez la catégorie de la société.'
+    const base = { category, excludedEntity: details.excludedEntity, holdsSecurities: context.company.isHolding }
+    const memberships = details.groupMember == null ? [true, false] : [details.groupMember]
+    const answers = memberships.map((groupMember) => ask({ ...base, groupMember }))
+    if (answers.some((a) => !a.applicable)) return unknown
+    const opens = (facts: Facts) => {
+      const r = ask(facts)
+      return r.applicable && r[key]
+    }
+    const facts: Facts = { ...base, groupMember: details.groupMember ?? false }
+    if (answers.every((a) => a.applicable && a[key])) return null
+    if (answers.some((a) => a.applicable && a[key])) return 'Indiquez si la société contrôle une autre société ou est contrôlée par une société (C. com. art. L. 233-16).'
+    const categories = SIZE_CATEGORIES.filter((c) => opens({ ...facts, category: c }))
+    if (categories.length > 0 && !categories.includes(category)) return `Réservé aux sociétés de catégorie ${categories.map((c) => SIZE_LABELS[c].toLowerCase()).join(' ou ')}.`
+    if (facts.excludedEntity && opens({ ...facts, excludedEntity: false })) return 'Exclu pour les entités de l’article L. 123-16-2 du Code de commerce.'
+    if (facts.holdsSecurities && opens({ ...facts, holdsSecurities: false })) return 'Exclu pour une société dont l’activité consiste à gérer des titres de participations ou des valeurs mobilières.'
+    if (facts.groupMember && opens({ ...facts, groupMember: false })) {
+      return 'Exclu pour une société qui contrôle une autre société ou qui est contrôlée par une société, groupe au sens de l’article L. 233-16 du Code de commerce.'
+    }
+    return closedByLaw
   }
   return [
     choice('none', 'Publication de tous les comptes', null),
-    choice(
-      'full',
-      'Comptes annuels non publiés (micro-entreprise)',
-      closed(
-        (l) => l.annualAccounts,
-        notCategory('micro') ?? excludedWhy ?? (context.company.isHolding ? 'Exclu pour une société dont l’activité consiste à gérer des titres de participations ou des valeurs mobilières.' : null),
-      ),
-    ),
-    choice('income_statement', 'Compte de résultat non publié (petite entreprise)', closed((l) => l.incomeStatement, notCategory('small') ?? excludedWhy ?? group)),
-    choice(
-      'simplified',
-      'Bilan et annexe publiés sous forme simplifiée (moyenne entreprise)',
-      closed((l) => l.simplifiedPresentation, notCategory('medium') ?? excludedWhy ?? group, 'La publication simplifiée n’existe que pour les comptes déposés depuis le 24 mai 2019 (C. com. art. L. 232-25, al. 3).'),
-    ),
+    choice('full', 'Comptes annuels non publiés (micro-entreprise)', reason('annualAccounts')),
+    choice('income_statement', 'Compte de résultat non publié (petite entreprise)', reason('incomeStatement')),
+    choice('simplified', 'Bilan et annexe publiés sous forme simplifiée (moyenne entreprise)', reason('simplifiedPresentation')),
   ]
 }
 
@@ -471,6 +470,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     secondCall: details.meeting.secondCall,
     statutoryRule: details.statutoryRule ?? null,
     sarlBefore2005: regime?.form === 'SARL' && details.sarlBefore2005,
+    formedOn: context.company.foundedOn ?? null,
     decisionDay: details.meeting.date ?? null,
     statutesExcludeSecondConsultation: regime?.form === 'SARL' && details.statutesExcludeSecondConsultation,
     saStatutoryQuorumPercent: regime?.form === 'SA' ? details.saStatutoryQuorumPercent : null,
@@ -603,8 +603,12 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   // A written consultation needs a clause of the statuts (SARL: L223-27 al. 1; société civile: C. civ. 1853; SAS: L227-9)
   // Société civile: only when the statuts provide it (C. civ. 1853, @kledg/law civilCompanyWrittenConsultation)
   const civilWritten = regime?.form === 'SCI' && mode === 'written' ? civilCompanyWrittenConsultation({ asOf: decisionDay, statutesProvideIt: details.statutesAllowWrittenConsultation }) : null
+  // SARL: the clause given to sarlWrittenConsultationAllowed (L223-27 al. 1); SAS: the clause of L227-9, no function holds it
+  const sarlWritten =
+    regime?.form === 'SARL' && mode === 'written' ? sarlWrittenConsultationAllowed({ asOf: decisionDay, statutesAllowIt: details.statutesAllowWrittenConsultation, accountsApproval: true }) : null
+  const writtenAnswer = civilWritten ?? sarlWritten
   const writtenClauseMissing =
-    mode === 'written' && (civilWritten ? !(civilWritten.applicable && civilWritten.allowed) : !details.statutesAllowWrittenConsultation)
+    mode === 'written' && (writtenAnswer ? !(writtenAnswer.applicable && writtenAnswer.allowed) : !details.statutesAllowWrittenConsultation)
       ? `Clause des statuts prévoyant la consultation écrite (${regime?.form === 'SCI' ? 'C. civ. art. 1853' : regime?.form === 'SAS' ? 'C. com. art. L. 227-9' : 'C. com. art. L. 223-27'})\u00a0: confirmez-la, ou choisissez l’assemblée`
       : null
   if (writtenClauseMissing) missingDecision.push(writtenClauseMissing)
@@ -660,9 +664,11 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (!details.managementReport.outlook) missingReport.push('Évolution prévisible et perspectives')
   const commercialReport = Boolean(regime && regime.form !== 'SCI')
   // Items of L232-1 II in the wording of the report day: mécénat (5° bis) from 2027-01-01, intangible resources (7°) for a large company
-  const itemsLaw = managementReport({ asOf: reportDayOf(context, details), category: category ?? 'micro', excludedEntity: false, holdsSecurities: false })
-  const patronageItem = commercialReport && itemsLaw.applicable && itemsLaw.items.patronage
-  const intangibleItem = commercialReport && category === 'large' && itemsLaw.applicable && itemsLaw.items.intangibleResources
+  // and the debt (1°) and risks (5°) items, with the company's category and exclusions (managementReport of @kledg/law)
+  const itemsLaw = category === null ? null : managementReport({ asOf: reportDayOf(context, details), category, excludedEntity: details.excludedEntity, holdsSecurities: context.company.isHolding })
+  const reportItems = itemsLaw?.applicable ? itemsLaw.items : null
+  const patronageItem = commercialReport && (reportItems?.patronage ?? false)
+  const intangibleItem = commercialReport && (reportItems?.intangibleResources ?? false)
   if (commercialReport) {
     const report = details.managementReport
     // L232-1 II: events after the closing and research and development are mentioned, "Aucun" when there are none.
@@ -671,9 +677,9 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     // The other items of L232-1 II and L233-6, asked when the law requires the report (a report written
     // voluntarily prints them when given).
     if (reportRequired === true) {
-      if (!report.debt) missingReport.push('Situation d’endettement de la société (C. com. art. L. 232-1, II, 1°)')
+      if (reportItems?.debtAnalysis !== false && !report.debt) missingReport.push('Situation d’endettement de la société (C. com. art. L. 232-1, II, 1°)')
       if (!report.branches) missingReport.push('Succursales existantes (écrivez « Aucune » s’il n’y en a pas, C. com. art. L. 232-1, II, 3°)')
-      if (!report.risks) missingReport.push('Principaux risques et incertitudes (C. com. art. L. 232-1, II, 5°)')
+      if (reportItems?.risks !== false && !report.risks) missingReport.push('Principaux risques et incertitudes (C. com. art. L. 232-1, II, 5°)')
       if (patronageItem && !report.patronage) {
         missingReport.push(
           'Mécénat : dons ouvrant droit à la réduction d’impôt (CGI art. 238 bis), bénéficiaires, actions soutenues, effets attendus, contreparties reçues (écrivez « Aucun » s’il n’y en a pas, C. com. art. L. 232-1, II, 5° bis)',
