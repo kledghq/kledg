@@ -33,6 +33,9 @@ import { legalReserveRule } from '@/components/features/accounting/legal-reserve
 import { formatPercent } from '@/lib/utils/law-format'
 import { decisionDay, priorDividendsRule, saQuorums, sarlAmendmentRule, sarlSecondConsultationHint, sarlWrittenConsultationHint } from './approval-law-copy'
 
+/** "du vingtième, du dixième, [...] ou de la moitié": the fractions of C. com. L233-6 as @kledg/law names them (lib/approval/stakes). */
+const STAKE_FRACTIONS = `${STAKE_THRESHOLDS.slice(0, -1).map((t) => t.of).join(', ')} ou ${STAKE_THRESHOLDS[STAKE_THRESHOLDS.length - 1].of}`
+
 type FormInput = z.input<typeof ApprovalDetailsSchema>
 type FormOutput = z.output<typeof ApprovalDetailsSchema>
 
@@ -1042,10 +1045,11 @@ export function ApprovalForm({
                     optional={pack.managementReport.required !== true}
                     hint={
                       <>
-                        Participation de plus du vingtième, du dixième, du cinquième, du tiers ou de la moitié du capital d&apos;une société ayant son siège en France, ou prise de contrôle&nbsp;; «&nbsp;Aucune&nbsp;» s&apos;il n&apos;y en a pas (C. com. art. L. 233-6).
+                        Participation de plus {STAKE_FRACTIONS} du capital d&apos;une société ayant son siège en France, ou prise de contrôle&nbsp;; «&nbsp;Aucune&nbsp;» s&apos;il n&apos;y en a pas (C. com. art. L. 233-6).
                         {context.figures.participationsAcquiredCents ? (
                           <>
                             {' '}
+                            {/* LAW-MISSING: the accounts of the participations (261, 266), PCG list art. 1121-1: no article assigns them; lib reads their debits */}
                             Débits des comptes 261 et 266 sur l&apos;exercice&nbsp;: <Amount value={euros(context.figures.participationsAcquiredCents)} />.
                           </>
                         ) : null}
@@ -1058,8 +1062,7 @@ export function ApprovalForm({
                     <legend className="flex items-center gap-1 text-sm font-medium">
                       Participations dont la part a changé pendant l&apos;exercice
                       <HelpTip term="Article L. 233-6 du Code de commerce">
-                        Indiquez la part du capital détenue à l&apos;ouverture et à la clôture de l&apos;exercice&nbsp;: Kledg repère les seuils franchis (plus du vingtième, du dixième, du cinquième, du tiers ou de
-                        la moitié du capital d&apos;une société ayant son siège en France) et écrit la mention dans le rapport.
+                        Indiquez la part du capital détenue à l&apos;ouverture et à la clôture de l&apos;exercice&nbsp;: Kledg repère les seuils franchis (plus {STAKE_FRACTIONS} du capital d&apos;une société ayant son siège en France) et écrit la mention dans le rapport.
                       </HelpTip>
                     </legend>
                     {stakes.fields.map((f, index) => {
