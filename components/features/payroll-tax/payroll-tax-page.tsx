@@ -277,7 +277,7 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
     }
   }
   const c = view?.computation ?? null
-  const liabilityShare = liabilityShareBp(lawToday())
+  const liabilityShare = liabilityShareBp(view ? `${view.year}-12-31` : lawToday())
   const rates = view ? payrollTaxRates(view.year) : null
   const franchise = view ? franchiseUpToCents(view.year) : null
   const key = view ? `${view.year}:${JSON.stringify(view.data)}` : ''
@@ -358,7 +358,7 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
                     <Line label="A2. Fraction au-delà du second seuil" value={<Amount value={euros(c.secondBracketCents)} decimals={0} />} />
                     <Line label={rates ? `Taxe à ${formatPercent(rates.normal)} sur A` : 'Taxe sur A'} value={<Amount value={euros(c.taxBaseCents)} decimals={0} />} />
                     <Line label={rates ? `Majoration de ${formatPercent(rates.first - rates.normal)} sur A1 (taux de ${formatPercent(rates.first)})` : 'Majoration sur A1'} value={<Amount value={euros(c.taxFirstCents)} decimals={0} />} />
-                    <Line label={rates ? `Majoration de ${formatPercent(rates.second - rates.first)} sur A2 (taux de ${formatPercent(rates.second)})` : 'Majoration sur A2'} value={<Amount value={euros(c.taxSecondCents)} decimals={0} />} />
+                    <Line label={rates ? `Majoration de ${formatPercent(rates.second - rates.normal)} sur A2 (taux de ${formatPercent(rates.second)})` : 'Majoration sur A2'} value={<Amount value={euros(c.taxSecondCents)} decimals={0} />} />
                   </>
                 ) : (
                   <Line
