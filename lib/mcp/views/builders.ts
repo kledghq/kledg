@@ -16,6 +16,8 @@
 import { prisma } from '@/lib/prisma'
 import type { McpAccess } from '@/lib/mcp/company-access'
 import { kledgPageUrl } from '@/lib/mcp/tool-meta'
+import { PCG_CLASSES, accountingRecordsRetention } from '@kledg/law'
+import { inForce, lawToday } from '@/lib/utils/law-format'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { id as promptId, QUOTED_DATA_NOTICE, quote } from '@/lib/ai-assist/prompts'
 import { formatCentsFr, fromCents, toCents } from '@/lib/utils/money'
@@ -193,15 +195,13 @@ export function incomeStatementStatement(ctx: StatementContext, current: IncomeS
   }
 }
 
-const PCG_CLASSES: Record<string, string> = {
-  '1': 'Classe 1\u00a0: comptes de capitaux',
-  '2': "Classe 2\u00a0: comptes d'immobilisations",
-  '3': 'Classe 3\u00a0: comptes de stocks et en-cours',
-  '4': 'Classe 4\u00a0: comptes de tiers',
-  '5': 'Classe 5\u00a0: comptes financiers',
-  '6': 'Classe 6\u00a0: comptes de charges',
-  '7': 'Classe 7\u00a0: comptes de produits',
-  '8': 'Classe 8\u00a0: comptes spéciaux',
+/** "Classe 1 : comptes de capitaux", from the class labels of the PCG list (PCG_CLASSES of @kledg/law). */
+function pcgClassTitle(key: string): string {
+  const label = PCG_CLASSES.get(Number(key))
+  if (label) return `Classe ${key}\u00a0: ${label.toLowerCase()}`
+  // LAW-MISSING: label of class 8 (comptes spéciaux), PCG art. 1111-1 (not in the list of accounts of @kledg/law)
+  if (key === '8') return 'Classe 8\u00a0: comptes spéciaux'
+  return `Classe ${key}`
 }
 
 export function trialBalanceStatement(companyId: string, companyName: string, data: TrialBalanceData): StatementView {
@@ -217,7 +217,7 @@ export function trialBalanceStatement(companyId: string, companyName: string, da
     const key = row.code.charAt(0)
     let section = byClass.get(key)
     if (!section) {
-      section = { title: PCG_CLASSES[key] ?? `Classe ${key}`, rows: [] }
+      section = { title: pcgClassTitle(key), rows: [] }
       byClass.set(key, section)
       sums.set(key, [0, 0, 0])
     }
@@ -564,7 +564,7 @@ export function missingReceiptsList(companyId: string, access: Pick<McpAccess, '
       result.period?.startDate && result.period.endDate
         ? `Transactions sans justificatif du ${formatIsoDateFr(result.period.startDate)} au ${formatIsoDateFr(result.period.endDate)}`
         : 'Transactions sans justificatif',
-    notice: 'Chaque pièce justificative se conserve 10 ans (Code de commerce, art. L123-22). Les justificatifs se joignent à la banque (Qonto) puis se synchronisent dans Kledg.',
+    notice: `Chaque pièce justificative se conserve ${inForce(accountingRecordsRetention({ asOf: lawToday() }), 'C. com. L123-22').years} ans (Code de commerce, art. L123-22). Les justificatifs se joignent à la banque (Qonto) puis se synchronisent dans Kledg.`,
     ...(result.truncated && { warnings: [`Liste limitée\u00a0: ${result.count} transactions au total, les plus récentes affichées.`] }),
     executionMode: executionModeOf(access),
     columns: [
@@ -787,6 +787,7 @@ export function groupStructureOrganigram(companyId: string, report: GroupStructu
   return {
     view: 'organigram',
     title: `Structure du groupe ${report.holding.name}`,
+    // LAW-MISSING: participationKind (filiale above 50 %, participation from 10 to 50 %), Code de commerce L233-1 and L233-2
     subtitle: 'Associés, holding et sociétés détenues\u00a0; filiale au-delà de 50 %, participation de 10 à 50 % (Code de commerce, art. L233-1 et L233-2)',
     nodes: report.nodes.map((n) => ({
       id: n.id,

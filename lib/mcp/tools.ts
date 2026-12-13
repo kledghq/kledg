@@ -70,6 +70,8 @@ import { registerCompanyLookupTools } from '@/lib/mcp/company-lookup-tools'
 import { registerFeedbackTools } from '@/lib/mcp/feedback-tools'
 import { READ_ONLY, describeTool, kledgPageUrl, writeAnnotations } from '@/lib/mcp/tool-meta'
 import { viewMeta, withView } from '@/lib/mcp/views'
+import { accountingRecordsRetention, maxPaymentDueDate, paymentTerm } from '@kledg/law'
+import { inForce, lawToday } from '@/lib/utils/law-format'
 import {
   balanceSheetView,
   bankTransactionsList,
@@ -138,6 +140,34 @@ const updatedSince = z.iso
     'Only the rows changed at or after this instant (ISO 8601 with Z or an offset), oldest change first. For a sync: pass the greatest updatedAt received, less a margin of a minute (a change committed meanwhile is read again, never missed); rows come again with the same id.',
   )
 const cursor = z.string().max(200).optional().describe('nextCursor of the previous page, with the same filters.')
+
+
+/** Days from one calendar day to another. */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+}
+
+/** Last day of the month of a calendar day. */
+function endOfMonth(day: string): string {
+  const [y, m] = day.split('-').map(Number)
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+}
+
+/**
+ * The terms of Code de commerce art. L441-10 the aged balance describes, as
+ * paymentTerm and maxPaymentDueDate of @kledg/law count them today.
+ */
+function paymentTermsText(asOf: string): string {
+  const term = inForce(paymentTerm({ asOf, receivedOrPerformedOn: asOf }), 'C. com. L441-10')
+  const cap = inForce(maxPaymentDueDate({ asOf }), 'C. com. L441-10')
+  const byDefault = daysBetween(asOf, term.defaultDueDate)
+  const sixty = daysBetween(asOf, cap.sixtyDays)
+  const endOfMonthDays = daysBetween(endOfMonth(asOf), cap.endOfMonthThenFortyFiveDays)
+  return `${byDefault} days by default; Code de commerce art. L441-10 sets ${sixty} days or ${endOfMonthDays} days end of month as the general rule`
+}
+
+/** Years accounting documents are kept (Code de commerce art. L123-22, accountingRecordsRetention). */
+const retentionYears = () => inForce(accountingRecordsRetention({ asOf: lawToday() }), 'C. com. L123-22').years
 
 export function registerKledgTools(server: McpServer, access: McpAccess) {
   const { user, canWrite } = access
@@ -537,7 +567,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
       title: 'Balance âgée',
       description: describeTool({
         summary:
-          "Returns the aged balance (balance âgée) of a company on a day: unlettered customer (411) and supplier (401) lines per tiers (auxiliary account, else account), bucketed by days past their due date (not due, 0-30, 31-60, 61-90, over 90 days). Due date = entry date + the company's payment terms (30 days by default; Code de commerce art. L441-10 sets 60 days or 45 days end of month as the general rule, longer terms being allowed in the cases of L441-11 and L441-12). Positive when owed.",
+          `Returns the aged balance (balance âgée) of a company on a day: unlettered customer (411) and supplier (401) lines per tiers (auxiliary account, else account), bucketed by days past their due date (not due, 0-30, 31-60, 61-90, over 90 days). Due date = entry date + the company's payment terms (${paymentTermsText(lawToday())}, longer terms being allowed in the cases of L441-11 and L441-12). Positive when owed.`,
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
@@ -584,7 +614,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
       title: 'Justificatifs manquants',
       description: describeTool({
         summary:
-          'Lists bank transactions without a supporting document (justificatif, Code de commerce art. L123-22: kept 10 years), newest first, at or above an amount threshold, over a fiscal year or a period, optionally for one bank account. Each transaction carries the supplier recognised from its label (a known vendor or a tiers of the company, null when none) and, for known vendors, invoicesUrl: the official page where the customer downloads its invoices (sign in required). Look for the invoice in the user\'s own mail or file tools if you have them; Kledg never reads mail or drives. Receipts are attached at the bank: with upload_receipt when bank is QONTO, then synced into Kledg.',
+          `Lists bank transactions without a supporting document (justificatif, Code de commerce art. L123-22: kept ${retentionYears()} years), newest first, at or above an amount threshold, over a fiscal year or a period, optionally for one bank account. Each transaction carries the supplier recognised from its label (a known vendor or a tiers of the company, null when none) and, for known vendors, invoicesUrl: the official page where the customer downloads its invoices (sign in required). Look for the invoice in the user's own mail or file tools if you have them; Kledg never reads mail or drives. Receipts are attached at the bank: with upload_receipt when bank is QONTO, then synced into Kledg.`,
         access: 'read',
         permission: { banking: ['read'] },
         amounts: 'euros',

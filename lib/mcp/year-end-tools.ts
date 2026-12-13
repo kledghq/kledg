@@ -21,8 +21,56 @@ import { getCapitalComposition } from '@/lib/reports/capital-composition/get-cap
 import { DoubtfulReceivablesQuerySchema, listDoubtfulReceivables } from '@/lib/provisions/doubtful-receivables.service'
 import { parseInput } from '@/lib/api/zod-fields'
 import { fromCents } from '@/lib/utils/money'
+import { depreciationAllowanceAccounts, form2059FCapital, investmentGrantTransfer, pcgAccount, provisionDeductibility, reversalAccounts, vatRecoveryOnUnpaidSale } from '@kledg/law'
+import { formatBp, inForce, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
+
+const LEVELS = ['operating', 'financial', 'exceptional'] as const
+
+/** An account number of the descriptions, checked against the PCG list of @kledg/law. */
+function account(number: string): string {
+  const found = inForce(pcgAccount(number, lawToday()), `PCG ${number}`)
+  if (!found.inList) throw new Error(`Compte ${number} absent de la liste du PCG`)
+  return found.number
+}
+
+/** Accounts of the closing movements: allowances and reversals by level (PCG art. 1221-68, 1222-78), grant transfer (PCG art. 312-1). */
+function yearEndAccounts() {
+  const allowances = LEVELS.map((level) => depreciationAllowanceAccounts({ element: 'provision', level }).debit.number).join('/')
+  const reversals = LEVELS.map((level) => reversalAccounts({ element: 'provision', level }).credit.number).join('/')
+  const grant = investmentGrantTransfer({ amountCents: 100, asset: { depreciableBaseCents: 100, depreciationCents: 0 } }).sources.map((source) => source.label).join(', ')
+  return { allowances, reversals, grant }
+}
+
+/** Articles of the doubtful receivables: deductible provision (CGI art. 39, 1, 5°) and VAT taken back on an unpaid sale (CGI art. 272, 1, CIBS L214-14 from 2027). */
+function doubtfulReceivableSources(asOf: string) {
+  const provision = inForce(provisionDeductibility({ asOf, nature: 'probableLossOrCharge', allowanceCents: 100, preciseAndProbable: true, booked: true }), 'CGI art. 39, 1, 5°')
+  const vat = inForce(vatRecoveryOnUnpaidSale({ asOf, event: 'irrecoverable', invoiceCorrected: true, vatCents: 100 }), 'TVA sur créance irrécouvrable')
+  return { provision: provision.sources.map((s) => s.label).join(', '), vat: vat.sources.map((s) => s.label).join(', ') }
+}
+
+/**
+ * Lowest holding, in hundredths of a percent, listed on the 2059-F (and
+ * 2033-F) of the latest millésime @kledg/law holds (form2059FCapital).
+ */
+function listedHoldingThreshold(asOf: string): number {
+  const year = Number(asOf.slice(0, 4))
+  const millesime = [year, year - 1, year - 2].find((m) => form2059FCapital({ millesime: m, legalHolders: 1, legalShares: 1, naturalHolders: 0, naturalShares: 0, holdingsHundredths: [] }).available)
+  if (millesime === undefined) throw new Error(`2059-F: aucun millésime de @kledg/law autour de ${year}`)
+  const listed = (hundredths: number) => {
+    const form = form2059FCapital({ millesime, legalHolders: 1, legalShares: 1, naturalHolders: 0, naturalShares: 0, holdingsHundredths: [hundredths] })
+    return form.available && form.listed[0] === true
+  }
+  let low = 0
+  let high = 10000
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (listed(mid)) high = mid
+    else low = mid + 1
+  }
+  return low
+}
 
 export function registerYearEndReadTools(server: McpServer, guard: CompanyGuard) {
   server.registerTool(
@@ -31,7 +79,7 @@ export function registerYearEndReadTools(server: McpServer, guard: CompanyGuard)
       title: 'Travaux de clôture',
       description: describeTool({
         summary:
-          'Year-end inventory of a fiscal year: every provision for risks and charges (accounts 151, 152) and impairment (29 fixed assets, 39 inventories, 49 receivables, 59 securities) with its balance at the start of the year, the balance required at the closing (null when not assessed yet), the movement already booked by its year-end entry and the movement still to book (positive: dotation to 681/686/687, negative: reprise to 781/786/787), and every investment grant (131) with the share to transfer to the result this year (139 to 747) following the depreciation of the financed asset, the inalienability period or tenths. Status per item: not_in_year, to_assess, up_to_date, to_post, draft, validated, to_correct. Totals of what remains to book.',
+          `Year-end inventory of a fiscal year: every provision for risks and charges (accounts ${account('151')}, ${account('152')}) and impairment (${account('29')} fixed assets, ${account('39')} inventories, ${account('49')} receivables, ${account('59')} securities) with its balance at the start of the year, the balance required at the closing (null when not assessed yet), the movement already booked by its year-end entry and the movement still to book (positive: dotation to ${yearEndAccounts().allowances}, negative: reprise to ${yearEndAccounts().reversals}), and every investment grant (${account('131')}) with the share to transfer to the result this year (${account('139')} to ${account('747')}, ${yearEndAccounts().grant}) following the depreciation of the financed asset, the inalienability period or tenths. Status per item: not_in_year, to_assess, up_to_date, to_post, draft, validated, to_correct. Totals of what remains to book.`,
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
@@ -111,7 +159,7 @@ export function registerYearEndReadTools(server: McpServer, guard: CompanyGuard)
       title: 'Créances douteuses',
       description: describeTool({
         summary:
-          'Customers whose invoices are overdue at the closing of a fiscal year by more than a threshold (30, 60 or 90 days, 90 by default), from the aged balance: candidates for an impairment (491) and a transfer to 416. For each: auxiliary account, accounts, everything still owed including tax, the part overdue beyond the threshold, the oldest due date and the impairment already followed in Kledg. Suggestions only: the user judges each risk (CGI art. 39, 1-5°: a probable loss assessed customer by customer); the impairment base excludes the VAT (CGI art. 272, 1).',
+          `Customers whose invoices are overdue at the closing of a fiscal year by more than a threshold (30, 60 or 90 days, 90 by default), from the aged balance: candidates for an impairment (491) and a transfer to 416. For each: auxiliary account, accounts, everything still owed including tax, the part overdue beyond the threshold, the oldest due date and the impairment already followed in Kledg. Suggestions only: the user judges each risk (${doubtfulReceivableSources(lawToday()).provision}: a probable loss assessed customer by customer); the impairment base excludes the VAT (${doubtfulReceivableSources(lawToday()).vat}).`,
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
@@ -152,7 +200,7 @@ export function registerYearEndReadTools(server: McpServer, guard: CompanyGuard)
       title: 'Composition du capital',
       description: describeTool({
         summary:
-          'Capital composition of the company: each shareholder (natural or legal person, SIREN of a legal person) with the number of shares, the recorded percentage, the percentage computed from the shares, the nominal amount (shares x nominal value), whether it holds at least 10 % (listed on forms 2033-F and 2059-F) or more than half; totals by kind; the share capital, number of shares and nominal value of the company; the capital booked in account 101 at the end of a fiscal year; and the inconsistencies found (capital different from shares x nominal value, shares or percentages not adding up).',
+          `Capital composition of the company: each shareholder (natural or legal person, SIREN of a legal person) with the number of shares, the recorded percentage, the percentage computed from the shares, the nominal amount (shares x nominal value), whether it holds at least ${formatBp(listedHoldingThreshold(lawToday()))} (listed on forms 2033-F and 2059-F) or more than half (Code de commerce art. L233-1); totals by kind; the share capital, number of shares and nominal value of the company; the capital booked in account ${account('101')} at the end of a fiscal year; and the inconsistencies found (capital different from shares x nominal value, shares or percentages not adding up).`,
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
