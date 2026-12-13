@@ -33,6 +33,11 @@ describe('due dates (Code de commerce art. L441-10)', () => {
   it('follows the payment terms', () => {
     expect(defaultDueDate('2026-01-10', { days: 30, endOfMonth: false })).toBe('2026-02-09')
     expect(defaultDueDate('2026-01-10', { days: 45, endOfMonth: true })).toBe('2026-02-28')
+    // GAPS 129: without agreed terms (the legal 30 days), the term runs from the delivery when the invoice gives it (L441-10, I, al. 1)
+    expect(defaultDueDate('2026-01-10', { days: 30, endOfMonth: false }, '2026-01-02')).toBe('2026-02-01')
+    expect(defaultDueDate('2026-01-10', { days: 30, endOfMonth: false }, null)).toBe('2026-02-09')
+    // Agreed terms run from the invoice, whatever the delivery
+    expect(defaultDueDate('2026-01-10', { days: 45, endOfMonth: false }, '2026-01-02')).toBe('2026-02-24')
   })
 
   it('takes the latest due date of the general rule: 60 days, or 45 days end of month under either reading', () => {

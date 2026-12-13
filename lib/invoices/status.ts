@@ -18,7 +18,7 @@
 
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { maxPaymentDueDate } from '@kledg/law'
-import { dueDateOf, PAYMENT_TERMS_DEROGATIONS, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
+import { dueDateOf, isLegalDefaultTerms, legalDefaultDueDate, PAYMENT_TERMS_DEROGATIONS, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
 
 export type InvoiceStatus = 'draft' | 'posted' | 'partially_paid' | 'paid' | 'written_off'
 
@@ -90,7 +90,16 @@ export function dueDateWarning(issueDay: string, dueDay: string): string | null 
   return `L’échéance du ${formatIsoDateFr(dueDay)} dépasse le délai général de paiement (60 jours après la facture ou 45 jours fin de mois, soit le ${formatIsoDateFr(cap)} au plus tard, Code de commerce art. L441-10)\u00a0: ${PAYMENT_TERMS_DEROGATIONS}.`
 }
 
-/** Due date from the terms of the tiers, else those of the company. */
-export function defaultDueDate(issueDay: string, terms: PaymentTerms): string {
+/**
+ * Due date from the terms of the tiers, else those of the company. Terms
+ * equal to the default of L441-10, I, al. 1 are read as nothing agreed:
+ * 30 days after the delivery when the invoice gives it (`deliveredOn`),
+ * after the invoice otherwise (legalDefaultDueDate of @kledg/law).
+ */
+export function defaultDueDate(issueDay: string, terms: PaymentTerms, deliveredOn: string | null = null): string {
+  if (deliveredOn !== null && isLegalDefaultTerms(terms, issueDay)) {
+    const law = legalDefaultDueDate(issueDay, deliveredOn)
+    if (law) return law.dueDate
+  }
   return dueDateOf(issueDay, terms)
 }

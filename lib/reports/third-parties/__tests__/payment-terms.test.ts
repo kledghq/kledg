@@ -11,7 +11,10 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   capPaymentTerms,
   daysBetween,
-  DEFAULT_PAYMENT_TERMS,
+  DEFAULT_TERM_FROM_INVOICE_NOTICE,
+  isLegalDefaultTerms,
+  legalDefaultDueDate,
+  legalDefaultTerms,
   describePaymentTerms,
   dueDateOf,
   generalCapDays,
@@ -39,9 +42,19 @@ describe.each(['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles'])('payment ter
   })
 
   it('defaults to 30 days, the legal term when nothing is agreed (L441-10, I, al. 1)', () => {
-    expect(DEFAULT_PAYMENT_TERMS).toEqual({ days: 30, endOfMonth: false })
-    expect(dueDateOf('2026-01-15', DEFAULT_PAYMENT_TERMS)).toBe('2026-02-14')
-    expect(dueDateOf('2026-12-15', DEFAULT_PAYMENT_TERMS)).toBe('2027-01-14')
+    expect(legalDefaultTerms('2026-01-15')).toEqual({ days: 30, endOfMonth: false })
+    expect(dueDateOf('2026-01-15', legalDefaultTerms('2026-01-15'))).toBe('2026-02-14')
+    expect(dueDateOf('2026-12-15', legalDefaultTerms('2026-12-15'))).toBe('2027-01-14')
+    expect(isLegalDefaultTerms({ days: 30, endOfMonth: false }, '2026-01-15')).toBe(true)
+    expect(isLegalDefaultTerms({ days: 30, endOfMonth: true }, '2026-01-15')).toBe(false)
+    expect(isLegalDefaultTerms({ days: 45, endOfMonth: false }, '2026-01-15')).toBe(false)
+  })
+
+  it('counts the default term from the receipt of the goods, the invoice day only when Kledg does not know it (GAPS 129)', () => {
+    // Delivered on 5 January, invoiced on 15 January: due on 4 February, not 14 February
+    expect(legalDefaultDueDate('2026-01-15', '2026-01-05')).toEqual({ dueDate: '2026-02-04', fromInvoiceDay: false })
+    expect(legalDefaultDueDate('2026-01-15', null)).toEqual({ dueDate: '2026-02-14', fromInvoiceDay: true })
+    expect(DEFAULT_TERM_FROM_INVOICE_NOTICE).toMatch(/réception des marchandises/)
   })
 
   it('counts calendar days across month ends and leap years', () => {

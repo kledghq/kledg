@@ -204,6 +204,7 @@ export default function AgedBalancePage() {
                 <CardDescription>
                   Au <DateDisplay value={report.asOf} format="long" />, délai de paiement de {describePaymentTerms(report.terms)} (Code de
                   commerce, art. L441-10). Exercice {report.fiscalYear.year}.
+                  {report.termsNotice ? <span className="mt-1 block">{report.termsNotice}</span> : null}
                 </CardDescription>
               ) : null}
             </CardHeader>
