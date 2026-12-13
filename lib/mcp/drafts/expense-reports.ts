@@ -173,6 +173,8 @@ async function previewOf(args: Args, actor: ExpenseActor) {
       vatRateBp: l.vatRateBp,
       vatCents: l.vatCents ?? null,
       receiptKind: l.receiptKind,
+      // The lines of one receipt are one bill for the ceiling of a restaurant bill, as the recorded report counts them
+      receiptKey: l.receiptAttachmentId || l.receiptReference || null,
       vehicleType: l.vehicleType ?? null,
       fiscalPower: l.fiscalPower ?? null,
       electric: l.electric,

@@ -170,6 +170,8 @@ function lineInputsOf(lines: readonly ExpenseFormLine[]): LineInput[] {
     vatRateBp: Number(line.vatRateBp) || 0,
     vatCents: line.vatCents,
     receiptKind: line.receiptKind,
+    // The lines of one receipt are one bill for the ceiling of a restaurant bill, as the server counts them
+    receiptKey: line.receiptAttachmentId || line.receiptReference || null,
     vehicleType: line.vehicleType,
     fiscalPower: Number(line.fiscalPower) || null,
     electric: line.electric,
