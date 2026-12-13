@@ -50,6 +50,7 @@ export type IncomeStatementRule = StatementLineRule &
  * HL, HM, HN; 2033-B-SD 270, 310), and the lines of the model each one
  * reads: a result is shown when the model has at least one of them.
  */
+// LAW-MISSING: which box holds which result and from which lines (GG, GV, GW of 2052-SD, HI to HN of 2053-SD, 270 and 310 of 2033-B-SD) in cents: form2052IncomeStatement, form2053Result and form2033BAccountingResult compute these boxes in whole euros from complete tables, Kledg's statements are in cents on the user's model
 const RESULT_OPERANDS: Record<string, readonly string[]> = {
   GG: ['FR', 'GF'],
   '270': ['232', '264'],

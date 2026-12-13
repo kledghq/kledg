@@ -215,6 +215,7 @@ function LinesTable({ lines }: { lines: VatReturnLine[] }) {
   )
 }
 
+// LAW-MISSING: the form of the refund request (3519 for a CA3, cadre VII of the 3517-S-SD), the unit of its line (whole euros) and the label of each line by millésime: vatRefund3519 and ca12Totals compute the boxes, the line numbers here are the keys of Ca3Totals and Ca12Totals
 function FilingCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: VatReturnView; canWrite: boolean; onSaved: () => void }) {
   const result = view.computation?.result
   const [filedOn, setFiledOn] = React.useState(view.today)
@@ -356,6 +357,7 @@ function FilingCard({ companyId, view, canWrite, onSaved }: { companyId: string;
  * assimilées, the payment group of a CA3 and the bases of the lines the books cannot tell. An empty field is not
  * answered: its line stays to fill by hand.
  */
+// LAW-MISSING: the input lines X4 and Z4 of the energy excise and the annex 3310 A behind line 29 (3310-CA3-SD and 3517-S-SD 2026): ca3Totals, ca12Totals and annex3310A take them as inputs and name only the lines they compute
 function AdjustmentsCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: VatReturnView; canWrite: boolean; onSaved: () => void }) {
   const stored = view.adjustments ?? null
   const [exciseCredit, setExciseCredit] = React.useState<number | null>(stored?.exciseCreditCents ?? null)

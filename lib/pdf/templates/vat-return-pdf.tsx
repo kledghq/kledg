@@ -11,6 +11,7 @@ import type { Ca12Totals } from '@kledg/law'
 import type { VatReturnView } from '@/lib/vat-returns/load-vat-return.service'
 import { formatAmount } from '../utils'
 
+// LAW-MISSING: the line of the millésime that holds the base of the next year's acomptes (3517-S-SD line 57): ca12Totals returns its amount under the key line57, the line printed is read from the key, not asked of the law
 /** The line of the 3517-S-SD the acomptes of the next year are computed on, as ca12Totals names it (line57). */
 const lineOf = <K extends keyof Ca12Totals & `line${string}`>(key: K) => key.slice(4)
 const NEXT_BASE_LINE = lineOf('line57')

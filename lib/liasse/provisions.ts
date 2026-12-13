@@ -415,9 +415,11 @@ export function provisionChecks(
     )
   }
 
-  // Balance sheet: regulated provisions (14) and provisions for risks and charges (15).
+  // Balance sheet: regulated provisions (14) and provisions for risks and charges (15, provisionAccounts of @kledg/law).
+  // LAW-MISSING: 14 "Provisions réglementées" (PCG art. 1211-14), no function of the provision accounts returns it
   const regulated = defs.filter((d) => d.kind === 'line' && d.prefixes.some((p) => p.startsWith('14'))).reduce((s, d) => s + totals.get(d.id)!.closing, 0)
-  const risks = defs.filter((d) => d.kind === 'line' && d.prefixes.some((p) => p.startsWith('15'))).reduce((s, d) => s + totals.get(d.id)!.closing, 0)
+  const riskOrCharge = provisionAccountOf('riskOrCharge')
+  const risks = defs.filter((d) => d.kind === 'line' && d.prefixes.some((p) => p.startsWith(riskOrCharge))).reduce((s, d) => s + totals.get(d.id)!.closing, 0)
   const sheet = input.balanceSheet
   if (sheet.regulated) {
     checks.push(
