@@ -160,6 +160,7 @@ function assetAtYearEnd(
       baseCents: toCents(plan.baseAmount) ?? 0,
       depreciatedCents,
       disposed: disposalDay !== null && disposalDay <= year.endDate,
+      disposedOn: disposalDay,
     },
     ref: { id: asset.id, label: asset.label, netBookValueCents: Math.max(0, grossCents - depreciatedCents) },
   }
