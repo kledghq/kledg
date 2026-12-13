@@ -5,7 +5,7 @@
  * law holds no rule on that day.
  */
 
-import { dividendAbatement, dividendFlatTax, flatRateExpenseDeduction, highIncomeContribution, headcountThresholds, highIncomeDifferentialContribution, legalReserve, selfEmployedCsgBase, selfEmployedDividendShare } from '@kledg/law'
+import { dividendAbatement, dividendFlatTax, flatRateExpenseDeduction, highIncomeContribution, headcountThresholds, highIncomeDifferentialContribution, legalReserve, selfEmployedCsgBase, selfEmployedDividendShare, selfEmployedTrainingContribution } from '@kledg/law'
 import { largestWhere } from '@/components/features/corporate-tax/is-law-figures'
 
 const BP = 10_000
@@ -80,4 +80,16 @@ export function selfEmployedAbatementBp(asOf: string, ceilingCents: number): num
   if (ceilingCents <= 0) return null
   const r = selfEmployedCsgBase({ asOf, amountCents: ceilingCents, ceilingCents })
   return r.applicable && r.abatementApplies ? Math.round((r.abatementCents * BP) / ceilingCents) : null
+}
+
+/** Training contribution rate of a self-employed manager (Code du travail L6331-48) for each kind, in basis points; null when the law holds no rule on `asOf`. */
+export function tnsTrainingRatesBp(asOf: string): { trade: number; trade_with_spouse: number; craft: number } | null {
+  const rate = (craft: boolean, collaboratingSpouse: boolean) => {
+    const r = selfEmployedTrainingContribution({ asOf, craft, collaboratingSpouse, ceilingCents: PROBE_CENTS })
+    return r.applicable ? Math.round(r.rate * BP) : null
+  }
+  const trade = rate(false, false)
+  const spouse = rate(false, true)
+  const craft = rate(true, false)
+  return trade === null || spouse === null || craft === null ? null : { trade, trade_with_spouse: spouse, craft }
 }

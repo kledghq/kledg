@@ -30,7 +30,8 @@ import type { ApprovalView } from '@/lib/approval/get-approval.service'
 import { SIZE_LABELS } from '@/lib/approval/size'
 import { STAKE_THRESHOLDS, stakeOutcome } from '@/lib/approval/stakes'
 import { legalReserveRule } from '@/components/features/accounting/legal-reserve-copy'
-import { formatPercent } from '@/lib/utils/law-format'
+import { formatEuros, formatPercent } from '@/lib/utils/law-format'
+import { companySize } from '@kledg/law'
 import { decisionDay, priorDividendsRule, saQuorums, sarlAmendmentRule, sarlSecondConsultationHint, sarlWrittenConsultationHint } from './approval-law-copy'
 
 /** "du vingtième, du dixième, [...] ou de la moitié": the fractions of C. com. L233-6 as @kledg/law names them (lib/approval/stakes). */
@@ -40,6 +41,36 @@ type FormInput = z.input<typeof ApprovalDetailsSchema>
 type FormOutput = z.output<typeof ApprovalDetailsSchema>
 
 const euros = (cents: number) => cents / 100
+
+/**
+ * The size rule in words (C. com. L123-16, L123-16-1, D123-200) for a fiscal
+ * year opened on `openedOn`, read from companySize: how many of the three
+ * thresholds must be exceeded, whether over two consecutive exercices, and
+ * the thresholds themselves.
+ */
+function sizeRuleHelp(openedOn: string): string {
+  const zero = { totalAssetsCents: 0, revenueCents: 0, employees: 0 }
+  const base = companySize({ asOf: openedOn, year: zero, previousYear: null })
+  if (!base.applicable) return 'Seuils de taille du Code de commerce (art. L123-16, D123-200) non disponibles dans @kledg/law pour cet exercice.'
+  const micro = base.thresholds.micro
+  const above = (count: number) => ({
+    revenueCents: count >= 1 ? micro.revenueCents + 100 : 0,
+    totalAssetsCents: count >= 2 ? micro.totalAssetsCents + 100 : 0,
+    employees: count >= 3 ? micro.employees + 1 : 0,
+  })
+  const leavesMicro = (count: number) => {
+    const r = companySize({ asOf: openedOn, year: above(count), previousYear: null })
+    return r.applicable && r.categoryOfYear !== 'micro'
+  }
+  const needed = [1, 2, 3].find(leavesMicro)
+  const oneYear = companySize({ asOf: openedOn, year: above(3), previousYear: zero })
+  const twoYears = companySize({ asOf: openedOn, year: above(3), previousYear: above(3) })
+  const consecutive = oneYear.applicable && twoYears.applicable && oneYear.category === 'micro' && twoYears.category !== 'micro'
+  const count = needed === undefined ? 'Les' : `${['Un', 'Deux', 'Trois'][needed - 1]} des`
+  const set = (t: typeof micro) => `bilan ${formatEuros(t.totalAssetsCents)}, chiffre d'affaires ${formatEuros(t.revenueCents)}, ${t.employees} salariés`
+  const sets = [`micro\u00a0: ${set(micro)}`, `petite\u00a0: ${set(base.thresholds.small)}`, base.thresholds.medium ? `moyenne\u00a0: ${set(base.thresholds.medium)}` : null].filter(Boolean).join('\u00a0; ')
+  return `${count} trois seuils (bilan, chiffre d'affaires, effectif) ${consecutive ? 'sur deux exercices consécutifs' : 'sur le dernier exercice'} (${base.sources.map((s) => s.label).join(', ')}). Seuils ${sets}.`
+}
 
 const STATUS_LABELS = { present: 'Présent', represented: 'Représenté', remote: 'À distance', absent: 'Absent' } as const
 const YES_NO = [
@@ -923,7 +954,7 @@ export function ApprovalForm({
           <Field
             label="Catégorie retenue"
             htmlFor="approval-category"
-            help="Deux des trois seuils (bilan, chiffre d'affaires, effectif) sur deux exercices consécutifs (C. com. art. L. 123-16, D. 123-200)."
+            help={sizeRuleHelp(context.fiscalYear.startDate)}
           >
             <Controller
               control={control}

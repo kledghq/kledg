@@ -23,6 +23,7 @@ import { CompanyNameWithForm } from '@/components/features/companies/legal-form-
 import { cn } from '@/lib/utils'
 import { docsUrl } from '@/lib/docs-links'
 import { formatIsoDateFr, localDateToIso } from '@/lib/utils/date'
+import { formatEuros } from '@/lib/utils/law-format'
 import { LEGAL_FORMS, isLegalType, legalFormName, type LegalType } from '@/lib/companies/legal-forms'
 import { sirenChecksumValid, type SirenLookupResult } from '@/lib/companies/siren-lookup'
 import {
@@ -34,7 +35,7 @@ import {
   type CreateCompanyInput,
 } from '@/lib/companies/company-wizard'
 import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
-import { fiscalYearLength, franchiseEligibility, returnAttachments, simplifiedRegimeInstalments, type ReturnDocument } from '@kledg/law'
+import { ca3Periodicity, firstCorporateTaxPeriod, fiscalYearLength, franchiseEligibility, returnAttachments, simplifiedRegimeInstalments, type ReturnDocument } from '@kledg/law'
 import { plural } from '@/lib/utils/plural'
 import { DisplayModeStep } from './display-mode-step'
 
@@ -76,12 +77,11 @@ function vatOptions(input: { start: string; end: string; today: string }): { opt
     const acomptes = count === 0 ? 'sans acompte' : `et ${count === 2 ? 'deux' : count} acomptes dans l'année`
     options.push({ value: 'simplified', label: VAT_LABELS.simplified, help: `Une déclaration annuelle (CA12) ${acomptes}. ${simplified.note ?? ''}`.trim() })
   }
+  const ca3 = ca3PeriodicityText(day)
   options.push({
     value: 'normal',
     label: VAT_LABELS.normal,
-    help: simplified.offered
-      ? 'Une déclaration chaque mois (CA3). Obligatoire au-delà des seuils du réel simplifié, possible sur option.'
-      : 'Une déclaration CA3 chaque mois ou chaque trimestre selon le chiffre d’affaires.',
+    help: simplified.offered ? `${ca3} Obligatoire au-delà des seuils du réel simplifié, possible sur option.` : ca3,
   })
   const franchise = franchiseEligibility({ asOf: day, activity: 'general', previousYear: NO_TURNOVER, currentYear: NO_TURNOVER })
   const article = franchise.applicable ? franchise.sources.map((s) => s.label).join(', ') : null
@@ -96,6 +96,30 @@ function vatOptions(input: { start: string; end: string; today: string }): { opt
 }
 
 const NO_TURNOVER = { allCents: 0, servicesCents: 0 }
+
+/** CA3 periodicity of a new company at the réel normal on `day` (CGI art. 287), from ca3Periodicity with no turnover nor VAT yet. */
+function ca3PeriodicityText(day: string): string {
+  const rule = ca3Periodicity({ asOf: day, previousYearCents: 0, currentYearCents: 0, annualVatCents: 0 })
+  if (!rule.applicable) return 'Une déclaration CA3 par période. Kledg ne connaît pas la règle de périodicité de la CA3 à cette date.'
+  const source = rule.sources.map((s) => s.label).join(', ')
+  if (rule.annualVatThresholdCents !== null) return `Une déclaration CA3 chaque mois, ou chaque trimestre si la TVA de l'année est inférieure à ${formatEuros(rule.annualVatThresholdCents)} (${source}).`
+  if (rule.turnoverThresholds) return `Une déclaration CA3 chaque trimestre tant que le chiffre d'affaires ne dépasse pas ${formatEuros(rule.turnoverThresholds.previousYearCents)} l'année précédente et ${formatEuros(rule.turnoverThresholds.currentYearCents)} l'année en cours, chaque mois au-delà ou sur option (${source}).`
+  return `Une déclaration CA3 ${rule.periodicity === 'monthly' ? 'chaque mois' : 'chaque trimestre'} (${source}).`
+}
+
+/** End of the first IS period of a company created on `created` whose first exercice closes on `firstClosing` (CGI art. 209, I), in a sentence. */
+function firstIsPeriodText(created: string | null, firstClosing: string): string {
+  const fallback = "Pour une société à l'impôt sur les sociétés, la première période d'imposition (CGI, art. 209, I)"
+  const isDay = (d: string | null): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d)
+  if (!isDay(created) || !isDay(firstClosing) || firstClosing < created) return `${fallback} dépend des dates de création et de clôture du premier exercice.`
+  const rule = firstCorporateTaxPeriod({ created, firstClosing })
+  if (!rule.applicable) return `${fallback}\u00a0: Kledg ne connaît pas la règle à cette date.`
+  const source = rule.sources.map((s) => s.label).join(', ')
+  if (!rule.ruleApplies) return `Pour une société à l'impôt sur les sociétés, la première période d'imposition est le premier exercice (${source}).`
+  return rule.twoPeriods
+    ? `Pour une société à l'impôt sur les sociétés, la première période d'imposition se termine le ${formatIsoDateFr(rule.firstPeriodEnd)}, avant la clôture choisie\u00a0: le premier exercice est imposé en deux périodes (${source}).`
+    : `Pour une société à l'impôt sur les sociétés, la première période d'imposition se termine avec le premier exercice, au plus tard le ${formatIsoDateFr(rule.firstPeriodEnd)} (${source}).`
+}
 
 // LAW-MISSING: the DGFiP tables carrying the documents of each regime (2033-A to 2033-G under the régime simplifié,
 // 2050 to 2059-G under the réel normal): DGFiP practice, not in CGI ann. III art. 38 (returnAttachments lists the documents)
@@ -716,11 +740,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                       ? `S'il dépasse un an, un inventaire est à établir au plus tard le ${formatIsoDateFr(inventoryDueBy)}.`
                       : null}
                   </li>
-                  <li>
-                    {/* LAW-MISSING: first period of corporate tax ends at the latest on 31 December of the year after creation, CGI art. 209, I */}
-                    Pour une société à l&apos;impôt sur les sociétés, la première période d&apos;imposition se termine au
-                    plus tard le 31 décembre de l&apos;année qui suit la création (CGI, art. 209, I).
-                  </li>
+                  <li>{firstIsPeriodText(values.foundationDate || fiscalYear.startDate || null, fiscalYear.endDate)}</li>
                 </ul>
               </details>
             </CardContent>

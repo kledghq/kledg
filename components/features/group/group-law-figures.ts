@@ -5,7 +5,7 @@
  * holds no rule on that day.
  */
 
-import { dividendCostShare, groupDividendDeduction, groupHolding, parentSubsidiaryRegime } from '@kledg/law'
+import { dividendCostShare, groupDividendDeduction, groupHolding, groupMemberExercice, parentSubsidiaryRegime } from '@kledg/law'
 import { largestWhere } from '@/components/features/corporate-tax/is-law-figures'
 
 const PROBE_CENTS = 1_000_000_000
@@ -34,3 +34,26 @@ export function taxGroupFigures(asOf: string): { holdingThresholdBp: number; cos
   return { holdingThresholdBp: Math.round(holding.thresholdRate * BP), costShareBp: Math.round(share.rate * BP), deductedBp: Math.round(deduction.deductedRate * BP) }
 }
 
+
+/**
+ * Exercice conditions of a tax group member (CGI art. 223 A), read from
+ * `groupMemberExercice` on an exercice closing on `asOf`: whether other dates
+ * than the parent's, and another length than twelve months, are refused, and
+ * whether another length is allowed once (the exception not yet used).
+ */
+export function groupExerciceConditions(asOf: string): { sameDates: boolean; twelveMonths: boolean; onceOtherLength: boolean } | null {
+  const year = Number(asOf.slice(0, 4))
+  const opening = `${year - 1}${asOf.slice(4)}`
+  const dayAfter = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  const twelveOpening = dayAfter(opening)
+  // An exercice of one month at most: from the first day of the closing month
+  const shortOpening = `${asOf.slice(0, 8)}01`
+  const run = (memberOpening: string, parentOpening: string, exceptionAlreadyUsed: boolean) =>
+    groupMemberExercice({ asOf, subjectToCorporateTax: true, opening: memberOpening, closing: asOf, parentOpening, parentClosing: asOf, exceptionAlreadyUsed })
+  const reference = run(twelveOpening, twelveOpening, true)
+  const otherDates = run(twelveOpening, shortOpening, true)
+  const shortUsed = run(shortOpening, shortOpening, true)
+  const shortFirst = run(shortOpening, shortOpening, false)
+  if (!reference.applicable || !otherDates.applicable || !shortUsed.applicable || !shortFirst.applicable || !reference.compliant) return null
+  return { sameDates: !otherDates.compliant, twelveMonths: !shortUsed.compliant, onceOtherLength: shortFirst.compliant }
+}

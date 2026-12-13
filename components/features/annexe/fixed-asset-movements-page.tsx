@@ -18,7 +18,7 @@ import { COLUMN_LABELS } from '@/lib/annexe/fixed-asset-document'
 import type { DisposalReport, FixedAssetReport } from '@/lib/annexe/fixed-asset-report'
 import type { FormRow } from '@/lib/annexe/movements'
 import type { LiasseGridId } from '@/lib/liasse/answers'
-import { dividendFlatTax, longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import { dividendFlatTax, disposalGainRegime, longTermGainRate, type LongTermGainKind } from '@kledg/law'
 import { formatBp, formatFraction } from '@/lib/utils/law-format'
 
 /** One form as a table: a row per line, the box code under each amount. */
@@ -162,6 +162,16 @@ function gainRateLabels(asOf: string): { at19: string; at15: string; at0: string
   const flat = dividendFlatTax({ asOf, grossCents: 0 })
   const incomeTaxRate = flat.applicable ? formatFraction(flat.rate) : 'taux non disponible'
   return { at19: rate('listed_real_estate_shares'), at15: `${rate('venture_capital_units')} ou ${incomeTaxRate}`, at0: rate('participation_shares') }
+}
+
+/** How long an asset must be held for a long-term gain (CGI art. 39 duodecies), read from disposalGainRegime on `asOf`: "deux ans au moins". */
+function longTermHoldingText(asOf: string): string {
+  const acquiredOn = `${Number(asOf.slice(0, 4)) - 10}${asOf.slice(4)}`
+  const r = disposalGainRegime({ asOf, acquiredOn, depreciable: false, resultCents: 0, depreciationDeductedCents: 0 })
+  if (!r.applicable) return 'depuis la durée légale (CGI, art. 39 duodecies, non disponible dans @kledg/law à cette date)'
+  const years = Number(r.twoYearsOn.slice(0, 4)) - Number(acquiredOn.slice(0, 4))
+  const words = ['', 'un an', 'deux ans', 'trois ans', 'quatre ans', 'cinq ans']
+  return `${words[years] ?? `${years} ans`} au moins`
 }
 
 function GainsSummary({ disposals, asOf }: { disposals: DisposalReport; asOf: string }) {
@@ -408,7 +418,7 @@ export function FixedAssetMovementsPage({ companyId }: { companyId: string }) {
               Les sorties enregistrées au registre, amortissements arrêtés au jour de la sortie. Une ligne par immobilisation, à reporter au cadre III du 2033-C-SD
               (régime simplifié) ou au cadre I du 2059-A-SD (régime réel normal).{' '}
               <HelpTip term="Court et long terme">
-                À l&apos;IS, tout est à court terme, déjà dans le résultat comptable. À l&apos;IR, un bien détenu deux ans au moins donne du long terme&nbsp;: la plus-value au-delà des amortissements, ou toute la plus ou moins-value d&apos;un bien non amortissable.
+                À l&apos;IS, tout est à court terme, déjà dans le résultat comptable. À l&apos;IR, un bien détenu {longTermHoldingText(data.fiscalYear.endDate)} donne du long terme&nbsp;: la plus-value au-delà des amortissements, ou toute la plus ou moins-value d&apos;un bien non amortissable.
               </HelpTip>
             </p>
             <DisposalTable disposals={data.disposals} />

@@ -14,9 +14,16 @@ import { MANUAL_NEUTRALISATIONS, simulateTaxIntegration, type CheckStatus, type 
 import { formatBp, formatEuros, lawToday } from '@/lib/utils/law-format'
 import { corporateTaxRates } from '@/components/features/corporate-tax/is-law-figures'
 import { GroupDeadlinesSection } from './deadlines-page'
-import { parentSubsidiaryFigures, taxGroupFigures } from './group-law-figures'
+import { groupExerciceConditions, parentSubsidiaryFigures, taxGroupFigures } from './group-law-figures'
 import { Cents, CompanyLink, ExportButtons, LoadError, Notice, PerimeterNotes, SectionIntro, ownership, roleLabel, useGroupReport, useReportUrl } from './space'
 import { GroupViewFrame } from './view-frame'
+
+/** The exercice conditions of CGI art. 223 A in words, from groupExerciceConditions. */
+function exerciceText(c: ReturnType<typeof groupExerciceConditions>): string {
+  if (!c) return 'conditions d’exercice (CGI, art. 223 A) non disponibles dans @kledg/law à cette date'
+  const parts = [c.sameDates ? 'aux mêmes dates que la holding' : null, c.twelveMonths ? `de douze mois${c.onceOtherLength ? ' (une autre durée une fois par période d’option)' : ''}` : null].filter(Boolean)
+  return parts.length > 0 ? `exercices ${parts.join(', ')}` : 'exercices sans condition de dates ni de durée'
+}
 
 /**
  * Fiscalité (/<holding>/group/tax): what does the group owe in corporate
@@ -201,6 +208,7 @@ function GroupTaxIntegrationSection() {
   const data = report.data
   const asOf = data?.fiscalYear.endDate ?? lawToday()
   const group = taxGroupFigures(asOf)
+  const exercices = groupExerciceConditions(asOf)
   const rates = corporateTaxRates(asOf)
   const [manual, setManual] = React.useState<Partial<Record<ManualNeutralisationId, number>>>({})
   // The reduced quote-part and deduction on dividends between members only hold for members of more than one exercice (CGI art. 216, I, 1°; art. 223 B).
@@ -236,9 +244,8 @@ function GroupTaxIntegrationSection() {
           <CardTitle>
             <h2>Conditions</h2>
           </CardTitle>
-          {/* LAW-MISSING: the exercice conditions of a tax group (twelve months, same dates), CGI art. 223 A (groupHolding covers the holding threshold only) */}
           <CardDescription>
-            {`La holding, puis chaque société : détention de ${group ? formatBp(group.holdingThresholdBp) : 'la part légale'} au moins, directement ou par des sociétés du groupe, impôt sur les sociétés, exercices de douze mois aux mêmes dates.`}
+            {`La holding, puis chaque société : détention de ${group ? formatBp(group.holdingThresholdBp) : 'la part légale'} au moins, directement ou par des sociétés du groupe, impôt sur les sociétés, ${exerciceText(exercices)}.`}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">

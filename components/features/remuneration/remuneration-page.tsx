@@ -24,6 +24,7 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import { docsUrl } from '@/lib/docs-links'
 import { breakdownRows, DISCLAIMER, SCENARIO_ORDER, STATUS_LABELS, TAXATION_LABELS } from '@/lib/remuneration/breakdown'
 import { contributionContext, PRODUCT_DEFAULTS, TNS_TRAINING_KINDS, type TnsTrainingKind } from '@/lib/remuneration/rules'
+import { appliedScaleIncomeYear } from '@/lib/remuneration/income-tax'
 import { simulate, type ScenarioId } from '@/lib/remuneration/simulate'
 import type { Basis, RemunerationView } from '@/lib/remuneration/load-remuneration.service'
 import type { FamilySituation } from '@kledg/law'
@@ -31,7 +32,7 @@ import { FAMILY_SITUATIONS, type DirectorStatus, type DividendTaxation, type Rem
 import type { SavedScenario } from '@/lib/remuneration/save-remuneration-scenario.service'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
 import { corporateTaxRates } from '@/components/features/corporate-tax/is-law-figures'
-import { dividendFigures, expenseDeductionBp, highIncomeFigures, legalReserveFigures, mobilityHeadcount, selfEmployedAbatementBp, selfEmployedDividendShareBp } from './remuneration-law-figures'
+import { dividendFigures, expenseDeductionBp, highIncomeFigures, legalReserveFigures, mobilityHeadcount, selfEmployedAbatementBp, selfEmployedDividendShareBp, tnsTrainingRatesBp } from './remuneration-law-figures'
 
 const LOAD_ERROR = 'Le simulateur ne s’est pas chargé. Réessayez dans un instant.'
 const SAVE_ERROR = 'Le scénario n’a pas été enregistré. Réessayez dans un instant.'
@@ -43,9 +44,9 @@ const TAXATION_CHOICES: Record<DividendTaxation, string> = {
 }
 
 const TNS_TRAINING_CHOICES: Record<TnsTrainingKind, string> = {
-  trade: 'Commerçant, gérant : 0,25 %',
-  trade_with_spouse: 'Avec un conjoint collaborateur : 0,34 %',
-  craft: 'Artisan : 0,29 %',
+  trade: 'Commerçant, gérant',
+  trade_with_spouse: 'Avec un conjoint collaborateur',
+  craft: 'Artisan',
 }
 
 const FAMILY_SITUATION_LABELS: Record<FamilySituation, string> = {
@@ -116,6 +117,8 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
     reserve: legalReserveFigures(asOf),
   }
   const tnsShare = law.tnsShare === null ? 'du seuil' : `de ${formatBp(law.tnsShare)}`
+  // Rates of the training contribution of the rules year (Code du travail L6331-48), as the simulator applies them
+  const tnsTrainingRates = tnsTrainingRatesBp(`${view.rulesYear}-01-01`)
   const [headcountText, setHeadcountText] = React.useState(inputs.headcount === undefined ? '' : String(inputs.headcount))
   const [monthsText, setMonthsText] = React.useState(inputs.payMonths === undefined ? '' : String(inputs.payMonths))
   const [dependentsText, setDependentsText] = React.useState(inputs.dependents === undefined ? '' : String(inputs.dependents))
@@ -279,7 +282,7 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
                   <SelectContent>
                     {TNS_TRAINING_KINDS.map((kind) => (
                       <SelectItem key={kind} value={kind}>
-                        {TNS_TRAINING_CHOICES[kind]}
+                        {tnsTrainingRates ? `${TNS_TRAINING_CHOICES[kind]} : ${formatBp(tnsTrainingRates[kind])}` : TNS_TRAINING_CHOICES[kind]}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -794,6 +797,8 @@ export function RemunerationPage({ companyId }: { companyId: string }) {
   const key = `${fy?.id ?? ''}:${view?.scenario?.id ?? ''}:${view?.basis ?? ''}`
   // The abatement of the single base of a non salarié (CSS L136-3, III) of the rules year, through @kledg/law
   const selfEmployedAbatement = view && inputs ? selfEmployedAbatementBp(`${view.rulesYear}-12-31`, contributionContext(inputs).passCents) : null
+  // The income year of the last scale @kledg/law holds for the rules year (CGI art. 197)
+  const scaleYear = view ? appliedScaleIncomeYear(view.rulesYear) : null
 
   return (
     <div className="space-y-6">
@@ -934,7 +939,7 @@ export function RemunerationPage({ companyId }: { companyId: string }) {
                 <li>
                   Cotisations approchées avec les taux {view.rulesYear} et le plafond de la sécurité sociale de {formatAmount(contributionContext(inputs).passCents / 100)}&nbsp;: cadre sans assurance chômage pour un assimilé salarié, assiette unique{selfEmployedAbatement === null ? '' : ` après abattement de ${formatBp(selfEmployedAbatement)}`} pour un non salarié, sans mutuelle ni régularisations.
                 </li>
-                <li>Impôt sur le revenu au barème voté pour les revenus 2025, le dernier connu&nbsp;; ni réductions, ni crédits d’impôt, ni contribution différentielle sur les hauts revenus.</li>
+                <li>Impôt sur le revenu {scaleYear === null ? 'au barème\u00a0: aucun barème connu de @kledg/law pour ces revenus' : `au barème voté pour les revenus ${scaleYear}, le dernier connu`}&nbsp;; ni réductions, ni crédits d’impôt, ni contribution différentielle sur les hauts revenus.</li>
               </ul>
             </CardContent>
           </Card>

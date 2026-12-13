@@ -33,7 +33,7 @@ import { formatVatRate } from '@/lib/invoices/amounts'
 import { formatCentsFr } from '@/lib/utils/money'
 import { OSS_VAT_ACCOUNT } from '@/lib/invoices/oss'
 import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
-import { ossCorrectionDeadline, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatAccountsFor, type Ca12Totals, type Ca3Totals, type VatAccountKind } from '@kledg/law'
+import { ossCorrectionDeadline, ossScheme, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatAccountsFor, type Ca12Totals, type Ca3Totals, type VatAccountKind } from '@kledg/law'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -548,6 +548,16 @@ function quarterLabel(period: string): string {
   return `${quarter === '1' ? '1er' : `${quarter}e`} trimestre ${year}`
 }
 
+/** Whether distance sales of a quarter go through the one-stop shop instead of the CA3 (CGI art. 298 sexdecies G), from ossScheme on its first day. */
+function ossSchemeText(firstDay: string): string {
+  const scheme = ossScheme({ asOf: firstDay, operation: 'distanceSale' })
+  if (!scheme.applicable) return 'Régime du guichet unique (CGI, art. 298 sexdecies G)\u00a0: règle non disponible dans @kledg/law à cette date.'
+  const source = scheme.sources.map((s) => s.label).join(', ')
+  return scheme.eligible
+    ? `Cette TVA ne figure pas sur la CA3\u00a0: elle se déclare et se paie au guichet unique, pour le trimestre du ${formatDisplayDate(scheme.periodStart)} au ${formatDisplayDate(scheme.periodEnd)} (${source}).`
+    : `Ces ventes ne relèvent pas du guichet unique à cette date (${source})\u00a0: vérifiez leur déclaration.`
+}
+
 function OssReturnCard({ companyId }: { companyId: string }) {
   const [quarter, setQuarter] = React.useState<string | null>(null)
   const base = `/api/companies/${encodeURIComponent(companyId)}/vat-returns/oss`
@@ -561,7 +571,7 @@ function OssReturnCard({ companyId }: { companyId: string }) {
           <h2>Guichet unique OSS, {data.quarter}e trimestre {data.year}</h2>
         </CardTitle>
         <CardDescription>
-          Ventes à des particuliers taxées dans un autre État membre (TVA au compte {OSS_VAT_ACCOUNT}). Cette TVA ne figure pas sur la CA3&nbsp;: elle se déclare et se paie au guichet unique sur impots.gouv.fr, au plus tard le {formatDisplayDate(data.dueDate)}.
+          Ventes à des particuliers taxées dans un autre État membre (TVA au compte {OSS_VAT_ACCOUNT}). {ossSchemeText(data.start)} Déclaration et paiement sur impots.gouv.fr au plus tard le {formatDisplayDate(data.dueDate)}.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
