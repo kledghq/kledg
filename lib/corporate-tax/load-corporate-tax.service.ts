@@ -47,7 +47,7 @@ import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { corporateTaxLiability, type CompanyForm } from '@kledg/law'
+import { corporateTaxInstalmentReference, corporateTaxLiability, reducedRateCapitalConditions, type CompanyForm } from '@kledg/law'
 import { mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
 import { balance2572, type Balance2572 } from './form-2572'
 import {
@@ -305,14 +305,15 @@ function chooseFiscalYear(context: CompanyContext, query: CorporateTaxQuery, tod
   return years.find((fy) => fy.startDate <= today && fy.endDate >= today) ?? years[years.length - 1]
 }
 
-/** Capital not fully paid, read with certainty from the books: 109, 4562 in debit, 1011, 1012 in credit. */
-function capitalNotPaidInBooks(accounts: readonly AccountTotals[]): boolean {
-  return accounts.some((a) => {
-    const balance = a.debitCents - a.creditCents
-    if (a.code.startsWith('109') || a.code.startsWith('4562')) return balance > 0
-    if (a.code.startsWith('1011') || a.code.startsWith('1012')) return balance < 0
-    return false
-  })
+/**
+ * Capital subscribed and not called, called and not paid, as the books show
+ * them at the closing: 109 or 4562 in debit, or their counterparts 1011 and
+ * 1012 in credit (the larger of the two readings).
+ */
+function unpaidCapitalInBooks(accounts: readonly AccountTotals[]): { uncalledCents: number; calledUnpaidCents: number } {
+  const debit = (prefix: string) => Math.max(sumWhere(accounts, (code) => code.startsWith(prefix)), 0)
+  const credit = (prefix: string) => Math.max(-sumWhere(accounts, (code) => code.startsWith(prefix)), 0)
+  return { uncalledCents: Math.max(debit('109'), credit('1011')), calledUnpaidCents: Math.max(debit('4562'), credit('1012')) }
 }
 
 const sumWhere = (accounts: readonly AccountTotals[], test: (code: string) => boolean) =>
@@ -637,9 +638,11 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
 
   const sig = computeSig(accounts)
 
-  // Answers of the reduced rate: the user's, else what the books or the shareholders say for sure.
-  const capitalFromBooks = capitalNotPaidInBooks(accounts) ? false : null
-  const capitalPaidUp = row?.capitalPaidUp ?? capitalFromBooks
+  // Answers of the reduced rate: the user's, else what the books or the shareholders say for sure (capital conditions
+  // of CGI art. 219, I, b, @kledg/law reducedRateCapitalConditions). The books prove an unpaid capital, never a paid one;
+  // Kledg holds the shares of today, not their lowest over the exercice, and nothing on the companies among the
+  // shareholders (their turnover, capital and holders): their part counts as not held by natural persons, so a
+  // shortfall stays a question.
   let naturalBp = 0
   let totalBp = 0
   for (const s of shareholders) {
@@ -648,7 +651,16 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     if (s.type === 'PHYSICAL') naturalBp += bp
   }
   const complete = totalBp === 10_000
-  const fromShareholders = complete && naturalBp >= 7_500 ? true : null
+  const unpaid = unpaidCapitalInBooks(accounts)
+  const capitalLaw = reducedRateCapitalConditions({
+    asOf: fy.endDate,
+    uncalledCapitalCents: unpaid.uncalledCents,
+    calledUnpaidCapitalCents: unpaid.calledUnpaidCents,
+    naturalPersonsShare: complete ? naturalBp / 10_000 : 0,
+  })
+  const capitalFromBooks = capitalLaw.applicable && !capitalLaw.capitalFullyPaidUp ? false : null
+  const capitalPaidUp = row?.capitalPaidUp ?? capitalFromBooks
+  const fromShareholders = complete && capitalLaw.applicable && capitalLaw.heldByNaturalPersons75 ? true : null
   const naturalPersons75 = row?.naturalPersons75 ?? fromShareholders
 
   // Deficits: the years before, from their filings, then this year's opening.
@@ -774,12 +786,16 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     : isFirstExercice(context, fy)
       ? 'none'
       : null
+  // The first acompte rests on the exercice before when this one's return is not yet due on its due day, and is then
+  // regularised with the second (CGI ann. III art. 359, 1, @kledg/law corporateTaxInstalmentReference)
+  const reference = dues.length > 0 ? corporateTaxInstalmentReference({ dueDate: dues[0].legalDate, lastClosing: fy.endDate, lastReturnDue: liasseLegalDate(fy.endDate) }) : null
+  if (reference && !reference.applicable) throw new RangeError(`Kledg ne connaît pas la rédaction de l'article 359 de l'annexe III au CGI en vigueur le ${dues[0].legalDate}.`)
   const schedule = scheduleAcomptes({
     dues,
     asOf: fy.endDate,
     current,
     previous,
-    firstOnPrevious: dues.length > 0 && dues[0].legalDate < liasseLegalDate(fy.endDate),
+    firstOnPrevious: reference?.applicable === true && reference.regularisedWithNext,
     socialContributionExempt: computation.socialContribution.exempt,
     turnoverTwelveMonthsCents: computation.eligibility.turnoverAnnualCents,
     rentalIncomeCents: manual.rentalIncomeCents,
