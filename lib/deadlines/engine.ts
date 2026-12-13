@@ -38,9 +38,14 @@ import {
   simplifiedVatRegimeConditions,
   simplifiedVatRegimeEnd,
   vatInstalmentsOfShiftedExercice,
+  accountsApprovalDeadline,
+  accountsFiling,
   cfeDeclarationsDue,
   cfeInstalment,
   corporateTaxReturnDue,
+  feesReturnDue,
+  instalmentExemption,
+  type ApprovalDeadlineForm,
   cvaeDeclarationDue,
   cvaeInstalments,
   cvaeLiability,
@@ -200,10 +205,12 @@ export interface DeadlineApproval {
    * restoration of the equity follow (C. com. L223-42, L225-248).
    */
   equityBelowHalfCapital?: boolean
+  /** Last day to decide on an early dissolution, four months after the approval (lib/approval/equity.ts, @kledg/law `equityBelowHalfCapital`). */
+  equityDecisionBy?: string | null
   /**
    * Close of the second exercice after the one the approval falls in, from
-   * the fiscal years Kledg holds (lib/approval/equity.ts). Absent: three
-   * years after the closing, twelve-month exercices assumed.
+   * the fiscal years Kledg holds (lib/approval/equity.ts, @kledg/law
+   * `equityBelowHalfCapital`). Absent: no restoration deadline is shown.
    */
   equityRestoreBy?: string
   /** `equityRestoreBy` rests on exercices Kledg does not hold yet (twelve months assumed); default true. */
@@ -252,15 +259,33 @@ function cvaeInForce(year: number): boolean {
 }
 
 
-/** Legal forms that approve their accounts within six months and file them with the greffe (unknown included). */
-const ACCOUNTS_FILING_FORMS = new Set(['SARL', 'EURL', 'SELARL', 'SA', 'SAS', 'SASU', 'SELAS', 'SCA'])
 /**
- * SNC and SCS approve within six months of the closing (C. com. L221-7,
- * applied to the SCS by L222-2) and file only when every partner with
- * unlimited liability is a SARL or a société par actions (L232-21), which
- * the company says in its deadline settings.
+ * The form of the approval deadline (@kledg/law `accountsApprovalDeadline`):
+ * SELARL reads as SARL, SCA as SA (L226-1), SELAS as SAS, SCS as SNC
+ * (L222-2 applies L221-7). An unknown legal form is taken as a SARL, the
+ * most common one. Null: no approval deadline of the Code de commerce
+ * (société civile, entrepreneur individuel).
  */
-const PARTNERSHIP_FORMS = new Set(['SNC', 'SCS'])
+const APPROVAL_FORM_OF: Record<string, ApprovalDeadlineForm> = {
+  SARL: 'SARL',
+  SELARL: 'SARL',
+  EURL: 'EURL',
+  SA: 'SA',
+  SCA: 'SA',
+  SAS: 'SAS',
+  SELAS: 'SAS',
+  SASU: 'SASU',
+  SNC: 'SNC',
+  SCS: 'SNC',
+}
+export function approvalDeadlineFormOf(legalType: string | null): ApprovalDeadlineForm | null {
+  return legalType === null ? 'SARL' : (APPROVAL_FORM_OF[legalType] ?? null)
+}
+
+/** The form of the filing articles (@kledg/law `accountsFiling`): L232-21 (SNC, SCS), L232-22 (SARL), L232-23 (sociétés par actions). */
+function filingFormOf(form: ApprovalDeadlineForm): 'SNC' | 'SARL' | 'SA' {
+  return form === 'SNC' ? 'SNC' : form === 'SARL' || form === 'EURL' ? 'SARL' : 'SA'
+}
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 const QUARTERS = ['1er', '2e', '3e', '4e']
@@ -292,20 +317,6 @@ export function addMonthsEom(day: string, months: number): string {
   const last = lastDayOfMonth(y, m)
   const endOfMonth = dayOf(day) === lastDayOfMonth(yearOf(day), monthOf(day))
   return isoOf(y, m, endOfMonth ? last : Math.min(dayOf(day), last))
-}
-
-/**
- * The day `months` months after `day`, counted day to day ("de quantième à
- * quantième"): the same day number in the target month, capped at its last
- * day (30/06 + 1 month: 30/07; 31/01 + 1: 28 or 29/02; 30/10 + 4: 28 or
- * 29/02). How a period that starts on an event day is counted, such as "dans
- * le mois suivant l'approbation" (C. com. L232-22, L232-23) or "dans les
- * quatre mois qui suivent l'approbation" (L223-42, L225-248); same count as
- * the Catala rules of @kledg/law (accountsFiling, equityBelowHalfCapital).
- */
-export function addMonthsDayToDay(day: string, months: number): string {
-  const [y, m] = shiftMonth(yearOf(day), monthOf(day), months)
-  return isoOf(y, m, Math.min(dayOf(day), lastDayOfMonth(y, m)))
 }
 
 function previousBusinessDay(day: string): string {
@@ -386,6 +397,7 @@ export type VatRegime = 'normal' | 'simplified' | 'none'
  *   year before) the regime decides like for any company: exemptions are
  *   per operation (CGI art. 261), the taxable ones are declared.
  */
+// LAW-MISSING: no return for a franchise company nor an exempt one without taxable operations, CGI art. 293 B and 287 (no @kledg/law rule says when a return is due)
 function normalizeVat(regime: string | null, exempt: boolean, taxable: boolean): VatRegime | null {
   if (regime === 'franchise') return 'none'
   if (exempt && !taxable) return 'none'
@@ -683,7 +695,7 @@ function toDeadline(c: Candidate): Deadline {
   return deadline
 }
 
-/** DAS2: fees and the like above 2 400 € to one beneficiary (CGI art. 240; BOI-BIC-DECLA-30-70-20 § 140). */
+// LAW-MISSING: DAS2 only when more than 2 400 € went to one beneficiary in the year, BOI-BIC-DECLA-30-70-20 § 140 (doctrine; CGI art. 240 sets no threshold, @kledg/law `feesReturnDue`)
 const DAS2_CONDITION = "Si plus de 2 400 € d'honoraires, commissions ou autres rémunérations ont été versés à un même bénéficiaire dans l'année."
 
 const ONLINE_EXTENSION_NOTE =
@@ -745,7 +757,6 @@ function simplifiedMonthlyNote(reasons: SimplifiedMonthlyReason[]): string | und
 function vatDeadlines(input: DeadlineInput): Candidate[] {
   const { company, settings } = input
   const out: Candidate[] = []
-  const fallbackDay = defaultVatFilingDay(company.legalType)
   const importMonths = new Set(company.importVatMonths ?? [])
   type FilingDay = { day: number; estimated: boolean; estimatedNote?: string; importNote?: string }
   /**
@@ -758,6 +769,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
     if (settings.vatFilingDay !== null) return { day: settings.vatFilingDay, estimated: false }
     const legal = legalVatFilingDay(company, isoOf(dueYear, dueMonth, 15))
     if (legal !== null) return { day: legal, estimated: false }
+    const fallbackDay = defaultVatFilingDay(company.legalType, isoOf(dueYear, dueMonth, 15))
     return { day: fallbackDay, estimated: true, estimatedNote: `Jour indicatif : le ${fallbackDay} est le plus tôt possible pour cette forme juridique. Votre jour figure dans votre espace professionnel sur impots.gouv.fr ; indiquez-le dans les paramètres des échéances.` }
   }
   /** The 24th for a return whose period (the months given) holds import VAT, whatever the grid day (CIBS art. A161-30). */
@@ -965,6 +977,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
 
 // ------------------------------------------------------------ IS and liasse
 
+// LAW-MISSING: IS acomptes on the 15th of March, June, September and December, the pivot on the 20th for another closing, CGI art. 1668, 1 and ann. III art. 359 (BOI-IS-DECLA-20-10)
 const QUARTER_MONTHS = [3, 6, 9, 12]
 
 /** The quarterly IS due dates (the 15th of March, June, September, December) from `from` to `to`, both included. */
@@ -1010,10 +1023,16 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
     const closingYear = yearOf(fy.endDate)
     const december = monthOf(fy.endDate) === 12 && dayOf(fy.endDate) === 31
 
-    // No acompte in the first exercice of a new company, nor in the first one at IS after the impôt sur le revenu (CGI art. 1668, 1).
-    if (settings.isAcomptes && !fy.first && !newlySubjectToCorporateTax(company, fy.startDate)) {
+    // No acompte in the first exercice of a new company, nor in the first one at IS after the impôt sur le revenu
+    // (CGI art. 1668, 1, @kledg/law `instalmentExemption`); before the first version the law holds, shown with a notice.
+    const exemption = instalmentExemption({ asOf: fy.startDate, firstExercice: fy.first || newlySubjectToCorporateTax(company, fy.startDate) })
+    if (settings.isAcomptes && !(exemption.applicable && exemption.exempt)) {
       // The earliest exercice in Kledg: its acomptes rest on an IS Kledg never computed, the user decides.
-      const note = index === 0 ? ACOMPTE_REFERENCE_NOT_FOLLOWED_NOTE : undefined
+      const note = !exemption.applicable
+        ? `Kledg ne connaît pas la rédaction de l'article 1668 du CGI en vigueur le ${formatIsoDateFr(fy.startDate)}\u00a0: vérifiez si les acomptes sont dus.`
+        : index === 0
+          ? ACOMPTE_REFERENCE_NOT_FOLLOWED_NOTE
+          : undefined
       isAcompteDates(fy).forEach((date, i) => {
         out.push({
           key: `${fy.endDate}:${i + 1}`,
@@ -1028,6 +1047,7 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
       })
     }
 
+    // LAW-MISSING: IS solde on the 15th of the fourth month after the closing, 15 May for a closing on 31 December, CGI art. 1668, 2
     const [sy, sm] = december ? [closingYear + 1, 5] : shiftMonth(closingYear, monthOf(fy.endDate), 4)
     out.push({ key: fy.endDate, ruleId: 'is-solde', legalDate: isoOf(sy, sm, 15), postpone: true, label: `Solde de l'IS de ${exerciceLabel(fy)}`, projected })
 
@@ -1044,13 +1064,14 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
       projected,
     })
 
-    if (settings.das2) {
-      // With the results return, for the calendar year that ended before it (BOI-BIC-DECLA-30-70-20 §400).
-      const coveredYear = december ? closingYear : closingYear - 1
+    // With the results return, for the calendar year that ended before it (CGI art. 240, 1, @kledg/law `feesReturnDue`)
+    const coveredYear = december ? closingYear : closingYear - 1
+    const fees = settings.das2 ? feesReturnDue({ asOf: liasseDate, paymentYear: coveredYear, resultsReturnDue: liasseDate }) : null
+    if (fees?.applicable) {
       out.push({
         key: `${coveredYear}`,
         ruleId: 'das2',
-        legalDate: liasseDate,
+        legalDate: fees.dueWithResultsReturn,
         bringForward: !december,
         label: `Déclaration des honoraires versés en ${coveredYear}`,
         condition: DAS2_CONDITION,
@@ -1080,6 +1101,12 @@ export function cfeAcompteDue(year: number, settings: Pick<DeadlineSettings, 'cf
   return { due: settings.cfeAcompte, known: false }
 }
 
+/** Day the CFE acompte of `year` is due, 15 June (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`); null when no version gives it. */
+function cfeInstalmentDayOf(year: number): string | null {
+  const law = cfeInstalment({ year, previousYearCfeCents: 0 })
+  return law.applicable ? law.dueOn : null
+}
+
 function yearlyDeadlines(input: DeadlineInput): Candidate[] {
   const { company, settings } = input
   const out: Candidate[] = []
@@ -1088,8 +1115,9 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
     // DAS2 of a company not subject to IS: no results return to file it with,
     // so the second business day after 1 May (DGFiP specifications, revenus
     // 2026). A company under IS files it with its liasse (corporateTaxDeadlines).
-    if (settings.das2 && !corporateTaxRegimeAt(company, `${y}-12-31`)) {
-      const date = secondBusinessDayAfterMayFirst(y + 1)
+    const fees = settings.das2 && !corporateTaxRegimeAt(company, `${y}-12-31`) ? feesReturnDue({ asOf: `${y + 1}-01-01`, paymentYear: y, resultsReturnDue: secondBusinessDayAfterMayFirst(y + 1) }) : null
+    if (fees?.applicable) {
+      const date = fees.dueWithResultsReturn
       out.push({
         key: `${y}`,
         ruleId: 'das2',
@@ -1160,17 +1188,20 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
       })
     }
     const acompte = cfeAcompteDue(y, settings, foundationYear, input.cfeAmounts)
-    if (acompte.due) {
+    // 15 June (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`); no day before the first version it holds
+    const instalmentDay = cfeInstalmentDayOf(y)
+    if (acompte.due && instalmentDay !== null) {
       out.push({
         key: `${y}`,
         ruleId: 'cfe-acompte',
-        legalDate: isoOf(y, 6, 15),
+        legalDate: instalmentDay,
         postpone: true,
         label: `Acompte de CFE ${y}`,
         condition: acompte.known ? undefined : "Si la CFE de l'année précédente atteignait 3 000 €.",
         note: acompte.known ? `La CFE de ${y - 1} atteignait 3 000 €\u00a0: acompte de 50 % de son montant.` : undefined,
       })
     }
+    // LAW-MISSING: CFE balance due on 15 December, BOI-IF-CFE-20-30 (the law gives only the payable day, 1 December: cfeInstalment.balancePayableFrom)
     out.push({
       key: `${y}`,
       ruleId: 'cfe',
@@ -1185,31 +1216,43 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
 // ------------------------------------------------------------ legal
 
 /**
- * Last day to approve the accounts: six months after the closing (C. com.
- * L223-26 SARL, L225-100 SA, L227-9 SASU; the statuts of an SAS usually say
- * the same). Shared with the approval pack (lib/approval).
+ * Last day to approve the accounts of the exercice closed on `endDate`:
+ * six months after the closing (C. com. L223-26 SARL, L223-31 EURL,
+ * L225-100 SA, L227-9 SASU, L221-7 SNC), from @kledg/law
+ * (`accountsApprovalDeadline`). `deadline` is null for an SAS with several
+ * associés (L227-9: the statuts set it). Null when Kledg holds no version
+ * of the article on the closing day. Shared with the approval pack.
  */
-export function approvalDeadlineOf(endDate: string): string {
-  return addMonthsEom(endDate, 6)
+export function approvalDeadlineOf(endDate: string, form: ApprovalDeadlineForm): { deadline: string | null; extendableByCourt: boolean } | null {
+  const law = accountsApprovalDeadline({ form, closing: endDate })
+  return law.applicable ? { deadline: law.deadline, extendableByCourt: law.extendableByCourt } : null
 }
 
 /**
- * Last day to file the approved accounts with the greffe: one month after
- * the approval, two months when filed online, counted day to day from the
- * approval (C. com. L232-21 to L232-23: an approval on 30 June gives 30 July
- * or 30 August, not the end of the month).
+ * Filing of the approved accounts with the greffe (C. com. L232-21 to
+ * L232-23, @kledg/law `accountsFiling`): whether it is due and its last
+ * day, one month after the approval, two months online, counted day to day
+ * (an approval on 30 June gives 30 July or 30 August). Null when Kledg
+ * holds no version of the article on the approval day.
  */
-export function filingDeadlineOf(approvalDay: string, online: boolean): string {
-  return addMonthsDayToDay(approvalDay, online ? 2 : 1)
+export function filingDeadlineOf(approvalDay: string, form: ApprovalDeadlineForm, online: boolean, partnersAllLimitedCompanies = false): { required: boolean; deadline: string } | null {
+  const law = accountsFiling({ asOf: approvalDay, form: filingFormOf(form), online, partnersAllLimitedCompanies })
+  return law.applicable ? { required: law.required, deadline: law.deadline } : null
 }
 
 function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidate[] {
   const { company, settings } = input
-  const partnership = company.legalType !== null && PARTNERSHIP_FORMS.has(company.legalType)
-  if (company.legalType !== null && !ACCOUNTS_FILING_FORMS.has(company.legalType) && !partnership) return []
+  const form = approvalDeadlineFormOf(company.legalType)
+  if (form === null) return []
+  const partnership = form === 'SNC'
   const out: Candidate[] = []
   for (const fy of spans) {
-    const approval = approvalDeadlineOf(fy.endDate)
+    // Before the first version @kledg/law holds of the article (closings before mid-2012): no deadline shown
+    const law = approvalDeadlineOf(fy.endDate, form)
+    if (law === null) continue
+    // L227-9 leaves the deadline of a multi-partner SAS to its statuts: six months is their usual term, shown as indicative
+    const statutory = law.deadline === null
+    const approval = law.deadline ?? addMonthsEom(fy.endDate, 6)
     const recorded = fy.projected ? undefined : input.approvals?.[fy.id]
     const approvedOn = recorded?.approvedOn ?? null
     out.push({
@@ -1217,11 +1260,12 @@ function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidat
       ruleId: 'approbation',
       legalDate: approval,
       label: `Approbation des comptes de ${exerciceLabel(fy)}`,
+      estimated: statutory && !approvedOn,
       note: approvedOn
         ? `Comptes approuvés le ${formatIsoDateFr(approvedOn)}.`
         : partnership
           ? 'Société de personnes\u00a0: six mois après la clôture (C. com. art. L221-7 et L222-2).'
-          : company.legalType === 'SAS'
+          : statutory
           ? 'Dans une SAS, le délai est celui des statuts, six mois le plus souvent.'
           : company.legalType === 'SASU'
             ? "Si l'associé unique, personne physique, est le président, le dépôt au greffe des comptes signés dans ce délai vaut approbation."
@@ -1230,14 +1274,15 @@ function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidat
               : undefined,
       projected: fy.projected,
     })
-    // L232-21: an SNC or SCS files only when all its partners with unlimited liability are SARL or sociétés par actions
-    if (partnership && !settings.partnersAllLimitedCompanies) continue
     const online = recorded?.filedOnline ?? settings.accountsFiledOnline
+    const filing = filingDeadlineOf(approvedOn ?? approval, form, online, settings.partnersAllLimitedCompanies)
+    // L232-21: an SNC or SCS files only when all its partners with unlimited liability are SARL or sociétés par actions
+    if (filing === null || !filing.required) continue
     const filedOn = recorded?.filedOn ?? null
     out.push({
       key: fy.endDate,
       ruleId: 'depot-comptes',
-      legalDate: filingDeadlineOf(approvedOn ?? approval, online),
+      legalDate: filing.deadline,
       label: `Dépôt des comptes de ${exerciceLabel(fy)} au greffe`,
       note: filedOn
         ? `Comptes déposés le ${formatIsoDateFr(filedOn)}.`
@@ -1250,23 +1295,25 @@ function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidat
             : "Un mois après l'approbation (deux mois en cas de dépôt en ligne), compté ici depuis la date limite d'approbation.",
       projected: fy.projected,
     })
-    if (approvedOn && recorded?.equityBelowHalfCapital) {
+    if (approvedOn && recorded?.equityBelowHalfCapital && recorded.equityDecisionBy) {
       out.push({
         key: fy.endDate,
         ruleId: 'capitaux-propres-decision',
-        legalDate: addMonthsDayToDay(approvedOn, 4),
+        legalDate: recorded.equityDecisionBy,
         label: `Décision sur la dissolution anticipée (capitaux propres de ${exerciceLabel(fy)})`,
         note: `Les comptes approuvés le ${formatIsoDateFr(approvedOn)} font apparaître des capitaux propres inférieurs à la moitié du capital social.`,
         projected: false,
       })
+    }
+    if (approvedOn && recorded?.equityBelowHalfCapital && recorded.equityRestoreBy) {
       out.push({
         key: fy.endDate,
         ruleId: 'capitaux-propres-reconstitution',
-        legalDate: recorded.equityRestoreBy ?? addMonthsEom(fy.endDate, 36),
+        legalDate: recorded.equityRestoreBy,
         label: `Reconstitution des capitaux propres (pertes de ${exerciceLabel(fy)})`,
         condition: 'Sauf dissolution décidée par les associés.',
         note:
-          recorded.equityRestoreBy && recorded.equityRestoreAssumed === false
+          recorded.equityRestoreAssumed === false
             ? "Clôture du deuxième exercice suivant celui de l'approbation."
             : "Clôture du deuxième exercice suivant l'approbation, pour des exercices de douze mois.",
         projected: false,
@@ -1294,8 +1341,11 @@ function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidat
 /** The BPF of each fiscal year of a training organisation, the year after its closing (lib/training-report/deadline.ts). */
 function trainingDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidate[] {
   if (!input.trainingOrganisation) return []
-  return spans.map((fy) => {
-    const { date, extendedDate } = bpfDeadlineOf(fy.endDate)
+  return spans.flatMap((fy) => {
+    // No deadline before the first version of R6352-23 @kledg/law holds
+    const deadline = bpfDeadlineOf(fy.endDate)
+    if (deadline === null) return []
+    const { date, extendedDate } = deadline
     return {
       key: fy.endDate,
       ruleId: 'bpf' as const,

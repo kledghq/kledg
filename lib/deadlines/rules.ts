@@ -1,7 +1,8 @@
 /**
  * The rules of the deadline calendar, each with the official texts it comes
  * from. Verified on 4 October 2026 against Legifrance, BOFiP and the
- * impots.gouv.fr professional calendar (2026 pages). Pure data.
+ * impots.gouv.fr professional calendar (2026 pages). The amounts and days
+ * the summaries quote come from @kledg/law (named imports).
  *
  * Postponement (weekends and public holidays): BOFiP states it tax by tax.
  * VAT: a deadline falling on a public holiday "est reportée au premier jour
@@ -17,7 +18,29 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
+import { cfeInstalment, cvaeInstalments, cvaeLiability } from '@kledg/law'
 import type { DeadlineRule } from './types'
+import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
+import { formatCentsFr } from '@/lib/utils/money'
+
+/**
+ * The amounts the summaries quote, from @kledg/law for the current year
+ * (CGI art. 1586 ter, 1679 septies, 1679 quinquies); the CVAE ones from its
+ * last year when it is abolished.
+ */
+const summaryYear = Number(new Date().toISOString().slice(0, 4))
+function lawAmount(read: (year: number) => { applicable: boolean; thresholdCents?: number }, what: string): number {
+  for (let year = summaryYear; year >= summaryYear - 10; year--) {
+    const law = read(year)
+    if (law.applicable && law.thresholdCents !== undefined) return law.thresholdCents
+  }
+  throw new Error(`No version of ${what} held by @kledg/law`)
+}
+const CVAE_DECLARATION_CENTS = lawAmount((year) => cvaeLiability({ year, turnoverCents: 0 }), 'CGI art. 1586 ter')
+const CVAE_INSTALMENT_CENTS = lawAmount((year) => cvaeInstalments({ year, previousYearCvaeCents: 0, referenceCvaeCents: 0 }), 'CGI art. 1679 septies')
+const CFE_INSTALMENT_CENTS = lawAmount((year) => cfeInstalment({ year, previousYearCfeCents: 0 }), 'CGI art. 1679 quinquies')
+/** Whole euros with no-break spaces: "152 500 €". */
+const euros = (cents: number) => formatCentsFr(cents).replace(/,00\s€$/, '\u00a0€').replace(/ /g, '\u00a0')
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const LEGIFRANCE_SECTION = 'https://www.legifrance.gouv.fr/codes/section_lc/'
@@ -126,7 +149,7 @@ export const RULES = {
     category: 'tva',
     form: 'CA3',
     summary:
-      "Au réel normal, la TVA est déclarée et payée sur CA3 le mois suivant la période, à une date comprise entre le 15 et le 24 selon la forme juridique, le département et le numéro SIREN. Kledg calcule ce jour pour une société dont l'adresse et le SIREN sont renseignés ; sinon il retient le plus tôt possible (le 19 pour une société, le 23 pour une SA, le 15 pour un entrepreneur individuel). Une période qui comprend de la TVA à l'importation se déclare le 24. Jusqu'en 2026, la déclaration est mensuelle, trimestrielle quand la TVA annuelle est inférieure à 4 000 €. À partir du 1er janvier 2027, elle est trimestrielle quand le chiffre d'affaires majoré des acquisitions taxables ne dépasse pas 1 000 000 € l'année précédente et 1 100 000 € l'année en cours, mensuelle au-delà ou sur option. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.",
+      `Au réel normal, la TVA est déclarée et payée sur CA3 le mois suivant la période, à une date comprise entre le ${VAT_FILING_DAY_MIN} et le ${VAT_FILING_DAY_MAX} selon la forme juridique, le département et le numéro SIREN. Kledg calcule ce jour pour une société dont l'adresse et le SIREN sont renseignés ; sinon il retient le plus tôt possible (le ${defaultVatFilingDay('SARL')} pour une société, le ${defaultVatFilingDay('SA')} pour une SA, le ${defaultVatFilingDay('EI')} pour un entrepreneur individuel). Une période qui comprend de la TVA à l'importation se déclare le 24. Jusqu'en 2026, la déclaration est mensuelle, trimestrielle quand la TVA annuelle est inférieure à 4 000 €. À partir du 1er janvier 2027, elle est trimestrielle quand le chiffre d'affaires majoré des acquisitions taxables ne dépasse pas 1 000 000 € l'année précédente et 1 100 000 € l'année en cours, mensuelle au-delà ou sur option. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.`,
     sources: [CGI_287, CGI_287_2027, CIBS_A161_29, CIBS_A161_30, BOI_TVA_DATES],
   },
   'tva-ca12': {
@@ -182,7 +205,7 @@ export const RULES = {
     category: 'cvae',
     form: '1330-CVAE',
     summary:
-      "La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de 152 500 € de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de 500 000 €. Elle est déposée le deuxième jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de 2030 (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de 2029, déposée en 2030.",
+      `La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de ${euros(CVAE_DECLARATION_CENTS)} de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de 500 000 €. Elle est déposée le deuxième jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de 2030 (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de 2029, déposée en 2030.`,
     sources: [CVAE_PAGE, CVAE_2026, BOI_CVAE_DECLA, LF_2025_ART_62],
   },
   'cvae-acompte': {
@@ -190,7 +213,7 @@ export const RULES = {
     category: 'cvae',
     form: '1329-AC',
     summary:
-      "Quand la CVAE de l'année précédente dépasse 1 500 €, deux acomptes de 50 % de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les 15 juin et 15 septembre avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (9,23 % de l'acompte en 2026 et 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas 750 €. Plus d'acompte à partir de 2030, année de la suppression de la CVAE.",
+      `Quand la CVAE de l'année précédente dépasse ${euros(CVAE_INSTALMENT_CENTS)}, deux acomptes de 50 % de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les 15 juin et 15 septembre avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (9,23 % de l'acompte en 2026 et 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas 750 €. Plus d'acompte à partir de 2030, année de la suppression de la CVAE.`,
     sources: [CGI_1679_SEPTIES, CGI_1600, FORM_1329_AC, LF_2025_ART_62],
   },
   'cvae-solde': {
@@ -206,7 +229,7 @@ export const RULES = {
     category: 'cfe',
     form: 'CFE',
     summary:
-      "Un acompte de 50 % de la CFE de l'année précédente est payé au plus tard le 15 juin quand cette cotisation atteignait 3 000 €. Une date qui tombe un samedi, un dimanche ou un jour férié est reportée au jour ouvrable suivant.",
+      `Un acompte de 50 % de la CFE de l'année précédente est payé au plus tard le 15 juin quand cette cotisation atteignait ${euros(CFE_INSTALMENT_CENTS)}. Une date qui tombe un samedi, un dimanche ou un jour férié est reportée au jour ouvrable suivant.`,
     sources: [CGI_1679_QUINQUIES],
   },
   cfe: {
