@@ -15,7 +15,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { annualRevenueCents, categoryOfYear, fiscalYearMonths, proposeCategory, sizeThresholdsFor, type YearSize } from '../size'
+import { annualRevenueCents, categoryOfYear, fiscalYearMonths, mediumCategoryExists, proposeCategory, sizeThresholdsFor, type YearSize } from '../size'
 
 const SIZE_THRESHOLDS = {
   micro: { totalAssetsCents: 45_000_000, revenueCents: 90_000_000, employees: 10 },
@@ -101,12 +101,27 @@ describe('size categories (D123-200)', () => {
     expect(categoryOfYear({ ...year(500_000, 100_000, 11), months: 6 }, '2025-07-01')).toBe('small')
   })
 
-  it('judges a fiscal year opened before 9 February 2020 with the thresholds of décret n° 2020-101, and says so', () => {
+  it('reads the dated thresholds of D123-200 for fiscal years opened before 2020 (GAPS 128)', () => {
+    // 2019 version (from 31 May 2019): the small thresholds of 2020, the medium category exists
+    expect(sizeThresholdsFor('2019-05-31')).toEqual(SIZE_THRESHOLDS_2020)
+    expect(mediumCategoryExists('2019-05-31')).toBe(true)
+    // 2014 version: small at 4 000 000 € / 8 000 000 € / 50, no medium companies
+    expect(sizeThresholdsFor('2019-01-01')).toEqual({ micro: SIZE_THRESHOLDS_2020.micro, small: { totalAssetsCents: 400_000_000, revenueCents: 800_000_000, employees: 50 }, medium: null })
+    expect(mediumCategoryExists('2019-01-01')).toBe(false)
+    // 400 000 € of assets and 800 000 € of revenue: small in 2019, as with the thresholds of 2020; no notice any more
     const y = year(400_000, 800_000, 5)
-    const proposal = proposeCategory(y, y, '2019-01-01')
+    expect(proposeCategory(y, y, '2019-01-01')).toEqual({ category: 'small', certain: true, notice: null })
+    // 5 000 000 € of assets and 10 000 000 € of revenue: large in 2018 (no medium category), small from 31 May 2019
+    const mid = year(5_000_000, 10_000_000, 40)
+    expect(categoryOfYear(mid, '2018-01-01')).toBe('large')
+    expect(categoryOfYear(mid, '2019-06-01')).toBe('small')
+  })
+
+  it('judges a fiscal year opened before 20 February 2014 with the first thresholds held, and says so', () => {
+    const y = year(400_000, 800_000, 5)
+    const proposal = proposeCategory(y, y, '2013-01-01')
     expect(proposal).toMatchObject({ category: 'small', certain: false })
-    expect(proposal.notice).toContain('9\u00a0février 2020')
-    expect(categoryOfYear(y, '2019-01-01')).toBe('small')
+    expect(proposal.notice).toContain('20\u00a0février 2014')
   })
 
   it('brings above 2^31 cents of revenue to twelve months', () => {
