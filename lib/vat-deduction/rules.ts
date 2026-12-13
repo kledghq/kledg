@@ -161,6 +161,7 @@ export function becameLiableDuring(
 export const regularisationReference = (year: number) => `COEF-TVA-${year}`
 export const REGULARISATION_REFERENCE_PREFIX = 'COEF-TVA-'
 
+// LAW-MISSING: the lines of a regularisation of the coefficient (CA3 line 21 or 15, CA12 line 25 or 18, boxes 0059 and 0600), notices 3310-CA3-SD and 3517-S-SD 2026
 /** The return line of a regularisation (notices 3310-CA3-SD and 3517-S-SD 2026). */
 export function regularisationLine(form: 'CA3' | 'CA12', cents: number): { code: string; box: string; label: string } {
   if (cents >= 0) {
@@ -171,5 +172,6 @@ export function regularisationLine(form: 'CA3' | 'CA12', cents: number): { code:
   return { code: form === 'CA3' ? '15' : '18', box: '0600', label: 'TVA antérieurement déduite à reverser' }
 }
 
+// LAW-MISSING: the line of the coefficient of deduction (CA3 22A, CA12 25A), notices 3310-CA3-SD and 3517-S-SD 2026
 /** The line where the coefficient itself is written: 22A on the CA3, 25A on the CA12. */
 export const COEFFICIENT_LINE = { CA3: '22A', CA12: '25A' } as const
