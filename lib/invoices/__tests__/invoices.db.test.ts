@@ -229,6 +229,41 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       await expect(invoices.createInvoice(books.companyId, { ...base, tiersId: otherCustomer.id })).rejects.toBeInstanceOf(errors.ConflictError)
     })
 
+    it('warns on a due date beyond the cap of the sector recorded: the company\'s for a sale, the supplier\'s for a purchase (C. com. L441-11, II, GAPS 62)', async () => {
+      const base = { direction: 'SALE' as const, tiersId: books.customerId, number: 'S1', issueDate: '2026-01-10', typeCode: '380' as const, lines: [line('A', '1', 1000, 2000)] }
+      await prisma.company.update({ where: { id: books.companyId }, data: { paymentSector: 'transport' } })
+      try {
+        // 5°: 30 days after the invoice, 09/02/2026
+        const within = await invoices.createInvoice(books.companyId, { ...base, dueDate: '2026-02-09' })
+        expect(within.dueDateWarning).toBeNull()
+        await invoices.deleteInvoice(books.companyId, within.id)
+        const late = await invoices.createInvoice(books.companyId, { ...base, number: 'S2', dueDate: '2026-02-10' })
+        expect(late.dueDateWarning).toBe(
+          'L’échéance du 10/02/2026 dépasse le délai maximal du secteur\u00a0: 30 jours après la date de la facture pour le transport routier de marchandises, la location de véhicules et les intermédiaires de transport, soit le 09/02/2026 au plus tard (Code de commerce, art. L441-11, II).'
+        )
+        await invoices.deleteInvoice(books.companyId, late.id)
+        // Beyond the general rule too: both warnings
+        const both = await invoices.createInvoice(books.companyId, { ...base, number: 'S3', dueDate: '2026-04-10' })
+        expect(both.dueDateWarning).toMatch(/L441-10.*L441-11, II/)
+        await invoices.deleteInvoice(books.companyId, both.id)
+        // The company's sector does not apply to its purchases; the supplier's does
+        const purchase = { ...base, direction: 'PURCHASE' as const, tiersId: books.supplierId, number: 'P1', dueDate: '2026-02-05' }
+        const free = await invoices.createInvoice(books.companyId, purchase)
+        expect(free.dueDateWarning).toBeNull()
+        await invoices.deleteInvoice(books.companyId, free.id)
+        await tiersSvc.updateTiers(books.companyId, books.supplierId, { paymentSector: 'livestockAndFreshMeat' })
+        const meat = await invoices.createInvoice(books.companyId, { ...purchase, number: 'P2' })
+        expect(meat.dueDateWarning).toMatch(/^L’échéance du 05\/02\/2026 dépasse le délai maximal du secteur\u00a0: 20 jours après la livraison pour le bétail sur pied.*soit le 30\/01\/2026 au plus tard.*comme si la livraison avait lieu le jour de la facture/)
+        await invoices.deleteInvoice(books.companyId, meat.id)
+        // A customer carries no sector: the sales one is the company's
+        await expect(tiersSvc.updateTiers(books.companyId, books.customerId, { paymentSector: 'spirits' })).rejects.toThrow(/fournisseur/)
+        await expect(prisma.tiers.update({ where: { id: books.customerId }, data: { paymentSector: 'spirits' } })).rejects.toThrow()
+      } finally {
+        await prisma.company.update({ where: { id: books.companyId }, data: { paymentSector: null } })
+        await prisma.tiers.update({ where: { id: books.supplierId }, data: { paymentSector: null } })
+      }
+    })
+
     it('refuses VAT on the sales of a company under the VAT franchise on the invoice date, whatever the exemption flag (CGI art. 293 B, II, LEGIARTI000052488142)', async () => {
       // Created as onboarding does: vatRegime franchise, isVatExempt false
       await prisma.company.update({ where: { id: books.companyId }, data: { vatRegime: 'franchise', isVatExempt: false } })

@@ -92,6 +92,11 @@ model Company {
   /// (checked by the database, migration 20261018090000).
   paymentTermsDays           Int               @default(30)
   paymentTermsEndOfMonth     Boolean           @default(false)
+  /// Sector of the company's sales whose shorter payment term applies (Code de
+  /// commerce art. L441-11, II, 1° to 5°): one of PAYMENT_SECTOR_CHOICES
+  /// (lib/reports/third-parties/payment-terms.ts; database check, migration
+  /// 20270204090000); null: the general rule of L441-10.
+  paymentSector              String?
   /// What the tax and legal deadline calendar needs and Kledg cannot infer
   /// (VAT filing day, quarterly CA3, IS and CFE acomptes...): JSON validated by
   /// DeadlineSettingsSchema (lib/deadlines/settings.ts); null: the defaults.
@@ -2016,6 +2021,11 @@ model Tiers {
   /// Payment terms of the tiers; null: the company's (Code de commerce art. L441-10).
   paymentTermsDays       Int?
   paymentTermsEndOfMonth Boolean?
+  /// Sector of the purchases from a supplier whose shorter payment term applies
+  /// (Code de commerce art. L441-11, II, 1° to 5°): one of
+  /// PAYMENT_SECTOR_CHOICES; null: the general rule. Suppliers only (database
+  /// check, migration 20270204090000).
+  paymentSector          String?
   /// A supplier that opted to pay VAT on its services on debits (CGI art.
   /// 269, 2, c, mention on its invoices): their VAT is deducted on the
   /// invoice. Otherwise it is deductible once paid (CGI art. 271, I-2).

@@ -81,7 +81,7 @@ describe('get_aged_balance', () => {
     vi.mocked(getAgedBalance).mockResolvedValue({
       fiscalYear: { id: 'fy-1', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', isClosed: false },
       asOf: '2026-06-30',
-      terms: { days: 30, endOfMonth: false },
+      terms: { days: 30, endOfMonth: false, sector: null },
       customers: { kind: 'customers', tiers: [{ code: 'C001', label: 'Martin SA', accountCodes: ['411000'], buckets: buckets(12_345), lineCount: 1, oldestDueDate: '2026-06-01' }], totals: buckets(12_345) },
       suppliers: { kind: 'suppliers', tiers: [], totals: buckets(0) },
     })

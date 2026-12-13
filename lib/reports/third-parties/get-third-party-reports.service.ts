@@ -22,7 +22,7 @@ import { calendarDay } from '@/lib/api/zod-fields'
 import { calendarDayOf, endOfDay, formatIsoDateFr, isoDateToUtc, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { getPaymentTerms } from '@/lib/companies/payment-terms.service'
-import type { PaymentTerms } from './payment-terms'
+import type { CompanyPaymentTerms } from './payment-terms'
 import { buildTiersFlows, type FlowEntry, type TiersFlows } from './tiers-flows'
 import {
   buildAgedBalance,
@@ -163,7 +163,8 @@ export interface AgedBalanceReport {
   fiscalYear: FiscalYearRef
   /** Report day, yyyy-mm-dd. */
   asOf: string
-  terms: PaymentTerms
+  /** The company's terms, with the sector of its sales (L441-11, II). */
+  terms: CompanyPaymentTerms
   customers: AgedSection
   suppliers: AgedSection
 }

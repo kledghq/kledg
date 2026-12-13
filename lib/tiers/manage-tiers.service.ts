@@ -15,6 +15,10 @@
  *   a database check); terms beyond the general rule of Code de commerce
  *   art. L441-10 (60 days, or 45 days end of month) are legal in the cases
  *   of L441-11 and L441-12, and the form warns (paymentTermsWarnings);
+ * - a supplier may carry the sector of the purchases from it whose shorter
+ *   term applies (Code de commerce art. L441-11, II; also a database
+ *   check): a customer never does, the sector of the sales being the
+ *   company's (lib/companies/payment-terms.service.ts);
  * - its address is an address of the company (lib/addresses), deleted with
  *   the change that leaves it unused;
  * - a tiers with invoices is never deleted.
@@ -28,7 +32,7 @@ import { createCompanyAddress, deleteAddressesIfUnused } from '@/lib/addresses/m
 import { optionalText } from '@/lib/api/zod-fields'
 import { changedSinceOrder, changedSinceWhere, changesPage, INVALID_CURSOR } from '@/lib/api/changed-since'
 import { writeAuditLog } from '@/lib/audit'
-import { paymentTermsErrors, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
+import { PAYMENT_SECTOR_CHOICES, paymentTermsErrors, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
 import { checkIdentifiers } from './identifiers'
 import { auxiliaryNumberError, normalizeAuxiliaryNumber, accountCodeError, TIERS_KIND_LABELS } from './rules'
 
@@ -72,6 +76,8 @@ const fields = {
   defaultAccountCode: optionalText(20),
   defaultVatRateBp: z.number().int().min(0).max(10000).nullable().optional(),
   paymentTerms: termsSchema.optional(),
+  /** Supplier whose sales fall under a shorter term of Code de commerce art. L441-11, II; null: none. */
+  paymentSector: z.enum(PAYMENT_SECTOR_CHOICES, { error: 'Secteur inconnu' }).nullable().optional(),
   /** Supplier that opted for VAT on debits (CGI art. 269, 2, c): its services VAT is deducted on the invoice. */
   vatOnDebits: z.boolean().optional(),
   address: addressSchema.optional(),
@@ -108,6 +114,7 @@ export const TIERS_SELECT = {
   defaultVatRateBp: true,
   paymentTermsDays: true,
   paymentTermsEndOfMonth: true,
+  paymentSector: true,
   vatOnDebits: true,
   qontoId: true,
   stripeId: true,
@@ -244,6 +251,9 @@ function checkFields(kind: TiersKind, input: Partial<CreateTiersInput>, current?
     out.paymentTermsDays = input.paymentTerms?.days ?? null
     out.paymentTermsEndOfMonth = input.paymentTerms ? input.paymentTerms.endOfMonth : null
   }
+  if (input.paymentSector && kind !== 'SUPPLIER') {
+    errors.push('Le secteur à délai de paiement réduit se renseigne sur un fournisseur\u00a0: pour vos ventes, il se règle dans les délais de paiement de la société.')
+  }
   if (errors.length > 0) throw new ValidationError(errors.join(' '))
   return out
 }
@@ -289,6 +299,7 @@ export async function createTiers(
         defaultVatRateBp: input.defaultVatRateBp ?? null,
         paymentTermsDays: checked.paymentTermsDays ?? null,
         paymentTermsEndOfMonth: checked.paymentTermsEndOfMonth ?? null,
+        paymentSector: input.paymentSector ?? null,
         vatOnDebits: input.kind === 'SUPPLIER' ? (input.vatOnDebits ?? false) : false,
         qontoId: input.qontoId ?? null,
         stripeId: input.stripeId ?? null,
@@ -337,6 +348,7 @@ export async function updateTiers(companyId: string, id: string, input: UpdateTi
         ...(checked.defaultAccountCode !== undefined ? { defaultAccountCode: checked.defaultAccountCode } : {}),
         ...(input.defaultVatRateBp !== undefined ? { defaultVatRateBp: input.defaultVatRateBp } : {}),
         ...(checked.paymentTermsDays !== undefined ? { paymentTermsDays: checked.paymentTermsDays, paymentTermsEndOfMonth: checked.paymentTermsEndOfMonth } : {}),
+        ...(input.paymentSector !== undefined ? { paymentSector: input.paymentSector } : {}),
         ...(input.vatOnDebits !== undefined && current.kind === 'SUPPLIER' ? { vatOnDebits: input.vatOnDebits } : {}),
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
         ...(addressId !== undefined ? { addressId } : {}),

@@ -15,7 +15,9 @@
  * - the due date follows the payment terms of the tiers, else the
  *   company's; a date typed by hand beyond the general rule of Code de
  *   commerce art. L441-10 is accepted, with a warning on a sale
- *   (dueDateWarning: L441-11 sector caps, L441-12 exports);
+ *   (dueDateWarning: L441-11 sector caps, L441-12 exports), and a due
+ *   date beyond the shorter cap of the sector recorded (L441-11, II: the
+ *   company's for a sale, the supplier's for a purchase) also warns;
  * - a sales invoice number is unique in the company (CGI ann. II art. 242
  *   nonies A, I, 7°: a unique number in a chronological, continuous
  *   sequence); a purchase invoice number is unique per supplier;
@@ -54,6 +56,7 @@ import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './va
 import { REVERSE_CHARGE_DEFAULT_RATE_BP, REVERSE_CHARGE_KINDS, reverseChargeNote, reverseChargeVatCents } from './reverse-charge'
 import { ossThresholdOn } from './oss-threshold.service'
 import { defaultDueDate, dueDateWarning, invoiceStatus, remainingCents, type InvoiceStatus } from './status'
+import { sectorDueDateWarning } from './sector-due-date'
 import { MAX_TERMS_DAYS } from '@/lib/reports/third-parties/payment-terms'
 import { checkApprovedState } from '@/lib/approved-state/guard'
 import { deleteUnreferencedReceiptFiles } from '@/lib/receipts/receipt-file-store'
@@ -345,7 +348,7 @@ const DETAIL_SELECT = {
   attachmentFileName: true,
   numberAssignedAt: true,
   createdAt: true,
-  tiers: { select: { id: true, name: true, kind: true, auxiliaryAccountNumber: true, defaultAccountCode: true, defaultVatRateBp: true } },
+  tiers: { select: { id: true, name: true, kind: true, auxiliaryAccountNumber: true, defaultAccountCode: true, defaultVatRateBp: true, paymentSector: true } },
   lines: {
     orderBy: { position: 'asc' },
     select: { id: true, position: true, label: true, quantity: true, unitPrice: true, vatRateBp: true, totalExclTax: true, accountCode: true, nature: true, fixedAsset: true, vatExemption: true },
@@ -373,7 +376,7 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
   const sale = row.direction === 'SALE'
   const ADDRESS = { select: { postalCode: true, country: true } } as const
   const company =
-    hasExempt || sale ? await db.company.findUnique({ where: { id: companyId }, select: { vatExemptionMention: true, headquartersAddress: ADDRESS, address: ADDRESS } }) : null
+    hasExempt || sale ? await db.company.findUnique({ where: { id: companyId }, select: { vatExemptionMention: true, paymentSector: true, headquartersAddress: ADDRESS, address: ADDRESS } }) : null
   // The seat decides the VAT territory; the company's address when no seat is recorded
   const seat = company?.headquartersAddress ?? company?.address ?? null
   const companyMention = hasExempt ? (company?.vatExemptionMention ?? null) : null
@@ -403,8 +406,17 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
       sale && !row.vatCountry
         ? vatRateTerritoryWarning({ ratesBp: row.lines.map((l) => l.vatRateBp), territory: vatTerritoryOf(seat?.postalCode, seat?.country), day: calendarDayOf(row.issueDate) as string })
         : null,
-    /** A sale due beyond the general rule of L441-10 (60 days or 45 days end of month): the reasons that allow it. */
-    dueDateWarning: row.direction === 'SALE' ? dueDateWarning(calendarDayOf(row.issueDate) as string, calendarDayOf(row.dueDate) as string) : null,
+    /**
+     * A sale due beyond the general rule of L441-10 (60 days or 45 days end of month): the reasons that allow it;
+     * then a due date beyond the shorter cap of the sector of L441-11, II (the company's for a sale, the supplier's for a purchase).
+     */
+    dueDateWarning:
+      [
+        sale ? dueDateWarning(day, calendarDayOf(row.dueDate) as string) : null,
+        sectorDueDateWarning(sale ? company?.paymentSector : row.tiers.paymentSector, day, calendarDayOf(row.dueDate) as string),
+      ]
+        .filter(Boolean)
+        .join(' ') || null,
     numberAssignedAt: row.numberAssignedAt?.toISOString() ?? null,
     tiers: row.tiers,
     parties: { sellerSiren: row.sellerSiren, sellerVatNumber: row.sellerVatNumber, buyerSiren: row.buyerSiren, buyerVatNumber: row.buyerVatNumber },

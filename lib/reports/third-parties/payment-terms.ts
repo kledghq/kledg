@@ -35,12 +35,27 @@
  * delivery for a periodic invoice), 20 days after the delivery for
  * livestock and fresh meat, 30 days after the end of the month of delivery
  * for spirits, 30 days after the invoice date for road haulage, vehicle
- * hire and freight intermediaries. Kledg does not record the sector of a
- * company or of a third party: sectorMaxDueDate computes the cap for a
- * sector given, and shorterSectorCapsNotice names, next to the terms typed,
- * the sectors whose cap those terms can exceed. This module is imported by
- * client components, so it does not import @kledg/law: the tests compare
- * the caps with the Catala rule (`sectorPaymentDueDate`).
+ * hire and freight intermediaries; and 4°, 60 days after the invoice date
+ * for non-perishable farm and food products (from the delivery when the
+ * buyer issues the invoice), which closes the "45 jours fin de mois" of the
+ * general rule. Kledg records the sector on the company (for its sales:
+ * `companies.paymentSector`) and on a supplier (for the purchases from it:
+ * `tiers.paymentSector`), none by default: sectorMaxDueDate computes the
+ * cap of a sector, sectorTermsWarning checks the terms typed against it
+ * (the due date of an invoice is checked on the server with the Catala
+ * rule, lib/invoices/sector-due-date.ts). Without a sector,
+ * shorterSectorCapsNotice names, next to the terms typed, the sectors whose
+ * cap those terms can exceed. Kledg holds the invoice date, not the
+ * delivery nor whether the invoice is periodic: the caps counted from the
+ * delivery are computed as if the goods were delivered on the invoice day
+ * (the latest day the cap can fall on: a delivery before the invoice only
+ * shortens it), and the warnings say so. Not offered: the periodic invoice
+ * of seasonal produce under an integration contract (1° c) and the
+ * multi-year grape and must contracts (1°, last alinéa), which Kledg cannot
+ * tell from the invoice; the sectors of 6° to 10°, whose terms are longer
+ * than the general rule. This module is imported by client components, so
+ * it does not import @kledg/law: the tests compare the caps with the Catala
+ * rule (`sectorPaymentDueDate`).
  */
 
 import { addIsoDays, lastDayOfMonth } from '@/lib/utils/date'
@@ -123,9 +138,39 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000)
 }
 
-/** Sectors of L441-11, II whose cap is shorter than the general rule (1°, 2°, 3°, 5°); names of `PAYMENT_SECTORS` in @kledg/law. */
-export const SHORTER_CAP_SECTORS = ['perishableFood', 'livestockAndFreshMeat', 'spirits', 'transport'] as const
-export type ShorterCapSector = (typeof SHORTER_CAP_SECTORS)[number]
+/**
+ * Sectors of L441-11, II whose cap is shorter than the general rule, the
+ * ones a company or a supplier can be given (`paymentSector`; also the
+ * database check); names of `PAYMENT_SECTORS` in @kledg/law. 1°, 2°, 3° and
+ * 5° are shorter than 60 days; 4°, non-perishable farm and food products,
+ * keeps 60 days after the invoice but excludes the 45 days end of month of
+ * the general rule.
+ */
+export const PAYMENT_SECTOR_CHOICES = ['perishableFood', 'livestockAndFreshMeat', 'spirits', 'nonPerishableFarmProducts', 'transport'] as const
+export type ShorterCapSector = (typeof PAYMENT_SECTOR_CHOICES)[number]
+
+export function isPaymentSector(value: unknown): value is ShorterCapSector {
+  return typeof value === 'string' && (PAYMENT_SECTOR_CHOICES as readonly string[]).includes(value)
+}
+
+/** A sector stored, or null for anything else (no sector: the general rule). */
+export function paymentSectorOf(value: string | null | undefined): ShorterCapSector | null {
+  return isPaymentSector(value) ? value : null
+}
+
+/** The terms of the company and the sector of its sales (null: none), as GET /api/companies/[id]/payment-terms returns them. */
+export interface CompanyPaymentTerms extends PaymentTerms {
+  sector: ShorterCapSector | null
+}
+
+/** Names of the sectors, in French, for the forms (the number is the one of L441-11, II). */
+export const PAYMENT_SECTOR_NAMES: Record<ShorterCapSector, string> = {
+  perishableFood: 'Produits alimentaires périssables (1°)',
+  livestockAndFreshMeat: 'Bétail sur pied et viandes fraîches (2°)',
+  spirits: 'Alcools (3°)',
+  nonPerishableFarmProducts: 'Produits agricoles et alimentaires non périssables (4°)',
+  transport: 'Transport routier de marchandises, location de véhicules, intermédiaires de transport (5°)',
+}
 
 /** First day the wording computed here applies to (invoice date): before it, 1° counted from the end of the décade of delivery in every case. */
 export const SECTOR_CAPS_FROM = '2021-11-01'
@@ -136,6 +181,7 @@ export const SHORTER_CAP_LABELS: Record<ShorterCapSector, string> = {
   perishableFood: '30 jours après la livraison pour les produits alimentaires périssables',
   spirits: '30 jours après la fin du mois de livraison pour les alcools',
   transport: '30 jours après la date de la facture pour le transport routier de marchandises, la location de véhicules et les intermédiaires de transport',
+  nonPerishableFarmProducts: '60 jours après la date de la facture pour les produits agricoles et alimentaires non périssables',
 }
 
 const endOfMonthOf = (day: string): string => {
@@ -153,12 +199,13 @@ const endOfDecadeOf = (day: string): string => {
  * Latest due date an invoice may carry in a sector of L441-11, II with a
  * shorter cap, for an invoice dated `invoiceDay` from 2021-11-01 (null
  * before). `deliveryDay` defaults to the invoice day; `periodic` is the
- * periodic invoice of 1° b (perishable food only).
+ * periodic invoice of 1° b (perishable food only); `issuedByBuyer` the
+ * invoice the buyer draws up (4°: the 60 days then run from the delivery).
  */
 export function sectorMaxDueDate(
   sector: ShorterCapSector,
   invoiceDay: string,
-  options: { deliveryDay?: string; periodic?: boolean } = {}
+  options: { deliveryDay?: string; periodic?: boolean; issuedByBuyer?: boolean } = {}
 ): string | null {
   parts(invoiceDay)
   if (invoiceDay < SECTOR_CAPS_FROM) return null
@@ -172,6 +219,8 @@ export function sectorMaxDueDate(
       return addIsoDays(endOfMonthOf(delivery), 30)
     case 'transport':
       return addIsoDays(invoiceDay, 30)
+    case 'nonPerishableFarmProducts':
+      return addIsoDays(options.issuedByBuyer ? delivery : invoiceDay, 60)
   }
 }
 
@@ -186,7 +235,7 @@ const SAMPLE_DAYS: string[] = Array.from({ length: 731 }, (_, i) => addIsoDays('
  */
 export function sectorsWithShorterCap(terms: PaymentTerms): ShorterCapSector[] {
   if (paymentTermsErrors(terms).length > 0) return []
-  return (['livestockAndFreshMeat', 'perishableFood', 'spirits', 'transport'] as const).filter((sector) =>
+  return (['livestockAndFreshMeat', 'perishableFood', 'spirits', 'transport', 'nonPerishableFarmProducts'] as const).filter((sector) =>
     SAMPLE_DAYS.some((day) => dueDateOf(day, terms) > (sectorMaxDueDate(sector, day) ?? '9999-12-31'))
   )
 }
@@ -196,5 +245,27 @@ export function shorterSectorCapsNotice(terms: PaymentTerms): string | null {
   const sectors = sectorsWithShorterCap(terms)
   if (sectors.length === 0) return null
   return `Délais plus courts imposés à certains secteurs, que ce délai peut dépasser (Code de commerce, art. L441-11, II)\u00a0: ${sectors.map((s) => SHORTER_CAP_LABELS[s]).join('\u00a0; ')}.`
+}
+
+/** Source of the sector caps, cited by every sector warning. */
+export const SECTOR_SOURCE = 'Code de commerce, art. L441-11, II'
+
+/** Sectors whose cap runs from the delivery, which Kledg does not hold. */
+const COUNTED_FROM_DELIVERY: readonly ShorterCapSector[] = ['perishableFood', 'livestockAndFreshMeat', 'spirits']
+
+/** What a sector warning adds when the cap runs from the delivery (French, with a leading space; empty otherwise). */
+export const deliveryCaveat = (sector: ShorterCapSector): string =>
+  COUNTED_FROM_DELIVERY.includes(sector) ? ' Kledg compte ce délai comme si la livraison avait lieu le jour de la facture\u00a0: une livraison antérieure le raccourcit.' : ''
+
+/**
+ * Warning (French) on terms that can exceed the cap of the sector recorded
+ * (the company's for its customers, a supplier's for the purchases from
+ * it): for at least one invoice day the due date they give falls after the
+ * cap. Null when they never do, and when the terms cannot be saved.
+ */
+export function sectorTermsWarning(sector: ShorterCapSector, terms: PaymentTerms): string | null {
+  if (paymentTermsErrors(terms).length > 0) return null
+  if (!SAMPLE_DAYS.some((day) => dueDateOf(day, terms) > (sectorMaxDueDate(sector, day) ?? '9999-12-31'))) return null
+  return `Ce délai dépasse le délai maximal du secteur\u00a0: ${SHORTER_CAP_LABELS[sector]} (${SECTOR_SOURCE}).${deliveryCaveat(sector)}`
 }
 

@@ -19,10 +19,20 @@ import { Field, HelpTip, useConfirm } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import { FRENCH_VAT_RATES_BP, formatVatRate } from '@/lib/invoices/amounts'
 import { checkIdentifiers } from '@/lib/tiers/identifiers'
-import { paymentTermsErrors, paymentTermsWarnings, shorterSectorCapsNotice } from '@/lib/reports/third-parties/payment-terms'
+import {
+  PAYMENT_SECTOR_CHOICES,
+  PAYMENT_SECTOR_NAMES,
+  paymentSectorOf,
+  paymentTermsErrors,
+  paymentTermsWarnings,
+  sectorTermsWarning,
+  shorterSectorCapsNotice,
+} from '@/lib/reports/third-parties/payment-terms'
 import { accountCodeError, auxiliaryNumberError, DEFAULT_COLLECTIVE, normalizeAuxiliaryNumber, type TiersKindValue } from '@/lib/tiers/rules'
 
 const NO_RATE = 'none'
+/** Value of the sector select for no sector (the general rule). */
+const NO_SECTOR = 'none'
 
 const schema = z
   .object({
@@ -39,6 +49,7 @@ const schema = z
     ownTerms: z.boolean(),
     termsDays: z.string(),
     termsEndOfMonth: z.boolean(),
+    paymentSector: z.string(),
     vatOnDebits: z.boolean(),
     street: z.string(),
     postalCode: z.string(),
@@ -88,6 +99,7 @@ const EMPTY_TIERS: TiersFormValues = {
   ownTerms: false,
   termsDays: '30',
   termsEndOfMonth: false,
+  paymentSector: NO_SECTOR,
   vatOnDebits: false,
   street: '',
   postalCode: '',
@@ -119,11 +131,16 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
   const ownTerms = useWatch({ control, name: 'ownTerms' })
   const termsDays = useWatch({ control, name: 'termsDays' })
   const termsEndOfMonth = useWatch({ control, name: 'termsEndOfMonth' })
+  // The sector of the purchases from a supplier (L441-11, II); a customer's is the company's, set with its terms
+  const paymentSector = useWatch({ control, name: 'paymentSector' })
+  const sector = kind === 'SUPPLIER' ? paymentSectorOf(paymentSector) : null
   // Above the general caps of L441-10: saved, with the cases where the law allows it
   const typedTerms = { days: Number(termsDays), endOfMonth: termsEndOfMonth }
-  // The general cap first, then the sectors with a shorter one (L441-11, II): Kledg does not know the sector
+  // The general cap first, then the cap of the supplier's sector, or without one the sectors with a shorter cap
   const termsWarning =
-    ownTerms && termsDays.trim() !== '' ? [paymentTermsWarnings(typedTerms)[0], shorterSectorCapsNotice(typedTerms)].filter(Boolean).join(' ') || undefined : undefined
+    ownTerms && termsDays.trim() !== ''
+      ? [paymentTermsWarnings(typedTerms)[0], sector ? sectorTermsWarning(sector, typedTerms) : shorterSectorCapsNotice(typedTerms)].filter(Boolean).join(' ') || undefined
+      : undefined
 
   React.useEffect(() => {
     if (!formState.isDirty || submitting) return
@@ -148,7 +165,7 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
       defaultAccountCode: text(values.defaultAccountCode),
       defaultVatRateBp: values.defaultVatRateBp === NO_RATE ? null : Number(values.defaultVatRateBp),
       paymentTerms: values.ownTerms ? { days: Number(values.termsDays), endOfMonth: values.termsEndOfMonth } : null,
-      ...(values.kind === 'SUPPLIER' ? { vatOnDebits: values.vatOnDebits } : {}),
+      ...(values.kind === 'SUPPLIER' ? { vatOnDebits: values.vatOnDebits, paymentSector: paymentSectorOf(values.paymentSector) } : {}),
       address: values.street.trim()
         ? { street: values.street.trim(), postalCode: values.postalCode.trim(), city: values.city.trim(), country: values.country.trim().toUpperCase() || 'FR' }
         : null,
@@ -308,6 +325,35 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
                 </div>
               ) : null}
             </div>
+            {kind === 'SUPPLIER' ? (
+              <Field
+                label="Secteur à délai réduit"
+                htmlFor="tiers-payment-sector"
+                optional
+                className="sm:col-span-2"
+                hint="Si vos achats auprès de ce fournisseur relèvent d’un de ces secteurs, la loi y fixe un délai maximal plus court (Code de commerce, art. L441-11, II) : le délai et l’échéance de ses factures y sont confrontés."
+              >
+                <Controller
+                  control={control}
+                  name="paymentSector"
+                  render={({ field }) => (
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <SelectTrigger id="tiers-payment-sector" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_SECTOR}>Aucun (règle générale)</SelectItem>
+                        {PAYMENT_SECTOR_CHOICES.map((s) => (
+                          <SelectItem key={s} value={s}>
+                            {PAYMENT_SECTOR_NAMES[s]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
+            ) : null}
             {kind === 'SUPPLIER' ? (
               <div className="sm:col-span-2">
                 <Controller

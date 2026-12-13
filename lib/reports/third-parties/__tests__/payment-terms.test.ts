@@ -22,7 +22,9 @@ import {
   paymentTermsWarnings,
   sectorMaxDueDate,
   sectorsWithShorterCap,
-  SHORTER_CAP_SECTORS,
+  PAYMENT_SECTOR_CHOICES,
+  paymentSectorOf,
+  sectorTermsWarning,
   shorterSectorCapsNotice,
 } from '../payment-terms'
 
@@ -106,7 +108,7 @@ describe.each(['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles'])('payment ter
 })
 
 /**
- * GAPS 62. Code de commerce art. L441-11, II, 1° to 3° and 5°
+ * GAPS 62. Code de commerce art. L441-11, II, 1° to 5°
  * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048639492,
  * from 2027-01-01 LEGIARTI000053151438). payment-terms.ts keeps the caps
  * local (client components import it): compared with `sectorPaymentDueDate`.
@@ -121,6 +123,9 @@ describe('shorter sector caps (L441-11, II)', () => {
     expect(sectorMaxDueDate('livestockAndFreshMeat', '2026-03-12', { deliveryDay: '2026-03-05' })).toBe('2026-03-25')
     // 3°: thirty days after the end of the month of delivery
     expect(sectorMaxDueDate('spirits', '2026-02-10', { deliveryDay: '2026-02-03' })).toBe('2026-03-30')
+    // 4°: sixty days after the invoice date, after the delivery when the buyer draws up the invoice
+    expect(sectorMaxDueDate('nonPerishableFarmProducts', '2026-03-12')).toBe('2026-05-11')
+    expect(sectorMaxDueDate('nonPerishableFarmProducts', '2026-03-12', { deliveryDay: '2026-03-02', issuedByBuyer: true })).toBe('2026-05-01')
     // 5°: thirty days after the invoice date
     expect(sectorMaxDueDate('transport', '2026-12-15')).toBe('2027-01-14')
     // Before 2021-11-01 the 1° counted from the décade in every case: not computed
@@ -130,22 +135,24 @@ describe('shorter sector caps (L441-11, II)', () => {
   it('gives the cap of the Catala rule (sectorPaymentDueDate) for every sector, invoice day and delivery lag', () => {
     let compared = 0
     const days = ['2021-11-01', '2023-12-31', '2024-01-01', '2024-02-09', '2024-02-10', '2024-02-11', '2024-02-20', '2024-02-21', '2024-02-29', '2025-01-31', '2026-12-13', '2026-12-31', '2027-01-01', '2027-06-30']
-    for (const sector of SHORTER_CAP_SECTORS) {
+    for (const sector of PAYMENT_SECTOR_CHOICES) {
       for (const asOf of days) {
         for (const lag of [0, 1, 9, 11, 25, 40]) {
           for (const periodic of [false, true]) {
-            const deliveryDate = new Date(Date.UTC(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)) - 1, Number(asOf.slice(8)) - lag)).toISOString().slice(0, 10)
-            const law = sectorPaymentDueDate({ asOf, sector, deliveryDate, periodic })
-            if (!law.applicable) throw new Error(`no rule on ${asOf}`)
-            expect(law.sectorNamed).toBe(true)
-            expect(law.expressAgreementRequired).toBe(false)
-            expect(sectorMaxDueDate(sector, asOf, { deliveryDay: deliveryDate, periodic }), `${sector} ${asOf} -${lag} ${periodic}`).toBe(law.maxDueDate)
-            compared++
+            for (const issuedByBuyer of [false, true]) {
+              const deliveryDate = new Date(Date.UTC(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)) - 1, Number(asOf.slice(8)) - lag)).toISOString().slice(0, 10)
+              const law = sectorPaymentDueDate({ asOf, sector, deliveryDate, periodic, issuedByBuyer })
+              if (!law.applicable) throw new Error(`no rule on ${asOf}`)
+              expect(law.sectorNamed).toBe(true)
+              expect(law.expressAgreementRequired).toBe(false)
+              expect(sectorMaxDueDate(sector, asOf, { deliveryDay: deliveryDate, periodic, issuedByBuyer }), `${sector} ${asOf} -${lag} ${periodic} ${issuedByBuyer}`).toBe(law.maxDueDate)
+              compared++
+            }
           }
         }
       }
     }
-    expect(compared).toBe(4 * days.length * 6 * 2)
+    expect(compared).toBe(5 * days.length * 6 * 2 * 2)
   })
 
   it('names the sectors whose cap the terms can exceed', () => {
@@ -155,7 +162,9 @@ describe('shorter sector caps (L441-11, II)', () => {
     expect(sectorsWithShorterCap({ days: 31, endOfMonth: false })).toEqual(['livestockAndFreshMeat', 'perishableFood', 'spirits', 'transport'])
     // "Fin de mois" on an invoice of the 1st: the 31st is thirty days later, within 30 days but above 20
     expect(sectorsWithShorterCap({ days: 0, endOfMonth: true })).toEqual(['livestockAndFreshMeat'])
-    expect(sectorsWithShorterCap({ days: 45, endOfMonth: true })).toEqual(['livestockAndFreshMeat', 'perishableFood', 'spirits', 'transport'])
+    // 45 days end of month reaches 75 days after an invoice of the 16th: beyond the 60 days of 4° too
+    expect(sectorsWithShorterCap({ days: 45, endOfMonth: true })).toEqual(['livestockAndFreshMeat', 'perishableFood', 'spirits', 'transport', 'nonPerishableFarmProducts'])
+    expect(sectorsWithShorterCap({ days: 60, endOfMonth: false })).toEqual(['livestockAndFreshMeat', 'perishableFood', 'spirits', 'transport'])
     expect(sectorsWithShorterCap({ days: -1, endOfMonth: false })).toEqual([])
     expect(shorterSectorCapsNotice({ days: 15, endOfMonth: false })).toBeNull()
     expect(shorterSectorCapsNotice({ days: 30, endOfMonth: false })).toBe(
@@ -163,5 +172,23 @@ describe('shorter sector caps (L441-11, II)', () => {
     )
     expect(shorterSectorCapsNotice({ days: 45, endOfMonth: false })).toMatch(/viandes fraîches\u00a0; 30 jours après la livraison pour les produits alimentaires périssables\u00a0; 30 jours après la fin du mois de livraison pour les alcools\u00a0; 30 jours après la date de la facture pour le transport/)
   })
-})
 
+  it('checks the terms typed against the sector recorded', () => {
+    expect(sectorTermsWarning('transport', { days: 30, endOfMonth: false })).toBeNull()
+    expect(sectorTermsWarning('transport', { days: 31, endOfMonth: false })).toBe(
+      'Ce délai dépasse le délai maximal du secteur\u00a0: 30 jours après la date de la facture pour le transport routier de marchandises, la location de véhicules et les intermédiaires de transport (Code de commerce, art. L441-11, II).'
+    )
+    // Counted from the delivery: the warning says Kledg takes the invoice day
+    expect(sectorTermsWarning('livestockAndFreshMeat', { days: 30, endOfMonth: false })).toMatch(/bétail sur pied.*comme si la livraison avait lieu le jour de la facture/)
+    expect(sectorTermsWarning('spirits', { days: 30, endOfMonth: false })).toBeNull()
+    expect(sectorTermsWarning('nonPerishableFarmProducts', { days: 60, endOfMonth: false })).toBeNull()
+    expect(sectorTermsWarning('nonPerishableFarmProducts', { days: 45, endOfMonth: true })).toMatch(/60 jours après la date de la facture/)
+    expect(sectorTermsWarning('transport', { days: -1, endOfMonth: false })).toBeNull()
+  })
+
+  it('reads a stored sector, anything else as none', () => {
+    expect(paymentSectorOf('spirits')).toBe('spirits')
+    expect(paymentSectorOf('toys')).toBeNull()
+    expect(paymentSectorOf(null)).toBeNull()
+  })
+})
