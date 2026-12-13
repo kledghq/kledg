@@ -37,7 +37,7 @@ const day = (value: Date) => calendarDayOf(value) as string
 const TURNOVER_LINES = new Set(['VentesDeMarchandises', 'ProductionVendue'])
 
 /** Whether the balance of `code` goes to the chiffre d'affaires net (incomeStatementPlacement, PCG art. 821-2, commentary IR4) on `asOf`. */
-function isTurnoverAccount(code: string, asOf: string): boolean {
+export function isTurnoverAccount(code: string, asOf: string): boolean {
   if (!/^[1-9]\d*$/.test(code)) return false
   const placement = incomeStatementPlacement(code, asOf)
   if (!placement.applicable) throw new ValidationError(`Kledg ne connaît pas le modèle de compte de résultat du PCG (art. 821-2) au ${asOf.split('-').reverse().join('/')}.`)

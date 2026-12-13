@@ -253,7 +253,7 @@ const QONTO_EXEMPTION_REASON: Record<VatExemption, 'S261'> = { training: 'S261' 
 const QONTO_TERMS_MAX = 525
 
 // LAW-MISSING: the mention of the franchise en base on an invoice, "TVA non applicable, art. 293 B du CGI" (CGI ann. II art. 242 nonies A, I, 12°, BOI-TVA-DECLA-30-20-20-10); from 2027 Kledg cites the derogatory exemption of CIBS art. L233-21 (franchiseOperationExemption of @kledg/law)
-function franchiseMention(day: string): string {
+export function franchiseMention(day: string): string {
   const cibs = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
   if (!cibs.applicable || !cibs.derogatoryExemption) return 'TVA non applicable, art. 293 B du CGI'
   const article = (cibs.sources[0]?.label ?? '').replace(/^CIBS, art\. L(\d+)-(\d+)$/, 'L. $1-$2')
@@ -266,7 +266,7 @@ function franchiseMention(day: string): string {
  * D441-5). The penalty rate is the one of the Qonto organization's settings,
  * which Qonto prints: Kledg does not hold it. Null when not required.
  */
-function recoveryIndemnityMention(day: string): string | null {
+export function recoveryIndemnityMention(day: string): string | null {
   const law = latePaymentMentions({ asOf: day, professionalPurchase: true })
   if (!law.applicable) throw new ValidationError(`Kledg ne connaît pas la rédaction de l’article L. 441-9 du Code de commerce en vigueur le ${day}.`)
   if (!law.paymentMentionsRequired) return null

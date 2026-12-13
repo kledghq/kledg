@@ -510,6 +510,9 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('dividend_payments'), companyId, distributionId: id('dividend_distributions'), beneficiaryId: 'a', paidOn: day('2027-06-15'), regime: 'pfnl-dispensed', incomeTaxRateBp: 0, gross: 1_000, incomeTax: 0, csg: 0, crds: 0, solidarity: 0, net: 1_000, reference: `DIV-RLS-${p}` },
       })
       record('dividend_payments', p, id('dividend_payments'))
+      // A life cycle status of an e-invoice (migration 20270219090000)
+      await prisma.eInvoiceStatusEvent.create({ data: { id: id('e_invoice_status_events'), companyId, invoiceId: id('invoices'), status: 'deposee', occurredOn: day('2027-09-15'), source: 'user' } })
+      record('e_invoice_status_events', p, id('e_invoice_status_events'))
       // Payroll: an employee, its contract, settings, pay elements, a pay period, a payslip and a DSN file (migration 20270217090000)
       await prisma.employee.create({ data: { id: id('employees'), companyId, firstName: 'Alice', lastName: 'Martin' } })
       record('employees', p, id('employees'))

@@ -191,6 +191,9 @@ importers:
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
+      pdfkit:
+        specifier: 0.20.1
+        version: 0.20.1
       pg:
         specifier: ^8.23.1
         version: 8.23.1

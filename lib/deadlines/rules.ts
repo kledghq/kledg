@@ -22,6 +22,7 @@ import { ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxInst
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
 import { paymentDeadlineOf } from '@/lib/dividends/rules'
+import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
@@ -449,6 +450,38 @@ export const RULES = {
     summary:
       "La société qui paie des dividendes retient le prélèvement forfaitaire non libératoire (sauf dispense demandée par l'associé) et les prélèvements sociaux des associés personnes physiques domiciliés en France, et la retenue à la source des associés non-résidents ; elle les déclare sur la 2777-SD et les verse dans les quinze premiers jours du mois qui suit celui du paiement. Kledg prépare la déclaration, son dépôt et son paiement se font sur impots.gouv.fr.",
     sources: FORM_2777_SOURCES,
+  },
+  'facturation-reception': {
+    id: 'facturation-reception',
+    category: 'facturation',
+    form: 'Réception des factures électroniques',
+    summary:
+      'Toute entreprise assujettie à la TVA établie en France reçoit les factures de ses fournisseurs assujettis sous forme électronique, par une plateforme agréée qu’elle choisit. Kledg importe les factures Factur-X, UBL et CII et suit leurs statuts ; il n’est pas une plateforme agréée.',
+    sources: [E_INVOICING_SOURCES.cgi289bis, E_INVOICING_SOURCES.decree2022Dates],
+  },
+  'facturation-emission': {
+    id: 'facturation-emission',
+    category: 'facturation',
+    form: 'Émission des factures électroniques',
+    summary:
+      'Les factures entre assujettis établis en France sont émises sous forme électronique par une plateforme agréée, et les données des autres opérations sont transmises (e-reporting) : au 1er septembre 2026 pour les grandes entreprises et les ETI, au 1er septembre 2027 pour les PME et les microentreprises (dates à confirmer par @kledg/law). Kledg produit la facture Factur-X, CII ou UBL de chaque vente.',
+    sources: [E_INVOICING_SOURCES.cgi289bis, E_INVOICING_SOURCES.cgi290, E_INVOICING_SOURCES.decree2022Dates],
+  },
+  'facturation-e-reporting': {
+    id: 'facturation-e-reporting',
+    category: 'facturation',
+    form: 'E-reporting des transactions',
+    summary:
+      'Les données des ventes aux particuliers et des opérations avec l’étranger sont transmises par la plateforme agréée, par décade, par mois ou par période de deux mois selon le régime de TVA. Kledg calcule les données à déposer.',
+    sources: [E_INVOICING_SOURCES.cgi290, E_INVOICING_SOURCES.transactionData, E_INVOICING_SOURCES.transactionPeriods],
+  },
+  'facturation-encaissements': {
+    id: 'facturation-encaissements',
+    category: 'facturation',
+    form: 'E-reporting des encaissements',
+    summary:
+      'Le prestataire de services dont la TVA est exigible à l’encaissement transmet les montants encaissés par jour et par taux, sauf option pour les débits. Kledg les déduit des paiements rapprochés des factures.',
+    sources: [E_INVOICING_SOURCES.cgi290A, E_INVOICING_SOURCES.paymentData],
   },
   'dividendes-ifu': {
     id: 'dividendes-ifu',

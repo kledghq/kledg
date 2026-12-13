@@ -92,6 +92,22 @@ const lineSchema = z.object({
   vatExemption: z.enum(VAT_EXEMPTION_CODES, { error: 'Exonération inconnue' }).nullable().optional(),
 })
 
+/** Delivery address of goods when it differs from the customer's (CGI ann. II art. 242 nonies A, I, 7° bis): a sale only. */
+const DeliveryAddressSchema = z.object({
+  street: z.string({ error: 'Adresse de livraison invalide' }).trim().min(1, 'Indiquez la rue de l’adresse de livraison').max(200),
+  street2: z.string().trim().max(200).nullish().transform((v) => v || null),
+  postalCode: z.string({ error: 'Code postal invalide' }).trim().min(1, 'Indiquez le code postal de l’adresse de livraison').max(20),
+  city: z.string({ error: 'Ville invalide' }).trim().min(1, 'Indiquez la ville de l’adresse de livraison').max(100),
+  country: z.string().trim().regex(/^[A-Za-z]{2}$/, 'Pays en code ISO à deux lettres').transform((v) => v.toUpperCase()).default('FR'),
+})
+
+/** The column of the delivery address: refused on a purchase; undefined leaves it unchanged. */
+function deliveryAddressData(direction: InvoiceDirection, address: z.infer<typeof DeliveryAddressSchema> | null | undefined) {
+  if (address === undefined) return {}
+  if (address && direction !== 'SALE') throw new ValidationError('Seule une facture de vente porte une adresse de livraison.')
+  return { deliveryAddress: address ?? Prisma.DbNull }
+}
+
 const invoiceFields = {
   tiersId: z.string({ error: 'Choisissez le tiers' }).min(1, 'Choisissez le tiers').max(64),
   /** Absent for a sales invoice numbered by Kledg's series or by Qonto. */
@@ -100,6 +116,8 @@ const invoiceFields = {
   dueDate: calendarDay('Date d’échéance invalide').nullish(),
   /** Day of the delivery or of the service (yyyy-mm-dd); null or absent: not known, or the invoice date. */
   deliveryDate: calendarDay('Date de livraison invalide').nullish(),
+  /** Where the goods are delivered when it is not the customer's address (a sale); null: the customer's; absent: unchanged. */
+  deliveryAddress: DeliveryAddressSchema.nullish(),
   /** 380 invoice, 381 credit note, 386 deposit invoice (facture d'acompte). */
   typeCode: z.enum(['380', '381', '386']).default('380'),
   label: optionalText(500),
@@ -412,6 +430,7 @@ export async function listInvoices(companyId: string, query: ListInvoicesQuery &
 const DETAIL_SELECT = {
   ...SUMMARY_SELECT,
   deliveryDate: true,
+  deliveryAddress: true,
   vatDueEntry: { select: { id: true, entryNumber: true, status: true, date: true } },
   vatCountry: true,
   reverseCharge: true,
@@ -466,6 +485,8 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
     provisionalNumber,
     /** Day of the delivery or of the service, when recorded. */
     deliveryDate: calendarDayOf(row.deliveryDate),
+    /** Where the goods are delivered when it is not the customer's address (CGI ann. II art. 242 nonies A, I, 7° bis); null: the customer's. */
+    deliveryAddress: (row.deliveryAddress ?? null) as { street: string; street2: string | null; postalCode: string; city: string; country: string } | null,
     /** A sale whose delivery date differs from its date: the mention the invoice carries (CGI ann. II art. 242 nonies A, I, 10°). */
     deliveryMention: sale ? deliveryMention({ typeCode: row.typeCode, issueDay: day, deliveryDay: calendarDayOf(row.deliveryDate) }) : null,
     /** A deposit invoice (type 386): how it is booked and what is left to do on the final invoice. */
@@ -779,6 +800,7 @@ export async function createInvoice(
         typeCode: input.typeCode,
         label: input.label ?? null,
         ...reverseChargeData(input.direction, input),
+        ...deliveryAddressData(input.direction, input.deliveryAddress),
         ...partiesOf(input.direction, company, tiers),
         ...amountData(totals),
         lines: { create: lineRows(prepared, totals) },
@@ -890,6 +912,7 @@ export async function updateInvoice(companyId: string, id: string, input: Update
         // Absent from the body: the invoice keeps its delivery date and its reverse charge (a caller that does not know the fields)
         ...(input.deliveryDate === undefined ? {} : { deliveryDate: input.deliveryDate ? dayToDate(deliveryDay(input.issueDate, input.deliveryDate) as string) : null }),
         ...(input.reverseCharge === undefined ? await keptReverseCharge(tx, id, input.typeCode) : reverseChargeData(current.direction, input)),
+        ...deliveryAddressData(current.direction, input.deliveryAddress),
         ...partiesOf(current.direction, company, tiers),
         ...amountData(totals),
         lines: { create: lineRows(prepared, totals) },

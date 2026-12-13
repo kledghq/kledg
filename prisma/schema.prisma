@@ -105,6 +105,11 @@ model Company {
   /// the flows the projection counts; JSON validated by
   /// CashForecastSettingsSchema (lib/cash-forecast/settings.ts); null: defaults.
   cashForecastSettings       Json?
+  /// E-invoicing reform (lib/e-invoicing, docs/facturation-electronique.md):
+  /// headcount of the reference fiscal year, category chosen by the user,
+  /// plateforme agréée chosen; JSON validated by EInvoicingSettingsSchema
+  /// (lib/e-invoicing/settings.ts); null: nothing given yet.
+  eInvoicingSettings         Json?
   /// VAT on services is due when the price is received (CGI art. 269, 2, c);
   /// a company may opt to pay it on debits (invoice). False: sales invoices of
   /// services post their VAT to 44574 "TVA collectée en attente d'encaissement"
@@ -218,6 +223,7 @@ model Company {
   payrollTaxYears            PayrollTaxYear[]
   dividendDistributions      DividendDistribution[]
   dividendPayments           DividendPayment[]
+  eInvoiceStatusEvents       EInvoiceStatusEvent[]
   employees                  Employee[]
   employmentContracts        EmploymentContract[]
   payrollPeriods             PayrollPeriod[]
@@ -2179,6 +2185,8 @@ model Invoice {
   attachmentFileName   String?
   /// The imported e-invoice file as received (source E_INVOICE), kept in its original format (LPF art. L102 B).
   documentFileId       String?
+  /// Address the goods are delivered to when it differs from the customer's (CGI ann. II art. 242 nonies A, I, 7° bis; EN 16931 BG-15): { street, street2, postalCode, city, country }. Null: the customer's address.
+  deliveryAddress      Json?
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
 
@@ -2197,6 +2205,7 @@ model Invoice {
   managementFeeSale     ManagementFeeBilling? @relation("ManagementFeeSalesInvoice")
   managementFeePurchase ManagementFeeBilling? @relation("ManagementFeePurchaseInvoice")
   simpleModeEntries     SimpleModeEntry[]
+  eInvoiceStatusEvents  EInvoiceStatusEvent[]
 
   @@unique([id, companyId])
   @@unique([companyId, direction, tiersId, number])
@@ -4041,6 +4050,38 @@ model DividendPayment {
   @@index([companyId, paidOn])
   @@index([distributionId])
   @@map("dividend_payments")
+}
+
+/// A life cycle status of an e-invoice (CGI ann. II art. 242 nonies E, 6°;
+/// lib/e-invoicing/lifecycle.ts): received from the plateforme agréée,
+/// recorded by the user from what the platform shows, or set by Kledg when it
+/// sends one (encaissée). Kledg is not a platform: nothing here was sent by
+/// Kledg to the administration.
+model EInvoiceStatusEvent {
+  id          String   @id @default(cuid())
+  companyId   String
+  invoiceId   String
+  /// One of LIFECYCLE_STATUSES (lib/e-invoicing/law-missing.ts).
+  status      String
+  occurredOn  DateTime
+  /// platform (from the connector), user (typed), kledg (derived from the books).
+  source      String
+  /// Why an invoice was rejected, refused, disputed (free text from the platform or the user).
+  reason      String?
+  /// Amount received, for encaissée (CGI ann. II art. 242 nonies P, I, 4°).
+  amount      Decimal? @db.Decimal(15, 2)
+  /// Id of the status message at the platform: a status received twice is recorded once.
+  platformRef String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([companyId, platformRef])
+  @@index([invoiceId, companyId])
+  @@index([companyId, occurredOn])
+  @@map("e_invoice_status_events")
 }
 
 /// The register of the registered shares of a share company (lib/registers,
