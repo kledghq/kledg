@@ -154,7 +154,7 @@ function refundRule(period: Pick<VatPeriod, 'form' | 'end'>, refundCents: number
     )
   }
   const refundEuros = refundCents / 100
-  const underMinimum = computation ? refundUnderMinimum(form, computation.result, refundEuros) : false
+  const underMinimum = computation ? refundUnderMinimum(form, period.end, computation.result, refundEuros) : false
   const warning = refundMinimumWarning({ form, refundEuros, minimumEuros: computation?.result.refundMinimumEuros ?? null, underMinimum })
   return warning ? [warning] : []
 }

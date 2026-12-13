@@ -223,29 +223,40 @@ export interface VatReturnAdjustments {
 }
 
 /**
- * Whether a refund of `refundEuros` on this return is under the minimum of
- * a request (CGI ann. II art. 242-0 C). Shown, not enforced.
+ * Whether a refund of `refundEuros` on this return ending on `periodEnd` is
+ * under the minimum of a request (CGI ann. II art. 242-0 C,
+ * vatCreditRefundMinimum `admissible` for the amount requested). CA12,
+ * cadre VII: what ca12Totals leaves refundable of right (box c) is
+ * refundable; above it, the credit of line 29 under the minimum is not
+ * (only the overpayment of line 34 is). Shown, not enforced.
  */
-export function refundUnderMinimum(form: VatForm, result: Pick<VatReturnResult, 'refundMinimumEuros' | 'refundableOfRightEuros' | 'overpaymentEuros'>, refundEuros: number): boolean {
-  const minimum = result.refundMinimumEuros
-  if (minimum === null || refundEuros <= 0) return false
-  // CA3: "La demande de remboursement doit porter sur un montant au moins égal à 760 €" (II), 150 € in January (I, 1)
-  if (form === 'CA3') return refundEuros < minimum
-  // CA12, cadre VII: the credit of line 29 under 150 € is not refundable; the overpayment of acomptes (line 34) is
-  return refundEuros > result.refundableOfRightEuros || (refundEuros < minimum && refundEuros > result.overpaymentEuros)
+export function refundUnderMinimum(
+  form: VatForm,
+  periodEnd: string | undefined,
+  result: Pick<VatReturnResult, 'refundableOfRightEuros' | 'overpaymentEuros'>,
+  refundEuros: number,
+): boolean {
+  if (!periodEnd || refundEuros <= 0) return false
+  const law = vatCreditRefundMinimum({ asOf: periodEnd, request: refundRequestOf(form, periodEnd), creditCents: refundEuros * 100 })
+  if (!law.applicable) return false
+  if (form === 'CA3') return !law.admissible
+  return refundEuros > result.refundableOfRightEuros || (!law.admissible && refundEuros > result.overpaymentEuros)
 }
 
 /**
- * The minimum of a refund request on a return ending on `periodEnd` (CGI
- * ann. II art. 242-0 C): the CA12 follows I, 2; a CA3 of December or of the
- * fourth quarter is the annual request of I, 1 (notice 3310-NOT-CA3-SD,
- * line 26: "150 euros : remboursement annuel formulé au titre de décembre
- * ou du 4ème trimestre"); any other CA3, II.
+ * The request of CGI ann. II art. 242-0 C a return makes: the CA12 follows
+ * I, 2; a CA3 of December or of the fourth quarter is the annual request of
+ * I, 1 (notice 3310-NOT-CA3-SD, line 26: "150 euros : remboursement annuel
+ * formulé au titre de décembre ou du 4ème trimestre"); any other CA3, II.
  */
+function refundRequestOf(form: VatForm, periodEnd: string): VatRefundRequest {
+  return form === 'CA12' ? 'simplified' : periodEnd.slice(5, 7) === '12' ? 'annual' : 'periodic'
+}
+
+/** The minimum of a refund request on a return ending on `periodEnd` (vatCreditRefundMinimum, CGI ann. II art. 242-0 C), shown with the return. */
 export function refundMinimumEuros(form: VatForm, periodEnd: string | undefined): number | null {
   if (!periodEnd) return null
-  const request: VatRefundRequest = form === 'CA12' ? 'simplified' : periodEnd.slice(5, 7) === '12' ? 'annual' : 'periodic'
-  const law = vatCreditRefundMinimum({ asOf: periodEnd, request, creditCents: 0 })
+  const law = vatCreditRefundMinimum({ asOf: periodEnd, request: refundRequestOf(form, periodEnd), creditCents: 0 })
   return law.applicable ? law.minimumCents / 100 : null
 }
 
@@ -544,7 +555,7 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
       refundMinimumEuros: minimum,
       refundableOfRightEuros: group ? 0 : credit,
       overpaymentEuros: 0,
-      refundUnderMinimum: refundUnderMinimum('CA3', { refundMinimumEuros: minimum, refundableOfRightEuros: credit, overpaymentEuros: 0 }, refund),
+      refundUnderMinimum: refundUnderMinimum('CA3', input.periodEnd, { refundableOfRightEuros: credit, overpaymentEuros: 0 }, refund),
       booksNetCents: grossCents - deductibleCents,
       vatDueEuros: due,
       totalToPayEuros: toPay,
@@ -650,7 +661,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   const l35 = law.line35
   const refund = law.line50
   const refundableOfRight = ofRight.boxC
-  const underMinimum = refundUnderMinimum('CA12', { refundMinimumEuros: minimum, refundableOfRightEuros: refundableOfRight, overpaymentEuros: l34 }, refund)
+  const underMinimum = refundUnderMinimum('CA12', input.periodEnd, { refundableOfRightEuros: refundableOfRight, overpaymentEuros: l34 }, refund)
   const boxA = law.boxA
   const boxC = law.boxC
   const l51 = law.line51
