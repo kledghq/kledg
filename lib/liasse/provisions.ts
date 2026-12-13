@@ -39,7 +39,7 @@ import { form2033DProvisions } from '@kledg/law'
 import { cancelledEntries, type LedgerLine } from '@/lib/annexe/movements'
 import type { ProvisionCategory } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
-import { amount, cell, check, eurosAmount, lawForm, manual, sumCells, wholeEuros, type LiasseCheck, type LiasseRow, type LiasseSection } from './cells'
+import { amount, cell, check, eurosAmount, lawForm, manual, sumCells, wholeEuros, type LiasseCheck, type LiasseRow, type LiasseSection, liasseDay } from './cells'
 
 export type ProvisionColumn = 'opening' | 'increase' | 'decrease' | 'closing'
 export const PROVISION_COLUMNS: readonly ProvisionColumn[] = ['opening', 'increase', 'decrease', 'closing']
@@ -169,14 +169,14 @@ export function provisionTotals(defs: readonly ProvisionDef[], movements: readon
  * rounded line by line, the end from the rounded columns, totals adding the
  * rounded lines.
  */
-export function provisionEuros(defs: readonly ProvisionDef[], totals: ReadonlyMap<string, LineTotals>, law: Readonly<Record<string, number>>): Map<string, LineTotals> {
+export function provisionEuros(defs: readonly ProvisionDef[], totals: ReadonlyMap<string, LineTotals>, law: Readonly<Record<string, number>>, millesime: number): Map<string, LineTotals> {
   const out = new Map<string, LineTotals>()
   for (const def of defs) {
     if (def.kind !== 'line') continue
     const t = totals.get(def.id)!
-    const opening = wholeEuros(t.opening)
-    const increase = wholeEuros(t.increase)
-    const decrease = wholeEuros(t.decrease)
+    const opening = wholeEuros(t.opening, liasseDay(millesime))
+    const increase = wholeEuros(t.increase, liasseDay(millesime))
+    const decrease = wholeEuros(t.decrease, liasseDay(millesime))
     out.set(def.id, { opening, increase, decrease, closing: opening + increase - decrease })
   }
   for (const def of defs) {
@@ -292,7 +292,7 @@ export interface ProvisionsResult {
 export function provisions2033D(input: ProvisionsInput, millesime: number): ProvisionsResult {
   const totals = provisionTotals(PROVISIONS_2033D, input.movements)
   const law = lawForm(form2033DProvisions({ millesime, ...provisionColumnsCents(PROVISIONS_2033D, totals) }), '2033-D-SD')
-  const euros = provisionEuros(PROVISIONS_2033D, totals, law.lines)
+  const euros = provisionEuros(PROVISIONS_2033D, totals, law.lines, millesime)
   const derogatory = totals.get('derogatory')!
   const noDerogatory = PROVISION_COLUMNS.every((col) => derogatory[col] === 0)
 
@@ -307,7 +307,7 @@ export function provisions2033D(input: ProvisionsInput, millesime: number): Prov
         label: 'Dont majorations exceptionnelles de 30 %',
         cells: PROVISION_COLUMNS.map((col) =>
           noDerogatory
-            ? cell(codes[col], PROVISION_COLUMN_LABELS[col], amount(0), 'books', { note: "Aucun amortissement dérogatoire dans les écritures (compte 145)." })
+            ? cell(codes[col], PROVISION_COLUMN_LABELS[col], amount(0, liasseDay(millesime)), 'books', { note: "Aucun amortissement dérogatoire dans les écritures (compte 145)." })
             : manual(codes[col], PROVISION_COLUMN_LABELS[col], "Kledg ne distingue pas les majorations exceptionnelles de 30 % dans le compte 145 : indiquez la part qui en relève."),
         ),
       })
@@ -327,7 +327,7 @@ export function provisions2033D(input: ProvisionsInput, millesime: number): Prov
   ]
   const byAsset = (label: string, box: string) =>
     noDerogatory
-      ? cell(box, label, amount(0), 'books')
+      ? cell(box, label, amount(0, liasseDay(millesime)), 'books')
       : manual(box, label, "Kledg ne suit pas les amortissements dérogatoires immobilisation par immobilisation : ventilez les mouvements du compte 145.")
   const derogatoryRows: LiasseRow[] = [
     ...derogatoryLines.map(([label, dotation, reprise], i) => ({ id: `derogatory-${i}`, label, cells: [byAsset('Dotations', dotation), byAsset('Reprises', reprise)] })),
@@ -336,15 +336,15 @@ export function provisions2033D(input: ProvisionsInput, millesime: number): Prov
       label: 'Total',
       total: true,
       cells: [
-        cell('770', 'Dotations', amount(derogatory.increase), 'books', { accounts: derogatory.accounts }),
-        cell('775', 'Reprises', amount(derogatory.decrease), 'books', { accounts: derogatory.accounts }),
+        cell('770', 'Dotations', amount(derogatory.increase, liasseDay(millesime)), 'books', { accounts: derogatory.accounts }),
+        cell('775', 'Reprises', amount(derogatory.decrease, liasseDay(millesime)), 'books', { accounts: derogatory.accounts }),
       ],
     },
   ]
 
   // C. Dotations not deductible: the register's provisions marked so.
   const nonDeductible = input.register.filter((p) => !p.taxDeductible && p.movementCents > 0)
-  const nonDeductibleCells = nonDeductible.map((p) => cell(null, p.label, amount(p.movementCents), 'record', { accounts: [p.accountCode], note: 'Provision marquée non déductible dans le registre des provisions.' }))
+  const nonDeductibleCells = nonDeductible.map((p) => cell(null, p.label, amount(p.movementCents, liasseDay(millesime)), 'record', { accounts: [p.accountCode], note: 'Provision marquée non déductible dans le registre des provisions.' }))
   const paidLeave = manual(
     null,
     'Indemnités pour congés à payer, charges sociales et fiscales correspondantes',

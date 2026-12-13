@@ -37,7 +37,7 @@
  */
 
 import { form2056Provisions } from '@kledg/law'
-import { amount, cell, lawForm, manual, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
+import { amount, cell, lawForm, manual, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import {
   gridRow,
   provisionBoxesCents,
@@ -110,7 +110,7 @@ export function buildForm2056(input: ProvisionsInput, millesime: number): Liasse
   const defs = provisions2056(millesime)
   const totals = provisionTotals(defs, input.movements)
   const law = lawForm(form2056Provisions({ millesime, boxes: provisionBoxesCents(defs, totals) }), '2056-SD')
-  const euros = provisionEuros(defs, totals, law.lines)
+  const euros = provisionEuros(defs, totals, law.lines, millesime)
   const empty = (id: string) => PROVISION_COLUMNS.every((col) => totals.get(id)![col] === 0)
   const rows: LiasseRow[] = []
   for (const def of defs) {
@@ -119,7 +119,7 @@ export function buildForm2056(input: ProvisionsInput, millesime: number): Liasse
       rows.push({
         id: def.id,
         label: def.label,
-        cells: PROVISION_COLUMNS.map((col) => cell(def.codes[col], PROVISION_COLUMN_LABELS[col], amount(0), 'books', { note: "Le plan de comptes de Kledg n'a pas de compte de titres mis en équivalence." })),
+        cells: PROVISION_COLUMNS.map((col) => cell(def.codes[col], PROVISION_COLUMN_LABELS[col], amount(0, liasseDay(millesime)), 'books', { note: "Le plan de comptes de Kledg n'a pas de compte de titres mis en équivalence." })),
       })
     } else if (shared && !empty(shared)) {
       rows.push({
@@ -133,7 +133,7 @@ export function buildForm2056(input: ProvisionsInput, millesime: number): Liasse
       rows.push({
         id: def.id,
         label: def.label,
-        cells: PROVISION_COLUMNS.map((col) => cell(def.codes[col], PROVISION_COLUMN_LABELS[col], amount(0), 'books', { note: 'Aucun mouvement sur la ligne qui en comprend les comptes.' })),
+        cells: PROVISION_COLUMNS.map((col) => cell(def.codes[col], PROVISION_COLUMN_LABELS[col], amount(0, liasseDay(millesime)), 'books', { note: 'Aucun mouvement sur la ligne qui en comprend les comptes.' })),
       })
     } else {
       rows.push(gridRow(def, euros.get(def.id)!, totals.get(def.id)!.accounts))
@@ -147,7 +147,7 @@ export function buildForm2056(input: ProvisionsInput, millesime: number): Liasse
         cells: PROVISION_COLUMNS.map(
           (col): LiasseCell =>
             none
-              ? cell(codes[col], PROVISION_COLUMN_LABELS[col], amount(0), 'books', { note: 'Aucun amortissement dérogatoire dans les écritures (compte 145).' })
+              ? cell(codes[col], PROVISION_COLUMN_LABELS[col], amount(0, liasseDay(millesime)), 'books', { note: 'Aucun amortissement dérogatoire dans les écritures (compte 145).' })
               : manual(codes[col], PROVISION_COLUMN_LABELS[col], 'Kledg ne distingue pas les majorations exceptionnelles de 30 % dans le compte 145 : indiquez la part qui en relève.'),
         ),
       })
@@ -157,14 +157,14 @@ export function buildForm2056(input: ProvisionsInput, millesime: number): Liasse
   const is = input.incomeStatement
   const split: LiasseRow[] = is
     ? [
-        { id: 'operating', label: "Dont dotations et reprises d'exploitation", cells: [cell('UE', 'Dotations', amount(is.operating.dotationsCents), 'books', { accounts: ['6815', '6816', '6817'] }), cell('UF', 'Reprises', amount(is.operating.reprisesCents), 'books', { accounts: ['7815', '7816', '7817'] })] },
-        { id: 'financial', label: 'Dont dotations et reprises financières', cells: [cell('UG', 'Dotations', amount(is.financial.dotationsCents), 'books', { accounts: ['6865', '6866'] }), cell('UH', 'Reprises', amount(is.financial.reprisesCents), 'books', { accounts: ['7865', '7866'] })] },
+        { id: 'operating', label: "Dont dotations et reprises d'exploitation", cells: [cell('UE', 'Dotations', amount(is.operating.dotationsCents, liasseDay(millesime)), 'books', { accounts: ['6815', '6816', '6817'] }), cell('UF', 'Reprises', amount(is.operating.reprisesCents, liasseDay(millesime)), 'books', { accounts: ['7815', '7816', '7817'] })] },
+        { id: 'financial', label: 'Dont dotations et reprises financières', cells: [cell('UG', 'Dotations', amount(is.financial.dotationsCents, liasseDay(millesime)), 'books', { accounts: ['6865', '6866'] }), cell('UH', 'Reprises', amount(is.financial.reprisesCents, liasseDay(millesime)), 'books', { accounts: ['7865', '7866'] })] },
         {
           id: 'exceptional',
           label: 'Dont dotations et reprises exceptionnelles',
           cells: [
-            cell('UJ', 'Dotations', amount(is.exceptional.dotationsCents), 'books', { accounts: ['6872', '6873', '6874', '6875', '6876'] }),
-            cell('UK', 'Reprises', amount(is.exceptional.reprisesCents), 'books', { accounts: ['7872', '7873', '7874', '7875', '7876'] }),
+            cell('UJ', 'Dotations', amount(is.exceptional.dotationsCents, liasseDay(millesime)), 'books', { accounts: ['6872', '6873', '6874', '6875', '6876'] }),
+            cell('UK', 'Reprises', amount(is.exceptional.reprisesCents, liasseDay(millesime)), 'books', { accounts: ['7872', '7873', '7874', '7875', '7876'] }),
           ],
         },
       ]

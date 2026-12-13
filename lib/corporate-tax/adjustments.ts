@@ -174,10 +174,6 @@ export function bookAdjustments(accounts: readonly AccountTotals[]): Adjustment[
   return out.filter((a): a is Adjustment => a !== null)
 }
 
-/** First acquisition day of the fonds commerciaux whose amortisation is deductible (CGI art. 39, 1, 2°, third paragraph). */
-// LAW-MISSING: start of the acquisition window (fonds acquired from 1 January 2022), CGI art. 39, 1, 2°, third paragraph (goodwillAmortisation gives only windowEnd)
-const DEDUCTIBLE_GOODWILL_FROM = '2022-01-01'
-
 /** A fonds commercial of the register (account 207) and its amortisation of the fiscal year. */
 export interface GoodwillAsset {
   label: string
@@ -200,11 +196,14 @@ export function isDeductibleGoodwill(acquisitionDate: string, closing: string): 
   return rule.applicable && rule.deductible
 }
 
-/** Last acquisition day of the window in the text in force at the closing; null before the rule existed. */
-export function goodwillWindowEnd(closing: string): string | null {
-  const rule = goodwillAmortisation({ asOf: closing, acquiredOn: DEDUCTIBLE_GOODWILL_FROM, acquiredFromRelatedCompany: false })
-  return rule.applicable && rule.ruleExists ? rule.windowEnd : null
+/** Acquisition window of the deductible fonds in the text in force at the closing (`goodwillAmortisation().windowStart`, `windowEnd`); null before the rule existed. */
+export function goodwillWindow(closing: string): { start: string; end: string } | null {
+  const rule = goodwillAmortisation({ asOf: closing, acquiredOn: closing, acquiredFromRelatedCompany: false })
+  return rule.applicable && rule.ruleExists ? { start: rule.windowStart, end: rule.windowEnd } : null
 }
+
+/** A day in long French form: "1 janvier 2022". */
+export const longDayFr = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 /**
  * The amortisation of the fonds commerciaux that is not deductible, at
@@ -216,7 +215,7 @@ export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCent
   const amortised = assets.filter((a) => a.yearCents > 0)
   const nonDeductible = amortised.filter((a) => !isDeductibleGoodwill(a.acquisitionDate, closing))
   const deductible = amortised.filter((a) => isDeductibleGoodwill(a.acquisitionDate, closing))
-  const windowEnd = goodwillWindowEnd(closing)
+  const window = goodwillWindow(closing)
   const amount = Math.min(nonDeductible.reduce((s, a) => s + a.yearCents, 0), Math.max(bookedCents, 0))
   if (amount <= 0) return { adjustments: [], deductible, nonDeductible }
   return {
@@ -231,7 +230,7 @@ export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCent
         amountCents: amount,
         form: { simplified: '318', normal: 'WE' },
         source: 'cgi39',
-        hint: `${windowEnd === '2025-12-31' ? 'Fonds acquis avant le 1er janvier 2022 ou après le 31 décembre 2025 (texte en vigueur à la clôture)' : windowEnd === null ? 'Fonds acquis avant que le texte n’admette la déduction' : `Fonds acquis avant le 1er janvier 2022 ou après le ${new Date(`${windowEnd}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}`} : ${nonDeductible.map((a) => a.label).join(', ')}. Leur amortissement n’est pas déductible (CGI, art. 39, 1, 2°).`,
+        hint: `${window === null ? 'Fonds acquis avant que le texte n’admette la déduction' : `Fonds acquis avant le ${longDayFr(window.start)} ou après le ${longDayFr(window.end)} (texte en vigueur à la clôture)`} : ${nonDeductible.map((a) => a.label).join(', ')}. Leur amortissement n’est pas déductible (CGI, art. 39, 1, 2°).`,
       },
     ],
   }

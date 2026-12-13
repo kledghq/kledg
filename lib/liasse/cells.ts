@@ -7,6 +7,8 @@
  * not guessed (docs/liasse-fiscale.md).
  */
 
+import { taxBaseRounding } from '@kledg/law'
+
 /**
  * What a cell holds: an amount in whole euros, a count, a percentage in
  * hundredths, a number of months, a yes or no, a text.
@@ -108,19 +110,22 @@ export function lawForm<T extends { available: boolean; millesime: number }>(res
 
 /**
  * Cents to the nearest euro, half a euro counting for one; a negative amount
- * rounds like its absolute value (-2,50 gives -3), as ArrondiFiscal of
- * @kledg/law does.
- * LAW-MISSING: the rounding of one amount to the euro (ArrondiFiscal is not
- * exported), notice 2032-NOT-SD 2026, "Les arrondis fiscaux"; CGI art. 1649 undecies.
+ * rounds like its absolute value (-2,50 gives -3): CGI art. 1649 undecies,
+ * `taxBaseRounding` of @kledg/law; notice 2032-NOT-SD 2026, "Les arrondis
+ * fiscaux". `asOf`: the closing day (`liasseDay` for a builder that knows
+ * the millésime only). Throws when the law holds no text for the day.
  */
-export function wholeEuros(cents: number): number {
-  const abs = Math.abs(cents)
-  const euros = Math.floor(abs / 100) + (abs % 100 >= 50 ? 1 : 0)
-  return cents < 0 && euros !== 0 ? -euros : euros
+export function wholeEuros(cents: number, asOf: string): number {
+  const rule = taxBaseRounding({ asOf, amountCents: cents })
+  if (!rule.applicable) throw new Error(`Kledg ne connaît pas la règle d’arrondi des bases d’imposition (CGI, art. 1649 undecies) en vigueur le ${asOf}.`)
+  return rule.euros === 0 ? 0 : rule.euros
 }
 
+/** The first closing day a liasse of `millesime` covers (31 December of the year before, as `liasseMillesimeOf`): the day its amounts are rounded at. */
+export const liasseDay = (millesime: number): string => `${millesime - 1}-12-31`
+
 /** An amount of the books (cents), rounded to the euro for its box. */
-export const amount = (cents: number): CellValue => ({ kind: 'amount', euros: wholeEuros(cents) })
+export const amount = (cents: number, asOf: string): CellValue => ({ kind: 'amount', euros: wholeEuros(cents, asOf) })
 /** An amount already in whole euros: a total or a difference of rounded boxes. */
 export const eurosAmount = (euros: number): CellValue => ({ kind: 'amount', euros })
 export const count = (value: number): CellValue => ({ kind: 'count', value })

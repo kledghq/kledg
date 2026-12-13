@@ -23,8 +23,9 @@
  *    A loss adds to them, less the part the company carries back on option
  *    to the profit of the exercice before (CGI art. 220 quinquies; 2058-A
  *    ZL, 2033-B 356): at most the deficit, that profit, 1 000 000 € and
- *    the part of that profit neither distributed nor exempt nor taxed with
- *    credits (typed by the user).
+ *    the part of that profit not distributed, less the undistributed share
+ *    of the profit whose tax was paid with credits (typed by the user;
+ *    BOI-IS-DEF-20-10 § 180).
  *    The créance is the IS that profit bore on the part carried back.
  * 3. IS (CGI art. 219, I; BOI-IS-LIQ-20-10): 15 % up to 42 500 € (prorated
  *    for a fiscal year that is not of twelve months) when the company is
@@ -86,7 +87,7 @@ export interface CarryBackInput {
   previous: { profitCents: number; reducedRate: boolean; ceilingCents: number; /** Closing day of that exercice: the rates it bore. */ closingDate: string } | null
   /** Part of that profit distributed: off the ceiling (art. 220 quinquies, I, first paragraph). */
   distributedCents?: number
-  /** Part of that profit exempt, taxed under art. 219, I, f, or whose tax was paid with credits or reductions: off the ceiling. */
+  /** Part of that profit whose tax was paid with credits or reductions: its undistributed share comes off the ceiling (`carryBack` creditPaidProfitCents; form 2039-SD, lines 5 and 7). */
   excludedCents?: number
 }
 
@@ -205,8 +206,6 @@ const FORM_LINES = {
   taxable: { simplified: ['370', '372'], normal: ['XN', 'XO'] },
 } as const
 
-const euros = (cents: number) => Math.round(roundToEuro(cents) / 100)
-
 /** Sub-totals of the 2058-A-SD (notice n° 2032): the boxes each one adds. */
 /** Latest millésime of the 2058-A-SD held by @kledg/law: used for a later closing until its form is published. */
 const LATEST_2058A_MILLESIME = 2026
@@ -237,32 +236,34 @@ export function eligibilityOf(input: Pick<ComputeInput, 'closingDate' | 'turnove
 }
 
 export function computeCorporateTax(input: ComputeInput): CorporateTaxComputation {
+  const euros = (cents: number) => Math.round(roundToEuro(cents, input.closingDate) / 100)
   const regime = input.regime
   const reintegrations = input.adjustments.filter((a) => a.kind === 'reintegration' && a.amountCents !== 0)
   const deductions = input.adjustments.filter((a) => a.kind === 'deduction' && a.amountCents !== 0)
   // 1. Tax result: each line in whole euros, the totals add the rounded lines.
-  const resultRounded = roundToEuro(input.accountingResultCents)
-  const sum = (list: Adjustment[]) => list.reduce((s, a) => s + roundToEuro(a.amountCents), 0)
+  const resultRounded = roundToEuro(input.accountingResultCents, input.closingDate)
+  const sum = (list: Adjustment[]) => list.reduce((s, a) => s + roundToEuro(a.amountCents, input.closingDate), 0)
   const resultBeforeDeficitsCents = resultRounded + sum(reintegrations) - sum(deductions)
 
   // 2. Deficits (art. 209, I) and the carry-back of the year's loss (art. 220 quinquies).
   const known = input.deficitsOpeningCents !== null
-  const openingCents = roundToEuro(Math.max(input.deficitsOpeningCents ?? 0, 0))
-  const transferredCents = roundToEuro(Math.max(input.transferredDeficitsCents ?? 0, 0))
+  const openingCents = roundToEuro(Math.max(input.deficitsOpeningCents ?? 0, 0), input.closingDate)
+  const transferredCents = roundToEuro(Math.max(input.transferredDeficitsCents ?? 0, 0), input.closingDate)
   const waiversCents = Math.max(input.debtWaiversCents ?? 0, 0)
   const availableCents = openingCents + transferredCents
-  const capCents = roundToEuro(deficitCap(input.closingDate, resultBeforeDeficitsCents, waiversCents))
+  const capCents = roundToEuro(deficitCap(input.closingDate, resultBeforeDeficitsCents, waiversCents), input.closingDate)
   const imputedCents = Math.min(availableCents, capCents)
   const deficitCents = resultBeforeDeficitsCents < 0 ? -resultBeforeDeficitsCents : 0
   let carryBack: CorporateTaxComputation['carryBack'] = null
   if (input.carryBack) {
     const previous = input.carryBack.previous
-    const requestedCents = roundToEuro(Math.max(input.carryBack.requestedCents, 0))
-    const previousProfit = roundToEuro(Math.max(previous?.profitCents ?? 0, 0))
-    const distributedCents = roundToEuro(Math.max(input.carryBack.distributedCents ?? 0, 0))
-    const excludedCents = roundToEuro(Math.max(input.carryBack.excludedCents ?? 0, 0))
-    // "dans la limite de la fraction non distribuée de ce bénéfice et à l'exclusion du bénéfice exonéré [...]" (I, first paragraph); "dans la limite du montant le plus faible entre le bénéfice déclaré [...] et un montant de 1 000 000 €" (third paragraph): `carryBack` of @kledg/law.
-    const rule = held(lawCarryBack({ asOf: input.closingDate, deficitCents, optionCents: requestedCents, previousProfitCents: previousProfit, distributedCents, excludedCents }), 'le report en arrière des déficits (CGI, art. 220 quinquies)', input.closingDate)
+    const requestedCents = roundToEuro(Math.max(input.carryBack.requestedCents, 0), input.closingDate)
+    const previousProfit = roundToEuro(Math.max(previous?.profitCents ?? 0, 0), input.closingDate)
+    const distributedCents = roundToEuro(Math.max(input.carryBack.distributedCents ?? 0, 0), input.closingDate)
+    const excludedCents = roundToEuro(Math.max(input.carryBack.excludedCents ?? 0, 0), input.closingDate)
+    // "dans la limite de la fraction non distribuée de ce bénéfice et à l'exclusion du bénéfice [...] dont l'impôt a été payé au moyen de crédits d'impôt" (I, first paragraph); "dans la limite du montant le plus faible entre le bénéfice déclaré [...] et un montant de 1 000 000 €" (third paragraph): `carryBack` of @kledg/law.
+    // The excluded profit typed is the one whose tax was paid with credits or reductions, as on form 2039-SD (lines 5 and 7): only its undistributed share comes off (BOI-IS-DEF-20-10 § 180).
+    const rule = held(lawCarryBack({ asOf: input.closingDate, deficitCents, optionCents: requestedCents, previousProfitCents: previousProfit, distributedCents, creditPaidProfitCents: excludedCents }), 'le report en arrière des déficits (CGI, art. 220 quinquies)', input.closingDate)
     const ceilingCents = rule.limitCents
     const carriedBackCents = Math.min(rule.carriedBackCents, deficitCents)
     // The créance: the excess of IS of the exercice before, at the rates it bore (art. 220 quinquies, I, fourth paragraph).
@@ -391,7 +392,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
             euros: euros(carriedBackCents),
             hint: !carryBack.previousKnown
               ? 'Le bénéfice de l’exercice précédent n’est pas connu : enregistrez le dépôt de sa déclaration pour calculer le report en arrière.'
-              : `Option de l’article 220 quinquies du CGI, à exercer sur la déclaration de résultat et le formulaire 2039-SD : au plus le déficit de l’exercice, le bénéfice de l’exercice précédent et 1 000 000 € (plafond ${euros(carryBack.ceilingCents)} €). Créance estimée : ${euros(carryBack.receivableCents)} €, l’impôt supporté par l’exercice précédent sur la part reportée. ${carryBack.distributedCents + carryBack.excludedCents > 0 ? `Le plafond tient compte de ${euros(carryBack.distributedCents + carryBack.excludedCents)} € de bénéfice précédent distribué, exonéré ou dont l’impôt a été payé par des crédits ou réductions.` : 'Saisissez à la main la part de ce bénéfice distribuée, exonérée ou dont l’impôt a été payé par des crédits ou réductions : elle est retirée du plafond.'} L’option est exclue pour l’exercice d’une cession ou cessation totale, d’une fusion ou d’un jugement de liquidation.`,
+              : `Option de l’article 220 quinquies du CGI, à exercer sur la déclaration de résultat et le formulaire 2039-SD : au plus le déficit de l’exercice, le bénéfice de l’exercice précédent et 1 000 000 € (plafond ${euros(carryBack.ceilingCents)} €). Créance estimée : ${euros(carryBack.receivableCents)} €, l’impôt supporté par l’exercice précédent sur la part reportée. ${carryBack.distributedCents + carryBack.excludedCents > 0 ? `Le plafond tient compte de ${euros(carryBack.distributedCents + carryBack.excludedCents)} € de bénéfice précédent distribué ou dont l’impôt a été payé par des crédits ou réductions (de ce dernier, seule la part non distribuée est retirée).` : 'Saisissez à la main la part de ce bénéfice distribuée, et celle dont l’impôt a été payé par des crédits ou réductions : elles sont retirées du plafond.'} L’option est exclue pour l’exercice d’une cession ou cessation totale, d’une fusion ou d’un jugement de liquidation.`,
             source: 'cgi220quinquies' as const,
           },
         ]

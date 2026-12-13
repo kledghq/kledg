@@ -61,8 +61,8 @@
  * lastInstalmentMinimum, instalmentExemption).
  */
 
-import { corporateTaxInstalment, instalmentExemption, isInstalment2571, socialContribution, socialContributionInstalments } from '@kledg/law'
-import { annualize, held, lastAcompteFloor, LawNotHeldError, lengthOf, mulDivRound, reducedRateCeiling, roundToEuro, taxAtRates, type FiscalYearDuration } from './rules'
+import { corporateTaxInstalment, instalmentExemption, isInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
+import { annualize, held, lastAcompteFloor, LawNotHeldError, lengthOf, mulDivRound, reducedRateCeiling, roundTaxToEuro, roundToEuro, taxAtRates, type FiscalYearDuration } from './rules'
 
 /** Latest millésime of the relevé 2571-SD held by @kledg/law: used for a later year until its form is published. */
 const LATEST_2571_MILLESIME = 2026
@@ -94,7 +94,7 @@ export type FiledReference = Pick<AcompteReference, 'profitCents' | 'duration' |
 
 /** The reference profit brought to twelve months, rounded to the euro (CGI ann. III, art. 359, 1; art. 219, I), split between the two rates of `asOf`. */
 function referenceBases(reference: FiledReference, asOf: string) {
-  const annual = roundToEuro(annualize(Math.max(reference.profitCents, 0), reference.duration))
+  const annual = roundToEuro(annualize(Math.max(reference.profitCents, 0), reference.duration), asOf)
   return taxAtRates(asOf, annual, reference.reducedRate, reducedRateCeiling(asOf))
 }
 
@@ -112,9 +112,9 @@ export function referenceTax(reference: FiledReference, asOf: string): number {
   return instalmentOf(reference, asOf).referenceTaxCents
 }
 
-/** A quarter of an IS, rounded to the euro (CGI art. 1668, 1; § 110). */
-export function quarterOf(taxCents: number): number {
-  return roundToEuro(mulDivRound(taxCents, 1, 4))
+/** A quarter of an IS, rounded to the euro (CGI art. 1668, 1; § 110; `roundTaxToEuro`). */
+export function quarterOf(taxCents: number, asOf: string): number {
+  return roundTaxToEuro(mulDivRound(taxCents, 1, 4), asOf)
 }
 
 /** Lines A01, A02 and A04 of the aide au calcul of the relevé 2571-SD: each base and each amount in whole euros. */
@@ -148,13 +148,13 @@ export interface SocialContributionAcompte {
   exempt: boolean
 }
 
-// LAW-MISSING: dispense of the versements anticipés of the contribution sociale when it does not exceed 3 000 €, notice 2571-NOT-SD 2026, line B03 (isInstalment2571 does not output it)
-const SOCIAL_INSTALMENT_EXEMPTION_CENTS = 300_000
-
 /**
- * The versements of `asOf` (`socialContributionInstalments` and line B03 of
- * `isInstalment2571`): the allowance of 763 000 € per twelve months is that
- * of `socialContribution`.
+ * The versements of `asOf` (`socialContributionInstalments`, and
+ * `socialContributionAdvancePayment` for one versement and its dispense
+ * when the contribution on the reference IS does not exceed 3 000 €, CGI
+ * ann. III art. 366 L; line B03 of `isInstalment2571`): the allowance of
+ * 763 000 € per twelve months is that of `socialContribution`. The
+ * reference IS is already brought to twelve months.
  */
 export function socialContributionAcompte(asOf: string, referenceTaxCents: number, contributionExempt: boolean): SocialContributionAcompte {
   const allowance = held(
@@ -162,20 +162,26 @@ export function socialContributionAcompte(asOf: string, referenceTaxCents: numbe
     'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)',
     asOf,
   ).allowanceCents
+  const referenceCents = contributionExempt ? 0 : Math.max(referenceTaxCents, 0)
   const rule = held(
-    socialContributionInstalments({ asOf, previousCorporateTaxCents: contributionExempt ? 0 : Math.max(referenceTaxCents, 0), allowanceCents: allowance }),
+    socialContributionInstalments({ asOf, previousCorporateTaxCents: referenceCents, allowanceCents: allowance }),
     'les versements anticipés de la contribution sociale (CGI, art. 1668 D)',
+    asOf,
+  )
+  const payment = held(
+    socialContributionAdvancePayment({ asOf, referenceTaxCents: referenceCents, allowanceCents: allowance }),
+    'la dispense des versements anticipés de la contribution sociale (CGI, ann. III, art. 366 L)',
     asOf,
   )
   const baseCents = rule.baseCents
   const annualCents = rule.totalCents
-  const exempt = contributionExempt || annualCents <= SOCIAL_INSTALMENT_EXEMPTION_CENTS
-  return { baseCents, annualCents, instalmentCents: exempt ? 0 : releve2571(asOf, { socialContributionReferenceTaxCents: roundToEuro(baseCents) }).lineB03 * 100, exempt }
+  const exempt = contributionExempt || payment.exempt
+  return { baseCents, annualCents, instalmentCents: exempt ? 0 : releve2571(asOf, { socialContributionReferenceTaxCents: roundToEuro(baseCents, asOf) }).lineB03 * 100, exempt }
 }
 
 /** Acompte of the contribution sur les revenus locatifs (2571-SD line B01, `isInstalment2571`): 2,5 % of the rents subject to it, nothing at 100 € or less. */
 export function rentalContributionAcompte(asOf: string, rentsCents: number): { grossCents: number; payableCents: number } {
-  const form = releve2571(asOf, { rentalIncomeCents: roundToEuro(Math.max(rentsCents, 0)) })
+  const form = releve2571(asOf, { rentalIncomeCents: roundToEuro(Math.max(rentsCents, 0), asOf) })
   return { grossCents: form.lineB01 * 100, payableCents: form.rentalContributionPayable * 100 }
 }
 
@@ -255,8 +261,8 @@ const FIRST_ACOMPTE_ONLY_LINE = 'A16'
  * A07 to A17 of each relevé), each credit rounded to the euro; A18 is what
  * stays to pay. An acompte whose amount is not known absorbs nothing.
  */
-function setOffCredits(items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsCents' | 'payableCents'>>, credits: readonly AcompteCredit[]): { items: ScheduledAcompte[]; leftCents: number } {
-  const left = credits.map((credit) => ({ line: credit.line, cents: roundToEuro(Math.max(credit.cents, 0)) })).filter((credit) => credit.cents > 0)
+function setOffCredits(items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsCents' | 'payableCents'>>, credits: readonly AcompteCredit[], asOf: string): { items: ScheduledAcompte[]; leftCents: number } {
+  const left = credits.map((credit) => ({ line: credit.line, cents: roundTaxToEuro(Math.max(credit.cents, 0), asOf) })).filter((credit) => credit.cents > 0)
   const out = items.map((item, index) => {
     if (item.amountCents === null) return { ...item, credits: [], creditsCents: 0, payableCents: null }
     let room = item.amountCents
@@ -356,8 +362,8 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
     last.note = `${last.note} Chiffre d’affaires de 250 M€ ou plus : ce dernier acompte ne peut être inférieur à ${lastAcompteFloorPercent} % de l’impôt estimé pour l’exercice, moins les acomptes déjà versés (CGI, art. 1668, 1).`
   }
   const rental = input.rentalIncomeCents === null || input.rentalIncomeCents === undefined ? null : rentalContributionAcompte(input.dues[input.dues.length - 1]?.legalDate ?? at, input.rentalIncomeCents)
-  const rentalContribution = rental ? { rentsCents: roundToEuro(Math.max(input.rentalIncomeCents ?? 0, 0)), ...rental, number: items.length > 0 ? items[items.length - 1].number : null } : null
-  const setOff = setOffCredits(items, input.credits ?? [])
+  const rentalContribution = rental ? { rentsCents: roundToEuro(Math.max(input.rentalIncomeCents ?? 0, 0), at), ...rental, number: items.length > 0 ? items[items.length - 1].number : null } : null
+  const setOff = setOffCredits(items, input.credits ?? [], at)
   return { referenceTaxCents, exempt, items: setOff.items, totalCents: items.reduce((s, i) => s + (i.amountCents ?? 0), 0), form, socialContribution, lastAcompteFloorPercent, rentalContribution, creditsLeftCents: setOff.leftCents }
 }
 

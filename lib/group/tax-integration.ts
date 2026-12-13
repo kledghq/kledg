@@ -488,7 +488,7 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
 
   const results = members.map((c) => ({ companyId: c.id, name: c.name, resultBeforeDeficitsCents: c.resultBeforeDeficitsCents }))
   const sumOfResultsCents = results.reduce((s, r) => s + r.resultBeforeDeficitsCents, 0)
-  const resultBeforeDeficitsCents = roundToEuro(sumOfResultsCents + adjustments.reduce((s, a) => s + (a.origin === 'info' ? 0 : a.amountCents), 0))
+  const resultBeforeDeficitsCents = roundToEuro(sumOfResultsCents + adjustments.reduce((s, a) => s + (a.origin === 'info' ? 0 : a.amountCents), 0), asOf)
 
   // 4. Deficits from before the group: each on its own profit, within art. 209, I on the total.
   const byCompany = members.map((c) => {
@@ -497,7 +497,7 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
   })
   const openingCents = byCompany.reduce((s, b) => s + Math.max(b.openingCents ?? 0, 0), 0)
   const usableCents = byCompany.reduce((s, b) => s + b.usableCents, 0)
-  const imputedCents = roundToEuro(Math.min(usableCents, deficitCap(asOf, resultBeforeDeficitsCents)))
+  const imputedCents = roundToEuro(Math.min(usableCents, deficitCap(asOf, resultBeforeDeficitsCents)), asOf)
   const groupDeficitCents = resultBeforeDeficitsCents < 0 ? -resultBeforeDeficitsCents : 0
   if (members.some((c) => c.deficitsOpeningCents === null)) {
     warnings.push('Les déficits antérieurs d’une société ne sont pas connus (sa page Impôt sur les sociétés)\u00a0: comptés à zéro.')

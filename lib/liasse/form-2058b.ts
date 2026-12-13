@@ -17,7 +17,7 @@
  */
 
 import { form2058BNonDeductibleProvisions } from '@kledg/law'
-import { amount, cell, eurosAmount, field, lawForm, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
+import { amount, cell, eurosAmount, field, lawForm, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import { deficitsSection, type DeficitCodes, type DeficitsInput } from './deficits'
 import type { ProvisionRegisterItem } from './provisions'
 
@@ -47,12 +47,12 @@ export interface Form2058BInput {
 }
 
 /** The provisions of a kind in the slots of the form: one per slot, the rest added up in the last one. */
-function slotRows(prefix: string, items: readonly ProvisionRegisterItem[], slots: ReadonlyArray<[string, string]>, empty: string, cents: Record<string, number>): LiasseRow[] {
+function slotRows(prefix: string, items: readonly ProvisionRegisterItem[], slots: ReadonlyArray<[string, string]>, empty: string, cents: Record<string, number>, millesime: number): LiasseRow[] {
   return slots.map(([dotationBox, repriseBox], i) => {
     const last = i === slots.length - 1
     const here = last ? items.slice(i) : items.slice(i, i + 1)
     if (here.length === 0) {
-      return { id: `${prefix}-${i}`, label: empty, cells: [cell(dotationBox, 'Dotation de l\'exercice', amount(0), 'record'), cell(repriseBox, "Reprises sur l'exercice", amount(0), 'record')] }
+      return { id: `${prefix}-${i}`, label: empty, cells: [cell(dotationBox, 'Dotation de l\'exercice', amount(0, liasseDay(millesime)), 'record'), cell(repriseBox, "Reprises sur l'exercice", amount(0, liasseDay(millesime)), 'record')] }
     }
     const dotation = here.reduce((s, p) => s + Math.max(p.movementCents, 0), 0)
     const reprise = here.reduce((s, p) => s + Math.max(-p.movementCents, 0), 0)
@@ -64,8 +64,8 @@ function slotRows(prefix: string, items: readonly ProvisionRegisterItem[], slots
       id: `${prefix}-${i}`,
       label,
       cells: [
-        cell(dotationBox, "Dotation de l'exercice", amount(dotation), 'record', { accounts, note: 'Provision marquée non déductible dans le registre des provisions.' }),
-        cell(repriseBox, "Reprises sur l'exercice", amount(reprise), 'record', { accounts }),
+        cell(dotationBox, "Dotation de l'exercice", amount(dotation, liasseDay(millesime)), 'record', { accounts, note: 'Provision marquée non déductible dans le registre des provisions.' }),
+        cell(repriseBox, "Reprises sur l'exercice", amount(reprise, liasseDay(millesime)), 'record', { accounts }),
       ],
     }
   })
@@ -93,8 +93,8 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
   const cents: Record<string, number> = {}
   const rows: LiasseRow[] = [
     paidLeave,
-    ...slotRows('risks', risks, RISK_SLOTS, 'Provisions pour risques et charges (aucune non déductible au registre)', cents),
-    ...slotRows('impairments', impairments, IMPAIRMENT_SLOTS, 'Provisions pour dépréciation (aucune non déductible au registre)', cents),
+    ...slotRows('risks', risks, RISK_SLOTS, 'Provisions pour risques et charges (aucune non déductible au registre)', cents, millesime),
+    ...slotRows('impairments', impairments, IMPAIRMENT_SLOTS, 'Provisions pour dépréciation (aucune non déductible au registre)', cents, millesime),
     ...accruals,
   ]
   const column = (i: number) => rows.map((r) => r.cells[i])

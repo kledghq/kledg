@@ -46,7 +46,11 @@
  */
 
 import { formatCentsFr } from '@/lib/utils/money'
+import { longDayFr } from './adjustments'
 import { passiveSharePercent, type NonProfessionalAssetsTest, NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
+
+/** The acquisition window of the deductible fonds (CGI art. 39, 1, 2°): "entre le 1 janvier 2022 et le 31 décembre 2029". */
+const goodwillWindowFr = (window: { start: string; end: string } | null) => (window === null ? 'quand le texte en admet la déduction' : `entre le ${longDayFr(window.start)} et le ${longDayFr(window.end)}`)
 
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
@@ -77,7 +81,8 @@ export interface CheckInput {
   /** Conditions of the taxe sur les actifs non professionnels read in the books (CGI art. 235 ter C). */
   nonProfessionalAssets?: NonProfessionalAssetsTest
   /** Fonds commerciaux: those whose amortisation is deductible, and amortisation booked on 2807 without a fonds in the register. */
-  goodwill?: { deductibleLabels: string[]; unmatchedBookedCents: number }
+  /** The fonds amortised, and the acquisition window of the text in force at the closing (`goodwillWindow`). */
+  goodwill?: { deductibleLabels: string[]; unmatchedBookedCents: number; window: { start: string; end: string } | null }
   /** What Kledg could not know of the deductibility of the provisions (lib/provisions/tax.ts). */
   provisionNotices?: string[]
   /** The company is a société en commandite simple. */
@@ -208,12 +213,12 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
     })
   }
   const assets = input.nonProfessionalAssets
-  if (assets?.possible) {
+  if (assets?.possible && assets.firstClosing) {
     checks.push({
       id: 'non-professional-assets',
       severity: 'warning',
       title: 'Taxe sur les actifs non professionnels à examiner',
-      detail: `Actif de ${euros(assets.assetsCents)} en valeur nette comptable et revenus passifs (loyers, dividendes, intérêts, redevances) de ${passiveSharePercent(assets)} % des produits d’exploitation et financiers\u00a0: la société remplit deux des conditions de la taxe de 20 % sur ses actifs non professionnels (CGI, art. 235 ter C), due pour les exercices clos à compter du 31 décembre 2026. Elle est due si, de plus, une personne physique, avec son conjoint ou partenaire, ses ascendants, descendants, frères et sœurs, détient au moins 50 % des droits de vote ou des droits financiers, directement ou non, ou exerce en fait le pouvoir de décision\u00a0: Kledg ne peut pas le vérifier. Le seuil de 5 000 000 € porte sur la valeur vénale des actifs. La taxe porte sur les biens non affectés à l’activité (chasse, pêche, véhicules de tourisme, yachts, aéronefs, bijoux, chevaux, vins, logements dont l’associé se réserve la jouissance)\u00a0: Kledg ne la calcule pas. Elle se déclare sur une annexe à la déclaration de résultat et se paie au plus tard avec le solde de l’impôt sur les sociétés (relevé 2572). Comptabilisée au compte ${NON_PROFESSIONAL_ASSETS_ACCOUNT}, Kledg la réintègre (non déductible).`,
+      detail: `Actif de ${euros(assets.assetsCents)} en valeur nette comptable et revenus passifs (loyers, dividendes, intérêts, redevances) de ${passiveSharePercent(assets)} % des produits d’exploitation et financiers\u00a0: la société remplit deux des conditions de la taxe de 20 % sur ses actifs non professionnels (CGI, art. 235 ter C), due pour les exercices clos à compter du ${longDayFr(assets.firstClosing)}. Elle est due si, de plus, une personne physique, avec son conjoint ou partenaire, ses ascendants, descendants, frères et sœurs, détient au moins 50 % des droits de vote ou des droits financiers, directement ou non, ou exerce en fait le pouvoir de décision\u00a0: Kledg ne peut pas le vérifier. Le seuil de 5 000 000 € porte sur la valeur vénale des actifs. La taxe porte sur les biens non affectés à l’activité (chasse, pêche, véhicules de tourisme, yachts, aéronefs, bijoux, chevaux, vins, logements dont l’associé se réserve la jouissance)\u00a0: Kledg ne la calcule pas. Elle se déclare sur une annexe à la déclaration de résultat et se paie au plus tard avec le solde de l’impôt sur les sociétés (relevé 2572). Comptabilisée au compte ${NON_PROFESSIONAL_ASSETS_ACCOUNT}, Kledg la réintègre (non déductible).`,
     })
   }
   if (input.goodwill && input.goodwill.deductibleLabels.length > 0) {
@@ -221,7 +226,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'goodwill',
       severity: 'info',
       title: 'Amortissement du fonds commercial déduit',
-      detail: 'Le fonds acquis entre le 1er janvier 2022 et le 31 décembre 2029 s’amortit en franchise d’impôt, sauf s’il a été acquis auprès d’une entreprise liée ou contrôlée par la même personne physique que la société (CGI, art. 39, 1, 2°)\u00a0: dans ce cas, réintégrez l’amortissement à la main (2033-B ligne 318, 2058-A ligne WE).',
+      detail: `Le fonds acquis ${goodwillWindowFr(input.goodwill.window)} s’amortit en franchise d’impôt, sauf s’il a été acquis auprès d’une entreprise liée ou contrôlée par la même personne physique que la société (CGI, art. 39, 1, 2°)\u00a0: dans ce cas, réintégrez l’amortissement à la main (2033-B ligne 318, 2058-A ligne WE).`,
       items: input.goodwill.deductibleLabels,
     })
   }
@@ -230,7 +235,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'goodwill',
       severity: 'warning',
       title: 'Amortissement d’un fonds commercial hors du registre',
-      detail: `${euros(input.goodwill.unmatchedBookedCents)} d’amortissement au compte 2807 sans fonds commercial suivi dans les immobilisations. Il n’est déductible que pour un fonds acquis entre le 1er janvier 2022 et le 31 décembre 2029 (CGI, art. 39, 1, 2°)\u00a0: sinon, réintégrez-le à la main, ou enregistrez le fonds dans les immobilisations.`,
+      detail: `${euros(input.goodwill.unmatchedBookedCents)} d’amortissement au compte 2807 sans fonds commercial suivi dans les immobilisations. Il n’est déductible que pour un fonds acquis ${goodwillWindowFr(input.goodwill.window)} (CGI, art. 39, 1, 2°)\u00a0: sinon, réintégrez-le à la main, ou enregistrez le fonds dans les immobilisations.`,
       link: { label: 'Voir les immobilisations', page: 'fixed-assets' },
     })
   }
@@ -271,7 +276,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'carry-back',
       severity: items.length > 0 ? 'warning' : 'info',
       title: 'Report en arrière du déficit',
-      detail: 'L’option se formule sur la déclaration de résultat (2058-A ligne ZL, 2033-B ligne 356) et le formulaire 2039-SD, dont Kledg calcule les montants sans le remplir. Saisissez à la main la part du bénéfice précédent distribuée, et celle exonérée ou dont l’impôt a été payé par des crédits ou réductions : elles sont retirées du plafond (CGI, art. 220 quinquies). La créance se rembourse au terme de cinq ans si elle n’a pas servi à payer l’impôt.',
+      detail: 'L’option se formule sur la déclaration de résultat (2058-A ligne ZL, 2033-B ligne 356) et le formulaire 2039-SD, dont Kledg calcule les montants sans le remplir. Saisissez à la main la part du bénéfice précédent distribuée, et celle dont l’impôt a été payé par des crédits ou réductions, dont seule la part non distribuée est retirée du plafond (CGI, art. 220 quinquies ; BOI-IS-DEF-20-10 § 180). La créance se rembourse au terme de cinq ans si elle n’a pas servi à payer l’impôt.',
       items,
     })
   }

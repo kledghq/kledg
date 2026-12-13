@@ -26,7 +26,7 @@
  */
 
 import { form2033DDeficits, form2058BDeficits } from '@kledg/law'
-import { amount, cell, eurosAmount, lawForm, manual, sumCells, type LiasseCell, type LiasseRow, type LiasseSection } from './cells'
+import { amount, cell, eurosAmount, lawForm, manual, sumCells, type LiasseCell, type LiasseRow, type LiasseSection, liasseDay } from './cells'
 
 export interface DeficitCodes {
   opening: string
@@ -72,12 +72,12 @@ export function deficitsSection(id: string, title: string, codes: DeficitCodes, 
   const unknown = (box: string, label: string) => manual(box, label, why)
   const opening: LiasseCell =
     input && input.known
-      ? cell(codes.opening, "Déficits restant à reporter au titre de l'exercice précédent", amount(input.openingCents), 'worksheet', { note: FROM_WORKSHEET })
+      ? cell(codes.opening, "Déficits restant à reporter au titre de l'exercice précédent", amount(input.openingCents, liasseDay(millesime)), 'worksheet', { note: FROM_WORKSHEET })
       : unknown(codes.opening, "Déficits restant à reporter au titre de l'exercice précédent")
   const transferredCents = Math.max(input?.transferredCents ?? 0, 0)
-  const transferred = transferredCents > 0 ? cell(codes.transferred, 'Déficits transférés de plein droit (article 209-II-2 du CGI)', amount(transferredCents), 'worksheet', { note: FROM_WORKSHEET }) : manual(codes.transferred, 'Déficits transférés de plein droit (article 209-II-2 du CGI)', "Kledg ne suit pas les fusions, scissions et apports partiels d'actif : laissez vide sans opération de ce type.")
+  const transferred = transferredCents > 0 ? cell(codes.transferred, 'Déficits transférés de plein droit (article 209-II-2 du CGI)', amount(transferredCents, liasseDay(millesime)), 'worksheet', { note: FROM_WORKSHEET }) : manual(codes.transferred, 'Déficits transférés de plein droit (article 209-II-2 du CGI)', "Kledg ne suit pas les fusions, scissions et apports partiels d'actif : laissez vide sans opération de ce type.")
   const operations = manual(codes.operations, "Nombre d'opérations sur l'exercice", 'À remplir avec la case des déficits transférés, opération par opération sur un feuillet séparé.')
-  const imputed: LiasseCell = input && input.known ? cell(codes.imputed, 'Déficits imputés', amount(input.imputedCents), 'worksheet', { note: FROM_WORKSHEET }) : unknown(codes.imputed, 'Déficits imputés')
+  const imputed: LiasseCell = input && input.known ? cell(codes.imputed, 'Déficits imputés', amount(input.imputedCents, liasseDay(millesime)), 'worksheet', { note: FROM_WORKSHEET }) : unknown(codes.imputed, 'Déficits imputés')
   const carriedBack = Math.min(Math.max(input?.carriedBackCents ?? 0, 0), Math.max(input?.createdCents ?? 0, 0))
   const law = input && input.known ? deficitTotals(codes, input.openingCents, transferredCents, input.imputedCents, input.createdCents - carriedBack, millesime) : null
   const reportable: LiasseCell =
@@ -89,7 +89,7 @@ export function deficitsSection(id: string, title: string, codes: DeficitCodes, 
       ? `Déficit de l'exercice diminué de la part reportée en arrière (${CARRY_BACK_BOX[codes.created]}).`
       : `Sans report en arrière\u00a0: en cas d'option (${CARRY_BACK_BOX[codes.created]}, article 220 quinquies du CGI), diminuez ce montant de la part reportée en arrière, qui n'est plus reportable en avant.`
   const created: LiasseCell = input
-    ? cell(codes.created, "Déficit de l'exercice", amount(input.createdCents - carriedBack), 'worksheet', { note: input.createdCents > 0 ? `${FROM_WORKSHEET} ${carryBackNote}` : FROM_WORKSHEET })
+    ? cell(codes.created, "Déficit de l'exercice", amount(input.createdCents - carriedBack, liasseDay(millesime)), 'worksheet', { note: input.createdCents > 0 ? `${FROM_WORKSHEET} ${carryBackNote}` : FROM_WORKSHEET })
     : unknown(codes.created, "Déficit de l'exercice")
   const total: LiasseCell =
     input && input.known && law ? { ...sumCells(codes.total, 'Total des déficits restant à reporter', [reportable, created], 'worksheet'), value: eurosAmount(law.total) } : unknown(codes.total, 'Total des déficits restant à reporter')

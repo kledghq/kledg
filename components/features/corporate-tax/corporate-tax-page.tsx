@@ -50,7 +50,7 @@ const KIND_LABELS: Record<ManualKind, string> = {
   'transferred-deficits': 'Déficits transférés (fusion, 2058-B K4 bis)',
   'carry-back': 'Report en arrière du déficit (montant demandé)',
   'carry-back-distributed': 'Report en arrière : part distribuée du bénéfice précédent',
-  'carry-back-excluded': 'Report en arrière : bénéfice précédent exonéré ou payé par des crédits d’impôt',
+  'carry-back-excluded': 'Report en arrière : bénéfice précédent dont l’impôt a été payé par des crédits d’impôt',
   'participation-gain': 'Plus-value brute sur titres de participation (long terme)',
   'participation-loss': 'Moins-value sur titres de participation (long terme)',
   patronage: 'Dons ouvrant droit à la réduction mécénat',
@@ -524,7 +524,7 @@ function CarryBackCard({ view }: { view: CorporateTaxView }) {
           </TableBody>
         </Table>
         <p className="text-muted-foreground text-xs">
-          La créance sert à payer l’impôt sur les sociétés des exercices clos jusqu’au <DateDisplay value={form.refundAfter} format="long" />&nbsp;; la part non utilisée est remboursée ensuite. La part distribuée du bénéfice précédent et celle exonérée ou payée par des crédits d’impôt se saisissent dans les lignes ajoutées à la main.
+          La créance sert à payer l’impôt sur les sociétés des exercices clos du <DateDisplay value={form.useFrom} format="long" /> au <DateDisplay value={form.refundAfter} format="long" />&nbsp;; la part non utilisée est remboursée ensuite. La part distribuée du bénéfice précédent et celle dont l’impôt a été payé par des crédits d’impôt se saisissent dans les lignes ajoutées à la main.
         </p>
       </CardContent>
     </Card>

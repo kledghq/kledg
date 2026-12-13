@@ -24,7 +24,7 @@
 
 import { CONTRIBUTION_GAIN_ROWS, EARLIER_GAIN_ROWS, YEAR_GAIN_ROWS, answered, centsAt, rowAnswered, textAt, type GridRow, type LiasseAnswers, type LiasseGridId } from './answers'
 import { form2059BDeferredGains } from '@kledg/law'
-import { cell, check, eurosAmount, lawForm, manual, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
+import { cell, check, eurosAmount, lawForm, manual, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection, liasseDay } from './cells'
 
 const COLUMNS = ["Montant net des plus-values réalisées à l'origine", 'Montant antérieurement réintégré', "Montant rapporté au résultat de l'exercice", 'Montant restant à réintégrer'] as const
 const COMPUTED = 'Calculé sur les montants saisis.'
@@ -47,7 +47,7 @@ function group(answers: LiasseAnswers, grid: LiasseGridId, rows: readonly GridRo
   const law = lawForm(form2059BDeferredGains({ millesime, rows: lines.map((l) => l.cents) }), '2059-B-SD')
   const withValues = lines.map((l, i) => ({
     ...l,
-    values: [wholeEuros(l.cents.netGainCents), wholeEuros(l.cents.previouslyReintegratedCents), wholeEuros(l.cents.reintegratedThisYearCents), law.remaining[i]],
+    values: [wholeEuros(l.cents.netGainCents, liasseDay(millesime)), wholeEuros(l.cents.previouslyReintegratedCents, liasseDay(millesime)), wholeEuros(l.cents.reintegratedThisYearCents, liasseDay(millesime)), law.remaining[i]],
   }))
   const totals = [law.totals.netGains, law.totals.previouslyReintegrated, law.totals.reintegratedThisYear, law.totals.remaining]
   const rowOf = (id: string, label: string, values: readonly number[], total: boolean): LiasseRow => ({

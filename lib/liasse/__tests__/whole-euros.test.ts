@@ -31,30 +31,32 @@ const line = (entryId: string, code: string, debitCents: number, creditCents: nu
 
 describe('wholeEuros: the rounding of the notice', () => {
   it('rounds to the nearest euro, 0,50 counting for 1, a negative amount like its absolute value', () => {
-    expect([wholeEuros(123_449), wholeEuros(123_450), wholeEuros(49), wholeEuros(50), wholeEuros(0)]).toEqual([1234, 1235, 0, 1, 0])
-    expect([wholeEuros(-250), wholeEuros(-249), wholeEuros(-49), wholeEuros(-50)]).toEqual([-3, -2, 0, -1])
-    expect(Object.is(wholeEuros(-49), -0)).toBe(false)
+    expect([wholeEuros(123_449, '2026-12-31'), wholeEuros(123_450, '2026-12-31'), wholeEuros(49, '2026-12-31'), wholeEuros(50, '2026-12-31'), wholeEuros(0, '2026-12-31')]).toEqual([1234, 1235, 0, 1, 0])
+    expect([wholeEuros(-250, '2026-12-31'), wholeEuros(-249, '2026-12-31'), wholeEuros(-49, '2026-12-31'), wholeEuros(-50, '2026-12-31')]).toEqual([-3, -2, 0, -1])
+    expect(Object.is(wholeEuros(-49, '2026-12-31'), -0)).toBe(false)
+    // CGI art. 1649 undecies through taxBaseRounding of @kledg/law (GAPS 133: the sign of a negative amount checked); no text before 2002-03-31
+    expect(() => wholeEuros(150, '2001-12-31')).toThrow(/1649 undecies/)
     // Above 2^31 cents
-    expect(wholeEuros(300_000_000_050)).toBe(3_000_000_001)
-    expect(wholeEuros(-300_000_000_050)).toBe(-3_000_000_001)
+    expect(wholeEuros(300_000_000_050, '2026-12-31')).toBe(3_000_000_001)
+    expect(wholeEuros(-300_000_000_050, '2026-12-31')).toBe(-3_000_000_001)
   })
 
   it('rounds as the forms do, above 2^31 cents too', () => {
-    expect([0, 49, 50, 51, 149, 150, 123_449, 123_450, 300_000_000_050, 2 ** 31 + 50, 2 ** 31 + 49].map(wholeEuros)).toEqual([0, 0, 1, 1, 1, 2, 1234, 1235, 3_000_000_001, 21_474_837, 21_474_837])
+    expect([0, 49, 50, 51, 149, 150, 123_449, 123_450, 300_000_000_050, 2 ** 31 + 50, 2 ** 31 + 49].map((c) => wholeEuros(c, '2026-12-31'))).toEqual([0, 0, 1, 1, 1, 2, 1234, 1235, 3_000_000_001, 21_474_837, 21_474_837])
     // A deficit is entered positive; a negative box: the loss of a disposal, -2,50 gives -3
-    expect(wholeEuros(-250)).toBe(-3)
+    expect(wholeEuros(-250, '2026-12-31')).toBe(-3)
   })
 
   it('an amount cell holds whole euros and a total adds the rounded lines, not the cents', () => {
-    const a = cell('A', 'a', amount(1_050), 'books')
-    const b = cell('B', 'b', amount(1_050), 'books')
+    const a = cell('A', 'a', amount(1_050, '2026-12-31'), 'books')
+    const b = cell('B', 'b', amount(1_050, '2026-12-31'), 'books')
     const c = manual('C', 'c', 'à la main')
     const total = sumCells('T', 'Total', [a, b, c])
     // 10,50 + 10,50 = 21,00 in the books; 11 + 11 = 22 on the form
     expect(total.value).toEqual({ kind: 'amount', euros: 22 })
     expect(total.pending).toEqual(['C'])
-    expect(valueText(amount(123_450))).toBe('1 235 €')
-    expect(valueText(amount(-250))).toBe('-3 €')
+    expect(valueText(amount(123_450, '2026-12-31'))).toBe('1 235 €')
+    expect(valueText(amount(-250, '2026-12-31'))).toBe('-3 €')
   })
 })
 
@@ -197,7 +199,7 @@ describe('2054-SD, 2055-SD and the disposals in whole euros', () => {
   const { assets, depreciation } = accountMovements(lines)
 
   it('2054: lines rounded, the end from the rounded columns, totals of rounded lines (form2054FixedAssets)', () => {
-    const rows = form2054Rows(FORM_2054, assets)
+    const rows = form2054Rows(FORM_2054, assets, '2026-12-31')
     const boxOf = (id: string, column: 'opening' | 'increase' | 'disposal' | 'closing') => rows.find((r) => r.id === id)!.boxes[column]
     // 3 000,50 + 1 000,50 - 500,50 = 3 500,50 in the books; 3 001 + 1 001 - 501 = 3 501 on the form
     expect([boxOf('office', 'opening'), boxOf('office', 'increase'), boxOf('office', 'disposal'), boxOf('office', 'closing')]).toEqual([3001, 1001, 501, 3501])
@@ -208,18 +210,18 @@ describe('2054-SD, 2055-SD and the disposals in whole euros', () => {
   })
 
   it('2055: the same for the depreciation (form2055Depreciation)', () => {
-    const rows = depreciationRows(FORM_2055, depreciation)
+    const rows = depreciationRows(FORM_2055, depreciation, '2026-12-31')
     expect([rows.find((r) => r.id === 'transport')!.boxes.closing, rows.find((r) => r.id === 'grandTotal')!.boxes.allowance, rows.find((r) => r.id === 'grandTotal')!.boxes.closing]).toEqual([8002, 4602, 8603])
   })
 
   it('a disposal: residual value and gain from the rounded columns (form2059AGains, form2033CGains)', () => {
-    const e = disposalEuros({ grossCents: 120_050, depreciationCents: 80_050, priceCents: 50_050, shortTermCents: 10_050, longTermCents: 0 })
+    const e = disposalEuros({ grossCents: 120_050, depreciationCents: 80_050, priceCents: 50_050, shortTermCents: 10_050, longTermCents: 0 }, '2026-12-31')
     // 500,50 - (1 200,50 - 800,50) = 100,50 in the books; 501 - (1 201 - 801) = 101 on the form
     expect(e).toEqual({ gross: 1201, revaluedNet: null, depreciation: 801, otherDepreciation: 0, residual: 400, price: 501, gain: 101, shortTerm: 101, longTerm: 0 })
     // Under income tax the long term is rounded and the short term takes the rest, so the two add up to the gain
-    const split = disposalEuros({ grossCents: 1_000_000, depreciationCents: 600_050, priceCents: 900_000, shortTermCents: 600_050, longTermCents: -100_050 })
+    const split = disposalEuros({ grossCents: 1_000_000, depreciationCents: 600_050, priceCents: 900_000, shortTermCents: 600_050, longTermCents: -100_050 }, '2026-12-31')
     expect((split.shortTerm ?? 0) + (split.longTerm ?? 0)).toBe(split.gain)
-    expect(disposalEuros({ grossCents: 100, depreciationCents: 0, priceCents: 0, shortTermCents: null, longTermCents: null })).toMatchObject({ shortTerm: null, longTerm: null })
+    expect(disposalEuros({ grossCents: 100, depreciationCents: 0, priceCents: 0, shortTermCents: null, longTermCents: null }, '2026-12-31')).toMatchObject({ shortTerm: null, longTerm: null })
   })
 
   it('the totals of 2033-C cadre III add the rounded lines', () => {
@@ -235,7 +237,7 @@ describe('2054-SD, 2055-SD and the disposals in whole euros', () => {
       depreciationAtEndCents: depreciationCents,
       disposal: { kind: 'sale', priceCents, depreciable: true, taxation: 'IS' },
     })
-    const report = disposalReport([asset('a', 120_050, 80_050, 50_050), asset('b', 300_000_000_050, 100_050, 300_000_000_050)], () => true)
+    const report = disposalReport([asset('a', 120_050, 80_050, 50_050), asset('b', 300_000_000_050, 100_050, 300_000_000_050)], () => true, '2026-12-31')
     const total = (code: string) => report.form2033c.find((t) => t.box === code)?.euros
     expect([total('578'), total('580'), total('582'), total('584')]).toEqual([3_000_001_202, 1802, 2_999_999_400, 3_000_000_502])
     expect(total('586')).toBe(1102)

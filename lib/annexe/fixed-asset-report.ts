@@ -115,16 +115,16 @@ export function disposalEuros(r: {
   longTermCents: number | null
   revaluedNetValueCents?: number
   otherDepreciationCents?: number
-}): DisposalEuros {
-  const gross = wholeEuros(r.grossCents)
-  const revalued = wholeEuros(r.revaluedNetValueCents ?? 0)
-  const depreciation = wholeEuros(r.depreciationCents)
-  const otherDepreciation = wholeEuros(r.otherDepreciationCents ?? 0)
+}, asOf: string): DisposalEuros {
+  const gross = wholeEuros(r.grossCents, asOf)
+  const revalued = wholeEuros(r.revaluedNetValueCents ?? 0, asOf)
+  const depreciation = wholeEuros(r.depreciationCents, asOf)
+  const otherDepreciation = wholeEuros(r.otherDepreciationCents ?? 0, asOf)
   const residual = (revalued === 0 ? gross : revalued) - depreciation - otherDepreciation
-  const price = wholeEuros(r.priceCents)
+  const price = wholeEuros(r.priceCents, asOf)
   const gain = price - residual
   // A result wholly long term stays wholly long term once rounded: the short term would otherwise keep the rounding gap
-  const longTerm = r.longTermCents === null || r.shortTermCents === null ? null : r.shortTermCents === 0 ? gain : wholeEuros(r.longTermCents)
+  const longTerm = r.longTermCents === null || r.shortTermCents === null ? null : r.shortTermCents === 0 ? gain : wholeEuros(r.longTermCents, asOf)
   return { gross, revaluedNet: revalued === 0 ? null : revalued, depreciation, otherDepreciation, residual, price, gain, shortTerm: longTerm === null ? null : gain - longTerm, longTerm }
 }
 
@@ -239,7 +239,7 @@ const NOT_FOLLOWED_REGULARISATION =
   'Régularisations (provision spéciale de réévaluation, amortissements exclus des charges déductibles ou irrégulièrement différés) : Kledg ne les suit pas, à ajouter à la main le cas échéant.'
 
 /** Rows and totals of the disposals of the year (2033-C-SD cadre III, 2059-A-SD). */
-export function disposalReport(register: readonly RegisterAsset[], inYear: (day: string | null) => boolean, answers: LiasseAnswers = {}): DisposalReport {
+export function disposalReport(register: readonly RegisterAsset[], inYear: (day: string | null) => boolean, asOf: string, answers: LiasseAnswers = {}): DisposalReport {
   const rows: DisposalRow[] = []
   for (const asset of register) {
     if (!asset.disposal || !inYear(asset.disposalDate)) continue
@@ -273,7 +273,7 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
       shortTermCents: result.shortTermCents,
       longTermCents: result.longTermCents,
       longTermRate: taxation === 'IS' ? '0' : taxation === 'IR' ? '15' : null,
-      euros: disposalEuros({ grossCents: asset.grossCents, depreciationCents: asset.depreciationAtEndCents, priceCents, shortTermCents: result.shortTermCents, longTermCents: result.longTermCents, revaluedNetValueCents, otherDepreciationCents }),
+      euros: disposalEuros({ grossCents: asset.grossCents, depreciationCents: asset.depreciationAtEndCents, priceCents, shortTermCents: result.shortTermCents, longTermCents: result.longTermCents, revaluedNetValueCents, otherDepreciationCents }, asOf),
     })
   }
   rows.sort((a, b) => a.disposalDate.localeCompare(b.disposalDate) || a.label.localeCompare(b.label))
@@ -315,7 +315,7 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
     { box: '596', label: 'Total court terme', cents: shortTerm, euros: shortTermEuros, note: 'Plus les régularisations (590) éventuelles.' },
   ]
   const otherItems: OtherGainItem[] = OTHER_GAIN_ROWS.map((r) => {
-    const euros = (column: string) => wholeEuros(centsAt(answers, 'otherItems2059A', r.id, column))
+    const euros = (column: string) => wholeEuros(centsAt(answers, 'otherItems2059A', r.id, column), asOf)
     return { line: r.id, label: r.label, shortTerm: euros('shortTerm'), longTerm19: euros('longTerm19'), longTerm15: euros('longTerm15'), longTerm0: euros('longTerm0'), taxableAt19: euros('taxableAt19') }
   })
   const others = (pick: (item: OtherGainItem) => number) => otherItems.reduce((t, item) => t + pick(item), 0)
@@ -345,15 +345,16 @@ const RUBRIQUE_LABELS = { intangible: 'Immobilisations incorporelles', tangible:
 export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetReport {
   const { assets, depreciation } = accountMovements(input.lines)
   const answers = input.answers ?? {}
+  const asOf = input.fiscalYear.endDate
   const originCents = Object.fromEntries(Object.entries(answers.origin2054 ?? {}).map(([line]) => [line, centsAt(answers, 'origin2054', line, 'origin')]))
-  const form2054 = form2054Rows(FORM_2054, assets, originCents)
+  const form2054 = form2054Rows(FORM_2054, assets, asOf, originCents)
   const components2054 = (LIASSE_GRIDS.components2054.rows ?? []).map((r) => ({
     box: r.id,
     label: r.label,
-    euros: answers.components2054?.[r.id] ? wholeEuros(centsAt(answers, 'components2054', r.id, 'components')) : null,
+    euros: answers.components2054?.[r.id] ? wholeEuros(centsAt(answers, 'components2054', r.id, 'components'), asOf) : null,
   }))
-  const form2055 = depreciationRows(FORM_2055, depreciation)
-  const form2033c = { assets: form2033cRows(FORM_2033C_ASSETS, assets), depreciation: depreciationRows(FORM_2033C_DEPRECIATION, depreciation) }
+  const form2055 = depreciationRows(FORM_2055, depreciation, asOf)
+  const form2033c = { assets: form2033cRows(FORM_2033C_ASSETS, assets, asOf), depreciation: depreciationRows(FORM_2033C_DEPRECIATION, depreciation, asOf) }
   const { startDate, endDate } = input.fiscalYear
 
   const rubriques = (['intangible', 'tangible', 'financial'] as const).map((rubrique) => {
@@ -388,7 +389,7 @@ export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetR
   }
 
   const inYear = (day: string | null) => day !== null && day >= startDate && day <= endDate
-  const disposals = disposalReport(input.register, inYear, answers)
+  const disposals = disposalReport(input.register, inYear, endDate, answers)
   for (const asset of input.register) {
     if (!asset.disposal && inYear(asset.disposalDate)) {
       warnings.push(`« ${asset.label} » est sortie le ${asset.disposalDate} sans que sa sortie soit enregistrée (nature, prix) : enregistrez-la depuis la page Immobilisations pour la reprendre dans les plus et moins-values.`)
