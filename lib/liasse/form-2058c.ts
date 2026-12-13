@@ -139,6 +139,7 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
     otherTaxes,
     manual('ZS', 'Dont taxe intérieure de consommation sur les produits énergétiques', 'Kledg ne la distingue pas des autres taxes.'),
     { ...sumCells('YX', 'Total du poste correspondant à la ligne FX du tableau n° 2052-SD', [cetCell, otherTaxes]), value: eurosAmount(detail.lines.YX), accounts: codes(pick(['63'])) },
+    // LAW-MISSING: 2058-C-SD lines YY and YZ, form n° 2058-C-SD and notice 2032-NOT-SD (form2058CVat is not in @kledg/law 0.10.0)
     cell('YY', 'Montant de la TVA collectée', amount(input.vat.collectedCents, liasseDay(millesime)), 'books', { accounts: input.vat.collectedAccounts, note: input.vat.note }),
     cell('YZ', "Montant de la TVA déductible comptabilisée au cours de l'exercice au titre des biens et services ne constituant pas des immobilisations", amount(input.vat.deductibleCents, liasseDay(millesime)), 'books', {
       accounts: input.vat.deductibleAccounts,

@@ -16,6 +16,8 @@
  *   the form's wording).
  */
 
+import { vatAccountsFor } from '@kledg/law'
+
 export interface VatTotals {
   collectedCents: number
   deductibleCents: number
@@ -24,11 +26,18 @@ export interface VatTotals {
   note: string
 }
 
-export const VAT_COLLECTED_PREFIX = '4457'
+/** 4457 "Taxes sur le chiffre d'affaires collectées" (PCG art. 1214-44, vatAccountsFor of @kledg/law). */
+export const VAT_COLLECTED_PREFIX = vatAccountsFor('collected').account.number
+/**
+ * 44574, VAT on services collected once paid: a subdivision of the list of
+ * accounts (art. 1121-1) of Kledg's chart, not of art. 1214-44; kept out
+ * until it becomes due (Kledg's reading of the form).
+ */
 export const VAT_PENDING_PREFIX = '44574'
-export const VAT_DEDUCTIBLE_PREFIX = '44566'
-/** An entry touching one of these accounts settles a VAT return. */
-export const VAT_SETTLEMENT_PREFIXES = ['4455', '44567'] as const
+/** 44566 "TVA sur autres biens et services" (PCG art. 1214-44 with the list, vatAccountsFor). */
+export const VAT_DEDUCTIBLE_PREFIX = vatAccountsFor('deductibleGoodsAndServices').subdivision!.number
+/** An entry touching one of these accounts settles a VAT return: 4455 (à décaisser) and 44567 (crédit à reporter), vatAccountsFor. */
+export const VAT_SETTLEMENT_PREFIXES: readonly string[] = [vatAccountsFor('toPay').account.number, vatAccountsFor('creditCarriedForward').subdivision!.number]
 
 export const VAT_NOTE =
   "Mouvements de l'exercice dans les écritures validées, hors à-nouveaux et hors écritures de liquidation des déclarations (comptes 4455 et 44567). La TVA collectée en attente d'encaissement (44574) compte quand elle devient exigible."

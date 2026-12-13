@@ -31,6 +31,7 @@ export function buildForm2033D(input: Form2033DInput, millesime: number): Liasse
   const provisions = provisions2033D(input.provisions, millesime)
   const deficits = deficitsSection('deficits', 'II. Déficits reportables', DEFICIT_CODES_2033D, input.deficits, input.deficitsWhy, millesime)
 
+  // LAW-MISSING: 2033-D-SD cadre III (381, 325, 327, 374, 378, 399, 398, 397), form n° 2033-D-SD and notice 2033-NOT-SD (form2033DMiscellaneous is not in @kledg/law 0.10.0)
   const divers = [
     manual('381', 'Primes et cotisations complémentaires facultatives', "Cotisations facultatives de l'exploitant ou du gérant (article 154 bis du CGI) : elles ne se distinguent pas dans les comptes."),
     manual('325', 'Dont montant déductible des cotisations facultatives Madelin (I de l’art. 154 bis du CGI)', 'Voir la case 381.'),
