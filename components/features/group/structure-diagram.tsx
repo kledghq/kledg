@@ -10,6 +10,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { PersonAvatar } from '@/components/shared'
 import { cn } from '@/lib/utils'
 import { edgeLabel, layoutStructure, type GroupStructure, type StructureNode } from '@/lib/group/structure'
+import { formatBp, lawToday } from '@/lib/utils/law-format'
+import { subsidiaryThresholdBp } from './group-law-figures'
 import { ownership } from './space'
 
 /**
@@ -22,6 +24,7 @@ import { ownership } from './space'
  * is written as a list for screen readers ("Lire l'organigramme en texte").
  */
 
+// LAW-MISSING: the 10 % lower bound of a participation, C. com. L233-2 (participationKind is not in @kledg/law 0.7.0)
 const KIND_SHORT = { filiale: 'filiale', participation: 'participation', autre: 'moins de 10 %' } as const
 const NODE = { width: 208, height: 84, gapX: 28, gapY: 72, margin: 16 }
 const ZOOMS = [0.5, 0.65, 0.8, 1, 1.2] as const
@@ -137,11 +140,13 @@ export function StructureDiagram({ structure, simple = false }: { structure: Gro
   }, [layout.width])
 
   const sentences = structureSentences(structure)
+  const threshold = subsidiaryThresholdBp(lawToday())
+  const filiale = threshold === null ? 'plus de la moitié' : `plus de ${formatBp(threshold)}`
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-muted-foreground text-xs">
-          {simple ? 'Les flèches vont de celui qui possède vers la société possédée.' : 'Les flèches vont du détenteur vers la société détenue\u00a0: plus de 50 %, filiale ; de 10 à 50 %, participation.'}
+          {simple ? 'Les flèches vont de celui qui possède vers la société possédée.' : `Les flèches vont du détenteur vers la société détenue\u00a0: ${filiale}, filiale ; de 10 % à ${threshold === null ? 'la moitié' : formatBp(threshold)}, participation.`}
         </p>
         <div className="flex items-center gap-1" role="group" aria-label="Zoom de l'organigramme">
           <Button variant="outline" size="icon-sm" aria-label="Zoom arrière" title="Zoom arrière" disabled={zoomIndex === 0} onClick={() => setZoomIndex((i) => Math.max(0, i - 1))}>

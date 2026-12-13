@@ -8,6 +8,8 @@ import { Amount, formatDisplayDate } from '@/components/shared'
 import { cn } from '@/lib/utils'
 import { PARTICIPATION_KIND_LABELS } from '@/lib/group/labels'
 import type { ParticipationsReport } from '@/lib/group/get-participations.service'
+import { formatBp, lawToday } from '@/lib/utils/law-format'
+import { subsidiaryThresholdBp } from './group-law-figures'
 import { ExportButtons, LoadError, ownership, useGroupReport, useReportUrl, SectionIntro } from './space'
 
 const cents = (value: number | null | undefined, signed = false) =>
@@ -29,6 +31,8 @@ export function GroupParticipationsSection() {
 }
 
 function ParticipationsTab({ report, loading }: { report: ParticipationsReport | null; loading: boolean }) {
+  const threshold = subsidiaryThresholdBp(lawToday())
+  const filiale = threshold === null ? null : formatBp(threshold)
   return (
     <Card aria-busy={loading || undefined}>
       <CardHeader>
@@ -37,7 +41,9 @@ function ParticipationsTab({ report, loading }: { report: ParticipationsReport |
         </CardTitle>
         <CardDescription>
           Les titres détenus par la holding (261, nets de la dépréciation 2961) et les chiffres de chaque filiale, pour le tableau des filiales et participations (formulaires 2059-G-SD ou
-          2033-G-SD, annexe). Plus de 50&nbsp;% du capital&nbsp;: filiale&nbsp;; de 10 à 50&nbsp;%&nbsp;: participation (Code de commerce, art. L233-1 et L233-2).
+          2033-G-SD, annexe).{' '}
+          {/* LAW-MISSING: the 10 % lower bound of a participation, C. com. L233-2 (participationKind is not in @kledg/law 0.7.0) */}
+          {filiale ? `Plus de ${filiale} du capital : filiale ; de 10 % à ${filiale} : participation (Code de commerce, art. L233-1 et L233-2).` : 'Filiale et participation : seuils du Code de commerce (art. L233-1 et L233-2) non disponibles dans @kledg/law.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
