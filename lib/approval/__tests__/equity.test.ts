@@ -36,8 +36,8 @@ describe('equityBelowHalfCapital', () => {
     expect(equityBelowHalfCapital(input({ equityCents: -250_000 }))?.message).toMatch(/-2\s?500,00/)
   })
 
-  it('gives the decision deadline four months after the approval, end of month kept', () => {
-    expect(equityBelowHalfCapital(input({ approvedOn: '2026-06-30' }))?.decisionDeadline).toBe('2026-10-31')
+  it('gives the decision deadline four months after the approval, counted day to day', () => {
+    expect(equityBelowHalfCapital(input({ approvedOn: '2026-06-30' }))?.decisionDeadline).toBe('2026-10-30')
     expect(equityBelowHalfCapital(input({ approvedOn: '2026-05-15' }))?.decisionDeadline).toBe('2026-09-15')
   })
 

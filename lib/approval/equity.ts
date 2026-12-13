@@ -16,7 +16,7 @@
  * Pure: no database, no clock.
  */
 
-import { addMonthsEom } from '@/lib/deadlines/engine'
+import { addMonthsDayToDay, addMonthsEom } from '@/lib/deadlines/engine'
 import { APPROVAL_FORMS, type ApprovalForm } from './legal-regime'
 import { SOURCES, type LegalSource } from './sources'
 
@@ -77,7 +77,7 @@ export function equityBelowHalfCapital(input: EquityInput): EquityAlert | null {
   // Half the capital, exact: compare twice the equity with the capital
   if (2 * input.equityCents >= input.capitalCents) return null
   const halfCapitalCents = Math.ceil(input.capitalCents / 2)
-  const decisionDeadline = input.approvedOn ? addMonthsEom(input.approvedOn, 4) : null
+  const decisionDeadline = input.approvedOn ? addMonthsDayToDay(input.approvedOn, 4) : null
   // The losses are noted when the accounts are approved, during the next exercice: two exercices after that one
   const restoreBy = addMonthsEom(input.fiscalYear.endDate, 36)
   const decision = decisionDeadline

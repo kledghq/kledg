@@ -178,7 +178,7 @@ describe.skipIf(!available)('deadline routes', () => {
     const byId = new Map(data.deadlines.map((d) => [d.id, d]))
     expect(byId.get('tva-ca3:2026-06')).toMatchObject({ date: '2026-07-21', estimated: false })
     expect(data.deadlines.filter((d) => d.ruleId === 'is-acompte')).toEqual([])
-    expect(byId.get('depot-comptes:2025-12-31')?.date).toBe('2026-08-31')
+    expect(byId.get('depot-comptes:2025-12-31')?.date).toBe('2026-08-30')
     expect(data.settings).toEqual({ ...SETTINGS, cfe: true, cvaeDue: false, cvaeAcomptes: false, cfeChanges: false, partnersAllLimitedCompanies: false, periodAutoLock: 'off', periodAutoLockDelayDays: 20, vatFranchiseActivity: 'general' })
   })
 

@@ -245,6 +245,20 @@ export function addMonthsEom(day: string, months: number): string {
   return isoOf(y, m, endOfMonth ? last : Math.min(dayOf(day), last))
 }
 
+/**
+ * The day `months` months after `day`, counted day to day ("de quantième à
+ * quantième"): the same day number in the target month, capped at its last
+ * day (30/06 + 1 month: 30/07; 31/01 + 1: 28 or 29/02; 30/10 + 4: 28 or
+ * 29/02). How a period that starts on an event day is counted, such as "dans
+ * le mois suivant l'approbation" (C. com. L232-22, L232-23) or "dans les
+ * quatre mois qui suivent l'approbation" (L223-42, L225-248); same count as
+ * the Catala rules of @kledg/law (accountsFiling, equityBelowHalfCapital).
+ */
+export function addMonthsDayToDay(day: string, months: number): string {
+  const [y, m] = shiftMonth(yearOf(day), monthOf(day), months)
+  return isoOf(y, m, Math.min(dayOf(day), lastDayOfMonth(y, m)))
+}
+
 function previousBusinessDay(day: string): string {
   let current = day
   while (!isBusinessDay(current)) current = addIsoDays(current, -1)
@@ -875,10 +889,12 @@ export function approvalDeadlineOf(endDate: string): string {
 
 /**
  * Last day to file the approved accounts with the greffe: one month after
- * the approval, two months when filed online (C. com. L232-22, L232-23).
+ * the approval, two months when filed online, counted day to day from the
+ * approval (C. com. L232-21 to L232-23: an approval on 30 June gives 30 July
+ * or 30 August, not the end of the month).
  */
 export function filingDeadlineOf(approvalDay: string, online: boolean): string {
-  return addMonthsEom(approvalDay, online ? 2 : 1)
+  return addMonthsDayToDay(approvalDay, online ? 2 : 1)
 }
 
 function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidate[] {
@@ -932,7 +948,7 @@ function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidat
       out.push({
         key: fy.endDate,
         ruleId: 'capitaux-propres-decision',
-        legalDate: addMonthsEom(approvedOn, 4),
+        legalDate: addMonthsDayToDay(approvedOn, 4),
         label: `Décision sur la dissolution anticipée (capitaux propres de ${exerciceLabel(fy)})`,
         note: `Les comptes approuvés le ${formatIsoDateFr(approvedOn)} font apparaître des capitaux propres inférieurs à la moitié du capital social.`,
         projected: false,

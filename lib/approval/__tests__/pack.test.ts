@@ -196,7 +196,7 @@ describe('result and allocation (L232-10, CGI 243 bis and 223 quater)', () => {
 describe('deadlines', () => {
   it('six months after the closing, then one month after approval or two online (L223-26, L232-22)', () => {
     const pack = buildApprovalPack(contextFor('SARL'), complete())
-    expect(pack.deadlines).toMatchObject({ approval: '2026-06-30', filing: '2026-07-31', filingBasis: 'deadline', convocation: '2026-05-31' })
+    expect(pack.deadlines).toMatchObject({ approval: '2026-06-30', filing: '2026-07-30', filingBasis: 'deadline', convocation: '2026-05-31' })
     const approved = buildApprovalPack(contextFor('SARL'), complete({ approvedOn: '2026-06-15', filedOnline: true }))
     expect(approved.deadlines).toMatchObject({ filing: '2026-08-15', filingBasis: 'approval' })
   })
@@ -207,14 +207,14 @@ describe('deadlines', () => {
     expect(buildApprovalPack(contextFor('SASU'), complete()).deadlines.approval).toBe('2026-06-30')
     expect(buildApprovalPack(contextFor('SA'), complete()).deadlines.approval).toBe('2026-06-30')
     // SAS: filing counted from the usual six months until the approval day is recorded.
-    expect(buildApprovalPack(contextFor('SAS'), complete()).deadlines.filing).toBe('2026-07-31')
+    expect(buildApprovalPack(contextFor('SAS'), complete()).deadlines.filing).toBe('2026-07-30')
   })
 
   it('warns about a late decision, a late convocation and missed deadlines', () => {
     const late = buildApprovalPack(contextFor('SARL', { today: '2026-09-15' }), complete({ meeting: { date: '2026-07-10', convocationDate: '2026-07-01', place: 'au siège', time: '10 h' } }))
     expect(late.warnings.join(' ')).toMatch(/dépasse le délai de six mois \(30 juin 2026\)/)
     expect(late.warnings.join(' ')).toMatch(/moins de 15 jours avant l'assemblée\u00a0: envoyez-la au plus tard le 25 juin 2026/)
-    expect(late.warnings.join(' ')).toMatch(/délai de dépôt au greffe est dépassé depuis le 31 juillet 2026/)
+    expect(late.warnings.join(' ')).toMatch(/délai de dépôt au greffe est dépassé depuis le 30 juillet 2026/)
   })
 
   it('warns about draft entries in correct French, singular and plural', () => {

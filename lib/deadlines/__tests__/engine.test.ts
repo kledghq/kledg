@@ -27,10 +27,12 @@
  */
 
 import { afterAll, describe, expect, it } from 'vitest'
+import { accountsFiling, equityBelowHalfCapital } from '@kledg/law'
 import {
   ACOMPTE_REFERENCE_NOT_FOLLOWED_NOTE,
   approvalDeadlineOf,
   filingDeadlineOf,
+  addMonthsDayToDay,
   addMonthsEom,
   computeDeadlines,
   exerciceEndOf,
@@ -534,8 +536,8 @@ describe('comptes annuels (Code de commerce)', () => {
     const deadlines = run({ from: '2026-01-01', to: '2027-12-31' })
     // 30 August 2026 is a Sunday: legal deadlines are kept as written.
     expect(byId(deadlines, 'approbation:2025-12-31')).toMatchObject({ date: '2026-06-30', category: 'juridique' })
-    expect(byId(deadlines, 'depot-comptes:2025-12-31')?.date).toBe('2026-07-31')
-    expect(byId(run({ settings: { accountsFiledOnline: true } }), 'depot-comptes:2025-12-31')?.date).toBe('2026-08-31')
+    expect(byId(deadlines, 'depot-comptes:2025-12-31')?.date).toBe('2026-07-30')
+    expect(byId(run({ settings: { accountsFiledOnline: true } }), 'depot-comptes:2025-12-31')?.date).toBe('2026-08-30')
     expect(byId(run({ fiscalYears: [fy('2025-03-01', '2026-02-28')] }), 'depot-comptes:2026-02-28')).toMatchObject({ legalDate: '2026-09-30', date: '2026-09-30' })
   })
 
@@ -566,6 +568,31 @@ describe('comptes annuels (Code de commerce)', () => {
     expect(filingDeadlineOf('2026-06-15', true)).toBe('2026-08-15')
   })
 
+  it('counts the filing and the dissolution decision day to day from the approval, as the Catala rules of @kledg/law (accountsFiling, equityBelowHalfCapital)', () => {
+    // C. com. L232-22 (LEGIARTI000048535223) and L232-23 (LEGIARTI000051559583): "dans le mois suivant l'approbation"
+    expect(filingDeadlineOf('2026-06-30', false)).toBe('2026-07-30')
+    expect(filingDeadlineOf('2026-06-30', true)).toBe('2026-08-30')
+    expect(filingDeadlineOf('2026-01-31', false)).toBe('2026-02-28')
+    expect(filingDeadlineOf('2027-12-31', true)).toBe('2028-02-29')
+    expect(addMonthsDayToDay('2025-10-30', 4)).toBe('2026-02-28')
+    for (const approvedOn of ['2026-06-30', '2026-01-31', '2026-05-20', '2027-12-31', '2028-02-29', '2026-08-31', '2026-11-30']) {
+      for (const online of [false, true]) {
+        for (const form of ['SARL', 'SA', 'SNC'] as const) {
+          const law = accountsFiling({ asOf: approvedOn, form, online })
+          if (!law.applicable) throw new Error('no rule')
+          expect(filingDeadlineOf(approvedOn, online), `${form} ${approvedOn} ${online}`).toBe(law.deadline)
+        }
+      }
+      const equity = equityBelowHalfCapital({ asOf: approvedOn, form: 'SARL', equityCents: 0, shareCapitalCents: 100_000, lossesNotedYearEnd: '2026-12-31' })
+      if (!equity.applicable) throw new Error('no rule')
+      expect(addMonthsDayToDay(approvedOn, 4), approvedOn).toBe(equity.decisionDeadline)
+    }
+    const approvals = { 'fy-2025-12-31': { approvedOn: '2026-06-30', filedOn: null, equityBelowHalfCapital: true } }
+    const deadlines = run({ company: { ...SAS, legalType: 'SARL' }, approvals })
+    expect(byId(deadlines, 'depot-comptes:2025-12-31')?.date).toBe('2026-07-30')
+    expect(byId(deadlines, 'capitaux-propres-decision:2025-12-31')?.date).toBe('2026-10-30')
+  })
+
   it('lists no approval or filing for forms without that obligation (EI, SCI)', () => {
     for (const legalType of ['EI', 'SCI']) {
       expect(run({ company: { ...SAS, legalType } }).filter((d) => d.category === 'juridique'), legalType).toEqual([])
@@ -581,7 +608,7 @@ describe('SNC and SCS (C. com. L221-7, L222-2, L232-21)', () => {
       expect(byId(deadlines, 'approbation:2025-12-31'), legalType).toMatchObject({ date: '2026-06-30', note: 'Société de personnes\u00a0: six mois après la clôture (C. com. art. L221-7 et L222-2).' })
       expect(byId(deadlines, 'depot-comptes:2025-12-31'), legalType).toBeUndefined()
       const filing = run({ company: { ...SAS, legalType }, settings: { partnersAllLimitedCompanies: true } })
-      expect(byId(filing, 'depot-comptes:2025-12-31')?.date, legalType).toBe('2026-07-31')
+      expect(byId(filing, 'depot-comptes:2025-12-31')?.date, legalType).toBe('2026-07-30')
     }
     expect(RULES.approbation.sources.map((s) => s.label)).toContain('Code de commerce, art. L221-7 (SNC)')
     expect(RULES['depot-comptes'].sources.map((s) => s.label)).toContain('Code de commerce, art. L232-21 (SNC)')
