@@ -207,8 +207,9 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
     )
   const recordPayment = (entryLineId: string) =>
     run(async () => {
-      const result = (await send(`/api/invoices/${invoiceId}/payments`, 'POST', { entryLineId })) as { letteringPending: string | null; lettered: boolean; letteringCode: string | null }
+      const result = (await send(`/api/invoices/${invoiceId}/payments`, 'POST', { entryLineId })) as { letteringPending: string | null; lettered: boolean; letteringCode: string | null; advancePaymentWarning?: string | null }
       if (result.letteringPending) toast.info(result.letteringPending)
+      if (result.advancePaymentWarning) toast.warning(result.advancePaymentWarning)
       else if (result.lettered) toast.info(`Facture lettrée ${result.letteringCode} avec ses règlements`)
     }, 'Règlement enregistré')
   const removePayment = async (paymentId: string) => {

@@ -632,6 +632,43 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       expect(transfer.date.toISOString().slice(0, 10)).toBe('2026-03-05')
     })
 
+    it('warns that an advance payment on goods made their VAT due when received, since 2023 (CGI art. 269, 2, a; CIBS art. L214-2; GAPS 34)', async () => {
+      const { vatDueRule } = await import('@kledg/law')
+      // The law: no VAT on a deposit for goods until 2022, due on receipt from 2023; services, always
+      expect(vatDueRule({ asOf: '2022-12-31', operation: 'goods' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: false })
+      expect(vatDueRule({ asOf: '2023-01-01', operation: 'goods' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: true })
+      expect(vatDueRule({ asOf: '2027-01-01', operation: 'goods' })).toMatchObject({ dueOn: 'supply', advancePaymentsDue: true })
+      const base = { vatOnDeliveryCents: 20_000, totalInclTaxCents: 120_000, paymentCents: 36_000 }
+      expect(payments.advancePaymentVat({ ...base, paymentDay: '2026-03-10', invoiceDay: '2026-04-02' })).toEqual({ dueCents: 6_000, source: 'CGI art. 269, 2, a' })
+      expect(payments.advancePaymentVat({ ...base, paymentDay: '2027-03-10', invoiceDay: '2027-04-02' })).toEqual({ dueCents: 6_000, source: 'CIBS art. L214-2, 1°' })
+      expect(payments.advancePaymentVat({ ...base, paymentDay: '2022-12-10', invoiceDay: '2023-01-05' })).toBeNull()
+      expect(payments.advancePaymentVat({ ...base, paymentDay: '2026-04-02', invoiceDay: '2026-04-02' })).toBeNull()
+      expect(payments.advancePaymentVat({ ...base, vatOnDeliveryCents: 0, paymentDay: '2026-03-10', invoiceDay: '2026-04-02' })).toBeNull()
+      // Above 2^31 cents: a third of 600 000 000,00 of VAT
+      expect(payments.advancePaymentVat({ vatOnDeliveryCents: 60_000_000_000, totalInclTaxCents: 360_000_000_000, paymentCents: 120_000_000_000, paymentDay: '2026-03-10', invoiceDay: '2026-04-02' })?.dueCents).toBe(20_000_000_000)
+      // Same month: the same period at the earliest, nothing to say
+      expect(payments.advancePaymentWarning({ ...base, paymentDay: '2026-04-01', invoiceDay: '2026-04-02' })).toBeNull()
+
+      const { invoice, posted } = await postedSale('V-G34', 100000, 'GOODS')
+      await svc.validateEntries(books.companyId, [posted.entryId])
+      // The sale is dated 2026-03-01 (postedSale): a deposit of 360,00 received on 10 February
+      const day = (await prisma.accountingEntry.findUniqueOrThrow({ where: { id: posted.entryId } })).date.toISOString().slice(0, 10)
+      expect(day).toBe('2026-03-01')
+      const deposit = await payments.recordInvoicePayment(books.companyId, invoice.id, await books.payment('customer', '2026-02-10', '360.00'), { now: NOW })
+      expect(deposit.advancePaymentWarning).toMatch(/acompte sur une livraison de biens/)
+      expect(deposit.advancePaymentWarning).toMatch(/60,00 € de TVA/)
+      expect(deposit.advancePaymentWarning).toContain('CGI art. 269, 2, a')
+      // The balance, paid after the invoice: no warning
+      const balance = await payments.recordInvoicePayment(books.companyId, invoice.id, await books.payment('customer', '2026-03-20', '840.00'), { now: NOW })
+      expect(balance.advancePaymentWarning).toBeNull()
+
+      // Services: their VAT waits for each payment anyway (44574), no warning
+      const services = await postedSale('V-G34-S', 100000, 'SERVICES')
+      await svc.validateEntries(books.companyId, [services.posted.entryId])
+      const paid = await payments.recordInvoicePayment(books.companyId, services.invoice.id, await books.payment('customer', '2026-02-11', '360.00'), { now: NOW })
+      expect(paid.advancePaymentWarning).toBeNull()
+    })
+
     it('posts the VAT of services to 44571 at once with the option for debits', async () => {
       await vat.updateVatSettings(books.companyId, { servicesVatOnDebits: true })
       const { posted } = await postedSale('V21', 10000, 'SERVICES')
