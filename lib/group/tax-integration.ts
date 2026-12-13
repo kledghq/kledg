@@ -56,7 +56,7 @@
  *    have to be reviewed in that light.
  */
 
-import { deficitCarryForward, dividendCostShare, groupDividendDeduction, groupHolding } from '@kledg/law'
+import { deficitCarryForward, dividendCostShare, groupDividendDeduction, groupHolding, groupMemberExercice } from '@kledg/law'
 import { held, reducedRateCeiling, reducedRateTurnover, roundToEuro, socialContributionOf, taxAtRates } from '@/lib/corporate-tax/rules'
 import { formatCentsFr } from '@/lib/utils/money'
 
@@ -333,6 +333,20 @@ function taxOfGroup(asOf: string, taxableProfitCents: number, turnoverCents: num
   }
 }
 
+/**
+ * The dates check of a member from groupMemberExercice: an exercice of other
+ * than twelve months is admitted once per period of the option, which Kledg
+ * does not hold (to check).
+ */
+function exerciceCheck(exercice: ReturnType<typeof groupMemberExercice> | null): Pick<IntegrationCheck, 'status' | 'detail'> {
+  if (!exercice) return { status: 'ko', detail: 'L’exercice n’a pas les dates de celui de la holding.' }
+  if (!exercice.applicable) return { status: 'check', detail: 'Kledg ne connaît pas la règle des exercices du groupe à cette date : à vérifier.' }
+  if (!exercice.sameDates) return { status: 'ko', detail: 'L’exercice n’a pas les dates de celui de la holding.' }
+  if (exercice.twelveMonths) return { status: 'ok', detail: 'Mêmes dates que la holding.' }
+  if (exercice.compliant) return { status: 'check', detail: 'L’exercice ne dure pas douze mois : admis une seule fois par période d’option (CGI art. 223 A), à vérifier.' }
+  return { status: 'ko', detail: 'L’exercice ne dure pas douze mois.' }
+}
+
 export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimulation {
   const parent = input.companies.find((c) => c.id === input.holdingId)
   if (!parent) throw new Error('simulateTaxIntegration: the parent company is missing')
@@ -396,7 +410,11 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
   const memberships: IntegrationMembership[] = input.companies.map((c) => {
     if (c.id === input.holdingId) return { companyId: c.id, name: c.name, role: c.role, interestBp: null, member: parentOk, checks: parentChecks }
     const bp = interests.get(c.id) ?? 0
-    const sameDates = !!c.fiscalYear && !!parentYear && c.fiscalYear.startDate === parentYear.startDate && c.fiscalYear.endDate === parentYear.endDate
+    // Dates and length of the exercice (groupMemberExercice of @kledg/law, CGI art. 223 A); liability to IS is its own check below
+    const exercice =
+      c.fiscalYear && parentYear
+        ? groupMemberExercice({ asOf: c.fiscalYear.endDate, subjectToCorporateTax: true, opening: c.fiscalYear.startDate, closing: c.fiscalYear.endDate, parentOpening: parentYear.startDate, parentClosing: parentYear.endDate })
+        : null
     const checks: IntegrationCheck[] = [
       {
         id: 'detention',
@@ -415,8 +433,7 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
       {
         id: 'dates',
         label: 'Exercice de douze mois aux mêmes dates que la holding',
-        status: sameDates && c.fiscalYear?.months === 12 ? 'ok' : 'ko',
-        detail: sameDates ? (c.fiscalYear?.months === 12 ? 'Mêmes dates que la holding.' : 'L’exercice ne dure pas douze mois.') : 'L’exercice n’a pas les dates de celui de la holding.',
+        ...exerciceCheck(exercice),
         source: 'bofipExercices',
       },
     ]

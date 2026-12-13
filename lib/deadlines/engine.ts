@@ -42,8 +42,11 @@ import {
   accountsFiling,
   cfeDeclarationsDue,
   cfeInstalment,
+  corporateTaxBalanceDue,
+  corporateTaxInstalmentDates,
   corporateTaxReturnDue,
   feesReturnDue,
+  feesReturnThreshold,
   instalmentExemption,
   type ApprovalDeadlineForm,
   cvaeDeclarationDue,
@@ -696,8 +699,16 @@ function toDeadline(c: Candidate): Deadline {
   return deadline
 }
 
-// LAW-MISSING: DAS2 only when more than 2 400 € went to one beneficiary in the year, BOI-BIC-DECLA-30-70-20 § 140 (doctrine; CGI art. 240 sets no threshold, @kledg/law `feesReturnDue`)
-const DAS2_CONDITION = "Si plus de 2 400 € d'honoraires, commissions ou autres rémunérations ont été versés à un même bénéficiaire dans l'année."
+/**
+ * The DAS2 condition for the payments of `year`: more than the threshold of
+ * feesReturnThreshold (@kledg/law: doctrine, BOI-BIC-DECLA-30-70-20, § 140,
+ * 2 400 € from the 2024 income, 1 200 € before) to one beneficiary.
+ */
+function das2Condition(year: number): string {
+  const law = feesReturnThreshold({ paymentYear: year, paidCents: 0 })
+  if (!law.applicable) return "Si des honoraires, commissions ou autres rémunérations ont été versés à un même bénéficiaire dans l'année (Kledg ne connaît pas le seuil de cette année)."
+  return `Si plus de ${wholeEuros(law.thresholdCents)} d'honoraires, commissions ou autres rémunérations ont été versés à un même bénéficiaire dans l'année.`
+}
 
 const ONLINE_EXTENSION_NOTE =
   "15 jours de plus en cas de télédéclaration, un délai que l'administration annonce chaque année."
@@ -978,36 +989,18 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
 
 // ------------------------------------------------------------ IS and liasse
 
-// LAW-MISSING: IS acomptes on the 15th of March, June, September and December, the pivot on the 20th for another closing, CGI art. 1668, 1 and ann. III art. 359 (BOI-IS-DECLA-20-10)
-const QUARTER_MONTHS = [3, 6, 9, 12]
-
-/** The quarterly IS due dates (the 15th of March, June, September, December) from `from` to `to`, both included. */
-function quarterlyDates(from: string, to: string): string[] {
-  const dates: string[] = []
-  for (let y = yearOf(from); y <= yearOf(to); y++) {
-    for (const m of QUARTER_MONTHS) {
-      const d = isoOf(y, m, 15)
-      if (d >= from && d <= to) dates.push(d)
-    }
-  }
-  return dates
-}
-
 /**
- * The IS acomptes of an exercice (BOI-IS-DECLA-20-10 §60 to 100). The last
- * one is the latest quarterly date up to the 15th of the closing month, or
- * of the month after when the closing falls on the 20th or later (closing
- * 20/11 to 19/02: 15/03, 15/06, 15/09, 15/12; 20/02 to 19/05: 15/06, 15/09,
- * 15/12, 15/03...). An exercice pays as many acomptes as it contains
- * quarterly dates (1 March to 30 November: three, on 15/06, 15/09, 15/12).
+ * The IS acomptes of an exercice (corporateTaxInstalmentDates of @kledg/law,
+ * CGI ann. III art. 360 bis, BOI-IS-DECLA-20-10 § 60): the first one follows
+ * the closing of the previous exercice (closing 20/11 to 19/02: 15/03;
+ * 20/02 to 19/05: 15/06...), the next ones every three months, as many as
+ * the quarterly due days within the exercice. Throws for an exercice before
+ * the first wording the law holds.
  */
 export function isAcompteDates(fy: DeadlineFiscalYear): string[] {
-  const end = fy.endDate
-  const [py, pm] = dayOf(end) >= 20 ? shiftMonth(yearOf(end), monthOf(end), 1) : [yearOf(end), monthOf(end)]
-  const pivot = isoOf(py, pm, 15)
-  const count = quarterlyDates(fy.startDate, fy.endDate).length
-  const sequence = quarterlyDates(addIsoDays(pivot, -366 * 3), pivot)
-  return count === 0 ? [] : sequence.slice(-count)
+  const law = corporateTaxInstalmentDates({ previousClosing: addIsoDays(fy.startDate, -1), closing: fy.endDate })
+  if (!law.applicable) throw new RangeError(`Kledg ne connaît pas la rédaction de l'article 360 bis de l'annexe III au CGI en vigueur le ${formatIsoDateFr(fy.startDate)}.`)
+  return law.dueDates
 }
 
 /** Acomptes of the earliest exercice in Kledg: their reference IS is one Kledg does not hold (CGI art. 1668, 1). */
@@ -1048,9 +1041,21 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
       })
     }
 
-    // LAW-MISSING: IS solde on the 15th of the fourth month after the closing, 15 May for a closing on 31 December, CGI art. 1668, 2
-    const [sy, sm] = december ? [closingYear + 1, 5] : shiftMonth(closingYear, monthOf(fy.endDate), 4)
-    out.push({ key: fy.endDate, ruleId: 'is-solde', legalDate: isoOf(sy, sm, 15), postpone: true, label: `Solde de l'IS de ${exerciceLabel(fy)}`, projected })
+    // 15th of the fourth month after the closing, 15 May for a closing on 31 December (CGI art. 1668, 2, @kledg/law corporateTaxBalanceDue)
+    const balance = corporateTaxBalanceDue(fy.endDate)
+    if (balance.applicable) {
+      out.push({ key: fy.endDate, ruleId: 'is-solde', legalDate: balance.dueDate, postpone: true, label: `Solde de l'IS de ${exerciceLabel(fy)}`, projected })
+    } else {
+      out.push({
+        key: fy.endDate,
+        ruleId: 'is-solde',
+        legalDate: fy.endDate,
+        postpone: true,
+        label: `Solde de l'IS de ${exerciceLabel(fy)}`,
+        note: `Kledg ne connaît pas la rédaction de l'article 1668 du CGI en vigueur le ${formatIsoDateFr(fy.endDate)}\u00a0: vérifiez la date du solde.`,
+        projected,
+      })
+    }
 
     const liasseDate = liasseLegalDate(fy.endDate)
     out.push({
@@ -1075,7 +1080,7 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
         legalDate: fees.dueWithResultsReturn,
         bringForward: !december,
         label: `Déclaration des honoraires versés en ${coveredYear}`,
-        condition: DAS2_CONDITION,
+        condition: das2Condition(coveredYear),
         extendedDate: addIsoDays(liasseDate, 15),
         note: ONLINE_EXTENSION_NOTE,
         projected,
@@ -1102,6 +1107,13 @@ export function cfeAcompteDue(year: number, settings: Pick<DeadlineSettings, 'cf
   return { due: settings.cfeAcompte, known: false }
 }
 
+/** Threshold and share of the CFE acompte of `year` (cfeInstalment of @kledg/law, CGI art. 1679 quinquies), for the copy. */
+function cfeTerms(year: number): { threshold: string; percent: number } {
+  const law = cfeInstalment({ year, previousYearCfeCents: 1_000_000 })
+  if (!law.applicable) return { threshold: 'le seuil légal', percent: 0 }
+  return { threshold: wholeEuros(law.thresholdCents), percent: Math.round((law.instalmentCents / 1_000_000) * 100) }
+}
+
 /** Day the CFE acompte of `year` is due, 15 June (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`); null when no version gives it. */
 function cfeInstalmentDayOf(year: number): string | null {
   const law = cfeInstalment({ year, previousYearCfeCents: 0 })
@@ -1124,7 +1136,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         ruleId: 'das2',
         legalDate: date,
         label: `Déclaration des honoraires versés en ${y}`,
-        condition: DAS2_CONDITION,
+        condition: das2Condition(y),
         extendedDate: addIsoDays(date, 15),
         note: ONLINE_EXTENSION_NOTE,
       })
@@ -1198,8 +1210,8 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         legalDate: instalmentDay,
         postpone: true,
         label: `Acompte de CFE ${y}`,
-        condition: acompte.known ? undefined : "Si la CFE de l'année précédente atteignait 3 000 €.",
-        note: acompte.known ? `La CFE de ${y - 1} atteignait 3 000 €\u00a0: acompte de 50 % de son montant.` : undefined,
+        condition: acompte.known ? undefined : `Si la CFE de l'année précédente atteignait ${cfeTerms(y).threshold}.`,
+        note: acompte.known ? `La CFE de ${y - 1} atteignait ${cfeTerms(y).threshold}\u00a0: acompte de ${cfeTerms(y).percent}\u00a0% de son montant.` : undefined,
       })
     }
     // LAW-MISSING: CFE balance due on 15 December, BOI-IF-CFE-20-30 (the law gives only the payable day, 1 December: cfeInstalment.balancePayableFrom)

@@ -686,7 +686,7 @@ describe('DAS2 and CVAE (on demand)', () => {
     const das2 = byId(run({ settings: { das2: true } }), 'das2:2025')
     // With the liasse, 15 more days online (DGFiP specifications: 5 May 2026 + 15 days).
     expect(das2).toMatchObject({ date: '2026-05-05', extendedDate: '2026-05-20', form: 'DAS2', label: 'Déclaration des honoraires versés en 2025' })
-    expect(das2?.condition).toMatch(/2 400/)
+    expect(das2?.condition).toMatch(/2\s400\s€/) // feesReturnThreshold of @kledg/law
     // Non-calendar exercice: with the liasse, for the previous calendar year.
     expect(byId(run({ fiscalYears: [fy('2025-07-01', '2026-06-30')], settings: { das2: true } }), 'das2:2025')).toMatchObject({
       date: '2026-09-30',

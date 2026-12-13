@@ -119,7 +119,7 @@ export interface AnnexeView {
 export async function loadAnnexe(companyId: string, fiscalYearId: string, context: AnnexeContext): Promise<AnnexeView> {
   const fy = await ownedFiscalYear(companyId, fiscalYearId)
   const [company, accounts, fixedAssets, register, methods, changes, row] = await Promise.all([
-    prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { name: true, siren: true, totalShares: true, shareNominalValue: true, shareCapital: true, corporateTaxRegime: true, activityCode: true } }),
+    prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { name: true, siren: true, totalShares: true, shareNominalValue: true, shareCapital: true, corporateTaxRegime: true, activityCode: true, legalType: true } }),
     loadAccountYears(companyId, fy.id),
     getFixedAssetMovements(companyId, fy.id),
     registerSummary(companyId, fy.endDate),
@@ -158,6 +158,7 @@ export async function loadAnnexe(companyId: string, fiscalYearId: string, contex
       shareCapitalCents: company.shareCapital === null ? null : toCents(company.shareCapital),
       corporateTaxRegime: company.corporateTaxRegime,
       activityCode: company.activityCode,
+      legalType: company.legalType,
     },
     fiscalYear: { id: fy.id, year: fy.year, startDate: day(fy.startDate), endDate: day(fy.endDate), isClosed: fy.isClosed },
     size: { category: context.category, confirmed: context.confirmed },

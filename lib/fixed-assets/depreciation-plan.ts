@@ -6,7 +6,10 @@
  * Sources:
  * - PCG art. 214-12 (ANC 2014-03): depreciation starts on the date the asset
  *   starts being used (start of consumption of its economic benefits), so the
- *   first year carries a prorata of the annual allowance. Art. 214-13: the
+ *   first year carries a prorata of the annual allowance (the linear
+ *   allowance of each exercice is depreciationForYear's, @kledg/law; Kledg
+ *   holds one start date, the user's, so depreciationStart would return it
+ *   unchanged). Art. 214-13: the
  *   plan spreads the depreciable amount over the useful life.
  * - CGI art. 39, 1-2° and BOFiP BOI-BIC-AMT-20-20-20-10: linear depreciation
  *   runs from the in-service date, prorata temporis; the annual allowance
@@ -28,7 +31,7 @@
  * components, so the plan does not depend on the server timezone.
  */
 
-import { decliningBalance, decliningDepreciationAllowed } from '@kledg/law'
+import { decliningBalance, decliningDepreciationAllowed, depreciationForYear } from '@kledg/law'
 import { formatIsoDateFr, toUtcDateOnly, utcDaysInclusive } from '@/lib/utils/date'
 import { fromCents, toCents } from '@/lib/utils/money'
 
@@ -272,6 +275,31 @@ export function withOpeningDepreciation(plan: DepreciationPlan, openingCents: nu
   return result
 }
 
+/**
+ * The exercices from the one holding `from`: the company's known fiscal
+ * years, then twelve months at a time to the closing month (`closingMonth`,
+ * 0 for January), at most `maxYears` of them.
+ */
+function exercicesFrom(from: Date, closingMonth: number, fiscalYears: ReadonlyArray<{ startDate: Date; endDate: Date }>, maxYears: number): Array<{ start: Date; end: Date }> {
+  const known = fiscalYears.map((fy) => ({ start: toUtcDateOnly(new Date(fy.startDate)), end: toUtcDateOnly(new Date(fy.endDate)) })).sort((a, b) => a.start.getTime() - b.start.getTime())
+  const periods: Array<{ start: Date; end: Date }> = []
+  let cursor = from
+  while (periods.length < maxYears) {
+    const fy = known.find((k) => k.start <= cursor && cursor <= k.end)
+    let period: { start: Date; end: Date }
+    if (fy) period = fy
+    else {
+      const year = cursor.getUTCMonth() <= closingMonth ? cursor.getUTCFullYear() : cursor.getUTCFullYear() + 1
+      const endDay = new Date(Date.UTC(year, closingMonth + 1, 0))
+      const next = known.find((k) => k.start > cursor && k.start <= endDay)
+      period = { start: cursor, end: next ? new Date(next.start.getTime() - 86_400_000) : endDay }
+    }
+    periods.push(period)
+    cursor = new Date(period.end.getTime() + 86_400_000)
+  }
+  return periods
+}
+
 /** The plan from the asset's own terms, without opening depreciation. */
 function buildTheoreticalPlan(asset: FixedAssetPlanInput): DepreciationPlan {
   const method = (asset.depreciationMethod || 'linear') as
@@ -312,40 +340,60 @@ function buildTheoreticalPlan(asset: FixedAssetPlanInput): DepreciationPlan {
     }
   }
 
-  // Linear, prorata temporis in days: each day in service earns
-  // base x rate / (days of its calendar year), so a full year earns exactly
-  // base x rate, leap years included. Amounts are rounded on the cumulative
-  // total: the months of a year add up to the rounded annual allowance and
-  // the plan ends exactly on the base.
+  // Linear, prorata temporis in days (depreciationForYear of @kledg/law, PCG
+  // art. 214-12): the allowance of each exercice is the annual allowance
+  // (base x rate) times its days in service over the 365 or 366 days of the
+  // year ending on its closing day, rounded on the cumulative total and
+  // capped at the base, so the plan ends exactly on it. Within an exercice
+  // each month earns its days in service, the last one the remainder.
+  const end = new Date(Date.UTC(start.getUTCFullYear() + Math.round(1 / annualRate), start.getUTCMonth(), start.getUTCDate() - 1))
   const byMonth = new Map<string, number>()
-  let yearsElapsed = 0
+  const iso = (d: Date) => d.toISOString().slice(0, 10)
+  // The law takes the annual allowance in whole cents
+  const annualCents = Math.round(baseCents * annualRate)
+  let exactCumulative = 0
   let postedCents = 0
-  let year = start.getUTCFullYear()
-  let month = start.getUTCMonth()
-  // Safety cap: duration + 2 years at most.
-  const hardStopYear = start.getUTCFullYear() + duration + 2
-
-  while (postedCents < baseCents && year <= hardStopYear) {
-    const monthStart = new Date(Date.UTC(year, month, 1))
-    const monthEnd = new Date(Date.UTC(year, month + 1, 0))
-    const days = daysInWindow(monthStart, monthEnd, start)
-    if (days > 0) {
-      yearsElapsed += days / daysInYear(year)
-      const cumulative = Math.min(baseCents, Math.round(baseCents * annualRate * yearsElapsed))
-      if (cumulative > postedCents) {
-        byMonth.set(monthKey(year, month), fromCents(cumulative - postedCents))
-        postedCents = cumulative
-      }
+  for (const period of exercicesFrom(start, (asset.fiscalYearClosingMonth ?? 12) - 1, asset.fiscalYears ?? [], duration + 2)) {
+    if (postedCents >= baseCents) break
+    const law = depreciationForYear({ startDate: iso(start), fiscalYearStart: iso(period.start), fiscalYearEnd: iso(period.end), annualCents })
+    exactCumulative += law.allowanceCents
+    const cumulative = Math.min(baseCents, Math.round(exactCumulative))
+    const periodCents = cumulative - postedCents
+    postedCents = cumulative
+    if (periodCents <= 0) continue
+    // The months of the exercice, weighted by their days in service (up to the end of the plan)
+    const months: Array<{ key: string; days: number }> = []
+    for (let cursor = new Date(Date.UTC(period.start.getUTCFullYear(), period.start.getUTCMonth(), 1)); cursor <= period.end; cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1))) {
+      const monthEnd = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0))
+      const windowStart = cursor < period.start ? period.start : cursor
+      const windowEnd = monthEnd > period.end ? period.end : monthEnd
+      const lastDay = windowEnd > end && postedCents >= baseCents ? end : windowEnd
+      const days = lastDay < windowStart ? 0 : daysInWindow(windowStart, lastDay, start)
+      months.push({ key: monthKey(cursor.getUTCFullYear(), cursor.getUTCMonth()), days })
     }
-    month += 1
-    if (month > 11) {
-      month = 0
-      year += 1
+    // Each day earns the annual allowance over the days of the year ending on
+    // the closing day, rounded on the cumulative total; the last month in
+    // service takes what is left of the exercice's allowance.
+    const yearDays = utcDaysInclusive(new Date(Date.UTC(period.end.getUTCFullYear() - 1, period.end.getUTCMonth(), period.end.getUTCDate() + 1)), period.end)
+    const lastIndex = months.reduce((last, m, k) => (m.days > 0 ? k : last), -1)
+    const amounts = lastIndex < 0 ? spread(months.map(() => 1), periodCents) : months.map(() => 0)
+    if (lastIndex >= 0) {
+      let days = 0
+      let given = 0
+      months.forEach((m, k) => {
+        if (k > lastIndex || m.days === 0) return
+        days += m.days
+        const upTo = k === lastIndex ? periodCents : Math.min(periodCents, Math.round((annualCents * days) / yearDays))
+        amounts[k] = upTo - given
+        given = upTo
+      })
     }
+    amounts.forEach((cents, k) => {
+      if (cents > 0) byMonth.set(months[k].key, (byMonth.get(months[k].key) ?? 0) + fromCents(cents))
+    })
   }
 
   // Linear prorata temporis ends the day before the anniversary of the start: its last month is cut there
-  const end = new Date(Date.UTC(start.getUTCFullYear() + Math.round(1 / annualRate), start.getUTCMonth(), start.getUTCDate() - 1))
   return { byMonth, baseAmount, start, method, duration, ...(start.getUTCDate() > 1 && { end }) }
 }
 

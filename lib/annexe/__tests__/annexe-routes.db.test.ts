@@ -310,13 +310,14 @@ describe.skipIf(!available)('annexe, fixed asset forms and accounting methods ro
       expect(response.status).toBe(200)
       const view = (await response.json()) as AnnexeView
       expect(view.annexe).toMatchObject({ list: 'small', required: true, categoryConfirmed: true })
+      // An SARL: no related-party note, the SA's only (PCG art. 834-2, GAPS 169)
       expect(view.annexe.missing.map((m) => m.id).sort()).toEqual(
-        ['commitments', 'debtMaturities', 'derogations', 'directorAdvances', 'employees', 'postClosingEvents', 'receivableMaturities', 'relatedParties', 'taxCredits'].sort(),
+        ['commitments', 'debtMaturities', 'derogations', 'directorAdvances', 'employees', 'postClosingEvents', 'receivableMaturities', 'taxCredits'].sort(),
       )
       expect(view.annexe.notes.map((n) => n.id)).toEqual(expect.arrayContaining(['rules', 'changes', 'fixed-assets', 'depreciation', 'equity']))
       const exported = await call('owner', route.annexeExport.GET, 'GET', `/api/annexe/export?${q({ format: 'md' })}`)
       expect(exported.status).toBe(400)
-      expect(((await exported.json()) as { missing: string[] }).missing).toHaveLength(9)
+      expect(((await exported.json()) as { missing: string[] }).missing).toHaveLength(8)
     })
 
     it('saves the answers (closing:execute) and generates the annexe in Markdown and PDF', async () => {

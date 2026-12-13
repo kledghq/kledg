@@ -12,6 +12,7 @@
  *   2 for self-assessed services).
  */
 
+import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/prisma', async () => (await import('@/lib/__tests__/helpers/prisma-mock')).prismaModuleMock())
@@ -74,7 +75,8 @@ describe('rules library catalog', () => {
       for (const line of template.lines) {
         expect(PCG_CODES.has(line.accountCode), line.accountCode).toBe(true)
         if (line.vatAccountCode) expect(PCG_CODES.has(line.vatAccountCode), line.vatAccountCode).toBe(true)
-        if (line.vatAccount2Code) expect(PCG_CODES.has(line.vatAccount2Code), line.vatAccount2Code).toBe(true)
+        // 44572: the sub-account of 4457 PCG art. 1214-44 asks for without numbering it (lib/invoices/self-assessed-accounts.ts)
+        if (line.vatAccount2Code) expect(PCG_CODES.has(line.vatAccount2Code) || line.vatAccount2Code === SELF_ASSESSED_DUE_ACCOUNTS.foreignServices.code, line.vatAccount2Code).toBe(true)
         expect(line.accountCode.startsWith('51'), 'the engine books the bank line itself').toBe(false)
       }
     })
@@ -105,7 +107,8 @@ describe('rules library catalog', () => {
           expect(vatLines).toHaveLength(template.lines.length)
           for (const line of vatLines) {
             expect(['intracom', 'import']).toContain(line.vatType)
-            expect(line).toMatchObject({ vatRateSource: 'fixed', vatRate: 20, vatAccountCode: '44566', vatAccount2Code: '4452' })
+            // VAT due on 4452 for a supplier of another member state, on 44572 outside the Union (PCG art. 1214-44, GAPS 164)
+            expect(line).toMatchObject({ vatRateSource: 'fixed', vatRate: 20, vatAccountCode: '44566', vatAccount2Code: line.vatType === 'intracom' ? '4452' : '44572' })
           }
           break
         case 'partial':
@@ -180,7 +183,7 @@ describe('rules library catalog', () => {
     expect(rows).toEqual([
       ['6511', 12000, 0],
       ['44566', 2400, 0],
-      ['4452', 0, 2400],
+      ['44572', 0, 2400],
     ])
   })
 

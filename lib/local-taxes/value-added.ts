@@ -1,27 +1,30 @@
-// LAW-MISSING: value added of the CVAE from the SIG plus 74, 75, 791 minus 65, CGI art. 1586 sexies, I (no account mapping in @kledg/law)
 /**
  * The value added of the CVAE (CGI art. 1586 sexies, I, general regime)
- * read from the soldes intermédiaires de gestion of the books
- * (lib/reports/financial-indicators/sig.ts). Pure, amounts in cents.
+ * from the soldes intermédiaires de gestion of the books
+ * (lib/reports/financial-indicators/sig.ts), summed by cvaeValueAdded of
+ * @kledg/law. Which accounts go in which item is Kledg's: the law takes
+ * the items of the article. Pure, amounts in cents.
  *
- * The SIG value added (marge commerciale + production - consommations en
- * provenance des tiers) is close to the tax one but not equal. Kledg adds
- * what the article lists and the books show with certainty:
- * - plus the subventions d'exploitation (74), the other operating products
- *   (75 except the quotes-parts of 755) and the transferts de charges
- *   d'exploitation (791), which art. 1586 sexies, I, 1 and 3 count;
- * - minus the other operating charges (65 except 655), deductible under
- *   art. 1586 sexies, I, 4, c.
+ * - sales (I, 1): the turnover, accounts 70;
+ * - added (I, 4, a): the production stored (713, signed), the capitalised
+ *   production (72), the subventions d'exploitation (74), the other
+ *   operating products (75 except the quotes-parts of 755) and the
+ *   transferts de charges d'exploitation (791);
+ * - deducted (I, 4, b): the purchases and external charges of the SIG
+ *   (60 with the stock variations of 603, 61, 62) and the other operating
+ *   charges (65 except 655).
  * Everything else is a manual adjustment, with a label and a signed amount:
  * rents of goods taken for more than six months or in crédit-bail (not
  * deductible, art. 1586 sexies, I, 4, b), the capitalized production valued
  * beyond its deductible charges, disposals of fixed assets within the
  * ordinary activity, the specific regimes (banks, holdings, real estate).
  * Taxes (63) are not deducted (only some taxes on turnover are), which is
- * the cautious reading: the value added is never understated.
+ * the cautious reading: the value added is never understated. The cap of
+ * I, 7 is applied later on the whole period (cvae.ts).
  */
 
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
+import { cvaeValueAdded } from '@kledg/law'
 import { computeSig, sigTotals } from '@/lib/reports/financial-indicators/sig'
 
 export interface ValueAddedFromBooks {
@@ -33,14 +36,29 @@ export interface ValueAddedFromBooks {
   otherProductsCents: number
   chargeTransfersCents: number
   otherChargesCents: number
-  /** SIG value added + 74 + 75 + 791 - 65. */
+  /** Value added of art. 1586 sexies, I, 4 before the cap (cvaeValueAdded): SIG value added + 74 + 75 + 791 - 65. */
   valueAddedCents: number
 }
 
-export function valueAddedFromBooks(accounts: readonly AccountTotals[]): ValueAddedFromBooks {
+/** `year`: the year of CVAE the fiscal year closes in, whose text applies. Throws when @kledg/law holds no text for it. */
+export function valueAddedFromBooks(accounts: readonly AccountTotals[], year: number): ValueAddedFromBooks {
   const sig = computeSig(accounts)
   const t = sigTotals(accounts)
-  const valueAddedCents = sig.valeurAjouteeCents + t.subventionsExploitation + t.autresProduits + t.transfertsExploitation - t.autresCharges
+  // Purchases with the stock variations of 603: a net credit (stock built up beyond the purchases) is a positive stock change
+  const purchases = t.coutMarchandises + t.consommationsTiers
+  const law = cvaeValueAdded({
+    year,
+    salesCents: sig.chiffreAffairesCents,
+    stockChangeCents: t.productionStockee + Math.max(0, -purchases),
+    capitalisedProductionCents: t.productionImmobilisee,
+    operatingGrantsCents: t.subventionsExploitation,
+    otherOperatingIncomeCents: t.autresProduits,
+    chargeTransfersCents: t.transfertsExploitation,
+    purchasesCents: Math.max(0, purchases),
+    otherOperatingChargesCents: t.autresCharges,
+  })
+  if (!law.applicable) throw new RangeError(`Kledg ne connaît pas la valeur ajoutée de la CVAE pour ${year}.`)
+  const valueAddedCents = law.valueAddedCents
   return {
     turnoverCents: sig.chiffreAffairesCents,
     sigValueAddedCents: sig.valeurAjouteeCents,

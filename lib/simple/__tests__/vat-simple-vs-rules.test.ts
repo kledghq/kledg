@@ -57,7 +57,8 @@ describe('foreign SaaS and ads: self-assessed, as the rules library books them (
     const line = ruleTemplateById('notion')!.lines[0]
     expect(line.vatType).toBe('import')
     expect(line.vatAccountCode).toBe('44566')
-    expect(line.vatAccount2Code).toBe('4452')
+    // The template knows Notion is established outside the Union: 44572 (GAPS 164); simple mode, without the supplier's country, books 4452
+    expect(line.vatAccount2Code).toBe('44572')
     const amounts = calculateAmountsWithVAT({ ...line, vatRate: line.vatRate ?? null }, 10, null, '2026-06-30')
     expect(amounts.amountHT).toBe(10)
     expect(amounts.vatAmount).toBeCloseTo(2, 10)

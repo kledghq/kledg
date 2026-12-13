@@ -18,11 +18,12 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { cfeInstalment, cvaeInstalments, cvaeLiability, payrollTaxPaymentFrequency, simplifiedRegimeInstalments } from '@kledg/law'
+import { cfeInstalment, corporateTaxInstalmentDates, cvaeInstalments, cvaeLiability, feesReturnThreshold, payrollTaxPaymentFrequency, simplifiedRegimeInstalments } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/sources'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
+import { todayUtc } from '@/lib/utils/date'
 
 /**
  * The amounts the summaries quote, from @kledg/law for the current year
@@ -98,8 +99,29 @@ const CGI_235_TER_C = { label: 'CGI, art. 235 ter C (taxe sur les actifs non pro
 const CGI_223 = { label: 'CGI, art. 223', url: `${LEGIFRANCE}LEGIARTI000034387974` }
 const CALENDAR_MAY = { label: 'impots.gouv.fr : calendrier fiscal de mai 2026', url: 'https://www.impots.gouv.fr/professionnel/calendrier-fiscal/2026-05' }
 const CALENDAR_JUNE = { label: 'impots.gouv.fr : calendrier fiscal de juin 2026', url: 'https://www.impots.gouv.fr/professionnel/calendrier-fiscal/2026-06' }
+/**
+ * The days of the four IS acomptes of a twelve-month exercice closing on
+ * `closing` (corporateTaxInstalmentDates of @kledg/law, CGI art. 1668, 1),
+ * in order, as "15 mars, 15 juin, 15 septembre et 15 décembre".
+ */
+function isInstalmentDays(previousClosing: string, closing: string): string {
+  const law = corporateTaxInstalmentDates({ previousClosing, closing })
+  if (!law.applicable) throw new RangeError(`No IS instalment dates for a closing on ${closing}`)
+  const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
+  const days = law.dueDates.map((d) => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`)
+  return `${days.slice(0, -1).join(', ')} et ${days[days.length - 1]}`
+}
+const IS_DAYS_DECEMBER = isInstalmentDays('2024-12-31', '2025-12-31')
+const IS_DAYS_MARCH = isInstalmentDays('2025-03-31', '2026-03-31')
+
+/** The DAS2 threshold for the payments of `year` (feesReturnThreshold of @kledg/law: doctrine, BOI-BIC-DECLA-30-70-20, § 140). */
+function das2Threshold(year: number): number {
+  const law = feesReturnThreshold({ paymentYear: year, paidCents: 0 })
+  if (!law.applicable) throw new RangeError(`No DAS2 threshold for the payments of ${year}`)
+  return law.thresholdCents
+}
 const BOI_DAS2 = {
-  label: 'BOI-BIC-DECLA-30-70-20, § 140 (DAS2 : seuil de 2 400 € par an et par bénéficiaire depuis les revenus de 2024, 1 200 € avant)',
+  label: `BOI-BIC-DECLA-30-70-20, §\u00a0140 (DAS2\u00a0: seuil de ${euros(das2Threshold(2024))} par an et par bénéficiaire depuis les revenus de 2024, ${euros(das2Threshold(2023))} avant)`,
   url: `${BOFIP}8661-PGP.html/identifiant=BOI-BIC-DECLA-30-70-20-20250212`,
 }
 const CGI_240 = { label: 'CGI, art. 240', url: `${LEGIFRANCE}LEGIARTI000030751913` }
@@ -192,7 +214,7 @@ export const RULES = {
     category: 'is',
     form: '2571',
     summary:
-      "L'impôt sur les sociétés se paie par quatre acomptes, au plus tard les 15 mars, 15 juin, 15 septembre et 15 décembre. L'ordre suit la date de clôture (tableau du BOFiP) : par exemple 15 mars, 15 juin, 15 septembre puis 15 décembre pour une clôture entre le 20 novembre et le 19 février, 15 juin, 15 septembre, 15 décembre puis 15 mars pour une clôture entre le 20 février et le 19 mai. Un exercice plus court compte autant d'acomptes que d'échéances trimestrielles qu'il contient. Pas d'acompte quand l'impôt de référence ne dépasse pas 3 000 €, ni pendant le premier exercice d'une société nouvelle ou nouvellement soumise à l'impôt sur les sociétés, de plein droit ou sur option (après l'impôt sur le revenu).",
+      `L'impôt sur les sociétés se paie par quatre acomptes, au plus tard les ${IS_DAYS_DECEMBER}. L'ordre suit la date de clôture (tableau du BOFiP) : par exemple ${IS_DAYS_DECEMBER.replace(' et ', ' puis ')} pour une clôture entre le 20 novembre et le 19 février, ${IS_DAYS_MARCH.replace(' et ', ' puis ')} pour une clôture entre le 20 février et le 19 mai. Un exercice plus court compte autant d'acomptes que d'échéances trimestrielles qu'il contient. Pas d'acompte quand l'impôt de référence ne dépasse pas 3 000 €, ni pendant le premier exercice d'une société nouvelle ou nouvellement soumise à l'impôt sur les sociétés, de plein droit ou sur option (après l'impôt sur le revenu).`,
     sources: [CGI_1668, BOI_IS_ACOMPTES],
   },
   'is-solde': {
@@ -216,7 +238,7 @@ export const RULES = {
     category: 'liasse',
     form: 'DAS2',
     summary:
-      "La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire (CGI art. 240 et 241), au-delà de 2 400 € dans l'année civile (seuil de la doctrine, BOI-BIC-DECLA-30-70-20, § 140 : ces articles ne fixent aucun montant), se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de 15 € par bénéficiaire en cas de dépôt sur papier (CGI art. 1738, 2). Les sommes non déclarées entraînent une amende de 50 % de leur montant (CGI art. 1736, I, 1), sauf première infraction réparée avant la fin de l'année du dépôt. Une société à l'IS la dépose avec sa déclaration de résultat : le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, dans les trois mois de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. L'administration accorde 15 jours de plus pour le dépôt en ligne.",
+      `La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire (CGI art. 240 et 241), au-delà de ${euros(das2Threshold(todayUtc().getUTCFullYear() - 1))} dans l'année civile (seuil de la doctrine, BOI-BIC-DECLA-30-70-20, § 140 : ces articles ne fixent aucun montant), se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de 15 € par bénéficiaire en cas de dépôt sur papier (CGI art. 1738, 2). Les sommes non déclarées entraînent une amende de 50 % de leur montant (CGI art. 1736, I, 1), sauf première infraction réparée avant la fin de l'année du dépôt. Une société à l'IS la dépose avec sa déclaration de résultat : le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, dans les trois mois de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. L'administration accorde 15 jours de plus pour le dépôt en ligne.`,
     sources: [CGI_240, CGI_241, CGI_1736, CGI_1738, BOI_DAS2, DAS2_SPECS],
   },
   cvae: {

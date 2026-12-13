@@ -12,6 +12,7 @@
  * | CFE, CFE acompte | Avis entered (lib/local-taxes) | not due when the avis says zero | nothing |
  */
 
+import { vatPaymentDay } from '@kledg/law'
 import type { Deadline } from '@/lib/deadlines/types'
 import type { SourceFacts } from './status'
 
@@ -58,10 +59,12 @@ export function sourceFactsOf(deadline: Pick<Deadline, 'id' | 'ruleId'>, data: S
     case 'tva-ca3':
     case 'tva-ca12': {
       const filing = data.vatFilings.get(key)
+      // The VAT due is paid with the return (vatPaymentDay of @kledg/law: CGI art. 1692, CIBS art. L171-2 from 2027); unknown before the text Kledg holds
+      const payment = filing && filing.amountDueCents > 0 ? vatPaymentDay({ asOf: filing.filedOn, filedOn: filing.filedOn }) : null
       return {
         source: 'vat-return',
         filedOn: filing?.filedOn ?? null,
-        paidOn: filing && filing.amountDueCents > 0 ? filing.filedOn : null,
+        paidOn: payment?.applicable && payment.payOnFiling ? payment.payOn : null,
         amountCents: filing ? filing.amountDueCents : null,
         locked: ['filedOn', 'paidOn'],
         page: `declarations-tva?periode=${key}`,

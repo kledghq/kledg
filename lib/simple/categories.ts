@@ -39,7 +39,7 @@
  * (banking and insurance operations) and 261, 4, 5° (postal universal service).
  */
 
-import { fuelVatDeduction, lowValueAsset, lowValueGift, pcgAccount, vatRates, type LowValueAssetKind } from '@kledg/law'
+import { fuelVatDeduction, lowValueAsset, lowValueGift, pcgAccount, vatExemption, vatRates, type LowValueAssetKind, type VatExemptOperation } from '@kledg/law'
 import type { VatRule } from '@/lib/expense-reports/categories'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
 
@@ -171,6 +171,17 @@ const RATES = (() => {
   return rates
 })()
 const STANDARD = RATES.normalBp
+
+/** An exemption of today (@kledg/law vatExemption: CGI art. 261 to 261 D until 2026, CIBS from 2027). */
+function exemptionToday(operation: VatExemptOperation) {
+  const law = vatExemption({ asOf: today(), operation })
+  if (!law.applicable) throw new RangeError(`No VAT exemption rule for ${operation.kind} on ${today()}`)
+  return law
+}
+/** Stamps and registered letters: the universal postal service supplied by La Poste. */
+const POSTAL = exemptionToday({ kind: 'universal_postal_service', byUniversalProvider: true })
+/** Rent of bare business premises (not land, not parking). */
+const BARE_RENTAL = exemptionToday({ kind: 'bare_rental' })
 const INTERMEDIATE = RATES.intermediateBp
 const REDUCED = RATES.reducedBp
 /** 2,1 %: CGI art. 281 quater and 281 sexies until 2026, the taux très réduit of CIBS art. L213-151 from 2027. */
@@ -260,17 +271,17 @@ export function answersFor(question: Question, incomeTax: boolean): Array<Questi
     .map((a) => ({ ...a, shownLabel: incomeTax && a.incomeTaxLabel ? a.incomeTaxLabel : a.label }))
 }
 
-// LAW-MISSING: letting of bare premises exempt unless the lessor opted, CGI art. 261 D, 2° and 260, 2°
+// Bare premises are exempt unless the lessor opted (BARE_RENTAL: exempt, optionPossible)
 const RENT_VAT: Question = {
   id: 'rent-vat',
   text: 'Votre bail ou votre quittance mentionne-t-il de la TVA ?',
-  help: 'La location de locaux nus est sans TVA, sauf si le propriétaire a choisi de la facturer.',
+  help: BARE_RENTAL.exempt ? `La location de locaux nus est sans TVA${BARE_RENTAL.optionPossible ? ', sauf si le propriétaire a choisi de la facturer' : ''}.` : 'La location de locaux nus porte de la TVA.',
   answers: [
     { id: 'with-vat', label: 'Oui, avec TVA', posting: { vatRateBp: STANDARD, vatRule: 'standard' } },
     { id: 'without-vat', label: 'Non, sans TVA', posting: { vatRateBp: 0, vatRule: 'none' } },
   ],
   reusable: true,
-  source: 'CGI art. 261 D, 2° (exonération des locations de locaux nus) et 260, 2° (option du bailleur)',
+  source: `${BARE_RENTAL.provision.replace(/^a/, 'A')} (exonération des locations de locaux nus${BARE_RENTAL.optionPossible ? ', sauf option du bailleur' : ''})`,
 }
 
 /**
@@ -400,10 +411,9 @@ const DEFS: Def[] = [
     source: `${pcg('6511')} (règlement ANC n° 2022-06)` },
   { id: 'hebergement-web', label: 'Hébergement web et noms de domaine', group: 'Communication et logiciels', kind: 'expense', account: '6511', vatRateBp: STANDARD, vatRule: 'standard', question: SUPPLIER_VAT,
     hint: 'Serveurs, site internet, noms de domaine.', keywords: ['hebergement', 'serveur', 'domaine', 'site', 'cloud', 'ovh'], source: pcg('6511') },
-  // LAW-MISSING: universal postal service exempt, CGI art. 261, 4, 11°
-  { id: 'courrier', label: 'Courrier et timbres', group: 'Communication et logiciels', kind: 'expense', account: '626', vatRateBp: 0, vatRule: 'none',
-    hint: 'Timbres et lettres recommandées (sans TVA).', keywords: ['courrier', 'timbre', 'poste', 'recommande', 'lettre'],
-    source: `${pcg('626')}; CGI art. 261, 4, 11° (service universel postal exonéré)` },
+  { id: 'courrier', label: 'Courrier et timbres', group: 'Communication et logiciels', kind: 'expense', account: '626', vatRateBp: POSTAL.exempt ? 0 : STANDARD, vatRule: POSTAL.exempt ? 'none' : 'standard',
+    hint: `Timbres et lettres recommandées${POSTAL.exempt ? ' (sans TVA)' : ''}.`, keywords: ['courrier', 'timbre', 'poste', 'recommande', 'lettre'],
+    source: `${pcg('626')}; ${POSTAL.provision} (service universel postal exonéré)` },
   { id: 'publicite', label: 'Publicité et marketing', group: 'Communication et logiciels', kind: 'expense', account: '623', vatRateBp: STANDARD, vatRule: 'standard', question: SUPPLIER_VAT,
     hint: 'Annonces en ligne, cartes de visite, flyers, site.', keywords: ['publicite', 'marketing', 'annonce', 'ads', 'flyer', 'cartes de visite', 'communication'], source: pcg('623') },
   { id: 'salons', label: 'Salons et événements', group: 'Communication et logiciels', kind: 'expense', account: '6233', vatRateBp: STANDARD, vatRule: 'standard',
@@ -434,10 +444,10 @@ const DEFS: Def[] = [
     source: `${pcg('6061')}; CGI art. 298, 4, 1°, a` },
   { id: 'location-vehicule', label: 'Location ou leasing de véhicule', group: 'Véhicule', kind: 'expense', account: '6135', vatRateBp: STANDARD, vatRule: 'passenger-vehicle', question: vehicle('6135'),
     hint: 'Location courte durée, location longue durée, leasing.', keywords: ['location', 'leasing', 'lld', 'loa', 'voiture', 'vehicule'],
-    source: `${pcg('6135')}; CGI ann. II art. 206, IV, 2, 6°` },
+    source: `${pcg('6135')}; CGI ann. II art. 206, IV, 2, 6° et 10°` },
   { id: 'entretien-vehicule', label: 'Entretien et réparation du véhicule', group: 'Véhicule', kind: 'expense', account: '6155', vatRateBp: STANDARD, vatRule: 'passenger-vehicle', question: vehicle('6155'),
     hint: 'Garage, pneus, contrôle technique.', keywords: ['garage', 'pneus', 'vidange', 'controle technique', 'reparation', 'norauto', 'midas'],
-    source: `${pcg('6155')}; CGI ann. II art. 206, IV, 2, 6°` },
+    source: `${pcg('6155')}; CGI ann. II art. 206, IV, 2, 6° et 10°` },
 
   // Services et honoraires
   { id: 'honoraires', label: 'Honoraires (comptable, avocat, conseil)', group: 'Services et honoraires', kind: 'expense', account: '6226', vatRateBp: STANDARD, vatRule: 'standard',

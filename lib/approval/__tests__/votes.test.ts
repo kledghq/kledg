@@ -12,7 +12,7 @@ const ctx = (patch: Partial<VoteContext> = {}): VoteContext => ({ totalVotes: 10
 const vote = (f: number, against = 0, abstain = 0) => ({ unanimous: false, for: f, against, abstain })
 
 describe('SARL (L223-29)', () => {
-  const sarl = regimeOf('SARL')
+  const sarl = regimeOf('SARL', '2026-06-30')
   it('needs more than half of all the parts on a first consultation, whoever attends', () => {
     expect(voteOutcome(sarl, ctx({ presentVotes: 700 }), vote(500, 200)).adopted).toBe(false)
     expect(voteOutcome(sarl, ctx({ presentVotes: 700 }), vote(501, 199)).adopted).toBe(true)
@@ -30,7 +30,7 @@ describe('SARL (L223-29)', () => {
 })
 
 describe('SA (L225-98)', () => {
-  const sa = regimeOf('SA')
+  const sa = regimeOf('SA', '2026-06-30')
   it('needs one fifth of the voting shares on first call and nothing on second call', () => {
     expect(quorumMet(sa, ctx({ presentVotes: 199 }))).toBe(false)
     expect(quorumMet(sa, ctx({ presentVotes: 200 }))).toBe(true)
@@ -47,8 +47,8 @@ describe('SA (L225-98)', () => {
 })
 
 describe('SAS (statuts, L227-9) and SCI (C. civ. 1852)', () => {
-  const sas = regimeOf('SAS')
-  const sci = regimeOf('SCI')
+  const sas = regimeOf('SAS', '2026-06-30')
+  const sci = regimeOf('SCI', '2026-06-30')
   it('does not decide a SAS vote without the rule of the statuts', () => {
     expect(voteOutcome(sas, ctx(), vote(600, 400)).adopted).toBeNull()
     expect(majorityRuleText(sas, ctx())).toMatch(/conditions de quorum et de majorité prévues par les statuts \(C\. com\. art\. L\. 227-9\)/)
@@ -77,17 +77,17 @@ describe('SAS (statuts, L227-9) and SCI (C. civ. 1852)', () => {
 describe('associé unique (L223-31, L227-9)', () => {
   it('is always a decision of the associé unique, without vote or quorum', () => {
     for (const form of ['EURL', 'SASU'] as const) {
-      const outcome = voteOutcome(regimeOf(form), ctx(), undefined)
+      const outcome = voteOutcome(regimeOf(form, '2026-06-30'), ctx(), undefined)
       expect(outcome).toEqual({ adopted: true, quorumMet: true, wording: "Cette décision est prise par l'associé unique." })
-      expect(majorityRuleText(regimeOf(form), ctx())).toMatch(/associé unique exerce/)
+      expect(majorityRuleText(regimeOf(form, '2026-06-30'), ctx())).toMatch(/associé unique exerce/)
     }
   })
 })
 
 it('leaves the outcome open until votes are entered', () => {
-  expect(voteOutcome(regimeOf('SARL'), ctx(), undefined).adopted).toBeNull()
-  expect(voteOutcome(regimeOf('SARL'), ctx(), vote(0)).adopted).toBeNull()
-  expect(voteOutcome(regimeOf('SARL'), ctx({ totalVotes: 0 }), vote(10)).adopted).toBeNull()
+  expect(voteOutcome(regimeOf('SARL', '2026-06-30'), ctx(), undefined).adopted).toBeNull()
+  expect(voteOutcome(regimeOf('SARL', '2026-06-30'), ctx(), vote(0)).adopted).toBeNull()
+  expect(voteOutcome(regimeOf('SARL', '2026-06-30'), ctx({ totalVotes: 0 }), vote(10)).adopted).toBeNull()
 })
 
 /**
@@ -98,9 +98,9 @@ it('leaves the outcome open until votes are entered', () => {
  * C. civ. 1852 (LEGIARTI000006444292).
  */
 describe('votes: dated SA majority, statutory clauses, unanimity by head (GAPS 57)', () => {
-  const sarl = regimeOf('SARL')
-  const sa = regimeOf('SA')
-  const sci = regimeOf('SCI')
+  const sarl = regimeOf('SARL', '2026-06-30')
+  const sa = regimeOf('SA', '2026-06-30')
+  const sci = regimeOf('SCI', '2026-06-30')
 
   it('SARL: a clause of the statuts sets the second consultation rule aside (L223-29 al. 2)', () => {
     const excluded = ctx({ presentVotes: 400, secondCall: true, statutesExcludeSecondConsultation: true })

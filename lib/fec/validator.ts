@@ -156,7 +156,8 @@ export function validateFec(content: string, options: FecValidationOptions = {})
   const separator = fecSeparators(options).find((candidate) => header.includes(candidate)) ?? null
   stats.separator = separator === '\t' ? 'tab' : separator === '|' ? 'pipe' : null
   if (!separator) {
-    error(1, "Séparateur de zones absent : tabulation ou « | » obligatoire (art. A47 A-1)")
+    const named = fecSeparators(options).map((c) => (c === '\t' ? 'tabulation' : `« ${c} »`))
+    error(1, `Séparateur de zones absent\u00a0: ${named.join(' ou ')} obligatoire (art. A47 A-1)`)
     return done()
   }
   const names = header.split(separator).map((n) => n.trim())

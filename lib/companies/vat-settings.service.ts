@@ -15,7 +15,7 @@ import { NotFoundError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { vatRegimeOn } from './vat-regime-on'
-import { MAX_MENTION_LENGTH, VAT_EXEMPTIONS } from '@/lib/invoices/vat-exemptions'
+import { MAX_MENTION_LENGTH, trainingExemptionMention } from '@/lib/invoices/vat-exemptions'
 
 /** Body of PUT /api/companies/[id]/vat-settings. */
 export const VatSettingsBodySchema = z.object({
@@ -35,20 +35,21 @@ export interface VatSettings {
   /** Franchise en base today (VAT regime of the day, history first). */
   franchise: boolean
   vatExemptionMention: string | null
-  /** The mention printed when the company set none. */
+  /** The mention printed today when the company set none. */
   defaultVatExemptionMention: string
 }
 
 const SELECT = { servicesVatOnDebits: true, isVatExempt: true, vatExemptionMention: true, vatRegime: true } as const
 
 async function withDefault(companyId: string, row: { servicesVatOnDebits: boolean; isVatExempt: boolean; vatExemptionMention: string | null; vatRegime: string | null }): Promise<VatSettings> {
-  const { franchise } = await vatRegimeOn(companyId, todayParis(), { fallback: row.vatRegime })
+  const today = todayParis()
+  const { franchise } = await vatRegimeOn(companyId, today, { fallback: row.vatRegime })
   return {
     servicesVatOnDebits: row.servicesVatOnDebits,
     isVatExempt: row.isVatExempt,
     franchise,
     vatExemptionMention: row.vatExemptionMention,
-    defaultVatExemptionMention: VAT_EXEMPTIONS.training.defaultMention,
+    defaultVatExemptionMention: trainingExemptionMention(today),
   }
 }
 

@@ -56,7 +56,7 @@ const input = {
   chair: z.object({ name: text(120), title: text(120) }).optional(),
   secretary: text(120),
   tellers: z
-    .object({ first: text(120), second: text(120) })
+    .object({ first: text(120), second: text(120), declined: z.array(z.string().max(120)).max(50).optional().describe('Names of the shareholders present who refused the office: left out of the suggested tellers.') })
     .optional()
     .describe('SA meeting: the two scrutateurs, the shareholders present with the most votes who accept (C. com. R225-101); members of the bureau with the chair and the secretary.'),
   statutesAllowWrittenConsultation: z.boolean().optional().describe('The statuts provide that decisions may be taken by written consultation: required for that decision mode (SARL: C. com. L223-27, which covers the approval of the accounts only in its versions that allow it, applied by date; société civile: C. civ. 1853; SAS: C. com. L227-9).'),

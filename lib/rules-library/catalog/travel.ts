@@ -4,14 +4,14 @@
  * docs/bibliotheque-de-regles.md to add one.
  *
  * Hotel nights of directors and staff: VAT not deductible, even on a
- * business trip (CGI ann. II art. 206, IV, 2°, 2°; answer to the written
+ * business trip (CGI ann. II art. 206, IV, 2, 2°; answer to the written
  * question n° 12225 of 12 December 2023), as the simple mode treats them
  * (lib/simple/categories.ts). Meals billed apart by the hotel follow the
  * restaurant rule; lodging a client or a supplier is deductible (not this
  * template).
  */
 
-import { fuelVatDeduction } from '@kledg/law'
+import { fuelVatDeduction, vatDeductionExclusion, type ExcludedExpense } from '@kledg/law'
 import { DEBIT, frenchPercent, labelMatches, noVatLine, reducedVatLine, standardVatLine, TEMPLATE_VAT_ACCOUNTS, type RuleTemplate, type RuleTemplateLine, templateVatRates } from '../template'
 import { UBER_RIDES_PATTERN } from './label-patterns'
 import { SOURCES } from './sources'
@@ -63,8 +63,26 @@ const FUEL_PARTIAL: RuleTemplateLine[] = [
   { accountCode: '6061', lineType: 'debit', amountType: 'remaining', description: `Carburant, TVA non déductible (${100 - FUEL_DEDUCTIBLE_PERCENT} %)` },
 ]
 
+/**
+ * The case of CGI ann. II art. 206, IV, 2 that excludes an expense from the
+ * right of deduction today (vatDeductionExclusion of @kledg/law, read when
+ * the catalogue loads), as "5°". Throws when the law no longer excludes it:
+ * the template, booked without VAT, would then be wrong.
+ */
+function exclusionCase(expense: ExcludedExpense, relatedService = false): string {
+  const asOf = new Date().toISOString().slice(0, 10)
+  const law = vatDeductionExclusion({ asOf, expense, relatedService })
+  if (!law.applicable || !law.excluded) throw new Error(`CGI ann. II art. 206, IV, 2: ${expense.kind} is not excluded from deduction on ${asOf}`)
+  return `${law.exclusionCase}°`
+}
+const TRANSPORT_CASE = exclusionCase({ kind: 'passenger_transport' })
+const LODGING_CASE = exclusionCase({ kind: 'free_lodging' })
+const CAR_CASE = exclusionCase({ kind: 'passenger_vehicle' })
+const CAR_PART_CASE = exclusionCase({ kind: 'passenger_vehicle_part' })
+const CAR_SERVICE_CASE = exclusionCase({ kind: 'passenger_vehicle' }, true)
+
 const PASSENGER_TRANSPORT_WHY =
-  `Transport de personnes : TVA à ${INTERMEDIATE} % (CGI art. 279, b quater) mais exclue de la déduction (CGI ann. II art. 206, IV, 2°, 5°) : le billet est une charge pour son montant TTC.`
+  `Transport de personnes : TVA à ${INTERMEDIATE} % (CGI art. 279, b quater) mais exclue de la déduction (CGI ann. II art. 206, IV, 2, ${TRANSPORT_CASE}) : le billet est une charge pour son montant TTC.`
 
 export const TRAVEL_TEMPLATES: RuleTemplate[] = [
   {
@@ -76,7 +94,7 @@ export const TRAVEL_TEMPLATES: RuleTemplate[] = [
     lines: [noVatLine('6256')],
     vat: {
       treatment: 'not-deductible',
-      why: `Hébergement à ${INTERMEDIATE} % (CGI art. 279, a) mais logement des dirigeants et du personnel exclu de la déduction, même en déplacement professionnel (CGI ann. II art. 206, IV, 2°, 2°) : la nuit est une charge pour son montant TTC. Les repas facturés à part suivent la règle des restaurants ; l'hébergement d'un client ou d'un fournisseur ouvre droit à déduction.`,
+      why: `Hébergement à ${INTERMEDIATE} % (CGI art. 279, a) mais logement des dirigeants et du personnel exclu de la déduction, même en déplacement professionnel (CGI ann. II art. 206, IV, 2, ${LODGING_CASE}) : la nuit est une charge pour son montant TTC. Les repas facturés à part suivent la règle des restaurants ; l'hébergement d'un client ou d'un fournisseur ouvre droit à déduction.`,
     },
     sources: [SOURCES.cgiAnnex2Art206, SOURCES.staffLodging, SOURCES.staffLodgingAnswer],
     samples: { match: ['CB IBIS PARIS GARE DE LYON', 'BOOKING.COM HOTEL', 'B&B HOTELS NANTES'], noMatch: ['CB SNACK FOOD', 'PRLV SEPA OVH'] },
@@ -112,7 +130,7 @@ export const TRAVEL_TEMPLATES: RuleTemplate[] = [
     lines: [noVatLine('6251')],
     vat: {
       treatment: 'not-deductible',
-      why: `Vols internationaux exonérés (CGI art. 262, II, 8°) ; vols intérieurs à ${INTERMEDIATE} % mais transport de personnes exclu de la déduction (CGI ann. II art. 206, IV, 2°, 5°) : pas de TVA à déduire.`,
+      why: `Vols internationaux exonérés (CGI art. 262, II, 8°) ; vols intérieurs à ${INTERMEDIATE} % mais transport de personnes exclu de la déduction (CGI ann. II art. 206, IV, 2, ${TRANSPORT_CASE}) : pas de TVA à déduire.`,
     },
     sources: [SOURCES.internationalFlights, SOURCES.passengerTransportExclusion],
     samples: { match: ['AIR FRANCE 0571234567890', 'EASYJET', 'TRANSAVIA FRANCE'], noMatch: ['CB AIR LIQUIDE'] },
@@ -187,7 +205,7 @@ export const TRAVEL_TEMPLATES: RuleTemplate[] = [
     lines: [noVatLine('6135')],
     vat: {
       treatment: 'not-deductible',
-      why: "Location d'une voiture particulière : TVA exclue de la déduction (CGI ann. II art. 206, IV, 2°, 6°), le loyer est une charge TTC. Un utilitaire ouvre droit à déduction : ajoutez alors la TVA à la ligne.",
+      why: `Location d'une voiture particulière : TVA exclue de la déduction (CGI ann. II art. 206, IV, 2, ${CAR_CASE} et ${CAR_SERVICE_CASE}), le loyer est une charge TTC. Un utilitaire ouvre droit à déduction : ajoutez alors la TVA à la ligne.`,
     },
     sources: [SOURCES.passengerCars, SOURCES.cgiAnnex2Art206],
     samples: { match: ['PRLV SEPA AYVENS', 'ARVAL SERVICE LEASE', 'LEASYS FRANCE'], noMatch: ['CB ARVALIS'] },
@@ -201,7 +219,7 @@ export const TRAVEL_TEMPLATES: RuleTemplate[] = [
     lines: [noVatLine('6155')],
     vat: {
       treatment: 'not-deductible',
-      why: "Entretien et réparations d'une voiture particulière : TVA exclue de la déduction (CGI ann. II art. 206, IV, 2°, 6° et 7°). Pour un utilitaire, ajoutez la TVA à la ligne.",
+      why: `Entretien et réparations d'une voiture particulière : TVA exclue de la déduction (CGI ann. II art. 206, IV, 2, ${CAR_PART_CASE} et ${CAR_SERVICE_CASE}). Pour un utilitaire, ajoutez la TVA à la ligne.`,
     },
     sources: [SOURCES.passengerCars, SOURCES.cgiAnnex2Art206],
     samples: { match: ['CB NORAUTO', 'SPEEDY PARIS 12', 'FEU VERT'], noMatch: ['CB SPEEDWAY BAR'] },

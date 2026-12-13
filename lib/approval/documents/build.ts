@@ -24,7 +24,7 @@
  * - confidentiality declaration (L232-25, R123-111-1).
  */
 
-import { dividendPaymentDeadline, legalReserve, priorDividendsRecall } from '@kledg/law'
+import { dividendPaymentDeadline, legalReserve, priorDividendsRecall, sarlMeetingDocuments } from '@kledg/law'
 import type { AllocationPlan } from '@/lib/accounting/result-allocation/compute'
 import { accountsPreparedBy, type ApprovalRegime } from '../legal-regime'
 import { longDate, type ApprovalContext, type ApprovalPack, type DocumentId } from '../pack'
@@ -513,8 +513,14 @@ function convocationDocument(input: Input): GeneratedDocument {
   }
   blocks.push({ kind: 'paragraph', text: `Vous trouverez joints à la présente ${joinFr(enclosed)}.` })
   if (regime.form === 'SARL') {
-    // LAW-MISSING: inventory at the head office during the fifteen days before the assembly, C. com. R223-18
-    blocks.push({ kind: 'paragraph', text: "L'inventaire est tenu à votre disposition au siège social pendant les quinze jours qui précèdent l'assemblée (C. com. art. R. 223-18)." })
+    // The inventory is kept at the head office from the day sarlMeetingDocuments of @kledg/law gives (R223-18)
+    const docs = sarlMeetingDocuments({ meetingDate: date })
+    blocks.push({
+      kind: 'paragraph',
+      text: docs.applicable
+        ? `L'inventaire est tenu à votre disposition au siège social à compter du ${longDate(docs.inventoryAtHeadOfficeFrom)} jusqu'à l'assemblée (C. com. art. R. 223-18).`
+        : "L'inventaire est tenu à votre disposition au siège social avant l'assemblée (C. com. art. R. 223-18).",
+    })
   }
   if (pack.decisionMode !== 'written') {
     blocks.push({ kind: 'paragraph', text: "Si vous ne pouvez assister à l'assemblée, vous pouvez vous y faire représenter dans les conditions prévues par la loi et les statuts." })

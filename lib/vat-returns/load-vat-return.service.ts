@@ -477,7 +477,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   // A company seated in Guadeloupe, Martinique or La Réunion also sells and buys press at 1,05 % (classify.ts)
   // The rates in force at the end of the period (@kledg/law)
   const rates = declaredRates(period.end)
-  const movements = classifyEntries(entries, { rates: inferableRates(vatTerritoryOf(context.company.postalCode), rates) })
+  const movements = classifyEntries(entries, { rates: inferableRates(vatTerritoryOf(context.company.postalCode, undefined, period.end), rates) })
   const { opening, movedSettlements } = openingBalances
   // The credit of the previous return, with its settlement moved into this period (#122)
   const carriedCode = mainCode(opening, isCreditCarriedCode, '44567')

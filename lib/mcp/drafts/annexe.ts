@@ -163,7 +163,7 @@ const notesInput = {
   receivablesOverOneYear: eurosInput.min(0).nullable().optional().describe('Part of the receivables due in more than one year, in euros.'),
   debtsOverOneYear: eurosInput.min(0).nullable().optional().describe('Part of the debts due in more than one year, in euros (give both debt fields).'),
   debtsOverFiveYears: eurosInput.min(0).nullable().optional(),
-  relatedParties: answer.describe('Transactions with related parties not at normal market conditions (none: Néant).'),
+  relatedParties: answer.describe('Transactions with related parties not at normal market conditions (none: Néant); asked of a société anonyme that is small or under the régime simplifié only (PCG art. 834-2).'),
   consolidatingEntity: z.object({ name: z.string().max(200), seat: z.string().max(300), siren: z.string().nullable().optional(), copiesAt: z.string().max(300).nullable().optional() }).nullable().optional(),
 }
 

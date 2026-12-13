@@ -252,7 +252,7 @@ describe('value added from the books and period', () => {
       account('651000', 3_000, 0),
       account('641000', 400_000, 0),
       account('635110', 20_000, 0),
-    ])
+    ], 2026)
     expect(books).toEqual({
       turnoverCents: e(1_300_000),
       sigValueAddedCents: e(950_000),
@@ -262,6 +262,15 @@ describe('value added from the books and period', () => {
       otherChargesCents: e(3_000),
       valueAddedCents: e(964_000),
     })
+  })
+
+  it('sums the items of art. 1586 sexies with cvaeValueAdded, above 2^31 cents, stock built up beyond the purchases counted as a positive change', () => {
+    const big = valueAddedFromBooks([account('706000', 0, 90_000_000), account('604000', 10_000_000, 0), account('713000', 0, 1_000_000), account('651000', 500_000, 0)], 2027)
+    expect(big.turnoverCents).toBe(e(90_000_000))
+    expect(big.valueAddedCents).toBe(e(80_500_000))
+    // 603 credited beyond the purchases: the value added grows by the net credit
+    const stocked = valueAddedFromBooks([account('706000', 0, 100_000), account('601000', 10_000, 0), account('603100', 0, 30_000)], 2026)
+    expect(stocked.valueAddedCents).toBe(e(120_000))
   })
 
   it('takes the fiscal years closed in the year, annualizes the turnover of a short one', () => {

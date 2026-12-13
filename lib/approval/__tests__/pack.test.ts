@@ -322,6 +322,16 @@ describe('officer titles and decision type in the documents', () => {
     expect(markdownOf('SARL', 'decision')).not.toContain('scrutateur')
   })
 
+  it('SA tellers: a shareholder who declined the office is not suggested, nor kept without a warning (C. com. R225-101, GAPS 167)', () => {
+    const declined = buildApprovalPack(contextFor('SA'), complete({ tellers: { first: 'Jeanne Martin', second: 'Holding Beta', declined: ['Jeanne Martin'] } }))
+    expect(declined.tellers).toEqual({ needed: 2, suggested: ['Holding Beta'] })
+    expect(declined.warnings.join(' ')).toMatch(/Jeanne Martin a refusé la fonction de scrutateur/)
+  })
+
+  it('SARL convocation: the inventory is at the head office from fifteen days before the meeting (C. com. R223-18)', () => {
+    expect(markdownOf('SARL', 'convocation')).toContain("L'inventaire est tenu à votre disposition au siège social à compter du")
+  })
+
   it('SA bureau: lists missing scrutateurs and secretary for the minutes and the attendance sheet', () => {
     const pack = buildApprovalPack(contextFor('SA'), complete({ tellers: { first: 'Jeanne Martin' }, secretary: null }))
     for (const id of ['decision', 'attendance'] as const) {

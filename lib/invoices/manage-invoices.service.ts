@@ -43,7 +43,7 @@
  *   due (CGI art. 269, 2, d, second paragraph).
  */
 
-import { purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+import { invoiceVatTotals, purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
 import { vatAccount } from './law-accounts'
 import { Prisma, type InvoiceDirection, type InvoiceOrigin } from '@prisma/client'
 import { z } from 'zod'
@@ -60,7 +60,7 @@ import { accountCodeError } from '@/lib/tiers/rules'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { computeInvoiceTotals, formatVatRate, parseQuantity, type InvoiceTotals } from './amounts'
-import { assertInvoiceAmountsFit } from './amount-bounds'
+import { assertInvoiceAmountsFit, assertLineTotalsFit } from './amount-bounds'
 import { assertOutsideRunningSeries, loadNumberingSettings, lockInvoiceNumbers, peekNextNumber } from './numbering/series'
 import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
 import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './vat-rates'
@@ -146,17 +146,19 @@ function deliveryDay(issueDay: string, typed: string | null | undefined): string
   return typed
 }
 
-// LAW-MISSING: the mandatory mentions of an invoice (no export of CGI ann. II art. 242 nonies A, I, 10°: delivery date)
 /**
  * The mention of a sales invoice whose delivery date differs from its date
- * (CGI ann. II art. 242 nonies A, I, 10°: "La date à laquelle est effectuée,
- * ou achevée, la livraison de biens ou la prestation de services ou la date
- * à laquelle est versé l'acompte [...], dans la mesure où une telle date
- * est déterminée et qu'elle est différente de la date d'émission de la
- * facture"). Null: no date, or the invoice date.
+ * (CGI ann. II art. 242 nonies A, I, 10°, operationDateRequired of
+ * @kledg/law invoiceVatTotals: the date of the delivery, of the service or
+ * of the deposit, when it is determined and differs from the issue date).
+ * Null: no date, or the invoice date. Throws for an issue date before the
+ * first wording @kledg/law holds.
  */
 export function deliveryMention(input: { typeCode: string; issueDay: string; deliveryDay: string | null }): string | null {
-  if (!input.deliveryDay || input.deliveryDay === input.issueDay) return null
+  if (!input.deliveryDay) return null
+  const law = invoiceVatTotals({ issueDate: input.issueDay, lines: [], operationDate: input.deliveryDay })
+  if (!law.applicable) throw new ValidationError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(input.issueDay)}.`)
+  if (!law.operationDateRequired) return null
   return input.typeCode === DEPOSIT_INVOICE_TYPE
     ? `Date de versement de l’acompte : ${formatIsoDateFr(input.deliveryDay)}`
     : `Date de livraison ou de fin d’exécution de la prestation : ${formatIsoDateFr(input.deliveryDay)}`
@@ -496,7 +498,7 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
     /** A sale at a rate of another French territory than the seller's (vat-rates.ts); never for a sale taxed in another member state. */
     vatRateWarning:
       sale && !row.vatCountry
-        ? vatRateTerritoryWarning({ ratesBp: row.lines.map((l) => l.vatRateBp), territory: vatTerritoryOf(seat?.postalCode, seat?.country), day: calendarDayOf(row.issueDate) as string })
+        ? vatRateTerritoryWarning({ ratesBp: row.lines.map((l) => l.vatRateBp), territory: vatTerritoryOf(seat?.postalCode, seat?.country, calendarDayOf(row.issueDate) as string), day: calendarDayOf(row.issueDate) as string })
         : null,
     /**
      * A sale due beyond the general rule of L441-10 (60 days or 45 days end of month): the reasons that allow it;
@@ -527,7 +529,7 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
       vatExemption: isVatExemption(l.vatExemption) ? l.vatExemption : null,
     })),
     /** Mentions the invoice carries for its exempt lines (CGI ann. II art. 242 nonies A, I, 12°). */
-    vatExemptionMentions: row.direction === 'SALE' ? invoiceExemptionMentions(row.lines, companyMention) : [],
+    vatExemptionMentions: row.direction === 'SALE' ? invoiceExemptionMentions(row.lines, companyMention, day) : [],
     vatBreakdown: row.vatBreakdown.map((b) => ({ vatRateBp: b.vatRateBp, baseCents: cents(b.baseAmount), vatCents: cents(b.vatAmount) })),
     payments: row.payments.map((p) => ({
       id: p.id,
@@ -598,7 +600,8 @@ function prepareLines(
     }
   })
   if (errors.length > 0) throw new ValidationError(errors.join(' '))
-  const totals = computeInvoiceTotals(prepared)
+  assertLineTotalsFit(prepared)
+  const totals = computeInvoiceTotals(prepared, vat.issueDate)
   assertInvoiceAmountsFit(totals)
   if (totals.totalInclTaxCents <= 0) throw new ValidationError('Le total de la facture doit être positif.')
   return { prepared, totals }

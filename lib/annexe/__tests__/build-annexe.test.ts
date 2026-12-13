@@ -242,6 +242,9 @@ describe('small company (PCG art. 811-9)', () => {
       ['commitments', 'debtMaturities', 'derogations', 'directorAdvances', 'employees', 'postClosingEvents', 'receivableMaturities', 'relatedParties', 'taxCredits'].sort(),
     )
     expect(empty.missing.find((m) => m.id === 'debtMaturities')?.source).toBe('PCG art. 832-15')
+    // The related-party note is the SA's only (PCG art. 834-2, relatedPartyTransactions; GAPS 169)
+    expect(buildAnnexe(data('small', { company: { ...data('small').company, legalType: 'SAS' } }), emptyAnnexeDetails()).missing.map((m) => m.id)).not.toContain('relatedParties')
+    expect(buildAnnexe(data('small', { company: { ...data('small').company, legalType: 'SA' } }), emptyAnnexeDetails()).missing.map((m) => m.id)).toContain('relatedParties')
     // The headcount of the approval page is the user's answer too
     expect(buildAnnexe(data('small', { approvalEmployees: 3 }), emptyAnnexeDetails()).missing.map((m) => m.id)).not.toContain('employees')
   })

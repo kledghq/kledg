@@ -53,7 +53,7 @@
  * so they sum exactly to the transaction amount. Amounts are integer cents.
  */
 
-import { accountNumber, lowValueAsset, vatAccountsFor, vatRates } from '@kledg/law'
+import { accountNumber, lowValueAsset, vatAccountsFor, vatDeductionExclusion, vatRates } from '@kledg/law'
 import { SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 import { trustedBankVatCents } from '@/lib/banking/bank-vat'
 import { vatOnBaseCents } from '@/lib/invoices/amounts'
@@ -329,8 +329,18 @@ function selfAssessedRateBp(day: string | undefined): number {
   return rates.normalBp
 }
 
-// LAW-MISSING: no deduction of the VAT on passenger vehicles and the services relating to them, CGI ann. II art. 206, IV, 2, 6°
-const PASSENGER_VEHICLE_NOTE = 'Véhicule de tourisme : TVA non récupérable (CGI ann. II art. 206, IV, 2, 6°)'
+/**
+ * The rental, leasing or upkeep of a passenger car (the categories of rule
+ * passenger-vehicle): a service for a vehicle of art. 206, IV, 2, 6°,
+ * excluded under 10° (@kledg/law vatDeductionExclusion). A day the law holds
+ * no wording for: no VAT recovered, with a notice.
+ */
+function passengerVehicleExclusion(day: string | undefined): { excluded: boolean; note: string } {
+  const on = day ?? new Date().toISOString().slice(0, 10)
+  const law = vatDeductionExclusion({ asOf: on, expense: { kind: 'passenger_vehicle' }, relatedService: true })
+  if (!law.applicable) return { excluded: true, note: RECOVERY_LABELS['unknown-rule'] }
+  return { excluded: law.excluded, note: `Véhicule de tourisme\u00a0: TVA non récupérable (CGI ann. II art. 206, IV, 2, ${law.exclusionCase}°)` }
+}
 
 /** The counterpart lines of the entry, summing to the amount on the side opposite to the bank line. */
 function buildPlainPostingLines(input: PostingInput): PostingPlan {
@@ -364,12 +374,13 @@ function buildPlainPostingLines(input: PostingInput): PostingPlan {
 
   let recoverable: number
   let vatNote: string
-  if (posting.vatRule === 'passenger-vehicle') {
+  const vehicle = posting.vatRule === 'passenger-vehicle' ? passengerVehicleExclusion(input.day) : null
+  if (vehicle?.excluded) {
     recoverable = 0
-    vatNote = PASSENGER_VEHICLE_NOTE
+    vatNote = vehicle.note
   } else {
     // The receipt is taken as an invoice to the company: the accountant checks it when validating.
-    const rule = posting.vatRule === 'detected' ? 'standard' : posting.vatRule
+    const rule = posting.vatRule === 'detected' || posting.vatRule === 'passenger-vehicle' ? 'standard' : posting.vatRule
     const recovery = recoverableVatByRule(rule, { receiptKind: 'INVOICE', amountInclTaxCents: amountCents, vatCents, vatExempt: false })
     recoverable = recovery.recoverableVatCents
     vatNote = RECOVERY_LABELS[recovery.reason]
