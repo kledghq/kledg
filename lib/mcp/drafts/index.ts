@@ -21,6 +21,7 @@ import { registerCorporateTaxDraftTools } from './corporate-tax'
 import { registerRecordDraftTools } from './records'
 import { registerDividendDraftTools } from './dividends'
 import { registerGeneralExpensesDraftTools } from './general-expenses'
+import { registerEInvoicingDraftTools } from './e-invoicing'
 import { registerRegisterDraftTools } from './registers'
 import { registerRemunerationDraftTools } from './remuneration'
 import { registerTrainingDraftTools } from './training'
@@ -42,6 +43,7 @@ export function registerDraftTools(server: McpServer, access: McpAccess, guard: 
   registerRecordDraftTools(register)
   registerDividendDraftTools(register)
   registerGeneralExpensesDraftTools(register)
+  registerEInvoicingDraftTools(register)
   registerRegisterDraftTools(register)
   registerRemunerationDraftTools(register)
   registerTrainingDraftTools(register)

@@ -3,7 +3,7 @@
  * engine, the API, the dashboard widget and the Échéances page. Types only.
  */
 
-export const DEADLINE_CATEGORIES = ['tva', 'is', 'liasse', 'cfe', 'cvae', 'salaires', 'formation', 'juridique', 'dividendes'] as const
+export const DEADLINE_CATEGORIES = ['tva', 'is', 'liasse', 'cfe', 'cvae', 'salaires', 'formation', 'juridique', 'dividendes', 'facturation'] as const
 export type DeadlineCategory = (typeof DEADLINE_CATEGORIES)[number]
 
 export const DEADLINE_CATEGORY_LABELS: Record<DeadlineCategory, string> = {
@@ -16,6 +16,7 @@ export const DEADLINE_CATEGORY_LABELS: Record<DeadlineCategory, string> = {
   formation: 'Formation',
   juridique: 'Juridique',
   dividendes: 'Dividendes',
+  facturation: 'Facturation électronique',
 }
 
 /** An official text a rule comes from. */

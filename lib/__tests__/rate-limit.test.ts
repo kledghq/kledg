@@ -86,6 +86,8 @@ const LIMITED_ROUTES: Record<string, RegExp> = {
   'app/api/companies/[id]/vat-returns/export/route.ts': /enforceRateLimit\('export'/,
   'app/api/companies/[id]/corporate-tax/export/route.ts': /enforceRateLimit\('export'/,
   'app/api/companies/[id]/local-taxes/export/route.ts': /enforceRateLimit\('export'/,
+  'app/api/companies/[id]/e-invoicing/e-reporting/export/route.ts': /enforceRateLimit\('export'/,
+  'app/api/invoices/[id]/e-invoice/route.ts': /enforceRateLimit\('export'/,
   'app/api/companies/[id]/training-report/export/route.ts': /enforceRateLimit\('export'/,
   'app/api/group/export/route.ts': /enforceRateLimit\('export'/,
   'app/api/reports/auxiliary-balance/export-excel/route.ts': /enforceRateLimit\('export'/,

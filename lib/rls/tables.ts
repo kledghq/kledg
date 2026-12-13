@@ -91,6 +91,7 @@ export const COMPANY_TABLES: readonly string[] = [
   'payroll_tax_years',
   'dividend_distributions',
   'dividend_payments',
+  'e_invoice_status_events',
   'employees',
   'employment_contracts',
   'payroll_periods',

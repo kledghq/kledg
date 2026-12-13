@@ -1,0 +1,141 @@
+/**
+ * Reads a sales invoice and the company, and gives the record
+ * buildOutboundInvoice turns into an e-invoice. Scoped by the company: an
+ * invoice of another company, or a purchase, is a 404.
+ */
+
+import type { Prisma } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
+import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
+import { legalFormTag } from '@/lib/companies/legal-forms'
+import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
+import { customerSelfAssesses, franchiseMention, recoveryIndemnityMention } from '@/lib/invoices/create-in-qonto.service'
+import { mentionOf, isVatExemption } from '@/lib/invoices/vat-exemptions'
+import { calendarDayOf } from '@/lib/utils/date'
+import { formatCentsFr, parseCents } from '@/lib/utils/money'
+import { buildOutboundInvoice, type InvoiceRecord } from './build-document'
+import type { OutboundAddress, OutboundInvoice } from './document'
+
+const ADDRESS = { select: { street: true, street2: true, postalCode: true, city: true, country: true } } as const
+
+const INVOICE_SELECT = {
+  id: true,
+  direction: true,
+  number: true,
+  typeCode: true,
+  issueDate: true,
+  dueDate: true,
+  deliveryDate: true,
+  currency: true,
+  deliveryAddress: true,
+  vatCountry: true,
+  buyerSiren: true,
+  buyerVatNumber: true,
+  creditedInvoice: { select: { number: true, issueDate: true } },
+  tiers: { select: { name: true, siren: true, siret: true, vatNumber: true, address: ADDRESS } },
+  lines: { orderBy: { position: 'asc' }, select: { position: true, label: true, quantity: true, unitPrice: true, vatRateBp: true, totalExclTax: true, nature: true, vatExemption: true } },
+  vatBreakdown: { orderBy: { vatRateBp: 'desc' }, select: { vatRateBp: true, baseAmount: true, vatAmount: true } },
+} satisfies Prisma.InvoiceSelect
+
+export const COMPANY_SELECT = {
+  name: true,
+  siren: true,
+  vatNumber: true,
+  vatRegime: true,
+  legalType: true,
+  shareCapital: true,
+  servicesVatOnDebits: true,
+  vatExemptionMention: true,
+  address: ADDRESS,
+  headquartersAddress: ADDRESS,
+} satisfies Prisma.CompanySelect
+
+type AddressRow = { street: string; street2: string | null; postalCode: string; city: string; country: string } | null
+
+const addressOf = (a: AddressRow): OutboundAddress | null => (a ? { street: a.street, street2: a.street2, postalCode: a.postalCode, city: a.city, country: a.country || 'FR' } : null)
+
+/** A stored delivery address (Invoice.deliveryAddress), null when unreadable. */
+export function deliveryAddressOf(value: unknown): OutboundAddress | null {
+  if (!value || typeof value !== 'object') return null
+  const v = value as Record<string, unknown>
+  const str = (k: string) => (typeof v[k] === 'string' && (v[k] as string).trim() ? (v[k] as string).trim() : null)
+  const street = str('street')
+  const postalCode = str('postalCode')
+  const city = str('city')
+  if (!street || !postalCode || !city) return null
+  return { street, street2: str('street2'), postalCode, city, country: (str('country') ?? 'FR').toUpperCase() }
+}
+
+const cents = (v: { toString(): string } | null) => parseCents(v) ?? 0
+
+/** The legal form and share capital (C. com. R123-237), e.g. "SASU au capital de 1 000,00 €". */
+function legalInfoOf(company: { legalType: string | null; shareCapital: { toString(): string } | null }): string | null {
+  const tag = legalFormTag(company.legalType)
+  if (!tag) return null
+  const capital = company.shareCapital === null ? null : parseCents(company.shareCapital)
+  return capital === null ? tag : `${tag} au capital de ${formatCentsFr(capital).replace(/ /g, ' ')}`
+}
+
+export async function loadOutboundInvoice(companyId: string, invoiceId: string, db: Pick<Prisma.TransactionClient, 'invoice' | 'company' | 'taxRegimeHistory'> = prisma): Promise<{ document: OutboundInvoice; invoiceId: string }> {
+  const [invoice, company] = await Promise.all([
+    db.invoice.findFirst({ where: { id: invoiceId, companyId }, select: INVOICE_SELECT }),
+    db.company.findUnique({ where: { id: companyId }, select: COMPANY_SELECT }),
+  ])
+  if (!invoice || !company) throw new NotFoundError('Facture introuvable')
+  if (invoice.direction !== 'SALE') throw new ValidationError('Seules les factures de vente sont émises en facture électronique ; une facture d’achat se reçoit.')
+  const day = calendarDayOf(invoice.issueDate) as string
+  const franchise = (await vatRegimeOn(companyId, day, { db, fallback: company.vatRegime })).franchise
+  const tiers = invoice.tiers
+  const lines = invoice.lines.map((l) => ({
+    position: l.position,
+    label: l.label,
+    quantityThousandths: Math.round(Number(l.quantity) * 1000),
+    unitPriceCents: cents(l.unitPrice),
+    totalExclTaxCents: cents(l.totalExclTax),
+    vatRateBp: l.vatRateBp,
+    nature: l.nature,
+    vatExemption: l.vatExemption,
+  }))
+  const exemptions: Record<string, string> = {}
+  for (const l of lines) if (isVatExemption(l.vatExemption)) exemptions[l.vatExemption] = mentionOf(l.vatExemption, company.vatExemptionMention, day)
+  const buyerSiren = tiers?.siren ?? invoice.buyerSiren
+  const buyerVat = tiers?.vatNumber ?? invoice.buyerVatNumber
+  const professional = !!(buyerSiren || buyerVat)
+  const record: InvoiceRecord = {
+    number: invoice.number,
+    typeCode: invoice.typeCode,
+    issueDate: day,
+    dueDate: calendarDayOf(invoice.dueDate),
+    deliveryDate: calendarDayOf(invoice.deliveryDate),
+    currency: invoice.currency,
+    seller: {
+      name: company.name,
+      siren: company.siren,
+      siret: null,
+      vatNumber: franchise ? null : company.vatNumber,
+      address: addressOf(company.headquartersAddress ?? company.address),
+      legalInfo: legalInfoOf(company),
+    },
+    buyer: {
+      name: tiers?.name ?? 'Client',
+      siren: buyerSiren,
+      siret: tiers?.siret ?? null,
+      vatNumber: buyerVat,
+      address: addressOf(tiers?.address ?? null),
+      legalInfo: null,
+    },
+    deliveryAddress: deliveryAddressOf(invoice.deliveryAddress),
+    precedingInvoice: invoice.creditedInvoice?.number ? { number: invoice.creditedInvoice.number, issueDate: calendarDayOf(invoice.creditedInvoice.issueDate) as string } : null,
+    lines,
+    breakdown: invoice.vatBreakdown.map((b) => ({ vatRateBp: b.vatRateBp, baseCents: cents(b.baseAmount), vatCents: cents(b.vatAmount) })),
+    debitsOption: company.servicesVatOnDebits && !franchise,
+    prepaidCents: 0,
+    mentions: {
+      exemptions,
+      franchise: franchise ? franchiseMention(day) : null,
+      customerSelfAssesses: customerSelfAssesses({ lines, tiers: { vatNumber: buyerVat } }, day),
+      recoveryIndemnity: professional ? recoveryIndemnityMention(day) : null,
+    },
+  }
+  return { document: buildOutboundInvoice(record), invoiceId: invoice.id }
+}
