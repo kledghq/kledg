@@ -11,7 +11,7 @@
  * template).
  */
 
-import { fuelVatDeduction, vatDeductionExclusion, type ExcludedExpense } from '@kledg/law'
+import { cateringVatRate, fuelVatDeduction, vatDeductionExclusion, type ExcludedExpense } from '@kledg/law'
 import { DEBIT, frenchPercent, labelMatches, noVatLine, reducedVatLine, standardVatLine, TEMPLATE_VAT_ACCOUNTS, type RuleTemplate, type RuleTemplateLine, templateVatRates } from '../template'
 import { UBER_RIDES_PATTERN } from './label-patterns'
 import { SOURCES } from './sources'
@@ -26,6 +26,21 @@ const FUEL_SAMPLES = { match: ['CB TOTAL MKT FR 12/03', 'TOTALENERGIES RELAIS A6
 const RATES = templateVatRates()
 const NORMAL = frenchPercent(RATES.normal)
 const INTERMEDIATE = frenchPercent(RATES.intermediate)
+
+/**
+ * Rates of a meal served on the premises today (cateringVatRate of
+ * @kledg/law: CGI art. 279, m; CIBS art. L213-262 from 2027): the food, and
+ * the alcoholic drinks, with the article that sets them.
+ */
+const RESTAURANT = (() => {
+  const asOf = new Date().toISOString().slice(0, 10)
+  const [food, alcohol] = [false, true].map((alcoholicDrink) => {
+    const rule = cateringVatRate({ asOf, sale: 'on_premises', alcoholicDrink })
+    if (!rule.applicable) throw new Error(`Kledg ne connaît pas le taux de TVA de la restauration le ${asOf}.`)
+    return rule
+  })
+  return { foodRate: food.rateBp / 100, foodPercent: frenchPercent(food.rateBp / 100), alcoholPercent: frenchPercent(alcohol.rateBp / 100), article: food.sources[0].label }
+})()
 
 /**
  * Deductible share, in percent, of the VAT of diesel or petrol for a
@@ -163,10 +178,10 @@ export const TRAVEL_TEMPLATES: RuleTemplate[] = [
     category: 'repas',
     description: "Repas d'affaires au restaurant, en réceptions (6257).",
     conditions: [DEBIT, labelMatches('\\b(restaurant|resto|brasserie|bistrot?|trattoria|pizzeria)\\b', 'RESTAURANT, BRASSERIE, BISTROT, PIZZERIA')],
-    lines: [reducedVatLine('6257', RATES.intermediate)],
+    lines: [reducedVatLine('6257', RESTAURANT.foodRate)],
     vat: {
       treatment: 'reduced',
-      why: `Repas servis sur place : ${INTERMEDIATE} % sur la nourriture, ${NORMAL} % sur l'alcool (CGI art. 279, m) ; TVA déductible quand le repas est engagé dans l'intérêt de l'entreprise, avec une facture à son nom. Détectée par la banque, ${INTERMEDIATE} % sinon.`,
+      why: `Repas servis sur place : ${RESTAURANT.foodPercent} % sur la nourriture, ${RESTAURANT.alcoholPercent} % sur l'alcool (${RESTAURANT.article}) ; TVA déductible quand le repas est engagé dans l'intérêt de l'entreprise, avec une facture à son nom. Détectée par la banque, ${RESTAURANT.foodPercent} % sinon.`,
     },
     sources: [SOURCES.restaurantRate, SOURCES.restaurantDeduction],
     samples: { match: ['CB RESTAURANT LE MARAIS', 'BRASSERIE LIPP', 'PIZZERIA NAPOLI'], noMatch: ['CB RESTORATION HARDWARE'] },

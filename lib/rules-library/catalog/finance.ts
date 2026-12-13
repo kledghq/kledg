@@ -3,7 +3,8 @@
  * insurance. See docs/bibliotheque-de-regles.md to add one.
  */
 
-import { corporateTaxAccounts, otherTaxAccounts, vatAccountsFor } from '@kledg/law'
+import { corporateTaxAccounts, listedAccountFor, otherTaxAccounts, vatAccountsFor, type ListedAccountRole } from '@kledg/law'
+import { inForce, lawToday } from '@/lib/utils/law-format'
 import { CREDIT, DEBIT, detectedVatLine, exemptionToday, labelMatches, noVatLine, type RuleTemplate } from '../template'
 import { SOURCES } from './sources'
 
@@ -24,9 +25,9 @@ function insurer(id: string, name: string, pattern: string, words: string, match
     id,
     name: `${name} (assurance)`,
     category: 'assurance',
-    description: `Primes d'assurance ${name} prélevées sur le compte, en primes d'assurances (616).`,
+    description: `Primes d'assurance ${name} prélevées sur le compte, en primes d'assurances (${INSURANCE_ACCOUNT}).`,
     conditions: [DEBIT, labelMatches(pattern, words)],
-    lines: [noVatLine('616')],
+    lines: [noVatLine(INSURANCE_ACCOUNT)],
     vat: { treatment: 'none', why: INSURANCE_WHY },
     sources: [SOURCES.insurance],
     samples: { match, noMatch },
@@ -37,10 +38,18 @@ function insurer(id: string, name: string, pattern: string, words: string, match
  * Accounts PCG art. 1214-44 names, from @kledg/law: 444 État, impôts sur
  * les bénéfices (corporateTaxAccounts), 44551 TVA à décaisser
  * (vatAccountsFor 'toPay'), 63511 contribution économique territoriale
- * (otherTaxAccounts 'cet'). The other accounts of these templates (616,
- * 627, 6616, 431, 437, 467) are Kledg's choice among the accounts of the
- * list, checked by the catalog test.
+ * (otherTaxAccounts 'cet'). The accounts of the list named by what they
+ * record (listedAccountFor, PCG art. 1121-1, read when the catalogue loads):
+ * 616 primes d'assurances, 627 services bancaires, 6616 intérêts bancaires,
+ * 431 sécurité sociale, 437 autres organismes sociaux. Which operation goes
+ * to them, and 467 for the payouts of payment providers, is Kledg's choice.
  */
+const listed = (role: ListedAccountRole) => inForce(listedAccountFor(role, lawToday()), 'PCG art. 1121-1').account.number
+const INSURANCE_ACCOUNT = listed('insurancePremiums')
+const BANK_SERVICES_ACCOUNT = listed('bankServices')
+const BANK_INTEREST_ACCOUNT = listed('bankInterest')
+const SOCIAL_SECURITY_ACCOUNT = listed('socialSecurity')
+const OTHER_SOCIAL_BODIES_ACCOUNT = listed('otherSocialBodies')
 const CORPORATE_TAX_ACCOUNT = corporateTaxAccounts().state.number
 const VAT_TO_PAY_ACCOUNT = (() => {
   const { subdivision } = vatAccountsFor('toPay')
@@ -56,9 +65,9 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'qonto-frais',
     name: 'Abonnement et frais Qonto',
     category: 'frais-bancaires',
-    description: "Abonnement et frais de la banque en ligne Qonto, en services bancaires (627).",
+    description: `Abonnement et frais de la banque en ligne Qonto, en services bancaires (${BANK_SERVICES_ACCOUNT}).`,
     conditions: [DEBIT, labelMatches('\\bqonto\\b', 'QONTO')],
-    lines: [detectedVatLine('627')],
+    lines: [detectedVatLine(BANK_SERVICES_ACCOUNT)],
     vat: { treatment: 'detected', why: BANK_FEES_WHY },
     sources: [SOURCES.bankFees],
     samples: { match: ['Qonto', 'Frais Qonto - Abonnement Essential', 'QONTO SUBSCRIPTION'], noMatch: ['CB QONTOPIA SHOP'] },
@@ -67,9 +76,9 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'shine-frais',
     name: 'Abonnement et frais Shine',
     category: 'frais-bancaires',
-    description: 'Abonnement et frais de la banque en ligne Shine, en services bancaires (627).',
+    description: `Abonnement et frais de la banque en ligne Shine, en services bancaires (${BANK_SERVICES_ACCOUNT}).`,
     conditions: [DEBIT, labelMatches('\\bshine\\b', 'SHINE')],
-    lines: [detectedVatLine('627')],
+    lines: [detectedVatLine(BANK_SERVICES_ACCOUNT)],
     vat: { treatment: 'detected', why: BANK_FEES_WHY },
     sources: [SOURCES.bankFees],
     samples: { match: ['SHINE', 'Frais Shine Business', 'Abonnement SHINE PLUS'], noMatch: ['CB SUNSHINE BAKERY'] },
@@ -78,7 +87,7 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'frais-tenue-de-compte',
     name: 'Frais de tenue de compte et cotisations carte',
     category: 'frais-bancaires',
-    description: "Frais de tenue de compte, cotisations de carte, commissions d'intervention et frais de virement des banques, en services bancaires (627).",
+    description: `Frais de tenue de compte, cotisations de carte, commissions d'intervention et frais de virement des banques, en services bancaires (${BANK_SERVICES_ACCOUNT}).`,
     conditions: [
       DEBIT,
       labelMatches(
@@ -86,7 +95,7 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
         'FRAIS TENUE DE COMPTE, COTISATION CARTE, COMMISSION D’INTERVENTION, FRAIS BANCAIRES',
       ),
     ],
-    lines: [detectedVatLine('627')],
+    lines: [detectedVatLine(BANK_SERVICES_ACCOUNT)],
     vat: { treatment: 'detected', why: BANK_FEES_WHY },
     sources: [SOURCES.bankFees],
     samples: { match: ['FRAIS TENUE DE COMPTE', 'COTISATION CARTE VISA BUSINESS', "COMMISSION D'INTERVENTION 12/03"], noMatch: ['CB FRAISIER PATISSERIE', 'FRAIS DE PORT CLIENT'] },
@@ -95,9 +104,9 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'agios',
     name: 'Agios et intérêts débiteurs',
     category: 'frais-bancaires',
-    description: 'Agios et intérêts du découvert prélevés par la banque, en intérêts bancaires (6616).',
+    description: `Agios et intérêts du découvert prélevés par la banque, en intérêts bancaires (${BANK_INTEREST_ACCOUNT}).`,
     conditions: [DEBIT, labelMatches('\\b(agios|int.r.ts d.biteurs)\\b', 'AGIOS, INTERETS DEBITEURS')],
-    lines: [noVatLine('6616')],
+    lines: [noVatLine(BANK_INTEREST_ACCOUNT)],
     vat: { treatment: 'none', why: `Intérêts : opération de crédit exonérée de TVA (${CREDIT_EXEMPTION.provision}).` },
     sources: [SOURCES.bankFees],
     samples: { match: ['AGIOS TRIMESTRIELS', 'INTERETS DEBITEURS 3EME TRIM', 'Intérêts débiteurs'], noMatch: ['INTERETS CREDITEURS'] },
@@ -166,9 +175,9 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     name: 'URSSAF',
     category: 'social',
     description:
-      "Cotisations payées à l'URSSAF : le paiement solde la dette sociale de la paie (431). Sans paie dans Kledg (cotisations du dirigeant non salarié), remplacez le compte par 646.",
+      `Cotisations payées à l'URSSAF : le paiement solde la dette sociale de la paie (${SOCIAL_SECURITY_ACCOUNT}). Sans paie dans Kledg (cotisations du dirigeant non salarié), remplacez le compte par 646.`,
     conditions: [DEBIT, labelMatches('\\burssaf\\b', 'URSSAF')],
-    lines: [noVatLine('431')],
+    lines: [noVatLine(SOCIAL_SECURITY_ACCOUNT)],
     vat: { treatment: 'none', why: "Les cotisations sociales ne sont la contrepartie d'aucune prestation : elles sont hors du champ de la TVA." },
     sources: [SOURCES.scope],
     samples: { match: ['PRLV SEPA URSSAF ILE DE FRANCE', 'URSSAF RHONE ALPES', 'Urssaf cotisations'], noMatch: ['VIR SEPA URSULA MARTIN'] },
@@ -177,9 +186,9 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'retraite-complementaire',
     name: 'Retraite complémentaire et prévoyance',
     category: 'social',
-    description: 'Cotisations payées aux caisses de retraite complémentaire et de prévoyance, en dettes envers les autres organismes sociaux (437).',
+    description: `Cotisations payées aux caisses de retraite complémentaire et de prévoyance, en dettes envers les autres organismes sociaux (${OTHER_SOCIAL_BODIES_ACCOUNT}).`,
     conditions: [DEBIT, labelMatches('\\b(malakoff|ag2r|klesia|humanis|pro btp|agirc|arrco|apicil|audiens|irp auto)\\b', 'MALAKOFF, AG2R, KLESIA, PRO BTP, APICIL, AUDIENS')],
-    lines: [noVatLine('437')],
+    lines: [noVatLine(OTHER_SOCIAL_BODIES_ACCOUNT)],
     vat: { treatment: 'none', why: "Les cotisations sociales ne sont la contrepartie d'aucune prestation : elles sont hors du champ de la TVA." },
     sources: [SOURCES.scope],
     samples: { match: ['PRLV SEPA MALAKOFF HUMANIS', 'AG2R LA MONDIALE', 'KLESIA RETRAITE'], noMatch: ['CB KLEBER SPORT'] },
