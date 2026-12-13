@@ -16,6 +16,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { EmptyState, Field, HelpTip } from '@/components/shared'
 import { commonVatRatesBp, formatVatRate } from '@/lib/invoices/amounts'
+import { vatRates } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
 import {
   ALLOCATION_KEY_LABELS,
   DEFAULT_COST_PREFIXES,
@@ -79,7 +81,11 @@ function initialState(convention?: ConventionView): FormState {
       excludedPrefixes: DEFAULT_EXCLUDED_PREFIXES.map((e) => e.prefix).join(', '),
       fixedAmountCents: null,
       allocationKey: 'EQUAL',
-      vatRateBp: '2000',
+      // The normal rate of mainland France today (vatRates of @kledg/law); empty, to choose, when no rule is held
+      vatRateBp: (() => {
+        const rates = vatRates({ asOf: lawToday(), territory: 'mainland' })
+        return rates.applicable ? String(rates.normalBp) : ''
+      })(),
       revenueAccountCode: DEFAULT_REVENUE_ACCOUNT,
       expenseAccountCode: DEFAULT_EXPENSE_ACCOUNT,
       invoicePrefix: DEFAULT_INVOICE_PREFIX,

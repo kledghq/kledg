@@ -15,6 +15,7 @@ import { answersFor, categoriesForSide, CATEGORY_GROUPS, findCategory, searchTex
 import { buildPostingLines, isExploitantMeal, questionApplies, resolvePosting, type Answers } from '@/lib/simple/posting'
 import { MealSplitNote } from '@/components/features/expense-reports/meal-split-note'
 import type { ExpenseToReview } from '@/lib/simple/expenses-to-review.service'
+import { vatDueRule } from '@kledg/law'
 
 export interface CategoryChoice {
   categoryId: string
@@ -73,8 +74,11 @@ function CategoryDialogBody({ expense, onOpenChange, onConfirm, onReceipt, initi
           exploitantMeal: { year: Number(expense.date.slice(0, 4)) },
         }).mealSplit ?? null)
       : null
-  // A service of a supplier established outside France: its self-assessed VAT is due on the day it was performed (CGI art. 269, 2, b bis)
-  const selfAssessed = resolution?.status === 'ready' && resolution.posting.vatRule === 'self-assessed' && resolution.kind !== 'other'
+  // A service of a supplier established outside France: its self-assessed VAT is due when the service is performed
+  // (vatDueRule of @kledg/law: CGI art. 269, 2, b bis; CIBS art. L214-7 from 2027), so the day of the service is asked.
+  // Without a rule held for the day of the payment, the day is still asked.
+  const selfAssessedRule = vatDueRule({ asOf: expense.date.slice(0, 10), operation: 'reverse_charged_services' })
+  const selfAssessed = resolution?.status === 'ready' && resolution.posting.vatRule === 'self-assessed' && resolution.kind !== 'other' && (!selfAssessedRule.applicable || selfAssessedRule.dueOn === 'supply')
   const mealUnknown = expense.mealRule === 'unknown' && resolution?.status === 'ready' && isExploitantMeal(resolution.answers)
 
   return (
