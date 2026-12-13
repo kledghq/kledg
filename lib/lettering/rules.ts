@@ -20,6 +20,7 @@
  * banks 5) are not offered.
  */
 
+// LAW-MISSING: the comptes de tiers that can be lettered, PCG art. 1214-40 and 1214-46 (liste des comptes)
 /** Account number prefixes whose lines can be lettered. */
 export const LETTERABLE_PREFIXES = ['40', '41', '421', '425', '455', '467', '471', '472', '473', '474', '475'] as const
 

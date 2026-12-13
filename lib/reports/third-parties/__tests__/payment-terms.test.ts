@@ -8,21 +8,18 @@
  */
 
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
-import { sectorPaymentDueDate } from '@kledg/law'
 import {
   capPaymentTerms,
   daysBetween,
   DEFAULT_PAYMENT_TERMS,
   describePaymentTerms,
   dueDateOf,
-  MAX_END_OF_MONTH_DAYS,
-  MAX_PAYMENT_DAYS,
+  generalCapDays,
   MAX_TERMS_DAYS,
   paymentTermsErrors,
   paymentTermsWarnings,
   sectorMaxDueDate,
   sectorsWithShorterCap,
-  PAYMENT_SECTOR_CHOICES,
   paymentSectorOf,
   sectorTermsWarning,
   shorterSectorCapsNotice,
@@ -54,7 +51,7 @@ describe.each(['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles'])('payment ter
   })
 
   it('computes terms beyond the general cap of 60 days as agreed (L441-11 II 10°: 95 days for toys; L441-12: 90 days for exports)', () => {
-    expect(MAX_PAYMENT_DAYS).toBe(60)
+    expect(generalCapDays().days).toBe(60)
     expect(dueDateOf('2026-01-01', { days: 90, endOfMonth: false })).toBe('2026-04-01')
     expect(dueDateOf('2026-01-01', { days: 95, endOfMonth: false })).toBe('2026-04-06')
     expect(capPaymentTerms({ days: 90, endOfMonth: false })).toEqual({ days: 90, endOfMonth: false })
@@ -64,7 +61,7 @@ describe.each(['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles'])('payment ter
   })
 
   it('computes "45 jours fin de mois" as 45 days then the end of that month, capped at 45 days', () => {
-    expect(MAX_END_OF_MONTH_DAYS).toBe(45)
+    expect(generalCapDays().endOfMonthDays).toBe(45)
     // 10 January + 45 days = 24 February, end of month 28 February (2026 is not a leap year)
     expect(dueDateOf('2026-01-10', { days: 45, endOfMonth: true })).toBe('2026-02-28')
     expect(dueDateOf('2028-01-10', { days: 45, endOfMonth: true })).toBe('2028-02-29')
@@ -110,8 +107,8 @@ describe.each(['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles'])('payment ter
 /**
  * GAPS 62. Code de commerce art. L441-11, II, 1° to 5°
  * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048639492,
- * from 2027-01-01 LEGIARTI000053151438). payment-terms.ts keeps the caps
- * local (client components import it): compared with `sectorPaymentDueDate`.
+ * from 2027-01-01 LEGIARTI000053151438). payment-terms.ts calls
+ * `sectorPaymentDueDate` of @kledg/law.
  */
 describe('shorter sector caps (L441-11, II)', () => {
   it('computes the cap of each sector from the delivery or the invoice', () => {
@@ -128,32 +125,12 @@ describe('shorter sector caps (L441-11, II)', () => {
     expect(sectorMaxDueDate('nonPerishableFarmProducts', '2026-03-12', { deliveryDay: '2026-03-02', issuedByBuyer: true })).toBe('2026-05-01')
     // 5°: thirty days after the invoice date
     expect(sectorMaxDueDate('transport', '2026-12-15')).toBe('2027-01-14')
-    // Before 2021-11-01 the 1° counted from the décade in every case: not computed
-    expect(sectorMaxDueDate('perishableFood', '2021-10-31')).toBeNull()
+    // Before 2021-11-01 the 1° counted from the end of the décade of delivery in every case (wording of 2019)
+    expect(sectorMaxDueDate('perishableFood', '2021-10-31', { deliveryDay: '2021-10-25' })).toBe('2021-11-30')
+    // Before the first wording of L441-11 held (2019-04-26): no cap computed
+    expect(sectorMaxDueDate('perishableFood', '2019-01-01')).toBeNull()
   })
 
-  it('gives the cap of the Catala rule (sectorPaymentDueDate) for every sector, invoice day and delivery lag', () => {
-    let compared = 0
-    const days = ['2021-11-01', '2023-12-31', '2024-01-01', '2024-02-09', '2024-02-10', '2024-02-11', '2024-02-20', '2024-02-21', '2024-02-29', '2025-01-31', '2026-12-13', '2026-12-31', '2027-01-01', '2027-06-30']
-    for (const sector of PAYMENT_SECTOR_CHOICES) {
-      for (const asOf of days) {
-        for (const lag of [0, 1, 9, 11, 25, 40]) {
-          for (const periodic of [false, true]) {
-            for (const issuedByBuyer of [false, true]) {
-              const deliveryDate = new Date(Date.UTC(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)) - 1, Number(asOf.slice(8)) - lag)).toISOString().slice(0, 10)
-              const law = sectorPaymentDueDate({ asOf, sector, deliveryDate, periodic, issuedByBuyer })
-              if (!law.applicable) throw new Error(`no rule on ${asOf}`)
-              expect(law.sectorNamed).toBe(true)
-              expect(law.expressAgreementRequired).toBe(false)
-              expect(sectorMaxDueDate(sector, asOf, { deliveryDay: deliveryDate, periodic, issuedByBuyer }), `${sector} ${asOf} -${lag} ${periodic} ${issuedByBuyer}`).toBe(law.maxDueDate)
-              compared++
-            }
-          }
-        }
-      }
-    }
-    expect(compared).toBe(5 * days.length * 6 * 2 * 2)
-  })
 
   it('names the sectors whose cap the terms can exceed', () => {
     expect(sectorsWithShorterCap({ days: 20, endOfMonth: false })).toEqual([])

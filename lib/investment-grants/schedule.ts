@@ -37,6 +37,8 @@
  *   income; the account can be changed per grant.
  */
 
+import { investmentGrantShare, investmentGrantTransfer } from '@kledg/law'
+// Kept: the linear plan of a grant whose asset is not in the register is lib/fixed-assets' (another agent's area)
 import { buildDepreciationPlan, sumPlanCentsForPeriod } from '@/lib/fixed-assets/depreciation-plan'
 import { isoDateToUtc } from '@/lib/utils/date'
 import { fromCents } from '@/lib/utils/money'
@@ -86,18 +88,11 @@ export interface ScheduleContext {
   asset?: FinancedAsset | null
 }
 
-/** Share `numerator / denominator` of `amountCents`, rounded half up, between 0 and the amount. */
-function prorata(amountCents: number, numerator: number, denominator: number): number {
-  if (denominator <= 0 || numerator <= 0) return 0
-  if (numerator >= denominator) return amountCents
-  return Math.round((amountCents * numerator) / denominator)
-}
-
 /**
  * Part of the grant that should be in the result at the end of the fiscal
- * year (cumulative, in cents). Nothing before the year the grant is
- * awarded; the whole grant once the financed asset is sold (CGI art. 42
- * septies).
+ * year (cumulative, in cents): investmentGrantTransfer of @kledg/law (PCG
+ * art. 312-1). Nothing before the year the grant is awarded; the whole
+ * grant once the financed asset is sold (CGI art. 42 septies).
  */
 export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, context: ScheduleContext): number {
   const amount = terms.amountCents
@@ -106,9 +101,10 @@ export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, c
     case 'ASSET': {
       const asset = context.asset
       if (!asset) return 0
+      // LAW-MISSING: the balance of the grant taken into the result when the financed asset leaves, PCG art. 312-1 and CGI art. 42 septies, 1 (accounting side)
       if (asset.disposed) return amount
-      if (!asset.depreciable) return 0
-      return prorata(amount, asset.depreciatedCents, asset.baseCents)
+      if (!asset.depreciable || asset.baseCents <= 0) return 0
+      return investmentGrantTransfer({ amountCents: amount, asset: { depreciableBaseCents: asset.baseCents, depreciationCents: Math.max(0, asset.depreciatedCents) } }).cumulativeCents
     }
     case 'LINEAR': {
       const years = terms.durationYears ?? 0
@@ -123,13 +119,16 @@ export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, c
         decliningCoefficient: null,
         depreciationStartDate: isoDateToUtc(terms.grantedOn),
       })
-      return Math.min(amount, sumPlanCentsForPeriod(plan, plan.start, isoDateToUtc(year.endDate)))
+      const depreciated = Math.min(amount, sumPlanCentsForPeriod(plan, plan.start, isoDateToUtc(year.endDate)))
+      return investmentGrantTransfer({ amountCents: amount, asset: { depreciableBaseCents: amount, depreciationCents: depreciated } }).cumulativeCents
     }
     case 'INALIENABILITY':
     case 'TENTHS': {
-      const years = terms.spreading === 'TENTHS' ? 10 : (terms.durationYears ?? 0)
-      const elapsed = year.year - context.grantYear + 1
-      return prorata(amount, elapsed, years)
+      const inalienabilityYears = terms.spreading === 'TENTHS' ? null : (terms.durationYears ?? 0)
+      if (inalienabilityYears !== null && inalienabilityYears <= 0) return 0
+      const yearsElapsed = year.year - context.grantYear + 1
+      if (yearsElapsed <= 0) return 0
+      return investmentGrantTransfer({ amountCents: amount, asset: null, inalienabilityYears, yearsElapsed }).cumulativeCents
     }
   }
 }
@@ -139,12 +138,31 @@ export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, c
  * fiscal year under the option of CGI art. 42 septies, 1 (cumulative, in
  * cents). The same as the accounting schedule, except the tenths of a
  * non-depreciable asset without an inalienability clause: "dix années
- * suivant celle de l'attribution", nothing in the year of the grant.
+ * suivant celle de l'attribution", nothing in the year of the grant. The
+ * tenths are the shares of investmentGrantShare of @kledg/law, added up
+ * from the year of the grant under the version in force at this closing;
+ * a closing before the first version it holds throws.
  */
 export function taxCumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, context: ScheduleContext): number {
   if (terms.spreading !== 'TENTHS') return cumulativeTransferCents(terms, year, context)
   if (terms.amountCents <= 0 || terms.grantedOn > year.endDate) return 0
-  return prorata(terms.amountCents, year.year - context.grantYear, 10)
+  let taxed = 0
+  for (let exerciceYear = context.grantYear; exerciceYear <= year.year; exerciceYear++) {
+    const share = investmentGrantShare({
+      asOf: year.endDate,
+      grantCents: terms.amountCents,
+      asset: { kind: 'nonDepreciable' },
+      costCents: 0,
+      depreciationCents: 0,
+      grantYear: context.grantYear,
+      exerciceYear,
+      disposedDuringExercice: false,
+      alreadyTaxedCents: taxed,
+    })
+    if (!share.applicable) throw new RangeError(`No rule of CGI art. 42 septies on ${year.endDate}`)
+    taxed += share.shareCents
+  }
+  return taxed
 }
 
 /**
@@ -181,6 +199,7 @@ export function transferLines(
   ]
 }
 
+// LAW-MISSING: accounts 131, 139 and 747, PCG book IV (liste des comptes, ANC 2014-03 as amended by ANC 2022-06)
 export const GRANT_ACCOUNTS = {
   grant: { code: '131', label: 'Subventions d\'investissement octroyées' },
   transfer: { code: '139', label: 'Subventions d\'investissement inscrites au compte de résultat' },

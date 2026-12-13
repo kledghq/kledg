@@ -28,12 +28,15 @@
  *   are silent (C. civ. 1852, LEGIARTI000006444292).
  * - EURL and SASU: the associé unique decides alone (L223-31, L227-9).
  *
- * The dates and fractions are local (the approval form imports types from
- * this folder); the tests compare the outcomes with the Catala rules of
- * @kledg/law (`sarlOrdinaryVote`, `saOrdinaryMeetingVote`,
- * `civilCompanyDecision`).
+ * The outcomes are the Catala rules of @kledg/law (`sarlOrdinaryVote`,
+ * `saOrdinaryMeetingVote`, `civilCompanyDecision`, `sarlStatutesAmendment`)
+ * read on the day of the decision (today when not given). On a day before
+ * the first version they hold, Kledg does not decide (`adopted` null). The
+ * quorums the statuts may raise and the SA extraordinary decision are
+ * Kledg's.
  */
 
+import { civilCompanyDecision, saOrdinaryMeetingVote, sarlOrdinaryVote, sarlStatutesAmendment } from '@kledg/law'
 import type { ApprovalRegime } from './legal-regime'
 import type { ApprovalDetails, VoteInput } from './schemas'
 
@@ -59,12 +62,20 @@ export interface VoteContext {
   presentHolders?: number
 }
 
-/** First day of the SA majority "of the votes cast" (loi n° 2019-744 of 19 July 2019, in force 21 July 2019). */
-export const SA_VOTES_CAST_FROM = '2019-07-21'
+const todayIso = () => new Date().toISOString().slice(0, 10)
+const dayOf = (context: Pick<VoteContext, 'decisionDay'>) => context.decisionDay ?? todayIso()
 
-/** Whether the SA majority counts the votes cast only (true) or every vote present or represented (false). */
-const saVotesCast = (context: Pick<VoteContext, 'decisionDay'>) => !context.decisionDay || context.decisionDay >= SA_VOTES_CAST_FROM
+/**
+ * Whether the SA majority counts the votes cast only (true, from 21 July
+ * 2019) or every vote present or represented (false): asked to
+ * saOrdinaryMeetingVote with one vote for and two abstentions out of three.
+ */
+const saVotesCast = (context: Pick<VoteContext, 'decisionDay'>) => {
+  const law = saOrdinaryMeetingVote({ asOf: dayOf(context), votingShares: 3, presentShares: 3, votesFor: 1, votesAgainst: 0 })
+  return !law.applicable || law.adopted
+}
 
+// LAW-MISSING: the legal quorum of the SA ordinary meeting as a figure (one fifth), Code de commerce art. L225-98 al. 2 (saOrdinaryMeetingVote only says whether it is met)
 /** SA quorum on first call, in percent: one fifth, or the higher quorum of the statuts. */
 const saQuorumPercent = (context: Pick<VoteContext, 'saStatutoryQuorumPercent'>) => Math.max(20, context.saStatutoryQuorumPercent ?? 0)
 
@@ -142,6 +153,7 @@ function saQuorumText(context: Pick<VoteContext, 'saStatutoryQuorumPercent'>): s
   return percent > 20 ? `${String(percent).replace('.', ',')}\u00a0%, quorum fixé par les statuts,` : 'le cinquième'
 }
 
+// LAW-MISSING: quorums of the SA extraordinary meeting, Code de commerce art. L225-96 al. 2 (sarlStatutesAmendment holds those of the SARL)
 /** Legal quorums of an extraordinary decision, in percent: a quarter on first call, a fifth on second call (L225-96 al. 2, L223-30 al. 3). */
 export const EXTRAORDINARY_QUORUM_PERCENT = { firstCall: 25, secondCall: 20 } as const
 
@@ -172,16 +184,38 @@ export function voteOutcome(regime: ApprovalRegime, context: VoteContext, vote: 
   const abstain = vote.unanimous ? 0 : vote.abstain
   if (forVotes + against + abstain === 0) return { adopted: null, quorumMet: quorum, wording: '' }
 
+  const asOf = dayOf(context)
+  const undecided = { adopted: null, quorumMet: quorum, wording: '' }
   let adopted: boolean
   switch (regime.majority) {
-    case 'sarl':
+    case 'sarl': {
       // L223-29 al. 2: the majority of the votes cast on a second consultation, "sauf stipulation contraire des statuts"
-      adopted = context.secondCall && !context.statutesExcludeSecondConsultation ? forVotes > against : forVotes * 2 > context.totalVotes
+      const law = sarlOrdinaryVote({
+        asOf,
+        totalParts: context.totalVotes,
+        votesFor: forVotes,
+        votesAgainst: against,
+        secondConsultation: context.secondCall,
+        statutesExcludeSecondConsultation: context.statutesExcludeSecondConsultation ?? false,
+      })
+      if (!law.applicable) return undecided
+      adopted = law.adopted
       break
-    case 'sa':
+    }
+    case 'sa': {
       // L225-98 al. 3: votes cast from 21 July 2019; before, every vote present or represented (an abstention counts against)
-      adopted = saVotesCast(context) ? forVotes > against : forVotes * 2 > context.presentVotes
+      const law = saOrdinaryMeetingVote({
+        asOf,
+        votingShares: context.totalVotes,
+        presentShares: context.presentVotes,
+        votesFor: forVotes,
+        votesAgainst: against,
+        secondCall: context.secondCall,
+      })
+      if (!law.applicable) return undecided
+      adopted = law.adopted
       break
+    }
     case 'statutes': {
       const rule = context.statutoryRule
       if (!rule) {
@@ -189,10 +223,14 @@ export function voteOutcome(regime: ApprovalRegime, context: VoteContext, vote: 
         if (regime.form !== 'SCI') return { adopted: null, quorumMet: quorum, wording: '' }
         // Société civile: unanimity of the associés when the statuts are silent (C. civ. 1852), counted by head:
         // every associé takes part and none votes against or abstains.
-        adopted =
-          context.totalHolders !== undefined && context.presentHolders !== undefined
-            ? context.totalHolders > 0 && context.presentHolders === context.totalHolders && against === 0 && abstain === 0 && forVotes === context.presentVotes
-            : forVotes === context.totalVotes
+        const byHead = context.totalHolders !== undefined && context.presentHolders !== undefined
+        const everyoneFor = byHead
+          ? context.presentHolders === context.totalHolders && against === 0 && abstain === 0 && forVotes === context.presentVotes
+          : forVotes === context.totalVotes
+        const totalAssociates = byHead ? (context.totalHolders as number) : context.totalVotes
+        const law = civilCompanyDecision({ asOf, statutesSetRule: false, totalAssociates, associatesFor: everyoneFor ? totalAssociates : 0 })
+        if (!law.applicable || law.adopted === null) return undecided
+        adopted = totalAssociates > 0 && law.adopted
         break
       }
       if (rule.kind === 'unanimity') {
@@ -256,8 +294,20 @@ export function extraordinaryOutcome(regime: ApprovalRegime, context: VoteContex
   const abstain = vote.unanimous ? 0 : vote.abstain
   if (forVotes + against + abstain === 0) return { adopted: null, quorumMet: quorum, wording: '' }
   let adopted: boolean | null
-  if (former) adopted = forVotes * 4 >= context.totalVotes * 3
-  else if (regime.majority === 'sarl') adopted = forVotes * 3 >= context.presentVotes * 2
+  if (regime.majority === 'sarl') {
+    // L223-30: the user says whether the SARL was formed on or before 3 August 2005 (al. 2) or after (al. 3)
+    const law = sarlStatutesAmendment({
+      asOf: dayOf(context),
+      decision: 'other',
+      formedOn: former ? '2005-08-03' : '2005-08-04',
+      totalParts: context.totalVotes,
+      presentParts: context.presentVotes,
+      votesFor: forVotes,
+      secondCall: context.secondCall,
+    })
+    adopted = law.applicable ? law.adopted : null
+  }
+  // LAW-MISSING: two thirds of the votes cast at the SA extraordinary meeting, Code de commerce art. L225-96 al. 3
   else if (regime.majority === 'sa') adopted = forVotes * 3 >= (forVotes + against) * 2
   else adopted = forVotes === context.totalVotes ? true : null
   return { adopted, quorumMet: quorum, wording: resultWording(adopted, vote.unanimous, forVotes, against, abstain) }

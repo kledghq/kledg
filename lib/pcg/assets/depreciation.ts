@@ -10,8 +10,12 @@
  * This module only checks the terms of a plan. The plan itself (prorata
  * temporis from the start date, in cents, linear or declining) is computed
  * by lib/fixed-assets/depreciation-plan.ts: the calculators that stood here
- * counted whole years of 365 days without prorata and were removed.
+ * counted whole years of 365 days without prorata and were removed. The
+ * depreciable amount of art. 214-4 is the Catala rule of @kledg/law
+ * (`depreciableAmount`).
  */
+
+import { depreciableAmount } from '@kledg/law'
 
 export type DepreciationMethod = 'linear' | 'declining' | 'units-of-production'
 
@@ -21,8 +25,8 @@ export interface DepreciationPlan {
   method: DepreciationMethod
   usefulLife: number // Durée d'utilisation en années (Art. 214-1)
   usefulLifeUnlimited: boolean // Durée d'utilisation non limitée (Art. 214-1)
-  residualValue: number // Valeur résiduelle (Art. 214-4)
-  acquisitionCost: number
+  residualValue: number // Valeur résiduelle (Art. 214-4), en euros
+  acquisitionCost: number // En euros
   startDate: Date
   endDate?: Date
 }
@@ -54,7 +58,12 @@ export function validateDepreciationPlan(plan: DepreciationPlan): {
     errors.push('La valeur résiduelle ne peut pas être négative')
   }
   
-  if (plan.residualValue >= plan.acquisitionCost) {
+  // Art. 214-4: nothing left to depreciate once the residual value is taken off
+  if (plan.residualValue >= 0 && depreciableAmount({
+    grossCents: Math.round(plan.acquisitionCost * 100),
+    residualCents: Math.round(plan.residualValue * 100),
+    residualSignificantAndMeasurable: true,
+  }).amountCents <= 0) {
     errors.push('La valeur résiduelle ne peut pas être supérieure ou égale au coût d\'acquisition')
   }
   

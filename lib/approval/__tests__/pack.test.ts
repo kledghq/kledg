@@ -11,8 +11,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { accountsConfidentiality, managementReport, priorDividendsRecall, sarlRemoteParticipantsCounted, sarlWrittenConsultationAllowed } from '@kledg/law'
-import { buildApprovalPack, SARL_WRITTEN_ACCOUNTS_FROM, type DocumentId } from '../pack'
+import { buildApprovalPack, type DocumentId } from '../pack'
 import { buildDocument } from '../documents/build'
 import { renderMarkdown } from '../documents/markdown'
 import { eur } from '../documents/model'
@@ -95,14 +94,8 @@ describe('written consultation and remote participants of a SARL (GAPS 56, 57; C
     const from = at('2024-09-14')
     expect(from.decisionMode).toBe('written')
     expect(from.warnings.join(' ')).not.toMatch(/Jusqu'au 13 septembre 2024/)
-    // Same days as the Catala rule
-    for (const [asOf, allowed] of [['2024-09-13', false], ['2024-09-14', true]] as const) {
-      const law = sarlWrittenConsultationAllowed({ asOf, statutesAllowIt: true, accountsApproval: true })
-      expect(law.applicable && law.allowed).toBe(allowed)
-      expect(asOf >= SARL_WRITTEN_ACCOUNTS_FROM).toBe(allowed)
-    }
-    const noClause = sarlWrittenConsultationAllowed({ asOf: '2026-06-15', statutesAllowIt: false, accountsApproval: true })
-    expect(noClause.applicable && noClause.allowed).toBe(false)
+    // Before the first wording Kledg holds (2017), an assembly too
+    expect(at('2016-06-15').decisionMode).toBe('meeting')
     // A SAS is not bound by L223-27
     const sas = buildApprovalPack(contextFor('SAS', { fiscalYear: fy2023, today: '2024-10-01' }), complete({ decisionMode: 'written', meeting: { ...complete().meeting, date: '2024-06-15', convocationDate: '2024-05-20' } }))
     expect(sas.decisionMode).toBe('written')
@@ -116,8 +109,6 @@ describe('written consultation and remote participants of a SARL (GAPS 56, 57; C
     const sarl = buildApprovalPack(contextFor('SARL'), complete({ attendance }))
     expect(sarl.presentVotes).toBe(600)
     expect(sarl.warnings.join(' ')).toMatch(/ne sont pas réputés présents quand l'assemblée délibère sur les comptes annuels/)
-    const law = sarlRemoteParticipantsCounted({ asOf: '2026-06-15', statutesProvideIt: true, decidesOnAccounts: true })
-    expect(law.applicable && law.counted).toBe(false)
     // An SA or a SAS counts them (statuts)
     expect(buildApprovalPack(contextFor('SAS'), complete({ attendance })).presentVotes).toBe(1000)
   })
@@ -138,14 +129,8 @@ describe('recall of the dividends of the three previous exercices (GAPS 81, CGI 
     expect(md).toContain(`exercice 2023\u00a0: ${eur(150_000)}, dont ${eur(100_000)} éligibles à l'abattement de 40\u00a0% mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(50_000)} non éligibles`)
     expect(md).toContain('exercice 2024\u00a0: aucun dividende')
     expect(markdownOf('SARL', 'management-report')).toContain(`dont ${eur(100_000)} éligibles`)
-    // Same figures as the Catala rule
-    const law = priorDividendsRecall({ asOf: '2026-06-15', distributedCents: 150_000, eligibleCents: 100_000 })
-    if (!law.applicable) throw new Error('no rule')
-    expect(law).toMatchObject({ exercices: 3, allowanceBp: 4000, notEligibleCents: 50_000 })
     // Above 2^31 cents
-    const big = priorDividendsRecall({ asOf: '2026-06-15', distributedCents: 9_000_000_000, eligibleCents: 2_500_000_001 })
     const bigMd = markdownOf('SARL', 'decision', { priorDividends: [{ year: 2024, amountCents: 9_000_000_000, eligibleCents: 2_500_000_001 }, { year: 2023, amountCents: 0 }, { year: 2022, amountCents: 0 }] })
-    expect(big.applicable && big.notEligibleCents).toBe(6_499_999_999)
     expect(bigMd).toContain(`dont ${eur(2_500_000_001)} éligibles`)
     expect(bigMd).toContain(`et ${eur(6_499_999_999)} non éligibles`)
   })
@@ -485,14 +470,19 @@ describe('management report and confidentiality (L232-1 IV, L232-25)', () => {
     expect(available({ size: { category: 'micro', employees: 2 } }, { company: { ...contextFor('SARL').company, isHolding: true } })).toEqual(['none', 'income_statement', 'simplified'])
   })
 
-  it('gives the options of the Catala rule (accountsConfidentiality) for every category, group and exclusion', () => {
+  it('gives the options of L232-25 for every category, group and exclusion', () => {
     // C. com. L232-25: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000038611013
     for (const category of ['micro', 'small', 'medium', 'large'] as const) {
       for (const groupMember of [false, true]) {
         for (const excludedEntity of [false, true]) {
           for (const isHolding of [false, true]) {
-            const law = accountsConfidentiality({ asOf: '2026-07-20', category, excludedEntity, holdsSecurities: isHolding, groupMember })
-            if (!law.applicable) throw new Error('no rule')
+            // Al. 1: micro, not excluded, not managing securities; al. 2: small (micro included), not excluded, not in a group;
+            // al. 3: medium (smaller ones included), not excluded, not in a group
+            const law = {
+              annualAccounts: category === 'micro' && !excludedEntity && !isHolding,
+              incomeStatement: (category === 'micro' || category === 'small') && !excludedEntity && !groupMember,
+              simplifiedPresentation: category !== 'large' && !excludedEntity && !groupMember,
+            }
             const choices = buildApprovalPack(
               contextFor('SARL', { company: { ...contextFor('SARL').company, isHolding } }),
               complete({ size: { category, employees: 10 }, groupMember, excludedEntity }),
@@ -518,11 +508,16 @@ describe('management report and confidentiality (L232-1 IV, L232-25)', () => {
     expect(inWindow.reason).toMatch(/entre le 1er janvier et le 2 mai 2025.*petites entreprises au sens de l’article L\. 230-1/)
     expect(report('micro', '2025-05-03', '2025-05-20').required).toBe(false)
     expect(report('small', '2025-03-01', '2025-03-20').required).toBe(false)
-    for (const [asOf, category] of [['2024-12-31', 'micro'], ['2025-01-01', 'micro'], ['2025-05-02', 'micro'], ['2025-05-03', 'micro'], ['2025-03-01', 'small'], ['2026-06-15', 'micro']] as const) {
-      const law = managementReport({ asOf, category, excludedEntity: false, holdsSecurities: false })
-      if (!law.applicable) throw new Error(`no rule on ${asOf}`)
+    for (const [asOf, category, required] of [
+      ['2024-12-31', 'micro', false],
+      ['2025-01-01', 'micro', true],
+      ['2025-05-02', 'micro', true],
+      ['2025-05-03', 'micro', false],
+      ['2025-03-01', 'small', false],
+      ['2026-06-15', 'micro', false],
+    ] as const) {
       const ours = buildApprovalPack(contextFor('SARL', { fiscalYear: fy2024, today: '2026-12-01' }), complete({ size: { category, employees: 2 }, meeting: { ...complete().meeting, convocationDate: asOf, date: asOf } })).managementReport.required
-      expect(ours, `${asOf} ${category}`).toBe(!law.exempt)
+      expect(ours, `${asOf} ${category}`).toBe(required)
     }
   })
 

@@ -5,7 +5,6 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { civilCompanyDecision, saOrdinaryMeetingVote, sarlOrdinaryVote } from '@kledg/law'
 import { regimeOf } from '../legal-regime'
 import { majorityRuleText, quorumMet, voteOutcome, type VoteContext } from '../votes'
 
@@ -92,7 +91,8 @@ it('leaves the outcome open until votes are entered', () => {
 })
 
 /**
- * GAPS 57. The outcomes are compared with the Catala rules of @kledg/law.
+ * GAPS 57. votes.ts calls the Catala rules of @kledg/law; the expectations
+ * below are the rules of the texts.
  * C. com. L223-29 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000038799356),
  * L225-98 (LEGIARTI000042339455; wording of 2009: LEGIARTI000020148456),
  * C. civ. 1852 (LEGIARTI000006444292).
@@ -110,10 +110,10 @@ describe('votes: dated SA majority, statutory clauses, unanimity by head (GAPS 5
     for (const secondConsultation of [false, true]) {
       for (const statutesExcludeSecondConsultation of [false, true]) {
         for (const [f, a] of [[300, 100], [500, 500], [501, 499], [100, 300], [501, 0], [1, 0]] as const) {
-          const law = sarlOrdinaryVote({ asOf: '2026-06-15', totalParts: 1000, votesFor: f, votesAgainst: a, secondConsultation, statutesExcludeSecondConsultation })
-          if (!law.applicable) throw new Error('no rule')
-          const ours = voteOutcome(sarl, ctx({ presentVotes: f + a, secondCall: secondConsultation, statutesExcludeSecondConsultation }), vote(f, a))
-          expect(ours.adopted, `${secondConsultation} ${statutesExcludeSecondConsultation} ${f} ${a}`).toBe(law.adopted)
+          // More than half of the 1 000 parts; on a second consultation more for than against, unless the statuts set it aside
+          const adopted = secondConsultation && !statutesExcludeSecondConsultation ? f > a : f * 2 > 1000
+          const ours = voteOutcome(sarl, ctx({ presentVotes: f + a, secondCall: secondConsultation, statutesExcludeSecondConsultation, decisionDay: '2026-06-15' }), vote(f, a))
+          expect(ours.adopted, `${secondConsultation} ${statutesExcludeSecondConsultation} ${f} ${a}`).toBe(adopted)
         }
       }
     }
@@ -129,12 +129,13 @@ describe('votes: dated SA majority, statutory clauses, unanimity by head (GAPS 5
     for (const asOf of ['2018-06-30', '2019-07-20', '2019-07-21', '2020-12-31', '2021-01-01', '2026-06-15']) {
       for (const secondCall of [false, true]) {
         for (const [present, f, a] of [[600, 290, 100], [600, 300, 100], [600, 301, 299], [199, 199, 0], [200, 101, 99], [200, 100, 100], [1000, 500, 0], [1000, 501, 0]] as const) {
-          const law = saOrdinaryMeetingVote({ asOf, votingShares: 1000, presentShares: present, votesFor: f, votesAgainst: a, secondCall })
-          if (!law.applicable) throw new Error(`no rule on ${asOf}`)
+          // A fifth of the 1 000 voting shares on first call; votes cast from 21 July 2019, votes present before
+          const quorum = secondCall || present * 5 >= 1000
+          const adopted = asOf >= '2019-07-21' ? f > a : f * 2 > present
           const ours = voteOutcome(sa, ctx({ presentVotes: present, secondCall, decisionDay: asOf }), vote(f, a, present - f - a))
-          expect(ours.quorumMet, `${asOf} ${secondCall} ${present}`).toBe(law.quorumMet)
+          expect(ours.quorumMet, `${asOf} ${secondCall} ${present}`).toBe(quorum)
           // Without quorum nothing is put to the vote
-          expect(ours.adopted, `${asOf} ${secondCall} ${present} ${f} ${a}`).toBe(law.quorumMet && law.adopted)
+          expect(ours.adopted, `${asOf} ${secondCall} ${present} ${f} ${a}`).toBe(quorum && adopted)
         }
       }
     }
@@ -159,13 +160,8 @@ describe('votes: dated SA majority, statutory clauses, unanimity by head (GAPS 5
     expect(voteOutcome(sci, heads(3, 1000), vote(900, 0, 100)).adopted).toBe(false)
     // An associé without a vote entered still counts by head: all the votes do not make the unanimity
     expect(voteOutcome(sci, ctx({ totalHolders: 3, presentHolders: 2, presentVotes: 1000 }), vote(1000)).adopted).toBe(false)
-    for (const associatesFor of [0, 2, 3]) {
-      const law = civilCompanyDecision({ asOf: '2026-06-15', statutesSetRule: false, totalAssociates: 3, associatesFor })
-      if (!law.applicable) throw new Error('no rule')
-      expect(law.unanimityRequired).toBe(true)
-      if (associatesFor > 0) {
-        expect(voteOutcome(sci, heads(associatesFor, associatesFor * 300), { unanimous: true, for: 0, against: 0, abstain: 0 }).adopted).toBe(law.adopted)
-      }
+    for (const associatesFor of [2, 3]) {
+      expect(voteOutcome(sci, heads(associatesFor, associatesFor * 300), { unanimous: true, for: 0, against: 0, abstain: 0 }).adopted).toBe(associatesFor === 3)
     }
   })
 })

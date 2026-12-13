@@ -31,10 +31,15 @@
  * reserves, the dividends, the other reserves, then to clear a debit report
  * à nouveau (119), the rest to 110. A loss goes to 119.
  *
- * The remuneration simulator, a client component, imports this module: it
- * does not import @kledg/law. The tests compare its figures with the Catala
- * rules (`legalReserve`, `distributableProfit`, `distributionLimit`).
+ * The legal reserve, the distributable profit and the limit of al. 3 are
+ * the Catala rules of @kledg/law (`legalReserve`, `distributableProfit`,
+ * `distributionLimit`), read on the day of the allocation decision (`asOf`,
+ * yyyy-mm-dd); a day before the first version they hold throws. The
+ * remuneration simulator, a client component, imports this module by named
+ * imports only.
  */
+
+import { distributableProfit, distributionLimit, legalReserve } from '@kledg/law'
 
 export interface AllocationBalances {
   /** Result to allocate: credit balance of 120 minus debit balance of 129. */
@@ -103,6 +108,7 @@ export interface AllocationPlan {
   errors: string[]
 }
 
+// LAW-MISSING: the legal forms subject to the legal reserve (SARL and sociétés par actions), Code de commerce art. L232-10
 /**
  * Legal forms subject to the legal reserve (Code de commerce L. 232-10:
  * SARL and sociétés par actions). SASU is an SAS, EURL an SARL, SELARL and
@@ -118,10 +124,30 @@ export function legalReserveApplies(legalType: string | null | undefined): boole
  * short of the tenth has not reached it (capital of 1 000,05 €: the tenth is
  * 100,01 €, not 100,00 €).
  */
-export function legalReserveFor(balances: AllocationBalances): number {
-  const base = Math.max(0, balances.resultCents - balances.priorLossesCents)
-  const ceiling = Math.max(0, Math.ceil(balances.capitalCents / 10) - balances.legalReserveCents)
-  return Math.min(Math.ceil(base / 20), ceiling)
+export function legalReserveFor(balances: AllocationBalances, asOf: string): number {
+  const law = legalReserve({
+    asOf,
+    subject: true,
+    profitCents: balances.resultCents,
+    priorLossesCents: Math.max(0, balances.priorLossesCents),
+    legalReserveCents: balances.legalReserveCents,
+    shareCapitalCents: balances.capitalCents,
+  })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
+  return law.minimumAllocationCents
+}
+
+/** Distributable profit of L. 232-11 al. 1, at least 0. */
+function distributableFor(balances: AllocationBalances, reserveAllocationsCents: number, asOf: string): number {
+  const law = distributableProfit({
+    asOf,
+    profitCents: balances.resultCents,
+    priorLossesCents: balances.priorLossesCents,
+    reserveAllocationsCents,
+    retainedEarningsCents: balances.retainedEarningsCents,
+  })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-11 on ${asOf}`)
+  return law.distributableCents
 }
 
 /**
@@ -130,10 +156,17 @@ export function legalReserveFor(balances: AllocationBalances): number {
  * reserves, the reserves this allocation sets aside (legal, statutory)
  * included. Null when the capitaux propres are not given.
  */
-export function maxDistributionFor(balances: AllocationBalances, newNonDistributableCents = 0): number | null {
+export function maxDistributionFor(balances: AllocationBalances, asOf: string, newNonDistributableCents = 0): number | null {
   if (balances.equityCents === undefined) return null
-  const floor = balances.capitalCents + (balances.nonDistributableReservesCents ?? balances.legalReserveCents) + newNonDistributableCents
-  return Math.max(0, balances.equityCents - floor)
+  const law = distributionLimit({
+    asOf,
+    equityCents: balances.equityCents,
+    shareCapitalCents: balances.capitalCents,
+    nonDistributableReservesCents: (balances.nonDistributableReservesCents ?? balances.legalReserveCents) + newNonDistributableCents,
+    distributionCents: 0,
+  })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-11 on ${asOf}`)
+  return law.maxDistributionCents
 }
 
 const euros = (cents: number) =>
@@ -142,8 +175,10 @@ const euros = (cents: number) =>
 export function planAllocation(
   balances: AllocationBalances,
   choice: AllocationChoice,
-  options: { legalReserveRequired: boolean }
+  /** asOf: day of the allocation decision (yyyy-mm-dd). */
+  options: { legalReserveRequired: boolean; asOf: string }
 ): AllocationPlan {
+  const { asOf } = options
   const errors: string[] = []
   const lines: AllocationPlan['lines'] = []
   const statutory = choice.statutoryReservesCents ?? 0
@@ -157,7 +192,7 @@ export function planAllocation(
     otherReservesCents: 0,
     statutoryReservesCents: 0,
     fromReservesCents: 0,
-    maxDistributionCents: maxDistributionFor(balances),
+    maxDistributionCents: maxDistributionFor(balances, asOf),
     priorLossesClearedCents: 0,
     retainedEarningsCents: 0,
     lines,
@@ -180,7 +215,7 @@ export function planAllocation(
   const interim = balances.interimDividendsCents ?? 0
   /** L. 232-11 al. 3: interim dividends already paid have left the capitaux propres, the rest of the distribution must fit. */
   const checkDistributionLimit = (newNonDistributableCents: number) => {
-    const max = maxDistributionFor(balances, newNonDistributableCents)
+    const max = maxDistributionFor(balances, asOf, newNonDistributableCents)
     plan.maxDistributionCents = max
     const remaining = choice.dividendsCents + fromReserves - interim
     if (max !== null && remaining > 0 && remaining > max) {
@@ -213,11 +248,8 @@ export function planAllocation(
     return plan
   }
 
-  const legal = options.legalReserveRequired ? legalReserveFor(balances) : 0
-  const distributable = Math.max(
-    0,
-    balances.resultCents - balances.priorLossesCents - legal - statutory + balances.retainedEarningsCents
-  )
+  const legal = options.legalReserveRequired ? legalReserveFor(balances, asOf) : 0
+  const distributable = distributableFor(balances, legal + statutory, asOf)
   plan.legalReserveCents = legal
   plan.distributableCents = distributable
   plan.dividendsCents = choice.dividendsCents

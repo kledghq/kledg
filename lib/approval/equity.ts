@@ -91,9 +91,11 @@ export interface EquityAlert {
   sources: LegalSource[]
 }
 
+// LAW-MISSING: minimum share capital of an SA (37 000 €), Code de commerce art. L224-2 (an input of equityBelowHalfCapital)
 /** Minimum share capital of an SA (C. com. L224-2): the floor of its capital threshold (R225-166-1, b). */
 export const SA_MINIMUM_CAPITAL_CENTS = 3_700_000
 
+// LAW-MISSING: L225-248 applied to the SAS and SASU, Code de commerce art. L227-1
 type RuleForm = 'SARL' | 'SA'
 const RULE_FORM: Partial<Record<ApprovalForm, RuleForm>> = { SARL: 'SARL', EURL: 'SARL', SA: 'SA', SAS: 'SA', SASU: 'SA' }
 

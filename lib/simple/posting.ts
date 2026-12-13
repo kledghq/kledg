@@ -53,6 +53,7 @@
  * so they sum exactly to the transaction amount. Amounts are integer cents.
  */
 
+import { vatRates } from '@kledg/law'
 import { trustedBankVatCents } from '@/lib/banking/bank-vat'
 import { vatOnBaseCents } from '@/lib/invoices/amounts'
 import { vatCitation } from '@/lib/invoices/vat-citations'
@@ -71,6 +72,7 @@ export type Resolution =
   | { status: 'invalid'; question: Question; message: string }
   | { status: 'ready'; posting: Posting; answers: Answers; question: Question | null; kind: CategoryKind }
 
+// LAW-MISSING: the VAT accounts 44562, 44566, 44571 and 4452, PCG art. 1214-44 (liste des comptes)
 /** Deductible VAT on fixed assets and on other goods and services, collected VAT (PCG art. 1214-44). */
 export const VAT_ON_ASSETS = '44562'
 export const VAT_DEDUCTIBLE = '44566'
@@ -258,7 +260,7 @@ const coefficientNote = (ratio: number) => `Coefficient de déduction provisoire
  */
 function selfAssessedPlan(input: PostingInput, line: (accountCode: string, cents: number, role: CounterpartLine['role']) => CounterpartLine): PostingPlan {
   const { posting, side, amountCents } = input
-  const vatCents = vatOnBaseCents(amountCents, posting.vatRateBp > 0 ? posting.vatRateBp : SELF_ASSESSED_RATE_BP)
+  const vatCents = vatOnBaseCents(amountCents, posting.vatRateBp > 0 ? posting.vatRateBp : selfAssessedRateBp(input.day))
   // Due in full, deducted at the coefficient, the rest in the charge (lib/vat-deduction/share.ts)
   const split = selfAssessedSplit(vatCents, input.recoveryRatio)
   const recoverable = split.deductibleCents
@@ -288,8 +290,17 @@ function selfAssessedPlan(input: PostingInput, line: (accountCode: string, cents
   }
 }
 
-/** Standard rate self-assessed when the category has none (CGI art. 278). */
-const SELF_ASSESSED_RATE_BP = 2000
+/**
+ * Normal rate self-assessed when the category has none (CGI art. 278, CIBS
+ * from 2027): vatRates of @kledg/law in mainland France on the day of the
+ * payment (today for a preview).
+ */
+function selfAssessedRateBp(day: string | undefined): number {
+  const on = day ?? new Date().toISOString().slice(0, 10)
+  const rates = vatRates({ asOf: on, territory: 'mainland' })
+  if (!rates.applicable) throw new RangeError(`No VAT rates on ${on}`)
+  return rates.normalBp
+}
 
 const PASSENGER_VEHICLE_NOTE = 'Véhicule de tourisme : TVA non récupérable (CGI ann. II art. 206, IV, 2, 6°)'
 

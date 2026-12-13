@@ -148,6 +148,7 @@ export interface SimpleCategory {
   exactAccount?: boolean
 }
 
+// LAW-MISSING: small equipment of a unit value of 500 € HT at most expensed, BOI-BIC-CHG-20-30-10 (doctrine; no function in @kledg/law 0.5.0)
 /** Small equipment of a unit value of 500 € HT at most may be expensed (BOI-BIC-CHG-20-30-10). */
 export const ASSET_THRESHOLD_EXCL_TAX_CENTS = 50_000
 

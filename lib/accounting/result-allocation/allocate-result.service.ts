@@ -11,7 +11,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { parseCents } from '@/lib/utils/money'
-import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
+import { calendarDayOf, isoDateToUtc, parisIsoDay } from '@/lib/utils/date'
 import { assertEntryWritableInFiscalYear } from '@/lib/accounting/entry-guards'
 import { createValidatedEntry, ensureAccounts, ensureJournal } from '../fiscal-year-closure/ledger'
 import { lockFiscalYearRow } from '../fiscal-year-closure/lock'
@@ -77,18 +77,23 @@ export interface AllocationPreview {
   plan: AllocationPlan
 }
 
-/** What the allocation would book with these choices (dividends and other reserves in cents). */
+/**
+ * What the allocation would book with these choices (dividends and other
+ * reserves in cents). `choice.date`, the day of the decision (yyyy-mm-dd),
+ * picks the version of L. 232-10 and L. 232-11; today when not given.
+ */
 export async function previewResultAllocation(
   companyId: string,
   fiscalYearId: string,
-  choice: AllocationChoice = { dividendsCents: 0, otherReservesCents: 0 },
+  choice: AllocationChoice & { date?: string } = { dividendsCents: 0, otherReservesCents: 0 },
   db: Db = prisma
 ): Promise<AllocationPreview> {
   const fiscalYear = await db.fiscalYear.findFirst({ where: { id: fiscalYearId, companyId } })
   if (!fiscalYear) throw new NotFoundError('Exercice comptable introuvable')
   const company = await db.company.findUniqueOrThrow({ where: { id: companyId }, select: { legalType: true } })
   const balances = await allocationBalances(db, companyId, fiscalYearId)
-  const plan = planAllocation(balances, choice, { legalReserveRequired: legalReserveApplies(company.legalType) })
+  const asOf = calendarDayOf(choice.date) ?? parisIsoDay(new Date())
+  const plan = planAllocation(balances, choice, { legalReserveRequired: legalReserveApplies(company.legalType), asOf })
   return {
     fiscalYear: { id: fiscalYear.id, year: fiscalYear.year, startDate: fiscalYear.startDate, endDate: fiscalYear.endDate },
     balances,

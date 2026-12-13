@@ -13,7 +13,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildDepreciationPlan } from '@/lib/fixed-assets/depreciation-plan'
 import { cumulativeDepreciationCents } from '@/lib/fixed-assets/cumulative-depreciation'
-import { investmentGrantShare } from '@kledg/law'
 import { cumulativeTransferCents, taxCumulativeTransferCents, taxTransferGapCents, transferDueCents, transferLines, GRANT_ACCOUNTS, type GrantTerms, type ScheduleYear } from '../schedule'
 import { PCG_ACCOUNTS } from '@/lib/accounting/pcg-data'
 
@@ -103,30 +102,14 @@ describe('tax spreading of the tenths (CGI art. 42 septies, 1)', () => {
     expect([2026, 2027, 2028].map((y) => taxTransferGapCents(inalienable, fy(y), y === 2026 ? null : fy(y - 1), context))).toEqual([0, 0, 0])
   })
 
-  it('adds back each year the share of investmentGrantShare of @kledg/law, above 2^31 cents too', () => {
-    for (const amountCents of [1_000_000, 999_999, 7_000_000_000_01]) {
-      const grant = { ...terms, amountCents }
-      let taxed = 0
-      for (let y = 2026; y <= 2037; y++) {
-        const law = investmentGrantShare({
-          asOf: `${y}-12-31`,
-          grantCents: amountCents,
-          asset: { kind: 'nonDepreciable' },
-          costCents: 0,
-          depreciationCents: 0,
-          grantYear: 2026,
-          exerciceYear: y,
-          disposedDuringExercice: false,
-          alreadyTaxedCents: taxed,
-        })
-        if (!law.applicable) throw new Error('no version of CGI art. 42 septies')
-        taxed += law.shareCents
-        // To the cent: each share is rounded on its own in the text's reading, on the cumulative amount here
-        expect(Math.abs(taxCumulativeTransferCents(grant, fy(y), context) - taxed)).toBeLessThanOrEqual(10)
-      }
-      expect(taxed).toBe(amountCents)
-      expect(taxCumulativeTransferCents(grant, fy(2036), context)).toBe(amountCents)
-    }
+  it('adds back a tenth a year from the year after the grant, above 2^31 cents too (CGI art. 42 septies, 1)', () => {
+    // Each tenth rounded to the cent, the last one taking the balance
+    const big = { ...terms, amountCents: 7_000_000_000_01 }
+    expect([2026, 2027, 2028, 2035, 2036, 2037].map((y) => taxCumulativeTransferCents(big, fy(y), context))).toEqual([
+      0, 70_000_000_000, 140_000_000_000, 630_000_000_000, 7_000_000_000_01, 7_000_000_000_01,
+    ])
+    const odd = { ...terms, amountCents: 999_999 }
+    expect([2027, 2028, 2035, 2036].map((y) => taxCumulativeTransferCents(odd, fy(y), context))).toEqual([100_000, 200_000, 900_000, 999_999])
   })
 })
 

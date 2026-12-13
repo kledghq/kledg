@@ -16,6 +16,7 @@
  * not generated until the user gives it.
  */
 
+import { accountsConfidentiality, managementReport, sarlRemoteParticipantsCounted, sarlWrittenConsultationAllowed } from '@kledg/law'
 import { approvalDeadlineOf, filingDeadlineOf } from '@/lib/deadlines/engine'
 import {
   legalReserveApplies,
@@ -196,17 +197,6 @@ export interface ApprovalPack {
 
 const ATTENDING: ReadonlySet<AttendanceStatus> = new Set(['present', 'represented', 'remote'])
 
-/** First day a SARL may approve its accounts by written consultation (C. com. L223-27 al. 1, loi n° 2024-537 of 13 June 2024, art. 14). */
-export const SARL_WRITTEN_ACCOUNTS_FROM = '2024-09-14'
-
-/**
- * First day the management report describes the company's mécénat (C. com.
- * L232-1 II 5° bis, LEGIARTI000054140365, added by loi n° 2026-403 art. 6,
- * in force 2027-01-01 with no transitional rule): Kledg asks for it in every
- * report drawn up from that day, reports on the fiscal year 2026 included.
- */
-export const PATRONAGE_REPORT_FROM = '2027-01-01'
-
 /**
  * Day the management report is drawn up: signed with the convocation, else
  * the decision day; before they are known, the day after the closing at the
@@ -236,18 +226,6 @@ function isSubjectToCorporateTax(context: ApprovalContext, regime: ApprovalRegim
 /** Size categories from the smallest: each one stays within the thresholds of the next (L123-16, L123-16-1). */
 const SIZE_RANK: Record<SizeCategory, number> = { micro: 0, small: 1, medium: 2, large: 3 }
 
-/**
- * First and last day of the wording of C. com. L232-1 IV (LEGIARTI000048535240)
- * that exempted only the "petites entreprises au sens de l'article L. 230-1",
- * whose 2° leaves the micro-entreprises out: to the letter a micro company
- * drawing up its report then was not exempt. Loi n° 2025-391 named them
- * again from 3 May 2025 (LEGIARTI000051559593).
- */
-export const MICRO_REPORT_NOT_EXEMPT = { from: '2025-01-01', to: '2025-05-02' } as const
-
-/** First day a medium company may ask for the simplified publication of its balance sheet and annex (C. com. L232-25 al. 3, LEGIARTI000038611013, loi n° 2019-486). */
-export const SIMPLIFIED_PUBLICATION_FROM = '2019-05-24'
-
 function confidentialityChoices(category: SizeCategory | null, details: ApprovalDetails, context: ApprovalContext, filingDay: string): ConfidentialityChoice[] {
   const excluded = details.excludedEntity
   const choice = (value: ConfidentialityOption, label: string, why: string | null): ConfidentialityChoice => ({ value, label, available: why === null, reason: why })
@@ -264,21 +242,31 @@ function confidentialityChoices(category: SizeCategory | null, details: Approval
         ? 'Indiquez si la société contrôle une autre société ou est contrôlée par une société (C. com. art. L. 233-16).'
         : null
   const excludedWhy = excluded ? 'Exclu pour les entités de l’article L. 123-16-2 du Code de commerce.' : null
+  // Which options L232-25 opens on the filing day (accountsConfidentiality of @kledg/law); the reasons above say why one is closed
+  const law =
+    category !== null && details.groupMember != null
+      ? accountsConfidentiality({ asOf: filingDay, category, excludedEntity: excluded, holdsSecurities: context.company.isHolding, groupMember: details.groupMember })
+      : null
+  const closed = (open: (l: { annualAccounts: boolean; incomeStatement: boolean; simplifiedPresentation: boolean }) => boolean, why: string | null): string | null => {
+    if (why !== null || law === null) return why
+    if (!law.applicable) return `Kledg ne connaît pas la rédaction de l’article L. 232-25 du Code de commerce en vigueur le ${longDate(filingDay)}.`
+    return open(law) ? null : 'La publication simplifiée n’existe que pour les comptes déposés depuis le 24 mai 2019 (C. com. art. L. 232-25, al. 3).'
+  }
   return [
     choice('none', 'Publication de tous les comptes', null),
     choice(
       'full',
       'Comptes annuels non publiés (micro-entreprise)',
-      notCategory('micro') ?? excludedWhy ?? (context.company.isHolding ? 'Exclu pour une société dont l’activité consiste à gérer des titres de participations ou des valeurs mobilières.' : null),
+      closed(
+        (l) => l.annualAccounts,
+        notCategory('micro') ?? excludedWhy ?? (context.company.isHolding ? 'Exclu pour une société dont l’activité consiste à gérer des titres de participations ou des valeurs mobilières.' : null),
+      ),
     ),
-    choice('income_statement', 'Compte de résultat non publié (petite entreprise)', notCategory('small') ?? excludedWhy ?? group),
+    choice('income_statement', 'Compte de résultat non publié (petite entreprise)', closed((l) => l.incomeStatement, notCategory('small') ?? excludedWhy ?? group)),
     choice(
       'simplified',
       'Bilan et annexe publiés sous forme simplifiée (moyenne entreprise)',
-      (filingDay < SIMPLIFIED_PUBLICATION_FROM ? 'La publication simplifiée n’existe que pour les comptes déposés depuis le 24 mai 2019 (C. com. art. L. 232-25, al. 3).' : null) ??
-        notCategory('medium') ??
-        excludedWhy ??
-        group,
+      closed((l) => l.simplifiedPresentation, notCategory('medium') ?? excludedWhy ?? group),
     ),
   ]
 }
@@ -301,9 +289,14 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const warnings: string[] = []
 
   // L223-27 al. 1: until 13 September 2024 a SARL could not approve its accounts by written consultation
-  // (loi n° 2024-537, art. 14, in force 14 September 2024); the day of the decision picks the wording.
-  const writtenExcludedByLaw =
-    regime?.form === 'SARL' && details.decisionMode === 'written' && (details.meeting.date ?? context.today) < SARL_WRITTEN_ACCOUNTS_FROM
+  // (loi n° 2024-537, art. 14, in force 14 September 2024); the day of the decision picks the wording
+  // (sarlWrittenConsultationAllowed of @kledg/law; before the first version it holds, not allowed either).
+  const decisionDay = details.meeting.date ?? context.today
+  const writtenLaw =
+    regime?.form === 'SARL' && details.decisionMode === 'written'
+      ? sarlWrittenConsultationAllowed({ asOf: decisionDay, statutesAllowIt: true, accountsApproval: true })
+      : null
+  const writtenExcludedByLaw = writtenLaw !== null && !(writtenLaw.applicable && writtenLaw.allowed)
   const mode: DecisionMode | null = regime
     ? regime.sole
       ? 'sole'
@@ -328,11 +321,17 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   // SARL: the associés taking part remotely are not deemed present when the assembly decides on the accounts,
   // whatever the statuts say (L223-27 al. 3, "hors les cas où l'assemblée délibère sur les opérations mentionnées
   // aux articles L. 232-1 et L. 233-16")
-  const counted = (status: AttendanceStatus | null) => status !== null && ATTENDING.has(status) && !(regime?.form === 'SARL' && status === 'remote')
+  const remoteLaw = regime?.form === 'SARL' ? sarlRemoteParticipantsCounted({ asOf: decisionDay, statutesProvideIt: true, decidesOnAccounts: true }) : null
+  // Before the first version @kledg/law holds, not counted either (the rule Kledg applied)
+  const remoteCounted = remoteLaw === null || (remoteLaw.applicable && remoteLaw.counted)
+  const counted = (status: AttendanceStatus | null) => status !== null && ATTENDING.has(status) && (status !== 'remote' || remoteCounted)
   const presentVotes = holders.filter((h) => counted(h.status)).reduce((s, h) => s + h.votes, 0)
 
   // Result and allocation, as Kledg books it (L232-10, L232-11).
-  const plan = planAllocation(context.balances, details.allocation, { legalReserveRequired: legalReserveApplies(context.company.legalType) })
+  const plan = planAllocation(context.balances, details.allocation, {
+    legalReserveRequired: legalReserveApplies(context.company.legalType),
+    asOf: details.meeting.date ?? context.today,
+  })
   const resultCents = context.balances.resultCents
 
   // Size category (L123-16, L230-1, D123-200).
@@ -356,6 +355,11 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   let reportRequired: boolean | null = null
   let reportReason = ''
   let reportSources: LegalSource[] = []
+  // L232-1 in the wording of the report day (managementReport of @kledg/law)
+  const reportLaw =
+    category !== null
+      ? managementReport({ asOf: reportDay, category, excludedEntity: details.excludedEntity, holdsSecurities: context.company.isHolding })
+      : null
   if (regime?.managementReport === 'always') {
     reportRequired = true
     reportReason = 'Les gérants rendent compte de leur gestion au moins une fois par an par un rapport écrit sur l’activité, les bénéfices et les pertes.'
@@ -364,11 +368,14 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     reportSources = [SOURCES.L232_1, SOURCES.L230_1, SOURCES.L123_16_2]
     if (category === null) {
       reportReason = 'Indiquez la catégorie de la société : les micro et petites entreprises commerciales sont dispensées du rapport de gestion.'
-    } else if (category === 'micro' && !details.excludedEntity && !context.company.isHolding && reportDay >= MICRO_REPORT_NOT_EXEMPT.from && reportDay <= MICRO_REPORT_NOT_EXEMPT.to) {
+    } else if (!reportLaw?.applicable) {
+      reportReason = `Kledg ne connaît pas la rédaction de l’article L. 232-1 du Code de commerce en vigueur le ${longDate(reportDay)}\u00a0: vérifiez si la société est dispensée du rapport de gestion.`
+    } else if (!reportLaw.exempt && category === 'micro' && !details.excludedEntity && !context.company.isHolding) {
+      // The wording in force from 1 January to 2 May 2025 exempted only the petites entreprises of L230-1
       reportRequired = true
       reportReason =
         'Micro-entreprise\u00a0: pour un rapport établi entre le 1er janvier et le 2 mai 2025, la dispense ne visait que les petites entreprises au sens de l’article L. 230-1 du Code de commerce, qui ne comprennent pas les micro-entreprises (art. L. 232-1, IV, rédaction alors en vigueur). La loi les dispense de nouveau depuis le 3 mai 2025.'
-    } else if ((category === 'micro' || category === 'small') && !details.excludedEntity && !context.company.isHolding) {
+    } else if (reportLaw.exempt) {
       reportRequired = false
       reportReason = `${SIZE_LABELS[category]} : la société est dispensée du rapport de gestion.`
     } else {
@@ -542,8 +549,10 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (!details.managementReport.activity) missingReport.push('Activité et situation de la société pendant l’exercice')
   if (!details.managementReport.outlook) missingReport.push('Évolution prévisible et perspectives')
   const commercialReport = Boolean(regime && regime.form !== 'SCI')
-  const patronageItem = commercialReport && reportDayOf(context, details) >= PATRONAGE_REPORT_FROM
-  const intangibleItem = commercialReport && category === 'large'
+  // Items of L232-1 II in the wording of the report day: mécénat (5° bis) from 2027-01-01, intangible resources (7°) for a large company
+  const itemsLaw = managementReport({ asOf: reportDayOf(context, details), category: category ?? 'micro', excludedEntity: false, holdsSecurities: false })
+  const patronageItem = commercialReport && itemsLaw.applicable && itemsLaw.items.patronage
+  const intangibleItem = commercialReport && category === 'large' && itemsLaw.applicable && itemsLaw.items.intangibleResources
   if (commercialReport) {
     const report = details.managementReport
     // L232-1 II: events after the closing and research and development are mentioned, "Aucun" when there are none.
@@ -757,6 +766,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   }
   if (equityAlert) warnings.push(equityAlert.message)
   if (regime?.form === 'SA') warnings.push("Une SA établit aussi le rapport sur le gouvernement d'entreprise (C. com. art. L. 225-37), que Kledg ne génère pas.")
+  if (proposal.notice) warnings.push(proposal.notice)
   if (category && proposal.category !== category) {
     warnings.push(`Les chiffres de Kledg suggèrent la catégorie ${SIZE_LABELS[proposal.category].toLowerCase()} : vérifiez la catégorie retenue (deux exercices consécutifs).`)
   }

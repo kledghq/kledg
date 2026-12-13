@@ -24,6 +24,7 @@
  * - confidentiality declaration (L232-25, R123-111-1).
  */
 
+import { priorDividendsRecall } from '@kledg/law'
 import type { AllocationPlan } from '@/lib/accounting/result-allocation/compute'
 import { accountsPreparedBy, type ApprovalRegime } from '../legal-regime'
 import { longDate, type ApprovalContext, type ApprovalPack, type DocumentId } from '../pack'
@@ -104,14 +105,18 @@ function subjectOf(regime: ApprovalRegime, mode: ApprovalPack['decisionMode']): 
 /**
  * CGI art. 243 bis (LEGIARTI000006304154): next to the dividends of each of the three previous exercices, the
  * income eligible to the 40 % allowance of art. 158, 3, 2° and the income that is not. Empty for an exercice
- * without dividends, or whose split was not entered (minutes approved before Kledg asked for it).
+ * without dividends, or whose split was not entered (minutes approved before Kledg asked for it). The rate of
+ * the allowance and the part not eligible are priorDividendsRecall of @kledg/law on the day of the decision.
  */
-function allowanceSplit(d: { amountCents: number; eligibleCents?: number | null }, subjectToCorporateTax = true): string {
+function allowanceSplit(d: { amountCents: number; eligibleCents?: number | null }, asOf: string, subjectToCorporateTax = true): string {
   // A company not subject to corporate tax: none of its distributions is eligible (CGI art. 158, 3, 2°)
   const given = d.eligibleCents ?? (subjectToCorporateTax ? null : 0)
   if (d.amountCents <= 0 || given == null) return ''
   const eligible = Math.min(given, d.amountCents)
-  return `, dont ${eur(eligible)} éligibles à l'abattement de 40\u00a0% mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(d.amountCents - eligible)} non éligibles`
+  const law = priorDividendsRecall({ asOf, distributedCents: d.amountCents, eligibleCents: eligible })
+  if (!law.applicable) throw new RangeError(`No version of CGI art. 243 bis on ${asOf}`)
+  const rate = `${(law.allowanceBp / 100).toLocaleString('fr-FR')}\u00a0%`
+  return `, dont ${eur(eligible)} éligibles à l'abattement de ${rate} mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(law.notEligibleCents)} non éligibles`
 }
 
 /**
@@ -196,7 +201,7 @@ function allocationParagraphs(plan: AllocationPlan, input: Input, subject: strin
       })
       blocks.push({
         kind: 'list',
-        items: [...details.priorDividends].sort((a, b) => b.year - a.year).map((d) => `exercice ${d.year} : ${d.amountCents > 0 ? eur(d.amountCents) : 'aucun dividende'}${allowanceSplit(d, pack.subjectToCorporateTax)}${categorySplit(d, pack.priorDividendsByCategory, pack.subjectToCorporateTax)}`),
+        items: [...details.priorDividends].sort((a, b) => b.year - a.year).map((d) => `exercice ${d.year} : ${d.amountCents > 0 ? eur(d.amountCents) : 'aucun dividende'}${allowanceSplit(d, details.meeting.date ?? context.today, pack.subjectToCorporateTax)}${categorySplit(d, pack.priorDividendsByCategory, pack.subjectToCorporateTax)}`),
       })
     }
   }
