@@ -69,8 +69,9 @@ async function loadInvoice(companyId: string, invoiceId: string) {
 }
 
 export async function listInvoiceStatuses(companyId: string, invoiceId: string): Promise<{ invoiceId: string; statuses: StatusEventView[] }> {
-  const [invoice, company, events] = await Promise.all([
-    loadInvoice(companyId, invoiceId),
+  // The invoice first: a 404 before any other read
+  const invoice = await loadInvoice(companyId, invoiceId)
+  const [company, events] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId }, select: { servicesVatOnDebits: true } }),
     prisma.eInvoiceStatusEvent.findMany({ where: { companyId, invoiceId }, orderBy: [{ occurredOn: 'asc' }, { createdAt: 'asc' }] }),
   ])
