@@ -18,7 +18,7 @@ import { PONTO_REFRESH_INTERVAL_MS, refreshRetryAfter } from '@/lib/banking/sync
 import { compactIban, isValidIban } from '@/lib/banking/iban'
 import { MANUAL_ACCOUNT_ID_PREFIX } from '@/lib/banking/import/importer'
 import { BankAuthorizationError, errorReason, QONTO_CREDENTIALS_REFUSED } from '@/lib/banking/errors'
-import { BANK_ACCOUNT_ROOT } from '@/lib/banking/ledger-code'
+import { isBankLedgerAccount } from '@/lib/banking/ledger-code'
 import { syncIntegration } from '@/lib/integrations/sync'
 import { IntegrationFeature, type SyncResult } from '@/lib/integrations/types'
 
@@ -27,21 +27,24 @@ export function companyOfBankConnection(id: string): Promise<{ companyId: string
   return prisma.bankConnection.findUnique({ where: { id }, select: { companyId: true } })
 }
 
-/** A 512 ledger account code (Banques, PCG art. 1215-51): 512, 5121, 512100... */
-export const LEDGER_BANK_CODE = new RegExp(`^${BANK_ACCOUNT_ROOT}\\d{0,5}$`)
+/** At most eight digits, as the chart of accounts of Kledg (product limit). */
+const LEDGER_CODE_SHAPE = /^\d{3,8}$/
+
+/** A bank ledger account: a subdivision of 512 (5121, 512100...), PCG art. 1215-51 (isBankLedgerAccount). */
+export const isLedgerBankCode = (code: string): boolean => LEDGER_CODE_SHAPE.test(code) && isBankLedgerAccount(code)
 /**
  * A Stripe balance may also be held on 517 (Autres organismes financiers)
  * or 467 (Divers comptes débiteurs), lib/banking/stripe-setup.service.ts:
  * a choice of Kledg, the PCG names no account for a payment provider.
  */
-export const LEDGER_STRIPE_CODE = new RegExp(`^(${BANK_ACCOUNT_ROOT}|517|467)\\d{0,5}$`)
+export const isLedgerStripeCode = (code: string): boolean => isLedgerBankCode(code) || (LEDGER_CODE_SHAPE.test(code) && /^(517|467)/.test(code))
 
 async function assertLedgerAccount(companyId: string, code: string, provider?: string): Promise<void> {
   if (provider === 'STRIPE') {
-    if (!LEDGER_STRIPE_CODE.test(code)) {
+    if (!isLedgerStripeCode(code)) {
       throw new ValidationError('Choisissez le compte du solde Stripe : un compte 517 (ex. 517100), 467 ou 512.')
     }
-  } else if (!LEDGER_BANK_CODE.test(code)) {
+  } else if (!isLedgerBankCode(code)) {
     throw new ValidationError('Choisissez un compte de banque de la classe 512 (ex. 512000, 512100).')
   }
   const exists = await prisma.account.count({ where: { companyId, code } })

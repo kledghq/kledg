@@ -20,7 +20,9 @@ import {
   accountsConfidentiality,
   civilCompanyWrittenConsultation,
   corporateTaxLiability,
+  filingWorthApproval,
   managementReport,
+  priorDividendsRecall,
   sarlRemoteParticipantsCounted,
   sarlWrittenConsultationAllowed,
   writtenConsultationLatestReceipt,
@@ -224,6 +226,30 @@ export function longDate(iso: string): string {
   const months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
   const day = Number(iso.slice(8, 10))
   return `${day === 1 ? '1er' : day} ${months[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`
+}
+
+/** A small count in words ("trois"), digits beyond ten. */
+function countWord(n: number): string {
+  return ['zéro', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix'][n] ?? String(n)
+}
+
+/**
+ * The condition under which filing the signed accounts is worth approval
+ * (EURL, SASU), with its last day: filingWorthApproval of @kledg/law, read on
+ * the closing. Kledg does not hold who the gérant or président is, so the
+ * condition stays the user's to check.
+ */
+function filingWorthApprovalNote(regime: ApprovalRegime, closing: string): string {
+  const condition = regime.filingWorthApproval?.condition ?? ''
+  const law =
+    regime.form === 'EURL'
+      ? filingWorthApproval({ form: 'EURL', closing, filedOn: closing, soleAssociateIsOnlyManager: true })
+      : regime.form === 'SASU'
+        ? filingWorthApproval({ form: 'SASU', closing, filedOn: closing, soleAssociateIsNaturalPerson: true, soleAssociateIsPresident: true })
+        : null
+  if (!law) return condition
+  if (!law.applicable) return `${condition} Kledg ne connaît pas la rédaction du Code de commerce en vigueur à la clôture du ${longDate(closing)}\u00a0: vérifiez le délai de ce dépôt.`
+  return `${condition} Délai de ce dépôt\u00a0: le ${longDate(law.deadline)} au plus tard.`
 }
 
 /** The form of CGI art. 206 (@kledg/law `corporateTaxLiability`): EURL and SELARL are SARL, SASU and SELAS are SAS, an SCI a société civile. */
@@ -497,8 +523,8 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       ? `Kledg ne connaît pas la rédaction du Code de commerce en vigueur à la clôture du ${longDate(end)}\u00a0: vérifiez le délai d’approbation des comptes.`
       : approvalDeadline
         ? approvalLaw?.extendableByCourt
-          ? `Six mois après la clôture, sauf prolongation accordée par ordonnance du président du tribunal de commerce saisi avant l’échéance.`
-          : 'Six mois après la clôture.'
+          ? `Au plus tard le ${longDate(approvalDeadline)}, sauf prolongation accordée par ordonnance du président du tribunal de commerce saisi avant l’échéance.`
+          : `Au plus tard le ${longDate(approvalDeadline)}.`
         : regime.form === 'SAS'
           ? 'Le Code de commerce ne fixe pas de délai pour une SAS pluripersonnelle : celui des statuts s’applique, six mois le plus souvent.'
           : 'Au moins une fois par an, dans les conditions des statuts (C. civ. art. 1856).'
@@ -516,17 +542,24 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const soleHolder = regime?.sole ? holders[0] : undefined
   const missingSole = soleHolder?.kind === 'LEGAL' && !soleHolder.proxy ? ['Représentant de l’associé unique (personne morale)'] : []
 
+  // The exercices recalled and the allowance of CGI art. 243 bis (priorDividendsRecall of @kledg/law, at the closing)
+  const recall = priorDividendsRecall({ asOf: end, distributedCents: 0, eligibleCents: 0 })
+  if (regime && !recall.applicable) {
+    warnings.push(`Kledg ne connaît pas la rédaction de l’article 243 bis du CGI en vigueur le ${longDate(end)}\u00a0: vérifiez le rappel des dividendes des exercices précédents.`)
+  }
+  const recalledExercices = recall.applicable ? `${countWord(recall.exercices)} exercices précédents` : 'exercices précédents'
+  const allowanceRate = recall.applicable ? `${(recall.allowanceBp / 100).toLocaleString('fr-FR')}\u00a0%` : null
   // CGI art. 243 bis sets no condition on the tax regime. A company not subject to corporate tax whose minutes
   // are already approved keeps them as adopted (Kledg asked the recall of the companies under corporate tax only)
   const corporateTaxKnown = regime ? isSubjectToCorporateTax(context, regime) : false
   if (corporateTaxKnown === null) {
     warnings.push(
-      `Kledg ne connaît pas la rédaction de l’article 206 du CGI en vigueur le ${longDate(end)}\u00a0: indiquez le régime d’imposition de la société pour savoir si ses dividendes ouvrent droit à l’abattement de 40\u00a0%.`,
+      `Kledg ne connaît pas la rédaction de l’article 206 du CGI en vigueur le ${longDate(end)}\u00a0: indiquez le régime d’imposition de la société pour savoir si ses dividendes ouvrent droit à l’abattement de ${allowanceRate ?? 'l’article 158 du CGI'}.`,
     )
   }
   // Unknown: treated as subject, so the split of CGI art. 243 bis is asked rather than skipped
   const subjectToCorporateTax = corporateTaxKnown ?? true
-  const priorDividendsRequired = Boolean(regime) && (subjectToCorporateTax || !details.approvedOn || details.priorDividends != null)
+  const priorDividendsRequired = Boolean(regime) && recall.applicable && (subjectToCorporateTax || !details.approvedOn || details.priorDividends != null)
   const priorDividendsByCategory = priorDividendsRequired && details.shareCategories.length > 1
   const missingDecision: string[] = [...missingCommon, ...missingOfficers, ...missingHolders, ...missingSole]
   if (!meetingDate) missingDecision.push(mode === 'sole' ? 'Date de la décision' : mode === 'written' ? 'Date de clôture de la consultation' : "Date de l'assemblée")
@@ -568,14 +601,14 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   }
   if (plan.errors.length > 0 && resultCents !== 0) missingDecision.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
   if (resultCents === 0) missingDecision.push("Résultat de l'exercice : aucun résultat dans les écritures validées (comptes 6, 7, 120 et 129 soldés)")
-  if (priorDividendsRequired && details.priorDividends == null) missingDecision.push('Dividendes des trois exercices précédents (CGI art. 243 bis)')
+  if (priorDividendsRequired && details.priorDividends == null) missingDecision.push(`Dividendes des ${recalledExercices} (CGI art. 243 bis)`)
   // CGI art. 243 bis: the recall splits each dividend between the income eligible to the 40 % allowance and the rest.
   // Minutes already approved keep the wording they were adopted with.
   // Asked of the companies under corporate tax: the distributions of the others are not eligible (CGI art. 158, 3, 2°).
   // LAW-MISSING: the 40 % allowance only for distributions of companies at the IS, CGI art. 158, 3, 2° and 243 bis
   const allowanceSplitMissing =
     priorDividendsRequired && subjectToCorporateTax && !details.approvedOn && (details.priorDividends ?? []).some((d) => d.amountCents > 0 && d.eligibleCents == null)
-      ? 'Part des dividendes des exercices précédents éligible à l’abattement de 40\u00a0% (CGI art. 243 bis)'
+      ? `Part des dividendes des exercices précédents éligible à l’abattement de ${allowanceRate} (CGI art. 243 bis)`
       : null
   if (allowanceSplitMissing) missingDecision.push(allowanceSplitMissing)
   // "Ventilés par catégorie d'actions ou de parts": each dividend paid is split between the categories of the company
@@ -642,7 +675,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   }
   if (!details.signatureCity) missingReport.push('Ville de signature')
   if (plan.errors.length > 0 && resultCents !== 0) missingReport.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
-  if (priorDividendsRequired && details.priorDividends == null) missingReport.push('Dividendes des trois exercices précédents (CGI art. 243 bis)')
+  if (priorDividendsRequired && details.priorDividends == null) missingReport.push(`Dividendes des ${recalledExercices} (CGI art. 243 bis)`)
   if (allowanceSplitMissing) missingReport.push(allowanceSplitMissing)
   if (categorySplitMissing) missingReport.push(categorySplitMissing)
 
@@ -754,16 +787,19 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       text: "En cas de refus d'approbation : une copie de la délibération, dans le même délai.",
       sources: regime.filing.sources,
     })
+    // The last day of each channel from the approval (or its deadline) on (accountsFiling of @kledg/law, L232-22, L232-23)
+    const otherChannel = deadlineForm && filingBase ? filingDeadlineOf(filingBase, deadlineForm, !online) : null
+    const fromDay = details.approvedOn ? `après l'approbation du ${longDate(details.approvedOn)}` : `compté depuis la date limite d'approbation`
     notes.push(
-      online
-        ? `Délai : deux mois après l'approbation pour un dépôt en ligne${filing ? `, soit le ${longDate(filing)} au plus tard` : ''}.`
-        : `Délai : un mois après l'approbation (deux mois en cas de dépôt en ligne)${filing ? `, soit le ${longDate(filing)} au plus tard` : ''}.`,
+      filing
+        ? `Délai : le ${longDate(filing)} au plus tard pour un dépôt ${online ? 'en ligne' : 'papier'}${otherChannel?.required ? `, le ${longDate(otherChannel.deadline)} ${online ? 'pour un dépôt papier' : 'en cas de dépôt en ligne'}` : ''} (${fromDay}).`
+        : "Délai : compté depuis la date d'approbation des comptes, plus long pour un dépôt en ligne (C. com. art. L. 232-22 et L. 232-23).",
       "Dépôt sur le guichet unique des formalités des entreprises (formalites.entreprises.gouv.fr). Des frais de greffe s'appliquent : vérifiez le montant au paiement.",
       // LAW-MISSING: fines and injunction for a missing filing, C. com. R247-3 and L123-5-1 (the filing of the report itself: accountsFiling.managementReportFiled)
       "Le rapport de gestion n'est pas déposé, sauf par une société cotée ou soumise à la publication d'informations en matière de durabilité (C. com. art. L. 232-6-3 ou L. 233-28-4)\u00a0: il est tenu à la disposition de toute personne qui en fait la demande.",
       "Un défaut de dépôt est puni de l'amende des contraventions de la cinquième classe (C. com. art. R. 247-3) et peut donner lieu à une injonction sous astreinte (art. L. 123-5-1).",
     )
-    if (regime.filingWorthApproval) notes.push(regime.filingWorthApproval.condition)
+    if (regime.filingWorthApproval) notes.push(filingWorthApprovalNote(regime, end))
   } else if (regime) {
     notes.push(
       "Une société civile ne dépose pas ses comptes au greffe : le procès-verbal et le rapport de la gérance sont conservés au registre de la société. Une société civile qui dépasse les seuils lui imposant un commissaire aux comptes peut avoir d'autres obligations : vérifiez avec votre conseil.",
@@ -786,8 +822,8 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (approvalDeadline && meetingDate && meetingDate > approvalDeadline) {
     warnings.push(
       approvalLaw?.extendableByCourt
-        ? `La date de la décision (${longDate(meetingDate)}) dépasse le délai de six mois (${longDate(approvalDeadline)}) : demandez une prolongation au président du tribunal de commerce avant l'échéance.`
-        : `La date de la décision (${longDate(meetingDate)}) dépasse le délai de six mois (${longDate(approvalDeadline)}).`,
+        ? `La date de la décision (${longDate(meetingDate)}) dépasse le délai d'approbation (${longDate(approvalDeadline)}) : demandez une prolongation au président du tribunal de commerce avant l'échéance.`
+        : `La date de la décision (${longDate(meetingDate)}) dépasse le délai d'approbation (${longDate(approvalDeadline)}).`,
     )
   }
   // SARL written consultation: fifteen days at least from the receipt of the draft resolutions (R223-22), so the

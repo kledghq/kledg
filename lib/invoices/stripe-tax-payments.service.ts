@@ -82,18 +82,18 @@ const STRIPE_REFUND_OPERATIONS = ['stripe.refund', 'stripe.payment_refund']
 
 /** The class 7 account the company's rule books this payment to, else 706. */
 async function salesAccountCodeOf(companyId: string, transactionId: string, matcher: Matcher | null): Promise<string> {
-  if (!matcher) return '706'
+  if (!matcher) return DEFAULT_SALES.root
   const transaction = await prisma.bankTransaction.findUnique({ where: { id: transactionId }, include: { bankAccount: { select: { name: true, iban: true } } } })
-  if (!transaction) return '706'
+  if (!transaction) return DEFAULT_SALES.root
   const { pickRule } = await import('@/lib/transactions/rule-matcher')
   const match = pickRule(matcher(transaction))
-  if (!match) return '706'
+  if (!match) return DEFAULT_SALES.root
   const line = await prisma.transactionRuleEntryLine.findFirst({
     where: { ruleId: match.ruleId, rule: { companyId }, accountCode: { startsWith: '7' } },
     orderBy: { order: 'asc' },
     select: { accountCode: true },
   })
-  return line?.accountCode ?? '706'
+  return line?.accountCode ?? DEFAULT_SALES.root
 }
 
 type Matcher = Awaited<ReturnType<typeof import('@/lib/transactions/rule-service').loadRuleMatcher>>
@@ -274,7 +274,7 @@ async function bookRefunds(companyId: string, stripe: StripeClient, result: Stri
         select: { id: true },
       })
       // The sale account the payment was booked to, through the same rule lookup
-      const salesCode = payment ? await salesAccountCodeOf(companyId, payment.id, matcher) : '706'
+      const salesCode = payment ? await salesAccountCodeOf(companyId, payment.id, matcher) : DEFAULT_SALES.root
       await bookPayment(companyId, transaction, refundId, tax, salesCode)
       result.refunds += 1
     } catch (error) {

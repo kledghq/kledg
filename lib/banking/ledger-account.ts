@@ -11,7 +11,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { BANK_ACCOUNT_ROOT, pickLedgerCodeForBankAccount } from './ledger-code'
+import { BANK_ACCOUNT_ROOT, isBankLedgerAccount, pickLedgerCodeForBankAccount } from './ledger-code'
 
 export interface LedgerAccountRef {
   id: string
@@ -42,7 +42,8 @@ export async function resolveBankLedgerAccount(companyId: string, fiscalYearId: 
     select: SELECT,
     orderBy: { code: 'asc' },
   })
-  return candidates.find((a) => a.code.length > BANK_ACCOUNT_ROOT.length) ?? candidates[0] ?? null
+  // A subdivision of 512 opened for a bank account (PCG art. 1215-51); the bare 512 holds no entry
+  return candidates.find((a) => isBankLedgerAccount(a.code)) ?? candidates[0] ?? null
 }
 
 /** Ledger account of one bank account of the company (its mapping, else the company default). */

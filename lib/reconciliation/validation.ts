@@ -12,7 +12,7 @@
  */
 
 import { vatIncludedInCents, vatOnBaseCents } from '@/lib/invoices/amounts'
-import { vatRates } from '@kledg/law'
+import { vatAccountsFor, vatRates } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr, isIsoDate } from '@/lib/utils/date'
 import type { BankSide } from '@/lib/banking/side'
@@ -84,10 +84,19 @@ export function maxVatRatePercent(asOf: string): number | null {
   return law.applicable ? law.normalBp / 100 : null
 }
 
+/** The subdivision of the list for a VAT movement (vatAccountsFor of @kledg/law, PCG art. 1214-44 and 1121-1). */
+function vatSubdivision(kind: 'deductibleFixedAssets' | 'deductibleGoodsAndServices' | 'collected'): string {
+  const { subdivision } = vatAccountsFor(kind)
+  if (!subdivision) throw new Error(`PCG art. 1214-44 names no subdivision for ${kind}`)
+  return subdivision.number
+}
+const DEDUCTIBLE_VAT_ACCOUNTS = [vatSubdivision('deductibleFixedAssets'), vatSubdivision('deductibleGoodsAndServices')]
+const COLLECTED_VAT_ACCOUNT = vatSubdivision('collected')
+
 /** Deductible VAT (PCG art. 1214-44: 44562 on fixed assets, 44566 on goods and services). */
-export const isDeductibleVatAccount = (code: string) => code.startsWith('44562') || code.startsWith('44566')
+export const isDeductibleVatAccount = (code: string) => DEDUCTIBLE_VAT_ACCOUNTS.some((root) => code.startsWith(root))
 /** Collected VAT (PCG art. 1214-44: 44571). */
-export const isCollectedVatAccount = (code: string) => code.startsWith('44571')
+export const isCollectedVatAccount = (code: string) => code.startsWith(COLLECTED_VAT_ACCOUNT)
 /** Any VAT account (4452 autoliquidation, 4455 to pay, 4456 deductible, 4457 collected, 4458 to settle). */
 export const isVatAccount = (code: string) => code.startsWith('445')
 /** Bank and cash accounts (classe 5, 51 "Banques, établissements financiers et assimilés"). */

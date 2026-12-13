@@ -30,6 +30,9 @@
  *   consommation via le mini-guichet unique") and CA12 line 03.
  */
 
+import { vatAccountsFor } from '@kledg/law'
+import { openedSubdivision } from './law-accounts'
+
 // LAW-MISSING: the 27 member states of the European Union (since 1 February 2020), TUE art. 52
 /** Member states of the European Union (ISO 3166-1 alpha-2, European Commission: 27 since 1 February 2020). */
 export const EU_MEMBER_STATES: ReadonlySet<string> = new Set([
@@ -40,9 +43,17 @@ export const EU_MEMBER_STATES: ReadonlySet<string> = new Set([
 /** A member state a French seller declares through the one-stop shop: any other than France. */
 export const isOssCountry = (country: string | null | undefined): boolean => !!country && country !== 'FR' && EU_MEMBER_STATES.has(country)
 
-/** 44579, the account of the VAT due in another member state (see above). */
-export const OSS_VAT_ACCOUNT = '44579'
 export const OSS_VAT_ACCOUNT_LABEL = 'TVA collectée due dans un autre État membre (guichet unique)'
+/**
+ * 44579, the account of the VAT due in another member state (see above): the
+ * subdivision 9 Kledg opens under 4457 (vatAccountsFor 'collected' of
+ * @kledg/law), checked by openedSubdivision (pcgAccount: a subdivision the
+ * list does not name, art. 1131-1).
+ */
+export const OSS_VAT_ACCOUNT = (() => {
+  const collected = vatAccountsFor('collected').account.number
+  return openedSubdivision(`${collected}9`, collected, OSS_VAT_ACCOUNT_LABEL).root
+})()
 
 export const isOssVatCode = (code: string) => code.startsWith(OSS_VAT_ACCOUNT)
 

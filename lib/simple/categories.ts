@@ -318,7 +318,7 @@ const SALE_VAT_RATE: Question = {
   ],
   reusable: true,
   defaultAnswerId: 'standard',
-  source: `CGI art. 278 (20 %), 279 (10 %), 278-0 bis (5,5 %), 281 quater à 298 septies (2,1 %), 262 ter et 262, I (exportations et livraisons intracommunautaires), 261 (exonérations) ; ${vatCitationBoth('servicePlace')} (lieu des services entre assujettis) et ${vatCitationBoth('customerLiable')} (services taxés chez le client)`,
+  source: `CGI art. 278 (${ratePercent(STANDARD)}), 279 (${ratePercent(INTERMEDIATE)}), 278-0 bis (${ratePercent(REDUCED)}), 281 quater à 298 septies (${ratePercent(SUPER_REDUCED)}), 262 ter et 262, I (exportations et livraisons intracommunautaires), 261 (exonérations) ; ${vatCitationBoth('servicePlace')} (lieu des services entre assujettis) et ${vatCitationBoth('customerLiable')} (services taxés chez le client)`,
 }
 
 /**
@@ -459,7 +459,7 @@ const DEFS: Def[] = [
     hint: 'Stage, cours, conférence, séminaire.', keywords: ['formation', 'stage', 'cours', 'seminaire', 'conference'], source: pcg('6185') },
   { id: 'documentation', label: 'Livres, presse et documentation', group: 'Services et honoraires', kind: 'expense', account: '6181', vatRateBp: REDUCED, vatRule: 'standard',
     hint: 'Livres, abonnements de presse professionnelle.', keywords: ['livre', 'presse', 'journal', 'magazine', 'documentation'],
-    source: `${pcg('6181')}; CGI art. 278-0 bis, A (livres, 5,5 %)` },
+    source: `${pcg('6181')}; CGI art. 278-0 bis, A (livres, ${ratePercent(REDUCED)})` },
   { id: 'cotisations-pro', label: 'Cotisations professionnelles', group: 'Services et honoraires', kind: 'expense', account: '6281', vatRateBp: 0, vatRule: 'none',
     hint: 'Syndicat, ordre, association professionnelle.', keywords: ['cotisation', 'syndicat', 'ordre', 'association', 'adhesion'], source: pcg('6281') },
   { id: 'recrutement', label: 'Recrutement', group: 'Services et honoraires', kind: 'expense', account: '6284', vatRateBp: STANDARD, vatRule: 'standard',

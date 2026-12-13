@@ -3,6 +3,7 @@
  * insurance. See docs/bibliotheque-de-regles.md to add one.
  */
 
+import { corporateTaxAccounts, otherTaxAccounts, vatAccountsFor } from '@kledg/law'
 import { CREDIT, DEBIT, detectedVatLine, labelMatches, noVatLine, type RuleTemplate } from '../template'
 import { SOURCES } from './sources'
 
@@ -25,6 +26,22 @@ function insurer(id: string, name: string, pattern: string, words: string, match
     samples: { match, noMatch },
   }
 }
+
+/**
+ * Accounts PCG art. 1214-44 names, from @kledg/law: 444 État, impôts sur
+ * les bénéfices (corporateTaxAccounts), 44551 TVA à décaisser
+ * (vatAccountsFor 'toPay'), 63511 contribution économique territoriale
+ * (otherTaxAccounts 'cet'). The other accounts of these templates (616,
+ * 627, 6616, 431, 437, 467) are Kledg's choice among the accounts of the
+ * list, checked by the catalog test.
+ */
+const CORPORATE_TAX_ACCOUNT = corporateTaxAccounts().state.number
+const VAT_TO_PAY_ACCOUNT = (() => {
+  const { subdivision } = vatAccountsFor('toPay')
+  if (!subdivision) throw new Error('PCG art. 1214-44 names no subdivision of the VAT to pay')
+  return subdivision.number
+})()
+const CET_ACCOUNT = otherTaxAccounts('cet').charge.number
 
 const DGFIP = labelMatches('\\b(dgfip|imp(o|ô)ts?\\.gouv|finances publiques|tr(e|é)sor public)\\b', 'DGFIP ou IMPOTS.GOUV')
 
@@ -109,9 +126,9 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'dgfip-impot-societes',
     name: 'Impôt sur les sociétés (acomptes et solde)',
     category: 'impots',
-    description: "Acomptes et solde d'impôt sur les sociétés payés à la DGFIP : ils soldent la dette d'impôt (444).",
+    description: `Acomptes et solde d'impôt sur les sociétés payés à la DGFIP : ils soldent la dette d'impôt (${CORPORATE_TAX_ACCOUNT}).`,
     conditions: [DEBIT, DGFIP, labelMatches('\\b(is|imp(o|ô)t sur les soci(e|é)t(e|é)s|2571|2572)\\b', 'IS, 2571 ou 2572')],
-    lines: [noVatLine('444')],
+    lines: [noVatLine(CORPORATE_TAX_ACCOUNT)],
     vat: { treatment: 'none', why: "Un impôt n'est la contrepartie d'aucune prestation : il est hors du champ de la TVA." },
     sources: [SOURCES.scope],
     samples: { match: ['PRLV SEPA DGFIP IMPOT IS', 'DGFIP ACOMPTE IS 2026', 'IMPOTS.GOUV 2572 SOLDE'], noMatch: ['PRLV SEPA DGFIP TVA', 'DGFIP CFE 2026'] },
@@ -120,10 +137,10 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'dgfip-tva',
     name: 'Paiement de la TVA',
     category: 'impots',
-    description: 'TVA payée à la DGFIP après une déclaration CA3 ou CA12 : le paiement solde la TVA à décaisser (44551).',
+    description: `TVA payée à la DGFIP après une déclaration CA3 ou CA12 : le paiement solde la TVA à décaisser (${VAT_TO_PAY_ACCOUNT}).`,
     conditions: [DEBIT, DGFIP, labelMatches('\\b(tva|3310|ca3|ca12|3517)\\b', 'TVA, CA3 ou CA12')],
-    lines: [noVatLine('44551')],
-    vat: { treatment: 'none', why: "Le paiement de la TVA due n'est pas une opération soumise à la TVA : il solde le compte 44551." },
+    lines: [noVatLine(VAT_TO_PAY_ACCOUNT)],
+    vat: { treatment: 'none', why: `Le paiement de la TVA due n'est pas une opération soumise à la TVA : il solde le compte ${VAT_TO_PAY_ACCOUNT}.` },
     sources: [SOURCES.scope],
     samples: { match: ['PRLV SEPA DGFIP TVA', 'DGFIP TVA 3310CA3 032026', 'IMPOTS.GOUV CA12 2025'], noMatch: ['PRLV SEPA DGFIP IMPOT IS', 'TVA REMBOURSEMENT CLIENT'] },
   },
@@ -131,9 +148,9 @@ export const FINANCE_TEMPLATES: RuleTemplate[] = [
     id: 'cfe',
     name: 'Cotisation foncière des entreprises (CFE)',
     category: 'impots',
-    description: "CFE payée à la DGFIP (acompte de juin et solde de décembre), en contribution économique territoriale (63511).",
+    description: `CFE payée à la DGFIP (acompte de juin et solde de décembre), en contribution économique territoriale (${CET_ACCOUNT}).`,
     conditions: [DEBIT, labelMatches('\\bcfe\\b|cotisation fonci.re', 'CFE ou COTISATION FONCIERE')],
-    lines: [noVatLine('63511')],
+    lines: [noVatLine(CET_ACCOUNT)],
     vat: { treatment: 'none', why: "Un impôt n'est la contrepartie d'aucune prestation : il est hors du champ de la TVA." },
     sources: [SOURCES.scope],
     samples: { match: ['DGFIP CFE 2026', 'PRLV SEPA CFE ACOMPTE', 'COTISATION FONCIERE DES ENTREPRISES'], noMatch: ['CB CFEST BOUTIQUE'] },

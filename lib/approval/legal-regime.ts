@@ -33,6 +33,7 @@
  * of guessing.
  */
 
+import { accountsFiling } from '@kledg/law'
 import { SOURCES, type LegalSource } from './sources'
 
 export const APPROVAL_FORMS = ['SARL', 'EURL', 'SAS', 'SASU', 'SA', 'SCI'] as const
@@ -73,7 +74,7 @@ export interface ApprovalRegime {
    * flag tells the screen which documents to show.
    */
   filing: { required: boolean; sources: LegalSource[] }
-  /** Filing the signed accounts within the deadline is worth approval, under this condition (the wording of @kledg/law `filingWorthApproval`, which Kledg cannot apply: it does not hold who the gérant or président is). */
+  /** Filing the signed accounts within the deadline is worth approval, under this condition (the wording of @kledg/law `filingWorthApproval`, which Kledg cannot apply: it does not hold who the gérant or président is; the last day is the law's, pack.ts). */
   filingWorthApproval: { condition: string; sources: LegalSource[] } | null
   /** Attendance sheet: required (SA), useful in an assembly, none for a sole partner. */
   attendanceSheet: 'required' | 'meeting_only' | 'none'
@@ -81,6 +82,21 @@ export interface ApprovalRegime {
   regulatedAgreements: { article: string; sources: LegalSource[] } | null
   /** Main sources of the approval itself. */
   sources: LegalSource[]
+}
+
+/**
+ * Whether the approved accounts are filed with the greffe: accountsFiling of
+ * @kledg/law, L232-22 for a SARL or an EURL ('SARL'), L232-23 for a société
+ * par actions ('SA'), read on the day the module loads (the regime is a
+ * table per form; the deadline itself is computed on the approval day,
+ * lib/deadlines/engine.ts). A société civile is under none of these
+ * articles (SCI below).
+ */
+function filingRequired(form: 'SARL' | 'SA'): boolean {
+  const today = new Date().toISOString().slice(0, 10)
+  const law = accountsFiling({ asOf: today, form, online: false })
+  if (!law.applicable) throw new Error(`Kledg ne connaît pas la règle de dépôt des comptes (C. com. art. L232-22 et L232-23) en vigueur le ${today}.`)
+  return law.required
 }
 
 const SARL_HOLDERS = { singular: 'associé', plural: 'associés' }
@@ -105,7 +121,7 @@ const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
     },
     register: { text: 'Registre des procès-verbaux des décisions des associés, coté et paraphé, tenu au siège.', sources: [SOURCES.R223_24, SOURCES.R221_3] },
     managementReport: 'unless_small',
-    filing: { required: true, sources: [SOURCES.L232_22] },
+    filing: { required: filingRequired('SARL'), sources: [SOURCES.L232_22] },
     filingWorthApproval: null,
     attendanceSheet: 'meeting_only',
     regulatedAgreements: { article: 'L. 223-19', sources: [SOURCES.L223_19] },
@@ -123,10 +139,10 @@ const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
     convocation: null,
     register: { text: "Registre des décisions de l'associé unique, coté et paraphé, tenu au siège.", sources: [SOURCES.L223_31, SOURCES.R223_26] },
     managementReport: 'unless_small',
-    filing: { required: true, sources: [SOURCES.L232_22] },
+    filing: { required: filingRequired('SARL'), sources: [SOURCES.L232_22] },
     filingWorthApproval: {
       condition:
-        "Quand l'associé unique est le seul gérant, le dépôt au greffe de l'inventaire et des comptes annuels signés dans les six mois vaut approbation, sans inscrire le récépissé au registre. La décision d'affectation du résultat reste à déposer.",
+        "Quand l'associé unique est le seul gérant, le dépôt au greffe de l'inventaire et des comptes annuels signés dans le délai d'approbation vaut approbation, sans inscrire le récépissé au registre. La décision d'affectation du résultat reste à déposer.",
       sources: [SOURCES.L223_31, SOURCES.L232_22],
     },
     attendanceSheet: 'none',
@@ -149,7 +165,7 @@ const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
     },
     register: { text: 'Registre des décisions collectives prévu par les statuts.', sources: [SOURCES.L227_9] },
     managementReport: 'unless_small',
-    filing: { required: true, sources: [SOURCES.L232_23] },
+    filing: { required: filingRequired('SA'), sources: [SOURCES.L232_23] },
     filingWorthApproval: null,
     attendanceSheet: 'meeting_only',
     regulatedAgreements: { article: 'L. 227-10', sources: [SOURCES.L227_10] },
@@ -167,10 +183,10 @@ const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
     convocation: null,
     register: { text: "Registre des décisions de l'associé unique.", sources: [SOURCES.L227_9] },
     managementReport: 'unless_small',
-    filing: { required: true, sources: [SOURCES.L232_23] },
+    filing: { required: filingRequired('SA'), sources: [SOURCES.L232_23] },
     filingWorthApproval: {
       condition:
-        "Quand l'associé unique, personne physique, est le président, le dépôt au greffe de l'inventaire et des comptes annuels signés dans les six mois vaut approbation, sans inscrire le récépissé au registre. La décision d'affectation du résultat reste à déposer.",
+        "Quand l'associé unique, personne physique, est le président, le dépôt au greffe de l'inventaire et des comptes annuels signés dans le délai d'approbation vaut approbation, sans inscrire le récépissé au registre. La décision d'affectation du résultat reste à déposer.",
       sources: [SOURCES.L227_9, SOURCES.L232_23],
     },
     attendanceSheet: 'none',
@@ -194,7 +210,7 @@ const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
     },
     register: { text: 'Registre spécial des procès-verbaux des assemblées, tenu au siège.', sources: [SOURCES.R225_106] },
     managementReport: 'unless_small',
-    filing: { required: true, sources: [SOURCES.L232_23] },
+    filing: { required: filingRequired('SA'), sources: [SOURCES.L232_23] },
     filingWorthApproval: null,
     attendanceSheet: 'required',
     regulatedAgreements: { article: 'L. 225-38', sources: [SOURCES.L225_38] },
@@ -218,6 +234,7 @@ const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
     register: { text: 'Registre des procès-verbaux des décisions des associés.', sources: [SOURCES.D78_704] },
     // LAW-MISSING: written management report of the gérants at least once a year, C. civ. 1856
     managementReport: 'always',
+    // A société civile files no accounts: L232-21 to L232-23 name the commercial forms only
     filing: { required: false, sources: [] },
     filingWorthApproval: null,
     attendanceSheet: 'meeting_only',

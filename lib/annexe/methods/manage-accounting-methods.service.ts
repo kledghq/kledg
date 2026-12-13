@@ -34,6 +34,8 @@ import {
   changeEntryLines,
   counterpartError,
   defaultTreatment,
+  netImpactCents,
+  referenceMethodReversible,
   treatmentError,
   type ChangeKind,
   type ChangeTreatment,
@@ -133,7 +135,7 @@ function view(row: ChangeRow): AccountingChangeView {
     description: row.description,
     impactCents: impact,
     taxEffectCents: tax,
-    netImpactCents: impact >= 0 ? impact - tax : impact + tax,
+    netImpactCents: netImpactCents(impact, tax),
     accountCode: row.accountCode,
     entryDate: day(row.entryDate),
     entry: row.entry,
@@ -209,7 +211,7 @@ export async function createAccountingMethod(companyId: string, body: MethodBody
  */
 export async function updateAccountingMethod(companyId: string, methodId: string, body: MethodBody): Promise<AccountingMethodView> {
   const current = await ownedMethod(companyId, methodId)
-  if (current.referenceMethod && body.referenceMethod === false) {
+  if (current.referenceMethod && body.referenceMethod === false && !referenceMethodReversible()) {
     throw new ConflictError("L'adoption d'une méthode de référence est irréversible (PCG art. 121-5) : la méthode reste une méthode de référence.")
   }
   await prisma.accountingMethod.update({ where: { id: methodId }, data: methodData({ ...body, referenceMethod: body.referenceMethod ?? current.referenceMethod }) })
