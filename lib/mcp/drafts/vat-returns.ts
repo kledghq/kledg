@@ -65,8 +65,8 @@ const prepareVatSettlementTool = draftTool({
 /** The lines of the CA3 and CA12 named from the keys ca3Totals and ca12Totals give them. */
 const ca3 = (key: keyof Ca3Totals & `line${string}`) => lineOf<Ca3Totals>(key)
 const ca12 = (key: keyof Ca12Totals & `line${string}`) => lineOf<Ca12Totals>(key)
-// LAW-MISSING: the line codes X4 and Z4 of the CA3 and CA12 (energy excise credit found and due), forms 3310-CA3-SD and 3517-S-SD: ca3Totals and ca12Totals take them as exciseCreditCents and exciseDueCents, with no line key
-const EXCISE_LINES = { credit: 'X4', due: 'Z4' }
+/** The totals of the energy excise credits found and due (3310-CA3-SD cadre B, 3517-S-SD cadre VI), lineX4 and lineZ4 of ca3Totals and ca12Totals. */
+const EXCISE_LINES = { credit: ca3('lineX4'), due: ca3('lineZ4') }
 
 const euroAmount = (line: string) => eurosInput.nullable().optional().describe(`${line} In euros (two decimals at most), never negative; null or absent: not answered, the line stays to fill by hand; 0: nothing to declare.`)
 

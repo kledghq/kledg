@@ -35,7 +35,18 @@ import {
   type CreateCompanyInput,
 } from '@/lib/companies/company-wizard'
 import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
-import { ca3Periodicity, firstCorporateTaxPeriod, fiscalYearLength, franchiseEligibility, returnAttachments, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, type ReturnDocument } from '@kledg/law'
+import {
+  ca3Periodicity,
+  firstCorporateTaxPeriod,
+  fiscalYearLength,
+  franchiseEligibility,
+  returnAttachments,
+  simplifiedRegimeFiling,
+  simplifiedRegimeInstalments,
+  simplifiedRegimeOption,
+  simplifiedVatRegimeThresholds,
+  type ReturnDocument,
+} from '@kledg/law'
 import { plural } from '@/lib/utils/plural'
 import { DisplayModeStep } from './display-mode-step'
 
@@ -64,21 +75,26 @@ const VAT_LABELS: Record<VatOption['value'], string> = {
 /**
  * The VAT regimes a new company can choose for its first fiscal year: the
  * réel simplifié only while it still exists for that exercice (loi n°
- * 2025-127, art. 38, VI, `simplifiedVatRegimeEnd`), its acomptes and the
- * franchise text from @kledg/law on the first day of the exercice.
+ * 2025-127, art. 38, VI, `simplifiedVatRegimeEnd`), its returns
+ * (`simplifiedRegimeFiling`, CGI art. 287, 3), its acomptes, whether the
+ * réel normal can be chosen instead (`simplifiedRegimeOption`, CIBS art.
+ * L162-1) and the franchise text from @kledg/law on the first day of the
+ * exercice.
  */
 function vatOptions(input: { start: string; end: string; today: string }): { options: VatOption[]; simplifiedNote: string | null } {
   const day = input.today > input.start ? input.today : input.start
   const simplified = simplifiedVatRegimeAvailability({ start: input.start, asOf: input.today, exerciceEnd: input.end })
   const options: VatOption[] = []
   if (simplified.offered) {
-    options.push({ value: 'simplified', label: VAT_LABELS.simplified, help: `Une déclaration annuelle (CA12) ${firstExerciceInstalmentsText(day, input.end)}. ${simplified.note ?? ''}`.trim() })
+    options.push({ value: 'simplified', label: VAT_LABELS.simplified, help: `${simplifiedReturnsText(day, input.end)} ${firstExerciceInstalmentsText(day, input.end)}. ${simplified.note ?? ''}`.trim() })
   }
   const ca3 = ca3PeriodicityText(day)
+  const option = simplifiedRegimeOption({ asOf: input.start, conditionsMet: true })
+  const onOption = option.applicable && option.renunciationPossible ? ', possible sur option' : ''
   options.push({
     value: 'normal',
     label: VAT_LABELS.normal,
-    help: simplified.offered ? `${ca3} Obligatoire ${simplifiedThresholdsText(day)}, possible sur option.` : ca3,
+    help: simplified.offered ? `${ca3} Obligatoire ${simplifiedThresholdsText(day)}${onOption}.` : ca3,
   })
   const franchise = franchiseEligibility({ asOf: day, activity: 'general', previousYear: NO_TURNOVER, currentYear: NO_TURNOVER })
   const article = franchise.applicable ? franchise.sources.map((s) => s.label).join(', ') : null
@@ -105,6 +121,19 @@ function simplifiedThresholdsText(day: string): string {
   if (!sales.applicable || !other.applicable) return 'au-delà des seuils du réel simplifié'
   const article = [...new Set([...sales.sources, ...other.sources].map((s) => s.label))].join(', ')
   return `au-delà de ${formatEuros(sales.previousYearCents)} de chiffre d'affaires l'année précédente pour la vente de biens ou l'hébergement, ${formatEuros(other.previousYearCents)} pour les autres activités (${article})`
+}
+
+/**
+ * The returns of a new company under the réel simplifié (CGI art. 287, 3 to
+ * 3 ter, `simplifiedRegimeFiling`), asked with no VAT for a previous year.
+ */
+function simplifiedReturnsText(day: string, exerciceEnd: string): string {
+  const rule = simplifiedRegimeFiling({ asOf: day, previousYearVatCents: 0, transitionalExerciceEnd: exerciceEnd })
+  if (!rule.applicable) return 'Des déclarations (règle non connue de Kledg à cette date)'
+  if (rule.filing === 'annual') return 'Une déclaration annuelle (CA12)'
+  if (rule.filing === 'monthly') return 'Une déclaration CA3 chaque mois'
+  if (rule.filing === 'quarterly') return 'Une déclaration CA3 chaque trimestre'
+  return 'Plus de déclaration au réel simplifié'
 }
 
 /**

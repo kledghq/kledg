@@ -276,10 +276,10 @@ export function selfAssessedLine(accountCode: string, vatType: 'intracom' | 'imp
  * holds no wording or the operation is no longer exempt: a template booked
  * without VAT would then be wrong.
  */
-export function exemptionToday(operation: VatExemptOperation, asOf: string = new Date().toISOString().slice(0, 10)): { provision: string; optionPossible: boolean } {
+export function exemptionToday(operation: VatExemptOperation, asOf: string = new Date().toISOString().slice(0, 10)): { provision: string; optionPossible: boolean; optionProvision: string | null } {
   const law = vatExemption({ asOf, operation })
   if (!law.applicable || !law.exempt) throw new Error(`Kledg ne connaît pas d’exonération de TVA pour ${operation.kind} le ${asOf}.`)
-  return { provision: law.provision, optionPossible: law.optionPossible }
+  return { provision: law.provision, optionPossible: law.optionPossible, optionProvision: law.optionProvision }
 }
 
 /** Line without VAT (exempt, outside the scope of VAT, or VAT that is not deductible and stays in the cost). */
