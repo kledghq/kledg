@@ -12,25 +12,27 @@
 import { z } from 'zod'
 
 /**
- * Days of the month the administration assigns for the CA3 and the CA12
- * acomptes of a company: from the 15th to the 24th of the following month,
- * by legal form, location (Paris and Ile-de-France or not) and SIREN (CGI,
- * annexe IV, art. 39; BOI-TVA-DECLA-20-20-10-10 §200). The impots.gouv.fr
- * professional space shows the company's own day.
+ * Days of the month the CA3 and the CA12 acomptes of a company are due:
+ * from the 15th to the 24th of the following month, by legal form, place
+ * of filing and SIREN (CIBS art. A161-29 since 2025-01-01; CGI, annexe IV,
+ * art. 39 before). The first column of the grid covers Paris,
+ * Hauts-de-Seine, Seine-Saint-Denis and Val-de-Marne only, not the whole
+ * of Ile-de-France. The grid itself is read in vat-filing-day.ts.
  *
  * Sources:
- * - https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000030190488
+ * - https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051359495
  * - https://bofip.impots.gouv.fr/bofip/1001-PGP.html/identifiant=BOI-TVA-DECLA-20-20-10-10-20230118
  */
 export const VAT_FILING_DAY_MIN = 15
 export const VAT_FILING_DAY_MAX = 24
 
 /**
- * The earliest day the grid of art. 39 gives a company of this legal form,
- * so the default is never later than the company's real day:
- * - sole traders (EI): the 15th (Paris and Ile-de-France, names A to H);
- * - SA: the 23rd (Paris and Ile-de-France, SIREN 00 to 74);
- * - other companies: the 19th (Paris and Ile-de-France, SIREN 00 to 68);
+ * The earliest day the grid gives a company of this legal form, used when
+ * the grid cannot be read for the company (vat-filing-day.ts), so the
+ * default is never later than the company's real day:
+ * - sole traders (EI): the 15th (Paris and the three departments around it, names A to H);
+ * - SA: the 23rd (same departments, SIREN 00 to 74);
+ * - other companies: the 19th (same departments, SIREN 00 to 68);
  * - legal form unknown: the 15th, the earliest day of the grid.
  */
 export function defaultVatFilingDay(legalType: string | null | undefined): number {
@@ -73,7 +75,7 @@ export type PeriodAutoLockMode = (typeof PERIOD_AUTO_LOCK_MODES)[number]
 export const PERIOD_AUTO_LOCK_MAX_DELAY = 27
 
 const DeadlineSettingsSchema = z.object({
-  /** Day of the month of the CA3 and of the CA12 acomptes; null: not known, the earliest day of the legal form is shown. */
+  /** Day of the month of the CA3 and of the CA12 acomptes; null: not set, the grid day of CIBS art. A161-29 is computed, else the earliest day of the legal form is shown. */
   vatFilingDay: z
     .number({ error: 'Le jour de déclaration est un nombre entre 15 et 24' })
     .int()

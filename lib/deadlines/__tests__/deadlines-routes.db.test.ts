@@ -172,7 +172,7 @@ describe.skipIf(!available)('deadline routes', () => {
 
     const saved = await call('owner', settingsRoute.PUT, 'PUT', path, { id: ids.company }, SETTINGS)
     expect(saved.status).toBe(200)
-    expect(((await saved.json()) as DeadlineSettingsView)).toEqual({ settings: { ...SETTINGS, cfe: true, cvaeDue: false, cvaeAcomptes: false, cfeChanges: false, partnersAllLimitedCompanies: false, periodAutoLock: 'off', periodAutoLockDelayDays: 20, vatFranchiseActivity: 'general' }, isDefault: false })
+    expect(((await saved.json()) as DeadlineSettingsView)).toEqual({ settings: { ...SETTINGS, cfe: true, cvaeDue: false, cvaeAcomptes: false, cfeChanges: false, partnersAllLimitedCompanies: false, periodAutoLock: 'off', periodAutoLockDelayDays: 20, vatFranchiseActivity: 'general' }, isDefault: false, legalVatFilingDay: null })
 
     const data = await view('viewer', `&fiscalYearId=${ids.fy2026}`)
     const byId = new Map(data.deadlines.map((d) => [d.id, d]))
@@ -264,6 +264,14 @@ describe.skipIf(!available)('deadline routes', () => {
     await selfAssessed('4', machine.id, due.id, 3_000)
     context = await loadDeadlineContext(ids.other)
     expect(context.company.turnoverCentsByYear).toEqual({ 2026: 110_600_050 })
+
+    // CIBS art. A161-30: the months holding import VAT (44527), whose return is due on the 24th; none so far
+    expect(context.company.importVatMonths).toEqual([])
+    expect(context.company.siren).toMatch(/^\d{9}$/)
+    const importDue = await account('445270', 'TVA due à l\u2019importation')
+    await selfAssessed('5', goods.id, importDue.id, 4_000)
+    context = await loadDeadlineContext(ids.other)
+    expect(context.company.importVatMonths).toEqual(['2026-05'])
   })
 
   it('flags an approved year whose equity is below half the capital, and dates the decision and the restoration (C. com. L225-248)', async () => {

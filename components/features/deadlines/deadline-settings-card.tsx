@@ -101,6 +101,8 @@ export function DeadlineSettingsCard({ companyId, legalType, canEdit }: { compan
   const [draft, setDraft] = React.useState<DeadlineSettings>(DEFAULT_DEADLINE_SETTINGS)
   const [error, setError] = React.useState<string | null>(null)
   const [saving, setSaving] = React.useState(false)
+  /** The day the grid of CIBS art. A161-29 gives the company (null: not computable, the earliest day is shown). */
+  const [legalDay, setLegalDay] = React.useState<number | null>(null)
 
   const [attempt, setAttempt] = React.useState(0)
 
@@ -109,15 +111,16 @@ export function DeadlineSettingsCard({ companyId, legalType, canEdit }: { compan
     const failed = "Les paramètres des échéances ne se sont pas chargés. Réessayez dans un instant."
     fetch(`/api/companies/${companyId}/deadline-settings`)
       .then(async (response) => {
-        const body = (await response.json().catch(() => null)) as { settings?: DeadlineSettings; error?: string } | null
+        const body = (await response.json().catch(() => null)) as { settings?: DeadlineSettings; legalVatFilingDay?: number | null; error?: string } | null
         if (!response.ok || !body?.settings) throw new Error(body?.error || failed)
-        return body.settings
+        return { settings: body.settings, legalDay: body.legalVatFilingDay ?? null }
       })
       .then(
-        (settings) => {
+        ({ settings, legalDay }) => {
           if (cancelled) return
           setSaved(settings)
           setDraft(settings)
+          setLegalDay(legalDay)
         },
         (e: unknown) => {
           if (!cancelled) setError(e instanceof Error && e.message !== 'Failed to fetch' ? e.message : failed)
@@ -195,7 +198,7 @@ export function DeadlineSettingsCard({ companyId, legalType, canEdit }: { compan
               <Field
                 label="Jour de déclaration de TVA"
                 htmlFor="deadline-vat-day"
-                hint="Entre le 15 et le 24 du mois suivant selon la forme juridique, le département et le SIREN. Votre jour figure dans votre espace professionnel sur impots.gouv.fr."
+                hint="Entre le 15 et le 24 du mois suivant selon la forme juridique, le département et le SIREN (CIBS, art. A161-29). Votre jour figure dans votre espace professionnel sur impots.gouv.fr. Une période avec de la TVA à l'importation se déclare le 24."
               >
                 <Select
                   value={draft.vatFilingDay === null ? 'auto' : String(draft.vatFilingDay)}
@@ -206,7 +209,7 @@ export function DeadlineSettingsCard({ companyId, legalType, canEdit }: { compan
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="auto">Non renseigné (le {defaultDay}, au plus tôt)</SelectItem>
+                    <SelectItem value="auto">{legalDay === null ? `Non renseigné (le ${defaultDay}, au plus tôt)` : `Calculé (le ${legalDay})`}</SelectItem>
                     {Array.from({ length: VAT_FILING_DAY_MAX - VAT_FILING_DAY_MIN + 1 }, (_, i) => VAT_FILING_DAY_MIN + i).map((day) => (
                       <SelectItem key={day} value={String(day)}>
                         Le {day}

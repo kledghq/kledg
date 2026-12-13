@@ -102,7 +102,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   const [company, fiscalYears, history, approvals, localTaxes, trainingEstablishments, payrollRows] = await Promise.all([
     prisma.company.findUnique({
       where: { id: companyId },
-      select: { legalType: true, vatRegime: true, isVatExempt: true, partialVatDeduction: true, corporateTaxRegime: true, foundationDate: true, deadlineSettings: true, shareCapital: true },
+      select: { legalType: true, siren: true, address: { select: { postalCode: true } }, vatRegime: true, isVatExempt: true, partialVatDeduction: true, corporateTaxRegime: true, foundationDate: true, deadlineSettings: true, shareCapital: true },
     }),
     prisma.fiscalYear.findMany({
       where: { companyId },
@@ -198,12 +198,24 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       )
     GROUP BY 1
   `
+  // Months in which import VAT (44527) was self-assessed: their return is due on the 24th (CIBS art. A161-30).
+  // Bounded by the months of the company's books.
+  const importMonths = await prisma.$queryRaw<Array<{ month: string }>>`
+    SELECT DISTINCT to_char(e."date", 'YYYY-MM') AS month
+    FROM "entry_lines" l
+    JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
+    JOIN "accounts" a ON a."id" = l."accountId"
+    WHERE e."companyId" = ${companyId} AND e."status" = 'validated' AND a."code" LIKE '44527%' AND l."credit" > 0
+  `
   const thresholdCents = new Map<number, number>()
   for (const row of [...turnover, ...selfAssessed]) thresholdCents.set(row.year, (thresholdCents.get(row.year) ?? 0) + Number(row.cents))
   const local = localTaxes.map((row) => ({ year: row.year, cfeTotalCents: row.cfeTotal === null ? null : parseCents(row.cfeTotal), cfeAcompteCents: row.cfeAcompte === null ? null : parseCents(row.cfeAcompte) }))
   return {
     company: {
       legalType: company.legalType,
+      siren: company.siren,
+      postalCode: company.address?.postalCode ?? null,
+      importVatMonths: importMonths.map((r) => r.month),
       vatRegime: company.vatRegime,
       isVatExempt: company.isVatExempt,
       corporateTaxRegime: company.corporateTaxRegime,

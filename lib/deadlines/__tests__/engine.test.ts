@@ -6,7 +6,7 @@
  *   n° 2025-127, art. 38; read on 2026-12-10 in the LEGI database at 2027-01-02),
  *   CIBS art. A161-28 (LEGIARTI000051359502: simplified return of an exercice
  *   not closed on 31 December due three months after the closing),
- *   CGI ann. IV art. 39 and BOI-TVA-DECLA-20-20-10-10 §200 and §220 (CA3 day
+ *   CIBS art. A161-29 and A161-30 (CGI ann. IV art. 39 before 2025), BOI-TVA-DECLA-20-20-10-10 §200 and §220 (CA3 day
  *   grid, postponement to the next working day,
  *   https://bofip.impots.gouv.fr/bofip/1001-PGP.html/identifiant=BOI-TVA-DECLA-20-20-10-10-20230118),
  *   BOI-TVA-DECLA-20-20-30-10 (réel simplifié), suppression of the réel
@@ -106,6 +106,35 @@ describe('TVA, réel normal (CA3)', () => {
   it('takes the earliest day of the legal form when the day is not set: 15 (EI or unknown), 23 (SA)', () => {
     expect(byId(run({ company: { ...SAS, legalType: 'SA' } }), 'tva-ca3:2026-04')?.legalDate).toBe('2026-05-23')
     expect(byId(run({ company: { ...SAS, legalType: null } }), 'tva-ca3:2026-04')?.legalDate).toBe('2026-05-15')
+  })
+
+  it('computes the day from the grid of CIBS art. A161-29 when the postal code and the SIREN are known', () => {
+    // Outside Paris and the three departments around it: the 21st for a company, the 24th for an SA.
+    const lyon = { ...SAS, siren: '812345678', postalCode: '69002' }
+    expect(byId(run({ company: lyon }), 'tva-ca3:2026-04')).toMatchObject({ legalDate: '2026-05-21', estimated: false })
+    expect(byId(run({ company: { ...lyon, legalType: 'SA' } }), 'tva-ca3:2026-04')?.legalDate).toBe('2026-05-24')
+    // Paris, a company: the 19th for a SIREN starting 00 to 68, the 20th from 69 to 78.
+    expect(byId(run({ company: { ...lyon, postalCode: '75011', siren: '412345678' } }), 'tva-ca3:2026-04')?.legalDate).toBe('2026-05-19')
+    expect(byId(run({ company: { ...lyon, postalCode: '92100', siren: '712345678' } }), 'tva-ca3:2026-04')?.legalDate).toBe('2026-05-20')
+    // Seine-et-Marne is Ile-de-France but not in the first column of the grid.
+    expect(byId(run({ company: { ...lyon, postalCode: '77000' } }), 'tva-ca3:2026-04')?.legalDate).toBe('2026-05-21')
+    // A sole trader (the grid goes by surname) or a missing postal code: the earliest day, indicative.
+    expect(byId(run({ company: { ...lyon, legalType: 'EI' } }), 'tva-ca3:2026-04')).toMatchObject({ legalDate: '2026-05-15', estimated: true })
+    expect(byId(run({ company: { ...lyon, postalCode: null } }), 'tva-ca3:2026-04')).toMatchObject({ legalDate: '2026-05-19', estimated: true })
+    // The day the company set wins over the grid.
+    expect(byId(run({ company: lyon, settings: { vatFilingDay: 17 } }), 'tva-ca3:2026-04')?.legalDate).toBe('2026-05-17')
+  })
+
+  it('files on the 24th a period holding import VAT, whatever the grid day (CIBS art. A161-30)', () => {
+    const importer = { ...SAS, importVatMonths: ['2026-04', '2026-08'] }
+    const april = byId(run({ company: importer, settings: { vatFilingDay: 19 } }), 'tva-ca3:2026-04')
+    expect(april).toMatchObject({ legalDate: '2026-05-24', estimated: false })
+    expect(april?.note).toMatch(/A161-30/)
+    // The other months keep the company's day.
+    expect(byId(run({ company: importer, settings: { vatFilingDay: 19 } }), 'tva-ca3:2026-05')?.legalDate).toBe('2026-06-19')
+    // Quarterly: an import in any month of the quarter.
+    const q3 = byId(run({ company: importer, settings: { vatCa3Frequency: 'quarterly', vatFilingDay: 19 } }), 'tva-ca3:2026-T3')
+    expect(q3?.legalDate).toBe('2026-10-24')
   })
 
   it('uses the day set by the company, no longer indicative', () => {

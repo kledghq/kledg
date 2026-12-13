@@ -28,7 +28,8 @@ const CGI_287 = { label: 'CGI, art. 287', url: `${LEGIFRANCE}LEGIARTI00004882685
 const CGI_287_2027 = { label: 'CGI, art. 287 (à partir du 1er janvier 2027)', url: `${LEGIFRANCE}LEGIARTI000051190827` }
 const CIBS_A161_28 = { label: 'CIBS, art. A161-28 (échéances déclaratives)', url: `${LEGIFRANCE}LEGIARTI000051359502` }
 const CGI_ANN2_242_SEPTIES_A = { label: 'CGI, annexe II, art. 242 septies A (exercice décalé)', url: `${LEGIFRANCE}LEGIARTI000049826453` }
-const CGI_ANN4_39 = { label: 'CGI, annexe IV, art. 39', url: `${LEGIFRANCE}LEGIARTI000030190488` }
+const CIBS_A161_29 = { label: 'CIBS, art. A161-29 (jour de dépôt)', url: `${LEGIFRANCE}LEGIARTI000051359495` }
+const CIBS_A161_30 = { label: "CIBS, art. A161-30 (le 24 en cas de TVA à l'importation)", url: `${LEGIFRANCE}LEGIARTI000049803722` }
 const BOI_TVA_DATES = {
   label: 'BOI-TVA-DECLA-20-20-10-10 (dates de dépôt)',
   url: `${BOFIP}1001-PGP.html/identifiant=BOI-TVA-DECLA-20-20-10-10-20230118`,
@@ -107,8 +108,8 @@ export const RULES = {
     category: 'tva',
     form: 'CA3',
     summary:
-      "Au réel normal, la TVA est déclarée et payée sur CA3 le mois suivant la période, à une date comprise entre le 15 et le 24 selon la forme juridique, la situation géographique et le numéro SIREN : le 19 au plus tôt pour une société, le 23 pour une SA, le 15 pour un entrepreneur individuel. Jusqu'en 2026, la déclaration est mensuelle, trimestrielle quand la TVA annuelle est inférieure à 4 000 €. À partir du 1er janvier 2027, elle est trimestrielle quand le chiffre d'affaires majoré des acquisitions taxables ne dépasse pas 1 000 000 € l'année précédente et 1 100 000 € l'année en cours, mensuelle au-delà ou sur option. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.",
-    sources: [CGI_287, CGI_287_2027, CGI_ANN4_39, BOI_TVA_DATES],
+      "Au réel normal, la TVA est déclarée et payée sur CA3 le mois suivant la période, à une date comprise entre le 15 et le 24 selon la forme juridique, le département et le numéro SIREN. Kledg calcule ce jour pour une société dont l'adresse et le SIREN sont renseignés ; sinon il retient le plus tôt possible (le 19 pour une société, le 23 pour une SA, le 15 pour un entrepreneur individuel). Une période qui comprend de la TVA à l'importation se déclare le 24. Jusqu'en 2026, la déclaration est mensuelle, trimestrielle quand la TVA annuelle est inférieure à 4 000 €. À partir du 1er janvier 2027, elle est trimestrielle quand le chiffre d'affaires majoré des acquisitions taxables ne dépasse pas 1 000 000 € l'année précédente et 1 100 000 € l'année en cours, mensuelle au-delà ou sur option. Une échéance qui tombe un samedi, un dimanche ou un jour férié est reportée au premier jour ouvrable suivant.",
+    sources: [CGI_287, CGI_287_2027, CIBS_A161_29, CIBS_A161_30, BOI_TVA_DATES],
   },
   'tva-ca12': {
     id: 'tva-ca12',

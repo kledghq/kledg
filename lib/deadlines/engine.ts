@@ -33,6 +33,7 @@ import { addIsoDays, formatIsoDateFr, lastDayOfMonth } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { RULES, type RuleId } from './rules'
 import { defaultVatFilingDay, type DeadlineSettings } from './settings'
+import { IMPORT_VAT_FILING_DAY, importVatFiledOn24th, legalVatFilingDay } from './vat-filing-day'
 import type { Deadline } from './types'
 import { SIMPLIFIED_VAT_LAST_YEAR } from '@/lib/vat-returns/regime'
 import { bpfDeadlineOf } from '@/lib/training-report/deadline'
@@ -50,6 +51,14 @@ export interface RegimePeriod {
 
 export interface DeadlineCompany {
   legalType: string | null
+  /** SIREN and postal code of the registered office: with the legal form, they give the CA3 day (vat-filing-day.ts). */
+  siren?: string | null
+  postalCode?: string | null
+  /**
+   * Months (YYYY-MM) in which import VAT was self-assessed (44527): the
+   * return of a period holding one is due on the 24th (CIBS art. A161-30).
+   */
+  importVatMonths?: string[]
   /** Company.vatRegime: normal, real, mini_real, simplified, franchise; null when unknown. */
   vatRegime: string | null
   isVatExempt: boolean
@@ -527,11 +536,27 @@ function simplifiedMonthlyNote(reasons: SimplifiedMonthlyReason[]): string | und
 function vatDeadlines(input: DeadlineInput): Candidate[] {
   const { company, settings } = input
   const out: Candidate[] = []
-  const day = settings.vatFilingDay ?? defaultVatFilingDay(company.legalType)
-  const estimated = settings.vatFilingDay === null
-  const estimatedNote = estimated
-    ? `Jour indicatif : le ${day} est le plus tôt possible pour cette forme juridique. Votre jour figure dans votre espace professionnel sur impots.gouv.fr ; indiquez-le dans les paramètres des échéances.`
-    : undefined
+  const fallbackDay = defaultVatFilingDay(company.legalType)
+  const importMonths = new Set(company.importVatMonths ?? [])
+  type FilingDay = { day: number; estimated: boolean; estimatedNote?: string; importNote?: string }
+  /**
+   * The CA3 day of a return due in month (dueYear, dueMonth): the day the
+   * company set, else the grid day of CIBS art. A161-29 for its legal
+   * form, department and SIREN, else the earliest day of its legal form,
+   * shown as indicative.
+   */
+  const filingDayOf = (dueYear: number, dueMonth: number): FilingDay => {
+    if (settings.vatFilingDay !== null) return { day: settings.vatFilingDay, estimated: false }
+    const legal = legalVatFilingDay(company, isoOf(dueYear, dueMonth, 15))
+    if (legal !== null) return { day: legal, estimated: false }
+    return { day: fallbackDay, estimated: true, estimatedNote: `Jour indicatif : le ${fallbackDay} est le plus tôt possible pour cette forme juridique. Votre jour figure dans votre espace professionnel sur impots.gouv.fr ; indiquez-le dans les paramètres des échéances.` }
+  }
+  /** The 24th for a return whose period (the months given) holds import VAT, whatever the grid day (CIBS art. A161-30). */
+  const withImportVat = (base: FilingDay, dueYear: number, dueMonth: number, periodMonths: Array<[number, number]>): FilingDay => {
+    const imported = periodMonths.some(([py, pm]) => importMonths.has(`${py}-${pad(pm)}`))
+    if (!imported || !importVatFiledOn24th(isoOf(dueYear, dueMonth, 15))) return base
+    return { day: IMPORT_VAT_FILING_DAY, estimated: false, importNote: 'TVA à l\u2019importation dans la période : la déclaration est déposée le 24 (CIBS, art. A161-30).' }
+  }
   const startYear = yearOf(input.from) - 1
   const endYear = yearOf(input.to)
   for (let y = startYear; y <= endYear; y++) {
@@ -540,7 +565,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
       const filing = vatFilingAt(company, settings, periodStart)
       if (filing === null || filing.form === 'none') continue
       const [ny, nm] = shiftMonth(y, m, 1)
-      const due = isoOf(ny, nm, day)
+      const grid = filingDayOf(ny, nm)
       if (filing.form === 'CA3') {
         const { quarterly, afterSimplified, overThreshold, rule2027 } = filing
         const transition = afterSimplified
@@ -552,17 +577,20 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
             : overThreshold?.year === 'current'
               ? `Chiffre d'affaires ${y} supérieur à ${wholeEuros(overThreshold.thresholdCents)} : la déclaration devient mensuelle d'office dès le mois du dépassement (la première déclaration mensuelle reprend les opérations depuis le début du trimestre).`
               : undefined
-        const note = [transition, threshold].filter(Boolean).join(' ') || undefined
         if (!quarterly) {
-          out.push({ key: `${y}-${pad(m)}`, ruleId: 'tva-ca3', legalDate: due, postpone: true, label: `Déclaration et paiement de la TVA de ${MONTHS[m - 1]} ${y}`, estimated, note })
+          const filed = withImportVat(grid, ny, nm, [[y, m]])
+          const note = [transition, threshold, filed.importNote].filter(Boolean).join(' ') || undefined
+          out.push({ key: `${y}-${pad(m)}`, ruleId: 'tva-ca3', legalDate: isoOf(ny, nm, filed.day), postpone: true, label: `Déclaration et paiement de la TVA de ${MONTHS[m - 1]} ${y}`, estimated: filed.estimated, note })
         } else if (m % 3 === 0) {
+          const filed = withImportVat(grid, ny, nm, [[y, m - 2], [y, m - 1], [y, m]])
+          const note = [transition, threshold, filed.importNote].filter(Boolean).join(' ') || undefined
           out.push({
             key: `${y}-T${m / 3}`,
             ruleId: 'tva-ca3',
-            legalDate: due,
+            legalDate: isoOf(ny, nm, filed.day),
             postpone: true,
             label: `Déclaration et paiement de la TVA du ${QUARTERS[m / 3 - 1]} trimestre ${y}`,
-            estimated,
+            estimated: filed.estimated,
             // 2026 text: an admission under 4 000 € of annual VAT; from 2027 the quarterly return is the rule (CGI art. 287, 3).
             condition: rule2027 ? undefined : 'Option trimestrielle : TVA annuelle inférieure à 4 000 €.',
             note,
@@ -574,6 +602,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
       const monthlyNote = simplifiedMonthlyNote(filing.monthly)
       // Réel simplifié: acomptes in July and December while the regime lasts (none after it, CGI art. 287, 3, 2026 text).
       if ((m === 7 || m === 12) && settings.vatSimplifiedAcomptes) {
+        const { day, estimated, estimatedNote } = filingDayOf(y, m)
         out.push({
           key: `${y}-${pad(m)}`,
           ruleId: 'tva-acompte',
