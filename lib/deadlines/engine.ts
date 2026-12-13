@@ -54,6 +54,7 @@ import {
   cvaeInstalments,
   cvaeLiability,
   cvaeRate,
+  vatReturnDue,
   vatReturnDueDate,
   type LawSource,
 } from '@kledg/law'
@@ -414,16 +415,29 @@ export function firstExerciceOfCompany(foundationDate: string | null, fy: Pick<D
 export type VatRegime = 'normal' | 'simplified' | 'none'
 
 /**
- * - franchise en base: no return (CGI art. 287, 6, c; BOI-TVA-DECLA-40-10-10);
- * - exempt (isVatExempt) without taxable operations: no return; with
- *   taxable operations (partly exempt, or VAT collected in the year or the
- *   year before) the regime decides like for any company: exemptions are
- *   per operation (CGI art. 261), the taxable ones are declared.
+ * Whether a VAT return is due on `day` (@kledg/law `vatReturnDue`, CGI art.
+ * 287, 1 and 6, c, from 2025): none when every operation is under the
+ * franchise en base (Company.vatRegime 'franchise', CGI art. 293 B), none
+ * for a company that is not an identified redevable, which an exempt one
+ * (isVatExempt) without taxable operations is not; with taxable operations
+ * (partly exempt, or VAT collected in the year or the year before) the
+ * regime decides like for any company: exemptions are per operation (CGI
+ * art. 261), the taxable ones are declared.
  */
-// LAW-MISSING: no return for a franchise company nor an exempt one without taxable operations, CGI art. 293 B and 287 (no @kledg/law rule says when a return is due)
-function normalizeVat(regime: string | null, exempt: boolean, taxable: boolean): VatRegime | null {
-  if (regime === 'franchise') return 'none'
-  if (exempt && !taxable) return 'none'
+function normalizeVat(regime: string | null, exempt: boolean, taxable: boolean, day: string): VatRegime | null {
+  const law = vatReturnDue({ asOf: day, identifiedTaxpayer: !exempt || taxable, allOperationsUnderFranchise: regime === 'franchise' })
+  if (law.applicable) {
+    if (!law.returnDue) return 'none'
+  } else {
+    // LAW-MISSING: CGI art. 287, 1 and 6, c before 2025 (vatReturnDue holds the versions from 2025): same reading, no return under the franchise nor for an exempt company without taxable operations
+    if (regime === 'franchise') return 'none'
+    if (exempt && !taxable) return 'none'
+  }
+  return knownVatRegime(regime)
+}
+
+/** The return regime a Company.vatRegime value names (franchise aside); null when unknown. */
+function knownVatRegime(regime: string | null): VatRegime | null {
   if (regime === 'normal' || regime === 'real' || regime === 'mini_real') return 'normal'
   if (regime === 'simplified') return 'simplified'
   return null
@@ -447,8 +461,8 @@ function historyAt(company: DeadlineCompany, regimeType: 'vat' | 'corporateTax',
 function vatRegimeAt(company: DeadlineCompany, day: string): VatRegime | null {
   const period = historyAt(company, 'vat', day)
   const taxable = hasTaxableOperations(company, day)
-  if (period) return normalizeVat(period.regime, Boolean(period.isVatExempt), taxable)
-  return normalizeVat(company.vatRegime, company.isVatExempt, taxable)
+  if (period) return normalizeVat(period.regime, Boolean(period.isVatExempt), taxable, day)
+  return normalizeVat(company.vatRegime, company.isVatExempt, taxable, day)
 }
 
 /**
@@ -673,7 +687,8 @@ export function newlySubjectToCorporateTax(company: DeadlineCompany, startDate: 
 
 /** Whether the calendar lacks the VAT regime: no company field and no history row. */
 export function missingVatRegime(company: DeadlineCompany): boolean {
-  return normalizeVat(company.vatRegime, company.isVatExempt, false) === null && !company.regimeHistory.some((r) => r.regimeType === 'vat')
+  const known = company.vatRegime === 'franchise' || company.isVatExempt || knownVatRegime(company.vatRegime) !== null
+  return !known && !company.regimeHistory.some((r) => r.regimeType === 'vat')
 }
 
 // ------------------------------------------------------------ building

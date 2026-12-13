@@ -56,6 +56,7 @@
  */
 
 import { z } from 'zod'
+import { franchiseEligibility } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { calendarDay } from '@/lib/api/zod-fields'
 import { AccountingError } from '@/lib/accounting/errors'
@@ -231,15 +232,29 @@ async function deductionFor(companyId: string, day: string): Promise<VatDeductio
   return vatDeductionOn(companyId, day)
 }
 
+/**
+ * Whether a company under the franchise en base collects no VAT on `day`:
+ * @kledg/law `franchiseEligibility` (`vatPaymentWaived`: the « dispense du
+ * paiement de la taxe » of CGI art. 293 B until 2026, the exonération
+ * dérogatoire of CIBS art. L233-21 from 2027). The ceilings are checked
+ * elsewhere (lib/vat-returns/franchise.ts), so no turnover is passed here.
+ */
+function franchiseCollectsNoVat(day: string): boolean {
+  const law = franchiseEligibility({ asOf: day, activity: 'general', previousYear: NO_TURNOVER, currentYear: NO_TURNOVER })
+  // LAW-MISSING: CGI art. 293 B before 1 March 2025 (franchiseEligibility holds the versions from then): the franchise collects no VAT
+  return law.applicable ? law.vatPaymentWaived : true
+}
+
+const NO_TURNOVER = { allCents: 0, servicesCents: 0 }
+
 /** A category books the same way every time, so a rule can repeat it. */
-function canLearn(category: SimpleCategory, posting: Posting, franchise: boolean): boolean {
+function canLearn(category: SimpleCategory, posting: Posting, franchise: boolean, day: string): boolean {
   // A refund reverses a charge and its VAT: rules book the charge side only
   if (category.kind === 'refund') return false
   if (category.question && !category.question.reusable) return false
   if (posting.vatRule === 'fuel' || posting.vatRule === 'gift') return false
-  // LAW-MISSING: a company under the franchise en base collects no VAT on its sales, CGI art. 293 B (franchiseOperationExemption answers from 2027 only)
-  // A rule books the collected VAT of its rate: a company under the franchise collects none (CGI art. 293 B)
-  if (franchise && category.kind === 'income' && posting.vatRateBp > 0) return false
+  // A rule books the collected VAT of its rate: a company under the franchise collects none
+  if (franchise && category.kind === 'income' && posting.vatRateBp > 0 && franchiseCollectsNoVat(day)) return false
   return true
 }
 
@@ -374,7 +389,7 @@ async function prepareCategory(
     answers: Object.keys(resolution.answers).length ? resolution.answers : null,
     vatNote: plan.vatNote,
     mealNote: plan.mealSplit ? mealSplitReason(plan.mealSplit) : mealRule?.unknown && isExploitantMeal(resolution.answers) ? mealRule.explanation : null,
-    learnable: canLearn(category, resolution.posting, deduction.franchise) ? { category, posting: resolution.posting, codes } : null,
+    learnable: canLearn(category, resolution.posting, deduction.franchise, day) ? { category, posting: resolution.posting, codes } : null,
     asset,
     invoice: null,
     serviceDay,

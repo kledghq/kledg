@@ -6,7 +6,7 @@
 
 import { DEBIT, detectedVatLine, exemptionToday, frenchPercent, labelMatches, normalRateArticle, reducedVatLine, reverseChargeArticles, selfAssessedLine, standardVatLine, templateVatRates, type RuleTemplate, type RuleTemplateCategory } from '../template'
 import { SOURCES } from './sources'
-import { pressVatRate } from '@kledg/law'
+import { energySubscriptionVatRate, pressVatRate, type EnergySubscription } from '@kledg/law'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
 
 /**
@@ -30,9 +30,25 @@ const NORMAL = frenchPercent(templateVatRates().normal)
 /** Today's press rates (pressVatRate), for the copy. */
 const PRESS = pressRates()
 
-/** Bare premises and the universal postal service, exempt today (vatExemption of @kledg/law). */
+/** Bare premises, the universal postal service and stamps at face value, exempt today (vatExemption of @kledg/law). */
 const BARE_RENTAL = exemptionToday({ kind: 'bare_rental' })
 const POSTAL = exemptionToday({ kind: 'universal_postal_service', byUniversalProvider: true })
+const STAMPS = exemptionToday({ kind: 'stamps' })
+
+/**
+ * The copy on the subscription of an energy, from its rate today
+ * (energySubscriptionVatRate of @kledg/law, CGI art. 278-0 bis, B, as loi
+ * n° 2025-127, art. 20 amends it): "abonnement compris" at the normal
+ * rate, the reduced rate otherwise; nothing when the library holds no rate
+ * for today (from 2027, CIBS art. L213-192 not written).
+ */
+function subscriptionCopy(subscription: EnergySubscription, asOf: string = new Date().toISOString().slice(0, 10)): string {
+  const law = energySubscriptionVatRate({ asOf, subscription })
+  if (!law.applicable) return ''
+  const source = law.sources.map((s) => s.label).join(', ')
+  const rate = frenchPercent(law.rateBasisPoints / 100)
+  return law.reducedRate ? `, abonnement à ${rate} % (${source})` : `, abonnement compris (${source})`
+}
 
 const FRENCH_SUPPLIER_WHY = `Fournisseur établi en France : TVA à ${NORMAL} % (${normalRateArticle()}) sur la facture, détectée par la banque, ${NORMAL} % sinon, déductible.`
 
@@ -146,15 +162,14 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
   frenchSupplier('free', 'Free (télécom)', 'telecom', '626', 'Abonnements Free, Free Mobile et Free Pro, en frais de télécommunications (626).', '\\bfree (mobile|telecom|pro|haut d.bit)\\b|\\bfreebox\\b', 'FREE MOBILE, FREE TELECOM, FREE PRO', ['PRLV SEPA FREE MOBILE', 'FREE TELECOM', 'Free Pro'], ['FREENOW PARIS', 'FREE NOW']),
   frenchSupplier('bouygues-telecom', 'Bouygues Telecom', 'telecom', '626', 'Abonnements Bouygues Telecom et B&You, en frais de télécommunications (626).', '\\bbouygues tel(ecom)?\\b|\\bb&you\\b', 'BOUYGUES TELECOM, B&YOU', ['PRLV SEPA BOUYGUES TELECOM', 'BOUYGUES TEL', 'B&YOU'], ['BOUYGUES IMMOBILIER']),
 
-  // LAW-MISSING: electricity and gas subscriptions at the normal rate from 1 August 2025 (loi n° 2025-127, art. 20; CGI art. 278-0 bis, A, 1° repealed): vatRates gives the rates, not the rate of an item
   {
     ...frenchSupplier('edf', 'EDF (électricité)', 'energie', '6061', 'Électricité EDF, en fournitures non stockables (6061).', '\\bedf\\b', 'EDF', ['PRLV SEPA EDF ENTREPRISES', 'EDF PRO', 'EDF CLIENTS'], ['CB EDFI']),
-    vat: { treatment: 'standard', why: `Électricité à ${NORMAL} %, abonnement compris depuis le 1er août 2025 (loi 2025-127, art. 20) : TVA détectée par la banque, ${NORMAL} % sinon, déductible.` },
+    vat: { treatment: 'standard', why: `Électricité à ${NORMAL} %${subscriptionCopy({ energy: 'electricity', powerKva: 36 })} : TVA détectée par la banque, ${NORMAL} % sinon, déductible.` },
     sources: [SOURCES.energy],
   },
   {
     ...frenchSupplier('engie', 'Engie (gaz et électricité)', 'energie', '6061', 'Gaz et électricité Engie, en fournitures non stockables (6061).', '\\bengie\\b', 'ENGIE', ['PRLV SEPA ENGIE', 'ENGIE PRO']),
-    vat: { treatment: 'standard', why: `Gaz et électricité à ${NORMAL} %, abonnement compris depuis le 1er août 2025 (loi 2025-127, art. 20) : TVA détectée par la banque, ${NORMAL} % sinon, déductible.` },
+    vat: { treatment: 'standard', why: `Gaz et électricité à ${NORMAL} %${subscriptionCopy({ energy: 'natural_gas' })} : TVA détectée par la banque, ${NORMAL} % sinon, déductible.` },
     sources: [SOURCES.energy],
   },
 
@@ -165,10 +180,9 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     description: 'Loyer des locaux professionnels, en locations immobilières (6132).',
     conditions: [DEBIT, labelMatches('\\bloyers?\\b', 'LOYER')],
     lines: [detectedVatLine('6132')],
-    // LAW-MISSING: the article of the lessor's option (CGI art. 260, 2°): vatExemption says the option exists, not where
     vat: {
       treatment: 'detected',
-      why: `Location de locaux nus exonérée (${BARE_RENTAL.provision})${BARE_RENTAL.optionPossible ? ' sauf option du bailleur pour la TVA (CGI art. 260, 2°)' : ''} : seule la TVA détectée par la banque est déduite ; le bail ou l'avis d'échéance le dit.`,
+      why: `Location de locaux nus exonérée (${BARE_RENTAL.provision})${BARE_RENTAL.optionPossible && BARE_RENTAL.optionProvision ? ` sauf option du bailleur pour la TVA (${BARE_RENTAL.optionProvision})` : ''} : seule la TVA détectée par la banque est déduite ; le bail ou l'avis d'échéance le dit.`,
     },
     sources: [SOURCES.rentExempt, SOURCES.rentOption],
     samples: { match: ['PRLV LOYER BUREAUX MARS', 'VIR SEPA LOYER LOCAL COMMERCIAL', 'Loyer 03/2026'], noMatch: ['VIR SEPA EMPLOYER'] },
@@ -197,7 +211,6 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
   },
   frenchSupplier('fournitures-bureau', 'Fournitures de bureau', 'fournitures', '6064', 'Bureau Vallée, Lyreco, Office Depot : fournitures administratives (6064).', '\\b(bureau vall.e|lyreco|office depot|viking direct|top office)\\b', 'BUREAU VALLEE, LYRECO, OFFICE DEPOT, TOP OFFICE', ['CB BUREAU VALLEE PARIS 15', 'LYRECO FRANCE', 'OFFICE DEPOT FRANCE']),
 
-  // LAW-MISSING: stamps sold at face value exempt, CGI art. 261 C, 3° (vatExemption holds the universal postal service only)
   {
     id: 'la-poste',
     name: 'La Poste',
@@ -207,7 +220,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
     lines: [detectedVatLine('626')],
     vat: {
       treatment: 'detected',
-      why: `Timbres et service universel postal exonérés (CGI art. 261 C, 3° ; ${POSTAL.provision}) ; les autres envois peuvent porter la TVA : seule la TVA détectée par la banque est déduite.`,
+      why: `Timbres et service universel postal exonérés (${STAMPS.provision} ; ${POSTAL.provision}) ; les autres envois peuvent porter la TVA : seule la TVA détectée par la banque est déduite.`,
     },
     sources: [SOURCES.postal],
     samples: { match: ['CB LA POSTE PARIS LOUVRE', 'LAPOSTE.FR BOUTIQUE', 'COLISSIMO'], noMatch: ['CB AFFICHE POSTER'] },

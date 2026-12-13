@@ -16,7 +16,6 @@
  *   difference is returned with its causes.
  */
 
-import type { form2033ABalanceSheet, form2051Liabilities } from '@kledg/law'
 import type { AccountBalance } from '../types'
 import type {
   BalanceSheetData,
@@ -35,17 +34,7 @@ import {
   type StatementLineRule,
 } from './allocation'
 import { plural, pluralWord } from '@/lib/utils/plural'
-
-/**
- * Form codes of the "Résultat de l'exercice" line (2051-SD: DI, 2033-A-SD:
- * 136), checked against the boxes the tables of @kledg/law take
- * (form2051Liabilities, form2033ABalanceSheet).
- */
-// LAW-MISSING: which box of 2051-SD and 2033-A-SD holds the result of the year (DI, 136, notices 2032-NOT-SD and 2033-NOT-SD): form2051Liabilities and form2033ABalanceSheet take the boxes, none says which one is the result
-const RESULT_FORM_CODES: string[] = [
-  'DI' satisfies keyof Parameters<typeof form2051Liabilities>[0]['boxes'],
-  '136' satisfies keyof Parameters<typeof form2033ABalanceSheet>[0]['boxes'],
-]
+import { resultFormCodes } from './result-box'
 
 export type BalanceSheetRule = StatementLineRule &
   Partial<Pick<BalanceSheetLineConfig, 'hideLabel' | 'notes' | 'amortissementFormCode'>> & {
@@ -108,10 +97,11 @@ function toAccountBalance(a: AccountTotals): AccountBalance {
   }
 }
 
-/** The leaf that receives the year's result. */
-function findResultRule<T extends StatementLineRule>(leaves: T[]): T | undefined {
+/** The leaf that receives the year's result: the box of the result on the forms of the fiscal year opened on `fiscalYearStart` (resultFormCodes), else the line of account 12. */
+function findResultRule<T extends StatementLineRule>(leaves: T[], fiscalYearStart: string): T | undefined {
+  const codes = resultFormCodes(fiscalYearStart)
   return (
-    leaves.find((r) => r.formCode && RESULT_FORM_CODES.includes(r.formCode)) ??
+    leaves.find((r) => r.formCode && codes.includes(r.formCode)) ??
     leaves.find((r) => r.accountCodes.includes('12'))
   )
 }
@@ -151,7 +141,7 @@ export function buildBalanceSheet(input: BuildBalanceSheetInput): BalanceSheetDa
     line.accounts.push(a.account)
   }
 
-  const resultRule = findResultRule(leaves)
+  const resultRule = findResultRule(leaves, input.fiscalYearStart)
   if (resultRule) cents.get(resultRule.id)!.main += yearResult
 
   // Tree

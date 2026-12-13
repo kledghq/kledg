@@ -45,7 +45,7 @@
  * - a chiffre d'affaires of 250 M€ or more: floor of the last acompte.
  */
 
-import { patronageReduction, vehicleDepreciationCap, type form2033DDeficits, type form2058BDeficits } from '@kledg/law'
+import { corporateTaxAccounts, patronageReduction, vehicleDepreciationCap, type form2033DDeficits, type form2058BDeficits } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
 import { largestWhere } from '@/lib/utils/largest-where'
 import { formatBp, formatEuros, formatFraction, formatLawDay } from '@/lib/utils/law-format'
@@ -284,7 +284,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'tax-group',
       severity: 'warning',
       title: 'Intégration fiscale',
-      detail: 'Le compte 698 a bougé : dans un groupe intégré, l’impôt est calculé par la société tête de groupe (CGI, art. 223 A). Kledg ne prépare pas cet impôt.',
+      detail: `Le compte ${corporateTaxAccounts().taxGroup.number} a bougé : dans un groupe intégré, l’impôt est calculé par la société tête de groupe (CGI, art. 223 A). Kledg ne prépare pas cet impôt.`,
     })
   }
   const { recordedCents, bookedCents } = input.acomptes

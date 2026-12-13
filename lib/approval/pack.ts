@@ -32,6 +32,7 @@ import {
   saMeetingTellers,
   sarlRemoteParticipantsCounted,
   sarlWrittenConsultationAllowed,
+  sasDecisionFormAllowed,
   writtenConsultationLatestReceipt,
   type ApprovalDeadlineForm,
   type CompanyForm,
@@ -627,10 +628,13 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   // A written consultation needs a clause of the statuts (SARL: L223-27 al. 1; société civile: C. civ. 1853; SAS: L227-9)
   // Société civile: only when the statuts provide it (C. civ. 1853, @kledg/law civilCompanyWrittenConsultation)
   const civilWritten = regime?.form === 'SCI' && mode === 'written' ? civilCompanyWrittenConsultation({ asOf: decisionDay, statutesProvideIt: details.statutesAllowWrittenConsultation }) : null
-  // SARL: the clause given to sarlWrittenConsultationAllowed (L223-27 al. 1); SAS: the clause of L227-9, no function holds it
+  // SARL: the clause given to sarlWrittenConsultationAllowed (L223-27 al. 1)
   const sarlWritten =
     regime?.form === 'SARL' && mode === 'written' ? sarlWrittenConsultationAllowed({ asOf: decisionDay, statutesAllowIt: details.statutesAllowWrittenConsultation, accountsApproval: true }) : null
-  const writtenAnswer = civilWritten ?? sarlWritten
+  // SAS: the associés decide in the forms their statuts provide (L227-9 al. 1, @kledg/law sasDecisionFormAllowed)
+  const sasWritten =
+    regime?.form === 'SAS' && mode === 'written' ? sasDecisionFormAllowed({ asOf: decisionDay, soleAssociate: false, statutesProvideForm: details.statutesAllowWrittenConsultation }) : null
+  const writtenAnswer = civilWritten ?? sarlWritten ?? sasWritten
   const writtenClauseMissing =
     mode === 'written' && (writtenAnswer ? !(writtenAnswer.applicable && writtenAnswer.allowed) : !details.statutesAllowWrittenConsultation)
       ? `Clause des statuts prévoyant la consultation écrite (${regime?.form === 'SCI' ? 'C. civ. art. 1853' : regime?.form === 'SAS' ? 'C. com. art. L. 227-9' : 'C. com. art. L. 223-27'})\u00a0: confirmez-la, ou choisissez l’assemblée`
@@ -690,13 +694,17 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   // Stakes taken during the year (C. com. L233-6): fractions crossed and mention, from the percentages entered
   const stakes = details.stakesTaken.map((stake) => ({ company: stake.company, ...stakeOutcome(stake, end), mention: stakeMention(stake, end) }))
   const missingReport = [...missingCommon, ...missingOfficers]
-  if (!details.managementReport.activity) missingReport.push('Activité et situation de la société pendant l’exercice')
-  if (!details.managementReport.outlook) missingReport.push('Évolution prévisible et perspectives')
   const commercialReport = Boolean(regime && regime.form !== 'SCI')
-  // Items of L232-1 II in the wording of the report day: mécénat (5° bis) from 2027-01-01, intangible resources (7°) for a large company
-  // and the debt (1°) and risks (5°) items, with the company's category and exclusions (managementReport of @kledg/law)
+  // Items of L232-1 II in the wording of the report day (managementReport of @kledg/law, with the company's category and exclusions):
+  // situation and outlook, post-closing events, research and development and branches in every version, mécénat (5° bis) from
+  // 2027-01-01, intangible resources (7°) for a large company, the debt (1°) and risks (5°) items; an item stays asked while
+  // the law cannot answer (category unknown)
   const itemsLaw = category === null ? null : managementReport({ asOf: reportDayOf(context, details), category, excludedEntity: details.excludedEntity, holdsSecurities: context.company.isHolding })
   const reportItems = itemsLaw?.applicable ? itemsLaw.items : null
+  // A société civile's report (C. civ. 1856) gives the activity and outlook too
+  const situationItem = !commercialReport || reportItems?.situationAndOutlook !== false
+  if (situationItem && !details.managementReport.activity) missingReport.push('Activité et situation de la société pendant l’exercice')
+  if (situationItem && !details.managementReport.outlook) missingReport.push('Évolution prévisible et perspectives')
   const patronageItem = commercialReport && (reportItems?.patronage ?? false)
   const intangibleItem = commercialReport && (reportItems?.intangibleResources ?? false)
   // L232-1 II 4° and 6°: the key performance indicators and the financial instruments and risks, when the version in force lists them
@@ -705,13 +713,13 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (commercialReport) {
     const report = details.managementReport
     // L232-1 II: events after the closing and research and development are mentioned, "Aucun" when there are none.
-    if (!report.postClosingEvents) missingReport.push('Événements importants depuis la clôture (écrivez « Aucun » s’il n’y en a pas)')
-    if (!report.research) missingReport.push('Activités de recherche et de développement (écrivez « Aucune » s’il n’y en a pas)')
+    if (reportItems?.postClosingEvents !== false && !report.postClosingEvents) missingReport.push('Événements importants depuis la clôture (écrivez « Aucun » s’il n’y en a pas)')
+    if (reportItems?.researchAndDevelopment !== false && !report.research) missingReport.push('Activités de recherche et de développement (écrivez « Aucune » s’il n’y en a pas)')
     // The other items of L232-1 II and L233-6, asked when the law requires the report (a report written
     // voluntarily prints them when given).
     if (reportRequired === true) {
       if (reportItems?.debtAnalysis !== false && !report.debt) missingReport.push('Situation d’endettement de la société (C. com. art. L. 232-1, II, 1°)')
-      if (!report.branches) missingReport.push('Succursales existantes (écrivez « Aucune » s’il n’y en a pas, C. com. art. L. 232-1, II, 3°)')
+      if (reportItems?.branches !== false && !report.branches) missingReport.push('Succursales existantes (écrivez « Aucune » s’il n’y en a pas, C. com. art. L. 232-1, II, 3°)')
       if (keyIndicatorsItem && !report.keyIndicators) {
         missingReport.push('Indicateurs clés de performance de nature financière et, le cas échéant, non financière (C. com. art. L. 232-1, II, 4°)')
       }

@@ -33,7 +33,18 @@
  * of guessing.
  */
 
-import { accountsFiling, civilCompanyAccountsDocuments, civilCompanyManagementReport, conveningDelay, sarlMeetingDocuments, soleAssociate } from '@kledg/law'
+import {
+  accountsFiling,
+  approvalRecords,
+  civilCompanyAccountsDocuments,
+  civilCompanyManagementReport,
+  civilCompanyWrittenConsultation,
+  conveningDelay,
+  sarlMeetingDocuments,
+  sarlWrittenConsultationAllowed,
+  sasDecisionFormAllowed,
+  soleAssociate,
+} from '@kledg/law'
 import { SOURCES, type LegalSource } from './sources'
 
 export const APPROVAL_FORMS = ['SARL', 'EURL', 'SAS', 'SASU', 'SA', 'SCI'] as const
@@ -163,138 +174,209 @@ function civilManagementReport(asOf: string): ApprovalRegime['managementReport']
   return law.applicable && law.writtenReportRequired ? 'always' : 'unless_small'
 }
 
+/** The answer of a rule of @kledg/law on `asOf`, or an error naming the text Kledg does not hold for that day. */
+function inForceOn<T extends { applicable: boolean }>(rule: T, text: string, asOf: string): Extract<T, { applicable: true }> {
+  if (!rule.applicable) throw new Error(`Kledg ne connaît pas la rédaction ${text} en vigueur le ${asOf}.`)
+  return rule as Extract<T, { applicable: true }>
+}
+
+/**
+ * How the decision is recorded (approvalRecords of @kledg/law): the special
+ * register of the minutes of a SARL (R223-24, R221-3) or an SA (R225-106),
+ * the register of the associé unique of an EURL (R223-26); whether it is
+ * coté et paraphé; the attendance sheet the SA requires (R225-95), useful
+ * only in an assembly otherwise.
+ */
+function recordsOf(form: 'SARL' | 'EURL' | 'SA', asOf: string): Pick<ApprovalRegime, 'attendanceSheet'> & { registerText: string } {
+  const law = approvalRecords({ asOf, form })
+  if (!law.applicable) {
+    // LAW-MISSING: the register and the attendance sheet before the versions approvalRecords holds (R221-3 and R223-26 from 2020, R225-106 from 2019-11-04, R225-95 from 2018-03-03), C. com. R223-24, R221-3, R223-26, R225-106, R225-95
+    if (form === 'SARL') return { registerText: 'Registre des procès-verbaux des décisions des associés, coté et paraphé, tenu au siège.', attendanceSheet: 'meeting_only' }
+    if (form === 'EURL') return { registerText: "Registre des décisions de l'associé unique, coté et paraphé, tenu au siège.", attendanceSheet: 'none' }
+    return { registerText: 'Registre spécial des procès-verbaux des assemblées, tenu au siège.', attendanceSheet: 'required' }
+  }
+  const numbered = law.numberedAndInitialled ? ', coté et paraphé' : ''
+  const registerText =
+    law.register === 'soleAssociate'
+      ? `Registre des décisions de l'associé unique${numbered}, tenu au siège.`
+      : form === 'SA'
+        ? `Registre spécial des procès-verbaux des assemblées${numbered}, tenu au siège.`
+        : `Registre des procès-verbaux des décisions des associés${numbered}, tenu au siège.`
+  return { registerText, attendanceSheet: law.attendanceSheet ? 'required' : law.register === 'soleAssociate' ? 'none' : 'meeting_only' }
+}
+
+/**
+ * The decision modes the law allows a form, the statuts allowing them (they
+ * may narrow them): a SARL meets, or consults in writing when
+ * sarlWrittenConsultationAllowed allows it for the accounts (L223-27); the
+ * associés of an SAS decide in the forms of their statuts
+ * (sasDecisionFormAllowed, L227-9, al. 1); a société civile may consult in
+ * writing when its statuts provide it (civilCompanyWrittenConsultation, C.
+ * civ. 1853).
+ */
+function collectiveModes(form: 'SARL' | 'SAS' | 'SCI', asOf: string): DecisionMode[] {
+  const law =
+    form === 'SARL'
+      ? sarlWrittenConsultationAllowed({ asOf, statutesAllowIt: true, accountsApproval: true })
+      : form === 'SAS'
+        ? sasDecisionFormAllowed({ asOf, soleAssociate: false, statutesProvideForm: true })
+        : civilCompanyWrittenConsultation({ asOf, statutesProvideIt: true })
+  // LAW-MISSING: L223-27 before 2017-05-06, L227-9 before 2009, C. civ. 1853 before 1978-07-01 (not held): a SARL never approved its accounts in writing (as pack.ts reads it), the others may when the statuts say so
+  const written = law.applicable ? law.allowed : form !== 'SARL'
+  return written ? ['meeting', 'written'] : ['meeting']
+}
+
+/**
+ * The associé unique of an EURL or a SASU decides alone (soleAssociate of
+ * @kledg/law, C. com. L223-1 and L227-1: it exercises the powers of the
+ * associés); a SASU's associé records the decision in a register (L227-9,
+ * al. 3, sasDecisionFormAllowed).
+ */
+function soleDecision(form: 'SARL' | 'SAS', asOf: string): { decisionModes: DecisionMode[]; register: boolean } {
+  const sole = inForceOn(soleAssociate({ asOf, form, associates: 1 }), form === 'SARL' ? "de l'article L. 223-1 du Code de commerce" : "de l'article L. 227-1 du Code de commerce", asOf)
+  if (!sole.exercisesCollectivePowers) throw new Error(`Kledg ne sait pas qui approuve les comptes d'une société à associé unique le ${asOf}.`)
+  if (form === 'SARL') return { decisionModes: ['sole'], register: true }
+  const sas = inForceOn(sasDecisionFormAllowed({ asOf, soleAssociate: true, statutesProvideForm: false }), "de l'article L. 227-9 du Code de commerce", asOf)
+  return { decisionModes: sas.allowed ? ['sole'] : [], register: sas.soleAssociateRegister }
+}
+
 const SARL_HOLDERS = { singular: 'associé', plural: 'associés' }
 const SA_HOLDERS = { singular: 'actionnaire', plural: 'actionnaires' }
 
-// LAW-MISSING: approval regime of each form (deciding body, decision modes, majority kind, register), C. com. L223-26, L223-27, L223-31, L227-9, L225-10
-const regimes = (asOf: string): Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> => ({
-  SARL: {
-    form: 'SARL',
-    formLabel: 'Société à responsabilité limitée',
-    sole: false,
-    officerTitle: { singular: 'gérant', plural: 'cogérants' },
-    holderWord: SARL_HOLDERS,
-    decidingBody: "l'assemblée générale ordinaire des associés",
-    decisionModes: ['meeting', 'written'],
-    majority: 'sarl',
-    convocation: convocationOf('SARL', asOf),
-    register: { text: 'Registre des procès-verbaux des décisions des associés, coté et paraphé, tenu au siège.', sources: [SOURCES.R223_24, SOURCES.R221_3] },
-    managementReport: 'unless_small',
-    filing: { required: filingRequired('SARL', asOf), sources: [SOURCES.L232_22] },
-    filingWorthApproval: null,
-    attendanceSheet: 'meeting_only',
-    regulatedAgreements: { article: 'L. 223-19', sources: [SOURCES.L223_19] },
-    sources: [SOURCES.L223_26, SOURCES.L223_27, SOURCES.L223_29],
-  },
-  EURL: {
-    form: 'EURL',
-    formLabel: 'Société à responsabilité limitée à associé unique',
-    sole: true,
-    officerTitle: { singular: 'gérant', plural: 'cogérants' },
-    holderWord: SARL_HOLDERS,
-    decidingBody: "l'associé unique",
-    decisionModes: ['sole'],
-    majority: 'sole',
-    convocation: null,
-    register: { text: "Registre des décisions de l'associé unique, coté et paraphé, tenu au siège.", sources: [SOURCES.L223_31, SOURCES.R223_26] },
-    managementReport: 'unless_small',
-    filing: { required: filingRequired('SARL', asOf), sources: [SOURCES.L232_22] },
-    filingWorthApproval: {
-      condition:
-        "Quand l'associé unique est le seul gérant, le dépôt au greffe de l'inventaire et des comptes annuels signés dans le délai d'approbation vaut approbation, sans inscrire le récépissé au registre. La décision d'affectation du résultat reste à déposer.",
-      sources: [SOURCES.L223_31, SOURCES.L232_22],
-    },
-    attendanceSheet: 'none',
-    regulatedAgreements: { article: 'L. 223-19', sources: [SOURCES.L223_19] },
-    sources: [SOURCES.L223_31],
-  },
-  SAS: {
-    form: 'SAS',
-    formLabel: 'Société par actions simplifiée',
-    sole: false,
-    officerTitle: { singular: 'président', plural: 'présidents' },
-    holderWord: SARL_HOLDERS,
-    decidingBody: 'la collectivité des associés',
-    decisionModes: ['meeting', 'written'],
-    majority: 'statutes',
-    convocation: {
-      minDays: null,
-      how: 'Dans les formes et délais prévus par les statuts.',
+// LAW-MISSING: the deciding body and the majority kind of each form, C. com. L223-26, L223-29, L227-9, L225-98, L225-100 and C. civ. 1852 (the modes, registers and attendance sheet come from @kledg/law above)
+const regimes = (asOf: string): Record<ApprovalForm, () => Omit<ApprovalRegime, 'legalType'>> => {
+  const sarl = () => recordsOf('SARL', asOf)
+  const eurl = () => recordsOf('EURL', asOf)
+  const sa = () => recordsOf('SA', asOf)
+  return {
+    SARL: () => ({
+      form: 'SARL',
+      formLabel: 'Société à responsabilité limitée',
+      sole: false,
+      officerTitle: { singular: 'gérant', plural: 'cogérants' },
+      holderWord: SARL_HOLDERS,
+      decidingBody: "l'assemblée générale ordinaire des associés",
+      decisionModes: collectiveModes('SARL', asOf),
+      majority: 'sarl',
+      convocation: convocationOf('SARL', asOf),
+      register: { text: sarl().registerText, sources: [SOURCES.R223_24, SOURCES.R221_3] },
+      managementReport: 'unless_small',
+      filing: { required: filingRequired('SARL', asOf), sources: [SOURCES.L232_22] },
+      filingWorthApproval: null,
+      attendanceSheet: sarl().attendanceSheet,
+      regulatedAgreements: { article: 'L. 223-19', sources: [SOURCES.L223_19] },
+      sources: [SOURCES.L223_26, SOURCES.L223_27, SOURCES.L223_29],
+    }),
+    EURL: () => ({
+      form: 'EURL',
+      formLabel: 'Société à responsabilité limitée à associé unique',
+      sole: true,
+      officerTitle: { singular: 'gérant', plural: 'cogérants' },
+      holderWord: SARL_HOLDERS,
+      decidingBody: "l'associé unique",
+      decisionModes: soleDecision('SARL', asOf).decisionModes,
+      majority: 'sole',
+      convocation: null,
+      register: { text: eurl().registerText, sources: [SOURCES.L223_31, SOURCES.R223_26] },
+      managementReport: 'unless_small',
+      filing: { required: filingRequired('SARL', asOf), sources: [SOURCES.L232_22] },
+      filingWorthApproval: {
+        condition:
+          "Quand l'associé unique est le seul gérant, le dépôt au greffe de l'inventaire et des comptes annuels signés dans le délai d'approbation vaut approbation, sans inscrire le récépissé au registre. La décision d'affectation du résultat reste à déposer.",
+        sources: [SOURCES.L223_31, SOURCES.L232_22],
+      },
+      attendanceSheet: eurl().attendanceSheet,
+      regulatedAgreements: { article: 'L. 223-19', sources: [SOURCES.L223_19] },
+      sources: [SOURCES.L223_31],
+    }),
+    SAS: () => ({
+      form: 'SAS',
+      formLabel: 'Société par actions simplifiée',
+      sole: false,
+      officerTitle: { singular: 'président', plural: 'présidents' },
+      holderWord: SARL_HOLDERS,
+      decidingBody: 'la collectivité des associés',
+      decisionModes: collectiveModes('SAS', asOf),
+      majority: 'statutes',
+      convocation: {
+        minDays: null,
+        how: 'Dans les formes et délais prévus par les statuts.',
+        sources: [SOURCES.L227_9],
+      },
+      register: { text: 'Registre des décisions collectives prévu par les statuts.', sources: [SOURCES.L227_9] },
+      managementReport: 'unless_small',
+      filing: { required: filingRequired('SA', asOf), sources: [SOURCES.L232_23] },
+      filingWorthApproval: null,
+      attendanceSheet: 'meeting_only',
+      regulatedAgreements: { article: 'L. 227-10', sources: [SOURCES.L227_10] },
+      sources: [SOURCES.L227_9, SOURCES.L227_1],
+    }),
+    SASU: () => ({
+      form: 'SASU',
+      formLabel: 'Société par actions simplifiée unipersonnelle',
+      sole: true,
+      officerTitle: { singular: 'président', plural: 'présidents' },
+      holderWord: SARL_HOLDERS,
+      decidingBody: "l'associé unique",
+      decisionModes: soleDecision('SAS', asOf).decisionModes,
+      majority: 'sole',
+      convocation: null,
+      register: { text: soleDecision('SAS', asOf).register ? "Registre des décisions de l'associé unique." : 'Registre prévu par les statuts.', sources: [SOURCES.L227_9] },
+      managementReport: 'unless_small',
+      filing: { required: filingRequired('SA', asOf), sources: [SOURCES.L232_23] },
+      filingWorthApproval: {
+        condition:
+          "Quand l'associé unique, personne physique, est le président, le dépôt au greffe de l'inventaire et des comptes annuels signés dans le délai d'approbation vaut approbation, sans inscrire le récépissé au registre. La décision d'affectation du résultat reste à déposer.",
+        sources: [SOURCES.L227_9, SOURCES.L232_23],
+      },
+      attendanceSheet: 'none',
+      regulatedAgreements: { article: 'L. 227-10', sources: [SOURCES.L227_10] },
       sources: [SOURCES.L227_9],
-    },
-    register: { text: 'Registre des décisions collectives prévu par les statuts.', sources: [SOURCES.L227_9] },
-    managementReport: 'unless_small',
-    filing: { required: filingRequired('SA', asOf), sources: [SOURCES.L232_23] },
-    filingWorthApproval: null,
-    attendanceSheet: 'meeting_only',
-    regulatedAgreements: { article: 'L. 227-10', sources: [SOURCES.L227_10] },
-    sources: [SOURCES.L227_9, SOURCES.L227_1],
-  },
-  SASU: {
-    form: 'SASU',
-    formLabel: 'Société par actions simplifiée unipersonnelle',
-    sole: true,
-    officerTitle: { singular: 'président', plural: 'présidents' },
-    holderWord: SARL_HOLDERS,
-    decidingBody: "l'associé unique",
-    decisionModes: ['sole'],
-    majority: 'sole',
-    convocation: null,
-    register: { text: "Registre des décisions de l'associé unique.", sources: [SOURCES.L227_9] },
-    managementReport: 'unless_small',
-    filing: { required: filingRequired('SA', asOf), sources: [SOURCES.L232_23] },
-    filingWorthApproval: {
-      condition:
-        "Quand l'associé unique, personne physique, est le président, le dépôt au greffe de l'inventaire et des comptes annuels signés dans le délai d'approbation vaut approbation, sans inscrire le récépissé au registre. La décision d'affectation du résultat reste à déposer.",
-      sources: [SOURCES.L227_9, SOURCES.L232_23],
-    },
-    attendanceSheet: 'none',
-    regulatedAgreements: { article: 'L. 227-10', sources: [SOURCES.L227_10] },
-    sources: [SOURCES.L227_9],
-  },
-  SA: {
-    form: 'SA',
-    formLabel: 'Société anonyme',
-    sole: false,
-    officerTitle: { singular: "président du conseil d'administration", plural: "présidents du conseil d'administration" },
-    holderWord: SA_HOLDERS,
-    decidingBody: "l'assemblée générale ordinaire des actionnaires",
-    decisionModes: ['meeting'],
-    majority: 'sa',
-    convocation: convocationOf('SA', asOf),
-    register: { text: 'Registre spécial des procès-verbaux des assemblées, tenu au siège.', sources: [SOURCES.R225_106] },
-    managementReport: 'unless_small',
-    filing: { required: filingRequired('SA', asOf), sources: [SOURCES.L232_23] },
-    filingWorthApproval: null,
-    attendanceSheet: 'required',
-    regulatedAgreements: { article: 'L. 225-38', sources: [SOURCES.L225_38] },
-    sources: [SOURCES.L225_100, SOURCES.L225_98],
-  },
-  SCI: {
-    form: 'SCI',
-    formLabel: 'Société civile immobilière',
-    sole: false,
-    officerTitle: { singular: 'gérant', plural: 'cogérants' },
-    holderWord: SARL_HOLDERS,
-    decidingBody: "l'assemblée des associés",
-    decisionModes: ['meeting', 'written'],
-    majority: 'statutes',
-    // LAW-MISSING: SCI convocation by registered letter fifteen days before with the agenda, décret n° 78-704 art. 40 and 41
-    convocation: {
-      minDays: 15,
-      how: "Lettre recommandée au moins quinze jours avant l'assemblée, avec l'ordre du jour ; le texte des résolutions et les documents sont adressés dans le même délai.",
-      sources: [SOURCES.D78_704],
-    },
-    register: { text: 'Registre des procès-verbaux des décisions des associés.', sources: [SOURCES.D78_704] },
-    managementReport: civilManagementReport(asOf),
-    // A société civile files no accounts: L232-21 to L232-23 name the commercial forms only
-    filing: { required: false, sources: [] },
-    filingWorthApproval: null,
-    attendanceSheet: 'meeting_only',
-    regulatedAgreements: null,
-    sources: [SOURCES.CIV_1856, SOURCES.CIV_1852, SOURCES.CIV_1853],
-  },
-})
+    }),
+    SA: () => ({
+      form: 'SA',
+      formLabel: 'Société anonyme',
+      sole: false,
+      officerTitle: { singular: "président du conseil d'administration", plural: "présidents du conseil d'administration" },
+      holderWord: SA_HOLDERS,
+      decidingBody: "l'assemblée générale ordinaire des actionnaires",
+      decisionModes: ['meeting'],
+      majority: 'sa',
+      convocation: convocationOf('SA', asOf),
+      register: { text: sa().registerText, sources: [SOURCES.R225_106] },
+      managementReport: 'unless_small',
+      filing: { required: filingRequired('SA', asOf), sources: [SOURCES.L232_23] },
+      filingWorthApproval: null,
+      attendanceSheet: sa().attendanceSheet,
+      regulatedAgreements: { article: 'L. 225-38', sources: [SOURCES.L225_38] },
+      sources: [SOURCES.L225_100, SOURCES.L225_98],
+    }),
+    SCI: () => ({
+      form: 'SCI',
+      formLabel: 'Société civile immobilière',
+      sole: false,
+      officerTitle: { singular: 'gérant', plural: 'cogérants' },
+      holderWord: SARL_HOLDERS,
+      decidingBody: "l'assemblée des associés",
+      decisionModes: collectiveModes('SCI', asOf),
+      majority: 'statutes',
+      // LAW-MISSING: SCI convocation by registered letter fifteen days before with the agenda, décret n° 78-704 art. 40 and 41
+      convocation: {
+        minDays: 15,
+        how: "Lettre recommandée au moins quinze jours avant l'assemblée, avec l'ordre du jour ; le texte des résolutions et les documents sont adressés dans le même délai.",
+        sources: [SOURCES.D78_704],
+      },
+      register: { text: 'Registre des procès-verbaux des décisions des associés.', sources: [SOURCES.D78_704] },
+      managementReport: civilManagementReport(asOf),
+      // A société civile files no accounts: L232-21 to L232-23 name the commercial forms only
+      filing: { required: false, sources: [] },
+      filingWorthApproval: null,
+      attendanceSheet: 'meeting_only',
+      regulatedAgreements: null,
+      sources: [SOURCES.CIV_1856, SOURCES.CIV_1852, SOURCES.CIV_1853],
+    }),
+  }
+}
 
 const FORM_OF: Record<string, ApprovalForm> = {
   SARL: 'SARL',
@@ -334,12 +416,12 @@ export function approvalRegime(legalType: string | null | undefined, asOf: strin
     if (!sole.applicable) throw new Error(`No version of C. com. L223-1 / L227-1 held on ${asOf}`)
     if (sole.soleAssociate) form = form === 'SARL' ? 'EURL' : 'SASU'
   }
-  return { ...regimes(asOf)[form], legalType: legalType as string }
+  return { ...regimes(asOf)[form](), legalType: legalType as string }
 }
 
 /** The regime of a form on a day, for tests and documentation tables. */
 export function regimeOf(form: ApprovalForm, asOf: string): ApprovalRegime {
-  return { ...regimes(asOf)[form], legalType: form }
+  return { ...regimes(asOf)[form](), legalType: form }
 }
 
 /** The title of the document that records the decision. */
