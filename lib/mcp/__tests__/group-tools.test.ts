@@ -202,7 +202,7 @@ describe('group space tools', () => {
       { code: '706000', debitCents: 0, creditCents: 10_000_000 },
       { code: '641000', debitCents: 4_000_000, creditCents: 0 },
     ]
-    const current = computeFinancialIndicators({ accounts, vat: { collecteeCents: 0, deductibleCents: 0 }, days: 365 })
+    const current = computeFinancialIndicators({ accounts, vat: { collecteeCents: 0, deductibleCents: 0 }, days: 365, fiscalYearStart: '2026-01-01' })
     vi.mocked(getGroupIndicators).mockResolvedValue({
       holding: { id: 'h1', name: 'Holding' },
       fiscalYear: fy,

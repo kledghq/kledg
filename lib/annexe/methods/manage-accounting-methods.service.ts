@@ -24,7 +24,7 @@ import { ensureAccounts, ensureJournal } from '@/lib/accounting/fiscal-year-clos
 import { lockFiscalYearRow } from '@/lib/accounting/fiscal-year-closure/lock'
 import { centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
-import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
+import { calendarDayOf, isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import {
   CHANGE_KINDS,
@@ -353,7 +353,7 @@ export async function prepareAccountingChangeEntry(companyId: string, changeId: 
         ? ((await tx.account.findFirst({ where: { companyId, fiscalYearId: change.fiscalYearId, code: change.accountCode }, select: { label: true } }))?.label ?? `Compte ${change.accountCode}`)
         : ''
       const lines = changeEntryLines(
-        { kind: change.kind, treatment: change.treatment, label: change.label, impactCents: cents(change.impact), taxCents: cents(change.taxEffect), accountCode: change.accountCode },
+        { kind: change.kind, treatment: change.treatment, label: change.label, impactCents: cents(change.impact), taxCents: cents(change.taxEffect), accountCode: change.accountCode, asOf: toIsoDateUtc(change.fiscalYear.startDate) },
         accountLabel,
       )
       if (!lines) {

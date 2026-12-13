@@ -16,7 +16,7 @@ import type { GroupAccess } from '@/lib/management-fees/access'
 import { computeFinancialIndicators, type FinancialIndicators, type VatFlows } from '@/lib/reports/financial-indicators/indicators'
 import { indicatorDays, loadIndicatorInputs, referenceDay } from '@/lib/reports/financial-indicators/get-financial-indicators.service'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
-import { todayUtc } from '@/lib/utils/date'
+import { toIsoDateUtc, todayUtc } from '@/lib/utils/date'
 import { aggregateAccountTotals, sumVatFlows } from './aggregate'
 import { periodRef, resolveHoldingFiscalYear, type GroupViewQuery, type PeriodRef } from './get-group-view.service'
 import { linkOf, perimeterWarnings, readGroupMembers, type GroupCompanyLink } from './members'
@@ -51,18 +51,25 @@ export interface GroupIndicatorsReport {
 interface YearInputs {
   accounts: AccountTotals[]
   vat: VatFlows
+  fiscalYearStart: string
   indicators: FinancialIndicators
 }
 
 async function inputsOf(companyId: string, year: MemberFiscalYear, asOf: Date): Promise<YearInputs> {
   const { accounts, vat } = await loadIndicatorInputs(companyId, year)
-  return { accounts, vat, indicators: computeFinancialIndicators({ accounts, vat, days: indicatorDays(year, asOf) }) }
+  const fiscalYearStart = toIsoDateUtc(year.startDate)
+  return { accounts, vat, fiscalYearStart, indicators: computeFinancialIndicators({ accounts, vat, days: indicatorDays(year, asOf), fiscalYearStart }) }
 }
 
-/** The indicators of the sum of the inputs, over `days`; null without any input. */
-export function aggregateIndicators(inputs: ReadonlyArray<{ accounts: readonly AccountTotals[]; vat: VatFlows }>, days: number): FinancialIndicators | null {
+/**
+ * The indicators of the sum of the inputs, over `days`; null without any
+ * input. The balances are placed as of the earliest first day of the
+ * members' fiscal years.
+ */
+export function aggregateIndicators(inputs: ReadonlyArray<{ accounts: readonly AccountTotals[]; vat: VatFlows; fiscalYearStart: string }>, days: number): FinancialIndicators | null {
   if (inputs.length === 0) return null
-  return computeFinancialIndicators({ accounts: aggregateAccountTotals(inputs.map((i) => i.accounts)), vat: sumVatFlows(inputs.map((i) => i.vat)), days })
+  const fiscalYearStart = inputs.map((i) => i.fiscalYearStart).sort()[0]
+  return computeFinancialIndicators({ accounts: aggregateAccountTotals(inputs.map((i) => i.accounts)), vat: sumVatFlows(inputs.map((i) => i.vat)), days, fiscalYearStart })
 }
 
 export async function getGroupIndicators(holdingId: string, query: GroupViewQuery, access: GroupAccess, now: Date = new Date()): Promise<GroupIndicatorsReport> {

@@ -37,6 +37,7 @@ const t = (id: string, number: string, title: string, status: TableStatus, href:
 
 const COVER = t('2065', '2065-SD', 'Déclaration de résultat (impôt sur les sociétés) et annexe 2065 bis-SD', 'here')
 
+// LAW-MISSING: the documents of the return per regime, CGI ann. III art. 38 and forms 2033-SD, 2050-LIASSE, 2065-SD (returnAttachments is not in @kledg/law 0.10.0)
 export const LIASSE_TABLES: Record<CorporateTaxRegime, readonly LiasseTableDef[]> = {
   simplified: [
     COVER,

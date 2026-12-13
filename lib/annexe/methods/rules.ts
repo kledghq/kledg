@@ -28,6 +28,8 @@
  * produits exceptionnels; 444 État, impôts sur les bénéfices.
  */
 
+import { pcgAccount } from '@kledg/law'
+
 export const METHOD_TOPICS = [
   'inventory_valuation',
   'depreciation',
@@ -138,6 +140,8 @@ export interface ChangeEntryInput {
   /** Tax on that impact, positive (EQUITY only: in the result, the tax of the year carries it). */
   taxCents: number
   accountCode: string | null
+  /** First day of the fiscal year: the day the labels of the accounts are read in the list of the PCG. */
+  asOf: string
 }
 
 export interface ChangeEntryLine {
@@ -147,12 +151,11 @@ export interface ChangeEntryLine {
   creditCents: number
 }
 
-export const ACCOUNT_LABELS: Record<string, string> = {
-  '110': 'Report à nouveau - solde créditeur',
-  '119': 'Report à nouveau - solde débiteur',
-  '678': 'Autres charges exceptionnelles',
-  '778': 'Autres produits exceptionnels',
-  '444': 'État - Impôts sur les bénéfices',
+/** The label of an account of the list of PCG art. 1121-1 on `asOf` (pcgAccount of @kledg/law). */
+export function pcgLabel(code: string, asOf: string): string {
+  const law = pcgAccount(code, asOf)
+  if (!law.applicable || law.label === null) throw new Error(`Kledg ne connaît pas le compte ${code} de la liste du PCG (art. 1121-1) le ${asOf}.`)
+  return law.label
 }
 
 /** The impact after tax, in the direction of the impact (PCG art. 122-3). */
@@ -177,8 +180,8 @@ export function changeEntryLines(input: ChangeEntryInput, accountLabel: string):
   const resultCode = up ? '778' : '678'
   const target = input.treatment === 'EQUITY' ? equityCode : resultCode
   const lines: ChangeEntryLine[] = [{ code: input.accountCode, label: accountLabel, debitCents: up ? gross : 0, creditCents: up ? 0 : gross }]
-  if (tax > 0) lines.push({ code: '444', label: ACCOUNT_LABELS['444'], debitCents: up ? 0 : tax, creditCents: up ? tax : 0 })
-  if (net > 0) lines.push({ code: target, label: ACCOUNT_LABELS[target], debitCents: up ? 0 : net, creditCents: up ? net : 0 })
+  if (tax > 0) lines.push({ code: '444', label: pcgLabel('444', input.asOf), debitCents: up ? 0 : tax, creditCents: up ? tax : 0 })
+  if (net > 0) lines.push({ code: target, label: pcgLabel(target, input.asOf), debitCents: up ? 0 : net, creditCents: up ? net : 0 })
   return lines
 }
 

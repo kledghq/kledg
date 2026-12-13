@@ -178,10 +178,10 @@ describe('2058-C-SD and 2033-E-SD: totals of rounded lines', () => {
       duration: { months: 12, days: 365 },
       employees: null,
     })
-    expect([box(form, '106'), box(form, '144'), box(form, '152'), box(form, '137')]).toEqual([3_000_000_102, 502, 902, 2_999_999_702])
-    // Rentrées sur créances amorties (7583, formerly 7714) are not in the other income: they have their own line, by hand
-    expect(box(form, '115')).toBe(301)
-    expect(cellByBox(form, '153')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 999 } })
+    expect([box(form, '106'), box(form, '144'), box(form, '152'), box(form, '137')]).toEqual([3_000_000_102, 1_501, 902, 3_000_000_701])
+    // Rentrées sur créances amorties (7583, formerly 7714): with the other income (notice 2033-NOT-SD, valueAddedBoxes)
+    expect(box(form, '115')).toBe(1_300)
+    expect(cellByBox(form, '153')).toMatchObject({ source: 'manual' })
   })
 })
 

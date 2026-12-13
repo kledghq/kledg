@@ -11,7 +11,9 @@
  * reserve by rate of taxation: the lines are typed (answers.ts, grids
  * specialReserve2059D and priceFluctuation2059D).
  *
- * Cadre I, by sub-account (gains taxed at 10 %, 15 %, 18 %, 19 % and 25 %):
+ * Cadre I, by sub-account (the rates of the columns of the millésime,
+ * form2059DReserveRates of @kledg/law: 10 %, 15 %, 18 %, 19 % and 25 % on
+ * the forms of 2025 and 2026):
  * line 3 "TOTAL (lignes 1 et 2)", line 6 "TOTAL (lignes 4 et 5)", line 7
  * "Montant de la réserve spéciale à la clôture de l'exercice (ligne 3 -
  * ligne 6)". Cadre II: closing = opening + reserve of the absorbed
@@ -25,8 +27,8 @@
  * Source: form n° 2059-D-SD 2026.
  */
 
-import { RESERVE_RATES, answered, centsAt, type LiasseAnswers } from './answers'
-import { form2059DPriceFluctuationReserve, form2059DSpecialReserve } from '@kledg/law'
+import { answered, centsAt, type LiasseAnswers } from './answers'
+import { form2059DPriceFluctuationReserve, form2059DReserveRates, form2059DSpecialReserve } from '@kledg/law'
 import { cell, check, eurosAmount, lawForm, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 
 const GRID = 'specialReserve2059D' as const
@@ -45,19 +47,20 @@ const LINES: ReadonlyArray<{ line: string; label: string }> = [
 export function buildForm2059D(answers: LiasseAnswers, millesime: number): LiasseForm {
   const typed = answered(answers, GRID, FLUCTUATION)
   const cents = (line: string, rate: string) => centsAt(answers, GRID, line, rate)
+  const rates = lawForm(form2059DReserveRates(millesime), '2059-D-SD').ratesPercent.map(String)
   // Lines 3, 6 and 7 of each sub-account: form2059DSpecialReserve of @kledg/law
   const law = lawForm(
     form2059DSpecialReserve({
       millesime,
       accounts: Object.fromEntries(
-        RESERVE_RATES.map((rate) => [rate, { previousClosingCents: cents('1', rate), absorbedCents: cents('2', rate), withdrawnWithTaxCents: cents('4', rate), withdrawnWithoutTaxCents: cents('5', rate) }]),
+        rates.map((rate) => [rate, { previousClosingCents: cents('1', rate), absorbedCents: cents('2', rate), withdrawnWithTaxCents: cents('4', rate), withdrawnWithoutTaxCents: cents('5', rate) }]),
       ),
     }),
     '2059-D-SD',
   )
-  const accounts = RESERVE_RATES.map((rate) => {
+  const accounts = rates.map((rate) => {
     const euros = (line: string) => wholeEuros(cents(line, rate), liasseDay(millesime))
-    const lines = law.accounts[rate]
+    const lines = (law.accounts as Record<string, { line3: number; line6: number; line7: number }>)[rate]
     return { rate, values: { '1': euros('1'), '2': euros('2'), '3': lines.line3, '4': euros('4'), '5': euros('5'), '6': lines.line6, '7': lines.line7 } as Record<string, number> }
   })
   const rows: LiasseRow[] = LINES.map(({ line, label }) => {

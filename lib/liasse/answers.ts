@@ -18,6 +18,7 @@
  * when the tables are built (notice n° 2032-NOT-SD, "Les arrondis fiscaux").
  */
 
+import { form2059DReserveRates } from '@kledg/law'
 import { z } from 'zod'
 import { FORM_2054 } from '@/lib/annexe/fixed-asset-forms'
 
@@ -150,8 +151,23 @@ export const EARLIER_GAIN_ROWS: readonly GridRow[] = [
 
 export const CONTRIBUTION_GAIN_ROWS: readonly GridRow[] = [1, 2, 3, 4, 5, 6].map((n) => row(`b${n}`, `Ligne ${n}`))
 
-/** Sub-accounts of the réserve spéciale des plus-values à long terme, by the rate their gains were taxed at. */
-export const RESERVE_RATES = ['10', '15', '18', '19', '25'] as const
+/**
+ * Sub-accounts of the réserve spéciale des plus-values à long terme, by the
+ * rate their gains were taxed at: the columns of the 2059-D-SD
+ * (form2059DReserveRates of @kledg/law), over every millésime it holds, so
+ * that the answers of any year fit (the form of a year shows its own,
+ * lib/liasse/form-2059d.ts).
+ */
+export const RESERVE_RATES: readonly string[] = heldReserveRates()
+
+function heldReserveRates(): string[] {
+  const rates = new Set<number>()
+  for (let millesime = 2000; millesime <= 2100; millesime++) {
+    const law = form2059DReserveRates(millesime)
+    if (law.available) law.ratesPercent.forEach((r) => rates.add(r))
+  }
+  return [...rates].sort((a, b) => a - b).map(String)
+}
 
 export const RESERVE_ROWS: readonly GridRow[] = [
   row('1', "Montant de la réserve spéciale à la clôture de l'exercice précédent (ligne 1)"),

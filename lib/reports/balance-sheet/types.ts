@@ -106,6 +106,8 @@ export interface BalanceSheetData {
   netResult?: number
   /** Problems the user must see: unmapped accounts, balances outside the statements */
   warnings?: string[]
+  /** How the statement was drawn up where the law gives no rule for the year (fiscal years before the IR4 tables) */
+  notices?: string[]
   /** Stored layout: current default, just upgraded from a previous default, or customized (see lib/reports/statements/layout-upgrade.ts) */
   layoutStatus?: 'default' | 'upgraded' | 'customized'
   generatedAt: Date

@@ -10,6 +10,7 @@ import { findUnbalancedEntries, loadFiscalYearOf, loadStatementAccounts } from '
 import type { BalanceSheetData } from './types'
 import { upgradeLayoutIfUntouched } from '../statements/layout-upgrade'
 import { parseStatementRules } from '../config/shared/config-schema'
+import { toIsoDateUtc } from '@/lib/utils/date'
 
 /**
  * Generates the balance sheet of a fiscal year.
@@ -43,6 +44,7 @@ export async function generateBalanceSheet(
     reportVariant,
     rules: parseStatementRules<BalanceSheetRule>(config.lines, 'du bilan', { companyId, reportVariant }),
     accounts,
+    fiscalYearStart: toIsoDateUtc(fiscalYear.startDate),
   })
 
   if (balanceSheet.diagnostic && balanceSheet.imbalance !== undefined) {

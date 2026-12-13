@@ -30,6 +30,19 @@ import {
   type SimplifiedAssetColumn,
 } from './fixed-asset-forms'
 import { wholeEuros } from '@/lib/liasse/cells'
+import {
+  depreciationCharges,
+  depreciationDecreases,
+  depreciationTable,
+  fixedAssetDecreases,
+  fixedAssetIncreases,
+  fixedAssetsTable,
+  form2033CGains,
+  form2059AGains,
+  longTermGainRate,
+  type TableRow,
+} from '@kledg/law'
+import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { LIASSE_GRIDS, OTHER_GAIN_ROWS, centsAt, type LiasseAnswers } from '@/lib/liasse/answers'
 import { accountMovements, amountOf, depreciationRows, form2033cRows, form2054Rows, type FormRow, type LedgerLine } from './movements'
 
@@ -69,12 +82,13 @@ export interface DisposalRow {
   shortTermCents: number | null
   longTermCents: number | null
   /**
-   * Column 10 of 2059-A-SD the long term goes to: 0 % for titres de
-   * participation at the impôt sur les sociétés (CGI art. 219, I, a
-   * quinquies), "15 % ou 12,80 %" at the impôt sur le revenu (CGI art. 39
-   * quindecies, I, 1); null when the taxation is unknown.
+   * Column 10 of 2059-A-SD the long term goes to: at the impôt sur les
+   * sociétés, the rate of the titres de participation (CGI art. 219, I, a
+   * quinquies, longTermGainRate of @kledg/law: 0 %); "15 % ou 12,80 %" at the
+   * impôt sur le revenu (CGI art. 39 quindecies, I, 1); null when the
+   * taxation is unknown.
    */
-  longTermRate: '0' | '15' | null
+  longTermRate: '0' | '15' | '19' | null
   /** The line as the forms take it, in whole euros (disposalEuros). */
   euros: DisposalEuros
 }
@@ -190,6 +204,8 @@ export interface DisposalReport {
   form2059a: Form2059A
   /** Line N of 2059-C-SD cadre I; null when the profits are not taxed at the impôt sur le revenu. */
   form2059c: Form2059C | null
+  /** The forms of the closing's millésime are not held by @kledg/law: the totals follow the nearest (French). */
+  notice: string | null
 }
 
 export interface FixedAssetReportInput {
@@ -225,8 +241,12 @@ export interface FixedAssetReport {
   components2054: Array<{ box: string; label: string; euros: number | null }>
   form2055: FormRow<DepreciationColumn>[]
   form2033c: { assets: FormRow<SimplifiedAssetColumn>[]; depreciation: FormRow<DepreciationColumn>[] }
-  /** Totals by rubrique for the annexe (PCG art. 832-1). */
+  /** Totals by rubrique for the annexe (PCG art. 832-1, fixedAssetsTable of @kledg/law). */
   rubriques: Array<{ rubrique: 'intangible' | 'tangible' | 'financial'; label: string; openingCents: number; increaseCents: number; decreaseCents: number; closingCents: number }>
+  /** Total of the table of the fixed assets of the annexe (fixedAssetsTable). */
+  rubriquesTotal: TableRow
+  /** Total of the table of the depreciation of the annexe (PCG art. 832-1, depreciationTable of @kledg/law). */
+  depreciationTotal: TableRow
   impairmentCents: number
   disposals: DisposalReport
   checks: ReportCheck[]
@@ -237,6 +257,34 @@ const NOT_FOLLOWED_LONG_TERM_IS =
   "À l'impôt sur les sociétés, le long terme ne vise que les titres de participation (CGI art. 219, I, a quinquies) : une cession des comptes 261 ou 266 détenue deux ans est suivie à part, au taux de 0 % avec une quote-part de frais de 12 %."
 const NOT_FOLLOWED_REGULARISATION =
   'Régularisations (provision spéciale de réévaluation, amortissements exclus des charges déductibles ou irrégulièrement différés) : Kledg ne les suit pas, à ajouter à la main le cas échéant.'
+
+/**
+ * The column of 2059-A-SD of a long-term gain at the impôt sur les sociétés:
+ * the rate of the titres de participation (longTermGainRate of @kledg/law,
+ * the only long-term gains Kledg follows at the IS).
+ */
+function isLongTermColumn(asOf: string): '0' | '19' {
+  const law = longTermGainRate({ asOf, kind: 'participation_shares' })
+  if (!law.applicable) throw new Error(`Kledg ne connaît pas le taux des plus-values à long terme (CGI art. 219, I, a quinquies) en vigueur le ${asOf}.`)
+  if (law.rateBp === 0) return '0'
+  if (law.rateBp === 1_900) return '19'
+  throw new Error(`Le taux des plus-values à long terme des titres de participation (${law.rateBp / 100} %) n'a pas de colonne sur le 2059-A-SD.`)
+}
+
+/**
+ * The millésime of the forms of a closing (liasseMillesimeOf) when @kledg/law
+ * holds the 2059-A-SD, else the nearest one it holds; `notice` says so.
+ */
+function gainsMillesime(asOf: string): { millesime: number; notice: string | null } {
+  const wanted = liasseMillesimeOf(asOf)
+  const held = (m: number) => form2059AGains({ millesime: m, disposals: [] }).available
+  for (let gap = 0; gap <= 10; gap++) {
+    for (const m of gap === 0 ? [wanted] : [wanted + gap, wanted - gap]) {
+      if (held(m)) return { millesime: m, notice: m === wanted ? null : `Kledg ne tient pas encore les formulaires 2059-A-SD et 2033-C-SD du millésime ${wanted} : les totaux des cessions suivent ceux du millésime ${m}.` }
+    }
+  }
+  throw new Error(`Kledg ne connaît pas les règles du formulaire 2059-A-SD (millésime ${wanted}).`)
+}
 
 /** Rows and totals of the disposals of the year (2033-C-SD cadre III, 2059-A-SD). */
 export function disposalReport(register: readonly RegisterAsset[], inYear: (day: string | null) => boolean, asOf: string, answers: LiasseAnswers = {}): DisposalReport {
@@ -272,7 +320,7 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
       gainCents: result.gainCents,
       shortTermCents: result.shortTermCents,
       longTermCents: result.longTermCents,
-      longTermRate: taxation === 'IS' ? '0' : taxation === 'IR' ? '15' : null,
+      longTermRate: taxation === 'IS' ? isLongTermColumn(asOf) : taxation === 'IR' ? '15' : null,
       euros: disposalEuros({ grossCents: asset.grossCents, depreciationCents: asset.depreciationAtEndCents, priceCents, shortTermCents: result.shortTermCents, longTermCents: result.longTermCents, revaluedNetValueCents, otherDepreciationCents }, asOf),
     })
   }
@@ -296,41 +344,71 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
     euros: null,
     note: income ? "Colonne à ne pas servir à l'impôt sur le revenu (notice 2033-NOT-SD, cadre III)." : NOT_FOLLOWED_LONG_TERM_IS,
   })
+  // Box totals of 2033-C-SD cadre III: form2033CGains of @kledg/law, on the lines in whole euros
+  const { millesime, notice } = gainsMillesime(asOf)
+  const eurosToCents = (euros: number | null) => (euros ?? 0) * 100
+  const gains2033 = form2033CGains({
+    millesime,
+    disposals: rows.map((r) => ({
+      assetValueCents: eurosToCents(r.euros.gross),
+      depreciationCents: eurosToCents(r.euros.depreciation),
+      salePriceCents: eurosToCents(r.euros.price),
+      shortTermCents: eurosToCents(r.euros.shortTerm),
+      ...(r.longTermRate === '15' ? { longTerm15Cents: eurosToCents(r.euros.longTerm) } : {}),
+      ...(r.longTermRate === '19' ? { longTerm19Cents: eurosToCents(r.euros.longTerm) } : {}),
+      ...(r.longTermRate === '0' ? { longTerm0Cents: eurosToCents(r.euros.longTerm) } : {}),
+    })),
+  })
+  if (!gains2033.available) throw new Error(`Kledg ne connaît pas les règles du formulaire 2033-C-SD (millésime ${millesime}).`)
+  const box = gains2033.lines
   const form2033c: DisposalTotal[] = [
-    { box: '578', label: "Valeur d'actif", cents: sum((r) => r.grossCents), euros: sumEuros((e) => e.gross) },
-    { box: '580', label: 'Amortissements', cents: sum((r) => r.depreciationCents), euros: sumEuros((e) => e.depreciation) },
-    { box: '582', label: 'Valeur résiduelle', cents: sum((r) => r.residualCents), euros: sumEuros((e) => e.residual) },
-    { box: '584', label: 'Prix de cession', cents: sum((r) => r.priceCents), euros: sumEuros((e) => e.price) },
-    { box: '586', label: 'Plus ou moins-values à court terme', cents: shortTerm, euros: shortTermEuros, note: unknownNote },
+    { box: '578', label: "Valeur d'actif", cents: sum((r) => r.grossCents), euros: box['578'] },
+    { box: '580', label: 'Amortissements', cents: sum((r) => r.depreciationCents), euros: box['580'] },
+    { box: '582', label: 'Valeur résiduelle', cents: sum((r) => r.residualCents), euros: box['582'] },
+    { box: '584', label: 'Prix de cession', cents: sum((r) => r.priceCents), euros: box['584'] },
+    { box: '586', label: 'Plus ou moins-values à court terme', cents: shortTerm, euros: shortTermEuros === null ? null : box['586'], note: unknownNote },
     isOnly('581', 'Long terme à 19 %'),
     {
       box: '587',
       label: 'Long terme à 15 % ou 12,8 %',
       cents: income ? longTerm : null,
-      euros: income ? longTermEuros : null,
+      euros: income && longTermEuros !== null ? box['587'] : null,
       note: income ? unknownNote : NOT_FOLLOWED_LONG_TERM_IS,
     },
     isOnly('589', 'Long terme à 0 %'),
     { box: '590', label: 'Régularisations, court terme', cents: null, euros: null, note: NOT_FOLLOWED_REGULARISATION },
-    { box: '596', label: 'Total court terme', cents: shortTerm, euros: shortTermEuros, note: 'Plus les régularisations (590) éventuelles.' },
+    { box: '596', label: 'Total court terme', cents: shortTerm, euros: shortTermEuros === null ? null : box['596'], note: 'Plus les régularisations (590) éventuelles.' },
   ]
   const otherItems: OtherGainItem[] = OTHER_GAIN_ROWS.map((r) => {
     const euros = (column: string) => wholeEuros(centsAt(answers, 'otherItems2059A', r.id, column), asOf)
     return { line: r.id, label: r.label, shortTerm: euros('shortTerm'), longTerm19: euros('longTerm19'), longTerm15: euros('longTerm15'), longTerm0: euros('longTerm0'), taxableAt19: euros('taxableAt19') }
   })
-  const others = (pick: (item: OtherGainItem) => number) => otherItems.reduce((t, item) => t + pick(item), 0)
-  const longTermAt = (rate: '0' | '15') => rows.filter((r) => r.longTermRate === rate).reduce((t, r) => t + (r.euros.longTerm ?? 0), 0)
-  const at19 = others((i) => i.longTerm19)
-  const at15 = longTermAt('15') + others((i) => i.longTerm15)
-  const at0 = longTermAt('0') + others((i) => i.longTerm0)
+  // Cadres A, B and C of 2059-A-SD: form2059AGains of @kledg/law, on the lines in whole euros
+  const gains2059 = form2059AGains({
+    millesime,
+    disposals: rows.map((r) => ({
+      originalValueCents: eurosToCents(r.euros.gross),
+      revaluedNetValueCents: eurosToCents(r.euros.revaluedNet),
+      taxFreeDepreciationCents: eurosToCents(r.euros.depreciation),
+      otherDepreciationCents: eurosToCents(r.euros.otherDepreciation),
+      salePriceCents: eurosToCents(r.euros.price),
+      shortTermCents: eurosToCents(r.euros.shortTerm),
+      ...(r.longTermRate === '15' ? { longTerm15Cents: eurosToCents(r.euros.longTerm) } : {}),
+      ...(r.longTermRate === '19' ? { longTerm19Cents: eurosToCents(r.euros.longTerm) } : {}),
+      ...(r.longTermRate === '0' ? { longTerm0Cents: eurosToCents(r.euros.longTerm) } : {}),
+    })),
+    otherItems: otherItems.map((i) => ({ shortTermCents: i.shortTerm * 100, longTerm19Cents: i.longTerm19 * 100, longTerm15Cents: i.longTerm15 * 100, longTerm0Cents: i.longTerm0 * 100, taxableAt19Cents: i.taxableAt19 * 100 })),
+  })
+  if (!gains2059.available) throw new Error(`Kledg ne connaît pas les règles du formulaire 2059-A-SD (millésime ${millesime}).`)
+  const { at19, at15, at0, total } = gains2059.netLongTerm
   const form2059a: Form2059A = {
     otherItems,
-    cadreA: shortTermEuros === null ? null : shortTermEuros + others((i) => i.shortTerm),
-    cadreB: known ? { at19, at15, at0, total: at19 + at15 + at0 } : null,
-    cadreC: others((i) => i.taxableAt19),
+    cadreA: shortTermEuros === null ? null : gains2059.netShortTerm,
+    cadreB: known ? { at19, at15, at0, total } : null,
+    cadreC: gains2059.otherTaxableAt19,
   }
   const form2059c: Form2059C | null = known && income && !taxations.has('IS') ? { yearGain: Math.max(at15, 0), yearLoss: Math.max(-at15, 0) } : null
-  return { rows, form2033c, netShortTermCents: shortTerm, netLongTermCents: longTerm, form2059a, form2059c }
+  return { rows, form2033c, netShortTermCents: shortTerm, netLongTermCents: longTerm, form2059a, form2059c, notice }
 }
 
 const euro = formatCentsFr
@@ -357,18 +435,35 @@ export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetR
   const form2033c = { assets: form2033cRows(FORM_2033C_ASSETS, assets, asOf), depreciation: depreciationRows(FORM_2033C_DEPRECIATION, depreciation, asOf) }
   const { startDate, endDate } = input.fiscalYear
 
-  const rubriques = (['intangible', 'tangible', 'financial'] as const).map((rubrique) => {
+  // The tables of the annexe (PCG art. 832-1 and 832-2) from fixedAssetsTable and depreciationTable of @kledg/law
+  const assetMovements = (rubrique: 'intangible' | 'tangible' | 'financial') => {
     const lines = FORM_2054.filter((l) => l.kind === 'line' && l.rubrique === rubrique).map((l) => l.id)
     const sum = (column: AssetColumn) => lines.reduce((t, id) => t + amountOf(form2054, id, column), 0)
     return {
-      rubrique,
-      label: RUBRIQUE_LABELS[rubrique],
       openingCents: sum('opening'),
-      increaseCents: sum('revaluation') + sum('increase'),
-      decreaseCents: sum('transferOut') + sum('disposal'),
-      closingCents: sum('closing'),
+      // Kledg choice: the columns of the 2054 do not split the entries by origin (virements de l'actif circulant,
+      // acquisitions, apports, créations of art. 832-2): the revaluations and the entries go in as acquisitions
+      increasesCents: fixedAssetIncreases({ transfersBetweenLinesCents: 0, fromCurrentAssetsCents: 0, acquisitionsCents: sum('revaluation') + sum('increase'), contributionsCents: 0, creationsCents: 0 }).increasesCents,
+      // Kledg choice: the 2054 column of the disposals also holds the scrapping and the transfers to the actif circulant
+      decreasesCents: fixedAssetDecreases({ transfersBetweenLinesCents: sum('transferOut'), toCurrentAssetsCents: 0, disposalsCents: sum('disposal'), demergersCents: 0, scrappedCents: 0 }).decreasesCents,
     }
+  }
+  const assetTable = fixedAssetsTable({ intangible: assetMovements('intangible'), tangible: assetMovements('tangible'), financial: assetMovements('financial') })
+  const rubriques = (['intangible', 'tangible', 'financial'] as const).map((rubrique) => {
+    const row = assetTable[rubrique]
+    return { rubrique, label: RUBRIQUE_LABELS[rubrique], openingCents: row.openingCents, increaseCents: row.increasesCents, decreaseCents: row.decreasesCents, closingCents: row.closingCents }
   })
+  const depreciationMovements = (rubrique: 'intangible' | 'tangible' | 'financial') => {
+    const lines = FORM_2055.filter((l) => l.kind === 'line' && l.rubrique === rubrique).map((l) => l.id)
+    const sum = (column: DepreciationColumn) => lines.reduce((t, id) => t + amountOf(form2055, id, column), 0)
+    return {
+      openingCents: sum('opening'),
+      // Kledg choice: the books do not split the dotations by method (réévaluation, linéaire, autre, exceptionnel) nor the decreases by cause
+      increasesCents: depreciationCharges({ revaluationCents: 0, straightLineCents: sum('allowance'), otherMethodCents: 0, exceptionalCents: 0 }).chargesCents,
+      decreasesCents: depreciationDecreases({ transferredToCurrentAssetsCents: 0, disposedCents: sum('decrease'), scrappedCents: 0 }).decreasesCents,
+    }
+  }
+  const depreciationTotal = depreciationTable({ intangible: depreciationMovements('intangible'), tangible: depreciationMovements('tangible'), financial: depreciationMovements('financial') }).total
 
   const checks: ReportCheck[] = []
   const warnings: string[] = []
@@ -390,6 +485,7 @@ export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetR
 
   const inYear = (day: string | null) => day !== null && day >= startDate && day <= endDate
   const disposals = disposalReport(input.register, inYear, endDate, answers)
+  if (disposals.notice) warnings.push(disposals.notice)
   for (const asset of input.register) {
     if (!asset.disposal && inYear(asset.disposalDate)) {
       warnings.push(`« ${asset.label} » est sortie le ${asset.disposalDate} sans que sa sortie soit enregistrée (nature, prix) : enregistrez-la depuis la page Immobilisations pour la reprendre dans les plus et moins-values.`)
@@ -455,5 +551,5 @@ export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetR
   if (input.draftEntries > 0) {
     warnings.push(`${input.draftEntries} écriture${input.draftEntries > 1 ? 's' : ''} en brouillon touche${input.draftEntries > 1 ? 'nt' : ''} les immobilisations : elles ne comptent qu'une fois validées.`)
   }
-  return { fiscalYear: input.fiscalYear, form2054, components2054, form2055, form2033c, rubriques, impairmentCents: input.impairmentCents, disposals, checks, warnings }
+  return { fiscalYear: input.fiscalYear, form2054, components2054, form2055, form2033c, rubriques, rubriquesTotal: assetTable.total, depreciationTotal, impairmentCents: input.impairmentCents, disposals, checks, warnings }
 }

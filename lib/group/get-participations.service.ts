@@ -29,6 +29,7 @@ import { readIfAllowed, resolveGroup, type UnreachableSubsidiary } from './perim
 import { participationKindOf, samePeriod, shareOfCents, type ParticipationKind } from './periods'
 import { participationKindLabel } from './labels'
 import { matchFiscalYear, readBalanceObservations, readDividendObservations } from './read-member'
+import { toIsoDateUtc } from '@/lib/utils/date'
 
 export const ParticipationsQuerySchema = GroupViewQuerySchema
 export type ParticipationsQuery = GroupViewQuery
@@ -136,7 +137,7 @@ export async function getParticipations(holdingId: string, query: Participations
     const ownershipBp = sub.stake?.percentBp ?? 0
     const kind = participationKindOf(ownershipBp, closing)
     const book = titres.get(sub.id) ?? { gross: 0, depreciation: 0 }
-    const capitauxPropres = year ? computeBalanceIndicators(subAccounts).capitauxPropresCents : null
+    const capitauxPropres = year ? computeBalanceIndicators(subAccounts, toIsoDateUtc(year.startDate)).capitauxPropresCents : null
     const sig = year ? computeSig(subAccounts) : null
     const fromHolding = observations.filter((o) => o.counterpartyId === sub.id)
     rows.push({

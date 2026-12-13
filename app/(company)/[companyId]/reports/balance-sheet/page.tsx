@@ -17,7 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { docsUrl } from '@/lib/docs-links'
 import { Label } from '@/components/ui/label'
 import { PageHeader } from '@/components/shared'
-import { Download, RefreshCw, AlertTriangle, Settings } from 'lucide-react'
+import { Download, RefreshCw, AlertTriangle, Settings, Info } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import Link from 'next/link'
@@ -454,6 +454,20 @@ export default function BalanceSheetPage() {
             <ul className="list-disc list-inside space-y-1">
               {balanceSheet.warnings.map((warning, index) => (
                 <li key={index}>{warning}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {balanceSheet?.notices && balanceSheet.notices.length > 0 && (
+        <Alert>
+          <Info className="h-4 w-4" />
+          <AlertTitle>Règle appliquée</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc list-inside space-y-1">
+              {balanceSheet.notices.map((notice, index) => (
+                <li key={index}>{notice}</li>
               ))}
             </ul>
           </AlertDescription>

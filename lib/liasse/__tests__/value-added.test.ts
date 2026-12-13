@@ -1,9 +1,11 @@
 /**
  * Form 2033-E-SD 2026, "Détermination des effectifs et de la valeur
  * ajoutée" (lib/liasse/value-added.ts). Sources: form n° 2033-E-SD 2026 and
- * notice 2033-NOT-SD (accounts of each line: 701 to 709, 751, 752 to 758
- * except 755, 74, 603 and 713, 601 to 609 except 603, 651 to 658 except 655;
- * the form is due above 152 500 € of chiffre d'affaires ramené à douze mois);
+ * notice 2033-NOT-SD, through valueAddedBoxes of @kledg/law (accounts of
+ * each line: 701 to 709, 751, 752 to 758 except 755, 741, 603 and 713, 601
+ * to 609 except 603, 651 to 658 except 655; 757, 613, 742, 63... under a
+ * condition); the form is due above the CVAE threshold of CGI art. 1586 ter
+ * (152 500 € of chiffre d'affaires ramené à douze mois, cvaeLiability);
  * BOI-CVAE-BASE-20.
  */
 
@@ -59,6 +61,16 @@ describe('form 2033-E-SD, valeur ajoutée', () => {
     expect(v('121')).toBe(6_000_000)
     expect(v('125')).toBe(900_000) // 622 and 626; the rent of 613 has its own line
     expect(v('148')).toBe(50_000) // 651, not 655
+  })
+
+  it('never adds an account the notice gives under a condition, and names it on each box it may go to', () => {
+    const conditional = buildValueAddedForm(input({ accounts: [...ACCOUNTS, acc('757000', 0, 400_000)] }))
+    // 757: plus-value of a disposal, in 119 when the disposal is part of the normal activity, else in 115
+    expect(eurosOf(cellByBox(conditional, '115'))).toBe(1_000)
+    expect(cellByBox(conditional, '115')?.note).toContain('757000')
+    expect(cellByBox(conditional, '119')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 4_000 } })
+    // 613: in 125 or 310 depending on the lease
+    expect(cellByBox(form, '125')?.note).toContain('613200')
   })
 
   it('nets 603 and 713 into one variation of stocks', () => {

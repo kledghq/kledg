@@ -68,7 +68,7 @@ describe('balance sheet subtotals', () => {
     rule('capital', 'passif', ['10']),
   ]
 
-  const sheet = buildBalanceSheet({
+  const sheet = buildBalanceSheet({ fiscalYearStart: '2026-01-01',
     companyId: 'c',
     fiscalYearId: 'fy',
     reportVariant: 'complete',

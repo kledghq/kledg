@@ -14,7 +14,8 @@
  * Uses nested structure with children arrays instead of linePath
  */
 
-// LAW-MISSING: the accounts of each line of the balance sheet (2050-SD, 2051-SD), PCG art. 821-1 and notice 2032-NOT-SD
+import { lawAccountCodes, type LawLine } from '../../statements/law-placement'
+
 /**
  * Default config entry with nested children structure
  */
@@ -34,6 +35,8 @@ export interface DefaultBalanceSheetConfigEntry {
   order: number
   notes?: string | null
   children?: DefaultBalanceSheetConfigEntry[] // Nested children
+  /** The postes of the PCG model the line shows (kept for the tests; the accounts are in accountCodes). */
+  law?: LawLine
 }
 
 /**
@@ -56,6 +59,14 @@ export function createConfig(
     order: number
     notes?: string | null
     children?: DefaultBalanceSheetConfigEntry[] // Nested children
+    /**
+     * The postes of the PCG model the line shows: its accounts (and its
+     * depreciation accounts) come from @kledg/law (balanceSheetPlacement,
+     * abridgedBalanceSheetPlacement), `accountCodes` and
+     * `amortissementAccountCodes` add the accounts the IR4 table leaves to
+     * the preparer (Kledg choices).
+     */
+    law?: LawLine
   }
 ): DefaultBalanceSheetConfigEntry {
   const {
@@ -71,22 +82,27 @@ export function createConfig(
     children = [],
   } = options
 
+  const law = options.law
+  const withLaw = (column: 'main' | 'depreciation', kledg: string[]) =>
+    law ? [...new Set([...lawAccountCodes('balance-sheet', reportVariant, law, column), ...kledg])] : kledg
+
   return {
     reportVariant,
     section: options.section,
     lineLabel,
-    lineType,
+    lineType: options.lineType ?? (law ? 'line' : lineType),
     formCode,
     amortissementFormCode: options.amortissementFormCode || null,
-    accountCodes,
+    accountCodes: withLaw('main', accountCodes),
     excludedAccountCodes,
-    amortissementAccountCodes: options.amortissementAccountCodes || [],
+    amortissementAccountCodes: withLaw('depreciation', options.amortissementAccountCodes || []),
     filterType,
     balanceType,
     displayType,
     order,
     notes,
     children,
+    ...(law ? { law } : {}),
   }
 }
 
@@ -96,15 +112,18 @@ export function createConfig(
  * Form codes from official tax form 2033-SD
  * Uses nested structure with children arrays instead of linePath
  *
- * Account mapping (PCG art. 821-1 and the notices of forms 2050 and 2051):
- * every account of classes 1 to 5 belongs to exactly one line for a balance
- * of a given sign. Account codes are prefixes and the most specific prefix
- * wins (lib/reports/statements/allocation.ts), so a short prefix ("40") is a
- * catch-all for the accounts that no longer prefix takes. Accounts marked
- * (D) / (C) appear on both sides: a debit balance goes to the actif line, a
- * credit balance to the passif line (51 in credit is a bank overdraft, 40 in
- * debit an "Autres créances", 41 in credit an "Autres dettes"). The coverage
- * is checked by lib/reports/statements/__tests__/default-mapping.test.ts.
+ * Account mapping: the accounts of each line come from @kledg/law
+ * (balanceSheetPlacement: PCG art. 821-1 with the table of the ANC
+ * commentary IR4, "à titre indicatif"), through `law: { postes }`. Where the
+ * table leaves a choice (an account it names on several postes, an account
+ * or a two-digit parent it does not name), the line lists the accounts in
+ * `accountCodes` with a "Kledg choice" comment. Account codes are prefixes
+ * and the most specific prefix wins (lib/reports/statements/allocation.ts).
+ * The table marks 44, 45, 51 and 52 "(D)" / "(C)": they are on a line of
+ * each side and a balance goes to the line of its sign; any other account
+ * stays on its line, a balance of the other sign shown as a negative amount
+ * (allocation.ts, balanceSignRule). The coverage is checked by
+ * lib/reports/statements/__tests__/default-mapping.test.ts.
  */
 export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[] = [
   // ========== ACTIF ==========
@@ -114,7 +133,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
     section: 'actif',
     formCode: 'AA',
     lineType: 'line',
-    accountCodes: ['109'],
+    law: { postes: ['CapitalSouscritNonAppele'] },
     balanceType: 'debit',
     displayType: 'net',
     order: 2,
@@ -134,8 +153,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       createConfig('complete', 'Frais d\'établissement', {
         formCode: 'AB',
         amortissementFormCode: 'AC',
-        accountCodes: ['201'],
-        amortissementAccountCodes: ['2801', '2901'],
+        law: { postes: ['FraisDEtablissement'] },
         balanceType: 'debit',
         displayType: 'brut_amort_net',
         order: 4,
@@ -155,8 +173,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Frais de développement', {
             formCode: 'CX',
             amortissementFormCode: 'CQ',
-            accountCodes: ['203'],
-            amortissementAccountCodes: ['2803', '2903'],
+            law: { postes: ['FraisDeDeveloppement'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 6,
@@ -166,8 +183,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Concessions, brevets et droits similaires', {
             formCode: 'AF',
             amortissementFormCode: 'AG',
-            accountCodes: ['205'],
-            amortissementAccountCodes: ['2805', '2905'],
+            law: { postes: ['ConcessionsBrevetsLicences'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 7,
@@ -180,8 +196,9 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Fonds commercial', {
             formCode: 'AH',
             amortissementFormCode: 'AI',
-            accountCodes: ['206', '207'],
-            amortissementAccountCodes: ['2806', '2807', '2906', '2907'],
+            // 207 only: the IR4 table puts the droit au bail (206) with the autres
+            // immobilisations incorporelles (the 2050 dropped "dont droit au bail" in 2026)
+            law: { postes: ['FondsCommercial'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 8,
@@ -191,8 +208,10 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Autres immobilisations incorporelles', {
             formCode: 'AJ',
             amortissementFormCode: 'AK',
-            accountCodes: ['208', '20'],
-            amortissementAccountCodes: ['2808', '2908', '280', '290'],
+            law: { postes: ['AutresImmobilisationsIncorporelles'] },
+            // Kledg choice: 20, 280, 290 (parents the IR4 table does not name)
+            accountCodes: ['20'],
+            amortissementAccountCodes: ['280', '290'],
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 9,
@@ -202,8 +221,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Immobilisations incorporelles en cours, avances et acomptes', {
             formCode: 'AL',
             amortissementFormCode: 'AM',
-            accountCodes: ['232', '237'],
-            amortissementAccountCodes: ['2932'],
+            law: { postes: ['ImmobilisationsIncorporellesEnCours'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 10,
@@ -222,10 +240,10 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Terrains', {
             formCode: 'AN',
             amortissementFormCode: 'AO',
-            accountCodes: ['211', '212'],
-            // 2811 left the chart with règlement ANC n° 2022-06 (art. 1121-1: 281 starts at 2812);
-            // it stays here for charts of fiscal years opened before 1 January 2025
-            amortissementAccountCodes: ['2811', '2911', '2812', '2912'],
+            law: { postes: ['Terrains'] },
+            // Kledg choice: 2811 left the chart with règlement ANC n° 2022-06 (art. 1121-1:
+            // 281 starts at 2812); kept for charts of fiscal years opened before 2025
+            amortissementAccountCodes: ['2811'],
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 12,
@@ -235,8 +253,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Constructions', {
             formCode: 'AP',
             amortissementFormCode: 'AQ',
-            accountCodes: ['213', '214'],
-            amortissementAccountCodes: ['2813', '2814', '2913', '2914'],
+            law: { postes: ['Constructions'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 13,
@@ -246,8 +263,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Installations techniques, matériel et outillage industriels', {
             formCode: 'AR',
             amortissementFormCode: 'AS',
-            accountCodes: ['215'],
-            amortissementAccountCodes: ['2815', '2915'],
+            law: { postes: ['InstallationsTechniques'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 14,
@@ -257,8 +273,10 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Autres immobilisations corporelles', {
             formCode: 'AT',
             amortissementFormCode: 'AU',
-            accountCodes: ['218', '21', '22'],
-            amortissementAccountCodes: ['2818', '2918', '281', '282', '291', '292', '28', '29'],
+            law: { postes: ['AutresImmobilisationsCorporelles'] },
+            // Kledg choice: 21, 22, 28, 281, 282, 29, 291, 292 (parents the IR4 table does not name)
+            accountCodes: ['21', '22'],
+            amortissementAccountCodes: ['28', '281', '282', '29', '291', '292'],
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 15,
@@ -268,8 +286,10 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Immobilisations corporelles en cours, avances et acomptes', {
             formCode: 'AV',
             amortissementFormCode: 'AW',
-            accountCodes: ['231', '238', '23'],
-            amortissementAccountCodes: ['2931', '293'],
+            law: { postes: ['ImmobilisationsCorporellesEnCours'] },
+            // Kledg choice: 23, 293 (parents the IR4 table does not name)
+            accountCodes: ['23'],
+            amortissementAccountCodes: ['293'],
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 16,
@@ -288,8 +308,10 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Participations', {
             formCode: 'CS',
             amortissementFormCode: 'CT',
-            accountCodes: ['261', '262', '266', '26'],
-            amortissementAccountCodes: ['2961', '2962', '2966', '296'],
+            law: { postes: ['Participations'] },
+            // Kledg choice: 26, 296 (parents the IR4 table does not name)
+            accountCodes: ['26'],
+            amortissementAccountCodes: ['296'],
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 18,
@@ -299,8 +321,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Titres immobilisés de l\'activité de portefeuille', {
             formCode: 'CU',
             amortissementFormCode: 'CV',
-            accountCodes: ['273'],
-            amortissementAccountCodes: ['2973'],
+            law: { postes: ['TitresImmobilisesDeLActiviteDePortefeuille'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 19,
@@ -310,8 +331,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Créances rattachées à des participations', {
             formCode: 'BB',
             amortissementFormCode: 'BC',
-            accountCodes: ['267', '268'],
-            amortissementAccountCodes: ['2967', '2968'],
+            law: { postes: ['CreancesRattacheesADesParticipations'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 20,
@@ -321,8 +341,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Autres titres immobilisés', {
             formCode: 'BD',
             amortissementFormCode: 'BE',
-            accountCodes: ['271', '272', '27682', '277'],
-            amortissementAccountCodes: ['2971', '2972'],
+            law: { postes: ['AutresTitresImmobilises'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 21,
@@ -332,8 +351,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Prêts', {
             formCode: 'BF',
             amortissementFormCode: 'BG',
-            accountCodes: ['274', '27684'],
-            amortissementAccountCodes: ['2974'],
+            law: { postes: ['Prets'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 22,
@@ -343,7 +361,9 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Autres immobilisations financières', {
             formCode: 'BH',
             amortissementFormCode: 'BI',
-            accountCodes: ['275', '2761', '27685', '27688', '27'],
+            law: { postes: ['AutresImmobilisationsFinancieres'] },
+            // Kledg choice: 27 (276, 2768, 278: accounts the IR4 table does not name), 297
+            accountCodes: ['27'],
             amortissementAccountCodes: ['297'],
             balanceType: 'debit',
             displayType: 'brut_amort_net',
@@ -373,8 +393,10 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Matières premières, approvisionnements', {
             formCode: 'BL',
             amortissementFormCode: 'BM',
-            accountCodes: ['31', '32', '36', '38'],
-            amortissementAccountCodes: ['391', '392', '39'],
+            law: { postes: ['MatieresPremieres'] },
+            // Kledg choice: 36, 38, 39 (accounts the IR4 table does not name)
+            accountCodes: ['36', '38'],
+            amortissementAccountCodes: ['39'],
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 27,
@@ -384,8 +406,8 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'En cours de production de biens', {
             formCode: 'BN',
             amortissementFormCode: 'BO',
-            accountCodes: ['33'],
-            amortissementAccountCodes: ['393'],
+            // The 2050 splits the poste En-cours de production of the model: biens (33) here
+            law: { postes: ['EnCoursDeProduction'], within: ['33', '393'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 28,
@@ -395,8 +417,8 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'En cours de production de services', {
             formCode: 'BP',
             amortissementFormCode: 'BQ',
-            accountCodes: ['34'],
-            amortissementAccountCodes: ['394'],
+            // and services (34) here
+            law: { postes: ['EnCoursDeProduction'], within: ['34', '394'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 29,
@@ -406,8 +428,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Produits intermédiaires et finis', {
             formCode: 'BR',
             amortissementFormCode: 'BS',
-            accountCodes: ['35'],
-            amortissementAccountCodes: ['395'],
+            law: { postes: ['ProduitsFinis'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 30,
@@ -417,8 +438,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Marchandises', {
             formCode: 'BT',
             amortissementFormCode: 'BU',
-            accountCodes: ['37'],
-            amortissementAccountCodes: ['397'],
+            law: { postes: ['Marchandises'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 31,
@@ -432,7 +452,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       createConfig('complete', 'Avances et acomptes versés sur commandes', {
         formCode: 'BV',
         amortissementFormCode: 'BW',
-        accountCodes: ['4091'],
+        law: { postes: ['AvancesEtAcomptesVersesSurCommandes'] },
         balanceType: 'debit',
         displayType: 'brut_amort_net',
         order: 32,
@@ -449,8 +469,9 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Clients et comptes rattachés', {
             formCode: 'BX',
             amortissementFormCode: 'BY',
-            accountCodes: ['411', '413', '414', '416', '418', '41'],
-            amortissementAccountCodes: ['491'],
+            law: { postes: ['CreancesClients'] },
+            // Kledg choice: 41 and 419 (not named by the IR4 table) in debit
+            accountCodes: ['41'],
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 35,
@@ -460,9 +481,13 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Autres créances', {
             formCode: 'BZ',
             amortissementFormCode: 'CA',
-            accountCodes: ['4096', '4097', '4098', '425', '439', '44', '45', '462', '465', '467', '18', '40', '42', '43', '46', '47', '48', '52', '58'],
-            excludedAccountCodes: ['4562'],
-            amortissementAccountCodes: ['495', '496', '49'],
+            // With the instruments financiers à terme et jetons détenus (52 in debit): a
+            // poste of the model the 2050 has no line for
+            law: { postes: ['AutresCreances', 'InstrumentsFinanciersATermeEtJetonsDetenus'] },
+            // Kledg choice: the debit balances of the accounts the IR4 table does not name
+            // (18, 408, 409, 471 to 473, 478, 488, 58 and the two-digit parents)
+            accountCodes: ['18', '40', '42', '43', '46', '47', '48', '58'],
+            amortissementAccountCodes: ['49'],
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 36,
@@ -472,7 +497,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Capital souscrit et appelé, non versé', {
             formCode: 'CB',
             amortissementFormCode: 'CC',
-            accountCodes: ['4562'],
+            law: { postes: ['CapitalSouscritAppeleNonVerse'] },
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 38,
@@ -493,9 +518,9 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Valeurs mobilières de placement', {
             formCode: 'CD',
             amortissementFormCode: 'CE',
-            accountCodes: ['50'],
-            excludedAccountCodes: ['509'],
-            amortissementAccountCodes: ['590', '59'],
+            law: { postes: ['ActionsPropres', 'AutresTitres'] },
+            // Kledg choice: 59 (parent the IR4 table does not name)
+            amortissementAccountCodes: ['59'],
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 39,
@@ -505,7 +530,10 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
           createConfig('complete', 'Disponibilités', {
             formCode: 'CF',
             amortissementFormCode: 'CG',
-            accountCodes: ['51', '53', '54'],
+            law: { postes: ['Disponibilites'] },
+            // Kledg choice: 54 (régies d'avances et accréditifs, left the chart with
+            // règlement ANC n° 2022-06: charts of older years)
+            accountCodes: ['54'],
             balanceType: 'debit',
             displayType: 'brut_amort_net',
             order: 40,
@@ -530,7 +558,9 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       createConfig('complete', 'Charges constatées d\'avances', {
         formCode: 'CH',
         amortissementFormCode: 'CI',
-        accountCodes: ['486', '4886'],
+        law: { postes: ['ChargesConstateesDAvance'] },
+        // Kledg choice: 4886 (répartition périodique des charges, not named by the IR4 table)
+        accountCodes: ['4886'],
         balanceType: 'debit',
         displayType: 'brut_amort_net',
         order: 41,
@@ -539,7 +569,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Frais d'émission d'emprunt (IV)
       createConfig('complete', 'Frais d\'émission d\'emprunt', {
         formCode: 'CW',
-        accountCodes: ['481'],
+        law: { postes: ['FraisDEmissionDesEmprunts'] },
         balanceType: 'debit',
         displayType: 'net',
         order: 43,
@@ -548,7 +578,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Primes de remboursement des emprunts (V)
       createConfig('complete', 'Primes de remboursement des emprunts', {
         formCode: 'CM',
-        accountCodes: ['169'],
+        law: { postes: ['PrimesDeRemboursementDesEmprunts'] },
         balanceType: 'debit',
         displayType: 'net',
         order: 44,
@@ -557,7 +587,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Écarts de conversion actif et différences d'évaluation (VI)
       createConfig('complete', 'Écarts de conversion actif et différences d\'évaluation (VI)', {
         formCode: 'CN',
-        accountCodes: ['474', '476'],
+        law: { postes: ['EcartsDeConversionActif'] },
         balanceType: 'debit',
         displayType: 'net',
         order: 45,
@@ -578,7 +608,9 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Capital social ou individuel
       createConfig('complete', 'Capital social ou individuel', {
         formCode: 'DA',
-        accountCodes: ['101', '108', '10'],
+        law: { postes: ['Capital'] },
+        // Kledg choice: 10 and 102 (fonds fiduciaires), not named by the IR4 table
+        accountCodes: ['10'],
         balanceType: 'credit',
         displayType: 'net',
         order: 48,
@@ -587,7 +619,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Primes d'émission, de fusion, d'apport...
       createConfig('complete', 'Primes d\'émission, de fusion, d\'apport', {
         formCode: 'DB',
-        accountCodes: ['104'],
+        law: { postes: ['PrimesDEmissionDeFusionDApport'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 49,
@@ -602,14 +634,14 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
         order: 50,
         children: [
           createConfig('complete', 'Écarts de réévaluation (hors écart d’équivalence)', {
-            accountCodes: ['105'],
+            law: { postes: ['EcartsDeReevaluation'] },
             balanceType: 'credit',
             displayType: 'net',
             order: 1,
           }),
           createConfig('complete', 'dont écart d’équivalence', {
             formCode: 'EK',
-            accountCodes: ['107'],
+            law: { postes: ['EcartDEquivalence'] },
             balanceType: 'credit',
             displayType: 'net',
             order: 2,
@@ -620,7 +652,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Réserve légale (3)
       createConfig('complete', 'Réserve légale', {
         formCode: 'DD',
-        accountCodes: ['1061'],
+        law: { postes: ['ReserveLegale'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 51,
@@ -629,7 +661,8 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Réserves statutaires ou contractuelles
       createConfig('complete', 'Réserves statutaires ou contractuelles', {
         formCode: 'DE',
-        accountCodes: ['1063'],
+        // With the réserves indisponibles (1062), as the IR4 table does
+        law: { postes: ['ReservesStatutairesOuContractuelles'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 52,
@@ -638,9 +671,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Réserves réglementées
       createConfig('complete', 'Réserves réglementées', {
         formCode: 'DF',
-        // 1062 réserves indisponibles with the réserves réglementées (practice
-        // of the liasse tables, compta-online "quel compte pour quelle case")
-        accountCodes: ['1062', '1064'],
+        law: { postes: ['ReservesReglementees'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 53,
@@ -649,7 +680,9 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Autres réserves
       createConfig('complete', 'Autres réserves', {
         formCode: 'DG',
-        accountCodes: ['1068', '106'],
+        law: { postes: ['AutresReserves'] },
+        // Kledg choice: 106 and 1069 (not named by the IR4 table)
+        accountCodes: ['106'],
         balanceType: 'credit',
         displayType: 'net',
         order: 54,
@@ -658,7 +691,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Report à nouveau
       createConfig('complete', 'Report à nouveau', {
         formCode: 'DH',
-        accountCodes: ['11'],
+        law: { postes: ['ReportANouveau'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 55,
@@ -667,7 +700,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Résultat de l'exercice
       createConfig('complete', 'Résultat de l\'exercice', {
         formCode: 'DI',
-        accountCodes: ['12'],
+        law: { postes: ['ResultatDeLExercice'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 56,
@@ -676,7 +709,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Subventions d'investissement
       createConfig('complete', 'Subventions d\'investissement', {
         formCode: 'DJ',
-        accountCodes: ['13'],
+        law: { postes: ['SubventionsDInvestissement'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 57,
@@ -685,7 +718,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Provisions réglementées
       createConfig('complete', 'Provisions réglementées', {
         formCode: 'DK',
-        accountCodes: ['14'],
+        law: { postes: ['ProvisionsReglementees'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 58,
@@ -706,28 +739,42 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Produit des émissions de titres participatifs
       createConfig('complete', 'Produit des émissions de titres participatifs', {
         formCode: 'DM',
-        accountCodes: ['16711'],
+        // The 2051 shows the titres participatifs (16711) of the poste Fonds non
+        // remboursables of the model on a line of their own
+        law: { postes: ['FondsNonRemboursables'], within: ['16711'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 61,
       }),
 
-      // Avances conditionnées
-      createConfig('complete', 'Avances conditionnées', {
-        formCode: 'DN',
-        accountCodes: ['1673', '1674', '167'],
+      // The other fonds non remboursables (1671 but 16711): the IR4 table puts them
+      // with the titres participatifs, not with the avances conditionnées (1673,
+      // 1674); the 2051 has no box of their own, they add up into DO
+      createConfig('complete', 'Autres fonds non remboursables', {
+        law: { postes: ['FondsNonRemboursables'], except: ['16711'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 62,
       }),
 
-      // Droits du concédant (229): "autres fonds propres" in the PCG model
-      // (art. 821-1); the 2051 has no box of their own, they add up into DO
-      createConfig('complete', 'Droits du concédant', {
-        accountCodes: ['229'],
+      // Avances conditionnées
+      createConfig('complete', 'Avances conditionnées', {
+        formCode: 'DN',
+        law: { postes: ['AvancesConditionnees'] },
+        // Kledg choice: 167 (parent the IR4 table does not name)
+        accountCodes: ['167'],
         balanceType: 'credit',
         displayType: 'net',
         order: 63,
+      }),
+
+      // Droits du concédant (229): "autres fonds propres" in the PCG model
+      // (art. 821-1); the 2051 has no box of their own, they add up into DO
+      createConfig('complete', 'Droits du concédant', {
+        law: { postes: ['DroitsDuConcedant'] },
+        balanceType: 'credit',
+        displayType: 'net',
+        order: 64,
       }),
     ],
   }),
@@ -743,7 +790,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Provisions pour risques
       createConfig('complete', 'Provisions pour risques', {
         formCode: 'DP',
-        accountCodes: ['151'],
+        law: { postes: ['ProvisionsPourRisques'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 65,
@@ -752,7 +799,9 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Provisions pour charges
       createConfig('complete', 'Provisions pour charges', {
         formCode: 'DQ',
-        accountCodes: ['152', '15'],
+        law: { postes: ['ProvisionsPourCharges'] },
+        // Kledg choice: 15 (parent the IR4 table does not name)
+        accountCodes: ['15'],
         balanceType: 'credit',
         displayType: 'net',
         order: 66,
@@ -773,7 +822,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Emprunts obligataires convertibles
       createConfig('complete', 'Emprunts obligataires convertibles', {
         formCode: 'DS',
-        accountCodes: ['161'],
+        law: { postes: ['EmpruntsObligatairesConvertibles'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 69,
@@ -782,7 +831,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Autres emprunts obligataires
       createConfig('complete', 'Autres emprunts obligataires', {
         formCode: 'DT',
-        accountCodes: ['163'],
+        law: { postes: ['AutresEmpruntsObligataires'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 70,
@@ -791,7 +840,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Emprunts et dettes auprès des établissements de crédit (5)
       createConfig('complete', 'Emprunts et dettes auprès des établissements de crédit', {
         formCode: 'DU',
-        accountCodes: ['164', '51'],
+        law: { postes: ['EmpruntsAupresDesEtablissementsDeCredit'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 71,
@@ -800,10 +849,9 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Emprunts et dettes financières divers
       createConfig('complete', 'Emprunts et dettes financières divers', {
         formCode: 'DV',
-        // 45 (C) and 426: comptes courants d'associés and personnel deposits are
-        // financial debts in the PCG list of the model (2051 practice: DV)
-        accountCodes: ['165', '166', '168', '17', '16', '426', '45'],
-        excludedAccountCodes: ['167', '169'],
+        law: { postes: ['EmpruntsEtDettesFinancieresDiverses'] },
+        // Kledg choice: 16 and 162 (not named by the IR4 table)
+        accountCodes: ['16'],
         balanceType: 'credit',
         displayType: 'net',
         order: 72,
@@ -812,7 +860,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Instruments financiers à terme
       createConfig('complete', 'Instruments financiers à terme', {
         formCode: 'D1',
-        accountCodes: ['52'],
+        law: { postes: ['InstrumentsFinanciersATerme'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 73,
@@ -821,7 +869,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Avances et acomptes reçus sur commandes en cours
       createConfig('complete', 'Avances et acomptes reçus sur commandes en cours', {
         formCode: 'DW',
-        accountCodes: ['4191'],
+        law: { postes: ['AvancesEtAcomptesRecusSurCommandes'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 74,
@@ -830,7 +878,10 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Dettes fournisseurs et comptes rattachés
       createConfig('complete', 'Dettes fournisseurs et comptes rattachés', {
         formCode: 'DX',
-        accountCodes: ['401', '403', '4081', '4088', '40'],
+        law: { postes: ['DettesFournisseurs'] },
+        // Kledg choice: 40 and 408, 409 (not named by the IR4 table) in credit; 4088,
+        // which the table names on this line and on the dettes sur immobilisations
+        accountCodes: ['40'],
         balanceType: 'credit',
         displayType: 'net',
         order: 75,
@@ -839,7 +890,9 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Dettes fiscales et sociales
       createConfig('complete', 'Dettes fiscales et sociales', {
         formCode: 'DY',
-        accountCodes: ['421', '422', '424', '427', '428', '431', '437', '438', '42', '43', '44'],
+        law: { postes: ['DettesFiscalesEtSociales'] },
+        // Kledg choice: 42, 43 (parents the IR4 table does not name) in credit
+        accountCodes: ['42', '43'],
         balanceType: 'credit',
         displayType: 'net',
         order: 76,
@@ -848,7 +901,8 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Dettes sur immobilisations et comptes rattachés
       createConfig('complete', 'Dettes sur immobilisations et comptes rattachés', {
         formCode: 'DZ',
-        accountCodes: ['269', '279', '404', '405', '4084'],
+        // 4088 with the dettes fournisseurs (Kledg choice)
+        law: { postes: ['DettesSurImmobilisations'], except: ['4088'] },
         balanceType: 'credit',
         displayType: 'net',
         order: 77,
@@ -857,7 +911,10 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Autres dettes
       createConfig('complete', 'Autres dettes', {
         formCode: 'EA',
-        accountCodes: ['4196', '4197', '4198', '41', '46', '47', '48', '18', '58', '509'],
+        law: { postes: ['AutresDettes'] },
+        // Kledg choice: the credit balances of the accounts the IR4 table does not name
+        // (18, 419, 471 to 473, 478, 488, 58 and the two-digit parents)
+        accountCodes: ['18', '41', '46', '47', '48', '58'],
         balanceType: 'credit',
         displayType: 'net',
         order: 78,
@@ -866,7 +923,9 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
       // Compte de régul. Produits constatés d'avance
       createConfig('complete', 'Produits constatés d\'avance', {
         formCode: 'EB',
-        accountCodes: ['487', '4887'],
+        law: { postes: ['ProduitsConstatesDAvance'] },
+        // Kledg choice: 4887 (répartition périodique des produits, not named by the IR4 table)
+        accountCodes: ['4887'],
         balanceType: 'credit',
         displayType: 'net',
         order: 79,
@@ -880,7 +939,7 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
     section: 'passif',
     lineType: 'line',
     formCode: 'ED',
-    accountCodes: ['475', '477'],
+    law: { postes: ['EcartsDeConversionPassif'] },
     balanceType: 'credit',
     order: 81,
     children: [
