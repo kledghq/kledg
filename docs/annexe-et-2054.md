@@ -96,7 +96,8 @@ La catégorie est celle confirmée sur la page Approbation des comptes (seuils d
 | Catégorie | Annexe | Articles appliqués |
 |---|---|---|
 | Micro-entreprise | Facultative (C. com. L123-16-1) : Kledg génère les **informations à la suite du bilan** (règlement appliqué, engagements hors bilan dont crédit-bail et retraites, engagements envers les entités liées, avances aux dirigeants, actions propres) | PCG art. 811-7 |
-| Petite entreprise au régime réel simplifié | Annexe simplifiée | PCG art. 811-8 (C. com. L123-25) : 831-1, 831-2, 832-1, 832-3, 832-8, 832-9, 832-12, 832-13, 832-15, 834-2, 836-1, 836-3, 836-5, 838-1 et suivants |
+| Micro-entreprise dont l'activité consiste à gérer des titres de participations et des valeurs mobilières | Obligatoire (C. com. L123-16-1) : réponse `securitiesHolding` de l'annexe ; un code APE de holding (64.20Z, 64.30Z) sans réponse est signalé | Liste de son régime : PCG art. 811-8 (réel simplifié) ou 811-9 |
+| Société au régime réel simplifié d'imposition, quelle que soit sa taille (option, C. com. L123-25, al. 2) | Annexe abrégée | PCG art. 811-8 (C. com. L123-25) : 831-1, 831-2, 832-1, 832-3, 832-8, 832-9, 832-12, 832-13, 832-15, 834-2, 836-1, 836-3, 836-5, 838-1 et suivants |
 | Petite entreprise | Annexe simplifiée | PCG art. 811-9 (C. com. L123-16) : les précédents et 832-2, 832-4 à 832-7, 832-10, 832-11, 832-14, 832-17, 832-19, 832-21, 833-1, 833-2, 835-1, 836-2, 837-1 |
 | Moyenne ou grande entreprise | Annexe complète | PCG art. 831-1 à 838-x, dont les rémunérations des dirigeants (835-2) et l'entité consolidante (831-4) |
 
@@ -115,7 +116,7 @@ Les numéros d'articles sont ceux du PCG en vigueur au 1er janvier 2026 (règlem
 | Capital et variation des capitaux propres | art. 832-11 | Titres et valeur nominale de la société ; comptes 101 à 14 au début, augmentations, diminutions, résultat de l'exercice, fin |
 | Actions propres | art. 832-12 | Comptes 502, 2771, 2772 |
 | État des dettes | art. 832-15 | Soldes créditeurs par nature ; parts à plus d'un an et à plus de cinq ans demandées |
-| Charges à payer, produits à recevoir, régularisation | art. 832-10, 832-17, 832-19 | 408, 4282, 4286, 4382, 4386, 4482, 4486, 4686, 1688 ; 418, 4287, 4387, 4487, 4687, 2768 ; 486, 487 |
+| Charges à payer, produits à recevoir, régularisation | art. 832-10, 832-17, 832-19 | charges à payer : 1688, 408, 4198, 428, 438, 4481, 468, 5181 ; produits à recevoir : 2768, 418, 4098, 4482, 467, 5188 (plan en vigueur, PCG art. 1121-1 ; le 4482 est un produit à recevoir, les 4486, 4487, 4287, 4387, 4686, 4687 n'existent plus) ; 486, 487 |
 | Résultat exceptionnel | art. 832-21 | Comptes 67, 687, 77, 787 |
 | Crédits d'impôt | art. 833-2 | Demandés |
 | Parties liées | art. 834-2 | Demandé (ou « Néant ») |

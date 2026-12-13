@@ -1,7 +1,9 @@
 /**
  * Form 2058-C-SD 2026, "Tableau d'affectation du résultat et
- * renseignements divers" (régime réel normal), on plain values (pure,
- * amounts in cents).
+ * renseignements divers" (régime réel normal), on plain values (pure;
+ * inputs in cents, boxes in whole euros, the totals 0F, ZH, ZJ and YX
+ * adding the rounded lines as form2058CAllocation and form2058CDetail of
+ * @kledg/law do).
  *
  * Affectation du résultat: the form shows the allocation, made during the
  * year declared, of the result of the year before ("Résultat de l'exercice
@@ -39,7 +41,7 @@
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
-import { amount, cell, check, count, field, manual, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm } from './cells'
+import { amount, cell, check, count, eurosOf, field, manual, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm } from './cells'
 import type { VatTotals } from './vat'
 
 export interface Form2058CInput {
@@ -91,24 +93,34 @@ export function buildForm2058C(input: Form2058CInput): LiasseForm {
   const cet = charge(['63511'])
   const unions = charge(['6281'])
   const salaries = charge(['641'])
+  // The totals ZJ and YX add their rounded lines (form2058CDetail).
+  const subcontractingCell = books('YT', 'Sous-traitance', subcontracting, ['611'])
+  const rentsCell = books('XQ', 'Locations, charges locatives et de copropriété', rents, ['613', '614'])
+  const staffCell = books('YU', "Personnel extérieur à l'entreprise", staff, ['621'])
+  const feesCell = books('SS', "Rémunérations d'intermédiaires et honoraires (hors rétrocessions)", fees, ['622'], ['6224'])
+  const retrocessionsCell = books('YV', "Rétrocessions d'honoraires, commissions et courtage", retrocessions, ['6224'])
+  const otherExternal = cell('ST', 'Autres comptes', amount(externalTotal - subcontracting - rents - staff - fees - retrocessions), 'books', { note: 'Le reste des autres achats et charges externes.' })
+  const externalParts = [subcontractingCell, rentsCell, staffCell, feesCell, retrocessionsCell, otherExternal]
+  const cetCell = books('YW', 'CFE et CVAE', cet, ['63511'])
+  const otherTaxes = cell('9Z', 'Autres impôts, taxes et versements assimilés', amount(taxesTotal - cet), 'books')
   const divers: LiasseCell[] = [
     manual('YQ', 'Engagements de crédit-bail mobilier', "Redevances restant à payer des contrats de crédit-bail mobilier : l'annexe ne distingue pas le mobilier de l'immobilier.", input.leasingCommitmentsCents ? amount(input.leasingCommitmentsCents) : undefined),
     manual('J7', 'Prix de revient des biens pris en crédit-bail', "Prix de revient d'origine des biens du contrat (notice 2032-NOT-SD)."),
     manual('YR', 'Engagements de crédit-bail immobilier', 'Voir la case YQ.'),
     manual('YS', "Effets portés à l'escompte et non échus", 'Kledg ne suit pas les effets escomptés.'),
-    books('YT', 'Sous-traitance', subcontracting, ['611']),
-    books('XQ', 'Locations, charges locatives et de copropriété', rents, ['613', '614']),
+    subcontractingCell,
+    rentsCell,
     manual('J8', 'Dont montant des loyers des biens pris en location pour une durée supérieure à 6 mois', 'Kledg ne connaît pas la durée des contrats de location.'),
-    books('YU', "Personnel extérieur à l'entreprise", staff, ['621']),
-    books('SS', "Rémunérations d'intermédiaires et honoraires (hors rétrocessions)", fees, ['622'], ['6224']),
-    books('YV', "Rétrocessions d'honoraires, commissions et courtage", retrocessions, ['6224']),
-    cell('ST', 'Autres comptes', amount(externalTotal - subcontracting - rents - staff - fees - retrocessions), 'books', { note: 'Le reste des autres achats et charges externes.' }),
+    staffCell,
+    feesCell,
+    retrocessionsCell,
+    otherExternal,
     manual('ES', 'Dont cotisations versées aux organisations syndicales et professionnelles', 'Le compte 6281 peut comprendre d\'autres cotisations.', unions > 0 ? amount(unions) : undefined),
-    books('ZJ', 'Total du poste correspondant à la ligne FW du tableau n° 2052-SD', externalTotal, ['604', '605', '606', '608', '609', '61', '62']),
-    books('YW', 'CFE et CVAE', cet, ['63511']),
-    cell('9Z', 'Autres impôts, taxes et versements assimilés', amount(taxesTotal - cet), 'books'),
+    { ...sumCells('ZJ', 'Total du poste correspondant à la ligne FW du tableau n° 2052-SD', externalParts), accounts: codes(pick(['604', '605', '606', '608', '609', '61', '62'])) },
+    cetCell,
+    otherTaxes,
     manual('ZS', 'Dont taxe intérieure de consommation sur les produits énergétiques', 'Kledg ne la distingue pas des autres taxes.'),
-    books('YX', 'Total du poste correspondant à la ligne FX du tableau n° 2052-SD', taxesTotal, ['63']),
+    { ...sumCells('YX', 'Total du poste correspondant à la ligne FX du tableau n° 2052-SD', [cetCell, otherTaxes]), accounts: codes(pick(['63'])) },
     cell('YY', 'Montant de la TVA collectée', amount(input.vat.collectedCents), 'books', { accounts: input.vat.collectedAccounts, note: input.vat.note }),
     cell('YZ', "Montant de la TVA déductible comptabilisée au cours de l'exercice au titre des biens et services ne constituant pas des immobilisations", amount(input.vat.deductibleCents), 'books', {
       accounts: input.vat.deductibleAccounts,
@@ -136,8 +148,10 @@ export function buildForm2058C(input: Form2058CInput): LiasseForm {
   ]
 
   const checks: LiasseCheck[] = []
-  const t1 = totalI.value?.kind === 'amount' ? totalI.value.cents : 0
-  const t2 = totalII.value?.kind === 'amount' ? totalII.value.cents : 0
+  // The checks compare the books to the cent: the boxes are rounded to the euro.
+  const retainedClosingCents = pick(['11']).reduce((s, a2) => s - (a2.openingCents + a2.debitCents - a2.creditCents), 0)
+  const t1 = opening(['11']) + opening(['12']) + debits(['106'])
+  const t2 = credits(['1061']) + credits(['106'], ['1061']) + credits(['457']) + retainedClosingCents
   checks.push(
     check(
       'allocation-totals',
@@ -148,15 +162,19 @@ export function buildForm2058C(input: Form2058CInput): LiasseForm {
   )
   const a = input.approvedAllocation
   if (a) {
-    const zd = otherReserves.value?.kind === 'amount' ? otherReserves.value.cents : 0
-    const ze = dividends.value?.kind === 'amount' ? dividends.value.cents : 0
+    const zd = credits(['106'], ['1061'])
+    const ze = credits(['457'])
     checks.push(
       check('approved-dividends', `Dividendes (ZE) et affectation votée à l'approbation des comptes ${a.year}`, ze === a.dividendsCents, `Les écritures montrent ${euro(ze)} de dividendes, l'affectation votée ${euro(a.dividendsCents)} : comptabilisez l'affectation telle qu'elle a été votée, ou corrigez la décision enregistrée.`),
       check('approved-reserves', `Autres réserves (ZD) et affectation votée à l'approbation des comptes ${a.year}`, zd === a.otherReservesCents, `Les écritures montrent ${euro(zd)} d'autres réserves, l'affectation votée ${euro(a.otherReservesCents)}.`),
     )
   }
   const warnings: string[] = []
-  const previous = previousResult.value?.kind === 'amount' ? previousResult.value.cents : 0
+  const previous = opening(['12'])
+  const roundingGap = (eurosOf(totalI) ?? 0) - (eurosOf(totalII) ?? 0)
+  if (t1 === t2 && roundingGap !== 0) {
+    warnings.push(`Les totaux 0F et ZH diffèrent de ${Math.abs(roundingGap)}\u00a0€ par le seul effet des arrondis à l'euro\u00a0: ajustez une ligne d'affectation de cet écart pour que le total I égale le total II.`)
+  }
   const leftInResult = pick(['12']).reduce((s, a2) => s - (a2.openingCents + a2.debitCents - a2.creditCents), 0)
   if (previous !== 0 && leftInResult === previous) warnings.push("Le résultat de l'exercice précédent est toujours au compte 12 : affectez-le depuis la page Exercices (affectation du résultat).")
   if (!a && previous !== 0) warnings.push("Aucune affectation votée n'est enregistrée pour l'exercice précédent dans Kledg : le contrôle avec la décision des associés n'est pas fait.")

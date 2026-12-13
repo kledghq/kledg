@@ -27,12 +27,12 @@ import { fromCents } from '@/lib/utils/money'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
 
-/** A form row for an assistant: label, box code and amount in euros per column. */
+/** A form row for an assistant: label, box code and amount in whole euros per column, as the form takes it. */
 function formRow<C extends string>(row: FormRow<C>) {
   return {
     line: row.label,
     total: row.isTotal,
-    boxes: Object.fromEntries(Object.entries(row.amounts).map(([column, cents]) => [column, { box: row.codes[column as C] ?? null, amount: euros(cents as number | null) }])),
+    boxes: Object.fromEntries(Object.entries(row.boxes).map(([column, box]) => [column, { box: row.codes[column as C] ?? null, amount: box as number | null }])),
     accounts: row.accounts,
   }
 }

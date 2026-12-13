@@ -74,7 +74,7 @@ describe('FixedAssetMovementsPage', () => {
     const disposals = await screen.findByRole('table', { name: "Plus et moins-values de l'exercice" })
     // Gross 1 200 €, depreciation 800 €, residual 400 €, price 500 €: gain 100 €
     const row = within(disposals).getAllByRole('row')[1]
-    expect(row.textContent?.replace(/[\u00a0\u202f]/g, ' ')).toMatch(/Ordinateur.*Cession \(vente\).*1 200,00.*800,00.*400,00.*500,00.*100,00/)
+    expect(row.textContent?.replace(/[\u00a0\u202f]/g, ' ')).toMatch(/Ordinateur.*Cession \(vente\).*1 200 €.*800 €.*400 €.*500 €.*100 €/)
     const totals = screen.getByRole('table', { name: '2033-C-SD, cadre III, totaux' })
     expect(within(totals).getByText('584')).toBeInTheDocument()
     expect(within(totals).getAllByText('Non suivi').length).toBeGreaterThan(0)

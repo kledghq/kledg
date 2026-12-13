@@ -25,6 +25,7 @@
  * left out, so a mistaken acquisition reversed is not shown as a disposal.
  */
 
+import { wholeEuros } from '@/lib/liasse/cells'
 import {
   isDepreciationAccount,
   isGrossFixedAssetAccount,
@@ -128,15 +129,31 @@ export interface FormRow<C extends string> {
   /** Box code of each column on the official form. */
   codes: Partial<Record<C, string>>
   amounts: Record<C, number | null>
+  /**
+   * The boxes of the form, in whole euros (notice 2032-NOT-SD, "Les arrondis
+   * fiscaux": 0,50 counts for 1): the movement columns of a line rounded, its
+   * amount at the end computed from the rounded columns, and a total adding
+   * the rounded lines, as form2054FixedAssets, form2055Depreciation and
+   * form2033CFixedAssets of @kledg/law do. `amounts` keeps the cents of the
+   * books for the checks and the annexe.
+   */
+  boxes: Record<C, number | null>
   /** Accounts read for the line (empty for totals). */
   accounts: string[]
 }
 
-function rows<C extends string>(form: readonly FormEntryDef<C>[], columns: readonly C[], amountsByAccount: Array<{ code: string; amounts: Partial<Record<C, number>> }>, nullColumns: readonly C[] = []): FormRow<C>[] {
+function rows<C extends string>(
+  form: readonly FormEntryDef<C>[],
+  columns: readonly C[],
+  amountsByAccount: Array<{ code: string; amounts: Partial<Record<C, number>> }>,
+  /** The amount at the end from the rounded columns of a line. */
+  closingOf: (box: (column: C) => number) => number,
+  nullColumns: readonly C[] = [],
+): FormRow<C>[] {
   const empty = () => Object.fromEntries(columns.map((c) => [c, nullColumns.includes(c) ? null : 0])) as Record<C, number | null>
   const lineRows = new Map<string, FormRow<C>>()
   for (const entry of form) {
-    if (entry.kind === 'line') lineRows.set(entry.id, { id: entry.id, label: entry.label, isTotal: false, codes: entry.codes, amounts: empty(), accounts: [] })
+    if (entry.kind === 'line') lineRows.set(entry.id, { id: entry.id, label: entry.label, isTotal: false, codes: entry.codes, amounts: empty(), boxes: empty(), accounts: [] })
   }
   for (const account of amountsByAccount) {
     const def = lineOf(form, account.code)
@@ -148,18 +165,27 @@ function rows<C extends string>(form: readonly FormEntryDef<C>[], columns: reado
       row.amounts[c] = (row.amounts[c] ?? 0) + (account.amounts[c] ?? 0)
     }
   }
+  for (const row of lineRows.values()) {
+    for (const c of columns) {
+      if (nullColumns.includes(c) || c === ('closing' as C)) continue
+      row.boxes[c] = wholeEuros(row.amounts[c] ?? 0)
+    }
+    row.boxes['closing' as C] = closingOf((column) => row.boxes[column] ?? 0)
+  }
   return form.map((entry) => {
     if (entry.kind === 'line') return lineRows.get(entry.id)!
     const amounts = empty()
+    const boxes = empty()
     for (const id of entry.of) {
       const part = lineRows.get(id)
       if (!part) continue
       for (const c of columns) {
         if (nullColumns.includes(c)) continue
         amounts[c] = (amounts[c] ?? 0) + (part.amounts[c] ?? 0)
+        boxes[c] = (boxes[c] ?? 0) + (part.boxes[c] ?? 0)
       }
     }
-    return { id: entry.id, label: entry.label, isTotal: true, codes: entry.codes, amounts, accounts: [] }
+    return { id: entry.id, label: entry.label, isTotal: true, codes: entry.codes, amounts, boxes, accounts: [] }
   })
 }
 
@@ -179,6 +205,7 @@ export function form2054Rows(form: readonly FormEntryDef<AssetColumn>[], assets:
       code: m.code,
       amounts: { opening: m.openingCents, revaluation: m.revaluationCents, increase: m.increaseCents, transferOut: m.transferOutCents, disposal: m.disposalCents, closing: m.closingCents },
     })),
+    (box) => box('opening') + box('revaluation') + box('increase') - box('transferOut') - box('disposal'),
     ['origin'],
   )
 }
@@ -189,6 +216,7 @@ export function depreciationRows(form: readonly FormEntryDef<DepreciationColumn>
     form,
     COLUMNS_DEPRECIATION,
     accounts.map((m) => ({ code: m.code, amounts: { opening: m.openingCents, allowance: m.allowanceCents, decrease: m.decreaseCents, closing: m.closingCents } })),
+    (box) => box('opening') + box('allowance') - box('decrease'),
   )
 }
 
@@ -201,6 +229,7 @@ export function form2033cRows(form: readonly FormEntryDef<SimplifiedAssetColumn>
       code: m.code,
       amounts: { opening: m.openingCents, increase: m.revaluationCents + m.increaseCents, decrease: m.transferOutCents + m.disposalCents, closing: m.closingCents },
     })),
+    (box) => box('opening') + box('increase') - box('decrease'),
   )
 }
 

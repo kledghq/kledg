@@ -1,8 +1,9 @@
 /**
  * "Détermination des effectifs et de la valeur ajoutée": form 2033-E-SD
  * (régime simplifié) and form 2059-E-SD (régime normal), 2026, on plain
- * values (pure, amounts in cents). Same lines on both forms, different box
- * codes.
+ * values (pure; inputs in cents, boxes in whole euros, the totals adding
+ * the rounded lines as form2033EValueAdded and form2059EValueAdded of
+ * @kledg/law do). Same lines on both forms, different box codes.
  *
  * Read in the balances of the income statement accounts of the year
  * (closing entry excluded), with the accounts named by the notice
@@ -10,7 +11,9 @@
  * - ventes, prestations et marchandises (108 / OA): 701 to 709, so the
  *   rabais of 709 reduce it;
  * - redevances (118 / OK): 751;
- * - autres produits de gestion courante (115 / OH): 752 to 758 except 755;
+ * - autres produits de gestion courante (115 / OH): 752 to 758 except 755
+ *   and 7583 (rentrées sur créances amorties, formerly 7714, which have
+ *   their own line 153 / XT);
  * - subventions d'exploitation (113 / OF): 74;
  * - variation des stocks (111 / OD positive, 145 / OQ negative): the balance
  *   of 603 and 713 taken together;
@@ -41,7 +44,7 @@
 import { annualize, type FiscalYearDuration } from '@/lib/corporate-tax/rules'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { formatCentsFr } from '@/lib/utils/money'
-import { amount, cell, count, field, manual, months, sumCells, text, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
+import { amount, cell, count, eurosAmount, eurosOf, field, manual, months, sumCells, text, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
 
 /** Chiffre d'affaires above which the form is due (notice 2033-NOT-SD), in cents. */
 export const VALUE_ADDED_TURNOVER_THRESHOLD_CENTS = 15_250_000
@@ -237,7 +240,7 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
     codes.otherIncome,
     "Autres produits de gestion courante (hors quotes-parts de résultat sur opérations faites en commun), y compris les plus-values de cession non rattachées à une activité normale et courante",
     ['752', '753', '754', '756', '757', '758'],
-    [],
+    ['7583'],
     'credit',
   )
   const capitalized = manual(
@@ -252,7 +255,7 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
     codes.recoveries,
     "Rentrées sur créances amorties lorsqu'elles se rapportent au résultat d'exploitation",
     'Kledg ne sait pas si la créance se rapporte au résultat d\'exploitation.',
-    hintOf(['7714'], [], 'credit'),
+    hintOf(['7583'], [], 'credit'),
   )
   const total2 = sumCells(codes.total2, 'Total 2', [otherIncome, capitalized, subsidies, stockIncrease, recoveries])
 
@@ -287,17 +290,17 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   const total3 = sumCells(codes.total3, 'Total 3', [purchases, stockDecrease, external, rents, taxes, otherCharges, capitalizedCharges, leasedDepreciation, losses])
 
   // IV. Valeur ajoutée
-  const t1 = total1.value?.kind === 'amount' ? total1.value.cents : 0
-  const t2 = total2.value?.kind === 'amount' ? total2.value.cents : 0
-  const t3 = total3.value?.kind === 'amount' ? total3.value.cents : 0
+  const t1 = eurosOf(total1) ?? 0
+  const t2 = eurosOf(total2) ?? 0
+  const t3 = eurosOf(total3) ?? 0
   const pending = [...(total1.pending ?? []), ...(total2.pending ?? []), ...(total3.pending ?? [])]
-  const valueAdded: LiasseCell = { box: codes.valueAdded, label: 'Calcul de la valeur ajoutée (total 1 + total 2 - total 3)', value: amount(t1 + t2 - t3), source: 'books', ...(pending.length ? { pending } : {}) }
+  const valueAdded: LiasseCell = { box: codes.valueAdded, label: 'Calcul de la valeur ajoutée (total 1 + total 2 - total 3)', value: eurosAmount(t1 + t2 - t3), source: 'books', ...(pending.length ? { pending } : {}) }
 
   // V. CVAE
   const cvae = [
     manual(codes.cvae, 'Valeur ajoutée assujettie à la CVAE', 'La valeur ajoutée diminuée des exonérations de plein droit de CFE (articles 1449 à 1463 B du CGI) ; 0 si elle est négative.'),
     manual(codes.mono, 'Mono-établissement au sens de la CVAE (case à cocher)', 'Conditions de la notice 1330-CVAE-SD.'),
-    { ...cell(codes.turnover12, "Chiffre d'affaires de référence CVAE (report de la ligne du total 1, le cas échéant ajusté à 12 mois)", amount(annualize(t1, input.duration)), 'books'), ...(total1.pending ? { pending: total1.pending } : {}) },
+    { ...cell(codes.turnover12, "Chiffre d'affaires de référence CVAE (report de la ligne du total 1, le cas échéant ajusté à 12 mois)", amount(annualize(t1 * 100, input.duration)), 'books'), ...(total1.pending ? { pending: total1.pending } : {}) },
     manual(codes.cvaeEmployees, 'Effectifs au sens de la CVAE', 'Notice 1330-CVAE-SD, répartition des salariés.'),
     manual(codes.groupTurnover, "Chiffre d'affaires du groupe économique (entreprises répondant aux conditions de détention fixées à l'article 223 A du CGI)", "Somme des chiffres d'affaires des sociétés du groupe économique."),
     cell(codes.periodStart, 'Période de référence : début', text(frDay(input.fiscalYear.startDate)), 'record', { note: "L'exercice de douze mois clos au cours de l'année d'imposition (notice 2033-NOT-SD)." }),

@@ -9,7 +9,8 @@
 
 import { describe, expect, it } from 'vitest'
 import type { SizeCategory } from '@/lib/approval/size'
-import { annexeListOf, buildAnnexe, type AccountYear, type AnnexeData } from '../build-annexe'
+import { annexRequirements } from '@kledg/law'
+import { ACCRUED_CHARGES, ACCRUED_INCOME, annexeListOf, buildAnnexe, isHoldingActivityCode, type AccountYear, type AnnexeData } from '../build-annexe'
 import { buildFixedAssetReport } from '../fixed-asset-report'
 import { AnnexeDetailsSchema, emptyAnnexeDetails, type AnnexeDetails } from '../schemas'
 import { annexeDocument } from '../annexe-document'
@@ -92,6 +93,102 @@ describe('list of articles per category', () => {
     expect(annexeListOf('small', 'normal')).toBe('small')
     expect(annexeListOf('medium', 'normal')).toBe('full')
     expect(annexeListOf('large', null)).toBe('full')
+  })
+})
+
+describe('micro-entreprise managing participations and securities (C. com. art. L123-16-1, LEGIARTI000028556285)', () => {
+  it('is not exempted from the annexe: the list of its regime applies', () => {
+    expect(annexeListOf('micro', 'normal', true)).toBe('small')
+    expect(annexeListOf('micro', 'simplified', true)).toBe('simplified')
+    expect(annexeListOf('micro', null, false)).toBe('micro')
+    // The same answers as annexRequirements of @kledg/law, whatever the category and the regime
+    for (const category of ['micro', 'small', 'medium', 'large'] as const) {
+      for (const regime of ['simplified', 'normal', null]) {
+        for (const holding of [true, false]) {
+          expect(annexeListOf(category, regime, holding)).toBe(annexRequirements({ category, simplifiedRegime: regime === 'simplified', securitiesHolding: holding }).list)
+        }
+      }
+    }
+  })
+
+  it('builds the annexe of a petite entreprise once the user says so, and says why', () => {
+    const annexe = buildAnnexe(data('micro'), answered({ securitiesHolding: true }))
+    expect(annexe.list).toBe('small')
+    expect(annexe.required).toBe(true)
+    expect(annexe.category).toBe('micro')
+    expect(annexe.listLabel).toContain('gérant des titres de participations')
+    expect(annexe.listSource).toContain('L123-16-1')
+    expect(ids(annexe)).toContain('rules')
+    expect(ids(annexe)).not.toContain('micro')
+  })
+
+  it('asks a micro company with a holding APE code that has not answered, and stays exempt meanwhile', () => {
+    const holding = data('micro', { company: { ...data('micro').company, activityCode: '64.20Z' } })
+    const unanswered = buildAnnexe(holding, emptyAnnexeDetails())
+    expect(unanswered.list).toBe('micro')
+    expect(unanswered.warnings.join(' ')).toContain('L123-16-1')
+    expect(buildAnnexe(holding, answered({ securitiesHolding: false })).warnings.join(' ')).not.toContain('L123-16-1')
+    expect(buildAnnexe(data('micro', { company: { ...data('micro').company, activityCode: '6201Z' } }), emptyAnnexeDetails()).warnings.join(' ')).not.toContain('L123-16-1')
+    expect([isHoldingActivityCode('6420Z'), isHoldingActivityCode('64.30Z'), isHoldingActivityCode('70.10Z'), isHoldingActivityCode(null)]).toEqual([true, true, false, false])
+  })
+})
+
+describe('abridged annexe of the régime réel simplifié (C. com. art. L123-25, al. 2, LEGIARTI000028556295)', () => {
+  it('is open to a legal person under that regime whatever its size, as an option', () => {
+    expect(annexeListOf('medium', 'simplified')).toBe('simplified')
+    expect(annexeListOf('large', 'simplified')).toBe('simplified')
+    const annexe = buildAnnexe(data('medium', { company: { ...data('medium').company, corporateTaxRegime: 'simplified' } }), answered())
+    expect(annexe.list).toBe('simplified')
+    expect(annexe.listLabel).toContain('sur option')
+    expect(annexe.warnings.join(' ')).toContain('une annexe plus complète reste permise')
+    // A small company keeps its label
+    expect(buildAnnexe(data('small', { company: { ...data('small').company, corporateTaxRegime: 'simplified' } }), answered()).listLabel).toContain('Petite entreprise')
+  })
+})
+
+describe('accounts of the chart in force (PCG art. 1121-1, version of 1 January 2026)', () => {
+  const withAccounts = (extra: AccountYear[]) => buildAnnexe(data('small', { accounts: [...ACCOUNTS.filter((a) => a.code !== '408000'), ...extra] }), answered())
+  const noteText = (annexe: ReturnType<typeof buildAnnexe>, id: string) => JSON.stringify(annexe.notes.find((n) => n.id === id)?.blocks ?? [])
+
+  it('accrued charges: 408, 428, 438, 4481, 468; accrued income: 418, 4482, 467 (PCG art. 832-19)', () => {
+    const annexe = withAccounts([
+      acc('408100', 'Factures non parvenues', 0, 0, 10_000),
+      acc('428200', 'Congés à payer', 0, 0, 20_000),
+      acc('428400', 'Participation des salariés', 0, 0, 30_000),
+      acc('438600', 'Organismes sociaux, autres charges à payer', 0, 0, 40_000),
+      acc('448110', 'Charges fiscales sur congés à payer', 0, 0, 50_000),
+      acc('448120', 'État, charges à payer', 0, 0, 60_000),
+      acc('468000', 'Divers, charges à payer', 0, 0, 70_000),
+      acc('418100', 'Factures à établir', 0, 100_000, 0),
+      acc('448200', 'État, produits à recevoir', 0, 200_000, 0),
+      acc('467000', 'Divers, produits à recevoir', 0, 300_000, 0),
+    ])
+    const text = noteText(annexe, 'accruals')
+    // 100 + 200 + 300 + 400 + 500 + 600 + 700 = 2 800 € of charges; 1 000 + 2 000 + 3 000 = 6 000 € of income
+    expect(text).toMatch(/Charges à payer","2\s800,00\s€/)
+    expect(text).toMatch(/Produits à recevoir","6\s000,00\s€/)
+  })
+
+  it('4482 is a produit à recevoir, no longer a charge à payer; the accounts removed from the chart are not read', () => {
+    expect(ACCRUED_CHARGES).not.toContain('4482')
+    expect(ACCRUED_INCOME).toContain('4482')
+    // 4486 and 4487 are gone; a balance left on a former 4287, 4387, 4686 or 4687 falls under 428, 438 or 468, read on the credit side only
+    for (const gone of ['4486', '4487']) expect([...ACCRUED_CHARGES, ...ACCRUED_INCOME].some((p) => gone.startsWith(p))).toBe(false)
+    expect(noteText(withAccounts([acc('428700', 'Ancien compte de produits à recevoir', 0, 50_000, 0)]), 'accruals')).not.toContain('Charges à payer')
+    // A credit balance on 4482 is not a charge à payer
+    expect(noteText(withAccounts([acc('448200', 'État, produits à recevoir', 0, 0, 90_000)]), 'accruals')).not.toContain('Charges à payer')
+  })
+
+  it('the receivables statement leaves out the securities of account 27 and the debts statement no longer reads 514', () => {
+    const annexe = withAccounts([
+      acc('271100', 'Actions', 0, 500_000, 0),
+      acc('273000', 'TIAP', 0, 600_000, 0),
+      acc('274000', 'Prêts', 0, 70_000, 0),
+      acc('275000', 'Dépôts et cautionnements versés', 0, 80_000, 0),
+      acc('276100', 'Créances diverses', 0, 90_000, 0),
+    ])
+    // 700 + 800 + 900 = 2 400 € of loans and other financial receivables, without the 11 000 € of securities
+    expect(noteText(annexe, 'receivables')).toMatch(/Prêts et autres immobilisations financières","2\s400,00\s€/)
   })
 })
 

@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Amount, EmptyState, HelpTip, PageHeader, StatusBadge } from '@/components/shared'
 import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year-selector'
 import { downloadFile } from '@/components/features/reports/download-file'
-import { euros, useJson } from '@/components/features/year-end/shared'
+import { useJson } from '@/components/features/year-end/shared'
 import { docsUrl } from '@/lib/docs-links'
 import { SOURCE_LABELS, valueText } from '@/lib/liasse/liasse-document'
 import type { LiasseTable, LiasseView } from '@/lib/liasse/build-liasse'
@@ -26,7 +26,7 @@ function CellView({ cell, showLabel = false }: { cell: LiasseCell; showLabel?: b
       {cell.value === null ? (
         <span className="text-muted-foreground">À remplir</span>
       ) : cell.value.kind === 'amount' ? (
-        <Amount value={euros(cell.value.cents)} />
+        <Amount value={cell.value.euros} decimals={0} />
       ) : (
         <span>{valueText(cell.value)}</span>
       )}

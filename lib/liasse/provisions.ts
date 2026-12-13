@@ -1,5 +1,6 @@
 /**
- * Provisions of the liasse fiscale on plain values (pure, amounts in cents):
+ * Provisions of the liasse fiscale on plain values (pure; inputs in cents,
+ * boxes in whole euros):
  * the relevé des provisions of form 2033-D-SD (cadre I A, régime simplifié),
  * the movements of the amortissements dérogatoires (cadre I B) and the
  * dotations of provisions that are not deductible (cadre I C).
@@ -10,6 +11,13 @@
  * amount at the end is their algebraic sum, and an entry cancelled by a
  * contre-passation of the same year is left out. The closing entry never
  * touches these accounts.
+ *
+ * Whole euros (notice 2032-NOT-SD, "Les arrondis fiscaux"): the three
+ * movement columns of a line are rounded, its amount at the end is opening
+ * + dotations - reprises of the rounded columns, and a total adds the
+ * rounded lines (form2033DProvisions and form2056Provisions of @kledg/law).
+ * The checks against the register, the balance sheet and the income
+ * statement stay on the cents of the books.
  *
  * Accounts (PCG art. 932-1 as amended by règlement ANC 2022-06): 145
  * amortissements dérogatoires, other 14 provisions réglementées, 15
@@ -29,7 +37,7 @@
 import { cancelledEntries, type LedgerLine } from '@/lib/annexe/movements'
 import type { ProvisionCategory } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
-import { amount, cell, check, manual, sumCells, type LiasseCheck, type LiasseRow, type LiasseSection } from './cells'
+import { amount, cell, check, eurosAmount, manual, sumCells, wholeEuros, type LiasseCheck, type LiasseRow, type LiasseSection } from './cells'
 
 export type ProvisionColumn = 'opening' | 'increase' | 'decrease' | 'closing'
 export const PROVISION_COLUMNS: readonly ProvisionColumn[] = ['opening', 'increase', 'decrease', 'closing']
@@ -154,12 +162,41 @@ export function provisionTotals(defs: readonly ProvisionDef[], movements: readon
   return out
 }
 
-export function gridRow(def: ProvisionDef, totals: LineTotals & { accounts: string[] }): LiasseRow {
+/**
+ * The boxes of each line and total of `defs` in whole euros, by id: columns
+ * rounded line by line, the end from the rounded columns, totals adding the
+ * rounded lines.
+ */
+export function provisionEuros(defs: readonly ProvisionDef[], totals: ReadonlyMap<string, LineTotals>): Map<string, LineTotals> {
+  const out = new Map<string, LineTotals>()
+  for (const def of defs) {
+    if (def.kind !== 'line') continue
+    const t = totals.get(def.id)!
+    const opening = wholeEuros(t.opening)
+    const increase = wholeEuros(t.increase)
+    const decrease = wholeEuros(t.decrease)
+    out.set(def.id, { opening, increase, decrease, closing: opening + increase - decrease })
+  }
+  for (const def of defs) {
+    if (def.kind !== 'total') continue
+    const t: LineTotals = { opening: 0, increase: 0, decrease: 0, closing: 0 }
+    for (const id of def.of) {
+      const part = out.get(id)
+      if (!part) continue
+      for (const col of PROVISION_COLUMNS) t[col] += part[col]
+    }
+    out.set(def.id, t)
+  }
+  return out
+}
+
+/** A row of the grid from its boxes in whole euros (provisionEuros). */
+export function gridRow(def: ProvisionDef, euros: LineTotals, accounts: readonly string[] = []): LiasseRow {
   return {
     id: def.id,
     label: def.label,
     total: def.kind === 'total',
-    cells: PROVISION_COLUMNS.map((col) => cell(def.codes[col], PROVISION_COLUMN_LABELS[col], amount(totals[col]), 'books', def.kind === 'line' ? { accounts: totals.accounts } : {})),
+    cells: PROVISION_COLUMNS.map((col) => cell(def.codes[col], PROVISION_COLUMN_LABELS[col], eurosAmount(euros[col]), 'books', def.kind === 'line' ? { accounts: [...accounts] } : {})),
   }
 }
 
@@ -225,13 +262,14 @@ export interface ProvisionsResult {
 /** Form 2033-D-SD cadre I: A (relevé), B (amortissements dérogatoires), C (non deductible). */
 export function provisions2033D(input: ProvisionsInput): ProvisionsResult {
   const totals = provisionTotals(PROVISIONS_2033D, input.movements)
+  const euros = provisionEuros(PROVISIONS_2033D, totals)
   const derogatory = totals.get('derogatory')!
   const noDerogatory = PROVISION_COLUMNS.every((col) => derogatory[col] === 0)
 
   // A. The relevé, with the "dont 30 %" line after the derogatory depreciation.
   const rows: LiasseRow[] = []
   for (const def of PROVISIONS_2033D) {
-    rows.push(gridRow(def, totals.get(def.id)!))
+    rows.push(gridRow(def, euros.get(def.id)!, totals.get(def.id)!.accounts))
     if (def.id === 'derogatory') {
       const codes = c('601', '603', '605', '607')
       rows.push({

@@ -140,12 +140,12 @@ describe('form 2065-SD', () => {
   it('splits the tax result by rate from the worksheet, and fills what Kledg knows of the company', () => {
     const form = cover({ normalBaseCents: 1_000_000, reducedBaseCents: 4_250_000, deficitCents: 0, eligibilityUnknown: false, reliable: true })
     const byLabel = (label: string) => cellsOf(form).find((x) => x.cell.label === label)?.cell
-    expect(byLabel('Bénéfice imposable à 15 %')).toMatchObject({ source: 'worksheet', value: { kind: 'amount', cents: 4_250_000 } })
-    expect(byLabel('Bénéfice imposable au taux normal')).toMatchObject({ value: { kind: 'amount', cents: 1_000_000 } })
+    expect(byLabel('Bénéfice imposable à 15 %')).toMatchObject({ source: 'worksheet', value: { kind: 'amount', euros: 42_500 } })
+    expect(byLabel('Bénéfice imposable au taux normal')).toMatchObject({ value: { kind: 'amount', euros: 10_000 } })
     expect(byLabel("Régime simplifié d'imposition")?.value).toEqual({ kind: 'flag', value: true })
     expect(byLabel('SIRET')?.value).toEqual({ kind: 'text', value: '11111111100011' })
     expect(byLabel('Indication du logiciel utilisé')?.value).toEqual({ kind: 'text', value: 'Kledg' })
-    expect(byLabel('Montant brut des salaires (a)')).toMatchObject({ source: 'manual', hint: { kind: 'amount', cents: 9_000_000 } })
+    expect(byLabel('Montant brut des salaires (a)')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 90_000 } })
     expect(byLabel('PV à long terme imposables à 15 %')).toMatchObject({ source: 'manual' })
     expect(form.checks).toEqual([{ id: 'corporate-tax', label: "Calcul de l'impôt sur les sociétés", ok: true, message: null }])
   })

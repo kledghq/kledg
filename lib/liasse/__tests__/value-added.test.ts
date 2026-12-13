@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { cellByBox, centsOf } from '../cells'
+import { cellByBox, eurosOf } from '../cells'
 import { buildValueAddedForm, VALUE_ADDED_CODES_2033E, type ValueAddedInput } from '../value-added'
 
 const acc = (code: string, debitCents: number, creditCents: number) => ({ code, debitCents, creditCents })
@@ -46,7 +46,9 @@ const input = (overrides: Partial<ValueAddedInput> = {}): ValueAddedInput => ({
 
 describe('form 2033-E-SD, valeur ajoutée', () => {
   const form = buildValueAddedForm(input())
-  const v = (box: string) => centsOf(cellByBox(form, box))
+  /** The box, in whole euros on the form, written in cents like the fixtures. */
+  const inCents = (euros: number | null) => (euros === null ? null : euros * 100)
+  const v = (box: string) => inCents(eurosOf(cellByBox(form, box)))
 
   it('reads each line from the accounts the notice names', () => {
     expect(v('108')).toBe(29_500_000) // 706 less the rabais of 709
@@ -65,8 +67,8 @@ describe('form 2033-E-SD, valeur ajoutée', () => {
 
   it('leaves what the accounts do not say to fill by hand, with a hint from the books', () => {
     expect(cellByBox(form, '119')).toMatchObject({ source: 'manual', value: null })
-    expect(cellByBox(form, '310')).toMatchObject({ source: 'manual', hint: { kind: 'amount', cents: 1_200_000 } })
-    expect(cellByBox(form, '133')).toMatchObject({ source: 'manual', hint: { kind: 'amount', cents: 150_000 } })
+    expect(cellByBox(form, '310')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 12_000 } })
+    expect(cellByBox(form, '133')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 1500 } })
   })
 
   it('computes the totals and the value added, saying which boxes are still to add', () => {
@@ -76,7 +78,7 @@ describe('form 2033-E-SD, valeur ajoutée', () => {
     expect(v('152')).toBe(7_250_000) // 607, variation of stocks, 622 and 626, 651
     expect(v('137')).toBe(29_700_000 + 400_000 - 7_250_000)
     expect(cellByBox(form, '137')?.pending).toEqual(['119', '143', '153', '310', '133', '128', '135', '150'])
-    expect(cellByBox(form, '022')).toMatchObject({ value: { kind: 'amount', cents: 29_700_000 } })
+    expect(cellByBox(form, '022')).toMatchObject({ value: { kind: 'amount', euros: 297_000 } })
   })
 
   it('takes the headcount answered on the approval, and asks for it otherwise', () => {
@@ -91,6 +93,6 @@ describe('form 2033-E-SD, valeur ajoutée', () => {
     // 70 000 € over six months is 140 000 € for twelve: not due
     expect(small.required).toMatchObject({ value: false })
     expect(small.required.reason).toContain('140')
-    expect(cellByBox(small, '022')).toMatchObject({ value: { kind: 'amount', cents: 14_000_000 } })
+    expect(cellByBox(small, '022')).toMatchObject({ value: { kind: 'amount', euros: 140_000 } })
   })
 })
