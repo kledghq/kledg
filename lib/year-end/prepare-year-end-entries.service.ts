@@ -3,7 +3,11 @@
  * and reprises of the provisions and impairments, and the shares of the
  * investment grants transferred to the result, each one entry in the OD
  * journal on the last day of the year, linked to its assessment or
- * transfer. Nothing is validated: the user checks and validates the drafts
+ * transfer; and, for each foreign currency whose closing rate is given,
+ * the conversion differences of the receivables and debts, the provision
+ * for exchange losses and the exchange differences on cash (PCG art. 420-5
+ * and 420-7, lib/year-end/foreign-currency.ts), found again by their
+ * reference. Nothing is validated: the user checks and validates the drafts
  * like any entry (PCG art. 1031-3), and the closing refuses a year that
  * still holds drafts.
  *
@@ -17,7 +21,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { ClosedFiscalYearError, NotFoundError } from '@/lib/accounting/errors'
+import { ClosedFiscalYearError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { createEntryInTx, deleteDraftEntryInTx } from '@/lib/accounting/services/entry-lifecycle.service'
 import { ensureAccounts, ensureJournal } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { lockFiscalYearRow } from '@/lib/accounting/fiscal-year-closure/lock'
@@ -25,29 +29,42 @@ import { writeAuditLog } from '@/lib/audit'
 import { centsToDecimal } from '@/lib/utils/money'
 import { allowanceAccountLabel, movementLines, movementTo } from '@/lib/provisions/rules'
 import { GRANT_ACCOUNTS, transferLines } from '@/lib/investment-grants/schedule'
+import { formatIsoDateFr } from '@/lib/utils/date'
 import { FISCAL_YEAR_NOT_FOUND, getYearEndInventory } from './get-year-end-inventory.service'
+import { conversionReference, convertCurrency, isClosingRate, linesSignature, resultReference, type ClosingLine } from './foreign-currency'
+import { loadForeignCurrencyClosing, type ClosingEntry } from './load-foreign-currency.service'
 
 const OD_JOURNAL = { code: 'OD', label: 'Opérations diverses' }
 const TX_OPTIONS = { maxWait: 10_000, timeout: 60_000 }
 
 export interface PreparedEntry {
-  kind: 'provision' | 'grant'
+  /** currency: itemId is the ISO code of the currency. */
+  kind: 'provision' | 'grant' | 'currency'
   itemId: string
   label: string
   entryId: string
-  /** Provision: positive dotation, negative reprise; grant: share transferred. */
+  /** Provision: positive dotation, negative reprise; grant: share transferred; currency: losses less gains of the entry. */
   cents: number
+}
+
+export interface PrepareOptions {
+  /** Closing rate per currency (ISO code): euros for one unit, an exact decimal written with a dot ("0.925"). */
+  closingRates?: Record<string, string>
 }
 
 export interface PrepareResult {
   created: PreparedEntry[]
   /** Items left as they are, with the reason, in French. */
-  skipped: Array<{ kind: 'provision' | 'grant'; itemId: string; label: string; reason: string }>
+  skipped: Array<{ kind: 'provision' | 'grant' | 'currency'; itemId: string; label: string; reason: string }>
 }
 
-type Line = { code: string; label: string; debitCents: number; creditCents: number }
+type Line = ClosingLine
 
-export async function prepareYearEndEntries(companyId: string, fiscalYearId: string): Promise<PrepareResult> {
+export async function prepareYearEndEntries(companyId: string, fiscalYearId: string, options: PrepareOptions = {}): Promise<PrepareResult> {
+  const closingRates = new Map(Object.entries(options.closingRates ?? {}).map(([currency, rate]) => [currency.trim().toUpperCase(), rate.trim().replace(',', '.')]))
+  for (const [currency, rate] of closingRates) {
+    if (!isClosingRate(rate)) throw new ValidationError(`Cours de clôture ${currency} invalide\u00a0: indiquez le nombre d'euros pour une unité de la devise, par exemple 0,925.`)
+  }
   const result = await prisma.$transaction(async (tx) => {
     const locked = await lockFiscalYearRow(tx, fiscalYearId, companyId)
     if (!locked) throw new NotFoundError(FISCAL_YEAR_NOT_FOUND)
@@ -74,7 +91,7 @@ export async function prepareYearEndEntries(companyId: string, fiscalYearId: str
       await deleteDraftEntryInTx(tx, companyId, item.entry.id)
     }
 
-    const plans: Array<{ kind: 'provision' | 'grant'; itemId: string; label: string; cents: number; description: string; reference: string; lines: Line[] }> = []
+    const plans: Array<{ kind: 'provision' | 'grant' | 'currency'; itemId: string; label: string; cents: number; description: string; reference: string; lines: Line[] }> = []
     for (const p of inventory.provisions) {
       const replaced = p.status === 'to_correct' && p.entry?.status === 'draft'
       if (p.status !== 'to_post' && !replaced) continue
@@ -112,6 +129,50 @@ export async function prepareYearEndEntries(companyId: string, fiscalYearId: str
         }),
       })
     }
+    // Foreign currencies (PCG art. 420-5, 420-7): two entries per currency, found again by their reference
+    const foreign = await loadForeignCurrencyClosing(companyId, year, inventory.years, tx)
+    for (const view of foreign.currencies) {
+      const rate = closingRates.get(view.currency)
+      // Positions need the rate of the closing; the reprise of an earlier provision with nothing left does not
+      if (view.positions.length > 0 ? rate === undefined : view.bookedProvisionCents === 0) continue
+      const conversion = convertCurrency(view.currency, view.positions, rate ?? '1', view.bookedProvisionCents)
+      const label = `Devise ${view.currency}`
+      const rateText = rate === undefined ? '' : `, cours ${rate.replace('.', ',')}`
+      const existing = foreign.entries.get(view.currency) ?? { conversion: null, result: null }
+      const targets: Array<{ entry: ClosingEntry | null; lines: Line[]; cents: number; description: string; reference: string }> = [
+        {
+          entry: existing.conversion,
+          lines: conversion.conversionLines,
+          cents: conversion.unrealisedLossCents - conversion.unrealisedGainCents,
+          description: `Écarts de conversion ${view.currency} au ${formatIsoDateFr(year.endDate)}${rateText}`,
+          reference: conversionReference(year.year, view.currency),
+        },
+        {
+          entry: existing.result,
+          lines: conversion.resultLines,
+          cents: conversion.provisionMovementCents + conversion.exchangeLossCents - conversion.exchangeGainCents,
+          description: `Provision pour pertes de change et écarts sur liquidités ${view.currency} au ${formatIsoDateFr(year.endDate)}${rateText}`,
+          reference: resultReference(year.year, view.currency),
+        },
+      ]
+      for (const target of targets) {
+        if (target.entry) {
+          if (linesSignature(target.entry.lines) === linesSignature(target.lines)) continue
+          if (target.entry.status === 'validated') {
+            skipped.push({
+              kind: 'currency',
+              itemId: view.currency,
+              label,
+              reason: `L'écriture n° ${target.entry.entryNumber} est validée et ne correspond plus au cours indiqué\u00a0: contre-passez-la depuis la fiche de l'écriture, puis préparez à nouveau les écritures.`,
+            })
+            continue
+          }
+          await deleteDraftEntryInTx(tx, companyId, target.entry.id)
+        }
+        if (target.lines.length === 0) continue
+        plans.push({ kind: 'currency', itemId: view.currency, label, cents: target.cents, description: target.description, reference: target.reference, lines: target.lines })
+      }
+    }
     if (plans.length === 0) return { created, skipped }
 
     const journal = await ensureJournal(tx, companyId, OD_JOURNAL)
@@ -131,6 +192,8 @@ export async function prepareYearEndEntries(companyId: string, fiscalYearId: str
           debit: centsToDecimal(line.debitCents),
           credit: centsToDecimal(line.creditCents),
           description: plan.description,
+          auxiliaryAccountNumber: line.auxiliaryAccountNumber ?? null,
+          auxiliaryAccountLabel: line.auxiliaryAccountLabel ?? null,
         })),
       })
       if (plan.kind === 'provision') {
@@ -141,7 +204,7 @@ export async function prepareYearEndEntries(companyId: string, fiscalYearId: str
           create: { companyId, provisionId: plan.itemId, fiscalYearId, amount: centsToDecimal(provision.requiredCents ?? 0), basis: 'Fin du risque ou sortie de l\'actif', entryId: entry.id },
           update: { entryId: entry.id },
         })
-      } else {
+      } else if (plan.kind === 'grant') {
         await tx.investmentGrantTransfer.upsert({
           where: { grantId_fiscalYearId: { grantId: plan.itemId, fiscalYearId } },
           create: { companyId, grantId: plan.itemId, fiscalYearId, entryId: entry.id },

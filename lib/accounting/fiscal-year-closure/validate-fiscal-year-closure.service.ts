@@ -206,5 +206,25 @@ export async function validateFiscalYearClosure(
     )
   }
 
+  // PCG art. 214-15, al. 2: goodwill with an unlimited useful life is tested every fiscal year
+  const untested = inventory.goodwillTests.filter((g) => !g.tested)
+  if (untested.length > 0) {
+    warnings.push(
+      `Fonds commercial non amorti (${untested.map((g) => g.label).join(', ')})\u00a0: le test de dépréciation annuel n'est pas enregistré pour cet exercice (PCG art. 214-15). Comparez la valeur nette comptable à la valeur actuelle et enregistrez le résultat dans Saisie, Dépréciations, même s'il est nul.`
+    )
+  }
+  // PCG art. 420-5 and 420-7: receivables, debts and cash in a foreign currency are converted at the closing rate
+  const toConvert = inventory.currencies.filter((c) => c.status === 'to_assess' || c.status === 'to_post').map((c) => c.currency)
+  if (toConvert.length > 0) {
+    warnings.push(
+      `Créances, dettes ou liquidités en devises (${toConvert.join(', ')}) à convertir au cours de clôture (PCG art. 420-5 et 420-7)\u00a0: indiquez le cours dans Saisie, Travaux de clôture, puis préparez et validez les écritures.`
+    )
+  }
+  if (inventory.conversionReversals.length > 0) {
+    warnings.push(
+      `Écarts de conversion de l'exercice précédent non contre-passés (${inventory.conversionReversals.map((r) => `${r.currency}, écriture n° ${r.entryNumber}`).join('\u00a0; ')})\u00a0: contre-passez-les au premier jour de l'exercice.`
+    )
+  }
+
   return { canClose: errors.length === 0, errors, warnings }
 }
