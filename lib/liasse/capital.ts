@@ -25,7 +25,8 @@
  */
 
 import { formatCentsFr } from '@/lib/utils/money'
-import { form2059FCapital, form2059GSubsidiaries } from '@kledg/law'
+import { form2033FCapital, form2033FListingThreshold, form2059FCapital, form2059FListingThreshold, form2059GSubsidiaries } from '@kledg/law'
+import { formatPercent } from '@/lib/utils/law-format'
 import { cell, check, count, field, lawForm, manual, percent, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, type LiasseSection } from './cells'
 
 /**
@@ -148,11 +149,12 @@ export function buildCapitalForm(input: CapitalInput, millesime: number): Liasse
       : manual(codes.totalShares, `Total des lignes ${codes.legalShares} + ${codes.naturalShares}`, "Le nombre de parts ou d'actions manque pour au moins un associé."),
   ]
 
-  // Who holds 10 % at least: form2059FCapital of @kledg/law (same threshold on the 2033-F-SD)
-  const listedHolders = lawForm(
-    form2059FCapital({ millesime, legalHolders: legal.length, legalShares: 0, naturalHolders: natural.length, naturalShares: 0, holdingsHundredths: holders.map((h) => h.percentHundredths) }),
-    '2059-F-SD',
-  ).listed
+  // Who holds enough of the capital to be listed, and the share from which they are: form2033FCapital or form2059FCapital,
+  // form2033FListingThreshold or form2059FListingThreshold of @kledg/law
+  const simplified = input.form.number === '2033-F-SD'
+  const capitalInput = { millesime, legalHolders: legal.length, legalShares: 0, naturalHolders: natural.length, naturalShares: 0, holdingsHundredths: holders.map((h) => h.percentHundredths) }
+  const listedHolders = lawForm(simplified ? form2033FCapital(capitalInput) : form2059FCapital(capitalInput), input.form.number).listed
+  const threshold = formatPercent(lawForm((simplified ? form2033FListingThreshold : form2059FListingThreshold)({ millesime }), input.form.number).thresholdPercent)
   const declaredIds = new Set(holders.filter((_, i) => listedHolders[i]).map((h) => h.id))
   const declared = (h: HolderIdentity) => declaredIds.has(h.id)
   const sharesCell = (h: HolderIdentity) =>
@@ -203,14 +205,14 @@ export function buildCapitalForm(input: CapitalInput, millesime: number): Liasse
       title: 'I. Capital détenu par les personnes morales',
       columns: ['Forme juridique', 'Dénomination', 'N° SIREN', '% de détention', 'Nb de parts ou actions', 'Adresse'],
       rows: legalRows,
-      note: legalRows.length === 0 ? "Aucune personne morale ne détient 10 % ou plus du capital." : undefined,
+      note: legalRows.length === 0 ? `Aucune personne morale ne détient ${threshold} ou plus du capital.` : undefined,
     },
     {
       id: 'natural',
       title: 'II. Capital détenu par les personnes physiques',
       columns: ['Titre', 'Nom de famille', 'Prénom(s)', "Nom d'usage", '% de détention', 'Nb de parts ou actions', 'Naissance', 'Adresse'],
       rows: naturalRows,
-      note: naturalRows.length === 0 ? 'Aucune personne physique ne détient 10 % ou plus du capital.' : undefined,
+      note: naturalRows.length === 0 ? `Aucune personne physique ne détient ${threshold} ou plus du capital.` : undefined,
     },
   ]
   const required =
@@ -254,6 +256,7 @@ export interface SubsidiariesInput {
 
 /** Filiales et participations (2033-G-SD, 2059-G-SD). */
 export function buildSubsidiariesForm(input: SubsidiariesInput, millesime: number): LiasseForm {
+  // LAW-MISSING: the share from which a company is listed on the 2033-G-SD and 2059-G-SD (10 %), for the copy below: form2033GSubsidiaries and form2059GSubsidiaries apply it, no parameter function gives it (as form2033FListingThreshold does for the F forms)
   const listedFlags = listedHoldings(input.subsidiaries.map((s) => s.ownershipHundredths), millesime)
   const listed = input.subsidiaries.filter((_, i) => listedFlags[i])
   const countCell: LiasseCell =

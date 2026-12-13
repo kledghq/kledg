@@ -13,7 +13,7 @@ import { disposalEuros, disposalReport, type RegisterAsset } from '@/lib/annexe/
 import { FORM_2054, FORM_2055 } from '@/lib/annexe/fixed-asset-forms'
 import { accountMovements, depreciationRows, form2054Rows, type LedgerLine } from '@/lib/annexe/movements'
 import { amount, cell, cellByBox, eurosOf, manual, sumCells, wholeEuros, type LiasseForm } from '../cells'
-import { DEFICIT_CODES_2033D, deficitsSection } from '../deficits'
+import { deficitCodes, deficitsSection } from '../deficits'
 import { buildForm2055 } from '../form-2055'
 import { buildForm2056 } from '../form-2056'
 import { buildForm2057 } from '../form-2057'
@@ -108,9 +108,16 @@ describe('2057-SD: maturities in whole euros', () => {
 })
 
 describe('deficits follow-up in whole euros', () => {
+  it('reads the boxes of the table from @kledg/law (deficitTableBoxes), by regime', () => {
+    expect(deficitCodes('simplified', 2026)).toEqual({ opening: '982', transferred: '982 bis', operations: '982 ter', imputed: '983', reportable: '984', created: '860', total: '870' })
+    expect(deficitCodes('normal', 2026)).toEqual({ opening: 'K4', transferred: 'K4 bis', operations: 'K4 ter', imputed: 'K5', reportable: 'K6', created: 'YJ', total: 'YK' })
+    const boxes = deficitsSection('deficits', 'I', 'normal', null, 'Pas de calcul.', 2025).rows.flatMap((r) => r.cells.map((c) => c.box))
+    expect(boxes).toEqual(['K4', 'K4 bis', 'K4 ter', 'K5', 'K6', 'YJ', 'YK'])
+  })
+
   it('984 and 870 come from the rounded lines (form2033DDeficits, form2058BDeficits)', () => {
     const input = { known: true, openingCents: 1_000_050, imputedCents: 400_050, createdCents: 300_000_000_050 }
-    const section = deficitsSection('deficits', 'II', DEFICIT_CODES_2033D, input, '', 2026)
+    const section = deficitsSection('deficits', 'II', 'simplified', input, '', 2026)
     const value = (code: string) => eurosOf(section.rows.flatMap((r) => r.cells).find((c) => c.box === code))
     // 10 000,50 - 4 000,50 = 6 000,00 in the books; 10 001 - 4 001 = 6 000 on the form
     expect([value('982'), value('983'), value('984'), value('860'), value('870')]).toEqual([10_001, 4_001, 6000, 3_000_000_001, 3_000_006_001])
@@ -119,7 +126,7 @@ describe('deficits follow-up in whole euros', () => {
   })
 
   it('takes the part carried back out of the deficit of the year (CGI art. 220 quinquies), and says so when there is none', () => {
-    const cells = (carriedBackCents?: number) => deficitsSection('deficits', 'I', { ...DEFICIT_CODES_2033D, created: 'YJ', total: 'YK' }, { known: true, openingCents: 0, imputedCents: 0, createdCents: 5_000_000, carriedBackCents }, '', 2026).rows.flatMap((r) => r.cells)
+    const cells = (carriedBackCents?: number) => deficitsSection('deficits', 'I', 'normal', { known: true, openingCents: 0, imputedCents: 0, createdCents: 5_000_000, carriedBackCents }, '', 2026).rows.flatMap((r) => r.cells)
     expect(eurosOf(cells(2_000_000).find((c) => c.box === 'YJ'))).toBe(30_000)
     expect(eurosOf(cells(2_000_000).find((c) => c.box === 'YK'))).toBe(30_000)
     expect(eurosOf(cells().find((c) => c.box === 'YJ'))).toBe(50_000)

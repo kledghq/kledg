@@ -16,29 +16,15 @@
  * Box codes: form n° 2058-B-SD 2026 and notice n° 2032-NOT-SD.
  */
 
-import { form2058BNonDeductibleProvisions } from '@kledg/law'
+import { form2058BNonDeductibleProvisions, form2058BProvisionBoxes, type Form2058BProvisionKind } from '@kledg/law'
 import { amount, cell, eurosAmount, field, lawForm, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
-import { deficitsSection, type DeficitCodes, type DeficitsInput } from './deficits'
+import { deficitsSection, type DeficitsInput } from './deficits'
 import type { ProvisionRegisterItem } from './provisions'
 
-export const DEFICIT_CODES_2058B: DeficitCodes = { opening: 'K4', transferred: 'K4 bis', operations: 'K4 ter', imputed: 'K5', reportable: 'K6', created: 'YJ', total: 'YK' }
-
-const RISK_SLOTS: ReadonlyArray<[string, string]> = [
-  ['8X', '8Y'],
-  ['8Z', '9A'],
-  ['9B', '9C'],
-]
-const IMPAIRMENT_SLOTS: ReadonlyArray<[string, string]> = [
-  ['9D', '9E'],
-  ['9F', '9G'],
-  ['9H', '9J'],
-]
-const ACCRUAL_SLOTS: ReadonlyArray<[string, string]> = [
-  ['9K', '9L'],
-  ['9M', '9N'],
-  ['9P', '9R'],
-  ['9S', '9T'],
-]
+/** The dotation and reprise boxes cadre III prints for a kind, in the order of the table: `form2058BProvisionBoxes` of @kledg/law. */
+function slotsOf(kind: Form2058BProvisionKind, millesime: number): ReadonlyArray<[string, string]> {
+  return lawForm(form2058BProvisionBoxes({ millesime, kind }), '2058-B-SD').lines.map((l) => [l.dotation, l.reprise] as [string, string])
+}
 
 export interface Form2058BInput {
   deficits: DeficitsInput | null
@@ -72,20 +58,21 @@ function slotRows(prefix: string, items: readonly ProvisionRegisterItem[], slots
 }
 
 export function buildForm2058B(input: Form2058BInput, millesime: number): LiasseForm {
-  const deficits = deficitsSection('deficits', 'I. Suivi des déficits', DEFICIT_CODES_2058B, input.deficits, input.deficitsWhy, millesime)
+  const deficits = deficitsSection('deficits', 'I. Suivi des déficits', 'normal', input.deficits, input.deficitsWhy, millesime)
   const nonDeductible = input.register.filter((p) => !p.taxDeductible && p.movementCents !== 0)
   const risks = nonDeductible.filter((p) => p.category === 'RISK_CHARGE')
   const impairments = nonDeductible.filter((p) => p.category !== 'RISK_CHARGE')
 
+  const [[paidLeaveDotation, paidLeaveReprise]] = slotsOf('paidLeave', millesime)
   const paidLeave: LiasseRow = {
     id: 'paid-leave',
     label: 'Indemnités pour congés à payer, charges sociales et fiscales correspondantes non déductibles (article 39-1-1° bis, 2e alinéa du CGI)',
     cells: [
-      manual('ZV', "Dotation de l'exercice", "Seulement pour les entreprises placées sous le régime optionnel de l'article 39-1-1° bis, 2e alinéa du CGI."),
-      manual('ZW', "Reprises sur l'exercice", 'Voir la case ZV.'),
+      manual(paidLeaveDotation, "Dotation de l'exercice", "Seulement pour les entreprises placées sous le régime optionnel de l'article 39-1-1° bis, 2e alinéa du CGI."),
+      manual(paidLeaveReprise, "Reprises sur l'exercice", `Voir la case ${paidLeaveDotation}.`),
     ],
   }
-  const accruals: LiasseRow[] = ACCRUAL_SLOTS.map(([d, r], i) => ({
+  const accruals: LiasseRow[] = slotsOf('accruedCharges', millesime).map(([d, r], i) => ({
     id: `accrual-${i}`,
     label: 'Charges à payer non déductibles',
     cells: [manual(d, "Dotation de l'exercice", "Kledg ne sait pas quelles charges à payer ne sont pas déductibles : ajoutez-les s'il y en a."), manual(r, "Reprises sur l'exercice", 'Voir la dotation.')],
@@ -93,8 +80,8 @@ export function buildForm2058B(input: Form2058BInput, millesime: number): Liasse
   const cents: Record<string, number> = {}
   const rows: LiasseRow[] = [
     paidLeave,
-    ...slotRows('risks', risks, RISK_SLOTS, 'Provisions pour risques et charges (aucune non déductible au registre)', cents, millesime),
-    ...slotRows('impairments', impairments, IMPAIRMENT_SLOTS, 'Provisions pour dépréciation (aucune non déductible au registre)', cents, millesime),
+    ...slotRows('risks', risks, slotsOf('risksAndCharges', millesime), 'Provisions pour risques et charges (aucune non déductible au registre)', cents, millesime),
+    ...slotRows('impairments', impairments, slotsOf('impairment', millesime), 'Provisions pour dépréciation (aucune non déductible au registre)', cents, millesime),
     ...accruals,
   ]
   const column = (i: number) => rows.map((r) => r.cells[i])
