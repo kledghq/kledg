@@ -38,32 +38,50 @@
  * (prepare-fixed-asset-regularisation.service.ts).
  */
 
-/** Ceiling of a / b in whole percent, 0 to 100; null when there is no denominator. Exact (BigInt). */
-export function roundUpPercent(numeratorCents: number, denominatorCents: number): number | null {
+import { deductibleVat, deductionCoefficient, type DeductionCoefficient, type DeductionCoefficientInput } from '@kledg/law'
+import { ValidationError } from '@/lib/accounting/errors'
+
+/** The coefficients of ann. II art. 206 (@kledg/law, `deductionCoefficient`) of the calendar year of `asOf`. */
+function coefficientOf(asOf: string, input: Omit<DeductionCoefficientInput, 'asOf' | 'use'>): DeductionCoefficient {
+  const yearEnd = `${asOf.slice(0, 4)}-12-31`
+  const law = deductionCoefficient({ asOf: yearEnd, use: 'mixed', ...input })
+  if (!law.applicable) throw new ValidationError(`Kledg ne connaît pas la règle du coefficient de déduction de TVA de ${asOf.slice(0, 4)} (CGI, ann. II, art. 206).`)
+  return law
+}
+
+/**
+ * The coefficient de taxation of a mixed use in whole percent (ann. II
+ * art. 206, III, 3, rounded up, V, 2), of the calendar year of `asOf`, from
+ * @kledg/law; null when there is no denominator. A numerator outside 0 to
+ * the denominator (credit notes) is brought back within it.
+ */
+export function taxationPercent(numeratorCents: number, denominatorCents: number, asOf: string): number | null {
   if (denominatorCents <= 0) return null
-  const n = BigInt(Math.max(0, Math.min(numeratorCents, denominatorCents))) * BigInt(100)
-  const d = BigInt(denominatorCents)
-  return Number((n + d - BigInt(1)) / d)
+  const deductibleTurnoverCents = Math.max(0, Math.min(numeratorCents, denominatorCents))
+  return coefficientOf(asOf, { deductibleTurnoverCents, taxableTurnoverCents: denominatorCents }).taxationPercent
 }
 
 /**
  * The coefficient de déduction from its factors in whole percents (each
  * already rounded up), their product rounded up to the whole percent
- * (art. 206, V, 2). Admission defaults to 100: Kledg applies it per expense.
+ * (art. 206, V, 2), from @kledg/law. Admission defaults to 100: Kledg
+ * applies it per expense.
  */
-export function deductionPercent(assujettissementPercent: number, taxationPercent: number, admissionPercent = 100): number {
-  const product = BigInt(assujettissementPercent) * BigInt(taxationPercent) * BigInt(admissionPercent)
-  const scale = BigInt(10_000)
-  return Number((product + scale - BigInt(1)) / scale)
+export function deductionPercent(asOf: string, assujettissementPercent: number, taxation: number, admissionPercent = 100): number {
+  return coefficientOf(asOf, {
+    liabilityShare: assujettissementPercent / 100,
+    deductibleTurnoverCents: taxation,
+    taxableTurnoverCents: 100,
+    admissionShare: admissionPercent / 100,
+  }).deductionPercent
 }
 
-/** n x percent / 100, rounded half away from zero (signed n and percent). */
-export function percentOf(cents: number, percent: number): number {
-  const sign = Math.sign(cents) * Math.sign(percent)
-  const n = BigInt(Math.abs(cents)) * BigInt(Math.abs(percent)) * BigInt(2) + BigInt(100)
-  return sign === 0 ? 0 : sign * Number(n / BigInt(200))
+/** The VAT deductible on `vatCents` at a coefficient de déduction in whole percent (ann. II art. 205, @kledg/law `deductibleVat`), signed. */
+export function deductibleAtPercent(asOf: string, vatCents: number, percent: number): number {
+  const law = deductibleVat({ asOf, vatCents, deductionPercent: percent })
+  if (!law.applicable) throw new ValidationError(`Kledg ne connaît pas la règle de déduction de la TVA au ${asOf} (CGI, ann. II, art. 205).`)
+  return law.deductibleCents
 }
-
 /**
  * The VAT borne in the year (before the coefficient) derived from the VAT
  * deducted under the provisional coefficient: deducted x 100 / provisional,
@@ -87,8 +105,8 @@ export function incurredFromDeducted(deductedCents: number, provisionalPercent: 
  * VAT, 352,80 € deducted at 0,45, definitive 0,5: 784 x 0,5 - 352,80 =
  * 39,20 € to deduct in addition.
  */
-export function regularisationCents(incurredCents: number, deductedCents: number, definitivePercent: number): number {
-  return percentOf(incurredCents, definitivePercent) - deductedCents
+export function regularisationCents(asOf: string, incurredCents: number, deductedCents: number, definitivePercent: number): number {
+  return deductibleAtPercent(asOf, incurredCents, definitivePercent) - deductedCents
 }
 
 export type ProvisionalSource = 'previous-year' | 'estimate' | 'books-to-date'
@@ -114,11 +132,10 @@ export function provisionalTaxation(input: {
  * Last day to set the definitive coefficients of `year` (CGI ann. II
  * art. 206, V, 2): "avant le 25 avril de l'année suivante", or before "le 31
  * décembre de l'année suivante" for a company that became liable to VAT
- * during the year. Checked against the Catala rule of @kledg/law
- * (deductionCoefficient, settleBy) in the tests.
+ * during the year (@kledg/law, deductionCoefficient, settleBy).
  */
 export function regularisationDeadline(year: number, liableDuringYear = false): string {
-  return liableDuringYear ? `${year + 1}-12-30` : `${year + 1}-04-24`
+  return coefficientOf(`${year}-12-31`, { liableDuringYear }).settleBy
 }
 
 /**

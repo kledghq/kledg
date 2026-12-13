@@ -12,6 +12,7 @@
  */
 
 import { vatIncludedInCents, vatOnBaseCents } from '@/lib/invoices/amounts'
+import { vatRates } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatIsoDateFr, isIsoDate } from '@/lib/utils/date'
 import type { BankSide } from '@/lib/banking/side'
@@ -73,10 +74,15 @@ export const MESSAGES = {
 } as const
 
 /**
- * Highest French VAT rate (taux normal, CGI art. 278). VAT on an entry can
- * never exceed 20 % of its tax-free base, whatever the mix of rates.
+ * Highest French VAT rate on `asOf` (taux normal, CGI art. 278; CIBS art.
+ * L213-1 from 2027), in whole percent, from @kledg/law (`vatRates`): VAT on
+ * an entry can never exceed it on its tax-free base, whatever the mix of
+ * rates. Null on a day the law holds no rates for.
  */
-export const MAX_VAT_RATE_PERCENT = 20
+export function maxVatRatePercent(asOf: string): number | null {
+  const law = vatRates({ asOf, territory: 'mainland' })
+  return law.applicable ? law.normalBp / 100 : null
+}
 
 /** Deductible VAT (PCG art. 1214-44: 44562 on fixed assets, 44566 on goods and services). */
 export const isDeductibleVatAccount = (code: string) => code.startsWith('44562') || code.startsWith('44566')
@@ -183,8 +189,9 @@ export function validateReconciliation(
     })
   }
 
-  const vat = checkVat(draft.lines)
+  const vat = checkVat(draft.lines, isIsoDate(draft.date) ? draft.date : null)
   errors.push(...vat.errors)
+  if (vat.unchecked) warnings.push({ path: 'lines', message: `Kledg ne connaît pas les taux de TVA en vigueur le ${formatIsoDateFr(draft.date)}\u00a0: le montant de TVA n'est pas contrôlé.` })
 
   const bankVat = context.transactionVatCents
   if (bankVat != null && bankVat > 0 && vat.vatCents > 0 && vat.vatCents !== bankVat) {
@@ -210,11 +217,12 @@ const net = (line: ReconciliationLine) => (line.debitCents ?? 0) - (line.creditC
  * VAT consistency of the counterpart lines:
  * - deductible or collected VAT needs a tax-free base line (a VAT line alone
  *   is not an operation, PCG art. 1214-44);
- * - that VAT cannot exceed 20 % of the base (CGI art. 278, highest rate),
- *   with one cent of rounding per VAT line.
+ * - that VAT cannot exceed the highest rate of `asOf` on the base
+ *   (maxVatRatePercent), with one cent of rounding per VAT line; `unchecked`
+ *   when the law holds no rate for the day (or no day is given).
  * VAT settlements (4455, 44567, 4458...) are not taxed operations and are not checked.
  */
-export function checkVat(lines: ReconciliationLine[]): { errors: Issue[]; vatCents: number; baseCents: number } {
+export function checkVat(lines: ReconciliationLine[], asOf: string | null): { errors: Issue[]; vatCents: number; baseCents: number; unchecked: boolean } {
   let deductible = 0
   let collected = 0
   let vatLines = 0
@@ -235,15 +243,19 @@ export function checkVat(lines: ReconciliationLine[]): { errors: Issue[]; vatCen
 
   const vatCents = Math.max(Math.abs(deductible), Math.abs(collected))
   const errors: Issue[] = []
+  const maxRate = asOf === null ? null : maxVatRatePercent(asOf)
+  let unchecked = false
   if (vatLines > 0 && vatCents > 0) {
     if (baseCents === 0) {
       errors.push({ path: 'lines', message: MESSAGES.vatWithoutBase })
-    } else if (vatCents * 100 > baseCents * MAX_VAT_RATE_PERCENT + vatLines * 100) {
+    } else if (maxRate === null) {
+      unchecked = asOf !== null
+    } else if (vatCents * 100 > baseCents * maxRate + vatLines * 100) {
       errors.push({
         path: 'lines',
-        message: `La TVA (${formatCentsFr(vatCents)}) dépasse ${MAX_VAT_RATE_PERCENT} % de la base hors taxe (${formatCentsFr(baseCents)}) : vérifiez le montant de TVA.`,
+        message: `La TVA (${formatCentsFr(vatCents)}) dépasse ${maxRate} % de la base hors taxe (${formatCentsFr(baseCents)}) : vérifiez le montant de TVA.`,
       })
     }
   }
-  return { errors, vatCents, baseCents }
+  return { errors, vatCents, baseCents, unchecked }
 }

@@ -7,6 +7,7 @@
  * of the exercice that includes 31 December 2026 (CGI art. 287, NOTA,
  * LEGIARTI000051190827): simplifiedVatEnd in lib/deadlines/engine.ts.
  */
+// LAW-MISSING: end of the réel simplifié with the exercice that includes 31 December 2026, loi n° 2025-127, art. 38, VI (transitional, outside the codes)
 export const SIMPLIFIED_VAT_LAST_YEAR = 2026
 
 /** True when the CA12 of a period ending on `endDay` is the last one: no acompte follows it. */

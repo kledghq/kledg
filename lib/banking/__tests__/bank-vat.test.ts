@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { bankVatCentsOf, bankVatInEuros, bankVatOf, readBankVat, trustedBankVatCents } from '../bank-vat'
+import { bankVatCentsOf, bankVatInEuros, bankVatOf, readBankVat, trustedBankVatCents, trustedBankVatRate } from '../bank-vat'
 import { findCategory } from '@/lib/simple/categories'
 import { buildPostingLines } from '@/lib/simple/posting'
 import { calculateAmountsWithVAT } from '@/lib/transactions/entry-line-calculator'
@@ -24,7 +24,7 @@ function simpleVat(tx: { amount: string; vatRate: string | null; vatAmount: stri
 /** What a rule with the bank's VAT (20 % when it reads nothing) books, from the same transaction. */
 function ruleVat(tx: { amount: string; vatRate: string | null; vatAmount: string | null; providerData?: unknown }) {
   const amount = Math.abs(Number(tx.amount))
-  return Math.round(calculateAmountsWithVAT(ruleLine, amount, bankVatInEuros(tx, Math.round(amount * 100))).vatAmount * 100)
+  return Math.round(calculateAmountsWithVAT(ruleLine, amount, bankVatInEuros(tx, Math.round(amount * 100)), '2026-06-30').vatAmount * 100)
 }
 
 describe('reading', () => {
@@ -36,13 +36,21 @@ describe('reading', () => {
   })
 
   it('trusts an amount up to 20 % of the base (one cent of rounding), zero only with a rate of 0 %', () => {
-    expect(trustedBankVatCents(12_000, { ratePercent: null, amountCents: 2_000 })).toBe(2_000)
-    expect(trustedBankVatCents(12_001, { ratePercent: null, amountCents: 2_001 })).toBe(2_001)
-    expect(trustedBankVatCents(12_000, { ratePercent: null, amountCents: 2_001 })).toBeNull()
-    expect(trustedBankVatCents(10_000, { ratePercent: null, amountCents: 15_000 })).toBeNull()
-    expect(trustedBankVatCents(10_000, { ratePercent: 0, amountCents: 0 })).toBe(0)
-    expect(trustedBankVatCents(10_000, { ratePercent: null, amountCents: 0 })).toBeNull()
+    expect(trustedBankVatCents(12_000, { ratePercent: null, amountCents: 2_000 }, '2026-06-30')).toBe(2_000)
+    expect(trustedBankVatCents(12_001, { ratePercent: null, amountCents: 2_001 }, '2026-06-30')).toBe(2_001)
+    expect(trustedBankVatCents(12_000, { ratePercent: null, amountCents: 2_001 }, '2026-06-30')).toBeNull()
+    expect(trustedBankVatCents(10_000, { ratePercent: null, amountCents: 15_000 }, '2026-06-30')).toBeNull()
+    expect(trustedBankVatCents(10_000, { ratePercent: 0, amountCents: 0 }, '2026-06-30')).toBe(0)
+    expect(trustedBankVatCents(10_000, { ratePercent: null, amountCents: 0 }, '2026-06-30')).toBeNull()
     expect(bankVatOf({ vatRate: '55', vatAmount: null }, 10_000)).toBeNull()
+  })
+
+  it('reads the highest rate of the day of the transaction, above 2^31 cents too, and trusts nothing on a day without rates', () => {
+    expect(trustedBankVatCents(12_000_000_000, { ratePercent: null, amountCents: 2_000_000_000 }, '2026-06-30')).toBe(2_000_000_000)
+    expect(trustedBankVatRate({ ratePercent: 20, amountCents: null }, '2026-06-30')).toBe(20)
+    expect(trustedBankVatRate({ ratePercent: 20.5, amountCents: null }, '2026-06-30')).toBeNull()
+    expect(trustedBankVatCents(12_000, { ratePercent: null, amountCents: 2_000 }, '2010-06-30')).toBeNull()
+    expect(bankVatOf({ vatRate: '20', vatAmount: '20.00', date: '2026-06-30' }, 12_000)).toEqual({ ratePercent: 20, amountCents: 2_000 })
   })
 })
 
@@ -51,7 +59,7 @@ describe('simple mode and the rules book the same VAT (R3 QUAL-12)', () => {
     const tx = { amount: '-100.00', vatRate: null, vatAmount: '150.00' }
     expect(ruleVat(tx)).toBe(1_667)
     expect(simpleVat(tx)).toBe(1_667)
-    expect(calculateAmountsWithVAT(ruleLine, 100, { vatRate: null, vatAmount: 150 }).amountHT).toBeCloseTo(83.33, 2)
+    expect(calculateAmountsWithVAT(ruleLine, 100, { vatRate: null, vatAmount: 150 }, '2026-06-30').amountHT).toBeCloseTo(83.33, 2)
   })
 
   it('a zero read with a rate of 0 %: no VAT in both', () => {

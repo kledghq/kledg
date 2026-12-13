@@ -61,6 +61,7 @@ export interface MileageScale {
   vehicles: Record<VehicleType, PowerClass[]>
 }
 
+// LAW-MISSING: barème kilométrique, CGI annexe IV, art. 6 B (arrêté du 27 mars 2023)
 const SCALE_2023: Omit<MileageScale, 'year'> = {
   source: 'CGI, annexe IV, art. 6 B (rédaction de l’arrêté du 27 mars 2023, JORF du 7 avril 2023), BOI-BAREME-000001-20230720',
   vehicles: {
@@ -91,6 +92,7 @@ export const MILEAGE_SCALES: Readonly<Record<number, MileageScale>> = {
   2026: { year: 2026, ...SCALE_2023, source: `${SCALE_2023.source}, ${UNCHANGED}` },
 }
 
+// LAW-MISSING: increase of the scale for electric vehicles, CGI annexe IV, art. 6 B, II
 /** Increase for electric vehicles, in percent (CGI annexe IV, art. 6 B, II; BOI-BAREME-000001). */
 export const ELECTRIC_INCREASE_PERCENT = 20
 

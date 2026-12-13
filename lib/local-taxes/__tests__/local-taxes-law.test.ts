@@ -39,8 +39,6 @@ import {
   plafonnementEstimate,
   plafonnementRate,
   roundToEuro,
-  CVAE_DECLARATION_THRESHOLD_CENTS,
-  CVAE_PAYMENT_THRESHOLD_CENTS,
 } from '../cvae'
 import { annualize, annualizedByDays } from '../period'
 import { LOCAL_TAX_SOURCES } from '../sources'
@@ -86,13 +84,24 @@ describe('CFE: cotisation minimum (CGI art. 1647 D, I, 1)', () => {
     expect(cfeMinimum(2013, e(8_000))).toBeNull()
   })
 
-  it('keeps the acompte of art. 1679 quinquies equal to the Catala rule, above 2^31 cents too', () => {
-    for (const previous of [0, e(2_999.99), e(3_000), e(3_000.98), e(3_000.99), e(3_001), e(4_321.15), e(85_899_345.92), 8_589_934_593]) {
-      const law = cfeInstalment({ year: 2026, previousYearCfeCents: previous })
-      expect(law.applicable && law.instalmentCents, String(previous)).toBe(cfeAcompteOf(previous))
-      // Paid by 15 June; the balance is payable from 1 December
-      expect(law.applicable && [law.dueOn, law.balancePayableFrom]).toEqual(['2026-06-15', '2026-12-01'])
-    }
+  it('computes the acompte of art. 1679 quinquies, above 2^31 cents too', () => {
+    const cases: Array<[number, number]> = [
+      [0, 0],
+      [e(2_999.99), 0],
+      [e(3_000), e(1_500)],
+      [e(3_000.98), e(1_500)],
+      [e(3_000.99), e(1_500)],
+      [e(3_001), e(1_501)],
+      [e(4_321.15), e(2_161)],
+      [e(85_899_345.92), e(42_949_673)],
+      [8_589_934_593, e(42_949_673)],
+    ]
+    for (const [previous, acompte] of cases) expect(cfeAcompteOf(2026, previous), String(previous)).toBe(acompte)
+    // No version of the article before 2011
+    expect(cfeAcompteOf(2010, e(5_000))).toBeNull()
+    // Paid by 15 June; the balance is payable from 1 December
+    const law = cfeInstalment({ year: 2026, previousYearCfeCents: e(3_000) })
+    expect(law.applicable && [law.dueOn, law.balancePayableFrom]).toEqual(['2026-06-15', '2026-12-01'])
   })
 })
 
@@ -128,13 +137,12 @@ describe('CVAE: years held and thresholds', () => {
     expect(small(2024)).toMatchObject({ minimumApplied: false, cvaeCents: 0 })
   })
 
-  it('keeps the thresholds of the page equal to the law', () => {
-    const at = cvaeLiability({ year: 2026, turnoverCents: CVAE_DECLARATION_THRESHOLD_CENTS })
-    expect(at.applicable && [at.thresholdCents, at.liable]).toEqual([CVAE_DECLARATION_THRESHOLD_CENTS, false])
-    const under = cvaeRate({ year: 2026, turnoverCents: CVAE_PAYMENT_THRESHOLD_CENTS })
-    expect(under.applicable && under.ratePercent).toBe(0)
-    const above = cvaeRate({ year: 2026, turnoverCents: 80_000_000 })
-    expect(above.applicable && above.ratePercent).toBeGreaterThan(0)
+  it('declares above 152 500 € and pays with a rate above zero (CGI art. 1586 ter and quater)', () => {
+    expect(cvae(2026, 152_500, 100_000)).toMatchObject({ declarationRequired: false, declarationThresholdCents: e(152_500), taxable: false })
+    expect(cvae(2026, 152_500.01, 100_000)).toMatchObject({ declarationRequired: true, taxable: false })
+    expect(cvae(2026, 500_000, 300_000)).toMatchObject({ declarationRequired: true, taxable: false })
+    expect(cvae(2026, 800_000, 300_000)).toMatchObject({ declarationRequired: true, taxable: true })
+    expect(cvae(2030, 800_000, 300_000)).toMatchObject({ status: 'abolished', declarationThresholdCents: null })
   })
 
   it('caps on the turnover of the period, rates on the turnover brought to twelve months (boxes A2 and A1)', () => {

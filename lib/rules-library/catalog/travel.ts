@@ -11,7 +11,7 @@
  * template).
  */
 
-import { DEBIT, labelMatches, noVatLine, reducedVatLine, standardVatLine, type RuleTemplate, type RuleTemplateLine } from '../template'
+import { DEBIT, labelMatches, noVatLine, reducedVatLine, standardVatLine, type RuleTemplate, type RuleTemplateLine, templateVatRates } from '../template'
 import { UBER_RIDES_PATTERN } from './label-patterns'
 import { SOURCES } from './sources'
 
@@ -114,7 +114,7 @@ export const TRAVEL_TEMPLATES: RuleTemplate[] = [
     category: 'repas',
     description: "Repas d'affaires au restaurant, en réceptions (6257).",
     conditions: [DEBIT, labelMatches('\\b(restaurant|resto|brasserie|bistrot?|trattoria|pizzeria)\\b', 'RESTAURANT, BRASSERIE, BISTROT, PIZZERIA')],
-    lines: [reducedVatLine('6257', 10)],
+    lines: [reducedVatLine('6257', templateVatRates().intermediate)],
     vat: {
       treatment: 'reduced',
       why: "Repas servis sur place : 10 % sur la nourriture, 20 % sur l'alcool (CGI art. 279, m) ; TVA déductible quand le repas est engagé dans l'intérêt de l'entreprise, avec une facture à son nom. Détectée par la banque, 10 % sinon.",

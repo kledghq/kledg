@@ -941,7 +941,7 @@ function FranchiseCeilingNotice({ companyId, check }: { companyId: string; check
   const services = check.current.find((c) => c.kind === 'services')
   return (
     <p className="text-muted-foreground text-sm" data-testid="franchise-ceilings">
-      Franchise en base, plafonds {check.year} ({check.sources[check.sources.length - 1]?.label})&nbsp;: chiffre d’affaires {formatCentsFr(total?.turnoverCents ?? 0)} sur{' '}
+      Franchise en base, plafonds {check.year} ({check.sources.map((s) => s.label).join(', ')})&nbsp;: chiffre d’affaires {formatCentsFr(total?.turnoverCents ?? 0)} sur{' '}
       {formatCentsFr(total?.ceilingCents ?? 0)}, dont prestations de services {formatCentsFr(services?.turnoverCents ?? 0)} sur {formatCentsFr(services?.ceilingCents ?? 0)}. Au-delà, la TVA est due dès le jour du dépassement.
     </p>
   )

@@ -51,17 +51,10 @@
  */
 
 import { cetCap, cvaeInstalments, cvaeLiability, cvaeRate, cvaeValueAddedCap } from '@kledg/law'
-import { CVAE_LAST_YEAR } from '@/lib/deadlines/engine'
-
-export { CVAE_LAST_YEAR }
-
-/** Nil rate under this turnover (CGI art. 1586 quater, I, a): the page's hint and the calendar setting. */
-export const CVAE_PAYMENT_THRESHOLD_CENTS = 50_000_000
-/** Declaration 1330-CVAE above this turnover (CGI art. 1586 ter, I), checked against `cvaeLiability` in the tests. */
-export const CVAE_DECLARATION_THRESHOLD_CENTS = 15_250_000
-/** Franchise of CGI art. 1586 septies, in force from 2024 (LEGIARTI000048846991). */
+// LAW-MISSING: franchise of the CVAE, no CVAE when its annual amount does not exceed 63 €, CGI art. 1586 septies in force from 2024 (LEGIARTI000048846991); @kledg/law 0.5.0 holds it in the 1329-DEF of 2025 only
 const CVAE_FRANCHISE_CENTS = 6_300
 const CVAE_FRANCHISE_FIRST_YEAR = 2024
+// LAW-MISSING: dispense of an instalment of CVAE of 750 € at most, form 1329-AC-SD 2026, line 19 (no article holds it)
 /**
  * No payment for an instalment of 750 € at most: "Vous êtes dispensé du
  * paiement de l'acompte si celui-ci est inférieur ou égal à 750 €" (form
@@ -80,6 +73,7 @@ const CVAE_INSTALMENT_DISPENSE_YEAR = 2026
  * LEGIARTI000046875474, CVAE due for 2023). Replaced by the franchise from
  * 2024. @kledg/law holds the version of 2024 only: amounts kept here.
  */
+// LAW-MISSING: cotisation minimum of the CVAE until 2023 (250 €, 125 €, 63 €), CGI art. 1586 septies, versions of 2010, 2021 and 2023
 function cvaeMinimumCents(year: number): number | null {
   if (year >= CVAE_FRANCHISE_FIRST_YEAR) return null
   return year >= 2023 ? 6_300 : year >= 2021 ? 12_500 : 25_000
@@ -99,8 +93,10 @@ function cvaeMinimumCents(year: number): number | null {
  * 5,59 % "pour 2014" (LEGIARTI000028419613). From 2015 to 2019 the rate was computed each year from the yield of the
  * tax (III, 1 of the versions of the time): not held, null.
  */
+// LAW-MISSING: rates of the taxe additionnelle à la CVAE, CGI art. 1600, III, 1, versions of 2014 to 2029 (the 1329 forms of 2025 and 2026 hold one each)
 const ADDITIONAL_TAX_HUNDREDTHS: Readonly<Record<number, number>> = { 2014: 559, 2020: 173, 2021: 346, 2022: 346, 2023: 692, 2024: 923, 2025: 1384, 2026: 923, 2027: 923, 2028: 1384, 2029: 2768 }
 
+// LAW-MISSING: contribution complémentaire of 2025, 47,4 % of the CVAE, loi n° 2025-127, art. 62 (not codified; the 1329-DEF of 2025 holds it)
 /** Contribution complémentaire of 2025: 47,4 % of the CVAE (loi n° 2025-127, art. 62; form 1329-DEF 2025, line 20). */
 const COMPLEMENTARY_YEAR = 2025
 const COMPLEMENTARY_PER_MILLE = 474
@@ -110,12 +106,15 @@ export type CvaeYearStatus = 'in-force' | 'abolished' | 'not-covered'
 /**
  * In force for the years @kledg/law holds both the liability (art. 1586
  * ter) and the cap of the value added (art. 1586 sexies): 2014 to 2029.
- * Abolished from 2030; earlier years are not covered.
+ * Abolished after the last of them (from 2030, loi n° 2025-127, art. 62);
+ * earlier years are not covered (the rate of art. 1586 quater answers from
+ * 2011, the liability from 2014).
  */
 export function cvaeYearStatus(year: number): CvaeYearStatus {
-  if (year > CVAE_LAST_YEAR) return 'abolished'
   const held = cvaeLiability({ year, turnoverCents: 0 }).applicable && cvaeValueAddedCap({ year, turnoverCents: 0, valueAddedCents: 0 }).applicable
-  return held ? 'in-force' : 'not-covered'
+  if (held) return 'in-force'
+  if (!cvaeRate({ year, turnoverCents: 0 }).applicable) return 'not-covered'
+  return cvaeYearStatus(year - 1) === 'not-covered' ? 'not-covered' : 'abolished'
 }
 
 /** A rate as a French percentage, with the decimals it needs: "0,08 %", "0,375 %", "9,23 %". */
@@ -215,6 +214,8 @@ export interface CvaeComputation {
   status: CvaeYearStatus
   /** 1330-CVAE due: turnover above 152 500 €. */
   declarationRequired: boolean
+  /** The threshold of the declaration (CGI art. 1586 ter), null when the year is not in force. */
+  declarationThresholdCents: number | null
   /** Turnover above 500 000 €: a CVAE may be due. */
   taxable: boolean
   /** In cents, each rounded to the euro as boxes C and D; `cents` is the value added kept, negative when the value added is. */
@@ -251,18 +252,19 @@ export function computeCvae(input: CvaeInput): CvaeComputation {
   const status = cvaeYearStatus(input.year)
   const liability = status === 'in-force' ? cvaeLiability({ year: input.year, turnoverCents: input.turnoverAnnualCents }) : null
   const declarationRequired = liability?.applicable ? liability.liable : false
+  const declarationThresholdCents = liability?.applicable ? liability.thresholdCents : null
   const base = status === 'in-force' ? baseOf(input.year, input.turnoverCents, input.turnoverAnnualCents, input.valueAddedCents, input.noValueAddedCap) : null
   const additionalTaxRateLabel = cvaeAdditionalTaxRateLabel(input.year)
   const additionalTaxExempt = input.additionalTaxExempt === true
   const nothing = { rateLabel: percentLabel(0), ratePercent: 0, grossCents: 0, degrevementCents: 0, exemptionsCents: 0, reductionCents: 0, cvaeCents: 0, franchise: false, minimumApplied: false, complementaryCents: 0, totalCents: 0, totalWithAdditionalTaxCents: 0, additionalTaxExempt }
   if (!base) {
     const beforeCapCents = roundToEuro(input.valueAddedCents)
-    return { year: input.year, status, declarationRequired, taxable: false, valueAdded: { beforeCapCents, capCents: 0, capped: false, cents: beforeCapCents }, ...nothing, additionalTaxCents: null, additionalTaxRateLabel: null }
+    return { year: input.year, status, declarationRequired, declarationThresholdCents, taxable: false, valueAdded: { beforeCapCents, capCents: 0, capped: false, cents: beforeCapCents }, ...nothing, additionalTaxCents: null, additionalTaxRateLabel: null }
   }
   const valueAdded = { beforeCapCents: base.producedCents, capCents: base.capCents, capped: base.capped, cents: base.keptCents }
   const taxable = declarationRequired && base.ratePercent > 0
   if (!taxable) {
-    return { year: input.year, status, declarationRequired, taxable, valueAdded, ...nothing, additionalTaxCents: additionalTaxRateLabel === null ? null : 0, additionalTaxRateLabel }
+    return { year: input.year, status, declarationRequired, declarationThresholdCents, taxable, valueAdded, ...nothing, additionalTaxCents: additionalTaxRateLabel === null ? null : 0, additionalTaxRateLabel }
   }
   // Box F: the dégrèvement never makes the CVAE negative.
   const degrevementCents = Math.min(base.grossCents, base.reliefCents)
@@ -285,6 +287,7 @@ export function computeCvae(input: CvaeInput): CvaeComputation {
     year: input.year,
     status,
     declarationRequired,
+    declarationThresholdCents,
     taxable,
     valueAdded,
     ratePercent: base.ratePercent,

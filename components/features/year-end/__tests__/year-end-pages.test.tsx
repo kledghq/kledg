@@ -80,7 +80,7 @@ describe('year-end pages', () => {
         const composition = buildCapitalComposition({ legalType: 'SAS', shareCapitalCents: 1_000_000, totalShares: 1_000, nominalCents: 1_000 }, [
           { id: 's1', kind: 'PHYSICAL', name: 'Camille Martin', siren: null, shares: 900, percentHundredths: 9_000, capitalCents: null },
           { id: 's2', kind: 'LEGAL', name: 'Holding Exemple', siren: '123456789', shares: 50, percentHundredths: 500, capitalCents: null },
-        ])
+        ], 2026)
         return new Response(JSON.stringify({ ...composition, company: { name: 'Atelier', siren: '111111111', legalType: 'SAS' }, fiscalYear: { id: 'fy26', year: 2026, endDate: '2026-12-31' }, bookedCapitalCents: 1_000_000 }), { status: 200 })
       }
       return new Response(JSON.stringify({ error: 'inattendu' }), { status: 500 })

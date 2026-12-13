@@ -6,18 +6,24 @@
 
 import { DEBIT, detectedVatLine, labelMatches, reducedVatLine, selfAssessedLine, standardVatLine, type RuleTemplate, type RuleTemplateCategory } from '../template'
 import { SOURCES } from './sources'
+import { pressVatRate } from '@kledg/law'
 import { vatCitationBoth } from '@/lib/invoices/vat-citations'
 
 /**
  * VAT rate of press publications registered with the CPPAP, printed,
- * digitised or online, in basis points: 2,1 % in mainland France, 1,05 % in
- * Guadeloupe, Martinique and La Réunion. Until 2026-12-31: CGI art. 298
- * septies (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983740);
- * from 2027-01-01: CIBS art. L213-212
- * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525829).
- * Compared with pressVatRate of @kledg/law in the catalog tests.
+ * digitised or online, in percent: 2,1 % in mainland France, 1,05 % in
+ * Guadeloupe, Martinique and La Réunion (CGI art. 298 septies until
+ * 2026-12-31, CIBS art. L213-212 from 2027-01-01), from @kledg/law
+ * (`pressVatRate`), today's when the catalogue loads.
  */
-export const PRESS_RATE_BP = { mainland: 210, overseas: 105 } as const
+export function pressRates(asOf: string = new Date().toISOString().slice(0, 10)): { mainland: number; overseas: number } {
+  const rate = (territory: 'mainland' | 'overseas') => {
+    const law = pressVatRate({ asOf, territory, conditionsMet: true })
+    if (!law.applicable || !law.eligible) throw new Error(`Kledg ne connaît pas le taux de TVA de la presse le ${asOf}.`)
+    return law.rateBasisPoints / 100
+  }
+  return { mainland: rate('mainland'), overseas: rate('overseas') }
+}
 
 const FRENCH_SUPPLIER_WHY = 'Fournisseur établi en France : TVA à 20 % (CGI art. 278) sur la facture, détectée par la banque, 20 % sinon, déductible.'
 
@@ -204,7 +210,7 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
       labelMatches('\\b(le monde|les echos|le figaro|liberation|l.express|le parisien|mediapart|la tribune|challenges|le point|l.obs)\\b', 'LE MONDE, LES ECHOS, LE FIGARO, MEDIAPART, LE POINT...'),
     ],
     // 1,05 % in Guadeloupe, Martinique and La Réunion: the fallback rate of a company seated there (overseasVatRate)
-    lines: [{ ...reducedVatLine('6181', PRESS_RATE_BP.mainland / 100), overseasVatRate: PRESS_RATE_BP.overseas / 100 }],
+    lines: [{ ...reducedVatLine('6181', pressRates().mainland), overseasVatRate: pressRates().overseas }],
     vat: {
       treatment: 'reduced',
       why: `Presse inscrite à la CPPAP, papier ou en ligne, à 2,1 % (1,05 % en Guadeloupe, en Martinique et à La Réunion ; ${vatCitationBoth('pressRate')}) : TVA détectée par la banque, 2,1 % sinon (1,05 % pour une société de ces départements), déductible.`,

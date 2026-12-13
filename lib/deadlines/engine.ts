@@ -36,6 +36,13 @@ import {
   simplifiedRegimeLastPeriod,
   simplifiedVatRegimeConditions,
   vatInstalmentsOfShiftedExercice,
+  cfeDeclarationsDue,
+  cfeInstalment,
+  corporateTaxReturnDue,
+  cvaeDeclarationDue,
+  cvaeInstalments,
+  cvaeLiability,
+  vatReturnDueDate,
 } from '@kledg/law'
 
 import { nextBusinessDay, nthBusinessDayAfter, isBusinessDay } from './french-holidays'
@@ -43,7 +50,7 @@ import { addIsoDays, formatIsoDateFr, lastDayOfMonth } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { RULES, type RuleId } from './rules'
 import { defaultVatFilingDay, type DeadlineSettings } from './settings'
-import { IMPORT_VAT_FILING_DAY, importVatFiledOn24th, legalVatFilingDay } from './vat-filing-day'
+import { importVatFilingDay, legalVatFilingDay } from './vat-filing-day'
 import type { Deadline } from './types'
 import { SIMPLIFIED_VAT_LAST_YEAR } from '@/lib/vat-returns/regime'
 import { bpfDeadlineOf } from '@/lib/training-report/deadline'
@@ -133,9 +140,13 @@ export interface DeadlineCompany {
  * or on option. The 4 000 € condition of the 2026 text is gone. Applies to
  * the operations whose VAT is exigible from 2027-01-01 (NOTA). The rule and
  * its thresholds are the Catala rule of @kledg/law (`ca3Periodicity`,
- * written under the article in kledghq/law).
+ * written under the article in kledghq/law): the 2027 text applies to a
+ * period when the law reads turnover thresholds for it.
  */
-export const NEW_CA3_RULE_FROM = '2027-01-01'
+export function newCa3RuleOn(monthStart: string): boolean {
+  const law = ca3Periodicity({ asOf: monthStart, previousYearCents: 0, currentYearCents: 0, annualVatCents: 0 })
+  return law.applicable && law.turnoverThresholds !== null
+}
 
 /**
  * The CA3 frequency of the 2027 text for the period starting on
@@ -223,15 +234,14 @@ export interface DeadlineInput {
 }
 
 /**
- * The CVAE is abolished from 2030 (loi n° 2025-127 du 14 février 2025,
- * art. 62, which postponed the phase out of the loi de finances pour 2024 by
- * three years; the loi de finances pour 2026 kept it): 2029 is the last year
- * taxed, its 1330-CVAE and 1329-DEF are filed in May 2030.
+ * Whether the CVAE is due for `year`: @kledg/law holds its liability rule
+ * (CGI art. 1586 ter, `cvaeLiability`) until its abolition from 2030 (loi
+ * n° 2025-127 du 14 février 2025, art. 62): 2029 is the last year taxed,
+ * its 1330-CVAE and 1329-DEF are filed in May 2030.
  */
-export const CVAE_LAST_YEAR = 2029
-
-/** CFE acompte of 15 June when the CFE of the year before reached 3 000 € (CGI art. 1679 quinquies), in cents. */
-export const CFE_ACOMPTE_THRESHOLD_CENTS = 300_000
+function cvaeInForce(year: number): boolean {
+  return cvaeLiability({ year, turnoverCents: 0 }).applicable
+}
 
 
 /** Legal forms that approve their accounts within six months and file them with the greffe (unknown included). */
@@ -296,6 +306,13 @@ function previousBusinessDay(day: string): string {
   return current
 }
 
+/** Day the 1447-M of `year` is due (CGI art. 1477, @kledg/law `cfeDeclarationsDue`). */
+function cfeChangesDueOn(year: number): string {
+  const due = cfeDeclarationsDue({ year })
+  if (!due.applicable) throw new Error(`No rule of CGI art. 1477 held for ${year}`)
+  return due.changesDueOn
+}
+
 /** "le deuxième jour ouvré suivant le 1er mai" of a year. */
 export function secondBusinessDayAfterMayFirst(year: number): string {
   return nthBusinessDayAfter(isoOf(year, 5, 1), 2)
@@ -308,7 +325,22 @@ export function secondBusinessDayAfterMayFirst(year: number): string {
  * art. 223, 1; BOI-IS-DECLA-30-10-10).
  */
 export function liasseLegalDate(endDate: string): string {
+  const law = corporateTaxReturnDue(endDate)
+  if (law.applicable) return law.dueDate
+  // LAW-MISSING: CGI art. 223, 1 before its version of 8 April 2017 (same days), for the exercices closed before it
   return endDate.endsWith('-12-31') ? secondBusinessDayAfterMayFirst(yearOf(endDate) + 1) : addMonthsEom(endDate, 3)
+}
+
+/**
+ * Day the CA12 of a calendar year is due (CIBS art. A161-28: the second
+ * business day after 1 May), from @kledg/law (`vatReturnDueDate`).
+ */
+function ca12CalendarDueDate(year: number): string {
+  const yearEnd = `${year}-12-31`
+  const law = vatReturnDueDate({ asOf: yearEnd, regime: 'simplified', period: 'calendar_year', periodEnd: yearEnd, exerciceEnd: yearEnd })
+  if (law.applicable && law.dueDate !== null) return law.dueDate
+  // LAW-MISSING: CIBS art. A161-28 before 22 March 2025 and CGI ann. II art. 242 septies A before 2022 (same day), for the years before
+  return secondBusinessDayAfterMayFirst(year + 1)
 }
 
 /** The company's first exercice: it starts with the company (a month of leeway for the registration). */
@@ -393,6 +425,7 @@ export function simplifiedVatEnd(company: Pick<DeadlineCompany, 'exercices'>): s
   return exerciceEndOf(company, `${SIMPLIFIED_VAT_LAST_YEAR}-12-31`)
 }
 
+// LAW-MISSING: monthly CA3 of the réel simplifié above 15 000 € of VAT of the year before, CGI art. 287, 3 bis (2026 text)
 /** VAT due of the year before above this, under the simplified thresholds: monthly CA3 (CGI art. 287, 3 bis, 2026 text). */
 export const SIMPLIFIED_MONTHLY_VAT_CENTS = 1_500_000
 
@@ -520,7 +553,7 @@ export function vatFilingAt(company: DeadlineCompany, settings: Pick<DeadlineSet
     }
   }
   const afterSimplified = regime === 'simplified'
-  if (afterSimplified || monthStart >= NEW_CA3_RULE_FROM) {
+  if (afterSimplified || newCa3RuleOn(monthStart)) {
     // Monthly when the previous year's turnover exceeded the threshold; the
     // current year's is a warning (the switch applies from the month it is
     // crossed, the books tell it only afterwards).
@@ -675,8 +708,9 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
   /** The 24th for a return whose period (the months given) holds import VAT, whatever the grid day (CIBS art. A161-30). */
   const withImportVat = (base: FilingDay, dueYear: number, dueMonth: number, periodMonths: Array<[number, number]>): FilingDay => {
     const imported = periodMonths.some(([py, pm]) => importMonths.has(`${py}-${pad(pm)}`))
-    if (!imported || !importVatFiledOn24th(isoOf(dueYear, dueMonth, 15))) return base
-    return { day: IMPORT_VAT_FILING_DAY, estimated: false, importNote: 'TVA à l\u2019importation dans la période : la déclaration est déposée le 24 (CIBS, art. A161-30).' }
+    const importDay = imported ? importVatFilingDay(isoOf(dueYear, dueMonth, 15)) : null
+    if (importDay === null) return base
+    return { day: importDay, estimated: false, importNote: `TVA à l\u2019importation dans la période : la déclaration est déposée le ${importDay} (CIBS, art. A161-30).` }
   }
   const startYear = yearOf(input.from) - 1
   const endYear = yearOf(input.to)
@@ -792,7 +826,7 @@ function vatDeadlines(input: DeadlineInput): Candidate[] {
           : undefined
         const note = [lastNote, monthlyNote].filter(Boolean).join(' ') || undefined
         if (calendarExercice) {
-          out.push({ key: `${y}`, ruleId: 'tva-ca12', legalDate: secondBusinessDayAfterMayFirst(y + 1), label: `Déclaration annuelle de TVA ${y}`, note })
+          out.push({ key: `${y}`, ruleId: 'tva-ca12', legalDate: ca12CalendarDueDate(y), label: `Déclaration annuelle de TVA ${y}`, note })
         } else {
           // CIBS art. A161-28: "Trois mois après la clôture" for an exercice that does not end on 31 December.
           // CIBS art. D162-2, 1°: the first return of the regime, or the one after a year without closing, runs
@@ -978,7 +1012,9 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
 export function cfeAcompteDue(year: number, settings: Pick<DeadlineSettings, 'cfeAcompte'>, foundationYear: number | null, cfeAmounts?: Record<number, number>): { due: boolean; known: boolean } {
   if (foundationYear !== null && year < foundationYear + 2) return { due: false, known: true }
   const previous = cfeAmounts?.[year - 1]
-  if (previous !== undefined) return { due: previous >= CFE_ACOMPTE_THRESHOLD_CENTS, known: true }
+  // 3 000 € or more (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`)
+  const law = previous !== undefined ? cfeInstalment({ year, previousYearCfeCents: Math.max(previous, 0) }) : null
+  if (law?.applicable) return { due: law.due, known: true }
   return { due: settings.cfeAcompte, known: false }
 }
 
@@ -1003,36 +1039,40 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
       })
     }
     // CVAE: nothing for the years after its abolition (2030 on).
-    if (settings.cvae && y <= CVAE_LAST_YEAR) {
-      const date = secondBusinessDayAfterMayFirst(y + 1)
+    const cvaeDue = cvaeInForce(y) ? cvaeDeclarationDue({ year: y }) : null
+    const cvaeThreshold = cvaeLiability({ year: y, turnoverCents: 0 })
+    if (settings.cvae && cvaeDue?.applicable && cvaeThreshold.applicable) {
+      const date = cvaeDue.dueOn
       out.push({
         key: `${y}`,
         ruleId: 'cvae',
         legalDate: date,
         label: `Déclaration de valeur ajoutée et des effectifs ${y}`,
-        condition: "Chiffre d'affaires supérieur à 152 500 € hors taxes.",
+        condition: `Chiffre d'affaires supérieur à ${wholeEuros(cvaeThreshold.thresholdCents)} hors taxes.`,
         extendedDate: addIsoDays(date, 15),
-        note: y === CVAE_LAST_YEAR ? 'Dernière déclaration\u00a0: la CVAE est supprimée à partir de 2030.' : ONLINE_EXTENSION_NOTE,
+        note: !cvaeInForce(y + 1) ? `Dernière déclaration\u00a0: la CVAE est supprimée à partir de ${y + 1}.` : ONLINE_EXTENSION_NOTE,
       })
     }
-    if (settings.cvaeAcomptes && y <= CVAE_LAST_YEAR) {
-      ;[6, 9].forEach((month, i) =>
+    const cvaeSchedule = cvaeInForce(y) ? cvaeInstalments({ year: y, previousYearCvaeCents: 0, referenceCvaeCents: 0 }) : null
+    if (settings.cvaeAcomptes && cvaeSchedule?.applicable) {
+      ;[cvaeSchedule.firstDueOn, cvaeSchedule.secondDueOn].forEach((legalDate, i) =>
         out.push({
           key: `${y}:${i + 1}`,
           ruleId: 'cvae-acompte',
-          legalDate: isoOf(y, month, 15),
+          legalDate,
           postpone: true,
           label: `${ORDINALS[i]} acompte de CVAE ${y}`,
-          condition: "Si la CVAE de l'année précédente dépassait 1 500 €.",
+          condition: `Si la CVAE de l'année précédente dépassait ${wholeEuros(cvaeSchedule.thresholdCents)}.`,
         }),
       )
     }
-    if (settings.cvaeDue && y <= CVAE_LAST_YEAR) {
+    if (settings.cvaeDue && cvaeSchedule?.applicable) {
       out.push({
         key: `${y}`,
         ruleId: 'cvae-solde',
-        legalDate: secondBusinessDayAfterMayFirst(y + 1),
+        legalDate: cvaeSchedule.settlementDueOn,
         label: `Liquidation et solde de la CVAE ${y}`,
+        // LAW-MISSING: the turnover from which the rate of CVAE is above zero (500 000 €), CGI art. 1586 quater, I bis; cvaeRate returns the rate only
         condition: "Chiffre d'affaires supérieur à 500 000 € hors taxes.",
       })
     }
@@ -1040,7 +1080,9 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
     if (!settings.cfe) continue
     // Initial declaration the year an establishment is created (CGI art. 1477, II).
     if (foundationYear !== null && y === foundationYear) {
-      out.push({ key: `${y}`, ruleId: 'cfe-1447c', legalDate: isoOf(y, 12, 31), label: `Déclaration initiale de CFE de l'année de création ${y}` })
+      const due = cfeDeclarationsDue({ year: y })
+      if (!due.applicable) throw new Error(`No rule of CGI art. 1477 held for ${y}`)
+      out.push({ key: `${y}`, ruleId: 'cfe-1447c', legalDate: due.creationDueOn, label: `Déclaration initiale de CFE de l'année de création ${y}` })
     }
     // No CFE the year of creation (CGI art. 1478, II); no acompte without a CFE the year before.
     if (foundationYear !== null && y <= foundationYear) continue
@@ -1048,7 +1090,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
       out.push({
         key: `${y}`,
         ruleId: 'cfe-1447m',
-        legalDate: secondBusinessDayAfterMayFirst(y),
+        legalDate: cfeChangesDueOn(y),
         label: `Déclaration des changements de CFE survenus en ${y - 1}`,
         condition: 'Seulement si un élément de la CFE a changé (surface des locaux, activité, exonération).',
       })

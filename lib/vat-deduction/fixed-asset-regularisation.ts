@@ -48,10 +48,26 @@
  */
 
 import { annualVatRegularisation, globalVatRegularisation, investmentGoodYearlyDeduction, regularisationPeriod, type Coefficients } from '@kledg/law'
-import { deductionPercent, percentOf } from './rules'
+import { ValidationError } from '@/lib/accounting/errors'
+import { deductibleAtPercent, deductionPercent } from './rules'
 
-/** First day of the regime of the code des impositions sur les biens et services (ordonnance n° 2025-1247, art. 49). */
+/**
+ * First day of the regime of the code des impositions sur les biens et
+ * services (ordonnance n° 2025-1247, art. 49). Kledg reads the regime of a
+ * year from @kledg/law (cibsRegimeOn below); this day is kept for
+ * lib/fixed-assets/record-disposal.service.ts, which still imports it.
+ */
 export const INVESTMENT_GOODS_REGIME_START = '2027-01-01'
+
+/**
+ * The deduction period of an investment good from 2027 (CIBS art. L223-25,
+ * @kledg/law `investmentGoodYearlyDeduction`): null when that rule does not
+ * apply on `asOf`, the year being under CGI ann. II art. 207.
+ */
+function cibsPeriodOn(asOf: string, immovable: boolean, firstYear: number): { lastYear: number } | null {
+  const rule = investmentGoodYearlyDeduction({ asOf, vatCents: 0, immovable, firstYear, deductiblePercent: 100 })
+  return rule.applicable ? { lastYear: rule.lastYear } : null
+}
 
 export type FixedAssetVatRegime = 'cgi-ann2-207' | 'cibs-l223-25'
 
@@ -86,13 +102,14 @@ const yearOf = (day: string) => Number(day.slice(0, 4))
 /** First and last calendar years of the period of the asset under the regime of `year`. */
 export function regularisationYears(asset: VatFollowedAsset, year: number): { regime: FixedAssetVatRegime; firstYear: number; lastYear: number; years: number } {
   const immovable = isImmovableAccount(asset.assetAccountCode)
-  if (`${year}-12-31` >= INVESTMENT_GOODS_REGIME_START) {
-    const years = immovable ? 20 : 5
+  const cibs = cibsPeriodOn(`${year}-12-31`, immovable, yearOf(asset.inServiceDate))
+  if (cibs) {
     const firstYear = yearOf(asset.inServiceDate)
-    return { regime: 'cibs-l223-25', firstYear, lastYear: firstYear + years - 1, years }
+    return { regime: 'cibs-l223-25', firstYear, lastYear: cibs.lastYear, years: cibs.lastYear - firstYear + 1 }
   }
   const period = regularisationPeriod({ asOf: `${year}-12-31`, asset: immovable ? 'immovable' : 'movable' })
-  const years = period.applicable ? period.years : immovable ? 20 : 5
+  if (!period.applicable) throw new ValidationError(`Kledg ne connaît pas la période de régularisation de la TVA des immobilisations de ${year} (CGI, ann. II, art. 207).`)
+  const years = period.years
   const firstYear = yearOf(asset.acquisitionDate)
   return { regime: 'cgi-ann2-207', firstYear, lastYear: firstYear + years - 1, years }
 }
@@ -126,8 +143,9 @@ export function yearlyVatRegularisation(asset: VatFollowedAsset, year: number, y
   if (asset.disposalDate && yearOf(asset.disposalDate) < year) return null
   const reference = referenceCoefficients(asset)
   const ofYear: Coefficients = { ...yearCoefficients, admissionPercent: reference.admissionPercent }
-  const referenceDeductionPercent = deductionPercent(reference.liabilityPercent, reference.taxationPercent, reference.admissionPercent)
-  const yearDeductionPercent = deductionPercent(ofYear.liabilityPercent, ofYear.taxationPercent, ofYear.admissionPercent)
+  const yearEnd = `${year}-12-31`
+  const referenceDeductionPercent = deductionPercent(yearEnd, reference.liabilityPercent, reference.taxationPercent, reference.admissionPercent)
+  const yearDeductionPercent = deductionPercent(yearEnd, ofYear.liabilityPercent, ofYear.taxationPercent, ofYear.admissionPercent)
   const immovable = isImmovableAccount(asset.assetAccountCode)
 
   if (regime === 'cibs-l223-25') {
@@ -140,7 +158,7 @@ export function yearlyVatRegularisation(asset: VatFollowedAsset, year: number, y
       firstYearDeductiblePercent: referenceDeductionPercent,
     })
     if (!rule.applicable || !rule.inPeriod) return null
-    const regularisationCents = rule.deemedIdentical ? 0 : rule.deductibleCents - percentOf(rule.allocatedCents, referenceDeductionPercent)
+    const regularisationCents = rule.deemedIdentical ? 0 : rule.deductibleCents - deductibleAtPercent(yearEnd, rule.allocatedCents, referenceDeductionPercent)
     return {
       regime,
       firstYear,
@@ -189,8 +207,9 @@ export interface DisposalVatRegularisation {
  * the VAT borne is unknown, or the period is over.
  */
 export function disposalVatRegularisation(asset: VatFollowedAsset, disposalDate: string, event: DisposalVatEvent): DisposalVatRegularisation | null {
-  if (disposalDate >= INVESTMENT_GOODS_REGIME_START || asset.initialVatCents <= 0) return null
-  const { firstYear, lastYear } = regularisationYears(asset, yearOf(disposalDate))
+  if (asset.initialVatCents <= 0) return null
+  const { regime, firstYear, lastYear } = regularisationYears(asset, yearOf(disposalDate))
+  if (regime === 'cibs-l223-25') return null
   if (yearOf(disposalDate) >= lastYear) return null
   const rule = globalVatRegularisation({
     asOf: disposalDate,
@@ -321,14 +340,14 @@ export function residualTaxOnExit(asset: VatFollowedAsset, disposalDate: string,
   const { firstYear, lastYear } = regularisationYears(asset, exitYear)
   if (exitYear < firstYear || exitYear >= lastYear) return null
   const reference = referenceCoefficients(asset)
-  const referenceDeductionPercent = deductionPercent(reference.liabilityPercent, reference.taxationPercent, reference.admissionPercent)
+  const referenceDeductionPercent = deductionPercent(disposalDate, reference.liabilityPercent, reference.taxationPercent, reference.admissionPercent)
   // The amount allocated to one year of the period (20 % or 5 % of the VAT), from the rule of art. L223-25
   const year = investmentGoodYearlyDeduction({ asOf: `${exitYear + 1}-01-01`, vatCents: asset.initialVatCents, immovable: isImmovableAccount(asset.assetAccountCode), firstYear, deductiblePercent: 100 })
   if (!year.applicable || !year.inPeriod) return null
   const remainingYears = lastYear - exitYear
   const residualCents = year.allocatedCents * remainingYears
   const deductibleCents = event === 'sale_with_vat' ? residualCents : 0
-  const alreadyDeductedCents = percentOf(residualCents, referenceDeductionPercent)
+  const alreadyDeductedCents = deductibleAtPercent(disposalDate, residualCents, referenceDeductionPercent)
   return {
     event,
     remainingYears,

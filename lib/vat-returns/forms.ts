@@ -199,10 +199,23 @@ export const CA12_LINES = {
   VIIe: line('VII e', null, 'Demande de remboursement : crédit reportable (c - d)', 'amount'),
 } as const
 
-/** The rate lines of each form, by rate in basis points. */
-export const RATE_LINES: Record<VatForm, Record<number, FormLineDef>> = {
-  CA3: { 2000: CA3_LINES.L08, 1000: CA3_LINES.L9B, 550: CA3_LINES.L09, 210: CA3_LINES.T6 },
-  CA12: { 2000: CA12_LINES.L5A, 1000: CA12_LINES.L6C, 550: CA12_LINES.L06, 210: CA12_LINES.L09 },
+/** A rate line of the forms: which of the rates in force (classify.ts, declaredRates) it declares. */
+export type RateLineKind = 'normal' | 'reduced' | 'intermediate' | 'superReduced'
+
+/** The rate lines of each form, in the order of the form: CA3 08, 09, 9B, T6; CA12 5A, 06, 6C, 09. */
+export const RATE_LINES: Record<VatForm, ReadonlyArray<readonly [RateLineKind, FormLineDef]>> = {
+  CA3: [
+    ['normal', CA3_LINES.L08],
+    ['reduced', CA3_LINES.L09],
+    ['intermediate', CA3_LINES.L9B],
+    ['superReduced', CA3_LINES.T6],
+  ],
+  CA12: [
+    ['normal', CA12_LINES.L5A],
+    ['reduced', CA12_LINES.L06],
+    ['intermediate', CA12_LINES.L6C],
+    ['superReduced', CA12_LINES.L09],
+  ],
 }
 
 /**

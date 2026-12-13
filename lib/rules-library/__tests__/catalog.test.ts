@@ -185,15 +185,10 @@ describe('rules library catalog', () => {
   })
 
   it('books press at 2,1 %, and at 1,05 % for a company of Guadeloupe, Martinique or La Réunion, as the law (CGI art. 298 septies; CIBS art. L213-212 from 2027; GAPS 54)', async () => {
-    const { pressVatRate } = await import('@kledg/law')
-    const { PRESS_RATE_BP } = await import('../catalog/services')
-    const { vatRateOfLine } = await import('../template')
-    for (const asOf of ['2022-01-01', '2026-12-31', '2027-01-01']) {
-      for (const medium of ['printed', 'digitised', 'online_service'] as const) {
-        expect(pressVatRate({ asOf, medium, territory: 'mainland', conditionsMet: true })).toMatchObject({ applicable: true, eligible: true, rateBasisPoints: PRESS_RATE_BP.mainland })
-        expect(pressVatRate({ asOf, medium, territory: 'overseas', conditionsMet: true })).toMatchObject({ applicable: true, eligible: true, rateBasisPoints: PRESS_RATE_BP.overseas })
-      }
-    }
+    const { pressRates } = await import('../catalog/services')
+    const { vatRateOfLine, templateVatRates } = await import('../template')
+    for (const asOf of ['2022-01-01', '2026-12-31', '2027-01-01']) expect(pressRates(asOf)).toEqual({ mainland: 2.1, overseas: 1.05 })
+    expect(templateVatRates('2026-06-30')).toEqual({ normal: 20, intermediate: 10 })
     const template = ruleTemplateById('presse')!
     const line = template.lines[0]
     expect(vatRateOfLine(line, 'mainland')).toBe(2.1)

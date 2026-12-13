@@ -109,7 +109,7 @@ describe('get_capital_composition', () => {
     const composition = buildCapitalComposition({ legalType: 'SARL', shareCapitalCents: 500_000, totalShares: 500, nominalCents: 1_000 }, [
       { id: 's1', kind: 'PHYSICAL', name: 'Camille Martin', siren: null, shares: 475, percentHundredths: 9_500, capitalCents: null },
       { id: 's2', kind: 'PHYSICAL', name: 'Louis Bernard', siren: null, shares: 25, percentHundredths: 500, capitalCents: null },
-    ])
+    ], 2026)
     vi.mocked(getCapitalComposition).mockResolvedValue({
       ...composition,
       company: { name: 'Atelier', siren: '123456789', legalType: 'SARL' },

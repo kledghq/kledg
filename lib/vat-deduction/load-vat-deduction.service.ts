@@ -200,7 +200,8 @@ async function draftState(companyId: string, reference: string): Promise<DraftSt
 export async function loadVatDeduction(companyId: string, query: VatDeductionQuery, options: { now?: Date } = {}): Promise<VatDeductionView> {
   const today = day(todayUtc(options.now))
   const currentYear = Number(today.slice(0, 4))
-  const year = query.year ?? (today <= `${currentYear}-04-24` ? currentYear - 1 : currentYear)
+  // The year before until the day its coefficients must be set (CGI ann. II art. 206, V, 2)
+  const year = query.year ?? (today <= regularisationDeadline(currentYear - 1) ? currentYear - 1 : currentYear)
   const yearEnd = `${year}-12-31`
   const yearClosed = today > yearEnd
   const asOf = yearClosed ? yearEnd : today
@@ -226,7 +227,7 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
   ])
 
   const assujettissement = row?.assujettissementPercent ?? 100
-  const definitive = taxation.percent === null ? null : deductionPercent(assujettissement, taxation.percent)
+  const definitive = taxation.percent === null ? null : deductionPercent(yearEnd, assujettissement, taxation.percent)
   const entered = row?.incurredVat === null || row?.incurredVat === undefined ? null : parseCents(row.incurredVat.toString())
   // The VAT borne reads back from the VAT deducted only when one coefficient applied all year: the
   // definitive one of the year before, or an estimate set before any deduction (not the books to date,
@@ -235,7 +236,7 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
   const derived = constantApplied ? incurredFromDeducted(deductedCents, provisional.deductionPercent) : null
   const incurredCents = entered ?? derived
   // CGI ann. II art. 207, I; BOI-TVA-DED-20-10-40, example 3: definitive x VAT borne - VAT deducted
-  const amountCents = mode === 'coefficient' && definitive !== null && incurredCents !== null ? regularisationCents(incurredCents, deductedCents, definitive) : null
+  const amountCents = mode === 'coefficient' && definitive !== null && incurredCents !== null ? regularisationCents(yearEnd, incurredCents, deductedCents, definitive) : null
   const assetRows = mode === 'coefficient' && taxation.percent !== null ? await fixedAssetVatRows(companyId, year, { liabilityPercent: assujettissement, taxationPercent: taxation.percent }) : []
   const filing = vatFilingAt(context.company, context.settings, `${year + 1}-03-01`)
   const form = filing && filing.form !== 'none' ? filing.form : null

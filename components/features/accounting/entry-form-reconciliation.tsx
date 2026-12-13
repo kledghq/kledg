@@ -144,7 +144,7 @@ function templatesFor(context: ReconciliationContext): Template[] {
     const selfAssessed = (label: string, deductible: string[], due: string[]): Template => ({
       label,
       build: (keep) => {
-        const split = selfAssessedSplit(vatOnBase(amountCents, 20), context.transaction.vatDeductionShare ?? null)
+        const split = selfAssessedSplit(vatOnBase(amountCents, 20), context.transaction.vatDeductionShare ?? null, context.transaction.date)
         return [
           line('debit', amountCents + split.nonDeductibleCents, { accountCode: keep }),
           ...(split.deductibleCents > 0 ? [line('debit', split.deductibleCents, { hints: deductible })] : []),

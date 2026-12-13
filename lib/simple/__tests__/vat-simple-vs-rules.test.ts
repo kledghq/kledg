@@ -58,7 +58,7 @@ describe('foreign SaaS and ads: self-assessed, as the rules library books them (
     expect(line.vatType).toBe('import')
     expect(line.vatAccountCode).toBe('44566')
     expect(line.vatAccount2Code).toBe('4452')
-    const amounts = calculateAmountsWithVAT({ ...line, vatRate: line.vatRate ?? null }, 10, null)
+    const amounts = calculateAmountsWithVAT({ ...line, vatRate: line.vatRate ?? null }, 10, null, '2026-06-30')
     expect(amounts.amountHT).toBe(10)
     expect(amounts.vatAmount).toBeCloseTo(2, 10)
   })
@@ -101,7 +101,7 @@ describe('bank fees: the VAT the bank read is deducted, as the template qonto-fr
       ['44566', 200, 0],
     ])
     const line = ruleTemplateById('qonto-frais')!.lines[0]
-    expect(calculateAmountsWithVAT({ ...line, vatRate: line.vatRate ?? null }, 12, { vatRate: 20, vatAmount: 2 })).toEqual({ amountHT: 10, amountTTC: 12, vatAmount: 2 })
+    expect(calculateAmountsWithVAT({ ...line, vatRate: line.vatRate ?? null }, 12, { vatRate: 20, vatAmount: 2 }, '2026-06-30')).toEqual({ amountHT: 10, amountTTC: 12, vatAmount: 2 })
   })
 
   it('no VAT read: the whole amount on 627 (exempt banking service, CGI art. 261 C, 1°)', () => {

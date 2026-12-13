@@ -58,12 +58,12 @@ const byId = (list: Deadline[], id: string) => list.find((d) => d.id === id)
 
 describe('CFE acompte (CGI art. 1679 quinquies)', () => {
   it('asks 50 % of last year’s CFE when it reached 3 000 €, nothing below', () => {
-    expect(cfeAcompteOf(e(3_000))).toBe(e(1_500))
+    expect(cfeAcompteOf(2026, e(3_000))).toBe(e(1_500))
     // Rounded to the nearest euro, 0,50 counting for 1 (CGI art. 1679 quinquies, third paragraph)
-    expect(cfeAcompteOf(e(4_321.15))).toBe(e(2_161)) // 2 160,575 €
-    expect(cfeAcompteOf(e(3_001))).toBe(e(1_501)) // 1 500,50 €
-    expect(cfeAcompteOf(e(3_000.98))).toBe(e(1_500)) // 1 500,49 €
-    expect(cfeAcompteOf(e(2_999.99))).toBe(0)
+    expect(cfeAcompteOf(2026, e(4_321.15))).toBe(e(2_161)) // 2 160,575 €
+    expect(cfeAcompteOf(2026, e(3_001))).toBe(e(1_501)) // 1 500,50 €
+    expect(cfeAcompteOf(2026, e(3_000.98))).toBe(e(1_500)) // 1 500,49 €
+    expect(cfeAcompteOf(2026, e(2_999.99))).toBe(0)
   })
 
   it('lets the avis of the year before decide the 15 June deadline, whatever the setting', () => {
@@ -81,14 +81,14 @@ describe('CFE acompte (CGI art. 1679 quinquies)', () => {
   })
 
   it('computes the schedule: acompte from the avis d’acompte, else 50 % of last year; balance once the avis is known', () => {
-    expect(cfeSchedule({ totalCents: e(4_000), acompteCents: null }, { totalCents: e(3_500), acompteCents: null }, 'normal')).toEqual({
+    expect(cfeSchedule(2026, { totalCents: e(4_000), acompteCents: null }, { totalCents: e(3_500), acompteCents: null }, 'normal')).toEqual({
       acompteCents: e(1_750),
       acompteFrom: 'previous-year',
       balanceCents: e(2_250),
     })
-    expect(cfeSchedule({ totalCents: e(4_000), acompteCents: e(1_600) }, null, 'normal')).toEqual({ acompteCents: e(1_600), acompteFrom: 'avis', balanceCents: e(2_400) })
-    expect(cfeSchedule(null, { totalCents: e(800), acompteCents: null }, 'normal')).toEqual({ acompteCents: 0, acompteFrom: 'none', balanceCents: null })
-    expect(cfeSchedule(null, null, 'normal').acompteFrom).toBe('unknown')
+    expect(cfeSchedule(2026, { totalCents: e(4_000), acompteCents: e(1_600) }, null, 'normal')).toEqual({ acompteCents: e(1_600), acompteFrom: 'avis', balanceCents: e(2_400) })
+    expect(cfeSchedule(2026, null, { totalCents: e(800), acompteCents: null }, 'normal')).toEqual({ acompteCents: 0, acompteFrom: 'none', balanceCents: null })
+    expect(cfeSchedule(2026, null, null, 'normal').acompteFrom).toBe('unknown')
   })
 
   it('plans the charge on 63511, June and December, from the avis or last year’s CFE', () => {
@@ -122,7 +122,7 @@ describe('CFE of a new company (CGI art. 1477, II and 1478, II)', () => {
     // First CFE in 2027, without an acompte (no CFE in 2026)
     expect(byId(deadlines, 'cfe:2027')).toMatchObject({ date: '2027-12-15', label: 'Paiement de la CFE 2027' })
     expect(byId(deadlines, 'cfe-acompte:2027')).toBeUndefined()
-    expect(cfeSchedule({ totalCents: e(900), acompteCents: null }, null, 'half-base')).toMatchObject({ acompteCents: 0, acompteFrom: 'none', balanceCents: e(900) })
+    expect(cfeSchedule(2026, { totalCents: e(900), acompteCents: null }, null, 'half-base')).toMatchObject({ acompteCents: 0, acompteFrom: 'none', balanceCents: e(900) })
   })
 
   it('files the 1447-M-SD in May when the company says something changed', () => {
