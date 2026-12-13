@@ -247,7 +247,7 @@ export function InvoiceList({ companyId, direction }: { companyId: string; direc
                       </span>
                       <span className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span>
-                          {invoice.typeCode === '381' ? 'Avoir ' : ''}
+                          {invoice.typeCode === '381' ? 'Avoir ' : invoice.typeCode === '386' ? 'Acompte ' : ''}
                           {invoice.number ? `n°\u00a0${invoice.number}` : 'numéro à l’émission'}, <DateDisplay value={invoice.issueDate} />
                           {sale && invoiceOriginLabel(invoice.origin, invoice.createdInQonto) ? `, ${invoiceOriginLabel(invoice.origin, invoice.createdInQonto)?.toLowerCase()}` : ''}
                         </span>
@@ -286,7 +286,7 @@ export function InvoiceList({ companyId, direction }: { companyId: string; direc
                           </TableCell>
                           <TableCell>
                             <Link href={`${base}/${invoice.id}`} className="text-link underline-offset-4 hover:underline">
-                              {invoice.typeCode === '381' ? 'Avoir ' : ''}
+                              {invoice.typeCode === '381' ? 'Avoir ' : invoice.typeCode === '386' ? 'Acompte ' : ''}
                               {invoice.number ?? <span className="text-muted-foreground">À l’émission</span>}
                             </Link>
                             {sale && invoiceOriginLabel(invoice.origin, invoice.createdInQonto) ? (

@@ -60,6 +60,10 @@ export interface EInvoiceAnalysis {
   creditNote: boolean
   issueDate: string
   dueDate: string | null
+  /** Day of the delivery or of the service the document gives (BT-72), null without one. */
+  deliveryDate: string | null
+  /** A deposit invoice (facture d'acompte, type 386). */
+  deposit: boolean
   supplier: { name: string; siren: string | null; vatNumber: string | null; tiersId: string | null; auxiliaryAccountNumber: string | null }
   lines: Array<{ label: string; quantity: number; unitPriceCents: number; vatRateBp: number; totalExclTaxCents: number }>
   vatBreakdown: Array<{ vatRateBp: number; baseCents: number; vatCents: number }>
@@ -154,6 +158,8 @@ function analysisOf(invoice: ParsedEInvoice, supplier: { id: string; auxiliaryAc
     creditNote: invoice.typeCode === '381',
     issueDate: invoice.issueDate,
     dueDate: invoice.dueDate,
+    deliveryDate: invoice.deliveryDate,
+    deposit: invoice.typeCode === '386',
     supplier: {
       name: invoice.seller.name,
       siren: invoice.seller.siren,
@@ -255,6 +261,7 @@ export async function importEInvoice(companyId: string, file: EInvoiceFile, opti
           ...(invoice.reverseCharge ? { reverseCharge: invoice.reverseCharge, reverseChargeRateBp: REVERSE_CHARGE_DEFAULT_RATE_BP } : {}),
           issueDate: dayToDate(invoice.issueDate),
           dueDate: dayToDate(dueDate < invoice.issueDate ? invoice.issueDate : dueDate),
+          deliveryDate: invoice.deliveryDate ? dayToDate(invoice.deliveryDate) : null,
           sellerSiren: invoice.seller.siren,
           sellerVatNumber: invoice.seller.vatNumber,
           buyerSiren: company.siren,

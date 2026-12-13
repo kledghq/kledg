@@ -191,4 +191,44 @@ describe.skipIf(!available)('e-invoice import (PostgreSQL)', () => {
     expect(deleted.status).toBe(204)
     expect(await prisma.receiptFile.count()).toBe(0)
   })
+
+  it('imports an invoice of category AE end to end: domestic reverse charge, delivery date kept, posted with the VAT due on 44526 (GAPS 36)', async () => {
+    const xml = ciiXml(
+      sampleInvoice({
+        number: 'BTP-2026-07',
+        issueDate: '2026-05-04',
+        lines: [{ name: 'Sous-traitance gros œuvre', quantity: '1', price: '10000.00', net: '10000.00', category: 'AE', rate: '0' }],
+        vat: [{ category: 'AE', rate: '0', base: '10000.00', amount: '0.00' }],
+        taxBasis: '10000.00',
+        taxTotal: '0.00',
+        grandTotal: '10000.00',
+      }),
+    ).replace(
+      '<ram:ApplicableHeaderTradeDelivery/>',
+      '<ram:ApplicableHeaderTradeDelivery><ram:ActualDeliverySupplyChainEvent><ram:OccurrenceDateTime><udt:DateTimeString format="102">20260428</udt:DateTimeString></ram:OccurrenceDateTime></ram:ActualDeliverySupplyChainEvent></ram:ApplicableHeaderTradeDelivery>',
+    )
+    const response = await upload(books.companyId, xml, 'BTP-2026-07.xml')
+    expect(response.status).toBe(200)
+    const result = await response.json()
+    expect(result).toMatchObject({ created: true, totalExclTaxCents: 1_000_000, totalVatCents: 0, totalInclTaxCents: 1_000_000 })
+    expect(result.warnings).toEqual([expect.stringMatching(/due au compte 4452/)])
+
+    const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: result.invoiceId } })
+    expect(invoice).toMatchObject({ reverseCharge: 'DOMESTIC', reverseChargeRateBp: 2000, typeCode: '380' })
+    expect(invoice.deliveryDate?.toISOString().slice(0, 10)).toBe('2026-04-28')
+
+    // The supplier's account: the chart of the books has 6064 as its default for purchases
+    await prisma.invoiceLine.updateMany({ where: { invoiceId: invoice.id }, data: { accountCode: '6064' } })
+    const { postInvoice } = await import('@/lib/invoices/post-invoice.service')
+    const posted = await postInvoice(books.companyId, invoice.id)
+    const lines = await prisma.entryLine.findMany({ where: { accountingEntryId: posted.entryId }, select: { debit: true, credit: true, account: { select: { code: true } } } })
+    expect(lines.map((l) => [l.account.code, l.debit.toString(), l.credit.toString()]).sort((a, b) => a[0].localeCompare(b[0]))).toEqual([
+      ['401000', '0', '10000'],
+      ['44526', '0', '2000'],
+      ['445660', '2000', '0'],
+      ['6064', '10000', '0'],
+    ])
+    // A domestic reverse charge follows the rule of the operation: no entry apart, whatever the delivery date
+    expect((await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).vatDueEntryId).toBeNull()
+  })
 })

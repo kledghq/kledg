@@ -61,6 +61,8 @@ export interface RawEInvoice {
   /** BT-2 and BT-9 as yyyy-mm-dd, or null when absent or unreadable. */
   issueDate: string | null
   dueDate: string | null
+  /** BT-72 actual delivery date as yyyy-mm-dd, or null when absent or unreadable. */
+  deliveryDate: string | null
   /** BT-5. */
   currency: string | null
   seller: RawParty
@@ -106,10 +108,12 @@ export interface ParsedEInvoice {
   format: EInvoiceFormat
   specification: string | null
   number: string
-  /** 380 invoice or 381 credit note: the two types Kledg records (invoices_type_code_check). */
-  typeCode: '380' | '381'
+  /** 380 invoice, 381 credit note or 386 deposit invoice: the types Kledg records (invoices_type_code_check). */
+  typeCode: '380' | '381' | '386'
   issueDate: string
   dueDate: string | null
+  /** BT-72: the day of the delivery or of the service, when the document gives it. */
+  deliveryDate: string | null
   seller: EInvoiceParty
   buyer: EInvoiceParty
   lines: EInvoiceLine[]

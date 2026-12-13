@@ -29,7 +29,16 @@
  *   number given by the series stays with its invoice (no edit of the
  *   number or the date, no deletion: a credit note cancels it);
  *   an imported invoice keeps the document's amounts: only its accounts
- *   and natures change (updateInvoiceLineAccounts).
+ *   and natures change (updateInvoiceLineAccounts);
+ * - the delivery date (the day the goods were delivered or the service
+ *   performed) is optional; a sales invoice carries it as a mention when it
+ *   differs from the invoice date (CGI ann. II art. 242 nonies A, I, 10°,
+ *   https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000050811276:
+ *   deliveryMention), and it dates the self-assessed VAT of a reverse
+ *   charged purchase (reverse-charge.ts);
+ * - a deposit invoice (type 386) never carries the reverse charge of an
+ *   intra-Community acquisition: a deposit invoice does not make that VAT
+ *   due (CGI art. 269, 2, d, second paragraph).
  */
 
 import { Prisma, type InvoiceDirection, type InvoiceOrigin } from '@prisma/client'
@@ -52,7 +61,9 @@ import { assertOutsideRunningSeries, loadNumberingSettings, lockInvoiceNumbers, 
 import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
 import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './vat-rates'
 import { REVERSE_CHARGE_DEFAULT_RATE_BP, REVERSE_CHARGE_KINDS, reverseChargeNote, reverseChargeVatCents } from './reverse-charge'
+import { DEPOSIT_INVOICE_TYPE } from './posting-plan'
 import { ossThresholdOn } from './oss-threshold.service'
+import { vatCitation } from './vat-citations'
 import { defaultDueDate, dueDateWarning, invoiceStatus, remainingCents, type InvoiceStatus } from './status'
 import { MAX_TERMS_DAYS } from '@/lib/reports/third-parties/payment-terms'
 import { checkApprovedState } from '@/lib/approved-state/guard'
@@ -82,7 +93,10 @@ const invoiceFields = {
   number: z.string({ error: 'Numéro invalide' }).trim().min(1, 'Le numéro est requis').max(60).nullish(),
   issueDate: calendarDay('Date de facture invalide'),
   dueDate: calendarDay('Date d’échéance invalide').nullish(),
-  typeCode: z.enum(['380', '381']).default('380'),
+  /** Day of the delivery or of the service (yyyy-mm-dd); null or absent: not known, or the invoice date. */
+  deliveryDate: calendarDay('Date de livraison invalide').nullish(),
+  /** 380 invoice, 381 credit note, 386 deposit invoice (facture d'acompte). */
+  typeCode: z.enum(['380', '381', '386']).default('380'),
   label: optionalText(500),
   lines: z.array(lineSchema, { error: 'Ajoutez au moins une ligne' }).min(1, 'Ajoutez au moins une ligne').max(200, '200 lignes au plus'),
   /** A purchase whose VAT the company owes (reverse-charge.ts); null or absent: none. */
@@ -98,16 +112,56 @@ const invoiceFields = {
  */
 function reverseChargeData(
   direction: InvoiceDirection,
-  input: { reverseCharge?: (typeof REVERSE_CHARGE_KINDS)[number] | null; reverseChargeRateBp?: number | null; lines: ReadonlyArray<{ vatRateBp: number }>; issueDate: string },
+  input: { reverseCharge?: (typeof REVERSE_CHARGE_KINDS)[number] | null; reverseChargeRateBp?: number | null; lines: ReadonlyArray<{ vatRateBp: number }>; issueDate: string; typeCode?: string },
 ) {
   if (!input.reverseCharge) return { reverseCharge: null, reverseChargeRateBp: null }
   if (direction !== 'PURCHASE') throw new ValidationError('Seule une facture d’achat porte une TVA autoliquidée.')
+  if (input.typeCode === DEPOSIT_INVOICE_TYPE && input.reverseCharge === 'INTRA_EU_ACQUISITION') throw new ValidationError(DEPOSIT_INTRA_EU)
   if (input.lines.some((line) => line.vatRateBp !== 0)) {
     throw new ValidationError('Une facture en autoliquidation ne porte pas de TVA\u00a0: passez toutes ses lignes à 0 %, Kledg calcule la TVA due par la société.')
   }
   const rateBp = input.reverseChargeRateBp ?? REVERSE_CHARGE_DEFAULT_RATE_BP
   if (!isFrenchVatRateOn(rateBp, input.issueDate)) throw new ValidationError(`Le taux de ${formatVatRate(rateBp)} à autoliquider n’est pas un taux de TVA français.`)
   return { reverseCharge: input.reverseCharge, reverseChargeRateBp: rateBp }
+}
+
+/** CGI art. 269, 2, d, second paragraph: a deposit invoice does not make the VAT of an intra-Community acquisition due. */
+const DEPOSIT_INTRA_EU =
+  'Un acompte sur une acquisition intracommunautaire ne rend pas la TVA exigible (CGI art. 269, 2, d) : enregistrez la facture d’acompte sans autoliquidation, la TVA est due le 15 du mois qui suit la livraison ou à la facture définitive.'
+
+/** The delivery day to store: within ten years before and a year after the invoice (a bound on typing errors). */
+function deliveryDay(issueDay: string, typed: string | null | undefined): string | null {
+  if (!typed) return null
+  if (typed < addIsoDays(issueDay, -3653) || typed > addIsoDays(issueDay, 366)) {
+    throw new ValidationError(`La date de livraison du ${formatIsoDateFr(typed)} est trop éloignée de la date de la facture : vérifiez-la.`)
+  }
+  return typed
+}
+
+/**
+ * The mention of a sales invoice whose delivery date differs from its date
+ * (CGI ann. II art. 242 nonies A, I, 10°: "La date à laquelle est effectuée,
+ * ou achevée, la livraison de biens ou la prestation de services ou la date
+ * à laquelle est versé l'acompte [...], dans la mesure où une telle date
+ * est déterminée et qu'elle est différente de la date d'émission de la
+ * facture"). Null: no date, or the invoice date.
+ */
+export function deliveryMention(input: { typeCode: string; issueDay: string; deliveryDay: string | null }): string | null {
+  if (!input.deliveryDay || input.deliveryDay === input.issueDay) return null
+  return input.typeCode === DEPOSIT_INVOICE_TYPE
+    ? `Date de versement de l’acompte : ${formatIsoDateFr(input.deliveryDay)}`
+    : `Date de livraison ou de fin d’exécution de la prestation : ${formatIsoDateFr(input.deliveryDay)}`
+}
+
+/**
+ * What the page of a deposit invoice says: where it is booked, when its
+ * VAT is due, and what is left to do by hand on the final invoice.
+ */
+export function depositInvoiceNote(direction: InvoiceDirection, day: string): string {
+  const due = `la TVA d’un acompte sur une livraison de biens est exigible à son encaissement (${vatCitation('goodsDue', day)}), comme celle d’un acompte sur une prestation`
+  return direction === 'SALE'
+    ? `Facture d’acompte : l’acompte est comptabilisé au compte 4191 (avances et acomptes reçus), pas en produits ; ${due}. Kledg la passe au compte 44571 quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte 4191 et reprend la TVA déjà collectée sur l’acompte.`
+    : `Facture d’acompte : l’acompte est comptabilisé au compte 4091 (avances et acomptes versés), ou 238 pour une immobilisation, pas en charges ; ${due} et déductible au même moment. Kledg la passe en TVA déductible quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte 4091 et reprend la TVA déjà déduite sur l’acompte.`
 }
 
 /**
@@ -188,6 +242,8 @@ const SUMMARY_SELECT = {
   updatedAt: true,
   tiers: { select: { id: true, name: true, auxiliaryAccountNumber: true } },
   entry: { select: { id: true, entryNumber: true, status: true, lines: { where: TIERS_LINE_WHERE, select: { id: true, letteringCode: true } } } },
+  // What was written off: the credit of the tiers line of the write-off entry
+  writeOffEntry: { select: { id: true, entryNumber: true, status: true, date: true, lines: { where: TIERS_LINE_WHERE, select: { debit: true, credit: true } } } },
   payments: { select: { amount: true, entryLine: { select: { accountingEntry: { select: { date: true } } } } } },
 } satisfies Prisma.InvoiceSelect
 
@@ -211,6 +267,8 @@ export interface InvoiceSummary {
   totalVatCents: number
   totalInclTaxCents: number
   paidCents: number
+  /** Part written off as an irrecoverable receivable (write-off-invoice.service.ts); 0 without a write-off. */
+  writtenOffCents: number
   remainingCents: number
   status: InvoiceStatus
   /** Day of the latest payment recorded (the date of its entry), null without any. */
@@ -243,6 +301,7 @@ function summaryOf(row: SummaryRow): InvoiceSummary {
   const paidCents = row.payments.reduce((sum, p) => sum + cents(p.amount), 0)
   const letteringCode = row.entry?.lines.find((l) => l.letteringCode)?.letteringCode ?? null
   const lettered = letteringCode !== null
+  const writtenOffCents = row.writeOffEntry ? row.writeOffEntry.lines.reduce((sum, l) => sum + cents(l.credit) - cents(l.debit), 0) : 0
   const lastPaymentDate = row.payments.reduce<string | null>((latest, p) => {
     const paidOn = calendarDayOf(p.entryLine.accountingEntry.date) as string
     return latest === null || paidOn > latest ? paidOn : latest
@@ -261,8 +320,9 @@ function summaryOf(row: SummaryRow): InvoiceSummary {
     totalVatCents: cents(row.totalVat),
     totalInclTaxCents,
     paidCents,
-    remainingCents: row.entry ? remainingCents({ totalInclTaxCents, paidCents, lettered }) : totalInclTaxCents,
-    status: invoiceStatus({ posted: row.entry !== null, totalInclTaxCents, paidCents, lettered }),
+    writtenOffCents,
+    remainingCents: row.entry ? remainingCents({ totalInclTaxCents, paidCents, lettered, writtenOffCents }) : totalInclTaxCents,
+    status: invoiceStatus({ posted: row.entry !== null, totalInclTaxCents, paidCents, lettered, writtenOffCents }),
     lastPaymentDate,
     updatedAt: row.updatedAt.toISOString(),
     lettered,
@@ -335,6 +395,8 @@ export async function listInvoices(companyId: string, query: ListInvoicesQuery &
 
 const DETAIL_SELECT = {
   ...SUMMARY_SELECT,
+  deliveryDate: true,
+  vatDueEntry: { select: { id: true, entryNumber: true, status: true, date: true } },
   vatCountry: true,
   reverseCharge: true,
   reverseChargeRateBp: true,
@@ -386,6 +448,18 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
   return {
     ...summaryOf(row),
     provisionalNumber,
+    /** Day of the delivery or of the service, when recorded. */
+    deliveryDate: calendarDayOf(row.deliveryDate),
+    /** A sale whose delivery date differs from its date: the mention the invoice carries (CGI ann. II art. 242 nonies A, I, 10°). */
+    deliveryMention: sale ? deliveryMention({ typeCode: row.typeCode, issueDay: day, deliveryDay: calendarDayOf(row.deliveryDate) }) : null,
+    /** A deposit invoice (type 386): how it is booked and what is left to do on the final invoice. */
+    depositNote: row.typeCode === DEPOSIT_INVOICE_TYPE ? depositInvoiceNote(row.direction, day) : null,
+    /** The entry booking the self-assessed VAT on the day it was due, when it is not in the invoice's entry. */
+    vatDueEntry: row.vatDueEntry ? { ...row.vatDueEntry, date: calendarDayOf(row.vatDueEntry.date) as string } : null,
+    /** The entry writing off what was left unpaid, and its amount. */
+    writeOff: row.writeOffEntry
+      ? { entry: { id: row.writeOffEntry.id, entryNumber: row.writeOffEntry.entryNumber, status: row.writeOffEntry.status, date: calendarDayOf(row.writeOffEntry.date) as string }, amountCents: summaryOf(row).writtenOffCents }
+      : null,
     /** A sale taxed abroad while the sales taxed abroad are below the threshold of CGI art. 259 D, II, 1: right only with the option. */
     ossThresholdWarning: ossThreshold?.warning ?? null,
     /** A purchase whose VAT the company owes: the VAT Kledg books when the invoice is posted, and what to check (reverse-charge.ts). */
@@ -395,7 +469,14 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
             kind: row.reverseCharge,
             rateBp: row.reverseChargeRateBp,
             vatCents: reverseChargeVatCents(parseCents(row.totalExclTax) ?? 0, row.reverseChargeRateBp),
-            note: reverseChargeNote({ kind: row.reverseCharge, rateBp: row.reverseChargeRateBp, totalExclTaxCents: parseCents(row.totalExclTax) ?? 0, day }),
+            note: reverseChargeNote({
+              kind: row.reverseCharge,
+              rateBp: row.reverseChargeRateBp,
+              totalExclTaxCents: parseCents(row.totalExclTax) ?? 0,
+              day,
+              supplyDay: calendarDayOf(row.deliveryDate),
+              separateEntry: row.entryId ? row.vatDueEntry !== null : null,
+            }),
           }
         : null,
     /** A sale at a rate of another French territory than the seller's (vat-rates.ts); never for a sale taxed in another member state. */
@@ -649,6 +730,8 @@ export async function createInvoice(
       if (origin === 'RECORDED') await assertOutsideRunningSeries(tx, companyId, number)
     }
     const dueDate = await resolveDueDate(companyId, tiers, input.issueDate, input.dueDate)
+    const delivery = deliveryDay(input.issueDate, input.deliveryDate)
+    if (origin === 'QONTO' && input.typeCode === DEPOSIT_INVOICE_TYPE) throw new ValidationError('Kledg ne crée pas de facture d’acompte dans Qonto : numérotez-la dans Kledg, ou enregistrez une facture déjà émise.')
     const created = await tx.invoice.create({
       data: {
         companyId,
@@ -659,6 +742,7 @@ export async function createInvoice(
         ...(origin === 'QONTO' ? { source: 'QONTO' as const, qontoRequestedAt: options.qontoRequestedAt ?? new Date(), qontoDraft: options.qontoDraft ?? false } : {}),
         issueDate: dayToDate(input.issueDate),
         dueDate: dayToDate(dueDate),
+        deliveryDate: delivery ? dayToDate(delivery) : null,
         typeCode: input.typeCode,
         label: input.label ?? null,
         ...reverseChargeData(input.direction, input),
@@ -716,6 +800,14 @@ export function invoiceName(invoice: { number: string | null }): string {
 const DRAFT_ONLY = (invoice: { number: string | null }) =>
   `${invoiceName(invoice)} est comptabilisée : supprimez d’abord son écriture en brouillon (ou contre-passez-la si elle est validée) pour la modifier.`
 
+/** An edit that leaves the reverse charge as it is: still checked against the new type. */
+async function keptReverseCharge(tx: Prisma.TransactionClient, id: string, typeCode: string): Promise<Record<string, never>> {
+  if (typeCode !== DEPOSIT_INVOICE_TYPE) return {}
+  const kept = await tx.invoice.findUniqueOrThrow({ where: { id }, select: { reverseCharge: true } })
+  if (kept.reverseCharge === 'INTRA_EU_ACQUISITION') throw new ValidationError(DEPOSIT_INTRA_EU)
+  return {}
+}
+
 export async function updateInvoice(companyId: string, id: string, input: UpdateInvoiceInput): Promise<InvoiceDetail> {
   const number = await prisma.$transaction(async (tx) => {
     const current = await lockInvoice(tx, companyId, id)
@@ -759,8 +851,9 @@ export async function updateInvoice(companyId: string, id: string, input: Update
         dueDate: dayToDate(dueDate),
         typeCode: input.typeCode,
         label: input.label ?? null,
-        // Absent from the body: the invoice keeps its reverse charge (a caller that does not know the field)
-        ...(input.reverseCharge === undefined ? {} : reverseChargeData(current.direction, input)),
+        // Absent from the body: the invoice keeps its delivery date and its reverse charge (a caller that does not know the fields)
+        ...(input.deliveryDate === undefined ? {} : { deliveryDate: input.deliveryDate ? dayToDate(deliveryDay(input.issueDate, input.deliveryDate) as string) : null }),
+        ...(input.reverseCharge === undefined ? await keptReverseCharge(tx, id, input.typeCode) : reverseChargeData(current.direction, input)),
         ...partiesOf(current.direction, company, tiers),
         ...amountData(totals),
         lines: { create: lineRows(prepared, totals) },

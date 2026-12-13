@@ -43,6 +43,7 @@ export const INVOICE_MESSAGES = {
   creditNote: 'Un avoir se rembourse par une sortie d’argent : choisissez une autre catégorie.',
   notPosted: (number: string | null) => `${number ? `La facture n° ${number}` : 'Cette facture'} n’est pas encore comptabilisée : demandez à votre comptable de la comptabiliser.`,
   paid: (number: string) => `La facture n° ${number} est déjà payée.`,
+  writtenOff: (number: string | null) => `La facture n° ${number} est passée en perte : annulez d’abord le passage en perte depuis sa fiche.`,
   moneyOut: 'Un paiement de client est une entrée d’argent : choisissez une catégorie de dépense.',
 } as const
 
@@ -78,6 +79,8 @@ export async function loadOpenSalesInvoices(companyId: string): Promise<OpenInvo
       direction: 'SALE',
       typeCode: { not: '381' },
       entryId: { not: null },
+      // Written off: nothing is left to collect (lib/invoices/write-off-invoice.service.ts)
+      writeOffEntryId: null,
       entry: { lines: { none: { ...CUSTOMER_LINE, letteringCode: { not: null } } } },
     },
     select: {
@@ -131,6 +134,7 @@ export async function invoiceToPay(companyId: string, invoiceId: string, amountC
       direction: true,
       typeCode: true,
       totalInclTax: true,
+      writeOffEntryId: true,
       tiers: { select: { name: true, auxiliaryAccountNumber: true } },
       entry: { select: { lines: { where: CUSTOMER_LINE, select: { auxiliaryAccountNumber: true, letteringCode: true, account: { select: { code: true } } } } } },
       payments: { select: { amount: true } },
@@ -140,6 +144,7 @@ export async function invoiceToPay(companyId: string, invoiceId: string, amountC
   if (invoice.direction !== 'SALE') throw new ValidationError(INVOICE_MESSAGES.notASale)
   if (invoice.typeCode === '381') throw new ValidationError(INVOICE_MESSAGES.creditNote)
   if (!invoice.entry) throw new ConflictError(INVOICE_MESSAGES.notPosted(invoice.number))
+  if (invoice.writeOffEntryId) throw new ConflictError(INVOICE_MESSAGES.writtenOff(invoice.number))
   const line = invoice.entry.lines.find((l) => l.auxiliaryAccountNumber === invoice.tiers.auxiliaryAccountNumber)
   if (!line) throw new ConflictError('L’écriture de cette facture n’a plus de ligne client : demandez à votre comptable de la vérifier.')
   if (line.letteringCode) throw new ConflictError(INVOICE_MESSAGES.paid(invoice.number ?? ''))

@@ -85,6 +85,8 @@ export function readUbl(name: string, root: unknown): RawEInvoice {
     typeCode: text(root, credit ? 'CreditNoteTypeCode' : 'InvoiceTypeCode'),
     issueDate: isoDay(text(root, 'IssueDate')),
     dueDate,
+    // BT-72 actual delivery date
+    deliveryDate: all(root, 'Delivery').map((d) => isoDay(text(d, 'ActualDeliveryDate'))).find(Boolean) ?? null,
     currency,
     seller: party(child(root, 'AccountingSupplierParty', 'Party')),
     buyer: party(child(root, 'AccountingCustomerParty', 'Party')),

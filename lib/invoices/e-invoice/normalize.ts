@@ -28,6 +28,7 @@ import { isFrenchVatRateOn } from '../vat-rates'
 import { computeInvoiceTotals, formatVatRate, lineTotalCents, parseQuantity, rateToBasisPoints, totalsOfBreakdown, type VatBreakdownRow } from '../amounts'
 import { isValidSiren, isValidSiret, isValidVatNumber, normalizeIdentifier, normalizeVatNumber } from '@/lib/tiers/identifiers'
 import { REVERSE_CHARGE_DEFAULT_RATE_BP, REVERSE_CHARGE_LABELS, reverseChargeCitation, reverseChargeOfCategories } from '../reverse-charge'
+import { addIsoDays } from '@/lib/utils/date'
 import { fitsAmountColumn, formatCentsFr, parseCents } from '@/lib/utils/money'
 import type { EInvoiceLine, EInvoiceParseResult, EInvoiceParty, RawEInvoice, RawParty } from './types'
 
@@ -37,11 +38,12 @@ const MAX_LINES = 200
 /**
  * UNTDID 1001 codes Kledg records: 380 commercial invoice and 393 factored
  * invoice (an invoice paid to a factor) as invoices, 381 credit note and 396
- * factored credit note as credit notes. Corrective (384), prepayment (386)
- * and self-billed (389, 261) documents are refused: each needs a treatment
- * Kledg does not do on its own.
+ * factored credit note as credit notes, 386 prepayment invoice (facture
+ * d'acompte) as a deposit invoice. Corrective (384) and self-billed (389,
+ * 261) documents are refused: each needs a treatment Kledg does not do on
+ * its own.
  */
-const TYPE_CODES: Record<string, '380' | '381'> = { '380': '380', '393': '380', '381': '381', '396': '381' }
+const TYPE_CODES: Record<string, '380' | '381' | '386'> = { '380': '380', '393': '380', '381': '381', '396': '381', '386': '386' }
 
 /** VAT categories (UNCL 5305) whose rate is 0 when the document omits it. */
 const ZERO_RATE_CATEGORIES = new Set(['Z', 'E', 'AE', 'K', 'G', 'O'])
@@ -147,7 +149,7 @@ export function normalizeEInvoice(raw: RawEInvoice): EInvoiceParseResult {
   if (number.length > 60) return refuse('numéro de facture de plus de 60 caractères')
   const code = raw.typeCode?.trim() ?? ''
   const typeCode = TYPE_CODES[code]
-  if (!typeCode) return refuse(`document de type ${code || 'inconnu'} : Kledg importe les factures (380) et les avoirs (381)`)
+  if (!typeCode) return refuse(`document de type ${code || 'inconnu'} : Kledg importe les factures (380), les factures d’acompte (386) et les avoirs (381)`)
   if (!raw.issueDate) return refuse('date de facture absente ou illisible (BT-2)')
   const currency = raw.currency?.trim().toUpperCase()
   if (currency !== 'EUR') return refuse(`facture en ${currency || 'devise inconnue'} : Kledg importe les factures en euros`)
@@ -203,8 +205,16 @@ export function normalizeEInvoice(raw: RawEInvoice): EInvoiceParseResult {
 
   // The buyer owes the VAT (K, AE): Kledg books it with the invoice when it can tell the case (reverse-charge.ts)
   const sellerCountry = seller.address?.country ?? (seller.siren ? 'FR' : (seller.vatNumber?.slice(0, 2).toUpperCase() ?? null))
-  const reverseCharge = rows.every((row) => row.vatRateBp === 0 && row.vatCents === 0) ? reverseChargeOfCategories(breakdown.categories, sellerCountry) : null
-  if (reverseCharge) {
+  const detected = rows.every((row) => row.vatRateBp === 0 && row.vatCents === 0) ? reverseChargeOfCategories(breakdown.categories, sellerCountry) : null
+  // A deposit invoice does not make the VAT of an intra-Community acquisition due (CGI art. 269, 2, d, second paragraph)
+  const depositAcquisition = typeCode === '386' && detected === 'INTRA_EU_ACQUISITION'
+  const reverseCharge = depositAcquisition ? null : detected
+  if (typeCode === '386') {
+    warnings.push('Facture d’acompte : Kledg la comptabilise au compte 4091 (avances et acomptes versés), sa TVA est déductible au paiement de l’acompte. Sur la facture définitive, déduisez l’acompte par une écriture.')
+  }
+  if (depositAcquisition) {
+    warnings.push('Acompte sur une acquisition intracommunautaire (catégorie K) : il ne rend pas la TVA exigible (CGI art. 269, 2, d). Kledg n’autoliquide rien sur cet acompte : la TVA est due le 15 du mois qui suit la livraison, ou à la facture définitive.')
+  } else if (reverseCharge) {
     warnings.push(
       `${REVERSE_CHARGE_LABELS[reverseCharge]} : la TVA due par l’acheteur n’est pas sur la facture. Kledg la comptabilise avec la facture, à ${formatVatRate(REVERSE_CHARGE_DEFAULT_RATE_BP)}, due au compte 4452 et déduite dans la même écriture${reverseChargeCitation(reverseCharge, raw.issueDate) ? ` (${reverseChargeCitation(reverseCharge, raw.issueDate)})` : ''} : vérifiez le taux sur la facture enregistrée.`,
     )
@@ -232,8 +242,10 @@ export function normalizeEInvoice(raw: RawEInvoice): EInvoiceParseResult {
   if (!amounts.every(fitsAmountColumn)) return refuse('montant trop élevé')
 
   const dueDate = raw.dueDate && raw.dueDate >= raw.issueDate ? raw.dueDate : null
+  // BT-72, kept when plausible: within ten years before and a year after the invoice (manage-invoices.service.ts)
+  const deliveryDate = raw.deliveryDate && raw.deliveryDate >= addIsoDays(raw.issueDate, -3653) && raw.deliveryDate <= addIsoDays(raw.issueDate, 366) ? raw.deliveryDate : null
   return {
     kind: 'ok',
-    invoice: { format: raw.format, specification: raw.specification, number, typeCode, issueDate: raw.issueDate, dueDate, seller, buyer, lines, totals, reverseCharge, prepaidCents, warnings },
+    invoice: { format: raw.format, specification: raw.specification, number, typeCode, issueDate: raw.issueDate, dueDate, deliveryDate, seller, buyer, lines, totals, reverseCharge, prepaidCents, warnings },
   }
 }
