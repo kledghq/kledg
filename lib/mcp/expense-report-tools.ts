@@ -154,6 +154,7 @@ export function registerExpenseReportReadTools(server: McpServer, access: McpAcc
             receipt: l.receiptKind,
             hasReceiptFile: l.receiptAttachmentId !== null,
             mealTaker: l.mealTaker,
+            giftBeneficiary: l.giftBeneficiary,
             meal: mealOut(l.meal),
             ...(l.kind === 'MILEAGE' ? { mileage: { distanceKm: l.distanceKm, vehicle: l.vehicleType, fiscalPower: l.fiscalPower, electric: l.electric, scaleYear: l.scaleYear, priorDistanceKm: l.priorDistanceKm } } : {}),
           })),

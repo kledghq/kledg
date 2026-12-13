@@ -36,6 +36,7 @@ import { deleteFixedAsset } from '@/lib/fixed-assets/delete-fixed-asset.service'
 import { getFixedAsset } from '@/lib/fixed-assets/read-fixed-assets.service'
 import { deleteDepreciationRecord, postDepreciationRecord } from '@/lib/fixed-assets/manage-depreciation-records.service'
 import { cancelDisposal, previewDisposal, recordDisposal, RecordDisposalSchema } from '@/lib/fixed-assets/record-disposal.service'
+import { VatChangeOfUseBodySchema, prepareVatChangeOfUse } from '@/lib/vat-deduction/prepare-fixed-asset-regularisation.service'
 import { fullControlTool, type RegisterTool } from './define'
 import { companyLock, expenseReportTarget, invoiceTarget, rowTargets } from './fingerprint'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
@@ -382,26 +383,39 @@ const autoLetterTool = fullControlTool({
 const manageFixedAssetTool = fullControlTool({
   name: 'manage_fixed_asset',
   title: 'Modifier ou supprimer une immobilisation',
-  description: `Action update changes the fields given of a fixed asset (label, dates, values, depreciation method, duration or rate, coefficient, disposal date, accounts by number in the current fiscal year, paid, active); action delete deletes it with its depreciation records and its draft depreciation entries, refused while validated depreciation entries exist (reverse them, or record a disposal instead). Create one with create_fixed_asset. ${ACTS_AS_USER} Action delete is high impact: ${TWO_STEP}`,
+  description: `Action update changes the fields given of a fixed asset (label, dates, values, depreciation method, duration or rate, coefficient, disposal date, accounts by number in the current fiscal year, paid, active, entry mode acquisitionType, acquiredUsed, initialVat and the three reference VAT coefficients in whole percents); the result carries pcgWarnings, the warnings of the legal checks of the plan; action delete deletes it with its depreciation records and its draft depreciation entries, refused while validated depreciation entries exist (reverse them, or record a disposal instead); action vat_change records a change of use until 2026 (vatChange: day, kind admission_change or taxation_change, newPercent): it computes the global regularisation of the VAT deducted on the asset (CGI ann. II art. 207, III, 1, 3° and 4°), prepares it as a DRAFT on the day of the change, reference COEF-TVA-USAGE-<asset>-<day> (44562 / 758 or 6352 / 44562), and replaces the reference coefficient of the asset (art. 207, V, 2); refused (409) from 2027, where the yearly computation takes the new use (CIBS art. L223-34). Create one with create_fixed_asset. ${ACTS_AS_USER} Action delete is high impact: ${TWO_STEP}`,
   input: {
-    action: z.enum(['update', 'delete']),
+    action: z.enum(['update', 'delete', 'vat_change']),
     fixedAssetId: z.string().min(1).max(64).describe('From list_fixed_assets.'),
+    vatChange: z
+      .object({
+        date: z.string().max(10).describe('Day of the change, yyyy-mm-dd.'),
+        kind: z.enum(['admission_change', 'taxation_change']).describe('admission_change: the rules change the coefficient d’admission (3°); taxation_change: the asset serves taxed operations in another proportion (4°).'),
+        newPercent: z.number().int().min(0).max(100).describe('New coefficient, whole percent.'),
+      })
+      .optional()
+      .describe('Action vat_change.'),
     fields: assistantInput(UpdateFixedAssetSchema.omit({ assetAccountId: true, depreciationAccountId: true, expenseAccountId: true })).optional(),
     assetAccountCode: z.string().max(20).optional(),
     depreciationAccountCode: z.string().max(20).optional(),
     expenseAccountCode: z.string().max(20).optional(),
   },
   permission: { ledger: ['manage'] },
+  actions: { vat_change: { ledger: ['manage'], entries: ['create'] } },
   amounts: 'euros',
   units: 'Dates as yyyy-mm-dd, rates in percent, durations in years.',
-  never: 'deletes or changes a validated depreciation entry.',
+  never: 'deletes or changes a validated depreciation entry, or validates the draft of a VAT regularisation.',
   targetState: ({ companyId, fixedAssetId }) => [companyLock(companyId), ...rowTargets('fixed_assets', companyId, fixedAssetId)],
   confirmation: true,
   highImpactActions: ['delete'],
   destructive: true,
-  preview: async ({ companyId, action, fixedAssetId }) => ({ action, fixedAsset: forAssistant(await getFixedAsset(companyId, fixedAssetId)) }),
-  async execute({ companyId, action, fixedAssetId, fields, assetAccountCode, depreciationAccountCode, expenseAccountCode }) {
+  async preview({ companyId, action, fixedAssetId, vatChange }) {
+    if (action === 'vat_change') return { action, ...(forAssistant(await prepareVatChangeOfUse(companyId, fixedAssetId, routeBody(VatChangeOfUseBodySchema, { ...vatChange, dryRun: true }), { source: 'mcp' })) as object) }
+    return { action, fixedAsset: forAssistant(await getFixedAsset(companyId, fixedAssetId)) }
+  },
+  async execute({ companyId, action, fixedAssetId, vatChange, fields, assetAccountCode, depreciationAccountCode, expenseAccountCode }) {
     if (action === 'delete') return { action, deletedDraftEntries: await deleteFixedAsset(companyId, fixedAssetId) }
+    if (action === 'vat_change') return { action, ...(forAssistant(await prepareVatChangeOfUse(companyId, fixedAssetId, routeBody(VatChangeOfUseBodySchema, { ...vatChange }), { source: 'mcp' })) as object) }
     const codes = [assetAccountCode, depreciationAccountCode, expenseAccountCode].filter((c): c is string => Boolean(c))
     const fiscalYear = codes.length ? await getActiveFiscalYear(companyId) : null
     if (codes.length && !fiscalYear) throw new ValidationError('Aucun exercice ouvert pour retrouver les comptes.')
@@ -450,7 +464,7 @@ const manageDepreciationRecordTool = fullControlTool({
 const recordDisposalTool = fullControlTool({
   name: 'record_fixed_asset_disposal',
   title: "Enregistrer la sortie d'une immobilisation",
-  description: `Action record records the exit of an intangible or tangible fixed asset (accounts 20 to 23): day, kind (sale, scrap, destruction), sale price or compensation excluding VAT in euros, and whether a sale invoice already books the price (priceRecorded). It computes the net book value (depreciation runs to the day of exit), the gain or loss and its tax character (short or long term: everything short term under IS; CGI art. 39 duodecies under IR), and prepares the exit entry as a DRAFT in the OD journal (28 and 657 debit, 2x credit; 462 debit and 757 credit for a price not booked yet), replacing an earlier draft. The preview shows all of it with the warnings (allowance of the year not booked, VAT, impairment, grant). Action cancel deletes the draft and puts the asset back. Both are refused (409) once the exit entry is validated: reverse it first. ${ACTS_AS_USER} ${TWO_STEP}`,
+  description: `Action record records the exit of an intangible or tangible fixed asset (accounts 20 to 23) or of titres de participation (261, 266): day, kind (sale, scrap, destruction), sale price or compensation excluding VAT in euros, whether a sale invoice already books the price (priceRecorded), and for a sale whether it bears VAT (saleSubjectToVat). It computes the net book value (depreciation runs to the day of exit), the gain or loss and its tax character (short or long term: everything short term under IS; CGI art. 39 duodecies under IR), and prepares the exit entry as a DRAFT in the OD journal (28 and 657 debit, 2x credit; 462 debit and 757 credit for a price not booked yet), replacing an earlier draft. When the VAT borne is recorded on the asset and the exit falls inside its regularisation period, it also computes the global VAT regularisation (CGI ann. II art. 207, III; from 2027 the residual tax of CIBS art. L223-29 and L223-35 to L223-42) and prepares it as a second DRAFT on the day of exit, reference COEF-TVA-SORTIE-<asset> (44562 / 758 for a complement, 6352 / 44562 for VAT paid back): vatRegularisation, vatLines, vatEntry. The preview shows all of it with the warnings (allowance of the year not booked, VAT, impairment, grant). Action cancel deletes the drafts and puts the asset back. Both are refused (409) once the exit entry is validated: reverse it first. ${ACTS_AS_USER} ${TWO_STEP}`,
   input: {
     action: z.enum(['record', 'cancel']),
     fixedAssetId: z.string().min(1).max(64).describe('From list_fixed_assets.'),
@@ -458,6 +472,7 @@ const recordDisposalTool = fullControlTool({
     kind: z.enum(['sale', 'scrap', 'destruction']).optional().describe('Action record.'),
     price: z.number().min(0).optional().describe('Sale price or compensation excluding VAT, in euros; omit for none.'),
     priceRecorded: z.boolean().optional().describe('A sale invoice already credits 757 with the price: the entry leaves it out.'),
+    saleSubjectToVat: z.boolean().optional().describe('Kind sale: true when the sale bears VAT on its whole price, false for a sale without VAT. Decides the VAT regularisation; read as true when omitted, the other amount being given in the warnings.'),
   },
   permission: { ledger: ['manage'] },
   actions: { record: { ledger: ['manage'], entries: ['create'] }, cancel: { ledger: ['manage'], entries: ['delete'] } },
@@ -467,14 +482,14 @@ const recordDisposalTool = fullControlTool({
   targetState: ({ companyId, fixedAssetId }) => [companyLock(companyId), ...rowTargets('fixed_assets', companyId, fixedAssetId)],
   confirmation: true,
   destructive: true,
-  async preview({ companyId, action, fixedAssetId, disposalDate, kind, price, priceRecorded }) {
+  async preview({ companyId, action, fixedAssetId, disposalDate, kind, price, priceRecorded, saleSubjectToVat }) {
     if (action === 'cancel') return { action, fixedAsset: forAssistant(await getFixedAsset(companyId, fixedAssetId)) }
-    const body = routeBody(RecordDisposalSchema, { disposalDate, kind, price, priceRecorded })
+    const body = routeBody(RecordDisposalSchema, { disposalDate, kind, price, priceRecorded, saleSubjectToVat })
     return { action, ...(forAssistant(await previewDisposal(companyId, fixedAssetId, body)) as object) }
   },
-  async execute({ companyId, action, fixedAssetId, disposalDate, kind, price, priceRecorded }) {
+  async execute({ companyId, action, fixedAssetId, disposalDate, kind, price, priceRecorded, saleSubjectToVat }) {
     if (action === 'cancel') return { action, ...(await cancelDisposal(companyId, fixedAssetId)) }
-    const body = routeBody(RecordDisposalSchema, { disposalDate, kind, price, priceRecorded })
+    const body = routeBody(RecordDisposalSchema, { disposalDate, kind, price, priceRecorded, saleSubjectToVat })
     return { action, ...(forAssistant(await recordDisposal(companyId, fixedAssetId, body)) as object) }
   },
   audit: ({ action, fixedAssetId, kind }) => ({ action, fixedAssetId, kind: kind ?? null }),

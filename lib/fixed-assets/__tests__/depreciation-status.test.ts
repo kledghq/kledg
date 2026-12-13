@@ -42,6 +42,7 @@ const asset = {
   vatLiabilityPercent: null,
   vatTaxationPercent: null,
   vatAdmissionPercent: null,
+  acquisitionType: 'purchase',
   createdAt: day('2025-03-15'),
   updatedAt: day('2025-03-15'),
 } satisfies DepreciationStatusInput['fixedAsset']

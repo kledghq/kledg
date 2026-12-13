@@ -25,7 +25,14 @@
  *   triggers the global regularisation of CGI ann. II art. 207, III,
  *   computed when the VAT borne is recorded on the asset
  *   (fixed_assets.initialVat), flagged otherwise. From 2027-01-01 the exit
- *   is a "réaffectation" of CIBS art. L223-35: flagged, not computed.
+ *   is a "réaffectation" of CIBS art. L223-35: the residual tax of the
+ *   years left is fully deductible on a sale subject to VAT (art. L223-41)
+ *   and not deductible otherwise (art. L223-42), the right passing to a
+ *   buyer who holds the asset as an investment good (art. L223-39, 2°).
+ *   Either way the regularisation gets its own draft entry on the day of
+ *   exit, reference "COEF-TVA-SORTIE-<asset>" (44562 with 758 or 6352,
+ *   lib/vat-deduction/prepare-fixed-asset-regularisation.service.ts),
+ *   replaced with the exit and deleted when the exit is cancelled.
  */
 
 import type { Prisma } from '@prisma/client'
@@ -51,7 +58,17 @@ import {
   type DisposalPreview,
 } from './disposal'
 import { amountCents, dateOf } from './inputs'
-import { disposalVatRegularisation, exitInsideVatPeriod, INVESTMENT_GOODS_REGIME_START, type DisposalVatEvent, type VatFollowedAsset } from '@/lib/vat-deduction/fixed-asset-regularisation'
+import {
+  disposalVatRegularisation,
+  exitInsideVatPeriod,
+  fixedAssetVatExitReference,
+  INVESTMENT_GOODS_REGIME_START,
+  residualTaxOnExit,
+  vatRegularisationLines,
+  type DisposalVatEvent,
+  type VatFollowedAsset,
+} from '@/lib/vat-deduction/fixed-asset-regularisation'
+import { deleteVatRegularisationDraftInTx, syncVatRegularisationDraftInTx } from '@/lib/vat-deduction/prepare-fixed-asset-regularisation.service'
 import { FIXED_ASSET_NOT_FOUND } from './read-fixed-assets.service'
 
 export type { DisposalPreview }
@@ -68,7 +85,7 @@ export const RecordDisposalSchema = z.object({
   price: z.union([z.number(), z.string()], { error: 'Prix de cession invalide' }).nullish(),
   /** The price is already booked (sale invoice crediting 757): the entry leaves it out. */
   priceRecorded: z.boolean({ error: 'Indicateur de prix comptabilisé invalide' }).nullish(),
-  /** The sale is subject to VAT on its whole price (CGI ann. II art. 207, III, 1, 2°); false for a sale without VAT (1°). Read for the VAT regularisation only. */
+  /** The sale is subject to VAT on its whole price (CGI ann. II art. 207, III, 1, 2°; from 2027 it opens a right to deduct, CIBS art. L223-41); false for a sale without VAT (1°; CIBS art. L223-42). Read for the VAT regularisation only; a sale is read as subject to VAT when absent. */
   saleSubjectToVat: z.boolean({ error: 'Indicateur de vente soumise à la TVA invalide' }).nullish(),
   /** Only compute: nothing is written. */
   dryRun: z.boolean({ error: 'Indicateur de simulation invalide' }).nullish(),
@@ -238,9 +255,57 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
     const ART_207 = 'CGI, annexe II, art. 207, III'
     if (exitInsideVatPeriod(followed, disposalDate)) {
       if (disposalDate >= INVESTMENT_GOODS_REGIME_START) {
-        warnings.push(
-          "TVA : la sortie d'un bien d'investissement pendant sa période de déduction est une réaffectation (CIBS, art. L223-35), qui clôt la période à la fin de l'année (art. L223-37). Kledg ne calcule pas la taxe résiduelle (art. L223-38 à L223-40) : vérifiez-la avec votre conseil.",
-        )
+        const CIBS = 'CIBS, art. L223-35'
+        if (input.kind === 'destruction') {
+          warnings.push(
+            "TVA : la destruction d'un bien d'investissement pendant sa période de déduction lui fait perdre cette qualification (CIBS, art. L223-35, 1°) : la taxe résiduelle reste déductible comme celle d'un autre bien (art. L223-38), et une destruction qui n'est pas étrangère à l'activité, ou un vol, ne rompt pas le lien avec les opérations de la société (art. L221-17). Kledg ne calcule aucun reversement : conservez la preuve de la destruction.",
+          )
+        } else if (followed.initialVatCents <= 0) {
+          warnings.push(
+            `TVA : la sortie d'un bien d'investissement pendant sa période de déduction est une réaffectation (${CIBS}), qui clôt la période à la fin de l'année (art. L223-37). La taxe résiduelle des années restantes est intégralement déductible si la cession ouvre droit à déduction (art. L223-41), non déductible sinon (art. L223-42). Renseignez la TVA supportée à l'acquisition sur la fiche pour que Kledg la calcule.`,
+          )
+        } else {
+          const event: DisposalVatEvent = input.kind !== 'sale' ? 'no_longer_taxable' : input.saleSubjectToVat === false ? 'sale_without_vat' : 'sale_with_vat'
+          const residual = residualTaxOnExit(followed, disposalDate, event)
+          if (residual) {
+            vatRegularisation = {
+              regime: 'cibs-l223-35',
+              event,
+              remainingYears: residual.remainingYears,
+              regularisationCents: residual.regularisationCents,
+              certificateVatCents: residual.transferableCents,
+              residualCents: residual.residualCents,
+            }
+            const years = `${residual.remainingYears} ${residual.remainingYears > 1 ? 'années restantes' : 'année restante'}`
+            const what =
+              event === 'sale_with_vat'
+                ? 'cession ouvrant droit à déduction : intégralement déductible, art. L223-41'
+                : event === 'sale_without_vat'
+                  ? "cession n'ouvrant pas droit à déduction : non déductible, art. L223-42, 1°"
+                  : "mise au rebut : le bien n'a plus de lien avec les opérations de la société, non déductible, art. L223-35, 5° et L223-42, 2°"
+            const outcome =
+              residual.regularisationCents === 0
+                ? "aucune régularisation de la TVA déduite à l'acquisition"
+                : `${residual.regularisationCents > 0 ? 'déduction complémentaire' : 'reversement'} de ${formatCentsFr(Math.abs(residual.regularisationCents))}, à porter sur la déclaration de TVA ; son écriture est préparée en brouillon avec la sortie`
+            warnings.push(
+              `TVA : réaffectation d'un bien d'investissement (${CIBS}) : taxe résiduelle de ${formatCentsFr(residual.residualCents)} (${years}, art. L223-29 ; ${what}) : ${outcome}. La période de déduction s'achève à la fin de l'année (art. L223-37).`,
+            )
+            if (residual.transferableCents > 0) {
+              warnings.push(
+                `TVA : si l'acquéreur est un assujetti pour lequel le bien est un bien d'investissement, la taxe résiduelle de ${formatCentsFr(residual.transferableCents)} est réputée supportée par lui, qui la déduit sur sa propre période (CIBS, art. L223-39, 2° et L223-40).`,
+              )
+            }
+            if (input.kind === 'sale' && input.saleSubjectToVat == null) {
+              const other = residualTaxOnExit(followed, disposalDate, 'sale_without_vat')
+              if (other && other.regularisationCents !== residual.regularisationCents) {
+                warnings.push(`TVA : si la cession n'ouvre pas droit à déduction, le reversement est de ${formatCentsFr(Math.abs(other.regularisationCents))} (CIBS, art. L223-42, 1°).`)
+              }
+            }
+            if (input.kind === 'scrap') {
+              warnings.push("TVA : une destruction qui n'est pas étrangère à l'activité, ou un vol, ne rompt pas ce lien (CIBS, art. L221-17) : enregistrez alors une destruction.")
+            }
+          }
+        }
       } else if (input.kind === 'destruction') {
         warnings.push(`TVA : aucune régularisation de la TVA déduite n'est due pour un bien détruit, s'il est justifié de la destruction (${ART_207}, 4) : conservez-en la preuve.`)
       } else if (followed.initialVatCents <= 0) {
@@ -251,7 +316,7 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
         const event: DisposalVatEvent = input.kind !== 'sale' ? 'no_longer_taxable' : input.saleSubjectToVat === false ? 'sale_without_vat' : 'sale_with_vat'
         const computed = disposalVatRegularisation(followed, disposalDate, event)
         if (computed) {
-          vatRegularisation = { event, remainingYears: computed.remainingYears, regularisationCents: computed.regularisationCents, certificateVatCents: computed.certificateVatCents }
+          vatRegularisation = { regime: 'cgi-ann2-207', event, remainingYears: computed.remainingYears, regularisationCents: computed.regularisationCents, certificateVatCents: computed.certificateVatCents, residualCents: null }
           const amount = formatCentsFr(Math.abs(computed.regularisationCents))
           const years = `${computed.remainingYears} ${computed.remainingYears > 1 ? 'années restantes' : 'année restante'}`
           const what =
@@ -264,7 +329,7 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
             warnings.push(`TVA : aucune régularisation de la TVA déduite à l'acquisition (${what}, ${years}, ${ART_207}).`)
           } else {
             warnings.push(
-              `TVA : régularisation globale de la TVA déduite à l'acquisition (${what}, ${years}, ${ART_207}) : ${computed.regularisationCents > 0 ? 'déduction complémentaire' : 'reversement'} de ${amount}, à porter sur la déclaration de TVA${computed.certificateVatCents > 0 ? ` ; l'attestation remise à l'acquéreur peut mentionner ${formatCentsFr(computed.certificateVatCents)} de TVA (III, 3)` : ''}. Kledg ne prépare pas cette écriture.`,
+              `TVA : régularisation globale de la TVA déduite à l'acquisition (${what}, ${years}, ${ART_207}) : ${computed.regularisationCents > 0 ? 'déduction complémentaire' : 'reversement'} de ${amount}, à porter sur la déclaration de TVA${computed.certificateVatCents > 0 ? ` ; l'attestation remise à l'acquéreur peut mentionner ${formatCentsFr(computed.certificateVatCents)} de TVA (III, 3)` : ''}. Son écriture est préparée en brouillon avec la sortie.`,
             )
           }
           if (input.kind === 'sale' && input.saleSubjectToVat == null) {
@@ -295,8 +360,10 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
     taxation: taxation.explanation,
     lines,
     vatRegularisation,
+    vatLines: vatRegularisationLines(vatRegularisation?.regularisationCents ?? 0),
     warnings,
     entry: null,
+    vatEntry: null,
   }
 }
 
@@ -353,7 +420,25 @@ export async function recordDisposal(companyId: string, fixedAssetId: string, in
         },
       })
       const entry = await tx.accountingEntry.findUniqueOrThrow({ where: { id: created.id }, select: { id: true, entryNumber: true } })
-      return { ...preview, entry }
+      // The regularisation of the VAT deducted on the asset, as its own draft on the day of exit
+      const vat = await syncVatRegularisationDraftInTx(tx, companyId, {
+        fiscalYearId: preview.fiscalYear.id,
+        date: preview.disposalDate,
+        description: `Régularisation de TVA - ${preview.kindLabel} - ${asset.label}`,
+        reference: fixedAssetVatExitReference(asset.id),
+        regularisationCents: preview.vatRegularisation?.regularisationCents ?? 0,
+      })
+      const warnings =
+        vat.status === 'validated'
+          ? [...preview.warnings, `TVA : l'écriture de régularisation n° ${vat.entryNumber} est déjà validée, Kledg ne la modifie pas : contre-passez-la si la sortie change son montant.`]
+          : preview.warnings
+      return {
+        ...preview,
+        warnings,
+        entry,
+        vatLines: vat.lines.length > 0 ? vat.lines : preview.vatLines,
+        vatEntry: vat.entryId && vat.entryNumber ? { id: vat.entryId, entryNumber: vat.entryNumber, status: vat.status === 'validated' ? ('validated' as const) : ('draft' as const) } : null,
+      }
     },
     { maxWait: 10_000, timeout: 60_000 },
   )
@@ -362,9 +447,11 @@ export async function recordDisposal(companyId: string, fixedAssetId: string, in
 /**
  * Cancels the exit: deletes its draft entry and puts the asset back in the
  * assets (no date, kind or price). Refused once the entry is validated and
- * not reversed. Returns whether a draft entry was deleted.
+ * not reversed. Returns whether a draft entry was deleted, and whether the
+ * draft of the VAT regularisation was (a validated one stays: it is
+ * corrected by contre-passation).
  */
-export async function cancelDisposal(companyId: string, fixedAssetId: string): Promise<{ deletedEntry: boolean }> {
+export async function cancelDisposal(companyId: string, fixedAssetId: string): Promise<{ deletedEntry: boolean; deletedVatEntry: boolean }> {
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "fixed_assets" WHERE "id" = ${fixedAssetId} AND "companyId" = ${companyId} FOR UPDATE`
     const asset = await loadAsset(tx, companyId, fixedAssetId)
@@ -379,6 +466,7 @@ export async function cancelDisposal(companyId: string, fixedAssetId: string): P
     })
     const draft = asset.disposalEntry?.status === 'draft' ? asset.disposalEntry.id : null
     if (draft) await tx.accountingEntry.deleteMany({ where: { id: draft, companyId, status: 'draft' } })
-    return { deletedEntry: draft !== null }
+    const deletedVatEntry = await deleteVatRegularisationDraftInTx(tx, companyId, fixedAssetVatExitReference(asset.id))
+    return { deletedEntry: draft !== null, deletedVatEntry }
   })
 }

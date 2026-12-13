@@ -59,7 +59,16 @@ const VIEW = {
     entryDate: '2027-03-31',
     draft: { reference: 'COEF-TVA-2026', status: 'none', entryId: null, entryNumber: null },
   },
-  fixedAssets: { rows: [], totalCents: 0 },
+  fixedAssets: {
+    rows: [],
+    totalCents: 0,
+    complementCents: 0,
+    reversalCents: 0,
+    drafts: {
+      complement: { reference: 'COEF-TVA-IMMO-2026-COMP', status: 'none', entryId: null, entryNumber: null },
+      reversal: { reference: 'COEF-TVA-IMMO-2026-REV', status: 'none', entryId: null, entryNumber: null },
+    },
+  },
   settings: { estimatedTaxationPercent: null, assujettissementPercent: 100, incurredVatCents: null, note: null },
   accountSettings: [],
   hints: ['Des ventes sans TVA ni exonération sont à classer.'],
@@ -112,5 +121,51 @@ describe('coefficient de déduction page', () => {
     const post = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST')
     expect(String(post?.[0])).toBe('/api/companies/c1/vat-deduction/regularisation')
     expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ year: 2026 })
+  })
+
+  it('lets an accountant prepare the drafts of the fixed assets (CGI ann. II art. 207, II)', async () => {
+    const user = userEvent.setup()
+    const row = {
+      fixedAssetId: 'fa1',
+      label: 'Presse',
+      assetAccountCode: '215400',
+      regime: 'cgi-ann2-207',
+      firstYear: 2023,
+      lastYear: 2027,
+      initialVatCents: 2_000_000,
+      referenceDeductionPercent: 80,
+      yearDeductionPercent: 60,
+      due: true,
+      regularisationCents: -80_000,
+      deductibleCents: null,
+      deadline: '2027-04-24',
+    }
+    const view = {
+      ...VIEW,
+      fixedAssets: {
+        ...VIEW.fixedAssets,
+        rows: [row],
+        totalCents: -80_000,
+        reversalCents: 80_000,
+        drafts: { ...VIEW.fixedAssets.drafts, reversal: { reference: 'COEF-TVA-IMMO-2026-REV', status: 'draft', entryId: 'e9', entryNumber: 'OD-12' } },
+      },
+    }
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
+      init?.method === 'POST' ? respond(200, { year: 2026, complementCents: 0, reversalCents: 80_000, drafts: [], message: 'Régularisations des immobilisations préparées' }) : respond(200, view),
+    )
+    renderAs('accountant')
+    expect(await screen.findByRole('link', { name: /COEF-TVA-IMMO-2026-REV \(brouillon OD-12\)/ })).toHaveAttribute('href', '/c1/entries/e9')
+    await user.click(screen.getByRole('button', { name: 'Préparer les écritures des immobilisations' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Régularisations des immobilisations préparées'))
+    const post = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST')
+    expect(String(post?.[0])).toBe('/api/companies/c1/vat-deduction/fixed-assets')
+    expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ year: 2026 })
+  })
+
+  it('does not offer the drafts of the fixed assets to a viewer', async () => {
+    fetchMock.mockImplementation(async () => respond(200, { ...VIEW, fixedAssets: { ...VIEW.fixedAssets, rows: [{ fixedAssetId: 'fa1', label: 'Presse', assetAccountCode: '215400', regime: 'cgi-ann2-207', firstYear: 2023, lastYear: 2027, initialVatCents: 2_000_000, referenceDeductionPercent: 80, yearDeductionPercent: 60, due: true, regularisationCents: -80_000, deductibleCents: null, deadline: null }] } }))
+    renderAs('viewer')
+    expect(await screen.findByRole('heading', { level: 2, name: 'Immobilisations 2026' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Préparer les écritures des immobilisations' })).not.toBeInTheDocument()
   })
 })

@@ -28,9 +28,13 @@
  *      expense report never is;
  *    - 3°: goods given away, except goods of very low value: 73 € TTC per
  *      beneficiary and per year since 12 June 2021, 69 € from 13 June 2016,
- *      65 € before (CGI ann. IV art. 28-00 A). Kledg checks the line on
- *      its date: enter one line per beneficiary, and it does not add up
- *      the gifts one beneficiary received in the year.
+ *      65 € before (CGI ann. IV art. 28-00 A: "par objet et par an pour
+ *      un même bénéficiaire"). A line is first checked alone, on its date.
+ *      When it names its beneficiary (expense_lines.giftBeneficiary), the
+ *      gifts of the calendar year to that beneficiary are added up
+ *      (gift-ceiling.ts: this report and the validated ones) and the
+ *      ceiling applies to that total; without one, the line alone is
+ *      checked and the reason says so.
  *    In the current text 4° (alcohol advertising) is repealed; transport of
  *    persons is 5° and lodging 2°, as in BOI-TVA-DED-30-30-10 and -30.
  * 5. Fuel of a passenger car (CGI art. 298, 4, 1°; CIBS art. L221-38 from
@@ -90,6 +94,12 @@ export interface RecoveryInput {
   mileage?: boolean
   /** Day of the expense (yyyy-mm-dd): dates the gift ceiling; absent, today's ceiling. */
   date?: string
+  /**
+   * A gift with a named beneficiary: the gifts of the calendar year to that
+   * beneficiary, this one included, TTC (gift-ceiling.ts). Absent or null:
+   * the beneficiary is not given, the line is checked alone.
+   */
+  giftYearTotalInclTaxCents?: number | null
 }
 
 export type RecoveryReason =
@@ -103,6 +113,8 @@ export type RecoveryReason =
   | 'passenger-transport'
   | 'staff-lodging'
   | 'gift-over-73'
+  | 'gift-year-over-ceiling'
+  | 'gift-no-beneficiary'
   | 'coefficient'
 
 export interface Recovery {
@@ -122,6 +134,10 @@ export const RECOVERY_LABELS: Record<RecoveryReason, string> = {
   'passenger-transport': 'Transport de personnes\u00a0: TVA non récupérable (CGI ann. II art. 206, IV, 2, 5°)',
   'staff-lodging': 'Hébergement des dirigeants ou du personnel\u00a0: TVA non récupérable (CGI ann. II art. 206, IV, 2, 2°)',
   'gift-over-73': 'Cadeau au-delà du plafond des biens de très faible valeur (73 € TTC par bénéficiaire et par an depuis le 12 juin 2021)\u00a0: TVA non récupérable (CGI ann. II art. 206, IV, 2, 3°)',
+  'gift-year-over-ceiling':
+    'Cadeaux de l’année à ce bénéficiaire au-delà du plafond des biens de très faible valeur (73 € TTC par an pour un même bénéficiaire, notes validées comprises)\u00a0: TVA non récupérable (CGI ann. IV art. 28-00 A\u00a0; CGI ann. II art. 206, IV, 2, 3°)',
+  'gift-no-beneficiary':
+    'TVA récupérable si les cadeaux de l’année à ce bénéficiaire ne dépassent pas 73 € TTC (CGI ann. IV art. 28-00 A)\u00a0: indiquez le bénéficiaire pour que Kledg les additionne',
   coefficient: 'TVA récupérable au coefficient de déduction de la société (CGI ann. II art. 205 et 206)',
 }
 
@@ -150,9 +166,14 @@ export function recoverableVatByRule(vatRule: VatRule, input: Omit<RecoveryInput
       return { recoverableVatCents: 0, reason: 'passenger-transport' }
     case 'staff-lodging':
       return { recoverableVatCents: 0, reason: 'staff-lodging' }
-    case 'gift':
-      if (input.amountInclTaxCents > giftMaxInclTaxCents(input.date)) return { recoverableVatCents: 0, reason: 'gift-over-73' }
+    case 'gift': {
+      const ceiling = giftMaxInclTaxCents(input.date)
+      if (input.amountInclTaxCents > ceiling) return { recoverableVatCents: 0, reason: 'gift-over-73' }
+      const yearTotal = input.giftYearTotalInclTaxCents
+      if (yearTotal === undefined || yearTotal === null) return { recoverableVatCents: input.vatCents, reason: 'gift-no-beneficiary' }
+      if (yearTotal > ceiling) return { recoverableVatCents: 0, reason: 'gift-year-over-ceiling' }
       return { recoverableVatCents: input.vatCents, reason: 'full' }
+    }
     case 'fuel':
       return { recoverableVatCents: percentOf(input.vatCents, FUEL_RECOVERY_PERCENT), reason: 'fuel-80' }
     case 'fuel-gas':

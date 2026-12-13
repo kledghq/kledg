@@ -15,6 +15,8 @@
  *   as lib/invoices/posting-plan.ts does; the charge of the line is TTC
  *   minus the recoverable VAT: VAT the company cannot recover is part of
  *   what the expense costs it.
+ * - A gift line naming its beneficiary is checked against the ceiling on
+ *   the gifts of the year to that beneficiary (gift-ceiling.ts).
  * - A mileage line is paid by the scale (mileage-scale.ts), without VAT.
  * - The report owes the claimant the sum of the TTC amounts; its charges
  *   and its recoverable VAT add up to that sum to the cent.
@@ -50,6 +52,10 @@ export interface LineInput {
   deductionPercent?: number | null
   /** The company is under the franchise on the line's day (CGI art. 293 B): nothing recovered. */
   franchise?: boolean
+  /** Who received a gift line (gift-ceiling.ts); null: not given. */
+  giftBeneficiary?: string | null
+  /** Gifts of the year to that beneficiary, this one included (assignGiftTotals); null: checked alone. */
+  giftYearTotalInclTaxCents?: number | null
 }
 
 export interface ComputedLine {
@@ -116,7 +122,7 @@ export function computeLine(line: LineInput, company: { vatExempt: boolean }): C
   else if (Math.abs(vat - computed) > VAT_TOLERANCE_CENTS) {
     error = `La TVA ne correspond pas au taux\u00a0: environ ${formatCentsFr(computed)} pour ce montant. Une note à deux taux se saisit sur deux lignes.`
   }
-  const recovery = recoverableVat({ category: line.category, date: line.date, receiptKind: line.receiptKind, amountInclTaxCents: amount, vatCents: error ? 0 : vat, vatExempt: company.vatExempt || line.franchise === true })
+  const recovery = recoverableVat({ category: line.category, date: line.date, receiptKind: line.receiptKind, amountInclTaxCents: amount, vatCents: error ? 0 : vat, vatExempt: company.vatExempt || line.franchise === true, giftYearTotalInclTaxCents: line.giftYearTotalInclTaxCents ?? null })
   const coefficient = line.deductionPercent ?? null
   const partial = coefficient !== null && coefficient < 100 && recovery.recoverableVatCents > 0
   const recoverableVatCents = partial ? percentHalfUp(recovery.recoverableVatCents, coefficient) : recovery.recoverableVatCents

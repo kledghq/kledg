@@ -43,6 +43,8 @@ const fixedAssetFields = {
   vatLiabilityPercent: numeric("Coefficient d'assujettissement de référence"),
   vatTaxationPercent: numeric('Coefficient de taxation de référence'),
   vatAdmissionPercent: numeric("Coefficient d'admission de référence"),
+  /** How the asset entered the books (PCG art. 213-1 to 213-3): purchase, production, contribution, exchange or gift. */
+  acquisitionType: text("Mode d'entrée"),
 }
 
 /** POST /api/fixed-assets (the service names the missing required fields). */

@@ -45,6 +45,22 @@ import { AccountCombobox } from '@/components/features/accounting/account-combob
 import { formatAmount, formatPercent } from '@/components/shared'
 import { legalDecliningCoefficient } from '@/lib/fixed-assets/depreciation-plan'
 
+/** Entry modes of an asset (PCG art. 213-1 to 213-3; values of lib/fixed-assets/inputs.ts, compared in the tests). */
+export const ACQUISITION_TYPE_OPTIONS = [
+  { value: 'purchase', label: 'Acquisition à titre onéreux', hint: 'Évaluée au coût d’acquisition (PCG, art. 213-1).' },
+  { value: 'production', label: 'Production par la société', hint: 'Évaluée au coût de production (PCG, art. 213-1).' },
+  { value: 'contribution', label: 'Apport en nature', hint: 'Évalué aux valeurs du traité d’apport ; un actif isolé apporté est assimilé à un échange (PCG, art. 213-2).' },
+  { value: 'exchange', label: 'Échange', hint: 'Évalué à la valeur vénale (PCG, art. 213-1 et 213-3).' },
+  { value: 'gift', label: 'Acquisition à titre gratuit', hint: 'Évaluée à la valeur vénale (PCG, art. 213-1).' },
+] as const
+
+type AcquisitionTypeValue = (typeof ACQUISITION_TYPE_OPTIONS)[number]['value']
+
+/** A stored entry mode as a form value; a purchase when absent or unknown. */
+function acquisitionTypeValue(value: string | null | undefined): AcquisitionTypeValue {
+  return ACQUISITION_TYPE_OPTIONS.find((option) => option.value === value)?.value ?? 'purchase'
+}
+
 const fixedAssetSchema = z.object({
   label: z.string().min(1, 'Le libellé est requis'),
   comment: z.string().optional().nullable(),
@@ -69,6 +85,10 @@ const fixedAssetSchema = z.object({
   // TVA supportée à l'acquisition et coefficient de taxation de référence (CGI, annexe II, art. 207)
   initialVat: z.number().min(0, 'Montant invalide').optional().nullable(),
   vatTaxationPercent: z.number().int('Pourcentage entier').min(0, 'De 0 à 100').max(100, 'De 0 à 100').optional().nullable(),
+  vatLiabilityPercent: z.number().int('Pourcentage entier').min(0, 'De 0 à 100').max(100, 'De 0 à 100').optional().nullable(),
+  vatAdmissionPercent: z.number().int('Pourcentage entier').min(0, 'De 0 à 100').max(100, 'De 0 à 100').optional().nullable(),
+  // Mode d'entrée dans le patrimoine (PCG, art. 213-1 à 213-3)
+  acquisitionType: z.enum(['purchase', 'production', 'contribution', 'exchange', 'gift']).optional(),
   // Coûts d'emprunt (Art. 213-9)
   borrowingCostsMethod: z.enum(['capitalize', 'expense']).optional(),
   borrowingCostsDirectlyAttributable: z.number().min(0).optional(),
@@ -155,6 +175,9 @@ interface FixedAssetFormDialogProps {
     acquiredUsed?: boolean
     initialVat?: number | null
     vatTaxationPercent?: number | null
+    vatLiabilityPercent?: number | null
+    vatAdmissionPercent?: number | null
+    acquisitionType?: string | null
   } | null
   accounts: Account[]
   submitting: boolean
@@ -437,6 +460,9 @@ export function FixedAssetFormDialog({
       acquiredUsed: false,
       initialVat: null,
       vatTaxationPercent: null,
+      vatLiabilityPercent: null,
+      vatAdmissionPercent: null,
+      acquisitionType: 'purchase',
       borrowingCostsMethod: 'expense',
       borrowingCostsDirectlyAttributable: 0,
       borrowingCostsGeneral: 0,
@@ -470,6 +496,9 @@ export function FixedAssetFormDialog({
         acquiredUsed: editingAsset.acquiredUsed ?? false,
         initialVat: editingAsset.initialVat ?? null,
         vatTaxationPercent: editingAsset.vatTaxationPercent ?? null,
+        vatLiabilityPercent: editingAsset.vatLiabilityPercent ?? null,
+        vatAdmissionPercent: editingAsset.vatAdmissionPercent ?? null,
+        acquisitionType: acquisitionTypeValue(editingAsset.acquisitionType),
       })
     } else if (open && !editingAsset) {
       reset({
@@ -493,6 +522,9 @@ export function FixedAssetFormDialog({
         acquiredUsed: false,
         initialVat: null,
         vatTaxationPercent: null,
+        vatLiabilityPercent: null,
+        vatAdmissionPercent: null,
+        acquisitionType: 'purchase',
       })
     }
   }, [open, editingAsset, reset])
@@ -719,6 +751,24 @@ export function FixedAssetFormDialog({
                 </div>
               </div>
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="acquisitionType">Mode d&apos;entrée</Label>
+              <Select value={watch('acquisitionType') ?? 'purchase'} onValueChange={(value) => setValue('acquisitionType', acquisitionTypeValue(value), { shouldDirty: true })}>
+                <SelectTrigger id="acquisitionType" aria-describedby="acquisitionType-hint">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ACQUISITION_TYPE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p id="acquisitionType-hint" className="text-muted-foreground text-xs">
+                {ACQUISITION_TYPE_OPTIONS.find((option) => option.value === (watch('acquisitionType') ?? 'purchase'))?.hint}
+              </p>
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="initialVat">TVA supportée à l&apos;acquisition</Label>
@@ -757,6 +807,42 @@ export function FixedAssetFormDialog({
                 {errors.vatTaxationPercent && <p className="text-sm text-destructive">{errors.vatTaxationPercent.message}</p>}
                 <p id="vatTaxationPercent-hint" className="text-muted-foreground text-xs">
                   Coefficient définitif de l&apos;année d&apos;acquisition. Laissez vide si la TVA a été déduite en totalité.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="vatLiabilityPercent">Coefficient d&apos;assujettissement de référence (%)</Label>
+                <Input
+                  id="vatLiabilityPercent"
+                  type="number"
+                  inputMode="numeric"
+                  step="1"
+                  min="0"
+                  max="100"
+                  {...register('vatLiabilityPercent', { setValueAs: (v) => (v === '' || v === null || v === undefined ? null : Number(v)) })}
+                  placeholder="100"
+                  aria-describedby="vatLiabilityPercent-hint"
+                />
+                {errors.vatLiabilityPercent && <p className="text-sm text-destructive">{errors.vatLiabilityPercent.message}</p>}
+                <p id="vatLiabilityPercent-hint" className="text-muted-foreground text-xs">
+                  Part d&apos;utilisation du bien pour des opérations imposables (CGI, annexe II, art. 206, II). Laissez vide pour 100&nbsp;%.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="vatAdmissionPercent">Coefficient d&apos;admission de référence (%)</Label>
+                <Input
+                  id="vatAdmissionPercent"
+                  type="number"
+                  inputMode="numeric"
+                  step="1"
+                  min="0"
+                  max="100"
+                  {...register('vatAdmissionPercent', { setValueAs: (v) => (v === '' || v === null || v === undefined ? null : Number(v)) })}
+                  placeholder="100"
+                  aria-describedby="vatAdmissionPercent-hint"
+                />
+                {errors.vatAdmissionPercent && <p className="text-sm text-destructive">{errors.vatAdmissionPercent.message}</p>}
+                <p id="vatAdmissionPercent-hint" className="text-muted-foreground text-xs">
+                  Part de la TVA que la réglementation laisse déduire (CGI, annexe II, art. 206, IV)&nbsp;: 0 pour un bien exclu du droit à déduction. Laissez vide pour 100&nbsp;%.
                 </p>
               </div>
             </div>

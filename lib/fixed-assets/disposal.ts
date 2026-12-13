@@ -279,11 +279,26 @@ export interface DisposalPreview {
   /**
    * Regularisation of the VAT deducted on the asset that the exit triggers
    * (CGI ann. II art. 207, III; lib/vat-deduction/fixed-asset-regularisation.ts):
-   * positive for more VAT to deduct, negative for VAT to pay back. Null
-   * when Kledg cannot compute it (VAT borne not recorded, exit from 2027)
-   * or nothing is due (period over, asset destroyed).
+   * positive for more VAT to deduct, negative for VAT to pay back. From
+   * 2027-01-01 it comes from the residual tax of the exit (CIBS art.
+   * L223-29 and L223-35 to L223-42), `residualCents`. Null when Kledg
+   * cannot compute it (VAT borne not recorded) or nothing is due (period
+   * over, asset destroyed). `certificateVatCents`: VAT the buyer may deduct
+   * in the seller's place after a sale without VAT (art. 207, III, 3; CIBS
+   * art. L223-40).
    */
-  vatRegularisation: { event: 'sale_with_vat' | 'sale_without_vat' | 'no_longer_taxable'; remainingYears: number; regularisationCents: number; certificateVatCents: number } | null
+  vatRegularisation: {
+    regime: 'cgi-ann2-207' | 'cibs-l223-35'
+    event: 'sale_with_vat' | 'sale_without_vat' | 'no_longer_taxable'
+    remainingYears: number
+    regularisationCents: number
+    certificateVatCents: number
+    residualCents: number | null
+  } | null
+  /** Lines of the draft that books the regularisation (44562 with 758 or 6352); empty when there is none. */
+  vatLines: DisposalLine[]
+  /** That draft, once recorded; a validated one is left as it is. */
+  vatEntry: { id: string; entryNumber: string; status: 'draft' | 'validated' } | null
   warnings: string[]
   /** The draft entry, once recorded. */
   entry: { id: string; entryNumber: string } | null

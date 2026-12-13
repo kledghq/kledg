@@ -260,7 +260,7 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `update_draft_expense_report` | Remplacer la période, le libellé et les lignes d'une note de frais en brouillon (ou soumise, pour un valideur) ; Kledg recalcule montants et TVA | `expenses:submit` | Oui | Oui |
 | `reclassify_doubtful_receivable` | Reclasser une créance de 411 en 416 à la clôture, en **brouillon** | `entries:create` | Non | Non |
 | `save_vat_deduction_settings` | Régler le coefficient de déduction : assujetti partiel, estimation d'une première année, coefficient d'assujettissement, TVA supportée, traitement des comptes de produits | `entries:create` | Oui | Oui |
-| `prepare_vat_coefficient_regularisation` | Préparer la régularisation du coefficient de déduction d'une année terminée en **brouillon** (44566 / 758 ou 658 / 44566) | `entries:create` | Oui (brouillon périmé) | Oui |
+| `prepare_vat_coefficient_regularisation` | Préparer la régularisation du coefficient de déduction d'une année terminée en **brouillon** (44566 / 758 ou 658 / 44566) ou, avec `fixedAssets`, celles des immobilisations (44562 / 758 et 6352 / 44562) | `entries:create` | Oui (brouillon périmé) | Oui |
 | `save_training_report` | Saisir les cadres du bilan pédagogique et financier d'un exercice (B, D, E, F, G) | `entries:create` | Oui | Oui |
 | `save_training_origins` | Affecter un compte de produits ou un client à une ligne du cadre C du BPF | `entries:create` | Oui | Oui |
 | `save_payroll_tax` | Saisir les bases annuelles par salarié et les réglages de la taxe sur les salaires d'une année | `entries:create` | Oui | Oui |
@@ -336,9 +336,9 @@ L'assistant agit comme vous, dans la limite de votre rôle dans chaque société
 | `manage_expense_settings` | Bénéficiaires des notes de frais et règles de mots-clés des catégories | `expenses:validate` | Oui (suppressions) |
 | `manage_management_fee_convention` | Créer, remplacer ou supprimer une convention de frais de gestion (droits vérifiés dans chaque filiale) ; la génération des factures reste dans Kledg | `entries:create` (création), `entries:update` (remplacement), `entries:delete` (suppression) | Oui |
 | `auto_letter_account` | Lettrage automatique d'un compte de tiers (toutes les propositions) | `entries:update` | Oui |
-| `manage_fixed_asset` | Modifier une immobilisation, la supprimer avec ses brouillons de dotation | `ledger:manage` | Oui (suppression) |
+| `manage_fixed_asset` | Modifier une immobilisation, la supprimer avec ses brouillons de dotation, ou enregistrer un changement d'utilisation (régularisation de TVA en **brouillon**, CGI ann. II art. 207, III) | `ledger:manage`, et `entries:create` pour le changement d'utilisation | Oui (suppression) |
 | `manage_depreciation_record` | Comptabiliser un amortissement en écriture **validée**, ou supprimer l'enregistrement | `entries:create` et `entries:validate` (comptabiliser), `entries:delete` (supprimer) | Oui |
-| `record_fixed_asset_disposal` | Enregistrer la sortie d'une immobilisation (cession, mise au rebut, destruction) : plus ou moins-value, court ou long terme, écriture de sortie en **brouillon** ; ou annuler la sortie | `ledger:manage` et `entries:create` (enregistrer), `entries:delete` (annuler) | Oui |
+| `record_fixed_asset_disposal` | Enregistrer la sortie d'une immobilisation (cession, mise au rebut, destruction) : plus ou moins-value, court ou long terme, écriture de sortie et régularisation de TVA en **brouillon** ; ou annuler la sortie | `ledger:manage` et `entries:create` (enregistrer), `entries:delete` (annuler) | Oui |
 | `create_company` | Créer une société comme l'assistant de création (identité, siège, premier exercice, régimes, capital et associés ; Kledg crée les membres, les journaux, l'exercice et le plan comptable), avec le crochet de l'instance ; seulement par une connexion autorisée sur toutes vos sociétés | politique de création des sociétés de l'instance (administrateurs de l'instance par défaut) | Oui |
 | `archive_company` | Archiver une société : lecture seule, masquée des listes, livres conservés ; administrateurs de l'instance seulement, comme la page | administrateur de l'instance | Oui |
 | `restore_company` | Restaurer une société archivée ; administrateurs de l'instance seulement | administrateur de l'instance | Oui |
@@ -663,6 +663,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/companies/[id]/vat-deduction` | reports:read | `get_vat_deduction_coefficient` (L) |
 | `PUT /api/companies/[id]/vat-deduction` | entries:create | `save_vat_deduction_settings` (B) |
 | `POST /api/companies/[id]/vat-deduction/regularisation` | entries:create | `prepare_vat_coefficient_regularisation` (B) |
+| `POST /api/companies/[id]/vat-deduction/fixed-assets` | entries:create | `prepare_vat_coefficient_regularisation` (B) |
 | `GET /api/companies/[id]/training-report` | reports:read | `get_training_report` (L) |
 | `PUT /api/companies/[id]/training-report` | entries:create | `save_training_report` (B) |
 | `PUT /api/companies/[id]/training-report/origins` | entries:create | `save_training_origins` (B) |
@@ -775,6 +776,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `DELETE /api/fixed-assets/[id]` | ledger:manage | `manage_fixed_asset` (CT) |
 | `POST /api/fixed-assets/[id]/disposal` | ledger:manage, entries:create | `record_fixed_asset_disposal` (CT) |
 | `DELETE /api/fixed-assets/[id]/disposal` | ledger:manage, entries:delete | `record_fixed_asset_disposal` (CT) |
+| `POST /api/fixed-assets/[id]/vat-change` | ledger:manage, entries:create | `manage_fixed_asset` (CT) |
 | `GET /api/fixed-assets` | entries:read | `list_fixed_assets` (L) |
 | `POST /api/fixed-assets` | ledger:manage | `create_fixed_asset` (CT) |
 | `GET /api/fixed-assets/stats` | entries:read | `list_fixed_assets` (L) |

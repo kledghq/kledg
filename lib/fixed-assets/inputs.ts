@@ -37,6 +37,24 @@ export function dateOf(value: string | Date | null | undefined, field: string): 
   return date
 }
 
+/**
+ * How an asset entered the books (PCG art. 213-1: acquired for a price,
+ * produced, acquired free of charge, exchanged; art. 213-2: contribution in
+ * kind; art. 213-3: exchange). The values of fixed_assets.acquisitionType
+ * and of `AcquisitionType` in lib/pcg/assets/initial-valuation.ts.
+ */
+export const ACQUISITION_TYPES = ['purchase', 'production', 'contribution', 'exchange', 'gift'] as const
+export type FixedAssetAcquisitionType = (typeof ACQUISITION_TYPES)[number]
+
+/** The entry mode typed by a form or an assistant; null when empty. */
+export function acquisitionTypeOf(value: string | null | undefined): FixedAssetAcquisitionType | null {
+  if (value === null || value === undefined || value === '') return null
+  if (!(ACQUISITION_TYPES as readonly string[]).includes(value)) {
+    throw new ValidationError("Mode d'entrée invalide : purchase (acquisition à titre onéreux), production, contribution (apport en nature), exchange (échange) ou gift (acquisition à titre gratuit).")
+  }
+  return value as FixedAssetAcquisitionType
+}
+
 /** A coefficient in whole percent, 0 to 100 (CGI ann. II art. 206: coefficients rounded up to the second decimal); null when empty. */
 export function wholePercent(value: number | string | null | undefined, field: string): number | null {
   const n = decimalNumber(value, field)

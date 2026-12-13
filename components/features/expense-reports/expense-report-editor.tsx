@@ -19,6 +19,7 @@ import { Amount, Field, HelpTip } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import { COMMON_VAT_RATES_BP, FRENCH_VAT_RATES_BP, formatVatRate } from '@/lib/invoices/amounts'
 import { assignPriorDistances, computeReport, type LineInput } from '@/lib/expense-reports/amounts'
+import { assignGiftTotals, isGiftCategory } from '@/lib/expense-reports/gift-ceiling'
 import { EXPENSE_CATEGORIES, EXPENSE_LINE_CATEGORIES, type ExpenseCategory } from '@/lib/expense-reports/categories'
 import { matchCategoryRule, type CategoryRule } from '@/lib/expense-reports/category-rules'
 import { VEHICLE_LABELS, type VehicleType } from '@/lib/expense-reports/mileage-scale'
@@ -49,6 +50,8 @@ const lineSchema = z.object({
   distanceKm: z.string(),
   /** Who took a meal alone when the claimant does not say it (company at IR); '' when not asked. */
   mealTaker: z.enum(['', 'EXPLOITANT', 'EMPLOYEE']),
+  /** Who received a gift (gift categories only); '' when not given. */
+  giftBeneficiary: z.string().max(200),
 })
 
 const formSchema = z
@@ -100,6 +103,8 @@ export interface ExpenseReportEditorProps {
   canReadReceipts?: boolean
   /** Distance already counted per vehicle and year by the claimant's other reports. */
   mileageBaselines?: Record<string, number>
+  /** Gifts TTC per beneficiary and year in the company's other validated reports (lib/expense-reports/gift-ceiling.ts). */
+  giftBaselines?: Record<string, number>
   /** The company is under the VAT franchise (CGI art. 293 B): no VAT recovered. */
   vatExempt?: boolean
   /** Coefficient de déduction of each year (CGI ann. II art. 205), for the preview; null or absent: full deduction. */
@@ -124,6 +129,7 @@ export const emptyExpenseLine = (kind: 'EXPENSE' | 'MILEAGE', date: string): Exp
   electric: false,
   distanceKm: '',
   mealTaker: '',
+  giftBeneficiary: '',
 })
 
 /** The lines as the amounts module reads them (invalid fields count as empty). */
@@ -140,6 +146,7 @@ function lineInputsOf(lines: readonly ExpenseFormLine[]): LineInput[] {
     fiscalPower: Number(line.fiscalPower) || null,
     electric: line.electric,
     distanceKm: Number(line.distanceKm) || null,
+    giftBeneficiary: line.kind === 'EXPENSE' ? line.giftBeneficiary || null : null,
   }))
 }
 
@@ -157,6 +164,7 @@ export function ExpenseReportEditor({
   canManage,
   canReadReceipts = false,
   mileageBaselines = {},
+  giftBaselines = {},
   vatExempt = false,
   deductionPercentByYear = {},
 }: ExpenseReportEditorProps) {
@@ -214,7 +222,7 @@ export function ExpenseReportEditor({
   }, [formState.isDirty, submitting])
 
   // The coefficient de déduction of the line's year: the server applies the one of its day when saving
-  const inputs = assignPriorDistances(lineInputsOf(lines ?? []), mileageBaselines).map((line) => ({ ...line, deductionPercent: deductionPercentByYear[line.date.slice(0, 4)] ?? null }))
+  const inputs = assignGiftTotals(assignPriorDistances(lineInputsOf(lines ?? []), mileageBaselines), giftBaselines).map((line) => ({ ...line, deductionPercent: deductionPercentByYear[line.date.slice(0, 4)] ?? null }))
   const totals = computeReport(inputs, { vatExempt })
 
   // Meals of the exploitant at a company taxed at IR: the company side and the claimant's role, for the report's last day
@@ -282,6 +290,7 @@ export function ExpenseReportEditor({
                 receiptAttachmentId: line.receiptAttachmentId || null,
                 receiptReference: line.receiptReference || null,
                 mealTaker: line.category === 'MEALS' && line.mealTaker ? line.mealTaker : null,
+                giftBeneficiary: isGiftCategory(line.category as ExpenseCategory) ? line.giftBeneficiary.trim() || null : null,
               },
         ),
       }
@@ -535,6 +544,17 @@ export function ExpenseReportEditor({
                     <Field label="Référence du justificatif" optional className="lg:col-span-3">
                       <Input {...register(`lines.${index}.receiptReference`)} placeholder="ex. ticket n° 4521, classé mars" autoComplete="off" />
                     </Field>
+                    {isGiftCategory(line.category as ExpenseCategory) ? (
+                      <Field
+                        label="Bénéficiaire du cadeau"
+                        htmlFor={`line-${index}-gift-beneficiary`}
+                        optional
+                        className="lg:col-span-4"
+                        hint="Kledg additionne les cadeaux de l’année à ce bénéficiaire, notes validées comprises : la TVA n’est récupérable que jusqu’à 73 € TTC par an et par bénéficiaire."
+                      >
+                        <Input id={`line-${index}-gift-beneficiary`} {...register(`lines.${index}.giftBeneficiary`)} placeholder="ex. Société Martin, Mme Durand" autoComplete="off" />
+                      </Field>
+                    ) : null}
                     {askTaker ? (
                       <Field
                         label="Qui a pris ce repas ?"

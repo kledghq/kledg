@@ -50,6 +50,7 @@ export interface ExpenseReportDetailData {
   letteringCode: string | null
   entry: { id: string; entryNumber: string; status: string } | null
   mileageBaselines: Record<string, number>
+  giftBaselines?: Record<string, number>
   lines: Array<{
     id: string
     kind: 'EXPENSE' | 'MILEAGE'
@@ -76,6 +77,7 @@ export interface ExpenseReportDetailData {
     scaleYear: number | null
     powerClass: string | null
     mealTaker: MealTaker | null
+    giftBeneficiary?: string | null
     /** Meal alone of the exploitant of a company at IR (lib/expense-reports/exploitant-meals.ts); null: not concerned. */
     meal: MealLineTreatment | null
   }>
@@ -346,6 +348,7 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
                         {line.label}
                         <span className="text-muted-foreground block text-xs">
                           <DateDisplay value={line.date} />, {line.kind === 'MILEAGE' ? `${line.distanceKm} km, ${line.powerClass ?? ''}` : (line.supplierName ?? EXPENSE_CATEGORIES[line.category].label)}
+                          {line.giftBeneficiary ? `, pour ${line.giftBeneficiary}` : ''}
                         </span>
                       </span>
                       <Amount value={line.amountInclTaxCents / 100} />
@@ -392,7 +395,7 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
                         <span className="text-muted-foreground block text-xs">
                           {line.kind === 'MILEAGE'
                             ? `${line.distanceKm} km, ${VEHICLE_LABELS[(line.vehicleType ?? 'CAR') as VehicleType]} ${line.powerClass ?? ''}${line.electric ? ', électrique' : ''}, barème ${line.scaleYear}`
-                            : [line.supplierName, EXPENSE_CATEGORIES[line.category].label].filter(Boolean).join(', ')}
+                            : [line.supplierName, EXPENSE_CATEGORIES[line.category].label, line.giftBeneficiary ? `pour ${line.giftBeneficiary}` : null].filter(Boolean).join(', ')}
                         </span>
                         <span className="text-muted-foreground block text-xs">{line.recovery}</span>
                         {line.meal ? <MealTreatmentNote treatment={line.meal} account={line.accountCode ?? EXPENSE_CATEGORIES[line.category].account ?? '6256'} /> : null}

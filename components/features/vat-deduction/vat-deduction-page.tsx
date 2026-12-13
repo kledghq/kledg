@@ -21,6 +21,7 @@ import { useCompanyAccess } from '@/components/features/companies/company-access
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { VatDeductionView } from '@/lib/vat-deduction/load-vat-deduction.service'
 import type { VatRegularisationResult } from '@/lib/vat-deduction/prepare-regularisation.service'
+import type { FixedAssetVatRegularisationResult } from '@/lib/vat-deduction/prepare-fixed-asset-regularisation.service'
 import type { VatTreatment } from '@/lib/vat-deduction/revenue'
 
 const LOAD_ERROR = 'Le coefficient de déduction ne s’est pas chargé. Réessayez dans un instant.'
@@ -237,8 +238,23 @@ function RevenueCard({ companyId, view, canWrite, onSaved }: { companyId: string
 }
 
 /** Yearly regularisations of the VAT deducted on fixed assets (CGI ann. II art. 207, II; CIBS art. L223-25 from 2027). */
-function FixedAssetsCard({ view }: { view: VatDeductionView }) {
-  const { rows, totalCents } = view.fixedAssets
+function FixedAssetsCard({ companyId, view, canWrite, onDone }: { companyId: string; view: VatDeductionView; canWrite: boolean; onDone: () => void }) {
+  const { rows, totalCents, drafts } = view.fixedAssets
+  const [busy, setBusy] = React.useState(false)
+  const prepare = async () => {
+    setBusy(true)
+    try {
+      const result = await sendJson<FixedAssetVatRegularisationResult>(`/api/companies/${encodeURIComponent(companyId)}/vat-deduction/fixed-assets`, 'POST', { year: view.year }, 'Les écritures n’ont pas été préparées. Réessayez dans un instant.')
+      if (result) toast.success(result.message)
+      onDone()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const prepared = [drafts.complement, drafts.reversal].filter((d) => d.entryId)
+  const nothingDue = rows.every((r) => !r.due)
   const cibs = view.year >= 2027
   return (
     <Card>
@@ -292,9 +308,28 @@ function FixedAssetsCard({ view }: { view: VatDeductionView }) {
           </Table>
         </div>
         <p className="text-muted-foreground text-xs">
-          Calculé pour les immobilisations dont la TVA supportée est renseignée sur leur fiche, hors année d’acquisition. Ces montants ne sont pas dans le brouillon de régularisation&nbsp;: comptabilisez-les.
+          Calculé pour les immobilisations dont la TVA supportée est renseignée sur leur fiche, hors année d’acquisition. Ces montants ne sont pas dans le brouillon de régularisation du coefficient&nbsp;: ils ont leurs propres brouillons.
           {!view.yearClosed ? ` L’année ${view.year} n’est pas terminée : les montants sont une estimation.` : ''}
         </p>
+        {canWrite && view.mode === 'coefficient' ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => void prepare()} loading={busy} disabled={!view.yearClosed || (nothingDue && prepared.length === 0)}>
+              <FilePlus2 aria-hidden />
+              Préparer les écritures des immobilisations
+            </Button>
+            <span className="text-muted-foreground text-xs">
+              Brouillons au <DateDisplay value={view.regularisation.entryDate} />, journal OD&nbsp;: complément de déduction (44562 et 758), TVA à reverser (6352 et 44562), jamais validés par Kledg.
+              {prepared.map((draft) => (
+                <React.Fragment key={draft.reference}>
+                  {' '}
+                  <Link href={`/${companyId}/entries/${draft.entryId}`} className="text-link underline-offset-4 hover:underline">
+                    {draft.reference} ({draft.status === 'validated' ? 'validée' : 'brouillon'} {draft.entryNumber})
+                  </Link>
+                </React.Fragment>
+              ))}
+            </span>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   )
@@ -459,7 +494,7 @@ export function VatDeductionPage({ companyId }: { companyId: string }) {
           <SettingsCard key={`settings-${key}`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
           <RevenueCard key={`revenue-${key}`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
           {view.mode === 'coefficient' ? <RegularisationCard key={`regul-${key}`} companyId={companyId} view={view} canWrite={canWrite} onDone={reload} /> : null}
-          {view.fixedAssets.rows.length > 0 ? <FixedAssetsCard view={view} /> : null}
+          {view.fixedAssets.rows.length > 0 ? <FixedAssetsCard key={`assets-${key}`} companyId={companyId} view={view} canWrite={canWrite} onDone={reload} /> : null}
 
           <Card>
             <CardHeader>

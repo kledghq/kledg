@@ -18,11 +18,12 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { expenseActorOf } from '@/lib/expense-reports/actor'
 import { assignPriorDistances, computeReport, type LineInput } from '@/lib/expense-reports/amounts'
+import { assignGiftTotals } from '@/lib/expense-reports/gift-ceiling'
 import { withDeduction } from '@/lib/expense-reports/deduction'
 import { EXPENSE_LINE_CATEGORIES, type ExpenseCategory } from '@/lib/expense-reports/categories'
 import { matchCategoryRule } from '@/lib/expense-reports/category-rules'
 import { listCategoryRules } from '@/lib/expense-reports/manage-category-rules.service'
-import { createExpenseReport, type ExpenseLineBody } from '@/lib/expense-reports/manage-expense-reports.service'
+import { createExpenseReport, giftBaselines, type ExpenseLineBody } from '@/lib/expense-reports/manage-expense-reports.service'
 import { RECOVERY_LABELS } from '@/lib/expense-reports/vat-recovery'
 import type { ExpenseActor } from '@/lib/expense-reports/actor'
 import { mealLineTreatment } from '@/lib/expense-reports/exploitant-meals'
@@ -66,6 +67,11 @@ const input = {
           .enum(['EXPLOITANT', 'EMPLOYEE'])
           .optional()
           .describe('MEALS only, for a company at the impôt sur le revenu when the claimant is not known as associé or employee: who took the meal (EXPLOITANT: the exploitant or an associé, only the frais supplémentaires are deductible; EMPLOYEE).'),
+        giftBeneficiary: z
+          .string()
+          .max(200)
+          .optional()
+          .describe('GIFTS only: who received the gift (person or company). Kledg adds up the gifts of the calendar year to that beneficiary, with the company’s validated reports, against the 73 € TTC ceiling of CGI ann. IV art. 28-00 A; omitted, the line is checked alone.'),
       }),
     )
     .max(200)
@@ -120,6 +126,7 @@ function linesOf(args: Args): ExpenseLineBody[] {
       receiptReference: e.receiptReference ?? null,
       electric: false,
       mealTaker: e.mealTaker ?? null,
+      giftBeneficiary: e.giftBeneficiary ?? null,
     }
   })
   const trips = args.trips.map<ExpenseLineBody>((t) => ({
@@ -161,11 +168,13 @@ async function previewOf(args: Args, actor: ExpenseActor) {
       fiscalPower: l.fiscalPower ?? null,
       electric: l.electric,
       distanceKm: l.distanceKm ?? null,
+      giftBeneficiary: l.giftBeneficiary ?? null,
     })),
     {},
   )
-  // Franchise and coefficient de déduction on each line's day, as the report will record them
-  const totals = computeReport(await withDeduction(args.companyId, inputs), { vatExempt: false })
+  // Gifts of the year per beneficiary with the validated reports; franchise and coefficient de déduction on each line's day, as the report will record them
+  const gifts = await giftBaselines(prisma, args.companyId, null, inputs.filter((l) => l.giftBeneficiary).map((l) => l.date))
+  const totals = computeReport(assignGiftTotals(await withDeduction(args.companyId, inputs), gifts), { vatExempt: false })
   return {
     periodStart: args.periodStart,
     periodEnd: args.periodEnd,

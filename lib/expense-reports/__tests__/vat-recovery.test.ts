@@ -74,7 +74,28 @@ describe('recoverable VAT of an expense line', () => {
     expect(giftMaxInclTaxCents()).toBe(7_300)
     const gift = { ...base, category: 'GIFTS' as const, amountInclTaxCents: 7_000, vatCents: 1_167 }
     expect(recoverableVat({ ...gift, date: '2021-06-11' }).reason).toBe('gift-over-73')
-    expect(recoverableVat({ ...gift, date: '2021-06-12' }).reason).toBe('full')
+    expect(recoverableVat({ ...gift, date: '2021-06-12' }).reason).toBe('gift-no-beneficiary')
+    expect(recoverableVat({ ...gift, date: '2021-06-12', giftYearTotalInclTaxCents: 7_000 }).reason).toBe('full')
+  })
+
+  it('applies the ceiling to the gifts of the year to one beneficiary when it is named (CGI ann. IV art. 28-00 A)', () => {
+    // https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043644622: "par objet et par an pour un même bénéficiaire"
+    const gift = { ...base, category: 'GIFTS' as const, amountInclTaxCents: 3_600, vatCents: 600, date: '2026-03-10' }
+    // Without a beneficiary: the line alone, with a note
+    expect(recoverableVat(gift)).toEqual({ recoverableVatCents: 600, reason: 'gift-no-beneficiary' })
+    // 73 € in the year: allowed ("n'excède pas"); 73,01 €: nothing recovered
+    expect(recoverableVat({ ...gift, giftYearTotalInclTaxCents: 7_300 })).toEqual({ recoverableVatCents: 600, reason: 'full' })
+    expect(recoverableVat({ ...gift, giftYearTotalInclTaxCents: 7_301 })).toEqual({ recoverableVatCents: 0, reason: 'gift-year-over-ceiling' })
+    // A line above the ceiling on its own stays refused for that reason
+    expect(recoverableVat({ ...gift, amountInclTaxCents: 8_000, vatCents: 1_333, giftYearTotalInclTaxCents: 8_000 }).reason).toBe('gift-over-73')
+    // Large totals stay exact
+    expect(recoverableVat({ ...gift, giftYearTotalInclTaxCents: 3_000_000_000_000 }).reason).toBe('gift-year-over-ceiling')
+    // The Catala rule reads the value of the year to the same beneficiary, at each version
+    for (const [asOf, total] of [['2016-06-12', 6_500], ['2016-06-12', 6_501], ['2021-06-11', 6_900], ['2021-06-11', 6_901], ['2026-03-10', 7_300], ['2026-03-10', 7_301]] as const) {
+      const law = lowValueGift({ asOf, valueInclVatCents: total })
+      if (!law.applicable) throw new Error(`no gift rule on ${asOf}`)
+      expect(recoverableVat({ ...gift, amountInclTaxCents: 1_200, vatCents: 200, date: asOf, giftYearTotalInclTaxCents: total }).recoverableVatCents > 0, `${asOf} ${total}`).toBe(law.lowValue)
+    }
   })
 
   it('holds the figures of the Catala rules of @kledg/law (fuelVatDeduction, lowValueGift)', () => {
