@@ -198,6 +198,7 @@ model Company {
   simpleModeEntries          SimpleModeEntry[]
   vatReturnFilings           VatReturnFiling[]
   corporateTaxReturns        CorporateTaxReturn[]
+  companyVehicles            CompanyVehicle[]
   remunerationScenarios      RemunerationScenario[]
   localTaxYears              LocalTaxYear[]
   declarationStatuses        DeclarationStatus[]
@@ -1018,6 +1019,7 @@ model FixedAsset {
   depreciations       FixedAssetDepreciation[]
   provisions          Provision[]
   investmentGrants    InvestmentGrant[]
+  companyVehicles     CompanyVehicle[]
 
   @@index([companyId])
   @@index([acquisitionEntryId])
@@ -2921,6 +2923,10 @@ model CorporateTaxReturn {
   corporateTax         Decimal?  @db.Decimal(15, 2)
   /// The 15 % reduced rate was applied.
   reducedRate          Boolean?
+  /// Average of the sums the partners left with the company over the year, in sus de leur part du capital (CGI art. 39, 1, 3°); null: not given.
+  partnerLoansAverage  Decimal?  @db.Decimal(15, 2)
+  /// Limit rate of the year published for art. 39, 1, 3°, in hundredths of a percent (477 = 4,77 %); null: not given.
+  partnerRateBp        Int?
   createdById          String?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
@@ -2933,6 +2939,52 @@ model CorporateTaxReturn {
   @@unique([fiscalYearId, companyId])
   @@index([companyId])
   @@map("corporate_tax_returns")
+}
+
+/// A passenger vehicle (véhicule de tourisme, CIBS art. L. 421-2) the company
+/// uses for its business (docs/impot-societes.md, lib/corporate-tax): the
+/// register behind the annual taxes on CO2 and pollutant emissions (CIBS
+/// art. L. 421-94 and following; the état récapitulatif of art. L. 421-164)
+/// and the cap on the depreciation of passenger cars (CGI art. 39, 4).
+model CompanyVehicle {
+  id                    String    @id @default(cuid())
+  companyId             String
+  /// Registration number, as on the certificate.
+  registration          String
+  label                 String?
+  /// First registration (certificate, box B).
+  firstRegistrationDate DateTime  @db.Date
+  /// Scale of the CO2 tax (CIBS art. L. 421-119-1): wltp, nedc or power (fiscal horsepower).
+  co2Scale              String
+  /// CO2 emissions in g/km (certificate, box V.7); null under the power scale when unknown.
+  co2GramsPerKm         Int?
+  /// Fiscal horsepower (certificate, box P.6).
+  fiscalHorsepower      Int?
+  /// The energy source includes superéthanol E85 (CIBS art. L. 421-125).
+  e85                   Boolean   @default(false)
+  /// Category of pollutant emissions (CIBS art. L. 421-134): E, 1 or most-polluting.
+  pollutantCategory     String
+  /// Exemption of both taxes for the whole period of use, null when none: wheelchair, vat-exempt-activity, rental, short-rental, public-transport, agricultural, driving-school-or-competition.
+  exemption             String?
+  /// First and last day of use for the business; usedTo null: still in use.
+  usedFrom              DateTime  @db.Date
+  usedTo                DateTime? @db.Date
+  /// Purchase price, taxes included (the base of the depreciation cap); null when not known (a leased vehicle).
+  purchasePrice         Decimal?  @db.Decimal(15, 2)
+  /// owned or leased (crédit-bail, location).
+  holding               String
+  /// The asset of the register whose depreciation is capped (an owned vehicle).
+  fixedAssetId          String?
+  createdById           String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fixedAsset FixedAsset? @relation(fields: [fixedAssetId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([fixedAssetId])
+  @@map("company_vehicles")
 }
 
 /// Saved simulations of the "Rémunération et dividendes" simulator of a

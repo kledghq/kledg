@@ -46,11 +46,25 @@ const KIND_LABELS: Record<ManualKind, string> = {
   deduction: 'Déduction',
   credit: 'Crédit d’impôt',
   'debt-waiver': 'Abandon de créance reçu en conciliation ou procédure collective (relève le plafond des déficits)',
+  'debt-waiver-39-1-9': 'Abandon de créance de l’article 39, 1, 9° (exercices clos de 2021 à 2023, relève le plafond des déficits)',
   'transferred-deficits': 'Déficits transférés (fusion, 2058-B K4 bis)',
   'carry-back': 'Report en arrière du déficit (montant demandé)',
+  'carry-back-distributed': 'Report en arrière : part distribuée du bénéfice précédent',
+  'carry-back-excluded': 'Report en arrière : bénéfice précédent exonéré ou payé par des crédits d’impôt',
   'participation-gain': 'Plus-value brute sur titres de participation (long terme)',
   'participation-loss': 'Moins-value sur titres de participation (long terme)',
   patronage: 'Dons ouvrant droit à la réduction mécénat',
+  'rental-income': 'Loyers soumis à la contribution sur les revenus locatifs',
+  'acompte-a07': 'Acomptes, ligne A07 : crédit d’impôt pour la compétitivité et l’emploi',
+  'acompte-a08': 'Acomptes, ligne A08 : créance de report en arrière de déficit',
+  'acompte-a09': 'Acomptes, ligne A09 : crédit d’impôt pour investissement en Corse',
+  'acompte-a10': 'Acomptes, ligne A10 : crédit d’impôt recherche',
+  'acompte-a11': 'Acomptes, ligne A11 : réduction d’impôt mécénat',
+  'acompte-a12': 'Acomptes, ligne A12 : réduction d’impôt outre-mer (investissements productifs, logement)',
+  'acompte-a13': 'Acomptes, ligne A13 : crédit d’impôt recherche collaborative',
+  'acompte-a14': 'Acomptes, ligne A14 : créance en faveur du logement locatif intermédiaire',
+  'acompte-a15': 'Acomptes, ligne A15 : réduction d’impôt prêt à taux zéro mobilité',
+  'acompte-a16': 'Acomptes, ligne A16 : excédent de l’exercice précédent (premier acompte seulement)',
 }
 
 const LOAD_ERROR = 'L’impôt sur les sociétés ne s’est pas chargé. Réessayez dans un instant.'
@@ -357,6 +371,161 @@ function ManualLinesCard({ companyId, view, canWrite, onSaved }: { companyId: st
   )
 }
 
+const formatRate = (bp: number) => (bp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** "4,77" as 477 hundredths of a percent; null when empty, NaN when not a rate. */
+function parseRate(text: string): number | null {
+  const trimmed = text.trim().replace('%', '').trim()
+  if (!trimmed) return null
+  if (!/^\d{1,3}([.,]\d{1,2})?$/.test(trimmed)) return Number.NaN
+  return Math.round(Number(trimmed.replace(',', '.')) * 100)
+}
+
+function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: CorporateTaxView; canWrite: boolean; onSaved: () => void }) {
+  const fy = view.fiscalYear
+  const interest = view.partnerInterest
+  const [loans, setLoans] = React.useState<number | null>(interest?.averageLoansCents ?? null)
+  const [rate, setRate] = React.useState(interest?.rateBp == null ? '' : formatRate(interest.rateBp))
+  const { saving, save } = useSave(companyId, fy?.id ?? '', onSaved)
+  if (!fy || !interest || (interest.interestPaidCents <= 0 && interest.averageLoansCents === null && interest.rateBp === null)) return null
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault()
+    const rateBp = parseRate(rate)
+    if (rateBp !== null && (Number.isNaN(rateBp) || rateBp > 10_000)) {
+      toast.error('Indiquez le taux limite en pourcentage, par exemple 4,77.')
+      return
+    }
+    void save({ partnerLoansAverageCents: loans, partnerRateBp: rateBp }, 'Informations enregistrées')
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Intérêts des comptes courants d’associés</h2>
+        </CardTitle>
+        <CardDescription>
+          Les intérêts versés aux associés ne sont déductibles que dans la limite du taux moyen des prêts à taux variable aux entreprises, publié chaque trimestre par l’administration, et si le capital est entièrement libéré (CGI, art.&nbsp;39,&nbsp;1,&nbsp;3°).
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <p className="text-sm">
+          Intérêts comptabilisés au compte 6615&nbsp;: <Amount value={euros(interest.interestPaidCents)} />
+        </p>
+        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <Field label="Sommes moyennes laissées par les associés" htmlFor="is-partner-loans" hint="Moyenne des comptes courants sur l’exercice, hors capital.">
+            <AmountInput id="is-partner-loans" value={loans} onValueChange={setLoans} disabled={!canWrite} />
+          </Field>
+          <Field label="Taux limite de l’exercice (%)" htmlFor="is-partner-rate" hint="Taux publié pour la date de clôture de l’exercice, par exemple 4,77.">
+            <Input id="is-partner-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} disabled={!canWrite} placeholder="4,77" />
+          </Field>
+          {canWrite ? (
+            <Button type="submit" loading={saving}>
+              Enregistrer
+            </Button>
+          ) : null}
+        </form>
+        {interest.result ? (
+          <p className="text-sm">
+            Intérêts au taux limite&nbsp;: <Amount value={euros(interest.result.interestAtLimitRateCents)} />&nbsp;; déductibles&nbsp;: <Amount value={euros(interest.result.deductibleCents)} />&nbsp;; réintégrés&nbsp;: <Amount value={euros(interest.result.nonDeductibleCents)} />.
+            {interest.result.capitalAssumedPaidUp ? ' Calcul fait comme si le capital était entièrement libéré : répondez à la question ci-dessus.' : ''}
+          </p>
+        ) : (
+          <p className="text-muted-foreground text-sm">Renseignez les deux montants pour que Kledg calcule la part à réintégrer. Les intérêts versés à une société liée suivent en plus l’article 212 du CGI, que Kledg ne calcule pas.</p>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function VehiclesCard({ companyId, view }: { companyId: string; view: CorporateTaxView }) {
+  const vehicles = view.vehicles
+  if (!vehicles) return null
+  const rows = vehicles.depreciation.rows
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Véhicules de tourisme</h2>
+        </CardTitle>
+        <CardDescription>
+          L’amortissement d’un véhicule de tourisme n’est pas déductible pour la part de son prix qui dépasse un plafond fixé selon ses émissions de CO2 (CGI, art.&nbsp;39,&nbsp;4). Les taxes annuelles sur les émissions de CO2 et de polluants se calculent dans le registre.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {rows.length === 0 ? (
+          <p className="text-muted-foreground text-sm">
+            {vehicles.count === 0 ? 'Aucun véhicule au registre.' : 'Aucun amortissement de véhicule à plafonner sur cet exercice.'}
+          </p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Véhicule</TableHead>
+                <TableHead numeric>Prix</TableHead>
+                <TableHead numeric>Plafond</TableHead>
+                <TableHead numeric>Amortissement</TableHead>
+                <TableHead numeric>Réintégré</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.registration}>
+                  <TableCell>{row.label ? `${row.label} (${row.registration})` : row.registration}</TableCell>
+                  {[row.priceCents, row.capCents, row.depreciationCents, row.nonDeductibleCents].map((v, i) => (
+                    <TableCell key={i} numeric>
+                      <Amount value={euros(v)} />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        <Button asChild variant="outline" size="sm">
+          <Link href={`/${companyId}/impot-societes/vehicules`}>
+            Registre des véhicules
+            <ArrowRight aria-hidden />
+          </Link>
+        </Button>
+      </CardContent>
+    </Card>
+  )
+}
+
+function CarryBackCard({ view }: { view: CorporateTaxView }) {
+  const form = view.carryBackForm
+  if (!form) return null
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Report en arrière du déficit (formulaire 2039-SD)</h2>
+        </CardTitle>
+        <CardDescription>
+          Montants à reporter sur le formulaire 2039-SD, à joindre à la déclaration de résultat (CGI, art.&nbsp;220&nbsp;quinquies). Kledg calcule les montants, sans reproduire les cases du formulaire.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <Table>
+          <TableBody>
+            {form.lines.map((line) => (
+              <TableRow key={line.id}>
+                <TableCell>{line.label}</TableCell>
+                <TableCell numeric>
+                  <Amount value={line.euros} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <p className="text-muted-foreground text-xs">
+          La créance sert à payer l’impôt sur les sociétés des exercices clos jusqu’au <DateDisplay value={form.refundAfter} format="long" />&nbsp;; la part non utilisée est remboursée ensuite. La part distribuée du bénéfice précédent et celle exonérée ou payée par des crédits d’impôt se saisissent dans les lignes ajoutées à la main.
+        </p>
+      </CardContent>
+    </Card>
+  )
+}
+
 function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: CorporateTaxView; canWrite: boolean; onSaved: () => void }) {
   const fy = view.fiscalYear
   const balance = view.balance
@@ -513,6 +682,11 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
                     Acompte n°&nbsp;{item.number}, le <DateDisplay value={item.date} format="long" />
                   </p>
                   <p className="text-muted-foreground text-xs">{item.note}</p>
+                  {item.creditsCents > 0 && item.payableCents !== null ? (
+                    <p className="text-xs">
+                      Imputations (ligne A17, {item.credits.map((credit) => credit.line).join(', ')})&nbsp;: <Amount value={euros(item.creditsCents)} />&nbsp;; à payer (ligne A18)&nbsp;: <Amount value={euros(item.payableCents)} />
+                    </p>
+                  ) : null}
                   <p className="text-xs">
                     Écriture de paiement&nbsp;: <DraftLink companyId={companyId} state={schedule.drafts[index]} />
                   </p>
@@ -538,6 +712,12 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
         {!schedule.socialContribution.exempt ? (
           <p className="text-muted-foreground mt-2 text-xs">
             Contribution sociale (ligne B03)&nbsp;: à chaque échéance, 0,825&nbsp;% de l’impôt de référence au-delà de 763&nbsp;000&nbsp;€ (<Amount value={euros(schedule.socialContribution.baseCents)} />), soit <Amount value={euros(schedule.socialContribution.instalmentCents)} /> (CGI, art.&nbsp;1668&nbsp;D).
+          </p>
+        ) : null}
+        {schedule.rentalContribution ? (
+          <p className="text-muted-foreground mt-2 text-xs">
+            Contribution sur les revenus locatifs (ligne B01)&nbsp;: 2,5&nbsp;% de <Amount value={euros(schedule.rentalContribution.rentsCents)} /> de loyers, soit <Amount value={euros(schedule.rentalContribution.grossCents)} />
+            {schedule.rentalContribution.payableCents > 0 ? <>, un acompte unique à verser avec le dernier acompte.</> : <>&nbsp;: pas d’acompte, le montant ne dépasse pas 100&nbsp;€.</>}
           </p>
         ) : null}
         {!schedule.exercice.exists ? <p className="text-muted-foreground mt-2 text-xs">Créez l’exercice {schedule.exercice.year} pour préparer les écritures de paiement.</p> : null}
@@ -1007,6 +1187,13 @@ export function CorporateTaxPage({ companyId }: { companyId: string }) {
           ) : null}
 
           <ManualLinesCard companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
+
+          <CarryBackCard view={view} />
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <VehiclesCard companyId={companyId} view={view} />
+            <PartnerInterestCard key={`${key}:${view.partnerInterest?.averageLoansCents ?? ''}:${view.partnerInterest?.rateBp ?? ''}`} companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />
+          </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
             <BalanceCard companyId={companyId} view={view} canWrite={canWrite} onSaved={reload} />

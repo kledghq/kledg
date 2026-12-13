@@ -7,6 +7,10 @@
  * Idempotent: a matching draft is kept, a stale draft is replaced, a
  * validated entry is never touched. It never validates the entry, never
  * files a return and never pays.
+ *
+ * save_company_vehicle adds, replaces or removes a vehicle of the register
+ * of passenger vehicles, through the services of the routes
+ * /api/companies/[id]/corporate-tax/vehicles and with their right.
  */
 
 import { z } from 'zod'
@@ -17,6 +21,8 @@ import { companyGuard } from '@/lib/mcp/company-access'
 import { mcpGroupAccess } from '@/lib/mcp/corporate-tax-tools'
 import { prepareCorporateTaxEntry } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import { CORPORATE_TAX_WRITE } from '@/lib/corporate-tax/permissions'
+import { createVehicle, deleteVehicle, updateVehicle, VehicleBodySchema } from '@/lib/corporate-tax/vehicle-register.service'
+import { assistantInput, forAssistant, routeBody } from '@/lib/mcp/euros'
 import { draftTool, type RegisterDraftTool } from './define'
 
 const prepareCorporateTaxEntryTool = draftTool({
@@ -50,6 +56,38 @@ const prepareCorporateTaxEntryTool = draftTool({
   audit: (args, result) => (result.status === 'created' || result.status === 'replaced' ? { fiscalYearId: args.fiscalYearId, kind: args.kind, entryId: result.entryId } : null),
 })
 
+const saveCompanyVehicleTool = draftTool({
+  name: 'save_company_vehicle',
+  title: 'Tenir le registre des véhicules de tourisme',
+  summary:
+    'Register of the passenger vehicles the company uses for its business (list_company_vehicles): action save adds a vehicle, or replaces the vehicle vehicleId with the whole vehicle given; action delete removes vehicleId. Vehicle fields: registration, label, firstRegistrationDate, co2Scale (wltp, nedc or power), co2GramsPerKm (required for wltp and nedc), fiscalHorsepower (required for power), e85, pollutantCategory (E, 1 or most-polluting), exemption (wheelchair, vat-exempt-activity, rental, short-rental, public-transport, agricultural, driving-school-or-competition, or null), usedFrom, usedTo (null while in use), purchasePrice (euros, taxes included), holding (owned or leased), fixedAssetId (an owned vehicle, from list_fixed_assets). The register computes the annual taxes on CO2 and pollutant emissions and the depreciation cap of the corporate tax worksheet.',
+  never: 'files a declaration, pays a tax or books an entry.',
+  amounts: 'euros',
+  units: 'Dates as yyyy-mm-dd.',
+  input: {
+    action: z.enum(['save', 'delete']),
+    vehicleId: z.string().min(1).max(64).optional().describe('The vehicle to replace or delete, from list_company_vehicles; absent to add one.'),
+    vehicle: assistantInput(VehicleBodySchema).optional().describe('action save: the whole vehicle.'),
+  },
+  permission: CORPORATE_TAX_WRITE,
+  destructive: true,
+  idempotent: false,
+  async execute(args, ctx) {
+    const reviewUrl = kledgPageUrl(args.companyId, 'impot-societes/vehicules')
+    if (args.action === 'delete') {
+      if (!args.vehicleId) throw new ValidationError('Le véhicule à supprimer est requis')
+      const deleted = await deleteVehicle(args.companyId, args.vehicleId)
+      return { changes: { deleted: deleted.id }, reviewUrl, message: 'Véhicule supprimé du registre.' }
+    }
+    if (!args.vehicle) throw new ValidationError('Les données du véhicule sont requises')
+    const body = routeBody(VehicleBodySchema, args.vehicle)
+    const saved = args.vehicleId ? await updateVehicle(args.companyId, args.vehicleId, body) : await createVehicle(args.companyId, body, { userId: ctx.access.user.id })
+    return { changes: forAssistant(saved), reviewUrl, message: args.vehicleId ? 'Véhicule modifié.' : 'Véhicule ajouté au registre.' }
+  },
+  audit: (args) => ({ action: args.action, vehicleId: args.vehicleId ?? null }),
+})
+
 export function registerCorporateTaxDraftTools(register: RegisterDraftTool): void {
   register(prepareCorporateTaxEntryTool)
+  register(saveCompanyVehicleTool)
 }

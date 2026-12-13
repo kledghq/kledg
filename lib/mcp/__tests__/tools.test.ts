@@ -165,6 +165,7 @@ const DRAFT_TOOLS = [
   'save_local_taxes',
   'prepare_cfe_entry',
   'save_corporate_tax_inputs',
+  'save_company_vehicle',
   'save_remuneration_scenario',
   'save_depreciation_record',
   'prepare_opening_balances',

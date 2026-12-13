@@ -7,6 +7,10 @@
  * validated entries. Subsidiaries are read through the same guard (the
  * connection's grant and the user's role in each). Kledg prepares; the
  * user files the return and pays on impots.gouv.fr.
+ *
+ * list_company_vehicles reads the register of passenger vehicles and the
+ * annual taxes on CO2 and pollutant emissions of the last calendar years,
+ * like GET /api/companies/[id]/corporate-tax/vehicles.
  */
 
 import type { McpServer } from '@modelcontextprotocol/server'
@@ -19,6 +23,8 @@ import type { GroupAccess } from '@/lib/management-fees/access'
 import { loadCorporateTax } from '@/lib/corporate-tax/load-corporate-tax.service'
 import { CORPORATE_TAX_DEADLINE_PATTERN } from '@/lib/corporate-tax/deadline-links'
 import { CORPORATE_TAX_READ } from '@/lib/corporate-tax/permissions'
+import { loadVehicleRegister } from '@/lib/corporate-tax/vehicle-register.service'
+import { forAssistant } from '@/lib/mcp/euros'
 import { fromCents } from '@/lib/utils/money'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
@@ -28,6 +34,8 @@ const InputSchema = z.object({
   fiscalYearId: z.string().min(1).max(100).optional().describe('Fiscal year id, from list_fiscal_years; by default the exercice whose balance is due next, else the one in progress.'),
   deadline: z.string().regex(CORPORATE_TAX_DEADLINE_PATTERN, 'Échéance inconnue').optional().describe('A deadline id from list_tax_deadlines (is-acompte, is-solde, liasse): opens the worksheet that computes it.'),
 })
+
+const VehiclesInputSchema = z.object({ companyId: z.string().min(1, 'La société est requise').describe('Company id, from list_companies.') })
 
 /** The group access of a connection: its company guard (grant, membership, role) for each subsidiary. */
 export function mcpGroupAccess(access: McpAccess, guard: CompanyGuard): GroupAccess {
@@ -75,7 +83,19 @@ export function registerCorporateTaxReadTools(server: McpServer, access: McpAcce
                 socialContribution: { exempt: c.socialContribution.exempt, amount: euros(c.socialContribution.cents) },
                 credits: euros(c.creditsCents),
                 creditsNotSetOff: euros(c.creditsLostCents),
-                carryBack: c.carryBack ? { requested: euros(c.carryBack.requestedCents), previousReturnKnown: c.carryBack.previousKnown, carriedBack: euros(c.carryBack.carriedBackCents), receivable: euros(c.carryBack.receivableCents) } : null,
+                carryBack: c.carryBack
+                  ? {
+                      requested: euros(c.carryBack.requestedCents),
+                      previousReturnKnown: c.carryBack.previousKnown,
+                      deficit: euros(c.carryBack.deficitCents),
+                      previousProfit: euros(c.carryBack.previousProfitCents),
+                      distributed: euros(c.carryBack.distributedCents),
+                      excluded: euros(c.carryBack.excludedCents),
+                      carriedBack: euros(c.carryBack.carriedBackCents),
+                      receivable: euros(c.carryBack.receivableCents),
+                      form2039: view.carryBackForm,
+                    }
+                  : null,
                 total: euros(c.totalCents),
                 turnoverAnnualized: euros(c.eligibility.turnoverAnnualCents),
               }
@@ -91,17 +111,46 @@ export function registerCorporateTaxReadTools(server: McpServer, access: McpAcce
                 form2571: { a01: euros(view.acomptes.form.a01Cents), a02: euros(view.acomptes.form.a02Cents), a04: euros(view.acomptes.form.a04Cents) },
                 socialContributionInstalment: view.acomptes.socialContribution.exempt ? null : euros(view.acomptes.socialContribution.instalmentCents),
                 lastAcompteFloorPercent: view.acomptes.lastAcompteFloorPercent,
-                items: view.acomptes.items.map((i) => ({ number: i.number, date: i.date, amount: euros(i.amountCents), reference: i.reference, exempt: i.exempt, note: i.note, deadlineId: i.deadlineId })),
+                items: view.acomptes.items.map((i) => ({ number: i.number, date: i.date, amount: euros(i.amountCents), credits: i.credits.map((credit) => ({ line: credit.line, amount: euros(credit.cents) })), payable: euros(i.payableCents), reference: i.reference, exempt: i.exempt, note: i.note, deadlineId: i.deadlineId })),
+                rentalContribution: view.acomptes.rentalContribution ? { rents: euros(view.acomptes.rentalContribution.rentsCents), gross: euros(view.acomptes.rentalContribution.grossCents), payable: euros(view.acomptes.rentalContribution.payableCents), withAcompte: view.acomptes.rentalContribution.number } : null,
+                creditsLeft: euros(view.acomptes.creditsLeftCents),
               }
             : null,
           liasse: view.liasse,
           chargeEntry: view.charge,
           filing: view.filing,
+          vehicles: forAssistant(view.vehicles),
+          partnerInterest: view.partnerInterest ? forAssistant({ interestPaidCents: view.partnerInterest.interestPaidCents, averageLoansCents: view.partnerInterest.averageLoansCents, rateBp: view.partnerInterest.rateBp, result: view.partnerInterest.result }) : null,
+          article39Waivers: forAssistant(view.article39Waivers),
           checks: view.checks.map((check) => ({ id: check.id, severity: check.severity, title: check.title, detail: check.detail, items: check.items ?? [] })),
           toFillByHand: view.notFromTheBooks,
           sources: view.sources,
           reviewUrl: kledgPageUrl(args.companyId, view.fiscalYear ? `impot-societes?exercice=${view.fiscalYear.id}` : 'impot-societes'),
         })
+      }),
+  )
+  server.registerTool(
+    'list_company_vehicles',
+    {
+      title: 'Registre des véhicules de tourisme',
+      description: describeTool({
+        summary:
+          'Lists the passenger vehicles the company uses for its business (registration, first registration, CO2 scale WLTP, NEDC or fiscal horsepower, E85, pollutant category, exemption, period of use, price, owned or leased, linked fixed asset) and, for each of the last calendar years, the annual taxes on CO2 and pollutant emissions per vehicle (CIBS art. L. 421-94 and following), the whole euros to declare and where and when they are declared. Also lists what Kledg does not compute (notCovered). The register feeds the depreciation cap of get_corporate_tax.',
+        access: 'read',
+        permission: CORPORATE_TAX_READ,
+        amounts: 'euros',
+        units: 'Amounts in euros with cents; co2Euros and pollutantsEuros in whole euros. Dates as yyyy-mm-dd.',
+        never: 'files a declaration, pays a tax or changes the register.',
+      }),
+      inputSchema: VehiclesInputSchema,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(VehiclesInputSchema, raw)
+        await guard.require(args.companyId, CORPORATE_TAX_READ)
+        const view = await loadVehicleRegister(args.companyId)
+        return json({ ...(forAssistant(view) as object), reviewUrl: kledgPageUrl(args.companyId, 'impot-societes/vehicules') })
       }),
   )
 }

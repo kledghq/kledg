@@ -1,7 +1,8 @@
 /**
  * What the user says about the impôt sur les sociétés of a fiscal year
  * (corporate_tax_returns): the answers to the reduced rate questions, the
- * deficits carried forward, the manual lines, the acomptes paid, and the
+ * deficits carried forward, the manual lines, the acomptes paid, the inputs
+ * of the limit on partners' interest (CGI art. 39, 1, 3°), and the
  * return filed on impots.gouv.fr. Kledg never files; the filing drives the
  * deficits history and the acomptes of the next year
  * (load-corporate-tax.service.ts). One row per fiscal year, created on
@@ -29,6 +30,10 @@ export const CorporateTaxInputsBodySchema = z.object({
   deficitsOpeningCents: centsField({ min: 0, negative: 'Les déficits reportables ne peuvent pas être négatifs' }).nullable().optional(),
   manualLines: z.array(ManualLineSchema).max(50, 'Au plus 50 lignes').optional(),
   acomptesPaid: z.array(AcomptePaidSchema).max(8, 'Au plus 8 acomptes').optional(),
+  /** Average of the sums the partners left with the company over the exercice (CGI art. 39, 1, 3°), in cents; null clears it. */
+  partnerLoansAverageCents: centsField({ min: 0, negative: 'Les sommes laissées par les associés ne peuvent pas être négatives' }).nullable().optional(),
+  /** Limit rate of the exercice for art. 39, 1, 3°, in hundredths of a percent (477 = 4,77 %); null clears it. */
+  partnerRateBp: z.number({ error: 'Taux limite invalide' }).int('Taux limite en centièmes de pour cent').min(0, 'Taux limite invalide').max(10_000, 'Taux limite invalide').nullable().optional(),
 })
 export type CorporateTaxInputsBody = z.infer<typeof CorporateTaxInputsBodySchema>
 
@@ -75,12 +80,14 @@ export async function saveCorporateTaxInputs(companyId: string, body: CorporateT
       if (a.paidOn > today) throw new ValidationError(`L’acompte ${a.number} ne peut pas être payé dans le futur.`)
     }
   }
-  const data: Pick<Prisma.CorporateTaxReturnUncheckedCreateInput, 'capitalPaidUp' | 'naturalPersons75' | 'deficitsOpening' | 'manualLines' | 'acomptesPaid'> = {}
+  const data: Pick<Prisma.CorporateTaxReturnUncheckedCreateInput, 'capitalPaidUp' | 'naturalPersons75' | 'deficitsOpening' | 'manualLines' | 'acomptesPaid' | 'partnerLoansAverage' | 'partnerRateBp'> = {}
   if (body.capitalPaidUp !== undefined) data.capitalPaidUp = body.capitalPaidUp
   if (body.naturalPersons75 !== undefined) data.naturalPersons75 = body.naturalPersons75
   if (body.deficitsOpeningCents !== undefined) data.deficitsOpening = body.deficitsOpeningCents === null ? null : centsToDecimal(body.deficitsOpeningCents)
   if (body.manualLines !== undefined) data.manualLines = body.manualLines
   if (body.acomptesPaid !== undefined) data.acomptesPaid = [...body.acomptesPaid].sort((a, b) => a.number - b.number)
+  if (body.partnerLoansAverageCents !== undefined) data.partnerLoansAverage = body.partnerLoansAverageCents === null ? null : centsToDecimal(body.partnerLoansAverageCents)
+  if (body.partnerRateBp !== undefined) data.partnerRateBp = body.partnerRateBp
   await prisma.corporateTaxReturn.upsert({
     where: { fiscalYearId_companyId: { fiscalYearId: fy.id, companyId } },
     create: { ...data, companyId, fiscalYearId: fy.id, createdById: options.userId ?? null },

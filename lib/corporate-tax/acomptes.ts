@@ -21,8 +21,18 @@
  *   IS above the allowance of 763 000 €; none when the company is exempt
  *   from the contribution or when it does not exceed 3 000 € (notice);
  * - contribution sur les revenus locatifs (line B01): 2,5 % of the rents
- *   subject to it, no acompte at 100 € or less (rentalContributionAcompte:
- *   Kledg does not know which rents are subject, the amount is an input);
+ *   subject to it received during the exercice before, no acompte at 100 €
+ *   or less, one single acompte paid with the last acompte of IS (notice
+ *   n° 2571-NOT-SD, line B01). Kledg does not know which rents are subject:
+ *   the user types them on the worksheet (manual line "rental-income");
+ * - credits set off on a relevé (lines A07 to A16; A17 their total, each
+ *   rounded to the euro; A18 = A06 - A17, not below zero): typed by the
+ *   user line by line. Kledg sets them off on the acomptes in the order of
+ *   their dates, what an acompte cannot absorb going to the next one; line
+ *   A16 (the excess of the exercice before, box 13 of its relevé de solde)
+ *   "ne concerne que le 1er acompte" (form 2571-SD): it is set off on the
+ *   first acompte before the other lines, and what that acompte cannot
+ *   absorb of it is not carried further;
  * - last acompte of a company whose chiffre d'affaires of the last
  *   exercice closed, brought to twelve months, is of 250 M€ or more (CGI
  *   art. 1668, 1, a and b): at least 95 % (98 % above 1 Md€) of the IS
@@ -43,8 +53,9 @@
  * - an exercice pays as many acomptes as it holds quarterly dates (the
  *   dates come from the deadline calendar, lib/deadlines/engine.ts).
  * Not covered: the estimate of the IS of the exercice in progress (it is
- * the company's), the credits set off on the 2571-SD (lines A07 to A16),
- * the exceptional contributions (B07 to B11).
+ * the company's), the adjustments of the first acompte typed on lines A05
+ * and B04 (Kledg regularises on the second acompte instead), patent income
+ * (A03), the exceptional contributions (B07 to B11) and the SIIC lines (C).
  * __tests__/acomptes-law.test.ts compares these rules with @kledg/law
  * (corporateTaxInstalment, isInstalment2571, socialContributionInstalments,
  * lastInstalmentMinimum, instalmentExemption).
@@ -157,9 +168,20 @@ export interface AcompteDue {
   deadlineId: string
 }
 
+/** A credit set off on a relevé d'acompte, by its line of the 2571-SD (A07 to A16). */
+export interface AcompteCredit {
+  line: string
+  cents: number
+}
+
 export interface ScheduledAcompte extends AcompteDue {
-  /** Null when the reference is unknown (the previous return not recorded). */
+  /** The acompte due (line A06). Null when the reference is unknown (the previous return not recorded). */
   amountCents: number | null
+  /** Credits set off on this relevé (line A17), by line. */
+  credits: AcompteCredit[]
+  creditsCents: number
+  /** What is paid (line A18: A06 - A17, not below zero); null when the amount is not known. */
+  payableCents: number | null
   reference: 'current' | 'previous' | 'none'
   exempt: boolean
   note: string
@@ -179,6 +201,10 @@ export interface AcompteSchedule {
   socialContribution: SocialContributionAcompte
   /** Large company (chiffre d'affaires of 250 M€ or more): the floor of the last acompte, in percent of the IS estimated for the exercice; null below. */
   lastAcompteFloorPercent: 95 | 98 | null
+  /** Acompte of the contribution sur les revenus locatifs (line B01), paid with the last acompte; null when no rent is typed. */
+  rentalContribution: { rentsCents: number; grossCents: number; payableCents: number; number: number | null } | null
+  /** Part of the credits typed that no acompte could absorb. */
+  creditsLeftCents: number
 }
 
 export interface ScheduleInput {
@@ -193,6 +219,40 @@ export interface ScheduleInput {
   socialContributionExempt?: boolean
   /** Chiffre d'affaires of the worksheet's year brought to twelve months (the last exercice closed when the acomptes fall). */
   turnoverTwelveMonthsCents?: number
+  /** Rents of the worksheet's year subject to the contribution sur les revenus locatifs; null or absent: none typed. */
+  rentalIncomeCents?: number | null
+  /** Credits to set off on the acomptes (2571-SD lines A07 to A16). */
+  credits?: AcompteCredit[]
+}
+
+/** Line of the 2571-SD that holds the excess of the exercice before: first acompte only. */
+const FIRST_ACOMPTE_ONLY_LINE = 'A16'
+
+/**
+ * Sets the credits off on the acomptes in the order of their dates (lines
+ * A07 to A17 of each relevé), each credit rounded to the euro; A18 is what
+ * stays to pay. An acompte whose amount is not known absorbs nothing.
+ */
+function setOffCredits(items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsCents' | 'payableCents'>>, credits: readonly AcompteCredit[]): { items: ScheduledAcompte[]; leftCents: number } {
+  const left = credits.map((credit) => ({ line: credit.line, cents: roundToEuro(Math.max(credit.cents, 0)) })).filter((credit) => credit.cents > 0)
+  const out = items.map((item, index) => {
+    if (item.amountCents === null) return { ...item, credits: [], creditsCents: 0, payableCents: null }
+    let room = item.amountCents
+    const used: AcompteCredit[] = []
+    // A16 can go on the first acompte only: it is set off there before the other lines.
+    const order = index === 0 ? [...left.filter((c) => c.line === FIRST_ACOMPTE_ONLY_LINE), ...left.filter((c) => c.line !== FIRST_ACOMPTE_ONLY_LINE)] : left
+    for (const credit of order) {
+      if (credit.line === FIRST_ACOMPTE_ONLY_LINE && index > 0) continue
+      const part = Math.min(credit.cents, room)
+      if (part <= 0) continue
+      used.push({ line: credit.line, cents: part })
+      credit.cents -= part
+      room -= part
+    }
+    const creditsCents = used.reduce((s, credit) => s + credit.cents, 0)
+    return { ...item, credits: used, creditsCents, payableCents: item.amountCents - creditsCents }
+  })
+  return { items: out, leftCents: left.reduce((s, credit) => s + credit.cents, 0) }
 }
 
 const exemptTax = (taxCents: number) => taxCents <= ACOMPTE_EXEMPTION_CENTS
@@ -206,7 +266,7 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
   const socialContribution = socialContributionAcompte(referenceTaxCents, input.socialContributionExempt ?? false)
   const floorPercent = lastAcompteFloor(input.turnoverTwelveMonthsCents ?? 0, 0, 0).percent
   const lastAcompteFloorPercent = floorPercent === 0 ? null : floorPercent
-  const items: ScheduledAcompte[] = []
+  const items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsCents' | 'payableCents'>> = []
   // What the first acompte paid beyond its definitive amount, imputed on the next ones.
   let carry = 0
   let firstPaid: number | null = null
@@ -272,7 +332,10 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
     const last = items[items.length - 1]
     last.note = `${last.note} Chiffre d’affaires de 250 M€ ou plus : ce dernier acompte ne peut être inférieur à ${lastAcompteFloorPercent} % de l’impôt estimé pour l’exercice, moins les acomptes déjà versés (CGI, art. 1668, 1).`
   }
-  return { referenceTaxCents, exempt, items, totalCents: items.reduce((s, i) => s + (i.amountCents ?? 0), 0), form, socialContribution, lastAcompteFloorPercent }
+  const rental = input.rentalIncomeCents === null || input.rentalIncomeCents === undefined ? null : rentalContributionAcompte(input.rentalIncomeCents)
+  const rentalContribution = rental ? { rentsCents: roundToEuro(Math.max(input.rentalIncomeCents ?? 0, 0)), ...rental, number: items.length > 0 ? items[items.length - 1].number : null } : null
+  const setOff = setOffCredits(items, input.credits ?? [])
+  return { referenceTaxCents, exempt, items: setOff.items, totalCents: items.reduce((s, i) => s + (i.amountCents ?? 0), 0), form, socialContribution, lastAcompteFloorPercent, rentalContribution, creditsLeftCents: setOff.leftCents }
 }
 
 export interface AcomptePaid {

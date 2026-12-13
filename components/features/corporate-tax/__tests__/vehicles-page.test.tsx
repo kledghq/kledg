@@ -1,0 +1,189 @@
+/**
+ * Register of passenger vehicles (VehiclesPage): the vehicles, the taxes of
+ * each calendar year with where they are declared, what Kledg does not
+ * compute; adding, changing and removing a vehicle for a role that writes,
+ * nothing to change for a viewer, the checks of the form, and the errors.
+ * fetch is mocked.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+vi.mock('next/navigation', () => ({
+  useParams: () => ({ companyId: 'c1' }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => '/c1/impot-societes/vehicules',
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
+
+import { toast } from 'sonner'
+import { VehiclesPage } from '../vehicles-page'
+import { CompanyAccessProvider } from '@/components/features/companies/company-access'
+import { grantedPermissions } from '@/lib/rbac/granted-permissions'
+
+const VEHICLE = {
+  id: 'v1',
+  registration: 'AB-123-CD',
+  label: 'Berline',
+  firstRegistrationDate: '2024-03-01',
+  co2Scale: 'wltp',
+  co2GramsPerKm: 120,
+  fiscalHorsepower: null,
+  e85: false,
+  pollutantCategory: '1',
+  exemption: null,
+  usedFrom: '2024-03-01',
+  usedTo: null,
+  purchasePriceCents: 4_000_000,
+  holding: 'owned',
+  fixedAssetId: 'fa1',
+  fixedAssetLabel: 'Berline de direction',
+}
+
+const VIEW = {
+  today: '2026-12-13',
+  vehicles: [VEHICLE],
+  years: [
+    {
+      year: 2026,
+      daysInYear: 365,
+      lines: [{ vehicleId: 'v1', registration: 'AB-123-CD', label: 'Berline', daysUsed: 365, co2Cents: 18_300, pollutantsCents: 12_515, totalCents: 30_815, co2Exemption: null, pollutantsExemption: null, e85Applied: false }],
+      notComputed: [],
+      co2Cents: 18_300,
+      pollutantsCents: 12_515,
+      totalCents: 30_815,
+      co2Euros: 183,
+      pollutantsEuros: 125,
+      counts: { wltp: 1, nedc: 0, power: 0, exemptEnergy: 0, exemptOther: 0 },
+      declaration: { month: '2027-01', label: 'En janvier 2027, sur l’annexe 3310-A (lignes 117 et 118) de la déclaration de TVA de décembre ou du quatrième trimestre 2026.' },
+    },
+  ],
+  assets: [{ id: 'fa1', label: 'Berline de direction', acquisitionDate: '2024-03-01' }],
+  soleProprietor: false,
+  notCovered: ['La taxe annuelle incitative des flottes de 100 véhicules et plus.'],
+}
+
+let view: unknown
+let fetchMock: ReturnType<typeof vi.fn>
+const respond = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+function renderAs(role: 'accountant' | 'viewer') {
+  return render(
+    <CompanyAccessProvider value={{ granted: grantedPermissions([role], false), roleLabel: role === 'viewer' ? 'Lecture seule' : 'Comptable' }}>
+      <VehiclesPage companyId="c1" />
+    </CompanyAccessProvider>,
+  )
+}
+
+const calls = (method: string) => fetchMock.mock.calls.filter(([, init]) => init?.method === method) as Array<[string, RequestInit]>
+
+beforeEach(() => {
+  view = VIEW
+  fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') return respond(201, { ...VEHICLE, id: 'v2' })
+    if (init?.method === 'PUT') return respond(200, VEHICLE)
+    if (init?.method === 'DELETE') return respond(200, { id: 'v1' })
+    return respond(200, view)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
+
+describe('vehicles register page', () => {
+  it('shows the vehicles, the taxes of the year with their declaration, and what is not computed', async () => {
+    renderAs('accountant')
+    expect(await screen.findByText('Taxes de l’année 2026')).toBeInTheDocument()
+    expect(String(fetchMock.mock.calls[0][0])).toBe('/api/companies/c1/corporate-tax/vehicles')
+    const row = screen.getByText('Berline (AB-123-CD)').closest('tr') as HTMLElement
+    expect(row).toHaveTextContent('365/365')
+    expect(row).toHaveTextContent(/308,15/)
+    expect(screen.getByText(/WLTP, 120 g\/km/)).toBeInTheDocument()
+    expect(screen.getByText(/annexe 3310-A/)).toBeInTheDocument()
+    expect(screen.getByText(/À déclarer, arrondi à l’euro/)).toHaveTextContent(/CO2\s?183/)
+    expect(screen.getByText(/taxe annuelle incitative des flottes/)).toBeInTheDocument()
+  })
+
+  it('adds a vehicle with the whole register line', async () => {
+    view = { ...VIEW, vehicles: [], years: [] }
+    renderAs('accountant')
+    expect(await screen.findByText('Aucun véhicule au registre')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Ajouter un véhicule/ }))
+    await userEvent.type(screen.getByLabelText(/Immatriculation/), 'ef-456-gh')
+    await userEvent.type(screen.getByLabelText(/Première immatriculation/), '01032024')
+    await userEvent.type(screen.getByLabelText(/Début d’utilisation/), '15032024')
+    await userEvent.type(screen.getByLabelText(/Émissions de CO2 \(g\/km\)/), '135')
+    await userEvent.click(screen.getByLabelText(/superéthanol E85/))
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter le véhicule' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Véhicule ajouté'))
+    const [url, init] = calls('POST')[0]
+    expect(url).toBe('/api/companies/c1/corporate-tax/vehicles')
+    expect(JSON.parse(String(init.body))).toEqual({
+      registration: 'ef-456-gh',
+      label: '',
+      firstRegistrationDate: '2024-03-01',
+      co2Scale: 'wltp',
+      co2GramsPerKm: 135,
+      fiscalHorsepower: null,
+      e85: true,
+      pollutantCategory: '1',
+      exemption: null,
+      usedFrom: '2024-03-15',
+      usedTo: null,
+      purchasePriceCents: null,
+      holding: 'owned',
+      fixedAssetId: null,
+    })
+  })
+
+  it('refuses a vehicle without the figure of its scale', async () => {
+    view = { ...VIEW, vehicles: [], years: [] }
+    renderAs('accountant')
+    await userEvent.click(await screen.findByRole('button', { name: /Ajouter un véhicule/ }))
+    await userEvent.type(screen.getByLabelText(/Immatriculation/), 'EF-456-GH')
+    await userEvent.type(screen.getByLabelText(/Première immatriculation/), '01032024')
+    await userEvent.type(screen.getByLabelText(/Début d’utilisation/), '15032024')
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter le véhicule' }))
+    expect(toast.error).toHaveBeenCalledWith('Indiquez les émissions de CO2 en grammes entiers par kilomètre.')
+    expect(calls('POST')).toHaveLength(0)
+  })
+
+  it('changes and removes a vehicle', async () => {
+    renderAs('accountant')
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier AB-123-CD' }))
+    const co2 = screen.getByLabelText(/Émissions de CO2 \(g\/km\)/)
+    await userEvent.clear(co2)
+    await userEvent.type(co2, '98')
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Véhicule modifié'))
+    const [url, init] = calls('PUT')[0]
+    expect(url).toBe('/api/companies/c1/corporate-tax/vehicles/v1')
+    expect(JSON.parse(String(init.body))).toMatchObject({ registration: 'AB-123-CD', co2GramsPerKm: 98, purchasePriceCents: 4_000_000, fixedAssetId: 'fa1', holding: 'owned' })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Supprimer AB-123-CD' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Véhicule supprimé'))
+    expect(calls('DELETE')[0][0]).toBe('/api/companies/c1/corporate-tax/vehicles/v1')
+  })
+
+  it('offers nothing to change to a viewer, and says when the company is a sole proprietor', async () => {
+    view = { ...VIEW, soleProprietor: true }
+    renderAs('viewer')
+    expect(await screen.findByText('Entrepreneur individuel')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Ajouter un véhicule/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Modifier AB-123-CD' })).not.toBeInTheDocument()
+  })
+
+  it('shows the error of the API with a retry', async () => {
+    fetchMock.mockImplementation(async () => respond(404, { error: 'Société introuvable' }))
+    renderAs('accountant')
+    expect(await screen.findByText('Société introuvable')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Réessayer' })).toBeInTheDocument()
+  })
+})

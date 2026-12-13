@@ -2,7 +2,10 @@
  * Impôt sur les sociétés page (CorporateTaxPage): the tax result with the
  * lines of the 2033-B-SD, the IS at 15 % and 25 %, the checks, the acomptes
  * of the next year, the drafts and inputs by role, the company at the impôt
- * sur le revenu with nothing to compute, and the errors. fetch is mocked.
+ * sur le revenu with nothing to compute, and the errors; the inputs of the
+ * partners' interest, the vehicles above the depreciation cap, the figures
+ * of form 2039-SD, the credits and the rental contribution of the 2571-SD.
+ * fetch is mocked.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -157,6 +160,66 @@ describe('corporate tax page', () => {
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT') as [string, RequestInit]
     expect(put[0]).toBe('/api/companies/c1/corporate-tax/inputs')
     expect(JSON.parse(String(put[1].body))).toEqual({ fiscalYearId: 'fy26', capitalPaidUp: null, naturalPersons75: true, deficitsOpeningCents: null })
+  })
+
+  it('saves the inputs of the limit on partners’ interest and shows the add-back', async () => {
+    view = {
+      ...VIEW,
+      partnerInterest: { interestPaidCents: 600_000, averageLoansCents: null, rateBp: null, result: null, adjustments: [] },
+    }
+    renderAs('accountant')
+    expect(await screen.findByText('Intérêts des comptes courants d’associés')).toBeInTheDocument()
+    expect(screen.getByText(/Renseignez les deux montants/)).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText(/Sommes moyennes laissées par les associés/), '100000')
+    await userEvent.type(screen.getByLabelText(/Taux limite de l’exercice/), '4,77')
+    const card = screen.getByText('Intérêts des comptes courants d’associés').closest('[data-slot="card"]') as HTMLElement
+    await userEvent.click(within(card).getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Informations enregistrées'))
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT') as [string, RequestInit]
+    expect(JSON.parse(String(put[1].body))).toEqual({ fiscalYearId: 'fy26', partnerLoansAverageCents: 10_000_000, partnerRateBp: 477 })
+  })
+
+  it('refuses a limit rate that is not a percentage', async () => {
+    view = { ...VIEW, partnerInterest: { interestPaidCents: 600_000, averageLoansCents: null, rateBp: null, result: null, adjustments: [] } }
+    renderAs('accountant')
+    await userEvent.type(await screen.findByLabelText(/Taux limite de l’exercice/), 'abc')
+    const card = screen.getByText('Intérêts des comptes courants d’associés').closest('[data-slot="card"]') as HTMLElement
+    await userEvent.click(within(card).getByRole('button', { name: 'Enregistrer' }))
+    expect(toast.error).toHaveBeenCalledWith('Indiquez le taux limite en pourcentage, par exemple 4,77.')
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  })
+
+  it('shows the depreciation above the cap, the 2039-SD figures, the credits and the rental contribution', async () => {
+    view = {
+      ...VIEW,
+      partnerInterest: { interestPaidCents: 600_000, averageLoansCents: 10_000_000, rateBp: 477, result: { interestAtLimitRateCents: 477_000, deductibleCents: 477_000, nonDeductibleCents: 123_000, capitalAssumedPaidUp: true }, adjustments: [] },
+      vehicles: { count: 1, depreciation: { rows: [{ registration: 'AB-123-CD', label: 'Berline', priceCents: 4_000_000, capCents: 1_830_000, depreciationCents: 800_000, nonDeductibleCents: 434_000 }], nonDeductibleCents: 434_000, adjustments: [], leased: [], notComputed: [] } },
+      carryBackForm: {
+        lines: [
+          { id: 'deficit', label: 'Déficit de l’exercice', euros: 300_000 },
+          { id: 'carried-back', label: 'Déficit reporté en arrière', euros: 120_000 },
+          { id: 'receivable', label: 'Créance née du report en arrière', euros: 30_000 },
+        ],
+        refundAfter: '2031-12-31',
+      },
+      acomptes: {
+        ...VIEW.acomptes,
+        items: [{ ...VIEW.acomptes.items[0], credits: [{ line: 'A10', cents: 50_000 }], creditsCents: 50_000, payableCents: 100_000 }, { ...VIEW.acomptes.items[1], credits: [], creditsCents: 0, payableCents: 1_725_000 }],
+        rentalContribution: { rentsCents: 2_400_000, grossCents: 60_000, payableCents: 60_000, number: 2 },
+        creditsLeftCents: 0,
+      },
+    }
+    renderAs('accountant')
+    expect(await screen.findByText('Véhicules de tourisme')).toBeInTheDocument()
+    const vehicleRow = screen.getByText('Berline (AB-123-CD)').closest('tr') as HTMLElement
+    expect(vehicleRow).toHaveTextContent(/4\s?340,00/)
+    expect(screen.getByRole('link', { name: /Registre des véhicules/ })).toHaveAttribute('href', '/c1/impot-societes/vehicules')
+    expect(screen.getByText(/Intérêts au taux limite/)).toHaveTextContent(/réintégrés\s?:\s?1\s?230,00/)
+    expect(screen.getByText(/comme si le capital était entièrement libéré/)).toBeInTheDocument()
+    expect(screen.getByText('Report en arrière du déficit (formulaire 2039-SD)')).toBeInTheDocument()
+    expect(screen.getByText('Déficit reporté en arrière').closest('tr')).toHaveTextContent(/120\s?000/)
+    expect(screen.getByText(/Imputations \(ligne A17, A10\)/)).toHaveTextContent(/à payer \(ligne A18\)\s?:\s?1\s?000,00/)
+    expect(screen.getByText(/Contribution sur les revenus locatifs \(ligne B01\)/)).toHaveTextContent(/un acompte unique/)
   })
 
   it('offers no drafts, no inputs and no exports to a viewer', async () => {

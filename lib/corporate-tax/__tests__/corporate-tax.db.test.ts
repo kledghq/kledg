@@ -12,7 +12,10 @@
  *   deficits history, a company whose deficits absorb its profit, a SCI
  *   at the impôt sur le revenu with nothing to compute, a company without
  *   regime, the dividends of a subsidiary held at 60 %, the simple home,
- *   the routes for every role, the database constraints.
+ *   the routes for every role, the database constraints;
+ * - the register of vehicles (routes by role, its checks) feeding the
+ *   annual taxes and the depreciation cap of a car (CGI art. 39, 4), and
+ *   the limit on the interest of partners' current accounts (art. 39, 1, 3°).
  * Fictitious data. Sources: CGI art. 39, 145, 209, 213, 216, 219, 1668;
  * BOI-IS-LIQ-20-10, BOI-IS-DECLA-20-10; forms 2033-B-SD, 2571-SD, 2572-SD.
  */
@@ -401,6 +404,96 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     // 5,05 M€ of assets, 75 % of passive income: the conditions Kledg can read are met
     expect(view.checks.find((c) => c.id === 'non-professional-assets')?.severity).toBe('warning')
     expect(view.checks.some((c) => c.id === 'goodwill')).toBe(false)
+  })
+
+  it('keeps a register of vehicles that feeds the taxes and the depreciation cap, and limits the partners’ interest (CGI art. 39, 1, 3° and 4)', async () => {
+    const fleet = await seedBooks(prisma, svc, { siren: '960000116', slug: 'is-fleet' })
+    await prisma.company.update({ where: { id: fleet.companyId }, data: { legalType: 'SAS', corporateTaxRegime: 'simplified', vatRegime: 'normal', foundationDate: new Date('2020-01-01T00:00:00Z') } })
+    await addAccounts(fleet, fleet.fiscalYearId, [
+      ['218200', 'Matériel de transport'],
+      ['281820', 'Amortissements du matériel de transport'],
+      ['455000', 'Associés - comptes courants'],
+      ['661500', 'Intérêts des comptes courants'],
+      ['681100', 'Dotations aux amortissements'],
+    ])
+    await seedMembership(prisma, USERS.accountant.id, fleet.companyId, 'accountant')
+    await seedMembership(prisma, USERS.viewer.id, fleet.companyId, 'viewer')
+    await book(fleet, 'BQ', '2026-03-10', 'Ventes', [['512000', 100_000, 0], ['706000', 0, 100_000]])
+    await book(fleet, 'OD', '2026-12-31', 'Intérêts des comptes courants', [['661500', 6_000, 0], ['455000', 0, 6_000]])
+    // A car bought on 2024-01-01 for 40 000 €, depreciated over 5 years: 8 000 € in 2026
+    const asset = await prisma.fixedAsset.create({
+      data: {
+        companyId: fleet.companyId,
+        label: 'Berline de direction',
+        acquisitionDate: new Date('2024-01-01T00:00:00Z'),
+        acquisitionValue: 40_000,
+        depreciationMethod: 'linear',
+        depreciationDuration: 5,
+        depreciationStartDate: new Date('2024-01-01T00:00:00Z'),
+        assetAccountId: fleet.accounts['218200'],
+        depreciationAccountId: fleet.accounts['281820'],
+        expenseAccountId: fleet.accounts['681100'],
+      },
+    })
+    const other = await prisma.fixedAsset.findFirst({ where: { companyId: { not: fleet.companyId } }, select: { id: true } })
+
+    const vehicles = (await import('@/app/api/companies/[id]/corporate-tax/vehicles/route')) as unknown as Record<'GET' | 'POST', Handler>
+    const vehicle = (await import('@/app/api/companies/[id]/corporate-tax/vehicles/[vehicleId]/route')) as unknown as Record<'PUT' | 'DELETE', Handler>
+    const path = `/api/companies/${fleet.companyId}/corporate-tax/vehicles`
+    const send = (who: Who, handler: Handler, method: string, url: string, body?: unknown, vehicleId?: string) => {
+      state.user = who === 'anonymous' ? null : { ...USERS[who] }
+      return handler(
+        new NextRequest(`http://localhost${url}`, { method, ...(body !== undefined ? { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}) }),
+        { params: Promise.resolve({ id: fleet.companyId, ...(vehicleId ? { vehicleId } : {}) }) },
+      )
+    }
+    const car = { registration: 'ab-123-cd', label: 'Berline', firstRegistrationDate: '2024-01-01', co2Scale: 'wltp', co2GramsPerKm: 120, pollutantCategory: '1', usedFrom: '2024-01-01', holding: 'owned', fixedAssetId: asset.id }
+
+    expect((await send('viewer', vehicles.POST, 'POST', path, car)).status).toBe(403)
+    expect((await send('outsider', vehicles.POST, 'POST', path, car)).status).toBe(404)
+    const missing = await send('accountant', vehicles.POST, 'POST', path, { ...car, co2Scale: 'power', fiscalHorsepower: null })
+    expect(missing.status).toBe(400)
+    expect(((await missing.json()) as { error: string }).error).toContain('puissance fiscale')
+    if (other) expect((await send('accountant', vehicles.POST, 'POST', path, { ...car, fixedAssetId: other.id })).status).toBe(400)
+    expect((await send('accountant', vehicles.POST, 'POST', path, { ...car, holding: 'leased' })).status).toBe(400)
+    expect((await send('accountant', vehicles.POST, 'POST', path, { ...car, usedFrom: '2023-12-31' })).status).toBe(400)
+    const created = await send('accountant', vehicles.POST, 'POST', path, car)
+    expect(created.status).toBe(201)
+    const row = (await created.json()) as { id: string; registration: string; fixedAssetLabel: string }
+    expect(row).toMatchObject({ registration: 'AB-123-CD', fixedAssetLabel: 'Berline de direction' })
+    const leased = (await (await send('accountant', vehicles.POST, 'POST', path, { ...car, registration: 'LE-001-AS', holding: 'leased', fixedAssetId: null, co2Scale: 'nedc' })).json()) as { id: string }
+
+    const register = await send('viewer', vehicles.GET, 'GET', path)
+    expect(register.status).toBe(200)
+    const view = (await register.json()) as import('../vehicle-register.service').VehicleRegisterView
+    expect(view.vehicles).toHaveLength(2)
+    const year2026 = view.years.find((y) => y.year === 2026)
+    expect(year2026?.lines).toHaveLength(2)
+    expect(year2026?.declaration.month).toBe('2027-01')
+    expect(year2026?.co2Euros).toBe(Math.round(year2026!.co2Cents / 100))
+    expect(view.assets.map((a) => a.id)).toEqual([asset.id])
+
+    // The depreciation of the owned car above the cap of 18 300 €: 8 000 € x 21 700 / 40 000 = 4 340 €
+    await record.saveCorporateTaxInputs(fleet.companyId, { fiscalYearId: fleet.fiscalYearId, capitalPaidUp: true, partnerLoansAverageCents: k(100_000), partnerRateBp: 477 })
+    const is = (await load.buildCorporateTax(fleet.companyId, { fiscalYearId: fleet.fiscalYearId }, { now: NOW })).view
+    expect(lineOf(is, 'vehicles-depreciation')).toMatchObject({ kind: 'reintegration', amountCents: k(4_340), formLine: '318' })
+    expect(is.vehicles?.depreciation.leased).toEqual(['Berline (LE-001-AS)'])
+    expect(is.checks.find((c) => c.id === 'vehicle-depreciation')?.items).toHaveLength(1)
+    // 100 000 € at 4,77 %: 4 770 € deductible, 1 230 € of the 6 000 € added back
+    expect(lineOf(is, 'partner-interest')).toMatchObject({ kind: 'reintegration', amountCents: k(1_230), formLine: '330' })
+    expect(is.checks.some((c) => c.id === 'partner-interest')).toBe(false)
+
+    expect((await send('viewer', vehicle.DELETE, 'DELETE', `${path}/${leased.id}`, undefined, leased.id)).status).toBe(403)
+    expect((await send('accountant', vehicle.PUT, 'PUT', `${path}/${row.id}`, { ...car, co2GramsPerKm: 15 }, row.id)).status).toBe(200)
+    const lower = (await load.buildCorporateTax(fleet.companyId, { fiscalYearId: fleet.fiscalYearId }, { now: NOW })).view
+    // Under 20 g/km the cap is 30 000 €: 8 000 € x 10 000 / 40 000 = 2 000 €
+    expect(lineOf(lower, 'vehicles-depreciation')?.amountCents).toBe(k(2_000))
+    expect((await send('accountant', vehicle.DELETE, 'DELETE', `${path}/${leased.id}`, undefined, leased.id)).status).toBe(200)
+    expect((await send('accountant', vehicle.DELETE, 'DELETE', `${path}/${leased.id}`, undefined, leased.id)).status).toBe(404)
+    // A vehicle of another company is not found
+    expect((await send('accountant', vehicle.PUT, 'PUT', `${path}/unknown`, car, 'unknown')).status).toBe(404)
+    // The database refuses a register line without the figure of its scale
+    await expect(prisma.companyVehicle.create({ data: { companyId: fleet.companyId, registration: 'XX', firstRegistrationDate: new Date('2024-01-01T00:00:00Z'), co2Scale: 'power', pollutantCategory: '1', usedFrom: new Date('2024-01-01T00:00:00Z'), holding: 'owned' } })).rejects.toThrow()
   })
 
   it('pays no acompte resting on an exercice at the impôt sur le revenu (CGI art. 1668, 1)', async () => {

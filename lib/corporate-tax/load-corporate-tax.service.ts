@@ -18,6 +18,9 @@
  * - the fonds commerciaux of the register (207) with their amortisation of
  *   the year and what the year booked on 2807, the movements of the
  *   provisions marked not deductible (lib/provisions);
+ * - the vehicles of the register (vehicle-register.service.ts) with the
+ *   depreciation of the year of the assets they are linked to, for the cap
+ *   of CGI art. 39, 4;
  * - the shareholders (75 % natural persons), the dividends from
  *   subsidiaries when a group access is given (lib/group), the drafts and
  *   bank lines of the year, the 444 payments, the draft entries prepared;
@@ -63,7 +66,10 @@ import { nonProfessionalAssetsTest } from './non-professional-assets'
 import { corporateTaxChecks, isReliable, type CorporateTaxCheck } from './checks'
 import { computeCorporateTax, type CorporateTaxComputation, type CorporateTaxRegime } from './compute'
 import { corporateTaxDeadlineTarget, CORPORATE_TAX_DEADLINE_PATTERN } from './deadline-links'
-import { FORM_TITLES, NOT_FROM_THE_BOOKS, sourcesFor } from './forms'
+import { carryBackForm2039, FORM_TITLES, NOT_FROM_THE_BOOKS, sourcesFor, type CarryBackForm } from './forms'
+import { partnerInterest, type PartnerInterest } from './partner-interest'
+import { vehicleDepreciationAdjustments, type DepreciatedVehicle, type VehicleDepreciationResult } from './vehicle-depreciation'
+import { loadVehicles, type VehicleRow } from './vehicle-register.service'
 import { durationOf, prorate, REDUCED_RATE_PROFIT_CEILING_CENTS, roundToEuro, type FiscalYearDuration } from './rules'
 import type { CorporateTaxSource } from './sources'
 
@@ -172,6 +178,14 @@ export interface CorporateTaxView {
   patronage: ManualResult['patronage']
   /** Dividends of subsidiaries deducted under the parent-subsidiary regime. */
   parentSubsidiary: SubsidiaryDividend[]
+  /** Figures of form 2039-SD when a carry-back is asked and the previous profit is known. */
+  carryBackForm: CarryBackForm | null
+  /** Debt waivers of CGI art. 39, 1, 9° typed, and whether the text in force at the closing counts them. */
+  article39Waivers: ManualResult['article39Waivers']
+  /** Vehicles of the register: how many, and the depreciation above the cap of CGI art. 39, 4. */
+  vehicles: { count: number; depreciation: VehicleDepreciationResult } | null
+  /** Interest of the partners' current accounts (6615) and its limit (CGI art. 39, 1, 3°); the inputs are typed. */
+  partnerInterest: PartnerInterest | null
   checks: CorporateTaxCheck[]
   reliable: boolean
   /** Relevé de solde (2572-SD) of this year. */
@@ -220,6 +234,8 @@ type ReturnRow = {
   deficitsImputed: { toString(): string } | null
   corporateTax: { toString(): string } | null
   reducedRate: boolean | null
+  partnerLoansAverage?: { toString(): string } | null
+  partnerRateBp?: number | null
 }
 
 function filingOf(row: ReturnRow | undefined): CorporateTaxFiling | null {
@@ -367,6 +383,69 @@ async function nonDeductibleProvisionsOf(companyId: string, fiscalYearId: string
   })
 }
 
+/**
+ * The vehicles of the register as the depreciation cap reads them: for an
+ * owned vehicle linked to an asset, the depreciation of the fiscal year
+ * (recorded for the year, else the plan's), like the fonds commerciaux.
+ */
+async function depreciatedVehiclesOf(companyId: string, fy: Fy, vehicles: readonly VehicleRow[]): Promise<DepreciatedVehicle[]> {
+  const ids = [...new Set(vehicles.flatMap((v) => (v.holding === 'owned' && v.fixedAssetId ? [v.fixedAssetId] : [])))]
+  const start = utc(fy.startDate)
+  const end = utc(fy.endDate)
+  const [assets, years] =
+    ids.length === 0
+      ? [[], []]
+      : await Promise.all([
+          prisma.fixedAsset.findMany({
+            where: { companyId, id: { in: ids } },
+            take: MAX_GOODWILL_ASSETS,
+            select: {
+              id: true,
+              acquisitionDate: true,
+              acquisitionValue: true,
+              amortizableAmount: true,
+              disposalDate: true,
+              depreciationMethod: true,
+              depreciationRate: true,
+              depreciationDuration: true,
+              decliningCoefficient: true,
+              depreciationStartDate: true,
+              openingDepreciation: true,
+              openingDepreciationDate: true,
+              depreciations: { select: { fiscalYearId: true, amount: true } },
+            },
+          }),
+          prisma.fiscalYear.findMany({ where: { companyId }, select: { id: true, startDate: true, endDate: true } }),
+        ])
+  const dayBefore = addUtcDays(start, -1)
+  const byId = new Map(
+    assets.map((asset) => {
+      const plan = buildDepreciationPlan({ ...asset, fiscalYearClosingMonth: closingMonthOf(end), fiscalYears: years })
+      const recorded = new Map<string, number>()
+      for (const r of asset.depreciations) recorded.set(r.fiscalYearId, (recorded.get(r.fiscalYearId) ?? 0) + cents(r.amount))
+      const input = { plan, fiscalYears: years, recordedByFiscalYear: recorded, disposalDate: asset.disposalDate }
+      return [
+        asset.id,
+        {
+          acquisitionDate: day(asset.acquisitionDate),
+          acquisitionValueCents: cents(asset.acquisitionValue),
+          yearDepreciationCents: cumulativeDepreciationCents({ ...input, until: end }) - cumulativeDepreciationCents({ ...input, until: dayBefore }),
+        },
+      ] as const
+    }),
+  )
+  return vehicles.map((v) => ({
+    registration: v.registration,
+    label: v.label,
+    holding: v.holding,
+    scale: v.co2Scale,
+    co2GramsPerKm: v.co2GramsPerKm,
+    purchasePriceCents: v.purchasePriceCents,
+    usedInYear: v.usedFrom <= fy.endDate && (v.usedTo === null || v.usedTo >= fy.startDate),
+    asset: v.holding === 'owned' && v.fixedAssetId ? (byId.get(v.fixedAssetId) ?? null) : null,
+  }))
+}
+
 async function groupDividends(companyId: string, fiscalYearId: string, access: GroupAccess): Promise<{ dividends: SubsidiaryDividend[]; unreachable: number }> {
   const perimeter = await resolveGroup(companyId, access)
   if (perimeter.subsidiaries.length === 0) return { dividends: [], unreachable: perimeter.unreachable.length }
@@ -402,6 +481,10 @@ function emptyView(today: string, status: CorporateTaxView['status'], years: Fis
     participation: null,
     patronage: null,
     parentSubsidiary: [],
+    carryBackForm: null,
+    article39Waivers: null,
+    vehicles: null,
+    partnerInterest: null,
     checks: [],
     reliable: false,
     balance: null,
@@ -443,6 +526,8 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
       deficitsImputed: true,
       corporateTax: true,
       reducedRate: true,
+      partnerLoansAverage: true,
+      partnerRateBp: true,
     },
   })
   const rowOf = new Map<string, ReturnRow>(rows.map((r) => [r.fiscalYearId, r]))
@@ -464,7 +549,7 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     ? { year: nextFy.year, startDate: nextFy.startDate, endDate: nextFy.endDate, exists: true, id: nextFy.id }
     : { year: Number(addMonthsEom(fy.endDate, 12).slice(0, 4)), startDate: addIsoDays(fy.endDate, 1), endDate: addMonthsEom(fy.endDate, 12), exists: false, id: null }
 
-  const [accounts, shareholders, draftCount, drafts, unreconciled, booked444, charge, group, goodwill, provisions] = await Promise.all([
+  const [accounts, shareholders, draftCount, drafts, unreconciled, booked444, charge, group, goodwill, provisions, registered] = await Promise.all([
     loadStatementAccounts(companyId, { id: fy.id, startDate: utc(fy.startDate), endDate: utc(fy.endDate) }),
     prisma.shareholder.findMany({ where: { companyId }, select: { type: true, sharePercentage: true }, take: MAX_SHAREHOLDERS }),
     // NOT on a nullable column would leave out the drafts without a reference.
@@ -491,7 +576,9 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     options.access ? groupDividends(companyId, fy.id, options.access) : Promise.resolve({ dividends: [] as SubsidiaryDividend[], unreachable: 0 }),
     goodwillOf(companyId, fy),
     nonDeductibleProvisionsOf(companyId, fy.id),
+    loadVehicles(companyId),
   ])
+  const vehicleDepreciation = vehicleDepreciationAdjustments(await depreciatedVehiclesOf(companyId, fy, registered), fy.endDate)
 
   const sig = computeSig(accounts)
 
@@ -541,6 +628,15 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
   const provisionLines = provisionAdjustments(provisions)
   const parent = parentSubsidiaryAdjustments(group.dividends, regime)
   const manual = manualAdjustments(manualLines, { closing: fy.endDate, turnoverCents: sig.chiffreAffairesCents })
+  const interestBookedCents = Math.max(sumWhere(accounts, (code) => code.startsWith('6615')), 0)
+  const interest = partnerInterest({
+    closing: fy.endDate,
+    duration,
+    interestPaidCents: interestBookedCents,
+    averageLoansCents: row?.partnerLoansAverage == null ? null : cents(row.partnerLoansAverage),
+    rateBp: row?.partnerRateBp ?? null,
+    capitalPaidUp,
+  })
   // The exercice before, as filed: the profit a deficit can be carried back to, and the reference of the first acompte.
   const previousFy = context.fiscalYears.find((y) => addIsoDays(y.endDate, 1) === fy.startDate) ?? null
   const previousFiling = previousFy ? filingOf(rowOf.get(previousFy.id)) : null
@@ -548,7 +644,7 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     regime,
     duration,
     accountingResultCents: sig.resultatExerciceCents,
-    adjustments: [...books, ...goodwillLines.adjustments, ...provisionLines, ...parent.adjustments, ...manual.adjustments],
+    adjustments: [...books, ...goodwillLines.adjustments, ...vehicleDepreciation.adjustments, ...provisionLines, ...interest.adjustments, ...parent.adjustments, ...manual.adjustments],
     credits: manual.credits,
     deficitsOpeningCents,
     turnoverCents: sig.chiffreAffairesCents,
@@ -561,6 +657,8 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
         ? null
         : {
             requestedCents: manual.carryBackRequestedCents,
+            distributedCents: manual.carryBackDistributedCents,
+            excludedCents: manual.carryBackExcludedCents,
             previous:
               previousFy && previousFiling
                 ? {
@@ -619,6 +717,8 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     firstOnPrevious: dues.length > 0 && dues[0].legalDate < liasseLegalDate(fy.endDate),
     socialContributionExempt: computation.socialContribution.exempt,
     turnoverTwelveMonthsCents: computation.eligibility.turnoverAnnualCents,
+    rentalIncomeCents: manual.rentalIncomeCents,
+    credits: manual.acompteCredits.map((credit) => ({ line: credit.line, cents: credit.cents })),
   })
   const acompteDrafts = await Promise.all(dues.map((due) => draftState(companyId, acompteReference(next.year, due.number))))
 
@@ -655,8 +755,17 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     carryBack: computation.carryBack ? { ...computation.carryBack, bookedCents: Math.max(-sumWhere(accounts, (code) => code.startsWith('699')), 0), deficitCents: Math.max(-computation.resultBeforeDeficitsCents, 0) } : null,
     creditsLostCents: computation.creditsLostCents,
     patronage: manual.patronage,
-    vehicles: { assetsCents: Math.max(sumWhere(accounts, (code) => code.startsWith('2182')), 0), taxBookedCents: Math.max(sumWhere(accounts, (code) => code.startsWith('63514')), 0) },
-    partnerInterestCents: Math.max(sumWhere(accounts, (code) => code.startsWith('6615')), 0),
+    vehicles: {
+      assetsCents: Math.max(sumWhere(accounts, (code) => code.startsWith('2182')), 0),
+      taxBookedCents: Math.max(sumWhere(accounts, (code) => code.startsWith('63514')), 0),
+      registered: registered.length,
+      leased: vehicleDepreciation.leased,
+      notComputed: vehicleDepreciation.notComputed,
+    },
+    partnerInterestCents: interestBookedCents,
+    partnerInterestComputed: interest.result !== null,
+    article39Waivers: manual.article39Waivers,
+    acompteCreditsLeftCents: schedule.creditsLeftCents,
     largeCompanyFloorPercent: schedule.lastAcompteFloorPercent,
   })
   const form2572 = balance2572({
@@ -667,6 +776,7 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     refundableCreditsCents: manual.credits.filter((credit) => !credit.nonRefundable).map((credit) => credit.amountCents),
     acomptesPaidCents: paidCents,
     socialContributionBaseCents: computation.socialContribution.baseCents,
+    rentalIncomeCents: manual.rentalIncomeCents ?? undefined,
   })
 
   const view: CorporateTaxView = {
@@ -688,6 +798,10 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     participation: manual.participation,
     patronage: manual.patronage,
     parentSubsidiary: parent.qualifying,
+    carryBackForm: carryBackForm2039(computation.carryBack, fy.endDate),
+    article39Waivers: manual.article39Waivers,
+    vehicles: { count: registered.length, depreciation: vehicleDepreciation },
+    partnerInterest: interest,
     checks,
     reliable: isReliable(checks),
     balance: {

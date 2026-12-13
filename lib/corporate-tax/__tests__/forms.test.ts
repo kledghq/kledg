@@ -149,8 +149,8 @@ describe('relevé de solde 2572-SD', () => {
 
 describe('annual taxes on vehicles (CIBS art. L. 421-107, L. 421-108)', () => {
   it('prorates the yearly tariff by the days of use', () => {
-    const full = vehicleTaxes({ usedFrom: '2025-01-01', usedTo: '2025-12-31', co2WltpGramsPerKm: 120, pollutantCategory: '1' })
-    const half = vehicleTaxes({ usedFrom: '2025-07-01', usedTo: '2025-12-31', co2WltpGramsPerKm: 120, pollutantCategory: '1' })
+    const full = vehicleTaxes({ usedFrom: '2025-01-01', usedTo: '2025-12-31', scale: 'wltp', co2GramsPerKm: 120, pollutantCategory: '1' })
+    const half = vehicleTaxes({ usedFrom: '2025-07-01', usedTo: '2025-12-31', scale: 'wltp', co2GramsPerKm: 120, pollutantCategory: '1' })
     if (!full || !half) throw new Error('no vehicle tariff held for 2025')
     expect(full).toMatchObject({ daysUsed: 365, daysInYear: 365 })
     expect(full.co2.periods).toHaveLength(1)
@@ -166,7 +166,7 @@ describe('annual taxes on vehicles (CIBS art. L. 421-107, L. 421-108)', () => {
     const after = vehiclePollutantTariff({ asOf: '2026-03-01', category: '1' })
     if (!before.applicable || !after.applicable) throw new Error('no pollutant tariff held for 2026')
     expect([before.tariffCents, after.tariffCents]).toEqual([10_000, 13_000])
-    const year = vehicleTaxes({ usedFrom: '2026-01-01', usedTo: '2026-12-31', co2WltpGramsPerKm: 120, pollutantCategory: '1' })
+    const year = vehicleTaxes({ usedFrom: '2026-01-01', usedTo: '2026-12-31', scale: 'wltp', co2GramsPerKm: 120, pollutantCategory: '1' })
     if (!year) throw new Error('no vehicle tariff held for 2026')
     expect(year.pollutants.periods.map((p) => [p.from, p.to, p.days, p.yearlyTariffCents])).toEqual([
       ['2026-01-01', '2026-02-28', 59, 10_000],
@@ -175,12 +175,12 @@ describe('annual taxes on vehicles (CIBS art. L. 421-107, L. 421-108)', () => {
     // (59 x 100 € + 306 x 130 €) / 365 = 125,15 €.
     expect(year.pollutants.amountCents).toBe(12_515)
     // Used in January and February only: the tariff of 100 € for 59 days.
-    expect(vehicleTaxes({ usedFrom: '2026-01-01', usedTo: '2026-02-28', co2WltpGramsPerKm: 120, pollutantCategory: '1' })?.pollutants.amountCents).toBe(Math.round((10_000 * 59) / 365))
+    expect(vehicleTaxes({ usedFrom: '2026-01-01', usedTo: '2026-02-28', scale: 'wltp', co2GramsPerKm: 120, pollutantCategory: '1' })?.pollutants.amountCents).toBe(Math.round((10_000 * 59) / 365))
   })
 
   it('answers nothing for a period over two years or upside down', () => {
-    expect(vehicleTaxes({ usedFrom: '2025-12-01', usedTo: '2026-01-31', co2WltpGramsPerKm: 120, pollutantCategory: '1' })).toBeNull()
-    expect(vehicleTaxes({ usedFrom: '2026-03-01', usedTo: '2026-02-01', co2WltpGramsPerKm: 120, pollutantCategory: '1' })).toBeNull()
+    expect(vehicleTaxes({ usedFrom: '2025-12-01', usedTo: '2026-01-31', scale: 'wltp', co2GramsPerKm: 120, pollutantCategory: '1' })).toBeNull()
+    expect(vehicleTaxes({ usedFrom: '2026-03-01', usedTo: '2026-02-01', scale: 'wltp', co2GramsPerKm: 120, pollutantCategory: '1' })).toBeNull()
   })
 })
 
@@ -212,6 +212,10 @@ describe('checks on what the worksheet now computes', () => {
     expect(byId['partner-interest'].detail).toContain('6615')
     expect(byId['last-acompte']).toMatchObject({ severity: 'warning' })
     expect(byId['last-acompte'].detail).toContain('98 %')
-    expect(ids({ vehicles: { assetsCents: 30_000 * EUR, taxBookedCents: 500 * EUR } })).not.toContain('vehicle-taxes')
+    expect(byId['vehicle-taxes'].link).toEqual({ label: 'Registre des véhicules', page: 'impot-societes/vehicules' })
+    // Once a vehicle is in the register the taxes and the cap are computed there: nothing to say
+    expect(ids({ vehicles: { assetsCents: 30_000 * EUR, taxBookedCents: 0, registered: 1 } })).not.toContain('vehicle-taxes')
+    // The limit of the partners' interest is computed once its inputs are typed
+    expect(ids({ partnerInterestCents: 1_200 * EUR, partnerInterestComputed: true })).not.toContain('partner-interest')
   })
 })

@@ -44,7 +44,7 @@ refusent les autres formes (`microRegimeRefusal`,
 
 Par défaut, la page ouvre le dernier exercice clos dont le solde n'est pas
 encore dû (dans les quatre mois qui suivent la clôture), sinon l'exercice en
-cours. Chaque échéance d'IS de la page Échéances porte un lien : le solde et
+cours. Chaque échéance d'IS de la page Échéances porte un lien : le solde et
 la liasse ouvrent leur exercice, un acompte ouvre l'exercice précédent, sur
 lequel il est calculé (`lib/corporate-tax/deadline-links.ts`).
 
@@ -57,12 +57,14 @@ dit avec certitude :
 
 | Ligne | Compte | Règle | 2033-B | 2058-A |
 | --- | --- | --- | --- | --- |
-| Réintégration | 695 (sauf 6954) et 696, débit net | L'impôt sur les sociétés et la contribution sociale ne sont pas déductibles (CGI, art. 213 ; art. 235 ter ZC) | 324 | I7 |
+| Réintégration | 695 (sauf 6954) et 696, débit net | L'impôt sur les sociétés et la contribution sociale ne sont pas déductibles (CGI, art. 213 ; art. 235 ter ZC) | 324 | I7 |
 | Déduction | 695 et 696, crédit net | Un impôt repris n'est pas un produit imposable | 350 | XG |
 | Réintégration | 63514 | Taxes annuelles sur les véhicules (CIBS, art. L. 421-94), non déductibles (CGI, art. 213) | 324 | WG |
 | Réintégration | 6582 (PCG 2025), 6712 (anciens plans) | Sanctions pécuniaires et pénalités (CGI, art. 39, 2). Les pénalités contractuelles (6581, ancien 6711) restent déductibles | 330 | WJ |
 | Réintégration | 63516 | Taxe sur les actifs non professionnels, non déductible (CGI, art. 235 ter C, IX). Sous-compte retenu par Kledg ; case à confirmer sur les formulaires de l'année | 324 | WQ |
-| Réintégration | 2807 (immobilisations en 207) | Amortissement d'un fonds commercial acquis avant le 1er janvier 2022 ou après le 31 décembre 2029 (CGI, art. 39, 1, 2°) : celui de l'exercice selon le registre des immobilisations, au plus ce que l'exercice a crédité au 2807 | 318 | WE |
+| Réintégration | 6615 | Intérêts des comptes courants d'associés au-delà du taux limite de l'exercice, ou en entier si le capital n'est pas entièrement libéré (CGI, art. 39, 1, 3° ; `partnerInterestLimit`) : calculés quand la moyenne des sommes laissées par les associés et le taux limite publié sont saisis (`partner-interest.ts`), sur la durée de l'exercice | 330 (dont 247) | XZ |
+| Réintégration | 2818 (véhicules du registre) | Amortissement d'un véhicule de tourisme pour la part de son prix d'acquisition TTC au-delà du plafond de 9 900 €, 18 300 €, 20 300 € ou 30 000 € selon ses émissions de CO2, leur méthode de mesure et sa date d'acquisition (CGI, art. 39, 4 ; `vehicleDepreciationCap`) : véhicules possédés du registre rattachés à une immobilisation, amortissement de l'exercice du registre des immobilisations (`vehicle-depreciation.ts`) | 318 | WE |
+| Réintégration | 2807 (immobilisations en 207) | Amortissement d'un fonds commercial acquis avant le 1er janvier 2022 ou après le 31 décembre 2029 (CGI, art. 39, 1, 2°) : celui de l'exercice selon le registre des immobilisations, au plus ce que l'exercice a crédité au 2807 | 318 | WE |
 | Réintégration | 68 des provisions non déductibles | Dotations des provisions marquées « non déductible » dans les provisions (CGI, art. 39, 1, 5°), lues sur les écritures validées de leurs évaluations | 322 | WI |
 | Déduction | 78 des provisions non déductibles | Leurs reprises, déjà taxées à la dotation | 350 | WU |
 | Déduction | 699 | Créance de report en arrière des déficits, non imposable (CGI, art. 220 quinquies) | 350 (dont 346) | XG (dont ZI) |
@@ -84,7 +86,7 @@ cases à `form2058ATaxResult` et `form2033BTaxResult` de `@kledg/law`.
 **Régime des sociétés mères.** Kledg lit les dividendes (761) reçus de chaque
 société du groupe et la participation que les associés de la filiale
 enregistrent (`lib/group`, [vue groupe](vue-groupe.md)), avec les droits de
-l'utilisateur dans chaque filiale : une filiale hors de son accès n'est pas
+l'utilisateur dans chaque filiale : une filiale hors de son accès n'est pas
 lue et le contrôle le signale. La ligne rappelle ce que Kledg ne peut pas
 vérifier : titres nominatifs, conservés deux ans, option sur la déclaration.
 Les autres dividendes restent imposables, avec un contrôle « Produits de
@@ -100,16 +102,21 @@ un montant. Certaines natures portent une règle (`manualAdjustments`,
 | Plus-value brute, moins-value sur titres de participation | Taux de 0 % : la plus-value nette à long terme se déduit, la moins-value nette se réintègre ; une quote-part de frais et charges de 12 % des plus-values brutes se réintègre (CGI, art. 219, I, a quinquies ; `longTermGainTax`). Kledg ne qualifie pas les titres (détention de deux ans, titres de sociétés à prépondérance immobilière exclus) : c'est l'utilisateur qui saisit | 350, 330 | WH, ZN, WQ (dont M8) |
 | Dons ouvrant droit à la réduction mécénat | Dons réintégrés ; réduction de 60 % (40 % au-delà de 2 M€) des dons retenus dans la limite de 20 000 € ou 5 ‰ du chiffre d'affaires (CGI, art. 238 bis ; `patronageReduction`), imputée sur l'impôt, jamais remboursée | 330 | WQ |
 | Abandon de créance reçu en conciliation ou procédure collective | Relève d'autant la limite de 1 000 000 € des déficits (CGI, art. 209, I, al. 4) | | |
+| Abandon de créance de l'article 39, 1, 9° | Relève la même limite pour un exercice clos du 31 décembre 2020 au 30 décembre 2023 seulement, rédaction de l'article 209, I qui le prévoyait (LEGIARTI000042909650 ; `deficitCarryForward`) ; hors de cette période, un contrôle dit qu'il n'est pas compté | | |
 | Déficits transférés | S'ajoutent aux déficits imputables (fusion sur agrément) | 982 bis (2033-D) | K4 bis (2058-B) |
 | Report en arrière du déficit | Montant demandé, voir plus bas | 356 | ZL |
+| Report en arrière : part distribuée ; part exonérée ou payée par des crédits | Retirées du plafond du report en arrière (CGI, art. 220 quinquies, I) | | |
+| Loyers soumis à la contribution sur les revenus locatifs | 2,5 % sur le relevé de solde 2572 et acompte unique (ligne B01) avec le dernier acompte de l'exercice suivant (CGI, art. 234 nonies ; `rentalContributionAcompte`) | | |
+| Acomptes, lignes A07 à A16 | Créances et réductions imputées sur les relevés d'acompte 2571 de l'exercice suivant, une nature par ligne, voir plus bas | | |
 | Réintégration, déduction, crédit d'impôt | Ligne libre | 330, 350 | WQ, XG |
 
 Restent en lignes libres :
 
 - dépenses somptuaires et charges de l'article 39, 4 du CGI, dont le
   montant est soumis à l'approbation des associés (art. 223 quater) ;
-- amortissements excédentaires des voitures particulières (le plafond dépend
-  du taux de CO2, que Kledg ne connaît pas) ;
+- amortissements excédentaires des véhicules hors du registre, et la part
+  du loyer d'un véhicule loué ou en crédit-bail que le bailleur indique (un
+  contrôle liste ces véhicules) ;
 - avantages personnels, rémunérations excessives, cadeaux au-delà des
   limites ;
 - provisions non déductibles qui ne sont pas suivies dans les provisions de
@@ -118,8 +125,8 @@ Restent en lignes libres :
 - amortissement d'un fonds commercial acquis auprès d'une entreprise liée
   ou contrôlée par la même personne physique (CGI, art. 39, 1, 2°, exclusion
   que Kledg ne peut pas juger : un contrôle la rappelle) ;
-- intérêts excédentaires des comptes courants d'associés (CGI, art. 39, 1,
-  3° et 212) ;
+- intérêts versés à une société liée au-delà de la limite de l'article
+  212, I, et plafonnement des charges financières nettes (art. 212 bis) ;
 - plus-values à long terme imposées à 10 %, 15 % ou 19 % ;
 - dividendes que les associés enregistrés ne montrent pas ;
 - réductions et crédits d'impôt (recherche, famille, outre-mer...) ;
@@ -136,20 +143,29 @@ dépasse ce montant ; le reste se reporte sans limite de durée. La limite vaut
 par exercice, sans prorata. Une perte s'ajoute aux déficits. La limite de
 1 000 000 € est majorée des abandons de créances consentis à la société
 dans une conciliation, une sauvegarde, un redressement ou une liquidation
-judiciaires (art. 209, I, al. 4 ; ligne à la main). Le plafond est arrondi à
+judiciaires (art. 209, I, al. 4 ; ligne à la main), et, pour un exercice
+clos du 31 décembre 2020 au 30 décembre 2023, des abandons de l'article 39,
+1, 9° (ligne à la main à part). Le plafond est arrondi à
 l'euro, comme la ligne XL de la 2058-A.
 
 **Report en arrière** (CGI, art. 220 quinquies). Sur option, le déficit de
 l'exercice s'impute sur le bénéfice de l'exercice précédent, dans la limite
-de ce bénéfice et de 1 000 000 €. L'utilisateur saisit le montant demandé ;
-Kledg retient au plus le déficit, le bénéfice du dépôt enregistré de
-l'exercice précédent (après déficits imputés) et 1 000 000 €, remplit la
-ligne ZL (356), ne reporte en avant que le reste, et estime la créance :
-l'impôt que l'exercice précédent a payé sur cette tranche, à ses taux. Sans
-dépôt enregistré de l'exercice précédent, rien n'est reporté en arrière. Ne
-sont pas connus de Kledg : la part du bénéfice distribuée ou exonérée, et
-l'impôt payé par des crédits (à retirer du montant demandé), ni le
-formulaire 2039-SD. L'historique des déficits tient compte du report en
+de la fraction non distribuée de ce bénéfice et de 1 000 000 €.
+L'utilisateur saisit le montant demandé, et en lignes à la main la part du
+bénéfice précédent distribuée, et celle exonérée, imposée au taux de
+l'article 219, I, f ou dont l'impôt a été payé par des crédits ou
+réductions ; Kledg retient au plus le déficit, le bénéfice du dépôt
+enregistré de l'exercice précédent (après déficits imputés) moins ces deux
+parts, et 1 000 000 €, remplit la ligne ZL (356), ne reporte en avant que
+le reste, et estime la créance : l'impôt que l'exercice précédent a payé sur
+cette tranche, à ses taux. Sans dépôt enregistré de l'exercice précédent,
+rien n'est reporté en arrière. La page montre les montants du formulaire
+2039-SD (`carryBackForm2039`) : déficit, bénéfice précédent, parts
+retirées, bénéfice d'imputation, plafond légal, déficit reporté en arrière
+et en avant, créance, et la fin de la cinquième année après la clôture, au
+terme de laquelle la créance non utilisée est remboursée. `@kledg/law` tient
+l'article, pas le formulaire : les montants sont nommés, pas rattachés aux
+cases du cerfa. L'historique des déficits tient compte du report en
 arrière et des déficits transférés saisis sur les exercices déposés.
 `deficitCap` est comparé à `deficitCarryForward` de `@kledg/law`.
 
@@ -180,15 +196,15 @@ Ce que Kledg sait de chaque condition :
 
 | Condition | Source |
 | --- | --- |
-| Chiffre d'affaires | Calculé : comptes 70, crédit moins débit, ramené à douze mois |
-| Capital entièrement libéré | La réponse de l'utilisateur ; sinon « non » quand les comptes le montrent (109 ou 4562 débiteur, 1011 ou 1012 créditeur), sinon à répondre |
-| 75 % de personnes physiques | La réponse de l'utilisateur ; sinon « oui » quand les associés enregistrés totalisent 100 % et que les personnes physiques en détiennent 75 % au moins, sinon à répondre (une détention par des sociétés peut compter) |
+| Chiffre d'affaires | Calculé : comptes 70, crédit moins débit, ramené à douze mois |
+| Capital entièrement libéré | La réponse de l'utilisateur ; sinon « non » quand les comptes le montrent (109 ou 4562 débiteur, 1011 ou 1012 créditeur), sinon à répondre |
+| 75 % de personnes physiques | La réponse de l'utilisateur ; sinon « oui » quand les associés enregistrés totalisent 100 % et que les personnes physiques en détiennent 75 % au moins, sinon à répondre (une détention par des sociétés peut compter) |
 
 Une question sans réponse fait calculer tout le bénéfice à 25 %, jamais
 moins que l'impôt réel, et la page indique ce que donnerait le taux réduit.
 
 **Exercice de plus ou de moins de douze mois.** Le plafond de 42 500 € et
-l'abattement de la contribution sociale sont proratisés : en mois quand
+l'abattement de la contribution sociale sont proratisés : en mois quand
 l'exercice va d'un 1er à une fin de mois (six mois : 21 250 €, dix-huit
 mois : 63 750 €), sinon en jours sur 365. Le chiffre d'affaires est ramené à
 douze mois de la même façon. Le plafond est arrondi à l'euro.
@@ -282,26 +298,76 @@ CGI, art. 1668 ; BOI-IS-DECLA-20-10 ; BOI-IS-DECLA-20-30.
 Calculés sans écran (`lib/corporate-tax/acomptes.ts`) : la dispense des
 organismes de l'article 206, 1 bis dont le chiffre d'affaires est inférieur
 à 84 000 € et de ceux imposés au taux de l'article 219 bis
-(`bodyExemptFromAcomptes`, paramètre `body` de `acomptesNotDue` : Kledg n'a
-pas de forme juridique associative), et l'acompte de la contribution sur les
-revenus locatifs (`rentalContributionAcompte`, 2,5 % des loyers, rien à
-100 € ou moins : Kledg ne sait pas quels loyers y sont soumis).
+(`bodyExemptFromAcomptes`, paramètre `body` de `acomptesNotDue` : Kledg n'a
+pas de forme juridique associative, l'ajouter toucherait toutes les règles
+qui lisent la forme juridique).
 
-Non couverts : l'estimation de l'impôt de l'exercice en cours, les créances
-imputées sur le relevé 2571 (lignes A07 à A16), les contributions
-exceptionnelles.
+- Contribution sur les revenus locatifs (ligne B01) : 2,5 % des loyers de
+  l'exercice que l'utilisateur indique comme soumis (ligne à la main),
+  rien à 100 € ou moins, un acompte unique avec le dernier acompte d'IS
+  (`rentalContributionAcompte`, notice n° 2571).
+- Imputations (lignes A07 à A16, une nature de ligne à la main par ligne du
+  relevé) : imputées sur les acomptes dans l'ordre des échéances, ce qu'un
+  acompte n'absorbe pas passant au suivant ; ligne A17 leur total, ligne
+  A18 le reste à payer, que l'écriture de paiement prépare. La ligne A16
+  (excédent de l'exercice précédent) ne concerne que le premier acompte :
+  elle s'y impute en premier, et ce qu'il n'absorbe pas n'est pas reporté.
+  Un contrôle signale les imputations qu'aucun acompte n'absorbe.
+
+Non couverts : l'estimation de l'impôt de l'exercice en cours, les
+régularisations du premier acompte des lignes A05 et B04 (Kledg régularise
+sur le deuxième), les contributions exceptionnelles.
 
 ## Taxes annuelles sur les véhicules
 
+Le registre des véhicules de tourisme (`company_vehicles`,
+`vehicle-register.service.ts`, page « Véhicules de tourisme » sous l'impôt
+sur les sociétés) tient pour chaque véhicule : immatriculation, première
+immatriculation, barème de la taxe CO2 (WLTP, NEDC ou puissance
+administrative, CIBS art. L. 421-119-1) avec les émissions ou la puissance,
+superéthanol E85, catégorie de polluants (E, 1, les plus polluants), une
+exonération valable pour toute la période, période d'utilisation, prix
+d'acquisition TTC, possédé ou loué, immobilisation rattachée. Il sert
+d'état récapitulatif annuel (art. L. 421-164).
+
 `lib/corporate-tax/vehicle-taxes.ts` calcule, pour un véhicule et une année
-civile, la taxe sur les émissions de CO2 (barème WLTP) et la taxe sur les
-émissions de polluants : tarif annuel au prorata des jours d'affectation
-(CIBS, art. L. 421-107) ; quand plusieurs tarifs se succèdent dans l'année
-(polluants, 1er mars 2026), moyenne des tarifs pondérée par les jours (art.
-L. 421-108). Kledg ne tient pas de registre des véhicules : aucun écran
-n'alimente ce module, la feuille signale seulement du matériel de transport
-(2182) sans taxe au compte 63514. Non couverts : barèmes NEDC et puissance
-fiscale, abattement E85, exonérations.
+civile, la taxe sur les émissions de CO2 et la taxe sur les émissions de
+polluants : tarif annuel au prorata des jours d'affectation (art.
+L. 421-107) ; quand plusieurs tarifs se succèdent dans l'année (polluants,
+1er mars 2026), moyenne des tarifs pondérée par les jours (art. L. 421-108).
+
+- Barèmes : WLTP (art. L. 421-120), NEDC (L. 421-121), puissance
+  administrative (L. 421-122) ; `vehicleCo2TariffWltp`, `...Nedc`,
+  `...Power`.
+- E85 (L. 421-125, depuis 2025) : émissions moins 40 % sauf au-delà de
+  250 g/km, puissance moins 2 CV sauf au-delà de 12 CV
+  (`vehicleE85Allowance`).
+- Exonérations des deux taxes : véhicule accessible en fauteuil roulant,
+  activités exonérées de TVA (CGI, art. 261, 4, 9° et 7), location ou
+  véhicule de remplacement, location d'un mois au plus, transport public de
+  personnes, activités agricoles ou forestières, enseignement de la
+  conduite ou compétitions (L. 421-123, L. 421-126 à L. 421-132 et
+  L. 421-136 à L. 421-144), entrepreneur individuel (forme juridique EI,
+  L. 421-127 et L. 421-139). Taxe CO2 seule : électricité, hydrogène
+  (L. 421-124, catégorie E, tarif de polluants nul).
+
+La page montre, pour les quatre dernières années civiles, les taxes par
+véhicule, les montants à déclarer arrondis à l'euro et la déclaration :
+annexe 3310-A (lignes 117 et 118) en janvier de l'année suivante au régime
+réel normal de TVA ou sans TVA, déclaration annuelle 3517-S (lignes 70B et
+70C) au régime simplifié (CIBS, art. D. 421-48 ; D. 161-26, D. 161-27).
+Non couverts, listés sur la page : véhicules de salariés ou dirigeants dont
+la société rembourse les frais (art. L. 421-95, 2°, L. 421-110 et
+L. 421-111), exonération pour une partie de la période seulement, plafonds
+de minimis, exonération des véhicules hybrides de 2022 à 2024 (ancienne
+rédaction de L. 421-125), véhicules immobilisés par les pouvoirs publics,
+taxe incitative des flottes de 100 véhicules et plus, véhicules lourds.
+
+La feuille de l'impôt sur les sociétés lit le registre pour le plafond
+d'amortissement (art. 39, 4, ci-dessus). Un véhicule loué ou en crédit-bail
+n'est pas calculé : le preneur réintègre la part du loyer que le bailleur
+indique (art. 39, 4, 2°). Du matériel de transport (2182) sans véhicule au
+registre est signalé par un contrôle.
 
 ## Contrôles
 
@@ -320,15 +386,18 @@ incomplets.
 | Réceptions, impôts étrangers | Information | 6257, 6954 : déductibilité à juger |
 | Intégration fiscale | À vérifier | Le compte 698 a bougé ; non couvert |
 | Acomptes | À vérifier | Acomptes saisis différents des débits du 444 |
-| Taxe sur les actifs non professionnels | À vérifier | Exercice clos à compter du 31 décembre 2026, actif de 5 M€ ou plus en valeur nette comptable (le seuil légal porte sur la valeur vénale) et revenus passifs (751, 752, 7083, 761 à 764, 767, 768, et 706 d'une SCI) de plus de la moitié des produits 70 à 76 (CGI, art. 235 ter C, I, A). Le contrôle par une personne physique et la valeur des biens taxés restent à vérifier : Kledg ne calcule pas la taxe |
-| Fonds commercial | Information | Amortissement déduit d'un fonds acquis de 2022 à 2029 : à réintégrer s'il vient d'une entreprise liée (CGI, art. 39, 1, 2°) |
+| Taxe sur les actifs non professionnels | À vérifier | Exercice clos à compter du 31 décembre 2026, actif de 5 M€ ou plus en valeur nette comptable (le seuil légal porte sur la valeur vénale) et revenus passifs (751, 752, 7083, 761 à 764, 767, 768, et 706 d'une SCI) de plus de la moitié des produits 70 à 76 (CGI, art. 235 ter C, I, A). Le contrôle par une personne physique et la valeur des biens taxés restent à vérifier : Kledg ne calcule pas la taxe |
+| Fonds commercial | Information | Amortissement déduit d'un fonds acquis de 2022 à 2029 : à réintégrer s'il vient d'une entreprise liée (CGI, art. 39, 1, 2°) |
 | Fonds commercial hors registre | À vérifier | Crédits au 2807 sans fonds dans les immobilisations |
 | Société en commandite simple | À vérifier | Part des commandités à déduire à la main (CGI, art. 206, 4 et art. 8) |
 | Acomptes versés au moins égaux à l'impôt estimé | Information | Exercice en cours : dispense des acomptes restants (CGI, art. 1668, 4 bis) |
 | Report en arrière du déficit | Information ou à vérifier | Pas de déficit, dépôt précédent absent, montant ramené au plafond, créance différente du compte 699 |
 | Réduction mécénat | Information | Plafond, dons reportables, réduction non imputée, déclaration au-delà de 10 000 € de dons |
-| Taxes sur les véhicules | Information | 2182 sans 63514 |
-| Intérêts des comptes courants d'associés | Information | 6615 : limite de l'article 39, 1, 3° à juger |
+| Véhicules à inscrire au registre | Information | 2182 et aucun véhicule au registre |
+| Amortissement de véhicules à plafonner à la main | À vérifier | Véhicule loué ou en crédit-bail, possédé sans immobilisation rattachée, ou sans émissions de CO2 |
+| Intérêts des comptes courants d'associés | Information | 6615 sans la moyenne des sommes laissées ou sans le taux limite |
+| Abandons de l'article 39, 1, 9° non retenus | À vérifier | Saisis pour un exercice clos hors du 31 décembre 2020 au 30 décembre 2023 |
+| Crédits non imputés sur les acomptes | Information | Imputations A07 à A16 au-delà des acomptes dus |
 | Dernier acompte des grandes entreprises | À vérifier | Chiffre d'affaires de 250 M€ ou plus |
 
 ## Écritures préparées
@@ -337,7 +406,7 @@ En **brouillon** seulement, jamais validées
 (`lib/corporate-tax/prepare-corporate-tax-entries.service.ts`), droit
 `entries:create` :
 
-- **Charge d'impôt** : au dernier jour de l'exercice, journal OD, référence
+- **Charge d'impôt** : au dernier jour de l'exercice, journal OD, référence
   `IS-<année>`, débit du 695 « Impôts sur les bénéfices » et crédit du 444
   « État, impôts sur les bénéfices » de l'impôt et de la contribution sociale.
   Les crédits d'impôt se comptabilisent à part. Une fois validée, la charge
@@ -349,7 +418,7 @@ En **brouillon** seulement, jamais validées
 
 Les comptes prennent le numéro du plan de l'exercice (695, 444000...),
 créés au besoin. L'opération est **idempotente**, sous un verrou par société
-et référence et le verrou de l'exercice : un brouillon identique est gardé,
+et référence et le verrou de l'exercice : un brouillon identique est gardé,
 un brouillon périmé est supprimé et préparé de nouveau, une écriture validée
 n'est jamais modifiée (elle se corrige par contre-passation), un montant nul
 ne crée rien.
@@ -393,13 +462,16 @@ revenu ou sans régime ([mode simple](mode-simple.md)).
 | --- | --- | --- |
 | `GET /api/companies/[id]/corporate-tax?fiscalYearId=&deadline=` | `reports:read` | La feuille de calcul d'un exercice (celui dont le solde est dû par défaut, ou celui d'une échéance du calendrier) |
 | `GET /api/companies/[id]/corporate-tax/export?fiscalYearId=&format=pdf\|csv` | `reports:export` | Le document de travail |
-| `PUT /api/companies/[id]/corporate-tax/inputs { fiscalYearId, capitalPaidUp?, naturalPersons75?, deficitsOpeningCents?, manualLines?, acomptesPaid? }` | `entries:create` | Réponses, déficits, lignes à la main, acomptes versés ; seuls les champs envoyés changent |
+| `PUT /api/companies/[id]/corporate-tax/inputs { fiscalYearId, capitalPaidUp?, naturalPersons75?, deficitsOpeningCents?, manualLines?, acomptesPaid?, partnerLoansAverageCents?, partnerRateBp? }` | `entries:create` | Réponses, déficits, lignes à la main, acomptes versés, sommes moyennes laissées par les associés et taux limite (en centièmes de pour cent) ; seuls les champs envoyés changent |
+| `GET /api/companies/[id]/corporate-tax/vehicles` | `reports:read` | Registre des véhicules et taxes des dernières années civiles |
+| `POST /api/companies/[id]/corporate-tax/vehicles`, `PUT` et `DELETE /api/companies/[id]/corporate-tax/vehicles/[vehicleId]` | `entries:create` | Ajoute, remplace (le véhicule entier) ou retire un véhicule |
 | `PUT /api/companies/[id]/corporate-tax/filing { fiscalYearId, filedOn, resultBeforeDeficitsCents, deficitsImputedCents, corporateTaxCents, reducedRate }` | `entries:create` | Enregistre le dépôt |
 | `DELETE /api/companies/[id]/corporate-tax/filing?fiscalYearId=` | `entries:create` | Retire l'enregistrement |
 | `POST /api/companies/[id]/corporate-tax/entries { fiscalYearId, kind: charge }` ou `{ fiscalYearId, kind: acompte, number }` | `entries:create` | Brouillon de charge ou de paiement d'acompte (201 créé ou remplacé, 200 inchangé, validé ou nul) |
 
-Outils MCP ([mcp.md](mcp.md)) : `get_corporate_tax` (lecture) et
-`prepare_corporate_tax_entry` (brouillons, `kledg:write`). Aucun ne dépose ni
+Outils MCP ([mcp.md](mcp.md)) : `get_corporate_tax` et
+`list_company_vehicles` (lecture), `prepare_corporate_tax_entry`,
+`save_corporate_tax_inputs` et `save_company_vehicle` (`kledg:write`). Aucun ne dépose ni
 ne paie.
 
 ## Tests
@@ -418,7 +490,14 @@ ne paie.
   l'impôt sur le revenu, régime manquant, dividendes d'une filiale à 60 %,
   accueil du mode simple, routes pour chaque rôle, contraintes de la base,
   fonds commercial, provision non déductible et société patrimoniale, SNC
-  passée à l'IS sans acompte de référence.
+  passée à l'IS sans acompte de référence, registre des véhicules (routes
+  par rôle, contrôles, contraintes) avec le plafond d'amortissement et la
+  limite des intérêts des comptes courants.
+- `lib/corporate-tax/__tests__/vehicles-and-inputs.test.ts` : barèmes WLTP,
+  NEDC et puissance, E85, exonérations, plafond d'amortissement des
+  véhicules, intérêts des comptes courants, plafond du report en arrière et
+  montants du 2039-SD, abandons de l'article 39, 1, 9°, imputations A07 à
+  A16 et contribution sur les revenus locatifs, comparés à `@kledg/law`.
 - `lib/corporate-tax/__tests__/law-rules.test.ts` : les règles gardées en
   local comparées à `@kledg/law` (plafond des déficits et abandons de
   créances, report en arrière, taux, contribution sociale, acomptes et
@@ -432,6 +511,7 @@ ne paie.
   fonds commercial, provisions non déductibles, SCS.
 - `lib/mcp/__tests__/corporate-tax-tools.test.ts`,
   `components/features/corporate-tax/__tests__/corporate-tax-page.test.tsx`,
+  `components/features/corporate-tax/__tests__/vehicles-page.test.tsx`,
   la matrice des autorisations et l'isolation des sociétés
   (`lib/rls/__tests__`).
 

@@ -23,7 +23,9 @@
  *    the profit above; the ceiling is rounded to the euro like the lines.
  *    A loss adds to them, less the part the company carries back on option
  *    to the profit of the exercice before (CGI art. 220 quinquies; 2058-A
- *    ZL, 2033-B 356): at most the deficit, that profit and 1 000 000 €.
+ *    ZL, 2033-B 356): at most the deficit, that profit, 1 000 000 € and
+ *    the part of that profit neither distributed nor exempt nor taxed with
+ *    credits (typed by the user).
  *    The créance is the IS that profit bore on the part carried back.
  * 3. IS (CGI art. 219, I; BOI-IS-LIQ-20-10): 15 % up to 42 500 € (prorated
  *    for a fiscal year that is not of twelve months) when the company is
@@ -95,6 +97,10 @@ export interface CarryBackInput {
    * recorded: nothing is carried back and the worksheet says why.
    */
   previous: { profitCents: number; reducedRate: boolean; ceilingCents: number } | null
+  /** Part of that profit distributed: off the ceiling (art. 220 quinquies, I, first paragraph). */
+  distributedCents?: number
+  /** Part of that profit exempt, taxed under art. 219, I, f, or whose tax was paid with credits or reductions: off the ceiling. */
+  excludedCents?: number
 }
 
 export interface ComputeInput {
@@ -170,7 +176,14 @@ export interface CorporateTaxComputation {
     requestedCents: number
     /** The profit of the exercice before is known (its return recorded). */
     previousKnown: boolean
-    /** Least of that profit and 1 000 000 €. */
+    /** Deficit of the exercice, before the option. */
+    deficitCents: number
+    /** Profit declared for the exercice before (0 when not known). */
+    previousProfitCents: number
+    /** Parts of that profit the user took off: distributed; exempt or paid with credits. */
+    distributedCents: number
+    excludedCents: number
+    /** Least of that profit, of 1 000 000 € and of the profit neither distributed nor excluded. */
     ceilingCents: number
     carriedBackCents: number
     /** The créance: the IS the exercice before bore on the part carried back. */
@@ -244,13 +257,16 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
     const previous = input.carryBack.previous
     const requestedCents = roundToEuro(Math.max(input.carryBack.requestedCents, 0))
     const previousProfit = roundToEuro(Math.max(previous?.profitCents ?? 0, 0))
-    const ceilingCents = Math.min(previousProfit, CARRY_BACK_MAX_CENTS)
+    const distributedCents = roundToEuro(Math.max(input.carryBack.distributedCents ?? 0, 0))
+    const excludedCents = roundToEuro(Math.max(input.carryBack.excludedCents ?? 0, 0))
+    // "dans la limite de la fraction non distribuée de ce bénéfice et à l'exclusion du bénéfice exonéré [...]" (I, first paragraph); "dans la limite du montant le plus faible entre le bénéfice déclaré [...] et un montant de 1 000 000 €" (third paragraph).
+    const ceilingCents = Math.min(previousProfit, CARRY_BACK_MAX_CENTS, Math.max(previousProfit - distributedCents - excludedCents, 0))
     const carriedBackCents = Math.min(requestedCents, deficitCents, ceilingCents)
     // The créance: the excess of IS of the exercice before, at the rates it bore (art. 220 quinquies, I, fourth paragraph).
     const receivableCents = previous
       ? taxAtRates(previousProfit, previous.reducedRate, previous.ceilingCents).taxCents - taxAtRates(previousProfit - carriedBackCents, previous.reducedRate, previous.ceilingCents).taxCents
       : 0
-    carryBack = { requestedCents, previousKnown: previous !== null, ceilingCents, carriedBackCents, receivableCents }
+    carryBack = { requestedCents, previousKnown: previous !== null, deficitCents, previousProfitCents: previousProfit, distributedCents, excludedCents, ceilingCents, carriedBackCents, receivableCents }
   }
   const carriedBackCents = carryBack?.carriedBackCents ?? 0
   const createdCents = deficitCents - carriedBackCents
@@ -356,7 +372,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
             euros: euros(carriedBackCents),
             hint: !carryBack.previousKnown
               ? 'Le bénéfice de l’exercice précédent n’est pas connu : enregistrez le dépôt de sa déclaration pour calculer le report en arrière.'
-              : `Option de l’article 220 quinquies du CGI, à exercer sur la déclaration de résultat et le formulaire 2039-SD : au plus le déficit de l’exercice, le bénéfice de l’exercice précédent et 1 000 000 € (plafond ${euros(carryBack.ceilingCents)} €). Créance estimée : ${euros(carryBack.receivableCents)} €, l’impôt supporté par l’exercice précédent sur la part reportée. Retirez vous-même du montant demandé la part de ce bénéfice distribuée, exonérée ou dont l’impôt a été payé par des crédits ou réductions. L’option est exclue pour l’exercice d’une cession ou cessation totale, d’une fusion ou d’un jugement de liquidation.`,
+              : `Option de l’article 220 quinquies du CGI, à exercer sur la déclaration de résultat et le formulaire 2039-SD : au plus le déficit de l’exercice, le bénéfice de l’exercice précédent et 1 000 000 € (plafond ${euros(carryBack.ceilingCents)} €). Créance estimée : ${euros(carryBack.receivableCents)} €, l’impôt supporté par l’exercice précédent sur la part reportée. ${carryBack.distributedCents + carryBack.excludedCents > 0 ? `Le plafond tient compte de ${euros(carryBack.distributedCents + carryBack.excludedCents)} € de bénéfice précédent distribué, exonéré ou dont l’impôt a été payé par des crédits ou réductions.` : 'Saisissez à la main la part de ce bénéfice distribuée, exonérée ou dont l’impôt a été payé par des crédits ou réductions : elle est retirée du plafond.'} L’option est exclue pour l’exercice d’une cession ou cessation totale, d’une fusion ou d’un jugement de liquidation.`,
             source: 'cgi220quinquies' as const,
           },
         ]
