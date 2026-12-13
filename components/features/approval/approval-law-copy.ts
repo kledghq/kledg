@@ -6,7 +6,7 @@
  * restated here: each one is the answer of the rule for that day.
  */
 
-import { priorDividendsRecall, saExtraordinaryMeetingVote, saOrdinaryMeetingVote, sarlOrdinaryVote, sarlStatutesAmendment, sarlWrittenConsultationAllowed } from '@kledg/law'
+import { priorDividendsRecall, saExtraordinaryMeetingVote, saOrdinaryMeetingVote, sarlOrdinaryVote, sarlStatutesAmendment, sarlStatutesAmendmentRules, sarlWrittenConsultationAllowed } from '@kledg/law'
 import { sarlFormerRuleLastFormationDay } from '@/lib/approval/votes'
 import { formatBp, formatPercent, lawToday } from '@/lib/utils/law-format'
 
@@ -98,34 +98,24 @@ export interface SarlAmendmentRule {
 
 /**
  * Quorums and majority of a decision amending the statuts of a SARL, early
- * dissolution included (L223-30, `sarlStatutesAmendment`), found by asking
- * the rule on 100 parts: a company formed long after 2005 for the quorums, a
- * company formed long before (with no option for the 2005 rule) for the
- * former majority. Null when @kledg/law holds no version on `asOf`.
+ * dissolution included (L223-30): the quorums of the 2005 rule and the
+ * former majority from sarlStatutesAmendmentRules; whether the former rule
+ * asks a quorum from the rule itself (`sarlStatutesAmendment` on a company
+ * formed long before, no parameter function gives it). Null when
+ * @kledg/law holds no version on `asOf`.
  */
 export function sarlAmendmentRule(asOf: string): SarlAmendmentRule | null {
-  const ask = (formedOn: string, presentParts: number, votesFor: number, secondCall = false) =>
-    sarlStatutesAmendment({ asOf, decision: 'other', formedOn, totalParts: 100, presentParts, votesFor, secondCall })
-  const recent = asOf
-  const former = '1900-01-01'
-  const lowest = (met: (n: number) => boolean) => {
-    for (let n = 0; n <= 100; n += 1) if (met(n)) return n
-    return null
-  }
-  const probe = ask(recent, 100, 100)
-  if (!probe.applicable) return null
-  const firstCall = lowest((n) => { const r = ask(recent, n, n); return r.applicable && r.quorumMet })
-  const secondCall = lowest((n) => { const r = ask(recent, n, n, true); return r.applicable && r.quorumMet })
-  const formerMajority = lowest((n) => { const r = ask(former, 100, n); return r.applicable && r.adopted })
-  const withoutQuorum = ask(former, 0, 100)
+  const rules = sarlStatutesAmendmentRules({ asOf })
+  if (!rules.applicable) return null
+  const withoutQuorum = sarlStatutesAmendment({ asOf, decision: 'other', formedOn: '1900-01-01', totalParts: 100, presentParts: 0, votesFor: 100, secondCall: false })
   const formerLastFormationDay = sarlFormerRuleLastFormationDay(asOf)
-  if (firstCall === null || secondCall === null || formerMajority === null || !withoutQuorum.applicable || formerLastFormationDay === null) return null
+  if (!withoutQuorum.applicable || formerLastFormationDay === null) return null
   return {
-    firstCallPercent: firstCall,
-    secondCallPercent: secondCall,
-    formerMajorityPercent: formerMajority,
+    firstCallPercent: rules.firstCallQuorumPercent,
+    secondCallPercent: rules.secondCallQuorumPercent,
+    formerMajorityPercent: rules.majorityEarlierPercent,
     formerWithoutQuorum: withoutQuorum.quorumMet,
     formerLastFormationDay,
-    source: probe.sources[0].label,
+    source: rules.sources[0].label,
   }
 }
