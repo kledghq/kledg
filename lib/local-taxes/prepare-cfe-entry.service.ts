@@ -26,7 +26,7 @@ import { resolveCodes, writeDraft, type Planned } from '@/lib/corporate-tax/prep
 import type { SettlementLine } from '@/lib/vat-returns/settlement'
 import { formatCentsFr } from '@/lib/utils/money'
 import { bankBalances } from '@kledg/law'
-import { CFE_CHARGE_ACCOUNT, CFE_PAYABLE_ACCOUNT } from './cfe'
+import { CFE_CHARGE_ACCOUNT, CFE_PAYABLE_ACCOUNT, cfeAcompteDueOn } from './cfe'
 import { cfeReference, loadLocalTaxes } from './load-local-taxes.service'
 
 export const CfeEntryBodySchema = z.object({
@@ -64,7 +64,11 @@ export async function prepareCfeEntry(companyId: string, input: CfeEntryBody, op
   if (amount <= 0) return nothing(body.kind === 'acompte' ? `Aucun acompte de CFE pour ${body.year} : il n’y a rien à comptabiliser.` : `Aucun solde de CFE à payer pour ${body.year}.`)
 
   const deadline = view.deadlines.find((d) => d.ruleId === (body.kind === 'acompte' ? 'cfe-acompte' : 'cfe'))
-  const date = deadline?.status.paidOn ?? deadline?.date ?? `${body.year}-${body.kind === 'acompte' ? '06' : '12'}-15`
+  // Without the deadline: the acompte on the day of CGI art. 1679 quinquies (cfeInstalment), the balance on 15 December
+  // (LAW-MISSING: BOI-IF-CFE-20-30, doctrine; the law gives only "payable from 1 December")
+  const fallback = body.kind === 'acompte' ? cfeAcompteDueOn(body.year, view.cfe.previous?.totalCents ?? 0) : `${body.year}-12-15`
+  const date = deadline?.status.paidOn ?? deadline?.date ?? fallback
+  if (!date) throw new ConflictError(`Kledg ne connaît pas la date de l’acompte de CFE ${body.year} (CGI, art. 1679 quinquies) : indiquez la date de paiement dans les échéances.`)
   const at = new Date(`${date}T00:00:00.000Z`)
   const fiscalYear = await prisma.fiscalYear.findFirst({ where: { companyId, startDate: { lte: at }, endDate: { gte: at } }, select: { id: true } })
   if (!fiscalYear) throw new NotFoundError(`Aucun exercice ne contient le ${date.split('-').reverse().join('/')} : créez-le pour préparer l’écriture.`)
