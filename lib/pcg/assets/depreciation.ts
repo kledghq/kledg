@@ -25,8 +25,8 @@ export interface DepreciationPlan {
   method: DepreciationMethod
   usefulLife: number // Durée d'utilisation en années (Art. 214-1)
   usefulLifeUnlimited: boolean // Durée d'utilisation non limitée (Art. 214-1)
-  residualValue: number // Valeur résiduelle (Art. 214-4)
-  acquisitionCost: number
+  residualValue: number // Valeur résiduelle (Art. 214-4), en euros
+  acquisitionCost: number // En euros
   startDate: Date
   endDate?: Date
 }
@@ -60,8 +60,8 @@ export function validateDepreciationPlan(plan: DepreciationPlan): {
   
   // Art. 214-4: nothing left to depreciate once the residual value is taken off
   if (plan.residualValue >= 0 && depreciableAmount({
-    grossCents: plan.acquisitionCost,
-    residualCents: plan.residualValue,
+    grossCents: Math.round(plan.acquisitionCost * 100),
+    residualCents: Math.round(plan.residualValue * 100),
     residualSignificantAndMeasurable: true,
   }).amountCents <= 0) {
     errors.push('La valeur résiduelle ne peut pas être supérieure ou égale au coût d\'acquisition')
