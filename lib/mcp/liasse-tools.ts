@@ -5,7 +5,9 @@
  * by box: computed (with the box code, the value and where it comes from)
  * or to fill by hand (with the reason). Same rule as the web UI: the company
  * guard with reports:read, then the service scopes everything by company;
- * subsidiaries are read through the guard. Amounts in euros. Read only.
+ * subsidiaries are read through the guard. Also returns what the user typed
+ * for the tables (GET /api/reports/liasse/answers). Amounts in euros. Read
+ * only.
  */
 
 import type { McpServer } from '@modelcontextprotocol/server'
@@ -15,6 +17,8 @@ import type { GroupAccess } from '@/lib/management-fees/access'
 import { json, run } from '@/lib/mcp/tool-result'
 import { READ_ONLY, describeTool } from '@/lib/mcp/tool-meta'
 import { getLiasse } from '@/lib/liasse/get-liasse.service'
+import { getLiasseAnswers } from '@/lib/liasse/liasse-answers.service'
+import { answersInEuros } from '@/lib/mcp/drafts/liasse'
 import type { CellValue, LiasseCell, LiasseForm } from '@/lib/liasse/cells'
 
 /** A value for an assistant: amounts in euros, percentages as numbers. */
@@ -69,7 +73,7 @@ export function registerLiasseReadTools(server: McpServer, access: McpAccess, gu
       title: 'Liasse fiscale',
       description: describeTool({
         summary:
-          "Liasse fiscale of a fiscal year for a company subject to the impôt sur les sociétés, by regime: régime simplifié (2065-SD and tables 2033-A-SD to 2033-G-SD) or régime réel normal (2065-SD and 2050-SD to 2059-G-SD). Returns every table with where Kledg prepares it (here; on another page: balance sheet, income statement, impôt sur les sociétés, fixed assets; or to fill by hand), and the tables prepared here box by box with the official box codes of the 2026 forms: each cell is computed from the validated entries, a record of the company (company information, shareholders, provisions register, group) or the impôt sur les sociétés worksheet, or flagged toFillByHand with the reason (and sometimes a hint from the books, never the answer). Régime simplifié: 2065-SD fields, 2033-D (provisions, amortissements dérogatoires, déficits, VAT collected and deductible), 2033-E (headcount, value added), 2033-F (capital), 2033-G (subsidiaries). Régime normal: 2065-SD fields, 2056 (provisions), 2057 (maturities of receivables and debts), 2058-B (deficits, non deductible provisions), 2058-C (allocation of the previous result, details of charges and taxes), 2059-E, 2059-F, 2059-G; 2054 bis and 2059-A to 2059-D are to fill by hand. Also returns the checks (provisions against the balance sheet, the income statement and the provisions register, debts against the balance sheet, allocation of the result against the vote, capital composition, titres de participation against the subsidiaries listed, the impôt sur les sociétés worksheet) and warnings. status not-subject or missing-regime: no tables.",
+          "Liasse fiscale of a fiscal year for a company subject to the impôt sur les sociétés, by regime: régime simplifié (2065-SD and tables 2033-A-SD to 2033-G-SD) or régime réel normal (2065-SD and 2050-SD to 2059-G-SD). Returns every table with where Kledg prepares it (here; on another page: balance sheet, income statement, impôt sur les sociétés, fixed assets; or to fill by hand), and the tables prepared here box by box with the official box codes of the 2026 forms: each cell is computed from the validated entries, a record of the company (company information, shareholders, provisions register, group) or the impôt sur les sociétés worksheet, or flagged toFillByHand with the reason (and sometimes a hint from the books, never the answer). Régime simplifié: 2065-SD fields, 2033-D (provisions, amortissements dérogatoires, déficits, VAT collected and deductible), 2033-E (headcount, value added), 2033-F (capital), 2033-G (subsidiaries). Régime normal: 2065-SD fields, 2056 (provisions), 2057 (maturities of receivables and debts), 2058-B (deficits, non deductible provisions), 2058-C (allocation of the previous result, details of charges and taxes), 2059-E, 2059-F, 2059-G, and, from what the user typed (typedAnswers, set with update_liasse_answers), 2054 bis (revaluation), 2055 cadre B by line (derogatory depreciation, checked against account 145), 2059-B (deferred gains) and 2059-D (special reserves); 2059-A is on the fixed assets page (get_fixed_asset_movements) and 2059-C stays to fill by hand. Also returns the checks (provisions against the balance sheet, the income statement and the provisions register, debts against the balance sheet, allocation of the result against the vote, capital composition, titres de participation against the subsidiaries listed, the impôt sur les sociétés worksheet) and warnings. status not-subject or missing-regime: no tables.",
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
@@ -86,12 +90,15 @@ export function registerLiasseReadTools(server: McpServer, access: McpAccess, gu
       run(async () => {
         await guard.require(args.companyId, { reports: ['read'] })
         const view = await getLiasse(args.companyId, args.fiscalYearId, group)
+        // What the user typed for the tables (GET /api/reports/liasse/answers), in euros
+        const typed = view.status === 'ready' ? await getLiasseAnswers(args.companyId, args.fiscalYearId) : null
         return json({
           status: view.status,
           regime: view.regime,
           fiscalYear: view.fiscalYear,
           tables: view.tables.map((t) => ({ form: t.number, title: t.title, where: t.status, page: t.href, note: t.note, coverage: t.coverage })),
           forms: view.forms.map(formOf),
+          typedAnswers: typed ? answersInEuros(typed.answers) : {},
           warnings: view.warnings,
           filing: view.filing,
           sources: view.sources,

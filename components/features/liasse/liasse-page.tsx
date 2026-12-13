@@ -13,10 +13,15 @@ import { Amount, EmptyState, HelpTip, PageHeader, StatusBadge } from '@/componen
 import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year-selector'
 import { downloadFile } from '@/components/features/reports/download-file'
 import { useJson } from '@/components/features/year-end/shared'
+import { LiasseAnswersEditor } from './liasse-answers-editor'
 import { docsUrl } from '@/lib/docs-links'
 import { SOURCE_LABELS, valueText } from '@/lib/liasse/liasse-document'
 import type { LiasseTable, LiasseView } from '@/lib/liasse/build-liasse'
 import type { LiasseCell, LiasseForm, LiasseSection } from '@/lib/liasse/cells'
+import type { LiasseGridId } from '@/lib/liasse/answers'
+
+/** The grids typed on this page: the tables of the régime réel normal prepared here from what the user types. */
+const NORMAL_REGIME_GRIDS: readonly LiasseGridId[] = ['revaluation2054bis', 'imputedDeficits2054bis', 'derogatory2055', 'yearGains2059B', 'earlierGains2059B', 'contributionGains2059B', 'specialReserve2059D', 'priceFluctuation2059D']
 
 /** One box: its value (or "À remplir" with the reason), its code and where the value comes from. */
 function CellView({ cell, showLabel = false }: { cell: LiasseCell; showLabel?: boolean }) {
@@ -306,6 +311,16 @@ export function LiassePage({ companyId }: { companyId: string }) {
               ) : null}
             </CardContent>
           </Card>
+
+          {data.regime === 'normal' ? (
+            <LiasseAnswersEditor
+              companyId={companyId}
+              fiscalYearId={data.fiscalYear.id}
+              grids={NORMAL_REGIME_GRIDS}
+              description={"Écarts de réévaluation (2054 bis), ventilation des amortissements dérogatoires (2055, cadre B), plus-values en sursis (2059-B) et réserves spéciales (2059-D)\u00a0: ce que ni les écritures ni le registre ne disent. Les montants se saisissent avec leurs centimes, Kledg les arrondit à l'euro case par case et calcule les totaux."}
+              onSaved={reload}
+            />
+          ) : null}
 
           {/* The tables stacked (no tabs), in the order of the liasse */}
           {data.forms.map((form) => (

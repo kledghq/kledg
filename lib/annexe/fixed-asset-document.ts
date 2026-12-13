@@ -54,6 +54,42 @@ function table<C extends string>(rows: readonly FormRow<C>[], columns: readonly 
   }
 }
 
+/** 2059-A-SD beyond the table of the assets: columns 3 and 5 as typed, lines 13 to 20, cadres A, B and C, and the line N of 2059-C-SD cadre I. */
+function gains2059A(report: FixedAssetReport): Block[] {
+  const { rows, form2059a, form2059c } = report.disposals
+  const typed = form2059a.otherItems.filter((i) => i.shortTerm !== 0 || i.longTerm19 !== 0 || i.longTerm15 !== 0 || i.longTerm0 !== 0 || i.taxableAt19 !== 0)
+  if (rows.length === 0 && typed.length === 0) return []
+  const result = (euros: number | null) => (euros === null ? 'non suivi' : eurosText(euros))
+  const revalued = rows.filter((r) => r.euros.revaluedNet !== null || r.euros.otherDepreciation !== 0)
+  return [
+    { kind: 'heading', text: 'Formulaire 2059-A-SD : colonnes 3 et 5, lignes 13 à 20, résultats' },
+    ...(revalued.length > 0
+      ? [{ kind: 'list' as const, items: revalued.map((r) => `${r.label} : valeur nette réévaluée (col. 3) ${r.euros.revaluedNet === null ? 'néant' : eurosText(r.euros.revaluedNet)}, autres amortissements (col. 5) ${eurosText(r.euros.otherDepreciation)}`) }]
+      : []),
+    ...(typed.length > 0
+      ? [
+          {
+            kind: 'table' as const,
+            columns: ['Ligne', 'Court terme', 'Long terme 19 %', 'Long terme 15 % ou 12,80 %', 'Long terme 0 %', 'Taxable à 19 %'],
+            rows: typed.map((i) => [`${i.line}. ${i.label}`, eurosText(i.shortTerm), eurosText(i.longTerm19), eurosText(i.longTerm15), eurosText(i.longTerm0), eurosText(i.taxableAt19)]),
+            numeric: [1, 2, 3, 4, 5],
+          },
+        ]
+      : []),
+    {
+      kind: 'list',
+      items: [
+        `Cadre A, plus ou moins-value nette à court terme : ${result(form2059a.cadreA)}`,
+        `Cadre B, plus ou moins-value nette à long terme : ${result(form2059a.cadreB?.total ?? null)}${form2059a.cadreB ? ` (19 % : ${eurosText(form2059a.cadreB.at19)}, 15 % ou 12,80 % : ${eurosText(form2059a.cadreB.at15)}, 0 % : ${eurosText(form2059a.cadreB.at0)})` : ''}`,
+        `Cadre C, autres plus-values taxables à 19 % : ${eurosText(form2059a.cadreC)}`,
+        ...(form2059c
+          ? [`2059-C-SD cadre I : plus-value de l'exercice à 15 % ou 12,8 % ${eurosText(form2059c.yearGain)}, moins-values nettes de l'exercice (ligne N) ${eurosText(form2059c.yearLoss)}, à imputer sur les plus-values à long terme des dix exercices suivants (CGI, art. 39 quindecies, I, 2)`]
+          : []),
+      ],
+    },
+  ]
+}
+
 export function fixedAssetDocument(report: FixedAssetReport, company: { name: string; siren: string }): GeneratedDocument {
   const fy = report.fiscalYear
   const blocks: Block[] = [
@@ -61,6 +97,9 @@ export function fixedAssetDocument(report: FixedAssetReport, company: { name: st
     table(report.form2054, ['opening', 'revaluation', 'increase'] as const, COLUMN_LABELS.asset),
     { kind: 'heading', text: 'Formulaire 2054-SD : immobilisations, cadre B' },
     table(report.form2054, ['transferOut', 'disposal', 'closing', 'origin'] as const, COLUMN_LABELS.asset),
+    ...(report.components2054.some((c) => c.euros !== null)
+      ? [{ kind: 'list' as const, items: report.components2054.filter((c) => c.euros !== null).map((c) => `${c.box} Dont composants, ${c.label} : ${eurosText(c.euros ?? 0)}`) }]
+      : []),
     { kind: 'heading', text: 'Formulaire 2055-SD : amortissements, cadre A' },
     table(report.form2055, ['opening', 'allowance', 'decrease', 'closing'] as const, COLUMN_LABELS.depreciation),
     { kind: 'heading', text: 'Formulaire 2033-C-SD : cadre I, immobilisations' },
@@ -91,6 +130,7 @@ export function fixedAssetDocument(report: FixedAssetReport, company: { name: st
             items: report.disposals.form2033c.map((t) => `${t.box} ${t.label} : ${t.euros === null ? 'non suivi' : eurosText(t.euros)}${t.note ? ` (${t.note})` : ''}`),
           },
         ]),
+    ...gains2059A(report),
     { kind: 'heading', text: 'Contrôles' },
     {
       kind: 'list',
@@ -99,7 +139,7 @@ export function fixedAssetDocument(report: FixedAssetReport, company: { name: st
     ...(report.warnings.length > 0 ? [{ kind: 'list' as const, items: report.warnings }] : []),
     {
       kind: 'note',
-      text: "Montants lus dans les écritures validées de l'exercice (à-nouveaux compris, écriture de clôture exclue). Les cadres B (amortissements dérogatoires) et C (charges réparties) du 2055-SD sont sur la page Liasse fiscale ; la colonne « valeur d'origine » des immobilisations réévaluées n'est pas suivie par Kledg. Les plus et moins-values viennent des sorties enregistrées au registre (amortissements jusqu'au jour de la sortie). Formulaires DGFiP n° 2054-SD, 2055-SD, 2033-C-SD et 2059-A-SD, édition 2026.",
+      text: "Montants lus dans les écritures validées de l'exercice (à-nouveaux compris, écriture de clôture exclue). Les cadres B (amortissements dérogatoires) et C (charges réparties) du 2055-SD sont sur la page Liasse fiscale ; la colonne « valeur d'origine » des immobilisations réévaluées, les composants, la valeur nette réévaluée, les autres amortissements et les lignes 13 à 20 du 2059-A-SD sont ceux que vous avez saisis. Les plus et moins-values viennent des sorties enregistrées au registre (amortissements jusqu'au jour de la sortie). Formulaires DGFiP n° 2054-SD, 2055-SD, 2033-C-SD et 2059-A-SD, édition 2026.",
     },
   ]
   return {
@@ -139,9 +179,34 @@ export function fixedAssetCsv(report: FixedAssetReport): string {
       ['Plus ou moins-value', r.euros.gain],
       ['Court terme', r.euros.shortTerm],
       ['Long terme', r.euros.longTerm],
+      ['Valeur nette réévaluée (2059-A col. 3)', r.euros.revaluedNet],
+      ['Autres amortissements (2059-A col. 5)', r.euros.otherDepreciation],
     ]
     for (const [label, euros] of columns) rows.push(['2033-C-SD cadre III, 2059-A-SD', line, label, '', amount(euros), r.assetAccountCode])
   }
   for (const t of report.disposals.form2033c) rows.push(['2033-C-SD cadre III', 'Total', t.label, t.box, amount(t.euros), ''])
+  for (const c of report.components2054) if (c.euros !== null) rows.push(['2054-SD', c.label, 'Dont composants', c.box, amount(c.euros), ''])
+  const { form2059a, form2059c } = report.disposals
+  const otherColumns = (i: (typeof form2059a.otherItems)[number]): Array<[string, number]> => [
+    ['Court terme', i.shortTerm],
+    ['Long terme 19 %', i.longTerm19],
+    ['Long terme 15 % ou 12,80 %', i.longTerm15],
+    ['Long terme 0 %', i.longTerm0],
+    ['Taxable à 19 %', i.taxableAt19],
+  ]
+  const typed = form2059a.otherItems.filter((i) => otherColumns(i).some(([, euros]) => euros !== 0))
+  for (const i of typed) for (const [label, euros] of otherColumns(i)) if (euros !== 0) rows.push(['2059-A-SD', `Ligne ${i.line}`, label, '', amount(euros), ''])
+  if (report.disposals.rows.length > 0 || typed.length > 0) {
+    rows.push(['2059-A-SD', 'Cadre A', 'Plus ou moins-value nette à court terme', '', amount(form2059a.cadreA), ''])
+    rows.push(['2059-A-SD', 'Cadre B', 'Plus ou moins-value nette à long terme', '', amount(form2059a.cadreB?.total ?? null), ''])
+    rows.push(['2059-A-SD', 'Cadre B', 'Dont à 19 %', '', amount(form2059a.cadreB?.at19 ?? null), ''])
+    rows.push(['2059-A-SD', 'Cadre B', 'Dont à 15 % ou 12,80 %', '', amount(form2059a.cadreB?.at15 ?? null), ''])
+    rows.push(['2059-A-SD', 'Cadre B', 'Dont à 0 %', '', amount(form2059a.cadreB?.at0 ?? null), ''])
+    rows.push(['2059-A-SD', 'Cadre C', 'Autres plus-values taxables à 19 %', '', amount(form2059a.cadreC), ''])
+  }
+  if (form2059c) {
+    rows.push(['2059-C-SD cadre I', 'Rappel', "Plus-value de l'exercice à 15 % ou 12,8 %", '', amount(form2059c.yearGain), ''])
+    rows.push(['2059-C-SD cadre I', 'Ligne N', "Moins-values nettes de l'exercice", '', amount(form2059c.yearLoss), ''])
+  }
   return buildCsv(rows)
 }

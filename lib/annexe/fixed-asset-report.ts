@@ -30,6 +30,7 @@ import {
   type SimplifiedAssetColumn,
 } from './fixed-asset-forms'
 import { wholeEuros } from '@/lib/liasse/cells'
+import { LIASSE_GRIDS, OTHER_GAIN_ROWS, centsAt, type LiasseAnswers } from '@/lib/liasse/answers'
 import { accountMovements, amountOf, depreciationRows, form2033cRows, form2054Rows, type FormRow, type LedgerLine } from './movements'
 
 export interface RegisterAsset {
@@ -67,6 +68,13 @@ export interface DisposalRow {
   /** Null when the taxation of the profits (IS or IR) is unknown. */
   shortTermCents: number | null
   longTermCents: number | null
+  /**
+   * Column 10 of 2059-A-SD the long term goes to: 0 % for titres de
+   * participation at the impôt sur les sociétés (CGI art. 219, I, a
+   * quinquies), "15 % ou 12,80 %" at the impôt sur le revenu (CGI art. 39
+   * quindecies, I, 1); null when the taxation is unknown.
+   */
+  longTermRate: '0' | '15' | null
   /** The line as the forms take it, in whole euros (disposalEuros). */
   euros: DisposalEuros
 }
@@ -74,7 +82,11 @@ export interface DisposalRow {
 /** A disposal in whole euros, as a line of 2033-C-SD cadre III or 2059-A-SD takes it. */
 export interface DisposalEuros {
   gross: number
+  /** Column 3 of 2059-A-SD, typed by the user; null for an asset that was not revalued. */
+  revaluedNet: number | null
   depreciation: number
+  /** Column 5 of 2059-A-SD, typed by the user; 0 without one. */
+  otherDepreciation: number
   residual: number
   price: number
   gain: number
@@ -88,15 +100,73 @@ export interface DisposalEuros {
  * residual value and the gain or loss computed from the rounded columns
  * (form2059AGains and form2033CGains of @kledg/law), the short term taking
  * what the rounded long term leaves so the two add up to the gain.
+ *
+ * Residual value, column 6 of 2059-A-SD: "la valeur nette réévaluée de la
+ * colonne 3 lorsqu'elle est servie, sinon la valeur d'origine de la colonne
+ * 2, moins les amortissements des colonnes 4 et 5". Columns 3 (revalued net
+ * value) and 5 (other depreciation) are typed by the user: Kledg holds
+ * neither.
  */
-export function disposalEuros(r: { grossCents: number; depreciationCents: number; priceCents: number; shortTermCents: number | null; longTermCents: number | null }): DisposalEuros {
+export function disposalEuros(r: {
+  grossCents: number
+  depreciationCents: number
+  priceCents: number
+  shortTermCents: number | null
+  longTermCents: number | null
+  revaluedNetValueCents?: number
+  otherDepreciationCents?: number
+}): DisposalEuros {
   const gross = wholeEuros(r.grossCents)
+  const revalued = wholeEuros(r.revaluedNetValueCents ?? 0)
   const depreciation = wholeEuros(r.depreciationCents)
-  const residual = gross - depreciation
+  const otherDepreciation = wholeEuros(r.otherDepreciationCents ?? 0)
+  const residual = (revalued === 0 ? gross : revalued) - depreciation - otherDepreciation
   const price = wholeEuros(r.priceCents)
   const gain = price - residual
-  const longTerm = r.longTermCents === null || r.shortTermCents === null ? null : wholeEuros(r.longTermCents)
-  return { gross, depreciation, residual, price, gain, shortTerm: longTerm === null ? null : gain - longTerm, longTerm }
+  // A result wholly long term stays wholly long term once rounded: the short term would otherwise keep the rounding gap
+  const longTerm = r.longTermCents === null || r.shortTermCents === null ? null : r.shortTermCents === 0 ? gain : wholeEuros(r.longTermCents)
+  return { gross, revaluedNet: revalued === 0 ? null : revalued, depreciation, otherDepreciation, residual, price, gain, shortTerm: longTerm === null ? null : gain - longTerm, longTerm }
+}
+
+/** One of the lines 13 to 20 of 2059-A-SD ("II - Autres éléments"), in whole euros, as typed. */
+export interface OtherGainItem {
+  line: string
+  label: string
+  shortTerm: number
+  longTerm19: number
+  longTerm15: number
+  longTerm0: number
+  taxableAt19: number
+}
+
+/**
+ * 2059-A-SD beyond the lines of the assets: the typed lines 13 to 20 and the
+ * three results of the form, "CADRE A : plus ou moins-value nette à court
+ * terme (total algébrique des lignes 1 à 20 de la colonne 9)", "CADRE B :
+ * plus ou moins-value nette à long terme (total algébrique des lignes 1 à 20
+ * de la colonne 10)" with its split by rate, "CADRE C : autres plus-values
+ * taxables à 19 % (colonne 11)". Cadres A and B are null when the taxation
+ * of the profits is unknown.
+ */
+export interface Form2059A {
+  otherItems: OtherGainItem[]
+  cadreA: number | null
+  cadreB: { at19: number; at15: number; at0: number; total: number } | null
+  cadreC: number
+}
+
+/**
+ * What the year carries to 2059-C-SD cadre I (impôt sur le revenu only): a
+ * net long-term loss is not deducted from the profit, it sets off against
+ * the net long-term gains of the ten following years (CGI art. 39
+ * quindecies, I, 2, https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000036428314),
+ * so it opens the line "Moins-values nettes N", column 1; a net gain is the
+ * "Rappel de la plus-value de l'exercice relevant du taux de 15 % ou de
+ * 12,8 %" at the top of the table. Whole euros.
+ */
+export interface Form2059C {
+  yearGain: number
+  yearLoss: number
 }
 
 /** A total box of 2033-C-SD cadre III; null when Kledg does not follow it. */
@@ -113,9 +183,13 @@ export interface DisposalReport {
   rows: DisposalRow[]
   /** Box totals of 2033-C-SD cadre III (form n° 2033-SD 2026). */
   form2033c: DisposalTotal[]
-  /** Net short-term and long-term results, 2059-A-SD cadres A and B. */
+  /** Net short-term and long-term results of the assets that left (lines 1 to 12), in cents. */
   netShortTermCents: number | null
   netLongTermCents: number | null
+  /** Lines 13 to 20 and cadres A, B and C of 2059-A-SD, in whole euros. */
+  form2059a: Form2059A
+  /** Line N of 2059-C-SD cadre I; null when the profits are not taxed at the impôt sur le revenu. */
+  form2059c: Form2059C | null
 }
 
 export interface FixedAssetReportInput {
@@ -128,6 +202,8 @@ export interface FixedAssetReportInput {
   register: readonly RegisterAsset[]
   /** Draft entries of the year on class 2 accounts: not in the figures until validated. */
   draftEntries: number
+  /** What the user typed for the liasse (lib/liasse/answers.ts): 2054 column 4 and components, 2059-A columns 3 and 5 and lines 13 to 20. */
+  answers?: LiasseAnswers
 }
 
 export interface ReportCheck {
@@ -145,6 +221,8 @@ export interface ReportCheck {
 export interface FixedAssetReport {
   fiscalYear: FixedAssetReportInput['fiscalYear']
   form2054: FormRow<AssetColumn>[]
+  /** "Dont composants" of 2054-SD cadre A (boxes L9, M1, M2, M3), in whole euros; null: not typed. */
+  components2054: Array<{ box: string; label: string; euros: number | null }>
   form2055: FormRow<DepreciationColumn>[]
   form2033c: { assets: FormRow<SimplifiedAssetColumn>[]; depreciation: FormRow<DepreciationColumn>[] }
   /** Totals by rubrique for the annexe (PCG art. 832-1). */
@@ -161,14 +239,17 @@ const NOT_FOLLOWED_REGULARISATION =
   'Régularisations (provision spéciale de réévaluation, amortissements exclus des charges déductibles ou irrégulièrement différés) : Kledg ne les suit pas, à ajouter à la main le cas échéant.'
 
 /** Rows and totals of the disposals of the year (2033-C-SD cadre III, 2059-A-SD). */
-export function disposalReport(register: readonly RegisterAsset[], inYear: (day: string | null) => boolean): DisposalReport {
+export function disposalReport(register: readonly RegisterAsset[], inYear: (day: string | null) => boolean, answers: LiasseAnswers = {}): DisposalReport {
   const rows: DisposalRow[] = []
   for (const asset of register) {
     if (!asset.disposal || !inYear(asset.disposalDate)) continue
     const { kind, priceCents, depreciable, taxation } = asset.disposal
+    const revaluedNetValueCents = centsAt(answers, 'disposals2059A', asset.id, 'revaluedNetValue')
+    const otherDepreciationCents = centsAt(answers, 'disposals2059A', asset.id, 'otherDepreciation')
+    // The gain of the form: the revalued net value stands for the original value, the other depreciation adds to the one deducted
     const result = computeDisposal({
-      grossCents: asset.grossCents,
-      depreciationCents: asset.depreciationAtEndCents,
+      grossCents: revaluedNetValueCents > 0 ? revaluedNetValueCents : asset.grossCents,
+      depreciationCents: asset.depreciationAtEndCents + otherDepreciationCents,
       priceCents,
       acquisitionDate: asset.acquisitionDate,
       disposalDate: asset.disposalDate as string,
@@ -191,7 +272,8 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
       gainCents: result.gainCents,
       shortTermCents: result.shortTermCents,
       longTermCents: result.longTermCents,
-      euros: disposalEuros({ grossCents: asset.grossCents, depreciationCents: asset.depreciationAtEndCents, priceCents, shortTermCents: result.shortTermCents, longTermCents: result.longTermCents }),
+      longTermRate: taxation === 'IS' ? '0' : taxation === 'IR' ? '15' : null,
+      euros: disposalEuros({ grossCents: asset.grossCents, depreciationCents: asset.depreciationAtEndCents, priceCents, shortTermCents: result.shortTermCents, longTermCents: result.longTermCents, revaluedNetValueCents, otherDepreciationCents }),
     })
   }
   rows.sort((a, b) => a.disposalDate.localeCompare(b.disposalDate) || a.label.localeCompare(b.label))
@@ -232,7 +314,23 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
     { box: '590', label: 'Régularisations, court terme', cents: null, euros: null, note: NOT_FOLLOWED_REGULARISATION },
     { box: '596', label: 'Total court terme', cents: shortTerm, euros: shortTermEuros, note: 'Plus les régularisations (590) éventuelles.' },
   ]
-  return { rows, form2033c, netShortTermCents: shortTerm, netLongTermCents: longTerm }
+  const otherItems: OtherGainItem[] = OTHER_GAIN_ROWS.map((r) => {
+    const euros = (column: string) => wholeEuros(centsAt(answers, 'otherItems2059A', r.id, column))
+    return { line: r.id, label: r.label, shortTerm: euros('shortTerm'), longTerm19: euros('longTerm19'), longTerm15: euros('longTerm15'), longTerm0: euros('longTerm0'), taxableAt19: euros('taxableAt19') }
+  })
+  const others = (pick: (item: OtherGainItem) => number) => otherItems.reduce((t, item) => t + pick(item), 0)
+  const longTermAt = (rate: '0' | '15') => rows.filter((r) => r.longTermRate === rate).reduce((t, r) => t + (r.euros.longTerm ?? 0), 0)
+  const at19 = others((i) => i.longTerm19)
+  const at15 = longTermAt('15') + others((i) => i.longTerm15)
+  const at0 = longTermAt('0') + others((i) => i.longTerm0)
+  const form2059a: Form2059A = {
+    otherItems,
+    cadreA: shortTermEuros === null ? null : shortTermEuros + others((i) => i.shortTerm),
+    cadreB: known ? { at19, at15, at0, total: at19 + at15 + at0 } : null,
+    cadreC: others((i) => i.taxableAt19),
+  }
+  const form2059c: Form2059C | null = known && income && !taxations.has('IS') ? { yearGain: Math.max(at15, 0), yearLoss: Math.max(-at15, 0) } : null
+  return { rows, form2033c, netShortTermCents: shortTerm, netLongTermCents: longTerm, form2059a, form2059c }
 }
 
 const euro = formatCentsFr
@@ -246,7 +344,14 @@ const RUBRIQUE_LABELS = { intangible: 'Immobilisations incorporelles', tangible:
 
 export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetReport {
   const { assets, depreciation } = accountMovements(input.lines)
-  const form2054 = form2054Rows(FORM_2054, assets)
+  const answers = input.answers ?? {}
+  const originCents = Object.fromEntries(Object.entries(answers.origin2054 ?? {}).map(([line]) => [line, centsAt(answers, 'origin2054', line, 'origin')]))
+  const form2054 = form2054Rows(FORM_2054, assets, originCents)
+  const components2054 = (LIASSE_GRIDS.components2054.rows ?? []).map((r) => ({
+    box: r.id,
+    label: r.label,
+    euros: answers.components2054?.[r.id] ? wholeEuros(centsAt(answers, 'components2054', r.id, 'components')) : null,
+  }))
   const form2055 = depreciationRows(FORM_2055, depreciation)
   const form2033c = { assets: form2033cRows(FORM_2033C_ASSETS, assets), depreciation: depreciationRows(FORM_2033C_DEPRECIATION, depreciation) }
   const { startDate, endDate } = input.fiscalYear
@@ -283,7 +388,7 @@ export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetR
   }
 
   const inYear = (day: string | null) => day !== null && day >= startDate && day <= endDate
-  const disposals = disposalReport(input.register, inYear)
+  const disposals = disposalReport(input.register, inYear, answers)
   for (const asset of input.register) {
     if (!asset.disposal && inYear(asset.disposalDate)) {
       warnings.push(`« ${asset.label} » est sortie le ${asset.disposalDate} sans que sa sortie soit enregistrée (nature, prix) : enregistrez-la depuis la page Immobilisations pour la reprendre dans les plus et moins-values.`)
@@ -349,5 +454,5 @@ export function buildFixedAssetReport(input: FixedAssetReportInput): FixedAssetR
   if (input.draftEntries > 0) {
     warnings.push(`${input.draftEntries} écriture${input.draftEntries > 1 ? 's' : ''} en brouillon touche${input.draftEntries > 1 ? 'nt' : ''} les immobilisations : elles ne comptent qu'une fois validées.`)
   }
-  return { fiscalYear: input.fiscalYear, form2054, form2055, form2033c, rubriques, impairmentCents: input.impairmentCents, disposals, checks, warnings }
+  return { fiscalYear: input.fiscalYear, form2054, components2054, form2055, form2033c, rubriques, impairmentCents: input.impairmentCents, disposals, checks, warnings }
 }

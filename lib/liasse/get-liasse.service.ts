@@ -25,7 +25,7 @@ import { loadAccountYears, parseStoredAnnexeDetails } from '@/lib/annexe/get-ann
 import { parseStoredDetails } from '@/lib/approval/get-approval.service'
 import { buildCorporateTax } from '@/lib/corporate-tax/load-corporate-tax.service'
 import { annualize, durationOf } from '@/lib/corporate-tax/rules'
-import { simplifiedRegimeCheck } from '@/lib/companies/regime-turnover'
+import { isMainActivity, simplifiedRegimeCheck } from '@/lib/companies/regime-turnover'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { getParticipations } from '@/lib/group/get-participations.service'
 import { readIfAllowed } from '@/lib/group/perimeter'
@@ -45,7 +45,11 @@ import type { DeficitsInput } from './deficits'
 import { buildForm2033D } from './form-2033d'
 import { buildCoverForm } from './form-2065'
 import { incomeStatementProvisions, isProvisionAccount, provisionMovements, type ProvisionRegisterItem, type ProvisionsInput } from './provisions'
+import { buildForm2054Bis } from './form-2054bis'
 import { buildForm2055 } from './form-2055'
+import { buildForm2059B } from './form-2059b'
+import { buildForm2059D } from './form-2059d'
+import { loadLiasseAnswers } from './liasse-answers.service'
 import { buildForm2056 } from './form-2056'
 import { buildForm2057 } from './form-2057'
 import { buildForm2058B } from './form-2058b'
@@ -363,11 +367,12 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
       buildSubsidiariesForm({ form: { id: '2033-G', number: '2033-G-SD', title: 'Filiales et participations' }, countBox: '905', identifier: 'siren', company: identity, subsidiaries, unreachable, titresCents, unattributed }),
     )
   } else {
-    const [accountYears, previousAllocation] = await Promise.all([loadAccountYears(companyId, fy.id), loadPreviousAllocation(companyId, fy.startDate)])
+    const [accountYears, previousAllocation, answers] = await Promise.all([loadAccountYears(companyId, fy.id), loadPreviousAllocation(companyId, fy.startDate), loadLiasseAnswers(companyId, fy.id)])
     const debts = findLine(sheet.passif.lines, 'EC')
     const leasing = annexe.commitments?.items.filter((c) => c.kind === 'leasing' && c.amountCents !== null).reduce((sum, c) => sum + (c.amountCents ?? 0), 0) ?? null
     forms.push(
-      buildForm2055({ movements: provisions.movements, accounts: accountYears }),
+      buildForm2054Bis(answers),
+      buildForm2055({ movements: provisions.movements, accounts: accountYears, answers }),
       buildForm2056(provisions),
       buildForm2057({
         accounts: accountYears,
@@ -377,6 +382,8 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
       }),
       buildForm2058B({ deficits, deficitsWhy, register }),
       buildForm2058C({ accounts: accountYears, vat, approvedAllocation: previousAllocation, leasingCommitmentsCents: leasing || null, subsidiaries: { listed, unreachable } }),
+      buildForm2059B(answers),
+      buildForm2059D(answers),
       buildValueAddedForm({ form: { id: '2059-E', number: '2059-E-SD' }, notice: '2032-NOT-SD', codes: VALUE_ADDED_CODES_2059E, fiscalYear, duration, accounts, employees }),
       buildCapitalForm({
         form: { id: '2059-F', number: '2059-F-SD', title: 'Composition du capital social' },
@@ -392,8 +399,16 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
   const warnings = drafts > 0 ? [`${drafts} écriture${drafts > 1 ? 's' : ''} en brouillon sur l'exercice : elle${drafts > 1 ? 's' : ''} ne compte${drafts > 1 ? 'nt' : ''} qu'une fois validée${drafts > 1 ? 's' : ''}.`] : []
   if (fiscalYear.endDate >= todayParis(now)) warnings.push("L'exercice n'est pas terminé : la liasse se prépare après la clôture, sur les comptes définitifs.")
   if (regime === 'simplified') {
-    const [previousYearCents, yearBeforeCents] = await loadPreviousTurnovers(companyId, fy.startDate)
-    const check = simplifiedRegimeCheck({ asOf: fiscalYear.endDate, previousYearCents, yearBeforeCents })
+    const [[previousYearCents, yearBeforeCents], regimeRow] = await Promise.all([
+      loadPreviousTurnovers(companyId, fy.startDate),
+      // The main activity typed with the regime in force at the closing (tax settings of the company)
+      prisma.taxRegimeHistory.findFirst({
+        where: { companyId, regimeType: 'corporateTax', startDate: { lte: fy.endDate }, OR: [{ endDate: null }, { endDate: { gte: fy.endDate } }] },
+        orderBy: { startDate: 'desc' },
+        select: { mainActivity: true },
+      }),
+    ])
+    const check = simplifiedRegimeCheck({ asOf: fiscalYear.endDate, previousYearCents, yearBeforeCents, mainActivity: isMainActivity(regimeRow?.mainActivity) ? regimeRow.mainActivity : null })
     if (check.warning) warnings.push(check.warning)
   }
   return assembleLiasse({ ...base, status: 'ready', regime, forms, warnings })

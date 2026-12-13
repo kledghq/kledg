@@ -259,7 +259,7 @@ describe('2054-SD, 2055-SD and the disposals in whole euros', () => {
     const law = held(form2059AGains({ millesime: MILLESIME, disposals: [{ originalValueCents: 120_050, taxFreeDepreciationCents: 80_050, salePriceCents: 50_050, shortTermCents: 10_050 }] }))
     expect([e.residual, e.gain]).toEqual([law.disposals[0].residualValue, law.disposals[0].gainOrLoss])
     // 500,50 - (1 200,50 - 800,50) = 100,50 in the books; 501 - (1 201 - 801) = 101 on the form
-    expect(e).toEqual({ gross: 1201, depreciation: 801, residual: 400, price: 501, gain: 101, shortTerm: 101, longTerm: 0 })
+    expect(e).toEqual({ gross: 1201, revaluedNet: null, depreciation: 801, otherDepreciation: 0, residual: 400, price: 501, gain: 101, shortTerm: 101, longTerm: 0 })
     // Under income tax the long term is rounded and the short term takes the rest, so the two add up to the gain
     const split = disposalEuros({ grossCents: 1_000_000, depreciationCents: 600_050, priceCents: 900_000, shortTermCents: 600_050, longTermCents: -100_050 })
     expect((split.shortTerm ?? 0) + (split.longTerm ?? 0)).toBe(split.gain)

@@ -47,6 +47,7 @@ function serve(view: LiasseView) {
     'fetch',
     vi.fn(async (url: string) => {
       if (url.startsWith('/api/companies/acme/fiscal-years')) return new Response(JSON.stringify(FISCAL_YEARS), { status: 200 })
+      if (url.startsWith('/api/reports/liasse/answers')) return new Response(JSON.stringify({ fiscalYear: { id: 'fy26', year: 2026 }, answers: {}, updatedAt: null }), { status: 200 })
       if (url.startsWith('/api/reports/liasse')) return new Response(JSON.stringify(view), { status: 200 })
       return new Response(JSON.stringify({ error: 'inattendu' }), { status: 500 })
     }),
@@ -86,5 +87,15 @@ describe('LiassePage', () => {
     render(<LiassePage companyId="acme" />)
     expect(await screen.findByText("Le régime d'impôt sur les sociétés n'est pas renseigné")).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Renseigner le régime' })).toHaveAttribute('href', '/acme/informations')
+  })
+
+  it('offers the typed answers at the régime réel normal only', async () => {
+    render(<LiassePage companyId="acme" />)
+    await screen.findByRole('table', { name: 'Tableaux de la liasse' })
+    expect(screen.queryByRole('button', { name: 'Enregistrer les saisies' })).toBeNull()
+    serve(assembleLiasse({ ...base, status: 'ready', regime: 'normal', forms: [] }))
+    render(<LiassePage companyId="acme" />)
+    expect(await screen.findByRole('button', { name: 'Enregistrer les saisies' })).toBeInTheDocument()
+    for (const form of ['2054 bis-SD', '2055-SD', '2059-B-SD', '2059-D-SD']) expect(screen.getAllByText(form).length).toBeGreaterThan(0)
   })
 })

@@ -42,6 +42,36 @@ import {
 import { toast } from 'sonner'
 import { Plus, Trash2, Edit, Loader2 } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
+import { AmountInput } from '@/components/ui/amount-input'
+
+/** Main activity that sets the turnover ceilings of the regimes (CGI art. 302 septies A bis and 50-0). */
+type MainActivity = 'sales_lodging' | 'other'
+interface YearTurnover {
+  salesCents: number
+  touristLettingsCents?: number
+  otherCents: number
+}
+/** Turnover by category of the two calendar years before the micro regime (CGI art. 50-0, 1). */
+interface MicroTurnover {
+  previousYear: YearTurnover
+  yearBefore: YearTurnover
+}
+type YearTurnoverForm = { sales: number | null; touristLettings: number | null; other: number | null }
+const EMPTY_YEAR: YearTurnoverForm = { sales: null, touristLettings: null, other: null }
+const yearForm = (year: YearTurnover | undefined): YearTurnoverForm => (year ? { sales: year.salesCents, touristLettings: year.touristLettingsCents ?? null, other: year.otherCents } : EMPTY_YEAR)
+const yearBody = (year: YearTurnoverForm): YearTurnover => ({ salesCents: year.sales ?? 0, ...(year.touristLettings ? { touristLettingsCents: year.touristLettings } : {}), otherCents: year.other ?? 0 })
+const yearTyped = (year: YearTurnoverForm) => year.sales !== null || year.touristLettings !== null || year.other !== null
+
+const mainActivities: Array<{ value: MainActivity; label: string }> = [
+  { value: 'sales_lodging', label: 'Vente de marchandises, restauration, hébergement' },
+  { value: 'other', label: 'Prestations de services et autres activités' },
+]
+
+const TURNOVER_FIELDS: Array<{ key: keyof YearTurnoverForm; label: string }> = [
+  { key: 'sales', label: 'Ventes et hébergement' },
+  { key: 'touristLettings', label: 'Meublés de tourisme non classés' },
+  { key: 'other', label: 'Prestations de services' },
+]
 
 interface TaxRegimeHistoryItem {
   id: string
@@ -53,6 +83,8 @@ interface TaxRegimeHistoryItem {
   isVatExempt?: boolean
   vatExemptReason?: string | null
   establishmentId?: string | null
+  mainActivity?: MainActivity | null
+  microTurnover?: MicroTurnover | null
   establishment?: {
     id: string
     siret: string
@@ -134,6 +166,9 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
     vatExemptReason: '',
     customVatExemptReason: '',
     establishmentId: undefined as string | undefined,
+    mainActivity: '' as MainActivity | '',
+    previousYear: EMPTY_YEAR,
+    yearBefore: EMPTY_YEAR,
   })
   const [establishments, setEstablishments] = useState<Array<{ id: string; siret: string; name: string | null }>>([])
   const [submitting, setSubmitting] = useState(false)
@@ -192,6 +227,9 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
       vatExemptReason: '',
       customVatExemptReason: '',
       establishmentId: undefined,
+      mainActivity: '',
+      previousYear: EMPTY_YEAR,
+      yearBefore: EMPTY_YEAR,
     })
     setDialogOpen(true)
   }
@@ -210,6 +248,9 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
       vatExemptReason: isStandardReason ? reason : 'Autre',
       customVatExemptReason: isStandardReason ? '' : reason,
       establishmentId: regime.establishmentId || undefined,
+      mainActivity: regime.mainActivity ?? '',
+      previousYear: yearForm(regime.microTurnover?.previousYear),
+      yearBefore: yearForm(regime.microTurnover?.yearBefore),
     })
     setDialogOpen(true)
   }
@@ -231,6 +272,16 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
       }
     }
 
+    // Corporate tax only: the main activity, and for the micro regime the turnover typed (null clears a stored one)
+    const corporate = formData.regimeType === 'corporateTax'
+    const microTyped = formData.regime === 'micro' && (yearTyped(formData.previousYear) || yearTyped(formData.yearBefore))
+    const turnoverFields = corporate
+      ? {
+          mainActivity: formData.mainActivity || null,
+          microTurnover: microTyped ? { previousYear: yearBody(formData.previousYear), yearBefore: yearBody(formData.yearBefore) } : null,
+        }
+      : {}
+
     setSubmitting(true)
     try {
       if (editingRegime) {
@@ -248,6 +299,7 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
               ? (formData.vatExemptReason === 'Autre' ? formData.customVatExemptReason : formData.vatExemptReason)
               : null,
             establishmentId: formData.regimeType === 'vat' && formData.isVatExempt ? formData.establishmentId || null : null,
+            ...turnoverFields,
           }),
         })
 
@@ -276,6 +328,7 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
                 ? (formData.vatExemptReason === 'Autre' ? formData.customVatExemptReason : formData.vatExemptReason)
                 : null,
               establishmentId: formData.regimeType === 'vat' && formData.isVatExempt ? formData.establishmentId || null : null,
+              ...turnoverFields,
             }),
           }
         )
@@ -471,6 +524,11 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
                   <TableRow key={regime.id}>
                     <TableCell className="font-medium">
                       {getRegimeLabel('corporateTax', regime.regime)}
+                      {regime.mainActivity ? (
+                        <span className="text-muted-foreground block text-xs font-normal">
+                          {mainActivities.find((a) => a.value === regime.mainActivity)?.label}
+                        </span>
+                      ) : null}
                     </TableCell>
                     <TableCell>{formatDate(regime.startDate)}</TableCell>
                     <TableCell>{formatDate(regime.endDate)}</TableCell>
@@ -670,6 +728,67 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
                   </div>
                 )}
               </>
+            )}
+
+            {/* Main activity and micro turnover (corporate tax regimes only) */}
+            {formData.regimeType === 'corporateTax' && (
+              <div className="space-y-2">
+                <Label htmlFor="regime-main-activity">Activité principale</Label>
+                <Select
+                  value={formData.mainActivity || 'unknown'}
+                  onValueChange={(value) =>
+                    setFormData({ ...formData, mainActivity: value === 'unknown' ? '' : (value as MainActivity) })
+                  }
+                >
+                  <SelectTrigger id="regime-main-activity">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="unknown">Non renseignée</SelectItem>
+                    {mainActivities.map((activity) => (
+                      <SelectItem key={activity.value} value={activity.value}>
+                        {activity.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Elle fixe le seuil de chiffre d&apos;affaires du régime simplifié (CGI, art. 302 septies A bis).
+                </p>
+              </div>
+            )}
+            {formData.regimeType === 'corporateTax' && formData.regime === 'micro' && (
+              <fieldset className="space-y-3">
+                <legend className="text-sm font-medium">Chiffre d&apos;affaires hors taxes par catégorie</legend>
+                <p className="text-xs text-muted-foreground">
+                  Le régime micro ne s&apos;applique que sous les seuils de l&apos;article 50-0 du CGI, l&apos;année précédente ou celle d&apos;avant. Ramenez à douze mois une année incomplète. Laissez vide pour ne pas contrôler.
+                </p>
+                {([
+                  { key: 'previousYear', label: 'Année civile précédente' },
+                  { key: 'yearBefore', label: 'Année civile d’avant' },
+                ] as const).map((year) => (
+                  <div key={year.key} className="space-y-1">
+                    <p className="text-sm">{year.label}</p>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {TURNOVER_FIELDS.map((field) => (
+                        <div key={field.key} className="space-y-1">
+                          <Label htmlFor={`regime-${year.key}-${field.key}`} className="text-xs font-normal">
+                            {field.label}
+                          </Label>
+                          <AmountInput
+                            id={`regime-${year.key}-${field.key}`}
+                            aria-label={`${year.label}, ${field.label}`}
+                            value={formData[year.key][field.key]}
+                            onValueChange={(cents) =>
+                              setFormData({ ...formData, [year.key]: { ...formData[year.key], [field.key]: cents } })
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </fieldset>
             )}
 
             <div className="space-y-2">
