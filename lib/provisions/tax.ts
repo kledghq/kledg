@@ -26,7 +26,7 @@
 
 import { provisionDeductibility, provisionReversalTaxable, type ProvisionNature as LawProvisionNature } from '@kledg/law'
 import type { ProvisionCategory } from './rules'
-import { todayParis } from '@/lib/accounting/entry-date'
+import { parisIsoDay } from '@/lib/utils/date'
 
 export const PROVISION_TAX_NATURES = [
   'PROBABLE_LOSS_OR_CHARGE',
@@ -79,7 +79,7 @@ const LAW_NATURE: Record<ProvisionTaxNature, LawProvisionNature> = {
  * asked about an allowance with amounts under which every admitted nature
  * keeps a deductible part: a nature that keeps none is never deductible.
  */
-export function deductibilityOf(nature: ProvisionTaxNature, conditionsMet: boolean, asOf: string = todayParis()): 'full' | 'none' | 'partial' {
+export function deductibilityOf(nature: ProvisionTaxNature, conditionsMet: boolean, asOf: string = parisIsoDay(new Date())): 'full' | 'none' | 'partial' {
   if (!conditionsMet) return 'none'
   const law = applied(
     provisionDeductibility({
