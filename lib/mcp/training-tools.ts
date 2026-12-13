@@ -25,8 +25,8 @@ import { loadTrainingReport } from '@/lib/training-report/load-training-report.s
 import { TRAINING_REPORT_READ } from '@/lib/training-report/permissions'
 import { loadPayrollTax } from '@/lib/payroll-tax/load-payroll-tax.service'
 import { PAYROLL_TAX_READ } from '@/lib/payroll-tax/permissions'
-import { deductibleVat, deductionCoefficient, payrollTaxOnEmployee, payrollTaxPaymentFrequency, trainingReportDeadline } from '@kledg/law'
-import { formatBp, formatEuros, formatLawDay, formatPercent, inForce, lawToday } from '@/lib/utils/law-format'
+import { deductibleVat, deductionCoefficient, payrollTaxAssociationAbatement, payrollTaxLiability, payrollTaxPaymentFrequency, payrollTaxRelief, payrollTaxVatGroupExemption, trainingReportDeadline } from '@kledg/law'
+import { formatEuros, formatLawDay, inForce, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null | undefined) => (cents === null || cents === undefined ? null : fromCents(cents))
 
@@ -41,23 +41,27 @@ function coefficientFigures(asOf: string) {
   return { year, coefficientSource: coefficient.sources.map((s) => s.label).join(', '), deductibleSource: deductible.sources.map((s) => s.label).join(', '), settleBy: formatLawDay(coefficient.settleBy) }
 }
 
-/** Taxe sur les salaires of a year: rates of each bracket and overseas (CGI art. 231), relevés 2501 (CGI ann. III art. 369, 1), from @kledg/law. */
+/**
+ * Taxe sur les salaires of a year, from @kledg/law: the articles of the
+ * liability, of the VAT group exemption, of the franchise and décote and of
+ * the abattement as the law cites them, and the thresholds of the relevés
+ * 2501 (CGI ann. III art. 369, 1). The rates and limits of each year are in
+ * the result of the tool, from payrollTaxOnEmployee and payrollTaxThresholds.
+ */
 function payrollTaxFigures(asOf: string) {
   const year = lastYear(asOf)
-  const pay = 1_000_000_000
-  const mainland = inForce(payrollTaxOnEmployee({ year, annualPayCents: pay }), 'CGI art. 231')
-  // Rate of each bracket from the tax of a pay that fills the first two, then all three (basis points, the tax rounded to the cent)
-  const firstBracketPay = mainland.normalBaseCents + mainland.firstHigherBaseCents
-  const twoBrackets = inForce(payrollTaxOnEmployee({ year, annualPayCents: firstBracketPay }), 'CGI art. 231')
-  const normalBp = Math.round(mainland.normalRatePercent * 100)
-  const firstBp = Math.round(((twoBrackets.taxCents - (firstBracketPay * normalBp) / 10000) / twoBrackets.firstHigherBaseCents) * 10000)
-  const secondBp = Math.round(((mainland.taxCents - (pay * normalBp) / 10000 - (mainland.firstHigherBaseCents * firstBp) / 10000) / mainland.secondHigherBaseCents) * 10000)
-  const overseas = (territory: 'guadeloupe_martinique_reunion' | 'guyane_mayotte') => formatPercent(inForce(payrollTaxOnEmployee({ year, annualPayCents: pay, territory }), 'CGI art. 231, 5').normalRatePercent)
+  const cited = (sources: ReadonlyArray<{ label: string }>) => sources.map((s) => s.label).join(', ')
+  const liability = inForce(payrollTaxLiability({ asOf, totalReceiptsCents: 0, nonDeductibleReceiptsCents: 0, withinVatFranchise: false }), 'CGI art. 231, 1')
+  const vatGroup = inForce(payrollTaxVatGroupExemption({ asOf, liableOnItsOwn: false, deductibleTurnoverCents: 0, taxableTurnoverCents: 0 }), 'CGI art. 231 A')
+  const relief = inForce(payrollTaxRelief({ asOf, annualTaxCents: 0 }), 'CGI art. 1679')
+  const abatement = inForce(payrollTaxAssociationAbatement({ year, taxCents: 0 }), 'CGI art. 1679 A')
   const frequency = inForce(payrollTaxPaymentFrequency({ asOf, previousYearTaxCents: 0 }), 'CGI ann. III art. 369')
   return {
     year,
-    rates: `${formatBp(normalBp)}, ${formatBp(firstBp)} and ${formatBp(secondBp)}`,
-    overseas: `${overseas('guadeloupe_martinique_reunion')} or ${overseas('guyane_mayotte')}`,
+    liability: cited(liability.sources),
+    vatGroup: cited(vatGroup.sources),
+    relief: cited(relief.sources),
+    abatement: cited(abatement.sources),
     monthlyAbove: formatEuros(frequency.monthlyAboveCents),
     quarterlyFrom: formatEuros(frequency.quarterlyFromCents),
   }
@@ -193,7 +197,7 @@ export function registerTrainingReadTools(server: McpServer, guard: CompanyGuard
       title: 'Taxe sur les salaires',
       description: describeTool({
         summary:
-          `The taxe sur les salaires of a calendar year (current by default; CGI art. 231): liability (not subject to VAT on the share of the turnover of the year before that CGI art. 231, 1 requires; franchise en base not liable), rapport d’assujettissement from the revenue of the year before (truncated to the whole percent, smoothing table of art. 231) or entered, the computation of the 2502 from the annual base of each employee entered (bases by bracket A, A1, A2 rounded to the euro, ${payrollTaxFigures(lawToday()).rates} in ${payrollTaxFigures(lawToday()).year}, rapport, franchise and décote of CGI art. 1679, association abattement after them), the single rate overseas (${payrollTaxFigures(lawToday()).overseas}, no higher rates), the exemption of a member of a VAT group (CGI art. 231 A), the barème of 2019 to the last year published in art. 231, the salaries of the books (641, 644) as a check, the frequency of the relevés 2501 from the tax of the year before (monthly above ${payrollTaxFigures(lawToday()).monthlyAbove}, quarterly from ${payrollTaxFigures(lawToday()).quarterlyFrom}), the schedule, the draft and the sources.`,
+          `The taxe sur les salaires of a calendar year (current by default): liability on the revenue of the year before (${payrollTaxFigures(lawToday()).liability}; franchise en base not liable), the rapport d’assujettissement from the revenue of the year before (whole percent and smoothing table of BOI-TPS-TS-20-30) or entered, the computation of the 2502 from the annual base of each employee entered (bases by bracket at the limits and rates of the year, then the rapport, the franchise and décote of ${payrollTaxFigures(lawToday()).relief} and the association abattement of ${payrollTaxFigures(lawToday()).abatement}; the 2502 of the millésimes held line by line), the single rate overseas, the exemption of a member of a VAT group (${payrollTaxFigures(lawToday()).vatGroup}), the salaries of the books (641, 644) as a check, the frequency of the relevés 2501 from the tax of the year before (monthly above ${payrollTaxFigures(lawToday()).monthlyAbove}, quarterly from ${payrollTaxFigures(lawToday()).quarterlyFrom}), the schedule, the draft and the sources, with the rates and limits of the year.`,
         access: 'read',
         permission: PAYROLL_TAX_READ,
         amounts: 'euros',

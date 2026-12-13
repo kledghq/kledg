@@ -24,13 +24,14 @@ import { analyzeEInvoice, importEInvoice, type EInvoiceAnalysis } from '@/lib/in
 import { assertFileSize } from '@/lib/api/files'
 import { enforceRateLimit } from '@/lib/rate-limit'
 import { fromCents, toCents } from '@/lib/utils/money'
-import { mainlandVatRatesText, otherTerritoryVatRatesText } from '@/lib/mcp/law-copy'
+import { depositVatText, mainlandVatRatesText, otherTerritoryVatRatesText, vatRecoveryText } from '@/lib/mcp/law-copy'
 import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER, TWO_STEP } from './descriptions'
 import { companyLock, invoiceTarget } from './fingerprint'
 import { cancelInvoiceWriteOff, previewInvoiceWriteOff, writeOffInvoice, type WriteOffPreview } from '@/lib/invoices/write-off-invoice.service'
 import { WRITE_OFF_EVENTS } from '@/lib/invoices/write-off'
-import { badDebtAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor } from '@kledg/law'
+import { badDebtAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatAccountsFor, vatRecoveryOnUnpaidSale } from '@kledg/law'
+import { inForce, lawToday } from '@/lib/utils/law-format'
 
 /** Accounts the descriptions name, from the PCG in @kledg/law (art. 1214-40, 1214-41, 1214-44, 1221-65). */
 const DEPOSIT_SALE = salesInvoiceAccounts().advancesReceived.number
@@ -71,7 +72,7 @@ const input = {
     .describe('Day the goods were delivered or the service performed, when it differs from the invoice date: a mention of a sales invoice (CGI ann. II art. 242 nonies A, I, 10°); on a reverse charged purchase it dates the VAT the company owes.'),
   // LAW-MISSING: invoice type codes 380 / 381 / 386 of the UNTDID 1001 code list (EN 16931, CGI art. 289 bis): no norm module in @kledg/law 0.7.0
   creditNote: z.boolean().default(false).describe('true for a credit note (avoir, type 381).'),
-  deposit: z.boolean().default(false).describe(`true for a deposit invoice (facture d’acompte, type 386): booked on ${DEPOSIT_SALE} (sale) or ${DEPOSIT_PURCHASE} (purchase), its VAT due when the deposit is paid. Not with creditNote.`),
+  deposit: z.boolean().default(false).describe(`true for a deposit invoice (facture d’acompte, type 386): booked on ${DEPOSIT_SALE} (sale) or ${DEPOSIT_PURCHASE} (purchase), ${depositVatText()}. Not with creditNote.`),
   label: z.string().max(500).optional(),
   lines: z
     .array(
@@ -293,10 +294,15 @@ function writeOffInEuros(plan: WriteOffPreview) {
 }
 
 // LAW-MISSING: sub-account 44574 of VAT collected waiting for the payment (services), a Kledg subdivision of 4457 (PCG art. 1131-1): vatAccountsFor names none
+/** A late payment alone: whether vatRecoveryOnUnpaidSale of @kledg/law gives the VAT back, even with the invoice corrected. */
+const LATE_PAYMENT_TEXT = inForce(vatRecoveryOnUnpaidSale({ asOf: lawToday(), event: 'unpaid', invoiceCorrected: true, vatCents: 0 }), 'régularisation de la TVA des créances impayées').recoverable
+  ? ''
+  : 'A late payment alone gives no VAT back.'
+
 const writeOffInvoiceTool = fullControlTool({
   name: 'write_off_invoice',
   title: 'Passer une facture de vente en perte',
-  description: `Writes off what is left unpaid of a posted sales invoice whose receivable is irrecoverable (action write_off), as a DRAFT entry in the OD journal: the loss excluding tax on ${BAD_DEBT_CURRENT} (invoice of the fiscal year) or ${BAD_DEBT_EARLIER}, which ${BAD_DEBT_ARTICLE} keeps for losses that are habitual given the activity or the volume of business, or on ${BAD_DEBT_EXCEPTIONAL} with exceptional true for a loss that is not habitual and exceptional by its nature (PCG art. 1221-67), the collected VAT taken back on ${COLLECTED_VAT} (CGI art. 272, 1, then CIBS art. L214-14, the version in force on the day of the write-off), the VAT of services still waiting for the payment cancelled on 44574, credit of the customer's account. event: irrecoverable (the receivable is definitively irrecoverable) or court_ordered_liquidation (liquidation judiciaire of the customer, from the day of the judgment). Under CGI art. 272, 1, and after a liquidation judiciaire, the VAT is taken back only once a duplicate of the invoice bearing the mention returned by the dry run was sent to the customer: pass invoiceCorrected true only when the user confirms it was; otherwise the write-off is refused. A late payment alone is not a reason. Action cancel deletes the draft entry of a write-off (refused once validated). ${ACTS_AS_USER} ${TWO_STEP} The dry run shows the amounts, the account of the loss and the mention.`,
+  description: `Writes off what is left unpaid of a posted sales invoice whose receivable is irrecoverable (action write_off), as a DRAFT entry in the OD journal: the loss excluding tax on ${BAD_DEBT_CURRENT} (invoice of the fiscal year) or ${BAD_DEBT_EARLIER}, which ${BAD_DEBT_ARTICLE} keeps for losses that are habitual given the activity or the volume of business, or on ${BAD_DEBT_EXCEPTIONAL} with exceptional true for a loss that is not habitual and exceptional by its nature (PCG art. 1221-67), the collected VAT taken back on ${COLLECTED_VAT} (${vatRecoveryText()}; the rule in force on the day of the write-off applies), the VAT of services still waiting for the payment cancelled on 44574, credit of the customer's account. event: irrecoverable (the receivable is definitively irrecoverable) or court_ordered_liquidation (liquidation judiciaire of the customer, from the day of the judgment). Where the first invoice must be corrected first, pass invoiceCorrected true only when the user confirms the duplicate was sent to the customer; otherwise the write-off is refused. ${LATE_PAYMENT_TEXT} Action cancel deletes the draft entry of a write-off (refused once validated). ${ACTS_AS_USER} ${TWO_STEP} The dry run shows the amounts, the account of the loss and the mention.`,
   input: {
     action: z.enum(['write_off', 'cancel']).default('write_off'),
     invoiceId: z.string().min(1).max(64).describe('Invoice id, from list_invoices (a posted sales invoice, its entry validated, not paid in full).'),

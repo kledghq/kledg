@@ -18,7 +18,7 @@ import { fullControlTool, type RegisterTool } from './define'
 import { ACTS_AS_USER } from './descriptions'
 import { accountIdsByCode, euros, fiscalYearOfDay, isoDate, ownedFiscalYear } from './resolve'
 import { accountCode } from '@/lib/api/zod-fields'
-import { decliningDepreciationAllowed, depreciationAllowanceAccounts } from '@kledg/law'
+import { assetEntryValue, decliningDepreciationAllowed, depreciationAllowanceAccounts, type AssetEntryValue } from '@kledg/law'
 import { inForce, lawToday } from '@/lib/utils/law-format'
 
 /** Depreciation accounts (PCG art. 1221-68, 1212-28) and the article on used assets (CGI ann. II art. 22), from @kledg/law. */
@@ -93,10 +93,27 @@ const createJournalTool = fullControlTool({
   audit: (_args, journal) => ({ journalId: journal.id, code: journal.code }),
 })
 
+/** The entry value of each acquisitionType, from assetEntryValue of @kledg/law (PCG art. 213-1 to 213-3): its basis and the article. */
+const ENTRY_BASIS: Record<AssetEntryValue['basis'], string> = {
+  acquisitionCost: 'acquisition cost',
+  productionCost: 'production cost',
+  marketValue: 'market value',
+  contributionTreatyValues: 'values of the traité d’apport',
+  carryingAmountOfAssetGiven: 'carrying amount of the asset given',
+}
+const entryValueOf = (rule: AssetEntryValue) => `${ENTRY_BASIS[rule.basis]}, ${rule.sources.map((s) => s.label).join(', ')}`
+// An exchange: the basis with and without commercial substance (the facts only choose the basis here, no amount is read)
+const exchangeWith = (commercialSubstance: boolean) => assetEntryValue({ mode: 'exchange', exchange: { commercialSubstance, marketValueReliable: true, marketValueCents: 0, carryingAmountGivenCents: 0 } })
+const ACQUISITION_TYPES_TEXT = ACQUISITION_TYPES.map((mode) =>
+  mode === 'exchange'
+    ? `exchange (${entryValueOf(exchangeWith(true))}; without commercial substance or a reliable market value: ${entryValueOf(exchangeWith(false))})`
+    : `${mode} (${entryValueOf(assetEntryValue({ mode }))})`,
+).join(', ')
+
 const createFixedAssetTool = fullControlTool({
   name: 'create_fixed_asset',
   title: 'Créer une immobilisation',
-  description: `Creates a fixed asset (immobilisation) with its depreciation plan, checked against the PCG rules (art. 213-1 to 213-3 by entry mode, acquisitionType; art. 214-1 to 214-19). Accounts are given by number (asset 2x, depreciation ${DEPRECIATION_CREDIT}x, expense ${DEPRECIATION_CHARGE}x). Depreciation entries are then booked per fiscal year by generate_depreciation. For an asset acquired before the first fiscal year in Kledg, give the depreciation already booked (openingDepreciation, as of openingDepreciationDate, usually the first day of that fiscal year): the remaining amount is spread over the remaining life. ${ACTS_AS_USER}`,
+  description: `Creates a fixed asset (immobilisation) with its depreciation plan, checked against the PCG rules (the entry value by acquisitionType; art. 214-1 to 214-19). Accounts are given by number (asset 2x, depreciation ${DEPRECIATION_CREDIT}x, expense ${DEPRECIATION_CHARGE}x). Depreciation entries are then booked per fiscal year by generate_depreciation. For an asset acquired before the first fiscal year in Kledg, give the depreciation already booked (openingDepreciation, as of openingDepreciationDate, usually the first day of that fiscal year): the remaining amount is spread over the remaining life. ${ACTS_AS_USER}`,
   input: {
     label: z.string().min(1).max(200),
     comment: z.string().max(1000).optional(),
@@ -114,7 +131,7 @@ const createFixedAssetTool = fullControlTool({
     isFullyPaid: z.boolean().optional(),
     openingDepreciation: euros.optional().describe('Accumulated depreciation booked before openingDepreciationDate, outside Kledg, in euros (both or neither).'),
     openingDepreciationDate: isoDate.optional().describe('Day the opening depreciation is counted at, usually the first day of the first fiscal year in Kledg.'),
-    acquisitionType: z.enum(ACQUISITION_TYPES).optional().describe('How the asset entered the books: purchase (default, acquisition cost), production (production cost), contribution (in kind: values of the traité d’apport), exchange or gift (free acquisition), both at market value (PCG art. 213-1 to 213-3).'),
+    acquisitionType: z.enum(ACQUISITION_TYPES).optional().describe(`How the asset entered the books (purchase by default), and the value it enters at: ${ACQUISITION_TYPES_TEXT}.`),
     acquiredUsed: z.boolean().optional().describe(`The asset had already been used when the company acquired it: the declining method is refused (${USED_ASSET_RULE}).`),
     initialVat: euros.optional().describe('VAT borne on the acquisition, in euros: with it Kledg computes the yearly regularisations of the deducted VAT and the one on exit (CGI ann. II art. 207; CIBS art. L223-25 from 2027).'),
     vatLiabilityPercent: z.number().int().min(0).max(100).optional().describe('Reference coefficient d’assujettissement, whole percent (CGI ann. II art. 206, II); 100 when omitted.'),

@@ -22,7 +22,7 @@ import { saveApproval } from '@/lib/approval/save-approval.service'
 import { ApprovalDetailsSchema, CONFIDENTIALITY_OPTIONS, DECISION_MODES, RESOLUTION_IDS, type ApprovalDetails } from '@/lib/approval/schemas'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
-import { priorDividendsRecall, saExtraordinaryMeetingVote, saOrdinaryMeetingVote } from '@kledg/law'
+import { equityBelowHalfCapital, priorDividendsRecall, saExtraordinaryMeetingVote, saOrdinaryMeetingVote, sarlOrdinaryVote, sarlStatutesAmendment } from '@kledg/law'
 import { formatBp, formatPercent, inForce, lawToday } from '@/lib/utils/law-format'
 
 /** Figures of the descriptions, from @kledg/law on the day the server starts. */
@@ -34,6 +34,13 @@ const SA_EXTRAORDINARY_QUORUM_FIRST = saQuorum(saExtraordinaryMeetingVote, false
 const SA_EXTRAORDINARY_QUORUM_SECOND = saQuorum(saExtraordinaryMeetingVote, true)
 const PRIOR_DIVIDENDS = inForce(priorDividendsRecall({ asOf: LAW_DAY, distributedCents: 0, eligibleCents: 0 }), 'CGI art. 243 bis')
 const DIVIDEND_ALLOWANCE = formatBp(PRIOR_DIVIDENDS.allowanceBp)
+/** The articles @kledg/law applies to the votes and to equity below half the capital, as it cites them. */
+const cited = (sources: ReadonlyArray<{ label: string }>) => sources.map((s) => s.label.replace('Code de commerce, art.', 'C. com.')).join(', ')
+const SARL_ORDINARY_VOTE = cited(inForce(sarlOrdinaryVote({ asOf: LAW_DAY, totalParts: 1, votesFor: 0, votesAgainst: 0 }), 'C. com. L223-29').sources)
+const EQUITY_BELOW_HALF = (['SARL', 'SA'] as const)
+  .map((form) => cited(inForce(equityBelowHalfCapital({ asOf: LAW_DAY, form, equityCents: 0, shareCapitalCents: 0, lossesNotedYearEnd: LAW_DAY }), 'C. com. L223-42, L225-248').sources))
+  .join('; ')
+const SARL_AMENDMENT = cited(inForce(sarlStatutesAmendment({ asOf: LAW_DAY, decision: 'other', formedOn: LAW_DAY, totalParts: 1, presentParts: 1, votesFor: 1 }), 'C. com. L223-30').sources)
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue au format AAAA-MM-JJ')
 const text = (max: number) => z.string().max(max).nullable().optional()
@@ -60,11 +67,11 @@ const input = {
     .optional()
     .describe('SA meeting: the two scrutateurs, the shareholders present with the most votes who accept (C. com. R225-101); members of the bureau with the chair and the secretary.'),
   statutesAllowWrittenConsultation: z.boolean().optional().describe('The statuts provide that decisions may be taken by written consultation: required for that decision mode (SARL: C. com. L223-27, which covers the approval of the accounts only in its versions that allow it, applied by date; société civile: C. civ. 1853; SAS: C. com. L227-9).'),
-  statutesExcludeSecondConsultation: z.boolean().optional().describe('SARL: the statuts set aside the rule of the second consultation (majority of the votes cast, C. com. L223-29 al. 2): more than half of the parts is still required.'),
+  statutesExcludeSecondConsultation: z.boolean().optional().describe(`SARL: the statuts set aside the rule of the second consultation (${SARL_ORDINARY_VOTE}): the decision is then counted as on the first consultation (sarlOrdinaryVote).`),
   saStatutoryQuorumPercent: z.number().min(0).max(100).nullable().optional().describe(`SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than the legal quorum (${SA_ORDINARY_QUORUM} today, C. com. L225-98); null: the legal quorum. A figure below the legal quorum is refused.`),
   saListed: z.boolean().optional().describe('SA whose shares are admitted to trading on a regulated market: under the former versions of C. com. L225-96 and L225-98 its statuts could not raise the quorums (applied by the date of the meeting).'),
-  safeguardProceedings: z.boolean().optional().describe('The company is in sauvegarde or redressement judiciaire, or under such a plan: the rules on equity below half the capital do not apply (C. com. L223-42 and L225-248, last alinéa).'),
-  sarlBefore2005: z.boolean().optional().describe('SARL formed before the rule of C. com. L223-30 al. 3 came in force (loi of 2 August 2005) that never opted, unanimously, for it: amending the statuts (the decision not to dissolve early) needs the majority of al. 2 over all the parts, no quorum (C. com. L223-30).'),
+  safeguardProceedings: z.boolean().optional().describe(`The company is in sauvegarde or redressement judiciaire, or under such a plan: equityBelowHalfCapital takes it into account (${EQUITY_BELOW_HALF}).`),
+  sarlBefore2005: z.boolean().optional().describe(`SARL formed before the rule of al. 3 of ${SARL_AMENDMENT} came in force that never opted, unanimously, for it: the decision not to dissolve early is counted under the rule sarlStatutesAmendment gives that company.`),
   extraordinaryStatutoryQuorum: z
     .object({ firstCallPercent: z.number().min(0).max(100).nullable().optional(), secondCallPercent: z.number().min(0).max(100).nullable().optional() })
     .optional()

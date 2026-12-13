@@ -18,7 +18,8 @@ import { CATEGORY_IDS } from '@/lib/simple/categories'
 import { confirmExpense } from '@/lib/simple/confirm-expense.service'
 import { fromCents } from '@/lib/utils/money'
 import { draftTool, type RegisterDraftTool } from './define'
-import { bankBalances, fuelVatDeduction, lowValueGift, salesInvoiceAccounts, vatAccountsFor, vatDeductionExclusion, vatDueRule } from '@kledg/law'
+import { bankBalances, fuelVatDeduction, lowValueGift, salesInvoiceAccounts, vatAccountsFor, vatDeductionExclusion } from '@kledg/law'
+import { vatDueText } from '@/lib/mcp/law-copy'
 import { formatBp, formatEuros, inForce, lawToday } from '@/lib/utils/law-format'
 
 /** Figures and accounts of the descriptions, from @kledg/law on the day the server starts. */
@@ -33,9 +34,7 @@ const EXCLUDED_CASES = (
 ).map(([expense, relatedService]) => `${inForce(vatDeductionExclusion({ asOf: LAW_DAY, expense, relatedService }), 'CGI ann. II art. 206').exclusionCase}°`)
 const FUEL_SHARE = formatBp(inForce(fuelVatDeduction({ asOf: LAW_DAY, fuel: 'diesel', excludedVehicle: true, vatCents: 10_000 }), 'CGI art. 298, 4').deductibleCents)
 const GIFT_CEILING = formatEuros(inForce(lowValueGift({ asOf: LAW_DAY, valueInclVatCents: 0 }), 'CGI ann. IV art. 28-00 A').ceilingCents)
-const REVERSE_CHARGE_DUE = inForce(vatDueRule({ asOf: LAW_DAY, operation: 'reverse_charged_services' }), 'CGI art. 269, 2, b bis')
-  .sources.map((source) => source.label)
-  .join('; ')
+const REVERSE_CHARGE_DUE = vatDueText('reverse_charged_services', LAW_DAY)
 
 export function registerSimpleModeDraftTools(register: RegisterDraftTool): void {
   register(
@@ -60,7 +59,7 @@ export function registerSimpleModeDraftTools(register: RegisterDraftTool): void 
           .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu\u00a0: AAAA-MM-JJ')
           .optional()
           .describe(
-            `Day the service of a supplier established outside France was performed (self-assessed VAT, the supplier-vat answer foreign), when the user knows it: its VAT is due that day (${REVERSE_CHARGE_DUE}). In an earlier month than the payment, the VAT goes to a second draft entry dated that day (vatNote says so). Ignored for other categories.`,
+            `Day the service of a supplier established outside France was performed (self-assessed VAT, the supplier-vat answer foreign), when the user knows it: its VAT is due ${REVERSE_CHARGE_DUE}. In an earlier month than the payment, the VAT goes to a second draft entry dated that day (vatNote says so). Ignored for other categories.`,
           ),
       },
       permission: [{ banking: ['reconcile'] }, { entries: ['create'] }],

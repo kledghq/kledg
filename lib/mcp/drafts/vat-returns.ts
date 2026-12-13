@@ -23,7 +23,8 @@ import { prepareVatSettlement } from '@/lib/vat-returns/prepare-vat-settlement.s
 import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { VAT_RETURN_WRITE } from '@/lib/vat-returns/permissions'
 import { draftTool, type RegisterDraftTool } from './define'
-import { vatAccountsFor, vatSettlementAccounts } from '@kledg/law'
+import { vatAccountsFor, vatSettlementAccounts, type Ca12Totals, type Ca3Totals } from '@kledg/law'
+import { lineOf } from '@/lib/mcp/law-copy'
 import { typedBaseLineCodes } from '@/lib/vat-returns/adjustments'
 
 /** VAT accounts of the settlement, from the PCG in @kledg/law (art. 1214-44 and the list of art. 1121-1). */
@@ -61,20 +62,26 @@ const prepareVatSettlementTool = draftTool({
   audit: (args, result) => (result.status === 'created' || result.status === 'replaced' ? { period: args.period, entryId: result.entryId } : null),
 })
 
+/** The lines of the CA3 and CA12 named from the keys ca3Totals and ca12Totals give them. */
+const ca3 = (key: keyof Ca3Totals & `line${string}`) => lineOf<Ca3Totals>(key)
+const ca12 = (key: keyof Ca12Totals & `line${string}`) => lineOf<Ca12Totals>(key)
+// LAW-MISSING: the line codes X4 and Z4 of the CA3 and CA12 (energy excise credit found and due), forms 3310-CA3-SD and 3517-S-SD: ca3Totals and ca12Totals take them as exciseCreditCents and exciseDueCents, with no line key
+const EXCISE_LINES = { credit: 'X4', due: 'Z4' }
+
 const euroAmount = (line: string) => eurosInput.nullable().optional().describe(`${line} In euros (two decimals at most), never negative; null or absent: not answered, the line stays to fill by hand; 0: nothing to declare.`)
 
 const setVatReturnAdjustmentsTool = draftTool({
   name: 'set_vat_return_adjustments',
   title: 'Saisir les montants hors comptabilité d’une déclaration de TVA',
   summary:
-    `Saves, for the VAT return of a period (get_vat_return), what the form asks and neither the books nor the invoices hold: the energy excise credit found (line X4, imputed on line X5 within the VAT due), the energy excise due (line Z4, carried to Z5), the taxes assimilées (CA3 line 29, total of annex 3310 A; CA12 line 55, total of lines 36 to 94), on a CA3 the membership of a group paying the VAT together (CGI art. 1693 ter: the credit goes to line AA, the total to pay to line AB) and the bases of the lines of operations the books cannot tell (CA3: ${typedBaseLineCodes('CA3').join(', ')}; CA12: ${typedBaseLineCodes('CA12').join(', ')}). get_vat_return then computes these lines and the totals (CA3 lines 28 and 32, CA12 lines 54 and 56) with them, source entered. The call REPLACES the amounts of the period as a whole: send every amount to keep; a call with the period alone removes them. Ask the user for the amounts: never guess them.`,
+    `Saves, for the VAT return of a period (get_vat_return), what the form asks and neither the books nor the invoices hold: the energy excise credit found (line ${EXCISE_LINES.credit}, imputed on line ${ca3('lineX5')} within the VAT due), the energy excise due (line ${EXCISE_LINES.due}, carried to ${ca3('lineZ5')}), the taxes assimilées (CA3 line ${ca3('line29')}, total of annex 3310 A; CA12 line ${ca12('line55')}, total of its taxes assimilées), on a CA3 the membership of a group paying the VAT together (CGI art. 1693 ter: the credit goes to line ${ca3('lineAA')}, the total to pay to line ${ca3('lineAB')}) and the bases of the lines of operations the books cannot tell (CA3: ${typedBaseLineCodes('CA3').join(', ')}; CA12: ${typedBaseLineCodes('CA12').join(', ')}). get_vat_return then computes these lines and the totals (CA3 lines ${ca3('line28')} and ${ca3('line32')}, CA12 lines ${ca12('line54')} and ${ca12('line56')}) with ca3Totals and ca12Totals, source entered. The call REPLACES the amounts of the period as a whole: send every amount to keep; a call with the period alone removes them. Ask the user for the amounts: never guess them.`,
   never: 'files or submits a return, pays a tax, posts an entry or changes the books.',
   amounts: 'euros',
   input: {
     period: z.string().regex(PERIOD_KEY_PATTERN, 'Période invalide : aaaa-mm, aaaa-Tn ou aaaa.').describe('The period, from get_vat_return.'),
-    exciseCredit: euroAmount('Energy excise credit found (line X4).'),
-    exciseDue: euroAmount('Energy excise due (line Z4).'),
-    assimilatedTaxes: euroAmount('Taxes assimilées: CA3 line 29, CA12 line 55.'),
+    exciseCredit: euroAmount(`Energy excise credit found (line ${EXCISE_LINES.credit}).`),
+    exciseDue: euroAmount(`Energy excise due (line ${EXCISE_LINES.due}).`),
+    assimilatedTaxes: euroAmount(`Taxes assimilées: CA3 line ${ca3('line29')}, CA12 line ${ca12('line55')}.`),
     groupMember: z.boolean().optional().describe('CA3 only: member of a group that opted for the consolidated payment of the VAT (CGI art. 1693 ter).'),
     baseLines: z.record(z.string().max(10), eurosInput).optional().describe('Bases excluding tax by line code, in euros, e.g. {"A5": 1234.5, "F6": 0}; a line left out is not answered.'),
   },

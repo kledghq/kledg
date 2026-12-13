@@ -22,7 +22,8 @@ import { loadOssReturn } from '@/lib/vat-returns/oss-return.service'
 import { PERIOD_KEY_PATTERN } from '@/lib/vat-returns/periods'
 import { VAT_RETURN_READ } from '@/lib/vat-returns/permissions'
 import { fromCents } from '@/lib/utils/money'
-import { ossCorrectionDeadline, simplifiedRegimeInstalments } from '@kledg/law'
+import { ossCorrectionDeadline, vatSettlementAccounts, type Ca12Totals, type Ca3Totals } from '@kledg/law'
+import { lineOf } from '@/lib/mcp/law-copy'
 import { inForce, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
@@ -34,15 +35,11 @@ function ossCorrectionYears(asOf: string): number {
   return Number(deadline.lastDay.slice(0, 4)) - Number(initialDueDate.slice(0, 4))
 }
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-
-/** The acomptes of the CA12 in force (CGI art. 287, 3; simplifiedRegimeInstalments of @kledg/law). */
-function ca12Instalments(asOf: string): string {
-  const rule = inForce(simplifiedRegimeInstalments({ asOf, previousExerciceVatCents: 100_000_000 }), 'CGI art. 287')
-  if (!rule.instalmentsProvided || rule.instalments.length === 0) return 'annual, without acomptes'
-  const months = rule.instalments.map((i) => MONTHS[i.month - 1])
-  return `annual with the ${months.slice(0, -1).join(', ')}${months.length > 1 ? ' and ' : ''}${months[months.length - 1]} acomptes`
-}
+/** The lines of the CA3 and CA12 named from the keys ca3Totals and ca12Totals give them. */
+const ca3 = (key: keyof Ca3Totals & `line${string}`) => lineOf<Ca3Totals>(key)
+const ca12 = (key: keyof Ca12Totals & `line${string}`) => lineOf<Ca12Totals>(key)
+/** The account of the VAT to pay (PCG art. 1214-44, vatSettlementAccounts). */
+const VAT_TO_PAY = vatSettlementAccounts().toPay.number
 
 const InputSchema = z.object({
   companyId: z.string().min(1, 'La société est requise').describe('Company id, from list_companies.'),
@@ -111,7 +108,7 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
       title: 'Préparation de la déclaration de TVA',
       description: describeTool({
         summary:
-          `Prepares the VAT return of a period from the validated entries: the CA3 (3310-CA3-SD, réel normal, monthly or quarterly) or the CA12 (3517-S-SD, réel simplifié, ${ca12Instalments(lawToday())}). Returns each line with its form code (A1, 08, 16, 20, 28...) and box code, the amounts of the books and the whole euros to type, which lines Kledg computed (source computed or total), which the user typed for the period (source entered, with adjustments: energy excise, taxes assimilées, payment group, bases of the lines the books cannot tell; set_vat_return_adjustments saves them) and which stay to fill by hand (source manual), the amount due or the credit, the deadline, the consistency checks (draft entries, unreconciled bank lines, VAT rates not identified, VAT accounts not settled, 4455 against the previous return), whether the figures are reliable, the settlement draft prepared if any and the official sources. status exempt: franchise en base, no return to file. period: yyyy-mm (monthly CA3), yyyy-Tn (quarterly CA3) or yyyy (CA12); the CA12 of an exercice that does not end on 31 December and the start and end periods of the régime simplifié (CIBS art. D162-2) are listed in periods with their own key and days; by default the return due next. result: due is the VAT net of the excise credit (CA3 line 28, CA12 line 54), totalToPay adds the taxes assimilées and the excise due (CA3 line 32, CA12 line 56), transferredToGroup is the credit of a group member (CA3 line AA). Kledg never files a return: the user files it on impots.gouv.fr.`,
+          `Prepares the VAT return of a period from the validated entries: the CA3 (3310-CA3-SD, réel normal, monthly or quarterly) or the CA12 (3517-S-SD, réel simplifié, annual; the acomptes of the next year, computed by simplifiedRegimeInstalments on the base of line ${ca12('line57')}, in its computation). Returns each line with its form code (A1, 08, 16, 20, 28...) and box code, the amounts of the books and the whole euros to type, which lines Kledg computed (source computed or total), which the user typed for the period (source entered, with adjustments: energy excise, taxes assimilées, payment group, bases of the lines the books cannot tell; set_vat_return_adjustments saves them) and which stay to fill by hand (source manual), the amount due or the credit, the deadline, the consistency checks (draft entries, unreconciled bank lines, VAT rates not identified, VAT accounts not settled, ${VAT_TO_PAY} against the previous return), whether the figures are reliable, the settlement draft prepared if any and the official sources. status exempt: franchise en base, no return to file. period: yyyy-mm (monthly CA3), yyyy-Tn (quarterly CA3) or yyyy (CA12); the CA12 of an exercice that does not end on 31 December and the start and end periods of the régime simplifié (CIBS art. D162-2) are listed in periods with their own key and days; by default the return due next. result: due is the VAT net of the excise credit (CA3 line ${ca3('line28')}, CA12 line ${ca12('line54')}), totalToPay adds the taxes assimilées and the excise due (CA3 line ${ca3('line32')}, CA12 line ${ca12('line56')}), transferredToGroup is the credit of a group member (CA3 line ${ca3('lineAA')}). Kledg never files a return: the user files it on impots.gouv.fr.`,
         access: 'read',
         permission: VAT_RETURN_READ,
         amounts: 'euros',
