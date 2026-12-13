@@ -11,7 +11,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { pickLedgerCodeForBankAccount } from './ledger-code'
+import { BANK_ACCOUNT_ROOT, pickLedgerCodeForBankAccount } from './ledger-code'
 
 export interface LedgerAccountRef {
   id: string
@@ -38,11 +38,11 @@ export async function resolveBankLedgerAccount(companyId: string, fiscalYearId: 
     if (account) return account
   }
   const candidates = await prisma.account.findMany({
-    where: { companyId, fiscalYearId, code: { startsWith: '512' } },
+    where: { companyId, fiscalYearId, code: { startsWith: BANK_ACCOUNT_ROOT } },
     select: SELECT,
     orderBy: { code: 'asc' },
   })
-  return candidates.find((a) => a.code.length > 3) ?? candidates[0] ?? null
+  return candidates.find((a) => a.code.length > BANK_ACCOUNT_ROOT.length) ?? candidates[0] ?? null
 }
 
 /** Ledger account of one bank account of the company (its mapping, else the company default). */
@@ -102,7 +102,7 @@ export async function ledgerCodePickerForNewBankAccounts(companyId: string): Pro
   ])
   if (!fiscalYear) return () => null
   const accounts = await prisma.account.findMany({
-    where: { companyId, fiscalYearId: fiscalYear.id, code: { startsWith: '512' } },
+    where: { companyId, fiscalYearId: fiscalYear.id, code: { startsWith: BANK_ACCOUNT_ROOT } },
     select: { code: true },
   })
   const codes = accounts.map((a) => a.code)
