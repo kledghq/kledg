@@ -35,7 +35,7 @@ le demande :
 
 ## Modèle de données
 
-Migration `20270216090000_payroll`, sept tables de société avec leurs
+Migration `20270217090000_payroll`, sept tables de société avec leurs
 politiques `kledg_rls_*` ([rls.md](rls.md)) et des contraintes `CHECK`.
 
 | Table | Contenu |
