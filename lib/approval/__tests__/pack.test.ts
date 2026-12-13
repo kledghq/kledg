@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { sarlRemoteParticipantsCounted, sarlWrittenConsultationAllowed } from '@kledg/law'
+import { accountsConfidentiality, managementReport, sarlRemoteParticipantsCounted, sarlWrittenConsultationAllowed } from '@kledg/law'
 import { buildApprovalPack, SARL_WRITTEN_ACCOUNTS_FROM, type DocumentId } from '../pack'
 import { buildDocument } from '../documents/build'
 import { renderMarkdown } from '../documents/markdown'
@@ -357,13 +357,16 @@ describe('management report and confidentiality (L232-1 IV, L232-25)', () => {
     expect(buildApprovalPack(contextFor('SARL'), complete({ excludedEntity: true })).managementReport.required).toBe(true)
   })
 
-  it('offers each confidentiality option to its category only', () => {
+  it('offers each confidentiality option to its category and to the smaller ones, which meet its definition too (GAPS 64)', () => {
     const available = (patch: object, contextPatch = {}) =>
       buildApprovalPack(contextFor('SARL', contextPatch), complete(patch))
         .confidentiality.choices.filter((c) => c.available)
         .map((c) => c.value)
-    expect(available({ size: { category: 'micro', employees: 2 } })).toEqual(['none', 'full'])
-    expect(available({ size: { category: 'small', employees: 20 }, groupMember: false })).toEqual(['none', 'income_statement'])
+    // Group membership not said yet: only the option of al. 1, which has no group condition
+    expect(available({ size: { category: 'micro', employees: 2 }, groupMember: null })).toEqual(['none', 'full'])
+    expect(available({ size: { category: 'micro', employees: 2 }, groupMember: false })).toEqual(['none', 'full', 'income_statement', 'simplified'])
+    expect(available({ size: { category: 'micro', employees: 2 }, groupMember: true })).toEqual(['none', 'full'])
+    expect(available({ size: { category: 'small', employees: 20 }, groupMember: false })).toEqual(['none', 'income_statement', 'simplified'])
     expect(available({ size: { category: 'small', employees: 20 }, groupMember: true })).toEqual(['none'])
     // L232-25: a group within L233-16 (control), whether or not it consolidates
     const groupNote = buildApprovalPack(contextFor('SARL'), complete({ size: { category: 'small', employees: 20 }, groupMember: true })).confidentiality.choices.find((c) => c.value === 'income_statement')
@@ -371,7 +374,49 @@ describe('management report and confidentiality (L232-1 IV, L232-25)', () => {
     expect(JSON.stringify(groupNote)).not.toContain('consolide')
     expect(available({ size: { category: 'medium', employees: 100 }, groupMember: false })).toEqual(['none', 'simplified'])
     expect(available({ size: { category: 'large', employees: 400 } })).toEqual(['none'])
-    expect(available({ size: { category: 'micro', employees: 2 } }, { company: { ...contextFor('SARL').company, isHolding: true } })).toEqual(['none'])
+    // A micro company managing securities loses the option of al. 1 only: al. 2 and 3 do not exclude it
+    expect(available({ size: { category: 'micro', employees: 2 } }, { company: { ...contextFor('SARL').company, isHolding: true } })).toEqual(['none', 'income_statement', 'simplified'])
+  })
+
+  it('gives the options of the Catala rule (accountsConfidentiality) for every category, group and exclusion', () => {
+    // C. com. L232-25: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000038611013
+    for (const category of ['micro', 'small', 'medium', 'large'] as const) {
+      for (const groupMember of [false, true]) {
+        for (const excludedEntity of [false, true]) {
+          for (const isHolding of [false, true]) {
+            const law = accountsConfidentiality({ asOf: '2026-07-20', category, excludedEntity, holdsSecurities: isHolding, groupMember })
+            if (!law.applicable) throw new Error('no rule')
+            const choices = buildApprovalPack(
+              contextFor('SARL', { company: { ...contextFor('SARL').company, isHolding } }),
+              complete({ size: { category, employees: 10 }, groupMember, excludedEntity }),
+            ).confidentiality.choices
+            const open = (value: string) => choices.find((c) => c.value === value)?.available
+            const label = `${category} group=${groupMember} excluded=${excludedEntity} holding=${isHolding}`
+            expect(open('full'), label).toBe(law.annualAccounts)
+            expect(open('income_statement'), label).toBe(law.incomeStatement)
+            expect(open('simplified'), label).toBe(law.simplifiedPresentation)
+          }
+        }
+      }
+    }
+  })
+
+  it('does not exempt a micro company whose report is drawn up between 1 January and 2 May 2025 (GAPS 64, L232-1 IV to the letter)', () => {
+    // https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048535240 (2025-01-01 to 2025-05-02), LEGIARTI000051559593 (from 2025-05-03)
+    const fy2024 = { id: 'fy24', year: 2024, startDate: '2024-01-01', endDate: '2024-12-31', isClosed: true }
+    const report = (category: 'micro' | 'small', convocationDate: string, date: string) =>
+      buildApprovalPack(contextFor('SARL', { fiscalYear: fy2024, today: '2025-06-30' }), complete({ size: { category, employees: 2 }, meeting: { ...complete().meeting, convocationDate, date } })).managementReport
+    const inWindow = report('micro', '2025-05-02', '2025-05-20')
+    expect(inWindow.required).toBe(true)
+    expect(inWindow.reason).toMatch(/entre le 1er janvier et le 2 mai 2025.*petites entreprises au sens de l’article L\. 230-1/)
+    expect(report('micro', '2025-05-03', '2025-05-20').required).toBe(false)
+    expect(report('small', '2025-03-01', '2025-03-20').required).toBe(false)
+    for (const [asOf, category] of [['2024-12-31', 'micro'], ['2025-01-01', 'micro'], ['2025-05-02', 'micro'], ['2025-05-03', 'micro'], ['2025-03-01', 'small'], ['2026-06-15', 'micro']] as const) {
+      const law = managementReport({ asOf, category, excludedEntity: false, holdsSecurities: false })
+      if (!law.applicable) throw new Error(`no rule on ${asOf}`)
+      const ours = buildApprovalPack(contextFor('SARL', { fiscalYear: fy2024, today: '2026-12-01' }), complete({ size: { category, employees: 2 }, meeting: { ...complete().meeting, convocationDate: asOf, date: asOf } })).managementReport.required
+      expect(ours, `${asOf} ${category}`).toBe(!law.exempt)
+    }
   })
 
   it('blocks a declaration whose option the company cannot take', () => {

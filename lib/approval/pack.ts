@@ -209,11 +209,25 @@ function isSubjectToCorporateTax(context: ApprovalContext, regime: ApprovalRegim
   return r === null && regime.form !== 'SCI'
 }
 
+/** Size categories from the smallest: each one stays within the thresholds of the next (L123-16, L123-16-1). */
+const SIZE_RANK: Record<SizeCategory, number> = { micro: 0, small: 1, medium: 2, large: 3 }
+
+/**
+ * First and last day of the wording of C. com. L232-1 IV (LEGIARTI000048535240)
+ * that exempted only the "petites entreprises au sens de l'article L. 230-1",
+ * whose 2° leaves the micro-entreprises out: to the letter a micro company
+ * drawing up its report then was not exempt. Loi n° 2025-391 named them
+ * again from 3 May 2025 (LEGIARTI000051559593).
+ */
+export const MICRO_REPORT_NOT_EXEMPT = { from: '2025-01-01', to: '2025-05-02' } as const
+
 function confidentialityChoices(category: SizeCategory | null, details: ApprovalDetails, context: ApprovalContext): ConfidentialityChoice[] {
   const excluded = details.excludedEntity
   const choice = (value: ConfidentialityOption, label: string, why: string | null): ConfidentialityChoice => ({ value, label, available: why === null, reason: why })
+  // L232-25: the definitions nest (a micro-entreprise also "répond à la définition des petites entreprises" of L123-16,
+  // and a small one to that of the medium ones), so the options of al. 2 and 3 are open to the smaller categories too.
   const notCategory = (needed: SizeCategory) =>
-    category === null ? 'Indiquez la catégorie de la société.' : category !== needed ? `Réservé aux sociétés de catégorie ${SIZE_LABELS[needed].toLowerCase()}.` : null
+    category === null ? 'Indiquez la catégorie de la société.' : SIZE_RANK[category] > SIZE_RANK[needed] ? `Réservé aux sociétés de catégorie ${SIZE_LABELS[needed].toLowerCase()}.` : null
   // L232-25 al. 2 and 3: "appartenant à un groupe, au sens de l'article L. 233-16", that is controlling or controlled
   // (exclusive or joint control, or significant influence), whether or not the group publishes consolidated accounts (L233-17).
   const group =
@@ -302,7 +316,9 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   )
   const category = details.size.category
 
-  // Management report (L232-1 IV; C. civ. 1856).
+  // Management report (L232-1 IV; C. civ. 1856). The wording is that of the day the report is drawn up: the day it is
+  // sent with the convocation, else the day of the decision, else today.
+  const reportDay = details.meeting.convocationDate ?? details.meeting.date ?? context.today
   let reportRequired: boolean | null = null
   let reportReason = ''
   let reportSources: LegalSource[] = []
@@ -314,6 +330,10 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     reportSources = [SOURCES.L232_1, SOURCES.L230_1, SOURCES.L123_16_2]
     if (category === null) {
       reportReason = 'Indiquez la catégorie de la société : les micro et petites entreprises commerciales sont dispensées du rapport de gestion.'
+    } else if (category === 'micro' && !details.excludedEntity && !context.company.isHolding && reportDay >= MICRO_REPORT_NOT_EXEMPT.from && reportDay <= MICRO_REPORT_NOT_EXEMPT.to) {
+      reportRequired = true
+      reportReason =
+        'Micro-entreprise\u00a0: pour un rapport établi entre le 1er janvier et le 2 mai 2025, la dispense ne visait que les petites entreprises au sens de l’article L. 230-1 du Code de commerce, qui ne comprennent pas les micro-entreprises (art. L. 232-1, IV, rédaction alors en vigueur). La loi les dispense de nouveau depuis le 3 mai 2025.'
     } else if ((category === 'micro' || category === 'small') && !details.excludedEntity && !context.company.isHolding) {
       reportRequired = false
       reportReason = `${SIZE_LABELS[category]} : la société est dispensée du rapport de gestion.`
