@@ -27,7 +27,8 @@ import type { ManualLine, ManualKind } from '@/lib/corporate-tax/adjustments'
 import type { AcomptePaid } from '@/lib/corporate-tax/acomptes'
 import type { CorporateTaxEntryResult } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import { formatBp, formatEuros as formatLawEuros } from '@/lib/utils/law-format'
-import { corporateTaxRates, deficitFigures, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures } from './is-law-figures'
+import { corporateTaxAccounts } from '@kledg/law'
+import { corporateTaxRates, deficitFigures, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures } from './is-law-figures'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -43,7 +44,7 @@ const ORIGIN: Record<WorksheetLine['origin'], { tone: StatusTone; label: string 
   total: { tone: 'neutral', label: 'Total' },
 }
 
-const KIND_LABELS: Record<ManualKind, string> = {
+const KIND_LABELS: Record<Exclude<ManualKind, InstalmentCreditKind>, string> = {
   reintegration: 'Réintégration',
   deduction: 'Déduction',
   credit: 'Crédit d’impôt',
@@ -58,18 +59,15 @@ const KIND_LABELS: Record<ManualKind, string> = {
   'participation-loss': 'Moins-value sur titres de participation (long terme)',
   patronage: 'Dons ouvrant droit à la réduction mécénat',
   'rental-income': 'Loyers soumis à la contribution sur les revenus locatifs',
-  // LAW-MISSING: labels of lines A07 to A16 of the relevé 2571-SD (isInstalment2571 takes the credits as an unnamed list), notice 2571-SD
-  'acompte-a07': 'Acomptes, ligne A07 : crédit d’impôt pour la compétitivité et l’emploi',
-  'acompte-a08': 'Acomptes, ligne A08 : créance de report en arrière de déficit',
-  'acompte-a09': 'Acomptes, ligne A09 : crédit d’impôt pour investissement en Corse',
-  'acompte-a10': 'Acomptes, ligne A10 : crédit d’impôt recherche',
-  'acompte-a11': 'Acomptes, ligne A11 : réduction d’impôt mécénat',
-  'acompte-a12': 'Acomptes, ligne A12 : réduction d’impôt outre-mer (investissements productifs, logement)',
-  'acompte-a13': 'Acomptes, ligne A13 : crédit d’impôt recherche collaborative',
-  'acompte-a14': 'Acomptes, ligne A14 : créance en faveur du logement locatif intermédiaire',
-  'acompte-a15': 'Acomptes, ligne A15 : réduction d’impôt prêt à taux zéro mobilité',
-  'acompte-a16': 'Acomptes, ligne A16 : excédent de l’exercice précédent (premier acompte seulement)',
 }
+
+/** The label of a manual line kind: an instalment credit names its line of the relevé 2571-SD of `millesime`. */
+function kindLabel(kind: ManualKind, millesime: number): string {
+  return isInstalmentCreditKind(kind) ? instalmentCreditLabel(kind, millesime) : KIND_LABELS[kind]
+}
+
+/** The IS charge and the State account it is credited to (PCG art. 1214-44), through @kledg/law. */
+const IS_ACCOUNTS = corporateTaxAccounts()
 
 const LAW_NOT_HELD = 'règle non disponible pour cette date dans @kledg/law'
 
@@ -307,6 +305,8 @@ function ManualLinesCard({ companyId, view, canWrite, onSaved }: { companyId: st
   const { saving, save } = useSave(companyId, fy?.id ?? '', onSaved)
   if (!fy) return null
   const lines = view.manualLines
+  // The relevé 2571-SD of the instalments paid in the exercice: its closing year
+  const millesime = Number(fy.endDate.slice(0, 4))
 
   const add = (event: React.FormEvent) => {
     event.preventDefault()
@@ -339,7 +339,7 @@ function ManualLinesCard({ companyId, view, canWrite, onSaved }: { companyId: st
               <li key={line.id} className="flex items-center justify-between gap-3 py-2">
                 <div className="min-w-0">
                   <p className="text-sm">{line.label}</p>
-                  <p className="text-muted-foreground text-xs">{KIND_LABELS[line.kind]}</p>
+                  <p className="text-muted-foreground text-xs">{kindLabel(line.kind, millesime)}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="num text-sm">
@@ -363,9 +363,9 @@ function ManualLinesCard({ companyId, view, canWrite, onSaved }: { companyId: st
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {(Object.keys(KIND_LABELS) as ManualKind[]).map((k) => (
+                  {[...(Object.keys(KIND_LABELS) as ManualKind[]), ...INSTALMENT_CREDIT_KINDS].map((k) => (
                     <SelectItem key={k} value={k}>
-                      {KIND_LABELS[k]}
+                      {kindLabel(k, millesime)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -425,6 +425,7 @@ function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {/* LAW-MISSING: the account of the interest on current accounts (6615), PCG list art. 1121-1: no article assigns it */}
         <p className="text-sm">
           Intérêts comptabilisés au compte 6615&nbsp;: <Amount value={euros(interest.interestPaidCents)} />
         </p>
@@ -594,8 +595,7 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
             </dd>
           </div>
           <div>
-            {/* LAW-MISSING: account of the IS acomptes (444, PCG art. 1121-1), no posting function for the IS in @kledg/law */}
-            <dt className="text-muted-foreground text-xs">Débits du compte 444</dt>
+            <dt className="text-muted-foreground text-xs">Débits du compte {IS_ACCOUNTS.state.number}</dt>
             <dd className="num">
               <Amount value={euros(balance.acomptesBookedCents)} />
             </dd>
@@ -770,9 +770,8 @@ function ChargeCard({ companyId, view, canWrite, onDone }: { companyId: string; 
         <CardTitle>
           <h2>Charge d’impôt de l’exercice</h2>
         </CardTitle>
-        {/* LAW-MISSING: accounts of the IS charge (debit 695, credit 444), PCG art. 1121-1; no posting function for the IS in @kledg/law */}
         <CardDescription>
-          Au dernier jour de l’exercice, l’impôt et la contribution sociale (<Amount value={euros(c.corporateTaxCents + c.socialContribution.cents)} />) au débit du 695 et au crédit du 444. Kledg la prépare en brouillon&nbsp;; les crédits d’impôt se comptabilisent à part.
+          Au dernier jour de l’exercice, l’impôt et la contribution sociale (<Amount value={euros(c.corporateTaxCents + c.socialContribution.cents)} />) au débit du {IS_ACCOUNTS.charge.number} et au crédit du {IS_ACCOUNTS.state.number}. Kledg la prépare en brouillon&nbsp;; les crédits d’impôt se comptabilisent à part.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-3">

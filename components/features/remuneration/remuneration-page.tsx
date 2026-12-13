@@ -31,7 +31,7 @@ import { FAMILY_SITUATIONS, type DirectorStatus, type DividendTaxation, type Rem
 import type { SavedScenario } from '@/lib/remuneration/save-remuneration-scenario.service'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
 import { corporateTaxRates } from '@/components/features/corporate-tax/is-law-figures'
-import { dividendFigures, expenseDeductionBp, highIncomeFigures, legalReserveFigures, mobilityHeadcount, selfEmployedDividendShareBp } from './remuneration-law-figures'
+import { dividendFigures, expenseDeductionBp, highIncomeFigures, legalReserveFigures, mobilityHeadcount, selfEmployedAbatementBp, selfEmployedDividendShareBp } from './remuneration-law-figures'
 
 const LOAD_ERROR = 'Le simulateur ne s’est pas chargé. Réessayez dans un instant.'
 const SAVE_ERROR = 'Le scénario n’a pas été enregistré. Réessayez dans un instant.'
@@ -792,6 +792,8 @@ export function RemunerationPage({ companyId }: { companyId: string }) {
   const exportUrl = (format: 'pdf' | 'csv') =>
     `${base}/export?${new URLSearchParams({ ...(fy ? { fiscalYearId: fy.id } : {}), ...(scenarioId ? { scenarioId } : {}), ...(Object.keys(overrides).length ? { inputs: JSON.stringify(overrides) } : {}), ...(view?.basis ? { basis: view.basis } : {}), format })}`
   const key = `${fy?.id ?? ''}:${view?.scenario?.id ?? ''}:${view?.basis ?? ''}`
+  // The abatement of the single base of a non salarié (CSS L136-3, III) of the rules year, through @kledg/law
+  const selfEmployedAbatement = view && inputs ? selfEmployedAbatementBp(`${view.rulesYear}-12-31`, contributionContext(inputs).passCents) : null
 
   return (
     <div className="space-y-6">
@@ -930,7 +932,7 @@ export function RemunerationPage({ companyId }: { companyId: string }) {
                   <li key={text}>{text}</li>
                 ))}
                 <li>
-                  Cotisations approchées avec les taux {view.rulesYear} et le plafond de la sécurité sociale de {formatAmount(contributionContext(inputs).passCents / 100)}&nbsp;: cadre sans assurance chômage pour un assimilé salarié, assiette unique après abattement de 26&nbsp;% pour un non salarié, sans mutuelle ni régularisations.
+                  Cotisations approchées avec les taux {view.rulesYear} et le plafond de la sécurité sociale de {formatAmount(contributionContext(inputs).passCents / 100)}&nbsp;: cadre sans assurance chômage pour un assimilé salarié, assiette unique{selfEmployedAbatement === null ? '' : ` après abattement de ${formatBp(selfEmployedAbatement)}`} pour un non salarié, sans mutuelle ni régularisations.
                 </li>
                 <li>Impôt sur le revenu au barème voté pour les revenus 2025, le dernier connu&nbsp;; ni réductions, ni crédits d’impôt, ni contribution différentielle sur les hauts revenus.</li>
               </ul>

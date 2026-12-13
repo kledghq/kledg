@@ -18,8 +18,8 @@ import { COLUMN_LABELS } from '@/lib/annexe/fixed-asset-document'
 import type { DisposalReport, FixedAssetReport } from '@/lib/annexe/fixed-asset-report'
 import type { FormRow } from '@/lib/annexe/movements'
 import type { LiasseGridId } from '@/lib/liasse/answers'
-import { longTermGainRate, type LongTermGainKind } from '@kledg/law'
-import { formatBp } from '@/lib/utils/law-format'
+import { dividendFlatTax, longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import { formatBp, formatFraction } from '@/lib/utils/law-format'
 
 /** One form as a table: a row per line, the box code under each amount. */
 function FormTable<C extends string>({ rows, columns, labels, caption }: { rows: FormRow<C>[]; columns: readonly C[]; labels: Record<C, string>; caption: string }) {
@@ -158,8 +158,10 @@ function gainRateLabels(asOf: string): { at19: string; at15: string; at0: string
     const r = longTermGainRate({ asOf, kind })
     return r.applicable && r.longTermRegime ? formatBp(r.rateBp) : 'taux non disponible'
   }
-  // LAW-MISSING: 12,80 % rate of the long-term gains at the impôt sur le revenu, CGI art. 39 quindecies and 200 A (form label of the 2059-A-SD)
-  return { at19: rate('listed_real_estate_shares'), at15: `${rate('venture_capital_units')} ou 12,80\u00a0%`, at0: rate('participation_shares') }
+  // At the impôt sur le revenu the long-term gains bear the rate of CGI art. 200 A, 1 (art. 39 quindecies, I, 1), dividendFlatTax of @kledg/law
+  const flat = dividendFlatTax({ asOf, grossCents: 0 })
+  const incomeTaxRate = flat.applicable ? formatFraction(flat.rate) : 'taux non disponible'
+  return { at19: rate('listed_real_estate_shares'), at15: `${rate('venture_capital_units')} ou ${incomeTaxRate}`, at0: rate('participation_shares') }
 }
 
 function GainsSummary({ disposals, asOf }: { disposals: DisposalReport; asOf: string }) {
