@@ -339,15 +339,16 @@ export function secondBusinessDayAfterMayFirst(year: number): string {
 
 /**
  * Day the declaration of results (2065-SD and liasse) of an exercice is
- * due, before any online extension: the second business day after 1 May
- * for a calendar year, three months after the closing otherwise (CGI
- * art. 223, 1; BOI-IS-DECLA-30-10-10).
+ * due, before any online extension, by the wording of CGI art. 223, 1 in
+ * force on the closing day (@kledg/law `corporateTaxReturnDue`): from 2009
+ * the second business day after 1 May for a calendar year, three months
+ * after the closing otherwise; before 2009, three months after the closing
+ * whatever the day. Throws for a closing before the first wording held.
  */
 export function liasseLegalDate(endDate: string): string {
   const law = corporateTaxReturnDue(endDate)
-  if (law.applicable) return law.dueDate
-  // LAW-MISSING: CGI art. 223, 1 before 2009 (same days), for the exercices closed before 2009
-  return endDate.endsWith('-12-31') ? secondBusinessDayAfterMayFirst(yearOf(endDate) + 1) : addMonthsEom(endDate, 3)
+  if (!law.applicable) throw new Error(`No rule of CGI art. 223, 1 held for an exercice closed on ${endDate}`)
+  return law.dueDate
 }
 
 /**
@@ -358,9 +359,8 @@ export function liasseLegalDate(endDate: string): string {
 function ca12CalendarDueDate(year: number): string {
   const yearEnd = `${year}-12-31`
   const law = vatReturnDueDate({ asOf: yearEnd, regime: 'simplified', period: 'calendar_year', periodEnd: yearEnd, exerciceEnd: yearEnd })
-  if (law.applicable && law.dueDate !== null) return law.dueDate
-  // LAW-MISSING: CGI ann. II art. 242 sexies before its version of 23 March 2009 (same day), for the years before
-  return secondBusinessDayAfterMayFirst(year + 1)
+  if (!law.applicable || law.dueDate === null) throw new Error(`No rule of CGI ann. II art. 242 sexies or CIBS art. A161-28 held for the CA12 of ${year}`)
+  return law.dueDate
 }
 
 /**
