@@ -286,7 +286,7 @@ describe('CompanyWizard, fiscal year and taxes', () => {
     expect(screen.getByRole('button', { name: 'Continuer' })).toBeDisabled()
   })
 
-  it('warns that a non-first exercice should last 12 months (Code de commerce, art. L123-12)', async () => {
+  it('warns that a non-first exercice runs a year, citing L123-12 for the inventory only (GAPS 179)', async () => {
     const user = userEvent.setup()
     render(<CompanyWizard />)
     await fillIdentity(user)
@@ -295,7 +295,7 @@ describe('CompanyWizard, fiscal year and taxes', () => {
     await user.clear(end)
     await user.type(end, '30/06/2026')
     await user.tab()
-    expect(await screen.findByText(/Un exercice dure normalement 12 mois \(Code de commerce, art\. L123-12\)/)).toBeInTheDocument()
+    expect(await screen.findByText(/Hors premier exercice, un exercice va d'une date de clôture à la suivante/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Continuer' })).toBeEnabled()
   })
 
@@ -309,7 +309,7 @@ describe('CompanyWizard, fiscal year and taxes', () => {
     await user.clear(end)
     await user.type(end, '31/03/2028')
     await user.tab()
-    expect(await screen.findByText(/Exercice de plus de douze mois\s: un inventaire est à établir/)).toBeInTheDocument()
+    expect(await screen.findByText(/Un inventaire est à établir au plus tard le .*, avant la clôture du 31\/03\/2028/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Continuer' })).toBeEnabled()
   })
 })

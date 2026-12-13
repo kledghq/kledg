@@ -72,10 +72,7 @@ function vatOptions(input: { start: string; end: string; today: string }): { opt
   const simplified = simplifiedVatRegimeAvailability({ start: input.start, asOf: input.today, exerciceEnd: input.end })
   const options: VatOption[] = []
   if (simplified.offered) {
-    const instalments = simplifiedRegimeInstalments({ asOf: day, previousExerciceVatCents: Number.MAX_SAFE_INTEGER, transitionalExerciceEnd: input.end })
-    const count = instalments.applicable && instalments.instalmentsProvided ? instalments.instalments.length : 0
-    const acomptes = count === 0 ? 'sans acompte' : `et ${count === 2 ? 'deux' : count} acomptes dans l'année`
-    options.push({ value: 'simplified', label: VAT_LABELS.simplified, help: `Une déclaration annuelle (CA12) ${acomptes}. ${simplified.note ?? ''}`.trim() })
+    options.push({ value: 'simplified', label: VAT_LABELS.simplified, help: `Une déclaration annuelle (CA12) ${firstExerciceInstalmentsText(day, input.end)}. ${simplified.note ?? ''}`.trim() })
   }
   const ca3 = ca3PeriodicityText(day)
   options.push({
@@ -96,6 +93,23 @@ function vatOptions(input: { start: string; end: string; today: string }): { opt
 }
 
 const NO_TURNOVER = { allCents: 0, servicesCents: 0 }
+
+/**
+ * The acomptes of the first exercice under the réel simplifié: CGI art. 287,
+ * 3 bases them on the tax due for the previous exercice, which a new company
+ * has not, so `simplifiedRegimeInstalments` is asked with no tax (0 cents).
+ */
+function firstExerciceInstalmentsText(day: string, exerciceEnd: string): string {
+  const rule = simplifiedRegimeInstalments({ asOf: day, previousExerciceVatCents: 0, transitionalExerciceEnd: exerciceEnd })
+  if (!rule.applicable || !rule.instalmentsProvided) return 'sans acompte'
+  const source = rule.sources.map((s) => s.label).join(', ')
+  if (rule.exempt) {
+    const threshold = rule.exemptionThresholdCents !== null ? `, puis des acomptes les exercices suivants si la taxe de l'exercice précédent atteint ${formatEuros(rule.exemptionThresholdCents)}` : ''
+    return `sans acompte le premier exercice, faute de taxe due l'exercice précédent${threshold} (${source})`
+  }
+  const count = rule.instalments.length
+  return `et ${count === 2 ? 'deux' : count} acomptes dans l'année (${source})`
+}
 
 /** CA3 periodicity of a new company at the réel normal on `day` (CGI art. 287), from ca3Periodicity with no turnover nor VAT yet. */
 function ca3PeriodicityText(day: string): string {
