@@ -80,6 +80,15 @@ export interface ContributionContext {
   accidentRateIndicative: boolean
   /** Rate of the versement mobilité applied: 0 under eleven employees. */
   mobilityRateBp: number
+  /** Months of pay of an assimilé salarié in the fiscal year (1 to 24); 12 by default. */
+  payMonths: number
+  /**
+   * Ceiling of these months for an assimilé salarié (CSS art. R242-2): the monthly value (the annual ceiling of
+   * the year over twelve, CSS art. D242-17) times the months paid. With the regularisation of R242-2, II, pay
+   * spread over these months is capped, over the year, at their sum: the annual computation gives that total.
+   * The TNS contributions keep the annual ceiling.
+   */
+  periodCeilingCents: number
 }
 
 export interface ContributionSettings {
@@ -88,6 +97,7 @@ export interface ContributionSettings {
   headcount?: number
   accidentRateBp?: number
   mobilityRateBp?: number
+  payMonths?: number
 }
 
 /** The contribution context of a simulation, from its inputs (all optional: the 2026 defaults of a small company). */
@@ -98,6 +108,7 @@ export function contributionContext(settings: ContributionSettings = {}): Contri
   const smic = HOURLY_SMIC_ON_1_JANUARY[year]
   const tnsTraining = settings.tnsTraining ?? 'trade'
   const headcount = settings.headcount ?? 0
+  const payMonths = Math.min(Math.max(Math.round(settings.payMonths ?? 12), 1), 24)
   return {
     year,
     yearSubstituted: year !== asked,
@@ -109,7 +120,20 @@ export function contributionContext(settings: ContributionSettings = {}): Contri
     accidentRateBp: settings.accidentRateBp ?? DEFAULT_ACCIDENT_RATE_BP,
     accidentRateIndicative: settings.accidentRateBp === undefined,
     mobilityRateBp: headcount >= ELEVEN_EMPLOYEES ? (settings.mobilityRateBp ?? 0) : 0,
+    payMonths,
+    periodCeilingCents: Math.round((passCents * payMonths) / 12),
   }
+}
+
+/**
+ * Months of a fiscal year, from 1 to 24: whole months from its first day, a month begun counted when at least
+ * half of it is covered (2026-01-01 to 2026-12-31: 12; 2025-07-01 to 2026-12-31: 18).
+ */
+export function fiscalYearMonths(startDate: string, endDate: string): number {
+  const [sy, sm, sd] = startDate.split('-').map(Number)
+  const [ey, em, ed] = endDate.split('-').map(Number)
+  const days = (Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86_400_000 + 1
+  return Math.min(Math.max(Math.round((days * 12) / 365.25), 1), 24)
 }
 
 export interface Bracket {
@@ -145,6 +169,14 @@ export const RULES = {
      * 500 000 € to 1 000 000 € and above for a couple taxed jointly.
      */
     highIncome: { lowerCents: 25_000_000, upperCents: 50_000_000, lowerRateBp: 300, upperRateBp: 400, jointFactor: 2 },
+    /**
+     * Contribution différentielle sur les hauts revenus (CGI art. 224, LEGIARTI000053561826; loi n° 2025-127 art.
+     * 10, IV, A, as amended by LFI 2026 art. 2: from the incomes of 2025, until a year whose budget deficit is
+     * under 3 % of GDP, BOI-IR-CDHR §10): above 250 000 € (500 000 € taxed jointly) of revenu de référence,
+     * 20 % of it less the income tax, the contribution of art. 223 sexies, 1 500 € per dependant and 12 500 €
+     * for a couple; up to 330 000 € (660 000 €), the 20 % are at most 82,5 % of the income above the threshold (V).
+     */
+    differential: { fromIncomeYear: 2025, rateBp: 2_000, decoteCeilingCents: 33_000_000, decoteRateBp: 8_250, perDependentCents: 150_000, coupleCents: 1_250_000 },
   },
   dividends: {
     /** IR part of the prélèvement forfaitaire unique (CGI art. 200 A, 1, A). */

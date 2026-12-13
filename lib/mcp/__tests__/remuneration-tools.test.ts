@@ -121,6 +121,34 @@ describe('simulate_remuneration', () => {
     expect(data.reviewUrl).toMatch(/\/c1\/remuneration\?exercice=fy26$/)
   })
 
+  it('passes the months of pay, the reference income amounts, the smoothing and the dependants (GAPS 66, 82)', async () => {
+    vi.mocked(loadRemuneration).mockResolvedValue(VIEW)
+    const data = parse(
+      await tools(false).get('simulate_remuneration')!({
+        companyId: 'c1',
+        payMonths: 7,
+        otherReferenceIncome: 12_345.67,
+        highIncomeSmoothing: { previousYearReferenceIncome: 150_000, yearBeforeReferenceIncome: 30_000_000.01, liableBothYears: true },
+        dependents: 2,
+      }),
+    )
+    expect(JSON.parse(vi.mocked(loadRemuneration).mock.calls[0][1].inputs as string)).toEqual({
+      payMonths: 7,
+      otherReferenceIncomeCents: 1_234_567,
+      highIncomeSmoothing: { previousYearCents: 15_000_000, yearBeforeCents: 3_000_000_001, liableBothYears: true },
+      dependents: 2,
+    })
+    const allDividends = data.scenarios.find((s: { id: string }) => s.id === 'allDividends')
+    expect(allDividends.incomeTax).toHaveProperty('differentialContribution')
+    expect(allDividends.dividends).toHaveProperty('familyReceived')
+  })
+
+  it('refuses months of pay outside 1 to 24', async () => {
+    const result = await tools(false).get('simulate_remuneration')!({ companyId: 'c1', payMonths: 25 })
+    expect(result.isError).toBe(true)
+    expect(loadRemuneration).not.toHaveBeenCalled()
+  })
+
   it('refuses a share above 100 % in French', async () => {
     const result = await tools(false).get('simulate_remuneration')!({ companyId: 'c1', sharePercent: 120 })
     expect(result.isError).toBe(true)

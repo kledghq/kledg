@@ -69,6 +69,32 @@ export const RemunerationInputsSchema = z.object({
   accidentRateBp: z.number({ error: 'Taux d’accidents du travail invalide' }).int('Taux d’accidents du travail invalide').min(0, 'Taux d’accidents du travail invalide').max(10_000, 'Taux d’accidents du travail invalide').optional(),
   /** Assimilé salarié: rate of the versement mobilité where the company is set up, in basis points; applied from eleven employees. Absent: none. */
   mobilityRateBp: z.number({ error: 'Taux du versement mobilité invalide' }).int('Taux du versement mobilité invalide').min(0, 'Taux du versement mobilité invalide').max(500, 'Taux du versement mobilité invalide\u00a0: 5 % au plus').optional(),
+  /**
+   * Assimilé salarié: months of the fiscal year the director is in office and paid, from 1 to 24. The social
+   * security ceiling and its multiples are those of these months (CSS art. R242-2: monthly ceiling, reduced for
+   * the periods not covered, regularised over the year). Absent: twelve months.
+   */
+  payMonths: z.number({ error: 'Nombre de mois de rémunération invalide' }).int('Nombre de mois de rémunération invalide').min(1, 'Au moins un mois de rémunération').max(24, 'Vingt-quatre mois de rémunération au plus').optional(),
+  /**
+   * Other amounts of the household's revenu fiscal de référence (CGI art. 1417, IV, 1°, a to e: PER and other
+   * deducted contributions, exempt profits, income under a withholding tax that discharges the income tax...).
+   * Absent: none.
+   */
+  otherReferenceIncomeCents: cents('Autres montants du revenu fiscal de référence invalides').optional(),
+  /**
+   * Revenus fiscaux de référence of the two previous years, for the smoothing of an exceptional income of the
+   * contribution on high incomes (CGI art. 223 sexies, II, 1), and whether the household was liable to the
+   * income tax for more than half of its income both years. Absent: no smoothing.
+   */
+  highIncomeSmoothing: z
+    .object({
+      previousYearCents: cents('Revenu fiscal de référence de l’année précédente invalide'),
+      yearBeforeCents: cents('Revenu fiscal de référence de l’avant-dernière année invalide'),
+      liableBothYears: z.boolean({ error: 'Indiquez si le foyer était imposable les deux années précédentes' }),
+    })
+    .optional(),
+  /** Dependants of the household (CGI art. 196 to 196 B), for the contribution différentielle of art. 224. Absent: estimated from the parts. */
+  dependents: z.number({ error: 'Nombre de personnes à charge invalide' }).int('Nombre de personnes à charge invalide').min(0, 'Nombre de personnes à charge invalide').max(40, 'Nombre de personnes à charge trop élevé').optional(),
 })
 export type RemunerationInputs = z.infer<typeof RemunerationInputsSchema>
 

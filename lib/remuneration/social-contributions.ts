@@ -24,10 +24,19 @@
  * Approximations, stated on the page: no réduction générale, AT/MP at an
  * indicative rate unless the notified one is entered, prévoyance of the
  * cadres included, no mutuelle, no provisional instalments of the TNS (only
- * the regularised year). The ceiling is the annual one: a year of twelve
- * months of pay, without the proration of a year begun or ended in the
- * year nor the month by month regularisation (CSS art. R242-2), which give
- * the same annual total for a full year.
+ * the regularised year).
+ *
+ * Ceiling of an assimilé salarié (CSS art. R242-2, LEGIARTI000039222466):
+ * the monthly value for each month paid, reduced for the periods the
+ * director is not in office (I), and regularised each month over the pay
+ * since 1 January (II), so that over a calendar year the capped base is the
+ * pay within the sum of the ceilings of the months paid. The simulator takes
+ * the months of pay of the fiscal year (payMonths) times the monthly ceiling
+ * of the ceiling year: the yearly result of the regularisation for pay spread
+ * over these months. Left out: a month begun or ended in the month (days),
+ * pay concentrated in some months of a year that straddles two calendar
+ * years (each calendar year is regularised on its own), and a fiscal year
+ * across two years whose ceilings differ (one monthly value is used).
  *
  * Every function takes the contribution context (ceiling and SMIC of the
  * year, employer's figures); without it, the 2026 defaults.
@@ -97,7 +106,8 @@ function employerRule(c: ContributionRule, context: ContributionContext): Contri
 /** Contributions of an assimilé salarié on a gross pay. */
 export function employeePay(grossCents: number, context: ContributionContext = DEFAULT_CONTEXT): EmployeePay {
   const gross = Math.max(grossCents, 0)
-  const pass = context.passCents
+  // The ceiling of the months paid (CSS art. R242-2): T1, T2, the 4 and 8 ceilings follow it.
+  const pass = context.periodCeilingCents
   const line = (c: ContributionRule, base: number): ContributionLine => ({
     id: c.id,
     label: c.label,

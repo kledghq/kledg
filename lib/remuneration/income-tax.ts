@@ -18,13 +18,16 @@
  *
  * - CGI art. 1657, 1 (LEGIARTI000051219510): the base is rounded to the
  *   nearest euro, 0,50 € counted as 1.
- * - CGI art. 223 sexies, I: the contribution exceptionnelle sur les hauts
- *   revenus, on the revenu fiscal de référence (highIncomeContribution),
- *   without the smoothing of an exceptional income (II), which needs the
- *   reference incomes of the two previous years.
+ * - CGI art. 223 sexies (LEGIARTI000036427364): the contribution
+ *   exceptionnelle sur les hauts revenus, on the revenu fiscal de référence
+ *   (highIncomeContribution), with the smoothing of an exceptional income
+ *   (II, 1) when the reference incomes of the two previous years are given.
+ * - CGI art. 224 (LEGIARTI000053561826): the contribution différentielle sur
+ *   les hauts revenus, from the incomes of 2025 (differentialContribution).
  *
- * Not modelled: reductions and credits, the contribution différentielle of
- * art. 224, the single parent half part cap.
+ * Not modelled: reductions and credits, the single parent half part cap,
+ * the change of family situation of 223 sexies, II, 2 and the exceptional
+ * income of art. 224, II, ninth paragraph (counted for a quarter).
  */
 
 import { RULES } from './rules'
@@ -118,11 +121,79 @@ export const jointTaxation = (parts: number) => parts >= 2
  * 250 000 € to 500 000 € and 4 % above; thresholds doubled for a couple
  * taxed jointly. To the cent; the smoothing of II is not applied.
  */
-export function highIncomeContribution(referenceIncomeCents: number, joint: boolean): number {
+export function highIncomeContribution(referenceIncomeCents: number, joint: boolean, smoothing?: HighIncomeSmoothing): number {
   const { lowerCents, upperCents, lowerRateBp, upperRateBp, jointFactor } = RULES.incomeTax.highIncome
   const factor = joint ? jointFactor : 1
   const lower = lowerCents * factor
   const upper = upperCents * factor
+  const scale = (income: number) => rate(Math.max(Math.min(income, upper) - lower, 0), lowerRateBp) + rate(Math.max(income - upper, 0), upperRateBp)
   const income = Math.max(referenceIncomeCents, 0)
-  return rate(Math.max(Math.min(income, upper) - lower, 0), lowerRateBp) + rate(Math.max(income - upper, 0), upperRateBp)
+  if (smoothing && smoothingApplies(income, joint, smoothing)) {
+    // II, 1: the part above the average of the two previous years is halved and added to it; the contribution
+    // so obtained is doubled. The average and the half are kept to the cent, as the law library does.
+    const average = mulDiv(smoothing.previousYearCents + smoothing.yearBeforeCents, 1, 2)
+    return 2 * scale(average + mulDiv(income - average, 1, 2))
+  }
+  return scale(income)
+}
+
+/** Revenus fiscaux de référence of the two previous years (CGI art. 223 sexies, II). */
+export interface HighIncomeSmoothing {
+  previousYearCents: number
+  yearBeforeCents: number
+  /** Liable to the income tax both years for more than half of the income (II, 1, third paragraph). */
+  liableBothYears: boolean
+}
+
+/**
+ * The smoothing of CGI art. 223 sexies, II, 1 applies: the income of the year is at least one and a half times
+ * the average of the two previous years, each of them was at most 250 000 € (500 000 € taxed jointly), and the
+ * household was liable to the income tax both years.
+ */
+export function smoothingApplies(referenceIncomeCents: number, joint: boolean, smoothing: HighIncomeSmoothing): boolean {
+  const { lowerCents, jointFactor } = RULES.incomeTax.highIncome
+  const lower = lowerCents * (joint ? jointFactor : 1)
+  const sum = smoothing.previousYearCents + smoothing.yearBeforeCents
+  // income >= 1,5 x (sum / 2), i.e. 4 x income >= 3 x sum, exact.
+  return smoothing.liableBothYears && smoothing.previousYearCents <= lower && smoothing.yearBeforeCents <= lower && BigInt(referenceIncomeCents) * BigInt(4) >= BigInt(sum) * BigInt(3)
+}
+
+/**
+ * Dependants of a household estimated from its parts (CGI art. 194): half a part for each of the first two
+ * dependants, a whole part from the third, above the base parts (1, or 2 for a couple). An estimate: invalidity
+ * and a single parent's half parts are not told apart.
+ */
+export function dependentsFromParts(parts: number): number {
+  const extraQuarters = Math.max(Math.round(parts * 4) - (parts >= 2 ? 8 : 4), 0)
+  return extraQuarters <= 4 ? Math.floor(extraQuarters / 2) : 2 + Math.floor((extraQuarters - 4) / 4)
+}
+
+export interface DifferentialContributionInput {
+  /** Revenu de référence of art. 224, II: the revenu fiscal de référence less the 40 % abatement on dividends (II, 1°). */
+  referenceIncomeCents: number
+  joint: boolean
+  /** Income tax of the household (scale and flat rate of 12,8 %), III, 2°. */
+  incomeTaxCents: number
+  /** Contribution of art. 223 sexies without the smoothing, less its part of the items left out of the revenu de référence (IV, B). */
+  highIncomeContributionCents: number
+  dependents: number
+}
+
+/**
+ * Contribution différentielle sur les hauts revenus (CGI art. 224): when the revenu de référence is above
+ * 250 000 € (500 000 € taxed jointly), 20 % of it (III, 1°), within 82,5 % of the part above that threshold up
+ * to 330 000 € (660 000 €; V), less the income tax, the contribution on high incomes, 1 500 € per dependant and
+ * 12 500 € for a couple (III, 2°), when positive. To the cent.
+ */
+export function differentialContribution(input: DifferentialContributionInput): number {
+  const { rateBp, decoteCeilingCents, decoteRateBp, perDependentCents, coupleCents } = RULES.incomeTax.differential
+  const { lowerCents, jointFactor } = RULES.incomeTax.highIncome
+  const factor = input.joint ? jointFactor : 1
+  const threshold = lowerCents * factor
+  const income = input.referenceIncomeCents
+  if (income <= threshold) return 0
+  const full = rate(income, rateBp)
+  const first = income <= decoteCeilingCents * factor ? Math.min(full, rate(income - threshold, decoteRateBp)) : full
+  const second = input.incomeTaxCents + input.highIncomeContributionCents + input.dependents * perDependentCents + (input.joint ? coupleCents : 0)
+  return Math.max(first - second, 0)
 }

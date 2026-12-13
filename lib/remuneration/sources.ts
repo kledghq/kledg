@@ -34,6 +34,10 @@ export const REMUNERATION_SOURCES = {
   cgctL2333_64: { label: 'CGCT, art. L2333-64 (versement mobilité, à partir de 11 salariés, au taux local)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042913444' },
   ctravL6331_3: { label: 'Code du travail, art. L6331-1 et L6331-3 (contribution à la formation : 0,55 % sous 11 salariés, 1 % à partir de 11)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044981918' },
   cgi223sexies: { label: 'CGI, art. 223 sexies (contribution exceptionnelle sur les hauts revenus : 3 % puis 4 % du revenu fiscal de référence)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000036427364' },
+  cgi224: { label: 'CGI, art. 224 (contribution différentielle sur les hauts revenus : 20 % du revenu de référence moins l’impôt, à partir des revenus de 2025)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053561826' },
+  bofipCdhr: { label: 'BOI-IR-CDHR-10 (contribution différentielle : revenu de référence, calcul, exemple)', url: 'https://bofip.impots.gouv.fr/bofip/15095-PGP.html/identifiant=BOI-IR-CDHR-10-20260630' },
+  cgi1417: { label: 'CGI, art. 1417, IV, 1° (revenu fiscal de référence : revenu net imposable, abattement de 40 %, autres montants)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373249' },
+  cssR242_2: { label: 'CSS, art. R242-2 (plafond de chaque paie, réduit pour les périodes non couvertes, régularisé chaque mois)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000039222466' },
   cgi1657: { label: 'CGI, art. 1657, 1 (base de l’impôt arrondie à l’euro le plus proche)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051219510' },
   cssL136_8: { label: 'CSS, art. L136-8 (taux de la CSG)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054336623' },
   decret2024_688: { label: 'Décret n° 2024-688 du 5 juillet 2024 (assiette unique et taux des cotisations des indépendants : maladie 8,5 % jusqu’à 3 PASS, retraite de base, abattement de 26 %)', url: 'https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000049888566' },
@@ -49,11 +53,11 @@ export type RemunerationSourceKey = keyof typeof REMUNERATION_SOURCES
 
 /** Sources that apply to a status (every simulation cites the IS, the reserve, the dividends and the income tax). */
 export function sourcesFor(status: 'assimile' | 'tns'): RemunerationSource[] {
-  const common: RemunerationSourceKey[] = ['cgi219', 'ccomL232_10', 'ccomL232_11', 'cgi200A', 'cgi158', 'cgi154quinquies', 'lfss2026', 'cssL136_8', 'cgi197', 'cgi1657', 'cgi223sexies', 'cgi83', 'lfi2026', 'pass2026']
+  const common: RemunerationSourceKey[] = ['cgi219', 'ccomL232_10', 'ccomL232_11', 'cgi200A', 'cgi158', 'cgi154quinquies', 'lfss2026', 'cssL136_8', 'cgi197', 'cgi1657', 'cgi223sexies', 'cgi224', 'bofipCdhr', 'cgi1417', 'cgi83', 'lfi2026', 'pass2026']
   const own: RemunerationSourceKey[] =
     status === 'tns'
       ? ['cgi62', 'cssL131_6', 'cssL136_3', 'cssD633_2', 'ctravL6331_48', 'decret2024_688', 'urssafTns']
-      : ['cssL136_2', 'cchL813_5', 'cssL137_15', 'cgctL2333_64', 'ctravL6331_3', 'urssafRates', 'agircArrco', 'boss']
+      : ['cssR242_2', 'cssL136_2', 'cchL813_5', 'cssL137_15', 'cgctL2333_64', 'ctravL6331_3', 'urssafRates', 'agircArrco', 'boss']
   const keys: RemunerationSourceKey[] = [...common, ...own, 'simulator']
   return keys.map((key) => REMUNERATION_SOURCES[key])
 }
