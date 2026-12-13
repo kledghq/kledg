@@ -345,7 +345,7 @@ function buildTheoreticalPlan(asset: FixedAssetPlanInput): DepreciationPlan {
   // (base x rate) times its days in service over the 365 or 366 days of the
   // year ending on its closing day, rounded on the cumulative total and
   // capped at the base, so the plan ends exactly on it. Within an exercice
-  // the allowance is spread over its months by their days in service.
+  // each month earns its days in service, the last one the remainder.
   const end = new Date(Date.UTC(start.getUTCFullYear() + Math.round(1 / annualRate), start.getUTCMonth(), start.getUTCDate() - 1))
   const byMonth = new Map<string, number>()
   const iso = (d: Date) => d.toISOString().slice(0, 10)
@@ -371,8 +371,24 @@ function buildTheoreticalPlan(asset: FixedAssetPlanInput): DepreciationPlan {
       const days = lastDay < windowStart ? 0 : daysInWindow(windowStart, lastDay, start)
       months.push({ key: monthKey(cursor.getUTCFullYear(), cursor.getUTCMonth()), days })
     }
-    const weights = months.map((m) => m.days)
-    spread(weights.some((w) => w > 0) ? weights : months.map(() => 1), periodCents).forEach((cents, k) => {
+    // Each day earns the annual allowance over the days of the year ending on
+    // the closing day, rounded on the cumulative total; the last month in
+    // service takes what is left of the exercice's allowance.
+    const yearDays = utcDaysInclusive(new Date(Date.UTC(period.end.getUTCFullYear() - 1, period.end.getUTCMonth(), period.end.getUTCDate() + 1)), period.end)
+    const lastIndex = months.reduce((last, m, k) => (m.days > 0 ? k : last), -1)
+    const amounts = lastIndex < 0 ? spread(months.map(() => 1), periodCents) : months.map(() => 0)
+    if (lastIndex >= 0) {
+      let days = 0
+      let given = 0
+      months.forEach((m, k) => {
+        if (k > lastIndex || m.days === 0) return
+        days += m.days
+        const upTo = k === lastIndex ? periodCents : Math.min(periodCents, Math.round((annualCents * days) / yearDays))
+        amounts[k] = upTo - given
+        given = upTo
+      })
+    }
+    amounts.forEach((cents, k) => {
       if (cents > 0) byMonth.set(months[k].key, (byMonth.get(months[k].key) ?? 0) + fromCents(cents))
     })
   }
