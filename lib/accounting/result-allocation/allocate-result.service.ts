@@ -16,6 +16,7 @@ import { assertEntryWritableInFiscalYear } from '@/lib/accounting/entry-guards'
 import { createValidatedEntry, ensureAccounts, ensureJournal } from '../fiscal-year-closure/ledger'
 import { lockFiscalYearRow } from '../fiscal-year-closure/lock'
 import {
+  allocationAccountLabels,
   legalReserveApplies,
   planAllocation,
   type AllocationBalances,
@@ -25,17 +26,8 @@ import {
 
 type Db = Prisma.TransactionClient | typeof prisma
 
-const ACCOUNT_LABELS: Record<string, string> = {
-  '110': 'Report à nouveau - solde créditeur',
-  '119': 'Report à nouveau - solde débiteur',
-  '120': "Résultat de l'exercice - bénéfice",
-  '129': "Résultat de l'exercice - perte",
-  '1061': 'Réserve légale',
-  '1063': 'Réserves statutaires ou contractuelles',
-  '1068': 'Autres réserves',
-  '457': 'Associés - Dividendes à payer',
-  '1209': 'Acomptes sur dividendes',
-}
+/** Labels of the accounts of the allocation entry (PCG list, @kledg/law). */
+const ACCOUNT_LABELS = allocationAccountLabels()
 
 /** Balances of the accounts the allocation uses, in the fiscal year (validated entries). */
 export async function allocationBalances(db: Db, companyId: string, fiscalYearId: string): Promise<AllocationBalances> {
@@ -93,7 +85,7 @@ export async function previewResultAllocation(
   const company = await db.company.findUniqueOrThrow({ where: { id: companyId }, select: { legalType: true } })
   const balances = await allocationBalances(db, companyId, fiscalYearId)
   const asOf = calendarDayOf(choice.date) ?? parisIsoDay(new Date())
-  const plan = planAllocation(balances, choice, { legalReserveRequired: legalReserveApplies(company.legalType), asOf })
+  const plan = planAllocation(balances, choice, { legalReserveRequired: legalReserveApplies(company.legalType, asOf), asOf })
   return {
     fiscalYear: { id: fiscalYear.id, year: fiscalYear.year, startDate: fiscalYear.startDate, endDate: fiscalYear.endDate },
     balances,

@@ -328,9 +328,10 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const presentVotes = holders.filter((h) => counted(h.status)).reduce((s, h) => s + h.votes, 0)
 
   // Result and allocation, as Kledg books it (L232-10, L232-11).
+  const allocationDay = details.meeting.date ?? context.today
   const plan = planAllocation(context.balances, details.allocation, {
-    legalReserveRequired: legalReserveApplies(context.company.legalType),
-    asOf: details.meeting.date ?? context.today,
+    legalReserveRequired: legalReserveApplies(context.company.legalType, allocationDay),
+    asOf: allocationDay,
   })
   const resultCents = context.balances.resultCents
 
