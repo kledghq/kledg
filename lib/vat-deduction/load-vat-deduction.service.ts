@@ -25,6 +25,7 @@ import {
   incurredFromDeducted,
   regularisationCents,
   regularisationDeadline,
+  becameLiableDuring,
   regularisationLine,
   regularisationReference,
 } from './rules'
@@ -166,7 +167,7 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
     }
   }
   if (form === 'CA12') {
-    hints.push('Au régime simplifié, aucun texte consulté ne dit sur quelle CA12 porter la régularisation due avant le 25 avril : vérifiez avec votre service des impôts.')
+    hints.push('Au régime simplifié, aucun texte consulté ne dit sur quelle CA12 porter la régularisation due avant le 25 avril (avant le 31 décembre pour une société devenue redevable en cours d’année) : vérifiez avec votre service des impôts.')
   }
 
   const firstYear = Math.min(...context.fiscalYears.map((fy) => Number(fy.startDate.slice(0, 4))), currentYear)
@@ -194,7 +195,7 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
       amountCents,
       form,
       line: form && amountCents !== null && amountCents !== 0 ? regularisationLine(form, amountCents) : null,
-      deadline: regularisationDeadline(year),
+      deadline: regularisationDeadline(year, becameLiableDuring(context.company, year)),
       entryDate: `${year + 1}-03-31`,
       draft,
     },

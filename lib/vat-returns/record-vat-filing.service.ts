@@ -12,8 +12,8 @@
  * and never exceeds the credit of the period (line 25). The settlement
  * entry then books it on 44583 instead of 44567 (settlement.ts). The
  * minimum amounts of a request (760 € for a month or a quarter, 150 € for
- * December or the fourth quarter: notice 3310-NOT-CA3-SD, line 26;
- * BOI-TVA-DED-50-20-10 § 40 to 60) are shown, not enforced: the
+ * December or the fourth quarter: CGI ann. II art. 242-0 C, I, 1 and II;
+ * notice 3310-NOT-CA3-SD, line 26) are shown, not enforced: the
  * administration rules on the request. On the CA12 the request is made on
  * the return itself (cadre VII), not recorded here.
  */

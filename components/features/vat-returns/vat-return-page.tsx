@@ -158,7 +158,8 @@ function FilingCard({ companyId, view, canWrite, onSaved }: { companyId: string;
   // CA3 line 25 = line 26 (refund on form 3519) + line 27 (credit carried)
   const periodCreditCents = ((result?.creditEuros ?? 0) + (result?.refundEuros ?? 0)) * 100
   const canRefund = period.form === 'CA3' && periodCreditCents > 0
-  // Fourth quarter or December: annual request (notice 3310-NOT-CA3-SD, line 26; BOI-TVA-DED-50-20-10)
+  // Fourth quarter or December: annual request, 150 € at least; another period, 760 € (CGI ann. II art. 242-0 C, I, 1 and II;
+  // notice 3310-NOT-CA3-SD, line 26)
   const refundMinimum = period.id.endsWith('-12') || period.id.endsWith('-T4') ? '150\u00a0€' : '760\u00a0€'
   const changeRefund = (value: number | null) => {
     setRefund(value)

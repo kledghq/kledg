@@ -107,9 +107,34 @@ export function provisionalTaxation(input: {
   return { percent: input.yearToDatePercent ?? 0, source: 'books-to-date' }
 }
 
-/** Last day to set the definitive coefficient of `year`: "avant le 25 avril de l'année suivante". */
-export function regularisationDeadline(year: number): string {
-  return `${year + 1}-04-24`
+/**
+ * Last day to set the definitive coefficients of `year` (CGI ann. II
+ * art. 206, V, 2): "avant le 25 avril de l'année suivante", or before "le 31
+ * décembre de l'année suivante" for a company that became liable to VAT
+ * during the year. Checked against the Catala rule of @kledg/law
+ * (deductionCoefficient, settleBy) in the tests.
+ */
+export function regularisationDeadline(year: number, liableDuringYear = false): string {
+  return liableDuringYear ? `${year + 1}-12-30` : `${year + 1}-04-24`
+}
+
+/**
+ * True when the company became liable to VAT during `year`: it was founded
+ * after 1 January of that year, or its history shows a VAT regime that
+ * collects VAT starting in the year right after a franchise or an
+ * exemption. Company-wide rows only (an exemption of one establishment
+ * does not make the company newly liable).
+ */
+export function becameLiableDuring(
+  company: { foundationDate: string | null; regimeHistory: Array<{ regimeType: string; regime: string; startDate: string; isVatExempt?: boolean; establishmentId?: string | null }> },
+  year: number,
+): boolean {
+  const first = `${year}-01-01`
+  const last = `${year}-12-31`
+  if (company.foundationDate && company.foundationDate > first && company.foundationDate <= last) return true
+  const rows = company.regimeHistory.filter((r) => r.regimeType === 'vat' && !r.establishmentId).sort((a, b) => a.startDate.localeCompare(b.startDate))
+  const outside = (r: { regime: string; isVatExempt?: boolean }) => r.regime === 'franchise' || r.isVatExempt === true
+  return rows.some((r, i) => i > 0 && !outside(r) && outside(rows[i - 1]) && r.startDate > first && r.startDate <= last)
 }
 
 /** Reference of the regularisation draft of a year (not "TVA-": that prefix marks VAT settlements). */

@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { deductionCoefficient } from '@kledg/law'
 import {
   deductionPercent,
   incurredFromDeducted,
@@ -12,6 +13,7 @@ import {
   provisionalTaxation,
   regularisationCents,
   regularisationDeadline,
+  becameLiableDuring,
   regularisationLine,
   regularisationReference,
   roundUpPercent,
@@ -80,6 +82,20 @@ describe('provisional and definitive coefficients', () => {
 
   it('is set before 25 April of the following year, on CA3 line 21 or 15 (CA12 line 25 or 18)', () => {
     expect(regularisationDeadline(2026)).toBe('2027-04-24')
+    // CGI ann. II art. 206, V, 2: a company that became liable during the year has until the day before 31 December
+    expect(regularisationDeadline(2026, true)).toBe('2027-12-30')
+    for (const liableDuringYear of [false, true]) {
+      const law = deductionCoefficient({ asOf: '2026-12-31', use: 'deductible', liableDuringYear })
+      if (!law.applicable) throw new Error('no coefficient rule')
+      expect(regularisationDeadline(2026, liableDuringYear)).toBe(law.settleBy)
+    }
+    const company = { foundationDate: '2020-01-06', regimeHistory: [] as Array<{ regimeType: string; regime: string; startDate: string; isVatExempt?: boolean }> }
+    expect(becameLiableDuring(company, 2026)).toBe(false)
+    expect(becameLiableDuring({ ...company, foundationDate: '2026-03-02' }, 2026)).toBe(true)
+    expect(becameLiableDuring({ ...company, foundationDate: '2026-01-01' }, 2026)).toBe(false)
+    const left = { ...company, regimeHistory: [{ regimeType: 'vat', regime: 'franchise', startDate: '2020-01-06' }, { regimeType: 'vat', regime: 'normal', startDate: '2026-09-01' }] }
+    expect(becameLiableDuring(left, 2026)).toBe(true)
+    expect(becameLiableDuring(left, 2027)).toBe(false)
     expect(regularisationReference(2026)).toBe('COEF-TVA-2026')
     expect(regularisationLine('CA3', 3_920)).toEqual({ code: '21', box: '0059', label: 'Autre TVA à déduire' })
     expect(regularisationLine('CA3', -100)).toEqual({ code: '15', box: '0600', label: 'TVA antérieurement déduite à reverser' })
