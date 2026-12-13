@@ -206,6 +206,6 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
     },
     accountSettings: accountSettings.filter((s) => s.vatTreatment !== null).map((s) => ({ accountCode: s.accountCode, vatTreatment: s.vatTreatment })),
     hints,
-    sources: [S.ann2art205, S.ann2art206, S.ann2art207, S.ann2art209, S.cgi261, S.cgi293B, S.bofipDed10, S.bofipTaxation, S.bofipRounding, S.bofipRegularisation, S.bofipTraining, S.ca3Notice, S.ca12Notice],
+    sources: [S.ann2art205, S.ann2art206, S.ann2art207, S.ann2art209, S.cgi261, S.cgi293E, S.bofipDed10, S.bofipTaxation, S.bofipRounding, S.bofipRegularisation, S.bofipTraining, S.ca3Notice, S.ca12Notice],
   }
 }

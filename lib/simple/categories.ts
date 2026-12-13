@@ -344,7 +344,7 @@ const DEFS: Def[] = [
     hint: 'Serveurs, site internet, noms de domaine.', keywords: ['hebergement', 'serveur', 'domaine', 'site', 'cloud', 'ovh'], source: pcg('6511', 'Redevances pour solutions informatiques') },
   { id: 'courrier', label: 'Courrier et timbres', group: 'Communication et logiciels', kind: 'expense', account: '626', vatRateBp: 0, vatRule: 'none',
     hint: 'Timbres et lettres recommandées (sans TVA).', keywords: ['courrier', 'timbre', 'poste', 'recommande', 'lettre'],
-    source: `${pcg('626', 'Frais postaux et de télécommunications')}; CGI art. 261, 4, 5° (service universel postal exonéré)` },
+    source: `${pcg('626', 'Frais postaux et de télécommunications')}; CGI art. 261, 4, 11° (service universel postal exonéré)` },
   { id: 'publicite', label: 'Publicité et marketing', group: 'Communication et logiciels', kind: 'expense', account: '623', vatRateBp: STANDARD, vatRule: 'standard', question: SUPPLIER_VAT,
     hint: 'Annonces en ligne, cartes de visite, flyers, site.', keywords: ['publicite', 'marketing', 'annonce', 'ads', 'flyer', 'cartes de visite', 'communication'], source: pcg('623', 'Publicité, publications, relations publiques') },
   { id: 'salons', label: 'Salons et événements', group: 'Communication et logiciels', kind: 'expense', account: '6233', vatRateBp: STANDARD, vatRule: 'standard',

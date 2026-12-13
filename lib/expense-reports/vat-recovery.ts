@@ -7,7 +7,8 @@
  *
  * 1. No VAT on the receipt, or a mileage allowance (a scale amount, not a
  *    purchase): nothing to recover.
- * 2. Company under the VAT franchise (CGI art. 293 B): it deducts no VAT.
+ * 2. Company under the VAT franchise (CGI art. 293 B): it deducts no VAT
+ *    (art. 293 E; CIBS art. L233-21 from 2027).
  * 3. Proof. VAT is deductible only when it appears on an invoice made out
  *    to the company (CGI art. 271, II, 1, a; CGI ann. II art. 242 nonies A
  *    for the mentions). Tolerance for small amounts: a detailed receipt
@@ -26,17 +27,26 @@
  *      contracts carrying staff to work (BOI-TVA-DED-30-30-30), which an
  *      expense report never is;
  *    - 3°: goods given away, except goods of very low value: 73 € TTC per
- *      beneficiary and per year (CGI ann. IV art. 28-00 A). Kledg checks the
- *      line: one line per beneficiary.
+ *      beneficiary and per year since 12 June 2021, 69 € from 13 June 2016,
+ *      65 € before (CGI ann. IV art. 28-00 A). Kledg checks the line on
+ *      its date: enter one line per beneficiary, and it does not add up
+ *      the gifts one beneficiary received in the year.
  *    In the current text 4° (alcohol advertising) is repealed; transport of
  *    persons is 5° and lodging 2°, as in BOI-TVA-DED-30-30-10 and -30.
- * 5. Fuel of a passenger car: 80 % of the VAT on petrol and diesel is
- *    deductible (CGI art. 298, 4, 1°, a; BOI-TVA-DED-30-30-40). A company
+ * 5. Fuel of a passenger car (CGI art. 298, 4, 1°; CIBS art. L221-38 from
+ *    2027; BOI-TVA-DED-30-30-40): 80 % of the VAT on petrol and diesel is
+ *    deductible (a), 50 % on LPG and natural gas (c and d). A company
  *    whose vehicle is a utility vehicle recovers 100 %: choose another
- *    category.
+ *    category. Not handled: lubricants and aviation fuel (no deduction).
  * 6. Otherwise the whole VAT shown.
  *
- * Amounts are integer cents; the 80 % share is rounded half away from zero.
+ * Amounts are integer cents; the 80 % and 50 % shares are rounded half away
+ * from zero.
+ *
+ * The figures of rules 4 (gift ceilings) and 5 (fuel shares) are checked
+ * against the Catala rules of @kledg/law in the tests (lowValueGift,
+ * fuelVatDeduction); this module stays free of that import because the
+ * line editor, a client component, uses it.
  */
 
 import { vatIncludedInCents } from '@/lib/invoices/amounts'
@@ -45,11 +55,27 @@ import { EXPENSE_CATEGORIES, type ExpenseCategory, type VatRule } from './catego
 /** Simplified receipts are accepted up to this amount excluding tax (BOI-TVA-DECLA-30-20-20-20, § 130). */
 export const SIMPLIFIED_RECEIPT_MAX_EXCL_TAX_CENTS = 15_000
 
-/** Gifts of very low value: 73 € TTC per beneficiary and per year (CGI ann. IV art. 28-00 A). */
+/** Gifts of very low value: 73 € TTC per beneficiary and per year (CGI ann. IV art. 28-00 A, in force since 12 June 2021). */
 export const GIFT_MAX_INCL_TAX_CENTS = 7_300
+
+/** The ceilings of CGI ann. IV art. 28-00 A by first day in force, latest first. */
+const GIFT_CEILINGS: Array<{ from: string; cents: number }> = [
+  { from: '2021-06-12', cents: GIFT_MAX_INCL_TAX_CENTS },
+  { from: '2016-06-13', cents: 6_900 },
+  { from: '0000-00-00', cents: 6_500 },
+]
+
+/** The gift ceiling on a day (yyyy-mm-dd); today's when no day is given. */
+export function giftMaxInclTaxCents(date?: string): number {
+  if (!date) return GIFT_MAX_INCL_TAX_CENTS
+  return (GIFT_CEILINGS.find((c) => date >= c.from) ?? GIFT_CEILINGS[GIFT_CEILINGS.length - 1]).cents
+}
 
 /** Share of the VAT on fuel of passenger cars that is deductible, in percent (CGI art. 298, 4, 1°, a). */
 export const FUEL_RECOVERY_PERCENT = 80
+
+/** The same share for LPG and natural gas (CGI art. 298, 4, 1°, c and d). */
+export const GAS_FUEL_RECOVERY_PERCENT = 50
 
 export type ReceiptKind = 'NONE' | 'RECEIPT' | 'INVOICE'
 
@@ -62,11 +88,14 @@ export interface RecoveryInput {
   vatExempt: boolean
   /** A mileage line: no VAT at all. */
   mileage?: boolean
+  /** Day of the expense (yyyy-mm-dd): dates the gift ceiling; absent, today's ceiling. */
+  date?: string
 }
 
 export type RecoveryReason =
   | 'full'
   | 'fuel-80'
+  | 'fuel-gas-50'
   | 'no-vat'
   | 'franchise'
   | 'no-receipt'
@@ -85,13 +114,14 @@ export interface Recovery {
 export const RECOVERY_LABELS: Record<RecoveryReason, string> = {
   full: 'TVA récupérable',
   'fuel-80': 'TVA récupérable à 80 % (carburant d’un véhicule de tourisme, CGI art. 298)',
+  'fuel-gas-50': 'TVA récupérable à 50 % (GPL ou gaz naturel d’un véhicule de tourisme, CGI art. 298)',
   'no-vat': 'Sans TVA',
-  franchise: 'Société en franchise en base\u00a0: TVA non récupérable (CGI art. 293 B)',
+  franchise: 'Société en franchise en base\u00a0: TVA non récupérable (CGI art. 293 E)',
   'no-receipt': 'Sans justificatif\u00a0: TVA non récupérable',
   'receipt-over-150': 'Ticket au-delà de 150 € HT\u00a0: une facture au nom de la société est nécessaire pour récupérer la TVA',
   'passenger-transport': 'Transport de personnes\u00a0: TVA non récupérable (CGI ann. II art. 206, IV, 2, 5°)',
   'staff-lodging': 'Hébergement des dirigeants ou du personnel\u00a0: TVA non récupérable (CGI ann. II art. 206, IV, 2, 2°)',
-  'gift-over-73': 'Cadeau de plus de 73 € TTC\u00a0: TVA non récupérable (CGI ann. II art. 206, IV, 2, 3°)',
+  'gift-over-73': 'Cadeau au-delà du plafond des biens de très faible valeur (73 € TTC par bénéficiaire et par an depuis le 12 juin 2021)\u00a0: TVA non récupérable (CGI ann. II art. 206, IV, 2, 3°)',
   coefficient: 'TVA récupérable au coefficient de déduction de la société (CGI ann. II art. 205 et 206)',
 }
 
@@ -121,10 +151,12 @@ export function recoverableVatByRule(vatRule: VatRule, input: Omit<RecoveryInput
     case 'staff-lodging':
       return { recoverableVatCents: 0, reason: 'staff-lodging' }
     case 'gift':
-      if (input.amountInclTaxCents > GIFT_MAX_INCL_TAX_CENTS) return { recoverableVatCents: 0, reason: 'gift-over-73' }
+      if (input.amountInclTaxCents > giftMaxInclTaxCents(input.date)) return { recoverableVatCents: 0, reason: 'gift-over-73' }
       return { recoverableVatCents: input.vatCents, reason: 'full' }
     case 'fuel':
       return { recoverableVatCents: percentOf(input.vatCents, FUEL_RECOVERY_PERCENT), reason: 'fuel-80' }
+    case 'fuel-gas':
+      return { recoverableVatCents: percentOf(input.vatCents, GAS_FUEL_RECOVERY_PERCENT), reason: 'fuel-gas-50' }
     case 'none':
       return { recoverableVatCents: 0, reason: 'no-vat' }
     default:

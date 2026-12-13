@@ -540,7 +540,7 @@ describe('rounding to the euro (notices: 0,50 € and more count for one)', () =
   })
 })
 
-// #143: imports self-assessed on 44527 (CGI art. 1695, II). Notice
+// #143: imports self-assessed on 44527 (CGI art. 1695). Notice
 // 3310-CA3-SD 2026: A4 (box 0056) the base, I1 to I6 (0210 to 0215) the tax
 // by rate, 24 (0710) the VAT deducted on imports. The CA12 has none (a
 // company that imports files under the réel normal).

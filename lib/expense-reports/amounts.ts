@@ -116,7 +116,7 @@ export function computeLine(line: LineInput, company: { vatExempt: boolean }): C
   else if (Math.abs(vat - computed) > VAT_TOLERANCE_CENTS) {
     error = `La TVA ne correspond pas au taux\u00a0: environ ${formatCentsFr(computed)} pour ce montant. Une note à deux taux se saisit sur deux lignes.`
   }
-  const recovery = recoverableVat({ category: line.category, receiptKind: line.receiptKind, amountInclTaxCents: amount, vatCents: error ? 0 : vat, vatExempt: company.vatExempt || line.franchise === true })
+  const recovery = recoverableVat({ category: line.category, date: line.date, receiptKind: line.receiptKind, amountInclTaxCents: amount, vatCents: error ? 0 : vat, vatExempt: company.vatExempt || line.franchise === true })
   const coefficient = line.deductionPercent ?? null
   const partial = coefficient !== null && coefficient < 100 && recovery.recoverableVatCents > 0
   const recoverableVatCents = partial ? percentHalfUp(recovery.recoverableVatCents, coefficient) : recovery.recoverableVatCents

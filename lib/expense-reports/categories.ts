@@ -24,6 +24,7 @@ export type ExpenseCategory =
   | 'MEALS'
   | 'RECEPTION'
   | 'FUEL'
+  | 'FUEL_GAS'
   | 'SUPPLIES'
   | 'POSTAGE'
   | 'GIFTS'
@@ -31,7 +32,7 @@ export type ExpenseCategory =
   | 'OTHER'
 
 /** How the VAT of a category is recovered (vat-recovery.ts gives the sources). */
-export type VatRule = 'standard' | 'passenger-transport' | 'staff-lodging' | 'fuel' | 'gift' | 'none'
+export type VatRule = 'standard' | 'passenger-transport' | 'staff-lodging' | 'fuel' | 'fuel-gas' | 'gift' | 'none'
 
 export interface CategoryDefinition {
   label: string
@@ -82,6 +83,12 @@ export const EXPENSE_CATEGORIES: Record<ExpenseCategory, CategoryDefinition> = {
     account: '6061',
     vatRule: 'fuel',
     hint: 'TVA récupérable à 80 % sur l’essence et le gazole d’un véhicule de tourisme.',
+  },
+  FUEL_GAS: {
+    label: 'Carburant GPL ou gaz naturel (véhicule de tourisme)',
+    account: '6061',
+    vatRule: 'fuel-gas',
+    hint: 'TVA récupérable à 50 % sur le GPL et le gaz naturel d’un véhicule de tourisme.',
   },
   SUPPLIES: {
     label: 'Petites fournitures',

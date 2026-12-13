@@ -31,7 +31,7 @@
  *   CA12 line AB, notices 2026): neither an intra-Community acquisition nor
  *   a service of art. 283, 2, they never go to B2, A3 or line 17. Its
  *   subaccount 44527 holds the VAT of imports the company self-assesses
- *   (CGI art. 1695, II; CA3 line A4 for the base, I1 to I6 for the tax by
+ *   (CGI art. 1695, whose former II was repealed on 2022-01-01; CA3 line A4 for the base, I1 to I6 for the tax by
  *   rate, and line 24 for the VAT deducted in the same entry, notice
  *   3310-CA3-SD 2026, #143). A company that imports files under the réel
  *   normal (notice 3517-S-SD: CA12 has no import line), so on a CA12 they
@@ -210,7 +210,7 @@ export const isAutoliquidationCode = (code: string) => code.startsWith('4452')
 /** Subaccount of 4452 for the VAT due under CGI art. 283, 1, second paragraph (CA3 B4, CA12 AB). */
 const ART_283_1_ACCOUNT = '44528'
 const isArt2831Code = (code: string) => code.startsWith(ART_283_1_ACCOUNT)
-/** Subaccount of 4452 for the VAT of imports self-assessed under CGI art. 1695, II (CA3 A4, I1 to I6, 24). */
+/** Subaccount of 4452 for the VAT of imports self-assessed under CGI art. 1695 (CA3 A4, I1 to I6, 24). */
 export const IMPORT_VAT_ACCOUNT = '44527'
 const isImportCode = (code: string) => code.startsWith(IMPORT_VAT_ACCOUNT)
 export const isDeductibleFixedAssetsCode = (code: string) => code.startsWith('44562')
