@@ -73,10 +73,12 @@ describe('declining depreciation plan (CGI art. 39 A)', () => {
     expect(decliningCoefficientWarning(5, null, '2009-06-01')).toBeNull()
     expect(decliningCoefficientWarning(5, 2.25, '2009-06-01')).toBeNull()
     expect(decliningCoefficientWarning(5, 1.75, '2009-06-01')).toMatch(/2,25/)
-    // Before 2006-12-31 the law holds no text: no coefficient, the entry asks for the one of the plan
-    expect(legalDecliningCoefficient(5, '2005-06-01')).toBeNull()
-    expect(decliningCoefficientWarning(5, null, '2005-06-01')).toContain('Kledg ne connaît pas')
-    expect(decliningCoefficientWarning(5, null, '2005-06-01')).not.toContain('31/12/2018')
+    // From 2001-01-01 (loi n° 2000-1352, art. 9, V, 2) the text of the day gives 1,25, 1,75 and 2,25
+    expect([3, 5, 7].map((years) => legalDecliningCoefficient(years, '2005-06-01'))).toEqual([1.25, 1.75, 2.25])
+    // Before, no coefficient: the entry asks for the one of the plan
+    expect(legalDecliningCoefficient(5, '2000-06-01')).toBeNull()
+    expect(decliningCoefficientWarning(5, null, '2000-06-01')).toContain('Kledg ne connaît pas')
+    expect(decliningCoefficientWarning(5, null, '2000-06-01')).not.toContain('31/12/2018')
     // 5 years acquired in 2009: 20 % x 2,25 = 45 % of 8 000 = 3 600,00 the first year (12 months)
     expect(yearCents(declining(8000, 5, '2009-01-01', null), 2009)).toBe(360000)
     // 4 years: 25 % x 1,25 = 31,25 % of 8 000 = 2 500,00 the first year
