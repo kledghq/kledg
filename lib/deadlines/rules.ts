@@ -70,7 +70,13 @@ const CVAE_SECTION = {
 }
 const CGI_1679_SEPTIES = {
   label: 'CGI, art. 1679 septies (acomptes et solde de la CVAE)',
-  url: `${LEGIFRANCE_SECTION}LEGITEXT000006069577/LEGISCTA000022892181/`,
+  url: `${LEGIFRANCE}LEGIARTI000042908204`,
+}
+const CGI_1586_SEPTIES = { label: 'CGI, art. 1586 septies (pas de CVAE de 63 € ou moins)', url: `${LEGIFRANCE}LEGIARTI000048846991` }
+const CGI_1600 = { label: 'CGI, art. 1600, III (taxe additionnelle à la CVAE)', url: `${LEGIFRANCE}LEGIARTI000053562172` }
+const FORM_1329_AC = {
+  label: 'impots.gouv.fr : relevé d’acompte 1329-AC-SD 2026',
+  url: 'https://www.impots.gouv.fr/sites/default/files/formulaires/1329-ac-sd/2026/1329-ac-sd_5492.pdf',
 }
 const BOI_CVAE_DECLA = { label: 'BOI-CVAE-DECLA-10 (déclaration 1330-CVAE)', url: `${BOFIP}1091-PGP.html/identifiant=BOI-CVAE-DECLA-10-20240424` }
 const LF_2025_ART_62 = {
@@ -84,7 +90,8 @@ const FORM_1447_C = {
   url: 'https://www.impots.gouv.fr/formulaire/1447-c-sd/declaration-initiale-de-cotisation-fonciere-des-entreprises',
 }
 const CGI_1679_QUINQUIES = { label: 'CGI, art. 1679 quinquies', url: `${LEGIFRANCE}LEGIARTI000033812199` }
-const CGI_1478 = { label: 'CGI, art. 1478', url: `${LEGIFRANCE}LEGIARTI000051202382` }
+const CGI_1478 = { label: 'CGI, art. 1478', url: `${LEGIFRANCE}LEGIARTI000053544711` }
+const BOI_CFE_PAYMENT = { label: 'BOI-IF-CFE-40-10, § 110 (date limite de paiement du solde de CFE fixée au 15 décembre)', url: `${BOFIP}291-PGP.html/identifiant=BOI-IF-CFE-40-10-20240925` }
 const L223_26 = { label: 'Code de commerce, art. L223-26 (SARL)', url: `${LEGIFRANCE}LEGIARTI000048535091` }
 const L223_31 = { label: 'Code de commerce, art. L223-31 (EURL)', url: `${LEGIFRANCE}LEGIARTI000019291719` }
 const L225_100 = { label: 'Code de commerce, art. L225-100 (SA)', url: `${LEGIFRANCE}LEGIARTI000048535138` }
@@ -172,16 +179,16 @@ export const RULES = {
     category: 'cvae',
     form: '1329-AC',
     summary:
-      "Quand la CVAE de l'année précédente dépasse 1 500 €, deux acomptes de 50 % de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les 15 juin et 15 septembre avec le relevé 1329-AC. Plus d'acompte à partir de 2030, année de la suppression de la CVAE.",
-    sources: [CGI_1679_SEPTIES, LF_2025_ART_62],
+      "Quand la CVAE de l'année précédente dépasse 1 500 €, deux acomptes de 50 % de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les 15 juin et 15 septembre avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (9,23 % de l'acompte en 2026 et 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas 750 €. Plus d'acompte à partir de 2030, année de la suppression de la CVAE.",
+    sources: [CGI_1679_SEPTIES, CGI_1600, FORM_1329_AC, LF_2025_ART_62],
   },
   'cvae-solde': {
     id: 'cvae-solde',
     category: 'cvae',
     form: '1329-DEF',
     summary:
-      "Le solde de la CVAE d'une année, ou toute la CVAE en l'absence d'acompte, est payé avec la déclaration de liquidation 1329-DEF au plus tard le deuxième jour ouvré qui suit le 1er mai de l'année suivante. Pas de CVAE sous 500 000 € de chiffre d'affaires, ni quand son montant ne dépasse pas 63 €. La dernière 1329-DEF est celle de 2029.",
-    sources: [CGI_1679_SEPTIES, CVAE_SECTION, LF_2025_ART_62],
+      "Le solde de la CVAE d'une année, ou toute la CVAE en l'absence d'acompte, est payé avec la déclaration de liquidation 1329-DEF au plus tard le deuxième jour ouvré qui suit le 1er mai de l'année suivante. Pas de CVAE sous 500 000 € de chiffre d'affaires, ni quand son montant ne dépasse pas 63 €. La taxe additionnelle pour frais de chambres de commerce et d'industrie se liquide sur la même déclaration (13,84 % de la CVAE de 2025, 9,23 % de celles de 2026 et 2027, sauf exonération). La dernière 1329-DEF est celle de 2029.",
+    sources: [CGI_1679_SEPTIES, CVAE_SECTION, CGI_1586_SEPTIES, CGI_1600, LF_2025_ART_62],
   },
   'cfe-acompte': {
     id: 'cfe-acompte',
@@ -196,8 +203,8 @@ export const RULES = {
     category: 'cfe',
     form: 'CFE',
     summary:
-      "La cotisation foncière des entreprises (ou son solde après acompte) est payée au plus tard le 15 décembre, d'après l'avis disponible dans l'espace professionnel. Elle n'est pas due l'année de la création.",
-    sources: [CGI_1679_QUINQUIES, CGI_1478],
+      "La cotisation foncière des entreprises (ou son solde après acompte) est exigible à partir du 1er décembre et payée au plus tard le 15 décembre, d'après l'avis disponible dans l'espace professionnel. Elle n'est pas due l'année de la création.",
+    sources: [CGI_1679_QUINQUIES, BOI_CFE_PAYMENT, CGI_1478],
   },
   'cfe-1447c': {
     id: 'cfe-1447c',

@@ -32,8 +32,8 @@ une ligne par année (table `local_taxes`).
 | Déclaration modificative 1447-M-SD | Échéance le deuxième jour ouvré qui suit le 1er mai, quand le paramètre « Changements de CFE à déclarer » est activé (surface, activité, exonération) | CGI, art. 1477, I ; BOI-IF-CFE-30 |
 | Pas d'activité professionnelle | Paramètre « Cotisation foncière des entreprises (CFE) » des échéances désactivé : aucune échéance de CFE (location de locaux nus d'habitation, ou d'autres locaux nus pour moins de 100 000 € de recettes par an) | CGI, art. 1447, I |
 | Acompte du 15 juin | 50 % de la CFE de l'année précédente quand elle atteignait 3 000 €, arrondi à l'euro le plus proche (0,50 compté pour 1) ; l'avis saisi de l'année précédente décide, sinon le paramètre « Acompte de CFE » ; le montant de l'avis d'acompte saisi l'emporte | CGI, art. 1679 quinquies |
-| Solde du 15 décembre | Montant de l'avis moins l'acompte ; date reportée au jour ouvrable suivant | CGI, art. 1679 quinquies |
-| Cotisation minimum | Indique si le chiffre d'affaires de l'année N-2 (5 000 € ou moins) en exonère ; la base minimum, votée par la commune, n'est pas calculée | CGI, art. 1647 D ; BOI-IF-CFE-20-20-40-10 |
+| Solde du 15 décembre | Montant de l'avis moins l'acompte ; exigible à partir du 1er décembre, date limite de paiement le 15 décembre, reportée au jour ouvrable suivant | CGI, art. 1679 quinquies (exigibilité) ; BOI-IF-CFE-40-10 § 110 (date limite) |
+| Cotisation minimum | Chiffre d'affaires de l'année N-2 ramené à douze mois (en mois, sinon en jours) : exonération à 5 000 € ou moins, sinon tranche du barème et limites entre lesquelles la commune fixe la base minimum (`cfeMinimumBase` de `@kledg/law`, rédaction en vigueur au 31 décembre de l'année, donc le dernier barème publié pour une année à venir) ; la base votée par la commune reste inconnue de Kledg | CGI, art. 1647 D, I, 1 ; BOI-IF-CFE-20-20-40-10 |
 
 Exemples chiffrés (tests) : CFE 2025 de 3 500 €, avis 2026 de 4 000 € :
 acompte de 1 750 € au 15 juin, solde de 2 250 € au 15 décembre ; CFE 2025 de
@@ -87,7 +87,8 @@ avancé (le projet le prévoyait, le texte adopté ne l'a pas retenu) :
 
 | Année | Taux maximal | Dégrèvement sous 2 000 000 € | Plafonnement de la CET | Remarque |
 | --- | --- | --- | --- | --- |
-| 2023 et avant | | | | Non calculées par Kledg (autres taux, cotisation minimum) |
+| 2013 et avant | | | | Non calculées par Kledg (règles absentes de `@kledg/law`) |
+| 2014 à 2023 | 1,5 % jusqu'en 2020, 0,75 % en 2021 et 2022, 0,375 % en 2023 | selon l'année | 3 %, 2 %, puis 1,625 % en 2023 | Calculées sans la cotisation minimum de l'époque (63 € en 2023) ni la taxe additionnelle, ce que la page dit |
 | 2024 | 0,28 % | 188 € | 1,531 % | |
 | 2025 | 0,19 % | 125 € | 1,438 % | Plus une contribution complémentaire de 47,4 % de la CVAE, hors plafonnement |
 | 2026 | **0,28 %** | 188 € | 1,531 % | **La CVAE est due en 2026** |
@@ -97,8 +98,11 @@ avancé (le projet le prévoyait, le texte adopté ne l'a pas retenu) :
 | 2030 et après | **supprimée** | | 1,25 % (CFE seule) | Ni déclaration, ni acompte, ni paiement |
 
 Sources : CGI, art. 1586 quater (version en vigueur du 1er janvier 2026 au
-1er janvier 2028), BOI-CVAE-LIQ-10 du 19 novembre 2025, BOI-IF-CFE-40-30-20-30
-§ 190.
+1er janvier 2028), BOI-CVAE-LIQ-10 du 19 novembre 2025, CGI, art. 1647 B
+sexies. Les taux, le dégrèvement, le plafond de la valeur ajoutée, le seuil
+de 152 500 € et le plafonnement viennent des règles Catala de `@kledg/law`
+(`cvaeRate`, `cvaeValueAddedCap`, `cvaeLiability`, `cvaeInstalments`,
+`cetCap`), pas de constantes de Kledg.
 
 ### Calcul
 
@@ -106,8 +110,10 @@ Sources : CGI, art. 1586 quater (version en vigueur du 1er janvier 2026 au
   un exercice qui se termine plus tard dans l'année compte pendant qu'il
   court, comme une estimation sur les écritures passées.
 - **Chiffre d'affaires** : comptes 70, crédit moins débit, ramené à douze mois
-  pour le taux et les seuils (en mois pour un exercice du 1er à une fin de
-  mois, sinon en jours sur 365).
+  pour le taux et les seuils (art. 1586 quinquies, II : « corrigé pour
+  correspondre à une année pleine », sans méthode ; en mois comme le BOFiP
+  et `cvaeFullYearTurnover`, et en jours sur 365 quand la période ne compte
+  pas un nombre entier de mois, lecture de Kledg que la page signale).
 - **Valeur ajoutée** (CGI, art. 1586 sexies, I) : la valeur ajoutée des soldes
   intermédiaires de gestion (`lib/reports/financial-indicators/sig.ts`), plus
   les subventions d'exploitation (74), les autres produits de gestion
@@ -117,8 +123,15 @@ Sources : CGI, art. 1586 quater (version en vigueur du 1er janvier 2026 au
   **ajustement saisi** (libellé, montant signé) : loyers de plus de six mois
   ou de crédit-bail, non déductibles ; production immobilisée ; cessions
   d'immobilisations de l'activité courante ; régimes particuliers.
-- **Plafond** (art. 1586 sexies, VII) : 80 % du chiffre d'affaires, 85 %
-  au-delà de 7 600 000 €.
+- **Plafond** (art. 1586 sexies, I, 7) : 80 % du chiffre d'affaires de la
+  période, 85 % au-delà de 7 600 000 €. Une valeur ajoutée négative reste
+  négative (pas de CVAE).
+- **Euros entiers** : comme sur les déclarations 1329-DEF et 1329-AC, la
+  valeur ajoutée, son plafond, la CVAE brute, la CVAE, la taxe additionnelle
+  et les acomptes sont arrondis à l'euro le plus proche (0,50 compte pour
+  1). Les tests comparent chaque case avec `cvaeLiquidation1329Def`
+  (millésime 2025) et `cvaeInstalment1329Ac` (millésime 2026) de
+  `@kledg/law`.
 - **Seuils** : déclaration 1330-CVAE au-delà de 152 500 € de chiffre
   d'affaires (art. 1586 octies, BOI-CVAE-DECLA-10), CVAE au-delà de
   500 000 € (art. 1586 quater). Les deux seuils diffèrent : la 1330 est due
@@ -128,10 +141,22 @@ Sources : CGI, art. 1586 quater (version en vigueur du 1er janvier 2026 au
   2 700 000 € en 2026, 0,094 % x 2 200 000 / 2 500 000 = 0,0827 %, soit
   0,08 %), le taux maximal au-delà.
 - **Dégrèvement** sous 2 000 000 € (188 € en 2026), puis **franchise** :
-  pas de CVAE de 63 € ou moins (BOI-CVAE-LIQ-10 § 170 et 180).
+  pas de CVAE de 63 € ou moins (CGI, art. 1586 septies, depuis 2024).
+- **Taxe additionnelle** pour frais de chambres de commerce et d'industrie
+  (CGI, art. 1600, III ; BOI-IF-AUT-10 § 380) : une fraction de la CVAE due,
+  9,23 % en 2024, 13,84 % en 2025, 9,23 % en 2026 et 2027, 13,84 % en 2028,
+  27,68 % en 2029, liquidée sur la 1329-DEF et payée avec chaque acompte.
+  Affichée à part, avec le total de la déclaration : Kledg ne sait pas si
+  la société en est exonérée (activité non commerciale, artisan non
+  électeur de la chambre de commerce...), la page le rappelle. Elle ne
+  s'applique pas à la contribution complémentaire de 2025 et n'entre pas
+  dans le plafonnement.
 - **Acomptes 1329-AC** des 15 juin et 15 septembre quand la CVAE de l'année
   précédente dépasse 1 500 € : chacun 50 % de la CVAE calculée aux taux de
-  l'année sur la dernière valeur ajoutée déclarée (CGI, art. 1679 septies).
+  l'année sur la dernière valeur ajoutée déclarée, après le dégrèvement
+  (CGI, art. 1679 septies), plus la taxe additionnelle ; pas de paiement
+  quand le total d'un relevé ne dépasse pas 750 € (relevé 1329-AC-SD 2026,
+  ligne 19).
   Solde avec la **1329-DEF**, et déclaration **1330-CVAE**, le deuxième jour
   ouvré qui suit le 1er mai de l'année suivante.
 
@@ -141,14 +166,19 @@ plafonnée à 1 440 000 €, taux 0,05 %, 720 € moins 188 € = 532 € ; 2028
 1 300 000 € et 940 000 € : 188 € moins 125 € = 63 €, non due ; 60 millions
 d'euros et 10 millions de valeur ajoutée : 19 000 € plus 9 006 € de
 contribution complémentaire en 2025, 28 000 € en 2026, 9 000 € en 2029, rien
-en 2030.
+en 2030 ; taxe additionnelle sur ces montants : 2 630 € en 2025 (total de la
+1329-DEF : 30 636 €), 2 584 € en 2026, 2 491 € en 2029 ; acomptes 2026 sur
+28 000 € : 14 000 € plus 1 292 € chacun ; acompte de 687 € plus 63 € :
+750 €, dispensé de paiement.
 
 La page signale quand le chiffre d'affaires appelle une déclaration que le
 calendrier ne montre pas encore (paramètres « Déclaration de valeur ajoutée
 (1330-CVAE) », « Liquidation de la CVAE (1329-DEF) », « Acomptes de CVAE »).
 
-Non couverts : la taxe additionnelle pour les chambres de commerce, les frais
-de gestion, les régimes particuliers de valeur ajoutée (établissements de
+Non couverts : l'exonération de taxe additionnelle (cases M0 et J0), les
+exonérations et la réduction supplémentaire (cases G et H), l'acompte unique
+de contribution complémentaire du 15 septembre 2025, la cotisation minimum
+de CVAE d'avant 2024, les frais de gestion, les régimes particuliers de valeur ajoutée (établissements de
 crédit, holdings, location), les groupes (chiffre d'affaires consolidé), la
 répartition par établissement et l'effectif, la mensualisation de la CFE.
 
@@ -157,7 +187,14 @@ répartition par établissement et l'effectif, la mensualisation de la CFE.
 CGI, art. 1647 B sexies : la CET (CFE et CVAE) au-delà du taux de l'année de
 la valeur ajoutée ouvre droit à un dégrèvement de CFE, demandé avec le
 formulaire 1327-CET-SD. La page en donne une **estimation** : CFE de l'avis
-plus CVAE moins le taux de la valeur ajoutée retenue, jamais plus que la CFE.
+plus CVAE (sans la taxe additionnelle ni la contribution complémentaire)
+moins le taux de la valeur ajoutée retenue, ramenée à une année pleine
+(I de l'article), jamais plus que la CFE (`cetCap` de `@kledg/law`). Le
+dégrèvement ne peut pas ramener la contribution sous la cotisation minimum
+de l'article 1647 D (IV de l'article) : Kledg ne connaît pas cette
+cotisation, l'estimation l'ignore et la page le dit. Le montant de l'avis
+saisi comprend les taxes additionnelles et les frais de gestion, que le
+plafonnement ne couvre pas : c'est une estimation haute.
 Exemple : valeur ajoutée 1 000 000 € en 2026, plafond 15 310 € ; CFE
 20 000 € et CVAE 800 € : 5 490 € de dégrèvement possible.
 
@@ -193,6 +230,12 @@ JSON. Table d'une société : les quatre politiques `kledg_rls_*` sur
   contribution complémentaire de 2025, années supprimées et non couvertes,
   acomptes de CVAE, échéances arrêtées en 2030, valeur ajoutée depuis les
   comptes, plafonnement).
+- `lib/local-taxes/__tests__/local-taxes-law.test.ts` : comparaison avec les
+  règles Catala de `@kledg/law` (tranches et limites de la base minimum,
+  chaque case de la 1329-DEF 2025 et de la 1329-AC 2026 sur une grille de
+  chiffres d'affaires et de valeurs ajoutées, taxe additionnelle par année,
+  euros entiers, dispense de 750 €, années 2014 à 2023, valeur ajoutée
+  négative, année pleine, plancher du plafonnement, versions citées).
 - `lib/local-taxes/__tests__/local-taxes.db.test.ts` (PostgreSQL, aussi avec
   `KLEDG_RLS=enforce`) : CVAE depuis les écritures et ajustements, avis de
   CFE, acompte depuis l'année précédente, brouillons idempotents datés depuis
@@ -203,9 +246,9 @@ JSON. Table d'une société : les quatre politiques `kledg_rls_*` sur
 
 ## Sources
 
-- [CGI, art. 1447](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000023380872), [art. 1467](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000030060638), [art. 1477](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000030752139), [art. 1478](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051202382), [art. 1647 D](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000038686433), [art. 1647 B sexies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048860242), [art. 1679 quinquies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033812199)
-- [CGI, art. 1586 ter à 1586 nonies](https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069577/LEGISCTA000021576521/) (CVAE), [art. 1586 quater](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048860944), [art. 1586 sexies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043048297), [art. 1586 octies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042909509), [art. 1679 septies](https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069577/LEGISCTA000022892181/)
+- [CGI, art. 1447](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053544997), [art. 1467](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048835773), [art. 1477](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000030752139), [art. 1478](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053544711), [art. 1647 D](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373077), [art. 1647 B sexies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048860555), [art. 1679 quinquies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033812199)
+- [CGI, art. 1586 ter à 1586 nonies](https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069577/LEGISCTA000021576521/) (CVAE), [art. 1586 quater](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048860944), [art. 1586 sexies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043048297), [art. 1586 octies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042909509), [art. 1586 quinquies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000023380915), [art. 1586 septies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048846991), [art. 1679 septies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042908204), [art. 1600, III](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053562172) (taxe additionnelle)
 - [Loi n° 2025-127 du 14 février 2025 de finances pour 2025, art. 62](https://www.legifrance.gouv.fr/jorf/article_jo/JORFARTI000051168728)
-- [BOI-CVAE-LIQ-10](https://bofip.impots.gouv.fr/bofip/839-PGP.html/identifiant=BOI-CVAE-LIQ-10-20251119), [BOI-CVAE-DECLA-10](https://bofip.impots.gouv.fr/bofip/1091-PGP.html/identifiant=BOI-CVAE-DECLA-10-20240424), [BOI-IF-CFE-30](https://bofip.impots.gouv.fr/bofip/3957-PGP.html/identifiant=BOI-IF-CFE-30-20211201), [BOI-IF-CFE-20-20-40-10](https://bofip.impots.gouv.fr/bofip/9617-PGP.html/identifiant=BOI-IF-CFE-20-20-40-10-20190626), [BOI-IF-CFE-40-30-20-30](https://bofip.impots.gouv.fr/bofip/2594-PGP.html/identifiant=BOI-IF-CFE-40-30-20-30-20251119)
-- Formulaires [1447-C-SD](https://www.impots.gouv.fr/formulaire/1447-c-sd/declaration-initiale-de-cotisation-fonciere-des-entreprises), [1330-CVAE-SD 2026](https://www.impots.gouv.fr/sites/default/files/formulaires/1330-cvae-sd/2026/1330-cvae-sd_5410.pdf), [1329-AC-SD 2026](https://www.impots.gouv.fr/sites/default/files/formulaires/1329-ac-sd/2026/1329-ac-sd_5492.pdf), 1329-DEF-SD, 1447-M-SD, 1327-CET-SD ; [impots.gouv.fr, CET, CFE et CVAE](https://www.impots.gouv.fr/professionnel/cet-cfe-et-cvae)
+- [BOI-CVAE-LIQ-10](https://bofip.impots.gouv.fr/bofip/839-PGP.html/identifiant=BOI-CVAE-LIQ-10-20251119), [BOI-CVAE-DECLA-10](https://bofip.impots.gouv.fr/bofip/1091-PGP.html/identifiant=BOI-CVAE-DECLA-10-20240424), [BOI-IF-CFE-30](https://bofip.impots.gouv.fr/bofip/3957-PGP.html/identifiant=BOI-IF-CFE-30-20211201), [BOI-IF-AUT-10](https://bofip.impots.gouv.fr/bofip/1900-PGP.html/identifiant=BOI-IF-AUT-10-20260715), [BOI-IF-CFE-40-10](https://bofip.impots.gouv.fr/bofip/291-PGP.html/identifiant=BOI-IF-CFE-40-10-20240925), [BOI-IF-CFE-20-20-40-10](https://bofip.impots.gouv.fr/bofip/9617-PGP.html/identifiant=BOI-IF-CFE-20-20-40-10-20230628), [BOI-IF-CFE-40-30-20-30](https://bofip.impots.gouv.fr/bofip/2594-PGP.html/identifiant=BOI-IF-CFE-40-30-20-30-20260429)
+- Formulaires [1447-C-SD](https://www.impots.gouv.fr/formulaire/1447-c-sd/declaration-initiale-de-cotisation-fonciere-des-entreprises), [1330-CVAE-SD 2026](https://www.impots.gouv.fr/sites/default/files/formulaires/1330-cvae-sd/2026/1330-cvae-sd_5410.pdf), [1329-AC-SD 2026](https://www.impots.gouv.fr/sites/default/files/formulaires/1329-ac-sd/2026/1329-ac-sd_5492.pdf), [1329-DEF de la CVAE 2025](https://www.impots.gouv.fr/sites/default/files/formulaires/1329-def/2026/1329-def_5225.pdf), 1447-M-SD, 1327-CET-SD ; [impots.gouv.fr, CET, CFE et CVAE](https://www.impots.gouv.fr/professionnel/cet-cfe-et-cvae)
 - PCG, liste des comptes (63511, 447, 512) et art. 1031-3 (validation des écritures)

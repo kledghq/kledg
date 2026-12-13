@@ -20,7 +20,7 @@
  *   and the impots.gouv.fr calendar of May and June 2026
  *   (https://www.impots.gouv.fr/professionnel/calendrier-fiscal/2026-05).
  * - CFE: CGI art. 1679 quinquies (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033812199),
- *   art. 1478, II (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051202382).
+ *   art. 1478, II (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053544711).
  * - Comptes annuels: Code de commerce L223-26, L225-100, L227-9 (approval
  *   within six months), L232-22 and L232-23 (filing within one month, two
  *   when filed online).

@@ -18,7 +18,7 @@ import type { TrackedDeadline } from '@/lib/declarations/status'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { cfeMinimumExempt, cfeSchedule, cfeYearSituation, expectedCfeCharge, type CfeAvis, type CfeSchedule, type CfeYearSituation, type ExpectedCfeCharge } from './cfe'
+import { cfeMinimum, cfeSchedule, cfeYearSituation, expectedCfeCharge, type CfeAvis, type CfeSchedule, type CfeYearSituation, type ExpectedCfeCharge } from './cfe'
 import {
   computeCvae,
   cvaeAcomptes,
@@ -27,10 +27,11 @@ import {
   plafonnementEstimate,
   CVAE_DECLARATION_THRESHOLD_CENTS,
   CVAE_PAYMENT_THRESHOLD_CENTS,
+  type CvaeAcomptes,
   type CvaeComputation,
   type CvaeYearStatus,
 } from './cvae'
-import { annualize, cvaePeriodOf, type CvaePeriod } from './period'
+import { annualize, annualizedByDays, cvaePeriodOf, type CvaePeriod } from './period'
 import { LOCAL_TAX_SOURCES, type LocalTaxSource } from './sources'
 import { sumValueAdded, valueAddedFromBooks, type ValueAddedFromBooks } from './value-added'
 
@@ -66,6 +67,8 @@ export interface CvaeYearView {
   adjustments: CvaeAdjustment[]
   adjustmentsCents: number
   turnoverAnnualCents: number | null
+  /** The period is not made of whole months: the turnover was brought to twelve months in days, a reading of Kledg. */
+  annualizedByDays: boolean
   computation: CvaeComputation | null
 }
 
@@ -82,16 +85,30 @@ export interface LocalTaxesView {
     previous: { year: number; totalCents: number } | null
     schedule: CfeSchedule
     expected: ExpectedCfeCharge
-    /** Turnover of the reference year (N-2) and whether it exempts from the cotisation minimum (CGI art. 1647 D). */
-    minimum: { referenceYear: number; turnoverCents: number | null; exempt: boolean | null }
+    /**
+     * Cotisation minimum (CGI art. 1647 D, I, 1): turnover of the reference
+     * year (N-2), the same brought to twelve months, whether it exempts
+     * (5 000 € at most), and the band of the table with the limits of its
+     * minimum base. Nulls without books for the reference year.
+     */
+    minimum: {
+      referenceYear: number
+      turnoverCents: number | null
+      turnoverTwelveMonthsCents: number | null
+      exempt: boolean | null
+      band: number | null
+      baseFloorCents: number | null
+      baseCeilingCents: number | null
+    }
     drafts: { acompte: DraftState; solde: DraftState }
   }
   cvae: CvaeYearView & {
     previous: { year: number; cvaeCents: number | null } | null
-    acomptes: { due: boolean | null; eachCents: number | null }
+    acomptes: CvaeAcomptes
     /** Settings of the calendar that do not match the turnover: what to switch on or off. */
     hints: string[]
   }
+  /** Estimate of the dégrèvement of art. 1647 B sexies; it ignores the floor of the cotisation minimum (IV of the article), which Kledg does not know. */
   plafonnement: { rate: number; ceilingCents: number; excessCents: number } | null
   deadlines: TrackedDeadline[]
   sources: LocalTaxSource[]
@@ -134,7 +151,7 @@ async function cvaeYear(companyId: string, context: CompanyContext, year: number
     books && turnoverAnnualCents !== null
       ? computeCvae({ year, turnoverCents: books.turnoverCents, turnoverAnnualCents, valueAddedCents: books.valueAddedCents + adjustmentsCents })
       : null
-  return { year, status, maxRate: cvaeMaxRateLabel(year), period, books, adjustments, adjustmentsCents, turnoverAnnualCents, computation }
+  return { year, status, maxRate: cvaeMaxRateLabel(year), period, books, adjustments, adjustmentsCents, turnoverAnnualCents, annualizedByDays: period ? annualizedByDays(period) : false, computation }
 }
 
 /** The deadline ids of the local taxes of `year` (the 1330-CVAE and the 1329-DEF of a year are filed the year after). */
@@ -170,16 +187,25 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
   const expected = expectedCfeCharge(year, avis, previousAvis, situation)
 
   // CVAE of the year and of the year before (its amount decides the acomptes, art. 1679 septies)
+  const referencePeriod = cvaePeriodOf(year - 2, context.fiscalYears, today)
   const [current, previous, reference, drafts] = await Promise.all([
     cvaeYear(companyId, context, year, adjustmentsOf(row?.cvaeAdjustments), today),
     cvaeYearStatus(year - 1) === 'in-force' ? cvaeYear(companyId, context, year - 1, adjustmentsOf(previousRow?.cvaeAdjustments), today) : Promise.resolve(null),
-    booksOf(companyId, cvaePeriodOf(year - 2, context.fiscalYears, today)),
+    booksOf(companyId, referencePeriod),
     Promise.all([draftState(companyId, cfeReference(year, 'acompte')), draftState(companyId, cfeReference(year, 'solde'))]),
   ])
   const previousCvae = previous?.computation && previous.period && !previous.period.estimate ? previous.computation.cvaeCents : null
-  const onLastValueAdded =
-    previous?.books && previous.turnoverAnnualCents !== null && cvaeYearStatus(year) === 'in-force'
-      ? computeCvae({ year, turnoverCents: previous.books.turnoverCents, turnoverAnnualCents: previous.turnoverAnnualCents, valueAddedCents: previous.books.valueAddedCents + previous.adjustmentsCents }).cvaeCents
+  // The last value added declared: the figures of the year before, to which the 1329-AC applies the scale of this year.
+  const lastDeclared =
+    previous?.books && previous.turnoverAnnualCents !== null
+      ? { turnoverCents: previous.books.turnoverCents, turnoverAnnualCents: previous.turnoverAnnualCents, valueAddedCents: previous.books.valueAddedCents + previous.adjustmentsCents }
+      : null
+  // Cotisation minimum: the turnover of N-2 brought to twelve months (in days when the period is not in whole months).
+  const minimum =
+    reference && referencePeriod
+      ? referencePeriod.months !== null
+        ? cfeMinimum(year, reference.turnoverCents, referencePeriod.months)
+        : cfeMinimum(year, annualize(reference.turnoverCents, referencePeriod), 12)
       : null
 
   const hints: string[] = []
@@ -194,7 +220,13 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
   }
   if (current.status === 'abolished') hints.push(`La CVAE est supprimée à partir de 2030 (loi de finances pour 2025) : rien à déclarer ni à payer pour ${year}.`)
 
-  const plafonnement = plafonnementEstimate(year, avis?.totalCents ?? null, current.computation?.cvaeCents ?? 0, current.computation ? current.computation.valueAdded.cents : null)
+  // The value added of the plafonnement is the one kept for the CVAE, "corrigé pour correspondre à une année pleine" (CGI art. 1647 B sexies, I).
+  const plafonnement = plafonnementEstimate(
+    year,
+    avis?.totalCents ?? null,
+    current.computation?.cvaeCents ?? 0,
+    current.computation && current.period ? annualize(current.computation.valueAdded.cents, current.period) : null,
+  )
 
   const deadlines = computeDeadlines({ ...context, from: `${year}-01-01`, to: `${year + 1}-12-31` })
   const tracked = (await trackDeadlines(companyId, context, deadlines, today)).filter((d) => concernsYear(d, year))
@@ -221,22 +253,30 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
       previous: previousAvis ? { year: year - 1, totalCents: previousAvis.totalCents } : null,
       schedule,
       expected,
-      minimum: { referenceYear: year - 2, turnoverCents: reference?.turnoverCents ?? null, exempt: cfeMinimumExempt(reference?.turnoverCents ?? null) },
+      minimum: {
+        referenceYear: year - 2,
+        turnoverCents: reference?.turnoverCents ?? null,
+        turnoverTwelveMonthsCents: minimum?.turnoverTwelveMonthsCents ?? null,
+        exempt: minimum?.exempt ?? null,
+        band: minimum?.band ?? null,
+        baseFloorCents: minimum?.baseFloorCents ?? null,
+        baseCeilingCents: minimum?.baseCeilingCents ?? null,
+      },
       drafts: { acompte: drafts[0], solde: drafts[1] },
     },
     cvae: {
       ...current,
       previous: previous ? { year: year - 1, cvaeCents: previousCvae } : null,
-      acomptes: cvaeAcomptes(year, previousCvae, onLastValueAdded),
+      acomptes: cvaeAcomptes(year, previousCvae, lastDeclared),
       hints,
     },
     plafonnement,
     deadlines: tracked,
     sources: [
       S.cgi1447, S.cgi1467, S.cgi1477, S.cgi1478, S.cgi1647D, S.cgi1679quinquies, S.cgi1647Bsexies,
-      S.cgi1586ter, S.cgi1586quater, S.cgi1586sexies, S.cgi1586octies, S.cgi1679septies, S.lf2025,
-      S.bofipCvaeRates, S.bofipCvaeDecla, S.bofipCfeDecla, S.bofipCfeMinimum, S.bofipPlafonnement,
-      S.form1447C, S.form1330, S.form1329AC, S.cetPage,
+      S.cgi1586ter, S.cgi1586quater, S.cgi1586quinquies, S.cgi1586sexies, S.cgi1586septies, S.cgi1586octies, S.cgi1679septies, S.cgi1600, S.lf2025,
+      S.bofipCvaeRates, S.bofipCvaeDecla, S.bofipAdditionalTax, S.bofipCfeDecla, S.bofipCfeMinimum, S.bofipCfePayment, S.bofipPlafonnement,
+      S.form1447C, S.form1330, S.form1329AC, S.form1329DEF, S.cetPage,
     ],
   }
 }

@@ -106,7 +106,7 @@ const VIEW = {
     previous: { year: 2025, totalCents: 350_000 },
     schedule: { acompteCents: 175_000, acompteFrom: 'previous-year', balanceCents: 225_000 },
     expected: { year: 2026, cents: 400_000, source: 'avis', account: { code: '63511', label: 'Contribution économique territoriale' }, months: [{ month: '2026-06', cents: 175_000 }, { month: '2026-12', cents: 225_000 }] },
-    minimum: { referenceYear: 2024, turnoverCents: null, exempt: null },
+    minimum: { referenceYear: 2024, turnoverCents: null, turnoverTwelveMonthsCents: null, exempt: null, band: null, baseFloorCents: null, baseCeilingCents: null },
     drafts: { acompte: { reference: 'CFE-2026-AC', status: 'none', entryId: null, entryNumber: null }, solde: { reference: 'CFE-2026-SOLDE', status: 'none', entryId: null, entryNumber: null } },
   },
   cvae: {
@@ -118,23 +118,28 @@ const VIEW = {
     adjustments: [{ id: 'cb', label: 'Loyers de crédit-bail', amountCents: 30_000_000 }],
     adjustmentsCents: 30_000_000,
     turnoverAnnualCents: 270_000_000,
+    annualizedByDays: false,
     computation: {
       year: 2026,
       status: 'in-force',
       declarationRequired: true,
       taxable: true,
       valueAdded: { beforeCapCents: 150_000_000, capCents: 216_000_000, capped: false, cents: 150_000_000 },
-      rateHundredths: 8,
+      ratePercent: 0.08,
       rateLabel: '0,08 %',
       grossCents: 120_000,
       degrevementCents: 0,
       cvaeCents: 120_000,
       franchise: false,
+      minimumNotApplied: false,
       complementaryCents: 0,
+      additionalTaxCents: 11_100,
+      additionalTaxRateLabel: '9,23 %',
+      totalWithAdditionalTaxCents: 131_100,
       totalCents: 120_000,
     },
     previous: { year: 2025, cvaeCents: 0 },
-    acomptes: { due: false, eachCents: null },
+    acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false },
     hints: [],
   },
   plafonnement: { rate: 1531, ceilingCents: 2_296_500, excessCents: 0 },
@@ -162,6 +167,8 @@ describe('get_local_taxes', () => {
     expect(data.cfe).toMatchObject({ acompte: 1_750, balance: 2_250, acompteFrom: 'previous-year', expectedCharge: { amount: 4_000, account: '63511', months: [{ month: '2026-06', amount: 1_750 }, { month: '2026-12', amount: 2_250 }] } })
     expect(data.cvae).toMatchObject({ status: 'in-force', maxRate: '0,28 %', rate: '0,08 %', cvae: 1_200, valueAdded: { retained: 1_500_000, adjustments: [{ label: 'Loyers de crédit-bail', amount: 300_000 }] } })
     expect(data.cvae.summary).toMatch(/0,08 %/)
+    // Taxe additionnelle of CGI art. 1600, III: 1 200 x 9,23 % = 110,76 €, 111 €
+    expect(data.cvae).toMatchObject({ additionalTax: 111, additionalTaxRate: '9,23 %', totalWithAdditionalTax: 1_311, acomptes: { due: false, each: null, additionalTax: null, total: null, dispensed: false } })
     expect(data.plafonnement).toMatchObject({ rate: '1,531 %', ceiling: 22_965, possibleRelief: 0 })
     expect(data.deadlines[0]).toMatchObject({ deadlineId: 'cfe-acompte:2026', status: 'paid', paidOn: '2026-06-12', amount: 1_750, attachmentReference: 'Télépaiement 4321' })
     expect(data.reviewUrl).toMatch(/impots-locaux\?annee=2026$/)
