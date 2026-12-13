@@ -39,8 +39,10 @@ export async function vatReturnForDeadline(companyId: string, deadline: { id: st
   if (deadline.ruleId === 'tva-acompte') {
     const acomptes = computation.acomptes
     if (!acomptes) return null
-    const july = deadline.id.endsWith('-07')
-    return { amountCents: (july ? acomptes.nextJulyEuros : acomptes.nextDecemberEuros) * 100, periodLabel: view.period.label }
+    // The month of the acompte ends the deadline id ("tva-acompte:2026-07"): April and October too before 2015
+    const month = Number(deadline.id.slice(-2))
+    const instalment = acomptes.nextInstalments.find((i) => i.month === month)
+    return { amountCents: (instalment?.euros ?? 0) * 100, periodLabel: view.period.label }
   }
   const result = computation.result
   return { amountCents: result.kind === 'credit' ? -result.creditEuros * 100 : result.dueEuros * 100, periodLabel: view.period.label }

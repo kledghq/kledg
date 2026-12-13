@@ -95,7 +95,8 @@ import { mainlandRates, type DeclaredRates } from './classify'
 import { CA12_LINES, CA3_LINES, RATE_LINES, type FormLineDef, type RateLineKind } from './forms'
 import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
-import { vatCreditRefundMinimum, vatInstalment3514, type VatRefundRequest } from '@kledg/law'
+import { simplifiedRegimeInstalments, vatCreditRefundMinimum, type VatRefundRequest } from '@kledg/law'
+import { addIsoDays } from '@/lib/utils/date'
 
 type LineStatus = 'computed' | 'entered' | 'manual' | 'total'
 
@@ -160,9 +161,22 @@ interface CA12Acomptes {
   nextDue: boolean
   /** The last CA12 (2026): the réel simplifié ends, the company files CA3 returns from January 2027 (regime.ts). */
   regimeEnds: boolean
-  /** 55 % in July and 40 % in December of the next year, whole euros. */
+  /** 55 % in July and 40 % in December of the next year, whole euros (25 % and 20 % before 2015). */
   nextJulyEuros: number
   nextDecemberEuros: number
+  /** Every acompte of the next year with its share of line 57 (April and October too before 2015); empty when none is due. */
+  nextInstalments: CA12Instalment[]
+  /** @kledg/law holds no version of CGI art. 287 for the next year: the acomptes are to compute by hand. */
+  ruleUnknown: boolean
+}
+
+export interface CA12Instalment {
+  /** 1 to 12. */
+  month: number
+  /** "juillet". */
+  monthName: string
+  percent: number
+  euros: number
 }
 
 export interface VatReturnComputation {
@@ -244,20 +258,23 @@ export function roundEuros(cents: number): number {
 }
 
 /**
- * Whether the acomptes of the réel simplifié are due on line 57: none under
- * 1 000 € (BOI-TVA-DECLA-20-20-30-10), the exemption of the avis d'acompte
- * 3514-SD (`vatInstalment3514` of @kledg/law, millésime 2015, the latest
- * form published).
+ * The acomptes the next exercice owes on line 57 (CGI art. 287, 3, from
+ * @kledg/law `simplifiedRegimeInstalments`): 55 % in July and 40 % in
+ * December from 2015, a quarter in April, July and October and a fifth in
+ * December before; none under 1 000 € of line 57, nor once the simplified
+ * regime has ended. Each rounded to the euro, half up. `null` on a day the
+ * law holds no version of art. 287 for.
  */
-function acomptesDue(line57Euros: number): boolean {
-  const form = vatInstalment3514({ millesime: 2015, previousYearVatCents: line57Euros * 100, instalmentCents: 0 })
-  if (!form.available) throw new Error('Avis d’acompte 3514-SD 2015 absent de @kledg/law')
-  return !form.exempt
+function nextInstalments(periodEnd: string | undefined, line57Euros: number): { due: boolean; instalments: CA12Instalment[] } | null {
+  // The rule in force today when the period is not dated
+  const asOf = periodEnd === undefined ? new Date().toISOString().slice(0, 10) : addIsoDays(periodEnd, 1)
+  const law = simplifiedRegimeInstalments({ asOf, previousExerciceVatCents: line57Euros * 100 })
+  if (!law.applicable) return null
+  const due = law.instalmentsProvided && !law.exempt
+  return { due, instalments: law.instalments.map((i) => ({ month: i.month, monthName: MONTH_NAMES[i.month - 1], percent: i.percent, euros: roundEuros(i.amountCents) })) }
 }
 
-// LAW-MISSING: shares of the acomptes of the réel simplifié, 55 % in July and 40 % in December of line 57 (CGI art. 287, 3; BOI-TVA-DECLA-20-20-30-10): only `ca12Totals` of the 2026 millésime holds them
-const JULY_ACOMPTE_PERCENT = 55
-const DECEMBER_ACOMPTE_PERCENT = 40
+const MONTH_NAMES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 
 const sum = (values: number[]) => values.reduce((s, v) => s + v, 0)
 
@@ -560,7 +577,12 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   // Line 57 = 16 - (11 + 12 + 22): line 21 is not in the books
   const l57 = Math.max(taxEuros - (l11?.amount ?? 0) - (l12?.amount ?? 0) - (l20.amount ?? 0), 0)
   const regimeEnds = input.lastReturn ?? (input.periodEnd !== undefined && lastSimplifiedReturn(input.periodEnd))
-  const nextDue = !regimeEnds && acomptesDue(l57)
+  const next = regimeEnds ? null : nextInstalments(input.periodEnd, l57)
+  const nextDue = next?.due ?? false
+  const ruleUnknown = !regimeEnds && next === null
+  const instalments = nextDue ? (next?.instalments ?? []) : []
+  const euroOf = (month: number) => instalments.find((i) => i.month === month)?.euros ?? 0
+  const sharesText = instalments.map((i) => `${i.percent}\u00a0% en ${i.monthName}`).join(', ').replace(/, ([^,]*)$/, ' et $1')
   const booksNetCents = grossCents - deductibleCents - Math.max(m.acomptesPaidCents, 0)
 
   const lines: VatReturnLine[] = [
@@ -623,7 +645,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
     typedAmount(L.L55, adjustments.assimilatedTaxesCents, l55, 'entered', 'Total des lignes 36 à 94.', 'Taxes assimilées (lignes 36 à 94) : à remplir à la main. Elles s’ajoutent à la ligne 56, même avec un crédit de TVA.'),
     typedAmount(L.Z5, adjustments.exciseDueCents, z5, 'entered', 'Accise sur les énergies due, report de la ligne Z4.', 'Consommateurs d’énergie : accise due de la ligne Z4. À remplir à la main ; elle s’ajoute à la ligne 56, même avec un crédit de TVA.'),
     total(L.L56, l56, l56 * 100, 'Lignes 54 + 55 + Z5 : la TVA nette due, plus les taxes assimilées et l’accise sur les énergies.'),
-    total(L.L57, l57, Math.max(taxCents - (l11?.amountCents ?? 0) - (l12?.amountCents ?? 0) - m.deductibleOtherCents, 0), regimeEnds ? 'Ligne 16 moins les lignes 11, 12 et 22. Dernière CA12 : le régime simplifié est supprimé au 1er janvier 2027, aucun acompte n’est dû ensuite.' : 'Ligne 16 moins les lignes 11, 12 et 22 : 55 % en juillet et 40 % en décembre de l’année suivante.'),
+    total(L.L57, l57, Math.max(taxCents - (l11?.amountCents ?? 0) - (l12?.amountCents ?? 0) - m.deductibleOtherCents, 0), regimeEnds ? 'Ligne 16 moins les lignes 11, 12 et 22. Dernière CA12 : le régime simplifié est supprimé au 1er janvier 2027, aucun acompte n’est dû ensuite.' : ruleUnknown ? 'Ligne 16 moins les lignes 11, 12 et 22\u00a0: Kledg ne connaît pas la règle des acomptes de l’année suivante (CGI, art. 287, 3), calculez-les à la main.' : sharesText ? `Ligne 16 moins les lignes 11, 12 et 22\u00a0: ${sharesText} de l’année suivante.` : 'Ligne 16 moins les lignes 11, 12 et 22\u00a0: pas d’acompte l’année suivante.'),
     total(L.VIIa, boxA, boxA * 100, minimum !== null && l29 > 0 && boxA === 0 ? `Le crédit de la ligne 29 est inférieur à ${minimum}\u00a0€ : il n’est pas remboursable (sauf cession, décès ou entrée dans un groupe TVA) et se reporte.` : 'Crédit de la ligne 29.'),
     total(L.VIIb, l34, l34 * 100, 'Excédent de versement de la ligne 34.'),
     total(L.VIIc, boxC, boxC * 100, 'Lignes a + b : le plus que la demande peut porter.'),
@@ -654,8 +676,10 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
       nextBaseEuros: l57,
       nextDue,
       regimeEnds,
-      nextJulyEuros: nextDue ? Math.floor((l57 * JULY_ACOMPTE_PERCENT + 50) / 100) : 0,
-      nextDecemberEuros: nextDue ? Math.floor((l57 * DECEMBER_ACOMPTE_PERCENT + 50) / 100) : 0,
+      nextJulyEuros: euroOf(7),
+      nextDecemberEuros: euroOf(12),
+      nextInstalments: instalments,
+      ruleUnknown,
     },
   }
 }

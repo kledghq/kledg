@@ -525,7 +525,7 @@ describe('CA12 with acomptes and the annual regularisation (notice 3517-S-SD, li
     entry([['445810', 300_000, 0], ['512000', 0, 300_000]], { journalCode: 'BQ', date: '2026-07-21' }), // acompte de juillet
     entry([['445810', 200_000, 0], ['512000', 0, 200_000]], { journalCode: 'BQ', date: '2026-12-21' }), // acompte de décembre
   ]
-  const ca12 = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries(year), creditCarriedCents: 0 })
+  const ca12 = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries(year), creditCarriedCents: 0, periodEnd: '2025-12-31' })
 
   it('deducts the acomptes paid from the VAT of the year: balance due on line 33', () => {
     expect(line(ca12, '5A')).toMatchObject({ box: '0207', base: 100_000, amount: 20_000 })
@@ -540,7 +540,36 @@ describe('CA12 with acomptes and the annual regularisation (notice 3517-S-SD, li
 
   it('gives next year acomptes from line 57: 55 % in July, 40 % in December', () => {
     expect(line(ca12, '57').amount).toBe(12_000)
-    expect(ca12.acomptes).toEqual({ paidCents: 500_000, nextBaseEuros: 12_000, nextDue: true, regimeEnds: false, nextJulyEuros: 6_600, nextDecemberEuros: 4_800 })
+    expect(ca12.acomptes).toEqual({
+      paidCents: 500_000,
+      nextBaseEuros: 12_000,
+      nextDue: true,
+      regimeEnds: false,
+      nextJulyEuros: 6_600,
+      nextDecemberEuros: 4_800,
+      nextInstalments: [
+        { month: 7, monthName: 'juillet', percent: 55, euros: 6_600 },
+        { month: 12, monthName: 'décembre', percent: 40, euros: 4_800 },
+      ],
+      ruleUnknown: false,
+    })
+  })
+
+  it('gives the four acomptes of the text before 2015: a quarter in April, July and October, a fifth in December (CGI art. 287, 3, 2011 version)', () => {
+    const before = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries(year), creditCarriedCents: 0, periodEnd: '2013-12-31' })
+    expect(before.acomptes?.nextInstalments.map((i) => [i.month, i.percent, i.euros])).toEqual([
+      [4, 25, 3_000],
+      [7, 25, 3_000],
+      [10, 25, 3_000],
+      [12, 20, 2_400],
+    ])
+    expect(before.acomptes).toMatchObject({ nextJulyEuros: 3_000, nextDecemberEuros: 2_400 })
+  })
+
+  it('says when @kledg/law holds no version of art. 287 for the next year: no acompte computed, to compute by hand', () => {
+    const old = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries(year), creditCarriedCents: 0, periodEnd: '2008-12-31' })
+    expect(old.acomptes).toMatchObject({ nextDue: false, ruleUnknown: true, nextJulyEuros: 0, nextInstalments: [] })
+    expect(line(old, '57').hint).toMatch(/Kledg ne connaît pas la règle des acomptes/)
   })
 
   it('announces no acompte after the last CA12, of 2026 (loi n° 2025-127, art. 38, #142)', () => {
@@ -557,6 +586,7 @@ describe('CA12 with acomptes and the annual regularisation (notice 3517-S-SD, li
       rates: RATES,
       movements: classifyEntries([sale(1_000_000, 200_000), entry([['445810', 500_000, 0], ['512000', 0, 500_000]], { journalCode: 'BQ' })]),
       creditCarriedCents: 0,
+      periodEnd: '2025-12-31',
     })
     expect(line(over, '28').amount).toBe(2_000)
     expect(line(over, '33').amount).toBe(0)
@@ -565,7 +595,7 @@ describe('CA12 with acomptes and the annual regularisation (notice 3517-S-SD, li
     expect(over.result).toMatchObject({ kind: 'credit', creditEuros: 3_000 })
     expect(over.acomptes).toMatchObject({ nextBaseEuros: 2_000, nextDue: true })
     // Line 57 under 1 000 €: no acompte the next year
-    const small = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries([sale(400_000, 80_000)]), creditCarriedCents: 0 })
+    const small = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries([sale(400_000, 80_000)]), creditCarriedCents: 0, periodEnd: '2025-12-31' })
     expect(small.acomptes).toMatchObject({ nextBaseEuros: 800, nextDue: false, nextJulyEuros: 0, nextDecemberEuros: 0 })
   })
 
@@ -908,7 +938,7 @@ describe('CA12, cadres VI and VII against the form (3517-S-SD 2026, @kledg/law c
 
   it('adds the taxes assimilées and the excise to line 56, after the excise credit of line 54 (gap: line 56 was line 33)', () => {
     const { entries, adjustments } = cases[0]
-    const ca12 = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries(entries), creditCarriedCents: 0, adjustments })
+    const ca12 = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries(entries), creditCarriedCents: 0, adjustments, periodEnd: '2025-12-31' })
     expect(line(ca12, '33').amount).toBe(2_200)
     expect(line(ca12, 'X5')).toMatchObject({ box: '8103', amount: 10 })
     expect(line(ca12, '54')).toMatchObject({ box: '8901', amount: 2_190 })
@@ -918,7 +948,7 @@ describe('CA12, cadres VI and VII against the form (3517-S-SD 2026, @kledg/law c
   })
 
   it('takes the disposals of fixed assets of line 11 off the base of the acomptes (line 57 = 16 - (11 + 12 + 22))', () => {
-    const ca12 = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries([sale(2_500_000, 500_000), disposal, purchase(500_000, 100_000)]), creditCarriedCents: 0 })
+    const ca12 = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries([sale(2_500_000, 500_000), disposal, purchase(500_000, 100_000)]), creditCarriedCents: 0, periodEnd: '2025-12-31' })
     expect(line(ca12, '5A')).toMatchObject({ base: 25_000, amount: 5_000 })
     expect(line(ca12, '11')).toMatchObject({ box: '0970', base: 1_000, amount: 200, status: 'computed' })
     expect(line(ca12, '16').amount).toBe(5_200)
