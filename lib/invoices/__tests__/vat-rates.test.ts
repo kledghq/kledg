@@ -61,6 +61,9 @@ describe('territory of a company', () => {
     expect(vatTerritoryOf('97110')).toBe('overseas')
     expect(vatTerritoryOf('97200')).toBe('overseas')
     expect(vatTerritoryOf('97400')).toBe('overseas')
+    // Monaco is within French VAT (vatTerritory of @kledg/law, CGI art. 294 and CIBS art. L112-4-2), at the mainland rates
+    expect(vatTerritoryOf('98000', 'FR', '2026-06-01')).toBe('mainland')
+    expect(vatTerritoryOf('97110', 'FR', '2027-01-01')).toBe('overseas')
   })
 
   it('gives none where French VAT does not apply or the code is not French', () => {

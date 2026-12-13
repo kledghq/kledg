@@ -30,7 +30,7 @@
  * territory is refused (isFrenchVatRate, amounts.ts).
  */
 
-import { vatRates } from '@kledg/law'
+import { vatRates, vatTerritory, type VatPlace } from '@kledg/law'
 
 export type VatTerritory = 'mainland' | 'corsica' | 'overseas'
 
@@ -77,28 +77,39 @@ export function isFrenchVatRateOn(rateBp: number, day: string): boolean {
   return (frenchVatRatesOn(day) ?? frenchVatRatesOn(VAT_RATES_HELD_FROM) ?? []).includes(rateBp)
 }
 
-/** Saint-Barthélemy (97133) and Saint-Martin (97150): collectivités of art. 74 of the Constitution sharing the 971 prefix, outside French VAT (GAPS 147). */
-const OUTSIDE_VAT_IN_971 = ['97133', '97150']
+/** Saint-Barthélemy (97133) and Saint-Martin (97150): collectivités of art. 74 of the Constitution sharing the 971 prefix (GAPS 147). */
+const PLACE_IN_971: Record<string, VatPlace> = { '97133': 'saint_barthelemy', '97150': 'saint_martin' }
 
-// LAW-MISSING: the VAT territory of a postal code (CGI art. 294 and 296: VAT in the départements of Guadeloupe, Martinique and La Réunion, not in Saint-Barthélemy, Saint-Martin, Guyane, Mayotte)
+/** Where a French postal code lies, as vatTerritory of @kledg/law sorts places (the mapping is Kledg's). */
+function placeOfPostalCode(code: string): VatPlace {
+  if (code.startsWith('20')) return 'corsica'
+  if (PLACE_IN_971[code]) return PLACE_IN_971[code]
+  const overseas: Record<string, VatPlace> = { '971': 'guadeloupe', '972': 'martinique', '973': 'guyane', '974': 'reunion', '975': 'saint_pierre_et_miquelon', '976': 'mayotte', '977': 'saint_barthelemy', '978': 'saint_martin', '980': 'monaco' }
+  if (overseas[code.slice(0, 3)]) return overseas[code.slice(0, 3)]
+  if (/^9[78]/.test(code)) return 'other_overseas_collectivity'
+  return 'metropole'
+}
+
+const TERRITORY_OF_PLACE: Partial<Record<VatPlace, VatTerritory>> = { metropole: 'mainland', monaco: 'mainland', corsica: 'corsica', guadeloupe: 'overseas', martinique: 'overseas', reunion: 'overseas' }
+
 /**
- * VAT territory of a company from the postal code of its seat: 20xxx is
- * Corsica, 971 Guadeloupe, 972 Martinique and 974 La Réunion are the
- * overseas departments where VAT applies (CGI art. 294 and 296). Null where
- * French VAT does not apply (Guyane 973, Mayotte 976, Saint-Barthélemy
- * 97133 and Saint-Martin 97150, which are collectivités and no longer part
- * of Guadeloupe, the other overseas collectivities, a seat abroad) or when
- * the code is not a French one.
+ * VAT territory of a company on `day` (today by default) from the postal
+ * code of its seat: 20xxx is Corsica, 971 Guadeloupe, 972 Martinique and 974
+ * La Réunion the overseas departments with their own rates, Monaco (980) the
+ * mainland's. Whether French VAT applies there is vatTerritory's of
+ * @kledg/law (CGI art. 294 until 2026, CIBS art. L211-7 from 2027): null
+ * where it does not (Guyane, Mayotte, Saint-Barthélemy 97133, Saint-Martin
+ * 97150, the other overseas collectivities), for a seat abroad, a code that
+ * is not a French one, or a day before the first wording the law holds.
  */
-export function vatTerritoryOf(postalCode: string | null | undefined, country: string | null | undefined = 'FR'): VatTerritory | null {
+export function vatTerritoryOf(postalCode: string | null | undefined, country: string | null | undefined = 'FR', day: string = new Date().toISOString().slice(0, 10)): VatTerritory | null {
   if (country && country !== 'FR') return null
   const code = (postalCode ?? '').replace(/\s/g, '')
   if (!/^\d{5}$/.test(code)) return null
-  if (code.startsWith('20')) return 'corsica'
-  if (OUTSIDE_VAT_IN_971.includes(code)) return null
-  if (/^97[124]/.test(code)) return 'overseas'
-  if (/^9[78]/.test(code)) return null
-  return 'mainland'
+  const place = placeOfPostalCode(code)
+  const law = vatTerritory({ asOf: day, place })
+  if (!law.applicable || !law.vatApplies) return null
+  return TERRITORY_OF_PLACE[place] ?? null
 }
 
 const TERRITORY_NAMES: Record<VatTerritory, string> = {

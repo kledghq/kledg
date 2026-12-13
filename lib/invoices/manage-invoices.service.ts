@@ -498,7 +498,7 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
     /** A sale at a rate of another French territory than the seller's (vat-rates.ts); never for a sale taxed in another member state. */
     vatRateWarning:
       sale && !row.vatCountry
-        ? vatRateTerritoryWarning({ ratesBp: row.lines.map((l) => l.vatRateBp), territory: vatTerritoryOf(seat?.postalCode, seat?.country), day: calendarDayOf(row.issueDate) as string })
+        ? vatRateTerritoryWarning({ ratesBp: row.lines.map((l) => l.vatRateBp), territory: vatTerritoryOf(seat?.postalCode, seat?.country, calendarDayOf(row.issueDate) as string), day: calendarDayOf(row.issueDate) as string })
         : null,
     /**
      * A sale due beyond the general rule of L441-10 (60 days or 45 days end of month): the reasons that allow it;
