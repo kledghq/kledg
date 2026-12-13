@@ -22,6 +22,9 @@ interface Plan {
   distributable: number
   dividends: number
   otherReserves: number
+  statutoryReserves?: number
+  fromReserves?: number
+  maxDistribution?: number | null
   priorLossesCleared: number
   retainedEarnings: number
   lines: Array<{ code: string; debit: number; credit: number }>
@@ -205,5 +208,20 @@ describe('ResultAllocationDialog', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Le résultat 2024 est déjà affecté.'))
     expect(onDone).not.toHaveBeenCalled()
     expect(onOpenChange).not.toHaveBeenCalled()
+  })
+  it('asks the statutory reserves and a distribution drawn on the other reserves, and shows the equity limit (C. com. L232-11)', async () => {
+    installFetch({ plan: (d, o) => planFor(d, o, { statutoryReserves: 500, fromReserves: 3000, maxDistribution: 25000 }) })
+    const { user } = renderDialog()
+    await screen.findByText('Bénéfice à affecter (120)')
+    await retype(user, 'Réserves statutaires', '500')
+    await retype(user, 'Distribution prélevée sur les autres réserves', '3000')
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`${BASE}?dividends=0&otherReserves=0&statutoryReserves=500&fromReserves=3000`, expect.anything()))
+    expect(summaryRow(/^Réserves statutaires \(1063\)/)).toBe('Réserves statutaires (1063)500,00 €')
+    expect(summaryRow(/^Distribution prélevée sur les autres réserves \(1068/)).toBe('Distribution prélevée sur les autres réserves (1068 vers 457)3 000,00 €')
+    expect(norm(screen.getByText(/Distribution maximale/).textContent)).toMatch(/art\. L\. 232-11, al\. 3\) : 25 000,00 €$/)
+    await user.click(screen.getByRole('button', { name: 'Affecter le résultat' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true))
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
+    expect(JSON.parse(String(post[1]?.body))).toEqual({ date: '2025-06-30', dividends: 0, otherReserves: 0, statutoryReserves: 500, fromReserves: 3000 })
   })
 })

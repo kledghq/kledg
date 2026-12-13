@@ -54,12 +54,16 @@ async function yearFigures(companyId: string, fy: YearRow) {
     capitalCents: Math.max(0, credit((c) => c.startsWith('101'))),
     retainedEarningsCents: Math.max(0, credit((c) => c.startsWith('110'))),
     priorLossesCents: Math.max(0, -credit((c) => c.startsWith('119'))),
+    // L232-11 al. 3: reserves that cannot be distributed (legal, indisponibles, statutaires, écart de réévaluation) and those at the meeting's disposal
+    nonDistributableReservesCents: ['1061', '1062', '1063', '105'].reduce((s, prefix) => s + Math.max(0, credit((c) => c.startsWith(prefix))), 0),
+    freeReservesCents: Math.max(0, credit((c) => c.startsWith('1068'))),
   }
   // 120 / 129 carried forward and not allocated yet: the previous year's result.
   const unallocatedPreviousCents = credit((c) => c.startsWith('120') || c.startsWith('129'))
   const revenueCents = credit((c) => c.startsWith('70'))
   // Capitaux propres (PCG art. 934-1): classes 10 to 14, with the result of the year not yet allocated
   const { equityCents } = equityFromBalances(rows)
+  balances.equityCents = equityCents
   const sheet = await generateBalanceSheet(companyId, fy.id, 'complete')
   return { balances, unallocatedPreviousCents, revenueCents, equityCents, totalAssetsCents: toCents(sheet.actifTotal) ?? 0 }
 }

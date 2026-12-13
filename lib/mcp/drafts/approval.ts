@@ -64,7 +64,12 @@ const input = {
     .optional()
     .describe('Votes per resolution (approval, agreements, allocation, powers); a resolution given replaces its votes.'),
   allocation: z
-    .object({ dividends: eurosInput.min(0).optional(), otherReserves: eurosInput.min(0).optional() })
+    .object({
+      dividends: eurosInput.min(0).optional(),
+      otherReserves: eurosInput.min(0).optional(),
+      statutoryReserves: eurosInput.min(0).optional().describe('Sums the statuts send to reserves (réserves statutaires, 1063), taken before the distributable profit (C. com. L232-11 al. 1).'),
+      fromReserves: eurosInput.min(0).optional().describe('Distribution drawn on the autres réserves (1068), on top of the dividends taken on the distributable profit (C. com. L232-11 al. 2).'),
+    })
     .optional()
     .describe('Allocation proposed to the decision, in euros (Kledg computes the legal reserve and the retained earnings).'),
   priorDividends: z
@@ -122,6 +127,8 @@ function merged(current: ApprovalDetails, args: Input): { details: Record<string
       ...current.allocation,
       ...(args.allocation.dividends !== undefined && { dividendsCents: centsFromEuros(args.allocation.dividends, 'Dividendes') }),
       ...(args.allocation.otherReserves !== undefined && { otherReservesCents: centsFromEuros(args.allocation.otherReserves, 'Autres réserves') }),
+      ...(args.allocation.statutoryReserves !== undefined && { statutoryReservesCents: centsFromEuros(args.allocation.statutoryReserves, 'Réserves statutaires') }),
+      ...(args.allocation.fromReserves !== undefined && { fromReservesCents: centsFromEuros(args.allocation.fromReserves, 'Prélèvement sur les réserves') }),
     }
     fields.push(...Object.keys(args.allocation).map((k) => `allocation.${k}`))
   }

@@ -109,7 +109,17 @@ export const ApprovalDetailsSchema = z.object({
    */
   safeguardProceedings: z.boolean().default(false),
   votes: z.partialRecord(z.enum(RESOLUTION_IDS), Vote).default({}),
-  allocation: z.object({ dividendsCents: cents.default(0), otherReservesCents: cents.default(0) }).prefault({}),
+  allocation: z
+    .object({
+      /** Dividends taken on the distributable profit of the year. */
+      dividendsCents: cents.default(0),
+      otherReservesCents: cents.default(0),
+      /** Sums the statuts send to reserves (réserves statutaires, 1063), before the distributable profit (C. com. L232-11 al. 1). */
+      statutoryReservesCents: cents.default(0),
+      /** Distribution drawn on the autres réserves (1068), named in the decision (C. com. L232-11 al. 2). */
+      fromReservesCents: cents.default(0),
+    })
+    .prefault({}),
   /** Dividends of the three previous fiscal years (CGI art. 243 bis); null until answered. */
   priorDividends: z
     .array(z.object({ year: z.number().int().min(1900).max(2200), amountCents: cents }))

@@ -69,6 +69,28 @@ describe('documents of the pack per legal form', () => {
   })
 })
 
+describe('allocation resolution: statutory reserves, distribution from reserves, equity floor (GAPS 61, C. com. L232-11)', () => {
+  // Profit 50 000 €, capital 10 000 €: legal reserve 1 000 €; other reserves of 10 000 € at the meeting's disposal
+  const balances = { resultCents: 5_000_000, legalReserveCents: 0, capitalCents: 1_000_000, retainedEarningsCents: 0, priorLossesCents: 0, freeReservesCents: 1_000_000, equityCents: 7_000_000 }
+
+  it('names the reserve account a distribution is drawn on, after the distributable profit', () => {
+    const allocation = { dividendsCents: 4_400_000, statutoryReservesCents: 500_000, fromReservesCents: 600_000 }
+    const md = markdownOf('SARL', 'decision', { allocation }, { balances })
+    expect(md).toContain(`aux réserves statutaires\u00a0: ${eur(500_000)}`)
+    expect(md).toContain(`à titre de dividendes\u00a0: ${eur(4_400_000)}`)
+    expect(md).toContain(`en outre de distribuer aux associés une somme de ${eur(600_000)}, prélevée sur le poste «\u00a0Autres réserves\u00a0» (C. com. art. L. 232-11, al. 2).`)
+  })
+
+  it('reports a distribution above the equity floor or taken on reserves before the distributable profit', () => {
+    const errors = (allocation: object, patch = {}) => buildApprovalPack(contextFor('SARL', { balances: { ...balances, ...patch } }), complete({ allocation })).plan.errors.join(' ')
+    expect(errors({ dividendsCents: 4_900_000, fromReservesCents: 1_000_000 })).toBe('')
+    // Equity 55 000 €: 55 000 - (10 000 + 1 000) = 44 000 € at most
+    expect(errors({ dividendsCents: 4_900_000 }, { equityCents: 5_500_000 })).toMatch(/44\s000,00\s€ au plus peuvent être distribués \(Code de commerce art\. L\. 232-11, al\. 3\)/)
+    expect(errors({ dividendsCents: 1_000_000, fromReservesCents: 100_000 })).toMatch(/par priorité sur le bénéfice distribuable/)
+    expect(errors({ dividendsCents: 4_900_000, fromReservesCents: 1_000_001 })).toMatch(/dépasse leur solde/)
+  })
+})
+
 describe('officer titles and decision type in the documents', () => {
   it('SARL minutes: assembly of the associés, gérance, majority of L223-29, signed by the chair', () => {
     const md = markdownOf('SARL', 'decision')

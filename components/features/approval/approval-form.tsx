@@ -505,6 +505,25 @@ export function ApprovalForm({
               render={({ field }) => <AmountInput id="alloc-reserves" value={field.value ?? 0} onValueChange={(c) => field.onChange(c ?? 0)} />}
             />
           </Field>
+          <Field label="Réserves statutaires" htmlFor="alloc-statutory" help={"Dotation que les statuts imposent\u00a0: elle se déduit du bénéfice distribuable (C. com. art. L. 232-11)."}>
+            <Controller
+              control={control}
+              name="allocation.statutoryReservesCents"
+              render={({ field }) => <AmountInput id="alloc-statutory" value={field.value ?? 0} onValueChange={(c) => field.onChange(c ?? 0)} />}
+            />
+          </Field>
+          <Field
+            label="Distribution prélevée sur les autres réserves"
+            htmlFor="alloc-from-reserves"
+            help="En plus des dividendes pris sur le bénéfice distribuable, qui se distribue en priorité. La décision nomme le poste de réserves prélevé (C. com. art. L. 232-11)."
+            hint={context.balances.freeReservesCents !== undefined ? <>Autres réserves&nbsp;: <Amount value={euros(context.balances.freeReservesCents)} /></> : undefined}
+          >
+            <Controller
+              control={control}
+              name="allocation.fromReservesCents"
+              render={({ field }) => <AmountInput id="alloc-from-reserves" value={field.value ?? 0} onValueChange={(c) => field.onChange(c ?? 0)} />}
+            />
+          </Field>
           {pack.plan.errors.length > 0 && pack.resultCents !== 0 ? <p className="text-destructive text-sm sm:col-span-2">{pack.plan.errors.join(' ')}</p> : null}
           {pack.resultCents > 0 ? (
             <p className="text-muted-foreground text-sm sm:col-span-2">

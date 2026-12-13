@@ -122,6 +122,9 @@ function euroPlan(plan: AllocationPlan) {
     distributable: plan.distributableCents / 100,
     dividends: plan.dividendsCents / 100,
     otherReserves: plan.otherReservesCents / 100,
+    statutoryReserves: plan.statutoryReservesCents / 100,
+    fromReserves: plan.fromReservesCents / 100,
+    maxDistribution: plan.maxDistributionCents === null ? null : plan.maxDistributionCents / 100,
     priorLossesCleared: plan.priorLossesClearedCents / 100,
     retainedEarnings: plan.retainedEarningsCents / 100,
     lines: plan.lines.map((l) => ({ account: l.code, debit: l.debitCents / 100, credit: l.creditCents / 100 })),
@@ -143,12 +146,14 @@ const allocateInput = {
   date: isoDate.describe("Date of the shareholders' meeting (assemblée) that voted the allocation, in that fiscal year."),
   dividends: euros.optional().describe('Dividends voted, in euros (default 0).'),
   otherReserves: euros.optional().describe('Amount put to other reserves (autres réserves), in euros (default 0).'),
+  statutoryReserves: euros.optional().describe('Amount the statuts send to reserves (réserves statutaires, account 1063), taken before the distributable profit, in euros (default 0).'),
+  fromReserves: euros.optional().describe('Distribution drawn on the autres réserves (account 1068), on top of the dividends taken on the distributable profit (Code de commerce art. L. 232-11, al. 2), in euros (default 0).'),
 }
 
 const allocateResultTool = fullControlTool({
   name: 'allocate_result',
   title: 'Affecter le résultat',
-  description: `Books the allocation of the previous year's result (affectation du résultat) voted by the shareholders: legal reserve when required (Code de commerce art. L. 232-10), dividends, other reserves, retained earnings (report à nouveau), as one validated OD entry. Refused when the result is already allocated. ${ACTS_AS_USER} ${TWO_STEP} The dry run shows the balances, the allocation plan and its entry lines.`,
+  description: `Books the allocation of the previous year's result (affectation du résultat) voted by the shareholders: legal reserve when required (Code de commerce art. L. 232-10), statutory reserves, dividends within the distributable profit and, when asked, a distribution drawn on the other reserves (art. L. 232-11), other reserves, retained earnings (report à nouveau), as one validated OD entry. Refused when the distribution would bring the equity below the capital plus the non-distributable reserves (art. L. 232-11, al. 3). Refused when the result is already allocated. ${ACTS_AS_USER} ${TWO_STEP} The dry run shows the balances, the allocation plan and its entry lines.`,
   input: allocateInput,
   permission: { closing: ['execute'] },
   amounts: 'euros',
@@ -157,10 +162,12 @@ const allocateResultTool = fullControlTool({
   targetState: ({ companyId, fiscalYearId }) => [companyLock(companyId), ...fiscalYearTargets(companyId, fiscalYearId)],
   confirmation: true,
   destructive: true,
-  async preview({ companyId, fiscalYearId, dividends, otherReserves }) {
+  async preview({ companyId, fiscalYearId, dividends, otherReserves, statutoryReserves, fromReserves }) {
     const preview = await previewResultAllocation(companyId, fiscalYearId, {
       dividendsCents: cents(dividends, 'Dividendes'),
       otherReservesCents: cents(otherReserves, 'Autres réserves'),
+      statutoryReservesCents: cents(statutoryReserves, 'Réserves statutaires'),
+      fromReservesCents: cents(fromReserves, 'Prélèvement sur les réserves'),
     })
     return {
       fiscalYear: preview.fiscalYear.year,
@@ -171,16 +178,19 @@ const allocateResultTool = fullControlTool({
         capital: preview.balances.capitalCents / 100,
         retainedEarnings: preview.balances.retainedEarningsCents / 100,
         priorLosses: preview.balances.priorLossesCents / 100,
+        freeReserves: (preview.balances.freeReservesCents ?? 0) / 100,
       },
       plan: euroPlan(preview.plan),
     }
   },
-  async execute({ companyId, fiscalYearId, date, dividends, otherReserves }, { access }) {
+  async execute({ companyId, fiscalYearId, date, dividends, otherReserves, statutoryReserves, fromReserves }, { access }) {
     const fiscalYear = await ownedFiscalYear(companyId, fiscalYearId)
     const result = await allocateResult(companyId, fiscalYear.id, {
       date,
       dividendsCents: cents(dividends, 'Dividendes'),
       otherReservesCents: cents(otherReserves, 'Autres réserves'),
+      statutoryReservesCents: cents(statutoryReserves, 'Réserves statutaires'),
+      fromReservesCents: cents(fromReserves, 'Prélèvement sur les réserves'),
       userId: access.user.id,
     })
     return { entryId: result.entryId, entryNumber: result.entryNumber, plan: euroPlan(result.plan) }
