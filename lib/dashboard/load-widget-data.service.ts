@@ -125,6 +125,7 @@ async function loadPreviousPeriod(companyId: string, fy: FiscalYear, reference: 
   const balances = await getAllAccountBalances(companyId, { startDate: previous.startDate, endDate }, previous.id, true)
   const summary = summarizeLedger(
     balances.map((b) => ({ code: b.code, debitCents: requireCents(b.debit), creditCents: requireCents(b.credit) })),
+    calendarDayOf(previous.startDate) as string,
   )
   return {
     year: previous.year,
@@ -163,7 +164,7 @@ async function loadLedger(companyId: string, fy: FiscalYear, ctx: LoadContext): 
   return {
     fiscalYear: fiscalYearRef(fy),
     asOf: calendarDayOf(reference) as string,
-    summary: summarizeLedger(accounts),
+    summary: summarizeLedger(accounts, calendarDayOf(fy.startDate) as string),
     previous,
     bank,
   }

@@ -23,6 +23,8 @@
 
 import { CREDIT, DEBIT, collectedVatLine, exemptionToday, frenchPercent, labelMatches, noVatLine, operationTypeMatches, normalRateArticle, pcgListAccount, reverseChargeArticles, selfAssessedLine, templateVatRates, type RuleTemplate } from '../template'
 import { SOURCES } from './sources'
+import { listedAccountFor } from '@kledg/law'
+import { inForce, lawToday } from '@/lib/utils/law-format'
 
 /** The normal rate of today (vatRates of @kledg/law, read when the catalogue loads), for the copy. */
 const NORMAL = frenchPercent(templateVatRates().normal)
@@ -34,15 +36,23 @@ const SALE_WHY =
 
 const TRANSFER_WHY = `Un virement entre deux comptes de la société n'est pas une opération soumise à la TVA : il passe par le compte ${INTERNAL_TRANSFERS.code} « ${INTERNAL_TRANSFERS.label} ».`
 
-// LAW-MISSING: the account of an operation by its nature (a sale of services on 706 "Prestations de services", commissions of payment services on 6278 "Autres frais et commissions sur prestations de services", PCG art. 1121-1 and 1222-70): pcgAccount reads the label of a number, no function maps a nature to it
+/**
+ * 706 Prestations de services and 6278 Autres frais et commissions sur
+ * prestations de services, from the list of PCG art. 1121-1 by what they
+ * record (listedAccountFor of @kledg/law, read when the catalogue loads).
+ * Booking Stripe payments as services is Kledg's default.
+ */
+const SERVICES = inForce(listedAccountFor('services', lawToday()), 'PCG art. 1121-1').account.number
+const SERVICE_FEES = inForce(listedAccountFor('otherServiceFees', lawToday()), 'PCG art. 1121-1').account.number
+
 export const STRIPE_TEMPLATES: RuleTemplate[] = [
   {
     id: 'stripe-paiements',
     name: 'Paiements reçus sur Stripe',
     category: 'stripe',
-    description: `Paiements de vos clients sur le compte Stripe, au montant payé (frais à part), en ventes de prestations de services (706) à ${NORMAL}\u00a0%. Un paiement Checkout ou Payment Link dont Stripe a calculé la taxe est passé avant, avec cette taxe, par taux et par pays\u00a0: la règle ne prend que les autres.`,
+    description: `Paiements de vos clients sur le compte Stripe, au montant payé (frais à part), en ventes de prestations de services (${SERVICES}) à ${NORMAL}\u00a0%. Un paiement Checkout ou Payment Link dont Stripe a calculé la taxe est passé avant, avec cette taxe, par taux et par pays\u00a0: la règle ne prend que les autres.`,
     conditions: [CREDIT, operationTypeMatches('^stripe\\.(charge|payment)$', 'Paiement reçu sur le compte Stripe')],
-    lines: [collectedVatLine('706')],
+    lines: [collectedVatLine(SERVICES)],
     vat: { treatment: 'collected', why: SALE_WHY },
     sources: [SOURCES.standardRate],
     samples: { match: ['Paiement', 'Paiement : Subscription creation'], operationType: 'stripe.charge' },
@@ -51,9 +61,9 @@ export const STRIPE_TEMPLATES: RuleTemplate[] = [
     id: 'stripe-remboursements',
     name: 'Remboursements Stripe',
     category: 'stripe',
-    description: `Remboursements à vos clients depuis le compte Stripe\u00a0: ils annulent la vente et sa TVA à ${NORMAL}\u00a0% (706). Le remboursement d’un paiement passé avec la taxe de Stripe reprend cette taxe, avant la règle.`,
+    description: `Remboursements à vos clients depuis le compte Stripe\u00a0: ils annulent la vente et sa TVA à ${NORMAL}\u00a0% (${SERVICES}). Le remboursement d’un paiement passé avec la taxe de Stripe reprend cette taxe, avant la règle.`,
     conditions: [DEBIT, operationTypeMatches('^stripe\\.(refund|payment_refund)$', 'Remboursement depuis le compte Stripe')],
-    lines: [collectedVatLine('706', 'debit')],
+    lines: [collectedVatLine(SERVICES, 'debit')],
     vat: { treatment: 'collected', why: `${SALE_WHY} Le remboursement réduit la TVA collectée.` },
     sources: [SOURCES.standardRate],
     samples: { match: ['Remboursement', 'Remboursement : REFUND FOR CHARGE'], operationType: 'stripe.refund' },
@@ -62,9 +72,9 @@ export const STRIPE_TEMPLATES: RuleTemplate[] = [
     id: 'stripe-commissions',
     name: 'Commissions Stripe',
     category: 'stripe',
-    description: 'Commissions que Stripe prend sur chaque paiement, remboursement ou conversion, en frais et commissions (6278).',
+    description: `Commissions que Stripe prend sur chaque paiement, remboursement ou conversion, en frais et commissions (${SERVICE_FEES}).`,
     conditions: [DEBIT, operationTypeMatches('^stripe\\.fee$', 'Frais Stripe sur une opération')],
-    lines: [noVatLine('6278')],
+    lines: [noVatLine(SERVICE_FEES)],
     vat: {
       treatment: 'none',
       why: `Commissions sur des services de paiement, exonérées (${exemptionToday({ kind: 'money_transfer' }).provision}) : Stripe les facture sans TVA aux comptes français. Si sa facture mensuelle mentionne l'autoliquidation, passez la ligne en TVA intracommunautaire.`,
@@ -76,9 +86,9 @@ export const STRIPE_TEMPLATES: RuleTemplate[] = [
     id: 'stripe-frais-logiciels',
     name: 'Frais des logiciels Stripe',
     category: 'stripe',
-    description: 'Frais de Stripe Billing, Radar ou Stripe Tax, prélevés sur le solde Stripe, en frais et commissions (6278).',
+    description: `Frais de Stripe Billing, Radar ou Stripe Tax, prélevés sur le solde Stripe, en frais et commissions (${SERVICE_FEES}).`,
     conditions: [DEBIT, operationTypeMatches('^stripe\\.service_fee$', 'Frais des logiciels Stripe')],
-    lines: [selfAssessedLine('6278', 'intracom')],
+    lines: [selfAssessedLine(SERVICE_FEES, 'intracom')],
     vat: {
       treatment: 'self-assessed',
       why: `Stripe facture ces services depuis l'Irlande, sans TVA, à une entreprise qui lui a donné son numéro de TVA : la société autoliquide ${NORMAL} % (${reverseChargeArticles()}), déductible et due dans la même écriture.`,

@@ -9,9 +9,9 @@
 
 import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
-import { socialContribution } from '@kledg/law'
+import { socialContributionRates } from '@kledg/law'
 import type { CorporateTaxView } from '@/lib/corporate-tax/load-corporate-tax.service'
-import { corporateTaxRates, held, lengthOf } from '@/lib/corporate-tax/rules'
+import { corporateTaxRates, held } from '@/lib/corporate-tax/rules'
 import { formatAmount } from '../utils'
 
 const styles = StyleSheet.create({
@@ -37,16 +37,10 @@ const frDay = (iso: string) => iso.split('-').reverse().join('/')
 /** A rate in basis points in French: "3,3 %". */
 const percent = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })}\u00a0%`
 
-/**
- * Rate of the contribution sociale on the IS on `asOf` (CGI art. 235 ter ZC, @kledg/law), basis points: read on an
- * IS of 1 000 000 € above the allowance of a twelve-month exercice not exempt.
- */
+/** Rate of the contribution sociale on the IS on `asOf` (CGI art. 235 ter ZC, socialContributionRates of @kledg/law), basis points. */
 function socialContributionBp(asOf: string): number {
-  const probe = (corporateTaxCents: number) =>
-    held(socialContribution({ asOf, corporateTaxCents, turnoverCents: 0, length: lengthOf({ months: 12, days: 365 }), capitalFullyPaidUp: false, heldByNaturalPersons75: false }), 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf)
-  const allowance = probe(0).allowanceCents
-  const r = probe(allowance + 100_000_000)
-  return Math.round((r.contributionCents * 10_000) / r.baseCents)
+  const rates = held(socialContributionRates({ asOf }), 'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)', asOf)
+  return Math.round(rates.ratePercent * 100)
 }
 
 function Row({ label, value }: { label: string; value: string }) {

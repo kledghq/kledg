@@ -25,7 +25,7 @@ import type { FECColumnMapping } from '@/lib/import/types'
 import type { FECLine } from '@/lib/import/fec/types'
 import { ValidationError } from '@/lib/accounting/errors'
 import { FEC_FIELDS, fecCharacterSetAllowed } from '@/lib/fec/format'
-import { fecDirectionConvention, fecFieldSpec, fecHeaderErrors, isFecDate, isFecNumber, type FecPresentation } from '@kledg/law'
+import { fecDirectionConvention, fecDirectionSide, fecFieldSpec, fecHeaderErrors, isFecDate, isFecNumber, type FecPresentation } from '@kledg/law'
 import { parseAmount } from '@/lib/utils/money'
 import { isIsoDate } from '@/lib/utils/date'
 
@@ -94,15 +94,19 @@ function unquote(value: string): string {
   return trimmed
 }
 
+/** Sens values Kledg tolerates beyond those of the article: Débit / Crédit spelled out, and 1. */
+const TOLERATED_SENSE: Record<string, 'debit' | 'credit'> = { DEBIT: 'debit', DÉBIT: 'debit', '1': 'debit', CREDIT: 'credit', CRÉDIT: 'credit' }
+
 /**
  * Converts a "Montant" + "Sens" pair to Debit / Credit. Sens: D / C or
- * +1 / -1 (art. A47 A-1, X), Débit / Crédit tolerated. Returns null when the
- * sense is unknown.
+ * +1 / -1 (art. A47 A-1, X, fecDirectionSide of @kledg/law read on `asOf`),
+ * Débit / Crédit and 1 tolerated. Returns null when the sense is unknown.
  */
-function amountWithSense(amount: string, sense: string): { Debit: string; Credit: string } | null {
-  const s = sense.trim().toUpperCase()
-  if (s === 'D' || s === 'DEBIT' || s === 'DÉBIT' || s === '+1' || s === '1') return { Debit: amount, Credit: '0' }
-  if (s === 'C' || s === 'CREDIT' || s === 'CRÉDIT' || s === '-1') return { Debit: '0', Credit: amount }
+function amountWithSense(amount: string, sense: string, asOf: string): { Debit: string; Credit: string } | null {
+  const read = fecDirectionSide({ asOf, value: sense })
+  const side = (read.applicable ? read.side : null) ?? TOLERATED_SENSE[sense.trim().toUpperCase()] ?? null
+  if (side === 'debit') return { Debit: amount, Credit: '0' }
+  if (side === 'credit') return { Debit: '0', Credit: amount }
   return null
 }
 
@@ -221,7 +225,8 @@ export function parseFecFile(content: string, columnMapping?: FECColumnMapping):
     }
     if (withSense) {
       directions.push(unquote(values[sensIndex] ?? ''))
-      const converted = amountWithSense(unquote(values[montantIndex] ?? ''), unquote(values[sensIndex] ?? ''))
+      const entryDate = line.EcritureDate
+      const converted = amountWithSense(unquote(values[montantIndex] ?? ''), unquote(values[sensIndex] ?? ''), isFecDate(entryDate) ? isoOfFecDate(entryDate) : today())
       if (!converted) {
         reject(lineNumber, () => `Sens « ${unquote(values[sensIndex] ?? '')} » inconnu (attendu D ou C)`)
         continue

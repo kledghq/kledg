@@ -11,7 +11,7 @@
 import { accountNumber, pcgAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatSettlementAccounts } from '@kledg/law'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { lawAccountCodes } from '@/lib/reports/statements/law-placement'
-import { CASH_ACCOUNT_PREFIXES } from './cash-accounts'
+import { cashAccountPrefixes } from './cash-accounts'
 
 /** Debit minus credit of the accounts whose number starts with one of `prefixes`. */
 function debitBalance(accounts: readonly AccountTotals[], prefixes: readonly string[]): number {
@@ -114,7 +114,8 @@ export interface LedgerSummary {
   autresChargesCents: number
 }
 
-export function summarizeLedger(accounts: readonly AccountTotals[]): LedgerSummary {
+/** `fiscalYearStart` (yyyy-mm-dd): the first day of the fiscal year, the day the list of accounts is read on (today by default). */
+export function summarizeLedger(accounts: readonly AccountTotals[], fiscalYearStart?: string): LedgerSummary {
   const produitsCents = -classDebitBalance(accounts, 7)
   const chargesCents = classDebitBalance(accounts, 6)
   const ventesCents = creditBalance(accounts, MERCHANDISE_SALES)
@@ -133,7 +134,7 @@ export function summarizeLedger(accounts: readonly AccountTotals[]): LedgerSumma
     tvaCents: hasMovement(accounts, [TURNOVER_TAX_ACCOUNT]) ? creditBalance(accounts, [TURNOVER_TAX_ACCOUNT]) : null,
     creancesClientsCents: debitBalance(accounts, [CUSTOMER_ACCOUNT]),
     dettesFournisseursCents: creditBalance(accounts, [SUPPLIER_ACCOUNT]),
-    banqueCents: debitBalance(accounts, CASH_ACCOUNT_PREFIXES),
+    banqueCents: debitBalance(accounts, cashAccountPrefixes(fiscalYearStart)),
     chargesParPoste,
     autresChargesCents: chargesCents - postsCents,
   }

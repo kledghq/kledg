@@ -24,6 +24,7 @@
 
 import {
   fecDirectionConvention,
+  fecDirectionSide,
   fecEntryOrder,
   fecFieldSpec,
   fecFileName as lawFecFileName,
@@ -31,7 +32,7 @@ import {
   fecLineErrors,
   fecPairedFields,
   isFecDate,
-  isFecNumber,
+  fecNumberValue,
   recordingChronology,
   type FecPresentation,
 } from '@kledg/law'
@@ -75,18 +76,15 @@ const MAX_ISSUES = 500
 const isoOfFecDate = (value: string) => `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`
 
 /**
- * Cents of a FEC number (XII 2°, isFecNumber of @kledg/law: "1234,56",
- * signed by its first or last character: "-3", "3-"); null beyond the
- * cent, which Kledg cannot hold (a product limit, not the text's).
+ * Cents of a FEC number (XII 2°, fecNumberValue of @kledg/law: "1234,56",
+ * signed by its first or last character: "-3", "3-"); null when it is not
+ * a FEC number or its value goes beyond the cent, which Kledg cannot hold
+ * (a product limit, not the text's).
  */
-function fecCents(value: string): bigint | null {
-  if (!isFecNumber(value)) return null
-  const m = /^([+-]?)(\d+)(?:,(\d+))?([+-]?)$/.exec(value)
-  if (!m) return null
-  const fraction = m[3] ?? ''
-  if (fraction.length > 2) return null
-  const cents = BigInt(m[2]) * BigInt(100) + BigInt(fraction.padEnd(2, '0') || '0')
-  return m[1] === '-' || m[4] === '-' ? -cents : cents
+function fecCents(value: string, asOf: string): bigint | null {
+  const read = fecNumberValue({ asOf, value })
+  if (!read || !read.applicable || read.cents === null) return null
+  return BigInt(read.cents)
 }
 
 /** Splits a FEC into records (CR, LF or CR/LF), dropping the trailing empty record. */
@@ -271,7 +269,7 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     for (const field of amountFields) {
       const value = at(values, field)
       if (value === '') continue
-      const cents = fecCents(value)
+      const cents = fecCents(value, asOf)
       if (cents === null) {
         readable = false
         if (!lineCheck.applicable || !lineCheck.errors.some((e) => e.field === field)) {
@@ -285,10 +283,13 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     if (presentation === 'amountDirection' && readable && debit !== null) {
       const sens = at(values, 'Sens')
       directions.push(sens)
-      if (sens === 'C' || sens === '-1') {
+      // The side of the Sens value (X): D or +1 debit, C or -1 credit (fecDirectionSide)
+      const direction = fecDirectionSide({ asOf, value: sens })
+      const side = direction.applicable ? direction.side : null
+      if (side === 'credit') {
         credit = debit
         debit = BigInt(0)
-      } else if (sens === 'D' || sens === '+1') {
+      } else if (side === 'debit') {
         credit = BigInt(0)
       } else {
         debit = null

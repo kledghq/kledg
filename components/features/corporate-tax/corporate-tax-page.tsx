@@ -26,8 +26,8 @@ import type { CheckSeverity } from '@/lib/corporate-tax/checks'
 import type { ManualLine, ManualKind } from '@/lib/corporate-tax/adjustments'
 import type { AcomptePaid } from '@/lib/corporate-tax/acomptes'
 import type { CorporateTaxEntryResult } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
-import { formatBp, formatEuros as formatLawEuros, formatLawDay } from '@/lib/utils/law-format'
-import { corporateTaxAccounts } from '@kledg/law'
+import { formatBp, formatEuros as formatLawEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
+import { corporateTaxAccounts, rentalIncomeContribution } from '@kledg/law'
 import { article39WaiverWindow, corporateTaxRates, deficitFigures, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures } from './is-law-figures'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
@@ -696,6 +696,7 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
   const instalments = instalmentFigures(dueOn)
   const form = instalmentFormFigures(dueOn.slice(0, 4))
   const contribution = socialContributionInstalmentFigures(dueOn)
+  const rental = schedule.rentalContribution ? rentalIncomeContribution({ asOf: dueOn, baseCents: schedule.rentalContribution.rentsCents }) : null
   return (
     <Card>
       <CardHeader>
@@ -757,8 +758,8 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
         ) : null}
         {schedule.rentalContribution ? (
           <p className="text-muted-foreground mt-2 text-xs">
-            {/* LAW-MISSING: contribution sur les revenus locatifs itself, CGI art. 234 nonies and 1681 quater A (rate and threshold read here from the 2571-SD notice through isInstalment2571) */}
-            Contribution sur les revenus locatifs (ligne B01)&nbsp;: {form ? formatBp(form.b01Bp) : '?'} de <Amount value={euros(schedule.rentalContribution.rentsCents)} /> de loyers, soit <Amount value={euros(schedule.rentalContribution.grossCents)} />
+            {/* The rate from rentalIncomeContribution (CGI art. 234 quindecies) on the rents; the 100 € threshold from the 2571-SD notice (isInstalment2571Rates: CGI art. 1681 quater A is not in @kledg/law) */}
+            Contribution sur les revenus locatifs (ligne B01)&nbsp;: {rental?.applicable ? formatPercent(rental.ratePercent) : form ? formatBp(form.b01Bp) : '?'} de <Amount value={euros(schedule.rentalContribution.rentsCents)} /> de loyers, soit <Amount value={euros(schedule.rentalContribution.grossCents)} />
             {schedule.rentalContribution.payableCents > 0 ? <>, un acompte unique à verser avec le dernier acompte.</> : <>&nbsp;: pas d’acompte, le montant ne dépasse pas {form?.b01FreeUpToCents != null ? formatLawEuros(form.b01FreeUpToCents) : 'le seuil du relevé'}.</>}
           </p>
         ) : null}

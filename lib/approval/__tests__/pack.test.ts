@@ -666,7 +666,8 @@ describe('filing checklist (L232-22, L232-23)', () => {
     expect(md).toContain("- [ ] Proposition d'affectation du résultat et décision d'affectation votée")
     expect(md).toContain("- [ ] En cas de refus d'approbation : une copie de la délibération, dans le même délai.")
     expect(md).toContain('formalites.entreprises.gouv.fr')
-    expect(md).toContain('R. 247-3')
+    expect(md).toContain(`cinquième classe (${eur(150_000)} au plus, ${eur(300_000)} en cas de récidive)`)
+    expect(md).toContain('Code de commerce, art. R247-3')
     expect(md).toContain('C. com., art. L232-22')
   })
 

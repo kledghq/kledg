@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import type { ParticipationsReport } from '@/lib/group/get-participations.service'
 import { formatBp, lawToday } from '@/lib/utils/law-format'
 import { participationThresholds } from '@/lib/group/periods'
+import { listedAccountFor, type ListedAccountRole } from '@kledg/law'
 import { ExportButtons, LoadError, ownership, useGroupReport, useReportUrl, SectionIntro } from './space'
 
 const cents = (value: number | null | undefined, signed = false) =>
@@ -29,17 +30,24 @@ export function GroupParticipationsSection() {
   )
 }
 
+/** The account of the list of PCG art. 1121-1 (932-1 before 2025) for a role, in the fiscal year opened on `asOf` (listedAccountFor of @kledg/law). */
+function listedNumber(role: ListedAccountRole, asOf: string): string {
+  const listed = listedAccountFor(role, asOf)
+  return listed.applicable ? listed.account.number : '?'
+}
+
 function ParticipationsTab({ report, loading }: { report: ParticipationsReport | null; loading: boolean }) {
   const bounds = participationThresholds(report?.fiscalYear.endDate ?? lawToday())
+  const yearStart = report?.fiscalYear.startDate ?? lawToday()
   return (
     <Card aria-busy={loading || undefined}>
       <CardHeader>
         <CardTitle>
           <h2>Filiales et participations</h2>
         </CardTitle>
-        {/* LAW-MISSING: the accounts of participation securities (261) and their impairment (2961), PCG list art. 1121-1: no function assigns them (provisionAccounts gives the 29 heading only) */}
+        {/* 261 and 2961 from the list of accounts of the fiscal year (listedAccountFor, PCG art. 1121-1) */}
         <CardDescription>
-          Les titres détenus par la holding (261, nets de la dépréciation 2961) et les chiffres de chaque filiale, pour le tableau des filiales et participations (formulaires 2059-G-SD ou
+          Les titres détenus par la holding ({listedNumber('participatingInterests', yearStart)}, nets de la dépréciation {listedNumber('participatingInterestsImpairment', yearStart)}) et les chiffres de chaque filiale, pour le tableau des filiales et participations (formulaires 2059-G-SD ou
           2033-G-SD, annexe).{' '}
           {bounds
             ? `Plus de ${formatBp(bounds.subsidiaryAboveBp)} du capital : filiale ; de ${formatBp(bounds.participationFromBp)} à ${formatBp(bounds.subsidiaryAboveBp)} : participation (Code de commerce, art. L233-1 et L233-2).`

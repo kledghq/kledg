@@ -64,7 +64,9 @@ export type FecField = (typeof FEC_FIELDS)[number]
 export type FecRecord = Record<FecField, string>
 
 // The zone separator comes from fecFieldSpec of @kledg/law (export.ts, validator.ts).
-// LAW-MISSING: record separator of the flat file (CR and/or LF), LPF art. A47 A-1, VI 1°: not in the A47 A-1 Catala
+// Kledg ends each record with CR/LF; fecLayout (export.ts) checks with
+// fecSeparators of @kledg/law (LPF art. A47 A-1, VI 1° a) that the
+// article allows it on the closing day.
 export const FEC_LINE_END = '\r\n'
 
 /** Journals holding the opening entries (écritures d'à-nouveaux). */

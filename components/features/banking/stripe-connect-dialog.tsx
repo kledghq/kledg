@@ -14,7 +14,7 @@ import { BANK_TRADEMARKS_NOTICE, STRIPE_API_KEYS_URL } from '@/lib/banking/links
 import { docsUrl } from '@/lib/docs-links'
 import { BankProviderLogo } from './bank-provider-logo'
 import { responseError } from './types'
-import { pcgAccount, vatRates } from '@kledg/law'
+import { listedAccountFor, pcgAccount, vatRates, type ListedAccountRole } from '@kledg/law'
 import { formatBp, lawToday } from '@/lib/utils/law-format'
 
 // LAW-MISSING: where a Stripe balance is booked (517 autres organismes financiers, cash, or 467 autres comptes débiteurs
@@ -46,6 +46,15 @@ const normalRate = (() => {
   const rates = vatRates({ asOf: lawToday(), territory: 'mainland' })
   return rates.applicable ? formatBp(rates.normalBp) : null
 })()
+
+/** The account of the list of PCG art. 1121-1 that records `role` today (listedAccountFor of @kledg/law): the accounts of the Stripe rules (lib/rules-library/catalog/stripe.ts). */
+function listedNumber(role: ListedAccountRole): string {
+  const listed = listedAccountFor(role, lawToday())
+  return listed.applicable ? listed.account.number : '?'
+}
+const SERVICES = listedNumber('services')
+const SERVICE_FEES = listedNumber('otherServiceFees')
+const INTERNAL_TRANSFERS = listedNumber('internalTransfers')
 
 type Granularity = 'payment' | 'payout'
 
@@ -264,7 +273,7 @@ export function StripeConnectDialog({ companyId, open, onOpenChange, onConnected
       for (const kept of stripe?.rules.kept ?? []) {
         if (kept.template.startsWith('Virements Stripe reçus')) {
           toast.warning(
-            `Votre règle « ${kept.rule} » passe déjà les virements de Stripe reçus en banque : avec le compte Stripe connecté, ils vont en 58 « Virements internes ». Changez son compte, sinon chaque virement est passé deux fois, en 58 côté Stripe et en 467 côté banque.`,
+            `Votre règle « ${kept.rule} » passe déjà les virements de Stripe reçus en banque : avec le compte Stripe connecté, ils vont en ${INTERNAL_TRANSFERS} « Virements internes ». Changez son compte, sinon chaque virement est passé deux fois, en ${INTERNAL_TRANSFERS} côté Stripe et en 467 côté banque.`,
           )
         }
       }
@@ -347,8 +356,10 @@ export function StripeConnectDialog({ companyId, open, onOpenChange, onConnected
           )}
           {editing ? null : (
             <p className="text-muted-foreground text-xs">
-              {/* LAW-MISSING: the accounts of the Stripe rules (706 services, 6278 bank charges, 58 internal transfers), PCG list art. 1121-1: no article assigns them; lib/rules-library/catalog/stripe.ts sets them. The rate is the normal rate of the law */}
-              Kledg ajoute aussi les règles Stripe&nbsp;: paiements en ventes (706{normalRate ? `, TVA ${normalRate}` : ''}), commissions (6278), frais des logiciels Stripe (6278, TVA autoliquidée), virements vers la banque (58). Modifiez-les dans Règles.
+              {/* The accounts of the Stripe rules from listedAccountFor (PCG art. 1121-1), the rate from vatRates */}
+              Kledg ajoute aussi les règles Stripe&nbsp;: paiements en ventes ({SERVICES}
+              {normalRate ? `, TVA ${normalRate}` : ''}), commissions ({SERVICE_FEES}), frais des logiciels Stripe ({SERVICE_FEES}, TVA autoliquidée), virements vers la banque ({INTERNAL_TRANSFERS}). Modifiez-les dans
+              Règles.
             </p>
           )}
         </form>

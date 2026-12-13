@@ -24,7 +24,7 @@
  * - confidentiality declaration (L232-25, R123-111-1).
  */
 
-import { dividendPaymentDeadline, legalReserve, priorDividendsRecall, sarlMeetingDocuments } from '@kledg/law'
+import { accountsConfidentialityDeclaration, dividendPaymentDeadline, legalReserve, priorDividendsRecall, sarlMeetingDocuments, sumptuaryExpensesApproval } from '@kledg/law'
 import type { AllocationPlan } from '@/lib/accounting/result-allocation/compute'
 import { accountsPreparedBy, type ApprovalRegime } from '../legal-regime'
 import { longDate, type ApprovalContext, type ApprovalPack, type DocumentId } from '../pack'
@@ -266,12 +266,14 @@ function resolutionBlocks(id: ResolutionId, input: Input, subject: string): Bloc
         },
       ]
       const nd = details.nonDeductibleExpensesCents
-      if (pack.subjectToCorporateTax && nd != null) {
+      // The meeting approves the global amount of the expenses of CGI art. 39, 4 (sumptuaryExpensesApproval of @kledg/law, CGI art. 223 quater)
+      const sumptuary = nd != null ? sumptuaryExpensesApproval({ asOf: context.fiscalYear.endDate, liableToCorporateTax: pack.subjectToCorporateTax, expensesCents: nd }) : null
+      if (sumptuary && !sumptuary.applicable) throw new Error(`No version of CGI art. 223 quater held on ${context.fiscalYear.endDate}`)
+      if (pack.subjectToCorporateTax && nd != null && sumptuary?.applicable) {
         blocks.push({
           kind: 'paragraph',
           text:
-            nd > 0
-              // LAW-MISSING: approval of the sumptuary expenses of CGI art. 39, 4 by the minutes, CGI art. 223 quater
+            sumptuary.meetingApproval
               ? `En application de l'article 223 quater du Code général des impôts, ${lower(subject)} approuve le montant global des dépenses et charges visées à l'article 39, 4 de ce code, soit ${eur(nd)}.`
               : `${subject} prend acte qu'aucune dépense ni charge visée à l'article 39, 4 du Code général des impôts n'a été engagée au cours de l'exercice.`,
         })
@@ -619,7 +621,8 @@ function managementReportDocument(input: Input): GeneratedDocument {
   blocks.push({ kind: 'heading', text: "Proposition d'affectation du résultat" })
   blocks.push(...allocationParagraphs(pack.plan, input, null))
   const nd = details.nonDeductibleExpensesCents
-  if (pack.subjectToCorporateTax && nd != null && nd > 0) {
+  const sumptuary = nd != null ? sumptuaryExpensesApproval({ asOf: context.fiscalYear.endDate, liableToCorporateTax: pack.subjectToCorporateTax, expensesCents: nd }) : null
+  if (nd != null && sumptuary?.applicable && sumptuary.meetingApproval) {
     blocks.push({ kind: 'heading', text: 'Dépenses non déductibles fiscalement' })
     blocks.push({ kind: 'paragraph', text: `Les dépenses et charges visées à l'article 39, 4 du Code général des impôts s'élèvent à ${eur(nd)} (CGI art. 223 quater).` })
   }
@@ -636,40 +639,50 @@ function managementReportDocument(input: Input): GeneratedDocument {
   }
 }
 
-// LAW-MISSING: content of the confidentiality or simplified publication declaration, C. com. L232-25 and R123-111-1 (model of the arrêté)
+/**
+ * The confidentiality or simplified publication declaration (C. com. L232-25,
+ * R123-111-1): its object and what the legal representative attests follow
+ * the model of the arrêté (accountsConfidentialityDeclaration of @kledg/law,
+ * A123-61-1 and annexes 1-5, 1-5-1, 1-5-2) on the day it is signed.
+ */
 function confidentialityDocument(input: Input): GeneratedDocument {
   const { context, details, pack } = input
   const regime = regimeOf(pack)
   const officer = officerList(details, regime)[0]
   const option = details.confidentiality
+  const signDate = details.filedOn ?? context.today
+  const model = accountsConfidentialityDeclaration({ asOf: signDate, category: option === 'full' ? 'micro' : option === 'income_statement' ? 'small' : 'medium' })
+  if (!model.applicable || model.model === null) throw new Error(`No model of the confidentiality declaration (C. com. A123-61-1) held on ${signDate}`)
   const definition =
     option === 'full'
       ? "de micro-entreprise au sens de l'article L. 123-16-1 du Code de commerce"
       : option === 'income_statement'
         ? "de petite entreprise au sens de l'article L. 123-16 du Code de commerce"
         : "de moyenne entreprise au sens de l'article L. 123-16 du Code de commerce"
-  const exclusions = ["qu'elle n'est pas une entité mentionnée à l'article L. 123-16-2 du Code de commerce"]
-  if (option === 'full') exclusions.push("que son activité ne consiste pas à gérer des titres de participations ou des valeurs mobilières")
-  else exclusions.push("qu'elle n'appartient pas à un groupe au sens de l'article L. 233-16 du Code de commerce")
-  const request =
-    option === 'full'
-      ? 'que les comptes annuels déposés ne soient pas rendus publics'
-      : option === 'income_statement'
-        ? 'que le compte de résultat déposé ne soit pas rendu public'
-        : 'que le bilan et l’annexe déposés soient rendus publics sous une forme simplifiée'
-  const signDate = details.filedOn ?? context.today
+  const exclusions: string[] = []
+  if (model.attestsOutsideL123_16_2) exclusions.push("qu'elle n'est pas une entité mentionnée à l'article L. 123-16-2 du Code de commerce")
+  if (model.attestsNotHoldingActivity) exclusions.push("que son activité ne consiste pas à gérer des titres de participations ou des valeurs mobilières")
+  if (model.attestsOutsideGroup) exclusions.push("qu'elle n'appartient pas à un groupe au sens de l'article L. 233-16 du Code de commerce")
+  const request = model.accountsNotPublic
+    ? 'que les comptes annuels déposés ne soient pas rendus publics'
+    : model.incomeStatementNotPublic
+      ? 'que le compte de résultat déposé ne soit pas rendu public'
+      : 'que le bilan et l’annexe déposés soient rendus publics sous une forme simplifiée'
   const blocks: Block[] = [
     {
       kind: 'paragraph',
       text: `Je soussigné(e) ${officer.name}, ${officer.role} de la société ${context.company.name}, déclare que la société répond, pour ${endLabel(context)}, à la définition ${definition}, ${exclusions.join(' et ')}.`,
     },
     { kind: 'paragraph', text: `En conséquence, conformément à l'article L. 232-25 du Code de commerce, je demande ${request}.` },
-    { kind: 'note', text: "Les comptes restent communiqués aux autorités judiciaires, aux autorités administratives et à la Banque de France. Le guichet unique propose le modèle de déclaration fixé par arrêté (C. com. art. R. 123-111-1) : ce document en reprend les éléments." },
+    {
+      kind: 'note',
+      text: `Les comptes restent communiqués aux autorités judiciaires, aux autorités administratives et à la Banque de France. Le guichet unique propose le modèle de déclaration fixé par arrêté (C. com. art. R. 123-111-1, ${model.sources.map((source) => source.label.replace(/^Code de commerce, /, '')).join(', ')})\u00a0: ce document en reprend les éléments.`,
+    },
     { kind: 'signatures', place: details.signatureCity, date: longDate(signDate), signers: [officer] },
   ]
   return {
     header: companyHeader(input),
-    title: option === 'simplified' ? 'Déclaration de publication simplifiée des comptes annuels' : 'Déclaration de confidentialité des comptes annuels',
+    title: model.simplifiedBalanceSheetAndNotes ? 'Déclaration de publication simplifiée des comptes annuels' : 'Déclaration de confidentialité des comptes annuels',
     subtitle: `Exercice clos le ${longDate(context.fiscalYear.endDate)}`,
     blocks,
     footer: `${context.company.name}, déclaration de confidentialité`,

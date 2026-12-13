@@ -44,6 +44,7 @@ import {
   cfeInstalment,
   corporateTaxBalanceDue,
   corporateTaxInstalmentDates,
+  corporateTaxInstalmentRates,
   corporateTaxReturnDue,
   feesReturnDue,
   feesReturnThreshold,
@@ -1004,9 +1005,17 @@ export function isAcompteDates(fy: DeadlineFiscalYear): string[] {
   return law.dueDates
 }
 
+/** The IS of reference up to which no acompte is due (CGI art. 1668, 1, corporateTaxInstalmentRates of @kledg/law), for an exercice opened on `asOf`. */
+function isInstalmentExemptUpTo(asOf: string): string {
+  const rates = corporateTaxInstalmentRates({ asOf })
+  if (!rates.applicable) throw new RangeError(`Kledg ne connaît pas le seuil des acomptes d'IS (CGI, art. 1668) en vigueur le ${formatIsoDateFr(asOf)}.`)
+  return nbspEuros(rates.exemptUpToCents)
+}
+
 /** Acomptes of the earliest exercice in Kledg: their reference IS is one Kledg does not hold (CGI art. 1668, 1). */
-export const ACOMPTE_REFERENCE_NOT_FOLLOWED_NOTE =
-  "Calculé sur l'impôt d'un exercice que Kledg ne suit pas : marquez l'acompte non dû si cet impôt ne dépassait pas 3 000 €, ou désactivez les acomptes d'IS dans les réglages des échéances."
+export function acompteReferenceNotFollowedNote(asOf: string): string {
+  return `Calculé sur l'impôt d'un exercice que Kledg ne suit pas\u00a0: marquez l'acompte non dû si cet impôt ne dépassait pas ${isInstalmentExemptUpTo(asOf)}, ou désactivez les acomptes d'IS dans les réglages des échéances.`
+}
 
 function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidate[] {
   const { company, settings } = input
@@ -1026,7 +1035,7 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
       const note = !exemption.applicable
         ? `Kledg ne connaît pas la rédaction de l'article 1668 du CGI en vigueur le ${formatIsoDateFr(fy.startDate)}\u00a0: vérifiez si les acomptes sont dus.`
         : index === 0
-          ? ACOMPTE_REFERENCE_NOT_FOLLOWED_NOTE
+          ? acompteReferenceNotFollowedNote(fy.startDate)
           : undefined
       isAcompteDates(fy).forEach((date, i) => {
         out.push({
@@ -1036,7 +1045,7 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
           postpone: true,
           label: `${ORDINALS[i]} acompte d'IS de ${exerciceLabel(fy)}`,
           note,
-          condition: "Si l'impôt de l'exercice de référence dépasse 3 000 €.",
+          condition: `Si l'impôt de l'exercice de référence dépasse ${isInstalmentExemptUpTo(fy.startDate)}.`,
           projected,
         })
       })

@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxInstalmentDates, cvaeChamberTax, cvaeInstalments, cvaeLiability, cvaeRate, feesReturnThreshold, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
+import { ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
@@ -89,7 +89,20 @@ const CFE_INSTALMENT = (() => {
   const dueOn = new Date(`${law.dueOn}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
   return { share: percent((law.instalmentCents / 100_000_000) * 100), dueOn }
 })()
-// LAW-MISSING: the franchise of 63 € of CGI art. 1586 septies is a boolean of cvaeDue, not an amount the summaries can quote
+/** The franchise of CGI art. 1586 septies (cvaeMinimumRules): no CVAE at or under this amount. */
+const CVAE_FRANCHISE_CENTS = lawAmount((year) => {
+  const law = cvaeMinimumRules({ year })
+  return law.applicable && law.franchiseProvided ? { applicable: true, thresholdCents: law.franchiseUpToCents } : { applicable: false }
+}, 'CGI art. 1586 septies')
+/** No payment when the total of a relevé 1329-AC does not exceed this (cvaeInstalment1329AcRates, the last millésime held). */
+const CVAE_RELEVE_EXEMPT_CENTS = lawAmount((year) => {
+  const form = cvaeInstalment1329AcRates({ millesime: year })
+  return form.available ? { applicable: true, thresholdCents: form.exemptUpToCents } : { applicable: false }
+}, 'relevé 1329-AC-SD')
+/** No IS instalment when the reference IS does not exceed this (CGI art. 1668, 1, corporateTaxInstalmentRates). */
+const IS_INSTALMENT_EXEMPT_CENTS = heldValue(corporateTaxInstalmentRates({ asOf: `${summaryYear}-01-01` }), 'CGI art. 1668, 1').exemptUpToCents
+/** Minimum capital of an SA (Code de commerce, art. L224-2, minimumShareCapital): the floor of the capital reduction of L225-248. */
+const SA_MINIMUM_CAPITAL_CENTS = heldValue(minimumShareCapital({ asOf: `${summaryYear}-01-01`, form: 'SA', shareCapitalCents: 0 }), 'Code de commerce, art. L224-2').minimumCents
 /** Taxe additionnelle of CGI art. 1600, III, 1 of a year, as a French percentage. */
 const chamberRate = (year: number) => percent(heldValue(cvaeChamberTax({ year, cvaeCents: 10_000 }), `CGI art. 1600 (${year})`).ratePercent)
 function percent(value: number | null): string {
@@ -189,7 +202,7 @@ const CGI_1679_SEPTIES = {
   label: 'CGI, art. 1679 septies (acomptes et solde de la CVAE)',
   url: `${LEGIFRANCE}LEGIARTI000042908204`,
 }
-const CGI_1586_SEPTIES = { label: 'CGI, art. 1586 septies (pas de CVAE de 63 € ou moins)', url: `${LEGIFRANCE}LEGIARTI000048846991` }
+const CGI_1586_SEPTIES = { label: `CGI, art. 1586 septies (pas de CVAE de ${euros(CVAE_FRANCHISE_CENTS)} ou moins)`, url: `${LEGIFRANCE}LEGIARTI000048846991` }
 const CGI_1600 = { label: 'CGI, art. 1600, III (taxe additionnelle à la CVAE)', url: `${LEGIFRANCE}LEGIARTI000053562172` }
 const FORM_1329_AC = {
   label: 'impots.gouv.fr : relevé d’acompte 1329-AC-SD 2026',
@@ -228,12 +241,12 @@ const L225_248 = { label: 'Code de commerce, art. L225-248 (SA, et SAS par L227-
 const R223_37 = { label: 'Code de commerce, art. R223-37 (seuil de capital, SARL)', url: `${LEGIFRANCE}LEGIARTI000047883222` }
 const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital, SA et SAS)', url: `${LEGIFRANCE}LEGIARTI000047883225` }
 
-// LAW-MISSING (summaries below): IS 3 000 € (corporateTaxInstalment holds it but returns no threshold) and first-exercice dispense (instalmentExemption, a boolean);
-// second working day after 1 May (vatReturnDueDate, corporateTaxReturnDue, cvaeDeclarationDue return a day, not the rule); CVAE 500 000 € and
-// 63 € (cvaeDue, booleans), 750 € (cvaeInstalment1329Ac, on a relevé's figures); 2502 days, sixty days, six months (payrollTaxAnnualReturnDueDate,
-// a day); approval six months (accountsApprovalDeadline) and filing one or two months (accountsFiling), days; four months, two exercices,
-// 1 % and 37 000 € (equityBelowHalfCapital, minimumShareCapital); DAS2 fines of 15 € and 50 % (CGI art. 1736, 1738), 50 beneficiaries and the
-// end of the CVAE in 2030 (LF 2025 art. 62): no function; CFE 15 December is doctrine (BOI-IF-CFE-40-10)
+// LAW-MISSING (summaries below): first-exercice dispense of the IS instalments (instalmentExemption, a boolean);
+// second working day after 1 May (vatReturnDueDate, corporateTaxReturnDue, cvaeDeclarationDue return a day, not the rule);
+// 2502 days, sixty days, six months (payrollTaxAnnualReturnDueDate, a day); approval six months (accountsApprovalDeadline)
+// and filing one or two months (accountsFiling), days; four months, two exercices and 1 % of the balance sheet total
+// (equityBelowHalfCapital gives the threshold only for a balance sheet); DAS2 fines of 15 € and 50 % (CGI art. 1736, 1738),
+// 50 beneficiaries and the end of the CVAE in 2030 (LF 2025 art. 62): no function; CFE 15 December is doctrine (BOI-IF-CFE-40-10)
 export const RULES = {
   'tva-ca3': {
     id: 'tva-ca3',
@@ -264,7 +277,7 @@ export const RULES = {
     category: 'is',
     form: '2571',
     summary:
-      `L'impôt sur les sociétés se paie par quatre acomptes, au plus tard les ${IS_DAYS_DECEMBER}. L'ordre suit la date de clôture (tableau du BOFiP) : par exemple ${IS_DAYS_DECEMBER.replace(' et ', ' puis ')} pour une clôture entre le 20 novembre et le 19 février, ${IS_DAYS_MARCH.replace(' et ', ' puis ')} pour une clôture entre le 20 février et le 19 mai. Un exercice plus court compte autant d'acomptes que d'échéances trimestrielles qu'il contient. Pas d'acompte quand l'impôt de référence ne dépasse pas 3 000 €, ni pendant le premier exercice d'une société nouvelle ou nouvellement soumise à l'impôt sur les sociétés, de plein droit ou sur option (après l'impôt sur le revenu).`,
+      `L'impôt sur les sociétés se paie par quatre acomptes, au plus tard les ${IS_DAYS_DECEMBER}. L'ordre suit la date de clôture (tableau du BOFiP) : par exemple ${IS_DAYS_DECEMBER.replace(' et ', ' puis ')} pour une clôture entre le 20 novembre et le 19 février, ${IS_DAYS_MARCH.replace(' et ', ' puis ')} pour une clôture entre le 20 février et le 19 mai. Un exercice plus court compte autant d'acomptes que d'échéances trimestrielles qu'il contient. Pas d'acompte quand l'impôt de référence ne dépasse pas ${euros(IS_INSTALMENT_EXEMPT_CENTS)}, ni pendant le premier exercice d'une société nouvelle ou nouvellement soumise à l'impôt sur les sociétés, de plein droit ou sur option (après l'impôt sur le revenu).`,
     sources: [CGI_1668, BOI_IS_ACOMPTES],
   },
   'is-solde': {
@@ -296,7 +309,7 @@ export const RULES = {
     category: 'cvae',
     form: '1330-CVAE',
     summary:
-      `La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de ${euros(CVAE_DECLARATION_CENTS)} de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de 500 000 €. Elle est déposée le deuxième jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de 2030 (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de 2029, déposée en 2030.`,
+      `La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de ${euros(CVAE_DECLARATION_CENTS)} de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de ${euros(CVAE_ZERO_RATE_BELOW_CENTS)}. Elle est déposée le deuxième jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de 2030 (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de 2029, déposée en 2030.`,
     sources: [CVAE_PAGE, CVAE_2026, BOI_CVAE_DECLA, LF_2025_ART_62],
   },
   'cvae-acompte': {
@@ -304,7 +317,7 @@ export const RULES = {
     category: 'cvae',
     form: '1329-AC',
     summary:
-      `Quand la CVAE de l'année précédente dépasse ${euros(CVAE_INSTALMENT_CENTS)}, deux acomptes de ${CVAE_INSTALMENT_SHARE} de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les 15 juin et 15 septembre avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (${chamberRate(2026)} de l'acompte en 2026, ${chamberRate(2027)} en 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas 750 €. Plus d'acompte à partir de 2030, année de la suppression de la CVAE.`,
+      `Quand la CVAE de l'année précédente dépasse ${euros(CVAE_INSTALMENT_CENTS)}, deux acomptes de ${CVAE_INSTALMENT_SHARE} de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les 15 juin et 15 septembre avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (${chamberRate(2026)} de l'acompte en 2026, ${chamberRate(2027)} en 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas ${euros(CVAE_RELEVE_EXEMPT_CENTS)}. Plus d'acompte à partir de 2030, année de la suppression de la CVAE.`,
     sources: [CGI_1679_SEPTIES, CGI_1600, FORM_1329_AC, LF_2025_ART_62],
   },
   'cvae-solde': {
@@ -312,7 +325,7 @@ export const RULES = {
     category: 'cvae',
     form: '1329-DEF',
     summary:
-      `Le solde de la CVAE d'une année, ou toute la CVAE en l'absence d'acompte, est payé avec la déclaration de liquidation 1329-DEF au plus tard le deuxième jour ouvré qui suit le 1er mai de l'année suivante. Pas de CVAE sous ${euros(CVAE_ZERO_RATE_BELOW_CENTS)} de chiffre d'affaires, ni quand son montant ne dépasse pas 63 €. La taxe additionnelle pour frais de chambres de commerce et d'industrie se liquide sur la même déclaration (${chamberRate(2025)} de la CVAE de 2025, ${chamberRate(2026)} de celle de 2026, ${chamberRate(2027)} de celle de 2027, sauf exonération). La dernière 1329-DEF est celle de 2029.`,
+      `Le solde de la CVAE d'une année, ou toute la CVAE en l'absence d'acompte, est payé avec la déclaration de liquidation 1329-DEF au plus tard le deuxième jour ouvré qui suit le 1er mai de l'année suivante. Pas de CVAE sous ${euros(CVAE_ZERO_RATE_BELOW_CENTS)} de chiffre d'affaires, ni quand son montant ne dépasse pas ${euros(CVAE_FRANCHISE_CENTS)}. La taxe additionnelle pour frais de chambres de commerce et d'industrie se liquide sur la même déclaration (${chamberRate(2025)} de la CVAE de 2025, ${chamberRate(2026)} de celle de 2026, ${chamberRate(2027)} de celle de 2027, sauf exonération). La dernière 1329-DEF est celle de 2029.`,
     sources: [CGI_1679_SEPTIES, CVAE_SECTION, CGI_1586_SEPTIES, CGI_1600, LF_2025_ART_62],
   },
   'cfe-acompte': {
@@ -408,7 +421,7 @@ export const RULES = {
     category: 'juridique',
     form: 'Capitaux propres inférieurs à la moitié du capital',
     summary:
-      "Depuis le 11 mars 2023, quand les capitaux propres ne sont pas reconstitués à la clôture du deuxième exercice suivant celui de la constatation des pertes et que le capital social dépasse 1\u00a0% du total du bilan de la dernière clôture (ou, pour une SA, son capital minimal de 37\u00a0000\u00a0€ s'il est plus élevé), la société ramène son capital à ce seuil au plus tard à la clôture du deuxième exercice suivant cette échéance.",
+      `Depuis le 11 mars 2023, quand les capitaux propres ne sont pas reconstitués à la clôture du deuxième exercice suivant celui de la constatation des pertes et que le capital social dépasse 1\u00a0% du total du bilan de la dernière clôture (ou, pour une SA, son capital minimal de ${euros(SA_MINIMUM_CAPITAL_CENTS)} s'il est plus élevé), la société ramène son capital à ce seuil au plus tard à la clôture du deuxième exercice suivant cette échéance.`,
     sources: [L223_42, R223_37, L225_248, R225_166_1],
   },
 } as const satisfies Record<string, DeadlineRule>
