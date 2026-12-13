@@ -55,7 +55,7 @@
  * particular value added of the companies of box D0.
  */
 
-import { cetCap, cvaeChamberTax, cvaeDue, cvaeInstalment1329Ac, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeValueAddedCap, taxBaseRounding, taxRoundedToEuro } from '@kledg/law'
+import { cetCap, cvae, cvaeChamberTax, cvaeDue, cvaeInstalment1329Ac, cvaeInstalments, cvaeLiability, cvaeLiquidation1329Def, cvaeRate, cvaeValueAddedCap, taxBaseRounding, taxRoundedToEuro } from '@kledg/law'
 
 // LAW-MISSING: dispense of an instalment of CVAE of 750 € at most for the years whose relevé 1329-AC @kledg/law does not hold (it holds 2025 and 2026, line 19; no article holds the rule)
 /**
@@ -184,7 +184,7 @@ interface Base {
   grossCents: number
 }
 
-// LAW-MISSING: boxes B to E of the 1329 for the years @kledg/law holds no form of (it holds 1329-DEF and 1329-AC 2025 and 2026), CGI art. 1586 sexies and 1586 quater
+// LAW-MISSING: the box layout of the 1329 (B to E) for the years @kledg/law holds no form of (it holds 1329-DEF and 1329-AC 2025 and 2026); the amounts come from cvaeRate, cvaeValueAddedCap and cvae (CGI art. 1586 sexies and 1586 quater)
 /** Boxes B to E, shared by the liquidation and the instalments; null when the law holds no rule for the year. */
 function baseOf(year: number, turnoverCents: number, turnoverAnnualCents: number, valueAddedCents: number, noValueAddedCap = false): Base | null {
   const rate = cvaeRate({ year, turnoverCents: roundToEuro(turnoverAnnualCents, year) })
@@ -195,8 +195,10 @@ function baseOf(year: number, turnoverCents: number, turnoverAnnualCents: number
   const capCents = noValueAddedCap ? 0 : roundToEuro(cap.capCents, year)
   const capped = !noValueAddedCap && producedCents > capCents
   const keptCents = capped ? capCents : producedCents
-  // The rate has at most three decimals (0,375 % in 2023): thousandths of a percent.
-  const grossCents = keptCents > 0 ? shareToEuro(keptCents, Math.round(rate.ratePercent * 1000), 100_000, year) : 0
+  // Box E: the value added kept x the rate of art. 1586 quater (`cvae`, to the cent), rounded to the euro like the boxes.
+  const gross = cvae({ year, turnoverCents: roundToEuro(turnoverAnnualCents, year), valueAddedCents: Math.max(keptCents, 0) })
+  if (!gross.applicable) return null
+  const grossCents = keptCents > 0 ? roundToEuro(gross.beforeReliefCents, year) : 0
   return { ratePercent: rate.ratePercent, reliefCents: rate.reliefCents, producedCents, capCents, capped, keptCents, grossCents }
 }
 

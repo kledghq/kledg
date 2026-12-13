@@ -129,3 +129,12 @@ describe('form 2033-E-SD of the millésime 2025', () => {
     expect(cellByBox(form2026, '116')).toBeUndefined()
   })
 })
+
+describe('form 2033-E-SD of a year closing after the CVAE (GAPS 182)', () => {
+  it('leaves the CVAE cadre out for an exercice closed in 2030, without throwing', () => {
+    const form = buildValueAddedForm(input({ fiscalYear: { startDate: '2030-01-01', endDate: '2030-12-31' } }))
+    expect(form.sections.map((s) => s.id)).not.toContain('cvae')
+    expect(form.warnings.join('\n')).toContain('La CVAE n’existe plus pour 2030')
+    expect(eurosOf(cellByBox(form, '137'))).not.toBeNull()
+  })
+})

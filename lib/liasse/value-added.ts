@@ -41,6 +41,7 @@
  */
 
 import type { FiscalYearDuration } from '@/lib/corporate-tax/rules'
+import { cvaeYearStatus } from '@/lib/local-taxes/cvae'
 import { cvaeTurnoverFullYear } from '@/lib/local-taxes/period'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -375,11 +376,14 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   const pending = [...(total1.pending ?? []), ...(total2.pending ?? []), ...(total3.pending ?? [])]
   const valueAdded: LiasseCell = { box: codes.valueAdded, label: 'Calcul de la valeur ajoutée (total 1 + total 2 - total 3)', value: eurosAmount(law.valueAdded), source: 'books', ...(pending.length ? { pending } : {}) }
 
-  // V. CVAE
-  const cvae = [
+  // V. CVAE: left out for a year the CVAE no longer exists (abolished from 2030, CGI art. 1586 ter to 1586 septies: no text of
+  // @kledg/law after its last year)
+  const year = Number(input.fiscalYear.endDate.slice(0, 4))
+  const abolished = cvaeYearStatus(year) === 'abolished'
+  const cvae = abolished ? [] : [
     manual(codes.cvae, 'Valeur ajoutée assujettie à la CVAE', 'La valeur ajoutée diminuée des exonérations de plein droit de CFE (articles 1449 à 1463 B du CGI) ; 0 si elle est négative.'),
     manual(codes.mono, 'Mono-établissement au sens de la CVAE (case à cocher)', 'Conditions de la notice 1330-CVAE-SD.'),
-    { ...cell(codes.turnover12, "Chiffre d'affaires de référence CVAE (report de la ligne du total 1, le cas échéant ajusté à 12 mois)", amount(cvaeTurnoverFullYear(Number(input.fiscalYear.endDate.slice(0, 4)), t1 * 100, input.duration), input.fiscalYear.endDate), 'books'), ...(total1.pending ? { pending: total1.pending } : {}) },
+    { ...cell(codes.turnover12, "Chiffre d'affaires de référence CVAE (report de la ligne du total 1, le cas échéant ajusté à 12 mois)", amount(cvaeTurnoverFullYear(year, t1 * 100, input.duration), input.fiscalYear.endDate), 'books'), ...(total1.pending ? { pending: total1.pending } : {}) },
     manual(codes.cvaeEmployees, 'Effectifs au sens de la CVAE', 'Notice 1330-CVAE-SD, répartition des salariés.'),
     manual(codes.groupTurnover, "Chiffre d'affaires du groupe économique (entreprises répondant aux conditions de détention fixées à l'article 223 A du CGI)", "Somme des chiffres d'affaires des sociétés du groupe économique."),
     cell(codes.periodStart, 'Période de référence : début', text(frDay(input.fiscalYear.startDate)), 'record', { note: "L'exercice de douze mois clos au cours de l'année d'imposition (notice 2033-NOT-SD)." }),
@@ -389,10 +393,9 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
 
   const turnover = readOf(codes.sales).cents
   // Due above the CVAE threshold (CGI art. 1586 ter) of the year of the closing, on the turnover brought to a full year (art. 1586 quinquies, II, `cvaeFullYearTurnover`)
-  const year = Number(input.fiscalYear.endDate.slice(0, 4))
-  const annual = cvaeTurnoverFullYear(year, Math.max(turnover, 0), input.duration)
-  const cvaeLaw = cvaeLiability({ year, turnoverCents: annual })
-  const required = !cvaeLaw.applicable || cvaeLaw.liable
+  const annual = abolished ? 0 : cvaeTurnoverFullYear(year, Math.max(turnover, 0), input.duration)
+  const cvaeLaw = abolished ? null : cvaeLiability({ year, turnoverCents: annual })
+  const required = !cvaeLaw?.applicable || cvaeLaw.liable
   const fields = (prefix: string, list: LiasseCell[]): LiasseRow[] => list.map((c, i) => ({ ...field(`${prefix}-${i}`, c), total: c.label.startsWith('Total') || c === valueAdded }))
   return {
     id: input.form.id,
@@ -410,12 +413,13 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
         rows: fields('charges', [purchases, stockDecrease, external, rents, taxes, otherCharges, capitalizedCharges, leasedDepreciation, losses, total3]),
       },
       { id: 'value-added', title: 'IV. Valeur ajoutée produite', columns: null, rows: fields('value-added', [valueAdded]) },
-      { id: 'cvae', title: 'V. Cotisation sur la valeur ajoutée des entreprises', columns: null, rows: fields('cvae', cvae) },
+      ...(abolished ? [] : [{ id: 'cvae', title: 'V. Cotisation sur la valeur ajoutée des entreprises', columns: null, rows: fields('cvae', cvae) }]),
     ],
     checks: [],
     warnings: [
       ...(t1 + t2 - t3 < 0 ? ['La valeur ajoutée calculée est négative : la valeur ajoutée assujettie à la CVAE se déclare alors pour 0.'] : []),
-      ...(cvaeLaw.applicable ? [] : [`Kledg ne connaît pas de seuil de CVAE (article 1586 ter du CGI) pour ${year} : le tableau est présenté comme exigé.`]),
+      ...(abolished ? [`La CVAE n’existe plus pour ${year} (CGI, art. 1586 ter et suivants) : le cadre V de la cotisation sur la valeur ajoutée est sans objet.`] : []),
+      ...(abolished || cvaeLaw?.applicable ? [] : [`Kledg ne connaît pas de seuil de CVAE (article 1586 ter du CGI) pour ${year} : le tableau est présenté comme exigé.`]),
     ],
     required: required
       ? { value: true, reason: null }
