@@ -155,6 +155,22 @@ describe.skipIf(!available)('delivery date, deposit invoices and write-off (Post
         }),
       ).rejects.toThrow(/CGI art\. 269, 2, d/)
     })
+
+    it('a deposit on an order of a fixed asset: 4091 during the year, not 238 (PCG art. 1214-40; GAPS 122)', async () => {
+      const invoice = await invoices.createInvoice(books.companyId, {
+        direction: 'PURCHASE',
+        tiersId: books.supplierId,
+        number: 'FA-11',
+        issueDate: '2026-03-02',
+        typeCode: '386',
+        lines: [line('Acompte machine', '1', 100_000, 2000, { nature: 'GOODS', fixedAsset: true, accountCode: '2154' })],
+      })
+      const posted = await posting.postInvoice(books.companyId, invoice.id)
+      const lines = sorted(await entryLines(posted.entryId))
+      expect(lines.filter(([code]) => code.startsWith('23'))).toEqual([])
+      expect(lines).toContainEqual(['4091', '1000', '0'])
+      expect(invoices.depositInvoiceNote('PURCHASE', '2026-03-02')).toContain('virez l’acompte au compte 238 (immobilisation corporelle) ou 237 (incorporelle)')
+    })
   })
 
   describe('delivery date', () => {

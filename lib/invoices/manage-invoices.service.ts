@@ -43,6 +43,7 @@
  *   due (CGI art. 269, 2, d, second paragraph).
  */
 
+import { purchaseInvoiceAccounts } from '@kledg/law'
 import { Prisma, type InvoiceDirection, type InvoiceOrigin } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
@@ -162,10 +163,13 @@ export function deliveryMention(input: { typeCode: string; issueDay: string; del
  * VAT is due, and what is left to do by hand on the final invoice.
  */
 export function depositInvoiceNote(direction: InvoiceDirection, day: string): string {
+  const advances = purchaseInvoiceAccounts('goodsOrServices').advancesPaid
+  const tangible = purchaseInvoiceAccounts('tangibleAsset').advancesAtYearEnd
+  const intangible = purchaseInvoiceAccounts('intangibleAsset').advancesAtYearEnd
   const due = `la TVA d’un acompte sur une livraison de biens est exigible à son encaissement (${vatCitation('goodsDue', day)}), comme celle d’un acompte sur une prestation`
   return direction === 'SALE'
     ? `Facture d’acompte : l’acompte est comptabilisé au compte 4191 (avances et acomptes reçus), pas en produits ; ${due}. Kledg la passe au compte 44571 quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte 4191 et reprend la TVA déjà collectée sur l’acompte.`
-    : `Facture d’acompte : l’acompte est comptabilisé au compte 4091 (avances et acomptes versés), ou 238 pour une immobilisation, pas en charges ; ${due} et déductible au même moment. Kledg la passe en TVA déductible quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte 4091 et reprend la TVA déjà déduite sur l’acompte.`
+    : `Facture d’acompte : l’acompte est comptabilisé au compte ${advances.number} (avances et acomptes versés), pas en charges, même pour une immobilisation ; ${due} et déductible au même moment. Kledg la passe en TVA déductible quand le règlement est enregistré. Sur la facture définitive, déduisez l’acompte : Kledg ne le fait pas, passez une écriture qui solde le compte ${advances.number} et reprend la TVA déjà déduite sur l’acompte. Pour une commande d’immobilisation encore en cours à la clôture, virez l’acompte au compte ${tangible?.number} (immobilisation corporelle) ou ${intangible?.number} (incorporelle) et contre-passez ce virement à l’ouverture de l’exercice suivant (PCG art. 1214-40) : Kledg ne le fait pas.`
 }
 
 /**
