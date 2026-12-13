@@ -22,6 +22,7 @@ import { cfeMinimum, cfeSchedule, cfeYearSituation, expectedCfeCharge, type CfeA
 import {
   computeCvae,
   cvaeAcomptes,
+  cvaeAbolishedFrom,
   cvaeMaxRateLabel,
   cvaeYearStatus,
   cvaeZeroRateBelowCents,
@@ -282,9 +283,7 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
     }
   }
   if (current.status === 'abolished') {
-    let firstAbolished = year
-    while (cvaeYearStatus(firstAbolished - 1) === 'abolished') firstAbolished -= 1
-    hints.push(`La CVAE est supprimée à partir de ${firstAbolished} (loi de finances pour 2025) : rien à déclarer ni à payer pour ${year}.`)
+    hints.push(`La CVAE est supprimée à partir de ${cvaeAbolishedFrom(year)} (loi de finances pour 2025) : rien à déclarer ni à payer pour ${year}.`)
   }
 
   // The value added of the plafonnement is the one kept for the CVAE, "corrigé pour correspondre à une année pleine" (CGI art. 1647 B sexies, I).

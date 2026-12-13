@@ -26,7 +26,7 @@ import type { CvaeAdjustment, LocalTaxesView } from '@/lib/local-taxes/load-loca
 import type { CfeEntryResult } from '@/lib/local-taxes/prepare-cfe-entry.service'
 import { formatBp, formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import { bankBalances, otherTaxAccounts } from '@kledg/law'
-import { cfeCreationFigures, cfeInstalmentFigures, cfeMinimumExemptUpTo, cvaeFigures, cvaeInstalmentFigures } from './local-tax-law-figures'
+import { cfeCreationFigures, cfeInstalmentFigures, cfeMinimumExemptUpTo, cvaeAbolishedIn, cvaeFigures, cvaeInstalmentFigures } from './local-tax-law-figures'
 
 const LOAD_ERROR = 'Les impôts locaux ne se sont pas chargés. Réessayez dans un instant.'
 const SAVE_ERROR = 'Les informations n’ont pas été enregistrées. Réessayez dans un instant.'
@@ -469,7 +469,7 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
                 value={<Amount value={euros(c.valueAdded.cents)} />}
                 hint={
                   c.valueAdded.capped
-                    ? law && law.lowCapPercent !== null && law.highCapPercent !== null && law.lowCapUpToCents !== null
+                    ? law
                       ? `Plafonnée à ${formatPercent(law.lowCapPercent)} du chiffre d’affaires, ${formatPercent(law.highCapPercent)} au-delà de ${formatEuros(law.lowCapUpToCents)} (CGI, art. 1586 sexies, I, 7).`
                       : 'Plafonnée selon le chiffre d’affaires (CGI, art. 1586 sexies, I, 7).'
                     : cvae.boxes.noValueAddedCap
@@ -487,7 +487,7 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
             </div>
             {c.minimumApplied ? (
               <p className="text-muted-foreground text-sm">
-                {law && law.minimumCents > 0 && law.minimumAboveCents !== null
+                {law && law.minimumAboveCents !== null
                   ? `En ${year}, la CVAE d’une entreprise dont le chiffre d’affaires dépassait ${formatEuros(law.minimumAboveCents)} ne pouvait pas être inférieure à la cotisation minimum de ${formatEuros(law.minimumCents)} (CGI, art. 1586 septies) : la CVAE de ${year} est portée à ce montant.`
                   : `La CVAE de ${year} est portée à la cotisation minimum (CGI, art. 1586 septies).`}
               </p>
@@ -531,7 +531,7 @@ function CvaeCard({ companyId, view, canWrite, onSaved }: { companyId: string; v
                 {cvae.acomptes.complementaryCents !== null ? (
                   <>
                     {' '}
-                    Acompte unique de contribution complémentaire, à verser au plus tard le {instalments ? formatLawDay(instalments.secondDueOn) : 'second acompte'}&nbsp;: <Amount value={euros(cvae.acomptes.complementaryCents)} /> (
+                    Acompte unique de contribution complémentaire, à verser au plus tard le {cvae.acomptes.complementaryDueOn ? formatLawDay(cvae.acomptes.complementaryDueOn) : 'jour du second acompte'}&nbsp;: <Amount value={euros(cvae.acomptes.complementaryCents)} /> (
                 {instalments?.complementaryPercent != null ? `${formatPercent(instalments.complementaryPercent)} de la CVAE retenue pour le second acompte` : 'sur la CVAE retenue pour le second acompte'}, loi n° 2025-127, art. 62).
                   </>
                 ) : null}
@@ -694,7 +694,7 @@ export function LocalTaxesPage({ companyId }: { companyId: string }) {
                 {view.years.map((y) => (
                   <SelectItem key={y} value={String(y)}>
                     {y}
-                    {y > 2029 ? ' (sans CVAE)' : ''}
+                    {cvaeAbolishedIn(y) ? ' (sans CVAE)' : ''}
                   </SelectItem>
                 ))}
               </SelectContent>

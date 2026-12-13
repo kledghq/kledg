@@ -8,7 +8,7 @@
 
 import { renderToStream } from '@react-pdf/renderer'
 import { z } from 'zod'
-import { cvaeLiability } from '@kledg/law'
+import { cvaeInstalment1329AcRates, cvaeLiability } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
 import { LocalTaxesPDF } from '@/lib/pdf/templates/local-taxes-pdf'
@@ -16,13 +16,21 @@ import { buildCsv } from '@/lib/reports/csv-safe'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { centsToFecAmount, formatCentsFr } from '@/lib/utils/money'
+import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
 import { cfePaymentLabels } from './cfe'
+import { cvaeAbolishedFrom, cvaeFirstCoveredYear } from './cvae'
 import { loadLocalTaxes, LocalTaxesQuerySchema, type LocalTaxesView } from './load-local-taxes.service'
 
 export const LocalTaxesExportQuerySchema = LocalTaxesQuerySchema.extend({
   format: z.enum(['pdf', 'csv'], { error: 'Format d’export inconnu : pdf ou csv' }).default('pdf'),
 })
 export type LocalTaxesExportQuery = z.infer<typeof LocalTaxesExportQuerySchema>
+
+/** The dispense printed on the relevé 1329-AC of `year` (line 19, @kledg/law `cvaeInstalment1329AcRates`). */
+function dispenseText(year: number): string {
+  const form = cvaeInstalment1329AcRates({ millesime: year })
+  return form.available ? `Dispense de paiement : ${formatEuros(form.exemptUpToCents)} ou moins` : 'Dispense de paiement (relevé 1329-AC, ligne 19)'
+}
 
 const amount = (cents: number | null | undefined) => (cents === null || cents === undefined ? '' : centsToFecAmount(cents))
 
@@ -87,7 +95,7 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
       ['Taxe additionnelle sur chaque acompte', amount(cvae.acomptes.additionalTaxCents)],
       ['Total de chaque relevé 1329-AC', amount(cvae.acomptes.totalCents), cvae.acomptes.dispensed ? 'Dispense de paiement : 750 € ou moins' : cvae.acomptes.dispenseNotChecked ? 'Dispense de 750 € des relevés 2025 et 2026 : à vérifier sur le relevé de l’année' : ''],
     )
-    if (cvae.acomptes.complementaryCents !== null) rows.push(['Acompte unique de contribution complémentaire, 15 septembre 2025', amount(cvae.acomptes.complementaryCents)])
+    if (cvae.acomptes.complementaryCents !== null) rows.push([`Acompte unique de contribution complémentaire${cvae.acomptes.complementaryDueOn ? `, ${formatLawDay(cvae.acomptes.complementaryDueOn)}` : ''}`, amount(cvae.acomptes.complementaryCents)])
   }
   if (view.plafonnement) {
     rows.push([
