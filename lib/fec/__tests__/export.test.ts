@@ -57,7 +57,7 @@ describe('FEC export', () => {
 
   it('lists the opening entries (à-nouveaux) first, then the validation order', () => {
     const order = sortFecEntries(GOLDEN_LEDGER).map((e) => `${e.journalCode}${e.entryNumber}`)
-    expect(order).toEqual(['AN3', 'VE1', 'BQ2', 'AC4'])
+    expect(order).toEqual(['AN1', 'VE2', 'BQ3', 'AC4'])
     expect(isOpeningJournal('an')).toBe(true)
     expect(isOpeningJournal('OU')).toBe(true)
     expect(isOpeningJournal('VE')).toBe(false)

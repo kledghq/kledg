@@ -27,7 +27,8 @@
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { fecDateOf, parisDayOf } from '@/lib/accounting/entry-date'
-import { calendarDayOf } from '@/lib/utils/date'
+import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
+import { fecFieldSpec } from '@kledg/law'
 import { centsToFecAmount, parseCents, unsignedSides } from '@/lib/utils/money'
 import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
@@ -39,6 +40,7 @@ import {
   isOpeningJournal,
   normalizeSiren,
   sanitizeFecField,
+  type FecField,
   type FecRecord,
 } from './format'
 
@@ -146,10 +148,35 @@ export function fecRecords(entries: FecLedgerEntry[]): FecRecord[] {
   return records
 }
 
-/** The FEC file content: header record, then one record per line, CR/LF after each record. */
-export function buildFec(entries: FecLedgerEntry[]): string {
-  const rows = [FEC_FIELDS.join(FEC_SEPARATOR)]
-  for (const record of fecRecords(entries)) rows.push(FEC_FIELDS.map((f) => record[f]).join(FEC_SEPARATOR))
+/**
+ * The fields of the file, in order, as LPF art. A47 A-1 lists them at the
+ * closing date (fecFieldSpec of @kledg/law, accounts kept under commercial
+ * law, "Debit" and "Credit").
+ */
+export function fecHeaderFields(closingDay: string): FecField[] {
+  const spec = fecFieldSpec({ asOf: closingDay })
+  if (!spec.applicable) {
+    throw new ValidationError(`Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur le ${formatIsoDateFr(closingDay)} : le FEC ne peut pas être produit.`)
+  }
+  return spec.fields.map((f) => {
+    if (!(FEC_FIELDS as readonly string[]).includes(f.name)) throw new ValidationError(`Zone ${f.name} du FEC inconnue de Kledg.`)
+    return f.name as FecField
+  })
+}
+
+/**
+ * The FEC file content: header record, then one record per line, CR/LF after
+ * each record. `closingDay` (yyyy-mm-dd): the closing date of the fiscal
+ * year, the latest entry date by default.
+ */
+export function buildFec(entries: FecLedgerEntry[], closingDay?: string): string {
+  const latest = entries.reduce<string | null>((max, e) => {
+    const day = calendarDayOf(e.date)
+    return day && (max === null || day > max) ? day : max
+  }, null)
+  const fields = fecHeaderFields(closingDay ?? latest ?? parisDayOf(new Date()))
+  const rows = [fields.join(FEC_SEPARATOR)]
+  for (const record of fecRecords(entries)) rows.push(fields.map((f) => record[f]).join(FEC_SEPARATOR))
   return rows.join(FEC_LINE_END) + FEC_LINE_END
 }
 
@@ -268,7 +295,7 @@ export async function exportFec(companyId: string, fiscalYearId: string): Promis
   ])
   return {
     fileName: fecFileName(siren, closingDay.replace(/-/g, '')),
-    content: buildFec(ledger),
+    content: buildFec(ledger, closingDay),
     entries: ledger.length,
     lines: ledger.reduce((n, e) => n + e.lines.length, 0),
     drafts,

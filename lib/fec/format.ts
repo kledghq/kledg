@@ -19,7 +19,12 @@
  *   fiscal year.
  */
 
-/** The 18 fields of LPF art. A47 A-1, in order. */
+import { fecFileName as lawFecFileName } from '@kledg/law'
+
+/**
+ * The 18 fields of a Kledg FEC record (the record shape). The header and
+ * its order come from fecFieldSpec of @kledg/law (export.ts, validator.ts).
+ */
 export const FEC_FIELDS = [
   'JournalCode',
   'JournalLib',
@@ -43,25 +48,6 @@ export const FEC_FIELDS = [
 
 export type FecField = (typeof FEC_FIELDS)[number]
 export type FecRecord = Record<FecField, string>
-
-/**
- * Fields that must not be blank. The others are "à blanc si non utilisé"
- * (CompAuxNum, CompAuxLib, EcritureLet, DateLet, Montantdevise, Idevise).
- */
-export const FEC_REQUIRED_FIELDS: readonly FecField[] = [
-  'JournalCode',
-  'JournalLib',
-  'EcritureNum',
-  'EcritureDate',
-  'CompteNum',
-  'CompteLib',
-  'PieceRef',
-  'PieceDate',
-  'EcritureLib',
-  'Debit',
-  'Credit',
-  'ValidDate',
-]
 
 export const FEC_SEPARATOR = '\t'
 export const FEC_LINE_END = '\r\n'
@@ -92,9 +78,16 @@ export function normalizeSiren(siren: string | null | undefined): string | null 
   return /^\d{9}$/.test(digits) ? digits : null
 }
 
-/** File name "SirenFECAAAAMMJJ.txt" (closing date of the fiscal year, AAAAMMJJ). */
+/**
+ * File name "SirenFECAAAAMMJJ.txt" (closing date of the fiscal year,
+ * AAAAMMJJ): fecFileName of @kledg/law (art. A47 A-1, IX), with the ".txt"
+ * of a flat file.
+ */
 export function fecFileName(siren: string, closingDateAaaammjj: string): string {
-  return `${siren}FEC${closingDateAaaammjj}.txt`
+  const closing = `${closingDateAaaammjj.slice(0, 4)}-${closingDateAaaammjj.slice(4, 6)}-${closingDateAaaammjj.slice(6, 8)}`
+  const name = lawFecFileName({ siren, closingDate: closing })
+  if (!name.applicable) throw new RangeError(`no version of LPF art. A47 A-1 on ${closing}`)
+  return `${name.fileName}.txt`
 }
 
 /** Matches a FEC file name, with or without extension. */

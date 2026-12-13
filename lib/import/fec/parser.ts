@@ -25,6 +25,7 @@ import type { FECColumnMapping } from '@/lib/import/types'
 import type { FECLine } from '@/lib/import/fec/types'
 import { ValidationError } from '@/lib/accounting/errors'
 import { FEC_FIELDS } from '@/lib/fec/format'
+import { isFecNumber } from '@kledg/law'
 import { parseAmount } from '@/lib/utils/money'
 import { isIsoDate } from '@/lib/utils/date'
 
@@ -77,8 +78,9 @@ function unquote(value: string): string {
 }
 
 /**
- * Converts a "Montant" + "Sens" pair to Debit / Credit. Sens: D / C,
- * Débit / Crédit, +1 / -1. Returns null when the sense is unknown.
+ * Converts a "Montant" + "Sens" pair to Debit / Credit. Sens: D / C or
+ * +1 / -1 (art. A47 A-1, X), Débit / Crédit tolerated. Returns null when the
+ * sense is unknown.
  */
 function amountWithSense(amount: string, sense: string): { Debit: string; Credit: string } | null {
   const s = sense.trim().toUpperCase()
@@ -228,8 +230,10 @@ export function parseFecDay(value: string | undefined | null): string | null {
  * (0) are tolerated. Null when unreadable or with more than two decimals.
  */
 export function parseFecAmount(value: string | undefined | null): number | null {
-  const s = (value ?? '').trim()
+  let s = (value ?? '').trim()
   if (s === '') return 0
+  // A number signed by its last character, right of the decimals ("100,00-"), is a FEC number (art. A47 A-1, XII 2°)
+  if (isFecNumber(s) && /[+-]$/.test(s)) s = `${s.slice(-1)}${s.slice(0, -1)}`
   const parsed = parseAmount(s, { allowNegative: true })
   if (!parsed.ok) return null
   return parsed.cents ?? 0

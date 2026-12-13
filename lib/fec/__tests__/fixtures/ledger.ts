@@ -25,7 +25,7 @@ export const GOLDEN_LEDGER: FecLedgerEntry[] = [
   {
     journalCode: 'VE',
     journalLabel: 'Ventes',
-    entryNumber: '1',
+    entryNumber: '2',
     date: day('2025-03-15'),
     reference: 'FA-2025-001',
     pieceDate: day('2025-03-14'),
@@ -48,7 +48,7 @@ export const GOLDEN_LEDGER: FecLedgerEntry[] = [
   {
     journalCode: 'BQ',
     journalLabel: 'Banque',
-    entryNumber: '2',
+    entryNumber: '3',
     date: day('2025-04-10'),
     reference: 'VIR 12\t34',
     pieceDate: null,
@@ -95,12 +95,12 @@ export const GOLDEN_LEDGER: FecLedgerEntry[] = [
   {
     journalCode: 'AN',
     journalLabel: 'À-nouveaux',
-    entryNumber: '3',
+    entryNumber: '1',
     date: day('2025-01-01'),
     reference: 'OU-2025',
     pieceDate: null,
     description: "Écriture d'ouverture",
-    validatedAt: new Date('2025-04-20T10:00:00.000Z'),
+    validatedAt: new Date('2025-02-28T10:00:00.000Z'), // opening booked first: number 1 (A47 A-1, VII 3°)
     lines: [
       line({ accountCode: '512000', accountLabel: 'Banque', debit: '10000.00' }),
       line({ accountCode: '101000', accountLabel: 'Capital', credit: '10000.00' }),
