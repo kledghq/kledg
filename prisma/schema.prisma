@@ -216,6 +216,8 @@ model Company {
   revenueAccountSettings     RevenueAccountSetting[]
   trainingReports            TrainingReport[]
   payrollTaxYears            PayrollTaxYear[]
+  dividendDistributions      DividendDistribution[]
+  dividendPayments           DividendPayment[]
   invitations                CompanyInvitation[]
   ledgerSeals                LedgerSeal[]
   receiptFiles               ReceiptFile[]
@@ -325,6 +327,7 @@ model FiscalYear {
   accountingChanges        AccountingChange[]
   annexeNote               AnnexeNote?
   trainingReports          TrainingReport[]
+  dividendDistributions    DividendDistribution[]
 
   @@unique([companyId, year])
   /// Target of composite foreign keys that keep a child row in the company of its fiscal year (budgets).
@@ -3716,4 +3719,71 @@ model EntryLineAllocation {
   @@index([tagId, axisId, companyId])
   @@index([companyId])
   @@map("entry_line_allocations")
+}
+
+/// Dividends voted at the approval of the accounts of an exercice
+/// (lib/dividends, docs/dividendes.md): the day of the decision and the
+/// share of each associé (`beneficiaries`, JSON validated by
+/// lib/dividends/schemas.ts). The decision itself is booked to 457 by the
+/// allocation of the result (lib/accounting/result-allocation); the
+/// payments follow in dividend_payments. The exercice gives the nine months
+/// to pay them (C. com. L232-13).
+model DividendDistribution {
+  id            String   @id @default(cuid())
+  companyId     String
+  fiscalYearId  String
+  decidedOn     DateTime
+  beneficiaries Json     @default("[]")
+  /// Sum of the gross amounts of the beneficiaries, euros with cents.
+  totalAmount   Decimal  @db.Decimal(15, 2)
+  note          String?
+  createdById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  company    Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /// On (fiscalYearId, companyId): the exercice is always one of the company's.
+  fiscalYear FiscalYear        @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: Cascade)
+  payments   DividendPayment[]
+
+  @@index([companyId])
+  @@index([fiscalYearId, companyId])
+  @@map("dividend_distributions")
+}
+
+/// A payment of a dividend to one beneficiary of a distribution, with what
+/// was withheld on its day (lib/dividends/rules.ts, frozen when recorded):
+/// the prélèvement forfaitaire non libératoire or the retenue à la source
+/// (`incomeTax`), the prélèvements sociaux, the net paid. Its entry is a
+/// draft found by `reference`; the 2777 of its month and the IFU of its
+/// year are built from these rows.
+model DividendPayment {
+  id              String   @id @default(cuid())
+  companyId       String
+  distributionId  String
+  /// Key of the beneficiary in the distribution's JSON.
+  beneficiaryId   String
+  paidOn          DateTime
+  /// pfnl, pfnl-dispensed, non-resident, non-resident-exempt or none.
+  regime          String
+  incomeTaxRateBp Int
+  gross           Decimal  @db.Decimal(15, 2)
+  incomeTax       Decimal  @db.Decimal(15, 2)
+  csg             Decimal  @db.Decimal(15, 2)
+  crds            Decimal  @db.Decimal(15, 2)
+  solidarity      Decimal  @db.Decimal(15, 2)
+  net             Decimal  @db.Decimal(15, 2)
+  /// Reference of the entry of the payment (draft until the user validates it).
+  reference       String
+  createdById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  distribution DividendDistribution @relation(fields: [distributionId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, reference])
+  @@index([companyId, paidOn])
+  @@index([distributionId])
+  @@map("dividend_payments")
 }
