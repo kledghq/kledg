@@ -43,7 +43,8 @@ import { toast } from 'sonner'
 import { Plus, Trash2, Edit, Loader2 } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AmountInput } from '@/components/ui/amount-input'
-import { microCeilings } from '@kledg/law'
+import { microCeilings, vatExemption, type VatExemptOperation } from '@kledg/law'
+import { lawToday } from '@/lib/utils/law-format'
 import { simplifiedVatRegimeAvailability } from '@/lib/companies/simplified-vat-regime'
 
 /** Main activity that sets the turnover ceilings of the regimes (CGI art. 302 septies A bis and 50-0). */
@@ -115,7 +116,7 @@ const corporateTaxRegimes = [
   { value: 'income_tax', label: 'Impôt sur le revenu (pas d’IS)' },
 ]
 
-// LAW-MISSING: grounds of VAT exemption, CGI art. 261, 261 C, 262, 262 ter (CIBS from 2027-01-01)
+// LAW-MISSING: grounds of VAT exemption other than training, banking, insurance and bare lettings (teaching, medical, export and intra-EU, non-profit), CGI art. 261, 262, 262 ter (CIBS from 2027-01-01): vatExemption does not hold them
 const vatExemptReasons = [
   // Enseignement et formation (art. 261 CGI, 4°-4°)
   { value: 'Enseignement scolaire, universitaire ou technique', label: 'Enseignement scolaire, universitaire ou technique' },
@@ -136,6 +137,26 @@ const vatExemptReasons = [
   { value: 'Organisme à but non lucratif', label: 'Organisme à but non lucratif' },
   { value: 'Autre', label: 'Autre (à préciser)' },
 ]
+
+/** The operations of vatExemption a reason of the picker stands for (the reasons stay the stored text). */
+const EXEMPT_OPERATIONS: Record<string, VatExemptOperation[]> = {
+  'Formation professionnelle continue': [{ kind: 'vocational_training', certifiedPrivateBody: true }],
+  'Organisme de formation (avec attestation)': [{ kind: 'vocational_training', certifiedPrivateBody: true }],
+  'Activités bancaires et financières': [{ kind: 'credit' }, { kind: 'money_transfer' }],
+  "Activités d'assurance": [{ kind: 'insurance' }, { kind: 'insurance_intermediation' }],
+  'Activités immobilières exonérées': [{ kind: 'bare_rental' }],
+}
+
+/** The provisions of a reason on `day` and the invoice mention, from vatExemption; null when the law holds none for that reason. */
+function exemptionProvisions(reason: string, day: string): { provisions: string | null; mention: string } | null {
+  const operations = EXEMPT_OPERATIONS[reason]
+  if (!operations) return null
+  const results = operations.map((operation) => vatExemption({ asOf: day, operation }))
+  const held = results.flatMap((r) => (r.applicable ? [r] : []))
+  if (held.length === 0) return { provisions: null, mention: '' }
+  const provisions = [...new Set(held.map((r) => r.provision))]
+  return { provisions: provisions.join(', '), mention: held[0].invoiceMention }
+}
 
 /** A stored calendar day (midnight UTC), or "En cours" for an open period. */
 function formatDate(dateString: string | null): string {
@@ -708,6 +729,16 @@ export function TaxRegimeHistory({ companyId }: TaxRegimeHistoryProps) {
                           ))}
                         </SelectContent>
                       </Select>
+                      {(() => {
+                        const law = exemptionProvisions(formData.vatExemptReason, formData.startDate ? localDateToIso(formData.startDate) : lawToday())
+                        if (!law) return null
+                        return (
+                          <p className="text-muted-foreground text-xs">
+                            {law.provisions ? `Exonération prévue par ${law.provisions}.` : 'Article de l’exonération : non disponible dans @kledg/law à cette date.'}
+                            {law.mention ? ` Mention sur les factures : « ${law.mention} ».` : ''}
+                          </p>
+                        )
+                      })()}
                       {formData.vatExemptReason === 'Autre' && (
                         <Input
                           id="customVatExemptReason"
