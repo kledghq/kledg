@@ -13,10 +13,16 @@
  * bundles (components import its types only).
  */
 
-import { impairmentTest } from '@kledg/law'
+import { impairmentTest, listedAccountFor } from '@kledg/law'
+import { LawNotHeldError } from '@/lib/corporate-tax/rules'
+import { ValidationError } from '@/lib/accounting/errors'
 
-/** Fonds commercial (PCG art. 1121-1, account 207). */
-export const GOODWILL_ACCOUNT_PREFIX = '207'
+/** The account of the fonds commercial in the list of the PCG for a closing on `asOf` (art. 1121-1; 932-1 for fiscal years opened 2019 to 2024): 207. */
+export function goodwillAccount(asOf: string): string {
+  const rule = listedAccountFor('goodwill', asOf)
+  if (!rule.applicable) throw new ValidationError(new LawNotHeldError('le compte du fonds commercial (PCG, art. 1121-1)', asOf).message)
+  return rule.account.number
+}
 
 export interface GoodwillAsset {
   id: string
@@ -43,8 +49,9 @@ export interface GoodwillTest {
 
 /** The goodwill held at the end of the year whose impairment test is due whatever the indications. */
 export function goodwillTests(assets: readonly GoodwillAsset[], year: { id: string; endDate: string }): GoodwillTest[] {
+  const account = goodwillAccount(year.endDate)
   return assets
-    .filter((a) => a.accountCode.startsWith(GOODWILL_ACCOUNT_PREFIX))
+    .filter((a) => a.accountCode.startsWith(account))
     .filter((a) => a.acquiredOn <= year.endDate && (a.disposedOn === null || a.disposedOn > year.endDate))
     .filter((a) => impairmentTest({ indicationOfLoss: false, goodwillWithUnlimitedLife: !a.depreciated }).required)
     .map((a) => ({ assetId: a.id, label: a.label, accountCode: a.accountCode, netBookValueCents: a.netBookValueCents, tested: a.assessedFiscalYearIds.includes(year.id) }))

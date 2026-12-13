@@ -51,8 +51,9 @@
  *   which stay.
  */
 
-import { conversionDifferenceAccount, exchangeLossProvision, foreignCashClosing, foreignCurrencyClosing } from '@kledg/law'
-import { chartAccount, listedAccount, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
+import { conversionDifferenceAccount, exchangeLossProvision, foreignCashClosing, foreignCurrencyClosing, listedAccountFor, type ListedAccountRole } from '@kledg/law'
+import { chartAccount, currentChartDay, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
+import { held } from '@/lib/corporate-tax/rules'
 
 /** The subdivision of 476 or 477 of a conversion difference (conversionDifferenceAccount of @kledg/law, PCG art. 420-8). */
 function conversionAccount(item: 'receivable' | 'debt', increase: boolean): ChartAccountRef {
@@ -62,22 +63,28 @@ function conversionAccount(item: 'receivable' | 'debt', increase: boolean): Char
   return chartAccount(ref)
 }
 
+/** The account of the list of the PCG that records `role` (`listedAccountFor`), with its label, on the chart of today. */
+function roleAccount(role: ListedAccountRole): ChartAccountRef {
+  const asOf = currentChartDay()
+  return chartAccount(held(listedAccountFor(role, asOf), 'les comptes de la liste du PCG (art. 1121-1)', asOf).account)
+}
+
 /**
  * Accounts of the closing in a foreign currency: the conversion differences
  * from @kledg/law; the provision (1515), its allowance and reversal (6865,
  * 7865) and the differences on cash (666, 766) are the accounts of the list
- * Kledg uses for them (PCG art. 420-6, 420-7), with their labels.
+ * that record them (`listedAccountFor`, PCG art. 420-6, 420-7), with their labels.
  */
 export const CONVERSION_ACCOUNTS = {
   receivableLoss: conversionAccount('receivable', false),
   debtLoss: conversionAccount('debt', true),
   receivableGain: conversionAccount('receivable', true),
   debtGain: conversionAccount('debt', false),
-  provision: listedAccount('1515'),
-  dotation: listedAccount('6865'),
-  reprise: listedAccount('7865'),
-  exchangeLoss: listedAccount('666'),
-  exchangeGain: listedAccount('766'),
+  provision: roleAccount('exchangeLossProvision'),
+  dotation: roleAccount('financialProvisionAllowances'),
+  reprise: roleAccount('financialProvisionReversals'),
+  exchangeLoss: roleAccount('financialExchangeLosses'),
+  exchangeGain: roleAccount('financialExchangeGains'),
 } as const
 
 /** Reference of the entry of the conversion differences (476, 477) of a closing. */

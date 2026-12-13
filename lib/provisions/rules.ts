@@ -46,8 +46,8 @@
  *   paragraph. The conditions are lostReceivableVat below.
  */
 
-import { allowanceCreditAccount, assetImpairment, depreciationAllowanceAccounts, impairmentMovement, isSubdivisionOf, provisionAccounts, reversalAccounts, vatRecoveryOnUnpaidSale, type ProvisionItem } from '@kledg/law'
-import { listedAccount, listedSubdivision } from '@/lib/accounting/pcg-labels'
+import { allowanceCreditAccount, assetImpairment, depreciationAllowanceAccounts, impairmentMovement, isSubdivisionOf, listedAccountFor, provisionAccounts, reversalAccounts, vatRecoveryOnUnpaidSale, type ProvisionItem } from '@kledg/law'
+import { currentChartDay, listedAccount, listedSubdivision } from '@/lib/accounting/pcg-labels'
 
 export const PROVISION_CATEGORIES = ['RISK_CHARGE', 'FIXED_ASSET', 'INVENTORY', 'RECEIVABLE', 'SECURITY'] as const
 export type ProvisionCategory = (typeof PROVISION_CATEGORIES)[number]
@@ -175,10 +175,16 @@ export function defaultNature(category: ProvisionCategory, accountCode: string):
   return allowedNatures(category, accountCode)[0]
 }
 
-// LAW-MISSING: which account holds the impairments of goodwill (fonds commercial, 2907), PCG art. 214-19 and 1121-1
-/** Goodwill (fonds commercial, 2907). */
-export function isGoodwillImpairment(accountCode: string): boolean {
-  return accountCode.startsWith('2907')
+/**
+ * An impairment of goodwill (fonds commercial): the account of the list that
+ * records it (`listedAccountFor('goodwillImpairment')`, 2907, PCG art. 214-19
+ * and 1121-1) or a subdivision, on the chart of `asOf` (today by default, as
+ * the allowance accounts above).
+ */
+export function isGoodwillImpairment(accountCode: string, asOf: string = currentChartDay()): boolean {
+  const rule = listedAccountFor('goodwillImpairment', asOf)
+  if (!rule.applicable) throw new Error(`@kledg/law holds no list of the PCG on ${asOf} (goodwill impairment account)`)
+  return accountCode.startsWith(rule.account.number)
 }
 
 /**

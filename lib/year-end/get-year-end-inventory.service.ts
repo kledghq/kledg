@@ -23,7 +23,7 @@ import { cumulativeDepreciationCents, type CumulativeDepreciationInput } from '@
 import { allowanceAccountLabel, type ProvisionCategory, type ProvisionNature } from '@/lib/provisions/rules'
 import type { FinancedAsset, GrantSpreading } from '@/lib/investment-grants/schedule'
 import { grantYear, provisionYear, type GrantYear, type LinkedEntry, type ProvisionYear, type YearRef } from './inventory'
-import { GOODWILL_ACCOUNT_PREFIX, goodwillTests, type GoodwillTest } from './goodwill'
+import { goodwillAccount, goodwillTests, type GoodwillTest } from './goodwill'
 import { loadForeignCurrencyClosing, type ConversionReversalDue, type CurrencyClosingView } from './load-foreign-currency.service'
 
 type Client = Prisma.TransactionClient | typeof prisma
@@ -191,7 +191,7 @@ export async function getYearEndInventory(companyId: string, fiscalYearId: strin
   const assetIds = [...new Set([...provisions, ...grants].flatMap((p) => (p.fixedAssetId ? [p.fixedAssetId] : [])))]
   // The assets followed by a provision or a grant, and every goodwill (its yearly test, PCG art. 214-15)
   const assets = await client.fixedAsset.findMany({
-    where: { companyId, OR: [{ id: { in: assetIds } }, { assetAccount: { code: { startsWith: GOODWILL_ACCOUNT_PREFIX } } }] },
+    where: { companyId, OR: [{ id: { in: assetIds } }, { assetAccount: { code: { startsWith: goodwillAccount(year.endDate) } } }] },
     include: { depreciations: { select: { fiscalYearId: true, amount: true } }, assetAccount: { select: { code: true } } },
   })
   const assetsAtEnd = new Map(assets.map((a) => [a.id, assetAtYearEnd(a, yearRows, year, row.endDate)]))

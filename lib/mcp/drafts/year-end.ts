@@ -20,10 +20,12 @@ import { GrantBodySchema, createInvestmentGrant } from '@/lib/investment-grants/
 import { GRANT_ACCOUNT_CODES, GRANT_SPREADINGS } from '@/lib/investment-grants/schedule'
 import { prepareYearEndEntries } from '@/lib/year-end/prepare-year-end-entries.service'
 import { setClosingRate } from '@/lib/year-end/set-closing-rate.service'
+import { CONVERSION_ACCOUNTS } from '@/lib/year-end/foreign-currency'
+import { currentChartDay } from '@/lib/accounting/pcg-labels'
 import { fromCents, parseCents } from '@/lib/utils/money'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { draftTool, type RegisterDraftTool } from './define'
-import { assetImpairment, conversionDifferenceAccount, depreciationAllowanceAccounts, impairmentMovement, investmentGrantTransfer, reversalAccounts, type AllowanceLevel } from '@kledg/law'
+import { assetImpairment, conversionDifferenceAccount, depreciationAllowanceAccounts, impairmentMovement, investmentGrantTransfer, listedAccountFor, reversalAccounts, type AllowanceLevel } from '@kledg/law'
 
 /** Accounts and articles the descriptions name, from the PCG in @kledg/law. */
 const LEVELS: AllowanceLevel[] = ['operating', 'financial', 'exceptional']
@@ -32,6 +34,10 @@ const PROVISION_REVERSALS = LEVELS.map((level) => reversalAccounts({ element: 'p
 const CONVERSION_ASSET = conversionDifferenceAccount({ item: 'receivable', increase: false }).account?.number ?? ''
 const CONVERSION_LIABILITY = conversionDifferenceAccount({ item: 'receivable', increase: true }).account?.number ?? ''
 const articles = (sources: ReadonlyArray<{ label: string }>) => sources.map((source) => source.label).join(', ')
+const goodwillImpairmentRule = listedAccountFor('goodwillImpairment', currentChartDay())
+/** The account of the impairments of goodwill in the list of the PCG of today (2907, PCG art. 214-19 and 1121-1). */
+const GOODWILL_IMPAIRMENT = goodwillImpairmentRule.applicable ? goodwillImpairmentRule.account.number : 'unknown to @kledg/law today'
+const { provision: EXCHANGE_PROVISION, exchangeLoss: EXCHANGE_LOSS, exchangeGain: EXCHANGE_GAIN } = CONVERSION_ACCOUNTS
 const GOODWILL_NEVER_REVERSED = articles(impairmentMovement({ bookedCents: 0, requiredCents: 0, goodwill: true }).sources)
 const ASSET_IMPAIRMENT = articles(assetImpairment({ netBookValueBeforeImpairmentCents: 0, currentValueCents: 0, depreciable: true }).sources)
 const GRANT_TRANSFER = articles(investmentGrantTransfer({ amountCents: 0, asset: null, inalienabilityYears: null, yearsElapsed: 1 }).sources)
@@ -46,8 +52,7 @@ const createProvisionTool = draftTool({
   name: 'create_provision',
   title: 'Enregistrer une provision ou une dépréciation',
   summary:
-    // LAW-MISSING: the impairment account of goodwill (2907), PCG art. 214-19 and 1121-1 (the category accounts are allowanceCreditAccount's, PCG art. 1221-68)
-    `Records a provision for risks and charges (category RISK_CHARGE, accounts ${allowanceAccountsOf('RISK_CHARGE').join(', ')}) or an impairment (FIXED_ASSET ${allowanceAccountsOf('FIXED_ASSET')}, INVENTORY ${allowanceAccountsOf('INVENTORY')}, RECEIVABLE ${allowanceAccountsOf('RECEIVABLE')}, SECURITY ${allowanceAccountsOf('SECURITY')}) with its justification (object and how the amount is estimated, PCG art. 322-1), its origin date and, for a fixed asset followed in Kledg, the asset. Kledg checks the account against the category and the nature of its movements; an impairment of goodwill (2907) is never reversed (${GOODWILL_NEVER_REVERSED}). Then record the balance required at the closing with record_provision_assessment.`,
+    `Records a provision for risks and charges (category RISK_CHARGE, accounts ${allowanceAccountsOf('RISK_CHARGE').join(', ')}) or an impairment (FIXED_ASSET ${allowanceAccountsOf('FIXED_ASSET')}, INVENTORY ${allowanceAccountsOf('INVENTORY')}, RECEIVABLE ${allowanceAccountsOf('RECEIVABLE')}, SECURITY ${allowanceAccountsOf('SECURITY')}) with its justification (object and how the amount is estimated, PCG art. 322-1), its origin date and, for a fixed asset followed in Kledg, the asset. Kledg checks the account against the category and the nature of its movements; an impairment of goodwill (${GOODWILL_IMPAIRMENT}) is never reversed (${GOODWILL_NEVER_REVERSED}). Then record the balance required at the closing with record_provision_assessment.`,
   never: NEVER_BOOKS,
   amounts: 'euros',
   input: {
@@ -220,8 +225,7 @@ const prepareYearEndTool = draftTool({
   name: 'prepare_year_end_entries',
   title: 'Préparer les écritures de clôture',
   summary:
-    // LAW-MISSING: accounts of the provision for exchange losses (1515) and of exchange gains and losses on cash (666/766), PCG art. 1121-1 list of accounts
-    `Prepares the year-end entries of a fiscal year as DRAFTS in the OD journal on its last day: dotations and reprises of the provisions and impairments assessed (${PROVISION_CHARGES}, ${PROVISION_REVERSALS}) and the shares of investment grants transferred to the result (${GRANT_ACCOUNT_CODES.transfer} to ${GRANT_ACCOUNT_CODES.income}, PCG art. 1211-13), and the conversion of the receivables, debts and cash in a foreign currency at the closing rate recorded or given in closingRates (${CONVERSION_ASSET}/${CONVERSION_LIABILITY}, provision 1515, 666/766). Idempotent: a second call creates nothing more; a linked draft that no longer matches is replaced; a validated entry that no longer matches is reported, never changed. Answers the drafts created and the items skipped with the reason. A person then checks and validates the drafts in Kledg; the closing refuses a year that still holds drafts.`,
+    `Prepares the year-end entries of a fiscal year as DRAFTS in the OD journal on its last day: dotations and reprises of the provisions and impairments assessed (${PROVISION_CHARGES}, ${PROVISION_REVERSALS}) and the shares of investment grants transferred to the result (${GRANT_ACCOUNT_CODES.transfer} to ${GRANT_ACCOUNT_CODES.income}, PCG art. 1211-13), and the conversion of the receivables, debts and cash in a foreign currency at the closing rate recorded or given in closingRates (${CONVERSION_ASSET}/${CONVERSION_LIABILITY}, provision ${EXCHANGE_PROVISION.code}, ${EXCHANGE_LOSS.code}/${EXCHANGE_GAIN.code}). Idempotent: a second call creates nothing more; a linked draft that no longer matches is replaced; a validated entry that no longer matches is reported, never changed. Answers the drafts created and the items skipped with the reason. A person then checks and validates the drafts in Kledg; the closing refuses a year that still holds drafts.`,
   never: NEVER_VALIDATES,
   amounts: 'euros',
   input: {
