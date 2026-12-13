@@ -220,7 +220,7 @@ export default function AuxiliaryBalancePage() {
               <EmptyState
                 icon={Contact}
                 title={kind === 'customers' ? 'Aucun client sur la période' : 'Aucun fournisseur sur la période'}
-                description="Les comptes 411 et 401 apparaissent ici dès qu'ils portent des écritures validées."
+                description={`Les comptes ${CUSTOMER_ACCOUNT} et ${SUPPLIER_ACCOUNT} apparaissent ici dès qu'ils portent des écritures validées.`}
               />
             ) : (
               <>

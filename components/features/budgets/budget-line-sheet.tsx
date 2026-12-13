@@ -174,7 +174,7 @@ export function BudgetLineSheet({ open, onOpenChange, budgetId, months, line, on
                 error={formState.errors.accountPrefix?.message}
                 help={
                   <HelpTip term="Début de compte">
-                    62 couvre tous les comptes 62 (autres services extérieurs), 6226 les seuls honoraires. Classe 6 pour les charges, classe 7
+                    62 couvre tous les comptes 62 (autres services extérieurs), 6226 les seuls honoraires. Classe {EXPENSE_CLASS} pour les charges, classe {INCOME_CLASS}
                     pour les produits.
                   </HelpTip>
                 }
