@@ -1,6 +1,6 @@
 /**
- * Rules on the fields of a tiers, on plain values. Pure module without
- * imports: the tiers form and the server share it.
+ * Rules on the fields of a tiers, on plain values: the tiers form and the
+ * server share it (named imports of @kledg/law only).
  *
  * - Auxiliary account number (FEC CompAuxNum, LPF art. A47 A-1): letters,
  *   digits, "-", "_" and ".", 17 characters at most (the length most
@@ -11,12 +11,27 @@
  *   supplier, revenue (class 7) for a customer.
  */
 
+import { accountNumber, purchaseInvoiceAccounts, salesInvoiceAccounts } from '@kledg/law'
+
 export type TiersKindValue = 'CUSTOMER' | 'SUPPLIER'
 
 export const TIERS_KIND_LABELS: Record<TiersKindValue, string> = { CUSTOMER: 'Client', SUPPLIER: 'Fournisseur' }
 
-/** Collective account used when the tiers names none (resolved in the fiscal year: 411, 411000...). */
-export const DEFAULT_COLLECTIVE: Record<TiersKindValue, string> = { CUSTOMER: '411', SUPPLIER: '401' }
+/**
+ * Collective account used when the tiers names none (resolved in the fiscal
+ * year: 411, 411000...): 411 Clients (PCG art. 1214-41), 401 Fournisseurs
+ * (PCG art. 1214-40).
+ */
+export const DEFAULT_COLLECTIVE: Record<TiersKindValue, string> = {
+  CUSTOMER: salesInvoiceAccounts().customer.number,
+  SUPPLIER: purchaseInvoiceAccounts('goodsOrServices').supplier.number,
+}
+
+/** Two-digit account a collective account of the kind starts with: 41 for customers, 40 for suppliers (401, 404). */
+const COLLECTIVE_PREFIX: Record<TiersKindValue, string> = {
+  CUSTOMER: DEFAULT_COLLECTIVE.CUSTOMER.slice(0, 2),
+  SUPPLIER: DEFAULT_COLLECTIVE.SUPPLIER.slice(0, 2),
+}
 
 export function normalizeAuxiliaryNumber(value: string): string {
   return value.trim().toUpperCase()
@@ -31,15 +46,16 @@ export function auxiliaryNumberError(value: string): string | null {
 
 /** Why an account code does not fit this kind of tiers, null when it does. */
 export function accountCodeError(kind: TiersKindValue, role: 'collective' | 'line', code: string): string | null {
-  if (!/^[0-9][0-9A-Z]{1,19}$/.test(code)) return `Le compte ${code} n'est pas un numéro de compte valide.`
+  const number = /^[0-9][0-9A-Z]{1,19}$/.test(code) ? accountNumber(code) : null
+  if (!number?.inFramework) return `Le compte ${code} n'est pas un numéro de compte valide.`
   if (role === 'collective') {
-    const prefix = kind === 'CUSTOMER' ? '41' : '40'
+    const prefix = COLLECTIVE_PREFIX[kind]
     return code.startsWith(prefix)
       ? null
       : `Le compte collectif d'un ${kind === 'CUSTOMER' ? 'client' : 'fournisseur'} commence par ${prefix} (ex. ${DEFAULT_COLLECTIVE[kind]}).`
   }
-  if (kind === 'CUSTOMER') return code.startsWith('7') ? null : 'Le compte de vente d’un client est un compte de produits (classe 7, ex. 706).'
-  return code.startsWith('6') || code.startsWith('2')
+  if (kind === 'CUSTOMER') return number.accountClass === 7 ? null : 'Le compte de vente d’un client est un compte de produits (classe 7, ex. 706).'
+  return number.accountClass === 6 || number.accountClass === 2
     ? null
     : 'Le compte d’achat d’un fournisseur est un compte de charges (classe 6, ex. 6064) ou d’immobilisations (classe 2).'
 }

@@ -32,7 +32,7 @@ import { createCompanyAddress, deleteAddressesIfUnused } from '@/lib/addresses/m
 import { optionalText } from '@/lib/api/zod-fields'
 import { changedSinceOrder, changedSinceWhere, changesPage, INVALID_CURSOR } from '@/lib/api/changed-since'
 import { writeAuditLog } from '@/lib/audit'
-import { PAYMENT_SECTOR_CHOICES, paymentTermsErrors, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
+import { MAX_TERMS_DAYS, PAYMENT_SECTOR_CHOICES, paymentTermsErrors, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
 import { checkIdentifiers } from './identifiers'
 import { auxiliaryNumberError, normalizeAuxiliaryNumber, accountCodeError, TIERS_KIND_LABELS } from './rules'
 
@@ -54,7 +54,7 @@ const addressSchema = z
 
 const termsSchema = z
   .object({
-    days: z.number({ error: 'Indiquez le délai en jours' }).int('Le délai est un nombre entier de jours').min(0).max(60),
+    days: z.number({ error: 'Indiquez le délai en jours' }).int('Le délai est un nombre entier de jours').min(0).max(MAX_TERMS_DAYS, `Le délai ne peut dépasser ${MAX_TERMS_DAYS}\u00a0jours`),
     endOfMonth: z.boolean().default(false),
   })
   .nullable()
