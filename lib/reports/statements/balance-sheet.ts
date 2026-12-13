@@ -41,6 +41,7 @@ import { plural, pluralWord } from '@/lib/utils/plural'
  * 136), checked against the boxes the tables of @kledg/law take
  * (form2051Liabilities, form2033ABalanceSheet).
  */
+// LAW-MISSING: which box of 2051-SD and 2033-A-SD holds the result of the year (DI, 136, notices 2032-NOT-SD and 2033-NOT-SD): form2051Liabilities and form2033ABalanceSheet take the boxes, none says which one is the result
 const RESULT_FORM_CODES: string[] = [
   'DI' satisfies keyof Parameters<typeof form2051Liabilities>[0]['boxes'],
   '136' satisfies keyof Parameters<typeof form2033ABalanceSheet>[0]['boxes'],

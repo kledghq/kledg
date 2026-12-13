@@ -80,11 +80,11 @@ export interface AccountRef {
  * (`listedAccount`, @kledg/law).
  */
 export const ALLOWANCE_ACCOUNTS: Record<ProvisionCategory, AccountRef[]> = {
-  RISK_CHARGE: ['1511', '1512', '1514', '1515', '1516', '1518', '1521', '1522', '1523', '1524', '1525', '1526', '1527'].map(listedAccount),
-  FIXED_ASSET: ['2903', '2905', '2906', '2907', '2908', '2911', '2913', '2915', '2918', '2931', '2961', '2967', '2971', '2974', '2976'].map(listedAccount),
-  INVENTORY: ['391', '392', '393', '394', '395', '397'].map(listedAccount),
-  RECEIVABLE: ['491', '4951', '4955', '4967'].map(listedAccount),
-  SECURITY: ['5903', '5906', '5908'].map(listedAccount),
+  RISK_CHARGE: ['1511', '1512', '1514', '1515', '1516', '1518', '1521', '1522', '1523', '1524', '1525', '1526', '1527'].map((code) => listedAccount(code)),
+  FIXED_ASSET: ['2903', '2905', '2906', '2907', '2908', '2911', '2913', '2915', '2918', '2931', '2961', '2967', '2971', '2974', '2976'].map((code) => listedAccount(code)),
+  INVENTORY: ['391', '392', '393', '394', '395', '397'].map((code) => listedAccount(code)),
+  RECEIVABLE: ['491', '4951', '4955', '4967'].map((code) => listedAccount(code)),
+  SECURITY: ['5903', '5906', '5908'].map((code) => listedAccount(code)),
 }
 
 /** What each category covers, as PCG art. 1211-15, 1212-29, 1213-39, 1214-49 and 1215-59 name it (@kledg/law `provisionAccounts`). */

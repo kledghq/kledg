@@ -136,6 +136,7 @@ export async function recordVatFiling(companyId: string, input: VatFilingInput, 
  */
 function refundRule(period: Pick<VatPeriod, 'form' | 'end'>, refundCents: number, computation: Pick<VatReturnComputation, 'result'> | null): string[] {
   const { form } = period
+  // LAW-MISSING: line 26 of the CA3 and line 50 of the CA12 take whole euros (notices 3310-NOT-CA3-SD and 3517-S-NOT-SD); ca3Totals and ca12Totals round the request themselves, no function states the unit of the line
   if (refundCents % 100 !== 0) {
     throw new ValidationError(
       form === 'CA3' ? 'Le remboursement demandé se déclare en euros entiers, comme la ligne 26 de la CA3.' : 'Le remboursement demandé se déclare en euros entiers, comme la ligne 50 de la CA12.',

@@ -14,7 +14,7 @@
  */
 
 import { PCG_ACCOUNT_LIST, PCG_CLASSES, pcgAccount, pcgSpecialAccounts, vatAccountsFor } from '@kledg/law'
-import { chartLabel, PCG_LIST_FROM } from './pcg-labels'
+import { chartLabel, currentChartDay } from './pcg-labels'
 
 export { chartLabel } from './pcg-labels'
 
@@ -27,10 +27,13 @@ export interface PCGAccount {
 /** "COMPTES DE CAPITAUX" as "Comptes de capitaux". */
 const classLabel = (text: string) => chartLabel(text.charAt(0) + text.slice(1).toLowerCase())
 
+/** The day the seeded chart is read for: a fiscal year opened today (`currentChartDay`). */
+const CHART_DAY = currentChartDay()
+
 function listAccounts(): PCGAccount[] {
   const classes: PCGAccount[] = [...PCG_CLASSES].map(([digit, label]) => ({ code: String(digit), label: classLabel(label) }))
   const accounts = PCG_ACCOUNT_LIST.map(([code, label]): PCGAccount => {
-    const account = pcgAccount(code, PCG_LIST_FROM)
+    const account = pcgAccount(code, CHART_DAY)
     const parentCode = account.applicable && account.parent ? account.parent.number : code.charAt(0)
     return { code, label: chartLabel(label), parentCode }
   })
@@ -44,8 +47,8 @@ function listAccounts(): PCGAccount[] {
  * them it starts with.
  */
 function specialAccounts(): PCGAccount[] {
-  const law = pcgSpecialAccounts(PCG_LIST_FROM)
-  if (!law.applicable) throw new Error(`No class 8 accounts of the PCG on ${PCG_LIST_FROM}`)
+  const law = pcgSpecialAccounts(CHART_DAY)
+  if (!law.applicable) throw new Error(`No class 8 accounts of the PCG on ${CHART_DAY}`)
   const refs = [...law.commitments, law.resultPendingAllocation, law.openingBalance, law.closingBalance].filter((r): r is NonNullable<typeof r> => r !== null)
   // LAW-MISSING: the label of class 8 ("Comptes spéciaux") and of account 89 ("Bilan"), PCG art. 1111-1 and 1231-89 (pcgSpecialAccounts gives the accounts, not the class nor 89)
   const groups: PCGAccount[] = [

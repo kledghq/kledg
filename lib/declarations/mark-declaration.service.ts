@@ -95,7 +95,7 @@ export async function markDeclaration(
 ): Promise<TrackedDeadline> {
   const today = day(todayUtc(options.now))
   const { deadline, context } = await findDeadline(companyId, body.deadlineId, today)
-  const kind = declarationKindOf(deadline.ruleId)
+  const kind = declarationKindOf(deadline)
   const [current] = await trackDeadlines(companyId, context, [deadline], today)
 
   // A fact another module owns is recorded there, never here.

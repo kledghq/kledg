@@ -27,8 +27,8 @@ describe('bpfDeadlineOf', () => {
   })
 
   it('lists only the extension the administration announced, for 2026', () => {
-    expect(bpfDeadlineOf('2025-12-31')).toEqual({ date: '2026-04-29', extendedDate: '2026-05-31' })
-    expect(bpfDeadlineOf('2026-12-31')).toEqual({ date: '2027-04-29', extendedDate: null })
+    expect(bpfDeadlineOf('2025-12-31')).toEqual({ date: '2026-04-29', before: '2026-04-30', extendedDate: '2026-05-31' })
+    expect(bpfDeadlineOf('2026-12-31')).toEqual({ date: '2027-04-29', before: '2027-04-30', extendedDate: null })
   })
 })
 

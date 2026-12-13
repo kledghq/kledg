@@ -56,6 +56,7 @@ const DEROGATORY_ACCOUNT = depreciationAllowanceAccounts({ element: 'derogatoryD
 type Box2055B = keyof Parameters<typeof form2055DerogatoryDepreciation>[0]['boxes']
 const ACQUISITION_COSTS_BOXES = { allowance: 'NL' satisfies Box2055B, reversal: 'NM' satisfies Box2055B }
 
+// LAW-MISSING: which box of the 2055 cadre B is the allowance and which the reversal, and the names of columns c1 to c6 (2055-SD): form2055DerogatoryDepreciation takes the boxes without naming them; a static description has no company figures to call it with
 const updateAnswersTool = draftTool({
   name: 'update_liasse_answers',
   title: 'Saisies de la liasse fiscale',

@@ -32,7 +32,7 @@ vi.mock('@/lib/companies/slug', () => ({
 vi.mock('@/lib/accounting/fiscal-year-utils', () => ({
   getActiveFiscalYear: vi.fn().mockResolvedValue({ id: 'fy-1' }),
 }))
-vi.mock('@/lib/accounting/active-fiscal-year.service', () => ({ ensureActiveFiscalYear: vi.fn().mockResolvedValue({ id: 'fy-1' }) }))
+vi.mock('@/lib/accounting/active-fiscal-year.service', () => ({ ensureActiveFiscalYear: vi.fn().mockResolvedValue({ id: 'fy-1', startDate: new Date('2026-01-01T00:00:00.000Z') }) }))
 
 vi.mock('@/lib/audit', () => ({
   writeAuditLog: vi.fn().mockResolvedValue(undefined),
@@ -195,7 +195,7 @@ describe('API /api/accounts', () => {
       expect(response.status).toBe(404)
       expect(db.fiscalYear.findFirst).toHaveBeenCalledWith({
         where: { id: 'fy-of-company-2', companyId: 'company-1' },
-        select: { id: true },
+        select: { id: true, startDate: true },
       })
       expect(db.account.create).not.toHaveBeenCalled()
     })

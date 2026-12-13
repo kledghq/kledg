@@ -30,7 +30,7 @@
  */
 
 import { pcgAccount, vatAccountsFor } from '@kledg/law'
-import { chartAccount, PCG_LIST_FROM, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
+import { chartAccount, currentChartDay, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
 import { EU_MEMBER_STATES } from './oss'
 
 export type SelfAssessedKind = 'intraCommunity' | 'foreignServices' | 'domestic' | 'imports' | 'art2831'
@@ -41,7 +41,7 @@ const payable = vatAccountsFor('reverseChargePayable')
 /** A sub-account of 4457 Kledg opens, checked against art. 1131-1 (`pcgAccount`). */
 function payableSubAccount(digit: string, label: string): ChartAccountRef {
   const code = `${payable.account.number}${digit}`
-  const account = pcgAccount(code, PCG_LIST_FROM)
+  const account = pcgAccount(code, currentChartDay())
   if (!payable.subAccountToOpen || !account.applicable || account.inList || !account.subdivisionAllowed) throw new Error(`${code} is not a sub-account of ${payable.account.number} to open`)
   return { code, label }
 }

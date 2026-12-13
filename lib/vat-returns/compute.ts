@@ -236,6 +236,7 @@ export function refundUnderMinimum(
   result: Pick<VatReturnResult, 'refundableOfRightEuros' | 'overpaymentEuros'>,
   refundEuros: number,
 ): boolean {
+  // LAW-MISSING: a CA12 request under the minimum combines cadre VII (box c, what ca12Totals leaves refundable of right) and the minimum of the amount requested (CGI ann. II art. 242-0 C, I, 2, vatCreditRefundMinimum), the overpayment of line 34 being refundable without minimum (3517-S-NOT-SD cadre VII): no function returns whether a request of that amount is admissible
   if (!periodEnd || refundEuros <= 0) return false
   const law = vatCreditRefundMinimum({ asOf: periodEnd, request: refundRequestOf(form, periodEnd), creditCents: refundEuros * 100 })
   if (!law.applicable) return false
@@ -250,6 +251,7 @@ export function refundUnderMinimum(
  * formulé au titre de décembre ou du 4ème trimestre"); any other CA3, II.
  */
 function refundRequestOf(form: VatForm, periodEnd: string): VatRefundRequest {
+  // LAW-MISSING: which request of CGI ann. II art. 242-0 C a return makes (a CA3 of December or of the fourth quarter is the annual request, notice 3310-NOT-CA3-SD line 26); vatCreditRefundMinimum and vatRefund3519 take it as an input
   return form === 'CA12' ? 'simplified' : periodEnd.slice(5, 7) === '12' ? 'annual' : 'periodic'
 }
 

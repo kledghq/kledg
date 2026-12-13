@@ -369,6 +369,7 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
   }
   if (input.typeCode === DEPOSIT_INVOICE_TYPE && input.ossCountry) throw new ValidationError('Kledg ne comptabilise pas une facture d’acompte taxée dans un autre État membre (guichet unique).')
   // Sides of a purchase invoice; a sale and a credit note swap them.
+  // LAW-MISSING: the side of 401/404 (credited) and of the class 6/2 counterpart (debited) on a purchase invoice, of 411 (debited) and 70 (credited) on a sale, and their reversal on a credit note (PCG art. 1214-40, 1214-41): purchaseInvoiceAccounts/salesInvoiceAccounts return the accounts, not the sides
   const swap = (input.direction === 'SALE') !== (input.typeCode === '381')
   const side = (cents: number, purchaseSide: 'debit' | 'credit'): Pick<PlannedLine, 'debitCents' | 'creditCents'> => {
     const debit = (purchaseSide === 'debit') !== swap

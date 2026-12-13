@@ -296,11 +296,22 @@ describe('exemption under the VAT franchise ceilings (CGI art. 231, 1, second pa
   })
 })
 
-describe('nothing to file for a nil tax (CGI ann. III art. 369, 5)', () => {
-  it('skips the returns of a computed nil tax, not of a tax not computed', () => {
-    expect(nothingToFile({ liable: true, dueCents: 0, known: true })).toBe(true)
-    expect(nothingToFile({ liable: true, dueCents: 0, known: false })).toBe(false)
-    expect(nothingToFile({ liable: true, dueCents: euro(1), known: true })).toBe(false)
-    expect(nothingToFile({ liable: false, dueCents: euro(5_000), known: true })).toBe(true)
+describe('nothing to file under the franchise or the abattement (CGI ann. III art. 369, 5)', () => {
+  const tax = (annualTaxCents: number | null, more: Partial<Parameters<typeof nothingToFile>[0]> = {}) => ({ year: 2026, liable: true, known: true, annualTaxCents, association: false, ...more })
+  it('skips the returns of a tax within the franchise of art. 1679, not of a tax above it or not computed', () => {
+    expect(nothingToFile(tax(euro(1_200)))).toBe(true)
+    expect(nothingToFile(tax(euro(1_201)))).toBe(false)
+    expect(nothingToFile(tax(0, { known: false }))).toBe(false)
+    expect(nothingToFile(tax(null))).toBe(false)
+    expect(nothingToFile(tax(euro(5_000), { liable: false }))).toBe(true)
+  })
+  it('skips those of an association whose tax does not exceed the abattement of art. 1679 A', () => {
+    const abatement = payrollTaxYearRules(2026)!.associationAbatementCents
+    expect(nothingToFile(tax(abatement, { association: true }))).toBe(true)
+    expect(nothingToFile(tax(abatement + 100, { association: true }))).toBe(false)
+    expect(nothingToFile(tax(abatement))).toBe(false)
+  })
+  it('reads amounts above 2^31 cents', () => {
+    expect(nothingToFile(tax(3_000_000_000))).toBe(false)
   })
 })

@@ -34,6 +34,7 @@ const SALE_WHY =
 
 const TRANSFER_WHY = `Un virement entre deux comptes de la société n'est pas une opération soumise à la TVA : il passe par le compte ${INTERNAL_TRANSFERS.code} « ${INTERNAL_TRANSFERS.label} ».`
 
+// LAW-MISSING: the account of an operation by its nature (a sale of services on 706 "Prestations de services", commissions of payment services on 6278 "Autres frais et commissions sur prestations de services", PCG art. 1121-1 and 1222-70): pcgAccount reads the label of a number, no function maps a nature to it
 export const STRIPE_TEMPLATES: RuleTemplate[] = [
   {
     id: 'stripe-paiements',

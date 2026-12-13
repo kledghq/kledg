@@ -67,6 +67,10 @@ const PayrollTaxComputedSchema = z.object({
   dueCents: z.number().int().min(0),
   /** The tax was computed (barème of the year known, bases entered): dueCents is the amount due, 0 included. Rows saved before it read false. */
   known: z.boolean().default(false),
+  /** Tax of the year after the rapport, before franchise, décote and abattement (CGI ann. III art. 369, 5 reads it); rows saved before it read null. */
+  annualTaxCents: z.number().int().min(0).nullable().default(null),
+  /** An association of art. 1679 A (its abattement); rows saved before it read false. */
+  association: z.boolean().default(false),
   /** Transfer, end of business or death of the year (the annual return is due early); rows saved before it read null. */
   event: z.object({ kind: z.enum(['transfer_or_end', 'death']), date: z.string() }).nullable().default(null),
 })

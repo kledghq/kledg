@@ -16,11 +16,12 @@ const BPF_EXTENSIONS: Record<number, string> = { 2026: '2026-05-31' }
 
 /**
  * The BPF of the fiscal year ending on `endDate` is filed the following
- * year. Null before the first version of R6352-23 @kledg/law holds.
+ * year: `before` is the day the text says it is sent before, `date` the
+ * last day. Null before the first version of R6352-23 @kledg/law holds.
  */
-export function bpfDeadlineOf(endDate: string): { date: string; extendedDate: string | null } | null {
+export function bpfDeadlineOf(endDate: string): { date: string; before: string; extendedDate: string | null } | null {
   const year = Number(endDate.slice(0, 4)) + 1
   const law = trainingReportDeadline({ asOf: `${year}-01-01`, filingYear: year })
   if (!law.applicable) return null
-  return { date: law.lastDay, extendedDate: BPF_EXTENSIONS[year] ?? null }
+  return { date: law.lastDay, before: law.before, extendedDate: BPF_EXTENSIONS[year] ?? null }
 }

@@ -13,8 +13,20 @@
 
 import { pcgAccount, pcgAccountBefore2025 } from '@kledg/law'
 
-/** First day of the fiscal years the list of PCG art. 1121-1 holds for (règlement ANC n° 2022-06, art. 27); before, the list of art. 932-1 (`listedAccountBefore2025`). */
-export const PCG_LIST_FROM = '2025-01-01'
+const PARIS_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+/**
+ * The first day of the fiscal year a chart is read for when the caller has
+ * none (the chart Kledg seeds, default accounts of a posting): a fiscal year
+ * opened today. Which list applies on that day (PCG art. 1121-1, or art.
+ * 932-1 for fiscal years opened before 2025, règlement ANC n° 2022-06 art.
+ * 27) is for @kledg/law (`pcgAccount` answers `applicable: false` before
+ * the list of art. 1121-1 holds), never a date written here.
+ */
+export function currentChartDay(now: Date = new Date()): string {
+  // The calendar day in France, as lib/accounting/entry-date.ts todayParis (not imported: this module stays client-safe).
+  return PARIS_DAY.format(now)
+}
 
 export interface ChartAccountRef {
   code: string
@@ -38,11 +50,30 @@ export function chartAccount(ref: { number: string; label: string }): ChartAccou
   return { code: ref.number, label: chartLabel(ref.label) }
 }
 
-/** An account of the list of PCG art. 1121-1, with its chart label; throws when the list does not hold it (a bug). */
-export function listedAccount(code: string): ChartAccountRef {
-  const account = pcgAccount(code, PCG_LIST_FROM)
-  if (!account.applicable || !account.inList || account.label === null) throw new Error(`Account ${code} is not in the list of PCG art. 1121-1`)
+/**
+ * An account of the list in force for the fiscal year opened on `asOf`
+ * (default `currentChartDay`): PCG art. 1121-1 (`pcgAccount`), or art. 932-1
+ * where @kledg/law says art. 1121-1 does not hold yet
+ * (`listedAccountBefore2025`), with its chart label; throws when the list
+ * does not hold it (a bug) or @kledg/law holds no list for that day.
+ */
+export function listedAccount(code: string, asOf: string = currentChartDay()): ChartAccountRef {
+  const account = pcgAccount(code, asOf)
+  if (!account.applicable) return listedAccountBefore2025(code, asOf)
+  if (!account.inList || account.label === null) throw new Error(`Account ${code} is not in the list of PCG art. 1121-1`)
   return { code, label: chartLabel(account.label) }
+}
+
+/**
+ * Whether `code` is an account of the list in force for the fiscal year
+ * opened on `asOf` (`pcgAccount`, else `pcgAccountBefore2025` on a year
+ * art. 1121-1 does not hold for); false on a day @kledg/law holds no list for.
+ */
+export function isListedOn(code: string, asOf: string): boolean {
+  const account = pcgAccount(code, asOf)
+  if (account.applicable) return account.inList
+  const before = pcgAccountBefore2025(code, asOf)
+  return before.applicable && before.inList
 }
 
 /**

@@ -157,6 +157,7 @@ async function currentFiling(companyId: string, tax: 'vat' | 'corporate_tax', ke
   )
 }
 
+// LAW-MISSING: the copy names form 3519 and cadre VII and says "whole euros, at most the credit": vatRefund3519 (box R, admissible) and ca12Totals (cadre VII, box d) apply them to a company's figures, a static description has none; the law would need to return the form, cadre and unit of the refund line by millésime
 export const recordTaxFilingTool = fullControlTool({
   name: 'record_tax_filing',
   title: 'Enregistrer le dépôt d’une déclaration',

@@ -66,7 +66,7 @@ export interface CompanyContext {
   /** An establishment is an organisme de formation (bilan pédagogique et financier). */
   trainingOrganisation: boolean
   /** Taxe sur les salaires as last saved, by calendar year (lib/payroll-tax). */
-  payrollTax: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual'; dueCents: number; known: boolean; event: { kind: 'transfer_or_end' | 'death'; date: string } | null }>
+  payrollTax: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual'; dueCents: number; known: boolean; annualTaxCents: number | null; association: boolean; event: { kind: 'transfer_or_end' | 'death'; date: string } | null }>
 }
 
 /**
@@ -281,7 +281,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     payrollTax: Object.fromEntries(
       payrollRows.flatMap((row) => {
         const computed = parsePayrollTaxData(row.data).computed
-        return computed ? [[row.year, { liable: computed.liable, frequency: computed.frequency, dueCents: computed.dueCents, known: computed.known, event: computed.event }]] : []
+        return computed ? [[row.year, { liable: computed.liable, frequency: computed.frequency, dueCents: computed.dueCents, known: computed.known, annualTaxCents: computed.annualTaxCents, association: computed.association, event: computed.event }]] : []
       }),
     ),
   }

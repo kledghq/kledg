@@ -180,7 +180,7 @@ async function loadOpenItems(companyId: string, fy: FiscalYear | null, today: st
 
 // ------------------------------------------------------------------ taxes
 
-const isPayment = (d: TrackedDeadline) => declarationKindOf(d.ruleId) !== 'file'
+const isPayment = (d: TrackedDeadline) => declarationKindOf(d) !== 'file'
 const isVat = (ruleId: string) => ruleId === 'tva-ca3' || ruleId === 'tva-ca12' || ruleId === 'tva-acompte'
 const isCorporateTax = (ruleId: string) => ruleId === 'is-acompte' || ruleId === 'is-solde'
 const isCfe = (ruleId: string) => ruleId === 'cfe' || ruleId === 'cfe-acompte'

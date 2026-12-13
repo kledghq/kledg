@@ -63,11 +63,17 @@ describe('deriveStatus', () => {
 
   it('a return with a payment: déposée until paid, payée once both, settled when nothing is due', () => {
     const solde = deadline({ id: 'cvae-solde:2025', ruleId: 'cvae-solde', category: 'cvae', date: '2026-05-05' })
-    expect(declarationKindOf('cvae-solde')).toBe('file-and-pay')
+    expect(declarationKindOf(solde)).toBe('file-and-pay')
     expect(deriveStatus(solde, null, record({ filedOn: '2026-05-04', amountCents: 50_000 }), '2026-05-04')).toMatchObject({ status: 'filed', settled: false })
     expect(deriveStatus(solde, null, record({ filedOn: '2026-05-04', amountCents: 50_000 }), '2026-05-06').status).toBe('overdue')
     expect(deriveStatus(solde, null, record({ filedOn: '2026-05-04', paidOn: '2026-05-04' }), '2026-05-06')).toMatchObject({ status: 'paid', settled: true })
     expect(deriveStatus(solde, null, record({ filedOn: '2026-05-04', amountCents: 0 }), '2026-05-06')).toMatchObject({ status: 'filed', settled: true })
+  })
+
+  it('a CA3 or a CA12 is filed and paid together while the VAT is paid on filing (CGI art. 1692, CIBS L171-2 from 2027)', () => {
+    expect(declarationKindOf({ ruleId: 'tva-ca3', date: '2026-10-24' })).toBe('file-and-pay')
+    expect(declarationKindOf({ ruleId: 'tva-ca3', date: '2027-02-24' })).toBe('file-and-pay')
+    expect(declarationKindOf({ ruleId: 'tva-ca12', date: '2026-05-05' })).toBe('file-and-pay')
   })
 
   it('not due when the user says so (a conditional acompte)', () => {

@@ -7,7 +7,7 @@
 
 import { accountNumber, pcgAccount } from '@kledg/law';
 import { getAccountByCode } from '@/lib/accounting/pcg-utils';
-import { PCG_LIST_FROM } from '@/lib/accounting/pcg-labels';
+import { currentChartDay } from '@/lib/accounting/pcg-labels';
 
 /**
  * Simplifies an account code by removing its global trailing zeros: a
@@ -43,7 +43,7 @@ export function getParentAccountCode(code: string): string | null {
   const simplifiedCode = simplifyAccountCode(code);
 
   // The account of the list it subdivides (pcgAccount of @kledg/law, PCG art. 1131-1)
-  const account = pcgAccount(simplifiedCode, PCG_LIST_FROM);
+  const account = pcgAccount(simplifiedCode, currentChartDay());
   if (account.applicable && account.parent) {
     return account.parent.number;
   }
