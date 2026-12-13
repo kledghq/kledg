@@ -12,8 +12,22 @@
  * Every entry cites the version in force today. The rules that read an
  * earlier version for an earlier day cite it: equity below half the capital
  * (L223-42 and L225-248 before 11 March 2023), size thresholds (D123-200
- * for fiscal years opened before 2024). The other articles are cited in
- * their current version whatever the closing date.
+ * for fiscal years opened before 2024), and the four articles of
+ * DATED_VERSIONS, whose versions differ for the rule Kledg applies
+ * (sourceOn): L223-27 (written consultation on the accounts, from
+ * 14 September 2024) and L225-98 (majority of the votes cast, from
+ * 21 July 2019) on the day of the decision, L232-1 (items of the report
+ * from 2025, exemption of micro companies, mécénat from 2027) on the day
+ * the report is drawn up, L232-25 (simplified publication of medium
+ * companies, from 24 May 2019) on the day of the filing.
+ *
+ * The other articles with several versions held by @kledg/law keep their
+ * current version whatever the day, their versions saying the same for the
+ * rule Kledg applies (compared on 13 December 2026): L223-26, L225-100,
+ * L232-22 and L232-23 (sustainability report and listed companies only),
+ * L223-29, L223-30 and L227-9 (the sentence on nullity moved to the Code
+ * civil), L232-10 (same levy, nullity reworded), C. civ. 1853 (electronic
+ * consultation added).
  */
 
 export interface LegalSource {
@@ -100,3 +114,77 @@ export const SOURCES = {
 } as const satisfies Record<string, LegalSource>
 
 export type SourceKey = keyof typeof SOURCES
+
+/** Which day picks the version of an article: the decision, the management report, the filing. */
+export type SourceDayKind = 'decision' | 'report' | 'filing'
+
+interface DatedVersions {
+  day: SourceDayKind
+  /** Versions held, oldest first: each applies from `from` (yyyy-mm-dd) until the next one. */
+  versions: ReadonlyArray<{ from: string; source: LegalSource }>
+}
+
+/**
+ * Articles cited in the version in force on the day read, keyed by their
+ * current entry of SOURCES. The dates and ids are those of the versions
+ * held by @kledg/law (kledghq/law, DILA LEGI base), compared by
+ * __tests__/sources.test.ts with the sources the Catala rules return. A day
+ * before the first version held cites that first version.
+ */
+export const DATED_VERSIONS = {
+  L223_27: {
+    day: 'decision',
+    versions: [
+      { from: '2017-05-06', source: versioned('L223-27', 'version du 6 mai 2017', 'LEGIARTI000034584094') },
+      { from: '2019-07-21', source: versioned('L223-27', 'version du 21 juillet 2019', 'LEGIARTI000038799336') },
+      { from: '2024-09-14', source: SOURCES.L223_27 },
+    ],
+  },
+  L225_98: {
+    day: 'decision',
+    versions: [
+      { from: '2009-04-01', source: versioned('L225-98', 'version du 1er avril 2009', 'LEGIARTI000020148456') },
+      { from: '2019-07-21', source: versioned('L225-98', 'version du 21 juillet 2019', 'LEGIARTI000038799445') },
+      { from: '2021-01-01', source: SOURCES.L225_98 },
+    ],
+  },
+  L232_1: {
+    day: 'report',
+    versions: [
+      { from: '2018-08-12', source: versioned('L232-1', 'version du 12 août 2018', 'LEGIARTI000037313425') },
+      { from: '2025-01-01', source: versioned('L232-1', 'version du 1er janvier 2025', 'LEGIARTI000048535240') },
+      { from: '2025-05-03', source: SOURCES.L232_1 },
+      { from: '2027-01-01', source: versioned('L232-1', 'version du 1er janvier 2027', 'LEGIARTI000054140365') },
+    ],
+  },
+  L232_25: {
+    day: 'filing',
+    versions: [
+      { from: '2015-08-08', source: versioned('L232-25', 'version du 8 août 2015', 'LEGIARTI000031013036') },
+      { from: '2019-05-24', source: SOURCES.L232_25 },
+    ],
+  },
+} as const satisfies Partial<Record<SourceKey, DatedVersions>>
+
+export type DatedSourceKey = keyof typeof DATED_VERSIONS
+
+/** The version of a dated article in force on `day` (yyyy-mm-dd). */
+export function sourceOn(key: DatedSourceKey, day: string): LegalSource {
+  const versions: DatedVersions['versions'] = DATED_VERSIONS[key].versions
+  let found = versions[0].source
+  for (const version of versions) if (day >= version.from) found = version.source
+  return found
+}
+
+/**
+ * The same citations with the dated articles replaced by the version in
+ * force on the day each one reads; the others are returned as they are.
+ */
+export function sourcesOn(sources: readonly LegalSource[], days: Record<SourceDayKind, string>): LegalSource[] {
+  return sources.map((source) => {
+    for (const key of Object.keys(DATED_VERSIONS) as DatedSourceKey[]) {
+      if (SOURCES[key].url === source.url) return sourceOn(key, days[DATED_VERSIONS[key].day])
+    }
+    return source
+  })
+}

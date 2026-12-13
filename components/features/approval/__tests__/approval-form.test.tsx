@@ -94,6 +94,123 @@ describe('ApprovalForm', () => {
     expect(screen.getByLabelText(/Quorum des statuts/)).toBeInTheDocument()
     expect(screen.queryByLabelText('Les statuts écartent la règle de la deuxième consultation')).not.toBeInTheDocument()
   })
+  it('asks the quorum of the statuts for the extraordinary decision of an SA or a SARL under the 2005 rule (GAPS 57)', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async () => {})
+    const viewOf = (legalType: string, saved = complete()): ApprovalView => {
+      const context = contextFor(legalType, { equityCents: 400_000 })
+      return { context, details: saved, saved: null, pack: buildApprovalPack(context, saved), persons: [], sources: [] }
+    }
+    // No early dissolution to decide: the field is not shown
+    const healthy = render(<ApprovalForm view={viewFor('SA', complete())} saving={false} onSave={vi.fn()} />)
+    expect(screen.queryByLabelText(/Quorum des statuts pour les décisions extraordinaires/)).not.toBeInTheDocument()
+    healthy.unmount()
+
+    const sa = render(<ApprovalForm view={viewOf('SA')} saving={false} onSave={onSave} />)
+    const quorum = screen.getByLabelText(/Quorum des statuts pour les décisions extraordinaires/)
+    expect(screen.getByText(/plus élevé que le quart des actions ayant le droit de vote/)).toBeInTheDocument()
+    await user.type(quorum, '50')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    const sent = (onSave.mock.calls[0] as unknown[])[0] as Parameters<typeof buildApprovalPack>[1]
+    expect(sent.extraordinaryStatutoryQuorum).toEqual({ firstCallPercent: 50, secondCallPercent: null })
+    // A quorum below the legal quarter is refused with its reason
+    await user.clear(quorum)
+    await user.type(quorum, '10')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(await screen.findByText('Le quorum des statuts ne peut être inférieur au quart')).toBeInTheDocument()
+    expect(onSave).toHaveBeenCalledTimes(1)
+    sa.unmount()
+
+    // Second call: the quorum of that call, a fifth by law
+    const second = render(<ApprovalForm view={viewOf('SARL', complete({ meeting: { ...complete().meeting, secondCall: true } }))} saving={false} onSave={vi.fn()} />)
+    expect(screen.getByLabelText(/Quorum des statuts pour les décisions extraordinaires, deuxième convocation/)).toBeInTheDocument()
+    expect(screen.getByText(/plus élevé que le cinquième des parts sociales/)).toBeInTheDocument()
+    second.unmount()
+
+    // A SARL under the former rule (three quarters of all the parts, no quorum) and a SAS are not asked
+    const former = render(<ApprovalForm view={viewOf('SARL', complete({ sarlBefore2005: true }))} saving={false} onSave={vi.fn()} />)
+    expect(screen.queryByLabelText(/Quorum des statuts pour les décisions extraordinaires/)).not.toBeInTheDocument()
+    former.unmount()
+    render(<ApprovalForm view={viewOf('SAS')} saving={false} onSave={vi.fn()} />)
+    expect(screen.queryByLabelText(/Quorum des statuts pour les décisions extraordinaires/)).not.toBeInTheDocument()
+  })
+
+  it('takes the stakes of the year with their percentages and says which fractions of L233-6 they crossed (GAPS 64)', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async () => {})
+    render(<ApprovalForm view={viewFor('SAS', complete())} saving={false} onSave={onSave} />)
+    expect(screen.queryByLabelText('Société')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Ajouter une participation' }))
+    await user.type(screen.getByLabelText('Société'), 'Atelier Boréal')
+    expect(screen.getByTestId('stake-outcome-0')).toHaveTextContent('Aucun seuil franchi pendant l’exercice')
+    await user.type(screen.getByLabelText("Part à l'ouverture (%)"), '4')
+    await user.type(screen.getByLabelText('Part à la clôture (%)'), '12,5')
+    expect(screen.getByTestId('stake-outcome-0')).toHaveTextContent(/Seuil franchi\s: plus du vingtième, du dixième du capital\. Mention portée au rapport/)
+    // A seat outside France: no mention
+    await user.click(screen.getByLabelText('Siège social en France'))
+    expect(screen.getByTestId('stake-outcome-0')).toHaveTextContent(/Siège hors de France/)
+    await user.click(screen.getByLabelText('Siège social en France'))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    const sent = (onSave.mock.calls[0] as unknown[])[0] as Parameters<typeof buildApprovalPack>[1]
+    expect(sent.stakesTaken).toEqual([{ company: 'Atelier Boréal', seatInFrance: true, openingPercent: 4, closingPercent: 12.5, controlTaken: false }])
+    expect(buildApprovalPack(contextFor('SAS'), sent).managementReport.stakes[0]).toMatchObject({ crossed: ['twentieth', 'tenth'], mentionRequired: true })
+    // Removing the row removes the stake
+    await user.click(screen.getByRole('button', { name: 'Retirer cette participation' }))
+    expect(screen.queryByLabelText('Société')).not.toBeInTheDocument()
+  })
+
+  it('splits the prior dividends by category of shares when the company has several (GAPS 81, CGI art. 243 bis)', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async () => {})
+    render(<ApprovalForm view={viewFor('SAS', complete())} saving={false} onSave={onSave} />)
+    // One category: the amounts of each year, as before
+    expect(screen.getByLabelText('Exercice 2023')).toHaveValue('1 500,00')
+    await user.type(screen.getByLabelText(/Catégories d'actions ou de parts/), 'Actions ordinaires, Actions de préférence')
+    expect(screen.queryByLabelText('Exercice 2023')).not.toBeInTheDocument()
+    const fill = async (label: string | RegExp, amount: string) => {
+      await user.clear(screen.getByLabelText(label))
+      await user.type(screen.getByLabelText(label), amount)
+    }
+    await fill('Actions ordinaires (2023)', '1000')
+    await fill(/Dont éligible à l'abattement de 40\s% \(Actions ordinaires, 2023\)/, '1000')
+    await fill('Actions de préférence (2023)', '500')
+    await fill(/Dont éligible à l'abattement de 40\s% \(Actions de préférence, 2023\)/, '0')
+    // No eligible part asked for a category without dividend
+    expect(screen.queryByLabelText(/Dont éligible à l'abattement de 40\s% \(Actions ordinaires, 2024\)/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    const sent = (onSave.mock.calls[0] as unknown[])[0] as Parameters<typeof buildApprovalPack>[1]
+    expect(sent.shareCategories).toEqual(['Actions ordinaires', 'Actions de préférence'])
+    expect(sent.priorDividends?.find((d) => d.year === 2023)).toEqual({
+      year: 2023,
+      amountCents: 150_000,
+      eligibleCents: 100_000,
+      byCategory: [
+        { category: 'Actions ordinaires', amountCents: 100_000, eligibleCents: 100_000 },
+        { category: 'Actions de préférence', amountCents: 50_000, eligibleCents: 0 },
+      ],
+    })
+    expect(buildApprovalPack(contextFor('SAS'), sent).documents.find((d) => d.id === 'decision')?.missing).toEqual([])
+    // Back to one category: the split goes, the amounts of the year stay
+    await user.clear(screen.getByLabelText(/Catégories d'actions ou de parts/))
+    expect(screen.getByLabelText('Exercice 2023')).toHaveValue('1 500,00')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2))
+    const again = (onSave.mock.calls[1] as unknown[])[0] as Parameters<typeof buildApprovalPack>[1]
+    expect(again.shareCategories).toEqual([])
+    expect(again.priorDividends?.find((d) => d.year === 2023)).toEqual({ year: 2023, amountCents: 150_000, eligibleCents: 100_000, byCategory: [] })
+  })
+
+  it('asks a company not subject to corporate tax for its prior distributions, without the eligible part nor the expenses of CGI art. 39, 4 (GAPS 81)', () => {
+    render(<ApprovalForm view={viewFor('SCI', complete({ statutoryRule: null }))} saving={false} onSave={vi.fn()} />)
+    expect(screen.getByText('Dividendes des trois exercices précédents')).toBeInTheDocument()
+    expect(screen.getByLabelText('Exercice 2023')).toHaveValue('1 500,00')
+    expect(screen.queryByLabelText(/Dont éligible à l'abattement/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/Dépenses non déductibles/)).not.toBeInTheDocument()
+  })
+
   it('lets a company in sauvegarde say so when its equity is below half the capital (GAPS 59)', async () => {
     const user = userEvent.setup()
     const onSave = vi.fn(async () => {})

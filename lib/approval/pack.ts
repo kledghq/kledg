@@ -28,8 +28,9 @@ import { approvalRegime, decisionTitle, defaultDecisionMode, unsupportedReason, 
 import type { ApprovalDetails, AttendanceStatus, ConfidentialityOption, ResolutionId } from './schemas'
 import { equityBelowHalfCapital, type EquityAlert } from './equity'
 import { fiscalYearMonths, proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
-import { SOURCES, type LegalSource } from './sources'
+import { SOURCES, sourcesOn, type LegalSource, type SourceDayKind } from './sources'
 import { eur } from './documents/model'
+import { stakeMention, stakeOutcome, type StakeOutcome } from './stakes'
 import { extraordinaryOutcome, voteOutcome, type VoteContext, type VoteOutcome } from './votes'
 
 export interface ApprovalHolder {
@@ -131,8 +132,25 @@ export interface ApprovalPack {
   presentVotes: number
   plan: AllocationPlan
   resultCents: number
-  /** Dividends of the three previous years are recalled (CGI art. 243 bis): companies subject to IS. */
+  /**
+   * Dividends of the three previous years are recalled in the report and the
+   * allocation resolution (CGI art. 243 bis, LEGIARTI000006304154). The
+   * article names "les assemblées générales d'associés ou d'actionnaires"
+   * without a condition on the tax regime, and the doctrine held by
+   * @kledg/law (BOI-RPPM-RCM-20-10-30-30, BOI-CF-INF-20-10-20 § 250) adds
+   * none: every company whose associés decide on the result.
+   */
   priorDividendsRequired: boolean
+  /**
+   * The company is subject to corporate tax: its distributions may be
+   * eligible to the 40 % allowance (CGI art. 158, 3, 2°: "distribués par les
+   * sociétés passibles de l'impôt sur les sociétés"), so the split is asked;
+   * and it approves the expenses of CGI art. 39, 4 (art. 223 quater:
+   * "sociétés et personnes morales passibles de l'impôt sur les sociétés").
+   */
+  subjectToCorporateTax: boolean
+  /** The recall is split by category of shares or parts (CGI art. 243 bis): the company has several. */
+  priorDividendsByCategory: boolean
   size: {
     proposed: SizeCategory
     certain: boolean
@@ -148,6 +166,12 @@ export interface ApprovalPack {
     patronage: boolean
     /** The intangible resources item applies: large company (L232-1 II 7°). */
     intangibleResources: boolean
+    /**
+     * Stakes entered (details.stakesTaken), in the same order: the fractions of
+     * L233-6 each crossed during the year and the mention the report carries
+     * (null: none required).
+     */
+    stakes: Array<StakeOutcome & { company: string | null; mention: string | null }>
   }
   confidentiality: { choices: ConfidentialityChoice[]; chosen: ConfidentialityOption }
   resolutions: PackResolution[]
@@ -221,7 +245,10 @@ const SIZE_RANK: Record<SizeCategory, number> = { micro: 0, small: 1, medium: 2,
  */
 export const MICRO_REPORT_NOT_EXEMPT = { from: '2025-01-01', to: '2025-05-02' } as const
 
-function confidentialityChoices(category: SizeCategory | null, details: ApprovalDetails, context: ApprovalContext): ConfidentialityChoice[] {
+/** First day a medium company may ask for the simplified publication of its balance sheet and annex (C. com. L232-25 al. 3, LEGIARTI000038611013, loi n° 2019-486). */
+export const SIMPLIFIED_PUBLICATION_FROM = '2019-05-24'
+
+function confidentialityChoices(category: SizeCategory | null, details: ApprovalDetails, context: ApprovalContext, filingDay: string): ConfidentialityChoice[] {
   const excluded = details.excludedEntity
   const choice = (value: ConfidentialityOption, label: string, why: string | null): ConfidentialityChoice => ({ value, label, available: why === null, reason: why })
   // L232-25: the definitions nest (a micro-entreprise also "répond à la définition des petites entreprises" of L123-16,
@@ -245,7 +272,14 @@ function confidentialityChoices(category: SizeCategory | null, details: Approval
       notCategory('micro') ?? excludedWhy ?? (context.company.isHolding ? 'Exclu pour une société dont l’activité consiste à gérer des titres de participations ou des valeurs mobilières.' : null),
     ),
     choice('income_statement', 'Compte de résultat non publié (petite entreprise)', notCategory('small') ?? excludedWhy ?? group),
-    choice('simplified', 'Bilan et annexe publiés sous forme simplifiée (moyenne entreprise)', notCategory('medium') ?? excludedWhy ?? group),
+    choice(
+      'simplified',
+      'Bilan et annexe publiés sous forme simplifiée (moyenne entreprise)',
+      (filingDay < SIMPLIFIED_PUBLICATION_FROM ? 'La publication simplifiée n’existe que pour les comptes déposés depuis le 24 mai 2019 (C. com. art. L. 232-25, al. 3).' : null) ??
+        notCategory('medium') ??
+        excludedWhy ??
+        group,
+    ),
   ]
 }
 
@@ -369,6 +403,8 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     decisionDay: details.meeting.date ?? null,
     statutesExcludeSecondConsultation: regime?.form === 'SARL' && details.statutesExcludeSecondConsultation,
     saStatutoryQuorumPercent: regime?.form === 'SA' ? details.saStatutoryQuorumPercent : null,
+    // L225-96 al. 2 (SA) and L223-30 al. 3 (SARL under the 2005 rule) let the statuts set higher quorums
+    extraordinaryStatutoryQuorum: regime?.form === 'SA' || (regime?.form === 'SARL' && !details.sarlBefore2005) ? details.extraordinaryStatutoryQuorum : null,
     totalHolders: holderCount,
     presentHolders: holders.filter((h) => counted(h.status)).length,
   }
@@ -423,7 +459,11 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const soleHolder = regime?.sole ? holders[0] : undefined
   const missingSole = soleHolder?.kind === 'LEGAL' && !soleHolder.proxy ? ['Représentant de l’associé unique (personne morale)'] : []
 
-  const priorDividendsRequired = regime ? isSubjectToCorporateTax(context, regime) : false
+  // CGI art. 243 bis sets no condition on the tax regime. A company not subject to corporate tax whose minutes
+  // are already approved keeps them as adopted (Kledg asked the recall of the companies under corporate tax only)
+  const subjectToCorporateTax = regime ? isSubjectToCorporateTax(context, regime) : false
+  const priorDividendsRequired = Boolean(regime) && (subjectToCorporateTax || !details.approvedOn || details.priorDividends != null)
+  const priorDividendsByCategory = priorDividendsRequired && details.shareCategories.length > 1
   const missingDecision: string[] = [...missingCommon, ...missingOfficers, ...missingHolders, ...missingSole]
   if (!meetingDate) missingDecision.push(mode === 'sole' ? 'Date de la décision' : mode === 'written' ? 'Date de clôture de la consultation' : "Date de l'assemblée")
   if (mode === 'meeting' && !details.meeting.place) missingDecision.push("Lieu de l'assemblée")
@@ -464,11 +504,21 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (priorDividendsRequired && details.priorDividends == null) missingDecision.push('Dividendes des trois exercices précédents (CGI art. 243 bis)')
   // CGI art. 243 bis: the recall splits each dividend between the income eligible to the 40 % allowance and the rest.
   // Minutes already approved keep the wording they were adopted with.
+  // Asked of the companies under corporate tax: the distributions of the others are not eligible (CGI art. 158, 3, 2°).
   const allowanceSplitMissing =
-    priorDividendsRequired && !details.approvedOn && (details.priorDividends ?? []).some((d) => d.amountCents > 0 && d.eligibleCents == null)
+    priorDividendsRequired && subjectToCorporateTax && !details.approvedOn && (details.priorDividends ?? []).some((d) => d.amountCents > 0 && d.eligibleCents == null)
       ? 'Part des dividendes des exercices précédents éligible à l’abattement de 40\u00a0% (CGI art. 243 bis)'
       : null
   if (allowanceSplitMissing) missingDecision.push(allowanceSplitMissing)
+  // "Ventilés par catégorie d'actions ou de parts": each dividend paid is split between the categories of the company
+  const categoryNames = new Set(details.shareCategories.map((c) => c.toLowerCase()))
+  const categorySplitMissing =
+    priorDividendsByCategory &&
+    !details.approvedOn &&
+    (details.priorDividends ?? []).some((d) => d.amountCents > 0 && (d.byCategory.length === 0 || d.byCategory.some((c) => !categoryNames.has(c.category.toLowerCase()))))
+      ? 'Ventilation des dividendes des exercices précédents par catégorie d’actions ou de parts (CGI art. 243 bis)'
+      : null
+  if (categorySplitMissing) missingDecision.push(categorySplitMissing)
   if (regime?.regulatedAgreements && details.regulatedAgreements == null) missingDecision.push('Conventions réglementées conclues ou non au cours de l’exercice')
 
   const missingConvocation = [...missingCommon, ...missingOfficers, ...missingHolders]
@@ -486,6 +536,8 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (regime?.form === 'SA' && !details.chair?.name) missingAttendance.push('Président de séance')
   missingAttendance.push(...missingBureau)
 
+  // Stakes taken during the year (C. com. L233-6): fractions crossed and mention, from the percentages entered
+  const stakes = details.stakesTaken.map((stake) => ({ company: stake.company, ...stakeOutcome(stake), mention: stakeMention(stake) }))
   const missingReport = [...missingCommon, ...missingOfficers]
   if (!details.managementReport.activity) missingReport.push('Activité et situation de la société pendant l’exercice')
   if (!details.managementReport.outlook) missingReport.push('Évolution prévisible et perspectives')
@@ -511,17 +563,27 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       if (intangibleItem && !report.intangibleResources) {
         missingReport.push('Ressources incorporelles essentielles et modèle commercial (grande entreprise, C. com. art. L. 232-1, II, 7°)')
       }
-      if (!report.participations) {
+      // L233-6: the stakes entered with their percentages carry the mention; without any, the text says so
+      if (!report.participations && !stakes.some((s) => s.mentionRequired)) {
         missingReport.push('Prises de participation et de contrôle de l’exercice dans des sociétés ayant leur siège en France (écrivez « Aucune » s’il n’y en a pas, C. com. art. L. 233-6)')
       }
     }
+    if (stakes.some((s) => s.mentionRequired && !s.company)) missingReport.push('Nom de la société dans laquelle une participation a été prise (C. com. art. L. 233-6)')
   }
   if (!details.signatureCity) missingReport.push('Ville de signature')
   if (plan.errors.length > 0 && resultCents !== 0) missingReport.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
   if (priorDividendsRequired && details.priorDividends == null) missingReport.push('Dividendes des trois exercices précédents (CGI art. 243 bis)')
   if (allowanceSplitMissing) missingReport.push(allowanceSplitMissing)
+  if (categorySplitMissing) missingReport.push(categorySplitMissing)
 
-  const choices = regime ? confidentialityChoices(category, details, context) : []
+  // The version of the dated articles (sources.ts, DATED_VERSIONS) is read on the day of the decision, of the report or of the filing
+  const sourceDays: Record<SourceDayKind, string> = {
+    decision: details.meeting.date ?? details.approvedOn ?? context.today,
+    report: reportDay,
+    filing: details.filedOn ?? details.approvedOn ?? details.meeting.date ?? context.today,
+  }
+  const dated = (sources: readonly LegalSource[]) => uniqueSources(sourcesOn(sources, sourceDays))
+  const choices = regime ? confidentialityChoices(category, details, context, sourceDays.filing) : []
   const chosen = details.confidentiality
   const chosenChoice = choices.find((c) => c.value === chosen)
   const missingConfidentiality = [...missingCommon, ...missingOfficers]
@@ -683,9 +745,15 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (reportProduced && patronageItem && donations > 0 && saysNone(details.managementReport.patronage)) {
     warnings.push(`Le rapport de gestion ne mentionne aucun mécénat alors que ${eur(donations)} de dons sont comptabilisés sur l'exercice (comptes 6238 et 6713) : vérifiez ceux qui ouvrent droit à la réduction d'impôt (CGI art. 238 bis).`)
   }
-  const stakes = context.figures.participationsAcquiredCents ?? 0
-  if (reportProduced && commercialReport && stakes > 0 && saysNone(details.managementReport.participations)) {
-    warnings.push(`Le rapport de gestion ne mentionne aucune prise de participation alors que ${eur(stakes)} sont portés au débit des comptes 261 et 266 sur l'exercice : une participation de plus du vingtième du capital d'une société française se mentionne (C. com. art. L. 233-6).`)
+  const stakesBooked = context.figures.participationsAcquiredCents ?? 0
+  const stakesMentioned = stakes.filter((s) => s.mentionRequired)
+  if (reportProduced && commercialReport && stakesMentioned.length > 0 && saysNone(details.managementReport.participations)) {
+    warnings.push(
+      `Le texte du rapport de gestion indique qu'aucune participation n'a été prise alors que ${stakesMentioned.length > 1 ? `${stakesMentioned.length} participations saisies franchissent` : 'une participation saisie franchit'} un seuil de l'article L. 233-6 du Code de commerce : le rapport les mentionne, corrigez le texte.`,
+    )
+  }
+  if (reportProduced && commercialReport && stakesBooked > 0 && stakesMentioned.length === 0 && saysNone(details.managementReport.participations)) {
+    warnings.push(`Le rapport de gestion ne mentionne aucune prise de participation alors que ${eur(stakesBooked)} sont portés au débit des comptes 261 et 266 sur l'exercice : une participation de plus du vingtième du capital d'une société française se mentionne (C. com. art. L. 233-6).`)
   }
   if (equityAlert) warnings.push(equityAlert.message)
   if (regime?.form === 'SA') warnings.push("Une SA établit aussi le rapport sur le gouvernement d'entreprise (C. com. art. L. 225-37), que Kledg ne génère pas.")
@@ -705,14 +773,17 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     plan,
     resultCents,
     priorDividendsRequired,
+    subjectToCorporateTax,
+    priorDividendsByCategory,
     size: { proposed: proposal.category, certain: proposal.certain, confirmed: category, label: category ? SIZE_LABELS[category] : null },
     managementReport: {
       required: reportRequired,
       produced: reportProduced,
       reason: reportReason,
-      sources: reportRequired === true && commercialReport ? [...reportSources, SOURCES.L233_6] : reportSources,
+      sources: dated(reportRequired === true && commercialReport ? [...reportSources, SOURCES.L233_6] : reportSources),
       patronage: patronageItem,
       intangibleResources: intangibleItem,
+      stakes,
     },
     confidentiality: { choices, chosen },
     resolutions,
@@ -722,10 +793,10 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       convocation,
       filing,
       filingBasis: filing ? (details.approvedOn ? 'approval' : 'deadline') : null,
-      sources: regime ? uniqueSources([...regime.sources, ...regime.filing.sources]) : [],
+      sources: regime ? dated([...regime.sources, ...regime.filing.sources]) : [],
     },
-    documents,
-    publication: { required: Boolean(regime?.filing.required), items, notes },
+    documents: documents.map((d) => ({ ...d, sources: dated(d.sources) })),
+    publication: { required: Boolean(regime?.filing.required), items: items.map((i) => ({ ...i, sources: dated(i.sources) })), notes },
     equityAlert,
     warnings,
   }

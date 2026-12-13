@@ -27,6 +27,22 @@ const text = (max: number) =>
 const cents = z.number().int('Montant en centimes entier').min(0, 'Montant positif attendu').max(1e15)
 const votes = z.number().int('Nombre de voix entier').min(0, 'Nombre de voix positif').max(1e12)
 
+/** Most categories of shares or parts the recall of CGI art. 243 bis is split by. */
+export const MAX_SHARE_CATEGORIES = 8
+
+/**
+ * Dividend of a year from its split by category: the sum of the categories,
+ * and the eligible part when every category that received a dividend gives
+ * its own (null otherwise: still to answer).
+ */
+export function categoryTotals(byCategory: ReadonlyArray<{ amountCents: number; eligibleCents: number | null }>): { amountCents: number; eligibleCents: number | null } {
+  const paid = byCategory.filter((c) => c.amountCents > 0)
+  return {
+    amountCents: byCategory.reduce((sum, c) => sum + c.amountCents, 0),
+    eligibleCents: paid.some((c) => c.eligibleCents === null) ? null : paid.reduce((sum, c) => sum + (c.eligibleCents ?? 0), 0),
+  }
+}
+
 export const RESOLUTION_IDS = ['approval', 'agreements', 'allocation', 'continuation', 'powers'] as const
 export type ResolutionId = (typeof RESOLUTION_IDS)[number]
 
@@ -91,6 +107,20 @@ export const ApprovalDetailsSchema = z.object({
   /** SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than one fifth (C. com. L225-98 al. 2). */
   saStatutoryQuorumPercent: z.number().min(20).max(100).nullable().default(null),
   /**
+   * SA, and SARL under the 2005 rule: quorums of the statuts for the
+   * extraordinary decisions (here the early dissolution), in percent of the
+   * voting shares or of the parts, when higher than the legal quarter on
+   * first call and fifth on second call (C. com. L225-96 al. 2: "Les statuts
+   * peuvent prévoir des quorums plus élevés"; L223-30 al. 3: "des quorums ou
+   * une majorité plus élevés"); null: the legal quorum.
+   */
+  extraordinaryStatutoryQuorum: z
+    .object({
+      firstCallPercent: z.number().min(25, 'Le quorum des statuts ne peut être inférieur au quart').max(100).nullable().default(null),
+      secondCallPercent: z.number().min(20, 'Le quorum des statuts ne peut être inférieur au cinquième').max(100).nullable().default(null),
+    })
+    .prefault({}),
+  /**
    * SARL formed on or before 3 August 2005 (publication of loi n° 2005-882)
    * that has not opted, unanimously, for the 2005 rule: amendments of the
    * statuts need three quarters of all the parts, without quorum
@@ -131,14 +161,43 @@ export const ApprovalDetailsSchema = z.object({
     })
     .prefault({}),
   /**
+   * Categories of shares or parts of the company (actions ordinaires,
+   * actions de préférence...) when it has several: the recall of CGI art.
+   * 243 bis is then split by category. Empty: one category.
+   */
+  shareCategories: z
+    .array(z.string().trim().min(1, 'Nom de la catégorie attendu').max(80, '80 caractères au maximum'))
+    .max(MAX_SHARE_CATEGORIES, `${MAX_SHARE_CATEGORIES} catégories au maximum`)
+    .refine((names) => new Set(names.map((n) => n.toLowerCase())).size === names.length, 'Une catégorie figure deux fois.')
+    .default([]),
+  /**
    * Dividends of the three previous fiscal years (CGI art. 243 bis); null
    * until answered. `eligibleCents`: the part eligible to the 40 % allowance
    * of CGI art. 158, 3, 2°, the rest being not eligible; null until answered.
+   * `byCategory`: the same amounts per category of shares or parts
+   * ("ventilés par catégorie d'actions ou de parts"), given when the company
+   * has several; the amounts of the year are then their sums.
    */
   priorDividends: z
     .array(
       z
-        .object({ year: z.number().int().min(1900).max(2200), amountCents: cents, eligibleCents: cents.nullable().default(null) })
+        .object({
+          year: z.number().int().min(1900).max(2200),
+          amountCents: cents,
+          eligibleCents: cents.nullable().default(null),
+          byCategory: z
+            .array(
+              z
+                .object({ category: z.string().trim().min(1).max(80), amountCents: cents, eligibleCents: cents.nullable().default(null) })
+                .refine((c) => c.eligibleCents === null || c.eligibleCents <= c.amountCents, {
+                  message: 'La part éligible à l’abattement ne peut pas dépasser le dividende de la catégorie.',
+                  path: ['eligibleCents'],
+                }),
+            )
+            .max(MAX_SHARE_CATEGORIES)
+            .default([]),
+        })
+        .transform((d) => (d.byCategory.length > 0 ? { ...d, ...categoryTotals(d.byCategory) } : d))
         .refine((d) => d.eligibleCents === null || d.eligibleCents <= d.amountCents, {
           message: 'La part éligible à l’abattement ne peut pas dépasser le dividende de l’exercice.',
           path: ['eligibleCents'],
@@ -184,6 +243,26 @@ export const ApprovalDetailsSchema = z.object({
       participations: text(4000),
     })
     .prefault({}),
+  /**
+   * Stakes held in other companies that changed during the year: the share
+   * of the capital held at the opening and at the closing, in percent (two
+   * decimals). Kledg computes the fractions of C. com. L233-6 crossed and
+   * writes the mention in the report (stakes.ts).
+   */
+  stakesTaken: z
+    .array(
+      z.object({
+        company: text(160),
+        /** Registered office in France: the mention only concerns such companies. */
+        seatInFrance: z.boolean().default(true),
+        openingPercent: z.number().min(0, 'Pourcentage entre 0 et 100').max(100, 'Pourcentage entre 0 et 100').default(0),
+        closingPercent: z.number().min(0, 'Pourcentage entre 0 et 100').max(100, 'Pourcentage entre 0 et 100').default(0),
+        /** Control taken during the year (C. com. L233-3). */
+        controlTaken: z.boolean().default(false),
+      }),
+    )
+    .max(50, '50 participations au maximum')
+    .default([]),
   confidentiality: z.enum(CONFIDENTIALITY_OPTIONS).default('none'),
   filedOnline: z.boolean().nullable().optional(),
   /** Day the accounts were approved (the decision, or the filing worth approval). */

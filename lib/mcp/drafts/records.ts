@@ -44,7 +44,7 @@ const manageTiersTool = draftTool({
   name: 'manage_tiers',
   title: 'Créer ou modifier un client ou un fournisseur',
   summary:
-    'Customers and suppliers (tiers, docs/factures-et-tiers.md): action create records one (kind CUSTOMER or SUPPLIER, name, identifiers, auxiliary account, default accounts and VAT rate, payment terms, address); action update changes the fields given of tiersId (its auxiliary number stays once it has invoices); action attach_auxiliary creates the tiers of the auxiliary account numbers already used on 40 and 41 lines, without changing any line (idempotent). Delete one with delete_tiers (full control).',
+    'Customers and suppliers (tiers, docs/factures-et-tiers.md): action create records one (kind CUSTOMER or SUPPLIER, name, identifiers, auxiliary account, default accounts and VAT rate, payment terms, paymentSector for a supplier whose sales fall under a shorter term of Code de commerce art. L441-11, II: perishableFood, livestockAndFreshMeat, spirits, nonPerishableFarmProducts or transport, null for none, address); action update changes the fields given of tiersId (its auxiliary number stays once it has invoices); action attach_auxiliary creates the tiers of the auxiliary account numbers already used on 40 and 41 lines, without changing any line (idempotent). Delete one with delete_tiers (full control).',
   never: NEVER_POSTS,
   amounts: 'none',
   units: 'VAT rates in percent, payment terms in days.',

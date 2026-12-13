@@ -22,6 +22,7 @@ interface TiersData {
   defaultVatRateBp: number | null
   paymentTermsDays: number | null
   paymentTermsEndOfMonth: boolean | null
+  paymentSector: string | null
   vatOnDebits: boolean
   notes: string | null
   address: { street: string; postalCode: string; city: string; country: string } | null
@@ -43,6 +44,7 @@ function toValues(t: TiersData): TiersFormValues {
     ownTerms: t.paymentTermsDays !== null,
     termsDays: String(t.paymentTermsDays ?? 30),
     termsEndOfMonth: t.paymentTermsEndOfMonth ?? false,
+    paymentSector: t.paymentSector ?? 'none',
     vatOnDebits: t.vatOnDebits,
     street: t.address?.street ?? '',
     postalCode: t.address?.postalCode ?? '',
