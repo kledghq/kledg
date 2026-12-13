@@ -1,0 +1,167 @@
+/**
+ * Relevé détaillé des frais généraux (form 2067-SD) of an exercice
+ * (docs/frais-generaux.md): whether it is due with the return of results
+ * and what it holds, from facts the service reads in the books and the
+ * payroll. Pure and client-safe: amounts in cents, days as yyyy-mm-dd.
+ *
+ * CGI art. 54 quater: the relevé of the categories of art. 39, 5 goes with
+ * the return when they exceed the amounts of ann. IV art. 4 J; it holds the
+ * figures of the exercice and those of the previous one (ann. II art. 36).
+ * A category is due when it exceeds ("excèdent": strictly above) its
+ * threshold; the relevé is due when one category is.
+ *
+ * - 1° pay: the 5 or 10 persons best paid in the exercice
+ *   (highestPaidHeadcount), ranked by their direct and indirect pay (ann.
+ *   IV art. 4 K, a: the pay, the benefits in kind, the allowances and the
+ *   reimbursements not tied to a management act). Kledg reads each
+ *   person's pay from the payslips of the exercice: gross less benefits in
+ *   kind, and the benefits in kind. Pay booked on 641 with no payslip in
+ *   Kledg cannot be given to a person: it is shown apart, and the relevé is
+ *   "to check" when it could change the answer.
+ * - 2° travel of these persons, 4° gifts, 5° reception: the balances of
+ *   their accounts in the exercice, unless the user enters the amount
+ *   (advertising objects left out of the gifts, travel of other persons).
+ *   When more persons are paid than the best-paid ones, the travel of the
+ *   accounts is an upper bound: an excess read from it is "to check".
+ * - 3° vehicles and property: entered by the user, no account says it.
+ */
+
+import { formatEuros } from '@/lib/utils/law-format'
+import { generalExpensesFrames, generalExpensesThresholds, type GeneralExpensesCategory, type GeneralExpensesThresholds } from './law-missing'
+
+/** A person paid in the exercice, from the payslips. */
+export interface PaidPerson {
+  /** Employee id. */
+  id: string
+  name: string
+  jobTitle: string | null
+  /** Gross pay less benefits in kind (what the payroll books on 6411). */
+  directPayCents: number
+  benefitsInKindCents: number
+}
+
+/** What the user enters for an exercice (general_expenses_statements.inputs); null: not entered, the books give it. */
+export interface GeneralExpensesInputs {
+  vehiclesAndPropertyCents: number | null
+  travelCents: number | null
+  giftsCents: number | null
+  receptionCents: number | null
+  note: string | null
+}
+
+export const EMPTY_INPUTS: GeneralExpensesInputs = { vehiclesAndPropertyCents: null, travelCents: null, giftsCents: null, receptionCents: null, note: null }
+
+export interface GeneralExpensesFacts {
+  /** Closing day of the exercice: the version of the law read. */
+  closing: string
+  /** Headcount of the exercice (more than 200: ten persons). */
+  employees: number
+  persons: PaidPerson[]
+  /** Balance of 641 in the exercice. */
+  booksPayCents: number
+  /** Balances of the accounts of each category in the exercice. */
+  books: { travelCents: number; giftsCents: number; receptionCents: number }
+  inputs: GeneralExpensesInputs
+}
+
+export interface BestPaidPerson extends PaidPerson {
+  rank: number
+  totalCents: number
+}
+
+/** Where the amount of a category comes from. */
+export type CategoryOrigin = 'payslips' | 'books' | 'entered' | 'not-entered'
+
+export interface CategoryLine {
+  category: GeneralExpensesCategory
+  frame: string
+  title: string
+  amountCents: number
+  thresholdCents: number
+  /** 1° only: the threshold for one person, and the highest pay of one. */
+  individual: { thresholdCents: number; highestCents: number } | null
+  exceeded: boolean
+  /** The amount is an upper bound (travel of every person paid): an excess is to check, not certain. */
+  upperBound: boolean
+  origin: CategoryOrigin
+}
+
+export type StatementStatus = 'required' | 'not-required' | 'to-check' | 'not-held'
+
+export interface GeneralExpensesStatement {
+  status: StatementStatus
+  thresholds: GeneralExpensesThresholds | null
+  bestPaid: BestPaidPerson[]
+  /** Pay booked on 641 beyond the payslips of the exercice: no person to give it to. */
+  unattributedPayCents: number
+  categories: CategoryLine[]
+  /** Why the relevé is due or to check, in French. */
+  reasons: string[]
+}
+
+const euros = (cents: number) => formatEuros(Math.round(cents / 100) * 100)
+
+/** The best-paid persons: highest total first, then by name (ties keep a stable order). */
+export function bestPaidPersons(persons: PaidPerson[], count: number): BestPaidPerson[] {
+  return persons
+    .map((p) => ({ ...p, totalCents: p.directPayCents + p.benefitsInKindCents }))
+    .filter((p) => p.totalCents > 0)
+    .sort((a, b) => b.totalCents - a.totalCents || a.name.localeCompare(b.name, 'fr'))
+    .slice(0, count)
+    .map((p, i) => ({ ...p, rank: i + 1 }))
+}
+
+export function generalExpensesStatement(facts: GeneralExpensesFacts): GeneralExpensesStatement {
+  const thresholds = generalExpensesThresholds({ asOf: facts.closing, employees: facts.employees })
+  const titles = new Map(generalExpensesFrames().map((f) => [f.category, f]))
+  if (!thresholds) return { status: 'not-held', thresholds: null, bestPaid: [], unattributedPayCents: 0, categories: [], reasons: [] }
+
+  const bestPaid = bestPaidPersons(facts.persons, thresholds.persons)
+  const totalPay = bestPaid.reduce((sum, p) => sum + p.totalCents, 0)
+  const highest = bestPaid[0]?.totalCents ?? 0
+  const payslipDirect = facts.persons.reduce((sum, p) => sum + p.directPayCents, 0)
+  const unattributedPayCents = Math.max(0, facts.booksPayCents - payslipDirect)
+  const paidCount = facts.persons.filter((p) => p.directPayCents + p.benefitsInKindCents > 0).length
+
+  const line = (category: GeneralExpensesCategory, amountCents: number, thresholdCents: number, origin: CategoryOrigin, upperBound = false): CategoryLine => {
+    const frame = titles.get(category)
+    return { category, frame: frame?.frame ?? '', title: frame?.title ?? category, amountCents, thresholdCents, individual: null, exceeded: amountCents > thresholdCents, upperBound, origin }
+  }
+  const pick = (entered: number | null, books: number) => (entered !== null ? { cents: entered, origin: 'entered' as const } : { cents: books, origin: 'books' as const })
+
+  const pay: CategoryLine = {
+    ...line('pay', totalPay, thresholds.totalPayCents, 'payslips'),
+    individual: { thresholdCents: thresholds.individualPayCents, highestCents: highest },
+    exceeded: totalPay > thresholds.totalPayCents || highest > thresholds.individualPayCents,
+  }
+  const travel = pick(facts.inputs.travelCents, facts.books.travelCents)
+  const gifts = pick(facts.inputs.giftsCents, facts.books.giftsCents)
+  const reception = pick(facts.inputs.receptionCents, facts.books.receptionCents)
+  const vehicles = facts.inputs.vehiclesAndPropertyCents
+  const categories: CategoryLine[] = [
+    pay,
+    line('travel', travel.cents, thresholds.travelCents, travel.origin, travel.origin === 'books' && paidCount > thresholds.persons),
+    line('vehiclesAndProperty', vehicles ?? 0, thresholds.vehiclesAndPropertyCents, vehicles === null ? 'not-entered' : 'entered'),
+    line('gifts', gifts.cents, thresholds.giftsCents, gifts.origin),
+    line('reception', reception.cents, thresholds.receptionCents, reception.origin),
+  ]
+
+  const reasons: string[] = []
+  for (const c of categories) {
+    if (!c.exceeded) continue
+    if (c.category === 'pay') {
+      if (totalPay > thresholds.totalPayCents) reasons.push(`Les ${thresholds.persons} personnes les mieux rémunérées ont reçu ${euros(totalPay)}, plus que ${euros(thresholds.totalPayCents)}.`)
+      if (highest > thresholds.individualPayCents) reasons.push(`${bestPaid[0]?.name ?? 'Une personne'} a reçu ${euros(highest)}, plus que ${euros(thresholds.individualPayCents)}.`)
+    } else {
+      reasons.push(`${c.title} (cadre ${c.frame}) : ${euros(c.amountCents)}, plus que ${euros(c.thresholdCents)}${c.upperBound ? ' (tous les frais de voyage des comptes, pas seulement ceux des personnes les mieux rémunérées)' : ''}.`)
+    }
+  }
+  const certain = categories.some((c) => c.exceeded && !c.upperBound)
+  const uncertain = categories.some((c) => c.exceeded && c.upperBound)
+  const unattributedMatters = unattributedPayCents > 0 && (unattributedPayCents > thresholds.individualPayCents || totalPay + unattributedPayCents > thresholds.totalPayCents)
+  if (!certain && unattributedMatters) {
+    reasons.push(`${euros(unattributedPayCents)} de rémunérations sont comptabilisées au compte 641 sans bulletin de paie dans Kledg : si une personne en a reçu plus de ${euros(thresholds.individualPayCents)}, le relevé est dû.`)
+  }
+  const status: StatementStatus = certain ? 'required' : uncertain || unattributedMatters ? 'to-check' : 'not-required'
+  return { status, thresholds, bestPaid, unattributedPayCents, categories, reasons }
+}
