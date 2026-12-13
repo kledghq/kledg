@@ -38,7 +38,11 @@ function corporateTaxCsv(view: CorporateTaxView, companyName: string): string {
     ['Chiffres fiables', view.reliable ? 'Oui' : 'Non : voir les contrôles'],
     [],
     ['Ligne', 'Libellé', 'Origine', 'Montant comptable', 'Montant à déclarer (€)', 'Explication'],
-    ...(c?.lines ?? []).map((l) => [l.formLine, l.label, ORIGIN[l.origin], amount(l.amountCents), l.euros, l.hint]),
+    ...(c?.lines ?? []).flatMap((l) => [
+      [l.formLine, l.label, ORIGIN[l.origin], amount(l.amountCents), l.euros, l.hint],
+      // The box the form asks beside the line ("dont").
+      ...(l.memo ? [[l.memo.formLine, l.memo.label, ORIGIN[l.origin], '', l.memo.euros, '']] : []),
+    ]),
   ]
   if (c) {
     rows.push(
@@ -55,9 +59,16 @@ function corporateTaxCsv(view: CorporateTaxView, companyName: string): string {
   if (view.balance) {
     rows.push([], ['Relevé de solde (2572-SD)', 'Échéance', view.balance.deadline?.date ?? '', 'Acomptes versés', amount(view.balance.paidCents), 'Solde', amount(view.balance.balanceCents)])
   }
+  if (view.balance?.form) {
+    rows.push([], [`Lignes du relevé 2572-SD (formulaire ${view.balance.form.millesime})`, 'Libellé', 'Montant (€)'])
+    for (const line of view.balance.form.lines) rows.push([line.code, line.label, line.euros])
+  }
   if (view.acomptes) {
     rows.push([], [`Acomptes de l’exercice ${view.acomptes.exercice.year} (2571-SD)`, 'Échéance', 'Montant', 'Explication'])
     for (const item of view.acomptes.items) rows.push([`Acompte n° ${item.number}`, item.date, amount(item.amountCents), item.note])
+    const form = view.acomptes.form
+    rows.push(['Ligne A01 (6,25 %)', amount(form.normalBaseCents), amount(form.a01Cents)], ['Ligne A02 (3,75 %)', amount(form.reducedBaseCents), amount(form.a02Cents)], ['Ligne A04', '', amount(form.a04Cents)])
+    if (!view.acomptes.socialContribution.exempt) rows.push(['Ligne B03, contribution sociale (0,825 % par échéance)', amount(view.acomptes.socialContribution.baseCents), amount(view.acomptes.socialContribution.instalmentCents)])
   }
   rows.push([], ['Contrôle', 'Résultat', 'Détail'])
   for (const check of view.checks) {

@@ -236,7 +236,6 @@ const ratio = (n: bigint, d: bigint): Ratio => {
 const ZERO_RATIO: Ratio = { n: BigInt(0), d: BigInt(1) }
 const ONE_RATIO: Ratio = { n: BigInt(1), d: BigInt(1) }
 const addRatio = (a: Ratio, b: Ratio): Ratio => ratio(a.n * b.d + b.n * a.d, a.d * b.d)
-const mulRatio = (a: Ratio, b: Ratio): Ratio => ratio(a.n * b.n, a.d * b.d)
 const sameRatio = (a: Ratio, b: Ratio): boolean => a.n * b.d === b.n * a.d
 const minOne = (a: Ratio): Ratio => (a.n > a.d ? ONE_RATIO : a)
 /** The fraction in basis points, rounded down: 94,9968 % is 9 499, never 9 500. */

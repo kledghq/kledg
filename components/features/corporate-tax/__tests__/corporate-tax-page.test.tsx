@@ -63,11 +63,14 @@ const VIEW = {
     { id: 'reduced-rate', severity: 'warning', title: 'Conditions du taux réduit à confirmer', detail: 'Répondez.', items: ['Le capital est-il entièrement libéré ?'] },
   ],
   reliable: false,
-  balance: { deadline: { date: '2027-05-18', legalDate: '2027-05-15', id: 'is-solde:2026-12-31' }, acomptesPaid: [], paidCents: 0, balanceCents: 3_750_000, acomptesBookedCents: 0 },
+  balance: { deadline: { date: '2027-05-18', legalDate: '2027-05-15', id: 'is-solde:2026-12-31' }, acomptesPaid: [], paidCents: 0, balanceCents: 3_750_000, acomptesBookedCents: 0, form: null },
   acomptes: {
     referenceTaxCents: 3_750_000,
     exempt: false,
     totalCents: 3_750_000,
+    form: { normalBaseCents: 15_000_000, reducedBaseCents: 0, a01Cents: 937_500, a02Cents: 0, a04Cents: 937_500 },
+    socialContribution: { baseCents: 0, annualCents: 0, instalmentCents: 0, exempt: true },
+    lastAcompteFloorPercent: null,
     items: [
       { number: 1, date: '2027-03-15', legalDate: '2027-03-15', deadlineId: 'is-acompte:2027-12-31:1', amountCents: 150_000, reference: 'previous', exempt: false, note: 'Un quart de l’impôt de l’exercice 2025.' },
       { number: 2, date: '2027-06-15', legalDate: '2027-06-15', deadlineId: 'is-acompte:2027-12-31:2', amountCents: 1_725_000, reference: 'current', exempt: false, note: 'Régularisation.' },
@@ -125,6 +128,8 @@ describe('corporate tax page', () => {
     expect(screen.getByText(/33\s?250,00\s?€ avec le taux réduit/)).toBeInTheDocument()
     expect(screen.getByText('1 écriture en brouillon sur l’exercice')).toBeInTheDocument()
     expect(screen.getByText('Acomptes de l’exercice 2027 (2571-SD)')).toBeInTheDocument()
+    // The lines of the relevé 2571-SD, each rounded to the euro.
+    expect(screen.getByText(/ligne A01/)).toHaveTextContent(/à 6,25\s% = 9\s?375,00\s?€/)
     expect(screen.getByRole('link', { name: /PDF/ })).toHaveAttribute('href', '/api/companies/c1/corporate-tax/export?fiscalYearId=fy26&format=pdf')
   })
 

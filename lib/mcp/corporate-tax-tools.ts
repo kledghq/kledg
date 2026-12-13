@@ -41,7 +41,7 @@ export function registerCorporateTaxReadTools(server: McpServer, access: McpAcce
       title: 'Préparation de l’impôt sur les sociétés',
       description: describeTool({
         summary:
-          'Prepares the impôt sur les sociétés of a fiscal year from the validated entries: the tax result worksheet (accounting result, reintegrations read with certainty from the accounts: IS 695, vehicle taxes 63514, fines 6582 or 6712; deductions: carry-back credit 699, dividends of subsidiaries held 5 % or more with the 5 % quote-part; manual lines), with the line of the 2033-B-SD (régime simplifié) or 2058-A-SD (régime normal); the deficits carried forward and their history (1 000 000 € plus 50 % cap, CGI art. 209); the IS at 15 % up to 42 500 € (prorated) when eligible and 25 % above (CGI art. 219), with the eligibility answers; the contribution sociale (3,3 % above 763 000 €); credits; the balance of the relevé 2572-SD and its date; the acomptes 2571-SD of the next exercice (dates, amounts, exemption at 3 000 €, CGI art. 1668); checks; what stays manual; sources. status not-subject: the company is at the impôt sur le revenu, nothing to compute. Kledg never files: the user files on impots.gouv.fr.',
+          'Prepares the impôt sur les sociétés of a fiscal year from the validated entries: the tax result worksheet (accounting result, reintegrations read with certainty from the accounts: IS 695, vehicle taxes 63514, fines 6582 or 6712; deductions: carry-back credit 699, dividends of subsidiaries held 5 % or more with the 5 % quote-part; manual lines, among them gains and losses on titres de participation at 0 % with the 12 % quote-part, mécénat gifts and their reduction, a carry-back of the deficit, debt waivers and transferred deficits), with the line of the 2033-B-SD (régime simplifié) or 2058-A-SD (régime normal); the deficits carried forward and their history (1 000 000 € plus 50 % cap, CGI art. 209); the IS at 15 % up to 42 500 € (prorated) when eligible and 25 % above (CGI art. 219), with the eligibility answers; the contribution sociale (3,3 % above 763 000 €); credits; the balance of the relevé 2572-SD and its date; the 2572-SD line by line; the acomptes 2571-SD of the next exercice (dates, amounts as lines A01, A02 and A04, exemption at 3 000 €, CGI art. 1668; versements of the contribution sociale, art. 1668 D); checks; what stays manual; sources. status not-subject: the company is at the impôt sur le revenu, nothing to compute. Kledg never files: the user files on impots.gouv.fr.',
         access: 'read',
         permission: CORPORATE_TAX_READ,
         amounts: 'euros',
@@ -64,7 +64,7 @@ export function registerCorporateTaxReadTools(server: McpServer, access: McpAcce
           regime: view.regime,
           forms: view.formTitle,
           reliable: view.reliable,
-          worksheet: (c?.lines ?? []).map((l) => ({ formLine: l.formLine, label: l.label, kind: l.kind, origin: l.origin, amount: euros(l.amountCents), formEuros: l.euros, hint: l.hint })),
+          worksheet: (c?.lines ?? []).map((l) => ({ formLine: l.formLine, label: l.label, kind: l.kind, origin: l.origin, amount: euros(l.amountCents), formEuros: l.euros, hint: l.hint, memo: l.memo ?? null })),
           tax: c
             ? {
                 taxableProfit: euros(c.taxableProfitCents),
@@ -74,18 +74,23 @@ export function registerCorporateTaxReadTools(server: McpServer, access: McpAcce
                 ifEligible: euros(c.ifEligibleCents),
                 socialContribution: { exempt: c.socialContribution.exempt, amount: euros(c.socialContribution.cents) },
                 credits: euros(c.creditsCents),
+                creditsNotSetOff: euros(c.creditsLostCents),
+                carryBack: c.carryBack ? { requested: euros(c.carryBack.requestedCents), previousReturnKnown: c.carryBack.previousKnown, carriedBack: euros(c.carryBack.carriedBackCents), receivable: euros(c.carryBack.receivableCents) } : null,
                 total: euros(c.totalCents),
                 turnoverAnnualized: euros(c.eligibility.turnoverAnnualCents),
               }
             : null,
           answers: view.answers,
           deficits: c ? { ...Object.fromEntries(Object.entries(c.deficits).map(([k, v]) => [k, typeof v === 'number' ? euros(v) : v])), history: view.deficits.history.map((h) => ({ year: h.year, opening: euros(h.openingCents), imputed: euros(h.imputedCents), created: euros(h.createdCents), closing: euros(h.closingCents), basis: h.basis })) } : null,
-          balance: view.balance ? { deadline: view.balance.deadline?.date ?? null, acomptesPaid: euros(view.balance.paidCents), balance: euros(view.balance.balanceCents), acomptesBooked: euros(view.balance.acomptesBookedCents) } : null,
+          balance: view.balance ? { deadline: view.balance.deadline?.date ?? null, acomptesPaid: euros(view.balance.paidCents), balance: euros(view.balance.balanceCents), acomptesBooked: euros(view.balance.acomptesBookedCents), form2572: view.balance.form } : null,
           acomptes: view.acomptes
             ? {
                 exercice: view.acomptes.exercice,
                 referenceTax: euros(view.acomptes.referenceTaxCents),
                 exempt: view.acomptes.exempt,
+                form2571: { a01: euros(view.acomptes.form.a01Cents), a02: euros(view.acomptes.form.a02Cents), a04: euros(view.acomptes.form.a04Cents) },
+                socialContributionInstalment: view.acomptes.socialContribution.exempt ? null : euros(view.acomptes.socialContribution.instalmentCents),
+                lastAcompteFloorPercent: view.acomptes.lastAcompteFloorPercent,
                 items: view.acomptes.items.map((i) => ({ number: i.number, date: i.date, amount: euros(i.amountCents), reference: i.reference, exempt: i.exempt, note: i.note, deadlineId: i.deadlineId })),
               }
             : null,

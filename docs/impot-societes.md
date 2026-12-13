@@ -65,12 +65,21 @@ dit avec certitude :
 | Réintégration | 2807 (immobilisations en 207) | Amortissement d'un fonds commercial acquis avant le 1er janvier 2022 ou après le 31 décembre 2029 (CGI, art. 39, 1, 2°) : celui de l'exercice selon le registre des immobilisations, au plus ce que l'exercice a crédité au 2807 | 318 | WE |
 | Réintégration | 68 des provisions non déductibles | Dotations des provisions marquées « non déductible » dans les provisions (CGI, art. 39, 1, 5°), lues sur les écritures validées de leurs évaluations | 322 | WI |
 | Déduction | 78 des provisions non déductibles | Leurs reprises, déjà taxées à la dotation | 350 | WU |
-| Déduction | 699 | Créance de report en arrière des déficits, non imposable (CGI, art. 220 quinquies) | 350 | XG |
-| Déduction | 761 | Dividendes d'une filiale détenue à 5 % au moins (régime des sociétés mères, CGI art. 145) | 350 | XA |
-| Réintégration | | Quote-part de frais et charges de 5 % de ces dividendes (CGI, art. 216) | 330 | XA (case 2A) |
+| Déduction | 699 | Créance de report en arrière des déficits, non imposable (CGI, art. 220 quinquies) | 350 (dont 346) | XG (dont ZI) |
+| Déduction | 761 | Dividendes d'une filiale détenue à 5 % au moins (régime des sociétés mères, CGI art. 145) | 350 | XA, net de la quote-part |
+| Réintégration | | Quote-part de frais et charges de 5 % de ces dividendes (CGI, art. 216) | 330 | case 2A de la ligne XA |
 
-Le résultat ainsi obtenu est arrondi à l'euro, comme les formulaires le
-demandent.
+Au régime simplifié, les dividendes se déduisent en entier ligne 350 et la
+quote-part se réintègre ligne 330. Au régime normal, la notice n° 2032 fait
+porter ligne XA le montant net de la quote-part, et la quote-part dans la
+case 2A : la feuille n'a alors qu'une ligne, avec sa case.
+
+**Arrondis et totaux.** Chaque ligne est arrondie à l'euro et le résultat
+fiscal est la somme des lignes arrondies, comme sur le formulaire (et non
+l'arrondi de la somme des centimes). Au régime normal, la feuille montre les
+sous-totaux XE (WD, WE, WF, WG, RA), XW (WI, WJ, XX, XZ) et K7 (WL, L7), le
+total I (WR) et le total II (XH). `__tests__/forms.test.ts` compare ces
+cases à `form2058ATaxResult` et `form2033BTaxResult` de `@kledg/law`.
 
 **Régime des sociétés mères.** Kledg lit les dividendes (761) reçus de chaque
 société du groupe et la participation que les associés de la filiale
@@ -82,9 +91,20 @@ Les autres dividendes restent imposables, avec un contrôle « Produits de
 participations à examiner ». Le taux de 1 % des groupes intégrés n'est pas
 couvert. L'accueil du mode simple calcule sans les filiales (estimation).
 
-**Lignes à la main.** Tout le reste s'ajoute en réintégration, en déduction
-ou en crédit d'impôt, avec un libellé et un montant (ligne 330 ou 350 de la
-2033-B, WQ ou XG de la 2058-A par défaut) :
+**Lignes à la main.** Tout le reste s'ajoute à la main, avec un libellé et
+un montant. Certaines natures portent une règle (`manualAdjustments`,
+`MANUAL_KINDS`) :
+
+| Nature | Règle | 2033-B | 2058-A |
+| --- | --- | --- | --- |
+| Plus-value brute, moins-value sur titres de participation | Taux de 0 % : la plus-value nette à long terme se déduit, la moins-value nette se réintègre ; une quote-part de frais et charges de 12 % des plus-values brutes se réintègre (CGI, art. 219, I, a quinquies ; `longTermGainTax`). Kledg ne qualifie pas les titres (détention de deux ans, titres de sociétés à prépondérance immobilière exclus) : c'est l'utilisateur qui saisit | 350, 330 | WH, ZN, WQ (dont M8) |
+| Dons ouvrant droit à la réduction mécénat | Dons réintégrés ; réduction de 60 % (40 % au-delà de 2 M€) des dons retenus dans la limite de 20 000 € ou 5 ‰ du chiffre d'affaires (CGI, art. 238 bis ; `patronageReduction`), imputée sur l'impôt, jamais remboursée | 330 | WQ |
+| Abandon de créance reçu en conciliation ou procédure collective | Relève d'autant la limite de 1 000 000 € des déficits (CGI, art. 209, I, al. 4) | | |
+| Déficits transférés | S'ajoutent aux déficits imputables (fusion sur agrément) | 982 bis (2033-D) | K4 bis (2058-B) |
+| Report en arrière du déficit | Montant demandé, voir plus bas | 356 | ZL |
+| Réintégration, déduction, crédit d'impôt | Ligne libre | 330, 350 | WQ, XG |
+
+Restent en lignes libres :
 
 - dépenses somptuaires et charges de l'article 39, 4 du CGI, dont le
   montant est soumis à l'approbation des associés (art. 223 quater) ;
@@ -100,10 +120,10 @@ ou en crédit d'impôt, avec un libellé et un montant (ligne 330 ou 350 de la
   que Kledg ne peut pas juger : un contrôle la rappelle) ;
 - intérêts excédentaires des comptes courants d'associés (CGI, art. 39, 1,
   3° et 212) ;
-- plus-values à long terme et quote-part de 12 % ;
+- plus-values à long terme imposées à 10 %, 15 % ou 19 % ;
 - dividendes que les associés enregistrés ne montrent pas ;
-- réductions et crédits d'impôt (recherche, mécénat, famille...) ;
-- report en arrière (2039-SD), exonérations, intégration fiscale.
+- réductions et crédits d'impôt (recherche, famille, outre-mer...) ;
+- exonérations, intégration fiscale.
 
 Les réceptions (6257) et les impôts étrangers (6954) sont signalés par les
 contrôles, jamais ajustés d'office.
@@ -113,7 +133,25 @@ contrôles, jamais ajustés d'office.
 CGI, art. 209, I ; BOI-IS-DEF-10-30. Les déficits antérieurs s'imputent sur
 le bénéfice dans la limite de 1 000 000 €, majorée de 50 % du bénéfice qui
 dépasse ce montant ; le reste se reporte sans limite de durée. La limite vaut
-par exercice, sans prorata. Une perte s'ajoute aux déficits.
+par exercice, sans prorata. Une perte s'ajoute aux déficits. La limite de
+1 000 000 € est majorée des abandons de créances consentis à la société
+dans une conciliation, une sauvegarde, un redressement ou une liquidation
+judiciaires (art. 209, I, al. 4 ; ligne à la main). Le plafond est arrondi à
+l'euro, comme la ligne XL de la 2058-A.
+
+**Report en arrière** (CGI, art. 220 quinquies). Sur option, le déficit de
+l'exercice s'impute sur le bénéfice de l'exercice précédent, dans la limite
+de ce bénéfice et de 1 000 000 €. L'utilisateur saisit le montant demandé ;
+Kledg retient au plus le déficit, le bénéfice du dépôt enregistré de
+l'exercice précédent (après déficits imputés) et 1 000 000 €, remplit la
+ligne ZL (356), ne reporte en avant que le reste, et estime la créance :
+l'impôt que l'exercice précédent a payé sur cette tranche, à ses taux. Sans
+dépôt enregistré de l'exercice précédent, rien n'est reporté en arrière. Ne
+sont pas connus de Kledg : la part du bénéfice distribuée ou exonérée, et
+l'impôt payé par des crédits (à retirer du montant demandé), ni le
+formulaire 2039-SD. L'historique des déficits tient compte du report en
+arrière et des déficits transférés saisis sur les exercices déposés.
+`deficitCap` est comparé à `deficitCarryForward` de `@kledg/law`.
 
 Les déficits au début d'un exercice viennent, dans l'ordre :
 
@@ -163,10 +201,13 @@ sur la 2065 et le relevé de solde 2572 : 3 086,25 € devient 3 086 €.
 sociétés diminué d'un abattement de 763 000 € par période de douze mois.
 Exonérées : les sociétés dont le chiffre d'affaires, ramené à douze mois, est
 inférieur à 7 630 000 € et qui remplissent les conditions de capital du taux
-réduit. Ses acomptes (art. 1668 D) ne sont pas calculés.
+réduit. Ses versements anticipés (art. 1668 D) sont calculés avec les
+acomptes.
 
-**Crédits d'impôt** : lignes saisies, déduites de ce qui se paie avec le
-relevé de solde, jamais de l'impôt qui sert de référence aux acomptes.
+**Crédits d'impôt** : lignes saisies, déduites de ce qui se paie avec le
+relevé de solde, jamais de l'impôt qui sert de référence aux acomptes. La
+réduction mécénat ne s'impute que dans la limite de l'impôt : l'excédent
+n'est pas remboursé (reportable cinq exercices), un contrôle le dit.
 
 ## Solde (2572-SD)
 
@@ -177,6 +218,16 @@ clôture au 31 décembre (CGI, art. 1668 ; la date et son report au jour
 ouvrable suivant viennent du calendrier). Un montant négatif est un excédent
 à demander en remboursement sur le relevé.
 
+La page détaille les lignes du relevé (`form-2572.ts`, `isBalance2572` de
+`@kledg/law`) : impôt brut par taux (I-A01, I-A02, I-A05), créances
+reportables (II-B, la réduction mécénat) puis restituables (II-C, les
+crédits saisis, que Kledg ne sait pas classer), chacune dans la limite de
+l'impôt dû et dans l'ordre du formulaire, acomptes (II-D01), contribution
+sociale (III), cases 01, 03, 06, 11 et 12, chaque ligne arrondie à l'euro.
+Tant que le formulaire de l'année de dépôt n'est pas dans `@kledg/law`,
+celui de la dernière année connue sert et la page le dit. Un crédit
+restituable supérieur à l'impôt se demande sur le formulaire 2573-SD.
+
 Les acomptes versés se saisissent sur la page (numéro, date, montant). Un
 contrôle les compare aux débits du compte 444 de l'exercice (hors écriture
 de charge d'impôt).
@@ -186,9 +237,25 @@ de charge d'impôt).
 CGI, art. 1668 ; BOI-IS-DECLA-20-10 ; BOI-IS-DECLA-20-30.
 
 - Chaque acompte est le quart de l'impôt calculé sur le bénéfice de
-  référence, ramené à douze mois, aux taux de l'article 219 (15 % jusqu'à
-  42 500 € si la société a eu le taux réduit, 25 % au-delà), arrondi à
-  l'euro (§ 60 et 110). La référence est le dépôt enregistré de l'exercice
+  référence, ramené à douze mois (CGI, annexe III, art. 359) et arrondi à
+  l'euro avant les taux (art. 219, I), aux taux de l'article 219 (15 %
+  jusqu'à 42 500 € si la société a eu le taux réduit, 25 % au-delà), arrondi
+  à l'euro (§ 60 et 110). Le montant retenu est celui du relevé 2571-SD :
+  ligne A01, bénéfice au taux normal x 6,25 % ; ligne A02, bénéfice au taux
+  réduit x 3,75 % ; ligne A04, leur somme, chaque ligne arrondie à l'euro
+  (`acompteFormLines`, comparé à `isInstalment2571`). Il peut différer d'un
+  euro du quart de l'impôt annuel.
+- Contribution sociale (CGI, art. 1668 D, ligne B03) : à chaque échéance,
+  0,825 % de l'impôt de référence au-delà de 763 000 € ; rien si la société
+  en est exonérée ou si la contribution ne dépasse pas 3 000 €
+  (`socialContributionAcompte`).
+- Chiffre d'affaires du dernier exercice clos de 250 M€ ou plus : le dernier
+  acompte ne peut être inférieur à 95 % (98 % au-delà de 1 Md€) de l'impôt
+  estimé de l'exercice, moins les acomptes versés (art. 1668, 1, a et b ;
+  `lastAcompteFloor`). L'estimation est celle de la société : Kledg le
+  signale sur la dernière échéance et par un contrôle, sans la calculer.
+- Une société peut cesser de verser quand les acomptes atteignent l'impôt
+  de l'exercice (art. 1668, 4 bis) : un contrôle le dit pendant l'exercice. La référence est le dépôt enregistré de l'exercice
   quand il existe, la feuille de calcul sinon.
 - Le premier acompte tombe avant que la déclaration de l'exercice soit due :
   il se calcule sur l'exercice précédent et le deuxième le régularise, pour
@@ -212,9 +279,29 @@ CGI, art. 1668 ; BOI-IS-DECLA-20-10 ; BOI-IS-DECLA-20-30.
   acompte n'a pas d'impôt de référence : il est nul et le deuxième
   régularise.
 
-Non couverts : le cinquième acompte des sociétés dont le chiffre d'affaires
-dépasse 250 M€, la modulation du dernier acompte, les acomptes de la
-contribution sociale.
+Calculés sans écran (`lib/corporate-tax/acomptes.ts`) : la dispense des
+organismes de l'article 206, 1 bis dont le chiffre d'affaires est inférieur
+à 84 000 € et de ceux imposés au taux de l'article 219 bis
+(`bodyExemptFromAcomptes`, paramètre `body` de `acomptesNotDue` : Kledg n'a
+pas de forme juridique associative), et l'acompte de la contribution sur les
+revenus locatifs (`rentalContributionAcompte`, 2,5 % des loyers, rien à
+100 € ou moins : Kledg ne sait pas quels loyers y sont soumis).
+
+Non couverts : l'estimation de l'impôt de l'exercice en cours, les créances
+imputées sur le relevé 2571 (lignes A07 à A16), les contributions
+exceptionnelles.
+
+## Taxes annuelles sur les véhicules
+
+`lib/corporate-tax/vehicle-taxes.ts` calcule, pour un véhicule et une année
+civile, la taxe sur les émissions de CO2 (barème WLTP) et la taxe sur les
+émissions de polluants : tarif annuel au prorata des jours d'affectation
+(CIBS, art. L. 421-107) ; quand plusieurs tarifs se succèdent dans l'année
+(polluants, 1er mars 2026), moyenne des tarifs pondérée par les jours (art.
+L. 421-108). Kledg ne tient pas de registre des véhicules : aucun écran
+n'alimente ce module, la feuille signale seulement du matériel de transport
+(2182) sans taxe au compte 63514. Non couverts : barèmes NEDC et puissance
+fiscale, abattement E85, exonérations.
 
 ## Contrôles
 
@@ -237,6 +324,12 @@ incomplets.
 | Fonds commercial | Information | Amortissement déduit d'un fonds acquis de 2022 à 2029 : à réintégrer s'il vient d'une entreprise liée (CGI, art. 39, 1, 2°) |
 | Fonds commercial hors registre | À vérifier | Crédits au 2807 sans fonds dans les immobilisations |
 | Société en commandite simple | À vérifier | Part des commandités à déduire à la main (CGI, art. 206, 4 et art. 8) |
+| Acomptes versés au moins égaux à l'impôt estimé | Information | Exercice en cours : dispense des acomptes restants (CGI, art. 1668, 4 bis) |
+| Report en arrière du déficit | Information ou à vérifier | Pas de déficit, dépôt précédent absent, montant ramené au plafond, créance différente du compte 699 |
+| Réduction mécénat | Information | Plafond, dons reportables, réduction non imputée, déclaration au-delà de 10 000 € de dons |
+| Taxes sur les véhicules | Information | 2182 sans 63514 |
+| Intérêts des comptes courants d'associés | Information | 6615 : limite de l'article 39, 1, 3° à juger |
+| Dernier acompte des grandes entreprises | À vérifier | Chiffre d'affaires de 250 M€ ou plus |
 
 ## Écritures préparées
 
@@ -326,6 +419,14 @@ ne paie.
   accueil du mode simple, routes pour chaque rôle, contraintes de la base,
   fonds commercial, provision non déductible et société patrimoniale, SNC
   passée à l'IS sans acompte de référence.
+- `lib/corporate-tax/__tests__/law-rules.test.ts` : les règles gardées en
+  local comparées à `@kledg/law` (plafond des déficits et abandons de
+  créances, report en arrière, taux, contribution sociale, acomptes et
+  lignes du 2571, plancher du dernier acompte, dispenses), titres de
+  participation, mécénat, fenêtre du fonds commercial selon la clôture.
+- `lib/corporate-tax/__tests__/forms.test.ts` : cases de la 2058-A et de la
+  2033-B, 2058-B et 2033-D, régime des sociétés mères par régime, relevé
+  2572 ligne à ligne, taxes sur les véhicules, nouveaux contrôles.
 - `lib/corporate-tax/__tests__/profit-rules.test.ts` : taxe sur les actifs
   non professionnels (seuils, revenus passifs, contrôle, réintégration),
   fonds commercial, provisions non déductibles, SCS.
@@ -336,13 +437,15 @@ ne paie.
 
 ## Sources
 
-- [CGI, art. 219](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046868562) (taux) et [BOI-IS-LIQ-20-10](https://bofip.impots.gouv.fr/bofip/2062-PGP.html/identifiant=BOI-IS-LIQ-20-10-20230621) (taux réduit des PME)
-- [CGI, art. 209](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042909650/) (déficits) et [BOI-IS-DEF-10-30](https://bofip.impots.gouv.fr/bofip/2103-PGP.html/identifiant=BOI-IS-DEF-10-30-20130410)
+- [CGI, art. 219](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542939) (taux ; I, a quinquies : titres de participation) et [BOI-IS-LIQ-20-10](https://bofip.impots.gouv.fr/bofip/2062-PGP.html/identifiant=BOI-IS-LIQ-20-10-20230621) (taux réduit des PME)
+- [CGI, art. 209](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048847486) (déficits), [art. 220 quinquies](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053560738) (report en arrière) et [BOI-IS-DEF-10-30](https://bofip.impots.gouv.fr/bofip/2103-PGP.html/identifiant=BOI-IS-DEF-10-30-20130410)
 - [CGI, art. 213](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006303491) (impôt et taxes sur les véhicules non déductibles), [art. 39](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542680) (2 : sanctions et pénalités ; 4 : dépenses somptuaires), art. 223 quater (approbation des dépenses somptuaires)
 - [CGI, art. 145](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051203497) et [art. 216](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048831340) (régime des sociétés mères), [BOI-IS-BASE-10-10](https://bofip.impots.gouv.fr/bofip/4516-PGP.html/identifiant=BOI-IS-BASE-10-10-20200415)
 - [CGI, art. 235 ter ZC](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000031011715) (contribution sociale) et [BOI-IS-AUT-10-30](https://bofip.impots.gouv.fr/bofip/3493-PGP.html/identifiant=BOI-IS-AUT-10-30-20130318)
-- [CGI, art. 1668](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033836779/) (acomptes et solde), [BOI-IS-DECLA-20-10](https://bofip.impots.gouv.fr/bofip/3558-PGP.html) et [BOI-IS-DECLA-20-30](https://bofip.impots.gouv.fr/bofip/3564-PGP.html/identifiant=BOI-IS-DECLA-20-30-20200610) (sociétés nouvelles)
-- [Liasse 2033-SD 2026](https://www.impots.gouv.fr/sites/default/files/formulaires/2033-sd/2026/2033-sd_5394.pdf) (tableau 2033-B-SD) et sa [notice n° 2033-NOT-SD](https://www.impots.gouv.fr/sites/default/files/formulaires/2033-sd/2026/2033-sd_5395.pdf) ; [liasse 2050 2026](https://www.impots.gouv.fr/sites/default/files/formulaires/2050-liasse/2026/2050-liasse_5320.pdf) (tableau 2058-A-SD)
+- [CGI, art. 1668](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033836779/) (acomptes et solde), [annexe III, art. 359](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006299811), [art. 1668 D](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000022178453) (versements de la contribution sociale), [art. 238 bis](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054402913) (mécénat), [BOI-IS-DECLA-20-10](https://bofip.impots.gouv.fr/bofip/3558-PGP.html) et [BOI-IS-DECLA-20-30](https://bofip.impots.gouv.fr/bofip/3564-PGP.html/identifiant=BOI-IS-DECLA-20-30-20200610) (sociétés nouvelles)
+- [Liasse 2033-SD 2026](https://www.impots.gouv.fr/sites/default/files/formulaires/2033-sd/2026/2033-sd_5394.pdf) (tableau 2033-B-SD) et sa [notice n° 2033-NOT-SD](https://www.impots.gouv.fr/sites/default/files/formulaires/2033-sd/2026/2033-sd_5395.pdf) ; [liasse 2050 2026](https://www.impots.gouv.fr/sites/default/files/formulaires/2050-liasse/2026/2050-liasse_5320.pdf) (tableau 2058-A-SD) et sa [notice n° 2032-NOT-SD](https://www.impots.gouv.fr/sites/default/files/formulaires/2032-not-sd/2026/2032-not-sd_5323.pdf)
+- Relevés [2571-SD](https://www.impots.gouv.fr/sites/default/files/formulaires/2571-sd/2026/2571-sd_5288.pdf) ([notice](https://www.impots.gouv.fr/sites/default/files/formulaires/2571-sd/2026/2571-sd_5289.pdf)) et [2572-SD](https://www.impots.gouv.fr/sites/default/files/formulaires/2572-sd/2026/2572-sd_5285.pdf) ([notice](https://www.impots.gouv.fr/sites/default/files/formulaires/2572-sd/2026/2572-sd_5286.pdf))
+- [CIBS, art. L. 421-107](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044603019) et L. 421-108 (taxes annuelles sur les véhicules)
 - Formulaires [2065-SD](https://www.impots.gouv.fr/formulaire/2065-sd/impot-sur-les-societes), [2571-SD](https://www.impots.gouv.fr/formulaire/2571-sd/releve-dacompte-dis) et [2572-SD](https://www.impots.gouv.fr/formulaire/2572-sd/releve-de-solde)
 - [CGI, art. 235 ter C](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542687) (taxe sur les actifs non professionnels, version en vigueur depuis le 21 février 2026 ; exercices clos à compter du 31 décembre 2026)
 - CGI, art. 8, 206, 2, 3 et 4 (sociétés de personnes, sociétés civiles à activité commerciale, SCS) et [art. 50-0](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373853) (exclusions du régime micro, 2, c et d)

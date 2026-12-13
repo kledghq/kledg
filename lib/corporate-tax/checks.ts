@@ -24,7 +24,20 @@
  *   related business (CGI art. 39, 1, 2°), or amortised on 2807 without an
  *   asset of the register;
  * - an SCS: only the commanditaires' share is at IS by law (CGI art. 206,
- *   4), the commandités' share is at IR (art. 8) unless the SCS opted.
+ *   4), the commandités' share is at IR (art. 8) unless the SCS opted;
+ * - the acomptes paid already reach the IS of the exercice in progress:
+ *   the company may stop paying (CGI art. 1668, 4 bis);
+ * - a carry-back asked without a deficit, above its ceiling, without the
+ *   previous return, or whose créance differs from account 699 (CGI art.
+ *   220 quinquies);
+ * - a mécénat reduction the IS cannot absorb, gifts above the ceiling or
+ *   above 10 000 € (CGI art. 238 bis);
+ * - vehicles in the books (2182) without any tax on vehicles booked
+ *   (63514): the annual taxes on CO2 and pollutant emissions may be due
+ *   (CIBS art. L. 421-94 and following; vehicle-taxes.ts computes them);
+ * - interest paid to partners (6615): deductible within the rate of CGI
+ *   art. 39, 1, 3° only;
+ * - a chiffre d'affaires of 250 M€ or more: floor of the last acompte.
  */
 
 import { formatCentsFr } from '@/lib/utils/money'
@@ -33,7 +46,7 @@ import { passiveSharePercent, type NonProfessionalAssetsTest, NON_PROFESSIONAL_A
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
 export interface CorporateTaxCheck {
-  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'scs-share'
+  id: 'drafts' | 'bank' | 'in-progress' | 'reduced-rate' | 'deficits' | 'dividends' | 'group' | 'receptions' | 'foreign-tax' | 'tax-group' | 'acomptes' | 'non-professional-assets' | 'goodwill' | 'scs-share' | 'acomptes-cover' | 'carry-back' | 'patronage' | 'vehicle-taxes' | 'partner-interest' | 'last-acompte'
   severity: CheckSeverity
   title: string
   detail: string
@@ -62,6 +75,19 @@ export interface CheckInput {
   goodwill?: { deductibleLabels: string[]; unmatchedBookedCents: number }
   /** The company is a société en commandite simple. */
   scs?: boolean
+  /** The exercice is in progress and the acomptes paid reach its IS (CGI art. 1668, 4 bis). */
+  acomptesCoverTax?: boolean
+  /** The carry-back option typed by the user, with the deficit of the year and the créance booked on 699. */
+  carryBack?: { requestedCents: number; previousKnown: boolean; ceilingCents: number; carriedBackCents: number; receivableCents: number; bookedCents: number; deficitCents: number } | null
+  /** Part of a non-refundable reduction the IS could not absorb. */
+  creditsLostCents?: number
+  patronage?: { giftsCents: number; ceilingCents: number; reductionCents: number; carriedForwardGiftsCents: number; declarationRequired: boolean } | null
+  /** Vehicles in the books (2182, net debit) and taxes on vehicles booked (63514). */
+  vehicles?: { assetsCents: number; taxBookedCents: number }
+  /** Interest on partners' current accounts booked (6615). */
+  partnerInterestCents?: number
+  /** 95 or 98 when the chiffre d'affaires reaches 250 M€ (CGI art. 1668, 1, a and b). */
+  largeCompanyFloorPercent?: 95 | 98 | null
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
@@ -201,6 +227,67 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       severity: 'warning',
       title: 'Société en commandite simple',
       detail: 'Sauf option de la société pour l’impôt sur les sociétés, seule la part des bénéfices des commanditaires y est soumise (CGI, art. 206, 4)\u00a0; la part des commandités est imposée à l’impôt sur le revenu (art. 8). Kledg calcule l’impôt sur tout le résultat\u00a0: déduisez la part des commandités par une ligne à la main.',
+    })
+  }
+  if (input.acomptesCoverTax) {
+    checks.push({
+      id: 'acomptes-cover',
+      severity: 'info',
+      title: 'Acomptes versés au moins égaux à l’impôt estimé',
+      detail: 'Les acomptes déjà versés pour cet exercice atteignent l’impôt sur les sociétés que Kledg estime pour lui, avant crédits d’impôt : vous pouvez vous dispenser des acomptes restants (CGI, art. 1668, 4 bis : case 04 du relevé 2571). Si l’impôt définitif se révèle plus élevé, l’insuffisance d’acomptes expose à des pénalités.',
+    })
+  }
+  const carryBack = input.carryBack
+  if (carryBack) {
+    const items: string[] = []
+    if (carryBack.deficitCents === 0) items.push('L’exercice n’est pas déficitaire : il n’y a rien à reporter en arrière.')
+    if (!carryBack.previousKnown) items.push('Le dépôt de la déclaration de l’exercice précédent n’est pas enregistré : son bénéfice, limite du report, n’est pas connu.')
+    else if (carryBack.requestedCents > carryBack.carriedBackCents && carryBack.deficitCents > 0) items.push(`Montant demandé ramené à ${euros(carryBack.carriedBackCents)} : au plus le déficit de l’exercice, le bénéfice de l’exercice précédent et 1 000 000 €.`)
+    if (carryBack.carriedBackCents > 0 && carryBack.bookedCents !== carryBack.receivableCents) items.push(`Créance estimée à ${euros(carryBack.receivableCents)}, compte 699 créditeur de ${euros(carryBack.bookedCents)} : comptabilisez la créance (débit 444, crédit 699) ou vérifiez son montant.`)
+    checks.push({
+      id: 'carry-back',
+      severity: items.length > 0 ? 'warning' : 'info',
+      title: 'Report en arrière du déficit',
+      detail: 'L’option se formule sur la déclaration de résultat (2058-A ligne ZL, 2033-B ligne 356) et le formulaire 2039-SD, que Kledg ne remplit pas. Kledg ne connaît ni la part du bénéfice précédent distribuée ou exonérée, ni l’impôt payé par des crédits : retirez-les du montant demandé (CGI, art. 220 quinquies). La créance se rembourse au terme de cinq ans si elle n’a pas servi à payer l’impôt.',
+      items,
+    })
+  }
+  const patronage = input.patronage
+  if (patronage && patronage.giftsCents > 0) {
+    const items: string[] = [`Réduction d’impôt : ${euros(patronage.reductionCents)} (plafond des dons retenus : ${euros(patronage.ceilingCents)}).`]
+    if (patronage.carriedForwardGiftsCents > 0) items.push(`${euros(patronage.carriedForwardGiftsCents)} de dons dépassent le plafond : ils ouvrent droit à la réduction sur les cinq exercices suivants.`)
+    if ((input.creditsLostCents ?? 0) > 0) items.push(`${euros(input.creditsLostCents ?? 0)} de réduction dépassent l’impôt de l’exercice : non remboursés, à reporter sur l’impôt des cinq exercices suivants.`)
+    if (patronage.declarationRequired) items.push('Dons de plus de 10 000 € : déclarez les montants, les bénéficiaires et les contreparties sur la déclaration des réductions et crédits d’impôt (art. 238 bis, 6).')
+    checks.push({
+      id: 'patronage',
+      severity: 'info',
+      title: 'Réduction d’impôt mécénat',
+      detail: 'Kledg réintègre les dons saisis et calcule la réduction (CGI, art. 238 bis) : 60 % des dons, 40 % au-delà de 2 000 000 €, retenus dans la limite de 20 000 € ou de 5 ‰ du chiffre d’affaires. Les dons à des organismes d’aide aux personnes en difficulté restent à 60 % : saisis ici, ils sont comptés avec les autres.',
+      items,
+    })
+  }
+  if (input.vehicles && input.vehicles.assetsCents > 0 && input.vehicles.taxBookedCents === 0) {
+    checks.push({
+      id: 'vehicle-taxes',
+      severity: 'info',
+      title: 'Taxes annuelles sur les véhicules à examiner',
+      detail: `${euros(input.vehicles.assetsCents)} de matériel de transport (compte 2182) et aucune taxe au compte 63514. Les voitures de tourisme affectées à l’activité supportent deux taxes annuelles, sur les émissions de CO2 et de polluants (CIBS, art. L. 421-94 et suivants), déclarées en janvier (annexe 3310-A de la déclaration de TVA au régime réel normal) et non déductibles du résultat. Kledg ne tient pas les caractéristiques des véhicules et ne les calcule pas ici.`,
+    })
+  }
+  if ((input.partnerInterestCents ?? 0) > 0) {
+    checks.push({
+      id: 'partner-interest',
+      severity: 'info',
+      title: 'Intérêts des comptes courants d’associés',
+      detail: `${euros(input.partnerInterestCents ?? 0)} au compte 6615. Ces intérêts ne sont déductibles que dans la limite du taux effectif moyen des prêts à taux variable aux entreprises, publié chaque trimestre, et si le capital est entièrement libéré (CGI, art. 39, 1, 3°) : réintégrez l’excédent à la main (2058-A ligne WQ, 2033-B ligne 330).`,
+    })
+  }
+  if (input.largeCompanyFloorPercent) {
+    checks.push({
+      id: 'last-acompte',
+      severity: 'warning',
+      title: 'Dernier acompte des grandes entreprises',
+      detail: `Chiffre d’affaires de 250 M€ ou plus : le dernier acompte de l’exercice suivant doit porter le total des acomptes à ${input.largeCompanyFloorPercent} % au moins de l’impôt estimé pour cet exercice (CGI, art. 1668, 1). Kledg calcule le quart de l’impôt de référence : ajustez le dernier acompte à votre estimation.`,
     })
   }
   return checks

@@ -42,14 +42,35 @@
  *
  * Parent-subsidiary regime (CGI art. 145 and 216; BOI-IS-BASE-10-10): the
  * dividends (761) received from a subsidiary the company holds for 5 % at
- * least, as the group data records it, are deducted, and a quote-part de
- * frais et charges of 5 % of them is reintegrated. Kledg cannot check that
- * the titres are nominatifs and kept two years: the line says so. Other
+ * least, as the group data records it, are deducted, less a quote-part de
+ * frais et charges of 5 % of them. On the 2058-A-SD the deduction goes on
+ * line XA for its net amount, the quote-part in box 2A of that line (notice
+ * n° 2032, line XA); on the 2033-B-SD the dividends go on line 350 and the
+ * quote-part on line 330 (notice n° 2033). Kledg cannot check that the
+ * titres are nominatifs and kept two years: the line says so. Other
  * dividends stay taxable unless the user adds a manual line.
+ *
+ * Manual lines (manualAdjustments): besides the plain reintegrations,
+ * deductions and credits, the user gives what only he knows and Kledg
+ * applies the rule:
+ * - debt waivers received in a conciliation or an insolvency procedure:
+ *   they raise the 1 000 000 € limit of the deficits (CGI art. 209, I);
+ * - deficits transferred on a merger with an agrément or de plein droit
+ *   (CGI art. 209, II): 2058-B K4 bis, 2033-D 982 bis;
+ * - the deficit of the year carried back, on option (CGI art. 220
+ *   quinquies): 2058-A ZL, 2033-B 356;
+ * - gross gains and losses on titres de participation held two years: the
+ *   net gain is taxed at 0 % and deducted (2058-A WH), a net loss is not
+ *   deductible (ZN), and a quote-part of 12 % of the gross gains is added
+ *   back (WQ, box M8), even with a net loss (CGI art. 219, I, a quinquies;
+ *   `longTermGainTax` of @kledg/law);
+ * - gifts giving right to the mécénat reduction (CGI art. 238 bis): added
+ *   back, and the reduction (`patronageReduction`) set off against the IS.
  */
 
+import { goodwillAmortisation, longTermGainTax, patronageReduction } from '@kledg/law'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
-import type { Adjustment, CreditLine } from './compute'
+import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
 import { NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
 import { mulDivRound, PARENT_QUOTE_PART_BP, PARENT_SUBSIDIARY_MIN_STAKE_BP } from './rules'
 
@@ -133,14 +154,15 @@ export function bookAdjustments(accounts: readonly AccountTotals[]): Adjustment[
       label: 'Créance de report en arrière des déficits (compte 699)',
       amountCents: carryBack,
       form: { simplified: '350', normal: 'XG' },
-      source: null,
+      memo: { simplified: '346', normal: 'ZI', amountCents: carryBack, label: 'Créance dégagée par le report en arrière du déficit' },
+      source: 'cgi220quinquies',
       hint: 'La créance née du report en arrière n’est pas imposable (CGI, art. 220 quinquies).',
     })
   }
   return out.filter((a): a is Adjustment => a !== null)
 }
 
-/** First and last acquisition days of the fonds commerciaux whose amortisation is deductible (CGI art. 39, 1, 2°, third paragraph). */
+/** First and last acquisition days of the fonds commerciaux whose amortisation is deductible (CGI art. 39, 1, 2°, third paragraph, text in force from 2026-02-21). */
 export const DEDUCTIBLE_GOODWILL_FROM = '2022-01-01'
 export const DEDUCTIBLE_GOODWILL_TO = '2029-12-31'
 
@@ -152,7 +174,27 @@ export interface GoodwillAsset {
   yearCents: number
 }
 
-export const isDeductibleGoodwill = (acquisitionDate: string) => acquisitionDate >= DEDUCTIBLE_GOODWILL_FROM && acquisitionDate <= DEDUCTIBLE_GOODWILL_TO
+/**
+ * Whether the amortisation of a fonds acquired on that day is deductible
+ * for an exercice closed on `closing` (CGI art. 39, 1, 2°, third paragraph,
+ * `goodwillAmortisation` of @kledg/law): the window is read in the text in
+ * force at the closing. It ran to 31 December 2025 until the loi de
+ * finances pour 2026 (in force 2026-02-21) carried it to 31 December 2029,
+ * so an exercice closed from 2026-01-01 to 2026-02-20 does not deduct the
+ * amortisation of a fonds acquired after 2025. Without a closing day, the
+ * window of the text in force.
+ */
+export function isDeductibleGoodwill(acquisitionDate: string, closing?: string): boolean {
+  if (!closing) return acquisitionDate >= DEDUCTIBLE_GOODWILL_FROM && acquisitionDate <= DEDUCTIBLE_GOODWILL_TO
+  const rule = goodwillAmortisation({ asOf: closing, acquiredOn: acquisitionDate, acquiredFromRelatedCompany: false })
+  return rule.applicable && rule.deductible
+}
+
+/** Last acquisition day of the window in the text in force at the closing; null before the rule existed. */
+export function goodwillWindowEnd(closing: string): string | null {
+  const rule = goodwillAmortisation({ asOf: closing, acquiredOn: DEDUCTIBLE_GOODWILL_FROM, acquiredFromRelatedCompany: false })
+  return rule.applicable && rule.ruleExists ? rule.windowEnd : null
+}
 
 /**
  * The amortisation of the fonds commerciaux that is not deductible, at
@@ -160,10 +202,11 @@ export const isDeductibleGoodwill = (acquisitionDate: string) => acquisitionDate
  * Also returns the fonds whose amortisation is deductible, for the check
  * on the related-party exclusion Kledg cannot judge.
  */
-export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCents: number): { adjustments: Adjustment[]; deductible: GoodwillAsset[]; nonDeductible: GoodwillAsset[] } {
+export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCents: number, closing?: string): { adjustments: Adjustment[]; deductible: GoodwillAsset[]; nonDeductible: GoodwillAsset[] } {
   const amortised = assets.filter((a) => a.yearCents > 0)
-  const nonDeductible = amortised.filter((a) => !isDeductibleGoodwill(a.acquisitionDate))
-  const deductible = amortised.filter((a) => isDeductibleGoodwill(a.acquisitionDate))
+  const nonDeductible = amortised.filter((a) => !isDeductibleGoodwill(a.acquisitionDate, closing))
+  const deductible = amortised.filter((a) => isDeductibleGoodwill(a.acquisitionDate, closing))
+  const windowEnd = closing ? goodwillWindowEnd(closing) : DEDUCTIBLE_GOODWILL_TO
   const amount = Math.min(nonDeductible.reduce((s, a) => s + a.yearCents, 0), Math.max(bookedCents, 0))
   if (amount <= 0) return { adjustments: [], deductible, nonDeductible }
   return {
@@ -178,7 +221,7 @@ export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCent
         amountCents: amount,
         form: { simplified: '318', normal: 'WE' },
         source: 'cgi39',
-        hint: `Fonds acquis avant le 1er janvier 2022 ou après le 31 décembre 2029 : ${nonDeductible.map((a) => a.label).join(', ')}. Leur amortissement n’est pas déductible (CGI, art. 39, 1, 2°).`,
+        hint: `${windowEnd === '2025-12-31' ? 'Fonds acquis avant le 1er janvier 2022 ou après le 31 décembre 2025 (texte en vigueur à la clôture)' : windowEnd === null ? 'Fonds acquis avant que le texte n’admette la déduction' : 'Fonds acquis avant le 1er janvier 2022 ou après le 31 décembre 2029'} : ${nonDeductible.map((a) => a.label).join(', ')}. Leur amortissement n’est pas déductible (CGI, art. 39, 1, 2°).`,
       },
     ],
   }
@@ -236,12 +279,40 @@ export interface SubsidiaryDividend {
   dividendsCents: number
 }
 
-/** The deduction of the dividends of qualifying subsidiaries and the reintegration of the 5 % quote-part. */
-export function parentSubsidiaryAdjustments(dividends: readonly SubsidiaryDividend[]): { adjustments: Adjustment[]; qualifying: SubsidiaryDividend[] } {
+/**
+ * The deduction of the dividends of qualifying subsidiaries, less the 5 %
+ * quote-part. Régime normal (2058-A-SD): one deduction on line XA for the
+ * net amount, the quote-part in box 2A of the line (notice n° 2032: "le
+ * montant à déduire correspond au montant net des produits de
+ * participation, défalcation faite d'une quote-part de frais et charges
+ * [...] dont le montant est indiqué dans une case réservée à cet effet sur
+ * la ligne XA"). Régime simplifié (2033-B-SD): the dividends on line 350,
+ * the quote-part on line 330 (notice n° 2033).
+ */
+export function parentSubsidiaryAdjustments(dividends: readonly SubsidiaryDividend[], regime: CorporateTaxRegime = 'simplified'): { adjustments: Adjustment[]; qualifying: SubsidiaryDividend[] } {
   const qualifying = dividends.filter((d) => d.stakeBp >= PARENT_SUBSIDIARY_MIN_STAKE_BP && d.dividendsCents > 0)
   const total = qualifying.reduce((s, d) => s + d.dividendsCents, 0)
   if (total === 0) return { adjustments: [], qualifying: [] }
   const names = qualifying.map((d) => `${d.name} (${(d.stakeBp / 100).toLocaleString('fr-FR')} %)`).join(', ')
+  const quotePart = mulDivRound(total, PARENT_QUOTE_PART_BP, 10_000)
+  if (regime === 'normal') {
+    return {
+      qualifying,
+      adjustments: [
+        {
+          id: 'group-dividends',
+          kind: 'deduction',
+          origin: 'group',
+          label: 'Dividendes de filiales, régime des sociétés mères, nets de la quote-part de frais et charges de 5 %',
+          amountCents: total - quotePart,
+          form: { simplified: '350', normal: 'XA' },
+          memo: { simplified: null, normal: '2A', amountCents: quotePart, label: 'Quote-part de frais et charges restant imposable' },
+          source: 'cgi145',
+        hint: `Filiales détenues à 5 % au moins d’après les associés enregistrés : ${names}. À vérifier : titres nominatifs, conservés deux ans, option pour le régime sur la déclaration.`,
+        },
+      ],
+    }
+  }
   return {
     qualifying,
     adjustments: [
@@ -260,16 +331,18 @@ export function parentSubsidiaryAdjustments(dividends: readonly SubsidiaryDivide
         kind: 'reintegration',
         origin: 'group',
         label: 'Quote-part de frais et charges de 5 % sur ces dividendes',
-        amountCents: mulDivRound(total, PARENT_QUOTE_PART_BP, 10_000),
+        amountCents: quotePart,
         form: { simplified: '330', normal: 'XA' },
         source: 'cgi216',
-        hint: 'Sur la 2058-A, ligne XA, les dividendes sont portés nets de la quote-part (case 2A). 1 % au lieu de 5 % dans un groupe intégré : non couvert.',
+        hint: 'Sur le tableau 2033-B, les dividendes sont déduits ligne 350 et la quote-part de 5 % réintégrée ligne 330. 1 % au lieu de 5 % dans un groupe intégré : non couvert.',
       },
     ],
   }
 }
 
-export type ManualKind = 'reintegration' | 'deduction' | 'credit'
+export type ManualKind = 'reintegration' | 'deduction' | 'credit' | 'debt-waiver' | 'transferred-deficits' | 'carry-back' | 'participation-gain' | 'participation-loss' | 'patronage'
+
+export const MANUAL_KINDS = ['reintegration', 'deduction', 'credit', 'debt-waiver', 'transferred-deficits', 'carry-back', 'participation-gain', 'participation-loss', 'patronage'] as const satisfies readonly ManualKind[]
 
 export interface ManualLine {
   id: string
@@ -278,8 +351,37 @@ export interface ManualLine {
   amountCents: number
 }
 
-/** Manual lines of the user as adjustments of the worksheet, and the credits d'impôt apart. */
-export function manualAdjustments(lines: readonly ManualLine[]): { adjustments: Adjustment[]; credits: CreditLine[] } {
+/** What the rules need to price the manual lines that are not plain amounts. */
+export interface ManualContext {
+  /** Closing day of the exercice: dates the texts (@kledg/law). */
+  closing: string
+  /** Chiffre d'affaires of the exercice (ceiling of the mécénat gifts: 20 000 € or 5 per mille). */
+  turnoverCents: number
+}
+
+export interface ManualResult {
+  adjustments: Adjustment[]
+  credits: CreditLine[]
+  /** Debt waivers raising the 1 000 000 € limit of the deficits (CGI art. 209, I, fourth paragraph). */
+  debtWaiversCents: number
+  /** Deficits transferred to the company (2058-B K4 bis, 2033-D 982 bis). */
+  transferredDeficitsCents: number
+  /** Amount of the year's deficit the company asks to carry back; null without the option. */
+  carryBackRequestedCents: number | null
+  /** Gains and losses on titres de participation, when typed. */
+  participation: { grossGainsCents: number; lossesCents: number; netCents: number; costShareCents: number } | null
+  /** Mécénat gifts and their reduction, when typed. */
+  patronage: { giftsCents: number; ceilingCents: number; reductionCents: number; carriedForwardGiftsCents: number; declarationRequired: boolean } | null
+}
+
+const sumOf = (lines: readonly ManualLine[], kind: ManualKind) => lines.filter((l) => l.kind === kind).reduce((s, l) => s + Math.max(l.amountCents, 0), 0)
+
+/**
+ * Manual lines of the user as adjustments of the worksheet, the credits
+ * d'impôt apart, and the amounts the deficit rules take. Without a context
+ * (closing day), the lines that need a dated rule are left out.
+ */
+export function manualAdjustments(lines: readonly ManualLine[], context?: ManualContext): ManualResult {
   const adjustments: Adjustment[] = []
   const credits: CreditLine[] = []
   for (const line of lines) {
@@ -287,6 +389,7 @@ export function manualAdjustments(lines: readonly ManualLine[]): { adjustments: 
       credits.push({ id: line.id, label: line.label, amountCents: line.amountCents })
       continue
     }
+    if (line.kind !== 'reintegration' && line.kind !== 'deduction') continue
     adjustments.push({
       id: `manual-${line.id}`,
       kind: line.kind,
@@ -298,5 +401,85 @@ export function manualAdjustments(lines: readonly ManualLine[]): { adjustments: 
       hint: 'Ligne ajoutée à la main. Portez-la sur la ligne du formulaire qui lui correspond ; à défaut, sur les lignes « divers ».',
     })
   }
-  return { adjustments, credits }
+
+  const has = (kind: ManualKind) => lines.some((l) => l.kind === kind)
+  let participation: ManualResult['participation'] = null
+  if (context && (has('participation-gain') || has('participation-loss'))) {
+    const grossGainsCents = sumOf(lines, 'participation-gain')
+    const lossesCents = sumOf(lines, 'participation-loss')
+    const netCents = grossGainsCents - lossesCents
+    const rule = longTermGainTax({ asOf: context.closing, kind: 'participation_shares', netGainCents: netCents, grossGainsCents })
+    const costShareCents = rule.applicable ? rule.costShareCents : 0
+    participation = { grossGainsCents, lossesCents, netCents, costShareCents }
+    if (rule.applicable && rule.longTermRegime) {
+      if (netCents > 0) {
+        adjustments.push({
+          id: 'participation-net-gain',
+          kind: 'deduction',
+          origin: 'manual',
+          label: 'Plus-value nette à long terme sur titres de participation, imposée à 0 %',
+          amountCents: netCents,
+          form: { simplified: '350', normal: 'WH' },
+          source: 'cgi219LongTerm',
+          hint: 'Titres de participation détenus depuis deux ans au moins (CGI, art. 219, I, a quinquies) : la plus-value nette à long terme est imposée à 0 %, donc retirée du résultat imposé au taux normal. Hors titres de sociétés à prépondérance immobilière et de sociétés d’un État non coopératif. À reporter aussi sur le tableau des plus-values (2059-A ou 2033-C).',
+        })
+      } else if (netCents < 0) {
+        adjustments.push({
+          id: 'participation-net-loss',
+          kind: 'reintegration',
+          origin: 'manual',
+          label: 'Moins-value nette à long terme sur titres de participation, non déductible',
+          amountCents: -netCents,
+          form: { simplified: '330', normal: 'ZN' },
+          source: 'cgi219LongTerm',
+          hint: 'La moins-value nette à long terme relevant du taux de 0 % ne se déduit pas du résultat et ne se reporte pas (CGI, art. 219, I, a quinquies).',
+        })
+      }
+      if (costShareCents > 0) {
+        adjustments.push({
+          id: 'participation-cost-share',
+          kind: 'reintegration',
+          origin: 'manual',
+          label: 'Quote-part de frais et charges de 12 % des plus-values brutes sur titres de participation',
+          amountCents: costShareCents,
+          form: { simplified: '330', normal: 'WQ' },
+          memo: { simplified: null, normal: 'M8', amountCents: costShareCents, label: 'Quote-part de 12 % des plus-values à taux zéro' },
+          source: 'cgi219LongTerm',
+          hint: '12 % du montant brut des plus-values de cession de l’exercice, imposés au taux normal, même quand le résultat net des cessions est une moins-value (CGI, art. 219, I, a quinquies).',
+        })
+      }
+    }
+  }
+
+  let patronage: ManualResult['patronage'] = null
+  if (context && has('patronage')) {
+    const giftsCents = sumOf(lines, 'patronage')
+    const rule = patronageReduction({ asOf: context.closing, giftsCents, turnoverCents: Math.max(context.turnoverCents, 0) })
+    if (rule.applicable) {
+      patronage = { giftsCents, ceilingCents: rule.ceilingCents, reductionCents: rule.reductionCents, carriedForwardGiftsCents: rule.carriedForwardCents, declarationRequired: rule.declarationRequired }
+      if (giftsCents > 0) {
+        adjustments.push({
+          id: 'patronage-gifts',
+          kind: 'reintegration',
+          origin: 'manual',
+          label: 'Dons ouvrant droit à la réduction d’impôt mécénat',
+          amountCents: giftsCents,
+          form: { simplified: '330', normal: 'WQ' },
+          source: 'cgi238bis',
+          hint: 'Les dons qui ouvrent droit à la réduction d’impôt ne sont pas déductibles du résultat (CGI, art. 238 bis) : ils sont réintégrés, et la réduction vient en moins de l’impôt.',
+        })
+        credits.push({ id: 'patronage-reduction', label: 'Réduction d’impôt mécénat (CGI, art. 238 bis)', amountCents: rule.reductionCents, nonRefundable: true })
+      }
+    }
+  }
+
+  return {
+    adjustments,
+    credits,
+    debtWaiversCents: sumOf(lines, 'debt-waiver'),
+    transferredDeficitsCents: sumOf(lines, 'transferred-deficits'),
+    carryBackRequestedCents: has('carry-back') ? sumOf(lines, 'carry-back') : null,
+    participation,
+    patronage,
+  }
 }
