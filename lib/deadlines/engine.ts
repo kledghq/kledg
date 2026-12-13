@@ -36,6 +36,8 @@ import {
   simplifiedRegimeLastPeriod,
   simplifiedVatRegimeConditions,
   vatInstalmentsOfShiftedExercice,
+  cfeInstalment,
+  cvaeLiability,
 } from '@kledg/law'
 
 import { nextBusinessDay, nthBusinessDayAfter, isBusinessDay } from './french-holidays'
@@ -223,15 +225,14 @@ export interface DeadlineInput {
 }
 
 /**
- * The CVAE is abolished from 2030 (loi n° 2025-127 du 14 février 2025,
- * art. 62, which postponed the phase out of the loi de finances pour 2024 by
- * three years; the loi de finances pour 2026 kept it): 2029 is the last year
- * taxed, its 1330-CVAE and 1329-DEF are filed in May 2030.
+ * Whether the CVAE is due for `year`: @kledg/law holds its liability rule
+ * (CGI art. 1586 ter, `cvaeLiability`) until its abolition from 2030 (loi
+ * n° 2025-127 du 14 février 2025, art. 62): 2029 is the last year taxed,
+ * its 1330-CVAE and 1329-DEF are filed in May 2030.
  */
-export const CVAE_LAST_YEAR = 2029
-
-/** CFE acompte of 15 June when the CFE of the year before reached 3 000 € (CGI art. 1679 quinquies), in cents. */
-export const CFE_ACOMPTE_THRESHOLD_CENTS = 300_000
+function cvaeInForce(year: number): boolean {
+  return cvaeLiability({ year, turnoverCents: 0 }).applicable
+}
 
 
 /** Legal forms that approve their accounts within six months and file them with the greffe (unknown included). */
@@ -978,7 +979,9 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
 export function cfeAcompteDue(year: number, settings: Pick<DeadlineSettings, 'cfeAcompte'>, foundationYear: number | null, cfeAmounts?: Record<number, number>): { due: boolean; known: boolean } {
   if (foundationYear !== null && year < foundationYear + 2) return { due: false, known: true }
   const previous = cfeAmounts?.[year - 1]
-  if (previous !== undefined) return { due: previous >= CFE_ACOMPTE_THRESHOLD_CENTS, known: true }
+  // 3 000 € or more (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`)
+  const law = previous !== undefined ? cfeInstalment({ year, previousYearCfeCents: Math.max(previous, 0) }) : null
+  if (law?.applicable) return { due: law.due, known: true }
   return { due: settings.cfeAcompte, known: false }
 }
 
@@ -1003,7 +1006,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
       })
     }
     // CVAE: nothing for the years after its abolition (2030 on).
-    if (settings.cvae && y <= CVAE_LAST_YEAR) {
+    if (settings.cvae && cvaeInForce(y)) {
       const date = secondBusinessDayAfterMayFirst(y + 1)
       out.push({
         key: `${y}`,
@@ -1012,10 +1015,10 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         label: `Déclaration de valeur ajoutée et des effectifs ${y}`,
         condition: "Chiffre d'affaires supérieur à 152 500 € hors taxes.",
         extendedDate: addIsoDays(date, 15),
-        note: y === CVAE_LAST_YEAR ? 'Dernière déclaration\u00a0: la CVAE est supprimée à partir de 2030.' : ONLINE_EXTENSION_NOTE,
+        note: !cvaeInForce(y + 1) ? `Dernière déclaration\u00a0: la CVAE est supprimée à partir de ${y + 1}.` : ONLINE_EXTENSION_NOTE,
       })
     }
-    if (settings.cvaeAcomptes && y <= CVAE_LAST_YEAR) {
+    if (settings.cvaeAcomptes && cvaeInForce(y)) {
       ;[6, 9].forEach((month, i) =>
         out.push({
           key: `${y}:${i + 1}`,
@@ -1027,7 +1030,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         }),
       )
     }
-    if (settings.cvaeDue && y <= CVAE_LAST_YEAR) {
+    if (settings.cvaeDue && cvaeInForce(y)) {
       out.push({
         key: `${y}`,
         ruleId: 'cvae-solde',
