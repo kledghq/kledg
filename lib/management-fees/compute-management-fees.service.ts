@@ -113,6 +113,8 @@ export async function computeConventionFees(holdingId: string, conventionId: str
     fixedAmountCents: convention.fixedAmountCents,
     allocationKey: convention.allocationKey,
     vatRateBp: convention.vatRateBp,
+    // The invoices are dated the last day of the period unless the billing says otherwise
+    issueDate: end,
     costPoolCents: costPool?.totalCents ?? 0,
     subsidiaries: inputs,
   })

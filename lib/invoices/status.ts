@@ -18,7 +18,7 @@
 
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { maxPaymentDueDate, paymentTerm } from '@kledg/law'
-import { dueDateOf, generalCapDays, isLegalDefaultTerms, PAYMENT_TERMS_DEROGATIONS, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
+import { dueDateOf, generalCapDays, isLegalDefaultTerms, paymentTermsDerogations, type PaymentTerms } from '@/lib/reports/third-parties/payment-terms'
 
 export type InvoiceStatus = 'draft' | 'posted' | 'partially_paid' | 'paid' | 'written_off'
 
@@ -88,7 +88,7 @@ export function dueDateWarning(issueDay: string, dueDay: string): string | null 
   const cap = maxDueDate(issueDay)
   if (cap === null || dueDay <= cap) return null
   const caps = generalCapDays()
-  return `L’échéance du ${formatIsoDateFr(dueDay)} dépasse le délai général de paiement (${caps.days} jours après la facture ou ${caps.endOfMonthDays} jours fin de mois, soit le ${formatIsoDateFr(cap)} au plus tard, Code de commerce art. L441-10)\u00a0: ${PAYMENT_TERMS_DEROGATIONS}.`
+  return `L’échéance du ${formatIsoDateFr(dueDay)} dépasse le délai général de paiement (${caps.days} jours après la facture ou ${caps.endOfMonthDays} jours fin de mois, soit le ${formatIsoDateFr(cap)} au plus tard, Code de commerce art. L441-10)\u00a0: ${paymentTermsDerogations(issueDay)}.`
 }
 
 /**

@@ -46,6 +46,7 @@ import {
   corporateTaxInstalmentDates,
   corporateTaxReturnDue,
   feesReturnDue,
+  feesReturnThreshold,
   instalmentExemption,
   type ApprovalDeadlineForm,
   cvaeDeclarationDue,
@@ -698,8 +699,16 @@ function toDeadline(c: Candidate): Deadline {
   return deadline
 }
 
-// LAW-MISSING: DAS2 only when more than 2 400 € went to one beneficiary in the year, BOI-BIC-DECLA-30-70-20 § 140 (doctrine; CGI art. 240 sets no threshold, @kledg/law `feesReturnDue`)
-const DAS2_CONDITION = "Si plus de 2 400 € d'honoraires, commissions ou autres rémunérations ont été versés à un même bénéficiaire dans l'année."
+/**
+ * The DAS2 condition for the payments of `year`: more than the threshold of
+ * feesReturnThreshold (@kledg/law: doctrine, BOI-BIC-DECLA-30-70-20, § 140,
+ * 2 400 € from the 2024 income, 1 200 € before) to one beneficiary.
+ */
+function das2Condition(year: number): string {
+  const law = feesReturnThreshold({ paymentYear: year, paidCents: 0 })
+  if (!law.applicable) return "Si des honoraires, commissions ou autres rémunérations ont été versés à un même bénéficiaire dans l'année (Kledg ne connaît pas le seuil de cette année)."
+  return `Si plus de ${wholeEuros(law.thresholdCents)} d'honoraires, commissions ou autres rémunérations ont été versés à un même bénéficiaire dans l'année.`
+}
 
 const ONLINE_EXTENSION_NOTE =
   "15 jours de plus en cas de télédéclaration, un délai que l'administration annonce chaque année."
@@ -1071,7 +1080,7 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
         legalDate: fees.dueWithResultsReturn,
         bringForward: !december,
         label: `Déclaration des honoraires versés en ${coveredYear}`,
-        condition: DAS2_CONDITION,
+        condition: das2Condition(coveredYear),
         extendedDate: addIsoDays(liasseDate, 15),
         note: ONLINE_EXTENSION_NOTE,
         projected,
@@ -1120,7 +1129,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         ruleId: 'das2',
         legalDate: date,
         label: `Déclaration des honoraires versés en ${y}`,
-        condition: DAS2_CONDITION,
+        condition: das2Condition(y),
         extendedDate: addIsoDays(date, 15),
         note: ONLINE_EXTENSION_NOTE,
       })
