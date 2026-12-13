@@ -28,9 +28,9 @@
  * the losses are noted is the one the approval falls in, and the exercices
  * Kledg does not hold yet are assumed to last twelve months.
  *
- * Capitaux propres are those of the balance sheet (PCG art. 1141-1, classes
- * 10 to 14): capital, reserves, report à nouveau, result of the year,
- * investment grants and provisions réglementées.
+ * Capitaux propres are those of the balance sheet (rubrique of PCG art.
+ * 821-1, balanceSheetPlacement): capital, reserves, report à nouveau,
+ * result of the year, investment grants and provisions réglementées.
  *
  * Pure: no database, no clock. Server side only (it imports @kledg/law).
  */
@@ -39,6 +39,7 @@ import { equityBelowHalfCapital as equityRule, minimumShareCapital } from '@kled
 
 import { addMonthsEom } from '@/lib/deadlines/engine'
 import { addIsoDays } from '@/lib/utils/date'
+import { equityOfBalances, type EquityBalanceRow } from '@/lib/accounting/equity-accounts'
 import { APPROVAL_FORMS, type ApprovalForm } from './legal-regime'
 import { SOURCES, type LegalSource } from './sources'
 
@@ -117,15 +118,14 @@ export function approvalFormOf(legalType: string | null): ApprovalForm | null {
 
 /**
  * Capitaux propres and share capital from the balances of a year without its
- * closing entry: classes 10 to 14 plus the result (classes 7 minus 6), and
- * the credit balance of 101. One computation for the approval pack and the
- * deadline calendar.
+ * closing entry, closing on `asOf`: the rubrique Capitaux propres and the
+ * poste Capital of the balance sheet (equityOfBalances, PCG art. 821-1), the
+ * result of the year included. One computation for the approval pack and
+ * the deadline calendar.
  */
-// LAW-MISSING: which accounts make the capitaux propres (classes 10 to 14 and the result), PCG art. 1141-1
-export function equityFromBalances(rows: ReadonlyArray<{ code: string; debitCents: number; creditCents: number }>): { equityCents: number; capitalCents: number } {
-  const credit = (test: (code: string) => boolean) => rows.filter((r) => test(r.code)).reduce((s, r) => s + r.creditCents - r.debitCents, 0)
-  const result = credit((c) => c.startsWith('6') || c.startsWith('7'))
-  return { equityCents: credit((c) => /^1[0-4]/.test(c)) + result, capitalCents: Math.max(0, credit((c) => c.startsWith('101'))) }
+export function equityFromBalances(rows: ReadonlyArray<EquityBalanceRow>, asOf: string): { equityCents: number; capitalCents: number } {
+  const { equityCents, capitalCents } = equityOfBalances(rows, asOf)
+  return { equityCents, capitalCents }
 }
 
 const euros = (cents: number) =>
@@ -181,17 +181,20 @@ export function equityBelowHalfCapital(input: EquityInput): EquityAlert | null {
   if (!rule.applies) return null
   const halfCapitalCents = Math.ceil(input.capitalCents / 2)
   const decisionDeadline = input.approvedOn ? rule.decisionDeadline : null
-  // The losses are noted when the accounts are approved, during the next exercice: two exercices after that one
-  const restoreBy = closes[2]
+  // The losses are noted when the accounts are approved, during the next exercice: two exercices after that one. The law
+  // counts twelve-month exercices from the one the losses are noted in (rule.restoreBy, rule.capitalReduction.reduceBy):
+  // its dates when Kledg holds no exercice after that one, the closes of the exercices Kledg holds otherwise
   const restoreByAssumed = known < 3
   const reduceByAssumed = known < 5
+  const lawDates = known <= 1
+  const restoreBy = lawDates ? rule.restoreBy : closes[2]
   // Al. 4 only exists in the version in force from 2023-03-11
   const reductionVersion = rule.version.includes('2023')
   const capitalReduction: EquityCapitalReduction | null = reductionVersion
     ? {
         thresholdCents: rule.capitalReduction?.thresholdCents ?? null,
         capitalAboveThreshold: rule.capitalReduction?.capitalAboveThreshold ?? null,
-        reduceBy: closes[4],
+        reduceBy: lawDates && rule.capitalReduction ? rule.capitalReduction.reduceBy : closes[4],
       }
     : null
   const decision = decisionDeadline

@@ -9,6 +9,7 @@
 
 import type { Prisma } from '@prisma/client'
 import { resultAllocationAccounts } from '@kledg/law'
+import { equityOfBalances } from '@/lib/accounting/equity-accounts'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { parseCents } from '@/lib/utils/money'
@@ -33,25 +34,30 @@ const ACCOUNT_LABELS = allocationAccountLabels()
 /** The accounts of the allocation of a company (resultAllocationAccounts of @kledg/law, PCG art. 1211-10 to 1211-12, 1214-45). */
 const PROFIT = resultAllocationAccounts({ form: 'company', profit: true })
 const LOSS = resultAllocationAccounts({ form: 'company', profit: false })
-/** Capital (101) and écart de réévaluation (105): not allocation accounts of the PCG, read for L232-11. */
-const CAPITAL = '101'
-const REVALUATION_RESERVE = '105'
-
-/** Balances of the accounts the allocation uses, in the fiscal year (validated entries). */
+/**
+ * Balances of the accounts the allocation uses, in the fiscal year
+ * (validated entries). The allocation accounts come from
+ * resultAllocationAccounts; the capital, the écart de réévaluation and the
+ * capitaux propres (L. 232-11 al. 3) from the balance sheet the accounts go
+ * to on the closing day (equityOfBalances, PCG art. 821-1).
+ */
 export async function allocationBalances(db: Db, companyId: string, fiscalYearId: string): Promise<AllocationBalances> {
+  const year = await db.fiscalYear.findFirst({ where: { id: fiscalYearId, companyId }, select: { endDate: true } })
+  if (!year) throw new NotFoundError('Exercice comptable introuvable')
   const rows = await db.$queryRaw<Array<{ code: string; debit: Prisma.Decimal; credit: Prisma.Decimal }>>`
     SELECT a."code", COALESCE(SUM(l."debit"), 0) AS debit, COALESCE(SUM(l."credit"), 0) AS credit
     FROM "entry_lines" l
     JOIN "accounts" a ON a."id" = l."accountId"
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
     WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
-      AND (a."code" LIKE '10%' OR a."code" LIKE '11%' OR a."code" LIKE '12%' OR a."code" LIKE '13%' OR a."code" LIKE '14%')
     GROUP BY a."code"
   `
+  const balances = rows.map((r) => ({ code: r.code, debitCents: parseCents(r.debit) ?? 0, creditCents: parseCents(r.credit) ?? 0 }))
+  const equity = equityOfBalances(balances, calendarDayOf(year.endDate)!)
   const credit = (prefix: string) =>
-    rows
+    balances
       .filter((r) => r.code.startsWith(prefix))
-      .reduce((s, r) => s + (parseCents(r.credit) ?? 0) - (parseCents(r.debit) ?? 0), 0)
+      .reduce((s, r) => s + r.creditCents - r.debitCents, 0)
   // 120 and its subaccounts, but never 1209 (acomptes sur dividendes): an interim dividend is not a loss of result
   const interimBalance = credit(PROFIT.interimDividends.number)
   const result = credit(PROFIT.result.number) - interimBalance + credit(LOSS.result.number)
@@ -59,17 +65,16 @@ export async function allocationBalances(db: Db, companyId: string, fiscalYearId
   return {
     resultCents: result,
     legalReserveCents: Math.max(0, credit(PROFIT.reserves.legal.number)),
-    capitalCents: Math.max(0, credit(CAPITAL)),
+    capitalCents: equity.capitalCents,
     retainedEarningsCents: Math.max(0, credit(PROFIT.unallocated.number)),
     priorLossesCents: Math.max(0, -credit(LOSS.unallocated.number)),
     interimDividendsCents: Math.max(0, interimDividends),
-    // Capitaux propres before the distribution (classes 10 to 14, the result carried in 120 / 129 included): L. 232-11 al. 3
-    equityCents: rows.reduce((s, r) => s + (parseCents(r.credit) ?? 0) - (parseCents(r.debit) ?? 0), 0),
+    // Capitaux propres before the distribution, the result carried in 120 / 129 included: L. 232-11 al. 3
+    equityCents: equity.equityCents,
     // Legal reserve, réserves indisponibles, réserves statutaires and écart de réévaluation are not distributable
-    nonDistributableReservesCents: [PROFIT.reserves.legal.number, PROFIT.reserves.unavailable.number, PROFIT.reserves.statutory.number, REVALUATION_RESERVE].reduce(
-      (s, prefix) => s + Math.max(0, credit(prefix)),
-      0,
-    ),
+    nonDistributableReservesCents:
+      [PROFIT.reserves.legal.number, PROFIT.reserves.unavailable.number, PROFIT.reserves.statutory.number].reduce((s, prefix) => s + Math.max(0, credit(prefix)), 0) +
+      Math.max(0, equity.revaluationCents),
     freeReservesCents: Math.max(0, credit(PROFIT.reserves.other.number)),
   }
 }

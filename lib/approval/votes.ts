@@ -61,6 +61,8 @@ export interface VoteContext {
   statutoryRule: ApprovalDetails['statutoryRule']
   /** SARL formed on or before 3 August 2005 (the day loi n° 2005-882 was published) under the former rule of L223-30 al. 2. */
   sarlBefore2005?: boolean
+  /** Day the company was formed (Company.foundationDate), when recorded: L223-30 decides from it which rule applies, `sarlBefore2005` then says the company never opted for the 2005 rule (al. 4). */
+  formedOn?: string | null
   /** Day of the decision (yyyy-mm-dd): picks the SA majority rule; null or absent: the rule in force now. */
   decisionDay?: string | null
   /** SARL: the statuts set aside the second consultation rule of L223-29 al. 2. */
@@ -136,6 +138,12 @@ export function quorumMet(regime: ApprovalRegime, context: VoteContext): boolean
   return true
 }
 
+/** Whether the decisions of a société civile whose statuts are silent need unanimity (civilCompanyDecision, C. civ. 1852). */
+function civilUnanimityByDefault(asOf: string): boolean {
+  const law = civilCompanyDecision({ asOf, statutesSetRule: false, totalAssociates: 1, associatesFor: 0 })
+  return law.applicable && law.unanimityRequired
+}
+
 /** The rule in one sentence, for the opening of the minutes. */
 export function majorityRuleText(
   regime: ApprovalRegime,
@@ -162,14 +170,17 @@ export function majorityRuleText(
       }
       return context.secondCall
         ? "Sur deuxième convocation, l'assemblée délibère valablement quel que soit le nombre d'actions représentées et statue à la majorité des voix exprimées (C. com. art. L. 225-98)."
-        : "L'assemblée délibère valablement si les actionnaires présents ou représentés possèdent au moins le cinquième des actions ayant le droit de vote, et statue à la majorité des voix exprimées (C. com. art. L. 225-98)."
+        : `L'assemblée délibère valablement si les actionnaires présents ou représentés possèdent au moins ${saQuorumText(context)} des actions ayant le droit de vote, et statue à la majorité des voix exprimées (C. com. art. L. 225-98).`
     }
     case 'statutes': {
       const rule = context.statutoryRule
       const where = rule?.article ? `à l'article ${rule.article} des statuts` : 'aux statuts'
       if (!rule) {
+        // Société civile with statuts silent: unanimity when civilCompanyDecision says so (C. civ. 1852)
         return regime.form === 'SCI'
-          ? `Les décisions sont prises dans les conditions prévues par les statuts, à l'unanimité des associés à défaut (C. civ. art. 1852).`
+          ? civilUnanimityByDefault(dayOf(context))
+            ? `Les décisions sont prises dans les conditions prévues par les statuts, à l'unanimité des associés à défaut (C. civ. art. 1852).`
+            : `Les décisions sont prises dans les conditions prévues par les statuts (C. civ. art. 1852).`
           : 'Les décisions sont prises dans les conditions de quorum et de majorité prévues par les statuts (C. com. art. L. 227-9).'
       }
       if (rule.kind === 'unanimity') return `Les décisions sont prises à l'unanimité des associés, conformément ${where}.`
@@ -187,10 +198,19 @@ function saStatutoryQuorumApplies(context: SaContext): boolean {
   return law !== null && law.requiredQuorumPercent > law.legalQuorumPercent
 }
 
-/** "le cinquième", or the higher quorum of the statuts in percent. */
+/** A quorum in words: the fractions the articles use, a percentage otherwise. */
+function quorumWords(percent: number): string {
+  const fractions: Record<number, string> = { 20: 'le cinquième', 25: 'le quart', 50: 'la moitié' }
+  return fractions[percent] ?? `${String(percent).replace('.', ',')}\u00a0%`
+}
+
+/** The legal quorum of the first call (saOrdinaryMeetingVote legalQuorumPercent, L225-98), or the higher quorum of the statuts in percent. */
 function saQuorumText(context: SaContext): string {
   const percent = saQuorumPercent(context)
-  return percent !== null && saStatutoryQuorumApplies(context) ? `${String(percent).replace('.', ',')}\u00a0%, quorum fixé par les statuts,` : 'le cinquième'
+  if (percent !== null && saStatutoryQuorumApplies(context)) return `${String(percent).replace('.', ',')}\u00a0%, quorum fixé par les statuts,`
+  const law = saOrdinary(context, { voting: 1, present: 0, for: 0, against: 0 })
+  if (law === null) throw new RangeError(`No version of Code de commerce art. L225-98 on ${dayOf(context)}`)
+  return quorumWords(law.legalQuorumPercent)
 }
 
 /**
@@ -353,11 +373,13 @@ export function extraordinaryOutcome(regime: ApprovalRegime, context: VoteContex
     if (!quorum) return notMet(law.requiredQuorumPercent > law.legalQuorumPercent ? law.requiredQuorumPercent : null)
     adopted = law.adopted
   } else if (regime.majority === 'sarl') {
-    // L223-30: the user says whether the SARL was formed on or before 3 August 2005 (al. 2) or after (al. 3)
+    // L223-30: from the day the SARL was formed when Kledg holds it (a company formed before the 2005 rule and that did not
+    // opt for it, sarlBefore2005, keeps al. 2); without it, the user's answer picks a day on either side of the cutoff
     const law = sarlStatutesAmendment({
       asOf,
       decision: 'other',
-      formedOn: former ? '2005-08-03' : '2005-08-04',
+      formedOn: context.formedOn ?? (former ? '2005-08-03' : '2005-08-04'),
+      optedFor2005Rule: context.formedOn ? !context.sarlBefore2005 : false,
       totalParts: context.totalVotes,
       presentParts: context.presentVotes,
       votesFor: forVotes,
@@ -365,7 +387,7 @@ export function extraordinaryOutcome(regime: ApprovalRegime, context: VoteContex
     })
     if (!law.applicable) return { adopted: null, quorumMet: null, wording: '' }
     // Al. 3: the statuts may set higher quorums (not under the former rule of al. 2, which has none)
-    const statutory = former ? null : extraordinaryStatutory(context)
+    const statutory = law.rule2005 ? extraordinaryStatutory(context) : null
     if (!law.quorumMet) return notMet(null)
     if (statutory !== null && context.presentVotes * 100 < statutory * context.totalVotes) return notMet(statutory)
     quorum = true
