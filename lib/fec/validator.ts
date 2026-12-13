@@ -29,7 +29,9 @@ import {
   fecFileName as lawFecFileName,
   fecHeaderErrors,
   fecLineErrors,
+  fecPairedFields,
   isFecDate,
+  isFecNumber,
   recordingChronology,
   type FecPresentation,
 } from '@kledg/law'
@@ -73,12 +75,14 @@ const MAX_ISSUES = 500
 const isoOfFecDate = (value: string) => `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`
 
 /**
- * Cents of a FEC number (XII 2°: "1234,56", signed by its first or last
- * character: "-3", "3-"); null beyond the cent, which Kledg cannot hold.
+ * Cents of a FEC number (XII 2°, isFecNumber of @kledg/law: "1234,56",
+ * signed by its first or last character: "-3", "3-"); null beyond the
+ * cent, which Kledg cannot hold (a product limit, not the text's).
  */
 function fecCents(value: string): bigint | null {
+  if (!isFecNumber(value)) return null
   const m = /^([+-]?)(\d+)(?:,(\d+))?([+-]?)$/.exec(value)
-  if (!m || (m[1] && m[4])) return null
+  if (!m) return null
   const fraction = m[3] ?? ''
   if (fraction.length > 2) return null
   const cents = BigInt(m[2]) * BigInt(100) + BigInt(fraction.padEnd(2, '0') || '0')
@@ -236,15 +240,27 @@ export function validateFec(content: string, options: FecValidationOptions = {})
       }
     }
 
-    // LAW-MISSING: zones filled together (DateLet and EcritureLet, CompAuxNum and CompAuxLib, Montantdevise and Idevise), LPF art. A47 A-1, VII 1° (informations 7-8, 14-15, 17-18): not in fecLineErrors
-    const dateLet = at(values, 'DateLet')
-    const letter = at(values, 'EcritureLet')
-    if (dateLet !== '' && letter === '') warn(lineNo, 'DateLet renseignée sans EcritureLet', 'DateLet')
-    if (letter !== '' && dateLet === '') warn(lineNo, 'EcritureLet renseignée sans DateLet', 'EcritureLet')
-    if ((at(values, 'CompAuxNum') === '') !== (at(values, 'CompAuxLib') === '')) {
-      warn(lineNo, 'CompAuxNum et CompAuxLib doivent être renseignés ensemble', 'CompAuxNum')
+    // Zones filled together (VII 1°, informations 7-8, 14-15, 17-18: @kledg/law fecPairedFields)
+    const filled = (field: string) => at(values, field) !== ''
+    const paired = fecPairedFields({
+      asOf,
+      fields: {
+        compAuxNum: filled('CompAuxNum'),
+        compAuxLib: filled('CompAuxLib'),
+        ecritureLet: filled('EcritureLet'),
+        dateLet: filled('DateLet'),
+        montantdevise: filled('Montantdevise'),
+        idevise: filled('Idevise'),
+      },
+    })
+    if (paired.applicable) {
+      const unpaired = new Set(paired.unpaired)
+      if (unpaired.has('DateLet')) warn(lineNo, 'DateLet renseignée sans EcritureLet', 'DateLet')
+      if (unpaired.has('EcritureLet')) warn(lineNo, 'EcritureLet renseignée sans DateLet', 'EcritureLet')
+      if (unpaired.has('CompAuxNum') || unpaired.has('CompAuxLib')) warn(lineNo, 'CompAuxNum et CompAuxLib doivent être renseignés ensemble', 'CompAuxNum')
+      if (unpaired.has('Montantdevise')) warn(lineNo, 'Montantdevise renseigné sans Idevise', 'Idevise')
+      if (unpaired.has('Idevise')) warn(lineNo, 'Idevise renseignée sans Montantdevise', 'Montantdevise')
     }
-    if (at(values, 'Montantdevise') !== '' && at(values, 'Idevise') === '') warn(lineNo, 'Montantdevise renseigné sans Idevise', 'Idevise')
 
     // Amounts: signed numbers are allowed (XII 2°); Kledg reads them to the cent
     let debit: bigint | null = null

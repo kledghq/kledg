@@ -37,7 +37,9 @@ import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import {
   FEC_FIELDS,
+  FEC_CHARACTER_SET,
   FEC_LINE_END,
+  fecCharacterSetAllowed,
   fecFileName,
   isOpeningJournal,
   normalizeSiren,
@@ -222,6 +224,11 @@ export function buildFec(entries: FecLedgerEntry[], closingDay?: string): string
     return day && (max === null || day > max) ? day : max
   }, null)
   const { fields, separator } = fecLayout(closingDay ?? latest ?? parisDayOf(new Date()))
+  // The file is handed over today, in UTF-8 (XII 1°)
+  const handedOver = parisDayOf(new Date())
+  if (fecCharacterSetAllowed(FEC_CHARACTER_SET, handedOver) !== true) {
+    throw new ValidationError(`Kledg ne sait pas si le FEC peut être remis en UTF-8 le ${formatIsoDateFr(handedOver)} (LPF, art. A47 A-1, XII) : le FEC ne peut pas être produit.`)
+  }
   const rows = [fields.join(separator)]
   for (const record of fecRecords(entries)) rows.push(fields.map((f) => record[f]).join(separator))
   return rows.join(FEC_LINE_END) + FEC_LINE_END

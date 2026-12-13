@@ -1,19 +1,24 @@
 /**
- * French company identifiers on plain values. Pure module without imports:
- * the tiers form and the server share it (docs/conventions.md, client and
- * server boundary).
+ * French company identifiers on plain values. The tiers form and the server
+ * share it (docs/conventions.md, client and server boundary): it imports
+ * only @kledg/law, by name.
  *
- * - SIREN: 9 digits, SIRET: SIREN + 5 digits of the establishment (NIC).
- *   INSEE gives both a Luhn check digit; La Poste (SIREN 356 000 000) is the
- *   documented exception, whose establishments have SIRET numbers whose
- *   digits sum to a multiple of 5 instead.
+ * - SIREN: 9 digits, SIRET: SIREN + 5 digits of the establishment (NIC),
+ *   the form of C. com. art. R123-221 (@kledg/law sireneNumberForm, read on
+ *   the day of the check). INSEE gives both a Luhn check digit; La Poste
+ *   (SIREN 356 000 000) is the documented exception, whose establishments
+ *   have SIRET numbers whose digits sum to a multiple of 5 instead.
  * - French VAT number (numéro de TVA intracommunautaire): "FR" + a key of two
  *   characters + the SIREN; the numeric key is (12 + 3 x (SIREN mod 97))
  *   mod 97, the key the DGFiP gives the numbers it assigns. Other member states' numbers are only checked for
  *   their shape (two letters, 2 to 12 characters).
  */
 
+import { sireneNumberForm } from '@kledg/law'
+
 const LA_POSTE_SIREN = '356000000'
+
+const today = () => new Date().toISOString().slice(0, 10)
 
 /** Digits of a typed identifier (spaces and dots removed), or null when other characters remain. */
 export function normalizeIdentifier(value: string | null | undefined): string | null {
@@ -35,16 +40,29 @@ function luhnValid(digits: string): boolean {
   return sum % 10 === 0
 }
 
-// LAW-MISSING: shape and key of SIREN and SIRET numbers (9 and 14 digits, Luhn key, La Poste exception), INSEE SIRENE, décret n° 73-314 du 14 mars 1973
-/** Whether a SIREN is 9 digits with a valid Luhn key (La Poste accepted). */
+/** Whether a SIREN, and a SIRET when given, have the form of C. com. art. R123-221 today (@kledg/law sireneNumberForm). */
+function hasLegalForm(siren: string, siret?: string): boolean {
+  const law = sireneNumberForm({ asOf: today(), siren, ...(siret === undefined ? {} : { siret }) })
+  if (!law.applicable) return false
+  return siret === undefined ? law.sirenConforming : law.sirenConforming && law.siretConforming === true
+}
+
+/** Whether a SIREN has the form of C. com. art. R123-221 today (nine digits), key not checked. */
+export const hasSirenForm = (siren: string): boolean => hasLegalForm(siren)
+
+/** Whether a SIRET has the form of C. com. art. R123-221 today (its SIREN followed by five digits), key not checked. */
+export const hasSiretForm = (siret: string): boolean => /^\d+$/.test(siret) && hasLegalForm(siret.slice(0, 9), siret)
+
+// LAW-MISSING: the Luhn key of SIREN and SIRET numbers and the La Poste exception, INSEE SIRENE (not in C. com. art. R123-221, which sireneNumberForm reads)
+/** Whether a SIREN has the legal form (9 digits) with a valid Luhn key (La Poste accepted). */
 export function isValidSiren(value: string): boolean {
-  if (!/^\d{9}$/.test(value)) return false
+  if (!hasLegalForm(value)) return false
   return value === LA_POSTE_SIREN || luhnValid(value)
 }
 
-/** Whether a SIRET is 14 digits with a valid key (Luhn, or the La Poste rule). */
+/** Whether a SIRET has the legal form (SIREN + 5 digits) with a valid key (Luhn, or the La Poste rule). */
 export function isValidSiret(value: string): boolean {
-  if (!/^\d{14}$/.test(value)) return false
+  if (!/^\d+$/.test(value) || !hasLegalForm(value.slice(0, 9), value)) return false
   if (value.startsWith(LA_POSTE_SIREN)) {
     const sum = value.split('').reduce((total, digit) => total + Number(digit), 0)
     return sum % 5 === 0

@@ -20,10 +20,12 @@
  */
 
 import { z } from 'zod'
+import { minimumShareCapital } from '@kledg/law'
 import { LEGAL_TYPES } from './legal-forms'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth, periodEnd } from '@/lib/utils/date'
 import { fiscalYearInventoryNotice } from '@/lib/accounting/fiscal-year-duration'
 import { lawToday } from '@/lib/utils/law-format'
+import { hasSirenForm, hasSiretForm } from '@/lib/tiers/identifiers'
 import { simplifiedVatRegimeAvailability } from './simplified-vat-regime'
 
 export { periodEnd }
@@ -143,7 +145,7 @@ export const CreateCompanySchema = z
     siren: z
       .string()
       .transform((v) => v.replace(/\s+/g, ''))
-      .pipe(z.string().regex(/^\d{9}$/, 'Le SIREN compte exactement 9 chiffres.')),
+      .pipe(z.string().refine(hasSirenForm, 'Le SIREN compte exactement 9 chiffres.')),
     legalType: z.enum(LEGAL_TYPES).optional().nullable(),
     activityCode: optionalText(10),
     foundationDate: isoDate('Date de création invalide.').optional().nullable(),
@@ -154,7 +156,7 @@ export const CreateCompanySchema = z
         siret: z
           .string()
           .transform((v) => v.replace(/\s+/g, ''))
-          .pipe(z.string().regex(/^(\d{14})?$/, 'Le SIRET compte exactement 14 chiffres.'))
+          .pipe(z.string().refine((v) => v === '' || hasSiretForm(v), 'Le SIRET compte exactement 14 chiffres.'))
           .optional(),
         street: optionalText(200),
         street2: optionalText(200),
@@ -193,6 +195,8 @@ export const CreateCompanySchema = z
       const simplified = simplifiedVatRegimeAvailability({ start: value.firstFiscalYear.startDate, asOf: lawToday(), exerciceEnd: value.firstFiscalYear.endDate })
       if (!simplified.offered) ctx.addIssue({ code: 'custom', path: ['vatRegime'], message: simplified.note ?? "Le réel simplifié de TVA n'est plus ouvert pour cet exercice." })
     }
+    const capitalError = shareCapitalError(value.legalType, shareCapitalCents(value.totalShares, value.shareNominalValueCents), value.foundationDate ?? value.firstFiscalYear.startDate)
+    if (capitalError) ctx.addIssue({ code: 'custom', path: ['shareNominalValueCents'], message: capitalError })
     if (value.shareholders.length > 0) {
       if (!value.totalShares) {
         ctx.addIssue({ code: 'custom', path: ['totalShares'], message: 'Indiquez le nombre total de parts pour répartir le capital.' })
@@ -211,6 +215,19 @@ export const CreateCompanySchema = z
 
 export type CreateCompanyInput = z.input<typeof CreateCompanySchema>
 export type CreateCompanyData = z.output<typeof CreateCompanySchema>
+
+/**
+ * Why the share capital of a société anonyme or en commandite par actions is
+ * too low on `asOf` (minimumShareCapital of @kledg/law, C. com. L224-2); null
+ * for the other forms, an unknown capital, or a capital that reaches it.
+ */
+export function shareCapitalError(legalType: string | null | undefined, capitalCents: number | null, asOf: string): string | null {
+  if ((legalType !== 'SA' && legalType !== 'SCA') || capitalCents === null || !isRealIsoDate(asOf)) return null
+  const law = minimumShareCapital({ asOf, form: legalType, shareCapitalCents: capitalCents })
+  if (!law.applicable) return `Kledg ne connaît pas le capital minimal d'une ${legalType} (Code de commerce, art. L224-2) en vigueur le ${formatIsoDateFr(asOf)}.`
+  if (law.sufficient) return null
+  return `Le capital d'une ${legalType} est d'au moins ${(law.minimumCents / 100).toLocaleString('fr-FR')} € (Code de commerce, art. L224-2) : nombre de parts × valeur nominale donne ${(capitalCents / 100).toLocaleString('fr-FR')} €.`
+}
 
 /** Share capital in cents (number of shares times nominal value), or null when either is missing. */
 export function shareCapitalCents(totalShares: number | null | undefined, nominalCents: number | null | undefined): number | null {

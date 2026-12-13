@@ -4,24 +4,14 @@
  * company name, the full name, and the mapping from the INSEE legal
  * category (catégorie juridique) returned by the SIREN directory.
  *
- * Pure module (no imports): used by the API, the company wizard, the company
- * switcher and lists.
+ * Pure module (its one import is the list of @kledg/law): used by the API,
+ * the company wizard, the company switcher and lists.
  */
 
-export const LEGAL_TYPES = [
-  'SASU',
-  'SAS',
-  'SARL',
-  'EURL',
-  'SCI',
-  'SA',
-  'SNC',
-  'SELARL',
-  'SELAS',
-  'SCS',
-  'SCA',
-  'EI',
-] as const
+import { COMPANY_LEGAL_FORMS } from '@kledg/law'
+
+/** The legal forms of the companies Kledg keeps the books of (COMPANY_LEGAL_FORMS of @kledg/law, the values of the CompanyLegalType enum). */
+export const LEGAL_TYPES = COMPANY_LEGAL_FORMS
 
 export type LegalType = (typeof LEGAL_TYPES)[number]
 

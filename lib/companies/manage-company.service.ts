@@ -19,11 +19,12 @@ import { isoDateToUtc } from '@/lib/utils/date'
 import { COMPANY_NOT_FOUND_MESSAGE, isGlobalAdmin } from '@/lib/rbac/authorize'
 import { optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { LEGAL_TYPES } from './legal-forms'
+import { shareCapitalError } from './company-wizard'
 import { parseLogoInput } from './logo'
 import { companySlugFromChoice } from './slug'
 import { legalIdentifierTaken } from './identifiers'
 import { assertMicroRegimeAllowed } from './tax-regimes'
-import { isValidVatNumber, normalizeVatNumber } from '@/lib/tiers/identifiers'
+import { hasSirenForm, isValidVatNumber, normalizeVatNumber } from '@/lib/tiers/identifiers'
 
 /** A whole number or a decimal string, as forms send them; '' and null clear the value. */
 const numberInput = z.union([z.number(), z.string(), z.null()]).optional()
@@ -39,7 +40,7 @@ export const UpdateCompanySchema = z.object({
   siren: z
     .string()
     .transform((value) => value.replace(/\s+/g, ''))
-    .pipe(z.string().regex(/^\d{9}$/, 'Le SIREN compte exactement 9 chiffres.'))
+    .pipe(z.string().refine(hasSirenForm, 'Le SIREN compte exactement 9 chiffres.'))
     .optional(),
   /** Numéro de TVA intracommunautaire: checked against the SIREN in updateCompany. */
   vatNumber: optionalText(20),
@@ -163,7 +164,7 @@ function companyVatNumber(value: string, siren: string): string {
  * are given.
  */
 export async function updateCompany(id: string, input: UpdateCompanyInput) {
-  const current = await prisma.company.findUnique({ where: { id }, select: { slug: true, logo: true, siren: true } })
+  const current = await prisma.company.findUnique({ where: { id }, select: { slug: true, logo: true, siren: true, legalType: true } })
   if (!current) throw new NotFoundError(COMPANY_NOT_FOUND_MESSAGE)
 
   const data: Prisma.CompanyUpdateInput = {}
@@ -197,7 +198,12 @@ export async function updateCompany(id: string, input: UpdateCompanyInput) {
     data.shareNominalValue = input.shareNominalValue ? centsToDecimal(nominalValueCents(input.shareNominalValue)) : null
   }
   const shareCapital = calculateShareCapital(input.totalShares, input.shareNominalValue)
-  if (shareCapital !== undefined) data.shareCapital = shareCapital
+  if (shareCapital !== undefined) {
+    // An SA or SCA keeps the minimum capital of C. com. L224-2 (minimumShareCapital of @kledg/law, today)
+    const capitalError = shareCapitalError(input.legalType ?? current.legalType, toCents(shareCapital), new Date().toISOString().slice(0, 10))
+    if (capitalError) throw new ValidationError(capitalError)
+    data.shareCapital = shareCapital
+  }
   if (input.sector !== undefined) data.sector = input.sector
   if (input.isHolding !== undefined) data.isHolding = input.isHolding
   if (input.defaultBankAccountCode !== undefined) data.defaultBankAccountCode = input.defaultBankAccountCode
