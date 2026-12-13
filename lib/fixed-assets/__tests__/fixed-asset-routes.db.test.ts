@@ -230,6 +230,31 @@ describe.skipIf(!available)('fixed asset routes', () => {
     expect(await cleared.json()).toMatchObject({ initialVat: null, vatTaxationPercent: null })
   })
 
+  it('records how the asset entered the books and checks it by its article (PCG art. 213-1 to 213-3), and warns on an update like on a creation', async () => {
+    // An exchange: market value, with the reminder of art. 213-3; above 2^31 cents
+    const created = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), label: 'Machine échangée', acquisitionValue: 30_000_000.25, acquisitionType: 'exchange' })
+    expect(created.status).toBe(201)
+    const body = (await created.json()) as { id: string; acquisitionType: string; acquisitionValue: string; pcgWarnings: Array<{ code: string; article: string; message: string }> }
+    expect(body).toMatchObject({ acquisitionType: 'exchange', acquisitionValue: '30000000.25' })
+    expect(body.pcgWarnings).toContainEqual(expect.objectContaining({ code: 'PCG-213-3', article: '213-3', message: expect.stringContaining('substance commerciale') }))
+    // A purchase by default, with no warning on its entry value
+    const purchase = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), label: 'Écran' })
+    const purchased = (await purchase.json()) as { id: string; acquisitionType: string; pcgWarnings: Array<{ code: string }> }
+    expect(purchased.acquisitionType).toBe('purchase')
+    expect(purchased.pcgWarnings.filter((w) => w.code.startsWith('PCG-213'))).toEqual([])
+    // Another value is refused, on creation and on update
+    const refused = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), acquisitionType: 'lease' })
+    expect(refused.status).toBe(400)
+    expect((await refused.json()).error).toMatch(/Mode d'entrée invalide/)
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${body.id}`, { acquisitionType: 'lease' }, { id: body.id })).status).toBe(400)
+    const patched = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${body.id}`, { acquisitionType: 'contribution', depreciationMethod: 'declining', depreciationDuration: 5 }, { id: body.id })
+    expect(patched.status).toBe(200)
+    const updated = (await patched.json()) as { acquisitionType: string; pcgWarnings: Array<{ code: string }> }
+    expect(updated.acquisitionType).toBe('contribution')
+    expect(updated.pcgWarnings.map((w) => w.code)).toEqual(['RULE-CGI-ann-II-22'])
+    await prisma.fixedAsset.deleteMany({ where: { id: { in: [body.id, purchased.id] } } })
+  })
+
   it('takes the depreciation booked before Kledg for an older asset, and the year suggests only the rest (issue #30)', async () => {
     // 3 000 € over 3 years from 1 January 2023: full years booked, 2 000 € at 1 January 2025, 1 000 € left
     const older = { ...newAsset(), label: 'Serveur', acquisitionDate: '2023-01-01', acquisitionValue: 3000, depreciationStartDate: '2023-01-01' }

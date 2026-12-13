@@ -3,8 +3,9 @@
  * Used by POST /api/fixed-assets and the MCP server.
  *
  * A depreciable asset is checked against the PCG rules first
- * (lib/pcg/services/fixed-assets.ts: PCG art. 213-1 acquisition cost,
- * art. 214-1 to 214-19 depreciation plan). A non-depreciable asset
+ * (lib/pcg/services/fixed-assets.ts: PCG art. 213-1 to 213-3, the entry
+ * value by entry mode, fixed_assets.acquisitionType; art. 214-1 to 214-19
+ * depreciation plan). A non-depreciable asset
  * (depreciationMethod "none": land, goodwill) has no plan: its depreciation
  * and expense accounts fall back to the asset account, never debited since no
  * allowance is generated for it.
@@ -20,7 +21,7 @@ import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
 import { ValidationError } from '@/lib/accounting/errors'
 import { centsToDecimal, fromCents, type AmountInput } from '@/lib/utils/money'
-import { amountCents, dateOf, decimalNumber, wholePercent } from './inputs'
+import { acquisitionTypeOf, amountCents, dateOf, decimalNumber, wholePercent } from './inputs'
 import { planDurationYears } from './depreciation-plan'
 import { decliningCategoryWarning, decliningRefusal, depreciableAmountRefusal, usefulLifeWarnings } from './plan-rules'
 import { calendarDayOf } from '@/lib/utils/date'
@@ -54,6 +55,8 @@ export interface CreateFixedAssetInput {
   vatLiabilityPercent?: number | string | null
   vatTaxationPercent?: number | string | null
   vatAdmissionPercent?: number | string | null
+  /** How the asset entered the books (PCG art. 213-1 to 213-3); a purchase when absent. */
+  acquisitionType?: string | null
 }
 
 /** A warning of the legal checks of lib/fixed-assets/plan-rules.ts, in the shape of the PCG ones. */
@@ -119,6 +122,7 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
     throw new ValidationError("Indiquez un taux ou une durée d'amortissement.")
   }
   const acquiredUsed = input.acquiredUsed === true
+  const acquisitionType = acquisitionTypeOf(input.acquisitionType) ?? 'purchase'
   const refusedAmount = depreciable ? depreciableAmountRefusal(acquisitionCents, amortizableCents) : null
   if (refusedAmount) throw new ValidationError(refusedAmount)
   const initialVatCents = amountCents(input.initialVat, "TVA supportée à l'acquisition")
@@ -169,6 +173,7 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
       depreciationAccountId,
       expenseAccountId,
       isFullyPaid: input.isFullyPaid || false,
+      acquisitionType,
     }, db)
     if (!validation.valid) throw new ValidationError(`Validation PCG échouée : ${validation.errors.join(', ')}`)
     warnings = validation.warnings
@@ -203,6 +208,7 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
       acquiredUsed,
       initialVat: initialVatCents === null ? null : centsToDecimal(initialVatCents),
       ...vatPercents,
+      acquisitionType,
       acquisitionEntryId: options.acquisitionEntryId ?? null,
     },
     include: { assetAccount: true, depreciationAccount: true, expenseAccount: true },

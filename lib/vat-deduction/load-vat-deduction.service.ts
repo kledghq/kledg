@@ -30,7 +30,7 @@ import {
   regularisationReference,
 } from './rules'
 import { VAT_DEDUCTION_SOURCES, type VatDeductionSource } from './sources'
-import { yearlyVatRegularisation, type FixedAssetVatRegime } from './fixed-asset-regularisation'
+import { fixedAssetVatYearReference, yearlyVatRegularisation, type FixedAssetVatRegime } from './fixed-asset-regularisation'
 
 export const VatDeductionQuerySchema = z.object({
   year: z.coerce.number({ error: 'Année invalide' }).int('Année invalide').min(2000, 'Année invalide').max(2100, 'Année invalide').optional(),
@@ -79,9 +79,11 @@ export interface VatDeductionView {
    * Yearly regularisations of the VAT deducted on fixed assets, from the
    * coefficients of the year (definitive once the year is over); empty
    * outside the coefficient mode or without turnover. Not in the draft
-   * entry of the year: the accountant books them.
+   * entry of the coefficient: they have their own drafts, one for the
+   * complements of deduction and one for the VAT to pay back
+   * (prepare-fixed-asset-regularisation.service.ts).
    */
-  fixedAssets: { rows: FixedAssetVatRow[]; totalCents: number }
+  fixedAssets: { rows: FixedAssetVatRow[]; totalCents: number; complementCents: number; reversalCents: number; drafts: { complement: DraftState; reversal: DraftState } }
   settings: { estimatedTaxationPercent: number | null; assujettissementPercent: number; incurredVatCents: number | null; note: string | null }
   accountSettings: Array<{ accountCode: string; vatTreatment: VatTreatment | null }>
   hints: string[]
@@ -190,7 +192,8 @@ export async function deductedVatOf(companyId: string, from: string, to: string)
 }
 
 async function draftState(companyId: string, reference: string): Promise<DraftState> {
-  const entry = await prisma.accountingEntry.findFirst({ where: { companyId, reference }, orderBy: { createdAt: 'desc' }, select: { id: true, status: true, entryNumber: true } })
+  // The reversal of a validated entry keeps its reference: the entry itself is the one to show
+  const entry = await prisma.accountingEntry.findFirst({ where: { companyId, reference, reversalOfId: null, reversedBy: { is: null } }, orderBy: { createdAt: 'desc' }, select: { id: true, status: true, entryNumber: true } })
   return { reference, status: entry ? (entry.status === 'validated' ? 'validated' : 'draft') : 'none', entryId: entry?.id ?? null, entryNumber: entry?.entryNumber ?? null }
 }
 
@@ -213,11 +216,13 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
     isTrainingOrganisation(companyId),
     deductionModeOn(companyId, asOf),
   ])
-  const [taxation, provisional, deductedCents, draft] = await Promise.all([
+  const [taxation, provisional, deductedCents, draft, complementDraft, reversalDraft] = await Promise.all([
     taxationOf(companyId, `${year}-01-01`, asOf, accountSettings),
     provisionalCoefficientOf(companyId, year, asOf, accountSettings),
     deductedVatOf(companyId, `${year}-01-01`, yearEnd),
     draftState(companyId, regularisationReference(year)),
+    draftState(companyId, fixedAssetVatYearReference(year, 'complement')),
+    draftState(companyId, fixedAssetVatYearReference(year, 'reversal')),
   ])
 
   const assujettissement = row?.assujettissementPercent ?? 100
@@ -265,8 +270,8 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
   if (dueRows.length > 0) {
     hints.push(
       year >= 2027
-        ? `Biens d’investissement : le coefficient de ${year} s’écarte de plus de 10 % de celui de la première année pour ${dueRows.length} immobilisation${dueRows.length > 1 ? 's' : ''} (CIBS, art. L223-25 et L223-26). Kledg affiche l’écart, hors du brouillon de régularisation : comptabilisez-le.`
-        : `Immobilisations : ${dueRows.length} régularisation${dueRows.length > 1 ? 's' : ''} par cinquième ou vingtième ${dueRows.length > 1 ? 'sont dues' : 'est due'} pour ${year} (CGI, annexe II, art. 207, II), hors du brouillon de régularisation : comptabilisez-${dueRows.length > 1 ? 'les' : 'la'} avant le 25 avril ${year + 1}.`,
+        ? `Biens d’investissement : le coefficient de ${year} s’écarte de plus de 10 % de celui de la première année pour ${dueRows.length} immobilisation${dueRows.length > 1 ? 's' : ''} (CIBS, art. L223-25 et L223-26). Kledg affiche l’écart, hors du brouillon de régularisation du coefficient : préparez son écriture dans « Immobilisations ${year} ».`
+        : `Immobilisations : ${dueRows.length} régularisation${dueRows.length > 1 ? 's' : ''} par cinquième ou vingtième ${dueRows.length > 1 ? 'sont dues' : 'est due'} pour ${year} (CGI, annexe II, art. 207, II), hors du brouillon de régularisation du coefficient : préparez ${dueRows.length > 1 ? 'leur' : 'son'} écriture dans « Immobilisations ${year} » et déclarez-${dueRows.length > 1 ? 'les' : 'la'} avant le 25 avril ${year + 1}.`,
     )
   }
   if (assetRows.length > 0 && year >= 2027 && assetRows.some((r) => r.firstYear < 2027)) {
@@ -302,7 +307,13 @@ export async function loadVatDeduction(companyId: string, query: VatDeductionQue
       entryDate: `${year + 1}-03-31`,
       draft,
     },
-    fixedAssets: { rows: assetRows, totalCents: assetRows.reduce((sum, r) => sum + r.regularisationCents, 0) },
+    fixedAssets: {
+      rows: assetRows,
+      totalCents: assetRows.reduce((sum, r) => sum + r.regularisationCents, 0),
+      complementCents: assetRows.reduce((sum, r) => sum + Math.max(r.regularisationCents, 0), 0),
+      reversalCents: assetRows.reduce((sum, r) => sum + Math.max(-r.regularisationCents, 0), 0),
+      drafts: { complement: complementDraft, reversal: reversalDraft },
+    },
     settings: {
       estimatedTaxationPercent: row?.estimatedTaxationPercent ?? null,
       assujettissementPercent: assujettissement,

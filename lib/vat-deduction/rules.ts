@@ -34,7 +34,8 @@
  * hand (docs/organisme-de-formation.md). The yearly regularisations of
  * fixed assets over five or twenty years (art. 207, II; CIBS art. L223-25
  * from 2027) and the global one on an exit (art. 207, III) are computed in
- * fixed-asset-regularisation.ts, shown, never booked.
+ * fixed-asset-regularisation.ts and prepared as drafts of their own
+ * (prepare-fixed-asset-regularisation.service.ts).
  */
 
 /** Ceiling of a / b in whole percent, 0 to 100; null when there is no denominator. Exact (BigInt). */

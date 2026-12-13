@@ -119,9 +119,8 @@ déclaration de TVA lit cette écriture à part : ligne 21 ou 15.
 
 Non couverts : un coefficient de taxation propre à une dépense utilisée
 seulement pour des opérations taxées (1) ou seulement exonérées (0), les
-secteurs distincts d'activité (ann. II, art. 209, BOI-TVA-DED-20-20), les
-régularisations globales pour changement d'affectation (art. 207, III, 1,
-3° et 4°).
+secteurs distincts d'activité (ann. II, art. 209, BOI-TVA-DED-20-20). Les
+immobilisations ont leurs propres régularisations (section suivante).
 
 ### Immobilisations
 
@@ -139,14 +138,46 @@ sur sa fiche (`fixed_assets.initialVat`, avec les coefficients de référence,
 - à compter du 1er janvier 2027, la taxe déductible de l'année sur 20 % de la
   TVA du bien (5 % pour un immeuble), l'écart avec la première année ne
   comptant qu'au-delà de 10 % (CIBS, art. L223-24 à L223-26 et L231-31). La
-  sortie d'un bien est alors une réaffectation (art. L223-35) : Kledg la
-  signale sans calculer la taxe résiduelle. Les textes détenus ne disent rien
-  des biens dont la période a commencé avant 2027 : le régime de l'année
-  calculée leur est appliqué.
+  sortie d'un bien est alors une réaffectation (art. L223-35) qui clôt la
+  période à la fin de l'année (art. L223-37) : la taxe résiduelle est la part
+  imputée à chaque année civile restante (art. L223-28 et L223-29),
+  intégralement déductible sur une cession ouvrant droit à déduction
+  (art. L223-41), non déductible sur une cession qui n'y ouvre pas ou une mise
+  au rebut (art. L223-42 ; l'acquéreur assujetti qui détient le bien comme
+  bien d'investissement la déduit à la place du vendeur, art. L223-39, 2° et
+  L223-40). La régularisation est cette part déductible moins la part déjà
+  déduite au coefficient de référence. Rien n'est calculé dans la dernière
+  année de la période (art. L223-27) ni pour une destruction (art. L223-38
+  et L221-17). Les textes détenus ne disent rien des biens dont la période a
+  commencé avant 2027 : le régime de l'année calculée leur est appliqué.
+- jusqu'au 31 décembre 2026, la régularisation globale d'un changement
+  d'utilisation sans sortie (art. 207, III, 1, 3° : nouveau coefficient
+  d'admission ; 4° : nouveau coefficient de taxation), sur les années
+  restantes avec le nouveau coefficient (III, 2), qui devient le coefficient
+  de référence de la fiche (art. 207, V, 2). À compter de 2027, chaque année
+  restante se calcule avec la nouvelle utilisation (CIBS, art. L223-34) : il
+  suffit de modifier le coefficient de référence.
 
 L'année d'acquisition relève de la régularisation du coefficient de l'année.
-Ces montants s'affichent sur la page du coefficient et dans l'aperçu de la
-sortie d'une immobilisation ; Kledg ne prépare pas leur écriture.
+
+Écritures, toutes en brouillon au journal OD, jamais validées par Kledg
+(`lib/vat-deduction/prepare-fixed-asset-regularisation.service.ts`) :
+
+| Régularisation | Où | Date | Référence |
+| --- | --- | --- | --- |
+| Annuelle d'une année terminée | page du coefficient, « Préparer les écritures des immobilisations » (`POST /api/companies/[id]/vat-deduction/fixed-assets`) | 31 mars de l'année suivante | `COEF-TVA-IMMO-<année>-COMP` (compléments) et `-REV` (reversements), deux brouillons car la déclaration les porte sur deux lignes |
+| Globale ou taxe résiduelle d'une sortie | avec l'écriture de sortie (`POST /api/fixed-assets/[id]/disposal`), supprimée quand la sortie est annulée | jour de la sortie | `COEF-TVA-SORTIE-<8 derniers caractères de l'immobilisation>` |
+| Changement d'utilisation | menu de l'immobilisation, « Changement d'utilisation (TVA) » (`POST /api/fixed-assets/[id]/vat-change`) | jour du changement | `COEF-TVA-USAGE-<immobilisation>-<jour>` |
+
+Comptes : complément de déduction 44562 au débit, 758 au crédit ; TVA à
+reverser 6352 au débit, 44562 au crédit. Le PCG nomme seulement le compte de
+TVA (44562 « TVA sur immobilisations », art. 1214-44) : les contreparties
+sont des choix par défaut, à reventiler avant validation (par exemple sur le
+compte de l'immobilisation). Le préfixe `COEF-TVA-` fait lire ces écritures
+par la déclaration de TVA comme des régularisations (lignes 21 et 15 de la
+CA3). Un brouillon identique est conservé, un brouillon périmé remplacé, un
+brouillon devenu sans objet supprimé ; une écriture validée n'est jamais
+modifiée (contre-passez-la).
 
 ## Bilan pédagogique et financier
 

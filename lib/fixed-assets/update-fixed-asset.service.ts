@@ -1,19 +1,23 @@
 /**
  * Updates a fixed asset: only the fields present in the input change, read
  * with the creation parsers (lib/fixed-assets/inputs.ts) so an amount, a
- * rate or a date is accepted or refused the same way on both paths.
+ * rate or a date is accepted or refused the same way on both paths. The
+ * saved asset comes back with the warnings of the legal checks of its plan
+ * (lib/fixed-assets/plan-rules.ts), as on creation: `pcgWarnings`, codes
+ * "RULE-...".
  */
 
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ValidationError } from '@/lib/accounting/errors'
 import { planDurationYears } from './depreciation-plan'
-import { decliningRefusal, depreciableAmountRefusal } from './plan-rules'
+import { decliningCategoryWarning, decliningRefusal, depreciableAmountRefusal, usefulLifeWarnings } from './plan-rules'
 import { calendarDayOf } from '@/lib/utils/date'
 import { toCents } from '@/lib/utils/money'
 import { assertAllOwned } from '@/lib/api/resources'
 import { centsToDecimal, type AmountInput } from '@/lib/utils/money'
-import { amountCents, dateOf, decimalNumber, wholePercent } from './inputs'
+import { acquisitionTypeOf, amountCents, dateOf, decimalNumber, wholePercent } from './inputs'
+import type { PCGWarning } from '@/lib/pcg/services/fixed-assets'
 import { assertFixedAssetOwned, FIXED_ASSET_ACCOUNTS_INCLUDE } from './read-fixed-assets.service'
 import type { UpdateFixedAssetInput } from './schemas'
 
@@ -89,6 +93,10 @@ export function fixedAssetUpdateData(input: UpdateFixedAssetInput): Prisma.Fixed
   if (input.vatLiabilityPercent !== undefined) data.vatLiabilityPercent = wholePercent(input.vatLiabilityPercent, "Coefficient d'assujettissement de référence")
   if (input.vatTaxationPercent !== undefined) data.vatTaxationPercent = wholePercent(input.vatTaxationPercent, 'Coefficient de taxation de référence')
   if (input.vatAdmissionPercent !== undefined) data.vatAdmissionPercent = wholePercent(input.vatAdmissionPercent, "Coefficient d'admission de référence")
+  if (input.acquisitionType !== undefined && input.acquisitionType !== null) {
+    const type = acquisitionTypeOf(input.acquisitionType)
+    if (type) data.acquisitionType = type
+  }
   // Opening depreciation: the pair together; an empty amount clears both (the database checks they go together)
   if (input.openingDepreciation !== undefined || input.openingDepreciationDate !== undefined) {
     if (!input.openingDepreciation && !input.openingDepreciationDate) {
@@ -170,5 +178,23 @@ export async function updateFixedAsset(companyId: string, fixedAssetId: string, 
     'Compte introuvable',
   )
 
-  return prisma.fixedAsset.update({ where: { id: fixedAssetId }, data, include: FIXED_ASSET_ACCOUNTS_INCLUDE })
+  const fixedAsset = await prisma.fixedAsset.update({ where: { id: fixedAssetId }, data, include: FIXED_ASSET_ACCOUNTS_INCLUDE })
+  return { ...fixedAsset, pcgWarnings: planRuleWarnings(fixedAsset) }
+}
+
+/** The warnings of lib/fixed-assets/plan-rules.ts on a saved asset, in the shape of the PCG ones (codes "RULE-..."). */
+export function planRuleWarnings(asset: {
+  depreciationMethod: string
+  depreciationDuration: number | null
+  depreciationRate: { toString(): string } | number | null
+  assetAccount: { code: string }
+}): PCGWarning[] {
+  const warning = (article: string, message: string): PCGWarning => ({ code: `RULE-${article}`, message, severity: 'warning', article })
+  const rate = asset.depreciationRate === null ? null : Number(asset.depreciationRate.toString())
+  const durationYears = planDurationYears(asset.depreciationDuration, rate)
+  const category = decliningCategoryWarning(asset.depreciationMethod, asset.assetAccount.code)
+  return [
+    ...(category ? [warning('CGI-ann-II-22', category)] : []),
+    ...usefulLifeWarnings({ assetAccountCode: asset.assetAccount.code, method: asset.depreciationMethod, durationYears }).map((message) => warning('214-3', message)),
+  ]
 }

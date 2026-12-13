@@ -3,7 +3,8 @@
  * exempt activity (docs/organisme-de-formation.md), each through the
  * service of its route with the route's right (entries:create):
  * - save_vat_deduction_settings: PUT /api/companies/[id]/vat-deduction;
- * - prepare_vat_coefficient_regularisation: POST .../vat-deduction/regularisation (DRAFT entry);
+ * - prepare_vat_coefficient_regularisation: POST .../vat-deduction/regularisation (DRAFT entry) and,
+ *   with fixedAssets, POST .../vat-deduction/fixed-assets (DRAFT entries of the fixed assets);
  * - save_training_report: PUT /api/companies/[id]/training-report;
  * - save_training_origins: PUT /api/companies/[id]/training-report/origins;
  * - save_payroll_tax: PUT /api/companies/[id]/payroll-tax;
@@ -16,6 +17,7 @@ import { assistantShape, forAssistant, routeBody } from '@/lib/mcp/euros'
 import { kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { SaveVatDeductionBodySchema, saveVatDeduction } from '@/lib/vat-deduction/save-vat-deduction.service'
 import { VatRegularisationBodySchema, prepareVatRegularisation } from '@/lib/vat-deduction/prepare-regularisation.service'
+import { FixedAssetVatRegularisationBodySchema, prepareFixedAssetVatRegularisation } from '@/lib/vat-deduction/prepare-fixed-asset-regularisation.service'
 import { VAT_DEDUCTION_WRITE } from '@/lib/vat-deduction/permissions'
 import { SaveTrainingOriginsBodySchema, SaveTrainingReportBodySchema, saveTrainingOrigins, saveTrainingReport } from '@/lib/training-report/save-training-report.service'
 import { TRAINING_ORIGINS } from '@/lib/training-report/origins'
@@ -50,15 +52,20 @@ const prepareRegularisationTool = draftTool({
   name: 'prepare_vat_coefficient_regularisation',
   title: 'Préparer la régularisation du coefficient de déduction',
   summary:
-    'Prepares, as a DRAFT entry in the OD journal dated 31 March of the following year, the regularisation of the coefficient de déduction of a finished calendar year: complement of deduction (44566 / 758, CA3 line 21) or VAT to pay back (658 / 44566, CA3 line 15), definitive coefficient x VAT borne - VAT actually deducted in the year (CGI ann. II art. 207, I). Reference COEF-TVA-<year>. Idempotent: unchanged, replaced, validated (nothing changed) or nothing.',
+    'Prepares, as a DRAFT entry in the OD journal dated 31 March of the following year, the regularisation of the coefficient de déduction of a finished calendar year: complement of deduction (44566 / 758, CA3 line 21) or VAT to pay back (658 / 44566, CA3 line 15), definitive coefficient x VAT borne - VAT actually deducted in the year (CGI ann. II art. 207, I). Reference COEF-TVA-<year>. With fixedAssets true, prepares instead the yearly regularisations of the VAT deducted on fixed assets (CGI ann. II art. 207, II; CIBS art. L223-25 from 2027), which that draft leaves out: one DRAFT for the complements (44562 / 758, reference COEF-TVA-IMMO-<year>-COMP) and one for the VAT to pay back (6352 / 44562, COEF-TVA-IMMO-<year>-REV). Idempotent: unchanged, replaced, deleted, validated (nothing changed) or nothing.',
   never: 'validates the entry, files the return or pays.',
   amounts: 'euros',
-  input: VatRegularisationBodySchema.shape,
+  input: { ...VatRegularisationBodySchema.shape, fixedAssets: z.boolean().optional().describe('True: the regularisations of the fixed assets of the year instead of the one of the coefficient.') },
   permission: VAT_DEDUCTION_WRITE,
   destructive: true,
   idempotent: true,
   async execute(args) {
-    const { companyId, ...body } = args
+    const { companyId, fixedAssets, ...body } = args
+    if (fixedAssets) {
+      const result = await prepareFixedAssetVatRegularisation(companyId, routeBody(FixedAssetVatRegularisationBodySchema, body), { source: 'mcp' })
+      const entryId = result.drafts.find((d) => d.entryId)?.entryId ?? null
+      return { changes: { ...(forAssistant(result) as object), entryId }, reviewUrl: kledgPageUrl(companyId, 'coefficient-tva'), message: result.message }
+    }
     const result = await prepareVatRegularisation(companyId, routeBody(VatRegularisationBodySchema, body), { source: 'mcp' })
     return { changes: forAssistant(result), reviewUrl: kledgPageUrl(companyId, result.entryId ? `entries/${result.entryId}` : 'coefficient-tva'), message: result.message }
   },

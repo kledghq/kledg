@@ -329,7 +329,82 @@ describe('FixedAssetFormDialog', () => {
     })
   })
 
-  it('shows the server error and locks the buttons while submitting', async () => {
+  it('submits the entry mode and the three reference coefficients of the VAT (PCG art. 213-1 to 213-3; CGI ann. II art. 206 and 207)', async () => {
+    const { onSubmit, user } = renderForm()
+    await chooseMethod(user, 'Non amortissable')
+    await user.type(screen.getByLabelText('Nom de cette immobilisation *'), 'Machine apportée')
+    setDate('acquisitionDate', '2026-03-15')
+    await user.type(screen.getByLabelText("Montant d'achat (Hors Taxes) *"), '25000000.50')
+    await user.selectOptions(screen.getByTestId('account-assetAccountId'), 'acc-2183')
+
+    // A purchase by default, with the article that values it
+    expect(screen.getByText('Évaluée au coût d’acquisition (PCG, art. 213-1).')).toBeInTheDocument()
+    await user.click(screen.getByRole('combobox', { name: "Mode d'entrée" }))
+    await user.click(await screen.findByRole('option', { name: 'Apport en nature' }))
+    expect(screen.getByText(/valeurs du traité d’apport/)).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText("TVA supportée à l'acquisition"), '5000000.10')
+    await user.type(screen.getByLabelText('Coefficient de taxation de référence (%)'), '60')
+    await user.type(screen.getByLabelText("Coefficient d'assujettissement de référence (%)"), '80')
+    await user.type(screen.getByLabelText("Coefficient d'admission de référence (%)"), '50')
+    await user.click(screen.getByRole('button', { name: 'Créer' }))
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      acquisitionType: 'contribution',
+      acquisitionValue: 25000000.5,
+      initialVat: 5000000.1,
+      vatTaxationPercent: 60,
+      vatLiabilityPercent: 80,
+      vatAdmissionPercent: 50,
+    })
+  })
+
+  it('refuses a reference coefficient above 100 and leaves empty ones null', async () => {
+    const { onSubmit, user } = renderForm()
+    await chooseMethod(user, 'Non amortissable')
+    await user.type(screen.getByLabelText('Nom de cette immobilisation *'), 'Terrain')
+    setDate('acquisitionDate', '2026-03-15')
+    await user.type(screen.getByLabelText("Montant d'achat (Hors Taxes) *"), '1000')
+    await user.selectOptions(screen.getByTestId('account-assetAccountId'), 'acc-2183')
+    const admission = screen.getByLabelText("Coefficient d'admission de référence (%)")
+    await user.type(admission, '120')
+    await user.click(screen.getByRole('button', { name: 'Créer' }))
+    // The browser refuses it first (max="100"); the schema refuses it too
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(admission).toBeInvalid()
+
+    await user.clear(admission)
+    await user.click(screen.getByRole('button', { name: 'Créer' }))
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ acquisitionType: 'purchase', vatAdmissionPercent: null, vatLiabilityPercent: null, vatTaxationPercent: null })
+  })
+
+  it('prefills the entry mode and the coefficients of an asset being edited', async () => {
+    const { onSubmit, user } = renderForm({
+      editingAsset: {
+        id: 'fa-2',
+        label: 'Brevet reçu',
+        acquisitionDate: '2026-04-01T00:00:00.000Z',
+        acquisitionValue: 1000,
+        depreciationMethod: 'none',
+        depreciationStartDate: '2026-04-01T00:00:00.000Z',
+        assetAccountId: 'acc-2183',
+        depreciationAccountId: 'acc-2183',
+        expenseAccountId: 'acc-2183',
+        isFullyPaid: true,
+        acquisitionType: 'gift',
+        vatLiabilityPercent: 70,
+        vatAdmissionPercent: 0,
+      },
+    })
+    expect(screen.getByRole('combobox', { name: "Mode d'entrée" })).toHaveTextContent('Acquisition à titre gratuit')
+    expect(screen.getByLabelText("Coefficient d'assujettissement de référence (%)")).toHaveValue(70)
+    expect(screen.getByLabelText("Coefficient d'admission de référence (%)")).toHaveValue(0)
+    await user.click(screen.getByRole('button', { name: 'Modifier' }))
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ acquisitionType: 'gift', vatLiabilityPercent: 70, vatAdmissionPercent: 0 })
+  })
+
+  it('shows the server error and locks the buttons while submittin', async () => {
     const { onCancel, user } = renderForm({ error: 'Exercice clôturé', submitting: true })
     expect(screen.getByText('Exercice clôturé')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Enregistrement...' })).toBeDisabled()

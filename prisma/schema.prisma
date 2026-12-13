@@ -999,6 +999,10 @@ model FixedAsset {
   vatLiabilityPercent     Int?
   vatTaxationPercent      Int?
   vatAdmissionPercent     Int?
+  /// How the asset entered the books (PCG art. 213-1 to 213-3): purchase,
+  /// production, contribution (in kind), exchange or gift (free acquisition).
+  /// Check constraint in migration 20270207090000.
+  acquisitionType         String    @default("purchase")
   /// Entry that booked the acquisition, when Kledg created the asset with it
   /// (simple mode, durable equipment). The asset goes with that entry: deleting
   /// the draft deletes the asset first (deleteFixedAssetsAcquiredByEntryInTx),
@@ -2358,6 +2362,11 @@ model ExpenseLine {
   /// company at IR: EXPLOITANT or EMPLOYEE (check constraint, migration
   /// 20261119090000); null: given by the claimant (lib/expense-reports/exploitant-meals.ts).
   mealTaker           String?
+  /// Who received a gift (GIFTS): the ceiling of CGI ann. IV art. 28-00 A is
+  /// "par objet et par an pour un même bénéficiaire", so Kledg sums the gifts
+  /// of the year per beneficiary (lib/expense-reports/gift-ceiling.ts). Null:
+  /// not given, the ceiling is checked on the line alone.
+  giftBeneficiary     String?
 
   report            ExpenseReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
   receiptAttachment Attachment?   @relation(fields: [receiptAttachmentId], references: [id], onDelete: SetNull)

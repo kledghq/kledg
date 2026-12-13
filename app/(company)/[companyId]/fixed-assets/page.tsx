@@ -18,10 +18,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Plus, Calculator, LogOut, MoreHorizontal, Package, Pencil, Trash2 } from 'lucide-react'
+import { Plus, Calculator, LogOut, MoreHorizontal, Package, Pencil, Percent, Trash2 } from 'lucide-react'
 import { FixedAssetFormDialog, type FixedAssetFormData } from '@/components/features/fixed-assets/fixed-asset-form-dialog'
 import { DepreciationDetailDialog } from '@/components/features/fixed-assets/depreciation-detail-dialog'
 import { DisposalDialog } from '@/components/features/fixed-assets/disposal-dialog'
+import { VatChangeDialog } from '@/components/features/fixed-assets/vat-change-dialog'
 import { DISPOSAL_KIND_LABELS, isDisposalKind } from '@/lib/fixed-assets/disposal'
 import {
   DropdownMenu,
@@ -60,6 +61,9 @@ interface FixedAsset {
   acquiredUsed?: boolean
   initialVat?: number | string | null
   vatTaxationPercent?: number | null
+  vatLiabilityPercent?: number | null
+  vatAdmissionPercent?: number | null
+  acquisitionType?: string | null
   assetAccount?: { code: string; label: string }
   depreciationAccount?: { code: string; label: string }
   expenseAccount?: { code: string; label: string }
@@ -164,6 +168,7 @@ export default function FixedAssetsPage() {
   const [detailAssetId, setDetailAssetId] = useState<string | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [disposalAssetId, setDisposalAssetId] = useState<string | null>(null)
+  const [vatChangeAssetId, setVatChangeAssetId] = useState<string | null>(null)
 
   const loadDepreciationStatus = useCallback(async () => {
     if (!companyId || fixedAssets.length === 0) return
@@ -305,6 +310,9 @@ export default function FixedAssetsPage() {
           setEditingAssetId(null)
           setEditingAsset(null)
           toast.success('Immobilisation modifiée')
+          // Legal checks of the plan (lib/fixed-assets/plan-rules.ts), as on creation
+          const ruleWarnings = ((updatedAsset.pcgWarnings ?? []) as Array<{ code?: string; message: string }>).filter((w) => w.code?.startsWith('RULE-'))
+          for (const warning of ruleWarnings) toast.warning(warning.message, { duration: 15_000 })
         } else {
           const errorData = await response.json()
           setError(errorData.error || 'Erreur lors de la modification')
@@ -572,6 +580,12 @@ export default function FixedAssetsPage() {
                             <LogOut aria-hidden />
                             {isDisposalKind(asset.disposalKind) ? 'Modifier la sortie' : 'Enregistrer la sortie'}
                           </DropdownMenuItem>
+                          {!isDisposalKind(asset.disposalKind) && (
+                            <DropdownMenuItem onSelect={() => setVatChangeAssetId(asset.id)}>
+                              <Percent aria-hidden />
+                              Changement d’utilisation (TVA)
+                            </DropdownMenuItem>
+                          )}
                           <DropdownMenuItem
                             variant="destructive"
                             onSelect={() => {
@@ -631,6 +645,9 @@ export default function FixedAssetsPage() {
           acquiredUsed: editingAsset.acquiredUsed ?? false,
           initialVat: editingAsset.initialVat != null ? Number(editingAsset.initialVat) : null,
           vatTaxationPercent: editingAsset.vatTaxationPercent ?? null,
+          vatLiabilityPercent: editingAsset.vatLiabilityPercent ?? null,
+          vatAdmissionPercent: editingAsset.vatAdmissionPercent ?? null,
+          acquisitionType: editingAsset.acquisitionType ?? null,
         } : null}
         accounts={accounts}
         submitting={submitting}
@@ -659,6 +676,15 @@ export default function FixedAssetsPage() {
           if (!open) setDisposalAssetId(null)
         }}
         asset={fixedAssets.find((a) => a.id === disposalAssetId) ?? null}
+        onChanged={() => void reloadAssets()}
+      />
+
+      <VatChangeDialog
+        open={vatChangeAssetId !== null}
+        onOpenChange={(open) => {
+          if (!open) setVatChangeAssetId(null)
+        }}
+        asset={fixedAssets.find((a) => a.id === vatChangeAssetId) ?? null}
         onChanged={() => void reloadAssets()}
       />
 

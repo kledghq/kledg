@@ -28,10 +28,22 @@ export interface DisposalAsset {
 const isKind = (value: unknown): value is DisposalKind => typeof value === 'string' && (DISPOSAL_KINDS as readonly string[]).includes(value)
 const euros = (cents: number) => fromCents(cents)
 
+/** Whether the sale bears VAT on its whole price: it decides the regularisation of the VAT deducted on the asset. */
+type SaleVat = 'unknown' | 'yes' | 'no'
+const SALE_VAT_LABELS: Record<SaleVat, string> = {
+  unknown: 'À préciser',
+  yes: 'Cession soumise à la TVA',
+  no: 'Cession sans TVA',
+}
+const SALE_VAT_VALUES = Object.keys(SALE_VAT_LABELS) as SaleVat[]
+
 /**
  * "Sortie de l'immobilisation": the day, the kind of exit and the price,
  * the computed gain or loss and its tax character, then the exit entry
- * prepared as a draft (POST /api/fixed-assets/[id]/disposal). A recorded
+ * prepared as a draft (POST /api/fixed-assets/[id]/disposal). For a sale,
+ * whether it bears VAT: it decides the regularisation of the VAT deducted
+ * on the asset (CGI ann. II art. 207, III; CIBS art. L223-41 and L223-42
+ * from 2027), whose draft entry is prepared with the exit. A recorded
  * exit can be changed (the draft is replaced) or cancelled.
  */
 export function DisposalDialog({
@@ -50,6 +62,7 @@ export function DisposalDialog({
   const [kind, setKind] = React.useState<DisposalKind>('sale')
   const [priceCents, setPriceCents] = React.useState<number | null>(null)
   const [priceRecorded, setPriceRecorded] = React.useState(false)
+  const [saleVat, setSaleVat] = React.useState<SaleVat>('unknown')
   const [preview, setPreview] = React.useState<DisposalPreview | null>(null)
   const [busy, setBusy] = React.useState<'preview' | 'record' | 'cancel' | null>(null)
   const [error, setError] = React.useState<string | null>(null)
@@ -60,6 +73,7 @@ export function DisposalDialog({
     setKind(isKind(asset.disposalKind) ? asset.disposalKind : 'sale')
     setPriceCents(asset.disposalPrice != null ? toCents(asset.disposalPrice) : null)
     setPriceRecorded(false)
+    setSaleVat('unknown')
     setPreview(null)
     setError(null)
   }, [open, asset])
@@ -75,7 +89,14 @@ export function DisposalDialog({
     const response = await fetch(`/api/fixed-assets/${asset.id}/disposal`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ disposalDate, kind, price: priceCents === null ? null : fromCents(priceCents), priceRecorded, dryRun }),
+      body: JSON.stringify({
+        disposalDate,
+        kind,
+        price: priceCents === null ? null : fromCents(priceCents),
+        priceRecorded,
+        saleSubjectToVat: kind !== 'sale' || saleVat === 'unknown' ? null : saleVat === 'yes',
+        dryRun,
+      }),
     })
     if (!response.ok) throw new Error(await responseError(response, 'La sortie n’a pas pu être calculée. Réessayez.'))
     return (await response.json()) as DisposalPreview
@@ -99,7 +120,9 @@ export function DisposalDialog({
     try {
       const result = await send(false)
       toast.success(`Écriture de sortie n° ${result?.entry?.entryNumber ?? ''} préparée en brouillon`, {
-        description: 'Vérifiez-la puis validez-la depuis la saisie des écritures.',
+        description: result?.vatEntry
+          ? `Avec l’écriture de régularisation de TVA n° ${result.vatEntry.entryNumber}${result.vatEntry.status === 'validated' ? ' (déjà validée, inchangée)' : ''}. Vérifiez-les puis validez-les depuis la saisie des écritures.`
+          : 'Vérifiez-la puis validez-la depuis la saisie des écritures.',
       })
       onOpenChange(false)
       onChanged()
@@ -134,7 +157,7 @@ export function DisposalDialog({
         <DialogHeader>
           <DialogTitle>Sortie de l&apos;immobilisation{asset ? ` « ${asset.label} »` : ''}</DialogTitle>
           <DialogDescription>
-            Vente, mise au rebut ou destruction. Kledg calcule la plus ou moins-value et prépare l&apos;écriture de sortie en brouillon, à vérifier puis valider.
+            Vente, mise au rebut ou destruction. Kledg calcule la plus ou moins-value et prépare l&apos;écriture de sortie en brouillon, à vérifier puis valider, avec celle de la régularisation de TVA quand elle est due.
           </DialogDescription>
         </DialogHeader>
 
@@ -168,6 +191,26 @@ export function DisposalDialog({
               Prix déjà comptabilisé par une facture de vente
             </Label>
           </div>
+          {kind === 'sale' ? (
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="disposal-sale-vat">TVA sur la cession</Label>
+              <Select value={saleVat} onValueChange={(v) => change(setSaleVat)(v as SaleVat)}>
+                <SelectTrigger id="disposal-sale-vat" aria-describedby="disposal-sale-vat-hint">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SALE_VAT_VALUES.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {SALE_VAT_LABELS[value]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p id="disposal-sale-vat-hint" className="text-muted-foreground text-xs">
+                Sert à la régularisation de la TVA déduite à l&apos;acquisition&nbsp;: complément de déduction si la cession est soumise à la TVA, reversement sinon (CGI, annexe II, art. 207, III&nbsp;; CIBS, art. L223-41 et L223-42 à compter de 2027). Sans précision, Kledg la calcule comme soumise à la TVA et indique l&apos;autre montant.
+              </p>
+            </div>
+          ) : null}
         </div>
 
         {error ? (
@@ -219,6 +262,30 @@ export function DisposalDialog({
                 </TableBody>
               </Table>
             </div>
+            {preview.vatLines.length > 0 ? (
+              <div className="overflow-x-auto rounded-md border">
+                <Table aria-label="Écriture de régularisation de TVA">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Régularisation de TVA</TableHead>
+                      <TableHead numeric>Débit</TableHead>
+                      <TableHead numeric>Crédit</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {preview.vatLines.map((line) => (
+                      <TableRow key={`${line.code}-${line.debitCents}-${line.creditCents}`}>
+                        <TableCell>
+                          <span className="font-mono">{line.code}</span> {line.label}
+                        </TableCell>
+                        <TableCell numeric>{line.debitCents ? <Amount value={euros(line.debitCents)} /> : null}</TableCell>
+                        <TableCell numeric>{line.creditCents ? <Amount value={euros(line.creditCents)} /> : null}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : null}
             {preview.warnings.length > 0 ? (
               <ul className="list-disc space-y-1 pl-5" data-slot="disposal-warnings">
                 {preview.warnings.map((w) => (

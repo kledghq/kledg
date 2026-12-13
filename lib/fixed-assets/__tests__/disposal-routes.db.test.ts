@@ -173,7 +173,7 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
   it('cancels a draft exit: the entry is deleted, the asset is back in the assets', async () => {
     const asset = await prisma.fixedAsset.findUniqueOrThrow({ where: { id: ids.van } })
     const res = await call(disposalRoute.DELETE, 'DELETE', `/api/fixed-assets/${ids.van}/disposal`, undefined, { id: ids.van })
-    expect(await res.json()).toEqual({ deletedEntry: true })
+    expect(await res.json()).toEqual({ deletedEntry: true, deletedVatEntry: false })
     const back = await prisma.fixedAsset.findUniqueOrThrow({ where: { id: ids.van } })
     expect(back).toMatchObject({ disposalKind: null, disposalDate: null, disposalPrice: null, disposalEntryId: null })
     expect(await prisma.accountingEntry.count({ where: { id: asset.disposalEntryId! } })).toBe(0)
@@ -208,10 +208,16 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     // 2 400 € of VAT deducted in full in 2025; sold in 2026: 2027, 2028 and 2029 left
     await prisma.fixedAsset.update({ where: { id: ids.van }, data: { initialVat: 2400 } })
     const withVat = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, saleSubjectToVat: true, dryRun: true })).json()) as DisposalPreview
-    expect(withVat.vatRegularisation).toEqual({ event: 'sale_with_vat', remainingYears: 3, regularisationCents: 0, certificateVatCents: 0 })
+    expect(withVat.vatRegularisation).toEqual({ regime: 'cgi-ann2-207', event: 'sale_with_vat', remainingYears: 3, regularisationCents: 0, certificateVatCents: 0, residualCents: null })
+    expect(withVat.vatLines).toEqual([])
     const withoutVat = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, saleSubjectToVat: false, dryRun: true })).json()) as DisposalPreview
     // 2 400 x 3 / 5 = 1 440 € to pay back
-    expect(withoutVat.vatRegularisation).toEqual({ event: 'sale_without_vat', remainingYears: 3, regularisationCents: -144_000, certificateVatCents: 144_000 })
+    expect(withoutVat.vatRegularisation).toEqual({ regime: 'cgi-ann2-207', event: 'sale_without_vat', remainingYears: 3, regularisationCents: -144_000, certificateVatCents: 144_000, residualCents: null })
+    expect(withoutVat.vatLines.map((l) => [l.code, l.debitCents, l.creditCents])).toEqual([
+      ['6352', 144_000, 0],
+      ['44562', 0, 144_000],
+    ])
+    expect(withoutVat.warnings.some((w) => w.includes('préparée en brouillon avec la sortie'))).toBe(true)
     expect(withoutVat.warnings.some((w) => w.includes('reversement') && w.includes('1 440,00'))).toBe(true)
     // Not said: computed with VAT, and the other case is given
     const unsaid = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, dryRun: true })).json()) as DisposalPreview
@@ -223,6 +229,41 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     const destroyed = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'destruction', dryRun: true })).json()) as DisposalPreview
     expect(destroyed.vatRegularisation).toBeNull()
     expect(destroyed.warnings.some((w) => w.includes('détruit'))).toBe(true)
+  })
+
+  it('prepares the draft of the VAT regularisation with the exit, replaces it, and deletes it with the exit (CGI ann. II art. 207, III)', async () => {
+    const reference = `COEF-TVA-SORTIE-${ids.van.slice(-8)}`
+    const vatDrafts = () =>
+      prisma.accountingEntry.findMany({ where: { companyId: ids.company, reference }, include: { journal: true, lines: { include: { account: true } } } })
+    // Sale without VAT: 1 440 € to pay back, booked 6352 / 44562 on the day of exit
+    const sold = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, saleSubjectToVat: false })).json()) as DisposalPreview
+    expect(sold.vatEntry).toMatchObject({ status: 'draft' })
+    let drafts = await vatDrafts()
+    expect(drafts).toHaveLength(1)
+    expect(drafts[0]).toMatchObject({ id: sold.vatEntry!.id, status: 'draft', fiscalYearId: ids.fy2026, journal: { code: 'OD' } })
+    expect(drafts[0].date.toISOString().slice(0, 10)).toBe('2026-06-30')
+    expect(drafts[0].lines.map((l) => [l.account.code, Number(l.debit), Number(l.credit)]).sort()).toEqual([
+      ['44562', 0, 1440],
+      ['6352', 1440, 0],
+    ])
+    // The VAT return reads it as a reversal of deduction: reference under COEF-TVA-
+    expect(reference.startsWith('COEF-TVA-')).toBe(true)
+
+    // Recorded again with the same answer: the draft is kept
+    const again = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, saleSubjectToVat: false })).json()) as DisposalPreview
+    expect(again.vatEntry?.id).toBe(sold.vatEntry!.id)
+    // The sale bears VAT after all: nothing is due, the draft goes
+    const taxed = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000, saleSubjectToVat: true })).json()) as DisposalPreview
+    expect(taxed.vatEntry).toBeNull()
+    expect(await vatDrafts()).toHaveLength(0)
+
+    // Scrap: 1 440 € again, then the exit is cancelled and the draft with it
+    const scrapped = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'scrap' })).json()) as DisposalPreview
+    expect(scrapped.vatEntry).toBeTruthy()
+    const cancelled = await call(disposalRoute.DELETE, 'DELETE', `/api/fixed-assets/${ids.van}/disposal`, undefined, { id: ids.van })
+    expect(await cancelled.json()).toEqual({ deletedEntry: true, deletedVatEntry: true })
+    drafts = await vatDrafts()
+    expect(drafts).toHaveLength(0)
     await prisma.fixedAsset.update({ where: { id: ids.van }, data: { initialVat: null } })
   })
 
@@ -238,5 +279,64 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     expect((await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 100 })).status).toBe(409)
     expect((await call(disposalRoute.DELETE, 'DELETE', `/api/fixed-assets/${ids.van}/disposal`, undefined, { id: ids.van })).status).toBe(409)
     expect((await call(assetRoute.DELETE, 'DELETE', `/api/fixed-assets/${ids.van}`, undefined, { id: ids.van })).status).toBe(409)
+  })
+
+  it('from 2027, computes the residual tax of the exit and books its regularisation (CIBS art. L223-29, L223-35, L223-41 and L223-42)', async () => {
+    const fy2027 = await prisma.fiscalYear.create({ data: { companyId: ids.company, year: 2027, startDate: day('2027-01-01'), endDate: day('2027-12-31') } })
+    const fy2028 = await prisma.fiscalYear.create({ data: { companyId: ids.company, year: 2028, startDate: day('2028-01-01'), endDate: day('2028-12-31') } })
+    const accounts: Record<string, string> = {}
+    for (const fy of [fy2027, fy2028]) {
+      for (const [code, label] of [['215400', 'Matériel industriel'], ['281540', 'Amortissements du matériel industriel'], ['681120', 'Dotations aux amortissements']]) {
+        const a = await prisma.account.create({ data: { companyId: ids.company, fiscalYearId: fy.id, code, label } })
+        if (fy === fy2027) accounts[code] = a.id
+      }
+    }
+    // A press bought in 2027 with 30 000 000 € of VAT (above 2^31 cents), 80 % deducted: 6 000 000 € allocated to each year of 2027 to 2031
+    const press = await prisma.fixedAsset.create({
+      data: {
+        companyId: ids.company,
+        label: 'Presse',
+        acquisitionDate: day('2027-02-01'),
+        acquisitionValue: 150_000_000,
+        depreciationStartDate: day('2027-02-01'),
+        depreciationDuration: 10,
+        assetAccountId: accounts['215400'],
+        depreciationAccountId: accounts['281540'],
+        expenseAccountId: accounts['681120'],
+        initialVat: 30_000_000,
+        vatTaxationPercent: 80,
+      },
+    })
+    // Exit in 2028: residual tax of 2029, 2030 and 2031 = 18 000 000 €, of which 14 400 000 € were deducted
+    const withVat = (await (await post(press.id, { disposalDate: '2028-06-30', kind: 'sale', price: 100_000_000, saleSubjectToVat: true, dryRun: true })).json()) as DisposalPreview
+    expect(withVat.vatRegularisation).toEqual({ regime: 'cibs-l223-35', event: 'sale_with_vat', remainingYears: 3, regularisationCents: 360_000_000, certificateVatCents: 0, residualCents: 1_800_000_000 })
+    expect(withVat.vatLines.map((l) => [l.code, l.debitCents, l.creditCents])).toEqual([
+      ['44562', 360_000_000, 0],
+      ['758', 0, 360_000_000],
+    ])
+    expect(withVat.warnings.some((w) => w.includes('art. L223-41') && w.includes('déduction complémentaire'))).toBe(true)
+    expect(withVat.warnings.some((w) => w.includes('ne calcule pas'))).toBe(false)
+
+    const withoutVat = (await (await post(press.id, { disposalDate: '2028-06-30', kind: 'sale', price: 100_000_000, saleSubjectToVat: false })).json()) as DisposalPreview
+    expect(withoutVat.vatRegularisation).toEqual({ regime: 'cibs-l223-35', event: 'sale_without_vat', remainingYears: 3, regularisationCents: -1_440_000_000, certificateVatCents: 1_800_000_000, residualCents: 1_800_000_000 })
+    expect(withoutVat.warnings.some((w) => w.includes('L223-39'))).toBe(true)
+    const draft = await prisma.accountingEntry.findUniqueOrThrow({ where: { id: withoutVat.vatEntry!.id }, include: { lines: { include: { account: true } } } })
+    expect(draft).toMatchObject({ status: 'draft', fiscalYearId: fy2028.id, reference: `COEF-TVA-SORTIE-${press.id.slice(-8)}` })
+    expect(draft.lines.map((l) => [l.account.code, Number(l.debit), Number(l.credit)]).sort()).toEqual([
+      ['44562', 0, 14_400_000],
+      ['6352', 14_400_000, 0],
+    ])
+
+    // A validated regularisation is never rewritten: the exit says so
+    const { validateEntryInTx } = await import('@/lib/accounting/services/entry-lifecycle.service')
+    await prisma.$transaction((tx) => validateEntryInTx(tx, draft.id, ids.company))
+    const changed = (await (await post(press.id, { disposalDate: '2028-06-30', kind: 'sale', price: 100_000_000, saleSubjectToVat: true })).json()) as DisposalPreview
+    expect(changed.vatEntry).toMatchObject({ id: draft.id, status: 'validated' })
+    expect(changed.warnings.some((w) => w.includes('déjà validée'))).toBe(true)
+
+    // Destruction: no payback computed (art. L223-38 and L221-17); last year of the period: nothing
+    const destroyed = (await (await post(press.id, { disposalDate: '2028-06-30', kind: 'destruction', dryRun: true })).json()) as DisposalPreview
+    expect(destroyed.vatRegularisation).toBeNull()
+    expect(destroyed.warnings.some((w) => w.includes('L221-17'))).toBe(true)
   })
 })

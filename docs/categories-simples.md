@@ -68,6 +68,7 @@ Quand l'utilisateur répond « Oui » à « Allez-vous l'utiliser plus d'un an ?
 - **date d'acquisition et début d'amortissement** : la date de la transaction, le bien étant mis en service le jour de son paiement (PCG art. 214-12) ;
 - **amortissement linéaire** sur la durée par défaut de la catégorie (`lib/simple/asset-lifetimes.ts`), au crédit du 2815 ou du 2818, en dotation au 6811 (PCG art. 1121-1) ;
 - **payée** (le paiement est la transaction bancaire), avec un commentaire qui rappelle d'où elle vient.
+- **mode d'entrée** : acquisition à titre onéreux (`fixed_assets.acquisitionType = purchase`). La fiche et `create_fixed_asset` proposent aussi la production, l'apport en nature, l'échange et l'acquisition à titre gratuit (PCG art. 213-1 à 213-3), transmis aux contrôles PCG (`lib/pcg/services/fixed-assets.ts`).
 
 | Catégorie | Compte | Amortissement | Durée | Source |
 | --- | --- | --- | --- | --- |

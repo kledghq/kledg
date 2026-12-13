@@ -70,6 +70,15 @@ describe('fixedAssetUpdateData', () => {
     expect(() => fixedAssetUpdateData({ disposalDate: 'demain' })).toThrow('Date de cession invalide')
   })
 
+  it('reads the entry mode of PCG art. 213-1 to 213-3 and refuses another value', () => {
+    expect(fixedAssetUpdateData({ acquisitionType: 'contribution' })).toEqual({ acquisitionType: 'contribution' })
+    expect(fixedAssetUpdateData({ acquisitionType: 'gift' })).toEqual({ acquisitionType: 'gift' })
+    // Empty or null: unchanged (the column has no "unknown" value)
+    expect(fixedAssetUpdateData({ acquisitionType: null })).toEqual({})
+    expect(fixedAssetUpdateData({ acquisitionType: '' })).toEqual({})
+    expect(() => fixedAssetUpdateData({ acquisitionType: 'lease' })).toThrow(/Mode d'entrée invalide/)
+  })
+
   it('keeps flags and account ids only when sent', () => {
     expect(fixedAssetUpdateData({ isFullyPaid: false, isActive: true, assetAccountId: 'a', depreciationAccountId: '', expenseAccountId: 'e' })).toEqual({
       isFullyPaid: false,
@@ -86,16 +95,30 @@ describe('updateFixedAsset', () => {
   it('updates the asset of the company with the parsed fields', async () => {
     db.fixedAsset.findFirst.mockResolvedValue({ id: 'fa-1' })
     db.account.count.mockResolvedValue(2)
-    db.fixedAsset.update.mockResolvedValue({ id: 'fa-1', label: 'Fourgon' })
+    const saved = { id: 'fa-1', label: 'Fourgon', depreciationMethod: 'linear', depreciationDuration: 5, depreciationRate: null, assetAccount: { code: '2182' } }
+    db.fixedAsset.update.mockResolvedValue(saved)
 
     const result = await updateFixedAsset('company-1', 'fa-1', { label: 'Fourgon', acquisitionValue: '24000', assetAccountId: 'acc-2154', expenseAccountId: 'acc-6811' })
 
-    expect(result).toEqual({ id: 'fa-1', label: 'Fourgon' })
+    expect(result).toEqual({ ...saved, pcgWarnings: [] })
     expect(db.fixedAsset.findFirst.mock.calls[0][0]?.where).toEqual({ id: 'fa-1', companyId: 'company-1' })
     expect(db.account.count.mock.calls[0][0]?.where).toEqual({ id: { in: ['acc-2154', 'acc-6811'] }, companyId: 'company-1' })
     const update = db.fixedAsset.update.mock.calls[0][0]
     expect(update?.where).toEqual({ id: 'fa-1' })
     expect(update?.data).toEqual({ label: 'Fourgon', acquisitionValue: '24000.00', assetAccountId: 'acc-2154', expenseAccountId: 'acc-6811' })
+  })
+
+  it('returns the warnings of the legal checks of the saved plan, as on creation (CGI ann. II art. 22; PCG art. 214-3)', async () => {
+    db.fixedAsset.findFirst.mockResolvedValue({ id: 'fa-1' })
+    db.account.count.mockResolvedValue(0)
+    db.fixedAsset.update.mockResolvedValue({ id: 'fa-1', depreciationMethod: 'linear', depreciationDuration: 8, depreciationRate: null, assetAccount: { code: '203000' } })
+    const development = await updateFixedAsset('company-1', 'fa-1', { depreciationDuration: 8 })
+    expect(development.pcgWarnings).toEqual([expect.objectContaining({ code: 'RULE-214-3', severity: 'warning', message: expect.stringContaining('Frais de développement amortis sur 8 ans') })])
+
+    db.fixedAsset.update.mockResolvedValue({ id: 'fa-1', depreciationMethod: 'declining', depreciationDuration: 5, depreciationRate: null, assetAccount: { code: '215400' } })
+    db.fixedAsset.findFirst.mockResolvedValue({ id: 'fa-1', depreciationMethod: 'declining', depreciationDuration: 5, depreciationRate: null, acquiredUsed: false, acquisitionDate: new Date('2026-01-10T00:00:00.000Z'), acquisitionValue: '1000', amortizableAmount: null, assetAccount: { code: '215400' } })
+    const declining = await updateFixedAsset('company-1', 'fa-1', { depreciationDuration: 5 })
+    expect(declining.pcgWarnings.map((w) => w.code)).toEqual(['RULE-CGI-ann-II-22'])
   })
 
   it('answers 404 for an asset of another company', async () => {
