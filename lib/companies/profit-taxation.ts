@@ -18,10 +18,15 @@
  *    micro regime (the profit is a flat share of the turnover, real
  *    charges are not deducted);
  * 2. else the legal form:
- *    - EI, SNC, SCI: IR (CGI art. 8, 1° and 2°: the associés of a
- *      société de personnes are taxed on their share; an entrepreneur
- *      individuel on the profit; an option for IS is recorded as a regime,
- *      CGI art. 206, 3 and art. 1655 sexies). A société civile that carries
+ *    - EI, SNC, SCI: IR. The associés of an SNC are taxed on their share
+ *      of the profit (CGI art. 8, first paragraph), so are the members of
+ *      a société civile that carries on no activity of art. 34 and 35
+ *      (art. 8, 1°; 2° is the société en participation, which Kledg does
+ *      not offer); an entrepreneur individuel is not a company and is
+ *      taxed on the profit as his own income. An option for IS is
+ *      recorded as a regime (CGI art. 206, 3 and art. 1655 sexies). Text:
+ *      https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000025842591.
+ *      A société civile that carries
  *      on a commercial activity (art. 34 and 35: habitual furnished
  *      letting, property dealing) is at IS by law (art. 206, 2): the
  *      explanation says so, the user records the regime;
