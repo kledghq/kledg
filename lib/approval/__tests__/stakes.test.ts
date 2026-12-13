@@ -64,7 +64,7 @@ describe('mention in the management report', () => {
   })
 
   const medium = { size: { category: 'medium' as const, employees: 60 } }
-  const report = { ...complete().managementReport, debt: 'Aucun emprunt.', branches: 'Aucune.', risks: 'Dépendance à deux clients.' }
+  const report = { ...complete().managementReport, debt: 'Aucun emprunt.', branches: 'Aucune.', risks: 'Dépendance à deux clients.', keyIndicators: 'Marge brute de 38 %.', financialInstruments: 'Aucun instrument de couverture.' }
 
   it('lists in the report the stakes that crossed a fraction, and no longer asks for the text', () => {
     const context = contextFor('SAS')

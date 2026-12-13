@@ -9,7 +9,8 @@
  * for natural persons: birth data and addresses stay on their record.
  */
 
-import { accountNumber, resultAllocationAccounts, resultPendingAllocation, salesInvoiceAccounts } from '@kledg/law'
+import { accountNumber, incomeStatementPlacement, resultAllocationAccounts, resultPendingAllocation } from '@kledg/law'
+import { ValidationError } from '@/lib/accounting/errors'
 import { equityOfBalances } from '@/lib/accounting/equity-accounts'
 import { prisma } from '@/lib/prisma'
 import { ownedFiscalYear } from '@/lib/accounting/manage-fiscal-years.service'
@@ -32,7 +33,16 @@ import type { GroupAccess } from '@/lib/management-fees/access'
 
 const day = (value: Date) => calendarDayOf(value) as string
 /** The account a sales invoice credits (70). */
-const SALES_ACCOUNT = salesInvoiceAccounts().sales.number
+/** The postes of the chiffre d'affaires net of the income statement (PCG art. 821-2): ventes de marchandises, production vendue. */
+const TURNOVER_LINES = new Set(['VentesDeMarchandises', 'ProductionVendue'])
+
+/** Whether the balance of `code` goes to the chiffre d'affaires net (incomeStatementPlacement, PCG art. 821-2, commentary IR4) on `asOf`. */
+function isTurnoverAccount(code: string, asOf: string): boolean {
+  if (!/^[1-9]\d*$/.test(code)) return false
+  const placement = incomeStatementPlacement(code, asOf)
+  if (!placement.applicable) throw new ValidationError(`Kledg ne connaît pas le modèle de compte de résultat du PCG (art. 821-2) au ${asOf.split('-').reverse().join('/')}.`)
+  return placement.placements.some((p) => TURNOVER_LINES.has(p.line))
+}
 
 interface YearRow {
   id: string
@@ -78,8 +88,8 @@ async function yearFigures(companyId: string, fy: YearRow) {
   const chargesCents = -credit(ofClass(6))
   const account12Cents = credit((c) => c.startsWith(profitAccounts.result.number) || c.startsWith(lossAccounts.result.number)) + productsCents - chargesCents
   const unallocatedPreviousCents = resultPendingAllocation({ account12BalanceCents: account12Cents, productsCents, chargesCents }).earlierResultCents
-  // Turnover: the sales accounts a sales invoice credits (70, salesInvoiceAccounts, PCG art. 1214-41)
-  const revenueCents = credit((c) => c.startsWith(SALES_ACCOUNT))
+  // Turnover (chiffre d'affaires net of L123-16 and D123-200): the accounts the income statement places on its postes
+  const revenueCents = credit((c) => isTurnoverAccount(c, day(fy.endDate)))
   balances.equityCents = equity.equityCents
   const sheet = await generateBalanceSheet(companyId, fy.id, 'complete')
   return { balances, unallocatedPreviousCents, revenueCents, equityCents: equity.equityCents, totalAssetsCents: toCents(sheet.actifTotal) ?? 0 }

@@ -258,12 +258,12 @@ export function checkFranchiseCeilings(input: FranchiseCheckInput): FranchiseChe
   // Exceeded once, the franchise has ended even if credit notes bring the total back under the ceiling
   const currentExceeded = crossedOn !== null
   // The article that ends the franchise, from the version the law reads on the day (CGI 293 B until 2026, CIBS L233-3 from 2027)
-  const version = lawOn(input.asOf, ZERO_TURNOVER, ZERO_TURNOVER)?.version
+  const endLaw = lawOn(input.asOf, ZERO_TURNOVER, ZERO_TURNOVER)
 
   const lawyer = input.activity === 'lawyer_author_performer'
   const label = (kind: 'total' | 'services') => (kind === 'total' ? (lawyer ? 'opérations de la profession' : 'chiffre d’affaires total') : lawyer ? 'autres opérations' : 'prestations de services')
   const sources = [...new Map([...ceilingsPrevious.sources, ...ceilingsNow.sources].map((source) => [source.url + source.label, source])).values()]
-  const legalEnd = version === 'Cibs' ? 'CIBS, art. L233-3' : 'CGI, art. 293 B'
+  const legalEnd = (endLaw?.sources[0] ?? sources[0])?.label ?? ''
 
   if (previousExceeded) {
     const over = previous.find((c) => c.exceeded) ?? previous[0]

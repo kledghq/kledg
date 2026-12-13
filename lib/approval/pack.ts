@@ -181,6 +181,10 @@ export interface ApprovalPack {
     sources: LegalSource[]
     /** The mécénat item applies: report drawn up from 2027-01-01 (L232-1 II 5° bis). */
     patronage: boolean
+    /** The key performance indicators item applies (L232-1 II 4°). */
+    keyIndicators: boolean
+    /** The financial instruments and risks item applies (L232-1 II 6°). */
+    financialInstruments: boolean
     /** The intangible resources item applies: large company (L232-1 II 7°). */
     intangibleResources: boolean
     /**
@@ -669,6 +673,9 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const reportItems = itemsLaw?.applicable ? itemsLaw.items : null
   const patronageItem = commercialReport && (reportItems?.patronage ?? false)
   const intangibleItem = commercialReport && (reportItems?.intangibleResources ?? false)
+  // L232-1 II 4° and 6°: the key performance indicators and the financial instruments and risks, when the version in force lists them
+  const keyIndicatorsItem = commercialReport && (reportItems?.keyIndicators ?? false)
+  const financialInstrumentsItem = commercialReport && (reportItems?.financialInstruments ?? false)
   if (commercialReport) {
     const report = details.managementReport
     // L232-1 II: events after the closing and research and development are mentioned, "Aucun" when there are none.
@@ -679,11 +686,17 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     if (reportRequired === true) {
       if (reportItems?.debtAnalysis !== false && !report.debt) missingReport.push('Situation d’endettement de la société (C. com. art. L. 232-1, II, 1°)')
       if (!report.branches) missingReport.push('Succursales existantes (écrivez « Aucune » s’il n’y en a pas, C. com. art. L. 232-1, II, 3°)')
+      if (keyIndicatorsItem && !report.keyIndicators) {
+        missingReport.push('Indicateurs clés de performance de nature financière et, le cas échéant, non financière (C. com. art. L. 232-1, II, 4°)')
+      }
       if (reportItems?.risks !== false && !report.risks) missingReport.push('Principaux risques et incertitudes (C. com. art. L. 232-1, II, 5°)')
       if (patronageItem && !report.patronage) {
         missingReport.push(
           'Mécénat : dons ouvrant droit à la réduction d’impôt (CGI art. 238 bis), bénéficiaires, actions soutenues, effets attendus, contreparties reçues (écrivez « Aucun » s’il n’y en a pas, C. com. art. L. 232-1, II, 5° bis)',
         )
+      }
+      if (financialInstrumentsItem && !report.financialInstruments) {
+        missingReport.push('Utilisation des instruments financiers et exposition aux risques de prix, de crédit, de liquidité et de trésorerie (C. com. art. L. 232-1, II, 6°)')
       }
       if (intangibleItem && !report.intangibleResources) {
         missingReport.push('Ressources incorporelles essentielles et modèle commercial (grande entreprise, C. com. art. L. 232-1, II, 7°)')
@@ -811,14 +824,19 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     })
     // The last day of each channel from the approval (or its deadline) on (accountsFiling of @kledg/law, L232-22, L232-23)
     const otherChannel = deadlineForm && filingBase ? filingDeadlineOf(filingBase, deadlineForm, !online) : null
+    const reportFiledLaw = deadlineForm && filingBase ? filingDeadlineOf(filingBase, deadlineForm, online, false, regime.form === 'SA' && details.saListed) : null
     const fromDay = details.approvedOn ? `après l'approbation du ${longDate(details.approvedOn)}` : `compté depuis la date limite d'approbation`
     notes.push(
       filing
         ? `Délai : le ${longDate(filing)} au plus tard pour un dépôt ${online ? 'en ligne' : 'papier'}${otherChannel?.required ? `, le ${longDate(otherChannel.deadline)} ${online ? 'pour un dépôt papier' : 'en cas de dépôt en ligne'}` : ''} (${fromDay}).`
         : "Délai : compté depuis la date d'approbation des comptes, plus long pour un dépôt en ligne (C. com. art. L. 232-22 et L. 232-23).",
       "Dépôt sur le guichet unique des formalités des entreprises (formalites.entreprises.gouv.fr). Des frais de greffe s'appliquent : vérifiez le montant au paiement.",
-      // LAW-MISSING: fines and injunction for a missing filing, C. com. R247-3 and L123-5-1 (the filing of the report itself: accountsFiling.managementReportFiled)
-      "Le rapport de gestion n'est pas déposé, sauf par une société cotée ou soumise à la publication d'informations en matière de durabilité (C. com. art. L. 232-6-3 ou L. 233-28-4)\u00a0: il est tenu à la disposition de toute personne qui en fait la demande.",
+      // Whether the management report is filed with the accounts: accountsFiling.managementReportFiled for a listed société par
+      // actions (saListed); Kledg does not hold whether the company is subject to sustainability reporting (L232-6-3, L233-28-4)
+      reportFiledLaw?.managementReportFiled
+        ? `Le rapport de gestion est déposé avec les comptes (${reportFiledLaw.sources.map((source) => source.label).join(', ')}).`
+        : `Le rapport de gestion n'est pas déposé${reportFiledLaw ? ` (${reportFiledLaw.sources.map((source) => source.label).join(', ')})` : ''}, sauf par une société soumise à la publication d'informations en matière de durabilité (C. com. art. L. 232-6-3 ou L. 233-28-4)\u00a0: il est tenu à la disposition de toute personne qui en fait la demande.`,
+      // LAW-MISSING: fines and injunction for a missing filing, C. com. R247-3 and L123-5-1 (accountsFilingSanction comes in a later release)
       "Un défaut de dépôt est puni de l'amende des contraventions de la cinquième classe (C. com. art. R. 247-3) et peut donner lieu à une injonction sous astreinte (art. L. 123-5-1).",
     )
     if (regime.filingWorthApproval) notes.push(filingWorthApprovalNote(regime, end))
@@ -923,6 +941,8 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       reason: reportReason,
       sources: dated(reportRequired === true && commercialReport ? [...reportSources, SOURCES.L233_6] : reportSources),
       patronage: patronageItem,
+      keyIndicators: keyIndicatorsItem,
+      financialInstruments: financialInstrumentsItem,
       intangibleResources: intangibleItem,
       stakes,
     },

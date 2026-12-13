@@ -16,7 +16,7 @@ describe('SARL (L223-29)', () => {
   it('needs more than half of all the parts on a first consultation, whoever attends', () => {
     expect(voteOutcome(sarl, ctx({ presentVotes: 700 }), vote(500, 200)).adopted).toBe(false)
     expect(voteOutcome(sarl, ctx({ presentVotes: 700 }), vote(501, 199)).adopted).toBe(true)
-    expect(majorityRuleText(sarl, ctx())).toMatch(/plus de la moitié des parts sociales \(C\. com\. art\. L\. 223-29\)/)
+    expect(majorityRuleText(sarl, ctx())).toMatch(/plus de la moitié des parts sociales \(Code de commerce, art\. L223-29\)/)
   })
   it('takes the majority of the votes cast on a second consultation', () => {
     const outcome = voteOutcome(sarl, ctx({ presentVotes: 300, secondCall: true }), vote(200, 100))
@@ -106,7 +106,7 @@ describe('votes: dated SA majority, statutory clauses, unanimity by head (GAPS 5
     const excluded = ctx({ presentVotes: 400, secondCall: true, statutesExcludeSecondConsultation: true })
     expect(voteOutcome(sarl, excluded, vote(300, 100)).adopted).toBe(false)
     expect(voteOutcome(sarl, excluded, vote(501, 0)).adopted).toBe(true)
-    expect(majorityRuleText(sarl, excluded)).toMatch(/les statuts écartant la règle de la majorité des votes émis.*plus de la moitié des parts sociales \(C\. com\. art\. L\. 223-29\)/)
+    expect(majorityRuleText(sarl, excluded)).toMatch(/les statuts écartant la règle de la majorité des votes émis.*plus de la moitié des parts sociales \(Code de commerce, art\. L223-29\)/)
     for (const secondConsultation of [false, true]) {
       for (const statutesExcludeSecondConsultation of [false, true]) {
         for (const [f, a] of [[300, 100], [500, 500], [501, 499], [100, 300], [501, 0], [1, 0]] as const) {

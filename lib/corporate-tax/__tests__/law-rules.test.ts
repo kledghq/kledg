@@ -281,4 +281,11 @@ describe('taxAtRates for the remuneration simulator', () => {
     // 21 474 837 €: 42 500 € at 15 % and 21 432 337 € at 25 %.
     expect(taxAtRates(CLOSING, 2_147_483_700, true, reducedRateCeiling(CLOSING)).taxCents).toBe(536_445_900)
   })
+
+  it('rounds the profit to the euro before taxing it (CGI art. 219, I)', () => {
+    // 50 001,49 € rounded to 50 001 €: 42 500 € at 15 % (6 375 €) and 7 501 € at 25 % (1 875,25 €, rounded to 1 875 €).
+    const tax = taxAtRates(CLOSING, 5_000_149, true, reducedRateCeiling(CLOSING))
+    expect(tax.normalBaseCents).toBe(750_100)
+    expect(tax.taxCents).toBe(825_000)
+  })
 })

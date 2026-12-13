@@ -117,6 +117,12 @@ describe('validateFec', () => {
     expect(text).toContain('Fichier non équilibré')
   })
 
+  it('finds a file balanced when its totals pass 2^53 cents', () => {
+    // Two entries of 50 000 000 000 000,00 € each: 10^16 cents in all, above 2^53.
+    const big = (n: string) => [row({ EcritureNum: n, Debit: '50000000000000,00' }), row({ EcritureNum: n, CompteNum: '706000', CompteLib: 'Ventes', Credit: '50000000000000,00' })]
+    expect(messages(file(...big('1'), ...big('2')))).not.toContain('Fichier non équilibré')
+  })
+
   it('balances 0,10 + 0,20 against 0,30 exactly', () => {
     const content = file(row({ Debit: '0,10' }), row({ Debit: '0,20' }), row({ CompteNum: '706000', Credit: '0,30' }))
     expect(validateFec(content).errors).toEqual([])

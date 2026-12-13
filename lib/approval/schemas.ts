@@ -250,10 +250,14 @@ export const ApprovalDetailsSchema = z.object({
       debt: text(4000),
       /** Existing branches, "Aucune" when none (L232-1 II 3°). */
       branches: text(2000),
+      /** Key financial and, where needed, non-financial performance indicators (L232-1 II 4°). */
+      keyIndicators: text(4000),
       /** Main risks and uncertainties (L232-1 II 5°). */
       risks: text(4000),
       /** Mécénat: gifts eligible to CGI art. 238 bis, beneficiaries, actions, effects, counterparts (L232-1 II 5° bis, from 2027-01-01). */
       patronage: text(4000),
+      /** Use of financial instruments: risk management objectives and policy, exposure to price, credit, liquidity and cash-flow risks (L232-1 II 6°). */
+      financialInstruments: text(4000),
       /** Large companies: essential intangible resources and the business model (L232-1 II 7°). */
       intangibleResources: text(4000),
       /** Stakes and control taken during the year in companies with their seat in France, "Aucune" when none (L233-6). */

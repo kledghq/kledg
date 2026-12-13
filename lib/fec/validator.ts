@@ -352,9 +352,9 @@ export function validateFec(content: string, options: FecValidationOptions = {})
     if (!balance.atLeastTwoLines) error(entry.firstLine, `${name} : une seule ligne (partie double)`)
     if (entry.dates.size > 1) error(entry.firstLine, `${name} : plusieurs dates d'écriture (${[...entry.dates].join(', ')})`)
   }
-  // The file adds up its entries: its debits equal its credits too (entryIsBalanced on its totals, entry-balance.ts)
-  const file = entryBalance([{ debitCents: Number(totalDebit), creditCents: Number(totalCredit) }])
-  if (file.tooLarge || !file.sidesEqual) {
+  // The file adds up its entries: its debits equal its credits too (PCG art. 1031-1), compared in BigInt so that totals
+  // above 2^53 cents are compared exactly
+  if (totalDebit !== totalCredit) {
     error(null, `Fichier non équilibré : total débit ${stats.totalDebit}, total crédit ${stats.totalCredit}`)
   }
 

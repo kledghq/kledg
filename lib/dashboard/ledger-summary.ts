@@ -10,6 +10,7 @@
 
 import { accountNumber, pcgAccount, purchaseInvoiceAccounts, salesInvoiceAccounts, vatSettlementAccounts } from '@kledg/law'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
+import { lawAccountCodes } from '@/lib/reports/statements/law-placement'
 import { CASH_ACCOUNT_PREFIXES } from './cash-accounts'
 
 /** Debit minus credit of the accounts whose number starts with one of `prefixes`. */
@@ -72,13 +73,16 @@ const TURNOVER_TAX_ACCOUNT = (() => {
 
 /**
  * Marge commerciale as the cerfa 2052 (compte de résultat, régime réel
- * normal) defines it: ventes de marchandises (line FC: 707, less the rebates
- * granted 7097) minus the cost of the goods sold (line FS achats de
- * marchandises: 607 and the related costs 6087, less the rebates obtained
- * 6097; line FT variation de stock de marchandises: 6037).
+ * normal) defines it: ventes de marchandises (line FC) minus the cost of the
+ * goods sold (line FS achats de marchandises, line FT variation de stock de
+ * marchandises). The accounts of those postes are those the income statement
+ * layout takes from @kledg/law (incomeStatementPlacement, PCG art. 821-2,
+ * through lawAccountCodes): 707 and 7097; 607 and 6037. 608 and 609, which
+ * the table names on every purchase line, go as the layout puts them: 6087
+ * and 6097 with the marchandises (Kledg choice, default-pcg-config-complete-2026).
  */
-const MERCHANDISE_SALES = ['707', '7097']
-const MERCHANDISE_COST = ['607', '6087', '6097', '6037']
+const MERCHANDISE_SALES = lawAccountCodes('income-statement', 'complete', { postes: ['VentesDeMarchandises'], except: ['708', '7098'] })
+const MERCHANDISE_COST = [...lawAccountCodes('income-statement', 'complete', { postes: ['AchatsDeMarchandises', 'VariationDeStocksDeMarchandises'], except: ['608', '609'] }), '6087', '6097']
 
 export interface LedgerSummary {
   /** Class 7, credit minus debit (PCG art. 821-1: produits). */

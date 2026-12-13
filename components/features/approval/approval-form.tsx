@@ -30,7 +30,7 @@ import type { ApprovalView } from '@/lib/approval/get-approval.service'
 import { SIZE_LABELS } from '@/lib/approval/size'
 import { STAKE_THRESHOLDS, stakeOutcome } from '@/lib/approval/stakes'
 import { legalReserveRule } from '@/components/features/accounting/legal-reserve-copy'
-import { formatEuros, formatPercent } from '@/lib/utils/law-format'
+import { formatEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import { companySize } from '@kledg/law'
 import { decisionDay, priorDividendsRule, saQuorums, sarlAmendmentRule, sarlSecondConsultationHint, sarlWrittenConsultationHint } from './approval-law-copy'
 
@@ -450,8 +450,7 @@ export function ApprovalForm({
                   name="sarlBefore2005"
                   render={({ field }) => <Checkbox id="approval-sarl-2005" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
                 />
-                {/* LAW-MISSING: the day after which the 2005 rule applies (3 August 2005), C. com. L223-30 al. 3 (sarlStatutesAmendment takes the day of formation, it does not export the cut-off) */}
-                <Label htmlFor="approval-sarl-2005">SARL constituée le 3 août 2005 au plus tard</Label>
+                <Label htmlFor="approval-sarl-2005">{sarlRule ? `SARL constituée le ${formatLawDay(sarlRule.formerLastFormationDay)} au plus tard` : 'SARL constituée avant la règle de 2005'}</Label>
               </div>
               <p className="text-muted-foreground text-xs">
                 {sarlRule
@@ -1042,6 +1041,16 @@ export function ApprovalForm({
                   <Field label="Succursales existantes" htmlFor="report-branches" hint="Écrivez « Aucune » s'il n'y en a pas (C. com. art. L. 232-1, II, 3°)." optional={pack.managementReport.required !== true}>
                     <Textarea id="report-branches" rows={2} {...register('managementReport.branches')} />
                   </Field>
+                  {pack.managementReport.keyIndicators ? (
+                    <Field
+                      label="Indicateurs clés de performance"
+                      htmlFor="report-key-indicators"
+                      hint="Indicateurs de nature financière et, le cas échéant, non financière ayant trait à l'activité, dans la mesure nécessaire à la compréhension de la situation (C. com. art. L. 232-1, II, 4°)."
+                      optional={pack.managementReport.required !== true}
+                    >
+                      <Textarea id="report-key-indicators" rows={3} {...register('managementReport.keyIndicators')} />
+                    </Field>
+                  ) : null}
                   <Field label="Principaux risques et incertitudes" htmlFor="report-risks" hint="C. com. art. L. 232-1, II, 5°." optional={pack.managementReport.required !== true}>
                     <Textarea id="report-risks" rows={3} {...register('managementReport.risks')} />
                   </Field>
@@ -1063,6 +1072,16 @@ export function ApprovalForm({
                       }
                     >
                       <Textarea id="report-patronage" rows={3} {...register('managementReport.patronage')} />
+                    </Field>
+                  ) : null}
+                  {pack.managementReport.financialInstruments ? (
+                    <Field
+                      label="Instruments financiers et exposition aux risques"
+                      htmlFor="report-financial-instruments"
+                      hint="Objectifs et politique de gestion des risques financiers, exposition aux risques de prix, de crédit, de liquidité et de trésorerie, lorsque cela est pertinent (C. com. art. L. 232-1, II, 6°)."
+                      optional={pack.managementReport.required !== true}
+                    >
+                      <Textarea id="report-financial-instruments" rows={3} {...register('managementReport.financialInstruments')} />
                     </Field>
                   ) : null}
                   {pack.managementReport.intangibleResources ? (

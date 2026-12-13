@@ -40,7 +40,7 @@
  *   account can be changed per grant.
  */
 
-import { investmentGrantAccounts, investmentGrantShare, investmentGrantTransfer, pcgAccount } from '@kledg/law'
+import { investmentGrantAccounts, investmentGrantShare, investmentGrantTransfer, pcgAccount, type GrantedAsset } from '@kledg/law'
 // Kept: the linear plan of a grant whose asset is not in the register is lib/fixed-assets' (another agent's area)
 import { buildDepreciationPlan, sumPlanCentsForPeriod } from '@/lib/fixed-assets/depreciation-plan'
 import { isoDateToUtc } from '@/lib/utils/date'
@@ -159,8 +159,10 @@ export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, c
  * version it holds throws.
  */
 export function taxCumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, context: ScheduleContext): number {
-  if (terms.spreading !== 'TENTHS') return cumulativeTransferCents(terms, year, context)
+  if (terms.spreading !== 'TENTHS' && terms.spreading !== 'INALIENABILITY') return cumulativeTransferCents(terms, year, context)
   if (terms.amountCents <= 0 || terms.grantedOn > year.endDate) return 0
+  if (terms.spreading === 'INALIENABILITY' && (terms.durationYears ?? 0) <= 0) return 0
+  const asset: GrantedAsset = terms.spreading === 'INALIENABILITY' ? { kind: 'nonDepreciableInalienable', years: terms.durationYears as number } : { kind: 'nonDepreciable' }
   // The year of the sale; a disposal known only by the flag is taken in the year closed
   const disposalYear = context.disposalYear ?? (context.asset?.disposed ? year.year : null)
   let taxed = 0
@@ -169,7 +171,7 @@ export function taxCumulativeTransferCents(terms: GrantTerms, year: ScheduleYear
     const share = investmentGrantShare({
       asOf: year.endDate,
       grantCents: terms.amountCents,
-      asset: { kind: 'nonDepreciable' },
+      asset,
       costCents: 0,
       depreciationCents: 0,
       grantYear: context.grantYear,

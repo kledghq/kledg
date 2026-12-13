@@ -43,9 +43,9 @@
  *    off within the IS.
  */
 
-import { carryBack as lawCarryBack, form2033BTaxResult, form2058ATaxResult, type Form2033BTaxResult, type Form2058A } from '@kledg/law'
+import { carryBack as lawCarryBack, deficitCarryForward, form2033BTaxResult, form2058ATaxResult, type Form2033BTaxResult, type Form2058A } from '@kledg/law'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
-import { carryBackCap, corporateTaxAsFiled, corporateTaxOf, deficitCap, deficitShareAboveBp, deficitWholeImputationCents, held, LawNotHeldError, liasseMillesimeOf, reducedRateTurnover, roundToEuro, socialContributionOf, type FiscalYearDuration } from './rules'
+import { carryBackCap, corporateTaxAsFiled, corporateTaxOf, deficitShareAboveBp, deficitWholeImputationCents, held, LawNotHeldError, liasseMillesimeOf, reducedRateTurnover, roundToEuro, socialContributionOf, type FiscalYearDuration } from './rules'
 import type { CorporateTaxSourceKey } from './sources'
 
 export type CorporateTaxRegime = 'normal' | 'simplified'
@@ -280,8 +280,17 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   const transferredCents = roundToEuro(Math.max(input.transferredDeficitsCents ?? 0, 0), input.closingDate)
   const waiversCents = Math.max(input.debtWaiversCents ?? 0, 0)
   const availableCents = openingCents + transferredCents
-  const capCents = roundToEuro(deficitCap(input.closingDate, resultBeforeDeficitsCents, waiversCents), input.closingDate)
-  const imputedCents = Math.min(availableCents, capCents)
+  // The deficits are offset against the profit in whole euros (`deficitCarryForward`), and the taxable profit is rounded to the
+  // euro as the IS base is (CGI art. 219, I; 2033-B line 370, 2058-A XN): the imputation is what the rounding leaves.
+  const offset = held(
+    deficitCarryForward({ asOf: input.closingDate, taxResultCents: resultBeforeDeficitsCents, openingDeficitsCents: availableCents, procedureWaiversCents: waiversCents }),
+    'l’imputation des déficits (CGI, art. 209, I)',
+    input.closingDate,
+  )
+  const profitBeforeDeficitsCents = Math.max(resultBeforeDeficitsCents, 0)
+  const capCents = Math.min(roundToEuro(offset.capCents, input.closingDate), profitBeforeDeficitsCents)
+  const taxableAfterDeficitsCents = profitBeforeDeficitsCents === 0 ? 0 : roundToEuro(offset.taxableProfitCents, input.closingDate)
+  const imputedCents = profitBeforeDeficitsCents - taxableAfterDeficitsCents
   const deficitCents = resultBeforeDeficitsCents < 0 ? -resultBeforeDeficitsCents : 0
   let carryBack: CorporateTaxComputation['carryBack'] = null
   if (input.carryBack) {
@@ -316,7 +325,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   const carriedBackCents = carryBack?.carriedBackCents ?? 0
   const createdCents = deficitCents - carriedBackCents
   const closingCents = availableCents - imputedCents + createdCents
-  const taxableProfitCents = Math.max(resultBeforeDeficitsCents - imputedCents, 0)
+  const taxableProfitCents = taxableAfterDeficitsCents
 
   // 3. IS at 15 % and 25 % (art. 219, I).
   const eligibility = eligibilityOf(input)
