@@ -89,9 +89,10 @@ export const ApprovalDetailsSchema = z.object({
   secretary: text(120),
   /**
    * SA: the two scrutateurs, members of the bureau with the chair (the two
-   * shareholders holding the most votes who accept, C. com. R225-101).
+   * shareholders holding the most votes who accept, C. com. R225-101);
+   * `declined`: the names of the shareholders present who refused the office.
    */
-  tellers: z.object({ first: text(120), second: text(120) }).prefault({}),
+  tellers: z.object({ first: text(120), second: text(120), declined: z.array(z.string().max(120)).max(50).default([]) }).prefault({}),
   officers: z.array(Person).max(10, '10 dirigeants au maximum').default([]),
   /** Presence of each holder (shareholder id of the company). */
   attendance: z

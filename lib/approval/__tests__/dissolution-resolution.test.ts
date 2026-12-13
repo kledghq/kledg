@@ -19,7 +19,7 @@ const vote = (f: number, against = 0, abstain = 0) => ({ unanimous: false, for: 
 
 describe('extraordinaryOutcome', () => {
   it('SARL: a quarter of the parts present on first call, a fifth on second, two thirds of the present parts (L223-30)', () => {
-    const sarl = regimeOf('SARL')
+    const sarl = regimeOf('SARL', '2026-06-30')
     expect(extraordinaryOutcome(sarl, context({ presentVotes: 249 }), vote(249))).toMatchObject({ adopted: false, quorumMet: false })
     expect(extraordinaryOutcome(sarl, context({ presentVotes: 200, secondCall: true }), vote(200))).toMatchObject({ adopted: true, quorumMet: true })
     // 600 present: 400 is two thirds, 399 is not; abstentions count against
@@ -28,7 +28,7 @@ describe('extraordinaryOutcome', () => {
   })
 
   it('SARL formed before 3 August 2005 without the unanimous option: three quarters of all the parts, no quorum (L223-30 al. 2 and 4)', () => {
-    const sarl = regimeOf('SARL')
+    const sarl = regimeOf('SARL', '2026-06-30')
     // 200 present: no quorum needed, but 200 parts are not three quarters of 1000
     expect(extraordinaryOutcome(sarl, context({ presentVotes: 200, sarlBefore2005: true }), vote(200))).toMatchObject({ adopted: false, quorumMet: true })
     // Two thirds of the present parts are not enough: 600 present, 500 for
@@ -43,14 +43,14 @@ describe('extraordinaryOutcome', () => {
   })
 
   it('SA: two thirds of the votes cast, abstentions left out (L225-96)', () => {
-    const sa = regimeOf('SA')
+    const sa = regimeOf('SA', '2026-06-30')
     expect(extraordinaryOutcome(sa, context({ presentVotes: 300 }), vote(200, 100, 0)).adopted).toBe(true)
     expect(extraordinaryOutcome(sa, context({ presentVotes: 300 }), vote(199, 100, 1)).adopted).toBe(false)
     expect(extraordinaryOutcome(sa, context({ presentVotes: 300 }), vote(100, 0, 200)).adopted).toBe(true)
   })
 
   it('SA before 21 July 2019: two thirds of the votes of the shareholders present, an abstention counting against (GAPS 127)', () => {
-    const sa = regimeOf('SA')
+    const sa = regimeOf('SA', '2026-06-30')
     // 300 present: 100 for and 200 abstentions is two thirds of the votes cast, not of the votes present
     expect(extraordinaryOutcome(sa, context({ presentVotes: 300, decisionDay: '2019-07-20' }), vote(100, 0, 200)).adopted).toBe(false)
     expect(extraordinaryOutcome(sa, context({ presentVotes: 300, decisionDay: '2019-07-21' }), vote(100, 0, 200)).adopted).toBe(true)
@@ -60,8 +60,8 @@ describe('extraordinaryOutcome', () => {
   })
 
   it('SA and SARL: the higher quorums of the statuts replace the quarter and the fifth (GAPS 57; L225-96 al. 2, L223-30 al. 3)', () => {
-    const sa = regimeOf('SA')
-    const sarl = regimeOf('SARL')
+    const sa = regimeOf('SA', '2026-06-30')
+    const sarl = regimeOf('SARL', '2026-06-30')
     const statutes = { firstCallPercent: 50, secondCallPercent: 33.34 }
     for (const regime of [sa, sarl]) {
       // First call: 499 of 1 000 present is below the half the statuts ask, 500 reaches it
@@ -126,10 +126,10 @@ describe('extraordinaryOutcome', () => {
   })
 
   it('SAS: decided only when unanimous, otherwise left to the statuts; sole partner decides alone', () => {
-    const sas = regimeOf('SAS')
+    const sas = regimeOf('SAS', '2026-06-30')
     expect(extraordinaryOutcome(sas, context(), vote(1000)).adopted).toBe(true)
     expect(extraordinaryOutcome(sas, context(), vote(900, 100)).adopted).toBeNull()
-    expect(extraordinaryOutcome(regimeOf('SASU'), context(), undefined).adopted).toBe(true)
+    expect(extraordinaryOutcome(regimeOf('SASU', '2026-06-30'), context(), undefined).adopted).toBe(true)
   })
 })
 

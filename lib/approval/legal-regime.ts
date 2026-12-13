@@ -33,7 +33,7 @@
  * of guessing.
  */
 
-import { accountsFiling } from '@kledg/law'
+import { accountsFiling, civilCompanyAccountsDocuments, civilCompanyManagementReport, conveningDelay, sarlMeetingDocuments } from '@kledg/law'
 import { SOURCES, type LegalSource } from './sources'
 
 export const APPROVAL_FORMS = ['SARL', 'EURL', 'SAS', 'SASU', 'SA', 'SCI'] as const
@@ -87,23 +87,87 @@ export interface ApprovalRegime {
 /**
  * Whether the approved accounts are filed with the greffe: accountsFiling of
  * @kledg/law, L232-22 for a SARL or an EURL ('SARL'), L232-23 for a société
- * par actions ('SA'), read on the day the module loads (the regime is a
- * table per form; the deadline itself is computed on the approval day,
- * lib/deadlines/engine.ts). A société civile is under none of these
- * articles (SCI below).
+ * par actions ('SA'), read on the approval day (the deadline itself is
+ * computed from that day, lib/deadlines/engine.ts). A société civile is under
+ * none of these articles (SCI below).
  */
-function filingRequired(form: 'SARL' | 'SA'): boolean {
-  const today = new Date().toISOString().slice(0, 10)
-  const law = accountsFiling({ asOf: today, form, online: false })
-  if (!law.applicable) throw new Error(`Kledg ne connaît pas la règle de dépôt des comptes (C. com. art. L232-22 et L232-23) en vigueur le ${today}.`)
+function filingRequired(form: 'SARL' | 'SA', asOf: string): boolean {
+  const law = accountsFiling({ asOf, form, online: false })
+  if (!law.applicable) throw new Error(`Kledg ne connaît pas la règle de dépôt des comptes (C. com. art. L232-22 et L232-23) en vigueur le ${asOf}.`)
   return law.required
+}
+
+/** Calendar days from one ISO day to a later one. */
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000)
+
+/** A small count in words ("quinze"), digits otherwise. */
+function daysWord(n: number): string {
+  return ({ 4: 'quatre', 6: 'six', 8: 'huit', 10: 'dix', 15: 'quinze' } as Record<number, string>)[n] ?? String(n)
+}
+
+const unknownDelay = (article: string, asOf: string) =>
+  `Kledg ne connaît pas la rédaction ${article} en vigueur le ${asOf}\u00a0: vérifiez le délai de convocation.`
+
+/**
+ * The convocation of each form with an assembly, on the meeting day (the
+ * approval day when no meeting date is set): conveningDelay of @kledg/law
+ * (C. com. R223-20, R225-69; décret 78-704 art. 40), the documents sent
+ * before it (sarlMeetingDocuments, R223-18; civilCompanyAccountsDocuments,
+ * art. 41). Unknown wording: no delay and a notice instead of the copy.
+ */
+function convocationOf(form: 'SARL' | 'SA' | 'SCI', asOf: string): NonNullable<ApprovalRegime['convocation']> {
+  if (form === 'SARL') {
+    const call = conveningDelay({ form: 'sarl', meetingDate: asOf })
+    const docs = sarlMeetingDocuments({ meetingDate: asOf })
+    const sources = [SOURCES.R223_20, SOURCES.R223_18, SOURCES.L223_26]
+    if (!call.applicable || !docs.applicable) return { minDays: null, how: unknownDelay('des articles R. 223-18 et R. 223-20 du Code de commerce', asOf), sources }
+    const docDays = daysBetween(docs.lastDayToSend, asOf)
+    return {
+      minDays: call.minDays,
+      how: `Lettre recommandée au moins ${daysWord(call.minDays)} jours avant l'assemblée, avec l'ordre du jour (ou voie électronique si l'associé l'a accepté). Les comptes, le rapport de gestion et le texte des résolutions sont adressés aux associés ${daysWord(docDays)} jours au moins avant l'assemblée.`,
+      sources,
+    }
+  }
+  if (form === 'SA') {
+    const first = conveningDelay({ form: 'sa', meetingDate: asOf })
+    const later = conveningDelay({ form: 'sa', meetingDate: asOf, secondCall: true })
+    const sources = [SOURCES.R225_69]
+    if (!first.applicable || !later.applicable) return { minDays: null, how: unknownDelay("de l'article R. 225-69 du Code de commerce", asOf), sources }
+    return {
+      minDays: first.minDays,
+      how: `Avis dans un journal d'annonces légales, ou lettre simple, recommandée ou courrier électronique quand toutes les actions sont nominatives, au moins ${daysWord(first.minDays)} jours avant l'assemblée sur première convocation (${daysWord(later.minDays)} jours sur convocation suivante).`,
+      sources,
+    }
+  }
+  const call = conveningDelay({ form: 'civile', meetingDate: asOf })
+  const docs = civilCompanyAccountsDocuments({ meetingDate: asOf, managersAccount: true })
+  const sources = [SOURCES.D78_704]
+  if (!call.applicable || !docs.applicable) return { minDays: null, how: unknownDelay('des articles 40 et 41 du décret n° 78-704 du 3 juillet 1978', asOf), sources }
+  const docDays = daysBetween(docs.lastDayToSend, asOf)
+  return {
+    minDays: call.minDays,
+    how: `Lettre recommandée au moins ${daysWord(call.minDays)} jours avant l'assemblée, avec l'ordre du jour ; le texte des résolutions et les documents sont adressés ${docDays === call.minDays ? 'dans le même délai' : `${daysWord(docDays)} jours au moins avant l'assemblée`}.`,
+    sources,
+  }
+}
+
+/**
+ * Société civile: a written overall report whenever the gérants account for
+ * their management (C. civ. 1856, civilCompanyManagementReport of
+ * @kledg/law). Kledg does not hold the day of the previous account: the call
+ * reads only writtenReportRequired, which the text does not tie to that day
+ * (the approval day is passed for it). Unknown wording: the size rules apply.
+ */
+function civilManagementReport(asOf: string): ApprovalRegime['managementReport'] {
+  const law = civilCompanyManagementReport({ asOf, lastAccount: asOf })
+  return law.applicable && law.writtenReportRequired ? 'always' : 'unless_small'
 }
 
 const SARL_HOLDERS = { singular: 'associé', plural: 'associés' }
 const SA_HOLDERS = { singular: 'actionnaire', plural: 'actionnaires' }
 
 // LAW-MISSING: approval regime of each form (deciding body, decision modes, majority kind, register), C. com. L223-26, L223-27, L223-31, L227-9, L225-10
-const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
+const regimes = (asOf: string): Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> => ({
   SARL: {
     form: 'SARL',
     formLabel: 'Société à responsabilité limitée',
@@ -113,15 +177,10 @@ const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
     decidingBody: "l'assemblée générale ordinaire des associés",
     decisionModes: ['meeting', 'written'],
     majority: 'sarl',
-    // LAW-MISSING: SARL convocation by registered letter fifteen days before, documents sent fifteen days before, C. com. R223-20 and R223-18
-    convocation: {
-      minDays: 15,
-      how: "Lettre recommandée au moins quinze jours avant l'assemblée, avec l'ordre du jour (ou voie électronique si l'associé l'a accepté). Les comptes, le rapport de gestion et le texte des résolutions sont adressés aux associés quinze jours au moins avant l'assemblée.",
-      sources: [SOURCES.R223_20, SOURCES.R223_18, SOURCES.L223_26],
-    },
+    convocation: convocationOf('SARL', asOf),
     register: { text: 'Registre des procès-verbaux des décisions des associés, coté et paraphé, tenu au siège.', sources: [SOURCES.R223_24, SOURCES.R221_3] },
     managementReport: 'unless_small',
-    filing: { required: filingRequired('SARL'), sources: [SOURCES.L232_22] },
+    filing: { required: filingRequired('SARL', asOf), sources: [SOURCES.L232_22] },
     filingWorthApproval: null,
     attendanceSheet: 'meeting_only',
     regulatedAgreements: { article: 'L. 223-19', sources: [SOURCES.L223_19] },
@@ -139,7 +198,7 @@ const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
     convocation: null,
     register: { text: "Registre des décisions de l'associé unique, coté et paraphé, tenu au siège.", sources: [SOURCES.L223_31, SOURCES.R223_26] },
     managementReport: 'unless_small',
-    filing: { required: filingRequired('SARL'), sources: [SOURCES.L232_22] },
+    filing: { required: filingRequired('SARL', asOf), sources: [SOURCES.L232_22] },
     filingWorthApproval: {
       condition:
         "Quand l'associé unique est le seul gérant, le dépôt au greffe de l'inventaire et des comptes annuels signés dans le délai d'approbation vaut approbation, sans inscrire le récépissé au registre. La décision d'affectation du résultat reste à déposer.",
@@ -165,7 +224,7 @@ const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
     },
     register: { text: 'Registre des décisions collectives prévu par les statuts.', sources: [SOURCES.L227_9] },
     managementReport: 'unless_small',
-    filing: { required: filingRequired('SA'), sources: [SOURCES.L232_23] },
+    filing: { required: filingRequired('SA', asOf), sources: [SOURCES.L232_23] },
     filingWorthApproval: null,
     attendanceSheet: 'meeting_only',
     regulatedAgreements: { article: 'L. 227-10', sources: [SOURCES.L227_10] },
@@ -183,7 +242,7 @@ const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
     convocation: null,
     register: { text: "Registre des décisions de l'associé unique.", sources: [SOURCES.L227_9] },
     managementReport: 'unless_small',
-    filing: { required: filingRequired('SA'), sources: [SOURCES.L232_23] },
+    filing: { required: filingRequired('SA', asOf), sources: [SOURCES.L232_23] },
     filingWorthApproval: {
       condition:
         "Quand l'associé unique, personne physique, est le président, le dépôt au greffe de l'inventaire et des comptes annuels signés dans le délai d'approbation vaut approbation, sans inscrire le récépissé au registre. La décision d'affectation du résultat reste à déposer.",
@@ -202,15 +261,10 @@ const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
     decidingBody: "l'assemblée générale ordinaire des actionnaires",
     decisionModes: ['meeting'],
     majority: 'sa',
-    // LAW-MISSING: SA convocation fifteen days before on first call, ten days on later calls (applied in pack.ts), C. com. R225-69
-    convocation: {
-      minDays: 15,
-      how: "Avis dans un journal d'annonces légales, ou lettre simple, recommandée ou courrier électronique quand toutes les actions sont nominatives, au moins quinze jours avant l'assemblée sur première convocation (dix jours sur convocation suivante).",
-      sources: [SOURCES.R225_69],
-    },
+    convocation: convocationOf('SA', asOf),
     register: { text: 'Registre spécial des procès-verbaux des assemblées, tenu au siège.', sources: [SOURCES.R225_106] },
     managementReport: 'unless_small',
-    filing: { required: filingRequired('SA'), sources: [SOURCES.L232_23] },
+    filing: { required: filingRequired('SA', asOf), sources: [SOURCES.L232_23] },
     filingWorthApproval: null,
     attendanceSheet: 'required',
     regulatedAgreements: { article: 'L. 225-38', sources: [SOURCES.L225_38] },
@@ -232,8 +286,7 @@ const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
       sources: [SOURCES.D78_704],
     },
     register: { text: 'Registre des procès-verbaux des décisions des associés.', sources: [SOURCES.D78_704] },
-    // LAW-MISSING: written management report of the gérants at least once a year, C. civ. 1856
-    managementReport: 'always',
+    managementReport: civilManagementReport(asOf),
     // A société civile files no accounts: L232-21 to L232-23 name the commercial forms only
     filing: { required: false, sources: [] },
     filingWorthApproval: null,
@@ -241,7 +294,7 @@ const REGIMES: Record<ApprovalForm, Omit<ApprovalRegime, 'legalType'>> = {
     regulatedAgreements: null,
     sources: [SOURCES.CIV_1856, SOURCES.CIV_1852, SOURCES.CIV_1853],
   },
-}
+})
 
 const FORM_OF: Record<string, ApprovalForm> = {
   SARL: 'SARL',
@@ -263,23 +316,26 @@ export function unsupportedReason(legalType: string | null | undefined): string 
 }
 
 /**
- * The approval regime of a company. A SARL or SAS recorded with a single
- * associé is treated as unipersonnelle (EURL, SASU): the law then applies
- * the sole partner rules (L223-31, L227-9), whatever the type selected.
+ * The approval regime of a company on the approval day (the meeting or
+ * decision day, else today): the filing, the convocation delays and the
+ * management report of a société civile are read on it. A SARL or SAS
+ * recorded with a single associé is treated as unipersonnelle (EURL, SASU):
+ * the law then applies the sole partner rules (L223-31, L227-9), whatever
+ * the type selected.
  */
 // LAW-MISSING: a SARL or SAS with one associé follows the sole partner rules (EURL, SASU), C. com. L223-31 and L227-9
-export function approvalRegime(legalType: string | null | undefined, holderCount?: number): ApprovalRegime | null {
+export function approvalRegime(legalType: string | null | undefined, asOf: string, holderCount?: number): ApprovalRegime | null {
   const base = legalType ? FORM_OF[legalType] : undefined
   if (!base) return null
   let form = base
   if (holderCount === 1 && form === 'SARL') form = 'EURL'
   if (holderCount === 1 && form === 'SAS') form = 'SASU'
-  return { ...REGIMES[form], legalType: legalType as string }
+  return { ...regimes(asOf)[form], legalType: legalType as string }
 }
 
-/** The regime of a form, for tests and documentation tables. */
-export function regimeOf(form: ApprovalForm): ApprovalRegime {
-  return { ...REGIMES[form], legalType: form }
+/** The regime of a form on a day, for tests and documentation tables. */
+export function regimeOf(form: ApprovalForm, asOf: string): ApprovalRegime {
+  return { ...regimes(asOf)[form], legalType: form }
 }
 
 /** The title of the document that records the decision. */

@@ -19,10 +19,12 @@
 import {
   accountsConfidentiality,
   civilCompanyWrittenConsultation,
+  conveningDelay,
   corporateTaxLiability,
   filingWorthApproval,
   managementReport,
   priorDividendsRecall,
+  saMeetingTellers,
   sarlRemoteParticipantsCounted,
   sarlWrittenConsultationAllowed,
   writtenConsultationLatestReceipt,
@@ -221,6 +223,9 @@ export function reportDayOf(context: Pick<ApprovalContext, 'today' | 'fiscalYear
   return context.today > afterClosing ? context.today : afterClosing
 }
 
+/** The convening rule of each form with an assembly (conveningDelay of @kledg/law); none for a SAS (statuts). */
+const CONVENING_FORM: Partial<Record<ApprovalRegime['form'], 'sarl' | 'sa' | 'civile'>> = { SARL: 'sarl', SA: 'sa', SCI: 'civile' }
+
 /** "30 juin 2026" from yyyy-mm-dd. */
 export function longDate(iso: string): string {
   const months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
@@ -339,14 +344,15 @@ function uniqueSources(sources: readonly LegalSource[]): LegalSource[] {
 /** The pack of a fiscal year. */
 export function buildApprovalPack(context: ApprovalContext, details: ApprovalDetails): ApprovalPack {
   const holderCount = context.holders.length
-  const regime = approvalRegime(context.company.legalType, holderCount)
+  // The regime (filing, convocation delays) is read on the day of the decision, else today
+  const decisionDay = details.meeting.date ?? context.today
+  const regime = approvalRegime(context.company.legalType, decisionDay, holderCount)
   const unsupported = regime ? null : unsupportedReason(context.company.legalType)
   const warnings: string[] = []
 
   // L223-27 al. 1: until 13 September 2024 a SARL could not approve its accounts by written consultation
   // (loi n° 2024-537, art. 14, in force 14 September 2024); the day of the decision picks the wording
   // (sarlWrittenConsultationAllowed of @kledg/law; before the first version it holds, not allowed either).
-  const decisionDay = details.meeting.date ?? context.today
   const writtenLaw =
     regime?.form === 'SARL' && details.decisionMode === 'written'
       ? sarlWrittenConsultationAllowed({ asOf: decisionDay, statutesAllowIt: true, accountsApproval: true })
@@ -509,14 +515,11 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const meetingDate = details.meeting.date ?? null
   // SARL written consultation: the draft resolutions are received fifteen days before the answer deadline (R223-22, @kledg/law)
   const writtenReceipt = mode === 'written' && regime?.form === 'SARL' && meetingDate ? writtenConsultationLatestReceipt(meetingDate) : null
-  // LAW-MISSING: convocation delays, C. com. R223-20 (SARL, 15 days), R225-69 (SA, 15 days on first call, 10 days on later calls), décret 78-704 art. 40 (SCI, 15 days)
-  const convocationDays = regime?.form === 'SA' && details.meeting.secondCall ? 10 : (regime?.convocation?.minDays ?? null)
-  const convocation =
-    writtenReceipt?.applicable
-      ? writtenReceipt.latestReceipt
-      : convocationDays && meetingDate && mode !== 'sole'
-        ? addIsoDays(meetingDate, -convocationDays)
-        : null
+  // Last day to convene (conveningDelay of @kledg/law: R223-20 SARL, R225-69 SA on first or later call, décret 78-704
+  // art. 40 société civile); a SAS follows its statuts
+  const conveningForm = regime && mode !== 'sole' ? CONVENING_FORM[regime.form] : undefined
+  const convening = conveningForm && meetingDate ? conveningDelay({ form: conveningForm, meetingDate, secondCall: details.meeting.secondCall }) : null
+  const convocation = writtenReceipt?.applicable ? writtenReceipt.latestReceipt : convening?.applicable ? convening.lastDayToConvene : null
   const approvalNote = !regime
     ? ''
     : deadlineForm !== null && approvalLaw === null
@@ -568,10 +571,21 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   // SA: the bureau is the chair, two scrutateurs and a secretary it appoints (R225-101); the minutes give its
   // composition and are signed by its members (R225-106), the attendance sheet is certified by it (R225-95).
   const attendingHolders = holders.filter((h) => h.status && ATTENDING.has(h.status))
-  // LAW-MISSING: two scrutateurs of an SA meeting, the shareholders present with the most votes who accept, C. com. R225-101
+  // The two scrutateurs are the members with the most votes who accept the office (saMeetingTellers of @kledg/law,
+  // R225-101), in the order of the attendance sheet on equal votes; those who declined are left out
   const tellersNeeded = regime?.form === 'SA' && mode === 'meeting' ? Math.min(2, attendingHolders.length || 2) : 0
   const tellerNames = [details.tellers.first, details.tellers.second].filter((t): t is string => Boolean(t))
-  const suggestedTellers = tellersNeeded > 0 ? [...attendingHolders].sort((a, b) => b.votes - a.votes).slice(0, 2).map((h) => h.name) : []
+  const declined = new Set(details.tellers.declined)
+  const tellersLaw =
+    tellersNeeded > 0 ? saMeetingTellers({ asOf: decisionDay, members: attendingHolders.map((h) => ({ votes: h.votes, accepts: !declined.has(h.name) })) }) : null
+  if (tellersLaw && !tellersLaw.applicable) {
+    warnings.push(`Kledg ne connaît pas la rédaction de l’article R. 225-101 du Code de commerce en vigueur le ${longDate(decisionDay)}\u00a0: désignez les scrutateurs vous-même.`)
+  }
+  const suggestedTellers = tellersLaw?.applicable ? tellersLaw.tellers.map((i) => attendingHolders[i].name) : []
+  const declinedTellers = tellerNames.filter((t) => declined.has(t))
+  if (declinedTellers.length > 0) {
+    warnings.push(`${declinedTellers.join(' et ')} ${declinedTellers.length > 1 ? 'ont' : 'a'} refusé la fonction de scrutateur\u00a0: choisissez parmi les actionnaires présents qui l’acceptent (C. com. art. R. 225-101).`)
+  }
   const missingBureau: string[] = []
   if (tellersNeeded > 0 && tellerNames.length < tellersNeeded) {
     missingBureau.push(
@@ -834,7 +848,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       `Les associés disposent de quinze jours au moins à compter de la réception des projets de résolution (C. com. art. R. 223-22)\u00a0: envoyée le ${longDate(details.meeting.convocationDate)}, la lettre recommandée doit leur parvenir au plus tard le ${longDate(convocation)}. Envoyez la consultation plus tôt ou reportez la date limite de réponse.`,
     )
   } else if (convocation && details.meeting.convocationDate && details.meeting.convocationDate > convocation) {
-    warnings.push(`La convocation du ${longDate(details.meeting.convocationDate)} arrive moins de ${convocationDays} jours avant l'assemblée : envoyez-la au plus tard le ${longDate(convocation)}.`)
+    warnings.push(`La convocation du ${longDate(details.meeting.convocationDate)} arrive moins de ${convening?.applicable ? convening.minDays : ''} jours avant l'assemblée : envoyez-la au plus tard le ${longDate(convocation)}.`)
   }
   if (regime?.form === 'SARL' && holders.some((h) => h.status === 'remote')) {
     warnings.push(

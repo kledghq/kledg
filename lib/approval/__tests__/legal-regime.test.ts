@@ -11,7 +11,7 @@ import { accountsPreparedBy, approvalRegime, decisionTitle, regimeOf, unsupporte
 
 describe('approval regime per legal form', () => {
   it('SARL: assembly or written consultation of the associés, gérant, more than half of the parts, six months, filing L232-22', () => {
-    const r = regimeOf('SARL')
+    const r = regimeOf('SARL', '2026-06-30')
     expect(r.officerTitle.singular).toBe('gérant')
     expect(r.sole).toBe(false)
     expect(r.decisionModes).toEqual(['meeting', 'written'])
@@ -25,7 +25,7 @@ describe('approval regime per legal form', () => {
   })
 
   it("EURL: the associé unique decides alone, the officer is a gérant, filing by the only gérant is worth approval (L223-31)", () => {
-    const r = regimeOf('EURL')
+    const r = regimeOf('EURL', '2026-06-30')
     expect(r.sole).toBe(true)
     expect(r.officerTitle.singular).toBe('gérant')
     expect(r.decisionModes).toEqual(['sole'])
@@ -37,7 +37,7 @@ describe('approval regime per legal form', () => {
   })
 
   it('SAS: collective decision per statuts, président, no legal six-month deadline (L227-1 excludes L225-100), filing L232-23', () => {
-    const r = regimeOf('SAS')
+    const r = regimeOf('SAS', '2026-06-30')
     expect(r.officerTitle.singular).toBe('président')
     expect(r.majority).toBe('statutes')
     expect(r.convocation?.minDays).toBeNull()
@@ -47,7 +47,7 @@ describe('approval regime per legal form', () => {
   })
 
   it('SASU: the associé unique decides, the officer is the président and never a gérant', () => {
-    const r = regimeOf('SASU')
+    const r = regimeOf('SASU', '2026-06-30')
     expect(r.sole).toBe(true)
     expect(r.officerTitle.singular).toBe('président')
     expect(JSON.stringify(r)).not.toMatch(/gérant/)
@@ -56,7 +56,7 @@ describe('approval regime per legal form', () => {
   })
 
   it("SA: ordinary general meeting only, président du conseil d'administration, quorum and majority of L225-98, attendance sheet required", () => {
-    const r = regimeOf('SA')
+    const r = regimeOf('SA', '2026-06-30')
     expect(r.officerTitle.singular).toBe("président du conseil d'administration")
     expect(r.holderWord.plural).toBe('actionnaires')
     expect(r.decisionModes).toEqual(['meeting'])
@@ -67,7 +67,7 @@ describe('approval regime per legal form', () => {
   })
 
   it('SCI: gérant, statuts or unanimity, written report always, no greffe filing, no legal six-month deadline', () => {
-    const r = regimeOf('SCI')
+    const r = regimeOf('SCI', '2026-06-30')
     expect(r.officerTitle.singular).toBe('gérant')
     expect(r.majority).toBe('statutes')
     expect(r.managementReport).toBe('always')
@@ -77,17 +77,17 @@ describe('approval regime per legal form', () => {
   })
 
   it('reads SELARL and SELAS as SARL and SAS, and a SARL or SAS with one associé as unipersonnelle', () => {
-    expect(approvalRegime('SELARL')?.form).toBe('SARL')
-    expect(approvalRegime('SELAS')?.form).toBe('SAS')
-    expect(approvalRegime('SARL', 1)?.form).toBe('EURL')
-    expect(approvalRegime('SAS', 1)?.form).toBe('SASU')
-    expect(approvalRegime('SAS', 1)?.officerTitle.singular).toBe('président')
-    expect(approvalRegime('SARL', 2)?.form).toBe('SARL')
-    expect(approvalRegime('SA', 1)?.form).toBe('SA')
+    expect(approvalRegime('SELARL', '2026-06-30')?.form).toBe('SARL')
+    expect(approvalRegime('SELAS', '2026-06-30')?.form).toBe('SAS')
+    expect(approvalRegime('SARL', '2026-06-30', 1)?.form).toBe('EURL')
+    expect(approvalRegime('SAS', '2026-06-30', 1)?.form).toBe('SASU')
+    expect(approvalRegime('SAS', '2026-06-30', 1)?.officerTitle.singular).toBe('président')
+    expect(approvalRegime('SARL', '2026-06-30', 2)?.form).toBe('SARL')
+    expect(approvalRegime('SA', '2026-06-30', 1)?.form).toBe('SA')
   })
 
   it('does not cover SNC, SCS, SCA and EI, and says why in French', () => {
-    for (const legalType of ['SNC', 'SCS', 'SCA', 'EI', null]) expect(approvalRegime(legalType)).toBeNull()
+    for (const legalType of ['SNC', 'SCS', 'SCA', 'EI', null]) expect(approvalRegime(legalType, '2026-06-30')).toBeNull()
     expect(unsupportedReason(null)).toMatch(/pas renseignée/)
     expect(unsupportedReason('EI')).toMatch(/entrepreneur individuel/)
     expect(unsupportedReason('SNC')).toMatch(/SNC/)
