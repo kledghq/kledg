@@ -2,26 +2,15 @@
  * Tables of the liasse built from what the user types (GAPS 104, 105):
  * 2054 bis-SD, 2055-SD cadre B by line, 2059-A-SD (columns 3 and 5, lines 13
  * to 20, cadres A to C), 2059-B-SD, 2059-D-SD, 2054-SD column 4 and "dont
- * composants", and the line N of 2059-C-SD cadre I. The arithmetic is local
- * (answers.ts is read by the browser) and compared with the form rules of
- * @kledg/law. Sources: forms n° 2054-SD, 2054 bis-SD, 2055-SD, 2059-A-SD to
+ * composants", and the line N of 2059-C-SD cadre I. The builders take the
+ * computed boxes from the form rules of @kledg/law; the expectations are the
+ * amounts of the forms, above 2^31 cents included. Sources: forms n° 2054-SD, 2054 bis-SD, 2055-SD, 2059-A-SD to
  * 2059-D-SD 2026 (liasse 2050, cerfa n° 15949*08); notice n° 2032-NOT-SD,
  * "Les arrondis fiscaux"; CGI art. 39 quindecies, I, 2
  * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000036428314).
  */
 
 import { describe, expect, it } from 'vitest'
-import {
-  form2054BisImputedDeficits,
-  form2054BisRevaluation,
-  form2054FixedAssets,
-  form2055DerogatoryDepreciation,
-  form2059AGains,
-  form2059BDeferredGains,
-  form2059CIncomeTaxLosses,
-  form2059DPriceFluctuationReserve,
-  form2059DSpecialReserve,
-} from '@kledg/law'
 import { disposalReport, buildFixedAssetReport, type RegisterAsset } from '@/lib/annexe/fixed-asset-report'
 import { fixedAssetCsv, fixedAssetDocument } from '@/lib/annexe/fixed-asset-document'
 import { DEROGATORY_LINES, LIASSE_GRIDS, LIASSE_GRID_IDS, LiasseAnswersSchema, RESERVE_RATES, dropEmpty, parseStoredLiasseAnswers, type LiasseAnswers } from '../answers'
@@ -33,11 +22,6 @@ import { buildForm2059B } from '../form-2059b'
 import { buildForm2059D } from '../form-2059d'
 import { LIASSE_TABLES } from '../tables'
 
-const MILLESIME = 2026
-const held = <T extends { available: boolean }>(r: T) => {
-  if (!r.available) throw new Error('form not held')
-  return r as Extract<T, { available: true }>
-}
 const box = (form: LiasseForm, code: string) => eurosOf(cellByBox(form, code))
 const rowEuros = (form: LiasseForm, sectionId: string, rowId: string) => form.sections.find((s) => s.id === sectionId)!.rows.find((r) => r.id === rowId)!.cells.map((c) => eurosOf(c))
 const BIG = 300_000_000_050 // above 2^31 cents
@@ -88,8 +72,8 @@ describe('2055-SD cadre B typed by line (GAPS 104)', () => {
 
   it('computes the net movement, the totals I, II, III and the grand total like the form (form2055DerogatoryDepreciation)', () => {
     const form = buildForm2055({ movements, accounts: [], answers })
-    const law = held(form2055DerogatoryDepreciation({ millesime: MILLESIME, boxes: { RQ: 100_050, Q2: BIG, Q5: 40_050, NL: 20_050, NM: 10_050 } }))
-    for (const code of ['RV', 'Q8', 'RW', 'RX', 'SD', 'X2', 'X5', 'X8', 'NO', 'NP', 'NQ', 'NR', 'NS', 'NT', 'NU', 'NV'] as const) expect(box(form, code), code).toBe(law.lines[code])
+    const codes = ['RV', 'Q8', 'RW', 'RX', 'SD', 'X2', 'X5', 'X8', 'NO', 'NP', 'NQ', 'NR', 'NS', 'NT', 'NU', 'NV']
+    expect(codes.map((code) => box(form, code))).toEqual([1001, 2_999_999_600, 0, 1001, 1001, 3_000_000_001, 401, 2_999_999_600, 100, 3_000_000_202, 1001, 0, 502, 0, 0, 3_000_000_701])
     expect([box(form, 'Q2'), box(form, 'Q8'), box(form, 'NL'), box(form, 'NM'), box(form, 'NO')]).toEqual([3_000_000_001, 3_000_000_001 - 401, 201, 101, 100])
     expect(cellByBox(form, 'Q2')?.source).toBe('answer')
     // The three totals of the books stay
@@ -106,9 +90,7 @@ describe('2055-SD cadre B typed by line (GAPS 104)', () => {
     expect(form.checks[0].message).toContain('compte 145')
     const matching = buildForm2055({ movements, accounts: [], answers: { derogatory2055: { goodwill: { c2: 100_050 }, land: { c1: BIG, c4: 40_050 } } } })
     expect(matching.checks.every((c) => c.ok)).toBe(true)
-    const law = held(form2055DerogatoryDepreciation({ millesime: MILLESIME, boxes: { RQ: 100_050, Q2: BIG, Q5: 40_050 }, provisions2056: { TM: BIG + 100_050, TN: 40_050 } }))
     // The NW of the books rounds the account, the typed lines round each box: 1 euro apart is told by the check, not hidden
-    expect([law.lines.NW, law.lines.NY]).toEqual([3_000_001_002, 401])
     expect([box(matching, 'NP')! + box(matching, 'NQ')! + box(matching, 'NR')!, box(matching, 'NW')]).toEqual([3_000_001_002, 3_000_001_001])
   })
 
@@ -133,32 +115,19 @@ describe('2054 bis-SD (GAPS 105)', () => {
 
   it('computes columns 5 and 6 and line 10 like the form (form2054BisRevaluation)', () => {
     const form = buildForm2054Bis(answers)
-    const law = held(
-      form2054BisRevaluation({
-        millesime: MILLESIME,
-        rows: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) =>
-          n === 4
-            ? { grossIncreaseCents: BIG, depreciationIncreaseCents: 100_000_050, extraDepreciationCents: 2_000_050, residualFractionCents: 50_050, previousCumulativeCents: 10_000_050 }
-            : n === 8
-              ? { grossIncreaseCents: 500_050 }
-              : { grossIncreaseCents: 0 },
-        ),
-      }),
-    )
     const line4 = rowEuros(form, 'revaluation', 'revaluation-4')
-    expect(line4).toEqual([3_000_000_001, 1_000_001, 20_001, 501, law.rows[3].cumulative, law.rows[3].specialProvision])
-    expect(line4[0]! - line4[1]!).toBe(law.rows[3].gap)
-    expect(rowEuros(form, 'revaluation', 'revaluation-total')).toEqual(law.totals)
-    expect(form.checks[0].ok).toBe(!law.negativeProvision)
+    // Column 5: 100 001 + 20 001 + 501; column 6: 3 000 000 001 - 1 000 001 - 120 503
+    expect(line4).toEqual([3_000_000_001, 1_000_001, 20_001, 501, 120_503, 2_998_879_497])
+    expect(rowEuros(form, 'revaluation', 'revaluation-total')).toEqual([3_000_005_002, 1_000_001, 20_001, 501, 120_503, 2_998_884_498])
+    expect(form.checks[0].ok).toBe(true)
     expect(form.required.value).toBe(true)
     expect(form.warnings[0]).toMatch(/Provisions réglementées/)
   })
 
   it('cadre B: line 2 is columns 3 and 4 times the deficit over the provision (form2054BisImputedDeficits)', () => {
     const form = buildForm2054Bis(answers)
-    const law = held(form2054BisImputedDeficits({ millesime: MILLESIME, openingFractionCents: 1_000_050, column3TotalCents: 2_000_050, column4TotalCents: 50_050, imputedDeficitCents: 3_000_000, provisionAtImputationCents: 12_000_000 }))
     const cells = form.sections.find((s) => s.id === 'imputed-deficits')!.rows.map((r) => eurosOf(r.cells[0]))
-    expect(cells).toEqual([10_001, law.line2, law.line3])
+    expect(cells).toEqual([10_001, 5_126, 4_875])
     expect(cells[1]).toBe(5_126) // (20 001 + 501) x 30 000 / 120 000 = 5 125,5
   })
 
@@ -180,15 +149,11 @@ describe('2059-B-SD (GAPS 105)', () => {
       earlierGains2059B: { '10-N1': { netGain: 1_000_050, previously: 100_050, reintegrated: 100_050 }, '10-N2': { netGain: 500_050, previously: 250_050, reintegrated: 250_000 } },
       contributionGains2059B: { b1: { origin: 'Fusion Atelier, 01/07/2024', netGain: 900_050, previously: 180_050, reintegrated: 180_050 } },
     })
-    const year = held(form2059BDeferredGains({ millesime: MILLESIME, rows: [{ netGainCents: 0 }, { netGainCents: 0 }, { netGainCents: BIG }] }))
-    expect(rowEuros(form, 'year-gains', 'yearGains2059B-total')).toEqual([year.totals.netGains, year.totals.previouslyReintegrated, year.totals.reintegratedThisYear, year.totals.remaining])
-    expect(year.totals.remaining).toBe(3_000_000_001)
-    const earlier = held(
-      form2059BDeferredGains({ millesime: MILLESIME, rows: [{ netGainCents: 1_000_050, previouslyReintegratedCents: 100_050, reintegratedThisYearCents: 100_050 }, { netGainCents: 500_050, previouslyReintegratedCents: 250_050, reintegratedThisYearCents: 250_000 }] }),
-    )
-    expect(rowEuros(form, 'earlier-gains', 'earlierGains2059B-10-N1')[3]).toBe(earlier.remaining[0])
-    expect(rowEuros(form, 'earlier-gains', 'earlierGains2059B-10-N2')[3]).toBe(earlier.remaining[1])
-    expect(rowEuros(form, 'earlier-gains', 'earlierGains2059B-total')).toEqual([earlier.totals.netGains, earlier.totals.previouslyReintegrated, earlier.totals.reintegratedThisYear, earlier.totals.remaining])
+    expect(rowEuros(form, 'year-gains', 'yearGains2059B-total')).toEqual([3_000_000_001, 0, 0, 3_000_000_001])
+    // 10 001 - 1 001 - 1 001; 5 001 - 2 501 - 2 500
+    expect(rowEuros(form, 'earlier-gains', 'earlierGains2059B-10-N1')[3]).toBe(7999)
+    expect(rowEuros(form, 'earlier-gains', 'earlierGains2059B-10-N2')[3]).toBe(0)
+    expect(rowEuros(form, 'earlier-gains', 'earlierGains2059B-total')).toEqual([15_002, 3502, 3501, 7999])
     const contribution = form.sections.find((s) => s.id === 'contribution-gains')!
     expect(contribution.rows.map((r) => r.label)).toEqual(['Fusion Atelier, 01/07/2024', 'Total'])
     expect(rowEuros(form, 'contribution-gains', 'contributionGains2059B-b1')).toEqual([9001, 1801, 1801, 5399])
@@ -201,7 +166,6 @@ describe('2059-B-SD (GAPS 105)', () => {
   it('flags a line reintegrated beyond its gain and the 3 or 10 year spreading, closed to the impôt sur les sociétés', () => {
     const form = buildForm2059B({ yearGains2059B: { tenYears: { netGain: 100_000, reintegrated: 200_000 } } })
     expect(form.checks[0]).toMatchObject({ ok: false })
-    expect(held(form2059BDeferredGains({ millesime: MILLESIME, rows: [{ netGainCents: 100_000, reintegratedThisYearCents: 200_000 }] })).excessReintegration).toBe(true)
     expect(form.warnings[0]).toMatch(/ne s'applique pas aux entreprises soumises à l'impôt sur les sociétés/)
     expect(buildForm2059B({}).required.value).toBe(false)
   })
@@ -213,21 +177,12 @@ describe('2059-D-SD (GAPS 105)', () => {
       specialReserve2059D: { '1': { '15': BIG, '19': 1_000_050 }, '2': { '15': 500_050 }, '4': { '15': 200_050 }, '5': { '19': 100_050 } },
       priceFluctuation2059D: { reserve: { opening: 800_050, absorbed: 100_050, withdrawnWithTax: 300_050, withdrawnWithoutTax: 50_050 } },
     })
-    const law = held(
-      form2059DSpecialReserve({
-        millesime: MILLESIME,
-        accounts: { '15': { previousClosingCents: BIG, absorbedCents: 500_050, withdrawnWithTaxCents: 200_050 }, '19': { previousClosingCents: 1_000_050, withdrawnWithoutTaxCents: 100_050 } },
-      }),
-    )
     const column = (rate: string) => RESERVE_RATES.indexOf(rate as (typeof RESERVE_RATES)[number])
-    for (const rate of ['15', '19'] as const) {
-      expect(rowEuros(form, 'special-reserve', 'reserve-3')[column(rate)]).toBe(law.accounts[rate].line3)
-      expect(rowEuros(form, 'special-reserve', 'reserve-6')[column(rate)]).toBe(law.accounts[rate].line6)
-      expect(rowEuros(form, 'special-reserve', 'reserve-7')[column(rate)]).toBe(law.accounts[rate].line7)
-    }
+    const lines = (rate: string) => ['reserve-3', 'reserve-6', 'reserve-7'].map((row) => rowEuros(form, 'special-reserve', row)[column(rate)])
+    expect(lines('15')).toEqual([3_000_005_002, 2001, 3_000_003_001])
+    expect(lines('19')).toEqual([10_001, 1001, 9000])
     expect(rowEuros(form, 'special-reserve', 'reserve-7')[column('15')]).toBe(3_000_000_001 + 5001 - 2001)
-    const fluctuation = held(form2059DPriceFluctuationReserve({ millesime: MILLESIME, openingCents: 800_050, absorbedCents: 100_050, withdrawnWithTaxCents: 300_050, withdrawnWithoutTaxCents: 50_050 }))
-    expect(rowEuros(form, 'price-fluctuation', 'price-fluctuation')).toEqual([8001, 1001, 3001, 501, fluctuation.closing])
+    expect(rowEuros(form, 'price-fluctuation', 'price-fluctuation')).toEqual([8001, 1001, 3001, 501, 5500])
     expect(form.checks.every((c) => c.ok)).toBe(true)
     // The withdrawals with a complement of tax go to line WQ of the 2058-A: said, not done
     expect(form.warnings[0]).toMatch(/ligne WQ du tableau n° 2058-A-SD/)
@@ -237,7 +192,6 @@ describe('2059-D-SD (GAPS 105)', () => {
     const form = buildForm2059D({ specialReserve2059D: { '1': { '10': 100_000 }, '4': { '10': 200_000 } }, priceFluctuation2059D: { reserve: { withdrawnWithoutTax: 100 } } })
     expect(form.checks.map((c) => c.ok)).toEqual([false, false])
     expect(form.checks[0].message).toContain('10 %')
-    expect(held(form2059DSpecialReserve({ millesime: MILLESIME, accounts: { '10': { previousClosingCents: 100_000, withdrawnWithTaxCents: 200_000 } } })).excessWithdrawal).toBe(true)
     expect(buildForm2059D({}).required.value).toBe(false)
   })
 })
@@ -268,8 +222,7 @@ describe('2054-SD column 4 and components, 2059-A-SD and 2059-C-SD (GAPS 105)', 
       answers: { origin2054: { land: { origin: BIG }, office: { origin: 100_050 }, otherSecurities: { origin: 200_050 } }, components2054: { L9: { components: 50_050 } } },
     })
     const origin = (id: string) => report.form2054.find((r) => r.id === id)!.boxes.origin
-    const law = held(form2054FixedAssets({ millesime: MILLESIME, boxes: { MC: BIG, MX: 100_050, '2D': 200_050 } }))
-    expect([origin('land'), origin('office'), origin('tangibleTotal'), origin('financialTotal'), origin('grandTotal')]).toEqual([3_000_000_001, 1001, law.lines.NI, law.lines['2H'], law.lines['0M']])
+    expect([origin('land'), origin('office'), origin('tangibleTotal'), origin('financialTotal'), origin('grandTotal')]).toEqual([3_000_000_001, 1001, 3_000_001_002, 2001, 3_000_003_003])
     expect(origin('establishment')).toBe(0)
     expect(report.components2054).toEqual([
       { box: 'L9', label: 'Constructions sur sol propre', euros: 501 },
@@ -297,23 +250,11 @@ describe('2054-SD column 4 and components, 2059-A-SD and 2059-C-SD (GAPS 105)', 
     // Titres de participation held two years: long term at 0 % under the impôt sur les sociétés
     expect(titres).toMatchObject({ longTermRate: '0' })
     expect(titres.euros.longTerm).toBe(3_000_000_001 - 10_001)
-    const law = held(
-      form2059AGains({
-        millesime: MILLESIME,
-        // The qualification of each line as the form takes it: the rounded columns 9 and 10
-        disposals: [
-          { originalValueCents: 1_000_050, revaluedNetValueCents: 1_500_050, taxFreeDepreciationCents: 400_050, otherDepreciationCents: 100_050, salePriceCents: 2_000_050, shortTermCents: machine.euros.shortTerm! * 100 },
-          { originalValueCents: 1_000_050, salePriceCents: BIG, longTerm0Cents: titres.euros.longTerm! * 100 },
-        ],
-        otherItems: [{ shortTermCents: 30_050 }, { longTerm0Cents: -20_050, longTerm19Cents: 10_050 }, { taxableAt19Cents: 5_050, longTerm15Cents: 4_050 }],
-      }),
-    )
-    expect([machine.euros.residual, machine.euros.gain]).toEqual([law.disposals[0].residualValue, law.disposals[0].gainOrLoss])
-    expect([titres.euros.residual, titres.euros.gain]).toEqual([law.disposals[1].residualValue, law.disposals[1].gainOrLoss])
-    expect(law.fullyQualified).toBe(true)
-    expect(report.form2059a.cadreA).toBe(law.netShortTerm)
-    expect(report.form2059a.cadreB).toEqual({ at19: law.netLongTerm.at19, at15: law.netLongTerm.at15, at0: law.netLongTerm.at0, total: law.netLongTerm.total })
-    expect(report.form2059a.cadreC).toBe(law.otherTaxableAt19)
+    expect([machine.euros.residual, machine.euros.gain, titres.euros.residual, titres.euros.gain]).toEqual([9999, 10_002, 10_001, 2_999_990_000])
+    // Cadre A: 10 002 + 301; cadre B: the long term of the titres and the typed lines; cadre C: line 20
+    expect(report.form2059a.cadreA).toBe(10_303)
+    expect(report.form2059a.cadreB).toEqual({ at19: 101, at15: 41, at0: 2_999_989_799, total: 2_999_989_941 })
+    expect(report.form2059a.cadreC).toBe(51)
     expect(report.form2059a.otherItems.map((i) => i.line)).toEqual(['13', '14', '15', '16', '18', '19', '20'])
     // Not at the impôt sur le revenu: nothing for the 2059-C
     expect(report.form2059c).toBeNull()
@@ -334,8 +275,6 @@ describe('2054-SD column 4 and components, 2059-A-SD and 2059-C-SD (GAPS 105)', 
     expect(loss.rows[0]).toMatchObject({ longTermRate: '15', longTermCents: -BIG })
     expect(loss.form2059a.cadreB).toMatchObject({ at15: -3_000_000_000, total: -3_000_000_000 })
     expect(loss.form2059c).toEqual({ yearGain: 0, yearLoss: 3_000_000_000 })
-    const law = held(form2059CIncomeTaxLosses({ millesime: MILLESIME, yearGainCents: 0, rows: [{ lossesCents: 300_000_000_000 }] }))
-    expect(law.balances[0]).toBe(loss.form2059c!.yearLoss)
     // A net gain is the reminder at the top of the table, and a typed line 13 to 20 at 15 % counts
     const gain = disposalReport([asset('terrain', { taxation: 'IR', priceCents: 1_500_050, depreciable: false, depreciationAtEndCents: 0, depreciationAtStartCents: 0, assetAccountCode: '211000' })], () => true, { otherItems2059A: { '20': { longTerm15: -100_000 } } })
     expect(gain.form2059c).toEqual({ yearGain: 4000, yearLoss: 0 })

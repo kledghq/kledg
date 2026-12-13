@@ -8,12 +8,13 @@
  * une année pleine" (art. 1586 quinquies, II; LEGIARTI000023380915). The
  * article gives no method; the BOFiP counts in months (BOI-CVAE-LIQ-10,
  * example of a period of 21 months: x 12 / 21), which is the reading of
- * @kledg/law (`cvaeFullYearTurnover`, compared in the tests). A period that
- * is not made of whole months has no number of months to divide by: Kledg
- * then counts in days over 365 and says so (`annualizedByDays`), a reading
- * of its own.
+ * @kledg/law (`cvaeFullYearTurnover`, called by cvaeTurnoverFullYear). A
+ * period that is not made of whole months has no number of months to divide
+ * by: Kledg then counts in days over 365 and says so (`annualizedByDays`), a
+ * reading of its own.
  */
 
+import { cvaeFullYearTurnover } from '@kledg/law'
 import { durationOf, mulDivRound } from '@/lib/corporate-tax/rules'
 
 export interface PeriodFiscalYear {
@@ -55,4 +56,16 @@ export function annualize(turnoverCents: number, period: Pick<CvaePeriod, 'month
   if (period.months !== null) return mulDivRound(turnoverCents, 12, period.months)
   if (!annualizedByDays(period)) return turnoverCents
   return mulDivRound(turnoverCents, 365, period.days)
+}
+
+/**
+ * The turnover of the CVAE of `year` brought to a full year (CGI art. 1586
+ * quinquies, II, @kledg/law `cvaeFullYearTurnover`): x 12 / months; in days
+ * (annualize) when the period is not in whole months.
+ */
+export function cvaeTurnoverFullYear(year: number, turnoverCents: number, period: Pick<CvaePeriod, 'months' | 'days'>): number {
+  if (period.months === null) return annualize(turnoverCents, period)
+  const law = cvaeFullYearTurnover({ year, turnoverCents, months: period.months })
+  if (!law.applicable) throw new Error(`CGI art. 1586 quinquies: no rule for ${year}`)
+  return law.fullYearTurnoverCents
 }

@@ -44,6 +44,10 @@ import {
 import { AccountCombobox } from '@/components/features/accounting/account-combobox'
 import { formatAmount, formatPercent } from '@/components/shared'
 import { legalDecliningCoefficient } from '@/lib/fixed-assets/depreciation-plan'
+import { isIsoDate, todayUtc, toIsoDateUtc } from '@/lib/utils/date'
+
+/** A coefficient of the declining method in French (1,25), or a dash when the text gives none. */
+const fr = (coefficient: number | null) => (coefficient === null ? '-' : coefficient.toLocaleString('fr-FR', { minimumFractionDigits: 2 }))
 
 /** Entry modes of an asset (PCG art. 213-1 to 213-3; values of lib/fixed-assets/inputs.ts, compared in the tests). */
 export const ACQUISITION_TYPE_OPTIONS = [
@@ -336,7 +340,7 @@ function calculateDecliningYearlySchedule(
   if (!depreciationStartDate) return []
 
   // Without a coefficient, the legal one of the duration (CGI art. 39 A, 1), as the plan of the books
-  const coef = coefficient && coefficient > 0 ? Number(coefficient) : (legalDecliningCoefficient(Number(duration)) ?? 1)
+  const coef = coefficient && coefficient > 0 ? Number(coefficient) : (legalDecliningCoefficient(Number(duration), depreciationStartDate) ?? 1)
   const decliningRate = (1 / Number(duration)) * coef
   const schedule: DecliningYearScheduleItem[] = []
   let book = Number(baseAmount)
@@ -472,6 +476,9 @@ export function FixedAssetFormDialog({
       requiresLongPeriod: false,
     },
   })
+
+  // The coefficients of the declining method are those of the day of acquisition (CGI art. 39 A, 1)
+  const coefficientDay = isIsoDate(watch('acquisitionDate')) ? watch('acquisitionDate') : toIsoDateUtc(todayUtc())
 
   useEffect(() => {
     if (open && editingAsset) {
@@ -878,11 +885,11 @@ export function FixedAssetFormDialog({
                   inputMode="decimal"
                   step="0.01"
                   {...register('decliningCoefficient', { valueAsNumber: true })}
-                  placeholder={String(legalDecliningCoefficient(Number(watch('depreciationDuration')) || 0) ?? '').replace('.', ',')}
+                  placeholder={String(legalDecliningCoefficient(Number(watch('depreciationDuration')) || 0, coefficientDay) ?? '').replace('.', ',')}
                   aria-describedby="decliningCoefficient-hint"
                 />
                 <p id="decliningCoefficient-hint" className="text-muted-foreground text-xs">
-                  Laissez vide pour le coefficient légal de la durée&nbsp;: 1,25 de 3 à 4 ans, 1,75 de 5 à 6 ans, 2,25 au-delà (CGI, art. 39 A). Durée de 3 ans au moins.
+                  Laissez vide pour le coefficient légal de la durée&nbsp;: {fr(legalDecliningCoefficient(3, coefficientDay))} de 3 à 4 ans, {fr(legalDecliningCoefficient(5, coefficientDay))} de 5 à 6 ans, {fr(legalDecliningCoefficient(7, coefficientDay))} au-delà (CGI, art. 39 A). Durée de 3 ans au moins.
                 </p>
                 <div className="flex items-center space-x-2">
                   <Switch

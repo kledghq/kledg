@@ -18,8 +18,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Field, HelpTip } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
-import { FRENCH_VAT_RATES_BP, formatVatRate, parseQuantity } from '@/lib/invoices/amounts'
-import { REVERSE_CHARGE_DEFAULT_RATE_BP, REVERSE_CHARGE_KINDS, REVERSE_CHARGE_LABELS } from '@/lib/invoices/reverse-charge'
+import { formatVatRate, frenchVatRatesBp, parseQuantity } from '@/lib/invoices/amounts'
+import { REVERSE_CHARGE_KINDS, REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp } from '@/lib/invoices/reverse-charge'
 import { localDateToIso } from '@/lib/utils/date'
 import { InvoiceTotals } from './invoice-totals'
 
@@ -157,6 +157,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
   const choice = useWatch({ control, name: 'numbering' })
   const typeCode = useWatch({ control, name: 'typeCode' })
   const reverseChargeChoice = useWatch({ control, name: 'reverseCharge' })
+  const issueDateChoice = useWatch({ control, name: 'issueDate' })
   const qontoStatus = useWatch({ control, name: 'qontoStatus' })
 
   // A new sales invoice follows the company's numbering: created in Qonto first when it is on.
@@ -243,7 +244,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
         ...(sale
           ? {}
           : reverseCharge
-            ? { reverseCharge, reverseChargeRateBp: Number(values.reverseChargeRateBp ?? REVERSE_CHARGE_DEFAULT_RATE_BP) }
+            ? { reverseCharge, reverseChargeRateBp: Number(values.reverseChargeRateBp ?? reverseChargeDefaultRateBp(values.issueDate)) }
             : { reverseCharge: null }),
         lines: values.lines.map((line) => ({
           label: line.label,
@@ -497,12 +498,12 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                     control={control}
                     name="reverseChargeRateBp"
                     render={({ field }) => (
-                      <Select value={field.value ?? String(REVERSE_CHARGE_DEFAULT_RATE_BP)} onValueChange={field.onChange}>
+                      <Select value={field.value ?? String(reverseChargeDefaultRateBp(issueDateChoice) ?? '')} onValueChange={field.onChange}>
                         <SelectTrigger id="invoice-reverse-charge-rate" className="w-full">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {FRENCH_VAT_RATES_BP.filter((rate) => rate > 0).map((rate) => (
+                          {frenchVatRatesBp().filter((rate) => rate > 0).map((rate) => (
                             <SelectItem key={rate} value={String(rate)}>
                               {formatVatRate(rate)}
                             </SelectItem>
@@ -557,7 +558,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {FRENCH_VAT_RATES_BP.map((rate) => (
+                          {frenchVatRatesBp().map((rate) => (
                             <SelectItem key={rate} value={String(rate)}>
                               {formatVatRate(rate)}
                             </SelectItem>

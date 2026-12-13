@@ -32,9 +32,11 @@
  * zero printed "Ø" written "0"; notice n° 2032-NOT-SD.
  */
 
-import { amount, cell, manual, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
+import { form2056Provisions } from '@kledg/law'
+import { amount, cell, LIASSE_MILLESIME, lawForm, manual, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
 import {
   gridRow,
+  provisionBoxesCents,
   provisionChecks,
   provisionEuros,
   provisionTotals,
@@ -90,7 +92,8 @@ const SHARED_WITH: Record<string, string> = { mining: 'otherRegulated', investme
 
 export function buildForm2056(input: ProvisionsInput): LiasseForm {
   const totals = provisionTotals(PROVISIONS_2056, input.movements)
-  const euros = provisionEuros(PROVISIONS_2056, totals)
+  const law = lawForm(form2056Provisions({ millesime: LIASSE_MILLESIME, boxes: provisionBoxesCents(PROVISIONS_2056, totals) }), '2056-SD')
+  const euros = provisionEuros(PROVISIONS_2056, totals, law.lines)
   const empty = (id: string) => PROVISION_COLUMNS.every((col) => totals.get(id)![col] === 0)
   const rows: LiasseRow[] = []
   for (const def of PROVISIONS_2056) {

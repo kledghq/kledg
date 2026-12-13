@@ -10,8 +10,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { computeInvoiceTotals, formatVatRate } from '../amounts'
-import { vatDeductionRule } from '@kledg/law'
-import { fixedAssetsPartOfTransfer, pendingPurchaseVatWeights, planInvoiceEntry, vatAccountsNeeded, type PlanInput, type PlanLine } from '../posting-plan'
+import { fixedAssetsPartOfTransfer, pendingPurchaseVatWeights, planInvoiceEntry, vatAccountsNeeded, vatWaitsForPayment, type PlanInput, type PlanLine } from '../posting-plan'
 
 const VAT = { deductible: 'acc-44566', deductibleFixedAssets: 'acc-44562', deductiblePending: 'acc-44588', deductibleFixedAssetsPending: 'acc-44588', collected: 'acc-44571', collectedPending: 'acc-44574', collectedOss: 'acc-44579', selfAssessedDue: 'acc-4452', selfAssessedDomestic: 'acc-44526' }
 
@@ -20,6 +19,7 @@ function input(direction: 'SALE' | 'PURCHASE', lines: Array<Omit<PlanLine, 'tota
   return {
     direction,
     typeCode: '380',
+    issueDate: '2026-06-15',
     description: 'Facture F1 Martin',
     lines: lines.map((l, i) => ({ label: l.label, totalExclTaxCents: totals.lineTotalsCents[i], vatRateBp: l.vatRateBp, accountId: l.accountId, nature: l.nature, fixedAsset: l.fixedAsset })),
     breakdown: totals.breakdown,
@@ -128,11 +128,11 @@ describe('fixed asset VAT (44562)', () => {
     const computer = { label: 'Ordinateur', quantity: 1, unitPriceCents: 100_000, vatRateBp: 2000, accountId: 'acc-2183', nature: 'GOODS' as const, fixedAsset: true }
     const fees = { label: 'Honoraires', quantity: 1, unitPriceCents: 50_000, vatRateBp: 2000, accountId: 'acc-6226', nature: 'SERVICES' as const, fixedAsset: false }
 
-    it('follows the law: a service is deductible on payment, a good on delivery, on both sides of 2027-01-01', () => {
-      for (const asOf of ['2026-12-31', '2027-01-01']) {
-        expect(vatDeductionRule({ asOf, operation: 'services' })).toMatchObject({ applicable: true, deductibleOn: 'payment' })
-        expect(vatDeductionRule({ asOf, operation: 'services', supplierDebitsOption: true })).toMatchObject({ applicable: true, deductibleOn: 'invoice' })
-        expect(vatDeductionRule({ asOf, operation: 'goods' })).toMatchObject({ applicable: true, deductibleOn: 'supply' })
+    it('a service is deductible on payment, on the invoice with the option for debits, a good on delivery, on both sides of 2027-01-01', () => {
+      for (const issueDate of ['2026-12-31', '2027-01-01']) {
+        expect(vatWaitsForPayment({ direction: 'PURCHASE', issueDate, deposit: false, servicesVatOnDebits: false }, 'SERVICES')).toBe(true)
+        expect(vatWaitsForPayment({ direction: 'PURCHASE', issueDate, deposit: false, servicesVatOnDebits: false, supplierVatOnDebits: true }, 'SERVICES')).toBe(false)
+        expect(vatWaitsForPayment({ direction: 'PURCHASE', issueDate, deposit: false, servicesVatOnDebits: false }, 'GOODS')).toBe(false)
       }
     })
 
@@ -158,7 +158,7 @@ describe('fixed asset VAT (44562)', () => {
 
     it('splits the VAT a payment moves between 44562 and 44566, the last payment taking the rest', () => {
       const lines = input('PURCHASE', [{ ...software, unitPriceCents: 100_000 }, computer, { ...fees, unitPriceCents: 33_333 }]).lines
-      const weights = pendingPurchaseVatWeights(lines)
+      const weights = pendingPurchaseVatWeights(lines, { issueDate: '2026-06-15', deposit: false })
       // The good is not waiting: 200,00 of fixed assets, 66,67 of other services
       expect(weights).toEqual({ fixedAssets: 20_000, other: 6_667 })
       const pendingCents = 26_667

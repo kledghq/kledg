@@ -120,6 +120,23 @@ const day = (value: Date) => calendarDayOf(value) as string
  * 207, II until 2026; CIBS art. L223-25 and L223-26 from 2027).
  */
 export async function fixedAssetVatRows(companyId: string, year: number, coefficients: { liabilityPercent: number; taxationPercent: number }): Promise<FixedAssetVatRow[]> {
+  // After a change of use from 2027 (CIBS art. L223-34): the deduction percent of the year of taking into account, the year after the change
+  const takingIntoAccount = new Map<number, Promise<number | null>>()
+  const deductionPercentOf = (y: number): Promise<number | null> => {
+    if (!takingIntoAccount.has(y)) {
+      takingIntoAccount.set(
+        y,
+        (async () => {
+          const [taxation, row] = await Promise.all([
+            taxationOf(companyId, `${y}-01-01`, `${y}-12-31`),
+            prisma.vatDeductionYear.findUnique({ where: { companyId_year: { companyId, year: y } }, select: { assujettissementPercent: true } }),
+          ])
+          return taxation.percent === null ? null : deductionPercent(`${y}-12-31`, row?.assujettissementPercent ?? 100, taxation.percent)
+        })(),
+      )
+    }
+    return takingIntoAccount.get(y) as Promise<number | null>
+  }
   const assets = await prisma.fixedAsset.findMany({
     where: { companyId, initialVat: { gt: 0 }, acquisitionDate: { lt: utc(`${year}-01-01`) } },
     select: {
@@ -132,6 +149,7 @@ export async function fixedAssetVatRows(companyId: string, year: number, coeffic
       vatLiabilityPercent: true,
       vatTaxationPercent: true,
       vatAdmissionPercent: true,
+      vatChangeOfUseDate: true,
       assetAccount: { select: { code: true } },
     },
     orderBy: [{ acquisitionDate: 'asc' }, { id: 'asc' }],
@@ -140,6 +158,9 @@ export async function fixedAssetVatRows(companyId: string, year: number, coeffic
   const rows: FixedAssetVatRow[] = []
   for (const asset of assets) {
     const initialVatCents = parseCents(asset.initialVat?.toString() ?? '') ?? 0
+    const changeOfUseDate = asset.vatChangeOfUseDate ? day(asset.vatChangeOfUseDate) : null
+    const takingIntoAccountYear = changeOfUseDate ? Number(changeOfUseDate.slice(0, 4)) + 1 : null
+    const takingIntoAccountPercent = takingIntoAccountYear !== null && year > takingIntoAccountYear ? await deductionPercentOf(takingIntoAccountYear) : null
     const result = yearlyVatRegularisation(
       {
         assetAccountCode: asset.assetAccount.code,
@@ -150,9 +171,11 @@ export async function fixedAssetVatRows(companyId: string, year: number, coeffic
         taxationPercent: asset.vatTaxationPercent,
         admissionPercent: asset.vatAdmissionPercent,
         disposalDate: asset.disposalDate ? day(asset.disposalDate) : null,
+        changeOfUseDate,
       },
       year,
       coefficients,
+      takingIntoAccountPercent,
     )
     if (!result) continue
     rows.push({

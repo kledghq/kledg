@@ -229,7 +229,8 @@ export function simulateScenario(inputs: RemunerationInputs, costCents: number, 
 
   // 2. Company and IS
   const profitBeforeTax = budget - remunerationCost
-  const corporateTax = taxAtRates(profitBeforeTax, inputs.reducedRate, inputs.reducedRateCeilingCents).taxCents
+  // The rates of art. 219, I of the year the fiscal year ends (@kledg/law)
+  const corporateTax = taxAtRates(`${context.year}-12-31`, profitBeforeTax, inputs.reducedRate, inputs.reducedRateCeilingCents).taxCents
   const profitAfterTax = profitBeforeTax - corporateTax
 
   // 3. Legal reserve and dividends

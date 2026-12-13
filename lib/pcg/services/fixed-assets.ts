@@ -10,6 +10,7 @@ import { acquisitionArticle, validateAcquisitionCost, type AcquisitionType } fro
 import { validateDepreciationPlan } from '../assets/depreciation'
 import { ValidationError } from '@/lib/accounting/errors'
 import { decliningCoefficientWarning, planDurationYears } from '@/lib/fixed-assets/depreciation-plan'
+import { calendarDayOf, toIsoDateUtc } from '@/lib/utils/date'
 
 export interface PCGWarning {
   code: string
@@ -135,7 +136,7 @@ export async function createFixedAssetWithPCGValidation(
 
   // Declining method: without a coefficient the plan applies the legal one of the duration; another one is flagged (CGI art. 39 A, 1)
   if (data.depreciationMethod === 'declining') {
-    const message = decliningCoefficientWarning(planDurationYears(data.depreciationDuration, data.depreciationRate), data.decliningCoefficient)
+    const message = decliningCoefficientWarning(planDurationYears(data.depreciationDuration, data.depreciationRate), data.decliningCoefficient, calendarDayOf(data.acquisitionDate) ?? toIsoDateUtc(data.acquisitionDate))
     if (message) warnings.push({ code: 'CGI-39-A', message, severity: 'warning', article: 'CGI 39 A' })
   }
 

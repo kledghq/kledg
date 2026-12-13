@@ -95,18 +95,18 @@ describe('fonds commercial (CGI art. 39, 1, 2°)', () => {
   const recent = { label: 'Fonds du port', acquisitionDate: '2022-01-01', yearCents: e(3_000) }
 
   it('deducts the amortisation of a fonds acquired from 2022 to 2029 only', () => {
-    expect(isDeductibleGoodwill('2021-12-31')).toBe(false)
-    expect(isDeductibleGoodwill('2022-01-01')).toBe(true)
-    expect(isDeductibleGoodwill('2029-12-31')).toBe(true)
-    expect(isDeductibleGoodwill('2030-01-01')).toBe(false)
+    expect(isDeductibleGoodwill('2021-12-31', '2026-12-31')).toBe(false)
+    expect(isDeductibleGoodwill('2022-01-01', '2026-12-31')).toBe(true)
+    expect(isDeductibleGoodwill('2029-12-31', '2026-12-31')).toBe(true)
+    expect(isDeductibleGoodwill('2030-01-01', '2026-12-31')).toBe(false)
   })
 
   it('reintegrates the amortisation of the others, at most what the year booked on 2807', () => {
-    const { adjustments, deductible } = goodwillAdjustments([old, recent], e(8_000))
+    const { adjustments, deductible } = goodwillAdjustments([old, recent], e(8_000), '2026-12-31')
     expect(adjustments).toEqual([expect.objectContaining({ id: 'register-goodwill', kind: 'reintegration', amountCents: e(5_000), form: { simplified: '318', normal: 'WE' } })])
     expect(deductible.map((a) => a.label)).toEqual(['Fonds du port'])
-    expect(goodwillAdjustments([old], e(2_000)).adjustments[0].amountCents).toBe(e(2_000))
-    expect(goodwillAdjustments([old], 0).adjustments).toEqual([])
+    expect(goodwillAdjustments([old], e(2_000), '2026-12-31').adjustments[0].amountCents).toBe(e(2_000))
+    expect(goodwillAdjustments([old], 0, '2026-12-31').adjustments).toEqual([])
   })
 
   it('reminds of the related-party exclusion, and warns on 2807 booked without a fonds in the register', () => {

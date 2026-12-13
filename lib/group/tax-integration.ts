@@ -56,18 +56,7 @@
  *    have to be reviewed in that light.
  */
 
-import {
-  applyRate,
-  deficitCap,
-  PARENT_QUOTE_PART_BP,
-  REDUCED_RATE_PROFIT_CEILING_CENTS,
-  REDUCED_RATE_TURNOVER_CEILING_CENTS,
-  roundToEuro,
-  SOCIAL_CONTRIBUTION_ALLOWANCE_CENTS,
-  SOCIAL_CONTRIBUTION_RATE_BP,
-  SOCIAL_CONTRIBUTION_TURNOVER_CENTS,
-  taxAtRates,
-} from '@/lib/corporate-tax/rules'
+import { applyRate, deficitCap, parentQuotePart, reducedRateCeiling, reducedRateTurnover, roundToEuro, socialContributionOf, taxAtRates } from '@/lib/corporate-tax/rules'
 import { formatCentsFr } from '@/lib/utils/money'
 
 const INTEGRATION_SOURCES = {
@@ -299,14 +288,18 @@ const STATUS_REASON: Record<Exclude<IntegrationCompanyInput['status'], 'ready'>,
   'no-fiscal-year': 'Aucun exercice sur la période de la holding.',
 }
 
-function taxOfGroup(taxableProfitCents: number, turnoverCents: number, parent: IntegrationCompanyInput): IntegrationTax {
-  const turnoverOk = turnoverCents <= REDUCED_RATE_TURNOVER_CEILING_CENTS
+function taxOfGroup(asOf: string, taxableProfitCents: number, turnoverCents: number, parent: IntegrationCompanyInput): IntegrationTax {
+  // Twelve-month exercices (art. 223 A): the group's chiffre d'affaires and the rates of the parent's closing day (@kledg/law)
+  const twelveMonths = { months: 12, days: 365 }
+  const { turnoverOk } = reducedRateTurnover(asOf, turnoverCents, twelveMonths)
   const answers = [parent.capitalPaidUp, parent.naturalPersons75]
   const eligible = !turnoverOk || answers.includes(false) ? false : answers.includes(null) ? null : true
-  const tax = taxAtRates(taxableProfitCents, eligible === true, REDUCED_RATE_PROFIT_CEILING_CENTS)
-  const ifEligibleCents = eligible === null ? taxAtRates(taxableProfitCents, true, REDUCED_RATE_PROFIT_CEILING_CENTS).taxCents : null
-  const exempt = turnoverCents < SOCIAL_CONTRIBUTION_TURNOVER_CENTS && parent.capitalPaidUp === true && parent.naturalPersons75 === true
-  const socialCents = exempt ? 0 : roundToEuro(applyRate(Math.max(tax.taxCents - SOCIAL_CONTRIBUTION_ALLOWANCE_CENTS, 0), SOCIAL_CONTRIBUTION_RATE_BP))
+  const ceilingCents = reducedRateCeiling(asOf, twelveMonths)
+  const tax = taxAtRates(asOf, taxableProfitCents, eligible === true, ceilingCents)
+  const ifEligibleCents = eligible === null ? taxAtRates(asOf, taxableProfitCents, true, ceilingCents).taxCents : null
+  const social = socialContributionOf(asOf, { taxCents: tax.taxCents, turnoverCents, duration: twelveMonths, capitalPaidUp: parent.capitalPaidUp, naturalPersons75: parent.naturalPersons75 })
+  const exempt = social.exempt
+  const socialCents = social.cents
   return {
     taxableProfitCents,
     reducedRate: { applied: eligible === true, eligible, baseCents: tax.reducedBaseCents, taxCents: tax.reducedTaxCents },
@@ -322,6 +315,8 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
   const parent = input.companies.find((c) => c.id === input.holdingId)
   if (!parent) throw new Error('simulateTaxIntegration: the parent company is missing')
   const parentYear = parent.fiscalYear
+  // Day the rules of @kledg/law are read at: the parent's closing day
+  const asOf = parentYear?.endDate ?? new Date().toISOString().slice(0, 10)
 
   // 1. The parent can head a group.
   const parentChecks: IntegrationCheck[] = [
@@ -423,7 +418,7 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
   let firstExerciceDividends = false
   for (const d of input.dividends) {
     if (!memberIds.has(d.receiverId) || !memberIds.has(d.payerId) || d.cents <= 0) continue
-    const cents = d.parentRegime ? -(applyRate(d.cents, PARENT_QUOTE_PART_BP) - applyRate(d.cents, GROUP_QUOTE_PART_BP)) : -applyRate(d.cents, NON_PARENT_DEDUCTION_BP)
+    const cents = d.parentRegime ? -(parentQuotePart(asOf, d.cents) - applyRate(d.cents, GROUP_QUOTE_PART_BP)) : -applyRate(d.cents, NON_PARENT_DEDUCTION_BP)
     if (!established) {
       // First exercice of the group: neither the 1 % quote-part nor the 99 % deduction (art. 216, I, 1°; art. 223 B).
       firstExerciceDividends = true
@@ -502,7 +497,7 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
   })
   const openingCents = byCompany.reduce((s, b) => s + Math.max(b.openingCents ?? 0, 0), 0)
   const usableCents = byCompany.reduce((s, b) => s + b.usableCents, 0)
-  const imputedCents = roundToEuro(Math.min(usableCents, deficitCap(resultBeforeDeficitsCents)))
+  const imputedCents = roundToEuro(Math.min(usableCents, deficitCap(asOf, resultBeforeDeficitsCents)))
   const groupDeficitCents = resultBeforeDeficitsCents < 0 ? -resultBeforeDeficitsCents : 0
   if (members.some((c) => c.deficitsOpeningCents === null)) {
     warnings.push('Les déficits antérieurs d’une société ne sont pas connus (sa page Impôt sur les sociétés)\u00a0: comptés à zéro.')
@@ -511,7 +506,7 @@ export function simulateTaxIntegration(input: IntegrationInput): IntegrationSimu
   // 5. IS of the group, once.
   const turnoverCents = members.reduce((s, c) => s + Math.max(c.turnoverCents, 0), 0)
   const taxableProfitCents = Math.max(resultBeforeDeficitsCents - imputedCents, 0)
-  const group = possible ? taxOfGroup(taxableProfitCents, turnoverCents, parent) : null
+  const group = possible ? taxOfGroup(asOf, taxableProfitCents, turnoverCents, parent) : null
   const separateTotalCents = members.reduce((s, c) => s + c.separateTaxCents + c.separateSocialCents, 0)
   if (possible && group?.reducedRate.eligible === null) {
     warnings.push('Les conditions de capital de la holding pour le taux réduit ne sont pas renseignées (sa page Impôt sur les sociétés)\u00a0: l’impôt du groupe est calculé au taux normal.')

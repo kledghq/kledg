@@ -62,7 +62,7 @@ import { assertInvoiceAmountsFit } from './amount-bounds'
 import { assertOutsideRunningSeries, loadNumberingSettings, lockInvoiceNumbers, peekNextNumber } from './numbering/series'
 import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
 import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './vat-rates'
-import { REVERSE_CHARGE_DEFAULT_RATE_BP, REVERSE_CHARGE_KINDS, reverseChargeNote, reverseChargeVatCents } from './reverse-charge'
+import { REVERSE_CHARGE_KINDS, reverseChargeDefaultRateBp, reverseChargeNote, reverseChargeVatCents } from './reverse-charge'
 import { DEPOSIT_INVOICE_TYPE } from './posting-plan'
 import { ossThresholdOn } from './oss-threshold.service'
 import { vatCitation } from './vat-citations'
@@ -123,7 +123,8 @@ function reverseChargeData(
   if (input.lines.some((line) => line.vatRateBp !== 0)) {
     throw new ValidationError('Une facture en autoliquidation ne porte pas de TVA\u00a0: passez toutes ses lignes à 0 %, Kledg calcule la TVA due par la société.')
   }
-  const rateBp = input.reverseChargeRateBp ?? REVERSE_CHARGE_DEFAULT_RATE_BP
+  const rateBp = input.reverseChargeRateBp ?? reverseChargeDefaultRateBp(input.issueDate)
+  if (rateBp === null) throw new ValidationError(`Kledg ne connaît pas le taux normal de TVA en vigueur le ${input.issueDate}\u00a0: indiquez le taux à autoliquider.`)
   if (!isFrenchVatRateOn(rateBp, input.issueDate)) throw new ValidationError(`Le taux de ${formatVatRate(rateBp)} à autoliquider n’est pas un taux de TVA français.`)
   return { reverseCharge: input.reverseCharge, reverseChargeRateBp: rateBp }
 }

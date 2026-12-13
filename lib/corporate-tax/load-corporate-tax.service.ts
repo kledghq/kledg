@@ -31,7 +31,7 @@
 import { POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
-import { NotFoundError } from '@/lib/accounting/errors'
+import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { transactionOfCompany } from '@/lib/api/resources'
 import { addMonthsEom, computeDeadlines, corporateTaxRegimeAt, corporateTaxRegimeValueAt, firstExerciceOfCompany, liasseLegalDate, newlySubjectToCorporateTax } from '@/lib/deadlines/engine'
 import { buildDepreciationPlan, closingMonthOf } from '@/lib/fixed-assets/depreciation-plan'
@@ -70,7 +70,7 @@ import { carryBackForm2039, FORM_TITLES, NOT_FROM_THE_BOOKS, sourcesFor, type Ca
 import { partnerInterest, type PartnerInterest } from './partner-interest'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle, type VehicleDepreciationResult } from './vehicle-depreciation'
 import { loadVehicles, type VehicleRow } from './vehicle-register.service'
-import { durationOf, prorate, REDUCED_RATE_PROFIT_CEILING_CENTS, roundToEuro, type FiscalYearDuration } from './rules'
+import { carriedBackOf, durationOf, LawNotHeldError, reducedRateCeiling, type FiscalYearDuration } from './rules'
 import type { CorporateTaxSource } from './sources'
 
 export const CorporateTaxQuerySchema = z.object({
@@ -92,7 +92,6 @@ const DRAFT_NUMBERS_SHOWN = 10
 const MAX_GOODWILL_ASSETS = 200
 const MAX_PROVISIONS = 500
 /** Most of a deficit that can be carried back (CGI art. 220 quinquies, I, third paragraph). */
-const CARRY_BACK_MAX_CENTS = 100_000_000
 
 /** "IS-2026": the reference of the IS charge draft of a fiscal year. */
 export const chargeReference = (year: number) => `IS-${year}`
@@ -506,6 +505,16 @@ export interface BuiltCorporateTax {
 }
 
 export async function buildCorporateTax(companyId: string, query: CorporateTaxQuery, options: BuildOptions = {}): Promise<BuiltCorporateTax> {
+  try {
+    return await buildWorksheet(companyId, query, options)
+  } catch (error) {
+    // A fiscal year @kledg/law holds no rule for: said, never computed with other years' rules
+    if (error instanceof LawNotHeldError) throw new ValidationError(error.message)
+    throw error
+  }
+}
+
+async function buildWorksheet(companyId: string, query: CorporateTaxQuery, options: BuildOptions): Promise<BuiltCorporateTax> {
   const context = await loadDeadlineContext(companyId)
   const today = day(todayUtc(options.now))
   if (context.fiscalYears.length === 0) return { view: emptyView(today, 'no-fiscal-year'), fiscalYear: null, nextFiscalYear: null }
@@ -613,7 +622,14 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     // What the user typed for that year: deficits transferred to the company (K4 bis, 982 bis) and the part of its loss carried back (ZL, 356).
     const typedLines = manualAdjustments(parseList(ManualLineSchema, r?.manualLines))
     const loss = Math.max(-filing.resultBeforeDeficitsCents, 0)
-    const created = loss - Math.min(typedLines.carryBackRequestedCents ?? 0, loss, CARRY_BACK_MAX_CENTS)
+    // The part carried back within the limit of art. 220 quinquies of that year (@kledg/law); unknown on a year it holds no rule for
+    const carriedBack = typedLines.carryBackRequestedCents === null || loss === 0 ? 0 : carriedBackOf(y.endDate, loss, typedLines.carryBackRequestedCents)
+    if (carriedBack === null) {
+      history.push({ fiscalYearId: y.id, year: y.year, openingCents: opening, imputedCents: filing.deficitsImputedCents, createdCents: null, closingCents: null, basis: 'unknown', openingTyped: typed !== null })
+      carried = null
+      return
+    }
+    const created = loss - carriedBack
     const closing = opening === null ? null : Math.max(opening + typedLines.transferredDeficitsCents - filing.deficitsImputedCents, 0) + created
     history.push({ fiscalYearId: y.id, year: y.year, openingCents: opening, imputedCents: filing.deficitsImputedCents, createdCents: created, closingCents: closing, basis: 'filed', openingTyped: typed !== null })
     carried = closing
@@ -626,7 +642,7 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
   const books = bookAdjustments(accounts)
   const goodwillLines = goodwillAdjustments(goodwill.assets, goodwill.bookedCents, fy.endDate)
   const provisionLines = provisionAdjustments(provisions)
-  const parent = parentSubsidiaryAdjustments(group.dividends, regime)
+  const parent = parentSubsidiaryAdjustments(fy.endDate, group.dividends, regime)
   const manual = manualAdjustments(manualLines, { closing: fy.endDate, turnoverCents: sig.chiffreAffairesCents })
   const interestBookedCents = Math.max(sumWhere(accounts, (code) => code.startsWith('6615')), 0)
   const interest = partnerInterest({
@@ -642,6 +658,7 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
   const previousFiling = previousFy ? filingOf(rowOf.get(previousFy.id)) : null
   const computation = computeCorporateTax({
     regime,
+    closingDate: fy.endDate,
     duration,
     accountingResultCents: sig.resultatExerciceCents,
     adjustments: [...books, ...goodwillLines.adjustments, ...vehicleDepreciation.adjustments, ...provisionLines, ...interest.adjustments, ...parent.adjustments, ...manual.adjustments],
@@ -664,7 +681,8 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
                 ? {
                     profitCents: Math.max(previousFiling.resultBeforeDeficitsCents - previousFiling.deficitsImputedCents, 0),
                     reducedRate: previousFiling.reducedRate,
-                    ceilingCents: roundToEuro(prorate(REDUCED_RATE_PROFIT_CEILING_CENTS, durationOf(previousFy.startDate, previousFy.endDate))),
+                    ceilingCents: reducedRateCeiling(previousFy.endDate, durationOf(previousFy.startDate, previousFy.endDate)),
+                    closingDate: previousFy.endDate,
                   }
                 : null,
           },
@@ -712,6 +730,7 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
       : null
   const schedule = scheduleAcomptes({
     dues,
+    asOf: fy.endDate,
     current,
     previous,
     firstOnPrevious: dues.length > 0 && dues[0].legalDate < liasseLegalDate(fy.endDate),
@@ -834,7 +853,14 @@ export async function loadCorporateTax(companyId: string, query: CorporateTaxQue
  * Null when the company is not subject to IS or nothing can be computed.
  */
 export async function estimateCorporateTax(companyId: string, fiscalYearId: string, now?: Date): Promise<{ totalCents: number; reducedRate: boolean } | null> {
-  const { view } = await buildCorporateTax(companyId, { fiscalYearId }, { now, access: null })
+  let built: BuiltCorporateTax
+  try {
+    built = await buildWorksheet(companyId, { fiscalYearId }, { now, access: null })
+  } catch (error) {
+    if (error instanceof LawNotHeldError) return null
+    throw error
+  }
+  const { view } = built
   if (view.status !== 'ready' || !view.computation) return null
   return { totalCents: Math.max(view.computation.totalCents, 0), reducedRate: view.computation.reducedRate.applied }
 }

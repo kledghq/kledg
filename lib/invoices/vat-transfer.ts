@@ -175,7 +175,8 @@ export async function fixedAssetsPartInTx(
     where: { id: invoice.id },
     select: {
       typeCode: true,
-      tiers: { select: { defaultAccountCode: true } },
+      issueDate: true,
+      tiers: { select: { defaultAccountCode: true, vatOnDebits: true } },
       lines: { select: { totalExclTax: true, vatRateBp: true, nature: true, fixedAsset: true, accountCode: true } },
     },
   })
@@ -189,7 +190,7 @@ export async function fixedAssetsPartInTx(
       fixedAsset: line.fixedAsset || (line.accountCode ?? row.tiers.defaultAccountCode ?? '').startsWith('2'),
     })),
     // The VAT of the goods of a deposit invoice waits for the payment too
-    row.typeCode === DEPOSIT_INVOICE_TYPE,
+    { issueDate: calendarDayOf(row.issueDate) as string, deposit: row.typeCode === DEPOSIT_INVOICE_TYPE, supplierVatOnDebits: row.tiers.vatOnDebits },
   )
   if (weights.fixedAssets <= 0) return 0
   const moved = input.transferEntryIds.length

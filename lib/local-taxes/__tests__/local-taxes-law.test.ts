@@ -40,7 +40,7 @@ import {
   plafonnementRate,
   roundToEuro,
 } from '../cvae'
-import { annualize, annualizedByDays } from '../period'
+import { annualize, annualizedByDays, cvaeTurnoverFullYear } from '../period'
 import { LOCAL_TAX_SOURCES } from '../sources'
 
 const e = (euros: number) => Math.round(euros * 100)
@@ -355,8 +355,9 @@ describe('CVAE instalments (CGI art. 1679 septies, form 1329-AC-SD)', () => {
     expect(cvaeAcomptes(2026, e(1_600), reference(2_700_000, 1_720_000))).toEqual({ due: true, ...NONE, eachCents: e(688), additionalTaxCents: e(64), totalCents: e(752), dispensed: false })
   })
 
-  it('applies the dispense of 750 € to 2026 only, the year whose form says it, and flags the other years', () => {
-    // Neither CGI art. 1679 septies nor another article holds the dispense: it is written on the relevé 1329-AC-SD 2026 (line 19)
+  it('applies the dispense of 750 € to 2025 and 2026, the years whose relevé says it, and flags the other years', () => {
+    // Neither CGI art. 1679 septies nor another article holds the dispense: it is written on the relevés 1329-AC-SD 2025 and 2026 (line 19)
+    expect(cvaeAcomptes(2025, e(1_600), reference(1_800_000, 1_500_000))).toMatchObject({ dispensed: true, dispenseNotChecked: false })
     expect(cvaeAcomptes(2027, e(1_600), reference(1_800_000, 1_500_000))).toMatchObject({ totalCents: e(291), dispensed: false, dispenseNotChecked: true })
     expect(cvaeAcomptes(2024, e(1_600), reference(1_800_000, 1_500_000))).toMatchObject({ dispensed: false, dispenseNotChecked: true })
     expect(cvaeAcomptes(2027, e(1_600), reference(2_700_000, 1_720_000))).toMatchObject({ totalCents: e(752), dispensed: false, dispenseNotChecked: false })
@@ -383,14 +384,15 @@ describe('CVAE instalments (CGI art. 1679 septies, form 1329-AC-SD)', () => {
 })
 
 describe('turnover brought to a full year (CGI art. 1586 quinquies, II)', () => {
-  it('counts in months, as the Catala rule and the BOFiP example', () => {
+  it('counts in months, as the BOFiP example', () => {
     // BOI-CVAE-LIQ-10: 36 000 000 € over 21 months, x 12 / 21 = 20 571 428,57 €
-    expect(annualize(e(36_000_000), { months: 21, days: 639 })).toBe(e(20_571_428.57))
-    const samples: Array<[number, number]> = [[e(36_000_000), 21], [e(300_000), 6], [e(114_376), 9], [8_589_934_593, 7], [e(1_000_000), 12], [e(1_000_000), 18]]
-    for (const [turnover, months] of samples) {
-      const law = cvaeFullYearTurnover({ year: 2026, turnoverCents: turnover, months })
-      expect(law.applicable && law.fullYearTurnoverCents, `${turnover} over ${months} months`).toBe(annualize(turnover, { months, days: 0 }))
-    }
+    expect(cvaeTurnoverFullYear(2026, e(36_000_000), { months: 21, days: 639 })).toBe(e(20_571_428.57))
+    expect(cvaeTurnoverFullYear(2026, e(300_000), { months: 6, days: 181 })).toBe(e(600_000))
+    expect(cvaeTurnoverFullYear(2026, e(1_000_000), { months: 12, days: 365 })).toBe(e(1_000_000))
+    // Above 2^31 cents: 8 589 934 593 cents over 7 months, x 12 / 7
+    expect(cvaeTurnoverFullYear(2026, 8_589_934_593, { months: 7, days: 212 })).toBe(14_725_602_159)
+    // Not in whole months: in days over 365
+    expect(cvaeTurnoverFullYear(2026, e(292_000), { months: null, days: 292 })).toBe(e(365_000))
   })
 
   it('flags a period that is not in whole months, counted in days', () => {

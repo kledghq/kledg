@@ -93,9 +93,9 @@ describe('export of the local taxes: rows of the relevés 1329-AC', () => {
     expect(y2026.csv).toMatch(/Total de chaque relevé 1329-AC;291,00;Dispense de paiement\s: 750 € ou moins/)
     expect(y2026.pdf).toMatch(/Total de chaque relevé 1329-AC \(dispense de paiement : 750 € ou moins\) 291,00/)
     const y2027 = await files(viewOf(2027, 1_800_000, 1_500_000))
-    expect(y2027.csv).toMatch(/Total de chaque relevé 1329-AC;291,00;Dispense de 750 € du relevé 2026\s: à vérifier sur le relevé de l’année/)
+    expect(y2027.csv).toMatch(/Total de chaque relevé 1329-AC;291,00;Dispense de 750 € des relevés 2025 et 2026\s: à vérifier sur le relevé de l’année/)
     expect(y2027.pdf).not.toMatch(/dispense de paiement/)
-    expect(y2027.pdf).toMatch(/dispense de 750 € du relevé 2026\s: à vérifier sur le relevé de l’année\) 291,00/)
+    expect(y2027.pdf).toMatch(/dispense de 750 € des relevés 2025 et 2026\s: à vérifier sur le relevé de l’année\) 291,00/)
   })
 
   it('prints the single instalment of the contribution complémentaire of 2025, and a company exempt from the taxe additionnelle', async () => {

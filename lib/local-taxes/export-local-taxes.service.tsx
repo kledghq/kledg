@@ -78,7 +78,7 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
     rows.push(
       ['Acompte 1329-AC, chacun', amount(cvae.acomptes.eachCents)],
       ['Taxe additionnelle sur chaque acompte', amount(cvae.acomptes.additionalTaxCents)],
-      ['Total de chaque relevé 1329-AC', amount(cvae.acomptes.totalCents), cvae.acomptes.dispensed ? 'Dispense de paiement : 750 € ou moins' : cvae.acomptes.dispenseNotChecked ? 'Dispense de 750 € du relevé 2026 : à vérifier sur le relevé de l’année' : ''],
+      ['Total de chaque relevé 1329-AC', amount(cvae.acomptes.totalCents), cvae.acomptes.dispensed ? 'Dispense de paiement : 750 € ou moins' : cvae.acomptes.dispenseNotChecked ? 'Dispense de 750 € des relevés 2025 et 2026 : à vérifier sur le relevé de l’année' : ''],
     )
     if (cvae.acomptes.complementaryCents !== null) rows.push(['Acompte unique de contribution complémentaire, 15 septembre 2025', amount(cvae.acomptes.complementaryCents)])
   }

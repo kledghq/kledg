@@ -15,7 +15,8 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import type { GroupAccess } from '@/lib/management-fees/access'
 import { buildCorporateTax, type CorporateTaxView } from '@/lib/corporate-tax/load-corporate-tax.service'
-import { PARENT_SUBSIDIARY_MIN_STAKE_BP } from '@/lib/corporate-tax/rules'
+import { ValidationError } from '@/lib/accounting/errors'
+import { LawNotHeldError, parentSubsidiaryStakeMet } from '@/lib/corporate-tax/rules'
 import { centsField } from '@/lib/api/zod-fields'
 import { GroupViewQuerySchema, periodRef, resolveHoldingFiscalYear, type PeriodRef } from './get-group-view.service'
 import { linkOf, perimeterWarnings, type GroupCompanyLink } from './members'
@@ -94,6 +95,16 @@ interface CompanyRead {
 }
 
 export async function getGroupTax(holdingId: string, query: GroupTaxQuery, access: GroupAccess, now?: Date): Promise<GroupTaxReport> {
+  try {
+    return await groupTaxReport(holdingId, query, access, now)
+  } catch (error) {
+    // A closing day @kledg/law holds no rule for: said, never computed with another year's rules
+    if (error instanceof LawNotHeldError) throw new ValidationError(error.message)
+    throw error
+  }
+}
+
+async function groupTaxReport(holdingId: string, query: GroupTaxQuery, access: GroupAccess, now?: Date): Promise<GroupTaxReport> {
   const fy = await resolveHoldingFiscalYear(holdingId, query.fiscalYearId)
   const perimeter = await resolveGroup(holdingId, access)
   const refs = [perimeter.holding, ...perimeter.subsidiaries]
@@ -163,7 +174,7 @@ export async function getGroupTax(holdingId: string, query: GroupTaxQuery, acces
         parent: linkById.get(holderId)!,
         subsidiary: linkOf(ref),
         stakeBp,
-        eligible: stakeBp >= PARENT_SUBSIDIARY_MIN_STAKE_BP,
+        eligible: parentSubsidiaryStakeMet(fy.endDate.toISOString().slice(0, 10), stakeBp),
         dividendsCents,
         applied: (parentRead.value.view?.parentSubsidiary ?? []).some((q) => q.subsidiaryId === ref.id),
       })

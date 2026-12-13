@@ -27,7 +27,7 @@
 import { isFrenchVatRateOn } from '../vat-rates'
 import { computeInvoiceTotals, formatVatRate, lineTotalCents, parseQuantity, rateToBasisPoints, totalsOfBreakdown, type VatBreakdownRow } from '../amounts'
 import { isValidSiren, isValidSiret, isValidVatNumber, normalizeIdentifier, normalizeVatNumber } from '@/lib/tiers/identifiers'
-import { REVERSE_CHARGE_DEFAULT_RATE_BP, REVERSE_CHARGE_LABELS, reverseChargeCitation, reverseChargeOfCategories } from '../reverse-charge'
+import { REVERSE_CHARGE_LABELS, reverseChargeDefaultRateBp, reverseChargeCitation, reverseChargeOfCategories } from '../reverse-charge'
 import { addIsoDays } from '@/lib/utils/date'
 import { fitsAmountColumn, formatCentsFr, parseCents } from '@/lib/utils/money'
 import type { EInvoiceLine, EInvoiceParseResult, EInvoiceParty, RawEInvoice, RawParty } from './types'
@@ -215,8 +215,9 @@ export function normalizeEInvoice(raw: RawEInvoice): EInvoiceParseResult {
   if (depositAcquisition) {
     warnings.push('Acompte sur une acquisition intracommunautaire (catégorie K) : il ne rend pas la TVA exigible (CGI art. 269, 2, d). Kledg n’autoliquide rien sur cet acompte : la TVA est due le 15 du mois qui suit la livraison, ou à la facture définitive.')
   } else if (reverseCharge) {
+    const defaultRate = reverseChargeDefaultRateBp(raw.issueDate)
     warnings.push(
-      `${REVERSE_CHARGE_LABELS[reverseCharge]} : la TVA due par l’acheteur n’est pas sur la facture. Kledg la comptabilise avec la facture, à ${formatVatRate(REVERSE_CHARGE_DEFAULT_RATE_BP)}, due au compte 4452 et déduite dans la même écriture${reverseChargeCitation(reverseCharge, raw.issueDate) ? ` (${reverseChargeCitation(reverseCharge, raw.issueDate)})` : ''} : vérifiez le taux sur la facture enregistrée.`,
+      `${REVERSE_CHARGE_LABELS[reverseCharge]} : la TVA due par l’acheteur n’est pas sur la facture. Kledg la comptabilise avec la facture, ${defaultRate === null ? 'au taux que vous indiquerez' : `à ${formatVatRate(defaultRate)}`}, due au compte 4452 et déduite dans la même écriture${reverseChargeCitation(reverseCharge, raw.issueDate) ? ` (${reverseChargeCitation(reverseCharge, raw.issueDate)})` : ''} : vérifiez le taux sur la facture enregistrée.`,
     )
   } else {
     if (breakdown.categories.has('AE')) {

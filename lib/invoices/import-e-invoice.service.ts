@@ -23,7 +23,7 @@
  * - the invoice is a draft: a person chooses its accounts and posts it.
  */
 
-import { REVERSE_CHARGE_DEFAULT_RATE_BP } from './reverse-charge'
+import { reverseChargeDefaultRateBp } from './reverse-charge'
 import { findSamePurchaseInvoice } from './duplicate-purchase'
 import { defaultLineNature } from './line-nature'
 import { Prisma } from '@prisma/client'
@@ -258,7 +258,7 @@ export async function importEInvoice(companyId: string, file: EInvoiceFile, opti
           source: 'E_INVOICE',
           typeCode: invoice.typeCode,
           // The buyer owes the VAT (categories K and AE): booked when the invoice is posted, at the standard rate unless corrected
-          ...(invoice.reverseCharge ? { reverseCharge: invoice.reverseCharge, reverseChargeRateBp: REVERSE_CHARGE_DEFAULT_RATE_BP } : {}),
+          ...(invoice.reverseCharge ? { reverseCharge: invoice.reverseCharge, reverseChargeRateBp: reverseChargeDefaultRateBp(invoice.issueDate) } : {}),
           issueDate: dayToDate(invoice.issueDate),
           dueDate: dayToDate(dueDate < invoice.issueDate ? invoice.issueDate : dueDate),
           deliveryDate: invoice.deliveryDate ? dayToDate(invoice.deliveryDate) : null,

@@ -53,7 +53,7 @@ describe('expense line amounts', () => {
 
   it('pays a trip by the scale without VAT', () => {
     expect(computeLine(trip(), company)).toMatchObject({ amountInclTaxCents: 6_360, vatCents: 0, recoverableVatCents: 0, expenseCents: 6_360, scaleYear: 2026, powerClass: '5 CV', error: null })
-    expect(computeLine(trip({ date: '2030-01-05' }), company).error).toMatch(/barème kilométrique 2030/)
+    expect(computeLine(trip({ date: '2011-01-05' }), company).error).toMatch(/barème kilométrique 2011/)
   })
 
   it('totals a report: owed = charges + recoverable VAT, the VAT per rate highest first', () => {

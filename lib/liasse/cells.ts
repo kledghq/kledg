@@ -17,8 +17,8 @@
  * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006306979).
  * A total adds the rounded amounts of its lines, never the cents: the
  * tables carry no cents, totals included, so a total is the sum of the
- * boxes printed above it (same arithmetic as @kledg/law,
- * formulaires-liasse; cells.test.ts compares the two).
+ * boxes printed above it. The builders take the totals of the forms from
+ * the form rules of @kledg/law (formulaires-liasse) through lawForm.
  */
 export type CellValue =
   | { kind: 'amount'; euros: number }
@@ -95,9 +95,27 @@ export interface LiasseForm {
 }
 
 /**
+ * Millésime of the forms Kledg fills: the box codes of every builder are
+ * those of the 2026 forms (liasses 2050 and 2033, notices 2032-NOT-SD and
+ * 2033-NOT-SD 2026), and the form rules of @kledg/law are read for it.
+ */
+export const LIASSE_MILLESIME = 2026
+
+/**
+ * The result of a form rule of @kledg/law for LIASSE_MILLESIME; throws when
+ * the law does not hold the form, so a total is never computed locally.
+ */
+export function lawForm<T extends { available: boolean }>(result: T, form: string): Extract<T, { available: true }> {
+  if (!result.available) throw new Error(`Kledg ne connaît pas les règles du formulaire ${form} (millésime ${LIASSE_MILLESIME}).`)
+  return result as Extract<T, { available: true }>
+}
+
+/**
  * Cents to the nearest euro, half a euro counting for one; a negative amount
  * rounds like its absolute value (-2,50 gives -3), as ArrondiFiscal of
  * @kledg/law does.
+ * LAW-MISSING: the rounding of one amount to the euro (ArrondiFiscal is not
+ * exported), notice 2032-NOT-SD 2026, "Les arrondis fiscaux"; CGI art. 1649 undecies.
  */
 export function wholeEuros(cents: number): number {
   const abs = Math.abs(cents)

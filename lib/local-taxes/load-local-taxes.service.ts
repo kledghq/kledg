@@ -29,7 +29,7 @@ import {
   type CvaeComputation,
   type CvaeYearStatus,
 } from './cvae'
-import { annualize, annualizedByDays, cvaePeriodOf, type CvaePeriod } from './period'
+import { annualize, annualizedByDays, cvaePeriodOf, cvaeTurnoverFullYear, type CvaePeriod } from './period'
 import { LOCAL_TAX_SOURCES, type LocalTaxSource } from './sources'
 import { sumValueAdded, valueAddedFromBooks, type ValueAddedFromBooks } from './value-added'
 
@@ -170,7 +170,7 @@ async function cvaeYear(companyId: string, context: CompanyContext, year: number
   const period = cvaePeriodOf(year, context.fiscalYears, today)
   const books = status === 'in-force' ? await booksOf(companyId, period) : null
   const adjustmentsCents = adjustments.reduce((sum, a) => sum + a.amountCents, 0)
-  const turnoverAnnualCents = books && period ? annualize(books.turnoverCents, period) : null
+  const turnoverAnnualCents = books && period ? cvaeTurnoverFullYear(year, books.turnoverCents, period) : null
   const computation =
     books && turnoverAnnualCents !== null
       ? computeCvae({

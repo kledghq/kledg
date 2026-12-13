@@ -83,7 +83,7 @@ import { deficitCarryForward, goodwillAmortisation, longTermGainTax, patronageRe
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
 import { NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
-import { mulDivRound, PARENT_QUOTE_PART_BP, PARENT_SUBSIDIARY_MIN_STAKE_BP } from './rules'
+import { parentQuotePart, parentSubsidiaryStakeMet } from './rules'
 
 const debitBalance = (accounts: readonly AccountTotals[], test: (code: string) => boolean) =>
   accounts.filter((a) => test(a.code)).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
@@ -173,9 +173,9 @@ export function bookAdjustments(accounts: readonly AccountTotals[]): Adjustment[
   return out.filter((a): a is Adjustment => a !== null)
 }
 
-/** First and last acquisition days of the fonds commerciaux whose amortisation is deductible (CGI art. 39, 1, 2°, third paragraph, text in force from 2026-02-21). */
-export const DEDUCTIBLE_GOODWILL_FROM = '2022-01-01'
-export const DEDUCTIBLE_GOODWILL_TO = '2029-12-31'
+/** First acquisition day of the fonds commerciaux whose amortisation is deductible (CGI art. 39, 1, 2°, third paragraph). */
+// LAW-MISSING: start of the acquisition window (fonds acquired from 1 January 2022), CGI art. 39, 1, 2°, third paragraph (goodwillAmortisation gives only windowEnd)
+const DEDUCTIBLE_GOODWILL_FROM = '2022-01-01'
 
 /** A fonds commercial of the register (account 207) and its amortisation of the fiscal year. */
 export interface GoodwillAsset {
@@ -192,11 +192,9 @@ export interface GoodwillAsset {
  * force at the closing. It ran to 31 December 2025 until the loi de
  * finances pour 2026 (in force 2026-02-21) carried it to 31 December 2029,
  * so an exercice closed from 2026-01-01 to 2026-02-20 does not deduct the
- * amortisation of a fonds acquired after 2025. Without a closing day, the
- * window of the text in force.
+ * amortisation of a fonds acquired after 2025.
  */
-export function isDeductibleGoodwill(acquisitionDate: string, closing?: string): boolean {
-  if (!closing) return acquisitionDate >= DEDUCTIBLE_GOODWILL_FROM && acquisitionDate <= DEDUCTIBLE_GOODWILL_TO
+export function isDeductibleGoodwill(acquisitionDate: string, closing: string): boolean {
   const rule = goodwillAmortisation({ asOf: closing, acquiredOn: acquisitionDate, acquiredFromRelatedCompany: false })
   return rule.applicable && rule.deductible
 }
@@ -213,11 +211,11 @@ export function goodwillWindowEnd(closing: string): string | null {
  * Also returns the fonds whose amortisation is deductible, for the check
  * on the related-party exclusion Kledg cannot judge.
  */
-export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCents: number, closing?: string): { adjustments: Adjustment[]; deductible: GoodwillAsset[]; nonDeductible: GoodwillAsset[] } {
+export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCents: number, closing: string): { adjustments: Adjustment[]; deductible: GoodwillAsset[]; nonDeductible: GoodwillAsset[] } {
   const amortised = assets.filter((a) => a.yearCents > 0)
   const nonDeductible = amortised.filter((a) => !isDeductibleGoodwill(a.acquisitionDate, closing))
   const deductible = amortised.filter((a) => isDeductibleGoodwill(a.acquisitionDate, closing))
-  const windowEnd = closing ? goodwillWindowEnd(closing) : DEDUCTIBLE_GOODWILL_TO
+  const windowEnd = goodwillWindowEnd(closing)
   const amount = Math.min(nonDeductible.reduce((s, a) => s + a.yearCents, 0), Math.max(bookedCents, 0))
   if (amount <= 0) return { adjustments: [], deductible, nonDeductible }
   return {
@@ -232,7 +230,7 @@ export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCent
         amountCents: amount,
         form: { simplified: '318', normal: 'WE' },
         source: 'cgi39',
-        hint: `${windowEnd === '2025-12-31' ? 'Fonds acquis avant le 1er janvier 2022 ou après le 31 décembre 2025 (texte en vigueur à la clôture)' : windowEnd === null ? 'Fonds acquis avant que le texte n’admette la déduction' : 'Fonds acquis avant le 1er janvier 2022 ou après le 31 décembre 2029'} : ${nonDeductible.map((a) => a.label).join(', ')}. Leur amortissement n’est pas déductible (CGI, art. 39, 1, 2°).`,
+        hint: `${windowEnd === '2025-12-31' ? 'Fonds acquis avant le 1er janvier 2022 ou après le 31 décembre 2025 (texte en vigueur à la clôture)' : windowEnd === null ? 'Fonds acquis avant que le texte n’admette la déduction' : `Fonds acquis avant le 1er janvier 2022 ou après le ${new Date(`${windowEnd}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}`} : ${nonDeductible.map((a) => a.label).join(', ')}. Leur amortissement n’est pas déductible (CGI, art. 39, 1, 2°).`,
       },
     ],
   }
@@ -300,12 +298,12 @@ export interface SubsidiaryDividend {
  * la ligne XA"). Régime simplifié (2033-B-SD): the dividends on line 350,
  * the quote-part on line 330 (notice n° 2033).
  */
-export function parentSubsidiaryAdjustments(dividends: readonly SubsidiaryDividend[], regime: CorporateTaxRegime = 'simplified'): { adjustments: Adjustment[]; qualifying: SubsidiaryDividend[] } {
-  const qualifying = dividends.filter((d) => d.stakeBp >= PARENT_SUBSIDIARY_MIN_STAKE_BP && d.dividendsCents > 0)
+export function parentSubsidiaryAdjustments(closing: string, dividends: readonly SubsidiaryDividend[], regime: CorporateTaxRegime = 'simplified'): { adjustments: Adjustment[]; qualifying: SubsidiaryDividend[] } {
+  const qualifying = dividends.filter((d) => d.dividendsCents > 0 && parentSubsidiaryStakeMet(closing, d.stakeBp))
   const total = qualifying.reduce((s, d) => s + d.dividendsCents, 0)
   if (total === 0) return { adjustments: [], qualifying: [] }
   const names = qualifying.map((d) => `${d.name} (${(d.stakeBp / 100).toLocaleString('fr-FR')} %)`).join(', ')
-  const quotePart = mulDivRound(total, PARENT_QUOTE_PART_BP, 10_000)
+  const quotePart = parentQuotePart(closing, total)
   if (regime === 'normal') {
     return {
       qualifying,

@@ -502,10 +502,15 @@ function CarryBackCard({ view }: { view: CorporateTaxView }) {
           <h2>Report en arrière du déficit (formulaire 2039-SD)</h2>
         </CardTitle>
         <CardDescription>
-          Montants à reporter sur le formulaire 2039-SD, à joindre à la déclaration de résultat (CGI, art.&nbsp;220&nbsp;quinquies). Kledg calcule les montants, sans reproduire les cases du formulaire.
+          Montants à reporter sur le formulaire 2039-SD, à joindre à la déclaration de résultat (CGI, art.&nbsp;220&nbsp;quinquies). Les numéros de ligne sont ceux du formulaire.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        {form.notice && (
+          <Alert variant="destructive">
+            <AlertDescription>{form.notice}</AlertDescription>
+          </Alert>
+        )}
         <Table>
           <TableBody>
             {form.lines.map((line) => (

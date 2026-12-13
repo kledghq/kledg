@@ -1,8 +1,6 @@
 /**
- * French VAT rates by territory and by day. Pure module without imports
- * (the forms use it): the levels are held here and compared with
- * `vatRates` of @kledg/law in the tests, so a change of rate in the law
- * fails the tests until this table follows.
+ * French VAT rates by territory and by day, from `vatRates` of @kledg/law
+ * (named import: the forms use it too).
  *
  * Three territories apply French VAT at their own rates:
  * - mainland France: 20 %, 10 %, 5,5 %, and 2,1 % for the operations the
@@ -32,51 +30,37 @@
  * territory is refused (isFrenchVatRate, amounts.ts).
  */
 
+import { vatRates } from '@kledg/law'
+
 export type VatTerritory = 'mainland' | 'corsica' | 'overseas'
 
-interface RateVersion {
-  /** First day of the version (yyyy-mm-dd). */
-  from: string
-  ratesBp: Record<VatTerritory, readonly number[]>
-}
-
-/**
- * Versions of the rates, oldest first. The levels have not moved since
- * 2014-01-01 (20 % and 10 % replaced 19,6 % and 7 % that day); earlier days
- * are not held, as in @kledg/law.
- */
-const VERSIONS: readonly RateVersion[] = [
-  {
-    from: '2014-01-01',
-    ratesBp: {
-      mainland: [2000, 1000, 550, 210, 0],
-      corsica: [2000, 1300, 1000, 550, 210, 90, 0],
-      overseas: [850, 210, 175, 105, 0],
-    },
-  },
-]
-
-/** First day the rates are held for. */
-export const VAT_RATES_HELD_FROM = VERSIONS[0].from
+/** First day the rates are held for by @kledg/law (20 % and 10 % replaced 19,6 % and 7 % that day). */
+export const VAT_RATES_HELD_FROM = '2014-01-01'
 
 const TERRITORIES: readonly VatTerritory[] = ['mainland', 'corsica', 'overseas']
 
-function versionOn(day: string): RateVersion | null {
-  let found: RateVersion | null = null
-  for (const version of VERSIONS) if (version.from <= day) found = version
-  return found
-}
+// LAW-MISSING: before 2027 the 2,1 % rate is set article by article (CGI art. 281 quater to 281 nonies, 296, 297), not in the general levels of vatRates; Kledg also keeps 0 for the lines without VAT, which the law names only from 2027 (CIBS art. L213-151)
+const BEFORE_2027_BP = [210, 0]
+const CIBS_FROM = '2027-01-01'
+// LAW-MISSING: particular rates of Corsica (13 % and 0,9 %) from 2026-09-01 to 2026-12-31, CGI art. 297 (LEGI holds no version in force then)
+const CORSICA_PARTICULAR_BP = [1300, 90]
+const CORSICA_GAP = { from: '2026-09-01', to: '2026-12-31' }
 
 /** Rates in force in a territory on a day (basis points, highest first); null before the first version held. */
 export function vatRatesOfTerritory(territory: VatTerritory, day: string): readonly number[] | null {
-  return versionOn(day)?.ratesBp[territory] ?? null
+  const rule = vatRates({ asOf: day, territory })
+  if (!rule.applicable) return null
+  const rates = [rule.normalBp, rule.intermediateBp, rule.reducedBp, ...(rule.superReducedBp === undefined ? [] : [rule.superReducedBp]), ...(rule.zeroBp === undefined ? [] : [rule.zeroBp]), ...(rule.particularBp ?? [])]
+  if (day < CIBS_FROM) rates.push(...BEFORE_2027_BP)
+  if (territory === 'corsica' && rule.particularBp === undefined && day >= CORSICA_GAP.from && day <= CORSICA_GAP.to) rates.push(...CORSICA_PARTICULAR_BP)
+  return [...new Set(rates)].sort((x, y) => y - x)
 }
 
 /** Every French rate in force on a day, all territories together, highest first; null before the first version held. */
 export function frenchVatRatesOn(day: string): number[] | null {
-  const version = versionOn(day)
-  if (!version) return null
-  return [...new Set(TERRITORIES.flatMap((t) => version.ratesBp[t]))].sort((a, b) => b - a)
+  const byTerritory = TERRITORIES.map((t) => vatRatesOfTerritory(t, day))
+  if (byTerritory.some((rates) => rates === null)) return null
+  return [...new Set(byTerritory.flatMap((rates) => rates ?? []))].sort((a, b) => b - a)
 }
 
 /**
