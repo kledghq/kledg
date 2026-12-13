@@ -203,18 +203,22 @@ describe('interest of the partners’ current accounts (CGI art. 39, 1, 3°)', (
   })
 })
 
-describe('carry-back: the profit distributed or exempt leaves the ceiling (CGI art. 220 quinquies)', () => {
+describe('carry-back: the profit distributed or paid with credits leaves the ceiling (CGI art. 220 quinquies)', () => {
   function input(over: Partial<ComputeInput> = {}): ComputeInput {
     return { regime: 'normal', closingDate: CLOSING, duration: YEAR, accountingResultCents: 0, adjustments: [], credits: [], deficitsOpeningCents: 0, turnoverCents: 500_000 * EUR, capitalPaidUp: true, naturalPersons75: true, ...over }
   }
   const previous = { profitCents: 200_000 * EUR, reducedRate: true, ceilingCents: reducedRateCeiling('2025-12-31'), closingDate: '2025-12-31' }
 
-  it('carries back within the previous profit less what was distributed or excluded', () => {
+  it('carries back within the previous profit less what was distributed and the undistributed share of the profit paid with credits', () => {
     for (const [deficit, profit, distributed, excluded, back, forward] of [
       [300_000, 200_000, 50_000, 0, 150_000, 150_000],
-      [300_000, 200_000, 50_000, 30_000, 120_000, 180_000],
+      // 30 000 € paid with credits: 30 000 x 150 000 / 200 000 = 22 500 € come off (BOI-IS-DEF-20-10 § 180); 120 000 € before 0.8.0
+      [300_000, 200_000, 50_000, 30_000, 127_500, 172_500],
       [300_000, 200_000, 250_000, 0, 0, 300_000],
       [30_000_000, 25_000_000, 1_000_000, 500_000, 1_000_000, 29_000_000],
+      // Above 2^31 cents: 40 000 000 € of profit, 30 000 000 € distributed, 8 000 000 € paid with credits (2 000 000 € off); the 1 000 000 € cap
+      [3_000_000, 40_000_000, 30_000_000, 8_000_000, 1_000_000, 2_000_000],
+      [300_000, 400_000, 300_000, 200_000, 50_000, 250_000],
       [800_000, 30_000_000, 29_500_000, 0, 500_000, 300_000],
     ] as const) {
       const c = computeCorporateTax(input({ accountingResultCents: -deficit * EUR, carryBack: { requestedCents: deficit * EUR, distributedCents: distributed * EUR, excludedCents: excluded * EUR, previous: { ...previous, profitCents: profit * EUR } } }))
@@ -226,24 +230,27 @@ describe('carry-back: the profit distributed or exempt leaves the ceiling (CGI a
   it('gives the figures of form 2039-SD in whole euros', () => {
     const c = computeCorporateTax(input({ accountingResultCents: -300_000 * EUR, carryBack: { requestedCents: 300_000 * EUR, distributedCents: 50_000 * EUR, excludedCents: 30_000 * EUR, previous } }))
     const form = carryBackForm2039(c.carryBack, CLOSING)
+    // The créance pays the IS of the exercices closed from 2027-01-01 to 2031-12-31, then is refunded (carryBackClaimUse, carryBackClaimRefund)
+    expect(form?.useFrom).toBe('2027-01-01')
     expect(form?.refundAfter).toBe('2031-12-31')
-    // form2039 (millésime 2027): 42 500 € of the previous profit in the 15 % column, 157 500 € in the 25 % column with the
-    // 50 000 € distributed and the 30 000 € paid with credits; line 7 keeps 30 000 x 107 500 / 157 500 = 20 476 of the latter
+    // form2039 (millésime 2027): 42 500 € of the previous profit in the 15 % column, 157 500 € in the 25 % column; the
+    // 50 000 € distributed and the 30 000 € paid with credits shared in proportion (39 375 € and 23 625 € in the 25 % column);
+    // line 7 keeps the undistributed share of the latter, 17 718 + 4 780 (the form reads the profit back from the tax, in whole euros)
     expect(Object.fromEntries(form!.lines.map((l) => [l.id, l.euros]))).toEqual({
       deficit: 300_000,
       'previous-profit': 200_000,
       distributed: 50_000,
-      excluded: 20_476,
-      'imputation-base': 129_524,
+      excluded: 22_498,
+      'imputation-base': 127_502,
       'legal-cap': 1_000_000,
-      'carried-back': 129_524,
-      'carried-forward': 170_476,
-      // 87 024 x 25 % + 42 500 x 15 %
-      receivable: 28_131,
+      'carried-back': 127_502,
+      'carried-forward': 172_498,
+      // 100 407 x 25 % + 27 095 x 15 %
+      receivable: 29_166,
     })
-    // The worksheet (carryBack of @kledg/law) takes off the whole 30 000 €: the card says so
-    expect(c.carryBack?.carriedBackCents).toBe(120_000 * EUR)
-    expect(form?.notice).toContain('ligne 7')
+    // The worksheet (carryBack of @kledg/law, fixed in 0.8.0) agrees with the form but for its euro rounding: no notice any more
+    expect(c.carryBack?.carriedBackCents).toBe(127_500 * EUR)
+    expect(form?.notice).toBeNull()
     // A closing whose millésime @kledg/law does not hold: no lines, a notice
     const old = carryBackForm2039(c.carryBack, '2025-12-31')
     expect(old).toMatchObject({ lines: [], notice: expect.stringContaining('millésime 2026') })

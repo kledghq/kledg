@@ -1,35 +1,37 @@
 /**
  * Income tax of the household (impôt sur le revenu), on plain values, for
- * the remuneration simulator (docs/remuneration-dividendes.md). Pure, no
- * imports but the rules.
+ * the remuneration simulator (docs/remuneration-dividendes.md), from the
+ * rules of @kledg/law (named imports: the page imports this module too).
+ * The tax on the incomes of a year is computed the year after: `taxDay`
+ * gives the day whose versions are read (each version of CGI art. 197
+ * holds the scale of the incomes of the year before).
  *
- * - CGI art. 197, I, 1: progressive scale per part of quotient familial
- *   (RULES.incomeTax.brackets), the tax of one part multiplied by the
- *   parts.
- * - CGI art. 197, I, 2: the advantage of the half parts above the base
- *   parts (1 for a single person, 2 for a couple taxed jointly) is capped
- *   per half part (plafonnement du quotient familial). The simulator takes
- *   the base parts from the parts typed: 2 when there are at least 2, else
- *   1 (a single parent's extra half part has its own cap, not modelled).
- * - CGI art. 197, I, 4: décote for a small tax.
- * - CGI art. 83, 3°: salaries (and, through art. 62, the pay of a majority
- *   gérant) after a 10 % deduction for professional expenses, within a
- *   minimum and a maximum per person.
- *
- * - CGI art. 1657, 1 (LEGIARTI000051219510): the base is rounded to the
- *   nearest euro, 0,50 € counted as 1.
- * - CGI art. 223 sexies (LEGIARTI000036427364): the contribution
- *   exceptionnelle sur les hauts revenus, on the revenu fiscal de référence
- *   (highIncomeContribution), with the smoothing of an exceptional income
- *   (II, 1) when the reference incomes of the two previous years are given.
+ * - CGI art. 194 (familyQuotientParts): the parts of quotient familial from
+ *   the family situation and the children, joint taxation for a married or
+ *   PACS couple.
+ * - CGI art. 197, I (incomeTaxByScale): scale per part, cap of the quotient
+ *   familial, décote.
+ * - CGI art. 83, 3° (flatRateExpenseDeduction): salaries (and, through art.
+ *   62, the pay of a majority gérant) after the 10 % deduction for
+ *   professional expenses, within its minimum and maximum.
+ * - CGI art. 1657, 1 (directTaxRounding): the base rounded to the nearest
+ *   euro, 0,50 € counted as 1.
+ * - CGI art. 223 sexies (highIncomeContribution): the contribution
+ *   exceptionnelle sur les hauts revenus on the revenu fiscal de référence,
+ *   with the smoothing of an exceptional income (II, 1) when the reference
+ *   incomes of the two previous years are given.
  * - CGI art. 224 (LEGIARTI000053561826): the contribution différentielle sur
- *   les hauts revenus, from the incomes of 2025 (differentialContribution).
+ *   les hauts revenus, from the incomes of 2025 (differentialContribution),
+ *   local: @kledg/law holds no rule for it.
  *
- * Not modelled: reductions and credits, the single parent half part cap,
- * the change of family situation of 223 sexies, II, 2 and the exceptional
- * income of art. 224, II, ninth paragraph (counted for a quarter).
+ * Not modelled: reductions and credits, the half parts of CGI art. 195, the
+ * special caps of art. 197, I, 2, the change of family situation of 223
+ * sexies, II, 2 and the exceptional income of art. 224, II, ninth paragraph
+ * (counted for a quarter).
  */
 
+import { familyQuotientParts, flatRateExpenseDeduction, highIncomeContribution as lawHighIncomeContribution, incomeTaxByScale, type FamilySituation } from '@kledg/law'
+import { held, roundTaxToEuro } from '@/lib/corporate-tax/rules'
 import { RULES } from './rules'
 
 /** a x b / c rounded half away from zero (BigInt, exact for any amount). */
@@ -46,30 +48,20 @@ export function mulDiv(a: number, b: number, c: number): number {
 /** A rate in basis points of an amount, rounded to the cent. */
 export const rate = (cents: number, bp: number) => mulDiv(cents, bp, 10_000)
 
+/** The day the tax on the incomes of `incomeYear` is computed: the end of the year after, whose versions hold its scale and amounts. */
+export const taxDay = (incomeYear: number) => `${incomeYear + 1}-12-31`
+
+/** The year of the incomes whose scale the version of CGI art. 197 in force on `asOf` holds: the year before the version took effect. */
+export function scaleIncomeYear(asOf: string): number | null {
+  const scale = incomeTaxByScale({ asOf, taxableIncomeCents: 0, parts: 1, jointTaxation: false })
+  const from = scale.applicable ? /(\d{4})_\d{2}_\d{2}$/.exec(scale.version) : null
+  return from ? Number(from[1]) - 1 : null
+}
+
 /** Taxable salary after the 10 % deduction for professional expenses (CGI art. 83, 3°), within its minimum and maximum. */
-export function salaryAfterDeduction(taxableSalaryCents: number): number {
+export function salaryAfterDeduction(taxableSalaryCents: number, asOf: string): number {
   if (taxableSalaryCents <= 0) return 0
-  const { deductionBp, deductionMinCents, deductionMaxCents } = RULES.incomeTax
-  const deduction = Math.min(Math.max(rate(taxableSalaryCents, deductionBp), deductionMinCents), deductionMaxCents)
-  return Math.max(taxableSalaryCents - deduction, 0)
-}
-
-/** Tax of one part on an income per part, by the progressive scale (cents). */
-function scaleTax(incomePerPartCents: number): number {
-  let tax = 0
-  for (const bracket of RULES.incomeTax.brackets) {
-    if (incomePerPartCents <= bracket.fromCents) break
-    const upper = bracket.toCents === null ? incomePerPartCents : Math.min(incomePerPartCents, bracket.toCents)
-    tax += rate(upper - bracket.fromCents, bracket.rateBp)
-  }
-  return tax
-}
-
-/** Tax of a household by the scale, with `parts` parts, before the cap of the quotient familial. */
-function taxWithParts(incomeCents: number, parts: number): number {
-  const quarters = Math.round(parts * 4)
-  const perPart = mulDiv(incomeCents, 4, quarters)
-  return mulDiv(scaleTax(perPart), quarters, 4)
+  return held(flatRateExpenseDeduction({ asOf, payCents: taxableSalaryCents }), 'la déduction de 10 % pour frais professionnels (CGI, art. 83)', asOf).netCents
 }
 
 export interface IncomeTaxResult {
@@ -85,56 +77,78 @@ export interface IncomeTaxResult {
   capped: boolean
 }
 
-/** Income tax of a household with `parts` parts on its net taxable income (scale, quotient familial cap, décote). */
-export function incomeTax(netTaxableIncomeCents: number, parts: number): IncomeTaxResult {
+/** Income tax of a household on its net taxable income (scale, quotient familial cap, décote; CGI art. 197, I). */
+export function incomeTax(netTaxableIncomeCents: number, household: Household, asOf: string): IncomeTaxResult {
   // CGI art. 1657, 1: rounded to the nearest euro, the half counted as 1.
-  const income = Math.max(Math.floor((netTaxableIncomeCents + 50) / 100) * 100, 0)
-  const baseParts = parts >= 2 ? 2 : 1
-  const full = taxWithParts(income, parts)
-  const base = taxWithParts(income, baseParts)
-  const halfParts = Math.round((parts - baseParts) * 2)
-  const cap = base - halfParts * RULES.incomeTax.quotientCapPerHalfPartCents
-  const capped = halfParts > 0 && cap > full
-  const gross = capped ? cap : full
-  const { decoteSingleCents, decoteCoupleCents, decoteBp } = RULES.incomeTax
-  const threshold = baseParts === 2 ? decoteCoupleCents : decoteSingleCents
-  // Décote (CGI art. 197, I, 4): 897 € (1 483 € for a couple) minus 45,25 % of the tax, so none from a tax of 1 982 € (3 277 €).
-  const decote = gross > 0 ? Math.min(Math.max(threshold - rate(gross, decoteBp), 0), gross) : 0
-  const perPart = mulDiv(income, 4, Math.round(parts * 4))
-  const reached = RULES.incomeTax.brackets.filter((b) => perPart > b.fromCents)
+  const income = Math.max(roundTaxToEuro(netTaxableIncomeCents, asOf), 0)
+  const r = held(incomeTaxByScale({ asOf, taxableIncomeCents: income, parts: household.parts, jointTaxation: household.joint }), 'le barème de l’impôt sur le revenu (CGI, art. 197)', asOf)
   return {
     taxableIncomeCents: income,
-    grossTaxCents: gross,
-    decoteCents: Math.max(decote, 0),
-    taxCents: Math.max(gross - Math.max(decote, 0), 0),
-    marginalRateBp: reached.length ? reached[reached.length - 1].rateBp : 0,
-    capped,
+    grossTaxCents: r.grossTaxCents,
+    decoteCents: r.discountCents,
+    taxCents: r.taxCents,
+    marginalRateBp: Math.round(r.marginalRate * 10_000),
+    capped: r.quotientCapApplied,
   }
 }
 
-/** Whether the simulator reads the household as a couple taxed jointly: two parts or more (as the base parts of the scale). */
-export const jointTaxation = (parts: number) => parts >= 2
+/** Family of the household as the simulator takes it (CGI art. 6 and 194 to 196 B). */
+export interface HouseholdInputs {
+  familySituation?: FamilySituation
+  children?: number
+  alternatingChildren?: number
+  livesAlone?: boolean
+  /** Parts typed in a scenario saved before the family situation was asked. */
+  householdParts?: number
+  dependents?: number
+}
+
+export interface Household {
+  situation: FamilySituation
+  mainChildren: number
+  alternatingChildren: number
+  livesAlone: boolean
+  /** Parts of quotient familial (CGI art. 194, from @kledg/law). */
+  parts: number
+  /** Married or PACS partners taxed jointly. */
+  joint: boolean
+  /** Persons in charge for the contribution différentielle (CGI art. 224, III, 2°): the number typed, else the children. */
+  dependents: number
+  /** The situation was read back from the parts of an older scenario: the page asks to check it. */
+  fromSavedParts: boolean
+}
 
 /**
- * Contribution exceptionnelle sur les hauts revenus of a household (CGI art.
- * 223 sexies, I, 1) on its revenu fiscal de référence: 3 % of the part from
- * 250 000 € to 500 000 € and 4 % above; thresholds doubled for a couple
- * taxed jointly. To the cent; the smoothing of II is not applied.
+ * The household of a simulation: its parts by CGI art. 194 on `asOf`. A scenario saved with parts only (before the
+ * family situation was asked) is read as a couple from two parts and its extra parts as children; the simulation
+ * says so.
  */
-export function highIncomeContribution(referenceIncomeCents: number, joint: boolean, smoothing?: HighIncomeSmoothing): number {
-  const { lowerCents, upperCents, lowerRateBp, upperRateBp, jointFactor } = RULES.incomeTax.highIncome
-  const factor = joint ? jointFactor : 1
-  const lower = lowerCents * factor
-  const upper = upperCents * factor
-  const scale = (income: number) => rate(Math.max(Math.min(income, upper) - lower, 0), lowerRateBp) + rate(Math.max(income - upper, 0), upperRateBp)
-  const income = Math.max(referenceIncomeCents, 0)
-  if (smoothing && smoothingApplies(income, joint, smoothing)) {
-    // II, 1: the part above the average of the two previous years is halved and added to it; the contribution
-    // so obtained is doubled. The average and the half are kept to the cent, as the law library does.
-    const average = mulDiv(smoothing.previousYearCents + smoothing.yearBeforeCents, 1, 2)
-    return 2 * scale(average + mulDiv(income - average, 1, 2))
-  }
-  return scale(income)
+export function householdOf(inputs: HouseholdInputs, asOf: string): Household {
+  const fromSavedParts = inputs.familySituation === undefined && inputs.householdParts !== undefined
+  const situation: FamilySituation = inputs.familySituation ?? (fromSavedParts && (inputs.householdParts ?? 1) >= 2 ? 'married' : 'single')
+  const mainChildren = inputs.children ?? (fromSavedParts ? childrenFromSavedParts(inputs.householdParts ?? 1) : 0)
+  const alternatingChildren = inputs.alternatingChildren ?? 0
+  const livesAlone = situation !== 'married' && (inputs.livesAlone ?? false)
+  const q = held(familyQuotientParts({ asOf, situation, mainChildren, alternatingChildren, livesAlone }), 'le quotient familial (CGI, art. 194)', asOf)
+  return { situation, mainChildren, alternatingChildren, livesAlone, parts: q.parts, joint: situation === 'married', dependents: inputs.dependents ?? mainChildren + alternatingChildren, fromSavedParts }
+}
+
+/**
+ * Contribution exceptionnelle sur les hauts revenus of a household (CGI art. 223 sexies) on its revenu fiscal de
+ * référence, smoothed (II, 1) when the two previous years are given. To the cent.
+ */
+export function highIncomeContribution(referenceIncomeCents: number, joint: boolean, asOf: string, smoothing?: HighIncomeSmoothing) {
+  const r = held(
+    lawHighIncomeContribution({
+      asOf,
+      referenceIncomeCents: Math.max(referenceIncomeCents, 0),
+      jointTaxation: joint,
+      ...(smoothing && { previousYearIncomeCents: smoothing.previousYearCents, yearBeforeIncomeCents: smoothing.yearBeforeCents, liableBothPreviousYears: smoothing.liableBothYears }),
+    }),
+    'la contribution exceptionnelle sur les hauts revenus (CGI, art. 223 sexies)',
+    asOf,
+  )
+  return { contributionCents: r.contributionCents, withoutSmoothingCents: r.withoutSmoothingCents, smoothed: r.smoothingApplies }
 }
 
 /** Revenus fiscaux de référence of the two previous years (CGI art. 223 sexies, II). */
@@ -145,25 +159,8 @@ export interface HighIncomeSmoothing {
   liableBothYears: boolean
 }
 
-/**
- * The smoothing of CGI art. 223 sexies, II, 1 applies: the income of the year is at least one and a half times
- * the average of the two previous years, each of them was at most 250 000 € (500 000 € taxed jointly), and the
- * household was liable to the income tax both years.
- */
-export function smoothingApplies(referenceIncomeCents: number, joint: boolean, smoothing: HighIncomeSmoothing): boolean {
-  const { lowerCents, jointFactor } = RULES.incomeTax.highIncome
-  const lower = lowerCents * (joint ? jointFactor : 1)
-  const sum = smoothing.previousYearCents + smoothing.yearBeforeCents
-  // income >= 1,5 x (sum / 2), i.e. 4 x income >= 3 x sum, exact.
-  return smoothing.liableBothYears && smoothing.previousYearCents <= lower && smoothing.yearBeforeCents <= lower && BigInt(referenceIncomeCents) * BigInt(4) >= BigInt(sum) * BigInt(3)
-}
-
-/**
- * Dependants of a household estimated from its parts (CGI art. 194): half a part for each of the first two
- * dependants, a whole part from the third, above the base parts (1, or 2 for a couple). An estimate: invalidity
- * and a single parent's half parts are not told apart.
- */
-export function dependentsFromParts(parts: number): number {
+/** Children of a scenario saved with parts only: the parts above one (two for a couple) read back by CGI art. 194. */
+function childrenFromSavedParts(parts: number): number {
   const extraQuarters = Math.max(Math.round(parts * 4) - (parts >= 2 ? 8 : 4), 0)
   return extraQuarters <= 4 ? Math.floor(extraQuarters / 2) : 2 + Math.floor((extraQuarters - 4) / 4)
 }
@@ -186,10 +183,10 @@ export interface DifferentialContributionInput {
  * 12 500 € for a couple (III, 2°), when positive. To the cent.
  */
 export function differentialContribution(input: DifferentialContributionInput): number {
-  const { rateBp, decoteCeilingCents, decoteRateBp, perDependentCents, coupleCents } = RULES.incomeTax.differential
-  const { lowerCents, jointFactor } = RULES.incomeTax.highIncome
+  // LAW-MISSING: the contribution différentielle sur les hauts revenus (above 250 000 € or 500 000 € of revenu de référence, 20 % of it less the income tax, the contribution of art. 223 sexies, 1 500 € per dependant and 12 500 € for a couple; décote up to 330 000 € or 660 000 €), CGI art. 224
+  const { thresholdCents, jointFactor, rateBp, decoteCeilingCents, decoteRateBp, perDependentCents, coupleCents } = RULES.incomeTax.differential
   const factor = input.joint ? jointFactor : 1
-  const threshold = lowerCents * factor
+  const threshold = thresholdCents * factor
   const income = input.referenceIncomeCents
   if (income <= threshold) return 0
   const full = rate(income, rateBp)

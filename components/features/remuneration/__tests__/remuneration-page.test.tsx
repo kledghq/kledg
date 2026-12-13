@@ -39,7 +39,7 @@ const INPUTS: RemunerationInputs = {
   shareBp: 10_000,
   premiumsCents: 0,
   currentAccountCents: 0,
-  householdParts: 1,
+  familySituation: 'single',
   otherIncomeCents: 0,
   dividendTaxation: 'best',
   distributionBp: 10_000,
@@ -133,12 +133,12 @@ describe('RemunerationPage', () => {
     // Not the questions of a non salarié
     expect(screen.queryByLabelText(/Part du capital détenue par votre conjoint/)).not.toBeInTheDocument()
     expect(screen.getByLabelText('Taux d’accidents du travail notifié')).toHaveValue('0,75')
-    expect(screen.getByText(/Le taux d’accidents du travail est indicatif/)).toBeInTheDocument()
+    expect(screen.getAllByText(/un choix de Kledg et non une valeur légale/)[0]).toBeInTheDocument()
     await user.type(screen.getByLabelText('Effectif de la société'), '60')
     const rate = screen.getByLabelText('Taux d’accidents du travail notifié')
     await user.clear(rate)
     await user.type(rate, '1,2')
-    await waitFor(() => expect(screen.queryByText(/Le taux d’accidents du travail est indicatif/)).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText(/Kledg retient 0,75\s% tant que le taux notifié/)).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: /Revenir aux chiffres des comptes/ })).toBeInTheDocument()
   })
 
@@ -159,7 +159,8 @@ describe('RemunerationPage', () => {
     const user = userEvent.setup()
     renderAs('accountant')
     await screen.findByText('Simulation indicative, pas un conseil')
-    expect(screen.getByText(/Vide\s: 0, d’après les parts/)).toBeInTheDocument()
+    expect(screen.getByText(/Vide\s: 0, les enfants saisis/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Situation de famille')).toBeInTheDocument()
     await user.type(screen.getByLabelText(/Autres montants du revenu fiscal de référence/), '1500')
     await user.type(screen.getByLabelText(/Personnes à charge/), '2')
     await user.type(screen.getByLabelText(/Revenu fiscal de référence de l’année précédente/), '120000')

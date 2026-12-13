@@ -17,7 +17,7 @@ import { bookAdjustments, manualAdjustments, parentSubsidiaryAdjustments } from 
 import { corporateTaxChecks, isReliable, type CheckInput } from '../checks'
 import { computeCorporateTax, eligibilityOf, type Adjustment, type ComputeInput } from '../compute'
 import { corporateTaxDeadlineTarget, corporateTaxPageOf } from '../deadline-links'
-import { annualize, deficitCap, durationOf, mulDivRound, prorate, roundToEuro, taxAtRates } from '../rules'
+import { annualize, deficitCap, durationOf, mulDivRound, prorate, roundTaxToEuro, roundToEuro, taxAtRates } from '../rules'
 
 const YEAR = durationOf('2026-01-01', '2026-12-31')
 const k = (euros: number) => Math.round(euros * 100)
@@ -59,9 +59,18 @@ describe('durations and prorata (CGI art. 219, I: "par période de douze mois")'
     expect(mulDivRound(5, 1, 2)).toBe(3)
     expect(mulDivRound(-5, 1, 2)).toBe(-3)
     expect(mulDivRound(99_999_999_999_999, 12, 7)).toBe(171_428_571_428_570)
-    expect(roundToEuro(123_450)).toBe(123_500)
-    expect(roundToEuro(123_449)).toBe(123_400)
-    expect(roundToEuro(-150)).toBe(-200)
+    // CGI art. 1649 undecies (taxBaseRounding): a negative amount like its absolute value, above 2^31 cents too
+    expect(roundToEuro(123_450, '2026-12-31')).toBe(123_500)
+    expect(roundToEuro(123_449, '2026-12-31')).toBe(123_400)
+    expect(roundToEuro(-150, '2026-12-31')).toBe(-200)
+    expect(roundToEuro(-249, '2026-12-31')).toBe(-200)
+    expect(roundToEuro(300_000_000_050, '2026-12-31')).toBe(300_000_000_100)
+    expect(roundToEuro(-300_000_000_050, '2026-12-31')).toBe(-300_000_000_100)
+    // CGI art. 1657, 1 (directTaxRounding from 2023): the tax itself
+    expect(roundTaxToEuro(123_450, '2026-12-31')).toBe(123_500)
+    expect(roundTaxToEuro(123_449, '2021-12-31')).toBe(123_400)
+    // Before the first text of art. 1649 undecies @kledg/law holds (2002-03-31): no silent rounding
+    expect(() => roundToEuro(150, '2001-12-31')).toThrow(/Kledg ne connaît pas/)
   })
 })
 
@@ -256,7 +265,7 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
 
   it('quarters the reference IS, rounded to the euro', () => {
     expect(referenceTax(ref(60_000), '2027-03-15')).toBe(k(10_750))
-    expect(quarterOf(k(10_750))).toBe(k(2_688))
+    expect(quarterOf(k(10_750), '2027-03-15')).toBe(k(2_688))
     // The reference profit is brought to twelve months (§ 60)
     expect(referenceTax(ref(30_000, { duration: durationOf('2026-01-01', '2026-06-30') }), '2027-03-15')).toBe(k(10_750))
   })

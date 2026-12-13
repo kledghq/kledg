@@ -171,7 +171,7 @@ describe.skipIf(!available)('rémunération et dividendes (PostgreSQL)', () => {
     expect(view.passCents).toBe(k(48_060))
     const y2025 = await load.loadRemuneration(books.companyId, { inputs: JSON.stringify({ ceilingYear: 2025 }) }, { now: NOW })
     expect(y2025.passCents).toBe(k(47_100))
-    expect(y2025.simulation?.notes.join(' ')).toContain('SMIC de 2025')
+    expect(y2025.simulation?.notes.join(' ')).toMatch(/SMIC, .*impôt sur le revenu de 2025/)
     expect(view.statusReason).toContain('assimilé salarié')
     expect(view.shareholders).toEqual([expect.objectContaining({ name: 'Claire Martin', shareBp: 10_000, natural: true })])
     expect(view.checks.join(' ')).toContain('644 et 646')

@@ -23,7 +23,7 @@
  * points of a percent (500 = 5 %), as lib/group reads them.
  */
 
-import { carryBack, corporateTax, deficitCarryForward, dividendCostShare, lastInstalmentMinimum, parentSubsidiaryRegime, socialContribution, type ExerciceLength } from '@kledg/law'
+import { carryBack, corporateTax, deficitCarryForward, directTaxRounding, dividendCostShare, lastInstalmentMinimum, parentSubsidiaryRegime, socialContribution, taxBaseRounding, type ExerciceLength } from '@kledg/law'
 
 const DAY_MS = 86_400_000
 
@@ -70,8 +70,24 @@ export function annualize(cents: number, duration: FiscalYearDuration): number {
   return mulDivRound(cents, 365, duration.days)
 }
 
-/** Rounded to the euro, 0,50 € and more counting for one (the forms are filled in whole euros). */
-export function roundToEuro(cents: number): number {
+/**
+ * A tax base rounded to the euro, 0,50 € counting for one, a negative
+ * amount like its absolute value (CGI art. 1649 undecies, `taxBaseRounding`;
+ * the forms are filled in whole euros). `asOf`: the closing day.
+ */
+export function roundToEuro(cents: number, asOf: string): number {
+  return held(taxBaseRounding({ asOf, amountCents: cents }), 'l’arrondi des bases d’imposition (CGI, art. 1649 undecies)', asOf).roundedCents
+}
+
+/**
+ * An amount of tax (IS, contribution, credit or reduction) rounded to the
+ * euro, 0,50 € counting for one (CGI art. 1657, 1, fourth paragraph,
+ * `directTaxRounding`). `asOf`: the closing day.
+ */
+export function roundTaxToEuro(cents: number, asOf: string): number {
+  const rule = directTaxRounding({ asOf, amountCents: cents })
+  if (rule.applicable) return rule.roundedCents
+  // LAW-MISSING: the versions of CGI art. 1657, 1 before 2023 (the cotisations of direct taxes rounded to the nearest euro, 0,50 counting for one), CGI art. 1657, 1
   return mulDivRound(cents, 1, 100) * 100
 }
 
@@ -135,7 +151,7 @@ export function corporateTaxRates(asOf: string): { normalBp: number; reducedBp: 
 /** Profit taxed at the reduced rate for a fiscal year of `duration` (42 500 € per twelve months, art. 219, I, b), rounded to the euro. */
 export function reducedRateCeiling(asOf: string, duration: FiscalYearDuration = { months: 12, days: 365 }): number {
   const rule = held(corporateTax({ asOf, taxableProfitCents: 0, turnoverCents: 0, length: lengthOf(duration), capitalFullyPaidUp: true, heldByNaturalPersons75: true }), 'le plafond du taux réduit de l’impôt sur les sociétés (CGI, art. 219, I, b)', asOf)
-  return roundToEuro(rule.reducedRateCeilingCents)
+  return roundToEuro(rule.reducedRateCeilingCents, asOf)
 }
 
 /** Whether the chiffre d'affaires of the year, brought to twelve months, allows the reduced rate (art. 219, I, b). */
@@ -184,7 +200,7 @@ export function lastAcompteFloor(asOf: string, turnoverTwelveMonthsCents: number
 /**
  * IS at the rates of art. 219, I in force on `asOf` on a taxable profit,
  * with the reduced rate up to `ceilingCents` when eligible. Each tax is
- * rounded to the euro, 0,50 € counting for one (CGI art. 1657, 1 bis; the
+ * rounded to the euro, 0,50 € counting for one (CGI art. 1657, 1, `roundTaxToEuro`; the
  * 2065 and the relevé de solde 2572 are filled in whole euros, #141).
  */
 export function taxAtRates(asOf: string, profitCents: number, reducedRate: boolean, ceilingCents: number): { reducedBaseCents: number; normalBaseCents: number; reducedTaxCents: number; normalTaxCents: number; taxCents: number } {
@@ -192,8 +208,8 @@ export function taxAtRates(asOf: string, profitCents: number, reducedRate: boole
   const profit = Math.max(profitCents, 0)
   const reducedBaseCents = reducedRate ? Math.min(profit, ceilingCents) : 0
   const normalBaseCents = profit - reducedBaseCents
-  const reducedTaxCents = roundToEuro(applyRate(reducedBaseCents, rates.reducedBp))
-  const normalTaxCents = roundToEuro(applyRate(normalBaseCents, rates.normalBp))
+  const reducedTaxCents = roundTaxToEuro(applyRate(reducedBaseCents, rates.reducedBp), asOf)
+  const normalTaxCents = roundTaxToEuro(applyRate(normalBaseCents, rates.normalBp), asOf)
   return { reducedBaseCents, normalBaseCents, reducedTaxCents, normalTaxCents, taxCents: reducedTaxCents + normalTaxCents }
 }
 

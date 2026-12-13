@@ -242,7 +242,7 @@ describe('2054-SD column 4 and components, 2059-A-SD and 2059-C-SD (GAPS 105)', 
       otherItems2059A: { '13': { shortTerm: 30_050 }, '18': { longTerm0: -20_050, longTerm19: 10_050 }, '20': { taxableAt19: 5_050, longTerm15: 4_050 } },
     }
     const register = [asset('machine', { taxation: 'IS', priceCents: 2_000_050 }), asset('titres', { taxation: 'IS', priceCents: BIG, assetAccountCode: '261000', depreciable: false, depreciationAtEndCents: 0, depreciationAtStartCents: 0 })]
-    const report = disposalReport(register, () => true, answers)
+    const report = disposalReport(register, () => true, '2026-12-31', answers)
     const machine = report.rows.find((r) => r.fixedAssetId === 'machine')!
     const titres = report.rows.find((r) => r.fixedAssetId === 'titres')!
     // Residual: 15 001 (revalued) - 4 001 - 1 001 = 9 999; gain 20 001 - 9 999
@@ -261,22 +261,22 @@ describe('2054-SD column 4 and components, 2059-A-SD and 2059-C-SD (GAPS 105)', 
   })
 
   it('without typed columns the lines are those of the register, and the results are unknown when the taxation is', () => {
-    const plain = disposalReport([asset('machine', { taxation: 'IS', priceCents: 700_050 })], () => true)
+    const plain = disposalReport([asset('machine', { taxation: 'IS', priceCents: 700_050 })], () => true, '2026-12-31')
     expect(plain.rows[0].euros).toMatchObject({ revaluedNet: null, otherDepreciation: 0, residual: 6000, gain: 1001 })
     expect(plain.form2059a).toMatchObject({ cadreA: 1001, cadreB: { at19: 0, at15: 0, at0: 0, total: 0 }, cadreC: 0 })
-    const unknown = disposalReport([asset('machine', { taxation: 'unknown', priceCents: 700_050 })], () => true)
+    const unknown = disposalReport([asset('machine', { taxation: 'unknown', priceCents: 700_050 })], () => true, '2026-12-31')
     expect(unknown.form2059a).toMatchObject({ cadreA: null, cadreB: null })
     expect(unknown.form2059c).toBeNull()
   })
 
   it('2059-C cadre I: under the impôt sur le revenu the net long-term loss of the year opens line N (CGI art. 39 quindecies, I, 2)', () => {
     // A plot of land held six years, sold at a loss of 3 000 000 000,00 €: long term, not depreciable
-    const loss = disposalReport([asset('terrain', { taxation: 'IR', priceCents: 100_050, grossCents: BIG + 100_050, depreciable: false, depreciationAtEndCents: 0, depreciationAtStartCents: 0, assetAccountCode: '211000' })], () => true)
+    const loss = disposalReport([asset('terrain', { taxation: 'IR', priceCents: 100_050, grossCents: BIG + 100_050, depreciable: false, depreciationAtEndCents: 0, depreciationAtStartCents: 0, assetAccountCode: '211000' })], () => true, '2026-12-31')
     expect(loss.rows[0]).toMatchObject({ longTermRate: '15', longTermCents: -BIG })
     expect(loss.form2059a.cadreB).toMatchObject({ at15: -3_000_000_000, total: -3_000_000_000 })
     expect(loss.form2059c).toEqual({ yearGain: 0, yearLoss: 3_000_000_000 })
     // A net gain is the reminder at the top of the table, and a typed line 13 to 20 at 15 % counts
-    const gain = disposalReport([asset('terrain', { taxation: 'IR', priceCents: 1_500_050, depreciable: false, depreciationAtEndCents: 0, depreciationAtStartCents: 0, assetAccountCode: '211000' })], () => true, { otherItems2059A: { '20': { longTerm15: -100_000 } } })
+    const gain = disposalReport([asset('terrain', { taxation: 'IR', priceCents: 1_500_050, depreciable: false, depreciationAtEndCents: 0, depreciationAtStartCents: 0, assetAccountCode: '211000' })], () => true, '2026-12-31', { otherItems2059A: { '20': { longTerm15: -100_000 } } })
     expect(gain.form2059c).toEqual({ yearGain: 4000, yearLoss: 0 })
   })
 

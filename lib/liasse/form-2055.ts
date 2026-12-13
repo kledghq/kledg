@@ -40,7 +40,7 @@
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { ACQUISITION_COSTS_ROW, DEROGATORY_LINES, answered, centsAt, type LiasseAnswers } from './answers'
 import { form2055DeferredCharges, form2055DerogatoryDepreciation } from '@kledg/law'
-import { cell, check, eurosAmount, lawForm, manual, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
+import { cell, check, eurosAmount, lawForm, manual, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { AccountMovement } from './provisions'
 
@@ -108,11 +108,11 @@ function derogatoryRows(answers: LiasseAnswers | undefined, moved: boolean, mill
   boxes.NM = centsAt(answers, GRID, ACQUISITION_COSTS_ROW, 'c4')
   const law = lawForm(form2055DerogatoryDepreciation({ millesime, boxes }), '2055-SD').lines as Readonly<Record<string, number>>
   const euros = new Map<string, number[]>()
-  for (const l of DEROGATORY_LINES) euros.set(l.id, [...COLUMN_IDS.map((_, i) => wholeEuros(boxes[l.boxes[i]])), law[l.boxes[6]]])
+  for (const l of DEROGATORY_LINES) euros.set(l.id, [...COLUMN_IDS.map((_, i) => wholeEuros(boxes[l.boxes[i]], liasseDay(millesime))), law[l.boxes[6]]])
   const totalI = TOTAL_I.map((box) => law[box])
   const totalII = TOTAL_II.map((box) => law[box])
-  const nl = wholeEuros(boxes.NL)
-  const nm = wholeEuros(boxes.NM)
+  const nl = wholeEuros(boxes.NL, liasseDay(millesime))
+  const nm = wholeEuros(boxes.NM, liasseDay(millesime))
   const totalIII = [nl, 0, 0, nm, 0, 0, law.NO]
   const grand = GRAND_TOTAL.map((box) => law[box])
   const rowOf = (id: string, label: string, boxes: readonly (string | null)[], values: readonly number[], total = false) =>
@@ -142,9 +142,9 @@ function deferredRow(id: string, label: string, prefix: string, dotationBox: 'Z9
     form2055DeferredCharges({ millesime, ...(dotationBox === 'Z9' ? { issueCosts: charge } : { redemptionPremiums: charge }), boxes: { [dotationBox]: dotationCents } }),
     '2055-SD',
   )
-  const opening = wholeEuros(openingCents)
-  const increase = wholeEuros(increasesCents)
-  const dotation = wholeEuros(dotationCents)
+  const opening = wholeEuros(openingCents, liasseDay(millesime))
+  const increase = wholeEuros(increasesCents, liasseDay(millesime))
+  const dotation = wholeEuros(dotationCents, liasseDay(millesime))
   const extra = codes.length ? { accounts: codes } : {}
   return {
     used: list.some((a) => a.openingCents !== 0 || a.debitCents !== 0 || a.creditCents !== 0),

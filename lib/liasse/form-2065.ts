@@ -44,11 +44,11 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
   const fromWorksheet = 'Calcul de la page Impôt sur les sociétés.'
   const result: LiasseCell[] = is
     ? [
-        cell(null, 'Bénéfice imposable au taux normal', amount(is.normalBaseCents), 'worksheet', {
+        cell(null, 'Bénéfice imposable au taux normal', amount(is.normalBaseCents, input.fiscalYear.endDate), 'worksheet', {
           note: is.eligibilityUnknown ? `${fromWorksheet} Le taux réduit n'est pas appliqué tant que ses conditions ne sont pas confirmées.` : fromWorksheet,
         }),
-        cell(null, 'Bénéfice imposable à 15 %', amount(is.reducedBaseCents), 'worksheet', { note: fromWorksheet }),
-        cell(null, 'Déficit', amount(is.deficitCents), 'worksheet', { note: fromWorksheet }),
+        cell(null, 'Bénéfice imposable à 15 %', amount(is.reducedBaseCents, input.fiscalYear.endDate), 'worksheet', { note: fromWorksheet }),
+        cell(null, 'Déficit', amount(is.deficitCents, input.fiscalYear.endDate), 'worksheet', { note: fromWorksheet }),
       ]
     : [manual(null, 'Bénéfice imposable au taux normal', input.why), manual(null, 'Bénéfice imposable à 15 %', input.why), manual(null, 'Déficit', input.why)]
   result.push(
@@ -168,7 +168,7 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
           null,
           'Montant brut des salaires (a)',
           "Bases brutes fiscales des DSN, sans les sommes versées aux apprentis sous contrat et aux handicapés (notice 2065-SD) : la DSN fait foi.",
-          input.salariesCents > 0 ? amount(input.salariesCents) : undefined,
+          input.salariesCents > 0 ? amount(input.salariesCents, input.fiscalYear.endDate) : undefined,
         ),
         manual(null, "Rétrocessions d'honoraires, de commissions et de courtages (b)", 'Kledg ne les distingue pas des honoraires.'),
         manual(null, 'Moins-values à long terme (MVLT) à 0 %, 15 % et 19 %', 'Kledg ne suit pas les moins-values à long terme.'),

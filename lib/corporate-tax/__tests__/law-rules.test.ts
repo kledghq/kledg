@@ -131,7 +131,7 @@ describe('acomptes (CGI art. 1668; annexe III, art. 359; relevé 2571-SD)', () =
       expect(referenceTax({ profitCents: profit, duration, reducedRate: true }, '2027-03-15')).toBe(reduced)
       expect(referenceTax({ profitCents: profit, duration, reducedRate: false }, '2027-03-15')).toBe(normal)
     }
-    expect(quarterOf(857_481_000)).toBe(214_370_300)
+    expect(quarterOf(857_481_000, '2027-03-15')).toBe(214_370_300)
   })
 
   it('fills lines A01, A02 and A04 like the aide au calcul of the 2571-SD, each line rounded to the euro', () => {
@@ -160,6 +160,10 @@ describe('acomptes (CGI art. 1668; annexe III, art. 359; relevé 2571-SD)', () =
     // 763 000 € + 90 909 € of IS: 3,3 % = 2 999,997 €.
     expect(socialContributionAcompte('2027-03-15', 853_909 * EUR, false)).toMatchObject({ exempt: true, instalmentCents: 0 })
     expect(socialContributionAcompte('2027-03-15', 900_000 * EUR, false)).toMatchObject({ exempt: false, instalmentCents: 1_130 * EUR })
+    // The dispense of CGI ann. III art. 366 L (socialContributionAdvancePayment): 90 910 € x 3,3 % = 3 000,03 € is above 3 000 €
+    expect(socialContributionAcompte('2027-03-15', 853_910 * EUR, false)).toMatchObject({ exempt: false })
+    // Above 2^31 cents
+    expect(socialContributionAcompte('2027-03-15', 50_763_000 * EUR, false)).toMatchObject({ exempt: false, baseCents: 50_000_000 * EUR, instalmentCents: 412_500 * EUR })
   })
 
   it('computes the acompte of the contribution sur les revenus locatifs like line B01', () => {

@@ -56,6 +56,10 @@ describe('barème', () => {
     expect(of(2025).LEGIARTI000053278878).toBe('CGI, art. 1679 A (abattement des associations, 24 041 € en 2025)')
     // A year without a scale falls back to the articles in force, without amounts.
     expect(of(2027).LEGIARTI000054373070).toBe('CGI, art. 1679 A (abattement des associations)')
+    // Rates, franchise and décote read from @kledg/law, not written in the labels.
+    expect(of(2024).LEGIARTI000049641628).toMatch(/taux de 4,25\s%, 8,50\s% et 13,60\s%\s; 2,95\s% et 2,55\s% outre-mer/)
+    expect(of(2026).LEGIARTI000026950015).toMatch(/franchise de 1\s200\s€, décote jusqu’à 2\s040\s€/)
+    expect(of(2027).LEGIARTI000054567345).toMatch(/^CGI, art\. 231 A/)
     expect(payrollTaxSources(2026).map((s) => s.url)).toEqual(expect.arrayContaining(['https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051203013', 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000026848794']))
   })
 

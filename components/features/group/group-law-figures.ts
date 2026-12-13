@@ -5,7 +5,7 @@
  * holds no rule on that day.
  */
 
-import { dividendCostShare, groupHolding, isSubsidiary, parentSubsidiaryRegime } from '@kledg/law'
+import { dividendCostShare, groupDividendDeduction, groupHolding, isSubsidiary, parentSubsidiaryRegime } from '@kledg/law'
 import { largestWhere } from '@/components/features/corporate-tax/is-law-figures'
 
 const PROBE_CENTS = 1_000_000_000
@@ -25,15 +25,13 @@ export function parentSubsidiaryFigures(asOf: string): { thresholdBp: number; ho
   return { thresholdBp: below + 1, holdingYears: probe.holdingYears, costShareBp: Math.round(share.rate * BP) }
 }
 
-/** Tax group (CGI art. 223 A, 223 B, 216, I, 1°): holding threshold, quote-part and deducted share of dividends between members. */
+/** Tax group (CGI art. 223 A, 223 B, 216, I, 1°): holding threshold (`groupHolding`), quote-part (`dividendCostShare`) and deducted share of dividends between members outside the parent-subsidiary regime (`groupDividendDeduction`). */
 export function taxGroupFigures(asOf: string): { holdingThresholdBp: number; costShareBp: number; deductedBp: number } | null {
-  const below = largestWhere(BP, (held) => {
-    const r = groupHolding({ asOf, capitalSecurities: BP, heldSecurities: held })
-    return r.applicable && !r.thresholdMet
-  })
+  const holding = groupHolding({ asOf, capitalSecurities: 1, heldSecurities: 0 })
   const share = dividendCostShare({ asOf, dividendsCents: PROBE_CENTS, sameTaxGroup: true, membersForMoreThanOneExercice: true })
-  if (below === null || below >= BP || !share.applicable) return null
-  return { holdingThresholdBp: below + 1, costShareBp: Math.round(share.rate * BP), deductedBp: Math.round((share.deductedCents * BP) / PROBE_CENTS) }
+  const deduction = groupDividendDeduction({ asOf, dividendsCents: PROBE_CENTS, parentSubsidiaryRegime: false, payerMemberForMoreThanOneExercice: true })
+  if (!holding.applicable || !share.applicable || !deduction.applicable) return null
+  return { holdingThresholdBp: Math.round(holding.thresholdRate * BP), costShareBp: Math.round(share.rate * BP), deductedBp: Math.round(deduction.deductedRate * BP) }
 }
 
 /** Share of the capital above which a company is a filiale (C. com. L233-1), read from isSubsidiary: "plus de" that share. */

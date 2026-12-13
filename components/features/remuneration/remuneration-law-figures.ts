@@ -5,7 +5,7 @@
  * law holds no rule on that day.
  */
 
-import { dividendAbatement, dividendFlatTax, flatRateExpenseDeduction, highIncomeContribution, highIncomeDifferentialContribution, legalReserve, mobilityPaymentLiability, selfEmployedDividendShare } from '@kledg/law'
+import { dividendAbatement, dividendFlatTax, flatRateExpenseDeduction, highIncomeContribution, headcountThresholds, highIncomeDifferentialContribution, legalReserve, selfEmployedDividendShare } from '@kledg/law'
 import { largestWhere } from '@/components/features/corporate-tax/is-law-figures'
 
 const BP = 10_000
@@ -35,13 +35,11 @@ export function selfEmployedDividendShareBp(asOf: string): number | null {
   return r.applicable ? Math.round((r.thresholdCents * BP) / PROBE_CENTS) : null
 }
 
-/** Headcount from which the versement mobilité can be owed (CGCT L2333-64). */
+/** Headcount from which the versement mobilité can be owed (CGCT L2333-64), from `headcountThresholds`. */
 export function mobilityHeadcount(asOf: string): number | null {
-  const notLiable = largestWhere(10_000, (headcount) => {
-    const r = mobilityPaymentLiability({ asOf, headcount })
-    return r.applicable && !r.liable
-  })
-  return notLiable === null ? null : notLiable + 1
+  const r = headcountThresholds({ asOf })
+  if (!r.applicable) return null
+  return r.thresholds.find((t) => t.measure === 'mobility_payment')?.threshold ?? null
 }
 
 /** Reference income above which the contribution on high incomes is due, single and joint (CGI art. 223 sexies), and the amount per dependant of the CDHR (art. 224). */

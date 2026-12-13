@@ -19,7 +19,7 @@ import { ValidationError } from '@/lib/accounting/errors'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { loadRemuneration } from '@/lib/remuneration/load-remuneration.service'
 import { deleteRemunerationScenario, proposeScenarioDividends, saveRemunerationScenario } from '@/lib/remuneration/save-remuneration-scenario.service'
-import { DIRECTOR_STATUSES, DIVIDEND_TAXATIONS, ScenarioNameSchema, type RemunerationOverrides } from '@/lib/remuneration/schemas'
+import { DIRECTOR_STATUSES, DIVIDEND_TAXATIONS, FAMILY_SITUATIONS, ScenarioNameSchema, type RemunerationOverrides } from '@/lib/remuneration/schemas'
 import { REMUNERATION_WRITE } from '@/lib/remuneration/permissions'
 import { fromCents } from '@/lib/utils/money'
 import { percentInput } from '@/lib/mcp/euros'
@@ -39,7 +39,8 @@ const input = {
   status: z.enum(DIRECTOR_STATUSES).optional(),
   reducedRate: z.boolean().optional(),
   sharePercent: percent.optional(),
-  householdParts: z.number().min(1).max(20).optional(),
+  familySituation: z.enum(FAMILY_SITUATIONS).optional(),
+  children: z.number().int().min(0).max(30).optional(),
   otherIncome: eurosInput.min(0).optional(),
   dividendTaxation: z.enum(DIVIDEND_TAXATIONS).optional(),
   distributionPercent: percent.optional(),
@@ -79,7 +80,8 @@ const saveScenarioTool = draftTool({
       ...(args.status !== undefined && { status: args.status }),
       ...(args.reducedRate !== undefined && { reducedRate: args.reducedRate }),
       ...(args.sharePercent !== undefined && { shareBp: bp(args.sharePercent) }),
-      ...(args.householdParts !== undefined && { householdParts: args.householdParts }),
+      ...(args.familySituation !== undefined && { familySituation: args.familySituation }),
+      ...(args.children !== undefined && { children: args.children }),
       ...(args.otherIncome !== undefined && { otherIncomeCents: centsFromEuros(args.otherIncome, 'Autres revenus') }),
       ...(args.dividendTaxation !== undefined && { dividendTaxation: args.dividendTaxation }),
       ...(args.distributionPercent !== undefined && { distributionBp: bp(args.distributionPercent) }),

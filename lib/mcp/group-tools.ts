@@ -55,7 +55,7 @@ import {
   PARTICIPATION_KIND_LABELS,
 } from "@/lib/group/labels";
 import { fromCents, toCents } from "@/lib/utils/money";
-import { bankBalances, dividendCostShare, groupHolding, pcgAccount } from "@kledg/law";
+import { bankBalances, dividendCostShare, groupDividendDeduction, groupHolding, pcgAccount } from "@kledg/law";
 import { formatBp, formatFraction, inForce, lawToday } from "@/lib/utils/law-format";
 
 const input = z.object({
@@ -81,24 +81,17 @@ function account(number: string): string {
 /** Bank accounts (512, PCG art. 1215-51, bankBalances) and other financial bodies read as the books' cash. */
 const CASH_ACCOUNTS = () => `${bankBalances([]).account.number} and ${account("517")}`;
 
-/** Lowest holding, in basis points of the capital, that meets the tax group threshold of CGI art. 223 A (groupHolding of @kledg/law). */
+/** Holding, in basis points of the capital, that meets the tax group threshold of CGI art. 223 A (groupHolding of @kledg/law, thresholdRate). */
 function groupHoldingThresholdBp(asOf: string): number {
-  let low = 0;
-  let high = 10000;
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    const met = inForce(groupHolding({ asOf, capitalSecurities: 10000, heldSecurities: mid }), "CGI art. 223 A").thresholdMet;
-    if (met) high = mid;
-    else low = mid + 1;
-  }
-  return low;
+  return Math.round(inForce(groupHolding({ asOf, capitalSecurities: 1, heldSecurities: 0 }), "CGI art. 223 A").thresholdRate * 10000);
 }
 
-/** Quote-part on dividends (CGI art. 216, I): ordinary, and between members of a tax group for more than one fiscal year, with the part deducted. */
+/** Quote-part on dividends (CGI art. 216, I): ordinary, and between members of a tax group for more than one fiscal year, with the part deducted (groupDividendDeduction, CGI art. 223 B). */
 function groupDividendFigures(asOf: string) {
   const ordinary = inForce(dividendCostShare({ asOf, dividendsCents: 10000 }), "CGI art. 216");
   const group = inForce(dividendCostShare({ asOf, dividendsCents: 10000, sameTaxGroup: true, membersForMoreThanOneExercice: true }), "CGI art. 216");
-  return { ordinary: formatFraction(ordinary.rate), group: formatFraction(group.rate), deducted: formatBp(group.deductedCents) };
+  const deduction = inForce(groupDividendDeduction({ asOf, dividendsCents: 10000, parentSubsidiaryRegime: false, payerMemberForMoreThanOneExercice: true }), "CGI art. 223 B");
+  return { ordinary: formatFraction(ordinary.rate), group: formatFraction(group.rate), deducted: formatFraction(deduction.deductedRate) };
 }
 const pct = (bp: number | null) => (bp === null ? null : bp / 100);
 
