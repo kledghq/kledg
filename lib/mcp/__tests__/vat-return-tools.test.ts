@@ -143,7 +143,7 @@ describe('get_oss_return', () => {
     vi.mocked(loadOssReturn).mockResolvedValue({
       period: '2026-T3', year: 2026, quarter: 3, start: '2026-07-01', end: '2026-09-30', dueDate: '2026-10-31',
       rows: [{ country: 'DE', rateBp: 1900, nature: 'SERVICES', baseCents: 100_000, vatCents: 19_000 }],
-      corrections: [{ country: 'DE', period: '2026-T2', baseCents: -10_000, vatCents: -1_900 }],
+      corrections: [{ country: 'DE', period: '2026-T2', baseCents: -10_000, vatCents: -1_900, lastDay: '2029-07-31', inTime: true }],
       countries: [{ country: 'DE', baseCents: 100_000, vatCents: 19_000, correctionVatCents: -1_900, balanceVatCents: 17_100 }],
       totalBaseCents: 100_000, totalVatCents: 19_000, totalCorrectionVatCents: -1_900, amountDueCents: 17_100, refundedCents: 0,
       invoices: 1, payments: 0, waiting: [], ledgerVatCents: 17_100, hasOssSales: true,
@@ -152,7 +152,7 @@ describe('get_oss_return', () => {
     expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
     expect(loadOssReturn).toHaveBeenCalledWith('c1', { quarter: '2026-T3' })
     expect(data.rows).toEqual([{ country: 'DE', ratePercent: 19, nature: 'SERVICES', base: 1_000, vat: 190 }])
-    expect(data.corrections).toEqual([{ country: 'DE', periodCorrected: '2026-T2', base: -100, vat: -19 }])
+    expect(data.corrections).toEqual([{ country: 'DE', periodCorrected: '2026-T2', base: -100, vat: -19, correctableUntil: '2029-07-31', inTime: true }])
     expect(data).toMatchObject({ dueDate: '2026-10-31', totalVat: 190, totalCorrectionVat: -19, amountDue: 171, ledgerVat44579: 171, matchesLedger: true })
   })
 

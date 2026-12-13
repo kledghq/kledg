@@ -553,7 +553,7 @@ function OssReturnCard({ companyId }: { companyId: string }) {
           <div className="space-y-2">
             <h3 className="text-sm font-medium">Corrections des trimestres précédents</h3>
             <p className="text-muted-foreground text-sm">
-              Avoirs et remboursements de ventes déclarées sur un trimestre précédent. Ils ne se retranchent pas des ventes de ce trimestre&nbsp;: saisissez-les dans la partie «&nbsp;Corrections&nbsp;» de cette déclaration, pour le trimestre d’origine (dans les 3 ans suivant sa date limite).
+              Avoirs et remboursements de ventes déclarées sur un trimestre précédent. Ils ne se retranchent pas des ventes de ce trimestre&nbsp;: saisissez-les dans la partie «&nbsp;Corrections&nbsp;» de cette déclaration, pour le trimestre d’origine, dans les trois ans qui suivent la date limite de sa déclaration (CGI, art. 298 sexdecies G, VI).
             </p>
             <Table>
               <TableHeader>
@@ -568,7 +568,12 @@ function OssReturnCard({ companyId }: { companyId: string }) {
                 {data.corrections.map((c) => (
                   <TableRow key={`${c.country}-${c.period ?? 'inconnu'}`}>
                     <TableCell>{countryName(c.country)}</TableCell>
-                    <TableCell>{c.period ? quarterLabel(c.period) : 'À préciser (vente d’origine inconnue)'}</TableCell>
+                    <TableCell>
+                      {c.period ? quarterLabel(c.period) : 'À préciser (vente d’origine inconnue)'}
+                      {c.inTime === false && c.lastDay ? (
+                        <span className="text-destructive block text-xs">Délai de correction expiré le {formatDisplayDate(c.lastDay, 'short')}&nbsp;: rapprochez-vous de l’État membre concerné.</span>
+                      ) : null}
+                    </TableCell>
                     <TableCell className="text-right">
                       <Amount value={euros(c.baseCents)} />
                     </TableCell>
