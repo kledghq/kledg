@@ -23,7 +23,7 @@ import type { VatDeductionView } from '@/lib/vat-deduction/load-vat-deduction.se
 import type { VatRegularisationResult } from '@/lib/vat-deduction/prepare-regularisation.service'
 import type { FixedAssetVatRegularisationResult } from '@/lib/vat-deduction/prepare-fixed-asset-regularisation.service'
 import type { VatTreatment } from '@/lib/vat-deduction/revenue'
-import { deductionCoefficient, investmentGoodYearlyDeduction, regularisationPeriod, vatAccountsFor, type VatAccountKind } from '@kledg/law'
+import { annualVatRegularisation, deductionCoefficient, investmentGoodYearlyDeduction, regularisationPeriod, vatAccountsFor, type VatAccountKind } from '@kledg/law'
 import { formatPercent } from '@/lib/utils/law-format'
 
 /** The account of a VAT movement (PCG art. 1214-44): the subdivision the article or the list names, else the account. */
@@ -39,6 +39,13 @@ const OTHER_VAT = vatAccount('deductibleGoodsAndServices')
 const EXTRA_DEDUCTION_INCOME = '758'
 const FIXED_ASSET_REPAYMENT = '6352'
 const YEARLY_REPAYMENT = '658'
+
+/** The largest whole gap in points (0 to 50) for which `holds` is true, or null when none: probes a rule of @kledg/law. */
+function largestGap(holds: (gap: number) => boolean): number | null {
+  let found: number | null = null
+  for (let gap = 0; gap <= 50 && holds(gap); gap++) found = gap
+  return found
+}
 
 /** The taxation coefficient of 2 / 3 as @kledg/law rounds it (CGI ann. II art. 206, V, 2), for the explanation. */
 function taxationExample(year: number): string | null {
@@ -58,19 +65,26 @@ function fixedAssetRule(year: number): { text: string } {
   const movable = share(false)
   const building = share(true)
   if (movable.applicable && building.applicable) {
-    // LAW-MISSING: the gap of 10 points under which the share of the first year is kept (CIBS art. L223-26) is applied
-    // by investmentGoodYearlyDeduction but not returned.
+    // The gap under which the share of the first year is kept (CIBS art. L223-26): the largest that keeps it
+    const kept = largestGap((gap) => {
+      const r = investmentGoodYearlyDeduction({ asOf, vatCents: 10_000, immovable: false, firstYear: year - 1, deductiblePercent: 50 + gap, firstYearDeductiblePercent: 50 })
+      return r.applicable && r.deemedIdentical
+    })
     return {
-      text: `Chaque année de la période de déduction (${movable.lastYear - year + 1}\u00a0ans, ${building.lastYear - year + 1} pour un immeuble) reçoit ${formatPercent(movable.allocatedCents / 100)} de la TVA du bien (${formatPercent(building.allocatedCents / 100)} pour un immeuble), déductible selon le coefficient de l’année\u00a0; l’écart avec la première année ne compte qu’au-delà de 10\u00a0% (CIBS, art. L223-24 à L223-26 et L231-31).`,
+      text: `Chaque année de la période de déduction (${movable.lastYear - year + 1}\u00a0ans, ${building.lastYear - year + 1} pour un immeuble) reçoit ${formatPercent(movable.allocatedCents / 100)} de la TVA du bien (${formatPercent(building.allocatedCents / 100)} pour un immeuble), déductible selon le coefficient de l’année\u00a0; l’écart avec la première année ne compte qu’au-delà de ${kept === null ? 'l’écart fixé par la loi' : `${kept}\u00a0points`} (CIBS, art. L223-24 à L223-26 et L231-31).`,
     }
   }
   const movableYears = regularisationPeriod({ asOf, asset: 'movable' })
   const buildingYears = regularisationPeriod({ asOf, asset: 'immovable' })
   if (!movableYears.applicable || !buildingYears.applicable) return { text: `Kledg ne connaît pas la règle de régularisation de ${year}\u00a0: vérifiez les montants à la main.` }
-  // LAW-MISSING: the gap of a tenth that triggers the yearly regularisation (CGI ann. II art. 207, II, 2) is applied by
-  // annualVatRegularisation but not returned.
+  // The gap that triggers the yearly regularisation (CGI ann. II art. 207, II, 2): the largest that does not
+  const tolerated = largestGap((gap) => {
+    const coefficients = (taxationPercent: number) => ({ liabilityPercent: 100, taxationPercent, admissionPercent: 100 })
+    const r = annualVatRegularisation({ asOf, asset: 'movable', initialVatCents: 10_000, year: coefficients(50 + gap), reference: coefficients(50) })
+    return r.applicable && !r.due
+  })
   return {
-    text: `La TVA déduite sur une immobilisation se régularise chaque année par 1/${movableYears.years} (1/${buildingYears.years} pour un immeuble) quand le coefficient de l’année s’écarte de plus d’un dixième du coefficient de référence (CGI, ann. II, art. 207, II).`,
+    text: `La TVA déduite sur une immobilisation se régularise chaque année par 1/${movableYears.years} (1/${buildingYears.years} pour un immeuble) quand le coefficient de l’année s’écarte de plus de ${tolerated === null ? 'l’écart fixé par la loi' : `${tolerated}\u00a0points`} du coefficient de référence (CGI, ann. II, art. 207, II).`,
   }
 }
 
@@ -405,7 +419,7 @@ function RegularisationCard({ companyId, view, canWrite, onDone }: { companyId: 
           <h2>Régularisation {view.year}</h2>
         </CardTitle>
         <CardDescription>
-          Le coefficient définitif est arrêté avant le <DateDisplay value={`${r.deadline.slice(0, 4)}-04-25`} />&nbsp;: la différence avec le coefficient provisoire se régularise quelle que soit son importance, sur la déclaration déposée en avril.
+          Le coefficient définitif est arrêté au plus tard le <DateDisplay value={r.deadline} />&nbsp;: la différence avec le coefficient provisoire se régularise quelle que soit son importance, sur la déclaration déposée en avril.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -476,7 +490,7 @@ export function VatDeductionPage({ companyId }: { companyId: string }) {
     <div className="space-y-6">
       <PageHeader
         title="Coefficient de déduction de TVA"
-        description="Pour une société qui réalise des opérations taxées et des opérations exonérées, comme un organisme de formation : la part de TVA déductible, provisoire pendant l’année, définitive avant le 25 avril suivant."
+        description="Pour une société qui réalise des opérations taxées et des opérations exonérées, comme un organisme de formation : la part de TVA déductible, provisoire pendant l’année, arrêtée définitivement au début de l’année suivante (CGI, annexe II, art. 206, V)."
       />
 
       {error ? (

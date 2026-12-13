@@ -32,8 +32,8 @@ import type { OssReturn } from '@/lib/vat-returns/oss-return.service'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { formatCentsFr } from '@/lib/utils/money'
 import { OSS_VAT_ACCOUNT } from '@/lib/invoices/oss'
-import { formatEuros, formatLawDay } from '@/lib/utils/law-format'
-import { shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatAccountsFor, type Ca12Totals, type Ca3Totals, type VatAccountKind } from '@kledg/law'
+import { formatEuros, formatLawDay, lawToday } from '@/lib/utils/law-format'
+import { ossCorrectionDeadline, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatAccountsFor, type Ca12Totals, type Ca3Totals, type VatAccountKind } from '@kledg/law'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -98,6 +98,21 @@ function notCoveredDescription(today: string): string {
   const end = simplifiedRegimeEnd(today)
   const endText = end ? ` Le régime simplifié s’arrête à la fin de l’exercice qui comprend le ${formatLawDay(end.lastDay)} (loi n° 2025-127, art. 38)\u00a0: les déclarations CA3 suivantes sont préparées ici.` : ''
   return `La société est au régime simplifié avec un exercice qui ne finit pas le 31 décembre\u00a0: sa déclaration annuelle porte sur l’exercice et ${dueText}. Kledg la prépare pour chaque exercice ouvert dans les exercices comptables\u00a0: aucun ne couvre encore la période en cours.${endText}`
+}
+
+/**
+ * "dans les 3 ans qui suivent la date limite de sa déclaration": the period of
+ * CGI art. 298 sexdecies G, VI (ossCorrectionDeadline of @kledg/law), read on
+ * a return due today.
+ */
+function ossCorrectionPeriod(): string {
+  const today = lawToday()
+  // A due day in mid-year, so a period ending the day before its anniversary still counts in whole years
+  const dueDay = `${today.slice(0, 4)}-07-15`
+  const r = ossCorrectionDeadline({ asOf: today, initialDueDate: dueDay })
+  if (!r.applicable) return 'dans le délai que prévoit la loi'
+  const years = Number(r.lastDay.slice(0, 4)) - Number(dueDay.slice(0, 4))
+  return `dans les ${years}\u00a0ans qui suivent la date limite de sa déclaration`
 }
 
 /** Whole euros as the form wants them ("1 234 €"), empty for a column the line does not have. */
@@ -605,7 +620,7 @@ function OssReturnCard({ companyId }: { companyId: string }) {
           <div className="space-y-2">
             <h3 className="text-sm font-medium">Corrections des trimestres précédents</h3>
             <p className="text-muted-foreground text-sm">
-              Avoirs et remboursements de ventes déclarées sur un trimestre précédent. Ils ne se retranchent pas des ventes de ce trimestre&nbsp;: saisissez-les dans la partie «&nbsp;Corrections&nbsp;» de cette déclaration, pour le trimestre d’origine, dans les trois ans qui suivent la date limite de sa déclaration (CGI, art. 298 sexdecies G, VI).
+              Avoirs et remboursements de ventes déclarées sur un trimestre précédent. Ils ne se retranchent pas des ventes de ce trimestre&nbsp;: saisissez-les dans la partie «&nbsp;Corrections&nbsp;» de cette déclaration, pour le trimestre d’origine, {ossCorrectionPeriod()} (CGI, art. 298 sexdecies G, VI).
             </p>
             <Table>
               <TableHeader>
