@@ -368,20 +368,24 @@ describe('revenu fiscal de référence (GAPS 82, CGI art. 1417, IV, 1°)', () =>
 
 describe('contribution différentielle sur les hauts revenus (GAPS 82, CGI art. 224)', () => {
   it('gives the 31 074 € of the example of BOI-IR-CDHR-10 §380', () => {
-    // Couple with one dependant: revenu de référence 740 000 €, income tax 94 601 €, contribution on high incomes 8 325 €.
-    expect(differentialContribution({ referenceIncomeCents: k(740_000), joint: true, incomeTaxCents: k(94_601), highIncomeContributionCents: k(8_325), dependents: 1 })).toBe(k(31_074))
+    // Couple with one dependant, incomes of 2025: revenu fiscal de référence 777 500 € (contribution on high incomes 8 325 €), 37 500 € left out
+    // of the revenu de référence (740 000 €), income tax 94 601 €.
+    expect(differentialContribution({ incomeYear: 2025, referenceIncomeCents: k(777_500), excludedCents: k(37_500), joint: true, incomeTaxCents: k(94_601), dependents: 1 })).toBe(k(31_074))
   })
 
   it('applies the décote of V up to 330 000 € (660 000 € for a couple)', () => {
-    // 20 % of 300 000 € = 60 000 €, within 82,5 % of 50 000 € = 41 250 €.
-    expect(differentialContribution({ referenceIncomeCents: k(300_000), joint: false, incomeTaxCents: k(30_000), highIncomeContributionCents: k(1_500), dependents: 0 })).toBe(k(9_750))
-    expect(differentialContribution({ referenceIncomeCents: k(330_000.01), joint: false, incomeTaxCents: 0, highIncomeContributionCents: 0, dependents: 0 })).toBe(k(66_000))
-    expect(differentialContribution({ referenceIncomeCents: k(600_000), joint: true, incomeTaxCents: 0, highIncomeContributionCents: 0, dependents: 0 })).toBe(k(82_500) - k(12_500))
-    expect(differentialContribution({ referenceIncomeCents: k(250_000), joint: false, incomeTaxCents: 0, highIncomeContributionCents: 0, dependents: 0 })).toBe(0)
+    // 20 % of 300 000 € = 60 000 €, within 82,5 % of 50 000 € = 41 250 €; less the income tax and 3 % of 50 000 € (CGI art. 223 sexies).
+    expect(differentialContribution({ incomeYear: 2026, referenceIncomeCents: k(300_000), excludedCents: 0, joint: false, incomeTaxCents: k(30_000), dependents: 0 })).toBe(k(9_750))
+    // 20 % of 330 000,01 €, less 3 % of 80 000,01 €.
+    expect(differentialContribution({ incomeYear: 2026, referenceIncomeCents: k(330_000.01), excludedCents: 0, joint: false, incomeTaxCents: 0, dependents: 0 })).toBe(k(66_000 - 2_400))
+    // 82,5 % of 100 000 €, less 3 % of 100 000 € and 12 500 € for a couple.
+    expect(differentialContribution({ incomeYear: 2026, referenceIncomeCents: k(600_000), excludedCents: 0, joint: true, incomeTaxCents: 0, dependents: 0 })).toBe(k(82_500 - 3_000 - 12_500))
+    expect(differentialContribution({ incomeYear: 2026, referenceIncomeCents: k(250_000), excludedCents: 0, joint: false, incomeTaxCents: 0, dependents: 0 })).toBe(0)
   })
 
   it('stays exact above 2^31 cents', () => {
-    expect(differentialContribution({ referenceIncomeCents: k(30_000_000), joint: false, incomeTaxCents: k(3_840_000), highIncomeContributionCents: k(1_187_500), dependents: 2 })).toBe(k(6_000_000 - 3_840_000 - 1_187_500 - 3_000))
+    // Contribution on high incomes: 3 % of 250 000 € and 4 % of 29 500 000 € = 1 187 500 €.
+    expect(differentialContribution({ incomeYear: 2026, referenceIncomeCents: k(30_000_000), excludedCents: 0, joint: false, incomeTaxCents: k(3_840_000), dependents: 2 })).toBe(k(6_000_000 - 3_840_000 - 1_187_500 - 3_000))
   })
 
   it('is due on large dividends at the PFU, whose 12,8 % and contribution stay under 20 %', () => {

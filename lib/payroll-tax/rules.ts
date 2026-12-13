@@ -26,7 +26,11 @@
  *   euro; the rapport applied to their total; then franchise (1 200 € or
  *   less: nothing due) and décote (up to 2 040 €: 3/4 of the difference,
  *   art. 1679); then the abattement of associations (art. 1679 A), "après
- *   les mesures d'allègement" (notice 2502, C.4), never refunded.
+ *   les mesures d'allègement" (notice 2502, C.4), never refunded. For the
+ *   years whose form @kledg/law holds (`payrollTax2502`, 2025 and 2026), every
+ *   line from the bases is the law's; for the others, the lines are computed
+ *   here at the rates, franchise, décote and abattement of the year (also
+ *   from @kledg/law).
  * - Payment (ann. III art. 369; notice 2501): monthly when the tax of the
  *   year before exceeded 10 000 €, quarterly from 4 000 € to 10 000 €,
  *   annually below; no relevé for December or the fourth quarter, paid with
@@ -65,6 +69,7 @@ import {
   payrollTaxRelief,
   payrollTaxThresholds,
   payrollTaxVatGroupExemption,
+  payrollTax2502,
   type LawSource,
 } from '@kledg/law'
 
@@ -212,6 +217,36 @@ export function computePayrollTax(input: {
   const A = roundEuro(base)
   const A1 = roundEuro(first)
   const A2 = roundEuro(second)
+  // The 2502 of the year when @kledg/law holds its form: every line from the bases, in whole euros.
+  const form = payrollTax2502({
+    millesime: input.rules.year,
+    ...(territory === 'mainland' ? { baseACents: A, baseA1Cents: A1, baseA2Cents: A2 } : territory === 'guadeloupe_martinique_reunion' ? { baseBCents: A } : { baseCCents: A }),
+    taxablePercent: input.ratioPercent,
+    article1679AEmployer: input.association,
+  })
+  if (form.available) {
+    const euros = (n: number) => n * 100
+    // Line J (franchise) takes the whole tax of line I; a nil tax is within the franchise too.
+    const franchise = form.lineJ > 0 || form.lineI === 0
+    return {
+      baseCents: A,
+      firstBracketCents: A1,
+      secondBracketCents: A2,
+      baseRateHundredths: rates.base,
+      taxBaseCents: euros(form.lineD0 + form.lineE + form.lineF),
+      taxFirstCents: euros(form.lineD1),
+      taxSecondCents: euros(form.lineD2),
+      grossCents: euros(form.lineG),
+      ratioPercent: input.ratioPercent,
+      afterRatioCents: euros(form.lineI),
+      franchise,
+      decoteCents: euros(franchise ? form.lineJ : form.lineK),
+      afterDecoteCents: euros(form.lineI - form.lineJ - form.lineK),
+      abatementCents: euros(form.lineL),
+      dueCents: euros(form.lineM),
+    }
+  }
+  // A year whose 2502 @kledg/law does not hold: the lines of the notice (section C) at the rates of the year.
   const { d0, d1, d2, gross } = lineTaxes(A, A1, A2, rates)
   const afterRatio = roundEuro(Number((BigInt(gross) * BigInt(input.ratioPercent) * BigInt(2) + BigInt(100)) / BigInt(200)))
   // Franchise and décote of art. 1679 (@kledg/law `payrollTaxRelief`), the décote rounded to the euro as the 2502 does

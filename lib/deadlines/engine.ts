@@ -312,6 +312,7 @@ function shiftMonth(y: number, m: number, months: number): [number, number] {
  * how "dans les trois mois" and "dans les six mois" of a month-end closing
  * are read; another day keeps its number, capped at the month's end.
  */
+// LAW-MISSING: a delay in months ends on the day of the last month with the same number, else on the last day of that month, Code de procédure civile art. 641 (Kledg reads a month-end closing as ending each month on its last day)
 export function addMonthsEom(day: string, months: number): string {
   const [y, m] = shiftMonth(yearOf(day), monthOf(day), months)
   const last = lastDayOfMonth(y, m)
@@ -1378,6 +1379,8 @@ function payrollTaxDeadlines(input: DeadlineInput): Candidate[] {
     }
     // After a transfer, an end of business or a death in the year: sixty days or six months, 15 January at the latest, without the admitted extension (CGI ann. III art. 369, 4).
     const declaration = annualDeclarationDate(year, tax.event)
+    // The day of the return without an event in the year (369, 3): the latest day after one too.
+    const latest = formatIsoDateFr(declaration.early ? annualDeclarationDate(year).date : declaration.date)
     out.push({
       key: `${year}`,
       ruleId: 'ts-2502',
@@ -1386,9 +1389,11 @@ function payrollTaxDeadlines(input: DeadlineInput): Candidate[] {
       label: `Déclaration annuelle et solde de la taxe sur les salaires ${year}`,
       note: declaration.early
         ? tax.event?.kind === 'death'
-          ? 'Dans les six mois du décès de l’employeur, au plus tard le 15 janvier de l’année suivante (CGI, annexe III, art. 369, 4, c).'
-          : 'Dans les soixante jours de la cession ou de la cessation d’activité, au plus tard le 15 janvier de l’année suivante (CGI, annexe III, art. 369, 4, b).'
-        : 'Dépôt admis jusqu’au 31 janvier (BOI-TPS-TS-40 §280).',
+          ? `Dans les six mois du décès de l’employeur, au plus tard le ${latest} (CGI, annexe III, art. 369, 4, c).`
+          : `Dans les soixante jours de la cession ou de la cessation d’activité, au plus tard le ${latest} (CGI, annexe III, art. 369, 4, b).`
+        : declaration.extendedDate
+          ? `Dépôt admis jusqu’au ${formatIsoDateFr(declaration.extendedDate)} (BOI-TPS-TS-40 §280).`
+          : undefined,
     })
   }
   return out

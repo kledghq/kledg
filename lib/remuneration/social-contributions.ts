@@ -3,9 +3,10 @@
  * remuneration simulator (docs/remuneration-dividendes.md). Pure.
  *
  * Assimilé salarié: each contribution of RULES.employee on its base (the
- * whole gross pay, T1 up to 1 PASS, T2 from 1 to 8 PASS, CSG and CRDS on
- * 98,25 % of the gross pay up to 4 PASS plus the employer's prévoyance
- * contribution, CSS art. L136-2, I). The lines that depend on the employer
+ * whole gross pay, T1 up to 1 PASS, T2 from 1 to 8 PASS, CSG and CRDS on the
+ * base of @kledg/law's employeeCsgBase, CSS art. L136-2, I), at the rates of
+ * the context; the AGIRC-ARRCO, CEG, CET and APEC amounts are those of
+ * complementaryPension. The lines that depend on the employer
  * follow the contribution context (rules.ts, rates of @kledg/law): FNAL,
  * training contribution, forfait social and versement mobilité by the
  * headcount thresholds (CSS art. L130-1, II), AT/MP at the notified rate,
@@ -46,11 +47,13 @@
  * year, employer's figures); without it, the 2026 defaults.
  */
 
-import { mulDiv, rate } from './income-tax'
+import { rate } from './income-tax'
 import {
+  complementaryPension,
   crdsContribution,
   csgRate,
   deductibleCsg,
+  employeeCsgBase,
   selfEmployedBasicPension,
   selfEmployedContributionBase,
   selfEmployedCsgBase,
@@ -59,6 +62,7 @@ import {
   selfEmployedFamilyAllowance,
   selfEmployedHealthContribution,
   selfEmployedSupplementaryPension,
+  type ComplementaryPensionShare,
 } from '@kledg/law'
 import { held } from '@/lib/corporate-tax/rules'
 import { contributionContext, RULES, type ComplementaryLine, type ContributionBase, type ContributionContext } from './rules'
@@ -74,26 +78,45 @@ export interface ContributionLine {
   cents: number
 }
 
-function baseOf(kind: ContributionBase, gross: number, pass: number): number {
-  const t1 = Math.min(gross, pass)
+/** The bases of a pay: T1 and T2 as complementaryPension takes them, the CSG base of employeeCsgBase. */
+interface PayBases {
+  gross: number
+  t1: number
+  t2: number
+  csg: number
+  /** The pay exceeds the ceiling (the CET is due). */
+  aboveCeiling: boolean
+  pass: number
+}
+
+/**
+ * The base shown on a line. The CET and APEC bases are shown only: their amounts are those of complementaryPension
+ * (CET on tranches 1 and 2 once the pay exceeds the ceiling, APEC up to four ceilings, as it describes them).
+ */
+function baseOf(kind: ContributionBase, bases: PayBases): number {
   switch (kind) {
     case 'total':
-      return gross
+      return bases.gross
     case 't1':
-      return t1
+      return bases.t1
     case 't2':
-      return Math.max(Math.min(gross, 8 * pass) - pass, 0)
+      return bases.t2
     case 'cet':
-      // CET: on the whole pay up to 8 PASS, only when it exceeds 1 PASS.
-      return gross > pass ? Math.min(gross, 8 * pass) : 0
+      return bases.aboveCeiling ? bases.t1 + bases.t2 : 0
     case 'apec':
-      return Math.min(gross, 4 * pass)
-    case 'csg': {
-      const ceiling = RULES.employee.csgAbatementCeilingPass * pass
-      const abated = Math.min(gross, ceiling)
-      return abated - rate(abated, RULES.employee.csgAbatementBp) + Math.max(gross - ceiling, 0)
-    }
+      return Math.min(bases.gross, 4 * bases.pass)
+    case 'csg':
+      return bases.csg
   }
+}
+
+const COMPLEMENTARY_FIELDS: Record<ComplementaryLine, keyof ComplementaryPensionShare> = {
+  'agirc-arrco-t1': 'tranche1Cents',
+  'agirc-arrco-t2': 'tranche2Cents',
+  'ceg-t1': 'cegTranche1Cents',
+  'ceg-t2': 'cegTranche2Cents',
+  cet: 'cetCents',
+  apec: 'apecCents',
 }
 
 export interface EmployeePay {
@@ -110,7 +133,7 @@ export interface EmployeePay {
   taxableCents: number
 }
 
-type ContributionRule = { id: string; label: string; base: ContributionBase; rateBp: number; ratePpm?: number }
+type ContributionRule = { id: string; label: string; base: ContributionBase; rateBp: number; complementary?: ComplementaryLine }
 
 const COMPLEMENTARY_LINES: readonly string[] = ['agirc-arrco-t1', 'agirc-arrco-t2', 'ceg-t1', 'ceg-t2', 'cet', 'apec'] satisfies readonly ComplementaryLine[]
 
@@ -118,12 +141,16 @@ const COMPLEMENTARY_LINES: readonly string[] = ['agirc-arrco-t1', 'agirc-arrco-t
 const percentLabel = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0%`
 
 /** The lines whose rate comes from the contribution context: FNAL, AT/MP and training by headcount and notified rate, AGIRC-ARRCO rates of the year. */
-function contextRule(c: ContributionRule, context: ContributionContext, side: 'employer' | 'employee'): ContributionRule {
+function contextRule(line: { id: string; label: string; base: ContributionBase }, context: ContributionContext, side: 'employer' | 'employee'): ContributionRule {
+  const c: ContributionRule = { ...line, rateBp: 0 }
   if (COMPLEMENTARY_LINES.includes(c.id)) {
-    const ratePpm = context.complementaryPpm[side][c.id as ComplementaryLine]
-    return c.id === 'apec' ? { ...c, label: `APEC (${(ratePpm / 10_000).toLocaleString('fr-FR', { maximumFractionDigits: 4 })}\u00a0%)`, ratePpm } : { ...c, ratePpm }
+    const complementary = c.id as ComplementaryLine
+    const ratePpm = context.complementaryPpm[side][complementary]
+    return c.id === 'apec' ? { ...c, label: `APEC (${(ratePpm / 10_000).toLocaleString('fr-FR', { maximumFractionDigits: 4 })}\u00a0%)`, complementary } : { ...c, complementary }
   }
-  if (side === 'employee') return c
+  if (side === 'employee') return { ...c, rateBp: context.employeeRatesBp[c.id as keyof ContributionContext['employeeRatesBp']] }
+  if (c.id === 'prevoyance') return { ...c, label: `Prévoyance des cadres (${percentLabel(context.employerRatesBp.prevoyance)} T1)`, rateBp: context.employerRatesBp.prevoyance }
+  if (c.id in context.employerRatesBp) return { ...c, rateBp: context.employerRatesBp[c.id as keyof ContributionContext['employerRatesBp']] }
   if (c.id === 'fnal') {
     return context.fnal.full
       ? { ...c, label: `FNAL (${context.fnal.threshold} salariés et plus, ${percentLabel(context.fnal.rateBp)})`, base: 'total', rateBp: context.fnal.rateBp }
@@ -137,7 +164,7 @@ function contextRule(c: ContributionRule, context: ContributionContext, side: 'e
   if (c.id === 'formation') {
     return { ...c, label: `Formation professionnelle (${context.trainingElevenOrMore ? '11 salariés et plus' : 'moins de 11 salariés'}, ${percentLabel(context.trainingRateBp)})`, rateBp: context.trainingRateBp }
   }
-  return c
+  throw new Error(`No rate in the contribution context for ${c.id}`)
 }
 
 const rulesOfContext = new WeakMap<ContributionContext, { employer: ContributionRule[]; employee: ContributionRule[]; forfaitLabel: string }>()
@@ -147,8 +174,8 @@ function contextRules(context: ContributionContext) {
   const known = rulesOfContext.get(context)
   if (known) return known
   const rules = {
-    employer: RULES.employee.employer.map((c: ContributionRule) => contextRule(c, context, 'employer')),
-    employee: RULES.employee.employee.map((c: ContributionRule) => contextRule(c, context, 'employee')),
+    employer: RULES.employee.employer.map((c) => contextRule(c, context, 'employer')),
+    employee: RULES.employee.employee.map((c) => contextRule(c, context, 'employee')),
     forfaitLabel: context.forfaitSocialPrevoyanceBp === null ? '' : `Forfait social sur la prévoyance (${percentLabel(context.forfaitSocialPrevoyanceBp)})`,
   }
   rulesOfContext.set(context, rules)
@@ -160,14 +187,17 @@ export function employeePay(grossCents: number, context: ContributionContext = D
   const gross = Math.max(grossCents, 0)
   // The ceiling of the months paid (CSS art. R242-2): T1, T2, the 4 and 8 ceilings follow it.
   const pass = context.periodCeilingCents
-  const line = (c: ContributionRule, base: number): ContributionLine => ({
+  // AGIRC-ARRCO, CEG, CET and APEC of a cadre on the ceiling of the months paid.
+  const complementary = held(complementaryPension({ asOf: context.asOf, grossCents: gross, executive: true, ceilingCents: pass }), 'la retraite complémentaire AGIRC-ARRCO', context.asOf)
+  const bases: PayBases = { gross, t1: complementary.tranche1BaseCents, t2: complementary.tranche2BaseCents, csg: 0, aboveCeiling: gross > pass, pass }
+  const line = (c: ContributionRule, base: number, side: 'employer' | 'employee'): ContributionLine => ({
     id: c.id,
     label: c.label,
     baseCents: base,
-    cents: c.ratePpm === undefined ? rate(base, c.rateBp) : mulDiv(base, c.ratePpm, 1_000_000),
+    cents: c.complementary === undefined ? rate(base, c.rateBp) : complementary[side][COMPLEMENTARY_FIELDS[c.complementary]],
   })
   const rules = contextRules(context)
-  const employer = rules.employer.map((rule) => line(rule, baseOf(rule.base, gross, pass)))
+  const employer = rules.employer.map((rule) => line(rule, baseOf(rule.base, bases), 'employer'))
   const prevoyance = employer.find((l) => l.id === 'prevoyance')?.cents ?? 0
   // Forfait social on the employer's prévoyance contribution once its threshold applies (CSS art. L137-15, L137-16).
   if (context.forfaitSocialPrevoyanceBp !== null) {
@@ -175,8 +205,9 @@ export function employeePay(grossCents: number, context: ContributionContext = D
   }
   // Versement mobilité at the rate voted where the company is set up, once its threshold applies (CGCT art. L2333-64, L2333-67).
   if (context.mobilityRateBp > 0) employer.push({ id: 'versement-mobilite', label: 'Versement mobilité (taux local saisi)', baseCents: gross, cents: rate(gross, context.mobilityRateBp) })
-  // CSG and CRDS: the gross pay after the 1,75 % reduction, plus the employer's prévoyance contribution without it (CSS art. L136-2, I).
-  const employee = rules.employee.map((rule) => line(rule, baseOf(rule.base, gross, pass) + (rule.base === 'csg' ? prevoyance : 0)))
+  // CSG and CRDS: the gross pay after the reduction for professional expenses, plus the employer's prévoyance contribution without it (CSS art. L136-2, I).
+  bases.csg = held(employeeCsgBase({ asOf: context.asOf, grossCents: gross, withoutReductionCents: prevoyance, ceilingCents: pass }), 'l’assiette de la CSG sur les salaires (CSS, art. L136-2)', context.asOf).baseCents
+  const employee = rules.employee.map((rule) => line(rule, baseOf(rule.base, bases), 'employee'))
   const employerCents = employer.reduce((s, l) => s + l.cents, 0)
   const employeeCents = employee.reduce((s, l) => s + l.cents, 0)
   const netCents = gross - employeeCents

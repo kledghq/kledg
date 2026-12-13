@@ -25,11 +25,12 @@
  * Server side only (imports @kledg/law).
  */
 
-import { cfeInstalment, cfeMinimumBase, cfeYearSituation as lawCfeYearSituation } from '@kledg/law'
+import { cfeInstalment, cfeMinimumBase, cfeYearSituation as lawCfeYearSituation, otherTaxAccounts } from '@kledg/law'
 
-// LAW-MISSING: CFE charged to 63511 Contribution économique territoriale, PCG art. 944-63
-/** The PCG account of the CET (CFE and CVAE): 63511 "Contribution économique territoriale". */
-export const CFE_CHARGE_ACCOUNT = { code: '63511', label: 'Contribution économique territoriale' } as const
+// PCG art. 1214-44 and the list of accounts: the CET (CFE) is charged to 63511, credited to 447.
+const CET_ACCOUNTS = otherTaxAccounts('cet')
+export const CFE_CHARGE_ACCOUNT = { code: CET_ACCOUNTS.charge.number, label: CET_ACCOUNTS.charge.label }
+export const CFE_PAYABLE_ACCOUNT = { code: CET_ACCOUNTS.credit.number, label: CET_ACCOUNTS.credit.label }
 
 export type CfeYearSituation =
   /** No CFE: the year the company was created (CGI art. 1478, II). */
@@ -101,6 +102,21 @@ export function cfeSchedule(year: number, avis: CfeAvis | null, previous: CfeAvi
     acompteFrom = 'unknown'
   }
   return { acompteCents, acompteFrom, balanceCents: avis ? Math.max(avis.totalCents - acompteCents, 0) : null }
+}
+
+/** "15 juin" from 2026-06-15. */
+const dayMonth = (iso: string) => new Date(`${iso}T00:00:00.000Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+
+/**
+ * Labels of the two payments of the CFE of `year` for the exports: the acompte on the day of CGI art. 1679
+ * quinquies (@kledg/law `cfeInstalment`), the balance on the day of the CFE deadline of the year (deadlines
+ * engine). Without a day, the label names the payment only.
+ */
+export function cfePaymentLabels(year: number, deadlines: ReadonlyArray<{ id: string; legalDate: string }>): { acompte: string; balance: string } {
+  const instalment = cfeInstalment({ year, previousYearCfeCents: 0 })
+  const acompteDay = instalment.applicable ? instalment.dueOn : null
+  const balanceDay = deadlines.find((d) => d.id === `cfe:${year}`)?.legalDate ?? null
+  return { acompte: acompteDay ? `Acompte du ${dayMonth(acompteDay)}` : 'Acompte', balance: balanceDay ? `Solde du ${dayMonth(balanceDay)}` : 'Solde' }
 }
 
 export interface ExpectedCfeCharge {
