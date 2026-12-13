@@ -37,6 +37,7 @@
  */
 
 import { form2056Provisions } from '@kledg/law'
+import { DEROGATORY_ACCOUNT, provisionAccountOf } from './law-accounts'
 import { amount, cell, lawForm, manual, type LiasseCell, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import {
   gridRow,
@@ -59,12 +60,13 @@ const REGULATED = ['mining', 'investment', 'priceIncrease', 'derogatory', 'insta
 const RISKS = ['litigation', 'guarantees', 'fines', 'exchange', 'pensions', 'taxes', 'renewal', 'maintenance', 'paidLeave', 'otherRisks']
 const IMPAIRMENTS = ['intangible', 'tangible', 'equityMethod', 'participations', 'otherFinancial', 'inventory', 'customers', 'otherImpairment']
 
-/** Form 2056-SD 2026. "Dont majorations exceptionnelles de 30 %" (D3 to D6) is added by the builder. */
+// LAW-MISSING: the box codes of the 2056-SD (3T ... UD, 4J to 4M in 2025) and the subdivisions of each line (143, 14, 1511, 1512, 1514, 1515, 1521, 1523, 1524, 1525, 290, 291 to 293, 2961, 491), notice 2032-NOT-SD (no function lists them)
+/** Form 2056-SD 2026. "Dont majorations exceptionnelles de 30 %" (D3 to D6) is added by the builder; the accounts of the provisions from @kledg/law (`law-accounts.ts`). */
 export const PROVISIONS_2056: readonly ProvisionDef[] = [
   line('mining', 'Provisions pour reconstitution des gisements miniers et pétroliers', [], c('3T', 'TA', 'TB', 'TC')),
   line('investment', 'Provisions pour investissement (art. 237 bis A-II du CGI)', [], c('3U', 'TD', 'TE', 'TF')),
   line('priceIncrease', 'Provisions pour hausse des prix', ['143'], c('3V', 'TG', 'TH', 'TI')),
-  line('derogatory', 'Amortissements dérogatoires', ['145'], c('3X', 'TM', 'TN', 'TO')),
+  line('derogatory', 'Amortissements dérogatoires', [DEROGATORY_ACCOUNT], c('3X', 'TM', 'TN', 'TO')),
   line('installationLoans', "Provisions pour prêts d'installation (art. 39 quinquies H du CGI)", [], c('IJ', 'IK', 'IL', 'IM')),
   line('otherRegulated', 'Autres provisions réglementées', ['14'], c('3Y', 'TP', 'TQ', 'TR')),
   total('regulatedTotal', 'Total I (provisions réglementées)', REGULATED, c('3Z', 'TS', 'TT', 'TU')),
@@ -77,16 +79,16 @@ export const PROVISIONS_2056: readonly ProvisionDef[] = [
   line('renewal', 'Provisions pour renouvellement des immobilisations', ['1524'], c('5F', '5H', '5J', '5K')),
   line('maintenance', 'Provisions pour gros entretien et grandes révisions', ['1525'], c('EO', 'EP', 'EQ', 'ER')),
   line('paidLeave', 'Provisions pour charges sociales et fiscales sur congés à payer', [], c('5R', '5S', '5T', '5U')),
-  line('otherRisks', 'Autres provisions pour risques et charges', ['15'], c('5V', '5W', '5X', '5Y')),
+  line('otherRisks', 'Autres provisions pour risques et charges', [provisionAccountOf('riskOrCharge')], c('5V', '5W', '5X', '5Y')),
   total('risksTotal', 'Total II (provisions pour risques et charges)', RISKS, c('5Z', 'TV', 'TW', 'TX')),
   line('intangible', 'Provisions pour dépréciation sur immobilisations incorporelles', ['290'], c('6A', '6B', '6C', '6D')),
   line('tangible', 'Provisions pour dépréciation sur immobilisations corporelles', ['291', '292', '293'], c('6E', '6F', '6G', '6H')),
   line('equityMethod', 'Provisions pour dépréciation sur titres mis en équivalence', [], c('02', '03', '04', '05')),
   line('participations', 'Provisions pour dépréciation sur titres de participation', ['2961'], c('9U', '9V', '9W', '9X')),
-  line('otherFinancial', 'Provisions pour dépréciation sur autres immobilisations financières', ['29'], c('06', '07', '08', '09')),
-  line('inventory', 'Provisions pour dépréciation sur stocks et en cours', ['39'], c('6N', '6P', '6R', '6S')),
+  line('otherFinancial', 'Provisions pour dépréciation sur autres immobilisations financières', [provisionAccountOf('fixedAssets')], c('06', '07', '08', '09')),
+  line('inventory', 'Provisions pour dépréciation sur stocks et en cours', [provisionAccountOf('stocks')], c('6N', '6P', '6R', '6S')),
   line('customers', 'Provisions pour dépréciation sur comptes clients', ['491'], c('6T', '6U', '6V', '6W')),
-  line('otherImpairment', 'Autres provisions pour dépréciation', ['49', '59'], c('6X', '6Y', '6Z', '7A')),
+  line('otherImpairment', 'Autres provisions pour dépréciation', [provisionAccountOf('thirdParties'), provisionAccountOf('securities')], c('6X', '6Y', '6Z', '7A')),
   total('impairmentTotal', 'Total III (provisions pour dépréciation)', IMPAIRMENTS, c('7B', 'TY', 'TZ', 'UA')),
   total('grandTotal', 'Total général (I + II + III)', [...REGULATED, ...RISKS, ...IMPAIRMENTS], c('7C', 'UB', 'UC', 'UD')),
 ]

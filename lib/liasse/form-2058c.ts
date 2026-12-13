@@ -42,6 +42,7 @@
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
 import { form2058CAllocation, form2058CDetail, form2058CVat } from '@kledg/law'
+import { CET_ACCOUNT, DIVIDENDS_PAYABLE_ACCOUNT, LEGAL_RESERVE_ACCOUNT, RESERVES_ACCOUNT, RESULT_ACCOUNT, RETAINED_EARNINGS_ACCOUNT } from './law-accounts'
 import { amount, cell, check, count, eurosAmount, eurosOf, field, lawForm, manual, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
 import type { VatTotals } from './vat'
 
@@ -71,22 +72,22 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const charge = (prefixes: string[], except: string[] = []) => pick(prefixes, except).reduce((s, a) => s + a.openingCents + a.debitCents - a.creditCents, 0)
   const books = (box: string, label: string, cents: number, prefixes: string[], except: string[] = []) => cell(box, label, amount(cents, liasseDay(millesime)), 'books', { accounts: codes(pick(prefixes, except)) })
 
-  // Affectation du résultat
-  const retainedOpening = books('0C', "Report à nouveau figurant au bilan de l'exercice antérieur à celui pour lequel la déclaration est établie", opening(['11']), ['11'])
-  const previousResult = books('0D', "Résultat de l'exercice précédant celui pour lequel la déclaration est établie", opening(['12']), ['12'])
-  const fromReserves = books('0E', 'Prélèvements sur les réserves', debits(['106']), ['106'])
+  // Affectation du résultat: the accounts of PCG art. 1211-10 to 1211-12 and 1214-45 (@kledg/law, law-accounts.ts)
+  const retainedOpening = books('0C', "Report à nouveau figurant au bilan de l'exercice antérieur à celui pour lequel la déclaration est établie", opening([RETAINED_EARNINGS_ACCOUNT]), [RETAINED_EARNINGS_ACCOUNT])
+  const previousResult = books('0D', "Résultat de l'exercice précédant celui pour lequel la déclaration est établie", opening([RESULT_ACCOUNT]), [RESULT_ACCOUNT])
+  const fromReserves = books('0E', 'Prélèvements sur les réserves', debits([RESERVES_ACCOUNT]), [RESERVES_ACCOUNT])
   const totalIParts = [retainedOpening, previousResult, fromReserves]
-  const fromReservesCents = debits(['106'])
-  const legal = books('ZB', 'Affectations aux réserves : réserves légales', credits(['1061']), ['1061'])
-  const otherReserves = books('ZD', 'Affectations aux réserves : autres réserves', credits(['106'], ['1061']), ['106'], ['1061'])
-  const dividends = books('ZE', 'Dividendes', credits(['457']), ['457'])
+  const fromReservesCents = debits([RESERVES_ACCOUNT])
+  const legal = books('ZB', 'Affectations aux réserves : réserves légales', credits([LEGAL_RESERVE_ACCOUNT]), [LEGAL_RESERVE_ACCOUNT])
+  const otherReserves = books('ZD', 'Affectations aux réserves : autres réserves', credits([RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT]), [RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT])
+  const dividends = books('ZE', 'Dividendes', credits([DIVIDENDS_PAYABLE_ACCOUNT]), [DIVIDENDS_PAYABLE_ACCOUNT])
   const otherAllocations = manual('ZF', 'Autres répartitions', 'Tantièmes, parts de bénéfices des associés en industrie... : ne se lisent pas dans les comptes.')
-  const retainedClosingCents = pick(['11']).reduce((s, a) => s - (a.openingCents + a.debitCents - a.creditCents), 0)
-  const retainedClosing = books('ZG', 'Report à nouveau', retainedClosingCents, ['11'])
+  const retainedClosingCents = pick([RETAINED_EARNINGS_ACCOUNT]).reduce((s, a) => s - (a.openingCents + a.debitCents - a.creditCents), 0)
+  const retainedClosing = books('ZG', 'Report à nouveau', retainedClosingCents, [RETAINED_EARNINGS_ACCOUNT])
   const allocation = lawForm(
     form2058CAllocation({
       millesime,
-      boxes: { '0C': opening(['11']), '0D': opening(['12']), '0E': fromReservesCents, ZB: credits(['1061']), ZD: credits(['106'], ['1061']), ZE: credits(['457']), ZG: retainedClosingCents },
+      boxes: { '0C': opening([RETAINED_EARNINGS_ACCOUNT]), '0D': opening([RESULT_ACCOUNT]), '0E': fromReservesCents, ZB: credits([LEGAL_RESERVE_ACCOUNT]), ZD: credits([RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT]), ZE: credits([DIVIDENDS_PAYABLE_ACCOUNT]), ZG: retainedClosingCents },
     }),
     '2058-C-SD',
   )
@@ -94,6 +95,7 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const totalII = { ...sumCells('ZH', 'Total II', [legal, otherReserves, dividends, otherAllocations, retainedClosing]), value: eurosAmount(allocation.lines.ZH) }
 
   // Renseignements divers
+  // LAW-MISSING: the accounts of the detail lines of the 2058-C-SD (604 to 609, 61, 62, 611, 613, 614, 621, 622, 6224, 6281, 641), notice 2032-NOT-SD (no function maps them)
   const externalTotal = charge(['604', '605', '606', '608', '609', '61', '62'])
   const subcontracting = charge(['611'])
   const rents = charge(['613', '614'])
@@ -101,7 +103,7 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const fees = charge(['622'], ['6224'])
   const retrocessions = charge(['6224'])
   const taxesTotal = charge(['63'])
-  const cet = charge(['63511'])
+  const cet = charge([CET_ACCOUNT])
   const unions = charge(['6281'])
   const salaries = charge(['641'])
   // The totals ZJ and YX add their rounded lines (form2058CDetail of @kledg/law).
@@ -121,7 +123,7 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const retrocessionsCell = books('YV', "Rétrocessions d'honoraires, commissions et courtage", retrocessions, ['6224'])
   const otherExternal = cell('ST', 'Autres comptes', amount(externalTotal - subcontracting - rents - staff - fees - retrocessions, liasseDay(millesime)), 'books', { note: 'Le reste des autres achats et charges externes.' })
   const externalParts = [subcontractingCell, rentsCell, staffCell, feesCell, retrocessionsCell, otherExternal]
-  const cetCell = books('YW', 'CFE et CVAE', cet, ['63511'])
+  const cetCell = books('YW', 'CFE et CVAE', cet, [CET_ACCOUNT])
   const otherTaxes = cell('9Z', 'Autres impôts, taxes et versements assimilés', amount(taxesTotal - cet, liasseDay(millesime)), 'books')
   const divers: LiasseCell[] = [
     manual('YQ', 'Engagements de crédit-bail mobilier', "Redevances restant à payer des contrats de crédit-bail mobilier : l'annexe ne distingue pas le mobilier de l'immobilier.", input.leasingCommitmentsCents ? amount(input.leasingCommitmentsCents, liasseDay(millesime)) : undefined),
@@ -169,8 +171,8 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
 
   const checks: LiasseCheck[] = []
   // The checks compare the books to the cent: the boxes are rounded to the euro.
-  const t1 = opening(['11']) + opening(['12']) + debits(['106'])
-  const t2 = credits(['1061']) + credits(['106'], ['1061']) + credits(['457']) + retainedClosingCents
+  const t1 = opening([RETAINED_EARNINGS_ACCOUNT]) + opening([RESULT_ACCOUNT]) + debits([RESERVES_ACCOUNT])
+  const t2 = credits([LEGAL_RESERVE_ACCOUNT]) + credits([RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT]) + credits([DIVIDENDS_PAYABLE_ACCOUNT]) + retainedClosingCents
   checks.push(
     check(
       'allocation-totals',
@@ -181,20 +183,20 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   )
   const a = input.approvedAllocation
   if (a) {
-    const zd = credits(['106'], ['1061'])
-    const ze = credits(['457'])
+    const zd = credits([RESERVES_ACCOUNT], [LEGAL_RESERVE_ACCOUNT])
+    const ze = credits([DIVIDENDS_PAYABLE_ACCOUNT])
     checks.push(
       check('approved-dividends', `Dividendes (ZE) et affectation votée à l'approbation des comptes ${a.year}`, ze === a.dividendsCents, `Les écritures montrent ${euro(ze)} de dividendes, l'affectation votée ${euro(a.dividendsCents)} : comptabilisez l'affectation telle qu'elle a été votée, ou corrigez la décision enregistrée.`),
       check('approved-reserves', `Autres réserves (ZD) et affectation votée à l'approbation des comptes ${a.year}`, zd === a.otherReservesCents, `Les écritures montrent ${euro(zd)} d'autres réserves, l'affectation votée ${euro(a.otherReservesCents)}.`),
     )
   }
   const warnings: string[] = []
-  const previous = opening(['12'])
+  const previous = opening([RESULT_ACCOUNT])
   const roundingGap = (eurosOf(totalI) ?? 0) - (eurosOf(totalII) ?? 0)
   if (t1 === t2 && roundingGap !== 0) {
     warnings.push(`Les totaux 0F et ZH diffèrent de ${Math.abs(roundingGap)}\u00a0€ par le seul effet des arrondis à l'euro\u00a0: ajustez une ligne d'affectation de cet écart pour que le total I égale le total II.`)
   }
-  const leftInResult = pick(['12']).reduce((s, a2) => s - (a2.openingCents + a2.debitCents - a2.creditCents), 0)
+  const leftInResult = pick([RESULT_ACCOUNT]).reduce((s, a2) => s - (a2.openingCents + a2.debitCents - a2.creditCents), 0)
   if (previous !== 0 && leftInResult === previous) warnings.push("Le résultat de l'exercice précédent est toujours au compte 12 : affectez-le depuis la page Exercices (affectation du résultat).")
   if (!a && previous !== 0) warnings.push("Aucune affectation votée n'est enregistrée pour l'exercice précédent dans Kledg : le contrôle avec la décision des associés n'est pas fait.")
 

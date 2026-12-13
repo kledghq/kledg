@@ -16,8 +16,7 @@
 import { form2065ExceptionalContribution } from '@kledg/law'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
-import { formatEuros } from '@/lib/utils/law-format'
-import { largestWhere } from '@/lib/utils/largest-where'
+import { formatBp } from '@/lib/utils/law-format'
 import { addressLine, type CompanyIdentity } from './capital'
 import { amount, cell, check, field, flag, manual, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseSection } from './cells'
 
@@ -37,30 +36,38 @@ export interface CoverInput {
   why: string
   /** Debit balance of 641 (rémunérations du personnel), a hint for cadre J. */
   salariesCents: number
+  /**
+   * What cadre F (contribution exceptionnelle des grandes entreprises) reads:
+   * the chiffre d'affaires of the exercice and of the one before, brought to
+   * twelve months, and their IS at the rates of art. 219; null for a figure
+   * Kledg does not hold (no worksheet, the previous return not recorded).
+   */
+  exceptionalContribution: { turnoverCents: number | null; previousTurnoverCents: number | null; corporateTaxCents: number | null; previousCorporateTaxCents: number | null }
 }
 
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
 const sections = (list: Array<[string, string, LiasseCell[]]>): LiasseSection[] =>
   list.map(([id, title, cells]) => ({ id, title, columns: null, rows: cells.map((c, i) => field(`${id}-${i}`, c)) }))
 
-/** Upper bound of the search of the threshold, in euros (10 Md€). */
-const SEARCH_MAX_EUROS = 10_000_000_000
+const CES_LABEL = "Contribution exceptionnelle sur les bénéfices des grandes entreprises : base, chiffre d'affaires, taux"
 
 /**
- * Chiffre d'affaires above which the contribution exceptionnelle of the
- * large companies is due (cadre F, 1 Md€), read from @kledg/law
- * `form2065ExceptionalContribution` of the millésime of the closing; null
- * when it does not hold the form.
+ * Cadre F of the company (`form2065ExceptionalContribution` of the
+ * millésime of the closing, notice 2065-SD): due or not on the chiffre
+ * d'affaires of the two years, its rate, base and amount; a field to fill
+ * by hand when Kledg lacks a figure or @kledg/law the form.
  */
-function exceptionalContributionThresholdCents(closing: string): number | null {
-  const millesime = liasseMillesimeOf(closing)
-  const liable = (euros: number) => {
-    const form = form2065ExceptionalContribution({ millesime, turnoverCents: euros * 100, previousTurnoverCents: euros * 100, corporateTaxCents: 100_000_000, previousCorporateTaxCents: 100_000_000 })
-    return form.available ? form.liable : null
+function exceptionalContributionCell(closing: string, figures: CoverInput['exceptionalContribution']): LiasseCell {
+  const { turnoverCents, previousTurnoverCents, corporateTaxCents, previousCorporateTaxCents } = figures
+  if (turnoverCents === null || previousTurnoverCents === null || corporateTaxCents === null || previousCorporateTaxCents === null) {
+    return manual(null, CES_LABEL, "Due par les plus grandes entreprises selon le chiffre d'affaires de l'exercice et du précédent (notice 2065-SD) : Kledg ne connaît pas le chiffre d'affaires ou l'impôt de l'exercice précédent (déclaration non enregistrée sur la page Impôt sur les sociétés).")
   }
-  if (liable(0) === null) return null
-  const below = largestWhere(SEARCH_MAX_EUROS, (euros) => liable(euros) === false)
-  return below === null || below >= SEARCH_MAX_EUROS ? null : below * 100
+  const form = form2065ExceptionalContribution({ millesime: liasseMillesimeOf(closing), turnoverCents, previousTurnoverCents, corporateTaxCents, previousCorporateTaxCents })
+  if (!form.available) return manual(null, CES_LABEL, "Kledg ne tient pas ce cadre du formulaire de l'année (notice 2065-SD).")
+  if (!form.liable) return cell(null, CES_LABEL, text('Non due'), 'worksheet', { note: "Chiffre d'affaires de l'exercice et du précédent sous le seuil de la contribution (notice 2065-SD)." })
+  return cell(null, CES_LABEL, amount(form.contribution * 100, closing), 'worksheet', {
+    note: `Base de ${form.base.toLocaleString('fr-FR')} €, moyenne de l'impôt sur les sociétés des deux exercices, au taux de ${formatBp(Math.round(form.ratePercent * 100))} (notice 2065-SD).`,
+  })
 }
 
 export function buildCoverForm(input: CoverInput): LiasseForm {
@@ -88,7 +95,6 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
   const exemptions = manual(null, 'Abattements sur le bénéfice et exonérations (jeunes entreprises innovantes, entreprises nouvelles, zones...)', "Kledg n'applique aucun régime d'exonération : à remplir si la société en relève.")
   const where = "Renseignez l'adresse de l'établissement principal (le siège) dans Société, Informations, Établissements."
   const isSimplified = input.regime === 'simplified'
-  const cesThreshold = exceptionalContributionThresholdCents(input.fiscalYear.endDate)
 
   const list: Array<[string, string, LiasseCell[]]> = [
     [
@@ -132,7 +138,7 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
       'contributions',
       'Contributions exceptionnelles (CES, CTM)',
       [
-        manual(null, 'Contribution exceptionnelle sur les bénéfices des grandes entreprises : base, chiffre d\'affaires, taux', cesThreshold === null ? 'Seulement pour les grandes entreprises (notice 2065-SD).' : `Seulement pour un chiffre d'affaires supérieur à ${formatEuros(cesThreshold)} (notice 2065-SD).`),
+        exceptionalContributionCell(input.fiscalYear.endDate, input.exceptionalContribution),
         manual(null, 'Contribution exceptionnelle des grandes entreprises de transport maritime : base, taux', 'Seulement pour les entreprises de transport maritime au régime de la taxation au tonnage.'),
       ],
     ],

@@ -39,6 +39,7 @@ import { form2033DProvisions } from '@kledg/law'
 import { cancelledEntries, type LedgerLine } from '@/lib/annexe/movements'
 import type { ProvisionCategory } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
+import { DEROGATORY_ACCOUNT, DEROGATORY_ALLOWANCE_ACCOUNT, DEROGATORY_REVERSAL_ACCOUNT, provisionAccountOf, provisionAllowanceOf } from './law-accounts'
 import { amount, cell, check, eurosAmount, lawForm, manual, sumCells, wholeEuros, type LiasseCheck, type LiasseRow, type LiasseSection, liasseDay } from './cells'
 
 export type ProvisionColumn = 'opening' | 'increase' | 'decrease' | 'closing'
@@ -101,15 +102,16 @@ export type ProvisionDef = ProvisionLineDef | ProvisionTotalDef
 
 const c = (opening: string, increase: string, decrease: string, closing: string): Record<ProvisionColumn, string> => ({ opening, increase, decrease, closing })
 
+// LAW-MISSING: the box codes of the 2033-D-SD cadre I (600 to 686) and the subdivisions 14 and 491 of its lines, notice 2033-NOT-SD (no function lists them)
 /** Form 2033-D-SD 2026, cadre I A. "Dont majorations exceptionnelles de 30 %" (601 to 607) is added by the builder. */
 export const PROVISIONS_2033D: readonly ProvisionDef[] = [
-  { kind: 'line', id: 'derogatory', label: 'Amortissements dérogatoires', prefixes: ['145'], codes: c('600', '602', '604', '606') },
+  { kind: 'line', id: 'derogatory', label: 'Amortissements dérogatoires', prefixes: [DEROGATORY_ACCOUNT], codes: c('600', '602', '604', '606') },
   { kind: 'line', id: 'otherRegulated', label: 'Autres provisions réglementées', prefixes: ['14'], codes: c('610', '612', '614', '616') },
-  { kind: 'line', id: 'riskCharges', label: 'Provisions pour risques et charges', prefixes: ['15'], codes: c('620', '622', '624', '626') },
-  { kind: 'line', id: 'fixedAssets', label: 'Provisions pour dépréciation sur immobilisations', prefixes: ['29'], codes: c('630', '632', '634', '636') },
-  { kind: 'line', id: 'inventory', label: 'Provisions pour dépréciation sur stocks et en cours', prefixes: ['39'], codes: c('640', '642', '644', '646') },
+  { kind: 'line', id: 'riskCharges', label: 'Provisions pour risques et charges', prefixes: [provisionAccountOf('riskOrCharge')], codes: c('620', '622', '624', '626') },
+  { kind: 'line', id: 'fixedAssets', label: 'Provisions pour dépréciation sur immobilisations', prefixes: [provisionAccountOf('fixedAssets')], codes: c('630', '632', '634', '636') },
+  { kind: 'line', id: 'inventory', label: 'Provisions pour dépréciation sur stocks et en cours', prefixes: [provisionAccountOf('stocks')], codes: c('640', '642', '644', '646') },
   { kind: 'line', id: 'customers', label: 'Provisions pour dépréciation sur comptes clients', prefixes: ['491'], codes: c('650', '652', '654', '656') },
-  { kind: 'line', id: 'otherImpairment', label: 'Autres provisions pour dépréciation', prefixes: ['49', '59'], codes: c('660', '662', '664', '666') },
+  { kind: 'line', id: 'otherImpairment', label: 'Autres provisions pour dépréciation', prefixes: [provisionAccountOf('thirdParties'), provisionAccountOf('securities')], codes: c('660', '662', '664', '666') },
   {
     kind: 'total',
     id: 'total',
@@ -273,10 +275,18 @@ export interface IncomeStatementProvisions {
 export function incomeStatementProvisions(accounts: ReadonlyArray<{ code: string; debitCents: number; creditCents: number }>): IncomeStatementProvisions {
   const debit = (prefixes: string[]) => accounts.filter((a) => prefixes.some((p) => a.code.startsWith(p))).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
   const credit = (prefixes: string[]) => -debit(prefixes)
+  // From @kledg/law: 6817/7817 (third parties, operating), 6866/7866 (marketable securities), 6876/7876 (third parties, exceptional), 6872/7872 (derogatory depreciation)
+  const thirdParties = provisionAllowanceOf('thirdParties', 'operating')
+  const securities = provisionAllowanceOf('securities', 'financial')
+  const thirdPartiesExceptional = provisionAllowanceOf('thirdParties', 'exceptional')
+  // LAW-MISSING: the subdivisions 6815, 6816, 6865, 6873 to 6875 and 7815, 7816, 7865, 7873 to 7875 of the list of accounts (provisions for risks and charges, impairment of fixed assets, regulated provisions), PCG art. 1121-1 (`provisionAccounts` gives only 681, 686, 687 and 78, which also hold the depreciation)
   return {
-    operating: { dotationsCents: debit(['6815', '6816', '6817']), reprisesCents: credit(['7815', '7816', '7817']) },
-    financial: { dotationsCents: debit(['6865', '6866']), reprisesCents: credit(['7865', '7866']) },
-    exceptional: { dotationsCents: debit(['6872', '6873', '6874', '6875', '6876']), reprisesCents: credit(['7872', '7873', '7874', '7875', '7876']) },
+    operating: { dotationsCents: debit(['6815', '6816', thirdParties.allowance]), reprisesCents: credit(['7815', '7816', thirdParties.reversal]) },
+    financial: { dotationsCents: debit(['6865', securities.allowance]), reprisesCents: credit(['7865', securities.reversal]) },
+    exceptional: {
+      dotationsCents: debit([DEROGATORY_ALLOWANCE_ACCOUNT, '6873', '6874', '6875', thirdPartiesExceptional.allowance]),
+      reprisesCents: credit([DEROGATORY_REVERSAL_ACCOUNT, '7873', '7874', '7875', thirdPartiesExceptional.reversal]),
+    },
   }
 }
 

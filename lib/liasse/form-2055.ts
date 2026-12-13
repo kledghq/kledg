@@ -43,6 +43,7 @@ import { form2055DeferredCharges, form2055DerogatoryDepreciation } from '@kledg/
 import { cell, check, eurosAmount, lawForm, manual, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { AccountMovement } from './provisions'
+import { DEROGATORY_ACCOUNT } from './law-accounts'
 
 export interface Form2055Input {
   /** Movements of the provision accounts (provisionMovements), account 145 among them. */
@@ -53,7 +54,7 @@ export interface Form2055Input {
   answers?: LiasseAnswers
 }
 
-const DEROGATORY = '145'
+const DEROGATORY = DEROGATORY_ACCOUNT
 const GRID = 'derogatory2055' as const
 const NO_SPLIT = "Le compte 145 ne dit ni l'immobilisation ni la cause du mouvement (différentiel de durée, mode dégressif, amortissement fiscal exceptionnel) : saisissez la ventilation dans les saisies de la liasse."
 const COLUMN_LABELS = [
@@ -196,6 +197,7 @@ export function buildForm2055(input: Form2055Input, millesime: number): LiasseFo
       ]
     : []
 
+  // LAW-MISSING: the accounts of cadre C of the 2055-SD, frais d'émission d'emprunt 4816 to boxes Z9/Z8 and primes de remboursement 169 to SP/SR, notice 2032-NOT-SD (no function maps them)
   const issue = deferredRow('issue-costs', "Frais d'émission d'emprunt à étaler", '4816', 'Z9', 'Z8', input.accounts, millesime)
   const premiums = deferredRow('redemption-premiums', 'Primes de remboursement des obligations', '169', 'SP', 'SR', input.accounts, millesime)
   const used = moved || split.typed !== null || issue.used || premiums.used
