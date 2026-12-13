@@ -108,7 +108,7 @@ describe('ApprovalForm', () => {
 
     const sa = render(<ApprovalForm view={viewOf('SA')} saving={false} onSave={onSave} />)
     const quorum = screen.getByLabelText(/Quorum des statuts pour les décisions extraordinaires/)
-    expect(screen.getByText(/plus élevé que le quart des actions ayant le droit de vote/)).toBeInTheDocument()
+    expect(screen.getByText(/plus élevé que 25\s% des actions ayant le droit de vote pour la décision sur la dissolution anticipée \(Code de commerce, art\. L225-96/)).toBeInTheDocument()
     await user.type(quorum, '50')
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
@@ -125,7 +125,7 @@ describe('ApprovalForm', () => {
     // Second call: the quorum of that call, a fifth by law
     const second = render(<ApprovalForm view={viewOf('SARL', complete({ meeting: { ...complete().meeting, secondCall: true } }))} saving={false} onSave={vi.fn()} />)
     expect(screen.getByLabelText(/Quorum des statuts pour les décisions extraordinaires, deuxième convocation/)).toBeInTheDocument()
-    expect(screen.getByText(/plus élevé que le cinquième des parts sociales/)).toBeInTheDocument()
+    expect(screen.getByText(/plus élevé que 20\s% des parts sociales pour la décision sur la dissolution anticipée \(Code de commerce, art\. L223-30/)).toBeInTheDocument()
     second.unmount()
 
     // A SARL under the former rule (three quarters of all the parts, no quorum) and a SAS are not asked
@@ -205,7 +205,7 @@ describe('ApprovalForm', () => {
 
   it('asks a company not subject to corporate tax for its prior distributions, without the eligible part nor the expenses of CGI art. 39, 4 (GAPS 81)', () => {
     render(<ApprovalForm view={viewFor('SCI', complete({ statutoryRule: null }))} saving={false} onSave={vi.fn()} />)
-    expect(screen.getByText('Dividendes des trois exercices précédents')).toBeInTheDocument()
+    expect(screen.getByText(/Dividendes des 3 exercices précédents/)).toBeInTheDocument()
     expect(screen.getByLabelText('Exercice 2023')).toHaveValue('1 500,00')
     expect(screen.queryByLabelText(/Dont éligible à l'abattement/)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/Dépenses non déductibles/)).not.toBeInTheDocument()
