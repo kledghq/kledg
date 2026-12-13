@@ -31,7 +31,7 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { fecDateOf, parisDayOf } from '@/lib/accounting/entry-date'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
-import { entryCanChange, entryMentions, fecEntryOrder, fecFieldSpec, isFecNumber } from '@kledg/law'
+import { entryCanChange, entryMentions, fecEntryOrder, fecFieldSpec, fecSeparators, isFecNumber } from '@kledg/law'
 import { centsToDecimal, parseCents, unsignedSides } from '@/lib/utils/money'
 import { sequentialPartOf } from '@/lib/accounting/services/generate-next-entry-number.service'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
@@ -214,12 +214,13 @@ export function fecRecords(entries: FecLedgerEntry[], decimalSeparator: string =
 }
 
 /**
- * The fields of the file, in order, and the zone separator, as LPF art.
+ * The fields of the file, in order, and the separators, as LPF art.
  * A47 A-1 sets them at the closing date (fecFieldSpec of @kledg/law,
  * accounts kept under commercial law, "Debit" and "Credit"). Kledg writes
- * the first separator the article allows, the tabulation.
+ * the first zone separator the article allows, the tabulation, and ends each
+ * record with CR/LF (FEC_LINE_END), both checked with fecSeparators (VI 1°).
  */
-export function fecLayout(closingDay: string): { fields: FecField[]; separator: string; decimalSeparator: string } {
+export function fecLayout(closingDay: string): { fields: FecField[]; separator: string; recordSeparator: string; decimalSeparator: string } {
   const spec = fecFieldSpec({ asOf: closingDay })
   if (!spec.applicable) {
     throw new ValidationError(`Kledg ne connaît pas la version de l'article A47 A-1 du LPF en vigueur le ${formatIsoDateFr(closingDay)} : le FEC ne peut pas être produit.`)
@@ -228,7 +229,12 @@ export function fecLayout(closingDay: string): { fields: FecField[]; separator: 
     if (!(FEC_FIELDS as readonly string[]).includes(f.name)) throw new ValidationError(`Zone ${f.name} du FEC inconnue de Kledg.`)
     return f.name as FecField
   })
-  return { fields, separator: spec.separators[0], decimalSeparator: spec.decimalSeparator }
+  const separator = spec.separators[0]
+  const allowed = fecSeparators({ asOf: closingDay, recordSeparator: FEC_LINE_END, fieldSeparator: separator })
+  if (!allowed.applicable || !allowed.recordSeparatorAllowed || !allowed.fieldSeparatorAllowed) {
+    throw new ValidationError(`Les séparateurs du FEC de Kledg ne sont pas ceux de l'article A47 A-1 du LPF en vigueur le ${formatIsoDateFr(closingDay)} : le FEC ne peut pas être produit.`)
+  }
+  return { fields, separator, recordSeparator: FEC_LINE_END, decimalSeparator: spec.decimalSeparator }
 }
 
 /** The fields of the file, in order, at the closing date (fecLayout). */
@@ -242,7 +248,7 @@ export function fecHeaderFields(closingDay: string): FecField[] {
  * year, the latest entry date by default.
  */
 export function buildFec(entries: FecLedgerEntry[], closingDay?: string): string {
-  const { fields, separator, decimalSeparator } = fecLayout(closingDay ?? latestDayOf(entries) ?? parisDayOf(new Date()))
+  const { fields, separator, recordSeparator, decimalSeparator } = fecLayout(closingDay ?? latestDayOf(entries) ?? parisDayOf(new Date()))
   // The file is handed over today, in UTF-8 (XII 1°)
   const handedOver = parisDayOf(new Date())
   if (fecCharacterSetAllowed(FEC_CHARACTER_SET, handedOver) !== true) {
@@ -250,7 +256,7 @@ export function buildFec(entries: FecLedgerEntry[], closingDay?: string): string
   }
   const rows = [fields.join(separator)]
   for (const record of fecRecords(entries, decimalSeparator)) rows.push(fields.map((f) => record[f]).join(separator))
-  return rows.join(FEC_LINE_END) + FEC_LINE_END
+  return rows.join(recordSeparator) + recordSeparator
 }
 
 interface FecLineRow {
