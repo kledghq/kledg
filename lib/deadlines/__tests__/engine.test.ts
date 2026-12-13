@@ -773,7 +773,7 @@ describe('comptes annuels (Code de commerce)', () => {
     expect(approvalDeadlineOf('2026-02-28', 'EURL')).toEqual({ deadline: '2026-08-31', extendableByCourt: false })
     expect(approvalDeadlineOf('2026-02-28', 'SAS')).toEqual({ deadline: null, extendableByCourt: false })
     expect(approvalDeadlineOf('1990-12-31', 'SARL')).toBeNull()
-    expect(filingDeadlineOf('2026-06-15', 'SARL', true)).toEqual({ required: true, deadline: '2026-08-15' })
+    expect(filingDeadlineOf('2026-06-15', 'SARL', true)).toMatchObject({ required: true, deadline: '2026-08-15' })
   })
 
   it('shows the approval of a multi-partner SAS as indicative: L227-9 leaves its deadline to the statuts', () => {
@@ -784,10 +784,10 @@ describe('comptes annuels (Code de commerce)', () => {
 
   it('counts the filing day to day from the approval (C. com. L232-21 to L232-23)', () => {
     // "dans le mois suivant l'approbation": 30 June gives 30 July, or 30 August online
-    expect(filingDeadlineOf('2026-06-30', 'SARL', false)).toEqual({ required: true, deadline: '2026-07-30' })
-    expect(filingDeadlineOf('2026-06-30', 'SA', true)).toEqual({ required: true, deadline: '2026-08-30' })
-    expect(filingDeadlineOf('2026-01-31', 'SASU', false)).toEqual({ required: true, deadline: '2026-02-28' })
-    expect(filingDeadlineOf('2027-12-31', 'EURL', true)).toEqual({ required: true, deadline: '2028-02-29' })
+    expect(filingDeadlineOf('2026-06-30', 'SARL', false)).toMatchObject({ required: true, deadline: '2026-07-30' })
+    expect(filingDeadlineOf('2026-06-30', 'SA', true)).toMatchObject({ required: true, deadline: '2026-08-30' })
+    expect(filingDeadlineOf('2026-01-31', 'SASU', false)).toMatchObject({ required: true, deadline: '2026-02-28' })
+    expect(filingDeadlineOf('2027-12-31', 'EURL', true)).toMatchObject({ required: true, deadline: '2028-02-29' })
     // SNC: filed only when every partner with unlimited liability is a SARL or a société par actions (L232-21)
     expect(filingDeadlineOf('2026-06-30', 'SNC', false)?.required).toBe(false)
     expect(filingDeadlineOf('2026-06-30', 'SNC', false, true)?.required).toBe(true)

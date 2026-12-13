@@ -54,6 +54,7 @@ import {
   cvaeLiability,
   cvaeRate,
   vatReturnDueDate,
+  type LawSource,
 } from '@kledg/law'
 
 import { nextBusinessDay, nthBusinessDayAfter, isBusinessDay } from './french-holidays'
@@ -1248,9 +1249,9 @@ export function approvalDeadlineOf(endDate: string, form: ApprovalDeadlineForm):
  * (an approval on 30 June gives 30 July or 30 August). Null when Kledg
  * holds no version of the article on the approval day.
  */
-export function filingDeadlineOf(approvalDay: string, form: ApprovalDeadlineForm, online: boolean, partnersAllLimitedCompanies = false): { required: boolean; deadline: string } | null {
-  const law = accountsFiling({ asOf: approvalDay, form: filingFormOf(form), online, partnersAllLimitedCompanies })
-  return law.applicable ? { required: law.required, deadline: law.deadline } : null
+export function filingDeadlineOf(approvalDay: string, form: ApprovalDeadlineForm, online: boolean, partnersAllLimitedCompanies = false, listed = false): { required: boolean; deadline: string; managementReportFiled: boolean; sources: LawSource[] } | null {
+  const law = accountsFiling({ asOf: approvalDay, form: filingFormOf(form), online, partnersAllLimitedCompanies, listed })
+  return law.applicable ? { required: law.required, deadline: law.deadline, managementReportFiled: law.managementReportFiled, sources: law.sources } : null
 }
 
 function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidate[] {

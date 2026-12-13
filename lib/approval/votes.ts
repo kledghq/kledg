@@ -52,6 +52,34 @@ import {
 import type { ApprovalRegime } from './legal-regime'
 import type { ApprovalDetails, VoteInput } from './schemas'
 
+const DAY_MS = 86_400_000
+const isoOfDayNumber = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10)
+const dayNumberOf = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / DAY_MS
+
+/**
+ * The last formation day of a SARL that keeps the former rule of C. com.
+ * L223-30 al. 2 (three quarters of the parts, no quorum) unless it opted
+ * for the 2005 rule, as `sarlStatutesAmendment` decides it on `asOf`: the
+ * formation days are searched for the one after which the rule of al. 3
+ * applies. Null when @kledg/law holds no rule for `asOf` or no such day.
+ */
+export function sarlFormerRuleLastFormationDay(asOf: string): string | null {
+  const rule2005 = (formedOn: string) => {
+    const law = sarlStatutesAmendment({ asOf, decision: 'other', formedOn, totalParts: 1, presentParts: 1, votesFor: 1 })
+    return law.applicable ? law.rule2005 : null
+  }
+  let low = dayNumberOf('1900-01-01')
+  let high = dayNumberOf(asOf)
+  if (rule2005(isoOfDayNumber(low)) !== false || rule2005(isoOfDayNumber(high)) !== true) return null
+  // rule2005 is false on low and true on high: the last false day
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2)
+    if (rule2005(isoOfDayNumber(mid))) high = mid
+    else low = mid
+  }
+  return isoOfDayNumber(low)
+}
+
 export interface VoteContext {
   /** Votes of every holder of the company. */
   totalVotes: number
@@ -59,7 +87,7 @@ export interface VoteContext {
   presentVotes: number
   secondCall: boolean
   statutoryRule: ApprovalDetails['statutoryRule']
-  /** SARL formed on or before 3 August 2005 (the day loi n° 2005-882 was published) under the former rule of L223-30 al. 2. */
+  /** SARL formed on or before the last day of the former rule of L223-30 al. 2 (sarlFormerRuleLastFormationDay), that never opted for al. 3. */
   sarlBefore2005?: boolean
   /** Day the company was formed (Company.foundationDate), when recorded: L223-30 decides from it which rule applies, `sarlBefore2005` then says the company never opted for the 2005 rule (al. 4). */
   formedOn?: string | null
@@ -88,7 +116,7 @@ type SaContext = Pick<VoteContext, 'decisionDay' | 'secondCall' | 'saStatutoryQu
  * its quorum and, with the counts, its outcome; null before the first
  * version the law holds.
  */
-function saOrdinary(context: SaContext, counts: { voting: number; present: number; for: number; against: number }): SaMeetingVote | null {
+function saOrdinary(context: SaContext, counts: { voting: number; present: number; for: number; against: number }): (SaMeetingVote & { sources: Array<{ label: string }> }) | null {
   const law = saOrdinaryMeetingVote({
     asOf: dayOf(context),
     votingShares: counts.voting,
@@ -144,6 +172,27 @@ function civilUnanimityByDefault(asOf: string): boolean {
   return law.applicable && law.unanimityRequired
 }
 
+/**
+ * The ordinary majority of a SARL as `sarlOrdinaryVote` decides it on `asOf`
+ * (C. com. L223-29), read on 100 parts: more than half of the parts (51 for
+ * adopted, 50 not); on a second consultation, the votes cast whatever the
+ * number of voters (1 for and none against adopted, 1 and 1 not), unless
+ * the statuts set that rule aside. Null when @kledg/law holds no rule.
+ */
+function sarlOrdinaryRule(asOf: string): { moreThanHalfOfParts: boolean; votesCastOnSecond: boolean; source: string } | null {
+  const adopted = (votesFor: number, votesAgainst: number, secondConsultation = false) => {
+    const law = sarlOrdinaryVote({ asOf, totalParts: 100, votesFor, votesAgainst, secondConsultation })
+    return law.applicable ? law.adopted : null
+  }
+  const probe = sarlOrdinaryVote({ asOf, totalParts: 100, votesFor: 51, votesAgainst: 0 })
+  if (!probe.applicable) return null
+  return {
+    moreThanHalfOfParts: adopted(51, 0) === true && adopted(50, 0) === false,
+    votesCastOnSecond: adopted(1, 0, true) === true && adopted(1, 1, true) === false,
+    source: probe.sources[0]?.label ?? 'C. com. art. L. 223-29',
+  }
+}
+
 /** The rule in one sentence, for the opening of the minutes. */
 export function majorityRuleText(
   regime: ApprovalRegime,
@@ -152,25 +201,27 @@ export function majorityRuleText(
   switch (regime.majority) {
     case 'sole':
       return "L'associé unique exerce les pouvoirs dévolus à la collectivité des associés."
-    case 'sarl':
+    case 'sarl': {
+      const rule = sarlOrdinaryRule(dayOf(context))
+      if (rule === null) return 'Kledg ne connaît pas la règle de majorité des décisions ordinaires de SARL à la date de la décision.'
+      const parts = rule.moreThanHalfOfParts ? 'plus de la moitié des parts sociales' : 'la majorité des parts sociales fixée par la loi'
       if (context.secondCall && context.statutesExcludeSecondConsultation) {
-        return 'Sur deuxième consultation, les statuts écartant la règle de la majorité des votes émis, les décisions restent adoptées par un ou plusieurs associés représentant plus de la moitié des parts sociales (C. com. art. L. 223-29).'
+        return `Sur deuxième consultation, les statuts écartant la règle de la majorité des votes émis, les décisions restent adoptées par un ou plusieurs associés représentant ${parts} (${rule.source}).`
       }
-      return context.secondCall
-        ? "Sur deuxième consultation, les décisions sont prises à la majorité des votes émis, quel que soit le nombre de votants, sauf stipulation contraire des statuts (C. com. art. L. 223-29)."
-        : 'Les décisions sont adoptées par un ou plusieurs associés représentant plus de la moitié des parts sociales (C. com. art. L. 223-29).'
+      if (context.secondCall && rule.votesCastOnSecond) {
+        return `Sur deuxième consultation, les décisions sont prises à la majorité des votes émis, quel que soit le nombre de votants, sauf stipulation contraire des statuts (${rule.source}).`
+      }
+      return `Les décisions sont adoptées par un ou plusieurs associés représentant ${parts} (${rule.source}).`
+    }
     case 'sa': {
-      if (!saVotesCast(context)) {
-        return context.secondCall
-          ? "Sur deuxième convocation, l'assemblée délibère valablement quel que soit le nombre d'actions représentées et statue à la majorité des voix dont disposent les actionnaires présents ou représentés (C. com. art. L. 225-98)."
-          : `L'assemblée délibère valablement si les actionnaires présents ou représentés possèdent au moins ${saQuorumText(context)} des actions ayant le droit de vote, et statue à la majorité des voix dont disposent les actionnaires présents ou représentés (C. com. art. L. 225-98).`
-      }
-      if (!context.secondCall && saStatutoryQuorumApplies(context)) {
-        return `L'assemblée délibère valablement si les actionnaires présents ou représentés possèdent au moins ${saQuorumText(context)} des actions ayant le droit de vote, et statue à la majorité des voix exprimées (C. com. art. L. 225-98).`
-      }
-      return context.secondCall
-        ? "Sur deuxième convocation, l'assemblée délibère valablement quel que soit le nombre d'actions représentées et statue à la majorité des voix exprimées (C. com. art. L. 225-98)."
-        : `L'assemblée délibère valablement si les actionnaires présents ou représentés possèdent au moins ${saQuorumText(context)} des actions ayant le droit de vote, et statue à la majorité des voix exprimées (C. com. art. L. 225-98).`
+      // L225-98 as saOrdinaryMeetingVote reads it: the quorum of the call (none on second call), the majority of the votes
+      // cast (from 21 July 2019) or of the votes of the shareholders present or represented
+      const majority = saVotesCast(context) ? 'à la majorité des voix exprimées' : 'à la majorité des voix dont disposent les actionnaires présents ou représentés'
+      const quorum = context.secondCall && saQuorumPercent(context) === 0
+        ? "Sur deuxième convocation, l'assemblée délibère valablement quel que soit le nombre d'actions représentées"
+        : `${context.secondCall ? 'Sur deuxième convocation, l' : 'L'}'assemblée délibère valablement si les actionnaires présents ou représentés possèdent au moins ${saQuorumText(context)} des actions ayant le droit de vote`
+      const source = saOrdinary(context, { voting: 1, present: 0, for: 0, against: 0 })?.sources[0]?.label ?? 'C. com. art. L. 225-98'
+      return `${quorum} et statue ${majority} (${source}).`
     }
     case 'statutes': {
       const rule = context.statutoryRule
@@ -374,11 +425,14 @@ export function extraordinaryOutcome(regime: ApprovalRegime, context: VoteContex
     adopted = law.adopted
   } else if (regime.majority === 'sarl') {
     // L223-30: from the day the SARL was formed when Kledg holds it (a company formed before the 2005 rule and that did not
-    // opt for it, sarlBefore2005, keeps al. 2); without it, the user's answer picks a day on either side of the cutoff
+    // opt for it, sarlBefore2005, keeps al. 2); without it, the user's answer picks a day on either side of the cut-off the
+    // law sets (sarlFormerRuleLastFormationDay)
+    const lastFormer = context.formedOn ? null : sarlFormerRuleLastFormationDay(asOf)
+    if (!context.formedOn && lastFormer === null) return { adopted: null, quorumMet: null, wording: '' }
     const law = sarlStatutesAmendment({
       asOf,
       decision: 'other',
-      formedOn: context.formedOn ?? (former ? '2005-08-03' : '2005-08-04'),
+      formedOn: context.formedOn ?? (former ? (lastFormer as string) : isoOfDayNumber(dayNumberOf(lastFormer as string) + 1)),
       optedFor2005Rule: context.formedOn ? !context.sarlBefore2005 : false,
       totalParts: context.totalVotes,
       presentParts: context.presentVotes,

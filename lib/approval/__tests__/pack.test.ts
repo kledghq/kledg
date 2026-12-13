@@ -260,7 +260,7 @@ describe('officer titles and decision type in the documents', () => {
     const md = markdownOf('SARL', 'decision')
     expect(md).toContain("# Procès-verbal de l'assemblée générale ordinaire annuelle")
     expect(md).toContain('les associés de la société se sont réunis en assemblée générale ordinaire annuelle, au siège social, sur convocation de la gérance adressée le 29 mai 2026')
-    expect(md).toContain('plus de la moitié des parts sociales (C. com. art. L. 223-29)')
+    expect(md).toContain('plus de la moitié des parts sociales (Code de commerce, art. L223-29)')
     expect(md).toContain('Société à responsabilité limitée au capital de 10 000,00 €')
     expect(md).toContain('123 456 789 RCS Lyon')
     expect(md).toContain('Cette résolution, mise aux voix, est adoptée par 600 voix pour, 400 voix contre et 0 abstention.')
@@ -602,18 +602,22 @@ describe('items of the management report (C. com. L232-1 II, L233-6)', () => {
     research: 'Aucune.',
     debt: 'Emprunt bancaire de 200 000 €, remboursé selon l’échéancier.',
     branches: 'Aucune.',
+    keyIndicators: 'Chiffre d’affaires en hausse de 12 %, marge brute de 40 %.',
     risks: 'Dépendance à un client important.',
+    financialInstruments: 'Aucun instrument financier de couverture ; trésorerie placée sur un compte à terme.',
     patronage: 'Don de 5 000 € à une association reconnue d’utilité publique, sans contrepartie.',
     participations: 'Acquisition de 30 % du capital de Lumen Services SAS.',
   }
 
   it('asks debt, branches, risks, mécénat and stakes of a medium company reporting in 2027 (L232-1 II 1°, 3°, 5°, 5° bis; L233-6)', () => {
     const pack = buildApprovalPack(contextFor('SARL', fy2026), complete({ size: { category: 'medium', employees: 60 }, meeting: meeting2027, managementReport: { activity: 'A.', outlook: 'B.', postClosingEvents: 'Aucun.', research: 'Aucune.' } }))
-    expect(pack.managementReport).toMatchObject({ required: true, patronage: true, intangibleResources: false })
+    expect(pack.managementReport).toMatchObject({ required: true, patronage: true, intangibleResources: false, keyIndicators: true, financialInstruments: true })
     const missing = reportOf(pack)?.missing.join(' | ') ?? ''
     expect(missing).toContain('Situation d’endettement')
     expect(missing).toContain('Succursales existantes')
     expect(missing).toContain('Principaux risques et incertitudes')
+    expect(missing).toContain('Indicateurs clés de performance')
+    expect(missing).toContain('Utilisation des instruments financiers')
     expect(missing).toContain('Mécénat\u00a0: dons ouvrant droit à la réduction d’impôt (CGI art. 238 bis)')
     expect(missing).toContain('L. 233-6')
     expect(missing).not.toContain('Ressources incorporelles')

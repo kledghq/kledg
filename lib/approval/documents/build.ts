@@ -597,8 +597,10 @@ function managementReportDocument(input: Input): GeneratedDocument {
   const items: Array<[string, string | null]> = [
     ['Situation d’endettement', report.debt],
     ['Succursales existantes', report.branches],
+    ['Indicateurs clés de performance', report.keyIndicators],
     ['Principaux risques et incertitudes', report.risks],
     ['Mécénat', report.patronage],
+    ['Instruments financiers et exposition aux risques', report.financialInstruments],
     ['Ressources incorporelles essentielles', report.intangibleResources],
   ]
   if (regime.form !== 'SCI') {

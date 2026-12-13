@@ -156,6 +156,8 @@ function closesFromApproval(fiscalYear: YearSpan, following: readonly YearSpan[]
 
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
 
+const MONTH_COUNT_WORDS: Record<number, string> = { 2: 'deux', 3: 'trois', 4: 'quatre', 5: 'cinq', 6: 'six' }
+
 /** The alert when the equity is below half the share capital; null otherwise, or when the rule does not apply or the capital is unknown. */
 export function equityBelowHalfCapital(input: EquityInput): EquityAlert | null {
   const ruleForm = input.form ? RULE_FORM[input.form] : undefined
@@ -197,9 +199,11 @@ export function equityBelowHalfCapital(input: EquityInput): EquityAlert | null {
         reduceBy: lawDates && rule.capitalReduction ? rule.capitalReduction.reduceBy : closes[4],
       }
     : null
+  // Without the approval day, the delay the law counts from the expected one (rule.decisionDeadline), in months
+  const decisionMonths = (Number(rule.decisionDeadline.slice(0, 4)) - Number(readOn.slice(0, 4))) * 12 + Number(rule.decisionDeadline.slice(5, 7)) - Number(readOn.slice(5, 7))
   const decision = decisionDeadline
     ? `au plus tard le ${decisionDeadline.split('-').reverse().join('/')}`
-    : "dans les quatre mois qui suivent l'approbation des comptes"
+    : `dans les ${MONTH_COUNT_WORDS[decisionMonths] ?? String(decisionMonths)} mois qui suivent l'approbation des comptes`
   const minimumText = minimumCents ? `le capital minimal de ${minimumCents % 100 === 0 ? euros(minimumCents).replace(/,00(?=\u00a0€$)/, '') : euros(minimumCents)} s’il est plus élevé` : null
   const threshold =
     capitalReduction?.thresholdCents != null

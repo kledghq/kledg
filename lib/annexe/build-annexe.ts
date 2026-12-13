@@ -27,7 +27,7 @@
  * in `missing`, and the document is not generated until it is answered.
  */
 
-import { annexRequirements, participationKind, relatedPartyTransactions, type Annex } from '@kledg/law'
+import { annexRequirements, balanceSheetPlacement, participationKind, relatedPartyTransactions, type Annex, type BalanceSheetPlacement } from '@kledg/law'
 import { eur, type Block } from '@/lib/approval/documents/model'
 import { SIZE_LABELS, type SizeCategory } from '@/lib/approval/size'
 import type { FixedAssetReport } from './fixed-asset-report'
@@ -213,37 +213,69 @@ interface Group {
   exclude?: string[]
 }
 
+/**
+ * A group of the balance sheet model (PCG art. 821-1): the accounts whose
+ * credit balance `balanceSheetPlacement` of @kledg/law places on one of its
+ * postes, in its column.
+ */
+interface PlacedGroup {
+  label: string
+  /** The postes of the model, as @kledg/law names them. */
+  lines: string[]
+  column: BalanceSheetPlacement['column']
+}
+
+/** Whether the credit balance of `code` goes to a poste of `group` on `asOf`; null when @kledg/law holds no model for that day. */
+function inGroup(code: string, group: PlacedGroup, asOf: string): boolean | null {
+  if (!/^[1-9]\d*$/.test(code)) return false
+  const key = `${asOf}:${code}`
+  if (!placementCache.has(key)) {
+    const placement = balanceSheetPlacement(code, asOf, 'credit')
+    placementCache.set(key, placement.applicable ? placement.placements : null)
+  }
+  const placements = placementCache.get(key)
+  if (!placements) return null
+  return placements.some((p) => p.column === group.column && group.lines.includes(p.line))
+}
+
+const placementCache = new Map<string, BalanceSheetPlacement[] | null>()
+
 /** Opening, increases (credits), decreases (debits) and closing of credit-balance accounts (equity, provisions). */
-function creditMovements(accounts: readonly AccountYear[], group: Group) {
-  const list = accounts.filter((a) => matches(a.code, group.prefixes) && !matches(a.code, group.exclude ?? []))
+function creditMovements(accounts: readonly AccountYear[], group: Group | PlacedGroup, asOf: string) {
+  const list = accounts.filter((a) => ('lines' in group ? inGroup(a.code, group, asOf) === true : matches(a.code, group.prefixes) && !matches(a.code, group.exclude ?? [])))
   const opening = -sum(list, (a) => a.openingCents)
   const increase = sum(list, (a) => a.creditCents)
   const decrease = sum(list, (a) => a.debitCents)
   return { label: group.label, opening, increase, decrease, closing: opening + increase - decrease }
 }
 
-// LAW-MISSING: the accounts of the headings of the balance sheet (provisions, equity, receivables, debts), PCG art. 821-1 to 821-4 (the accounts themselves are in the list of PCG art. 1121-1 of @kledg/law)
-const PROVISION_GROUPS: Group[] = [
-  { label: 'Provisions pour risques et charges', prefixes: ['15'] },
-  { label: 'Dépréciations des immobilisations incorporelles', prefixes: ['290'] },
-  { label: 'Dépréciations des immobilisations corporelles', prefixes: ['291', '292', '293'] },
-  { label: 'Dépréciations des immobilisations financières', prefixes: ['296', '297'] },
-  { label: 'Dépréciations des stocks et en-cours', prefixes: ['39'] },
-  { label: 'Dépréciations des créances', prefixes: ['49'] },
-  { label: 'Dépréciations des valeurs mobilières de placement', prefixes: ['59'] },
+// LAW-MISSING: the provisions pour charges (152 to 158) on the postes of PCG art. 821-1: balanceSheetPlacement places 151 only (ProvisionsPourRisques)
+const RISK_AND_CHARGE_PROVISIONS: Group = { label: 'Provisions pour risques et charges', prefixes: ['15'] }
+
+// Impairments: the "Amortissements et dépréciations" column of the postes of each heading (balanceSheetPlacement, PCG art. 821-1)
+const IMPAIRMENT_GROUPS: PlacedGroup[] = [
+  { label: 'Dépréciations des immobilisations incorporelles', lines: ['FraisDEtablissement', 'FraisDeDeveloppement', 'ConcessionsBrevetsLicences', 'FondsCommercial', 'AutresImmobilisationsIncorporelles', 'ImmobilisationsIncorporellesEnCours'], column: 'depreciation' },
+  { label: 'Dépréciations des immobilisations corporelles', lines: ['Terrains', 'Constructions', 'InstallationsTechniques', 'AutresImmobilisationsCorporelles', 'ImmobilisationsCorporellesEnCours'], column: 'depreciation' },
+  { label: 'Dépréciations des immobilisations financières', lines: ['Participations', 'CreancesRattacheesADesParticipations', 'TitresImmobilisesDeLActiviteDePortefeuille', 'AutresTitresImmobilises', 'Prets', 'AutresImmobilisationsFinancieres'], column: 'depreciation' },
+  { label: 'Dépréciations des stocks et en-cours', lines: ['MatieresPremieres', 'EnCoursDeProduction', 'ProduitsFinis', 'Marchandises'], column: 'depreciation' },
+  { label: 'Dépréciations des créances', lines: ['CreancesClients', 'AutresCreances'], column: 'depreciation' },
+  { label: 'Dépréciations des valeurs mobilières de placement', lines: ['ActionsPropres', 'AutresTitres'], column: 'depreciation' },
 ]
 
-const EQUITY_GROUPS: Group[] = [
-  { label: 'Capital', prefixes: ['101', '108'] },
-  { label: "Primes d'émission, de fusion, d'apport", prefixes: ['104'] },
-  { label: 'Écarts de réévaluation', prefixes: ['105'] },
-  { label: 'Réserves', prefixes: ['106'] },
-  { label: 'Report à nouveau', prefixes: ['11'] },
-  { label: "Résultat de l'exercice", prefixes: ['12'] },
-  { label: "Subventions d'investissement", prefixes: ['13'] },
-  { label: 'Provisions réglementées', prefixes: ['14'] },
+// The postes of the capitaux propres (rubrique I of the liabilities, balanceSheetPlacement, PCG art. 821-1)
+const EQUITY_GROUPS: PlacedGroup[] = [
+  { label: 'Capital', lines: ['Capital'], column: 'liabilities' },
+  { label: "Primes d'émission, de fusion, d'apport", lines: ['PrimesDEmissionDeFusionDApport'], column: 'liabilities' },
+  { label: 'Écarts de réévaluation', lines: ['EcartsDeReevaluation'], column: 'liabilities' },
+  { label: "Écart d'équivalence", lines: ['EcartDEquivalence'], column: 'liabilities' },
+  { label: 'Réserves', lines: ['ReserveLegale', 'ReservesStatutairesOuContractuelles', 'ReservesReglementees', 'AutresReserves'], column: 'liabilities' },
+  { label: 'Report à nouveau', lines: ['ReportANouveau'], column: 'liabilities' },
+  { label: "Résultat de l'exercice", lines: ['ResultatDeLExercice'], column: 'liabilities' },
+  { label: "Subventions d'investissement", lines: ['SubventionsDInvestissement'], column: 'liabilities' },
+  { label: 'Provisions réglementées', lines: ['ProvisionsReglementees'], column: 'liabilities' },
 ]
 
+// LAW-MISSING: the accounts of each line of the état des créances et des dettes (form 2057, PCG art. 832-15): its categories are finer than the postes of art. 821-1 that balanceSheetPlacement gives
 const RECEIVABLE_GROUPS: Array<Group & { side: 'debit' }> = [
   { label: 'Créances rattachées à des participations', prefixes: ['267'], side: 'debit' },
   { label: 'Prêts et autres immobilisations financières', prefixes: ['268', '274', '275', '276'], exclude: ['2768'], side: 'debit' },
@@ -469,7 +501,11 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 4. Provisions and impairments (PCG art. 832-1, 832-8, 832-13)
-  const provisions = PROVISION_GROUPS.map((g) => creditMovements(accounts, g)).filter((m) => m.opening || m.increase || m.decrease)
+  // The model of the balance sheet of the year (balanceSheetPlacement, PCG art. 821-1), read on its closing like the equity of the approval
+  const modelDay = fy.endDate
+  const modelHeld = balanceSheetPlacement('101', modelDay, 'credit').applicable
+  if (!modelHeld) warnings.push(`Kledg ne connaît pas le modèle de bilan du PCG (art. 821-1) au ${frDay(modelDay)} : les tableaux des dépréciations et des capitaux propres ne sont pas établis.`)
+  const provisions = [RISK_AND_CHARGE_PROVISIONS, ...(modelHeld ? IMPAIRMENT_GROUPS : [])].map((g) => creditMovements(accounts, g, modelDay)).filter((m) => m.opening || m.increase || m.decrease)
   if (provisions.length > 0) {
     notes.push({
       id: 'provisions',
@@ -486,8 +522,8 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 5. Revaluation (PCG art. 832-3)
-  const revaluation = creditMovements(accounts, { label: 'Écarts de réévaluation', prefixes: ['105'] })
-  if (applies(annex, '832-3') && (revaluation.opening || revaluation.increase || revaluation.decrease)) {
+  const revaluation = creditMovements(accounts, { label: 'Écarts de réévaluation', lines: ['EcartsDeReevaluation'], column: 'liabilities' }, modelDay)
+  if (modelHeld && applies(annex, '832-3') && (revaluation.opening || revaluation.increase || revaluation.decrease)) {
     notes.push({
       id: 'revaluation',
       title: 'Réévaluation',
@@ -568,15 +604,15 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   }
 
   // 8. Equity (PCG art. 832-11)
-  if (applies(annex, '832-11')) {
-    const rows = EQUITY_GROUPS.map((g) => creditMovements(accounts, g)).map((m) => (m.label === "Résultat de l'exercice" ? { ...m, increase: m.increase + Math.max(0, data.resultCents), decrease: m.decrease + Math.max(0, -data.resultCents), closing: m.closing + data.resultCents } : m))
+  if (modelHeld && applies(annex, '832-11')) {
+    const rows = EQUITY_GROUPS.map((g) => creditMovements(accounts, g, modelDay)).map((m) => (m.label === "Résultat de l'exercice" ? { ...m, increase: m.increase + Math.max(0, data.resultCents), decrease: m.decrease + Math.max(0, -data.resultCents), closing: m.closing + data.resultCents } : m))
     const shown = rows.filter((m) => m.opening || m.increase || m.decrease || m.closing)
     const c = data.company
     const blocks: Block[] = []
     if (c.totalShares !== null) {
       blocks.push(p(`Le capital est composé de ${c.totalShares.toLocaleString('fr-FR')} titres${c.nominalCents !== null ? ` d'une valeur nominale de ${eur(c.nominalCents)}` : ''}${c.shareCapitalCents !== null ? `, soit ${eur(c.shareCapitalCents)}` : ''}.`))
     }
-    const capitalIncrease = creditMovements(accounts, { label: 'Capital', prefixes: ['101'] })
+    const capitalIncrease = creditMovements(accounts, EQUITY_GROUPS[0], modelDay)
     if (capitalIncrease.increase > 0) blocks.push(p(`Le capital a augmenté de ${eur(capitalIncrease.increase)} au cours de l'exercice.`))
     blocks.push(
       table(

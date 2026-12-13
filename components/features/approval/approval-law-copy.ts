@@ -7,6 +7,7 @@
  */
 
 import { priorDividendsRecall, saExtraordinaryMeetingVote, saOrdinaryMeetingVote, sarlOrdinaryVote, sarlStatutesAmendment, sarlWrittenConsultationAllowed } from '@kledg/law'
+import { sarlFormerRuleLastFormationDay } from '@/lib/approval/votes'
 import { formatBp, formatPercent, lawToday } from '@/lib/utils/law-format'
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -90,6 +91,8 @@ export interface SarlAmendmentRule {
   /** Majority of the former rule, in percent of all the parts, with no quorum. */
   formerMajorityPercent: number
   formerWithoutQuorum: boolean
+  /** Last formation day under the former rule (3 August 2005), from sarlStatutesAmendment. */
+  formerLastFormationDay: string
   source: string
 }
 
@@ -115,12 +118,14 @@ export function sarlAmendmentRule(asOf: string): SarlAmendmentRule | null {
   const secondCall = lowest((n) => { const r = ask(recent, n, n, true); return r.applicable && r.quorumMet })
   const formerMajority = lowest((n) => { const r = ask(former, 100, n); return r.applicable && r.adopted })
   const withoutQuorum = ask(former, 0, 100)
-  if (firstCall === null || secondCall === null || formerMajority === null || !withoutQuorum.applicable) return null
+  const formerLastFormationDay = sarlFormerRuleLastFormationDay(asOf)
+  if (firstCall === null || secondCall === null || formerMajority === null || !withoutQuorum.applicable || formerLastFormationDay === null) return null
   return {
     firstCallPercent: firstCall,
     secondCallPercent: secondCall,
     formerMajorityPercent: formerMajority,
     formerWithoutQuorum: withoutQuorum.quorumMet,
+    formerLastFormationDay,
     source: probe.sources[0].label,
   }
 }
