@@ -268,7 +268,7 @@ const SALE_VAT_RATE: Question = {
   ],
   reusable: true,
   defaultAnswerId: 'standard',
-  source: 'CGI art. 278 (20 %), 279 (10 %), 278-0 bis (5,5 %), 281 quater à 298 septies (2,1 %), 262 ter et 262, I (exportations et livraisons intracommunautaires), 259 et 283, 2 (services taxés chez le client), 261 (exonérations)',
+  source: `CGI art. 278 (20 %), 279 (10 %), 278-0 bis (5,5 %), 281 quater à 298 septies (2,1 %), 262 ter et 262, I (exportations et livraisons intracommunautaires), 261 (exonérations) ; ${vatCitationBoth('servicePlace')} (lieu des services entre assujettis) et ${vatCitationBoth('customerLiable')} (services taxés chez le client)`,
 }
 
 /**

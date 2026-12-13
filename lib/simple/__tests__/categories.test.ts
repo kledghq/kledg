@@ -278,6 +278,12 @@ describe('questions, one test per branch', () => {
       }
     })
 
+    it('cites the place of services and the liable person in force on each side of 2027 (GAPS 38)', () => {
+      const source = findCategory('ventes-prestations')!.question!.source
+      expect(source).toContain('CGI art. 259, 1° jusqu’au 31 décembre 2026, CIBS art. L211-92 ensuite')
+      expect(source).toContain('CGI art. 283, 2 jusqu’au 31 décembre 2026, CIBS art. L215-5 ensuite')
+    })
+
     it('defaults to 20 %, so a sale is confirmed without a question, and keeps the answer for the customer', () => {
       expect(at('ventes-prestations', 12_000)).toMatchObject({ status: 'ready', posting: { vatRateBp: 2000 }, answers: { 'sale-vat-rate': 'standard' } })
       expect(findCategory('ventes-prestations')!.question).toMatchObject({ reusable: true, defaultAnswerId: 'standard' })
