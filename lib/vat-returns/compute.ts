@@ -96,7 +96,7 @@
 
 import type { VatMovements, RateBucket } from './classify'
 import { mainlandRates, type DeclaredRates } from './classify'
-import { CA12_LINES, CA3_LINES, RATE_LINES, VAT_FORMS_MILLESIME, type FormLineDef, type RateLineKind } from './forms'
+import { CA12_LINES, CA3_LINES, RATE_LINE_KINDS, rateLineOf, VAT_FORMS_MILLESIME, type FormLineDef } from './forms'
 import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
 import { ca12Totals, ca3CadreA, ca3Totals, simplifiedRegimeInstalments, vatCreditRefundMinimum, type VatRefundRequest } from '@kledg/law'
@@ -249,14 +249,12 @@ export function refundMinimumEuros(form: VatForm, periodEnd: string | undefined)
   return law.applicable ? law.minimumCents / 100 : null
 }
 
-// LAW-MISSING: the lines of imports by rate on the CA3 (I1 to I6, A4, 24), notice 3310-CA3-SD 2026; CGI art. 1695
-/** Import rate lines of the CA3 Kledg fills (notice 3310-CA3-SD 2026: I1 normal, I2 intermediate, I4 reduced, I5 2,1 %). */
-const IMPORT_RATE_LINES: ReadonlyArray<readonly [RateLineKind, FormLineDef]> = [
-  ['normal', CA3_LINES.I1],
-  ['intermediate', CA3_LINES.I2],
-  ['reduced', CA3_LINES.I4],
-  ['superReduced', CA3_LINES.I5],
-]
+/** The line of a declared rate (forms.ts rateLineOf, @kledg/law ca3RateLine and ca12RateLine): a declared rate with no line is a bug. */
+function declaredLine(form: VatForm, rateBp: number, place: 'mainland' | 'overseas' | 'import'): FormLineDef {
+  const def = rateLineOf(form, rateBp, place)
+  if (!def) throw new Error(`Aucune ligne du formulaire ${form} pour le taux de ${rateBp / 100} % (${place}).`)
+  return def
+}
 
 /** Cents to whole euros, half up (notices: "les fractions d'euro supérieures ou égales à 0,50 sont comptées pour 1"). */
 export function roundEuros(cents: number): number {
@@ -351,13 +349,14 @@ const rateLabel = (rate: number) => `${rate % 100 === 0 ? rate / 100 : String(ra
 function rateLines(form: VatForm, rates: Map<number, { baseCents: number; vatCents: number }>, declared: DeclaredRates, unidentified: { baseCents: number; vatCents: number }): VatReturnLine[] {
   // Press at 1,05 % in Guadeloupe, Martinique and La Réunion: its own line T2 on the CA3, line 09 with the 2,1 % on the CA12
   const press = rates.get(declared.overseasPress)
-  const lines = RATE_LINES[form].flatMap(([kind, def]) => {
+  const lines = RATE_LINE_KINDS.flatMap((kind) => {
     const rate = declared[kind]
+    const def = declaredLine(form, rate, 'mainland')
     const values = rates.get(rate) ?? { baseCents: 0, vatCents: 0 }
     const row = lineOf(def, 'computed', { baseCents: values.baseCents, amountCents: values.vatCents }, `Base et TVA au taux de ${rateLabel(rate)} : ventes (44571) et TVA autoliquidée (4452 et sous-comptes de 4457).`)
     if (kind !== 'superReduced' || !press) return [row]
     if (form === 'CA3') {
-      return [lineOf(CA3_LINES.T2, 'computed', { baseCents: press.baseCents, amountCents: press.vatCents }, 'Base et TVA au taux de 1,05 % (presse en Guadeloupe, en Martinique et à La Réunion) : ventes (44571) et TVA autoliquidée (4452 et sous-comptes de 4457).'), row]
+      return [lineOf(declaredLine('CA3', declared.overseasPress, 'overseas'), 'computed', { baseCents: press.baseCents, amountCents: press.vatCents }, 'Base et TVA au taux de 1,05 % (presse en Guadeloupe, en Martinique et à La Réunion) : ventes (44571) et TVA autoliquidée (4452 et sous-comptes de 4457).'), row]
     }
     return [
       lineOf(
@@ -409,8 +408,10 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
   const rateRows = rateLines('CA3', rates, input.rates, unidentified)
   // Imports (44527, #143): their own rate lines I1 to I6; 8,5 % and 1,05 % (I3, I6) are not read
   const imports = byRate([m.autoliquidationImports])
-  const importRows = IMPORT_RATE_LINES.map(([kind, def]) => {
+  // In the order of the form: I1 (normal), I2 (intermediate), I4 (reduced), I5 (2,1 %)
+  const importRows = (['normal', 'intermediate', 'reduced', 'superReduced'] as const).map((kind) => {
     const rate = input.rates[kind]
+    const def = declaredLine('CA3', rate, 'import')
     const values = imports.get(rate) ?? { baseCents: 0, vatCents: 0 }
     return lineOf(def, 'computed', { baseCents: values.baseCents, amountCents: values.vatCents }, `Importations au taux de ${rateLabel(rate)} : TVA autoliquidée au sous-compte 44575 (44527 avant).`)
   })

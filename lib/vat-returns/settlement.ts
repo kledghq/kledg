@@ -33,11 +33,11 @@
  */
 
 import type { VatPeriod } from './periods'
-import { isDeductibleFixedAssetsCode, isDeductibleOtherCode, VAT_RETURN_ACCOUNTS } from './classify'
+import { isCollectedCode, isDeductibleFixedAssetsCode, isDeductibleOtherCode, VAT_RETURN_ACCOUNTS } from './classify'
 import { vatAccountsFor } from '@kledg/law'
 import { pickRootAccount } from '@/lib/accounting/root-account'
 import { chartAccount, listedAccount, type ChartAccountRef } from '@/lib/accounting/pcg-labels'
-import { isSelfAssessedDueCode, SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
+import { FORMER_SELF_ASSESSED_ACCOUNTS, isSelfAssessedDueCode, SELF_ASSESSED_DUE_ACCOUNTS } from '@/lib/invoices/self-assessed-accounts'
 
 export interface SettlementLine {
   code: string
@@ -62,7 +62,7 @@ export interface SettlementInput {
 }
 
 /** The subdivision of the list `vatAccountsFor` of @kledg/law names (PCG art. 1214-44 and art. 1121-1). */
-const vatSubdivision = (kind: 'toPay' | 'creditCarriedForward' | 'refundRequested'): ChartAccountRef => {
+const vatSubdivision = (kind: 'toPay' | 'creditCarriedForward' | 'refundRequested' | 'simplifiedRegimeInstalments' | 'collected' | 'deductibleFixedAssets' | 'deductibleGoodsAndServices'): ChartAccountRef => {
   const accounts = vatAccountsFor(kind)
   return chartAccount(accounts.subdivision ?? accounts.account)
 }
@@ -71,30 +71,39 @@ const SETTLEMENT_ACCOUNTS = {
   toPay: vatSubdivision('toPay'),
   credit: vatSubdivision('creditCarriedForward'),
   refund: vatSubdivision('refundRequested'),
+  acomptes: vatSubdivision('simplifiedRegimeInstalments'),
   // The rounding of the return to the euro: Kledg's choice of account, labels from the list of PCG art. 1121-1
   roundingCharge: listedAccount('658'),
   roundingIncome: listedAccount('758'),
 } as const
 
+/** Labels of the settled accounts, longest root first: those of the list of PCG art. 1121-1 from @kledg/law, Kledg's for the subdivisions it opens. */
 const LABELS: Array<[string, string]> = [
-  ['44574', 'TVA collectée en attente d’encaissement'],
+  [VAT_RETURN_ACCOUNTS.pendingCollected, 'TVA collectée en attente d’encaissement'],
   ...Object.values(SELF_ASSESSED_DUE_ACCOUNTS).map((a): [string, string] => [a.code, a.label]),
   // Kledg's subdivisions of 4452 for the VAT it self-assesses (PCG art. 1131-1): neither list names them, before 2025 (pcgAccountBefore2025) nor after
-  ['44526', 'TVA due, autoliquidation en France'],
-  ['44527', 'TVA autoliquidée, importations'],
-  ['44528', 'TVA autoliquidée, achats auprès d’un assujetti non établi en France'],
-  ['4457', 'TVA collectée'],
-  ['44562', 'TVA sur immobilisations'],
-  ['44563', 'TVA transférée par d’autres entités'],
-  ['44566', 'TVA sur autres biens et services'],
-  ['4456', 'Taxes sur le chiffre d’affaires déductibles'],
+  [FORMER_SELF_ASSESSED_ACCOUNTS.domestic, 'TVA due, autoliquidation en France'],
+  [FORMER_SELF_ASSESSED_ACCOUNTS.imports, 'TVA autoliquidée, importations'],
+  [FORMER_SELF_ASSESSED_ACCOUNTS.art2831, 'TVA autoliquidée, achats auprès d’un assujetti non établi en France'],
+  ...[
+    vatSubdivision('collected'),
+    chartAccount(vatAccountsFor('collected').account),
+    vatSubdivision('deductibleFixedAssets'),
+    listedAccount(VAT_RETURN_ACCOUNTS.transferred),
+    vatSubdivision('deductibleGoodsAndServices'),
+    chartAccount(vatAccountsFor('deductibleGoodsAndServices').account),
+  ].map((a): [string, string] => [a.code, a.label]),
 ]
 
 const labelOf = (code: string) => LABELS.find(([root]) => code.startsWith(root))?.[1] ?? `Compte ${code}`
 
-/** Accounts the settlement clears by their period movement: 4457 except pending VAT and taxes assimilées, self-assessed VAT due, 44562, 44563, 44566 and 4456 (classify.ts, from @kledg/law). */
+/**
+ * Accounts the settlement clears by their period movement: 4457 except pending VAT, taxes assimilées and the
+ * VAT due in another member state (44579, declared on the one-stop shop return, never on the CA3 or CA12),
+ * self-assessed VAT due, 44562, 44563, 44566 and 4456 (classify.ts, from @kledg/law).
+ */
 const isSettledCode = (code: string) =>
-  (code.startsWith(VAT_RETURN_ACCOUNTS.collected) && !code.startsWith(VAT_RETURN_ACCOUNTS.pendingCollected) && !code.startsWith(VAT_RETURN_ACCOUNTS.collectedOtherTaxes)) ||
+  isCollectedCode(code) ||
   isSelfAssessedDueCode(code) ||
   isDeductibleFixedAssetsCode(code) ||
   code.startsWith(VAT_RETURN_ACCOUNTS.transferred) ||
@@ -122,7 +131,7 @@ export function planSettlement(input: SettlementInput): SettlementLine[] {
     lines.push({ code: input.creditCarried.code, label: SETTLEMENT_ACCOUNTS.credit.label, debitCents: 0, creditCents: input.creditCarried.cents })
   }
   if (input.acomptes && input.acomptes.cents > 0) {
-    lines.push({ code: input.acomptes.code, label: 'Acomptes, régime simplifié d’imposition', debitCents: 0, creditCents: input.acomptes.cents })
+    lines.push({ code: input.acomptes.code, label: SETTLEMENT_ACCOUNTS.acomptes.label, debitCents: 0, creditCents: input.acomptes.cents })
   }
 
   if (input.dueEuros > 0) {
@@ -159,7 +168,7 @@ export function netByAccount(lines: SettlementLine[]): SettlementLine[] {
 }
 
 /** Accounts the plan names by their PCG root; the chart of a fiscal year may hold them as 445510, 445670... */
-export const SETTLEMENT_ROOTS: readonly string[] = ['44551', '44567', '44581', '44583', '658', '758']
+export const SETTLEMENT_ROOTS: readonly string[] = Object.values(SETTLEMENT_ACCOUNTS).map((a) => a.code)
 
 /**
  * The account of the chart to use for a root, by the rule every module
