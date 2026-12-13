@@ -8,8 +8,9 @@
  * template (lib/simple/posting.ts, rule "self-assessed").
  *
  * A service bought by a business established in France from a supplier
- * established elsewhere is taxed in France (CGI art. 259, 1°) and the VAT is
- * due by the customer (CGI art. 283, 2): the price paid holds no French VAT,
+ * established elsewhere is taxed in France (CGI art. 259, 1°; CIBS art.
+ * L211-92 from 2027-01-01) and the VAT is due by the customer (CGI art.
+ * 283, 2; CIBS art. L215-5 from 2027-01-01): the price paid holds no French VAT,
  * the company self-assesses it and deducts it (BOI-TVA-DECLA-10-10-20).
  * Pure.
  */

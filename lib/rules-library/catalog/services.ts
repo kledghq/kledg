@@ -6,16 +6,29 @@
 
 import { DEBIT, detectedVatLine, labelMatches, reducedVatLine, selfAssessedLine, standardVatLine, type RuleTemplate, type RuleTemplateCategory } from '../template'
 import { SOURCES } from './sources'
+import { vatCitationBoth } from '@/lib/invoices/vat-citations'
+
+/**
+ * VAT rate of press publications registered with the CPPAP, printed,
+ * digitised or online, in basis points: 2,1 % in mainland France, 1,05 % in
+ * Guadeloupe, Martinique and La Réunion. Until 2026-12-31: CGI art. 298
+ * septies (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983740);
+ * from 2027-01-01: CIBS art. L213-212
+ * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525829).
+ * Compared with pressVatRate of @kledg/law in the catalog tests.
+ */
+export const PRESS_RATE_BP = { mainland: 210, overseas: 105 } as const
 
 const FRENCH_SUPPLIER_WHY = 'Fournisseur établi en France : TVA à 20 % (CGI art. 278) sur la facture, détectée par la banque, 20 % sinon, déductible.'
 
 /**
  * Self-assessment of a service bought from a supplier established outside
- * France (CGI art. 283, 2, BOI-TVA-DECLA-10-10-20 §130): the same entry for
+ * France (CGI art. 283, 2 until 2026-12-31, CIBS art. L215-5 from
+ * 2027-01-01; BOI-TVA-DECLA-10-10-20 §130): the same entry for
  * a supplier of the European Union or of a third country.
  */
 const selfAssessedWhy = (supplier: string) =>
-  `${supplier} facture sans TVA une entreprise qui lui a donné son numéro de TVA : la société autoliquide 20 % (CGI art. 283, 2), déductible et due dans la même écriture. Si la facture porte de la TVA française, passez la ligne en TVA déductible.`
+  `${supplier} facture sans TVA une entreprise qui lui a donné son numéro de TVA : la société autoliquide 20 % (${vatCitationBoth('customerLiable')}), déductible et due dans la même écriture. Si la facture porte de la TVA française, passez la ligne en TVA déductible.`
 
 /** A French supplier whose invoices carry VAT at 20 %. */
 function frenchSupplier(
@@ -190,10 +203,11 @@ export const SERVICES_TEMPLATES: RuleTemplate[] = [
       DEBIT,
       labelMatches('\\b(le monde|les echos|le figaro|liberation|l.express|le parisien|mediapart|la tribune|challenges|le point|l.obs)\\b', 'LE MONDE, LES ECHOS, LE FIGARO, MEDIAPART, LE POINT...'),
     ],
-    lines: [reducedVatLine('6181', 2.1)],
+    // 1,05 % in Guadeloupe, Martinique and La Réunion: the fallback rate of a company seated there (overseasVatRate)
+    lines: [{ ...reducedVatLine('6181', PRESS_RATE_BP.mainland / 100), overseasVatRate: PRESS_RATE_BP.overseas / 100 }],
     vat: {
       treatment: 'reduced',
-      why: 'Presse inscrite à la CPPAP, papier ou en ligne, à 2,1 % (CGI art. 298 septies) : TVA détectée par la banque, 2,1 % sinon, déductible.',
+      why: `Presse inscrite à la CPPAP, papier ou en ligne, à 2,1 % (1,05 % en Guadeloupe, en Martinique et à La Réunion ; ${vatCitationBoth('pressRate')}) : TVA détectée par la banque, 2,1 % sinon (1,05 % pour une société de ces départements), déductible.`,
     },
     sources: [SOURCES.pressPrinted, SOURCES.pressOnline],
     samples: { match: ['PRLV LE MONDE ABONNEMENT', 'LES ECHOS', 'MEDIAPART'], noMatch: ['CB LE PAIN QUOTIDIEN'] },

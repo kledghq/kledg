@@ -228,7 +228,7 @@ async function prepareCategory(
   }
   // A meal alone of the exploitant, at a company taxed at the impôt sur le revenu: only the frais supplémentaires are deductible
   const exploitantMeal = mealRule?.applies && isExploitantMeal(resolution.answers) ? { year: Number(day.slice(0, 4)) } : null
-  const plan = buildPostingLines({ category, posting: resolution.posting, kind: resolution.kind, side, amountCents, bankVatCents, recoveryRatio: deduction.share, franchise: deduction.franchise, exploitantMeal })
+  const plan = buildPostingLines({ category, posting: resolution.posting, kind: resolution.kind, side, amountCents, bankVatCents, recoveryRatio: deduction.share, franchise: deduction.franchise, exploitantMeal, day })
   const nonDeductibleLine = plan.lines.find((l) => l.role === 'non-deductible')
 
   // Durable equipment: the asset line of the posting, with the category's depreciation accounts

@@ -182,6 +182,42 @@ describe('rules library catalog', () => {
     ])
   })
 
+  it('books press at 2,1 %, and at 1,05 % for a company of Guadeloupe, Martinique or La Réunion, as the law (CGI art. 298 septies; CIBS art. L213-212 from 2027; GAPS 54)', async () => {
+    const { pressVatRate } = await import('@kledg/law')
+    const { PRESS_RATE_BP } = await import('../catalog/services')
+    const { vatRateOfLine } = await import('../template')
+    for (const asOf of ['2022-01-01', '2026-12-31', '2027-01-01']) {
+      for (const medium of ['printed', 'digitised', 'online_service'] as const) {
+        expect(pressVatRate({ asOf, medium, territory: 'mainland', conditionsMet: true })).toMatchObject({ applicable: true, eligible: true, rateBasisPoints: PRESS_RATE_BP.mainland })
+        expect(pressVatRate({ asOf, medium, territory: 'overseas', conditionsMet: true })).toMatchObject({ applicable: true, eligible: true, rateBasisPoints: PRESS_RATE_BP.overseas })
+      }
+    }
+    const template = ruleTemplateById('presse')!
+    const line = template.lines[0]
+    expect(vatRateOfLine(line, 'mainland')).toBe(2.1)
+    expect(vatRateOfLine(line, 'corsica')).toBe(2.1)
+    expect(vatRateOfLine(line, null)).toBe(2.1)
+    expect(vatRateOfLine(line, 'overseas')).toBe(1.05)
+    // A line without a rate of its own overseas keeps its rate
+    expect(vatRateOfLine(ruleTemplateById('github')!.lines[0], 'overseas')).toBe(20)
+    expect(template.vat.why).toContain('CGI art. 298 septies jusqu’au 31 décembre 2026, CIBS art. L213-212 ensuite')
+    expect(template.vat.why).toContain('1,05 %')
+    // The entry at the overseas rate: 101,05 TTC holds 1,05 of VAT
+    const overseas = await simulateRuleFromData({ entryLines: template.lines.map((l, order) => ({ ...l, vatRate: vatRateOfLine(l, 'overseas'), order })) }, { amount: 101.05, side: 'debit' })
+    const byAccount = (code: string) => overseas.entryLines.filter((l) => l.account.code === code).reduce((sum, l) => sum + Math.round(l.debit * 100), 0)
+    expect(byAccount('44566')).toBe(105)
+    expect(byAccount('6181')).toBe(10000)
+  })
+
+  it('cites the article in force for self-assessed services on both sides of 2027 (GAPS 38)', () => {
+    for (const id of ['github', 'notion', 'stripe-frais']) {
+      const template = ruleTemplateById(id)
+      if (!template) continue
+      expect(template.vat.why).toContain('CGI art. 283, 2 jusqu’au 31 décembre 2026, CIBS art. L215-5 ensuite')
+    }
+    expect(ruleTemplateById('github')!.vat.why).toContain('CIBS art. L215-5')
+  })
+
   it('keeps non-deductible VAT of passenger transport in the cost (CGI ann. II art. 206, IV, 2°, 5°)', async () => {
     const template = ruleTemplateById('train')!
     const result = await simulateRuleFromData({ entryLines: template.lines.map((line, order) => ({ ...line, order })) }, { amount: 120, side: 'debit' })

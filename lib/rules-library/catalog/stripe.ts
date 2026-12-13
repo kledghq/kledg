@@ -15,7 +15,7 @@
  *   simple mode.
  * - Stripe's software fees (Billing, Radar, Stripe Tax): a service of a
  *   supplier established in Ireland, billed without VAT, self-assessed at
- *   20 % (CGI art. 283, 2).
+ *   20 % (CGI art. 283, 2 until 2026-12-31, CIBS art. L215-5 from 2027-01-01).
  * - Payouts: an internal transfer (PCG art. 1215-58, compte 58), debited
  *   on the Stripe side and credited on the bank side, so the 58 account
  *   nets to zero once both lines are posted.
@@ -75,7 +75,7 @@ export const STRIPE_TEMPLATES: RuleTemplate[] = [
     lines: [selfAssessedLine('6278', 'intracom')],
     vat: {
       treatment: 'self-assessed',
-      why: "Stripe facture ces services depuis l'Irlande, sans TVA, à une entreprise qui lui a donné son numéro de TVA : la société autoliquide 20 % (CGI art. 283, 2), déductible et due dans la même écriture.",
+      why: "Stripe facture ces services depuis l'Irlande, sans TVA, à une entreprise qui lui a donné son numéro de TVA : la société autoliquide 20 % (CGI art. 283, 2 jusqu’au 31 décembre 2026, CIBS art. L215-5 ensuite), déductible et due dans la même écriture.",
     },
     sources: [SOURCES.reverseCharge, SOURCES.stripeFees],
     samples: { match: ['Frais Stripe', 'Frais Stripe Tax'], operationType: 'stripe.service_fee' },
