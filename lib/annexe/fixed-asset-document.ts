@@ -2,12 +2,14 @@
  * The fixed asset report written as a document (PDF through the document
  * renderer of the approval pack, lib/approval/documents) and as CSV (pure
  * module). Each amount carries the box code of the official form, so the
- * figures are copied into the liasse box by box.
+ * figures are copied into the liasse box by box. The forms are written in
+ * whole euros, their totals adding the rounded lines (notice 2032-NOT-SD,
+ * "Les arrondis fiscaux"); the checks compare the books to the cent.
  */
 
 import { eur, type Block, type GeneratedDocument } from '@/lib/approval/documents/model'
 import { buildCsv } from '@/lib/reports/csv-safe'
-import { centsToDecimal } from '@/lib/utils/money'
+import { eurosText } from '@/lib/liasse/liasse-document'
 import type { AssetColumn, DepreciationColumn, SimplifiedAssetColumn } from './fixed-asset-forms'
 import type { FixedAssetReport } from './fixed-asset-report'
 import type { FormRow } from './movements'
@@ -37,9 +39,9 @@ export const COLUMN_LABELS: { asset: Record<AssetColumn, string>; depreciation: 
 }
 
 function cell<C extends string>(row: FormRow<C>, column: C): string {
-  const amount = row.amounts[column]
+  const amount = row.boxes[column]
   const code = row.codes[column]
-  const value = amount === null ? 'non suivi' : eur(amount)
+  const value = amount === null ? 'non suivi' : eurosText(amount)
   return code ? `${code} : ${value}` : value
 }
 
@@ -74,19 +76,19 @@ export function fixedAssetDocument(report: FixedAssetReport, company: { name: st
             columns: ['Immobilisation (acquise, sortie)', "Valeur d'origine", 'Amortissements', 'Valeur résiduelle', 'Prix de cession', 'Plus ou moins-value', 'Court terme', 'Long terme'],
             rows: report.disposals.rows.map((r) => [
               `${r.label} (${r.kindLabel}, acquise le ${r.acquisitionDate.split('-').reverse().join('/')}, sortie le ${r.disposalDate.split('-').reverse().join('/')})`,
-              eur(r.grossCents),
-              eur(r.depreciationCents),
-              eur(r.residualCents),
-              eur(r.priceCents),
-              eur(r.gainCents),
-              r.shortTermCents === null ? 'non déterminé' : eur(r.shortTermCents),
-              r.longTermCents === null ? 'non déterminé' : eur(r.longTermCents),
+              eurosText(r.euros.gross),
+              eurosText(r.euros.depreciation),
+              eurosText(r.euros.residual),
+              eurosText(r.euros.price),
+              eurosText(r.euros.gain),
+              r.euros.shortTerm === null ? 'non déterminé' : eurosText(r.euros.shortTerm),
+              r.euros.longTerm === null ? 'non déterminé' : eurosText(r.euros.longTerm),
             ]),
             numeric: [1, 2, 3, 4, 5, 6, 7],
           },
           {
             kind: 'list' as const,
-            items: report.disposals.form2033c.map((t) => `${t.box} ${t.label} : ${t.cents === null ? 'non suivi' : eur(t.cents)}${t.note ? ` (${t.note})` : ''}`),
+            items: report.disposals.form2033c.map((t) => `${t.box} ${t.label} : ${t.euros === null ? 'non suivi' : eurosText(t.euros)}${t.note ? ` (${t.note})` : ''}`),
           },
         ]),
     { kind: 'heading', text: 'Contrôles' },
@@ -97,7 +99,7 @@ export function fixedAssetDocument(report: FixedAssetReport, company: { name: st
     ...(report.warnings.length > 0 ? [{ kind: 'list' as const, items: report.warnings }] : []),
     {
       kind: 'note',
-      text: "Montants lus dans les écritures validées de l'exercice (à-nouveaux compris, écriture de clôture exclue). Le cadre B du 2055-SD (amortissements dérogatoires), le cadre C (charges réparties) et la colonne « valeur d'origine » des immobilisations réévaluées ne sont pas suivis par Kledg. Les plus et moins-values viennent des sorties enregistrées au registre (amortissements jusqu'au jour de la sortie). Formulaires DGFiP n° 2054-SD, 2055-SD, 2033-C-SD et 2059-A-SD, édition 2026.",
+      text: "Montants lus dans les écritures validées de l'exercice (à-nouveaux compris, écriture de clôture exclue). Les cadres B (amortissements dérogatoires) et C (charges réparties) du 2055-SD sont sur la page Liasse fiscale ; la colonne « valeur d'origine » des immobilisations réévaluées n'est pas suivie par Kledg. Les plus et moins-values viennent des sorties enregistrées au registre (amortissements jusqu'au jour de la sortie). Formulaires DGFiP n° 2054-SD, 2055-SD, 2033-C-SD et 2059-A-SD, édition 2026.",
     },
   ]
   return {
@@ -110,7 +112,8 @@ export function fixedAssetDocument(report: FixedAssetReport, company: { name: st
   }
 }
 
-const amount = (cents: number | null) => (cents === null ? '' : centsToDecimal(cents).replace('.', ','))
+/** A box as a CSV cell: whole euros. */
+const amount = (euros: number | null) => (euros === null ? '' : String(euros))
 
 /** One CSV row per form, line and column, with the box code: easy to filter and to copy into the liasse. */
 export function fixedAssetCsv(report: FixedAssetReport): string {
@@ -118,7 +121,7 @@ export function fixedAssetCsv(report: FixedAssetReport): string {
   const push = <C extends string>(form: string, formRows: readonly FormRow<C>[], labels: Record<C, string>) => {
     for (const r of formRows) {
       for (const column of Object.keys(labels) as C[]) {
-        rows.push([form, r.label, labels[column], r.codes[column] ?? '', amount(r.amounts[column]), r.accounts.join(' ')])
+        rows.push([form, r.label, labels[column], r.codes[column] ?? '', amount(r.boxes[column]), r.accounts.join(' ')])
       }
     }
   }
@@ -129,16 +132,16 @@ export function fixedAssetCsv(report: FixedAssetReport): string {
   for (const r of report.disposals.rows) {
     const line = `${r.label} (sortie le ${r.disposalDate})`
     const columns: Array<[string, number | null]> = [
-      ["Valeur d'origine", r.grossCents],
-      ['Amortissements', r.depreciationCents],
-      ['Valeur résiduelle', r.residualCents],
-      ['Prix de cession', r.priceCents],
-      ['Plus ou moins-value', r.gainCents],
-      ['Court terme', r.shortTermCents],
-      ['Long terme', r.longTermCents],
+      ["Valeur d'origine", r.euros.gross],
+      ['Amortissements', r.euros.depreciation],
+      ['Valeur résiduelle', r.euros.residual],
+      ['Prix de cession', r.euros.price],
+      ['Plus ou moins-value', r.euros.gain],
+      ['Court terme', r.euros.shortTerm],
+      ['Long terme', r.euros.longTerm],
     ]
-    for (const [label, cents] of columns) rows.push(['2033-C-SD cadre III, 2059-A-SD', line, label, '', amount(cents), r.assetAccountCode])
+    for (const [label, euros] of columns) rows.push(['2033-C-SD cadre III, 2059-A-SD', line, label, '', amount(euros), r.assetAccountCode])
   }
-  for (const t of report.disposals.form2033c) rows.push(['2033-C-SD cadre III', 'Total', t.label, t.box, amount(t.cents), ''])
+  for (const t of report.disposals.form2033c) rows.push(['2033-C-SD cadre III', 'Total', t.label, t.box, amount(t.euros), ''])
   return buildCsv(rows)
 }

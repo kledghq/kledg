@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { LedgerLine } from '@/lib/annexe/movements'
-import { cellByBox, centsOf, type LiasseForm } from '../cells'
+import { cellByBox, eurosOf, type LiasseForm } from '../cells'
 import { buildForm2033D, type Form2033DInput } from '../form-2033d'
 import { provisionMovements, type ProvisionRegisterItem } from '../provisions'
 import { vatTotals } from '../vat'
@@ -55,7 +55,9 @@ function input(overrides: Partial<Form2033DInput> = {}): Form2033DInput {
   }
 }
 
-const value = (form: LiasseForm, box: string) => centsOf(cellByBox(form, box))
+/** The box, in whole euros on the form, written in cents like the fixtures. */
+const inCents = (euros: number | null) => (euros === null ? null : euros * 100)
+const value = (form: LiasseForm, box: string) => inCents(eurosOf(cellByBox(form, box)))
 
 describe('form 2033-D-SD, cadre I A: relevé des provisions', () => {
   it('reads each line from the entries: start, dotations, reprises, end, with the official boxes', () => {
@@ -72,7 +74,7 @@ describe('form 2033-D-SD, cadre I A: relevé des provisions', () => {
   })
 
   it('computes the "dont 30 %" line as zero when there is no derogatory depreciation, else asks for it', () => {
-    expect(cellByBox(buildForm2033D(input()), '601')).toMatchObject({ source: 'books', value: { kind: 'amount', cents: 0 } })
+    expect(cellByBox(buildForm2033D(input()), '601')).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 0 } })
     const withDerogatory = buildForm2033D(input({ provisions: { ...input().provisions, movements: provisionMovements([...LINES, line('e9', '145000', 0, 40_000)]) } }))
     expect(cellByBox(withDerogatory, '601')).toMatchObject({ source: 'manual', value: null })
     // Cadre I B: only the totals come from the books, each line of assets is to fill by hand
@@ -86,7 +88,7 @@ describe('form 2033-D-SD, cadre I C: provisions non déductibles', () => {
     const register = [...REGISTER, { label: 'Pénalités de retard', category: 'RISK_CHARGE' as const, accountCode: '151400', taxDeductible: false, movementCents: 7_500, closingCents: 7_500 }]
     const form = buildForm2033D(input({ provisions: { ...input().provisions, register } }))
     const total = cellByBox(form, '780')
-    expect(total).toMatchObject({ value: { kind: 'amount', cents: 7_500 }, source: 'record' })
+    expect(total).toMatchObject({ value: { kind: 'amount', euros: 75 }, source: 'record' })
     expect(total?.pending).toEqual(['Indemnités pour congés à payer, charges sociales et fiscales correspondantes', 'Charges à payer non déductibles'])
     expect(form.warnings.some((w) => w.includes('ligne 322 du 2033-B-SD'))).toBe(true)
   })

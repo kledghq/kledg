@@ -131,6 +131,17 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
       </CardHeader>
       <CardContent>
         <form onSubmit={save} className="space-y-6" noValidate>
+          {view.annexe.category === 'micro' ? (
+            <div className="flex items-start gap-2">
+              <Switch id="annexe-securities-holding" checked={details.securitiesHolding ?? false} onCheckedChange={(c) => set('securitiesHolding', c)} />
+              <div className="space-y-0.5">
+                <Label htmlFor="annexe-securities-holding" className="text-sm font-normal">
+                  L&apos;activité de la société consiste à gérer des titres de participations et des valeurs mobilières
+                </Label>
+                <p className="text-muted-foreground text-xs">Une micro-entreprise de ce type doit établir une annexe (C. com. art. L123-16-1).</p>
+              </div>
+            </div>
+          ) : null}
           {!micro ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <AnswerField id="annexe-derogations" label="Dérogations aux règles générales" hint="PCG art. 831-1, 2°" value={details.derogations} onChange={(v) => set('derogations', v)} />

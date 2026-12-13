@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { buildCapitalForm, CAPITAL_CODES_2059F } from '../capital'
-import { cellByBox, centsOf, type LiasseForm } from '../cells'
+import { cellByBox, eurosOf, type LiasseForm } from '../cells'
 import { buildForm2056 } from '../form-2056'
 import { buildForm2057 } from '../form-2057'
 import { buildForm2058B } from '../form-2058b'
@@ -20,7 +20,9 @@ import { incomeStatementProvisions, provisionMovements, type ProvisionRegisterIt
 import { buildValueAddedForm, VALUE_ADDED_CODES_2059E } from '../value-added'
 import { vatTotals } from '../vat'
 
-const v = (form: LiasseForm, box: string) => centsOf(cellByBox(form, box))
+/** The box, in whole euros on the form, written in cents like the fixtures. */
+const inCents = (euros: number | null) => (euros === null ? null : euros * 100)
+const v = (form: LiasseForm, box: string) => inCents(eurosOf(cellByBox(form, box)))
 const year = (code: string, openingCents: number, debitCents: number, creditCents: number): AccountYear => ({ code, label: code, openingCents, debitCents, creditCents })
 
 describe('form 2056-SD, provisions inscrites au bilan', () => {
@@ -53,7 +55,7 @@ describe('form 2056-SD, provisions inscrites au bilan', () => {
     // 151800 moved: the congés payés line (5R) cannot be told apart from the other provisions
     expect(cellByBox(form, '5S')).toMatchObject({ source: 'manual', value: null })
     // 14 did not move: gisements, investissement, prêts d'installation are zero
-    expect(cellByBox(form, 'TA')).toMatchObject({ source: 'books', value: { kind: 'amount', cents: 0 } })
+    expect(cellByBox(form, 'TA')).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 0 } })
   })
 
   it('splits dotations by nature from the income statement and ties them to the relevé', () => {
@@ -64,6 +66,23 @@ describe('form 2056-SD, provisions inscrites au bilan', () => {
 })
 
 describe('form 2057-SD, échéances des créances et des dettes', () => {
+  it('keeps the securities of account 27 out of the receivables: UT is the line BH of the balance sheet (275, 276)', () => {
+    // PCG art. 1121-1: 271 and 272 autres titres immobilisés, 273 TIAP, 277 actions propres are not receivables
+    const form = buildForm2057({
+      accounts: [year('271100', 0, 500_000, 0), year('272100', 0, 400_000, 0), year('273000', 0, 300_000, 0), year('277100', 0, 200_000, 0), year('275000', 0, 80_000, 0), year('276100', 0, 90_000, 0), year('274000', 0, 70_000, 0)],
+      receivableMaturities: null,
+      debtMaturities: null,
+      balanceSheetDebtsCents: 0,
+    })
+    expect(cellByBox(form, 'UT')).toMatchObject({ value: { kind: 'amount', euros: 1700 }, accounts: ['275000', '276100'] })
+    expect([v(form, 'UP'), v(form, 'VT')]).toEqual([70_000, 240_000])
+  })
+
+  it('no longer reads 514 (chèques postaux), which left the chart: overdrafts are 512, 517 and 519', () => {
+    const form = buildForm2057({ accounts: [year('512000', 0, 0, 10_000), year('514000', 0, 0, 20_000), year('519000', 0, 0, 30_000)], receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: 40_000 })
+    expect(cellByBox(form, 'VG')).toMatchObject({ value: { kind: 'amount', euros: 400 }, accounts: ['512000', '519000'] })
+  })
+
   const accounts = [
     year('274000', 300_000, 100_000, 50_000),
     year('411000', 0, 500_000, 380_000),
@@ -98,9 +117,9 @@ describe('form 2057-SD, échéances des créances et des dettes', () => {
 
   it('cannot tell the term at origin of the 164 loans: VG and VH by hand, with hints', () => {
     const form = build()
-    expect(cellByBox(form, 'VG')).toMatchObject({ source: 'manual', hint: { kind: 'amount', cents: 5_000 } })
-    expect(cellByBox(form, 'VH')).toMatchObject({ source: 'manual', hint: { kind: 'amount', cents: 600_000 } })
-    expect(cellByBox(form, 'VL')).toMatchObject({ source: 'manual', hint: { kind: 'amount', cents: 70_000 } })
+    expect(cellByBox(form, 'VG')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 50 } })
+    expect(cellByBox(form, 'VH')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 6000 } })
+    expect(cellByBox(form, 'VL')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 700 } })
   })
 
   it('ties the total of the debts to the balance sheet (EC)', () => {

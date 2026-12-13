@@ -16,14 +16,13 @@ import { json, run } from '@/lib/mcp/tool-result'
 import { READ_ONLY, describeTool } from '@/lib/mcp/tool-meta'
 import { getLiasse } from '@/lib/liasse/get-liasse.service'
 import type { CellValue, LiasseCell, LiasseForm } from '@/lib/liasse/cells'
-import { fromCents } from '@/lib/utils/money'
 
 /** A value for an assistant: amounts in euros, percentages as numbers. */
 function plain(value: CellValue | null | undefined): unknown {
   if (!value) return null
   switch (value.kind) {
     case 'amount':
-      return fromCents(value.cents)
+      return value.euros
     case 'percent':
       return value.hundredths / 100
     default:

@@ -9,8 +9,12 @@
  *   required; the information to give after the balance sheet (accounting
  *   regulation applied, commitments, pensions, related entities, advances
  *   to officers, own shares) is generated instead;
- * - petite entreprise under the régime réel simplifié (C. com. L123-25, PCG
- *   art. 811-8): the short list of that article;
+ *   L123-16-1 excludes the micro-entreprises whose activity is managing
+ *   participations and securities: they owe the annexe of their regime
+ *   (art. 811-8 or 811-9);
+ * - legal person under the régime réel simplifié d'imposition, whatever its
+ *   size (C. com. L123-25, al. 2, PCG art. 811-8): the abridged annexe of
+ *   that article, an option (a fuller annexe stays allowed);
  * - petite entreprise (C. com. L123-16, PCG art. 811-9): the list of that
  *   article;
  * - moyenne and grande entreprise: every article of chapter III (art. 831-1
@@ -23,6 +27,7 @@
  * in `missing`, and the document is not generated until it is answered.
  */
 
+import { annexRequirements } from '@kledg/law'
 import { eur, type Block } from '@/lib/approval/documents/model'
 import { SIZE_LABELS, type SizeCategory } from '@/lib/approval/size'
 import type { FixedAssetReport } from './fixed-asset-report'
@@ -66,7 +71,16 @@ export interface RegisterSummary {
 export type AnnexeList = 'micro' | 'simplified' | 'small' | 'full'
 
 export interface AnnexeData {
-  company: { name: string; siren: string; totalShares: number | null; nominalCents: number | null; shareCapitalCents: number | null; corporateTaxRegime: string | null }
+  company: {
+    name: string
+    siren: string
+    totalShares: number | null
+    nominalCents: number | null
+    shareCapitalCents: number | null
+    corporateTaxRegime: string | null
+    /** Code APE of the company; a holding code asks whether the micro exemption applies. */
+    activityCode?: string | null
+  }
   fiscalYear: { id: string; year: number; startDate: string; endDate: string; isClosed: boolean }
   size: { category: SizeCategory; confirmed: boolean }
   /** Belongs to a group that consolidates its accounts (approval details); null when not answered. */
@@ -118,11 +132,37 @@ const SMALL_ARTICLES = [
   '832-15', '832-17', '832-19', '832-21', '833-1', '833-2', '834-2', '835-1', '836-1', '836-2', '836-3', '836-5', '837-1', '838-1',
 ]
 
-/** Which list of PCG title VIII applies: art. 811-7 (micro), 811-8 (régime simplifié), 811-9 (petite), all of chapter III otherwise. */
-export function annexeListOf(category: SizeCategory, corporateTaxRegime: string | null): AnnexeList {
-  if (category === 'micro') return 'micro'
-  if (category === 'small') return corporateTaxRegime === 'simplified' ? 'simplified' : 'small'
-  return 'full'
+/**
+ * Which list of PCG title VIII applies (annexRequirements of @kledg/law):
+ * art. 811-7 for a micro-entreprise, unless its activity is managing
+ * participations and securities (C. com. art. L123-16-1,
+ * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000028556285);
+ * art. 811-8 for a legal person under the régime réel simplifié
+ * d'imposition, whatever its size (C. com. art. L123-25, al. 2,
+ * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000028556295);
+ * art. 811-9 for a petite entreprise; all of chapter III otherwise.
+ */
+export function annexeListOf(category: SizeCategory, corporateTaxRegime: string | null, securitiesHolding = false): AnnexeList {
+  return annexRequirements({ category, simplifiedRegime: corporateTaxRegime === 'simplified', securitiesHolding }).list
+}
+
+/** Code APE of the holdings and of the funds (NAF rév. 2: 64.20Z, 64.30Z), written with or without the dot. */
+export function isHoldingActivityCode(code: string | null | undefined): boolean {
+  return /^64\.?[23]0Z$/i.test((code ?? '').trim())
+}
+
+/** Label and source of the list, by the category it is applied to. */
+function listLabelOf(list: AnnexeList, category: SizeCategory): { label: string; source: string } {
+  if (category === 'micro' && list !== 'micro') {
+    return {
+      label: `Micro-entreprise gérant des titres de participations et des valeurs mobilières\u00a0: annexe ${list === 'simplified' ? 'abrégée du régime réel simplifié' : 'des petites entreprises'}`,
+      source: list === 'simplified' ? 'C. com. art. L123-16-1 et L123-25, PCG art. 811-8' : 'C. com. art. L123-16-1 et L123-16, PCG art. 811-9',
+    }
+  }
+  if (list === 'simplified' && category !== 'small') {
+    return { label: "Société au régime réel simplifié d'imposition\u00a0: annexe abrégée, sur option", source: 'C. com. art. L123-25, PCG art. 811-8' }
+  }
+  return LIST_LABELS[list]
 }
 
 const LIST_LABELS: Record<AnnexeList, { label: string; source: string }> = {
@@ -194,7 +234,7 @@ const EQUITY_GROUPS: Group[] = [
 
 const RECEIVABLE_GROUPS: Array<Group & { side: 'debit' }> = [
   { label: 'Créances rattachées à des participations', prefixes: ['267'], side: 'debit' },
-  { label: 'Prêts et autres immobilisations financières', prefixes: ['268', '27'], exclude: ['279', '2768'], side: 'debit' },
+  { label: 'Prêts et autres immobilisations financières', prefixes: ['268', '274', '275', '276'], exclude: ['2768'], side: 'debit' },
   { label: 'Clients et comptes rattachés', prefixes: ['41'], exclude: ['419'], side: 'debit' },
   { label: 'Personnel et organismes sociaux', prefixes: ['42', '43'], side: 'debit' },
   { label: 'État et autres collectivités publiques', prefixes: ['44'], side: 'debit' },
@@ -205,7 +245,7 @@ const RECEIVABLE_GROUPS: Array<Group & { side: 'debit' }> = [
 
 const DEBT_GROUPS: Array<Group & { side: 'credit' }> = [
   { label: 'Emprunts obligataires', prefixes: ['161', '163'], side: 'credit' },
-  { label: 'Emprunts et dettes auprès des établissements de crédit', prefixes: ['164', '512', '514', '517', '519'], side: 'credit' },
+  { label: 'Emprunts et dettes auprès des établissements de crédit', prefixes: ['164', '512', '517', '519'], side: 'credit' },
   { label: 'Emprunts et dettes financières divers', prefixes: ['165', '166', '167', '168', '17'], side: 'credit' },
   { label: 'Fournisseurs et comptes rattachés', prefixes: ['40'], exclude: ['409'], side: 'credit' },
   { label: 'Personnel et organismes sociaux', prefixes: ['42', '43'], side: 'credit' },
@@ -215,9 +255,19 @@ const DEBT_GROUPS: Array<Group & { side: 'credit' }> = [
   { label: "Produits constatés d'avance", prefixes: ['487'], side: 'credit' },
 ]
 
-/** Accruals (PCG art. 832-19): charges à payer and produits à recevoir accounts of the chart. */
-const ACCRUED_CHARGES = ['1688', '408', '4282', '4286', '4382', '4386', '4482', '4486', '4686']
-const ACCRUED_INCOME = ['2768', '418', '4287', '4387', '4487', '4687']
+/**
+ * Accruals (PCG art. 832-19): charges à payer and produits à recevoir
+ * accounts of the chart in force (PCG art. 1121-1, version of 1 January
+ * 2026, after règlement ANC 2022-06): 1688 and 5181 intérêts courus, 408
+ * factures non parvenues, 4198 avoirs à établir, 428 personnel (4282, 4284,
+ * 4286), 438 organismes sociaux (4382, 4386), 4481 État (44811, 44812), 468
+ * divers charges à payer; 2768 and 5188 intérêts courus, 418 produits non
+ * encore facturés, 4098 avoirs non encore reçus, 4482 État, 467 divers
+ * produits à recevoir. The former 4287, 4387, 4486, 4487, 4686 and 4687 no
+ * longer exist, and 4482 is now a produit à recevoir.
+ */
+export const ACCRUED_CHARGES = ['1688', '408', '4198', '428', '438', '4481', '468', '5181']
+export const ACCRUED_INCOME = ['2768', '418', '4098', '4482', '467', '5188']
 
 const table = (columns: string[], rows: string[][]): Block => ({ kind: 'table', columns, rows, numeric: columns.map((_, i) => i).filter((i) => i > 0) })
 const p = (text: string): Block => ({ kind: 'paragraph', text })
@@ -226,7 +276,7 @@ const answerText = (a: { none: boolean; text: string | null } | null) => (a === 
 const RUBRIQUE_LABELS: Record<Rubrique, string> = { intangible: 'Immobilisations incorporelles', tangible: 'Immobilisations corporelles', financial: 'Immobilisations financières' }
 
 export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
-  const list = annexeListOf(data.size.category, data.company.corporateTaxRegime)
+  const list = annexeListOf(data.size.category, data.company.corporateTaxRegime, details.securitiesHolding === true)
   const notes: AnnexeNote[] = []
   const missing: MissingItem[] = []
   const warnings: string[] = []
@@ -239,6 +289,14 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
     warnings.push(`Catégorie proposée d'après les comptes (${SIZE_LABELS[data.size.category]}) : confirmez-la sur la page Approbation des comptes, elle décide du contenu de l'annexe.`)
   }
   if (!fy.isClosed) warnings.push("L'exercice n'est pas clôturé : les montants peuvent encore changer.")
+  if (data.size.category === 'micro' && details.securitiesHolding === null && isHoldingActivityCode(data.company.activityCode)) {
+    warnings.push(
+      "Le code APE de la société est celui d'une holding\u00a0: une micro-entreprise dont l'activité consiste à gérer des titres de participations et des valeurs mobilières doit établir une annexe (C. com. art. L123-16-1). Indiquez-le dans les informations à compléter.",
+    )
+  }
+  if (list === 'simplified' && data.size.category !== 'small' && data.size.category !== 'micro') {
+    warnings.push("L'annexe abrégée du régime réel simplifié d'imposition est une option (C. com. art. L123-25)\u00a0: une annexe plus complète reste permise.")
+  }
 
   // Commitments are asked whatever the category (PCG art. 811-7 and 836-1)
   const commitments = details.commitments
@@ -639,8 +697,8 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
     const seen = new Set<string>()
     return {
       list,
-      listLabel: LIST_LABELS[list].label,
-      listSource: LIST_LABELS[list].source,
+      listLabel: listLabelOf(list, data.size.category).label,
+      listSource: listLabelOf(list, data.size.category).source,
       required: list !== 'micro',
       category: data.size.category,
       categoryLabel: SIZE_LABELS[data.size.category],

@@ -29,6 +29,7 @@ import {
   type DepreciationColumn,
   type SimplifiedAssetColumn,
 } from './fixed-asset-forms'
+import { wholeEuros } from '@/lib/liasse/cells'
 import { accountMovements, amountOf, depreciationRows, form2033cRows, form2054Rows, type FormRow, type LedgerLine } from './movements'
 
 export interface RegisterAsset {
@@ -66,6 +67,36 @@ export interface DisposalRow {
   /** Null when the taxation of the profits (IS or IR) is unknown. */
   shortTermCents: number | null
   longTermCents: number | null
+  /** The line as the forms take it, in whole euros (disposalEuros). */
+  euros: DisposalEuros
+}
+
+/** A disposal in whole euros, as a line of 2033-C-SD cadre III or 2059-A-SD takes it. */
+export interface DisposalEuros {
+  gross: number
+  depreciation: number
+  residual: number
+  price: number
+  gain: number
+  shortTerm: number | null
+  longTerm: number | null
+}
+
+/**
+ * The columns of a disposal in whole euros (notice 2032-NOT-SD, "Les
+ * arrondis fiscaux"): original value, depreciation and price rounded, the
+ * residual value and the gain or loss computed from the rounded columns
+ * (form2059AGains and form2033CGains of @kledg/law), the short term taking
+ * what the rounded long term leaves so the two add up to the gain.
+ */
+export function disposalEuros(r: { grossCents: number; depreciationCents: number; priceCents: number; shortTermCents: number | null; longTermCents: number | null }): DisposalEuros {
+  const gross = wholeEuros(r.grossCents)
+  const depreciation = wholeEuros(r.depreciationCents)
+  const residual = gross - depreciation
+  const price = wholeEuros(r.priceCents)
+  const gain = price - residual
+  const longTerm = r.longTermCents === null || r.shortTermCents === null ? null : wholeEuros(r.longTermCents)
+  return { gross, depreciation, residual, price, gain, shortTerm: longTerm === null ? null : gain - longTerm, longTerm }
 }
 
 /** A total box of 2033-C-SD cadre III; null when Kledg does not follow it. */
@@ -73,6 +104,8 @@ export interface DisposalTotal {
   box: string
   label: string
   cents: number | null
+  /** The box in whole euros: the total of the rounded lines. */
+  euros: number | null
   note?: string
 }
 
@@ -157,12 +190,16 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
       gainCents: result.gainCents,
       shortTermCents: result.shortTermCents,
       longTermCents: result.longTermCents,
+      euros: disposalEuros({ grossCents: asset.grossCents, depreciationCents: asset.depreciationAtEndCents, priceCents, shortTermCents: result.shortTermCents, longTermCents: result.longTermCents }),
     })
   }
   rows.sort((a, b) => a.disposalDate.localeCompare(b.disposalDate) || a.label.localeCompare(b.label))
   const sum = (pick: (r: DisposalRow) => number) => rows.reduce((t, r) => t + pick(r), 0)
   const known = rows.every((r) => r.shortTermCents !== null)
   const sumKnown = (pick: (r: DisposalRow) => number | null) => (known ? rows.reduce((t, r) => t + (pick(r) ?? 0), 0) : null)
+  const sumEuros = (pick: (e: DisposalEuros) => number | null) => rows.reduce((t, r) => t + (pick(r.euros) ?? 0), 0)
+  const shortTermEuros = known ? sumEuros((e) => e.shortTerm) : null
+  const longTermEuros = known ? sumEuros((e) => e.longTerm) : null
   const unknownNote = known ? undefined : "Le régime d'imposition des bénéfices n'est pas renseigné : Kledg ne sépare pas le court et le long terme."
   const taxations = new Set(rows.map((r) => register.find((a) => a.id === r.fixedAssetId)?.disposal?.taxation))
   const income = taxations.has('IR')
@@ -173,24 +210,26 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
     box,
     label,
     cents: null,
+    euros: null,
     note: income ? "Colonne à ne pas servir à l'impôt sur le revenu (notice 2033-NOT-SD, cadre III)." : NOT_FOLLOWED_LONG_TERM_IS,
   })
   const form2033c: DisposalTotal[] = [
-    { box: '578', label: "Valeur d'actif", cents: sum((r) => r.grossCents) },
-    { box: '580', label: 'Amortissements', cents: sum((r) => r.depreciationCents) },
-    { box: '582', label: 'Valeur résiduelle', cents: sum((r) => r.residualCents) },
-    { box: '584', label: 'Prix de cession', cents: sum((r) => r.priceCents) },
-    { box: '586', label: 'Plus ou moins-values à court terme', cents: shortTerm, note: unknownNote },
+    { box: '578', label: "Valeur d'actif", cents: sum((r) => r.grossCents), euros: sumEuros((e) => e.gross) },
+    { box: '580', label: 'Amortissements', cents: sum((r) => r.depreciationCents), euros: sumEuros((e) => e.depreciation) },
+    { box: '582', label: 'Valeur résiduelle', cents: sum((r) => r.residualCents), euros: sumEuros((e) => e.residual) },
+    { box: '584', label: 'Prix de cession', cents: sum((r) => r.priceCents), euros: sumEuros((e) => e.price) },
+    { box: '586', label: 'Plus ou moins-values à court terme', cents: shortTerm, euros: shortTermEuros, note: unknownNote },
     isOnly('581', 'Long terme à 19 %'),
     {
       box: '587',
       label: 'Long terme à 15 % ou 12,8 %',
       cents: income ? longTerm : null,
+      euros: income ? longTermEuros : null,
       note: income ? unknownNote : NOT_FOLLOWED_LONG_TERM_IS,
     },
     isOnly('589', 'Long terme à 0 %'),
-    { box: '590', label: 'Régularisations, court terme', cents: null, note: NOT_FOLLOWED_REGULARISATION },
-    { box: '596', label: 'Total court terme', cents: shortTerm, note: 'Plus les régularisations (590) éventuelles.' },
+    { box: '590', label: 'Régularisations, court terme', cents: null, euros: null, note: NOT_FOLLOWED_REGULARISATION },
+    { box: '596', label: 'Total court terme', cents: shortTerm, euros: shortTermEuros, note: 'Plus les régularisations (590) éventuelles.' },
   ]
   return { rows, form2033c, netShortTermCents: shortTerm, netLongTermCents: longTerm }
 }

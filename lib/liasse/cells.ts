@@ -7,9 +7,21 @@
  * not guessed (docs/liasse-fiscale.md).
  */
 
-/** What a cell holds: an amount in cents, a count, a percentage in hundredths, a number of months, a yes or no, a text. */
+/**
+ * What a cell holds: an amount in whole euros, a count, a percentage in
+ * hundredths, a number of months, a yes or no, a text.
+ *
+ * Amounts are whole euros, as the tables take them (notice 2032-NOT-SD,
+ * "Les arrondis fiscaux": every amount is rounded to the nearest euro, 0,50
+ * counting for 1; CGI art. 1649 undecies,
+ * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006306979).
+ * A total adds the rounded amounts of its lines, never the cents: the
+ * tables carry no cents, totals included, so a total is the sum of the
+ * boxes printed above it (same arithmetic as @kledg/law,
+ * formulaires-liasse; cells.test.ts compares the two).
+ */
 export type CellValue =
-  | { kind: 'amount'; cents: number }
+  | { kind: 'amount'; euros: number }
   | { kind: 'count'; value: number }
   | { kind: 'percent'; hundredths: number }
   | { kind: 'months'; value: number }
@@ -82,7 +94,21 @@ export interface LiasseForm {
   required: { value: boolean; reason: string | null }
 }
 
-export const amount = (cents: number): CellValue => ({ kind: 'amount', cents })
+/**
+ * Cents to the nearest euro, half a euro counting for one; a negative amount
+ * rounds like its absolute value (-2,50 gives -3), as ArrondiFiscal of
+ * @kledg/law does.
+ */
+export function wholeEuros(cents: number): number {
+  const abs = Math.abs(cents)
+  const euros = Math.floor(abs / 100) + (abs % 100 >= 50 ? 1 : 0)
+  return cents < 0 && euros !== 0 ? -euros : euros
+}
+
+/** An amount of the books (cents), rounded to the euro for its box. */
+export const amount = (cents: number): CellValue => ({ kind: 'amount', euros: wholeEuros(cents) })
+/** An amount already in whole euros: a total or a difference of rounded boxes. */
+export const eurosAmount = (euros: number): CellValue => ({ kind: 'amount', euros })
 export const count = (value: number): CellValue => ({ kind: 'count', value })
 export const text = (value: string): CellValue => ({ kind: 'text', value })
 export const flag = (value: boolean): CellValue => ({ kind: 'flag', value })
@@ -111,21 +137,23 @@ export function field(id: string, c: LiasseCell): LiasseRow {
 }
 
 /**
- * The sum of amount cells. Cells to fill by hand count as zero and are
- * listed in `pending`, so a total never hides a box still empty.
+ * The sum of amount cells, in whole euros: the rounded lines are added, not
+ * their cents. Cells to fill by hand count as zero and are listed in
+ * `pending`, so a total never hides a box still empty.
  */
 export function sumCells(box: string | null, label: string, parts: readonly LiasseCell[], source: Exclude<CellSource, 'manual'> = 'books'): LiasseCell {
-  let cents = 0
+  let euros = 0
   const pending: string[] = []
   for (const p of parts) {
-    if (p.value?.kind === 'amount') cents += p.value.cents
+    if (p.value?.kind === 'amount') euros += p.value.euros
     else if (p.value === null) pending.push(p.box ?? p.label)
     pending.push(...(p.pending ?? []))
   }
-  return { box, label, value: amount(cents), source, ...(pending.length > 0 ? { pending } : {}) }
+  return { box, label, value: eurosAmount(euros), source, ...(pending.length > 0 ? { pending } : {}) }
 }
 
-export const centsOf = (c: LiasseCell | undefined): number | null => (c?.value?.kind === 'amount' ? c.value.cents : null)
+/** The whole euros of an amount cell; null when it holds no amount. */
+export const eurosOf = (c: LiasseCell | undefined): number | null => (c?.value?.kind === 'amount' ? c.value.euros : null)
 
 /** Every cell of a form, in order. */
 export function cellsOf(form: LiasseForm): Array<{ section: LiasseSection; row: LiasseRow; cell: LiasseCell }> {

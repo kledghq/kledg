@@ -1,6 +1,7 @@
 /**
  * Form 2056-SD 2026, "Provisions inscrites au bilan" (régime réel normal,
- * CGI art. 53 A), on plain values (pure, amounts in cents). Same reading of
+ * CGI art. 53 A), on plain values (pure; inputs in cents, boxes in whole
+ * euros, see provisions.ts). Same reading of
  * the entries as the relevé of the régime simplifié (provisions.ts): the
  * opening entry gives the start, credits are dotations, debits reprises, an
  * entry cancelled by its contre-passation of the same year is left out.
@@ -35,6 +36,7 @@ import { amount, cell, manual, type LiasseCell, type LiasseForm, type LiasseRow 
 import {
   gridRow,
   provisionChecks,
+  provisionEuros,
   provisionTotals,
   PROVISION_COLUMN_LABELS,
   PROVISION_COLUMNS,
@@ -88,6 +90,7 @@ const SHARED_WITH: Record<string, string> = { mining: 'otherRegulated', investme
 
 export function buildForm2056(input: ProvisionsInput): LiasseForm {
   const totals = provisionTotals(PROVISIONS_2056, input.movements)
+  const euros = provisionEuros(PROVISIONS_2056, totals)
   const empty = (id: string) => PROVISION_COLUMNS.every((col) => totals.get(id)![col] === 0)
   const rows: LiasseRow[] = []
   for (const def of PROVISIONS_2056) {
@@ -113,7 +116,7 @@ export function buildForm2056(input: ProvisionsInput): LiasseForm {
         cells: PROVISION_COLUMNS.map((col) => cell(def.codes[col], PROVISION_COLUMN_LABELS[col], amount(0), 'books', { note: 'Aucun mouvement sur la ligne qui en comprend les comptes.' })),
       })
     } else {
-      rows.push(gridRow(def, totals.get(def.id)!))
+      rows.push(gridRow(def, euros.get(def.id)!, totals.get(def.id)!.accounts))
     }
     if (def.id === 'derogatory') {
       const codes = c('D3', 'D4', 'D5', 'D6')

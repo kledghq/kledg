@@ -6,7 +6,7 @@
  * to an EDI partner box by box.
  */
 
-import { eur, type Block, type GeneratedDocument } from '@/lib/approval/documents/model'
+import type { Block, GeneratedDocument } from '@/lib/approval/documents/model'
 import { buildCsv } from '@/lib/reports/csv-safe'
 import { centsToDecimal } from '@/lib/utils/money'
 import type { LiasseView } from './build-liasse'
@@ -22,11 +22,16 @@ export const SOURCE_LABELS: Record<LiasseCell['source'], string> = {
 
 const percentText = (hundredths: number) => `${centsToDecimal(hundredths).replace(/\.?0+$/, '').replace('.', ',')} %`
 
-/** A value as French text: amounts with the euro sign, yes or no, percentages. */
+/** Whole euros as "1 234 €" with no-break spaces: the tables carry no cents (notice 2032-NOT-SD, "Les arrondis fiscaux"). */
+export function eurosText(euros: number): string {
+  return `${euros < 0 ? '-' : ''}${String(Math.abs(euros)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')}\u00a0€`
+}
+
+/** A value as French text: amounts in whole euros with the euro sign, yes or no, percentages. */
 export function valueText(value: CellValue): string {
   switch (value.kind) {
     case 'amount':
-      return eur(value.cents)
+      return eurosText(value.euros)
     case 'count':
       return String(value.value)
     case 'percent':
@@ -40,10 +45,10 @@ export function valueText(value: CellValue): string {
   }
 }
 
-/** A value as a CSV cell: amounts as decimals with a comma, the rest as text. */
+/** A value as a CSV cell: amounts as whole euros, the rest as text. */
 function csvValue(value: CellValue | null): string {
   if (value === null) return ''
-  if (value.kind === 'amount') return centsToDecimal(value.cents).replace('.', ',')
+  if (value.kind === 'amount') return String(value.euros)
   return valueText(value)
 }
 
@@ -103,7 +108,7 @@ export function liasseDocument(view: LiasseView): GeneratedDocument {
     },
     ...(view.warnings.length > 0 ? [{ kind: 'list' as const, items: view.warnings }] : []),
     ...view.forms.flatMap(formBlocks),
-    { kind: 'note', text: `Montants lus dans les écritures validées de l'exercice (écriture de clôture exclue) et les fiches de la société. Sources : ${view.sources.map((s) => s.label).join(' ; ')}.` },
+    { kind: 'note', text: `Montants en euros, sans centimes : chaque montant est arrondi à l'euro le plus proche (0,50 € compte pour 1 €) et les totaux additionnent les montants arrondis. Montants lus dans les écritures validées de l'exercice (écriture de clôture exclue) et les fiches de la société. Sources : ${view.sources.map((s) => s.label).join(' ; ')}.` },
   ]
   return {
     header: [view.company.name, `SIREN ${view.company.siren.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')}`],

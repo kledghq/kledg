@@ -63,6 +63,12 @@ const Participation = z.object({
 })
 
 export const AnnexeDetailsSchema = z.object({
+  /**
+   * The activity of the company is managing participations and securities:
+   * a micro-entreprise then owes an annexe (C. com. art. L123-16-1). Null:
+   * not answered, counted as no.
+   */
+  securitiesHolding: z.boolean().nullable().default(null),
   /** Derogations to the general rules or to the length of the year (PCG art. 831-1, 2°). */
   derogations: Answer,
   /** Events after the closing without a direct link with a situation at the closing (PCG art. 831-1, 4°). */

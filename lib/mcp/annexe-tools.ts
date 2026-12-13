@@ -27,12 +27,12 @@ import { fromCents } from '@/lib/utils/money'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
 
-/** A form row for an assistant: label, box code and amount in euros per column. */
+/** A form row for an assistant: label, box code and amount in whole euros per column, as the form takes it. */
 function formRow<C extends string>(row: FormRow<C>) {
   return {
     line: row.label,
     total: row.isTotal,
-    boxes: Object.fromEntries(Object.entries(row.amounts).map(([column, cents]) => [column, { box: row.codes[column as C] ?? null, amount: euros(cents as number | null) }])),
+    boxes: Object.fromEntries(Object.entries(row.boxes).map(([column, box]) => [column, { box: row.codes[column as C] ?? null, amount: box as number | null }])),
     accounts: row.accounts,
   }
 }
@@ -116,7 +116,7 @@ export function registerAnnexeReadTools(server: McpServer, access: McpAccess, gu
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
-        never: 'computes derogatory depreciation (2055 cadre B), the original value of revalued items or regularisations of capital gains (revaluation, irregular depreciation), the gains of securities (26, 27), or changes anything (read only).',
+        never: 'computes the cadres B and C of the 2055 (on the liasse, get_liasse_fiscale), the original value of revalued items or regularisations of capital gains (revaluation, irregular depreciation), the gains of securities (26, 27), or changes anything (read only).',
       }),
       inputSchema: z.object({
         companyId: z.string().describe('Company id, from list_companies.'),

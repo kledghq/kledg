@@ -160,7 +160,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
   const form = (id: string) => view.forms.find((f) => f.id === id) as LiasseForm
   const cents = (formId: string, box: string) => {
     const value = cellByBox(form(formId), box)?.value
-    return value?.kind === 'amount' ? value.cents : null
+    return value?.kind === 'amount' ? value.euros * 100 : null
   }
 
   it('lists the tables of the régime simplifié and prepares 2065, 2033-D to 2033-G', async () => {
@@ -184,7 +184,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
 
   it('reads 2033-D from the entries and the provisions register, reconciled with the balance sheet', () => {
     expect([cents('2033-D', '620'), cents('2033-D', '622'), cents('2033-D', '624'), cents('2033-D', '626')]).toEqual([100_000, 75_000, 0, 175_000])
-    expect(cellByBox(form('2033-D'), '780')).toMatchObject({ value: { kind: 'amount', cents: 75_000 }, source: 'record' })
+    expect(cellByBox(form('2033-D'), '780')).toMatchObject({ value: { kind: 'amount', euros: 750 }, source: 'record' })
     expect(form('2033-D').checks.find((c) => c.id === 'balance-sheet-risk-charges')).toMatchObject({ ok: true })
     expect(form('2033-D').checks.find((c) => c.id === 'register-riskCharges')?.ok).toBe(false)
     // VAT of the year, the settlement entry left out
@@ -215,7 +215,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
     const result = cellsOf(cover).filter((x) => x.section.id === 'result').map((x) => [x.cell.label, x.cell.value])
     // 200 000 - 30 000 - 50 000 - 750 = 119 250 € of accounting result, plus the 750 € provision for a fine marked not
     // deductible, added back on line 322 (CGI art. 39, 1, 5° and 39, 2): 120 000 €, at the normal rate until the reduced rate is confirmed
-    const total = result.filter(([, v]) => v && (v as { kind: string }).kind === 'amount').reduce((s, [, v]) => s + (v as { cents: number }).cents, 0)
+    const total = result.filter(([, v]) => v && (v as { kind: string }).kind === 'amount').reduce((s, [, v]) => s + (v as { euros: number }).euros * 100, 0)
     expect(total).toBe(12_000_000)
     expect(cellsOf(cover).find((x) => x.cell.label === 'SIRET')?.cell.value).toEqual({ kind: 'text', value: '11111111100011' })
   })
@@ -226,7 +226,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
     expect(csv.headers.get('content-type')).toContain('text/csv')
     const text = await csv.text()
     expect(text).toContain('2033-D-SD;I A. Relevé des provisions, amortissements dérogatoires;Provisions pour risques et charges;Montant à la fin de l')
-    expect(text).toContain(';626;1750,00;Écritures;')
+    expect(text).toContain(';626;1750;Écritures;')
     const pdf = await call('owner', route.liasseExport.GET, `/api/reports/liasse/export?${q()}`)
     expect(pdf.status).toBe(200)
     expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-')
@@ -248,7 +248,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
       expect(response.status).toBe(200)
       view = (await response.json()) as LiasseView
       expect(view.regime).toBe('normal')
-      expect(view.forms.map((f) => f.id)).toEqual(['2065', '2056', '2057', '2058-B', '2058-C', '2059-E', '2059-F', '2059-G'])
+      expect(view.forms.map((f) => f.id)).toEqual(['2065', '2055-BC', '2056', '2057', '2058-B', '2058-C', '2059-E', '2059-F', '2059-G'])
       expect(view.tables.find((t) => t.id === '2059-A')).toMatchObject({ status: 'page' })
       // 2056: litiges 1 000 € at the start, the fine 750 € (amendes et pénalités), dotations tied to 6815
       expect([cents('2056', '4A'), cents('2056', '4P'), cents('2056', 'UB'), cents('2056', 'UE')]).toEqual([100_000, 75_000, 75_000, 75_000])

@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Amount, EmptyState, HelpTip, PageHeader, StatusBadge } from '@/components/shared'
 import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year-selector'
 import { downloadFile } from '@/components/features/reports/download-file'
-import { euros, useJson } from '@/components/features/year-end/shared'
+import { useJson } from '@/components/features/year-end/shared'
 import { docsUrl } from '@/lib/docs-links'
 import { COLUMN_LABELS } from '@/lib/annexe/fixed-asset-document'
 import type { DisposalReport, FixedAssetReport } from '@/lib/annexe/fixed-asset-report'
@@ -41,7 +41,7 @@ function FormTable<C extends string>({ rows, columns, labels, caption }: { rows:
               </TableCell>
               {columns.map((c) => (
                 <TableCell key={c} numeric>
-                  {r.amounts[c] === null ? <span className="text-muted-foreground">Non suivi</span> : <Amount value={euros(r.amounts[c])} />}
+                  {r.boxes[c] === null ? <span className="text-muted-foreground">Non suivi</span> : <Amount value={r.boxes[c]} decimals={0} />}
                   {r.codes[c] ? <span className="text-muted-foreground block font-mono text-xs">{r.codes[c]}</span> : null}
                 </TableCell>
               ))}
@@ -54,7 +54,7 @@ function FormTable<C extends string>({ rows, columns, labels, caption }: { rows:
 }
 
 const day = (iso: string) => iso.split('-').reverse().join('/')
-const signed = (cents: number | null) => (cents === null ? <span className="text-muted-foreground">Non déterminé</span> : <Amount value={euros(cents)} />)
+const signed = (wholeEuros: number | null) => (wholeEuros === null ? <span className="text-muted-foreground">Non déterminé</span> : <Amount value={wholeEuros} decimals={0} />)
 
 /**
  * Disposals of the year: one line per asset that left (2033-C-SD cadre III
@@ -96,13 +96,13 @@ function DisposalTable({ disposals }: { disposals: DisposalReport }) {
                     {r.kindLabel}, acquise le {day(r.acquisitionDate)}, sortie le {day(r.disposalDate)} ({r.assetAccountCode})
                   </span>
                 </TableCell>
-                <TableCell numeric><Amount value={euros(r.grossCents)} /></TableCell>
-                <TableCell numeric><Amount value={euros(r.depreciationCents)} /></TableCell>
-                <TableCell numeric><Amount value={euros(r.residualCents)} /></TableCell>
-                <TableCell numeric><Amount value={euros(r.priceCents)} /></TableCell>
-                <TableCell numeric><Amount value={euros(r.gainCents)} /></TableCell>
-                <TableCell numeric>{signed(r.shortTermCents)}</TableCell>
-                <TableCell numeric>{signed(r.longTermCents)}</TableCell>
+                <TableCell numeric><Amount value={r.euros.gross} decimals={0} /></TableCell>
+                <TableCell numeric><Amount value={r.euros.depreciation} decimals={0} /></TableCell>
+                <TableCell numeric><Amount value={r.euros.residual} decimals={0} /></TableCell>
+                <TableCell numeric><Amount value={r.euros.price} decimals={0} /></TableCell>
+                <TableCell numeric><Amount value={r.euros.gain} decimals={0} /></TableCell>
+                <TableCell numeric>{signed(r.euros.shortTerm)}</TableCell>
+                <TableCell numeric>{signed(r.euros.longTerm)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -125,7 +125,7 @@ function DisposalTable({ disposals }: { disposals: DisposalReport }) {
                   {t.note ? <span className="text-muted-foreground block text-xs">{t.note}</span> : null}
                 </TableCell>
                 <TableCell className="font-mono">{t.box}</TableCell>
-                <TableCell numeric>{t.cents === null ? <span className="text-muted-foreground">Non suivi</span> : <Amount value={euros(t.cents)} />}</TableCell>
+                <TableCell numeric>{t.euros === null ? <span className="text-muted-foreground">Non suivi</span> : <Amount value={t.euros} decimals={0} />}</TableCell>
               </TableRow>
             ))}
           </TableBody>
