@@ -25,7 +25,7 @@
  * left out, so a mistaken acquisition reversed is not shown as a disposal.
  */
 
-import { form2033CDepreciation, form2033CFixedAssets, form2054FixedAssets, form2055Depreciation } from '@kledg/law'
+import { fixedAssetFormBoxes, form2033CDepreciation, form2033CFixedAssets, form2054FixedAssets, form2055Depreciation, type FixedAssetForm } from '@kledg/law'
 import { wholeEuros } from '@/lib/liasse/cells'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import {
@@ -144,8 +144,27 @@ export interface FormRow<C extends string> {
   accounts: string[]
 }
 
+/**
+ * The box of each line and column of a table (@kledg/law
+ * `fixedAssetFormBoxes`), for the millésime of the closing `asOf`, the
+ * nearest one held otherwise (formMillesime), by the line ids of
+ * fixed-asset-forms.ts.
+ */
+function formBoxes<C extends string>(table: FixedAssetForm, asOf: string): (lineId: string) => Partial<Record<C, string>> {
+  const { millesime } = formMillesime(asOf, (m) => fixedAssetFormBoxes({ millesime: m, table }).available)
+  const law = fixedAssetFormBoxes({ millesime, table })
+  if (!law.available) throw new Error(`Kledg ne connaît pas les cases du tableau ${table} (millésime ${millesime}).`)
+  const byLine = new Map(law.lines.map((l) => [l.line, l.boxes as Partial<Record<C, string>>]))
+  return (lineId) => {
+    const boxes = byLine.get(lineId)
+    if (!boxes) throw new Error(`Ligne ${lineId} absente du tableau ${table} (millésime ${millesime}).`)
+    return boxes
+  }
+}
+
 function rows<C extends string>(
   form: readonly FormEntryDef<C>[],
+  table: FixedAssetForm,
   columns: readonly C[],
   amountsByAccount: Array<{ code: string; amounts: Partial<Record<C, number>> }>,
   /** The amount at the end from the rounded columns of a line. */
@@ -155,9 +174,10 @@ function rows<C extends string>(
   nullColumns: readonly C[] = [],
 ): FormRow<C>[] {
   const empty = () => Object.fromEntries(columns.map((c) => [c, nullColumns.includes(c) ? null : 0])) as Record<C, number | null>
+  const codesOf = formBoxes<C>(table, asOf)
   const lineRows = new Map<string, FormRow<C>>()
   for (const entry of form) {
-    if (entry.kind === 'line') lineRows.set(entry.id, { id: entry.id, label: entry.label, isTotal: false, codes: entry.codes, amounts: empty(), boxes: empty(), accounts: [] })
+    if (entry.kind === 'line') lineRows.set(entry.id, { id: entry.id, label: entry.label, isTotal: false, codes: codesOf(entry.id), amounts: empty(), boxes: empty(), accounts: [] })
   }
   for (const account of amountsByAccount) {
     const def = lineOf(form, account.code)
@@ -189,7 +209,7 @@ function rows<C extends string>(
         boxes[c] = (boxes[c] ?? 0) + (part.boxes[c] ?? 0)
       }
     }
-    return { id: entry.id, label: entry.label, isTotal: true, codes: entry.codes, amounts, boxes, accounts: [] }
+    return { id: entry.id, label: entry.label, isTotal: true, codes: codesOf(entry.id), amounts, boxes, accounts: [] }
   })
 }
 
@@ -206,6 +226,7 @@ const COLUMNS_2033C: readonly SimplifiedAssetColumn[] = ['opening', 'increase', 
 export function form2054Rows(form: readonly FormEntryDef<AssetColumn>[], assets: readonly AssetAccountMovement[], asOf: string, originCents?: Readonly<Record<string, number>> | null): FormRow<AssetColumn>[] {
   const built = rows(
     form,
+    '2054',
     COLUMNS_2054,
     assets.map((m) => ({
       code: m.code,
@@ -281,6 +302,7 @@ export function fixedAssetFormsNotice(asOf: string): string | null {
 export function depreciationRows(form: readonly FormEntryDef<DepreciationColumn>[], accounts: readonly DepreciationAccountMovement[], asOf: string, kind: '2055' | '2033C'): FormRow<DepreciationColumn>[] {
   const built = rows(
     form,
+    kind === '2055' ? '2055' : '2033C-depreciation',
     COLUMNS_DEPRECIATION,
     accounts.map((m) => ({ code: m.code, amounts: { opening: m.openingCents, allowance: m.allowanceCents, decrease: m.decreaseCents, closing: m.closingCents } })),
     (box) => box('opening') + box('allowance') - box('decrease'),
@@ -324,6 +346,7 @@ const held2033CDepreciation = (millesime: number) => form2033CDepreciation({ mil
 export function form2033cRows(form: readonly FormEntryDef<SimplifiedAssetColumn>[], assets: readonly AssetAccountMovement[], asOf: string): FormRow<SimplifiedAssetColumn>[] {
   const built = rows(
     form,
+    '2033C-assets',
     COLUMNS_2033C,
     assets.map((m) => ({
       code: m.code,

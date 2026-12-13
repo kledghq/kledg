@@ -30,6 +30,7 @@ import { useHideZeroLines } from '@/hooks/use-hide-zero-lines'
 import { cn } from '@/lib/utils'
 import { plural } from '@/lib/utils/plural'
 import { resultPendingAllocation } from '@kledg/law'
+import { resultFormCodes } from '@/lib/reports/statements/result-box'
 
 const NET_COLUMNS: StatementColumn[] = [{ key: 'net', label: 'Net' }]
 // The actif is presented net of depreciation (PCG art. 821-1): Net is the
@@ -208,8 +209,9 @@ export default function BalanceSheetPage() {
     }
     return null
   }
-  // LAW-MISSING: the box of the result of the year in the passif, 2051-SD box DI and 2033-A-SD line 136 (form2051Liabilities and form2033ABalanceSheet give totals only)
-  const resultLine = balanceSheet ? findByFormCode(balanceSheet.passif.lines, ['DI', '136']) : null
+  // The box of the result of the year on the forms of the closing (resultFormCodes: form2051Liabilities and form2033ABalanceSheet of @kledg/law)
+  const closing = fiscalYears.find((fy) => fy.id === balanceSheet?.fiscalYearId)?.endDate ?? null
+  const resultLine = balanceSheet && closing ? findByFormCode(balanceSheet.passif.lines, resultFormCodes(closing.slice(0, 10))) : null
   // A previous result still in account 12 awaiting allocation (PCG art. 1211-12, resultPendingAllocation of
   // @kledg/law): the balance of the result line less the year's products minus charges (netResult)
   const netResultCents = balanceSheet?.netResult !== undefined ? Math.round(balanceSheet.netResult * 100) : null
