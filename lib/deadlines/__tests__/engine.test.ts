@@ -31,7 +31,7 @@ import { importVatFilingDay, importVatFiledOn24th } from '../vat-filing-day'
 import { afterAll, describe, expect, it } from 'vitest'
 import { simplifiedRegimeAdditionalPeriod, simplifiedRegimeFirstPeriod, simplifiedRegimeLastPeriod, simplifiedVatRegimeConditions, vatInstalmentsOfShiftedExercice } from '@kledg/law'
 import {
-  ACOMPTE_REFERENCE_NOT_FOLLOWED_NOTE,
+  acompteReferenceNotFollowedNote,
   approvalDeadlineOf,
   filingDeadlineOf,
   addMonthsEom,
@@ -600,7 +600,7 @@ describe('IS acomptes (CGI art. 1668, 1; BOI-IS-DECLA-20-10)', () => {
   it('tells on the earliest exercice in Kledg that its acomptes rest on an IS Kledg does not hold, and how to mark them not due', () => {
     const alone = ofRule(run({ fiscalYears: [fy('2026-01-01', '2026-12-31')] }), 'is-acompte')
     expect(alone).toHaveLength(4)
-    expect(alone.every((d) => d.note === ACOMPTE_REFERENCE_NOT_FOLLOWED_NOTE)).toBe(true)
+    expect(alone.every((d) => d.note === acompteReferenceNotFollowedNote('2026-01-01'))).toBe(true)
     expect(alone[0].note).toMatch(/non dû/)
     // With the previous exercice in Kledg, the tracker reads its filed return instead (lib/declarations)
     const followed = ofRule(run(), 'is-acompte')
