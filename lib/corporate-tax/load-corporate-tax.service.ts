@@ -824,6 +824,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     otherDividendsCents: Math.max(dividends761 - qualifyingCents, 0),
     unreachableSubsidiaries: group.unreachable,
     receptionsCents: Math.max(sumWhere(accounts, (code) => code.startsWith('6257')), 0),
+    // LAW-MISSING: accounts 6954 (impôts sur les bénéfices dus hors de France) and 698 (intégration fiscale), PCG art. 1121-1 list of accounts: corporateTaxAccounts names 444, 695 and 699 only
     foreignTaxCents: sumWhere(accounts, (code) => code.startsWith('6954')),
     taxGroupCents: sumWhere(accounts, (code) => code.startsWith('698')),
     acomptes: { recordedCents: paidCents, bookedCents: acomptesBookedCents },
