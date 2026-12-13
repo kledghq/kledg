@@ -154,7 +154,7 @@ function adjustmentsOf(json: unknown): CvaeAdjustment[] {
 async function booksOf(companyId: string, period: CvaePeriod | null): Promise<ValueAddedFromBooks | null> {
   if (!period) return null
   const parts = await Promise.all(
-    period.fiscalYears.map(async (fy) => valueAddedFromBooks(await loadStatementAccounts(companyId, { id: fy.id, startDate: utc(fy.startDate), endDate: utc(fy.endDate) }))),
+    period.fiscalYears.map(async (fy) => valueAddedFromBooks(await loadStatementAccounts(companyId, { id: fy.id, startDate: utc(fy.startDate), endDate: utc(fy.endDate) }), Number(fy.endDate.slice(0, 4)))),
   )
   return sumValueAdded(parts)
 }
