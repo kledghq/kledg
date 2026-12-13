@@ -29,6 +29,9 @@ import { dependentsFromParts } from '@/lib/remuneration/income-tax'
 import type { Basis, RemunerationView } from '@/lib/remuneration/load-remuneration.service'
 import type { DirectorStatus, DividendTaxation, RemunerationInputs } from '@/lib/remuneration/schemas'
 import type { SavedScenario } from '@/lib/remuneration/save-remuneration-scenario.service'
+import { formatBp, formatEuros } from '@/lib/utils/law-format'
+import { corporateTaxRates } from '@/components/features/corporate-tax/is-law-figures'
+import { dividendFigures, expenseDeductionBp, highIncomeFigures, legalReserveFigures, mobilityHeadcount, selfEmployedDividendShareBp } from './remuneration-law-figures'
 
 const LOAD_ERROR = 'Le simulateur ne s’est pas chargé. Réessayez dans un instant.'
 const SAVE_ERROR = 'Le scénario n’a pas été enregistré. Réessayez dans un instant.'
@@ -93,6 +96,18 @@ function PageSkeleton() {
 
 function InputsCard({ view, inputs, onChange, onReset, changed }: { view: RemunerationView; inputs: RemunerationInputs; onChange: (patch: Partial<RemunerationInputs>) => void; onReset: () => void; changed: boolean }) {
   const [partsText, setPartsText] = React.useState(inputs.householdParts.toLocaleString('fr-FR'))
+  // Figures of the copy, read from @kledg/law at the closing of the exercice (the year of the income for the high incomes)
+  const asOf = view.fiscalYear?.endDate ?? `${view.rulesYear}-12-31`
+  const law = {
+    reducedRate: corporateTaxRates(asOf),
+    dividends: dividendFigures(asOf),
+    expenses: expenseDeductionBp(asOf),
+    tnsShare: selfEmployedDividendShareBp(asOf),
+    mobility: mobilityHeadcount(asOf),
+    highIncome: highIncomeFigures(asOf, Number(asOf.slice(0, 4))),
+    reserve: legalReserveFigures(asOf),
+  }
+  const tnsShare = law.tnsShare === null ? 'du seuil' : `de ${formatBp(law.tnsShare)}`
   const [headcountText, setHeadcountText] = React.useState(inputs.headcount === undefined ? '' : String(inputs.headcount))
   const [monthsText, setMonthsText] = React.useState(inputs.payMonths === undefined ? '' : String(inputs.payMonths))
   const [dependentsText, setDependentsText] = React.useState(inputs.dependents === undefined ? '' : String(inputs.dependents))
@@ -130,7 +145,7 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
             </Select>
           </Field>
           <Field
-            label="Taux réduit de 15 % de l’impôt sur les sociétés"
+            label={law.reducedRate ? `Taux réduit de ${formatBp(law.reducedRate.reducedBp)} de l’impôt sur les sociétés` : 'Taux réduit de l’impôt sur les sociétés'}
             htmlFor="rem-reduced"
             hint={view.reducedRateEligible === null ? 'Conditions à confirmer sur la page Impôt sur les sociétés.' : `Jusqu’à ${formatAmount((inputs.reducedRateCeilingCents) / 100)} de bénéfice (CGI, art. 219, I, b).`}
           >
@@ -150,7 +165,16 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
           <Field label="Part du bénéfice distribuable versée en dividendes" htmlFor="rem-distribution" hint="Le reste demeure dans la société (réserves, report à nouveau).">
             <PercentInput id="rem-distribution" valueBp={inputs.distributionBp} onChange={(distributionBp) => onChange({ distributionBp })} />
           </Field>
-          <Field label="Imposition des dividendes" htmlFor="rem-taxation" hint="Flat tax de 31,4 %, ou barème après abattement de 40 % (option globale du foyer).">
+          {/* LAW-MISSING: total of the prélèvements sociaux on dividends (CSG, CRDS, solidarity levy), CSS L136-7 and following; @kledg/law gives the CSG rate only */}
+          <Field
+            label="Imposition des dividendes"
+            htmlFor="rem-taxation"
+            hint={
+              law.dividends
+                ? `Prélèvement forfaitaire de ${formatBp(law.dividends.flatTaxBp)} et prélèvements sociaux (flat tax), ou barème après abattement de ${formatBp(law.dividends.abatementBp)} (option globale du foyer).`
+                : 'Flat tax, ou barème après abattement (option globale du foyer).'
+            }
+          >
             <Select value={inputs.dividendTaxation} onValueChange={(v) => onChange({ dividendTaxation: v as DividendTaxation })}>
               <SelectTrigger id="rem-taxation" className="w-full">
                 <SelectValue />
@@ -177,25 +201,25 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
               }}
             />
           </Field>
-          <Field label="Autres revenus imposables du foyer" htmlFor="rem-other" hint="Revenu net imposable hors cette rémunération et ces dividendes (salaires du conjoint après 10 %, pensions...).">
+          <Field label="Autres revenus imposables du foyer" htmlFor="rem-other" hint={`Revenu net imposable hors cette rémunération et ces dividendes (salaires du conjoint après ${law.expenses === null ? 'la déduction forfaitaire' : formatBp(law.expenses)}, pensions...).`}>
             <AmountInput id="rem-other" value={inputs.otherIncomeCents} onValueChange={(v) => onChange({ otherIncomeCents: v ?? 0 })} />
           </Field>
           {inputs.status === 'tns' ? (
             <>
-              <Field label="Primes d’émission détenues" htmlFor="rem-premiums" hint="Les vôtres, celles de votre conjoint ou partenaire de PACS et de vos enfants mineurs. Comptent dans le seuil de 10 % des dividendes (CSS, art. L136-3, II, 2°).">
+              <Field label="Primes d’émission détenues" htmlFor="rem-premiums" hint={`Les vôtres, celles de votre conjoint ou partenaire de PACS et de vos enfants mineurs. Comptent dans le seuil ${tnsShare} des dividendes (CSS, art. L136-3, II, 2°).`}>
                 <AmountInput id="rem-premiums" value={inputs.premiumsCents} onValueChange={(v) => onChange({ premiumsCents: v ?? 0 })} />
               </Field>
               <Field
                 label="Compte courant d’associé (solde moyen)"
                 htmlFor="rem-current-account"
-                hint={view.currentAccountsCents > 0 ? `Comptes 455 de l’exercice, tous associés : ${formatAmount(view.currentAccountsCents / 100)}.` : 'Compte aussi dans le seuil de 10 %.'}
+                hint={view.currentAccountsCents > 0 ? `Comptes 455 de l’exercice, tous associés : ${formatAmount(view.currentAccountsCents / 100)}.` : `Compte aussi dans le seuil ${tnsShare}.`}
               >
                 <AmountInput id="rem-current-account" value={inputs.currentAccountCents} onValueChange={(v) => onChange({ currentAccountCents: v ?? 0 })} />
               </Field>
               <Field
                 label="Part du capital détenue par votre conjoint, votre partenaire de PACS et vos enfants mineurs"
                 htmlFor="rem-family-share"
-                hint="Leur capital et leurs dividendes comptent avec les vôtres dans le seuil de 10 % (CSS, art. L136-3, II, 2°)."
+                hint={`Leur capital et leurs dividendes comptent avec les vôtres dans le seuil ${tnsShare} (CSS, art. L136-3, II, 2°).`}
               >
                 <PercentInput id="rem-family-share" valueBp={inputs.familyShareBp ?? 0} onChange={(familyShareBp) => onChange({ familyShareBp })} />
               </Field>
@@ -233,7 +257,7 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
               <Field label="Taux d’accidents du travail notifié" htmlFor="rem-accident-rate" hint="Le taux AT/MP notifié à la société par la CARSAT. Sans saisie, 0,75 % à titre indicatif.">
                 <PercentInput id="rem-accident-rate" valueBp={inputs.accidentRateBp ?? DEFAULT_ACCIDENT_RATE_BP} onChange={(accidentRateBp) => onChange({ accidentRateBp })} />
               </Field>
-              <Field label="Taux du versement mobilité" htmlFor="rem-mobility-rate" hint="Le taux voté là où la société est établie ; appliqué à partir de 11 salariés (CGCT, art. L2333-64).">
+              <Field label="Taux du versement mobilité" htmlFor="rem-mobility-rate" hint={`Le taux voté là où la société est établie ; appliqué à partir de ${law.mobility ?? 'l’effectif légal de'} salariés (CGCT, art. L2333-64).`}>
                 <PercentInput id="rem-mobility-rate" valueBp={inputs.mobilityRateBp ?? 0} onChange={(mobilityRateBp) => { if (mobilityRateBp <= 500) onChange({ mobilityRateBp }) }} />
               </Field>
               <Field
@@ -260,7 +284,12 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
         </div>
         <details className="text-sm">
           <summary className="cursor-pointer font-medium">Hauts revenus du foyer</summary>
-          <p className="text-muted-foreground mt-2">Contribution exceptionnelle (CGI, art. 223 sexies) et contribution différentielle (CGI, art. 224) sur les hauts revenus, au-delà de 250&nbsp;000&nbsp;€ de revenu fiscal de référence (500&nbsp;000&nbsp;€ pour un couple).</p>
+          <p className="text-muted-foreground mt-2">
+            Contribution exceptionnelle (CGI, art. 223 sexies) et contribution différentielle (CGI, art. 224) sur les hauts revenus
+            {law.highIncome?.singleCents != null && law.highIncome.jointCents != null
+              ? `, au-delà de ${formatEuros(law.highIncome.singleCents)} de revenu fiscal de référence (${formatEuros(law.highIncome.jointCents)} pour un couple).`
+              : ' : seuils non disponibles pour cette date dans @kledg/law.'}
+          </p>
           <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <Field
               label="Autres montants du revenu fiscal de référence"
@@ -270,7 +299,7 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
             >
               <AmountInput id="rem-other-reference" value={inputs.otherReferenceIncomeCents ?? null} onValueChange={(v) => onChange({ otherReferenceIncomeCents: v ?? undefined })} />
             </Field>
-            <Field label="Personnes à charge" htmlFor="rem-dependents" optional hint={`1 500 € chacune dans la contribution différentielle. Vide : ${dependentsFromParts(inputs.householdParts)}, d’après les parts.`}>
+            <Field label="Personnes à charge" htmlFor="rem-dependents" optional hint={`${law.highIncome?.perDependantCents != null ? `${formatEuros(law.highIncome.perDependantCents)} chacune` : 'Comptent'} dans la contribution différentielle. Vide : ${dependentsFromParts(inputs.householdParts)}, d’après les parts.`}>
               <Input
                 id="rem-dependents"
                 inputMode="numeric"
@@ -329,7 +358,7 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
             <Field label="Capital social" htmlFor="rem-capital">
               <AmountInput id="rem-capital" value={inputs.capitalCents} onValueChange={(v) => onChange({ capitalCents: v ?? 0 })} />
             </Field>
-            <Field label="Réserve légale déjà constituée" htmlFor="rem-reserve" hint="Dotée d’un vingtième du bénéfice jusqu’au dixième du capital (C. com., art. L232-10).">
+            <Field label="Réserve légale déjà constituée" htmlFor="rem-reserve" hint={law.reserve ? `Dotée de ${formatBp(law.reserve.profitShareBp)} du bénéfice jusqu’à ${formatBp(law.reserve.capitalShareBp)} du capital (C. com., art. L232-10).` : 'Réserve légale (C. com., art. L232-10) : règle non disponible pour cette date dans @kledg/law.'}>
               <AmountInput id="rem-reserve" value={inputs.legalReserveCents} onValueChange={(v) => onChange({ legalReserveCents: v ?? 0 })} />
             </Field>
             <Field label="Pertes antérieures (report à nouveau débiteur)" htmlFor="rem-losses">

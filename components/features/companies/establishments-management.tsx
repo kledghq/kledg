@@ -51,6 +51,7 @@ import * as z from 'zod'
 import { formatAddress } from '@/lib/utils/address'
 import { AddressSelector } from '@/components/ui/address-selector'
 import type { Address } from '@/lib/utils/address'
+import { trainingReportBefore } from '@/components/features/training-report/report-deadline'
 
 const establishmentSchema = z.object({
   siret: z.string().min(14, 'Le SIRET doit contenir 14 chiffres').max(14, 'Le SIRET doit contenir 14 chiffres').regex(/^\d{14}$/, 'Le SIRET doit contenir exactement 14 chiffres'),
@@ -414,7 +415,7 @@ export function EstablishmentsManagement({ companyId }: EstablishmentsManagement
                             }}
                           />
                           <p className="text-xs text-muted-foreground">
-                            Date de l'enregistrement de la déclaration d'activité. Chaque année, avant le 30 avril, l'organisme adresse le bilan pédagogique et financier (BPF) de son dernier exercice clos sur Mon Activité Formation (Code du travail, art. R6352-23)&nbsp;; sans BPF, la déclaration devient caduque (art. L6351-6).
+                            Date de l'enregistrement de la déclaration d'activité. Chaque année, avant le {trainingReportBefore() ?? 'la date légale'}, l'organisme adresse le bilan pédagogique et financier (BPF) de son dernier exercice clos sur Mon Activité Formation (Code du travail, art. R6352-23)&nbsp;; sans BPF, la déclaration devient caduque (art. L6351-6).
                           </p>
                         </div>
                         <p className="text-xs text-muted-foreground">
