@@ -15,17 +15,45 @@ import {
   receiptsOf,
   releveDates,
   withinFranchiseCeilings,
-  PAYROLL_TAX_YEARS,
+  payrollTaxYearRules,
+  vatGroupExemption,
+  type PayrollTaxYearRules,
 } from '../rules'
+import { payrollTaxSources } from '../sources'
+import { payrollTaxOnEmployee } from '@kledg/law'
 
-const Y2026 = PAYROLL_TAX_YEARS[2026]
+const amounts = (year: number): PayrollTaxYearRules | null => {
+  const rules = payrollTaxYearRules(year)
+  return rules ? { lowerCents: rules.lowerCents, upperCents: rules.upperCents, associationAbatementCents: rules.associationAbatementCents } : null
+}
+const Y2026 = amounts(2026) as PayrollTaxYearRules
 const euro = (n: number) => n * 100
 
 describe('barème', () => {
   it('has the thresholds and abattement of 2025 and 2026 (notices 2501-SD, art. 231, 2 bis, art. 1679 A)', () => {
-    expect(PAYROLL_TAX_YEARS[2025]).toEqual({ lowerCents: euro(9_147), upperCents: euro(18_259), associationAbatementCents: euro(24_041) })
+    expect(amounts(2025)).toEqual({ lowerCents: euro(9_147), upperCents: euro(18_259), associationAbatementCents: euro(24_041) })
     expect(Y2026).toEqual({ lowerCents: euro(9_229), upperCents: euro(18_423), associationAbatementCents: euro(24_256) })
-    expect(PAYROLL_TAX_YEARS[2027]).toBeUndefined()
+  })
+
+  // GAPS 65: only 2025 and 2026 existed. Each year is read in the version of art. 231 and 1679 A that holds its amounts.
+  it('knows the scale of each year from 2019, in the version of the articles of that year, and none before or after', () => {
+    expect(amounts(2019)).toEqual({ lowerCents: euro(7_924), upperCents: euro(15_822), associationAbatementCents: euro(20_835) })
+    expect(amounts(2023)).toEqual({ lowerCents: euro(8_573), upperCents: euro(17_114), associationAbatementCents: euro(22_535) })
+    expect(amounts(2024)).toEqual({ lowerCents: euro(8_985), upperCents: euro(17_936), associationAbatementCents: euro(23_616) })
+    expect(amounts(2018)).toBeNull()
+    expect(amounts(2027)).toBeNull()
+  })
+
+  // GAPS 65: the sources cited art. 1679 A of 2024 under "24 256 € en 2026" and a version of art. 231 that ended on 1 July 2026.
+  it('cites art. 231 and 1679 A in the version that holds the amounts of the year', () => {
+    const of = (year: number) => Object.fromEntries(payrollTaxSources(year).map((s) => [s.url.slice(-20), s.label]))
+    expect(of(2026).LEGIARTI000054370158).toMatch(/CGI, art\. 231 .*seuils de 2026 : 9 229 € et 18 423 €/)
+    expect(of(2026).LEGIARTI000054373070).toBe('CGI, art. 1679 A (abattement des associations, 24 256 € en 2026)')
+    expect(of(2025).LEGIARTI000051764961).toMatch(/seuils de 2025 : 9 147 € et 18 259 €/)
+    expect(of(2025).LEGIARTI000053278878).toBe('CGI, art. 1679 A (abattement des associations, 24 041 € en 2025)')
+    // A year without a scale falls back to the articles in force, without amounts.
+    expect(of(2027).LEGIARTI000054373070).toBe('CGI, art. 1679 A (abattement des associations)')
+    expect(payrollTaxSources(2026).map((s) => s.url)).toEqual(expect.arrayContaining(['https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051203013', 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000026848794']))
   })
 
   it('reproduces example 5 of the 2502 notice: 15 300 + 1 549 + 26 831 = 43 680 €', () => {
@@ -80,6 +108,61 @@ describe('computation of the 2502', () => {
   })
 })
 
+// CGI art. 231, 2 bis, second paragraph and 5 (LEGIARTI000054370158): "Les taux majorés ne sont pas applicables aux
+// rémunérations versées par les personnes [...] établi[e]s dans les départements d'outre-mer"; "Le taux de 4,25 % prévu
+// au 1 est réduit à 2,95 %, dans les départements de la Guadeloupe, de la Martinique et de la Réunion, et à 2,55 % dans
+// les départements de la Guyane et de Mayotte."
+describe('overseas rates (GAPS 65; CGI art. 231, 2 bis and 5)', () => {
+  it('applies one rate of 2,95 % or 2,55 % to the whole base, without the higher rates', () => {
+    const bases = [euro(30_000), euro(8_000)]
+    const antilles = computePayrollTax({ rules: Y2026, employeeBasesCents: bases, ratioPercent: 100, association: false, territory: 'guadeloupe_martinique_reunion' })
+    // 38 000 x 2,95 % = 1 121 €: under the franchise of 1 200 €
+    expect(antilles).toMatchObject({ baseCents: euro(38_000), firstBracketCents: 0, secondBracketCents: 0, baseRateHundredths: 295, taxBaseCents: euro(1_121), taxFirstCents: 0, taxSecondCents: 0, grossCents: euro(1_121), franchise: true, dueCents: 0 })
+    const guyane = computePayrollTax({ rules: Y2026, employeeBasesCents: [euro(100_000)], ratioPercent: 100, association: false, territory: 'guyane_mayotte' })
+    expect(guyane).toMatchObject({ baseRateHundredths: 255, grossCents: euro(2_550), decoteCents: 0, dueCents: euro(2_550) })
+    expect(computePayrollTax({ rules: Y2026, employeeBasesCents: bases, ratioPercent: 100, association: false, territory: 'mainland' }).grossCents).toBe(euro(3_088))
+  })
+
+  it('gives the tax of the Catala rule for one employee, in each territory', () => {
+    for (const territory of ['mainland', 'guadeloupe_martinique_reunion', 'guyane_mayotte'] as const) {
+      for (const pay of [euro(5_000), euro(15_000), euro(50_000), euro(40_000_000)]) {
+        const law = payrollTaxOnEmployee({ year: 2026, annualPayCents: pay, territory })
+        if (!law.applicable) throw new Error('art. 231 applies to 2026')
+        const kledg = computePayrollTax({ rules: Y2026, employeeBasesCents: [pay], ratioPercent: 100, association: false, territory })
+        expect(kledg.firstBracketCents).toBe(law.firstHigherBaseCents)
+        expect(kledg.secondBracketCents).toBe(law.secondHigherBaseCents)
+        // The 2502 rounds each line to the euro; the rule rounds to the cent: within 1,50 € over three lines.
+        expect(Math.abs(kledg.grossCents - law.taxCents)).toBeLessThanOrEqual(150)
+      }
+    }
+  })
+
+  it('computes amounts above 2^31 cents exactly', () => {
+    // 60 000 000 € in Guyane: 2,55 % = 1 530 000 €; rapport of 37 % = 566 100 €
+    const c = computePayrollTax({ rules: Y2026, employeeBasesCents: [euro(60_000_000)], ratioPercent: 37, association: false, territory: 'guyane_mayotte' })
+    expect(c.baseCents).toBeGreaterThan(2 ** 31)
+    expect(c).toMatchObject({ grossCents: euro(1_530_000), afterRatioCents: euro(566_100), dueCents: euro(566_100) })
+  })
+})
+
+// CGI art. 231 A (LEGIARTI000051203013, in force from 16 February 2025): the pay of a member of an assujetti unique is
+// exempt when "cet employeur ne serait pas assujetti à la taxe sur les salaires s'il n'était pas membre de cet assujetti
+// unique" and the group's turnover that opens a right to deduct "est au moins égal à 90 % du montant total de son
+// chiffre d'affaires imposable à la taxe sur la valeur ajoutée".
+describe('member of a VAT group (GAPS 65; CGI art. 231 A)', () => {
+  it('is exempt at 90 % or more of deductible turnover when not liable on its own', () => {
+    expect(vatGroupExemption({ year: 2026, liableOnItsOwn: false, deductibleTurnoverCents: euro(900_000), taxableTurnoverCents: euro(1_000_000) })).toMatchObject({ exempt: true, deductibleSharePercent: 90 })
+    expect(vatGroupExemption({ year: 2026, liableOnItsOwn: false, deductibleTurnoverCents: euro(899_999), taxableTurnoverCents: euro(1_000_000) })?.exempt).toBe(false)
+    expect(vatGroupExemption({ year: 2026, liableOnItsOwn: true, deductibleTurnoverCents: euro(1_000_000), taxableTurnoverCents: euro(1_000_000) })?.exempt).toBe(false)
+    expect(vatGroupExemption({ year: 2026, liableOnItsOwn: false, deductibleTurnoverCents: euro(27_000_000), taxableTurnoverCents: euro(30_000_000) })?.exempt).toBe(true)
+  })
+
+  it('does not exist before 16 February 2025', () => {
+    expect(vatGroupExemption({ year: 2024, liableOnItsOwn: false, deductibleTurnoverCents: euro(100), taxableTurnoverCents: euro(100) })).toBeNull()
+    expect(vatGroupExemption({ year: 2025, liableOnItsOwn: false, deductibleTurnoverCents: euro(100), taxableTurnoverCents: euro(100) })?.exempt).toBe(true)
+  })
+})
+
 describe('payment (ann. III art. 369, notice 2501, BOI-TPS-TS-40)', () => {
   it('pays monthly above 10 000 €, quarterly from 4 000 €, annually below', () => {
     expect(frequencyOf(euro(10_001))).toBe('monthly')
@@ -95,7 +178,31 @@ describe('payment (ann. III art. 369, notice 2501, BOI-TPS-TS-40)', () => {
     expect(monthly[10].date).toBe('2026-12-15')
     expect(releveDates(2026, 'quarterly').map((r) => r.date)).toEqual(['2026-04-15', '2026-07-15', '2026-10-15'])
     expect(releveDates(2026, 'annual')).toEqual([])
-    expect(annualDeclarationDate(2026)).toEqual({ date: '2027-01-15', extendedDate: '2027-01-31' })
+    expect(annualDeclarationDate(2026)).toEqual({ date: '2027-01-15', extendedDate: '2027-01-31', early: false })
+  })
+
+  // GAPS 102. CGI ann. III art. 369, 4 (LEGIARTI000026848794): "b) Cession ou de cessation d'activité, l'employeur est
+  // tenu de souscrire dans les soixante jours, et au plus tard le 15 janvier de l'année suivante, la déclaration prévue
+  // au 3 [...] ; c) Décès de l'employeur, la déclaration visée au 3 s'effectue dans les six mois du décès et au plus
+  // tard le 15 janvier de l'année suivante".
+  it('files the 2502 within sixty days of a transfer or an end of business, six months of a death, 15 January at the latest', () => {
+    // 10 March 2026 + 60 days = 9 May 2026
+    expect(annualDeclarationDate(2026, { kind: 'transfer_or_end', date: '2026-03-10' })).toEqual({ date: '2026-05-09', extendedDate: null, early: true })
+    // 10 December 2026 + 60 days = 8 February 2027, capped at 15 January 2027
+    expect(annualDeclarationDate(2026, { kind: 'transfer_or_end', date: '2026-12-10' })).toEqual({ date: '2027-01-15', extendedDate: null, early: true })
+    // 10 February 2026 + 6 months = 10 August 2026
+    expect(annualDeclarationDate(2026, { kind: 'death', date: '2026-02-10' })).toEqual({ date: '2026-08-10', extendedDate: null, early: true })
+    // 10 September 2026 + 6 months = 10 March 2027, capped at 15 January 2027
+    expect(annualDeclarationDate(2026, { kind: 'death', date: '2026-09-10' })).toEqual({ date: '2027-01-15', extendedDate: null, early: true })
+    // An event of another year does not move the return of this one
+    expect(annualDeclarationDate(2026, { kind: 'transfer_or_end', date: '2025-11-03' })).toEqual({ date: '2027-01-15', extendedDate: '2027-01-31', early: false })
+    expect(annualDeclarationDate(2026, null)).toEqual({ date: '2027-01-15', extendedDate: '2027-01-31', early: false })
+  })
+
+  it('has no relevé for the periods that begin after the event', () => {
+    expect(releveDates(2026, 'monthly', { kind: 'transfer_or_end', date: '2026-03-10' }).map((r) => r.period)).toEqual(['2026-01', '2026-02', '2026-03'])
+    expect(releveDates(2026, 'quarterly', { kind: 'death', date: '2026-04-01' }).map((r) => r.period)).toEqual(['2026-T1', '2026-T2'])
+    expect(releveDates(2026, 'quarterly', { kind: 'death', date: '2025-04-01' })).toHaveLength(3)
   })
 })
 

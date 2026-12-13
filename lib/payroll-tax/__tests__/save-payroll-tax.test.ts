@@ -34,13 +34,24 @@ describe('savePayrollTax', () => {
 
     const saved = await savePayrollTax('c1', body, { userId: 'u1' })
 
-    expect(saved.computed).toEqual({ liable: true, frequency: 'annual', dueCents: 12_345, known: true })
+    expect(saved.computed).toEqual({ liable: true, frequency: 'annual', dueCents: 12_345, known: true, event: null })
     expect(vi.mocked(buildPayrollTax).mock.calls[0][2]).toMatchObject({ data: { employees: body.data.employees } })
     expect(db.payrollTaxYear.upsert).toHaveBeenCalledTimes(1)
     const write = db.payrollTaxYear.upsert.mock.calls[0][0] as unknown as { create: { data: { computed: unknown } }; update: { data: { computed: unknown } } }
     expect(write.create.data.computed).toEqual(saved.computed)
     expect(write.update.data.computed).toEqual(saved.computed)
     expect(db.payrollTaxYear.update).not.toHaveBeenCalled()
+  })
+
+  // GAPS 102: the calendar reads the event of the year to date the 2502 (CGI ann. III art. 369, 4).
+  it('writes the transfer, end of business or death of the year with the computation, not one of another year', async () => {
+    vi.mocked(buildPayrollTax).mockResolvedValue({ view: { frequency: 'annual' }, core: { liability: 'liable', computation: { dueCents: 12_345 } } } as never)
+    db.payrollTaxYear.upsert.mockResolvedValue({} as never)
+    const event = { kind: 'transfer_or_end' as const, date: '2026-03-10' }
+    expect((await savePayrollTax('c1', { year: 2026, data: { ...body.data, event } }, { userId: 'u1' })).computed.event).toEqual(event)
+    expect((await savePayrollTax('c1', { year: 2026, data: { ...body.data, event: { kind: 'death', date: '2025-03-10' } } }, { userId: 'u1' })).computed.event).toBeNull()
+    await expect(savePayrollTax('c1', { year: 2026, data: { ...body.data, event: { kind: 'death', date: '2026-02-30' } } }, { userId: 'u1' })).rejects.toThrow()
+    await expect(savePayrollTax('c1', { year: 2026, data: { ...body.data, territory: 'corse' as never } }, { userId: 'u1' })).rejects.toThrow()
   })
 
   it('writes nothing when the computation fails', async () => {

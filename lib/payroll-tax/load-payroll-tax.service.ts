@@ -27,24 +27,26 @@ import {
   receiptsOf,
   withinFranchiseCeilings,
   releveDates,
-  PAYROLL_TAX_YEARS,
+  payrollTaxYearRules,
+  vatGroupExemption,
   type PayrollTaxComputation,
   type PayrollTaxFrequency,
 } from './rules'
-import { PAYROLL_TAX_SOURCES, type PayrollTaxSource } from './sources'
+import { payrollTaxSources, type PayrollTaxSource } from './sources'
 
 export const PayrollTaxQuerySchema = z.object({
   year: z.coerce.number({ error: 'Année invalide' }).int('Année invalide').min(2000, 'Année invalide').max(2100, 'Année invalide').optional(),
 })
 export type PayrollTaxQuery = z.infer<typeof PayrollTaxQuerySchema>
 
-export type Liability = 'liable' | 'not-liable' | 'franchise' | 'unknown'
+/** `group-exempt`: member of a VAT group whose pay is exempt (CGI art. 231 A). */
+export type Liability = 'liable' | 'not-liable' | 'franchise' | 'group-exempt' | 'unknown'
 
 export interface PayrollTaxView {
   today: string
   year: number
   years: number[]
-  /** The barème of the year is known to Kledg (2025 and 2026). */
+  /** The barème of the year is known to Kledg (from 2019 to the last year whose limits are published). */
   covered: boolean
   data: PayrollTaxData
   /** Revenue of the year before, as the rapport reads it. */
@@ -58,6 +60,12 @@ export interface PayrollTaxView {
   }
   ratio: { source: 'books' | 'entered' | 'none'; exactBasisPoints: number | null; truncatedPercent: number | null; appliedPercent: number }
   liability: Liability
+  /**
+   * Member of a VAT group (CGI art. 231 A): the share of the group's taxable turnover that opens a right to
+   * deduct (whole percent below), whether the article applies to the year and whether the pay is exempt.
+   * Null: not a member.
+   */
+  vatGroup: { deductibleSharePercent: number | null; applies: boolean; exempt: boolean } | null
   computation: PayrollTaxComputation | null
   /** Gross salaries of the year in the books (641 and 644), to check the bases entered. */
   booksSalariesCents: number
@@ -91,6 +99,9 @@ interface YearCore {
   liability: Liability
   ratio: PayrollTaxView['ratio']
   reference: PayrollTaxView['reference']
+  vatGroup: PayrollTaxView['vatGroup']
+  /** Member of a VAT group, not liable on its own, outside art. 231 A: Kledg does not know the rapport that applies. */
+  ratioUnknown: boolean
   computation: PayrollTaxComputation | null
 }
 
@@ -128,15 +139,35 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData): Pr
     ratio = { source: 'none', exactBasisPoints: null, truncatedPercent: null, appliedPercent: 0 }
     liability = 'unknown'
   }
-  const rules = PAYROLL_TAX_YEARS[year]
+  // Member of a VAT group (assujetti unique): it is not a VAT taxable person itself, so the pay is exempt only
+  // under art. 231 A, when it would not be liable on its own and 90 % of the group's taxable turnover of the
+  // year before opens a right to deduct. The exemption of the franchise ceilings (art. 231, 1, second
+  // paragraph) does not depend on it.
+  let vatGroup: PayrollTaxView['vatGroup'] = null
+  let ratioUnknown = false
+  if (data.vatGroup) {
+    const result = vatGroupExemption({ year, liableOnItsOwn: liability === 'liable', ...data.vatGroup })
+    const share = data.vatGroup.taxableTurnoverCents > 0 ? Number((BigInt(data.vatGroup.deductibleTurnoverCents) * BigInt(100)) / BigInt(data.vatGroup.taxableTurnoverCents)) : null
+    vatGroup = { deductibleSharePercent: share, applies: result !== null, exempt: liability === 'not-liable' && result?.exempt === true }
+    if (liability === 'not-liable') {
+      if (vatGroup.exempt) liability = 'group-exempt'
+      else {
+        liability = 'liable'
+        ratioUnknown = true
+      }
+    }
+  }
+  const rules = payrollTaxYearRules(year)
   const computation =
-    rules && liability === 'liable' ? computePayrollTax({ rules, employeeBasesCents: data.employees.map((e) => e.baseCents), ratioPercent: ratio.appliedPercent, association: data.association }) : null
-  return { liability, ratio, reference, computation }
+    rules && liability === 'liable' && !ratioUnknown
+      ? computePayrollTax({ rules, employeeBasesCents: data.employees.map((e) => e.baseCents), ratioPercent: ratio.appliedPercent, association: data.association, territory: data.territory })
+      : null
+  return { liability, ratio, reference, vatGroup, ratioUnknown, computation }
 }
 
 /** What the deadline calendar reads, written with the year's data (schemas.ts). */
-export function computedOf(core: YearCore, frequency: PayrollTaxFrequency): PayrollTaxComputed {
-  return { liable: core.liability === 'liable', frequency, dueCents: core.computation?.dueCents ?? 0, known: core.computation !== null }
+export function computedOf(core: YearCore, frequency: PayrollTaxFrequency, event: PayrollTaxData['event'] = null): PayrollTaxComputed {
+  return { liable: core.liability === 'liable', frequency, dueCents: core.computation?.dueCents ?? 0, known: core.computation !== null, event }
 }
 
 export async function buildPayrollTax(
@@ -154,7 +185,7 @@ export async function buildPayrollTax(
 
   const [core, previousCore, booksSalariesCents, entry, fiscalYears] = await Promise.all([
     coreOf(companyId, year, data),
-    previousData && previousData.employees.length > 0 && PAYROLL_TAX_YEARS[year - 1] ? coreOf(companyId, year - 1, previousData) : Promise.resolve(null),
+    previousData && previousData.employees.length > 0 && payrollTaxYearRules(year - 1) ? coreOf(companyId, year - 1, previousData) : Promise.resolve(null),
     salariesOf(companyId, year),
     prisma.accountingEntry.findFirst({ where: { companyId, reference: payrollTaxReference(year) }, orderBy: { createdAt: 'desc' }, select: { id: true, status: true, entryNumber: true } }),
     prisma.fiscalYear.findMany({ where: { companyId }, select: { startDate: true }, orderBy: { startDate: 'asc' }, take: 1 }),
@@ -167,21 +198,48 @@ export async function buildPayrollTax(
       : { taxCents: null, source: 'none' }
   const frequency = frequencyOf(previous.taxCents ?? 0)
   const liable = core.liability === 'liable'
-  const declaration = annualDeclarationDate(year)
+  const event = data.event && data.event.date.slice(0, 4) === String(year) ? data.event : null
+  const declaration = annualDeclarationDate(year, event)
+  const yearRules = payrollTaxYearRules(year)
   // Nothing to file when the tax computed is nil (franchise, décote, abattement; CGI ann. III art. 369, 5).
   const schedule = !nothingToFile({ liable, dueCents: core.computation?.dueCents ?? 0, known: core.computation !== null })
     ? [
-        ...releveDates(year, frequency).map((r) => ({
+        ...releveDates(year, frequency, event).map((r) => ({
           key: r.key,
           label: r.period.includes('T') ? `Relevé 2501 du ${r.period.slice(-1)}${r.period.endsWith('1') ? 'er' : 'e'} trimestre ${year}` : `Relevé 2501 de ${MONTHS[Number(r.period.slice(5)) - 1]} ${year}`,
           date: r.date,
         })),
-        { key: `${year}`, label: `Déclaration annuelle 2502 des salaires ${year}`, date: declaration.date, extendedDate: declaration.extendedDate },
+        { key: `${year}`, label: `Déclaration annuelle 2502 des salaires ${year}`, date: declaration.date, ...(declaration.extendedDate ? { extendedDate: declaration.extendedDate } : {}) },
       ]
     : []
 
   const hints: string[] = []
-  if (!PAYROLL_TAX_YEARS[year]) hints.push(`Le barème ${year} (seuils des tranches, abattement) n’est pas encore dans Kledg : seules les années 2025 et 2026 sont calculées.`)
+  if (!yearRules) hints.push(`Le barème ${year} (seuils des tranches, abattement) n’est pas dans Kledg\u00a0: les seuils sont connus de 2019 à la dernière année publiée à l’article 231 du CGI.`)
+  if (data.event && !event) hints.push(`L’événement saisi (${data.event.date.split('-').reverse().join('/')}) n’est pas dans l’année ${year}\u00a0: il ne change pas l’échéance de la déclaration ${year}.`)
+  if (event) {
+    hints.push(
+      event.kind === 'death'
+        ? `Décès de l’employeur le ${event.date.split('-').reverse().join('/')}\u00a0: la déclaration annuelle 2502 est déposée, avec le paiement, dans les six mois du décès et au plus tard le 15 janvier ${year + 1} (CGI, annexe III, art. 369, 4, c).`
+        : `Cession ou cessation d’activité le ${event.date.split('-').reverse().join('/')}\u00a0: la déclaration annuelle 2502 est déposée, avec le paiement, dans les soixante jours et au plus tard le 15 janvier ${year + 1} (CGI, annexe III, art. 369, 4, b).`,
+    )
+  }
+  if (data.territory !== 'mainland' && core.liability === 'liable') {
+    hints.push(`Employeur établi ${data.territory === 'guyane_mayotte' ? 'en Guyane ou à Mayotte\u00a0: taux unique de 2,55\u00a0%' : 'en Guadeloupe, en Martinique ou à La Réunion\u00a0: taux unique de 2,95\u00a0%'}, sans les taux majorés (CGI, art. 231, 2 bis et 5).`)
+  }
+  if (core.vatGroup) {
+    const share = core.vatGroup.deductibleSharePercent === null ? 'non renseignée' : `${core.vatGroup.deductibleSharePercent}\u00a0%`
+    if (core.liability === 'group-exempt') {
+      hints.push(`Membre d’un assujetti unique\u00a0: la société ne serait pas redevable seule et ${share} du chiffre d’affaires imposable du groupe en ${year - 1} ouvre droit à déduction (90\u00a0% au moins). Les rémunérations ${year} sont exonérées (CGI, art. 231 A).`)
+    } else if (core.ratioUnknown) {
+      hints.push(
+        core.vatGroup.applies
+          ? `Membre d’un assujetti unique\u00a0: la part du chiffre d’affaires imposable du groupe ouvrant droit à déduction en ${year - 1} est de ${share}, sous les 90\u00a0% de l’article 231 A du CGI. Les rémunérations ne sont pas exonérées\u00a0; Kledg ne calcule pas la taxe dans ce cas, faites déterminer le rapport d’assujettissement.`
+          : `Membre d’un assujetti unique\u00a0: l’exonération de l’article 231 A du CGI ne s’applique qu’à compter du 16 février 2025. Kledg ne calcule pas la taxe ${year} dans ce cas, faites déterminer le rapport d’assujettissement.`,
+      )
+    } else if (core.liability === 'liable') {
+      hints.push('Membre d’un assujetti unique\u00a0: la société serait redevable seule, l’exonération de l’article 231 A du CGI ne s’applique pas.')
+    }
+  }
   if (core.liability === 'liable' && data.employees.length === 0) {
     hints.push('Les comptes donnent le total des salaires, pas la base annuelle de chaque salarié : saisissez-la (rémunérations retenues pour la CSG, sans l’abattement de 1,75 %), les tranches s’appliquent salarié par salarié.')
   }
@@ -211,11 +269,12 @@ export async function buildPayrollTax(
     today,
     year,
     years,
-    covered: Boolean(PAYROLL_TAX_YEARS[year]),
+    covered: yearRules !== null,
     data,
     reference: core.reference,
     ratio: core.ratio,
     liability: core.liability,
+    vatGroup: core.vatGroup,
     computation: core.computation,
     booksSalariesCents,
     enteredBasesCents: data.employees.reduce((s, e) => s + e.baseCents, 0),
@@ -229,7 +288,7 @@ export async function buildPayrollTax(
       entryNumber: entry?.entryNumber ?? null,
     },
     hints,
-    sources: Object.values(PAYROLL_TAX_SOURCES),
+    sources: payrollTaxSources(year),
   }
   return { view, core }
 }
