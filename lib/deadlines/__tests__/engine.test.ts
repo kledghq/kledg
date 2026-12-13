@@ -1,3 +1,5 @@
+import { newCa3RuleOn, liasseLegalDate as lawLiasseLegalDate } from '../engine'
+import { importVatFilingDay, importVatFiledOn24th } from '../vat-filing-day'
 /**
  * Deadline engine (lib/deadlines/engine.ts). Each rule is checked against its
  * source, verified on 4 October 2026:
@@ -868,5 +870,24 @@ describe('DAS2 penalties', () => {
     expect(RULES.das2.summary).toMatch(/1738, 2/)
     expect(RULES.das2.summary).toMatch(/50\s%.*1736, I, 1/)
     expect(RULES.das2.sources.map((s) => s.url)).toEqual(expect.arrayContaining([expect.stringContaining('LEGIARTI000054373979'), expect.stringContaining('LEGIARTI000037312444')]))
+  })
+})
+
+describe('dates and periods read from @kledg/law', () => {
+  it('applies the CA3 rule of the 2027 text from 1 January 2027 (CGI art. 287, NOTA)', () => {
+    expect(newCa3RuleOn('2026-12-01')).toBe(false)
+    expect(newCa3RuleOn('2027-01-01')).toBe(true)
+    expect(newCa3RuleOn('2020-01-01')).toBe(false)
+  })
+
+  it('files a period with import VAT on the 24th (CIBS art. A161-30)', () => {
+    expect(importVatFilingDay('2026-05-15')).toBe(24)
+    expect(importVatFiledOn24th('2026-05-15')).toBe(true)
+  })
+
+  it('dates the liasse on the second business day after 1 May, three months after another closing (CGI art. 223, 1)', () => {
+    expect(lawLiasseLegalDate('2026-12-31')).toBe('2027-05-04')
+    expect(lawLiasseLegalDate('2026-06-30')).toBe('2026-09-30')
+    expect(lawLiasseLegalDate('2014-12-31')).toBe('2015-05-05')
   })
 })

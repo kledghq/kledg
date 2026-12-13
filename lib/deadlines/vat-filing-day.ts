@@ -46,13 +46,21 @@ export function legalVatFilingDay(facts: VatFilingFacts, asOf: string): number |
 }
 
 /**
- * True when, on `asOf`, a period with import VAT is filed on the 24th
+ * True when, on `asOf`, a period with import VAT is filed on its own day
  * whatever the grid day (CIBS art. A161-30, 2°; CGI, annexe IV, art. 39,
  * 1, 2° from 2022-02-05 to 2024-12-31).
  */
 export function importVatFiledOn24th(asOf: string): boolean {
-  const result = vatFilingDay({ asOf, place: 'other', legalForm: 'company', importVat: true })
-  return result.applicable && result.day === IMPORT_VAT_FILING_DAY
+  return importVatFilingDay(asOf) !== null
 }
 
-export const IMPORT_VAT_FILING_DAY = 24
+/**
+ * The day a period with import VAT is filed on `asOf` whatever the grid day
+ * (CIBS art. A161-30, 2°: the 24th), from @kledg/law (`vatFilingDay`); null
+ * when no such day applies on `asOf`.
+ */
+export function importVatFilingDay(asOf: string): number | null {
+  const withImport = vatFilingDay({ asOf, place: 'other', legalForm: 'company', importVat: true })
+  const grid = vatFilingDay({ asOf, place: 'other', legalForm: 'company', importVat: false })
+  return withImport.applicable && grid.applicable && withImport.day !== grid.day ? withImport.day : null
+}

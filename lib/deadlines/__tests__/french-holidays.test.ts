@@ -18,7 +18,7 @@ import {
 
 describe('easterSunday', () => {
   it.each([
-    [2008, '2008-03-23'],
+    [2009, '2009-04-12'],
     [2019, '2019-04-21'],
     [2024, '2024-03-31'],
     [2025, '2025-04-20'],
@@ -30,6 +30,10 @@ describe('easterSunday', () => {
     [2285, '2285-03-22'],
   ])('%i: %s', (year, expected) => {
     expect(easterSunday(year)).toBe(expected)
+  })
+
+  it('refuses a year before the first version of art. L3133-1 Kledg holds', () => {
+    expect(() => easterSunday(2008)).toThrow(/jours fériés de 2008/)
   })
 })
 
@@ -50,12 +54,12 @@ describe('frenchPublicHolidays', () => {
     ])
   })
 
-  it('moves the Easter based holidays with Easter (2008: Ascension on 1 May)', () => {
-    const dates = frenchPublicHolidays(2008).map((h) => h.date)
-    expect(dates).toContain('2008-03-24')
-    expect(dates).toContain('2008-05-01')
-    expect(dates).toContain('2008-05-12')
-    expect(frenchPublicHolidays(2008).filter((h) => h.date === '2008-05-01')).toHaveLength(2)
+  it('moves the Easter based holidays with Easter (2100: Ascension on 6 May, before 8 May)', () => {
+    const holidays = frenchPublicHolidays(2100)
+    expect(holidays.map((h) => h.date)).toContain('2100-03-29')
+    expect(holidays.find((h) => h.date === '2100-05-06')?.name).toBe('Ascension')
+    expect(holidays.findIndex((h) => h.name === 'Ascension')).toBeLessThan(holidays.findIndex((h) => h.name === 'Victoire 1945'))
+    expect(() => frenchPublicHolidays(2008)).toThrow()
   })
 
   it('knows 2027 (lundi de Pâques 29 March, Ascension 6 May, Pentecôte 17 May)', () => {
