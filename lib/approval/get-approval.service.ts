@@ -48,6 +48,7 @@ async function yearFigures(companyId: string, fy: YearRow) {
   const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code] })
   const credit = (test: (code: string) => boolean) => rows.filter((r) => test(r.code)).reduce((s, r) => s + r.creditCents - r.debitCents, 0)
   const result = credit((c) => c.startsWith('6') || c.startsWith('7'))
+  // LAW-MISSING: accounts of the allocation (1061 legal reserve, 101 capital, 110 and 119 report à nouveau, 1062, 1063, 105, 1068), PCG art. 1141-1 and C. com. L232-11
   const balances: AllocationBalances = {
     resultCents: result,
     legalReserveCents: Math.max(0, credit((c) => c.startsWith('1061'))),
@@ -78,6 +79,7 @@ async function yearFigures(companyId: string, fy: YearRow) {
 async function reportHints(companyId: string, fy: YearRow) {
   const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code, OPENING_JOURNAL.code] })
   const debits = (prefixes: string[]) => rows.filter((r) => prefixes.some((p) => r.code.startsWith(p))).reduce((s, r) => s + r.debitCents, 0)
+  // LAW-MISSING: accounts of gifts (6238, 6713) and of stakes acquired (261, 266) for the hints, PCG account list, C. com. L232-1 II 5° bis and L233-6
   return { donationsCents: debits(['6238', '6713']), participationsAcquiredCents: debits(['261', '266']) }
 }
 
@@ -188,6 +190,7 @@ async function annexeDocumentOf(companyId: string, fiscalYearId: string, pack: A
     employees: details.size.employees,
     access,
   })
+  // LAW-MISSING: no annex for a micro-entreprise, C. com. L123-16-1
   const micro = view.annexe.list === 'micro'
   return {
     id: 'annexe',

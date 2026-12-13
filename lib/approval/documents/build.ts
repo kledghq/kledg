@@ -24,7 +24,7 @@
  * - confidentiality declaration (L232-25, R123-111-1).
  */
 
-import { priorDividendsRecall } from '@kledg/law'
+import { dividendPaymentDeadline, legalReserve, priorDividendsRecall } from '@kledg/law'
 import type { AllocationPlan } from '@/lib/accounting/result-allocation/compute'
 import { accountsPreparedBy, type ApprovalRegime } from '../legal-regime'
 import { longDate, type ApprovalContext, type ApprovalPack, type DocumentId } from '../pack'
@@ -138,6 +138,50 @@ function categorySplit(
   return `\u00a0; par catégorie de titres, ${parts.join('\u00a0; ')}`
 }
 
+/**
+ * What the minutes say of the legal reserve (C. com. L232-10, @kledg/law
+ * `legalReserve` on the day of the decision): the twentieth of the profit
+ * less prior losses, or what brings the reserve to one tenth of the capital
+ * when that is less, or the minimum when the allocation decided exceeds it;
+ * why none is due otherwise.
+ */
+function legalReserveText(plan: AllocationPlan, input: Input): string | null {
+  const { context, details } = input
+  const balances = context.balances
+  const asOf = details.meeting.date ?? context.today
+  const law = legalReserve({
+    asOf,
+    subject: true,
+    profitCents: plan.resultCents,
+    priorLossesCents: balances.priorLossesCents,
+    legalReserveCents: balances.legalReserveCents,
+    shareCapitalCents: Math.max(balances.capitalCents, 0),
+  })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-10 on ${asOf}`)
+  if (plan.legalReserveCents > 0) {
+    if (law.mandatory && plan.legalReserveCents === law.twentiethCents) {
+      return 'La dotation à la réserve légale représente le vingtième du bénéfice diminué, le cas échéant, des pertes antérieures (C. com. art. L. 232-10).'
+    }
+    if (law.mandatory && plan.legalReserveCents === law.minimumAllocationCents) {
+      return 'La dotation à la réserve légale la porte au dixième du capital social (C. com. art. L. 232-10).'
+    }
+    return law.mandatory
+      ? `La dotation à la réserve légale excède le minimum de ${eur(law.minimumAllocationCents)} prévu par la loi (C. com. art. L. 232-10).`
+      : null
+  }
+  if (law.mandatory) return null
+  if (balances.capitalCents > 0 && law.missingToTenthCents === 0) return 'La réserve légale ayant atteint le dixième du capital social, aucune dotation n’est requise (C. com. art. L. 232-10).'
+  if (law.baseCents === 0) return 'Le bénéfice étant absorbé par les pertes antérieures, aucune dotation à la réserve légale n’est requise (C. com. art. L. 232-10).'
+  return null
+}
+
+/** Dividends paid within nine months of the closing, unless a court extends it (C. com. L232-13, @kledg/law `dividendPaymentDeadline`). */
+function dividendPaymentText(context: ApprovalContext): string {
+  const law = dividendPaymentDeadline({ asOf: context.fiscalYear.endDate })
+  if (!law.applicable) throw new RangeError(`No version of Code de commerce art. L232-13 on ${context.fiscalYear.endDate}`)
+  return `Les dividendes sont mis en paiement au plus tard le ${longDate(law.deadline)}, neuf mois après la clôture de l'exercice, sauf prolongation par décision de justice (C. com. art. L. 232-13).`
+}
+
 function allocationParagraphs(plan: AllocationPlan, input: Input, subject: string | null): Block[] {
   const { context, details, pack } = input
   const decides = (rest: string) => (subject ? `${subject} décide ${rest}` : `Nous vous proposons ${rest}`)
@@ -160,17 +204,10 @@ function allocationParagraphs(plan: AllocationPlan, input: Input, subject: strin
       blocks.push({ kind: 'paragraph', text: `Les dividendes sont prélevés, à hauteur de ${eur(-plan.retainedEarningsCents)}, sur le compte report à nouveau antérieur.` })
     }
     if (plan.legalReserveRequired) {
-      if (plan.legalReserveCents > 0) {
-        blocks.push({ kind: 'paragraph', text: "La dotation à la réserve légale représente le vingtième du bénéfice diminué, le cas échéant, des pertes antérieures (C. com. art. L. 232-10)." })
-      } else if (balances.capitalCents > 0 && balances.legalReserveCents * 10 >= balances.capitalCents) {
-        blocks.push({ kind: 'paragraph', text: 'La réserve légale ayant atteint le dixième du capital social, aucune dotation n’est requise (C. com. art. L. 232-10).' })
-      } else if (plan.resultCents <= balances.priorLossesCents) {
-        blocks.push({ kind: 'paragraph', text: 'Le bénéfice étant absorbé par les pertes antérieures, aucune dotation à la réserve légale n’est requise (C. com. art. L. 232-10).' })
-      }
+      const text = legalReserveText(plan, input)
+      if (text) blocks.push({ kind: 'paragraph', text })
     }
-    if (plan.dividendsCents > 0 && regime.form !== 'SCI') {
-      blocks.push({ kind: 'paragraph', text: "Les dividendes sont mis en paiement dans un délai maximal de neuf mois après la clôture de l'exercice (C. com. art. L. 232-13)." })
-    }
+    if (plan.dividendsCents > 0 && regime.form !== 'SCI') blocks.push({ kind: 'paragraph', text: dividendPaymentText(context) })
   } else if (plan.resultCents < 0) {
     const after = balances.retainedEarningsCents - balances.priorLossesCents + plan.resultCents
     blocks.push({
@@ -186,9 +223,7 @@ function allocationParagraphs(plan: AllocationPlan, input: Input, subject: strin
         `${plan.dividendsCents > 0 ? 'en outre ' : ''}de distribuer ${to} une somme de ${eur(plan.fromReservesCents)}, prélevée sur le poste «\u00a0Autres réserves\u00a0» (C. com. art. L. 232-11, al. 2).`,
       ),
     })
-    if (plan.dividendsCents === 0 && regime.form !== 'SCI') {
-      blocks.push({ kind: 'paragraph', text: "Les dividendes sont mis en paiement dans un délai maximal de neuf mois après la clôture de l'exercice (C. com. art. L. 232-13)." })
-    }
+    if (plan.dividendsCents === 0 && regime.form !== 'SCI') blocks.push({ kind: 'paragraph', text: dividendPaymentText(context) })
   }
   if (pack.priorDividendsRequired && details.priorDividends) {
     const paid = details.priorDividends.filter((d) => d.amountCents > 0)
@@ -230,6 +265,7 @@ function resolutionBlocks(id: ResolutionId, input: Input, subject: string): Bloc
           kind: 'paragraph',
           text:
             nd > 0
+              // LAW-MISSING: approval of the sumptuary expenses of CGI art. 39, 4 by the minutes, CGI art. 223 quater
               ? `En application de l'article 223 quater du Code général des impôts, ${lower(subject)} approuve le montant global des dépenses et charges visées à l'article 39, 4 de ce code, soit ${eur(nd)}.`
               : `${subject} prend acte qu'aucune dépense ni charge visée à l'article 39, 4 du Code général des impôts n'a été engagée au cours de l'exercice.`,
         })
@@ -477,6 +513,7 @@ function convocationDocument(input: Input): GeneratedDocument {
   }
   blocks.push({ kind: 'paragraph', text: `Vous trouverez joints à la présente ${joinFr(enclosed)}.` })
   if (regime.form === 'SARL') {
+    // LAW-MISSING: inventory at the head office during the fifteen days before the assembly, C. com. R223-18
     blocks.push({ kind: 'paragraph', text: "L'inventaire est tenu à votre disposition au siège social pendant les quinze jours qui précèdent l'assemblée (C. com. art. R. 223-18)." })
   }
   if (pack.decisionMode !== 'written') {
@@ -585,6 +622,7 @@ function managementReportDocument(input: Input): GeneratedDocument {
   }
 }
 
+// LAW-MISSING: content of the confidentiality or simplified publication declaration, C. com. L232-25 and R123-111-1 (model of the arrêté)
 function confidentialityDocument(input: Input): GeneratedDocument {
   const { context, details, pack } = input
   const regime = regimeOf(pack)

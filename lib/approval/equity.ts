@@ -121,6 +121,7 @@ export function approvalFormOf(legalType: string | null): ApprovalForm | null {
  * the credit balance of 101. One computation for the approval pack and the
  * deadline calendar.
  */
+// LAW-MISSING: which accounts make the capitaux propres (classes 10 to 14 and the result), PCG art. 1141-1
 export function equityFromBalances(rows: ReadonlyArray<{ code: string; debitCents: number; creditCents: number }>): { equityCents: number; capitalCents: number } {
   const credit = (test: (code: string) => boolean) => rows.filter((r) => test(r.code)).reduce((s, r) => s + r.creditCents - r.debitCents, 0)
   const result = credit((c) => c.startsWith('6') || c.startsWith('7'))

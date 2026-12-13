@@ -1,12 +1,10 @@
 /**
  * Stakes taken during the year and their mention in the report
  * (lib/approval/stakes.ts; C. com. art. L233-6 al. 1, GAPS 64): the
- * fractions are local (the approval form imports the module), so every
- * outcome is compared with the Catala rule of @kledg/law (`stakeTaken`).
+ * outcome is the Catala rule of @kledg/law (`stakeTaken`).
  */
 
 import { describe, expect, it } from 'vitest'
-import { stakeTaken } from '@kledg/law'
 import { buildDocument } from '../documents/build'
 import { renderMarkdown } from '../documents/markdown'
 import { buildApprovalPack } from '../pack'
@@ -43,26 +41,9 @@ describe('stakeOutcome (C. com. L233-6)', () => {
     expect(stakeOutcome(stake(0, 60, { seatInFrance: false, controlTaken: true })).mentionRequired).toBe(false)
   })
 
-  it('gives the outcome of the Catala rule (stakeTaken) for every pair of shares around the fractions', () => {
-    const points = [0, 1, 499, 500, 501, 999, 1000, 1001, 1999, 2000, 2001, 3333, 3334, 4999, 5000, 5001, 9999, 10000]
-    let compared = 0
-    for (const openingBasisPoints of points) {
-      for (const closingBasisPoints of points) {
-        for (const seatInFrance of [true, false]) {
-          for (const controlTaken of [true, false]) {
-            const law = stakeTaken({ asOf: '2026-12-31', openingBasisPoints, closingBasisPoints, seatInFrance, controlTaken })
-            if (!law.applicable) throw new Error('no rule')
-            const kledg = stakeOutcome({ openingPercent: openingBasisPoints / 100, closingPercent: closingBasisPoints / 100, seatInFrance, controlTaken })
-            const label = `${openingBasisPoints} -> ${closingBasisPoints} ${seatInFrance} ${controlTaken}`
-            expect(kledg.exceeded ?? 'none', label).toBe(law.thresholdExceeded)
-            expect(kledg.crossed.length > 0, label).toBe(law.thresholdCrossed)
-            expect(kledg.mentionRequired, label).toBe(law.mentionRequired)
-            compared += 1
-          }
-        }
-      }
-    }
-    expect(compared).toBe(points.length * points.length * 4)
+  it('reads the fractions on the closing day given, and refuses a day before the first version held', () => {
+    expect(stakeOutcome(stake(0, 12), '2026-12-31')).toEqual({ crossed: ['twentieth', 'tenth'], exceeded: 'tenth', mentionRequired: true })
+    expect(() => stakeOutcome(stake(0, 12), '1990-12-31')).toThrow(RangeError)
     expect(STAKE_THRESHOLDS.map((t) => t.id)).toEqual(['twentieth', 'tenth', 'fifth', 'third', 'half'])
     // Percentages are read to two decimals
     expect(basisPointsOf(33.34)).toBe(3334)
