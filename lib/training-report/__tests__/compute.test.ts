@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { assignRevenue, frameC, frameD, pedagogicalTotals, toEuros, trainingReportChecks } from '../compute'
 import { bpfDeadlineOf } from '../deadline'
 import { EMPTY_TRAINING_REPORT, parseTrainingReportData } from '../schemas'
+import { TRAINING_ORIGINS } from '../origins'
 
 const rows = [
   { code: '706100', label: 'Formations', auxiliary: 'C00001', cents: 1_000_050 },
@@ -63,14 +64,29 @@ describe('frame C', () => {
   })
 })
 
+describe('lines of frame C', () => {
+  it('lists the lines the form prints, in its order (TRAINING_REPORT_C_LINES of @kledg/law), then revenue outside training', () => {
+    expect(TRAINING_ORIGINS.map((o) => o.line)).toEqual(['1', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', '3', '4', '5', '6', '7', '8', '9', '10', '11', ''])
+    expect(TRAINING_ORIGINS.find((o) => o.code === 'c2a')?.label).toBe('Organismes gestionnaires des fonds de la formation, dans le cadre des contrats d’apprentissage')
+    expect(TRAINING_ORIGINS.find((o) => o.code === 'c5')?.label).toBe('Pouvoirs publics pour la formation de publics spécifiques\u00a0: État')
+  })
+})
+
 describe('frame D', () => {
   it('reads the books unless the user entered a figure', () => {
-    const d = frameD({ totalCents: 5_000_000, trainerSalariesCents: 2_000_049, trainingPurchasesCents: 300_000 }, { totalCents: 4_000_000, trainerSalariesCents: null, trainingPurchasesCents: null })
+    const d = frameD({ totalCents: 5_000_000, trainerSalariesCents: 2_000_049, trainingPurchasesCents: 200_030, trainingFeesCents: 100_020 }, { totalCents: 4_000_000, trainerSalariesCents: null, trainingPurchasesCents: null })
     expect(d).toEqual({
       total: { euros: 40_000, source: 'entered' },
       trainerSalaries: { euros: 20_000, source: 'books' },
-      trainingPurchases: { euros: 3_000, source: 'books' },
+      // 604 and 6226 added before rounding: 2 000,30 + 1 000,20 = 3 000,50, 3 001 €
+      trainingPurchases: { euros: 3_001, source: 'books' },
     })
+  })
+
+  it('takes a figure entered for purchases and fees as the whole line, amounts above 2^31 cents', () => {
+    const d = frameD({ totalCents: 2 ** 31 + 50, trainerSalariesCents: 0, trainingPurchasesCents: 100_000, trainingFeesCents: 900_000 }, { totalCents: null, trainerSalariesCents: null, trainingPurchasesCents: 250_049 })
+    expect(d.total).toEqual({ euros: 21_474_837, source: 'books' })
+    expect(d.trainingPurchases).toEqual({ euros: 2_500, source: 'entered' })
   })
 })
 

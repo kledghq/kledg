@@ -362,7 +362,8 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       await json(await call('accountant', routes.bpf.PUT, 'PUT', '/x', { fiscalYearId, data }))
       const view = await json<TrainingReportView>(await call('viewer', routes.bpf.GET, 'GET', `/x?fiscalYearId=${fiscalYearId}`))
       expect(view.totals.trainees).toEqual({ count: 12, hours: 84 })
-      expect(view.checks).toEqual([])
+      // Filed in 2027: prepared on the form Kledg holds (cerfa 10443*17, millésime 2026), with a notice
+      expect(view.checks).toEqual(['Le bilan de cet exercice se dépose en 2027\u00a0: Kledg le prépare sur le formulaire de 2026 (cerfa 10443*17), à vérifier sur celui de l’année.'])
 
       const file = await call('accountant', routes.bpfExport.GET, 'GET', `/x?fiscalYearId=${fiscalYearId}&format=csv`)
       expect(file.status).toBe(200)
@@ -475,7 +476,7 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       view = await get()
       expect(view).toMatchObject({ liability: 'liable', vatGroup: { deductibleSharePercent: 89, exempt: false }, ratio: { source: 'entered', truncatedPercent: 5, appliedPercent: 5 }, computation: { grossCents: 3_946_800, ratioPercent: 5, dueCents: 192_300 } })
       expect(view.schedule.map((s) => s.key)).toEqual(['2026'])
-      expect(view.hints.join(' ')).toMatch(/sous les 90\u00a0% de l’article 231 A/)
+      expect(view.hints.join(' ')).toMatch(/sous les 90\s% de l’article 231 A/)
       expect(view.hints.join(' ')).toMatch(/son propre rapport d’assujettissement, 5\u00a0%/)
 
       // Liable on its own (books: 50 %): art. 231 A does not apply, the tax is computed as for any employer
@@ -492,7 +493,7 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       expect(saved.computed.event).toEqual({ kind: 'transfer_or_end', date: '2026-03-10' })
       const view = await json<PayrollTaxView>(await call('viewer', routes.payroll.GET, 'GET', '/x?year=2026'))
       expect(view.schedule).toEqual([{ key: '2026', label: 'Déclaration annuelle 2502 des salaires 2026', date: '2026-05-09' }])
-      expect(view.hints.join(' ')).toMatch(/dans les soixante jours et au plus tard le 15 janvier 2027 \(CGI, annexe III, art\. 369, 4, b\)/)
+      expect(view.hints.join(' ')).toMatch(/2502 est déposée, avec le paiement, au plus tard le 9 mai 2026 \(CGI, annexe III, art\. 369, 4, b\)/)
       const { loadDeadlineContext } = await import('@/lib/deadlines/load-deadlines.service')
       const { computeDeadlines } = await import('@/lib/deadlines/engine')
       const context = await loadDeadlineContext(a.companyId)

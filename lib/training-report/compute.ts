@@ -1,4 +1,3 @@
-// LAW-MISSING: frames C and D of the BPF (origin of products, rounding to the euro, share of turnover, accounts 6411, 604, 6226), cerfa 10443*17 and notice 50199#17
 /**
  * The bilan pédagogique et financier of a closed fiscal year (Code du
  * travail L6352-11, R6352-22; cerfa 10443*17, notice 50199#17), computed
@@ -11,22 +10,23 @@
  * 2. the origin of its account or of its longest root
  *    (revenue_account_settings.trainingOrigin);
  * 3. else "to assign": shown apart, never guessed.
- * Amounts are rounded to the euro per line (notice: "en euros, arrondis à
- * l'euro le plus proche"); line 2 is the total of a to h; the total adds
- * lines 1 to 11. The share of the global turnover realised in vocational
- * training is a whole percent, 1 % when below 1 % with some activity
- * (notice); Kledg rounds to the nearest percent (the notice gives no
- * rounding mode) and takes the 70 accounts as the global turnover.
+ * The lines rounded to the euro, line 2 (a to h), the total (lines 1 to 11)
+ * and the share of the global turnover realised in vocational training
+ * (whole percent, 1 % when below 1 % with some activity) come from
+ * `trainingReportFrameC` of @kledg/law (notice 50199#17); Kledg takes the
+ * 70 accounts as the global turnover.
  *
  * Frame D: total charges of the training activity, of which trainers'
  * salaries (account 6411 per the notice) and purchases of training and
- * training fees (604 and 6226 per the notice). Read from the books (class 6
+ * training fees (604 and 6226 per the notice), rounded by
+ * `trainingReportFrameD` of @kledg/law. Read from the books (class 6
  * without 69 for the total) unless the user entered the figure: the books
  * cannot tell which charges belong to the training activity.
  */
 
+import { trainingReportFrameC, trainingReportFrameD, type TrainingReportCLine } from '@kledg/law'
 import { settingFor } from '@/lib/vat-deduction/revenue'
-import { OPCO_ORIGINS, TRAINING_ORIGINS, type TrainingOrigin } from './origins'
+import { TRAINING_ORIGINS, type TrainingOrigin } from './origins'
 import type { CountHours, TrainingReportData } from './schemas'
 
 export interface RevenueByTiersRow {
@@ -55,7 +55,7 @@ export interface AssignedRevenue {
 
 export interface FrameCLine {
   code: TrainingOrigin
-  line: string
+  line: TrainingReportCLine
   label: string
   cents: number
   euros: number
@@ -74,7 +74,20 @@ export interface FrameC {
   sharePercent: number | null
 }
 
-/** Cents to the nearest euro, half away from zero. */
+/**
+ * The form of the bilan pédagogique et financier Kledg prepares: cerfa
+ * 10443*17, millésime 2026 of @kledg/law (`trainingReportFrameC`,
+ * `trainingReportFrameD`).
+ */
+export const BPF_MILLESIME = 2026
+
+/** The rules of a frame of the millésime; the form is held by @kledg/law, so a missing one is a bug. */
+function heldFrame<T extends { available: boolean; millesime: number }>(law: T, frame: string): Extract<T, { available: true }> {
+  if (!law.available) throw new Error(`Kledg ne connaît pas les règles du cadre ${frame} du bilan pédagogique et financier (millésime ${law.millesime}).`)
+  return law as Extract<T, { available: true }>
+}
+
+/** Cents to the nearest euro, half away from zero (revenue outside vocational training, not a line of the form). */
 export const toEuros = (cents: number) => Math.sign(cents) * Math.floor((Math.abs(cents) + 50) / 100)
 
 export function assignRevenue(rows: readonly RevenueByTiersRow[], inputs: OriginInputs): AssignedRevenue[] {
@@ -97,25 +110,29 @@ export function frameC(assigned: readonly AssignedRevenue[], turnoverCents: numb
     if (a.origin === null) unassignedCents += a.cents
     else cents.set(a.origin, (cents.get(a.origin) ?? 0) + a.cents)
   }
-  const lines = TRAINING_ORIGINS.filter((o) => o.code !== 'none').map((o) => {
-    const c = cents.get(o.code) ?? 0
-    return { code: o.code, line: o.line, label: o.label, cents: c, euros: toEuros(c) }
-  })
-  const opcoTotalEuros = lines.filter((l) => OPCO_ORIGINS.includes(l.code)).reduce((s, l) => s + l.euros, 0)
-  const totalEuros = lines.reduce((s, l) => s + l.euros, 0)
-  const totalCents = lines.reduce((s, l) => s + l.cents, 0)
-  let sharePercent: number | null = null
-  if (turnoverCents > 0) {
-    const exact = Math.floor((Math.max(totalCents, 0) * 200 + turnoverCents) / (turnoverCents * 2))
-    sharePercent = totalCents > 0 && exact < 1 ? 1 : Math.min(exact, 100)
+  const formLines = TRAINING_ORIGINS.flatMap((o) => (o.line === '' ? [] : [{ ...o, line: o.line }]))
+  const linesCents: Partial<Record<TrainingReportCLine, number>> = {}
+  for (const o of formLines) linesCents[o.line] = cents.get(o.code) ?? 0
+  const law = heldFrame(trainingReportFrameC({ millesime: BPF_MILLESIME, linesCents, turnoverCents }), 'C')
+  const lines = formLines.map((o) => ({ code: o.code, line: o.line, label: o.label, cents: cents.get(o.code) ?? 0, euros: law.lines[o.line] }))
+  return {
+    lines,
+    opcoTotalEuros: law.lines['2'],
+    totalEuros: law.total,
+    outsideEuros: toEuros(cents.get('none') ?? 0),
+    unassignedCents,
+    sharePercent: turnoverCents > 0 ? law.turnoverSharePercent : null,
   }
-  return { lines, opcoTotalEuros, totalEuros, outsideEuros: toEuros(cents.get('none') ?? 0), unassignedCents, sharePercent }
 }
 
 export interface ChargesFromBooks {
   totalCents: number
+  /** 6411. */
   trainerSalariesCents: number
+  /** 604. */
   trainingPurchasesCents: number
+  /** 6226. */
+  trainingFeesCents: number
 }
 
 export interface FrameD {
@@ -125,11 +142,22 @@ export interface FrameD {
 }
 
 export function frameD(books: ChargesFromBooks, entered: TrainingReportData['charges']): FrameD {
-  const pick = (value: number | null, fallback: number) => ({ euros: toEuros(value ?? fallback), source: value === null ? ('books' as const) : ('entered' as const) })
+  const source = (value: number | null) => (value === null ? ('books' as const) : ('entered' as const))
+  // A figure entered for purchases and fees is the whole line: it stands for 604 and 6226 together
+  const law = heldFrame(
+    trainingReportFrameD({
+      millesime: BPF_MILLESIME,
+      trainingChargesCents: entered.totalCents ?? books.totalCents,
+      trainerSalaries6411Cents: entered.trainerSalariesCents ?? books.trainerSalariesCents,
+      trainingPurchases604Cents: entered.trainingPurchasesCents ?? books.trainingPurchasesCents,
+      trainingFees6226Cents: entered.trainingPurchasesCents === null ? books.trainingFeesCents : 0,
+    }),
+    'D',
+  )
   return {
-    total: pick(entered.totalCents, books.totalCents),
-    trainerSalaries: pick(entered.trainerSalariesCents, books.trainerSalariesCents),
-    trainingPurchases: pick(entered.trainingPurchasesCents, books.trainingPurchasesCents),
+    total: { euros: law.totalCharges, source: source(entered.totalCents) },
+    trainerSalaries: { euros: law.trainerSalaries, source: source(entered.trainerSalariesCents) },
+    trainingPurchases: { euros: law.purchasesAndFees, source: source(entered.trainingPurchasesCents) },
   }
 }
 
