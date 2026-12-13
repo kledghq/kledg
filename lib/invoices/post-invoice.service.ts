@@ -249,6 +249,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
     const needed = vatAccountsNeeded({
       direction: invoice.direction,
       typeCode: invoice.typeCode,
+      issueDate: day,
       lines: planLines,
       breakdown,
       servicesVatOnDebits: company.servicesVatOnDebits,
@@ -282,6 +283,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
     const plan = planInvoiceEntry({
       direction: invoice.direction,
       typeCode: invoice.typeCode,
+      issueDate: day,
       description,
       lines: planLines,
       breakdown,

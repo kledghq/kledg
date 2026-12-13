@@ -1,5 +1,5 @@
 /**
- * Invoice amounts in integer cents. Pure module without imports: the invoice
+ * Invoice amounts in integer cents. Pure module: the invoice
  * form (live totals) and the server (stored totals, posting) run the same
  * code, so what the user sees is what Kledg records.
  *
@@ -21,20 +21,29 @@
  * touches an amount.
  */
 
+import { frenchVatRatesOn, isFrenchVatRateOn, vatRatesOfTerritory, VAT_RATES_HELD_FROM } from './vat-rates'
+
+/** Today as a calendar day (UTC). */
+const today = () => new Date().toISOString().slice(0, 10)
+
 /**
- * VAT rates of French law in force today, every territory together, in
- * basis points (CGI art. 278 to 281 nonies, 296 for overseas, 297 for
- * Corsica; CIBS art. L213-151 from 2027-01-01). The list by territory and
- * by day is vat-rates.ts, compared with the law in its tests; a test keeps
- * this list equal to its union.
+ * VAT rates of French law in force on `day` (today by default), every
+ * territory together, in basis points, highest first (`vatRates` of
+ * @kledg/law through vat-rates.ts: CGI art. 278 to 281 nonies, 296 for
+ * overseas, 297 for Corsica; CIBS art. L213-151 from 2027-01-01).
  */
-export const FRENCH_VAT_RATES_BP = [2000, 1300, 1000, 850, 550, 210, 175, 105, 90, 0] as const
+export function frenchVatRatesBp(day: string = today()): readonly number[] {
+  return frenchVatRatesOn(day) ?? frenchVatRatesOn(VAT_RATES_HELD_FROM) ?? []
+}
 
-/** Rates offered first in the forms: the mainland rates. */
-export const COMMON_VAT_RATES_BP = [2000, 1000, 550, 210, 0] as const
+/** Rates offered first in the forms: the mainland rates in force on `day`. */
+export function commonVatRatesBp(day: string = today()): readonly number[] {
+  return vatRatesOfTerritory('mainland', day) ?? []
+}
 
-export function isFrenchVatRate(rateBp: number): boolean {
-  return (FRENCH_VAT_RATES_BP as readonly number[]).includes(rateBp)
+/** Whether a rate is a French VAT rate in force on `day` (today by default), in any territory. */
+export function isFrenchVatRate(rateBp: number, day: string = today()): boolean {
+  return isFrenchVatRateOn(rateBp, day)
 }
 
 /** "20 %", "5,5 %", "0 %" (narrow no-break space before %). */

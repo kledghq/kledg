@@ -17,7 +17,7 @@ import { AmountInput } from '@/components/ui/amount-input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Amount, Field, HelpTip } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
-import { COMMON_VAT_RATES_BP, FRENCH_VAT_RATES_BP, formatVatRate } from '@/lib/invoices/amounts'
+import { commonVatRatesBp, formatVatRate, frenchVatRatesBp } from '@/lib/invoices/amounts'
 import { assignPriorDistances, computeReport, type LineInput } from '@/lib/expense-reports/amounts'
 import { assignGiftTotals, isGiftCategory } from '@/lib/expense-reports/gift-ceiling'
 import { EXPENSE_CATEGORIES, EXPENSE_LINE_CATEGORIES, type ExpenseCategory } from '@/lib/expense-reports/categories'
@@ -482,7 +482,7 @@ export function ExpenseReportEditor({
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              {[...COMMON_VAT_RATES_BP, ...FRENCH_VAT_RATES_BP.filter((r) => !(COMMON_VAT_RATES_BP as readonly number[]).includes(r))].map((rate) => (
+                              {[...commonVatRatesBp(), ...frenchVatRatesBp().filter((r) => !commonVatRatesBp().includes(r))].map((rate) => (
                                 <SelectItem key={rate} value={String(rate)}>
                                   {formatVatRate(rate)}
                                 </SelectItem>

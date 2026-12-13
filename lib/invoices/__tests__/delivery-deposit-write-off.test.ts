@@ -1,6 +1,6 @@
 /**
- * Pure rules of GAPS 34, 36 and 37, compared with @kledg/law where it has
- * the rule:
+ * Pure rules of GAPS 34, 36 and 37, which call @kledg/law where it has the
+ * rule:
  * - the day the self-assessed VAT of a reverse charged purchase is due once
  *   the delivery date is known (selfAssessedVatDueDay, earlierVatDueDay),
  *   with intraEuVatDueDate (CGI art. 269, 2, d; CIBS art. L214-3), and the
@@ -15,11 +15,10 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { intraEuVatDueDate, vatDueRule, vatRecoveryOnUnpaidSale } from '@kledg/law'
 import { computeInvoiceTotals } from '../amounts'
 import { parseEInvoice } from '../e-invoice/parse-e-invoice'
 import { bytes, ciiXml, sampleInvoice, ublXml } from '../e-invoice/__tests__/fixtures'
-import { DEPOSIT_INVOICE_TYPE, pendingPurchaseVatWeights, planInvoiceEntry, vatAccountsNeeded, type PlanInput, type PlanLine } from '../posting-plan'
+import { DEPOSIT_INVOICE_TYPE, pendingPurchaseVatWeights, planInvoiceEntry, vatAccountsNeeded, vatWaitsForPayment, type PlanInput, type PlanLine } from '../posting-plan'
 import { earlierVatDueDay, reverseChargeNote, selfAssessedVatDueDay } from '../reverse-charge'
 import { invoiceStatus, remainingCents } from '../status'
 import { LOSS_ACCOUNTS, planWriteOff, unpaidVatCents, writeOffMention } from '../write-off'
@@ -31,6 +30,7 @@ function input(direction: 'SALE' | 'PURCHASE', lines: Array<Omit<PlanLine, 'tota
   return {
     direction,
     typeCode: '380',
+    issueDate: '2026-06-15',
     description: 'Facture F1 Martin',
     lines: lines.map((l, i) => ({ label: l.label, totalExclTaxCents: totals.lineTotalsCents[i], vatRateBp: l.vatRateBp, accountId: l.accountId, nature: l.nature, fixedAsset: l.fixedAsset })),
     breakdown: totals.breakdown,
@@ -47,19 +47,16 @@ const balance = (lines: Array<{ debitCents: number; creditCents: number }>) => l
 
 describe('day the self-assessed VAT is due, from the delivery date (GAPS 35, 36)', () => {
   it.each([
-    { supplyDay: '2026-03-20', invoiceDay: '2026-05-02' },
-    { supplyDay: '2026-03-20', invoiceDay: '2026-04-10' },
-    { supplyDay: '2026-12-10', invoiceDay: '2027-02-01' },
-    { supplyDay: '2027-01-31', invoiceDay: '2027-03-03' },
-  ])('an intra-Community acquisition: the day of intraEuVatDueDate (%o)', ({ supplyDay, invoiceDay }) => {
-    const law = intraEuVatDueDate({ supplyDate: supplyDay, invoiceDate: invoiceDay })
-    if (!law.applicable) throw new Error('no rule in force')
-    expect(selfAssessedVatDueDay({ kind: 'INTRA_EU_ACQUISITION', invoiceDay, supplyDay })).toBe(law.dueDate)
+    { supplyDay: '2026-03-20', invoiceDay: '2026-05-02', due: '2026-04-15' },
+    { supplyDay: '2026-03-20', invoiceDay: '2026-04-10', due: '2026-04-10' },
+    { supplyDay: '2026-12-10', invoiceDay: '2027-02-01', due: '2027-01-15' },
+    { supplyDay: '2027-01-31', invoiceDay: '2027-03-03', due: '2027-02-15' },
+  ])('an intra-Community acquisition: due on $due (%o)', ({ supplyDay, invoiceDay, due }) => {
+    expect(selfAssessedVatDueDay({ kind: 'INTRA_EU_ACQUISITION', invoiceDay, supplyDay })).toBe(due)
   })
 
   it('a foreign service: the day it was performed (CGI art. 269, 2, b bis); nothing for a domestic reverse charge or without a date', () => {
     expect(selfAssessedVatDueDay({ kind: 'FOREIGN_SERVICES', invoiceDay: '2026-05-02', supplyDay: '2026-03-31' })).toBe('2026-03-31')
-    expect(vatDueRule({ asOf: '2026-03-31', operation: 'reverse_charged_services' })).toMatchObject({ applicable: true, advancePaymentsDue: true })
     expect(selfAssessedVatDueDay({ kind: 'DOMESTIC', invoiceDay: '2026-05-02', supplyDay: '2026-03-31' })).toBeNull()
     expect(selfAssessedVatDueDay({ kind: 'FOREIGN_SERVICES', invoiceDay: '2026-05-02', supplyDay: null })).toBeNull()
   })
@@ -122,10 +119,13 @@ describe('self-assessed VAT planned apart (vatDueLines)', () => {
 })
 
 describe('deposit invoice (type 386, GAPS 34)', () => {
-  it('the law: the VAT of goods is due on a deposit received since 2023-01-01, not before', () => {
-    expect(vatDueRule({ asOf: '2023-01-01', operation: 'goods' })).toMatchObject({ applicable: true, advancePaymentsDue: true })
-    expect(vatDueRule({ asOf: '2022-12-31', operation: 'goods' })).toMatchObject({ applicable: true, advancePaymentsDue: false })
-    expect(vatDueRule({ asOf: '2027-01-01', operation: 'goods' })).toMatchObject({ applicable: true, advancePaymentsDue: true })
+  it('the VAT of goods is due on a deposit received since 2023-01-01, not before', () => {
+    const sale = (issueDate: string) => ({ direction: 'SALE' as const, issueDate, deposit: true, servicesVatOnDebits: false })
+    expect(vatWaitsForPayment(sale('2023-01-01'), 'GOODS')).toBe(true)
+    expect(vatWaitsForPayment(sale('2022-12-31'), 'GOODS')).toBe(false)
+    expect(vatWaitsForPayment(sale('2027-01-01'), 'GOODS')).toBe(true)
+    // A deposit invoice of 2022: the VAT of its goods is due on the invoice (44571)
+    expect(vatAccountsNeeded({ ...input('SALE', [goods]), typeCode: DEPOSIT_INVOICE_TYPE, issueDate: '2022-12-31' })).toEqual(['collected'])
   })
 
   const goods = { label: 'Acompte 30 % sur commande', quantity: 1, unitPriceCents: 300_000, vatRateBp: 2000, accountId: 'acc-4191', nature: 'GOODS' as const, fixedAsset: false }
@@ -149,8 +149,8 @@ describe('deposit invoice (type 386, GAPS 34)', () => {
     expect(plan.lines.filter((l) => l.vat).map((l) => l.vat)).toEqual(['deductiblePending', 'deductibleFixedAssetsPending'])
     expect(plan.pendingVatCents).toBe(120_000)
     expect(plan.pendingFixedAssetsVatCents).toBe(60_000)
-    expect(pendingPurchaseVatWeights(plan.lines.length ? [{ totalExclTaxCents: 300_000, vatRateBp: 2000, nature: 'GOODS', fixedAsset: true }] : [], true)).toEqual({ fixedAssets: 60_000, other: 0 })
-    expect(pendingPurchaseVatWeights([{ totalExclTaxCents: 300_000, vatRateBp: 2000, nature: 'GOODS', fixedAsset: true }])).toEqual({ fixedAssets: 0, other: 0 })
+    expect(pendingPurchaseVatWeights(plan.lines.length ? [{ totalExclTaxCents: 300_000, vatRateBp: 2000, nature: 'GOODS', fixedAsset: true }] : [], { issueDate: '2026-06-15', deposit: true })).toEqual({ fixedAssets: 60_000, other: 0 })
+    expect(pendingPurchaseVatWeights([{ totalExclTaxCents: 300_000, vatRateBp: 2000, nature: 'GOODS', fixedAsset: true }], { issueDate: '2026-06-15', deposit: false })).toEqual({ fixedAssets: 0, other: 0 })
   })
 
   it('refuses a deposit invoice taxed in another member state (one-stop shop)', () => {
@@ -168,11 +168,9 @@ describe('write-off of an unpaid sale (GAPS 37)', () => {
     expect(unpaidVatCents(1_000_000_000_000, 6_000_000_000_000, 3_000_000_000_001)).toBe(500_000_000_000)
   })
 
-  it('until 2026, an irrecoverable receivable needs the corrected invoice, as vatRecoveryOnUnpaidSale says', () => {
+  it('until 2026, an irrecoverable receivable needs the corrected invoice', () => {
     const base = { day: '2026-11-30', event: 'irrecoverable' as const, totalInclTaxCents: 120_000, totalVatCents: 20_000, remainingCents: 120_000, pendingVatCents: 0 }
     const refused = planWriteOff({ ...base, invoiceCorrected: false })
-    const law = vatRecoveryOnUnpaidSale({ asOf: base.day, event: 'irrecoverable', invoiceCorrected: false, vatCents: 20_000 })
-    expect(law).toMatchObject({ applicable: true, recoverable: false })
     expect(refused.refusal).not.toBeNull()
     expect(refused.correctionRequired).toBe(true)
     const done = planWriteOff({ ...base, invoiceCorrected: true })
@@ -183,10 +181,8 @@ describe('write-off of an unpaid sale (GAPS 37)', () => {
 
   it('from 2027, an irrecoverable receivable needs no correction (CIBS art. L214-14), a liquidation still does', () => {
     const base = { day: '2027-02-01', totalInclTaxCents: 120_000, totalVatCents: 20_000, remainingCents: 60_000, pendingVatCents: 0, invoiceCorrected: false }
-    expect(vatRecoveryOnUnpaidSale({ asOf: base.day, event: 'irrecoverable', invoiceCorrected: false, vatCents: 10_000 })).toMatchObject({ recoverable: true })
     expect(planWriteOff({ ...base, event: 'irrecoverable' })).toMatchObject({ receivableCents: 60_000, lossCents: 50_000, collectedVatCents: 10_000, refusal: null, correctionRequired: false, source: 'CIBS art. L214-14' })
     const liquidation = planWriteOff({ ...base, event: 'court_ordered_liquidation' })
-    expect(vatRecoveryOnUnpaidSale({ asOf: base.day, event: 'court_ordered_liquidation', invoiceCorrected: false, vatCents: 10_000 })).toMatchObject({ recoverable: false })
     expect(liquidation.refusal).not.toBeNull()
     expect(liquidation.correctionRequired).toBe(true)
   })

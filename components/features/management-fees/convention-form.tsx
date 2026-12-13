@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { EmptyState, Field, HelpTip } from '@/components/shared'
-import { COMMON_VAT_RATES_BP, formatVatRate } from '@/lib/invoices/amounts'
+import { commonVatRatesBp, formatVatRate } from '@/lib/invoices/amounts'
 import {
   ALLOCATION_KEY_LABELS,
   DEFAULT_COST_PREFIXES,
@@ -322,7 +322,7 @@ export function ConventionForm({ companyId, convention }: { companyId: string; c
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {COMMON_VAT_RATES_BP.map((rate) => (
+                {commonVatRatesBp().map((rate) => (
                   <SelectItem key={rate} value={String(rate)}>
                     {formatVatRate(rate)}
                   </SelectItem>

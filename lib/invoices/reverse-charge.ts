@@ -31,11 +31,12 @@
  * 4452, deducted on 44566 or 44562, in the invoice's entry or, when the
  * delivery date of the invoice shows it was due in an earlier month, in an
  * entry of its own dated on the day it was due (selfAssessedVatDueDay,
- * earlierVatDueDay). Pure module without @kledg/law (the
- * invoice form imports it); compared with vatLiablePerson and
- * intraEuVatDueDate of @kledg/law in the tests.
+ * earlierVatDueDay). It calls vatLiablePerson, intraEuVatDueDate and
+ * vatRates of @kledg/law through named imports (the invoice form imports
+ * it).
  */
 
+import { intraEuVatDueDate, vatLiablePerson, vatRates } from '@kledg/law'
 import { formatIsoDateFr } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatVatRate, vatOnBaseCents } from './amounts'
@@ -57,35 +58,34 @@ export const REVERSE_CHARGE_LABELS: Record<ReverseChargeKind, string> = {
   DOMESTIC: 'Opération en France dont l’acheteur est redevable (sous-traitance du bâtiment, déchets, télécommunications, énergie)',
 }
 
-/** Rate self-assessed when none is given: the standard rate (CGI art. 278). */
-export const REVERSE_CHARGE_DEFAULT_RATE_BP = 2000
+/** Rate self-assessed when none is given: the normal rate of mainland France on `day` (CGI art. 278; CIBS art. L213-151), from `vatRates` of @kledg/law; null on a day it holds no rate for. */
+export function reverseChargeDefaultRateBp(day: string): number | null {
+  const rule = vatRates({ asOf: day, territory: 'mainland' })
+  return rule.applicable ? rule.normalBp : null
+}
 
 /** The article that makes the buyer liable, in force on a day; null when Kledg holds none for that day. */
 export function reverseChargeCitation(kind: ReverseChargeKind, day: string): string | null {
   const cibs = day >= CIBS_VAT_FROM
   if (kind === 'FOREIGN_SERVICES') return vatCitation('customerLiable', day)
-  if (kind === 'INTRA_EU_ACQUISITION') return cibs ? null : 'CGI art. 283, 2 bis'
+  if (kind === 'INTRA_EU_ACQUISITION') {
+    // The article of `vatLiablePerson` (@kledg/law); none on a day it holds no rule for
+    const rule = vatLiablePerson({ asOf: day, operation: 'intra_eu_acquisition', supplierEstablishedInFrance: false, customerTaxable: true, customerIdentifiedInFrance: true, customerEstablishedInFrance: true })
+    return rule.applicable && rule.liable === 'customer' && rule.sources.length > 0 ? rule.sources[0].label.replace(', art.', ' art.') : null
+  }
   return cibs ? 'CIBS art. L231-38 pour la sous-traitance de travaux immobiliers' : 'CGI art. 283, 2 quinquies à 2 decies'
 }
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-/** The 15th of the month after a day (yyyy-mm-dd). */
-export function fifteenthOfNextMonth(day: string): string {
-  const year = Number(day.slice(0, 4))
-  const month = Number(day.slice(5, 7))
-  return month === 12 ? `${year + 1}-01-15` : `${year}-${pad(month + 1)}-15`
-}
-
 /**
- * Day the VAT of an intra-Community acquisition is due: the 15th of the
- * month after the delivery, or the day of the invoice when it is earlier
- * and the invoice is not a deposit invoice (CGI art. 269, 2, d; CIBS art.
- * L214-3 from 2027-01-01).
+ * Day the VAT of an intra-Community acquisition is due (`intraEuVatDueDate`
+ * of @kledg/law): the 15th of the month after the delivery, or the day of
+ * the invoice when it is earlier and the invoice is not a deposit invoice
+ * (CGI art. 269, 2, d; CIBS art. L214-3 from 2027-01-01). Null on a day the
+ * law holds no rule for: the VAT then stays in the entry of the invoice.
  */
-export function intraEuAcquisitionVatDueDay(input: { supplyDay: string; invoiceDay?: string | null; depositInvoice?: boolean }): string {
-  const fifteenth = fifteenthOfNextMonth(input.supplyDay)
-  return input.invoiceDay && !input.depositInvoice && input.invoiceDay < fifteenth ? input.invoiceDay : fifteenth
+export function intraEuAcquisitionVatDueDay(input: { supplyDay: string; invoiceDay?: string | null; depositInvoice?: boolean }): string | null {
+  const rule = intraEuVatDueDate({ supplyDate: input.supplyDay, invoiceDate: input.invoiceDay ?? undefined, depositInvoice: input.depositInvoice })
+  return rule.applicable ? rule.dueDate : null
 }
 
 /** VAT the company self-assesses on a reverse charged purchase. */

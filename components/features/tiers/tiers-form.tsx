@@ -17,7 +17,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Field, HelpTip, useConfirm } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
-import { FRENCH_VAT_RATES_BP, formatVatRate } from '@/lib/invoices/amounts'
+import { formatVatRate, frenchVatRatesBp } from '@/lib/invoices/amounts'
 import { checkIdentifiers } from '@/lib/tiers/identifiers'
 import {
   PAYMENT_SECTOR_CHOICES,
@@ -286,7 +286,7 @@ export function TiersForm({ companyId, tiersId, initial, locked = false, canWrit
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={NO_RATE}>Aucun</SelectItem>
-                      {FRENCH_VAT_RATES_BP.map((rate) => (
+                      {frenchVatRatesBp().map((rate) => (
                         <SelectItem key={rate} value={String(rate)}>
                           {formatVatRate(rate)}
                         </SelectItem>
