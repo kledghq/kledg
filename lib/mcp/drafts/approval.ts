@@ -56,6 +56,19 @@ const input = {
     .object({ firstCallPercent: z.number().min(25).max(100).nullable().optional(), secondCallPercent: z.number().min(20).max(100).nullable().optional() })
     .optional()
     .describe('SA, and SARL under the 2005 rule: quorums of the statuts for the extraordinary decisions (the early dissolution when equity is below half the capital), in percent of the voting shares or parts, when higher than the legal quarter on first call and fifth on second call (C. com. L225-96 al. 2, L223-30 al. 3); null: the legal quorum. Only the fields given change.'),
+  stakesTaken: z
+    .array(
+      z.object({
+        company: z.string().max(160).describe('Name of the company held.'),
+        seatInFrance: z.boolean().optional().describe('Its registered office is in France (default true): the mention only concerns such companies.'),
+        openingPercent: z.number().min(0).max(100).describe('Share of its capital held at the opening of the fiscal year, in percent (0 when none).'),
+        closingPercent: z.number().min(0).max(100).describe('Share of its capital held at the closing of the fiscal year, in percent.'),
+        controlTaken: z.boolean().optional().describe('Control of the company was taken during the year (C. com. L233-3); default false.'),
+      }),
+    )
+    .max(50)
+    .optional()
+    .describe('Stakes in other companies that changed during the year (the list given replaces the saved one). Kledg computes the fractions of C. com. L233-6 crossed (more than 1/20, 1/10, 1/5, 1/3, 1/2 of the capital) and writes the mention in the management report.'),
   hasAuditor: z.boolean().nullable().optional(),
   auditorName: text(120),
   regulatedAgreements: z.enum(['none', 'some']).nullable().optional().describe('Conventions réglementées of the year.'),
@@ -131,6 +144,10 @@ function merged(current: ApprovalDetails, args: Input): { details: Record<string
   if (args.extraordinaryStatutoryQuorum) {
     details.extraordinaryStatutoryQuorum = { ...current.extraordinaryStatutoryQuorum, ...args.extraordinaryStatutoryQuorum }
     fields.push(...Object.keys(args.extraordinaryStatutoryQuorum).map((k) => `extraordinaryStatutoryQuorum.${k}`))
+  }
+  if (args.stakesTaken !== undefined) {
+    details.stakesTaken = args.stakesTaken
+    fields.push('stakesTaken')
   }
   if (args.size) {
     details.size = { ...current.size, ...args.size }

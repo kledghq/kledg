@@ -44,6 +44,7 @@ const MINUTES_FIELDS = [
   'hasAuditor',
   'auditorName',
   'managementReport',
+  'stakesTaken',
   'signatureCity',
 ] as const
 

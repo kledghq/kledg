@@ -524,10 +524,18 @@ function managementReportDocument(input: Input): GeneratedDocument {
     ['Principaux risques et incertitudes', report.risks],
     ['Mécénat', report.patronage],
     ['Ressources incorporelles essentielles', report.intangibleResources],
-    ['Prises de participation et de contrôle', report.participations],
   ]
   if (regime.form !== 'SCI') {
     for (const [title, text] of items) if (text) blocks.push({ kind: 'heading', text: title }, { kind: 'paragraph', text })
+    // C. com. L233-6: each stake that crossed a fraction of the capital of a French company, or whose control was
+    // taken, from the percentages entered; then the text of the user, unless it says "Aucune" against those stakes
+    const mentions = pack.managementReport.stakes.map((s) => s.mention).filter((m): m is string => m !== null)
+    const text = mentions.length > 0 && report.participations && /^\s*aucun/i.test(report.participations) ? null : report.participations
+    if (mentions.length > 0 || text) {
+      blocks.push({ kind: 'heading', text: 'Prises de participation et de contrôle' })
+      if (mentions.length > 0) blocks.push({ kind: 'paragraph', text: "En application de l'article L. 233-6 du Code de commerce, les prises de participation et de contrôle de l'exercice sont les suivantes\u00a0:" }, { kind: 'list', items: mentions })
+      if (text) blocks.push({ kind: 'paragraph', text })
+    }
   }
   blocks.push({ kind: 'heading', text: 'Évolution prévisible et perspectives' }, { kind: 'paragraph', text: report.outlook ?? '' })
   blocks.push({ kind: 'heading', text: "Proposition d'affectation du résultat" })

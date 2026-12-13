@@ -28,6 +28,7 @@ import { Amount, Field, HelpTip } from '@/components/shared'
 import { ApprovalDetailsSchema, RESOLUTION_IDS, type ApprovalDetails } from '@/lib/approval/schemas'
 import type { ApprovalView } from '@/lib/approval/get-approval.service'
 import { SIZE_LABELS } from '@/lib/approval/size'
+import { STAKE_THRESHOLDS, stakeOutcome } from '@/lib/approval/stakes'
 
 type FormInput = z.input<typeof ApprovalDetailsSchema>
 type FormOutput = z.output<typeof ApprovalDetailsSchema>
@@ -105,6 +106,31 @@ function NumberInput({ value, onChange, id, placeholder }: { value: number | nul
   )
 }
 
+/** A share in percent, typed with a decimal comma or point (two decimals at most); empty reads as 0. */
+function PercentInput({ value, onChange, id }: { value: number | null | undefined; onChange: (value: number) => void; id: string }) {
+  const shown = value === null || value === undefined ? '' : String(value).replace('.', ',')
+  const [text, setText] = React.useState(shown)
+  // Follow a value set from outside (reset, cancel) without rewriting what is being typed ("12," reads as 12)
+  const typed = text.trim() === '' ? 0 : Number(text.replace(',', '.'))
+  if (typed !== (value ?? 0)) setText(shown)
+  return (
+    <Input
+      id={id}
+      inputMode="decimal"
+      autoComplete="off"
+      placeholder="0"
+      className="num"
+      value={text}
+      onChange={(e) => {
+        const next = e.target.value.replace(/\s/g, '')
+        if (!/^\d{0,3}([.,]\d{0,2})?$/.test(next)) return
+        setText(next)
+        onChange(next === '' || next === ',' || next === '.' ? 0 : Number(next.replace(',', '.')))
+      }}
+    />
+  )
+}
+
 const RESOLUTION_TITLES: Record<(typeof RESOLUTION_IDS)[number], string> = {
   approval: 'Approbation des comptes',
   agreements: 'Conventions réglementées',
@@ -137,6 +163,7 @@ function formDefaults(view: ApprovalView): FormInput {
     },
     votes: Object.fromEntries(view.pack.resolutions.map((r) => [r.id, d.votes[r.id] ?? NO_VOTE])),
     priorDividends: d.priorDividends ?? null,
+    stakesTaken: d.stakesTaken ?? [],
     nonDeductibleExpensesCents: d.nonDeductibleExpensesCents ?? null,
     regulatedAgreements: d.regulatedAgreements ?? null,
     hasAuditor: d.hasAuditor ?? null,
@@ -162,6 +189,8 @@ export function ApprovalForm({
   const form = useForm<FormInput, unknown, FormOutput>({ resolver: zodResolver(ApprovalDetailsSchema), defaultValues: defaults })
   const { control, register, handleSubmit, reset, formState } = form
   const officers = useFieldArray({ control, name: 'officers' })
+  const stakes = useFieldArray({ control, name: 'stakesTaken' })
+  const stakeValues = useWatch({ control, name: 'stakesTaken' }) ?? []
   const mode = useWatch({ control, name: 'decisionMode' }) ?? pack.decisionMode
   const produce = useWatch({ control, name: 'managementReport.produce' })
   const secondCall = useWatch({ control, name: 'meeting.secondCall' })
@@ -868,6 +897,87 @@ export function ApprovalForm({
                   >
                     <Textarea id="report-participations" rows={3} {...register('managementReport.participations')} />
                   </Field>
+                  <fieldset className="space-y-3">
+                    <legend className="flex items-center gap-1 text-sm font-medium">
+                      Participations dont la part a changé pendant l&apos;exercice
+                      <HelpTip term="Article L. 233-6 du Code de commerce">
+                        Indiquez la part du capital détenue à l&apos;ouverture et à la clôture de l&apos;exercice&nbsp;: Kledg repère les seuils franchis (plus du vingtième, du dixième, du cinquième, du tiers ou de
+                        la moitié du capital d&apos;une société ayant son siège en France) et écrit la mention dans le rapport.
+                      </HelpTip>
+                    </legend>
+                    {stakes.fields.map((f, index) => {
+                      const outcome = stakeOutcome({
+                        seatInFrance: stakeValues[index]?.seatInFrance ?? true,
+                        openingPercent: stakeValues[index]?.openingPercent ?? 0,
+                        closingPercent: stakeValues[index]?.closingPercent ?? 0,
+                        controlTaken: stakeValues[index]?.controlTaken ?? false,
+                      })
+                      return (
+                        <div key={f.id} className="space-y-2 rounded-md border p-3">
+                          <div className="grid items-end gap-3 sm:grid-cols-[1fr_8rem_8rem_auto]">
+                            <Field label="Société" htmlFor={`stake-company-${index}`}>
+                              <Input id={`stake-company-${index}`} autoComplete="off" {...register(`stakesTaken.${index}.company`)} />
+                            </Field>
+                            <Field label="Part à l'ouverture (%)" htmlFor={`stake-opening-${index}`}>
+                              <Controller
+                                control={control}
+                                name={`stakesTaken.${index}.openingPercent`}
+                                render={({ field }) => <PercentInput id={`stake-opening-${index}`} value={field.value} onChange={field.onChange} />}
+                              />
+                            </Field>
+                            <Field label="Part à la clôture (%)" htmlFor={`stake-closing-${index}`}>
+                              <Controller
+                                control={control}
+                                name={`stakesTaken.${index}.closingPercent`}
+                                render={({ field }) => <PercentInput id={`stake-closing-${index}`} value={field.value} onChange={field.onChange} />}
+                              />
+                            </Field>
+                            <Button type="button" variant="ghost" size="icon-sm" aria-label="Retirer cette participation" title="Retirer" onClick={() => stakes.remove(index)}>
+                              <Trash2 aria-hidden />
+                            </Button>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                            <div className="flex items-center gap-2">
+                              <Controller
+                                control={control}
+                                name={`stakesTaken.${index}.seatInFrance`}
+                                render={({ field }) => <Checkbox id={`stake-france-${index}`} checked={field.value !== false} onCheckedChange={(c) => field.onChange(c === true)} />}
+                              />
+                              <Label htmlFor={`stake-france-${index}`}>Siège social en France</Label>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Controller
+                                control={control}
+                                name={`stakesTaken.${index}.controlTaken`}
+                                render={({ field }) => <Checkbox id={`stake-control-${index}`} checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                              />
+                              <Label htmlFor={`stake-control-${index}`}>Contrôle pris pendant l&apos;exercice</Label>
+                            </div>
+                          </div>
+                          <p className="text-muted-foreground text-xs" data-testid={`stake-outcome-${index}`}>
+                            {outcome.mentionRequired
+                              ? outcome.crossed.length > 0
+                                ? `Seuil franchi\u00a0: plus ${outcome.crossed.map((id) => STAKE_THRESHOLDS.find((t) => t.id === id)?.of).join(', ')} du capital. Mention portée au rapport (C. com. art. L. 233-6).`
+                                : 'Prise de contrôle\u00a0: mention portée au rapport (C. com. art. L. 233-6).'
+                              : stakeValues[index]?.seatInFrance === false
+                                ? 'Siège hors de France\u00a0: l’article L. 233-6 ne demande pas de mention.'
+                                : 'Aucun seuil franchi pendant l’exercice\u00a0: pas de mention à porter au rapport.'}
+                          </p>
+                        </div>
+                      )
+                    })}
+                    {stakes.fields.length < 50 ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => stakes.append({ company: '', seatInFrance: true, openingPercent: 0, closingPercent: 0, controlTaken: false })}
+                      >
+                        <Plus aria-hidden />
+                        Ajouter une participation
+                      </Button>
+                    ) : null}
+                  </fieldset>
                 </>
               ) : null}
               <Field label="Évolution prévisible et perspectives" htmlFor="report-outlook">

@@ -136,6 +136,31 @@ describe('ApprovalForm', () => {
     expect(screen.queryByLabelText(/Quorum des statuts pour les décisions extraordinaires/)).not.toBeInTheDocument()
   })
 
+  it('takes the stakes of the year with their percentages and says which fractions of L233-6 they crossed (GAPS 64)', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async () => {})
+    render(<ApprovalForm view={viewFor('SAS', complete())} saving={false} onSave={onSave} />)
+    expect(screen.queryByLabelText('Société')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Ajouter une participation' }))
+    await user.type(screen.getByLabelText('Société'), 'Atelier Boréal')
+    expect(screen.getByTestId('stake-outcome-0')).toHaveTextContent('Aucun seuil franchi pendant l’exercice')
+    await user.type(screen.getByLabelText("Part à l'ouverture (%)"), '4')
+    await user.type(screen.getByLabelText('Part à la clôture (%)'), '12,5')
+    expect(screen.getByTestId('stake-outcome-0')).toHaveTextContent(/Seuil franchi\s: plus du vingtième, du dixième du capital\. Mention portée au rapport/)
+    // A seat outside France: no mention
+    await user.click(screen.getByLabelText('Siège social en France'))
+    expect(screen.getByTestId('stake-outcome-0')).toHaveTextContent(/Siège hors de France/)
+    await user.click(screen.getByLabelText('Siège social en France'))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    const sent = (onSave.mock.calls[0] as unknown[])[0] as Parameters<typeof buildApprovalPack>[1]
+    expect(sent.stakesTaken).toEqual([{ company: 'Atelier Boréal', seatInFrance: true, openingPercent: 4, closingPercent: 12.5, controlTaken: false }])
+    expect(buildApprovalPack(contextFor('SAS'), sent).managementReport.stakes[0]).toMatchObject({ crossed: ['twentieth', 'tenth'], mentionRequired: true })
+    // Removing the row removes the stake
+    await user.click(screen.getByRole('button', { name: 'Retirer cette participation' }))
+    expect(screen.queryByLabelText('Société')).not.toBeInTheDocument()
+  })
+
   it('lets a company in sauvegarde say so when its equity is below half the capital (GAPS 59)', async () => {
     const user = userEvent.setup()
     const onSave = vi.fn(async () => {})

@@ -198,6 +198,26 @@ export const ApprovalDetailsSchema = z.object({
       participations: text(4000),
     })
     .prefault({}),
+  /**
+   * Stakes held in other companies that changed during the year: the share
+   * of the capital held at the opening and at the closing, in percent (two
+   * decimals). Kledg computes the fractions of C. com. L233-6 crossed and
+   * writes the mention in the report (stakes.ts).
+   */
+  stakesTaken: z
+    .array(
+      z.object({
+        company: text(160),
+        /** Registered office in France: the mention only concerns such companies. */
+        seatInFrance: z.boolean().default(true),
+        openingPercent: z.number().min(0, 'Pourcentage entre 0 et 100').max(100, 'Pourcentage entre 0 et 100').default(0),
+        closingPercent: z.number().min(0, 'Pourcentage entre 0 et 100').max(100, 'Pourcentage entre 0 et 100').default(0),
+        /** Control taken during the year (C. com. L233-3). */
+        controlTaken: z.boolean().default(false),
+      }),
+    )
+    .max(50, '50 participations au maximum')
+    .default([]),
   confidentiality: z.enum(CONFIDENTIALITY_OPTIONS).default('none'),
   filedOnline: z.boolean().nullable().optional(),
   /** Day the accounts were approved (the decision, or the filing worth approval). */

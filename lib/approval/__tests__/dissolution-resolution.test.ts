@@ -79,6 +79,7 @@ describe('extraordinaryOutcome', () => {
     for (const secondCall of [false, true]) {
       for (const presentParts of [199, 200, 249, 250]) {
         const law = sarlStatutesAmendment({ asOf: '2026-06-15', decision: 'other', formedOn: '2010-01-01', totalParts: 1000, presentParts, votesFor: presentParts, secondCall })
+        if (!law.applicable) throw new Error('no rule')
         expect(extraordinaryOutcome(sarl, context({ presentVotes: presentParts, secondCall }), vote(presentParts)).quorumMet, `${presentParts} ${secondCall}`).toBe(law.quorumMet)
       }
     }

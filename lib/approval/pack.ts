@@ -30,6 +30,7 @@ import { equityBelowHalfCapital, type EquityAlert } from './equity'
 import { fiscalYearMonths, proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
 import { SOURCES, sourcesOn, type LegalSource, type SourceDayKind } from './sources'
 import { eur } from './documents/model'
+import { stakeMention, stakeOutcome, type StakeOutcome } from './stakes'
 import { extraordinaryOutcome, voteOutcome, type VoteContext, type VoteOutcome } from './votes'
 
 export interface ApprovalHolder {
@@ -148,6 +149,12 @@ export interface ApprovalPack {
     patronage: boolean
     /** The intangible resources item applies: large company (L232-1 II 7°). */
     intangibleResources: boolean
+    /**
+     * Stakes entered (details.stakesTaken), in the same order: the fractions of
+     * L233-6 each crossed during the year and the mention the report carries
+     * (null: none required).
+     */
+    stakes: Array<StakeOutcome & { company: string | null; mention: string | null }>
   }
   confidentiality: { choices: ConfidentialityChoice[]; chosen: ConfidentialityOption }
   resolutions: PackResolution[]
@@ -498,6 +505,8 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (regime?.form === 'SA' && !details.chair?.name) missingAttendance.push('Président de séance')
   missingAttendance.push(...missingBureau)
 
+  // Stakes taken during the year (C. com. L233-6): fractions crossed and mention, from the percentages entered
+  const stakes = details.stakesTaken.map((stake) => ({ company: stake.company, ...stakeOutcome(stake), mention: stakeMention(stake) }))
   const missingReport = [...missingCommon, ...missingOfficers]
   if (!details.managementReport.activity) missingReport.push('Activité et situation de la société pendant l’exercice')
   if (!details.managementReport.outlook) missingReport.push('Évolution prévisible et perspectives')
@@ -523,10 +532,12 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       if (intangibleItem && !report.intangibleResources) {
         missingReport.push('Ressources incorporelles essentielles et modèle commercial (grande entreprise, C. com. art. L. 232-1, II, 7°)')
       }
-      if (!report.participations) {
+      // L233-6: the stakes entered with their percentages carry the mention; without any, the text says so
+      if (!report.participations && !stakes.some((s) => s.mentionRequired)) {
         missingReport.push('Prises de participation et de contrôle de l’exercice dans des sociétés ayant leur siège en France (écrivez « Aucune » s’il n’y en a pas, C. com. art. L. 233-6)')
       }
     }
+    if (stakes.some((s) => s.mentionRequired && !s.company)) missingReport.push('Nom de la société dans laquelle une participation a été prise (C. com. art. L. 233-6)')
   }
   if (!details.signatureCity) missingReport.push('Ville de signature')
   if (plan.errors.length > 0 && resultCents !== 0) missingReport.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
@@ -702,9 +713,15 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (reportProduced && patronageItem && donations > 0 && saysNone(details.managementReport.patronage)) {
     warnings.push(`Le rapport de gestion ne mentionne aucun mécénat alors que ${eur(donations)} de dons sont comptabilisés sur l'exercice (comptes 6238 et 6713) : vérifiez ceux qui ouvrent droit à la réduction d'impôt (CGI art. 238 bis).`)
   }
-  const stakes = context.figures.participationsAcquiredCents ?? 0
-  if (reportProduced && commercialReport && stakes > 0 && saysNone(details.managementReport.participations)) {
-    warnings.push(`Le rapport de gestion ne mentionne aucune prise de participation alors que ${eur(stakes)} sont portés au débit des comptes 261 et 266 sur l'exercice : une participation de plus du vingtième du capital d'une société française se mentionne (C. com. art. L. 233-6).`)
+  const stakesBooked = context.figures.participationsAcquiredCents ?? 0
+  const stakesMentioned = stakes.filter((s) => s.mentionRequired)
+  if (reportProduced && commercialReport && stakesMentioned.length > 0 && saysNone(details.managementReport.participations)) {
+    warnings.push(
+      `Le texte du rapport de gestion indique qu'aucune participation n'a été prise alors que ${stakesMentioned.length > 1 ? `${stakesMentioned.length} participations saisies franchissent` : 'une participation saisie franchit'} un seuil de l'article L. 233-6 du Code de commerce : le rapport les mentionne, corrigez le texte.`,
+    )
+  }
+  if (reportProduced && commercialReport && stakesBooked > 0 && stakesMentioned.length === 0 && saysNone(details.managementReport.participations)) {
+    warnings.push(`Le rapport de gestion ne mentionne aucune prise de participation alors que ${eur(stakesBooked)} sont portés au débit des comptes 261 et 266 sur l'exercice : une participation de plus du vingtième du capital d'une société française se mentionne (C. com. art. L. 233-6).`)
   }
   if (equityAlert) warnings.push(equityAlert.message)
   if (regime?.form === 'SA') warnings.push("Une SA établit aussi le rapport sur le gouvernement d'entreprise (C. com. art. L. 225-37), que Kledg ne génère pas.")
@@ -732,6 +749,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       sources: dated(reportRequired === true && commercialReport ? [...reportSources, SOURCES.L233_6] : reportSources),
       patronage: patronageItem,
       intangibleResources: intangibleItem,
+      stakes,
     },
     confidentiality: { choices, chosen },
     resolutions,
