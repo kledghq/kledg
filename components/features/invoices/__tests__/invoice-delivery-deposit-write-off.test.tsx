@@ -146,7 +146,7 @@ describe('WriteOffDialog', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('date=2026-06-30'))).toBe(true))
     const lastGet = new URL(String(fetchMock.mock.calls.at(-1)![0]), 'http://localhost')
     expect(lastGet.pathname).toBe('/api/invoices/inv_1/write-off')
-    expect(Object.fromEntries(lastGet.searchParams)).toEqual({ date: '2026-06-30', event: 'irrecoverable', invoiceCorrected: 'false' })
+    expect(Object.fromEntries(lastGet.searchParams)).toEqual({ date: '2026-06-30', event: 'irrecoverable', invoiceCorrected: 'false', exceptional: 'false' })
     expect(plain(preview.textContent)).toContain('Perte hors taxe, compte 6541')
     expect(plain(preview.textContent)).toContain('TVA collectée récupérée (CGI art. 272, 1)')
     expect(plain(preview.textContent)).toContain('Facture demeurée impayée pour la somme de')
@@ -154,7 +154,7 @@ describe('WriteOffDialog', () => {
     // Refused until the duplicate was sent
     const submit = screen.getAllByRole('button', { name: 'Passer en perte' }).at(-1)!
     expect(submit).toBeDisabled()
-    await user.click(screen.getByRole('checkbox'))
+    await user.click(screen.getByRole('checkbox', { name: /duplicata/ }))
     await waitFor(() => expect(submit).toBeEnabled())
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('invoiceCorrected=true'))).toBe(true)
 
@@ -162,7 +162,7 @@ describe('WriteOffDialog', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalled())
     const [url, init] = fetchMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === 'POST') as [string, RequestInit]
     expect(url).toBe('/api/invoices/inv_1/write-off')
-    expect(JSON.parse(String(init.body))).toEqual({ date: '2026-06-30', event: 'irrecoverable', invoiceCorrected: true })
+    expect(JSON.parse(String(init.body))).toEqual({ date: '2026-06-30', event: 'irrecoverable', invoiceCorrected: true, exceptional: false })
   })
 
   it('previews again with the event chosen, and shows why the server refuses', async () => {
@@ -175,7 +175,10 @@ describe('WriteOffDialog', () => {
     render(<WriteOffDialog invoiceId="inv_1" onDone={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: 'Passer en perte' }))
     await screen.findByTestId('write-off-preview')
-    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: /duplicata/ })).toBeNull()
+    // An exceptional loss (PCG art. 1221-67) is asked for: 678
+    await user.click(screen.getByRole('checkbox', { name: /Perte exceptionnelle.*678/ }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('exceptional=true'))).toBe(true))
 
     await user.click(screen.getByRole('combobox'))
     await user.click(await screen.findByRole('option', { name: 'Liquidation judiciaire du client prononcée' }))

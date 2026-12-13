@@ -42,7 +42,7 @@ import { INVOICE_NOT_FOUND, invoiceName, lockInvoice } from './manage-invoices.s
 import { lockPayments } from './invoice-payments.service'
 import { VAT_ACCOUNT_ROOTS } from './post-invoice.service'
 import { movedVatCents, pendingVatOf, pendingVatRoot } from './vat-transfer'
-import { LOSS_ACCOUNTS, planWriteOff, WRITE_OFF_EVENTS, type WriteOffEvent, type WriteOffPlan } from './write-off'
+import { lossAccountOf, planWriteOff, WRITE_OFF_EVENTS, type WriteOffEvent, type WriteOffPlan } from './write-off'
 
 type Db = Prisma.TransactionClient | typeof prisma
 
@@ -52,14 +52,17 @@ export const WriteOffInvoiceBodySchema = z.object({
   event: z.enum(WRITE_OFF_EVENTS, { error: 'Choisissez le motif du passage en perte' }),
   /** A duplicate of the invoice bearing the mention was sent to the customer. */
   invoiceCorrected: z.boolean().default(false),
+  /** The loss is not habitual given the activity and is exceptional by its nature: 678 instead of 654 (PCG art. 1221-65 and 1221-67). */
+  exceptional: z.boolean().default(false),
 })
-export type WriteOffInvoiceInput = z.infer<typeof WriteOffInvoiceBodySchema>
+export type WriteOffInvoiceInput = Omit<z.infer<typeof WriteOffInvoiceBodySchema>, 'exceptional'> & { exceptional?: boolean }
 
 /** ?date=&event=&invoiceCorrected= of GET /api/invoices/[id]/write-off (the preview). */
 export const WriteOffPreviewQuerySchema = z.object({
   date: calendarDay('Date du passage en perte invalide'),
   event: z.enum(WRITE_OFF_EVENTS, { error: 'Choisissez le motif du passage en perte' }).default('irrecoverable'),
   invoiceCorrected: z.enum(['true', 'false']).default('false'),
+  exceptional: z.enum(['true', 'false']).default('false'),
 })
 
 const cents = (value: { toString(): string }) => parseCents(value) ?? 0
@@ -67,7 +70,7 @@ const cents = (value: { toString(): string }) => parseCents(value) ?? 0
 const TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 } as const
 
 export interface WriteOffPreview extends WriteOffPlan {
-  /** Account of the loss: 6541 (invoice of the fiscal year of the write-off) or 6544. */
+  /** Account of the loss: 6541 (invoice of the fiscal year of the write-off) or 6544; 678 for an exceptional loss. */
   lossAccountCode: string
 }
 
@@ -129,7 +132,11 @@ async function yearOfWriteOff(db: Db, companyId: string, day: string, issueDay: 
 }
 
 /** What the write-off would book, without writing anything: the amounts, the mention of the duplicate, what is missing. */
-export async function previewInvoiceWriteOff(companyId: string, invoiceId: string, input: { date: string; event: WriteOffEvent; invoiceCorrected: boolean }): Promise<WriteOffPreview> {
+export async function previewInvoiceWriteOff(
+  companyId: string,
+  invoiceId: string,
+  input: { date: string; event: WriteOffEvent; invoiceCorrected: boolean; exceptional?: boolean },
+): Promise<WriteOffPreview> {
   const loaded = await loadForWriteOff(prisma, companyId, invoiceId)
   const fiscalYear = await yearOfWriteOff(prisma, companyId, input.date, loaded.issueDay)
   const plan = planWriteOff({
@@ -141,7 +148,7 @@ export async function previewInvoiceWriteOff(companyId: string, invoiceId: strin
     remainingCents: loaded.remaining,
     pendingVatCents: loaded.pendingVatCents,
   })
-  return { ...plan, lossAccountCode: (loaded.invoice.entry!.fiscalYearId === fiscalYear.id ? LOSS_ACCOUNTS.sameYear : LOSS_ACCOUNTS.earlierYear).code }
+  return { ...plan, lossAccountCode: lossAccountOf({ currentYear: loaded.invoice.entry!.fiscalYearId === fiscalYear.id, exceptional: input.exceptional ?? false }).code }
 }
 
 export interface WriteOffResult extends WriteOffPreview {
@@ -168,7 +175,7 @@ export async function writeOffInvoice(companyId: string, invoiceId: string, inpu
     // The VAT is never left out: the write-off waits for the conditions of the text in force (CGI art. 272, 1)
     if (plan.refusal) throw new ValidationError(`${plan.refusal} Mention à porter sur le duplicata : « ${plan.mention} ».`)
 
-    const loss = invoice.entry!.fiscalYearId === fiscalYear.id ? LOSS_ACCOUNTS.sameYear : LOSS_ACCOUNTS.earlierYear
+    const loss = lossAccountOf({ currentYear: invoice.entry!.fiscalYearId === fiscalYear.id, exceptional: input.exceptional ?? false })
     // 6541 and 6544 are in the PCG list, yet a chart may hold 654 alone: opened in the year when missing (PCG art. 1131-1)
     const lossAccountId =
       (await loadRootAccount(tx, companyId, fiscalYear.id, loss.code))?.id ?? (await ensureAccounts(tx, companyId, fiscalYear.id, [{ code: loss.code, label: loss.label }])).get(loss.code)!

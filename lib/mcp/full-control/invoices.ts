@@ -42,6 +42,7 @@ const badDebt = (currentYear: boolean) => badDebtAccount({ habitual: true, curre
 const BAD_DEBT_CURRENT = badDebt(true).account?.number ?? ''
 const BAD_DEBT_EARLIER = badDebt(false).account?.number ?? ''
 const BAD_DEBT_ARTICLE = badDebt(true).sources[0]?.label ?? ''
+const BAD_DEBT_EXCEPTIONAL = badDebtAccount({ habitual: false, currentYear: true, exceptional: true }).account?.number ?? ''
 
 const input = {
   direction: z.enum(['SALE', 'PURCHASE']).describe('SALE: invoice issued to a customer (journal VE); PURCHASE: invoice received from a supplier (journal AC).'),
@@ -294,13 +295,14 @@ function writeOffInEuros(plan: WriteOffPreview) {
 const writeOffInvoiceTool = fullControlTool({
   name: 'write_off_invoice',
   title: 'Passer une facture de vente en perte',
-  description: `Writes off what is left unpaid of a posted sales invoice whose receivable is irrecoverable (action write_off), as a DRAFT entry in the OD journal: the loss excluding tax on ${BAD_DEBT_CURRENT} (invoice of the fiscal year) or ${BAD_DEBT_EARLIER}, which ${BAD_DEBT_ARTICLE} keeps for losses that are habitual given the activity or the volume of business (Kledg books every write-off there: for an occasional loss, change the account of the draft), the collected VAT taken back on ${COLLECTED_VAT} (CGI art. 272, 1, then CIBS art. L214-14, the version in force on the day of the write-off), the VAT of services still waiting for the payment cancelled on 44574, credit of the customer's account. event: irrecoverable (the receivable is definitively irrecoverable) or court_ordered_liquidation (liquidation judiciaire of the customer, from the day of the judgment). Under CGI art. 272, 1, and after a liquidation judiciaire, the VAT is taken back only once a duplicate of the invoice bearing the mention returned by the dry run was sent to the customer: pass invoiceCorrected true only when the user confirms it was; otherwise the write-off is refused. A late payment alone is not a reason. Action cancel deletes the draft entry of a write-off (refused once validated). ${ACTS_AS_USER} ${TWO_STEP} The dry run shows the amounts, the account of the loss and the mention.`,
+  description: `Writes off what is left unpaid of a posted sales invoice whose receivable is irrecoverable (action write_off), as a DRAFT entry in the OD journal: the loss excluding tax on ${BAD_DEBT_CURRENT} (invoice of the fiscal year) or ${BAD_DEBT_EARLIER}, which ${BAD_DEBT_ARTICLE} keeps for losses that are habitual given the activity or the volume of business, or on ${BAD_DEBT_EXCEPTIONAL} with exceptional true for a loss that is not habitual and exceptional by its nature (PCG art. 1221-67), the collected VAT taken back on ${COLLECTED_VAT} (CGI art. 272, 1, then CIBS art. L214-14, the version in force on the day of the write-off), the VAT of services still waiting for the payment cancelled on 44574, credit of the customer's account. event: irrecoverable (the receivable is definitively irrecoverable) or court_ordered_liquidation (liquidation judiciaire of the customer, from the day of the judgment). Under CGI art. 272, 1, and after a liquidation judiciaire, the VAT is taken back only once a duplicate of the invoice bearing the mention returned by the dry run was sent to the customer: pass invoiceCorrected true only when the user confirms it was; otherwise the write-off is refused. A late payment alone is not a reason. Action cancel deletes the draft entry of a write-off (refused once validated). ${ACTS_AS_USER} ${TWO_STEP} The dry run shows the amounts, the account of the loss and the mention.`,
   input: {
     action: z.enum(['write_off', 'cancel']).default('write_off'),
     invoiceId: z.string().min(1).max(64).describe('Invoice id, from list_invoices (a posted sales invoice, its entry validated, not paid in full).'),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format attendu\u00a0: AAAA-MM-JJ').optional().describe('write_off: day of the write-off (the day the receivable became irrecoverable, or of the judgment), in an open fiscal year.'),
     event: z.enum(WRITE_OFF_EVENTS).default('irrecoverable'),
     invoiceCorrected: z.boolean().default(false).describe('The user confirmed a duplicate of the invoice bearing the mention was sent to the customer.'),
+    exceptional: z.boolean().default(false).describe(`The loss is not habitual given the activity and is exceptional by its nature: booked on ${BAD_DEBT_EXCEPTIONAL} instead of ${BAD_DEBT_CURRENT} or ${BAD_DEBT_EARLIER}.`),
   },
   permission: { entries: ['read'] },
   actions: { write_off: { entries: ['create'] }, cancel: { entries: ['delete'] } },
@@ -310,15 +312,15 @@ const writeOffInvoiceTool = fullControlTool({
   confirmation: true,
   destructive: true,
   targetState: ({ companyId, invoiceId }) => invoiceTarget(companyId, invoiceId),
-  async preview({ companyId, action, invoiceId, date, event, invoiceCorrected }) {
+  async preview({ companyId, action, invoiceId, date, event, invoiceCorrected, exceptional }) {
     if (action === 'cancel') return { action, invoiceId }
     if (!date) throw new ValidationError('date est requis pour passer une facture en perte.')
-    return { action, invoiceId, date, event, ...writeOffInEuros(await previewInvoiceWriteOff(companyId, invoiceId, { date, event, invoiceCorrected })) }
+    return { action, invoiceId, date, event, ...writeOffInEuros(await previewInvoiceWriteOff(companyId, invoiceId, { date, event, invoiceCorrected, exceptional })) }
   },
-  async execute({ companyId, action, invoiceId, date, event, invoiceCorrected }) {
+  async execute({ companyId, action, invoiceId, date, event, invoiceCorrected, exceptional }) {
     if (action === 'cancel') return { action, ...(await cancelInvoiceWriteOff(companyId, invoiceId)), entryId: null, message: 'Passage en perte annulé : son écriture en brouillon est supprimée.' }
     if (!date) throw new ValidationError('date est requis pour passer une facture en perte.')
-    const result = await writeOffInvoice(companyId, invoiceId, { date, event, invoiceCorrected }, { source: 'mcp' })
+    const result = await writeOffInvoice(companyId, invoiceId, { date, event, invoiceCorrected, exceptional }, { source: 'mcp' })
     return {
       action,
       invoiceId,

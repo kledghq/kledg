@@ -17,7 +17,7 @@ import {
 export const GET = companyRoute(
   { company: fromResource(companyOfInvoice), permission: { entries: ['read'] }, query: WriteOffPreviewQuerySchema },
   async ({ companyId, params, query }) =>
-    NextResponse.json(await previewInvoiceWriteOff(companyId, params.id as string, { date: query.date, event: query.event, invoiceCorrected: query.invoiceCorrected === 'true' })),
+    NextResponse.json(await previewInvoiceWriteOff(companyId, params.id as string, { date: query.date, event: query.event, invoiceCorrected: query.invoiceCorrected === 'true', exceptional: query.exceptional === 'true' })),
 )
 
 /**

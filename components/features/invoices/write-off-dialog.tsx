@@ -35,6 +35,8 @@ interface Preview {
  */
 /** The loss accounts Kledg books (badDebtAccount of @kledg/law, PCG art. 1221-65): a receivable of the year, an earlier one. */
 const LOSS_ACCOUNTS = [true, false].map((currentYear) => badDebtAccount({ habitual: true, currentYear }).account?.number).filter(Boolean).join(' ou ')
+/** The account of a loss that is not habitual and exceptional by its nature (PCG art. 1221-67). */
+const EXCEPTIONAL_LOSS_ACCOUNT = badDebtAccount({ habitual: false, currentYear: true, exceptional: true }).account?.number ?? null
 
 /** The article that gives the collected VAT back on `day` (CGI art. 272, 1 until 2026, CIBS art. L214-14 from 2027). */
 function vatRecoverySource(day: string): string {
@@ -47,6 +49,7 @@ export function WriteOffDialog({ invoiceId, disabled, onDone }: { invoiceId: str
   const [date, setDate] = React.useState(() => localDateToIso(new Date()))
   const [event, setEvent] = React.useState<WriteOffEvent>('irrecoverable')
   const [corrected, setCorrected] = React.useState(false)
+  const [exceptional, setExceptional] = React.useState(false)
   const [preview, setPreview] = React.useState<Preview | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [saving, setSaving] = React.useState(false)
@@ -54,7 +57,7 @@ export function WriteOffDialog({ invoiceId, disabled, onDone }: { invoiceId: str
   React.useEffect(() => {
     if (!open || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return
     let cancelled = false
-    const query = new URLSearchParams({ date, event, invoiceCorrected: String(corrected) })
+    const query = new URLSearchParams({ date, event, invoiceCorrected: String(corrected), exceptional: String(exceptional) })
     fetch(`/api/invoices/${invoiceId}/write-off?${query}`)
       .then(async (response) => {
         if (!response.ok) throw new Error(await responseError(response, 'Le passage en perte ne s’est pas calculé. Réessayez.'))
@@ -73,7 +76,7 @@ export function WriteOffDialog({ invoiceId, disabled, onDone }: { invoiceId: str
     return () => {
       cancelled = true
     }
-  }, [open, invoiceId, date, event, corrected])
+  }, [open, invoiceId, date, event, corrected, exceptional])
 
   const submit = async (formEvent: React.FormEvent) => {
     formEvent.preventDefault()
@@ -82,7 +85,7 @@ export function WriteOffDialog({ invoiceId, disabled, onDone }: { invoiceId: str
       const response = await fetch(`/api/invoices/${invoiceId}/write-off`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date, event, invoiceCorrected: corrected }),
+        body: JSON.stringify({ date, event, invoiceCorrected: corrected, exceptional }),
       })
       if (!response.ok) throw new Error(await responseError(response, 'La créance n’a pas été passée en perte. Réessayez.'))
       setOpen(false)
@@ -128,6 +131,12 @@ export function WriteOffDialog({ invoiceId, disabled, onDone }: { invoiceId: str
               </SelectContent>
             </Select>
           </Field>
+          {EXCEPTIONAL_LOSS_ACCOUNT ? (
+            <label className="flex items-start gap-2 text-sm">
+              <Checkbox checked={exceptional} onCheckedChange={(checked) => setExceptional(checked === true)} />
+              <span>Perte exceptionnelle, sans rapport avec l’activité courante (compte {EXCEPTIONAL_LOSS_ACCOUNT})</span>
+            </label>
+          ) : null}
           {preview ? (
             <div className="space-y-3" data-testid="write-off-preview">
               <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">

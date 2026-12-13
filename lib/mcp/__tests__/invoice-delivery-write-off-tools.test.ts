@@ -140,7 +140,7 @@ describe('write_off_invoice (full control)', () => {
     vi.mocked(previewInvoiceWriteOff).mockResolvedValue(PLAN)
     const data = parse(await server({ canAdmin: true }).get('write_off_invoice')!(args))
     expect(guard.requireFullControl).toHaveBeenCalledWith('c1', { entries: ['create'] })
-    expect(previewInvoiceWriteOff).toHaveBeenCalledWith('c1', 'inv-1', { date: '2026-06-30', event: 'court_ordered_liquidation', invoiceCorrected: true })
+    expect(previewInvoiceWriteOff).toHaveBeenCalledWith('c1', 'inv-1', { date: '2026-06-30', event: 'court_ordered_liquidation', invoiceCorrected: true, exceptional: false })
     expect(data).toMatchObject({ dryRun: true, actionId: 'action-1', preview: { action: 'write_off', invoiceId: 'inv-1', ...EUROS } })
     expect(createPendingAction).toHaveBeenCalled()
     expect(writeOffInvoice).not.toHaveBeenCalled()
@@ -149,14 +149,14 @@ describe('write_off_invoice (full control)', () => {
   it('in automatic mode, books the write-off as a draft entry through the service', async () => {
     vi.mocked(writeOffInvoice).mockResolvedValue({ ...PLAN, invoiceId: 'inv-1', entryId: 'e9', entryNumber: 'BR-4' })
     const data = parse(await server({ canAdmin: true, executionMode: 'automatic' }).get('write_off_invoice')!(args))
-    expect(writeOffInvoice).toHaveBeenCalledWith('c1', 'inv-1', { date: '2026-06-30', event: 'court_ordered_liquidation', invoiceCorrected: true }, { source: 'mcp' })
+    expect(writeOffInvoice).toHaveBeenCalledWith('c1', 'inv-1', { date: '2026-06-30', event: 'court_ordered_liquidation', invoiceCorrected: true, exceptional: false }, { source: 'mcp' })
     expect(data).toMatchObject({ executed: true, result: { action: 'write_off', invoiceId: 'inv-1', entryId: 'e9', entryNumber: 'BR-4', ...EUROS } })
   })
 
   it('takes the irrecoverable event and an uncorrected invoice by default, and requires the date', async () => {
     vi.mocked(previewInvoiceWriteOff).mockResolvedValue(PLAN)
     await server({ canAdmin: true }).get('write_off_invoice')!({ companyId: 'c1', invoiceId: 'inv-1', date: '2026-06-30' })
-    expect(previewInvoiceWriteOff).toHaveBeenCalledWith('c1', 'inv-1', { date: '2026-06-30', event: 'irrecoverable', invoiceCorrected: false })
+    expect(previewInvoiceWriteOff).toHaveBeenCalledWith('c1', 'inv-1', { date: '2026-06-30', event: 'irrecoverable', invoiceCorrected: false, exceptional: false })
     const result = await server({ canAdmin: true, executionMode: 'automatic' }).get('write_off_invoice')!({ companyId: 'c1', invoiceId: 'inv-1' })
     expect(result.isError).toBe(true)
     expect(result.content[0].text).toContain('date est requis')
