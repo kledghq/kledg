@@ -23,7 +23,7 @@ export interface PayslipEmployee {
   addressLine: string | null
   postalCode: string | null
   city: string | null
-  contractKind: 'permanent' | 'fixed_term'
+  contractKind: 'permanent' | 'fixed_term' | 'corporate_officer'
   executive: boolean
   startDate: string
   idcc: string | null
@@ -75,7 +75,7 @@ export function PayslipPDF({ payslip, employer, employee, periodLabel, period }:
             {employee.addressLine ? <Text>{employee.addressLine}</Text> : null}
             {employee.postalCode || employee.city ? <Text>{[employee.postalCode, employee.city].filter(Boolean).join(' ')}</Text> : null}
             <Text>Emploi&nbsp;: {employee.jobTitle ?? 'non renseigné'}{employee.executive ? ', cadre' : ''}</Text>
-            <Text>{employee.contractKind === 'fixed_term' ? 'CDD' : 'CDI'} depuis le {frDay(employee.startDate)}</Text>
+            <Text>{employee.contractKind === 'corporate_officer' ? 'Mandat social' : employee.contractKind === 'fixed_term' ? 'CDD' : 'CDI'} depuis le {frDay(employee.startDate)}</Text>
             {employee.employeeNumber ? <Text>Matricule {employee.employeeNumber}</Text> : null}
             {employee.nir ? <Text>N° de sécurité sociale {employee.nir}</Text> : null}
             <Text>Période du {frDay(period.first)} au {frDay(period.last)}</Text>

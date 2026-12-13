@@ -3486,7 +3486,7 @@ model EmploymentContract {
   id                 String    @id @default(cuid())
   companyId          String
   employeeId         String
-  /// permanent (CDI) or fixed_term (CDD).
+  /// permanent (CDI), fixed_term (CDD) or corporate_officer (mandat social of an officer affiliated as an employee, CSS art. L311-3).
   kind               String    @default("permanent")
   /// Cadre (AGIRC-ARRCO executive: APEC, prévoyance des cadres).
   executive          Boolean   @default(false)

@@ -62,7 +62,7 @@ export const CreateEmployeeBodySchema = z
     lastName: name('Le nom'),
     ...identity,
     contract: z.object({
-      kind: z.enum(['permanent', 'fixed_term'], { error: 'Type de contrat inconnu : CDI ou CDD' }).default('permanent'),
+      kind: z.enum(['permanent', 'fixed_term', 'corporate_officer'], { error: 'Type de contrat inconnu : CDI, CDD ou mandat social' }).default('permanent'),
       startDate: calendarDay('Date d’embauche invalide'),
       endDate: calendarDay('Date de fin invalide').nullable().default(null),
       ...contractFields,
@@ -72,7 +72,8 @@ export const CreateEmployeeBodySchema = z
     }),
   })
   .refine((b) => b.contract.endDate === null || b.contract.endDate >= b.contract.startDate, { message: 'La date de fin précède la date d’embauche', path: ['contract', 'endDate'] })
-  .refine((b) => b.contract.kind === 'fixed_term' || b.contract.endDate === null, { message: 'Un CDI n’a de date de fin qu’à sa rupture : indiquez-la en modifiant le contrat.', path: ['contract', 'endDate'] })
+  .refine((b) => b.contract.kind === 'fixed_term' || b.contract.endDate === null, { message: 'Un CDI ou un mandat n’a de date de fin qu’à sa rupture : indiquez-la en modifiant le contrat.', path: ['contract', 'endDate'] })
+  .refine((b) => b.contract.kind !== 'corporate_officer' || b.contract.workingTimeShare === 1, { message: 'Un mandataire social n’a pas de temps de travail : laissez le temps plein.', path: ['contract', 'workingTimeShare'] })
 export type CreateEmployeeBody = z.input<typeof CreateEmployeeBodySchema>
 
 /** Changes to an employee and, optionally, one of its contracts: an absent field is left unchanged. */

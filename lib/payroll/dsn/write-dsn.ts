@@ -14,9 +14,9 @@
 
 import { ValidationError } from '@/lib/accounting/errors'
 import { lastDayOfMonth } from '@/lib/utils/date'
-import type { PayslipLine } from '../compute-payslip'
+import type { ContractKind, PayslipLine } from '../compute-payslip'
 import type { PayslipView } from '../pay-period.service'
-import { BASE, BENEFIT_IN_KIND, BONUS, CONTACT_TYPE, CONTRACT, DECLARATION, END_OF_FIXED_TERM, NET_ELEMENT, NORM_BY_YEAR, PAYMENT, PENSION_CODES, PENSION_SCHEME, QUALIFIER, REMUNERATION, SENDING, SOFTWARE, URSSAF_CODES, WITHHOLDING_TYPE, type UrssafCode } from './codes'
+import { ACTIVITY, BASE, BENEFIT_IN_KIND, BONUS, CONTACT_TYPE, CONTRACT, DECLARATION, END_OF_FIXED_TERM, NET_ELEMENT, NORM_BY_YEAR, PAYMENT, PENSION_CODES, PENSION_SCHEME, QUALIFIER, REMUNERATION, SENDING, SOFTWARE, URSSAF_CODES, WITHHOLDING_TYPE, type UrssafCode } from './codes'
 import { dsnAmount, dsnDate, dsnRate, serializeDsn, type DsnRubric } from './format'
 
 export interface DsnAddress {
@@ -58,7 +58,7 @@ export interface DsnEmployee {
 
 export interface DsnContract {
   id: string
-  kind: 'permanent' | 'fixed_term'
+  kind: ContractKind
   executive: boolean
   startDate: string
   endDate: string | null
@@ -147,7 +147,7 @@ function checkInput(input: DsnInput) {
       !p.jobTitle && 'emploi',
       !c.pcsEse && 'PCS-ESE',
       c.kind === 'fixed_term' && !c.fixedTermReason && 'motif de recours du CDD',
-      c.endDate && c.endDate.startsWith(input.month) && c.kind === 'permanent' && !c.endReason && 'motif de fin du contrat',
+      c.endDate && c.endDate.startsWith(input.month) && c.kind !== 'fixed_term' && !c.endReason && (c.kind === 'corporate_officer' ? 'motif de fin du mandat' : 'motif de fin du contrat'),
     ].filter(Boolean)
     if (lacks.length) missing.push(`${who} : ${lacks.join(', ')}`)
     if (payslip.source !== 'kledg') missing.push(`${who} : bulletin importé d’une DSN, qui ne se déclare pas de nouveau`)
@@ -277,21 +277,22 @@ export function writeDsn(input: DsnInput): DsnOutput {
     ])
     if (country !== 'FR') warnings.push(`${p.firstName} ${p.lastName} : codification UE déclarée « reste du monde » (04) ; corrigez-la pour un salarié né dans l’Union européenne.`)
 
+    const officer = c.kind === 'corporate_officer'
     const fullTimeHours = payslip.contractHours !== null && c.workingTimeShare > 0 ? payslip.contractHours / c.workingTimeShare : null
     put('S21.G00.40', [
       ['001', dsnDate(c.startDate)],
-      ['002', c.conventionalStatus ?? (c.executive ? CONTRACT.defaultConventionalStatus.executive : CONTRACT.defaultConventionalStatus.other)],
-      ['003', c.executive ? CONTRACT.pensionCategory.executive : CONTRACT.pensionCategory.other],
+      ['002', c.conventionalStatus ?? (officer ? CONTRACT.defaultConventionalStatus.officer : c.executive ? CONTRACT.defaultConventionalStatus.executive : CONTRACT.defaultConventionalStatus.other)],
+      ['003', c.executive || officer ? CONTRACT.pensionCategory.executive : CONTRACT.pensionCategory.other],
       ['004', c.pcsEse],
       ['006', latin1(p.jobTitle as string, 120)],
       ['007', CONTRACT.nature[c.kind]],
       ['008', CONTRACT.publicScheme],
       ['009', number],
       ['010', c.kind === 'fixed_term' && c.endDate ? dsnDate(c.endDate) : null],
-      ['011', CONTRACT.hourUnit],
-      ['012', fullTimeHours === null ? null : hours(fullTimeHours)],
-      ['013', payslip.contractHours === null ? null : hours(payslip.contractHours)],
-      ['014', c.workingTimeShare < 1 ? CONTRACT.partTime : CONTRACT.fullTime],
+      ['011', officer ? CONTRACT.noUnit : CONTRACT.hourUnit],
+      ['012', officer ? hours(0) : fullTimeHours === null ? null : hours(fullTimeHours)],
+      ['013', officer ? hours(0) : payslip.contractHours === null ? null : hours(payslip.contractHours)],
+      ['014', officer ? CONTRACT.noWorkingTime : c.workingTimeShare < 1 ? CONTRACT.partTime : CONTRACT.fullTime],
       ['016', CONTRACT.baseComplement],
       ['017', c.idcc ?? CONTRACT.noAgreement],
       ['018', CONTRACT.generalScheme],
@@ -312,7 +313,7 @@ export function writeDsn(input: DsnInput): DsnOutput {
     put('S21.G00.71', [['002', PENSION_SCHEME]])
 
     // Payment of the month.
-    const transmitted = c.kind === 'permanent' || c.kind === 'fixed_term' ? payslip.withholdingRateBp !== null && !payslip.notes.some((n) => n.includes('taux neutre')) : false
+    const transmitted = payslip.withholdingRateBp !== null && !payslip.notes.some((n) => n.includes('taux neutre'))
     put('S21.G00.50', [
       ['001', last],
       ['002', dsnAmount(payslip.taxableCents)],
@@ -326,14 +327,21 @@ export function writeDsn(input: DsnInput): DsnOutput {
     if (transmitted) warnings.push(`${p.firstName} ${p.lastName} : identifiant du taux de prélèvement transmis (S21.G00.50.008) déclaré à 0 ; reportez celui du compte rendu de la DGFiP.`)
 
     const item = (key: string) => sumOf(payslip.items.filter((i) => i.key === key).map((i) => i.amountCents))
-    const basePay = item('salaire-base') + item('absence')
+    const basePay = item('salaire-base') + item('remuneration-mandat') + item('absence')
     const overtime = item('heures-supplementaires') + item('heures-complementaires')
     const remuneration = (type: string, amountCents: number, hoursValue: number | null = null) =>
       put('S21.G00.51', [['001', dsnDate(from)], ['002', dsnDate(to)], ['010', number], ['011', type], ['012', hoursValue === null ? null : hours(hoursValue)], ['013', dsnAmount(amountCents)]])
+    // Types 001, 002, 003 and 010 are required for every contract (CCH-11 of S21.G00.51.011), without hours
+    // (SIG-13 of .012). A corporate officer is not covered by unemployment insurance: its 002 is 0.00.
     remuneration(REMUNERATION.gross, payslip.grossCents)
-    remuneration(REMUNERATION.unemploymentGross, payslip.grossCents)
+    remuneration(REMUNERATION.unemploymentGross, officer ? 0 : payslip.grossCents)
+    if (!officer) {
+      const absentHours = sumOf(payslip.items.filter((i) => i.key === 'absence').map((i) => i.quantity ?? 0))
+      put('S21.G00.53', [['001', ACTIVITY.paidWork], ['002', hours((payslip.workedHours ?? 0) + payslip.overtimeHours)]])
+      if (absentHours > 0) put('S21.G00.53', [['001', ACTIVITY.unpaidAbsence], ['002', hours(absentHours)]])
+    }
     remuneration(REMUNERATION.restored, payslip.grossCents - item('absence'))
-    remuneration(REMUNERATION.base, basePay, payslip.workedHours)
+    remuneration(REMUNERATION.base, basePay)
     if (overtime > 0) remuneration(REMUNERATION.overtime, overtime, payslip.overtimeHours)
 
     if (item('prime') > 0) put('S21.G00.52', [['001', BONUS.bonus], ['002', dsnAmount(item('prime'))], ['003', first], ['004', last], ['006', number]])

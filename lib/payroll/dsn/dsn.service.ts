@@ -18,6 +18,7 @@ import { calendarDayOf, isoDateToUtc, lastDayOfMonth, parisIsoDay } from '@/lib/
 import { centsToDecimal } from '@/lib/utils/money'
 import { EMPTY_YEAR_TO_DATE, yearToDateAfterDeclaredMonth, type PayItem, type PayslipLine, type YearToDate } from '../compute-payslip'
 import { loadEmployerIdentity } from '../employer-identity'
+import { contractKindOf } from '../officer'
 import { parseDetail, payslipsOfMonth, previousMonth, type PayslipDetail } from '../pay-period.service'
 import { ExportDsnQuerySchema, ImportDsnBodySchema, type ImportDsnBody } from '../schemas'
 import { readDsn, type ReadContract, type ReadIndividual, type ReadPayment } from './read-dsn'
@@ -104,7 +105,7 @@ export async function exportDsn(companyId: string, query: { month: string; test?
       const employee: DsnEmployee = { ...c.employee, birthDate: calendarDayOf(c.employee.birthDate) }
       const contract: DsnContract = {
         id: c.id,
-        kind: c.kind === 'fixed_term' ? 'fixed_term' : 'permanent',
+        kind: contractKindOf(c.kind),
         executive: c.executive,
         startDate: calendarDayOf(c.startDate) as string,
         endDate: calendarDayOf(c.endDate),
@@ -206,7 +207,7 @@ function declaredPayslip(payment: ReadPayment, contract: ReadContract, month: st
   const daysInMonth = lastDayOfMonth(year, Number(month.slice(5, 7)))
   const yearToDate = yearToDateAfterDeclaredMonth(ytd, {
     month,
-    contract: { startDate: contract.startDate, endDate: contract.endDate, workingTimeShare: contract.workingTimeShare },
+    contract: { kind: contract.kind, startDate: contract.startDate, endDate: contract.endDate, workingTimeShare: contract.workingTimeShare },
     grossCents: payment.grossCents,
     basePayCents: payment.basePayCents,
     restoredPayCents: payment.restoredPayCents,

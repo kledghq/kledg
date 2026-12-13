@@ -43,6 +43,8 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
   const [indemnity, setIndemnity] = React.useState(e.endIndemnityOwed)
   const [saving, setSaving] = React.useState(false)
   const endsInMonth = contract.kind === 'fixed_term' && contract.endDate?.startsWith(month)
+  // A corporate officer has no working time: no absence, overtime nor paid leave (docs/paie.md).
+  const officer = contract.kind === 'corporate_officer'
 
   const save = async () => {
     const weeks = overtime.split(/[;\s]+/).filter(Boolean).map(parseDecimal)
@@ -71,15 +73,19 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
           <DialogDescription>Les éléments variables du mois. Calculez ensuite les bulletins.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Heures d’absence non payées" htmlFor="el-absence-hours" hint="Retenue au prorata des heures du mois.">
-            <Input id="el-absence-hours" inputMode="decimal" value={absenceHours} onChange={(ev) => setAbsenceHours(ev.target.value)} />
-          </Field>
-          <Field label="Jours d’absence" htmlFor="el-absence-days" hint="Jours calendaires, pour le plafond de la sécurité sociale.">
-            <Input id="el-absence-days" inputMode="numeric" value={absenceDays} onChange={(ev) => setAbsenceDays(ev.target.value)} />
-          </Field>
-          <Field label="Heures au-delà de la durée du contrat, par semaine" htmlFor="el-overtime" className="sm:col-span-2" hint="Une valeur par semaine du mois, séparées par des points-virgules : 4 ; 0 ; 2,5.">
-            <Input id="el-overtime" value={overtime} onChange={(ev) => setOvertime(ev.target.value)} />
-          </Field>
+          {officer ? null : (
+            <>
+              <Field label="Heures d’absence non payées" htmlFor="el-absence-hours" hint="Retenue au prorata des heures du mois.">
+                <Input id="el-absence-hours" inputMode="decimal" value={absenceHours} onChange={(ev) => setAbsenceHours(ev.target.value)} />
+              </Field>
+              <Field label="Jours d’absence" htmlFor="el-absence-days" hint="Jours calendaires, pour le plafond de la sécurité sociale.">
+                <Input id="el-absence-days" inputMode="numeric" value={absenceDays} onChange={(ev) => setAbsenceDays(ev.target.value)} />
+              </Field>
+              <Field label="Heures au-delà de la durée du contrat, par semaine" htmlFor="el-overtime" className="sm:col-span-2" hint="Une valeur par semaine du mois, séparées par des points-virgules : 4 ; 0 ; 2,5.">
+                <Input id="el-overtime" value={overtime} onChange={(ev) => setOvertime(ev.target.value)} />
+              </Field>
+            </>
+          )}
           <Field label="Prime" htmlFor="el-bonus">
             <AmountInput id="el-bonus" value={bonus} onValueChange={setBonus} />
           </Field>
@@ -89,9 +95,13 @@ function ElementsDialog({ base, month, contract, onClose, onSaved }: { base: str
           <Field label="Acompte versé dans le mois" htmlFor="el-advance">
             <AmountInput id="el-advance" value={advance} onValueChange={setAdvance} />
           </Field>
-          <Field label="Jours de congés payés pris" htmlFor="el-leave" hint="Salaire maintenu ; indiqués sur le bulletin.">
-            <Input id="el-leave" inputMode="decimal" value={leave} onChange={(ev) => setLeave(ev.target.value)} />
-          </Field>
+          {officer ? null : (
+            <>
+              <Field label="Jours de congés payés pris" htmlFor="el-leave" hint="Salaire maintenu ; indiqués sur le bulletin.">
+                <Input id="el-leave" inputMode="decimal" value={leave} onChange={(ev) => setLeave(ev.target.value)} />
+              </Field>
+            </>
+          )}
           {endsInMonth ? (
             <div className="flex items-center gap-2 sm:col-span-2">
               <Checkbox id="el-indemnity" checked={indemnity} onCheckedChange={(c) => setIndemnity(c === true)} />

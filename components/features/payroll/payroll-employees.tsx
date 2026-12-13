@@ -17,8 +17,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Amount, DateDisplay, EmptyState, Field } from '@/components/shared'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
+import type { ContractKind } from '@/lib/payroll/compute-payslip'
 import type { EmployeeContractView, EmployeeView } from '@/lib/payroll/manage-employees.service'
 import { LOAD_ERROR, parseRateBp, rateInput } from './payroll-format'
+
+const KIND_LABEL: Record<ContractKind, string> = { permanent: 'CDI', fixed_term: 'CDD', corporate_officer: 'Mandat social' }
 
 const SAVE_ERROR = 'Le salarié n’a pas été enregistré. Réessayez dans un instant.'
 const orNull = (v: string) => (v.trim() === '' ? null : v.trim())
@@ -169,9 +172,11 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
               <Field label="Salaire brut mensuel" htmlFor="edit-gross" hint="Pour un temps plein ou le temps du contrat.">
                 <AmountInput id="edit-gross" value={gross} onValueChange={setGross} />
               </Field>
-              <Field label="Temps de travail (%)" htmlFor="edit-share" hint="100 pour un temps plein.">
-                <Input id="edit-share" inputMode="decimal" value={share} onChange={(e) => setShare(e.target.value)} />
-              </Field>
+              {contract.kind === 'corporate_officer' ? null : (
+                <Field label="Temps de travail (%)" htmlFor="edit-share" hint="100 pour un temps plein.">
+                  <Input id="edit-share" inputMode="decimal" value={share} onChange={(e) => setShare(e.target.value)} />
+                </Field>
+              )}
               <Field label="Taux de prélèvement à la source" htmlFor="edit-pas" optional hint="Vide : taux neutre.">
                 <Input id="edit-pas" inputMode="decimal" value={withholding} onChange={(e) => setWithholding(e.target.value)} />
               </Field>
@@ -195,12 +200,14 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
               <Field label="Motif de fin (code DSN)" htmlFor="edit-reason" optional hint="031 pour la fin d’un CDD, par exemple.">
                 <Input id="edit-reason" inputMode="numeric" value={endReason} onChange={(e) => setEndReason(e.target.value)} />
               </Field>
-              <div className="flex items-center gap-2 self-end pb-2">
-                <Checkbox id="edit-executive" checked={executive} onCheckedChange={(c) => setExecutive(c === true)} />
-                <Label htmlFor="edit-executive" className="font-normal">
-                  Cadre
-                </Label>
-              </div>
+              {contract.kind === 'corporate_officer' ? null : (
+                <div className="flex items-center gap-2 self-end pb-2">
+                  <Checkbox id="edit-executive" checked={executive} onCheckedChange={(c) => setExecutive(c === true)} />
+                  <Label htmlFor="edit-executive" className="font-normal">
+                    Cadre
+                  </Label>
+                </div>
+              )}
             </>
           ) : null}
         </div>
@@ -221,7 +228,8 @@ export function EmployeesCard({ companyId, canWrite, version, onChange }: { comp
   const url = `/api/companies/${encodeURIComponent(companyId)}/payroll/employees`
   const { data, error, loading, reload } = useJson<{ employees: EmployeeView[] }>(`${url}?v=${version}`, LOAD_ERROR)
   const [form, setForm] = React.useState<IdentityForm>(EMPTY_IDENTITY)
-  const [kind, setKind] = React.useState<'permanent' | 'fixed_term'>('permanent')
+  const [kind, setKind] = React.useState<ContractKind>('permanent')
+  const officer = kind === 'corporate_officer'
   const [executive, setExecutive] = React.useState(false)
   const [startDate, setStartDate] = React.useState('')
   const [endDate, setEndDate] = React.useState('')
@@ -239,7 +247,7 @@ export function EmployeesCard({ companyId, canWrite, version, onChange }: { comp
     if (!(sharePercent > 0 && sharePercent <= 100)) return void toast.error('Le temps de travail est un pourcentage du temps plein, entre 1 et 100.')
     setSaving(true)
     try {
-      const contract = { kind, executive, startDate, endDate: kind === 'fixed_term' && endDate ? endDate : null, monthlyGrossCents: gross ?? 0, workingTimeShare: sharePercent / 100, withholdingRateBp }
+      const contract = { kind, executive: officer || executive, startDate, endDate: kind === 'fixed_term' && endDate ? endDate : null, monthlyGrossCents: gross ?? 0, workingTimeShare: officer ? 1 : sharePercent / 100, withholdingRateBp }
       await sendJson(url, 'POST', { ...identityBody(form), contract }, SAVE_ERROR)
       toast.success(`${form.firstName} ${form.lastName} ajouté`)
       setForm(EMPTY_IDENTITY)
@@ -289,7 +297,7 @@ export function EmployeesCard({ companyId, canWrite, version, onChange }: { comp
                       {e.firstName} {e.lastName}
                       {e.nir ? null : <span className="text-warning ml-2 text-xs">NIR manquant</span>}
                     </TableCell>
-                    <TableCell>{c ? `${c.kind === 'fixed_term' ? 'CDD' : 'CDI'}${c.executive ? ', cadre' : ''}${c.workingTimeShare < 1 ? `, ${Math.round(c.workingTimeShare * 100)} %` : ''}` : 'Aucun'}</TableCell>
+                    <TableCell>{c ? `${KIND_LABEL[c.kind]}${c.executive && c.kind !== 'corporate_officer' ? ', cadre' : ''}${c.workingTimeShare < 1 ? `, ${Math.round(c.workingTimeShare * 100)} %` : ''}` : 'Aucun'}</TableCell>
                     <TableCell>{c ? <DateDisplay value={c.startDate} /> : null}</TableCell>
                     <TableCell>{c?.endDate ? <DateDisplay value={c.endDate} /> : null}</TableCell>
                     <TableCell className="text-right">{c ? <Amount value={euros(c.monthlyGrossCents)} /> : null}</TableCell>
@@ -317,10 +325,11 @@ export function EmployeesCard({ companyId, canWrite, version, onChange }: { comp
                 <SelectContent>
                   <SelectItem value="permanent">CDI</SelectItem>
                   <SelectItem value="fixed_term">CDD</SelectItem>
+                  <SelectItem value="corporate_officer">Mandat social (président de SAS, SASU, dirigeant de SA)</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
-            <Field label="Date d’embauche" htmlFor="pay-start">
+            <Field label={officer ? 'Début du mandat' : 'Date d’embauche'} htmlFor="pay-start">
               <DateInput id="pay-start" value={startDate} onValueChange={setStartDate} />
             </Field>
             {kind === 'fixed_term' ? (
@@ -328,25 +337,31 @@ export function EmployeesCard({ companyId, canWrite, version, onChange }: { comp
                 <DateInput id="pay-end" value={endDate} onValueChange={setEndDate} />
               </Field>
             ) : null}
-            <Field label="Salaire brut mensuel" htmlFor="pay-gross">
+            <Field label={officer ? 'Rémunération brute mensuelle du mandat' : 'Salaire brut mensuel'} htmlFor="pay-gross" hint={officer ? 'Celle que fixe la décision des associés ou de l’associé unique.' : undefined}>
               <AmountInput id="pay-gross" value={gross} onValueChange={setGross} />
             </Field>
-            <Field label="Temps de travail (%)" htmlFor="pay-share" hint="100 pour un temps plein.">
-              <Input id="pay-share" inputMode="decimal" value={share} onChange={(e) => setShare(e.target.value)} />
-            </Field>
+            {officer ? null : (
+              <Field label="Temps de travail (%)" htmlFor="pay-share" hint="100 pour un temps plein.">
+                <Input id="pay-share" inputMode="decimal" value={share} onChange={(e) => setShare(e.target.value)} />
+              </Field>
+            )}
             <Field label="Taux de prélèvement à la source" htmlFor="pay-pas" optional hint="Le taux transmis par l’administration, en pourcentage. Vide : taux neutre.">
               <Input id="pay-pas" inputMode="decimal" value={withholding} onChange={(e) => setWithholding(e.target.value)} />
             </Field>
-            <div className="flex items-center gap-2 sm:col-span-3">
-              <Checkbox id="pay-executive" checked={executive} onCheckedChange={(c) => setExecutive(c === true)} />
-              <Label htmlFor="pay-executive" className="font-normal">
-                Cadre (APEC, prévoyance des cadres)
-              </Label>
-            </div>
+            {officer ? (
+              <p className="text-muted-foreground text-sm sm:col-span-3">Assimilé salarié et cadre (CSS, art. L311-3)&nbsp;: ni assurance chômage, ni réduction générale, ni heures ou congés payés.</p>
+            ) : (
+              <div className="flex items-center gap-2 sm:col-span-3">
+                <Checkbox id="pay-executive" checked={executive} onCheckedChange={(c) => setExecutive(c === true)} />
+                <Label htmlFor="pay-executive" className="font-normal">
+                  Cadre (APEC, prévoyance des cadres)
+                </Label>
+              </div>
+            )}
             <div className="sm:col-span-3">
               <Button variant="outline" onClick={() => void add()} loading={saving}>
                 <UserPlus aria-hidden />
-                Ajouter le salarié
+                {officer ? 'Ajouter le mandataire' : 'Ajouter le salarié'}
               </Button>
             </div>
           </div>

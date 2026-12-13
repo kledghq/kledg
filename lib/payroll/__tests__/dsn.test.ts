@@ -117,6 +117,15 @@ describe('writeDsn, March 2026', () => {
     expect(out.warnings.some((w) => w.includes('montant net social'))).toBe(true)
   })
 
+  it('declares the base salary without hours and the hours paid in an activity block (SIG-13 of S21.G00.51.012; CCH-15 of S21.G00.40.011)', () => {
+    expect(valuesOf(out.content, 'S21.G00.51').every((r) => r['012'] === undefined)).toBe(true)
+    expect(valuesOf(out.content, 'S21.G00.40')[0]).toMatchObject({ '007': '01', '011': '10', '014': '10' })
+    expect(valuesOf(out.content, 'S21.G00.53')).toEqual([{ '001': '01', '002': dsnAmount(Math.round((payslip.workedHours ?? 0) * 100)) }])
+    const lines = out.content.split('\r\n')
+    const unemployment = lines.findIndex((l) => l === "S21.G00.51.011,'002'")
+    expect(lines.slice(unemployment + 2, unemployment + 3)).toEqual(["S21.G00.53.001,'01'"])
+  })
+
   it('refuses a file with what is missing listed', () => {
     const missing = input(payslip)
     missing.employer.urssafId = null
@@ -126,6 +135,31 @@ describe('writeDsn, March 2026', () => {
 
   it('refuses a month outside the norm it writes', () => {
     expect(() => writeDsn({ ...input(payslip), month: '2027-01' })).toThrow(/P26V01/)
+  })
+})
+
+describe('writeDsn and readDsn, président of a SASU (mandat social)', () => {
+  const officerContract: PayslipInput['contract'] = { kind: 'corporate_officer', office: 'sas_officer', executive: true, startDate: '2026-01-01', endDate: null, monthlyGrossCents: 300_000, workingTimeShare: 1, withholdingRateBp: null }
+  const payslip = view('2026-03', { contract: officerContract, employer: { ...EMPLOYER, headcount: 0, previousHeadcounts: [] } })
+  const file = input(payslip)
+  file.payslips[0].contract = { ...file.payslips[0].contract, kind: 'corporate_officer', executive: true, startDate: '2026-01-01', pcsEse: '231a', idcc: null }
+  const out = writeDsn(file)
+
+  it('declares a mandat social without working time (CT p. 185 to 197: nature 80, unit and modalité 99, quotités 0.00)', () => {
+    expect(valuesOf(out.content, 'S21.G00.40')[0]).toMatchObject({ '002': '03', '003': '01', '007': '80', '011': '99', '012': '0.00', '013': '0.00', '014': '99' })
+    expect(valuesOf(out.content, 'S21.G00.53')).toEqual([])
+  })
+
+  it('declares the four remunerations, the unemployment gross at 0.00, and no unemployment contribution', () => {
+    expect(valuesOf(out.content, 'S21.G00.51').map((r) => [r['011'], r['013']])).toEqual([['001', '3000.00'], ['002', '0.00'], ['003', '3000.00'], ['010', '3000.00']])
+    expect(valuesOf(out.content, 'S21.G00.23').some((c) => ['772', '937'].includes(c['001'] ?? ''))).toBe(false)
+    expect(valuesOf(out.content, 'S21.G00.78').some((b) => b['001'] === '07')).toBe(false)
+  })
+
+  it('reads the mandate back as a corporate officer, cadre', () => {
+    const [individual] = readDsn(out.content).individuals
+    expect(individual.contracts).toEqual([expect.objectContaining({ kind: 'corporate_officer', executive: true, startDate: '2026-01-01' })])
+    expect(individual.payments[0]).toMatchObject({ grossCents: 300_000, reductionCents: 0 })
   })
 })
 
@@ -180,7 +214,7 @@ describe('yearToDateAfterDeclaredMonth', () => {
   it('prorates the ceiling of a contract that starts within the month (CSS art. R242-2)', () => {
     const ytd = yearToDateAfterDeclaredMonth(EMPTY_YEAR_TO_DATE, {
       month: '2026-03',
-      contract: { startDate: '2026-03-22', endDate: null, workingTimeShare: 1 },
+      contract: { kind: 'permanent', startDate: '2026-03-22', endDate: null, workingTimeShare: 1 },
       grossCents: 80_645,
       basePayCents: 80_645,
       restoredPayCents: 80_645,

@@ -32,21 +32,28 @@ export const DECLARATION = { nature: '01', type: '01', fraction: '11', scope: '0
 /** S20.G00.07.004 (CT): 04 contact for the contributions collected by the URSSAF. */
 export const CONTACT_TYPE = '04'
 
-/** S21.G00.40 (CT) for a private-law contract of the régime général. */
+/**
+ * S21.G00.40 (CT p. 185 to 197) for a private-law contract of the régime
+ * général, or a mandat social (nature 80) of a corporate officer affiliated
+ * as an employee: no working time, so unit 99 with quotités at 0.00 (CCH-11
+ * of .012 forbids zero only for units up to 21) and modalité 99.
+ */
 export const CONTRACT = {
   /** .003 statut catégoriel retraite complémentaire: 01 cadre (art. 4 and 4 bis), 04 non cadre. */
   pensionCategory: { executive: '01', other: '04' },
-  /** .002 statut conventionnel, when the contract does not give one: 04 other cadres, 06 employé. */
-  defaultConventionalStatus: { executive: '04', other: '06' },
-  /** .007 nature: 01 CDI, 02 CDD of private law. */
-  nature: { permanent: '01', fixed_term: '02' },
+  /** .002 statut conventionnel, when the contract does not give one: 03 cadre dirigeant (a corporate officer), 04 other cadres, 06 employé (CCH-11 of .003: a cadre is 03 or 04). */
+  defaultConventionalStatus: { officer: '03', executive: '04', other: '06' },
+  /** .007 nature: 01 CDI, 02 CDD of private law, 80 mandat social. */
+  nature: { permanent: '01', fixed_term: '02', corporate_officer: '80' },
   /** .008 dispositif de politique publique: 99 non concerné. */
   publicScheme: '99',
-  /** .011 unité de mesure de la quotité: 10 heure. */
+  /** .011 unité de mesure de la quotité: 10 heure, 99 salarié non concerné (a mandat social). */
   hourUnit: '10',
-  /** .014 modalité du temps de travail: 10 temps plein, 20 temps partiel. */
+  noUnit: '99',
+  /** .014 modalité du temps de travail: 10 temps plein, 20 temps partiel, 99 salarié non concerné. */
   fullTime: '10',
   partTime: '20',
+  noWorkingTime: '99',
   /** .016 complément de base au régime obligatoire: 99 non applicable (no Alsace-Moselle). */
   baseComplement: '99',
   /** .017 convention collective, without one. */
@@ -67,6 +74,13 @@ export const WITHHOLDING_TYPE = { transmitted: '01', grid: '13' } as const
 
 /** S21.G00.51.011 (CT): types required on every payment (001, 002, 003, 010; 0.00 when nil) and overtime. */
 export const REMUNERATION = { gross: '001', unemploymentGross: '002', restored: '003', base: '010', overtime: '017' } as const
+
+/**
+ * S21.G00.53.001 (CT p. 255): 01 travail rémunéré, 02 absence partiellement ou pas du tout rémunérée. The
+ * block is required under the remuneration of type 002 when the quotité is in hours (CCH-15 of S21.G00.40.011),
+ * its unit then that of the contract (.003 absent).
+ */
+export const ACTIVITY = { paidWork: '01', unpaidAbsence: '02' } as const
 
 /** S21.G00.52.001 (CT): 011 indemnité légale de fin de CDD, 027 prime liée à l'activité avec période de rattachement. */
 export const BONUS = { endOfContract: '011', bonus: '027' } as const

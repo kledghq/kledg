@@ -13,6 +13,8 @@ import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/
 import { writeAuditLog } from '@/lib/audit'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
+import type { ContractKind } from './compute-payslip'
+import { contractKindOf, OFFICER_FORMS, officerOffice } from './officer'
 import { CreateEmployeeBodySchema, UpdateEmployeeBodySchema, type CreateEmployeeBody, type UpdateEmployeeBody } from './schemas'
 
 /** Employees listed at most (no paging yet). */
@@ -20,7 +22,7 @@ const MAX_EMPLOYEES = 500
 
 export interface EmployeeContractView {
   id: string
-  kind: 'permanent' | 'fixed_term'
+  kind: ContractKind
   executive: boolean
   startDate: string
   endDate: string | null
@@ -95,7 +97,7 @@ export function toEmployeeView(row: Row): EmployeeView {
     city: row.city,
     contracts: row.contracts.map((c) => ({
       id: c.id,
-      kind: c.kind === 'fixed_term' ? 'fixed_term' : 'permanent',
+      kind: contractKindOf(c.kind),
       executive: c.executive,
       startDate: calendarDayOf(c.startDate) as string,
       endDate: calendarDayOf(c.endDate),
@@ -127,6 +129,10 @@ export async function listEmployees(companyId: string): Promise<{ employees: Emp
 
 export async function createEmployee(companyId: string, input: CreateEmployeeBody): Promise<EmployeeView> {
   const { contract: c, birthDate, ...identity } = CreateEmployeeBodySchema.parse(input)
+  if (c.kind === 'corporate_officer') {
+    const company = await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
+    if (!officerOffice(company?.legalType)) throw new ValidationError(OFFICER_FORMS)
+  }
   const row = await prisma.employee
     .create({
       data: {
@@ -137,7 +143,8 @@ export async function createEmployee(companyId: string, input: CreateEmployeeBod
           create: {
             companyId,
             kind: c.kind,
-            executive: c.executive,
+            // A corporate officer is affiliated to AGIRC-ARRCO as a cadre (CSS art. L311-3): executive whatever was sent.
+            executive: c.kind === 'corporate_officer' || c.executive,
             startDate: isoDateToUtc(c.startDate),
             endDate: c.endDate ? isoDateToUtc(c.endDate) : null,
             monthlyGross: centsToDecimal(c.monthlyGrossCents),
@@ -147,7 +154,7 @@ export async function createEmployee(companyId: string, input: CreateEmployeeBod
             conventionalStatus: c.conventionalStatus,
             pcsEse: c.pcsEse,
             idcc: c.idcc,
-            fixedTermReason: c.fixedTermReason,
+            fixedTermReason: c.kind === 'fixed_term' ? c.fixedTermReason : null,
           },
         },
       },

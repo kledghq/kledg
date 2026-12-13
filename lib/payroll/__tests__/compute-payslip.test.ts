@@ -117,6 +117,52 @@ describe('computePayslip, cadre at 6 000 € (above the ceiling)', () => {
   })
 })
 
+describe('computePayslip, président of a SASU (mandat social, CSS art. L311-3, 23°)', () => {
+  const OFFICER: PayslipInput['contract'] = { kind: 'corporate_officer', office: 'sas_officer', executive: false, startDate: '2026-01-01', endDate: null, monthlyGrossCents: 250_000, workingTimeShare: 1, withholdingRateBp: null }
+  const SOLO: PayslipInput['employer'] = { headcount: 0, previousHeadcounts: [], accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null }
+  const p = computePayslip({ month: '2026-03', contract: OFFICER, employer: SOLO })
+  const employee = computePayslip({ month: '2026-03', contract: { ...NON_CADRE, executive: true }, employer: SOLO })
+
+  it('pays the remuneration of the mandate, citing the affiliation rule, without hours', () => {
+    expect(p.items).toHaveLength(1)
+    expect(p.items[0]).toMatchObject({ key: 'remuneration-mandat', amountCents: 250_000, quantity: null })
+    expect(p.items[0].sources.length).toBeGreaterThan(0)
+    expect(p.contractHours).toBe(0)
+    expect(p.workedHours).toBe(0)
+  })
+
+  it('owes no unemployment insurance, AGS nor réduction générale (C. trav. L5422-13; CSS L241-13)', () => {
+    expect(p.lines.some((l) => ['chomage', 'ags'].includes(l.key) || l.key.startsWith('reduction-generale'))).toBe(false)
+    expect(employee.lines.some((l) => l.key === 'chomage')).toBe(true)
+    expect(p.notes.join(' ')).toMatch(/L5422-13/)
+    expect(p.yearToDate.minimumWageCents).toBe(0)
+  })
+
+  it('contributes as a cadre: régime général, AGIRC-ARRCO, APEC and prévoyance des cadres', () => {
+    for (const key of ['maladie', 'vieillesse-plafonnee', 'vieillesse-deplafonnee', 'allocations-familiales', 'csa', 'fnal', 'atmp', 'agirc-arrco-t1', 'ceg-t1', 'apec', 'prevoyance-cadres', 'csg-deductible', 'crds']) {
+      expect(line(p, key)).toEqual(line(employee, key))
+    }
+  })
+
+  it('costs the employer the same as a cadre less unemployment, AGS and the réduction générale', () => {
+    const left = employee.lines.filter((l) => ['chomage', 'ags'].includes(l.key) || l.key.startsWith('reduction-generale')).reduce((s, l) => s + l.employerCents, 0)
+    expect(p.employerContributionsCents).toBe(employee.employerContributionsCents - left)
+    expect(p.netPayCents).toBe(p.netBeforeTaxCents - p.withholdingCents)
+  })
+
+  it('refuses absences, overtime and paid leave, and an office the payroll does not cover', () => {
+    expect(() => computePayslip({ month: '2026-03', contract: OFFICER, employer: SOLO, elements: { ...NO_ELEMENTS, weeklyOvertimeHours: [4] } })).toThrow(/mandataire social/)
+    expect(() => computePayslip({ month: '2026-03', contract: { ...OFFICER, office: undefined }, employer: SOLO })).toThrow(/fonction du mandataire/)
+    expect(() => computePayslip({ month: '2026-03', contract: { ...OFFICER, office: 'sarl_manager' }, employer: SOLO })).toThrow(/SARL/)
+  })
+
+  it('prorates a mandate that starts within the month on calendar days', () => {
+    const half = computePayslip({ month: '2026-03', contract: { ...OFFICER, startDate: '2026-03-17' }, employer: SOLO })
+    expect(half.grossCents).toBe(Math.round((250_000 * 15) / 31))
+    expect(half.ceilingCents).toBe(Math.round((400_500 * 15) / 31))
+  })
+})
+
 describe('computePayslip, other cases', () => {
   it('adds the CPF-CDD contribution to a fixed-term contract', () => {
     const p = computePayslip({ month: '2026-03', contract: { ...NON_CADRE, kind: 'fixed_term' }, employer: EMPLOYER })

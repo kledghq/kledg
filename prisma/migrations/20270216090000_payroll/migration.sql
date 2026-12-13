@@ -193,7 +193,7 @@ ALTER TABLE "employees" ADD CONSTRAINT "employees_values_check"
   );
 ALTER TABLE "employment_contracts" ADD CONSTRAINT "employment_contracts_values_check"
   CHECK (
-    "kind" IN ('permanent', 'fixed_term')
+    "kind" IN ('permanent', 'fixed_term', 'corporate_officer')
     AND "monthlyGross" >= 0
     AND "workingTimeShare" > 0 AND "workingTimeShare" <= 1
     AND ("withholdingRateBp" IS NULL OR "withholdingRateBp" BETWEEN 0 AND 4300)

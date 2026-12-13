@@ -118,7 +118,7 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
 
     const invalid = await call('accountant', routes.employees.POST, 'POST', `${base()}/employees`, employee('Eve', 'Blanc', { monthlyGrossCents: 100, endDate: '2026-01-01' }))
     expect(invalid.status).toBe(400)
-    expect(((await invalid.json()) as { error: string }).error).toMatch(/Un CDI n’a de date de fin qu’à sa rupture/)
+    expect(((await invalid.json()) as { error: string }).error).toMatch(/Un CDI ou un mandat n’a de date de fin qu’à sa rupture/)
     const sameNir = await call('accountant', routes.employees.POST, 'POST', `${base()}/employees`, employee('Eve', 'Blanc', { monthlyGrossCents: 100 }, { nir: '2850375112345' }))
     expect(sameNir.status).toBe(409)
     expect(alice.nir).toBe('2850375112345')
@@ -280,6 +280,68 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     expect(new TextDecoder().decode((await response.arrayBuffer()).slice(0, 5))).toBe('%PDF-')
     expect((await call('viewer', routes.payslips.GET, 'GET', `${base()}/payslips?payslipId=${payslip.id}`)).status).toBe(403)
     expect((await call('outsider', routes.payslips.GET, 'GET', `${base(other.companyId)}/payslips?payslipId=${payslip.id}`, undefined, other.companyId)).status).toBe(404)
+  })
+
+  describe('président of a SASU (mandat social)', () => {
+    let sasu: Books
+    const sasuBase = () => base(sasu.companyId)
+    const as = (handler: Handler, method: string, path: string, body?: unknown) => call('accountant', handler, method, path, body, sasu.companyId)
+    const president = employee('Paul', 'Bernard', { kind: 'corporate_officer', startDate: '2026-01-01', monthlyGrossCents: 300_000 }, { nir: '1800175123456', birthDate: '1980-01-15', birthDepartment: '75', birthCountry: 'FR', jobTitle: 'Président' })
+
+    beforeAll(async () => {
+      const svc = await import('@/lib/accounting/services/entry-lifecycle.service')
+      sasu = await seedBooks(prisma, svc, { siren: '980000203', slug: 'paie-c' })
+      await seedMembership(prisma, USERS.accountant.id, sasu.companyId, 'accountant')
+    })
+
+    it('adds the président only in a company whose officers are assimilés salariés (CSS art. L311-3)', async () => {
+      await prisma.company.update({ where: { id: sasu.companyId }, data: { legalType: 'SARL' } })
+      const refused = await as(routes.employees.POST, 'POST', `${sasuBase()}/employees`, president)
+      expect(refused.status).toBe(400)
+      expect(((await refused.json()) as { error: string }).error).toMatch(/président d’une SAS, SASU ou SELAS/)
+
+      await prisma.company.update({ where: { id: sasu.companyId }, data: { legalType: 'SASU' } })
+      const created = await as(routes.employees.POST, 'POST', `${sasuBase()}/employees`, president)
+      expect(created.status).toBe(201)
+      expect(((await created.json()) as EmployeeView).contracts[0]).toMatchObject({ kind: 'corporate_officer', executive: true, workingTimeShare: 1 })
+    })
+
+    it('computes the mandate without unemployment insurance nor réduction générale, and refuses overtime', async () => {
+      const [contract] = await prisma.employmentContract.findMany({ where: { companyId: sasu.companyId }, select: { id: true } })
+      const overtime = await as(routes.elements.PUT, 'PUT', `${sasuBase()}/elements`, { month: '2026-01', contractId: contract.id, elements: { absenceHours: 0, absenceDays: 0, weeklyOvertimeHours: [3], bonusCents: 0, benefitInKindCents: 0, advanceCents: 0, leaveDaysTaken: 0, endIndemnityOwed: true } })
+      expect(overtime.status).toBe(200)
+      const refused = await as(routes.periods.PUT, 'PUT', `${sasuBase()}/periods`, { month: '2026-01', settings: { ...SETTINGS, headcount: 0 } })
+      expect(refused.status).toBe(400)
+      expect(((await refused.json()) as { error: string }).error).toMatch(/mandataire social/)
+      await as(routes.elements.PUT, 'PUT', `${sasuBase()}/elements`, { month: '2026-01', contractId: contract.id, elements: { absenceHours: 0, absenceDays: 0, weeklyOvertimeHours: [], bonusCents: 0, benefitInKindCents: 0, advanceCents: 0, leaveDaysTaken: 0, endIndemnityOwed: true } })
+
+      const computed = await as(routes.periods.PUT, 'PUT', `${sasuBase()}/periods`, { month: '2026-01', settings: { ...SETTINGS, headcount: 0 } })
+      expect(computed.status).toBe(200)
+      const view = (await computed.json()) as PayPeriodView
+      expect(view.contracts[0].kind).toBe('corporate_officer')
+      const keys = view.payslips[0].lines.map((l) => l.key)
+      expect(keys).toEqual(expect.arrayContaining(['maladie', 'vieillesse-plafonnee', 'agirc-arrco-t1', 'apec', 'prevoyance-cadres', 'csg-deductible']))
+      expect(keys.some((k) => k === 'chomage' || k === 'ags' || k.startsWith('reduction-generale'))).toBe(false)
+    })
+
+    it('exports the DSN of the mandate (nature 80) and the payslip PDF', async () => {
+      const companyId = sasu.companyId
+      const establishment = await prisma.establishment.create({ data: { companyId, siret: '98000020300011', activityCode: '7022Z', isMain: true }, select: { id: true } })
+      await prisma.company.update({ where: { id: companyId }, data: { activityCode: '70.22Z' } })
+      expect((await as(routes.settings.PUT, 'PUT', `${sasuBase()}/settings`, { establishmentId: establishment.id, contactName: 'Paul Bernard', contactEmail: 'paul@sasu.test', contactPhone: '0600000000', urssafId: '78861779300013', pensionId: null, paymentIban: null, accidentRiskCode: '741GA', previousHeadcounts: [] })).status).toBe(200)
+      await prisma.employmentContract.updateMany({ where: { companyId }, data: { pcsEse: '231a' } })
+
+      const response = await as(routes.dsn.GET, 'GET', `${sasuBase()}/dsn?month=2026-01&test=true`)
+      expect(response.status).toBe(200)
+      const content = new TextDecoder('iso-8859-1').decode(await response.arrayBuffer())
+      expect(content).toContain("S21.G00.40.007,'80'")
+      expect(content).toContain("S21.G00.40.011,'99'")
+      expect(content).not.toContain("S21.G00.23.001,'772'")
+
+      const payslip = await prisma.payslip.findFirstOrThrow({ where: { companyId }, select: { id: true } })
+      const pdf = await as(routes.payslips.GET, 'GET', `${sasuBase()}/payslips?payslipId=${payslip.id}`)
+      expect(pdf.status).toBe(200)
+    })
   })
 
   describe('import of past DSN', () => {

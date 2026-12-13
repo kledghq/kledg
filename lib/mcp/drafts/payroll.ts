@@ -28,7 +28,7 @@ const createEmployeeTool = draftTool({
   name: 'create_employee',
   title: 'Ajouter un salarié',
   summary:
-    'Adds an employee with the identity the DSN declares (names, job, matricule, NIR without its key, birth date, place, department and country, address) and a first contract: kind (permanent or fixed_term, a CDD has its end date), executive, start date, monthly gross (euros), working time share (1 for full time), withholding rate (percent sent by the DGFiP; null for the neutral rate), contract number, statut conventionnel, PCS-ESE, IDCC, motif de recours of a CDD. A NIR already used in the company is refused (409).',
+    'Adds an employee with the identity the DSN declares (names, job, matricule, NIR without its key, birth date, place, department and country, address) and a first contract: kind (permanent, fixed_term with its end date, or corporate_officer: the mandat social of the président of a SAS or SASU or an officer of a SA, assimilé salarié, paid without unemployment insurance nor réduction générale), executive, start date, monthly gross (euros), working time share (1 for full time), withholding rate (percent sent by the DGFiP; null for the neutral rate), contract number, statut conventionnel, PCS-ESE, IDCC, motif de recours of a CDD. A NIR already used in the company is refused (409).',
   never: 'computes a payslip or files anything.',
   amounts: 'euros',
   input: assistantShape(CreateEmployeeBodySchema),

@@ -13,6 +13,7 @@ import { PayslipPDF } from '@/lib/pdf/templates/payslip-pdf'
 import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf } from '@/lib/utils/date'
 import { loadEmployerIdentity } from './employer-identity'
+import { contractKindOf } from './officer'
 import { loadPayslip, monthBounds } from './pay-period.service'
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
@@ -39,7 +40,7 @@ export async function exportPayslip(companyId: string, payslipId: string): Promi
     <PayslipPDF
       payslip={payslip}
       employer={employer}
-      employee={{ name, jobTitle: employee.jobTitle, employeeNumber: employee.employeeNumber, nir: employee.nir, addressLine: employee.addressLine, postalCode: employee.postalCode, city: employee.city, contractKind: contract.kind === 'fixed_term' ? 'fixed_term' : 'permanent', executive: contract.executive, startDate: calendarDayOf(contract.startDate) as string, idcc: contract.idcc }}
+      employee={{ name, jobTitle: employee.jobTitle, employeeNumber: employee.employeeNumber, nir: employee.nir, addressLine: employee.addressLine, postalCode: employee.postalCode, city: employee.city, contractKind: contractKindOf(contract.kind), executive: contract.executive, startDate: calendarDayOf(contract.startDate) as string, idcc: contract.idcc }}
       periodLabel={periodLabel}
       period={monthBounds(payslip.month)}
     />,

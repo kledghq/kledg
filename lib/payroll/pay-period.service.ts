@@ -22,7 +22,8 @@ import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/
 import { writeAuditLog } from '@/lib/audit'
 import { calendarDayOf, isoDateToUtc, lastDayOfMonth } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
-import { computePayslip, EMPTY_YEAR_TO_DATE, FIRST_PAYROLL_MONTH, NO_ELEMENTS, type PayElements, type PayItem, type Payslip, type PayslipLine, type YearToDate } from './compute-payslip'
+import { computePayslip, EMPTY_YEAR_TO_DATE, type ContractKind, FIRST_PAYROLL_MONTH, NO_ELEMENTS, type PayElements, type PayItem, type Payslip, type PayslipLine, type YearToDate } from './compute-payslip'
+import { contractKindOf, OFFICER_FORMS, officerOffice } from './officer'
 import { ComputePayPeriodBodySchema, MonthBodySchema, PayPeriodQuerySchema, SavePayElementsBodySchema, type ComputePayPeriodBody, type MonthBody, type PayPeriodSettings, type SavePayElementsBody } from './schemas'
 
 /** Contracts of one month at most (no batching yet). */
@@ -71,7 +72,7 @@ export interface PayContractView {
   contractId: string
   employeeId: string
   employeeName: string
-  kind: 'permanent' | 'fixed_term'
+  kind: ContractKind
   startDate: string
   endDate: string | null
   elements: PayElements
@@ -244,7 +245,7 @@ const contractView = (c: ContractRow, elements: PayElements): PayContractView =>
   contractId: c.id,
   employeeId: c.employeeId,
   employeeName: `${c.employee.firstName} ${c.employee.lastName}`,
-  kind: c.kind === 'fixed_term' ? 'fixed_term' : 'permanent',
+  kind: contractKindOf(c.kind),
   startDate: calendarDayOf(c.startDate) as string,
   endDate: calendarDayOf(c.endDate),
   elements,
@@ -353,12 +354,15 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
 
   // Computed before the transaction: pure, and a missing rule stops here with its French message.
   const employer = { ...settings, previousHeadcounts: settingsRow?.previousHeadcounts ?? [] }
+  const office = contracts.some((c) => c.kind === 'corporate_officer') ? officerOffice((await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } }))?.legalType) : null
+  if (contracts.some((c) => c.kind === 'corporate_officer') && !office) throw new ValidationError(OFFICER_FORMS)
   const computed: Array<{ contract: ContractRow; payslip: Payslip }> = []
   for (const c of contracts) {
     const payslip = computePayslip({
       month,
       contract: {
-        kind: c.kind === 'fixed_term' ? 'fixed_term' : 'permanent',
+        kind: contractKindOf(c.kind),
+        ...(office && { office }),
         executive: c.executive,
         startDate: calendarDayOf(c.startDate) as string,
         endDate: calendarDayOf(c.endDate),

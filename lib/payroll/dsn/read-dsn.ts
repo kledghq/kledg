@@ -11,7 +11,8 @@
  */
 
 import { ValidationError } from '@/lib/accounting/errors'
-import { BASE, BENEFIT_IN_KIND, BONUS, NET_ELEMENT, PENSION_CODES, REMUNERATION, URSSAF_CODES, WITHHOLDING_TYPE } from './codes'
+import type { ContractKind } from '../compute-payslip'
+import { BASE, BENEFIT_IN_KIND, BONUS, CONTRACT, NET_ELEMENT, PENSION_CODES, REMUNERATION, URSSAF_CODES, WITHHOLDING_TYPE } from './codes'
 import { centsFromDsnAmount, dsnBlocks, isoFromDsnDate, parseDsnRubrics, type DsnBlock } from './format'
 
 export interface ReadEmployee {
@@ -32,7 +33,7 @@ export interface ReadEmployee {
 
 export interface ReadContract {
   number: string | null
-  kind: 'permanent' | 'fixed_term'
+  kind: ContractKind
   executive: boolean
   startDate: string
   /** The end declared in S21.G00.62, else the planned end of a CDD (S21.G00.40.010). */
@@ -155,11 +156,11 @@ function readContract(v: DsnBlock['values']): ReadContract | null {
   const reference = Number(v['012'])
   const contractual = Number(v['013'])
   const share = reference > 0 && contractual > 0 ? Math.min(Math.round((contractual / reference) * 10_000) / 10_000, 1) : 1
-  const kind = v['007'] === '02' ? 'fixed_term' : 'permanent'
+  const kind: ContractKind = v['007'] === CONTRACT.nature.fixed_term ? 'fixed_term' : v['007'] === CONTRACT.nature.corporate_officer ? 'corporate_officer' : 'permanent'
   return {
     number: text(v['009']),
     kind,
-    executive: v['003'] === '01' || v['003'] === '02',
+    executive: kind === 'corporate_officer' || v['003'] === '01' || v['003'] === '02',
     startDate,
     endDate: kind === 'fixed_term' ? isoFromDsnDate(v['010']) : null,
     workingTimeShare: share,
