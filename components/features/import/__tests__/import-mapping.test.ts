@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { detectColumnMapping, normalizeText, textSimilarity } from '../column-detector'
+import { detectColumnMapping, normalizeText, OPTIONAL_FIELDS, REQUIRED_FIELDS, textSimilarity } from '../column-detector'
 import { enhanceAccountMapping, getParentAccountCode, simplifyAccountCode } from '../account-mapping-utils'
 import { analyzeFECAccounts, createAccountMaps, findMatchingAccount, type ExistingAccount } from '../account-analyzer'
 
@@ -64,6 +64,8 @@ describe('account codes', () => {
     expect(getParentAccountCode('512001')).toBe('512')
     expect(getParentAccountCode('99999')).toBe('99')
     expect(getParentAccountCode('41')).toBeNull()
+    // A two-digit account of the list (after its zeros are dropped) sits under its class
+    expect(getParentAccountCode('41000000')).toBe('4')
     expect(getParentAccountCode('')).toBeNull()
   })
 
@@ -125,5 +127,12 @@ describe('matching the file accounts with the company accounts', () => {
       { code: '512001', label: 'Banque', parentCode: '512', parentLabel: 'Banques', exists: false, mappedToAccountId: null },
       { code: '99999', label: '99999', parentCode: '99', parentLabel: '99', exists: false, mappedToAccountId: null },
     ])
+  })
+})
+
+describe('FEC import fields (LPF art. A47 A-1, fecFieldSpec of @kledg/law)', () => {
+  it('requires the zones of the article in its order, except those the import accepts blank', () => {
+    expect(REQUIRED_FIELDS.map((f) => f.key)).toEqual(['JournalCode', 'JournalLib', 'EcritureNum', 'EcritureDate', 'CompteNum', 'CompteLib', 'Debit', 'Credit'])
+    expect(OPTIONAL_FIELDS.map((f) => f.key)).toEqual(['CompAuxNum', 'CompAuxLib', 'PieceRef', 'PieceDate', 'EcritureLib', 'EcritureLet', 'DateLet', 'ValidDate', 'Montantdevise', 'Idevise'])
   })
 })
