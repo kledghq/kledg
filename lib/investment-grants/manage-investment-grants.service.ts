@@ -57,6 +57,7 @@ export type GrantBody = z.infer<typeof GrantBodySchema>
 export const CreateGrantBodySchema = GrantBodySchema.extend({ companyId: z.string() })
 
 async function normalize(companyId: string, body: GrantBody) {
+  // LAW-MISSING: a grant is booked on 131 or 138, its transfers to the result on 139, PCG art. 312-1 and 1121-1
   const accountCode = body.accountCode ?? '131'
   if (accountCode.startsWith('139')) throw new ValidationError('Le compte 139 reçoit les reprises, pas la subvention\u00a0: utilisez un compte 131 ou 138.')
   const carried = body.carriedCents ?? 0
