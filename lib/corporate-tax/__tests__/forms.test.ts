@@ -60,14 +60,15 @@ describe('tableau 2058-A-SD: subtotals, totals and deficits like the notice', ()
     expect(simplified.resultBeforeDeficitsCents).toBe(239_100 * EUR)
   })
 
-  it('rounds the ceiling of the deficits to the euro (XL) and leaves a whole taxable profit (XN)', () => {
-    // Profit 1 500 001 €: 1 000 000 + 50 % of 500 001 = 1 250 000,50 €, typed 1 250 001 €.
+  it('offsets the deficits within the ceiling and rounds the taxable profit to the euro (XN), the IS base', () => {
+    // Profit 1 500 001 €: 1 000 000 + 50 % of 500 001 = 1 250 000,50 € (deficitCarryForward); the taxable profit 250 000,50 €
+    // is rounded to 250 001 €, the base of the IS (CGI art. 219, I), so 1 250 000 € are imputed.
     const c = computeCorporateTax(input({ accountingResultCents: 1_500_001 * EUR, deficitsOpeningCents: 3_000_000 * EUR }))
-    expect(box(c, 'XL')).toBe(1_250_001)
-    expect(box(c, 'XN')).toBe(250_000)
-    expect(c.taxableProfitCents % EUR).toBe(0)
+    expect(box(c, 'XL')).toBe(1_250_000)
+    expect(box(c, 'XN')).toBe(250_001)
+    expect(c.taxableProfitCents).toBe(250_001 * EUR)
     // 2058-B: K6 = K4 + K4 bis - K5.
-    expect(c.deficits.closingCents).toBe(1_749_999 * EUR)
+    expect(c.deficits.closingCents).toBe(1_750_000 * EUR)
   })
 
   it('carries the loss of the year with the deficits transferred (2058-B K4 bis, 2033-D 982 bis)', () => {

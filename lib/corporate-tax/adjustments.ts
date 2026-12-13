@@ -123,15 +123,15 @@ export function bookAdjustments(accounts: readonly AccountTotals[], closingDate:
       {
         id: 'books-income-tax',
         origin: 'books',
-        label: 'Impôt sur les sociétés comptabilisé (comptes 695 et 696)',
+        label: `Impôt sur les sociétés comptabilisé (comptes ${IS_ACCOUNTS.charge.number} et 696)`,
         form: incomeTax.form,
         source: 'cgi213',
         hint: 'L’impôt sur les sociétés et la contribution sociale ne sont pas déductibles de leur propre base.',
       },
       debitBalance(accounts, isIncomeTax),
       {
-        label: 'Reprise d’impôt sur les sociétés (comptes 695 et 696 créditeurs)',
-        // LAW-MISSING: the line of the deduction of an IS reversed (credit balance of 695 and 696), 2033-B-SD line 350 and 2058-A-SD line XG (notice 2032; liasseAdjustmentLine names only the add-back of the IS)
+        label: `Reprise d’impôt sur les sociétés (comptes ${IS_ACCOUNTS.charge.number} et 696 créditeurs)`,
+        // LAW-MISSING: the line of the deduction of an IS reversed (credit balance of the IS charge and 696), 2033-B-SD line 350 and 2058-A-SD line XG (notice 2032; liasseAdjustmentLine names only the add-back of the IS)
         form: { simplified: '350', normal: 'XG' },
         hint: 'Un impôt comptabilisé en trop puis repris n’est pas un produit imposable.',
       },
@@ -140,7 +140,7 @@ export function bookAdjustments(accounts: readonly AccountTotals[], closingDate:
       {
         id: 'books-vehicle-tax',
         origin: 'books',
-        label: 'Taxes sur les véhicules des sociétés (compte 63514)',
+        label: `Taxes sur les véhicules des sociétés (compte ${VEHICLE_TAX_ACCOUNT})`,
         form: vehicleTax.form,
         source: 'cgi213',
         hint: 'Les taxes annuelles sur les véhicules (CIBS, art. L. 421-94) ne sont pas déductibles.',
@@ -179,7 +179,7 @@ export function bookAdjustments(accounts: readonly AccountTotals[], closingDate:
       id: 'books-carry-back',
       kind: 'deduction',
       origin: 'books',
-      label: 'Créance de report en arrière des déficits (compte 699)',
+      label: `Créance de report en arrière des déficits (compte ${IS_ACCOUNTS.carryBack.number})`,
       amountCents: carryBack,
       form: carryBackLines.form,
       memo: { simplified: carryBackLines.memo.simplified, normal: carryBackLines.memo.normal, amountCents: carryBack, label: 'Créance dégagée par le report en arrière du déficit' },

@@ -47,7 +47,7 @@ import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { addIsoDays, addUtcDays, calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { corporateTaxInstalmentReference, corporateTaxLiability, reducedRateCapitalConditions, type CompanyForm } from '@kledg/law'
+import { corporateTaxInstalmentReference, corporateTaxLiability, deficitCarryForward, reducedRateCapitalConditions, type CompanyForm } from '@kledg/law'
 import { mayStopAcomptes, scheduleAcomptes, type AcomptePaid, type AcompteReference, type AcompteSchedule } from './acomptes'
 import { balance2572, type Balance2572 } from './form-2572'
 import {
@@ -687,8 +687,18 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
       carried = null
       return
     }
-    const created = loss - carriedBack
-    const closing = opening === null ? null : Math.max(opening + typedLines.transferredDeficitsCents - filing.deficitsImputedCents, 0) + created
+    // The roll-forward of art. 209, I (`deficitCarryForward`) on the imputation as filed: the deficits left after it, plus the
+    // loss of the year less the part carried back; unknown on a year @kledg/law holds no rule for.
+    const rollForward = (openingLeftCents: number) => deficitCarryForward({ asOf: y.endDate, taxResultCents: Math.min(filing.resultBeforeDeficitsCents, 0), openingDeficitsCents: openingLeftCents })
+    const ofYear = rollForward(0)
+    if (!ofYear.applicable) {
+      history.push({ fiscalYearId: y.id, year: y.year, openingCents: opening, imputedCents: filing.deficitsImputedCents, createdCents: null, closingCents: null, basis: 'unknown', openingTyped: typed !== null })
+      carried = null
+      return
+    }
+    const created = ofYear.createdCents - carriedBack
+    const rolled = opening === null ? null : rollForward(Math.max(opening + typedLines.transferredDeficitsCents - filing.deficitsImputedCents, 0))
+    const closing = rolled?.applicable ? rolled.closingDeficitsCents - carriedBack : null
     history.push({ fiscalYearId: y.id, year: y.year, openingCents: opening, imputedCents: filing.deficitsImputedCents, createdCents: created, closingCents: closing, basis: 'filed', openingTyped: typed !== null })
     carried = closing
   })
