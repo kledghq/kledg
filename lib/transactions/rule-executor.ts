@@ -439,7 +439,7 @@ function calculateEntryLines(
   for (const line of rule.entryLines) {
     if (line.vatType && line.vatType !== 'none') {
       const lineAmount = lineAmounts.get(line.id) || 0;
-      const { vatAmount } = calculateAmountsWithVAT(line, lineAmount, transactionVat);
+      const { vatAmount } = calculateAmountsWithVAT(line, lineAmount, transactionVat, asOf);
       totalVatFromRule += vatAmount;
     }
   }
@@ -461,7 +461,8 @@ function calculateEntryLines(
     const { amountHT, amountTTC, vatAmount } = calculateAmountsWithVAT(
       line,
       lineAmount,
-      transactionVat
+      transactionVat,
+      asOf
     );
 
     const effectiveVatRate =

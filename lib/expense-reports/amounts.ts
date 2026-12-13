@@ -11,8 +11,8 @@
  * - The recoverable part of that VAT follows vat-recovery.ts, then, for a
  *   partly exempt company, its coefficient de déduction on the day of the
  *   expense (CGI ann. II art. 205 and 206; lib/vat-deduction/coefficient.ts,
- *   as purchase invoices, simple mode and rules apply it), rounded half up
- *   as lib/invoices/posting-plan.ts does; the charge of the line is TTC
+ *   as purchase invoices, simple mode and rules apply it), the deductible
+ *   VAT of @kledg/law (`deductibleVat`); the charge of the line is TTC
  *   minus the recoverable VAT: VAT the company cannot recover is part of
  *   what the expense costs it.
  * - A mileage line is paid by the scale (mileage-scale.ts), without VAT.
@@ -20,6 +20,7 @@
  *   and its recoverable VAT add up to that sum to the cent.
  */
 
+import { deductibleVat } from '@kledg/law'
 import { type ExpenseCategory } from './categories'
 import { mileageAllowance, type VehicleType } from './mileage-scale'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -78,9 +79,10 @@ export interface ReportTotals {
 
 const yearOf = (day: string) => Number(day.slice(0, 4))
 
-/** n x percent / 100 rounded half up, n >= 0 (the deductible share of lib/invoices/posting-plan.ts). */
-function percentHalfUp(n: number, percent: number): number {
-  return Math.floor((n * Math.max(0, Math.min(percent, 100)) * 2 + 100) / 200)
+/** The VAT deductible at a coefficient on a day (CGI ann. II art. 205 and 206, @kledg/law `deductibleVat`); null when the law holds no rule for the day. */
+function deductibleOn(day: string, vatCents: number, percent: number): number | null {
+  const law = deductibleVat({ asOf: day, vatCents, deductionPercent: Math.max(0, Math.min(percent, 100)) })
+  return law.applicable ? law.deductibleCents : null
 }
 
 export function computeLine(line: LineInput, company: { vatExempt: boolean }): ComputedLine {
@@ -119,7 +121,9 @@ export function computeLine(line: LineInput, company: { vatExempt: boolean }): C
   const recovery = recoverableVat({ category: line.category, date: line.date, receiptKind: line.receiptKind, amountInclTaxCents: amount, vatCents: error ? 0 : vat, vatExempt: company.vatExempt || line.franchise === true })
   const coefficient = line.deductionPercent ?? null
   const partial = coefficient !== null && coefficient < 100 && recovery.recoverableVatCents > 0
-  const recoverableVatCents = partial ? percentHalfUp(recovery.recoverableVatCents, coefficient) : recovery.recoverableVatCents
+  const atCoefficient = partial ? deductibleOn(line.date, recovery.recoverableVatCents, coefficient) : null
+  if (partial && atCoefficient === null) error ??= `Kledg ne connaît pas la règle de déduction de la TVA au ${line.date} (CGI, ann. II, art. 205).`
+  const recoverableVatCents = partial ? (atCoefficient ?? 0) : recovery.recoverableVatCents
   return {
     amountInclTaxCents: amount,
     vatCents: error ? 0 : vat,

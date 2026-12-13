@@ -311,7 +311,7 @@ function calculateSimulationResult(
   for (const line of rule.entryLines) {
     if (line.vatType && line.vatType !== 'none') {
       const lineAmount = lineAmounts.get(line.id) || 0;
-      const { vatAmount } = calculateAmountsWithVAT(line, lineAmount, transactionVat);
+      const { vatAmount } = calculateAmountsWithVAT(line, lineAmount, transactionVat, today);
       totalVatFromRule += vatAmount;
     }
   }
@@ -332,7 +332,8 @@ function calculateSimulationResult(
     const { amountHT, amountTTC, vatAmount } = calculateAmountsWithVAT(
       line,
       lineAmount,
-      transactionVat
+      transactionVat,
+      today
     );
     const mainLineAmount = line.vatType && line.vatType !== 'none' ? amountHT : lineAmount;
     const effectiveRate =

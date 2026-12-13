@@ -17,8 +17,20 @@
  * balances the entry on the bank account of the transaction.
  */
 
+import { vatRates } from '@kledg/law'
 import { z } from 'zod'
 import { accountCode } from '@/lib/api/zod-fields'
+
+/**
+ * The mainland VAT rates of today in percent (CGI art. 278 and 279; CIBS
+ * art. L213-1 and L213-4 from 2027), from @kledg/law (`vatRates`): the
+ * fallback rates of the templates, read when the catalogue loads.
+ */
+export function templateVatRates(asOf: string = new Date().toISOString().slice(0, 10)): { normal: number; intermediate: number } {
+  const law = vatRates({ asOf, territory: 'mainland' })
+  if (!law.applicable) throw new Error(`Kledg ne connaît pas les taux de TVA en vigueur le ${asOf}.`)
+  return { normal: law.normalBp / 100, intermediate: law.intermediateBp / 100 }
+}
 
 export const RULE_TEMPLATE_CATEGORIES = [
   { id: 'frais-bancaires', label: 'Frais bancaires' },
@@ -154,9 +166,9 @@ export function labelMatches(pattern: string, words: string): RuleTemplateCondit
   return { conditionType: 'label', operator: 'regex', value: pattern, display: `Libellé contenant ${words}` }
 }
 
-/** Expense line with VAT deductible at 20 %, detected by the bank, 20 % when it detects nothing. */
+/** Expense line with VAT deductible at the normal rate (20 %), detected by the bank, the normal rate when it detects nothing. */
 export function standardVatLine(accountCode: string): RuleTemplateLine {
-  return { accountCode, lineType: 'debit', amountType: 'full', vatType: 'deductible', vatRateSource: 'transaction', vatRate: 20, vatAccountCode: '44566' }
+  return { accountCode, lineType: 'debit', amountType: 'full', vatType: 'deductible', vatRateSource: 'transaction', vatRate: templateVatRates().normal, vatAccountCode: '44566' }
 }
 
 /** Expense line whose VAT is the one detected by the bank, none when it detects nothing. */
@@ -186,7 +198,7 @@ export function reducedVatLine(accountCode: string, rate: number): RuleTemplateL
  * European Union, `import` outside it: the entry is the same.
  */
 export function selfAssessedLine(accountCode: string, vatType: 'intracom' | 'import'): RuleTemplateLine {
-  return { accountCode, lineType: 'debit', amountType: 'full', vatType, vatRateSource: 'fixed', vatRate: 20, vatAccountCode: '44566', vatAccount2Code: '4452' }
+  return { accountCode, lineType: 'debit', amountType: 'full', vatType, vatRateSource: 'fixed', vatRate: templateVatRates().normal, vatAccountCode: '44566', vatAccount2Code: '4452' }
 }
 
 /** Line without VAT (exempt, outside the scope of VAT, or VAT that is not deductible and stays in the cost). */
@@ -205,7 +217,7 @@ export function collectedVatLine(accountCode: string, lineType: 'debit' | 'credi
     amountType: 'full',
     vatType: 'collectible',
     vatRateSource: 'fixed',
-    vatRate: 20,
+    vatRate: templateVatRates().normal,
     vatAccountCode: '44571',
     ...(lineType === 'debit' ? { vatOnDebit: true } : {}),
   }

@@ -93,14 +93,16 @@ export function calculateLineAmount(
 export function calculateAmountsWithVAT(
   line: RuleEntryLine,
   lineAmount: number,
-  transactionVat?: TransactionVatContext | null
+  transactionVat: TransactionVatContext | null | undefined,
+  /** Day of the entry: what the bank read is checked against the rates of that day. */
+  asOf: string
 ): { amountHT: number; amountTTC: number; vatAmount: number } {
   let amountHT = lineAmount;
   let amountTTC = lineAmount;
   let vatAmount = 0;
 
   // What the bank read, kept only when it can be trusted (lib/banking/bank-vat.ts, the rule simple mode applies too):
-  // an amount at most 20 % of the base, zero only with a rate of 0 %, a rate from 0 % to 20 %.
+  // an amount at most the highest rate of the day on the base, zero only with a rate of 0 %, a rate from 0 % to that rate.
   const reading =
     line.vatRateSource === 'transaction' && transactionVat
       ? {
@@ -108,8 +110,8 @@ export function calculateAmountsWithVAT(
           amountCents: transactionVat.vatAmount != null ? toCents(Number(transactionVat.vatAmount)) : null,
         }
       : null;
-  const transactionRate = trustedBankVatRate(reading);
-  const transactionAmountCents = trustedBankVatCents(Math.abs(toCents(lineAmount) ?? 0), reading);
+  const transactionRate = trustedBankVatRate(reading, asOf);
+  const transactionAmountCents = trustedBankVatCents(Math.abs(toCents(lineAmount) ?? 0), reading, asOf);
   const effectiveVatRate =
     transactionRate != null
       ? transactionRate / 100

@@ -40,42 +40,33 @@
  *    category. Not handled: lubricants and aviation fuel (no deduction).
  * 6. Otherwise the whole VAT shown.
  *
- * Amounts are integer cents; the 80 % and 50 % shares are rounded half away
- * from zero.
- *
- * The figures of rules 4 (gift ceilings) and 5 (fuel shares) are checked
- * against the Catala rules of @kledg/law in the tests (lowValueGift,
- * fuelVatDeduction); this module stays free of that import because the
- * line editor, a client component, uses it.
+ * Amounts are integer cents. The gift ceilings of rule 4 and the fuel
+ * shares of rule 5 are the Catala rules of @kledg/law (lowValueGift,
+ * fuelVatDeduction), read on the day of the line: the deductible share is
+ * what is left once the non-deductible share is rounded to the cent. A day
+ * the law holds no rule for recovers nothing, and says so ('unknown-rule').
  */
 
+import { fuelVatDeduction, lowValueGift } from '@kledg/law'
 import { vatIncludedInCents } from '@/lib/invoices/amounts'
 import { EXPENSE_CATEGORIES, type ExpenseCategory, type VatRule } from './categories'
 
+// LAW-MISSING: tolerance of the simplified receipt up to 150 € HT, BOI-TVA-DECLA-30-20-20-20 § 130 (doctrine)
 /** Simplified receipts are accepted up to this amount excluding tax (BOI-TVA-DECLA-30-20-20-20, § 130). */
 export const SIMPLIFIED_RECEIPT_MAX_EXCL_TAX_CENTS = 15_000
 
-/** Gifts of very low value: 73 € TTC per beneficiary and per year (CGI ann. IV art. 28-00 A, in force since 12 June 2021). */
-export const GIFT_MAX_INCL_TAX_CENTS = 7_300
+const today = () => new Date().toISOString().slice(0, 10)
 
-/** The ceilings of CGI ann. IV art. 28-00 A by first day in force, latest first. */
-const GIFT_CEILINGS: Array<{ from: string; cents: number }> = [
-  { from: '2021-06-12', cents: GIFT_MAX_INCL_TAX_CENTS },
-  { from: '2016-06-13', cents: 6_900 },
-  { from: '0000-00-00', cents: 6_500 },
-]
-
-/** The gift ceiling on a day (yyyy-mm-dd); today's when no day is given. */
-export function giftMaxInclTaxCents(date?: string): number {
-  if (!date) return GIFT_MAX_INCL_TAX_CENTS
-  return (GIFT_CEILINGS.find((c) => date >= c.from) ?? GIFT_CEILINGS[GIFT_CEILINGS.length - 1]).cents
+/**
+ * The ceiling of gifts of very low value on a day (yyyy-mm-dd), TTC per
+ * beneficiary and per year (CGI ann. IV art. 28-00 A, @kledg/law
+ * `lowValueGift`); today's when no day is given; null on a day before the
+ * first version Kledg holds (2011).
+ */
+export function giftMaxInclTaxCents(date?: string): number | null {
+  const law = lowValueGift({ asOf: date ?? today(), valueInclVatCents: 0 })
+  return law.applicable ? law.ceilingCents : null
 }
-
-/** Share of the VAT on fuel of passenger cars that is deductible, in percent (CGI art. 298, 4, 1°, a). */
-export const FUEL_RECOVERY_PERCENT = 80
-
-/** The same share for LPG and natural gas (CGI art. 298, 4, 1°, c and d). */
-export const GAS_FUEL_RECOVERY_PERCENT = 50
 
 export type ReceiptKind = 'NONE' | 'RECEIPT' | 'INVOICE'
 
@@ -104,6 +95,7 @@ export type RecoveryReason =
   | 'staff-lodging'
   | 'gift-over-73'
   | 'coefficient'
+  | 'unknown-rule'
 
 export interface Recovery {
   recoverableVatCents: number
@@ -123,11 +115,13 @@ export const RECOVERY_LABELS: Record<RecoveryReason, string> = {
   'staff-lodging': 'Hébergement des dirigeants ou du personnel\u00a0: TVA non récupérable (CGI ann. II art. 206, IV, 2, 2°)',
   'gift-over-73': 'Cadeau au-delà du plafond des biens de très faible valeur (73 € TTC par bénéficiaire et par an depuis le 12 juin 2021)\u00a0: TVA non récupérable (CGI ann. II art. 206, IV, 2, 3°)',
   coefficient: 'TVA récupérable au coefficient de déduction de la société (CGI ann. II art. 205 et 206)',
+  'unknown-rule': 'Kledg ne connaît pas la règle de récupération de cette TVA à la date de la dépense\u00a0: TVA non récupérée',
 }
 
-/** n x percent / 100 rounded half away from zero, n >= 0. */
-function percentOf(n: number, percent: number): number {
-  return Math.floor((n * percent * 2 + 100) / 200)
+/** The deductible VAT on the fuel of a passenger car (CGI art. 298, 4, 1°; CIBS art. L221-38 from 2027), from @kledg/law; null when no rule is held for the day. */
+function fuelDeductible(vatCents: number, fuel: 'petrol' | 'lpg', date: string | undefined): number | null {
+  const law = fuelVatDeduction({ asOf: date ?? today(), fuel, excludedVehicle: true, vatCents })
+  return law.applicable ? law.deductibleCents : null
 }
 
 export function recoverableVat(input: RecoveryInput): Recovery {
@@ -150,13 +144,20 @@ export function recoverableVatByRule(vatRule: VatRule, input: Omit<RecoveryInput
       return { recoverableVatCents: 0, reason: 'passenger-transport' }
     case 'staff-lodging':
       return { recoverableVatCents: 0, reason: 'staff-lodging' }
-    case 'gift':
-      if (input.amountInclTaxCents > giftMaxInclTaxCents(input.date)) return { recoverableVatCents: 0, reason: 'gift-over-73' }
+    case 'gift': {
+      const ceiling = giftMaxInclTaxCents(input.date)
+      if (ceiling === null) return { recoverableVatCents: 0, reason: 'unknown-rule' }
+      if (input.amountInclTaxCents > ceiling) return { recoverableVatCents: 0, reason: 'gift-over-73' }
       return { recoverableVatCents: input.vatCents, reason: 'full' }
-    case 'fuel':
-      return { recoverableVatCents: percentOf(input.vatCents, FUEL_RECOVERY_PERCENT), reason: 'fuel-80' }
-    case 'fuel-gas':
-      return { recoverableVatCents: percentOf(input.vatCents, GAS_FUEL_RECOVERY_PERCENT), reason: 'fuel-gas-50' }
+    }
+    case 'fuel': {
+      const deductible = fuelDeductible(input.vatCents, 'petrol', input.date)
+      return deductible === null ? { recoverableVatCents: 0, reason: 'unknown-rule' } : { recoverableVatCents: deductible, reason: 'fuel-80' }
+    }
+    case 'fuel-gas': {
+      const deductible = fuelDeductible(input.vatCents, 'lpg', input.date)
+      return deductible === null ? { recoverableVatCents: 0, reason: 'unknown-rule' } : { recoverableVatCents: deductible, reason: 'fuel-gas-50' }
+    }
     case 'none':
       return { recoverableVatCents: 0, reason: 'no-vat' }
     default:

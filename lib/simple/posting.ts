@@ -70,18 +70,18 @@ export const VAT_DEDUCTIBLE = '44566'
 export const VAT_COLLECTED = '44571'
 
 /** Amount excluding VAT at a rate: what the 500 € HT threshold compares. */
-export function exclTaxCents(amountCents: number, rateBp: number, bankVatCents?: number | null): number {
+export function exclTaxCents(amountCents: number, rateBp: number, bankVatCents?: number | null, asOf?: string): number {
   if (rateBp <= 0) return amountCents
-  const vat = plausibleBankVat(amountCents, bankVatCents) ?? vatIncludedCents(amountCents, rateBp)
+  const vat = plausibleBankVat(amountCents, bankVatCents, asOf) ?? vatIncludedCents(amountCents, rateBp)
   return amountCents - vat
 }
 
 /** Whether the category asks its question for this amount. */
-export function questionApplies(category: SimpleCategory, amountCents: number, bankVatCents?: number | null): boolean {
+export function questionApplies(category: SimpleCategory, amountCents: number, bankVatCents?: number | null, asOf?: string): boolean {
   const question = category.question
   if (!question) return false
   if (question.aboveExclTaxCents === undefined) return true
-  return exclTaxCents(amountCents, category.posting.vatRateBp, bankVatCents) > question.aboveExclTaxCents
+  return exclTaxCents(amountCents, category.posting.vatRateBp, bankVatCents, asOf) > question.aboveExclTaxCents
 }
 
 /**
@@ -89,9 +89,9 @@ export function questionApplies(category: SimpleCategory, amountCents: number, b
  * the question applies and has neither an answer nor a default; `invalid`
  * when the answer is not one of the question's.
  */
-export function resolvePosting(category: SimpleCategory, answers: Answers, amountCents: number, bankVatCents?: number | null): Resolution {
+export function resolvePosting(category: SimpleCategory, answers: Answers, amountCents: number, bankVatCents?: number | null, asOf?: string): Resolution {
   const question = category.question
-  if (!question || !questionApplies(category, amountCents, bankVatCents)) {
+  if (!question || !questionApplies(category, amountCents, bankVatCents, asOf)) {
     return { status: 'ready', posting: { ...category.posting }, answers: {}, question: null, kind: category.kind }
   }
   const answerId = answers[question.id] ?? question.defaultAnswerId
@@ -106,11 +106,11 @@ export function resolvePosting(category: SimpleCategory, answers: Answers, amoun
 /**
  * The VAT the bank read, as bankVatCentsOf gives it (lib/banking/bank-vat.ts,
  * the one plausibility rule): 0 when the receipt shows no VAT, a positive
- * amount below the amount and at most 20 % of the base (one cent of
- * rounding), null otherwise.
+ * amount below the amount and at most the highest rate of `asOf` on the
+ * base (one cent of rounding), null otherwise.
  */
-export function plausibleBankVat(amountCents: number, bankVatCents?: number | null): number | null {
-  return trustedBankVatCents(amountCents, bankVatCents == null ? null : { amountCents: bankVatCents, ratePercent: bankVatCents === 0 ? 0 : null })
+export function plausibleBankVat(amountCents: number, bankVatCents: number | null | undefined, asOf: string = new Date().toISOString().slice(0, 10)): number | null {
+  return trustedBankVatCents(amountCents, bankVatCents == null ? null : { amountCents: bankVatCents, ratePercent: bankVatCents === 0 ? 0 : null }, asOf)
 }
 
 export interface CounterpartLine {
@@ -264,10 +264,10 @@ function buildPlainPostingLines(input: PostingInput): PostingPlan {
   // Detected: only the VAT the bank read (an exempt operation taxed on option); otherwise the category's rate
   const vatCents =
     posting.vatRule === 'detected'
-      ? (plausibleBankVat(amountCents, input.bankVatCents) ?? 0)
+      ? (plausibleBankVat(amountCents, input.bankVatCents, input.day) ?? 0)
       : posting.vatRateBp <= 0
         ? 0
-        : (plausibleBankVat(amountCents, input.bankVatCents) ?? vatIncludedCents(amountCents, posting.vatRateBp))
+        : (plausibleBankVat(amountCents, input.bankVatCents, input.day) ?? vatIncludedCents(amountCents, posting.vatRateBp))
   if (vatCents <= 0) return single(posting.vatRule === 'detected' ? DETECTED_NONE_NOTE : RECOVERY_LABELS['no-vat'])
 
   if (kind === 'income') {

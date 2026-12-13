@@ -15,7 +15,9 @@
 
 import { describe, expect, it } from 'vitest'
 import { fuelVatDeduction, lowValueGift } from '@kledg/law'
-import { recoverableVat, vatIncludedCents, giftMaxInclTaxCents, SIMPLIFIED_RECEIPT_MAX_EXCL_TAX_CENTS, GIFT_MAX_INCL_TAX_CENTS, FUEL_RECOVERY_PERCENT, GAS_FUEL_RECOVERY_PERCENT } from '../vat-recovery'
+import { recoverableVat, vatIncludedCents, giftMaxInclTaxCents, SIMPLIFIED_RECEIPT_MAX_EXCL_TAX_CENTS } from '../vat-recovery'
+const FUEL_RECOVERY_PERCENT = 80
+const GAS_FUEL_RECOVERY_PERCENT = 50
 
 const base = { receiptKind: 'INVOICE' as const, vatExempt: false }
 
@@ -47,7 +49,7 @@ describe('recoverable VAT of an expense line', () => {
   })
 
   it('recovers the VAT of a gift up to 73 € TTC only (CGI ann. II art. 206, IV, 2, 3°; CGI ann. IV art. 28-00 A)', () => {
-    expect(GIFT_MAX_INCL_TAX_CENTS).toBe(7_300)
+    expect(giftMaxInclTaxCents('2026-06-30')).toBe(7_300)
     expect(recoverableVat({ ...base, category: 'GIFTS', amountInclTaxCents: 7_300, vatCents: 1_217 }).recoverableVatCents).toBe(1_217)
     expect(recoverableVat({ ...base, category: 'GIFTS', amountInclTaxCents: 7_301, vatCents: 1_217 })).toEqual({ recoverableVatCents: 0, reason: 'gift-over-73' })
   })
@@ -62,8 +64,9 @@ describe('recoverable VAT of an expense line', () => {
 
   it('recovers 50 % of the VAT on LPG and natural gas (CGI art. 298, 4, 1°, c and d)', () => {
     expect(recoverableVat({ ...base, category: 'FUEL_GAS', amountInclTaxCents: 6_000, vatCents: 1_000 })).toEqual({ recoverableVatCents: 500, reason: 'fuel-gas-50' })
-    // 50 % of 0,13 € = 0,065 -> 0,07 €
-    expect(recoverableVat({ ...base, category: 'FUEL_GAS', amountInclTaxCents: 78, vatCents: 13 }).recoverableVatCents).toBe(7)
+    // 50 % of 0,13 € = 0,065: the non-deductible half is rounded up (0,07 €), 0,06 € is deducted
+    expect(recoverableVat({ ...base, category: 'FUEL_GAS', amountInclTaxCents: 78, vatCents: 13 }).recoverableVatCents).toBe(6)
+    expect(recoverableVat({ ...base, category: 'FUEL_GAS', amountInclTaxCents: 18_000_000_000, vatCents: 3_000_000_001 }).recoverableVatCents).toBe(1_500_000_000)
   })
 
   it('dates the gift ceiling: 65 € before 13 June 2016, 69 € until 11 June 2021, 73 € since', () => {
@@ -85,11 +88,8 @@ describe('recoverable VAT of an expense line', () => {
           if (!law.applicable) throw new Error(`no fuel rule on ${asOf}`)
           expect(100 - law.nonDeductiblePercent, `${fuel} ${asOf}`).toBe(percent)
           const category = percent === FUEL_RECOVERY_PERCENT ? 'FUEL' : 'FUEL_GAS'
-          const kledg = recoverableVat({ ...base, category, receiptKind: 'INVOICE', amountInclTaxCents: vatCents * 6, vatCents }).recoverableVatCents
-          // Half a cent at 50 % (an odd VAT): Kledg rounds the deductible share up, the Catala rule rounds the
-          // non-deductible share up; the text names the deductible share and no rounding. One cent apart, never more.
-          const tie = percent === GAS_FUEL_RECOVERY_PERCENT && vatCents % 2 === 1
-          expect(kledg - law.deductibleCents, `${fuel} ${vatCents}`).toBe(tie ? 1 : 0)
+          const kledg = recoverableVat({ ...base, category, receiptKind: 'INVOICE', amountInclTaxCents: vatCents * 6, vatCents, date: asOf }).recoverableVatCents
+          expect(kledg, `${fuel} ${vatCents}`).toBe(law.deductibleCents)
         }
       }
     }
