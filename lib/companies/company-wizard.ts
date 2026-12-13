@@ -9,9 +9,9 @@
  * - an exercice normally lasts twelve months: the accounts are closed and an
  *   inventory is taken "au moins une fois tous les douze mois" (Code de
  *   commerce, art. L123-12);
- * - the first exercice may be shorter or longer. No text sets a maximum for
- *   a company's first exercice; common practice (greffes, statuts types,
- *   CCI Paris Ile-de-France) caps it at 24 months;
+ * - the first exercice may be shorter or longer. No text sets a maximum
+ *   (GAPS 116): an exercice over twelve months gets the notice of the interim
+ *   inventory L123-12 asks for (`fiscalYearLength` of @kledg/law);
  * - for a company subject to corporate tax, when no exercice closes in the
  *   year of creation, the first tax period runs from the start of activity
  *   to the closing of the first exercice and at the latest to 31 December of
@@ -22,6 +22,7 @@
 import { z } from 'zod'
 import { LEGAL_TYPES } from './legal-forms'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth, periodEnd } from '@/lib/utils/date'
+import { fiscalYearInventoryNotice } from '@/lib/accounting/fiscal-year-duration'
 
 export { periodEnd }
 
@@ -33,7 +34,6 @@ export type VatRegime = (typeof VAT_REGIMES)[number]
 export const CORPORATE_TAX_REGIMES = ['simplified', 'normal'] as const
 export type CorporateTaxRegime = (typeof CORPORATE_TAX_REGIMES)[number]
 
-const FIRST_FISCAL_YEAR_MAX_MONTHS = 24
 export const MAX_SHAREHOLDERS = 20
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
@@ -73,7 +73,8 @@ export interface FiscalYearCheck {
 /**
  * Checks the first fiscal year Kledg opens for the company.
  * `isFirst`: it is the company's very first exercice (new company), so it
- * may run from 1 to 24 months; otherwise it is a normal 12 month exercice.
+ * may be shorter or longer than twelve months; otherwise it is a normal 12
+ * month exercice.
  */
 export function checkFirstFiscalYear(input: {
   startDate: string
@@ -93,11 +94,7 @@ export function checkFirstFiscalYear(input: {
   }
   const months = periodMonths(startDate, endDate)
   if (input.isFirst) {
-    if (endDate > periodEnd(startDate, FIRST_FISCAL_YEAR_MAX_MONTHS)) {
-      errors.push(
-        `Le premier exercice ne peut pas dépasser ${FIRST_FISCAL_YEAR_MAX_MONTHS} mois (usage admis par les greffes) : choisissez une clôture au plus tard le ${formatIsoDateFr(periodEnd(startDate, FIRST_FISCAL_YEAR_MAX_MONTHS))}.`,
-      )
-    } else if (input.subjectToCorporateTax && endDate > `${Number(startDate.slice(0, 4)) + 1}-12-31`) {
+    if (input.subjectToCorporateTax && endDate > `${Number(startDate.slice(0, 4)) + 1}-12-31`) {
       warnings.push(
         `Pour une société à l'IS, un premier exercice clos après le 31/12/${Number(startDate.slice(0, 4)) + 1} est imposé en deux périodes (CGI art. 209, I). Une clôture au plus tard à cette date simplifie la première déclaration.`,
       )
@@ -115,6 +112,8 @@ export function checkFirstFiscalYear(input: {
       "Un exercice dure normalement 12 mois (Code de commerce, art. L123-12). Une autre durée n'est possible que pour le premier exercice ou après un changement de date de clôture.",
     )
   }
+  const inventory = fiscalYearInventoryNotice(startDate, endDate)
+  if (inventory) warnings.push(inventory)
   return { errors, warnings, months }
 }
 
@@ -166,7 +165,7 @@ export const CreateCompanySchema = z
     firstFiscalYear: z.object({
       startDate: isoDate("Date de début de l'exercice invalide."),
       endDate: isoDate("Date de fin de l'exercice invalide."),
-      /** The company's very first exercice (new company), 1 to 24 months. */
+      /** The company's very first exercice (new company), of any length. */
       isFirst: z.boolean(),
     }),
     vatRegime: z.enum(VAT_REGIMES, { error: 'Choisissez le régime de TVA.' }),

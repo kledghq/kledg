@@ -316,7 +316,8 @@ describe.skipIf(!available)('Excel journal import (PostgreSQL)', () => {
       const entries = await entriesWithLines()
       expect(entries.map((e) => [e.description, e.fiscalYearId, e.entryNumber])).toEqual([
         ['Fin 2025', ids.fy2025, '1'],
-        ['Début 2026', fy2026, '1'],
+        // 2025 is open with a validated entry: number 1 of 2026 is kept for its opening entry (A47 A-1, VII 3°)
+        ['Début 2026', fy2026, '2'],
       ])
       const accounts = await prisma.account.findMany({ where: { companyId: ids.company }, orderBy: [{ fiscalYearId: 'asc' }, { code: 'asc' }] })
       expect(accounts.map((a) => `${a.fiscalYearId === ids.fy2025 ? 2025 : 2026}:${a.code}`).sort()).toEqual(['2025:512000', '2025:706000', '2026:512000', '2026:706000'])
