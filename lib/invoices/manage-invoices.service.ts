@@ -46,10 +46,11 @@ import { termsOfTiers } from '@/lib/tiers/manage-tiers.service'
 import { accountCodeError } from '@/lib/tiers/rules'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
-import { computeInvoiceTotals, formatVatRate, isFrenchVatRate, parseQuantity, type InvoiceTotals } from './amounts'
+import { computeInvoiceTotals, formatVatRate, parseQuantity, type InvoiceTotals } from './amounts'
 import { assertInvoiceAmountsFit } from './amount-bounds'
 import { assertOutsideRunningSeries, loadNumberingSettings, lockInvoiceNumbers, peekNextNumber } from './numbering/series'
 import { VAT_EXEMPTION_CODES, invoiceExemptionMentions, isVatExemption, type VatExemption } from './vat-exemptions'
+import { isFrenchVatRateOn, vatRateTerritoryWarning, vatTerritoryOf } from './vat-rates'
 import { defaultDueDate, dueDateWarning, invoiceStatus, remainingCents, type InvoiceStatus } from './status'
 import { MAX_TERMS_DAYS } from '@/lib/reports/third-parties/payment-terms'
 import { checkApprovedState } from '@/lib/approved-state/guard'
@@ -309,6 +310,7 @@ export async function listInvoices(companyId: string, query: ListInvoicesQuery &
 
 const DETAIL_SELECT = {
   ...SUMMARY_SELECT,
+  vatCountry: true,
   sellerSiren: true,
   sellerVatNumber: true,
   buyerSiren: true,
@@ -341,10 +343,21 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
   const provisionalNumber =
     row.origin === 'AUTO' && row.number === null ? await peekNextNumber(db, companyId, row.typeCode, calendarDayOf(row.issueDate) as string).catch(() => null) : null
   const hasExempt = row.lines.some((l) => l.vatExemption !== null)
-  const companyMention = hasExempt ? ((await db.company.findUnique({ where: { id: companyId }, select: { vatExemptionMention: true } }))?.vatExemptionMention ?? null) : null
+  const sale = row.direction === 'SALE'
+  const ADDRESS = { select: { postalCode: true, country: true } } as const
+  const company =
+    hasExempt || sale ? await db.company.findUnique({ where: { id: companyId }, select: { vatExemptionMention: true, headquartersAddress: ADDRESS, address: ADDRESS } }) : null
+  // The seat decides the VAT territory; the company's address when no seat is recorded
+  const seat = company?.headquartersAddress ?? company?.address ?? null
+  const companyMention = hasExempt ? (company?.vatExemptionMention ?? null) : null
   return {
     ...summaryOf(row),
     provisionalNumber,
+    /** A sale at a rate of another French territory than the seller's (vat-rates.ts); never for a sale taxed in another member state. */
+    vatRateWarning:
+      sale && !row.vatCountry
+        ? vatRateTerritoryWarning({ ratesBp: row.lines.map((l) => l.vatRateBp), territory: vatTerritoryOf(seat?.postalCode, seat?.country), day: calendarDayOf(row.issueDate) as string })
+        : null,
     /** A sale due beyond the general rule of L441-10 (60 days or 45 days end of month): the reasons that allow it. */
     dueDateWarning: row.direction === 'SALE' ? dueDateWarning(calendarDayOf(row.issueDate) as string, calendarDayOf(row.dueDate) as string) : null,
     numberAssignedAt: row.numberAssignedAt?.toISOString() ?? null,
@@ -406,7 +419,7 @@ function prepareLines(
     const n = index + 1
     const quantity = parseQuantity(line.quantity)
     if (quantity === null || quantity <= 0) errors.push(`Ligne ${n} : la quantité est un nombre positif, trois décimales au plus.`)
-    if (!isFrenchVatRate(line.vatRateBp)) errors.push(`Ligne ${n} : ${formatVatRate(line.vatRateBp)} n’est pas un taux de TVA français.`)
+    if (!isFrenchVatRateOn(line.vatRateBp, vat.issueDate)) errors.push(`Ligne ${n} : ${formatVatRate(line.vatRateBp)} n’est pas un taux de TVA français.`)
     // The regime of the invoice date decides (CGI art. 293 B, II; CIBS art. L233-3 from 2027: the franchise ends on the
     // day a ceiling is exceeded). An exempt company (isVatExempt) is not refused: its exemptions are per operation (CGI
     // art. 261; CIBS art. L213-78 and following), a taxable sale carries VAT.

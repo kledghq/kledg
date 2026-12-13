@@ -21,7 +21,13 @@
  * touches an amount.
  */
 
-/** VAT rates of French law, in basis points (CGI art. 278 to 281 nonies, 296 for overseas, 297 for Corsica). */
+/**
+ * VAT rates of French law in force today, every territory together, in
+ * basis points (CGI art. 278 to 281 nonies, 296 for overseas, 297 for
+ * Corsica; CIBS art. L213-151 from 2027-01-01). The list by territory and
+ * by day is vat-rates.ts, compared with the law in its tests; a test keeps
+ * this list equal to its union.
+ */
 export const FRENCH_VAT_RATES_BP = [2000, 1300, 1000, 850, 550, 210, 175, 105, 90, 0] as const
 
 /** Rates offered first in the forms: the mainland rates. */

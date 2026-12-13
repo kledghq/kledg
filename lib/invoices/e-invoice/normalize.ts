@@ -24,7 +24,8 @@
  * and says so.
  */
 
-import { computeInvoiceTotals, formatVatRate, isFrenchVatRate, lineTotalCents, parseQuantity, rateToBasisPoints, totalsOfBreakdown, type VatBreakdownRow } from '../amounts'
+import { isFrenchVatRateOn } from '../vat-rates'
+import { computeInvoiceTotals, formatVatRate, lineTotalCents, parseQuantity, rateToBasisPoints, totalsOfBreakdown, type VatBreakdownRow } from '../amounts'
 import { isValidSiren, isValidSiret, isValidVatNumber, normalizeIdentifier, normalizeVatNumber } from '@/lib/tiers/identifiers'
 import { fitsAmountColumn, formatCentsFr, parseCents } from '@/lib/utils/money'
 import type { EInvoiceLine, EInvoiceParseResult, EInvoiceParty, RawEInvoice, RawParty } from './types'
@@ -206,7 +207,7 @@ export function normalizeEInvoice(raw: RawEInvoice): EInvoiceParseResult {
     warnings.push('Acquisition intracommunautaire (catégorie K) : la TVA due par l’acheteur n’est pas sur la facture, Kledg ne la comptabilise pas. Passez-la dans une écriture (CGI art. 256 bis).')
   }
   for (const row of rows) {
-    if (row.vatRateBp > 0 && !isFrenchVatRate(row.vatRateBp)) warnings.push(`Taux de ${formatVatRate(row.vatRateBp)} : ce n’est pas un taux de TVA français, Kledg ne comptabilisera pas cette facture : saisissez la TVA étrangère à la main.`)
+    if (row.vatRateBp > 0 && !isFrenchVatRateOn(row.vatRateBp, raw.issueDate)) warnings.push(`Taux de ${formatVatRate(row.vatRateBp)} : ce n’est pas un taux de TVA français, Kledg ne comptabilisera pas cette facture : saisissez la TVA étrangère à la main.`)
   }
   const prepaidCents = Math.max(0, amountCents(raw.totals.prepaid) ?? 0)
   if (prepaidCents > 0) {

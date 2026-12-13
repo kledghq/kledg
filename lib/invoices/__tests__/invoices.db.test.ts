@@ -267,6 +267,27 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       expect(await findSamePurchaseInvoice(prisma, books.companyId, { ...doc, totalInclTaxCents: 99900, issueDate: new Date('2026-05-01T00:00:00Z') })).toBeNull()
     })
 
+    it('warns on a sale at a rate of another French territory than the seat, and refuses a rate of none (GAPS 23)', async () => {
+      const sale = { direction: 'SALE' as const, tiersId: books.customerId, issueDate: '2026-04-06', typeCode: '380' as const }
+      // No seat recorded: the territory is unknown, nothing to say
+      const unknown = await invoices.createInvoice(books.companyId, { ...sale, number: 'V-G23-0', lines: [line('Travaux', '1', 10000, 850)] })
+      expect(unknown.vatRateWarning).toBeNull()
+      const address = await prisma.address.create({ data: { companyId: books.companyId, street: '1 rue de la Paix', postalCode: '75002', city: 'Paris' } })
+      await prisma.company.update({ where: { id: books.companyId }, data: { headquartersAddressId: address.id } })
+      try {
+        const overseas = await invoices.createInvoice(books.companyId, { ...sale, number: 'V-G23-1', lines: [line('Travaux à La Réunion', '1', 10000, 850)] })
+        expect(overseas.vatRateWarning).toMatch(/8,5\u202f% n’est pas un taux applicable en France métropolitaine/)
+        const mainland = await invoices.createInvoice(books.companyId, { ...sale, number: 'V-G23-2', lines: [line('Conseil', '1', 10000, 2000)] })
+        expect(mainland.vatRateWarning).toBeNull()
+        // A purchase is billed at the supplier's rates: never a warning
+        const purchase = await invoices.createInvoice(books.companyId, { direction: 'PURCHASE', tiersId: books.supplierId, number: 'FA-G23', issueDate: '2026-04-06', typeCode: '380', lines: [line('Hôtel à Ajaccio', '1', 10000, 1000)] })
+        expect(purchase.vatRateWarning).toBeNull()
+        await expect(invoices.createInvoice(books.companyId, { ...sale, number: 'V-G23-3', lines: [line('Conseil', '1', 10000, 1960)] })).rejects.toThrow(/n’est pas un taux de TVA français/)
+      } finally {
+        await prisma.company.update({ where: { id: books.companyId }, data: { headquartersAddressId: null } })
+      }
+    })
+
     it('posts the VAT of a purchase on a class 2 account to 44562 even without the fixed asset flag (#137)', async () => {
       const invoice = await invoices.createInvoice(books.companyId, {
         direction: 'PURCHASE',

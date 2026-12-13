@@ -33,7 +33,8 @@ import { writeAuditLog } from '@/lib/audit'
 import { DEFAULT_COLLECTIVE } from '@/lib/tiers/rules'
 import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
-import { formatVatRate, isFrenchVatRate } from './amounts'
+import { formatVatRate } from './amounts'
+import { isFrenchVatRateOn } from './vat-rates'
 import { isOssCountry, MAX_EU_VAT_RATE_BP, OSS_VAT_ACCOUNT, OSS_VAT_ACCOUNT_LABEL } from './oss'
 import { accountByRoot, accountsByCode } from './ledger-accounts'
 import { invoiceName, lockInvoice, INVOICE_NOT_FOUND } from './manage-invoices.service'
@@ -152,7 +153,8 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
       const outOfRange = invoice.vatBreakdown.find((row) => row.vatRateBp < 0 || row.vatRateBp > MAX_EU_VAT_RATE_BP)
       if (outOfRange) throw new ValidationError(`Le taux de ${formatVatRate(outOfRange.vatRateBp)} n’est pas un taux de TVA de l’Union : corrigez la facture.`)
     }
-    const unknownRate = ossCountry ? undefined : invoice.vatBreakdown.find((row) => !isFrenchVatRate(row.vatRateBp))
+    // A French rate in force on the day of the invoice, in any territory (vat-rates.ts)
+    const unknownRate = ossCountry ? undefined : invoice.vatBreakdown.find((row) => !isFrenchVatRateOn(row.vatRateBp, day))
     if (unknownRate) {
       throw new ValidationError(
         `Le taux de ${formatVatRate(unknownRate.vatRateBp)} n’est pas un taux de TVA français : Kledg ne comptabilise pas cette facture (TVA étrangère ou autoliquidation à saisir à la main).`,
