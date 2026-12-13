@@ -194,10 +194,12 @@ Sur les objets où un assistant aide (une transaction à rapprocher, un brouillo
 | `get_vat_deduction_coefficient` | Coefficient de déduction de TVA d'une année ([organisme de formation](organisme-de-formation.md)) : recettes par compte (ouvrant droit à déduction, exonérées, à classer, exclues), coefficient de taxation arrondi par excès, coefficients provisoire et définitif, régularisation avant le 25 avril et sa ligne de déclaration ; droit `reports:read` |
 | `get_training_report` | Bilan pédagogique et financier d'un exercice clos (cerfa 10443*17) : cadre C depuis les comptes et les origines affectées, cadre D, cadres saisis, contrôles de la notice, échéance ; droit `reports:read` |
 | `get_payroll_tax` | Taxe sur les salaires d'une année : assujettissement et rapport d'après les recettes de l'année précédente, calcul de la 2502 depuis les bases saisies par salarié, franchise, décote, abattement, fréquence des relevés 2501, échéances ; droit `reports:read` |
+| `get_payroll` | Paie ([paie](paie.md)) : salariés et contrats (identité DSN), réglages de la DSN, ou un mois (statut, source, saisies, éléments variables, bulletins avec rubriques, cotisations, règle de `@kledg/law` et sources de chaque ligne, cumuls de l'année, écriture en brouillon) ; droit `entries:create` |
 | `get_local_taxes` | Impôts locaux d'une année ([impôts locaux](impots-locaux.md)) : CFE d'après l'avis saisi (situation de l'année de création, acompte du 15 juin et solde, charge prévue au 63511 par mois, cotisation minimum), CVAE calculée sur la valeur ajoutée des comptes et les ajustements (statut de l'année, taux maximal, seuils de 152 500 € et 500 000 €, taux effectif, dégrèvement, franchise, contribution complémentaire de 2025 et son acompte unique, taxe additionnelle, cases saisies, acomptes), estimation du plafonnement et son plancher, échéances avec leur statut, sources ; droit `reports:read` |
 | `get_e_invoicing` | Facturation électronique ([facturation électronique](facturation-electronique.md)) : catégorie de l'entreprise (micro, PME, ETI, GE) d'après l'exercice de référence et l'effectif, dates de réception, d'émission et d'e-reporting, contrôles de préparation, mentions, formats, statuts, périodes d'e-reporting ; avec `from` et `to`, les données d'e-reporting de la période ; droit `reports:read` |
 | `get_e_invoice` | Statuts du cycle de vie d'une facture (enregistrés, et « encaissée » déduit des paiements d'une vente de services) et, pour une vente, contrôles de sa facture électronique (règles EN 16931 et françaises) ; droit `entries:read` |
 | `get_dividends` | Dividendes ([dividendes](dividendes.md)) : distributions votées par associé, paiements avec les prélèvements retenus et leur écriture, délai de paiement de neuf mois (C. com. L232-13), 2777 de chaque mois et IFU de chaque année avec leur échéance et leur statut, associés de la société, taux du jour et conditions de dispense ; droit `reports:read` |
+| `get_registers` | Registres légaux ([registres](registres.md)) : registre des mouvements de titres et compte de chaque titulaire (C. com. R228-8, CMF R211-3), bénéficiaires effectifs déduits du registre et des contrôles indiqués, historique et échéance de chaque déclaration modificative (CMF R561-55), registre des décisions numéroté (C. com. L227-9), approbations et distributions à inscrire, contrôles de cohérence ; ne dépose rien ; droit `reports:read` |
 | `list_declarations_status` | Échéances d'un exercice avec leur statut (à faire, déposée, payée, en retard, non due), ce qu'elles demandent, les dates et montants enregistrés, d'où ils viennent (suivi, déclarations de TVA, impôt sur les sociétés, approbation) et les champs verrouillés ; filtres par catégorie et statut ([échéances](echeances.md)) ; droit `reports:read` |
 | `get_local_taxes` | Impôts locaux d'une année ([impôts locaux](impots-locaux.md)) : CFE d'après l'avis saisi (situation de l'année de création, acompte du 15 juin et solde, charge prévue au 63511 par mois, cotisation minimum), CVAE calculée sur la valeur ajoutée des comptes et les ajustements (statut de l'année, taux maximal, seuils de 152 500 € et 500 000 €, taux effectif, dégrèvement, franchise, contribution complémentaire de 2025, acomptes), estimation du plafonnement, échéances avec leur statut, sources ; droit `reports:read` |
 | `get_bank_sync_status` | État des flux bancaires : connexions, dernière synchronisation, erreur, consentement, et par compte les opérations non rapprochées et la plus ancienne, sans IBAN ni identifiant ; droit `banking:read` |
@@ -212,7 +214,8 @@ Sur les objets où un assistant aide (une transaction à rapprocher, un brouillo
 | `get_transaction_details` | Ce qu'il faut pour traiter une transaction bancaire : ligne de banque, exercices, contreparties proposées, règles qui la reconnaissent, règle qu'elle suggère ; droit `banking:read` |
 | `simulate_rule` | L'écriture qu'une règle d'affectation (enregistrée ou en cours d'écriture) passerait pour une transaction d'exemple, sans rien écrire ; droit `banking:read` |
 | `list_rule_templates` | Bibliothèque de règles ([bibliothèque de règles](bibliotheque-de-regles.md)) : modèles de règles d'affectation (conditions, lignes, traitement de la TVA et sa raison, sources officielles), comptes rapprochés du plan de la société, modèles déjà ajoutés et règles proches, et suggestions classées par le nombre de transactions des 12 derniers mois que le modèle reconnaîtrait et qu'aucune règle ne reconnaît ; un modèle avec `templateId` ; droit `banking:read` |
-| `export_report` | Fichier d'un état, comme son bouton de téléchargement (même service, mêmes contrôles) : bilan et compte de résultat (PDF, Excel), annexe (PDF, Markdown), formulaires 2054, 2055 et 2033-C, impôt sur les sociétés, TVA, impôts locaux, dividendes (2777, IFU), facture électronique d'une vente (`e_invoice` : Factur-X, CII, UBL), données d'e-reporting (`e_reporting` : JSON, CSV), rémunération (PDF, CSV), indicateurs financiers (CSV, Excel), balance âgée, balance auxiliaire, journal et résultat analytique (Excel), prévision de trésorerie (CSV, droit `banking:read` en plus), vue de groupe (CSV, Excel) ; 5 Mo au plus ; droit `reports:export` (et `reports:read` dans chaque filiale lue pour le groupe) |
+| `export_report` | Fichier d'un état, comme son bouton de téléchargement (même service, mêmes contrôles) : bilan et compte de résultat (PDF, Excel), annexe (PDF, Markdown), formulaires 2054, 2055 et 2033-C, impôt sur les sociétés, TVA, impôts locaux, rémunération (PDF, CSV), dividendes et registres légaux (PDF), facture électronique d'une vente (`e_invoice` : Factur-X, CII, UBL), données d'e-reporting (`e_reporting` : JSON, CSV), indicateurs financiers (CSV, Excel), balance âgée, balance auxiliaire, journal et résultat analytique (Excel), prévision de trésorerie (CSV, droit `banking:read` en plus), vue de groupe (CSV, Excel) ; 5 Mo au plus ; droit `reports:export` (et `reports:read` dans chaque filiale lue pour le groupe) |
+| `export_payroll_file` | Bulletin de paie en PDF ou DSN mensuelle d'un mois calculé dans Kledg (norme P26V01, avec ses avertissements), comme les boutons de la page Paie ; la DSN se contrôle avec DSN-val et se dépose par l'utilisateur ; droit `entries:create` |
 | `get_qonto_statements` | Relevés mensuels des comptes Qonto que la société synchronise (liste filtrée par compte, IBAN et période, ou un relevé ; un autre compte de l'organisation Qonto est ignoré ou « introuvable »), sans les liens de fichier de Qonto ; droit `banking:read` |
 | `list_qonto_receipts` | Justificatifs que Qonto détient pour une transaction de la société ; droit `banking:read` |
 | `get_file` | Un document en ressource intégrée : justificatif d'une transaction, PDF d'une facture importée de Qonto, PDF d'un relevé Qonto ; 5 Mo au plus ; droit `banking:read` (justificatif, relevé) ou `entries:read` (facture) |
@@ -272,6 +275,13 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `save_training_origins` | Affecter un compte de produits ou un client à une ligne du cadre C du BPF | `entries:create` | Oui | Oui |
 | `save_payroll_tax` | Saisir les bases annuelles par salarié et les réglages de la taxe sur les salaires d'une année | `entries:create` | Oui | Oui |
 | `prepare_payroll_tax_entry` | Préparer l'écriture de taxe sur les salaires (6311 / 447) en **brouillon** | `entries:create` | Oui (brouillon périmé) | Oui |
+| `create_employee` | Ajouter un salarié avec son identité DSN et un premier contrat ; NIR déjà utilisé refusé (409) | `entries:create` | Non | Non |
+| `update_employee` | Modifier un salarié et l'un de ses contrats (fin, motif, salaire, temps de travail, taux de prélèvement, codes DSN) | `entries:create` | Oui | Oui |
+| `save_payroll_settings` | Réglages de la paie et de la DSN (établissement, contact, URSSAF, groupe AGIRC-ARRCO, IBAN, code risque AT, effectifs des cinq années précédentes) | `entries:create` | Oui | Oui |
+| `save_pay_elements` | Éléments variables d'un contrat pour un mois (absences, heures supplémentaires par semaine, prime, avantage en nature, acompte, congés, indemnité de fin de CDD) | `entries:create` | Oui | Oui |
+| `compute_pay_period` | Calculer les bulletins d'un mois avec `@kledg/law`, dans l'ordre des mois ; refusé sur un mois clos, importé ou suivi d'un autre | `entries:create` | Oui | Oui |
+| `delete_pay_period` | Supprimer les bulletins du dernier mois ouvert | `entries:create` | Oui | Non |
+| `prepare_payroll_entry` | Préparer l'écriture de paie du mois en **brouillon** (référence `PAIE-<mois>`) | `entries:create` | Oui (brouillon périmé) | Oui |
 | `save_local_taxes` | Saisir l'avis de CFE (total, acompte, date, note), la cotisation minimum de la commune (plancher du plafonnement), les ajustements de la valeur ajoutée de la CVAE et les cases des formulaires de CVAE (D0, G, H, M0 / J0) d'une année | `entries:create` | Oui | Oui |
 | `prepare_cfe_entry` | Préparer l'écriture de CFE (acompte ou solde, 63511 / 512 ou 63511 / 447) en **brouillon** ; inchangée si elle correspond, jamais si elle est validée | `entries:create` | Oui (brouillon périmé) | Oui |
 | `record_dividend_distribution` | Enregistrer (`create`) ou remplacer (`update`) une distribution de dividendes : exercice, date de la décision, dividende brut de chaque associé (personne physique ou morale, résident ou non, dispense, taux conventionnel) ; rien n'est comptabilisé, l'affectation du résultat crédite le 457 | `entries:create` | Oui | Non |
@@ -279,6 +289,11 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `prepare_2777_entry` | Préparer l'écriture de paiement de la 2777 d'un mois (4422, 4423 / 512) en **brouillon** ; inchangée si elle correspond, jamais si elle est validée | `entries:create` | Oui (brouillon périmé) | Oui |
 | `save_e_invoicing_settings` | Saisir l'effectif, la catégorie choisie, l'appartenance à un assujetti unique et la plateforme agréée choisie | `settings:update` | Non | Oui |
 | `record_e_invoice_status` | Enregistrer un statut de facture électronique lu sur la plateforme agréée (`record`), ou supprimer un statut saisi (`delete`) ; ne transmet rien | `entries:update` | Oui (`delete`) | Non |
+| `record_share_movement` | Inscrire un mouvement au registre des mouvements de titres au numéro suivant (souscription, cession, donation, succession, nantissement, mainlevée, annulation) ; le tableau du capital et le capital social suivent le registre | `settings:update` | Non | Non |
+| `open_share_register` | Ouvrir le registre à partir du tableau du capital (un mouvement d'ouverture par associé) | `settings:update` | Non | Non |
+| `record_company_decision` | Inscrire une décision au registre des décisions, texte figé : approbation des comptes (depuis la page Approbation), distribution, capital, président, convention, siège, agrément, autre | `settings:update` | Non | Non |
+| `save_beneficial_owner_controls` | Remplacer les contrôles datés des bénéficiaires effectifs que le registre ne dit pas (droits de vote, détention indirecte, contrôle par d'autres moyens, représentant légal, nationalité) | `settings:update` | Oui | Oui |
+| `record_beneficial_owner_declaration` | Noter le dépôt d'une déclaration des bénéficiaires effectifs (fige ce qui a été déclaré) ou retirer cette note ; ne dépose rien | `settings:update` | Oui | Oui |
 | `save_corporate_tax_inputs` | Saisir ce que les comptes ne disent pas pour l'impôt sur les sociétés (capital libéré, 75 % de personnes physiques, déficits reportables, lignes à la main, acomptes versés) | `entries:create` | Oui | Oui |
 | `record_tax_filing` | Enregistrer le dépôt d'une déclaration de TVA ou d'impôt sur les sociétés (date, montants), ou retirer cet enregistrement ; ne dépose ni ne paie. L'échéance n'étant plus rappelée (et les périodes clôturées si la clôture automatique après la TVA est active), **toujours approuvé dans Kledg** à ce niveau (aperçu avec ce qui est enregistré aujourd'hui) | `entries:create` | Oui | Oui |
 | `save_depreciation_record` | Enregistrer l'amortissement d'une période (un enregistrement, pas une écriture) ou le lier à une écriture | `entries:create` (enregistrer ; `entries:update` pour remplacer), `entries:update` (lier) | Oui | Oui |
@@ -309,6 +324,8 @@ L'assistant agit comme vous, dans la limite de votre rôle dans chaque société
 | `create_bank_account` | Ajouter un compte bancaire manuel, alimenté par relevés | `banking:manage` | Non |
 | `sync_bank` | Synchroniser une connexion (Qonto, Revolut, Ponto) avec ce que le prestataire détient ; jamais de nouvelle actualisation Ponto, limite d'appels par société | `banking:reconcile` | Non |
 | `import_statement` | Importer un relevé (CSV, Excel, OFX/QFX, camt.053) envoyé en base64 (5 Mo au plus) ; l'aperçu est l'analyse, doublons exacts et probables compris | `banking:reconcile` | Oui |
+| `close_pay_period` | Clôturer la paie d'un mois (les bulletins ne changent plus), dans l'ordre des mois | `entries:create` | Oui |
+| `import_dsn` | Importer la DSN mensuelle d'un mois passé (texte du fichier) : salariés, contrats et mois clos de source DSN avec leurs cumuls ; l'aperçu lit le fichier | `entries:create` | Oui |
 | `create_account` | Créer un compte, subdivision d'un compte existant de l'exercice | `ledger:manage` | Non |
 | `create_journal` | Créer un journal | `ledger:manage` | Non |
 | `create_fixed_asset` | Créer une immobilisation et son plan d'amortissement (contrôles PCG) | `ledger:manage` | Non |
@@ -344,6 +361,7 @@ L'assistant agit comme vous, dans la limite de votre rôle dans chaque société
 | `write_off_invoice` | Passer en perte le reste impayé d'une facture de vente comptabilisée (écriture validée) : perte au 6541 ou 6544, TVA collectée récupérée (CGI art. 272, 1 ; CIBS art. L214-14 à compter de 2027) sous ses conditions, écriture en brouillon au journal OD ; action `cancel` pour supprimer ce brouillon | `entries:create` | Oui |
 | `delete_tiers` | Supprimer un client ou un fournisseur sans facture | `entries:delete` | Oui |
 | `delete_dividend_items` | Supprimer un paiement de dividende et son brouillon (refusé une fois l'écriture validée) ou une distribution sans paiement | `entries:create` | Oui |
+| `cancel_register_entry` | Annuler la dernière inscription du registre des mouvements de titres (le tableau du capital suit) ou du registre des décisions ; une inscription plus ancienne se corrige par une nouvelle | `settings:update` | Oui |
 | `delete_budget_items` | Supprimer un budget ou une ligne | `budgets:manage` | Oui |
 | `delete_year_end_items` | Supprimer une provision, une évaluation ou une subvention, avec leurs brouillons | `entries:delete` | Oui |
 | `manage_expense_report` | Soumettre, renvoyer, valider, rouvrir une note de frais, la comptabiliser (brouillon) ou l'annuler, constater son remboursement, la supprimer ; paiements candidats (lecture) | `expenses:submit`, `expenses:validate`, `entries:create`, `entries:delete` ou `entries:update` selon l'action, comme les routes | Oui (sauf la lecture) |
@@ -458,6 +476,7 @@ Ce que l'assistant peut faire de chaque fonctionnalité récente (L : lecture, 
 | Impôts locaux ([impôts locaux](impots-locaux.md)) | `get_local_taxes`, `export_report` (PDF, CSV) | `save_local_taxes`, `prepare_cfe_entry` (brouillon) | | Payer (sur impots.gouv.fr) |
 | Facturation électronique ([facturation électronique](facturation-electronique.md)) | `get_e_invoicing`, `get_e_invoice`, `export_report` (`e_invoice`, `e_reporting`) | `save_e_invoicing_settings`, `record_e_invoice_status` | | Choisir et contracter avec une plateforme agréée, y déposer les factures et les données d'e-reporting |
 | Dividendes ([dividendes](dividendes.md)) | `get_dividends`, `export_report` (2777, IFU en PDF) | `record_dividend_distribution`, `record_dividend_payment`, `prepare_2777_entry` (brouillon) | `delete_dividend_items` | Verser les dividendes (banque), déposer et payer la 2777, déposer l'IFU (sur impots.gouv.fr) |
+| Registres légaux ([registres](registres.md)) | `get_registers`, `export_report` (registres, ordre de mouvement, bénéficiaires effectifs en PDF) | `record_share_movement`, `open_share_register`, `record_company_decision`, `save_beneficial_owner_controls`, `record_beneficial_owner_declaration` | `cancel_register_entry` | Signer les décisions et ordres de mouvement, déposer la déclaration des bénéficiaires effectifs (guichet unique) |
 | Suivi des déclarations ([échéances](echeances.md)) | `list_declarations_status` | `mark_declaration` | | Joindre une pièce Qonto |
 | Indicateurs financiers, SIG et ratios ([indicateurs](indicateurs-financiers.md)) | `get_sig`, `get_financial_ratios`, `get_monthly_pnl`, `export_report` (CSV, Excel) | | | Widgets |
 | Provisions et dépréciations ([provisions](provisions-et-subventions.md)) | `get_year_end_inventory`, `list_doubtful_receivables` | `create_provision`, `update_provision`, `record_provision_assessment`, `reclassify_doubtful_receivable` (416, brouillon) | `delete_year_end_items` | |
@@ -482,9 +501,9 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 
 | | Gestionnaires | Couverts par un outil | Exclus |
 | --- | --- | --- | --- |
-| Qui modifient des données (POST, PUT, PATCH, DELETE) | 252 | 202 | 50 |
-| Lectures (GET) | 192 | 159 | 33 |
-| Total | 444 | 361 | 83 |
+| Qui modifient des données (POST, PUT, PATCH, DELETE) | 261 | 211 | 50 |
+| Lectures (GET) | 197 | 164 | 33 |
+| Total | 458 | 375 | 83 |
 
 ### Exclusions
 
@@ -691,6 +710,15 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `PUT /api/companies/[id]/e-invoicing` | settings:update | `save_e_invoicing_settings` (B) |
 | `GET /api/companies/[id]/e-invoicing/e-reporting` | reports:read | `get_e_invoicing` (L) |
 | `GET /api/companies/[id]/e-invoicing/e-reporting/export` | reports:export | `export_report` (L) |
+| `GET /api/companies/[id]/registers` | reports:read | `get_registers` (L) |
+| `POST /api/companies/[id]/registers/movements` | settings:update | `record_share_movement` (B) |
+| `DELETE /api/companies/[id]/registers/movements/[movementId]` | settings:update | `cancel_register_entry` (CT) |
+| `POST /api/companies/[id]/registers/open` | settings:update | `open_share_register` (B) |
+| `POST /api/companies/[id]/registers/decisions` | settings:update | `record_company_decision` (B) |
+| `DELETE /api/companies/[id]/registers/decisions/[decisionId]` | settings:update | `cancel_register_entry` (CT) |
+| `PUT /api/companies/[id]/registers/beneficial-owners/controls` | settings:update | `save_beneficial_owner_controls` (B) |
+| `PUT /api/companies/[id]/registers/beneficial-owners/declarations` | settings:update | `record_beneficial_owner_declaration` (B) |
+| `GET /api/companies/[id]/registers/export` | reports:export | `export_report` (L) |
 | `PUT /api/companies/[id]/local-taxes` | entries:create | `save_local_taxes` (B) |
 | `GET /api/companies/[id]/vat-deduction` | reports:read | `get_vat_deduction_coefficient` (L) |
 | `PUT /api/companies/[id]/vat-deduction` | entries:create | `save_vat_deduction_settings` (B) |
@@ -700,6 +728,20 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `PUT /api/companies/[id]/training-report` | entries:create | `save_training_report` (B) |
 | `PUT /api/companies/[id]/training-report/origins` | entries:create | `save_training_origins` (B) |
 | `GET /api/companies/[id]/training-report/export` | reports:export | `export_report` (L) |
+| `DELETE /api/companies/[id]/payroll/periods` | entries:create | `delete_pay_period` (B) |
+| `GET /api/companies/[id]/payroll/dsn` | entries:create | `export_payroll_file` (L) |
+| `POST /api/companies/[id]/payroll/dsn` | entries:create | `import_dsn` (CT) |
+| `PUT /api/companies/[id]/payroll/elements` | entries:create | `save_pay_elements` (B) |
+| `GET /api/companies/[id]/payroll/employees` | entries:create | `get_payroll` (L) |
+| `PATCH /api/companies/[id]/payroll/employees` | entries:create | `update_employee` (B) |
+| `POST /api/companies/[id]/payroll/employees` | entries:create | `create_employee` (B) |
+| `POST /api/companies/[id]/payroll/entries` | entries:create | `prepare_payroll_entry` (B) |
+| `GET /api/companies/[id]/payroll/payslips` | entries:create | `export_payroll_file` (L) |
+| `GET /api/companies/[id]/payroll/periods` | entries:create | `get_payroll` (L) |
+| `PUT /api/companies/[id]/payroll/periods` | entries:create | `compute_pay_period` (B) |
+| `POST /api/companies/[id]/payroll/periods/close` | entries:create | `close_pay_period` (CT) |
+| `GET /api/companies/[id]/payroll/settings` | entries:create | `get_payroll` (L) |
+| `PUT /api/companies/[id]/payroll/settings` | entries:create | `save_payroll_settings` (B) |
 | `GET /api/companies/[id]/payroll-tax` | reports:read | `get_payroll_tax` (L) |
 | `PUT /api/companies/[id]/payroll-tax` | entries:create | `save_payroll_tax` (B) |
 | `POST /api/companies/[id]/payroll-tax/entries` | entries:create | `prepare_payroll_tax_entry` (B) |

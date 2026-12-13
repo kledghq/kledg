@@ -44,10 +44,12 @@ Chaque page renvoie à son guide sur le site.
 - [Prévision de trésorerie](prevision-tresorerie.md) : solde bancaire projeté, sources de la prévision, seuil d'alerte
 - [Indicateurs financiers](indicateurs-financiers.md) : SIG, CAF, BFR, trésorerie nette, ratios, avec leurs comptes
 - [Provisions et subventions](provisions-et-subventions.md) : provisions, dépréciations, subventions d'investissement, travaux de clôture
+- [Registres légaux](registres.md) : registre des mouvements de titres, bénéficiaires effectifs, registre des décisions
 - [Approbation des comptes](approbation-des-comptes.md) : documents d'approbation selon la forme juridique, dépôt
 - [Annexe, méthodes comptables et formulaires 2054, 2055, 2033-C](annexe-et-2054.md) : annexe selon la catégorie de taille, registre des méthodes, tableaux des immobilisations et des amortissements
 - [Facturation électronique](facturation-electronique.md) : Factur-X, CII et UBL des ventes, mentions de la réforme, statuts du cycle de vie, e-reporting, catégorie et calendrier ; rien n'est transmis
 - [Rémunération et dividendes](remuneration-dividendes.md) : simulation indicative rémunération, dividendes ou mixte, scénarios enregistrés
+- [Paie (brouillon)](paie.md) : salariés, bulletins d'un mois complet calculés avec `@kledg/law`, écriture de paie en brouillon
 - [Organisme de formation](organisme-de-formation.md) : exonération de TVA, coefficient de déduction, bilan pédagogique et financier, taxe sur les salaires
 - [Déclarations de TVA](declarations-tva.md) : CA3 et CA12, lignes et cases, liquidation
 - [Impôt sur les sociétés](impot-societes.md) : résultat fiscal, taux, acomptes, écritures

@@ -1,0 +1,67 @@
+/**
+ * Payroll settings of a company (docs/paie.md): the establishment the DSN
+ * declares, its contact, the organisms paid (URSSAF, AGIRC-ARRCO) and the
+ * annual headcounts of the five previous years that decide the thresholds
+ * of CSS art. L130-1, II. One row per company, created on first save.
+ */
+
+import { prisma } from '@/lib/prisma'
+import { NotFoundError } from '@/lib/accounting/errors'
+import { writeAuditLog } from '@/lib/audit'
+import { PayrollSettingsBodySchema, type PayrollSettingsBody } from './schemas'
+
+export interface PayrollSettingsView {
+  establishmentId: string | null
+  contactName: string | null
+  contactEmail: string | null
+  contactPhone: string | null
+  urssafId: string | null
+  pensionId: string | null
+  paymentIban: string | null
+  accidentRiskCode: string | null
+  previousHeadcounts: number[]
+  establishments: Array<{ id: string; siret: string; name: string | null; isMain: boolean }>
+}
+
+const SELECT = { establishmentId: true, contactName: true, contactEmail: true, contactPhone: true, urssafId: true, pensionId: true, paymentIban: true, accidentRiskCode: true, previousHeadcounts: true } as const
+
+export async function loadPayrollSettings(companyId: string): Promise<PayrollSettingsView> {
+  const [row, establishments] = await Promise.all([
+    prisma.payrollSettings.findUnique({ where: { companyId }, select: SELECT }),
+    prisma.establishment.findMany({ where: { companyId, isActive: true }, select: { id: true, siret: true, name: true, isMain: true }, orderBy: [{ isMain: 'desc' }, { siret: 'asc' }], take: 100 }),
+  ])
+  return {
+    establishmentId: row?.establishmentId ?? null,
+    contactName: row?.contactName ?? null,
+    contactEmail: row?.contactEmail ?? null,
+    contactPhone: row?.contactPhone ?? null,
+    urssafId: row?.urssafId ?? null,
+    pensionId: row?.pensionId ?? null,
+    paymentIban: row?.paymentIban ?? null,
+    accidentRiskCode: row?.accidentRiskCode ?? null,
+    previousHeadcounts: row?.previousHeadcounts ?? [],
+    establishments,
+  }
+}
+
+export async function savePayrollSettings(companyId: string, input: PayrollSettingsBody): Promise<PayrollSettingsView> {
+  const body = PayrollSettingsBodySchema.parse(input)
+  if (body.establishmentId) {
+    const establishment = await prisma.establishment.findFirst({ where: { id: body.establishmentId, companyId }, select: { id: true } })
+    if (!establishment) throw new NotFoundError('Établissement introuvable')
+  }
+  const data = {
+    establishmentId: body.establishmentId,
+    contactName: body.contactName ?? null,
+    contactEmail: body.contactEmail ?? null,
+    contactPhone: body.contactPhone ?? null,
+    urssafId: body.urssafId ?? null,
+    pensionId: body.pensionId ?? null,
+    paymentIban: body.paymentIban ?? null,
+    accidentRiskCode: body.accidentRiskCode ?? null,
+    previousHeadcounts: body.previousHeadcounts,
+  }
+  await prisma.payrollSettings.upsert({ where: { companyId }, create: { companyId, ...data }, update: data, select: { id: true } })
+  await writeAuditLog('info', 'Payroll settings saved', { action: 'SAVE_PAYROLL_SETTINGS', companyId })
+  return loadPayrollSettings(companyId)
+}

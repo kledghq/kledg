@@ -11,6 +11,7 @@
  * | Approval, filing of the accounts | Approval pack (lib/approval) | approved, filed with the greffe | filed |
  * | CFE, CFE acompte | Avis entered (lib/local-taxes) | not due when the avis says zero | nothing |
  * | Payment of the dividends (dividendes-paiement) | Payments recorded (lib/dividends) | paid on the last payment once the whole distribution is paid; the amount withheld of each 2777 | paid |
+ * | Change of the beneficial owners (beneficiaires-effectifs) | Declaration recorded (lib/registers) | filed on the day recorded | filed |
  */
 
 import { vatPaymentDay } from '@kledg/law'
@@ -54,6 +55,8 @@ export interface SourceData {
   dividendDistributions?: ReadonlyMap<string, { totalCents: number; paidCents: number; lastPaidOn: string | null }>
   /** By month (yyyy-mm): the amount withheld that the 2777 declares. */
   dividend2777?: ReadonlyMap<string, number>
+  /** By day of the change of the beneficial owners (lib/registers): the day its declaration was filed. */
+  beneficialOwnerDeclarations?: ReadonlyMap<string, string>
 }
 
 const keyOf = (id: string) => id.slice(id.indexOf(':') + 1)
@@ -129,6 +132,10 @@ export function sourceFactsOf(deadline: Pick<Deadline, 'id' | 'ruleId'>, data: S
       if (amount === undefined) return null
       // The amount to declare comes from the payments; filing and paying the 2777 stay the user's acts, recorded in the tracker
       return { source: 'dividends', amountCents: amount, locked: [], page: 'dividendes', pageLabel: 'Dividendes' }
+    }
+    case 'beneficiaires-effectifs': {
+      if (!data.beneficialOwnerDeclarations) return null
+      return { source: 'registers', filedOn: data.beneficialOwnerDeclarations.get(key) ?? null, locked: ['filedOn'], page: 'registres#beneficiaires', pageLabel: 'Registres légaux' }
     }
     default:
       return null

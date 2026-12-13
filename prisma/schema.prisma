@@ -151,11 +151,11 @@ model Company {
   updatedAt                  DateTime          @updatedAt
 
   // Relations
-  address                    Address?                    @relation("CompanyAddress", fields: [addressId], references: [id], onDelete: SetNull)
-  headquartersAddress        Address?                    @relation("CompanyHeadquartersAddress", fields: [headquartersAddressId], references: [id], onDelete: SetNull)
-  ownedAddresses             Address[]                   @relation("CompanyOwnedAddresses") // Adresses appartenant à la société
-  shareholders               Shareholder[]               @relation("CompanyShareholders") // Actionnaires de cette société
-  shareholdings              Shareholder[]               @relation("CompanyAsShareholder") // Sociétés dont cette société est actionnaire
+  address                    Address?                     @relation("CompanyAddress", fields: [addressId], references: [id], onDelete: SetNull)
+  headquartersAddress        Address?                     @relation("CompanyHeadquartersAddress", fields: [headquartersAddressId], references: [id], onDelete: SetNull)
+  ownedAddresses             Address[]                    @relation("CompanyOwnedAddresses") // Adresses appartenant à la société
+  shareholders               Shareholder[]                @relation("CompanyShareholders") // Actionnaires de cette société
+  shareholdings              Shareholder[]                @relation("CompanyAsShareholder") // Sociétés dont cette société est actionnaire
   accounts                   Account[]
   journals                   Journal[]
   accountingEntries          AccountingEntry[]
@@ -173,7 +173,7 @@ model Company {
   balanceSheetLineConfigs    BalanceSheetLineConfig[]
   incomeStatementLineConfigs IncomeStatementLineConfig[]
   fixedAssetDepreciations    FixedAssetDepreciation[]
-  organization               Organization?               @relation("CompanyOrganization")
+  organization               Organization?                @relation("CompanyOrganization")
   aiAccessGrants             AiAccessGrantCompany[]
   mcpConfirmations           McpConfirmation[]
   mcpPendingActions          McpPendingAction[]
@@ -198,8 +198,8 @@ model Company {
   subscriptionDecisions      SubscriptionDecision[]
   managementFeeConventions   ManagementFeeConvention[]
   managementFeeSubsidiaryOf  ManagementFeeSubsidiary[]
-  managementFeeBillings      ManagementFeeBilling[]      @relation("ManagementFeeBillingHolding")
-  managementFeeBilled        ManagementFeeBilling[]      @relation("ManagementFeeBillingSubsidiary")
+  managementFeeBillings      ManagementFeeBilling[]       @relation("ManagementFeeBillingHolding")
+  managementFeeBilled        ManagementFeeBilling[]       @relation("ManagementFeeBillingSubsidiary")
   provisions                 Provision[]
   provisionAssessments       ProvisionAssessment[]
   closingExchangeRates       ClosingExchangeRate[]
@@ -224,6 +224,17 @@ model Company {
   dividendDistributions      DividendDistribution[]
   dividendPayments           DividendPayment[]
   eInvoiceStatusEvents       EInvoiceStatusEvent[]
+  employees                  Employee[]
+  employmentContracts        EmploymentContract[]
+  payrollPeriods             PayrollPeriod[]
+  payslips                   Payslip[]
+  payElements                PayElement[]
+  payrollSettings            PayrollSettings?
+  dsnFiles                   DsnFile[]
+  shareMovements             ShareMovement[]
+  companyDecisions           CompanyDecision[]
+  beneficialOwnerControls    BeneficialOwnerControl[]
+  beneficialOwnerDecls       BeneficialOwnerDeclaration[]
   invitations                CompanyInvitation[]
   ledgerSeals                LedgerSeal[]
   receiptFiles               ReceiptFile[]
@@ -257,6 +268,7 @@ model Establishment {
   company          Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   address          Address?           @relation(fields: [addressId], references: [id], onDelete: SetNull)
   taxRegimeHistory TaxRegimeHistory[] // Historique des régimes fiscaux pour cet établissement
+  payrollSettings  PayrollSettings[]
 
   @@index([companyId])
   @@index([siret])
@@ -289,10 +301,15 @@ model Shareholder {
   updatedAt            DateTime        @updatedAt
 
   // Relations
-  company            Company  @relation("CompanyShareholders", fields: [companyId], references: [id], onDelete: Cascade)
-  companyShareholder Company? @relation("CompanyAsShareholder", fields: [companyShareholderId], references: [id], onDelete: SetNull)
-  person             Person?  @relation(fields: [personId], references: [id], onDelete: SetNull)
+  company            Company         @relation("CompanyShareholders", fields: [companyId], references: [id], onDelete: Cascade)
+  companyShareholder Company?        @relation("CompanyAsShareholder", fields: [companyShareholderId], references: [id], onDelete: SetNull)
+  person             Person?         @relation(fields: [personId], references: [id], onDelete: SetNull)
+  /// Movements of the share register (lib/registers) debiting or crediting this holder's account.
+  movementsFrom      ShareMovement[] @relation("ShareMovementFrom")
+  movementsTo        ShareMovement[] @relation("ShareMovementTo")
 
+  /// Target of the composite foreign keys of share_movements: a movement only names holders of its company.
+  @@unique([id, companyId])
   @@index([companyId])
   @@index([companyShareholderId])
   @@index([personId])
@@ -334,6 +351,7 @@ model FiscalYear {
   annexeNote               AnnexeNote?
   trainingReports          TrainingReport[]
   dividendDistributions    DividendDistribution[]
+  companyDecisions         CompanyDecision[]
 
   @@unique([companyId, year])
   /// Target of composite foreign keys that keep a child row in the company of its fiscal year (budgets).
@@ -1178,11 +1196,12 @@ model Person {
   updatedAt       DateTime  @updatedAt
 
   // Relations
-  address          Address?          @relation(fields: [addressId], references: [id], onDelete: SetNull)
-  shareholders     Shareholder[] // Link to shareholders (type PHYSICAL)
-  expenseClaimants ExpenseClaimant[]
-  company          Company?          @relation(fields: [companyId], references: [id])
-  companyId        String?
+  address                 Address?                 @relation(fields: [addressId], references: [id], onDelete: SetNull)
+  shareholders            Shareholder[] // Link to shareholders (type PHYSICAL)
+  expenseClaimants        ExpenseClaimant[]
+  beneficialOwnerControls BeneficialOwnerControl[]
+  company                 Company?                 @relation(fields: [companyId], references: [id])
+  companyId               String?
 
   @@unique([companyId, email])
   @@index([email])
@@ -3446,6 +3465,240 @@ model PayrollTaxYear {
   @@map("payroll_tax_years")
 }
 
+/// Payroll (docs/paie.md): an employee of the company, with the identity
+/// the DSN declares (NIR, birth, address). The NIR is personal data that only
+/// payroll readers see (lib/payroll/permissions.ts).
+model Employee {
+  id              String    @id @default(cuid())
+  companyId       String
+  firstName       String
+  /// Nom de famille.
+  lastName        String
+  /// Nom d'usage, when it differs.
+  usageName       String?
+  jobTitle        String?
+  /// Matricule.
+  employeeNumber  String?
+  /// NIR without its key (13 characters, 2A/2B for Corsica).
+  nir             String?
+  birthDate       DateTime? @db.Date
+  birthPlace      String?
+  /// Department of birth (2 or 3 characters, 99 abroad).
+  birthDepartment String?
+  /// ISO 3166 code of the country of birth.
+  birthCountry    String?
+  addressLine     String?
+  postalCode      String?
+  city            String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  company   Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contracts EmploymentContract[]
+  payslips  Payslip[]
+
+  @@unique([companyId, nir])
+  @@index([companyId])
+  @@map("employees")
+}
+
+/// Payroll: the employment contract a payslip is computed from (kind,
+/// cadre or not, monthly gross pay, working time, rate of the prélèvement
+/// à la source sent by the administration) and what the DSN declares of it.
+model EmploymentContract {
+  id                 String    @id @default(cuid())
+  companyId          String
+  employeeId         String
+  /// permanent (CDI), fixed_term (CDD) or corporate_officer (mandat social of an officer affiliated as an employee, CSS art. L311-3).
+  kind               String    @default("permanent")
+  /// Cadre (AGIRC-ARRCO executive: APEC, prévoyance des cadres).
+  executive          Boolean   @default(false)
+  startDate          DateTime  @db.Date
+  endDate            DateTime? @db.Date
+  monthlyGross       Decimal   @db.Decimal(15, 2)
+  /// Contractual working time over the legal one, 1 for full time.
+  workingTimeShare   Decimal   @default(1) @db.Decimal(5, 4)
+  /// Personalised rate of the prélèvement à la source, basis points; null: the default rate (CGI art. 204 H, III).
+  withholdingRateBp  Int?
+  /// Numéro du contrat declared in the DSN (S21.G00.40.009).
+  contractNumber     String?
+  /// Statut conventionnel (S21.G00.40.002), code of the DSN norm.
+  conventionalStatus String?
+  /// PCS-ESE code of the job (S21.G00.40.004).
+  pcsEse             String?
+  /// IDCC of the collective agreement (S21.G00.40.017), 9999 without one.
+  idcc               String?
+  /// Motif de la rupture (S21.G00.62.002), code of the DSN norm, when the contract ended.
+  endReason          String?
+  /// Motif de recours of a CDD (S21.G00.40.021).
+  fixedTermReason    String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee    Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  payslips    Payslip[]
+  payElements PayElement[]
+
+  @@index([companyId])
+  @@index([employeeId])
+  @@map("employment_contracts")
+}
+
+/// Payroll: what the DSN of the company needs beyond its establishments
+/// (contact, organisms it pays) and the headcounts of the five previous
+/// years (CSS art. L130-1, II).
+model PayrollSettings {
+  id                 String   @id @default(cuid())
+  companyId          String   @unique
+  /// Establishment declared (S21.G00.11); null: the main one.
+  establishmentId    String?
+  contactName        String?
+  contactEmail       String?
+  contactPhone       String?
+  /// SIRET of the URSSAF the contributions are paid to (S21.G00.20.001).
+  urssafId           String?
+  /// SIRET of the AGIRC-ARRCO group the pension institution belongs to (S21.G00.20.001).
+  pensionId          String?
+  /// IBAN debited for the payments the DSN orders (S21.G00.20.004).
+  paymentIban        String?
+  /// Code risque accident du travail of the establishment (S21.G00.40.040, table RAT).
+  accidentRiskCode   String?
+  /// Annual headcounts of the five previous calendar years, most recent first.
+  previousHeadcounts Int[]    @default([])
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  establishment Establishment? @relation(fields: [establishmentId], references: [id], onDelete: SetNull)
+
+  @@index([establishmentId])
+  @@map("payroll_settings")
+}
+
+/// Payroll: a month of pay of the company, with the values @kledg/law takes
+/// as inputs (notified AT/MP rate, local versement mobilité rate, headcount).
+/// `closed` freezes its payslips; `dsn` months come from an imported DSN and
+/// only give the year-to-date amounts of the months after them.
+model PayrollPeriod {
+  id                 String    @id @default(cuid())
+  companyId          String
+  /// First day of the month.
+  month              DateTime  @db.Date
+  /// kledg (computed) or dsn (imported).
+  source             String    @default("kledg")
+  /// open or closed.
+  status             String    @default("open")
+  closedAt           DateTime?
+  /// Annual headcount of the employer (CSS art. L130-1, I).
+  headcount          Int       @default(1)
+  /// AT/MP rate notified to the establishment, basis points.
+  accidentRateBp     Int?
+  /// Versement mobilité rate voted by the mobility authority, basis points; 0: none.
+  mobilityRateBp     Int       @default(0)
+  /// Population of the mobility area, for the highest rate allowed (CGCT art. L2333-67).
+  mobilityPopulation Int?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payslips Payslip[]
+
+  @@unique([companyId, month])
+  @@index([companyId])
+  @@map("payroll_periods")
+}
+
+/// Payroll: the variable elements of a contract for a month, entered
+/// before the payslip is computed (absences, overtime by week, bonus,
+/// benefits in kind, advance, paid leave taken).
+model PayElement {
+  id               String   @id @default(cuid())
+  companyId        String
+  contractId       String
+  /// First day of the month.
+  month            DateTime @db.Date
+  /// Unpaid hours of absence, deducted from the pay.
+  absenceHours     Decimal  @default(0) @db.Decimal(7, 2)
+  /// Calendar days of these absences, that reduce the ceiling (CSS art. R242-2).
+  absenceDays      Int      @default(0)
+  /// Overtime or complementary hours of each week of the month.
+  weeklyOvertime   Json     @default("[]")
+  bonus            Decimal  @default(0) @db.Decimal(15, 2)
+  benefitInKind    Decimal  @default(0) @db.Decimal(15, 2)
+  /// Advance paid during the month, deducted from the net pay.
+  advance          Decimal  @default(0) @db.Decimal(15, 2)
+  leaveDaysTaken   Decimal  @default(0) @db.Decimal(5, 2)
+  /// The end-of-contract indemnity of a CDD is owed (C. trav. art. L1243-8, L1243-10).
+  endIndemnityOwed Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  company  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contract EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([contractId, month])
+  @@index([companyId])
+  @@map("pay_elements")
+}
+
+/// Payroll: the payslip of a contract for a period, computed by
+/// lib/payroll/compute-payslip.ts or read from an imported DSN. `detail` is
+/// the snapshot of its pay items and lines, each with the version and
+/// sources of the rule that gave it, its notes and the year-to-date amounts.
+model Payslip {
+  id                    String   @id @default(cuid())
+  companyId             String
+  payrollPeriodId       String
+  employeeId            String
+  contractId            String
+  gross                 Decimal  @db.Decimal(15, 2)
+  employeeContributions Decimal  @db.Decimal(15, 2)
+  employerContributions Decimal  @db.Decimal(15, 2)
+  taxable               Decimal  @db.Decimal(15, 2)
+  withholding           Decimal  @db.Decimal(15, 2)
+  /// Benefits in kind: in the gross, not paid.
+  benefitsInKind        Decimal  @default(0) @db.Decimal(15, 2)
+  /// Advance already paid, deducted from the net pay.
+  advance               Decimal  @default(0) @db.Decimal(15, 2)
+  netPay                Decimal  @db.Decimal(15, 2)
+  employerCost          Decimal  @db.Decimal(15, 2)
+  detail                Json     @default("{}")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  company       Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payrollPeriod PayrollPeriod      @relation(fields: [payrollPeriodId], references: [id], onDelete: Cascade)
+  employee      Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  contract      EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([payrollPeriodId, contractId])
+  @@index([companyId])
+  @@index([payrollPeriodId])
+  @@index([employeeId])
+  @@index([contractId])
+  @@map("payslips")
+}
+
+/// Payroll: a DSN file imported (a past month) or generated (the month to
+/// declare), kept as it was read or written.
+model DsnFile {
+  id        String   @id @default(cuid())
+  companyId String
+  /// First day of the month declared.
+  month     DateTime @db.Date
+  /// import or export.
+  direction String
+  fileName  String
+  content   String
+  createdAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("dsn_files")
+}
+
 /// Invitation of a person to a company by its administrators (GitHub issue
 /// #13, lib/rbac/company-invitations.service.ts, docs/membres-et-invitations.md).
 /// The emailed link carries a random token; only its SHA-256 is stored. An
@@ -3754,6 +4007,8 @@ model DividendDistribution {
   /// On (fiscalYearId, companyId): the exercice is always one of the company's.
   fiscalYear FiscalYear        @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: Cascade)
   payments   DividendPayment[]
+  /// The entry of the decision in the register of decisions (lib/registers), once inscribed.
+  decision   CompanyDecision?
 
   @@index([companyId])
   @@index([fiscalYearId, companyId])
@@ -3827,4 +4082,148 @@ model EInvoiceStatusEvent {
   @@index([invoiceId, companyId])
   @@index([companyId, occurredOn])
   @@map("e_invoice_status_events")
+}
+
+/// The register of the registered shares of a share company (lib/registers,
+/// docs/registres.md): the comptes-titres the issuer keeps (CMF L211-3,
+/// L211-4, R211-1, R211-2; C. com. L228-1, R228-8), as a chronological list
+/// of movements numbered without gaps. The account of a holder is the
+/// Shareholder row; its number of shares, percentage and capital held are
+/// recomputed from the movements once the register is opened, so the
+/// capital table and the register never disagree. A movement is never
+/// edited: the last one may be cancelled (an input error), the others are
+/// corrected by a new movement.
+model ShareMovement {
+  id                String    @id @default(cuid())
+  companyId         String
+  /// Number in the register (1, 2, 3...), in the order of inscription.
+  number            Int
+  /// Day of the inscription in the accounts: the transfer of ownership (CMF L211-17, C. com. R228-10).
+  date              DateTime
+  /// opening, subscription, transfer, gift, inheritance, pledge, pledge-release or cancellation (lib/registers/share-ledger.ts).
+  kind              String
+  /// Account debited (transferor, holder of a pledge or of cancelled shares); null for an opening or a subscription.
+  fromShareholderId String?
+  /// Account credited; null for a pledge, its release and a cancellation.
+  toShareholderId   String?
+  shares            Int
+  shareCategory     String    @default("ordinaires")
+  firstShareNumber  Int?
+  lastShareNumber   Int?
+  /// Price paid or value of the shares moved (subscription: nominal and premium), euros with cents.
+  amount            Decimal?  @db.Decimal(15, 2)
+  /// Day of the ordre de mouvement signed by the holder (transfer, gift, inheritance).
+  orderDate         DateTime?
+  /// Creditor of a pledge (nantissement du compte-titres, CMF L211-20).
+  pledgee           String?
+  /// A pledge-release: the pledge movement it lifts.
+  releasesId        String?
+  /// The decision of the register of decisions behind it (capital change, approval of a transfer).
+  decisionId        String?
+  note              String?
+  createdById       String?
+  createdAt         DateTime  @default(now())
+
+  company  Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  from     Shareholder?     @relation("ShareMovementFrom", fields: [fromShareholderId, companyId], references: [id, companyId], onDelete: NoAction)
+  to       Shareholder?     @relation("ShareMovementTo", fields: [toShareholderId, companyId], references: [id, companyId], onDelete: NoAction)
+  decision CompanyDecision? @relation(fields: [decisionId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, number])
+  @@index([companyId, date])
+  @@index([fromShareholderId])
+  @@index([toShareholderId])
+  @@index([decisionId])
+  @@map("share_movements")
+}
+
+/// The register of the decisions of the associés (lib/registers): for a
+/// SASU, the decisions of the associé unique "répertoriées dans un registre"
+/// (C. com. L227-9, al. 3), with the agreements of L227-10, al. 4. Numbered
+/// without gaps; the text is frozen when inscribed (blocks of
+/// lib/approval/documents/model.ts). The approval of the accounts and a
+/// distribution of dividends are inscribed from their own pages' data
+/// (fiscalYearId, distributionId), which then no longer change.
+model CompanyDecision {
+  id             String   @id @default(cuid())
+  companyId      String
+  number         Int
+  decidedOn      DateTime
+  /// accounts-approval, dividend-distribution, capital-increase, capital-reduction, president-appointment, president-revocation, regulated-agreement, seat-transfer, share-transfer-approval or other.
+  kind           String
+  title          String
+  /// The decision as inscribed: Block[] (JSON), frozen.
+  blocks         Json     @default("[]")
+  /// The facts of the decision by kind (lib/registers/schemas.ts), JSON.
+  details        Json     @default("{}")
+  fiscalYearId   String?
+  distributionId String?  @unique
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  company      Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear   FiscalYear?           @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: NoAction)
+  distribution DividendDistribution? @relation(fields: [distributionId], references: [id], onDelete: NoAction)
+  movements    ShareMovement[]
+
+  @@unique([companyId, number])
+  /// One approval of the accounts per exercice.
+  @@unique([fiscalYearId, companyId])
+  @@index([companyId, decidedOn])
+  @@map("company_decisions")
+}
+
+/// What the share register cannot tell about the beneficial owners (CMF
+/// L561-2-2, R561-1; lib/registers/beneficial-owners.ts): a natural person
+/// holding more than the threshold of the votes or, indirectly, of the
+/// capital through holders Kledg does not know, controlling the company by
+/// other means (C. com. L233-3, I, 3° and 4°), or its legal representative
+/// when no one else qualifies. Dated, so the history is kept.
+model BeneficialOwnerControl {
+  id          String    @id @default(cuid())
+  companyId   String
+  personId    String?
+  name        String
+  /// votes, indirect-capital, de-facto-control, appointment-power, legal-representative, or identity (no criterion: completes the identity of a beneficial owner the register gives).
+  criterion   String
+  /// Share held, in basis points, for votes and indirect-capital.
+  percentBp   Int?
+  description String?
+  /// Nationality of the person (CMF R561-56, 2°, a), which the company record does not hold.
+  nationality String?
+  startedOn   DateTime
+  endedOn     DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  person  Person? @relation(fields: [personId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([personId])
+  @@map("beneficial_owner_controls")
+}
+
+/// A declaration of the beneficial owners filed at the registry through the
+/// guichet unique (CMF L561-46, R561-55): the change it declares (the day the
+/// beneficial owners changed), what was declared, frozen, and the day it
+/// was filed. Kledg never files: the user records it here.
+model BeneficialOwnerDeclaration {
+  id          String   @id @default(cuid())
+  companyId   String
+  /// First day of the beneficial owners declared.
+  effectiveOn DateTime
+  /// The beneficial owners as declared (JSON).
+  owners      Json     @default("[]")
+  declaredOn  DateTime
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, effectiveOn])
+  @@map("beneficial_owner_declarations")
 }

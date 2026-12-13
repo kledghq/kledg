@@ -27,6 +27,7 @@ push the tag), then `pnpm add -E @kledg/law@X.Y.Z` here, with what uses it.
 | `franchiseEligibility` | Franchise en base de TVA (CGI 293 B, then CIBS L233-3/9/10) | not yet |
 | `ca3Periodicity` | CA3 periodicity (CGI 287, 2025-2026 and 2027 versions) | `lib/deadlines/engine.ts` (`vatFilingAt`): the 2027 thresholds, monthly or quarterly CA3 and the threshold notes. 2026 periods keep the company's setting (annual VAT under 4 000 €, which Kledg does not compute) |
 | `corporateTax` | IS rates (CGI 219, 1657) | not yet; cross-checked with `lib/corporate-tax` |
+| Payroll: `socialSecurityCeiling`, `periodCeiling`, `cappedBase`, contributions of `paie-cotisations`, `complementaryPension`, `executiveDeathCover`, `unemploymentInsurance`, `trainingContribution`, `apprenticeshipTax`, the general reduction, `defaultWithholding` | Every line of a payslip ([paie.md](paie.md)) | `lib/payroll/compute-payslip.ts`: the payroll draft holds no rate, ceiling or threshold of its own |
 
 Every function takes `asOf` and returns `{ applicable: true, version, sources,
 ... }`, or `{ applicable: false, asOf }` before the first version the law

@@ -21,9 +21,11 @@ import { registerCorporateTaxDraftTools } from './corporate-tax'
 import { registerRecordDraftTools } from './records'
 import { registerDividendDraftTools } from './dividends'
 import { registerEInvoicingDraftTools } from './e-invoicing'
+import { registerRegisterDraftTools } from './registers'
 import { registerRemunerationDraftTools } from './remuneration'
 import { registerTrainingDraftTools } from './training'
 import { registerAnalyticsDraftTools } from './analytics'
+import { registerPayrollDraftTools } from './payroll'
 
 export function registerDraftTools(server: McpServer, access: McpAccess, guard: CompanyGuard): void {
   if (!access.canWrite) return
@@ -40,7 +42,9 @@ export function registerDraftTools(server: McpServer, access: McpAccess, guard: 
   registerRecordDraftTools(register)
   registerDividendDraftTools(register)
   registerEInvoicingDraftTools(register)
+  registerRegisterDraftTools(register)
   registerRemunerationDraftTools(register)
   registerTrainingDraftTools(register)
   registerAnalyticsDraftTools(register)
+  registerPayrollDraftTools(register)
 }

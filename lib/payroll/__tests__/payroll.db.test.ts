@@ -1,0 +1,426 @@
+/**
+ * Payroll against PostgreSQL (session mocked, roles from member rows;
+ * skipped without the server). A company with two employees from January
+ * 2026: a non-cadre at 2 500 € and a cadre at 6 000 € (the payslips
+ * themselves are checked by hand in compute-payslip.test.ts); a third hired
+ * on 15 March is paid for 17 days.
+ * - employees created, listed and changed, scoped by company, refused to a
+ *   viewer;
+ * - months computed in order, with the year to date carried over, computed
+ *   again without duplicates, closed, and refused once closed;
+ * - pay elements saved and used;
+ * - the payroll entry as an idempotent draft that balances, refused before
+ *   the month is computed;
+ * - the DSN of a month exported, and past DSN imported as closed months.
+ * Fictitious data.
+ */
+
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+
+const state = await vi.hoisted(async () => {
+  const { useTestDatabase } = await import('@/lib/__tests__/helpers/test-db')
+  useTestDatabase('payroll')
+  return { user: null as null | { id: string; email: string; name: string; role: string | null } }
+})
+
+vi.mock('@/lib/session', () => ({ getCurrentUser: async () => state.user }))
+vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn(async () => {}) }))
+
+import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
+import { seedMembership } from '@/lib/__tests__/helpers/membership'
+import { seedBooks, type Books } from '@/lib/invoices/__tests__/helpers/books'
+import type { EmployeeView } from '../manage-employees.service'
+import type { PayPeriodView } from '../pay-period.service'
+import type { PayrollEntryResult } from '../prepare-payroll-entry.service'
+import type { DsnImportResult } from '../dsn/dsn.service'
+import { computePayslip, type YearToDate } from '../compute-payslip'
+import { writeDsn, type DsnInput } from '../dsn/write-dsn'
+
+const available = await testDatabaseAvailable()
+
+type Handler = (request: Request, context?: { params: Promise<Record<string, string>> }) => Promise<Response>
+type Prisma = typeof import('@/lib/prisma').prisma
+
+let prisma: Prisma
+let routes: {
+  employees: Record<'GET' | 'POST' | 'PATCH', Handler>
+  periods: Record<'GET' | 'PUT' | 'DELETE', Handler>
+  close: Record<'POST', Handler>
+  elements: Record<'PUT', Handler>
+  entries: Record<'POST', Handler>
+  dsn: Record<'GET' | 'POST', Handler>
+  settings: Record<'GET' | 'PUT', Handler>
+  payslips: Record<'GET', Handler>
+}
+
+const USERS = {
+  accountant: { id: 'u-paie-accountant', email: 'compta@paie.test', name: 'Comptable', role: 'user' },
+  viewer: { id: 'u-paie-viewer', email: 'viewer@paie.test', name: 'Associé', role: 'user' },
+  outsider: { id: 'u-paie-outsider', email: 'other@paie.test', name: 'Autre', role: 'user' },
+} as const
+type Who = keyof typeof USERS
+
+let books: Books
+let other: Books
+
+function call(who: Who, handler: Handler, method: string, path: string, body?: unknown, companyId = books.companyId) {
+  state.user = { ...USERS[who] }
+  return handler(
+    new NextRequest(`http://localhost${path}`, { method, ...(body !== undefined ? { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}) }),
+    { params: Promise.resolve({ id: companyId }) },
+  )
+}
+
+const base = (companyId = books.companyId) => `/api/companies/${companyId}/payroll`
+const SETTINGS = { headcount: 3, accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null }
+const compute = (month: string, settings = SETTINGS) => call('accountant', routes.periods.PUT, 'PUT', `${base()}/periods`, { month, settings })
+
+const employee = (firstName: string, lastName: string, contract: Record<string, unknown>, identity: Record<string, unknown> = {}) => ({ firstName, lastName, jobTitle: null, ...identity, contract: { kind: 'permanent', executive: false, startDate: '2025-09-01', ...contract } })
+
+describe.skipIf(!available)('payroll (PostgreSQL)', () => {
+  beforeAll(async () => {
+    await prepareTestDatabase('payroll')
+    ;({ prisma } = await import('@/lib/prisma'))
+    const svc = await import('@/lib/accounting/services/entry-lifecycle.service')
+    routes = {
+      employees: (await import('@/app/api/companies/[id]/payroll/employees/route')) as unknown as typeof routes.employees,
+      periods: (await import('@/app/api/companies/[id]/payroll/periods/route')) as unknown as typeof routes.periods,
+      entries: (await import('@/app/api/companies/[id]/payroll/entries/route')) as unknown as typeof routes.entries,
+      close: (await import('@/app/api/companies/[id]/payroll/periods/close/route')) as unknown as typeof routes.close,
+      elements: (await import('@/app/api/companies/[id]/payroll/elements/route')) as unknown as typeof routes.elements,
+      dsn: (await import('@/app/api/companies/[id]/payroll/dsn/route')) as unknown as typeof routes.dsn,
+      settings: (await import('@/app/api/companies/[id]/payroll/settings/route')) as unknown as typeof routes.settings,
+      payslips: (await import('@/app/api/companies/[id]/payroll/payslips/route')) as unknown as typeof routes.payslips,
+    }
+    books = await seedBooks(prisma, svc, { siren: '980000201', slug: 'paie-a' })
+    other = await seedBooks(prisma, svc, { siren: '980000202', slug: 'paie-b' })
+    await seedMembership(prisma, USERS.accountant.id, books.companyId, 'accountant')
+    await seedMembership(prisma, USERS.viewer.id, books.companyId, 'viewer')
+    await seedMembership(prisma, USERS.outsider.id, other.companyId, 'companyAdmin')
+  }, 120_000)
+
+  afterAll(async () => {
+    await prisma?.$disconnect()
+  })
+
+  it('creates employees with their contract, for an accountant only', async () => {
+    const created = await call('accountant', routes.employees.POST, 'POST', `${base()}/employees`, employee('Alice', 'Martin', { monthlyGrossCents: 250_000 }, { nir: '2 85 03 75 112 345', birthDate: '1985-03-02' }))
+    expect(created.status).toBe(201)
+    const alice = (await created.json()) as EmployeeView
+    expect(alice.contracts).toEqual([expect.objectContaining({ kind: 'permanent', executive: false, startDate: '2025-09-01', endDate: null, monthlyGrossCents: 250_000, workingTimeShare: 1, withholdingRateBp: null })])
+    expect((await call('accountant', routes.employees.POST, 'POST', `${base()}/employees`, employee('Bruno', 'Durand', { executive: true, monthlyGrossCents: 600_000, withholdingRateBp: 1_000 }))).status).toBe(201)
+    expect((await call('accountant', routes.employees.POST, 'POST', `${base()}/employees`, employee('Chloé', 'Petit', { kind: 'fixed_term', startDate: '2026-03-15', endDate: '2026-09-14', monthlyGrossCents: 200_000 }))).status).toBe(201)
+
+    expect((await call('viewer', routes.employees.POST, 'POST', `${base()}/employees`, employee('Denis', 'Roux', { monthlyGrossCents: 1 }))).status).toBe(403)
+    expect((await call('viewer', routes.employees.GET, 'GET', `${base()}/employees`)).status).toBe(403)
+    expect((await call('outsider', routes.employees.GET, 'GET', `${base()}/employees`)).status).toBe(404)
+
+    const invalid = await call('accountant', routes.employees.POST, 'POST', `${base()}/employees`, employee('Eve', 'Blanc', { monthlyGrossCents: 100, endDate: '2026-01-01' }))
+    expect(invalid.status).toBe(400)
+    expect(((await invalid.json()) as { error: string }).error).toMatch(/Un CDI ou un mandat n’a de date de fin qu’à sa rupture/)
+    const sameNir = await call('accountant', routes.employees.POST, 'POST', `${base()}/employees`, employee('Eve', 'Blanc', { monthlyGrossCents: 100 }, { nir: '2850375112345' }))
+    expect(sameNir.status).toBe(409)
+    expect(alice.nir).toBe('2850375112345')
+
+    const list = (await (await call('accountant', routes.employees.GET, 'GET', `${base()}/employees`)).json()) as { employees: EmployeeView[] }
+    expect(list.employees.map((e) => e.lastName)).toEqual(['Durand', 'Martin', 'Petit'])
+  })
+
+  it('refuses the payroll entry of a month never computed', async () => {
+    const response = await call('accountant', routes.entries.POST, 'POST', `${base()}/entries`, { month: '2026-03' })
+    expect(response.status).toBe(409)
+    expect(((await response.json()) as { error: string }).error).toMatch(/n’a pas été calculée/)
+  })
+
+  it('computes the months in order and carries the year to date', async () => {
+    const march = await compute('2026-03')
+    expect(march.status).toBe(409)
+    expect(((await march.json()) as { error: string }).error).toMatch(/Calculez ou importez d’abord la paie de 2026-02/)
+    expect((await compute('2025-12')).status).toBe(400)
+
+    expect((await compute('2026-01')).status).toBe(200)
+    expect((await compute('2026-02')).status).toBe(200)
+    const response = await compute('2026-03')
+    expect(response.status).toBe(200)
+    const view = (await response.json()) as PayPeriodView
+    expect(view.status).toBe('open')
+    expect(view.payslips.map((p) => [p.employeeName, p.grossCents])).toEqual([
+      ['Bruno Durand', 600_000],
+      ['Alice Martin', 250_000],
+      ['Chloé Petit', 109_677], // 2 000 x 17 / 31
+    ])
+    const alice = view.payslips[1]
+    expect(alice.employeeContributionsCents).toBe(52_101)
+    expect(alice.employerCostCents).toBe(310_775)
+    expect(alice.yearToDate.grossCents).toBe(750_000)
+    expect(alice.lines.find((l) => l.key === 'maladie')?.sources[0].label).toBe('CSS, art. D242-3')
+    expect(view.payslips[2].daysEmployed).toBe(17)
+
+    await compute('2026-03', { ...SETTINGS, accidentRateBp: 100 })
+    expect(await prisma.payslip.count({ where: { companyId: books.companyId, payrollPeriod: { month: new Date('2026-03-01T00:00:00Z') } } })).toBe(3)
+    const reloaded = (await (await call('accountant', routes.periods.GET, 'GET', `${base()}/periods?month=2026-03`)).json()) as PayPeriodView
+    expect(reloaded.settings).toEqual({ ...SETTINGS, accidentRateBp: 100 })
+    expect(reloaded.payslips[1].lines.find((l) => l.key === 'atmp')?.employerCents).toBe(2_500)
+
+    expect((await call('viewer', routes.periods.GET, 'GET', `${base()}/periods?month=2026-03`)).status).toBe(403)
+    // February is followed by March: it no longer changes
+    expect((await compute('2026-02')).status).toBe(409)
+  })
+
+  it('uses the pay elements of the month', async () => {
+    const view = (await (await call('accountant', routes.periods.GET, 'GET', `${base()}/periods?month=2026-03`)).json()) as PayPeriodView
+    const contractId = view.contracts.find((c) => c.employeeName === 'Alice Martin')!.contractId
+    const saved = await call('accountant', routes.elements.PUT, 'PUT', `${base()}/elements`, { month: '2026-03', contractId, elements: { bonusCents: 20_000, advanceCents: 30_000 } })
+    expect(saved.status).toBe(200)
+    const after = (await (await compute('2026-03')).json()) as PayPeriodView
+    const alice = after.payslips.find((p) => p.employeeName === 'Alice Martin')!
+    expect(alice.grossCents).toBe(270_000)
+    expect(alice.advanceCents).toBe(30_000)
+    expect(after.contracts.find((c) => c.contractId === contractId)?.elements.bonusCents).toBe(20_000)
+    expect((await call('accountant', routes.elements.PUT, 'PUT', `${base()}/elements`, { month: '2026-03', contractId: 'nope', elements: {} })).status).toBe(404)
+  })
+
+  it('changes an employee and ends a contract', async () => {
+    const list = (await (await call('accountant', routes.employees.GET, 'GET', `${base()}/employees`)).json()) as { employees: EmployeeView[] }
+    const chloe = list.employees.find((e) => e.lastName === 'Petit')!
+    const early = await call('accountant', routes.employees.PATCH, 'PATCH', `${base()}/employees`, { employeeId: chloe.id, contract: { contractId: chloe.contracts[0].id, endDate: '2026-03-01' } })
+    expect(early.status).toBe(400)
+    const changed = await call('accountant', routes.employees.PATCH, 'PATCH', `${base()}/employees`, { employeeId: chloe.id, jobTitle: 'Assistante', contract: { contractId: chloe.contracts[0].id, endDate: '2026-08-31', endReason: '031' } })
+    expect(changed.status).toBe(200)
+    const view = (await changed.json()) as EmployeeView
+    expect(view.jobTitle).toBe('Assistante')
+    expect(view.contracts[0]).toEqual(expect.objectContaining({ endDate: '2026-08-31', endReason: '031' }))
+  })
+
+  it('prepares the payroll entry as an idempotent draft that balances', async () => {
+    const first = await call('accountant', routes.entries.POST, 'POST', `${base()}/entries`, { month: '2026-03' })
+    expect(first.status).toBe(201)
+    const result = (await first.json()) as PayrollEntryResult
+    expect(result.status).toBe('created')
+    expect(result.reference).toBe('PAIE-2026-03')
+
+    const entry = await prisma.accountingEntry.findFirstOrThrow({ where: { companyId: books.companyId, reference: 'PAIE-2026-03' }, select: { status: true, date: true, lines: { select: { debit: true, credit: true, account: { select: { code: true } } } } } })
+    expect(entry.status).toBe('draft')
+    expect(entry.date.toISOString().slice(0, 10)).toBe('2026-03-31')
+    const sum = (k: 'debit' | 'credit') => entry.lines.reduce((s, l) => s + Math.round(Number(l[k]) * 100), 0)
+    expect(sum('debit')).toBe(sum('credit'))
+    const codes = entry.lines.map((l) => l.account.code)
+    for (const root of ['6411', '6451', '6453', '421', '431', '437', '4421']) expect(codes.some((c) => c.startsWith(root)), root).toBe(true)
+
+    const again = (await (await call('accountant', routes.entries.POST, 'POST', `${base()}/entries`, { month: '2026-03' })).json()) as PayrollEntryResult
+    expect(again.status).toBe('unchanged')
+    expect(await prisma.accountingEntry.count({ where: { companyId: books.companyId, reference: 'PAIE-2026-03' } })).toBe(1)
+
+    const view = (await (await call('accountant', routes.periods.GET, 'GET', `${base()}/periods?month=2026-03`)).json()) as PayPeriodView
+    expect(view.draft).toEqual(expect.objectContaining({ reference: 'PAIE-2026-03', status: 'draft' }))
+  })
+
+  it('closes the months in order, then refuses to change them', async () => {
+    const early = await call('accountant', routes.close.POST, 'POST', `${base()}/periods/close`, { month: '2026-03' })
+    expect(early.status).toBe(409)
+    expect(((await early.json()) as { error: string }).error).toMatch(/Clôturez d’abord la paie de 2026-01/)
+    for (const month of ['2026-01', '2026-02', '2026-03']) expect((await call('accountant', routes.close.POST, 'POST', `${base()}/periods/close`, { month })).status).toBe(200)
+    expect((await compute('2026-03')).status).toBe(409)
+    expect((await call('accountant', routes.periods.DELETE, 'DELETE', `${base()}/periods?month=2026-03`)).status).toBe(409)
+    const view = (await (await call('accountant', routes.periods.GET, 'GET', `${base()}/periods?month=2026-03`)).json()) as PayPeriodView
+    expect(view.status).toBe('closed')
+  })
+
+  it('deletes the payslips of the last open month', async () => {
+    expect((await compute('2026-04')).status).toBe(200)
+    expect((await call('accountant', routes.periods.DELETE, 'DELETE', `${base()}/periods?month=2026-04`)).status).toBe(200)
+    expect(await prisma.payrollPeriod.count({ where: { companyId: books.companyId, month: new Date('2026-04-01T00:00:00Z') } })).toBe(0)
+  })
+
+  it('exports the DSN of a computed month once the employer and employees are complete', async () => {
+    expect((await compute('2026-04')).status).toBe(200)
+    const incomplete = await call('accountant', routes.dsn.GET, 'GET', `${base()}/dsn?month=2026-04`)
+    expect(incomplete.status).toBe(400)
+    expect(((await incomplete.json()) as { error: string }).error).toMatch(/À renseigner\s:\sl’établissement employeur/)
+
+    const companyId = books.companyId
+    const establishment = await prisma.establishment.create({ data: { companyId, siret: '98000020100015', activityCode: '6201Z', isMain: true }, select: { id: true } })
+    await prisma.company.update({ where: { id: companyId }, data: { activityCode: '62.01Z' } })
+    const settings = { establishmentId: establishment.id, contactName: 'Jeanne Dupont', contactEmail: 'paie@paie.test', contactPhone: '0472000000', urssafId: '78861779300013', pensionId: null, paymentIban: null, accidentRiskCode: '722ze', previousHeadcounts: [3, 2] }
+    expect((await call('viewer', routes.settings.PUT, 'PUT', `${base()}/settings`, settings)).status).toBe(403)
+    expect((await call('accountant', routes.settings.PUT, 'PUT', `${base()}/settings`, { ...settings, urssafId: '123' })).status).toBe(400)
+    expect((await call('accountant', routes.settings.PUT, 'PUT', `${base()}/settings`, { ...settings, accidentRiskCode: '722ZE' })).status).toBe(200)
+    const saved = (await (await call('accountant', routes.settings.GET, 'GET', `${base()}/settings`)).json()) as { urssafId: string; accidentRiskCode: string; previousHeadcounts: number[]; establishments: Array<{ id: string }> }
+    expect(saved).toMatchObject({ urssafId: '78861779300013', accidentRiskCode: '722ZE', previousHeadcounts: [3, 2] })
+    expect(saved.establishments.map((e) => e.id)).toContain(establishment.id)
+    const nirs: Record<string, string> = { Martin: '2850375112345', Durand: '1790169123456', Petit: '2960213123456' }
+    for (const e of await prisma.employee.findMany({ where: { companyId }, select: { id: true, lastName: true } })) {
+      await prisma.employee.update({ where: { id: e.id }, data: { nir: nirs[e.lastName], birthDate: new Date('1985-03-02T00:00:00Z'), birthDepartment: '75', birthCountry: 'FR', jobTitle: 'Employé' } })
+    }
+    await prisma.employmentContract.updateMany({ where: { companyId }, data: { pcsEse: '543a' } })
+    await prisma.employmentContract.updateMany({ where: { companyId, kind: 'fixed_term' }, data: { fixedTermReason: '02' } })
+
+    expect((await call('viewer', routes.dsn.GET, 'GET', `${base()}/dsn?month=2026-04`)).status).toBe(403)
+    const response = await call('accountant', routes.dsn.GET, 'GET', `${base()}/dsn?month=2026-04&test=true`)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toMatch(/ISO-8859-1/)
+    const warnings = JSON.parse(decodeURIComponent(response.headers.get('x-dsn-warnings') ?? '[]')) as string[]
+    expect(warnings.some((w) => w.includes('IBAN'))).toBe(true)
+    const content = new TextDecoder('iso-8859-1').decode(await response.arrayBuffer())
+    expect(content).toContain("S10.G00.00.006,'P26V01'")
+    expect(content).toContain("S20.G00.05.004,'1'")
+    expect(content.match(/S21\.G00\.30\.001/g)).toHaveLength(3)
+    expect(await prisma.dsnFile.count({ where: { companyId, direction: 'export' } })).toBe(1)
+
+    // A month imported from a DSN is not declared again; a month never computed is a conflict.
+    expect((await call('accountant', routes.dsn.GET, 'GET', `${base()}/dsn?month=2026-05`)).status).toBe(409)
+  })
+
+  it('renders the PDF of a payslip computed in Kledg, in the company only', async () => {
+    const payslip = await prisma.payslip.findFirstOrThrow({ where: { companyId: books.companyId, payrollPeriod: { month: new Date('2026-04-01T00:00:00Z') } }, select: { id: true } })
+    const response = await call('accountant', routes.payslips.GET, 'GET', `${base()}/payslips?payslipId=${payslip.id}`)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('application/pdf')
+    expect(new TextDecoder().decode((await response.arrayBuffer()).slice(0, 5))).toBe('%PDF-')
+    expect((await call('viewer', routes.payslips.GET, 'GET', `${base()}/payslips?payslipId=${payslip.id}`)).status).toBe(403)
+    expect((await call('outsider', routes.payslips.GET, 'GET', `${base(other.companyId)}/payslips?payslipId=${payslip.id}`, undefined, other.companyId)).status).toBe(404)
+  })
+
+  describe('président of a SASU (mandat social)', () => {
+    let sasu: Books
+    const sasuBase = () => base(sasu.companyId)
+    const as = (handler: Handler, method: string, path: string, body?: unknown) => call('accountant', handler, method, path, body, sasu.companyId)
+    const president = employee('Paul', 'Bernard', { kind: 'corporate_officer', startDate: '2026-01-01', monthlyGrossCents: 300_000 }, { nir: '1800175123456', birthDate: '1980-01-15', birthDepartment: '75', birthCountry: 'FR', jobTitle: 'Président' })
+
+    beforeAll(async () => {
+      const svc = await import('@/lib/accounting/services/entry-lifecycle.service')
+      sasu = await seedBooks(prisma, svc, { siren: '980000203', slug: 'paie-c' })
+      await seedMembership(prisma, USERS.accountant.id, sasu.companyId, 'accountant')
+    })
+
+    it('adds the président only in a company whose officers are assimilés salariés (CSS art. L311-3)', async () => {
+      await prisma.company.update({ where: { id: sasu.companyId }, data: { legalType: 'SARL' } })
+      const refused = await as(routes.employees.POST, 'POST', `${sasuBase()}/employees`, president)
+      expect(refused.status).toBe(400)
+      expect(((await refused.json()) as { error: string }).error).toMatch(/président d’une SAS, SASU ou SELAS/)
+
+      await prisma.company.update({ where: { id: sasu.companyId }, data: { legalType: 'SASU' } })
+      const created = await as(routes.employees.POST, 'POST', `${sasuBase()}/employees`, president)
+      expect(created.status).toBe(201)
+      expect(((await created.json()) as EmployeeView).contracts[0]).toMatchObject({ kind: 'corporate_officer', executive: true, workingTimeShare: 1 })
+    })
+
+    it('computes the mandate without unemployment insurance nor réduction générale, and refuses overtime', async () => {
+      const [contract] = await prisma.employmentContract.findMany({ where: { companyId: sasu.companyId }, select: { id: true } })
+      const overtime = await as(routes.elements.PUT, 'PUT', `${sasuBase()}/elements`, { month: '2026-01', contractId: contract.id, elements: { absenceHours: 0, absenceDays: 0, weeklyOvertimeHours: [3], bonusCents: 0, benefitInKindCents: 0, advanceCents: 0, leaveDaysTaken: 0, endIndemnityOwed: true } })
+      expect(overtime.status).toBe(200)
+      const refused = await as(routes.periods.PUT, 'PUT', `${sasuBase()}/periods`, { month: '2026-01', settings: { ...SETTINGS, headcount: 0 } })
+      expect(refused.status).toBe(400)
+      expect(((await refused.json()) as { error: string }).error).toMatch(/mandataire social/)
+      await as(routes.elements.PUT, 'PUT', `${sasuBase()}/elements`, { month: '2026-01', contractId: contract.id, elements: { absenceHours: 0, absenceDays: 0, weeklyOvertimeHours: [], bonusCents: 0, benefitInKindCents: 0, advanceCents: 0, leaveDaysTaken: 0, endIndemnityOwed: true } })
+
+      const computed = await as(routes.periods.PUT, 'PUT', `${sasuBase()}/periods`, { month: '2026-01', settings: { ...SETTINGS, headcount: 0 } })
+      expect(computed.status).toBe(200)
+      const view = (await computed.json()) as PayPeriodView
+      expect(view.contracts[0].kind).toBe('corporate_officer')
+      const keys = view.payslips[0].lines.map((l) => l.key)
+      expect(keys).toEqual(expect.arrayContaining(['maladie', 'vieillesse-plafonnee', 'agirc-arrco-t1', 'apec', 'prevoyance-cadres', 'csg-deductible']))
+      expect(keys.some((k) => k === 'chomage' || k === 'ags' || k.startsWith('reduction-generale'))).toBe(false)
+    })
+
+    it('exports the DSN of the mandate (nature 80) and the payslip PDF', async () => {
+      const companyId = sasu.companyId
+      const establishment = await prisma.establishment.create({ data: { companyId, siret: '98000020300011', activityCode: '7022Z', isMain: true }, select: { id: true } })
+      await prisma.company.update({ where: { id: companyId }, data: { activityCode: '70.22Z' } })
+      expect((await as(routes.settings.PUT, 'PUT', `${sasuBase()}/settings`, { establishmentId: establishment.id, contactName: 'Paul Bernard', contactEmail: 'paul@sasu.test', contactPhone: '0600000000', urssafId: '78861779300013', pensionId: null, paymentIban: null, accidentRiskCode: '741GA', previousHeadcounts: [] })).status).toBe(200)
+      await prisma.employmentContract.updateMany({ where: { companyId }, data: { pcsEse: '231a' } })
+
+      const response = await as(routes.dsn.GET, 'GET', `${sasuBase()}/dsn?month=2026-01&test=true`)
+      expect(response.status).toBe(200)
+      const content = new TextDecoder('iso-8859-1').decode(await response.arrayBuffer())
+      expect(content).toContain("S21.G00.40.007,'80'")
+      expect(content).toContain("S21.G00.40.011,'99'")
+      expect(content).not.toContain("S21.G00.23.001,'772'")
+
+      const payslip = await prisma.payslip.findFirstOrThrow({ where: { companyId }, select: { id: true } })
+      const pdf = await as(routes.payslips.GET, 'GET', `${sasuBase()}/payslips?payslipId=${payslip.id}`)
+      expect(pdf.status).toBe(200)
+    })
+  })
+
+  describe('import of past DSN', () => {
+    const otherBase = () => base(other.companyId)
+    const CONTRACT = { kind: 'permanent' as const, executive: false, startDate: '2025-06-01', endDate: null, monthlyGrossCents: 300_000, workingTimeShare: 1, withholdingRateBp: 450 }
+    const EMPLOYER = { headcount: 2, previousHeadcounts: [], accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null }
+    /** The payslip of a month of 2026 as the former software computed it, the months before chained. */
+    function payslipOf(month: string) {
+      let ytd: YearToDate | undefined
+      let p = computePayslip({ month: '2026-01', contract: CONTRACT, employer: EMPLOYER })
+      for (let m = 2; m <= Number(month.slice(5, 7)); m++) {
+        ytd = p.yearToDate
+        p = computePayslip({ month: `2026-0${m}`, contract: CONTRACT, employer: EMPLOYER, yearToDate: ytd })
+      }
+      return p
+    }
+
+    function file(month: string, siren = '980000202'): string {
+      const p = payslipOf(month)
+      const address = { street: '1 rue de la Paix', postalCode: '75002', city: 'Paris' }
+      const input: DsnInput = {
+        month,
+        test: false,
+        orderNumber: Number(month.slice(5, 7)),
+        createdOn: `${month}-28`,
+        employer: { siren, name: 'Ancien logiciel', activityCode: '6201Z', headOffice: address, establishment: { siret: `${siren}00011`, activityCode: '6201Z', address }, contact: { name: 'Paie', email: 'paie@ancien.test', phone: '0100000000' }, urssafId: '78861779300013', pensionId: null, paymentIban: null, accidentRiskCode: '722ZE', accidentRateBp: 75 },
+        payslips: [
+          {
+            employee: { firstName: 'Gaëlle', lastName: 'Lefèvre', usageName: null, jobTitle: 'Comptable', employeeNumber: 'A12', nir: '2880692123456', birthDate: '1988-06-14', birthPlace: 'Nanterre', birthDepartment: '92', birthCountry: 'FR', addressLine: null, postalCode: null, city: null },
+            contract: { id: 'old-1', kind: 'permanent', executive: false, startDate: '2025-06-01', endDate: null, workingTimeShare: 1, contractNumber: 'C2025-01', conventionalStatus: '06', pcsEse: '543a', idcc: '1486', endReason: null, fixedTermReason: null },
+            payslip: { ...p, source: 'kledg', id: 'x', employeeId: 'x', contractId: 'old-1', employeeName: 'x' },
+          },
+        ],
+      }
+      return writeDsn(input).content
+    }
+    const importFile = (content: string, fileName = 'dsn.txt') => call('outsider', routes.dsn.POST, 'POST', `${otherBase()}/dsn`, { fileName, content }, other.companyId)
+
+    it('refuses the DSN of another company', async () => {
+      const response = await importFile(file('2026-01', '980000999'))
+      expect(response.status).toBe(400)
+      expect(((await response.json()) as { error: string }).error).toMatch(/SIREN 980000999/)
+    })
+
+    it('imports past months as closed months, creating the employee and the contract once', async () => {
+      const january = await importFile(file('2026-01'))
+      expect(january.status).toBe(201)
+      expect((await january.json()) as DsnImportResult).toMatchObject({ month: '2026-01', employeesCreated: 1, contractsCreated: 1, payslips: 1 })
+      expect((await importFile(file('2026-02'))).status).toBe(201)
+
+      const employees = await prisma.employee.findMany({ where: { companyId: other.companyId }, select: { firstName: true, lastName: true, nir: true, contracts: { select: { contractNumber: true, monthlyGross: true, withholdingRateBp: true, idcc: true } } } })
+      // Names travel in upper case without diacritics (cahier technique DSN).
+      expect(employees).toEqual([{ firstName: 'Gaelle', lastName: 'Lefevre', nir: '2880692123456', contracts: [expect.objectContaining({ contractNumber: 'C2025-01', withholdingRateBp: 450, idcc: '1486' })] }])
+      expect(Number(employees[0].contracts[0].monthlyGross)).toBe(3_000)
+
+      const view = (await (await call('outsider', routes.periods.GET, 'GET', `${otherBase()}/periods?month=2026-02`, undefined, other.companyId)).json()) as PayPeriodView
+      expect(view).toMatchObject({ status: 'closed', source: 'dsn' })
+      expect(view.payslips[0].grossCents).toBe(300_000)
+      expect(view.payslips[0].yearToDate.grossCents).toBe(600_000)
+      expect(view.payslips[0].yearToDate).toEqual(payslipOf('2026-02').yearToDate)
+      expect(await prisma.dsnFile.count({ where: { companyId: other.companyId, direction: 'import' } })).toBe(2)
+    })
+
+    it('refuses a month already there or out of order, and a recomputation', async () => {
+      expect((await importFile(file('2026-02'))).status).toBe(409)
+      expect((await importFile(file('2026-01'))).status).toBe(409)
+      const recompute = await call('outsider', routes.periods.PUT, 'PUT', `${otherBase()}/periods`, { month: '2026-02', settings: SETTINGS }, other.companyId)
+      expect(recompute.status).toBe(409)
+      expect((await call('outsider', routes.entries.POST, 'POST', `${otherBase()}/entries`, { month: '2026-02' }, other.companyId)).status).toBe(409)
+    })
+
+    it('computes the next month in Kledg from the imported year to date', async () => {
+      const response = await call('outsider', routes.periods.PUT, 'PUT', `${otherBase()}/periods`, { month: '2026-03', settings: { ...SETTINGS, headcount: 2 } }, other.companyId)
+      expect(response.status).toBe(200)
+      const march = ((await response.json()) as PayPeriodView).payslips[0]
+      const expected = payslipOf('2026-03')
+      expect(march.grossCents).toBe(300_000)
+      expect(march.yearToDate).toEqual(expected.yearToDate)
+      expect(march.employerContributionsCents).toBe(expected.employerContributionsCents)
+    })
+  })
+})

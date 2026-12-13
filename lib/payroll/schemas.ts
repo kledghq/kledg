@@ -1,0 +1,161 @@
+/**
+ * Input of the payroll module (docs/paie.md): employees with the identity
+ * the DSN declares and the contract their payslips are computed from, the
+ * payroll settings of the company, the variable elements of a month, the
+ * values of a month that @kledg/law takes as inputs, and the DSN files.
+ * Pure (zod only), usable on both sides.
+ */
+
+import { z } from 'zod'
+import { calendarDay, centsField, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
+export const monthField = z.string({ error: 'Le mois est requis' }).regex(MONTH, 'Mois invalide (AAAA-MM)')
+
+const name = (label: string) => z.string({ error: `${label} est requis` }).trim().min(1, `${label} est requis`).max(100, '100 caractères au maximum')
+const basisPoints = (max: number, message: string) => z.number({ error: message }).int(message).min(0, message).max(max, message)
+const pattern = (re: RegExp, message: string) =>
+  z
+    .string()
+    .nullable()
+    .transform((v) => (v?.trim() ? v.trim().toUpperCase().replace(/\s+/g, '') : null))
+    .refine((v) => v === null || re.test(v), message)
+    .optional()
+
+/** NIR without its key: sex, year, month, department (2A, 2B in Corsica), commune, order (13 characters). */
+export const NIR = /^[12378][0-9]{4}(2A|2B|[0-9]{2})[0-9]{6}$/
+
+const identity = {
+  usageName: optionalText(100),
+  jobTitle: optionalText(120),
+  employeeNumber: optionalText(30),
+  nir: pattern(NIR, 'NIR invalide : les 13 premiers caractères du numéro de sécurité sociale, sans la clé.'),
+  birthDate: optionalCalendarDay('Date de naissance invalide'),
+  birthPlace: optionalText(60),
+  birthDepartment: pattern(/^([0-9]{2,3}|2A|2B)$/, 'Département de naissance invalide (99 à l’étranger)'),
+  birthCountry: pattern(/^[A-Z]{2}$/, 'Pays de naissance invalide : le code ISO à deux lettres, FR par exemple.'),
+  addressLine: optionalText(120),
+  postalCode: optionalText(10),
+  city: optionalText(60),
+}
+
+const contractFields = {
+  executive: z.boolean(),
+  monthlyGrossCents: centsField({ min: 0, negative: 'Le salaire brut ne peut pas être négatif' }),
+  workingTimeShare: z.number({ error: 'Temps de travail invalide' }).gt(0, 'Temps de travail invalide').max(1, 'Le temps de travail est au plus un temps plein'),
+  withholdingRateBp: basisPoints(4_300, 'Taux de prélèvement à la source invalide').nullable(),
+  contractNumber: optionalText(20),
+  conventionalStatus: pattern(/^[0-9]{2}$/, 'Statut conventionnel invalide (code à deux chiffres de la norme DSN)'),
+  pcsEse: z
+    .string()
+    .nullable()
+    .transform((v) => (v?.trim() ? v.trim().toLowerCase() : null))
+    .refine((v) => v === null || /^[0-9]{3}[a-z]$/.test(v), 'Code PCS-ESE invalide : trois chiffres et une lettre, 462b par exemple.')
+    .optional(),
+  fixedTermReason: pattern(/^[0-9]{2}$/, 'Motif de recours invalide (code à deux chiffres de la norme DSN, 02 pour un accroissement d’activité)'),
+  idcc: pattern(/^[0-9A-Z]{4}$/, 'IDCC invalide : quatre caractères, 9999 sans convention collective.'),
+}
+
+export const CreateEmployeeBodySchema = z
+  .object({
+    firstName: name('Le prénom'),
+    lastName: name('Le nom'),
+    ...identity,
+    contract: z.object({
+      kind: z.enum(['permanent', 'fixed_term', 'corporate_officer'], { error: 'Type de contrat inconnu : CDI, CDD ou mandat social' }).default('permanent'),
+      startDate: calendarDay('Date d’embauche invalide'),
+      endDate: calendarDay('Date de fin invalide').nullable().default(null),
+      ...contractFields,
+      executive: contractFields.executive.default(false),
+      workingTimeShare: contractFields.workingTimeShare.default(1),
+      withholdingRateBp: contractFields.withholdingRateBp.default(null),
+    }),
+  })
+  .refine((b) => b.contract.endDate === null || b.contract.endDate >= b.contract.startDate, { message: 'La date de fin précède la date d’embauche', path: ['contract', 'endDate'] })
+  .refine((b) => b.contract.kind === 'fixed_term' || b.contract.endDate === null, { message: 'Un CDI ou un mandat n’a de date de fin qu’à sa rupture : indiquez-la en modifiant le contrat.', path: ['contract', 'endDate'] })
+  .refine((b) => b.contract.kind !== 'corporate_officer' || b.contract.workingTimeShare === 1, { message: 'Un mandataire social n’a pas de temps de travail : laissez le temps plein.', path: ['contract', 'workingTimeShare'] })
+export type CreateEmployeeBody = z.input<typeof CreateEmployeeBodySchema>
+
+/** Changes to an employee and, optionally, one of its contracts: an absent field is left unchanged. */
+export const UpdateEmployeeBodySchema = z.object({
+  employeeId: z.string({ error: 'Salarié requis' }).min(1, 'Salarié requis'),
+  firstName: name('Le prénom').optional(),
+  lastName: name('Le nom').optional(),
+  ...identity,
+  contract: z
+    .object({
+      contractId: z.string({ error: 'Contrat requis' }).min(1, 'Contrat requis'),
+      endDate: optionalCalendarDay('Date de fin invalide'),
+      endReason: pattern(/^[0-9]{3}$/, 'Motif de rupture invalide (code à trois chiffres de la norme DSN)'),
+      executive: contractFields.executive.optional(),
+      monthlyGrossCents: contractFields.monthlyGrossCents.optional(),
+      workingTimeShare: contractFields.workingTimeShare.optional(),
+      withholdingRateBp: contractFields.withholdingRateBp.optional(),
+      contractNumber: contractFields.contractNumber,
+      conventionalStatus: contractFields.conventionalStatus,
+      pcsEse: contractFields.pcsEse,
+      idcc: contractFields.idcc,
+      fixedTermReason: contractFields.fixedTermReason,
+    })
+    .optional(),
+})
+export type UpdateEmployeeBody = z.input<typeof UpdateEmployeeBodySchema>
+
+const headcounts = z.array(z.number({ error: 'Effectif invalide' }).int('Effectif invalide').min(0, 'Effectif invalide').max(1_000_000, 'Effectif invalide')).max(5, 'Les effectifs des cinq années précédentes au plus')
+
+export const PayrollSettingsBodySchema = z.object({
+  establishmentId: z.string().min(1).nullable().default(null),
+  contactName: optionalText(80),
+  contactEmail: z.email('Adresse e-mail invalide').max(100).nullable().optional(),
+  contactPhone: optionalText(20),
+  urssafId: pattern(/^[0-9]{14}$/, 'SIRET de l’URSSAF invalide (14 chiffres)'),
+  pensionId: pattern(/^[0-9]{14}$/, 'SIRET du groupe de retraite complémentaire invalide (14 chiffres)'),
+  paymentIban: pattern(/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/, 'IBAN invalide'),
+  accidentRiskCode: pattern(/^[0-9A-Z]{5,6}$/, 'Code risque AT invalide : cinq ou six caractères, 722ZE par exemple.'),
+  previousHeadcounts: headcounts.default([]),
+})
+export type PayrollSettingsBody = z.input<typeof PayrollSettingsBodySchema>
+
+export const PayPeriodSettingsSchema = z.object({
+  headcount: z.number({ error: 'Effectif invalide' }).int('Effectif invalide').min(0, 'Effectif invalide').max(1_000_000, 'Effectif invalide'),
+  accidentRateBp: basisPoints(10_000, 'Taux AT/MP invalide'),
+  mobilityRateBp: basisPoints(10_000, 'Taux de versement mobilité invalide').default(0),
+  mobilityPopulation: z.number({ error: 'Population invalide' }).int('Population invalide').min(0, 'Population invalide').max(100_000_000, 'Population invalide').nullable().default(null),
+})
+export type PayPeriodSettings = z.infer<typeof PayPeriodSettingsSchema>
+
+export const PayElementsSchema = z.object({
+  absenceHours: z.number({ error: 'Heures d’absence invalides' }).min(0, 'Heures d’absence invalides').max(400, 'Heures d’absence invalides').default(0),
+  absenceDays: z.number({ error: 'Jours d’absence invalides' }).int('Jours d’absence invalides').min(0, 'Jours d’absence invalides').max(31, 'Jours d’absence invalides').default(0),
+  weeklyOvertimeHours: z.array(z.number({ error: 'Heures supplémentaires invalides' }).min(0, 'Heures supplémentaires invalides').max(48, 'Heures supplémentaires invalides')).max(6, 'Six semaines au plus').default([]),
+  bonusCents: centsField({ min: 0 }).default(0),
+  benefitInKindCents: centsField({ min: 0 }).default(0),
+  advanceCents: centsField({ min: 0 }).default(0),
+  leaveDaysTaken: z.number({ error: 'Jours de congés invalides' }).min(0, 'Jours de congés invalides').max(31, 'Jours de congés invalides').default(0),
+  endIndemnityOwed: z.boolean().default(true),
+})
+export type PayElementsInput = z.infer<typeof PayElementsSchema>
+
+export const SavePayElementsBodySchema = z.object({ month: monthField, contractId: z.string({ error: 'Contrat requis' }).min(1, 'Contrat requis'), elements: PayElementsSchema })
+export type SavePayElementsBody = z.input<typeof SavePayElementsBodySchema>
+
+export const PayPeriodQuerySchema = z.object({ month: monthField })
+
+export const ComputePayPeriodBodySchema = z.object({ month: monthField, settings: PayPeriodSettingsSchema })
+export type ComputePayPeriodBody = z.input<typeof ComputePayPeriodBodySchema>
+
+export const MonthBodySchema = z.object({ month: monthField })
+export type MonthBody = z.input<typeof MonthBodySchema>
+export const PayrollEntryBodySchema = MonthBodySchema
+export type PayrollEntryBody = MonthBody
+
+export const PayslipQuerySchema = z.object({ payslipId: z.string({ error: 'Bulletin requis' }).min(1, 'Bulletin requis') })
+
+/** A DSN file read in the browser and sent as text (at most 5 MB). */
+export const ImportDsnBodySchema = z.object({
+  fileName: z.string({ error: 'Nom de fichier requis' }).trim().min(1, 'Nom de fichier requis').max(200, '200 caractères au maximum'),
+  content: z.string({ error: 'Fichier DSN requis' }).min(1, 'Le fichier DSN est vide').max(5_000_000, 'Fichier DSN trop volumineux (5 Mo au plus)'),
+})
+export type ImportDsnBody = z.input<typeof ImportDsnBodySchema>
+
+export const ExportDsnQuerySchema = z.object({ month: monthField, test: z.enum(['true', 'false']).default('false').transform((v) => v === 'true') })

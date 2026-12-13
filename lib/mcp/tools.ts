@@ -56,6 +56,7 @@ import { registerRemunerationReadTools } from '@/lib/mcp/remuneration-tools'
 import { registerLocalTaxReadTools } from '@/lib/mcp/local-tax-tools'
 import { registerDividendReadTools } from '@/lib/mcp/dividend-tools'
 import { registerEInvoicingReadTools } from '@/lib/mcp/e-invoicing-tools'
+import { registerRegisterReadTools } from '@/lib/mcp/register-tools'
 import { registerTrainingReadTools } from '@/lib/mcp/training-tools'
 import { registerBankingReadTools } from '@/lib/mcp/banking-tools'
 import { registerThirdPartyReadTools } from '@/lib/mcp/third-party-tools'
@@ -67,6 +68,7 @@ import { registerLedgerReadTools } from '@/lib/mcp/ledger-read-tools'
 import { registerCompanySettingsTools } from '@/lib/mcp/company-settings-tools'
 import { registerTransactionReadTools } from '@/lib/mcp/transaction-read-tools'
 import { registerExportTools } from '@/lib/mcp/export-tools'
+import { registerPayrollReadTools } from '@/lib/mcp/payroll-tools'
 import { registerDocumentTools } from '@/lib/mcp/document-tools'
 import { registerCompanyLookupTools } from '@/lib/mcp/company-lookup-tools'
 import { registerFeedbackTools } from '@/lib/mcp/feedback-tools'
@@ -887,6 +889,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
   registerLocalTaxReadTools(server, guard)
   registerDividendReadTools(server, guard)
   registerEInvoicingReadTools(server, guard)
+  registerRegisterReadTools(server, guard)
   registerTrainingReadTools(server, guard)
   registerBankingReadTools(server, guard)
   registerThirdPartyReadTools(server, guard)
@@ -894,6 +897,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
   registerCompanySettingsTools(server, guard)
   registerTransactionReadTools(server, guard)
   registerExportTools(server, access, guard)
+  registerPayrollReadTools(server, access, guard)
   registerDocumentTools(server, access, guard)
   registerCompanyLookupTools(server, access)
   registerFeedbackTools(server)

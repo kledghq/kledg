@@ -38,6 +38,7 @@ import {
   Calculator,
   LayoutDashboard,
   Library,
+  NotebookPen,
   LineChart,
   Link2,
   ListChecks,
@@ -64,6 +65,7 @@ import {
   UserRound,
   Users,
   Wallet,
+  ContactRound,
   Workflow,
   type LucideIcon,
 } from "lucide-react"
@@ -184,6 +186,7 @@ export const navGroups: NavGroup[] = [
       { title: "Rémunération et dividendes", url: "/remuneration", icon: PiggyBank },
       { title: "Dividendes versés (2777, IFU)", url: "/dividendes", icon: Coins },
       { title: "Facturation électronique", url: "/facturation-electronique", icon: FileCheck2 },
+      { title: "Paie", url: "/paie", icon: ContactRound },
       { title: "Impôts locaux (CFE, CVAE)", url: "/impots-locaux", icon: MapPinned },
       { title: "Taxe sur les salaires", url: "/taxe-sur-les-salaires", icon: Banknote, feature: "vatCoefficient" },
       { title: "Bilan pédagogique et financier", url: "/bilan-pedagogique-financier", icon: GraduationCap, feature: "training" },
@@ -194,6 +197,7 @@ export const navGroups: NavGroup[] = [
     label: "Société",
     items: [
       { title: "Informations", url: "/informations", icon: Info },
+      { title: "Registres légaux", url: "/registres", icon: NotebookPen },
       { title: "Membres", url: "/members", icon: Users },
       { title: "Exercices", url: "/fiscal-years", icon: Calendar },
       { title: "Plan de comptes", url: "/accounts/plan", icon: ListTree },
