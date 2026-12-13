@@ -11,7 +11,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { NotFoundError } from '@/lib/accounting/errors'
+import { ConflictError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
 import { calendarDayOf, isoDateToUtc, lastDayOfMonth } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
@@ -207,9 +207,9 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
   return { ...view, skipped }
 }
 
-/** The stored payslips of a month, for the payroll entry; NotFound when the month was never computed. */
+/** The stored payslips of a month, for the payroll entry; a conflict (409) when the month was never computed. */
 export async function payslipsOfMonth(companyId: string, month: string) {
   const view = await loadPayPeriod(companyId, { month })
-  if (!view.settings) throw new NotFoundError(`La paie de ${month} n’a pas été calculée : calculez-la avant de préparer l’écriture.`)
+  if (!view.settings) throw new ConflictError(`La paie de ${month} n’a pas été calculée : calculez-la avant de préparer l’écriture.`)
   return view
 }

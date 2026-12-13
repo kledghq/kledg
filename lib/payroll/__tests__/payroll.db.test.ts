@@ -104,7 +104,7 @@ describe.skipIf(!available)('payroll draft (PostgreSQL)', () => {
 
   it('refuses the payroll entry of a month never computed', async () => {
     const response = await call('accountant', routes.entries.POST, 'POST', `${base()}/entries`, { month: '2026-03' })
-    expect(response.status).toBe(404)
+    expect(response.status).toBe(409)
     expect(((await response.json()) as { error: string }).error).toMatch(/n’a pas été calculée/)
   })
 
