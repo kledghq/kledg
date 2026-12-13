@@ -101,6 +101,17 @@ function subjectOf(regime: ApprovalRegime, mode: ApprovalPack['decisionMode']): 
  * The allocation of the result: decided (`subject` decides) in the minutes,
  * proposed (`subject` null: "Nous vous proposons") in the management report.
  */
+/**
+ * CGI art. 243 bis (LEGIARTI000006304154): next to the dividends of each of the three previous exercices, the
+ * income eligible to the 40 % allowance of art. 158, 3, 2° and the income that is not. Empty for an exercice
+ * without dividends, or whose split was not entered (minutes approved before Kledg asked for it).
+ */
+function allowanceSplit(d: { amountCents: number; eligibleCents?: number | null }): string {
+  if (d.amountCents <= 0 || d.eligibleCents == null) return ''
+  const eligible = Math.min(d.eligibleCents, d.amountCents)
+  return `, dont ${eur(eligible)} éligibles à l'abattement de 40\u00a0% mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(d.amountCents - eligible)} non éligibles`
+}
+
 function allocationParagraphs(plan: AllocationPlan, input: Input, subject: string | null): Block[] {
   const { context, details, pack } = input
   const decides = (rest: string) => (subject ? `${subject} décide ${rest}` : `Nous vous proposons ${rest}`)
@@ -108,12 +119,13 @@ function allocationParagraphs(plan: AllocationPlan, input: Input, subject: strin
   const regime = regimeOf(pack)
   const blocks: Block[] = []
   const balances = context.balances
+  const to = regime.sole ? "à l'associé unique" : `aux ${regime.holderWord.plural}`
   if (plan.resultCents > 0) {
     blocks.push({ kind: 'paragraph', text: decides(`d'affecter le bénéfice de l'exercice, qui s'élève à ${eur(plan.resultCents)}, de la manière suivante :`) })
     const items: string[] = []
     if (plan.legalReserveCents > 0) items.push(`à la réserve légale : ${eur(plan.legalReserveCents)}`)
+    if (plan.statutoryReservesCents > 0) items.push(`aux réserves statutaires\u00a0: ${eur(plan.statutoryReservesCents)}`)
     if (plan.otherReservesCents > 0) items.push(`aux autres réserves : ${eur(plan.otherReservesCents)}`)
-    const to = regime.sole ? "à l'associé unique" : `aux ${regime.holderWord.plural}`
     if (plan.dividendsCents > 0) items.push(`${regime.form === 'SCI' ? to : `${to}, à titre de dividendes`} : ${eur(plan.dividendsCents)}`)
     if (plan.priorLossesClearedCents > 0) items.push(`à l'apurement du report à nouveau débiteur : ${eur(plan.priorLossesClearedCents)}`)
     if (plan.retainedEarningsCents > 0) items.push(`au compte report à nouveau : ${eur(plan.retainedEarningsCents)}`)
@@ -140,6 +152,18 @@ function allocationParagraphs(plan: AllocationPlan, input: Input, subject: strin
       text: decides(`d'affecter la perte de l'exercice, qui s'élève à ${eur(-plan.resultCents)}, au compte report à nouveau, dont le solde ${after < 0 ? 'débiteur' : 'créditeur'} est ainsi porté à ${eur(Math.abs(after))}.`),
     })
   }
+  // L232-11 al. 2: a distribution drawn on reserves names the reserve accounts it is taken from
+  if (plan.fromReservesCents > 0 && plan.resultCents !== 0) {
+    blocks.push({
+      kind: 'paragraph',
+      text: decides(
+        `${plan.dividendsCents > 0 ? 'en outre ' : ''}de distribuer ${to} une somme de ${eur(plan.fromReservesCents)}, prélevée sur le poste «\u00a0Autres réserves\u00a0» (C. com. art. L. 232-11, al. 2).`,
+      ),
+    })
+    if (plan.dividendsCents === 0 && regime.form !== 'SCI') {
+      blocks.push({ kind: 'paragraph', text: "Les dividendes sont mis en paiement dans un délai maximal de neuf mois après la clôture de l'exercice (C. com. art. L. 232-13)." })
+    }
+  }
   if (pack.priorDividendsRequired && details.priorDividends) {
     const paid = details.priorDividends.filter((d) => d.amountCents > 0)
     if (paid.length === 0) {
@@ -151,7 +175,7 @@ function allocationParagraphs(plan: AllocationPlan, input: Input, subject: strin
       })
       blocks.push({
         kind: 'list',
-        items: [...details.priorDividends].sort((a, b) => b.year - a.year).map((d) => `exercice ${d.year} : ${d.amountCents > 0 ? eur(d.amountCents) : 'aucun dividende'}`),
+        items: [...details.priorDividends].sort((a, b) => b.year - a.year).map((d) => `exercice ${d.year} : ${d.amountCents > 0 ? eur(d.amountCents) : 'aucun dividende'}${allowanceSplit(d)}`),
       })
     }
   }
@@ -348,7 +372,13 @@ function decisionDocument(input: Input): GeneratedDocument {
     }
   }
   blocks.push(holdersTable(input, false))
-  blocks.push({ kind: 'paragraph', text: majorityRuleText(regime, { secondCall: details.meeting.secondCall, statutoryRule: details.statutoryRule ?? null }) })
+  blocks.push({ kind: 'paragraph', text: majorityRuleText(regime, {
+      secondCall: details.meeting.secondCall,
+      statutoryRule: details.statutoryRule ?? null,
+      decisionDay: details.meeting.date ?? null,
+      statutesExcludeSecondConsultation: details.statutesExcludeSecondConsultation,
+      saStatutoryQuorumPercent: details.saStatutoryQuorumPercent,
+    }) })
   const quorum = pack.resolutions[0]?.outcome.quorumMet
   if (regime.form === 'SA' && quorum !== null && quorum !== undefined) {
     blocks.push({

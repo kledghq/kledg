@@ -31,6 +31,7 @@ const ACCOUNT_LABELS: Record<string, string> = {
   '120': "Résultat de l'exercice - bénéfice",
   '129': "Résultat de l'exercice - perte",
   '1061': 'Réserve légale',
+  '1063': 'Réserves statutaires ou contractuelles',
   '1068': 'Autres réserves',
   '457': 'Associés - Dividendes à payer',
   '1209': 'Acomptes sur dividendes',
@@ -44,7 +45,7 @@ export async function allocationBalances(db: Db, companyId: string, fiscalYearId
     JOIN "accounts" a ON a."id" = l."accountId"
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
     WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
-      AND (a."code" LIKE '12%' OR a."code" LIKE '101%' OR a."code" LIKE '1061%' OR a."code" LIKE '11%')
+      AND (a."code" LIKE '10%' OR a."code" LIKE '11%' OR a."code" LIKE '12%' OR a."code" LIKE '13%' OR a."code" LIKE '14%')
     GROUP BY a."code"
   `
   const credit = (prefix: string) =>
@@ -62,6 +63,11 @@ export async function allocationBalances(db: Db, companyId: string, fiscalYearId
     retainedEarningsCents: Math.max(0, credit('110')),
     priorLossesCents: Math.max(0, -credit('119')),
     interimDividendsCents: Math.max(0, interimDividends),
+    // Capitaux propres before the distribution (classes 10 to 14, the result carried in 120 / 129 included): L. 232-11 al. 3
+    equityCents: rows.reduce((s, r) => s + (parseCents(r.credit) ?? 0) - (parseCents(r.debit) ?? 0), 0),
+    // Legal reserve, réserves indisponibles, réserves statutaires and écart de réévaluation are not distributable
+    nonDistributableReservesCents: ['1061', '1062', '1063', '105'].reduce((s, prefix) => s + Math.max(0, credit(prefix)), 0),
+    freeReservesCents: Math.max(0, credit('1068')),
   }
 }
 
@@ -142,6 +148,8 @@ export async function allocateResult(
             legalReserveCents: plan.legalReserveCents,
             dividendsCents: plan.dividendsCents,
             otherReservesCents: plan.otherReservesCents,
+            statutoryReservesCents: plan.statutoryReservesCents,
+            fromReservesCents: plan.fromReservesCents,
             retainedEarningsCents: plan.retainedEarningsCents,
           },
         },

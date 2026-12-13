@@ -160,6 +160,8 @@ export function ApprovalForm({
   const officers = useFieldArray({ control, name: 'officers' })
   const mode = useWatch({ control, name: 'decisionMode' }) ?? pack.decisionMode
   const produce = useWatch({ control, name: 'managementReport.produce' })
+  const secondCall = useWatch({ control, name: 'meeting.secondCall' })
+  const safeguard = useWatch({ control, name: 'safeguardProceedings' })
   const category = useWatch({ control, name: 'size.category' })
 
   React.useEffect(() => reset(defaults), [defaults, reset])
@@ -208,6 +210,25 @@ export function ApprovalForm({
                 )}
               />
             </Field>
+          ) : null}
+          {!sole && mode === 'written' ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="statutesAllowWrittenConsultation"
+                  render={({ field }) => <Checkbox id="approval-written-clause" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-written-clause">Les statuts prévoient la consultation écrite</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                {regime.form === 'SARL'
+                  ? "Sans cette clause, la décision se prend en assemblée. Depuis le 14 septembre 2024, elle peut porter sur l'approbation des comptes (C. com. art. L. 223-27)."
+                  : regime.form === 'SCI'
+                    ? 'Sans cette clause, la décision se prend en assemblée (C. civ. art. 1853).'
+                    : 'Les statuts fixent les formes des décisions collectives (C. com. art. L. 227-9).'}
+              </p>
+            </div>
           ) : null}
           <Field label={`Date ${meetingWord}`} htmlFor="approval-date">
             <Controller control={control} name="meeting.date" render={({ field }) => <DateInput id="approval-date" value={field.value ?? ''} onValueChange={field.onChange} />} />
@@ -270,6 +291,35 @@ export function ApprovalForm({
               <Label htmlFor="approval-second">{regime.majority === 'sarl' ? 'Deuxième consultation' : 'Deuxième convocation'}</Label>
             </div>
           ) : null}
+          {regime.majority === 'sarl' && secondCall ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="statutesExcludeSecondConsultation"
+                  render={({ field }) => <Checkbox id="approval-second-excluded" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-second-excluded">Les statuts écartent la règle de la deuxième consultation</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                Sauf stipulation contraire des statuts, la deuxième consultation se décide à la majorité des votes émis. Si les statuts l&apos;écartent, il faut encore plus de la moitié des parts sociales (C. com. art. L. 223-29).
+              </p>
+            </div>
+          ) : null}
+          {regime.majority === 'sa' && !secondCall ? (
+            <Field
+              label="Quorum des statuts (%)"
+              htmlFor="approval-sa-quorum"
+              optional
+              hint="À remplir si les statuts prévoient un quorum plus élevé que le cinquième des actions ayant le droit de vote (C. com. art. L. 225-98)."
+            >
+              <Controller
+                control={control}
+                name="saStatutoryQuorumPercent"
+                render={({ field }) => <NumberInput id="approval-sa-quorum" value={field.value ?? null} onChange={field.onChange} placeholder="20" />}
+              />
+            </Field>
+          ) : null}
           {regime.form === 'SARL' && resolutionIds.includes('continuation') ? (
             <div className="space-y-1 sm:col-span-2">
               <div className="flex items-center gap-2">
@@ -278,10 +328,25 @@ export function ApprovalForm({
                   name="sarlBefore2005"
                   render={({ field }) => <Checkbox id="approval-sarl-2005" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
                 />
-                <Label htmlFor="approval-sarl-2005">SARL constituée avant le 3 août 2005</Label>
+                <Label htmlFor="approval-sarl-2005">SARL constituée le 3 août 2005 au plus tard</Label>
               </div>
               <p className="text-muted-foreground text-xs">
                 Sauf option prise à l&apos;unanimité pour la règle de 2005, la décision sur la dissolution anticipée se prend aux trois quarts des parts sociales, sans quorum (C. com. art. L. 223-30).
+              </p>
+            </div>
+          ) : null}
+          {pack.equityAlert || safeguard ? (
+            <div className="space-y-1 sm:col-span-2">
+              <div className="flex items-center gap-2">
+                <Controller
+                  control={control}
+                  name="safeguardProceedings"
+                  render={({ field }) => <Checkbox id="approval-safeguard" checked={Boolean(field.value)} onCheckedChange={(c) => field.onChange(c === true)} />}
+                />
+                <Label htmlFor="approval-safeguard">Société en sauvegarde ou en redressement judiciaire, ou bénéficiant d&apos;un plan</Label>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                Les règles sur les capitaux propres inférieurs à la moitié du capital ne s&apos;appliquent alors pas (C. com. art. L. 223-42 et L. 225-248, dernier alinéa).
               </p>
             </div>
           ) : null}
@@ -505,6 +570,25 @@ export function ApprovalForm({
               render={({ field }) => <AmountInput id="alloc-reserves" value={field.value ?? 0} onValueChange={(c) => field.onChange(c ?? 0)} />}
             />
           </Field>
+          <Field label="Réserves statutaires" htmlFor="alloc-statutory" help={"Dotation que les statuts imposent\u00a0: elle se déduit du bénéfice distribuable (C. com. art. L. 232-11)."}>
+            <Controller
+              control={control}
+              name="allocation.statutoryReservesCents"
+              render={({ field }) => <AmountInput id="alloc-statutory" value={field.value ?? 0} onValueChange={(c) => field.onChange(c ?? 0)} />}
+            />
+          </Field>
+          <Field
+            label="Distribution prélevée sur les autres réserves"
+            htmlFor="alloc-from-reserves"
+            help="En plus des dividendes pris sur le bénéfice distribuable, qui se distribue en priorité. La décision nomme le poste de réserves prélevé (C. com. art. L. 232-11)."
+            hint={context.balances.freeReservesCents !== undefined ? <>Autres réserves&nbsp;: <Amount value={euros(context.balances.freeReservesCents)} /></> : undefined}
+          >
+            <Controller
+              control={control}
+              name="allocation.fromReservesCents"
+              render={({ field }) => <AmountInput id="alloc-from-reserves" value={field.value ?? 0} onValueChange={(c) => field.onChange(c ?? 0)} />}
+            />
+          </Field>
           {pack.plan.errors.length > 0 && pack.resultCents !== 0 ? <p className="text-destructive text-sm sm:col-span-2">{pack.plan.errors.join(' ')}</p> : null}
           {pack.resultCents > 0 ? (
             <p className="text-muted-foreground text-sm sm:col-span-2">
@@ -519,30 +603,50 @@ export function ApprovalForm({
               render={({ field }) => {
                 const rows = field.value ?? null
                 const amountOf = (year: number) => rows?.find((r) => r.year === year)?.amountCents ?? 0
+                const eligibleOf = (year: number) => rows?.find((r) => r.year === year)?.eligibleCents ?? null
+                const rowOf = (y: number, patch: { year: number; amountCents?: number; eligibleCents?: number | null }) => ({
+                  year: y,
+                  amountCents: y === patch.year && patch.amountCents !== undefined ? patch.amountCents : amountOf(y),
+                  eligibleCents: y === patch.year && patch.eligibleCents !== undefined ? patch.eligibleCents : eligibleOf(y),
+                })
                 return (
                   <fieldset className="space-y-3 sm:col-span-2">
                     <legend className="flex items-center gap-1 text-sm font-medium">
                       Dividendes des trois exercices précédents
-                      <HelpTip term="Article 243 bis du CGI">Le procès-verbal rappelle les dividendes distribués au titre des trois exercices précédents.</HelpTip>
+                      <HelpTip term="Article 243 bis du CGI">
+                        Le procès-verbal rappelle les dividendes distribués au titre des trois exercices précédents, et pour chacun la part éligible à l&apos;abattement de 40&nbsp;% (dividendes
+                        versés à des personnes physiques domiciliées en France, CGI art. 158, 3, 2°) et la part non éligible.
+                      </HelpTip>
                     </legend>
                     <div className="flex items-center gap-2">
                       <Checkbox
                         id="prior-answered"
                         checked={rows !== null}
-                        onCheckedChange={(c) => field.onChange(c === true ? previousYears.map((year) => ({ year, amountCents: 0 })) : null)}
+                        onCheckedChange={(c) => field.onChange(c === true ? previousYears.map((year) => ({ year, amountCents: 0, eligibleCents: null })) : null)}
                       />
                       <Label htmlFor="prior-answered">Renseigner les montants (0 quand aucun dividende)</Label>
                     </div>
                     {rows !== null ? (
                       <div className="grid gap-3 sm:grid-cols-3">
                         {previousYears.map((year) => (
-                          <Field key={year} label={`Exercice ${year}`} htmlFor={`prior-${year}`}>
-                            <AmountInput
-                              id={`prior-${year}`}
-                              value={amountOf(year)}
-                              onValueChange={(c) => field.onChange(previousYears.map((y) => ({ year: y, amountCents: y === year ? (c ?? 0) : amountOf(y) })))}
-                            />
-                          </Field>
+                          <div key={year} className="space-y-2">
+                            <Field label={`Exercice ${year}`} htmlFor={`prior-${year}`}>
+                              <AmountInput
+                                id={`prior-${year}`}
+                                value={amountOf(year)}
+                                onValueChange={(c) => field.onChange(previousYears.map((y) => rowOf(y, { year, amountCents: c ?? 0 })))}
+                              />
+                            </Field>
+                            {amountOf(year) > 0 ? (
+                              <Field label={`Dont éligible à l'abattement de 40\u00a0% (${year})`} htmlFor={`prior-eligible-${year}`}>
+                                <AmountInput
+                                  id={`prior-eligible-${year}`}
+                                  value={eligibleOf(year)}
+                                  onValueChange={(c) => field.onChange(previousYears.map((y) => rowOf(y, { year, eligibleCents: c })))}
+                                />
+                              </Field>
+                            ) : null}
+                          </div>
                         ))}
                       </div>
                     ) : null}

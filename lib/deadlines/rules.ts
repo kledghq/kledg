@@ -95,7 +95,7 @@ const BOI_CFE_PAYMENT = { label: 'BOI-IF-CFE-40-10, § 110 (date limite de paie
 const L223_26 = { label: 'Code de commerce, art. L223-26 (SARL)', url: `${LEGIFRANCE}LEGIARTI000048535091` }
 const L223_31 = { label: 'Code de commerce, art. L223-31 (EURL)', url: `${LEGIFRANCE}LEGIARTI000019291719` }
 const L225_100 = { label: 'Code de commerce, art. L225-100 (SA)', url: `${LEGIFRANCE}LEGIARTI000048535138` }
-const L227_9 = { label: 'Code de commerce, art. L227-9 (SAS)', url: `${LEGIFRANCE}LEGIARTI000019291762` }
+const L227_9 = { label: 'Code de commerce, art. L227-9 (SAS)', url: `${LEGIFRANCE}LEGIARTI000051322706` }
 const L232_22 = { label: 'Code de commerce, art. L232-22 (SARL)', url: `${LEGIFRANCE}LEGIARTI000048535223` }
 const CGI_231 = { label: 'CGI, art. 231 (taxe sur les salaires)', url: `${LEGIFRANCE}LEGIARTI000054370158` }
 const CGI_ANN3_369 = { label: 'CGI, annexe III, art. 369 (relevés et déclaration annuelle de la taxe sur les salaires)', url: `${LEGIFRANCE}LEGIARTI000026848794` }
@@ -105,10 +105,11 @@ const R6352_23 = { label: 'Code du travail, art. R6352-23 (bilan pédagogique et
 const L221_7 = { label: 'Code de commerce, art. L221-7 (SNC)', url: `${LEGIFRANCE}LEGIARTI000048535087` }
 const L222_2 = { label: 'Code de commerce, art. L222-2 (SCS)', url: `${LEGIFRANCE}LEGIARTI000006222687` }
 const L232_21 = { label: 'Code de commerce, art. L232-21 (SNC)', url: `${LEGIFRANCE}LEGIARTI000048535225` }
-const L232_23 = { label: 'Code de commerce, art. L232-23 (sociétés par actions)', url: `${LEGIFRANCE}LEGIARTI000039260292` }
-const CODE_DE_COMMERCE = 'https://www.legifrance.gouv.fr/codes/texte_lc/LEGITEXT000005634379'
-const L223_42 = { label: 'Code de commerce, art. L223-42 (SARL)', url: CODE_DE_COMMERCE }
-const L225_248 = { label: 'Code de commerce, art. L225-248 (SA, et SAS par L227-1)', url: CODE_DE_COMMERCE }
+const L232_23 = { label: 'Code de commerce, art. L232-23 (sociétés par actions)', url: `${LEGIFRANCE}LEGIARTI000051559583` }
+const L223_42 = { label: 'Code de commerce, art. L223-42 (SARL)', url: `${LEGIFRANCE}LEGIARTI000047292166` }
+const L225_248 = { label: 'Code de commerce, art. L225-248 (SA, et SAS par L227-1)', url: `${LEGIFRANCE}LEGIARTI000047292156` }
+const R223_37 = { label: 'Code de commerce, art. R223-37 (seuil de capital, SARL)', url: `${LEGIFRANCE}LEGIARTI000047883222` }
+const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital, SA et SAS)', url: `${LEGIFRANCE}LEGIARTI000047883225` }
 
 export const RULES = {
   'tva-ca3': {
@@ -278,6 +279,14 @@ export const RULES = {
     summary:
       "Sans dissolution, les capitaux propres sont reconstitués à hauteur de la moitié du capital social, ou le capital réduit, au plus tard à la clôture du deuxième exercice suivant celui au cours duquel les pertes ont été constatées.",
     sources: [L223_42, L225_248],
+  },
+  'capitaux-propres-reduction': {
+    id: 'capitaux-propres-reduction',
+    category: 'juridique',
+    form: 'Capitaux propres inférieurs à la moitié du capital',
+    summary:
+      "Depuis le 11 mars 2023, quand les capitaux propres ne sont pas reconstitués à la clôture du deuxième exercice suivant celui de la constatation des pertes et que le capital social dépasse 1\u00a0% du total du bilan de la dernière clôture (ou, pour une SA, son capital minimal de 37\u00a0000\u00a0€ s'il est plus élevé), la société ramène son capital à ce seuil au plus tard à la clôture du deuxième exercice suivant cette échéance.",
+    sources: [L223_42, R223_37, L225_248, R225_166_1],
   },
 } as const satisfies Record<string, DeadlineRule>
 

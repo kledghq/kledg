@@ -7,6 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { equityBelowHalfCapital as lawRule } from '@kledg/law'
 import { buildApprovalPack } from '../pack'
 import { equityBelowHalfCapital, type EquityInput } from '../equity'
 import { complete, contextFor } from './fixtures'
@@ -25,7 +26,7 @@ describe('equityBelowHalfCapital', () => {
     const alert = equityBelowHalfCapital(input())
     expect(alert).toMatchObject({ equityCents: 400_000, halfCapitalCents: 500_000, decisionDeadline: null, restoreBy: '2028-12-31' })
     expect(alert?.message).toMatch(/dans les quatre mois qui suivent l'approbation/)
-    expect(alert?.sources.map((s) => s.label)).toEqual(['C. com., art. L225-248', 'C. com., art. L227-1'])
+    expect(alert?.sources.map((s) => s.label)).toEqual(['C. com., art. L225-248', 'C. com., art. R225-166-1', 'C. com., art. L227-1'])
     expect(equityBelowHalfCapital(input({ equityCents: 500_000 }))).toBeNull()
     // Odd capital: half of 1 000,01 € is 500,005 €, 500,00 € is below it
     expect(equityBelowHalfCapital(input({ capitalCents: 100_001, equityCents: 50_000 }))).not.toBeNull()
@@ -36,18 +37,101 @@ describe('equityBelowHalfCapital', () => {
     expect(equityBelowHalfCapital(input({ equityCents: -250_000 }))?.message).toMatch(/-2\s?500,00/)
   })
 
-  it('gives the decision deadline four months after the approval, end of month kept', () => {
-    expect(equityBelowHalfCapital(input({ approvedOn: '2026-06-30' }))?.decisionDeadline).toBe('2026-10-31')
+  it('gives the decision deadline four months after the approval, counted day to day', () => {
+    expect(equityBelowHalfCapital(input({ approvedOn: '2026-06-30' }))?.decisionDeadline).toBe('2026-10-30')
     expect(equityBelowHalfCapital(input({ approvedOn: '2026-05-15' }))?.decisionDeadline).toBe('2026-09-15')
   })
 
   it('cites L223-42 for a SARL or an EURL, nothing for a SCI, an unknown form or capital', () => {
-    expect(equityBelowHalfCapital(input({ form: 'SARL' }))?.sources.map((s) => s.label)).toEqual(['C. com., art. L223-42'])
+    expect(equityBelowHalfCapital(input({ form: 'SARL' }))?.sources.map((s) => s.label)).toEqual(['C. com., art. L223-42', 'C. com., art. R223-37'])
     expect(equityBelowHalfCapital(input({ form: 'EURL' }))).not.toBeNull()
     expect(equityBelowHalfCapital(input({ form: 'SCI' }))).toBeNull()
     expect(equityBelowHalfCapital(input({ form: null }))).toBeNull()
     expect(equityBelowHalfCapital(input({ capitalCents: null }))).toBeNull()
     expect(equityBelowHalfCapital(input({ capitalCents: 0 }))).toBeNull()
+  })
+})
+
+describe('capital reduction duty since 11 March 2023 and closes of the real fiscal years (GAPS 59)', () => {
+  // C. com. L223-42 al. 4 (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000047292166) and R223-37
+  // (LEGIARTI000047883222); L225-248 al. 4 (LEGIARTI000047292156) and R225-166-1 (LEGIARTI000047883225).
+  it('gives the threshold (1 % of the balance sheet total) and the close of the second exercice after the restoration deadline', () => {
+    const alert = equityBelowHalfCapital(input({ form: 'SARL', approvedOn: '2026-06-20', totalAssetsCents: 20_000_000 }))
+    expect(alert).toMatchObject({ restoreBy: '2028-12-31', restoreByAssumed: true, capitalReduction: { thresholdCents: 200_000, capitalAboveThreshold: true, reduceBy: '2030-12-31' } })
+    expect(alert?.message).toMatch(/ramené à ce seuil au plus tard à la clôture du deuxième exercice suivant \(le 31\/12\/2030 pour des exercices de douze mois\)/)
+    expect(alert?.message).toMatch(/2\s000,00\s€, soit 1\s% du total du bilan/)
+    expect(alert?.sources.map((s) => s.label)).toEqual(['C. com., art. L223-42', 'C. com., art. R223-37'])
+    expect(alert?.sources.every((s) => s.url.includes('LEGIARTI'))).toBe(true)
+  })
+
+  it('says nothing of a reduction when the capital is within the threshold, and keeps the date when the total is not read', () => {
+    // Capital of 10 000 € for a balance sheet of 1 000 000 €: equal to the threshold, not above
+    const within = equityBelowHalfCapital(input({ form: 'SARL', approvedOn: '2026-06-20', totalAssetsCents: 100_000_000 }))
+    expect(within?.capitalReduction).toEqual({ thresholdCents: 1_000_000, capitalAboveThreshold: false, reduceBy: '2030-12-31' })
+    expect(within?.message).not.toMatch(/ramené à ce seuil/)
+    const unread = equityBelowHalfCapital(input({ form: 'SARL', approvedOn: '2026-06-20' }))
+    expect(unread?.capitalReduction).toEqual({ thresholdCents: null, capitalAboveThreshold: null, reduceBy: '2030-12-31' })
+    expect(unread?.message).toMatch(/1\s% du total du bilan de la dernière clôture/)
+  })
+
+  it('takes the minimum capital of an SA when it is above 1 % of the balance sheet (R225-166-1, b), not for a SAS', () => {
+    const sa = equityBelowHalfCapital(input({ form: 'SA', capitalCents: 10_000_000, equityCents: 1_000_000, approvedOn: '2026-06-20', totalAssetsCents: 100_000_000 }))
+    expect(sa?.capitalReduction).toMatchObject({ thresholdCents: 3_700_000, capitalAboveThreshold: true })
+    expect(sa?.message).toMatch(/capital minimal de 37\s000\s€/)
+    const sas = equityBelowHalfCapital(input({ form: 'SAS', capitalCents: 10_000_000, equityCents: 1_000_000, approvedOn: '2026-06-20', totalAssetsCents: 100_000_000 }))
+    expect(sas?.capitalReduction).toMatchObject({ thresholdCents: 1_000_000, capitalAboveThreshold: true })
+    expect(sas?.sources.map((s) => s.label)).toEqual(['C. com., art. L225-248', 'C. com., art. R225-166-1', 'C. com., art. L227-1'])
+    // Above 2^31 cents: capital of 50 000 000 €, balance sheet of 3 000 000 000 €
+    const large = equityBelowHalfCapital(input({ form: 'SA', capitalCents: 5_000_000_000, equityCents: 2_499_999_999, approvedOn: '2026-06-20', totalAssetsCents: 300_000_000_000 }))
+    expect(large).toMatchObject({ halfCapitalCents: 2_500_000_000, capitalReduction: { thresholdCents: 3_000_000_000, capitalAboveThreshold: true } })
+  })
+
+  it('reads the version in force on the approval day: no reduction duty before 11 March 2023', () => {
+    const before = equityBelowHalfCapital(input({ form: 'SARL', fiscalYear: { startDate: '2022-01-01', endDate: '2022-12-31' }, approvedOn: '2023-03-10', totalAssetsCents: 20_000_000 }))
+    expect(before?.capitalReduction).toBeNull()
+    expect(before?.sources.map((s) => s.label)).toEqual(['C. com., art. L223-42 (version du 5 août 2003)'])
+    const after = equityBelowHalfCapital(input({ form: 'SARL', fiscalYear: { startDate: '2022-01-01', endDate: '2022-12-31' }, approvedOn: '2023-03-11', totalAssetsCents: 20_000_000 }))
+    expect(after?.capitalReduction?.reduceBy).toBe('2027-12-31')
+    // Not approved yet: read on the expected day, else the day after the closing
+    expect(equityBelowHalfCapital(input({ fiscalYear: { startDate: '2022-01-01', endDate: '2022-12-31' } }))?.capitalReduction).toBeNull()
+    expect(equityBelowHalfCapital(input({ fiscalYear: { startDate: '2022-01-01', endDate: '2022-12-31' }, expectedApprovalOn: '2023-06-30' }))?.capitalReduction).not.toBeNull()
+  })
+
+  it('takes the closes of the fiscal years Kledg holds: the exercice of the approval, then the second one after it', () => {
+    // 2025 approved in June 2026; the company then closes on 30 June: a six-month exercice in 2027
+    const followingYears = [
+      { startDate: '2026-01-01', endDate: '2026-12-31' },
+      { startDate: '2027-01-01', endDate: '2027-06-30' },
+      { startDate: '2027-07-01', endDate: '2028-06-30' },
+    ]
+    const alert = equityBelowHalfCapital(input({ approvedOn: '2026-06-20', followingYears }))
+    expect(alert).toMatchObject({ restoreBy: '2028-06-30', restoreByAssumed: false })
+    expect(alert?.message).toMatch(/\(le 30\/06\/2028\)/)
+    // The two exercices after it are not held: twelve months each
+    expect(alert?.capitalReduction?.reduceBy).toBe('2030-06-30')
+    // Approved late, during the second exercice after the closing: the losses are noted in that one
+    expect(equityBelowHalfCapital(input({ approvedOn: '2027-02-10', followingYears }))?.restoreBy).toBe('2029-06-30')
+    // Years before the closing are ignored
+    expect(equityBelowHalfCapital(input({ approvedOn: '2026-06-20', followingYears: [{ startDate: '2024-01-01', endDate: '2024-12-31' }] }))?.restoreBy).toBe('2028-12-31')
+  })
+
+  it('does not apply to a company in sauvegarde or redressement judiciaire (last alinéa)', () => {
+    expect(equityBelowHalfCapital(input({ inSafeguardOrReceivership: true }))).toBeNull()
+    const pack = buildApprovalPack(contextFor('SAS', { equityCents: 300_000 }), { ...complete(), safeguardProceedings: true })
+    expect(pack.equityAlert).toBeNull()
+    expect(pack.resolutions.map((r) => r.id)).not.toContain('continuation')
+  })
+
+  it('gives the dates of the Catala rule of @kledg/law when no later fiscal year is held', () => {
+    for (const [endDate, approvedOn] of [['2025-12-31', '2026-06-30'], ['2026-02-28', '2026-08-31'], ['2025-06-30', '2025-10-30'], ['2027-03-15', '2027-09-10']] as const) {
+      const start = `${Number(endDate.slice(0, 4)) - 1}${endDate.slice(4)}`
+      const alert = equityBelowHalfCapital(input({ form: 'SA', fiscalYear: { startDate: start, endDate }, approvedOn, totalAssetsCents: 20_000_000 }))
+      const notedEnd = `${Number(endDate.slice(0, 4)) + 1}${endDate.slice(4)}`
+      const law = lawRule({ asOf: approvedOn, form: 'SA', equityCents: 400_000, shareCapitalCents: 1_000_000, lossesNotedYearEnd: endDate === '2026-02-28' ? '2027-02-28' : notedEnd, totalAssetsCents: 20_000_000, minimumCapitalCents: 3_700_000 })
+      if (!law.applicable) throw new Error('no rule')
+      expect(alert, endDate).toMatchObject({ decisionDeadline: law.decisionDeadline, restoreBy: law.restoreBy })
+      expect(alert?.capitalReduction, endDate).toEqual(law.capitalReduction)
+    }
   })
 })
 

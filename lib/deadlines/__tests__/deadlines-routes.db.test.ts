@@ -178,7 +178,7 @@ describe.skipIf(!available)('deadline routes', () => {
     const byId = new Map(data.deadlines.map((d) => [d.id, d]))
     expect(byId.get('tva-ca3:2026-06')).toMatchObject({ date: '2026-07-21', estimated: false })
     expect(data.deadlines.filter((d) => d.ruleId === 'is-acompte')).toEqual([])
-    expect(byId.get('depot-comptes:2025-12-31')?.date).toBe('2026-08-31')
+    expect(byId.get('depot-comptes:2025-12-31')?.date).toBe('2026-08-30')
     expect(data.settings).toEqual({ ...SETTINGS, cfe: true, cvaeDue: false, cvaeAcomptes: false, cfeChanges: false, partnersAllLimitedCompanies: false, periodAutoLock: 'off', periodAutoLockDelayDays: 20, vatFranchiseActivity: 'general' })
   })
 
@@ -298,6 +298,8 @@ describe.skipIf(!available)('deadline routes', () => {
     const deadlines = computeDeadlines({ ...context, from: '2026-01-01', to: '2028-12-31' })
     expect(deadlines.find((d) => d.id === 'capitaux-propres-decision:2025-12-31')?.legalDate).toBe('2026-10-20')
     expect(deadlines.find((d) => d.id === 'capitaux-propres-reconstitution:2025-12-31')?.legalDate).toBe('2028-12-31')
+    // Approved after 11 March 2023: the capital reduction of al. 4, two exercices after the restoration deadline
+    expect(context.approvals[ids.fy2025].capitalReductionBy).toBe('2030-12-31')
 
     // Restored above half the capital by a contribution booked in the same year: no alert
     const reserve = await account('106800', 'Autres réserves')

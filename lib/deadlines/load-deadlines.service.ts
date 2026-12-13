@@ -16,7 +16,7 @@ import { parseCents } from '@/lib/utils/money'
 import { parsePayrollTaxData } from '@/lib/payroll-tax/schemas'
 import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
-import { approvalFormOf, equityBelowHalfCapital, equityFromBalances } from '@/lib/approval/equity'
+import { approvalFormOf, equityBelowHalfCapital, equityFromBalances, type EquityAlert } from '@/lib/approval/equity'
 import { computeDeadlines, missingVatRegime, type DeadlineApproval, type DeadlineCompany, type DeadlineFiscalYear } from './engine'
 import { OVERDUE_DAYS } from './relative'
 import { RULE_LIST } from './rules'
@@ -45,6 +45,12 @@ function filedOnlineOf(details: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null
 }
 
+/** The "sauvegarde or redressement judiciaire" answer of the approval pack (details JSON), false when absent. */
+function safeguardOf(details: unknown): boolean {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return false
+  return (details as Record<string, unknown>).safeguardProceedings === true
+}
+
 export interface CompanyContext {
   company: DeadlineCompany
   fiscalYears: Array<DeadlineFiscalYear & { year: number; isClosed: boolean }>
@@ -70,18 +76,20 @@ async function equityBelowHalfYears(
   companyId: string,
   company: { legalType: string | null; shareCapital: { toString(): string } | null },
   fiscalYears: Array<{ id: string; startDate: Date; endDate: Date }>,
-  approvals: Array<{ fiscalYearId: string; approvedOn: Date | null }>,
-): Promise<Set<string>> {
+  approvals: Array<{ fiscalYearId: string; approvedOn: Date | null; details?: unknown }>,
+): Promise<Map<string, EquityAlert>> {
   const form = approvalFormOf(company.legalType)
-  if (!form || form === 'SCI') return new Set()
+  if (!form || form === 'SCI') return new Map()
   const horizon = addIsoDays(todayParis(), -366 * 4)
   const candidates = approvals.flatMap((a) => {
     const fy = fiscalYears.find((y) => y.id === a.fiscalYearId)
-    return fy && a.approvedOn && day(fy.endDate) >= horizon ? [{ fy, approvedOn: day(a.approvedOn) }] : []
+    // The articles do not apply to a company in sauvegarde or redressement judiciaire (answer of the approval pack)
+    return fy && a.approvedOn && day(fy.endDate) >= horizon ? [{ fy, approvedOn: day(a.approvedOn), safeguard: safeguardOf(a.details) }] : []
   })
+  const spans = fiscalYears.map((y) => ({ startDate: day(y.startDate), endDate: day(y.endDate) }))
   const recorded = company.shareCapital === null ? null : parseCents(company.shareCapital.toString())
   const below = await Promise.all(
-    candidates.map(async ({ fy, approvedOn }) => {
+    candidates.map(async ({ fy, approvedOn, safeguard }) => {
       const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code] })
       const { equityCents, capitalCents } = equityFromBalances(rows)
       const alert = equityBelowHalfCapital({
@@ -90,11 +98,13 @@ async function equityBelowHalfYears(
         equityCents,
         fiscalYear: { startDate: day(fy.startDate), endDate: day(fy.endDate) },
         approvedOn,
+        followingYears: spans,
+        inSafeguardOrReceivership: safeguard,
       })
-      return alert ? fy.id : null
+      return alert ? ([fy.id, alert] as const) : null
     }),
   )
-  return new Set(below.filter((id): id is string => id !== null))
+  return new Map(below.filter((entry): entry is readonly [string, EquityAlert] => entry !== null))
 }
 
 /** What the engine needs for one company; also read by the VAT return worksheet (lib/vat-returns). */
@@ -246,6 +256,9 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
           filedOn: a.filedOn ? day(a.filedOn) : null,
           filedOnline: filedOnlineOf(a.details),
           equityBelowHalfCapital: belowHalf.has(a.fiscalYearId),
+          equityRestoreBy: belowHalf.get(a.fiscalYearId)?.restoreBy,
+          equityRestoreAssumed: belowHalf.get(a.fiscalYearId)?.restoreByAssumed,
+          capitalReductionBy: belowHalf.get(a.fiscalYearId)?.capitalReduction?.reduceBy ?? null,
         },
       ]),
     ),

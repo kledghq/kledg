@@ -81,7 +81,17 @@ export const ApprovalDetailsSchema = z.object({
     .max(500)
     .default([]),
   /**
-   * SARL formed before the publication of loi n° 2005-882 (3 August 2005)
+   * The statuts provide that decisions may be taken by written consultation:
+   * required for that mode (SARL: C. com. L223-27 al. 1; société civile:
+   * C. civ. 1853; SAS: the statuts set the forms, C. com. L227-9).
+   */
+  statutesAllowWrittenConsultation: z.boolean().default(false),
+  /** SARL: the statuts set aside the second consultation rule, the majority of the votes cast (C. com. L223-29 al. 2). */
+  statutesExcludeSecondConsultation: z.boolean().default(false),
+  /** SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than one fifth (C. com. L225-98 al. 2). */
+  saStatutoryQuorumPercent: z.number().min(20).max(100).nullable().default(null),
+  /**
+   * SARL formed on or before 3 August 2005 (publication of loi n° 2005-882)
    * that has not opted, unanimously, for the 2005 rule: amendments of the
    * statuts need three quarters of all the parts, without quorum
    * (C. com. L223-30 al. 2 and 4).
@@ -102,11 +112,38 @@ export const ApprovalDetailsSchema = z.object({
     })
     .nullable()
     .optional(),
+  /**
+   * The company is in sauvegarde or redressement judiciaire, or under such a
+   * plan: the rules on equity below half the capital do not apply
+   * (C. com. L223-42 and L225-248, last alinéa).
+   */
+  safeguardProceedings: z.boolean().default(false),
   votes: z.partialRecord(z.enum(RESOLUTION_IDS), Vote).default({}),
-  allocation: z.object({ dividendsCents: cents.default(0), otherReservesCents: cents.default(0) }).prefault({}),
-  /** Dividends of the three previous fiscal years (CGI art. 243 bis); null until answered. */
+  allocation: z
+    .object({
+      /** Dividends taken on the distributable profit of the year. */
+      dividendsCents: cents.default(0),
+      otherReservesCents: cents.default(0),
+      /** Sums the statuts send to reserves (réserves statutaires, 1063), before the distributable profit (C. com. L232-11 al. 1). */
+      statutoryReservesCents: cents.default(0),
+      /** Distribution drawn on the autres réserves (1068), named in the decision (C. com. L232-11 al. 2). */
+      fromReservesCents: cents.default(0),
+    })
+    .prefault({}),
+  /**
+   * Dividends of the three previous fiscal years (CGI art. 243 bis); null
+   * until answered. `eligibleCents`: the part eligible to the 40 % allowance
+   * of CGI art. 158, 3, 2°, the rest being not eligible; null until answered.
+   */
   priorDividends: z
-    .array(z.object({ year: z.number().int().min(1900).max(2200), amountCents: cents }))
+    .array(
+      z
+        .object({ year: z.number().int().min(1900).max(2200), amountCents: cents, eligibleCents: cents.nullable().default(null) })
+        .refine((d) => d.eligibleCents === null || d.eligibleCents <= d.amountCents, {
+          message: 'La part éligible à l’abattement ne peut pas dépasser le dividende de l’exercice.',
+          path: ['eligibleCents'],
+        }),
+    )
     .max(3)
     .nullable()
     .optional(),

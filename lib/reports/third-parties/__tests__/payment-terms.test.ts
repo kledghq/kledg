@@ -8,6 +8,7 @@
  */
 
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { sectorPaymentDueDate } from '@kledg/law'
 import {
   capPaymentTerms,
   daysBetween,
@@ -19,6 +20,10 @@ import {
   MAX_TERMS_DAYS,
   paymentTermsErrors,
   paymentTermsWarnings,
+  sectorMaxDueDate,
+  sectorsWithShorterCap,
+  SHORTER_CAP_SECTORS,
+  shorterSectorCapsNotice,
 } from '../payment-terms'
 
 const ORIGINAL_TZ = process.env.TZ
@@ -99,3 +104,64 @@ describe.each(['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles'])('payment ter
     expect(daysBetween('2026-03-16', '2026-02-14')).toBe(-30)
   })
 })
+
+/**
+ * GAPS 62. Code de commerce art. L441-11, II, 1° to 3° and 5°
+ * (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048639492,
+ * from 2027-01-01 LEGIARTI000053151438). payment-terms.ts keeps the caps
+ * local (client components import it): compared with `sectorPaymentDueDate`.
+ */
+describe('shorter sector caps (L441-11, II)', () => {
+  it('computes the cap of each sector from the delivery or the invoice', () => {
+    // 1° a: thirty days after the delivery; 1° b: after the end of the décade of delivery for a periodic invoice
+    expect(sectorMaxDueDate('perishableFood', '2026-03-12', { deliveryDay: '2026-03-05' })).toBe('2026-04-04')
+    expect(sectorMaxDueDate('perishableFood', '2026-03-31', { deliveryDay: '2026-03-05', periodic: true })).toBe('2026-04-09')
+    expect(sectorMaxDueDate('perishableFood', '2026-03-31', { deliveryDay: '2026-03-21', periodic: true })).toBe('2026-04-30')
+    // 2°: twenty days after the delivery
+    expect(sectorMaxDueDate('livestockAndFreshMeat', '2026-03-12', { deliveryDay: '2026-03-05' })).toBe('2026-03-25')
+    // 3°: thirty days after the end of the month of delivery
+    expect(sectorMaxDueDate('spirits', '2026-02-10', { deliveryDay: '2026-02-03' })).toBe('2026-03-30')
+    // 5°: thirty days after the invoice date
+    expect(sectorMaxDueDate('transport', '2026-12-15')).toBe('2027-01-14')
+    // Before 2021-11-01 the 1° counted from the décade in every case: not computed
+    expect(sectorMaxDueDate('perishableFood', '2021-10-31')).toBeNull()
+  })
+
+  it('gives the cap of the Catala rule (sectorPaymentDueDate) for every sector, invoice day and delivery lag', () => {
+    let compared = 0
+    const days = ['2021-11-01', '2023-12-31', '2024-01-01', '2024-02-09', '2024-02-10', '2024-02-11', '2024-02-20', '2024-02-21', '2024-02-29', '2025-01-31', '2026-12-13', '2026-12-31', '2027-01-01', '2027-06-30']
+    for (const sector of SHORTER_CAP_SECTORS) {
+      for (const asOf of days) {
+        for (const lag of [0, 1, 9, 11, 25, 40]) {
+          for (const periodic of [false, true]) {
+            const deliveryDate = new Date(Date.UTC(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)) - 1, Number(asOf.slice(8)) - lag)).toISOString().slice(0, 10)
+            const law = sectorPaymentDueDate({ asOf, sector, deliveryDate, periodic })
+            if (!law.applicable) throw new Error(`no rule on ${asOf}`)
+            expect(law.sectorNamed).toBe(true)
+            expect(law.expressAgreementRequired).toBe(false)
+            expect(sectorMaxDueDate(sector, asOf, { deliveryDay: deliveryDate, periodic }), `${sector} ${asOf} -${lag} ${periodic}`).toBe(law.maxDueDate)
+            compared++
+          }
+        }
+      }
+    }
+    expect(compared).toBe(4 * days.length * 6 * 2)
+  })
+
+  it('names the sectors whose cap the terms can exceed', () => {
+    expect(sectorsWithShorterCap({ days: 20, endOfMonth: false })).toEqual([])
+    // The default 30 days: only the twenty days of livestock are shorter
+    expect(sectorsWithShorterCap({ days: 30, endOfMonth: false })).toEqual(['livestockAndFreshMeat'])
+    expect(sectorsWithShorterCap({ days: 31, endOfMonth: false })).toEqual(['livestockAndFreshMeat', 'perishableFood', 'spirits', 'transport'])
+    // "Fin de mois" on an invoice of the 1st: the 31st is thirty days later, within 30 days but above 20
+    expect(sectorsWithShorterCap({ days: 0, endOfMonth: true })).toEqual(['livestockAndFreshMeat'])
+    expect(sectorsWithShorterCap({ days: 45, endOfMonth: true })).toEqual(['livestockAndFreshMeat', 'perishableFood', 'spirits', 'transport'])
+    expect(sectorsWithShorterCap({ days: -1, endOfMonth: false })).toEqual([])
+    expect(shorterSectorCapsNotice({ days: 15, endOfMonth: false })).toBeNull()
+    expect(shorterSectorCapsNotice({ days: 30, endOfMonth: false })).toBe(
+      'Délais plus courts imposés à certains secteurs, que ce délai peut dépasser (Code de commerce, art. L441-11, II)\u00a0: 20 jours après la livraison pour le bétail sur pied et les viandes fraîches.'
+    )
+    expect(shorterSectorCapsNotice({ days: 45, endOfMonth: false })).toMatch(/viandes fraîches\u00a0; 30 jours après la livraison pour les produits alimentaires périssables\u00a0; 30 jours après la fin du mois de livraison pour les alcools\u00a0; 30 jours après la date de la facture pour le transport/)
+  })
+})
+

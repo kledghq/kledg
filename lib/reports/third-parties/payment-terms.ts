@@ -27,6 +27,20 @@
  * (10 January + 45 days = 24 February, due 28 February), the shorter one,
  * for the due date it computes; the warning on a due date typed by hand
  * accepts the longer reading too (lib/invoices/status.ts, maxDueDate).
+ *
+ * Shorter sector caps, Code de commerce art. L441-11, II, 1° to 3° and 5°
+ * (wording in force since 2021-11-01; LEGIARTI000048639492 from 2024-01-01,
+ * LEGIARTI000053151438 from 2027-01-01, same terms): 30 days after the
+ * delivery for perishable food (30 days after the end of the décade of
+ * delivery for a periodic invoice), 20 days after the delivery for
+ * livestock and fresh meat, 30 days after the end of the month of delivery
+ * for spirits, 30 days after the invoice date for road haulage, vehicle
+ * hire and freight intermediaries. Kledg does not record the sector of a
+ * company or of a third party: sectorMaxDueDate computes the cap for a
+ * sector given, and shorterSectorCapsNotice names, next to the terms typed,
+ * the sectors whose cap those terms can exceed. This module is imported by
+ * client components, so it does not import @kledg/law: the tests compare
+ * the caps with the Catala rule (`sectorPaymentDueDate`).
  */
 
 import { addIsoDays, lastDayOfMonth } from '@/lib/utils/date'
@@ -108,3 +122,79 @@ export function daysBetween(from: string, to: string): number {
   const [ty, tm, td] = parts(to)
   return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000)
 }
+
+/** Sectors of L441-11, II whose cap is shorter than the general rule (1°, 2°, 3°, 5°); names of `PAYMENT_SECTORS` in @kledg/law. */
+export const SHORTER_CAP_SECTORS = ['perishableFood', 'livestockAndFreshMeat', 'spirits', 'transport'] as const
+export type ShorterCapSector = (typeof SHORTER_CAP_SECTORS)[number]
+
+/** First day the wording computed here applies to (invoice date): before it, 1° counted from the end of the décade of delivery in every case. */
+export const SECTOR_CAPS_FROM = '2021-11-01'
+
+/** The cap of each sector, in French, as said in the notice. */
+export const SHORTER_CAP_LABELS: Record<ShorterCapSector, string> = {
+  livestockAndFreshMeat: '20 jours après la livraison pour le bétail sur pied et les viandes fraîches',
+  perishableFood: '30 jours après la livraison pour les produits alimentaires périssables',
+  spirits: '30 jours après la fin du mois de livraison pour les alcools',
+  transport: '30 jours après la date de la facture pour le transport routier de marchandises, la location de véhicules et les intermédiaires de transport',
+}
+
+const endOfMonthOf = (day: string): string => {
+  const [y, m] = parts(day)
+  return `${day.slice(0, 7)}-${String(lastDayOfMonth(y, m)).padStart(2, '0')}`
+}
+
+/** A month has three décades: they end on the 10th, the 20th and the last day. */
+const endOfDecadeOf = (day: string): string => {
+  const d = parts(day)[2]
+  return d <= 10 ? `${day.slice(0, 7)}-10` : d <= 20 ? `${day.slice(0, 7)}-20` : endOfMonthOf(day)
+}
+
+/**
+ * Latest due date an invoice may carry in a sector of L441-11, II with a
+ * shorter cap, for an invoice dated `invoiceDay` from 2021-11-01 (null
+ * before). `deliveryDay` defaults to the invoice day; `periodic` is the
+ * periodic invoice of 1° b (perishable food only).
+ */
+export function sectorMaxDueDate(
+  sector: ShorterCapSector,
+  invoiceDay: string,
+  options: { deliveryDay?: string; periodic?: boolean } = {}
+): string | null {
+  parts(invoiceDay)
+  if (invoiceDay < SECTOR_CAPS_FROM) return null
+  const delivery = options.deliveryDay ?? invoiceDay
+  switch (sector) {
+    case 'perishableFood':
+      return addIsoDays(options.periodic ? endOfDecadeOf(delivery) : delivery, 30)
+    case 'livestockAndFreshMeat':
+      return addIsoDays(delivery, 20)
+    case 'spirits':
+      return addIsoDays(endOfMonthOf(delivery), 30)
+    case 'transport':
+      return addIsoDays(invoiceDay, 30)
+  }
+}
+
+/** Every day of a leap year and of the next one: the invoice days the terms are tried on. */
+const SAMPLE_DAYS: string[] = Array.from({ length: 731 }, (_, i) => addIsoDays('2024-01-01', i))
+
+/**
+ * Sectors of L441-11, II whose shorter cap these terms can exceed: for at
+ * least one invoice day, the due date falls after the cap even when the
+ * goods are delivered on the invoice day (a delivery before the invoice
+ * only shortens what is left).
+ */
+export function sectorsWithShorterCap(terms: PaymentTerms): ShorterCapSector[] {
+  if (paymentTermsErrors(terms).length > 0) return []
+  return (['livestockAndFreshMeat', 'perishableFood', 'spirits', 'transport'] as const).filter((sector) =>
+    SAMPLE_DAYS.some((day) => dueDateOf(day, terms) > (sectorMaxDueDate(sector, day) ?? '9999-12-31'))
+  )
+}
+
+/** The shorter sector caps these terms can exceed, in French; null when they exceed none. */
+export function shorterSectorCapsNotice(terms: PaymentTerms): string | null {
+  const sectors = sectorsWithShorterCap(terms)
+  if (sectors.length === 0) return null
+  return `Délais plus courts imposés à certains secteurs, que ce délai peut dépasser (Code de commerce, art. L441-11, II)\u00a0: ${sectors.map((s) => SHORTER_CAP_LABELS[s]).join('\u00a0; ')}.`
+}
+

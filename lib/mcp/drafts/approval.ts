@@ -47,7 +47,11 @@ const input = {
     .object({ first: text(120), second: text(120) })
     .optional()
     .describe('SA meeting: the two scrutateurs, the shareholders present with the most votes who accept (C. com. R225-101); members of the bureau with the chair and the secretary.'),
-  sarlBefore2005: z.boolean().optional().describe('SARL formed before 3 August 2005 that never opted, unanimously, for the 2005 rule: amending the statuts (the decision not to dissolve early) needs three quarters of all the parts, no quorum (C. com. L223-30).'),
+  statutesAllowWrittenConsultation: z.boolean().optional().describe('The statuts provide that decisions may be taken by written consultation: required for that decision mode (SARL: C. com. L223-27, and for the approval of the accounts only from 14 September 2024; société civile: C. civ. 1853; SAS: C. com. L227-9).'),
+  statutesExcludeSecondConsultation: z.boolean().optional().describe('SARL: the statuts set aside the rule of the second consultation (majority of the votes cast, C. com. L223-29 al. 2): more than half of the parts is still required.'),
+  saStatutoryQuorumPercent: z.number().min(20).max(100).nullable().optional().describe('SA: quorum of the statuts for the ordinary meeting on first call, in percent of the voting shares, when higher than one fifth (C. com. L225-98); null: the legal fifth.'),
+  safeguardProceedings: z.boolean().optional().describe('The company is in sauvegarde or redressement judiciaire, or under such a plan: the rules on equity below half the capital do not apply (C. com. L223-42 and L225-248, last alinéa).'),
+  sarlBefore2005: z.boolean().optional().describe('SARL formed on or before 3 August 2005 that never opted, unanimously, for the 2005 rule: amending the statuts (the decision not to dissolve early) needs three quarters of all the parts, no quorum (C. com. L223-30).'),
   hasAuditor: z.boolean().nullable().optional(),
   auditorName: text(120),
   regulatedAgreements: z.enum(['none', 'some']).nullable().optional().describe('Conventions réglementées of the year.'),
@@ -64,15 +68,26 @@ const input = {
     .optional()
     .describe('Votes per resolution (approval, agreements, allocation, powers); a resolution given replaces its votes.'),
   allocation: z
-    .object({ dividends: eurosInput.min(0).optional(), otherReserves: eurosInput.min(0).optional() })
+    .object({
+      dividends: eurosInput.min(0).optional(),
+      otherReserves: eurosInput.min(0).optional(),
+      statutoryReserves: eurosInput.min(0).optional().describe('Sums the statuts send to reserves (réserves statutaires, 1063), taken before the distributable profit (C. com. L232-11 al. 1).'),
+      fromReserves: eurosInput.min(0).optional().describe('Distribution drawn on the autres réserves (1068), on top of the dividends taken on the distributable profit (C. com. L232-11 al. 2).'),
+    })
     .optional()
     .describe('Allocation proposed to the decision, in euros (Kledg computes the legal reserve and the retained earnings).'),
   priorDividends: z
-    .array(z.object({ year: z.number().int().min(1900).max(2200), amount: eurosInput.min(0) }))
+    .array(
+      z.object({
+        year: z.number().int().min(1900).max(2200),
+        amount: eurosInput.min(0),
+        eligible: eurosInput.min(0).nullable().optional().describe('Part of the dividend eligible to the 40 % allowance of CGI art. 158, 3, 2° (the rest is not eligible); at most the amount.'),
+      }),
+    )
     .max(3)
     .nullable()
     .optional()
-    .describe('Dividends of the three previous fiscal years (CGI art. 243 bis), in euros.'),
+    .describe('Dividends of the three previous fiscal years and, for each, the part eligible to the 40 % allowance (CGI art. 243 bis), in euros.'),
   nonDeductibleExpenses: eurosInput.min(0).nullable().optional().describe('Expenses not deductible (CGI art. 39, 4), in euros.'),
   confidentiality: z.enum(CONFIDENTIALITY_OPTIONS).optional(),
   filedOnline: z.boolean().nullable().optional(),
@@ -85,7 +100,7 @@ type Input = z.infer<z.ZodObject<typeof input>>
 
 // The approval and filing days are the user's to record in Kledg (#134): they settle the approval and filing
 // deadlines, a fact an assistant at draft level does not assert.
-const SCALARS = ['decisionMode', 'rcsCity', 'secretary', 'sarlBefore2005', 'hasAuditor', 'auditorName', 'regulatedAgreements', 'groupMember', 'confidentiality', 'filedOnline', 'signatureCity'] as const
+const SCALARS = ['decisionMode', 'rcsCity', 'secretary', 'statutesAllowWrittenConsultation', 'statutesExcludeSecondConsultation', 'saStatutoryQuorumPercent', 'safeguardProceedings', 'sarlBefore2005', 'hasAuditor', 'auditorName', 'regulatedAgreements', 'groupMember', 'confidentiality', 'filedOnline', 'signatureCity'] as const
 
 /** What is saved, with the fields given replacing theirs (objects merged one level down). */
 function merged(current: ApprovalDetails, args: Input): { details: Record<string, unknown>; fields: string[] } {
@@ -122,11 +137,18 @@ function merged(current: ApprovalDetails, args: Input): { details: Record<string
       ...current.allocation,
       ...(args.allocation.dividends !== undefined && { dividendsCents: centsFromEuros(args.allocation.dividends, 'Dividendes') }),
       ...(args.allocation.otherReserves !== undefined && { otherReservesCents: centsFromEuros(args.allocation.otherReserves, 'Autres réserves') }),
+      ...(args.allocation.statutoryReserves !== undefined && { statutoryReservesCents: centsFromEuros(args.allocation.statutoryReserves, 'Réserves statutaires') }),
+      ...(args.allocation.fromReserves !== undefined && { fromReservesCents: centsFromEuros(args.allocation.fromReserves, 'Prélèvement sur les réserves') }),
     }
     fields.push(...Object.keys(args.allocation).map((k) => `allocation.${k}`))
   }
   if (args.priorDividends !== undefined) {
-    details.priorDividends = args.priorDividends?.map((d) => ({ year: d.year, amountCents: centsFromEuros(d.amount, `Dividendes ${d.year}`) })) ?? null
+    details.priorDividends =
+      args.priorDividends?.map((d) => ({
+        year: d.year,
+        amountCents: centsFromEuros(d.amount, `Dividendes ${d.year}`),
+        eligibleCents: d.eligible == null ? null : centsFromEuros(d.eligible, `Dividendes ${d.year} éligibles à l'abattement`),
+      })) ?? null
     fields.push('priorDividends')
   }
   if (args.nonDeductibleExpenses !== undefined) {

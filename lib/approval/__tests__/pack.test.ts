@@ -11,11 +11,13 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { buildApprovalPack, type DocumentId } from '../pack'
+import { accountsConfidentiality, managementReport, priorDividendsRecall, sarlRemoteParticipantsCounted, sarlWrittenConsultationAllowed } from '@kledg/law'
+import { buildApprovalPack, SARL_WRITTEN_ACCOUNTS_FROM, type DocumentId } from '../pack'
 import { buildDocument } from '../documents/build'
 import { renderMarkdown } from '../documents/markdown'
 import { eur } from '../documents/model'
 import { complete, contextFor, details } from './fixtures'
+import { ApprovalDetailsSchema } from '../schemas'
 
 const markdownOf = (legalType: string, id: DocumentId, patch = {}, contextPatch = {}) => {
   const context = contextFor(legalType, contextPatch)
@@ -66,6 +68,119 @@ describe('documents of the pack per legal form', () => {
     const md = markdownOf('SARL', 'decision', { decisionMode: 'written' })
     expect(md).toContain('La réponse de chaque associé est annexée au présent procès-verbal.')
     expect(markdownOf('SARL', 'decision')).not.toContain('La réponse de chaque associé')
+  })
+})
+
+describe('written consultation and remote participants of a SARL (GAPS 56, 57; C. com. L223-27)', () => {
+  // https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049720548 (from 2024-09-14), LEGIARTI000038799336 (before)
+  it('asks for the clause of the statuts before a written consultation', () => {
+    const pack = buildApprovalPack(contextFor('SARL'), complete({ decisionMode: 'written', statutesAllowWrittenConsultation: false }))
+    expect(pack.decisionMode).toBe('written')
+    const clause = 'Clause des statuts prévoyant la consultation écrite (C. com. art. L. 223-27)\u00a0: confirmez-la, ou choisissez l’assemblée'
+    expect(pack.documents.find((d) => d.id === 'decision')?.missing).toContain(clause)
+    expect(pack.documents.find((d) => d.id === 'convocation')?.missing).toContain(clause)
+    const sci = buildApprovalPack(contextFor('SCI'), complete({ decisionMode: 'written', statutesAllowWrittenConsultation: false }))
+    expect(sci.documents.find((d) => d.id === 'decision')?.missing.join(' ')).toContain('C. civ. art. 1853')
+    // Not asked for an assembly
+    expect(buildApprovalPack(contextFor('SARL'), complete({ statutesAllowWrittenConsultation: false })).documents.find((d) => d.id === 'decision')?.missing).toEqual([])
+  })
+
+  it('holds an assembly for a SARL decision before 14 September 2024, whatever the statuts say', () => {
+    const fy2023 = { id: 'fy23', year: 2023, startDate: '2023-01-01', endDate: '2023-12-31', isClosed: true }
+    const at = (date: string) =>
+      buildApprovalPack(contextFor('SARL', { fiscalYear: fy2023, today: '2024-10-01' }), complete({ decisionMode: 'written', meeting: { ...complete().meeting, date, convocationDate: '2024-05-20' } }))
+    const before = at('2024-09-13')
+    expect(before.decisionMode).toBe('meeting')
+    expect(before.warnings.join(' ')).toMatch(/Jusqu'au 13 septembre 2024.*consultation écrite \(C\. com\. art\. L\. 223-27/)
+    const from = at('2024-09-14')
+    expect(from.decisionMode).toBe('written')
+    expect(from.warnings.join(' ')).not.toMatch(/Jusqu'au 13 septembre 2024/)
+    // Same days as the Catala rule
+    for (const [asOf, allowed] of [['2024-09-13', false], ['2024-09-14', true]] as const) {
+      const law = sarlWrittenConsultationAllowed({ asOf, statutesAllowIt: true, accountsApproval: true })
+      expect(law.applicable && law.allowed).toBe(allowed)
+      expect(asOf >= SARL_WRITTEN_ACCOUNTS_FROM).toBe(allowed)
+    }
+    const noClause = sarlWrittenConsultationAllowed({ asOf: '2026-06-15', statutesAllowIt: false, accountsApproval: true })
+    expect(noClause.applicable && noClause.allowed).toBe(false)
+    // A SAS is not bound by L223-27
+    const sas = buildApprovalPack(contextFor('SAS', { fiscalYear: fy2023, today: '2024-10-01' }), complete({ decisionMode: 'written', meeting: { ...complete().meeting, date: '2024-06-15', convocationDate: '2024-05-20' } }))
+    expect(sas.decisionMode).toBe('written')
+  })
+
+  it('leaves the associés of a SARL taking part remotely out of the votes present', () => {
+    const attendance = [
+      { shareholderId: 'h1', status: 'present' as const },
+      { shareholderId: 'h2', status: 'remote' as const },
+    ]
+    const sarl = buildApprovalPack(contextFor('SARL'), complete({ attendance }))
+    expect(sarl.presentVotes).toBe(600)
+    expect(sarl.warnings.join(' ')).toMatch(/ne sont pas réputés présents quand l'assemblée délibère sur les comptes annuels/)
+    const law = sarlRemoteParticipantsCounted({ asOf: '2026-06-15', statutesProvideIt: true, decidesOnAccounts: true })
+    expect(law.applicable && law.counted).toBe(false)
+    // An SA or a SAS counts them (statuts)
+    expect(buildApprovalPack(contextFor('SAS'), complete({ attendance })).presentVotes).toBe(1000)
+  })
+
+  it('SCI without a rule in the statuts: unanimity of the associés by head (C. civ. 1852)', () => {
+    const outcome = (attendance: Array<{ shareholderId: string; status: 'present' | 'absent' }>) =>
+      buildApprovalPack(contextFor('SCI'), complete({ statutoryRule: null, attendance, votes: { approval: { unanimous: true } } })).resolutions.find((r) => r.id === 'approval')?.outcome.adopted
+    expect(outcome([{ shareholderId: 'h1', status: 'present' }, { shareholderId: 'h2', status: 'present' }])).toBe(true)
+    // "Unanimous" among those present is not the unanimity of the associés
+    expect(outcome([{ shareholderId: 'h1', status: 'present' }, { shareholderId: 'h2', status: 'absent' }])).toBe(false)
+  })
+})
+
+describe('recall of the dividends of the three previous exercices (GAPS 81, CGI art. 243 bis)', () => {
+  // https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006304154
+  it('splits each dividend between the income eligible to the 40 % allowance and the rest', () => {
+    const md = markdownOf('SARL', 'decision')
+    expect(md).toContain(`exercice 2023\u00a0: ${eur(150_000)}, dont ${eur(100_000)} éligibles à l'abattement de 40\u00a0% mentionné au 2° du 3 de l'article 158 du Code général des impôts et ${eur(50_000)} non éligibles`)
+    expect(md).toContain('exercice 2024\u00a0: aucun dividende')
+    expect(markdownOf('SARL', 'management-report')).toContain(`dont ${eur(100_000)} éligibles`)
+    // Same figures as the Catala rule
+    const law = priorDividendsRecall({ asOf: '2026-06-15', distributedCents: 150_000, eligibleCents: 100_000 })
+    if (!law.applicable) throw new Error('no rule')
+    expect(law).toMatchObject({ exercices: 3, allowanceBp: 4000, notEligibleCents: 50_000 })
+    // Above 2^31 cents
+    const big = priorDividendsRecall({ asOf: '2026-06-15', distributedCents: 9_000_000_000, eligibleCents: 2_500_000_001 })
+    const bigMd = markdownOf('SARL', 'decision', { priorDividends: [{ year: 2024, amountCents: 9_000_000_000, eligibleCents: 2_500_000_001 }, { year: 2023, amountCents: 0 }, { year: 2022, amountCents: 0 }] })
+    expect(big.applicable && big.notEligibleCents).toBe(6_499_999_999)
+    expect(bigMd).toContain(`dont ${eur(2_500_000_001)} éligibles`)
+    expect(bigMd).toContain(`et ${eur(6_499_999_999)} non éligibles`)
+  })
+
+  it('asks for the split of a dividend paid, and refuses an eligible part above the dividend', () => {
+    const priorDividends = [{ year: 2024, amountCents: 0 }, { year: 2023, amountCents: 150_000 }, { year: 2022, amountCents: 0 }]
+    const missing = (patch: object) => buildApprovalPack(contextFor('SARL'), complete({ priorDividends, ...patch })).documents.find((d) => d.id === 'decision')?.missing ?? []
+    expect(missing({})).toEqual(['Part des dividendes des exercices précédents éligible à l’abattement de 40\u00a0% (CGI art. 243 bis)'])
+    // Minutes already approved keep the wording they were adopted with
+    expect(missing({ approvedOn: '2026-06-15' })).toEqual([])
+    expect(markdownOf('SARL', 'decision', { priorDividends, approvedOn: '2026-06-15' })).not.toContain('éligibles')
+    expect(ApprovalDetailsSchema.safeParse({ priorDividends: [{ year: 2023, amountCents: 100, eligibleCents: 101 }] }).success).toBe(false)
+    expect(ApprovalDetailsSchema.safeParse({ priorDividends: [{ year: 2023, amountCents: 100, eligibleCents: 100 }] }).success).toBe(true)
+  })
+})
+
+describe('allocation resolution: statutory reserves, distribution from reserves, equity floor (GAPS 61, C. com. L232-11)', () => {
+  // Profit 50 000 €, capital 10 000 €: legal reserve 1 000 €; other reserves of 10 000 € at the meeting's disposal
+  const balances = { resultCents: 5_000_000, legalReserveCents: 0, capitalCents: 1_000_000, retainedEarningsCents: 0, priorLossesCents: 0, freeReservesCents: 1_000_000, equityCents: 7_000_000 }
+
+  it('names the reserve account a distribution is drawn on, after the distributable profit', () => {
+    const allocation = { dividendsCents: 4_400_000, statutoryReservesCents: 500_000, fromReservesCents: 600_000 }
+    const md = markdownOf('SARL', 'decision', { allocation }, { balances })
+    expect(md).toContain(`aux réserves statutaires\u00a0: ${eur(500_000)}`)
+    expect(md).toContain(`à titre de dividendes\u00a0: ${eur(4_400_000)}`)
+    expect(md).toContain(`en outre de distribuer aux associés une somme de ${eur(600_000)}, prélevée sur le poste «\u00a0Autres réserves\u00a0» (C. com. art. L. 232-11, al. 2).`)
+  })
+
+  it('reports a distribution above the equity floor or taken on reserves before the distributable profit', () => {
+    const errors = (allocation: object, patch = {}) => buildApprovalPack(contextFor('SARL', { balances: { ...balances, ...patch } }), complete({ allocation })).plan.errors.join(' ')
+    expect(errors({ dividendsCents: 4_900_000, fromReservesCents: 1_000_000 })).toBe('')
+    // Equity 55 000 €: 55 000 - (10 000 + 1 000) = 44 000 € at most
+    expect(errors({ dividendsCents: 4_900_000 }, { equityCents: 5_500_000 })).toMatch(/44\s000,00\s€ au plus peuvent être distribués \(Code de commerce art\. L\. 232-11, al\. 3\)/)
+    expect(errors({ dividendsCents: 1_000_000, fromReservesCents: 100_000 })).toMatch(/par priorité sur le bénéfice distribuable/)
+    expect(errors({ dividendsCents: 4_900_000, fromReservesCents: 1_000_001 })).toMatch(/dépasse leur solde/)
   })
 })
 
@@ -196,7 +311,7 @@ describe('result and allocation (L232-10, CGI 243 bis and 223 quater)', () => {
 describe('deadlines', () => {
   it('six months after the closing, then one month after approval or two online (L223-26, L232-22)', () => {
     const pack = buildApprovalPack(contextFor('SARL'), complete())
-    expect(pack.deadlines).toMatchObject({ approval: '2026-06-30', filing: '2026-07-31', filingBasis: 'deadline', convocation: '2026-05-31' })
+    expect(pack.deadlines).toMatchObject({ approval: '2026-06-30', filing: '2026-07-30', filingBasis: 'deadline', convocation: '2026-05-31' })
     const approved = buildApprovalPack(contextFor('SARL'), complete({ approvedOn: '2026-06-15', filedOnline: true }))
     expect(approved.deadlines).toMatchObject({ filing: '2026-08-15', filingBasis: 'approval' })
   })
@@ -207,14 +322,14 @@ describe('deadlines', () => {
     expect(buildApprovalPack(contextFor('SASU'), complete()).deadlines.approval).toBe('2026-06-30')
     expect(buildApprovalPack(contextFor('SA'), complete()).deadlines.approval).toBe('2026-06-30')
     // SAS: filing counted from the usual six months until the approval day is recorded.
-    expect(buildApprovalPack(contextFor('SAS'), complete()).deadlines.filing).toBe('2026-07-31')
+    expect(buildApprovalPack(contextFor('SAS'), complete()).deadlines.filing).toBe('2026-07-30')
   })
 
   it('warns about a late decision, a late convocation and missed deadlines', () => {
     const late = buildApprovalPack(contextFor('SARL', { today: '2026-09-15' }), complete({ meeting: { date: '2026-07-10', convocationDate: '2026-07-01', place: 'au siège', time: '10 h' } }))
     expect(late.warnings.join(' ')).toMatch(/dépasse le délai de six mois \(30 juin 2026\)/)
     expect(late.warnings.join(' ')).toMatch(/moins de 15 jours avant l'assemblée\u00a0: envoyez-la au plus tard le 25 juin 2026/)
-    expect(late.warnings.join(' ')).toMatch(/délai de dépôt au greffe est dépassé depuis le 31 juillet 2026/)
+    expect(late.warnings.join(' ')).toMatch(/délai de dépôt au greffe est dépassé depuis le 30 juillet 2026/)
   })
 
   it('warns about draft entries in correct French, singular and plural', () => {
@@ -274,13 +389,16 @@ describe('management report and confidentiality (L232-1 IV, L232-25)', () => {
     expect(buildApprovalPack(contextFor('SARL'), complete({ excludedEntity: true })).managementReport.required).toBe(true)
   })
 
-  it('offers each confidentiality option to its category only', () => {
+  it('offers each confidentiality option to its category and to the smaller ones, which meet its definition too (GAPS 64)', () => {
     const available = (patch: object, contextPatch = {}) =>
       buildApprovalPack(contextFor('SARL', contextPatch), complete(patch))
         .confidentiality.choices.filter((c) => c.available)
         .map((c) => c.value)
-    expect(available({ size: { category: 'micro', employees: 2 } })).toEqual(['none', 'full'])
-    expect(available({ size: { category: 'small', employees: 20 }, groupMember: false })).toEqual(['none', 'income_statement'])
+    // Group membership not said yet: only the option of al. 1, which has no group condition
+    expect(available({ size: { category: 'micro', employees: 2 }, groupMember: null })).toEqual(['none', 'full'])
+    expect(available({ size: { category: 'micro', employees: 2 }, groupMember: false })).toEqual(['none', 'full', 'income_statement', 'simplified'])
+    expect(available({ size: { category: 'micro', employees: 2 }, groupMember: true })).toEqual(['none', 'full'])
+    expect(available({ size: { category: 'small', employees: 20 }, groupMember: false })).toEqual(['none', 'income_statement', 'simplified'])
     expect(available({ size: { category: 'small', employees: 20 }, groupMember: true })).toEqual(['none'])
     // L232-25: a group within L233-16 (control), whether or not it consolidates
     const groupNote = buildApprovalPack(contextFor('SARL'), complete({ size: { category: 'small', employees: 20 }, groupMember: true })).confidentiality.choices.find((c) => c.value === 'income_statement')
@@ -288,7 +406,49 @@ describe('management report and confidentiality (L232-1 IV, L232-25)', () => {
     expect(JSON.stringify(groupNote)).not.toContain('consolide')
     expect(available({ size: { category: 'medium', employees: 100 }, groupMember: false })).toEqual(['none', 'simplified'])
     expect(available({ size: { category: 'large', employees: 400 } })).toEqual(['none'])
-    expect(available({ size: { category: 'micro', employees: 2 } }, { company: { ...contextFor('SARL').company, isHolding: true } })).toEqual(['none'])
+    // A micro company managing securities loses the option of al. 1 only: al. 2 and 3 do not exclude it
+    expect(available({ size: { category: 'micro', employees: 2 } }, { company: { ...contextFor('SARL').company, isHolding: true } })).toEqual(['none', 'income_statement', 'simplified'])
+  })
+
+  it('gives the options of the Catala rule (accountsConfidentiality) for every category, group and exclusion', () => {
+    // C. com. L232-25: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000038611013
+    for (const category of ['micro', 'small', 'medium', 'large'] as const) {
+      for (const groupMember of [false, true]) {
+        for (const excludedEntity of [false, true]) {
+          for (const isHolding of [false, true]) {
+            const law = accountsConfidentiality({ asOf: '2026-07-20', category, excludedEntity, holdsSecurities: isHolding, groupMember })
+            if (!law.applicable) throw new Error('no rule')
+            const choices = buildApprovalPack(
+              contextFor('SARL', { company: { ...contextFor('SARL').company, isHolding } }),
+              complete({ size: { category, employees: 10 }, groupMember, excludedEntity }),
+            ).confidentiality.choices
+            const open = (value: string) => choices.find((c) => c.value === value)?.available
+            const label = `${category} group=${groupMember} excluded=${excludedEntity} holding=${isHolding}`
+            expect(open('full'), label).toBe(law.annualAccounts)
+            expect(open('income_statement'), label).toBe(law.incomeStatement)
+            expect(open('simplified'), label).toBe(law.simplifiedPresentation)
+          }
+        }
+      }
+    }
+  })
+
+  it('does not exempt a micro company whose report is drawn up between 1 January and 2 May 2025 (GAPS 64, L232-1 IV to the letter)', () => {
+    // https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048535240 (2025-01-01 to 2025-05-02), LEGIARTI000051559593 (from 2025-05-03)
+    const fy2024 = { id: 'fy24', year: 2024, startDate: '2024-01-01', endDate: '2024-12-31', isClosed: true }
+    const report = (category: 'micro' | 'small', convocationDate: string, date: string) =>
+      buildApprovalPack(contextFor('SARL', { fiscalYear: fy2024, today: '2025-06-30' }), complete({ size: { category, employees: 2 }, meeting: { ...complete().meeting, convocationDate, date } })).managementReport
+    const inWindow = report('micro', '2025-05-02', '2025-05-20')
+    expect(inWindow.required).toBe(true)
+    expect(inWindow.reason).toMatch(/entre le 1er janvier et le 2 mai 2025.*petites entreprises au sens de l’article L\. 230-1/)
+    expect(report('micro', '2025-05-03', '2025-05-20').required).toBe(false)
+    expect(report('small', '2025-03-01', '2025-03-20').required).toBe(false)
+    for (const [asOf, category] of [['2024-12-31', 'micro'], ['2025-01-01', 'micro'], ['2025-05-02', 'micro'], ['2025-05-03', 'micro'], ['2025-03-01', 'small'], ['2026-06-15', 'micro']] as const) {
+      const law = managementReport({ asOf, category, excludedEntity: false, holdsSecurities: false })
+      if (!law.applicable) throw new Error(`no rule on ${asOf}`)
+      const ours = buildApprovalPack(contextFor('SARL', { fiscalYear: fy2024, today: '2026-12-01' }), complete({ size: { category, employees: 2 }, meeting: { ...complete().meeting, convocationDate: asOf, date: asOf } })).managementReport.required
+      expect(ours, `${asOf} ${category}`).toBe(!law.exempt)
+    }
   })
 
   it('blocks a declaration whose option the company cannot take', () => {

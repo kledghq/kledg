@@ -183,7 +183,7 @@ describe.skipIf(!available)('approval of the accounts routes', () => {
       ['Holding Beta', 400],
     ])
     expect(view.persons).toEqual([{ id: expect.any(String), name: 'Jeanne Martin' }])
-    expect(view.pack.deadlines).toMatchObject({ approval: '2026-06-30', filing: '2026-07-31' })
+    expect(view.pack.deadlines).toMatchObject({ approval: '2026-06-30', filing: '2026-07-30' })
     expect(view.pack.documents.find((d) => d.id === 'decision')?.missing).toContain('Ville du greffe (RCS) où la société est immatriculée')
     expect(view.pack.warnings.join(' ')).toMatch(/n'est pas clôturé/)
     expect(view.sources.map((s) => s.label)).toContain('C. com., art. L223-26')

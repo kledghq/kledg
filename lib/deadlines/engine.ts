@@ -164,6 +164,20 @@ export interface DeadlineApproval {
    * restoration of the equity follow (C. com. L223-42, L225-248).
    */
   equityBelowHalfCapital?: boolean
+  /**
+   * Close of the second exercice after the one the approval falls in, from
+   * the fiscal years Kledg holds (lib/approval/equity.ts). Absent: three
+   * years after the closing, twelve-month exercices assumed.
+   */
+  equityRestoreBy?: string
+  /** `equityRestoreBy` rests on exercices Kledg does not hold yet (twelve months assumed); default true. */
+  equityRestoreAssumed?: boolean
+  /**
+   * Approval from 11 March 2023: last day to bring the capital down to the
+   * threshold when the equity is still not restored at `equityRestoreBy`
+   * (C. com. L223-42 and L225-248, al. 4); null or absent: no such duty.
+   */
+  capitalReductionBy?: string | null
 }
 
 export interface DeadlineInput {
@@ -243,6 +257,20 @@ export function addMonthsEom(day: string, months: number): string {
   const last = lastDayOfMonth(y, m)
   const endOfMonth = dayOf(day) === lastDayOfMonth(yearOf(day), monthOf(day))
   return isoOf(y, m, endOfMonth ? last : Math.min(dayOf(day), last))
+}
+
+/**
+ * The day `months` months after `day`, counted day to day ("de quantième à
+ * quantième"): the same day number in the target month, capped at its last
+ * day (30/06 + 1 month: 30/07; 31/01 + 1: 28 or 29/02; 30/10 + 4: 28 or
+ * 29/02). How a period that starts on an event day is counted, such as "dans
+ * le mois suivant l'approbation" (C. com. L232-22, L232-23) or "dans les
+ * quatre mois qui suivent l'approbation" (L223-42, L225-248); same count as
+ * the Catala rules of @kledg/law (accountsFiling, equityBelowHalfCapital).
+ */
+export function addMonthsDayToDay(day: string, months: number): string {
+  const [y, m] = shiftMonth(yearOf(day), monthOf(day), months)
+  return isoOf(y, m, Math.min(dayOf(day), lastDayOfMonth(y, m)))
 }
 
 function previousBusinessDay(day: string): string {
@@ -875,10 +903,12 @@ export function approvalDeadlineOf(endDate: string): string {
 
 /**
  * Last day to file the approved accounts with the greffe: one month after
- * the approval, two months when filed online (C. com. L232-22, L232-23).
+ * the approval, two months when filed online, counted day to day from the
+ * approval (C. com. L232-21 to L232-23: an approval on 30 June gives 30 July
+ * or 30 August, not the end of the month).
  */
 export function filingDeadlineOf(approvalDay: string, online: boolean): string {
-  return addMonthsEom(approvalDay, online ? 2 : 1)
+  return addMonthsDayToDay(approvalDay, online ? 2 : 1)
 }
 
 function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidate[] {
@@ -932,7 +962,7 @@ function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidat
       out.push({
         key: fy.endDate,
         ruleId: 'capitaux-propres-decision',
-        legalDate: addMonthsEom(approvedOn, 4),
+        legalDate: addMonthsDayToDay(approvedOn, 4),
         label: `Décision sur la dissolution anticipée (capitaux propres de ${exerciceLabel(fy)})`,
         note: `Les comptes approuvés le ${formatIsoDateFr(approvedOn)} font apparaître des capitaux propres inférieurs à la moitié du capital social.`,
         projected: false,
@@ -940,12 +970,28 @@ function legalDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candidat
       out.push({
         key: fy.endDate,
         ruleId: 'capitaux-propres-reconstitution',
-        legalDate: addMonthsEom(fy.endDate, 36),
+        legalDate: recorded.equityRestoreBy ?? addMonthsEom(fy.endDate, 36),
         label: `Reconstitution des capitaux propres (pertes de ${exerciceLabel(fy)})`,
         condition: 'Sauf dissolution décidée par les associés.',
-        note: "Clôture du deuxième exercice suivant l'approbation, pour des exercices de douze mois.",
+        note:
+          recorded.equityRestoreBy && recorded.equityRestoreAssumed === false
+            ? "Clôture du deuxième exercice suivant celui de l'approbation."
+            : "Clôture du deuxième exercice suivant l'approbation, pour des exercices de douze mois.",
         projected: false,
       })
+      // Al. 4 of L223-42 and L225-248 (approvals from 2023-03-11): the capital comes down to the threshold two exercices later
+      if (recorded.capitalReductionBy) {
+        out.push({
+          key: fy.endDate,
+          ruleId: 'capitaux-propres-reduction',
+          legalDate: recorded.capitalReductionBy,
+          label: `Réduction du capital au seuil légal (pertes de ${exerciceLabel(fy)})`,
+          condition:
+            "Si les capitaux propres ne sont pas reconstitués à l'échéance précédente et si le capital social dépasse 1\u00a0% du total du bilan de la dernière clôture (ou le capital minimal d'une SA).",
+          note: 'Clôture du deuxième exercice suivant l’échéance de reconstitution des capitaux propres.',
+          projected: false,
+        })
+      }
     }
   }
   return out

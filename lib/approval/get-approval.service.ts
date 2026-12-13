@@ -23,6 +23,7 @@ import { toCents } from '@/lib/utils/money'
 import { equityFromBalances } from './equity'
 import { buildApprovalPack, type ApprovalContext, type ApprovalPack } from './pack'
 import { ApprovalDetailsSchema, emptyDetails, type ApprovalDetails } from './schemas'
+import { fiscalYearMonths } from './size'
 import { SOURCES, type LegalSource } from './sources'
 import { loadAnnexe } from '@/lib/annexe/get-annexe.service'
 import { annexeTitle } from '@/lib/annexe/annexe-document'
@@ -53,12 +54,16 @@ async function yearFigures(companyId: string, fy: YearRow) {
     capitalCents: Math.max(0, credit((c) => c.startsWith('101'))),
     retainedEarningsCents: Math.max(0, credit((c) => c.startsWith('110'))),
     priorLossesCents: Math.max(0, -credit((c) => c.startsWith('119'))),
+    // L232-11 al. 3: reserves that cannot be distributed (legal, indisponibles, statutaires, écart de réévaluation) and those at the meeting's disposal
+    nonDistributableReservesCents: ['1061', '1062', '1063', '105'].reduce((s, prefix) => s + Math.max(0, credit((c) => c.startsWith(prefix))), 0),
+    freeReservesCents: Math.max(0, credit((c) => c.startsWith('1068'))),
   }
   // 120 / 129 carried forward and not allocated yet: the previous year's result.
   const unallocatedPreviousCents = credit((c) => c.startsWith('120') || c.startsWith('129'))
   const revenueCents = credit((c) => c.startsWith('70'))
   // Capitaux propres (PCG art. 934-1): classes 10 to 14, with the result of the year not yet allocated
   const { equityCents } = equityFromBalances(rows)
+  balances.equityCents = equityCents
   const sheet = await generateBalanceSheet(companyId, fy.id, 'complete')
   return { balances, unallocatedPreviousCents, revenueCents, equityCents, totalAssetsCents: toCents(sheet.actifTotal) ?? 0 }
 }
@@ -79,7 +84,7 @@ async function reportHints(companyId: string, fy: YearRow) {
 /** What the books and the company record say about the approval of `fiscalYearId`. */
 async function loadApprovalContext(companyId: string, fiscalYearId: string, now?: Date): Promise<ApprovalContext & { unallocatedPreviousCents: number }> {
   const fiscalYear = await ownedFiscalYear(companyId, fiscalYearId)
-  const [company, previous, drafts, capital] = await Promise.all([
+  const [company, previous, following, drafts, capital] = await Promise.all([
     prisma.company.findUniqueOrThrow({
       where: { id: companyId },
       select: {
@@ -100,6 +105,13 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
       orderBy: { endDate: 'desc' },
       select: { id: true, year: true, startDate: true, endDate: true, isClosed: true },
     }),
+    // The next exercices held, for the closes of the equity deadlines (two for the restoration, two more for the capital reduction)
+    prisma.fiscalYear.findMany({
+      where: { companyId, endDate: { gt: fiscalYear.endDate } },
+      orderBy: { endDate: 'asc' },
+      take: 6,
+      select: { startDate: true, endDate: true },
+    }),
     prisma.accountingEntry.count({ where: { companyId, fiscalYearId: fiscalYear.id, status: 'draft' } }),
     getCapitalComposition(companyId, { fiscalYearId: fiscalYear.id }),
   ])
@@ -119,13 +131,17 @@ async function loadApprovalContext(companyId: string, fiscalYearId: string, now?
       accountsFiledOnline: parseDeadlineSettings(company.deadlineSettings).accountsFiledOnline,
     },
     fiscalYear: { id: fiscalYear.id, year: fiscalYear.year, startDate: day(fiscalYear.startDate), endDate: day(fiscalYear.endDate), isClosed: fiscalYear.isClosed },
+    followingYears: following.map((y) => ({ startDate: day(y.startDate), endDate: day(y.endDate) })),
     holders: capital.rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, shares: r.shares })),
     totalShares: company.totalShares,
     balances: current.balances,
     figures: {
       revenueCents: current.revenueCents,
       totalAssetsCents: current.totalAssetsCents,
-      previous: before ? { revenueCents: before.revenueCents, totalAssetsCents: before.totalAssetsCents } : null,
+      previous:
+        before && previous
+          ? { revenueCents: before.revenueCents, totalAssetsCents: before.totalAssetsCents, months: fiscalYearMonths(day(previous.startDate), day(previous.endDate)) }
+          : null,
       ...hints,
     },
     draftEntries: drafts,
@@ -215,6 +231,7 @@ export async function getApproval(companyId: string, fiscalYearId: string, now?:
     today: context.today,
     company: context.company,
     fiscalYear: context.fiscalYear,
+    followingYears: context.followingYears,
     holders: context.holders,
     totalShares: context.totalShares,
     balances: context.balances,

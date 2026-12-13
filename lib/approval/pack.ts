@@ -27,7 +27,7 @@ import { addIsoDays } from '@/lib/utils/date'
 import { approvalRegime, decisionTitle, defaultDecisionMode, unsupportedReason, type ApprovalRegime, type DecisionMode } from './legal-regime'
 import type { ApprovalDetails, AttendanceStatus, ConfidentialityOption, ResolutionId } from './schemas'
 import { equityBelowHalfCapital, type EquityAlert } from './equity'
-import { proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
+import { fiscalYearMonths, proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
 import { SOURCES, type LegalSource } from './sources'
 import { eur } from './documents/model'
 import { extraordinaryOutcome, voteOutcome, type VoteContext, type VoteOutcome } from './votes'
@@ -57,6 +57,8 @@ export interface ApprovalContext {
     accountsFiledOnline: boolean
   }
   fiscalYear: { id: string; year: number; startDate: string; endDate: string; isClosed: boolean }
+  /** The fiscal years of the company after this one, when Kledg holds them: closes of the equity deadlines (equity.ts). */
+  followingYears?: Array<{ startDate: string; endDate: string }>
   holders: ApprovalHolder[]
   /** Company.totalShares; null when not recorded. */
   totalShares: number | null
@@ -66,7 +68,8 @@ export interface ApprovalContext {
   figures: {
     revenueCents: number
     totalAssetsCents: number
-    previous: { revenueCents: number; totalAssetsCents: number } | null
+    /** `months`: length of the previous fiscal year (fiscalYearMonths), twelve when absent. */
+    previous: { revenueCents: number; totalAssetsCents: number; months?: number } | null
     /** Gifts booked in the year (debits of 6238 and 6713), a hint for the mécénat item; absent when not read. */
     donationsCents?: number
     /** Debits of 261 and 266 in the year, opening entries excluded: stakes acquired, a hint for L233-6; absent when not read. */
@@ -169,6 +172,9 @@ export interface ApprovalPack {
 
 const ATTENDING: ReadonlySet<AttendanceStatus> = new Set(['present', 'represented', 'remote'])
 
+/** First day a SARL may approve its accounts by written consultation (C. com. L223-27 al. 1, loi n° 2024-537 of 13 June 2024, art. 14). */
+export const SARL_WRITTEN_ACCOUNTS_FROM = '2024-09-14'
+
 /**
  * First day the management report describes the company's mécénat (C. com.
  * L232-1 II 5° bis, LEGIARTI000054140365, added by loi n° 2026-403 art. 6,
@@ -203,11 +209,25 @@ function isSubjectToCorporateTax(context: ApprovalContext, regime: ApprovalRegim
   return r === null && regime.form !== 'SCI'
 }
 
+/** Size categories from the smallest: each one stays within the thresholds of the next (L123-16, L123-16-1). */
+const SIZE_RANK: Record<SizeCategory, number> = { micro: 0, small: 1, medium: 2, large: 3 }
+
+/**
+ * First and last day of the wording of C. com. L232-1 IV (LEGIARTI000048535240)
+ * that exempted only the "petites entreprises au sens de l'article L. 230-1",
+ * whose 2° leaves the micro-entreprises out: to the letter a micro company
+ * drawing up its report then was not exempt. Loi n° 2025-391 named them
+ * again from 3 May 2025 (LEGIARTI000051559593).
+ */
+export const MICRO_REPORT_NOT_EXEMPT = { from: '2025-01-01', to: '2025-05-02' } as const
+
 function confidentialityChoices(category: SizeCategory | null, details: ApprovalDetails, context: ApprovalContext): ConfidentialityChoice[] {
   const excluded = details.excludedEntity
   const choice = (value: ConfidentialityOption, label: string, why: string | null): ConfidentialityChoice => ({ value, label, available: why === null, reason: why })
+  // L232-25: the definitions nest (a micro-entreprise also "répond à la définition des petites entreprises" of L123-16,
+  // and a small one to that of the medium ones), so the options of al. 2 and 3 are open to the smaller categories too.
   const notCategory = (needed: SizeCategory) =>
-    category === null ? 'Indiquez la catégorie de la société.' : category !== needed ? `Réservé aux sociétés de catégorie ${SIZE_LABELS[needed].toLowerCase()}.` : null
+    category === null ? 'Indiquez la catégorie de la société.' : SIZE_RANK[category] > SIZE_RANK[needed] ? `Réservé aux sociétés de catégorie ${SIZE_LABELS[needed].toLowerCase()}.` : null
   // L232-25 al. 2 and 3: "appartenant à un groupe, au sens de l'article L. 233-16", that is controlling or controlled
   // (exclusive or joint control, or significant influence), whether or not the group publishes consolidated accounts (L233-17).
   const group =
@@ -246,13 +266,22 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   const unsupported = regime ? null : unsupportedReason(context.company.legalType)
   const warnings: string[] = []
 
+  // L223-27 al. 1: until 13 September 2024 a SARL could not approve its accounts by written consultation
+  // (loi n° 2024-537, art. 14, in force 14 September 2024); the day of the decision picks the wording.
+  const writtenExcludedByLaw =
+    regime?.form === 'SARL' && details.decisionMode === 'written' && (details.meeting.date ?? context.today) < SARL_WRITTEN_ACCOUNTS_FROM
   const mode: DecisionMode | null = regime
     ? regime.sole
       ? 'sole'
-      : details.decisionMode && regime.decisionModes.includes(details.decisionMode)
+      : details.decisionMode && regime.decisionModes.includes(details.decisionMode) && !writtenExcludedByLaw
         ? details.decisionMode
         : defaultDecisionMode(regime)
     : null
+  if (writtenExcludedByLaw) {
+    warnings.push(
+      "Jusqu'au 13 septembre 2024, l'approbation des comptes annuels d'une SARL ne pouvait pas se décider par consultation écrite (C. com. art. L. 223-27, rédaction alors en vigueur)\u00a0: la décision se prend en assemblée.",
+    )
+  }
 
   // Holders, attendance and votes (one vote per part or share).
   const attendance = new Map(details.attendance.map((a) => [a.shareholderId, a]))
@@ -262,7 +291,11 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   })
   const sumShares = holders.reduce((s, h) => s + h.votes, 0)
   const totalVotes = context.totalShares && context.totalShares > 0 ? context.totalShares : sumShares
-  const presentVotes = holders.filter((h) => h.status && ATTENDING.has(h.status)).reduce((s, h) => s + h.votes, 0)
+  // SARL: the associés taking part remotely are not deemed present when the assembly decides on the accounts,
+  // whatever the statuts say (L223-27 al. 3, "hors les cas où l'assemblée délibère sur les opérations mentionnées
+  // aux articles L. 232-1 et L. 233-16")
+  const counted = (status: AttendanceStatus | null) => status !== null && ATTENDING.has(status) && !(regime?.form === 'SARL' && status === 'remote')
+  const presentVotes = holders.filter((h) => counted(h.status)).reduce((s, h) => s + h.votes, 0)
 
   // Result and allocation, as Kledg books it (L232-10, L232-11).
   const plan = planAllocation(context.balances, details.allocation, { legalReserveRequired: legalReserveApplies(context.company.legalType) })
@@ -270,13 +303,22 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
 
   // Size category (L123-16, L230-1, D123-200).
   const employees = details.size.employees
+  // Thresholds of the opening day of the year, revenue brought to twelve months (L123-16 "sur une base annuelle")
   const proposal = proposeCategory(
-    { totalAssetsCents: context.figures.totalAssetsCents, revenueCents: context.figures.revenueCents, employees },
+    {
+      totalAssetsCents: context.figures.totalAssetsCents,
+      revenueCents: context.figures.revenueCents,
+      employees,
+      months: fiscalYearMonths(context.fiscalYear.startDate, context.fiscalYear.endDate),
+    },
     context.figures.previous ? { ...context.figures.previous, employees } : null,
+    context.fiscalYear.startDate,
   )
   const category = details.size.category
 
-  // Management report (L232-1 IV; C. civ. 1856).
+  // Management report (L232-1 IV; C. civ. 1856). The wording is that of the day the report is drawn up: the day it is
+  // sent with the convocation, else the day of the decision, else today.
+  const reportDay = details.meeting.convocationDate ?? details.meeting.date ?? context.today
   let reportRequired: boolean | null = null
   let reportReason = ''
   let reportSources: LegalSource[] = []
@@ -288,6 +330,10 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     reportSources = [SOURCES.L232_1, SOURCES.L230_1, SOURCES.L123_16_2]
     if (category === null) {
       reportReason = 'Indiquez la catégorie de la société : les micro et petites entreprises commerciales sont dispensées du rapport de gestion.'
+    } else if (category === 'micro' && !details.excludedEntity && !context.company.isHolding && reportDay >= MICRO_REPORT_NOT_EXEMPT.from && reportDay <= MICRO_REPORT_NOT_EXEMPT.to) {
+      reportRequired = true
+      reportReason =
+        'Micro-entreprise\u00a0: pour un rapport établi entre le 1er janvier et le 2 mai 2025, la dispense ne visait que les petites entreprises au sens de l’article L. 230-1 du Code de commerce, qui ne comprennent pas les micro-entreprises (art. L. 232-1, IV, rédaction alors en vigueur). La loi les dispense de nouveau depuis le 3 mai 2025.'
     } else if ((category === 'micro' || category === 'small') && !details.excludedEntity && !context.company.isHolding) {
       reportRequired = false
       reportReason = `${SIZE_LABELS[category]} : la société est dispensée du rapport de gestion.`
@@ -307,6 +353,11 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     equityCents: context.equityCents,
     fiscalYear: context.fiscalYear,
     approvedOn: details.approvedOn ?? null,
+    // Until the approval is recorded, the version of the articles is read on the planned decision day, or today
+    expectedApprovalOn: details.meeting.date ?? (context.today > context.fiscalYear.endDate ? context.today : null),
+    followingYears: context.followingYears,
+    inSafeguardOrReceivership: details.safeguardProceedings,
+    totalAssetsCents: context.figures.totalAssetsCents,
   })
   // Resolutions and their outcome.
   const voteContext: VoteContext = {
@@ -315,6 +366,11 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     secondCall: details.meeting.secondCall,
     statutoryRule: details.statutoryRule ?? null,
     sarlBefore2005: regime?.form === 'SARL' && details.sarlBefore2005,
+    decisionDay: details.meeting.date ?? null,
+    statutesExcludeSecondConsultation: regime?.form === 'SARL' && details.statutesExcludeSecondConsultation,
+    saStatutoryQuorumPercent: regime?.form === 'SA' ? details.saStatutoryQuorumPercent : null,
+    totalHolders: holderCount,
+    presentHolders: holders.filter((h) => counted(h.status)).length,
   }
   const resolutionIds: ResolutionId[] = ['approval']
   if (regime?.regulatedAgreements && !(regime.sole && details.regulatedAgreements !== 'some')) resolutionIds.push('agreements')
@@ -390,6 +446,12 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   missingDecision.push(...missingBureau)
   if (!details.signatureCity) missingDecision.push('Ville de signature')
   if (mode === 'written' && !details.meeting.convocationDate) missingDecision.push('Date d’envoi de la consultation')
+  // A written consultation needs a clause of the statuts (SARL: L223-27 al. 1; société civile: C. civ. 1853; SAS: L227-9)
+  const writtenClauseMissing =
+    mode === 'written' && !details.statutesAllowWrittenConsultation
+      ? `Clause des statuts prévoyant la consultation écrite (${regime?.form === 'SCI' ? 'C. civ. art. 1853' : regime?.form === 'SAS' ? 'C. com. art. L. 227-9' : 'C. com. art. L. 223-27'})\u00a0: confirmez-la, ou choisissez l’assemblée`
+      : null
+  if (writtenClauseMissing) missingDecision.push(writtenClauseMissing)
   if (mode !== 'sole' && regime && holders.some((h) => h.status === null)) missingDecision.push('Présence de chaque associé')
   if (regime?.majority === 'statutes' && regime.form === 'SAS' && !details.statutoryRule) missingDecision.push('Règle de majorité des statuts')
   if (regime && mode !== 'sole') {
@@ -400,6 +462,13 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (plan.errors.length > 0 && resultCents !== 0) missingDecision.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
   if (resultCents === 0) missingDecision.push("Résultat de l'exercice : aucun résultat dans les écritures validées (comptes 6, 7, 120 et 129 soldés)")
   if (priorDividendsRequired && details.priorDividends == null) missingDecision.push('Dividendes des trois exercices précédents (CGI art. 243 bis)')
+  // CGI art. 243 bis: the recall splits each dividend between the income eligible to the 40 % allowance and the rest.
+  // Minutes already approved keep the wording they were adopted with.
+  const allowanceSplitMissing =
+    priorDividendsRequired && !details.approvedOn && (details.priorDividends ?? []).some((d) => d.amountCents > 0 && d.eligibleCents == null)
+      ? 'Part des dividendes des exercices précédents éligible à l’abattement de 40\u00a0% (CGI art. 243 bis)'
+      : null
+  if (allowanceSplitMissing) missingDecision.push(allowanceSplitMissing)
   if (regime?.regulatedAgreements && details.regulatedAgreements == null) missingDecision.push('Conventions réglementées conclues ou non au cours de l’exercice')
 
   const missingConvocation = [...missingCommon, ...missingOfficers, ...missingHolders]
@@ -407,6 +476,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (mode === 'meeting' && !details.meeting.time) missingConvocation.push("Heure de l'assemblée")
   if (mode === 'meeting' && !details.meeting.place) missingConvocation.push("Lieu de l'assemblée")
   if (!details.meeting.convocationDate) missingConvocation.push('Date d’envoi de la convocation')
+  if (writtenClauseMissing) missingConvocation.push(writtenClauseMissing)
   if (!details.signatureCity) missingConvocation.push('Ville de signature')
 
   const missingAttendance = [...missingCommon, ...missingHolders]
@@ -449,6 +519,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (!details.signatureCity) missingReport.push('Ville de signature')
   if (plan.errors.length > 0 && resultCents !== 0) missingReport.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
   if (priorDividendsRequired && details.priorDividends == null) missingReport.push('Dividendes des trois exercices précédents (CGI art. 243 bis)')
+  if (allowanceSplitMissing) missingReport.push(allowanceSplitMissing)
 
   const choices = regime ? confidentialityChoices(category, details, context) : []
   const chosen = details.confidentiality
@@ -543,7 +614,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     if (continuation) {
       items.push({
         text: "Décision sur la dissolution anticipée (capitaux propres inférieurs à la moitié du capital) : dépôt au greffe et avis dans un journal d'annonces légales, dans le mois qui suit la décision.",
-        sources: regime.form === 'SARL' || regime.form === 'EURL' ? [SOURCES.L223_42] : [SOURCES.L225_248],
+        sources: equityAlert?.sources ?? (regime.form === 'SARL' || regime.form === 'EURL' ? [SOURCES.L223_42] : [SOURCES.L225_248]),
       })
     }
     items.push({
@@ -594,7 +665,9 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     warnings.push(`La convocation du ${longDate(details.meeting.convocationDate)} arrive moins de ${regime?.convocation?.minDays} jours avant l'assemblée : envoyez-la au plus tard le ${longDate(convocation)}.`)
   }
   if (regime?.form === 'SARL' && holders.some((h) => h.status === 'remote')) {
-    warnings.push("Dans une SARL, les associés qui participent à distance ne sont pas comptés pour l'approbation des comptes (C. com. art. L. 223-27) : ne comptez pas leurs voix sur cette résolution.")
+    warnings.push(
+      "Dans une SARL, les associés qui participent à distance ne sont pas réputés présents quand l'assemblée délibère sur les comptes annuels, quoi que prévoient les statuts (C. com. art. L. 223-27)\u00a0: Kledg ne les compte pas parmi les présents, ne comptez pas leurs voix.",
+    )
   }
   if (meetingDate && meetingDate <= context.fiscalYear.endDate) warnings.push("La date de la décision doit être postérieure à la clôture de l'exercice.")
   if (details.filedOn && details.approvedOn && details.filedOn < details.approvedOn) warnings.push("La date de dépôt précède la date d'approbation.")
