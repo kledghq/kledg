@@ -7,7 +7,7 @@
 
 import { frenchVatRatesOn, vatRatesOfTerritory } from '@/lib/invoices/vat-rates'
 import { inForce, lawToday } from '@/lib/utils/law-format'
-import { vatRates } from '@kledg/law'
+import { vatDueRule, vatRates, vatRecoveryOnUnpaidSale, type VatDueMoment, type VatOperation } from '@kledg/law'
 
 /** A rate in basis points as the number an assistant sends in percent: 550 gives "5.5". */
 const percentInput = (bp: number) => String(bp / 100)
@@ -31,4 +31,60 @@ export function otherTerritoryVatRatesText(day: string = lawToday()): string {
   inForce(vatRates({ asOf: day, territory: 'overseas' }), 'CGI art. 296')
   const mainland = new Set(vatRatesOfTerritory('mainland', day) ?? [])
   return (frenchVatRatesOn(day) ?? []).filter((bp) => !mainland.has(bp)).map(percentInput).join(', ')
+}
+
+/** The moment the VAT of an operation becomes due, as vatDueRule of @kledg/law names it. */
+const VAT_DUE_MOMENT: Record<VatDueMoment, string> = {
+  supply: 'on the delivery of the goods or the performance of the service',
+  payment: 'on each payment received',
+  invoice: 'on the invoice',
+  invoice_or_15th_of_next_month: 'on the invoice, at the latest on the 15th of the month after the operation',
+}
+
+/**
+ * When the VAT of an operation becomes due on `day`, from vatDueRule of
+ * @kledg/law, with the article it cites: "on the delivery of the goods or
+ * the performance of the service (CGI, art. 269, 2, b bis)".
+ */
+export function vatDueText(operation: VatOperation, day: string = lawToday()): string {
+  const rule = inForce(vatDueRule({ asOf: day, operation }), `exigibilité de la TVA (${operation})`)
+  return `${VAT_DUE_MOMENT[rule.dueOn]} (${rule.sources.map((s) => s.label).join(', ')})`
+}
+
+/**
+ * The VAT of a deposit (acompte) on `day`, from vatDueRule of @kledg/law:
+ * for goods and for services, whether a payment received before the moment
+ * the VAT becomes due makes its VAT due at once.
+ */
+export function depositVatText(day: string = lawToday()): string {
+  const goods = inForce(vatDueRule({ asOf: day, operation: 'goods' }), 'exigibilité de la TVA (livraisons de biens)')
+  const services = inForce(vatDueRule({ asOf: day, operation: 'services' }), 'exigibilité de la TVA (prestations de services)')
+  const due = (rule: typeof goods) => (rule.advancePaymentsDue ? 'due when the deposit is paid' : `due ${VAT_DUE_MOMENT[rule.dueOn]}`)
+  const cited = [...goods.sources, ...services.sources].map((s) => s.label).join(', ')
+  return due(goods) === due(services) ? `its VAT ${due(goods)} (${cited})` : `its VAT ${due(goods)} for goods, ${due(services)} for services (${cited})`
+}
+
+/**
+ * When the VAT collected on an unpaid sale is taken back on `day`, from
+ * vatRecoveryOnUnpaidSale of @kledg/law, by event: the article it cites and
+ * whether the first invoice must be corrected first.
+ */
+export function vatRecoveryText(day: string = lawToday()): string {
+  const events = [
+    ['irrecoverable', 'a receivable definitively irrecoverable'],
+    ['court_ordered_liquidation', 'the liquidation judiciaire of the customer'],
+  ] as const
+  const parts = events.map(([event, label]) => {
+    const rule = (corrected: boolean) => inForce(vatRecoveryOnUnpaidSale({ asOf: day, event, invoiceCorrected: corrected, vatCents: 0 }), 'régularisation de la TVA des créances impayées')
+    const back = (corrected: boolean) => rule(corrected).recoverable
+    const cited = rule(false).sources.map((s) => s.label).join(', ')
+    const condition = back(false) ? 'taken back' : back(true) ? 'taken back only once the first invoice was corrected (a duplicate bearing the mention returned by the dry run, sent to the customer)' : 'not taken back'
+    return `after ${label}, ${condition} (${cited})`
+  })
+  return parts.join('; ')
+}
+
+/** The number of a form line from the key a form function of @kledg/law gives it: lineOf<Ca3Totals>('line26') is "26". */
+export function lineOf<T>(key: keyof T & `line${string}`): string {
+  return key.slice(4)
 }

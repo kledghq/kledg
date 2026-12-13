@@ -13,7 +13,7 @@ import { LIASSE_GRIDS, LIASSE_GRID_IDS, LiasseAnswersSchema, type GridValues, ty
 import { saveLiasseAnswers } from '@/lib/liasse/liasse-answers.service'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { fromCents } from '@/lib/utils/money'
-import { depreciationAllowanceAccounts } from '@kledg/law'
+import { depreciationAllowanceAccounts, type form2055DerogatoryDepreciation } from '@kledg/law'
 import { draftTool, type RegisterDraftTool } from './define'
 
 const grid = z.record(z.string().min(1).max(64), z.record(z.string().min(1).max(32), z.union([eurosInput, z.string().max(200)])))
@@ -52,10 +52,14 @@ const GRID_HELP = LIASSE_GRID_IDS.map((id) => {
 /** Account of the derogatory depreciation (PCG art. 1221-68, 1212-28): 145. */
 const DEROGATORY_ACCOUNT = depreciationAllowanceAccounts({ element: 'derogatoryDepreciation', level: 'exceptional' }).credit?.number ?? ''
 
+/** The boxes of the acquisition costs of titres de participation on the 2055 cadre B, as form2055DerogatoryDepreciation names them. */
+type Box2055B = keyof Parameters<typeof form2055DerogatoryDepreciation>[0]['boxes']
+const ACQUISITION_COSTS_BOXES = { allowance: 'NL' satisfies Box2055B, reversal: 'NM' satisfies Box2055B }
+
 const updateAnswersTool = draftTool({
   name: 'update_liasse_answers',
   title: 'Saisies de la liasse fiscale',
-  summary: `Records, for a fiscal year, the figures of the liasse fiscale that neither the entries nor the fixed asset register hold, as { grid: { row: { column: amount } } }. Each grid given replaces the saved one (an empty object clears it), the others stay; Kledg rounds every box to the euro and computes the totals, shown by get_liasse_fiscale (2054 bis, 2055 cadre B, 2059-B, 2059-D) and get_fixed_asset_movements (2054 column 4 and components, 2059-A). Grids: ${GRID_HELP}. In derogatory2055 the columns c1 to c3 are the dotations (différentiel de durée, mode dégressif, amortissement fiscal exceptionnel) and c4 to c6 the reprises; the row acquisitionCosts only takes c1 (NL) and c4 (NM); the totals must match the movements of account ${DEROGATORY_ACCOUNT} (a check of the 2055 says so). Saved by the same service as PUT /api/reports/liasse/answers, with its right (closing:execute).`,
+  summary: `Records, for a fiscal year, the figures of the liasse fiscale that neither the entries nor the fixed asset register hold, as { grid: { row: { column: amount } } }. Each grid given replaces the saved one (an empty object clears it), the others stay; the tables of the liasse round every box to the euro and compute the totals, shown by get_liasse_fiscale (2054 bis, 2055 cadre B, 2059-B, 2059-D) and get_fixed_asset_movements (2054 column 4 and components, 2059-A). Grids: ${GRID_HELP}. In derogatory2055 the columns c1 to c3 are the dotations (différentiel de durée, mode dégressif, amortissement fiscal exceptionnel) and c4 to c6 the reprises; the row acquisitionCosts only takes c1 (${ACQUISITION_COSTS_BOXES.allowance}) and c4 (${ACQUISITION_COSTS_BOXES.reversal}); the totals must match the movements of account ${DEROGATORY_ACCOUNT} (a check of the 2055 says so). Saved by the same service as PUT /api/reports/liasse/answers, with its right (closing:execute).`,
   never: 'invents a figure the books hold (they are read, not entered), changes an entry or files the liasse.',
   amounts: 'euros',
   input: {

@@ -56,16 +56,13 @@ export function mulDivRound(a: number, b: number, c: number): number {
 }
 
 /**
- * An amount "par période de douze mois" for a fiscal year of another
- * length, prorata temporis: by months when the year is made of whole
- * months, else by days over 365.
+ * An amount of the year "ramené à douze mois": by months when the year is
+ * made of whole months, else by days over 365. The IS rules of @kledg/law
+ * bring their own amounts to twelve months (`corporateTax`,
+ * `corporateTaxInstalment`, `socialContribution`); this one serves the
+ * turnover of the régime simplifié only.
  */
-export function prorate(cents: number, duration: FiscalYearDuration): number {
-  if (duration.months !== null) return mulDivRound(cents, duration.months, 12)
-  return mulDivRound(cents, duration.days, 365)
-}
-
-/** An amount of the year "ramené à douze mois" (chiffre d'affaires, profit of reference). */
+// LAW-MISSING: the chiffre d'affaires of the two years before "ajusté, le cas échéant, au prorata du temps d'exploitation" for the régime simplifié, CGI art. 302 septies A bis, III
 export function annualize(cents: number, duration: FiscalYearDuration): number {
   if (duration.months !== null) return mulDivRound(cents, 12, duration.months)
   return mulDivRound(cents, 365, duration.days)
@@ -200,10 +197,56 @@ export function lastAcompteFloor(asOf: string, turnoverTwelveMonthsCents: number
 }
 
 /**
- * IS at the rates of art. 219, I in force on `asOf` on a taxable profit,
- * with the reduced rate up to `ceilingCents` when eligible. Each tax is
- * rounded to the euro, 0,50 € counting for one (CGI art. 1657, 1, `roundTaxToEuro`; the
- * 2065 and the relevé de solde 2572 are filled in whole euros, #141).
+ * IS of art. 219, I on a taxable profit (`corporateTax`): the profit rounded
+ * to the euro, split between the reduced rate (up to 42 500 € per twelve
+ * months of `duration`, when the chiffre d'affaires brought to twelve months
+ * and the capital conditions open it) and the normal rate, each tax rounded
+ * to the euro. An unanswered capital condition counts as not met.
+ */
+export function corporateTaxOf(
+  asOf: string,
+  input: { profitCents: number; turnoverCents: number; duration: FiscalYearDuration; capitalPaidUp: boolean | null; naturalPersons75: boolean | null },
+): { reducedRateApplies: boolean; ceilingCents: number; reducedBaseCents: number; normalBaseCents: number; reducedTaxCents: number; normalTaxCents: number; taxCents: number } {
+  const rule = held(
+    corporateTax({
+      asOf,
+      taxableProfitCents: Math.max(input.profitCents, 0),
+      turnoverCents: Math.max(input.turnoverCents, 0),
+      length: lengthOf(input.duration),
+      capitalFullyPaidUp: input.capitalPaidUp === true,
+      heldByNaturalPersons75: input.naturalPersons75 === true,
+    }),
+    'l’impôt sur les sociétés (CGI, art. 219)',
+    asOf,
+  )
+  return {
+    reducedRateApplies: rule.reducedRateApplies,
+    ceilingCents: rule.reducedRateCeilingCents,
+    reducedBaseCents: rule.reducedBaseCents,
+    normalBaseCents: rule.normalBaseCents,
+    reducedTaxCents: rule.reducedTaxCents,
+    normalTaxCents: rule.normalTaxCents,
+    taxCents: rule.taxCents,
+  }
+}
+
+/**
+ * IS of an exercice that had the reduced rate or not, as filed (the
+ * exercice before of a carry-back, the reference of the acomptes): the
+ * reduced rate is asked as the exercice had it, the chiffre d'affaires and
+ * the capital set to the values that open or close it, as CGI ann. III
+ * art. 359 does in @kledg/law (`corporateTax`).
+ */
+export function corporateTaxAsFiled(asOf: string, profitCents: number, reducedRate: boolean, duration: FiscalYearDuration) {
+  return corporateTaxOf(asOf, { profitCents, turnoverCents: 0, duration, capitalPaidUp: reducedRate, naturalPersons75: reducedRate })
+}
+
+/**
+ * IS at the rates of art. 219, I with the reduced rate up to a ceiling the
+ * caller gives: the remuneration simulator, whose ceiling is an input of
+ * the scenario the user may change, `corporateTax` taking the length of the
+ * exercice instead. Rates from `corporateTax`, each tax rounded to the euro
+ * (`roundTaxToEuro`).
  */
 export function taxAtRates(asOf: string, profitCents: number, reducedRate: boolean, ceilingCents: number): { reducedBaseCents: number; normalBaseCents: number; reducedTaxCents: number; normalTaxCents: number; taxCents: number } {
   const rates = corporateTaxRates(asOf)

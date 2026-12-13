@@ -39,6 +39,7 @@
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
 import { currentAccountAccounts, form2057Debts, form2057Receivables } from '@kledg/law'
+import { INCOME_TAX_STATE_ACCOUNT } from './law-accounts'
 
 /** The partners' current account, 455 (PCG art. 1214-45). */
 const PARTNERS_ACCOUNT = currentAccountAccounts().partners.number
@@ -53,6 +54,7 @@ interface LineDef {
   split?: readonly [string, string]
 }
 
+// LAW-MISSING: the box codes of the 2057-SD and the accounts of each line other than 444 and 455 (267, 268, 274, 275, 276, 416, 41 to 47, 486; 161, 163, 164, 512, 517, 519, 165 to 168, 17, 40, 404, 405, 419, 487; 445, the heading vatAccountsFor does not give; exclusions 279, 2768, 419, 476, 477, 409), notice 2032-NOT-SD (no function maps accounts to its boxes)
 const RECEIVABLES: readonly LineDef[] = [
   { id: 'participations', label: 'Créances rattachées à des participations', prefixes: ['267', '268'], box: 'UL', split: ['UM', 'UN'] },
   { id: 'loans', label: 'Prêts', prefixes: ['274'], box: 'UP', split: ['UR', 'US'] },
@@ -61,7 +63,7 @@ const RECEIVABLES: readonly LineDef[] = [
   { id: 'customers', label: 'Autres créances clients', prefixes: ['41'], box: 'UX' },
   { id: 'staff', label: 'Personnel et comptes rattachés', prefixes: ['42'], box: 'UY' },
   { id: 'social', label: 'Sécurité sociale et autres organismes sociaux', prefixes: ['43'], box: 'UZ' },
-  { id: 'incomeTax', label: 'État : impôts sur les bénéfices', prefixes: ['444'], box: 'VM' },
+  { id: 'incomeTax', label: 'État : impôts sur les bénéfices', prefixes: [INCOME_TAX_STATE_ACCOUNT], box: 'VM' },
   { id: 'vat', label: 'État : taxe sur la valeur ajoutée', prefixes: ['445'], box: 'VB' },
   { id: 'otherTaxes', label: 'État : autres impôts, taxes et versements assimilés', prefixes: ['446', '447'], box: 'VN' },
   { id: 'stateOther', label: 'État et autres collectivités publiques : divers', prefixes: ['44'], box: 'VP' },
@@ -80,7 +82,7 @@ const DEBTS: readonly LineDef[] = [
   { id: 'suppliers', label: 'Fournisseurs et comptes rattachés', prefixes: ['40'], box: '8B' },
   { id: 'staff', label: 'Personnel et comptes rattachés', prefixes: ['42'], box: '8C' },
   { id: 'social', label: 'Sécurité sociale et autres organismes sociaux', prefixes: ['43'], box: '8D' },
-  { id: 'incomeTax', label: 'État : impôts sur les bénéfices', prefixes: ['444'], box: '8E' },
+  { id: 'incomeTax', label: 'État : impôts sur les bénéfices', prefixes: [INCOME_TAX_STATE_ACCOUNT], box: '8E' },
   { id: 'vat', label: 'État : taxe sur la valeur ajoutée', prefixes: ['445'], box: 'VW' },
   { id: 'otherTaxes', label: 'État : autres impôts, taxes et assimilés', prefixes: ['44'], box: 'VQ' },
   { id: 'fixedAssetDebts', label: 'Dettes sur immobilisations et comptes rattachés', prefixes: ['404', '405'], box: '8J' },

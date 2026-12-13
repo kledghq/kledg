@@ -34,6 +34,7 @@ import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { calendarDayOf, todayUtc, utcDaysInclusive } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { mulDiv } from './income-tax'
+import { managersShareOf } from './managers-share'
 import { contributionContext, fiscalYearMonths, RULES_YEAR } from './rules'
 import { RemunerationOverridesSchema, type DirectorStatus, type RemunerationInputs } from './schemas'
 import { toSavedScenario, type SavedScenario } from './save-remuneration-scenario.service'
@@ -152,8 +153,8 @@ async function figureOf(companyId: string, fy: FiscalYearOption, basis: Basis, t
 
 /**
  * Status of the director on `asOf` from the legal form and the share held (CSS art. L311-3, @kledg/law). The share
- * of the gérants of a SARL is the director's share of the capital, in basis points: the law compares it with the
- * capital, so the capital is taken as 10 000.
+ * of the gérants of a SARL is the share of the capital all the gérants hold together, in basis points: the law
+ * compares it with the capital, so the capital is taken as 10 000.
  */
 export function directorStatusOf(legalType: string | null, shareBp: number, asOf: string): { status: DirectorStatus | null; reason: string } {
   const office = legalType ? OFFICES[legalType] : undefined
@@ -250,7 +251,7 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
   if (tax.status !== 'ready') return emptyView(today, tax.status === 'not-subject' ? 'not-subject' : tax.status === 'missing-regime' ? 'missing-regime' : 'no-fiscal-year', { legalType, fiscalYears: listed, fiscalYear: fy })
 
   const closed = [...fiscalYears].reverse().find((y) => y.isClosed && y.endDate <= fy.endDate) ?? null
-  const [current, projection, closedFigure, balances, shareholders, savedRows, approval, currentAccounts] = await Promise.all([
+  const [current, projection, closedFigure, balances, shareholders, savedRows, approval, currentAccounts, approvals] = await Promise.all([
     figureOf(companyId, fy, 'current', today),
     figureOf(companyId, fy, 'projection', today),
     closed ? figureOf(companyId, closed, 'closed', today) : Promise.resolve(null),
@@ -272,6 +273,8 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
       where: { account: { companyId, fiscalYearId: fy.id, code: { startsWith: currentAccountAccounts().partners.number } }, accountingEntry: { companyId, fiscalYearId: fy.id, status: 'validated' } },
       _sum: { debit: true, credit: true },
     }),
+    // The officers named on the approvals of the accounts: the gérants among them (CSS art. L311-3, 11°)
+    prisma.accountsApproval.findMany({ where: { companyId }, orderBy: { updatedAt: 'desc' }, take: 10, select: { fiscalYearId: true, details: true } }),
   ])
 
   const bases = [current, projection, ...(closedFigure && closedFigure.fiscalYear.id !== fy.id ? [closedFigure] : [])]
@@ -285,9 +288,19 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     shareBp: percentToBp(s.sharePercentage.toString()),
     natural: s.type === 'PHYSICAL',
   }))
-  const director = holders.find((h) => h.natural) ?? null
+  // The officers of this year's approval, else of the latest one that names some
+  const officersOf = (row: { details: unknown }) => parseStoredDetails(row.details).officers
+  const officerRow = approvals.find((a) => a.fiscalYearId === fy.id && officersOf(a).length > 0) ?? approvals.find((a) => officersOf(a).length > 0)
+  const managers = managersShareOf(
+    shareholders.map((s, i) => ({ ...holders[i], names: s.person ? [`${s.person.firstName} ${s.person.usualName || s.person.name}`, `${s.person.firstName} ${s.person.name}`] : [] })),
+    officerRow ? officersOf(officerRow) : [],
+  )
+  const director = managers.directorId ? (holders.find((h) => h.id === managers.directorId) ?? null) : null
   const shareBp = director?.shareBp ?? 10_000
-  const { status, reason } = directorStatusOf(legalType, overrides.shareBp ?? shareBp, fy.endDate)
+  // The gérants together: the director's share (as entered, when changed) and the other gérants', with the family's
+  const otherManagersBp = managers.named ? managers.managersBp - shareBp : 0
+  const managersBp = Math.min((overrides.shareBp ?? shareBp) + otherManagersBp + (overrides.familyShareBp ?? 0), 10_000)
+  const { status, reason } = directorStatusOf(legalType, managersBp, fy.endDate)
   const proposed = approval ? parseStoredDetails(approval.details).allocation.dividendsCents : null
   const scenarios = savedRows.map(toSavedScenario).filter((s): s is SavedScenario => s !== null)
   const currentAccountsCents = Math.max(cents(currentAccounts._sum.credit) - cents(currentAccounts._sum.debit), 0)

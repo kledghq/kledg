@@ -270,6 +270,7 @@ function readContext(settings: ContributionSettings): ContributionContext {
     },
     dividendLeviesBp: dividendLevies(year),
     payMonths,
+    // The ceilings of the months paid, added up as R242-2, II regularises them over the year (cappedBase takes their sum)
     periodCeilingCents: monthCeiling * payMonths,
   }
 }
@@ -329,11 +330,11 @@ export const RULES = {
   employee: {
     employer: [
       { id: 'maladie', label: 'Assurance maladie', base: 'total' },
-      { id: 'vieillesse-plafonnee', label: 'Vieillesse plafonnée', base: 't1' },
+      { id: 'vieillesse-plafonnee', label: 'Vieillesse plafonnée', base: 'capped' },
       { id: 'vieillesse-deplafonnee', label: 'Vieillesse déplafonnée', base: 'total' },
       { id: 'allocations-familiales', label: 'Allocations familiales', base: 'total' },
       { id: 'csa', label: 'Contribution solidarité autonomie', base: 'total' },
-      { id: 'fnal', label: 'FNAL', base: 't1' },
+      { id: 'fnal', label: 'FNAL', base: 'capped' },
       { id: 'at-mp', label: 'Accidents du travail', base: 'total' },
       { id: 'agirc-arrco-t1', label: 'Retraite complémentaire Agirc-Arrco T1', base: 't1' },
       { id: 'agirc-arrco-t2', label: 'Retraite complémentaire Agirc-Arrco T2', base: 't2' },
@@ -346,7 +347,7 @@ export const RULES = {
       { id: 'apprentissage', label: 'Taxe d’apprentissage', base: 'total' },
     ],
     employee: [
-      { id: 'vieillesse-plafonnee', label: 'Vieillesse plafonnée', base: 't1' },
+      { id: 'vieillesse-plafonnee', label: 'Vieillesse plafonnée', base: 'capped' },
       { id: 'vieillesse-deplafonnee', label: 'Vieillesse déplafonnée', base: 'total' },
       { id: 'agirc-arrco-t1', label: 'Retraite complémentaire Agirc-Arrco T1', base: 't1' },
       { id: 'agirc-arrco-t2', label: 'Retraite complémentaire Agirc-Arrco T2', base: 't2' },
@@ -360,4 +361,4 @@ export const RULES = {
   },
 } as const
 
-export type ContributionBase = 'total' | 't1' | 't2' | 'cet' | 'apec' | 'csg'
+export type ContributionBase = 'total' | 'capped' | 't1' | 't2' | 'cet' | 'apec' | 'csg'

@@ -40,7 +40,8 @@
  * valueAddedBoxes gives them under a condition).
  */
 
-import { annualize, type FiscalYearDuration } from '@/lib/corporate-tax/rules'
+import type { FiscalYearDuration } from '@/lib/corporate-tax/rules'
+import { cvaeTurnoverFullYear } from '@/lib/local-taxes/period'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { formatCentsFr } from '@/lib/utils/money'
 import { cvaeLiability, form2033EValueAdded, form2059EValueAdded, valueAddedBoxes } from '@kledg/law'
@@ -378,7 +379,7 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   const cvae = [
     manual(codes.cvae, 'Valeur ajoutée assujettie à la CVAE', 'La valeur ajoutée diminuée des exonérations de plein droit de CFE (articles 1449 à 1463 B du CGI) ; 0 si elle est négative.'),
     manual(codes.mono, 'Mono-établissement au sens de la CVAE (case à cocher)', 'Conditions de la notice 1330-CVAE-SD.'),
-    { ...cell(codes.turnover12, "Chiffre d'affaires de référence CVAE (report de la ligne du total 1, le cas échéant ajusté à 12 mois)", amount(annualize(t1 * 100, input.duration), input.fiscalYear.endDate), 'books'), ...(total1.pending ? { pending: total1.pending } : {}) },
+    { ...cell(codes.turnover12, "Chiffre d'affaires de référence CVAE (report de la ligne du total 1, le cas échéant ajusté à 12 mois)", amount(cvaeTurnoverFullYear(Number(input.fiscalYear.endDate.slice(0, 4)), t1 * 100, input.duration), input.fiscalYear.endDate), 'books'), ...(total1.pending ? { pending: total1.pending } : {}) },
     manual(codes.cvaeEmployees, 'Effectifs au sens de la CVAE', 'Notice 1330-CVAE-SD, répartition des salariés.'),
     manual(codes.groupTurnover, "Chiffre d'affaires du groupe économique (entreprises répondant aux conditions de détention fixées à l'article 223 A du CGI)", "Somme des chiffres d'affaires des sociétés du groupe économique."),
     cell(codes.periodStart, 'Période de référence : début', text(frDay(input.fiscalYear.startDate)), 'record', { note: "L'exercice de douze mois clos au cours de l'année d'imposition (notice 2033-NOT-SD)." }),
@@ -387,9 +388,9 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   ]
 
   const turnover = readOf(codes.sales).cents
-  const annual = annualize(Math.max(turnover, 0), input.duration)
-  // Due above the CVAE threshold (CGI art. 1586 ter) of the year of the closing
+  // Due above the CVAE threshold (CGI art. 1586 ter) of the year of the closing, on the turnover brought to a full year (art. 1586 quinquies, II, `cvaeFullYearTurnover`)
   const year = Number(input.fiscalYear.endDate.slice(0, 4))
+  const annual = cvaeTurnoverFullYear(year, Math.max(turnover, 0), input.duration)
   const cvaeLaw = cvaeLiability({ year, turnoverCents: annual })
   const required = !cvaeLaw.applicable || cvaeLaw.liable
   const fields = (prefix: string, list: LiasseCell[]): LiasseRow[] => list.map((c, i) => ({ ...field(`${prefix}-${i}`, c), total: c.label.startsWith('Total') || c === valueAdded }))

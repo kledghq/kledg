@@ -56,6 +56,7 @@ import {
   employeeCsgBase,
   selfEmployedBasicPension,
   selfEmployedContributionBase,
+  cappedBase,
   selfEmployedCsgBase,
   selfEmployedDailyAllowanceContribution,
   selfEmployedDisabilityDeath,
@@ -81,6 +82,8 @@ export interface ContributionLine {
 /** The bases of a pay: T1 and T2 as complementaryPension takes them, the CSG base of employeeCsgBase. */
 interface PayBases {
   gross: number
+  /** The pay within the ceilings of the months paid (CSS art. R242-2, II, cappedBase). */
+  capped: number
   t1: number
   t2: number
   csg: number
@@ -97,6 +100,8 @@ function baseOf(kind: ContributionBase, bases: PayBases): number {
   switch (kind) {
     case 'total':
       return bases.gross
+    case 'capped':
+      return bases.capped
     case 't1':
       return bases.t1
     case 't2':
@@ -189,7 +194,9 @@ export function employeePay(grossCents: number, context: ContributionContext = D
   const pass = context.periodCeilingCents
   // AGIRC-ARRCO, CEG, CET and APEC of a cadre on the ceiling of the months paid.
   const complementary = held(complementaryPension({ asOf: context.asOf, grossCents: gross, executive: true, ceilingCents: pass }), 'la retraite complémentaire AGIRC-ARRCO', context.asOf)
-  const bases: PayBases = { gross, t1: complementary.tranche1BaseCents, t2: complementary.tranche2BaseCents, csg: 0, aboveCeiling: gross > pass, pass }
+  // The capped base: the pay of the year within the sum of the ceilings of its months, nothing retained before (CSS art. R242-2, II).
+  const capped = held(cappedBase({ asOf: context.asOf, cumulativePayCents: gross, cumulativeCeilingsCents: pass, previousCappedBaseCents: 0 }), 'l’assiette plafonnée (CSS, art. R242-2)', context.asOf).cumulativeCappedBaseCents
+  const bases: PayBases = { gross, capped, t1: complementary.tranche1BaseCents, t2: complementary.tranche2BaseCents, csg: 0, aboveCeiling: gross > pass, pass }
   const line = (c: ContributionRule, base: number, side: 'employer' | 'employee'): ContributionLine => ({
     id: c.id,
     label: c.label,

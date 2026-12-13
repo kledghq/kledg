@@ -162,13 +162,15 @@ function applied<T extends { applicable: boolean }>(r: T, asOf: string): Extract
 /** Non-deductible part of one allowance of a provision whose nature is not judged on a set. */
 function nonDeductibleOf(record: ProvisionTaxRecord, closing: string, allowanceCents: number): number {
   if (allowanceCents <= 0) return 0
+  // A work of art whose cost Kledg does not know: the threshold of art. 39, 1, 5° cannot be applied, the allowance is added back (the notice says so)
+  if (record.nature === 'ARTWORK' && record.conditionsMet && record.assetCostCents === null) return allowanceCents
   const law = applied(
     provisionDeductibility({
       asOf: closing,
       nature: LAW_NATURE[record.nature],
       allowanceCents,
       preciseAndProbable: record.conditionsMet,
-      artworkCostCents: record.assetCostCents ?? 0,
+      ...(record.assetCostCents !== null && { artworkCostCents: record.assetCostCents }),
     }),
     closing,
   )
@@ -219,8 +221,8 @@ export function provisionTaxOfYear(records: readonly ProvisionTaxRecord[], closi
         notices.add(`${r.label} : perte sur opérations en cours, déductible à hauteur de l’excédent du coût de revient des travaux exécutés à la clôture sur leur prix de vente. Kledg ne connaît pas ces montants et réintègre toute la dotation ; déduisez à la main la part admise.`)
       }
       if (r.nature === 'ARTWORK' && r.conditionsMet) {
-        if (r.assetCostCents === null) notices.add(`${r.label} : rattachez l’œuvre d’art à son immobilisation. Sans son coût d’acquisition, Kledg admet la dotation comme pour une œuvre de 7 600 € au plus.`)
-        else if (nonDeductibleOf(r, c, m.dotationCents) > 0) notices.add(`${r.label} : œuvre de plus de 7 600 €, la dépréciation n’est déductible que si un expert agréé l’a constatée. Kledg la réintègre ; si l’expert l’a constatée, déduisez-la à la main.`)
+        if (r.assetCostCents === null) notices.add(`${r.label} : rattachez l’œuvre d’art à son immobilisation. Sans son coût d’acquisition, Kledg ne peut pas appliquer le seuil de coût de l’article 39, 1, 5° du CGI et réintègre la dotation ; si l’œuvre a coûté moins que ce seuil, déduisez-la à la main.`)
+        else if (nonDeductibleOf(r, c, m.dotationCents) > 0) notices.add(`${r.label} : œuvre dont le coût dépasse le seuil de l’article 39, 1, 5° du CGI, la dépréciation n’est déductible que si un expert agréé l’a constatée. Kledg la réintègre ; si l’expert l’a constatée, déduisez-la à la main.`)
       }
     }
     // Dotations judged on the set: investment property, shares of sociétés à prépondérance immobilière

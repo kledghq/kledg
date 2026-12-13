@@ -61,9 +61,9 @@
  * lastInstalmentMinimum, instalmentExemption).
  */
 
-import { corporateTaxInstalment, instalmentExemption, isInstalment2571, isInstalmentCreditLine, type InstalmentCredit, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
+import { corporateTaxInstalment, instalmentExemption, isInstalment2571, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
 import { formatEuros } from '@/lib/utils/law-format'
-import { annualize, held, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, lengthOf, mulDivRound, reducedRateCeiling, roundTaxToEuro, roundToEuro, taxAtRates, type FiscalYearDuration } from './rules'
+import { corporateTaxAsFiled, held, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, lengthOf, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
 
 /** Latest millésime of the relevé 2571-SD held by @kledg/law: used for a later year until its form is published. */
 const LATEST_2571_MILLESIME = 2026
@@ -93,10 +93,15 @@ export interface AcompteReference {
 /** The figures of a filed return an acompte rests on (profit after deficits, duration, rate). */
 export type FiledReference = Pick<AcompteReference, 'profitCents' | 'duration' | 'reducedRate'>
 
-/** The reference profit brought to twelve months, rounded to the euro (CGI ann. III, art. 359, 1; art. 219, I), split between the two rates of `asOf`. */
+/**
+ * The reference profit brought to twelve months (CGI ann. III, art. 359, 1,
+ * `corporateTaxInstalment`), rounded to the euro and split between the two
+ * rates of `asOf` as the reference exercice had them (art. 219, I,
+ * `corporateTax` on twelve months).
+ */
 function referenceBases(reference: FiledReference, asOf: string) {
-  const annual = roundToEuro(annualize(Math.max(reference.profitCents, 0), reference.duration), asOf)
-  return taxAtRates(asOf, annual, reference.reducedRate, reducedRateCeiling(asOf))
+  const annual = instalmentOf(reference, asOf).profitTwelveMonthsCents
+  return corporateTaxAsFiled(asOf, annual, reference.reducedRate, { months: 12, days: 365 })
 }
 
 /** The acompte of a reference on its due day `asOf` (CGI art. 1668, 1; BOI-IS-DECLA-20-10 § 60, 360 and 370), `corporateTaxInstalment`: the IS of the reference profit brought to twelve months, none when it does not exceed 3 000 €. */
@@ -113,10 +118,9 @@ export function referenceTax(reference: FiledReference, asOf: string): number {
   return instalmentOf(reference, asOf).referenceTaxCents
 }
 
-/** A quarter of an IS, rounded to the euro (CGI art. 1668, 1; § 110; `roundTaxToEuro`). */
-export function quarterOf(taxCents: number, asOf: string): number {
-  return roundTaxToEuro(mulDivRound(taxCents, 1, 4), asOf)
-}
+/** The lines of the relevé 2571-SD an acompte is computed on, as `isInstalment2571` names them (lineA01, lineA02, lineA04). */
+const releveLine = <K extends keyof IsInstalment2571 & `line${string}`>(key: K) => key.slice(4) as K extends `line${infer L}` ? L : never
+export const ACOMPTE_LINES = { a01: releveLine('lineA01'), a02: releveLine('lineA02'), a04: releveLine('lineA04') }
 
 /** Lines A01, A02 and A04 of the aide au calcul of the relevé 2571-SD: each base and each amount in whole euros. */
 export interface AcompteFormLines {
@@ -323,6 +327,7 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
   const form = acompteFormLines(input.current, at)
   // The amount of the 2571-SD: A01 + A02, each rounded to the euro.
   const quarter = exempt ? 0 : form.a04Cents
+  const exemptNote = `Impôt de référence de ${formatEuros(referenceTaxCents)} : dispensé d’acompte (CGI, art. 1668, 1).`
   const socialContribution = socialContributionAcompte(at, referenceTaxCents, input.socialContributionExempt ?? false)
   const floorPercent = lastAcompteFloor(at, input.turnoverTwelveMonthsCents ?? 0, 0, 0).percent
   const lastAcompteFloorPercent = floorPercent === 0 ? null : floorPercent
@@ -341,10 +346,11 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
         return
       }
       if (previous === null) {
-        items.push({ ...due, amountCents: null, reference: 'previous', exempt: false, note: 'Calculé sur l’exercice précédent, dont le dépôt n’est pas enregistré dans Kledg : un quart de son impôt, sans acompte s’il ne dépassait pas 3 000 €.' })
+        items.push({ ...due, amountCents: null, reference: 'previous', exempt: false, note: 'Calculé sur l’impôt de l’exercice précédent, dont le dépôt n’est pas enregistré dans Kledg.' })
         return
       }
-      const previousExempt = instalmentOf(previous, due.legalDate).exempt
+      const previousInstalment = instalmentOf(previous, due.legalDate)
+      const previousExempt = previousInstalment.exempt
       const amount = previousExempt ? 0 : acompteFormLines(previous, due.legalDate).a04Cents
       firstPaid = amount
       items.push({
@@ -353,14 +359,14 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
         reference: 'previous',
         exempt: previousExempt,
         note: previousExempt
-          ? `Impôt de référence de l’${previous.label} inférieur ou égal à 3 000 € : pas d’acompte.`
-          : `Un quart de l’impôt de l’${previous.label}, la déclaration de l’exercice suivant n’étant pas encore due.`,
+          ? `Impôt de référence de l’${previous.label} de ${formatEuros(previousInstalment.referenceTaxCents)} : dispensé d’acompte (CGI, art. 1668, 1).`
+          : `Acompte calculé sur l’impôt de l’${previous.label}, la déclaration de l’exercice suivant n’étant pas encore due.`,
       })
       return
     }
     if (index === 1 && regularise) {
       if (firstPaid === null) {
-        items.push({ ...due, amountCents: null, reference: 'current', exempt, note: 'La moitié de l’impôt de référence, moins le premier acompte versé.' })
+        items.push({ ...due, amountCents: null, reference: 'current', exempt, note: 'Régularisation : deux acomptes de l’impôt de référence, moins le premier acompte versé.' })
         return
       }
       const definitive = 2 * quarter
@@ -372,8 +378,8 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
         reference: 'current',
         exempt,
         note: exempt
-          ? 'Impôt de référence inférieur ou égal à 3 000 € : pas d’acompte.'
-          : `Régularisation : la moitié de l’impôt de référence (${(definitive / 100).toLocaleString('fr-FR')} €), moins le premier acompte.`,
+          ? exemptNote
+          : `Régularisation : deux acomptes de l’impôt de référence (${(definitive / 100).toLocaleString('fr-FR')} €), moins le premier acompte.`,
       })
       return
     }
@@ -384,7 +390,7 @@ export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {
       amountCents: amount,
       reference: 'current',
       exempt,
-      note: exempt ? 'Impôt de référence inférieur ou égal à 3 000 € : pas d’acompte.' : 'Un quart de l’impôt de référence.',
+      note: exempt ? exemptNote : `Acompte de l’impôt de référence (relevé 2571-SD, ligne ${ACOMPTE_LINES.a04}).`,
     })
   })
 

@@ -282,6 +282,14 @@ async function loadPreviousTurnovers(companyId: string, startDate: Date): Promis
   return [turnovers[0] ?? null, turnovers[1] ?? null]
 }
 
+/** IS at the rates of art. 219 of the fiscal year before this one, as filed (page Impôt sur les sociétés); null when its return is not recorded. */
+async function loadPreviousCorporateTax(companyId: string, startDate: Date): Promise<number | null> {
+  const previous = await prisma.fiscalYear.findFirst({ where: { companyId, endDate: { lt: startDate } }, orderBy: { endDate: 'desc' }, select: { id: true } })
+  if (!previous) return null
+  const row = await prisma.corporateTaxReturn.findFirst({ where: { companyId, fiscalYearId: previous.id, filedOn: { not: null } }, select: { corporateTax: true } })
+  return row?.corporateTax == null ? null : cents(row.corporateTax)
+}
+
 /**
  * The millésime of the forms of an exercice closed on `closing`
  * (`liasseMillesimeOf`) when @kledg/law holds them, else the nearest one it
@@ -348,6 +356,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
   const titresCents = accounts.filter((a) => a.code.startsWith('261')).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
   const salariesCents = accounts.filter((a) => a.code.startsWith('641')).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
 
+  const [[previousYearCents, yearBeforeCents], previousCorporateTaxCents] = await Promise.all([loadPreviousTurnovers(companyId, fy.startDate), loadPreviousCorporateTax(companyId, fy.startDate)])
   const forms: LiasseForm[] = [
     buildCoverForm({
       regime,
@@ -364,6 +373,12 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
         : null,
       why: "Aucun calcul de l'impôt sur les sociétés pour cet exercice.",
       salariesCents,
+      exceptionalContribution: {
+        turnoverCents: computation ? computation.eligibility.turnoverAnnualCents : null,
+        previousTurnoverCents: previousYearCents,
+        corporateTaxCents: computation ? computation.corporateTaxCents : null,
+        previousCorporateTaxCents,
+      },
     }),
   ]
   const duration = durationOf(fiscalYear.startDate, fiscalYear.endDate)
@@ -423,15 +438,12 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
   }
   if (fiscalYear.endDate >= todayParis(now)) warnings.push("L'exercice n'est pas terminé : la liasse se prépare après la clôture, sur les comptes définitifs.")
   if (regime === 'simplified') {
-    const [[previousYearCents, yearBeforeCents], regimeRow] = await Promise.all([
-      loadPreviousTurnovers(companyId, fy.startDate),
-      // The main activity typed with the regime in force at the closing (tax settings of the company)
-      prisma.taxRegimeHistory.findFirst({
-        where: { companyId, regimeType: 'corporateTax', startDate: { lte: fy.endDate }, OR: [{ endDate: null }, { endDate: { gte: fy.endDate } }] },
-        orderBy: { startDate: 'desc' },
-        select: { mainActivity: true },
-      }),
-    ])
+    // The main activity typed with the regime in force at the closing (tax settings of the company)
+    const regimeRow = await prisma.taxRegimeHistory.findFirst({
+      where: { companyId, regimeType: 'corporateTax', startDate: { lte: fy.endDate }, OR: [{ endDate: null }, { endDate: { gte: fy.endDate } }] },
+      orderBy: { startDate: 'desc' },
+      select: { mainActivity: true },
+    })
     const check = simplifiedRegimeCheck({ asOf: fiscalYear.endDate, previousYearCents, yearBeforeCents, mainActivity: isMainActivity(regimeRow?.mainActivity) ? regimeRow.mainActivity : null })
     if (check.warning) warnings.push(check.warning)
   }

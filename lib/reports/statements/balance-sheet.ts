@@ -16,6 +16,7 @@
  *   difference is returned with its causes.
  */
 
+import type { form2033ABalanceSheet, form2051Liabilities } from '@kledg/law'
 import type { AccountBalance } from '../types'
 import type {
   BalanceSheetData,
@@ -35,8 +36,15 @@ import {
 } from './allocation'
 import { plural, pluralWord } from '@/lib/utils/plural'
 
-/** Form codes of the "Résultat de l'exercice" line (2050-2051: DI, 2033-A: 136). */
-const RESULT_FORM_CODES = ['DI', '136']
+/**
+ * Form codes of the "Résultat de l'exercice" line (2051-SD: DI, 2033-A-SD:
+ * 136), checked against the boxes the tables of @kledg/law take
+ * (form2051Liabilities, form2033ABalanceSheet).
+ */
+const RESULT_FORM_CODES: string[] = [
+  'DI' satisfies keyof Parameters<typeof form2051Liabilities>[0]['boxes'],
+  '136' satisfies keyof Parameters<typeof form2033ABalanceSheet>[0]['boxes'],
+]
 
 export type BalanceSheetRule = StatementLineRule &
   Partial<Pick<BalanceSheetLineConfig, 'hideLabel' | 'notes' | 'amortissementFormCode'>> & {

@@ -127,8 +127,16 @@ describe('form 2033-G-SD, filiales et participations', () => {
 })
 
 describe('form 2065-SD', () => {
-  const cover = (corporateTax: Parameters<typeof buildCoverForm>[0]['corporateTax']) =>
+  const COVER = {
+    regime: 'simplified' as const,
+    company: { ...COMPANY, email: 'contact@lumen.test', activityCode: '7410Z' },
+    why: "Aucun calcul de l'impôt sur les sociétés pour cet exercice.",
+    salariesCents: 9_000_000,
+  }
+  const NO_FIGURES = { turnoverCents: null, previousTurnoverCents: null, corporateTaxCents: null, previousCorporateTaxCents: null }
+  const cover = (corporateTax: Parameters<typeof buildCoverForm>[0]['corporateTax'], exceptionalContribution: Parameters<typeof buildCoverForm>[0]['exceptionalContribution'] = NO_FIGURES) =>
     buildCoverForm({
+      exceptionalContribution,
       regime: 'simplified',
       company: { ...COMPANY, email: 'contact@lumen.test', activityCode: '7410Z' },
       fiscalYear: { startDate: '2026-01-01', endDate: '2026-12-31' },
@@ -148,6 +156,18 @@ describe('form 2065-SD', () => {
     expect(byLabel('Montant brut des salaires (a)')).toMatchObject({ source: 'manual', hint: { kind: 'amount', euros: 90_000 } })
     expect(byLabel('PV à long terme imposables à 15 %')).toMatchObject({ source: 'manual' })
     expect(form.checks).toEqual([{ id: 'corporate-tax', label: "Calcul de l'impôt sur les sociétés", ok: true, message: null }])
+  })
+
+  it('fills cadre F from the chiffre d’affaires and the IS of the two years (notice 2065-SD)', () => {
+    // An exercice closed on 30 June 2026: millésime 2026, whose cadre F @kledg/law holds
+    const ces = (figures: Parameters<typeof buildCoverForm>[0]['exceptionalContribution']) =>
+      cellsOf(buildCoverForm({ ...COVER, fiscalYear: { startDate: '2025-07-01', endDate: '2026-06-30' }, corporateTax: null, exceptionalContribution: figures })).find((x) => x.cell.label.startsWith('Contribution exceptionnelle sur les bénéfices'))?.cell
+    // 2 Md€ of chiffre d'affaires, IS of 30 M€ and 20 M€: 20,6 % of their average 25 M€ = 5 150 000 €
+    expect(ces({ turnoverCents: 200_000_000_000, previousTurnoverCents: 150_000_000_000, corporateTaxCents: 3_000_000_000, previousCorporateTaxCents: 2_000_000_000 })).toMatchObject({ source: 'worksheet', value: { kind: 'amount', euros: 5_150_000 } })
+    expect(ces({ turnoverCents: 5_000_000_000, previousTurnoverCents: 4_000_000_000, corporateTaxCents: 30_000_000, previousCorporateTaxCents: 20_000_000 })).toMatchObject({ source: 'worksheet', value: { kind: 'text', value: 'Non due' } })
+    expect(ces(NO_FIGURES)).toMatchObject({ source: 'manual' })
+    // Exercice closed on 31 December 2026: millésime 2027, not held
+    expect(cellsOf(cover(null, { turnoverCents: 200_000_000_000, previousTurnoverCents: 150_000_000_000, corporateTaxCents: 3_000_000_000, previousCorporateTaxCents: 2_000_000_000 })).find((x) => x.cell.label.startsWith('Contribution exceptionnelle sur les bénéfices'))?.cell).toMatchObject({ source: 'manual' })
   })
 
   it('asks for the result when there is no worksheet', () => {

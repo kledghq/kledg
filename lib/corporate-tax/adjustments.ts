@@ -79,7 +79,7 @@
  *   back, and the reduction (`patronageReduction`) set off against the IS.
  */
 
-import { deficitCarryForward, goodwillAmortisation, longTermGainTax, patronageReduction } from '@kledg/law'
+import { corporateTaxAccounts, deficitCarryForward, goodwillAmortisation, longTermGainTax, otherTaxAccounts, patronageReduction } from '@kledg/law'
 import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
@@ -91,10 +91,14 @@ import { parentQuotePart, parentQuotePartRate, parentSubsidiaryStakeMet, parentS
 const debitBalance = (accounts: readonly AccountTotals[], test: (code: string) => boolean) =>
   accounts.filter((a) => test(a.code)).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
 
-const isIncomeTax = (code: string) => (code.startsWith('695') && !code.startsWith('6954')) || code.startsWith('696')
-const isVehicleTax = (code: string) => code.startsWith('63514')
+// Charge of the IS and carry-back claim (PCG art. 1214-44, `corporateTaxAccounts`), charge of the taxe annuelle sur les véhicules (`otherTaxAccounts`)
+const IS_ACCOUNTS = corporateTaxAccounts()
+const VEHICLE_TAX_ACCOUNT = otherTaxAccounts('companyVehicleTax').charge.number
+// LAW-MISSING: 696 (suppléments d'impôt sur les bénéfices), the 6954 exclusion (impôts dus à l'étranger) and the penalties 6582/6712 of the list of accounts, PCG art. 1121-1 (pcgAccount gives titles only)
+const isIncomeTax = (code: string) => (code.startsWith(IS_ACCOUNTS.charge.number) && !code.startsWith('6954')) || code.startsWith('696')
+const isVehicleTax = (code: string) => code.startsWith(VEHICLE_TAX_ACCOUNT)
 const isPenalty = (code: string) => code.startsWith('6582') || code.startsWith('6712')
-const isCarryBack = (code: string) => code.startsWith('699')
+const isCarryBack = (code: string) => code.startsWith(IS_ACCOUNTS.carryBack.number)
 const isNonProfessionalAssetsTax = (code: string) => code.startsWith(NON_PROFESSIONAL_ASSETS_ACCOUNT)
 
 /** A reintegration for a debit balance, a deduction for a credit one; nothing at zero. */
@@ -240,7 +244,7 @@ export function goodwillAdjustments(assets: readonly GoodwillAsset[], bookedCent
         origin: 'books',
         label: 'Amortissement du fonds commercial non déductible (compte 2807)',
         amountCents: amount,
-        form: { simplified: '318', normal: 'WE' },
+        form: liasseLinesOf(closing, 'excessDepreciation').form,
         source: 'cgi39',
         hint: `${window === null ? 'Fonds acquis avant que le texte n’admette la déduction' : `Fonds acquis avant le ${longDayFr(window.start)} ou après le ${longDayFr(window.end)} (texte en vigueur à la clôture)`} : ${nonDeductible.map((a) => a.label).join(', ')}. Leur amortissement n’est pas déductible (CGI, art. 39, 1, 2°).`,
       },
@@ -484,16 +488,20 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
     const costShareCents = rule.applicable ? rule.costShareCents : 0
     participation = { grossGainsCents, lossesCents, netCents, costShareCents }
     if (rule.applicable && rule.longTermRegime) {
+      // Rate of the net gain and share of costs of art. 219, I, a quinquies (0 % and 12 %), from `longTermGainTax`
+      const rateFr = formatBp(rule.rateBp)
+      const shareFr = formatBp(rule.costShareBp)
+      // LAW-MISSING: the boxes of the net long-term gain on titres de participation, deducted on 2033-B-SD 350 and 2058-A-SD WH, the net loss added back on 330 and ZN, the share of costs on 330 and WQ with the « dont » box M8, notices 2032-NOT-SD and 2033-NOT-SD (liasseAdjustmentLine has no long-term gain kind)
       if (netCents > 0) {
         adjustments.push({
           id: 'participation-net-gain',
           kind: 'deduction',
           origin: 'manual',
-          label: 'Plus-value nette à long terme sur titres de participation, imposée à 0 %',
+          label: `Plus-value nette à long terme sur titres de participation, imposée à ${rateFr}`,
           amountCents: netCents,
           form: { simplified: '350', normal: 'WH' },
           source: 'cgi219LongTerm',
-          hint: 'Titres de participation détenus depuis deux ans au moins (CGI, art. 219, I, a quinquies) : la plus-value nette à long terme est imposée à 0 %, donc retirée du résultat imposé au taux normal. Hors titres de sociétés à prépondérance immobilière et de sociétés d’un État non coopératif. À reporter aussi sur le tableau des plus-values (2059-A ou 2033-C).',
+          hint: `Titres de participation détenus depuis deux ans au moins (CGI, art. 219, I, a quinquies) : la plus-value nette à long terme est imposée à ${rateFr}, donc retirée du résultat imposé au taux normal. Hors titres de sociétés à prépondérance immobilière et de sociétés d’un État non coopératif. À reporter aussi sur le tableau des plus-values (2059-A ou 2033-C).`,
         })
       } else if (netCents < 0) {
         adjustments.push({
@@ -504,7 +512,7 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
           amountCents: -netCents,
           form: { simplified: '330', normal: 'ZN' },
           source: 'cgi219LongTerm',
-          hint: 'La moins-value nette à long terme relevant du taux de 0 % ne se déduit pas du résultat et ne se reporte pas (CGI, art. 219, I, a quinquies).',
+          hint: `La moins-value nette à long terme relevant du taux de ${rateFr} ne se déduit pas du résultat et ne se reporte pas (CGI, art. 219, I, a quinquies).`,
         })
       }
       if (costShareCents > 0) {
@@ -512,12 +520,12 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
           id: 'participation-cost-share',
           kind: 'reintegration',
           origin: 'manual',
-          label: 'Quote-part de frais et charges de 12 % des plus-values brutes sur titres de participation',
+          label: `Quote-part de frais et charges de ${shareFr} des plus-values brutes sur titres de participation`,
           amountCents: costShareCents,
           form: { simplified: '330', normal: 'WQ' },
-          memo: { simplified: null, normal: 'M8', amountCents: costShareCents, label: 'Quote-part de 12 % des plus-values à taux zéro' },
+          memo: { simplified: null, normal: 'M8', amountCents: costShareCents, label: `Quote-part de ${shareFr} des plus-values à taux zéro` },
           source: 'cgi219LongTerm',
-          hint: '12 % du montant brut des plus-values de cession de l’exercice, imposés au taux normal, même quand le résultat net des cessions est une moins-value (CGI, art. 219, I, a quinquies).',
+          hint: `${shareFr} du montant brut des plus-values de cession de l’exercice, imposés au taux normal, même quand le résultat net des cessions est une moins-value (CGI, art. 219, I, a quinquies).`,
         })
       }
     }

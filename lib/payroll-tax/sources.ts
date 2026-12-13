@@ -30,7 +30,7 @@ export const PAYROLL_TAX_SOURCES = {
   cgi1679: { label: 'CGI, art. 1679 (franchise et décote)', url: `${LEGIFRANCE}LEGIARTI000026950015` },
   /** Version in force from 1 July 2026 (abattement of 2026: 24 256 €). */
   cgi1679A: { label: 'CGI, art. 1679 A (abattement des associations)', url: `${LEGIFRANCE}LEGIARTI000054373070` },
-  cgiAnn3_369: { label: 'CGI, annexe III, art. 369 (relevés, déclaration annuelle au 15 janvier ; soixante jours après une cession ou cessation, six mois après un décès)', url: `${LEGIFRANCE}LEGIARTI000026848794` },
+  cgiAnn3_369: { label: 'CGI, annexe III, art. 369 (relevés, déclaration annuelle, délais après une cession, une cessation ou un décès)', url: `${LEGIFRANCE}LEGIARTI000026848794` },
   bofipRatio: { label: 'BOI-TPS-TS-20-30 (rapport d’assujettissement, arrondi à l’unité inférieure, tableau de 10 à 20 %)', url: `${BOFIP}6693-PGP.html/identifiant=BOI-TPS-TS-20-30-20220330` },
   bofipLiquidation: { label: 'BOI-TPS-TS-30 (liquidation, abattement après franchise et décote)', url: `${BOFIP}6686-PGP.html/identifiant=BOI-TPS-TS-30-20200624` },
   bofipFiling: { label: 'BOI-TPS-TS-40 (déclaration et paiement)', url: `${BOFIP}6683-PGP.html/identifiant=BOI-TPS-TS-40-20200624` },
@@ -46,26 +46,34 @@ const percent = (hundredths: number) => `${(hundredths / 100).toLocaleString('fr
 
 /**
  * Franchise and limit of the décote of art. 1679 on `asOf`, from @kledg/law
- * (`payrollTaxRelief`): the largest annual tax under the franchise (found by
- * halving), and the tax where the décote, three quarters of the difference,
- * ends (from the décote of a tax just above the franchise). Null when the
- * law holds no version that day.
+ * (`payrollTaxRelief`): the largest annual tax under the franchise and the
+ * largest one with a décote, each found by halving. Null when the law holds
+ * no version that day.
  */
 export function reliefAmounts(asOf: string): { franchiseCents: number; decoteLimitCents: number; url: string } | null {
   const at = (annualTaxCents: number) => payrollTaxRelief({ asOf, annualTaxCents })
   const first = at(0)
   if (!first.applicable) return null
-  let low = 0
-  let high = 100_000_000
-  while (low < high) {
-    const mid = Math.ceil((low + high) / 2)
-    const r = at(mid)
-    if (r.applicable && r.franchise) low = mid
-    else high = mid - 1
+  // The largest tax from `from` for which `holds` is true (it is true up to a point, then false)
+  const largest = (from: number, holds: (taxCents: number) => boolean) => {
+    let low = from
+    let high = 100_000_000
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2)
+      if (holds(mid)) low = mid
+      else high = mid - 1
+    }
+    return low
   }
-  const above = at(low + 100)
-  if (!above.applicable) return null
-  return { franchiseCents: low, decoteLimitCents: low + 100 + Math.round((above.decoteCents * 4) / 3), url: first.sources[0].url }
+  const franchiseCents = largest(0, (tax) => {
+    const r = at(tax)
+    return r.applicable && r.franchise
+  })
+  const decoteLimitCents = largest(franchiseCents, (tax) => {
+    const r = at(tax)
+    return r.applicable && (r.franchise || r.decoteCents > 0)
+  })
+  return { franchiseCents, decoteLimitCents, url: first.sources[0].url }
 }
 
 /**

@@ -87,6 +87,7 @@ export async function getCapitalComposition(companyId: string, query: CapitalCom
     // The liasse of a fiscal year is filed within three months of its end (in May for a closing on 31 December):
     // the forms of that year; the current year without a fiscal year.
     Number((fiscalYear ? addMonthsEom(calendarDayOf(fiscalYear.endDate) as string, 3) : toIsoDateUtc(todayUtc())).slice(0, 4)),
+    fiscalYear ? (calendarDayOf(fiscalYear.endDate) as string) : toIsoDateUtc(todayUtc()),
   )
   const capital = composition.capital.shareCapitalCents
   if (fiscalYear && bookedCapitalCents !== null && capital !== null && bookedCapitalCents !== capital) {

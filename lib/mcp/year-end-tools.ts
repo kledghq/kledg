@@ -21,8 +21,8 @@ import { getCapitalComposition } from '@/lib/reports/capital-composition/get-cap
 import { DoubtfulReceivablesQuerySchema, listDoubtfulReceivables } from '@/lib/provisions/doubtful-receivables.service'
 import { parseInput } from '@/lib/api/zod-fields'
 import { fromCents } from '@/lib/utils/money'
-import { depreciationAllowanceAccounts, form2059FCapital, investmentGrantTransfer, pcgAccount, provisionDeductibility, reversalAccounts, vatRecoveryOnUnpaidSale } from '@kledg/law'
-import { formatBp, inForce, lawToday } from '@/lib/utils/law-format'
+import { depreciationAllowanceAccounts, investmentGrantTransfer, isSubsidiary, pcgAccount, provisionDeductibility, reversalAccounts, vatRecoveryOnUnpaidSale } from '@kledg/law'
+import { inForce, lawToday } from '@/lib/utils/law-format'
 
 const euros = (cents: number | null) => (cents === null ? null : fromCents(cents))
 
@@ -50,26 +50,11 @@ function doubtfulReceivableSources(asOf: string) {
   return { provision: provision.sources.map((s) => s.label).join(', '), vat: vat.sources.map((s) => s.label).join(', ') }
 }
 
-/**
- * Lowest holding, in hundredths of a percent, listed on the 2059-F (and
- * 2033-F) of the latest millésime @kledg/law holds (form2059FCapital).
- */
-function listedHoldingThreshold(asOf: string): number {
-  const year = Number(asOf.slice(0, 4))
-  const millesime = [year, year - 1, year - 2].find((m) => form2059FCapital({ millesime: m, legalHolders: 1, legalShares: 1, naturalHolders: 0, naturalShares: 0, holdingsHundredths: [] }).available)
-  if (millesime === undefined) throw new Error(`2059-F: aucun millésime de @kledg/law autour de ${year}`)
-  const listed = (hundredths: number) => {
-    const form = form2059FCapital({ millesime, legalHolders: 1, legalShares: 1, naturalHolders: 0, naturalShares: 0, holdingsHundredths: [hundredths] })
-    return form.available && form.listed[0] === true
-  }
-  let low = 0
-  let high = 10000
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2)
-    if (listed(mid)) high = mid
-    else low = mid + 1
-  }
-  return low
+/** The article that makes a holder of more than half of the capital the parent company (isSubsidiary of @kledg/law). */
+function subsidiarySource(asOf: string): string {
+  return inForce(isSubsidiary({ asOf, capitalBasisPoints: 0 }), 'Code de commerce art. L233-1')
+    .sources.map((s) => s.label)
+    .join(', ')
 }
 
 export function registerYearEndReadTools(server: McpServer, guard: CompanyGuard) {
@@ -200,7 +185,7 @@ export function registerYearEndReadTools(server: McpServer, guard: CompanyGuard)
       title: 'Composition du capital',
       description: describeTool({
         summary:
-          `Capital composition of the company: each shareholder (natural or legal person, SIREN of a legal person) with the number of shares, the recorded percentage, the percentage computed from the shares, the nominal amount (shares x nominal value), whether it holds at least ${formatBp(listedHoldingThreshold(lawToday()))} (listed on forms 2033-F and 2059-F) or more than half (Code de commerce art. L233-1); totals by kind; the share capital, number of shares and nominal value of the company; the capital booked in account ${account('101')} at the end of a fiscal year; and the inconsistencies found (capital different from shares x nominal value, shares or percentages not adding up).`,
+          `Capital composition of the company: each shareholder (natural or legal person, SIREN of a legal person) with the number of shares, the recorded percentage, the percentage computed from the shares, the nominal amount (shares x nominal value), whether it is listed on forms 2033-F and 2059-F (declared, as form2059FCapital of the millésime lists the holders) and whether it holds more than half of the capital (majority, ${subsidiarySource(lawToday())}); totals by kind; the share capital, number of shares and nominal value of the company; the capital booked in account ${account('101')} at the end of a fiscal year; and the inconsistencies found (capital different from shares x nominal value, shares or percentages not adding up).`,
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
