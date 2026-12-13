@@ -17,7 +17,10 @@ import { parsePayrollTaxData } from '@/lib/payroll-tax/schemas'
 import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { approvalFormOf, equityBelowHalfCapital, equityFromBalances, type EquityAlert } from '@/lib/approval/equity'
-import { computeDeadlines, missingVatRegime, type DeadlineApproval, type DeadlineCompany, type DeadlineDividends, type DeadlineFiscalYear } from './engine'
+import { computeDeadlines, missingVatRegime, type DeadlineApproval, type DeadlineCompany, type DeadlineDividends, type DeadlineEInvoicing, type DeadlineFiscalYear } from './engine'
+import { eInvoicingCalendar } from '@/lib/e-invoicing/law-missing'
+import { reportingRegime } from '@/lib/e-invoicing/e-reporting'
+import { parseEInvoicingSettings } from '@/lib/e-invoicing/settings'
 import { form2777Months } from '@/lib/dividends/rules'
 import { MAX_DISTRIBUTIONS, MAX_PAYMENTS, PAYMENT_SELECT, paymentOf } from '@/lib/dividends/rows'
 import { OVERDUE_DAYS } from './relative'
@@ -71,6 +74,33 @@ export interface CompanyContext {
   payrollTax: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual'; dueCents: number; known: boolean; annualTaxCents: number | null; association: boolean; event: { kind: 'transfer_or_end' | 'death'; date: string } | null }>
   /** Distributions and payments of dividends (lib/dividends): payment within nine months, 2777, IFU. */
   dividends: DeadlineDividends
+  /** The e-invoicing reform (lib/e-invoicing): its dates and the e-reporting the company owes. */
+  eInvoicing: DeadlineEInvoicing
+}
+
+/**
+ * The e-invoicing facts of the calendar: the dates of the category the user
+ * chose, or of a PME (the later dates) until the user chooses it on the
+ * page Facturation électronique, which computes it from the books; whether
+ * the company sells to customers without a SIREN (consumers, abroad: data to
+ * report) and services with VAT on receipts (payment data).
+ */
+async function loadEInvoicingFacts(companyId: string, company: { vatRegime: string | null; servicesVatOnDebits: boolean; eInvoicingSettings: unknown; deadlineSettings: unknown }): Promise<DeadlineEInvoicing> {
+  const settings = parseEInvoicingSettings(company.eInvoicingSettings)
+  const calendar = eInvoicingCalendar({ category: settings.category ?? 'pme', singleTaxableMember: settings.singleTaxableMember })
+  const franchise = company.vatRegime === 'franchise'
+  const [reportable, services] = await Promise.all([
+    prisma.invoice.findFirst({ where: { companyId, direction: 'SALE', buyerSiren: null, tiers: { siren: null } }, select: { id: true } }),
+    franchise || company.servicesVatOnDebits ? null : prisma.invoice.findFirst({ where: { companyId, direction: 'SALE', lines: { some: { nature: 'SERVICES', vatRateBp: { gt: 0 } } } }, select: { id: true } }),
+  ])
+  return {
+    receptionFrom: calendar.receptionFrom,
+    issuanceFrom: calendar.issuanceFrom,
+    eReportingFrom: calendar.eReportingFrom,
+    regime: reportingRegime({ vatRegime: company.vatRegime, quarterlyCa3: parseDeadlineSettings(company.deadlineSettings).vatCa3Frequency === 'quarterly' }),
+    transactions: reportable !== null,
+    payments: services !== null,
+  }
 }
 
 /** The dividend facts of the calendar: what each distribution voted and paid, the months of a 2777, the years of an IFU. */
@@ -150,7 +180,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   const [company, fiscalYears, history, approvals, localTaxes, trainingEstablishments, payrollRows] = await Promise.all([
     prisma.company.findUnique({
       where: { id: companyId },
-      select: { legalType: true, siren: true, address: { select: { postalCode: true } }, vatRegime: true, isVatExempt: true, partialVatDeduction: true, corporateTaxRegime: true, foundationDate: true, deadlineSettings: true, shareCapital: true },
+      select: { legalType: true, siren: true, address: { select: { postalCode: true } }, vatRegime: true, isVatExempt: true, partialVatDeduction: true, corporateTaxRegime: true, foundationDate: true, deadlineSettings: true, shareCapital: true, servicesVatOnDebits: true, eInvoicingSettings: true },
     }),
     prisma.fiscalYear.findMany({
       where: { companyId },
@@ -180,6 +210,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   ])
   if (!company) throw new NotFoundError('Société non trouvée')
   const dividends = await loadDividendFacts(companyId)
+  const eInvoicing = await loadEInvoicingFacts(companyId, company)
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
   const turnover = await prisma.$queryRaw<Array<{ year: number; cents: bigint }>>`
@@ -322,6 +353,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       }),
     ),
     dividends,
+    eInvoicing,
   }
 }
 
