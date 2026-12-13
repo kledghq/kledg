@@ -14,7 +14,20 @@
  *   conditions are exempt.
  * - CGI art. 209, I: earlier deficits are deducted within 1 000 000 €,
  *   plus 50 % of the profit above that amount (per exercice, not
- *   prorated).
+ *   prorated). The 1 000 000 € are raised by the debt waivers granted to
+ *   the company in a conciliation agreement (C. com. art. L. 611-8) or a
+ *   sauvegarde, redressement or liquidation judiciaire (fourth paragraph).
+ * - CGI art. 1668, 1, a and b: the last acompte of a company whose chiffre
+ *   d'affaires, brought to twelve months, is of 250 000 000 € or more
+ *   brings the acomptes to 95 % of the IS estimated for the exercice (98 %
+ *   above 1 000 000 000 €).
+ * - CGI art. 1668 D: the contribution sociale is paid in four versements
+ *   anticipés of a quarter of 3,3 % of the IS of the exercice before, less
+ *   the allowance.
+ *
+ * This module is reached by client components (the group simulation), so it
+ * does not import @kledg/law: its constants are local and
+ * __tests__/law-rules.test.ts compares each rule with the package.
  * - CGI art. 1668 and BOI-IS-DECLA-20-10 § 360: no acompte when the IS of
  *   the reference profit does not exceed 3 000 €.
  * - CGI art. 145 and 216: parent-subsidiary regime from 5 % of the capital,
@@ -34,6 +47,9 @@ export const SOCIAL_CONTRIBUTION_TURNOVER_CENTS = 763_000_000
 const DEFICIT_CAP_BASE_CENTS = 100_000_000
 const DEFICIT_CAP_EXCESS_SHARE_BP = 5_000
 export const ACOMPTE_EXEMPTION_CENTS = 300_000
+/** Chiffre d'affaires from which the last acompte has a floor of 95 % of the estimated IS, and above which it is 98 % (CGI art. 1668, 1, a and b). */
+export const LAST_ACOMPTE_TURNOVER_CENTS = 25_000_000_000
+export const LAST_ACOMPTE_HIGH_TURNOVER_CENTS = 100_000_000_000
 export const PARENT_SUBSIDIARY_MIN_STAKE_BP = 500
 export const PARENT_QUOTE_PART_BP = 500
 
@@ -93,14 +109,33 @@ export function applyRate(cents: number, rateBp: number): number {
 }
 
 /**
- * Deficits a profit may absorb (CGI art. 209, I): the whole profit up to
- * 1 000 000 €, plus 50 % of the profit above. Not prorated for a short or
- * long exercice (the article sets a limit per exercice).
+ * Deficits a profit may absorb (CGI art. 209, I, third and fourth
+ * paragraphs, https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048847486):
+ * the whole profit up to 1 000 000 €, plus 50 % of the profit above. The
+ * 1 000 000 € are raised by `waiversCents`, the debt waivers granted to the
+ * company in a conciliation agreement (C. com. art. L. 611-8) or an
+ * insolvency procedure opened in its name; "ce premier montant" is read as
+ * the limit so raised. Not prorated for a short or long exercice (the
+ * article sets a limit per exercice).
  */
-export function deficitCap(profitCents: number): number {
+export function deficitCap(profitCents: number, waiversCents = 0): number {
   if (profitCents <= 0) return 0
-  if (profitCents <= DEFICIT_CAP_BASE_CENTS) return profitCents
-  return DEFICIT_CAP_BASE_CENTS + mulDivRound(profitCents - DEFICIT_CAP_BASE_CENTS, DEFICIT_CAP_EXCESS_SHARE_BP, 10_000)
+  const limit = DEFICIT_CAP_BASE_CENTS + Math.max(waiversCents, 0)
+  if (profitCents <= limit) return profitCents
+  return limit + mulDivRound(profitCents - limit, DEFICIT_CAP_EXCESS_SHARE_BP, 10_000)
+}
+
+/**
+ * Floor of the last acompte of a large company (CGI art. 1668, 1, a and b):
+ * 95 % of the IS estimated for the exercice when the chiffre d'affaires of
+ * the last exercice closed, brought to twelve months, is between
+ * 250 000 000 € and 1 000 000 000 €, 98 % above, less the acomptes already
+ * paid; rounded to the euro. 0 below 250 000 000 €.
+ */
+export function lastAcompteFloor(turnoverTwelveMonthsCents: number, estimatedTaxCents: number, paidCents: number): { percent: 0 | 95 | 98; minimumCents: number } {
+  const percent = turnoverTwelveMonthsCents > LAST_ACOMPTE_HIGH_TURNOVER_CENTS ? 98 : turnoverTwelveMonthsCents >= LAST_ACOMPTE_TURNOVER_CENTS ? 95 : 0
+  if (percent === 0) return { percent, minimumCents: 0 }
+  return { percent, minimumCents: Math.max(roundToEuro(mulDivRound(Math.max(estimatedTaxCents, 0), percent, 100) - paidCents), 0) }
 }
 
 /**

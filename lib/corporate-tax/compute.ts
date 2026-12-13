@@ -7,11 +7,24 @@
  *
  * 1. Tax result (2033-B-SD lines 312 to 370, 2058-A-SD WA to XO): the
  *    accounting result of the income statement (closing entry excluded),
- *    plus the reintegrations, minus the deductions, rounded to the euro as
- *    the forms are filled.
- * 2. Deficits (CGI art. 209, I; BOI-IS-DEF-10-30): earlier deficits are
- *    deducted from a profit within 1 000 000 €, plus 50 % of the profit
- *    above; a loss adds to them.
+ *    plus the reintegrations, minus the deductions. Each line is rounded
+ *    to the nearest euro (0,50 € counts for 1) before the totals, which add
+ *    the rounded lines (notices n° 2032 and n° 2033, "Les arrondis
+ *    fiscaux"), so the lines always add up to the totals. Régime normal:
+ *    the sub-totals XE (WD, WE, WF, WG, RA), XW (WI, WJ, XX, XZ) and K7
+ *    (WL, L7), total I (WR: WA and the reintegrations) and total II (XH:
+ *    WS and the deductions) of the 2058-A-SD. __tests__/forms.test.ts
+ *    checks the lines against form2058ATaxResult and form2033BTaxResult of
+ *    @kledg/law.
+ * 2. Deficits (CGI art. 209, I; BOI-IS-DEF-10-30): earlier deficits, and
+ *    those transferred to the company (2058-B K4 bis, 2033-D 982 bis), are
+ *    deducted from a profit within 1 000 000 €, raised by the debt waivers
+ *    received in a conciliation or an insolvency procedure, plus 50 % of
+ *    the profit above; the ceiling is rounded to the euro like the lines.
+ *    A loss adds to them, less the part the company carries back on option
+ *    to the profit of the exercice before (CGI art. 220 quinquies; 2058-A
+ *    ZL, 2033-B 356): at most the deficit, that profit and 1 000 000 €.
+ *    The créance is the IS that profit bore on the part carried back.
  * 3. IS (CGI art. 219, I; BOI-IS-LIQ-20-10): 15 % up to 42 500 € (prorated
  *    for a fiscal year that is not of twelve months) when the company is
  *    eligible, 25 % on the rest. Eligibility: chiffre d'affaires of the
@@ -24,7 +37,8 @@
  *    under 7 630 000 €, same capital conditions).
  * 5. Credits d'impôt: manual lines, deducted from what is paid with the
  *    relevé de solde (2572-SD), never from the IS that serves as reference
- *    for the acomptes.
+ *    for the acomptes. A reduction that is not refundable (mécénat) is set
+ *    off within the IS.
  */
 
 import {
@@ -57,6 +71,8 @@ export interface Adjustment {
   amountCents: number
   /** Line of the 2033-B-SD (régime simplifié) and of the 2058-A-SD (régime normal), null when the form has no line of its own. */
   form: { simplified: string | null; normal: string | null }
+  /** A box of the form that details the line without adding to any total (2A of line XA, M8 of WQ, ZI of XG, 346 of 350). */
+  memo?: { simplified: string | null; normal: string | null; amountCents: number; label: string }
   source: CorporateTaxSourceKey | null
   hint: string
 }
@@ -65,6 +81,20 @@ export interface CreditLine {
   id: string
   label: string
   amountCents: number
+  /** A reduction set off within the IS only (mécénat): the excess is not paid back. */
+  nonRefundable?: boolean
+}
+
+/** The option to carry the deficit of the year back to the profit of the exercice before (CGI art. 220 quinquies). */
+export interface CarryBackInput {
+  /** Amount the company asks to carry back. */
+  requestedCents: number
+  /**
+   * The exercice before, as filed: its taxable profit, whether it had the
+   * reduced rate and up to which amount. Null when its return is not
+   * recorded: nothing is carried back and the worksheet says why.
+   */
+  previous: { profitCents: number; reducedRate: boolean; ceilingCents: number } | null
 }
 
 export interface ComputeInput {
@@ -80,6 +110,11 @@ export interface ComputeInput {
   turnoverCents: number
   capitalPaidUp: boolean | null
   naturalPersons75: boolean | null
+  /** Debt waivers received in a conciliation or an insolvency procedure: they raise the 1 000 000 € limit (CGI art. 209, I). */
+  debtWaiversCents?: number
+  /** Deficits transferred to the company during the year (2058-B K4 bis, 2033-D 982 bis). */
+  transferredDeficitsCents?: number
+  carryBack?: CarryBackInput | null
 }
 
 export interface WorksheetLine {
@@ -93,6 +128,8 @@ export interface WorksheetLine {
   amountCents: number
   /** Whole euros to type on the form. */
   euros: number
+  /** A box that details the line without adding to any total (2A, M8, ZI, 346), in whole euros. */
+  memo?: { formLine: string; euros: number; label: string }
   hint: string
   source: CorporateTaxSourceKey | null
 }
@@ -115,13 +152,30 @@ export interface CorporateTaxComputation {
   deficits: {
     known: boolean
     openingCents: number
-    /** Most that the profit could absorb (art. 209, I). */
+    /** Deficits transferred to the company during the year (K4 bis, 982 bis), added to the opening. */
+    transferredCents: number
+    /** Debt waivers raising the 1 000 000 € limit. */
+    waiversCents: number
+    /** Most that the profit could absorb (art. 209, I), rounded to the euro. */
     capCents: number
     imputedCents: number
-    /** A loss of the year, carried forward. */
+    /** The loss of the year carried forward: the deficit less what is carried back. */
     createdCents: number
+    /** Part of the loss of the year carried back (2058-A ZL, 2033-B 356). */
+    carriedBackCents: number
     closingCents: number
   }
+  /** The carry-back option, when the user typed one. */
+  carryBack: {
+    requestedCents: number
+    /** The profit of the exercice before is known (its return recorded). */
+    previousKnown: boolean
+    /** Least of that profit and 1 000 000 €. */
+    ceilingCents: number
+    carriedBackCents: number
+    /** The créance: the IS the exercice before bore on the part carried back. */
+    receivableCents: number
+  } | null
   /** Taxable profit after deficits (2033-B 370, 2058-A XN), 0 for a loss. */
   taxableProfitCents: number
   eligibility: ReducedRateEligibility
@@ -133,6 +187,8 @@ export interface CorporateTaxComputation {
   ifEligibleCents: number | null
   socialContribution: { exempt: boolean; allowanceCents: number; baseCents: number; cents: number }
   creditsCents: number
+  /** Part of a non-refundable reduction that the IS could not absorb (not paid back). */
+  creditsLostCents: number
   /** IS + contribution sociale - credits: the tax of the year before acomptes. */
   totalCents: number
 }
@@ -141,10 +197,19 @@ const FORM_LINES = {
   result: { simplified: ['312', '314'], normal: ['WA', 'WS'] },
   beforeDeficits: { simplified: ['352', '354'], normal: ['XI', 'XJ'] },
   deficits: { simplified: '360', normal: 'XL' },
+  carryBack: { simplified: '356', normal: 'ZL' },
   taxable: { simplified: ['370', '372'], normal: ['XN', 'XO'] },
 } as const
 
 const euros = (cents: number) => Math.round(roundToEuro(cents) / 100)
+
+/** Sub-totals of the 2058-A-SD (notice n° 2032): the boxes each one adds. */
+const SUBTOTALS_2058A = [
+  { id: 'subtotal-xe', formLine: 'XE', boxes: ['WD', 'WE', 'WF', 'WG', 'RA'], label: 'Charges non admises en déduction du résultat fiscal' },
+  { id: 'subtotal-xw', formLine: 'XW', boxes: ['WI', 'WJ', 'XX', 'XZ'], label: 'Provisions, charges à payer, amendes et charges financières non déductibles' },
+  { id: 'subtotal-k7', formLine: 'K7', boxes: ['WL', 'L7'], label: 'Quotes-parts de bénéfices et résultats de l’article 209 B' },
+] as const
+const CARRY_BACK_MAX_CENTS = 100_000_000
 const pick = (pair: readonly [string, string], negative: boolean) => (negative ? pair[1] : pair[0])
 
 export function eligibilityOf(input: Pick<ComputeInput, 'turnoverCents' | 'duration' | 'capitalPaidUp' | 'naturalPersons75'>): ReducedRateEligibility {
@@ -160,19 +225,36 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   const regime = input.regime
   const reintegrations = input.adjustments.filter((a) => a.kind === 'reintegration' && a.amountCents !== 0)
   const deductions = input.adjustments.filter((a) => a.kind === 'deduction' && a.amountCents !== 0)
-  const sum = (list: Adjustment[]) => list.reduce((s, a) => s + a.amountCents, 0)
+  // 1. Tax result: each line in whole euros, the totals add the rounded lines.
+  const resultRounded = roundToEuro(input.accountingResultCents)
+  const sum = (list: Adjustment[]) => list.reduce((s, a) => s + roundToEuro(a.amountCents), 0)
+  const resultBeforeDeficitsCents = resultRounded + sum(reintegrations) - sum(deductions)
 
-  // 1. Tax result, in whole euros as declared.
-  const rawResult = input.accountingResultCents + sum(reintegrations) - sum(deductions)
-  const resultBeforeDeficitsCents = roundToEuro(rawResult)
-
-  // 2. Deficits (art. 209, I).
+  // 2. Deficits (art. 209, I) and the carry-back of the year's loss (art. 220 quinquies).
   const known = input.deficitsOpeningCents !== null
   const openingCents = roundToEuro(Math.max(input.deficitsOpeningCents ?? 0, 0))
-  const capCents = deficitCap(resultBeforeDeficitsCents)
-  const imputedCents = Math.min(openingCents, capCents)
-  const createdCents = resultBeforeDeficitsCents < 0 ? -resultBeforeDeficitsCents : 0
-  const closingCents = openingCents - imputedCents + createdCents
+  const transferredCents = roundToEuro(Math.max(input.transferredDeficitsCents ?? 0, 0))
+  const waiversCents = Math.max(input.debtWaiversCents ?? 0, 0)
+  const availableCents = openingCents + transferredCents
+  const capCents = roundToEuro(deficitCap(resultBeforeDeficitsCents, waiversCents))
+  const imputedCents = Math.min(availableCents, capCents)
+  const deficitCents = resultBeforeDeficitsCents < 0 ? -resultBeforeDeficitsCents : 0
+  let carryBack: CorporateTaxComputation['carryBack'] = null
+  if (input.carryBack) {
+    const previous = input.carryBack.previous
+    const requestedCents = roundToEuro(Math.max(input.carryBack.requestedCents, 0))
+    const previousProfit = roundToEuro(Math.max(previous?.profitCents ?? 0, 0))
+    const ceilingCents = Math.min(previousProfit, CARRY_BACK_MAX_CENTS)
+    const carriedBackCents = Math.min(requestedCents, deficitCents, ceilingCents)
+    // The créance: the excess of IS of the exercice before, at the rates it bore (art. 220 quinquies, I, fourth paragraph).
+    const receivableCents = previous
+      ? taxAtRates(previousProfit, previous.reducedRate, previous.ceilingCents).taxCents - taxAtRates(previousProfit - carriedBackCents, previous.reducedRate, previous.ceilingCents).taxCents
+      : 0
+    carryBack = { requestedCents, previousKnown: previous !== null, ceilingCents, carriedBackCents, receivableCents }
+  }
+  const carriedBackCents = carryBack?.carriedBackCents ?? 0
+  const createdCents = deficitCents - carriedBackCents
+  const closingCents = availableCents - imputedCents + createdCents
   const taxableProfitCents = Math.max(resultBeforeDeficitsCents - imputedCents, 0)
 
   // 3. IS at 15 % and 25 % (art. 219, I).
@@ -190,8 +272,11 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   // In whole euros like the IS (CGI art. 1657, 1 bis)
   const socialCents = roundToEuro(applyRate(socialBaseCents, SOCIAL_CONTRIBUTION_RATE_BP))
 
-  // 5. Credits.
-  const creditsCents = input.credits.reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
+  // 5. Credits: a non-refundable reduction within the IS, the others in full.
+  const nonRefundableCents = input.credits.filter((c) => c.nonRefundable).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
+  const refundableCents = input.credits.filter((c) => !c.nonRefundable).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
+  const creditsLostCents = Math.max(nonRefundableCents - tax.taxCents, 0)
+  const creditsCents = refundableCents + nonRefundableCents - creditsLostCents
 
   const negative = resultBeforeDeficitsCents < 0
   const resultLoss = input.accountingResultCents < 0
@@ -203,9 +288,22 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
     formLine: a.form[regime],
     amountCents: a.amountCents,
     euros: euros(a.amountCents),
+    ...(a.memo && a.memo[regime] ? { memo: { formLine: a.memo[regime] as string, euros: euros(a.memo.amountCents), label: a.memo.label } } : {}),
     hint: a.hint,
     source: a.source,
   })
+  const total = (id: string, label: string, formLine: string, cents: number, hint: string): WorksheetLine => ({ id, kind: 'subtotal', origin: 'total', label, formLine, amountCents: cents, euros: euros(cents), hint, source: 'notice2032' })
+  // 2058-A-SD: sub-totals of the boxes each one adds, then total I and total II.
+  const reintegrationTotals: WorksheetLine[] = []
+  const deductionTotals: WorksheetLine[] = []
+  if (regime === 'normal') {
+    for (const sub of SUBTOTALS_2058A) {
+      const parts = reintegrations.filter((a) => a.form.normal !== null && (sub.boxes as readonly string[]).includes(a.form.normal))
+      if (parts.length > 0) reintegrationTotals.push(total(sub.id, sub.label, sub.formLine, sum(parts), `Somme des cases ${sub.boxes.join(', ')}.`))
+    }
+    reintegrationTotals.push(total('total-1', 'Total I', 'WR', Math.max(resultRounded, 0) + sum(reintegrations), 'Bénéfice comptable et réintégrations.'))
+    deductionTotals.push(total('total-2', 'Total II', 'XH', Math.max(-resultRounded, 0) + sum(deductions), 'Perte comptable et déductions.'))
+  }
   const lines: WorksheetLine[] = [
     {
       id: 'result',
@@ -219,7 +317,9 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
       source: null,
     },
     ...reintegrations.map(adjustmentLine),
+    ...reintegrationTotals,
     ...deductions.map(adjustmentLine),
+    ...deductionTotals,
     {
       id: 'before-deficits',
       kind: 'subtotal',
@@ -228,7 +328,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
       formLine: pick(FORM_LINES.beforeDeficits[regime], negative),
       amountCents: resultBeforeDeficitsCents,
       euros: euros(resultBeforeDeficitsCents),
-      hint: 'Résultat comptable, plus les réintégrations, moins les déductions, arrondi à l’euro.',
+      hint: 'Résultat comptable, plus les réintégrations, moins les déductions, chaque ligne arrondie à l’euro le plus proche.',
       source: null,
     },
     {
@@ -240,18 +340,35 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
       amountCents: imputedCents,
       euros: euros(imputedCents),
       hint: known
-        ? `Déficits reportables au début de l’exercice : ${euros(openingCents)} €. Imputation limitée à 1 000 000 €, majorés de 50 % du bénéfice au-delà.`
+        ? `Déficits reportables au début de l’exercice : ${euros(openingCents)} €${transferredCents > 0 ? `, déficits transférés (2058-B K4 bis, 2033-D 982 bis) : ${euros(transferredCents)} €` : ''}. Imputation limitée à ${waiversCents > 0 ? `1 000 000 € relevés de ${euros(waiversCents)} € d’abandons de créances reçus en conciliation ou en procédure collective` : '1 000 000 €'}, majorés de 50 % du bénéfice au-delà.`
         : 'Déficits reportables au début de l’exercice non renseignés : comptés à zéro.',
       source: 'cgi209',
     },
+    ...(carryBack
+      ? [
+          {
+            id: 'carry-back',
+            kind: 'deficits' as const,
+            origin: 'manual' as const,
+            label: 'Déficit de l’exercice reporté en arrière',
+            formLine: FORM_LINES.carryBack[regime],
+            amountCents: carriedBackCents,
+            euros: euros(carriedBackCents),
+            hint: !carryBack.previousKnown
+              ? 'Le bénéfice de l’exercice précédent n’est pas connu : enregistrez le dépôt de sa déclaration pour calculer le report en arrière.'
+              : `Option de l’article 220 quinquies du CGI, à exercer sur la déclaration de résultat et le formulaire 2039-SD : au plus le déficit de l’exercice, le bénéfice de l’exercice précédent et 1 000 000 € (plafond ${euros(carryBack.ceilingCents)} €). Créance estimée : ${euros(carryBack.receivableCents)} €, l’impôt supporté par l’exercice précédent sur la part reportée. Retirez vous-même du montant demandé la part de ce bénéfice distribuée, exonérée ou dont l’impôt a été payé par des crédits ou réductions. L’option est exclue pour l’exercice d’une cession ou cessation totale, d’une fusion ou d’un jugement de liquidation.`,
+            source: 'cgi220quinquies' as const,
+          },
+        ]
+      : []),
     {
       id: 'taxable',
       kind: 'total',
       origin: 'total',
       label: negative ? 'Déficit reportable en avant' : 'Résultat fiscal (bénéfice imposable)',
       formLine: pick(FORM_LINES.taxable[regime], negative),
-      amountCents: negative ? resultBeforeDeficitsCents : taxableProfitCents,
-      euros: euros(negative ? resultBeforeDeficitsCents : taxableProfitCents),
+      amountCents: negative ? -createdCents : taxableProfitCents,
+      euros: euros(negative ? -createdCents : taxableProfitCents),
       hint: negative ? 'La perte s’ajoute aux déficits reportables des exercices suivants.' : 'Base de l’impôt sur les sociétés.',
       source: null,
     },
@@ -262,7 +379,8 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
     lines,
     accountingResultCents: input.accountingResultCents,
     resultBeforeDeficitsCents,
-    deficits: { known, openingCents, capCents, imputedCents, createdCents, closingCents },
+    deficits: { known, openingCents, transferredCents, waiversCents, capCents, imputedCents, createdCents, carriedBackCents, closingCents },
+    carryBack,
     taxableProfitCents,
     eligibility,
     reducedRate: { applied, ceilingCents, baseCents: tax.reducedBaseCents, taxCents: tax.reducedTaxCents },
@@ -271,6 +389,7 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
     ifEligibleCents,
     socialContribution: { exempt, allowanceCents, baseCents: socialBaseCents, cents: socialCents },
     creditsCents,
+    creditsLostCents,
     totalCents: tax.taxCents + socialCents - creditsCents,
   }
 }

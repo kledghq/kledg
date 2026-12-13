@@ -138,7 +138,7 @@ describe('deficits carried forward (CGI art. 209, I)', () => {
     expect(deficitCap(k(800_000))).toBe(k(800_000))
     expect(deficitCap(k(3_000_000))).toBe(k(2_000_000))
     const c = computeCorporateTax(input({ accountingResultCents: k(3_000_000), deficitsOpeningCents: k(2_500_000), turnoverCents: k(20_000_000) }))
-    expect(c.deficits).toEqual({ known: true, openingCents: k(2_500_000), capCents: k(2_000_000), imputedCents: k(2_000_000), createdCents: 0, closingCents: k(500_000) })
+    expect(c.deficits).toMatchObject({ known: true, openingCents: k(2_500_000), capCents: k(2_000_000), imputedCents: k(2_000_000), createdCents: 0, closingCents: k(500_000) })
     expect(c.taxableProfitCents).toBe(k(1_000_000))
     expect(c.corporateTaxCents).toBe(k(250_000))
   })

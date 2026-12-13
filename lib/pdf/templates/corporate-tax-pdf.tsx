@@ -68,7 +68,7 @@ export function CorporateTaxPDF({ view, companyName, generatedOn }: { view: Corp
         {c?.lines.map((line) => (
           <View key={line.id} style={styles.row} wrap={false}>
             <Text style={styles.code}>{line.formLine ?? ''}</Text>
-            <Text style={styles.label}>{line.label}</Text>
+            <Text style={styles.label}>{line.memo ? `${line.label} (case ${line.memo.formLine}, ${line.memo.label} : ${line.memo.euros})` : line.label}</Text>
             <Text style={styles.amount}>{money(line.amountCents)}</Text>
             <Text style={styles.amount}>{String(line.euros)}</Text>
             <Text style={styles.origin}>{ORIGIN[line.origin]}</Text>
@@ -98,12 +98,24 @@ export function CorporateTaxPDF({ view, companyName, generatedOn }: { view: Corp
           </View>
         ) : null}
 
+        {view.balance?.form ? (
+          <View>
+            {view.balance.form.lines
+              .filter((line) => line.euros !== 0)
+              .map((line) => (
+                <Row key={line.code} label={`${line.code} ${line.label}`} value={String(line.euros)} />
+              ))}
+          </View>
+        ) : null}
+
         {view.acomptes ? (
           <View>
             <Text style={styles.section}>Acomptes de l’exercice {view.acomptes.exercice.year} (2571-SD)</Text>
             {view.acomptes.items.map((item) => (
               <Row key={item.number} label={`Acompte n° ${item.number}, le ${frDay(item.date)} : ${item.note}`} value={money(item.amountCents)} />
             ))}
+            {!view.acomptes.exempt ? <Row label={`Lignes A01 (${money(view.acomptes.form.a01Cents)} €) et A02 (${money(view.acomptes.form.a02Cents)} €) du relevé, ligne A04`} value={money(view.acomptes.form.a04Cents)} /> : null}
+            {!view.acomptes.socialContribution.exempt ? <Row label="Contribution sociale, ligne B03, à chaque échéance" value={money(view.acomptes.socialContribution.instalmentCents)} /> : null}
           </View>
         ) : null}
 

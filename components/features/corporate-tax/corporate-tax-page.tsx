@@ -45,6 +45,12 @@ const KIND_LABELS: Record<ManualKind, string> = {
   reintegration: 'Réintégration',
   deduction: 'Déduction',
   credit: 'Crédit d’impôt',
+  'debt-waiver': 'Abandon de créance reçu en conciliation ou procédure collective (relève le plafond des déficits)',
+  'transferred-deficits': 'Déficits transférés (fusion, 2058-B K4 bis)',
+  'carry-back': 'Report en arrière du déficit (montant demandé)',
+  'participation-gain': 'Plus-value brute sur titres de participation (long terme)',
+  'participation-loss': 'Moins-value sur titres de participation (long terme)',
+  patronage: 'Dons ouvrant droit à la réduction mécénat',
 }
 
 const LOAD_ERROR = 'L’impôt sur les sociétés ne s’est pas chargé. Réessayez dans un instant.'
@@ -96,6 +102,11 @@ function WorksheetTable({ lines }: { lines: WorksheetLine[] }) {
                     {line.label}
                   </span>
                   <span className="text-muted-foreground block text-xs">{line.hint}</span>
+                  {line.memo ? (
+                    <span className="text-muted-foreground block text-xs">
+                      Case <span className="font-mono">{line.memo.formLine}</span> ({line.memo.label})&nbsp;: <Amount value={line.memo.euros} />
+                    </span>
+                  ) : null}
                 </TableCell>
                 <TableCell>
                   <StatusBadge tone={ORIGIN[line.origin].tone}>{ORIGIN[line.origin].label}</StatusBadge>
@@ -121,6 +132,11 @@ function WorksheetTable({ lines }: { lines: WorksheetLine[] }) {
               </span>
             </div>
             <p className="text-muted-foreground text-xs">{line.hint}</p>
+            {line.memo ? (
+              <p className="text-muted-foreground text-xs">
+                Case <span className="font-mono">{line.memo.formLine}</span> ({line.memo.label})&nbsp;: <Amount value={line.memo.euros} />
+              </p>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -309,7 +325,7 @@ function ManualLinesCard({ companyId, view, canWrite, onSaved }: { companyId: st
           </ul>
         )}
         {canWrite ? (
-          <form onSubmit={add} className="grid gap-3 sm:grid-cols-[10rem_1fr_10rem_auto] sm:items-end">
+          <form onSubmit={add} className="grid gap-3 sm:grid-cols-[14rem_1fr_10rem_auto] sm:items-end">
             <Field label="Nature" htmlFor="is-line-kind">
               <Select value={kind} onValueChange={(v) => setKind(v as ManualKind)}>
                 <SelectTrigger id="is-line-kind" className="w-full">
@@ -399,6 +415,26 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
             </dd>
           </div>
         </dl>
+        {balance.form ? (
+          <details className="text-sm">
+            <summary className="cursor-pointer">Lignes du relevé 2572-SD{balance.form.published ? '' : ` (formulaire ${balance.form.millesime}, celui de l’année n’est pas encore publié)`}</summary>
+            <ul className="mt-2 divide-y" aria-label="Lignes du relevé de solde">
+              {balance.form.lines
+                .filter((line) => line.euros !== 0 || line.code === '11')
+                .map((line) => (
+                  <li key={line.code} className="flex items-center justify-between gap-3 py-1.5">
+                    <span>
+                      <span className="font-mono text-xs">{line.code}</span> {line.label}
+                    </span>
+                    <span className="num">
+                      <Amount value={line.euros} />
+                    </span>
+                  </li>
+                ))}
+            </ul>
+            <p className="text-muted-foreground mt-2 text-xs">Chaque ligne est arrondie à l’euro&nbsp;; les créances s’imputent dans l’ordre du formulaire, dans la limite de l’impôt dû. Les crédits d’impôt saisis sont pris comme restituables&nbsp;; la part qui dépasse l’impôt se demande sur le formulaire 2573-SD.</p>
+          </details>
+        ) : null}
         {paid.length > 0 ? (
           <ul className="divide-y">
             {paid.map((p) => (
@@ -494,6 +530,16 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
             ))}
           </ul>
         )}
+        {!schedule.exempt ? (
+          <p className="text-muted-foreground mt-2 text-xs">
+            Relevé 2571, aide au calcul&nbsp;: ligne A01, <Amount value={euros(schedule.form.normalBaseCents)} /> à 6,25&nbsp;% = <Amount value={euros(schedule.form.a01Cents)} />&nbsp;; ligne A02, <Amount value={euros(schedule.form.reducedBaseCents)} /> à 3,75&nbsp;% = <Amount value={euros(schedule.form.a02Cents)} />&nbsp;; ligne A04, <Amount value={euros(schedule.form.a04Cents)} />. Chaque ligne est arrondie à l’euro.
+          </p>
+        ) : null}
+        {!schedule.socialContribution.exempt ? (
+          <p className="text-muted-foreground mt-2 text-xs">
+            Contribution sociale (ligne B03)&nbsp;: à chaque échéance, 0,825&nbsp;% de l’impôt de référence au-delà de 763&nbsp;000&nbsp;€ (<Amount value={euros(schedule.socialContribution.baseCents)} />), soit <Amount value={euros(schedule.socialContribution.instalmentCents)} /> (CGI, art.&nbsp;1668&nbsp;D).
+          </p>
+        ) : null}
         {!schedule.exercice.exists ? <p className="text-muted-foreground mt-2 text-xs">Créez l’exercice {schedule.exercice.year} pour préparer les écritures de paiement.</p> : null}
       </CardContent>
     </Card>

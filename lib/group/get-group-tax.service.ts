@@ -33,6 +33,8 @@ export const GroupTaxQuerySchema = GroupViewQuerySchema.extend({
   waivers: manualField,
   financial_charges: manualField,
   other: manualField,
+  /** "1": the companies have been members of the group for more than one exercice (1 % quote-part and 99 % deduction apply, CGI art. 216, I, 1° and 223 B). */
+  established: z.enum(['1']).optional(),
 })
 export type GroupTaxQuery = z.infer<typeof GroupTaxQuerySchema>
 
@@ -220,6 +222,7 @@ export async function getGroupTax(holdingId: string, query: GroupTaxQuery, acces
       })),
     ),
     managementFees: [...fees.values()],
+    membersForMoreThanOneExercice: query.established === '1',
     manual,
     unreachable: unreachable.length + perimeter.truncated,
   }

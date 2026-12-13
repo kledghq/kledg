@@ -77,6 +77,8 @@ const VIEW = {
     ifEligibleCents: null,
     socialContribution: { exempt: true, allowanceCents: 76_300_000, baseCents: 0, cents: 0 },
     creditsCents: 0,
+    creditsLostCents: 0,
+    carryBack: null,
     totalCents: 1_075_000,
   },
   answers: { capitalPaidUp: { value: true, from: 'answer' }, naturalPersons75: { value: true, from: 'shareholders' }, shareholders: { naturalBp: 10_000, totalBp: 10_000, complete: true } },
@@ -85,9 +87,12 @@ const VIEW = {
   parentSubsidiary: [],
   checks: [{ id: 'drafts', severity: 'ok', title: 'Aucune écriture en brouillon sur l’exercice', detail: 'Toutes validées.' }],
   reliable: true,
-  balance: { deadline: { date: '2027-05-18', legalDate: '2027-05-15', id: 'is-solde:2026-12-31' }, acomptesPaid: [], paidCents: 0, balanceCents: 1_075_000, acomptesBookedCents: 0 },
+  balance: { deadline: { date: '2027-05-18', legalDate: '2027-05-15', id: 'is-solde:2026-12-31' }, acomptesPaid: [], paidCents: 0, balanceCents: 1_075_000, acomptesBookedCents: 0, form: null },
   acomptes: {
     referenceTaxCents: 1_075_000,
+    form: { normalBaseCents: 1_750_000, reducedBaseCents: 4_250_000, a01Cents: 109_400, a02Cents: 159_400, a04Cents: 268_800 },
+    socialContribution: { baseCents: 0, annualCents: 0, instalmentCents: 0, exempt: true },
+    lastAcompteFloorPercent: null,
     exempt: false,
     totalCents: 1_075_200,
     items: [{ number: 1, date: '2027-03-15', legalDate: '2027-03-15', deadlineId: 'is-acompte:2027-12-31:1', amountCents: 268_800, reference: 'current', exempt: false, note: 'Un quart de l’impôt de référence.' }],
@@ -109,10 +114,11 @@ describe('get_corporate_tax', () => {
     const data = parse(await tools(false).get('get_corporate_tax')!({ companyId: 'c1', fiscalYearId: 'fy26' }))
     expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
     expect(loadCorporateTax).toHaveBeenCalledWith('c1', { fiscalYearId: 'fy26', deadline: undefined }, { access: expect.objectContaining({ userId: 'u1' }) })
-    expect(data.worksheet[0]).toEqual({ formLine: '312', label: 'Bénéfice comptable de l’exercice', kind: 'result', origin: 'books', amount: 60_000.4, formEuros: 60_000, hint: 'Résultat' })
+    expect(data.worksheet[0]).toEqual({ formLine: '312', label: 'Bénéfice comptable de l’exercice', kind: 'result', origin: 'books', amount: 60_000.4, formEuros: 60_000, hint: 'Résultat', memo: null })
     expect(data.tax).toMatchObject({ corporateTax: 10_750, total: 10_750, reducedRate: { applied: true, tax: 6_375 } })
     expect(data.acomptes.items[0]).toMatchObject({ number: 1, amount: 2_688, deadlineId: 'is-acompte:2027-12-31:1' })
-    expect(data.balance).toEqual({ deadline: '2027-05-18', acomptesPaid: 0, balance: 10_750, acomptesBooked: 0 })
+    expect(data.balance).toEqual({ deadline: '2027-05-18', acomptesPaid: 0, balance: 10_750, acomptesBooked: 0, form2572: null })
+    expect(data.acomptes).toMatchObject({ form2571: { a01: 1_094, a02: 1_594, a04: 2_688 }, socialContributionInstalment: null, lastAcompteFloorPercent: null })
     expect(data.reviewUrl).toMatch(/\/c1\/impot-societes\?exercice=fy26$/)
   })
 

@@ -478,6 +478,28 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
       expect(((await negative.json()) as { error: string }).error).toContain('ne peuvent pas être négatifs')
       const { view } = await load.buildCorporateTax(books.companyId, { fiscalYearId: books.fiscalYearId }, { now: NOW })
       expect(lineOf(view, 'manual-l1')).toMatchObject({ origin: 'manual', amountCents: k(2_000) })
+      // The inputs the books cannot give: titres de participation (CGI art. 219, I, a quinquies), mécénat (art. 238 bis).
+      const typed = {
+        fiscalYearId: books.fiscalYearId,
+        manualLines: [
+          { id: 'g1', kind: 'participation-gain', label: 'Cession Filiale Azur', amountCents: k(10_000) },
+          { id: 'p1', kind: 'patronage', label: 'Don à une association', amountCents: k(1_000) },
+          { id: 'w1', kind: 'debt-waiver', label: 'Abandon en conciliation', amountCents: k(50_000) },
+        ],
+      }
+      expect((await call('accountant', routes.inputs.PUT, 'PUT', `${base()}/inputs`, typed)).status).toBe(200)
+      expect((await call('accountant', routes.inputs.PUT, 'PUT', `${base()}/inputs`, { fiscalYearId: books.fiscalYearId, manualLines: [{ id: 'x', kind: 'unknown', label: 'x', amountCents: 1 }] })).status).toBe(400)
+      const after = (await load.buildCorporateTax(books.companyId, { fiscalYearId: books.fiscalYearId }, { now: NOW })).view
+      expect(lineOf(after, 'participation-net-gain')).toMatchObject({ kind: 'deduction', amountCents: k(10_000) })
+      expect(lineOf(after, 'participation-cost-share')).toMatchObject({ kind: 'reintegration', amountCents: k(1_200) })
+      expect(lineOf(after, 'patronage-gifts')).toMatchObject({ kind: 'reintegration', amountCents: k(1_000) })
+      expect(after.participation).toMatchObject({ grossGainsCents: k(10_000), costShareCents: k(1_200) })
+      expect(after.patronage).toMatchObject({ giftsCents: k(1_000), reductionCents: k(600) })
+      expect(after.computation?.deficits.waiversCents).toBe(k(50_000))
+      expect(after.checks.map((c) => c.id)).toContain('patronage')
+      expect(after.balance?.form?.lines.find((l) => l.code === 'II-B22')?.euros).toBe(600)
+      // Back to the single line the tests after this one read.
+      expect((await call('accountant', routes.inputs.PUT, 'PUT', `${base()}/inputs`, body)).status).toBe(200)
     })
 
     it('records and removes a filing', async () => {

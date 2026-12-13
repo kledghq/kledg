@@ -4,6 +4,7 @@ import * as React from 'react'
 import { CircleCheck, CircleHelp, CircleX } from 'lucide-react'
 
 import { AmountInput } from '@/components/ui/amount-input'
+import { Switch } from '@/components/ui/switch'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow, TableSkeleton } from '@/components/ui/table'
 import { DateDisplay, Field, StatCard, StatusBadge, Amount } from '@/components/shared'
@@ -193,9 +194,14 @@ function GroupTaxIntegrationSection() {
   const report = useTax()
   const data = report.data
   const [manual, setManual] = React.useState<Partial<Record<ManualNeutralisationId, number>>>({})
-  const sim = React.useMemo(() => (data ? (Object.keys(manual).length > 0 ? simulateTaxIntegration({ ...data.integrationInput, manual }) : data.integration) : null), [data, manual])
+  // The 1 % quote-part and the 99 % deduction on dividends only hold for members of more than one exercice (CGI art. 216, I, 1°; art. 223 B).
+  const [established, setEstablished] = React.useState(false)
+  const sim = React.useMemo(
+    () => (data ? (Object.keys(manual).length > 0 || established ? simulateTaxIntegration({ ...data.integrationInput, manual, membersForMoreThanOneExercice: established }) : data.integration) : null),
+    [data, manual, established],
+  )
   if (report.error) return <LoadError message={report.error} onRetry={report.retry} />
-  const exportExtra = Object.fromEntries(Object.entries(manual).map(([k, v]) => [k, v === undefined ? undefined : String(v)]))
+  const exportExtra = { ...Object.fromEntries(Object.entries(manual).map(([k, v]) => [k, v === undefined ? undefined : String(v)])), established: established ? '1' : undefined }
   return (
     <>
       <SectionIntro
@@ -350,6 +356,17 @@ function GroupTaxIntegrationSection() {
           <CardDescription>Ce que les livres ne montrent pas. Saisissez le montant que votre expert-comptable retient&nbsp;: la simulation se met à jour. Positif, il s&apos;ajoute au résultat d&apos;ensemble&nbsp;; négatif, il s&apos;en déduit.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
+          <div className="flex items-start gap-3 sm:col-span-2">
+            <Switch id="group-established" checked={established} onCheckedChange={setEstablished} aria-describedby="group-established-hint" />
+            <div className="space-y-1">
+              <label htmlFor="group-established" className="text-sm font-medium">
+                Les sociétés sont membres du groupe depuis plus d&apos;un exercice
+              </label>
+              <p id="group-established-hint" className="text-sm text-muted-foreground">
+                La quote-part de 1 % et la déduction de 99 % sur les dividendes entre sociétés du groupe ne s&apos;appliquent qu&apos;à cette condition (CGI, art. 216, I, 1° et 223 B). Sans elle, la simulation est celle du premier exercice du groupe.
+              </p>
+            </div>
+          </div>
           {MANUAL_NEUTRALISATIONS.map((m) => (
             <Field key={m.id} label={m.label} hint={m.hint} optional>
               <AmountInput
