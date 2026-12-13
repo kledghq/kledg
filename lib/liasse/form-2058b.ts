@@ -17,7 +17,7 @@
  */
 
 import { form2058BNonDeductibleProvisions } from '@kledg/law'
-import { amount, cell, eurosAmount, field, LIASSE_MILLESIME, lawForm, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
+import { amount, cell, eurosAmount, field, lawForm, manual, sumCells, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
 import { deficitsSection, type DeficitCodes, type DeficitsInput } from './deficits'
 import type { ProvisionRegisterItem } from './provisions'
 
@@ -71,8 +71,8 @@ function slotRows(prefix: string, items: readonly ProvisionRegisterItem[], slots
   })
 }
 
-export function buildForm2058B(input: Form2058BInput): LiasseForm {
-  const deficits = deficitsSection('deficits', 'I. Suivi des déficits', DEFICIT_CODES_2058B, input.deficits, input.deficitsWhy)
+export function buildForm2058B(input: Form2058BInput, millesime: number): LiasseForm {
+  const deficits = deficitsSection('deficits', 'I. Suivi des déficits', DEFICIT_CODES_2058B, input.deficits, input.deficitsWhy, millesime)
   const nonDeductible = input.register.filter((p) => !p.taxDeductible && p.movementCents !== 0)
   const risks = nonDeductible.filter((p) => p.category === 'RISK_CHARGE')
   const impairments = nonDeductible.filter((p) => p.category !== 'RISK_CHARGE')
@@ -98,7 +98,7 @@ export function buildForm2058B(input: Form2058BInput): LiasseForm {
     ...accruals,
   ]
   const column = (i: number) => rows.map((r) => r.cells[i])
-  const law = lawForm(form2058BNonDeductibleProvisions({ millesime: LIASSE_MILLESIME, boxes: cents }), '2058-B-SD')
+  const law = lawForm(form2058BNonDeductibleProvisions({ millesime, boxes: cents }), '2058-B-SD')
   const yn = { ...sumCells('YN', "Total des dotations, à reporter ligne WI du tableau n° 2058-A-SD", column(0), 'record'), value: eurosAmount(law.lines.YN) }
   const yo = { ...sumCells('YO', 'Total des reprises, à reporter ligne WU du tableau n° 2058-A-SD', column(1), 'record'), value: eurosAmount(law.lines.YO) }
   rows.push({ id: 'totals', label: 'Totaux', total: true, cells: [yn, yo] })

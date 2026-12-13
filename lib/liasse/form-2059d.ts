@@ -27,7 +27,7 @@
 
 import { RESERVE_RATES, answered, centsAt, type LiasseAnswers } from './answers'
 import { form2059DPriceFluctuationReserve, form2059DSpecialReserve } from '@kledg/law'
-import { cell, check, eurosAmount, LIASSE_MILLESIME, lawForm, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
+import { cell, check, eurosAmount, lawForm, wholeEuros, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
 
 const GRID = 'specialReserve2059D' as const
 const FLUCTUATION = 'priceFluctuation2059D' as const
@@ -42,13 +42,13 @@ const LINES: ReadonlyArray<{ line: string; label: string }> = [
   { line: '7', label: "7. Montant de la réserve spéciale à la clôture de l'exercice (ligne 3 - ligne 6)" },
 ]
 
-export function buildForm2059D(answers: LiasseAnswers): LiasseForm {
+export function buildForm2059D(answers: LiasseAnswers, millesime: number): LiasseForm {
   const typed = answered(answers, GRID, FLUCTUATION)
   const cents = (line: string, rate: string) => centsAt(answers, GRID, line, rate)
   // Lines 3, 6 and 7 of each sub-account: form2059DSpecialReserve of @kledg/law
   const law = lawForm(
     form2059DSpecialReserve({
-      millesime: LIASSE_MILLESIME,
+      millesime,
       accounts: Object.fromEntries(
         RESERVE_RATES.map((rate) => [rate, { previousClosingCents: cents('1', rate), absorbedCents: cents('2', rate), withdrawnWithTaxCents: cents('4', rate), withdrawnWithoutTaxCents: cents('5', rate) }]),
       ),
@@ -67,7 +67,7 @@ export function buildForm2059D(answers: LiasseAnswers): LiasseForm {
   const fc = (column: string) => centsAt(answers, FLUCTUATION, 'reserve', column)
   const f = (column: string) => wholeEuros(fc(column))
   const { closing } = lawForm(
-    form2059DPriceFluctuationReserve({ millesime: LIASSE_MILLESIME, openingCents: fc('opening'), absorbedCents: fc('absorbed'), withdrawnWithTaxCents: fc('withdrawnWithTax'), withdrawnWithoutTaxCents: fc('withdrawnWithoutTax') }),
+    form2059DPriceFluctuationReserve({ millesime, openingCents: fc('opening'), absorbedCents: fc('absorbed'), withdrawnWithTaxCents: fc('withdrawnWithTax'), withdrawnWithoutTaxCents: fc('withdrawnWithoutTax') }),
     '2059-D-SD',
   )
   const fluctuation: LiasseRow = {

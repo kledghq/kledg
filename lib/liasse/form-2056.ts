@@ -29,11 +29,15 @@
  * them.
  *
  * Box codes: form n° 2056-SD 2026 (liasse 2050, impots.gouv.fr), the digit
- * zero printed "Ø" written "0"; notice n° 2032-NOT-SD.
+ * zero printed "Ø" written "0"; notice n° 2032-NOT-SD. The 2056-SD 2025
+ * has one more line of provisions for risks, "Provisions pour pertes sur
+ * marchés à terme" (4J to 4M), an account of the PCG before règlement ANC
+ * 2022-06 (1513) that Kledg's chart has not: like the lines without an
+ * account of their own.
  */
 
 import { form2056Provisions } from '@kledg/law'
-import { amount, cell, LIASSE_MILLESIME, lawForm, manual, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
+import { amount, cell, lawForm, manual, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
 import {
   gridRow,
   provisionBoxesCents,
@@ -87,16 +91,29 @@ export const PROVISIONS_2056: readonly ProvisionDef[] = [
   total('grandTotal', 'Total général (I + II + III)', [...REGULATED, ...RISKS, ...IMPAIRMENTS], c('7C', 'UB', 'UC', 'UD')),
 ]
 
-/** Lines without an account of their own, and the line that holds the rest of their accounts. */
-const SHARED_WITH: Record<string, string> = { mining: 'otherRegulated', investment: 'otherRegulated', installationLoans: 'otherRegulated', paidLeave: 'otherRisks' }
+/** Form 2056-SD 2025: the line of the provisions for losses on futures markets (4J to 4M) after the guarantees. */
+const PROVISIONS_2056_2025: readonly ProvisionDef[] = PROVISIONS_2056.flatMap((def): ProvisionDef[] => {
+  if (def.id === 'guarantees') return [def, line('futures', 'Provisions pour pertes sur marchés à terme', [], c('4J', '4K', '4L', '4M'))]
+  if (def.kind === 'total' && (def.id === 'risksTotal' || def.id === 'grandTotal')) return [{ ...def, of: def.of.flatMap((id) => (id === 'guarantees' ? [id, 'futures'] : [id])) }]
+  return [def]
+})
 
-export function buildForm2056(input: ProvisionsInput): LiasseForm {
-  const totals = provisionTotals(PROVISIONS_2056, input.movements)
-  const law = lawForm(form2056Provisions({ millesime: LIASSE_MILLESIME, boxes: provisionBoxesCents(PROVISIONS_2056, totals) }), '2056-SD')
-  const euros = provisionEuros(PROVISIONS_2056, totals, law.lines)
+/** The lines of the 2056-SD of a millésime. */
+export function provisions2056(millesime: number): readonly ProvisionDef[] {
+  return millesime === 2025 ? PROVISIONS_2056_2025 : PROVISIONS_2056
+}
+
+/** Lines without an account of their own, and the line that holds the rest of their accounts. */
+const SHARED_WITH: Record<string, string> = { mining: 'otherRegulated', investment: 'otherRegulated', installationLoans: 'otherRegulated', futures: 'otherRisks', paidLeave: 'otherRisks' }
+
+export function buildForm2056(input: ProvisionsInput, millesime: number): LiasseForm {
+  const defs = provisions2056(millesime)
+  const totals = provisionTotals(defs, input.movements)
+  const law = lawForm(form2056Provisions({ millesime, boxes: provisionBoxesCents(defs, totals) }), '2056-SD')
+  const euros = provisionEuros(defs, totals, law.lines)
   const empty = (id: string) => PROVISION_COLUMNS.every((col) => totals.get(id)![col] === 0)
   const rows: LiasseRow[] = []
-  for (const def of PROVISIONS_2056) {
+  for (const def of defs) {
     const shared = SHARED_WITH[def.id]
     if (def.id === 'equityMethod') {
       rows.push({
@@ -109,7 +126,7 @@ export function buildForm2056(input: ProvisionsInput): LiasseForm {
         id: def.id,
         label: def.label,
         cells: PROVISION_COLUMNS.map((col) =>
-          manual(def.codes[col], PROVISION_COLUMN_LABELS[col], `Ces provisions n'ont pas de compte propre : la ligne « ${PROVISIONS_2056.find((d) => d.id === shared)!.label} » comprend tout le compte. Ventilez-la si la société en a.`),
+          manual(def.codes[col], PROVISION_COLUMN_LABELS[col], `Ces provisions n'ont pas de compte propre : la ligne « ${defs.find((d) => d.id === shared)!.label} » comprend tout le compte. Ventilez-la si la société en a.`),
         ),
       })
     } else if (shared) {
@@ -152,7 +169,7 @@ export function buildForm2056(input: ProvisionsInput): LiasseForm {
         },
       ]
     : []
-  const { checks, warnings } = provisionChecks(PROVISIONS_2056, totals, input)
+  const { checks, warnings } = provisionChecks(defs, totals, input)
   return {
     id: '2056',
     number: '2056-SD',

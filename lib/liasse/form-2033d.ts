@@ -27,9 +27,9 @@ export interface Form2033DInput {
   vat: VatTotals
 }
 
-export function buildForm2033D(input: Form2033DInput): LiasseForm {
-  const provisions = provisions2033D(input.provisions)
-  const deficits = deficitsSection('deficits', 'II. Déficits reportables', DEFICIT_CODES_2033D, input.deficits, input.deficitsWhy)
+export function buildForm2033D(input: Form2033DInput, millesime: number): LiasseForm {
+  const provisions = provisions2033D(input.provisions, millesime)
+  const deficits = deficitsSection('deficits', 'II. Déficits reportables', DEFICIT_CODES_2033D, input.deficits, input.deficitsWhy, millesime)
 
   const divers = [
     manual('381', 'Primes et cotisations complémentaires facultatives', "Cotisations facultatives de l'exploitant ou du gérant (article 154 bis du CGI) : elles ne se distinguent pas dans les comptes."),

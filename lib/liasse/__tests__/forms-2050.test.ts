@@ -42,7 +42,7 @@ describe('form 2056-SD, provisions inscrites au bilan', () => {
     register: [],
     balanceSheet: { regulated: { box: 'DK', cents: 0 }, riskCharges: { box: 'DR', cents: 125_000 } },
     incomeStatement: incomeStatementProvisions(accounts),
-  })
+  }, 2026)
 
   it('reads each line of the form from its accounts', () => {
     expect([v(form, '4A'), v(form, '4D')]).toEqual([100_000, 100_000])
@@ -65,6 +65,23 @@ describe('form 2056-SD, provisions inscrites au bilan', () => {
   })
 })
 
+describe('form 2056-SD of the millésime 2025', () => {
+  const movements = provisionMovements([
+    { entryId: 'an', reversalOfId: null, opening: true, code: '151100', debitCents: 0, creditCents: 100_000 },
+    { entryId: 'e1', reversalOfId: null, opening: false, code: '151800', debitCents: 0, creditCents: 5_000 },
+  ])
+  const input = { movements, register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null }
+
+  it('has the line of the provisions for losses on futures markets (4J to 4M), in total II', () => {
+    const form = buildForm2056(input, 2025)
+    // 151800 moved: the line has no account of its own in the chart, to split by hand like the congés payés
+    expect(cellByBox(form, '4K')).toMatchObject({ source: 'manual', value: null })
+    expect([v(form, '4A'), v(form, '5W'), v(form, '5Z'), v(form, 'TV'), v(form, 'TX')]).toEqual([100_000, 5_000, 100_000, 5_000, 105_000])
+    expect(cellByBox(buildForm2056({ ...input, movements: provisionMovements([]) }, 2025), '4M')).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 0 } })
+    expect(cellByBox(buildForm2056(input, 2026), '4J')).toBeUndefined()
+  })
+})
+
 describe('form 2057-SD, échéances des créances et des dettes', () => {
   it('keeps the securities of account 27 out of the receivables: UT is the line BH of the balance sheet (275, 276)', () => {
     // PCG art. 1121-1: 271 and 272 autres titres immobilisés, 273 TIAP, 277 actions propres are not receivables
@@ -73,13 +90,13 @@ describe('form 2057-SD, échéances des créances et des dettes', () => {
       receivableMaturities: null,
       debtMaturities: null,
       balanceSheetDebtsCents: 0,
-    })
+    }, 2026)
     expect(cellByBox(form, 'UT')).toMatchObject({ value: { kind: 'amount', euros: 1700 }, accounts: ['275000', '276100'] })
     expect([v(form, 'UP'), v(form, 'VT')]).toEqual([70_000, 240_000])
   })
 
   it('no longer reads 514 (chèques postaux), which left the chart: overdrafts are 512, 517 and 519', () => {
-    const form = buildForm2057({ accounts: [year('512000', 0, 0, 10_000), year('514000', 0, 0, 20_000), year('519000', 0, 0, 30_000)], receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: 40_000 })
+    const form = buildForm2057({ accounts: [year('512000', 0, 0, 10_000), year('514000', 0, 0, 20_000), year('519000', 0, 0, 30_000)], receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: 40_000 }, 2026)
     expect(cellByBox(form, 'VG')).toMatchObject({ value: { kind: 'amount', euros: 400 }, accounts: ['512000', '519000'] })
   })
 
@@ -97,7 +114,7 @@ describe('form 2057-SD, échéances des créances et des dettes', () => {
     year('455000', 0, 0, 70_000),
   ]
   const build = (over: Partial<Parameters<typeof buildForm2057>[0]> = {}) =>
-    buildForm2057({ accounts, receivableMaturities: { overOneYearCents: 0 }, debtMaturities: null, balanceSheetDebtsCents: 1_330_000, ...over })
+    buildForm2057({ accounts, receivableMaturities: { overOneYearCents: 0 }, debtMaturities: null, balanceSheetDebtsCents: 1_330_000, ...over }, 2026)
 
   it('reads the gross amounts at the closing, receivables on the debit side and debts on the credit side', () => {
     const form = build()
@@ -136,7 +153,7 @@ describe('form 2058-B-SD', () => {
     { label: 'Litige', category: 'RISK_CHARGE', accountCode: '151100', taxDeductible: true, movementCents: 50_000, closingCents: 50_000 },
     { label: 'Titres', category: 'FIXED_ASSET', accountCode: '296100', taxDeductible: false, movementCents: -8_000, closingCents: 0 },
   ]
-  const form = buildForm2058B({ deficits: { known: true, openingCents: 500_000, imputedCents: 200_000, createdCents: 0 }, deficitsWhy: '', register })
+  const form = buildForm2058B({ deficits: { known: true, openingCents: 500_000, imputedCents: 200_000, createdCents: 0 }, deficitsWhy: '', register }, 2026)
 
   it('follows the deficits in K4 to YK', () => {
     expect([v(form, 'K4'), v(form, 'K5'), v(form, 'K6'), v(form, 'YJ'), v(form, 'YK')]).toEqual([500_000, 200_000, 300_000, 0, 300_000])
@@ -168,7 +185,7 @@ describe('form 2058-C-SD', () => {
     year('637000', 0, 5_000, 0),
   ]
   const build = (approved: { year: number; dividendsCents: number; otherReservesCents: number } | null) =>
-    buildForm2058C({ accounts, vat: vatTotals([]), approvedAllocation: approved, leasingCommitmentsCents: null, subsidiaries: { listed: 1, unreachable: 0 } })
+    buildForm2058C({ accounts, vat: vatTotals([]), approvedAllocation: approved, leasingCommitmentsCents: null, subsidiaries: { listed: 1, unreachable: 0 } }, 2026)
 
   it('reads the allocation of the previous result in the entries of the year; total I equals total II', () => {
     const form = build({ year: 2025, dividendsCents: 600_000, otherReservesCents: 0 })
@@ -196,6 +213,7 @@ describe('forms 2059-E-SD and 2059-F-SD', () => {
     const e = buildValueAddedForm({
       form: { id: '2059-E', number: '2059-E-SD' },
       notice: '2032-NOT-SD',
+      millesime: 2026,
       codes: VALUE_ADDED_CODES_2059E,
       fiscalYear: { startDate: '2026-01-01', endDate: '2026-12-31' },
       duration: { months: 12, days: 365 },
@@ -212,7 +230,7 @@ describe('forms 2059-E-SD and 2059-F-SD', () => {
       company: { name: 'A', siren: '111111111', siret: null, legalType: 'SAS', address: null, endDate: '2026-12-31' },
       holders: [],
       compositionChecks: [],
-    })
+    }, 2026)
     expect(cellByBox(f, 'P5')?.value).toEqual({ kind: 'count', value: 0 })
     expect(f.sections[0].rows.find((r) => r.label === 'N° SIRET')?.cells[0]).toMatchObject({ source: 'manual' })
   })

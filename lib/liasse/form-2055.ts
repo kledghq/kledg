@@ -40,7 +40,7 @@
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { ACQUISITION_COSTS_ROW, DEROGATORY_LINES, answered, centsAt, type LiasseAnswers } from './answers'
 import { form2055DeferredCharges, form2055DerogatoryDepreciation } from '@kledg/law'
-import { cell, check, eurosAmount, LIASSE_MILLESIME, lawForm, manual, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
+import { cell, check, eurosAmount, lawForm, manual, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow } from './cells'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { AccountMovement } from './provisions'
 
@@ -77,7 +77,7 @@ function typedCents(answers: LiasseAnswers, columns: readonly string[]): number 
   return rows.reduce((sum, rowId) => sum + columns.reduce((s, c) => s + centsAt(answers, GRID, rowId, c), 0), 0)
 }
 
-function derogatoryRows(answers: LiasseAnswers | undefined, moved: boolean): { rows: LiasseRow[]; typed: { dotationsCents: number; reprisesCents: number } | null } {
+function derogatoryRows(answers: LiasseAnswers | undefined, moved: boolean, millesime: number): { rows: LiasseRow[]; typed: { dotationsCents: number; reprisesCents: number } | null } {
   const lineRow = (id: string, label: string, boxes: readonly (string | null)[], cells: (box: string | null, column: string, i: number) => LiasseCell, total = false): LiasseRow => ({
     id,
     label,
@@ -106,7 +106,7 @@ function derogatoryRows(answers: LiasseAnswers | undefined, moved: boolean): { r
   for (const l of DEROGATORY_LINES) COLUMN_IDS.forEach((c, i) => (boxes[l.boxes[i]] = centsAt(answers, GRID, l.id, c)))
   boxes.NL = centsAt(answers, GRID, ACQUISITION_COSTS_ROW, 'c1')
   boxes.NM = centsAt(answers, GRID, ACQUISITION_COSTS_ROW, 'c4')
-  const law = lawForm(form2055DerogatoryDepreciation({ millesime: LIASSE_MILLESIME, boxes }), '2055-SD').lines as Readonly<Record<string, number>>
+  const law = lawForm(form2055DerogatoryDepreciation({ millesime, boxes }), '2055-SD').lines as Readonly<Record<string, number>>
   const euros = new Map<string, number[]>()
   for (const l of DEROGATORY_LINES) euros.set(l.id, [...COLUMN_IDS.map((_, i) => wholeEuros(boxes[l.boxes[i]])), law[l.boxes[6]]])
   const totalI = TOTAL_I.map((box) => law[box])
@@ -131,7 +131,7 @@ function derogatoryRows(answers: LiasseAnswers | undefined, moved: boolean): { r
   }
 }
 
-function deferredRow(id: string, label: string, prefix: string, dotationBox: 'Z9' | 'SP', closingBox: 'Z8' | 'SR', accounts: readonly AccountYear[]): { row: LiasseRow; used: boolean } {
+function deferredRow(id: string, label: string, prefix: string, dotationBox: 'Z9' | 'SP', closingBox: 'Z8' | 'SR', accounts: readonly AccountYear[], millesime: number): { row: LiasseRow; used: boolean } {
   const list = accounts.filter((a) => a.code.startsWith(prefix))
   const codes = list.map((a) => a.code)
   const openingCents = list.reduce((s, a) => s + a.openingCents, 0)
@@ -139,7 +139,7 @@ function deferredRow(id: string, label: string, prefix: string, dotationBox: 'Z9
   const dotationCents = list.reduce((s, a) => s + a.creditCents, 0)
   const charge = { openingCents, increasesCents }
   const law = lawForm(
-    form2055DeferredCharges({ millesime: LIASSE_MILLESIME, ...(dotationBox === 'Z9' ? { issueCosts: charge } : { redemptionPremiums: charge }), boxes: { [dotationBox]: dotationCents } }),
+    form2055DeferredCharges({ millesime, ...(dotationBox === 'Z9' ? { issueCosts: charge } : { redemptionPremiums: charge }), boxes: { [dotationBox]: dotationCents } }),
     '2055-SD',
   )
   const opening = wholeEuros(openingCents)
@@ -161,14 +161,14 @@ function deferredRow(id: string, label: string, prefix: string, dotationBox: 'Z9
   }
 }
 
-export function buildForm2055(input: Form2055Input): LiasseForm {
+export function buildForm2055(input: Form2055Input, millesime: number): LiasseForm {
   const derogatory = input.movements.filter((m) => m.code.startsWith(DEROGATORY))
   const codes = derogatory.map((m) => m.code)
   const extra = codes.length ? { accounts: codes } : {}
   const dotationsCents = derogatory.reduce((s, m) => s + m.increaseCents, 0)
   const reprisesCents = derogatory.reduce((s, m) => s + m.decreaseCents, 0)
   // Account 145 does not say the line or the column: its dotations go to column 1 and its reprises to column 4 of one line, which gives NW, NY and NZ
-  const unsplit = lawForm(form2055DerogatoryDepreciation({ millesime: LIASSE_MILLESIME, boxes: { Q2: dotationsCents, Q5: reprisesCents } }), '2055-SD').lines
+  const unsplit = lawForm(form2055DerogatoryDepreciation({ millesime, boxes: { Q2: dotationsCents, Q5: reprisesCents } }), '2055-SD').lines
   const nw = unsplit.NW
   const ny = unsplit.NY
   const moved = nw !== 0 || ny !== 0
@@ -178,7 +178,7 @@ export function buildForm2055(input: Form2055Input): LiasseForm {
     cell('NY', 'Total général non ventilé des reprises (NS + NT + NU)', eurosAmount(ny), 'books', { ...extra, note: 'Case TN du tableau n° 2056-SD.' }),
     cell('NZ', "Mouvement net des amortissements à la fin de l'exercice (NW − NY)", eurosAmount(unsplit.NZ), 'books', extra),
   ].map((c, i) => ({ id: `derogatory-unsplit-${i}`, label: c.label, total: true, cells: [c] }))
-  const split = derogatoryRows(input.answers, moved)
+  const split = derogatoryRows(input.answers, moved, millesime)
   const checks: LiasseCheck[] = split.typed
     ? [
         check(
@@ -196,8 +196,8 @@ export function buildForm2055(input: Form2055Input): LiasseForm {
       ]
     : []
 
-  const issue = deferredRow('issue-costs', "Frais d'émission d'emprunt à étaler", '4816', 'Z9', 'Z8', input.accounts)
-  const premiums = deferredRow('redemption-premiums', 'Primes de remboursement des obligations', '169', 'SP', 'SR', input.accounts)
+  const issue = deferredRow('issue-costs', "Frais d'émission d'emprunt à étaler", '4816', 'Z9', 'Z8', input.accounts, millesime)
+  const premiums = deferredRow('redemption-premiums', 'Primes de remboursement des obligations', '169', 'SP', 'SR', input.accounts, millesime)
   const used = moved || split.typed !== null || issue.used || premiums.used
 
   return {

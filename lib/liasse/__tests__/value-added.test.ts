@@ -36,6 +36,7 @@ const ACCOUNTS = [
 const input = (overrides: Partial<ValueAddedInput> = {}): ValueAddedInput => ({
   form: { id: '2033-E', number: '2033-E-SD' },
   notice: '2033-NOT-SD',
+  millesime: 2026,
   codes: VALUE_ADDED_CODES_2033E,
   fiscalYear: { startDate: '2026-01-01', endDate: '2026-12-31' },
   duration: { months: 12, days: 365 },
@@ -94,5 +95,25 @@ describe('form 2033-E-SD, valeur ajoutée', () => {
     expect(small.required).toMatchObject({ value: false })
     expect(small.required.reason).toContain('140')
     expect(cellByBox(small, '022')).toMatchObject({ value: { kind: 'amount', euros: 140_000 } })
+  })
+})
+
+describe('form 2033-E-SD of the millésime 2025', () => {
+  const accounts = [...ACCOUNTS, acc('791000', 0, 250_000)]
+  const form2025 = buildValueAddedForm(input({ millesime: 2025, accounts, fiscalYear: { startDate: '2024-07-01', endDate: '2025-06-30' } }))
+  const form2026 = buildValueAddedForm(input({ accounts }))
+
+  it('has the lines 105 (total 1) and 116 (total 2) of the transfers of charges, to fill by hand with the balance of 79', () => {
+    expect(cellByBox(form2025, '105')).toMatchObject({ source: 'manual', value: null, hint: { kind: 'amount', euros: 2_500 } })
+    expect(cellByBox(form2025, '116')).toMatchObject({ source: 'manual', value: null, hint: { kind: 'amount', euros: 2_500 } })
+    expect(cellByBox(form2025, '106')?.pending).toEqual(['119', '105'])
+    expect(cellByBox(form2025, '144')?.pending).toEqual(['143', '116', '153'])
+    // The totals of the form of 2025 (form2033EValueAdded, millésime 2025): the same amounts as 2026 while 105 and 116 are blank
+    expect(eurosOf(cellByBox(form2025, '137'))).toBe(eurosOf(cellByBox(form2026, '137')))
+  })
+
+  it('has no such line on the millésime 2026', () => {
+    expect(cellByBox(form2026, '105')).toBeUndefined()
+    expect(cellByBox(form2026, '116')).toBeUndefined()
   })
 })

@@ -95,18 +95,14 @@ export interface LiasseForm {
 }
 
 /**
- * Millésime of the forms Kledg fills: the box codes of every builder are
- * those of the 2026 forms (liasses 2050 and 2033, notices 2032-NOT-SD and
- * 2033-NOT-SD 2026), and the form rules of @kledg/law are read for it.
+ * The result of a form rule of @kledg/law for the millésime of the liasse
+ * (each builder takes it: `liasseMillesimeOf` of the closing, the nearest
+ * one @kledg/law holds); throws when the law does not hold the form, so a
+ * total is never computed locally. The box codes of the builders are those
+ * of the 2026 forms, and of the 2025 forms where they differ.
  */
-export const LIASSE_MILLESIME = 2026
-
-/**
- * The result of a form rule of @kledg/law for LIASSE_MILLESIME; throws when
- * the law does not hold the form, so a total is never computed locally.
- */
-export function lawForm<T extends { available: boolean }>(result: T, form: string): Extract<T, { available: true }> {
-  if (!result.available) throw new Error(`Kledg ne connaît pas les règles du formulaire ${form} (millésime ${LIASSE_MILLESIME}).`)
+export function lawForm<T extends { available: boolean; millesime: number }>(result: T, form: string): Extract<T, { available: true }> {
+  if (!result.available) throw new Error(`Kledg ne connaît pas les règles du formulaire ${form} (millésime ${result.millesime}).`)
   return result as Extract<T, { available: true }>
 }
 

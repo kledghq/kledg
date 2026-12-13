@@ -71,7 +71,7 @@ describe('2056-SD and 2033-D-SD: provisions in whole euros', () => {
   const input = { movements: provisionMovements(lines), register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null }
 
   it('2056: columns rounded, the end from the rounded columns, totals of rounded lines (form2056Provisions)', () => {
-    const form = buildForm2056(input)
+    const form = buildForm2056(input, 2026)
     // 1 000,50 + 200,50 - 100,50 = 1 100,50 in the books, 1 001 + 201 - 101 = 1 101 on the form
     expect([box(form, '4A'), box(form, '4B'), box(form, '4C'), box(form, '4D')]).toEqual([1001, 201, 101, 1101])
     const codes = ['4D', '4S', '6W', '9X', '5Z', 'TV', 'TW', 'TX', '7B', 'TY', 'TZ', 'UA', '7C', 'UB', 'UC', 'UD']
@@ -81,7 +81,7 @@ describe('2056-SD and 2033-D-SD: provisions in whole euros', () => {
   })
 
   it('2033-D: totals 680 to 686 add the rounded lines (form2033DProvisions)', () => {
-    const { sections } = provisions2033D(input)
+    const { sections } = provisions2033D(input, 2026)
     const form = { sections } as LiasseForm
     // Risques et charges: 151100 and 151400 on one line, 200,50 + 300,50 = 501,00
     expect(box(form, '622')).toBe(501)
@@ -93,7 +93,7 @@ describe('2057-SD: maturities in whole euros', () => {
   const accounts = [year('411000', 0, 100_050, 0), year('416000', 0, 20_050, 0), year('486000', 0, 30_050, 0), year('401000', 0, 0, 50_050), year('445710', 0, 0, 60_050), year('168100', 0, 0, 300_000_000_050)]
 
   it('VT and VY add the rounded lines; the columns follow from the rounded boxes (form2057Receivables, form2057Debts)', () => {
-    const form = buildForm2057({ accounts, receivableMaturities: { overOneYearCents: 20_050 }, debtMaturities: { overOneYearCents: 300_000_000_050, overFiveYearsCents: 100_000_050 }, balanceSheetDebtsCents: 300_000_110_150 })
+    const form = buildForm2057({ accounts, receivableMaturities: { overOneYearCents: 20_050 }, debtMaturities: { overOneYearCents: 300_000_000_050, overFiveYearsCents: 100_000_050 }, balanceSheetDebtsCents: 300_000_110_150 }, 2026)
     expect([box(form, 'UX'), box(form, 'VA'), box(form, 'VS')]).toEqual([1001, 201, 301])
     expect([box(form, 'VT'), box(form, 'VU'), box(form, 'VV')]).toEqual([1503, 1302, 201])
     expect(box(form, 'VT')).toBe(1503)
@@ -108,16 +108,16 @@ describe('2057-SD: maturities in whole euros', () => {
 describe('deficits follow-up in whole euros', () => {
   it('984 and 870 come from the rounded lines (form2033DDeficits, form2058BDeficits)', () => {
     const input = { known: true, openingCents: 1_000_050, imputedCents: 400_050, createdCents: 300_000_000_050 }
-    const section = deficitsSection('deficits', 'II', DEFICIT_CODES_2033D, input, '')
+    const section = deficitsSection('deficits', 'II', DEFICIT_CODES_2033D, input, '', 2026)
     const value = (code: string) => eurosOf(section.rows.flatMap((r) => r.cells).find((c) => c.box === code))
     // 10 000,50 - 4 000,50 = 6 000,00 in the books; 10 001 - 4 001 = 6 000 on the form
     expect([value('982'), value('983'), value('984'), value('860'), value('870')]).toEqual([10_001, 4_001, 6000, 3_000_000_001, 3_000_006_001])
-    const normal = buildForm2058B({ deficits: input, deficitsWhy: '', register: [] })
+    const normal = buildForm2058B({ deficits: input, deficitsWhy: '', register: [] }, 2026)
     expect([box(normal, 'K5'), box(normal, 'K6'), box(normal, 'YJ'), box(normal, 'YK')]).toEqual([4001, 6000, 3_000_000_001, 3_000_006_001])
   })
 
   it('takes the part carried back out of the deficit of the year (CGI art. 220 quinquies), and says so when there is none', () => {
-    const cells = (carriedBackCents?: number) => deficitsSection('deficits', 'I', { ...DEFICIT_CODES_2033D, created: 'YJ', total: 'YK' }, { known: true, openingCents: 0, imputedCents: 0, createdCents: 5_000_000, carriedBackCents }, '').rows.flatMap((r) => r.cells)
+    const cells = (carriedBackCents?: number) => deficitsSection('deficits', 'I', { ...DEFICIT_CODES_2033D, created: 'YJ', total: 'YK' }, { known: true, openingCents: 0, imputedCents: 0, createdCents: 5_000_000, carriedBackCents }, '', 2026).rows.flatMap((r) => r.cells)
     expect(eurosOf(cells(2_000_000).find((c) => c.box === 'YJ'))).toBe(30_000)
     expect(eurosOf(cells(2_000_000).find((c) => c.box === 'YK'))).toBe(30_000)
     expect(eurosOf(cells().find((c) => c.box === 'YJ'))).toBe(50_000)
@@ -141,7 +141,7 @@ describe('2058-C-SD and 2033-E-SD: totals of rounded lines', () => {
       year('635110', 0, 40_050, 0),
       year('637000', 0, 50_050, 0),
     ]
-    const form = buildForm2058C({ accounts, vat: vatTotals([]), approvedAllocation: null, leasingCommitmentsCents: null, subsidiaries: { listed: 0, unreachable: 0 } })
+    const form = buildForm2058C({ accounts, vat: vatTotals([]), approvedAllocation: null, leasingCommitmentsCents: null, subsidiaries: { listed: 0, unreachable: 0 } }, 2026)
     expect([box(form, '0F'), box(form, 'ZH')]).toEqual([1102, 1102])
     // 1 101,00 on each side in the books: the check holds though 0F (1 102) and ZH (1 102) are rounded
     expect(form.checks.find((c) => c.id === 'allocation-totals')).toMatchObject({ ok: true })
@@ -151,7 +151,7 @@ describe('2058-C-SD and 2033-E-SD: totals of rounded lines', () => {
   it('warns when the rounding alone separates total I from total II', () => {
     // Origins 100,50 (one line, 101); allocations 50,25 + 50,25 (50 + 50 = 100)
     const accounts = [year('120000', -10_050, 10_050, 0), year('106100', 0, 0, 5_025), year('457000', 0, 0, 5_025)]
-    const form = buildForm2058C({ accounts, vat: vatTotals([]), approvedAllocation: null, leasingCommitmentsCents: null, subsidiaries: { listed: 0, unreachable: 0 } })
+    const form = buildForm2058C({ accounts, vat: vatTotals([]), approvedAllocation: null, leasingCommitmentsCents: null, subsidiaries: { listed: 0, unreachable: 0 } }, 2026)
     expect([box(form, '0F'), box(form, 'ZH')]).toEqual([101, 100])
     expect(form.checks.find((c) => c.id === 'allocation-totals')).toMatchObject({ ok: true })
     expect(form.warnings.join(' ')).toContain('arrondis')
@@ -161,6 +161,7 @@ describe('2058-C-SD and 2033-E-SD: totals of rounded lines', () => {
     const form = buildValueAddedForm({
       form: { id: '2033-E', number: '2033-E-SD' },
       codes: VALUE_ADDED_CODES_2033E,
+      millesime: 2026,
       notice: '2033-NOT-SD',
       accounts: [
         { code: '706000', debitCents: 0, creditCents: 300_000_000_050 },
@@ -245,8 +246,8 @@ describe('2055-SD, cadres B and C', () => {
   it('NW, NY and NZ come from account 145, as TM and TN of the 2056 (form2055DerogatoryDepreciation)', () => {
     const lines = [line('an', '145000', 0, 500_050, true), line('e1', '145000', 0, 100_050), line('e2', '145100', 0, 300_000_000_050), line('e3', '145000', 40_050, 0)]
     const movements = provisionMovements(lines)
-    const form = buildForm2055({ movements, accounts: [] })
-    const form2056 = buildForm2056({ movements, register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null })
+    const form = buildForm2055({ movements, accounts: [] }, 2026)
+    const form2056 = buildForm2056({ movements, register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null }, 2026)
     // The split by asset is not in the books: the whole dotation on one line of column 1, the whole reprise on one line of column 4
     expect([box(form, 'NW'), box(form, 'NY'), box(form, 'NZ')]).toEqual([3_000_001_001, 401, 3_000_000_600])
     expect([box(form, 'NW'), box(form, 'NY')]).toEqual([box(form2056, 'TM'), box(form2056, 'TN')])
@@ -258,14 +259,14 @@ describe('2055-SD, cadres B and C', () => {
 
   it('cadre C: net amount at the end from the rounded columns (form2055DeferredCharges)', () => {
     const accounts = [year('481600', 100_050, 20_050, 30_050), year('169000', 300_000_000_050, 0, 100_000_050)]
-    const form = buildForm2055({ movements: [], accounts })
+    const form = buildForm2055({ movements: [], accounts }, 2026)
     expect([box(form, 'Z9'), box(form, 'Z8'), box(form, 'SP'), box(form, 'SR')]).toEqual([301, 901, 1_000_001, 2_999_000_000])
     // 1 000,50 + 200,50 - 300,50 = 900,50 in the books; 1 001 + 201 - 301 = 901 on the form
     expect(box(form, 'Z8')).toBe(901)
   })
 
   it('nothing in the books: zeros, nothing to fill', () => {
-    const form = buildForm2055({ movements: [], accounts: [year('411000', 0, 100, 0)] })
+    const form = buildForm2055({ movements: [], accounts: [year('411000', 0, 100, 0)] }, 2026)
     expect([box(form, 'NW'), box(form, 'NY'), box(form, 'NZ'), box(form, 'Z8'), box(form, 'SR')]).toEqual([0, 0, 0, 0, 0])
     expect(form.sections.flatMap((s) => s.rows).flatMap((r) => r.cells).some((c) => c.source === 'manual')).toBe(false)
     expect(form.required.reason).toContain('cadres B et C à zéro')
@@ -274,7 +275,7 @@ describe('2055-SD, cadres B and C', () => {
 
 describe('the document and the CSV carry no cents', () => {
   it('prints whole euros and says how they are rounded', () => {
-    const form = buildForm2057({ accounts: [year('411000', 0, 123_450, 0)], receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: 0 })
+    const form = buildForm2057({ accounts: [year('411000', 0, 123_450, 0)], receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: 0 }, 2026)
     const view = assembleLiasse({ status: 'ready', regime: 'normal', company: { name: 'Atelier', siren: '111111111' }, fiscalYear: { id: 'fy', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', isClosed: true }, forms: [form], warnings: [] })
     const csv = liasseCsv(view)
     expect(csv).toContain(';UX;1235;')
