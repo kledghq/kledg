@@ -1,6 +1,6 @@
 /**
  * Rules added with the register of vehicles and the new inputs of the
- * worksheet, each compared with the Catala rule of @kledg/law:
+ * worksheet, which call the Catala rules of @kledg/law:
  * - annual taxes on vehicles under the three CO2 scales, the E85 allowance
  *   and the exemptions (CIBS art. L. 421-119-1 to L. 421-144);
  * - depreciation of passenger cars above the cap (CGI art. 39, 4);
@@ -20,25 +20,13 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import {
-  carryBack,
-  deficitCarryForward,
-  isInstalment2571,
-  partnerInterestLimit,
-  vehicleCo2TariffNedc,
-  vehicleCo2TariffPower,
-  vehicleCo2TariffWltp,
-  vehicleDepreciationCap,
-  vehicleE85Allowance,
-  vehiclePollutantTariff,
-} from '@kledg/law'
 import { scheduleAcomptes } from '../acomptes'
 import { manualAdjustments, MANUAL_KINDS, type ManualKind, type ManualLine } from '../adjustments'
 import { corporateTaxChecks, type CheckInput } from '../checks'
 import { computeCorporateTax, type ComputeInput } from '../compute'
 import { carryBackForm2039 } from '../forms'
 import { partnerInterest } from '../partner-interest'
-import { durationOf, REDUCED_RATE_PROFIT_CEILING_CENTS } from '../rules'
+import { durationOf, reducedRateCeiling } from '../rules'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle } from '../vehicle-depreciation'
 import { vehicleTaxDeclaration, vehicleTaxes, vehicleTaxesOfYear } from '../vehicle-taxes'
 
@@ -49,11 +37,6 @@ const CLOSING = '2026-12-31'
 const CHECKS_BASE: CheckInput = { drafts: { count: 0, numbers: [] }, unreconciled: { count: 0, totalCents: 0 }, yearInProgress: false, unanswered: [], deficitsKnown: true, otherDividendsCents: 0, unreachableSubsidiaries: 0, receptionsCents: 0, foreignTaxCents: 0, taxGroupCents: 0, acomptes: { recordedCents: 0, bookedCents: 0 } }
 const checksOf = (over: Partial<CheckInput>) => corporateTaxChecks({ ...CHECKS_BASE, ...over })
 
-function applicable<T extends { applicable: boolean }>(result: T): Extract<T, { applicable: true }> {
-  if (!result.applicable) throw new Error('rule not applicable')
-  return result as Extract<T, { applicable: true }>
-}
-
 describe('annual taxes on vehicles: scales, E85, exemptions', () => {
   const year2025 = { usedFrom: '2025-01-01', usedTo: '2025-12-31', pollutantCategory: '1' as const }
 
@@ -61,12 +44,12 @@ describe('annual taxes on vehicles: scales, E85, exemptions', () => {
     const wltp = vehicleTaxes({ ...year2025, scale: 'wltp', co2GramsPerKm: 120 })
     const nedc = vehicleTaxes({ ...year2025, scale: 'nedc', co2GramsPerKm: 120 })
     const power = vehicleTaxes({ ...year2025, scale: 'power', fiscalHorsepower: 7 })
-    expect(wltp?.co2.amountCents).toBe(applicable(vehicleCo2TariffWltp({ asOf: '2025-06-30', emissions: 120 })).tariffCents)
-    expect(nedc?.co2.amountCents).toBe(applicable(vehicleCo2TariffNedc({ asOf: '2025-06-30', emissions: 120 })).tariffCents)
-    expect(power?.co2.amountCents).toBe(applicable(vehicleCo2TariffPower({ asOf: '2025-06-30', horsepower: 7 })).tariffCents)
+    expect(wltp?.co2.amountCents).toBe(333 * EUR)
+    expect(nedc?.co2.amountCents).toBe(1_004 * EUR)
+    expect(power?.co2.amountCents).toBe(17_000 * EUR)
     // The same emissions cost more under the NEDC scale, whose thresholds are lower.
     expect(nedc!.co2.amountCents).toBeGreaterThan(wltp!.co2.amountCents)
-    expect(wltp?.pollutants.amountCents).toBe(applicable(vehiclePollutantTariff({ asOf: '2025-06-30', category: '1' })).tariffCents)
+    expect(wltp?.pollutants.amountCents).toBe(100 * EUR)
   })
 
   it('answers nothing when the figure of the scale is missing', () => {
@@ -76,14 +59,12 @@ describe('annual taxes on vehicles: scales, E85, exemptions', () => {
   })
 
   it('takes 40 % off the emissions or 2 CV off the power of an E85 vehicle, not above 250 g/km or 12 CV (L. 421-125)', () => {
-    const allowance = applicable(vehicleE85Allowance({ asOf: '2025-06-30', e85: true, emissions: 133, horsepower: 7 }))
-    expect(allowance).toMatchObject({ allowanceProvided: true, emissions: 79.8, horsepower: 5 })
     const e85 = vehicleTaxes({ ...year2025, scale: 'wltp', co2GramsPerKm: 133, e85: true })
     expect(e85).toMatchObject({ e85Applied: true })
-    expect(e85?.co2.amountCents).toBe(applicable(vehicleCo2TariffWltp({ asOf: '2025-06-30', emissions: 79.8 })).tariffCents)
+    expect(e85?.co2.amountCents).toBe(12_240)
     expect(e85!.co2.amountCents).toBeLessThan(vehicleTaxes({ ...year2025, scale: 'wltp', co2GramsPerKm: 133 })!.co2.amountCents)
     const power = vehicleTaxes({ ...year2025, scale: 'power', fiscalHorsepower: 7, e85: true })
-    expect(power?.co2.amountCents).toBe(applicable(vehicleCo2TariffPower({ asOf: '2025-06-30', horsepower: 5 })).tariffCents)
+    expect(power?.co2.amountCents).toBe(10_250 * EUR)
     // Above the thresholds the vehicle keeps its figures.
     const heavy = vehicleTaxes({ ...year2025, scale: 'wltp', co2GramsPerKm: 260, e85: true })
     expect(heavy?.co2.amountCents).toBe(vehicleTaxes({ ...year2025, scale: 'wltp', co2GramsPerKm: 260 })?.co2.amountCents)
@@ -129,21 +110,25 @@ describe('depreciation of passenger cars above the cap (CGI art. 39, 4)', () => 
     ...over,
   })
 
-  it('adds back the depreciation on the price above the cap, like the law', () => {
-    const law = applicable(vehicleDepreciationCap({ asOf: CLOSING, acquiredOn: '2024-03-01', co2GramsPerKm: 120, wltp: true, acquisitionPriceCents: 40_000 * EUR, depreciationCents: 8_000 * EUR }))
+  it('adds back the depreciation on the price above the cap', () => {
     // Cap 18 300 €: 8 000 € x (40 000 - 18 300) / 40 000 = 4 340 €.
-    expect(law).toMatchObject({ capCents: 18_300 * EUR, nonDeductibleCents: 4_340 * EUR })
     const r = vehicleDepreciationAdjustments([vehicle()], CLOSING)
-    expect(r.rows).toEqual([{ registration: 'AB-123-CD', label: 'Berline', priceCents: 40_000 * EUR, capCents: law.capCents, depreciationCents: 8_000 * EUR, nonDeductibleCents: law.nonDeductibleCents }])
+    expect(r.rows).toEqual([{ registration: 'AB-123-CD', label: 'Berline', priceCents: 40_000 * EUR, capCents: 18_300 * EUR, depreciationCents: 8_000 * EUR, nonDeductibleCents: 4_340 * EUR }])
     expect(r.adjustments).toMatchObject([{ id: 'vehicles-depreciation', kind: 'reintegration', amountCents: 4_340 * EUR, form: { simplified: '318', normal: 'WE' }, source: 'cgi39' }])
   })
 
   it('follows the caps of the emissions: 30 000 € under 20 g, 20 300 € under 50 g, 9 900 € for the most emitting', () => {
-    for (const [co2, wltp] of [[0, true], [15, true], [40, true], [120, true], [200, true], [140, false]] as const) {
-      const law = applicable(vehicleDepreciationCap({ asOf: CLOSING, acquiredOn: '2024-03-01', co2GramsPerKm: co2, wltp, acquisitionPriceCents: 40_000 * EUR, depreciationCents: 8_000 * EUR }))
+    for (const [co2, wltp, cap, nonDeductible] of [
+      [0, true, 30_000, 2_000],
+      [15, true, 30_000, 2_000],
+      [40, true, 20_300, 3_940],
+      [120, true, 18_300, 4_340],
+      [200, true, 9_900, 6_020],
+      [140, false, 9_900, 6_020],
+    ] as const) {
       const r = vehicleDepreciationAdjustments([vehicle({ co2GramsPerKm: co2, scale: wltp ? 'wltp' : 'nedc' })], CLOSING)
-      expect(r.nonDeductibleCents, `${co2} g`).toBe(law.nonDeductibleCents)
-      expect(r.rows[0].capCents).toBe(law.capCents)
+      expect(r.nonDeductibleCents, `${co2} g`).toBe(nonDeductible * EUR)
+      expect(r.rows[0].capCents).toBe(cap * EUR)
     }
     expect(vehicleDepreciationAdjustments([vehicle({ co2GramsPerKm: 15 })], CLOSING).rows[0].capCents).toBe(30_000 * EUR)
     expect(vehicleDepreciationAdjustments([vehicle({ co2GramsPerKm: 40 })], CLOSING).rows[0].capCents).toBe(20_300 * EUR)
@@ -153,7 +138,7 @@ describe('depreciation of passenger cars above the cap (CGI art. 39, 4)', () => 
   it('takes the price typed on the vehicle before the value of the asset, and adds nothing under the cap', () => {
     const typed = vehicleDepreciationAdjustments([vehicle({ purchasePriceCents: 48_000 * EUR })], CLOSING)
     expect(typed.rows[0].priceCents).toBe(48_000 * EUR)
-    expect(typed.nonDeductibleCents).toBe(applicable(vehicleDepreciationCap({ asOf: CLOSING, acquiredOn: '2024-03-01', co2GramsPerKm: 120, wltp: true, acquisitionPriceCents: 48_000 * EUR, depreciationCents: 8_000 * EUR })).nonDeductibleCents)
+    expect(typed.nonDeductibleCents).toBe(4_950 * EUR)
     const cheap = vehicleDepreciationAdjustments([vehicle({ asset: { acquisitionDate: '2024-03-01', acquisitionValueCents: 15_000 * EUR, yearDepreciationCents: 3_000 * EUR } })], CLOSING)
     expect(cheap).toMatchObject({ nonDeductibleCents: 0, adjustments: [] })
   })
@@ -161,10 +146,9 @@ describe('depreciation of passenger cars above the cap (CGI art. 39, 4)', () => 
   it('adds the vehicles up on one line and holds amounts above 2^31 cents', () => {
     const big = vehicle({ registration: 'ZZ-999-ZZ', label: null, asset: { acquisitionDate: '2024-03-01', acquisitionValueCents: 100_000_000 * EUR, yearDepreciationCents: 25_000_000 * EUR } })
     const r = vehicleDepreciationAdjustments([vehicle(), big], CLOSING)
-    const law = applicable(vehicleDepreciationCap({ asOf: CLOSING, acquiredOn: '2024-03-01', co2GramsPerKm: 120, wltp: true, acquisitionPriceCents: 100_000_000 * EUR, depreciationCents: 25_000_000 * EUR }))
-    expect(law.nonDeductibleCents).toBeGreaterThan(2 ** 31)
     expect(r.adjustments).toHaveLength(1)
-    expect(r.adjustments[0].amountCents).toBe(4_340 * EUR + law.nonDeductibleCents)
+    // 25 000 000 € x (100 000 000 - 18 300) / 100 000 000 = 24 995 425 €.
+    expect(r.adjustments[0].amountCents).toBe(4_340 * EUR + 2_499_542_500)
   })
 
   it('lists apart what it cannot compute: leased, not linked to an asset, emissions unknown', () => {
@@ -187,12 +171,10 @@ describe('depreciation of passenger cars above the cap (CGI art. 39, 4)', () => 
 describe('interest of the partners’ current accounts (CGI art. 39, 1, 3°)', () => {
   const base = { closing: CLOSING, duration: YEAR, interestPaidCents: 6_000 * EUR, averageLoansCents: 100_000 * EUR, rateBp: 477, capitalPaidUp: true as boolean | null }
 
-  it('adds back the interest above the limit rate, like the law', () => {
-    const law = applicable(partnerInterestLimit({ asOf: CLOSING, interestPaidCents: 6_000 * EUR, sumsLentCents: 100_000 * EUR, limitRate: 0.0477, yearFraction: 1, capitalFullyPaidUp: true }))
+  it('adds back the interest above the limit rate', () => {
     // 100 000 € at 4,77 % = 4 770 €: 1 230 € of the 6 000 € are added back.
-    expect(law).toMatchObject({ interestAtLimitRateCents: 4_770 * EUR, deductibleCents: 4_770 * EUR, nonDeductibleCents: 1_230 * EUR })
     const r = partnerInterest(base)
-    expect(r.result).toEqual({ interestAtLimitRateCents: law.interestAtLimitRateCents, deductibleCents: law.deductibleCents, nonDeductibleCents: law.nonDeductibleCents, capitalAssumedPaidUp: false })
+    expect(r.result).toEqual({ interestAtLimitRateCents: 4_770 * EUR, deductibleCents: 4_770 * EUR, nonDeductibleCents: 1_230 * EUR, capitalAssumedPaidUp: false })
     expect(r.adjustments).toMatchObject([{ id: 'partner-interest', kind: 'reintegration', amountCents: 1_230 * EUR, form: { simplified: '330', normal: 'XZ' }, memo: { simplified: '247', amountCents: 1_230 * EUR } }])
   })
 
@@ -207,8 +189,7 @@ describe('interest of the partners’ current accounts (CGI art. 39, 1, 3°)', (
 
   it('prorates the limit over a short or long exercice', () => {
     const six = partnerInterest({ ...base, duration: durationOf('2026-07-01', '2026-12-31') })
-    const law = applicable(partnerInterestLimit({ asOf: CLOSING, interestPaidCents: 6_000 * EUR, sumsLentCents: 100_000 * EUR, limitRate: 0.0477, yearFraction: 0.5, capitalFullyPaidUp: true }))
-    expect(six.result?.interestAtLimitRateCents).toBe(law.interestAtLimitRateCents)
+    expect(six.result?.interestAtLimitRateCents).toBe(2_385 * EUR)
     expect(six.result?.nonDeductibleCents).toBe(3_615 * EUR)
   })
 
@@ -224,22 +205,21 @@ describe('interest of the partners’ current accounts (CGI art. 39, 1, 3°)', (
 
 describe('carry-back: the profit distributed or exempt leaves the ceiling (CGI art. 220 quinquies)', () => {
   function input(over: Partial<ComputeInput> = {}): ComputeInput {
-    return { regime: 'normal', duration: YEAR, accountingResultCents: 0, adjustments: [], credits: [], deficitsOpeningCents: 0, turnoverCents: 500_000 * EUR, capitalPaidUp: true, naturalPersons75: true, ...over }
+    return { regime: 'normal', closingDate: CLOSING, duration: YEAR, accountingResultCents: 0, adjustments: [], credits: [], deficitsOpeningCents: 0, turnoverCents: 500_000 * EUR, capitalPaidUp: true, naturalPersons75: true, ...over }
   }
-  const previous = { profitCents: 200_000 * EUR, reducedRate: true, ceilingCents: REDUCED_RATE_PROFIT_CEILING_CENTS }
+  const previous = { profitCents: 200_000 * EUR, reducedRate: true, ceilingCents: reducedRateCeiling('2025-12-31'), closingDate: '2025-12-31' }
 
-  it('carries back within the previous profit less what was distributed or excluded, like the law', () => {
-    for (const [deficit, profit, distributed, excluded] of [
-      [300_000, 200_000, 50_000, 0],
-      [300_000, 200_000, 50_000, 30_000],
-      [300_000, 200_000, 250_000, 0],
-      [30_000_000, 25_000_000, 1_000_000, 500_000],
-      [800_000, 30_000_000, 29_500_000, 0],
+  it('carries back within the previous profit less what was distributed or excluded', () => {
+    for (const [deficit, profit, distributed, excluded, back, forward] of [
+      [300_000, 200_000, 50_000, 0, 150_000, 150_000],
+      [300_000, 200_000, 50_000, 30_000, 120_000, 180_000],
+      [300_000, 200_000, 250_000, 0, 0, 300_000],
+      [30_000_000, 25_000_000, 1_000_000, 500_000, 1_000_000, 29_000_000],
+      [800_000, 30_000_000, 29_500_000, 0, 500_000, 300_000],
     ] as const) {
       const c = computeCorporateTax(input({ accountingResultCents: -deficit * EUR, carryBack: { requestedCents: deficit * EUR, distributedCents: distributed * EUR, excludedCents: excluded * EUR, previous: { ...previous, profitCents: profit * EUR } } }))
-      const law = applicable(carryBack({ asOf: CLOSING, deficitCents: deficit * EUR, optionCents: deficit * EUR, previousProfitCents: profit * EUR, distributedCents: distributed * EUR, excludedCents: excluded * EUR }))
-      expect(c.carryBack?.carriedBackCents, `${deficit}/${profit}/${distributed}/${excluded}`).toBe(law.carriedBackCents)
-      expect(c.deficits.createdCents).toBe(law.carriedForwardCents)
+      expect(c.carryBack?.carriedBackCents, `${deficit}/${profit}/${distributed}/${excluded}`).toBe(back * EUR)
+      expect(c.deficits.createdCents).toBe(forward * EUR)
     }
   })
 
@@ -274,9 +254,6 @@ describe('manual lines that feed the new inputs', () => {
       const r = manualAdjustments(lines, context(closing))
       expect(r.article39Waivers, closing).toEqual({ cents: 400_000 * EUR, counted })
       expect(r.debtWaiversCents, closing).toBe((counted ? 500_000 : 100_000) * EUR)
-      const law = deficitCarryForward({ asOf: closing, taxResultCents: 3_000_000 * EUR, openingDeficitsCents: 9_000_000 * EUR, procedureWaiversCents: 100_000 * EUR, article39WaiversCents: 400_000 * EUR })
-      const plain = deficitCarryForward({ asOf: closing, taxResultCents: 3_000_000 * EUR, openingDeficitsCents: 9_000_000 * EUR, procedureWaiversCents: 100_000 * EUR })
-      if (law.applicable && plain.applicable) expect(law.limitCents > plain.limitCents, closing).toBe(counted)
     }
     expect(manualAdjustments([line('debt-waiver', 1)], context(CLOSING)).article39Waivers).toBeNull()
     const check = checksOf({ article39Waivers: { cents: 400_000 * EUR, counted: false } }).find((c) => c.id === 'debt-waivers-39')
@@ -296,7 +273,7 @@ describe('manual lines that feed the new inputs', () => {
 describe('relevé d’acompte 2571-SD: credits A07 to A16 and the contribution sur les revenus locatifs', () => {
   const dues = [1, 2, 3, 4].map((number) => ({ number, date: `2027-${String(number * 3).padStart(2, '0')}-15`, legalDate: `2027-${String(number * 3).padStart(2, '0')}-15`, deadlineId: `is-acompte:2027-12-31:${number}` }))
   const current = { label: 'exercice 2026', profitCents: 400_000 * EUR, duration: YEAR, reducedRate: false, filed: true }
-  const schedule = (over: Partial<Parameters<typeof scheduleAcomptes>[0]> = {}) => scheduleAcomptes({ dues, current, previous: null, firstOnPrevious: false, socialContributionExempt: true, ...over })
+  const schedule = (over: Partial<Parameters<typeof scheduleAcomptes>[0]> = {}) => scheduleAcomptes({ dues, asOf: CLOSING, current, previous: null, firstOnPrevious: false, socialContributionExempt: true, ...over })
 
   it('sets the credits off on each acompte like lines A17 and A18 of the form', () => {
     // 400 000 € at 25 %: 100 000 € a year, 25 000 € an acompte.
@@ -307,11 +284,8 @@ describe('relevé d’acompte 2571-SD: credits A07 to A16 and the contribution s
     expect(s.items[1].credits).toEqual([{ line: 'A10', cents: 9_000 * EUR }])
     expect(s.items.map((i) => i.payableCents)).toEqual([0, 16_000 * EUR, 25_000 * EUR, 25_000 * EUR])
     expect(s.creditsLeftCents).toBe(0)
-    const first = applicable2571(isInstalment2571({ millesime: 2026, normalRateProfitCents: 400_000 * EUR, creditsCents: [4_000 * EUR, 21_000 * EUR] }))
-    expect(s.items[0].creditsCents).toBe(first.lineA17 * EUR)
-    expect(s.items[0].payableCents).toBe(first.lineA18 * EUR)
-    const second = applicable2571(isInstalment2571({ millesime: 2026, normalRateProfitCents: 400_000 * EUR, creditsCents: [9_000 * EUR] }))
-    expect(s.items[1].payableCents).toBe(second.lineA18 * EUR)
+    // Lines A17 and A18 of the first acompte: 25 000 € of credits, nothing to pay.
+    expect(s.items[0].creditsCents).toBe(25_000 * EUR)
     // What the first acompte cannot absorb of A16 is not carried to the next ones.
     const big = schedule({ credits: [{ line: 'A16', cents: 30_000 * EUR }] })
     expect(big.items.map((i) => i.creditsCents)).toEqual([25_000 * EUR, 0, 0, 0])
@@ -332,18 +306,11 @@ describe('relevé d’acompte 2571-SD: credits A07 to A16 and the contribution s
 
   it('schedules the single acompte of the contribution sur les revenus locatifs with the last acompte', () => {
     const s = schedule({ rentalIncomeCents: 24_000 * EUR })
-    const law = applicable2571(isInstalment2571({ millesime: 2026, rentalIncomeCents: 24_000 * EUR }))
     // 2,5 % of 24 000 €: 600 €.
-    expect(s.rentalContribution).toEqual({ rentsCents: 24_000 * EUR, grossCents: law.lineB01 * EUR, payableCents: law.rentalContributionPayable * EUR, number: 4 })
-    expect(s.rentalContribution?.payableCents).toBe(600 * EUR)
+    expect(s.rentalContribution).toEqual({ rentsCents: 24_000 * EUR, grossCents: 600 * EUR, payableCents: 600 * EUR, number: 4 })
     // 2,5 % of 4 000 € is 100 €: no acompte.
     expect(schedule({ rentalIncomeCents: 4_000 * EUR }).rentalContribution).toMatchObject({ grossCents: 100 * EUR, payableCents: 0 })
     expect(schedule().rentalContribution).toBeNull()
     expect(s.totalCents).toBe(100_000 * EUR)
   })
 })
-
-function applicable2571<T extends { available: boolean }>(form: T): Extract<T, { available: true }> {
-  if (!form.available) throw new Error('form 2571 of 2026 not held')
-  return form as Extract<T, { available: true }>
-}

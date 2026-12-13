@@ -25,7 +25,7 @@ import { allocationBalances } from '@/lib/accounting/result-allocation/allocate-
 import { legalReserveApplies } from '@/lib/accounting/result-allocation/compute'
 import { parseStoredDetails } from '@/lib/approval/get-approval.service'
 import { buildCorporateTax } from '@/lib/corporate-tax/load-corporate-tax.service'
-import { REDUCED_RATE_PROFIT_CEILING_CENTS } from '@/lib/corporate-tax/rules'
+import { durationOf, LawNotHeldError, reducedRateCeiling } from '@/lib/corporate-tax/rules'
 import { percentToBp } from '@/lib/group/periods'
 import { computeSig } from '@/lib/reports/financial-indicators/sig'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
@@ -205,6 +205,16 @@ function emptyView(today: string, status: RemunerationView['status'], extra: Par
 }
 
 /** GET /api/companies/[id]/remuneration: the simulator of a fiscal year (the one in progress by default). */
+/** The ceiling of the reduced rate of the fiscal year (@kledg/law), said when the law holds no rule for its closing day. */
+function defaultCeiling(fy: { startDate: string; endDate: string }): number {
+  try {
+    return reducedRateCeiling(fy.endDate, durationOf(fy.startDate, fy.endDate))
+  } catch (error) {
+    if (error instanceof LawNotHeldError) throw new ValidationError(error.message)
+    throw error
+  }
+}
+
 export async function loadRemuneration(companyId: string, query: RemunerationQuery, options: { now?: Date } = {}): Promise<RemunerationView> {
   const today = day(todayUtc(options.now))
   const overrides = parseOverrides(query.inputs)
@@ -285,7 +295,7 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     resultBeforePayCents: figure.resultBeforePayCents,
     status,
     reducedRate: eligible === true,
-    reducedRateCeilingCents: tax.computation?.reducedRate.ceilingCents ?? REDUCED_RATE_PROFIT_CEILING_CENTS,
+    reducedRateCeilingCents: tax.computation?.reducedRate.ceilingCents ?? defaultCeiling(fy),
     legalReserveRequired: legalReserveApplies(legalType),
     capitalCents: capital,
     legalReserveCents: balances.legalReserveCents,

@@ -1,57 +1,29 @@
 /**
- * Rates, thresholds and durations of the impôt sur les sociétés
- * (docs/impot-societes.md). Pure, no imports: usable on both sides.
+ * The rules of the impôt sur les sociétés Kledg reads from @kledg/law
+ * (docs/impot-societes.md), and the arithmetic around them. Usable on both
+ * sides: client components reach it (the group simulation, the
+ * remuneration simulator) through named imports of the package.
  *
- * - CGI art. 219, I: normal rate 25 %; reduced rate 15 % on the first
- *   42 500 € of taxable profit "par période de douze mois", for a company
- *   whose chiffre d'affaires, "ramené s'il y a lieu à douze mois", does not
- *   exceed 10 000 000 € ("n'excédant pas"), whose capital is entièrement
- *   libéré and held for 75 % at least by natural persons (directly, or
- *   through companies meeting the same conditions). BOI-IS-LIQ-20-10.
- * - CGI art. 235 ter ZC: contribution sociale of 3,3 % on the IS minus an
- *   allowance of 763 000 € per twelve months; companies with a chiffre
- *   d'affaires under 7 630 000 € (twelve months) meeting the same capital
- *   conditions are exempt.
- * - CGI art. 209, I: earlier deficits are deducted within 1 000 000 €,
- *   plus 50 % of the profit above that amount (per exercice, not
- *   prorated). The 1 000 000 € are raised by the debt waivers granted to
- *   the company in a conciliation agreement (C. com. art. L. 611-8) or a
- *   sauvegarde, redressement or liquidation judiciaire (fourth paragraph).
- * - CGI art. 1668, 1, a and b: the last acompte of a company whose chiffre
- *   d'affaires, brought to twelve months, is of 250 000 000 € or more
- *   brings the acomptes to 95 % of the IS estimated for the exercice (98 %
- *   above 1 000 000 000 €).
- * - CGI art. 1668 D: the contribution sociale is paid in four versements
- *   anticipés of a quarter of 3,3 % of the IS of the exercice before, less
- *   the allowance.
+ * - CGI art. 219, I: normal and reduced rates, the profit ceiling of the
+ *   reduced rate "par période de douze mois" and the chiffre d'affaires
+ *   ceiling, `corporateTax`.
+ * - CGI art. 235 ter ZC: contribution sociale, its allowance and its
+ *   exemption, `socialContribution`.
+ * - CGI art. 209, I: the deficits a profit may absorb, `deficitCarryForward`.
+ * - CGI art. 1668, 1, a and b: floor of the last acompte of a large
+ *   company, `lastInstalmentMinimum`.
+ * - CGI art. 145 and 216: parent-subsidiary regime from 5 % of the capital
+ *   and quote-part de frais et charges, `parentSubsidiaryRegime` and
+ *   `dividendCostShare`.
  *
- * This module is reached by client components (the group simulation), so it
- * does not import @kledg/law: its constants are local and
- * __tests__/law-rules.test.ts compares each rule with the package.
- * - CGI art. 1668 and BOI-IS-DECLA-20-10 § 360: no acompte when the IS of
- *   the reference profit does not exceed 3 000 €.
- * - CGI art. 145 and 216: parent-subsidiary regime from 5 % of the capital,
- *   quote-part de frais et charges of 5 % of the dividends.
+ * A day the law holds no rule for throws (French message): Kledg never
+ * falls back on an old figure.
  *
  * Amounts in cents; rates in basis points (2 500 = 25 %); stakes in basis
  * points of a percent (500 = 5 %), as lib/group reads them.
  */
 
-const NORMAL_RATE_BP = 2_500
-const REDUCED_RATE_BP = 1_500
-export const REDUCED_RATE_PROFIT_CEILING_CENTS = 4_250_000
-export const REDUCED_RATE_TURNOVER_CEILING_CENTS = 1_000_000_000
-export const SOCIAL_CONTRIBUTION_RATE_BP = 330
-export const SOCIAL_CONTRIBUTION_ALLOWANCE_CENTS = 76_300_000
-export const SOCIAL_CONTRIBUTION_TURNOVER_CENTS = 763_000_000
-const DEFICIT_CAP_BASE_CENTS = 100_000_000
-const DEFICIT_CAP_EXCESS_SHARE_BP = 5_000
-export const ACOMPTE_EXEMPTION_CENTS = 300_000
-/** Chiffre d'affaires from which the last acompte has a floor of 95 % of the estimated IS, and above which it is 98 % (CGI art. 1668, 1, a and b). */
-export const LAST_ACOMPTE_TURNOVER_CENTS = 25_000_000_000
-export const LAST_ACOMPTE_HIGH_TURNOVER_CENTS = 100_000_000_000
-export const PARENT_SUBSIDIARY_MIN_STAKE_BP = 500
-export const PARENT_QUOTE_PART_BP = 500
+import { carryBack, corporateTax, deficitCarryForward, dividendCostShare, lastInstalmentMinimum, parentSubsidiaryRegime, socialContribution, type ExerciceLength } from '@kledg/law'
 
 const DAY_MS = 86_400_000
 
@@ -108,47 +80,158 @@ export function applyRate(cents: number, rateBp: number): number {
   return mulDivRound(cents, rateBp, 10_000)
 }
 
+/** @kledg/law holds no rule for the day: the message says which (French). The server turns it into a ValidationError. */
+export class LawNotHeldError extends Error {
+  constructor(what: string, asOf: string) {
+    super(`Kledg ne connaît pas ${what} en vigueur le ${asOf} : @kledg/law n’en tient pas de version à cette date.`)
+    this.name = 'LawNotHeldError'
+  }
+}
+
+/** The answer of a rule of @kledg/law, or LawNotHeldError when it holds none for the day (a rule that fails before its first version counts as none). */
+export function held<T extends { applicable: boolean }>(rule: T | (() => T), what: string, asOf: string): Extract<T, { applicable: true }> {
+  let answer: T
+  try {
+    answer = typeof rule === 'function' ? (rule as () => T)() : rule
+  } catch (error) {
+    if (error instanceof Error && error.name.startsWith('Catala')) throw new LawNotHeldError(what, asOf)
+    throw error
+  }
+  if (!answer.applicable) throw new LawNotHeldError(what, asOf)
+  return answer as Extract<T, { applicable: true }>
+}
+
+/** The length of a fiscal year as @kledg/law reads it: whole months, else days. */
+export function lengthOf(duration: FiscalYearDuration): ExerciceLength {
+  return duration.months !== null ? { months: duration.months } : { days: duration.days }
+}
+
+const TWELVE_MONTHS: ExerciceLength = { months: 12 }
+/** A profit of 10 000 €: the IS on it, in euros, is the rate in basis points (always under the reduced-rate ceiling). */
+const RATE_PROBE_CENTS = 1_000_000
+
+/** Normal and reduced rates of art. 219, I on `asOf`, in basis points (`corporateTax`). */
+export function corporateTaxRates(asOf: string): { normalBp: number; reducedBp: number } {
+  const probe = (eligible: boolean) =>
+    held(corporateTax({ asOf, taxableProfitCents: RATE_PROBE_CENTS, turnoverCents: 0, length: TWELVE_MONTHS, capitalFullyPaidUp: eligible, heldByNaturalPersons75: eligible }), 'les taux de l’impôt sur les sociétés (CGI, art. 219)', asOf)
+  return { normalBp: probe(false).normalTaxCents / 100, reducedBp: probe(true).reducedTaxCents / 100 }
+}
+
+/** Profit taxed at the reduced rate for a fiscal year of `duration` (42 500 € per twelve months, art. 219, I, b), rounded to the euro. */
+export function reducedRateCeiling(asOf: string, duration: FiscalYearDuration = { months: 12, days: 365 }): number {
+  const rule = held(corporateTax({ asOf, taxableProfitCents: 0, turnoverCents: 0, length: lengthOf(duration), capitalFullyPaidUp: true, heldByNaturalPersons75: true }), 'le plafond du taux réduit de l’impôt sur les sociétés (CGI, art. 219, I, b)', asOf)
+  return roundToEuro(rule.reducedRateCeilingCents)
+}
+
+/** Whether the chiffre d'affaires of the year, brought to twelve months, allows the reduced rate (art. 219, I, b). */
+export function reducedRateTurnover(asOf: string, turnoverCents: number, duration: FiscalYearDuration): { turnoverOk: boolean; turnoverAnnualCents: number } {
+  const rule = held(
+    corporateTax({ asOf, taxableProfitCents: 0, turnoverCents: Math.max(turnoverCents, 0), length: lengthOf(duration), capitalFullyPaidUp: true, heldByNaturalPersons75: true }),
+    'les conditions du taux réduit de l’impôt sur les sociétés (CGI, art. 219, I, b)',
+    asOf,
+  )
+  return { turnoverOk: rule.reducedRateApplies, turnoverAnnualCents: rule.turnoverTwelveMonthsCents }
+}
+
 /**
  * Deficits a profit may absorb (CGI art. 209, I, third and fourth
- * paragraphs, https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000048847486):
- * the whole profit up to 1 000 000 €, plus 50 % of the profit above. The
- * 1 000 000 € are raised by `waiversCents`, the debt waivers granted to the
- * company in a conciliation agreement (C. com. art. L. 611-8) or an
- * insolvency procedure opened in its name; "ce premier montant" is read as
- * the limit so raised. Not prorated for a short or long exercice (the
- * article sets a limit per exercice).
+ * paragraphs, `deficitCarryForward`): the whole profit up to 1 000 000 €,
+ * plus 50 % of the profit above. The 1 000 000 € are raised by
+ * `waiversCents`, the debt waivers granted to the company in a conciliation
+ * agreement (C. com. art. L. 611-8) or an insolvency procedure opened in its
+ * name. Not prorated for a short or long exercice.
  */
-export function deficitCap(profitCents: number, waiversCents = 0): number {
+export function deficitCap(asOf: string, profitCents: number, waiversCents = 0): number {
   if (profitCents <= 0) return 0
-  const limit = DEFICIT_CAP_BASE_CENTS + Math.max(waiversCents, 0)
-  if (profitCents <= limit) return profitCents
-  return limit + mulDivRound(profitCents - limit, DEFICIT_CAP_EXCESS_SHARE_BP, 10_000)
+  const rule = held(
+    deficitCarryForward({ asOf, taxResultCents: profitCents, openingDeficitsCents: 0, procedureWaiversCents: Math.max(waiversCents, 0) }),
+    'la limite d’imputation des déficits (CGI, art. 209, I)',
+    asOf,
+  )
+  return Math.min(rule.capCents, profitCents)
 }
 
 /**
- * Floor of the last acompte of a large company (CGI art. 1668, 1, a and b):
- * 95 % of the IS estimated for the exercice when the chiffre d'affaires of
- * the last exercice closed, brought to twelve months, is between
- * 250 000 000 € and 1 000 000 000 €, 98 % above, less the acomptes already
- * paid; rounded to the euro. 0 below 250 000 000 €.
+ * Floor of the last acompte of a large company (CGI art. 1668, 1, a and b,
+ * `lastInstalmentMinimum`): 95 % or 98 % of the IS estimated for the
+ * exercice less the acomptes already paid; 0 below 250 000 000 € of
+ * chiffre d'affaires brought to twelve months.
  */
-export function lastAcompteFloor(turnoverTwelveMonthsCents: number, estimatedTaxCents: number, paidCents: number): { percent: 0 | 95 | 98; minimumCents: number } {
-  const percent = turnoverTwelveMonthsCents > LAST_ACOMPTE_HIGH_TURNOVER_CENTS ? 98 : turnoverTwelveMonthsCents >= LAST_ACOMPTE_TURNOVER_CENTS ? 95 : 0
-  if (percent === 0) return { percent, minimumCents: 0 }
-  return { percent, minimumCents: Math.max(roundToEuro(mulDivRound(Math.max(estimatedTaxCents, 0), percent, 100) - paidCents), 0) }
+export function lastAcompteFloor(asOf: string, turnoverTwelveMonthsCents: number, estimatedTaxCents: number, paidCents: number): { percent: 0 | 95 | 98; minimumCents: number } {
+  const rule = held(
+    lastInstalmentMinimum({ asOf, turnoverTwelveMonthsCents, estimatedTaxCents: Math.max(estimatedTaxCents, 0), paidCents }),
+    'le dernier acompte des grandes entreprises (CGI, art. 1668, 1)',
+    asOf,
+  )
+  return { percent: rule.percent, minimumCents: Math.max(rule.minimumCents, 0) }
 }
 
 /**
- * IS at the rates of art. 219, I on a taxable profit, with the reduced rate
- * up to `ceilingCents` when eligible. Each tax is rounded to the euro, 0,50 €
- * counting for one (CGI art. 1657, 1 bis; the 2065 and the relevé de solde
- * 2572 are filled in whole euros, #141).
+ * IS at the rates of art. 219, I in force on `asOf` on a taxable profit,
+ * with the reduced rate up to `ceilingCents` when eligible. Each tax is
+ * rounded to the euro, 0,50 € counting for one (CGI art. 1657, 1 bis; the
+ * 2065 and the relevé de solde 2572 are filled in whole euros, #141).
  */
-export function taxAtRates(profitCents: number, reducedRate: boolean, ceilingCents: number): { reducedBaseCents: number; normalBaseCents: number; reducedTaxCents: number; normalTaxCents: number; taxCents: number } {
+export function taxAtRates(asOf: string, profitCents: number, reducedRate: boolean, ceilingCents: number): { reducedBaseCents: number; normalBaseCents: number; reducedTaxCents: number; normalTaxCents: number; taxCents: number } {
+  const rates = corporateTaxRates(asOf)
   const profit = Math.max(profitCents, 0)
   const reducedBaseCents = reducedRate ? Math.min(profit, ceilingCents) : 0
   const normalBaseCents = profit - reducedBaseCents
-  const reducedTaxCents = roundToEuro(applyRate(reducedBaseCents, REDUCED_RATE_BP))
-  const normalTaxCents = roundToEuro(applyRate(normalBaseCents, NORMAL_RATE_BP))
+  const reducedTaxCents = roundToEuro(applyRate(reducedBaseCents, rates.reducedBp))
+  const normalTaxCents = roundToEuro(applyRate(normalBaseCents, rates.normalBp))
   return { reducedBaseCents, normalBaseCents, reducedTaxCents, normalTaxCents, taxCents: reducedTaxCents + normalTaxCents }
+}
+
+/**
+ * Contribution sociale of CGI art. 235 ter ZC (`socialContribution`): 3,3 %
+ * of the IS above 763 000 € per twelve months, rounded to the euro; exempt
+ * under 7 630 000 € of chiffre d'affaires brought to twelve months when the
+ * capital conditions of art. 219, I, b are met (an unanswered one counts as
+ * not met).
+ */
+export function socialContributionOf(
+  asOf: string,
+  input: { taxCents: number; turnoverCents: number; duration: FiscalYearDuration; capitalPaidUp: boolean | null; naturalPersons75: boolean | null },
+): { exempt: boolean; allowanceCents: number; baseCents: number; cents: number } {
+  const rule = held(
+    () => socialContribution({
+      asOf,
+      corporateTaxCents: Math.max(input.taxCents, 0),
+      turnoverCents: Math.max(input.turnoverCents, 0),
+      length: lengthOf(input.duration),
+      capitalFullyPaidUp: input.capitalPaidUp === true,
+      heldByNaturalPersons75: input.naturalPersons75 === true,
+    }),
+    'la contribution sociale sur l’impôt sur les sociétés (CGI, art. 235 ter ZC)',
+    asOf,
+  )
+  return { exempt: rule.exempt, allowanceCents: rule.allowanceCents, baseCents: rule.baseCents, cents: rule.contributionCents }
+}
+
+/** Whether a stake reaches the threshold of the parent-subsidiary regime (5 % of the capital, CGI art. 145, `parentSubsidiaryRegime`). */
+export function parentSubsidiaryStakeMet(asOf: string, stakeBp: number): boolean {
+  const share = Math.min(Math.max(stakeBp, 0), 10_000) / 10_000
+  const rule = held(
+    parentSubsidiaryRegime({ asOf, capitalShare: share, votingShare: share, registeredOrDeposited: true, fullOrBareOwnership: true, acquiredOn: asOf }),
+    'le régime des sociétés mères (CGI, art. 145)',
+    asOf,
+  )
+  return rule.ordinaryThresholdMet
+}
+
+/** Quote-part de frais et charges on the dividends of the parent-subsidiary regime (CGI art. 216, I, `dividendCostShare`): 5 % outside a tax group. */
+export function parentQuotePart(asOf: string, dividendsCents: number): number {
+  return held(dividendCostShare({ asOf, dividendsCents }), 'la quote-part de frais et charges (CGI, art. 216)', asOf).costShareCents
+}
+
+/** Part of a deficit carried back on the option of the exercice closed on `asOf` (CGI art. 220 quinquies, `carryBack`), within the 1 000 000 € limit; null when @kledg/law holds no rule for that day. */
+export function carriedBackOf(asOf: string, deficitCents: number, requestedCents: number): number | null {
+  const rule = carryBack({ asOf, deficitCents, optionCents: requestedCents, previousProfitCents: deficitCents })
+  return rule.applicable ? Math.min(rule.carriedBackCents, deficitCents) : null
+}
+
+/** The legal cap of the carry-back of art. 220 quinquies, I in force on `asOf` (1 000 000 €), read from `carryBack` on a profit and a deficit above it. */
+export function carryBackCap(asOf: string): number {
+  const probe = 1_000_000_000_000
+  return held(carryBack({ asOf, deficitCents: probe, previousProfitCents: probe }), 'le report en arrière des déficits (CGI, art. 220 quinquies)', asOf).limitCents
 }

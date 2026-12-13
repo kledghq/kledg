@@ -11,6 +11,7 @@
 
 import type { CorporateTaxComputation, CorporateTaxRegime } from './compute'
 import { CORPORATE_TAX_SOURCES, type CorporateTaxSource } from './sources'
+import { carryBackCap } from './rules'
 
 export const FORM_TITLES: Record<CorporateTaxRegime, string> = {
   simplified: 'Déclaration 2065-SD et tableau 2033-B-SD (régime simplifié)',
@@ -102,10 +103,11 @@ export function carryBackForm2039(carryBack: CorporateTaxComputation['carryBack'
     { id: 'distributed', label: 'Fraction distribuée de ce bénéfice', euros: wholeEuros(carryBack.distributedCents) },
     { id: 'excluded', label: 'Bénéfice exonéré, ou dont l’impôt a été payé par des crédits ou réductions d’impôt', euros: wholeEuros(carryBack.excludedCents) },
     { id: 'imputation-base', label: 'Bénéfice d’imputation', euros: wholeEuros(imputationBase) },
-    { id: 'legal-cap', label: 'Plafond légal', euros: 1_000_000 },
+    { id: 'legal-cap', label: 'Plafond légal', euros: wholeEuros(carryBackCap(closing)) },
     { id: 'carried-back', label: 'Déficit reporté en arrière', euros: wholeEuros(carryBack.carriedBackCents) },
     { id: 'carried-forward', label: 'Déficit restant reportable en avant', euros: wholeEuros(carryBack.deficitCents - carryBack.carriedBackCents) },
     { id: 'receivable', label: 'Créance née du report en arrière', euros: wholeEuros(carryBack.receivableCents) },
   ]
+  // LAW-MISSING: refund of the unused créance after five years, CGI art. 220 quinquies, I, fifth paragraph
   return { lines, refundAfter: `${Number(closing.slice(0, 4)) + 5}-12-31` }
 }
