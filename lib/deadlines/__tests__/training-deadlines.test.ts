@@ -42,10 +42,10 @@ describe('taxe sur les salaires', () => {
 
   it('lists nothing for a year whose computed tax is nil (CGI ann. III art. 369, 5)', () => {
     // Franchise of 1 200 € or abattement of the associations: no relevé, no 2502
-    expect(of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', dueCents: 0, known: true } } }, 'salaires')).toEqual([])
+    expect(of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', dueCents: 0, known: true, annualTaxCents: 100_000 } } }, 'salaires')).toEqual([])
     // Not computed yet (no bases entered): the 2502 stays listed
     expect(of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', dueCents: 0, known: false } } }, 'salaires').map((d) => d.id)).toEqual(['ts-2502:2026'])
-    expect(of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', dueCents: 150_000, known: true } } }, 'salaires').map((d) => d.id)).toEqual(['ts-2502:2026'])
+    expect(of({ ...base, payrollTax: { 2026: { liable: true, frequency: 'annual', dueCents: 150_000, known: true, annualTaxCents: 150_000 } } }, 'salaires').map((d) => d.id)).toEqual(['ts-2502:2026'])
   })
 
   // GAPS 102. CGI ann. III art. 369, 4, b and c (LEGIARTI000026848794): sixty days after a transfer or an end of

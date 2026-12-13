@@ -19,7 +19,7 @@
  */
 
 import { ca3Periodicity, cfeInstalment, corporateTaxInstalmentDates, cvaeChamberTax, cvaeInstalments, cvaeLiability, cvaeRate, feesReturnThreshold, payrollTaxPaymentFrequency, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
-import { reliefAmounts } from '@/lib/payroll-tax/sources'
+import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'

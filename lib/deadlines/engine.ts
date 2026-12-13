@@ -246,7 +246,7 @@ export interface DeadlineInput {
    * Taxe sur les salaires of each calendar year as last saved
    * (lib/payroll-tax): liability and frequency of the relevés 2501.
    */
-  payrollTax?: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual'; dueCents?: number; known?: boolean; event?: { kind: 'transfer_or_end' | 'death'; date: string } | null }>
+  payrollTax?: Record<number, { liable: boolean; frequency: 'monthly' | 'quarterly' | 'annual'; dueCents?: number; known?: boolean; annualTaxCents?: number | null; association?: boolean; event?: { kind: 'transfer_or_end' | 'death'; date: string } | null }>
   /** First and last day of the range, both included (yyyy-mm-dd). */
   from: string
   to: string
@@ -1378,9 +1378,9 @@ function trainingDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): Candi
 function payrollTaxDeadlines(input: DeadlineInput): Candidate[] {
   const out: Candidate[] = []
   for (const [yearText, tax] of Object.entries(input.payrollTax ?? {})) {
-    // Nothing to file when the computed tax is nil (CGI ann. III art. 369, 5).
-    if (nothingToFile({ liable: tax.liable, dueCents: tax.dueCents ?? 0, known: tax.known ?? false })) continue
     const year = Number(yearText)
+    // Nothing to file when the tax of the year does not exceed the franchise or the abattement (CGI ann. III art. 369, 5).
+    if (nothingToFile({ year, liable: tax.liable, known: tax.known ?? false, annualTaxCents: tax.annualTaxCents ?? null, association: tax.association ?? false })) continue
     for (const r of releveDates(year, tax.frequency, tax.event)) {
       const quarter = r.period.includes('T')
       out.push({

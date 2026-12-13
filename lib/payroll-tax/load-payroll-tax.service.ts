@@ -174,8 +174,16 @@ async function coreOf(companyId: string, year: number, data: PayrollTaxData): Pr
 }
 
 /** What the deadline calendar reads, written with the year's data (schemas.ts). */
-export function computedOf(core: YearCore, frequency: PayrollTaxFrequency, event: PayrollTaxData['event'] = null): PayrollTaxComputed {
-  return { liable: core.liability === 'liable', frequency, dueCents: core.computation?.dueCents ?? 0, known: core.computation !== null, event }
+export function computedOf(core: YearCore, frequency: PayrollTaxFrequency, event: PayrollTaxData['event'] = null, association = false): PayrollTaxComputed {
+  return {
+    liable: core.liability === 'liable',
+    frequency,
+    dueCents: core.computation?.dueCents ?? 0,
+    known: core.computation !== null,
+    annualTaxCents: core.computation ? Math.max(core.computation.afterRatioCents, 0) : null,
+    association,
+    event,
+  }
 }
 
 export async function buildPayrollTax(
@@ -209,8 +217,8 @@ export async function buildPayrollTax(
   const event = data.event && data.event.date.slice(0, 4) === String(year) ? data.event : null
   const declaration = annualDeclarationDate(year, event)
   const yearRules = payrollTaxYearRules(year)
-  // Nothing to file when the tax computed is nil (franchise, décote, abattement; CGI ann. III art. 369, 5).
-  const schedule = !nothingToFile({ liable, dueCents: core.computation?.dueCents ?? 0, known: core.computation !== null })
+  // Nothing to file when the tax of the year does not exceed the franchise or the abattement (CGI ann. III art. 369, 5).
+  const schedule = !nothingToFile({ year, liable, known: core.computation !== null, annualTaxCents: core.computation?.afterRatioCents ?? null, association: data.association })
     ? [
         ...releveDates(year, frequency, event).map((r) => ({
           key: r.key,

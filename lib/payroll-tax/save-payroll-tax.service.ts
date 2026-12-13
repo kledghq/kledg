@@ -28,7 +28,7 @@ export async function savePayrollTax(companyId: string, input: SavePayrollTaxBod
   // computed from the body first, then data and computation written together in one statement, so a
   // concurrent save or a failure never leaves inputs with the computation of other inputs, or none.
   const { view, core } = await buildPayrollTax(companyId, { year: body.year }, { now: options.now, data: body.data })
-  const computed = computedOf(core, view.frequency, body.data.event && body.data.event.date.slice(0, 4) === String(body.year) ? body.data.event : null)
+  const computed = computedOf(core, view.frequency, body.data.event && body.data.event.date.slice(0, 4) === String(body.year) ? body.data.event : null, body.data.association)
   const stored = { ...body.data, computed }
   await prisma.payrollTaxYear.upsert({ where, create: { companyId, year: body.year, data: stored, createdById: options.userId ?? null }, update: { data: stored } })
   await writeAuditLog('info', `Payroll tax of ${body.year} saved`, {

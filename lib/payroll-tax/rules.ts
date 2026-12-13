@@ -70,6 +70,7 @@ import {
   payrollTaxThresholds,
   payrollTaxVatGroupExemption,
   payrollTax2502,
+  payrollTaxFilingExemption,
   type LawSource,
 } from '@kledg/law'
 
@@ -385,7 +386,7 @@ export function vatGroupMemberRatioPercent(ratio: { truncatedPercent: number | n
   return ratio.truncatedPercent ?? 0
 }
 
-// LAW-MISSING: which PCG accounts are sales of goods (701 to 703, 707 and their rebates) for the services ceiling, CGI art. 293 B, I (PCG_ACCOUNT_LIST of @kledg/law 0.7.0 names the accounts but does not class them as goods or services)
+// LAW-MISSING: which PCG accounts are sales of goods (701 to 703, 707 and their rebates) for the services ceiling, CGI art. 293 B, I: in @kledg/law 0.12.0 incomeStatementPlacement puts 701 to 706 together on "Production vendue" (PCG art. 821-2) and 707 on "Ventes de marchandises", without the split of production sold into goods and services (2052-SD FD/FG) that the ceiling needs
 /** Accounts of sales of goods (produits finis, intermédiaires, résiduels, marchandises, and their rebates); every other receipt counts as services. */
 const GOODS_ROOTS = ['701', '702', '703', '707', '7091', '7092', '7093', '7097']
 
@@ -434,13 +435,61 @@ export function withinFranchiseCeilings(year: number, receipts: { totalCents: nu
 }
 
 /**
- * Nothing to file for a year whose tax is nil: no relevé when the employer
- * expects the tax not to exceed the franchise of art. 1679 or the
- * abattement of art. 1679 A, no annual declaration when it does not (CGI
- * ann. III art. 369, 5). A computed amount due of 0 is that case.
+ * Franchise and limit of the décote of art. 1679 on `asOf`, from @kledg/law
+ * (`payrollTaxRelief`): the largest annual tax under the franchise and the
+ * largest one with a décote, each found by halving. Null when the law holds
+ * no version that day.
  */
-export function nothingToFile(tax: { liable: boolean; dueCents: number; known: boolean }): boolean {
-  return !tax.liable || (tax.known && tax.dueCents === 0)
+export function reliefAmounts(asOf: string): { franchiseCents: number; decoteLimitCents: number; url: string } | null {
+  const at = (annualTaxCents: number) => payrollTaxRelief({ asOf, annualTaxCents })
+  const first = at(0)
+  if (!first.applicable) return null
+  // The largest tax from `from` for which `holds` is true (it is true up to a point, then false)
+  const largest = (from: number, holds: (taxCents: number) => boolean) => {
+    let low = from
+    let high = 100_000_000
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2)
+      if (holds(mid)) low = mid
+      else high = mid - 1
+    }
+    return low
+  }
+  const franchiseCents = largest(0, (tax) => {
+    const r = at(tax)
+    return r.applicable && r.franchise
+  })
+  const decoteLimitCents = largest(franchiseCents, (tax) => {
+    const r = at(tax)
+    return r.applicable && (r.franchise || r.decoteCents > 0)
+  })
+  return { franchiseCents, decoteLimitCents, url: first.sources[0].url }
+}
+
+/**
+ * Nothing to file for a year (CGI ann. III art. 369, 5, @kledg/law
+ * `payrollTaxFilingExemption`): no relevé when the tax the employer expects
+ * does not exceed the franchise of art. 1679 or, for an association, the
+ * abattement of art. 1679 A; no annual declaration when the tax of the year
+ * does not. `annualTaxCents` is the tax of the year after the rapport, before
+ * franchise, décote and abattement (line of the 2502 the franchise is read
+ * on); null when not known (rows saved before it), then the deadlines are
+ * shown. Nothing to file either when the employer is not liable.
+ */
+export function nothingToFile(tax: { year: number; liable: boolean; known: boolean; annualTaxCents: number | null; association: boolean }): boolean {
+  if (!tax.liable) return true
+  if (!tax.known || tax.annualTaxCents === null) return false
+  const asOf = `${tax.year}-12-31`
+  const relief = reliefAmounts(asOf)
+  const rules = payrollTaxYearRules(tax.year)
+  if (!relief || (tax.association && !rules)) return false
+  const law = payrollTaxFilingExemption({
+    asOf,
+    annualTaxCents: Math.max(tax.annualTaxCents, 0),
+    franchiseCents: relief.franchiseCents,
+    abatementCents: tax.association && rules ? rules.associationAbatementCents : undefined,
+  })
+  return law.applicable && law.exempt
 }
 
 export const payrollTaxReference = (year: number) => `TS-${year}`

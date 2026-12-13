@@ -10,6 +10,20 @@
  * arrêté) keep the values they set.
  */
 
+import { csgRate, socialSecurityCeiling } from '@kledg/law'
+
+/** A value a dated text set, read from @kledg/law on its first day; throws when the law does not hold it (a bug: the text is in force there). */
+function setBy<T extends { applicable: boolean }>(law: T, text: string): Extract<T, { applicable: true }> {
+  if (!law.applicable) throw new Error(`@kledg/law holds no value of ${text}`)
+  return law as Extract<T, { applicable: true }>
+}
+const frenchPercent = (rate: number) => `${(Math.round(rate * 10_000) / 100).toLocaleString('fr-FR')} %`
+const frenchEuros = (cents: number) => `${Math.round(cents / 100).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} €`
+/** CSG on investment income set by the LFSS 2026 from 1 January 2026 (CSS L136-8, `csgRate`). */
+const CSG_INVESTMENT_2026 = setBy(csgRate({ asOf: '2026-01-01', kind: 'investment' }), 'CSS L136-8 on 2026-01-01').rate
+/** Plafond of the social security of 2026, set by the arrêté of 22 December 2025 (`socialSecurityCeiling`). */
+const PASS_2026 = setBy(socialSecurityCeiling({ asOf: '2026-01-01' }), 'the arrêté of 22 December 2025').yearlyCents
+
 export interface RemunerationSource {
   label: string
   url: string
@@ -17,7 +31,7 @@ export interface RemunerationSource {
 
 export const REMUNERATION_SOURCES = {
   lfi2026: { label: 'Loi n° 2026-103 du 19 février 2026 de finances pour 2026 (art. 4 : barème de l’impôt sur le revenu)', url: 'https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000053508155' },
-  lfss2026: { label: 'Loi n° 2025-1403 du 30 décembre 2025 de financement de la sécurité sociale pour 2026 (art. 12 : CSG de 10,6 % sur les revenus de capitaux)', url: 'https://www.legifrance.gouv.fr/jorf/article_jo/JORFARTI000053226452' },
+  lfss2026: { label: `Loi n° 2025-1403 du 30 décembre 2025 de financement de la sécurité sociale pour 2026 (art. 12 : CSG de ${frenchPercent(CSG_INVESTMENT_2026)} sur les revenus de capitaux)`, url: 'https://www.legifrance.gouv.fr/jorf/article_jo/JORFARTI000053226452' },
   cgi197: { label: 'CGI, art. 197 (barème, quotient familial et son plafonnement, décote)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542636' },
   cgi83: { label: 'CGI, art. 83, 3° et BOI-BAREME-000035 (déduction forfaitaire pour frais professionnels, son minimum et son maximum)', url: 'https://bofip.impots.gouv.fr/bofip/10855-PGP.html/identifiant=BOI-BAREME-000035-20260217' },
   cgi62: { label: 'CGI, art. 62 (rémunération des gérants majoritaires, imposée comme un salaire)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000019288260' },
@@ -43,11 +57,12 @@ export const REMUNERATION_SOURCES = {
   cssR242_2: { label: 'CSS, art. R242-2 (plafond de chaque paie, réduit pour les périodes non couvertes, régularisé chaque mois)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000039222466' },
   cgi1657: { label: 'CGI, art. 1657, 1 (base de l’impôt arrondie à l’euro le plus proche)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051219510' },
   cssL136_8: { label: 'CSS, art. L136-8 (taux de la CSG)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054336623' },
+  // LAW-MISSING: the values the décret sets as values (health 8,5 % up to 3 PASS, CSS D621-1; abattement of 26 %, L136-3): selfEmployedHealthContribution and selfEmployedCsgBase return them only on a base and a ceiling
   decret2024_688: { label: 'Décret n° 2024-688 du 5 juillet 2024 (assiette unique et taux des cotisations des indépendants : maladie 8,5 % jusqu’à 3 PASS, retraite de base, abattement de 26 %)', url: 'https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000049888566' },
   urssafTns: { label: 'URSSAF, réforme du calcul des cotisations des indépendants', url: 'https://www.urssaf.fr/accueil/independant/comprendre-payer-cotisations/reforme-cotisations-independants.html' },
   urssafRates: { label: 'URSSAF, taux de cotisations du secteur privé 2026', url: 'https://www.urssaf.fr/accueil/outils-documentation/taux-baremes/taux-cotisations-secteur-prive.html' },
   boss: { label: 'BOSS, assiette générale et CSG-CRDS des revenus d’activité (abattement pour frais professionnels)', url: 'https://boss.gouv.fr' },
-  pass2026: { label: 'Arrêté du 22 décembre 2025 (plafond de la sécurité sociale 2026 : 48 060 €)', url: 'https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000053143451' },
+  pass2026: { label: `Arrêté du 22 décembre 2025 (plafond de la sécurité sociale 2026 : ${frenchEuros(PASS_2026)})`, url: 'https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000053143451' },
   agircArrco: { label: 'Agirc-Arrco, taux de cotisation 2026 (T1, T2, CEG, CET)', url: 'https://www.agirc-arrco.fr' },
   simulator: { label: 'Simulateur officiel de l’URSSAF (mon-entreprise.urssaf.fr), pour un calcul détaillé', url: 'https://mon-entreprise.urssaf.fr' },
 } as const satisfies Record<string, RemunerationSource>
