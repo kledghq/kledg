@@ -33,7 +33,7 @@ import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { calendarDayOf, todayUtc, utcDaysInclusive } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { mulDiv } from './income-tax'
-import { PASS_CENTS, RULES_YEAR } from './rules'
+import { contributionContext, PASS_CENTS, RULES_YEAR } from './rules'
 import { RemunerationOverridesSchema, type DirectorStatus, type RemunerationInputs } from './schemas'
 import { toSavedScenario, type SavedScenario } from './save-remuneration-scenario.service'
 import { simulate, type Simulation } from './simulate'
@@ -298,6 +298,8 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     dividendTaxation: 'best',
     distributionBp: 10_000,
     mixBp: 5_000,
+    // The ceiling and the SMIC are those of the calendar year the fiscal year ends in (the nearest year known otherwise).
+    ceilingYear: Number(fy.endDate.slice(0, 4)),
   }
   const scenario = scenarioRow ? toSavedScenario(scenarioRow) : null
   const inputs: RemunerationInputs = { ...defaults, ...(scenario?.inputs ?? {}), ...overrides }
@@ -316,6 +318,7 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     reducedRateEligible: eligible,
     defaults,
     inputs,
+    passCents: contributionContext(inputs).passCents,
     scenario,
     simulation: simulate(inputs),
     checks,

@@ -23,6 +23,7 @@ import { compactEuros } from '@/components/features/accounting/chart-format'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import { docsUrl } from '@/lib/docs-links'
 import { breakdownRows, DISCLAIMER, SCENARIO_ORDER, STATUS_LABELS, TAXATION_LABELS } from '@/lib/remuneration/breakdown'
+import { contributionContext, DEFAULT_ACCIDENT_RATE_BP, TNS_TRAINING_KINDS, type TnsTrainingKind } from '@/lib/remuneration/rules'
 import { simulate, type ScenarioId } from '@/lib/remuneration/simulate'
 import type { Basis, RemunerationView } from '@/lib/remuneration/load-remuneration.service'
 import type { DirectorStatus, DividendTaxation, RemunerationInputs } from '@/lib/remuneration/schemas'
@@ -35,6 +36,12 @@ const TAXATION_CHOICES: Record<DividendTaxation, string> = {
   best: 'Le plus favorable des deux',
   pfu: 'Prélèvement forfaitaire unique',
   bareme: 'Barème progressif (option)',
+}
+
+const TNS_TRAINING_CHOICES: Record<TnsTrainingKind, string> = {
+  trade: 'Commerçant, gérant : 0,25 %',
+  trade_with_spouse: 'Avec un conjoint collaborateur : 0,34 %',
+  craft: 'Artisan : 0,29 %',
 }
 
 const percentText = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %`
@@ -85,6 +92,7 @@ function PageSkeleton() {
 
 function InputsCard({ view, inputs, onChange, onReset, changed }: { view: RemunerationView; inputs: RemunerationInputs; onChange: (patch: Partial<RemunerationInputs>) => void; onReset: () => void; changed: boolean }) {
   const [partsText, setPartsText] = React.useState(inputs.householdParts.toLocaleString('fr-FR'))
+  const [headcountText, setHeadcountText] = React.useState(inputs.headcount === undefined ? '' : String(inputs.headcount))
   return (
     <Card>
       <CardHeader>
@@ -165,7 +173,7 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
           </Field>
           {inputs.status === 'tns' ? (
             <>
-              <Field label="Primes d’émission détenues" htmlFor="rem-premiums" hint="Comptent dans le seuil de 10 % des dividendes (CSS, art. L131-6).">
+              <Field label="Primes d’émission détenues" htmlFor="rem-premiums" hint="Les vôtres, celles de votre conjoint ou partenaire de PACS et de vos enfants mineurs. Comptent dans le seuil de 10 % des dividendes (CSS, art. L136-3, II, 2°).">
                 <AmountInput id="rem-premiums" value={inputs.premiumsCents} onValueChange={(v) => onChange({ premiumsCents: v ?? 0 })} />
               </Field>
               <Field
@@ -174,6 +182,50 @@ function InputsCard({ view, inputs, onChange, onReset, changed }: { view: Remune
                 hint={view.currentAccountsCents > 0 ? `Comptes 455 de l’exercice, tous associés : ${formatAmount(view.currentAccountsCents / 100)}.` : 'Compte aussi dans le seuil de 10 %.'}
               >
                 <AmountInput id="rem-current-account" value={inputs.currentAccountCents} onValueChange={(v) => onChange({ currentAccountCents: v ?? 0 })} />
+              </Field>
+              <Field
+                label="Part du capital détenue par votre conjoint, votre partenaire de PACS et vos enfants mineurs"
+                htmlFor="rem-family-share"
+                hint="Leur capital et leurs dividendes comptent avec les vôtres dans le seuil de 10 % (CSS, art. L136-3, II, 2°)."
+              >
+                <PercentInput id="rem-family-share" valueBp={inputs.familyShareBp ?? 0} onChange={(familyShareBp) => onChange({ familyShareBp })} />
+              </Field>
+              <Field label="Contribution à la formation professionnelle" htmlFor="rem-tns-training" hint="En part du plafond de la sécurité sociale (Code du travail, art. L6331-48).">
+                <Select value={inputs.tnsTraining ?? 'trade'} onValueChange={(v) => onChange({ tnsTraining: v as TnsTrainingKind })}>
+                  <SelectTrigger id="rem-tns-training" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TNS_TRAINING_KINDS.map((kind) => (
+                      <SelectItem key={kind} value={kind}>
+                        {TNS_TRAINING_CHOICES[kind]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </>
+          ) : null}
+          {inputs.status === 'assimile' ? (
+            <>
+              <Field label="Effectif de la société" htmlFor="rem-headcount" hint="À partir de 11 salariés : forfait social sur la prévoyance, versement mobilité, formation à 1 %. À partir de 50 : FNAL à 0,50 %.">
+                <Input
+                  id="rem-headcount"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={headcountText}
+                  onChange={(e) => {
+                    setHeadcountText(e.target.value)
+                    const headcount = Number(e.target.value.replace(/\s/g, ''))
+                    if (e.target.value.trim() !== '' && Number.isInteger(headcount) && headcount >= 0 && headcount <= 1_000_000) onChange({ headcount })
+                  }}
+                />
+              </Field>
+              <Field label="Taux d’accidents du travail notifié" htmlFor="rem-accident-rate" hint="Le taux AT/MP notifié à la société par la CARSAT. Sans saisie, 0,75 % à titre indicatif.">
+                <PercentInput id="rem-accident-rate" valueBp={inputs.accidentRateBp ?? DEFAULT_ACCIDENT_RATE_BP} onChange={(accidentRateBp) => onChange({ accidentRateBp })} />
+              </Field>
+              <Field label="Taux du versement mobilité" htmlFor="rem-mobility-rate" hint="Le taux voté là où la société est établie ; appliqué à partir de 11 salariés (CGCT, art. L2333-64).">
+                <PercentInput id="rem-mobility-rate" valueBp={inputs.mobilityRateBp ?? 0} onChange={(mobilityRateBp) => { if (mobilityRateBp <= 500) onChange({ mobilityRateBp }) }} />
               </Field>
             </>
           ) : null}
@@ -684,9 +736,9 @@ export function RemunerationPage({ companyId }: { companyId: string }) {
                   <li key={text}>{text}</li>
                 ))}
                 <li>
-                  Cotisations approchées avec les taux {view.rulesYear} et le plafond de la sécurité sociale de {formatAmount(view.passCents / 100)}&nbsp;: cadre sans assurance chômage pour un assimilé salarié, assiette unique après abattement de 26&nbsp;% pour un non salarié, sans mutuelle ni régularisations.
+                  Cotisations approchées avec les taux {view.rulesYear} et le plafond de la sécurité sociale de {formatAmount(contributionContext(inputs).passCents / 100)}&nbsp;: cadre sans assurance chômage pour un assimilé salarié, assiette unique après abattement de 26&nbsp;% pour un non salarié, sans mutuelle ni régularisations.
                 </li>
-                <li>Impôt sur le revenu au barème voté pour les revenus 2025, le dernier connu&nbsp;; ni réductions, ni crédits d’impôt, ni contribution sur les hauts revenus.</li>
+                <li>Impôt sur le revenu au barème voté pour les revenus 2025, le dernier connu&nbsp;; ni réductions, ni crédits d’impôt, ni contribution différentielle sur les hauts revenus.</li>
               </ul>
             </CardContent>
           </Card>
