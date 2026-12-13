@@ -12,6 +12,8 @@ import { Amount, Field } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import { localDateToIso } from '@/lib/utils/date'
 import { WRITE_OFF_EVENTS, WRITE_OFF_EVENT_LABELS, type WriteOffEvent } from '@/lib/invoices/write-off'
+import { VAT_PENDING_PREFIX } from '@/lib/liasse/vat'
+import { badDebtAccount, vatRecoveryOnUnpaidSale } from '@kledg/law'
 
 /** Answer of GET /api/invoices/[id]/write-off (lib/invoices/write-off-invoice.service.ts). */
 interface Preview {
@@ -31,6 +33,15 @@ interface Preview {
  * irrécouvrable): the day, the reason and whether the duplicate bearing the
  * mention was sent; shows what the entry will book before it is created.
  */
+/** The loss accounts Kledg books (badDebtAccount of @kledg/law, PCG art. 1221-65): a receivable of the year, an earlier one. */
+const LOSS_ACCOUNTS = [true, false].map((currentYear) => badDebtAccount({ habitual: true, currentYear }).account?.number).filter(Boolean).join(' ou ')
+
+/** The article that gives the collected VAT back on `day` (CGI art. 272, 1 until 2026, CIBS art. L214-14 from 2027). */
+function vatRecoverySource(day: string): string {
+  const rule = day ? vatRecoveryOnUnpaidSale({ asOf: day, event: 'irrecoverable', invoiceCorrected: true, vatCents: 0 }) : null
+  return rule?.applicable ? rule.sources.map((s) => s.label).join(', ') : 'selon la loi du jour de la perte'
+}
+
 export function WriteOffDialog({ invoiceId, disabled, onDone }: { invoiceId: string; disabled?: boolean; onDone: () => void }) {
   const [open, setOpen] = React.useState(false)
   const [date, setDate] = React.useState(() => localDateToIso(new Date()))
@@ -97,7 +108,7 @@ export function WriteOffDialog({ invoiceId, disabled, onDone }: { invoiceId: str
             <DialogTitle>Passer la créance en perte</DialogTitle>
             <DialogDescription>
               Pour une créance définitivement irrécouvrable, pas pour un simple retard de paiement. Kledg crée une écriture en brouillon (journal OD)&nbsp;: la perte hors taxe au
-              compte 654 et la TVA collectée récupérée (CGI art. 272, 1).
+              compte {LOSS_ACCOUNTS} et la TVA collectée récupérée ({vatRecoverySource(date)}).
             </DialogDescription>
           </DialogHeader>
           <Field label="Date du passage en perte" htmlFor="write-off-date" required hint="Le jour où la créance est devenue irrécouvrable, ou celui du jugement de liquidation.">
@@ -138,7 +149,7 @@ export function WriteOffDialog({ invoiceId, disabled, onDone }: { invoiceId: str
                 ) : null}
                 {preview.pendingVatCents > 0 ? (
                   <>
-                    <dt className="text-muted-foreground">TVA en attente d’encaissement annulée (44574)</dt>
+                    <dt className="text-muted-foreground">TVA en attente d’encaissement annulée ({VAT_PENDING_PREFIX})</dt>
                     <dd className="text-right">
                       <Amount value={preview.pendingVatCents / 100} />
                     </dd>

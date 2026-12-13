@@ -17,6 +17,8 @@ import { DocumentAnalyticsCard } from '@/components/features/analytics/document-
 import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-with-ai-button'
 import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate } from '@/lib/invoices/amounts'
+import { VAT_PENDING_PREFIX } from '@/lib/liasse/vat'
+import { vatAccountsFor, vatDueRule, type VatDueMoment } from '@kledg/law'
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES, type InvoiceStatus } from '@/lib/invoices/status'
 import { WriteOffDialog } from './write-off-dialog'
 import { invoiceOriginLabel, qontoStanding, type InvoiceOriginCode } from '@/lib/invoices/origin'
@@ -88,6 +90,28 @@ async function send(url: string, method: string, body?: unknown, fallback = 'L�
   })
   if (!response.ok) throw new Error(await responseError(response, fallback))
   return response.status === 204 ? null : response.json()
+}
+
+const DUE_MOMENT: Record<VatDueMoment, string> = {
+  supply: 'à la réalisation de la prestation',
+  payment: 'à l’encaissement',
+  invoice: 'à la facturation',
+  invoice_or_15th_of_next_month: 'à la facturation ou le 15 du mois suivant',
+}
+
+/**
+ * When the VAT of a service invoiced on `day` is due (vatDueRule of
+ * @kledg/law: CGI art. 269, 2, c, CIBS art. L214-6 from 2027) and the
+ * accounts it waits on: Kledg's sub-account of pending collected VAT, then
+ * the collected VAT of the list (PCG art. 1214-44).
+ */
+function servicesVatNote(day: string): string {
+  const rule = vatDueRule({ asOf: day, operation: 'services' })
+  if (!rule.applicable) return 'TVA sur les prestations de services\u00a0: Kledg ne connaît pas sa règle d’exigibilité à cette date. L’option pour les débits se règle sur la page Factures de vente.'
+  const collected = vatAccountsFor('collected')
+  const sources = rule.sources.map((s) => s.label).join(', ')
+  const waiting = rule.dueOn === 'payment' ? ` Sans option, elle attend au compte ${VAT_PENDING_PREFIX} et passe au ${(collected.subdivision ?? collected.account).number} quand un règlement est enregistré sur la facture.` : ''
+  return `TVA sur les prestations de services\u00a0: exigible ${DUE_MOMENT[rule.dueOn]}, sauf option pour les débits (${sources}).${waiting} L’option se règle sur la page Factures de vente.`
 }
 
 export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string; invoiceId: string }) {
@@ -174,6 +198,7 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
   const mayUpdate = can({ entries: ['update'] })
   const mayDelete = can({ entries: ['delete'] })
   const listUrl = `/${companyId}/invoices/${sale ? 'sales' : 'purchases'}`
+  // LAW-MISSING: invoice type codes (381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
   const kind = invoice.typeCode === '381' ? 'Avoir' : invoice.typeCode === '386' ? 'Facture d’acompte' : 'Facture'
   const name = invoice.number ? `${kind.toLowerCase()} ${invoice.number}` : `${kind.toLowerCase()} en brouillon`
   const writeOff = invoice.writeOff ?? null
@@ -390,8 +415,7 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
       ) : null}
       {sale && invoice.lines.some((l) => l.nature === 'SERVICES') && invoice.vatBreakdown.some((b) => b.vatCents > 0) ? (
         <p className="text-muted-foreground max-w-prose text-sm" role="note">
-          TVA sur les prestations de services&nbsp;: exigible à l’encaissement, sauf option pour les débits (CGI art. 269, 2, c). Sans option, elle attend au compte 44574 et passe
-          au 44571 quand un règlement est enregistré sur la facture. L’option se règle sur la page Factures de vente.
+          {servicesVatNote(invoice.issueDate)}
         </p>
       ) : null}
 

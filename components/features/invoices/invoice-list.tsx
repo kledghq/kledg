@@ -247,6 +247,7 @@ export function InvoiceList({ companyId, direction }: { companyId: string; direc
                       </span>
                       <span className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span>
+                          {/* LAW-MISSING: invoice type codes (381, 386), UNTDID 1001 code list of EN 16931 */}
                           {invoice.typeCode === '381' ? 'Avoir ' : invoice.typeCode === '386' ? 'Acompte ' : ''}
                           {invoice.number ? `n°\u00a0${invoice.number}` : 'numéro à l’émission'}, <DateDisplay value={invoice.issueDate} />
                           {sale && invoiceOriginLabel(invoice.origin, invoice.createdInQonto) ? `, ${invoiceOriginLabel(invoice.origin, invoice.createdInQonto)?.toLowerCase()}` : ''}

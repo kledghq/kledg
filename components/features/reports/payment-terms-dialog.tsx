@@ -13,6 +13,7 @@ import { Field } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import {
   generalCapDays,
+  legalDefaultTerms,
   PAYMENT_SECTOR_CHOICES,
   PAYMENT_SECTOR_NAMES,
   paymentSectorOf,
@@ -101,7 +102,7 @@ export function PaymentTermsDialog({ companyId, open, onOpenChange, terms, onSav
           <DialogHeader>
             <DialogTitle>Délai de paiement</DialogTitle>
             <DialogDescription>
-              L&apos;échéance d&apos;une facture est sa date plus ce délai. Sans accord, la loi prévoit 30 jours&nbsp;; en règle générale, un
+              L&apos;échéance d&apos;une facture est sa date plus ce délai. Sans accord, la loi prévoit {legalDefaultTerms().days} jours&nbsp;; en règle générale, un
               délai convenu ne peut dépasser {generalCapDays().days} jours, ou {generalCapDays().endOfMonthDays} jours fin de mois (Code de commerce, art. L441-10).
             </DialogDescription>
           </DialogHeader>
