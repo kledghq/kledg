@@ -62,6 +62,7 @@ import {
   UserRound,
   Users,
   Wallet,
+  ContactRound,
   Workflow,
   type LucideIcon,
 } from "lucide-react"
@@ -180,6 +181,7 @@ export const navGroups: NavGroup[] = [
       { title: "Impôt sur les sociétés", url: "/impot-societes", icon: Calculator },
       { title: "Liasse fiscale", url: "/reports/liasse-fiscale", icon: Files },
       { title: "Rémunération et dividendes", url: "/remuneration", icon: PiggyBank },
+      { title: "Paie", url: "/paie", icon: ContactRound },
       { title: "Impôts locaux (CFE, CVAE)", url: "/impots-locaux", icon: MapPinned },
       { title: "Taxe sur les salaires", url: "/taxe-sur-les-salaires", icon: Banknote, feature: "vatCoefficient" },
       { title: "Bilan pédagogique et financier", url: "/bilan-pedagogique-financier", icon: GraduationCap, feature: "training" },

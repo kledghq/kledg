@@ -1,0 +1,18 @@
+import { NextResponse } from 'next/server'
+import { companyRoute, fromParam } from '@/lib/api/route'
+import { NO_CACHE_HEADERS } from '@/lib/api/cache-headers'
+import { computePayPeriod, loadPayPeriod } from '@/lib/payroll/pay-period.service'
+import { PAYROLL_READ, PAYROLL_WRITE } from '@/lib/payroll/permissions'
+import { ComputePayPeriodBodySchema, PayPeriodQuerySchema } from '@/lib/payroll/schemas'
+
+/** GET /api/companies/[id]/payroll/periods?month=2026-03: the inputs of the month, its payslips and the draft entry. */
+export const GET = companyRoute(
+  { company: fromParam(), permission: PAYROLL_READ, query: PayPeriodQuerySchema },
+  async ({ companyId, query }) => NextResponse.json(await loadPayPeriod(companyId, query), { headers: NO_CACHE_HEADERS }),
+)
+
+/** PUT /api/companies/[id]/payroll/periods { month, settings }: saves the inputs and computes the payslips of the month again. */
+export const PUT = companyRoute(
+  { company: fromParam(), permission: PAYROLL_WRITE, body: ComputePayPeriodBodySchema },
+  async ({ companyId, body }) => NextResponse.json(await computePayPeriod(companyId, body)),
+)

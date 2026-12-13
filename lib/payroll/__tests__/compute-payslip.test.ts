@@ -1,0 +1,177 @@
+/**
+ * Payslips of March 2026 checked by hand against the rates of the texts
+ * @kledg/law cites (each line names its source in the payslip itself):
+ * PASS 2026 of 4 005 € a month (arrêté du 22 décembre 2025); maladie 13 %
+ * (CSS art. D242-3); vieillesse 8,55 % / 6,90 % capped and 2,11 % / 0,40 %
+ * uncapped (D242-4); allocations familiales 5,25 % (D241-3-1); CSA 0,30 %
+ * (L137-40); FNAL 0,10 % under 50 employees (CCH L813-5); chômage 4 % and
+ * AGS (Unédic agreement, AGS board); AGIRC-ARRCO T1 4,72 % / 3,15 %, CEG
+ * 1,29 % / 0,86 %, T2 12,95 % / 8,64 %, CEG 1,62 % / 1,08 %, CET 0,21 % /
+ * 0,14 %, APEC 0,036 % / 0,024 % (ANI du 17 novembre 2017); prévoyance des
+ * cadres 1,50 % of T1; formation 0,55 % under eleven (C. trav. L6331-1);
+ * taxe d'apprentissage 0,68 % (L6241-1-1); CSG on 98,25 % of the pay, 6,80 %
+ * deductible and 2,40 % not (CSS L136-2, L136-8; CGI 154 quinquies); CRDS
+ * 0,50 %; réduction générale 2026 Tmin 2 % + Tdelta 37,81 % x ((3 SMIC /
+ * pay - 1) / 2) ^ 1,75 (D241-7).
+ */
+
+import { describe, expect, it } from 'vitest'
+import { computePayslip, type PayslipInput } from '../compute-payslip'
+import { payrollEntryLines } from '../payroll-entry'
+
+const EMPLOYER: PayslipInput['employer'] = { hourlySmicCents: 1_202, headcount: 5, elevenOrMore: false, accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null }
+const NON_CADRE: PayslipInput['contract'] = { kind: 'permanent', executive: false, monthlyGrossCents: 250_000, workingTimeShare: 1, withholdingRateBp: null }
+const CADRE: PayslipInput['contract'] = { kind: 'permanent', executive: true, monthlyGrossCents: 600_000, workingTimeShare: 1, withholdingRateBp: 1_000 }
+
+const line = (p: ReturnType<typeof computePayslip>, key: string) => {
+  const found = p.lines.find((l) => l.key === key)
+  if (!found) throw new Error(`no line ${key}`)
+  return { employee: found.employeeCents, employer: found.employerCents, base: found.baseCents }
+}
+
+describe('computePayslip, non-cadre at 2 500 € (March 2026)', () => {
+  const p = computePayslip({ month: '2026-03', contract: NON_CADRE, employer: EMPLOYER })
+
+  it('takes the monthly ceiling of 2026', () => {
+    expect(p.ceilingCents).toBe(400_500)
+  })
+
+  it('computes each contribution of the régime général', () => {
+    expect(line(p, 'maladie')).toEqual({ employee: 0, employer: 32_500, base: 250_000 })
+    expect(line(p, 'vieillesse-plafonnee')).toEqual({ employee: 17_250, employer: 21_375, base: 250_000 })
+    expect(line(p, 'vieillesse-deplafonnee')).toEqual({ employee: 1_000, employer: 5_275, base: 250_000 })
+    expect(line(p, 'allocations-familiales').employer).toBe(13_125)
+    expect(line(p, 'csa').employer).toBe(750)
+    expect(line(p, 'fnal').employer).toBe(250)
+    expect(line(p, 'atmp').employer).toBe(1_875) // 0,75 % notified
+    expect(line(p, 'chomage').employer).toBe(10_000)
+    expect(line(p, 'formation').employer).toBe(1_375)
+    expect(line(p, 'taxe-apprentissage').employer).toBe(1_700)
+  })
+
+  it('computes AGIRC-ARRCO on tranche 1 only, without APEC nor prévoyance', () => {
+    expect(line(p, 'agirc-arrco-t1')).toEqual({ employee: 7_875, employer: 11_800, base: 250_000 })
+    expect(line(p, 'ceg-t1')).toEqual({ employee: 2_150, employer: 3_225, base: 250_000 })
+    expect(p.lines.some((l) => ['agirc-arrco-t2', 'cet', 'apec', 'prevoyance-cadres'].includes(l.key))).toBe(false)
+  })
+
+  it('computes CSG and CRDS on 98,25 % of the pay', () => {
+    expect(line(p, 'csg-deductible')).toEqual({ employee: 16_703, employer: 0, base: 245_625 }) // 2 456,25 x 6,80 % = 167,025
+    expect(line(p, 'csg-non-deductible').employee).toBe(5_895)
+    expect(line(p, 'crds').employee).toBe(1_228)
+  })
+
+  it('applies the réduction générale of 2026 (coefficient 0,1719), split between the URSSAF and AGIRC-ARRCO', () => {
+    // 3 x 1 823,03 / 2 500 = 2,18764; ((2,18764 - 1) / 2) ^ 1,75 = 0,40170; 0,02 + 0,3781 x 0,40170 = 0,1719
+    const urssaf = line(p, 'reduction-generale-urssaf').employer
+    const pension = line(p, 'reduction-generale-retraite').employer
+    expect(urssaf + pension).toBe(-42_975)
+    // AGIRC-ARRCO share: 6,01 % of the 39,81 % in scope
+    expect(pension).toBe(-Math.round((42_975 * 601) / 3_981))
+  })
+
+  it('gives the totals, the net pay and the cost', () => {
+    expect(p.employeeContributionsCents).toBe(52_101)
+    expect(p.netBeforeTaxCents).toBe(197_899)
+    expect(p.taxableCents).toBe(205_022) // CSG not deductible and CRDS added back
+    expect(p.employerContributionsCents).toBe(60_775)
+    expect(p.employerCostCents).toBe(310_775)
+    expect(p.netPayCents).toBe(p.netBeforeTaxCents - p.withholdingCents)
+    expect(p.notes.join(' ')).toMatch(/taux neutre/)
+  })
+})
+
+describe('computePayslip, cadre at 6 000 € (above the ceiling)', () => {
+  const p = computePayslip({ month: '2026-03', contract: CADRE, employer: EMPLOYER })
+
+  it('caps the vieillesse and FNAL bases at the ceiling', () => {
+    expect(line(p, 'vieillesse-plafonnee')).toEqual({ employee: 27_635, employer: 34_243, base: 400_500 }) // 4 005 x 6,90 % = 276,345
+    expect(line(p, 'vieillesse-deplafonnee')).toEqual({ employee: 2_400, employer: 12_660, base: 600_000 })
+    expect(line(p, 'fnal').employer).toBe(401)
+  })
+
+  it('splits AGIRC-ARRCO between tranche 1 and tranche 2, with CET and APEC', () => {
+    expect(line(p, 'agirc-arrco-t1')).toEqual({ employee: 12_616, employer: 18_904, base: 400_500 })
+    expect(line(p, 'agirc-arrco-t2')).toEqual({ employee: 17_237, employer: 25_835, base: 199_500 })
+    expect(line(p, 'ceg-t2')).toEqual({ employee: 2_155, employer: 3_232, base: 199_500 })
+    expect(line(p, 'cet')).toEqual({ employee: 840, employer: 1_260, base: 600_000 })
+    expect(line(p, 'apec')).toEqual({ employee: 144, employer: 216, base: 600_000 })
+  })
+
+  it('adds the prévoyance des cadres to the CSG base, without forfait social under eleven employees', () => {
+    expect(line(p, 'prevoyance-cadres').employer).toBe(6_008) // 1,50 % of 4 005
+    expect(line(p, 'csg-deductible').base).toBe(595_508) // 6 000 x 98,25 % + 60,08
+    expect(p.lines.some((l) => l.key === 'forfait-social')).toBe(false)
+  })
+
+  it('gives no réduction générale above three SMIC', () => {
+    expect(p.lines.some((l) => l.key.startsWith('reduction-generale'))).toBe(false)
+  })
+
+  it('withholds at the rate sent by the administration', () => {
+    expect(p.withholdingRateBp).toBe(1_000)
+    expect(p.withholdingCents).toBe(Math.round(p.taxableCents / 10))
+    expect(p.notes.join(' ')).not.toMatch(/taux neutre/)
+  })
+})
+
+describe('computePayslip, other cases', () => {
+  it('adds the CPF-CDD contribution to a fixed-term contract', () => {
+    const p = computePayslip({ month: '2026-03', contract: { ...NON_CADRE, kind: 'fixed_term' }, employer: EMPLOYER })
+    expect(line(p, 'cpf-cdd').employer).toBe(2_500) // 1 % (C. trav. L6331-6)
+  })
+
+  it('owes the forfait social on the prévoyance from eleven employees', () => {
+    const p = computePayslip({ month: '2026-03', contract: CADRE, employer: { ...EMPLOYER, headcount: 12, elevenOrMore: true } })
+    expect(line(p, 'forfait-social').employer).toBe(481) // 8 % of 60,08
+    expect(line(p, 'formation').employer).toBe(6_000) // 1 % from eleven
+  })
+
+  it('asks for the population of the mobility authority when a versement mobilité is due', () => {
+    expect(() => computePayslip({ month: '2026-03', contract: NON_CADRE, employer: { ...EMPLOYER, headcount: 12, mobilityRateBp: 295 } })).toThrow(/population/)
+    const p = computePayslip({ month: '2026-03', contract: NON_CADRE, employer: { ...EMPLOYER, headcount: 12, mobilityRateBp: 295, mobilityPopulation: 2_000_000 } })
+    expect(line(p, 'versement-mobilite').employer).toBe(7_375)
+  })
+
+  it('refuses months before 2026 and invalid inputs', () => {
+    expect(() => computePayslip({ month: '2025-12', contract: NON_CADRE, employer: EMPLOYER })).toThrow(/janvier 2026/)
+    expect(() => computePayslip({ month: '2026-13', contract: NON_CADRE, employer: EMPLOYER })).toThrow(/Mois invalide/)
+    expect(() => computePayslip({ month: '2026-03', contract: NON_CADRE, employer: { ...EMPLOYER, hourlySmicCents: 0 } })).toThrow(/SMIC/)
+  })
+
+  it('cites a source and a version on every line', () => {
+    const p = computePayslip({ month: '2026-03', contract: CADRE, employer: EMPLOYER })
+    for (const l of p.lines) {
+      expect(l.version, l.key).not.toBe('')
+      expect(l.sources.length, l.key).toBeGreaterThan(0)
+    }
+  })
+})
+
+describe('payrollEntryLines', () => {
+  const slips = [computePayslip({ month: '2026-03', contract: NON_CADRE, employer: EMPLOYER }), computePayslip({ month: '2026-03', contract: CADRE, employer: EMPLOYER })]
+  const lines = payrollEntryLines(slips)
+  const amount = (code: string) => {
+    const l = lines.find((x) => x.code === code)
+    return l ? l.debitCents - l.creditCents : 0
+  }
+
+  it('balances in cents', () => {
+    expect(lines.reduce((s, l) => s + l.debitCents, 0)).toBe(lines.reduce((s, l) => s + l.creditCents, 0))
+  })
+
+  it('posts gross to 6411, net to 421 and the withholding to 4421', () => {
+    expect(amount('6411')).toBe(850_000)
+    expect(amount('421')).toBe(-(slips[0].netPayCents + slips[1].netPayCents))
+    expect(amount('4421')).toBe(-(slips[0].withholdingCents + slips[1].withholdingCents))
+  })
+
+  it('posts the employer cost to 645 and 633, and what each organism collects to 431 and 437', () => {
+    const employer = slips[0].employerContributionsCents + slips[1].employerContributionsCents
+    expect(['6451', '6452', '6453', '6454', '6331', '6333'].reduce((s, c) => s + amount(c), 0)).toBe(employer)
+    expect(amount('6452')).toBe(6_008)
+    const collected = (collectors: string[]) => -slips.flatMap((s) => s.lines).filter((l) => collectors.includes(l.collector)).reduce((s, l) => s + l.employeeCents + l.employerCents, 0)
+    expect(amount('431')).toBe(collected(['urssaf']))
+    expect(amount('437')).toBe(collected(['retraite', 'prevoyance']))
+  })
+})

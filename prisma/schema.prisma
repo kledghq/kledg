@@ -216,6 +216,10 @@ model Company {
   revenueAccountSettings     RevenueAccountSetting[]
   trainingReports            TrainingReport[]
   payrollTaxYears            PayrollTaxYear[]
+  employees                  Employee[]
+  employmentContracts        EmploymentContract[]
+  payrollPeriods             PayrollPeriod[]
+  payslips                   Payslip[]
   invitations                CompanyInvitation[]
   ledgerSeals                LedgerSeal[]
   receiptFiles               ReceiptFile[]
@@ -3387,6 +3391,119 @@ model PayrollTaxYear {
   @@unique([companyId, year])
   @@index([companyId])
   @@map("payroll_tax_years")
+}
+
+/// Payroll (docs/paie.md, lib/payroll): an employee of the company. Personal
+/// data kept to what a payslip needs; no NIR in the draft.
+model Employee {
+  id        String   @id @default(cuid())
+  companyId String
+  firstName String
+  lastName  String
+  jobTitle  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company   Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contracts EmploymentContract[]
+  payslips  Payslip[]
+
+  @@index([companyId])
+  @@map("employees")
+}
+
+/// Payroll: the employment contract a payslip is computed from (kind,
+/// cadre or not, monthly gross pay, working time, rate of the prélèvement
+/// à la source sent by the administration).
+model EmploymentContract {
+  id                String    @id @default(cuid())
+  companyId         String
+  employeeId        String
+  /// permanent (CDI) or fixed_term (CDD).
+  kind              String    @default("permanent")
+  /// Cadre (AGIRC-ARRCO executive: APEC, prévoyance des cadres).
+  executive         Boolean   @default(false)
+  startDate         DateTime  @db.Date
+  endDate           DateTime? @db.Date
+  monthlyGross      Decimal   @db.Decimal(15, 2)
+  /// Contractual working time over the legal one, 1 for full time.
+  workingTimeShare  Decimal   @default(1) @db.Decimal(5, 4)
+  /// Personalised rate of the prélèvement à la source, basis points; null: the default rate (CGI art. 204 H, III).
+  withholdingRateBp Int?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  payslips Payslip[]
+
+  @@index([companyId])
+  @@index([employeeId])
+  @@map("employment_contracts")
+}
+
+/// Payroll: a month of pay of the company, with the values @kledg/law takes
+/// as inputs (hourly SMIC, notified AT/MP rate, local versement mobilité
+/// rate, headcount) and the draft entry prepared from its payslips.
+model PayrollPeriod {
+  id                 String   @id @default(cuid())
+  companyId          String
+  /// First day of the month.
+  month              DateTime @db.Date
+  /// Hourly SMIC of the month (decree), not yet in @kledg/law.
+  hourlySmic         Decimal  @db.Decimal(15, 2)
+  /// Headcount of the employer (CSS art. L130-1).
+  headcount          Int      @default(1)
+  /// The threshold of eleven employees applies (CSS art. L130-1, II): training contribution, taxe d'apprentissage.
+  elevenOrMore       Boolean  @default(false)
+  /// AT/MP rate notified to the establishment, basis points.
+  accidentRateBp     Int
+  /// Versement mobilité rate voted by the mobility authority, basis points; 0: none.
+  mobilityRateBp     Int      @default(0)
+  /// Population of the mobility area, for the highest rate allowed (CGCT art. L2333-67).
+  mobilityPopulation Int?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payslips Payslip[]
+
+  @@unique([companyId, month])
+  @@index([companyId])
+  @@map("payroll_periods")
+}
+
+/// Payroll: the payslip of a contract for a period, computed by
+/// lib/payroll/compute-payslip.ts. `detail` is the snapshot of its lines,
+/// each with the version and sources of the rule that gave it, and notes.
+model Payslip {
+  id                    String   @id @default(cuid())
+  companyId             String
+  payrollPeriodId       String
+  employeeId            String
+  contractId            String
+  gross                 Decimal  @db.Decimal(15, 2)
+  employeeContributions Decimal  @db.Decimal(15, 2)
+  employerContributions Decimal  @db.Decimal(15, 2)
+  taxable               Decimal  @db.Decimal(15, 2)
+  withholding           Decimal  @db.Decimal(15, 2)
+  netPay                Decimal  @db.Decimal(15, 2)
+  employerCost          Decimal  @db.Decimal(15, 2)
+  detail                Json     @default("{}")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  company  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  period   PayrollPeriod      @relation(fields: [payrollPeriodId], references: [id], onDelete: Cascade)
+  employee Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  contract EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([payrollPeriodId, contractId])
+  @@index([companyId])
+  @@index([payrollPeriodId])
+  @@index([employeeId])
+  @@index([contractId])
+  @@map("payslips")
 }
 
 /// Invitation of a person to a company by its administrators (GitHub issue
