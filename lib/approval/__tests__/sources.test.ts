@@ -15,6 +15,7 @@ import {
   civilCompanyWrittenConsultation,
   companySize,
   control,
+  managementReport,
   distributionLimit,
   equityBelowHalfCapital,
   legalReserve,
@@ -27,7 +28,10 @@ import {
   type Dated,
 } from '@kledg/law'
 import { RULES } from '@/lib/deadlines/rules'
-import { SOURCES, type SourceKey } from '../sources'
+import { buildApprovalPack } from '../pack'
+import { ApprovalDetailsSchema } from '../schemas'
+import { DATED_VERSIONS, SOURCES, sourceOn, sourcesOn, type DatedSourceKey, type SourceKey } from '../sources'
+import { COMPLETE, contextFor } from './fixtures'
 
 /** Day the citations were checked: each cites the version in force then. */
 const asOf = '2026-12-13'
@@ -97,5 +101,79 @@ describe('citations of company law (GAPS 58)', () => {
       expect(ids('capitaux-propres-decision'), form).toContain(law[0])
       expect(ids('capitaux-propres-reconstitution'), form).toContain(law[0])
     }
+  })
+
+  it('cites the version in force on the day read for the articles whose versions differ for the rule applied (GAPS 58)', () => {
+    const report = { category: 'medium' as const, excludedEntity: false, holdsSecurities: false }
+    const confidentiality = { category: 'micro' as const, excludedEntity: false, holdsSecurities: false, groupMember: false }
+    // Each version held by @kledg/law, on its first day and on the eve of the next one
+    const law: Record<DatedSourceKey, (day: string) => Dated<unknown>> = {
+      L223_27: (day) => sarlWrittenConsultationAllowed({ asOf: day, statutesAllowIt: true, accountsApproval: true }),
+      L225_98: (day) => saOrdinaryMeetingVote({ asOf: day, votingShares: 10, presentShares: 10, votesFor: 6, votesAgainst: 1 }),
+      L232_1: (day) => managementReport({ asOf: day, ...report }),
+      L232_25: (day) => accountsConfidentiality({ asOf: day, ...confidentiality }),
+    }
+    const eve = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+    for (const key of Object.keys(DATED_VERSIONS) as DatedSourceKey[]) {
+      const versions = DATED_VERSIONS[key].versions
+      versions.forEach((version, index) => {
+        const days = [version.from, ...(versions[index + 1] ? [eve(versions[index + 1].from)] : ['2031-06-30'])]
+        for (const day of days) {
+          expect(sourceOn(key, day), `${key} ${day}`).toBe(version.source)
+          expect(lawIds(law[key](day)), `${key} ${day}`).toContain(idOf(version.source.url))
+        }
+      })
+      // The current entry of SOURCES is the version in force on the day the citations were checked
+      expect(sourceOn(key, asOf)).toBe(SOURCES[key])
+      // A day before the first version held cites that first version
+      expect(sourceOn(key, '1990-01-01')).toBe(versions[0].source)
+    }
+  })
+
+  it('leaves the other articles on their current version, and reads each dated article on its own day', () => {
+    const days = { decision: '2019-07-20', report: '2025-02-01', filing: '2019-05-23' }
+    const cited = sourcesOn([SOURCES.L223_26, SOURCES.L223_27, SOURCES.L225_98, SOURCES.L232_1, SOURCES.L232_25, SOURCES.L227_9], days)
+    expect(cited.map((s) => idOf(s.url))).toEqual([
+      'LEGIARTI000048535091',
+      'LEGIARTI000034584094',
+      'LEGIARTI000020148456',
+      'LEGIARTI000048535240',
+      'LEGIARTI000031013036',
+      'LEGIARTI000051322706',
+    ])
+    expect(cited[1].label).toBe('C. com., art. L223-27 (version du 6 mai 2017)')
+  })
+
+  it('cites in the pack the versions of the decision day, of the report day and of the filing day', () => {
+    const idsOf = (sources: Array<{ url: string }>) => sources.map((s) => idOf(s.url))
+    // SARL deciding on 30 June 2024: L223-27 as in force before 14 September 2024
+    const sarl = buildApprovalPack(
+      contextFor('SARL', { today: '2024-07-01', fiscalYear: { id: 'fy23', year: 2023, startDate: '2023-01-01', endDate: '2023-12-31', isClosed: true } }),
+      ApprovalDetailsSchema.parse({ ...COMPLETE, meeting: { ...COMPLETE.meeting, date: '2024-06-30', convocationDate: '2024-06-10' }, size: { category: 'medium', employees: 60 } }),
+    )
+    expect(idsOf(sarl.deadlines.sources)).toContain('LEGIARTI000038799336')
+    expect(idsOf(sarl.documents.find((d) => d.id === 'decision')!.sources)).toContain('LEGIARTI000038799336')
+    // Its report, drawn up on 10 June 2024, cites L232-1 as in force until 31 December 2024
+    expect(idsOf(sarl.managementReport.sources)).toContain('LEGIARTI000037313425')
+    // The same company deciding today cites the current versions
+    const now = buildApprovalPack(contextFor('SARL'), ApprovalDetailsSchema.parse({ ...COMPLETE, size: { category: 'medium', employees: 60 } }))
+    expect(idsOf(now.deadlines.sources)).toContain('LEGIARTI000049720548')
+    expect(idsOf(now.managementReport.sources)).toContain('LEGIARTI000051559593')
+    // A report drawn up from 1 January 2027 cites the version that adds the mécénat item
+    const later = buildApprovalPack(
+      contextFor('SA', { today: '2027-03-01', fiscalYear: { id: 'fy26', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', isClosed: true } }),
+      ApprovalDetailsSchema.parse({ ...COMPLETE, meeting: { ...COMPLETE.meeting, date: '2027-06-15', convocationDate: '2027-05-20' }, size: { category: 'medium', employees: 60 } }),
+    )
+    expect(idsOf(later.managementReport.sources)).toContain('LEGIARTI000054140365')
+    expect(idsOf(later.deadlines.sources)).toContain('LEGIARTI000042339455')
+    // A simplified publication did not exist for accounts filed before 24 May 2019
+    const old = buildApprovalPack(
+      contextFor('SAS', { today: '2019-05-20', fiscalYear: { id: 'fy18', year: 2018, startDate: '2018-01-01', endDate: '2018-12-31', isClosed: true } }),
+      ApprovalDetailsSchema.parse({ ...COMPLETE, meeting: { ...COMPLETE.meeting, date: '2019-05-02', convocationDate: '2019-04-10' }, approvedOn: '2019-05-02', filedOn: '2019-05-20', size: { category: 'medium', employees: 60 }, groupMember: false, confidentiality: 'simplified' }),
+    )
+    const simplified = old.confidentiality.choices.find((c) => c.value === 'simplified')!
+    expect(simplified.available).toBe(false)
+    expect(simplified.reason).toMatch(/24 mai 2019/)
+    expect(idsOf(old.documents.find((d) => d.id === 'confidentiality')!.sources)).toContain('LEGIARTI000031013036')
   })
 })

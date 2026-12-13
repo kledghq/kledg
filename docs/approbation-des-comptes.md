@@ -8,6 +8,8 @@ Kledg n'invente rien : une donnée que la loi exige et que Kledg ne connaît pas
 
 Textes vérifiés le 4 octobre 2026 sur la version consolidée du Code de commerce et du Code civil (données Légifrance du 1er octobre 2026).
 
+Chaque article est cité avec un lien vers une version datée (identifiant LEGIARTI). Quatre articles dont les versions successives changent la règle appliquée sont cités dans la version en vigueur au jour lu (`sourceOn`, `lib/approval/sources.ts`) : L223-27 (consultation écrite sur les comptes depuis le 14 septembre 2024) et L225-98 (majorité des voix exprimées depuis le 21 juillet 2019) au jour de la décision ; L232-1 (contenu du rapport depuis 2025, dispense des micro-entreprises, mécénat depuis 2027) au jour où le rapport est établi ; L232-25 (publication simplifiée des moyennes entreprises depuis le 24 mai 2019) au jour du dépôt. S'y ajoutent L223-42, L225-248 et D123-200 (voir plus bas). Les autres articles gardent leur version actuelle : leurs versions tenues par `@kledg/law` disent la même chose pour la règle appliquée (L223-26, L225-100, L232-22, L232-23 : rapport de durabilité et sociétés cotées ; L223-29, L223-30, L227-9 : phrase sur la nullité ; L232-10 : même prélèvement ; C. civ. art. 1853 : voie électronique).
+
 ## Selon la forme juridique
 
 | Forme | Qui décide | Dirigeant | Délai d'approbation | Majorité | Registre | Dépôt au greffe |

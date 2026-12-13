@@ -28,7 +28,7 @@ import { approvalRegime, decisionTitle, defaultDecisionMode, unsupportedReason, 
 import type { ApprovalDetails, AttendanceStatus, ConfidentialityOption, ResolutionId } from './schemas'
 import { equityBelowHalfCapital, type EquityAlert } from './equity'
 import { fiscalYearMonths, proposeCategory, SIZE_LABELS, type SizeCategory } from './size'
-import { SOURCES, type LegalSource } from './sources'
+import { SOURCES, sourcesOn, type LegalSource, type SourceDayKind } from './sources'
 import { eur } from './documents/model'
 import { extraordinaryOutcome, voteOutcome, type VoteContext, type VoteOutcome } from './votes'
 
@@ -221,7 +221,10 @@ const SIZE_RANK: Record<SizeCategory, number> = { micro: 0, small: 1, medium: 2,
  */
 export const MICRO_REPORT_NOT_EXEMPT = { from: '2025-01-01', to: '2025-05-02' } as const
 
-function confidentialityChoices(category: SizeCategory | null, details: ApprovalDetails, context: ApprovalContext): ConfidentialityChoice[] {
+/** First day a medium company may ask for the simplified publication of its balance sheet and annex (C. com. L232-25 al. 3, LEGIARTI000038611013, loi n° 2019-486). */
+export const SIMPLIFIED_PUBLICATION_FROM = '2019-05-24'
+
+function confidentialityChoices(category: SizeCategory | null, details: ApprovalDetails, context: ApprovalContext, filingDay: string): ConfidentialityChoice[] {
   const excluded = details.excludedEntity
   const choice = (value: ConfidentialityOption, label: string, why: string | null): ConfidentialityChoice => ({ value, label, available: why === null, reason: why })
   // L232-25: the definitions nest (a micro-entreprise also "répond à la définition des petites entreprises" of L123-16,
@@ -245,7 +248,14 @@ function confidentialityChoices(category: SizeCategory | null, details: Approval
       notCategory('micro') ?? excludedWhy ?? (context.company.isHolding ? 'Exclu pour une société dont l’activité consiste à gérer des titres de participations ou des valeurs mobilières.' : null),
     ),
     choice('income_statement', 'Compte de résultat non publié (petite entreprise)', notCategory('small') ?? excludedWhy ?? group),
-    choice('simplified', 'Bilan et annexe publiés sous forme simplifiée (moyenne entreprise)', notCategory('medium') ?? excludedWhy ?? group),
+    choice(
+      'simplified',
+      'Bilan et annexe publiés sous forme simplifiée (moyenne entreprise)',
+      (filingDay < SIMPLIFIED_PUBLICATION_FROM ? 'La publication simplifiée n’existe que pour les comptes déposés depuis le 24 mai 2019 (C. com. art. L. 232-25, al. 3).' : null) ??
+        notCategory('medium') ??
+        excludedWhy ??
+        group,
+    ),
   ]
 }
 
@@ -521,7 +531,14 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (priorDividendsRequired && details.priorDividends == null) missingReport.push('Dividendes des trois exercices précédents (CGI art. 243 bis)')
   if (allowanceSplitMissing) missingReport.push(allowanceSplitMissing)
 
-  const choices = regime ? confidentialityChoices(category, details, context) : []
+  // The version of the dated articles (sources.ts, DATED_VERSIONS) is read on the day of the decision, of the report or of the filing
+  const sourceDays: Record<SourceDayKind, string> = {
+    decision: details.meeting.date ?? details.approvedOn ?? context.today,
+    report: reportDay,
+    filing: details.filedOn ?? details.approvedOn ?? details.meeting.date ?? context.today,
+  }
+  const dated = (sources: readonly LegalSource[]) => uniqueSources(sourcesOn(sources, sourceDays))
+  const choices = regime ? confidentialityChoices(category, details, context, sourceDays.filing) : []
   const chosen = details.confidentiality
   const chosenChoice = choices.find((c) => c.value === chosen)
   const missingConfidentiality = [...missingCommon, ...missingOfficers]
@@ -710,7 +727,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       required: reportRequired,
       produced: reportProduced,
       reason: reportReason,
-      sources: reportRequired === true && commercialReport ? [...reportSources, SOURCES.L233_6] : reportSources,
+      sources: dated(reportRequired === true && commercialReport ? [...reportSources, SOURCES.L233_6] : reportSources),
       patronage: patronageItem,
       intangibleResources: intangibleItem,
     },
@@ -722,10 +739,10 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       convocation,
       filing,
       filingBasis: filing ? (details.approvedOn ? 'approval' : 'deadline') : null,
-      sources: regime ? uniqueSources([...regime.sources, ...regime.filing.sources]) : [],
+      sources: regime ? dated([...regime.sources, ...regime.filing.sources]) : [],
     },
-    documents,
-    publication: { required: Boolean(regime?.filing.required), items, notes },
+    documents: documents.map((d) => ({ ...d, sources: dated(d.sources) })),
+    publication: { required: Boolean(regime?.filing.required), items: items.map((i) => ({ ...i, sources: dated(i.sources) })), notes },
     equityAlert,
     warnings,
   }
