@@ -18,11 +18,16 @@
 
 import {
   accountsConfidentiality,
+  accountsFilingSanction,
   civilCompanyWrittenConsultation,
   conveningDelay,
+  corporateGovernanceReport,
   corporateTaxLiability,
+  dividendAbatementEligibility,
+  equityBelowHalfPublicity,
   filingWorthApproval,
   managementReport,
+  paymentDelaysReport,
   priorDividendsRecall,
   saMeetingTellers,
   sarlRemoteParticipantsCounted,
@@ -231,6 +236,21 @@ export function reportDayOf(context: Pick<ApprovalContext, 'today' | 'fiscalYear
 
 /** The convening rule of each form with an assembly (conveningDelay of @kledg/law); none for a SAS (statuts). */
 const CONVENING_FORM: Partial<Record<ApprovalRegime['form'], 'sarl' | 'sa' | 'civile'>> = { SARL: 'sarl', SA: 'sa', SCI: 'civile' }
+
+/**
+ * What a missing filing exposes to (accountsFilingSanction of @kledg/law,
+ * C. com. R247-3 and L123-5-1), read on `asOf`, the filing deadline.
+ */
+function filingSanctionNote(asOf: string): string {
+  const first = accountsFilingSanction({ asOf, filingMissing: true })
+  const again = accountsFilingSanction({ asOf, filingMissing: true, recidivism: true })
+  if (!first.applicable || !again.applicable) return `Kledg ne connaît pas les sanctions du défaut de dépôt en vigueur le ${longDate(asOf)}\u00a0: vérifiez-les.`
+  const fine = first.fifthClassContravention
+    ? `de l'amende des contraventions de la cinquième classe (${eur(first.maximumFineCents)} au plus, ${eur(again.maximumFineCents)} en cas de récidive)`
+    : `d'une amende de ${eur(first.maximumFineCents)} au plus`
+  const injunction = first.injunctionPossible ? ' et peut donner lieu à une injonction de déposer sous astreinte' : ''
+  return `Un défaut de dépôt est puni ${fine}${injunction} (${first.sources.map((source) => source.label).join(', ')}).`
+}
 
 /** "30 juin 2026" from yyyy-mm-dd. */
 export function longDate(iso: string): string {
@@ -628,10 +648,16 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (priorDividendsRequired && details.priorDividends == null) missingDecision.push(`Dividendes des ${recalledExercices} (CGI art. 243 bis)`)
   // CGI art. 243 bis: the recall splits each dividend between the income eligible to the 40 % allowance and the rest.
   // Minutes already approved keep the wording they were adopted with.
-  // Asked of the companies under corporate tax: the distributions of the others are not eligible (CGI art. 158, 3, 2°).
-  // LAW-MISSING: the 40 % allowance only for distributions of companies at the IS, CGI art. 158, 3, 2° and 243 bis
+  // Asked when the company's distributions may be eligible (dividendAbatementEligibility of @kledg/law, CGI art. 158, 3, 2°
+  // and 3°): a company not liable to corporate tax distributes no eligible income. Kledg's companies have their seat in
+  // France and the dividends recalled were decided by the associés.
+  const allowance = dividendAbatementEligibility({ asOf: end, distributorLiableToCorporateTax: subjectToCorporateTax, seatInEuOrConventionState: true, regularDecision: true })
+  if (priorDividendsRequired && !allowance.applicable) {
+    warnings.push(`Kledg ne connaît pas la rédaction de l’article 158 du CGI en vigueur le ${longDate(end)}\u00a0: vérifiez si les dividendes ouvrent droit à l’abattement.`)
+  }
+  const allowanceEligible = !allowance.applicable || allowance.eligible
   const allowanceSplitMissing =
-    priorDividendsRequired && subjectToCorporateTax && !details.approvedOn && (details.priorDividends ?? []).some((d) => d.amountCents > 0 && d.eligibleCents == null)
+    priorDividendsRequired && allowanceEligible && !details.approvedOn && (details.priorDividends ?? []).some((d) => d.amountCents > 0 && d.eligibleCents == null)
       ? `Part des dividendes des exercices précédents éligible à l’abattement de ${allowanceRate} (CGI art. 243 bis)`
       : null
   if (allowanceSplitMissing) missingDecision.push(allowanceSplitMissing)
@@ -812,10 +838,21 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     if (details.hasAuditor) items.push({ text: 'Rapport du commissaire aux comptes sur les comptes annuels.', sources: regime.filing.sources })
     if (chosen !== 'none') items.push({ text: chosen === 'simplified' ? 'Déclaration de publication simplifiée.' : 'Déclaration de confidentialité.', sources: [SOURCES.L232_25, SOURCES.R123_111_1] })
     if (continuation) {
+      // Publicity of the decision (equityBelowHalfPublicity of @kledg/law, C. com. R223-36 for a SARL, R225-166 for an SA or SAS)
+      const publicityForm = regime.form === 'SARL' || regime.form === 'EURL' ? 'SARL' : regime.form === 'SA' ? 'SA' : 'SAS'
+      const publicity = equityBelowHalfPublicity({ asOf: decisionDay, form: publicityForm, equityBelowHalfCapital: true })
+      const formalities = publicity.applicable
+        ? [
+            publicity.filingAtGreffe ? 'dépôt au greffe' : null,
+            publicity.legalNotice ? "avis dans un journal d'annonces légales" : null,
+            publicity.rcsRegistration ? 'inscription au registre du commerce et des sociétés' : null,
+          ].filter((f): f is string => f !== null)
+        : []
       items.push({
-        // LAW-MISSING: filing and publication within the month of the decision on an early dissolution, C. com. R223-36 and R225-166
-        text: "Décision sur la dissolution anticipée (capitaux propres inférieurs à la moitié du capital) : dépôt au greffe et avis dans un journal d'annonces légales, dans le mois qui suit la décision.",
-        sources: equityAlert?.sources ?? (regime.form === 'SARL' || regime.form === 'EURL' ? [SOURCES.L223_42] : [SOURCES.L225_248]),
+        text: publicity.applicable
+          ? `Décision sur la dissolution anticipée (capitaux propres inférieurs à la moitié du capital)\u00a0: ${formalities.join(', ')}.`
+          : `Décision sur la dissolution anticipée (capitaux propres inférieurs à la moitié du capital)\u00a0: Kledg ne connaît pas les formalités de publicité en vigueur le ${longDate(decisionDay)}, vérifiez-les.`,
+        sources: [...(equityAlert?.sources ?? (publicityForm === 'SARL' ? [SOURCES.L223_42] : [SOURCES.L225_248])), ...(publicity.applicable ? publicity.sources : [])],
       })
     }
     items.push({
@@ -836,8 +873,7 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
       reportFiledLaw?.managementReportFiled
         ? `Le rapport de gestion est déposé avec les comptes (${reportFiledLaw.sources.map((source) => source.label).join(', ')}).`
         : `Le rapport de gestion n'est pas déposé${reportFiledLaw ? ` (${reportFiledLaw.sources.map((source) => source.label).join(', ')})` : ''}, sauf par une société soumise à la publication d'informations en matière de durabilité (C. com. art. L. 232-6-3 ou L. 233-28-4)\u00a0: il est tenu à la disposition de toute personne qui en fait la demande.`,
-      // LAW-MISSING: fines and injunction for a missing filing, C. com. R247-3 and L123-5-1 (accountsFilingSanction comes in a later release)
-      "Un défaut de dépôt est puni de l'amende des contraventions de la cinquième classe (C. com. art. R. 247-3) et peut donner lieu à une injonction sous astreinte (art. L. 123-5-1).",
+      filingSanctionNote(filing ?? end),
     )
     if (regime.filingWorthApproval) notes.push(filingWorthApprovalNote(regime, end))
   } else if (regime) {
@@ -887,9 +923,12 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (approvalDeadline && !details.approvedOn && context.today > approvalDeadline) warnings.push(`Le délai d'approbation est dépassé depuis le ${longDate(approvalDeadline)}.`)
   const approval = resolutions.find((r) => r.id === 'approval')
   if (approval?.outcome.adopted === false) warnings.push("Les comptes ne sont pas approuvés : la délibération de refus est à déposer au greffe dans le même délai.")
-  if (reportProduced && details.hasAuditor && regime?.form !== 'SCI') {
-    // LAW-MISSING: payment delays in the management report of an audited company, C. com. L441-14 and D441-6
-    warnings.push("Le rapport de gestion d'une société dont les comptes sont certifiés indique les délais de paiement des fournisseurs et des clients (C. com. art. L. 441-14 et D. 441-6) : ajoutez ce tableau, Kledg ne le génère pas encore.")
+  // Payment delays in the management report of a company whose accounts are certified (paymentDelaysReport of @kledg/law, C. com. L441-14, D441-6)
+  const paymentDelays = reportProduced && regime?.form !== 'SCI' ? paymentDelaysReport({ asOf: end, certifiedAccounts: details.hasAuditor === true }) : null
+  if (paymentDelays?.applicable && paymentDelays.required) {
+    warnings.push(
+      `Le rapport de gestion d'une société dont les comptes sont certifiés indique les délais de paiement des fournisseurs et des clients (${paymentDelays.sources.map((source) => source.label).join(', ')})\u00a0: ajoutez ce tableau, Kledg ne le génère pas encore.`,
+    )
   }
   const saysNone = (text: string | null) => text !== null && /^\s*aucun/i.test(text)
   const donations = context.figures.donationsCents ?? 0
@@ -907,8 +946,15 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
     warnings.push(`Le rapport de gestion ne mentionne aucune prise de participation alors que ${eur(stakesBooked)} sont portés au débit des comptes 261 et 266 sur l'exercice : une participation de plus du vingtième du capital d'une société française se mentionne (C. com. art. L. 233-6).`)
   }
   if (equityAlert) warnings.push(equityAlert.message)
-  // LAW-MISSING: corporate governance report of an SA, C. com. L225-37
-  if (regime?.form === 'SA') warnings.push("Une SA établit aussi le rapport sur le gouvernement d'entreprise (C. com. art. L. 225-37), que Kledg ne génère pas.")
+  // Corporate governance report of an SA with a conseil d'administration, the SA Kledg supports (corporateGovernanceReport of @kledg/law, C. com. L225-37)
+  const governance = regime?.form === 'SA' ? corporateGovernanceReport({ asOf: decisionDay, boardOfDirectors: true }) : null
+  if (governance?.applicable && governance.required) {
+    warnings.push(
+      `Une SA établit aussi le rapport sur le gouvernement d'entreprise (${governance.sources.map((source) => source.label).join(', ')})${governance.mayBeSectionOfManagementReport ? ', qui peut être une section du rapport de gestion' : ''}\u00a0: Kledg ne le génère pas.`,
+    )
+  } else if (governance && !governance.applicable) {
+    warnings.push(`Kledg ne connaît pas la rédaction de l’article L. 225-37 du Code de commerce en vigueur le ${longDate(decisionDay)}\u00a0: vérifiez si la société établit un rapport sur le gouvernement d'entreprise.`)
+  }
   if (proposal.notice) warnings.push(proposal.notice)
   // L123-16 before 31 May 2019: no medium companies, above the small thresholds a company is large (D123-200 of 2014)
   if (category === 'medium' && !mediumCategoryExists(context.fiscalYear.startDate)) {

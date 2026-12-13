@@ -33,7 +33,7 @@
  * of guessing.
  */
 
-import { accountsFiling, civilCompanyAccountsDocuments, civilCompanyManagementReport, conveningDelay, sarlMeetingDocuments } from '@kledg/law'
+import { accountsFiling, civilCompanyAccountsDocuments, civilCompanyManagementReport, conveningDelay, sarlMeetingDocuments, soleAssociate } from '@kledg/law'
 import { SOURCES, type LegalSource } from './sources'
 
 export const APPROVAL_FORMS = ['SARL', 'EURL', 'SAS', 'SASU', 'SA', 'SCI'] as const
@@ -319,17 +319,21 @@ export function unsupportedReason(legalType: string | null | undefined): string 
  * The approval regime of a company on the approval day (the meeting or
  * decision day, else today): the filing, the convocation delays and the
  * management report of a société civile are read on it. A SARL or SAS
- * recorded with a single associé is treated as unipersonnelle (EURL, SASU):
- * the law then applies the sole partner rules (L223-31, L227-9), whatever
- * the type selected.
+ * whose recorded associés make an associé unique (soleAssociate of
+ * @kledg/law, C. com. L223-1 and L227-1) is treated as unipersonnelle (EURL,
+ * SASU): the sole partner rules apply (L223-31, L227-9), whatever the type
+ * selected. SELARL reads as SARL and SELAS as SAS (loi n° 90-1258, Kledg's
+ * reading: not in @kledg/law).
  */
-// LAW-MISSING: a SARL or SAS with one associé follows the sole partner rules (EURL, SASU), C. com. L223-31 and L227-9
 export function approvalRegime(legalType: string | null | undefined, asOf: string, holderCount?: number): ApprovalRegime | null {
   const base = legalType ? FORM_OF[legalType] : undefined
   if (!base) return null
   let form = base
-  if (holderCount === 1 && form === 'SARL') form = 'EURL'
-  if (holderCount === 1 && form === 'SAS') form = 'SASU'
+  if (holderCount !== undefined && holderCount > 0 && (form === 'SARL' || form === 'SAS')) {
+    const sole = soleAssociate({ asOf, form, associates: holderCount })
+    if (!sole.applicable) throw new Error(`No version of C. com. L223-1 / L227-1 held on ${asOf}`)
+    if (sole.soleAssociate) form = form === 'SARL' ? 'EURL' : 'SASU'
+  }
   return { ...regimes(asOf)[form], legalType: legalType as string }
 }
 
