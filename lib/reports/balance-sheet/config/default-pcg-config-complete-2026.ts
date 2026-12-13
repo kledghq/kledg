@@ -222,6 +222,8 @@ export const COMPLETE_BALANCE_SHEET_CONFIG_2026: DefaultBalanceSheetConfigEntry[
             formCode: 'AN',
             amortissementFormCode: 'AO',
             accountCodes: ['211', '212'],
+            // 2811 left the chart with règlement ANC n° 2022-06 (art. 1121-1: 281 starts at 2812);
+            // it stays here for charts of fiscal years opened before 1 January 2025
             amortissementAccountCodes: ['2811', '2911', '2812', '2912'],
             balanceType: 'debit',
             displayType: 'brut_amort_net',
