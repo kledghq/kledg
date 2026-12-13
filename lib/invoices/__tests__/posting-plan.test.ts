@@ -10,9 +10,10 @@
 
 import { describe, expect, it } from 'vitest'
 import { computeInvoiceTotals, formatVatRate } from '../amounts'
-import { planInvoiceEntry, vatAccountsNeeded, type PlanInput, type PlanLine } from '../posting-plan'
+import { vatDeductionRule } from '@kledg/law'
+import { fixedAssetsPartOfTransfer, pendingPurchaseVatWeights, planInvoiceEntry, vatAccountsNeeded, type PlanInput, type PlanLine } from '../posting-plan'
 
-const VAT = { deductible: 'acc-44566', deductibleFixedAssets: 'acc-44562', deductiblePending: 'acc-44588', collected: 'acc-44571', collectedPending: 'acc-44574', collectedOss: 'acc-44579' }
+const VAT = { deductible: 'acc-44566', deductibleFixedAssets: 'acc-44562', deductiblePending: 'acc-44588', deductibleFixedAssetsPending: 'acc-44588', collected: 'acc-44571', collectedPending: 'acc-44574', collectedOss: 'acc-44579' }
 
 function input(direction: 'SALE' | 'PURCHASE', lines: Array<Omit<PlanLine, 'totalExclTaxCents'> & { quantity: number; unitPriceCents: number }>, over: Partial<PlanInput> = {}): PlanInput {
   const totals = computeInvoiceTotals(lines.map((l) => ({ quantityThousandths: l.quantity * 1000, unitPriceCents: l.unitPriceCents, vatRateBp: l.vatRateBp })))
@@ -119,6 +120,60 @@ describe('fixed asset VAT (44562)', () => {
   it('asks only for the VAT accounts the invoice uses', () => {
     const data = input('PURCHASE', [{ label: 'Ordinateur', quantity: 1, unitPriceCents: 1000, vatRateBp: 2000, accountId: 'acc-2183', nature: 'GOODS', fixedAsset: true }])
     expect(vatAccountsNeeded(data)).toEqual(['deductibleFixedAssets'])
+  })
+  // CGI art. 271, I, 2 with 269, 2, c (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053545646,
+  // https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827); CIBS art. L222-2 and L214-6 from 2027
+  describe('a fixed asset that is a service', () => {
+    const software = { label: 'Logiciel sur mesure', quantity: 1, unitPriceCents: 3_000_000_000, vatRateBp: 2000, accountId: 'acc-205', nature: 'SERVICES' as const, fixedAsset: true }
+    const computer = { label: 'Ordinateur', quantity: 1, unitPriceCents: 100_000, vatRateBp: 2000, accountId: 'acc-2183', nature: 'GOODS' as const, fixedAsset: true }
+    const fees = { label: 'Honoraires', quantity: 1, unitPriceCents: 50_000, vatRateBp: 2000, accountId: 'acc-6226', nature: 'SERVICES' as const, fixedAsset: false }
+
+    it('follows the law: a service is deductible on payment, a good on delivery, on both sides of 2027-01-01', () => {
+      for (const asOf of ['2026-12-31', '2027-01-01']) {
+        expect(vatDeductionRule({ asOf, operation: 'services' })).toMatchObject({ applicable: true, deductibleOn: 'payment' })
+        expect(vatDeductionRule({ asOf, operation: 'services', supplierDebitsOption: true })).toMatchObject({ applicable: true, deductibleOn: 'invoice' })
+        expect(vatDeductionRule({ asOf, operation: 'goods' })).toMatchObject({ applicable: true, deductibleOn: 'supply' })
+      }
+    })
+
+    it('waits in 44588 until the payment, the good of the same invoice on 44562 at once (amounts above 2^31 cents)', () => {
+      const data = input('PURCHASE', [software, computer, fees])
+      expect(vatAccountsNeeded(data).sort()).toEqual(['deductibleFixedAssets', 'deductibleFixedAssetsPending', 'deductiblePending'])
+      const plan = planInvoiceEntry(data)
+      const accounts = byAccount(plan.lines)
+      // 20 % of 30 001 500,00: 6 000 300,00, split by base
+      expect(accounts['acc-44562'].debit).toBe(20_000)
+      expect(accounts['acc-44588'].debit).toBe(600_000_000 + 10_000)
+      expect(plan.pendingVatCents).toBe(600_010_000)
+      expect(plan.pendingFixedAssetsVatCents).toBe(600_000_000)
+      expect(plan.lines.find((l) => l.vat === 'deductibleFixedAssetsPending')?.description).toContain('sur immobilisations en attente de paiement')
+      expect(sum(plan.lines, 'debitCents')).toBe(sum(plan.lines, 'creditCents'))
+    })
+
+    it('is deducted on the invoice, on 44562, when the supplier opted for debits', () => {
+      const plan = planInvoiceEntry(input('PURCHASE', [software], { supplierVatOnDebits: true }))
+      expect(byAccount(plan.lines)['acc-44562'].debit).toBe(600_000_000)
+      expect(plan.pendingVatCents).toBe(0)
+    })
+
+    it('splits the VAT a payment moves between 44562 and 44566, the last payment taking the rest', () => {
+      const lines = input('PURCHASE', [{ ...software, unitPriceCents: 100_000 }, computer, { ...fees, unitPriceCents: 33_333 }]).lines
+      const weights = pendingPurchaseVatWeights(lines)
+      // The good is not waiting: 200,00 of fixed assets, 66,67 of other services
+      expect(weights).toEqual({ fixedAssets: 20_000, other: 6_667 })
+      const pendingCents = 26_667
+      const first = fixedAssetsPartOfTransfer({ weights, pendingCents, shareCents: 8_889, movedFixedAssetsCents: 0, last: false })
+      const second = fixedAssetsPartOfTransfer({ weights, pendingCents, shareCents: 8_889, movedFixedAssetsCents: first, last: false })
+      const last = fixedAssetsPartOfTransfer({ weights, pendingCents, shareCents: 8_889, movedFixedAssetsCents: first + second, last: true })
+      expect(first + second + last).toBe(20_000)
+      expect([first, second]).toEqual([6_667, 6_667])
+      // A credit note moves the other way
+      expect(fixedAssetsPartOfTransfer({ weights, pendingCents: -pendingCents, shareCents: -pendingCents, movedFixedAssetsCents: 0, last: true })).toBe(-20_000)
+      // No fixed asset among the services: all of it to 44566
+      expect(fixedAssetsPartOfTransfer({ weights: { fixedAssets: 0, other: 500 }, pendingCents: 500, shareCents: 500, movedFixedAssetsCents: 0, last: true })).toBe(0)
+      // Above 2^31 cents
+      expect(fixedAssetsPartOfTransfer({ weights: { fixedAssets: 600_000_000, other: 10_000 }, pendingCents: 600_010_000, shareCents: 600_010_000, movedFixedAssetsCents: 0, last: true })).toBe(600_000_000)
+    })
   })
 })
 

@@ -43,7 +43,7 @@ import { accountByRoot } from './ledger-accounts'
 import { INVOICE_NOT_FOUND, lockInvoice } from './manage-invoices.service'
 import { VAT_ACCOUNT_ROOTS } from './post-invoice.service'
 import { checkApprovedState } from '@/lib/approved-state/guard'
-import { createVatTransfer, movedVatCents, pendingVatOf, pendingVatRoot } from './vat-transfer'
+import { createVatTransfer, fixedAssetsPartInTx, movedVatCents, pendingVatOf, pendingVatRoot } from './vat-transfer'
 
 type Db = Prisma.TransactionClient | typeof prisma
 
@@ -75,6 +75,8 @@ async function loadSettlement(db: Db, companyId: string, invoiceId: string) {
         select: {
           id: true,
           status: true,
+          date: true,
+          fiscalYearId: true,
           lines: {
             select: {
               id: true,
@@ -272,16 +274,23 @@ export async function recordInvoicePayment(
     // VAT due or deductible on payment: move the VAT of this payment (44574 to 44571, or 44588 to 44566), in the payment's fiscal year.
     let vatTransferEntryId: string | null = null
     if (pendingVatCents !== 0) {
-      const movedCents = await movedVatCents(
-        tx,
-        invoice.direction,
-        invoice.payments.map((p) => p.vatTransferEntryId).filter((id): id is string => !!id),
-      )
-      const share =
-        amountCents === remaining
-          ? pendingVatCents - movedCents
-          : Number((BigInt(pendingVatCents) * BigInt(2 * amountCents) + BigInt(totalCents)) / BigInt(2 * totalCents))
-      if (share !== 0) vatTransferEntryId = await createVatTransfer(tx, companyId, line.accountingEntry, { number: invoice.number ?? '', direction: invoice.direction }, share)
+      const transferEntryIds = invoice.payments.map((p) => p.vatTransferEntryId).filter((id): id is string => !!id)
+      const movedCents = await movedVatCents(tx, invoice.direction, transferEntryIds)
+      const last = amountCents === remaining
+      const share = last
+        ? pendingVatCents - movedCents
+        : Number((BigInt(pendingVatCents) * BigInt(2 * amountCents) + BigInt(totalCents)) / BigInt(2 * totalCents))
+      if (share !== 0) {
+        // The part of fixed assets that are services goes to 44562 (posting-plan.ts)
+        const fixedAssetsCents = await fixedAssetsPartInTx(tx, invoice, { pendingCents: pendingVatCents, shareCents: share, transferEntryIds, last })
+        vatTransferEntryId = await createVatTransfer(
+          tx,
+          companyId,
+          line.accountingEntry,
+          { number: invoice.number ?? '', direction: invoice.direction, entry: invoice.entry, fixedAssetsCents },
+          share,
+        )
+      }
     }
 
     const payment = await tx.invoicePayment.create({

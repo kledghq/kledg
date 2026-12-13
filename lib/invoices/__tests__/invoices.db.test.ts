@@ -550,6 +550,67 @@ describe.skipIf(!available)('purchase and sales ledger (PostgreSQL)', () => {
       await tiersSvc.updateTiers(books.companyId, books.supplierId, { vatOnDebits: false })
     })
 
+    it('deducts the VAT of a fixed asset that is a service once paid: 44588 on the invoice, 44562 with the payments (CGI art. 271, I, 2 with 269, 2, c; GAPS 33)', async () => {
+      const invoice = await invoices.createInvoice(books.companyId, {
+        direction: 'PURCHASE',
+        tiersId: books.supplierId,
+        number: 'FA-G33',
+        issueDate: '2026-03-17',
+        typeCode: '380',
+        lines: [line('Logiciel sur mesure', '1', 100000, 2000, { accountCode: '2183' }), line('Formation', '1', 50000, 2000), line('Écran', '1', 30000, 2000, { accountCode: '2183', nature: 'GOODS' })],
+      })
+      const posted = await posting.postInvoice(books.companyId, invoice.id)
+      const lines = await entryLines(posted.entryId)
+      // The good: 60,00 on 44562 at once; the services wait: 200,00 (fixed asset) and 100,00
+      expect(lines.filter((l) => l.code === '445620').map((l) => l.debit)).toEqual(['60'])
+      expect(lines.filter((l) => l.code === '44588').map((l) => l.debit).sort()).toEqual(['100', '200'])
+      await svc.validateEntries(books.companyId, [posted.entryId])
+
+      // 2 160,00 in all: a first payment of a third, then the rest
+      const first = await payments.recordInvoicePayment(books.companyId, invoice.id, await books.payment('supplier', '2026-04-10', '720.00'), { now: NOW })
+      const firstMove = await entryLines(first.vatTransferEntryId!)
+      expect(firstMove).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ code: '445620', debit: '66.67' }),
+          expect.objectContaining({ code: '445660', debit: '33.33' }),
+          expect.objectContaining({ code: '44588', credit: '100' }),
+        ]),
+      )
+      const last = await payments.recordInvoicePayment(books.companyId, invoice.id, await books.payment('supplier', '2026-05-11', '1440.00'), { now: NOW })
+      const lastMove = await entryLines(last.vatTransferEntryId!)
+      expect(lastMove).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ code: '445620', debit: '133.33' }),
+          expect.objectContaining({ code: '445660', debit: '66.67' }),
+          expect.objectContaining({ code: '44588', credit: '200' }),
+        ]),
+      )
+    })
+
+    it('moves the VAT of a purchase paid before its invoice on the day of the invoice from 2027 only (CIBS art. L224-2; GAPS 39)', async () => {
+      const { transferDayOf } = await import('../vat-transfer')
+      const at = (day: string, fiscalYearId: string) => ({ date: new Date(`${day}T00:00:00Z`), fiscalYearId })
+      // 2027: the buyer does not hold the invoice on the day of the advance payment
+      expect(transferDayOf('PURCHASE', at('2027-01-20', 'fy27'), at('2027-02-10', 'fy27'))).toEqual(at('2027-02-10', 'fy27'))
+      // A payment of December 2026 for an invoice of January 2027: deductible in the invoice's year
+      expect(transferDayOf('PURCHASE', at('2026-12-20', 'fy26'), at('2027-01-05', 'fy27'))).toEqual(at('2027-01-05', 'fy27'))
+      // Paid on or after the invoice: the payment day
+      expect(transferDayOf('PURCHASE', at('2027-03-01', 'fy27'), at('2027-02-10', 'fy27'))).toEqual(at('2027-03-01', 'fy27'))
+      expect(transferDayOf('PURCHASE', at('2027-02-10', 'fy27'), at('2027-02-10', 'fy27'))).toEqual(at('2027-02-10', 'fy27'))
+      // Until 2026-12-31 the invoice is not a condition of the date (CGI art. 271, II): the payment day
+      expect(transferDayOf('PURCHASE', at('2026-03-05', 'fy26'), at('2026-03-20', 'fy26'))).toEqual(at('2026-03-05', 'fy26'))
+      // A sale is due on receipt, whatever the invoice (CGI art. 269, 2, c)
+      expect(transferDayOf('SALE', at('2027-01-20', 'fy27'), at('2027-02-10', 'fy27'))).toEqual(at('2027-01-20', 'fy27'))
+
+      // In the books, 2026: an advance payment of 5 March on an invoice of 20 March moves the VAT on 5 March
+      const invoice = await invoices.createInvoice(books.companyId, { direction: 'PURCHASE', tiersId: books.supplierId, number: 'FA-G39', issueDate: '2026-03-20', typeCode: '380', lines: [line('Honoraires', '1', 10000, 2000)] })
+      const posted = await posting.postInvoice(books.companyId, invoice.id)
+      await svc.validateEntries(books.companyId, [posted.entryId])
+      const paid = await payments.recordInvoicePayment(books.companyId, invoice.id, await books.payment('supplier', '2026-03-05', '120.00'), { now: NOW })
+      const transfer = await prisma.accountingEntry.findUniqueOrThrow({ where: { id: paid.vatTransferEntryId! } })
+      expect(transfer.date.toISOString().slice(0, 10)).toBe('2026-03-05')
+    })
+
     it('posts the VAT of services to 44571 at once with the option for debits', async () => {
       await vat.updateVatSettings(books.companyId, { servicesVatOnDebits: true })
       const { posted } = await postedSale('V21', 10000, 'SERVICES')

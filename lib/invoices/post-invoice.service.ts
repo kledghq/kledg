@@ -49,6 +49,8 @@ export const VAT_ACCOUNT_ROOTS: Record<VatAccountKey, { root: string; label: str
   collectedPending: { root: '44574', label: 'TVA collectée en attente d’encaissement' },
   collectedOss: { root: OSS_VAT_ACCOUNT, label: OSS_VAT_ACCOUNT_LABEL },
   deductiblePending: { root: '44588', label: 'TVA déductible en attente de paiement' },
+  // Same account: the VAT of a fixed asset that is a service waits there too, and moves to 44562 when paid
+  deductibleFixedAssetsPending: { root: '44588', label: 'TVA déductible en attente de paiement' },
 }
 
 /**
@@ -67,7 +69,7 @@ export async function pendingDeductibleAccountId(tx: Prisma.TransactionClient, c
  * 44579, the VAT due in another member state through the one-stop shop
  * (oss.ts).
  */
-export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'collectedOss'): Promise<string> {
+export async function openedVatAccountId(tx: Prisma.TransactionClient, companyId: string, fiscalYear: { id: string; year: number }, key: 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collectedOss'): Promise<string> {
   const { root, label } = VAT_ACCOUNT_ROOTS[key]
   const found = await loadRootAccount(tx, companyId, fiscalYear.id, root)
   if (found) return found.id
@@ -205,7 +207,7 @@ export async function postInvoice(companyId: string, invoiceId: string, options:
     for (const key of needed) {
       const { root, label } = VAT_ACCOUNT_ROOTS[key]
       vatAccounts[key] =
-        key === 'deductiblePending' || key === 'collectedOss'
+        key === 'deductiblePending' || key === 'deductibleFixedAssetsPending' || key === 'collectedOss'
           ? await openedVatAccountId(tx, companyId, fiscalYear, key)
           : (await accountByRoot(tx, companyId, fiscalYear, root, label)).id
     }

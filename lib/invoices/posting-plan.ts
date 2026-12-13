@@ -17,7 +17,19 @@
  *   of 4458 "taxes à régulariser ou en attente"), moved to 44566 when the
  *   payment is recorded or the invoice lettered (vat-transfer.ts), unless
  *   the supplier opted for debits (Tiers.vatOnDebits, a mention of its
- *   invoices). Fixed asset lines keep 44562 on the invoice (#120).
+ *   invoices). The rule is the same for a fixed asset that is a service
+ *   (software made to order, installation works): its VAT waits in 44588
+ *   too and moves to 44562 with the payment; a fixed asset that is a good
+ *   keeps 44562 on the invoice (CGI art. 269, 2, a: due on delivery).
+ *   Until 2026-12-31: CGI art. 271, I, 2
+ *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053545646)
+ *   with art. 269, 2, c
+ *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000044983827).
+ *   From 2027-01-01: CIBS art. L222-2
+ *   (https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054525181)
+ *   and L224-2 with L214-6; the first paragraph of CGI art. 269, 2, c stays
+ *   in force (ordonnance 2025-1247, art. 15). The rule is vatDeductionRule
+ *   of @kledg/law, compared in the tests.
  *   A company under the VAT franchise (CGI art. 293 B) deducts nothing: the
  *   VAT is part of the cost of each line. A partly exempt company deducts
  *   the share of its coefficient de déduction (CGI ann. II art. 205), the
@@ -46,9 +58,14 @@
  */
 
 import { ValidationError } from '@/lib/accounting/errors'
-import { allocateCents, formatVatRate, type VatBreakdownRow } from './amounts'
+import { allocateCents, formatVatRate, vatOnBaseCents, type VatBreakdownRow } from './amounts'
 
-export type VatAccountKey = 'deductible' | 'deductibleFixedAssets' | 'deductiblePending' | 'collected' | 'collectedPending' | 'collectedOss'
+/**
+ * `deductibleFixedAssetsPending` is the VAT of a fixed asset that is a
+ * service, waiting for its payment: it shares the account of
+ * `deductiblePending` (44588) and moves to 44562, not 44566, when paid.
+ */
+export type VatAccountKey = 'deductible' | 'deductibleFixedAssets' | 'deductiblePending' | 'deductibleFixedAssetsPending' | 'collected' | 'collectedPending' | 'collectedOss'
 
 export interface PlanLine {
   label: string
@@ -102,6 +119,56 @@ export interface PostingPlan {
   lines: PlannedLine[]
   /** VAT waiting for the payment: credited to 44574 (sale) or debited to 44588 (purchase). */
   pendingVatCents: number
+  /** Part of pendingVatCents that is the VAT of fixed assets (purchase): it moves to 44562 when paid. */
+  pendingFixedAssetsVatCents: number
+}
+
+/**
+ * Weights of the VAT of a purchase waiting for its payment, from its lines:
+ * the VAT of the services that are fixed assets and of the other services,
+ * each base at its rate. The move of a payment splits its VAT between 44562
+ * and 44566 in that proportion (vat-transfer.ts); the amounts posted may
+ * differ by the rounding of a coefficient de déduction, the proportion does
+ * not.
+ */
+export function pendingPurchaseVatWeights(lines: ReadonlyArray<Pick<PlanLine, 'totalExclTaxCents' | 'vatRateBp' | 'nature' | 'fixedAsset'>>): { fixedAssets: number; other: number } {
+  let fixedAssets = 0
+  let other = 0
+  for (const line of lines) {
+    if (line.nature !== 'SERVICES' || line.vatRateBp <= 0) continue
+    const vat = vatOnBaseCents(line.totalExclTaxCents, line.vatRateBp)
+    if (line.fixedAsset) fixedAssets += vat
+    else other += vat
+  }
+  return { fixedAssets, other }
+}
+
+/**
+ * Part of `shareCents` (VAT of a purchase moved out of 44588 by a payment)
+ * that goes to 44562: the share at the proportion of the fixed assets, or,
+ * for the payment that completes the invoice (`last`), what is left of the
+ * fixed assets' part of the whole pending VAT, so the parts sum to it.
+ * Signed like the share (a credit note is negative).
+ */
+export function fixedAssetsPartOfTransfer(input: {
+  weights: { fixedAssets: number; other: number }
+  pendingCents: number
+  shareCents: number
+  /** Already moved to 44562 by earlier payments. */
+  movedFixedAssetsCents: number
+  last: boolean
+}): number {
+  const { weights, pendingCents, shareCents } = input
+  if (weights.fixedAssets <= 0 || pendingCents === 0 || shareCents === 0) return 0
+  const sign = shareCents < 0 ? -1 : 1
+  const pair = [weights.fixedAssets, weights.other]
+  if (input.last) {
+    const whole = allocateCents(Math.abs(pendingCents), pair)[0] * (pendingCents < 0 ? -1 : 1)
+    const rest = whole - input.movedFixedAssetsCents
+    // Never more than the share, never on the other side
+    return sign * Math.min(Math.max(sign * rest, 0), Math.abs(shareCents))
+  }
+  return sign * allocateCents(Math.abs(shareCents), pair)[0]
 }
 
 function vatKeyOf(
@@ -110,13 +177,15 @@ function vatKeyOf(
 ): VatAccountKey {
   if (input.direction === 'SALE' && input.ossCountry) return 'collectedOss'
   if (input.direction === 'PURCHASE') {
-    if (line.fixedAsset) return 'deductibleFixedAssets'
-    return line.nature === 'SERVICES' && !input.supplierVatOnDebits ? 'deductiblePending' : 'deductible'
+    // A service is deductible once paid, a fixed asset included (CGI art. 271, I, 2 with 269, 2, c)
+    const pending = line.nature === 'SERVICES' && !input.supplierVatOnDebits
+    if (line.fixedAsset) return pending ? 'deductibleFixedAssetsPending' : 'deductibleFixedAssets'
+    return pending ? 'deductiblePending' : 'deductible'
   }
   return line.nature === 'SERVICES' && !input.servicesVatOnDebits ? 'collectedPending' : 'collected'
 }
 
-const PENDING_KEYS: ReadonlySet<VatAccountKey> = new Set(['collectedPending', 'deductiblePending'])
+const PENDING_KEYS: ReadonlySet<VatAccountKey> = new Set(['collectedPending', 'deductiblePending', 'deductibleFixedAssetsPending'])
 
 /** VAT accounts an invoice needs, to resolve before planning. */
 export function vatAccountsNeeded(
@@ -133,7 +202,7 @@ export function vatAccountsNeeded(
   return [...keys]
 }
 
-const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'collected', 'collectedPending', 'collectedOss']
+const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending', 'collected', 'collectedPending', 'collectedOss']
 
 export function planInvoiceEntry(input: PlanInput): PostingPlan {
   if (input.lines.length === 0) throw new ValidationError('La facture n’a aucune ligne : ajoutez au moins une ligne avant de la comptabiliser.')
@@ -161,6 +230,7 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
   const extraVat = new Array<number>(input.lines.length).fill(0)
   const vatLines: PlannedLine[] = []
   let pendingVatCents = 0
+  let pendingFixedAssetsVatCents = 0
   for (const row of input.breakdown) {
     if (row.vatCents === 0) continue
     const indexes = input.lines.map((line, i) => (line.vatRateBp === row.vatRateBp ? i : -1)).filter((i) => i >= 0)
@@ -187,10 +257,11 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
       const accountId = input.vatAccounts[key]
       if (!accountId) throw new ValidationError('Compte de TVA introuvable pour cette facture.')
       if (PENDING_KEYS.has(key)) pendingVatCents += amounts[k]
+      if (key === 'deductibleFixedAssetsPending') pendingFixedAssetsVatCents += amounts[k]
       vatLines.push({
         accountId,
         ...side(amounts[k], 'debit'),
-        description: `${input.description}, TVA ${key === 'collectedOss' ? `${input.ossCountry} ` : ''}${formatVatRate(row.vatRateBp)}${key === 'collectedPending' ? ' en attente d’encaissement' : key === 'deductiblePending' ? ' en attente de paiement' : key === 'collectedOss' ? ' (guichet unique)' : ''}`,
+        description: `${input.description}, TVA ${key === 'collectedOss' ? `${input.ossCountry} ` : ''}${formatVatRate(row.vatRateBp)}${key === 'collectedPending' ? ' en attente d’encaissement' : key === 'deductiblePending' ? ' en attente de paiement' : key === 'deductibleFixedAssetsPending' ? ' sur immobilisations en attente de paiement' : key === 'collectedOss' ? ' (guichet unique)' : ''}`,
         vat: key,
       })
     })
@@ -214,5 +285,5 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
   const debit = lines.reduce((sum, l) => sum + l.debitCents, 0)
   const credit = lines.reduce((sum, l) => sum + l.creditCents, 0)
   if (debit !== credit) throw new ValidationError('L’écriture de la facture ne serait pas équilibrée : corrigez ses montants.')
-  return { lines, pendingVatCents }
+  return { lines, pendingVatCents, pendingFixedAssetsVatCents }
 }
