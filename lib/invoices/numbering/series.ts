@@ -27,6 +27,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
+import { invoiceNumbering } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { dayToDate } from '@/lib/accounting/entry-date'
@@ -131,10 +132,12 @@ async function lockedCounter(tx: Prisma.TransactionClient, companyId: string, se
   return rows[0]
 }
 
-// LAW-MISSING: invoice numbers unique, chronological and continuous per series, CGI ann. II art. 242 nonies A, I, 2° and BOI-TVA-DECLA-30-20-20-10
 /**
  * Gives the next number of the series to a sales invoice being posted, in
- * the posting transaction `tx` (see the module header).
+ * the posting transaction `tx` (see the module header). The series stays
+ * chronological (invoiceNumbering of @kledg/law, CGI ann. II art. 242 nonies
+ * A, I, 7°): the invoice dated latest among those already numbered in the
+ * period comes right before this one, so a date before it is refused.
  */
 export async function assignSeriesNumber(tx: Prisma.TransactionClient, companyId: string, invoice: { id: string; typeCode: string; issueDay: string }): Promise<string> {
   await lockInvoiceNumbers(tx, companyId)
@@ -143,8 +146,7 @@ export async function assignSeriesNumber(tx: Prisma.TransactionClient, companyId
   const format = formatOf(settings, series)
   const period = await periodFor(tx, companyId, settings, invoice.issueDay)
 
-  // Chronological within the period: never a number after an invoice dated later.
-  const later = await tx.invoice.findFirst({
+  const latest = await tx.invoice.findFirst({
     where: {
       companyId,
       direction: 'SALE',
@@ -152,15 +154,21 @@ export async function assignSeriesNumber(tx: Prisma.TransactionClient, companyId
       numberAssignedAt: { not: null },
       id: { not: invoice.id },
       typeCode: { in: typeCodesOf(settings, series) },
-      issueDate: { gt: dayToDate(invoice.issueDay), ...(period.bounds ? { lte: dayToDate(period.bounds.end) } : {}) },
+      ...(period.bounds ? { issueDate: { gte: dayToDate(period.bounds.start), lte: dayToDate(period.bounds.end) } } : {}),
     },
     orderBy: { issueDate: 'desc' },
     select: { number: true, issueDate: true },
   })
-  if (later) {
-    throw new ConflictError(
-      `La facture n° ${later.number} du ${formatIsoDateFr(calendarDayOf(later.issueDate) as string)} est déjà numérotée : une facture datée du ${formatIsoDateFr(invoice.issueDay)} ne peut pas recevoir le numéro suivant (numérotation chronologique, CGI ann. II art. 242 nonies A). Datez-la du ${formatIsoDateFr(calendarDayOf(later.issueDate) as string)} au plus tôt.`,
-    )
+  const latestDay = latest ? (calendarDayOf(latest.issueDate) as string) : null
+  if (latest && latestDay) {
+    // Only the order of the dates is read: the counter gives the number right after the last one
+    const law = invoiceNumbering({ asOf: invoice.issueDay, numbers: [1, 2], issueDates: [latestDay, invoice.issueDay] })
+    if (!law.applicable) throw new ConflictError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(invoice.issueDay)}.`)
+    if (!law.chronological) {
+      throw new ConflictError(
+        `La facture n° ${latest.number} du ${formatIsoDateFr(latestDay)} est déjà numérotée : une facture datée du ${formatIsoDateFr(invoice.issueDay)} ne peut pas recevoir le numéro suivant (numérotation chronologique, CGI ann. II art. 242 nonies A, I, 7°). Datez-la du ${formatIsoDateFr(latestDay)} au plus tôt.`,
+      )
+    }
   }
 
   const counter = await lockedCounter(tx, companyId, settings, series, period)

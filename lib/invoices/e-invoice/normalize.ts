@@ -139,7 +139,7 @@ function documentLines(raw: RawEInvoice, rows: VatBreakdownRow[]): EInvoiceLine[
         : { label, quantityThousandths: 1000, unitPriceCents: net, vatRateBp: rate, totalExclTaxCents: net },
     )
   }
-  const bases = computeInvoiceTotals(lines).breakdown
+  const bases = computeInvoiceTotals(lines, raw.issueDate ?? undefined).breakdown
   const same = bases.length === rows.length && rows.every((row) => bases.some((b) => b.vatRateBp === row.vatRateBp && b.baseCents === row.baseCents))
   return same ? lines : null
 }

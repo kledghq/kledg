@@ -33,6 +33,7 @@
  *   (inCompany): the holding's context never writes there.
  */
 
+import { invoiceNumbering } from '@kledg/law'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
@@ -117,9 +118,13 @@ async function nextInvoiceNumber(db: Db, companyId: string, prefix: string, issu
     const day = calendarDayOf(r.issueDate)
     if (day && (!latest || day > latest.day)) latest = { number: r.number ?? '', day }
   }
-  if (latest && latest.day > issueDate) {
+  // Chronological series (invoiceNumbering of @kledg/law, CGI ann. II art. 242 nonies A, I, 7°): the invoice dated latest
+  // comes right before this one; only the order of the dates is read, the number is the next one by construction
+  const law = latest ? invoiceNumbering({ asOf: issueDate, numbers: [1, 2], issueDates: [latest.day, issueDate] }) : null
+  if (law && !law.applicable) throw new ConflictError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${formatIsoDateFr(issueDate)}.`)
+  if (latest && law?.applicable && !law.chronological) {
     throw new ConflictError(
-      `La facture n° ${latest.number} du ${formatIsoDateFr(latest.day)} est déjà émise : une facture datée du ${formatIsoDateFr(issueDate)} ne peut pas recevoir le numéro suivant (numérotation chronologique, CGI ann. II art. 242 nonies A). Datez-la du ${formatIsoDateFr(latest.day)} au plus tôt.`,
+      `La facture n° ${latest.number} du ${formatIsoDateFr(latest.day)} est déjà émise : une facture datée du ${formatIsoDateFr(issueDate)} ne peut pas recevoir le numéro suivant (numérotation chronologique, CGI ann. II art. 242 nonies A, I, 7°). Datez-la du ${formatIsoDateFr(latest.day)} au plus tôt.`,
     )
   }
   return `${stem}${String(last + 1).padStart(3, '0')}`

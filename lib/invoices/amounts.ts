@@ -8,7 +8,8 @@
  *    half away from zero ("arrondi commercial"). Quantities carry three
  *    decimals at most, unit prices two (cents).
  * 2. VAT is computed per rate, on the sum of the line totals at that rate,
- *    rounded to the cent the same way; never line by line. CGI ann. II
+ *    rounded to the cent the same way; never line by line (invoiceVatTotals
+ *    of @kledg/law). CGI ann. II
  *    art. 242 nonies A, I, 11° requires "par taux d'imposition, le total
  *    hors taxe et la taxe correspondante": the breakdown per rate is the
  *    legal amount, and rounding it once per rate keeps the VAT of the
@@ -21,6 +22,7 @@
  * touches an amount.
  */
 
+import { invoiceVatTotals } from '@kledg/law'
 import { frenchVatRatesOn, isFrenchVatRateOn, vatRatesOfTerritory, VAT_RATES_HELD_FROM } from './vat-rates'
 
 /** Today as a calendar day (UTC). */
@@ -105,7 +107,6 @@ export function lineTotalCents(quantityThousandths: number, unitPriceCents: numb
   return Number(divideRounded(BigInt(quantityThousandths) * BigInt(unitPriceCents), BigInt(1000)))
 }
 
-// LAW-MISSING: VAT computed once per rate on the base of the rate, rounded to the nearest cent (CGI ann. II art. 242 nonies A, I, 14°; BOI-TVA-DECLA-30-20-20-10)
 /** VAT in cents on a base at a rate (basis points), rounded half away from zero. */
 export function vatOnBaseCents(baseCents: number, rateBp: number): number {
   return Number(divideRounded(BigInt(baseCents) * BigInt(rateBp), BigInt(10000)))
@@ -145,14 +146,20 @@ export interface InvoiceTotals {
   totalInclTaxCents: number
 }
 
-/** Totals of an invoice under the rounding rule of this module. */
-export function computeInvoiceTotals(lines: readonly AmountLine[]): InvoiceTotals {
+/**
+ * Totals of an invoice issued on `issueDate` (today by default): line totals
+ * under the rounding rule of this module, then per rate the total HT and the
+ * VAT computed once on it (invoiceVatTotals of @kledg/law, CGI ann. II art.
+ * 242 nonies A, I, 11°). Throws for an issue date before the first wording
+ * @kledg/law holds.
+ */
+export function computeInvoiceTotals(lines: readonly AmountLine[], issueDate: string = today()): InvoiceTotals {
   const lineTotalsCents = lines.map((line) => lineTotalCents(line.quantityThousandths, line.unitPriceCents))
-  const bases = new Map<number, number>()
-  lines.forEach((line, index) => bases.set(line.vatRateBp, (bases.get(line.vatRateBp) ?? 0) + lineTotalsCents[index]))
-  const breakdown = [...bases.entries()]
-    .sort(([a], [b]) => b - a)
-    .map(([vatRateBp, baseCents]) => ({ vatRateBp, baseCents, vatCents: vatOnBaseCents(baseCents, vatRateBp) }))
+  const law = invoiceVatTotals({ issueDate, lines: lines.map((line, index) => ({ baseCents: lineTotalsCents[index], rate: line.vatRateBp / 10000 })) })
+  if (!law.applicable) throw new RangeError(`Kledg ne connaît pas la rédaction de l'article 242 nonies A de l'annexe II au CGI en vigueur le ${issueDate}.`)
+  const breakdown = law.perRate
+    .map((row) => ({ vatRateBp: Math.round(row.rate * 10000), baseCents: row.totalExclVatCents, vatCents: row.vatCents }))
+    .sort((a, b) => b.vatRateBp - a.vatRateBp)
   return totalsOfBreakdown(lineTotalsCents, breakdown)
 }
 
