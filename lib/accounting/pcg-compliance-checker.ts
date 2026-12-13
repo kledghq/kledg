@@ -104,9 +104,11 @@ export function checkPCGAccountStructureCompliance(): ComplianceCheckResult {
   }
 
   // Vérifier que les comptes de classe 2 ont leurs comptes d'amortissement (28XX) et dépréciations (29XX)
-  const class2Accounts = PCG_ACCOUNTS.filter(acc => acc.code.startsWith('2') && acc.code.length >= 3)
+  // Class 2 (PCG art. 1111-1) as accountNumber of @kledg/law reads it
+  const isClass2 = (code: string) => /^[1-9]\d*$/.test(code) && accountNumber(code).accountClass === 2
+  const class2Accounts = PCG_ACCOUNTS.filter(acc => isClass2(acc.code) && acc.code.length >= 3)
   // 28: depreciation of class 2 (PCG art. 1131-3, I); 29: its impairments (art. 1131-4, I), from accountNumber of @kledg/law
-  const groupOf = (code: string) => (code.length >= 2 && code.startsWith('2') ? accountNumber(code.slice(0, 2)).ending : null)
+  const groupOf = (code: string) => (code.length >= 2 && isClass2(code) ? accountNumber(code.slice(0, 2)).ending : null)
   const has28XX = PCG_ACCOUNTS.some(acc => groupOf(acc.code) === 'depreciation')
   const has29XX = PCG_ACCOUNTS.some(acc => groupOf(acc.code) === 'impairment')
   

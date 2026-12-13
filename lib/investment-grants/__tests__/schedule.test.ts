@@ -97,9 +97,11 @@ describe('tax spreading of the tenths (CGI art. 42 septies, 1)', () => {
   it('gives the gap with the books: a tenth to deduct in the grant year, a tenth to add back in the eleventh', () => {
     const gaps = [2026, 2027, 2035, 2036, 2037].map((y) => taxTransferGapCents(terms, fy(y), y === 2026 ? null : fy(y - 1), context))
     expect(gaps).toEqual([-100_000, 0, 0, 100_000, 0])
-    // The other spreadings are the same in the books and for tax
+    // Inalienability: thirds in the books (investmentGrantTransfer) and for tax (investmentGrantShare), each rounding its
+    // own shares to the cent: a cent apart in the second year, back together in the third
     const inalienable: GrantTerms = { amountCents: 100_000, spreading: 'INALIENABILITY', grantedOn: '2026-03-01', durationYears: 3 }
-    expect([2026, 2027, 2028].map((y) => taxTransferGapCents(inalienable, fy(y), y === 2026 ? null : fy(y - 1), context))).toEqual([0, 0, 0])
+    expect([2026, 2027, 2028].map((y) => taxTransferGapCents(inalienable, fy(y), y === 2026 ? null : fy(y - 1), context))).toEqual([0, -1, 1])
+    expect(taxCumulativeTransferCents(inalienable, fy(2028), context)).toBe(100_000)
   })
 
   it('adds back a tenth a year from the year after the grant, above 2^31 cents too (CGI art. 42 septies, 1)', () => {

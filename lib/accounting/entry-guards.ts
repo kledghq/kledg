@@ -22,7 +22,7 @@
  * 20261108090000_period_lock.
  */
 
-import { entryRecordingDate } from '@kledg/law'
+import { entryCanChange, entryRecordingDate } from '@kledg/law'
 import { ConflictError, NotFoundError, ValidationError } from './errors'
 import { isDayWithin, requireDay, type CalendarDay } from './entry-date'
 import { addIsoDays, calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
@@ -90,7 +90,10 @@ export function assertEntryWritableInFiscalYear(
     // A closed year is closed through its last day: an operation dated in it is recorded on the first day after it
     // (PCG art. 1031-4, entryRecordingDate), so nothing is written, changed or deleted in the year itself
     const recording = day ? entryRecordingDate({ operationDate: day, firstOpenDay: addIsoDays(end, 1) }) : null
-    if (action === 'delete' || !recording || recording.occurrenceDateRequired) {
+    // Every entry of a closed year is validated (the closing refuses drafts): a validated entry is never deleted (PCG
+    // art. 1031-3, entryCanChange)
+    const deleteRefused = action === 'delete' && !entryCanChange({ validated: true, computerised: true }).canDelete
+    if (deleteRefused || !recording || recording.occurrenceDateRequired) {
       throw new ConflictError(
         `L'exercice ${fiscalYear.year} est clôturé : aucune écriture ne peut y être ${ACTION_LABELS[action]}.`,
       )
