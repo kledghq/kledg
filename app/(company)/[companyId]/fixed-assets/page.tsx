@@ -57,6 +57,9 @@ interface FixedAsset {
   isFullyPaid?: boolean
   openingDepreciation?: number | string | null
   openingDepreciationDate?: string | null
+  acquiredUsed?: boolean
+  initialVat?: number | string | null
+  vatTaxationPercent?: number | null
   assetAccount?: { code: string; label: string }
   depreciationAccount?: { code: string; label: string }
   expenseAccount?: { code: string; label: string }
@@ -323,6 +326,9 @@ export default function FixedAssetsPage() {
           setFixedAssets([...fixedAssets, newAsset])
           setDialogOpen(false)
           toast.success('Immobilisation créée')
+          // Legal checks of the plan (lib/fixed-assets/plan-rules.ts): shown once, the asset is saved
+          const ruleWarnings = ((newAsset.pcgWarnings ?? []) as Array<{ code?: string; message: string }>).filter((w) => w.code?.startsWith('RULE-'))
+          for (const warning of ruleWarnings) toast.warning(warning.message, { duration: 15_000 })
         } else {
           const errorData = await response.json()
           setError(errorData.error || 'Erreur lors de la création')
@@ -622,6 +628,9 @@ export default function FixedAssetsPage() {
           isFullyPaid: editingAsset.isFullyPaid ?? false,
           openingDepreciation: editingAsset.openingDepreciation != null ? Number(editingAsset.openingDepreciation) : null,
           openingDepreciationDate: editingAsset.openingDepreciationDate ?? null,
+          acquiredUsed: editingAsset.acquiredUsed ?? false,
+          initialVat: editingAsset.initialVat != null ? Number(editingAsset.initialVat) : null,
+          vatTaxationPercent: editingAsset.vatTaxationPercent ?? null,
         } : null}
         accounts={accounts}
         submitting={submitting}

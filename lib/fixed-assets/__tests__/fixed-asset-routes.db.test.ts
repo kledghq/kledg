@@ -192,7 +192,42 @@ describe.skipIf(!available)('fixed asset routes', () => {
     expect(allowed.status).toBe(200)
     const shorter = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { depreciationDuration: '2' }, { id: ids.fixedAsset })
     expect(shorter.status).toBe(400)
+    // Already used when acquired: excluded from the declining method (same article, last paragraph)
+    const used = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), depreciationMethod: 'declining', depreciationDuration: 5, acquiredUsed: true })
+    expect(used.status).toBe(400)
+    expect((await used.json()).error).toMatch(/déjà usagé/)
+    const becomesUsed = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { acquiredUsed: true }, { id: ids.fixedAsset })
+    expect(becomesUsed.status).toBe(400)
     expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { depreciationMethod: 'linear' }, { id: ids.fixedAsset })).status).toBe(200)
+    // In linear, a used asset is recorded as such
+    const linearUsed = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { acquiredUsed: true }, { id: ids.fixedAsset })
+    expect(linearUsed.status).toBe(200)
+    expect((await linearUsed.json()).acquiredUsed).toBe(true)
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { depreciationMethod: 'declining' }, { id: ids.fixedAsset })).status).toBe(400)
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { acquiredUsed: false }, { id: ids.fixedAsset })).status).toBe(200)
+  })
+
+  it('warns on a new declining asset about the listed categories, and refuses a depreciable amount above the gross value (PCG art. 214-4)', async () => {
+    const created = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), label: 'Presse', depreciationMethod: 'declining', depreciationDuration: 5 })
+    expect(created.status).toBe(201)
+    const body = (await created.json()) as { id: string; pcgWarnings: Array<{ code: string; message: string }> }
+    expect(body.pcgWarnings.some((w) => w.code === 'RULE-CGI-ann-II-22' && w.message.includes('article 22'))).toBe(true)
+    await prisma.fixedAsset.delete({ where: { id: body.id } })
+    const above = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), amortizableAmount: 1200.01 })
+    expect(above.status).toBe(400)
+    expect((await above.json()).error).toMatch(/214-4/)
+    const patched = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { amortizableAmount: 999999 }, { id: ids.fixedAsset })
+    expect(patched.status).toBe(400)
+  })
+
+  it('records the VAT borne and its reference coefficients (CGI ann. II art. 207, V), whole percents from 0 to 100', async () => {
+    const saved = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { initialVat: '240,00', vatTaxationPercent: 80 }, { id: ids.fixedAsset })
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toMatchObject({ initialVat: '240', vatTaxationPercent: 80, vatLiabilityPercent: null, vatAdmissionPercent: null })
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { vatTaxationPercent: 101 }, { id: ids.fixedAsset })).status).toBe(400)
+    expect((await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { vatAdmissionPercent: 79.5 }, { id: ids.fixedAsset })).status).toBe(400)
+    const cleared = await call(routes.asset.PATCH, 'PATCH', `/api/fixed-assets/${ids.fixedAsset}`, { initialVat: null, vatTaxationPercent: null }, { id: ids.fixedAsset })
+    expect(await cleared.json()).toMatchObject({ initialVat: null, vatTaxationPercent: null })
   })
 
   it('takes the depreciation booked before Kledg for an older asset, and the year suggests only the rest (issue #30)', async () => {

@@ -36,6 +36,13 @@ const fixedAssetFields = {
   /** Depreciation booked before openingDepreciationDate, outside Kledg (an asset acquired before the first fiscal year in Kledg); null clears both. */
   openingDepreciation: numeric("Amortissements cumulés à l'ouverture"),
   openingDepreciationDate: text("Date des amortissements cumulés à l'ouverture"),
+  /** The asset was already used when the company acquired it: no declining depreciation (CGI ann. II art. 22). */
+  acquiredUsed: flag("Bien d'occasion"),
+  /** VAT borne on the acquisition and the reference coefficients of its deduction, whole percents (CGI ann. II art. 207, V); null clears. */
+  initialVat: numeric("TVA supportée à l'acquisition"),
+  vatLiabilityPercent: numeric("Coefficient d'assujettissement de référence"),
+  vatTaxationPercent: numeric('Coefficient de taxation de référence'),
+  vatAdmissionPercent: numeric("Coefficient d'admission de référence"),
 }
 
 /** POST /api/fixed-assets (the service names the missing required fields). */

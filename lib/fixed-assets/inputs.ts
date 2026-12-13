@@ -36,3 +36,11 @@ export function dateOf(value: string | Date | null | undefined, field: string): 
   if (Number.isNaN(date.getTime())) throw new ValidationError(`${field} invalide`)
   return date
 }
+
+/** A coefficient in whole percent, 0 to 100 (CGI ann. II art. 206: coefficients rounded up to the second decimal); null when empty. */
+export function wholePercent(value: number | string | null | undefined, field: string): number | null {
+  const n = decimalNumber(value, field)
+  if (n === null) return null
+  if (!Number.isInteger(n) || n > 100) throw new ValidationError(`${field} : un pourcentage entier de 0 à 100`)
+  return n
+}

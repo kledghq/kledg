@@ -37,6 +37,11 @@ const asset = {
   acquisitionEntryId: null,
   openingDepreciation: null,
   openingDepreciationDate: null,
+  acquiredUsed: false,
+  initialVat: null,
+  vatLiabilityPercent: null,
+  vatTaxationPercent: null,
+  vatAdmissionPercent: null,
   createdAt: day('2025-03-15'),
   updatedAt: day('2025-03-15'),
 } satisfies DepreciationStatusInput['fixedAsset']

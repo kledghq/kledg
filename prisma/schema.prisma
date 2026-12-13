@@ -987,6 +987,18 @@ model FixedAsset {
   /// that day add up to it (lib/fixed-assets/depreciation-plan.ts). Both or neither.
   openingDepreciation     Decimal?  @db.Decimal(15, 2)
   openingDepreciationDate DateTime?
+  /// The asset had already been used when the company acquired it: excluded
+  /// from declining depreciation (CGI ann. II art. 22, last paragraph).
+  acquiredUsed            Boolean   @default(false)
+  /// VAT borne on the acquisition, the "taxe initiale" of CGI ann. II art. 207, V, 1
+  /// (CIBS art. L223-25 from 2027); null when not followed. With it Kledg computes
+  /// the yearly and global regularisations (lib/vat-deduction/fixed-asset-regularisation.ts).
+  initialVat              Decimal?  @db.Decimal(15, 2)
+  /// Reference coefficients of the initial deduction, whole percents
+  /// (CGI ann. II art. 207, V, 2); null reads as 100.
+  vatLiabilityPercent     Int?
+  vatTaxationPercent      Int?
+  vatAdmissionPercent     Int?
   /// Entry that booked the acquisition, when Kledg created the asset with it
   /// (simple mode, durable equipment). The asset goes with that entry: deleting
   /// the draft deletes the asset first (deleteFixedAssetsAcquiredByEntryInTx),

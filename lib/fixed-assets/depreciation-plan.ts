@@ -4,9 +4,10 @@
  * methods: linear (prorata temporis in days) and declining (French tax rule).
  *
  * Sources:
- * - PCG art. 214-13 (ANC 2014-03): depreciation starts on the date the asset
+ * - PCG art. 214-12 (ANC 2014-03): depreciation starts on the date the asset
  *   starts being used (start of consumption of its economic benefits), so the
- *   first year carries a prorata of the annual allowance.
+ *   first year carries a prorata of the annual allowance. Art. 214-13: the
+ *   plan spreads the depreciable amount over the useful life.
  * - CGI art. 39, 1-2° and BOFiP BOI-BIC-AMT-20-20-20-10: linear depreciation
  *   runs from the in-service date, prorata temporis; the annual allowance
  *   (base x rate) is reduced in proportion to the time of use in the year.
@@ -89,12 +90,16 @@ function daysInWindow(
 /**
  * Coefficient of the declining method by normal duration of use, when the
  * asset does not give one (CGI art. 39 A, 1): 1,25 for 3 or 4 years, 1,75
- * for 5 or 6 years, 2,25 beyond 6 years.
+ * for 5 or 6 years, 2,25 beyond 6 years. Null under three years: the text
+ * gives no coefficient there, and CGI ann. II art. 22 excludes these assets
+ * from the declining method.
+ * https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000037987291
  */
-export function legalDecliningCoefficient(duration: number): number {
+export function legalDecliningCoefficient(duration: number): number | null {
   if (duration > 6) return 2.25
   if (duration >= 5) return 1.75
-  return 1.25
+  if (duration >= 3) return 1.25
+  return null
 }
 
 /** Shortest normal duration of use of an asset depreciated by the declining method (CGI ann. II art. 22, last paragraph). */
@@ -128,6 +133,7 @@ export function decliningDurationRefusal(duration: number | null): string | null
 export function decliningCoefficientWarning(duration: number | null, coefficient: number | null | undefined): string | null {
   if (duration === null || !coefficient || coefficient <= 0) return null
   const legal = legalDecliningCoefficient(duration)
+  if (legal === null) return null
   if (Math.abs(coefficient - legal) < 0.001) return null
   const fr = (n: number) => n.toLocaleString('fr-FR', { minimumFractionDigits: 2 })
   return `Le coefficient dégressif légal d'un bien amorti sur ${duration} ans est de ${fr(legal)} (CGI, art. 39 A, 1) ; ${fr(coefficient)} n'est admis qu'en cas d'utilisation continue du matériel, sinon l'amortissement au-delà du plan légal n'est pas déductible.`
@@ -279,7 +285,8 @@ function buildTheoreticalPlan(asset: FixedAssetPlanInput): DepreciationPlan {
 
   if (method === 'declining') {
     const given = toNumber(asset.decliningCoefficient)
-    const coef = given > 0 ? given : legalDecliningCoefficient(duration)
+    // Under three years the law gives no coefficient (the method is refused on entry): the linear rate
+    const coef = given > 0 ? given : (legalDecliningCoefficient(duration) ?? 1)
     return {
       ...empty,
       byMonth: buildDecliningMonthlyMap(baseCents, duration, coef, start, (asset.fiscalYearClosingMonth ?? 12) - 1, asset.fiscalYears ?? []),
