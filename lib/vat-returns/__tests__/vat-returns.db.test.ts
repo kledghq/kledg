@@ -357,6 +357,26 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
     // An export (0 % without exemption, CGI art. 262, I) stays in the turnover: 293 D, I, B, 3°
     await invoiced('FR-EXP-1', '2026-02-04', 10_000, {})
     expect(await loadFranchiseCheck(franchise.companyId, NOW)).toMatchObject({ status: 'current', endsOn: '2026-08-20' })
+    // Débours of 40 000 € booked without an invoice on 7068: counted until the account is marked "excluded" on the
+    // deduction coefficient page, the only marker of a sale without an invoice (GAPS 32)
+    const debours = (await prisma.account.create({ data: { companyId: franchise.companyId, fiscalYearId: franchise.fiscalYearId, code: '706800', label: 'Débours refacturés' } })).id
+    await svc.createEntry({
+      companyId: franchise.companyId,
+      journalId: franchise.journals.VE,
+      date: '2026-02-05',
+      description: 'Débours refacturés',
+      status: 'validated',
+      lines: [
+        { accountId: franchise.accounts['411000'], debit: '40000.00', credit: '0' },
+        { accountId: debours, debit: '0', credit: '40000.00' },
+      ],
+    })
+    expect((await loadFranchiseCheck(franchise.companyId, NOW))?.endsOn).toBe('2026-03-10')
+    await prisma.revenueAccountSetting.create({ data: { companyId: franchise.companyId, accountCode: '7068', vatTreatment: 'exempt' } })
+    // "exempt" may be real estate or financial operations that count (CGI art. 293 D, I, B, 5°): still counted
+    expect((await loadFranchiseCheck(franchise.companyId, NOW))?.endsOn).toBe('2026-03-10')
+    await prisma.revenueAccountSetting.update({ where: { companyId_accountCode: { companyId: franchise.companyId, accountCode: '7068' } }, data: { vatTreatment: 'excluded' } })
+    expect(await loadFranchiseCheck(franchise.companyId, NOW)).toMatchObject({ status: 'current', endsOn: '2026-08-20' })
   })
 
   it('reads the VAT collected, due and the intra-Community acquisitions of goods per year for the calendar (engine.ts)', async () => {
