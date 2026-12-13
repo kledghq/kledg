@@ -46,7 +46,7 @@
  *   paragraph. The conditions are lostReceivableVat below.
  */
 
-import { assetImpairment, depreciationAllowanceAccounts, impairmentMovement, reversalAccounts, vatRecoveryOnUnpaidSale } from '@kledg/law'
+import { allowanceCreditAccount, assetImpairment, depreciationAllowanceAccounts, impairmentMovement, reversalAccounts, vatRecoveryOnUnpaidSale, type AllowanceItem } from '@kledg/law'
 import { listedAccount, listedSubdivision } from '@/lib/accounting/pcg-labels'
 
 export const PROVISION_CATEGORIES = ['RISK_CHARGE', 'FIXED_ASSET', 'INVENTORY', 'RECEIVABLE', 'SECURITY'] as const
@@ -87,13 +87,21 @@ export const ALLOWANCE_ACCOUNTS: Record<ProvisionCategory, AccountRef[]> = {
   SECURITY: ['5903', '5906', '5908'].map(listedAccount),
 }
 
-// LAW-MISSING: the impairment and provision accounts of each kind of item (15 for risks and charges, 29, 39, 49, 59), PCG art. 1221-68 (depreciationAllowanceAccounts gives no credit account for impairments and provisions)
-const CATEGORY_PREFIXES: Record<ProvisionCategory, string[]> = {
-  RISK_CHARGE: ['151', '152'],
-  FIXED_ASSET: ['29'],
-  INVENTORY: ['39'],
-  RECEIVABLE: ['49'],
-  SECURITY: ['59'],
+/** The accounts credited with the impairments and provisions of each category, a subdivision of which Kledg books (PCG art. 1221-68, @kledg/law `allowanceCreditAccount`). */
+const CATEGORY_ITEMS: Record<ProvisionCategory, AllowanceItem[]> = {
+  RISK_CHARGE: ['risks', 'charges'],
+  FIXED_ASSET: ['fixedAssets'],
+  INVENTORY: ['inventories'],
+  RECEIVABLE: ['thirdPartyAccounts'],
+  SECURITY: ['financialAccounts'],
+}
+const CATEGORY_PREFIXES = Object.fromEntries(
+  Object.entries(CATEGORY_ITEMS).map(([category, items]) => [category, items.map((item) => allowanceCreditAccount(item).account.number)]),
+) as Record<ProvisionCategory, string[]>
+
+/** The accounts of the category (151 and 152, 29, 39, 49, 59), of which an allowance account is a subdivision. */
+export function allowanceAccountsOf(category: ProvisionCategory): readonly string[] {
+  return CATEGORY_PREFIXES[category]
 }
 
 /** Whether an account code is an allowance account of the category (also checked by the database). */

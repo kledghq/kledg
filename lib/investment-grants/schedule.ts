@@ -40,7 +40,7 @@
  *   account can be changed per grant.
  */
 
-import { investmentGrantShare, investmentGrantTransfer, pcgAccount } from '@kledg/law'
+import { investmentGrantAccounts, investmentGrantShare, investmentGrantTransfer, pcgAccount } from '@kledg/law'
 // Kept: the linear plan of a grant whose asset is not in the register is lib/fixed-assets' (another agent's area)
 import { buildDepreciationPlan, sumPlanCentsForPeriod } from '@/lib/fixed-assets/depreciation-plan'
 import { isoDateToUtc } from '@/lib/utils/date'
@@ -107,7 +107,7 @@ export interface ScheduleContext {
 export function cumulativeTransferCents(terms: GrantTerms, year: ScheduleYear, context: ScheduleContext): number {
   const amount = terms.amountCents
   if (amount <= 0 || terms.grantedOn > year.endDate) return 0
-  // LAW-MISSING: the balance of the grant taken into the result when the financed asset leaves the books, PCG art. 312-1 (investmentGrantTransfer of 0.7.0 takes no disposal)
+  // LAW-MISSING: the balance of the grant taken into the result when the financed asset leaves the books, PCG art. 312-1 (investmentGrantTransfer takes no disposal; investmentGrantClosing says the PCG is silent on it)
   if (context.asset?.disposed && (context.disposalYear == null || context.disposalYear <= year.year)) return amount
   switch (terms.spreading) {
     case 'ASSET': {
@@ -218,9 +218,16 @@ export function transferLines(
   ]
 }
 
-// LAW-MISSING: the accounts of the booking of a grant (131 received, 139 transferred, 747 quote-part), PCG art. 312-1 (0.7.0 gives their labels through pcgAccount, not the posting)
-/** Default accounts of a grant (the schema's defaults); the user can change them per grant. */
-export const GRANT_ACCOUNT_CODES = { grant: '131', transfer: '139', income: '747' } as const
+/**
+ * Default accounts of a grant (the schema's defaults), those of PCG art.
+ * 1211-13 (@kledg/law `investmentGrantAccounts`): 131 credited when granted,
+ * each share taken into the result debiting 139 and crediting 747. The user
+ * can change them per grant.
+ */
+export const GRANT_ACCOUNT_CODES = (() => {
+  const law = investmentGrantAccounts({ shareCents: 0 })
+  return { grant: law.granted.number, transfer: law.shareDebit.number, income: law.shareCredit.number } as const
+})()
 
 /**
  * Label of an account of a grant in the list of accounts of the PCG (art.
