@@ -26,9 +26,9 @@ import type { CheckSeverity } from '@/lib/corporate-tax/checks'
 import type { ManualLine, ManualKind } from '@/lib/corporate-tax/adjustments'
 import type { AcomptePaid } from '@/lib/corporate-tax/acomptes'
 import type { CorporateTaxEntryResult } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
-import { formatBp, formatEuros as formatLawEuros } from '@/lib/utils/law-format'
+import { formatBp, formatEuros as formatLawEuros, formatLawDay } from '@/lib/utils/law-format'
 import { corporateTaxAccounts } from '@kledg/law'
-import { corporateTaxRates, deficitFigures, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures } from './is-law-figures'
+import { article39WaiverWindow, corporateTaxRates, deficitFigures, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures } from './is-law-figures'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -49,8 +49,7 @@ const KIND_LABELS: Record<Exclude<ManualKind, InstalmentCreditKind>, string> = {
   deduction: 'Déduction',
   credit: 'Crédit d’impôt',
   'debt-waiver': 'Abandon de créance reçu en conciliation ou procédure collective (relève le plafond des déficits)',
-  // LAW-MISSING: years of the debt waivers of art. 39, 1, 9° that raise the deficit cap (exercices closed 2021 to 2023), CGI art. 209, I, al. 3 (deficitCarryForward takes the waivers as input, not their years)
-  'debt-waiver-39-1-9': 'Abandon de créance de l’article 39, 1, 9° (exercices clos de 2021 à 2023, relève le plafond des déficits)',
+  'debt-waiver-39-1-9': 'Abandon de créance de l’article 39, 1, 9°',
   'transferred-deficits': 'Déficits transférés (fusion, 2058-B K4 bis)',
   'carry-back': 'Report en arrière du déficit (montant demandé)',
   'carry-back-distributed': 'Report en arrière : part distribuée du bénéfice précédent',
@@ -63,7 +62,16 @@ const KIND_LABELS: Record<Exclude<ManualKind, InstalmentCreditKind>, string> = {
 
 /** The label of a manual line kind: an instalment credit names its line of the relevé 2571-SD of `millesime`. */
 function kindLabel(kind: ManualKind, millesime: number): string {
-  return isInstalmentCreditKind(kind) ? instalmentCreditLabel(kind, millesime) : KIND_LABELS[kind]
+  if (isInstalmentCreditKind(kind)) return instalmentCreditLabel(kind, millesime)
+  if (kind === 'debt-waiver-39-1-9') return `${KIND_LABELS[kind]} (${article39WaiverText()})`
+  return KIND_LABELS[kind]
+}
+
+/** The closing days on which the waivers of art. 39, 1, 9° raise the deficit cap, from deficitCarryForward (CGI art. 209, I, al. 3). */
+function article39WaiverText(): string {
+  const window = article39WaiverWindow()
+  if (!window) return `relève du plafond des déficits (CGI, art. 209, I) : ${LAW_NOT_HELD}`
+  return `exercices clos du ${formatLawDay(window.firstClosing)} au ${formatLawDay(window.lastClosing)}, relève le plafond des déficits`
 }
 
 /** The IS charge and the State account it is credited to (PCG art. 1214-44), through @kledg/law. */
@@ -212,6 +220,8 @@ function QuestionsCard({ companyId, view, canWrite, onSaved }: { companyId: stri
   if (!fy || !c) return null
   const turnoverOk = c.eligibility.turnoverOk
   const rates = rateLabels(fy.endDate)
+  const personsBp = naturalPersonsShareBp(fy.endDate)
+  const personsShare = personsBp === null ? null : formatBp(personsBp)
   const sources = {
     capital: view.answers.capitalPaidUp.from === 'books' ? 'Déduit des comptes : capital souscrit non appelé ou appelé non versé.' : null,
     persons:
@@ -234,9 +244,8 @@ function QuestionsCard({ companyId, view, canWrite, onSaved }: { companyId: stri
           <h2>Taux réduit et déficits</h2>
         </CardTitle>
         <CardDescription>
-          {/* LAW-MISSING: the 75 % share held by natural persons, CGI art. 219, I, b (corporateTax takes it as a yes or no answer) */}
           {rates
-            ? `Le taux de ${rates.reduced} s’applique jusqu’à ${rates.ceiling} de bénéfice par période de douze mois si le chiffre d’affaires ne dépasse pas ${rates.turnoverMax ?? 'le seuil légal'}, le capital est entièrement libéré et détenu à 75 % au moins par des personnes physiques (CGI, art. 219, I, b).`
+            ? `Le taux de ${rates.reduced} s’applique jusqu’à ${rates.ceiling} de bénéfice par période de douze mois si le chiffre d’affaires ne dépasse pas ${rates.turnoverMax ?? 'le seuil légal'}, le capital est entièrement libéré et détenu ${personsShare ? `à ${personsShare} au moins` : 'pour la part légale'} par des personnes physiques (CGI, art. 219, I, b).`
             : `Taux réduit de l’impôt sur les sociétés (CGI, art. 219, I, b) : ${LAW_NOT_HELD}.`}
         </CardDescription>
       </CardHeader>
@@ -258,7 +267,7 @@ function QuestionsCard({ companyId, view, canWrite, onSaved }: { companyId: stri
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Capital détenu à 75 % par des personnes physiques" htmlFor="is-persons" hint={sources.persons ?? 'Directement, ou par des sociétés qui remplissent elles-mêmes ces conditions.'}>
+          <Field label={personsShare ? `Capital détenu à ${personsShare} par des personnes physiques` : 'Capital détenu par des personnes physiques (part légale non disponible dans @kledg/law)'} htmlFor="is-persons" hint={sources.persons ?? 'Directement, ou par des sociétés qui remplissent elles-mêmes ces conditions.'}>
             <Select value={persons} onValueChange={(v) => setPersons(v as Answer)} disabled={!canWrite}>
               <SelectTrigger id="is-persons" className="w-full">
                 <SelectValue />

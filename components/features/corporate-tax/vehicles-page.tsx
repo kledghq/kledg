@@ -47,6 +47,7 @@ const EXEMPTION_LABELS: Record<NonNullable<VehicleRow['exemption']>, string> = {
   wheelchair: 'Véhicule accessible en fauteuil roulant',
   'vat-exempt-activity': 'Affecté à une activité exonérée de TVA d’un organisme sans but lucratif',
   rental: 'Affecté exclusivement à la location, ou prêté aux clients pour remplacer leur véhicule immobilisé',
+  // LAW-MISSING: the short-rental exemption (one calendar month or thirty consecutive days), CIBS art. L421-129 and L421-141: no function of @kledg/law gives it
   'short-rental': 'Pris en location pour un mois civil ou trente jours consécutifs au plus',
   'public-transport': 'Transport public de personnes (taxi, VTC)',
   agricultural: 'Activité agricole ou forestière',

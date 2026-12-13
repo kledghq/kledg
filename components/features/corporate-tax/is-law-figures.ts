@@ -6,7 +6,7 @@
  */
 
 import { largestWhere } from '@/lib/utils/largest-where'
-import { corporateTax, corporateTaxInstalment, deficitCarryForward, isInstalment2571, isInstalmentCreditLine, socialContribution, socialContributionInstalments, type InstalmentCredit } from '@kledg/law'
+import { corporateTax, corporateTaxInstalment, deficitCarryForward, isInstalment2571, isInstalmentCreditLine, reducedRateCapitalConditions, socialContribution, socialContributionInstalments, type InstalmentCredit } from '@kledg/law'
 
 const TWELVE_MONTHS = { months: 12 } as const
 /** A round probe base (10 000 000 €), so a rate reads exactly from a tax rounded to the euro. */
@@ -58,6 +58,62 @@ export const corporateTaxRates = memo((asOf: string): CorporateTaxRates | null =
     reducedCeilingCents: ceiling,
     reducedTurnoverMaxCents,
   }
+})
+
+/**
+ * Share of the capital natural persons must hold for the reduced rate (CGI
+ * art. 219, I, b), in basis points, read where `reducedRateCapitalConditions`
+ * starts to answer yes; null when the law holds no rule on `asOf`.
+ */
+export const naturalPersonsShareBp = memo((asOf: string): number | null => {
+  const held = (bp: number) => {
+    const r = reducedRateCapitalConditions({ asOf, uncalledCapitalCents: 0, calledUnpaidCapitalCents: 0, naturalPersonsShare: bp / 10000 })
+    return r.applicable && r.heldByNaturalPersons75
+  }
+  if (!held(10000)) return null
+  const below = largestWhere(10000, (bp) => !held(bp))
+  return below === null ? 0 : below + 1
+})
+
+const DAY_MS = 86_400_000
+const dayNumber = (day: string) => Date.parse(`${day}T00:00:00Z`) / DAY_MS
+const dayOf = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10)
+/** Range of closing days scanned for a window of a rule: 2000 to 2040. */
+const SCAN_FROM = dayNumber('2000-01-31')
+const SCAN_SPAN_DAYS = 41 * 366
+
+/**
+ * Closing days of the exercices whose debt waivers of CGI art. 39, 1, 9°
+ * raise the deficit cap (CGI art. 209, I, al. 3): the first and last day on
+ * which `deficitCarryForward` counts them, found by scanning month ends then
+ * narrowing to the day. Null when no closing day of 2000 to 2040 counts them.
+ */
+export function article39WaiverWindow(): { firstClosing: string; lastClosing: string } | null {
+  return waiverWindow('')
+}
+
+const waiverWindow = memo((): { firstClosing: string; lastClosing: string } | null => {
+  const raises = (n: number) => {
+    const asOf = dayOf(n)
+    const without = deficitCarryForward({ asOf, taxResultCents: 0, openingDeficitsCents: 0 })
+    const withWaivers = deficitCarryForward({ asOf, taxResultCents: 0, openingDeficitsCents: 0, article39WaiversCents: PROBE_CENTS })
+    return without.applicable && withWaivers.applicable && withWaivers.limitCents > without.limitCents
+  }
+  let inside: number | null = null
+  for (let y = 2000; y <= 2040 && inside === null; y++) {
+    for (let m = 1; m <= 12; m++) {
+      const n = Date.UTC(y, m, 0) / DAY_MS
+      if (raises(n)) {
+        inside = n
+        break
+      }
+    }
+  }
+  if (inside === null) return null
+  const start = inside
+  const after = largestWhere(SCAN_SPAN_DAYS, (k) => raises(start + k)) ?? 0
+  const before = largestWhere(Math.max(0, start - SCAN_FROM), (k) => raises(start - k)) ?? 0
+  return { firstClosing: dayOf(start - before), lastClosing: dayOf(start + after) }
 })
 
 /** Contribution sociale of CGI art. 235 ter ZC: rate and allowance for an exercice closed on `asOf`. */
