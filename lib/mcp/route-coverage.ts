@@ -268,6 +268,8 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'POST /api/companies/[id]/company-changes/[changeId]/apply': { tools: ['apply_company_change'] },
   'GET /api/companies/[id]/company-changes/[changeId]/export': { tools: ['export_report'] },
   'GET /api/companies/[id]/capital-payup': { tools: ['get_company_changes'] },
+  'GET /api/companies/[id]/late-payments': { tools: ['get_late_payments'] },
+  'GET /api/companies/[id]/late-payments/[invoiceId]/reminder': { tools: ['export_report'] },
   'POST /api/companies/[id]/capital-payup': { tools: ['record_unpaid_capital'] },
   'DELETE /api/companies/[id]/capital-payup/subscriptions/[subscriptionId]': { tools: ['cancel_company_change'] },
   'POST /api/companies/[id]/capital-payup/calls': { tools: ['record_capital_call'] },
