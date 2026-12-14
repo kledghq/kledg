@@ -103,7 +103,7 @@
  */
 
 import type { ReverseChargeKind } from './reverse-charge'
-import { vatAccountsFor, vatDeductionRule, vatDueRule, type VatAccountKind } from '@kledg/law'
+import { purchaseInvoiceSides, salesInvoiceSides, vatAccountsFor, vatDeductionRule, vatDueRule, type VatAccountKind } from '@kledg/law'
 import { ValidationError } from '@/lib/accounting/errors'
 import { allocateCents, formatVatRate, vatOnBaseCents, type VatBreakdownRow } from './amounts'
 
@@ -362,12 +362,39 @@ const VAT_KIND: Record<VatAccountKey, VatAccountKind> = {
   selfAssessedDomestic: 'reverseChargePayable',
 }
 
+type Side = 'debit' | 'credit'
+
 /** Side of a VAT line of an invoice (vatAccountsFor), the other one on a credit note (type 381). */
-function vatSideOf(key: VatAccountKey, creditNote: boolean): 'debit' | 'credit' {
+function vatSideOf(key: VatAccountKey, creditNote: boolean): Side {
   const side = vatAccountsFor(VAT_KIND[key]).side
   if (!side) throw new Error(`PCG art. 1214-44 gives no side for ${VAT_KIND[key]}`)
   return (side === 'debit') !== creditNote ? 'debit' : 'credit'
 }
+
+/**
+ * Sides of the lines of an invoice or a credit note (type 381): the tiers
+ * (401/404 or 411), the counterpart (class 6/2 or 70) and the recoverable or
+ * collected taxes, from @kledg/law purchaseInvoiceSides and salesInvoiceSides
+ * (PCG art. 1214-40, 1214-41). Tangible and intangible assets take the same
+ * sides. Where the article gives none (null), Kledg reverses the sides of
+ * the invoice.
+ */
+export function invoiceSides(direction: 'SALE' | 'PURCHASE', creditNote: boolean, fixedAsset: boolean): { tiers: Side; counterpart: Side; taxes: Side } {
+  // Kledg's reading: the sides of a purchase invoice, swapped on a sale and on a credit note
+  const swap = (direction === 'SALE') !== creditNote
+  const reversed = (purchaseSide: Side): Side => ((purchaseSide === 'debit') !== swap ? 'debit' : 'credit')
+  if (direction === 'PURCHASE') {
+    const law = purchaseInvoiceSides({ nature: fixedAsset ? 'tangibleAsset' : 'goodsOrServices', creditNote })
+    // LAW-MISSING: the sides of a credit note received on a fixed asset (401/404 and class 2), and of the recoverable taxes of any credit note received: PCG art. 1214-40 gives none (purchaseInvoiceSides returns null); Kledg reverses those of the invoice
+    return { tiers: law.supplier ?? reversed('credit'), counterpart: law.counterpart ?? reversed('debit'), taxes: law.recoverableTaxes ?? reversed('debit') }
+  }
+  const law = salesInvoiceSides({ creditNote })
+  // LAW-MISSING: the side of the collected taxes of a credit note issued: PCG art. 1214-41 gives none (salesInvoiceSides returns null); Kledg debits them, reversing the invoice
+  return { tiers: law.customer, counterpart: law.sales, taxes: law.collectedTaxes ?? reversed('debit') }
+}
+
+const DEDUCTIBLE_KEYS: ReadonlySet<VatAccountKey> = new Set(['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending'])
+const COLLECTED_KEYS: ReadonlySet<VatAccountKey> = new Set(['collected', 'collectedPending', 'collectedOss'])
 
 const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending', 'collected', 'collectedPending', 'collectedOss', 'selfAssessedDue', 'selfAssessedForeignServices', 'selfAssessedDomestic']
 
@@ -394,17 +421,19 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
     if (!Number.isInteger(input.reverseCharge.rateBp) || input.reverseCharge.rateBp <= 0) throw new ValidationError('Le taux de la TVA à autoliquider est invalide\u00a0: corrigez la facture.')
   }
   if (input.typeCode === DEPOSIT_INVOICE_TYPE && input.ossCountry) throw new ValidationError('Kledg ne comptabilise pas une facture d’acompte taxée dans un autre État membre (guichet unique).')
-  // Sides of a purchase invoice; a sale and a credit note swap them.
-  // LAW-MISSING: the side of 401/404 (credited) and of the class 6/2 counterpart (debited) on a purchase invoice, of 411 (debited) and 70 (credited) on a sale, and their reversal on a credit note (PCG art. 1214-40, 1214-41): purchaseInvoiceAccounts/salesInvoiceAccounts return the accounts, not the sides
+  // Sides of the tiers, the counterparts and the taxes (PCG art. 1214-40, 1214-41: invoiceSides)
   const creditNote = input.typeCode === '381'
-  const swap = (input.direction === 'SALE') !== creditNote
-  const side = (cents: number, purchaseSide: 'debit' | 'credit'): Pick<PlannedLine, 'debitCents' | 'creditCents'> => {
-    const debit = (purchaseSide === 'debit') !== swap
-    return debit ? { debitCents: cents, creditCents: 0 } : { debitCents: 0, creditCents: cents }
+  const amountOn = (cents: number, s: Side): Pick<PlannedLine, 'debitCents' | 'creditCents'> => (s === 'debit' ? { debitCents: cents, creditCents: 0 } : { debitCents: 0, creditCents: cents })
+  const sidesOf = (fixedAsset: boolean) => invoiceSides(input.direction, creditNote, fixedAsset)
+  // The supplier of a purchase all of whose lines are fixed assets takes the sides of a fixed asset
+  const tiersSide = sidesOf(purchase && input.lines.every((line) => line.fixedAsset)).tiers
+  // The deductible and collected VAT take the side of the taxes of the invoice; the self-assessed VAT due its side in
+  // @kledg/law vatAccountsFor (PCG art. 1214-44), reversed on a credit note
+  const vatSide = (cents: number, key: VatAccountKey): Pick<PlannedLine, 'debitCents' | 'creditCents'> => {
+    if (DEDUCTIBLE_KEYS.has(key)) return amountOn(cents, invoiceSides('PURCHASE', creditNote, key === 'deductibleFixedAssets' || key === 'deductibleFixedAssetsPending').taxes)
+    if (COLLECTED_KEYS.has(key)) return amountOn(cents, invoiceSides('SALE', creditNote, false).taxes)
+    return amountOn(cents, vatSideOf(key, creditNote))
   }
-  // The VAT lines take their side from @kledg/law (vatAccountsFor, PCG art. 1214-44), reversed on a credit note
-  const vatSide = (cents: number, key: VatAccountKey): Pick<PlannedLine, 'debitCents' | 'creditCents'> =>
-    vatSideOf(key, creditNote) === 'debit' ? { debitCents: cents, creditCents: 0 } : { debitCents: 0, creditCents: cents }
 
   // Lines excluding tax; each line also carries its share of the VAT the buyer cannot deduct.
   const extraVat = new Array<number>(input.lines.length).fill(0)
@@ -466,7 +495,7 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
     if (separate) {
       // The part the company cannot deduct is a cost of each line, booked with the VAT
       vat.costCents.forEach((cents, i) => {
-        if (cents > 0) vatDueLines.push({ accountId: input.lines[i].accountId, ...side(cents, 'debit'), description: `${label}, non déductible` })
+        if (cents > 0) vatDueLines.push({ accountId: input.lines[i].accountId, ...amountOn(cents, sidesOf(input.lines[i].fixedAsset).counterpart), description: `${label}, non déductible` })
       })
     } else {
       vat.costCents.forEach((cents, i) => (extraVat[i] += cents))
@@ -477,7 +506,7 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
   const lines: PlannedLine[] = [
     {
       accountId: input.tiers.accountId,
-      ...side(input.totalInclTaxCents, 'credit'),
+      ...amountOn(input.totalInclTaxCents, tiersSide),
       description: input.description,
       auxiliaryAccountNumber: input.tiers.auxiliaryAccountNumber,
       auxiliaryAccountLabel: input.tiers.name,
@@ -485,7 +514,7 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
     ...input.lines
       .map((line, i) => ({ line, amount: line.totalExclTaxCents + extraVat[i] }))
       .filter(({ amount }) => amount > 0)
-      .map(({ line, amount }) => ({ accountId: line.accountId, ...side(amount, 'debit'), description: line.label })),
+      .map(({ line, amount }) => ({ accountId: line.accountId, ...amountOn(amount, sidesOf(line.fixedAsset).counterpart), description: line.label })),
     ...vatLines,
   ]
 
