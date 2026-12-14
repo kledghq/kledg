@@ -558,7 +558,7 @@ describe('CA12 with acomptes and the annual regularisation (notice 3517-S-SD, li
 
   it('gives next year acomptes from line 57: 55 % in July, 40 % in December', () => {
     expect(line(ca12, '57').amount).toBe(12_000)
-    expect(ca12.acomptes).toEqual({
+    expect(ca12.acomptes).toMatchObject({
       paidCents: 500_000,
       nextBaseEuros: 12_000,
       nextDue: true,

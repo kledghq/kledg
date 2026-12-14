@@ -27,6 +27,7 @@ import { BOI_LOANS, CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L, loanContractThresho
 import { BOI_DECLOYER_EXTENSION, BOI_TDFC_DECLOYER, CGI_1498_BIS, CGI_ANN4_121_DC } from '@/lib/premises/law-missing'
 import { CSS_L243_15, TRAVAIL_D8222_5, TRAVAIL_L8222_1, TRAVAIL_R8222_1, vigilanceThreshold } from '@/lib/vigilance/law-missing'
 import { cashSharesPayUp, changeFilingDeadline } from '@/lib/company-changes/law-missing'
+import { BOI_VEHICLE_TAXES, CIBS_A421_49, CIBS_D421_48 } from '@/lib/vat-returns/law-missing'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -296,6 +297,14 @@ export const RULES = {
     summary:
       `Au réel simplifié, deux acomptes sont versés en juillet (${VAT_INSTALMENTS.july}\u00a0% de la TVA de l'exercice précédent) et en décembre (${VAT_INSTALMENTS.december}\u00a0%), à la même date que la CA3 du mois pour la société ; pour un exercice qui ne finit pas le 31 décembre, la déclaration annuelle les fixe selon le mois de son échéance (janvier, février, avril ou mai, les acomptes de juillet et de décembre de la même année ; juin à octobre, ceux de décembre et de juillet suivant ; novembre ou décembre, ceux de juillet et de décembre de l'année suivante). Pas d'acompte quand la TVA de l'exercice précédent est inférieure à ${euros(VAT_INSTALMENTS.thresholdCents)}. Aucun acompte après la fin du régime simplifié.`,
     sources: [CGI_287, CGI_ANN2_242_SEPTIES_A, BOI_TVA_RSI, RSI_ABOLISHED],
+  },
+  'taxes-vehicules': {
+    id: 'taxes-vehicules',
+    category: 'tva',
+    form: '3310-A',
+    summary:
+      "La société qui utilise des véhicules de tourisme pour son activité (voitures possédées ou louées, véhicule personnel du dirigeant dont elle rembourse les frais) déclare et paie les taxes annuelles sur leurs émissions de CO2 et de polluants d'une année civile en janvier de l'année suivante, sur l'annexe 3310-A (lignes 117 et 118) de la déclaration de TVA de décembre ou du 4e trimestre ; au régime simplifié, sur la CA12 de l'exercice (lignes 70B et 70C). Kledg l'affiche quand le registre des véhicules en compte un utilisé dans l'année, et porte les taxes calculées sur la déclaration.",
+    sources: [CIBS_D421_48, CIBS_A421_49, BOI_VEHICLE_TAXES],
   },
   'is-acompte': {
     id: 'is-acompte',

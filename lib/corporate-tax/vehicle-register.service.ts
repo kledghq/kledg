@@ -375,3 +375,41 @@ export async function deleteVehicle(companyId: string, vehicleId: string): Promi
   await writeAuditLog('info', 'Vehicle removed from the register', { action: 'DELETE_COMPANY_VEHICLE', companyId, metadata: { vehicleId } })
   return { id: vehicleId }
 }
+
+/**
+ * The vehicle taxes of calendar year `year` a VAT return carries (annex
+ * 3310-A of the CA3 of December or the fourth quarter, lines 70B and 70C of
+ * the CA12; lib/vat-returns/annexes.ts): null when no vehicle of the
+ * register was used that year.
+ */
+export async function loadVehicleTaxesOfYear(companyId: string, year: number): Promise<{ year: number; co2Cents: number; pollutantsCents: number; vehicleCount: number; notComputed: string[] } | null> {
+  const [company, vehicles] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true, vatRegime: true, isVatExempt: true } }),
+    loadVehicles(companyId),
+  ])
+  if (!company) throw new NotFoundError('Société introuvable')
+  const [taxes] = vehicleTaxYears(vehicles, { years: [year], soleProprietor: company.legalType === 'EI', vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt) })
+  if (!taxes || (taxes.lines.length === 0 && taxes.notComputed.length === 0)) return null
+  return { year, co2Cents: taxes.co2Cents, pollutantsCents: taxes.pollutantsCents, vehicleCount: taxes.lines.length, notComputed: taxes.notComputed }
+}
+
+/**
+ * Calendar years, up to the year of `asOf` and at most five back, whose
+ * vehicle taxes are due (a tax above zero, or a vehicle whose tariff is
+ * unknown): the deadline calendar shows their declaration (lib/deadlines).
+ * None for a sole proprietor, exempt from both taxes.
+ */
+export async function loadVehicleTaxYears(companyId: string, asOf: string): Promise<number[]> {
+  const [company, vehicles] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true, vatRegime: true, isVatExempt: true } }),
+    loadVehicles(companyId),
+  ])
+  if (!company || company.legalType === 'EI' || vehicles.length === 0) return []
+  const last = Number(asOf.slice(0, 4))
+  const firstUse = vehicles.reduce((min, v) => Math.min(min, Number(v.usedFrom.slice(0, 4))), last)
+  const years: number[] = []
+  for (let year = Math.max(firstUse, FIRST_TAX_YEAR, last - 5); year <= last; year++) years.push(year)
+  return vehicleTaxYears(vehicles, { years, soleProprietor: false, vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt) })
+    .filter((y) => y.totalCents > 0 || y.notComputed.length > 0)
+    .map((y) => y.year)
+}

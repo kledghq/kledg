@@ -245,7 +245,7 @@ calculé depuis d'autres lignes, comme le formulaire.
 | AA | | Crédit transféré à la société tête de groupe (CGI art. 1693 ter) | Total pour un membre de groupe saisi : la ligne 25, rien en ligne 27 |
 | X5 | | Crédit d'accise sur les énergies imputé | Calculé depuis le crédit saisi (X4), au plus la ligne TD |
 | 28 | 8901 | TVA nette due (TD - X5) | Total |
-| 29 | 9979 | Taxes assimilées (annexe 3310 A) | Saisi, sinon à remplir |
+| 29 | 9979 | Taxes assimilées (annexe 3310 A) | Calculé sur la déclaration de décembre ou du 4e trimestre quand le registre des véhicules compte un véhicule utilisé dans l'année (lignes 117 et 118 de l'annexe, plus les autres taxes saisies) ; saisi, sinon à remplir |
 | Z5 | | Accise sur les énergies due (Z4) | Saisi, sinon à remplir |
 | AB | | Total acquitté par la société tête de groupe (28 + 29 + Z5) | Total pour un membre de groupe saisi |
 | 32 | 9992 | Total à payer (28 + 29 + Z5 - AB) | Total |
@@ -289,7 +289,7 @@ calculé depuis d'autres lignes, comme le formulaire.
 | 35 | 0020 | Solde excédentaire (29 + 34) | Total |
 | X5 | 8103 | Crédit d'accise sur les énergies imputé | Calculé depuis le crédit saisi (X4), au plus la ligne 33 |
 | 54 | 8901 | TVA nette due (33 - X5) | Total |
-| 55 | | Taxes assimilées (36 à 94) | Saisi, sinon à remplir |
+| 55 | | Taxes assimilées (36 à 94) | Calculé sur la CA12 d'un exercice civil quand le registre des véhicules compte un véhicule utilisé dans l'année (lignes 70B et 70C, plus les autres taxes saisies) ; saisi, sinon à remplir |
 | Z5 | | Accise sur les énergies due (Z4) | Saisi, sinon à remplir |
 | 56 | 9992 | Total à payer (54 + 55 + Z5) | Total |
 | 57 | | Base des acomptes de l'année suivante : 16 - (11 + 12 + 22) | Total ; acompte de juillet 55 %, de décembre 40 %, aucun sous 1 000 € (BOI-TVA-DECLA-20-20-30-10) |
@@ -479,7 +479,49 @@ période (ligne 25) ; le reste du crédit se reporte ligne 27 (notice
 demande (760 € pour un mois ou un trimestre, 150 € pour décembre ou le
 quatrième trimestre : notice, ligne 26 ; BOI-TVA-DED-50-20-10 § 40 à 60)
 sont rappelés sous la case, pas imposés. Le formulaire 3519 se dépose à
-part sur impots.gouv.fr ; Kledg ne le prépare pas.
+part sur impots.gouv.fr ; Kledg en prépare les chiffres (ci-dessous).
+
+## Documents joints à la déclaration
+
+`lib/vat-returns/annexes.ts`, montrés sur la page, dans le PDF et le CSV ;
+Kledg ne dépose aucun d'eux.
+
+- **Annexe 3310-A, taxes sur les véhicules de tourisme.** Les taxes
+  annuelles sur les émissions de CO2 et de polluants d'une année civile se
+  déclarent et se paient en janvier de l'année suivante, au régime mensuel
+  ou trimestriel comme sans TVA (CIBS, art. D. 421-48 et
+  [A. 421-49](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000049804002),
+  qui déroge au mois d'avril de l'art. A. 161-28 ; BOI-AIS-MOB-10-30-10
+  § 360) : sur l'annexe 3310-A de la déclaration de décembre ou du 4e
+  trimestre. Kledg reprend les taxes de l'année du registre des véhicules
+  ([impôt sur les sociétés](impot-societes.md)), chaque taxe arrondie à
+  l'euro (CIBS, art. L. 171-3, `cibsTaxRoundedToEuro`), sur les lignes 117
+  (case 4323) et 118 (case 4313) (`touristVehicleTaxLine`) ; le total de
+  l'annexe (`annex3310A`, avec les autres taxes saisies dans « Montants
+  hors comptabilité ») va ligne 29. Au régime simplifié, les mêmes taxes
+  vont lignes 70B et 70C de la CA12 d'un exercice civil, comptées ligne 55
+  (CIBS, art. D. 161-27). Un exercice décalé les déclare sur ses jours :
+  Kledg le signale par un contrôle, sans les calculer. L'échéance
+  « Taxes N sur les véhicules de tourisme » (règle `taxes-vehicules`)
+  suit le jour de la déclaration de décembre ou du 4e trimestre, celui de
+  la CA12, ou la fin de janvier sans déclaration de TVA. Le mois de
+  janvier de l'art. A. 421-49, absent de @kledg/law, est dans
+  `lib/vat-returns/law-missing.ts`.
+- **Demande de remboursement 3519.** Sur une CA3 avec un crédit (ligne
+  25) : le remboursement enregistré avec le dépôt, sinon une simulation sur
+  tout le crédit, la case R plafonnée au crédit et le minimum imprimé sur
+  le formulaire, 760 € en cours d'année et 150 € pour décembre ou le
+  4e trimestre (`vatRefund3519`, CGI ann. II art. 242-0 C), le crédit qui
+  reste à reporter ligne 27 (`vatCreditAfterRefundRequest`, art. 242-0 E),
+  le mandat authentique au-delà de 5 300 € et le moment du dépôt (art.
+  242-0 A et 242-0 C). Sur la CA12, la demande est au cadre VII.
+- **Avis d'acompte 3514.** Sur la CA12 qui annonce les acomptes de l'année
+  suivante : pour chacun (55 % en juillet, 40 % en décembre de la ligne
+  57), la ligne 01, la ligne 02 (le crédit laissé par l'acompte précédent ;
+  celui de la ligne 52 de la CA12, imprimé 3516, est à ajouter à la main),
+  la ligne 03 à payer et la majoration de 5 % d'un retard
+  (`vatInstalment3514`). Aucun acompte sous 1 000 € de ligne 57, ni après
+  la dernière CA12 (2026).
 
 Table `vat_return_filings` (migration
 `20261103090000_vat_return_filings`) : une ligne par société et période

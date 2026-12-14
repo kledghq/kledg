@@ -52,6 +52,8 @@ import {
   type VatMovements,
 } from './classify'
 import { computeVatReturn, type VatReturnComputation } from './compute'
+import { vehicleTaxYearOf } from './annexes'
+import { loadVehicleTaxesOfYear } from '@/lib/corporate-tax/vehicle-register.service'
 import { isReliable, vatChecks, type BalanceRow, type VatCheck } from './checks'
 import { FORM_TITLES, NOT_FROM_THE_BOOKS, VAT_SOURCES, type VatSource } from './forms'
 import { isRangePeriodKey } from './period-keys'
@@ -486,6 +488,10 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
   const refundRequestedCents = filings.get(period.id)?.refundCents ?? 0
   // A CA12 keyed by its days is the last one when the month after it is no longer under the régime simplifié
   const lastReturn = isRangePeriodKey(period.id) ? vatFilingAt(context.company, context.settings, `${addIsoDays(period.end, 1).slice(0, 7)}-01`)?.form !== 'CA12' : undefined
+  // The vehicle taxes of the register on the return that carries them (annexes.ts): the CA3 of December or of the
+  // fourth quarter, filed in January (CIBS art. A. 421-49), the CA12 of a calendar exercice
+  const vehicleYear = vehicleTaxYearOf(period)
+  const vehicleTaxes = vehicleYear === null ? null : await loadVehicleTaxesOfYear(companyId, 'year' in vehicleYear ? vehicleYear.year : Number(period.end.slice(0, 4)))
   const computation = computeVatReturn({
     form: period.form,
     movements,
@@ -495,6 +501,7 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     refundRequestedCents,
     adjustments: toComputeAdjustments(period.form, adjustments),
     lastReturn,
+    vehicleTaxes: vehicleYear !== null && 'year' in vehicleYear ? vehicleTaxes : null,
   })
 
   // Balances at the end of the period, without this period's settlement (classify left settlements out).
@@ -539,6 +546,25 @@ export async function buildVatReturn(companyId: string, periodKey: string | unde
     // Thresholds of the régime simplifié (CIBS art. L162-4 and L162-5), on the CA12 only: the regime stays the company's
     regimeWarnings: period.form === 'CA12' ? [simplifiedThresholdNote(simplifiedThresholdWarnings(context.company, Number(period.end.slice(0, 4))))].filter((note): note is string => note !== undefined) : [],
   })
+
+  if (vehicleTaxes && vehicleYear !== null && 'shifted' in vehicleYear) {
+    checks.push({
+      id: 'vehicle-taxes',
+      severity: 'warning',
+      title: 'Taxes sur les véhicules de l’exercice à calculer',
+      detail: 'Au régime simplifié, les taxes sur les véhicules de tourisme se déclarent sur la CA12 de l’exercice (lignes 70B et 70C, CIBS, art. D. 161-27). Kledg les calcule par année civile : pour un exercice qui ne finit pas le 31 décembre, calculez-les sur les jours de l’exercice et saisissez leur total dans les taxes assimilées.',
+      link: { label: 'Véhicules de tourisme', page: 'impot-societes/vehicules' },
+    })
+  } else if (vehicleTaxes && vehicleTaxes.notComputed.length > 0) {
+    checks.push({
+      id: 'vehicle-taxes',
+      severity: 'warning',
+      title: 'Taxes sur les véhicules incomplètes',
+      detail: `Des véhicules utilisés en ${vehicleTaxes.year} n’ont pas les caractéristiques qui fixent leur tarif : leurs taxes manquent à la ligne ${period.form === 'CA3' ? '29' : '55'}. Complétez le registre des véhicules.`,
+      link: { label: 'Véhicules de tourisme', page: 'impot-societes/vehicules' },
+      items: vehicleTaxes.notComputed,
+    })
+  }
 
   const deadline = deadlines.find((d) => d.id === deadlineIdOfPeriod(period)) ?? null
   const coefficientYear = Number(period.start.slice(0, 4))

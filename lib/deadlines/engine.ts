@@ -75,6 +75,7 @@ import { eReportingSchedule, type ReportingRegime } from '@/lib/e-invoicing/law-
 import { periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
 import { cashSharesPayUp, changeFilingDeadline } from '@/lib/company-changes/law-missing'
+import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
 
 export interface RegimePeriod {
   regimeType: string
@@ -306,6 +307,13 @@ export interface DeadlineInput {
    * of the year.
    */
   decloyerYears?: Record<number, 'required' | 'to-check'>
+  /**
+   * Calendar years in which a vehicle of the register was used for the
+   * business (lib/corporate-tax/vehicle-register.service.ts): the annual
+   * vehicle taxes of the year are declared with the return filed in
+   * January of the next year, or the CA12 of the exercice.
+   */
+  vehicleTaxYears?: number[]
   /** Suppliers whose next document of vigilance is due (lib/vigilance), with its day. */
   vigilance?: Array<{ tiersId: string; name: string; dueOn: string; missing: string[] }>
   /**
@@ -1719,14 +1727,49 @@ function unpaidCapitalDeadlines(input: DeadlineInput): Candidate[] {
 const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7, dividendes: 8, facturation: 9 } as const
 
 /** The deadlines dated from `from` to `to` (both included), in date order. */
+/**
+ * The annual taxes on the passenger vehicles of a calendar year (CIBS art.
+ * L. 421-94): at the monthly or quarterly regime, on the annex 3310-A of
+ * the return filed in January of the next year, the one of December or of
+ * the fourth quarter (CIBS art. D. 421-48 and A. 421-49, law-missing.ts),
+ * on its day; at the simplified regime, on the CA12 of a calendar exercice
+ * (CIBS art. D. 161-27); without a VAT return (annual regime), during
+ * January (A. 421-49: its last day). A CA12 of a shifted exercice declares
+ * the taxes of its exercice, which the register does not compute: no
+ * deadline then.
+ */
+function vehicleTaxDeadlines(input: DeadlineInput, vat: Candidate[]): Candidate[] {
+  const out: Candidate[] = []
+  for (const year of input.vehicleTaxYears ?? []) {
+    const due = vehicleTaxDueMonth({ year })
+    if (!due) continue
+    const filing = vatFilingAt(input.company, input.settings, isoOf(year, 12, 1))
+    const base = { key: `${year}`, ruleId: 'taxes-vehicules' as const, postpone: true }
+    if (filing?.form === 'CA3') {
+      const ca3 = vat.find((c) => c.ruleId === 'tva-ca3' && (c.key === `${year}-12` || c.key === `${year}-T4`))
+      if (!ca3) continue
+      out.push({ ...base, legalDate: ca3.legalDate, estimated: ca3.estimated, label: `Taxes ${year} sur les véhicules de tourisme (annexe 3310-A de la déclaration de TVA ${ca3.key.endsWith('T4') ? 'du 4e trimestre' : 'de décembre'} ${year})` })
+    } else if (filing?.form === 'CA12') {
+      const ca12 = vat.find((c) => c.ruleId === 'tva-ca12' && c.key === `${year}`)
+      if (!ca12) continue
+      out.push({ ...base, form: 'CA12', legalDate: ca12.legalDate, label: `Taxes ${year} sur les véhicules de tourisme (lignes 70B et 70C de la CA12 ${year})` })
+    } else {
+      out.push({ ...base, form: 'Taxes sur les véhicules', legalDate: isoOf(due.year, due.month, lastDayOfMonth(due.year, due.month)), label: `Taxes ${year} sur les véhicules de tourisme (régime annuel, sans déclaration de TVA)` })
+    }
+  }
+  return out
+}
+
 export function computeDeadlines(given: DeadlineInput): Deadline[] {
   // The réel simplifié follows the exercices (vatFilingAt): the fiscal years when the company carries none.
   const input: DeadlineInput = given.company.exercices
     ? given
     : { ...given, company: { ...given.company, exercices: given.fiscalYears.map((fy) => ({ startDate: fy.startDate, endDate: fy.endDate })) } }
   const spans = fiscalYearSpans(input)
+  const vat = vatDeadlines(input)
   const candidates = [
-    ...vatDeadlines(input),
+    ...vat,
+    ...vehicleTaxDeadlines(input, vat),
     ...corporateTaxDeadlines(input, spans),
     ...yearlyDeadlines(input),
     ...legalDeadlines(input, spans),
