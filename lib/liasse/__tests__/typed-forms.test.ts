@@ -231,6 +231,8 @@ describe('2054-SD column 4 and components, 2059-A-SD and 2059-C-SD (GAPS 105)', 
       expect.objectContaining({ box: 'M3', euros: null }),
     ])
     expect(fixedAssetCsv(report)).toContain('2054-SD;Constructions sur sol propre;Dont composants;L9;501')
+    // L9 is part of the opening gross value of its line (KJ): 501 € typed, none at the opening, so a warning
+    expect(report.warnings.some((w) => w.includes('case L9 (501 €)'))).toBe(true)
     // Nothing typed: the column stays empty, as before
     const blank = buildFixedAssetReport({ fiscalYear: report.fiscalYear, lines: [], impairmentCents: 0, balanceSheet: null, register: [], draftEntries: 0 })
     expect(blank.form2054.every((r) => r.boxes.origin === null)).toBe(true)

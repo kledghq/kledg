@@ -58,15 +58,17 @@ export interface Form2055Input {
 const DEROGATORY = DEROGATORY_ACCOUNT
 const GRID = 'derogatory2055' as const
 const NO_SPLIT = "Le compte 145 ne dit ni l'immobilisation ni la cause du mouvement (différentiel de durée, mode dégressif, amortissement fiscal exceptionnel) : saisissez la ventilation dans les saisies de la liasse."
-const COLUMN_LABELS = [
-  'Dotations : différentiel de durée et autres',
-  'Dotations : mode dégressif',
-  'Dotations : amortissement fiscal exceptionnel',
-  'Reprises : différentiel de durée et autres',
-  'Reprises : mode dégressif',
-  'Reprises : amortissement fiscal exceptionnel',
-  "Mouvement net des amortissements à la fin de l'exercice",
-] as const
+/** The headings of columns 1 to 6 (dotations, reprises, by origin) from form2055DerogatoryDepreciation, and the net movement. */
+function columnLabels(millesime: number): string[] {
+  const law = lawForm(form2055DerogatoryDepreciation({ millesime, boxes: {} }), '2055-SD')
+  return [...law.columns.map((c) => `${c.movement === 'allowance' ? 'Dotations' : 'Reprises'} : ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`), "Mouvement net des amortissements à la fin de l'exercice"]
+}
+/** The row of the acquisition costs of titres de participations (total III): its boxes by column and its values, from the law. */
+function acquisitionRow(millesime: number): { boxes: (string | null)[]; values: (nl: number, nm: number, no: number) => number[] } {
+  const a = lawForm(form2055DerogatoryDepreciation({ millesime, boxes: {} }), '2055-SD').acquisitionCosts
+  const at = <T,>(fill: T, allowance: T, reversal: T, net: T) => Array.from({ length: 7 }, (_, i) => (i === a.allowanceColumn - 1 ? allowance : i === a.reversalColumn - 1 ? reversal : i === 6 ? net : fill))
+  return { boxes: at<string | null>(null, a.allowanceBox, a.reversalBox, a.netBox), values: (nl, nm, no) => at(0, nl, nm, no) }
+}
 const COLUMN_IDS = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'] as const
 type Seven = readonly [string, string, string, string, string, string, string]
 const TOTAL_I: Seven = ['RW', 'RX', 'RY', 'RZ', 'SB', 'SC', 'SD']
@@ -84,9 +86,10 @@ function derogatoryRows(answers: LiasseAnswers | undefined, moved: boolean, mill
     id,
     label,
     ...(total ? { total } : {}),
-    cells: COLUMN_LABELS.map((column, i) => cells(boxes[i], column, i)),
+    cells: columnLabels(millesime).map((column, i) => cells(boxes[i], column, i)),
   })
-  const acquisitionBoxes = ['NL', null, null, 'NM', null, null, 'NO']
+  const acquisition = acquisitionRow(millesime)
+  const acquisitionBoxes = acquisition.boxes
   if (!answers || !answered(answers, GRID)) {
     const blank = (box: string | null, column: string) =>
       moved ? manual(box, column, NO_SPLIT) : cell(box, column, eurosAmount(0), 'books', { note: 'Aucun amortissement dérogatoire dans les écritures (compte 145).' })
@@ -106,16 +109,15 @@ function derogatoryRows(answers: LiasseAnswers | undefined, moved: boolean, mill
   // The six typed columns of each line, in cents; the net movements and every total come from form2055DerogatoryDepreciation
   const boxes: Record<string, number> = {}
   for (const l of DEROGATORY_LINES) COLUMN_IDS.forEach((c, i) => (boxes[l.boxes[i]] = centsAt(answers, GRID, l.id, c)))
-  boxes.NL = centsAt(answers, GRID, ACQUISITION_COSTS_ROW, 'c1')
-  boxes.NM = centsAt(answers, GRID, ACQUISITION_COSTS_ROW, 'c4')
+  const costs = lawForm(form2055DerogatoryDepreciation({ millesime, boxes: {} }), '2055-SD').acquisitionCosts
+  boxes[costs.allowanceBox] = centsAt(answers, GRID, ACQUISITION_COSTS_ROW, `c${costs.allowanceColumn}`)
+  boxes[costs.reversalBox] = centsAt(answers, GRID, ACQUISITION_COSTS_ROW, `c${costs.reversalColumn}`)
   const law = lawForm(form2055DerogatoryDepreciation({ millesime, boxes }), '2055-SD').lines as Readonly<Record<string, number>>
   const euros = new Map<string, number[]>()
   for (const l of DEROGATORY_LINES) euros.set(l.id, [...COLUMN_IDS.map((_, i) => wholeEuros(boxes[l.boxes[i]], liasseDay(millesime))), law[l.boxes[6]]])
   const totalI = TOTAL_I.map((box) => law[box])
   const totalII = TOTAL_II.map((box) => law[box])
-  const nl = wholeEuros(boxes.NL, liasseDay(millesime))
-  const nm = wholeEuros(boxes.NM, liasseDay(millesime))
-  const totalIII = [nl, 0, 0, nm, 0, 0, law.NO]
+  const totalIII = acquisition.values(wholeEuros(boxes[costs.allowanceBox], liasseDay(millesime)), wholeEuros(boxes[costs.reversalBox], liasseDay(millesime)), law[costs.netBox])
   const grand = GRAND_TOTAL.map((box) => law[box])
   const rowOf = (id: string, label: string, boxes: readonly (string | null)[], values: readonly number[], total = false) =>
     lineRow(id, label, boxes, (box, column, i) => typedCell(values[i], total || i === 6)(box, column), total)
@@ -220,7 +222,7 @@ export function buildForm2055(input: Form2055Input, millesime: number): LiasseFo
     number: '2055-SD',
     title: 'Amortissements : cadres B et C',
     sections: [
-      { id: 'derogatory', title: 'Cadre B. Mouvements affectant la provision pour amortissements dérogatoires', columns: [...COLUMN_LABELS], rows: split.rows },
+      { id: 'derogatory', title: 'Cadre B. Mouvements affectant la provision pour amortissements dérogatoires', columns: columnLabels(millesime), rows: split.rows },
       { id: 'derogatory-unsplit', title: 'Cadre B. Totaux non ventilés', columns: null, rows: totals },
       {
         id: 'deferred',
