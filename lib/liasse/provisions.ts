@@ -20,11 +20,13 @@
  * The checks against the register, the balance sheet and the income
  * statement stay on the cents of the books.
  *
- * Accounts (PCG art. 1121-1 as amended by règlement ANC 2022-06): 145
- * amortissements dérogatoires, other 14 provisions réglementées, 15
- * provisions pour risques et charges, 29 dépréciations des immobilisations,
- * 39 des stocks et en-cours, 491 des comptes clients, other 49 and 59 the
- * other dépréciations. The most specific prefix wins.
+ * Lines, boxes and accounts of the relevé (2033-D-SD cadre I A, 600 to 686)
+ * and of the 2056-SD: liasseTableLines of @kledg/law (PCG art. 1121-1 as
+ * amended by règlement ANC 2022-06: 145 amortissements dérogatoires, other
+ * 14 provisions réglementées, 15 provisions pour risques et charges, 29
+ * dépréciations des immobilisations, 39 des stocks et en-cours, 491 des
+ * comptes clients, 495, 496 and 59 the other dépréciations). The most
+ * specific account wins.
  *
  * Deductibility (CGI art. 39, 1-5°): Kledg knows it only for the provisions
  * of its register (lib/provisions, flag taxDeductible); the dotations of
@@ -35,8 +37,9 @@
  * its notice n° 2033-NOT-SD.
  */
 
-import { form2033DProvisions } from '@kledg/law'
+import { form2033DProvisions, liasseTableLines, listedAccountFor, type LiasseLine, type ListedAccountRole } from '@kledg/law'
 import { cancelledEntries, type LedgerLine } from '@/lib/annexe/movements'
+import { currentChartDay } from '@/lib/accounting/pcg-labels'
 import type { ProvisionCategory } from '@/lib/provisions/rules'
 import { formatCentsFr } from '@/lib/utils/money'
 import { DEROGATORY_ACCOUNT, DEROGATORY_ALLOWANCE_ACCOUNT, DEROGATORY_REVERSAL_ACCOUNT, provisionAccountOf, provisionAllowanceOf } from './law-accounts'
@@ -60,9 +63,22 @@ export interface AccountMovement {
   closingCents: number
 }
 
+/** The account of the list bearing a role (`listedAccountFor`, PCG art. 1121-1). */
+function listed(role: ListedAccountRole): string {
+  const found = listedAccountFor(role, currentChartDay())
+  if (!found.applicable) throw new Error(`@kledg/law holds no list of accounts on ${currentChartDay()}`)
+  return found.account.number
+}
+
+/** Provisions réglementées, 14 (PCG art. 1211-14, `listedAccountFor`). */
+export const REGULATED_PROVISIONS_ACCOUNT = listed('regulatedProvisions')
+
+/** Headings of the provisions and dépréciations: 14, and 15, 29, 39, 49, 59 (`provisionAccounts`). */
+const PROVISION_HEADINGS = [REGULATED_PROVISIONS_ACCOUNT, ...(['riskOrCharge', 'fixedAssets', 'stocks', 'thirdParties', 'securities'] as const).map(provisionAccountOf)]
+
 /** Accounts of provisions and dépréciations: 14, 15, 29, 39, 49, 59. */
 export function isProvisionAccount(code: string): boolean {
-  return /^(14|15|29|39|49|59)/.test(code)
+  return PROVISION_HEADINGS.some((heading) => code.startsWith(heading))
 }
 
 /** Movements of every provision account in `lines` (credit-balance accounts: credits increase them). */
@@ -85,9 +101,11 @@ export function provisionMovements(lines: readonly LedgerLine[]): AccountMovemen
 
 export interface ProvisionLineDef {
   kind: 'line'
+  /** The line as @kledg/law names it ('AmortissementsDerogatoires'). */
   id: string
   label: string
   prefixes: readonly string[]
+  excluded: readonly string[]
   /** Box codes: start, dotations, reprises, end. */
   codes: Record<ProvisionColumn, string>
 }
@@ -98,35 +116,62 @@ export interface ProvisionTotalDef {
   of: readonly string[]
   codes: Record<ProvisionColumn, string>
 }
-export type ProvisionDef = ProvisionLineDef | ProvisionTotalDef
+/** A "dont" line, a part of the amount of the line `of` ("Dont majorations exceptionnelles de 30 %"). */
+export interface ProvisionPartDef {
+  kind: 'of'
+  id: string
+  label: string
+  of: string
+  codes: Record<ProvisionColumn, string>
+}
+export type ProvisionDef = ProvisionLineDef | ProvisionTotalDef | ProvisionPartDef
 
 const c = (opening: string, increase: string, decrease: string, closing: string): Record<ProvisionColumn, string> => ({ opening, increase, decrease, closing })
 
-// LAW-MISSING: the box codes of the 2033-D-SD cadre I (600 to 686) and the subdivisions 14 and 491 of its lines, notice 2033-NOT-SD (no function lists them)
-/** Form 2033-D-SD 2026, cadre I A. "Dont majorations exceptionnelles de 30 %" (601 to 607) is added by the builder. */
-export const PROVISIONS_2033D: readonly ProvisionDef[] = [
-  { kind: 'line', id: 'derogatory', label: 'Amortissements dérogatoires', prefixes: [DEROGATORY_ACCOUNT], codes: c('600', '602', '604', '606') },
-  { kind: 'line', id: 'otherRegulated', label: 'Autres provisions réglementées', prefixes: ['14'], codes: c('610', '612', '614', '616') },
-  { kind: 'line', id: 'riskCharges', label: 'Provisions pour risques et charges', prefixes: [provisionAccountOf('riskOrCharge')], codes: c('620', '622', '624', '626') },
-  { kind: 'line', id: 'fixedAssets', label: 'Provisions pour dépréciation sur immobilisations', prefixes: [provisionAccountOf('fixedAssets')], codes: c('630', '632', '634', '636') },
-  { kind: 'line', id: 'inventory', label: 'Provisions pour dépréciation sur stocks et en cours', prefixes: [provisionAccountOf('stocks')], codes: c('640', '642', '644', '646') },
-  { kind: 'line', id: 'customers', label: 'Provisions pour dépréciation sur comptes clients', prefixes: ['491'], codes: c('650', '652', '654', '656') },
-  { kind: 'line', id: 'otherImpairment', label: 'Autres provisions pour dépréciation', prefixes: [provisionAccountOf('thirdParties'), provisionAccountOf('securities')], codes: c('660', '662', '664', '666') },
-  {
-    kind: 'total',
-    id: 'total',
-    label: 'Total',
-    of: ['derogatory', 'otherRegulated', 'riskCharges', 'fixedAssets', 'inventory', 'customers', 'otherImpairment'],
-    codes: c('680', '682', '684', '686'),
-  },
-]
+/**
+ * The lines of a table of provisions (2033-D-SD cadre I A, 2056-SD) as
+ * `liasseTableLines` of @kledg/law gives them, in the order of the form:
+ * their label, boxes (opening, dotations, reprises, end) and accounts. A
+ * total adds the lines since the total before it; a total right after
+ * another (TOTAL GÉNÉRAL) adds every line.
+ */
+export function provisionDefs(lines: readonly LiasseLine[]): ProvisionDef[] {
+  const defs: ProvisionDef[] = []
+  const all: string[] = []
+  let pending: string[] = []
+  for (const l of lines) {
+    if (l.boxes.length !== 4) throw new Error(`Line ${l.line} of a table of provisions has ${l.boxes.length} boxes, not 4`)
+    const codes = c(l.boxes[0], l.boxes[1], l.boxes[2], l.boxes[3])
+    if (l.role === 'amount') {
+      defs.push({ kind: 'line', id: l.line, label: l.label, prefixes: l.accounts, excluded: l.excluded, codes })
+      all.push(l.line)
+      pending.push(l.line)
+    } else if (l.role === 'total') {
+      defs.push({ kind: 'total', id: l.line, label: l.label, of: pending.length > 0 ? pending : [...all], codes })
+      pending = []
+    } else if (l.of) defs.push({ kind: 'of', id: l.line, label: l.label, of: l.of, codes })
+  }
+  return defs
+}
 
-/** The line of `defs` an account belongs to: the most specific matching prefix. */
+/** Form 2033-D-SD, cadre I A, of a millésime (`liasseTableLines`, table '2033-D'). */
+export function provisions2033DDefs(millesime: number): readonly ProvisionDef[] {
+  return provisionDefs(lawForm(liasseTableLines({ millesime, table: '2033-D' }), '2033-D-SD').lines)
+}
+
+/** The line of the derogatory depreciation, 145, in `defs`. */
+export function derogatoryLineOf(defs: readonly ProvisionDef[]): ProvisionLineDef {
+  const line = defs.find((d): d is ProvisionLineDef => d.kind === 'line' && d.prefixes.includes(DEROGATORY_ACCOUNT))
+  if (!line) throw new Error(`@kledg/law puts account ${DEROGATORY_ACCOUNT} on no line of the table`)
+  return line
+}
+
+/** The line of `defs` an account belongs to: the most specific matching account, not excluded. */
 export function provisionLineOf(defs: readonly ProvisionDef[], code: string): ProvisionLineDef | null {
   let best: ProvisionLineDef | null = null
   let bestLength = -1
   for (const def of defs) {
-    if (def.kind !== 'line') continue
+    if (def.kind !== 'line' || def.excluded.some((x) => code.startsWith(x))) continue
     for (const prefix of def.prefixes) {
       if (code.startsWith(prefix) && prefix.length > bestLength) {
         best = def
@@ -193,7 +238,8 @@ export function provisionEuros(defs: readonly ProvisionDef[], totals: ReadonlyMa
   }
   // The amounts at the end and the totals the form rule of @kledg/law computes
   for (const def of defs) {
-    const t = out.get(def.id)!
+    const t = out.get(def.id)
+    if (!t) continue
     for (const col of PROVISION_COLUMNS) {
       const value = law[def.codes[col]]
       if (value !== undefined) t[col] = value
@@ -265,29 +311,55 @@ export interface IncomeStatementProvisions {
 }
 
 /**
- * Dotations and reprises of provisions and dépréciations in the income
- * statement (PCG art. 1221-68 and 1222-78, chart amended by règlement ANC
- * 2022-06): 6815, 6816, 6817 and 7815, 7816, 7817 (exploitation); 6865,
- * 6866 and 7865, 7866 (financières); 6872 to 6876 and 7872 to 7876
- * (exceptionnelles). The amortissements (6811, 6861, 6862, 6871, 7811) are
- * not provisions.
+ * The allowance and reversal accounts of provisions and dépréciations in
+ * the income statement, by level (PCG art. 1221-68 and 1222-78, list of art.
+ * 1121-1 as amended by règlement ANC 2022-06, `listedAccountFor`): 6815,
+ * 6816, 6817 and 7815, 7816, 7817 (exploitation); 6865, 6866 and 7865, 7866
+ * (financières); 6872 to 6876 and 7872 to 7876 (exceptionnelles). The
+ * amortissements (6811, 6861, 6862, 6871, 7811) are not provisions.
  */
+export const INCOME_STATEMENT_PROVISION_ACCOUNTS: Record<keyof IncomeStatementProvisions, { dotations: readonly string[]; reprises: readonly string[] }> = {
+  operating: {
+    dotations: [listed('operatingProvisionAllowances'), listed('fixedAssetImpairmentAllowances'), listed('currentAssetImpairmentAllowances')],
+    reprises: [listed('operatingProvisionReversals'), listed('fixedAssetImpairmentReversals'), listed('currentAssetImpairmentReversals')],
+  },
+  financial: {
+    dotations: [listed('financialProvisionAllowances'), listed('financialImpairmentAllowances')],
+    reprises: [listed('financialProvisionReversals'), listed('financialImpairmentReversals')],
+  },
+  exceptional: {
+    dotations: [
+      listed('regulatedProvisionAllowancesFixedAssets'),
+      listed('regulatedProvisionAllowancesStocks'),
+      listed('otherRegulatedProvisionAllowances'),
+      listed('exceptionalProvisionAllowances'),
+      listed('exceptionalImpairmentAllowances'),
+    ],
+    reprises: [
+      listed('regulatedProvisionReversalsFixedAssets'),
+      listed('regulatedProvisionReversalsStocks'),
+      listed('otherRegulatedProvisionReversals'),
+      listed('exceptionalProvisionReversals'),
+      listed('exceptionalImpairmentReversals'),
+    ],
+  },
+}
+// The derogatory depreciation (6872, 7872) and the impairments of third parties (6817, 7817; 6876, 7876) and of marketable securities (6866, 7866) are among them
+for (const [code, level, side] of [
+  [DEROGATORY_ALLOWANCE_ACCOUNT, 'exceptional', 'dotations'],
+  [DEROGATORY_REVERSAL_ACCOUNT, 'exceptional', 'reprises'],
+  [provisionAllowanceOf('thirdParties', 'operating').allowance, 'operating', 'dotations'],
+  [provisionAllowanceOf('securities', 'financial').allowance, 'financial', 'dotations'],
+  [provisionAllowanceOf('thirdParties', 'exceptional').allowance, 'exceptional', 'dotations'],
+] as const) {
+  if (!INCOME_STATEMENT_PROVISION_ACCOUNTS[level][side].some((a) => code.startsWith(a))) throw new Error(`Account ${code} is not among the ${level} ${side} of provisions of the list (listedAccountFor)`)
+}
+
+/** Dotations and reprises of provisions and dépréciations in the income statement (INCOME_STATEMENT_PROVISION_ACCOUNTS). */
 export function incomeStatementProvisions(accounts: ReadonlyArray<{ code: string; debitCents: number; creditCents: number }>): IncomeStatementProvisions {
-  const debit = (prefixes: string[]) => accounts.filter((a) => prefixes.some((p) => a.code.startsWith(p))).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
-  const credit = (prefixes: string[]) => -debit(prefixes)
-  // From @kledg/law: 6817/7817 (third parties, operating), 6866/7866 (marketable securities), 6876/7876 (third parties, exceptional), 6872/7872 (derogatory depreciation)
-  const thirdParties = provisionAllowanceOf('thirdParties', 'operating')
-  const securities = provisionAllowanceOf('securities', 'financial')
-  const thirdPartiesExceptional = provisionAllowanceOf('thirdParties', 'exceptional')
-  // LAW-MISSING: the subdivisions 6815, 6816, 6865, 6873 to 6875 and 7815, 7816, 7865, 7873 to 7875 of the list of accounts (provisions for risks and charges, impairment of fixed assets, regulated provisions), PCG art. 1121-1 (`provisionAccounts` gives only 681, 686, 687 and 78, which also hold the depreciation)
-  return {
-    operating: { dotationsCents: debit(['6815', '6816', thirdParties.allowance]), reprisesCents: credit(['7815', '7816', thirdParties.reversal]) },
-    financial: { dotationsCents: debit(['6865', securities.allowance]), reprisesCents: credit(['7865', securities.reversal]) },
-    exceptional: {
-      dotationsCents: debit([DEROGATORY_ALLOWANCE_ACCOUNT, '6873', '6874', '6875', thirdPartiesExceptional.allowance]),
-      reprisesCents: credit([DEROGATORY_REVERSAL_ACCOUNT, '7873', '7874', '7875', thirdPartiesExceptional.reversal]),
-    },
-  }
+  const debit = (prefixes: readonly string[]) => accounts.filter((a) => prefixes.some((p) => a.code.startsWith(p))).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
+  const of = (level: keyof IncomeStatementProvisions) => ({ dotationsCents: debit(INCOME_STATEMENT_PROVISION_ACCOUNTS[level].dotations), reprisesCents: -debit(INCOME_STATEMENT_PROVISION_ACCOUNTS[level].reprises) })
+  return { operating: of('operating'), financial: of('financial'), exceptional: of('exceptional') }
 }
 
 export interface ProvisionsResult {
@@ -300,31 +372,22 @@ export interface ProvisionsResult {
 
 /** Form 2033-D-SD cadre I: A (relevé), B (amortissements dérogatoires), C (non deductible). */
 export function provisions2033D(input: ProvisionsInput, millesime: number): ProvisionsResult {
-  const totals = provisionTotals(PROVISIONS_2033D, input.movements)
-  const law = lawForm(form2033DProvisions({ millesime, ...provisionColumnsCents(PROVISIONS_2033D, totals) }), '2033-D-SD')
-  const euros = provisionEuros(PROVISIONS_2033D, totals, law.lines, millesime)
-  const derogatory = totals.get('derogatory')!
+  const defs = provisions2033DDefs(millesime)
+  const totals = provisionTotals(defs, input.movements)
+  const law = lawForm(form2033DProvisions({ millesime, ...provisionColumnsCents(defs, totals) }), '2033-D-SD')
+  const euros = provisionEuros(defs, totals, law.lines, millesime)
+  const derogatory = totals.get(derogatoryLineOf(defs).id)!
   const noDerogatory = PROVISION_COLUMNS.every((col) => derogatory[col] === 0)
 
   // A. The relevé, with the "dont 30 %" line after the derogatory depreciation.
   const rows: LiasseRow[] = []
-  for (const def of PROVISIONS_2033D) {
-    rows.push(gridRow(def, euros.get(def.id)!, totals.get(def.id)!.accounts))
-    if (def.id === 'derogatory') {
-      const codes = c('601', '603', '605', '607')
-      rows.push({
-        id: 'exceptional30',
-        label: 'Dont majorations exceptionnelles de 30 %',
-        cells: PROVISION_COLUMNS.map((col) =>
-          noDerogatory
-            ? cell(codes[col], PROVISION_COLUMN_LABELS[col], amount(0, liasseDay(millesime)), 'books', { note: "Aucun amortissement dérogatoire dans les écritures (compte 145)." })
-            : manual(codes[col], PROVISION_COLUMN_LABELS[col], "Kledg ne distingue pas les majorations exceptionnelles de 30 % dans le compte 145 : indiquez la part qui en relève."),
-        ),
-      })
-    }
+  for (const def of defs) {
+    if (def.kind === 'of') rows.push(derogatoryPartRow(def, noDerogatory, millesime))
+    else rows.push(gridRow(def, euros.get(def.id)!, totals.get(def.id)!.accounts))
   }
 
   // B. Derogatory depreciation by line of fixed assets: only the totals are in the books.
+  // LAW-MISSING: the boxes of cadres I B (681 to 775) and I C (780) of the 2033-D-SD, notice 2033-NOT-SD (liasseTableLines gives cadre I A only)
   const derogatoryLines: Array<[string, string, string]> = [
     ['Fonds commercial', '681', '683'],
     ['Autres immobilisations incorporelles', '700', '705'],
@@ -383,8 +446,24 @@ export function provisions2033D(input: ProvisionsInput, millesime: number): Prov
     },
   ]
 
-  return { sections, ...provisionChecks(PROVISIONS_2033D, totals, input), nonDeductibleCents }
+  return { sections, ...provisionChecks(defs, totals, input), nonDeductibleCents }
 }
+
+/** The "dont majorations exceptionnelles de 30 %" row of the derogatory depreciation: zero without account 145 in the entries, else to fill by hand. */
+export function derogatoryPartRow(def: ProvisionPartDef, noDerogatory: boolean, millesime: number): LiasseRow {
+  return {
+    id: def.id,
+    label: def.label,
+    cells: PROVISION_COLUMNS.map((col) =>
+      noDerogatory
+        ? cell(def.codes[col], PROVISION_COLUMN_LABELS[col], amount(0, liasseDay(millesime)), 'books', { note: `Aucun amortissement dérogatoire dans les écritures (compte ${DEROGATORY_ACCOUNT}).` })
+        : manual(def.codes[col], PROVISION_COLUMN_LABELS[col], `Kledg ne distingue pas les majorations exceptionnelles de 30 % dans le compte ${DEROGATORY_ACCOUNT} : indiquez la part qui en relève.`),
+    ),
+  }
+}
+
+/** The allowance or reversal accounts of provisions, listed for a message ("6815, 6816, 6817, 6865..."). */
+const incomeStatementAccounts = (side: 'dotations' | 'reprises') => Object.values(INCOME_STATEMENT_PROVISION_ACCOUNTS).flatMap((level) => level[side]).join(', ')
 
 /** Checks of a relevé des provisions against the register and the balance sheet, and the warnings on deductibility. */
 export function provisionChecks(
@@ -415,9 +494,9 @@ export function provisionChecks(
     )
   }
 
-  // Balance sheet: regulated provisions (14) and provisions for risks and charges (15, provisionAccounts of @kledg/law).
-  // LAW-MISSING: 14 "Provisions réglementées" (PCG art. 1211-14), no function of the provision accounts returns it
-  const regulated = defs.filter((d) => d.kind === 'line' && d.prefixes.some((p) => p.startsWith('14'))).reduce((s, d) => s + totals.get(d.id)!.closing, 0)
+  // Balance sheet: regulated provisions (14, listedAccountFor) and provisions for risks and charges (15, provisionAccounts of @kledg/law).
+  const isRegulated = (d: ProvisionDef) => d.kind === 'line' && d.prefixes.some((p) => p.startsWith(REGULATED_PROVISIONS_ACCOUNT))
+  const regulated = defs.filter(isRegulated).reduce((s, d) => s + totals.get(d.id)!.closing, 0)
   const riskOrCharge = provisionAccountOf('riskOrCharge')
   const risks = defs.filter((d) => d.kind === 'line' && d.prefixes.some((p) => p.startsWith(riskOrCharge))).reduce((s, d) => s + totals.get(d.id)!.closing, 0)
   const sheet = input.balanceSheet
@@ -427,7 +506,7 @@ export function provisionChecks(
         'balance-sheet-regulated',
         `Provisions réglementées à la fin et bilan (case ${sheet.regulated.box})`,
         regulated === sheet.regulated.cents,
-        `Le bilan montre ${euro(sheet.regulated.cents)} de provisions réglementées, le relevé ${euro(regulated)} : un compte 14 est rangé ailleurs dans la présentation du bilan.`,
+        `Le bilan montre ${euro(sheet.regulated.cents)} de provisions réglementées, le relevé ${euro(regulated)} : un compte ${REGULATED_PROVISIONS_ACCOUNT} est rangé ailleurs dans la présentation du bilan.`,
       ),
     )
   }
@@ -437,7 +516,7 @@ export function provisionChecks(
         'balance-sheet-risk-charges',
         `Provisions pour risques et charges à la fin et bilan (case ${sheet.riskCharges.box})`,
         risks === sheet.riskCharges.cents,
-        `Le bilan montre ${euro(sheet.riskCharges.cents)} de provisions pour risques et charges, le relevé ${euro(risks)} : un compte 15 est rangé ailleurs dans la présentation du bilan.`,
+        `Le bilan montre ${euro(sheet.riskCharges.cents)} de provisions pour risques et charges, le relevé ${euro(risks)} : un compte ${riskOrCharge} est rangé ailleurs dans la présentation du bilan.`,
       ),
     )
   }
@@ -452,20 +531,24 @@ export function provisionChecks(
         'income-statement-dotations',
         'Dotations du relevé et dotations aux provisions du compte de résultat',
         books('increase') === dotations,
-        `Les dotations du relevé (${euro(books('increase'))}) diffèrent des dotations aux provisions et dépréciations du compte de résultat (${euro(dotations)}, comptes 6815 à 6817, 6865, 6866, 6872 à 6876) : une provision est dotée par un autre compte, ou une dotation n'a pas sa contrepartie dans un compte de provision.`,
+        `Les dotations du relevé (${euro(books('increase'))}) diffèrent des dotations aux provisions et dépréciations du compte de résultat (${euro(dotations)}, comptes ${incomeStatementAccounts('dotations')}) : une provision est dotée par un autre compte, ou une dotation n'a pas sa contrepartie dans un compte de provision.`,
       ),
       check(
         'income-statement-reprises',
         'Reprises du relevé et reprises sur provisions du compte de résultat',
         books('decrease') === reprises,
-        `Les reprises du relevé (${euro(books('decrease'))}) diffèrent des reprises sur provisions et dépréciations du compte de résultat (${euro(reprises)}, comptes 7815 à 7817, 7865, 7866, 7872 à 7876) : une provision utilisée ou reprise est passée par un autre compte.`,
+        `Les reprises du relevé (${euro(books('decrease'))}) diffèrent des reprises sur provisions et dépréciations du compte de résultat (${euro(reprises)}, comptes ${incomeStatementAccounts('reprises')}) : une provision utilisée ou reprise est passée par un autre compte.`,
       ),
     )
   }
   if (!sheet.regulated || !sheet.riskCharges) warnings.push("La présentation du bilan n'a pas de ligne de provisions avec sa case officielle : le rapprochement avec le bilan n'est pas complet.")
 
+  // Accounts of provisions that no line of the table takes (liasseTableLines)
+  const unplaced = input.movements.filter((m) => (m.openingCents !== 0 || m.increaseCents !== 0 || m.decreaseCents !== 0) && !provisionLineOf(defs, m.code)).map((m) => m.code)
+  if (unplaced.length > 0) warnings.push(`Aucune ligne du tableau ne reprend ${unplaced.length > 1 ? 'les comptes' : 'le compte'} ${unplaced.join(', ')} : reportez-en les mouvements à la main sur la ligne qui convient.`)
+
   // Deductibility: dotations the register does not explain.
-  const booksDotations = defs.filter((d) => d.kind === 'line' && !d.prefixes.some((p) => p.startsWith('14'))).reduce((s, d) => s + totals.get(d.id)!.increase, 0)
+  const booksDotations = defs.filter((d) => d.kind === 'line' && !isRegulated(d)).reduce((s, d) => s + totals.get(d.id)!.increase, 0)
   const registerDotations = input.register.filter((p) => p.movementCents > 0).reduce((s, p) => s + p.movementCents, 0)
   if (booksDotations > registerDotations) {
     warnings.push(

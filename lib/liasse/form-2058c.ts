@@ -22,13 +22,14 @@
  *   (lib/approval, lib/accounting/result-allocation, C. com. art. L232-10
  *   and L232-11).
  *
- * Renseignements divers: the detail of "Autres achats et charges externes"
- * (ZJ, line FW of 2052-SD: 604, 605, 606, 608, 609, 61, 62) with
+ * Renseignements divers, their lines, boxes and accounts from
+ * liasseTableLines of @kledg/law: the detail of "Autres achats et charges
+ * externes" (ZJ, line FW of 2052-SD: 604, 605, 606, 608, 609, 61, 62) with
  * sous-traitance (YT, 611), locations et charges locatives (XQ, 613 and
- * 614), personnel extérieur (YU, 621), honoraires (SS, 622 except 6224),
- * rétrocessions (YV, 6224) and the rest (ST); impôts et taxes (YX, line FX,
- * 63) with the contribution économique territoriale (YW, 63511) and the
- * rest (9Z); the VAT collected and deductible of the year (YY, YZ, vat.ts);
+ * 614), personnel extérieur (YU, 621), honoraires (SS, 622), rétrocessions
+ * (YV, no account of its own: within 622) and the rest (ST); impôts et taxes
+ * (YX, line FX, 63) with the contribution économique territoriale (YW,
+ * 63511) and the rest (9Z); the VAT collected and deductible of the year (YY, YZ, vat.ts);
  * whether the company holds subsidiaries listed on 2059-G (ZR). Commitments
  * of crédit-bail, effets escomptés, the share of rents of more than six
  * months, salaries of the DSN, the highest interest rate paid to
@@ -41,8 +42,8 @@
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { formatCentsFr } from '@/lib/utils/money'
-import { form2058CAllocation, form2058CDetail, form2058CVat } from '@kledg/law'
-import { CET_ACCOUNT, DIVIDENDS_PAYABLE_ACCOUNT, LEGAL_RESERVE_ACCOUNT, RESERVES_ACCOUNT, RESULT_ACCOUNT, RETAINED_EARNINGS_ACCOUNT } from './law-accounts'
+import { form2058CAllocation, form2058CDetail, form2058CVat, liasseTableLines, type LiasseLine } from '@kledg/law'
+import { DIVIDENDS_PAYABLE_ACCOUNT, LEGAL_RESERVE_ACCOUNT, RESERVES_ACCOUNT, RESULT_ACCOUNT, RETAINED_EARNINGS_ACCOUNT } from './law-accounts'
 import { amount, cell, check, count, eurosAmount, eurosOf, field, lawForm, manual, sumCells, type LiasseCell, type LiasseCheck, type LiasseForm, liasseDay } from './cells'
 import type { VatTotals } from './vat'
 
@@ -94,55 +95,71 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
   const totalI = { ...sumCells('0F', 'Total I', totalIParts), value: eurosAmount(allocation.lines['0F']) }
   const totalII = { ...sumCells('ZH', 'Total II', [legal, otherReserves, dividends, otherAllocations, retainedClosing]), value: eurosAmount(allocation.lines.ZH) }
 
-  // Renseignements divers
-  // LAW-MISSING: the accounts of the detail lines of the 2058-C-SD (604 to 609, 61, 62, 611, 613, 614, 621, 622, 6224, 6281, 641), notice 2032-NOT-SD (no function maps them)
-  const externalTotal = charge(['604', '605', '606', '608', '609', '61', '62'])
-  const subcontracting = charge(['611'])
-  const rents = charge(['613', '614'])
-  const staff = charge(['621'])
-  const fees = charge(['622'], ['6224'])
-  const retrocessions = charge(['6224'])
-  const taxesTotal = charge(['63'])
-  const cet = charge([CET_ACCOUNT])
+  // Renseignements divers: the lines of the 2058-SD, their boxes and accounts (liasseTableLines)
+  const lawLines = lawForm(liasseTableLines({ millesime, table: '2058-C' }), '2058-C-SD').lines
+  const line = (name: string): LiasseLine => {
+    const found = lawLines.find((l) => l.line === name)
+    if (!found) throw new Error(`@kledg/law gives no line ${name} of the 2058-C-SD ${millesime}`)
+    return found
+  }
+  const boxOf = (l: LiasseLine) => l.boxes[0]!
+  /** The amount lines a total adds: those since the total before it (ZJ: YT to ST; YX: YW, 9Z). */
+  const partsOf = (total: LiasseLine) => {
+    const end = lawLines.indexOf(total)
+    const start = lawLines.slice(0, end).findLastIndex((l) => l.role === 'total') + 1
+    return lawLines.slice(start, end).filter((l) => l.role === 'amount' && !l.accounts.some((a) => a.startsWith('8')))
+  }
+  const externalLine = line('TotalDesChargesExternes')
+  const taxesLine = line('TotalDesImpots')
+  const externalParts = partsOf(externalLine)
+  const taxParts = partsOf(taxesLine)
+  const chargeOf = (l: LiasseLine) => charge(l.accounts, l.excluded)
+  // The total of a poste: the accounts of its lines (604, 605, 606, 608, 609, 61, 62; 63)
+  const accountsOfTotal = (parts: LiasseLine[]) => parts.flatMap((l) => l.accounts)
+  const exceptOfTotal = (parts: LiasseLine[]) => parts.flatMap((l) => l.excluded).filter((x) => !accountsOfTotal(parts).includes(x))
+  // LAW-MISSING: the accounts read as hints for ES (6281, cotisations) and 0B (641, salaries), notice 2032-NOT-SD (liasseTableLines gives no account for these "dont" and renvoi boxes)
   const unions = charge(['6281'])
   const salaries = charge(['641'])
+  const detailCells = (parts: LiasseLine[]) =>
+    parts.map((l) =>
+      l.accounts.length > 0
+        ? books(boxOf(l), l.label, chargeOf(l), l.accounts, l.excluded)
+        : cell(boxOf(l), l.label, amount(0, liasseDay(millesime)), 'books', { note: 'Aucun compte du plan ne les porte\u00a0: elles restent dans la ligne du compte qui les enregistre.' }),
+    )
+  const externalCells = detailCells(externalParts)
+  const taxCells = detailCells(taxParts)
   // The totals ZJ and YX add their rounded lines (form2058CDetail of @kledg/law).
-  const detail = lawForm(
-    form2058CDetail({
-      millesime,
-      boxes: { YT: subcontracting, XQ: rents, YU: staff, SS: fees, YV: retrocessions, ST: externalTotal - subcontracting - rents - staff - fees - retrocessions, YW: cet, '9Z': taxesTotal - cet },
-    }),
-    '2058-C-SD',
-  )
+  const detailBoxes = Object.fromEntries([...externalParts, ...taxParts].map((l) => [boxOf(l), l.accounts.length > 0 ? chargeOf(l) : 0])) as Parameters<typeof form2058CDetail>[0]['boxes']
+  const detail = lawForm(form2058CDetail({ millesime, boxes: detailBoxes }), '2058-C-SD')
+  const detailTotal = (box: string) => (detail.lines as Record<string, number>)[box]!
   // YY and YZ rounded to the euro (form2058CVat of @kledg/law)
   const vat = lawForm(form2058CVat({ millesime, collectedVatCents: input.vat.collectedCents, deductibleVatCents: input.vat.deductibleCents }), '2058-C-SD')
-  const subcontractingCell = books('YT', 'Sous-traitance', subcontracting, ['611'])
-  const rentsCell = books('XQ', 'Locations, charges locatives et de copropriété', rents, ['613', '614'])
-  const staffCell = books('YU', "Personnel extérieur à l'entreprise", staff, ['621'])
-  const feesCell = books('SS', "Rémunérations d'intermédiaires et honoraires (hors rétrocessions)", fees, ['622'], ['6224'])
-  const retrocessionsCell = books('YV', "Rétrocessions d'honoraires, commissions et courtage", retrocessions, ['6224'])
-  const otherExternal = cell('ST', 'Autres comptes', amount(externalTotal - subcontracting - rents - staff - fees - retrocessions, liasseDay(millesime)), 'books', { note: 'Le reste des autres achats et charges externes.' })
-  const externalParts = [subcontractingCell, rentsCell, staffCell, feesCell, retrocessionsCell, otherExternal]
-  const cetCell = books('YW', 'CFE et CVAE', cet, [CET_ACCOUNT])
-  const otherTaxes = cell('9Z', 'Autres impôts, taxes et versements assimilés', amount(taxesTotal - cet, liasseDay(millesime)), 'books')
+  /** The "dont" line of a line: J8 of XQ, ES of ST, ZS of 9Z. */
+  const partOf = (of: LiasseLine) => lawLines.find((l) => l.role === 'of' && l.of === of.line)
+  const after = (cells: LiasseCell[], parts: LiasseLine[], extra: (l: LiasseLine) => LiasseCell | null) => parts.flatMap((l, i) => [cells[i]!, ...[extra(l)].filter((c): c is LiasseCell => c !== null)])
+  const dontCell = (l: LiasseLine): LiasseCell | null => {
+    const part = partOf(l)
+    if (!part) return null
+    const box = boxOf(part)
+    if (box === 'J8') return manual(box, part.label, 'Kledg ne connaît pas la durée des contrats de location.')
+    if (box === 'ES') return manual(box, part.label, "Le compte 6281 peut comprendre d'autres cotisations.", unions > 0 ? amount(unions, liasseDay(millesime)) : undefined)
+    if (box === 'ZS') return manual(box, part.label, 'Kledg ne la distingue pas des autres taxes.')
+    return manual(box, part.label, 'Kledg ne distingue pas ce montant.')
+  }
+  const commitments = (name: string, note: string, hint?: number | null) => {
+    const l = line(name)
+    return manual(boxOf(l), l.label, note, hint ? amount(hint, liasseDay(millesime)) : undefined)
+  }
+  const leasing = line('CreditBailMobilier')
   const divers: LiasseCell[] = [
-    manual('YQ', 'Engagements de crédit-bail mobilier', "Redevances restant à payer des contrats de crédit-bail mobilier : l'annexe ne distingue pas le mobilier de l'immobilier.", input.leasingCommitmentsCents ? amount(input.leasingCommitmentsCents, liasseDay(millesime)) : undefined),
-    manual('J7', 'Prix de revient des biens pris en crédit-bail', "Prix de revient d'origine des biens du contrat (notice 2032-NOT-SD)."),
-    manual('YR', 'Engagements de crédit-bail immobilier', 'Voir la case YQ.'),
-    manual('YS', "Effets portés à l'escompte et non échus", 'Kledg ne suit pas les effets escomptés.'),
-    subcontractingCell,
-    rentsCell,
-    manual('J8', 'Dont montant des loyers des biens pris en location pour une durée supérieure à 6 mois', 'Kledg ne connaît pas la durée des contrats de location.'),
-    staffCell,
-    feesCell,
-    retrocessionsCell,
-    otherExternal,
-    manual('ES', 'Dont cotisations versées aux organisations syndicales et professionnelles', 'Le compte 6281 peut comprendre d\'autres cotisations.', unions > 0 ? amount(unions, liasseDay(millesime)) : undefined),
-    { ...sumCells('ZJ', 'Total du poste correspondant à la ligne FW du tableau n° 2052-SD', externalParts), value: eurosAmount(detail.lines.ZJ), accounts: codes(pick(['604', '605', '606', '608', '609', '61', '62'])) },
-    cetCell,
-    otherTaxes,
-    manual('ZS', 'Dont taxe intérieure de consommation sur les produits énergétiques', 'Kledg ne la distingue pas des autres taxes.'),
-    { ...sumCells('YX', 'Total du poste correspondant à la ligne FX du tableau n° 2052-SD', [cetCell, otherTaxes]), value: eurosAmount(detail.lines.YX), accounts: codes(pick(['63'])) },
+    commitments(leasing.line, "Redevances restant à payer des contrats de crédit-bail mobilier : l'annexe ne distingue pas le mobilier de l'immobilier.", input.leasingCommitmentsCents),
+    ...(partOf(leasing) ? [manual(boxOf(partOf(leasing)!), partOf(leasing)!.label, "Prix de revient d'origine des biens du contrat (notice 2032-NOT-SD).")] : []),
+    commitments('CreditBailImmobilier', `Voir la case ${boxOf(leasing)}.`),
+    commitments('EffetsEscomptesNonEchus', 'Kledg ne suit pas les effets escomptés.'),
+    ...after(externalCells, externalParts, dontCell),
+    { ...sumCells(boxOf(externalLine), externalLine.label, externalCells), value: eurosAmount(detailTotal(boxOf(externalLine))), accounts: codes(pick(accountsOfTotal(externalParts), exceptOfTotal(externalParts))) },
+    ...after(taxCells, taxParts, dontCell),
+    { ...sumCells(boxOf(taxesLine), taxesLine.label, taxCells), value: eurosAmount(detailTotal(boxOf(taxesLine))), accounts: codes(pick(accountsOfTotal(taxParts), exceptOfTotal(taxParts))) },
     cell('YY', 'Montant de la TVA collectée', eurosAmount(vat.lines.YY), 'books', { accounts: input.vat.collectedAccounts, note: input.vat.note }),
     cell('YZ', "Montant de la TVA déductible comptabilisée au cours de l'exercice au titre des biens et services ne constituant pas des immobilisations", eurosAmount(vat.lines.YZ), 'books', {
       accounts: input.vat.deductibleAccounts,
@@ -207,7 +224,7 @@ export function buildForm2058C(input: Form2058CInput, millesime: number): Liasse
     sections: [
       { id: 'origins', title: 'Affectation du résultat : origines', columns: null, rows: [retainedOpening, previousResult, fromReserves, totalI].map((c, i) => ({ ...field(`origin-${i}`, c), total: c === totalI })) },
       { id: 'allocations', title: 'Affectation du résultat : affectations', columns: null, rows: [legal, otherReserves, dividends, otherAllocations, retainedClosing, totalII].map((c, i) => ({ ...field(`allocation-${i}`, c), total: c === totalII })) },
-      { id: 'divers', title: 'Renseignements divers', columns: null, rows: divers.map((c, i) => ({ ...field(`divers-${i}`, c), total: c.box === 'ZJ' || c.box === 'YX' })) },
+      { id: 'divers', title: 'Renseignements divers', columns: null, rows: divers.map((c, i) => ({ ...field(`divers-${i}`, c), total: c.box === boxOf(externalLine) || c.box === boxOf(taxesLine) })) },
       { id: 'group', title: 'Régime de groupe', columns: null, rows: group.map((c, i) => field(`group-${i}`, c)) },
       { id: 'independents', title: 'Travailleurs indépendants', columns: null, rows: independents.map((c, i) => field(`independents-${i}`, c)) },
     ],

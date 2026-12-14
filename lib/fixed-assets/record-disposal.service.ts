@@ -50,8 +50,8 @@ import { createEntryInTx } from '@/lib/accounting/services/entry-lifecycle.servi
 import { loadProfitTaxationResolver } from '@/lib/companies/profit-taxation.service'
 import { calendarDayOf } from '@/lib/utils/date'
 import { centsToDecimal, formatCentsFr, parseCents, toCents } from '@/lib/utils/money'
-import { longTermGainRate, type LongTermGainKind } from '@kledg/law'
-import { formatBp } from '@/lib/utils/law-format'
+import { businessRealEstateGainAllowance, highCostSharesThreshold, longTermGainRate, parentSubsidiaryThresholds, smallBusinessGainExemption, type LongTermGainKind } from '@kledg/law'
+import { formatBp, formatEuros, formatFraction, formatPercent } from '@/lib/utils/law-format'
 import { cumulativeDepreciationCents } from './cumulative-depreciation'
 import { buildDepreciationPlan, closingMonthOf, sumPlanCentsForPeriod } from './depreciation-plan'
 import {
@@ -94,6 +94,50 @@ function longTermRateText(asOf: string, kind: LongTermGainKind): string {
 function longTermGainArticle(asOf: string): string {
   const rule = longTermGainRate({ asOf, kind: 'participation_shares' })
   return rule.applicable ? rule.sources.map((source) => source.label).join(' ; ') : 'CGI, art. 219, I'
+}
+
+/**
+ * The shares that leave the long-term regime by their cost price (CGI art.
+ * 219, I, a sexies-0): "dont le prix de revient atteint 22 800 000 € sans
+ * 5 % du capital", from highCostSharesThreshold and the threshold of the
+ * parent-company regime (parentSubsidiaryThresholds, CGI art. 145).
+ */
+function highCostSharesText(asOf: string): string {
+  const threshold = highCostSharesThreshold({ asOf })
+  const parent = parentSubsidiaryThresholds({ asOf })
+  if (!threshold.applicable || !parent.applicable) return 'les titres de participation exclus du régime par leur prix de revient'
+  return `les titres dont le prix de revient atteint ${formatEuros(threshold.costPriceCents)} sans ${formatPercent(parent.capitalSharePercent)} du capital`
+}
+
+/** Completed years between two calendar days. */
+function completedYears(from: string, to: string): number {
+  const years = Number(to.slice(0, 4)) - Number(from.slice(0, 4))
+  return to.slice(5) >= from.slice(5) ? years : years - 1
+}
+
+/**
+ * The exemptions of a gain at the impôt sur le revenu Kledg does not apply,
+ * with their figures from @kledg/law: 151 septies (smallBusinessGainExemption,
+ * the receipts thresholds of II), 151 septies B (businessRealEstateGainAllowance,
+ * the allowance for the years held, when the asset is operating real estate)
+ * and 238 quindecies (a transmission of the whole business or of a branch
+ * of activity, valued on all that is transmitted, which a disposal does not
+ * know).
+ */
+function incomeTaxExemptionsText(asOf: string, acquiredOn: string, longTermCents: number | null): string {
+  const ceilings = (['sales_or_accommodation', 'other'] as const).map((activity) => smallBusinessGainExemption({ asOf, activity, yearlyReceiptsCents: 0, netGainCents: 0, activityHeldFiveYears: true }))
+  const [sales, other] = ceilings
+  const smallBusiness =
+    sales?.applicable && other?.applicable
+      ? `CGI art. 151 septies, totale si les recettes annuelles moyennes ne dépassent pas ${formatEuros(sales.fullExemptionCeilingCents)} (ventes, hébergement) ou ${formatEuros(other.fullExemptionCeilingCents)} (autres activités), partielle en deçà de ${formatEuros(sales.noExemptionFloorCents)} ou ${formatEuros(other.noExemptionFloorCents)}, sous condition de durée d'activité`
+      : 'CGI art. 151 septies selon les recettes'
+  const yearsHeld = completedYears(acquiredOn, asOf)
+  const allowance = longTermCents !== null && longTermCents > 0 ? businessRealEstateGainAllowance({ asOf, longTermGainCents: longTermCents, operatingRealEstate: true, yearsHeld }) : null
+  const realEstate =
+    allowance?.applicable && allowance.allowanceRate > 0
+      ? `CGI art. 151 septies B, abattement de ${formatFraction(allowance.allowanceRate)} sur la plus-value à long terme après ${yearsHeld} ans de détention si l'immobilisation est un immeuble affecté à l'exploitation`
+      : "CGI art. 151 septies B pour un immeuble d'exploitation, selon la durée de détention"
+  return `Exonérations possibles (${smallBusiness} ; ${realEstate} ; CGI art. 238 quindecies pour la transmission de l'entreprise ou d'une branche complète d'activité, selon la valeur de l'ensemble transmis) : Kledg ne les applique pas, vérifiez-les avec votre conseil.`
 }
 
 export type { DisposalPreview }
@@ -265,10 +309,8 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
     warnings.push("Une subvention d'investissement finance cette immobilisation : virez au résultat la part qui reste au bilan à la sortie (Subventions d'investissement).")
   }
   if (taxation.taxation === 'IR' && result.gainCents !== 0) {
-    // LAW-MISSING: smallBusinessGainExemption (CGI art. 151 septies) needs the category of activity (sales or accommodation, other, farming) and the average receipts of the exercices closed in the two calendar years before the closing (IV), which the disposal does not hold; 238 quindecies and 151 septies B are not written in @kledg/law
-    warnings.push(
-      "Exonérations possibles (CGI art. 151 septies selon les recettes, 238 quindecies, 151 septies B pour le long terme) : Kledg ne les applique pas, vérifiez-les avec votre conseil.",
-    )
+    // The disposal does not hold the category of activity and the average receipts (151 septies, IV), nor whether it is part of a transmission (238 quindecies): the exemptions are named with their figures, not applied
+    warnings.push(incomeTaxExemptionsText(disposalDate, acquisitionDate, result.longTermCents))
   }
   if (taxation.taxation === 'unknown') warnings.push(taxation.explanation)
 
@@ -283,9 +325,8 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
           ? `Résultat fiscal (2058-A) : déduisez la plus-value à long terme imposée à ${formatBp(lt.rateBp)} (${formatCentsFr(lt.deductedGainCents)}) et réintégrez la quote-part de frais et charges de ${formatBp(lt.costShareBp)} (${formatCentsFr(lt.costShareCents)}), calculée sur les plus-values brutes de l'exercice (CGI art. 219, I, a quinquies).`
           : `Résultat fiscal (2058-A) : réintégrez la moins-value à long terme (${formatCentsFr(lt.addedBackLossCents)}), qui ne s'impute que sur des plus-values à long terme de même taux (CGI art. 219, I, a quinquies).`,
       )
-      // LAW-MISSING: the cost price of 22 800 000 € from which shares held below 5 % of the capital leave the long-term regime, CGI art. 219, I, a sexies-0 (longTermGainRate gives the kind high_cost_shares, not the amount)
       warnings.push(
-        `Le taux de ${formatBp(lt.rateBp)} ne vaut pas pour les titres de sociétés à prépondérance immobilière (${longTermRateText(disposalDate, 'listed_real_estate_shares')} si cotées, ${longTermRateText(disposalDate, 'unlisted_real_estate_shares')} sinon), ni pour ceux de sociétés d'un État ou territoire non coopératif (${longTermRateText(disposalDate, 'non_cooperative_state_shares')}) ; les titres dont le prix de revient atteint 22,8 M€ sans 5 % du capital sortent du régime (${longTermGainArticle(disposalDate)}) : vérifiez la qualification des titres.`,
+        `Le taux de ${formatBp(lt.rateBp)} ne vaut pas pour les titres de sociétés à prépondérance immobilière (${longTermRateText(disposalDate, 'listed_real_estate_shares')} si cotées, ${longTermRateText(disposalDate, 'unlisted_real_estate_shares')} sinon), ni pour ceux de sociétés d'un État ou territoire non coopératif (${longTermRateText(disposalDate, 'non_cooperative_state_shares')}) ; ${highCostSharesText(disposalDate)} sortent du régime (${longTermGainArticle(disposalDate)}) : vérifiez la qualification des titres.`,
       )
     }
   }

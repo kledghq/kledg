@@ -24,12 +24,13 @@
  * NP + NQ + NR may then differ from NW by an euro or so.
  *
  * Cadre C, charges réparties sur plusieurs exercices: frais d'émission
- * d'emprunt à étaler (account 4816) and primes de remboursement des
- * obligations (account 169), "col. 1 + col. 2 - col. 3 = col. 4". Only the
- * dotation of the year (Z9, SP) and the net amount at the end (Z8, SR)
- * carry a box code. Both accounts are amortised directly: the debits of the
- * year are the increases, the credits the dotations (PCG art. 1121-1,
- * accounts 4816, 169, 6812, 6861).
+ * d'emprunt à étaler and primes de remboursement des obligations, "col. 1 +
+ * col. 2 - col. 3 = col. 4": the lines, their boxes and their accounts (481
+ * to Z9 and Z8, 169 to SP and SR) come from liasseTableLines of @kledg/law.
+ * Only the dotation of the year (Z9, SP) and the net amount at the end (Z8,
+ * SR) carry a box code. Both accounts are amortised directly: the debits of
+ * the year are the increases, the credits the dotations (PCG art. 1121-1,
+ * accounts 481, 169, 6812, 6861).
  *
  * Whole euros: each column is rounded, the amount at the end comes from the
  * rounded columns: both come from form2055DerogatoryDepreciation and
@@ -39,7 +40,7 @@
 
 import type { AccountYear } from '@/lib/annexe/build-annexe'
 import { ACQUISITION_COSTS_ROW, DEROGATORY_LINES, answered, centsAt, type LiasseAnswers } from './answers'
-import { form2055DeferredCharges, form2055DerogatoryDepreciation } from '@kledg/law'
+import { form2055DeferredCharges, form2055DerogatoryDepreciation, liasseTableLines, type LiasseLine } from '@kledg/law'
 import { cell, check, eurosAmount, lawForm, manual, wholeEuros, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseRow, liasseDay } from './cells'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { AccountMovement } from './provisions'
@@ -132,8 +133,13 @@ function derogatoryRows(answers: LiasseAnswers | undefined, moved: boolean, mill
   }
 }
 
-function deferredRow(id: string, label: string, prefix: string, dotationBox: 'Z9' | 'SP', closingBox: 'Z8' | 'SR', accounts: readonly AccountYear[], millesime: number): { row: LiasseRow; used: boolean } {
-  const list = accounts.filter((a) => a.code.startsWith(prefix))
+/** A line of cadre C (`liasseTableLines`, table '2055'): its accounts, its boxes (dotation of the year, amount at the end) and its label. */
+function deferredRow(line: LiasseLine, accounts: readonly AccountYear[], millesime: number): { row: LiasseRow; used: boolean; accounts: readonly string[] } {
+  const [dotationBox, closingBox] = line.boxes as [string, string]
+  if (dotationBox !== 'Z9' && dotationBox !== 'SP') throw new Error(`2055-SD cadre C: box ${dotationBox} of line ${line.line} is not one form2055DeferredCharges takes`)
+  const id = line.line
+  const label = line.label
+  const list = accounts.filter((a) => line.accounts.some((p) => a.code.startsWith(p)) && !line.excluded.some((p) => a.code.startsWith(p)))
   const codes = list.map((a) => a.code)
   const openingCents = list.reduce((s, a) => s + a.openingCents, 0)
   const increasesCents = list.reduce((s, a) => s + a.debitCents, 0)
@@ -149,6 +155,7 @@ function deferredRow(id: string, label: string, prefix: string, dotationBox: 'Z9
   const extra = codes.length ? { accounts: codes } : {}
   return {
     used: list.some((a) => a.openingCents !== 0 || a.debitCents !== 0 || a.creditCents !== 0),
+    accounts: line.accounts,
     row: {
       id,
       label,
@@ -156,7 +163,7 @@ function deferredRow(id: string, label: string, prefix: string, dotationBox: 'Z9
         cell(null, "Montant net au début de l'exercice", eurosAmount(opening), 'books', extra),
         cell(null, 'Augmentations', eurosAmount(increase), 'books', extra),
         cell(dotationBox, "Dotations de l'exercice aux amortissements", eurosAmount(dotation), 'books', extra),
-        cell(closingBox, "Montant net à la fin de l'exercice", eurosAmount(law.lines[closingBox]), 'books', extra),
+        cell(closingBox, "Montant net à la fin de l'exercice", eurosAmount((law.lines as Record<string, number>)[closingBox]!), 'books', extra),
       ],
     },
   }
@@ -173,10 +180,14 @@ export function buildForm2055(input: Form2055Input, millesime: number): LiasseFo
   const nw = unsplit.NW
   const ny = unsplit.NY
   const moved = nw !== 0 || ny !== 0
+  // NW and NY are the dotations and reprises of account 145 on the 2056-SD: the boxes of its line there (TM, TN), liasseTableLines
+  const line2056 = lawForm(liasseTableLines({ millesime, table: '2056' }), '2056-SD').lines.find((l) => l.role === 'amount' && l.accounts.includes(DEROGATORY))
+  if (!line2056) throw new Error(`@kledg/law puts account ${DEROGATORY} on no line of the 2056-SD ${millesime}`)
+  const [, tm, tn] = line2056.boxes
 
   const totals: LiasseRow[] = [
-    cell('NW', 'Total général non ventilé des dotations (NP + NQ + NR)', eurosAmount(nw), 'books', { ...extra, note: 'Case TM du tableau n° 2056-SD.' }),
-    cell('NY', 'Total général non ventilé des reprises (NS + NT + NU)', eurosAmount(ny), 'books', { ...extra, note: 'Case TN du tableau n° 2056-SD.' }),
+    cell('NW', 'Total général non ventilé des dotations (NP + NQ + NR)', eurosAmount(nw), 'books', { ...extra, note: `Case ${tm} du tableau n° 2056-SD.` }),
+    cell('NY', 'Total général non ventilé des reprises (NS + NT + NU)', eurosAmount(ny), 'books', { ...extra, note: `Case ${tn} du tableau n° 2056-SD.` }),
     cell('NZ', "Mouvement net des amortissements à la fin de l'exercice (NW − NY)", eurosAmount(unsplit.NZ), 'books', extra),
   ].map((c, i) => ({ id: `derogatory-unsplit-${i}`, label: c.label, total: true, cells: [c] }))
   const split = derogatoryRows(input.answers, moved, millesime)
@@ -186,21 +197,23 @@ export function buildForm2055(input: Form2055Input, millesime: number): LiasseFo
           '2055-dotations',
           'Dotations ventilées (NP + NQ + NR) et dotations du compte 145 (NW)',
           split.typed.dotationsCents === dotationsCents,
-          `Les dotations saisies par ligne font ${formatCentsFr(split.typed.dotationsCents)}, le compte 145 en porte ${formatCentsFr(dotationsCents)} (case TM du tableau n° 2056-SD) : corrigez la ventilation, ou les écritures.`,
+          `Les dotations saisies par ligne font ${formatCentsFr(split.typed.dotationsCents)}, le compte 145 en porte ${formatCentsFr(dotationsCents)} (case ${tm} du tableau n° 2056-SD) : corrigez la ventilation, ou les écritures.`,
         ),
         check(
           '2055-reprises',
           'Reprises ventilées (NS + NT + NU) et reprises du compte 145 (NY)',
           split.typed.reprisesCents === reprisesCents,
-          `Les reprises saisies par ligne font ${formatCentsFr(split.typed.reprisesCents)}, le compte 145 en porte ${formatCentsFr(reprisesCents)} (case TN du tableau n° 2056-SD) : corrigez la ventilation, ou les écritures.`,
+          `Les reprises saisies par ligne font ${formatCentsFr(split.typed.reprisesCents)}, le compte 145 en porte ${formatCentsFr(reprisesCents)} (case ${tn} du tableau n° 2056-SD) : corrigez la ventilation, ou les écritures.`,
         ),
       ]
     : []
 
-  // LAW-MISSING: the accounts of cadre C of the 2055-SD, frais d'émission d'emprunt 4816 to boxes Z9/Z8 and primes de remboursement 169 to SP/SR, notice 2032-NOT-SD (no function maps them)
-  const issue = deferredRow('issue-costs', "Frais d'émission d'emprunt à étaler", '4816', 'Z9', 'Z8', input.accounts, millesime)
-  const premiums = deferredRow('redemption-premiums', 'Primes de remboursement des obligations', '169', 'SP', 'SR', input.accounts, millesime)
-  const used = moved || split.typed !== null || issue.used || premiums.used
+  // Cadre C: its lines, boxes and accounts (481 to Z9/Z8, 169 to SP/SR) from liasseTableLines
+  const deferred = lawForm(liasseTableLines({ millesime, table: '2055' }), '2055-SD')
+    .lines.filter((l) => l.section === 'C' && l.role === 'amount')
+    .map((l) => deferredRow(l, input.accounts, millesime))
+  const used = moved || split.typed !== null || deferred.some((d) => d.used)
+  const deferredAccounts = deferred.flatMap((d) => d.accounts).join(' et ')
 
   return {
     id: '2055-BC',
@@ -213,11 +226,11 @@ export function buildForm2055(input: Form2055Input, millesime: number): LiasseFo
         id: 'deferred',
         title: 'Cadre C. Mouvements affectant les charges réparties sur plusieurs exercices',
         columns: ["Montant net au début de l'exercice", 'Augmentations', "Dotations de l'exercice aux amortissements", "Montant net à la fin de l'exercice"],
-        rows: [issue.row, premiums.row],
+        rows: deferred.map((d) => d.row),
       },
     ],
     checks,
     warnings: [],
-    required: { value: true, reason: used ? null : "Aucun amortissement dérogatoire (compte 145) ni charge répartie (comptes 4816 et 169) dans les écritures : cadres B et C à zéro." },
+    required: { value: true, reason: used ? null : `Aucun amortissement dérogatoire (compte ${DEROGATORY}) ni charge répartie (comptes ${deferredAccounts}) dans les écritures : cadres B et C à zéro.` },
   }
 }

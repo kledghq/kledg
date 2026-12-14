@@ -9,11 +9,13 @@
 
 import { z } from 'zod'
 import { parseInput } from '@/lib/api/zod-fields'
-import { LIASSE_GRIDS, LIASSE_GRID_IDS, LiasseAnswersSchema, type GridValues, type LiasseAnswers, type LiasseGridId } from '@/lib/liasse/answers'
+import { DEROGATORY_COLUMNS, DEROGATORY_LINES, LIASSE_GRIDS, LIASSE_GRID_IDS, LiasseAnswersSchema, type GridValues, type LiasseAnswers, type LiasseGridId } from '@/lib/liasse/answers'
+import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
+import { todayParis } from '@/lib/accounting/entry-date'
 import { saveLiasseAnswers } from '@/lib/liasse/liasse-answers.service'
 import { centsFromEuros, eurosInput, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { fromCents } from '@/lib/utils/money'
-import { depreciationAllowanceAccounts, type form2055DerogatoryDepreciation } from '@kledg/law'
+import { depreciationAllowanceAccounts, form2055DerogatoryDepreciation } from '@kledg/law'
 import { draftTool, type RegisterDraftTool } from './define'
 
 const grid = z.record(z.string().min(1).max(64), z.record(z.string().min(1).max(32), z.union([eurosInput, z.string().max(200)])))
@@ -52,15 +54,43 @@ const GRID_HELP = LIASSE_GRID_IDS.map((id) => {
 /** Account of the derogatory depreciation (PCG art. 1221-68, 1212-28): 145. */
 const DEROGATORY_ACCOUNT = depreciationAllowanceAccounts({ element: 'derogatoryDepreciation', level: 'exceptional' }).credit?.number ?? ''
 
-/** The boxes of the acquisition costs of titres de participation on the 2055 cadre B, as form2055DerogatoryDepreciation names them. */
 type Box2055B = keyof Parameters<typeof form2055DerogatoryDepreciation>[0]['boxes']
-const ACQUISITION_COSTS_BOXES = { allowance: 'NL' satisfies Box2055B, reversal: 'NM' satisfies Box2055B }
 
-// LAW-MISSING: which box of the 2055 cadre B is the allowance and which the reversal, and the names of columns c1 to c6 (2055-SD): form2055DerogatoryDepreciation takes the boxes without naming them; a static description has no company figures to call it with
+/**
+ * What the columns of cadre B of the 2055-SD carry, read from the formula of
+ * form2055DerogatoryDepreciation (the net movement of a line is columns 1 to
+ * 3 less columns 4 to 6; total III, NO, is NL less NM): a box the net adds
+ * is a dotation, a box it subtracts a reprise. The millésime is that of the
+ * liasse of an exercice closed today, or the one before when @kledg/law does
+ * not hold it yet. The causes of the columns (différentiel de durée, mode
+ * dégressif, amortissement fiscal exceptionnel) are the labels of the form,
+ * DEROGATORY_COLUMNS.
+ */
+function derogatoryColumnSenses(): { dotations: string[]; reprises: string[]; acquisitionCosts: { allowance: string; reversal: string } } {
+  const wanted = liasseMillesimeOf(todayParis())
+  const net = (boxes: Partial<Record<Box2055B, number>>): Record<string, number> => {
+    for (const millesime of [wanted, wanted - 1]) {
+      const result = form2055DerogatoryDepreciation({ millesime, boxes })
+      if (result.available) return result.lines
+    }
+    throw new Error(`@kledg/law holds no 2055-SD of millésime ${wanted} or ${wanted - 1}`)
+  }
+  const line = DEROGATORY_LINES[0]!
+  const senses = DEROGATORY_COLUMNS.map((column, i) => ({ id: column.id, sign: Math.sign(net({ [line.boxes[i]!]: 100 })[line.boxes[6]] ?? 0) }))
+  const nlAdds = (net({ NL: 100 }).NO ?? 0) > 0
+  return {
+    dotations: senses.filter((s) => s.sign > 0).map((s) => s.id),
+    reprises: senses.filter((s) => s.sign < 0).map((s) => s.id),
+    acquisitionCosts: nlAdds ? { allowance: 'NL', reversal: 'NM' } : { allowance: 'NM', reversal: 'NL' },
+  }
+}
+const SENSES = derogatoryColumnSenses()
+const columnNames = (ids: string[]) => ids.map((id) => `${id} (${DEROGATORY_COLUMNS.find((c) => c.id === id)!.label})`).join(', ')
+
 const updateAnswersTool = draftTool({
   name: 'update_liasse_answers',
   title: 'Saisies de la liasse fiscale',
-  summary: `Records, for a fiscal year, the figures of the liasse fiscale that neither the entries nor the fixed asset register hold, as { grid: { row: { column: amount } } }. Each grid given replaces the saved one (an empty object clears it), the others stay; the tables of the liasse round every box to the euro and compute the totals, shown by get_liasse_fiscale (2054 bis, 2055 cadre B, 2059-B, 2059-D) and get_fixed_asset_movements (2054 column 4 and components, 2059-A). Grids: ${GRID_HELP}. In derogatory2055 the columns c1 to c3 are the dotations (différentiel de durée, mode dégressif, amortissement fiscal exceptionnel) and c4 to c6 the reprises; the row acquisitionCosts only takes c1 (${ACQUISITION_COSTS_BOXES.allowance}) and c4 (${ACQUISITION_COSTS_BOXES.reversal}); the totals must match the movements of account ${DEROGATORY_ACCOUNT} (a check of the 2055 says so). Saved by the same service as PUT /api/reports/liasse/answers, with its right (closing:execute).`,
+  summary: `Records, for a fiscal year, the figures of the liasse fiscale that neither the entries nor the fixed asset register hold, as { grid: { row: { column: amount } } }. Each grid given replaces the saved one (an empty object clears it), the others stay; the tables of the liasse round every box to the euro and compute the totals, shown by get_liasse_fiscale (2054 bis, 2055 cadre B, 2059-B, 2059-D) and get_fixed_asset_movements (2054 column 4 and components, 2059-A). Grids: ${GRID_HELP}. In derogatory2055 the dotations are ${columnNames(SENSES.dotations)} and the reprises ${columnNames(SENSES.reprises)}; the row acquisitionCosts only takes the first dotation column ${SENSES.dotations[0]} (${SENSES.acquisitionCosts.allowance}) and the first reprise column ${SENSES.reprises[0]} (${SENSES.acquisitionCosts.reversal}); the totals must match the movements of account ${DEROGATORY_ACCOUNT} (a check of the 2055 says so). Saved by the same service as PUT /api/reports/liasse/answers, with its right (closing:execute).`,
   never: 'invents a figure the books hold (they are read, not entered), changes an entry or files the liasse.',
   amounts: 'euros',
   input: {

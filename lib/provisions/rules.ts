@@ -46,7 +46,7 @@
  *   paragraph. The conditions are lostReceivableVat below.
  */
 
-import { allowanceCreditAccount, assetImpairment, depreciationAllowanceAccounts, impairmentMovement, isSubdivisionOf, listedAccountFor, provisionAccounts, reversalAccounts, vatRecoveryOnUnpaidSale, type ProvisionItem } from '@kledg/law'
+import { allowanceCreditAccount, assetImpairment, depreciationAllowanceAccounts, fixedAssetCorrectionAccounts, impairmentMovement, isSubdivisionOf, listedAccountFor, provisionAccounts, reversalAccounts, vatRecoveryOnUnpaidSale, type ProvisionItem } from '@kledg/law'
 import { currentChartDay, listedAccount, listedSubdivision } from '@/lib/accounting/pcg-labels'
 
 export const PROVISION_CATEGORIES = ['RISK_CHARGE', 'FIXED_ASSET', 'INVENTORY', 'RECEIVABLE', 'SECURITY'] as const
@@ -131,16 +131,18 @@ for (const [category, code] of Object.entries(DEFAULT_ALLOWANCE_ACCOUNTS) as Arr
   if (!isAllowanceAccountOf(category, code)) throw new Error(`Default allowance account ${code} is not an account of ${category} (PCG, provisionAccounts)`)
 }
 
-// LAW-MISSING: the impairment account of a fixed asset account (2X to 29X), PCG art. 1121-1 (list of accounts)
 /**
- * Impairment account of a fixed asset account: 29 followed by the second and
- * third digits of the asset account (2154 to 2915, 207 to 2907, 261 to
- * 2961), as in the chart of accounts. Null for accounts without one (28,
- * 25, 22).
+ * Impairment account of a fixed asset account: the 29X account the IR4 table
+ * of PCG art. 821-1 puts in the "Amortissements et dépréciations" column of
+ * the asset's poste (`fixedAssetCorrectionAccounts`, @kledg/law: 2154 to
+ * 2915, 207 to 2907, 2611 to 2961). Null for accounts without one (28, 25,
+ * 22) and before the list of 2025. `asOf` is the first day of the fiscal
+ * year (default `currentChartDay`).
  */
-export function impairmentAccountOfAsset(assetCode: string): string | null {
-  if (/^2[01367]\d/.test(assetCode)) return `29${assetCode.slice(1, 3)}`
-  return null
+export function impairmentAccountOfAsset(assetCode: string, asOf: string = currentChartDay()): string | null {
+  if (!/^[1-9]\d*$/.test(assetCode)) return null
+  const accounts = fixedAssetCorrectionAccounts({ asOf, account: assetCode })
+  return accounts.applicable ? (accounts.impairment[0]?.number ?? null) : null
 }
 
 /** Financial fixed assets (296 participations, 297 other financial assets): their impairments are financial. */

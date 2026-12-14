@@ -197,6 +197,8 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     expect(late.result).toMatchObject({ heldTwoYears: true, shortTermCents: 0, longTermCents: 100_000 })
     expect(late.result.participationLongTerm).toEqual({ rateBp: 0, deductedGainCents: 100_000, addedBackLossCents: 0, costShareCents: 12_000, costShareBp: 1_200 })
     expect(late.warnings.some((w) => w.includes('a quinquies') && w.includes('120,00'))).toBe(true)
+    // The cost price of CGI art. 219, I, a sexies-0 (highCostSharesThreshold) and the 5 % of the parent-company regime (parentSubsidiaryThresholds)
+    expect(late.warnings.some((w) => /22\s800\s000\s€ sans 5\s% du capital/.test(w))).toBe(true)
     await prisma.fixedAsset.update({ where: { id: ids.shares }, data: { acquisitionDate: day('2025-01-01') } })
   })
 
