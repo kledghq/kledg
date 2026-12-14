@@ -51,10 +51,17 @@ import type { ToolResult } from '@/lib/mcp/tool-result'
 
 type Handler = (args: Record<string, unknown>) => Promise<ToolResult>
 
+const descriptions = new Map<string, string>()
+
 function tools(canWrite: boolean) {
   const handlers = new Map<string, Handler>()
   registerKledgTools(
-    { registerTool: (name: string, _config: unknown, handler: Handler) => handlers.set(name, handler) } as never,
+    {
+      registerTool: (name: string, config: { description?: string }, handler: Handler) => {
+        descriptions.set(name, config.description ?? '')
+        handlers.set(name, handler)
+      },
+    } as never,
     { user: { id: 'u1', email: 'a@b.c', name: 'Camille', role: 'user' }, canWrite, canAdmin: false, caller: { kind: 'apiKey', apiKeyId: 'k1' }, executionMode: 'validation' },
   )
   return handlers
@@ -92,6 +99,13 @@ describe('read tools', () => {
     expect(guard.require).toHaveBeenCalledWith('c1', READ)
     expect(data).toMatchObject({ taxationPercent: 60, definitiveDeductionPercent: 60, revenue: { taxable: 60_000, exempt: 40_000 }, regularisation: { amount: 1_000, incurred: 10_000, line: { code: '21' } } })
     expect(data.reviewUrl).toMatch(/coefficient-tva\?annee=2025$/)
+  })
+
+  it('get_training_report names the cerfa and the lines of frame C as trainingReportFrameC gives them', () => {
+    tools(false)
+    // Cerfa n° 10443*17, cadre C: lines 1 to 11, line 2 detailed in a to h (notice 50199#17)
+    expect(descriptions.get('get_training_report')).toContain('The bilan pédagogique et financier (cerfa n° 10443*17)')
+    expect(descriptions.get('get_training_report')).toContain('lines 1 to 11, line 2 detailed in a to h')
   })
 
   it('get_training_report reads frame C and the frames entered', async () => {

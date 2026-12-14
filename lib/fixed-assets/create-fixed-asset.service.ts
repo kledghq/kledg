@@ -28,6 +28,7 @@ import { decliningCategoryWarning, decliningRefusal, depreciableAmountRefusal, u
 import { calendarDayOf } from '@/lib/utils/date'
 import { assertAllOwned } from '@/lib/api/resources'
 import { validateFixedAssetBeforeCreation, type PCGWarning } from '@/lib/pcg/services/fixed-assets'
+import type { ExchangeFactsInput } from '@/lib/pcg/assets/initial-valuation'
 
 export interface CreateFixedAssetInput {
   label?: string | null
@@ -58,6 +59,36 @@ export interface CreateFixedAssetInput {
   vatAdmissionPercent?: number | string | null
   /** How the asset entered the books (PCG art. 213-1 to 213-3); a purchase when absent. */
   acquisitionType?: string | null
+  /** A contribution in kind of isolated assets, valued as an exchange (PCG art. 213-2). */
+  isolatedAssets?: boolean | null
+  /**
+   * The facts of an exchange (PCG art. 213-3), all four or none: with them
+   * the value entered must be the one assetEntryValue of @kledg/law gives
+   * (market value received, or carrying amount given when the exchange has
+   * no commercial substance or no reliable market value). Not stored.
+   */
+  exchangeCommercialSubstance?: boolean | null
+  exchangeMarketValueReliable?: boolean | null
+  exchangeMarketValue?: AmountInput
+  exchangeCarryingAmountGiven?: AmountInput
+}
+
+/** The facts of an exchange typed with an asset (all four or none), in euros. */
+export function exchangeFactsOf(input: Pick<CreateFixedAssetInput, 'exchangeCommercialSubstance' | 'exchangeMarketValueReliable' | 'exchangeMarketValue' | 'exchangeCarryingAmountGiven'>): ExchangeFactsInput | undefined {
+  const marketCents = amountCents(input.exchangeMarketValue, 'Valeur vénale de l\'actif reçu')
+  const carryingCents = amountCents(input.exchangeCarryingAmountGiven, 'Valeur comptable de l\'actif remis')
+  const flags = [input.exchangeCommercialSubstance, input.exchangeMarketValueReliable]
+  const given = [...flags, marketCents, carryingCents].filter((v) => v !== null && v !== undefined).length
+  if (given === 0) return undefined
+  if (given < 4) {
+    throw new ValidationError("Pour un échange, indiquez la substance commerciale, la fiabilité de la valeur vénale, la valeur vénale de l'actif reçu et la valeur comptable de l'actif remis (PCG, art. 213-3), ou aucune.")
+  }
+  return {
+    commercialSubstance: input.exchangeCommercialSubstance === true,
+    marketValueReliable: input.exchangeMarketValueReliable === true,
+    marketValue: fromCents(marketCents as number),
+    carryingAmountGiven: fromCents(carryingCents as number),
+  }
 }
 
 /** A warning of the legal checks of lib/fixed-assets/plan-rules.ts, in the shape of the PCG ones. */
@@ -124,6 +155,8 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
   }
   const acquiredUsed = input.acquiredUsed === true
   const acquisitionType = acquisitionTypeOf(input.acquisitionType) ?? 'purchase'
+  const exchange = exchangeFactsOf(input)
+  const isolatedAssets = input.isolatedAssets === true
   const refusedAmount = depreciable ? depreciableAmountRefusal(acquisitionCents, amortizableCents) : null
   if (refusedAmount) throw new ValidationError(refusedAmount)
   const initialVatCents = amountCents(input.initialVat, "TVA supportée à l'acquisition")
@@ -177,6 +210,8 @@ export async function createFixedAssetInTx(db: Db, companyId: string, input: Cre
       expenseAccountId,
       isFullyPaid: input.isFullyPaid || false,
       acquisitionType,
+      isolatedAssets,
+      exchange,
     }, db)
     if (!validation.valid) throw new ValidationError(`Validation PCG échouée : ${validation.errors.join(', ')}`)
     warnings = validation.warnings

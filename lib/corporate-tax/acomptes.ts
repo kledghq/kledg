@@ -68,7 +68,7 @@
  * socialContributionInstalments, lastInstalmentMinimum, instalmentExemption).
  */
 
-import { corporateTaxInstalment, instalmentExemption, instalmentRegularisation, isInstalment2571, isInstalment2571Rates, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
+import { corporateTaxInstalment, corporateTaxInstalmentReference, instalmentExemption, instalmentRegularisation, isInstalment2571, isInstalment2571Rates, isInstalmentCreditLine, type InstalmentCredit, type IsInstalment2571, socialContribution, socialContributionAdvancePayment, socialContributionInstalments } from '@kledg/law'
 import { formatEuros } from '@/lib/utils/law-format'
 import { corporateTaxAsFiled, held, largeCompanyTurnoverCents, lastAcompteFloor, LawNotHeldError, lengthOf, roundTaxToEuro, roundToEuro, type FiscalYearDuration } from './rules'
 
@@ -425,6 +425,18 @@ function setOffCredits(items: Array<Omit<ScheduledAcompte, 'credits' | 'creditsC
  */
 export function regularisationOn(asOf: string, regularInstalmentCents: number, firstPaidCents: number, rank: number) {
   return held(instalmentRegularisation({ asOf, regularInstalmentCents, firstInstalmentPaidCents: firstPaidCents, rank }), 'la régularisation du premier acompte d’impôt sur les sociétés', asOf)
+}
+
+/**
+ * Whether the first acompte due on `firstDueDate` rests on the exercice before the one closed on `lastClosing`, and is
+ * then regularised with the second (@kledg/law corporateTaxInstalmentReference, CGI ann. III art. 359, 1): the return of
+ * that exercice (due on `lastReturnDue`) is not yet due on that day. False when no acompte falls.
+ */
+export function firstAcompteOnPrevious(firstDueDate: string | null, lastClosing: string, lastReturnDue: string): boolean {
+  if (firstDueDate === null) return false
+  const reference = corporateTaxInstalmentReference({ dueDate: firstDueDate, lastClosing, lastReturnDue })
+  if (!reference.applicable) throw new LawNotHeldError('la règle de l’article 359 de l’annexe III au CGI', firstDueDate)
+  return reference.regularisedWithNext
 }
 
 export function scheduleAcomptes(input: ScheduleInput): AcompteSchedule {

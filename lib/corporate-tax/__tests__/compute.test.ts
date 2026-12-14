@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { acomptesNotDue, referenceTax, regularisationOn, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
+import { acomptesNotDue, firstAcompteOnPrevious, referenceTax, regularisationOn, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
 import { balance2572 } from '../form-2572'
 import { bookAdjustments, manualAdjustments, parentSubsidiaryAdjustments } from '../adjustments'
 import { corporateTaxChecks, isReliable, type CheckInput } from '../checks'
@@ -244,6 +244,22 @@ describe('reintegrations and deductions read from the accounts', () => {
     const adj: Adjustment = { id: 'x', kind: 'deduction', origin: 'books', label: 'D', amountCents: 100, form: { simplified: '350', normal: 'XG' }, source: null, hint: '' }
     const c = computeCorporateTax(input({ adjustments: [adj, ...bookAdjustments([{ accountId: '695', code: '695', label: '', debitCents: 500, creditCents: 0 }], '2026-12-31')] }))
     expect(c.lines.map((l) => l.kind)).toEqual(['result', 'reintegration', 'deduction', 'subtotal', 'deficits', 'total'])
+  })
+})
+
+describe('the exercice the first acompte rests on (CGI ann. III art. 359, 1, corporateTaxInstalmentReference)', () => {
+  // Art. 359, 1: an acompte is computed on the last exercice closed at its due day whose return delay has run out;
+  // otherwise on the one before, the acompte being regularised with the next one.
+  it('rests on the exercice before when the return of the last one is not yet due on the first due day', () => {
+    expect(firstAcompteOnPrevious('2027-03-15', '2026-12-31', '2027-05-05')).toBe(true)
+  })
+
+  it('rests on the last exercice once its return is due', () => {
+    expect(firstAcompteOnPrevious('2027-06-15', '2026-12-31', '2027-05-05')).toBe(false)
+  })
+
+  it('is false when no acompte falls', () => {
+    expect(firstAcompteOnPrevious(null, '2026-12-31', '2027-05-05')).toBe(false)
   })
 })
 

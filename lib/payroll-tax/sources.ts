@@ -12,6 +12,7 @@
 
 import { otherTaxAccounts, payrollTaxVatGroupExemption } from '@kledg/law'
 import { chartLabel } from '@/lib/accounting/pcg-labels'
+import { firstDayInForce, formatLawDay } from '@/lib/utils/law-format'
 import { payrollTaxRates, payrollTaxYearRules, reliefAmounts } from './rules'
 
 export interface PayrollTaxSource {
@@ -28,8 +29,8 @@ const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 export const PAYROLL_TAX_SOURCES = {
   /** Version in force from 1 July 2026 to 31 December 2026 (limits of 2026: 9 229 € and 18 423 €). */
   cgi231: { label: 'CGI, art. 231 (redevables, assiette, taux)', url: `${LEGIFRANCE}LEGIARTI000054370158` },
-  // LAW-MISSING: the first day of CGI art. 231 A (16 February 2025, LF 2025): payrollTaxVatGroupExemption answers by date but returns no start
-  cgi231A: { label: 'CGI, art. 231 A (exonération des rémunérations versées par le membre d’un assujetti unique, depuis le 16 février 2025)', url: `${LEGIFRANCE}LEGIARTI000051203013` },
+  /** The day the article applies from is added by payrollTaxSources (vatGroupExemptionStart). */
+  cgi231A: { label: 'CGI, art. 231 A (exonération des rémunérations versées par le membre d’un assujetti unique)', url: `${LEGIFRANCE}LEGIARTI000051203013` },
   cgi256C: { label: 'CGI, art. 256 C, III, 7 (l’assujetti unique est sans incidence sur les autres impôts de ses membres : le membre non exonéré est redevable sur son propre rapport)', url: `${LEGIFRANCE}LEGIARTI000046872949` },
   bofipVatGroup: { label: 'BOI-TVA-AU-30 §80 (taxe sur les salaires du membre d’un assujetti unique : opérations internes sans droit à déduction)', url: `${BOFIP}13463-PGP.html/identifiant=BOI-TVA-AU-30-20221025` },
   cgi1679: { label: 'CGI, art. 1679 (franchise et décote)', url: `${LEGIFRANCE}LEGIARTI000026950015` },
@@ -46,6 +47,15 @@ export const PAYROLL_TAX_SOURCES = {
   faq: { label: 'impots.gouv.fr : comment déclarer et payer ma taxe sur les salaires', url: 'https://www.impots.gouv.fr/professionnel/questions/comment-declarer-et-payer-ma-taxe-sur-les-salaires-ts' },
   pcg: { label: `PCG, liste des comptes (${accountText(PAYROLL_TAX_ACCOUNTS.charge)}, ${accountText(PAYROLL_TAX_ACCOUNTS.credit)})`, url: PAYROLL_TAX_ACCOUNTS.sources[PAYROLL_TAX_ACCOUNTS.sources.length - 1].url },
 } as const satisfies Record<string, PayrollTaxSource>
+
+/**
+ * The first day CGI art. 231 A applies (loi de finances pour 2025): the first day payrollTaxVatGroupExemption of
+ * @kledg/law answers, up to `asOf`; null when it does not apply on that day.
+ */
+export function vatGroupExemptionStart(asOf: string): string | null {
+  const answers = (day: string) => payrollTaxVatGroupExemption({ asOf: day, liableOnItsOwn: false, deductibleTurnoverCents: 0, taxableTurnoverCents: 0 }).applicable
+  return firstDayInForce(answers, '2000-01-01', asOf)
+}
 
 const euros = (cents: number) => `${Math.round(cents / 100).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ')} €`
 const percent = (hundredths: number) => `${(hundredths / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %`
@@ -72,7 +82,10 @@ export function payrollTaxSources(year: number): PayrollTaxSource[] {
       return { label: `CGI, art. 231 (redevables, assiette, ${rates}) ; seuils de ${year} : ${euros(rules.lowerCents)} et ${euros(rules.upperCents)}`, url: article231.url }
     }
     if (key === 'cgi231' && article231) return { label: 'CGI, art. 231 (redevables, assiette, taux)', url: article231.url }
-    if (key === 'cgi231A' && vatGroup.applicable) return { ...source, url: vatGroup.sources[0].url }
+    if (key === 'cgi231A' && vatGroup.applicable) {
+      const start = vatGroupExemptionStart(asOf)
+      return { label: start ? source.label.replace(/\)$/, `, depuis le ${formatLawDay(start)})`) : source.label, url: vatGroup.sources[0].url }
+    }
     if (key === 'cgi1679' && relief) return { label: `CGI, art. 1679 (franchise de ${euros(relief.franchiseCents)}, décote jusqu’à ${euros(relief.decoteLimitCents)})`, url: relief.url }
     if (key === 'cgi1679A' && rules && article1679A) return { label: `CGI, art. 1679 A (abattement des associations, ${euros(rules.associationAbatementCents)} en ${year})`, url: article1679A.url }
     if (key === 'cgi231') return { label: 'CGI, art. 231 (redevables, assiette, taux)', url: source.url }

@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue } from '@kledg/law'
+import { accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
@@ -32,6 +32,7 @@ import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
 import { toIsoDateUtc, todayUtc } from '@/lib/utils/date'
+import { formatLawDay } from '@/lib/utils/law-format'
 
 /**
  * The amounts the summaries quote, from @kledg/law for the current year
@@ -49,7 +50,7 @@ function lawAmount(read: (year: number) => { applicable: boolean; thresholdCents
 const CVAE_DECLARATION_CENTS = lawAmount((year) => cvaeLiability({ year, turnoverCents: 0 }), 'CGI art. 1586 ter')
 const CVAE_INSTALMENT_CENTS = lawAmount((year) => cvaeInstalments({ year, previousYearCvaeCents: 0, referenceCvaeCents: 0 }), 'CGI art. 1679 septies')
 const CFE_INSTALMENT_CENTS = lawAmount((year) => cfeInstalment({ year, previousYearCfeCents: 0 }), 'CGI art. 1679 quinquies')
-/** A rank of a working day of May the latest year held gives (CVAE ends after 2029: the last one). */
+/** A rank of a working day of May the latest year held gives (the last one for the CVAE, once abolished). */
 function lawRank(read: (year: number) => number | null, what: string): number {
   for (let year = summaryYear; year >= summaryYear - 10; year--) {
     const rank = read(year)
@@ -140,6 +141,35 @@ const countWord = (n: number) => COUNT_WORDS[n] ?? String(n)
 const rankWord = (n: number) => RANK_WORDS[n] ?? `${n}e`
 /** "dans le mois" or "dans les N mois". */
 const withinMonths = (n: number) => (n === 1 ? 'dans le mois' : `dans les ${countWord(n)} mois`)
+/** "15 juillet": a day of @kledg/law as the summaries write it. */
+const dayMonth = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+/** Whole months from `from` to `to` (both ends of months, or the same day of the month). */
+const monthsBetween = (from: string, to: string) => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7))
+/**
+ * The end of the simplified VAT regime and its last CA12 (loi n° 2025-127, art. 38, VI, simplifiedVatRegimeEnd; CIBS
+ * art. A161-28, vatReturnDueDate on the exercice closed on its last day), and the delay of the CA12 of an exercice not
+ * closed on 31 December (CGI ann. II art. 242 septies A, shiftedExerciceVatReturnDueDate, read on a closing on 31 March).
+ */
+const RSI_END = (() => {
+  const end = heldValue(simplifiedVatRegimeEnd({ asOf: '2026-06-30' }), 'loi n° 2025-127, art. 38, VI')
+  const lastCa12 = heldValue(vatReturnDueDate({ asOf: end.lastDay, regime: 'simplified', period: 'calendar_year', periodEnd: end.lastDay, exerciceEnd: end.lastDay }), 'CIBS art. A161-28').dueDate
+  const shifted = heldValue(shiftedExerciceVatReturnDueDate({ asOf: '2026-04-01', exerciceEnd: '2026-03-31' }), 'CGI ann. II art. 242 septies A').dueDate
+  if (!lastCa12 || !shifted) throw new Error('No due day of the CA12 held by @kledg/law')
+  return { lastDay: end.lastDay, firstDayAfter: end.firstDayAfter, lastCa12, shiftedMonths: monthsBetween('2026-03-31', shifted) }
+})()
+/** The two CVAE instalment days (CGI art. 1679 septies, cvaeInstalments) and the first year without CVAE (the first year cvaeLiability holds no rule for, loi n° 2025-127, art. 62). */
+const CVAE_DAYS = (() => {
+  const law = heldValue(cvaeInstalments({ year: 2026, previousYearCvaeCents: 0, referenceCvaeCents: 0 }), 'CGI art. 1679 septies (2026)')
+  let lastYear = 2026
+  while (cvaeLiability({ year: lastYear + 1, turnoverCents: 0 }).applicable && lastYear < 2100) lastYear++
+  return { first: dayMonth(law.firstDueOn), second: dayMonth(law.secondDueOn), lastYear }
+})()
+/** Day of the month the relevé 2501 is due after its period, and the quarterly days (CGI ann. III art. 369, payrollTaxPaymentDueDate). */
+const PAYROLL_DUE = (() => {
+  const due = (periodEnd: string) => heldValue(payrollTaxPaymentDueDate({ asOf: periodEnd, periodEnd }), 'CGI ann. III art. 369').dueDate
+  const quarters = ['2026-03-31', '2026-06-30', '2026-09-30'].map((end) => dayMonth(due(end)))
+  return { day: Number(due('2026-01-31').slice(8, 10)), quarters: `${quarters.slice(0, -1).join(', ')} et ${quarters[quarters.length - 1]}` }
+})()
 /** Delays of the declaration of results (CGI art. 223, 1, corporateTaxReturnDueRules), current year. */
 const IS_RETURN = heldValue(corporateTaxReturnDueRules({ asOf: `${summaryYear}-01-01` }), 'CGI art. 223, 1')
 /** Day of the month and months after the closing of the balance of the IS (corporateTaxBalanceDue, CGI art. 1668, 2), read on a closing on 31 March. */
@@ -213,8 +243,6 @@ function isInstalmentDays(previousClosing: string, closing: string): string {
   return `${days.slice(0, -1).join(', ')} et ${days[days.length - 1]}`
 }
 const IS_DAYS_DECEMBER = isInstalmentDays('2024-12-31', '2025-12-31')
-/** "15 juillet": a day of @kledg/law as the summaries write it. */
-const dayMonth = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 /** The day the balance of the IS is due after a closing (corporateTaxBalanceDue of @kledg/law, CGI art. 1668, 2). */
 const balanceDay = (closing: string) => dayMonth(heldValue(corporateTaxBalanceDue(closing), `CGI art. 1668, 2 (${closing})`).dueDate)
 const IS_BALANCE = { march: balanceDay('2026-03-31'), december: balanceDay('2026-12-31') }
@@ -301,8 +329,8 @@ const R223_37 = { label: 'Code de commerce, art. R223-37 (seuil de capital, SARL
 const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital, SA et SAS)', url: `${LEGIFRANCE}LEGIARTI000047883225` }
 
 // LAW-MISSING (summaries below): 31 January admitted for the 2502
-// (payrollTaxAnnualReturnDueDate, a day); the 50 beneficiaries of the DAS2 online form (DGFiP service rule, not law); the end
-// of the CVAE in 2030 (LF 2025 art. 62): no function; CFE 15 December is doctrine (BOI-IF-CFE-40-10)
+// (payrollTaxAnnualReturnDueDate, a day); the 50 beneficiaries of the DAS2 online form (DGFiP service rule, not law); CFE
+// 15 December is doctrine (BOI-IF-CFE-40-10)
 
 /** Sources of the dividend deadlines (lib/dividends): from the functions that give their days. */
 const CHANGE_FILING_SOURCES = changeFilingDeadline({ decidedOn: '2026-01-01' }).sources.map((s) => ({ label: s.label, url: s.url }))
@@ -328,7 +356,7 @@ export const RULES = {
     category: 'tva',
     form: 'CA12',
     summary:
-      `Au réel simplifié, la déclaration annuelle porte sur l'exercice : pour un exercice clos le 31 décembre, CA12 due le ${rankWord(CA12_MAY_RANK)} jour ouvré qui suit le 1er mai ; pour un autre exercice, dans les trois mois de la clôture. Le régime simplifié est supprimé au 1er janvier 2027 : la dernière CA12, celle de 2026, est due le 4 mai 2027. Pour un exercice qui ne finit pas le 31 décembre, le régime s'applique jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. La TVA se déclare ensuite sur CA3, trimestrielle par défaut. Quand le régime commence ou cesse un 1er janvier en cours d'exercice, ou qu'aucun exercice n'est clos dans l'année, une déclaration couvre la période depuis le 1er janvier ou jusqu'au 31 décembre (CIBS, art. D162-2). Le régime suppose un chiffre d'affaires sous les seuils des articles L162-4 et L162-5 du CIBS (en 2026, ${euros(RSI_2026.sales.previousYearCents)} pour la vente de biens ou l'hébergement, ${euros(RSI_2026.other.previousYearCents)} pour les autres activités l'année précédente, ${euros(RSI_2026.sales.currentYearCents)} ou ${euros(RSI_2026.other.currentYearCents)} dans l'année).`,
+      `Au réel simplifié, la déclaration annuelle porte sur l'exercice : pour un exercice clos le 31 décembre, CA12 due le ${rankWord(CA12_MAY_RANK)} jour ouvré qui suit le 1er mai ; pour un autre exercice, ${withinMonths(RSI_END.shiftedMonths)} de la clôture. Le régime simplifié est supprimé au ${formatLawDay(RSI_END.firstDayAfter)} : la dernière CA12, celle de ${RSI_END.lastDay.slice(0, 4)}, est due le ${formatLawDay(RSI_END.lastCa12)}. Pour un exercice qui ne finit pas le 31 décembre, le régime s'applique jusqu'à la fin de l'exercice qui comprend le ${formatLawDay(RSI_END.lastDay)}. La TVA se déclare ensuite sur CA3, trimestrielle par défaut. Quand le régime commence ou cesse un 1er janvier en cours d'exercice, ou qu'aucun exercice n'est clos dans l'année, une déclaration couvre la période depuis le 1er janvier ou jusqu'au 31 décembre (CIBS, art. D162-2). Le régime suppose un chiffre d'affaires sous les seuils des articles L162-4 et L162-5 du CIBS (en 2026, ${euros(RSI_2026.sales.previousYearCents)} pour la vente de biens ou l'hébergement, ${euros(RSI_2026.other.previousYearCents)} pour les autres activités l'année précédente, ${euros(RSI_2026.sales.currentYearCents)} ou ${euros(RSI_2026.other.currentYearCents)} dans l'année).`,
     sources: [CGI_287, CGI_287_2027, CIBS_A161_28, CIBS_D162_2, CIBS_L162_4, CIBS_L162_5, CIBS_A162_7, BOI_TVA_RSI, BOI_TVA_RSI_SHIFTED, RSI_ABOLISHED],
   },
   'tva-acompte': {
@@ -407,7 +435,7 @@ export const RULES = {
     category: 'cvae',
     form: '1330-CVAE',
     summary:
-      `La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de ${euros(CVAE_DECLARATION_CENTS)} de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de ${euros(CVAE_ZERO_RATE_BELOW_CENTS)}. Elle est déposée le ${rankWord(CVAE_1330_MAY_RANK)} jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de 2030 (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de 2029, déposée en 2030.`,
+      `La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de ${euros(CVAE_DECLARATION_CENTS)} de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de ${euros(CVAE_ZERO_RATE_BELOW_CENTS)}. Elle est déposée le ${rankWord(CVAE_1330_MAY_RANK)} jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de ${CVAE_DAYS.lastYear + 1} (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de ${CVAE_DAYS.lastYear}, déposée en ${CVAE_DAYS.lastYear + 1}.`,
     sources: [CVAE_PAGE, CVAE_2026, BOI_CVAE_DECLA, LF_2025_ART_62],
   },
   'cvae-acompte': {
@@ -415,7 +443,7 @@ export const RULES = {
     category: 'cvae',
     form: '1329-AC',
     summary:
-      `Quand la CVAE de l'année précédente dépasse ${euros(CVAE_INSTALMENT_CENTS)}, deux acomptes de ${CVAE_INSTALMENT_SHARE} de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les 15 juin et 15 septembre avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (${chamberRate(2026)} de l'acompte en 2026, ${chamberRate(2027)} en 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas ${euros(CVAE_RELEVE_EXEMPT_CENTS)}. Plus d'acompte à partir de 2030, année de la suppression de la CVAE.`,
+      `Quand la CVAE de l'année précédente dépasse ${euros(CVAE_INSTALMENT_CENTS)}, deux acomptes de ${CVAE_INSTALMENT_SHARE} de la CVAE de l'année, calculée sur la dernière valeur ajoutée déclarée, sont versés au plus tard les ${CVAE_DAYS.first} et ${CVAE_DAYS.second} avec le relevé 1329-AC, chacun avec la taxe additionnelle pour frais de chambres de commerce et d'industrie (${chamberRate(2026)} de l'acompte en 2026, ${chamberRate(2027)} en 2027, sauf exonération). Pas de paiement quand le total d'un relevé ne dépasse pas ${euros(CVAE_RELEVE_EXEMPT_CENTS)}. Plus d'acompte à partir de ${CVAE_DAYS.lastYear + 1}, année de la suppression de la CVAE.`,
     sources: [CGI_1679_SEPTIES, CGI_1600, FORM_1329_AC, LF_2025_ART_62],
   },
   'cvae-solde': {
@@ -423,7 +451,7 @@ export const RULES = {
     category: 'cvae',
     form: '1329-DEF',
     summary:
-      `Le solde de la CVAE d'une année, ou toute la CVAE en l'absence d'acompte, est payé avec la déclaration de liquidation 1329-DEF au plus tard le ${rankWord(CVAE_1329_DEF_MAY_RANK)} jour ouvré qui suit le 1er mai de l'année suivante. Pas de CVAE sous ${euros(CVAE_ZERO_RATE_BELOW_CENTS)} de chiffre d'affaires, ni quand son montant ne dépasse pas ${euros(CVAE_FRANCHISE_CENTS)}. La taxe additionnelle pour frais de chambres de commerce et d'industrie se liquide sur la même déclaration (${chamberRate(2025)} de la CVAE de 2025, ${chamberRate(2026)} de celle de 2026, ${chamberRate(2027)} de celle de 2027, sauf exonération). La dernière 1329-DEF est celle de 2029.`,
+      `Le solde de la CVAE d'une année, ou toute la CVAE en l'absence d'acompte, est payé avec la déclaration de liquidation 1329-DEF au plus tard le ${rankWord(CVAE_1329_DEF_MAY_RANK)} jour ouvré qui suit le 1er mai de l'année suivante. Pas de CVAE sous ${euros(CVAE_ZERO_RATE_BELOW_CENTS)} de chiffre d'affaires, ni quand son montant ne dépasse pas ${euros(CVAE_FRANCHISE_CENTS)}. La taxe additionnelle pour frais de chambres de commerce et d'industrie se liquide sur la même déclaration (${chamberRate(2025)} de la CVAE de 2025, ${chamberRate(2026)} de celle de 2026, ${chamberRate(2027)} de celle de 2027, sauf exonération). La dernière 1329-DEF est celle de ${CVAE_DAYS.lastYear}.`,
     sources: [CGI_1679_SEPTIES, CVAE_SECTION, CGI_1586_SEPTIES, CGI_1600, LF_2025_ART_62],
   },
   'cfe-acompte': {
@@ -463,7 +491,7 @@ export const RULES = {
     category: 'salaires',
     form: '2501',
     summary:
-      `La taxe sur les salaires se paie avec un relevé 2501 dans les quinze premiers jours du mois qui suit, quand la taxe de l'année précédente dépassait ${euros(PAYROLL_FREQUENCY.monthlyAboveCents)}, ou du trimestre qui suit (avant les 15 avril, 15 juillet et 15 octobre) de ${euros(PAYROLL_FREQUENCY.quarterlyFromCents)} à ${euros(PAYROLL_FREQUENCY.monthlyAboveCents)}. Pas de relevé pour décembre ni pour le quatrième trimestre\u00a0: ils sont réglés avec la déclaration annuelle.`,
+      `La taxe sur les salaires se paie avec un relevé 2501 dans les ${countWord(PAYROLL_DUE.day)} premiers jours du mois qui suit, quand la taxe de l'année précédente dépassait ${euros(PAYROLL_FREQUENCY.monthlyAboveCents)}, ou du trimestre qui suit (au plus tard les ${PAYROLL_DUE.quarters}) de ${euros(PAYROLL_FREQUENCY.quarterlyFromCents)} à ${euros(PAYROLL_FREQUENCY.monthlyAboveCents)}. Pas de relevé pour décembre ni pour le quatrième trimestre\u00a0: ils sont réglés avec la déclaration annuelle.`,
     sources: [CGI_231, CGI_ANN3_369, BOI_TS_DECLA, NOTICE_2501],
   },
   'ts-2502': {

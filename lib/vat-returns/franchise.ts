@@ -132,8 +132,8 @@ export function franchiseTurnover(days: TurnoverDay[], leftOut: TurnoverDay[], o
   const out = byDay(leftOut)
   const elsewhere = byDay(otherMemberStates)
   return days.map((d) => {
-    const less = out.get(d.day)
-    if (!less) return d
+    // Every day goes through the rule of its year, a day without an operation left out too
+    const less = out.get(d.day) ?? { totalCents: 0, servicesCents: 0 }
     // A credit note of a left-out sale lowered class 70 too: its negative amount comes back in
     const cap = (cents: number, off: number) => (cents >= 0 ? Math.max(cents - off, 0) : cents - off)
     const nationalCents = cap(d.totalCents, less.totalCents)
@@ -161,7 +161,11 @@ export interface RevenueTreatment {
   vatTreatment: string | null
 }
 
-// LAW-MISSING: which class 70 accounts are services for the services ceiling (CGI art. 293 B, I, 2°; CIBS L233-9 from 2027): incomeStatementPlacement puts 701 to 706 on the same poste "Production vendue" (PCG art. 821-2) without splitting goods from services; franchiseReferenceAmounts (CIBS L233-14) has no services amount
+// Not in the texts: which class 70 accounts are services for the services ceiling. CGI art. 293 B, I, 2° (CIBS L233-9
+// from 2027) names "prestations de services" and no account; PCG art. 821-2 (incomeStatementPlacement) puts 701 to 706 on
+// one poste "Production vendue"; franchiseTurnover293D and franchiseReferenceAmounts (CIBS L233-14) compose the turnover
+// without a services amount. 704 to 706 by their titles in the list of PCG art. 1121-1 (travaux, études, prestations de
+// services) is Kledg's reading
 /** Services in the sense of the services ceiling: 704, 705 and 706. */
 const isServicesAccount = (code: string) => code.startsWith('704') || code.startsWith('705') || code.startsWith('706')
 

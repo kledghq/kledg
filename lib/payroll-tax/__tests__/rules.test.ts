@@ -22,7 +22,7 @@ import {
   vatGroupMemberRatioPercent,
   type PayrollTaxYearRules,
 } from '../rules'
-import { payrollTaxSources } from '../sources'
+import { payrollTaxSources, vatGroupExemptionStart } from '../sources'
 import { payrollTaxLiability, payrollTaxOnEmployee, payrollTaxVatGroupExemption } from '@kledg/law'
 
 const amounts = (year: number): PayrollTaxYearRules | null => {
@@ -60,6 +60,10 @@ describe('barème', () => {
     expect(of(2024).LEGIARTI000049641628).toMatch(/taux de 4,25\s%, 8,50\s% et 13,60\s%\s; 2,95\s% et 2,55\s% outre-mer/)
     expect(of(2026).LEGIARTI000026950015).toMatch(/franchise de 1\s200\s€, décote jusqu’à 2\s040\s€/)
     expect(of(2027).LEGIARTI000054567345).toMatch(/^CGI, art\. 231 A/)
+    // The start of art. 231 A (loi n° 2025-127, from 16 February 2025): the first day payrollTaxVatGroupExemption answers
+    expect(vatGroupExemptionStart('2026-12-31')).toBe('2025-02-16')
+    expect(vatGroupExemptionStart('2024-12-31')).toBeNull()
+    expect(of(2026).LEGIARTI000051203013).toMatch(/depuis le 16 février 2025\)$/)
     expect(payrollTaxSources(2026).map((s) => s.url)).toEqual(expect.arrayContaining(['https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051203013', 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000026848794']))
   })
 
@@ -279,9 +283,23 @@ describe('exemption under the VAT franchise ceilings (CGI art. 231, 1, second pa
       { code: '761000', totalCents: euro(1_000) },
       { code: '781000', totalCents: euro(9_000) },
       { code: '791000', totalCents: euro(9_000) },
-    ])
+    ], '2025-12-31')
     expect(receipts).toEqual({ totalCents: euro(76_000), servicesCents: euro(36_000) })
     expect(withinFranchiseCeilings(2026, receipts)).toBe(true)
+  })
+
+  it('takes as goods what PCG art. 821-2 places on the ventes de marchandises, and the products sold (701 to 703)', () => {
+    // incomeStatementPlacement: 707 and 7097 on « Ventes de marchandises »; 708 and 7098 on both postes, so services
+    const receipts = receiptsOf([
+      { code: '707100', totalCents: euro(10_000) },
+      { code: '709700', totalCents: euro(-1_000) },
+      { code: '701000', totalCents: euro(4_000) },
+      { code: '708000', totalCents: euro(2_000) },
+      { code: '704000', totalCents: euro(3_000) },
+    ], '2025-12-31')
+    expect(receipts).toEqual({ totalCents: euro(18_000), servicesCents: euro(5_000) })
+    // A year the law holds no art. 821-2 for: the marchandises count as services (cautious side)
+    expect(receiptsOf([{ code: '707000', totalCents: euro(10_000) }], '2024-12-31')).toEqual({ totalCents: euro(10_000), servicesCents: euro(10_000) })
   })
 
   it('reads the ceilings of the pay of each year from the law, none before the version of 1 March 2025', () => {

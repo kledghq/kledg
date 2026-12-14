@@ -14,7 +14,7 @@ import { employeePay, employeePayForCost, tnsContributions, tnsPayForCost } from
 import { optimalCost, simulate, simulateScenario } from '../simulate'
 import { breakdownRows, SCENARIO_ORDER, simulatedDividendsCents, taxationLabels } from '../breakdown'
 import { RemunerationInputsSchema, type RemunerationInputs } from '../schemas'
-import { sourcesFor } from '../sources'
+import { selfEmployedFigures, sourcesFor } from '../sources'
 import { simpleCardSentence, simpleSplitSentence, SIMPLE_CARD_HINT, SIMPLE_CARD_TITLE } from '../simple-wording'
 import { jargonIn } from '@/lib/simple/vocabulary'
 
@@ -411,6 +411,18 @@ describe('inputs, sources and plain words', () => {
     expect(labels(2025)).toContain('CSS, art. L136-8 (taux de la CSG sur les revenus du capital en 2025\u00a0: 9,2\u00a0%)')
     expect(labels(2025).join(' ')).toContain('plafond 2025\u00a0: 47\u00a0100\u00a0€')
     expect(labels(2026).join(' ')).not.toContain('L235-1')
+  })
+
+  it('quotes the figures of décret n° 2024-688 and of the LFSS 2026 from @kledg/law, by year', () => {
+    // CSS D621-1: 8,5 % up to 3 ceilings (selfEmployedHealthContribution); L136-3 and D136-5: abatement of 26 % (selfEmployedCsgBase)
+    expect(selfEmployedFigures(2026)).toEqual({ healthRateBp: 850, thresholdCeilings: 3, abatementBp: 2_600 })
+    // The single base starts with the periods of 2025: no abatement before
+    expect(selfEmployedFigures(2024)).toBeNull()
+    const tns = (year: number) => sourcesFor('tns', { year, dividendsCents: 0 }).map((s) => s.label)
+    expect(tns(2026).find((l) => l.startsWith('Décret n° 2024-688'))).toContain('en 2026, maladie de 8,5\u00a0% jusqu’à 3\u00a0plafonds, abattement d’assiette de 26\u00a0%)')
+    expect(tns(2024).find((l) => l.startsWith('Décret n° 2024-688'))).not.toContain('maladie de')
+    // LFSS 2026, art. 12: the CSG on investment income from 1 January 2026 (csgRate)
+    expect(tns(2026).find((l) => l.startsWith('Loi n° 2025-1403'))).toContain('taux de la CSG sur les revenus de capitaux, portée à 10,6\u00a0%)')
   })
 
   it('words the simple home card without jargon', () => {

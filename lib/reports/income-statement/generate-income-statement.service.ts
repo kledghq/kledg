@@ -9,6 +9,7 @@ import { loadFiscalYearOf, loadStatementAccounts } from '../statements/load'
 import type { IncomeStatementData } from './types'
 import { upgradeLayoutIfUntouched } from '../statements/layout-upgrade'
 import { parseStatementRules } from '../config/shared/config-schema'
+import { toIsoDateUtc } from '@/lib/utils/date'
 
 /**
  * Generates the income statement of a fiscal year.
@@ -31,6 +32,7 @@ export async function generateIncomeStatement(
     reportVariant,
     rules: parseStatementRules<IncomeStatementRule>(config.lines, 'du compte de résultat', { companyId, reportVariant }),
     accounts,
+    closingDate: toIsoDateUtc(fiscalYear.endDate),
   })
   return { ...statement, layoutStatus: layoutStatus === 'empty' ? 'default' : layoutStatus }
 }

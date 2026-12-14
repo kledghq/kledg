@@ -237,6 +237,19 @@ describe.skipIf(!available)('fixed asset routes', () => {
     const body = (await created.json()) as { id: string; acquisitionType: string; acquisitionValue: string; pcgWarnings: Array<{ code: string; article: string; message: string }> }
     expect(body).toMatchObject({ acquisitionType: 'exchange', acquisitionValue: '30000000.25' })
     expect(body.pcgWarnings).toContainEqual(expect.objectContaining({ code: 'PCG-213-3', article: '213-3', message: expect.stringContaining('substance commerciale') }))
+    // With the facts of the exchange, the value entered is the one assetEntryValue gives (art. 213-3): without commercial
+    // substance, the carrying amount of the asset given; all four facts or none
+    const facts = { exchangeCommercialSubstance: false, exchangeMarketValueReliable: true, exchangeMarketValue: 30_000, exchangeCarryingAmountGiven: 12_000 }
+    const wrong = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), label: 'Presse', acquisitionValue: 30_000, acquisitionType: 'exchange', ...facts })
+    expect(wrong.status).toBe(400)
+    expect((await wrong.json()).error).toMatch(/12 000,00 € \(valeur comptable de l'actif remis, Art\. 213-3\)/)
+    const partial = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), acquisitionType: 'exchange', exchangeCommercialSubstance: true })
+    expect(partial.status).toBe(400)
+    const exchanged = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), label: 'Presse', acquisitionValue: 12_000, acquisitionType: 'exchange', ...facts })
+    expect(exchanged.status).toBe(201)
+    const exchangedBody = (await exchanged.json()) as { id: string; pcgWarnings: Array<{ code: string }> }
+    expect(exchangedBody.pcgWarnings.filter((w) => w.code.startsWith('PCG-213'))).toEqual([])
+    await prisma.fixedAsset.delete({ where: { id: exchangedBody.id } })
     // A purchase by default, with no warning on its entry value
     const purchase = await call(routes.assets.POST, 'POST', '/api/fixed-assets', { ...newAsset(), label: 'Écran' })
     const purchased = (await purchase.json()) as { id: string; acquisitionType: string; pcgWarnings: Array<{ code: string }> }
