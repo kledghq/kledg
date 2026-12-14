@@ -1,0 +1,135 @@
+/**
+ * The e-invoicing page of a company: its category for the reform and the
+ * figures it comes from, the obligations and their dates, the checks of
+ * what Kledg holds, and the settings. Scoped by the company.
+ */
+
+import { prisma } from '@/lib/prisma'
+import { NotFoundError } from '@/lib/accounting/errors'
+import { writeAuditLog } from '@/lib/audit'
+import { todayParis } from '@/lib/accounting/entry-date'
+import { isTurnoverAccount } from '@/lib/approval/get-approval.service'
+import { fiscalYearMonths } from '@/lib/approval/size'
+import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
+import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
+import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balance-sheet.service'
+import { isFranchiseRegime } from '@/lib/companies/vat-regime-on'
+import { parseDeadlineSettings } from '@/lib/deadlines/settings'
+import { calendarDayOf } from '@/lib/utils/date'
+import { toCents } from '@/lib/utils/money'
+import { eInvoiceFormats, eInvoicingCategory, eReportingSchedule, lifecycleStatuses, referenceFiscalYearRule, reformMentions, type CategoryFigures, type LawSource } from './law-missing'
+import { readiness, type Readiness } from './readiness'
+import { customerKind } from './scope'
+import { reportingRegime } from './e-reporting'
+import { EInvoicingSettingsSchema, parseEInvoicingSettings, type EInvoicingSettings } from './settings'
+
+const day = (d: Date) => calendarDayOf(d) as string
+
+/** The reference fiscal year of the category (referenceFiscalYearRule): the last ended before the day, else the first ended from it. */
+export function pickReferenceYear<T extends { endDate: Date }>(years: T[], today: string): T | null {
+  const { closedBefore } = referenceFiscalYearRule()
+  const ended = years.filter((y) => day(y.endDate) < today).sort((a, b) => a.endDate.getTime() - b.endDate.getTime())
+  const before = ended.filter((y) => day(y.endDate) < closedBefore)
+  return before.at(-1) ?? ended.find((y) => day(y.endDate) >= closedBefore) ?? null
+}
+
+async function referenceFigures(companyId: string, headcount: number | null, today: string): Promise<{ figures: CategoryFigures; year: { id: string; start: string; end: string; revenueCents: number; totalAssetsCents: number; months: number } } | null> {
+  const years = await prisma.fiscalYear.findMany({ where: { companyId }, select: { id: true, startDate: true, endDate: true } })
+  const fy = pickReferenceYear(years, today)
+  if (!fy) return null
+  const rows = await loadYearBalances(prisma, companyId, fy.id, { excludeJournalCodes: [CLOSING_JOURNAL.code] })
+  const end = day(fy.endDate)
+  const revenue = rows.filter((r) => isTurnoverAccount(r.code, end)).reduce((s, r) => s + r.creditCents - r.debitCents, 0)
+  const months = fiscalYearMonths(day(fy.startDate), end)
+  // Chiffre d'affaires annuel: brought to twelve months (décret 2008-1354, art. 3: "chiffre d'affaires annuel")
+  const revenueCents = Math.round((revenue * 12) / months)
+  const sheet = await generateBalanceSheet(companyId, fy.id, 'complete')
+  const totalAssetsCents = toCents(sheet.actifTotal) ?? 0
+  return { figures: { employees: headcount, revenueCents, totalAssetsCents }, year: { id: fy.id, start: day(fy.startDate), end, revenueCents, totalAssetsCents, months } }
+}
+
+/** Facts about the sales Kledg holds: customers without SIREN, unexplained 0 % lines, consumer or foreign sales, services. */
+async function salesFacts(companyId: string) {
+  const invoices = await prisma.invoice.findMany({
+    where: { companyId, direction: 'SALE' },
+    select: { tiersId: true, buyerSiren: true, buyerVatNumber: true, tiers: { select: { siren: true, vatNumber: true, address: { select: { country: true } } } }, lines: { select: { nature: true, vatRateBp: true, vatExemption: true } } },
+  })
+  const withoutSiren = new Set<string>()
+  let zeroRate = 0
+  let consumerOrForeign = false
+  let services = false
+  for (const inv of invoices) {
+    const facts = { siren: inv.tiers?.siren ?? inv.buyerSiren, vatNumber: inv.tiers?.vatNumber ?? inv.buyerVatNumber, country: inv.tiers?.address?.country ?? null }
+    const kind = customerKind(facts)
+    if (kind === 'domestic-business' && !facts.siren) withoutSiren.add(inv.tiersId ?? `${facts.vatNumber}`)
+    if (kind !== 'domestic-business') consumerOrForeign = true
+    for (const l of inv.lines) {
+      if (l.nature === 'SERVICES') services = true
+      if (l.vatRateBp === 0 && !l.vatExemption && kind !== 'foreign-business' && kind !== 'foreign-consumer') zeroRate += 1
+    }
+  }
+  return { domesticCustomersWithoutSiren: withoutSiren.size, zeroRateLinesWithoutReason: zeroRate, hasConsumerOrForeignSales: consumerOrForeign, hasServiceSales: services }
+}
+
+export interface EInvoicingView extends Readiness {
+  settings: EInvoicingSettings
+  referenceYear: { start: string; end: string; revenueCents: number; totalAssetsCents: number; months: number } | null
+  proposedCategory: Readiness['category'] | null
+  reporting: { regime: ReturnType<typeof reportingRegime>; schedule: ReturnType<typeof eReportingSchedule> }
+  mentions: ReturnType<typeof reformMentions>['mentions']
+  formats: ReturnType<typeof eInvoiceFormats>['formats']
+  statuses: ReturnType<typeof lifecycleStatuses>['statuses']
+  platformConnected: false
+  sources: LawSource[]
+}
+
+export async function loadEInvoicing(companyId: string, options: { now?: Date } = {}): Promise<EInvoicingView> {
+  const today = todayParis(options.now)
+  const company = await prisma.company.findUnique({
+    where: { id: companyId },
+    select: { siren: true, vatNumber: true, vatRegime: true, servicesVatOnDebits: true, legalType: true, addressId: true, headquartersAddressId: true, eInvoicingSettings: true, deadlineSettings: true },
+  })
+  if (!company) throw new NotFoundError('Entreprise introuvable')
+  const settings = parseEInvoicingSettings(company.eInvoicingSettings)
+  const franchise = isFranchiseRegime(company.vatRegime)
+  const [reference, sales] = await Promise.all([referenceFigures(companyId, settings.headcount, today), salesFacts(companyId)])
+  const ready = readiness({
+    today,
+    figures: reference?.figures ?? null,
+    referenceYear: reference ? { start: reference.year.start, end: reference.year.end } : null,
+    chosenCategory: settings.category,
+    singleTaxableMember: settings.singleTaxableMember,
+    franchise,
+    debitsOption: company.servicesVatOnDebits,
+    company: { siren: company.siren, vatNumber: company.vatNumber, hasAddress: !!(company.headquartersAddressId ?? company.addressId), legalInfo: !!company.legalType },
+    ...sales,
+    platformName: settings.platformName,
+  })
+  const regime = reportingRegime({ vatRegime: company.vatRegime, quarterlyCa3: parseDeadlineSettings(company.deadlineSettings).vatCa3Frequency === 'quarterly' })
+  const mentions = reformMentions()
+  const formats = eInvoiceFormats()
+  const statuses = lifecycleStatuses()
+  const schedule = eReportingSchedule(regime)
+  return {
+    ...ready,
+    settings,
+    referenceYear: reference?.year ? { start: reference.year.start, end: reference.year.end, revenueCents: reference.year.revenueCents, totalAssetsCents: reference.year.totalAssetsCents, months: reference.year.months } : null,
+    proposedCategory: reference ? eInvoicingCategory(reference.figures).category : null,
+    reporting: { regime, schedule },
+    mentions: mentions.mentions,
+    formats: formats.formats,
+    statuses: statuses.statuses,
+    platformConnected: false,
+    sources: [...new Set([...ready.calendar.sources, ...mentions.sources, ...formats.sources, ...statuses.sources, ...schedule.sources])],
+  }
+}
+
+export const SaveEInvoicingSettingsBodySchema = EInvoicingSettingsSchema
+
+export async function saveEInvoicingSettings(companyId: string, body: EInvoicingSettings): Promise<EInvoicingSettings> {
+  const settings: EInvoicingSettings = { ...body, platformName: body.platformName?.trim() || null }
+  const updated = await prisma.company.updateMany({ where: { id: companyId }, data: { eInvoicingSettings: settings } })
+  if (updated.count === 0) throw new NotFoundError('Entreprise introuvable')
+  await writeAuditLog('info', 'E-invoicing settings saved', { action: 'SAVE_E_INVOICING_SETTINGS', companyId, metadata: { ...settings } })
+  return settings
+}

@@ -1,0 +1,211 @@
+/**
+ * Pure rules of the e-invoicing reform: category and calendar (décret
+ * 2022-1299 art. 3, provisional values of law-missing.ts), channel of a
+ * sale, e-reporting periods (CGI ann. II art. 242 nonies O and P), the
+ * aggregation of the e-reporting data, the receipts of services (290 A),
+ * the statuses and the readiness checks, the deadlines.
+ */
+
+import { describe, expect, it } from 'vitest'
+import { billingFrameworkCode, eInvoicingCalendar, eInvoicingCategory, eReportingSchedule, lifecycleStatuses, LIFECYCLE_STATUSES, reformMentions } from '../law-missing'
+import { customerKind, invoiceChannel } from '../scope'
+import { buildEReport, eReportCsv, periodOf, periodsBetween, reportingRegime, type ReportableInvoice } from '../e-reporting'
+import { derivedReceipts, statusRefusal } from '../lifecycle'
+import { readiness, type ReadinessFacts } from '../readiness'
+import { parseEInvoicingSettings } from '../settings'
+import { computeDeadlines, type DeadlineInput } from '@/lib/deadlines/engine'
+import { DEFAULT_DEADLINE_SETTINGS } from '@/lib/deadlines/settings'
+
+const M = 100_000_000 // 1 M€ in cents
+
+describe('category and calendar', () => {
+  it('classes a company by headcount and turnover or balance sheet, an unknown headcount as exceeding', () => {
+    expect(eInvoicingCategory({ employees: 3, revenueCents: 1 * M, totalAssetsCents: 5 * M }).category).toBe('micro')
+    expect(eInvoicingCategory({ employees: 3, revenueCents: 3 * M, totalAssetsCents: 3 * M }).category).toBe('pme')
+    expect(eInvoicingCategory({ employees: 300, revenueCents: 3 * M, totalAssetsCents: 3 * M }).category).toBe('eti')
+    expect(eInvoicingCategory({ employees: 6000, revenueCents: 3 * M, totalAssetsCents: 3 * M }).category).toBe('ge')
+    expect(eInvoicingCategory({ employees: 200, revenueCents: 60 * M, totalAssetsCents: 44 * M }).category).toBe('eti')
+    expect(eInvoicingCategory({ employees: null, revenueCents: 0, totalAssetsCents: 0 }).category).toBe('ge')
+  })
+
+  it('gives reception to all on 1 September 2026, issuance to GE and ETI then, to PME and micro a year later', () => {
+    expect(eInvoicingCalendar({ category: 'micro' })).toMatchObject({ receptionFrom: '2026-09-01', issuanceFrom: '2027-09-01', eReportingFrom: '2027-09-01' })
+    expect(eInvoicingCalendar({ category: 'eti' }).issuanceFrom).toBe('2026-09-01')
+    expect(eInvoicingCalendar({ category: 'pme', singleTaxableMember: true }).issuanceFrom).toBe('2026-09-01')
+  })
+
+  it('lists the four mentions of the reform, the cadre de facturation and the mandatory statuses', () => {
+    expect(reformMentions().mentions.map((m) => m.paragraph)).toEqual(['1°', '7° bis', '8° bis', '11° bis'])
+    expect(billingFrameworkCode({ goods: true, services: false, deposit: false })).toBe('B1')
+    expect(billingFrameworkCode({ goods: false, services: true, deposit: true })).toBe('S4')
+    expect(billingFrameworkCode({ goods: true, services: true, deposit: false })).toBe('M1')
+    const mandatory = lifecycleStatuses().statuses.filter((s) => s.mandatory).map((s) => s.status)
+    expect(mandatory).toEqual(expect.arrayContaining(['deposee', 'rejetee', 'refusee', 'encaissee']))
+    expect(LIFECYCLE_STATUSES).toHaveLength(14)
+  })
+})
+
+describe('channel of a sale', () => {
+  it('e-invoices a French business, reports a consumer or a foreign customer, leaves out an exempt consumer sale', () => {
+    expect(customerKind({ siren: '930000104', vatNumber: null, country: 'FR' })).toBe('domestic-business')
+    expect(customerKind({ siren: null, vatNumber: 'FR91930000104', country: null })).toBe('domestic-business')
+    expect(customerKind({ siren: null, vatNumber: 'DE123456789', country: 'DE' })).toBe('foreign-business')
+    expect(customerKind({ siren: null, vatNumber: null, country: 'FR' })).toBe('consumer')
+    expect(customerKind({ siren: null, vatNumber: null, country: 'BE' })).toBe('foreign-consumer')
+    expect(invoiceChannel({ customer: { siren: '930000104', vatNumber: null, country: 'FR' }, allLinesExempt: true })).toBe('e-invoice')
+    expect(invoiceChannel({ customer: { siren: null, vatNumber: null, country: 'FR' }, allLinesExempt: false })).toBe('e-reporting')
+    expect(invoiceChannel({ customer: { siren: null, vatNumber: null, country: 'FR' }, allLinesExempt: true })).toBe('none')
+  })
+})
+
+describe('e-reporting periods', () => {
+  it('cuts decades, months and bimesters, each due its delay after its end', () => {
+    expect(periodOf('2027-02-25', 'decade', 10)).toEqual({ start: '2027-02-21', end: '2027-02-28', dueOn: '2027-03-10' })
+    expect(periodOf('2028-02-05', 'month', 30)).toEqual({ start: '2028-02-01', end: '2028-02-29', dueOn: '2028-03-30' })
+    expect(periodOf('2027-04-15', 'bimester', 30)).toEqual({ start: '2027-03-01', end: '2027-04-30', dueOn: '2027-05-30' })
+    expect(periodsBetween('2027-09-05', '2027-10-02', 'decade', 10).map((p) => p.start)).toEqual(['2027-09-01', '2027-09-11', '2027-09-21', '2027-10-01'])
+  })
+
+  it('derives the regime from the VAT regime and the CA3 frequency', () => {
+    expect(reportingRegime({ vatRegime: 'normal', quarterlyCa3: false })).toBe('normal-monthly')
+    expect(reportingRegime({ vatRegime: 'normal', quarterlyCa3: true })).toBe('normal-quarterly')
+    expect(reportingRegime({ vatRegime: 'simplified', quarterlyCa3: false })).toBe('simplified')
+    expect(reportingRegime({ vatRegime: 'franchise', quarterlyCa3: false })).toBe('franchise')
+    expect(eReportingSchedule('franchise')).toMatchObject({ transactions: 'bimester', payments: 'bimester' })
+  })
+})
+
+const invoice = (over: Partial<ReportableInvoice>): ReportableInvoice => ({
+  id: 'i',
+  number: 'F-1',
+  typeCode: '380',
+  issueDate: '2027-09-05',
+  customer: { name: 'Jeanne Petit', siren: null, vatNumber: null, country: 'FR' },
+  lines: [{ nature: 'GOODS', vatRateBp: 2000, totalExclTaxCents: 10_000, vatExemption: null }],
+  breakdown: [{ vatRateBp: 2000, baseCents: 10_000, vatCents: 2_000 }],
+  totalExclTaxCents: 10_000,
+  totalVatCents: 2_000,
+  totalInclTaxCents: 12_000,
+  payments: [],
+  ...over,
+})
+
+describe('e-reporting data', () => {
+  it('totals the consumer sales of a day by category and rate, a credit note negative, and leaves out exempt and e-invoiced ones', () => {
+    const report = buildEReport({
+      regime: 'simplified',
+      from: '2027-09-01',
+      to: '2027-09-30',
+      debitsOption: false,
+      invoices: [
+        invoice({ id: 'a' }),
+        invoice({ id: 'b', number: 'F-2' }),
+        invoice({ id: 'c', number: 'AV-1', typeCode: '381', totalExclTaxCents: 5_000, totalVatCents: 1_000, totalInclTaxCents: 6_000, lines: [{ nature: 'GOODS', vatRateBp: 2000, totalExclTaxCents: 5_000, vatExemption: null }], breakdown: [{ vatRateBp: 2000, baseCents: 5_000, vatCents: 1_000 }] }),
+        invoice({ id: 'd', lines: [{ nature: 'SERVICES', vatRateBp: 0, totalExclTaxCents: 3_000, vatExemption: 'training' }], breakdown: [{ vatRateBp: 0, baseCents: 3_000, vatCents: 0 }] }),
+        invoice({ id: 'e', customer: { name: 'Durand', siren: '930000104', vatNumber: null, country: 'FR' } }),
+      ],
+    })
+    expect(report.transactionPeriods).toHaveLength(1)
+    expect(report.transactionPeriods[0].transactions).toEqual([{ day: '2027-09-05', category: 'TLB1', vatRateBp: 2000, baseCents: 15_000, vatCents: 3_000, count: 3 }])
+    expect(eReportCsv(report).split('\n')[1]).toBe('10.3;2027-09-01;2027-09-30;2027-09-05;;;TLB1;20,00;150,00;30,00;;3')
+  })
+
+  it('reports the receipts of services by day and rate, none with the option for debits', () => {
+    const services = invoice({
+      lines: [{ nature: 'SERVICES', vatRateBp: 2000, totalExclTaxCents: 10_000, vatExemption: null }],
+      payments: [{ paidOn: '2027-09-20', amountCents: 6_000 }],
+      customer: { name: 'Durand', siren: '930000104', vatNumber: null, country: 'FR' },
+    })
+    const report = buildEReport({ regime: 'normal-monthly', from: '2027-09-01', to: '2027-09-30', debitsOption: false, invoices: [services] })
+    expect(report.paymentPeriods[0].payments).toEqual([{ day: '2027-09-20', invoiceId: 'i', number: 'F-1', vatRateBp: 2000, amountCents: 6_000 }])
+    expect(buildEReport({ regime: 'normal-monthly', from: '2027-09-01', to: '2027-09-30', debitsOption: true, invoices: [services] }).paymentPeriods).toEqual([])
+  })
+})
+
+describe('receipts and statuses', () => {
+  it('splits a payment over the services at each rate and the goods', () => {
+    const receipts = derivedReceipts({
+      payments: [{ paidOn: '2027-09-20', amountCents: 10_000 }],
+      lines: [
+        { nature: 'SERVICES', vatRateBp: 2000, totalExclTaxCents: 10_000 },
+        { nature: 'GOODS', vatRateBp: 2000, totalExclTaxCents: 10_000 },
+      ],
+      breakdown: [{ vatRateBp: 2000, baseCents: 20_000, vatCents: 4_000 }],
+      totalInclTaxCents: 24_000,
+      debitsOption: false,
+    })
+    expect(receipts).toEqual([{ paidOn: '2027-09-20', byRate: [{ vatRateBp: 2000, amountCents: 5_000 }], amountCents: 5_000 }])
+    expect(derivedReceipts({ payments: [{ paidOn: '2027-09-20', amountCents: 100 }], lines: [{ nature: 'GOODS', vatRateBp: 2000, totalExclTaxCents: 100 }], breakdown: [{ vatRateBp: 2000, baseCents: 100, vatCents: 20 }], totalInclTaxCents: 120, debitsOption: false })).toEqual([])
+  })
+
+  it('asks a reason for a refusal and an amount for a receipt, and keeps the seller’s statuses off a purchase', () => {
+    expect(statusRefusal({ direction: 'SALE', status: 'refusee', reason: null, amountCents: null })).toMatch(/motif/)
+    expect(statusRefusal({ direction: 'SALE', status: 'encaissee', reason: null, amountCents: null })).toMatch(/montant/)
+    expect(statusRefusal({ direction: 'SALE', status: 'deposee', reason: null, amountCents: 100 })).toMatch(/Encaissée/)
+    expect(statusRefusal({ direction: 'PURCHASE', status: 'encaissee', reason: null, amountCents: 100 })).toMatch(/fournisseur/)
+    expect(statusRefusal({ direction: 'PURCHASE', status: 'approuvee', reason: null, amountCents: null })).toBeNull()
+  })
+})
+
+describe('readiness', () => {
+  const facts = (over: Partial<ReadinessFacts> = {}): ReadinessFacts => ({
+    today: '2026-10-01',
+    figures: { employees: 2, revenueCents: 30_000_000, totalAssetsCents: 20_000_000 },
+    referenceYear: { start: '2025-01-01', end: '2025-12-31' },
+    chosenCategory: null,
+    singleTaxableMember: false,
+    franchise: false,
+    debitsOption: false,
+    company: { siren: '930000120', vatNumber: 'FR42930000120', hasAddress: true, legalInfo: true },
+    domesticCustomersWithoutSiren: 0,
+    zeroRateLinesWithoutReason: 0,
+    hasConsumerOrForeignSales: true,
+    hasServiceSales: true,
+    platformName: 'X',
+    ...over,
+  })
+
+  it('puts reception in force and issuance later for a micro company, everything ready', () => {
+    const r = readiness(facts())
+    expect(r.category).toBe('micro')
+    expect(r.obligations.map((o) => [o.id, o.from, o.inForce, o.applies])).toEqual([
+      ['reception', '2026-09-01', true, true],
+      ['issuance', '2027-09-01', false, true],
+      ['e-reporting-transactions', '2027-09-01', false, true],
+      ['e-reporting-payments', '2027-09-01', false, true],
+    ])
+    expect(r.checks.every((c) => c.ok)).toBe(true)
+  })
+
+  it('drops the payment data with the option for debits, flags what is missing, and defaults to PME without a reference year', () => {
+    const r = readiness(facts({ debitsOption: true, figures: null, referenceYear: null, domesticCustomersWithoutSiren: 2, platformName: null }))
+    expect(r.category).toBe('pme')
+    expect(r.categorySource).toBe('default')
+    expect(r.obligations.find((o) => o.id === 'e-reporting-payments')?.applies).toBe(false)
+    expect(r.checks.filter((c) => !c.ok).map((c) => c.id)).toEqual(['customer-siren', 'category', 'platform'])
+  })
+
+  it('reads stored settings, defaults on anything unreadable', () => {
+    expect(parseEInvoicingSettings({ headcount: 4, category: 'eti', platformName: '' })).toEqual({ headcount: 4, category: 'eti', singleTaxableMember: false, platformName: null })
+    expect(parseEInvoicingSettings({ headcount: -1 })).toEqual({ headcount: null, category: null, singleTaxableMember: false, platformName: null })
+  })
+})
+
+describe('deadlines', () => {
+  it('dates the reform and each e-reporting period from the start of the obligation', () => {
+    const input: DeadlineInput = {
+      company: { legalType: 'SAS', vatRegime: null, isVatExempt: true, corporateTaxRegime: null, foundationDate: null, regimeHistory: [] },
+      fiscalYears: [],
+      settings: DEFAULT_DEADLINE_SETTINGS,
+      eInvoicing: { receptionFrom: '2026-09-01', issuanceFrom: '2027-09-01', eReportingFrom: '2027-09-01', regime: 'simplified', transactions: true, payments: false },
+      from: '2027-08-01',
+      to: '2027-11-30',
+    }
+    const deadlines = computeDeadlines(input).filter((d) => d.category === 'facturation')
+    expect(deadlines.map((d) => [d.ruleId, d.legalDate])).toEqual([
+      ['facturation-emission', '2027-09-01'],
+      ['facturation-e-reporting', '2027-10-30'],
+      ['facturation-e-reporting', '2027-11-30'],
+    ])
+  })
+})

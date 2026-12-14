@@ -70,6 +70,9 @@ import { bpfDeadlineOf } from '@/lib/training-report/deadline'
 import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll-tax/rules'
 import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
 import { paymentDeadlineOf } from '@/lib/dividends/rules'
+import type { StatementStatus } from '@/lib/general-expenses/rules'
+import { eReportingSchedule, type ReportingRegime } from '@/lib/e-invoicing/law-missing'
+import { periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
 
 export interface RegimePeriod {
@@ -240,6 +243,18 @@ export interface DeadlineDividends {
   ifuYears: number[]
 }
 
+export interface DeadlineEInvoicing {
+  /** Dates of the reform for the company (eInvoicingCalendar of lib/e-invoicing). */
+  receptionFrom: string
+  issuanceFrom: string
+  eReportingFrom: string
+  regime: ReportingRegime
+  /** The company has sales to report (consumers, abroad): transaction data each period. */
+  transactions: boolean
+  /** VAT on receipts on services sold: payment data each period. */
+  payments: boolean
+}
+
 export interface DeadlineInput {
   company: DeadlineCompany
   fiscalYears: DeadlineFiscalYear[]
@@ -267,6 +282,23 @@ export interface DeadlineInput {
    * 2777-SD each) and the years with payments (an IFU each).
    */
   dividends?: DeadlineDividends
+  /**
+   * Status of the relevé des frais généraux (2067-SD) of each exercice, by
+   * fiscal year id (lib/general-expenses/deadline-facts.service.ts): the
+   * relevé is shown when required or to check.
+   */
+  generalExpenses?: Record<string, StatementStatus>
+  /**
+   * Calendar years in which a supplier was billed more than the DAS2
+   * threshold on the fee accounts: the DAS2 is shown for them even when the
+   * das2 setting is off.
+   */
+  feesReturnYears?: number[]
+  /**
+   * The e-invoicing reform (lib/e-invoicing): the days reception and
+   * issuance become mandatory, and the e-reporting periods once in force.
+   */
+  eInvoicing?: DeadlineEInvoicing
   /**
    * Changes of the beneficial owners derived from the registers
    * (lib/registers): each period after the first is a change to declare
@@ -1119,9 +1151,26 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
       projected,
     })
 
+    // The relevé des frais généraux goes with the results return (CGI art. 54 quater, ann. II art. 36), when the books
+    // and the payroll exceed a threshold of ann. IV art. 4 J or do not settle it (lib/general-expenses)
+    const generalExpenses = input.generalExpenses?.[fy.id]
+    if (!projected && (generalExpenses === 'required' || generalExpenses === 'to-check')) {
+      out.push({
+        key: fy.endDate,
+        ruleId: '2067',
+        legalDate: liasseDate,
+        bringForward: !december,
+        label: `Relevé des frais généraux de ${exerciceLabel(fy)}`,
+        form: '2067-SD',
+        condition: generalExpenses === 'to-check' ? "Si l'une des catégories de l'article 4 J de l'annexe IV au CGI dépasse son seuil : la paie et les écritures de Kledg ne suffisent pas à conclure, vérifiez sur la page Frais généraux." : undefined,
+        extendedDate: addIsoDays(liasseDate, 15),
+        note: ONLINE_EXTENSION_NOTE,
+      })
+    }
+
     // With the results return, for the calendar year that ended before it (CGI art. 240, 1, @kledg/law `feesReturnDue`)
     const coveredYear = december ? closingYear : closingYear - 1
-    const fees = settings.das2 ? feesReturnDue({ asOf: liasseDate, paymentYear: coveredYear, resultsReturnDue: liasseDate }) : null
+    const fees = settings.das2 || input.feesReturnYears?.includes(coveredYear) ? feesReturnDue({ asOf: liasseDate, paymentYear: coveredYear, resultsReturnDue: liasseDate }) : null
     if (fees?.applicable) {
       out.push({
         key: `${coveredYear}`,
@@ -1177,7 +1226,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
     // DAS2 of a company not subject to IS: no results return to file it with,
     // so the second business day after 1 May (DGFiP specifications, revenus
     // 2026). A company under IS files it with its liasse (corporateTaxDeadlines).
-    const fees = settings.das2 && !corporateTaxRegimeAt(company, `${y}-12-31`) ? feesReturnDue({ asOf: `${y + 1}-01-01`, paymentYear: y, resultsReturnDue: secondBusinessDayAfterMayFirst(y + 1) }) : null
+    const fees = (settings.das2 || input.feesReturnYears?.includes(y)) && !corporateTaxRegimeAt(company, `${y}-12-31`) ? feesReturnDue({ asOf: `${y + 1}-01-01`, paymentYear: y, resultsReturnDue: secondBusinessDayAfterMayFirst(y + 1) }) : null
     if (fees?.applicable) {
       const date = fees.dueWithResultsReturn
       out.push({
@@ -1510,6 +1559,47 @@ function dividendDeadlines(input: DeadlineInput): Candidate[] {
   return out
 }
 
+// ------------------------------------------------------------ e-invoicing
+
+/**
+ * The e-invoicing deadlines (lib/e-invoicing): the day the company must be
+ * able to receive e-invoices and the day it issues them (décret n°
+ * 2022-1299, art. 3), then, from that day, the transmission of each
+ * e-reporting period through its plateforme agréée (CGI ann. II art. 242
+ * nonies O and P; periods and delays from lib/e-invoicing/law-missing.ts
+ * until @kledg/law gives them). Kept as written, not postponed.
+ */
+function eInvoicingDeadlines(input: DeadlineInput): Candidate[] {
+  const e = input.eInvoicing
+  if (!e) return []
+  const out: Candidate[] = [
+    { key: 'reception', ruleId: 'facturation-reception', legalDate: e.receptionFrom, label: 'Réception des factures électroniques par une plateforme agréée' },
+    { key: 'emission', ruleId: 'facturation-emission', legalDate: e.issuanceFrom, label: 'Émission des factures électroniques et début de l’e-reporting' },
+  ]
+  const schedule = eReportingSchedule(e.regime)
+  const from = input.from > e.eReportingFrom ? input.from : e.eReportingFrom
+  // Periods ending from the start of the obligation; their transmission day falls in the range
+  const kinds: Array<['transactions' | 'payments', boolean]> = [
+    ['transactions', e.transactions],
+    ['payments', e.payments],
+  ]
+  for (const [kind, applies] of kinds) {
+    if (!applies) continue
+    const frequency = schedule[kind]
+    const delay = schedule.dueDaysAfterPeriod[kind]
+    for (const p of periodsBetween(addIsoDays(from, -(delay + 62)), input.to, frequency, delay)) {
+      if (p.start < e.eReportingFrom) continue
+      out.push({
+        key: `${kind}:${p.start}`,
+        ruleId: kind === 'transactions' ? 'facturation-e-reporting' : 'facturation-encaissements',
+        legalDate: p.dueOn,
+        label: `${kind === 'transactions' ? 'E-reporting des ventes aux particuliers et à l’international' : 'E-reporting des encaissements de prestations'} du ${formatIsoDateFr(p.start)} au ${formatIsoDateFr(p.end)}`,
+      })
+    }
+  }
+  return out
+}
+
 // ------------------------------------------------------------ beneficial owners
 
 /** One deadline per change of the beneficial owners (lib/registers), at the day of beneficialOwnerUpdateDeadline; kept as written. */
@@ -1525,7 +1615,7 @@ function beneficialOwnerDeadlines(input: DeadlineInput): Candidate[] {
 
 // ------------------------------------------------------------ entry point
 
-const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7, dividendes: 8 } as const
+const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7, dividendes: 8, facturation: 9 } as const
 
 /** The deadlines dated from `from` to `to` (both included), in date order. */
 export function computeDeadlines(given: DeadlineInput): Deadline[] {
@@ -1542,6 +1632,7 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...trainingDeadlines(input, spans),
     ...payrollTaxDeadlines(input),
     ...dividendDeadlines(input),
+    ...eInvoicingDeadlines(input),
     ...beneficialOwnerDeadlines(input),
   ]
   const byId = new Map<string, Deadline>()

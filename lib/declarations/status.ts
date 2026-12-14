@@ -32,6 +32,7 @@ const DECLARATION_KINDS: Record<string, DeclarationKind> = {
   'is-solde': 'pay',
   liasse: 'file',
   das2: 'file',
+  '2067': 'file',
   cvae: 'file',
   'cvae-acompte': 'pay',
   'cvae-solde': 'file-and-pay',
@@ -47,6 +48,10 @@ const DECLARATION_KINDS: Record<string, DeclarationKind> = {
   'dividendes-paiement': 'pay',
   'dividendes-2777': 'file-and-pay',
   'dividendes-ifu': 'file',
+  'facturation-reception': 'file',
+  'facturation-emission': 'file',
+  'facturation-e-reporting': 'file',
+  'facturation-encaissements': 'file',
   'beneficiaires-effectifs': 'file',
 }
 

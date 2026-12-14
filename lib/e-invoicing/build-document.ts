@@ -1,0 +1,147 @@
+/**
+ * A sales invoice record turned into the OutboundInvoice an e-invoice is
+ * written from. Pure: the service (load-document.service.ts) reads the
+ * record and the mentions, this decides the VAT category of each line, the
+ * breakdown, the cadre de facturation and the notes.
+ *
+ * Amounts are the invoice's, never recomputed: the VAT per rate is the
+ * stored breakdown (CGI ann. II art. 242 nonies A, I, 11°, the legal amount,
+ * computed once per rate by lib/invoices/amounts.ts like EN 16931 BR-CO-17).
+ *
+ * VAT category of a line (UNCL 5305, EN 16931):
+ * - a rate above zero: S;
+ * - an exemption recorded on the line (lib/invoices/vat-exemptions.ts), or a
+ *   company under the franchise en base: E, with the mention (12°);
+ * - a service whose customer self-assesses the VAT (customerSelfAssesses):
+ *   AE, "Autoliquidation" (13°);
+ * - goods at 0 % to a customer identified in another member state: K
+ *   (exempt intra-Community supply), outside the EU: G (export);
+ * - a service at 0 % to a customer abroad: O (outside the scope of French VAT);
+ * - any other 0 % line: E without a mention, which the validator refuses
+ *   (BR-E-10): the user records the exemption.
+ */
+
+import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
+import { billingFrameworkCode, DEBITS_OPTION_MENTION, eInvoiceFormats, LATE_PAYMENT_PENALTY_MENTION, NO_DISCOUNT_MENTION, zeroRateMention } from './law-missing'
+import type { OutboundAddress, OutboundInvoice, OutboundLine, OutboundNote, OutboundParty, OutboundVat, VatCategory } from './document'
+
+export interface InvoiceRecordLine {
+  position: number
+  label: string
+  quantityThousandths: number
+  unitPriceCents: number
+  totalExclTaxCents: number
+  vatRateBp: number
+  nature: 'GOODS' | 'SERVICES'
+  vatExemption: string | null
+}
+
+export interface InvoiceRecord {
+  number: string | null
+  typeCode: string
+  issueDate: string
+  dueDate: string | null
+  deliveryDate: string | null
+  currency: string
+  seller: OutboundParty
+  buyer: OutboundParty
+  deliveryAddress: OutboundAddress | null
+  precedingInvoice: { number: string; issueDate: string } | null
+  lines: InvoiceRecordLine[]
+  breakdown: Array<{ vatRateBp: number; baseCents: number; vatCents: number }>
+  /** The company opted to pay the VAT of its services on debits (Company.servicesVatOnDebits). */
+  debitsOption: boolean
+  /** Paid in advance and deducted on this invoice (BT-113); 0 in Kledg today. */
+  prepaidCents: number
+  mentions: {
+    /** By exemption code of the lines (vat-exemptions.ts). */
+    exemptions: Record<string, string>
+    /** The franchise en base mention, when the company is under it. */
+    franchise: string | null
+    /** The customer owes the VAT of the services (customerSelfAssesses). */
+    customerSelfAssesses: boolean
+    /** The fixed recovery indemnity (latePaymentMentions of @kledg/law), null for a consumer. */
+    recoveryIndemnity: string | null
+  }
+}
+
+function categoryOf(line: InvoiceRecordLine, record: InvoiceRecord): { category: VatCategory; reason: string | null } {
+  if (line.vatRateBp > 0) return { category: 'S', reason: null }
+  if (line.vatExemption) return { category: 'E', reason: record.mentions.exemptions[line.vatExemption] ?? null }
+  if (record.mentions.franchise) return { category: 'E', reason: record.mentions.franchise }
+  if (line.nature === 'SERVICES' && record.mentions.customerSelfAssesses) return { category: 'AE', reason: 'Autoliquidation' }
+  const country = record.buyer.address?.country ?? record.buyer.vatNumber?.slice(0, 2) ?? 'FR'
+  if (country !== 'FR') {
+    if (line.nature === 'GOODS') return EU_MEMBER_STATES.has(country) && record.buyer.vatNumber ? { category: 'K', reason: zeroRateMention('K') } : !EU_MEMBER_STATES.has(country) ? { category: 'G', reason: zeroRateMention('G') } : { category: 'E', reason: null }
+    return { category: 'O', reason: zeroRateMention('O') }
+  }
+  return { category: 'E', reason: null }
+}
+
+export function buildOutboundInvoice(record: InvoiceRecord): OutboundInvoice {
+  const categorized = record.lines.map((line) => ({ line, ...categoryOf(line, record) }))
+  const lines: OutboundLine[] = categorized.map(({ line, category }) => ({
+    id: String(line.position),
+    name: line.label,
+    quantityThousandths: line.quantityThousandths,
+    unitPriceCents: line.unitPriceCents,
+    netCents: line.totalExclTaxCents,
+    category,
+    rateBp: line.vatRateBp,
+    nature: line.nature,
+  }))
+
+  // One row per category and rate; the VAT of a taxed rate is the stored breakdown's
+  const groups = new Map<string, OutboundVat>()
+  for (const { line, category, reason } of categorized) {
+    const key = `${category}:${line.vatRateBp}`
+    const row = groups.get(key) ?? { category, rateBp: line.vatRateBp, baseCents: 0, vatCents: 0, exemptionReason: reason }
+    row.baseCents += line.totalExclTaxCents
+    groups.set(key, row)
+  }
+  for (const row of groups.values()) {
+    if (row.category === 'S') row.vatCents = record.breakdown.find((b) => b.vatRateBp === row.rateBp)?.vatCents ?? 0
+  }
+  const vat = [...groups.values()].sort((a, b) => b.rateBp - a.rateBp || a.category.localeCompare(b.category))
+
+  const notes: OutboundNote[] = []
+  for (const row of vat) if (row.exemptionReason && row.category === 'E') notes.push({ subject: 'TXD', text: row.exemptionReason })
+  if (record.debitsOption && record.lines.some((l) => l.nature === 'SERVICES')) notes.push({ subject: 'TXD', text: DEBITS_OPTION_MENTION })
+  if (record.mentions.recoveryIndemnity) {
+    notes.push({ subject: 'PMT', text: record.mentions.recoveryIndemnity })
+    notes.push({ subject: 'PMD', text: LATE_PAYMENT_PENALTY_MENTION })
+    notes.push({ subject: 'AAB', text: NO_DISCOUNT_MENTION })
+  }
+
+  const taxBasisCents = vat.reduce((s, v) => s + v.baseCents, 0)
+  const taxCents = vat.reduce((s, v) => s + v.vatCents, 0)
+  const grandTotalCents = taxBasisCents + taxCents
+  const typeCode = record.typeCode === '381' || record.typeCode === '386' ? record.typeCode : '380'
+  return {
+    specificationId: eInvoiceFormats().specificationId,
+    billingFramework: billingFrameworkCode({ goods: record.lines.some((l) => l.nature === 'GOODS'), services: record.lines.some((l) => l.nature === 'SERVICES'), deposit: typeCode === '386' }),
+    number: record.number ?? '',
+    typeCode,
+    issueDate: record.issueDate,
+    dueDate: record.dueDate,
+    deliveryDate: record.deliveryDate && record.deliveryDate !== record.issueDate ? record.deliveryDate : null,
+    currency: record.currency,
+    seller: record.seller,
+    buyer: record.buyer,
+    deliveryAddress: record.deliveryAddress,
+    precedingInvoice: record.precedingInvoice,
+    debitsOption: record.debitsOption && record.lines.some((l) => l.nature === 'SERVICES'),
+    notes,
+    paymentTerms: null,
+    lines,
+    vat,
+    totals: {
+      lineTotalCents: lines.reduce((s, l) => s + l.netCents, 0),
+      taxBasisCents,
+      taxCents,
+      grandTotalCents,
+      prepaidCents: record.prepaidCents,
+      dueCents: grandTotalCents - record.prepaidCents,
+    },
+  }
+}
