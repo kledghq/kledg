@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { documentStatus, supplierVigilance, type SupplierFacts } from '../rules'
+import { documentEndOf, documentStatus, reachesVigilanceThreshold, requiredKinds, supplierVigilance, vigilanceSummaryFigures, type SupplierFacts } from '../rules'
 
 const facts = (over: Partial<SupplierFacts> = {}): SupplierFacts => ({ billedCents: 600_000, firstBilledOn: '2026-03-10', lastBilledOn: '2026-11-20', notConcerned: false, registrationNotRequired: false, documents: [], ...over })
 
@@ -20,6 +20,30 @@ describe('documentStatus', () => {
   it('reads the latest document, and warns thirty days before the end', () => {
     expect(documentStatus('registration', ['2026-01-10', '2026-07-01'], '2026-12-14')).toMatchObject({ state: 'expiring', issuedOn: '2026-07-01', validUntil: '2026-12-31' })
     expect(documentStatus('urssaf', [], '2026-12-14')).toEqual({ kind: 'urssaf', state: 'missing', issuedOn: null, validUntil: null })
+  })
+})
+
+describe('the law of @kledg/law (vigilanceThreshold, vigilanceDocuments, vigilanceNextHandover, vigilanceCertificateCurrent)', () => {
+  it('reads the threshold "au moins égal" of R8222-1 and the six months of D8222-5', () => {
+    expect(reachesVigilanceThreshold('2026-12-14', 500_000)).toBe(true)
+    expect(reachesVigilanceThreshold('2026-12-14', 499_999)).toBe(false)
+    expect(vigilanceSummaryFigures('2026-12-14')).toMatchObject({ thresholdCents: 500_000, renewalMonths: 6, certificateMaxAgeMonths: 6 })
+    expect(vigilanceSummaryFigures('2026-12-14').sources.map((s) => s.label).join(' ')).toMatch(/R8222-1.*D8222-5/)
+  })
+
+  it('asks the proof of registration only of a supplier that must be registered', () => {
+    expect(requiredKinds('2026-12-14', true)).toEqual(['urssaf', 'registration'])
+    expect(requiredKinds('2026-12-14', false)).toEqual(['urssaf'])
+  })
+
+  it('ends a document at the next handover, the last day of the month when the day is missing', () => {
+    expect(documentEndOf('registration', '2026-08-31', '2026-12-14')).toBe('2027-02-28')
+    expect(documentEndOf('urssaf', '2026-08-31', '2026-12-14')).toBe('2027-02-28')
+    expect(documentStatus('registration', ['2026-08-31'], '2026-12-14')).toMatchObject({ state: 'valid', validUntil: '2027-02-27' })
+  })
+
+  it('holds a document from before the texts held (2012) as expired', () => {
+    expect(documentStatus('urssaf', ['2010-03-01'], '2026-12-14')).toMatchObject({ state: 'expired', validUntil: null })
   })
 })
 

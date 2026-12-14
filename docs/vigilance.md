@@ -32,22 +32,22 @@ document qui l'utilise.
 
 | Règle | Kledg | Source |
 | --- | --- | --- |
-| Seuil | 5 000 € HT au moins | C. trav., art. R8222-1 |
+| Seuil | 5 000 € HT au moins (`vigilanceThreshold` de `@kledg/law`) | C. trav., art. L8222-1, R8222-1 |
 | Montant | Facturé hors TVA (lignes de classe 6 et 2 des écritures sur le compte 401 du fournisseur) sur les douze derniers mois | |
-| Documents | Attestation URSSAF ; preuve d'immatriculation sauf si le fournisseur n'a pas à être immatriculé | C. trav., art. D8222-5 |
-| Validité | Six mois à partir de la date du document ; « à renouveler » trente jours avant | C. trav., art. D8222-5 |
+| Documents | Attestation URSSAF ; preuve d'immatriculation sauf si le fournisseur n'a pas à être immatriculé (`vigilanceDocuments`) | C. trav., art. D8222-5 |
+| Renouvellement | Remise suivante six mois après la précédente (`vigilanceNextHandover`) ; Kledg ne connaît que la date du document et la prend pour date de remise, jamais plus tard que la vraie ; « à renouveler » trente jours avant | C. trav., art. D8222-5 |
+| Attestation URSSAF | De moins de six mois (`vigilanceCertificateCurrent`) : expirée dès qu'elle a six mois, même si la remise suivante n'est pas encore due | C. trav., art. D8222-5, 1° |
 | Fin du contrat | Aucune facture depuis six mois : plus rien n'est demandé | |
 | Échéance | Document manquant : dès la première facture des douze mois ; sinon fin de validité du premier document | |
 
 ## LAW-MISSING
 
-Valeurs provisoires de `lib/vigilance/law-missing.ts` (rien dans
-`@kledg/law` 0.15.0) :
+Le seuil, les documents et les six mois viennent de `@kledg/law` (0.22.0,
+appelés dans `lib/vigilance/rules.ts`). Reste dans
+`lib/vigilance/law-missing.ts`, sans texte :
 
-- seuil de 5 000 € HT (`vigilanceThreshold`, C. trav. art. R8222-1) ;
-- six mois de validité (`vigilanceValidity`, C. trav. art. D8222-5) ;
 - contrat approché par douze mois de factures, fin par six mois sans
-  facture (`VIGILANCE_WINDOW`, lecture de Kledg, aucun texte).
+  facture (`VIGILANCE_WINDOW`, lecture de Kledg).
 
 ## API
 
