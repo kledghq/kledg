@@ -58,7 +58,7 @@ export async function exportDsn(companyId: string, query: { month: string; test?
   const [identity, settings, period, contracts, exports] = await Promise.all([
     loadEmployerIdentity(companyId),
     prisma.payrollSettings.findUnique({ where: { companyId }, select: { paymentIban: true, accidentRiskCode: true } }),
-    prisma.payrollPeriod.findUniqueOrThrow({ where: { companyId_month: { companyId, month: firstDay } }, select: { accidentRateBp: true } }),
+    prisma.payrollPeriod.findUniqueOrThrow({ where: { companyId_month: { companyId, month: firstDay } }, select: { accidentRateBp: true, paymentDate: true } }),
     prisma.employmentContract.findMany({
       where: { companyId, id: { in: view.payslips.map((p) => p.contractId) } },
       select: {
@@ -83,6 +83,7 @@ export async function exportDsn(companyId: string, query: { month: string; test?
 
   const output = writeDsn({
     month,
+    paymentDate: calendarDayOf(period.paymentDate),
     test,
     orderNumber: exports + 1,
     createdOn: parisIsoDay(new Date()),

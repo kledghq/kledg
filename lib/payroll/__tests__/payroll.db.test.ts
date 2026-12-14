@@ -73,7 +73,7 @@ function call(who: Who, handler: Handler, method: string, path: string, body?: u
 }
 
 const base = (companyId = books.companyId) => `/api/companies/${companyId}/payroll`
-const SETTINGS = { headcount: 3, accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null }
+const SETTINGS: { headcount: number; accidentRateBp: number; mobilityRateBp: number; mobilityPopulation: number | null; paymentDate: string | null } = { headcount: 3, accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null, paymentDate: null }
 const compute = (month: string, settings = SETTINGS) => call('accountant', routes.periods.PUT, 'PUT', `${base()}/periods`, { month, settings })
 
 const employee = (firstName: string, lastName: string, contract: Record<string, unknown>, identity: Record<string, unknown> = {}) => ({ firstName, lastName, jobTitle: null, ...identity, contract: { kind: 'permanent', executive: false, startDate: '2025-09-01', ...contract } })
@@ -153,16 +153,19 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     ])
     const alice = view.payslips[1]
     expect(alice.employeeContributionsCents).toBe(52_101)
-    expect(alice.employerCostCents).toBe(310_815) // dialogue social included
+    expect(alice.employerCostCents).toBe(310_590) // dialogue social included, taxe d’apprentissage at its part principale
     expect(alice.socialNetCents).toBe(197_899)
+    expect(alice.paymentDate).toBe('2026-03-31') // no payment date: the last day of the month
     expect(alice.yearToDate.grossCents).toBe(750_000)
     expect(alice.lines.find((l) => l.key === 'maladie')?.sources[0].label).toBe('CSS, art. D242-3')
     expect(view.payslips[2].daysEmployed).toBe(17)
 
-    await compute('2026-03', { ...SETTINGS, accidentRateBp: 100 })
+    await compute('2026-03', { ...SETTINGS, accidentRateBp: 100, paymentDate: '2026-04-02' })
     expect(await prisma.payslip.count({ where: { companyId: books.companyId, payrollPeriod: { month: new Date('2026-03-01T00:00:00Z') } } })).toBe(3)
     const reloaded = (await (await call('accountant', routes.periods.GET, 'GET', `${base()}/periods?month=2026-03`)).json()) as PayPeriodView
-    expect(reloaded.settings).toEqual({ ...SETTINGS, accidentRateBp: 100 })
+    expect(reloaded.settings).toEqual({ ...SETTINGS, accidentRateBp: 100, paymentDate: '2026-04-02' })
+    expect(reloaded.payslips[1].paymentDate).toBe('2026-04-02')
+    expect((await compute('2026-03', { ...SETTINGS, paymentDate: '2026-05-02' })).status).toBe(400) // paid in its month or the next
     expect(reloaded.payslips[1].lines.find((l) => l.key === 'atmp')?.employerCents).toBe(2_500)
 
     expect((await call('viewer', routes.periods.GET, 'GET', `${base()}/periods?month=2026-03`)).status).toBe(403)
@@ -322,7 +325,9 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
       const view = (await computed.json()) as PayPeriodView
       expect(view.contracts[0].kind).toBe('corporate_officer')
       const keys = view.payslips[0].lines.map((l) => l.key)
-      expect(keys).toEqual(expect.arrayContaining(['maladie', 'vieillesse-plafonnee', 'agirc-arrco-t1', 'apec', 'prevoyance-cadres', 'csg-deductible']))
+      expect(keys).toEqual(expect.arrayContaining(['maladie', 'vieillesse-plafonnee', 'agirc-arrco-t1', 'apec', 'csg-deductible']))
+      // The death cover of cadres is a choice for a mandat social, off unless the contract says so.
+      expect(keys).not.toContain('prevoyance-cadres')
       expect(keys.some((k) => k === 'chomage' || k === 'ags' || k.startsWith('reduction-generale'))).toBe(false)
     })
 
@@ -374,7 +379,7 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
           {
             employee: { firstName: 'Gaëlle', lastName: 'Lefèvre', usageName: null, jobTitle: 'Comptable', employeeNumber: 'A12', nir: '2880692123456', birthDate: '1988-06-14', birthPlace: 'Nanterre', birthDepartment: '92', birthCountry: 'FR', addressLine: null, postalCode: null, city: null },
             contract: { id: 'old-1', kind: 'permanent', executive: false, startDate: '2025-06-01', endDate: null, workingTimeShare: 1, contractNumber: 'C2025-01', conventionalStatus: '06', pcsEse: '543a', idcc: '1486', endReason: null, fixedTermReason: null },
-            payslip: { ...p, source: 'kledg', id: 'x', employeeId: 'x', contractId: 'old-1', employeeName: 'x' },
+            payslip: { ...p, source: 'kledg', id: 'x', employeeId: 'x', contractId: 'old-1', employeeName: 'x', paymentDate: '2025-12-31' },
           },
         ],
       }

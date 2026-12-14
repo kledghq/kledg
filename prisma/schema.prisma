@@ -3504,6 +3504,8 @@ model EmploymentContract {
   kind               String    @default("permanent")
   /// Cadre (AGIRC-ARRCO executive: APEC, prévoyance des cadres).
   executive          Boolean   @default(false)
+  /// corporate_officer only: the company pays the death cover of cadres (1,50 % of tranche 1) for the officer, a choice and not an obligation for a mandat social.
+  officerDeathCover  Boolean   @default(false)
   startDate          DateTime  @db.Date
   endDate            DateTime? @db.Date
   monthlyGross       Decimal   @db.Decimal(15, 2)
@@ -3589,6 +3591,8 @@ model PayrollPeriod {
   mobilityRateBp     Int       @default(0)
   /// Population of the mobility area, for the highest rate allowed (CGCT art. L2333-67).
   mobilityPopulation Int?
+  /// Date the pay of the month is paid (C. trav. art. R3243-1, 9°; DSN S21.G00.50.001); null: the last day of the month.
+  paymentDate        DateTime? @db.Date
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 

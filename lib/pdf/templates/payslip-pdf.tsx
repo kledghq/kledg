@@ -2,11 +2,13 @@
  * A payslip as a PDF (lib/payroll/export-payslip.service.tsx), with the
  * mentions of the code du travail (art. R3243-1): the employer, its
  * establishment, APE code and collective agreement, the employee, the
- * period and the hours paid, the items of the gross pay, the contributions
- * by organism with their bases and rates, the réduction générale, the net
- * taxable pay and the prélèvement à la source, the net paid, the total
- * cost, the paid leave taken, the year-to-date amounts and the mention of
- * article R3243-5 to keep it without limit of time.
+ * period, the hours paid and the payment date, the items of the gross pay,
+ * the contributions grouped by risk as the simplified model of art.
+ * R3243-2 orders and labels them (lib/payroll/payslip-layout.ts), the net
+ * before tax, the prélèvement à la source with its base, rate and amount,
+ * the net paid, the montant net social, the total cost, the paid leave
+ * taken, the year-to-date amounts and the mention of article R3243-5 to
+ * keep it without limit of time.
  */
 
 import { PAYROLL_BETA_NOTICE } from '@/lib/payroll/beta-notice'
@@ -14,6 +16,7 @@ import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
 import type { EmployerIdentity } from '@/lib/payroll/employer-identity'
 import type { PayslipView } from '@/lib/payroll/pay-period.service'
+import { payslipLayout } from '@/lib/payroll/payslip-layout'
 import { formatAmount } from '../utils'
 
 export interface PayslipEmployee {
@@ -50,12 +53,11 @@ const styles = StyleSheet.create({
 const money = (cents: number | null) => (cents === null || cents === 0 ? '' : formatAmount(cents / 100))
 const rate = (bp: number | null) => (bp === null ? '' : `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 3 })} %`)
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
-const COLLECTORS: Record<string, string> = { urssaf: 'Sécurité sociale, chômage, contributions (URSSAF)', retraite: 'Retraite complémentaire (AGIRC-ARRCO)', prevoyance: 'Prévoyance', etat: 'État' }
 
 export function PayslipPDF({ payslip, employer, employee, periodLabel, period }: { payslip: PayslipView; employer: EmployerIdentity; employee: PayslipEmployee; periodLabel: string; period: { first: string; last: string } }) {
   const address = employer.establishment?.address ?? employer.headOffice
-  const groups = (['urssaf', 'retraite', 'prevoyance'] as const).map((c) => ({ collector: c, lines: payslip.lines.filter((l) => l.collector === c) })).filter((g) => g.lines.length)
-  const reductions = -payslip.lines.filter((l) => l.key.startsWith('reduction-generale') || l.key === 'deduction-patronale-hs').reduce((s, l) => s + l.employerCents, 0)
+  const rows = payslipLayout(payslip.lines)
+  const reductions = -(rows.find((r) => r.key === 'allegements')?.employerCents ?? 0)
   const ytd = payslip.yearToDate
   return (
     <Document title={`Bulletin de paie ${periodLabel} ${employee.name}`}>
@@ -80,6 +82,7 @@ export function PayslipPDF({ payslip, employer, employee, periodLabel, period }:
             {employee.employeeNumber ? <Text>Matricule {employee.employeeNumber}</Text> : null}
             {employee.nir ? <Text>N° de sécurité sociale {employee.nir}</Text> : null}
             <Text>Période du {frDay(period.first)} au {frDay(period.last)}</Text>
+            <Text>Date de paiement&nbsp;: {frDay(payslip.paymentDate)}</Text>
           </View>
         </View>
 
@@ -112,19 +115,14 @@ export function PayslipPDF({ payslip, employer, employee, periodLabel, period }:
           <Text style={styles.rate}>Taux pat.</Text>
           <Text style={styles.cell}>Part employeur</Text>
         </View>
-        {groups.map((g) => (
-          <View key={g.collector}>
-            <Text style={{ ...styles.strong, marginTop: 3 }}>{COLLECTORS[g.collector]}</Text>
-            {g.lines.map((l) => (
-              <View key={l.key} style={styles.row} wrap={false}>
-                <Text style={styles.label}>{l.label}</Text>
-                <Text style={styles.cell}>{money(l.baseCents)}</Text>
-                <Text style={styles.rate}>{rate(l.employeeRateBp)}</Text>
-                <Text style={styles.cell}>{money(l.employeeCents)}</Text>
-                <Text style={styles.rate}>{rate(l.employerRateBp)}</Text>
-                <Text style={styles.cell}>{money(l.employerCents)}</Text>
-              </View>
-            ))}
+        {rows.map((r) => (
+          <View key={r.key} style={styles.row} wrap={false}>
+            <Text style={r.level === 'heading' ? { ...styles.label, ...styles.strong } : { ...styles.label, paddingLeft: 8 }}>{r.label}</Text>
+            <Text style={styles.cell}>{money(r.baseCents)}</Text>
+            <Text style={styles.rate}>{rate(r.employeeRateBp)}</Text>
+            <Text style={styles.cell}>{money(r.employeeCents)}</Text>
+            <Text style={styles.rate}>{rate(r.employerRateBp)}</Text>
+            <Text style={styles.cell}>{money(r.employerCents)}</Text>
           </View>
         ))}
         <View style={styles.total}>
@@ -133,19 +131,31 @@ export function PayslipPDF({ payslip, employer, employee, periodLabel, period }:
           <Text style={styles.rate}> </Text>
           <Text style={styles.cell}>{formatAmount(payslip.employerContributionsCents / 100)}</Text>
         </View>
-        {reductions > 0 ? <Text style={styles.small}>Dont exonérations et allègements de cotisations patronales&nbsp;: {formatAmount(reductions / 100)} €</Text> : null}
 
         <Text style={styles.section}>Net</Text>
+        <View style={styles.row}>
+          <Text style={styles.label}>Net à payer avant impôt sur le revenu</Text>
+          <Text style={styles.cell}>{formatAmount(payslip.netBeforeTaxCents / 100)}</Text>
+        </View>
+        <View style={styles.head}>
+          <Text style={styles.label}>Impôt sur le revenu prélevé à la source</Text>
+          <Text style={styles.cell}>Base</Text>
+          <Text style={styles.rate}>Taux</Text>
+          <Text style={styles.cell}>Montant</Text>
+        </View>
+        <View style={styles.row}>
+          <Text style={styles.label}>{payslip.notes.some((n) => n.includes('taux neutre')) ? 'Taux non personnalisé (grille)' : 'Taux personnalisé transmis par l’administration'}</Text>
+          <Text style={styles.cell}>{formatAmount(payslip.taxableCents / 100)}</Text>
+          <Text style={styles.rate}>{rate(payslip.withholdingRateBp)}</Text>
+          <Text style={styles.cell}>{formatAmount(-payslip.withholdingCents / 100)}</Text>
+        </View>
         {(
           [
-            ['Net à payer avant impôt sur le revenu', payslip.netBeforeTaxCents],
-            ['Net imposable', payslip.taxableCents],
-            [`Impôt sur le revenu prélevé à la source (taux ${rate(payslip.withholdingRateBp)})`, -payslip.withholdingCents],
             ['Avantages en nature (non versés)', -payslip.benefitsInKindCents],
             ['Acompte déjà versé', -payslip.advanceCents],
           ] as const
         )
-          .filter(([, cents], index) => index < 3 || cents !== 0)
+          .filter(([, cents]) => cents !== 0)
           .map(([label, cents]) => (
             <View key={label} style={styles.row}>
               <Text style={styles.label}>{label}</Text>
@@ -158,6 +168,7 @@ export function PayslipPDF({ payslip, employer, employee, periodLabel, period }:
         </View>
         {payslip.socialNetCents !== null ? <Text style={styles.small}>Montant net social&nbsp;: {formatAmount(payslip.socialNetCents / 100)} €</Text> : null}
         <Text style={styles.small}>Total versé par l’employeur (salaire brut et cotisations patronales)&nbsp;: {formatAmount(payslip.employerCostCents / 100)} €</Text>
+        {reductions > 0 ? <Text style={styles.small}>Allègement de cotisations&nbsp;: {formatAmount(reductions / 100)} €</Text> : null}
         {payslip.leaveDaysTaken > 0 ? <Text style={styles.small}>Congés payés pris dans le mois&nbsp;: {payslip.leaveDaysTaken.toLocaleString('fr-FR')} jours, salaire maintenu.</Text> : null}
 
         <Text style={styles.section}>Cumuls de l’année</Text>

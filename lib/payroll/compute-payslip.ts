@@ -103,6 +103,8 @@ export interface PayslipContract {
   /** A corporate officer's office, as CSS art. L311-3 names it (required for kind corporate_officer). */
   office?: law.ManagerOffice
   executive: boolean
+  /** corporate_officer only: the company chose to pay the death cover of cadres for the officer (no obligation for a mandat social). */
+  officerDeathCover?: boolean
   /** yyyy-mm-dd */
   startDate: string
   endDate: string | null
@@ -212,6 +214,8 @@ function need<T>(result: Dated<T>, what: string): law.Applicable & T {
 }
 
 const fromPercent = (percent: number) => Math.round(percent * 100)
+/** A rate in percent as basis points, kept to three decimals (APEC: 0,024 % is 2,4 bp). */
+const bpOf = (percent: number) => Math.round(percent * 100_000) / 1_000
 const ofRate = (baseCents: number, rateBp: number) => Math.round((baseCents * rateBp) / 10_000)
 const sum = (values: number[]) => values.reduce((s, v) => s + v, 0)
 const isCents = (v: number) => Number.isInteger(v) && v >= 0
@@ -368,20 +372,23 @@ export function computePayslip(input: PayslipInput): Payslip {
   // AGIRC-ARRCO, on the ceiling of the month.
   const executive = contract.executive || officer
   const pension = need(law.complementaryPension({ asOf, grossCents: gross, executive, ceilingCents: ceiling }), 'de la retraite complémentaire AGIRC-ARRCO')
-  const pensionLine = (key: string, label: string, baseCents: number, pick: (s: law.ComplementaryPensionShare) => number) =>
-    add({ key, label, baseCents, employeeRateBp: null, employerRateBp: null, employeeCents: pick(pension.employee), employerCents: pick(pension.employer), collector: 'retraite', chargeAccount: '6453', version: pension.version, sources: pension.sources })
-  pensionLine('agirc-arrco-t1', 'Retraite complémentaire tranche 1', pension.tranche1BaseCents, (s) => s.tranche1Cents)
-  pensionLine('ceg-t1', 'Contribution d’équilibre général tranche 1', pension.tranche1BaseCents, (s) => s.cegTranche1Cents)
+  const pensionRates = need(law.complementaryPensionRates({ asOf }), 'des taux AGIRC-ARRCO')
+  const pensionLine = (key: string, label: string, baseCents: number, pick: (s: law.ComplementaryPensionShare) => number, rate: (s: law.ComplementaryPensionRateShare) => number) =>
+    add({ key, label, baseCents, employeeRateBp: bpOf(rate(pensionRates.employee)) || null, employerRateBp: bpOf(rate(pensionRates.employer)) || null, employeeCents: pick(pension.employee), employerCents: pick(pension.employer), collector: 'retraite', chargeAccount: '6453', version: pension.version, sources: pension.sources })
+  pensionLine('agirc-arrco-t1', 'Retraite complémentaire tranche 1', pension.tranche1BaseCents, (s) => s.tranche1Cents, (r) => r.tranche1Percent)
+  pensionLine('ceg-t1', 'Contribution d’équilibre général tranche 1', pension.tranche1BaseCents, (s) => s.cegTranche1Cents, (r) => r.cegTranche1Percent)
   if (pension.tranche2BaseCents > 0) {
-    pensionLine('agirc-arrco-t2', 'Retraite complémentaire tranche 2', pension.tranche2BaseCents, (s) => s.tranche2Cents)
-    pensionLine('ceg-t2', 'Contribution d’équilibre général tranche 2', pension.tranche2BaseCents, (s) => s.cegTranche2Cents)
+    pensionLine('agirc-arrco-t2', 'Retraite complémentaire tranche 2', pension.tranche2BaseCents, (s) => s.tranche2Cents, (r) => r.tranche2Percent)
+    pensionLine('ceg-t2', 'Contribution d’équilibre général tranche 2', pension.tranche2BaseCents, (s) => s.cegTranche2Cents, (r) => r.cegTranche2Percent)
   }
-  if (pension.employer.cetCents + pension.employee.cetCents > 0) pensionLine('cet', 'Contribution d’équilibre technique', pension.tranche1BaseCents + pension.tranche2BaseCents, (s) => s.cetCents)
-  if (pension.employer.apecCents + pension.employee.apecCents > 0) pensionLine('apec', 'APEC', pension.tranche1BaseCents + pension.tranche2BaseCents, (s) => s.apecCents)
+  if (pension.employer.cetCents + pension.employee.cetCents > 0) pensionLine('cet', 'Contribution d’équilibre technique', pension.tranche1BaseCents + pension.tranche2BaseCents, (s) => s.cetCents, (r) => r.cetPercent)
+  if (pension.employer.apecCents + pension.employee.apecCents > 0) pensionLine('apec', 'APEC', pension.tranche1BaseCents + pension.tranche2BaseCents, (s) => s.apecCents, (r) => r.apecPercent)
 
   // Death cover of cadres (1,50 % of tranche 1), and the forfait social it may bear (CSS art. L137-15, L137-16).
+  // Owed for a cadre employee (accord national interprofessionnel du 17 novembre 2017, art. 7); for a
+  // corporate officer, who has no employment contract, only when the company chose to pay it.
   let employerProvidentCents = 0
-  if (executive) {
+  if (officer ? contract.officerDeathCover === true : executive) {
     const cover = need(law.executiveDeathCover({ asOf, grossCents: gross, ceilingCents: ceiling }), 'de la prévoyance des cadres')
     employerProvidentCents = cover.employerCents
     add({ key: 'prevoyance-cadres', label: 'Prévoyance décès des cadres', baseCents: cover.baseCents, employeeRateBp: null, employerRateBp: fromPercent(cover.ratePercent), employeeCents: 0, employerCents: cover.employerCents, collector: 'prevoyance', chargeAccount: '6452', version: cover.version, sources: cover.sources })
@@ -398,7 +405,12 @@ export function computePayslip(input: PayslipInput): Payslip {
   const elevenOrMore = thresholds.thresholds.find((t) => t.measure === 'training_contribution')?.applies ?? false
   add({ key: 'formation', label: 'Contribution à la formation professionnelle', baseCents: training.baseCents, employeeRateBp: null, employerRateBp: fromPercent(training.ratePercent), employeeCents: 0, employerCents: training.contributionCents, collector: 'urssaf', chargeAccount: '6333', variant: elevenOrMore ? '11' : 'moins-11', version: training.version, sources: training.sources })
   const apprenticeship = need(law.apprenticeshipTax({ asOf, payCents: gross, headcount: employer.headcount }), 'de la taxe d’apprentissage')
-  add({ key: 'taxe-apprentissage', label: 'Taxe d’apprentissage', baseCents: apprenticeship.baseCents, employeeRateBp: null, employerRateBp: fromPercent(apprenticeship.ratePercent), employeeCents: 0, employerCents: apprenticeship.taxCents, collector: 'urssaf', chargeAccount: '6333', version: apprenticeship.version, sources: apprenticeship.sources })
+  // Each month the part principale (C. trav. art. L6241-2; DSN code 130); the solde is paid once a year, with the
+  // DSN of April of the next year, and is not computed here. Alsace-Moselle, not split, is not handled.
+  const apprenticeshipMonthCents = apprenticeship.mainPartCents ?? apprenticeship.taxCents
+  // The rate of the part principale, which the law package does not give: derived from its amount, to the basis point.
+  const apprenticeshipRateBp = apprenticeship.mainPartCents !== null && apprenticeship.baseCents > 0 ? Math.round((apprenticeship.mainPartCents * 10_000) / apprenticeship.baseCents) : fromPercent(apprenticeship.ratePercent)
+  add({ key: 'taxe-apprentissage', label: 'Taxe d’apprentissage, part principale', baseCents: apprenticeship.baseCents, employeeRateBp: null, employerRateBp: apprenticeshipRateBp, employeeCents: 0, employerCents: apprenticeshipMonthCents, collector: 'urssaf', chargeAccount: '6333', version: apprenticeship.version, sources: apprenticeship.sources })
   if (contract.kind === 'fixed_term') {
     const cpf = need(law.fixedTermTrainingContribution({ asOf, fixedTermPayCents: gross }), 'de la contribution CPF-CDD (C. trav., art. L6331-6)')
     add({ key: 'cpf-cdd', label: 'Contribution CPF des CDD', baseCents: cpf.baseCents, employeeRateBp: null, employerRateBp: fromPercent(cpf.ratePercent), employeeCents: 0, employerCents: cpf.contributionCents, collector: 'urssaf', chargeAccount: '6333', version: cpf.version, sources: cpf.sources })

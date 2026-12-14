@@ -69,6 +69,8 @@ export interface PayslipView extends PayslipDetail {
   advanceCents: number
   netPayCents: number
   employerCostCents: number
+  /** Date the pay is paid (C. trav. art. R3243-1, 9°): the one of the month, else its last day. */
+  paymentDate: string
 }
 
 export interface PayContractView {
@@ -173,7 +175,7 @@ export const PAYSLIP_SELECT = {
   netPay: true,
   employerCost: true,
   detail: true,
-  payrollPeriod: { select: { month: true } },
+  payrollPeriod: { select: { month: true, paymentDate: true } },
   employee: { select: { firstName: true, lastName: true } },
 } as const
 
@@ -192,7 +194,7 @@ type PayslipRow = {
   netPay: Amount
   employerCost: Amount
   detail: unknown
-  payrollPeriod: { month: Date }
+  payrollPeriod: { month: Date; paymentDate?: Date | null }
   employee: { firstName: string; lastName: string }
 }
 
@@ -200,6 +202,7 @@ export function toPayslipView(p: PayslipRow): PayslipView {
   return {
     id: p.id,
     month: monthOf(p.payrollPeriod.month),
+    paymentDate: calendarDayOf(p.payrollPeriod.paymentDate ?? null) ?? monthBounds(monthOf(p.payrollPeriod.month)).last,
     employeeId: p.employeeId,
     contractId: p.contractId,
     employeeName: `${p.employee.firstName} ${p.employee.lastName}`,
@@ -231,10 +234,10 @@ function elementsOf(row: ElementsRow | undefined): PayElements {
   }
 }
 
-const PERIOD_SETTINGS = { headcount: true, accidentRateBp: true, mobilityRateBp: true, mobilityPopulation: true } as const
-function settingsOf(p: { headcount: number; accidentRateBp: number | null; mobilityRateBp: number; mobilityPopulation: number | null } | null): PayPeriodSettings | null {
+const PERIOD_SETTINGS = { headcount: true, accidentRateBp: true, mobilityRateBp: true, mobilityPopulation: true, paymentDate: true } as const
+function settingsOf(p: { headcount: number; accidentRateBp: number | null; mobilityRateBp: number; mobilityPopulation: number | null; paymentDate: Date | null } | null): PayPeriodSettings | null {
   if (!p || p.accidentRateBp === null) return null
-  return { headcount: p.headcount, accidentRateBp: p.accidentRateBp, mobilityRateBp: p.mobilityRateBp, mobilityPopulation: p.mobilityPopulation }
+  return { headcount: p.headcount, accidentRateBp: p.accidentRateBp, mobilityRateBp: p.mobilityRateBp, mobilityPopulation: p.mobilityPopulation, paymentDate: calendarDayOf(p.paymentDate) }
 }
 
 /** Contracts that cover a day of the month, oldest first within an employee. */
@@ -242,7 +245,7 @@ async function contractsOfMonth(companyId: string, month: string) {
   const { first, last } = monthBounds(month)
   return prisma.employmentContract.findMany({
     where: { companyId, startDate: { lte: isoDateToUtc(last) }, OR: [{ endDate: null }, { endDate: { gte: isoDateToUtc(first) } }] },
-    select: { id: true, employeeId: true, kind: true, executive: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, employee: { select: { firstName: true, lastName: true } } },
+    select: { id: true, employeeId: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, employee: { select: { firstName: true, lastName: true } } },
     orderBy: [{ employee: { lastName: 'asc' } }, { employee: { firstName: 'asc' } }, { employeeId: 'asc' }, { startDate: 'asc' }],
     take: MAX_CONTRACTS,
   })
@@ -279,11 +282,12 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
     status: period ? (period.status === 'closed' ? 'closed' : 'open') : 'none',
     source: period ? (period.source === 'dsn' ? 'dsn' : 'kledg') : null,
     settings: settingsOf(period),
-    defaults: settingsOf(before),
+    // A payment date belongs to its month: not carried over.
+    defaults: before ? { ...(settingsOf(before) as PayPeriodSettings), paymentDate: null } : null,
     contracts: contracts.map((c) => contractView(c, elementsOf(byContract.get(c.id)))),
     payslips: (period?.payslips ?? []).map(toPayslipView),
     draft: { reference, status: entry ? (entry.status === 'validated' ? 'validated' : 'draft') : 'none', entryId: entry?.id ?? null, entryNumber: entry?.entryNumber ?? null },
-    dsnDeadline: dsnDeadlineOf(month, period?.headcount ?? before?.headcount ?? null),
+    dsnDeadline: dsnDeadlineOf(month, period?.headcount ?? before?.headcount ?? null, calendarDayOf(period?.paymentDate ?? null)),
   }
 }
 
@@ -373,6 +377,7 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
         kind: contractKindOf(c.kind),
         ...(office && { office }),
         executive: c.executive,
+        officerDeathCover: c.officerDeathCover,
         startDate: calendarDayOf(c.startDate) as string,
         endDate: calendarDayOf(c.endDate),
         monthlyGrossCents: cents(c.monthlyGross),
@@ -393,7 +398,7 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:payroll-period:${companyId}:${month}`}))`
     const current = await tx.payrollPeriod.findUnique({ where: { companyId_month: { companyId, month: firstDay } }, select: { status: true } })
     if (current?.status === 'closed') throw new ConflictError(CLOSED(month))
-    const data = { headcount: settings.headcount, accidentRateBp: settings.accidentRateBp, mobilityRateBp: settings.mobilityRateBp, mobilityPopulation: settings.mobilityPopulation }
+    const data = { headcount: settings.headcount, accidentRateBp: settings.accidentRateBp, mobilityRateBp: settings.mobilityRateBp, mobilityPopulation: settings.mobilityPopulation, paymentDate: settings.paymentDate ? isoDateToUtc(settings.paymentDate) : null }
     const period = await tx.payrollPeriod.upsert({ where: { companyId_month: { companyId, month: firstDay } }, create: { companyId, month: firstDay, source: 'kledg', ...data }, update: data, select: { id: true } })
     await tx.payslip.deleteMany({ where: { companyId, payrollPeriodId: period.id } })
     if (computed.length) {

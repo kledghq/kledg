@@ -46,7 +46,16 @@ describe('computePayslip, non-cadre at 2 500 € (March 2026)', () => {
     expect(line(p, 'atmp').employer).toBe(1_875) // 0,75 % notified
     expect(line(p, 'chomage').employer).toBe(10_000)
     expect(line(p, 'formation').employer).toBe(1_375)
-    expect(line(p, 'taxe-apprentissage').employer).toBe(1_700)
+    // The part principale each month, 0,59 % (C. trav. L6241-2; DSN code 130): the 0,09 % solde is paid once a year.
+    expect(line(p, 'taxe-apprentissage').employer).toBe(1_475)
+    expect(p.lines.find((l) => l.key === 'taxe-apprentissage')?.employerRateBp).toBe(59)
+  })
+
+  it('gives the AGIRC-ARRCO lines their rates (60 % employer, 40 % employee)', () => {
+    const t1 = p.lines.find((l) => l.key === 'agirc-arrco-t1')
+    const ceg = p.lines.find((l) => l.key === 'ceg-t1')
+    expect([t1?.employeeRateBp, t1?.employerRateBp]).toEqual([315, 472])
+    expect([ceg?.employeeRateBp, ceg?.employerRateBp]).toEqual([86, 129])
   })
 
   it('computes AGIRC-ARRCO on tranche 1 only, without APEC nor prévoyance', () => {
@@ -80,8 +89,8 @@ describe('computePayslip, non-cadre at 2 500 € (March 2026)', () => {
     expect(p.employeeContributionsCents).toBe(52_101)
     expect(p.netBeforeTaxCents).toBe(197_899)
     expect(p.taxableCents).toBe(205_022) // CSG not deductible and CRDS added back
-    expect(p.employerContributionsCents).toBe(60_815) // with the contribution au dialogue social
-    expect(p.employerCostCents).toBe(310_815)
+    expect(p.employerContributionsCents).toBe(60_590) // with the contribution au dialogue social, the taxe d’apprentissage at its part principale
+    expect(p.employerCostCents).toBe(310_590)
     expect(p.socialNetCents).toBe(197_899) // gross less the employee contributions (arrêté du 25 février 2016, art. 1, II)
     expect(p.netPayCents).toBe(p.netBeforeTaxCents - p.withholdingCents)
     expect(p.hourlySmicCents).toBe(1_202) // décret 2025-1228, read from @kledg/law
@@ -105,6 +114,7 @@ describe('computePayslip, cadre at 6 000 € (above the ceiling)', () => {
     expect(line(p, 'ceg-t2')).toEqual({ employee: 2_155, employer: 3_232, base: 199_500 })
     expect(line(p, 'cet')).toEqual({ employee: 840, employer: 1_260, base: 600_000 })
     expect(line(p, 'apec')).toEqual({ employee: 144, employer: 216, base: 600_000 })
+    expect(p.lines.find((l) => l.key === 'apec')).toMatchObject({ employeeRateBp: 2.4, employerRateBp: 3.6 })
   })
 
   it('adds the prévoyance des cadres to the CSG base, without forfait social under eleven employees', () => {
@@ -125,7 +135,7 @@ describe('computePayslip, cadre at 6 000 € (above the ceiling)', () => {
 })
 
 describe('computePayslip, président of a SASU (mandat social, CSS art. L311-3, 23°)', () => {
-  const OFFICER: PayslipInput['contract'] = { kind: 'corporate_officer', office: 'sas_officer', executive: false, startDate: '2026-01-01', endDate: null, monthlyGrossCents: 250_000, workingTimeShare: 1, withholdingRateBp: null }
+  const OFFICER: PayslipInput['contract'] = { kind: 'corporate_officer', office: 'sas_officer', executive: false, officerDeathCover: true, startDate: '2026-01-01', endDate: null, monthlyGrossCents: 250_000, workingTimeShare: 1, withholdingRateBp: null }
   const SOLO: PayslipInput['employer'] = { headcount: 0, previousHeadcounts: [], accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null }
   const p = computePayslip({ month: '2026-03', contract: OFFICER, employer: SOLO })
   const employee = computePayslip({ month: '2026-03', contract: { ...NON_CADRE, executive: true }, employer: SOLO })
@@ -149,6 +159,13 @@ describe('computePayslip, président of a SASU (mandat social, CSS art. L311-3, 
     for (const key of ['maladie', 'vieillesse-plafonnee', 'vieillesse-deplafonnee', 'allocations-familiales', 'csa', 'fnal', 'atmp', 'agirc-arrco-t1', 'ceg-t1', 'apec', 'prevoyance-cadres', 'csg-deductible', 'crds']) {
       expect(line(p, key)).toEqual(line(employee, key))
     }
+  })
+
+  it('pays the death cover of cadres for the officer only when the company chose to (no obligation for a mandat social)', () => {
+    const bare = computePayslip({ month: '2026-03', contract: { ...OFFICER, officerDeathCover: false }, employer: SOLO })
+    expect(bare.lines.some((l) => l.key === 'prevoyance-cadres')).toBe(false)
+    expect(line(p, 'prevoyance-cadres').employer).toBe(3_750) // 1,50 % of 2 500, within tranche 1
+    expect(bare.employerContributionsCents).toBe(p.employerContributionsCents - line(p, 'prevoyance-cadres').employer)
   })
 
   it('costs the employer the same as a cadre less unemployment, AGS and the réduction générale', () => {

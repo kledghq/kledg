@@ -52,14 +52,16 @@ le demande :
 ## Modèle de données
 
 Migration `20270217090000_payroll`, sept tables de société avec leurs
-politiques `kledg_rls_*` ([rls.md](rls.md)) et des contraintes `CHECK`.
+politiques `kledg_rls_*` ([rls.md](rls.md)) et des contraintes `CHECK` ;
+`20270219090000_payroll_payslip_model` ajoute la date de paiement du mois
+et le choix de la prévoyance des cadres d'un mandataire.
 
 | Table | Contenu |
 |---|---|
 | `employees` | Identité déclarée en DSN : nom, nom d'usage, prénoms, emploi, matricule, NIR (13 caractères, unique par société), naissance (date, lieu, département, pays), adresse |
-| `employment_contracts` | CDI, CDD ou mandat social (`corporate_officer`), cadre, dates, salaire brut mensuel, part du temps plein, taux de prélèvement, numéro de contrat, statut conventionnel, PCS-ESE, IDCC, motif de recours d'un CDD, motif de fin |
+| `employment_contracts` | CDI, CDD ou mandat social (`corporate_officer`), cadre, prévoyance des cadres choisie pour un mandataire (`officerDeathCover`), dates, salaire brut mensuel, part du temps plein, taux de prélèvement, numéro de contrat, statut conventionnel, PCS-ESE, IDCC, motif de recours d'un CDD, motif de fin |
 | `payroll_settings` | Établissement déclaré, contact DSN, SIRET de l'URSSAF et du groupe AGIRC-ARRCO, IBAN prélevé, code risque AT, effectifs des cinq années précédentes |
-| `payroll_periods` | Mois de paie : source (`kledg` calculé ou `dsn` importé), statut (`open`, `closed`), saisies du mois |
+| `payroll_periods` | Mois de paie : source (`kledg` calculé ou `dsn` importé), statut (`open`, `closed`), saisies du mois, date de paiement (`paymentDate`, vide : dernier jour du mois) |
 | `pay_elements` | Éléments variables d'un contrat pour un mois : absences (heures et jours), heures supplémentaires par semaine, prime, avantage en nature, acompte, congés pris, indemnité de fin de CDD due |
 | `payslips` | Bulletin d'un contrat pour un mois : totaux en `Decimal(15,2)` et `detail` (rubriques, lignes avec version et sources, cumuls de l'année, notes) |
 | `dsn_files` | DSN importées et exportées, gardées telles quelles |
@@ -79,7 +81,7 @@ montants en centimes.
 | Maladie, vieillesse, allocations familiales, CSA, FNAL, AT/MP | `healthContribution`, `oldAgeContributions`, `familyContribution`, `solidarityAutonomyContribution`, `fnalContribution`, `workAccidentPricingMode` | CSS, art. D242-3, D242-4, D241-3-1, L137-40 ; CCH, art. L813-5 ; CSS, art. D242-6-2 |
 | Chômage et AGS, montants et taux | `unemploymentInsurance` | C. trav., art. L5422-9, L3253-18 |
 | Contribution au dialogue social (0,016 %) | `dialogueSocialContribution` | C. trav., art. L2135-15-1, D2135-34 |
-| AGIRC-ARRCO, CEG, CET, APEC, prévoyance des cadres | `complementaryPension`, `executiveDeathCover` | ANI du 17 novembre 2017 |
+| AGIRC-ARRCO, CEG, CET, APEC avec leurs taux, prévoyance des cadres | `complementaryPension`, `complementaryPensionRates`, `executiveDeathCover` | ANI du 17 novembre 2017 |
 | Forfait social, formation, taxe d'apprentissage, CPF-CDD, versement mobilité | `forfaitSocial`, `trainingContribution`, `employerThresholds`, `apprenticeshipTax`, `fixedTermTrainingContribution`, `mobilityPayment` | CSS, art. L137-15 ; C. trav., art. L6331-1, L6241-1-1, L6331-6 ; CGCT, art. L2333-64 |
 | CSG, CRDS | `csgBase`, `csgContribution`, `csgDeductibleSplit`, `crdsContribution` | CSS, art. L136-2, L136-8 ; CGI, art. 154 quinquies |
 | Réduction générale, régularisée sur l'année | `generalReductionMinimumWage`, `generalReduction`, `generalReductionRegularisation`, `generalReductionSplit` | CSS, art. L241-13, D241-7, D241-9 |
@@ -96,6 +98,20 @@ montant net social (`socialNetAmount`, arrêté du 25 février 2016, art. 1,
 II) est le brut, avantages en nature compris, moins les cotisations et
 contributions salariales : Kledg n'a ni indemnités journalières subrogées
 ni mutuelle à en retirer. Il figure sur le bulletin et dans la DSN.
+
+Maladie à 13 % et allocations familiales à 5,25 % sans taux réduit en
+2026 : les réductions de taux des articles L241-2-1 et L241-6-1 du CSS sont
+abrogées à partir de 2026 (`healthRateReduction` et `familyRateReduction`
+de `@kledg/law` ne donnent plus de règle), la réduction générale couvrant
+désormais ces bas salaires.
+
+La taxe d'apprentissage du mois est sa part principale (0,59 %, C. trav.,
+art. L6241-2 ; code individuel DSN 130, « Part principale de la taxe
+d'apprentissage ») : `mainPartCents` de `apprenticeshipTax`. Le solde
+(0,09 %) se paie une fois par an avec la DSN d'avril de l'année suivante ;
+Kledg ne le calcule pas encore et la DSN d'avril le rappelle en
+avertissement. Le taux affiché de la part principale est tiré de son
+montant, `@kledg/law` ne l'exposant pas.
 
 Les cumuls de l'année (`yearToDate` : brut, plafonds, base plafonnée, SMIC
 de référence, réduction appliquée, heures supplémentaires, net imposable,
@@ -125,8 +141,16 @@ du dirigeant :
   chômage) ;
 - ni réduction générale (CSS, art. L241-13, I : rémunérations des
   salariés titulaires d'un contrat de travail) ;
-- cadre pour la retraite complémentaire, l'APEC et la prévoyance des
-  cadres (ANI du 17 novembre 2017, affiliation des assimilés salariés) ;
+- cadre pour la retraite complémentaire et l'APEC (ANI du 17 novembre
+  2017, affiliation des assimilés salariés) ;
+- prévoyance décès des cadres (1,50 % de la tranche 1) seulement si la
+  société la choisit (`officerDeathCover`, case du contrat) : l'obligation
+  de l'article 7 de l'ANI du 17 novembre 2017 vise les salariés cadres,
+  pas le mandataire sans contrat de travail ;
+- contribution au dialogue social due comme pour un salarié : son
+  assiette est celle de l'article L242-1 du CSS (C. trav., art. D2135-34),
+  sur laquelle les cotisations du mandataire assimilé salarié sont
+  calculées (CSS, art. L311-3, 23°) ;
 - ni durée du travail, ni heures supplémentaires, ni congés payés, ni
   comparaison au SMIC : les éléments d'absence, d'heures et de congés sont
   refusés ;
@@ -148,7 +172,10 @@ importée rend la nature `80` en mandat social.
   un verrou consultatif par société et mois. Les mois se suivent : un mois
   demande le mois précédent de la même année quand un contrat le couvrait,
   et un mois suivi d'un autre ne se recalcule plus. La paie de Kledg
-  commence en janvier 2026 ; les mois d'avant s'importent par la DSN.
+  commence en janvier 2026 ; les mois d'avant s'importent par la DSN. La
+  date de paiement se saisit avec le mois, dans ce mois ou le suivant ;
+  elle figure sur le bulletin (C. trav., art. R3243-1, 9°) et en
+  S21.G00.50.001.
 - `closePayPeriod` clôture un mois, après les mois précédents ; un mois
   clos ne change plus, une correction passe par un mois suivant.
 - `deletePayPeriod` supprime les bulletins du dernier mois ouvert.
@@ -180,10 +207,32 @@ pas par 6411, ce qui garde l'écriture équilibrée (`payrollEntryLines`,
 `exportPayslip` (`lib/payroll/export-payslip.service.tsx`) produit le
 bulletin d'un salarié avec les mentions de l'article R3243-1 du code du
 travail : employeur (SIRET, APE, convention collective), salarié (emploi,
-classification), période et heures, rubriques, cotisations par organisme
-avec taux et assiette, net à payer, net imposable, prélèvement, cumuls de
-l'année, notes, et la mention de conservation sans limitation de durée
-(R3243-5). Un bulletin importé d'une DSN n'a pas de PDF.
+classification), période, heures et date de paiement, rubriques, net à
+payer avant impôt, prélèvement à la source avec son assiette, son taux et
+son montant, net payé, montant net social, total versé par l'employeur,
+allègement de cotisations, cumuls de l'année, notes, et la mention de
+conservation sans limitation de durée (R3243-5). Un bulletin importé d'une
+DSN n'a pas de PDF.
+
+Les cotisations suivent le modèle simplifié de l'article R3243-2 (arrêté
+du 25 février 2016 fixant les libellés, l'ordre et le regroupement des
+informations du bulletin) : `payslipLayout`
+(`lib/payroll/payslip-layout.ts`), partagé avec la page, regroupe les
+lignes calculées par risque dans l'ordre du modèle : Santé (Sécurité
+sociale maladie, Complémentaire incapacité invalidité décès), Accidents du
+travail, Retraite (Sécurité sociale plafonnée et déplafonnée,
+Complémentaire tranche 1 et tranche 2 avec CEG et CET), Famille, Assurance
+chômage (avec l'APEC, comme dans le modèle des cadres), Autres
+contributions dues par l'employeur (une seule ligne : FNAL, CSA, dialogue
+social, formation, apprentissage, CPF-CDD, versement mobilité, forfait
+social), CSG non imposable, CSG/CRDS imposable, Exonérations, écrêtements
+et allègements, puis le total. Une ligne du modèle montre l'assiette et la
+somme des taux quand ses lignes calculées ont la même assiette ; la CET,
+due sur les tranches 1 et 2 ensemble, est répartie entre les deux. Sur la
+page, chaque ligne s'ouvre sur ses lignes calculées et les sources de leur
+règle. Le texte de l'arrêté n'a pas pu être relu sur Légifrance lors de
+l'écriture : libellés et ordre suivent sa reproduction par LégiSocial, à
+vérifier.
 
 ## DSN
 
@@ -213,8 +262,9 @@ fichier compte ses lignes en S90.
 L'échéance de la DSN du mois (`dsnDeadline`, CSS, art. R133-14 et R243-6)
 s'affiche avec le mois dès qu'un effectif est saisi : le 5 du mois suivant
 à partir de 50 salariés, le 15 sinon, reportée après un samedi, un
-dimanche ou un jour férié. Kledg ne note pas la date de paie et suppose la
-paie versée dans le mois, ce qui donne la date la plus proche.
+dimanche ou un jour férié. Sans date de paiement, ou payée dans le mois,
+la paie est réputée versée dans le mois ; payée le mois suivant, l'échéance
+de 50 salariés et plus passe au 15.
 
 Ce qui manque à la DSN est refusé avec la liste en français (SIRET,
 contact, code risque AT, NIR, naissance, PCS-ESE, motif de recours). Ce que
