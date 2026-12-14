@@ -27,7 +27,7 @@ Kledg est un logiciel de comptabilité. Il n'est ni un logiciel de caisse, ni un
 
 - **Pièces justificatives** (C. com. art. L123-22, 10 ans ; LPF art. L102 B, 10 ans pour les pièces dont le délai de conservation expire après le 1er janvier 2027, loi n° 2026-534 du 25 juin 2026, art. 36 ; dans leur format d'origine pour une facture électronique). Kledg garde la référence et la date de la pièce et, pour Qonto, l'identifiant du document chez la banque, qu'il ne peut plus lire si le compte Qonto est fermé ; il conserve le fichier des justificatifs déposés ([justificatifs](justificatifs-photo.md#stockage)) et celui d'une facture électronique importée, tel que reçu. L'archivage des pièces pendant 10 ans se fait hors de Kledg.
 - **Sauvegardes** d'une instance auto-hébergée : la base de données est la comptabilité ; ses sauvegardes se gardent 10 ans au moins, avec le moyen de les relire ([auto-hébergement](self-hosting.md)).
-- **Description des procédures comptables** (C. com. art. R123-172) et **documentation du système** (PCG art. 1011-4 ; BOI-BIC-DECLA-30-10-20-40 § 270 à 350) : ce document, la documentation de Kledg et son code source ouvert en sont la base ; la société décrit en plus son organisation (qui saisit, qui valide, à quel rythme les périodes sont clôturées, où sont archivées les pièces).
+- **Description des procédures comptables** (C. com. art. R123-172) et **documentation du système** (PCG art. 1011-4 ; BOI-BIC-DECLA-30-10-20-40 § 270 à 350) : Kledg l'établit depuis les réglages et les écritures de la société ([ci-dessous](#description-des-procédures-comptables)) ; la société la conserve avec ses livres, l'établit de nouveau quand un réglage change et y ajoute ce que Kledg ne connaît pas (classement des pièces papier, sauvegardes d'une instance auto-hébergée).
 - **Clôture des périodes à temps** et clôture de l'exercice.
 
 ## Bilan et compte de résultat
@@ -62,9 +62,13 @@ Là où les formulaires et leurs notices de 2026 n'ont pas de case dédiée, Kle
 | Opérations faites en commun (655, 755) | GI, GH | Autres charges (262), Autres produits (230) | La 2033-B n'a pas de ligne pour elles (cadre 2033-E de la notice : 755 et 655 sont des produits et charges de gestion courante, exclus de la seule valeur ajoutée). |
 | Participation des salariés (691) | HJ | Impôt sur les bénéfices (306) | La 2033-B n'a pas de case pour la participation (pas d'équivalent de HJ ni de WU) ; la classe 69 « Participation des salariés, impôts sur les bénéfices » est reportée ensemble, le résultat (310) reste exact. |
 
-## Modèle de description des procédures comptables
+## Description des procédures comptables
 
-Le modèle du document exigé par le Code de commerce (art. R123-172), que la société complète (logiciel, organisation, sources des écritures, validation, clôture des périodes, pièces, sauvegardes, FEC), est sur le site : [Modèle de description des procédures comptables](https://www.kledg.com/fr/docs/references/ce-que-kledg-garantit#modèle-de-description-des-procédures-comptables). Le mettre à jour quand un réglage qu'il cite change (clôture automatique, rôles, page Mises à jour).
+Kledg établit le document exigé par le Code de commerce (art. R123-172) depuis les réglages et les livres de la société (`lib/accounting-procedures`) : `GET /api/accounting-procedures` (le document en Markdown et le calendrier de conservation) et `GET /api/accounting-procedures/export?format=pdf|md`, droit `reports:export` ; outils MCP `get_accounting_procedures` et `export_report` (`accounting_procedures`). Il suit les rubriques de la documentation d'une comptabilité informatisée (BOI-BIC-DECLA-30-10-20-40 § 270 à 350) : organisation et rôles des membres, système de traitement, journaux et numérotation (écritures validées par journal), origine des écritures de l'exercice en cours (rapprochements bancaires, factures, notes de frais, autres), connexions bancaires et séries de factures, validation et empreintes, clôture des périodes (réglage de clôture automatique, période close de chaque exercice, scellements ; délai de `periodClosingDeadline`, PCG art. 1031-4), pièces conservées et leur stockage, conservation de chaque exercice, FEC.
+
+Conservation de chaque exercice, comptée depuis son jour de clôture avec la loi de ce jour (`retention.ts`) : livres et pièces, `accountingRecordsRetention` de @kledg/law (C. com. art. L123-22, 10 ans) ; droit de communication, `taxRecordsRetention` (LPF art. L102 B), avec la transition de la loi n° 2026-534 du 25 juin 2026 (art. 36, II : les dix ans de la version de 2027 pour les pièces dont le délai expire après le 1er janvier 2027, `taxRetentionWithTransition`) ; les pièces électroniques se gardent sous leur forme jusqu'à `electronicFormUntil`. Ce que @kledg/law ne donne pas encore (le document est dû pour toute comptabilité informatisée, ses rubriques, la transition de la loi n° 2026-534) est isolé dans `lib/accounting-procedures/law-missing.ts`.
+
+Le modèle à compléter à la main reste sur le site : [Modèle de description des procédures comptables](https://www.kledg.com/fr/docs/references/ce-que-kledg-garantit#modèle-de-description-des-procédures-comptables).
 
 ## Fichier des écritures comptables (FEC)
 
@@ -123,7 +127,7 @@ Droits des personnes, page Informations, **Données personnelles** (`/api/compan
 
 ## Ce qui reste à la société
 
-Kledg applique les textes tels qu'ils sont cités dans ce document, avec leurs sources. Restent du ressort de la société et de son expert-comptable (détaillé pour eux sur le site) : le rythme de clôture des périodes (ou la clôture automatique), la description écrite des procédures ([modèle](#modèle-de-description-des-procédures-comptables)), l'archivage probant des pièces hors de Kledg, les sauvegardes d'une instance auto-hébergée, et les cas que la mise en page par défaut des états ne peut pas connaître (éditeur de mise en page).
+Kledg applique les textes tels qu'ils sont cités dans ce document, avec leurs sources. Restent du ressort de la société et de son expert-comptable (détaillé pour eux sur le site) : le rythme de clôture des périodes (ou la clôture automatique), la conservation de la description des procédures que Kledg établit ([description](#description-des-procédures-comptables)), l'archivage probant des pièces hors de Kledg, les sauvegardes d'une instance auto-hébergée, et les cas que la mise en page par défaut des états ne peut pas connaître (éditeur de mise en page).
 
 ## Sources
 

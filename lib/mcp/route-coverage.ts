@@ -90,6 +90,8 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'POST /api/ai-actions/[id]': { excluded: 'aiApproval' },
   'GET /api/ai-actions': { excluded: 'aiApproval' },
   'GET /api/annexe/export': { tools: ['export_report'] },
+  'GET /api/accounting-procedures': { tools: ['get_accounting_procedures'] },
+  'GET /api/accounting-procedures/export': { tools: ['export_report'] },
   'GET /api/annexe': { tools: ['get_annexe'] },
   'PUT /api/annexe': { tools: ['update_annexe_notes'] },
   'GET /api/auth/[...all]': { excluded: 'auth' },
