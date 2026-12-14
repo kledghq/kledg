@@ -41,7 +41,8 @@ function dsnWarnings(header: string | null): string[] {
 
 /**
  * Exports the DSN mensuelle of a month computed in Kledg. A real file (not a test one) lets the month close; the
- * month remembers when, until it is computed again.
+ * month remembers when, until it is computed again. Exported again after a real one, the file replaces it (annule et
+ * remplace intégral), until the day before the due date.
  */
 export function DsnExportCard({ companyId, month, onExported }: { companyId: string; month: PayMonthView; onExported: () => void }) {
   const [test, setTest] = React.useState(false)
@@ -79,7 +80,7 @@ export function DsnExportCard({ companyId, month, onExported }: { companyId: str
               : month.dsnExportedAt
                 ? (
                     <>
-                      Exportée le <DateDisplay value={month.dsnExportedAt.slice(0, 10)} />. Exportez-la de nouveau si vous avez recalculé les bulletins.
+                      Exportée le <DateDisplay value={month.dsnExportedAt.slice(0, 10)} />. Exportée de nouveau, elle remplace la DSN déposée (annule et remplace intégral), jusqu’à la veille de son échéance.
                     </>
                   )
                 : 'Le mois se clôture une fois sa DSN exportée.'}

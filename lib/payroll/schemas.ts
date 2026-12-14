@@ -92,6 +92,12 @@ export const UpdateEmployeeBodySchema = z.object({
       contractId: z.string({ error: 'Contrat requis' }).min(1, 'Contrat requis'),
       endDate: optionalCalendarDay('Date de fin invalide'),
       endReason: pattern(/^[0-9]{3}$/, 'Motif de rupture invalide (code à trois chiffres de la norme DSN)'),
+      /** Préavis of the end of the contract (S21.G00.63), for the signalement of the end of the contract. */
+      noticeType: pattern(/^[0-9]{2}$/, 'Préavis invalide (code à deux chiffres de la norme DSN, 90 sans préavis)'),
+      noticeStartDate: optionalCalendarDay('Date de début du préavis invalide'),
+      noticeEndDate: optionalCalendarDay('Date de fin du préavis invalide'),
+      endNotifiedOn: optionalCalendarDay('Date de notification de la rupture invalide'),
+      lastPaidDay: optionalCalendarDay('Dernier jour travaillé et payé invalide'),
       executive: contractFields.executive.optional(),
       officerDeathCover: contractFields.officerDeathCover.optional(),
       monthlyGrossCents: contractFields.monthlyGrossCents.optional(),
@@ -184,3 +190,51 @@ export const ImportDsnBodySchema = z.object({
 export type ImportDsnBody = z.input<typeof ImportDsnBodySchema>
 
 export const ExportDsnQuerySchema = z.object({ month: monthField, test: z.enum(['true', 'false']).default('false').transform((v) => v === 'true') })
+
+const stoppageReason = z.enum(['01', '02', '03', '04', '05', '06', '07', '09', '19', '20'], { error: 'Motif de l’arrêt invalide (code de la norme DSN : 01 maladie, 06 accident du travail...)' })
+const stoppageFields = {
+  reason: stoppageReason,
+  lastWorkedDay: calendarDay('Dernier jour travaillé invalide'),
+  expectedEndDate: calendarDay('Date de fin prévisionnelle invalide'),
+  knownOn: calendarDay('Date à laquelle l’employeur a eu connaissance de l’arrêt invalide'),
+  accidentDate: optionalCalendarDay('Date de l’accident invalide'),
+  subrogation: z.boolean().default(false),
+  subrogationStartDate: optionalCalendarDay('Date de début de subrogation invalide'),
+  subrogationEndDate: optionalCalendarDay('Date de fin de subrogation invalide'),
+  returnDate: optionalCalendarDay('Date de reprise invalide'),
+  returnReason: z.enum(['01', '03'], { error: 'Motif de reprise invalide (01 reprise normale, 03 temps partiel pour raison personnelle)' }).nullable().optional(),
+}
+
+/** A work stoppage of a contract (arrêt de travail), the facts its signalement declares (S21.G00.60). */
+export const WorkStoppageBodySchema = z.object({ contractId: z.string({ error: 'Contrat requis' }).min(1, 'Contrat requis'), ...stoppageFields })
+export type WorkStoppageBody = z.input<typeof WorkStoppageBodySchema>
+
+/** Changes to a work stoppage, its return to work for instance: an absent field is left unchanged. */
+export const UpdateWorkStoppageBodySchema = z.object({
+  stoppageId: z.string({ error: 'Arrêt requis' }).min(1, 'Arrêt requis'),
+  reason: stoppageReason.optional(),
+  lastWorkedDay: stoppageFields.lastWorkedDay.optional(),
+  expectedEndDate: stoppageFields.expectedEndDate.optional(),
+  knownOn: stoppageFields.knownOn.optional(),
+  accidentDate: stoppageFields.accidentDate,
+  subrogation: z.boolean().optional(),
+  subrogationStartDate: stoppageFields.subrogationStartDate,
+  subrogationEndDate: stoppageFields.subrogationEndDate,
+  returnDate: stoppageFields.returnDate,
+  returnReason: stoppageFields.returnReason,
+})
+export type UpdateWorkStoppageBody = z.input<typeof UpdateWorkStoppageBodySchema>
+
+/**
+ * A signalement d'évènement to export: a work stoppage (by its id), an early return (by the id of its stoppage) or
+ * the end of a contract (by the contract id); cancel only for the end of a contract, to withdraw the one sent.
+ */
+export const ExportSignalQuerySchema = z.object({
+  kind: z.enum(['work_stoppage', 'work_return', 'end_of_contract'], { error: 'Signalement inconnu : work_stoppage, work_return ou end_of_contract' }),
+  id: z.string({ error: 'Arrêt ou contrat requis' }).min(1, 'Arrêt ou contrat requis'),
+  test: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  cancel: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+})
+export type ExportSignalQuery = z.input<typeof ExportSignalQuerySchema>
+
+export const WorkStoppageQuerySchema = z.object({ stoppageId: z.string({ error: 'Arrêt requis' }).min(1, 'Arrêt requis') })

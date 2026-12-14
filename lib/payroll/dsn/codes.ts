@@ -170,3 +170,70 @@ export const DEATH_COVER = { covered: '01', adhesionId: '1', affiliationId: '1',
 
 /** S21.G00.62.002 (CT): 031 fin de CDD. */
 export const END_OF_FIXED_TERM = '031'
+
+/** S20.G00.05.001, nature of the declaration (CT p. 135): 01 DSN mensuelle; 04, 05 and 07 the signalements of a work stoppage, of an early return and of the end of a contract (fin du contrat de travail unique, FCTU). */
+export const NATURE = { monthly: '01', workStoppage: '04', workReturn: '05', endOfContract: '07' } as const
+
+/**
+ * S20.G00.05.002, type of the declaration: 01 normale, 03 annule et remplace intégral, 04 annule (CT §1.4.3.3, 1.4.3.4,
+ * CCH-13: 04 only for a FCTU; a DSN mensuelle is never cancelled, only replaced). S20.G00.05.006 names the replaced or
+ * cancelled one: the day its file was made (JJMMAAAA) followed by its order number.
+ */
+export const DECLARATION_TYPE = { normal: '01', replace: '03', cancel: '04' } as const
+
+/**
+ * The window of a DSN mensuelle "annule et remplace intégral" (CT §1.4.2 and 1.4.3.3): until midnight, Paris time, of
+ * the day before the due date of the DSN; after it, a correction goes into the pay of a later month. A rule of the
+ * cahier technique, not of a legal text: the due date itself is dsnDeadline of @kledg/law. A signalement has no such
+ * limit (CT §1.4.3.4).
+ */
+export const MONTHLY_REPLACEMENT_DAYS_BEFORE_DUE = 1
+
+/** S21.G00.60.001, motif de l'arrêt (CT): the motifs of an employee of the private sector Kledg declares. */
+export const STOPPAGE_REASONS: Record<string, string> = {
+  '01': 'maladie',
+  '02': 'maternité',
+  '03': 'paternité, accueil de l’enfant',
+  '04': 'accident de trajet',
+  '05': 'maladie professionnelle',
+  '06': 'accident du travail',
+  '07': 'femme enceinte dispensée de travail',
+  '09': 'adoption',
+  '19': 'deuil d’enfant',
+  '20': 'congé supplémentaire de naissance',
+}
+/** Motifs for which S21.G00.60.012, the day of the accident or of the first medical finding, is required (CCH-11). */
+export const ACCIDENT_REASONS = ['04', '05', '06']
+
+/** S21.G00.60.011, motif de la reprise: 02 (temps partiel thérapeutique) is forbidden in a signalement of nature 05 (CCH-12). */
+export const RETURN_REASONS: Record<string, string> = { '01': 'reprise normale', '03': 'reprise à temps partiel pour raison personnelle' }
+
+/** S21.G00.60.004: 01 oui, 02 non. */
+export const SUBROGATION = { yes: '01', no: '02' } as const
+
+/** S21.G00.63.001, type réalisation et paiement du préavis (CT). */
+export const NOTICE_TYPES: Record<string, string> = {
+  '01': 'préavis effectué et payé',
+  '02': 'préavis non effectué et payé',
+  '03': 'préavis non effectué et non payé',
+  '10': 'préavis non effectué non payé (contrat de sécurisation professionnelle)',
+  '50': 'préavis non effectué et payé (congé de reclassement)',
+  '51': 'préavis non effectué et payé (congé de mobilité)',
+  '60': 'délai de prévenance',
+  '61': 'préavis non effectué et non payé (parcours d’accompagnement personnalisé)',
+  '90': 'pas de clause de préavis applicable',
+}
+
+/**
+ * The signalement of the end of a contract (FCTU) carries the blocks of the employee as in the DSN mensuelle of the
+ * month of the end (model "DSN SIGNAL FIN CONTRAT UNIQUE", CT p. 122): no payment, bordereau, cotisation
+ * d'établissement nor net element, and the rubrics its column of the usage table forbids (CT p. 363 and
+ * following). S21.G00.50.020 and S21.G00.62.020 tie it to the DSN mensuelle of that month (01: its elements);
+ * S21.G00.62.008, transaction en cours, is 02 (non).
+ */
+export const END_OF_CONTRACT = {
+  blocks: ['S10.G00.00', 'S10.G00.01', 'S10.G00.02', 'S20.G00.05', 'S20.G00.07', 'S21.G00.06', 'S21.G00.11', 'S21.G00.15', 'S21.G00.30', 'S21.G00.40', 'S21.G00.60', 'S21.G00.62', 'S21.G00.63', 'S21.G00.70', 'S21.G00.71', 'S21.G00.50', 'S21.G00.51', 'S21.G00.52', 'S21.G00.53', 'S21.G00.54', 'S21.G00.78', 'S21.G00.81'],
+  forbidden: new Set(['S20.G00.05.005', 'S20.G00.05.008', 'S20.G00.05.011', 'S20.G00.05.012', 'S20.G00.05.013', 'S21.G00.06.015', 'S21.G00.11.019', 'S21.G00.11.020', 'S21.G00.11.023', 'S21.G00.11.024', 'S21.G00.11.025', 'S21.G00.15.004', 'S21.G00.30.022', 'S21.G00.30.023', 'S21.G00.30.024', 'S21.G00.30.025', 'S21.G00.30.030', 'S21.G00.40.035', 'S21.G00.40.039', 'S21.G00.40.040', 'S21.G00.40.041', 'S21.G00.40.042', 'S21.G00.40.043', 'S21.G00.40.044', 'S21.G00.40.045', 'S21.G00.40.052', 'S21.G00.40.053', 'S21.G00.40.054', 'S21.G00.40.055', 'S21.G00.40.056', 'S21.G00.40.057', 'S21.G00.40.058', 'S21.G00.40.059', 'S21.G00.40.060', 'S21.G00.40.061', 'S21.G00.40.062', 'S21.G00.40.063', 'S21.G00.40.064', 'S21.G00.40.065', 'S21.G00.40.066', 'S21.G00.40.067', 'S21.G00.40.068', 'S21.G00.40.069', 'S21.G00.40.070', 'S21.G00.40.071', 'S21.G00.40.073', 'S21.G00.40.074', 'S21.G00.40.075', 'S21.G00.40.076', 'S21.G00.40.077', 'S21.G00.40.078', 'S21.G00.40.079', 'S21.G00.40.080', 'S21.G00.40.081', 'S21.G00.40.082', 'S21.G00.40.083', 'S21.G00.50.002', 'S21.G00.50.004', 'S21.G00.50.006', 'S21.G00.50.007', 'S21.G00.50.008', 'S21.G00.50.009', 'S21.G00.50.011', 'S21.G00.50.012', 'S21.G00.50.013', 'S21.G00.51.014', 'S21.G00.51.020', 'S21.G00.60.004', 'S21.G00.60.005', 'S21.G00.60.006', 'S21.G00.60.007', 'S21.G00.60.008', 'S21.G00.60.012', 'S21.G00.60.600', 'S21.G00.62.017', 'S21.G00.62.019', 'S21.G00.78.005', 'S21.G00.78.006', 'S21.G00.78.007', 'S21.G00.81.006']),
+  monthElements: '01',
+  noTransaction: '02',
+} as const

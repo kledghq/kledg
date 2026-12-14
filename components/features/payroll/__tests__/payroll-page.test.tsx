@@ -115,6 +115,7 @@ beforeEach(() => {
   nav.search = new URLSearchParams()
   fetchMock = vi.fn(async (url: string) => {
     if (url.includes('/payroll/months')) return respond(200, MONTHS)
+    if (url.includes('/payroll/stoppages')) return respond(200, { stoppages: [], contractEnds: [] })
     if (url.includes('/employees')) return respond(200, EMPLOYEES)
     if (url.includes('/payroll/settings')) return respond(200, PAYROLL_SETTINGS)
     if (url.includes('/payroll/payslips')) return respond(200, PERIOD.payslips[0])
@@ -176,7 +177,7 @@ describe('Paie du mois', () => {
     renderAs('accountant')
     await user.click(await screen.findByRole('button', { name: 'Éléments de Alice Martin' }))
     await user.type(screen.getByLabelText('Heures d’absence non payées'), '7')
-    await user.type(screen.getByLabelText('Heures au-delà de la durée du contrat, par semaine'), '4 ; 2,5')
+    await user.type(screen.getByLabelText('Heures au-delà de la durée du contrat, par semaine'), '4 ; 2,5')
     await user.type(screen.getByLabelText('Prime'), '200')
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
     expect(bodyOf((url) => url.endsWith('/payroll/elements'))).toEqual({ month: '2026-03', contractId: 'k1', elements: { ...ELEMENTS, absenceHours: 7, weeklyOvertimeHours: [4, 2.5], bonusCents: 20_000 } })
@@ -236,6 +237,24 @@ describe('DSN', () => {
     expect(bodyOf((url, init) => url.endsWith('/payroll/dsn') && init?.method === 'POST')).toEqual({ fileName: 'fevrier.dsn', content: "S10.G00.00.001,'Logiciel'\n" })
     expect(await screen.findByText('Bloc S21.G00.52 non repris.')).toBeInTheDocument()
     expect(nav.replace).toHaveBeenCalledWith('/c1/paie?mois=2026-02', { scroll: false })
+  })
+
+  it('lists the work stoppages and ends of contract to signal, and records a stoppage', async () => {
+    const user = userEvent.setup()
+    const stoppage = { id: 's1', contractId: 'k1', employeeName: 'Élodie Martin', reason: '01', reasonLabel: 'maladie', lastWorkedDay: '2026-03-09', expectedEndDate: '2026-03-20', knownOn: '2026-03-10', accidentDate: null, subrogation: false, subrogationStartDate: null, subrogationEndDate: null, returnDate: '2026-03-16', returnReason: '01', earlyReturn: true, stoppageSignal: { orderNumber: 4, createdOn: '2026-03-10', type: 'normal' }, returnSignal: null }
+    const end = { contractId: 'k2', employeeName: 'Chloé Petit', endDate: '2026-03-31', endReason: '031', noticeType: null, payComputed: false, signal: null }
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (url.includes('/payroll/stoppages') && !init?.method ? respond(200, { stoppages: [stoppage], contractEnds: [end] }) : base(url, init)))
+    renderAs('accountant', <DsnPage companyId="c1" />)
+    expect(await screen.findByRole('button', { name: 'Remplacer le signalement' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Signaler la reprise' })).toBeInTheDocument()
+    expect(screen.getByText('À renseigner dans la fiche du salarié')).toBeInTheDocument()
+    expect(screen.getByText('Calculez la paie du mois de la fin')).toBeInTheDocument()
+    // A stoppage already signalled is replaced, never deleted.
+    expect(screen.queryByRole('button', { name: 'Supprimer l’arrêt de Élodie Martin' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Modifier l’arrêt de Élodie Martin' }))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(bodyOf((url, init) => url.endsWith('/payroll/stoppages') && init?.method === 'PATCH')).toMatchObject({ stoppageId: 's1', reason: '01', returnDate: '2026-03-16', returnReason: '01' })
   })
 })
 

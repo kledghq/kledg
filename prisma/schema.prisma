@@ -242,6 +242,7 @@ model Company {
   eInvoiceStatusEvents       EInvoiceStatusEvent[]
   employees                  Employee[]
   employmentContracts        EmploymentContract[]
+  workStoppages              WorkStoppage[]
   payrollPeriods             PayrollPeriod[]
   payslips                   Payslip[]
   payElements                PayElement[]
@@ -3602,13 +3603,23 @@ model EmploymentContract {
   endReason          String?
   /// Motif de recours of a CDD (S21.G00.40.021).
   fixedTermReason    String?
+  /// Type réalisation et paiement du préavis (S21.G00.63.001), code of the DSN norm, for the signalement of the end of the contract.
+  noticeType         String?
+  /// Préavis (S21.G00.63.002 and .003), when one runs.
+  noticeStartDate    DateTime? @db.Date
+  noticeEndDate      DateTime? @db.Date
+  /// Date de notification de la rupture (S21.G00.62.003).
+  endNotifiedOn      DateTime? @db.Date
+  /// Dernier jour travaillé et payé au salaire habituel (S21.G00.62.006); null: the end date.
+  lastPaidDay        DateTime? @db.Date
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employee    Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  payslips    Payslip[]
-  payElements PayElement[]
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee      Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  payslips      Payslip[]
+  payElements   PayElement[]
+  workStoppages WorkStoppage[]
 
   @@index([companyId])
   @@index([employeeId])
@@ -3761,22 +3772,72 @@ model Payslip {
 }
 
 /// Payroll: a DSN file imported (a past month) or generated (the month to
-/// declare), kept as it was read or written.
+/// declare, or a signalement), kept as it was read or written: every export
+/// stays, a replaced one included.
 model DsnFile {
-  id        String   @id @default(cuid())
-  companyId String
-  /// First day of the month declared.
-  month     DateTime @db.Date
+  id              String    @id @default(cuid())
+  companyId       String
+  /// First day of the month declared (S20.G00.05.005).
+  month           DateTime  @db.Date
   /// import or export.
-  direction String
-  fileName  String
-  content   String
-  createdAt DateTime @default(now())
+  direction       String
+  /// monthly, work_stoppage, work_return or end_of_contract (natures 01, 04, 05, 07).
+  kind            String    @default("monthly")
+  /// Type of the declaration (S20.G00.05.002): 01 normal, 03 annule et remplace intégral, 04 annule.
+  declarationType String    @default("01")
+  /// S20.G00.05.004 and .007 of an export; null for a file written before they were kept (read from its content).
+  orderNumber     Int?
+  createdOn       DateTime? @db.Date
+  test            Boolean   @default(false)
+  /// The export this one replaces or cancels.
+  replacesId      String?
+  contractId      String?
+  workStoppageId  String?
+  fileName        String
+  content         String
+  createdAt       DateTime  @default(now())
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([companyId])
+  @@index([workStoppageId])
+  @@index([contractId])
   @@map("dsn_files")
+}
+
+/// Payroll: a work stoppage of an employee (arrêt de travail), reported by
+/// a signalement (DSN nature 04) and, on an early return, a second one
+/// (nature 05).
+model WorkStoppage {
+  id                   String    @id @default(cuid())
+  companyId            String
+  contractId           String
+  /// Motif de l'arrêt (S21.G00.60.001), code of the DSN norm.
+  reason               String
+  /// Dernier jour travaillé (S21.G00.60.002).
+  lastWorkedDay        DateTime  @db.Date
+  /// Date de fin prévisionnelle (S21.G00.60.003).
+  expectedEndDate      DateTime  @db.Date
+  /// Day the employer learned of it: the deadline of the signalement runs from it.
+  knownOn              DateTime  @db.Date
+  /// Date de l'accident ou de la première constatation (S21.G00.60.012), for an accident or occupational disease.
+  accidentDate         DateTime? @db.Date
+  /// Subrogation (S21.G00.60.004 to .006): the employer receives the daily allowances.
+  subrogation          Boolean   @default(false)
+  subrogationStartDate DateTime? @db.Date
+  subrogationEndDate   DateTime? @db.Date
+  /// Date de la reprise (S21.G00.60.010) and its motif (.011).
+  returnDate           DateTime? @db.Date
+  returnReason         String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  company  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contract EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([contractId])
+  @@map("work_stoppages")
 }
 
 /// Invitation of a person to a company by its administrators (GitHub issue

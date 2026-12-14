@@ -3,10 +3,12 @@
  * its route with the route's right (entries:create: salaries are personal
  * data, even reading them needs it):
  * - get_payroll: GET .../payroll/employees, GET .../payroll/settings,
- *   GET .../payroll/months (the months and their status) and
- *   GET .../payroll/periods (a month with its payslips);
+ *   GET .../payroll/months (the months and their status),
+ *   GET .../payroll/periods (a month with its payslips) and
+ *   GET .../payroll/stoppages (work stoppages and ends of contract);
  * - export_payroll_file: GET .../payroll/payslips (payslip PDF) and
- *   GET .../payroll/dsn (DSN mensuelle of a month), returned as an embedded
+ *   GET .../payroll/dsn (DSN mensuelle of a month) and
+ *   GET .../payroll/dsn/signals (signalement d'évènement), returned as an embedded
  *   resource (lib/mcp/file-result.ts), with the export rate limit.
  */
 
@@ -26,6 +28,7 @@ import { listPayMonths, loadPayPeriod } from '@/lib/payroll/pay-period.service'
 import { parisIsoDay } from '@/lib/utils/date'
 import { exportPayslip } from '@/lib/payroll/export-payslip.service'
 import { exportDsn } from '@/lib/payroll/dsn/dsn.service'
+import { exportSignal, listDsnEvents } from '@/lib/payroll/dsn/dsn-events.service'
 import { PAYROLL_READ, PAYROLL_WRITE } from '@/lib/payroll/permissions'
 
 const companyId = z.string().min(1, 'La société est requise').describe('Company id, from list_companies.')
@@ -36,16 +39,19 @@ const month = z
 
 const GetPayrollInput = z.strictObject({
   companyId,
-  section: z.enum(['employees', 'settings', 'months', 'period'], { error: 'Section inconnue : employees, settings, months ou period' }).describe('employees: employees and contracts; settings: DSN settings; months: the months and their status; period: a month with its payslips.'),
+  section: z.enum(['employees', 'settings', 'months', 'period', 'events'], { error: 'Section inconnue : employees, settings, months, period ou events' }).describe('employees: employees and contracts; settings: DSN settings; months: the months and their status; period: a month with its payslips; events: work stoppages and ends of contract with their signalements.'),
   month: month.optional().describe('period: the month, yyyy-mm (required).'),
 })
 
 const ExportPayrollInput = z.strictObject({
   companyId,
-  file: z.enum(['payslip', 'dsn'], { error: 'Fichier inconnu : payslip ou dsn' }).describe('payslip: the PDF of one payslip; dsn: the DSN mensuelle of a month computed in Kledg.'),
+  file: z.enum(['payslip', 'dsn', 'signal'], { error: 'Fichier inconnu : payslip, dsn ou signal' }).describe('payslip: the PDF of one payslip; dsn: the DSN mensuelle of a month computed in Kledg; signal: a signalement d’évènement.'),
+  kind: z.enum(['work_stoppage', 'work_return', 'end_of_contract']).optional().describe('signal: work_stoppage (nature 04) or work_return (05, an early return) with the stoppage id, end_of_contract (07) with the contract id (required).'),
+  id: z.string().min(1).max(100).optional().describe('signal: the stoppage id or, for end_of_contract, the contract id, from get_payroll section events (required).'),
+  cancel: z.boolean().optional().describe('signal end_of_contract: cancels the signalement sent (type 04).'),
   payslipId: z.string().min(1).max(100).optional().describe('payslip: the payslip id, from get_payroll section period (required).'),
   month: month.optional().describe('dsn: the month, yyyy-mm (required).'),
-  test: z.boolean().optional().describe('dsn: a test file (S10.G00.00.005 = 01), true by default.'),
+  test: z.boolean().optional().describe('dsn and signal: a test file (S10.G00.00.005 = 01), true by default.'),
 })
 
 export function registerPayrollReadTools(server: McpServer, access: McpAccess, guard: CompanyGuard) {
@@ -55,7 +61,7 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
       title: 'Paie',
       description: describeTool({
         summary:
-          'The payroll of a company (docs/paie.md). section employees: employees with their DSN identity (NIR, birth) and contracts (CDI or CDD, dates, monthly gross, working time share, withholding rate and the identifier of a rate sent by the DGFiP, contract number, statut conventionnel, PCS-ESE, IDCC, end reason). section settings: establishment declared and the INSEE code of its commune, DSN contact, SIRET of the URSSAF and of the AGIRC-ARRCO group, IBAN, AT risk code, death-cover contract and insurer, headcounts of the five previous years. section months: each month from the first one computed or imported, most recent first, with its status, source, payslip count and when its DSN was exported, and current, the month to work on (the first one computed in Kledg and not closed, else the next). section period with month: status (none, open, closed), source (kledg computed, dsn imported), the inputs of the month, the contracts with their variable elements, every payslip (items, contributions by line with base, rates, amounts, the version and the sources of the rule of @kledg/law, year-to-date amounts, notes) the draft payroll entry and dsnExportedAt (a month computed in Kledg closes only once its DSN is exported).',
+          'The payroll of a company (docs/paie.md). section employees: employees with their DSN identity (NIR, birth) and contracts (CDI or CDD, dates, monthly gross, working time share, withholding rate and the identifier of a rate sent by the DGFiP, contract number, statut conventionnel, PCS-ESE, IDCC, end reason). section settings: establishment declared and the INSEE code of its commune, DSN contact, SIRET of the URSSAF and of the AGIRC-ARRCO group, IBAN, AT risk code, death-cover contract and insurer, headcounts of the five previous years. section months: each month from the first one computed or imported, most recent first, with its status, source, payslip count and when its DSN was exported, and current, the month to work on (the first one computed in Kledg and not closed, else the next). section period with month: status (none, open, closed), source (kledg computed, dsn imported), the inputs of the month, the contracts with their variable elements, every payslip (items, contributions by line with base, rates, amounts, the version and the sources of the rule of @kledg/law, year-to-date amounts, notes) the draft payroll entry, dsnExportedAt (a month computed in Kledg closes only once its DSN is exported) and replaceableUntil (the last day its DSN can be replaced, and a closed month reopened). section events: the work stoppages (reason, dates, subrogation, early return) and the contracts with an end date, each with the last signalement exported (order number, day, normal, replace or cancel).',
         access: 'read',
         permission: PAYROLL_READ,
         amounts: 'euros',
@@ -71,6 +77,7 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
         await guard.require(args.companyId, PAYROLL_READ)
         if (args.section === 'employees') return json({ ...(forAssistant(await listEmployees(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
         if (args.section === 'settings') return json({ ...(forAssistant(await loadPayrollSettings(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
+        if (args.section === 'events') return json({ ...(forAssistant(await listDsnEvents(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie/dsn') })
         if (args.section === 'months') return json({ ...(forAssistant(await listPayMonths(args.companyId, parisIsoDay(new Date()))) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
         if (!args.month) throw new ValidationError('Mois requis (AAAA-MM) pour la section period.')
         return json({ ...(forAssistant(await loadPayPeriod(args.companyId, { month: args.month })) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
@@ -83,7 +90,7 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
       title: 'Exporter un bulletin ou la DSN',
       description: describeTool({
         summary:
-          'Generates a payroll file exactly as its button in Kledg (same service, same checks) and returns it as an embedded resource (base64 blob with its MIME type and file name). file payslip: the PDF of a payslip computed in Kledg (mentions of C. trav. art. R3243-1). file dsn: the DSN mensuelle of a month computed in Kledg (norm P26V01, ISO-8859-1), refused with the list of what is missing; its warnings list what the file leaves out. The DSN is kept in Kledg with its order number; it must be checked with DSN-val and filed on net-entreprises.fr by the user.',
+          'Generates a payroll file exactly as its button in Kledg (same service, same checks) and returns it as an embedded resource (base64 blob with its MIME type and file name). file payslip: the PDF of a payslip computed in Kledg (mentions of C. trav. art. R3243-1). file dsn: the DSN mensuelle of a month computed in Kledg (norm P26V01, ISO-8859-1), refused with the list of what is missing; its warnings list what the file leaves out. A DSN exported again after a real one replaces it (annule et remplace intégral, type 03), until the day before its due date. file signal: a signalement d’évènement written from Kledg’s data (work stoppage, early return, end of contract with the pay of its last month); exported again, it replaces the last one sent; cancel withdraws the one of an end of contract. Every file is kept in Kledg with its order number; it must be checked with DSN-val and filed on net-entreprises.fr by the user.',
         access: 'read',
         permission: PAYROLL_WRITE,
         amounts: 'euros',
@@ -101,6 +108,11 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
         if (args.file === 'payslip') {
           if (!args.payslipId) throw new ValidationError('Bulletin requis (payslipId).')
           return fileResult(await exportPayslip(args.companyId, args.payslipId), `companies/${args.companyId}/payroll/payslips/${args.payslipId}`)
+        }
+        if (args.file === 'signal') {
+          if (!args.kind || !args.id) throw new ValidationError('Signalement requis : kind et id.')
+          const { file, warnings } = await exportSignal(args.companyId, { kind: args.kind, id: args.id, test: args.test ?? true, cancel: args.cancel ?? false })
+          return fileResult(file, `companies/${args.companyId}/payroll/dsn/signals/${args.kind}/${args.id}`, { kind: args.kind, warnings })
         }
         if (!args.month) throw new ValidationError('Mois requis (AAAA-MM) pour la DSN.')
         const { file, warnings } = await exportDsn(args.companyId, { month: args.month, test: args.test ?? true })

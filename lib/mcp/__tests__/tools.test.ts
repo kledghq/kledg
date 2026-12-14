@@ -116,6 +116,7 @@ const FULL_CONTROL_TOOLS: Record<string, boolean> = {
   restore_company: true,
   create_company: true,
   close_pay_period: true,
+  reopen_pay_period: true,
   import_dsn: true,
 }
 
@@ -142,6 +143,9 @@ const DRAFT_TOOLS = [
   'compute_pay_period',
   'delete_pay_period',
   'prepare_payroll_entry',
+  'save_work_stoppage',
+  'update_work_stoppage',
+  'delete_work_stoppage',
   'create_budget',
   'create_budget_line',
   'create_analytic_axis',

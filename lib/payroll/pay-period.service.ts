@@ -20,10 +20,10 @@
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
-import { calendarDayOf, isoDateToUtc, lastDayOfMonth } from '@/lib/utils/date'
+import { calendarDayOf, formatIsoDateFr, isoDateToUtc, lastDayOfMonth, parisIsoDay } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { computePayslip, EMPTY_YEAR_TO_DATE, type ContractKind, FIRST_PAYROLL_MONTH, NO_ELEMENTS, type PayElements, type PayItem, type Payslip, type PayslipLine, type YearToDate } from './compute-payslip'
-import { dsnDeadlineOf, type DsnDeadlineView } from './dsn/deadline'
+import { dsnDeadlineOf, monthlyReplaceableUntil, type DsnDeadlineView } from './dsn/deadline'
 import { contractKindOf, OFFICER_FORMS, officerOffice } from './officer'
 import { ComputePayPeriodBodySchema, MonthBodySchema, PayPeriodQuerySchema, SavePayElementsBodySchema, type ComputePayPeriodBody, type MonthBody, type PayPeriodSettings, type SavePayElementsBody } from './schemas'
 
@@ -97,6 +97,11 @@ export interface PayPeriodView {
   dsnDeadline: DsnDeadlineView | null
   /** When the DSN of the month was last exported (ISO time), not counting test files; null: not yet, or computed again since. */
   dsnExportedAt: string | null
+  /**
+   * Last day the DSN of the month can be replaced (annule et remplace intégral, the day before its due date), and so
+   * the last day a month closed by its DSN can be reopened; null without a headcount.
+   */
+  replaceableUntil: string | null
 }
 
 /** A month of the payroll as the month pickers list it. */
@@ -299,6 +304,7 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
     payslips: (period?.payslips ?? []).map(toPayslipView),
     draft: { reference, status: entry ? (entry.status === 'validated' ? 'validated' : 'draft') : 'none', entryId: entry?.id ?? null, entryNumber: entry?.entryNumber ?? null },
     dsnDeadline: dsnDeadlineOf(month, period?.headcount ?? before?.headcount ?? null, calendarDayOf(period?.paymentDate ?? null)),
+    replaceableUntil: monthlyReplaceableUntil(month, period?.headcount ?? before?.headcount ?? null, calendarDayOf(period?.paymentDate ?? null)),
     dsnExportedAt: period?.dsnExportedAt?.toISOString() ?? null,
   }
 }
@@ -484,6 +490,28 @@ export async function closePayPeriod(companyId: string, input: MonthBody): Promi
   if (period.source === 'kledg' && period.dsnExportedAt === null) throw new ConflictError(`Exportez la DSN de ${month} avant de clôturer le mois : une fois clôturé, il ne change plus.`)
   await prisma.payrollPeriod.update({ where: { id: period.id }, data: { status: 'closed', closedAt: new Date() } })
   await writeAuditLog('info', `Pay period ${month} closed`, { action: 'CLOSE_PAY_PERIOD', companyId, metadata: { month } })
+  return loadPayPeriod(companyId, { month })
+}
+
+/**
+ * Reopens a month closed by its DSN, to correct it before its due date: computed again, its DSN is exported again
+ * and replaces the one sent (annule et remplace intégral, cahier technique §1.4.3.3). Only the last month of the
+ * payroll, computed in Kledg, until the day before the due date of its DSN; after it, a correction goes into the pay
+ * of a later month. The files already exported stay in dsn_files.
+ */
+export async function reopenPayPeriod(companyId: string, input: MonthBody, options: { now?: Date } = {}): Promise<PayPeriodView> {
+  const { month } = MonthBodySchema.parse(input)
+  const firstDay = isoDateToUtc(`${month}-01`)
+  const period = await prisma.payrollPeriod.findUnique({ where: { companyId_month: { companyId, month: firstDay } }, select: { id: true, status: true, source: true, headcount: true, paymentDate: true } })
+  if (!period || period.status !== 'closed') throw new ConflictError(`La paie de ${month} n’est pas clôturée.`)
+  if (period.source === 'dsn') throw new ConflictError(`La paie de ${month} vient d’une DSN importée : elle ne se rouvre pas dans Kledg.`)
+  const later = await prisma.payrollPeriod.findFirst({ where: { companyId, month: { gt: firstDay } }, select: { month: true }, orderBy: { month: 'asc' } })
+  if (later) throw new ConflictError(`La paie de ${monthOf(later.month)} existe déjà : corrigez ${month} dans la paie d’un mois suivant.`)
+  const until = monthlyReplaceableUntil(month, period.headcount, calendarDayOf(period.paymentDate))
+  const today = parisIsoDay(options.now ?? new Date())
+  if (until && today > until) throw new ConflictError(`La DSN de ${month} ne se remplace plus après le ${formatIsoDateFr(until)} (veille de son échéance) : corrigez ce mois dans la paie d’un mois suivant.`)
+  await prisma.payrollPeriod.update({ where: { id: period.id }, data: { status: 'open', closedAt: null }, select: { id: true } })
+  await writeAuditLog('info', `Pay period ${month} reopened`, { action: 'REOPEN_PAY_PERIOD', companyId, metadata: { month, replaceableUntil: until } })
   return loadPayPeriod(companyId, { month })
 }
 

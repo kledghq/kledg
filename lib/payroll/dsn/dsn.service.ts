@@ -11,11 +11,12 @@
  */
 
 import * as law from '@kledg/law'
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
 import type { GeneratedFile } from '@/lib/api/download'
-import { calendarDayOf, isoDateToUtc, lastDayOfMonth, parisIsoDay } from '@/lib/utils/date'
+import { calendarDayOf, formatIsoDateFr, isoDateToUtc, lastDayOfMonth, parisIsoDay } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { EMPTY_YEAR_TO_DATE, yearToDateAfterDeclaredMonth, type PayItem, type PayslipLine, type YearToDate } from '../compute-payslip'
 import { loadEmployerIdentity } from '../employer-identity'
@@ -23,7 +24,9 @@ import { contractKindOf } from '../officer'
 import { parseDetail, payslipsOfMonth, previousMonth, type PayslipDetail } from '../pay-period.service'
 import { ExportDsnQuerySchema, ImportDsnBodySchema, type ImportDsnBody } from '../schemas'
 import { readDsn, type ReadContract, type ReadIndividual, type ReadPayment } from './read-dsn'
-import { writeDsn, type DsnContract, type DsnEmployee } from './write-dsn'
+import { writeDsn, type DsnContract, type DsnDeclarationId, type DsnEmployee, type DsnEmployer } from './write-dsn'
+import { DECLARATION_TYPE } from './codes'
+import { monthlyReplaceableUntil } from './deadline'
 
 export interface DsnExport {
   file: GeneratedFile
@@ -38,11 +41,11 @@ export interface DsnImportResult {
   warnings: string[]
 }
 
-const DSN_CONTENT_TYPE = 'text/plain; charset=ISO-8859-1'
+export const DSN_CONTENT_TYPE = 'text/plain; charset=ISO-8859-1'
 const MAX_INDIVIDUALS = 500
 
 /** The file in ISO-8859-1, the encoding of the norm; characters outside it become spaces. */
-function latin1Bytes(text: string): Uint8Array {
+export function latin1Bytes(text: string): Uint8Array {
   const bytes = new Uint8Array(text.length)
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i)
@@ -72,92 +75,142 @@ export async function apprenticeshipBalanceOf(companyId: string, month: string):
   return { year, baseCents: tax.declaredBaseCents, amountCents: tax.declaredBalanceCents }
 }
 
-export async function exportDsn(companyId: string, query: { month: string; test?: boolean | string }): Promise<DsnExport> {
-  const { month, test } = ExportDsnQuerySchema.parse({ month: query.month, test: String(query.test ?? 'false') })
-  const view = await payslipsOfMonth(companyId, month)
-  if (view.source === 'dsn') throw new ConflictError(`La paie de ${month} vient d’une DSN importée : elle a déjà été déclarée.`)
-  const firstDay = isoDateToUtc(`${month}-01`)
-  const [identity, settings, period, contracts, exports, apprenticeshipBalance] = await Promise.all([
+/** The employer of the DSN: identity, settings, and the accident rate of the month. */
+export async function employerOf(companyId: string, accidentRateBp: number | null): Promise<DsnEmployer> {
+  const [identity, settings] = await Promise.all([
     loadEmployerIdentity(companyId),
     prisma.payrollSettings.findUnique({
       where: { companyId },
       select: { paymentIban: true, accidentRiskCode: true, establishmentInseeCode: true, deathCoverContractRef: true, deathCoverInsurerCode: true, deathCoverDelegateCode: true },
     }),
-    prisma.payrollPeriod.findUniqueOrThrow({ where: { companyId_month: { companyId, month: firstDay } }, select: { accidentRateBp: true, paymentDate: true } }),
-    prisma.employmentContract.findMany({
-      where: { companyId, id: { in: view.payslips.map((p) => p.contractId) } },
-      select: {
-        id: true,
-        kind: true,
-        executive: true,
-        startDate: true,
-        endDate: true,
-        workingTimeShare: true,
-        contractNumber: true,
-        conventionalStatus: true,
-        pcsEse: true,
-        idcc: true,
-        endReason: true,
-        fixedTermReason: true,
-        withholdingRateId: true,
-        employee: { select: { firstName: true, lastName: true, usageName: true, jobTitle: true, employeeNumber: true, nir: true, birthDate: true, birthPlace: true, birthDepartment: true, birthCountry: true, addressLine: true, postalCode: true, city: true } },
-      },
-    }),
-    prisma.dsnFile.count({ where: { companyId, direction: 'export' } }),
-    apprenticeshipBalanceOf(companyId, month),
+  ])
+  return {
+    siren: identity.siren,
+    name: identity.name,
+    activityCode: identity.activityCode,
+    headOffice: identity.headOffice,
+    establishment: identity.establishment,
+    contact: { name: identity.contactName, email: identity.contactEmail, phone: identity.contactPhone },
+    urssafId: identity.urssafId,
+    pensionId: identity.pensionId,
+    paymentIban: settings?.paymentIban ?? null,
+    accidentRiskCode: settings?.accidentRiskCode ?? null,
+    accidentRateBp,
+    inseeCode: settings?.establishmentInseeCode ?? null,
+    deathCover: settings ? { contractRef: settings.deathCoverContractRef, insurerCode: settings.deathCoverInsurerCode, delegateCode: settings.deathCoverDelegateCode } : null,
+  }
+}
+
+export const CONTRACT_SELECT = {
+  id: true,
+  kind: true,
+  executive: true,
+  officerDeathCover: true,
+  startDate: true,
+  endDate: true,
+  workingTimeShare: true,
+  contractNumber: true,
+  conventionalStatus: true,
+  pcsEse: true,
+  idcc: true,
+  endReason: true,
+  fixedTermReason: true,
+  withholdingRateId: true,
+  noticeType: true,
+  noticeStartDate: true,
+  noticeEndDate: true,
+  endNotifiedOn: true,
+  lastPaidDay: true,
+  employee: { select: { firstName: true, lastName: true, usageName: true, jobTitle: true, employeeNumber: true, nir: true, birthDate: true, birthPlace: true, birthDepartment: true, birthCountry: true, addressLine: true, postalCode: true, city: true } },
+} as const
+type ContractRow = Prisma.EmploymentContractGetPayload<{ select: typeof CONTRACT_SELECT }>
+
+export const employeeOf = (c: ContractRow): DsnEmployee => ({ ...c.employee, birthDate: calendarDayOf(c.employee.birthDate) })
+const contractOf = (c: ContractRow): DsnContract => ({
+  id: c.id,
+  kind: contractKindOf(c.kind),
+  executive: c.executive,
+  startDate: calendarDayOf(c.startDate) as string,
+  endDate: calendarDayOf(c.endDate),
+  workingTimeShare: Number(c.workingTimeShare),
+  contractNumber: c.contractNumber,
+  conventionalStatus: c.conventionalStatus,
+  pcsEse: c.pcsEse,
+  idcc: c.idcc,
+  endReason: c.endReason,
+  fixedTermReason: c.fixedTermReason,
+  withholdingRateId: c.withholdingRateId,
+})
+
+/** The DSN mensuelle of a month computed in Kledg, before its order number and date; `contractId` keeps one contract (the end of a contract). */
+export async function monthlyInputOf(companyId: string, month: string, contractId?: string) {
+  const view = await payslipsOfMonth(companyId, month)
+  if (view.source === 'dsn') throw new ConflictError(`La paie de ${month} vient d’une DSN importée : elle a déjà été déclarée.`)
+  const firstDay = isoDateToUtc(`${month}-01`)
+  const payslips = contractId ? view.payslips.filter((p) => p.contractId === contractId) : view.payslips
+  const [period, contracts, apprenticeshipBalance] = await Promise.all([
+    prisma.payrollPeriod.findUniqueOrThrow({ where: { companyId_month: { companyId, month: firstDay } }, select: { accidentRateBp: true, paymentDate: true, headcount: true } }),
+    prisma.employmentContract.findMany({ where: { companyId, id: { in: payslips.map((p) => p.contractId) } }, select: CONTRACT_SELECT }),
+    contractId ? Promise.resolve(null) : apprenticeshipBalanceOf(companyId, month),
   ])
   const byId = new Map(contracts.map((c) => [c.id, c]))
-
-  const output = writeDsn({
+  const employer = await employerOf(companyId, period.accidentRateBp)
+  const input = {
     month,
     paymentDate: calendarDayOf(period.paymentDate),
-    test,
     apprenticeshipBalance,
-    orderNumber: exports + 1,
-    createdOn: parisIsoDay(new Date()),
-    employer: {
-      siren: identity.siren,
-      name: identity.name,
-      activityCode: identity.activityCode,
-      headOffice: identity.headOffice,
-      establishment: identity.establishment,
-      contact: { name: identity.contactName, email: identity.contactEmail, phone: identity.contactPhone },
-      urssafId: identity.urssafId,
-      pensionId: identity.pensionId,
-      paymentIban: settings?.paymentIban ?? null,
-      accidentRiskCode: settings?.accidentRiskCode ?? null,
-      accidentRateBp: period.accidentRateBp,
-      inseeCode: settings?.establishmentInseeCode ?? null,
-      deathCover: settings ? { contractRef: settings.deathCoverContractRef, insurerCode: settings.deathCoverInsurerCode, delegateCode: settings.deathCoverDelegateCode } : null,
-    },
-    payslips: view.payslips.map((payslip) => {
+    payslips: payslips.map((payslip) => {
       const c = byId.get(payslip.contractId)
       if (!c) throw new ConflictError('Contrat d’un bulletin introuvable : recalculez la paie du mois.')
-      const employee: DsnEmployee = { ...c.employee, birthDate: calendarDayOf(c.employee.birthDate) }
-      const contract: DsnContract = {
-        id: c.id,
-        kind: contractKindOf(c.kind),
-        executive: c.executive,
-        startDate: calendarDayOf(c.startDate) as string,
-        endDate: calendarDayOf(c.endDate),
-        workingTimeShare: Number(c.workingTimeShare),
-        contractNumber: c.contractNumber,
-        conventionalStatus: c.conventionalStatus,
-        pcsEse: c.pcsEse,
-        idcc: c.idcc,
-        endReason: c.endReason,
-        fixedTermReason: c.fixedTermReason,
-        withholdingRateId: c.withholdingRateId,
-      }
-      return { employee, contract, payslip }
+      return { employee: employeeOf(c), contract: contractOf(c), payslip }
     }),
-  })
+  }
+  return { input, employer, period, contracts }
+}
 
-  await prisma.dsnFile.create({ data: { companyId, month: firstDay, direction: 'export', fileName: output.fileName, content: output.content }, select: { id: true } })
+/** Order number of the next declaration (S20.G00.05.004): one more than every export of the company, unique whatever the month (CT, rubric 004). */
+export async function nextOrderNumber(companyId: string) {
+  return (await prisma.dsnFile.count({ where: { companyId, direction: 'export' } })) + 1
+}
+
+/** The identifier of a stored export (S20.G00.05.007 and .004), from its columns or, for an older file, its content. */
+export function declarationOf(file: { orderNumber: number | null; createdOn: Date | null; content: string }): DsnDeclarationId {
+  if (file.orderNumber !== null && file.createdOn) return { orderNumber: file.orderNumber, createdOn: calendarDayOf(file.createdOn) as string }
+  const rubric = (id: string) => /^S20\.G00\.05\.\d{3},'(.*)'$/m.exec(file.content.split(/\r?\n/).find((l) => l.startsWith(`${id},`)) ?? '')?.[1] ?? ''
+  const day = rubric('S20.G00.05.007')
+  return { orderNumber: Number(rubric('S20.G00.05.004')), createdOn: `${day.slice(4, 8)}-${day.slice(2, 4)}-${day.slice(0, 2)}` }
+}
+
+/** Real exports only: a test file is not a declaration (S10.G00.00.005 01). */
+export const REAL = { direction: 'export', test: false, NOT: { content: { contains: "S10.G00.00.005,'01'" } } } as const
+
+export async function exportDsn(companyId: string, query: { month: string; test?: boolean | string }, options: { now?: Date } = {}): Promise<DsnExport> {
+  const { month, test } = ExportDsnQuerySchema.parse({ month: query.month, test: String(query.test ?? 'false') })
+  const firstDay = isoDateToUtc(`${month}-01`)
+  const { input, employer, period } = await monthlyInputOf(companyId, month)
+  const today = parisIsoDay(options.now ?? new Date())
+
+  // A month already declared: the new file replaces the last one sent (annule et remplace intégral), until the day before its due date.
+  const sent = await prisma.dsnFile.findFirst({ where: { companyId, month: firstDay, kind: 'monthly', ...REAL }, orderBy: { createdAt: 'desc' }, select: { id: true, orderNumber: true, createdOn: true, content: true } })
+  if (sent && !test) {
+    const until = monthlyReplaceableUntil(month, period.headcount, calendarDayOf(period.paymentDate))
+    if (until && today > until) throw new ConflictError(`La DSN de ${month} a déjà été déposée et ne se remplace plus après le ${formatIsoDateFr(until)} (veille de son échéance) : la correction se fait dans la paie d’un mois suivant.`)
+  }
+  const replaces = sent ? declarationOf(sent) : null
+  const orderNumber = await nextOrderNumber(companyId)
+  const output = writeDsn({ ...input, test, orderNumber, createdOn: today, replaces, employer })
+  const warnings = replaces
+    ? [`Annule et remplace intégral de la DSN n° ${replaces.orderNumber} du ${formatIsoDateFr(replaces.createdOn)} : vérifiez qu’elle a bien reçu son certificat de conformité, sinon déposez une DSN normale.`, ...output.warnings]
+    : output.warnings
+
+  await prisma.dsnFile.create({
+    data: { companyId, month: firstDay, direction: 'export', kind: 'monthly', declarationType: replaces ? DECLARATION_TYPE.replace : DECLARATION_TYPE.normal, orderNumber, createdOn: isoDateToUtc(today), test, replacesId: sent?.id ?? null, fileName: replaces ? output.fileName.replace(/\.dsn$/, `_remplace_${replaces.orderNumber}.dsn`) : output.fileName, content: output.content },
+    select: { id: true },
+  })
   // A test file is not the declaration of the month: only a real one lets the month close.
   if (!test) await prisma.payrollPeriod.update({ where: { companyId_month: { companyId, month: firstDay } }, data: { dsnExportedAt: new Date() }, select: { id: true } })
-  await writeAuditLog('info', `DSN ${month} exported`, { action: 'EXPORT_DSN', companyId, metadata: { month, test, payslips: view.payslips.length } })
-  return { file: { content: latin1Bytes(output.content), fileName: output.fileName, contentType: DSN_CONTENT_TYPE }, warnings: output.warnings }
+  await writeAuditLog('info', `DSN ${month} exported`, { action: 'EXPORT_DSN', companyId, metadata: { month, test, payslips: input.payslips.length, replaces: replaces?.orderNumber ?? null } })
+  return { file: { content: latin1Bytes(output.content), fileName: replaces ? output.fileName.replace(/\.dsn$/, `_remplace_${replaces.orderNumber}.dsn`) : output.fileName, contentType: DSN_CONTENT_TYPE }, warnings }
 }
 
 /** The payment of a contract: the one naming its number, else the only or the last one. */

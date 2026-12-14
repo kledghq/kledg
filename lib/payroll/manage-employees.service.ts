@@ -39,6 +39,12 @@ export interface EmployeeContractView {
   idcc: string | null
   fixedTermReason: string | null
   endReason: string | null
+  /** The end of the contract as its signalement declares it (S21.G00.62 and 63). */
+  noticeType: string | null
+  noticeStartDate: string | null
+  noticeEndDate: string | null
+  endNotifiedOn: string | null
+  lastPaidDay: string | null
 }
 
 export interface EmployeeView {
@@ -75,7 +81,7 @@ export const EMPLOYEE_SELECT = {
   postalCode: true,
   city: true,
   contracts: {
-    select: { id: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, withholdingRateId: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, endReason: true, fixedTermReason: true },
+    select: { id: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, withholdingRateId: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, endReason: true, fixedTermReason: true, noticeType: true, noticeStartDate: true, noticeEndDate: true, endNotifiedOn: true, lastPaidDay: true },
     orderBy: { startDate: 'desc' as const },
     take: 20,
   },
@@ -116,6 +122,11 @@ export function toEmployeeView(row: Row): EmployeeView {
       idcc: c.idcc,
       endReason: c.endReason,
       fixedTermReason: c.fixedTermReason,
+      noticeType: c.noticeType,
+      noticeStartDate: calendarDayOf(c.noticeStartDate),
+      noticeEndDate: calendarDayOf(c.noticeEndDate),
+      endNotifiedOn: calendarDayOf(c.endNotifiedOn),
+      lastPaidDay: calendarDayOf(c.lastPaidDay),
     })),
   }
 }
@@ -181,7 +192,7 @@ export async function updateEmployee(companyId: string, input: UpdateEmployeeBod
   await prisma.$transaction(async (tx) => {
     await tx.employee.update({ where: { id: employeeId }, data: { ...identity, birthDate: day(birthDate) } }).catch(nirConflict)
     if (!contract) return
-    const { contractId, endDate, monthlyGrossCents, officerDeathCover, ...fields } = contract
+    const { contractId, endDate, monthlyGrossCents, officerDeathCover, noticeStartDate, noticeEndDate, endNotifiedOn, lastPaidDay, ...fields } = contract
     const current = await tx.employmentContract.findFirst({ where: { id: contractId, companyId, employeeId }, select: { kind: true, startDate: true } })
     if (!current) throw new NotFoundError('Contrat introuvable')
     if (endDate && endDate < (calendarDayOf(current.startDate) as string)) throw new ValidationError('La date de fin précède la date d’embauche')
@@ -189,7 +200,15 @@ export async function updateEmployee(companyId: string, input: UpdateEmployeeBod
     await tx.employmentContract.update({
       where: { id: contractId },
       // The death cover is a choice of a mandat social only: ignored on another contract.
-      data: { ...fields, officerDeathCover: current.kind === 'corporate_officer' ? officerDeathCover : undefined, endDate: day(endDate), monthlyGross: monthlyGrossCents === undefined ? undefined : centsToDecimal(monthlyGrossCents) },
+      data: {
+        ...fields,
+        officerDeathCover: current.kind === 'corporate_officer' ? officerDeathCover : undefined,
+        endDate: day(endDate),
+        noticeStartDate: day(noticeStartDate),
+        noticeEndDate: day(noticeEndDate),
+        endNotifiedOn: day(endNotifiedOn),
+        lastPaidDay: day(lastPaidDay),
+        monthlyGross: monthlyGrossCents === undefined ? undefined : centsToDecimal(monthlyGrossCents) },
     })
   })
   await writeAuditLog('info', 'Employee updated', { action: 'UPDATE_EMPLOYEE', companyId, metadata: { employeeId, contractId: contract?.contractId ?? null } })

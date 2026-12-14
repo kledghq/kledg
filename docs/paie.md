@@ -13,7 +13,7 @@ Pages (groupe « Paie » du menu, `components/layout/nav-config.ts`) :
 | `/<société>/paie/bulletins` | Bulletins d'un mois, chacun vers sa page et son PDF |
 | `/<société>/paie/bulletins/<bulletin>` | Un bulletin sur sa propre page, au modèle de l'arrêté, chaque ligne ouverte sur ses lignes calculées et leurs sources |
 | `/<société>/paie/salaries` | Salariés, président rémunéré et contrats |
-| `/<société>/paie/dsn` | Export de la DSN d'un mois, import des DSN passées |
+| `/<société>/paie/dsn` | Export de la DSN d'un mois, signalements d'arrêt de travail, de reprise et de fin de contrat, import des DSN passées |
 | `/<société>/paie/reglages` | Établissement déclaré, contact DSN, organismes, effectifs |
 
 Le mois d'une page se lit dans l'adresse (`?mois=2026-03`) ; sans lui,
@@ -55,17 +55,20 @@ politiques `kledg_rls_*` ([rls.md](rls.md)) et des contraintes `CHECK` ;
 `20270224090000_payroll_payslip_model` ajoute la date de paiement du mois
 et le choix de la prévoyance des cadres d'un mandataire ;
 `20270306090000_payroll_dsn_exported` ajoute la date d'export de la DSN du
-mois.
+mois ; `20270308090000_payroll_dsn_events` ajoute les arrêts de travail, la
+fin de contrat telle que la signale la DSN et l'identité de chaque DSN
+exportée.
 
 | Table | Contenu |
 |---|---|
 | `employees` | Identité déclarée en DSN : nom, nom d'usage, prénoms, emploi, matricule, NIR (13 caractères, unique par société), naissance (date, lieu, département, pays), adresse |
-| `employment_contracts` | CDI, CDD ou mandat social (`corporate_officer`), cadre, prévoyance des cadres choisie pour un mandataire (`officerDeathCover`), dates, salaire brut mensuel, part du temps plein, taux de prélèvement et identifiant de ce taux dans le compte rendu de la DGFiP (`withholdingRateId`), numéro de contrat, statut conventionnel, PCS-ESE, IDCC, motif de recours d'un CDD, motif de fin |
+| `employment_contracts` | CDI, CDD ou mandat social (`corporate_officer`), cadre, prévoyance des cadres choisie pour un mandataire (`officerDeathCover`), dates, salaire brut mensuel, part du temps plein, taux de prélèvement et identifiant de ce taux dans le compte rendu de la DGFiP (`withholdingRateId`), numéro de contrat, statut conventionnel, PCS-ESE, IDCC, motif de recours d'un CDD, motif de fin, et pour le signalement de fin de contrat le préavis (S21.G00.63 : type, début, fin), la date de notification de la rupture et le dernier jour travaillé et payé (S21.G00.62.003 et 006) |
 | `payroll_settings` | Établissement déclaré et code INSEE de sa commune (`establishmentInseeCode`, versement mobilité), contact DSN, SIRET de l'URSSAF et du groupe AGIRC-ARRCO, IBAN prélevé, code risque AT, contrat de prévoyance des cadres (référence, code de l'organisme, délégataire), effectifs des cinq années précédentes |
 | `payroll_periods` | Mois de paie : source (`kledg` calculé ou `dsn` importé), statut (`open`, `closed`), saisies du mois, date de paiement (`paymentDate`, vide : dernier jour du mois), dernier export de la DSN hors fichier de test (`dsnExportedAt`, effacé quand le mois est recalculé) |
 | `pay_elements` | Éléments variables d'un contrat pour un mois : absences (heures et jours), heures supplémentaires par semaine, prime, avantage en nature, acompte, congés pris, indemnité de fin de CDD due |
 | `payslips` | Bulletin d'un contrat pour un mois : totaux en `Decimal(15,2)` et `detail` (rubriques, lignes avec version et sources, cumuls de l'année, notes) |
-| `dsn_files` | DSN importées et exportées, gardées telles quelles |
+| `work_stoppages` | Arrêt de travail d'un contrat : motif (S21.G00.60.001), dernier jour travaillé, fin prévisionnelle, date à laquelle l'employeur l'a connu, date de l'accident, subrogation et ses dates, reprise anticipée et son motif |
+| `dsn_files` | DSN importées et exportées, gardées telles quelles, jamais supprimées : nature (`kind` : `monthly`, `work_stoppage`, `work_return`, `end_of_contract`), type (S20.G00.05.002), numéro d'ordre et date du fichier (S20.G00.05.004 et 007), fichier de test, DSN remplacée (`replacesId`), contrat ou arrêt signalé |
 
 ## Calcul d'un bulletin
 
@@ -188,6 +191,13 @@ importée rend la nature `80` en mandat social.
   posé par un export qui n'est pas un fichier de test) : la DSN est due
   avec la paie du mois (CSS, art. L133-5-3). Un mois clos ne change plus,
   une correction passe par un mois suivant.
+- `reopenPayPeriod` rouvre le dernier mois clos calculé dans Kledg tant que
+  sa DSN peut être remplacée (jusqu'à la veille de son échéance, voir
+  plus bas) : recalculé, le mois efface `dsnExportedAt` ; la DSN exportée
+  ensuite remplace celle déposée ; une écriture de paie validée se
+  contre-passe avant d'en préparer une nouvelle. Les fichiers déjà
+  exportés restent dans `dsn_files`. Après l'échéance, la correction passe
+  par la paie d'un mois suivant.
 - `deletePayPeriod` supprime les bulletins du dernier mois ouvert.
 
 ## Écriture de paie
@@ -280,6 +290,49 @@ obligatoire avec le type 01 selon le contrôle CCH-11), saisi sur le
 contrat ou repris d'une DSN importée. Le
 fichier compte ses lignes en S90.
 
+**Annule et remplace** (cahier technique §1.4.3.3) : une DSN mensuelle
+exportée de nouveau après une DSN réelle du même mois est de type `03`
+(annule et remplace intégral) et désigne la DSN remplacée en
+S20.G00.05.006 : date de son fichier (JJMMAAAA) suivie de son numéro
+d'ordre. Elle se dépose jusqu'à minuit, heure de Paris, la veille de
+l'échéance de la DSN (`monthlyReplaceableUntil`, `deadline.ts` :
+l'échéance vient de `dsnDeadline` de `@kledg/law`, la veille est une règle
+du cahier technique, `MONTHLY_REPLACEMENT_DAYS_BEFORE_DUE` dans
+`codes.ts`) ; après, l'export réel est refusé. La DSN remplacée doit avoir
+reçu son certificat de conformité : Kledg le rappelle en avertissement. Le
+numéro d'ordre (S20.G00.05.004) compte toutes les DSN exportées par la
+société, donc unique quel que soit le mois.
+
+**Signalements d'événement** (`write-signal.ts`, pur ;
+`dsn-events.service.ts`), chacun dans son propre fichier, selon les
+modèles du cahier technique et la colonne de chaque nature dans la table
+d'usage des rubriques :
+
+- arrêt de travail (nature `04`) : entreprise, établissement, individu,
+  contrat, adhésion au contrat de prévoyance d'un cadre couvert, arrêt
+  (S21.G00.60 : motif, dernier jour travaillé, fin prévisionnelle,
+  subrogation et ses dates, date de l'accident pour un accident du
+  travail, de trajet ou une maladie professionnelle, contrôle CCH-11 de
+  S21.G00.60.012) ;
+- reprise anticipée (nature `05`) : le même arrêt avec la date et le motif
+  de la reprise, seulement avant la fin prévisionnelle, sans subrogation ;
+- fin du contrat de travail unique (nature `07`, données de l'attestation
+  employeur) : les blocs du salarié dans la DSN mensuelle du mois de la
+  fin, calculée dans Kledg, sans paiement, bordereau, cotisation
+  d'établissement ni montant net social, et sans les rubriques que la
+  table d'usage interdit pour cette nature (`END_OF_CONTRACT` dans
+  `codes.ts`), avec la fin du contrat (62 : notification, dernier jour
+  travaillé et payé, pas de transaction, mois de la DSN mensuelle qui
+  porte la paie), le préavis (63) et S21.G00.50.020 `01`. La prévoyance
+  d'un cadre (base 31 et code 059) reste dans la DSN mensuelle, son
+  affiliation (S21.G00.78.005) étant interdite dans ce signalement.
+
+Exporté de nouveau, un signalement est de type `03` et remplace le dernier
+déposé pour le même arrêt ou contrat, sans limite de temps (§1.4.3.4). Un
+signalement d'arrêt ou de reprise ne s'annule pas (contrôle CCH-13 de
+S20.G00.05.002) ; celui d'une fin de contrat peut être annulé (type `04`).
+Un arrêt déjà signalé ne se supprime pas.
+
 L'échéance de la DSN du mois (`dsnDeadline`, CSS, art. R133-14 et R243-6)
 s'affiche avec le mois dès qu'un effectif est saisi : le 5 du mois suivant
 à partir de 50 salariés, le 15 sinon, reportée après un samedi, un
@@ -330,6 +383,9 @@ cotisations que s'il avait suivi deux mois calculés.
 | `GET /api/companies/[id]/payroll/months` | Mois de la paie avec leur statut, et le mois à traiter |
 | `GET`, `PUT`, `DELETE /api/companies/[id]/payroll/periods?month=2026-03` | Mois : lecture, calcul, suppression |
 | `POST /api/companies/[id]/payroll/periods/close` | Clôture d'un mois |
+| `POST /api/companies/[id]/payroll/periods/reopen` | Réouverture du dernier mois clos, jusqu'à la veille de l'échéance de sa DSN |
+| `GET`, `POST`, `PATCH`, `DELETE /api/companies/[id]/payroll/stoppages` | Arrêts de travail, et fins de contrat à signaler, avec le dernier signalement de chacun |
+| `GET /api/companies/[id]/payroll/dsn/signals?kind=work_stoppage&id=...` | Signalement d'arrêt, de reprise (`work_return`) ou de fin de contrat (`end_of_contract`, `id` du contrat ; `&cancel=true` l'annule), limité comme un export |
 | `GET /api/companies/[id]/payroll/payslips?payslipId=...` | Bulletin PDF (limité comme un export) ; `&format=json` : le bulletin pour sa page |
 | `GET /api/companies/[id]/payroll/dsn?month=2026-03&test=true` | DSN du mois (limitée comme un export) |
 | `POST /api/companies/[id]/payroll/dsn` | Import d'une DSN (limité comme un import) |
@@ -342,8 +398,9 @@ d'audit ne garde que des identifiants et des nombres.
 Par le serveur MCP ([mcp.md](mcp.md)) : `get_payroll` et
 `export_payroll_file` en lecture ; `create_employee`, `update_employee`,
 `save_payroll_settings`, `save_pay_elements`, `compute_pay_period`,
-`delete_pay_period` et `prepare_payroll_entry` en brouillons ;
-`close_pay_period` et `import_dsn` en contrôle total, approuvés dans Kledg
+`delete_pay_period`, `prepare_payroll_entry`, `save_work_stoppage`,
+`update_work_stoppage` et `delete_work_stoppage` en brouillons ;
+`close_pay_period`, `reopen_pay_period` et `import_dsn` en contrôle total, approuvés dans Kledg
 en mode validation.
 
 ## Limites
@@ -359,11 +416,16 @@ en mode validation.
 - mandataire social : cumul avec un contrat de travail, fin de mandat
   (aucun motif de fin propre au mandat relevé dans le cahier technique) ;
 - minima et méthodes des conventions collectives ;
-- sorties : solde de tout compte, attestation France Travail, DSN
-  d'événement ;
+- sorties : solde de tout compte ; signalement de fin de contrat d'un
+  intérimaire, d'un salarié pris en charge par l'AGS, ou d'un contrat qui
+  finit après d'autres contrats du même mois ;
+- délais des signalements d'événement : en attente de `@kledg/law`
+  (signalement d'arrêt, de reprise anticipée, de fin de contrat), hors du
+  calendrier des échéances ;
 - DSN : versement mobilité additionnel ou de plusieurs communes, paiement
-  à l'organisme de prévoyance (blocs 20 et 55), DSN annule et remplace,
-  fractions.
+  à l'organisme de prévoyance (blocs 20 et 55), fractions, DSN « annule »
+  sans remplacement d'une DSN mensuelle (le cahier technique ne le permet
+  pas), IBAN de l'employeur subrogé dans le signalement d'arrêt.
 
 ## Règles manquantes dans `@kledg/law`
 
