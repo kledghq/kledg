@@ -53,7 +53,7 @@ le demande :
 
 Migration `20270217090000_payroll`, sept tables de société avec leurs
 politiques `kledg_rls_*` ([rls.md](rls.md)) et des contraintes `CHECK` ;
-`20270219090000_payroll_payslip_model` ajoute la date de paiement du mois
+`20270224090000_payroll_payslip_model` ajoute la date de paiement du mois
 et le choix de la prévoyance des cadres d'un mandataire.
 
 | Table | Contenu |
