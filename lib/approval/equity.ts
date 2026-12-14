@@ -35,7 +35,7 @@
  * Pure: no database, no clock. Server side only (it imports @kledg/law).
  */
 
-import { equityBelowHalfCapital as equityRule, minimumShareCapital } from '@kledg/law'
+import { equityBelowHalfCapital as equityRule, equityBelowHalfCapitalRules, minimumShareCapital } from '@kledg/law'
 
 import { addMonthsEom } from '@/lib/deadlines/engine'
 import { addIsoDays } from '@/lib/utils/date'
@@ -132,12 +132,12 @@ const euros = (cents: number) =>
   (cents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/\u202f/g, '\u00a0') + '\u00a0€'
 
 /**
- * Closes of the exercices from the one the approval falls in: [0] the
- * exercice in which the losses are noted, [2] the second one after it, [4]
- * the second one after that. Exercices Kledg does not hold are assumed to
- * last twelve months; `known` counts the closes that come from held years.
+ * Closes of the exercices from the one the approval falls in: closeAt(0) is
+ * the exercice in which the losses are noted, closeAt(n) the n-th one after
+ * it. Exercices Kledg does not hold are assumed to last twelve months;
+ * `known` counts the exercices after the noted one that come from held years.
  */
-function closesFromApproval(fiscalYear: YearSpan, following: readonly YearSpan[], approvalDay: string | null): { closes: string[]; known: number } {
+function closesFromApproval(fiscalYear: YearSpan, following: readonly YearSpan[], approvalDay: string | null): { closeAt: (index: number) => string; known: number } {
   const held = [...following].filter((y) => y.endDate > fiscalYear.endDate).sort((a, b) => a.endDate.localeCompare(b.endDate))
   const ends = held.map((y) => y.endDate)
   let last = ends.at(-1) ?? fiscalYear.endDate
@@ -151,19 +151,28 @@ function closesFromApproval(fiscalYear: YearSpan, following: readonly YearSpan[]
   // The approval follows the closing: the exercice after this one at the earliest
   let noted = 0
   while (approvalDay !== null && endAt(noted) < approvalDay && noted < 50) noted++
-  return { closes: [0, 1, 2, 3, 4].map((i) => endAt(noted + i)), known: Math.max(0, held.length - noted) }
+  return { closeAt: (index: number) => endAt(noted + index), known: Math.max(0, held.length - noted) }
 }
 
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
 
 const MONTH_COUNT_WORDS: Record<number, string> = { 2: 'deux', 3: 'trois', 4: 'quatre', 5: 'cinq', 6: 'six' }
 
+/** "deuxième exercice": the rank of an exercice after another, in words. */
+const ordinal = (n: number) => ({ 1: 'premier', 2: 'deuxième', 3: 'troisième', 4: 'quatrième' } as Record<number, string>)[n] ?? `${n}e`
+
 /** The alert when the equity is below half the share capital; null otherwise, or when the rule does not apply or the capital is unknown. */
 export function equityBelowHalfCapital(input: EquityInput): EquityAlert | null {
   const ruleForm = input.form ? RULE_FORM[input.form] : undefined
   if (!input.form || !ruleForm || input.capitalCents === null || input.capitalCents <= 0) return null
   const readOn = input.approvedOn ?? input.expectedApprovalOn ?? addIsoDays(input.fiscalYear.endDate, 1)
-  const { closes, known } = closesFromApproval(input.fiscalYear, input.followingYears ?? [], input.approvedOn)
+  const { closeAt, known } = closesFromApproval(input.fiscalYear, input.followingYears ?? [], input.approvedOn)
+  // How many exercices after the noted one the equity is restored by and the capital reduced by, the delay to decide and
+  // the threshold as a share of the balance sheet total (equityBelowHalfCapitalRules, read on the approval day)
+  const figures = equityBelowHalfCapitalRules({ asOf: readOn, form: ruleForm })
+  if (!figures.applicable) throw new RangeError(`No version of Code de commerce art. ${ruleForm === 'SARL' ? 'L223-42' : 'L225-248'} on ${readOn}`)
+  const restoreIndex = figures.restoreByExercice
+  const reduceIndex = restoreIndex + (figures.capitalReduction?.reduceByExercice ?? 0)
   // Minimum capital of an SA (L224-2), the floor of its capital threshold (R225-166-1, b); none for an SAS (L227-1)
   const minimum = input.form === 'SA' ? minimumShareCapital({ asOf: readOn, form: 'SA', shareCapitalCents: input.capitalCents }) : null
   if (minimum && !minimum.applicable) throw new RangeError(`No version of Code de commerce art. L224-2 on ${readOn}`)
@@ -173,7 +182,7 @@ export function equityBelowHalfCapital(input: EquityInput): EquityAlert | null {
     form: ruleForm,
     equityCents: input.equityCents,
     shareCapitalCents: input.capitalCents,
-    lossesNotedYearEnd: closes[0],
+    lossesNotedYearEnd: closeAt(0),
     inSafeguardOrReceivership: input.inSafeguardOrReceivership ?? false,
     ...(input.totalAssetsCents != null && { totalAssetsCents: input.totalAssetsCents }),
     ...(minimumCents !== null && { minimumCapitalCents: minimumCents }),
@@ -183,41 +192,40 @@ export function equityBelowHalfCapital(input: EquityInput): EquityAlert | null {
   if (!rule.applies) return null
   const halfCapitalCents = Math.ceil(input.capitalCents / 2)
   const decisionDeadline = input.approvedOn ? rule.decisionDeadline : null
-  // The losses are noted when the accounts are approved, during the next exercice: two exercices after that one. The law
-  // counts twelve-month exercices from the one the losses are noted in (rule.restoreBy, rule.capitalReduction.reduceBy):
-  // its dates when Kledg holds no exercice after that one, the closes of the exercices Kledg holds otherwise
-  const restoreByAssumed = known < 3
-  const reduceByAssumed = known < 5
+  // The losses are noted when the accounts are approved, during the next exercice. The law counts twelve-month exercices
+  // from the one the losses are noted in (rule.restoreBy, rule.capitalReduction.reduceBy): its dates when Kledg holds no
+  // exercice after that one, the closes of the exercices Kledg holds otherwise, as many exercices on as the law says
+  const restoreByAssumed = known < restoreIndex + 1
+  const reduceByAssumed = known < reduceIndex + 1
   const lawDates = known <= 1
-  const restoreBy = lawDates ? rule.restoreBy : closes[2]
-  // Al. 4 only exists in the version in force from 2023-03-11
-  const reductionVersion = rule.version.includes('2023')
+  const restoreBy = lawDates ? rule.restoreBy : closeAt(restoreIndex)
+  // Al. 4 (capital reduction) only in the versions that have it (from 2023-03-11)
+  const reductionVersion = figures.capitalReduction !== null
   const capitalReduction: EquityCapitalReduction | null = reductionVersion
     ? {
         thresholdCents: rule.capitalReduction?.thresholdCents ?? null,
         capitalAboveThreshold: rule.capitalReduction?.capitalAboveThreshold ?? null,
-        reduceBy: lawDates && rule.capitalReduction ? rule.capitalReduction.reduceBy : closes[4],
+        reduceBy: lawDates && rule.capitalReduction ? rule.capitalReduction.reduceBy : closeAt(reduceIndex),
       }
     : null
-  // Without the approval day, the delay the law counts from the expected one (rule.decisionDeadline), in months
-  const decisionMonths = (Number(rule.decisionDeadline.slice(0, 4)) - Number(readOn.slice(0, 4))) * 12 + Number(rule.decisionDeadline.slice(5, 7)) - Number(readOn.slice(5, 7))
   const decision = decisionDeadline
     ? `au plus tard le ${decisionDeadline.split('-').reverse().join('/')}`
-    : `dans les ${MONTH_COUNT_WORDS[decisionMonths] ?? String(decisionMonths)} mois qui suivent l'approbation des comptes`
+    : `dans les ${MONTH_COUNT_WORDS[figures.decisionMonths] ?? String(figures.decisionMonths)} mois qui suivent l'approbation des comptes`
   const minimumText = minimumCents ? `le capital minimal de ${minimumCents % 100 === 0 ? euros(minimumCents).replace(/,00(?=\u00a0€$)/, '') : euros(minimumCents)} s’il est plus élevé` : null
+  const share = `${String(figures.capitalReduction?.totalAssetsSharePercent ?? '').replace('.', ',')}\u00a0%`
   const threshold =
     capitalReduction?.thresholdCents != null
-      ? `${euros(capitalReduction.thresholdCents)}, soit 1\u00a0% du total du bilan${minimumText ? ` ou ${minimumText}` : ''}`
-      : `1\u00a0% du total du bilan de la dernière clôture${minimumText ? `, ou ${minimumText}` : ''}`
+      ? `${euros(capitalReduction.thresholdCents)}, soit ${share} du total du bilan${minimumText ? ` ou ${minimumText}` : ''}`
+      : `${share} du total du bilan de la dernière clôture${minimumText ? `, ou ${minimumText}` : ''}`
   const reduction =
     capitalReduction && capitalReduction.capitalAboveThreshold !== false
-      ? ` Si les capitaux propres ne sont toujours pas reconstitués à cette date et que le capital social dépasse alors le seuil fixé par décret (${threshold}), il doit être ramené à ce seuil au plus tard à la clôture du deuxième exercice suivant (le ${frDay(capitalReduction.reduceBy)}${reduceByAssumed ? ' pour des exercices de douze mois' : ''}).`
+      ? ` Si les capitaux propres ne sont toujours pas reconstitués à cette date et que le capital social dépasse alors le seuil fixé par décret (${threshold}), il doit être ramené à ce seuil au plus tard à la clôture du ${ordinal(figures.capitalReduction?.reduceByExercice ?? 0)} exercice suivant (le ${frDay(capitalReduction.reduceBy)}${reduceByAssumed ? ' pour des exercices de douze mois' : ''}).`
       : ''
   const message =
     `Les capitaux propres (${euros(input.equityCents)}) sont inférieurs à la moitié du capital social (${euros(halfCapitalCents)}). ` +
     `Les associés doivent décider ${decision} s'il y a lieu à dissolution anticipée de la société, et cette décision est publiée. ` +
     `Sans dissolution, les capitaux propres doivent être reconstitués à hauteur de la moitié du capital, ou le capital réduit, ` +
-    `au plus tard à la clôture du deuxième exercice suivant (le ${restoreBy.split('-').reverse().join('/')}${restoreByAssumed ? ' pour des exercices de douze mois' : ''}).` +
+    `au plus tard à la clôture du ${ordinal(restoreIndex)} exercice suivant (le ${restoreBy.split('-').reverse().join('/')}${restoreByAssumed ? ' pour des exercices de douze mois' : ''}).` +
     reduction
   return {
     equityCents: input.equityCents,

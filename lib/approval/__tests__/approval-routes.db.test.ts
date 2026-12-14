@@ -175,6 +175,8 @@ describe.skipIf(!available)('approval of the accounts routes', () => {
     expect(view.saved).toBeNull()
     expect(view.pack.regime).toMatchObject({ form: 'SARL', officerTitle: { singular: 'gérant' } })
     expect(view.pack.resultCents).toBe(5_000_000)
+    // Chiffre d'affaires net of the size test: the credit of 706, a poste ProductionVendue of incomeStatementPlacement (PCG art. 821-2)
+    expect(view.context.figures.revenueCents).toBe(8_000_000)
     // L232-10: 5 % of the profit, capped at a tenth of the 10 000 € capital booked in 101.
     expect(view.pack.plan.legalReserveCents).toBe(100_000)
     expect(view.context.company.address).toBe('2 rue Neuve, 69001 Lyon')

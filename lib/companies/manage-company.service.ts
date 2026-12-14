@@ -24,7 +24,7 @@ import { parseLogoInput } from './logo'
 import { companySlugFromChoice } from './slug'
 import { legalIdentifierTaken } from './identifiers'
 import { assertMicroRegimeAllowed } from './tax-regimes'
-import { hasSirenForm, isValidVatNumber, normalizeVatNumber } from '@/lib/tiers/identifiers'
+import { hasSirenForm, isValidVatNumber, normalizeVatNumber, sireneFormMessages } from '@/lib/tiers/identifiers'
 
 /** A whole number or a decimal string, as forms send them; '' and null clear the value. */
 const numberInput = z.union([z.number(), z.string(), z.null()]).optional()
@@ -40,7 +40,7 @@ export const UpdateCompanySchema = z.object({
   siren: z
     .string()
     .transform((value) => value.replace(/\s+/g, ''))
-    .pipe(z.string().refine(hasSirenForm, 'Le SIREN compte exactement 9 chiffres.'))
+    .pipe(z.string().refine(hasSirenForm, sireneFormMessages().siren))
     .optional(),
   /** Numéro de TVA intracommunautaire: checked against the SIREN in updateCompany. */
   vatNumber: optionalText(20),

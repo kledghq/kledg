@@ -56,6 +56,18 @@ describe('grant financing a depreciable asset (PCG art. 312-1)', () => {
     expect(transferDueCents(terms, fy(2028), { grantYear: 2026, asset: sold }, 1_200_000)).toBe(1_800_000)
   })
 
+  it('adds back the grant at the rhythm of the depreciation, and the rest in the year of the sale (investmentGrantShare, CGI art. 42 septies)', () => {
+    const terms: GrantTerms = { amountCents: 3_000_000, spreading: 'ASSET', grantedOn: '2026-01-15', durationYears: null }
+    const held = { depreciable: true, baseCents: 10_000_000, depreciatedCents: 3_333_333, disposed: false }
+    expect(taxCumulativeTransferCents(terms, fy(2027), { grantYear: 2026, asset: held })).toBe(1_000_000)
+    expect(taxTransferGapCents(terms, fy(2027), fy(2026), { grantYear: 2026, asset: held })).toBe(0)
+    const sold = { ...held, disposed: true }
+    expect(taxCumulativeTransferCents(terms, fy(2028), { grantYear: 2026, asset: sold, disposalYear: 2028 })).toBe(3_000_000)
+    expect(taxCumulativeTransferCents(terms, fy(2026), { grantYear: 2026, asset: null })).toBe(0)
+    const linear: GrantTerms = { amountCents: 1_200_000, spreading: 'LINEAR', grantedOn: '2026-01-01', durationYears: 4 }
+    expect([2026, 2029, 2030].map((y) => taxCumulativeTransferCents(linear, fy(y), { grantYear: 2026 }))).toEqual([300_000, 1_200_000, 1_200_000])
+  })
+
   it('transfers nothing before the grant, nor without the asset', () => {
     const terms: GrantTerms = { amountCents: 3_000_000, spreading: 'ASSET', grantedOn: '2027-02-01', durationYears: null }
     const asset = { depreciable: true, baseCents: 10_000_000, depreciatedCents: 2_000_000, disposed: false }

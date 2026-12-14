@@ -103,7 +103,7 @@
  */
 
 import type { ReverseChargeKind } from './reverse-charge'
-import { vatDeductionRule, vatDueRule } from '@kledg/law'
+import { vatAccountsFor, vatDeductionRule, vatDueRule, type VatAccountKind } from '@kledg/law'
 import { ValidationError } from '@/lib/accounting/errors'
 import { allocateCents, formatVatRate, vatOnBaseCents, type VatBreakdownRow } from './amounts'
 
@@ -343,6 +343,32 @@ const REVERSE_CHARGE_LABELS: Record<ReverseChargeKind, string> = {
   DOMESTIC: 'opération dont l’acheteur est redevable',
 }
 
+/**
+ * The kind of VAT account each key posts to, for the side vatAccountsFor of
+ * @kledg/law gives it (PCG art. 1214-44): deductible VAT debited (4456),
+ * collected and self-assessed VAT due credited (4457, 4452). The pending
+ * subdivisions of 4457 and 4458 Kledg opens follow the VAT they wait for.
+ */
+const VAT_KIND: Record<VatAccountKey, VatAccountKind> = {
+  deductible: 'deductibleGoodsAndServices',
+  deductibleFixedAssets: 'deductibleFixedAssets',
+  deductiblePending: 'deductibleGoodsAndServices',
+  deductibleFixedAssetsPending: 'deductibleFixedAssets',
+  collected: 'collected',
+  collectedPending: 'collected',
+  collectedOss: 'collected',
+  selfAssessedDue: 'intraCommunityDue',
+  selfAssessedForeignServices: 'reverseChargePayable',
+  selfAssessedDomestic: 'reverseChargePayable',
+}
+
+/** Side of a VAT line of an invoice (vatAccountsFor), the other one on a credit note (type 381). */
+function vatSideOf(key: VatAccountKey, creditNote: boolean): 'debit' | 'credit' {
+  const side = vatAccountsFor(VAT_KIND[key]).side
+  if (!side) throw new Error(`PCG art. 1214-44 gives no side for ${VAT_KIND[key]}`)
+  return (side === 'debit') !== creditNote ? 'debit' : 'credit'
+}
+
 const KEY_ORDER: VatAccountKey[] = ['deductible', 'deductibleFixedAssets', 'deductiblePending', 'deductibleFixedAssetsPending', 'collected', 'collectedPending', 'collectedOss', 'selfAssessedDue', 'selfAssessedForeignServices', 'selfAssessedDomestic']
 
 export function planInvoiceEntry(input: PlanInput): PostingPlan {
@@ -370,11 +396,15 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
   if (input.typeCode === DEPOSIT_INVOICE_TYPE && input.ossCountry) throw new ValidationError('Kledg ne comptabilise pas une facture d’acompte taxée dans un autre État membre (guichet unique).')
   // Sides of a purchase invoice; a sale and a credit note swap them.
   // LAW-MISSING: the side of 401/404 (credited) and of the class 6/2 counterpart (debited) on a purchase invoice, of 411 (debited) and 70 (credited) on a sale, and their reversal on a credit note (PCG art. 1214-40, 1214-41): purchaseInvoiceAccounts/salesInvoiceAccounts return the accounts, not the sides
-  const swap = (input.direction === 'SALE') !== (input.typeCode === '381')
+  const creditNote = input.typeCode === '381'
+  const swap = (input.direction === 'SALE') !== creditNote
   const side = (cents: number, purchaseSide: 'debit' | 'credit'): Pick<PlannedLine, 'debitCents' | 'creditCents'> => {
     const debit = (purchaseSide === 'debit') !== swap
     return debit ? { debitCents: cents, creditCents: 0 } : { debitCents: 0, creditCents: cents }
   }
+  // The VAT lines take their side from @kledg/law (vatAccountsFor, PCG art. 1214-44), reversed on a credit note
+  const vatSide = (cents: number, key: VatAccountKey): Pick<PlannedLine, 'debitCents' | 'creditCents'> =>
+    vatSideOf(key, creditNote) === 'debit' ? { debitCents: cents, creditCents: 0 } : { debitCents: 0, creditCents: cents }
 
   // Lines excluding tax; each line also carries its share of the VAT the buyer cannot deduct.
   const extraVat = new Array<number>(input.lines.length).fill(0)
@@ -410,7 +440,7 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
       if (key === 'deductibleFixedAssetsPending') pendingFixedAssetsVatCents += amounts[k]
       vatLines.push({
         accountId,
-        ...side(amounts[k], 'debit'),
+        ...vatSide(amounts[k], key),
         description: `${input.description}, TVA ${key === 'collectedOss' ? `${input.ossCountry} ` : ''}${formatVatRate(row.vatRateBp)}${key === 'collectedPending' ? ' en attente d’encaissement' : key === 'deductiblePending' ? ' en attente de paiement' : key === 'deductibleFixedAssetsPending' ? ' sur immobilisations en attente de paiement' : key === 'collectedOss' ? ' (guichet unique)' : ''}`,
         vat: key,
       })
@@ -425,14 +455,14 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
     const separate = input.reverseCharge.separate === true
     const target = separate ? vatDueLines : vatLines
     const label = `${input.description}, TVA autoliquidée ${formatVatRate(input.reverseCharge.rateBp)}, ${REVERSE_CHARGE_LABELS[input.reverseCharge.kind]}`
-    const push = (key: VatAccountKey, cents: number, purchaseSide: 'debit' | 'credit', suffix: string) => {
+    const push = (key: VatAccountKey, cents: number, suffix: string) => {
       if (cents === 0) return
       const accountId = input.vatAccounts[key]
       if (!accountId) throw new ValidationError('Compte de TVA introuvable pour cette facture.')
-      target.push({ accountId, ...side(cents, purchaseSide), description: `${label}${suffix}`, vat: key })
+      target.push({ accountId, ...vatSide(cents, key), description: `${label}${suffix}`, vat: key })
     }
-    push('deductible', vat.otherCents, 'debit', ', déductible')
-    push('deductibleFixedAssets', vat.fixedAssetsCents, 'debit', ', déductible sur immobilisations')
+    push('deductible', vat.otherCents, ', déductible')
+    push('deductibleFixedAssets', vat.fixedAssetsCents, ', déductible sur immobilisations')
     if (separate) {
       // The part the company cannot deduct is a cost of each line, booked with the VAT
       vat.costCents.forEach((cents, i) => {
@@ -441,7 +471,7 @@ export function planInvoiceEntry(input: PlanInput): PostingPlan {
     } else {
       vat.costCents.forEach((cents, i) => (extraVat[i] += cents))
     }
-    push(selfAssessedDueKey(input.reverseCharge), vat.dueCents, 'credit', ', due')
+    push(selfAssessedDueKey(input.reverseCharge), vat.dueCents, ', due')
   }
 
   const lines: PlannedLine[] = [
