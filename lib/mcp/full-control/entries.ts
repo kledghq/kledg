@@ -9,7 +9,7 @@
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { deleteDraftEntry, reverseEntry, updateAccountingEntry, validateEntries } from '@/lib/accounting/services'
-import { nextDefinitiveEntryNumber } from '@/lib/accounting/services/generate-next-entry-number.service'
+import { followingEntryNumber, nextDefinitiveEntryNumber } from '@/lib/accounting/services/generate-next-entry-number.service'
 import { fiscalYearContaining, GUARDED_FISCAL_YEAR_SELECT, isFiscalYearClosed } from '@/lib/accounting/entry-guards'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
@@ -126,7 +126,7 @@ const validateEntriesTool = fullControlTool({
         if (!next.has(row.fiscalYearId)) next.set(row.fiscalYearId, Number(await nextDefinitiveEntryNumber(row.fiscalYearId)))
         const n = next.get(row.fiscalYearId)!
         numberToAssign = String(n)
-        next.set(row.fiscalYearId, n + 1)
+        next.set(row.fiscalYearId, followingEntryNumber(n))
       } else {
         warnings.push(`Écriture ${row.entryNumber} : ${problem}`)
       }

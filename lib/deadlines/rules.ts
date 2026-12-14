@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
+import { accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
@@ -49,6 +49,19 @@ function lawAmount(read: (year: number) => { applicable: boolean; thresholdCents
 const CVAE_DECLARATION_CENTS = lawAmount((year) => cvaeLiability({ year, turnoverCents: 0 }), 'CGI art. 1586 ter')
 const CVAE_INSTALMENT_CENTS = lawAmount((year) => cvaeInstalments({ year, previousYearCvaeCents: 0, referenceCvaeCents: 0 }), 'CGI art. 1679 septies')
 const CFE_INSTALMENT_CENTS = lawAmount((year) => cfeInstalment({ year, previousYearCfeCents: 0 }), 'CGI art. 1679 quinquies')
+/** A rank of a working day of May the latest year held gives (CVAE ends after 2029: the last one). */
+function lawRank(read: (year: number) => number | null, what: string): number {
+  for (let year = summaryYear; year >= summaryYear - 10; year--) {
+    const rank = read(year)
+    if (rank !== null) return rank
+  }
+  throw new Error(`No version of ${what} held by @kledg/law`)
+}
+/** Ranks of the working day after 1 May the CA12 (CIBS art. A161-28), the 1330-CVAE (CGI art. 1586 octies), the 1329-DEF (CGI art. 1679 septies) and the 1447-M (CGI art. 1477) are due on. */
+const CA12_MAY_RANK = lawRank((year) => { const law = simplifiedReturnMayWorkingDayRank({ asOf: `${year}-01-01` }); return law.applicable ? law.rank : null }, 'CIBS art. A161-28')
+const CVAE_1330_MAY_RANK = lawRank((year) => { const law = cvaeDeclarationDue({ year }); return law.applicable ? law.workingDayRank : null }, 'CGI art. 1586 octies')
+const CVAE_1329_DEF_MAY_RANK = lawRank((year) => { const law = cvaeInstalments({ year, previousYearCvaeCents: 0, referenceCvaeCents: 0 }); return law.applicable ? law.settlementWorkingDayRank : null }, 'CGI art. 1679 septies')
+const CFE_1447_M_MAY_RANK = lawRank((year) => { const law = cfeDeclarationsDue({ year }); return law.applicable ? law.changesWorkingDayRank : null }, 'CGI art. 1477')
 /** The acomptes of the simplified regime of the last year that has them (CGI art. 287, 3): their shares and the threshold. */
 function vatInstalmentTerms(): { july: number; december: number; thresholdCents: number } {
   for (let year = summaryYear; year >= summaryYear - 10; year--) {
@@ -287,8 +300,7 @@ const L225_248 = { label: 'Code de commerce, art. L225-248 (SA, et SAS par L227-
 const R223_37 = { label: 'Code de commerce, art. R223-37 (seuil de capital, SARL)', url: `${LEGIFRANCE}LEGIARTI000047883222` }
 const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital, SA et SAS)', url: `${LEGIFRANCE}LEGIARTI000047883225` }
 
-// LAW-MISSING (summaries below): the second working day after 1 May of the CA12, the 1330-CVAE, the 1329-DEF and the 1447-M
-// (vatReturnDueDate, cvaeDeclarationDue, cfeDeclarationsDue return a day, not the rule); 31 January admitted for the 2502
+// LAW-MISSING (summaries below): 31 January admitted for the 2502
 // (payrollTaxAnnualReturnDueDate, a day); the 50 beneficiaries of the DAS2 online form (DGFiP service rule, not law); the end
 // of the CVAE in 2030 (LF 2025 art. 62): no function; CFE 15 December is doctrine (BOI-IF-CFE-40-10)
 
@@ -316,7 +328,7 @@ export const RULES = {
     category: 'tva',
     form: 'CA12',
     summary:
-      `Au réel simplifié, la déclaration annuelle porte sur l'exercice : pour un exercice clos le 31 décembre, CA12 due le deuxième jour ouvré qui suit le 1er mai ; pour un autre exercice, dans les trois mois de la clôture. Le régime simplifié est supprimé au 1er janvier 2027 : la dernière CA12, celle de 2026, est due le 4 mai 2027. Pour un exercice qui ne finit pas le 31 décembre, le régime s'applique jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. La TVA se déclare ensuite sur CA3, trimestrielle par défaut. Quand le régime commence ou cesse un 1er janvier en cours d'exercice, ou qu'aucun exercice n'est clos dans l'année, une déclaration couvre la période depuis le 1er janvier ou jusqu'au 31 décembre (CIBS, art. D162-2). Le régime suppose un chiffre d'affaires sous les seuils des articles L162-4 et L162-5 du CIBS (en 2026, ${euros(RSI_2026.sales.previousYearCents)} pour la vente de biens ou l'hébergement, ${euros(RSI_2026.other.previousYearCents)} pour les autres activités l'année précédente, ${euros(RSI_2026.sales.currentYearCents)} ou ${euros(RSI_2026.other.currentYearCents)} dans l'année).`,
+      `Au réel simplifié, la déclaration annuelle porte sur l'exercice : pour un exercice clos le 31 décembre, CA12 due le ${rankWord(CA12_MAY_RANK)} jour ouvré qui suit le 1er mai ; pour un autre exercice, dans les trois mois de la clôture. Le régime simplifié est supprimé au 1er janvier 2027 : la dernière CA12, celle de 2026, est due le 4 mai 2027. Pour un exercice qui ne finit pas le 31 décembre, le régime s'applique jusqu'à la fin de l'exercice qui comprend le 31 décembre 2026. La TVA se déclare ensuite sur CA3, trimestrielle par défaut. Quand le régime commence ou cesse un 1er janvier en cours d'exercice, ou qu'aucun exercice n'est clos dans l'année, une déclaration couvre la période depuis le 1er janvier ou jusqu'au 31 décembre (CIBS, art. D162-2). Le régime suppose un chiffre d'affaires sous les seuils des articles L162-4 et L162-5 du CIBS (en 2026, ${euros(RSI_2026.sales.previousYearCents)} pour la vente de biens ou l'hébergement, ${euros(RSI_2026.other.previousYearCents)} pour les autres activités l'année précédente, ${euros(RSI_2026.sales.currentYearCents)} ou ${euros(RSI_2026.other.currentYearCents)} dans l'année).`,
     sources: [CGI_287, CGI_287_2027, CIBS_A161_28, CIBS_D162_2, CIBS_L162_4, CIBS_L162_5, CIBS_A162_7, BOI_TVA_RSI, BOI_TVA_RSI_SHIFTED, RSI_ABOLISHED],
   },
   'tva-acompte': {
@@ -395,7 +407,7 @@ export const RULES = {
     category: 'cvae',
     form: '1330-CVAE',
     summary:
-      `La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de ${euros(CVAE_DECLARATION_CENTS)} de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de ${euros(CVAE_ZERO_RATE_BELOW_CENTS)}. Elle est déposée le deuxième jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de 2030 (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de 2029, déposée en 2030.`,
+      `La déclaration de valeur ajoutée et des effectifs 1330-CVAE est obligatoire au-delà de ${euros(CVAE_DECLARATION_CENTS)} de chiffre d'affaires hors taxes, même si la CVAE n'est due qu'au-delà de ${euros(CVAE_ZERO_RATE_BELOW_CENTS)}. Elle est déposée le ${rankWord(CVAE_1330_MAY_RANK)} jour ouvré qui suit le 1er mai, avec 15 jours de plus en cas de télédéclaration. La CVAE est supprimée à partir de 2030 (loi de finances pour 2025)\u00a0: la dernière 1330-CVAE est celle de 2029, déposée en 2030.`,
     sources: [CVAE_PAGE, CVAE_2026, BOI_CVAE_DECLA, LF_2025_ART_62],
   },
   'cvae-acompte': {
@@ -411,7 +423,7 @@ export const RULES = {
     category: 'cvae',
     form: '1329-DEF',
     summary:
-      `Le solde de la CVAE d'une année, ou toute la CVAE en l'absence d'acompte, est payé avec la déclaration de liquidation 1329-DEF au plus tard le deuxième jour ouvré qui suit le 1er mai de l'année suivante. Pas de CVAE sous ${euros(CVAE_ZERO_RATE_BELOW_CENTS)} de chiffre d'affaires, ni quand son montant ne dépasse pas ${euros(CVAE_FRANCHISE_CENTS)}. La taxe additionnelle pour frais de chambres de commerce et d'industrie se liquide sur la même déclaration (${chamberRate(2025)} de la CVAE de 2025, ${chamberRate(2026)} de celle de 2026, ${chamberRate(2027)} de celle de 2027, sauf exonération). La dernière 1329-DEF est celle de 2029.`,
+      `Le solde de la CVAE d'une année, ou toute la CVAE en l'absence d'acompte, est payé avec la déclaration de liquidation 1329-DEF au plus tard le ${rankWord(CVAE_1329_DEF_MAY_RANK)} jour ouvré qui suit le 1er mai de l'année suivante. Pas de CVAE sous ${euros(CVAE_ZERO_RATE_BELOW_CENTS)} de chiffre d'affaires, ni quand son montant ne dépasse pas ${euros(CVAE_FRANCHISE_CENTS)}. La taxe additionnelle pour frais de chambres de commerce et d'industrie se liquide sur la même déclaration (${chamberRate(2025)} de la CVAE de 2025, ${chamberRate(2026)} de celle de 2026, ${chamberRate(2027)} de celle de 2027, sauf exonération). La dernière 1329-DEF est celle de 2029.`,
     sources: [CGI_1679_SEPTIES, CVAE_SECTION, CGI_1586_SEPTIES, CGI_1600, LF_2025_ART_62],
   },
   'cfe-acompte': {
@@ -443,7 +455,7 @@ export const RULES = {
     category: 'cfe',
     form: '1447-M-SD',
     summary:
-      "Quand un élément de la CFE change (surface des locaux, activité, exonération demandée), la déclaration modificative 1447-M-SD est déposée au plus tard le deuxième jour ouvré qui suit le 1er mai. Sans changement, rien à déposer. Kledg la prévoit quand un local est pris ou quitté dans une commune où la société garde un établissement (page Locaux), ou quand le paramètre des changements de CFE est activé.",
+      `Quand un élément de la CFE change (surface des locaux, activité, exonération demandée), la déclaration modificative 1447-M-SD est déposée au plus tard le ${rankWord(CFE_1447_M_MAY_RANK)} jour ouvré qui suit le 1er mai. Sans changement, rien à déposer. Kledg la prévoit quand un local est pris ou quitté dans une commune où la société garde un établissement (page Locaux), ou quand le paramètre des changements de CFE est activé.`,
     sources: [CGI_1477, BOI_CFE_DECLA],
   },
   'ts-releve': {

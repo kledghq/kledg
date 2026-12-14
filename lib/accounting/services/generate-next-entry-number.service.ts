@@ -34,7 +34,9 @@
 import { randomBytes } from 'crypto'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { nextEntryNumber } from '@kledg/law'
 import { isOpeningJournal } from '@/lib/fec/format'
+import { todayParis } from '@/lib/accounting/entry-date'
 
 /**
  * Largest sequence number a fiscal year can reach. Longer numbers are not part
@@ -85,7 +87,17 @@ export async function lockEntryNumbering(
   await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:entry-number:${fiscalYearId}`}))`
 }
 
-// LAW-MISSING: continuous chronological numbering of the entries per fiscal year, number 1 kept for the opening entry, LPF art. A47 A-1, VII 3° and BOI-CF-IOR-60-40-20 § 100 (fecEntryOrder checks a file, not the numbering rule)
+/**
+ * The number after the highest one given in a sequence, 1 for the first
+ * (@kledg/law nextEntryNumber: « séquence continue », LPF art. A47 A-1, VII
+ * and VIII). `asOf`: the day the number is given. Before the version the
+ * library holds (2013), the same rule: one more than the highest.
+ */
+export function followingEntryNumber(highest: number, asOf: string = todayParis(), opening = false): number {
+  const law = nextEntryNumber({ asOf, numbers: highest > 0 ? [highest] : [], openingBalance: opening })
+  return law.applicable ? law.number : Math.max(highest, 0) + 1
+}
+
 /**
  * Next definitive number of a fiscal year: one more than the largest
  * sequence number of its validated entries (index
@@ -102,7 +114,7 @@ export async function nextDefinitiveEntryNumber(
       SELECT max(kledg_entry_sequence("entryNumber")) AS max
       FROM "accounting_entries"
       WHERE "fiscalYearId" = ${fiscalYearId} AND "status" = 'validated' AND "journalId" = ${journal.id}`
-    return `${journal.code}-${Number(row?.max ?? 0) + 1}`
+    return `${journal.code}-${followingEntryNumber(Number(row?.max ?? 0))}`
   }
   const [row] = await db.$queryRaw<Array<{ max: bigint | null; first_free: boolean; opening_expected: boolean }>>`
     SELECT
@@ -122,16 +134,18 @@ export async function nextDefinitiveEntryNumber(
 }
 
 /**
- * The number an entry takes in a global sequence so that the opening entry
- * carries the first one (LPF art. A47 A-1, VII 3°, GAPS 117): while the
- * previous fiscal year, with validated entries, is not closed, its opening
- * entry is still to come, so number 1 is kept for it and the other entries
- * start at 2; the opening entry then takes number 1 when it is free.
+ * The number an entry takes in a global sequence: the one after the highest
+ * (`followingEntryNumber`), except that the opening entry carries the first
+ * one (LPF art. A47 A-1, VII 3°, GAPS 117): while the previous fiscal year,
+ * with validated entries, is not closed, its opening entry is still to come,
+ * so number 1 is kept for it and the other entries start at 2; the opening
+ * entry then takes number 1 when it is free. Reserving number 1 is Kledg's
+ * choice (the article only says the first numbers go to those entries).
  */
-export function openingNumbering(input: { max: number; firstFree: boolean; openingExpected: boolean; opening: boolean }): number {
+export function openingNumbering(input: { max: number; firstFree: boolean; openingExpected: boolean; opening: boolean; asOf?: string }): number {
   if (input.opening && input.firstFree && input.max >= 2) return 1
   if (!input.opening && input.max === 0 && input.openingExpected) return 2
-  return input.max + 1
+  return followingEntryNumber(input.max, input.asOf, input.opening)
 }
 
 /**

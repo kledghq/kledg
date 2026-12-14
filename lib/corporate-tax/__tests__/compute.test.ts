@@ -12,13 +12,13 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { acomptesNotDue, referenceTax, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
+import { acomptesNotDue, referenceTax, regularisationOn, scheduleAcomptes, type AcompteDue, type AcompteReference, type FiledReference } from '../acomptes'
 import { balance2572 } from '../form-2572'
 import { bookAdjustments, manualAdjustments, parentSubsidiaryAdjustments } from '../adjustments'
 import { corporateTaxChecks, isReliable, type CheckInput } from '../checks'
 import { computeCorporateTax, eligibilityOf, type Adjustment, type ComputeInput } from '../compute'
 import { corporateTaxDeadlineTarget, corporateTaxPageOf } from '../deadline-links'
-import { annualize, deficitCap, durationOf, mulDivRound, roundTaxToEuro, roundToEuro, taxAtRates } from '../rules'
+import { deficitCap, durationOf, mulDivRound, roundTaxToEuro, roundToEuro, taxAtRates } from '../rules'
 
 const YEAR = durationOf('2026-01-01', '2026-12-31')
 const k = (euros: number) => Math.round(euros * 100)
@@ -46,10 +46,6 @@ describe('durations and prorata (CGI art. 219, I: "par période de douze mois")'
     expect(durationOf('2025-07-01', '2026-12-31')).toEqual({ months: 18, days: 549 })
     expect(durationOf('2028-01-01', '2028-12-31')).toEqual({ months: 12, days: 366 })
     expect(durationOf('2026-01-15', '2026-12-31')).toEqual({ months: null, days: 351 })
-  })
-
-  it('annualizes the chiffre d’affaires', () => {
-    expect(annualize(k(6_000_000), durationOf('2026-01-01', '2026-06-30'))).toBe(k(12_000_000))
   })
 
   it('rounds exactly, half away from zero, to the cent and to the euro', () => {
@@ -298,6 +294,19 @@ describe('acomptes of the next year (CGI art. 1668, BOI-IS-DECLA-20-10)', () => 
     const s = scheduleAcomptes({ dues, asOf: '2026-12-31', current: ref(26_667), previous: ref(240_000), firstOnPrevious: true })
     // previous: 6 375 + 197 500 x 25 % = 55 750 €, quarter 13 938 €; current 4 000,05 € → quarter 1 000 €
     expect(s.items.map((i) => i.amountCents)).toEqual([k(13_938), 0, 0, 0])
+    // A05 of each relevé is the part of the regularisation that acompte takes, within its amount (@kledg/law
+    // instalmentRegularisation, CGI ann. III art. 359, 1, third paragraph; notice 2571-SD)
+    expect(s.items.map((i) => i.releve?.a05Cents)).toEqual([0, -k(1_000), -k(1_000), -k(1_000)])
+    const second = regularisationOn('2027-06-15', k(1_000), k(13_938), 2)
+    expect(second).toMatchObject({ regularisationCents: -k(12_938), rankAdjustmentCents: -k(1_000), dueCents: 0, excessLeftCents: k(11_938) })
+    expect(second.sources[0].label).toContain('359')
+  })
+
+  it('takes a first acompte paid in excess off the second, then the next ones within their amount', () => {
+    // previous 60 000 € → quarter 2 688 €; current 26 667 € → quarter 1 000 €: 2 688 - 2 000 = 688 € left after the second
+    const s = scheduleAcomptes({ dues, asOf: '2026-12-31', current: ref(26_667), previous: ref(60_000), firstOnPrevious: true })
+    expect(s.items.map((i) => i.amountCents)).toEqual([k(2_688), 0, k(312), k(1_000)])
+    expect(s.items.map((i) => i.releve?.a05Cents)).toEqual([0, -k(1_000), -k(688), 0])
   })
 
   it('new company: nothing on the first date, the second brings half of the IS (BOI-IS-DECLA-20-30)', () => {

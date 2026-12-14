@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { simplifiedRegimeProratedThreshold } from '@kledg/law'
 import { MicroTurnoverSchema, microRegimeTurnoverCheck, microTurnoverRefusal, simplifiedRegimeCeilingsOn, simplifiedRegimeCheck } from '../regime-turnover'
 
 describe('ceilings of the régime simplifié', () => {
@@ -70,6 +71,26 @@ describe('simplifiedRegimeCheck', () => {
     expect(simplifiedRegimeCheck({ asOf, previousYearCents: null, yearBeforeCents: null })).toMatchObject({ status: 'unknown', warning: null })
     // The year before is missing: the grace year cannot be ruled out
     expect(simplifiedRegimeCheck({ asOf, previousYearCents: 90_000_000, yearBeforeCents: null }).status).toBe('open')
+  })
+
+  it('compares each year with its own ceiling, prorated in a year of creation (CGI art. 302 septies A bis, III, c)', () => {
+    // Created on 1 July 2026: the 2026 ceilings over 184 days of 365 (simplifiedRegimeProratedThreshold)
+    const prorate = (thresholdCents: number) => {
+      const law = simplifiedRegimeProratedThreshold({ asOf, year: 2026, start: '2026-07-01', thresholdCents })
+      if (!law.applicable) throw new Error('not applicable')
+      return law.thresholdCents
+    }
+    const yearBeforeCeilings = { salesCents: prorate(84_000_000), otherCents: prorate(25_400_000) }
+    expect(yearBeforeCeilings.otherCents).toBe(12_804_384)
+    // 2026: 150 000 € of services over six months exceeds the prorated ceiling; 2027 too: closed for the other activities
+    const both = simplifiedRegimeCheck({ asOf, previousYearCents: 30_000_000, yearBeforeCents: 15_000_000, yearBeforeCeilings, mainActivity: 'other' })
+    expect(both.status).toBe('closed')
+    // Unprorated, 150 000 € would be within 254 000 €: the grace year
+    expect(simplifiedRegimeCheck({ asOf, previousYearCents: 30_000_000, yearBeforeCents: 15_000_000, mainActivity: 'other' }).status).toBe('open')
+    // The prorated ceiling of the previous year is the one shown
+    const previous = simplifiedRegimeCheck({ asOf, previousYearCents: 15_000_000, yearBeforeCents: 0, previousYearCeilings: yearBeforeCeilings, mainActivity: 'other' })
+    expect(previous.status).toBe('open')
+    expect(previous.warning).toContain('128\u00a0043,84')
   })
 })
 

@@ -43,7 +43,7 @@
  *    off within the IS.
  */
 
-import { carryBack as lawCarryBack, carryBackClaim, deficitCarryForward, form2033BTaxResult, form2058ATaxResult, type Form2033BTaxResult, type Form2058A } from '@kledg/law'
+import { carryBack as lawCarryBack, carryBackClaim, deficitCarryForward, form2033BTaxResult, form2058ATaxResult, patronageReductionImputation, type Form2033BTaxResult, type Form2058A } from '@kledg/law'
 import { formatBp, formatEuros } from '@/lib/utils/law-format'
 import { carryBackCap, corporateTaxAsFiled, corporateTaxOf, deficitShareAboveBp, deficitWholeImputationCents, held, LawNotHeldError, lengthOf, liasseMillesimeOf, reducedRateTurnover, roundToEuro, socialContributionOf, type FiscalYearDuration } from './rules'
 import type { CorporateTaxSourceKey } from './sources'
@@ -196,7 +196,7 @@ export interface CorporateTaxComputation {
   ifEligibleCents: number | null
   socialContribution: { exempt: boolean; allowanceCents: number; baseCents: number; cents: number }
   creditsCents: number
-  /** Part of a non-refundable reduction that the IS could not absorb (not paid back). */
+  /** Part of the mécénat reduction that the IS could not absorb: not paid back, carried to the five exercices after (CGI art. 220 E). */
   creditsLostCents: number
   /** IS + contribution sociale - credits: the tax of the year before acomptes. */
   totalCents: number
@@ -359,12 +359,18 @@ export function computeCorporateTax(input: ComputeInput): CorporateTaxComputatio
   // In whole euros like the IS (CGI art. 1657, 1 bis)
   const socialCents = social.cents
 
-  // 5. Credits: a non-refundable reduction within the IS, the others in full.
-  // LAW-MISSING: the imputation of the reductions and credits on the IS of the year, a reduction not refundable (mécénat) within the IS and its excess carried forward, the refundable credits in full, CGI art. 238 bis, 4 and 220 (form 2572-SD, II-B and II-C)
+  // 5. Credits: the mécénat reduction within the IS (@kledg/law patronageReductionImputation, CGI art. 220 E), its excess
+  // carried to the five exercices after; the others in full. Kledg keeps no excess of earlier exercices: none is imputed.
+  // LAW-MISSING: the imputation of the refundable credits in full on the IS of the year, CGI art. 220 and the article of each credit (form 2572-SD, II-C)
   const nonRefundableCents = input.credits.filter((c) => c.nonRefundable).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
   const refundableCents = input.credits.filter((c) => !c.nonRefundable).reduce((s, c) => s + Math.max(c.amountCents, 0), 0)
-  const creditsLostCents = Math.max(nonRefundableCents - tax.taxCents, 0)
-  const creditsCents = refundableCents + nonRefundableCents - creditsLostCents
+  const patronage = held(
+    () => patronageReductionImputation({ asOf: input.closingDate, taxCents: Math.max(tax.taxCents, 0), reductionCents: nonRefundableCents }),
+    'l’imputation de la réduction d’impôt mécénat (CGI, art. 220 E)',
+    input.closingDate,
+  )
+  const creditsLostCents = patronage.carriedForwardCents
+  const creditsCents = refundableCents + patronage.totalImputedCents
 
   const negative = resultBeforeDeficitsCents < 0
   const resultLoss = input.accountingResultCents < 0

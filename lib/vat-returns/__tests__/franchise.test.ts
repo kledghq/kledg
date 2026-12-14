@@ -15,6 +15,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { franchiseEligibility } from '@kledg/law'
 import { checkFranchiseCeilings, franchiseCeilingsOn, franchiseTurnover, proratedCeiling, withoutExcludedAccounts, type FranchiseCheckInput } from '../franchise'
 
 const input = (over: Partial<FranchiseCheckInput> = {}): FranchiseCheckInput => ({
@@ -96,9 +97,21 @@ describe('franchise check', () => {
   })
 
   it('prorates the current-year ceiling for a company created in the year', () => {
-    // Created 1 July 2026: 93 500 x 184 / 365 = 47 133,69 €
+    // Created 1 July 2026: 93 500 x 184 / 365 = 47 134,25 €
     const check = checkFranchiseCeilings(input({ activityStart: '2026-07-01', currentYear: [{ day: '2026-11-02', totalCents: 4_800_000, servicesCents: 0 }] }))
     expect(check).toMatchObject({ status: 'current', endsOn: '2026-11-02' })
+    // franchiseEligibility compares with the adjusted ceiling itself when given activityStart
+    const law = (cents: number) => franchiseEligibility({ asOf: '2026-11-02', activity: 'general', previousYear: { allCents: 0, servicesCents: 0 }, currentYear: { allCents: cents, servicesCents: 0 }, activityStart: '2026-07-01' })
+    expect(law(4_713_425)).toMatchObject({ applicable: true, exceededCurrentYear: false })
+    expect(law(4_713_426)).toMatchObject({ applicable: true, exceededCurrentYear: true })
+    expect(checkFranchiseCeilings(input({ activityStart: '2026-07-01', currentYear: [{ day: '2026-11-02', totalCents: 4_713_425, servicesCents: 0 }] }))?.status).toBe('ok')
+  })
+
+  it('compares the previous year with its prorated ceiling the year after the start (CGI art. 293 D, III)', () => {
+    // Created 1 July 2025: 85 000 x 184 / 365 = 42 849,32 €
+    const over = checkFranchiseCeilings(input({ activityStart: '2025-07-01', previousYear: { totalCents: 4_300_000, servicesCents: 0 } }))
+    expect(over).toMatchObject({ status: 'previous', endsOn: '2026-01-01' })
+    expect(checkFranchiseCeilings(input({ activityStart: '2025-07-01', previousYear: { totalCents: 4_200_000, servicesCents: 0 } }))?.status).toBe('ok')
   })
 
   it('cites the CIBS from 2027 (L233-3)', () => {
