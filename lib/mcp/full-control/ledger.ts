@@ -103,7 +103,8 @@ const ENTRY_BASIS: Record<AssetEntryValue['basis'], string> = {
 }
 const entryValueOf = (rule: AssetEntryValue) => `${ENTRY_BASIS[rule.basis]}, ${rule.sources.map((s) => s.label).join(', ')}`
 // An exchange: the basis with and without commercial substance (the facts only choose the basis here, no amount is read)
-const exchangeWith = (commercialSubstance: boolean) => assetEntryValue({ mode: 'exchange', exchange: { commercialSubstance, marketValueReliable: true, marketValueCents: 0, carryingAmountGivenCents: 0 } })
+const GENERAL_EXCHANGE = { commercialSubstance: true, marketValueReliable: true, marketValueCents: 0, carryingAmountGivenCents: 0 }
+const exchangeWith = (commercialSubstance: boolean) => assetEntryValue({ mode: 'exchange', exchange: { ...GENERAL_EXCHANGE, commercialSubstance } })
 const ACQUISITION_TYPES_TEXT = ACQUISITION_TYPES.map((mode) =>
   mode === 'exchange'
     ? `exchange (${entryValueOf(exchangeWith(true))}; without commercial substance or a reliable market value: ${entryValueOf(exchangeWith(false))})`
@@ -132,6 +133,11 @@ const createFixedAssetTool = fullControlTool({
     openingDepreciation: euros.optional().describe('Accumulated depreciation booked before openingDepreciationDate, outside Kledg, in euros (both or neither).'),
     openingDepreciationDate: isoDate.optional().describe('Day the opening depreciation is counted at, usually the first day of the first fiscal year in Kledg.'),
     acquisitionType: z.enum(ACQUISITION_TYPES).optional().describe(`How the asset entered the books (purchase by default), and the value it enters at: ${ACQUISITION_TYPES_TEXT}.`),
+    isolatedAssets: z.boolean().optional().describe(`contribution only: isolated assets of the contribution treaty, valued as an exchange (${assetEntryValue({ mode: 'contribution', isolatedAssets: true, exchange: GENERAL_EXCHANGE }).sources.map((s) => s.label).join(', ')}): give the four exchange facts.`),
+    exchangeCommercialSubstance: z.boolean().optional().describe('Exchange (or isolated assets contributed): the exchange changes the future cash flows, or its analysis confirms its commercial substance. With the three other exchange facts, Kledg checks acquisitionValue against the entry value they give.'),
+    exchangeMarketValueReliable: z.boolean().optional().describe('Exchange: the market value of the asset received or given can be measured reliably.'),
+    exchangeMarketValue: euros.optional().describe('Exchange: market value of the asset received, in euros.'),
+    exchangeCarryingAmountGiven: euros.optional().describe('Exchange: carrying amount of the asset given, in euros.'),
     acquiredUsed: z.boolean().optional().describe(`The asset had already been used when the company acquired it: the declining method is refused (${USED_ASSET_RULE}).`),
     initialVat: euros.optional().describe('VAT borne on the acquisition, in euros: with it Kledg computes the yearly regularisations of the deducted VAT and the one on exit (CGI ann. II art. 207; CIBS art. L223-25 from 2027).'),
     vatLiabilityPercent: z.number().int().min(0).max(100).optional().describe('Reference coefficient d’assujettissement, whole percent (CGI ann. II art. 206, II); 100 when omitted.'),

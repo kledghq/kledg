@@ -47,8 +47,17 @@ const fixedAssetFields = {
   acquisitionType: text("Mode d'entrée"),
 }
 
+/** A contribution in kind of isolated assets (art. 213-2) and the facts of an exchange (art. 213-3), all four or none: checked on creation, not stored. */
+const entryFactsFields = {
+  isolatedAssets: flag('Actifs isolés apportés'),
+  exchangeCommercialSubstance: flag("Substance commerciale de l'échange"),
+  exchangeMarketValueReliable: flag('Fiabilité de la valeur vénale'),
+  exchangeMarketValue: numeric("Valeur vénale de l'actif reçu"),
+  exchangeCarryingAmountGiven: numeric("Valeur comptable de l'actif remis"),
+}
+
 /** POST /api/fixed-assets (the service names the missing required fields). */
-export const CreateFixedAssetSchema = z.object(fixedAssetFields)
+export const CreateFixedAssetSchema = z.object({ ...fixedAssetFields, ...entryFactsFields })
 
 /** PATCH /api/fixed-assets/[id]: only the fields present change. */
 export const UpdateFixedAssetSchema = z.object({ ...fixedAssetFields, isActive: flag('Indicateur actif') })
