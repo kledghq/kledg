@@ -590,13 +590,22 @@ export function bodyExemptFromAcomptes(asOf: string, body: AcompteExemptionInput
 /**
  * The company may stop paying acomptes once those paid for the exercice
  * reach the IS it expects for it, before credits (CGI art. 1668, 4 bis):
- * whether they cover it is Kledg's comparison, the exemption that follows
- * is instalmentExemption's (@kledg/law) on `asOf`. False when the law holds
- * no text that day.
+ * whether they cover it is box 04 of the relevé 2571-SD of `asOf`
+ * (`isInstalment2571`, the estimate and the acomptes already paid), the
+ * exemption that follows is instalmentExemption's (@kledg/law) on `asOf`.
+ * Nothing paid yet stops nothing. False when the law holds no text that day.
  */
 export function mayStopAcomptes(paidCents: number, expectedTaxCents: number, asOf: string): boolean {
-  const paidCoverTax = paidCents > 0 && paidCents >= Math.max(expectedTaxCents, 0)
-  const law = instalmentExemption({ asOf, paidCoverTax })
+  if (paidCents <= 0) return false
+  let box04: boolean
+  try {
+    box04 = releve2571(asOf, { estimatedCorporateTaxCents: Math.max(expectedTaxCents, 0), isInstalmentsAlreadyPaidCents: paidCents }).boxes['04']
+  } catch (error) {
+    // No relevé of that year: no box to tick, the law decides nothing
+    if (error instanceof LawNotHeldError) return false
+    throw error
+  }
+  const law = instalmentExemption({ asOf, paidCoverTax: box04 })
   return law.applicable && law.exempt
 }
 

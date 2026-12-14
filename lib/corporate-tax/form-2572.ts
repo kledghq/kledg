@@ -15,7 +15,9 @@
  *   cannot absorb it); II-C: the crédits d'impôt typed by the user, which
  *   Kledg cannot classify and takes as refundable;
  * - II-D01: the acomptes paid: those recorded on the worksheet, else the
- *   payments the books show on 444 (load-corporate-tax.service.ts);
+ *   payments the books show on 444 (load-corporate-tax.service.ts); II-D02
+ *   the balance of the IS after them, from the complementary lines of
+ *   `isBalance2572`;
  * - III: the base of the contribution sociale (the IS above the allowance);
  *   its versements anticipés are not recorded apart, so box 03 is the whole
  *   contribution;
@@ -106,6 +108,8 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
     if (!printed.available) throw new RangeError(`No code of line ${line} on the 2572-SD ${millesime}`)
     return printed.code
   }
+  // A line of `lines` of isBalance2572 as printed (lineIID02: II-D02), the millésimes 2025 and 2026 numbering it alike
+  const printedLine = (key: `line${string}`) => key.slice(4).replace(/^([IV]+)([A-Z])/, '$1-$2')
   const lines: Balance2572Line[] = [
     { code: code('IA01'), label: `Impôt au taux normal de ${formatBp(rates.normalBp)}`, euros: form.lineIA01 },
     { code: code('IA02'), label: `Impôt au taux réduit de ${formatBp(rates.reducedBp)}`, euros: form.lineIA02 },
@@ -115,6 +119,7 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
     { code: code('IIC24'), label: 'Créances restituables', euros: form.lineIIC24 },
     { code: code('IIC25'), label: 'Impôt après créances restituables', euros: form.lineIIC25 },
     { code: code('IID01'), label: 'Acomptes versés', euros: form.lineIID01 },
+    { code: printedLine('lineIID02'), label: 'Solde d’impôt sur les sociétés (positif à payer, négatif en excédent)', euros: form.lines.lineIID02 },
     { code: '01', label: 'Impôt sur les sociétés à payer', euros: form.box01 },
     { code: '06', label: 'Excédent d’impôt sur les sociétés', euros: form.box06 },
     { code: code('IIIA01'), label: `Contribution sociale de ${formatBp(socialBp)}`, euros: form.lineIIIA01 },

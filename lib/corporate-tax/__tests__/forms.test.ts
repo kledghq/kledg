@@ -112,6 +112,10 @@ describe('relevé de solde 2572-SD', () => {
     expect(form).toMatchObject({ millesime: 2026, published: false })
     const euros = Object.fromEntries(form.lines.map((l) => [l.code, l.euros]))
     expect(euros).toMatchObject({ 'I-A01': 25_000, 'I-A02': 6_375, 'I-A05': 31_375, 'II-B22': 12_000, 'II-B23': 19_375, 'II-C24': 5_000, 'II-C25': 14_375, 'II-D01': 10_000, '01': 4_375, '11': 4_375, '12': 0 })
+    // II-D02: the balance of the IS after the acomptes, signed (II-C25 - II-D01)
+    expect(euros['II-D02']).toBe(4_375)
+    const excess = balance2572({ filingYear: 2026, closingDate: '2025-12-31', normalRateBaseCents: 0, reducedRateBaseCents: 20_000 * EUR, carriedCreditsCents: [], refundableCreditsCents: [], acomptesPaidCents: 4_000 * EUR, socialContributionBaseCents: 0 })
+    expect(excess?.lines.find((l) => l.code === 'II-D02')?.euros).toBe(-1_000)
   })
 
   it('caps a carried reduction at the tax and refunds a refundable credit', () => {

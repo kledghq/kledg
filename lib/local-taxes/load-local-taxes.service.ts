@@ -22,19 +22,21 @@ import { cvaeObligation, type CvaeObligation } from './cvae-obligation'
 import { cfeBaseShare, cfeMinimum, cfeSchedule, cfeYearSituation, expectedCfeCharge, type CfeAvis, type CfeSchedule, type CfeYearSituation, type ExpectedCfeCharge } from './cfe'
 import { checkCfe, type CfeExpectation } from './cfe-check'
 import { establishmentsOn, type CfeDeclarationEvent } from './establishments'
-import { cfePaymentDeadlines, cfeReferenceYear, cvae1330Dispensed, BOI_CFE_MINIMUM, BOI_CVAE_DECLA, CGI_ANN4_199_0, NOTICE_1330, type CfePaymentDeadlines } from './law-missing'
+import { cfePaymentDeadlines, cfeReferenceYear, BOI_CFE_MINIMUM, BOI_CVAE_DECLA, CGI_ANN4_199_0, NOTICE_1330, type CfePaymentDeadlines } from './law-missing'
 import { loadCfePremises } from './load-cfe-facts.service'
 import { OCCUPANCY_LABELS, type Occupancy } from '@/lib/premises/law-missing'
 import {
   computeCvae,
   cvaeAcomptes,
   cvaeAbolishedFrom,
+  cvaeDeclaration1330,
   cvaeMaxRateLabel,
   cvaeYearStatus,
   cvaeZeroRateBelowCents,
   plafonnementEstimate,
   type CvaeAcomptes,
   type CvaeComputation,
+  type CvaeDeclaration1330,
   type CvaeYearStatus,
 } from './cvae'
 import { annualize, annualizedByDays, cvaePeriodOf, cvaeTurnoverFullYear, type CvaePeriod } from './period'
@@ -148,11 +150,14 @@ export interface LocalTaxesView {
     acomptes: CvaeAcomptes
     /** Settings of the calendar that do not match the turnover: what to switch on or off. */
     hints: string[]
+    /** The 1330-CVAE-SD of the year (`cvaeDeclaration1330`); null without a closed period or outside the years in force. */
+    declaration1330: CvaeDeclaration1330 | null
     /**
      * What the company owes for the CVAE of the year, and why: nothing under
      * the threshold of the 1330 (CGI art. 1586 ter, `cvaeLiability`); above
      * it, the 1330, or the CVAE frame of the 2033-E / 2059-E for a single
-     * establishment without employees (law-missing.ts, cvae1330Dispensed);
+     * establishment without employees working more than three months outside
+     * the company (`declaration1330.employeeSplitRequired`);
      * a CVAE only above the turnover of the nil rate (art. 1586 quater).
      */
     obligation: CvaeObligation
@@ -322,10 +327,23 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
   const turnover = current.turnoverAnnualCents
   // The thresholds are the law's (computeCvae: CGI art. 1586 ter for the declaration, art. 1586 quater for a rate above zero)
   const computation = current.computation
-  const dispensed = cvae1330Dispensed({ establishments: Math.max(establishments.length, 1), employees })
+  // The 1330-CVAE-SD of the year (`cvaeDeclaration1330`): boxes A3 and A2, and whether the employees are split by
+  // establishment; when they are not, the CVAE frame of the 2033-E or 2059-E serves (notice 1330-CVAE-SD)
+  const declaration1330 =
+    current.status === 'in-force' && current.books && current.period && turnover !== null
+      ? cvaeDeclaration1330(year, {
+          turnoverCents: current.books.turnoverCents,
+          turnoverAnnualCents: turnover,
+          months: current.period.months,
+          valueAddedCents: current.books.valueAddedCents + current.adjustmentsCents,
+          establishments: establishments.length,
+          employees,
+        })
+      : null
+  const dispensed = declaration1330 !== null && !declaration1330.employeeSplitRequired
   if (current.status === 'in-force' && turnover !== null && computation) {
     if (computation.declarationRequired && dispensed) {
-      hints.push(`Votre chiffre d’affaires dépasse ${wholeEuros(computation.declarationThresholdCents ?? 0)}, mais avec un seul établissement et sans salarié, le cadre CVAE de la 2033-E ou de la 2059-E de votre liasse remplace la 1330-CVAE (BOI-CVAE-DECLA-10, § 20).`)
+      hints.push(`Votre chiffre d’affaires dépasse ${wholeEuros(computation.declarationThresholdCents ?? 0)}, mais avec un seul établissement et sans salarié travaillant plus de trois mois hors de l’entreprise, le cadre CVAE de la 2033-E ou de la 2059-E de votre liasse remplace la 1330-CVAE (BOI-CVAE-DECLA-10, § 20).`)
     } else if (computation.declarationRequired && !context.settings.cvae) {
       hints.push(`Votre chiffre d’affaires dépasse ${wholeEuros(computation.declarationThresholdCents ?? 0)} : la déclaration 1330-CVAE est due. Activez-la dans les paramètres des échéances.`)
     }
@@ -406,6 +424,7 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
         additionalTaxExempt: current.boxes.additionalTaxExempt,
       }),
       hints,
+      declaration1330,
       obligation: cvaeObligation(current, dispensed),
     },
     plafonnement,

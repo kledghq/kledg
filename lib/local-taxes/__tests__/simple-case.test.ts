@@ -26,9 +26,9 @@ import { DEFAULT_DEADLINE_SETTINGS, type DeadlineSettings } from '@/lib/deadline
 import type { Deadline } from '@/lib/deadlines/types'
 import { cfeMinimum } from '../cfe'
 import { checkCfe, cfeBasis, cfeInstalmentNotDueYears } from '../cfe-check'
-import { computeCvae } from '../cvae'
+import { computeCvae, cvaeDeclaration1330 } from '../cvae'
 import { cfeDeclarationEvents, communeOf, establishmentsOn, type CfePremises } from '../establishments'
-import { cfeBaseKind, cfeChangeForm, cfeDeclarationFields, cfePaymentDeadlines, cfeReferenceYear, cvae1330Dispensed, firstTaxedYearMinimumRange } from '../law-missing'
+import { cfeBaseKind, cfeChangeForm, cfeDeclarationFields, cfePaymentDeadlines, cfeReferenceYear, firstTaxedYearMinimumRange } from '../law-missing'
 import { cvaeObligation, type CvaeObligationInput } from '../cvae-obligation'
 
 const e = (euros: number) => Math.round(euros * 100)
@@ -225,10 +225,13 @@ describe('the 1330-CVAE of a simple company (cvaeObligation)', () => {
     expect(o.text).toMatch(/Rien à déposer/)
   })
 
-  it('replaces the 1330 by the CVAE frame of the liasse for a single establishment without employees, no CVAE under 500 000 €', () => {
-    expect(cvae1330Dispensed({ establishments: 1, employees: 0 })).toBe(true)
-    expect(cvae1330Dispensed({ establishments: 2, employees: 0 })).toBe(false)
-    expect(cvae1330Dispensed({ establishments: 1, employees: 1 })).toBe(false)
+  it('replaces the 1330 by the CVAE frame of the liasse for a single establishment without employees working outside, no CVAE under 500 000 €', () => {
+    const d1330 = (establishments: number, employees: number) =>
+      cvaeDeclaration1330(2026, { turnoverCents: e(300_000), turnoverAnnualCents: e(300_000), months: 12, valueAddedCents: e(90_000.5), establishments, employees })
+    expect(d1330(1, 0)).toMatchObject({ millesime: 2026, published: true, boxA3: 300_000, boxA2: 90_001, declarationRequired: true, employeeSplitRequired: false })
+    expect(d1330(2, 0)?.employeeSplitRequired).toBe(true)
+    // Employees in the single establishment: the notice dispenses the 1330 all the same (only those working outside more than three months count)
+    expect(d1330(1, 3)?.employeeSplitRequired).toBe(false)
     const o = cvaeObligation(view(300_000), true)
     expect(o).toMatchObject({ declaration: 'results-return-frame', cvaeDue: false })
     expect(o.text).toMatch(/2033-E/)

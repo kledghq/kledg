@@ -31,11 +31,6 @@ export function vehicleTaxDueMonth(input: { year: number }): { year: number; mon
   return { year: input.year + 1, month: 1, sources: [CIBS_D421_48, CIBS_A421_49, BOI_VEHICLE_TAXES] }
 }
 
-/** The millésime of the 3514-SD and 3519-SD held by @kledg/law: the latest forms published (2015, 2017). */
-// LAW-MISSING: the latest millésime of the 3514-SD (2015) and 3519-SD (2017) is written in the doc comments of vatInstalment3514 and vatRefund3519, not exported as a value
-export const FORM_3514_MILLESIME = 2015
-export const FORM_3519_MILLESIME = 2017
-
 /**
  * When the 3519 is filed (CGI ann. II art. 242-0 A: the credit "constaté au
  * terme de chaque année civile"; art. 242-0 C, I, 1: "au cours du mois de

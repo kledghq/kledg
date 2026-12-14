@@ -96,7 +96,7 @@
 
 import type { VatMovements, RateBucket } from './classify'
 import { mainlandRates, type DeclaredRates } from './classify'
-import { CA12_LINES, CA3_LINES, ca12DisposalLineDef, ca3OperationLines, RATE_LINE_KINDS, rateLineOf, VAT_FORMS_MILLESIME, type FormLineDef } from './forms'
+import { CA12_LINES, CA3_LINES, ca12DisposalLineDef, ca12Line58, type Ca12Line58, ca3OperationLines, RATE_LINE_KINDS, rateLineOf, VAT_FORMS_MILLESIME, type FormLineDef } from './forms'
 import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
 import { ca12Totals, ca3CadreA, ca3Totals, simplifiedRegimeInstalments, vatCreditRefundMinimum, vatRates, vatRefundRequestOfReturn, type VatRefundRequest } from '@kledg/law'
@@ -163,6 +163,8 @@ interface VatReturnResult {
 interface CA12Acomptes {
   /** Acomptes paid during the year (44581): line 30. */
   paidCents: number
+  /** Line 58: the July and December acomptes line 30 deducts, with their year (`ca12Line58`). */
+  line58: Ca12Line58
   /** Line 57: VAT of the year the next acomptes are computed on, whole euros. */
   nextBaseEuros: number
   /** No acompte when that VAT is under 1 000 € (BOI-TVA-DECLA-20-20-30-10), nor after the last CA12. */
@@ -656,7 +658,14 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   const l25Cents = m.salesCreditNotes.vatCents + m.autoliquidationReversalCents + m.transferredDeductibleCents + m.coefficientComplementCents
   const l25 = lineOf(L.L25, 'computed', { amountCents: l25Cents }, 'TVA des avoirs clients (débit net de 44571), TVA autoliquidée annulée (débit net de 4452 et des sous-comptes de TVA autoliquidée de 4457), TVA transférée (44563) et complément de déduction de la régularisation du coefficient de déduction.')
   const deductibleCents = m.deductibleOtherCents + m.deductibleFixedAssetsCents + input.creditCarriedCents + l25Cents
-  const l30Line = lineOf(L.L30, 'computed', { amountCents: Math.max(m.acomptesPaidCents, 0) }, 'Acomptes de juillet et de décembre payés : débit net du compte 44581 sur l’année. Ajoutez les acomptes restant dus (colonne 2).')
+  const line58 = ca12Line58(m.acomptePayments, m.acomptesPaidCents)
+  const line58Boxes = [line58.julyYear === null ? null : `juillet ${line58.julyYear}`, line58.decemberYear === null ? null : `décembre ${line58.decemberYear}`].filter((b) => b !== null)
+  const l30Line = lineOf(
+    L.L30,
+    'computed',
+    { amountCents: Math.max(m.acomptesPaidCents, 0) },
+    `Acomptes de juillet et de décembre payés : débit net du compte 44581 sur l’année. Ajoutez les acomptes restant dus (colonne 2).${line58Boxes.length > 0 ? ` Ligne 58 : cochez ${line58Boxes.join(' et ')} (acomptes déduits, lus à la date de leur paiement).` : ''}`,
+  )
   const adjustments = input.adjustments ?? {}
   // Line 52: the credit the company sets against the next instalments (form 3516), typed with the instalments of the
   // next year; ca12Totals takes it out of line 51 and caps it at the credit left
@@ -818,6 +827,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
     },
     acomptes: {
       paidCents: Math.max(m.acomptesPaidCents, 0),
+      line58,
       nextBaseEuros: l57,
       nextDue,
       regimeEnds,

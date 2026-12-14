@@ -556,6 +556,17 @@ describe('CA12 with acomptes and the annual regularisation (notice 3517-S-SD, li
     expect(ca12.result).toMatchObject({ kind: 'due', dueEuros: 7_000, creditEuros: 0, booksNetCents: 700_000 })
   })
 
+  it('ticks line 58 for the July and December acomptes line 30 deducts, with their year (ca12InstalmentsDeducted)', () => {
+    expect(ca12.acomptes?.line58).toEqual({ julyYear: 2026, decemberYear: 2026, consistent: true })
+    expect(line(ca12, '30').hint).toMatch(/Ligne 58\u00a0: cochez juillet 2026 et décembre 2026/)
+    // A December acompte paid in January is the one of the year before; no acompte paid, no box
+    const late = classifyEntries([entry([['445810', 200_000, 0], ['512000', 0, 200_000]], { journalCode: 'BQ', date: '2026-01-10' })])
+    expect(computeVatReturn({ form: 'CA12', rates: RATES, movements: late, creditCarriedCents: 0, periodEnd: '2026-12-31' }).acomptes?.line58).toEqual({ julyYear: null, decemberYear: 2025, consistent: true })
+    const none = computeVatReturn({ form: 'CA12', rates: RATES, movements: classifyEntries([sale(10_000_000, 2_000_000)]), creditCarriedCents: 0, periodEnd: '2026-12-31' })
+    expect(none.acomptes?.line58).toEqual({ julyYear: null, decemberYear: null, consistent: true })
+    expect(line(none, '30').hint).not.toMatch(/Ligne 58/)
+  })
+
   it('gives next year acomptes from line 57: 55 % in July, 40 % in December', () => {
     expect(line(ca12, '57').amount).toBe(12_000)
     expect(ca12.acomptes).toMatchObject({
