@@ -244,7 +244,8 @@ export async function loadFeesReturn(companyId: string, options: { year?: number
   for (let y = lastYear; y >= Math.min(firstYear, year) && years.length < 30; y--) years.push(y)
   if (!years.includes(year)) years.push(year)
 
-  const labels = feeNatureLabels()
+  // The labels of the form filled now: the natures in the words of CGI art. 240 in force today (feesReturnAmounts)
+  const labels = feeNatureLabels(today)
   return {
     year,
     years,

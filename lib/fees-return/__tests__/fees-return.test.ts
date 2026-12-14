@@ -41,8 +41,24 @@ describe('law-missing of the DAS2', () => {
     expect(natureOf('6251', accounts, allowanceRoots)).toBe('allowance-candidate')
     // Customs brokers (6224, BOI § 200), factoring (6225), legal deeds (6227): not declared
     for (const code of ['6224', '6225', '6227', '6064']) expect(natureOf(code, accounts, allowanceRoots)).toBeNull()
-    expect(FEE_NATURES.every((nature) => feeNatureLabels()[nature].length > 0)).toBe(true)
+    expect(FEE_NATURES.every((nature) => feeNatureLabels('2026-12-14')[nature].length > 0)).toBe(true)
     expect(onlineFormLimit().beneficiaries).toBe(50)
+  })
+
+  it('labels the columns with the natures of CGI art. 240, 1 and 1 bis from feesReturnAmounts, the form-only columns apart', () => {
+    const labels = feeNatureLabels('2026-12-14')
+    expect(labels).toMatchObject({
+      fees: 'Honoraires occasionnels ou non et vacations',
+      commissions: 'Commissions',
+      brokerage: 'Courtages',
+      rebates: 'Ristournes commerciales ou autres',
+      other: 'Autres rémunérations',
+      allowances: 'Indemnités ou remboursements pour frais',
+      benefitsInKind: 'Valeur réelle des avantages en nature',
+      directorsFees: 'Jetons de présence',
+    })
+    // No version of art. 240 held before 2016-02-01
+    expect(() => feeNatureLabels('2015-12-31')).toThrow(RangeError)
   })
 
   it('reads the threshold from @kledg/law: more than 2 400 € from 2024, 1 200 € before', () => {

@@ -1,18 +1,19 @@
 /**
  * The figures of the declaration of fees (DAS2, CGI art. 240 and 241) that
- * @kledg/law does not give yet (0.14.0). Each one is isolated here, behind
- * a function shaped like the law function expected from kledghq/law, with a
+ * @kledg/law does not give yet. Each one is isolated here, behind a
+ * function shaped like the law function expected from kledghq/law, with a
  * LAW-MISSING note: swapping a provisional value for the law is a change of
  * this file only. Pure and client-safe.
  *
  * What already comes from @kledg/law is not restated: the threshold per
  * beneficiary and year (feesReturnThreshold: doctrine, 2 400 € from the
  * payments of 2024, 1 200 € before), the due days (feesReturnDue), the
- * fines (undeclaredSumsFine, thirdPartyReturnPaperFine) and the labels of
- * the accounts (pcgAccount).
+ * fines (undeclaredSumsFine, thirdPartyReturnPaperFine), the labels of the
+ * accounts (pcgAccount) and the natures of the sums of art. 240, 1 and
+ * 1 bis (feesReturnAmounts, called by feeNatureLabels).
  */
 
-import { pcgAccount, type LawSource } from '@kledg/law'
+import { feesReturnAmounts, pcgAccount, type LawSource } from '@kledg/law'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
 const BOFIP = 'https://bofip.impots.gouv.fr/bofip/8661-PGP.html/identifiant=BOI-BIC-DECLA-30-70-20-20250212'
@@ -28,28 +29,45 @@ export const FEE_NATURES = ['fees', 'commissions', 'brokerage', 'rebates', 'dire
 export type FeeNature = (typeof FEE_NATURES)[number]
 
 /**
- * The amounts the declaration shows for each beneficiary, by category: the
- * sums of art. 240, 1 (commissions, courtages, ristournes, vacations,
- * honoraires, gratifications et autres rémunérations), the droits d'auteur
- * and d'inventeur of art. 241, and apart the allowances and
- * reimbursements of costs and the benefits in kind (art. 240, 1 bis;
- * BOI-BIC-DECLA-30-70-20 § 150, § 300, § 380).
+ * The labels of the columns of the declaration. The natures of the text
+ * come from feesReturnAmounts of @kledg/law, in its words (CGI art. 240, 1:
+ * commissions, courtages, ristournes, vacations, honoraires, gratifications
+ * et autres rémunérations; 1 bis, apart: the allowances or reimbursements
+ * of costs and the real value of the benefits in kind). The form groups
+ * the honoraires and the vacations in one column, and has three columns the
+ * text does not name (jetons de présence, droits d'auteur, droits
+ * d'inventeur: art. 241 is for the bodies that collect them).
  */
-// LAW-MISSING: the columns of the DAS2 and their labels (CGI art. 240, 1 and 1 bis, art. 241, BOI-BIC-DECLA-30-70-20 § 380; DGFiP specifications, not in @kledg/law): provisional, ten columns
-export function feeNatureLabels(): Record<FeeNature, string> {
+export function feeNatureLabels(asOf: string): Record<FeeNature, string> {
+  const law = feesReturnAmounts({ asOf })
+  if (!law.applicable) throw new RangeError(`No version of CGI art. 240 on ${asOf}`)
+  const nature = (id: (typeof law.natures)[number]['id']) => law.natures.find((n) => n.id === id)?.label ?? id
+  const separate = (id: (typeof law.separate)[number]['id']) => law.separate.find((n) => n.id === id)?.label ?? id
   return {
-    fees: 'Honoraires et vacations',
-    commissions: 'Commissions',
-    brokerage: 'Courtages',
-    rebates: 'Ristournes',
-    directorsFees: 'Jetons de présence',
-    authorRights: 'Droits d’auteur',
-    inventorRights: 'Droits d’inventeur',
-    other: 'Autres rémunérations',
-    allowances: 'Indemnités et remboursements de frais',
-    benefitsInKind: 'Avantages en nature',
+    fees: feesColumnLabel(nature('fees'), nature('attendanceFees')),
+    commissions: nature('commissions'),
+    brokerage: nature('brokerage'),
+    rebates: nature('rebates'),
+    ...FORM_ONLY_COLUMNS,
+    other: nature('other'),
+    allowances: separate('allowances'),
+    benefitsInKind: separate('benefitsInKind'),
   }
 }
+
+/** The column of the form holding the honoraires and the vacations of art. 240, 1. */
+// LAW-MISSING: the DAS2 column grouping honoraires and vacations (form DAS2 and DGFiP specifications, BOI-BIC-DECLA-30-70-20 § 380; not in feesReturnAmounts of @kledg/law): provisional, the two labels of the text joined
+export function feesColumnLabel(fees: string, attendanceFees: string): string {
+  return `${fees} et ${attendanceFees.toLowerCase()}`
+}
+
+/** The columns of the form the text does not name. */
+// LAW-MISSING: the DAS2 columns of jetons de présence, droits d'auteur and droits d'inventeur (form DAS2 and DGFiP specifications, BOI-BIC-DECLA-30-70-20 § 380; not in CGI art. 240, art. 241 is for collecting bodies): provisional labels of the form
+export const FORM_ONLY_COLUMNS = {
+  directorsFees: 'Jetons de présence',
+  authorRights: 'Droits d’auteur',
+  inventorRights: 'Droits d’inventeur',
+} as const satisfies Partial<Record<FeeNature, string>>
 
 export interface FeesAccount {
   /** Account root: a line on an account starting with it counts (the longest root wins). */
