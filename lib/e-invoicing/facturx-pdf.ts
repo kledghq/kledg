@@ -130,6 +130,9 @@ export async function renderFacturX(doc: OutboundInvoice, ciiXml: string, option
     doc.dueDate ? `Échéance : ${formatIsoDateFr(doc.dueDate)}` : null,
     doc.deliveryDate ? `Livraison ou exécution : ${formatIsoDateFr(doc.deliveryDate)}` : null,
     doc.precedingInvoice ? `Rectifie la facture ${doc.precedingInvoice.number} du ${formatIsoDateFr(doc.precedingInvoice.issueDate)}` : null,
+    // C. com. L441-9, I and the audit trail of CGI 289, VII, 1°: the order and the delivery the invoice bills
+    doc.purchaseOrderReference ? `Bon de commande n° ${doc.purchaseOrderReference}` : null,
+    doc.deliveryNoteReference ? `Bon de livraison n° ${doc.deliveryNoteReference}` : null,
   ].filter((l): l is string => !!l)) {
     pdf.text(line, left + width / 2, pdf.y, { width: width / 2, align: 'right' })
   }
@@ -140,6 +143,12 @@ export async function renderFacturX(doc: OutboundInvoice, ciiXml: string, option
   pdf.font('bold').fontSize(10).text('Client', left, customerTop, { width: width / 2 })
   pdf.font('regular').fontSize(9).text(doc.buyer.name, { width: width / 2 })
   for (const line of partyLines(doc.buyer)) pdf.text(line, { width: width / 2 })
+  // C. com. L441-9, I: the billing address when it differs from the customer's
+  if (doc.billingAddress) {
+    pdf.font('bold').fontSize(9).text('Adresse de facturation', left, pdf.y + 4, { width: width / 2 })
+    pdf.font('regular').fontSize(9)
+    for (const line of addressLines(doc.billingAddress)) pdf.text(line, { width: width / 2 })
+  }
   const customerBottom = pdf.y
   if (doc.deliveryAddress) {
     pdf.font('bold').fontSize(10).text('Adresse de livraison', left + width / 2, customerTop, { width: width / 2 })

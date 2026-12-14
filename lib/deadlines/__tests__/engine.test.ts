@@ -84,6 +84,9 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     periodLocks: overrides.periodLocks,
     vatInstalmentFacts: overrides.vatInstalmentFacts,
     dsnMonths: overrides.dsnMonths,
+    vatExistence: overrides.vatExistence,
+    distributionInquiries: overrides.distributionInquiries,
+    smeStatements: overrides.smeStatements,
   })
 }
 
@@ -816,6 +819,32 @@ describe('2062, DECLOYER and vigilance of suppliers', () => {
     const deadlines = run({ vigilance: [{ tiersId: 't1', name: 'Durand', dueOn: '2026-09-01', missing: ['Attestation de vigilance URSSAF'] }] })
     expect(byId(deadlines, 'vigilance:t1:2026-09-01')).toMatchObject({ date: '2026-09-01', form: 'Attestations de vigilance', label: 'Attestations de vigilance de Durand' })
     expect(RULES.vigilance.sources.map((s) => s.label)).toContain('Code du travail, art. D8222-5')
+  })
+})
+
+describe("déclaration d'existence, article 117, état IR-PME", () => {
+  it("files the déclaration d'existence within fifteen days of the first taxable operation (CGI art. 286, I, 1°), postponed past a weekend", () => {
+    // 2026-03-06 + 15 days = Saturday 21 March: Monday 23 March
+    const d = byId(run({ vatExistence: { startedOn: '2026-03-06', vatNumberRecorded: false } }), 'tva-existence:2026-03-06')
+    expect(d).toMatchObject({ legalDate: '2026-03-21', date: '2026-03-23', category: 'tva', form: "Déclaration d'existence" })
+    expect(d?.note).toContain('guichet unique')
+    expect(byId(run({ vatExistence: { startedOn: '2026-03-06', vatNumberRecorded: true } }), 'tva-existence:2026-03-06')?.note).toContain('la déclaration a été faite')
+    // Outside the VAT: none
+    expect(ofRule(run({ company: { ...SAS, isVatExempt: true }, vatExistence: { startedOn: '2026-03-06', vatNumberRecorded: false } }), 'tva-existence')).toHaveLength(0)
+    expect(RULES['tva-existence'].sources.map((s) => s.label)).toContain('CGI, art. 286, I, 1° et 2°')
+  })
+
+  it('answers a request of CGI art. 117 within thirty days of its receipt', () => {
+    const d = byId(run({ distributionInquiries: [{ id: 'q1', receivedOn: '2026-09-01', reference: 'Proposition n° 2120' }] }), 'reponse-117:q1')
+    expect(d).toMatchObject({ legalDate: '2026-10-01', date: '2026-10-01', category: 'is' })
+    expect(d?.label).toContain('Proposition n° 2120')
+    expect(RULES['reponse-117'].sources.map((s) => s.label)).toEqual(['CGI, art. 117', 'CGI, art. 116'])
+  })
+
+  it('proposes 15 April of the next year for the état individuel IR-PME, as an estimated day', () => {
+    const d = byId(run({ to: '2027-12-31', smeStatements: [{ id: 'm1', subscriber: 'Jeanne Martin', paidOn: '2026-05-04' }] }), 'etat-ir-pme:m1')
+    expect(d).toMatchObject({ legalDate: '2027-04-15', date: '2027-04-15', estimated: true, category: 'juridique' })
+    expect(d?.label).toBe('État individuel IR-PME de Jeanne Martin (souscription du 04/05/2026)')
   })
 })
 

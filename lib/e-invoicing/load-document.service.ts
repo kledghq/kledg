@@ -30,6 +30,9 @@ const INVOICE_SELECT = {
   deliveryDate: true,
   currency: true,
   deliveryAddress: true,
+  purchaseOrderReference: true,
+  deliveryNoteReference: true,
+  billingAddress: true,
   vatCountry: true,
   buyerSiren: true,
   buyerVatNumber: true,
@@ -47,6 +50,7 @@ export const COMPANY_SELECT = {
   legalType: true,
   shareCapital: true,
   rcsCity: true,
+  liquidationStartedOn: true,
   servicesVatOnDebits: true,
   eInvoicingSettings: true,
   vatExemptionMention: true,
@@ -83,7 +87,9 @@ export async function loadOutboundInvoice(companyId: string, invoiceId: string, 
   const franchise = (await vatRegimeOn(companyId, day, { db, fallback: company.vatRegime })).franchise
   const tiers = invoice.tiers
   // The company's identity (C. com. R123-237, R123-238) from the one source of the mentions
-  const identity = legalMentions(legalMentionsInputOf(company, franchise))
+  // R123-237, 4°: an invoice issued once the company is in liquidation says so; one issued before does not
+  const companyInput = legalMentionsInputOf(company, franchise)
+  const identity = legalMentions({ ...companyInput, liquidationStartedOn: companyInput.liquidationStartedOn && companyInput.liquidationStartedOn <= day ? companyInput.liquidationStartedOn : null })
   const lines = invoice.lines.map((l) => ({
     position: l.position,
     label: l.label,
@@ -136,6 +142,9 @@ export async function loadOutboundInvoice(companyId: string, invoiceId: string, 
       legalInfo: null,
     },
     deliveryAddress,
+    purchaseOrderReference: invoice.purchaseOrderReference,
+    deliveryNoteReference: invoice.deliveryNoteReference,
+    billingAddress: deliveryAddressOf(invoice.billingAddress),
     precedingInvoice: invoice.creditedInvoice?.number ? { number: invoice.creditedInvoice.number, issueDate: calendarDayOf(invoice.creditedInvoice.issueDate) as string } : null,
     lines,
     breakdown: invoice.vatBreakdown.map((b) => ({ vatRateBp: b.vatRateBp, baseCents: cents(b.baseAmount), vatCents: cents(b.vatAmount) })),

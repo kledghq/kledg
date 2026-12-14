@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { useParams } from 'next/navigation'
 import { toast } from 'sonner'
-import { CheckCircle2, AlertTriangle, Download } from 'lucide-react'
+import Link from 'next/link'
+import { CheckCircle2, AlertTriangle, Download, FileText } from 'lucide-react'
 import { logger } from '@/lib/logger'
 
 import { Button } from '@/components/ui/button'
@@ -170,6 +171,31 @@ export default function FECExportPage() {
               </AlertDescription>
             </Alert>
           )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Documentation des traitements</CardTitle>
+          <CardDescription>
+            À remettre avec le FEC lors d&apos;un contrôle&nbsp;: la description des procédures comptables et des traitements informatisés de Kledg (journaux, numérotation, validation, verrouillage, production du FEC), que le contrôle d&apos;une comptabilité
+            informatisée couvre (LPF, art. L13, IV). Établie à partir des réglages et des données de la société, datée du jour.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          <Button variant="outline" asChild>
+            <a href={`/api/accounting-procedures/export?${new URLSearchParams({ companyId, format: 'pdf' })}`} download>
+              <FileText aria-hidden />
+              Télécharger en PDF
+            </a>
+          </Button>
+          <Button variant="ghost" asChild>
+            <a href={`/api/accounting-procedures/export?${new URLSearchParams({ companyId, format: 'md' })}`} download>
+              Télécharger en Markdown
+            </a>
+          </Button>
+          <Button variant="ghost" asChild>
+            <Link href={`/${companyId}/controle-fiscal`}>Contrôle fiscal et conservation</Link>
+          </Button>
         </CardContent>
       </Card>
     </div>

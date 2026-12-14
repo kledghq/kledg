@@ -6,7 +6,9 @@
  * load-onboarding.service.ts.
  */
 
-export type OnboardingStepId = 'chart' | 'bank' | 'history' | 'rule' | 'accountant' | 'assistant'
+import { formatIsoDateFr } from '@/lib/utils/date'
+
+export type OnboardingStepId = 'chart' | 'vat-existence' | 'bank' | 'history' | 'rule' | 'accountant' | 'assistant'
 
 export interface RuleSuggestion {
   /** The label as shown to the user ("OVH SAS"). */
@@ -38,6 +40,13 @@ export interface OnboardingFacts {
   accountants: number
   /** AI assistants or API keys that can reach this company. */
   aiConnections: number
+  /**
+   * The déclaration d'existence of a company liable to VAT (CGI art. 286,
+   * I, 1°): the day the taxable operations started (else the creation
+   * date), the day it is due and whether the VAT number is recorded.
+   * Absent: the company is outside the VAT.
+   */
+  vatExistence?: { startedOn: string | null; dueOn: string | null; days: number; vatNumberRecorded: boolean }
 }
 
 export interface OnboardingAction {
@@ -91,6 +100,22 @@ export function buildChecklist(
     detail: facts.accounts > 0 ? `${plural(facts.accounts, 'compte', 'comptes')}, ${plural(facts.journals, 'journal', 'journaux')}` : null,
     action: { label: facts.accounts > 0 ? 'Voir le plan comptable' : 'Créer le plan comptable', href: `${base}/accounts/plan` },
   })
+
+  if (facts.vatExistence) {
+    const v = facts.vatExistence
+    steps.push({
+      id: 'vat-existence',
+      title: 'Déclarer le début de l’activité à la TVA',
+      why: `La société redevable de la TVA déclare le début de ses opérations imposables dans les ${v.days} jours (CGI, art. 286) : la formalité de création au guichet unique en tient lieu et donne le numéro de TVA. Kledg ne dépose rien.`,
+      done: v.vatNumberRecorded,
+      detail: v.vatNumberRecorded
+        ? 'Numéro de TVA enregistré'
+        : v.dueOn
+          ? `À faire au plus tard le ${formatIsoDateFr(v.dueOn)} (opérations commencées le ${formatIsoDateFr(v.startedOn as string)})`
+          : 'Indiquez la date de la première opération imposable dans la fiche de la société.',
+      action: { label: v.vatNumberRecorded ? 'Voir la fiche de la société' : 'Enregistrer le numéro de TVA', href: `${base}/informations` },
+    })
+  }
 
   const bankDone = facts.activeBankConnections > 0 || facts.bankTransactions > 0
   steps.push({

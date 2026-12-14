@@ -1,0 +1,41 @@
+/**
+ * Online filing and online payment of the deadlines of a company at the
+ * corporate tax (CGI art. 1649 quater B quater, 1681 septies, 1695
+ * quater), and the surcharge of a return filed or a tax paid otherwise
+ * (CGI art. 1738, 1: 0,2 % of the duties, 60 € at least;
+ * electronicFilingSurcharge of @kledg/law).
+ */
+
+import { describe, expect, it } from 'vitest'
+import { electronicFilingSurcharge } from '@kledg/law'
+import { electronicMeansOf } from '../electronic-means'
+
+const record = (filingMethod: 'online' | 'edi' | 'other' | null, paymentMethod: 'online' | 'debit' | 'other' | null, amountCents: number | null = null) => ({ filingMethod, paymentMethod, amountCents })
+
+describe('electronicMeansOf', () => {
+  it('asks online filing of a return, online payment of a tax, both for a CA3 paid with the return', () => {
+    expect(electronicMeansOf({ ruleId: 'liasse', date: '2026-05-19' }, null)).toMatchObject({ onlineFiling: true, onlinePayment: false, surcharge: null, message: 'Cette déclaration se dépose en ligne.' })
+    expect(electronicMeansOf({ ruleId: 'is-acompte', date: '2026-06-15' }, null)).toMatchObject({ onlineFiling: false, onlinePayment: true })
+    expect(electronicMeansOf({ ruleId: 'tva-ca3', date: '2026-10-19' }, null)).toMatchObject({ onlineFiling: true, onlinePayment: true })
+    const greffe = electronicMeansOf({ ruleId: 'depot-comptes', date: '2026-07-31' }, null)
+    expect(greffe).toMatchObject({ onlineFiling: false, onlinePayment: false, message: null, sources: [] })
+  })
+
+  it('applies the surcharge of CGI 1738 to a tax paid otherwise: 0,2 % of the amount, 60 € at least', () => {
+    const big = electronicMeansOf({ ruleId: 'is-solde', date: '2026-05-15' }, record(null, 'other', 5_000_000))
+    const law = electronicFilingSurcharge({ asOf: '2026-05-15', dutiesCents: 5_000_000, documents: 1 })
+    expect(law.applicable && law.surchargeCents).toBe(10_000)
+    expect(big.surcharge).toEqual({ surchargeCents: 10_000, reason: 'payment' })
+    expect(big.message).toContain('100,00 €')
+    expect(big.sources.map((s) => s.label)).toContain('CGI, art. 1681 septies')
+    expect(electronicMeansOf({ ruleId: 'is-solde', date: '2026-05-15' }, record(null, 'other', 100_000)).surcharge?.surchargeCents).toBe(6_000)
+    expect(electronicMeansOf({ ruleId: 'is-solde', date: '2026-05-15' }, record(null, 'debit', 100_000)).surcharge).toBeNull()
+  })
+
+  it('applies it to a return filed on paper, not to one filed by an EDI partner', () => {
+    expect(electronicMeansOf({ ruleId: 'liasse', date: '2026-05-19' }, record('other', null)).surcharge).toMatchObject({ reason: 'filing', surchargeCents: 6_000 })
+    expect(electronicMeansOf({ ruleId: 'liasse', date: '2026-05-19' }, record('edi', null)).surcharge).toBeNull()
+    // A method the deadline does not ask is ignored
+    expect(electronicMeansOf({ ruleId: 'liasse', date: '2026-05-19' }, record(null, 'other')).surcharge).toBeNull()
+  })
+})

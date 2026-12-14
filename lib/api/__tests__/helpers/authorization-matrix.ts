@@ -405,7 +405,10 @@ export async function seed() {
   // A life cycle status typed by the user on the posted sale, so deleting it is allowed by role (not a 404)
   await prisma.eInvoiceStatusEvent.create({ data: { id: 'einv-status-a', companyId: ids.aCompany, invoiceId: ids.aPostedInvoice, status: 'deposee', occurredOn: new Date('2026-03-04T00:00:00Z'), source: 'user' } })
   // A share movement, a decision and a declaration of the registers, so cancelling the last ones and removing the record is allowed by role (not a 404)
-  await prisma.shareMovement.create({ data: { id: 'mov-a', companyId: ids.aCompany, number: 1, date: new Date('2026-01-02T00:00:00Z'), kind: 'opening', toShareholderId: ids.aShareholder, shares: 100 } })
+  await prisma.shareMovement.create({ data: { id: 'mov-a', companyId: ids.aCompany, number: 2, date: new Date('2026-01-02T00:00:00Z'), kind: 'opening', toShareholderId: ids.aShareholder, shares: 100 } })
+  // A cash subscription of a natural person, numbered before mov-a so it stays the last movement: its état individuel IR-PME is readable by role (not a 404)
+  await prisma.shareholder.create({ data: { id: 'sh-sme-a', companyId: ids.aCompany, type: 'PHYSICAL', name: 'Jeanne Martin', sharePercentage: 0 } })
+  await prisma.shareMovement.create({ data: { id: 'mov-sme-a', companyId: ids.aCompany, number: 1, date: new Date('2026-01-01T00:00:00Z'), kind: 'subscription', toShareholderId: 'sh-sme-a', shares: 10, amount: 1_000 } })
   await prisma.companyDecision.create({ data: { id: 'dec-a', companyId: ids.aCompany, number: 1, decidedOn: new Date('2026-01-02T00:00:00Z'), kind: 'other', title: 'Décision', blocks: [] } })
   await prisma.beneficialOwnerDeclaration.create({ data: { companyId: ids.aCompany, effectiveOn: new Date('2026-01-02T00:00:00Z'), declaredOn: new Date('2026-01-20T00:00:00Z'), owners: [] } })
   // Loans, premises and a vigilance document with its file, so replacing, deleting and reading them is allowed by role (not a 404)
@@ -430,6 +433,9 @@ export async function seed() {
   await prisma.capitalCall.create({ data: { id: 'call-a', companyId: ids.aCompany, subscriptionId: 'sub-a', decidedOn: new Date('2026-01-10T00:00:00Z'), amount: 100, payBy: new Date('2026-02-10T00:00:00Z') } })
   // A deadline marked in the tracker, so removing the mark is allowed by role (not a 404)
   await prisma.declarationStatus.create({ data: { companyId: ids.aCompany, deadlineId: 'cfe:2025', note: 'CFE 2025 réglée par prélèvement' } })
+  // Two requests of CGI art. 117, so answering one and deleting the other is allowed by role (not a 404)
+  await prisma.distributionInquiry.create({ data: { id: 'inq-a', companyId: ids.aCompany, receivedOn: new Date('2026-09-01T00:00:00Z'), amount: 1_200 } })
+  await prisma.distributionInquiry.create({ data: { id: 'inq-a-del', companyId: ids.aCompany, receivedOn: new Date('2026-09-02T00:00:00Z') } })
   const members: Array<[string, string, string]> = [
     ['u-cadmin', 'org-a', 'companyAdmin'],
     ['u-accountant', 'org-a', 'accountant'],
@@ -521,6 +527,8 @@ export const ROUTE_MODULES = {
   corporateTaxVehicles: () => import('@/app/api/companies/[id]/corporate-tax/vehicles/route'),
   corporateTaxVehicle: () => import('@/app/api/companies/[id]/corporate-tax/vehicles/[vehicleId]/route'),
   corporateTaxVehicleStatement: () => import('@/app/api/companies/[id]/corporate-tax/vehicles/statement/route'),
+  corporateTaxVehicleAllocation: () => import('@/app/api/companies/[id]/corporate-tax/vehicles/allocation-statement/route'),
+  corporateTaxVehicleAllocationExport: () => import('@/app/api/companies/[id]/corporate-tax/vehicles/allocation-statement/export/route'),
   remuneration: () => import('@/app/api/companies/[id]/remuneration/route'),
   remunerationExport: () => import('@/app/api/companies/[id]/remuneration/export/route'),
   remunerationScenarios: () => import('@/app/api/companies/[id]/remuneration/scenarios/route'),
@@ -575,6 +583,8 @@ export const ROUTE_MODULES = {
   registerDeclarations: () => import('@/app/api/companies/[id]/registers/beneficial-owners/declarations/route'),
   registersExport: () => import('@/app/api/companies/[id]/registers/export/route'),
   registerAgreements: () => import('@/app/api/companies/[id]/registers/agreements/route'),
+  registerSmeStatements: () => import('@/app/api/companies/[id]/registers/sme-statements/route'),
+  registerSmeStatement: () => import('@/app/api/companies/[id]/registers/movements/[movementId]/sme-statement/route'),
   companyChanges: () => import('@/app/api/companies/[id]/company-changes/route'),
   companyChange: () => import('@/app/api/companies/[id]/company-changes/[changeId]/route'),
   companyChangeApply: () => import('@/app/api/companies/[id]/company-changes/[changeId]/apply/route'),
@@ -777,6 +787,13 @@ export const ROUTE_MODULES = {
   annexeExport: () => import('@/app/api/annexe/export/route'),
   accountingProcedures: () => import('@/app/api/accounting-procedures/route'),
   accountingProceduresExport: () => import('@/app/api/accounting-procedures/export/route'),
+  taxAudit: () => import('@/app/api/tax-audit/route'),
+  taxAuditPack: () => import('@/app/api/tax-audit/pack/route'),
+  taxAuditSeal: () => import('@/app/api/tax-audit/seal-invoices/route'),
+  distributionInquiries: () => import('@/app/api/tax-audit/distribution-inquiries/route'),
+  distributionInquiry: () => import('@/app/api/tax-audit/distribution-inquiries/[id]/route'),
+  distributionInquiryAnswer: () => import('@/app/api/tax-audit/distribution-inquiries/[id]/answer/route'),
+  companyChecks: () => import('@/app/api/company-checks/route'),
   fixedAssetMovements: () => import('@/app/api/reports/fixed-asset-movements/route'),
   fixedAssetMovementsExport: () => import('@/app/api/reports/fixed-asset-movements/export/route'),
   liasse: () => import('@/app/api/reports/liasse/route'),
@@ -935,6 +952,7 @@ export const WRITES: Call[] = [
   { label: 'save VAT return adjustments', route: 'vatAdjustments', method: 'PUT', path: () => `/api/companies/${A()}/vat-returns/adjustments`, params: p({ id: A }), body: () => ({ period: '2026-03', assimilatedTaxesCents: 100 }) },
   { label: 'save VAT instalments', route: 'vatInstalments', method: 'PUT', path: () => `/api/companies/${A()}/vat-returns/instalments`, params: p({ id: A }), body: () => ({ year: 2026, previousVatCents: 400_000 }) },
   { label: 'delete VAT filing', route: 'vatFiling', method: 'DELETE', path: () => `/api/companies/${A()}/vat-returns/filing?period=2026-03`, params: p({ id: A }) },
+  { label: 'export vehicle allocation statement', route: 'corporateTaxVehicleAllocationExport', method: 'GET', path: () => `/api/companies/${A()}/corporate-tax/vehicles/allocation-statement/export?fiscalYearId=${ids.aFy}&format=csv`, params: p({ id: A }) },
   { label: 'export vehicle statement', route: 'corporateTaxVehicleStatement', method: 'GET', path: () => `/api/companies/${A()}/corporate-tax/vehicles/statement?year=2026&format=csv`, params: p({ id: A }) },
   { label: 'export corporate tax', route: 'corporateTaxExport', method: 'GET', path: () => `/api/companies/${A()}/corporate-tax/export?fiscalYearId=${ids.aFy}&format=csv`, params: p({ id: A }) },
   { label: 'save corporate tax inputs', route: 'corporateTaxInputs', method: 'PUT', path: () => `/api/companies/${A()}/corporate-tax/inputs`, params: p({ id: A }), body: () => ({ fiscalYearId: ids.aFy, capitalPaidUp: true }) },
@@ -991,6 +1009,7 @@ export const WRITES: Call[] = [
   { label: 'export statutes', route: 'statutesExport', method: 'GET', path: () => `/api/companies/${A()}/statutes/export`, params: p({ id: A }) },
   { label: 'export late payment reminder', route: 'latePaymentReminder', method: 'GET', path: () => `/api/companies/${A()}/late-payments/${ids.aUnpaidInvoice}/reminder`, params: p({ id: A, invoiceId: () => ids.aUnpaidInvoice }) },
   { label: 'export registers', route: 'registersExport', method: 'GET', path: () => `/api/companies/${A()}/registers/export?document=movements`, params: p({ id: A }) },
+  { label: 'export état individuel IR-PME', route: 'registerSmeStatement', method: 'GET', path: () => `/api/companies/${A()}/registers/movements/mov-sme-a/sme-statement?yes=A1b,C7&no=A1a,A1c,C1,C2,C3,C4,C5,C6,C8,C9,C10`, params: p({ id: A, movementId: () => 'mov-sme-a' }) },
   { label: 'export dividends IFU', route: 'dividendsExport', method: 'GET', path: () => `/api/companies/${A()}/dividends/export?document=ifu&year=2026`, params: p({ id: A }) },
   { label: 'general expenses statement', route: 'generalExpenses', method: 'GET', path: () => `/api/companies/${A()}/general-expenses?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
   { label: 'save general expenses inputs', route: 'generalExpenses', method: 'PUT', path: () => `/api/companies/${A()}/general-expenses`, params: p({ id: A }), body: () => ({ fiscalYearId: ids.aFy, giftsCents: 100_000 }) },
@@ -1183,6 +1202,12 @@ export const WRITES: Call[] = [
   { label: 'export annexe', route: 'annexeExport', method: 'GET', path: () => `/api/annexe/export?companyId=${A()}&fiscalYearId=${ids.aFy}&format=md` },
   { label: 'accounting procedures', route: 'accountingProcedures', method: 'GET', path: () => `/api/accounting-procedures?companyId=${A()}` },
   { label: 'export accounting procedures', route: 'accountingProceduresExport', method: 'GET', path: () => `/api/accounting-procedures/export?companyId=${A()}&format=md` },
+  { label: 'tax audit pack', route: 'taxAuditPack', method: 'GET', path: () => `/api/tax-audit/pack?companyId=${A()}&fiscalYearId=${ids.aFy}` },
+  { label: 'seal posted invoices', route: 'taxAuditSeal', method: 'POST', path: () => '/api/tax-audit/seal-invoices', body: () => ({ companyId: A() }) },
+  { label: 'record article 117 request', route: 'distributionInquiries', method: 'POST', path: () => '/api/tax-audit/distribution-inquiries', body: () => ({ companyId: A(), receivedOn: '2026-10-01', amountCents: 50_000 }) },
+  { label: 'answer article 117 request', route: 'distributionInquiry', method: 'PATCH', path: () => `/api/tax-audit/distribution-inquiries/inq-a?companyId=${A()}`, params: p({ id: () => 'inq-a' }), body: () => ({ answeredOn: '2026-09-20' }) },
+  { label: 'delete article 117 request', route: 'distributionInquiry', method: 'DELETE', path: () => `/api/tax-audit/distribution-inquiries/inq-a-del?companyId=${A()}`, params: p({ id: () => 'inq-a-del' }) },
+  { label: 'article 117 answer draft', route: 'distributionInquiryAnswer', method: 'GET', path: () => `/api/tax-audit/distribution-inquiries/inq-a/answer?companyId=${A()}`, params: p({ id: () => 'inq-a' }) },
   { label: 'export fixed asset forms', route: 'fixedAssetMovementsExport', method: 'GET', path: () => `/api/reports/fixed-asset-movements/export?companyId=${A()}&fiscalYearId=${ids.aFy}&format=csv` },
   { label: 'export liasse fiscale', route: 'liasseExport', method: 'GET', path: () => `/api/reports/liasse/export?companyId=${A()}&fiscalYearId=${ids.aFy}&format=csv` },
   { label: 'save liasse answers', route: 'liasseAnswers', method: 'PUT', path: () => '/api/reports/liasse/answers', body: () => ({ companyId: A(), fiscalYearId: ids.aFy, answers: { origin2054: { land: { origin: 100 } } } }) },
@@ -1248,6 +1273,9 @@ export const WRITES: Call[] = [
 /** Reads of company A (viewer: allowed, non-member: 404, anonymous: 401). */
 export const READS: Call[] = [
   { label: 'list entries', route: 'entries', method: 'GET', path: () => `/api/entries?companyId=${A()}` },
+  { label: 'tax audit', route: 'taxAudit', method: 'GET', path: () => `/api/tax-audit?companyId=${A()}` },
+  { label: 'article 117 requests', route: 'distributionInquiries', method: 'GET', path: () => `/api/tax-audit/distribution-inquiries?companyId=${A()}` },
+  { label: 'company checks', route: 'companyChecks', method: 'GET', path: () => `/api/company-checks?companyId=${A()}` },
   { label: 'onboarding checklist', route: 'onboarding', method: 'GET', path: () => `/api/companies/${A()}/onboarding`, params: p({ id: A }) },
   { label: 'opening balances target', route: 'openingBalances', method: 'GET', path: () => `/api/companies/${A()}/opening-balances`, params: p({ id: A }) },
   { label: 'get entry', route: 'entry', method: 'GET', path: () => `/api/entries/${ids.aEntry}`, params: p({ id: () => ids.aEntry }) },
@@ -1323,6 +1351,7 @@ export const READS: Call[] = [
   { label: 'VAT return worksheet', route: 'vatReturns', method: 'GET', path: () => `/api/companies/${A()}/vat-returns`, params: p({ id: A }) },
   { label: 'VAT instalments of a year', route: 'vatInstalments', method: 'GET', path: () => `/api/companies/${A()}/vat-returns/instalments?year=2026`, params: p({ id: A }) },
   { label: 'OSS return', route: 'vatOssReturn', method: 'GET', path: () => `/api/companies/${A()}/vat-returns/oss?quarter=2026-T1`, params: p({ id: A }) },
+  { label: 'vehicle allocation statement', route: 'corporateTaxVehicleAllocation', method: 'GET', path: () => `/api/companies/${A()}/corporate-tax/vehicles/allocation-statement?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
   { label: 'company vehicles register', route: 'corporateTaxVehicles', method: 'GET', path: () => `/api/companies/${A()}/corporate-tax/vehicles`, params: p({ id: A }) },
   { label: 'corporate tax worksheet', route: 'corporateTax', method: 'GET', path: () => `/api/companies/${A()}/corporate-tax?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
   { label: 'remuneration simulation', route: 'remuneration', method: 'GET', path: () => `/api/companies/${A()}/remuneration?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
@@ -1332,6 +1361,7 @@ export const READS: Call[] = [
   { label: 'e-reporting data', route: 'eReporting', method: 'GET', path: () => `/api/companies/${A()}/e-invoicing/e-reporting?from=2026-09-01&to=2026-09-30`, params: p({ id: A }) },
   { label: 'e-invoice statuses', route: 'invoiceEInvoiceStatuses', method: 'GET', path: () => `/api/invoices/${ids.aPostedInvoice}/e-invoice/statuses`, params: p({ id: () => ids.aPostedInvoice }) },
   { label: 'registers', route: 'registers', method: 'GET', path: () => `/api/companies/${A()}/registers`, params: p({ id: A }) },
+  { label: 'états individuels IR-PME', route: 'registerSmeStatements', method: 'GET', path: () => `/api/companies/${A()}/registers/sme-statements`, params: p({ id: A }) },
   { label: 'legal mentions', route: 'legalMentions', method: 'GET', path: () => `/api/companies/${A()}/legal-mentions`, params: p({ id: A }) },
   { label: 'company changes', route: 'companyChanges', method: 'GET', path: () => `/api/companies/${A()}/company-changes`, params: p({ id: A }) },
   { label: 'company change', route: 'companyChange', method: 'GET', path: () => `/api/companies/${A()}/company-changes/chg-a`, params: p({ id: A, changeId: () => 'chg-a' }) },

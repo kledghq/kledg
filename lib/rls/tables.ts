@@ -114,6 +114,7 @@ export const COMPANY_TABLES: readonly string[] = [
   'company_changes',
   'capital_subscriptions',
   'capital_calls',
+  'distribution_inquiries',
   'company_statutes',
   'company_invitations',
   'ledger_seals',

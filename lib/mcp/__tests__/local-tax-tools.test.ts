@@ -110,7 +110,7 @@ const VIEW = {
     drafts: { acompte: { reference: 'CFE-2026-AC', status: 'none', entryId: null, entryNumber: null }, solde: { reference: 'CFE-2026-SOLDE', status: 'none', entryId: null, entryNumber: null } },
     establishments: [{ commune: '69002 lyon', label: '69002 Lyon', minimumBaseOnly: false, premises: [{ id: 'p1', label: 'Bureau de Lyon', occupancy: 'lease', occupancyLabel: 'Bail', surfaceM2: 80, localId: '6912345678', startOn: '2020-01-01', endOn: null }] }],
     premisesRecorded: true,
-    check: { basis: 'rental-value', baseRange: { floorCents: 25_000, ceilingCents: 250_900 }, previousRatePercent: null, amountRange: null, ratePercent: 40, checks: [{ level: 'info', message: 'Base au-delà du plafond : valeur locative.' }] },
+    check: { basis: 'rental-value', baseRange: { floorCents: 25_000, ceilingCents: 250_900 }, previousRatePercent: null, amountRange: null, ratePercent: 40, checks: [{ level: 'info', message: 'Base au-delà du plafond : valeur locative.' }] },
     declarations: [{ form: 'M', year: 2025, kind: 'premises-taken', key: '2025', dueOn: '2026-05-05', premisesId: 'p2', establishment: '69002 Lyon', reason: 'Local ajouté.' }],
     payment: { instalment: { legalDate: '2026-06-15', dueOn: '2026-06-15' }, balance: { legalDate: '2026-12-15', dueOn: '2026-12-15', payableFrom: '2026-12-01' }, sources: [] },
   },
@@ -244,6 +244,17 @@ describe('mark_declaration', () => {
     expect(data.result).toMatchObject({ changes: { deadlineId: 'cfe-acompte:2026', status: 'paid' }, deadline: { status: 'paid' } })
     expect(data.result.message).toMatch(/Payée/)
     expect(writeAuditLog).toHaveBeenCalledWith('info', expect.stringContaining('mark_declaration'), expect.objectContaining({ action: 'MCP_FULL_CONTROL', companyId: 'c1' }))
+  })
+
+  it('records how the tax was paid, and lists the duty of télérèglement with the surcharge of CGI 1738', async () => {
+    const byCheque = { ...ACOMPTE, status: { ...ACOMPTE.status, record: { ...ACOMPTE.status.record!, paymentMethod: 'other' as const } } }
+    vi.mocked(markDeclaration).mockResolvedValue(byCheque)
+    const data = parse(await tools(true, true).get('mark_declaration')!({ companyId: 'c1', deadlineId: 'cfe-acompte:2026', paymentMethod: 'other' }))
+    expect(markDeclaration).toHaveBeenCalledWith('c1', expect.objectContaining({ deadlineId: 'cfe-acompte:2026', paymentMethod: 'other' }), { userId: 'u1', source: 'mcp' })
+    expect(data.result.deadline).toMatchObject({ paymentMethod: 'other', electronicMeans: { onlinePayment: true, surcharge: 60 } })
+    expect(data.result.deadline.electronicMeans.message).toContain('télérèglement')
+    const refused = await tools(true, true).get('mark_declaration')!({ companyId: 'c1', deadlineId: 'cfe-acompte:2026', paymentMethod: 'cash' })
+    expect(refused.isError).toBe(true)
   })
 
   it('clears a record, and asks for something to record', async () => {

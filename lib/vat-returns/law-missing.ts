@@ -66,3 +66,24 @@ export function instalmentReduction(input: { year: number }): { marginPercent: n
   if (input.year > 2026) return null
   return { marginPercent: 10, sources: [CGI_287, CGI_1731] }
 }
+
+/**
+ * CGI art. 286, I, 1°: every person liable to VAT files, "dans les quinze
+ * jours du commencement de ses opérations", a déclaration d'existence with
+ * the office designated by order (2°: with the information on its
+ * activity); again at a cessation. It is made through the creation
+ * formality at the guichet unique, which gives the VAT number. From
+ * 2027-01-01 CIBS art. L215-26 leaves the conditions to a decree; the
+ * fifteen days are kept until it is known.
+ */
+// LAW-MISSING: the delay of the déclaration d'existence for the VAT (CGI art. 286, I, 1° and 2°, LEGIARTI000054337091; CIBS art. L215-26 from 2027-01-01, LEGIARTI000054525537; expected from kledghq/law as "vatExistenceDeadline"): provisional, fifteen days from the first taxable operation, also at a cessation.
+export function vatExistenceDeadline(): { days: number; alsoAtCessation: boolean; sources: LawSource[] } {
+  return {
+    days: 15,
+    alsoAtCessation: true,
+    sources: [
+      { label: 'CGI, art. 286, I, 1° et 2°', url: `${LEGIFRANCE}LEGIARTI000054337091` },
+      { label: 'CIBS, art. L215-26 (à partir du 1er janvier 2027)', url: `${LEGIFRANCE}LEGIARTI000054525537` },
+    ],
+  }
+}

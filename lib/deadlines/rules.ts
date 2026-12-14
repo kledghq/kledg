@@ -26,7 +26,9 @@ import { BOI_LOANS, CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L, loanContractThresho
 import { BOI_DECLOYER_EXTENSION, BOI_TDFC_DECLOYER, CGI_1498_BIS, CGI_ANN4_121_DC } from '@/lib/premises/law-missing'
 import { CSS_L243_15 } from '@/lib/vigilance/law-missing'
 import { vigilanceSummaryFigures } from '@/lib/vigilance/rules'
-import { BOI_VEHICLE_TAXES, CIBS_A421_49, CIBS_D421_48 } from '@/lib/vat-returns/law-missing'
+import { BOI_VEHICLE_TAXES, CIBS_A421_49, CIBS_D421_48, vatExistenceDeadline } from '@/lib/vat-returns/law-missing'
+import { excessDistributionBeneficiaries } from '@/lib/tax-audit/law-missing'
+import { smeSubscriptionStatement } from '@/lib/registers/law-missing'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -631,6 +633,27 @@ export const RULES = {
     summary:
       "Après un changement de président, un transfert du siège, une modification du capital, de la dénomination, de l'objet ou des statuts, la société publie une annonce légale dans un support habilité du département du siège, puis dépose sur le guichet unique, dans le mois de la décision, la décision, les statuts mis à jour et les pièces justificatives, pour l'inscription modificative au registre du commerce et des sociétés. Kledg prépare la décision, l'annonce et la liste des pièces ; il ne publie et ne dépose rien.",
     sources: CHANGE_FILING_SOURCES,
+  },
+  'tva-existence': {
+    id: 'tva-existence',
+    category: 'tva',
+    form: "Déclaration d'existence",
+    summary: `La société redevable de la TVA déclare le début de ses opérations imposables au service des impôts dans les ${countWord(vatExistenceDeadline().days)} jours de leur commencement, avec les renseignements sur son activité, ce qui lui donne son numéro de TVA\u00a0; elle déclare de même la cessation. La déclaration se fait par la formalité de création au guichet unique. Kledg affiche l'échéance à partir du jour de la première opération imposable (à défaut, de la date de création) et ne dépose rien.`,
+    sources: vatExistenceDeadline().sources.map((s) => ({ label: s.label, url: s.url })),
+  },
+  'reponse-117': {
+    id: 'reponse-117',
+    category: 'is',
+    form: 'Réponse à une demande de l’article 117',
+    summary: `Quand l'administration constate des revenus distribués au-delà de ceux que la société a déclarés (sommes mises à la disposition de l'associé, par exemple), elle invite la société à désigner les bénéficiaires de l'excédent dans un délai de ${countWord(excessDistributionBeneficiaries().answerDays)} jours\u00a0; faute de réponse, une amende égale aux sommes en cause est due. Kledg affiche l'échéance de chaque demande enregistrée sur la page Contrôle fiscal tant que la réponse n'est pas envoyée, et prépare un projet de réponse.`,
+    sources: excessDistributionBeneficiaries().sources.map((s) => ({ label: s.label, url: s.url })),
+  },
+  'etat-ir-pme': {
+    id: 'etat-ir-pme',
+    category: 'juridique',
+    form: 'État individuel IR-PME',
+    summary: "La société dont une personne physique souscrit en numéraire au capital (constitution ou augmentation) lui remet un état individuel pour qu'elle puisse demander la réduction d'impôt sur le revenu IR-PME\u00a0: souscription, versements et, pour chaque condition, si elle est remplie. Les textes ne fixent pas de date\u00a0; Kledg propose le 15 avril de l'année qui suit le versement, avant la déclaration de revenus du souscripteur, et prépare l'état depuis le registre des mouvements de titres.",
+    sources: smeSubscriptionStatement({ paidOn: '2026-01-01' }).sources.map((s) => ({ label: s.label, url: s.url })),
   },
   'liberation-capital': {
     id: 'liberation-capital',

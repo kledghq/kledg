@@ -20,6 +20,7 @@ import { loadDeadlinesView } from '@/lib/deadlines/load-deadlines.service'
 import { DEADLINE_CATEGORIES } from '@/lib/deadlines/types'
 import { DECLARATIONS_READ } from '@/lib/declarations/permissions'
 import { DECLARATION_STATUS_CODES, type TrackedDeadline } from '@/lib/declarations/status'
+import { electronicMeansOf } from '@/lib/declarations/electronic-means'
 import { loadLocalTaxes } from '@/lib/local-taxes/load-local-taxes.service'
 import { cvaeStatusText } from '@/lib/local-taxes/export-local-taxes.service'
 import { LOCAL_TAXES_READ } from '@/lib/local-taxes/permissions'
@@ -75,6 +76,15 @@ export function deadlineStatusJson(d: TrackedDeadline) {
     note: d.status.record?.note ?? null,
     attachment: d.status.record?.attachmentId ? { id: d.status.record.attachmentId, fileName: d.status.record.attachmentName } : null,
     attachmentReference: d.status.record?.attachmentReference ?? null,
+    filingMethod: d.status.record?.filingMethod ?? null,
+    paymentMethod: d.status.record?.paymentMethod ?? null,
+    /** The return is due online and/or the tax by télérèglement (CGI 1649 quater B quater, 1681 septies, 1695 quater), and the surcharge of CGI 1738 when recorded otherwise. */
+    electronicMeans: (() => {
+      const means = electronicMeansOf(d, d.status.record)
+      return means.onlineFiling || means.onlinePayment
+        ? { onlineFiling: means.onlineFiling, onlinePayment: means.onlinePayment, surcharge: means.surcharge ? euros(means.surcharge.surchargeCents) : null, message: means.message }
+        : null
+    })(),
     condition: d.condition ?? null,
     /** What the calendar says about the deadline itself (an acompte whose reference IS Kledg does not hold, an online extension). */
     calendarNote: d.note ?? null,

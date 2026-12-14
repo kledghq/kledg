@@ -55,6 +55,10 @@ export const UpdateCompanySchema = z.object({
     .optional(),
   logo: z.string().nullable().optional(),
   foundationDate: optionalCalendarDay('Date de création invalide.'),
+  /** Day of the first taxable operation: the déclaration d'existence is due within fifteen days (CGI art. 286, I, 1°; lib/deadlines). */
+  vatActivityStartedOn: optionalCalendarDay('Date de début des opérations imposables invalide.'),
+  /** Day the company entered liquidation; null: not in liquidation (C. com. R123-237, 4°, lib/legal-mentions). */
+  liquidationStartedOn: optionalCalendarDay('Date de mise en liquidation invalide.'),
   closingDay: z.number().int().min(1).max(31).nullable().optional(),
   closingMonth: z.number().int().min(1).max(12).nullable().optional(),
   vatRegime: z.string().max(50).nullable().optional(),
@@ -188,6 +192,8 @@ export async function updateCompany(id: string, input: UpdateCompanyInput) {
   if (input.phone !== undefined) data.phone = input.phone
   if (input.email !== undefined) data.email = input.email
   if (input.foundationDate !== undefined) data.foundationDate = input.foundationDate ? isoDateToUtc(input.foundationDate) : null
+  if (input.vatActivityStartedOn !== undefined) data.vatActivityStartedOn = input.vatActivityStartedOn ? isoDateToUtc(input.vatActivityStartedOn) : null
+  if (input.liquidationStartedOn !== undefined) data.liquidationStartedOn = input.liquidationStartedOn ? isoDateToUtc(input.liquidationStartedOn) : null
   if (input.closingDay !== undefined) data.closingDay = input.closingDay
   if (input.closingMonth !== undefined) data.closingMonth = input.closingMonth
   if (input.vatRegime !== undefined) data.vatRegime = input.vatRegime

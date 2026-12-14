@@ -25,7 +25,8 @@ import { businessPapersMentions, websitePublisherNotice, type BusinessPaperMenti
 import { legalFormName, legalFormTag } from '@/lib/companies/legal-forms'
 import { inForce, lawToday } from '@/lib/utils/law-format'
 import { parseCents } from '@/lib/utils/money'
-import { MENTION_SOURCES } from './law-missing'
+import { calendarDayOf } from '@/lib/utils/date'
+import { LIQUIDATION_MENTION, MENTION_SOURCES } from './law-missing'
 
 export interface LegalMentionsAddress {
   street: string
@@ -49,6 +50,8 @@ export interface LegalMentionsInput {
   phone?: string | null
   /** Under the franchise en base: no VAT number on its invoices. */
   franchise: boolean
+  /** Day the company entered liquidation (yyyy-mm-dd); null or absent: not in liquidation. From that day its papers say so (R123-237, 4°). */
+  liquidationStartedOn?: string | null
   /** Day of the law read (yyyy-mm-dd); today in France by default. */
   asOf?: string
 }
@@ -78,8 +81,10 @@ export interface LegalMentions {
   /** "12 rue de la Paix, 75002 Paris". */
   seat: string | null
   vatNumber: string | null
-  /** BT-33 of an e-invoice and the line under the name on a document: "SAS au capital de 1 000 €, 123 456 789 RCS Paris". */
+  /** BT-33 of an e-invoice and the line under the name on a document: "SAS au capital de 1 000 €, 123 456 789 RCS Paris", then ", société en liquidation" while in liquidation. */
   legalInfo: string | null
+  /** "société en liquidation" while the company is in liquidation (C. com. R123-237, 4°), null otherwise. */
+  liquidation: string | null
   /** The texts to copy, one line per mention. */
   texts: {
     /** Invoices, order forms, price lists, advertising, letters, receipts (R123-237, R123-238). */
@@ -135,7 +140,8 @@ function formOf(legalType: string | null, law: { legalForm: { words: string; ini
 export function legalMentions(input: LegalMentionsInput): LegalMentions {
   const asOf = input.asOf ?? lawToday()
   const capitalCents = input.shareCapitalCents !== null && input.shareCapitalCents > 0 ? input.shareCapitalCents : undefined
-  const law = inForce(businessPapersMentions({ asOf, form: (input.legalType && PAPERS_FORMS[input.legalType]) || 'other', capitalCents }), 'Mentions des papiers d’affaires (C. com., art. R123-237 et R123-238)')
+  const inLiquidation = Boolean(input.liquidationStartedOn && input.liquidationStartedOn <= asOf)
+  const law = inForce(businessPapersMentions({ asOf, form: (input.legalType && PAPERS_FORMS[input.legalType]) || 'other', capitalCents, inLiquidation }), 'Mentions des papiers d’affaires (C. com., art. R123-237 et R123-238)')
   const R123_237 = law.sources.find((s) => s.label.includes('R123-237')) as LawSource
   const R123_238 = law.sources.find((s) => s.label.includes('R123-238')) as LawSource
   const form = { ...formOf(input.legalType, law), capitalRequired: law.capitalRequired }
@@ -160,7 +166,9 @@ export function legalMentions(input: LegalMentionsInput): LegalMentions {
   const formAndCapital = [form.initials, capital].filter(Boolean).join(' ') || null
   // "930 000 120 RCS Paris" (R123-237, 1° and 2°); the SIREN named as such while the city is missing
   const registration = siren ? (registry ? `${siren} ${registry}` : `SIREN ${siren}`) : null
-  const legalInfo = [formAndCapital, registration].filter(Boolean).join(', ') || null
+  // R123-237, 4°: the company in liquidation says so on every paper
+  const liquidation = law.documents.includes('liquidation') ? LIQUIDATION_MENTION : null
+  const legalInfo = [formAndCapital, registration, liquidation].filter(Boolean).join(', ') || null
 
   const identity = [name, formAndCapital].filter(Boolean).join(', ')
   const placeholder = (text: string | null, what: string) => text ?? `[${what}]`
@@ -170,6 +178,7 @@ export function legalMentions(input: LegalMentionsInput): LegalMentions {
     form.capitalRequired && !capital ? placeholder(null, 'capital social') : null,
     `${placeholder(siren, 'SIREN')} ${placeholder(registry, 'RCS et ville du greffe')}`,
     `Siège social : ${placeholder(seat, 'adresse du siège social')}`,
+    liquidation ? capitalise(liquidation) : null,
   ].filter((l): l is string => l !== null)
   // The website: "RCS" and the city with the SIREN (R123-237, 1° and 2°), and the seat (3°); the 5°, 8° and 9° concern foreign companies, EIRL and EI
   const websiteLine: Partial<Record<BusinessPaperMention, string>> = {
@@ -190,6 +199,7 @@ export function legalMentions(input: LegalMentionsInput): LegalMentions {
     seat,
     vatNumber,
     legalInfo,
+    liquidation,
     texts: { documents: documents.join('\n'), website: website.join('\n'), invoices, publisher: publisher?.text ?? null },
     missing,
     warning: missing.length ? `Mentions légales incomplètes : renseignez ${joinFr(missing.map((m) => m.label))}.` : null,
@@ -234,6 +244,21 @@ function publisherNotice(
   return { text: law.items.map((item) => line[item]).join('\n'), sources: law.sources }
 }
 
+/**
+ * The liquidation mention of R123-237, 4° on `asOf` for a company that
+ * entered liquidation on `startedOn` (through businessPapersMentions of
+ * @kledg/law), for the documents that build their header themselves (the
+ * late payment reminder); null when not in liquidation that day.
+ */
+export function liquidationMention(startedOn: Date | string | null | undefined, asOf: string): string | null {
+  const day = startedOn instanceof Date ? calendarDayOf(startedOn) : startedOn
+  if (!day || day > asOf) return null
+  const law = businessPapersMentions({ asOf, form: 'other', inLiquidation: true })
+  return law.applicable && law.documents.includes('liquidation') ? LIQUIDATION_MENTION : null
+}
+
+const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
 /** "a, b et c". */
 function joinFr(items: string[]): string {
   return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} et ${items[items.length - 1]}`
@@ -248,6 +273,7 @@ export function legalMentionsInputOf(company: {
   rcsCity: string | null
   vatNumber: string | null
   phone?: string | null
+  liquidationStartedOn?: Date | null
   headquartersAddress: LegalMentionsAddress | null
   address: LegalMentionsAddress | null
 }, franchise: boolean): LegalMentionsInput {
@@ -260,6 +286,7 @@ export function legalMentionsInputOf(company: {
     seat: company.headquartersAddress ?? company.address,
     vatNumber: company.vatNumber,
     phone: company.phone ?? null,
+    liquidationStartedOn: company.liquidationStartedOn ? calendarDayOf(company.liquidationStartedOn) : null,
     franchise,
   }
 }

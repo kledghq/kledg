@@ -59,6 +59,14 @@ const formSchema = z.object({
   dueDate: z.string(),
   /** Day of the delivery or of the service, when it differs from the invoice date; empty: none. */
   deliveryDate: z.string().optional(),
+  /** The buyer's purchase-order number (C. com. L441-9, I); empty: none. */
+  purchaseOrderReference: z.string().trim().max(100).optional(),
+  /** The delivery note or record of the service the invoice bills (CGI 289, VII, 1°); empty: none. */
+  deliveryNoteReference: z.string().trim().max(100).optional(),
+  /** A sale: the customer's billing address when it differs from its address (C. com. L441-9, I); empty street: none. */
+  billingStreet: z.string().trim().max(200).optional(),
+  billingPostalCode: z.string().trim().max(20).optional(),
+  billingCity: z.string().trim().max(100).optional(),
   // LAW-MISSING: invoice type codes (380 invoice, 381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
   // (electronic invoicing, CGI art. 289 bis): @kledg/law holds no e-invoicing code list.
   typeCode: z.enum(['380', '381', '386']),
@@ -304,6 +312,11 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
         issueDate: values.issueDate,
         dueDate: values.dueDate || null,
         deliveryDate: values.deliveryDate || null,
+        purchaseOrderReference: values.purchaseOrderReference || null,
+        deliveryNoteReference: values.deliveryNoteReference || null,
+        ...(sale
+          ? { billingAddress: values.billingStreet ? { street: values.billingStreet, postalCode: values.billingPostalCode ?? '', city: values.billingCity ?? '', country: 'FR' } : null }
+          : {}),
         typeCode: values.typeCode,
         ...(values.typeCode === '381' ? { creditedInvoiceId: values.creditedInvoiceId || null } : {}),
         label: values.label || null,
@@ -558,6 +571,33 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
           <Field label="Libellé" optional>
             <Input {...register('label')} placeholder="ex. Maintenance de septembre" />
           </Field>
+          <Field
+            label="N° de bon de commande"
+            htmlFor="invoice-purchase-order"
+            optional
+            hint={sale ? 'Le numéro du bon de commande du client, s’il en a établi un (C. com., art. L441-9).' : 'Le numéro de votre bon de commande, si vous en avez établi un.'}
+          >
+            <Input id="invoice-purchase-order" {...register('purchaseOrderReference')} maxLength={100} />
+          </Field>
+          <Field
+            label="N° de bon de livraison"
+            htmlFor="invoice-delivery-note"
+            optional
+            hint="Le bon de livraison ou le procès-verbal de la prestation que la facture règle : il relie la facture à la livraison (piste d’audit, CGI, art. 289, VII)."
+          >
+            <Input id="invoice-delivery-note" {...register('deliveryNoteReference')} maxLength={100} />
+          </Field>
+          {sale ? (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Adresse de facturation</legend>
+              <p className="text-muted-foreground text-xs">Seulement si elle diffère de l’adresse du client (C. com., art. L441-9).</p>
+              <Input aria-label="Rue de l’adresse de facturation" placeholder="Rue" {...register('billingStreet')} maxLength={200} />
+              <div className="grid grid-cols-[8rem_1fr] gap-2">
+                <Input aria-label="Code postal de l’adresse de facturation" placeholder="Code postal" {...register('billingPostalCode')} maxLength={20} />
+                <Input aria-label="Ville de l’adresse de facturation" placeholder="Ville" {...register('billingCity')} maxLength={100} />
+              </div>
+            </fieldset>
+          ) : null}
           {sale ? null : (
             <>
               <Field label="TVA due par la société (autoliquidation)" htmlFor="invoice-reverse-charge" className="sm:col-span-2">

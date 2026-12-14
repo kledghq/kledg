@@ -80,7 +80,9 @@ import type { StatementStatus } from '@/lib/general-expenses/rules'
 import { loanContractThreshold } from '@/lib/loans/law-missing'
 import type { ReportingRegime } from '@/lib/e-invoicing/law-missing'
 import { eReportingInForce, periodsBetween } from '@/lib/e-invoicing/e-reporting'
-import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
+import { vatExistenceDeadline, vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
+import { excessDistributionBeneficiaries } from '@/lib/tax-audit/law-missing'
+import { smeSubscriptionStatement } from '@/lib/registers/law-missing'
 import { vatInstalmentsOfYear, type VatInstalmentFacts, type VatInstalmentsOfYear } from '@/lib/vat-returns/instalments'
 import type { Instalment3514Worksheet } from '@/lib/vat-returns/annexes'
 import { cfePaymentDeadlines } from '@/lib/local-taxes/law-missing'
@@ -382,6 +384,12 @@ export interface DeadlineInput {
   companyChanges?: Array<{ id: string; title: string; decidedOn: string }>
   /** Cash capital not fully paid up (lib/company-changes): paid up within the five years of cashSharesPayUp (C. com. L225-3, L225-144). */
   unpaidCapital?: Array<{ id: string; origin: 'incorporation' | 'increase'; startsOn: string; unpaidCents: number }>
+  /** Start of the taxable operations (Company.vatActivityStartedOn, else the creation date) and whether the VAT number is recorded: the déclaration d'existence (CGI art. 286, I, 1°). */
+  vatExistence?: { startedOn: string; vatNumberRecorded: boolean } | null
+  /** Requests to name the beneficiaries of an excess of distribution not answered yet (lib/tax-audit, CGI art. 117). */
+  distributionInquiries?: Array<{ id: string; receivedOn: string; reference: string | null }>
+  /** Cash subscriptions of natural persons whose état individuel IR-PME is to deliver (lib/registers, CGI ann. III art. 46 AI bis). */
+  smeStatements?: Array<{ id: string; subscriber: string; paidOn: string }>
   /** First and last day of the range, both included (yyyy-mm-dd). */
   from: string
   to: string
@@ -1905,6 +1913,60 @@ function unpaidCapitalDeadlines(input: DeadlineInput): Candidate[] {
     }))
 }
 
+// ------------------------------------------------------------ déclaration d'existence, article 117, IR-PME
+
+/** The déclaration d'existence of the VAT, within the days of vatExistenceDeadline (CGI art. 286, I, 1°) from the first taxable operation; none for a company outside the VAT. */
+function vatExistenceDeadlines(input: DeadlineInput): Candidate[] {
+  const facts = input.vatExistence
+  if (!facts || input.company.isVatExempt) return []
+  const law = vatExistenceDeadline()
+  const expiry = delayExpiry({ from: facts.startedOn, days: law.days })
+  if (!expiry.applicable) return []
+  return [
+    {
+      key: facts.startedOn,
+      ruleId: 'tva-existence' as const,
+      legalDate: expiry.expiresOn,
+      postpone: true,
+      label: `Déclaration d'existence à la TVA (opérations commencées le ${formatIsoDateFr(facts.startedOn)})`,
+      note: facts.vatNumberRecorded
+        ? 'Numéro de TVA enregistré dans la fiche de la société : la déclaration a été faite.'
+        : "Faite par la formalité de création au guichet unique, qui donne le numéro de TVA. Enregistrez-le dans la fiche de la société quand vous l'avez.",
+    },
+  ]
+}
+
+/** One deadline per request of CGI art. 117 not answered yet: the days of excessDistributionBeneficiaries from its receipt. */
+function distributionInquiryDeadlines(input: DeadlineInput): Candidate[] {
+  const days = excessDistributionBeneficiaries().answerDays
+  return (input.distributionInquiries ?? []).flatMap((r) => {
+    const expiry = delayExpiry({ from: r.receivedOn, days })
+    return expiry.applicable
+      ? [
+          {
+            key: r.id,
+            ruleId: 'reponse-117' as const,
+            legalDate: expiry.expiresOn,
+            label: `Réponse à la demande de désignation des bénéficiaires (CGI, art. 117)${r.reference ? `, ${r.reference}` : ''}, reçue le ${formatIsoDateFr(r.receivedOn)}`,
+            note: 'Projet de réponse sur la page Contrôle fiscal. Kledg n’envoie rien.',
+          },
+        ]
+      : []
+  })
+}
+
+/** One deadline per cash subscription of a natural person: the état individuel IR-PME, by the day smeSubscriptionStatement proposes (the texts set none). */
+function smeStatementDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.smeStatements ?? []).map((s) => ({
+    key: s.id,
+    ruleId: 'etat-ir-pme' as const,
+    legalDate: smeSubscriptionStatement({ paidOn: s.paidOn }).deliverBy,
+    estimated: true,
+    label: `État individuel IR-PME de ${s.subscriber} (souscription du ${formatIsoDateFr(s.paidOn)})`,
+    note: 'Date proposée par Kledg : les textes n’en fixent pas. État à préparer sur la page Registres légaux, registre des mouvements de titres.',
+  }))
+}
+
 // ------------------------------------------------------------ entry point
 
 const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, paie: 5, salaires: 6, formation: 7, juridique: 8, dividendes: 9, facturation: 10, comptabilite: 11 } as const
@@ -1964,6 +2026,9 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...beneficialOwnerDeadlines(input),
     ...companyChangeDeadlines(input),
     ...unpaidCapitalDeadlines(input),
+    ...vatExistenceDeadlines(input),
+    ...distributionInquiryDeadlines(input),
+    ...smeStatementDeadlines(input),
     ...vigilanceDeadlines(input),
     ...periodClosingDeadlines(input),
   ]

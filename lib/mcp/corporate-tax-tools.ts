@@ -10,7 +10,9 @@
  *
  * list_company_vehicles reads the register of passenger vehicles and the
  * annual taxes on CO2 and pollutant emissions of the last calendar years,
- * like GET /api/companies/[id]/corporate-tax/vehicles.
+ * like GET /api/companies/[id]/corporate-tax/vehicles; get_vehicle_allocation_statement
+ * reads the statement of the passenger cars of an exercice (CGI art. 54 bis),
+ * like GET /api/companies/[id]/corporate-tax/vehicles/allocation-statement.
  */
 
 import type { McpServer } from '@modelcontextprotocol/server'
@@ -25,6 +27,7 @@ import { CORPORATE_TAX_DEADLINE_PATTERN } from '@/lib/corporate-tax/deadline-lin
 import { CORPORATE_TAX_READ } from '@/lib/corporate-tax/permissions'
 import { ACOMPTE_LINES } from '@/lib/corporate-tax/acomptes'
 import { loadVehicleRegister } from '@/lib/corporate-tax/vehicle-register.service'
+import { loadVehicleAllocationStatementView } from '@/lib/corporate-tax/export-vehicle-allocation-statement.service'
 import { forAssistant } from '@/lib/mcp/euros'
 import { fromCents } from '@/lib/utils/money'
 import { corporateTax, deficitCarryForward, dividendCostShare, longTermGainRate, socialContribution } from '@kledg/law'
@@ -70,6 +73,7 @@ const InputSchema = z.object({
 })
 
 const VehiclesInputSchema = z.object({ companyId: z.string().min(1, 'La société est requise').describe('Company id, from list_companies.') })
+const AllocationInputSchema = VehiclesInputSchema.extend({ fiscalYearId: z.string().min(1).max(64).optional().describe('Fiscal year id, from list_fiscal_years; the last one closed by today by default.') })
 
 /** The group access of a connection: its company guard (grant, membership, role) for each subsidiary. */
 export function mcpGroupAccess(access: McpAccess, guard: CompanyGuard): GroupAccess {
@@ -186,6 +190,30 @@ export function registerCorporateTaxReadTools(server: McpServer, access: McpAcce
         const args = parseInput(VehiclesInputSchema, raw)
         await guard.require(args.companyId, CORPORATE_TAX_READ)
         const view = await loadVehicleRegister(args.companyId)
+        return json({ ...(forAssistant(view) as object), reviewUrl: kledgPageUrl(args.companyId, 'impot-societes/vehicules') })
+      }),
+  )
+  server.registerTool(
+    'get_vehicle_allocation_statement',
+    {
+      title: 'État des véhicules de tourisme (CGI, art. 54 bis)',
+      description: describeTool({
+        summary:
+          'Statement of the passenger cars of an exercice to attach to the return of results (CGI art. 54 bis, applied to the impôt sur les sociétés by art. 223, 3): one row per vehicle of the register on the assets or whose costs the company bore during the exercice (owned, leased, reimbursed by mileage allowances), with its affectation (allocation), its days of use within the exercice, its cost, the depreciation of the exercice and the part above the cap of CGI art. 39, 4 (the same figures as get_corporate_tax), the rents of a leased car; required (due when a car is listed), omissions (affectation or rent missing: 15 € each, 150 € for a statement not filed, CGI art. 1729 B, in fine), totals and sources. Set the affectation and the rents with save_company_vehicle; export_report (report vehicle_allocation_statement) gives the PDF or CSV.',
+        access: 'read',
+        permission: CORPORATE_TAX_READ,
+        amounts: 'euros',
+        units: 'Amounts in euros with cents. Dates as yyyy-mm-dd.',
+        never: 'files the statement or the return, or changes the register.',
+      }),
+      inputSchema: AllocationInputSchema,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(AllocationInputSchema, raw)
+        await guard.require(args.companyId, CORPORATE_TAX_READ)
+        const view = await loadVehicleAllocationStatementView(args.companyId, { fiscalYearId: args.fiscalYearId })
         return json({ ...(forAssistant(view) as object), reviewUrl: kledgPageUrl(args.companyId, 'impot-societes/vehicules') })
       }),
   )

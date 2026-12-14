@@ -54,6 +54,10 @@ suivi des déclarations ([échéances](echeances.md)).
 
 Une carte d'état de la [prévision de trésorerie](prevision-tresorerie.md) se place au-dessus des widgets, quelle que soit la disposition, avec un lien vers la prévision : l'alerte (jour et solde prévu) quand la projection passe sous le seuil de la société dans son horizon, sinon une ligne qui dit que le solde reste au-dessus, ou sans seuil une invitation à en définir un. Elle est demandée une fois la page affichée (`GET /api/cash-forecast/alert`, droits `reports:read` et `banking:read`), avec un squelette de même hauteur en attendant : la prévision ne retarde pas le tableau de bord et rien ne bouge à son arrivée. Rien ne s'affiche pour un membre qui ne peut pas lire la banque.
 
+## Points de vigilance
+
+Sous l'alerte de trésorerie, une carte liste les points de vigilance permanents de la société (`GET /api/company-checks`, droit `reports:read`) : aucun compte bancaire connu (C. com. L123-24), compte courant d'associé débiteur (CGI 111 a, 117, 1759 ; C. com. L227-12). Chaque alerte cite ses sources et mène à la page où agir ; rien ne s'affiche quand tout va bien. Règles : [contrôle fiscal](controle-fiscal.md#points-de-vigilance).
+
 ## Dispositions par défaut
 
 | Profil | Rôles | Contenu |

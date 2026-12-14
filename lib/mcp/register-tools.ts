@@ -15,6 +15,7 @@ import { forAssistant } from '@/lib/mcp/euros'
 import { loadRegisters } from '@/lib/registers/load-registers.service'
 import { REGISTERS_READ } from '@/lib/registers/permissions'
 import { loadAgreementsReview } from '@/lib/registers/review-agreements.service'
+import { loadSmeStatements } from '@/lib/registers/sme-statements.service'
 
 const Input = z.object({ companyId: z.string().min(1).max(64).describe('Company id, from list_companies.') })
 
@@ -66,6 +67,30 @@ export function registerRegisterReadTools(server: McpServer, guard: CompanyGuard
         const args = parseInput(AgreementsInput, raw)
         await guard.require(args.companyId, REGISTERS_READ)
         return json({ ...(forAssistant(await loadAgreementsReview(args.companyId, args.fiscalYearId)) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'registres') })
+      }),
+  )
+  server.registerTool(
+    'get_sme_statements',
+    {
+      title: 'États individuels IR-PME des souscriptions en numéraire',
+      description: describeTool({
+        summary:
+          'The cash subscriptions of natural persons inscribed in the share register (subscriptions to a capital increase, and the opening of the register on the creation day: the capital initial) and, for each, the état individuel the company delivers so the subscriber can claim the IR-PME reduction (CGI art. 199 terdecies-0 A; ann. III art. 46 AI bis): subscriber, shares, price, payments (from the cash capital paid at the subscription and the calls paid, shared by shares), amount still to pay up, the conditions of the A and C of the article with met true, false or null (to answer) as Kledg pre-fills them and why, the day proposed to deliver it (deliverBy: the texts set none) and warnings (an associé subscribing to an increase only gets the reduction for a follow-on investment). Generate the PDF with export_report (report sme_statement, movementId, every condition in yes or no).',
+        access: 'read',
+        permission: REGISTERS_READ,
+        amounts: 'euros',
+        units: 'Amounts in euros with cents. Dates as yyyy-mm-dd.',
+        never: 'decides whether a condition is met when Kledg cannot tell, delivers the état or files anything.',
+      }),
+      inputSchema: Input,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(Input, raw)
+        await guard.require(args.companyId, REGISTERS_READ)
+        const view = await loadSmeStatements(args.companyId)
+        return json({ ...(forAssistant(view) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'registres') })
       }),
   )
 }

@@ -496,6 +496,41 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     expect(lineOf(is, 'partner-interest')).toMatchObject({ kind: 'reintegration', amountCents: k(1_520), formLine: '330' })
     expect(is.checks.some((c) => c.id === 'partner-interest')).toBe(false)
 
+    // The statement of the passenger cars of CGI art. 54 bis: the affectation and the rents of the leased car are saved
+    const withRent = await send('accountant', vehicle.PUT, 'PUT', `${path}/${leased.id}`, { ...car, registration: 'LE-001-AS', holding: 'leased', fixedAssetId: null, co2Scale: 'nedc', allocation: 'Visites des clients', rents: [{ year: 2026, amountCents: k(3_600) }] }, leased.id)
+    expect(withRent.status).toBe(200)
+    expect(await withRent.json()).toMatchObject({ allocation: 'Visites des clients', rents: [{ year: 2026, amountCents: k(3_600) }] })
+    expect((await prisma.companyVehicle.findUniqueOrThrow({ where: { id: leased.id }, select: { rents: true } })).rents).toEqual({ '2026': k(3_600) })
+    const ownedRent = await send('accountant', vehicle.PUT, 'PUT', `${path}/${row.id}`, { ...car, rents: [{ year: 2026, amountCents: 100 }] }, row.id)
+    expect(ownedRent.status).toBe(400)
+    expect(((await ownedRent.json()) as { error: string }).error).toContain('pris en location')
+    const allocationRoute = (await import('@/app/api/companies/[id]/corporate-tax/vehicles/allocation-statement/route')) as unknown as Record<'GET', Handler>
+    const allocationExport = (await import('@/app/api/companies/[id]/corporate-tax/vehicles/allocation-statement/export/route')) as unknown as Record<'GET', Handler>
+    const read = await send('viewer', allocationRoute.GET, 'GET', `${path}/allocation-statement?fiscalYearId=${fleet.fiscalYearId}`)
+    expect(read.status).toBe(200)
+    const { statement } = (await read.json()) as import('../export-vehicle-allocation-statement.service').AllocationStatementView
+    expect(statement?.required).toBe(true)
+    expect(statement?.rows.find((r) => r.vehicleId === row.id)).toMatchObject({ allocation: null, costCents: k(40_000), depreciationCents: k(8_000), nonDeductibleCents: k(4_340) })
+    expect(statement?.rows.find((r) => r.vehicleId === leased.id)).toMatchObject({ allocation: 'Visites des clients', rentCents: k(3_600) })
+    expect(statement?.omissions).toEqual([{ vehicleId: row.id, vehicle: 'Berline (AB-123-CD)', missing: 'allocation' }])
+    expect((await send('outsider', allocationRoute.GET, 'GET', `${path}/allocation-statement`)).status).toBe(404)
+    // The liasse warns of the omission and its fine
+    const { getLiasse } = await import('@/lib/liasse/get-liasse.service')
+    const liasse = await getLiasse(fleet.companyId, fleet.fiscalYearId, null, NOW)
+    expect(liasse.warnings.find((w) => w.includes('54 bis'))).toMatch(/Berline \(AB-123-CD\) \(affectation\)[\s\S]*1729 B/)
+    // The export: CSV with its BOM and PDF for reports:export, refused to a viewer
+    const csvFile = await send('accountant', allocationExport.GET, 'GET', `${path}/allocation-statement/export?fiscalYearId=${fleet.fiscalYearId}&format=csv`)
+    expect(csvFile.status).toBe(200)
+    expect(csvFile.headers.get('content-disposition')).toContain('Etat_vehicules_54bis_2026_')
+    const csvBytes = Buffer.from(await csvFile.arrayBuffer())
+    expect([...csvBytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
+    expect(csvBytes.toString('utf8')).toMatch(/AB-123-CD[^\n]*À compléter[^\n]*4340,00/)
+    const pdfFile = await send('accountant', allocationExport.GET, 'GET', `${path}/allocation-statement/export?fiscalYearId=${fleet.fiscalYearId}&format=pdf`)
+    expect(pdfFile.status).toBe(200)
+    expect(Buffer.from(await pdfFile.arrayBuffer()).subarray(0, 4).toString()).toBe('%PDF')
+    expect((await send('viewer', allocationExport.GET, 'GET', `${path}/allocation-statement/export?fiscalYearId=${fleet.fiscalYearId}&format=csv`)).status).toBe(403)
+    expect((await send('accountant', allocationExport.GET, 'GET', `${path}/allocation-statement/export?format=csv`)).status).toBe(400)
+
     expect((await send('viewer', vehicle.DELETE, 'DELETE', `${path}/${leased.id}`, undefined, leased.id)).status).toBe(403)
     expect((await send('accountant', vehicle.PUT, 'PUT', `${path}/${row.id}`, { ...car, co2GramsPerKm: 15 }, row.id)).status).toBe(200)
     const lower = (await load.buildCorporateTax(fleet.companyId, { fiscalYearId: fleet.fiscalYearId }, { now: NOW })).view

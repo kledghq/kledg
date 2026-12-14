@@ -156,6 +156,15 @@ model Company {
   /// whoever knows the address can send receipts, so it is random and can be changed (null: no address yet).
   receiptInboxToken          String?           @unique
   receiptInboxChangedAt      DateTime?
+  /// Day the company entered liquidation (decision of dissolution, or the
+  /// judgment opening a judicial liquidation): from then its invoices, letters
+  /// and other papers add "société en liquidation" (C. com. art. R123-237, 4°;
+  /// lib/legal-mentions). Null: not in liquidation.
+  liquidationStartedOn       DateTime?
+  /// Day of the first taxable operation (CGI art. 286, I, 1°: the déclaration
+  /// d'existence is due within fifteen days of the start of the operations;
+  /// lib/deadlines). Null: the creation date (foundationDate) stands for it.
+  vatActivityStartedOn       DateTime?         @db.Date
   createdAt                  DateTime          @default(now())
   updatedAt                  DateTime          @updatedAt
 
@@ -253,6 +262,7 @@ model Company {
   companyChanges             CompanyChange[]
   capitalSubscriptions       CapitalSubscription[]
   capitalCalls               CapitalCall[]
+  distributionInquiries      DistributionInquiry[]
   statutes                   CompanyStatutes?
   beneficialOwnerControls    BeneficialOwnerControl[]
   beneficialOwnerDecls       BeneficialOwnerDeclaration[]
@@ -2154,66 +2164,76 @@ model InvoiceNumberCounter {
 }
 
 model Invoice {
-  id                   String                @id @default(cuid())
-  companyId            String
-  direction            InvoiceDirection
-  tiersId              String
+  id                     String                @id @default(cuid())
+  companyId              String
+  direction              InvoiceDirection
+  tiersId                String
   /// Null only for a sales draft numbered by Kledg's series (given when posted) or waiting for Qonto.
-  number               String?
+  number                 String?
   /// AUTO: when the series gave the number (the invoice then keeps it and is never deleted).
-  numberAssignedAt     DateTime?
-  origin               InvoiceOrigin         @default(MANUAL)
+  numberAssignedAt       DateTime?
+  origin                 InvoiceOrigin         @default(MANUAL)
   /// When Kledg asked Qonto to create the invoice (origin QONTO); externalId still null: the answer is pending.
-  qontoRequestedAt     DateTime?
+  qontoRequestedAt       DateTime?
   /// Created as a draft in Qonto (origin QONTO): no number and not postable until finalized in Qonto, then completed by the import.
-  qontoDraft           Boolean               @default(false)
-  issueDate            DateTime
-  dueDate              DateTime
+  qontoDraft             Boolean               @default(false)
+  issueDate              DateTime
+  dueDate                DateTime
   /// Day the goods were delivered or the service performed (EN 16931 BT-72; CGI ann. II art. 242 nonies A, I, 10°: on the invoice when it differs from its date). Null: not known, or the invoice date. Decides when the VAT of a reverse charged purchase is due (lib/invoices/reverse-charge.ts).
-  deliveryDate         DateTime?
+  deliveryDate           DateTime?
   /// UNTDID 1001 (EN 16931 BT-3): 380 invoice, 381 credit note, 386 deposit invoice (facture d'acompte).
-  typeCode             String                @default("380")
-  currency             String                @default("EUR")
-  label                String?
+  typeCode               String                @default("380")
+  currency               String                @default("EUR")
+  label                  String?
   /// Parties as printed on the document (EN 16931 BT-30 / BT-47 SIREN, BT-31 / BT-48 VAT number), for e-invoicing.
-  sellerSiren          String?
-  sellerVatNumber      String?
-  buyerSiren           String?
-  buyerVatNumber       String?
+  sellerSiren            String?
+  sellerVatNumber        String?
+  buyerSiren             String?
+  buyerVatNumber         String?
   /// Sale taxed in another EU member state through the one-stop shop (OSS, CGI art. 298 sexdecies G): that member state of consumption (ISO 3166-1 alpha-2, "DE"), its VAT rates on the lines; null for French VAT.
-  vatCountry           String?               @db.VarChar(2)
+  vatCountry             String?               @db.VarChar(2)
   /// Purchase received without VAT because the company owes it (autoliquidation): the VAT is booked when the invoice is posted, due on 4452 and deducted on 44566 or 44562. Null: the supplier's VAT is on the invoice, or none is due. Every line is then at 0 %.
-  reverseCharge        InvoiceReverseCharge?
+  reverseCharge          InvoiceReverseCharge?
   /// Rate the company self-assesses on a reverse charged purchase, in basis points (2000 = 20 %). Null without reverseCharge.
-  reverseChargeRateBp  Int?
+  reverseChargeRateBp    Int?
   /// A credit note (381): the invoice it corrects, in the same company (EN 16931 BT-25, preceding invoice reference). Set by the Stripe import; lets the invoice be lettered with its credit note.
-  creditedInvoiceId    String?
+  creditedInvoiceId      String?
   /// Stripe customer balance (cents): on an invoice, the credit it used; on a credit note, what it credited to that balance. Lets them be lettered together.
-  customerBalanceCents Int                   @default(0)
-  totalExclTax         Decimal               @db.Decimal(15, 2)
-  totalVat             Decimal               @db.Decimal(15, 2)
-  totalInclTax         Decimal               @db.Decimal(15, 2)
+  customerBalanceCents   Int                   @default(0)
+  totalExclTax           Decimal               @db.Decimal(15, 2)
+  totalVat               Decimal               @db.Decimal(15, 2)
+  totalInclTax           Decimal               @db.Decimal(15, 2)
   /// Draft entry created by posting (null: brouillon). Deleting that draft brings the invoice back to brouillon.
-  entryId              String?               @unique
+  entryId                String?               @unique
   /// Entry booking the self-assessed VAT of a reverse charged purchase on the day it was due, when that day is in an earlier month than the invoice (CGI art. 269, 2, b bis and d). Null: the VAT is in the invoice's entry.
-  vatDueEntryId        String?               @unique
+  vatDueEntryId          String?               @unique
   /// Entry writing off what is left unpaid of a sales invoice (créance irrécouvrable, lib/invoices/write-off-invoice.service.ts). Deleting that draft undoes the write-off.
-  writeOffEntryId      String?               @unique
-  source               InvoiceSource         @default(MANUAL)
+  writeOffEntryId        String?               @unique
+  source                 InvoiceSource         @default(MANUAL)
   /// Provider id (Qonto invoice uuid): a re-import updates the same invoice.
-  externalId           String?
-  externalStatus       String?
+  externalId             String?
+  externalStatus         String?
   /// Provider reference of the PDF (Qonto attachment uuid): Kledg stores no file, it asks Qonto for a fresh link.
-  externalAttachmentId String?
+  externalAttachmentId   String?
   /// Provider ids of the payments of the invoice (source STRIPE: the charges ch_... that paid it), matched with the bank lines' reference.
-  externalPaymentRefs  String[]              @default([])
-  attachmentFileName   String?
+  externalPaymentRefs    String[]              @default([])
+  attachmentFileName     String?
   /// The imported e-invoice file as received (source E_INVOICE), kept in its original format (LPF art. L102 B).
-  documentFileId       String?
+  documentFileId         String?
   /// Address the goods are delivered to when it differs from the customer's (CGI ann. II art. 242 nonies A, I, 7° bis; EN 16931 BG-15): { street, street2, postalCode, city, country }. Null: the customer's address.
-  deliveryAddress      Json?
-  createdAt            DateTime              @default(now())
-  updatedAt            DateTime              @updatedAt
+  deliveryAddress        Json?
+  /// Number of the buyer's purchase order when the buyer issued one (C. com. art. L441-9, I; EN 16931 BT-13). Null: none.
+  purchaseOrderReference String?
+  /// Reference of the delivery note or of the record of the service performed the invoice bills (EN 16931 BT-16): the audit trail between the invoice and the delivery (CGI art. 289, VII, 1°). Null: none.
+  deliveryNoteReference  String?
+  /// Billing address of the buyer when it differs from its address (C. com. art. L441-9, I): { street, street2, postalCode, city, country }. Null: the customer's address.
+  billingAddress         Json?
+  /// SHA-256 (hex) of the invoice's content as posted (lib/invoices/integrity.ts): the proof of integrity of LPF art. L102 B bis, checked again by verifyInvoicesIntegrity. Null: not posted, or posted before the seal existed.
+  contentSha256          String?
+  /// When contentSha256 was computed (the posting).
+  sealedAt               DateTime?
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
 
   company               Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
   tiers                 Tiers                 @relation(fields: [tiersId], references: [id], onDelete: Restrict)
@@ -3194,6 +3214,10 @@ model CompanyVehicle {
   claimantId            String?
   /// reimbursed: kilometres reimbursed in France typed by year ({"2026": 18000}), when the allowances are not in Kledg; they win over the expense reports.
   reimbursedKm          Json      @default("{}")
+  /// Affectation of the vehicle for the statement of CGI art. 54 bis attached to the return of results ("Président, usage professionnel et privé").
+  allocation            String?
+  /// leased: rents the company bore, cents by fiscal year ({"2026": 420000}, the year of the fiscal year), for the statement of CGI art. 54 bis.
+  rents                 Json      @default("{}")
   createdById           String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
@@ -3315,6 +3339,10 @@ model DeclarationStatus {
   /// Reference of a receipt kept elsewhere (accusé de réception, avis).
   attachmentReference String?
   note                String?
+  /// How the return was filed (lib/declarations/electronic-means.ts): online (espace professionnel), edi (a partner), other (paper or e-mail, liable to CGI art. 1738). Null: not said.
+  filingMethod        String?
+  /// How the tax was paid: online (télérèglement, or online payment), debit (prélèvement), other (cheque, transfer, liable to CGI art. 1738). Null: not said.
+  paymentMethod       String?
   createdById         String?
   updatedById         String?
   createdAt           DateTime  @default(now())
@@ -4670,4 +4698,32 @@ model CapitalCall {
   @@index([companyId])
   @@index([subscriptionId])
   @@map("capital_calls")
+}
+
+/// A request of the tax administration to name the beneficiaries of an
+/// excess of distribution (CGI art. 117; lib/tax-audit, docs/controle-fiscal.md):
+/// the day it was received starts the thirty days to answer, on pain of the
+/// fine of CGI art. 1759. Kledg drafts the answer; the company sends it.
+model DistributionInquiry {
+  id          String    @id @default(cuid())
+  companyId   String
+  /// Day the request was received (start of the thirty days).
+  receivedOn  DateTime  @db.Date
+  /// Reference of the request (proposition de rectification, letter number).
+  reference   String?
+  /// Calendar years or exercices the request covers, as written in it ("2024 et 2025").
+  period      String?
+  /// Amount of the excess of distribution the administration found, euros with cents; null when not stated.
+  amount      Decimal?  @db.Decimal(15, 2)
+  /// Day the answer was sent (recorded by the user); null: still to answer.
+  answeredOn  DateTime? @db.Date
+  note        String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("distribution_inquiries")
 }
