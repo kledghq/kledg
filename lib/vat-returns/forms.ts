@@ -17,7 +17,7 @@
  * (régime simplifié).
  */
 
-import { ca12BoxCodes, ca12DisposalLine, ca12RateLine, ca3BoxCodes, ca3OperationLine, ca3RateLine, type VatReturnOperation } from '@kledg/law'
+import { ca12BoxCodes, ca12DisposalLine, ca12InstalmentsDeducted, ca12RateLine, ca3BoxCodes, ca3OperationLine, ca3RateLine, type VatReturnOperation } from '@kledg/law'
 import type { VatForm } from './periods'
 
 /** The millésime of the forms these lines and box codes are read from: the totals are computed by `ca3Totals` and `ca12Totals` of @kledg/law for it. */
@@ -244,6 +244,40 @@ export function ca12DisposalLineDef(): FormLineDef {
   const law = ca12DisposalLine(VAT_FORMS_MILLESIME)
   if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire 3517-S-SD (millésime ${law.millesime}).`)
   return lineByCode(CA12_LINES, law.line, '3517-S-SD')
+}
+
+/** Line 58 of the CA12: the July and December acomptes line 30 deducts, with their year, ticked as the form asks. */
+export interface Ca12Line58 {
+  /** The year of the July acompte deducted, null when its box stays blank. */
+  julyYear: number | null
+  decemberYear: number | null
+  /** A box is ticked exactly when line 30 carries an amount (@kledg/law `ca12InstalmentsDeducted`). */
+  consistent: boolean
+}
+
+/**
+ * Line 58 of the CA12 of the millésime (@kledg/law `ca12InstalmentsDeducted`,
+ * form 3517-S-SD: « cochez les cases correspondant aux acomptes déduits
+ * l. 30. Précisez l'année »), from the acomptes paid of line 30 (44581 net
+ * debits) and their days. Which acompte a payment settles is Kledg's reading
+ * of its day: December pays the acompte of December, July to November the
+ * acompte of July of the same year, January to June the acompte of December
+ * of the year before (paid late).
+ */
+export function ca12Line58(payments: ReadonlyArray<{ date: string; cents: number }>, line30Cents: number): Ca12Line58 {
+  let julyYear: number | null = null
+  let decemberYear: number | null = null
+  for (const payment of payments) {
+    if (payment.cents <= 0) continue
+    const year = Number(payment.date.slice(0, 4))
+    const month = Number(payment.date.slice(5, 7))
+    if (month === 12) decemberYear = Math.max(decemberYear ?? year, year)
+    else if (month >= 7) julyYear = Math.max(julyYear ?? year, year)
+    else decemberYear = Math.max(decemberYear ?? year - 1, year - 1)
+  }
+  const law = ca12InstalmentsDeducted({ millesime: VAT_FORMS_MILLESIME, julyYear: julyYear ?? undefined, decemberYear: decemberYear ?? undefined, line30Cents: Math.max(line30Cents, 0) })
+  if (!law.available) throw new Error(`Kledg ne connaît pas la ligne 58 du formulaire 3517-S-SD (millésime ${law.millesime}).`)
+  return { julyYear: law.line58July ? julyYear : null, decemberYear: law.line58December ? decemberYear : null, consistent: law.consistent }
 }
 
 /** A rate line of the forms: which of the rates in force (classify.ts, declaredRates) it declares. */

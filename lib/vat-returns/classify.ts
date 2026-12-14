@@ -277,6 +277,8 @@ export interface VatMovements {
   pendingDeductibleCents: number
   /** Acomptes of the réel simplifié paid (44581 debits): CA12 line 30. */
   acomptesPaidCents: number
+  /** The days of the acomptes paid (44581 net debits), each with its amount: which acomptes line 30 deducts (CA12 line 58). */
+  acomptePayments: Array<{ date: string; cents: number }>
   /** Movements on VAT accounts the return does not read. */
   unhandled: UnhandledAccount[]
   /** Net movements per account group, for the balance checks: collected and 4452 credit minus debit, deductible debit minus credit. */
@@ -518,6 +520,7 @@ function emptyMovements(): VatMovements {
     pendingCollectedCents: 0,
     pendingDeductibleCents: 0,
     acomptesPaidCents: 0,
+    acomptePayments: [],
     unhandled: [],
     groups: { collected: 0, autoliquidation: 0, deductibleFixedAssets: 0, deductibleOther: 0 },
     entries: 0,
@@ -661,7 +664,9 @@ export function classifyEntries(entries: VatEntry[], options: { rates: readonly 
     }
     m.groups.deductibleFixedAssets += net(lines, isDeductibleFixedAssetsCode)
     m.groups.deductibleOther += net(lines, isDeductibleOtherCode)
-    m.acomptesPaidCents += net(lines, isAcompteCode)
+    const acompte = net(lines, isAcompteCode)
+    m.acomptesPaidCents += acompte
+    if (acompte > 0) m.acomptePayments.push({ date: entry.date, cents: acompte })
 
     for (const line of lines) {
       const code = line.code

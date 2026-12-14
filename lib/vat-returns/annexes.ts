@@ -33,9 +33,9 @@
  *   line 01, with the surcharge of the part left unpaid.
  */
 
-import { annex3310A, ca3BoxCodes, cibsTaxRoundedToEuro, touristVehicleTaxLine, vatCreditAfterRefundRequest, vatInstalment3514, vatRefund3519, vatRefundRequestOfReturn, type LawSource } from '@kledg/law'
+import { annex3310A, ca3BoxCodes, cibsTaxRoundedToEuro, touristVehicleTaxLine, VAT_INSTALMENT_3514_MILLESIME, VAT_REFUND_3519_MILLESIME, vatCreditAfterRefundRequest, vatInstalment3514, vatRefund3519, vatRefundRequestOfReturn, type LawSource } from '@kledg/law'
 import { VAT_FORMS_MILLESIME } from './forms'
-import { BOI_VEHICLE_TAXES, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C, CIBS_A421_49, CIBS_D421_48, FORM_3514_MILLESIME, FORM_3519_MILLESIME, refund3519Timing } from './law-missing'
+import { BOI_VEHICLE_TAXES, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C, CIBS_A421_49, CIBS_D421_48, refund3519Timing } from './law-missing'
 import type { VatForm } from './periods'
 import { roundEuros } from './round'
 
@@ -197,7 +197,7 @@ export function refund3519Worksheet(input: { periodEnd: string; creditEuros: num
   const { refund } = codes
   const simulated = input.refundRequestedEuros <= 0
   const requestedEuros = simulated ? input.creditEuros : input.refundRequestedEuros
-  const law = vatRefund3519({ millesime: FORM_3519_MILLESIME, filing, refundRequestedCents: requestedEuros * 100, creditCents: input.creditEuros * 100 })
+  const law = vatRefund3519({ millesime: VAT_REFUND_3519_MILLESIME, filing, refundRequestedCents: requestedEuros * 100, creditCents: input.creditEuros * 100 })
   if (!law.available) throw new Error(`Kledg ne connaît pas le formulaire 3519-SD (millésime ${law.millesime}).`)
   const after = vatCreditAfterRefundRequest({ asOf: input.periodEnd, creditCents: input.creditEuros * 100, refundRequestedCents: law.admissible ? law.boxR * 100 : 0 })
   const carriedForwardEuros = after.applicable ? roundEuros(after.carryForwardCents) : input.creditEuros
@@ -271,11 +271,11 @@ export function instalment3514Worksheets(
     const typed = options.reducedEuros?.[instalment.month]
     const reduced = typed === undefined || typed === null || typed >= instalment.euros ? null : Math.max(typed, 0)
     const declared = reduced ?? instalment.euros
-    const law = vatInstalment3514({ millesime: FORM_3514_MILLESIME, previousYearVatCents: line57Euros * 100, instalmentCents: declared * 100, creditToDeductCents: credit * 100 })
+    const law = vatInstalment3514({ millesime: VAT_INSTALMENT_3514_MILLESIME, previousYearVatCents: line57Euros * 100, instalmentCents: declared * 100, creditToDeductCents: credit * 100 })
     if (!law.available) throw new Error(`Kledg ne connaît pas l’avis d’acompte 3514-SD (millésime ${law.millesime}).`)
     // The surcharge of the part left unpaid: 5 % of it as line 03 of an instalment of that amount paid late
     const shortfall = reduced === null ? 0 : instalment.euros - reduced
-    const surcharge = shortfall > 0 ? vatInstalment3514({ millesime: FORM_3514_MILLESIME, previousYearVatCents: line57Euros * 100, instalmentCents: shortfall * 100 }) : null
+    const surcharge = shortfall > 0 ? vatInstalment3514({ millesime: VAT_INSTALMENT_3514_MILLESIME, previousYearVatCents: line57Euros * 100, instalmentCents: shortfall * 100 }) : null
     credit = law.creditCarriedForward
     return {
       month: instalment.month,
