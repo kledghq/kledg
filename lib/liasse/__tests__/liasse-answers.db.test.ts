@@ -21,6 +21,7 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
+import { simplifiedRegimeProratedThreshold } from '@kledg/law'
 
 const state = await vi.hoisted(async () => {
   const { useTestDatabase } = await import('@/lib/__tests__/helpers/test-db')
@@ -177,6 +178,24 @@ describe.skipIf(!available)('liasse fiscale: worksheet and typed answers', () =>
       view = await liasse()
       expect(view.warnings.some((w) => w.includes('régime simplifié'))).toBe(false)
     } finally {
+      await prisma.taxRegimeHistory.update({ where: { id: ids.regime }, data: { mainActivity: null } })
+    }
+  })
+
+  it('prorates the ceiling of the calendar year the activity started, not the turnover (CIBS L162-6; simplifiedRegimeProratedThreshold)', async () => {
+    // Created on 1 October 2025: the ceiling of 2025 for sales is 945 000 € x 92 / 365 = 238 191,78 €; 300 000 € exceed it,
+    // 2024 (no proration) does not: the regime is kept this year, the first after the excess.
+    const company = await prisma.company.findUniqueOrThrow({ where: { id: ids.company }, select: { foundationDate: true } })
+    const prorated = simplifiedRegimeProratedThreshold({ asOf: '2026-12-31', year: 2025, start: '2025-10-01', thresholdCents: 94_500_000 })
+    expect(prorated).toMatchObject({ applicable: true, thresholdCents: 23_819_178 })
+    try {
+      await prisma.company.update({ where: { id: ids.company }, data: { foundationDate: day('2025-10-01') } })
+      await prisma.taxRegimeHistory.update({ where: { id: ids.regime }, data: { mainActivity: 'sales_lodging' } })
+      const warning = (await liasse()).warnings.find((w) => w.includes('régime simplifié'))
+      expect(warning).toContain('conservé cette année')
+      expect(warning).toContain('238\u00a0191,78')
+    } finally {
+      await prisma.company.update({ where: { id: ids.company }, data: { foundationDate: company.foundationDate } })
       await prisma.taxRegimeHistory.update({ where: { id: ids.regime }, data: { mainActivity: null } })
     }
   })

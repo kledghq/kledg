@@ -74,19 +74,6 @@ export function mulDivRound(a: number, b: number, c: number): number {
 }
 
 /**
- * An amount of the year "ramené à douze mois": by months when the year is
- * made of whole months, else by days over 365. The IS rules of @kledg/law
- * bring their own amounts to twelve months (`corporateTax`,
- * `corporateTaxInstalment`, `socialContribution`); this one serves the
- * turnover of the régime simplifié only (lib/liasse/get-liasse.service.ts
- * says why it is not the threshold of `simplifiedRegimeProratedThreshold`).
- */
-export function annualize(cents: number, duration: FiscalYearDuration): number {
-  if (duration.months !== null) return mulDivRound(cents, 12, duration.months)
-  return mulDivRound(cents, 365, duration.days)
-}
-
-/**
  * A tax base rounded to the euro, 0,50 € counting for one, a negative
  * amount like its absolute value (CGI art. 1649 undecies, `taxBaseRounding`;
  * the forms are filled in whole euros). `asOf`: the closing day.

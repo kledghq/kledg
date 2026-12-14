@@ -18,7 +18,7 @@ import { bookAdjustments, manualAdjustments, parentSubsidiaryAdjustments } from 
 import { corporateTaxChecks, isReliable, type CheckInput } from '../checks'
 import { computeCorporateTax, eligibilityOf, type Adjustment, type ComputeInput } from '../compute'
 import { corporateTaxDeadlineTarget, corporateTaxPageOf } from '../deadline-links'
-import { annualize, deficitCap, durationOf, mulDivRound, roundTaxToEuro, roundToEuro, taxAtRates } from '../rules'
+import { deficitCap, durationOf, mulDivRound, roundTaxToEuro, roundToEuro, taxAtRates } from '../rules'
 
 const YEAR = durationOf('2026-01-01', '2026-12-31')
 const k = (euros: number) => Math.round(euros * 100)
@@ -46,10 +46,6 @@ describe('durations and prorata (CGI art. 219, I: "par période de douze mois")'
     expect(durationOf('2025-07-01', '2026-12-31')).toEqual({ months: 18, days: 549 })
     expect(durationOf('2028-01-01', '2028-12-31')).toEqual({ months: 12, days: 366 })
     expect(durationOf('2026-01-15', '2026-12-31')).toEqual({ months: null, days: 351 })
-  })
-
-  it('annualizes the chiffre d’affaires', () => {
-    expect(annualize(k(6_000_000), durationOf('2026-01-01', '2026-06-30'))).toBe(k(12_000_000))
   })
 
   it('rounds exactly, half away from zero, to the cent and to the euro', () => {
