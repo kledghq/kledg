@@ -20,6 +20,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Amount, DateDisplay, EmptyState, Field, PageHeader, StatCard, useConfirm } from '@/components/shared'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
+import { useSmeStatements } from '@/components/features/registers/sme-statement-dialog'
 import type { Block } from '@/lib/approval/documents/model'
 import { CONTROL_CRITERIA, CONTROL_LABELS, type ControlCriterion } from '@/lib/registers/beneficial-owners'
 import type { DeclarationState, RegistersView } from '@/lib/registers/load-registers.service'
@@ -571,6 +572,7 @@ export function RegistersPage({ companyId }: { companyId: string }) {
   const [openDate, setOpenDate] = React.useState('')
   const [busy, setBusy] = React.useState<string | null>(null)
   const { confirm, dialog } = useConfirm()
+  const sme = useSmeStatements(base, canExport, view ? view.movements.map((m) => m.id).join(',') : '')
 
   const post = async (key: string, url: string, body: unknown, success: string) => {
     setBusy(key)
@@ -718,6 +720,7 @@ export function RegistersPage({ companyId }: { companyId: string }) {
                         <TableCell className="text-right tabular-nums">{m.shares}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1">
+                            {canExport ? sme.button(m.id) : null}
                             {canExport && ORDER_KINDS.has(m.kind) ? (
                               <a href={`${base}/export?document=transfer-order&movementId=${encodeURIComponent(m.id)}`} className="text-link text-sm underline-offset-4 hover:underline">
                                 Ordre de mouvement
@@ -1010,6 +1013,7 @@ export function RegistersPage({ companyId }: { companyId: string }) {
         </>
       )}
       {dialog}
+      {sme.dialog}
     </div>
   )
 }

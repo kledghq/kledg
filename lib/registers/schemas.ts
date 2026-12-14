@@ -179,3 +179,13 @@ export const RegistersExportQuerySchema = z
   })
   .refine((q) => q.document !== 'transfer-order' || q.movementId, { message: 'Indiquez le mouvement (movementId)', path: ['movementId'] })
 export type RegistersExportQuery = z.infer<typeof RegistersExportQuerySchema>
+
+const conditionList = z
+  .string()
+  .max(500)
+  .optional()
+  .transform((v) => (v ? v.split(',').map((s) => s.trim()).filter(Boolean) : []))
+
+/** GET .../registers/movements/[movementId]/sme-statement?yes=A1a,C7&no=A1b,...: the answer to every condition of the état individuel IR-PME. */
+export const SmeStatementQuerySchema = z.object({ yes: conditionList, no: conditionList })
+export type SmeStatementQuery = z.infer<typeof SmeStatementQuerySchema>
