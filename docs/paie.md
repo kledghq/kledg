@@ -110,8 +110,8 @@ art. L6241-2 ; code individuel DSN 130, « Part principale de la taxe
 d'apprentissage ») : `mainPartCents` de `apprenticeshipTax`. Le solde
 (0,09 %) se paie une fois par an avec la DSN d'avril de l'année suivante ;
 Kledg ne le calcule pas encore et la DSN d'avril le rappelle en
-avertissement. Le taux affiché de la part principale est tiré de son
-montant, `@kledg/law` ne l'exposant pas.
+avertissement. Le taux affiché de la part principale est
+`mainPartRatePercent` de `apprenticeshipTax`.
 
 Les cumuls de l'année (`yearToDate` : brut, plafonds, base plafonnée, SMIC
 de référence, réduction appliquée, heures supplémentaires, net imposable,
