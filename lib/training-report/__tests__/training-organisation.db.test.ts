@@ -66,6 +66,9 @@ const ACCOUNTS: Array<[string, string]> = [
   ['445710', 'TVA collectée'],
   ['512000', 'Banque'],
   ['6064', 'Fournitures administratives'],
+  ['604000', 'Achats de prestations de formation'],
+  ['622600', 'Honoraires de formateurs'],
+  ['641100', 'Salaires des formateurs'],
   ['641000', 'Rémunérations du personnel'],
   ['706100', 'Formations intra'],
   ['706200', 'Formations financées'],
@@ -346,6 +349,24 @@ describe.skipIf(!available)('training organisation (PostgreSQL)', () => {
       const line = (code: string) => view.frameC?.lines.find((l) => l.code === code)?.euros
       expect([line('c1'), line('c2e'), view.frameC?.opcoTotalEuros, view.frameC?.totalEuros, view.frameC?.sharePercent, view.frameC?.unassignedCents]).toEqual([60_000, 40_000, 40_000, 100_000, 100, 0])
       expect(view.frameD?.total).toEqual({ euros: 1_100, source: 'books' })
+      // The accounts of the « dont » lines come from trainingReportFrameDAccounts: 6411, then 604 and 6226 (6064 is not 604)
+      expect([view.frameD?.trainerSalaries, view.frameD?.trainingPurchases]).toEqual([{ euros: 0, source: 'books' }, { euros: 0, source: 'books' }])
+      const acc = a.accounts[2026]
+      await svc.createEntry({
+        companyId: a.companyId,
+        journalId: a.journals.OD,
+        date: '2026-06-30',
+        description: 'Charges de formation',
+        status: 'validated',
+        lines: [
+          { accountId: acc['641100'], debit: '2000', credit: '0' },
+          { accountId: acc['604000'], debit: '300.40', credit: '0' },
+          { accountId: acc['622600'], debit: '200.20', credit: '0' },
+          { accountId: acc['512000'], debit: '0', credit: '2500.60' },
+        ],
+      })
+      view = await json<TrainingReportView>(await call('viewer', routes.bpf.GET, 'GET', '/x'))
+      expect(view.frameD).toMatchObject({ total: { euros: 3_601, source: 'books' }, trainerSalaries: { euros: 2_000, source: 'books' }, trainingPurchases: { euros: 501, source: 'books' } })
     })
 
     it('saves the frames entered, checks them and exports the CSV', async () => {

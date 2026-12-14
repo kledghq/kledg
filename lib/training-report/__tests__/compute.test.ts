@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { assignRevenue, frameC, frameD, pedagogicalTotals, toEuros, trainingReportChecks } from '../compute'
+import { assignRevenue, frameC, frameD, frameDAccounts, pedagogicalTotals, toEuros, trainingReportChecks } from '../compute'
 import { bpfDeadlineOf } from '../deadline'
 import { EMPTY_TRAINING_REPORT, parseTrainingReportData } from '../schemas'
 import { TRAINING_ORIGINS } from '../origins'
@@ -73,6 +73,10 @@ describe('lines of frame C', () => {
 })
 
 describe('frame D', () => {
+  it('takes the accounts of its « dont » lines from trainingReportFrameDAccounts (notice 50199#17)', () => {
+    expect(frameDAccounts()).toEqual({ trainerSalaries: ['6411'], trainingPurchases: ['604'], trainingFees: ['6226'] })
+  })
+
   it('reads the books unless the user entered a figure', () => {
     const d = frameD({ totalCents: 5_000_000, trainerSalariesCents: 2_000_049, trainingPurchasesCents: 200_030, trainingFeesCents: 100_020 }, { totalCents: 4_000_000, trainerSalariesCents: null, trainingPurchasesCents: null })
     expect(d).toEqual({

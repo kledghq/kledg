@@ -15,7 +15,7 @@ import { NotFoundError } from '@/lib/accounting/errors'
 import { isTrainingOrganisation } from '@/lib/companies/nav-features'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { loadAccountSettings } from '@/lib/vat-deduction/coefficient'
-import { assignRevenue, BPF_MILLESIME, frameC, frameD, pedagogicalTotals, trainingReportChecks, type AssignedRevenue, type FrameC, type FrameD, type PedagogicalTotals, type RevenueByTiersRow } from './compute'
+import { assignRevenue, BPF_MILLESIME, frameC, frameD, frameDAccounts, pedagogicalTotals, trainingReportChecks, type AssignedRevenue, type FrameC, type FrameD, type PedagogicalTotals, type RevenueByTiersRow } from './compute'
 import { isTrainingOrigin, type TrainingOrigin } from './origins'
 import { parseTrainingReportData, type TrainingReportData } from './schemas'
 import { TRAINING_REPORT_SOURCES, type TrainingReportSource } from './sources'
@@ -78,14 +78,17 @@ async function revenueByTiers(companyId: string, fiscalYearId: string): Promise<
   return rows.map((r) => ({ code: r.code, label: r.label, auxiliary: r.aux, cents: Number(r.cents) }))
 }
 
-/** Charges of the fiscal year from the books: class 6 without 69, 6411, 604 and 6226 (notice of frame D, `trainingReportFrameD` of @kledg/law). */
+/** Charges of the fiscal year from the books: class 6 without 69, and the accounts of frame D (`frameDAccounts`: 6411, 604 and 6226 per `trainingReportFrameDAccounts` of @kledg/law). */
 async function chargesOf(companyId: string, fiscalYearId: string) {
+  const prefixes = (codes: string[]) => codes.map((code) => `${code}%`)
+  const accounts = frameDAccounts()
+  const [salaries, purchases, fees] = [prefixes(accounts.trainerSalaries), prefixes(accounts.trainingPurchases), prefixes(accounts.trainingFees)]
   const [row] = await prisma.$queryRaw<Array<{ total: bigint | null; salaries: bigint | null; purchases: bigint | null; fees: bigint | null }>>`
     SELECT
       round(sum(CASE WHEN a."code" LIKE '6%' AND a."code" NOT LIKE '69%' THEN l."debit" - l."credit" ELSE 0 END) * 100)::bigint AS total,
-      round(sum(CASE WHEN a."code" LIKE '6411%' THEN l."debit" - l."credit" ELSE 0 END) * 100)::bigint AS salaries,
-      round(sum(CASE WHEN a."code" LIKE '604%' THEN l."debit" - l."credit" ELSE 0 END) * 100)::bigint AS purchases,
-      round(sum(CASE WHEN a."code" LIKE '6226%' THEN l."debit" - l."credit" ELSE 0 END) * 100)::bigint AS fees
+      round(sum(CASE WHEN a."code" LIKE ANY(${salaries}::text[]) THEN l."debit" - l."credit" ELSE 0 END) * 100)::bigint AS salaries,
+      round(sum(CASE WHEN a."code" LIKE ANY(${purchases}::text[]) THEN l."debit" - l."credit" ELSE 0 END) * 100)::bigint AS purchases,
+      round(sum(CASE WHEN a."code" LIKE ANY(${fees}::text[]) THEN l."debit" - l."credit" ELSE 0 END) * 100)::bigint AS fees
     FROM "entry_lines" l
     JOIN "accounting_entries" e ON e."id" = l."accountingEntryId"
     JOIN "journals" j ON j."id" = e."journalId"
