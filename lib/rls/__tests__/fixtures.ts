@@ -535,8 +535,6 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
       record('work_stoppages', p, id('work_stoppages'))
       await prisma.dsnFile.create({ data: { id: id('dsn_files'), companyId, month: day('2026-02-01'), direction: 'import', fileName: 'fevrier.dsn', content: "S10.G00.00.001,'Kledg'" } })
       record('dsn_files', p, id('dsn_files'))
-      await prisma.workStoppage.create({ data: { id: id('work_stoppages'), companyId, contractId: id('employment_contracts'), reason: '01', lastWorkedDay: day('2026-02-02'), expectedEndDate: day('2026-02-10'), knownOn: day('2026-02-03') } })
-      record('work_stoppages', p, id('work_stoppages'))
       await prisma.workAccident.create({ data: { id: id('work_accidents'), companyId, contractId: id('employment_contracts'), occurredOn: day('2026-02-02'), knownOn: day('2026-02-02') } })
       record('work_accidents', p, id('work_accidents'))
       await prisma.payrollPeriod.create({ data: { id: id('payroll_periods'), companyId, month: day('2026-03-01'), accidentRateBp: 75 } })
