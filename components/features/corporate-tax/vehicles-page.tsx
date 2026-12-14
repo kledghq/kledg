@@ -19,7 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Amount, ConfirmDialog, EmptyState, Field, PageHeader, formatDisplayDate } from '@/components/shared'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
-import { vehicleE85AllowanceRules } from '@kledg/law'
+import { vehicleE85AllowanceRules, vehicleTaxExemption } from '@kledg/law'
 import { formatPercent, lawToday } from '@/lib/utils/law-format'
 import type { VehicleBody, VehicleRegisterView, VehicleRow, VehicleTaxYear, VehicleYearLine } from '@/lib/corporate-tax/vehicle-register.service'
 
@@ -46,7 +46,7 @@ const EXEMPTION_LABELS: Record<NonNullable<VehicleRow['exemption']>, string> = {
   wheelchair: 'Véhicule accessible en fauteuil roulant',
   'vat-exempt-activity': 'Affecté à une activité exonérée de TVA d’un organisme sans but lucratif',
   rental: 'Affecté exclusivement à la location, ou prêté aux clients pour remplacer leur véhicule immobilisé',
-  // LAW-MISSING: the short-rental exemption (one calendar month or thirty consecutive days), CIBS art. L421-129 and L421-141: no function of @kledg/law gives it
+  // The exemption is vehicleTaxExemption 'short-rental' of @kledg/law (CIBS art. L421-129 and L421-141), applied by lib/corporate-tax/vehicle-taxes.ts
   'short-rental': 'Pris en location pour un mois civil ou trente jours consécutifs au plus',
   'public-transport': 'Transport public de personnes (taxi, VTC)',
   agricultural: 'Activité agricole ou forestière',
@@ -57,6 +57,22 @@ const EXEMPTION_NOTES: Record<NonNullable<VehicleYearLine['co2Exemption']>, stri
   ...EXEMPTION_LABELS,
   'sole-proprietor': 'Entrepreneur individuel',
   'electric-or-hydrogen': 'Électrique ou hydrogène',
+}
+
+/**
+ * What the page says of the vehicles of a sole trader on `asOf`: exempt from
+ * the tax on CO2 emissions and from the tax on pollutant emissions (CIBS art.
+ * L421-127 and L421-139, @kledg/law `vehicleTaxExemption`), with the articles
+ * the law gives.
+ */
+function soleProprietorNote(asOf: string): string {
+  const articles: string[] = []
+  for (const tax of ['co2', 'pollutants'] as const) {
+    const rule = vehicleTaxExemption({ asOf, tax, ground: 'sole-proprietor' })
+    if (!rule.applicable || !rule.exempt) return 'Les taxes annuelles des véhicules d’un entrepreneur individuel suivent les exonérations en vigueur chaque année, calculées ci-dessous.'
+    articles.push(rule.sources.map((source) => source.label).join(', '))
+  }
+  return `Les véhicules d’un entrepreneur individuel sont exonérés des deux taxes annuelles (${articles.join(' et ')}).`
 }
 
 interface FormState {
@@ -502,8 +518,7 @@ export function VehiclesPage({ companyId }: { companyId: string }) {
           {data.soleProprietor ? (
             <Alert role="note">
               <AlertTitle>Entrepreneur individuel</AlertTitle>
-              {/* LAW-MISSING: exemption of the vehicles of a sole trader, CIBS art. L421-127 and L421-139 (vehicleTaxAmount covers the tariff only) */}
-              <AlertDescription>Les véhicules d’un entrepreneur individuel sont exonérés des deux taxes annuelles (CIBS, art.&nbsp;L.&nbsp;421-127 et L.&nbsp;421-139).</AlertDescription>
+              <AlertDescription>{soleProprietorNote(lawToday())}</AlertDescription>
             </Alert>
           ) : null}
 
