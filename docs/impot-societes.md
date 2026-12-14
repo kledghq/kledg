@@ -365,7 +365,7 @@ et jours d'utilisation, barème et émissions ou puissance, catégorie de
 polluants, exonération, kilomètres et part d'un véhicule remboursé, les deux
 taxes ; les véhicules exonérés des deux taxes à part, par motif ; la
 minoration des véhicules remboursés ; les totaux. Depuis le 1er mars 2025
-l'article renvoie le contenu à un décret absent des codes : les colonnes
+l'article renvoie le contenu à un décret absent des codes : les colonnes
 suivent sa rédaction de 2022 à 2025 (`vehicleStatementContent`,
 LAW-MISSING), et la date de première immatriculation en France reprend la
 première immatriculation.
@@ -379,7 +379,7 @@ Kilomètres de l'année, ceux de la personne (art. L. 421-110, BOI-AIS-MOB-10-30
 § 260 à 280) : ceux saisis sur ses véhicules remboursés pour l'année,
 additionnés ; sinon la somme des `distanceKm` des lignes d'indemnités
 kilométriques en voiture (MILEAGE, CAR) de ses notes de frais validées
-datées de l'année ; sinon inconnus et les taxes du véhicule ne sont pas
+datées de l'année ; sinon inconnus et les taxes du véhicule ne sont pas
 calculées. Les taxes du véhicule (art. L. 421-107) sont multipliées par le
 pourcentage de `companyBorneVehicleShare` (0 % jusqu'à 15 000 km, puis 25,
 50, 75 et 100 % au-delà de 45 000 km). Le cumul des taxes des véhicules
@@ -427,6 +427,32 @@ d'amortissement (art. 39, 4, ci-dessus). Un véhicule loué ou en crédit-bail
 n'est pas calculé : le preneur réintègre la part du loyer que le bailleur
 indique (art. 39, 4, 2°). Du matériel de transport (2182) sans véhicule au
 registre est signalé par un contrôle.
+
+## État des véhicules de tourisme (CGI, art. 54 bis)
+
+La société joint à la déclaration de résultat de chaque exercice un état
+de l'affectation de chacun des véhicules de tourisme qui a figuré à son
+actif ou dont elle a supporté les frais (CGI, art. 54 bis, rendu applicable
+à l'impôt sur les sociétés par l'art. 223, 3 ; `vehicleStatementRequired`
+de `law-missing.ts`, en attendant `@kledg/law`).
+`lib/corporate-tax/vehicle-allocation-statement.ts` le construit du registre
+(champs `allocation` et `rents` de `company_vehicles`) : une ligne par
+véhicule utilisé pendant l'exercice (possédé, loué ou remboursé), avec son
+affectation, sa période d'utilisation dans l'exercice, son coût (prix saisi,
+sinon valeur d'acquisition de l'immobilisation), l'amortissement de
+l'exercice et sa part au-delà du plafond de l'art. 39, 4 (les mêmes chiffres
+que la feuille d'impôt, `depreciatedVehiclesOf`), les loyers de l'exercice
+d'un véhicule loué. Une affectation ou un loyer manquant est une omission :
+15 € chacune, 150 € pour un état non déposé (CGI, art. 1729 B,
+`lateDocumentFine`). La liasse liste l'état parmi les documents joints et
+avertit quand il est dû et incomplet, ou quand du matériel de transport
+(2182) ou des indemnités kilométriques de voiture existent sans véhicule au
+registre. Les avantages en nature de l'al. 2 relèvent de la paie.
+
+| Route | Droit | Rôle |
+| --- | --- | --- |
+| `GET /api/companies/[id]/corporate-tax/vehicles/allocation-statement?fiscalYearId=` | `reports:read` | Exercices et état de l'exercice demandé (par défaut le dernier clos) |
+| `GET /api/companies/[id]/corporate-tax/vehicles/allocation-statement/export?fiscalYearId=&format=pdf\|csv` | `reports:export` | PDF ou CSV à joindre ; Kledg ne l'envoie pas |
 
 ## Contrôles
 
@@ -521,7 +547,7 @@ revenu ou sans régime ([mode simple](mode-simple.md)).
 | --- | --- | --- |
 | `GET /api/companies/[id]/corporate-tax?fiscalYearId=&deadline=` | `reports:read` | La feuille de calcul d'un exercice (celui dont le solde est dû par défaut, ou celui d'une échéance du calendrier) |
 | `GET /api/companies/[id]/corporate-tax/export?fiscalYearId=&format=pdf\|csv` | `reports:export` | Le document de travail |
-| `PUT /api/companies/[id]/corporate-tax/inputs { fiscalYearId, capitalPaidUp?, naturalPersons75?, deficitsOpeningCents?, manualLines?, acomptesPaid?, partnerLoansAverageCents?, partnerRateBp? }` | `entries:create` | Réponses, déficits, lignes à la main, acomptes versés, sommes moyennes laissées par les associés et taux limite (en centièmes de pour cent, retenu seulement quand `@kledg/law` n'en donne pas) ; seuls les champs envoyés changent |
+| `PUT /api/companies/[id]/corporate-tax/inputs { fiscalYearId, capitalPaidUp?, naturalPersons75?, deficitsOpeningCents?, manualLines?, acomptesPaid?, partnerLoansAverageCents?, partnerRateBp? }` | `entries:create` | Réponses, déficits, lignes à la main, acomptes versés, sommes moyennes laissées par les associés et taux limite (en centièmes de pour cent, retenu seulement quand `@kledg/law` n'en donne pas) ; seuls les champs envoyés changent |
 | `GET /api/companies/[id]/corporate-tax/vehicles` | `reports:read` | Registre des véhicules et taxes des dernières années civiles |
 | `POST /api/companies/[id]/corporate-tax/vehicles`, `PUT` et `DELETE /api/companies/[id]/corporate-tax/vehicles/[vehicleId]` | `entries:create` | Ajoute, remplace (le véhicule entier) ou retire un véhicule |
 | `PUT /api/companies/[id]/corporate-tax/filing { fiscalYearId, filedOn, resultBeforeDeficitsCents, deficitsImputedCents, corporateTaxCents, reducedRate }` | `entries:create` | Enregistre le dépôt |
@@ -529,7 +555,7 @@ revenu ou sans régime ([mode simple](mode-simple.md)).
 | `POST /api/companies/[id]/corporate-tax/entries { fiscalYearId, kind: charge }` ou `{ fiscalYearId, kind: acompte, number }` | `entries:create` | Brouillon de charge ou de paiement d'acompte (201 créé ou remplacé, 200 inchangé, validé ou nul) |
 
 Outils MCP ([mcp.md](mcp.md)) : `get_corporate_tax` et
-`list_company_vehicles` (lecture), `prepare_corporate_tax_entry`,
+`list_company_vehicles` et `get_vehicle_allocation_statement` (lecture), `prepare_corporate_tax_entry`,
 `save_corporate_tax_inputs` et `save_company_vehicle` (`kledg:write`). Aucun ne dépose ni
 ne paie.
 

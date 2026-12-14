@@ -44,7 +44,13 @@ vi.mock('@/lib/corporate-tax/vehicle-register.service', async (importOriginal) =
   deleteVehicle: vi.fn(),
 }))
 
+vi.mock('@/lib/corporate-tax/export-vehicle-allocation-statement.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/corporate-tax/export-vehicle-allocation-statement.service')>()),
+  loadVehicleAllocationStatementView: vi.fn(),
+}))
+
 import { registerKledgTools } from '@/lib/mcp/tools'
+import { loadVehicleAllocationStatementView } from '@/lib/corporate-tax/export-vehicle-allocation-statement.service'
 import { createVehicle, deleteVehicle, loadVehicleRegister, updateVehicle, type VehicleRegisterView, type VehicleRow } from '@/lib/corporate-tax/vehicle-register.service'
 import { loadCorporateTax, type CorporateTaxView } from '@/lib/corporate-tax/load-corporate-tax.service'
 import { prepareCorporateTaxEntry } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
@@ -212,6 +218,8 @@ const CAR: VehicleRow = {
   claimantId: null,
   claimantName: null,
   reimbursedKm: {},
+  allocation: null,
+  rents: [],
 }
 
 describe('list_company_vehicles', () => {
@@ -250,6 +258,30 @@ describe('list_company_vehicles', () => {
   })
 })
 
+describe('get_vehicle_allocation_statement', () => {
+  it('checks reports:read and answers the statement of CGI art. 54 bis in euros, with its omissions and fine', async () => {
+    vi.mocked(loadVehicleAllocationStatementView).mockResolvedValue({
+      fiscalYears: [{ id: 'fy26', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' }],
+      statement: {
+        fiscalYear: { id: 'fy26', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' },
+        required: true,
+        rows: [{ vehicleId: 'v1', registration: 'AB-123-CD', label: 'Berline', holding: 'owned', claimantName: null, allocation: null, usedFrom: '2026-01-01', usedTo: '2026-12-31', costCents: 4_000_000, depreciationCents: 800_000, nonDeductibleCents: 434_000, capCents: 1_830_000, rentCents: null }],
+        omissions: [{ vehicleId: 'v1', vehicle: 'Berline (AB-123-CD)', missing: 'allocation' }],
+        totals: { costCents: 4_000_000, depreciationCents: 800_000, nonDeductibleCents: 434_000, rentCents: 0 },
+        fine: { missingCents: 15_000, perOmissionCents: 1_500, omissionsCents: 6_000 },
+        sources: [],
+      },
+    })
+    const data = parse(await tools(false).get('get_vehicle_allocation_statement')!({ companyId: 'c1', fiscalYearId: 'fy26' }))
+    expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
+    expect(loadVehicleAllocationStatementView).toHaveBeenCalledWith('c1', { fiscalYearId: 'fy26' })
+    expect(data.statement.rows[0]).toMatchObject({ registration: 'AB-123-CD', nonDeductible: 4_340, cost: 40_000 })
+    expect(data.statement.fine).toMatchObject({ missing: 150, perOmission: 15 })
+    expect(data.statement.omissions[0].missing).toBe('allocation')
+    expect(data.reviewUrl).toMatch(/\/c1\/impot-societes\/vehicules$/)
+  })
+})
+
 describe('save_company_vehicle', () => {
   it('is absent from a read-only connection', () => {
     expect(tools(false).has('save_company_vehicle')).toBe(false)
@@ -267,6 +299,11 @@ describe('save_company_vehicle', () => {
     vi.mocked(updateVehicle).mockResolvedValue({ ...CAR, co2GramsPerKm: 98 })
     parse(await tools(true).get('save_company_vehicle')!({ companyId: 'c1', action: 'save', vehicleId: 'v1', vehicle: { ...vehicle, co2GramsPerKm: 98 } }))
     expect(updateVehicle).toHaveBeenCalledWith('c1', 'v1', expect.objectContaining({ co2GramsPerKm: 98 }))
+
+    vi.mocked(createVehicle).mockClear()
+    const lease = { ...vehicle, holding: 'leased', purchasePrice: undefined, allocation: 'Visites des clients', rents: [{ year: 2026, amount: 4_200 }] }
+    parse(await tools(true).get('save_company_vehicle')!({ companyId: 'c1', action: 'save', vehicle: lease }))
+    expect(createVehicle).toHaveBeenCalledWith('c1', expect.objectContaining({ allocation: 'Visites des clients', rents: [{ year: 2026, amountCents: 420_000 }] }), { userId: 'u1' })
 
     vi.mocked(deleteVehicle).mockResolvedValue({ id: 'v1' })
     expect(parse(await tools(true).get('save_company_vehicle')!({ companyId: 'c1', action: 'delete', vehicleId: 'v1' })).changes).toEqual({ deleted: 'v1' })

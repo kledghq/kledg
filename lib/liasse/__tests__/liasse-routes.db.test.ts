@@ -182,6 +182,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
       'DAS2:page',
       '2062:page',
       'DECLOYER:page',
+      'CGI art. 54 bis:page',
     ])
     expect(view.forms.map((f) => f.id)).toEqual(['2065', '2033-D', '2033-E', '2033-F', '2033-G'])
   })

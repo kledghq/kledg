@@ -15,6 +15,8 @@
  * is never returned: only whether it is filled.
  */
 
+import { loadVehicleAllocationStatement } from '@/lib/corporate-tax/export-vehicle-allocation-statement.service'
+import { vehicleStatementWarnings } from '@/lib/corporate-tax/vehicle-allocation-statement'
 import { z } from 'zod'
 import { currentAccountAccounts, exceptionalContributionTurnover, form2033DDeficits, form2058BDeficits, simplifiedRegimeProratedThreshold } from '@kledg/law'
 import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
@@ -384,6 +386,24 @@ async function loadDistributionsPaid(companyId: string, start: Date, end: Date):
   return { grossCents, eligibleCents }
 }
 
+/**
+ * The statement of the passenger cars of the exercice (CGI art. 54 bis,
+ * lib/corporate-tax/vehicle-allocation-statement.ts): warned when due and
+ * incomplete, or when the books show transport equipment (2182) or car
+ * mileage allowances while the register holds no car of the exercice.
+ */
+async function vehicleWarnings(companyId: string, fiscalYear: { id: string; startDate: string; endDate: string }): Promise<string[]> {
+  const statement = await loadVehicleAllocationStatement(companyId, fiscalYear.id)
+  if (statement.required) return vehicleStatementWarnings(statement, { transportAssets: 0, carAllowances: 0 })
+  const start = new Date(`${fiscalYear.startDate}T00:00:00.000Z`)
+  const end = new Date(`${fiscalYear.endDate}T00:00:00.000Z`)
+  const [transportAssets, carAllowances] = await Promise.all([
+    prisma.fixedAsset.count({ where: { companyId, assetAccount: { code: { startsWith: '2182' } }, acquisitionDate: { lte: end }, OR: [{ disposalDate: null }, { disposalDate: { gte: start } }] } }),
+    prisma.expenseLine.count({ where: { kind: 'MILEAGE', OR: [{ vehicleType: 'CAR' }, { vehicleType: null }], date: { gte: start, lte: end }, report: { companyId, status: 'VALIDATED' } } }),
+  ])
+  return vehicleStatementWarnings(statement, { transportAssets, carAllowances })
+}
+
 export async function getLiasse(companyId: string, fiscalYearId: string, access: GroupAccess | null, now?: Date): Promise<LiasseView> {
   const fy = await ownedFiscalYear(companyId, fiscalYearId)
   const fiscalYear = { id: fy.id, year: fy.year, startDate: day(fy.startDate), endDate: day(fy.endDate), isClosed: fy.isClosed }
@@ -553,5 +573,6 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
     })
     if (check.warning) warnings.push(check.warning)
   }
+  warnings.push(...(await vehicleWarnings(companyId, fiscalYear)))
   return assembleLiasse({ ...base, status: 'ready', regime, forms, warnings })
 }
