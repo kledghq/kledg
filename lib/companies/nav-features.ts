@@ -8,27 +8,23 @@
  *   (CGI art. 261, 4, 4° a): Coefficient de déduction de TVA and Taxe sur
  *   les salaires (due by employers not subject to VAT on 90 % of their
  *   turnover, CGI art. 231);
- * - payroll: every company, when the instance enabled the beta payroll
- *   module (KLEDG_PAYROLL=beta, lib/payroll/feature.ts); its page and routes
- *   answer 404 otherwise.
  * The pages stay reachable by URL; the navigation only lists them where
  * they apply. Reads run in the user's own row level security context,
  * narrowed to the companies the caller listed.
  */
 
-import { payrollEnabled } from '@/lib/payroll/feature'
 import { prisma } from '@/lib/prisma'
 import { withUserContext } from '@/lib/rls/context'
 import type { CurrentUser } from '@/lib/session'
 
-export type NavFeature = 'training' | 'vatCoefficient' | 'payroll'
+export type NavFeature = 'training' | 'vatCoefficient'
 export type NavFeatureRefs = Record<NavFeature, string[]>
 
 /** Companies listed at most (the company switcher lists the user's companies). */
 const MAX_COMPANIES = 500
 
 export async function listNavFeatureRefs(user: Pick<CurrentUser, 'id' | 'role'>, companyIds: readonly string[]): Promise<NavFeatureRefs> {
-  if (companyIds.length === 0) return { training: [], vatCoefficient: [], payroll: [] }
+  if (companyIds.length === 0) return { training: [], vatCoefficient: [] }
   const rows = await withUserContext(
     user.id,
     () =>
@@ -44,7 +40,6 @@ export async function listNavFeatureRefs(user: Pick<CurrentUser, 'id' | 'role'>,
   return {
     training: refs(training),
     vatCoefficient: refs((row) => training(row) || row.isVatExempt || row.partialVatDeduction),
-    payroll: payrollEnabled() ? refs(() => true) : [],
   }
 }
 

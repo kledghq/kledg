@@ -3668,6 +3668,8 @@ model PayrollPeriod {
   mobilityPopulation Int?
   /// Date the pay of the month is paid (C. trav. art. R3243-1, 9°; DSN S21.G00.50.001); null: the last day of the month.
   paymentDate        DateTime? @db.Date
+  /// Last export of the month's DSN (not a test file); cleared when the month is computed again. A month closes only once set.
+  dsnExportedAt      DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 

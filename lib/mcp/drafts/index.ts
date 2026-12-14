@@ -28,7 +28,6 @@ import { registerCompanyChangeDraftTools } from './company-changes'
 import { registerRemunerationDraftTools } from './remuneration'
 import { registerTrainingDraftTools } from './training'
 import { registerAnalyticsDraftTools } from './analytics'
-import { payrollEnabled } from '@/lib/payroll/feature'
 import { registerPayrollDraftTools } from './payroll'
 
 export function registerDraftTools(server: McpServer, access: McpAccess, guard: CompanyGuard): void {
@@ -53,5 +52,5 @@ export function registerDraftTools(server: McpServer, access: McpAccess, guard: 
   registerRemunerationDraftTools(register)
   registerTrainingDraftTools(register)
   registerAnalyticsDraftTools(register)
-  if (payrollEnabled()) registerPayrollDraftTools(register)
+  registerPayrollDraftTools(register)
 }

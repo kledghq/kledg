@@ -10,6 +10,9 @@ export function parseRateBp(text: string): number | null {
   return bp <= 10_000 ? bp : null
 }
 
+/** Hours or days, French decimals. */
+export const hours = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
+
 export const formatRate = (bp: number | null) => (bp === null ? '' : `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 3 })} %`)
 export const rateInput = (bp: number) => (bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2, useGrouping: false })
 

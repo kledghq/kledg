@@ -8,7 +8,6 @@
  *   employees, contracts and closed months of source dsn).
  */
 
-import { payrollBeta } from '@/lib/payroll/beta-notice'
 import { z } from 'zod'
 import { enforceRateLimit } from '@/lib/rate-limit'
 import { forAssistant } from '@/lib/mcp/euros'
@@ -24,7 +23,7 @@ import { companyLock } from './fingerprint'
 const closePayPeriodTool = fullControlTool({
   name: 'close_pay_period',
   title: 'Clôturer la paie du mois',
-  description: payrollBeta(`Closes the payroll of a month: its payslips no longer change, a correction goes into a later month. Months close in order. ${ACTS_AS_USER} ${TWO_STEP} The dry run is the month as get_payroll section period gives it.`),
+  description: `Closes the payroll of a month: its payslips no longer change, a correction goes into a later month. Months close in order, and a month computed in Kledg closes only once its DSN was exported (export_payroll_file file dsn, not a test file). ${ACTS_AS_USER} ${TWO_STEP} The dry run is the month as get_payroll section period gives it.`,
   input: MonthBodySchema.shape,
   permission: PAYROLL_WRITE,
   amounts: 'euros',
@@ -47,7 +46,7 @@ const closePayPeriodTool = fullControlTool({
 const importDsnTool = fullControlTool({
   name: 'import_dsn',
   title: 'Importer une DSN passée',
-  description: payrollBeta(`Imports the DSN mensuelle of a past month filed with another software (the text of the file, rubric per line): employees matched by NIR (else name and birth date), contracts matched by number (else start date), created when missing; the payslips as declared in a closed month of source dsn, with the year-to-date amounts the next months computed in Kledg carry on. The SIREN must be the company's; months are imported in order (a month already there or followed by another is refused). ${ACTS_AS_USER} ${TWO_STEP} The dry run reads the file: month, SIREN, employees and their gross pay, warnings.`),
+  description: `Imports the DSN mensuelle of a past month filed with another software (the text of the file, rubric per line): employees matched by NIR (else name and birth date), contracts matched by number (else start date), created when missing; the payslips as declared in a closed month of source dsn, with the year-to-date amounts the next months computed in Kledg carry on. The SIREN must be the company's; months are imported in order (a month already there or followed by another is refused). ${ACTS_AS_USER} ${TWO_STEP} The dry run reads the file: month, SIREN, employees and their gross pay, warnings.`,
   input: { fileName: ImportDsnBodySchema.shape.fileName, content: z.string().min(1, 'Le fichier DSN est vide').max(5_000_000, 'Fichier DSN trop volumineux (5 Mo au plus)').describe('The DSN file as text (ISO-8859-1 decoded), one rubric per line.') },
   permission: PAYROLL_WRITE,
   amounts: 'euros',

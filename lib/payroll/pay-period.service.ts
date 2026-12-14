@@ -95,6 +95,17 @@ export interface PayPeriodView {
   draft: { reference: string; status: 'none' | 'draft' | 'validated'; entryId: string | null; entryNumber: string | null }
   /** Last day to send the DSN of the month, once a headcount is known; null otherwise. */
   dsnDeadline: DsnDeadlineView | null
+  /** When the DSN of the month was last exported (ISO time), not counting test files; null: not yet, or computed again since. */
+  dsnExportedAt: string | null
+}
+
+/** A month of the payroll as the month pickers list it. */
+export interface PayMonthView {
+  month: string
+  status: 'none' | 'open' | 'closed'
+  source: PayslipSource | null
+  payslips: number
+  dsnExportedAt: string | null
 }
 
 
@@ -269,7 +280,7 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
   const [period, before, contracts, elements, entry] = await Promise.all([
     prisma.payrollPeriod.findUnique({
       where: { companyId_month: { companyId, month: firstDay } },
-      select: { ...PERIOD_SETTINGS, status: true, source: true, payslips: { select: PAYSLIP_SELECT, orderBy: [{ employee: { lastName: 'asc' } }, { employee: { firstName: 'asc' } }], take: MAX_CONTRACTS } },
+      select: { ...PERIOD_SETTINGS, status: true, source: true, dsnExportedAt: true, payslips: { select: PAYSLIP_SELECT, orderBy: [{ employee: { lastName: 'asc' } }, { employee: { firstName: 'asc' } }], take: MAX_CONTRACTS } },
     }),
     prisma.payrollPeriod.findFirst({ where: { companyId, month: { lt: firstDay }, source: 'kledg' }, select: PERIOD_SETTINGS, orderBy: { month: 'desc' } }),
     contractsOfMonth(companyId, month),
@@ -288,11 +299,45 @@ export async function loadPayPeriod(companyId: string, query: { month: string })
     payslips: (period?.payslips ?? []).map(toPayslipView),
     draft: { reference, status: entry ? (entry.status === 'validated' ? 'validated' : 'draft') : 'none', entryId: entry?.id ?? null, entryNumber: entry?.entryNumber ?? null },
     dsnDeadline: dsnDeadlineOf(month, period?.headcount ?? before?.headcount ?? null, calendarDayOf(period?.paymentDate ?? null)),
+    dsnExportedAt: period?.dsnExportedAt?.toISOString() ?? null,
   }
 }
 
+const MONTHS_LISTED = 60
+function nextMonth(month: string): string {
+  const [y, m] = month.split('-').map(Number)
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+}
+
+/**
+ * The months of the payroll, most recent first, from the first month computed or imported to the month to work on,
+ * and that month: the first one computed in Kledg and not closed, else the month after the last one, else
+ * `today`'s month (not before January 2026, the first month Kledg computes).
+ */
+export async function listPayMonths(companyId: string, today: string): Promise<{ current: string; months: PayMonthView[] }> {
+  const periods = await prisma.payrollPeriod.findMany({
+    where: { companyId },
+    select: { month: true, status: true, source: true, dsnExportedAt: true, _count: { select: { payslips: true } } },
+    orderBy: { month: 'asc' },
+    take: MONTHS_LISTED * 2,
+  })
+  const byMonth = new Map(periods.map((p) => [monthOf(p.month), p]))
+  const open = periods.find((p) => p.status !== 'closed' && p.source !== 'dsn')
+  const last = periods.at(-1)
+  const todayMonth = today.slice(0, 7) < FIRST_PAYROLL_MONTH ? FIRST_PAYROLL_MONTH : today.slice(0, 7)
+  const current = open ? monthOf(open.month) : last ? nextMonth(monthOf(last.month)) : todayMonth
+  const first = periods[0] ? monthOf(periods[0].month) : current
+  const end = current > todayMonth ? current : todayMonth
+  const months: PayMonthView[] = []
+  for (let m = first < end ? first : end; m <= end && months.length < MONTHS_LISTED * 2; m = nextMonth(m)) {
+    const p = byMonth.get(m)
+    months.push({ month: m, status: p ? (p.status === 'closed' ? 'closed' : 'open') : 'none', source: p ? (p.source === 'dsn' ? 'dsn' : 'kledg') : null, payslips: p?._count.payslips ?? 0, dsnExportedAt: p?.dsnExportedAt?.toISOString() ?? null })
+  }
+  return { current, months: months.reverse().slice(0, MONTHS_LISTED) }
+}
+
 async function periodOf(companyId: string, month: string) {
-  return prisma.payrollPeriod.findUnique({ where: { companyId_month: { companyId, month: isoDateToUtc(`${month}-01`) } }, select: { id: true, status: true, source: true } })
+  return prisma.payrollPeriod.findUnique({ where: { companyId_month: { companyId, month: isoDateToUtc(`${month}-01`) } }, select: { id: true, status: true, source: true, dsnExportedAt: true } })
 }
 
 const CLOSED = (month: string) => `La paie de ${month} est clôturée : une correction se fait sur un mois suivant.`
@@ -398,7 +443,8 @@ export async function computePayPeriod(companyId: string, input: ComputePayPerio
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:payroll-period:${companyId}:${month}`}))`
     const current = await tx.payrollPeriod.findUnique({ where: { companyId_month: { companyId, month: firstDay } }, select: { status: true } })
     if (current?.status === 'closed') throw new ConflictError(CLOSED(month))
-    const data = { headcount: settings.headcount, accidentRateBp: settings.accidentRateBp, mobilityRateBp: settings.mobilityRateBp, mobilityPopulation: settings.mobilityPopulation, paymentDate: settings.paymentDate ? isoDateToUtc(settings.paymentDate) : null }
+    // Computed again, the month needs a new DSN before it closes.
+    const data = { headcount: settings.headcount, accidentRateBp: settings.accidentRateBp, mobilityRateBp: settings.mobilityRateBp, mobilityPopulation: settings.mobilityPopulation, paymentDate: settings.paymentDate ? isoDateToUtc(settings.paymentDate) : null, dsnExportedAt: null }
     const period = await tx.payrollPeriod.upsert({ where: { companyId_month: { companyId, month: firstDay } }, create: { companyId, month: firstDay, source: 'kledg', ...data }, update: data, select: { id: true } })
     await tx.payslip.deleteMany({ where: { companyId, payrollPeriodId: period.id } })
     if (computed.length) {
@@ -434,6 +480,8 @@ export async function closePayPeriod(companyId: string, input: MonthBody): Promi
   if (period.status === 'closed') throw new ConflictError(`La paie de ${month} est déjà clôturée.`)
   const open = await prisma.payrollPeriod.findFirst({ where: { companyId, status: 'open', month: { lt: isoDateToUtc(`${month}-01`) } }, select: { month: true }, orderBy: { month: 'asc' } })
   if (open) throw new ConflictError(`Clôturez d’abord la paie de ${monthOf(open.month)}.`)
+  // The DSN of the month is due with its pay (CSS art. L133-5-3): a month computed in Kledg closes once it is exported.
+  if (period.source === 'kledg' && period.dsnExportedAt === null) throw new ConflictError(`Exportez la DSN de ${month} avant de clôturer le mois : une fois clôturé, il ne change plus.`)
   await prisma.payrollPeriod.update({ where: { id: period.id }, data: { status: 'closed', closedAt: new Date() } })
   await writeAuditLog('info', `Pay period ${month} closed`, { action: 'CLOSE_PAY_PERIOD', companyId, metadata: { month } })
   return loadPayPeriod(companyId, { month })

@@ -1,8 +1,7 @@
 /**
- * Payroll page (PayrollPage): the settings, the employees, the inputs of a
- * month and its pay elements, a computed payslip with its items, lines and
- * sources, the computation sent in basis points, closing the month, the
- * payroll entry, the DSN import; hidden from the read-only role. fetch is
+ * Payroll pages: Paie du mois (the month to work on from GET .../months, its six steps, the computation sent in basis
+ * points, the pay elements, the payroll entry, closing only once the DSN is exported), the payslip on its own page
+ * (rows of the model opened to their sources), the DSN page (import), and nothing for the read-only role. fetch is
  * mocked.
  */
 
@@ -10,16 +9,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
+const nav = vi.hoisted(() => ({ replace: vi.fn(), search: new URLSearchParams() }))
 vi.mock('next/navigation', () => ({
   useParams: () => ({ companyId: 'c1' }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: nav.replace, refresh: vi.fn() }),
   usePathname: () => '/c1/paie',
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => nav.search,
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 
 import { toast } from 'sonner'
-import { PayrollPage, parseRateBp } from '../payroll-page'
+import { DsnPage, PayrollPage, PayslipPage, parseRateBp } from '../payroll-page'
 import { CompanyAccessProvider } from '@/components/features/companies/company-access'
 import { grantedPermissions } from '@/lib/rbac/granted-permissions'
 
@@ -91,28 +91,38 @@ const PERIOD = {
     },
   ],
   draft: { reference: 'PAIE-2026-03', status: 'none', entryId: null, entryNumber: null },
+  dsnDeadline: { deadline: '2026-04-15', postponed: false },
+  dsnExportedAt: null as string | null,
+}
+const MONTHS = {
+  current: '2026-03',
+  months: [
+    { month: '2026-03', status: 'open', source: 'kledg', payslips: 1, dsnExportedAt: null },
+    { month: '2026-02', status: 'closed', source: 'dsn', payslips: 1, dsnExportedAt: null },
+  ],
 }
 
 let fetchMock: ReturnType<typeof vi.fn>
+let period: object
 const respond = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
-function renderAs(role: 'accountant' | 'viewer') {
-  return render(
-    <CompanyAccessProvider value={{ granted: grantedPermissions([role], false), roleLabel: role }}>
-      <PayrollPage companyId="c1" initialMonth="2026-03" />
-    </CompanyAccessProvider>,
-  )
+function renderAs(role: 'accountant' | 'viewer', page: React.ReactNode = <PayrollPage companyId="c1" />) {
+  return render(<CompanyAccessProvider value={{ granted: grantedPermissions([role], false), roleLabel: role }}>{page}</CompanyAccessProvider>)
 }
 
 beforeEach(() => {
-  fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+  period = { ...PERIOD }
+  nav.search = new URLSearchParams()
+  fetchMock = vi.fn(async (url: string) => {
+    if (url.includes('/payroll/months')) return respond(200, MONTHS)
     if (url.includes('/employees')) return respond(200, EMPLOYEES)
     if (url.includes('/payroll/settings')) return respond(200, PAYROLL_SETTINGS)
+    if (url.includes('/payroll/payslips')) return respond(200, PERIOD.payslips[0])
     if (url.includes('/payroll/dsn')) return respond(201, { month: '2026-02', employeesCreated: 1, contractsCreated: 1, payslips: 1, warnings: ['Bloc S21.G00.52 non repris.'] })
     if (url.includes('/payroll/elements')) return respond(200, PERIOD.contracts[0])
     if (url.includes('/entries')) return respond(201, { status: 'created', reference: 'PAIE-2026-03', entryId: 'x', entryNumber: 'BR-1', lines: [], message: 'Écriture de paie préparée en brouillon' })
-    if (init?.method === 'PUT') return respond(200, PERIOD)
-    return respond(200, PERIOD)
+    if (url.includes('/periods/close')) return respond(200, { ...period, status: 'closed' })
+    return respond(200, period)
   })
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -122,26 +132,28 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe('payroll page', () => {
-  it('lists the employees and shows the payslip of the month with its sources', async () => {
+const bodyOf = (match: (url: string, init?: RequestInit) => boolean) => {
+  const call = fetchMock.mock.calls.find(([url, init]) => match(String(url), init as RequestInit | undefined))
+  return JSON.parse((call?.[1] as RequestInit).body as string) as unknown
+}
+
+describe('Paie du mois', () => {
+  it('opens on the month to work on, with its steps in order and its payslips linked to their pages', async () => {
     renderAs('accountant')
-    expect((await screen.findAllByText('Alice Martin', { selector: 'td' })).length).toBe(2) // employees and pay elements
-    expect(screen.getByText('NIR manquant')).toBeInTheDocument()
-    expect(screen.getByText('CDI', { selector: 'td' })).toBeInTheDocument()
-    expect(await screen.findByRole('heading', { level: 3, name: 'Bulletin de Alice Martin' })).toBeInTheDocument()
-    // The row of the model (arrêté du 25 février 2016), opened to its computed line and the source of its rule.
-    const row = screen.getByRole('button', { name: 'Sécurité sociale - Maladie Maternité Invalidité Décès' })
-    expect(within(row.closest('tr') as HTMLElement).getByText('13 %')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: SOURCE.label })).not.toBeInTheDocument()
-    await userEvent.setup().click(row)
-    expect(screen.getByRole('link', { name: SOURCE.label })).toHaveAttribute('href', SOURCE.url)
-    expect(screen.getByText('Maladie, maternité, invalidité, décès')).toBeInTheDocument()
-    expect(screen.getByText('Net payé').closest('div')).toHaveTextContent(/1\s919,53\s€/)
-    expect(screen.getByText('Brut cumulé de l’année').closest('div')).toHaveTextContent(/7\s500,00\s€/)
-    expect(screen.getByRole('link', { name: 'Bulletin PDF' })).toHaveAttribute('href', '/api/companies/c1/payroll/payslips?payslipId=p1')
-    expect(screen.getByText('Salaire de base')).toBeInTheDocument()
-    expect(screen.getByText('Coût employeur').closest('div')).toHaveTextContent(/3\s107,75\s€/)
-    expect(screen.getByText(/au taux neutre \(Grille2025\)/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: '1. Éléments du mois' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/companies/c1/payroll/periods?month=2026-03'))).toBe(true)
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['1. Éléments du mois', '2. Calculer les bulletins', '3. Vérifier les bulletins', '4. Écriture de paie', '5. DSN', '6. Clôturer le mois'])
+    expect(screen.getByRole('combobox', { name: 'Mois' })).toHaveTextContent('mars 2026 · Calculée')
+    expect(screen.getByRole('link', { name: 'Alice Martin' })).toHaveAttribute('href', '/c1/paie/bulletins/p1')
+    expect(screen.getByRole('link', { name: 'Bulletin PDF de Alice Martin' })).toHaveAttribute('href', '/api/companies/c1/payroll/payslips?payslipId=p1')
+    expect(screen.getByRole('link', { name: 'Exporter la DSN' })).toHaveAttribute('href', '/c1/paie/dsn?mois=2026-03')
+  })
+
+  it('takes the month from the address', async () => {
+    nav.search = new URLSearchParams('mois=2026-02')
+    renderAs('accountant')
+    await screen.findByRole('combobox', { name: 'Mois' })
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/companies/c1/payroll/periods?month=2026-02'))).toBe(true)
   })
 
   it('computes the month with rates in basis points, then prepares the entry', async () => {
@@ -152,13 +164,10 @@ describe('payroll page', () => {
     await user.clear(accident)
     await user.type(accident, '1,2')
     await user.click(screen.getByRole('button', { name: 'Recalculer les bulletins' }))
-    const put = fetchMock.mock.calls.find(([url, init]) => (init as RequestInit | undefined)?.method === 'PUT' && String(url).endsWith('/periods'))
-    expect(put?.[0]).toBe('/api/companies/c1/payroll/periods')
-    expect(JSON.parse((put?.[1] as RequestInit).body as string)).toEqual({ month: '2026-03', settings: { ...SETTINGS, accidentRateBp: 120, paymentDate: null } })
+    expect(bodyOf((url, init) => init?.method === 'PUT' && url.endsWith('/payroll/periods'))).toEqual({ month: '2026-03', settings: { ...SETTINGS, accidentRateBp: 120, paymentDate: null } })
 
     await user.click(await screen.findByRole('button', { name: 'Préparer l’écriture de paie' }))
-    const post = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/payroll/entries'))
-    expect(JSON.parse((post?.[1] as RequestInit).body as string)).toEqual({ month: '2026-03' })
+    expect(bodyOf((url) => url.endsWith('/payroll/entries'))).toEqual({ month: '2026-03' })
     expect(toast.success).toHaveBeenCalledWith('Écriture de paie préparée en brouillon')
   })
 
@@ -167,31 +176,26 @@ describe('payroll page', () => {
     renderAs('accountant')
     await user.click(await screen.findByRole('button', { name: 'Éléments de Alice Martin' }))
     await user.type(screen.getByLabelText('Heures d’absence non payées'), '7')
-    await user.type(screen.getByLabelText('Heures au-delà de la durée du contrat, par semaine'), '4 ; 2,5')
+    await user.type(screen.getByLabelText('Heures au-delà de la durée du contrat, par semaine'), '4 ; 2,5')
     await user.type(screen.getByLabelText('Prime'), '200')
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
-    const put = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/payroll/elements'))
-    expect(JSON.parse((put?.[1] as RequestInit).body as string)).toEqual({ month: '2026-03', contractId: 'k1', elements: { ...ELEMENTS, absenceHours: 7, weeklyOvertimeHours: [4, 2.5], bonusCents: 20_000 } })
+    expect(bodyOf((url) => url.endsWith('/payroll/elements'))).toEqual({ month: '2026-03', contractId: 'k1', elements: { ...ELEMENTS, absenceHours: 7, weeklyOvertimeHours: [4, 2.5], bonusCents: 20_000 } })
   })
 
-  it('closes the month', async () => {
+  it('closes the month only once its DSN is exported, after a confirmation', async () => {
     const user = userEvent.setup()
+    const { unmount } = renderAs('accountant')
+    expect(await screen.findByRole('button', { name: 'Clôturer mars 2026' })).toBeDisabled()
+    expect(screen.getByText('Possible une fois la DSN du mois exportée.')).toBeInTheDocument()
+    unmount()
+
+    period = { ...PERIOD, draft: { ...PERIOD.draft, status: 'draft', entryId: 'x', entryNumber: 'BR-1' }, dsnExportedAt: '2026-04-03T09:00:00.000Z' }
     renderAs('accountant')
-    await user.click(await screen.findByRole('button', { name: 'Clôturer le mois' }))
-    const post = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/payroll/periods/close'))
-    expect(JSON.parse((post?.[1] as RequestInit).body as string)).toEqual({ month: '2026-03' })
-  })
-
-  it('imports a DSN file and shows what was taken', async () => {
-    const user = userEvent.setup()
-    const { container } = renderAs('accountant')
-    await screen.findByRole('button', { name: 'Importer' })
-    const file = new File(["S10.G00.00.001,'Logiciel'\n"], 'fevrier.dsn', { type: 'text/plain' })
-    await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, file)
-    await user.click(screen.getByRole('button', { name: 'Importer' }))
-    const post = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/payroll/dsn') && (init as RequestInit | undefined)?.method === 'POST')
-    expect(JSON.parse((post?.[1] as RequestInit).body as string)).toEqual({ fileName: 'fevrier.dsn', content: "S10.G00.00.001,'Logiciel'\n" })
-    expect(await screen.findByText('Bloc S21.G00.52 non repris.')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Clôturer mars 2026' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Clôturer' }))
+    expect(bodyOf((url) => url.endsWith('/payroll/periods/close'))).toEqual({ month: '2026-03' })
+    expect(toast.success).toHaveBeenCalledWith('Paie de mars 2026 clôturée')
   })
 
   it('shows nothing of the salaries to the read-only role', () => {
@@ -199,11 +203,45 @@ describe('payroll page', () => {
     expect(screen.getByText('Réservé aux administrateurs et aux comptables')).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
   })
+})
 
-  it('reads a rate typed in French', () => {
-    expect(parseRateBp('0,75')).toBe(75)
-    expect(parseRateBp('10')).toBe(1_000)
-    expect(parseRateBp('1,234')).toBeNull()
-    expect(parseRateBp('abc')).toBeNull()
+describe('Bulletin de paie', () => {
+  it('shows a payslip on its own page, its rows opening to their computed lines and sources', async () => {
+    renderAs('accountant', <PayslipPage companyId="c1" payslipId="p1" />)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bulletin de Alice Martin, mars 2026' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/companies/c1/payroll/payslips?payslipId=p1&format=json')
+    // The row of the model (arrêté du 25 février 2016), opened to its computed line and the source of its rule.
+    const row = screen.getByRole('button', { name: 'Sécurité sociale - Maladie Maternité Invalidité Décès' })
+    expect(within(row.closest('tr') as HTMLElement).getByText('13 %')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: SOURCE.label })).not.toBeInTheDocument()
+    await userEvent.setup().click(row)
+    expect(screen.getByRole('link', { name: SOURCE.label })).toHaveAttribute('href', SOURCE.url)
+    expect(screen.getByText('Net payé').closest('div')).toHaveTextContent(/1\s919,53\s€/)
+    expect(screen.getByText('Brut cumulé de l’année').closest('div')).toHaveTextContent(/7\s500,00\s€/)
+    expect(screen.getByRole('link', { name: 'Bulletin PDF' })).toHaveAttribute('href', '/api/companies/c1/payroll/payslips?payslipId=p1')
+    expect(screen.getByRole('link', { name: 'Bulletins de mars 2026' })).toHaveAttribute('href', '/c1/paie/bulletins?mois=2026-03')
+    expect(screen.getByText(/au taux neutre \(Grille2025\)/)).toBeInTheDocument()
   })
+})
+
+describe('DSN', () => {
+  it('imports a DSN file and shows what was taken', async () => {
+    const user = userEvent.setup()
+    const { container } = renderAs('accountant', <DsnPage companyId="c1" />)
+    await screen.findByRole('button', { name: 'Importer' })
+    expect(screen.getByRole('button', { name: 'Exporter la DSN de mars 2026' })).toBeInTheDocument()
+    const file = new File(["S10.G00.00.001,'Logiciel'\n"], 'fevrier.dsn', { type: 'text/plain' })
+    await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, file)
+    await user.click(screen.getByRole('button', { name: 'Importer' }))
+    expect(bodyOf((url, init) => url.endsWith('/payroll/dsn') && init?.method === 'POST')).toEqual({ fileName: 'fevrier.dsn', content: "S10.G00.00.001,'Logiciel'\n" })
+    expect(await screen.findByText('Bloc S21.G00.52 non repris.')).toBeInTheDocument()
+    expect(nav.replace).toHaveBeenCalledWith('/c1/paie?mois=2026-02', { scroll: false })
+  })
+})
+
+it('reads a rate typed in French', () => {
+  expect(parseRateBp('0,75')).toBe(75)
+  expect(parseRateBp('10')).toBe(1_000)
+  expect(parseRateBp('1,234')).toBeNull()
+  expect(parseRateBp('abc')).toBeNull()
 })
