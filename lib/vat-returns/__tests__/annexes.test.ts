@@ -157,4 +157,55 @@ describe('avis d’acompte 3514 (CGI art. 287, 3; vatInstalment3514)', () => {
     const last = computeVatReturn({ form: 'CA12', movements, rates: RATES, creditCarriedCents: 0, periodEnd: '2026-12-31' })
     expect(last.acomptes?.notices3514).toEqual([])
   })
+
+  it('takes the credit of line 52 of the CA12 (form 3516) on line 02 of the first 3514, its surplus on the next one (BOI-TVA-DECLA-20-20-30-20, § 360 to 370 and 440)', () => {
+    const notices = instalment3514Worksheets(
+      5_000,
+      [
+        { month: 7, monthName: 'juillet', percent: 55, euros: 2_750 },
+        { month: 12, monthName: 'décembre', percent: 40, euros: 2_000 },
+      ],
+      { creditEuros: 3_000 },
+    )
+    expect(notices.map((n) => [n.line01, n.line02, n.line03, n.creditCarriedForward])).toEqual([
+      [2_750, 3_000, 0, 250],
+      [2_000, 250, 1_750, 0],
+    ])
+  })
+
+  it('puts a reduced instalment on line 01 and states the surcharge of the part left unpaid (CGI art. 287, 3 and 1731)', () => {
+    const [july, december] = instalment3514Worksheets(
+      5_000,
+      [
+        { month: 7, monthName: 'juillet', percent: 55, euros: 2_750 },
+        { month: 12, monthName: 'décembre', percent: 40, euros: 2_000 },
+      ],
+      { reducedEuros: { 7: 1_750, 12: 5_000 } },
+    )
+    expect(july).toMatchObject({ dueEuros: 2_750, reducedEuros: 1_750, line01: 1_750, line03: 1_750 })
+    // 5 % of the 1 000 € left unpaid, as vatInstalment3514 computes the surcharge of a late payment
+    const law = vatInstalment3514({ millesime: 2015, previousYearVatCents: 500_000, instalmentCents: 100_000 })
+    expect(july.reductionSurchargeEuros).toBe(law.available ? law.latePenalty : -1)
+    expect(july.reductionSurchargeEuros).toBe(50)
+    // An amount at or above the one due is no reduction
+    expect(december).toMatchObject({ reducedEuros: null, line01: 2_000, reductionSurchargeEuros: 0 })
+  })
+
+  it('carries line 52 typed with the instalments into the CA12: line 51 lowered, first 3514 credited', () => {
+    // 10 000 € collected, 5 000 € deductible, 8 000 € of credit carried from the CA12 before (line 24): 3 000 € of credit
+    const movements = classifyEntries([sale(5_000_000, 1_000_000), purchase(2_500_000, 500_000)].map((e) => ({ ...e, date: '2025-06-10' })), { rates: MAINLAND })
+    const c = computeVatReturn({ form: 'CA12', movements, rates: declaredRates('2025-12-31'), creditCarriedCents: 800_000, periodEnd: '2025-12-31', adjustments: { instalments: { creditCents: 150_000 } } })
+    expect(line(c, '49').amount).toBe(3_000)
+    expect(line(c, '52')).toMatchObject({ amount: 1_500, status: 'entered' })
+    expect(line(c, '51').amount).toBe(1_500)
+    expect(line(c, '57').amount).toBe(5_000)
+    expect(c.acomptes?.notices3514.map((n) => [n.month, n.line01, n.line02, n.line03])).toEqual([
+      [7, 2_750, 1_500, 1_250],
+      [12, 2_000, 0, 2_000],
+    ])
+    // Not typed: line 52 stays to fill by hand, line 51 keeps the whole credit
+    const plain = computeVatReturn({ form: 'CA12', movements, rates: declaredRates('2025-12-31'), creditCarriedCents: 800_000, periodEnd: '2025-12-31' })
+    expect(line(plain, '52').status).toBe('manual')
+    expect(line(plain, '51').amount).toBe(3_000)
+  })
 })

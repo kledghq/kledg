@@ -96,6 +96,8 @@ export async function recordVatFiling(companyId: string, input: VatFilingInput, 
     amountDue: centsToDecimal(body.amountDueCents),
     creditAmount: centsToDecimal(body.creditCents),
     refundAmount: centsToDecimal(body.refundCents),
+    // The CA12 of a calendar exercice keeps its line 57: the base of the next year's instalments (instalments.ts)
+    instalmentBase: period.form === 'CA12' && /^\d{4}$/.test(period.id) && view.computation?.acomptes ? centsToDecimal(view.computation.acomptes.nextBaseEuros * 100) : null,
     createdById: options.userId ?? null,
   }
   const saved = await prisma.vatReturnFiling.upsert({

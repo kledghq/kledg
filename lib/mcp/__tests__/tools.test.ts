@@ -169,6 +169,7 @@ const DRAFT_TOOLS = [
   'accept_expense_suggestion',
   'prepare_vat_settlement',
   'set_vat_return_adjustments',
+  'set_vat_instalments',
   'prepare_corporate_tax_entry',
   'accept_all_expense_suggestions',
   'manage_tiers',

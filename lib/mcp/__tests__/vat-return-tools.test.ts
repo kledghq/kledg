@@ -31,6 +31,11 @@ vi.mock('@/lib/vat-returns/oss-return.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/vat-returns/oss-return.service')>()),
   loadOssReturn: vi.fn(),
 }))
+vi.mock('@/lib/vat-returns/instalments.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/vat-returns/instalments.service')>()),
+  loadVatInstalments: vi.fn(),
+  saveVatInstalments: vi.fn(),
+}))
 vi.mock('@/lib/vat-returns/prepare-vat-settlement.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/vat-returns/prepare-vat-settlement.service')>()),
   prepareVatSettlement: vi.fn(),
@@ -41,6 +46,8 @@ import { loadVatReturn, type VatReturnView } from '@/lib/vat-returns/load-vat-re
 import { prepareVatSettlement } from '@/lib/vat-returns/prepare-vat-settlement.service'
 import { loadOssReturn, type OssReturn } from '@/lib/vat-returns/oss-return.service'
 import { writeAuditLog } from '@/lib/audit'
+import { loadVatInstalments, saveVatInstalments, type VatInstalmentsView } from '@/lib/vat-returns/instalments.service'
+import { vatInstalmentsOfYear } from '@/lib/vat-returns/instalments'
 import type { ToolResult } from '@/lib/mcp/tool-result'
 
 type Handler = (args: Record<string, unknown>) => Promise<ToolResult>
@@ -160,5 +167,38 @@ describe('get_oss_return', () => {
     const result = await tools(false).get('get_oss_return')!({ companyId: 'c1', quarter: '2026-09' })
     expect(result.isError).toBe(true)
     expect(result.content[0].text).toContain('Trimestre invalide')
+  })
+})
+
+describe('get_vat_instalments and set_vat_instalments', () => {
+  // The instalments of 2026 on 5 000 € of line 57, 3 000 € of credit of line 52 and December reduced to 1 500 € (CGI art. 287, 3)
+  const entered = { previousVatCents: 500_000, creditCents: 300_000, julyCents: null, decemberCents: 150_000 }
+  const VIEW_2026: VatInstalmentsView = {
+    ...vatInstalmentsOfYear(2026, { previousVatCents: 500_000, source: 'entered', creditCents: 300_000, reducedCents: { 12: 150_000 } }),
+    entered,
+    filedPreviousVatEuros: null,
+  }
+
+  it('checks reports:read and answers the 3514 of each instalment in whole euros', async () => {
+    vi.mocked(loadVatInstalments).mockResolvedValue(VIEW_2026)
+    const data = parse(await tools(false).get('get_vat_instalments')!({ companyId: 'c1', year: 2026 }))
+    expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
+    expect(loadVatInstalments).toHaveBeenCalledWith('c1', 2026)
+    expect(data).toMatchObject({ year: 2026, previousVat: 5_000, source: 'entered', exempt: false, credit: 3_000, entered: { previousVat: 5_000, credit: 3_000, july: null, december: 1_500 } })
+    expect(data.notices.map((n: { month: number; line03: number }) => [n.month, n.line03])).toEqual([
+      [7, 0],
+      [12, 1_250],
+    ])
+    expect(data.warnings).toHaveLength(1)
+  })
+
+  it('saves with entries:create on a write connection, amounts sent in euros', async () => {
+    expect(tools(false).has('set_vat_instalments')).toBe(false)
+    vi.mocked(saveVatInstalments).mockResolvedValue(VIEW_2026)
+    const data = parse(await tools(true).get('set_vat_instalments')!({ companyId: 'c1', year: 2026, previousVat: 5_000, credit: 3_000, december: 1_500 }))
+    expect(guard.require).toHaveBeenCalledWith('c1', { entries: ['create'] })
+    expect(saveVatInstalments).toHaveBeenCalledWith('c1', { year: 2026, previousVatCents: 500_000, creditCents: 300_000, julyCents: null, decemberCents: 150_000 }, { userId: 'u1', source: 'mcp' })
+    expect(data).toMatchObject({ year: 2026, previousVat: 5_000, exempt: false })
+    expect(data.reviewUrl).toMatch(/\/c1\/declarations-tva\?periode=2025$/)
   })
 })

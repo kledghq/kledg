@@ -345,8 +345,10 @@ taxes assimilées et l'accise ne sont pas dans les comptes de TVA, et le
 crédit transféré à la tête de groupe reste au 44567.
 
 Restent à la main : les lignes 5B, 2C, AD et AE (régularisations), la ligne
-17 et la ligne 52 de la CA12 (crédit imputé sur les prochains acomptes,
-imprimé 3516), Y5 (reliquat du crédit d'accise), la ventilation de E2 ou 03.
+17 de la CA12, Y5 (reliquat du crédit d'accise), la ventilation de E2 ou 03.
+La ligne 52 de la CA12 (crédit imputé sur les prochains acomptes, imprimé
+3516) se saisit avec les acomptes de l'année suivante (voir Acomptes du
+régime simplifié) ; sans saisie, elle reste à la main.
 
 ## Guichet unique OSS
 
@@ -517,11 +519,51 @@ Kledg ne dépose aucun d'eux.
   242-0 A et 242-0 C). Sur la CA12, la demande est au cadre VII.
 - **Avis d'acompte 3514.** Sur la CA12 qui annonce les acomptes de l'année
   suivante : pour chacun (55 % en juillet, 40 % en décembre de la ligne
-  57), la ligne 01, la ligne 02 (le crédit laissé par l'acompte précédent ;
-  celui de la ligne 52 de la CA12, imprimé 3516, est à ajouter à la main),
-  la ligne 03 à payer et la majoration de 5 % d'un retard
-  (`vatInstalment3514`). Aucun acompte sous 1 000 € de ligne 57, ni après
-  la dernière CA12 (2026).
+  57), la ligne 01 (l'acompte dû, ou l'acompte réduit saisi), la ligne 02
+  (pour le premier, le crédit de la ligne 52 de la CA12, imprimé 3516 ; pour
+  le suivant, l'excédent laissé par le précédent ; notice 3514 cadre 1,
+  BOI-TVA-DECLA-20-20-30-20 § 360 à 370 et 440), la ligne 03 à payer et la
+  majoration de 5 % d'un retard (`vatInstalment3514`). Aucun acompte sous
+  1 000 € de ligne 57, ni après la dernière CA12 (2026).
+
+## Acomptes du régime simplifié
+
+`lib/vat-returns/instalments.ts` (pur) et `instalments.service.ts`. Les
+acomptes de juillet (55 %) et de décembre (40 %) d'une année se calculent
+sur la ligne 57 de la CA12 de l'exercice précédent (CGI art. 287, 3,
+`simplifiedRegimeInstalments`). Kledg la connaît :
+
+- quand cette CA12 est enregistrée comme déposée dans Kledg : la ligne 57
+  calculée est gardée avec le dépôt (`vat_return_filings.instalmentBase`,
+  migration `20270305090000_vat_instalments_reimbursed_vehicles`) ;
+- sinon quand l'utilisateur la saisit une fois pour l'année
+  (`vat_instalment_bases.previousVat`) ; une saisie l'emporte.
+
+Ligne 57 connue, exercice civil : le calendrier des échéances garde les
+deux acomptes avec leur montant et sans condition, ou n'en garde aucun sous
+1 000 € (dispense de l'art. 287, 3), quel que soit le réglage « acomptes de
+TVA » (comme l'acompte de CFE). Inconnue : l'échéance garde sa condition
+écrite et invite à saisir la ligne 57. Un exercice qui ne finit pas le
+31 décembre garde la règle de CGI ann. II art. 242 septies A.
+
+Saisis avec l'année (`vat_instalment_bases`, une ligne par société et
+année, politiques `kledg_rls_*`) :
+
+- la ligne 52 de la CA12 précédente (crédit imputé sur les acomptes,
+  imprimé 3516) : la CA12 la reprend (`ca12Totals`,
+  `creditOnNextInstalmentsCents`, elle diminue la ligne 51) et la ligne 02
+  du premier avis 3514 aussi ;
+- un acompte réduit de juillet ou de décembre (modulation de l'art. 287, 3,
+  quatrième alinéa) : il va en ligne 01 de l'avis 3514. Kledg ne décide pas
+  la réduction : il rappelle la condition (TVA du semestre inférieure d'au
+  moins 10 % à l'acompte, déclaration datée et signée remise au plus tard
+  à l'échéance ; `instalmentReduction`, LAW-MISSING) et la majoration de
+  5 % de la part non versée si la TVA de l'année la contredit (CGI art.
+  1731 ; montant de `vatInstalment3514` sur cette part) et l'intérêt de
+  retard (CGI art. 1727).
+
+Le montant « TVA à payer » d'un acompte (mode simple, prévision de
+trésorerie) est la ligne 03 de l'avis 3514.
 
 Table `vat_return_filings` (migration
 `20261103090000_vat_return_filings`) : une ligne par société et période
@@ -546,8 +588,9 @@ la déclaration de l'échéance suivante calculé ici, et la mention « D'après
 votre déclaration de septembre 2026 », quand ses contrôles passent ; sinon
 l'estimation d'après les comptes 445 et la mention « Estimation, à
 confirmer » ([mode simple](mode-simple.md)). Pour un acompte du régime
-simplifié, le montant est 55 % (juillet) ou 40 % (décembre) de la ligne 57
-de la CA12 précédente.
+simplifié, le montant est la ligne 03 de son avis 3514 : 55 % (juillet) ou
+40 % (décembre) de la ligne 57 de la CA12 précédente, moins le crédit de la
+ligne 52, ou l'acompte réduit saisi.
 
 ## API et MCP
 
@@ -559,9 +602,13 @@ de la CA12 précédente.
 | `POST /api/companies/[id]/vat-returns/settlement { period }` | `entries:create` | L'écriture de liquidation en brouillon (201 créée ou remplacée, 200 inchangée ou déjà validée) |
 | `PUT /api/companies/[id]/vat-returns/filing { period, filedOn, amountDueCents, creditCents, refundCents? }` | `entries:create` | Enregistre le dépôt |
 | `DELETE /api/companies/[id]/vat-returns/filing?period=` | `entries:create` | Retire l'enregistrement |
+| `GET /api/companies/[id]/vat-returns/instalments?year=` | `reports:read` | Les acomptes du régime simplifié d'une année et leurs avis 3514 |
+| `PUT /api/companies/[id]/vat-returns/instalments { year, previousVatCents?, creditCents?, julyCents?, decemberCents? }` | `entries:create` | Ce que les acomptes demandent hors comptabilité ; remplace l'année, rien de saisi la retire |
 
-Outils MCP ([mcp.md](mcp.md)) : `get_vat_return` et `get_oss_return` (lecture) et
-`prepare_vat_settlement` (brouillons). Aucun ne dépose ni ne paie.
+Outils MCP ([mcp.md](mcp.md)) : `get_vat_return`, `get_oss_return` et
+`get_vat_instalments` (lecture), `prepare_vat_settlement`,
+`set_vat_return_adjustments` et `set_vat_instalments` (brouillons). Aucun
+ne dépose ni ne paie.
 
 ## Tests
 
