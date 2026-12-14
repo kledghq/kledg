@@ -14,6 +14,8 @@ import { liasseLegalDate } from '@/lib/deadlines/engine'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import { addIsoDays, calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
+import { taxResultOf } from '@/lib/corporate-tax/load-corporate-tax.service'
+import { durationOf, liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { CGI_ANN2_36, generalExpensesAccounts, type CategoryAccounts } from './law-missing'
 import { generalExpensesStatement, type GeneralExpensesFacts, type GeneralExpensesInputs, type GeneralExpensesStatement, type PaidPerson } from './rules'
 import { parseInputs } from './schemas'
@@ -100,11 +102,24 @@ async function factsOf(companyId: string, fy: FiscalYearRow, accounts: CategoryA
   }
 }
 
-async function statementOf(companyId: string, fy: FiscalYearRow, inputs: GeneralExpensesInputs): Promise<ExerciceStatement> {
+/** Cadre C of an exercice, in cents, from its own 2067-SD, for the relevé of the next one; null when its form or its taxable result is not known. */
+function cadreCOf(statement: ExerciceStatement | null): GeneralExpensesFacts['previous'] {
+  if (!statement?.form || statement.form.taxableProfit === null) return null
+  const duration = durationOf(statement.fiscalYear.startDate, statement.fiscalYear.endDate)
+  return { expensesCents: statement.form.expenses * 100, profitCents: statement.form.taxableProfit * 100, months: duration.months }
+}
+
+async function statementOf(companyId: string, fy: FiscalYearRow, inputs: GeneralExpensesInputs, previous: ExerciceStatement | null = null): Promise<ExerciceStatement> {
   const accounts = generalExpensesAccounts(day(fy.endDate))
-  const { facts, paidPersons, books } = await factsOf(companyId, fy, accounts, inputs)
+  const [{ facts, paidPersons, books }, taxResult] = await Promise.all([factsOf(companyId, fy, accounts, inputs), taxResultOf(companyId, fy.id)])
   return {
-    ...generalExpensesStatement(facts),
+    ...generalExpensesStatement({
+      ...facts,
+      millesime: liasseMillesimeOf(day(fy.endDate)),
+      months: durationOf(day(fy.startDate), day(fy.endDate)).months,
+      taxResult,
+      previous: cadreCOf(previous),
+    }),
     fiscalYear: { id: fy.id, year: fy.year, startDate: day(fy.startDate), endDate: day(fy.endDate), isClosed: fy.isClosed },
     employees: facts.employees,
     paidPersons,
@@ -130,10 +145,9 @@ export async function loadGeneralExpenses(companyId: string, fiscalYearId: strin
     }),
   ])
   const inputsOf = (id: string) => parseInputs(rows.find((r) => r.fiscalYearId === id)?.inputs)
-  const [current, previous] = await Promise.all([
-    statementOf(companyId, fiscalYear, inputsOf(fiscalYear.id)),
-    previousYear ? statementOf(companyId, previousYear, inputsOf(previousYear.id)) : Promise.resolve(null),
-  ])
+  // The previous exercice first: its cadre C goes on the relevé of this one
+  const previous = previousYear ? await statementOf(companyId, previousYear, inputsOf(previousYear.id)) : null
+  const current = await statementOf(companyId, fiscalYear, inputsOf(fiscalYear.id), previous)
   const corporateTax = profitTaxationOf({ asOf: day(fiscalYear.endDate), legalType: company.legalType, regime: company.corporateTaxRegime, shareholders: company.shareholders }).taxation === 'IS'
 
   let due: GeneralExpensesView['due'] = null
@@ -160,6 +174,6 @@ export async function loadGeneralExpenses(companyId: string, fiscalYearId: strin
     due,
     accounts: generalExpensesAccounts(day(fiscalYear.endDate)),
     warnings,
-    sources: [...(current.thresholds?.sources ?? []), CGI_ANN2_36].map((s) => ({ label: s.label, url: s.url })),
+    sources: [...(current.thresholds?.sources ?? []), CGI_ANN2_36, ...(current.form?.sources ?? [])].map((s) => ({ label: s.label, url: s.url })),
   }
 }

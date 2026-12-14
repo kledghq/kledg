@@ -21,8 +21,8 @@ import { REMUNERATION_READ } from '@/lib/remuneration/permissions'
 import { PRODUCT_DEFAULTS, TNS_TRAINING_KINDS } from '@/lib/remuneration/rules'
 import { fromCents } from '@/lib/utils/money'
 import { percentInput } from '@/lib/mcp/euros'
-import { corporateTaxRates, dividendAbatementRate, dividendFlatTax, selfEmployedDividendThreshold, selfEmployedTrainingContribution, socialSecurityCeiling } from '@kledg/law'
-import { formatBp, formatEuros, formatFraction, formatPercent, inForce, lawToday } from '@/lib/utils/law-format'
+import { corporateTaxRates, dividendAbatementRate, dividendFlatTaxRate, selfEmployedContributionRules, selfEmployedDividendThreshold, socialSecurityCeiling } from '@kledg/law'
+import { formatBp, formatEuros, formatPercent, inForce, lawToday } from '@/lib/utils/law-format'
 
 /** Two decimals at most: 12,345 % is refused, never rounded to 1 235 basis points. */
 const percent = percentInput
@@ -35,21 +35,19 @@ function remunerationFigures(asOf: string) {
   const is = inForce(corporateTaxRates({ asOf }), 'CGI art. 219')
   const tns = inForce(selfEmployedDividendThreshold({ asOf }), 'CSS L136-3')
   const ceiling = inForce(socialSecurityCeiling({ asOf }), 'PASS')
-  // LAW-MISSING: a parameter function for the rates of the training contribution of a self-employed (Code du travail L6331-48): read from selfEmployedTrainingContribution on the ceiling of the day
-  const training = (craft: boolean, collaboratingSpouse: boolean) =>
-    formatFraction(inForce(selfEmployedTrainingContribution({ asOf, craft, collaboratingSpouse, ceilingCents: ceiling.yearlyCents }), 'C. trav. L6331-48').rate)
-  // LAW-MISSING: a parameter function for the rate of the PFU (CGI art. 200 A, 1, B, 1°): read from dividendFlatTax
-  const flatTax = inForce(dividendFlatTax({ asOf, grossCents: 0 }), 'CGI art. 200 A')
+  const training = inForce(selfEmployedContributionRules({ asOf }), 'C. trav. L6331-48').training
+  if (!training) throw new Error(`C. trav. L6331-48 : aucune règle de @kledg/law au ${asOf}`)
+  const flatTax = inForce(dividendFlatTaxRate({ asOf }), 'CGI art. 200 A')
   return {
     reducedRate: formatPercent(is.reducedRatePercent),
     normalRate: formatPercent(is.normalRatePercent),
     tnsThreshold: formatPercent(tns.thresholdPercent),
-    trainingTrade: training(false, false),
-    trainingSpouse: training(false, true),
-    trainingCraft: training(true, false),
+    trainingTrade: formatPercent(training.otherPercent),
+    trainingSpouse: formatPercent(training.collaboratingSpousePercent),
+    trainingCraft: formatPercent(training.craftPercent),
     ceilingYear: asOf.slice(0, 4),
     ceiling: formatEuros(ceiling.yearlyCents),
-    flatTax: formatFraction(flatTax.rate),
+    flatTax: formatPercent(flatTax.ratePercent),
     abatement: formatPercent(inForce(dividendAbatementRate({ asOf }), 'CGI art. 158, 3, 2°').ratePercent),
   }
 }

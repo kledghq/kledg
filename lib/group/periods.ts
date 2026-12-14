@@ -9,8 +9,7 @@
  * differ instead of leaving the company out silently.
  */
 
-import { participationKind, subsidiaryThreshold, type ParticipationKind as LawParticipationKind } from '@kledg/law'
-import { largestWhere } from '@/lib/utils/largest-where'
+import { participationKind, participationThresholds as lawParticipationThresholds, subsidiaryThreshold, type ParticipationKind as LawParticipationKind } from '@kledg/law'
 
 export interface YearSpan {
   id: string
@@ -71,8 +70,6 @@ export function participationKindOf(bp: number, asOf: string): ParticipationKind
   return law.applicable ? KIND_OF_LAW[law.kind] : null
 }
 
-const WHOLE_BP = 10_000
-
 /**
  * The bounds of `participationKindOf` on `asOf`, read from @kledg/law: a
  * participation from `participationFromBp`, a filiale above
@@ -81,12 +78,7 @@ const WHOLE_BP = 10_000
  */
 export function participationThresholds(asOf: string): { participationFromBp: number; subsidiaryAboveBp: number } | null {
   const subsidiary = subsidiaryThreshold({ asOf })
-  if (!subsidiary.applicable || !participationKind({ asOf, capitalBasisPoints: 0 }).applicable) return null
-  // LAW-MISSING: a parameter function giving the share of the capital from which a holding is a participation (C. com. L233-2, 10 %); found here as the first basis point participationKind does not answer 'none'
-  const none = largestWhere(WHOLE_BP, (bp) => {
-    const r = participationKind({ asOf, capitalBasisPoints: bp })
-    return r.applicable && r.kind === 'none'
-  })
-  if (none === null || none >= WHOLE_BP) return null
-  return { participationFromBp: none + 1, subsidiaryAboveBp: Math.round(subsidiary.capitalAbovePercent * 100) }
+  const participation = lawParticipationThresholds({ asOf })
+  if (!subsidiary.applicable || !participation.applicable) return null
+  return { participationFromBp: Math.round(participation.capitalFromPercent * 100), subsidiaryAboveBp: Math.round(subsidiary.capitalAbovePercent * 100) }
 }

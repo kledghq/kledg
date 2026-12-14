@@ -6,8 +6,7 @@
  * engine and the page share them).
  */
 
-import { cfeInstalment, cfeRollPaymentDeadline, type LawSource } from '@kledg/law'
-import { nextBusinessDay } from '@/lib/deadlines/french-holidays'
+import { cfeInstalmentRules, cfeRollPaymentDeadline, paymentDeadline, type LawSource } from '@kledg/law'
 import type { Occupancy } from '@/lib/premises/law-missing'
 
 const LEGIFRANCE = 'https://www.legifrance.gouv.fr/codes/article_lc/'
@@ -30,33 +29,34 @@ export interface CfePaymentDay {
 }
 
 export interface CfePaymentDeadlines {
-  /** The acompte of 15 June (CGI art. 1679 quinquies, cfeInstalment); null when the version gives no day. */
+  /** The acompte of 15 June (CGI art. 1679 quinquies, cfeInstalmentRules); null when the version gives no day. */
   instalment: CfePaymentDay | null
-  /** The balance (or the whole CFE without acompte): payable from 1 December (cfeInstalment), paid by 15 December. */
+  /** The balance (or the whole CFE without acompte): payable from 1 December (cfeInstalmentRules), paid by 15 December. */
   balance: CfePaymentDay & { payableFrom: string }
   sources: LawSource[]
 }
 
 /**
  * The days the CFE of `year` is paid: the acompte on the day of CGI art.
- * 1679 quinquies (@kledg/law `cfeInstalment`), the balance by the last day
- * without the 5 % surcharge of CGI art. 1731 B, 1° (@kledg/law
+ * 1679 quinquies (@kledg/law `cfeInstalmentRules`), the balance by the last
+ * day without the 5 % surcharge of CGI art. 1731 B, 1° (@kledg/law
  * `cfeRollPaymentDeadline`: 45 days after the roll is put into collection,
  * 15 December for the roll of 31 October), each moved to the next working
- * day when it falls on a weekend or a public holiday. Null before the first
- * version of the articles held.
+ * day when it falls on a weekend or a public holiday (CGI ann. IV art.
+ * 199-0, @kledg/law `paymentDeadline`). Null before the first version of
+ * the articles held.
  */
 // LAW-MISSING: the roll of the CFE of the year put into collection on 31 October, which gives the 15 December of the doctrine (BOI-IF-CFE-40-10 § 110; cfeRollPaymentDeadline takes the date of the roll, which Kledg does not know before the avis): provisional 31 October
-// LAW-MISSING: a payment day falling on a Saturday, a Sunday or a public holiday moved to the next working day (CGI ann. IV art. 199-0; cfeRollPaymentDeadline says it does not move it): provisional, nextBusinessDay of lib/deadlines/french-holidays
 export function cfePaymentDeadlines(input: { year: number }): CfePaymentDeadlines | null {
-  const law = cfeInstalment({ year: input.year, previousYearCfeCents: 0 })
+  const law = cfeInstalmentRules({ year: input.year })
   const roll = cfeRollPaymentDeadline({ rollCollectionDate: `${input.year}-10-31`, currentYearTax: true })
   if (!law.applicable || !roll.applicable) return null
-  const day = (legalDate: string): CfePaymentDay => ({ legalDate, dueOn: nextBusinessDay(legalDate) })
+  const moved = paymentDeadline({ dueOn: roll.lastDayWithoutSurcharge })
+  const day = (legalDate: string): CfePaymentDay => ({ legalDate, dueOn: paymentDeadline({ dueOn: legalDate }).dueOn })
   return {
-    instalment: law.dueOn ? day(law.dueOn) : null,
+    instalment: law.instalmentDueOn ? day(law.instalmentDueOn) : null,
     balance: { ...day(roll.lastDayWithoutSurcharge), payableFrom: law.balancePayableFrom },
-    sources: [...law.sources, ...roll.sources, BOI_CFE_PAYMENT, CGI_ANN4_199_0, BOI_REC_POSTPONEMENT],
+    sources: [...law.sources, ...roll.sources, BOI_CFE_PAYMENT, ...moved.sources, BOI_REC_POSTPONEMENT],
   }
 }
 

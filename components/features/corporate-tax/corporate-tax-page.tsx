@@ -672,6 +672,12 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
                   <Amount value={euros(claim.claimCents)} />
                 </p>
                 <p className="text-muted-foreground text-xs">{claim.note}</p>
+                {claim.form ? (
+                  <p className="text-muted-foreground text-xs">
+                    Formulaire 2573-SD {claim.form.millesime}&nbsp;: {CLAIM_CASE[claim.form.case]}, remboursement demandé {formatLawEuros(claim.form.refund * 100)}
+                    {claim.form.legalInterest > 0 ? `, intérêt légal ${formatLawEuros(claim.form.legalInterest * 100)}` : ''}.
+                  </p>
+                ) : null}
               </div>
             ))}
           </div>
@@ -994,6 +1000,15 @@ function PageSkeleton() {
  * entries and the record of the filing. Kledg prepares; the user files on
  * impots.gouv.fr.
  */
+
+/** The case of a claim on the 2573-SD (@kledg/law form2573Lines), in French. */
+const CLAIM_CASE: Record<NonNullable<CorporateTaxView['refundClaims'][number]['form']>['case'], string> = {
+  notRefundable: 'non remboursable à ce jour',
+  nonReportableRefundable: 'créance non reportable, remboursable',
+  periodExpired: 'période d’imputation échue, remboursable',
+  immediateRefund: 'remboursement immédiat',
+  immediateRefundInDifficulty: 'remboursement immédiat, entreprise en difficulté',
+}
 export function CorporateTaxPage({ companyId }: { companyId: string }) {
   const router = useRouter()
   const pathname = usePathname()

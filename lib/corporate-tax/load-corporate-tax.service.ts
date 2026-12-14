@@ -900,7 +900,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     otherDividendsCents: Math.max(dividends761 - qualifyingCents, 0),
     unreachableSubsidiaries: group.unreachable,
     receptionsCents: Math.max(sumWhere(accounts, (code) => code.startsWith('6257')), 0),
-    // LAW-MISSING: account 6954 (impôts sur les bénéfices dus hors de France), PCG art. 1121-1 list of accounts: corporateTaxAccounts names 444, 695, 698 and 699
+    // LAW-MISSING: account 6954 (impôts sur les bénéfices dus hors de France), PCG art. 1121-1 list of accounts: incomeTaxChargeAccounts books the foreign tax in 695 and names no subdivision for it
     foreignTaxCents: sumWhere(accounts, (code) => code.startsWith('6954')),
     // 698 « Intégration fiscale » (PCG art. 1221-69, `corporateTaxAccounts`)
     taxGroupCents: sumWhere(accounts, (code) => code.startsWith(corporateTaxAccounts().taxGroup.number)),
@@ -1035,6 +1035,25 @@ export async function sumptuaryExpensesOf(companyId: string, fiscalYearId: strin
   try {
     const { view } = await buildWorksheet(companyId, { fiscalYearId }, { now, access: null })
     return view.status === 'ready' ? view.sumptuaryCents : null
+  } catch (error) {
+    if (error instanceof LawNotHeldError) return null
+    throw error
+  }
+}
+
+/**
+ * The taxable result of a fiscal year as the relevé 2067-SD asks it (notice
+ * 9: the result declared, the deficits of earlier exercices it set off): the
+ * recorded return when there is one, else the worksheet. Null when the
+ * company is not subject to IS or the worksheet cannot be computed.
+ */
+export async function taxResultOf(companyId: string, fiscalYearId: string, now?: Date): Promise<{ resultCents: number; priorDeficitsSetOffCents: number } | null> {
+  try {
+    const { view } = await buildWorksheet(companyId, { fiscalYearId }, { now, access: null })
+    if (view.filing) return { resultCents: view.filing.resultBeforeDeficitsCents - view.filing.deficitsImputedCents, priorDeficitsSetOffCents: view.filing.deficitsImputedCents }
+    if (view.status !== 'ready' || !view.computation) return null
+    const c = view.computation
+    return { resultCents: c.resultBeforeDeficitsCents - c.deficits.imputedCents, priorDeficitsSetOffCents: c.deficits.imputedCents }
   } catch (error) {
     if (error instanceof LawNotHeldError) return null
     throw error

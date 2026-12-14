@@ -155,7 +155,7 @@ describe.skipIf(!available)('declaration of fees, DAS2 (PostgreSQL)', () => {
     expect(v.warnings.join(' ')).toMatch(/sans compte fournisseur/)
     expect(v.fines).toMatchObject({ paperPerBeneficiaryCents: 1_500, undeclaredRateBp: 5_000 })
     // The columns in the words of CGI art. 240, 1 and 1 bis (feesReturnAmounts), the form-only ones provisional
-    expect(v.natures.map((n) => n.label)).toEqual(['Honoraires occasionnels ou non et vacations', 'Commissions', 'Courtages', 'Ristournes commerciales ou autres', 'Jetons de présence', 'Droits d’auteur', 'Droits d’inventeur', 'Autres rémunérations', 'Indemnités ou remboursements pour frais', 'Valeur réelle des avantages en nature'])
+    expect(v.natures.map((n) => n.label)).toEqual(['Honoraires et vacations', 'Commissions', 'Courtages', 'Ristournes', 'Jetons de présence', 'Droits d’auteur', 'Droits d’inventeur', 'Autres rémunérations', 'Avantages en nature', 'Indemnités et remboursements'])
     // Nothing paid in 2025
     expect((await view('viewer', '?year=2025')).beneficiaries).toEqual([])
   })

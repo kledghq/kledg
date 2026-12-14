@@ -101,7 +101,7 @@ function PageSkeleton() {
   )
 }
 
-function InputsCard({ view, inputs, dividendsCents, onChange, onReset, changed }: { view: RemunerationView; inputs: RemunerationInputs; dividendsCents: number; onChange: (patch: Partial<RemunerationInputs>) => void; onReset: () => void; changed: boolean }) {
+function InputsCard({ view, inputs, onChange, onReset, changed }: { view: RemunerationView; inputs: RemunerationInputs; onChange: (patch: Partial<RemunerationInputs>) => void; onReset: () => void; changed: boolean }) {
   const [childrenText, setChildrenText] = React.useState(String(inputs.children ?? 0))
   const [alternatingText, setAlternatingText] = React.useState(String(inputs.alternatingChildren ?? 0))
   const [previousHeadcountsText, setPreviousHeadcountsText] = React.useState(inputs.previousHeadcounts?.join(' ; ') ?? '')
@@ -109,7 +109,7 @@ function InputsCard({ view, inputs, dividendsCents, onChange, onReset, changed }
   const asOf = view.fiscalYear?.endDate ?? `${view.rulesYear}-12-31`
   const law = {
     reducedRate: corporateTaxRates(asOf),
-    dividends: dividendFigures(asOf, dividendsCents),
+    dividends: dividendFigures(asOf),
     expenses: expenseDeductionBp(asOf),
     tnsShare: selfEmployedDividendShareBp(asOf),
     mobility: mobilityHeadcount(asOf),
@@ -118,7 +118,7 @@ function InputsCard({ view, inputs, dividendsCents, onChange, onReset, changed }
   }
   const tnsShare = law.tnsShare === null ? 'du seuil' : `de ${formatBp(law.tnsShare)}`
   // Rates of the training contribution of the rules year (Code du travail L6331-48), as the simulator applies them
-  const tnsTrainingRates = tnsTrainingRatesBp(`${view.rulesYear}-01-01`, contributionContext(inputs).passCents)
+  const tnsTrainingRates = tnsTrainingRatesBp(`${view.rulesYear}-01-01`)
   const [headcountText, setHeadcountText] = React.useState(inputs.headcount === undefined ? '' : String(inputs.headcount))
   const [monthsText, setMonthsText] = React.useState(inputs.payMonths === undefined ? '' : String(inputs.payMonths))
   const [dependentsText, setDependentsText] = React.useState(inputs.dependents === undefined ? '' : String(inputs.dependents))
@@ -917,7 +917,7 @@ export function RemunerationPage({ companyId }: { companyId: string }) {
             <StatCard label="Tout en rémunération" value={<Amount value={euros(sim.scenarios.allPay.person.netIncomeCents)} />} hint={`Coût pour la société : ${formatAmount(sim.scenarios.allPay.company.remunerationCostCents / 100)}`} />
           </div>
 
-          <InputsCard view={view} inputs={inputs} dividendsCents={simulatedDividendsCents(sim)} onChange={(patch) => setOverrides((o) => ({ ...o, ...patch }))} onReset={() => setOverrides({})} changed={Object.keys(overrides).length > 0} />
+          <InputsCard view={view} inputs={inputs} onChange={(patch) => setOverrides((o) => ({ ...o, ...patch }))} onReset={() => setOverrides({})} changed={Object.keys(overrides).length > 0} />
 
           <ComparisonCard sim={sim} mixBp={inputs.mixBp} onMix={(mixBp) => setOverrides((o) => ({ ...o, mixBp }))} />
 

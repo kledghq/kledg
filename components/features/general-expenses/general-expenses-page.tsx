@@ -148,6 +148,71 @@ function BestPaid({ statement, title }: { statement: ExerciceStatement; title: s
   )
 }
 
+/** The 2067-SD of the millésime as @kledg/law fills it (form2067Lines): columns of cadre A, totals, column 10 and cadre C, in whole euros. */
+function Form2067Table({ statement }: { statement: ExerciceStatement }) {
+  const form = statement.form
+  if (!form) return <p className="text-muted-foreground text-sm">Kledg ne connaît pas encore le formulaire 2067-SD qui couvre cet exercice&nbsp;: reportez les montants ci-dessus sur le formulaire.</p>
+  const COLUMNS = [
+    { index: 0, label: 'Rémunérations directes (1)' },
+    { index: 2, label: 'Avantages en nature (3)' },
+    { index: 4, label: 'Total des rémunérations (5)' },
+    { index: 8, label: 'Total (9)' },
+  ]
+  const unknown = <span className="text-muted-foreground">inconnu</span>
+  return (
+    <div className="space-y-3 overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-muted-foreground border-b text-left">
+            <th className="py-2 pr-2 font-medium">Personne</th>
+            {COLUMNS.map((c) => (
+              <th key={c.index} className="py-2 pr-2 text-right font-medium">
+                {c.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {form.lines.map((l) => (
+            <tr key={l.id}>
+              <td className="py-2 pr-2">{l.name}</td>
+              {COLUMNS.map((c) => (
+                <td key={c.index} className="py-2 pr-2 text-right">
+                  <Amount value={l.columns[c.index]} decimals={0} />
+                </td>
+              ))}
+            </tr>
+          ))}
+          <tr className="font-medium">
+            <td className="py-2 pr-2">Totaux</td>
+            {COLUMNS.map((c) => (
+              <td key={c.index} className="py-2 pr-2 text-right">
+                <Amount value={form.totals[c.index]} decimals={0} />
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+      <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+        <dt className="text-muted-foreground">Cadeaux et réceptions (colonne 10)</dt>
+        <dd className="text-right">
+          <Amount value={form.column10} decimals={0} />
+        </dd>
+        <dt className="text-muted-foreground">Cadre C, total des frais généraux de l’exercice</dt>
+        <dd className="text-right">
+          <Amount value={form.expenses} decimals={0} />
+        </dd>
+        <dt className="text-muted-foreground">Cadre C, bénéfice imposable de l’exercice</dt>
+        <dd className="text-right">{form.taxableProfit === null ? unknown : <Amount value={form.taxableProfit} decimals={0} />}</dd>
+        <dt className="text-muted-foreground">Cadre C, frais généraux de l’exercice précédent</dt>
+        <dd className="text-right">{form.previousExpenses === null ? unknown : <Amount value={form.previousExpenses} decimals={0} />}</dd>
+        <dt className="text-muted-foreground">Cadre C, bénéfice imposable de l’exercice précédent</dt>
+        <dd className="text-right">{form.previousTaxableProfit === null ? unknown : <Amount value={form.previousTaxableProfit} decimals={0} />}</dd>
+      </dl>
+    </div>
+  )
+}
+
 /**
  * Relevé détaillé des frais généraux, 2067-SD (docs/frais-generaux.md):
  * whether the exercice needs one, its five categories against the
@@ -265,6 +330,18 @@ export function GeneralExpensesPage({ companyId }: { companyId: string }) {
             <CardContent className="space-y-4">
               <BestPaid statement={view.current} title={`Exercice ${view.current.fiscalYear.year}`} />
               {view.previous ? <BestPaid statement={view.previous} title={`Exercice ${view.previous.fiscalYear.year}`} /> : null}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <h2>Formulaire 2067-SD{view.current.form ? ` (millésime ${view.current.form.millesime})` : ''}</h2>
+              </CardTitle>
+              <CardDescription>Les montants du formulaire, en euros, des personnes les mieux rémunérées classées par leur total de rémunérations. Les allocations, remboursements, voyages et véhicules de chaque personne ne sont pas dans Kledg&nbsp;: complétez-les sur le formulaire.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Form2067Table statement={view.current} />
             </CardContent>
           </Card>
 

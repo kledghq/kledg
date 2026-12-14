@@ -63,10 +63,11 @@ import {
   cashSharesPayUp,
   changeFilingDeadline,
   dsnDeadline,
+  paymentDeadline,
   type LawSource,
 } from '@kledg/law'
 
-import { nextBusinessDay, nthBusinessDayAfter, isBusinessDay } from './french-holidays'
+import { nthBusinessDayAfter, isBusinessDay } from './french-holidays'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth } from '@/lib/utils/date'
 import { formatCentsFr } from '@/lib/utils/money'
 import { RULES, type RuleId } from './rules'
@@ -845,7 +846,7 @@ interface Candidate {
   key: string
   ruleId: RuleId
   legalDate: string
-  /** Postpone to the next business day (VAT, IS, CFE). */
+  /** A payment day of the CGI, moved past a weekend or public holiday (CGI ann. IV art. 199-0, @kledg/law `paymentDeadline`): VAT, IS, CFE. */
   postpone?: boolean
   /** Bring a weekend back to the previous business day (liasse of a non-December closing). */
   bringForward?: boolean
@@ -864,7 +865,7 @@ interface Candidate {
 
 function toDeadline(c: Candidate): Deadline {
   const rule = RULES[c.ruleId]
-  const date = c.date ? c.date : c.postpone ? nextBusinessDay(c.legalDate) : c.bringForward ? previousBusinessDay(c.legalDate) : c.legalDate
+  const date = c.date ? c.date : c.postpone ? paymentDeadline({ dueOn: c.legalDate }).dueOn : c.bringForward ? previousBusinessDay(c.legalDate) : c.legalDate
   const deadline: Deadline = {
     id: `${c.ruleId}:${c.key}`,
     date,

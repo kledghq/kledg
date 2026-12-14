@@ -2,13 +2,15 @@
  * The declaration of fees (DAS2) of a calendar year (docs/das2.md): the
  * amounts paid to each beneficiary from the validated entries (rules.ts),
  * its identity from the tiers record (name, SIRET or SIREN, address) and
- * what the user entered (profession, left out), the threshold of the year
- * (feesReturnThreshold) and the due day (feesReturnDue: with the return of
+ * what the user entered (profession, left out), the columns of the form of
+ * the year (das2Columns), the amount of each zone (das2AmountToDeclare),
+ * whether each beneficiary is listed (das2BeneficiaryListed, else
+ * feesReturnThreshold) and the due day (feesReturnDue: with the return of
  * results for a company at IS). Kledg prepares; it never files. Every
  * query is scoped by the company the route resolved, and bounded.
  */
 
-import { feesReturnDue, feesReturnThreshold, thirdPartyReturnPaperFine, undeclaredSumsFine, type LawSource } from '@kledg/law'
+import { das2AmountToDeclare, das2BeneficiaryListed, feesReturnDue, feesReturnThreshold, thirdPartyReturnPaperFine, undeclaredSumsFine, type LawSource } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
@@ -17,7 +19,7 @@ import { profitTaxationOf } from '@/lib/companies/profit-taxation'
 import { liasseLegalDate, secondBusinessDayAfterMayFirst } from '@/lib/deadlines/engine'
 import { addIsoDays, calendarDayOf, isoDateToUtc, endOfDay } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { CGI_240, CGI_241, CGI_ANN3_47, BOI_DAS2, FEE_NATURES, FEES_COUNTING, feeNatureLabels, feesAccounts, feesAllowanceAccounts, onlineFormLimit, type FeeNature, type FeesAccount } from './law-missing'
+import { CGI_240, CGI_241, CGI_ANN3_47, BOI_DAS2, FEE_NATURES, feeColumns, feesAccounts, feesAllowanceAccounts, onlineFormLimit, type FeeColumn, type FeesAccount } from './law-missing'
 import { feesPaid, type BeneficiaryAmounts, type FeesEntry, type NatureAmounts, type UnidentifiedFee } from './rules'
 
 const day = (value: Date) => calendarDayOf(value) as string
@@ -42,7 +44,7 @@ export interface FeesReturnBeneficiary extends BeneficiaryAmounts {
   name: string
   /** The tiers record of the auxiliary account; null when there is none (the identity is then missing). */
   tiers: FeesTiers | null
-  /** Above the threshold of the year (feesReturnThreshold). */
+  /** Above the threshold of the year (das2BeneficiaryListed, else feesReturnThreshold). */
   aboveThreshold: boolean
   /** Above the threshold and not left out: on the declaration. */
   declared: boolean
@@ -63,7 +65,9 @@ export interface FeesReturnView {
   totals: NatureAmounts & { all: number }
   declaredCount: number
   unidentified: UnidentifiedFee[]
-  natures: Array<{ nature: FeeNature; label: string }>
+  /** The columns of the form of the year Kledg fills (das2Columns): `heldMillesime` differs from `year` when @kledg/law holds no form for it. */
+  natures: FeeColumn[]
+  heldMillesime: number
   accounts: FeesAccount[]
   allowanceAccounts: Array<{ number: string; label: string }>
   onlineFormLimit: number
@@ -215,12 +219,25 @@ export async function loadFeesReturn(companyId: string, options: { year?: number
     }),
   )
 
-  const thresholdLaw = feesReturnThreshold({ paymentYear: year, paidCents: 0 })
+  // Listed on the form of the year (das2BeneficiaryListed); for a year whose form @kledg/law does not hold, the doctrine by year of payment (feesReturnThreshold)
+  const listedOn = (cents: number): { applicable: boolean; listed: boolean; thresholdCents: number; sources: LawSource[] } => {
+    const form = das2BeneficiaryListed({ millesime: year, yearCents: cents })
+    if (form.available) return { applicable: true, listed: form.listed, thresholdCents: form.thresholdCents, sources: form.sources }
+    const doctrine = feesReturnThreshold({ paymentYear: year, paidCents: cents })
+    return doctrine.applicable ? { applicable: true, listed: doctrine.toDeclare, thresholdCents: doctrine.thresholdCents, sources: doctrine.sources } : { applicable: false, listed: cents > 0, thresholdCents: 0, sources: [] }
+  }
+  // The amount of each zone: paid in the year, VAT included, less a withholding Kledg does not read (das2AmountToDeclare)
+  const zoneOf = (cents: number) => {
+    const law = das2AmountToDeclare({ millesime: year, taxIncludedCents: cents })
+    return law.available ? law.amountCents : cents
+  }
+  const thresholdLaw = listedOn(0)
   const beneficiaries: FeesReturnBeneficiary[] = paid.beneficiaries.map((b) => {
     const tiers = tiersByAux.get(b.auxiliary) ?? null
-    const law = feesReturnThreshold({ paymentYear: year, paidCents: b.totalCents })
-    const aboveThreshold = law.applicable ? law.toDeclare : b.totalCents > 0
-    return { ...b, name: tiers?.name ?? b.lineLabel ?? b.auxiliary, tiers, aboveThreshold, declared: aboveThreshold && !tiers?.excluded, missing: missingOf(tiers) }
+    const amounts = Object.fromEntries(FEE_NATURES.map((n) => [n, zoneOf(b.amounts[n])])) as NatureAmounts
+    const totalCents = FEE_NATURES.reduce((sum, n) => sum + amounts[n], 0)
+    const aboveThreshold = listedOn(totalCents).listed
+    return { ...b, amounts, totalCents, name: tiers?.name ?? b.lineLabel ?? b.auxiliary, tiers, aboveThreshold, declared: aboveThreshold && !tiers?.excluded, missing: missingOf(tiers) }
   })
   const declared = beneficiaries.filter((b) => b.declared)
   const totals = Object.fromEntries(FEE_NATURES.map((n) => [n, declared.reduce((s, b) => s + b.amounts[n], 0)])) as NatureAmounts
@@ -244,8 +261,8 @@ export async function loadFeesReturn(companyId: string, options: { year?: number
   for (let y = lastYear; y >= Math.min(firstYear, year) && years.length < 30; y--) years.push(y)
   if (!years.includes(year)) years.push(year)
 
-  // The labels of the form filled now: the natures in the words of CGI art. 240 in force today (feesReturnAmounts)
-  const labels = feeNatureLabels(today)
+  const form = feeColumns(year)
+  if (form.heldMillesime !== year) warnings.push(`Kledg ne connaît pas encore le formulaire DAS2 des sommes versées en ${year}\u00a0: les colonnes sont celles du formulaire des sommes versées en ${form.heldMillesime}.`)
   return {
     year,
     years,
@@ -256,7 +273,8 @@ export async function loadFeesReturn(companyId: string, options: { year?: number
     totals: { ...totals, all: declared.reduce((s, b) => s + b.totalCents, 0) },
     declaredCount: declared.length,
     unidentified: paid.unidentified,
-    natures: FEE_NATURES.map((nature) => ({ nature, label: labels[nature] })),
+    natures: form.columns,
+    heldMillesime: form.heldMillesime,
     accounts,
     allowanceAccounts,
     onlineFormLimit: limit.beneficiaries,
@@ -267,6 +285,6 @@ export async function loadFeesReturn(companyId: string, options: { year?: number
     },
     truncated,
     warnings,
-    sources: [CGI_240, CGI_241, CGI_ANN3_47, ...(thresholdLaw.applicable ? thresholdLaw.sources : []), ...FEES_COUNTING.sources, BOI_DAS2('§ 380'), ...limit.sources],
+    sources: [CGI_240, CGI_241, CGI_ANN3_47, ...form.sources, ...thresholdLaw.sources.filter((t) => !form.sources.some((f) => f.url === t.url)), BOI_DAS2('§ 160 et § 170'), BOI_DAS2('§ 380'), ...limit.sources],
   }
 }

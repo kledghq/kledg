@@ -12,8 +12,12 @@
  *   the fifth year after the closing (`carryBackClaimRefund`), asked on the
  *   2573-SD. The early refund of a company under a collective procedure
  *   (sixth paragraph, `carryBackEarlyRefundInterest`) is not prepared: no
- *   simple company is in one, and the legal interest rate it takes off is
- *   not held (LAW-MISSING in law-missing.ts).
+ *   simple company is in one (Kledg holds no collective procedure).
+ * The line of the carry-back claim on the 2573-SD of the millésime of the
+ * request (the case of refund, the refund asked, in whole euros) is
+ * @kledg/law `form2573Lines`; Kledg holds no reason of an immediate refund
+ * (SME, new or young innovative company) nor any collective procedure, so
+ * they are left out.
  * Not covered: the refundable tax credits (research, family, apprenticeship:
  * kledghq/kledg#266), the claims of earlier exercices.
  *
@@ -22,7 +26,7 @@
  * form 2573-SD https://www.impots.gouv.fr/formulaire/2573-sd/demande-de-remboursement-de-creances-sur-letat-et-dimputation-de-ces-creances-sur.
  */
 
-import { carryBackClaimRefund, carryBackClaimUse, corporateTaxSettlement } from '@kledg/law'
+import { carryBackClaimRefund, carryBackClaimUse, corporateTaxSettlement, form2573Lines, type Form2573Line, type LawSource } from '@kledg/law'
 import { formatLawDay } from '@/lib/utils/law-format'
 import { held } from './rules'
 
@@ -40,6 +44,8 @@ export interface RefundClaim {
   /** Day after which what is left of the carry-back claim is refunded; null for the excess. */
   refundableAfter: string | null
   note: string
+  /** The line of the claim on the 2573-SD of the millésime of the request (@kledg/law `form2573Lines`, whole euros); null for the excess, or when that millésime is not held. */
+  form: { millesime: number; case: Form2573Line['case']; refundable: boolean; refund: number; legalInterest: number; sources: LawSource[] } | null
 }
 
 export interface RefundClaimsInput {
@@ -72,12 +78,28 @@ export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
       refundableCents: settlement.refundCents,
       refundBy: settlement.refundBy,
       refundableAfter: null,
+      form: null,
       note: `Les acomptes versés dépassent l’impôt de l’exercice : l’excédent est restitué dans les trente jours du dépôt du relevé de solde, soit au plus tard le ${formatLawDay(settlement.refundBy)} (CGI, art. 1668, 2). Demandez-le sur le formulaire 2573-SD, dans votre espace professionnel.`,
     })
   }
   const carryBack = input.carryBackClaimCents ?? 0
   if (carryBack > 0) {
     const refund = held(carryBackClaimRefund({ asOf: input.closing, claimCents: carryBack, usedCents: 0, requestOn: input.asOf }), 'le remboursement de la créance de report en arrière (CGI, art. 220 quinquies)', input.closing)
+    const requestYear = Number(input.asOf.slice(0, 4))
+    const law = form2573Lines({
+      millesime: requestYear,
+      claims: [
+        {
+          nature: 'ReportEnArriereDesDeficits',
+          originYear: Number(input.closing.slice(0, 4)),
+          periodExpired: input.asOf > refund.term,
+          amountCents: input.asOf > refund.term ? refund.refundableCents : carryBack,
+          requestDate: input.asOf,
+          optionClosingDate: input.closing,
+        },
+      ],
+    })
+    const line = law.available ? law.lines[0] : null
     const use = held(carryBackClaimUse({ asOf: input.closing, availableCents: carryBack, exerciceClosing: input.closing, taxDueCents: 0 }), 'l’imputation de la créance de report en arrière (CGI, art. 220 quinquies)', input.closing)
     claims.push({
       id: 'carry-back',
@@ -87,6 +109,7 @@ export function refundClaims(input: RefundClaimsInput): RefundClaim[] {
       refundableCents: refund.refundableCents,
       refundBy: null,
       refundableAfter: refund.term,
+      form: law.available && line ? { millesime: law.millesime, case: line.case, refundable: line.refundable, refund: line.refund, legalInterest: line.legalInterest, sources: law.sources } : null,
       note: `La créance paie l’impôt sur les sociétés des exercices clos du ${formatLawDay(use.firstClosing)} au ${formatLawDay(use.lastClosing)} (relevés 2571-SD ligne A08 et 2572-SD). Ce qui n’a pas été utilisé est remboursé après le ${formatLawDay(refund.term)}, sur demande au formulaire 2573-SD (CGI, art. 220 quinquies, I).`,
     })
   }

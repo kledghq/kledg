@@ -59,7 +59,7 @@ describe('get_general_expenses_statement', () => {
   it('reads the statement in euros with the payroll right', async () => {
     vi.mocked(loadGeneralExpenses).mockResolvedValue({
       corporateTax: true,
-      current: { status: 'required', thresholds: null, bestPaid: [], unattributedPayCents: 0, categories: [{ category: 'gifts', frame: 'IV', title: 'Cadeaux', amountCents: 350_000, thresholdCents: 300_000, individual: null, exceeded: true, upperBound: false, origin: 'books' }], reasons: [], fiscalYear: { id: 'fy', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', isClosed: false }, employees: 2, paidPersons: 2, inputs: EMPTY_INPUTS, books: { payCents: 0, travelCents: 0, giftsCents: 350_000, receptionCents: 0 } },
+      current: { status: 'required', thresholds: null, bestPaid: [], form: null, unattributedPayCents: 0, categories: [{ category: 'gifts', frame: 'IV', title: 'Cadeaux', amountCents: 350_000, thresholdCents: 300_000, individual: null, exceeded: true, upperBound: false, origin: 'books' }], reasons: [], fiscalYear: { id: 'fy', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', isClosed: false }, employees: 2, paidPersons: 2, inputs: EMPTY_INPUTS, books: { payCents: 0, travelCents: 0, giftsCents: 350_000, receptionCents: 0 } },
       previous: null,
       due: { date: '2027-05-04', extendedDate: '2027-05-19' },
       accounts: [],
