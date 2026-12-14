@@ -99,7 +99,7 @@ describe('form 2033-D-SD, checks', () => {
     const form = buildForm2033D(input(), 2026)
     expect(form.checks.find((c) => c.id === 'balance-sheet-risk-charges')).toMatchObject({ ok: true })
     // The register follows 200 € of receivable impairment at the end, the books 200 €
-    expect(form.checks.find((c) => c.id === 'register-customers')).toMatchObject({ ok: true })
+    expect(form.checks.find((c) => c.id === 'register-DepreciationSurComptesClients')).toMatchObject({ ok: true })
     const differing = buildForm2033D(input({ provisions: { ...input().provisions, balanceSheet: { regulated: { box: '140', cents: 0 }, riskCharges: { box: '154', cents: 140_000 } } } }), 2026)
     expect(differing.checks.find((c) => c.id === 'balance-sheet-risk-charges')?.message).toContain('compte 15 est rangé ailleurs')
   })

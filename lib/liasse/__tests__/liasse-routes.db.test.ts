@@ -190,7 +190,7 @@ describe.skipIf(!available)('liasse fiscale routes', () => {
     expect([cents('2033-D', '620'), cents('2033-D', '622'), cents('2033-D', '624'), cents('2033-D', '626')]).toEqual([100_000, 75_000, 0, 175_000])
     expect(cellByBox(form('2033-D'), '780')).toMatchObject({ value: { kind: 'amount', euros: 750 }, source: 'record' })
     expect(form('2033-D').checks.find((c) => c.id === 'balance-sheet-risk-charges')).toMatchObject({ ok: true })
-    expect(form('2033-D').checks.find((c) => c.id === 'register-riskCharges')?.ok).toBe(false)
+    expect(form('2033-D').checks.find((c) => c.id === 'register-ProvisionsPourRisquesEtCharges')?.ok).toBe(false)
     // VAT of the year, the settlement entry left out
     expect([cents('2033-D', '374'), cents('2033-D', '378')]).toEqual([4_000_000, 600_000])
     // No deficit before a first exercice, none created by a profit

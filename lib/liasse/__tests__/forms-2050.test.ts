@@ -58,6 +58,19 @@ describe('form 2056-SD, provisions inscrites au bilan', () => {
     expect(cellByBox(form, 'TA')).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 0 } })
   })
 
+  it('takes the lines, boxes and accounts of the millésime from liasseTableLines: the 2025 form has the futures line 4J to 4M, shared with the other provisions', () => {
+    const form2025 = buildForm2056({ movements: provisionMovements(lines), register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null }, 2025)
+    expect(cellByBox(form2025, '4K')).toMatchObject({ source: 'manual', value: null })
+    expect(cellByBox(form, '4K')).toBeUndefined()
+    // Dont majorations exceptionnelles de 30 % (D3 to D6): zero without account 145
+    expect(cellByBox(form, 'D4')).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 0 } })
+  })
+
+  it('lists a provision account no line takes', () => {
+    const other = buildForm2056({ movements: provisionMovements([{ entryId: 'x', reversalOfId: null, opening: false, code: '142000', debitCents: 0, creditCents: 1_000 }]), register: [], balanceSheet: { regulated: null, riskCharges: null }, incomeStatement: null }, 2026)
+    expect(other.warnings.some((w) => w.includes('142000'))).toBe(true)
+  })
+
   it('splits dotations by nature from the income statement and ties them to the relevé', () => {
     expect([v(form, 'UE'), v(form, 'UG'), v(form, 'UJ')]).toEqual([25_000, 50_000, 0])
     expect(form.checks.find((c) => c.id === 'income-statement-dotations')).toMatchObject({ ok: true })
@@ -95,9 +108,15 @@ describe('form 2057-SD, échéances des créances et des dettes', () => {
     expect([v(form, 'UP'), v(form, 'VT')]).toEqual([70_000, 240_000])
   })
 
-  it('no longer reads 514 (chèques postaux), which left the chart: overdrafts are 512, 517 and 519', () => {
-    const form = buildForm2057({ accounts: [year('512000', 0, 0, 10_000), year('514000', 0, 0, 20_000), year('519000', 0, 0, 30_000)], receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: 40_000 }, 2026)
-    expect(cellByBox(form, 'VG')).toMatchObject({ value: { kind: 'amount', euros: 400 }, accounts: ['512000', '519000'] })
+  it('puts the credit balances of 51 on VG, as liasseTableLines does (the heading of the overdrafts and bank loans at one year at most)', () => {
+    const form = buildForm2057({ accounts: [year('512000', 0, 0, 10_000), year('514000', 0, 0, 20_000), year('519000', 0, 0, 30_000)], receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: 60_000 }, 2026)
+    expect(cellByBox(form, 'VG')).toMatchObject({ value: { kind: 'amount', euros: 600 }, accounts: ['512000', '514000', '519000'] })
+  })
+
+  it('leaves out and lists the accounts no line takes (an advance received on 4191, a suspense account)', () => {
+    const form = buildForm2057({ accounts: [year('419100', 0, 0, 10_000), year('471000', 0, 5_000, 0), year('401000', 0, 0, 20_000)], receivableMaturities: null, debtMaturities: null, balanceSheetDebtsCents: 30_000 }, 2026)
+    expect(cellByBox(form, '8B')).toMatchObject({ value: { kind: 'amount', euros: 200 }, accounts: ['401000'] })
+    expect(form.warnings.find((w) => w.includes('419100 (créditeur)'))).toContain('471000 (débiteur)')
   })
 
   const accounts = [
@@ -201,7 +220,8 @@ describe('form 2058-C-SD', () => {
 
   it('details the external charges and taxes', () => {
     const form = build(null)
-    expect([v(form, 'YT'), v(form, 'XQ'), v(form, 'SS'), v(form, 'YV'), v(form, 'ST'), v(form, 'ZJ')]).toEqual([120_000, 240_000, 80_000, 10_000, 30_000, 480_000])
+    // 6224 (rémunérations des transitaires) is a subdivision of 622, on SS (liasseTableLines); YV has no account of its own
+    expect([v(form, 'YT'), v(form, 'XQ'), v(form, 'SS'), v(form, 'YV'), v(form, 'ST'), v(form, 'ZJ')]).toEqual([120_000, 240_000, 90_000, 0, 30_000, 480_000])
     expect([v(form, 'YW'), v(form, '9Z'), v(form, 'YX')]).toEqual([45_000, 5_000, 50_000])
     expect(cellByBox(form, 'ZR')?.value).toEqual({ kind: 'count', value: 1 })
     expect(cellByBox(form, 'ZK')).toMatchObject({ source: 'manual' })
