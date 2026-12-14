@@ -32,6 +32,15 @@ describe('buildChecklist', () => {
     }
   })
 
+  it("asks for the déclaration d'existence of a company liable to VAT, done once its VAT number is recorded (CGI art. 286, I, 1°)", () => {
+    const pending = { ...fresh, vatExistence: { startedOn: '2026-03-14', dueOn: '2026-03-30', days: 15, vatNumberRecorded: false } }
+    expect(buildChecklist(pending, ctx).steps.map((s) => s.id)).toEqual(['chart', 'vat-existence', 'bank', 'rule', 'accountant', 'assistant'])
+    expect(step(pending, 'vat-existence')).toMatchObject({ done: false, detail: 'À faire au plus tard le 30/03/2026 (opérations commencées le 14/03/2026)', action: { href: '/atelier-lumen/informations' } })
+    expect(step(pending, 'vat-existence')?.why).toContain('15 jours')
+    expect(step({ ...pending, vatExistence: { ...pending.vatExistence, vatNumberRecorded: true } }, 'vat-existence')).toMatchObject({ done: true, detail: 'Numéro de TVA enregistré' })
+    expect(step({ ...pending, vatExistence: { startedOn: null, dueOn: null, days: 15, vatNumberRecorded: false } }, 'vat-existence')?.detail).toContain('première opération imposable')
+  })
+
   it('detects the chart of accounts from accounts and journals', () => {
     expect(step({ ...fresh, accounts: 412, journals: 5 }, 'chart')).toMatchObject({ done: true, detail: '412 comptes, 5 journaux' })
     expect(step({ ...fresh, accounts: 412 }, 'chart')?.done).toBe(false)
