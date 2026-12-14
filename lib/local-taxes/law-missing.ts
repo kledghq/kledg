@@ -6,7 +6,7 @@
  * engine and the page share them).
  */
 
-import { cfeInstalment, type LawSource } from '@kledg/law'
+import { cfeInstalment, cfeRollPaymentDeadline, type LawSource } from '@kledg/law'
 import { nextBusinessDay } from '@/lib/deadlines/french-holidays'
 import type { Occupancy } from '@/lib/premises/law-missing'
 
@@ -16,7 +16,6 @@ const BOFIP = 'https://bofip.impots.gouv.fr/bofip/'
 export const BOI_CFE_PAYMENT: LawSource = { label: 'BOI-IF-CFE-40-10, § 110 (date limite de paiement du solde de CFE fixée au 15 décembre)', url: `${BOFIP}291-PGP.html/identifiant=BOI-IF-CFE-40-10-20240925` }
 export const BOI_REC_POSTPONEMENT: LawSource = { label: 'BOI-REC-PRO-20-10, § 30 (acompte de CFE payé au plus tard le 15 juin, reporté au premier jour ouvrable suivant)', url: `${BOFIP}2045-PGP.html/identifiant=BOI-REC-PRO-20-10-20190109` }
 export const CGI_ANN4_199_0: LawSource = { label: 'CGI, annexe IV, art. 199-0 (date limite de paiement prorogée au premier jour ouvrable suivant)', url: `${LEGIFRANCE}LEGIARTI000006301997` }
-export const CGI_1731_B: LawSource = { label: 'CGI, art. 1731 B (majoration de la CFE payée en retard)', url: `${LEGIFRANCE}LEGIARTI000023376534` }
 export const BOI_CFE_DECLA: LawSource = { label: 'BOI-IF-CFE-30 (obligations déclaratives : déclaration initiale et modificative)', url: `${BOFIP}3957-PGP.html/identifiant=BOI-IF-CFE-30-20211201` }
 export const BOI_CFE_MINIMUM: LawSource = { label: 'BOI-IF-CFE-20-20-40-10, § 70 (redevable domicilié sans local : cotisation minimum au lieu de la domiciliation)', url: `${BOFIP}9617-PGP.html/identifiant=BOI-IF-CFE-20-20-40-10-20230628` }
 export const BOI_CVAE_DECLA: LawSource = { label: 'BOI-CVAE-DECLA-10, § 20 (dispense de 1330-CVAE : un seul établissement, cadre CVAE de la déclaration de résultat rempli)', url: `${BOFIP}1091-PGP.html/identifiant=BOI-CVAE-DECLA-10-20240424` }
@@ -40,20 +39,24 @@ export interface CfePaymentDeadlines {
 
 /**
  * The days the CFE of `year` is paid: the acompte on the day of CGI art.
- * 1679 quinquies (@kledg/law `cfeInstalment`), the balance by 15 December,
- * each moved to the next working day when it falls on a weekend or a
- * public holiday. Null before the first version of the article held.
+ * 1679 quinquies (@kledg/law `cfeInstalment`), the balance by the last day
+ * without the 5 % surcharge of CGI art. 1731 B, 1° (@kledg/law
+ * `cfeRollPaymentDeadline`: 45 days after the roll is put into collection,
+ * 15 December for the roll of 31 October), each moved to the next working
+ * day when it falls on a weekend or a public holiday. Null before the first
+ * version of the articles held.
  */
-// LAW-MISSING: the balance of the CFE paid by 15 December (BOI-IF-CFE-40-10 § 110 with CGI art. 1731 B, 1°; CGI art. 1679 quinquies gives only "exigible à partir du 1er décembre", cfeInstalment.balancePayableFrom): provisional 15 December
-// LAW-MISSING: a payment day falling on a Saturday, a Sunday or a public holiday moved to the next working day (CGI ann. IV art. 199-0; no rule in @kledg/law): provisional, nextBusinessDay of lib/deadlines/french-holidays
+// LAW-MISSING: the roll of the CFE of the year put into collection on 31 October, which gives the 15 December of the doctrine (BOI-IF-CFE-40-10 § 110; cfeRollPaymentDeadline takes the date of the roll, which Kledg does not know before the avis): provisional 31 October
+// LAW-MISSING: a payment day falling on a Saturday, a Sunday or a public holiday moved to the next working day (CGI ann. IV art. 199-0; cfeRollPaymentDeadline says it does not move it): provisional, nextBusinessDay of lib/deadlines/french-holidays
 export function cfePaymentDeadlines(input: { year: number }): CfePaymentDeadlines | null {
   const law = cfeInstalment({ year: input.year, previousYearCfeCents: 0 })
-  if (!law.applicable) return null
+  const roll = cfeRollPaymentDeadline({ rollCollectionDate: `${input.year}-10-31`, currentYearTax: true })
+  if (!law.applicable || !roll.applicable) return null
   const day = (legalDate: string): CfePaymentDay => ({ legalDate, dueOn: nextBusinessDay(legalDate) })
   return {
     instalment: law.dueOn ? day(law.dueOn) : null,
-    balance: { ...day(`${input.year}-12-15`), payableFrom: law.balancePayableFrom },
-    sources: [...law.sources, BOI_CFE_PAYMENT, CGI_1731_B, CGI_ANN4_199_0, BOI_REC_POSTPONEMENT],
+    balance: { ...day(roll.lastDayWithoutSurcharge), payableFrom: law.balancePayableFrom },
+    sources: [...law.sources, ...roll.sources, BOI_CFE_PAYMENT, CGI_ANN4_199_0, BOI_REC_POSTPONEMENT],
   }
 }
 

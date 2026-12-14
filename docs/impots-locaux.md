@@ -308,11 +308,12 @@ cotisation minimum de 18 000 € (20 800 € moins 18 000 €).
 ## LAW-MISSING
 
 Valeurs provisoires de `lib/local-taxes/law-missing.ts`, que `@kledg/law`
-0.16.0 ne donne pas :
+0.17.0 ne donne pas :
 
-- date limite du solde de CFE (15 décembre ; BOI-IF-CFE-40-10 § 110, CGI,
-  art. 1731 B) et report d'une date de paiement tombant un samedi, un
-  dimanche ou un jour férié (CGI, ann. IV, art. 199-0) ;
+- rôle de la CFE mis en recouvrement le 31 octobre, d'où la date limite du
+  15 décembre que `cfeRollPaymentDeadline` calcule (BOI-IF-CFE-40-10 § 110,
+  CGI, art. 1731 B, 1°), et report d'une date de paiement tombant un
+  samedi, un dimanche ou un jour férié (CGI, ann. IV, art. 199-0) ;
 - imposition d'une domiciliation ou d'un local prêté sur la seule base
   minimum (CGI, art. 1647 D, II, 1 ; BOI-IF-CFE-20-20-40-10 § 70) ;
 - réduction de moitié appliquée au plancher de la base minimum l'année qui
