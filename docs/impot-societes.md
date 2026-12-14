@@ -62,7 +62,7 @@ dit avec certitude :
 | Réintégration | 63514 | Taxes annuelles sur les véhicules (CIBS, art. L. 421-94), non déductibles (CGI, art. 213) | 324 | WG |
 | Réintégration | 6582 (PCG 2025), 6712 (anciens plans) | Sanctions pécuniaires et pénalités (CGI, art. 39, 2). Les pénalités contractuelles (6581, ancien 6711) restent déductibles | 330 | WJ |
 | Réintégration | 63516 | Taxe sur les actifs non professionnels, non déductible (CGI, art. 235 ter C, IX). Sous-compte retenu par Kledg ; case à confirmer sur les formulaires de l'année | 324 | WQ |
-| Réintégration | 6615 | Intérêts des comptes courants d'associés au-delà du taux limite de l'exercice, ou en entier si le capital n'est pas entièrement libéré (CGI, art. 39, 1, 3° ; `partnerInterestLimit`) : calculés quand la moyenne des sommes laissées par les associés et le taux limite publié sont saisis (`partner-interest.ts`), sur la durée de l'exercice | 330 (dont 247) | XZ |
+| Réintégration | 6615 | Intérêts des comptes courants d'associés au-delà du taux limite de l'exercice, ou en entier si le capital n'est pas entièrement libéré (CGI, art. 39, 1, 3° ; `partnerInterestLimit`) : calculés quand le taux limite publié est saisi (`partner-interest.ts`), sur la durée de l'exercice ; la moyenne des sommes laissées est celle saisie, sinon la moyenne jour par jour des soldes créditeurs du compte 455 (`currentAccountAccounts`), écritures validées hors clôture (`averageSumsLeftCents`) | 330 (dont 247) | XZ |
 | Réintégration | 2818 (véhicules du registre) | Amortissement d'un véhicule de tourisme pour la part de son prix d'acquisition TTC au-delà du plafond de 9 900 €, 18 300 €, 20 300 € ou 30 000 € selon ses émissions de CO2, leur méthode de mesure et sa date d'acquisition (CGI, art. 39, 4 ; `vehicleDepreciationCap`) : véhicules possédés du registre rattachés à une immobilisation, amortissement de l'exercice du registre des immobilisations (`vehicle-depreciation.ts`) | 318 | WE |
 | Réintégration | 2807 (immobilisations en 207) | Amortissement d'un fonds commercial acquis avant le 1er janvier 2022 ou après le 31 décembre 2029 (CGI, art. 39, 1, 2°) : celui de l'exercice selon le registre des immobilisations, au plus ce que l'exercice a crédité au 2807 | 318 | WE |
 | Réintégration | 68 des provisions non déductibles | Dotations des provisions marquées « non déductible » dans les provisions (CGI, art. 39, 1, 5°), lues sur les écritures validées de leurs évaluations | 322 | WI |
@@ -113,7 +113,12 @@ un montant. Certaines natures portent une règle (`manualAdjustments`,
 Restent en lignes libres :
 
 - dépenses somptuaires et charges de l'article 39, 4 du CGI, dont le
-  montant est soumis à l'approbation des associés (art. 223 quater) ;
+  montant est soumis à l'approbation des associés (art. 223 quater) : une
+  ligne de nature « dépense somptuaire » va en 322 (2033-B) ou WF (2058-A)
+  (`sumptuaryExpensesLine`, `law-missing.ts`) ; avec l'amortissement des
+  véhicules au-delà du plafond, elle forme le montant global (`sumptuaryCents`)
+  que la page Approbation des comptes reprend tant qu'aucun montant n'est
+  enregistré ;
 - amortissements excédentaires des véhicules hors du registre, et la part
   du loyer d'un véhicule loué ou en crédit-bail que le bailleur indique (un
   contrôle liste ces véhicules) ;
@@ -244,11 +249,33 @@ Tant que le formulaire de l'année de dépôt n'est pas dans `@kledg/law`,
 celui de la dernière année connue sert et la page le dit. Un crédit
 restituable supérieur à l'impôt se demande sur le formulaire 2573-SD.
 
-Les acomptes versés se saisissent sur la page (numéro, date, montant). Un
-contrôle les compare aux débits du compte 444 de l'exercice (hors écriture
-de charge d'impôt).
+Les acomptes versés se saisissent sur la page (numéro, date, montant). Sans
+saisie, ce sont les débits du compte 444 de l'exercice (hors à-nouveaux,
+clôture et écriture de charge d'impôt), moins le solde créditeur d'ouverture
+du 444 (le solde de l'exercice précédent payé en cours d'exercice) et le
+report en arrière comptabilisé au 699 (`paidFrom: 'books'`). Un contrôle
+compare les acomptes saisis à ce montant.
+
+## Remboursements (2573-SD)
+
+`form-2573.ts` (`refundClaims`) prépare, sans rien déposer :
+
+- l'excédent d'acomptes sur l'impôt de l'exercice après crédits
+  (`corporateTaxSettlement`) : remboursé d'office dans les 30 jours du
+  dépôt du relevé de solde, sinon à demander sur la 2573-SD ;
+- la créance de report en arrière de l'exercice (`carryBackClaimRefund`,
+  `carryBackClaimUse`) : imputable sur l'IS des cinq exercices suivants,
+  remboursable à leur terme sur 2573-SD. Le remboursement anticipé (procédure
+  collective) et les crédits d'impôt (kledghq/kledg#266) ne sont pas traités.
 
 ## Acomptes de l'exercice suivant (2571-SD)
+
+Chaque acompte porte son relevé 2571-SD (`releve`, `releveLines` dans
+`acomptes.ts`, `isInstalment2571`) : le premier sur l'impôt de l'exercice
+N-2 (le relevé de solde de N-1 n'est pas encore dû), le deuxième régularise
+le premier sur l'impôt de N-1 (ligne A05), contribution sociale B03 à B05
+sur la même référence, B01 sur le dernier ; A17 et A18 après les créances.
+Le total de chaque relevé est le montant à payer.
 
 CGI, art. 1668 ; BOI-IS-DECLA-20-10 ; BOI-IS-DECLA-20-30.
 

@@ -14,7 +14,8 @@
  * - II-B: the mécénat reduction (carried forward five years when the IS
  *   cannot absorb it); II-C: the crédits d'impôt typed by the user, which
  *   Kledg cannot classify and takes as refundable;
- * - II-D01: the acomptes recorded as paid;
+ * - II-D01: the acomptes paid: those recorded on the worksheet, else the
+ *   payments the books show on 444 (load-corporate-tax.service.ts);
  * - III: the base of the contribution sociale (the IS above the allowance);
  *   its versements anticipés are not recorded apart, so box 03 is the whole
  *   contribution;
@@ -70,6 +71,8 @@ export interface Balance2572 {
   /** Box 11 (to pay) and box 12 (excess), whole euros. */
   toPayEuros: number
   excessEuros: number
+  /** The IS after the credits set off (II-C25), whole euros: the tax the acomptes pay. */
+  taxAfterCreditsEuros: number
 }
 
 export function balance2572(input: Balance2572Input): Balance2572 | null {
@@ -121,5 +124,5 @@ export function balance2572(input: Balance2572Input): Balance2572 | null {
     { code: '11', label: 'Montant total à payer', euros: form.box11 },
     { code: '12', label: 'Excédent total', euros: form.box12 },
   ]
-  return { millesime: form.millesime, published, lines, toPayEuros: form.box11, excessEuros: form.box12 }
+  return { millesime: form.millesime, published, lines, toPayEuros: form.box11, excessEuros: form.box12, taxAfterCreditsEuros: form.lineIIC25 }
 }

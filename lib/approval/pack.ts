@@ -106,7 +106,7 @@ export interface ApprovalContext {
 }
 
 /** 'annexe' is added by get-approval.service.ts from lib/annexe (it reads the books, the pack is pure). */
-export const DOCUMENT_IDS = ['convocation', 'management-report', 'decision', 'attendance', 'confidentiality', 'annexe', 'filing-checklist'] as const
+export const DOCUMENT_IDS = ['convocation', 'management-report', 'decision', 'attendance', 'confidentiality', 'annexe', 'equity-notice', 'filing-pack', 'filing-checklist'] as const
 export type DocumentId = (typeof DOCUMENT_IDS)[number]
 
 export interface PackDocument {
@@ -650,6 +650,10 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
   if (plan.errors.length > 0 && resultCents !== 0) missingDecision.push(`Affectation du résultat : ${plan.errors.join(' ')}`)
   if (resultCents === 0) missingDecision.push("Résultat de l'exercice : aucun résultat dans les écritures validées (comptes 6, 7, 120 et 129 soldés)")
   if (priorDividendsRequired && details.priorDividends == null) missingDecision.push(`Dividendes des ${recalledExercices} (CGI art. 243 bis)`)
+  // CGI art. 223 quater: the associés approve the expenses of art. 39, 4; unanswered (no worksheet to read them from), said
+  if (regime && subjectToCorporateTax && details.nonDeductibleExpensesCents == null && !details.approvedOn) {
+    warnings.push('Dépenses non déductibles de l’article 39, 4 du CGI non renseignées\u00a0: indiquez leur montant (0 s’il n’y en a pas), la décision les approuve (CGI art. 223 quater).')
+  }
   // CGI art. 243 bis: the recall splits each dividend between the income eligible to the 40 % allowance and the rest.
   // Minutes already approved keep the wording they were adopted with.
   // Asked when the company's distributions may be eligible (dividendAbatementEligibility of @kledg/law, CGI art. 158, 3, 2°
@@ -817,7 +821,31 @@ export function buildApprovalPack(context: ApprovalContext, details: ApprovalDet
         missing: missingConfidentiality,
       })
     }
+    if (continuation) {
+      // The decision taken when the equity falls below half the capital is published (C. com. R225-166 for an SA or SAS, R223-36 for a SARL)
+      const noticeForm = regime.form === 'SARL' || regime.form === 'EURL' ? 'SARL' : regime.form === 'SA' ? 'SA' : 'SAS'
+      const noticeLaw = equityBelowHalfPublicity({ asOf: decisionDay, form: noticeForm, equityBelowHalfCapital: true })
+      if (!noticeLaw.applicable || noticeLaw.legalNotice) {
+        documents.push({
+          id: 'equity-notice',
+          title: 'Avis de continuation malgré la perte de la moitié du capital',
+          required: true,
+          reason: 'La décision de ne pas dissoudre la société est publiée dans un support d’annonces légales, déposée au greffe et inscrite au registre du commerce et des sociétés.',
+          sources: noticeLaw.applicable ? noticeLaw.sources : [noticeForm === 'SARL' ? SOURCES.L223_42 : SOURCES.L225_248],
+          missing: [...missingCommon, ...(details.approvedOn ? [] : [mode === 'sole' ? 'Date de la décision' : 'Date de la décision des associés'])],
+        })
+      }
+    }
     if (regime.filing.required) {
+      // One file with what is filed: the checklist and deadline, the decision with the allocation, the declaration of confidentiality
+      documents.push({
+        id: 'filing-pack',
+        title: 'Dossier de dépôt des comptes',
+        required: false,
+        reason: 'Réunit la liste des pièces et le délai, la décision d’approbation et d’affectation du résultat et, le cas échéant, la déclaration de confidentialité ; les comptes annuels (et l’annexe s’il y en a une) s’y joignent depuis la page Rapports.',
+        sources: regime.filing.sources,
+        missing: [...new Set([...missingDecision, ...(chosen !== 'none' ? missingConfidentiality : [])])],
+      })
       documents.push({
         id: 'filing-checklist',
         title: 'Liste du dépôt des comptes au greffe',

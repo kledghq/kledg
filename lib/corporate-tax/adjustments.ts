@@ -79,6 +79,7 @@
  *   back, and the reduction (`patronageReduction`) set off against the IS.
  */
 
+import { sumptuaryExpensesLine } from './law-missing'
 import { corporateTaxAccounts, deficitCarryForward, goodwillAmortisation, longTermGainTax, otherTaxAccounts, patronageReduction } from '@kledg/law'
 import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
@@ -383,6 +384,7 @@ export type AcompteCreditLine = (typeof ACOMPTE_CREDIT_LINES)[number]
 export const MANUAL_KINDS = [
   'reintegration',
   'deduction',
+  'sumptuary',
   'credit',
   'debt-waiver',
   'debt-waiver-39-1-9',
@@ -465,6 +467,21 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
   for (const line of lines) {
     if (line.kind === 'credit') {
       credits.push({ id: line.id, label: line.label, amountCents: line.amountCents })
+      continue
+    }
+    if (line.kind === 'sumptuary') {
+      // Sumptuary expenses and other charges of CGI art. 39, 4: added back, and their global amount approved by the associés (art. 223 quater)
+      adjustments.push({
+        id: `manual-${line.id}`,
+        kind: 'reintegration',
+        origin: 'manual',
+        label: line.label,
+        amountCents: line.amountCents,
+        form: sumptuaryExpensesLine().form,
+        source: 'cgi39',
+        sumptuary: true,
+        hint: 'Dépense somptuaire ou charge de l’article 39, 4 du CGI : non déductible, et son montant est soumis à l’approbation des associés avec les comptes (CGI, art. 223 quater).',
+      })
       continue
     }
     if (line.kind !== 'reintegration' && line.kind !== 'deduction') continue

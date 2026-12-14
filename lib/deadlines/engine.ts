@@ -56,6 +56,7 @@ import {
   cvaeRate,
   vatReturnDue,
   vatReturnDueDate,
+  periodClosingDeadline,
   type LawSource,
 } from '@kledg/law'
 
@@ -68,12 +69,16 @@ import { importVatFilingDay, legalVatFilingDay } from './vat-filing-day'
 import type { Deadline } from './types'
 import { bpfDeadlineOf } from '@/lib/training-report/deadline'
 import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll-tax/rules'
-import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
-import { paymentDeadlineOf } from '@/lib/dividends/rules'
+import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import type { StatementStatus } from '@/lib/general-expenses/rules'
+import { loanContractThreshold } from '@/lib/loans/law-missing'
 import { eReportingSchedule, type ReportingRegime } from '@/lib/e-invoicing/law-missing'
 import { periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
+import { cashSharesPayUp, changeFilingDeadline } from '@/lib/company-changes/law-missing'
+import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
+import { cfePaymentDeadlines } from '@/lib/local-taxes/law-missing'
+import type { CfeDeclarationEvent } from '@/lib/local-taxes/establishments'
 
 export interface RegimePeriod {
   regimeType: string
@@ -268,6 +273,18 @@ export interface DeadlineInput {
    * the cfeAcompte setting.
    */
   cfeAmounts?: Record<number, number>
+  /**
+   * Declarations of CFE the premises call for (lib/local-taxes/establishments.ts):
+   * the 1447-C of a new establishment in another commune, the 1447-M of a
+   * premises taken or left within a commune.
+   */
+  cfeDeclarations?: CfeDeclarationEvent[]
+  /**
+   * Years whose CFE acompte Kledg knows is not due without last year's avis:
+   * taxed on the minimum base alone, whose band cannot reach 3 000 €
+   * (lib/local-taxes/cfe-check.ts, cfeInstalmentNotDueYears).
+   */
+  cfeInstalmentNotDueYears?: number[]
   /** An establishment is an organisme de formation: the bilan pédagogique et financier of each fiscal year. */
   trainingOrganisation?: boolean
   /**
@@ -295,6 +312,32 @@ export interface DeadlineInput {
    */
   feesReturnYears?: number[]
   /**
+   * Calendar years whose loan contracts make the 2062 due, or to check
+   * (lib/loans): filed with the return of results that covers the year.
+   */
+  loanReturnYears?: Record<number, 'required' | 'to-check'>
+  /**
+   * Years of filing whose DECLOYER is due, or to check (lib/premises):
+   * premises rented on 1 January, filed with the first return of results
+   * of the year.
+   */
+  decloyerYears?: Record<number, 'required' | 'to-check'>
+  /**
+   * Calendar years in which a vehicle of the register was used for the
+   * business (lib/corporate-tax/vehicle-register.service.ts): the annual
+   * vehicle taxes of the year are declared with the return filed in
+   * January of the next year, or the CA12 of the exercice.
+   */
+  vehicleTaxYears?: number[]
+  /**
+   * Open fiscal years and the last day their periods are closed through
+   * (lib/accounting/period-lock; null: none closed yet): each month not
+   * closed yet is to close before the end of the next one (PCG art. 1031-4).
+   */
+  periodLocks?: Array<{ fiscalYearId: string; startDate: string; endDate: string; lockedThrough: string | null }>
+  /** Suppliers whose next document of vigilance is due (lib/vigilance), with its day. */
+  vigilance?: Array<{ tiersId: string; name: string; dueOn: string; missing: string[] }>
+  /**
    * The e-invoicing reform (lib/e-invoicing): the days reception and
    * issuance become mandatory, and the e-reporting periods once in force.
    */
@@ -305,6 +348,10 @@ export interface DeadlineInput {
    * within the delay of beneficialOwnerUpdateDeadline (CMF R561-55).
    */
   beneficialOwnerChanges?: Array<{ effectiveOn: string; owners: string }>
+  /** Changes of the company (lib/company-changes): each one is filed on the guichet unique within changeFilingDeadline (C. com. R123-66, R123-105). */
+  companyChanges?: Array<{ id: string; title: string; decidedOn: string }>
+  /** Cash capital not fully paid up (lib/company-changes): paid up within the five years of cashSharesPayUp (C. com. L225-3, L225-144). */
+  unpaidCapital?: Array<{ id: string; origin: 'incorporation' | 'increase'; startsOn: string; unpaidCents: number }>
   /** First and last day of the range, both included (yyyy-mm-dd). */
   from: string
   to: string
@@ -785,6 +832,9 @@ function das2Condition(year: number): string {
 
 const ONLINE_EXTENSION_NOTE =
   "15 jours de plus en cas de télédéclaration, un délai que l'administration annonce chaque année."
+/** The declarations whose date follows the results return's get no online extension, the 1330-CVAE and the DECLOYER aside (BOI-BIC-DECLA-30-20-10, § 230). */
+const NO_ONLINE_EXTENSION_NOTE =
+  "Pas de délai supplémentaire en cas de télédéclaration\u00a0: il ne s'applique pas aux déclarations dont la date suit celle de la déclaration de résultat (BOI-BIC-DECLA-30-20-10, §\u00a0230)."
 
 interface FiscalYearSpan extends DeadlineFiscalYear {
   projected: boolean
@@ -1163,13 +1213,47 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
         label: `Relevé des frais généraux de ${exerciceLabel(fy)}`,
         form: '2067-SD',
         condition: generalExpenses === 'to-check' ? "Si l'une des catégories de l'article 4 J de l'annexe IV au CGI dépasse son seuil : la paie et les écritures de Kledg ne suffisent pas à conclure, vérifiez sur la page Frais généraux." : undefined,
-        extendedDate: addIsoDays(liasseDate, 15),
-        note: ONLINE_EXTENSION_NOTE,
+        // Its date follows the results return's: the 15 days of online filing do not apply (BOI-BIC-DECLA-30-20-10, § 230)
+        note: NO_ONLINE_EXTENSION_NOTE,
       })
     }
 
     // With the results return, for the calendar year that ended before it (CGI art. 240, 1, @kledg/law `feesReturnDue`)
     const coveredYear = december ? closingYear : closingYear - 1
+
+    // The 2062 of the loan contracts of that year, by the borrower with its return of results (CGI ann. III art. 49 B, 3;
+    // lib/loans/law-missing.ts): no 15 days online, the extension is not granted to it
+    const loans = input.loanReturnYears?.[coveredYear]
+    if (loans) {
+      out.push({
+        key: `${coveredYear}`,
+        ruleId: '2062',
+        legalDate: liasseDate,
+        bringForward: !december,
+        label: `Déclaration des contrats de prêts conclus en ${coveredYear}`,
+        condition: loans === 'to-check' ? `Si la société a emprunté en ${coveredYear} à son associé ou à un autre prêteur qu'une banque plus de ${wholeEuros(loanContractThreshold({ concludedOn: `${coveredYear}-12-31` }).thresholdCents)} : les écritures le montrent mais le registre des prêts ne le dit pas, vérifiez sur la page Emprunts.` : undefined,
+        projected,
+      })
+    }
+
+    // The DECLOYER of the premises rented on 1 January of the year the return is filed (CGI art. 1498 bis; lib/premises),
+    // with the first return of results of that year
+    const filingYear = yearOf(liasseDate)
+    const rents = input.decloyerYears?.[filingYear]
+    const firstOfYear = !spans.some((other) => other.endDate < fy.endDate && yearOf(liasseLegalDate(other.endDate)) === filingYear)
+    if (rents && firstOfYear) {
+      out.push({
+        key: `${filingYear}`,
+        ruleId: 'decloyer',
+        legalDate: liasseDate,
+        bringForward: !december,
+        label: `Déclaration des loyers des locaux professionnels loués au 1er janvier ${filingYear}`,
+        condition: rents === 'to-check' ? "Si la société loue des locaux au 1er janvier : une domiciliation ou des loyers comptabilisés sans local enregistré, vérifiez sur la page Locaux." : undefined,
+        extendedDate: addIsoDays(liasseDate, 15),
+        note: ONLINE_EXTENSION_NOTE,
+        projected,
+      })
+    }
     const fees = settings.das2 || input.feesReturnYears?.includes(coveredYear) ? feesReturnDue({ asOf: liasseDate, paymentYear: coveredYear, resultsReturnDue: liasseDate }) : null
     if (fees?.applicable) {
       out.push({
@@ -1179,8 +1263,8 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
         bringForward: !december,
         label: `Déclaration des honoraires versés en ${coveredYear}`,
         condition: das2Condition(coveredYear),
-        extendedDate: addIsoDays(liasseDate, 15),
-        note: ONLINE_EXTENSION_NOTE,
+        // Filed with the results return: the 15 days of online filing do not apply (BOI-BIC-DECLA-30-20-10, § 230)
+        note: NO_ONLINE_EXTENSION_NOTE,
         projected,
       })
     }
@@ -1196,12 +1280,14 @@ function corporateTaxDeadlines(input: DeadlineInput, spans: FiscalYearSpan[]): C
  * quinquies), else the company setting. Never in the first two years: no
  * CFE the year of creation (CGI art. 1478, II), so no acompte the year after.
  */
-export function cfeAcompteDue(year: number, settings: Pick<DeadlineSettings, 'cfeAcompte'>, foundationYear: number | null, cfeAmounts?: Record<number, number>): { due: boolean; known: boolean } {
+export function cfeAcompteDue(year: number, settings: Pick<DeadlineSettings, 'cfeAcompte'>, foundationYear: number | null, cfeAmounts?: Record<number, number>, notDueYears?: number[]): { due: boolean; known: boolean } {
   if (foundationYear !== null && year < foundationYear + 2) return { due: false, known: true }
   const previous = cfeAmounts?.[year - 1]
   // 3 000 € or more (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`)
   const law = previous !== undefined ? cfeInstalment({ year, previousYearCfeCents: Math.max(previous, 0) }) : null
   if (law?.applicable) return { due: law.due, known: true }
+  // Without the avis: a CFE on the minimum base alone whose band cannot reach the threshold
+  if (notDueYears?.includes(year)) return { due: false, known: true }
   return { due: settings.cfeAcompte, known: false }
 }
 
@@ -1235,8 +1321,7 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         legalDate: date,
         label: `Déclaration des honoraires versés en ${y}`,
         condition: das2Condition(y),
-        extendedDate: addIsoDays(date, 15),
-        note: ONLINE_EXTENSION_NOTE,
+        note: NO_ONLINE_EXTENSION_NOTE,
       })
     }
     // CVAE: nothing for the years after its abolition (2030 on).
@@ -1287,18 +1372,27 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
       if (!due.applicable) throw new Error(`No rule of CGI art. 1477 held for ${y}`)
       out.push({ key: `${y}`, ruleId: 'cfe-1447c', legalDate: due.creationDueOn, label: `Déclaration initiale de CFE de l'année de création ${y}` })
     }
+    // A new establishment in another commune later on (premises of lib/premises, CGI art. 1477, II, a)
+    for (const event of input.cfeDeclarations ?? []) {
+      if (event.form !== 'C' || event.kind !== 'new-establishment' || event.year !== y) continue
+      out.push({ key: event.key, ruleId: 'cfe-1447c', legalDate: event.dueOn, label: `Déclaration initiale de CFE du nouvel établissement${event.establishment ? ` de ${event.establishment}` : ''}`, note: event.reason })
+    }
     // No CFE the year of creation (CGI art. 1478, II); no acompte without a CFE the year before.
     if (foundationYear !== null && y <= foundationYear) continue
-    if (settings.cfeChanges) {
+    // The 1447-M of the changes of y - 1: the premises taken or left within a commune (lib/premises), or the setting for the
+    // changes the premises do not show (activity, exemption)
+    const changes = (input.cfeDeclarations ?? []).filter((event) => event.form === 'M' && event.year === y - 1)
+    if (changes.length > 0 || settings.cfeChanges) {
       out.push({
         key: `${y}`,
         ruleId: 'cfe-1447m',
         legalDate: cfeChangesDueOn(y),
         label: `Déclaration des changements de CFE survenus en ${y - 1}`,
-        condition: 'Seulement si un élément de la CFE a changé (surface des locaux, activité, exonération).',
+        condition: changes.length > 0 ? undefined : 'Seulement si un élément de la CFE a changé (surface des locaux, activité, exonération).',
+        note: changes.length > 0 ? changes.map((event) => event.reason).join(' ') : undefined,
       })
     }
-    const acompte = cfeAcompteDue(y, settings, foundationYear, input.cfeAmounts)
+    const acompte = cfeAcompteDue(y, settings, foundationYear, input.cfeAmounts, input.cfeInstalmentNotDueYears)
     // 15 June (CGI art. 1679 quinquies, @kledg/law `cfeInstalment`); no day before the first version it holds
     const instalmentDay = cfeInstalmentDayOf(y)
     if (acompte.due && instalmentDay !== null) {
@@ -1312,11 +1406,14 @@ function yearlyDeadlines(input: DeadlineInput): Candidate[] {
         note: acompte.known ? `La CFE de ${y - 1} atteignait ${cfeTerms(y).threshold}\u00a0: acompte de ${cfeTerms(y).percent}\u00a0% de son montant.` : undefined,
       })
     }
-    // LAW-MISSING: CFE balance due on 15 December, BOI-IF-CFE-20-30 (the law gives only the payable day, 1 December: cfeInstalment.balancePayableFrom)
+    // 15 December (lib/local-taxes/law-missing.ts, cfePaymentDeadlines: BOI-IF-CFE-40-10 § 110; the law gives only the
+    // payable day, 1 December), moved to the next working day (CGI ann. IV art. 199-0)
+    const payment = cfePaymentDeadlines({ year: y })
+    if (!payment) continue
     out.push({
       key: `${y}`,
       ruleId: 'cfe',
-      legalDate: isoOf(y, 12, 15),
+      legalDate: payment.balance.legalDate,
       postpone: true,
       label: acompte.due ? `Solde de la CFE ${y}` : `Paiement de la CFE ${y}`,
     })
@@ -1540,19 +1637,23 @@ function dividendDeadlines(input: DeadlineInput): Candidate[] {
   }
   for (const f of dividends.forms2777) {
     const [y, m] = f.month.split('-').map(Number)
+    const due = form2777DueDateOf(f.month)
+    if (!due) continue
     out.push({
       key: f.month,
       ruleId: 'dividendes-2777',
-      legalDate: form2777DueDate(f.month).dueDate,
+      legalDate: due.dueDate,
       label: `Déclaration 2777 et paiement des prélèvements sur les dividendes de ${MONTHS[m - 1]} ${y}`,
-      note: `Montant retenu à verser\u00a0: ${formatCentsFr(f.totalCents)}.`,
+      note: `Montant à verser\u00a0: ${formatCentsFr(f.totalCents)}.`,
     })
   }
   for (const year of dividends.ifuYears) {
+    const due = ifuDueDateOf(year)
+    if (!due) continue
     out.push({
       key: String(year),
       ruleId: 'dividendes-ifu',
-      legalDate: ifuDueDate(year).dueDate,
+      legalDate: due.dueDate,
       label: `IFU (2561) des dividendes payés en ${year} et copie aux bénéficiaires`,
     })
   }
@@ -1613,19 +1714,146 @@ function beneficialOwnerDeadlines(input: DeadlineInput): Candidate[] {
   }))
 }
 
+// ------------------------------------------------------------ vigilance
+
+/**
+ * One deadline per supplier whose next document of vigilance is due (C.
+ * trav. L8222-1, D8222-5; lib/vigilance): at once when one is missing,
+ * else when the earliest stops covering six months. Kept as written.
+ */
+function vigilanceDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.vigilance ?? []).map((v) => ({
+    key: `${v.tiersId}:${v.dueOn}`,
+    ruleId: 'vigilance' as const,
+    legalDate: v.dueOn,
+    label: `Attestations de vigilance de ${v.name}`,
+    note: v.missing.length > 0 ? `À demander : ${v.missing.join(', ')}. Joignez-les sur la page Vigilance fournisseurs.` : 'À renouveler tous les six mois tant que le contrat dure.',
+  }))
+}
+
+// ------------------------------------------------------------ period closing
+
+/**
+ * One deadline per month of an open fiscal year not closed yet (lib/accounting/period-lock):
+ * the closing procedure "est mise en œuvre au plus tard avant l'expiration de
+ * la période suivante" (PCG art. 1031-4, periodClosingDeadline of
+ * @kledg/law), so by the last day of the next month. The last month of the
+ * year closes with the year (lib/accounting/fiscal-year-closure): it has the
+ * approval of the accounts instead. Kept as written.
+ */
+function periodClosingDeadlines(input: DeadlineInput): Candidate[] {
+  const out: Candidate[] = []
+  const auto = input.settings.periodAutoLock
+  const note =
+    auto === 'monthly'
+      ? `Kledg clôture chaque mois automatiquement ${input.settings.periodAutoLockDelayDays} jours après sa fin, s'il ne reste aucune écriture en brouillon dans la période.`
+      : auto === 'after_vat_filing'
+        ? 'Kledg clôture la période quand vous enregistrez le dépôt de la déclaration de TVA qui la couvre.'
+        : 'Clôturez la période sur la page Exercices, une fois ses écritures validées ; la clôture automatique se règle avec les échéances.'
+  for (const fy of input.periodLocks ?? []) {
+    let first = fy.lockedThrough ? addIsoDays(fy.lockedThrough, 1) : fy.startDate
+    if (first < fy.startDate) first = fy.startDate
+    for (let guard = 0; guard < 36; guard++) {
+      const monthEnd = addIsoDays(addIsoMonthsStart(first, 1), -1)
+      // The last month of the year closes with the year
+      if (monthEnd >= fy.endDate) break
+      const nextEnd = addIsoDays(addIsoMonthsStart(monthEnd, 2), -1)
+      const nextPeriodEnd = nextEnd < fy.endDate ? nextEnd : fy.endDate
+      const [y, m] = monthEnd.split('-').map(Number)
+      out.push({
+        key: `${fy.fiscalYearId}:${monthEnd.slice(0, 7)}`,
+        ruleId: 'cloture-periode',
+        legalDate: periodClosingDeadline({ nextPeriodEnd, closedOn: nextPeriodEnd }).lastDay,
+        label: `Clôture de la période de ${MONTHS[m - 1]} ${y}`,
+        note,
+      })
+      first = addIsoDays(monthEnd, 1)
+    }
+  }
+  return out
+}
+
+/** First day of the month `months` after the month of `day`. */
+function addIsoMonthsStart(day: string, months: number): string {
+  const [y, m] = day.split('-').map(Number)
+  const index = y * 12 + (m - 1) + months
+  return isoOf(Math.floor(index / 12), (index % 12) + 1, 1)
+}
+
+// ------------------------------------------------------------ changes of the company
+
+/** One deadline per change of the company (lib/company-changes): its filing on the guichet unique, kept as written. */
+function companyChangeDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.companyChanges ?? []).map((c) => ({
+    key: c.id,
+    ruleId: 'modification-societe' as const,
+    legalDate: changeFilingDeadline({ decidedOn: c.decidedOn }).dueDate,
+    label: `Dépôt de la modification au guichet unique (${c.title.toLowerCase()}, décision du ${formatIsoDateFr(c.decidedOn)})`,
+    note: 'Annonce légale à publier avant le dépôt ; décision, annonce et liste des pièces sur la page Modifications de la société.',
+  }))
+}
+
+/** One deadline per cash capital not fully paid up (lib/company-changes): the end of the five years to pay it up. */
+function unpaidCapitalDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.unpaidCapital ?? [])
+    .filter((c) => c.unpaidCents > 0)
+    .map((c) => ({
+      key: c.id,
+      ruleId: 'liberation-capital' as const,
+      legalDate: cashSharesPayUp({ origin: c.origin, startsOn: c.startsOn }).deadline,
+      label: `Libération du capital ${c.origin === 'incorporation' ? 'souscrit à la constitution' : `de l'augmentation du ${formatIsoDateFr(c.startsOn)}`}`,
+      note: `${formatCentsFr(c.unpaidCents)} restent à libérer, sur appel du président. Page Modifications de la société.`,
+    }))
+}
+
 // ------------------------------------------------------------ entry point
 
-const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7, dividendes: 8, facturation: 9 } as const
+const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7, dividendes: 8, facturation: 9, comptabilite: 10 } as const
 
 /** The deadlines dated from `from` to `to` (both included), in date order. */
+/**
+ * The annual taxes on the passenger vehicles of a calendar year (CIBS art.
+ * L. 421-94): at the monthly or quarterly regime, on the annex 3310-A of
+ * the return filed in January of the next year, the one of December or of
+ * the fourth quarter (CIBS art. D. 421-48 and A. 421-49, law-missing.ts),
+ * on its day; at the simplified regime, on the CA12 of a calendar exercice
+ * (CIBS art. D. 161-27); without a VAT return (annual regime), during
+ * January (A. 421-49: its last day). A CA12 of a shifted exercice declares
+ * the taxes of its exercice, which the register does not compute: no
+ * deadline then.
+ */
+function vehicleTaxDeadlines(input: DeadlineInput, vat: Candidate[]): Candidate[] {
+  const out: Candidate[] = []
+  for (const year of input.vehicleTaxYears ?? []) {
+    const due = vehicleTaxDueMonth({ year })
+    if (!due) continue
+    const filing = vatFilingAt(input.company, input.settings, isoOf(year, 12, 1))
+    const base = { key: `${year}`, ruleId: 'taxes-vehicules' as const, postpone: true }
+    if (filing?.form === 'CA3') {
+      const ca3 = vat.find((c) => c.ruleId === 'tva-ca3' && (c.key === `${year}-12` || c.key === `${year}-T4`))
+      if (!ca3) continue
+      out.push({ ...base, legalDate: ca3.legalDate, estimated: ca3.estimated, label: `Taxes ${year} sur les véhicules de tourisme (annexe 3310-A de la déclaration de TVA ${ca3.key.endsWith('T4') ? 'du 4e trimestre' : 'de décembre'} ${year})` })
+    } else if (filing?.form === 'CA12') {
+      const ca12 = vat.find((c) => c.ruleId === 'tva-ca12' && c.key === `${year}`)
+      if (!ca12) continue
+      out.push({ ...base, form: 'CA12', legalDate: ca12.legalDate, label: `Taxes ${year} sur les véhicules de tourisme (lignes 70B et 70C de la CA12 ${year})` })
+    } else {
+      out.push({ ...base, form: 'Taxes sur les véhicules', legalDate: isoOf(due.year, due.month, lastDayOfMonth(due.year, due.month)), label: `Taxes ${year} sur les véhicules de tourisme (régime annuel, sans déclaration de TVA)` })
+    }
+  }
+  return out
+}
+
 export function computeDeadlines(given: DeadlineInput): Deadline[] {
   // The réel simplifié follows the exercices (vatFilingAt): the fiscal years when the company carries none.
   const input: DeadlineInput = given.company.exercices
     ? given
     : { ...given, company: { ...given.company, exercices: given.fiscalYears.map((fy) => ({ startDate: fy.startDate, endDate: fy.endDate })) } }
   const spans = fiscalYearSpans(input)
+  const vat = vatDeadlines(input)
   const candidates = [
-    ...vatDeadlines(input),
+    ...vat,
+    ...vehicleTaxDeadlines(input, vat),
     ...corporateTaxDeadlines(input, spans),
     ...yearlyDeadlines(input),
     ...legalDeadlines(input, spans),
@@ -1634,6 +1862,10 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...dividendDeadlines(input),
     ...eInvoicingDeadlines(input),
     ...beneficialOwnerDeadlines(input),
+    ...companyChangeDeadlines(input),
+    ...unpaidCapitalDeadlines(input),
+    ...vigilanceDeadlines(input),
+    ...periodClosingDeadlines(input),
   ]
   const byId = new Map<string, Deadline>()
   for (const candidate of candidates) {

@@ -28,6 +28,7 @@ import { formatCentsFr } from '@/lib/utils/money'
 import { bankBalances } from '@kledg/law'
 import { CFE_CHARGE_ACCOUNT, CFE_PAYABLE_ACCOUNT, cfeAcompteDueOn } from './cfe'
 import { cfeReference, loadLocalTaxes } from './load-local-taxes.service'
+import { cfePaymentDeadlines } from './law-missing'
 
 export const CfeEntryBodySchema = z.object({
   year: z.number({ error: 'L’année est requise' }).int('Année invalide').min(2010, 'Année invalide').max(2100, 'Année invalide'),
@@ -65,8 +66,9 @@ export async function prepareCfeEntry(companyId: string, input: CfeEntryBody, op
 
   const deadline = view.deadlines.find((d) => d.ruleId === (body.kind === 'acompte' ? 'cfe-acompte' : 'cfe'))
   // Without the deadline: the acompte on the day of CGI art. 1679 quinquies (cfeInstalment), the balance on 15 December
-  // (LAW-MISSING: BOI-IF-CFE-20-30, doctrine; the law gives only "payable from 1 December")
-  const fallback = body.kind === 'acompte' ? cfeAcompteDueOn(body.year, view.cfe.previous?.totalCents ?? 0) : `${body.year}-12-15`
+  // (law-missing.ts, cfePaymentDeadlines), each moved to the next working day
+  const payment = cfePaymentDeadlines({ year: body.year })
+  const fallback = body.kind === 'acompte' ? (payment?.instalment?.dueOn ?? cfeAcompteDueOn(body.year, view.cfe.previous?.totalCents ?? 0)) : (payment?.balance.dueOn ?? null)
   const date = deadline?.status.paidOn ?? deadline?.date ?? fallback
   if (!date) throw new ConflictError(`Kledg ne connaît pas la date de l’acompte de CFE ${body.year} (CGI, art. 1679 quinquies) : indiquez la date de paiement dans les échéances.`)
   const at = new Date(`${date}T00:00:00.000Z`)

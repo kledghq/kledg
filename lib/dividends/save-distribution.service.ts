@@ -15,7 +15,8 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
-import { centsToDecimal, formatCentsFr } from '@/lib/utils/money'
+import { dividendsPayableAccounts } from '@kledg/law'
+import { centsToDecimal, formatCentsFr, parseCents } from '@/lib/utils/money'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { assertDistributionNotInscribed } from '@/lib/registers/record-decision.service'
 import { remainingByBeneficiary } from './rules'
@@ -40,10 +41,35 @@ async function checkFiscalYear(tx: Tx, companyId: string, body: DistributionBody
 
 const totalOf = (body: DistributionBody) => body.beneficiaries.reduce((s, b) => s + b.grossCents, 0)
 
+/**
+ * The dividends voted cannot exceed what the allocation of the result of the
+ * exercice (entry AFF-<year>, lib/accounting/result-allocation) credited to
+ * the dividends payable (dividendsPayableAccounts of @kledg/law, 457): that
+ * allocation is the one checked against the distributable profit
+ * (distributableProfit, distributionLimit, C. com. L232-11). Before the
+ * allocation is booked, the page asks for it; nothing is refused.
+ */
+async function checkAllocated(tx: Tx, companyId: string, year: number, totalCents: number): Promise<void> {
+  const payable = dividendsPayableAccounts({ from: 'result' }).credit.number
+  const lines = await tx.entryLine.findMany({
+    where: { accountingEntry: { companyId, reference: `AFF-${year}` }, account: { code: { startsWith: payable } } },
+    select: { credit: true, debit: true },
+    take: 1_000,
+  })
+  if (lines.length === 0) return
+  const allocated = lines.reduce((s, l) => s + (parseCents(l.credit.toString()) ?? 0) - (parseCents(l.debit.toString()) ?? 0), 0)
+  if (totalCents > allocated) {
+    throw new ValidationError(
+      `Les dividendes votés (${formatCentsFr(totalCents)}) dépassent le montant affecté aux dividendes par l’affectation du résultat de l’exercice ${year} (${formatCentsFr(allocated)} au compte ${payable}), seul montant distribuable vérifié (Code de commerce, art. L232-11) : corrigez l’affectation ou la distribution.`,
+    )
+  }
+}
+
 export async function createDistribution(companyId: string, input: DistributionBody, options: { userId?: string | null } = {}): Promise<{ id: string }> {
   const body = DistributionBodySchema.parse(input)
   const created = await prisma.$transaction(async (tx) => {
     const fy = await checkFiscalYear(tx, companyId, body)
+    await checkAllocated(tx, companyId, fy.year, totalOf(body))
     const row = await tx.dividendDistribution.create({
       data: {
         companyId,
@@ -73,7 +99,8 @@ export async function updateDistribution(companyId: string, distributionId: stri
     const existing = await tx.dividendDistribution.findFirst({ where: { id: distributionId, companyId }, select: { id: true } })
     if (!existing) throw new NotFoundError('Distribution introuvable')
     await assertDistributionNotInscribed(tx, companyId, distributionId)
-    await checkFiscalYear(tx, companyId, body)
+    const fy = await checkFiscalYear(tx, companyId, body)
+    await checkAllocated(tx, companyId, fy.year, totalOf(body))
     const payments = (await tx.dividendPayment.findMany({ where: { companyId, distributionId }, select: PAYMENT_SELECT, take: 5_000 })).map(paymentOf)
     const firstPayment = payments.map((p) => p.paidOn).sort()[0]
     if (firstPayment && body.decidedOn > firstPayment) throw new ValidationError('Des dividendes ont été payés avant cette date de décision : vérifiez la date.')

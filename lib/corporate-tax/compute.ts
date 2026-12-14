@@ -66,6 +66,8 @@ export interface Adjustment {
   memo?: { simplified: string | null; normal: string | null; amountCents: number; label: string }
   source: CorporateTaxSourceKey | null
   hint: string
+  /** Counts in the global amount of the expenses of CGI art. 39, 4 the associés approve with the accounts (art. 223 quater). */
+  sumptuary?: boolean
 }
 
 export interface CreditLine {

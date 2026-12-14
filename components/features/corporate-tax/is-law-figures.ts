@@ -11,6 +11,7 @@ import {
   corporateTaxRates as lawCorporateTaxRates,
   deficitCarryForward,
   deficitCarryForwardLimits,
+  deficitTableBoxes,
   isInstalment2571Rates,
   isInstalmentCreditLine,
   reducedRateCapitalConditions,
@@ -192,4 +193,25 @@ export function instalmentCreditLabel(kind: InstalmentCreditKind, millesime: num
   const line = isInstalmentCreditLine({ millesime, credit })
   if (!line.available) return `Acomptes\u00a0: ${name} (relevé 2571-SD ${millesime} non tenu par Kledg)`
   return `Acomptes, ligne ${line.line}\u00a0: ${name}${line.firstInstalmentOnly ? ' (premier acompte seulement)' : ''}`
+}
+
+/**
+ * Where the last return put the deficits left to carry (the opening of the
+ * exercice that starts on `startDate`): the total box of the deficits table
+ * of the previous exercice's liasse, 870 of the 2033-D-SD (régime simplifié)
+ * or YK of the 2058-B-SD (régime normal), `deficitTableBoxes` of
+ * @kledg/law. The millésime is that of the previous closing (a closing on
+ * 31 December files the next year's forms), else the nearest one held; null
+ * when none is.
+ */
+export function previousDeficitsBox(regime: 'simplified' | 'normal', startDate: string): { form: string; box: string } | null {
+  const previousClosing = new Date(Date.parse(`${startDate}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10)
+  const wanted = previousClosing.slice(5, 10) === '12-31' ? Number(previousClosing.slice(0, 4)) + 1 : Number(previousClosing.slice(0, 4))
+  for (let gap = 0; gap <= 10; gap++) {
+    for (const millesime of gap === 0 ? [wanted] : [wanted + gap, wanted - gap]) {
+      const law = deficitTableBoxes({ millesime, regime })
+      if (law.available) return { form: regime === 'simplified' ? '2033-D-SD' : '2058-B-SD', box: law.total }
+    }
+  }
+  return null
 }

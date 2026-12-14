@@ -28,6 +28,7 @@ import type { CheckSeverity } from '@/lib/vat-returns/checks'
 import type { VatSettlementResult } from '@/lib/vat-returns/prepare-vat-settlement.service'
 import type { VatFilingSaved } from '@/lib/vat-returns/record-vat-filing.service'
 import { TYPED_BASE_LINES } from '@/lib/vat-returns/forms'
+import { Instalment3514List, Refund3519Card, VehicleTaxAnnexCard } from './vat-return-annexes'
 import type { OssReturn } from '@/lib/vat-returns/oss-return.service'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -412,7 +413,17 @@ function AdjustmentsCard({ companyId, view, canWrite, onSaved }: { companyId: st
               <Field label="Accise sur les énergies due" htmlFor="vat-adj-excise-due" hint={ca3 ? `Ligne Z4, reportée ligne ${ca3Box('lineZ5')} et ajoutée à la ligne ${ca3Box('line32')}.` : `Ligne Z4, reportée ligne ${ca12Box('lineZ5')} et ajoutée à la ligne ${ca12Box('line56')}.`}>
                 <AmountInput id="vat-adj-excise-due" value={exciseDue} onValueChange={setExciseDue} />
               </Field>
-              <Field label="Taxes assimilées" htmlFor="vat-adj-taxes" hint={ca3 ? `Ligne ${ca3Box('line29')}\u00a0: total de l’annexe 3310 A.` : `Ligne ${ca12Box('line55')}\u00a0: total des taxes assimilées.`}>
+              <Field
+                label={view.computation?.annex ? 'Autres taxes assimilées' : 'Taxes assimilées'}
+                htmlFor="vat-adj-taxes"
+                hint={
+                  view.computation?.annex
+                    ? `Hors taxes sur les véhicules, que Kledg calcule depuis le registre\u00a0: elles s’y ajoutent ligne ${ca3 ? ca3Box('line29') : ca12Box('line55')}.`
+                    : ca3
+                      ? `Ligne ${ca3Box('line29')}\u00a0: total de l’annexe 3310 A.`
+                      : `Ligne ${ca12Box('line55')}\u00a0: total des taxes assimilées.`
+                }
+              >
                 <AmountInput id="vat-adj-taxes" value={taxes} onValueChange={setTaxes} />
               </Field>
             </div>
@@ -905,6 +916,9 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
             </CardContent>
           </Card>
 
+          {computation.annex ? <VehicleTaxAnnexCard companyId={companyId} annex={computation.annex} /> : null}
+          {computation.refund3519 ? <Refund3519Card refund={computation.refund3519} /> : null}
+
           {view.deductionCoefficient ? (
             <Alert role="note">
               <Info aria-hidden />
@@ -941,10 +955,13 @@ export function VatReturnPage({ companyId }: { companyId: string }) {
                     : `Au régime simplifié, la TVA de l’année suivante se paie par acomptes sur la base de la ligne ${ca12Box('line57')}${computation.acomptes.nextInstalments.length > 0 ? ` : ${computation.acomptes.nextInstalments.map((i) => `${i.percent}\u00a0% en ${i.monthName}`).join(', ')}` : ''}.`}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="grid gap-4 sm:grid-cols-3">
+              <CardContent className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-3">
                 <StatCard label="Acomptes payés dans l’année" value={<Amount value={euros(computation.acomptes.paidCents)} />} hint={`Compte ${vatAccount('simplifiedRegimeInstalments')}, ligne ${ca12Box('line30')}`} />
                 <StatCard label="Acompte de juillet" value={<Amount value={computation.acomptes.nextJulyEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? regimeEndsHint(view.period.end) : computation.acomptes.nextDue ? `${computation.acomptes.nextInstalments.find((i) => i.month === 7)?.percent ?? 0}\u00a0% de la ligne ${ca12Box('line57')}` : computation.acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : noInstalmentHint(computation.acomptes.exemptionThresholdEuros)} />
                 <StatCard label="Acompte de décembre" value={<Amount value={computation.acomptes.nextDecemberEuros} decimals={0} />} hint={computation.acomptes.regimeEnds ? regimeEndsHint(view.period.end) : computation.acomptes.nextDue ? `${computation.acomptes.nextInstalments.find((i) => i.month === 12)?.percent ?? 0}\u00a0% de la ligne ${ca12Box('line57')}` : computation.acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : noInstalmentHint(computation.acomptes.exemptionThresholdEuros)} />
+                </div>
+                <Instalment3514List notices={computation.acomptes.notices3514} />
               </CardContent>
             </Card>
           ) : null}

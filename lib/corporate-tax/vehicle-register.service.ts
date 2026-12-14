@@ -40,6 +40,7 @@ import {
   RECORDED_EXEMPTIONS,
   vehicleTaxDeclaration,
   vehicleTaxesOfYear,
+  vehiclesNotCovered,
   type Co2Scale,
   type VehicleExemption,
   type VehicleTaxVatRegime,
@@ -139,20 +140,8 @@ export interface VehicleRegisterView {
   assets: Array<{ id: string; label: string; acquisitionDate: string }>
   /** The company is a sole proprietorship: exempt from both taxes. */
   soleProprietor: boolean
-  notCovered: readonly string[]
+  notCovered: string[]
 }
-
-/** What the register does not compute, shown with it (page, MCP tool). */
-// LAW-MISSING: companyBorneVehicleShare and companyBorneVehicleMinoration (CIBS L421-110, L421-111) need the kilometres reimbursed per natural person and the de minimis state, which the register does not hold; a parameter function for the 15 000 € minoration would let the copy cite it. The fleet tax of L421-94, 1° bis (100 vehicles) is not written in @kledg/law.
-export const VEHICLES_NOT_COVERED: readonly string[] = [
-  'Les véhicules de salariés ou de dirigeants dont la société prend en charge les frais (CIBS, art. L. 421-95, 2°) : pourcentage selon les kilomètres remboursés (art. L. 421-110) et minoration du cumul des taxes (art. L. 421-111).',
-  'Une exonération qui ne vaut que pour une partie de la période d’utilisation : saisissez le véhicule sur deux lignes, une par période.',
-  'Les plafonds des aides de minimis auxquels certaines exonérations sont subordonnées.',
-  'L’exonération des véhicules hybrides de 2022 à 2024 (CIBS, art. L. 421-125 dans sa rédaction antérieure à 2025) : elle n’est pas appliquée, retirez-la vous-même des taxes de ces années.',
-  'Un véhicule immobilisé ou mis en fourrière à la demande des pouvoirs publics (art. L. 421-96) : retirez ces jours de la période d’utilisation.',
-  'La taxe annuelle incitative des flottes de 100 véhicules et plus (art. L. 421-94, 1° bis) et la taxe sur les véhicules lourds de transport de marchandises.',
-  'Le dépôt de la déclaration et le paiement : Kledg calcule, vous déclarez sur impots.gouv.fr.',
-]
 
 const day = (value: Date) => calendarDayOf(value) as string
 /**
@@ -317,7 +306,7 @@ export async function loadVehicleRegister(companyId: string, options: { now?: Da
     years: vehicles.length === 0 ? [] : vehicleTaxYears(vehicles, { years, soleProprietor, vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt) }),
     assets: assets.map((a) => ({ id: a.id, label: a.label, acquisitionDate: day(a.acquisitionDate) })),
     soleProprietor,
-    notCovered: VEHICLES_NOT_COVERED,
+    notCovered: vehiclesNotCovered(today),
   }
 }
 
@@ -374,4 +363,42 @@ export async function deleteVehicle(companyId: string, vehicleId: string): Promi
   if (deleted.count === 0) throw new NotFoundError(VEHICLE_NOT_FOUND)
   await writeAuditLog('info', 'Vehicle removed from the register', { action: 'DELETE_COMPANY_VEHICLE', companyId, metadata: { vehicleId } })
   return { id: vehicleId }
+}
+
+/**
+ * The vehicle taxes of calendar year `year` a VAT return carries (annex
+ * 3310-A of the CA3 of December or the fourth quarter, lines 70B and 70C of
+ * the CA12; lib/vat-returns/annexes.ts): null when no vehicle of the
+ * register was used that year.
+ */
+export async function loadVehicleTaxesOfYear(companyId: string, year: number): Promise<{ year: number; co2Cents: number; pollutantsCents: number; vehicleCount: number; notComputed: string[] } | null> {
+  const [company, vehicles] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true, vatRegime: true, isVatExempt: true } }),
+    loadVehicles(companyId),
+  ])
+  if (!company) throw new NotFoundError('Société introuvable')
+  const [taxes] = vehicleTaxYears(vehicles, { years: [year], soleProprietor: company.legalType === 'EI', vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt) })
+  if (!taxes || (taxes.lines.length === 0 && taxes.notComputed.length === 0)) return null
+  return { year, co2Cents: taxes.co2Cents, pollutantsCents: taxes.pollutantsCents, vehicleCount: taxes.lines.length, notComputed: taxes.notComputed }
+}
+
+/**
+ * Calendar years, up to the year of `asOf` and at most five back, whose
+ * vehicle taxes are due (a tax above zero, or a vehicle whose tariff is
+ * unknown): the deadline calendar shows their declaration (lib/deadlines).
+ * None for a sole proprietor, exempt from both taxes.
+ */
+export async function loadVehicleTaxYears(companyId: string, asOf: string): Promise<number[]> {
+  const [company, vehicles] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true, vatRegime: true, isVatExempt: true } }),
+    loadVehicles(companyId),
+  ])
+  if (!company || company.legalType === 'EI' || vehicles.length === 0) return []
+  const last = Number(asOf.slice(0, 4))
+  const firstUse = vehicles.reduce((min, v) => Math.min(min, Number(v.usedFrom.slice(0, 4))), last)
+  const years: number[] = []
+  for (let year = Math.max(firstUse, FIRST_TAX_YEAR, last - 5); year <= last; year++) years.push(year)
+  return vehicleTaxYears(vehicles, { years, soleProprietor: false, vatRegime: vehicleVatRegime(company.vatRegime, company.isVatExempt) })
+    .filter((y) => y.totalCents > 0 || y.notComputed.length > 0)
+    .map((y) => y.year)
 }

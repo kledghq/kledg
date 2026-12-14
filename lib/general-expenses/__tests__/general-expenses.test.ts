@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { generalExpensesAccounts, generalExpensesThresholds } from '../law-missing'
+import { generalExpensesAccounts } from '../law-missing'
 import { bestPaidPersons, EMPTY_INPUTS, generalExpensesStatement, type GeneralExpensesFacts, type PaidPerson } from '../rules'
 import { parseInputs } from '../schemas'
 import { ORIGIN_TEXT, STATUS_TEXT } from '../labels'
@@ -28,19 +28,18 @@ const facts = (over: Partial<GeneralExpensesFacts> = {}): GeneralExpensesFacts =
 })
 
 describe('thresholds of CGI ann. IV art. 4 J', () => {
-  it('reads the version in force at the closing and the number of persons of CGI art. 39, 5', () => {
-    const now = generalExpensesThresholds({ asOf: '2025-12-31', employees: 12 })
+  it('reads the thresholds of the version in force at the closing from @kledg/law (generalExpensesStatement)', () => {
+    const thresholds = (closing: string, employees: number) => generalExpensesStatement(facts({ closing, employees })).thresholds
+    const now = thresholds('2025-12-31', 12)
     expect(now).toMatchObject({ persons: 5, totalPayCents: 27_000_000, individualPayCents: 5_000_000, travelCents: 1_500_000, vehiclesAndPropertyCents: 3_000_000, giftsCents: 300_000, receptionCents: 610_000, advertisingObjectUnitCents: 7_300 })
-    expect(now?.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 54 quater', 'CGI, annexe IV, art. 4 J', 'CGI, annexe IV, art. 4 K']))
-    expect(now?.sources.find((s) => s.label === 'CGI, annexe IV, art. 4 J')?.url).toContain('LEGIARTI000051113363')
-    // Before 2 February 2025: 150 000 €; ten persons above 200 employees: 300 000 €
-    expect(generalExpensesThresholds({ asOf: '2024-12-31', employees: 12 })?.totalPayCents).toBe(15_000_000)
-    expect(generalExpensesThresholds({ asOf: '2024-12-31', employees: 250 })).toMatchObject({ persons: 10, totalPayCents: 30_000_000 })
-    expect(generalExpensesThresholds({ asOf: '2025-12-31', employees: 250 })).toMatchObject({ persons: 10, totalPayCents: 54_000_000 })
+    expect(now?.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, art. 54 quater', 'CGI, ann. IV, art. 4 J', 'CGI, annexe IV, art. 4 K']))
+    expect(now?.sources.find((s) => s.label === 'CGI, ann. IV, art. 4 J')?.url).toContain('LEGIARTI000051113363')
+    // Before 2 February 2025: 150 000 €; ten persons above 200 employees: 300 000 €, then 540 000 €
+    expect(thresholds('2024-12-31', 12)?.totalPayCents).toBe(15_000_000)
+    expect(thresholds('2024-12-31', 250)).toMatchObject({ persons: 10, totalPayCents: 30_000_000 })
+    expect(thresholds('2025-12-31', 250)).toMatchObject({ persons: 10, totalPayCents: 54_000_000 })
     // Advertising objects: 69 € before 12 June 2021
-    expect(generalExpensesThresholds({ asOf: '2020-12-31', employees: 1 })?.advertisingObjectUnitCents).toBe(6_900)
-    // Before the first version Kledg holds: none
-    expect(generalExpensesThresholds({ asOf: '2015-12-31', employees: 1 })).toBeNull()
+    expect(thresholds('2020-12-31', 1)?.advertisingObjectUnitCents).toBe(6_900)
   })
 
   it('names the accounts read for each category', () => {

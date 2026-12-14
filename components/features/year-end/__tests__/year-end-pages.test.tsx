@@ -60,7 +60,9 @@ const INVENTORY: YearEndInventory = {
   goodwillTests: [],
   currencies: [],
   conversionReversals: [],
-  totals: { dotationsCents: 1_234_567, reprisesCents: 0, transfersCents: 50_000, toAssess: 0, toCorrect: 0, goodwillToTest: 0, currenciesToConvert: 0 },
+  accruals: { items: [], skipped: [], sides: [], reversalsDue: [], sources: [] },
+  record: null,
+  totals: { dotationsCents: 1_234_567, reprisesCents: 0, transfersCents: 50_000, toAssess: 0, toCorrect: 0, goodwillToTest: 0, currenciesToConvert: 0, accrualsToPost: 0 },
 }
 
 describe('year-end pages', () => {

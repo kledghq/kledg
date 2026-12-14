@@ -97,8 +97,10 @@ CreditNote), `facturx-pdf.ts` (PDF/A-3b avec le XML CII joint),
 - **Mentions habituelles** : pénalités de retard, indemnité forfaitaire,
   escompte (notes PMT, PMD, AAB), mention d'exonération, de franchise,
   d'autoliquidation (AE), de livraison intracommunautaire (K),
-  d'exportation (G), de prestation hors de France (O), forme juridique et
-  capital du vendeur.
+  d'exportation (G), de prestation hors de France (O), identité du
+  vendeur (forme juridique, capital, SIREN, RCS et ville du greffe, en
+  BT-33, depuis [mentions légales](mentions-legales.md) ; avertissement
+  `FR-MENTIONS-SOCIETE` quand l'une manque).
 - **Catégorie de TVA d'une ligne** : taux positif S ; exonération E avec
   sa mention ; franchise E ; prestation à un assujetti étranger AE ; bien
   à un client de l'Union avec un numéro de TVA K ; bien hors de l'Union G ;

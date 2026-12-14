@@ -1,0 +1,76 @@
+# Mentions légales de la société
+
+Cette page décrit le fonctionnement technique : code, API, règles,
+droits et limites d'implémentation. Le guide d'utilisation est sur le site.
+
+Toute société immatriculée indique son identité sur ses factures, bons de
+commande, tarifs, documents publicitaires, correspondances et reçus, et
+sur son site internet. Kledg tient **une seule source** de ces mentions,
+calculée depuis la fiche de la société, l'applique aux documents qu'il
+produit pour des tiers et donne sur une page le texte à reporter ailleurs.
+
+Page : Société, Mentions légales (`/<société>/mentions-legales`). Code :
+`lib/legal-mentions`.
+
+## Règles
+
+| Mention | Source | Donnée de Kledg |
+| --- | --- | --- |
+| Dénomination sociale | C. com. art. R123-238 | `Company.name` |
+| Forme juridique, en toutes lettres ou en initiales (une SASU est une SAS, C. com. L227-1) | R123-238, 1° à 4° | `Company.legalType` |
+| Capital social (SARL, sociétés par actions ; arrondi à l'euro inférieur permis pour les sociétés par actions, 4°, b) | R123-238, 3° et 4° | `Company.shareCapital` |
+| Numéro SIREN (numéro unique d'identification, D123-235) | R123-237, 1° | `Company.siren` |
+| « RCS » suivi de la ville du greffe | R123-237, 2° | `Company.rcsCity` (migration `20270222090000_company_rcs_city`) |
+| Siège social | R123-237, 3° | adresse du siège, à défaut l'adresse de la société |
+| Numéro de TVA intracommunautaire (factures, sauf franchise en base) | CGI ann. II art. 242 nonies A, I, 2° | `Company.vatNumber` |
+
+Le site internet porte « RCS » et la ville du greffe, le SIREN et le siège
+(R123-237, dernier alinéa), avec la dénomination, la forme et le capital
+(R123-238, « annonces et publications diverses ») : le même texte que les
+documents. L'identification de l'éditeur, du directeur de la publication
+et de l'hébergeur (loi n° 2004-575, LCEN) n'est pas tenue par Kledg : la
+page la signale sans l'écrire.
+
+Hors du cas simple, et donc non traités : l'état de liquidation (4°), la
+société étrangère (5°), la location-gérance (6°), le contrat d'appui (7°),
+l'EIRL et l'entrepreneur individuel (8°, 9°).
+
+`legalMentions` (`lib/legal-mentions/mentions.ts`, pur) rend :
+`legalInfo` (« SAS au capital de 1 000 €, 123 456 789 RCS Paris »), les
+textes à copier (`texts.documents`, `texts.invoices`) avec des champs
+entre crochets là où une donnée manque, et `missing`, la liste de ce qui
+manque avec l'article qui l'exige ; `warning` résume en français.
+
+Les règles que `@kledg/law` ne donne pas encore sont isolées dans
+`lib/legal-mentions/law-missing.ts`, chacune avec sa note `LAW-MISSING` :
+la forme et le capital par forme juridique (R123-238), la mention « RCS »
+(R123-237, 2°), la liste des mentions du site (R123-237, dernier alinéa),
+le renvoi à la LCEN.
+
+## Où Kledg les applique
+
+- **Factures, avoirs et factures d'acompte** que Kledg produit
+  ([facturation électronique](facturation-electronique.md)) : `legalInfo`
+  est le BT-33 du vendeur (CII et UBL) et la ligne sous le nom dans le PDF
+  Factur-X, suivie du siège et du numéro de TVA. Les autres mentions de la
+  facture (numérotation, taux, exonérations, conditions de paiement) sont
+  celles de `lib/e-invoicing`, pas répétées ici. Une mention d'identité
+  manquante (forme, capital, ville du greffe) donne l'avertissement
+  `FR-MENTIONS-SOCIETE`, qui n'empêche pas l'export (le Code de commerce
+  la sanctionne d'une contravention, les plateformes ne la contrôlent pas) ;
+  la page Facturation électronique en fait un contrôle de préparation.
+- **Comptes annuels** (bilan et compte de résultat en PDF) : la ligne
+  `legalInfo` sous le nom.
+- **Factures créées dans Qonto** : Qonto imprime l'identité saisie dans ses
+  réglages de facturation, que Kledg ne modifie pas ; la page le rappelle
+  quand la société a des factures Qonto.
+
+Les documents de travail (déclarations préparées, registres, simulations)
+ne sont pas destinés à des tiers et gardent leur en-tête.
+
+## API et droits
+
+| Route | Droit | Outil MCP |
+| --- | --- | --- |
+| `GET /api/companies/[id]/legal-mentions` | `settings:read` | `get_legal_mentions` |
+| `PATCH /api/companies/[id]` avec `rcsCity` | `settings:update` | `update_company_settings` (section `company`) |

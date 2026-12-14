@@ -4,7 +4,7 @@
  * faked), exercice 2025 closed on 31 December 2025:
  * - the associés vote on 20 May 2026 10 000 € to Claire Martin (natural
  *   person, France) and 2 000 € to Bob Smith (natural person, not
- *   resident); the allocation of the result (AFF-2025) credited 10 000 € to
+ *   resident); the allocation of the result (AFF-2025) credited 12 000 € to
  *   457;
  * - Claire is paid 6 000 € on 15 June and 4 000 € on 2 July: 12,8 % (CGI
  *   art. 117 quater) and 18,6 % of prélèvements sociaux in 2026 withheld,
@@ -133,7 +133,7 @@ describe.skipIf(!available)('dividends (PostgreSQL)', () => {
     await seedMembership(prisma, USERS.outsider.id, other.companyId, 'companyAdmin')
     const person = await prisma.person.create({ data: { companyId: books.companyId, firstName: 'Claire', name: 'Martin', birthDate: new Date('1980-04-02T00:00:00Z'), birthCity: 'Lyon' } })
     shareholderId = (await prisma.shareholder.create({ data: { companyId: books.companyId, type: 'PHYSICAL', personId: person.id, sharePercentage: 100 } })).id
-    // The allocation of the result 2025, booked in 2026: 10 000 € to 457
+    // The allocation of the result 2025, booked in 2026: 12 000 € to 457
     const result = await prisma.account.create({ data: { companyId: books.companyId, fiscalYearId: books.fiscalYearId, code: '120000', label: 'Résultat de l’exercice (bénéfice)' } })
     const payable = await prisma.account.create({ data: { companyId: books.companyId, fiscalYearId: books.fiscalYearId, code: '457000', label: 'Associés - Dividendes à payer' } })
     await svc.createEntry({
@@ -144,8 +144,8 @@ describe.skipIf(!available)('dividends (PostgreSQL)', () => {
       reference: 'AFF-2025',
       status: 'validated',
       lines: [
-        { accountId: result.id, debit: '10000.00', credit: '0' },
-        { accountId: payable.id, debit: '0', credit: '10000.00' },
+        { accountId: result.id, debit: '12000.00', credit: '0' },
+        { accountId: payable.id, debit: '0', credit: '12000.00' },
       ],
     })
   })
@@ -162,13 +162,19 @@ describe.skipIf(!available)('dividends (PostgreSQL)', () => {
     // A decision before the closing of the exercice is refused
     const early = await call('accountant', routes.list.POST, 'POST', base(), { ...distribution(), decidedOn: '2025-12-15' })
     expect(early.status).toBe(400)
+    // Above what the allocation of the result credited to 457 (C. com. L232-11): refused
+    const above = distribution()
+    above.beneficiaries[1].grossCents = 200_001
+    const refused = await call('accountant', routes.list.POST, 'POST', base(), above)
+    expect(refused.status).toBe(400)
+    expect(JSON.stringify(await refused.json())).toContain('affectation du résultat')
     const created = await call('accountant', routes.list.POST, 'POST', base(), distribution())
     expect(created.status).toBe(201)
     distributionId = ((await created.json()) as { id: string }).id
     const v = await view()
     expect(v.corporateTax).toBe(true)
     expect(v.shareholders).toEqual([{ id: shareholderId, name: 'Claire Martin', kind: 'natural', sharePercent: 100 }])
-    expect(v.distributions[0]).toMatchObject({ id: distributionId, totalCents: 1_200_000, paidCents: 0, paymentDeadline: '2026-09-30', allocatedCents: 1_000_000 })
+    expect(v.distributions[0]).toMatchObject({ id: distributionId, totalCents: 1_200_000, paidCents: 0, paymentDeadline: '2026-09-30', allocatedCents: 1_200_000 })
     expect(v.forms2777).toEqual([])
   })
 
@@ -206,11 +212,12 @@ describe.skipIf(!available)('dividends (PostgreSQL)', () => {
       ['2026-07', 125_600, '2026-08-15', 'overdue'],
       ['2026-06', 214_000, '2026-07-15', 'overdue'],
     ])
-    expect(v.forms2777[1].lines.map((l) => [l.kind, l.amountCents])).toEqual([
-      ['pfnl', 76_800],
-      ['csg', 63_600],
-      ['crds', 3_000],
-      ['solidarity', 45_000],
+    // form2777Lines of @kledg/law in whole euros, the retenue of the non-resident apart
+    expect(v.forms2777[1].lines.map((l) => [l.code, l.amountCents])).toEqual([
+      ['EA', 76_800],
+      ['QI', 63_600],
+      ['QH', 45_000],
+      ['AAC', 3_000],
       ['nonResident', 25_600],
     ])
     const [ifu] = v.ifus
@@ -219,10 +226,10 @@ describe.skipIf(!available)('dividends (PostgreSQL)', () => {
       ['Bob Smith', 200_000, 0, 0, 25_600],
       ['Claire Martin', 1_000_000, 128_000, 186_000, 0],
     ])
-    expect(ifu.beneficiaries[1].boxes.map((b) => [b.box, b.amountCents])).toEqual([
-      ['2DC', 1_000_000],
-      ['2CK', 128_000],
-      ['2BH', 1_000_000],
+    expect(ifu.beneficiaries[1].boxes.map((b) => [b.zone, b.box, b.amountCents])).toEqual([
+      ['AY', '2DC', 1_000_000],
+      ['AD', '2CK', 128_000],
+      ['DQ', '2BH', 1_000_000],
     ])
     const payment = v.deadlines.find((d) => d.ruleId === 'dividendes-paiement')
     expect(payment).toMatchObject({ id: `dividendes-paiement:${distributionId}`, date: '2026-09-30', status: { status: 'paid', paidOn: '2026-07-02', paidFrom: 'dividends' } })

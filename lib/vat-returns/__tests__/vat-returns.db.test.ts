@@ -538,4 +538,38 @@ describe.skipIf(!available)('VAT returns (PostgreSQL)', () => {
     expect(view.checks.find((c) => c.id === 'balances')?.severity).toBe('ok')
     expect((await svc.validateEntries(books.companyId, [november.entryId as string])).errors).toEqual([])
   })
+
+  it('carries the vehicle taxes of the register to the annex 3310-A and line 29 of the December return, filed in January (CIBS art. A. 421-49)', async () => {
+    const vehicle = await prisma.companyVehicle.create({
+      data: { companyId: books.companyId, registration: 'AB-123-CD', firstRegistrationDate: new Date('2024-03-01T00:00:00Z'), co2Scale: 'wltp', co2GramsPerKm: 150, pollutantCategory: '1', usedFrom: new Date('2026-01-01T00:00:00Z'), holding: 'leased' },
+    })
+    try {
+      const january = new Date('2027-01-10T09:00:00Z')
+      const { view } = await load.buildVatReturn(books.companyId, '2026-12', january)
+      const annex = view.computation?.annex
+      expect(annex).toMatchObject({ form: '3310-A', year: 2026, carriedTo: '29' })
+      expect(annex?.lines.map((l) => l.line)).toEqual(['117', '118', 'Total'])
+      expect(annex!.totalEuros).toBeGreaterThan(0)
+      expect(lineOf(view, '29')).toMatchObject({ status: 'computed', amount: annex!.totalEuros })
+      expect(lineOf(view, '32')?.amount).toBe((lineOf(view, '28')?.amount ?? 0) + annex!.totalEuros)
+      // The November return carries none
+      const november = await load.buildVatReturn(books.companyId, '2026-11', january)
+      expect(november.view.computation?.annex).toBeNull()
+      // The worksheet files carry the annex
+      const { exportVatReturn } = await import('../export-vat-return.service')
+      const csv = await exportVatReturn(books.companyId, { period: '2026-12', format: 'csv' }, january)
+      expect(String(csv.content)).toContain('Annexe 3310-A, taxes 2026 sur les véhicules')
+      const pdf = await exportVatReturn(books.companyId, { period: '2026-12', format: 'pdf' }, january)
+      expect((pdf.content as Buffer).subarray(0, 4).toString()).toBe('%PDF')
+      // The calendar shows the declaration with the return filed in January 2027
+      const { loadDeadlineContext } = await import('@/lib/deadlines/load-deadlines.service')
+      const { computeDeadlines } = await import('@/lib/deadlines/engine')
+      const context = await loadDeadlineContext(books.companyId)
+      expect(context.vehicleTaxYears).toContain(2026)
+      const deadline = computeDeadlines({ ...context, from: '2027-01-01', to: '2027-01-31' }).find((d) => d.id === 'taxes-vehicules:2026')
+      expect(deadline).toMatchObject({ date: '2027-01-21', form: '3310-A' })
+    } finally {
+      await prisma.companyVehicle.delete({ where: { id: vehicle.id } })
+    }
+  })
 })

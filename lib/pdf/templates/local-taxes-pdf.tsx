@@ -56,9 +56,22 @@ export function LocalTaxesPDF({ view, companyName, generatedOn, statusText }: { 
         <Row label={payments.balance} value={money(cfe.schedule.balanceCents)} />
         <Row label={`Charge prévue au compte ${cfe.expected.account.code}`} value={money(cfe.expected.cents)} />
         {cfe.minimum.cotisationCents !== null ? <Row label="Cotisation minimum de la commune" value={money(cfe.minimum.cotisationCents)} /> : null}
+        {cfe.avis?.baseCents ? <Row label="Base de l’avis" value={money(cfe.avis.baseCents)} /> : null}
+        {cfe.check.baseRange ? <Row label={`Base minimum de la tranche ${cfe.minimum.band ?? ''}, fourchette de la commune`.trim()} value={`${money(cfe.check.baseRange.floorCents)} à ${money(cfe.check.baseRange.ceilingCents)}`} /> : null}
+        {cfe.check.checks.map((check) => (
+          <Text key={check.message} style={styles.item}>
+            {check.message}
+          </Text>
+        ))}
+        {cfe.declarations.map((d) => (
+          <Text key={`${d.form}:${d.key}:${d.premisesId ?? ''}`} style={styles.item}>
+            {d.form === 'C' ? '1447-C-SD' : '1447-M-SD'} au plus tard le {frDay(d.dueOn)}&nbsp;: {d.reason}
+          </Text>
+        ))}
 
         <Text style={styles.section}>Cotisation sur la valeur ajoutée des entreprises</Text>
         <Text style={styles.item}>{statusText}</Text>
+        <Text style={styles.item}>{cvae.obligation.text}</Text>
         {c && cvae.books ? (
           <>
             <Row label="Chiffre d’affaires" value={money(cvae.books.turnoverCents)} />

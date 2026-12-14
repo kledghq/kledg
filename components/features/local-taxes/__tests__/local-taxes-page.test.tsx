@@ -38,12 +38,17 @@ const VIEW = {
   settings: { cfeAcompte: false, cfeChanges: false, cvae: false, cvaeDue: false, cvaeAcomptes: false },
   cfe: {
     situation: 'normal',
-    avis: { totalCents: 400_000, acompteCents: null, noticeOn: '2026-09-20', note: null },
+    avis: { totalCents: 400_000, acompteCents: null, baseCents: null, noticeOn: '2026-09-20', note: null },
     previous: { year: 2025, totalCents: 350_000 },
     schedule: { acompteCents: 175_000, acompteFrom: 'previous-year', balanceCents: 225_000 },
     expected: { year: 2026, cents: 400_000, source: 'avis', account: { code: '63511', label: 'Contribution économique territoriale' }, months: [{ month: '2026-06', cents: 175_000 }, { month: '2026-12', cents: 225_000 }] },
     minimum: { referenceYear: 2024, turnoverCents: 3_000_000, turnoverTwelveMonthsCents: 6_000_000, exempt: false, band: 3, baseFloorCents: 25_000, baseCeilingCents: 250_900, cotisationCents: null },
     drafts: { acompte: { reference: 'CFE-2026-AC', status: 'none', entryId: null, entryNumber: null }, solde: { reference: 'CFE-2026-SOLDE', status: 'none', entryId: null, entryNumber: null } },
+    establishments: [],
+    premisesRecorded: false,
+    check: { basis: 'unknown', baseRange: null, previousRatePercent: null, amountRange: null, ratePercent: null, checks: [] },
+    declarations: [],
+    payment: { instalment: { legalDate: '2026-06-15', dueOn: '2026-06-15' }, balance: { legalDate: '2026-12-15', dueOn: '2026-12-15', payableFrom: '2026-12-01' }, sources: [] },
   },
   cvae: {
     year: 2026,
@@ -81,6 +86,7 @@ const VIEW = {
     previous: { year: 2025, cvaeCents: 0 },
     acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null },
     hints: ['Votre chiffre d’affaires dépasse 152 500 € : la déclaration 1330-CVAE est due. Activez-la dans les paramètres des échéances.'],
+    obligation: { declaration: 'required', cvaeDue: true, text: 'Chiffre d’affaires de 2 700 000 € : déclaration 1330-CVAE due.' },
   },
   plafonnement: { rate: 1531, ceilingCents: 1_837_200, excessCents: 0, minimumCfeCents: null },
   deadlines: [{ ...cfeDeadline, status: deriveStatus(cfeDeadline, null, null, '2026-10-05') }],
@@ -151,8 +157,45 @@ describe('local taxes page', () => {
     await user.click(screen.getByRole('button', { name: 'Enregistrer l’avis' }))
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Avis de CFE enregistré'))
     const put = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')
-    expect(JSON.parse(String((put?.[1] as RequestInit).body))).toEqual({ year: 2026, cfe: { totalCents: 420_000, acompteCents: null, noticeOn: '2026-09-20' } })
+    expect(JSON.parse(String((put?.[1] as RequestInit).body))).toEqual({ year: 2026, cfe: { totalCents: 420_000, acompteCents: null, baseCents: null, noticeOn: '2026-09-20' } })
     expect(screen.getByRole('link', { name: 'PDF' })).toHaveAttribute('href', '/api/companies/c1/local-taxes/export?year=2026&format=pdf')
+  })
+
+  it('shows the base expected for a domiciliation, the checks of the avis, the 1447-C of a new office with its worksheet, and the 1330 not due', async () => {
+    const base = VIEW as unknown as { cfe: Record<string, unknown>; cvae: Record<string, unknown> }
+    view = {
+      ...VIEW,
+      cfe: {
+        ...base.cfe,
+        avis: { totalCents: 42_000, acompteCents: null, baseCents: 300_000, noticeOn: '2026-11-20', note: null },
+        establishments: [{ commune: '75002 paris', label: '75002 Paris', minimumBaseOnly: true, premises: [{ id: 'p1', label: 'Domiciliation', occupancy: 'domiciliation', occupancyLabel: 'Domiciliation', surfaceM2: null, localId: null, startOn: '2025-01-01', endOn: null }] }],
+        premisesRecorded: true,
+        check: {
+          basis: 'minimum-base',
+          baseRange: { floorCents: 25_000, ceilingCents: 250_900 },
+          previousRatePercent: 35,
+          amountRange: { lowCents: 8_750, highCents: 87_815 },
+          ratePercent: 14,
+          checks: [{ level: 'warning', message: 'La base de l’avis (3 000 €) dépasse le plafond de la base minimum de la tranche 3 (2 509 €, CGI, art. 1647 D) : vérifiez-la.' }],
+        },
+        declarations: [{ form: 'C', year: 2026, kind: 'new-establishment', key: '2026:p2', dueOn: '2026-12-31', premisesId: 'p2', establishment: '69002 Lyon', reason: 'Local Bureau de Lyon pris le 01/09/2026 à 69002 Lyon.' }],
+        payment: { instalment: null, balance: { legalDate: '2029-12-15', dueOn: '2029-12-17', payableFrom: '2029-12-01' }, sources: [] },
+      },
+      cvae: { ...base.cvae, obligation: { declaration: 'not-required', cvaeDue: false, text: 'Chiffre d’affaires de 60 000 €, pas au-delà de 152 500 € : rien à déposer.' } },
+    }
+    renderAs('viewer')
+    expect(await screen.findByText('Base de la CFE')).toBeInTheDocument()
+    expect(screen.getByText(/250 à 2\s509\s€/)).toBeInTheDocument()
+    expect(screen.getByText(/Domiciliation ou local prêté : la CFE porte sur la base minimum/)).toBeInTheDocument()
+    expect(screen.getByText('Montant attendu').closest('div')?.parentElement).toHaveTextContent(/87,5 à 878,15\s€/)
+    expect(screen.getByText('Avis à vérifier')).toBeInTheDocument()
+    expect(screen.getByText(/dépasse le plafond de la base minimum/)).toBeInTheDocument()
+    expect(screen.getByText('75002 Paris')).toBeInTheDocument()
+    expect(screen.getByText(/Déclaration initiale 1447-C-SD/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Fiche de préparation/ })).toHaveAttribute('href', '/api/companies/c1/local-taxes/cfe-declaration?year=2026&form=C')
+    expect(screen.getByText(/Reporté au 17 décembre 2029/)).toBeInTheDocument()
+    expect(screen.getByText('Rien à déclarer')).toBeInTheDocument()
+    expect(screen.getByText(/rien à déposer/)).toBeInTheDocument()
   })
 
   it('saves the cotisation minimum of the commune, and drops the warning of the plafonnement once it is known', async () => {

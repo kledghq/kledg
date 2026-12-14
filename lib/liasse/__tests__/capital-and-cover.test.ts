@@ -193,10 +193,12 @@ describe('the liasse assembled', () => {
   })
 
   it('lists every table of the regime with where it is prepared', () => {
-    expect(view.tables.map((t) => t.number)).toEqual(['2065-SD', '2033-A-SD', '2033-B-SD', '2033-B-SD', '2033-C-SD', '2033-D-SD', '2033-E-SD', '2033-F-SD', '2033-G-SD', '2067-SD', 'DAS2'])
+    expect(view.tables.map((t) => t.number)).toEqual(['2065-SD', '2033-A-SD', '2033-B-SD', '2033-B-SD', '2033-C-SD', '2033-D-SD', '2033-E-SD', '2033-F-SD', '2033-G-SD', '2067-SD', 'DAS2', '2062', 'DECLOYER'])
     // The relevé des frais généraux and the DAS2, filed with the 2065 when due, link to their pages
     expect(view.tables.find((t) => t.id === '2067')).toMatchObject({ status: 'page', href: '/frais-generaux' })
     expect(view.tables.find((t) => t.id === 'DAS2')).toMatchObject({ status: 'page', href: '/honoraires-das2' })
+    expect(view.tables.find((t) => t.id === '2062')).toMatchObject({ status: 'page', href: '/emprunts' })
+    expect(view.tables.find((t) => t.id === 'DECLOYER')).toMatchObject({ status: 'page', href: '/locaux' })
     expect(view.tables.find((t) => t.id === '2033-C')).toMatchObject({ status: 'page', href: '/reports/fixed-asset-movements' })
     expect(view.tables.find((t) => t.id === '2033-F')?.coverage).toMatchObject({ checksToReview: 0, required: true })
     expect(view.filing).toContain('partenaire EDI')
@@ -213,5 +215,33 @@ describe('the liasse assembled', () => {
     expect(csv).toContain('2033-F-SD;Associés et actionnaires;Nombre total de parts ou d\'actions correspondantes (personnes morales);;902;350;Fiche Kledg;;')
     expect(csv).toContain('À remplir à la main')
     expect(liasseDocument(view).fileName).toBe('Liasse_fiscale_2026')
+  })
+})
+
+describe('2065 bis-SD of a simple SASU: what the books and records give', () => {
+  const base = {
+    regime: 'simplified' as const,
+    company: { ...COMPANY, legalType: 'SASU', email: 'contact@lumen.test', activityCode: '6201Z' },
+    fiscalYear: { startDate: '2026-01-01', endDate: '2026-12-31' },
+    corporateTax: { normalBaseCents: 0, reducedBaseCents: 3_000_000, deficitCents: 0, eligibilityUnknown: false, reliable: true },
+    why: '',
+    salariesCents: 0,
+    exceptionalContribution: { turnoverCents: 12_000_000, previousTurnoverCents: 10_000_000, corporateTaxCents: 450_000, previousCorporateTaxCents: 300_000 },
+  }
+  const byLabel = (form: ReturnType<typeof buildCoverForm>, label: string) => cellsOf(form).find((x) => x.cell.label === label)?.cell
+
+  it('fills cadre G with the dividends paid (form2065BisDistributions), their eligible part and the sums lent to the associé (455)', () => {
+    const form = buildCoverForm({ ...base, distributions: { grossCents: 2_000_000, eligibleCents: 2_000_000 }, partnerLoansCents: 150_000, rentalIncomeCents: null })
+    expect(byLabel(form, 'Montant global brut des distributions')).toMatchObject({ source: 'record', value: { kind: 'amount', euros: 20_000 } })
+    expect(byLabel(form, "Revenus distribués éligibles à l'abattement de 40 %")).toMatchObject({ source: 'record', value: { kind: 'amount', euros: 20_000 } })
+    expect(byLabel(form, 'Prêts, avances ou acomptes consentis aux associés')).toMatchObject({ source: 'books', value: { kind: 'amount', euros: 1_500 } })
+    expect(byLabel(form, 'Recettes nettes soumises à la contribution de 2,5 %') ?? byLabel(form, 'Recettes nettes soumises à la contribution de 2,5 %')).toMatchObject({ source: 'manual' })
+  })
+
+  it('leaves the gross distributions to fill when no payment is recorded, and a credit balance of 455 lends nothing', () => {
+    const form = buildCoverForm({ ...base, distributions: null, partnerLoansCents: -500_000, rentalIncomeCents: 1_000_000 })
+    expect(byLabel(form, 'Montant global brut des distributions')).toMatchObject({ source: 'manual', value: null })
+    expect(byLabel(form, 'Prêts, avances ou acomptes consentis aux associés')).toMatchObject({ value: { kind: 'amount', euros: 0 } })
+    expect(cellsOf(form).find((x) => x.cell.label.startsWith('Recettes nettes'))?.cell).toMatchObject({ source: 'worksheet', value: { kind: 'amount', euros: 10_000 } })
   })
 })

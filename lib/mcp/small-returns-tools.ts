@@ -1,0 +1,110 @@
+/**
+ * Read tools of three small obligations of a company:
+ * - get_loans as GET /api/companies/[id]/loans: the loans register and
+ *   the declaration of loan contracts 2062 of a year (docs/emprunts-2062.md);
+ * - get_premises as GET /api/companies/[id]/premises: the premises and the
+ *   declaration of rents DECLOYER of a year of filing (docs/locaux-decloyer.md);
+ * - get_vigilance as GET /api/companies/[id]/vigilance: the suppliers of the
+ *   obligation of vigilance and their documents (docs/vigilance.md).
+ * The company guard first; Kledg never files any of them.
+ */
+
+import type { McpServer } from '@modelcontextprotocol/server'
+import { z } from 'zod'
+import type { CompanyGuard } from '@/lib/mcp/company-access'
+import { json, run } from '@/lib/mcp/tool-result'
+import { parseInput } from '@/lib/api/zod-fields'
+import { READ_ONLY, describeTool, kledgPageUrl } from '@/lib/mcp/tool-meta'
+import { forAssistant } from '@/lib/mcp/euros'
+import { loadLoans } from '@/lib/loans/load-loans.service'
+import { LOANS_READ } from '@/lib/loans/permissions'
+import { LoansQuerySchema } from '@/lib/loans/schemas'
+import { loadPremises } from '@/lib/premises/load-premises.service'
+import { PREMISES_READ } from '@/lib/premises/permissions'
+import { PremisesQuerySchema } from '@/lib/premises/schemas'
+import { loadVigilance } from '@/lib/vigilance/load-vigilance.service'
+import { VIGILANCE_READ } from '@/lib/vigilance/permissions'
+
+const companyId = z.string().min(1).max(64).describe('Company id, from list_companies.')
+const LoansInput = z.object({ companyId, year: z.number().int().min(2000).max(2100).optional().describe('Calendar year the contracts were concluded; the previous year by default.') })
+const PremisesInput = z.object({ companyId, year: z.number().int().min(2000).max(2100).optional().describe('Year of filing (premises rented on 1 January of it); the year of the next return of results by default.') })
+const VigilanceInput = z.object({ companyId })
+
+export function registerSmallReturnsReadTools(server: McpServer, guard: CompanyGuard) {
+  server.registerTool(
+    'get_loans',
+    {
+      title: 'Emprunts et déclaration 2062',
+      description: describeTool({
+        summary:
+          'The loans register of the company and the declaration of loan contracts (2062, CGI art. 242 ter, 3 and ann. III art. 49 B) of a calendar year: each loan recorded (lender, kind: bank, associate current account, associate loan, other; date, principal, rate, duration, repayment, yearly schedule of principal and interest), whether the contracts of the year are to declare, under the threshold, exempt (bank) or declared by an intermediary, what the 2062 needs and the register lacks, the sums received on the loan accounts (164, 168, 455) and whether a recorded loan covers them, the status (required, to-check, not-required), the due day (with the return of results) and warnings. Record a loan with save_loan; export the PDF worksheet with export_report (report loans_return).',
+        access: 'read',
+        permission: LOANS_READ,
+        amounts: 'euros',
+        units: 'Amounts in euros with cents. Rates in basis points (rateBp: 350 is 3,50 %). Dates as yyyy-mm-dd.',
+        never: 'files the 2062, posts an entry or changes the books.',
+      }),
+      inputSchema: LoansInput,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(LoansInput, raw)
+        await guard.require(args.companyId, LOANS_READ)
+        const query = LoansQuerySchema.parse({ year: args.year })
+        const view = await loadLoans(args.companyId, { year: query.year })
+        return json({ ...(forAssistant(view) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'emprunts') })
+      }),
+  )
+
+  server.registerTool(
+    'get_premises',
+    {
+      title: 'Locaux et déclaration DECLOYER',
+      description: describeTool({
+        summary:
+          'The premises the company occupies (address, surface, occupancy: lease, sublease, domiciliation, owned, free; lessor, local identifier, dates, annual rent) and the declaration of rents of professional premises (DECLOYER, CGI art. 1498 bis) of a year of filing: the premises rented on 1 January with the rent to declare (entered, or the rent booked the year before on 6132, to confirm), what is missing, whether nothing changed since last year (it is still filed every year), the status, the due day (with the first return of results of the year, 15 days more online) and warnings. Record a premises with save_premises; export the PDF worksheet with export_report (report decloyer).',
+        access: 'read',
+        permission: PREMISES_READ,
+        amounts: 'euros',
+        units: 'Amounts in euros with cents. Dates as yyyy-mm-dd.',
+        never: 'files the DECLOYER, posts an entry or changes the books.',
+      }),
+      inputSchema: PremisesInput,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(PremisesInput, raw)
+        await guard.require(args.companyId, PREMISES_READ)
+        const query = PremisesQuerySchema.parse({ year: args.year })
+        const view = await loadPremises(args.companyId, { year: query.year })
+        return json({ ...(forAssistant(view) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'locaux') })
+      }),
+  )
+
+  server.registerTool(
+    'get_vigilance',
+    {
+      title: 'Vigilance fournisseurs',
+      description: describeTool({
+        summary:
+          'The obligation of vigilance (C. trav. L8222-1, R8222-1, D8222-5): the suppliers billed, excluding VAT, at least the threshold over the last twelve months (from their 401 account, class 6 and 2 lines), each with its documents (URSSAF attestation, Kbis or proof of registration) and their state (missing, expired, expiring, valid; six months from the day of issue), the supplier state (missing, expired, expiring, ok, ended, not-concerned, under-threshold), the day the next document is due, and the history of the documents stored. Add a document with save_vigilance_document; mark a supplier not concerned with save_supplier_vigilance.',
+        access: 'read',
+        permission: VIGILANCE_READ,
+        amounts: 'euros',
+        units: 'Amounts in euros with cents, excluding VAT. Dates as yyyy-mm-dd.',
+        never: 'asks a supplier for anything, checks an attestation with the URSSAF, or changes the books.',
+      }),
+      inputSchema: VigilanceInput,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(VigilanceInput, raw)
+        await guard.require(args.companyId, VIGILANCE_READ)
+        const view = await loadVigilance(args.companyId)
+        return json({ ...(forAssistant(view) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'vigilance') })
+      }),
+  )
+}

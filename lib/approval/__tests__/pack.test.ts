@@ -32,11 +32,11 @@ const ids = (legalType: string, patch = {}) => buildApprovalPack(contextFor(lega
 
 describe('documents of the pack per legal form', () => {
   it('SARL: convocation, minutes of the assembly, attendance sheet, filing; no convocation for a sole partner', () => {
-    expect(ids('SARL')).toEqual(['convocation', 'management-report', 'decision', 'attendance', 'confidentiality', 'filing-checklist'])
-    expect(ids('EURL')).toEqual(['management-report', 'decision', 'confidentiality', 'filing-checklist'])
-    expect(ids('SASU')).toEqual(['management-report', 'decision', 'confidentiality', 'filing-checklist'])
-    expect(ids('SAS')).toEqual(['convocation', 'management-report', 'decision', 'attendance', 'confidentiality', 'filing-checklist'])
-    expect(ids('SA')).toEqual(['convocation', 'management-report', 'decision', 'attendance', 'confidentiality', 'filing-checklist'])
+    expect(ids('SARL')).toEqual(['convocation', 'management-report', 'decision', 'attendance', 'confidentiality', 'filing-pack', 'filing-checklist'])
+    expect(ids('EURL')).toEqual(['management-report', 'decision', 'confidentiality', 'filing-pack', 'filing-checklist'])
+    expect(ids('SASU')).toEqual(['management-report', 'decision', 'confidentiality', 'filing-pack', 'filing-checklist'])
+    expect(ids('SAS')).toEqual(['convocation', 'management-report', 'decision', 'attendance', 'confidentiality', 'filing-pack', 'filing-checklist'])
+    expect(ids('SA')).toEqual(['convocation', 'management-report', 'decision', 'attendance', 'confidentiality', 'filing-pack', 'filing-checklist'])
   })
 
   it('SCI: written report of the gérance always, no greffe filing nor confidentiality declaration', () => {
@@ -50,7 +50,7 @@ describe('documents of the pack per legal form', () => {
   })
 
   it('a written consultation has a consultation letter and no attendance sheet', () => {
-    expect(ids('SARL', { decisionMode: 'written' })).toEqual(['convocation', 'management-report', 'decision', 'confidentiality', 'filing-checklist'])
+    expect(ids('SARL', { decisionMode: 'written' })).toEqual(['convocation', 'management-report', 'decision', 'confidentiality', 'filing-pack', 'filing-checklist'])
     const pack = buildApprovalPack(contextFor('SARL'), complete({ decisionMode: 'written' }))
     expect(pack.documents[0].title).toBe('Lettre de consultation écrite des associés')
     expect(pack.decisionTitle).toBe('Procès-verbal des décisions des associés prises par consultation écrite')

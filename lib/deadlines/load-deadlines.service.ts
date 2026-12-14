@@ -15,6 +15,8 @@ import { todayParis } from '@/lib/accounting/entry-date'
 import { parseCents } from '@/lib/utils/money'
 import { parsePayrollTaxData } from '@/lib/payroll-tax/schemas'
 import { loadRegisterData, ownerPeriods } from '@/lib/registers/register-data'
+import { CHANGE_LABELS, type ChangeKind } from '@/lib/company-changes/kinds'
+import { loadSubscriptionStates, MAX_CHANGES } from '@/lib/company-changes/load-company-changes.service'
 import { loadYearBalances } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { approvalFormOf, equityBelowHalfCapital, equityFromBalances, type EquityAlert } from '@/lib/approval/equity'
@@ -25,6 +27,11 @@ import { parseEInvoicingSettings } from '@/lib/e-invoicing/settings'
 import { form2777Months } from '@/lib/dividends/rules'
 import { MAX_DISTRIBUTIONS, MAX_PAYMENTS, PAYMENT_SELECT, paymentOf } from '@/lib/dividends/rows'
 import { loadFeesReturnYears, loadGeneralExpensesStatuses } from '@/lib/general-expenses/deadline-facts.service'
+import { loadLoanReturnYears } from '@/lib/loans/load-loans.service'
+import { loadDecloyerYears } from '@/lib/premises/load-premises.service'
+import { cfeDeadlineFacts, loadCfePremises, type CfeDeadlineFacts } from '@/lib/local-taxes/load-cfe-facts.service'
+import { loadVehicleTaxYears } from '@/lib/corporate-tax/vehicle-register.service'
+import { loadVigilanceDeadlines } from '@/lib/vigilance/load-vigilance.service'
 import type { StatementStatus } from '@/lib/general-expenses/rules'
 import { OVERDUE_DAYS } from './relative'
 import { RULE_LIST } from './rules'
@@ -71,6 +78,10 @@ export interface CompanyContext {
   localTaxes: Array<{ year: number; cfeTotalCents: number | null; cfeAcompteCents: number | null }>
   /** Total CFE by year, for the acompte rule of the engine (CGI art. 1679 quinquies). */
   cfeAmounts: Record<number, number>
+  /** Declarations 1447-C and 1447-M the premises call for (lib/local-taxes/establishments.ts). */
+  cfeDeclarations: CfeDeadlineFacts['cfeDeclarations']
+  /** Years whose CFE acompte cannot be due on the minimum base alone (lib/local-taxes/cfe-check.ts). */
+  cfeInstalmentNotDueYears: number[]
   /** An establishment is an organisme de formation (bilan pédagogique et financier). */
   trainingOrganisation: boolean
   /** Taxe sur les salaires as last saved, by calendar year (lib/payroll-tax). */
@@ -81,9 +92,21 @@ export interface CompanyContext {
   generalExpenses: Record<string, StatementStatus>
   /** Calendar years with a supplier billed above the DAS2 threshold (lib/general-expenses/deadline-facts.service.ts). */
   feesReturnYears: number[]
+  /** Calendar years whose 2062 is due or to check (lib/loans). */
+  loanReturnYears: Record<number, 'required' | 'to-check'>
+  /** Years of filing whose DECLOYER is due or to check (lib/premises). */
+  decloyerYears: Record<number, 'required' | 'to-check'>
+  /** Calendar years whose vehicle taxes are due (lib/corporate-tax/vehicle-register.service.ts). */
+  vehicleTaxYears: number[]
+  /** Open fiscal years and the day their periods are closed through (PCG art. 1031-4, lib/accounting/period-lock). */
+  periodLocks: Array<{ fiscalYearId: string; startDate: string; endDate: string; lockedThrough: string | null }>
+  /** Suppliers whose next document of vigilance is due (lib/vigilance). */
+  vigilance: Array<{ tiersId: string; name: string; dueOn: string; missing: string[] }>
   /** The e-invoicing reform (lib/e-invoicing): its dates and the e-reporting the company owes. */
   eInvoicing: DeadlineEInvoicing
   beneficialOwnerChanges: Array<{ effectiveOn: string; owners: string }>
+  companyChanges: Array<{ id: string; title: string; decidedOn: string }>
+  unpaidCapital: Array<{ id: string; origin: 'incorporation' | 'increase'; startsOn: string; unpaidCents: number }>
 }
 
 /**
@@ -193,6 +216,18 @@ async function loadBeneficialOwnerChanges(companyId: string): Promise<Array<{ ef
     .map((p) => ({ effectiveOn: p.effectiveOn, owners: p.owners.map((o) => o.name).join(', ') || 'aucun' }))
 }
 
+/** The changes of the company and its cash capital not fully paid up (lib/company-changes). */
+async function loadCompanyChangeFacts(companyId: string): Promise<Pick<CompanyContext, 'companyChanges' | 'unpaidCapital'>> {
+  const [changes, subscriptions] = await Promise.all([
+    prisma.companyChange.findMany({ where: { companyId }, orderBy: { decidedOn: 'asc' }, take: MAX_CHANGES, select: { id: true, kind: true, decidedOn: true } }),
+    loadSubscriptionStates(prisma, companyId),
+  ])
+  return {
+    companyChanges: changes.map((c) => ({ id: c.id, title: CHANGE_LABELS[c.kind as ChangeKind] ?? 'Modification', decidedOn: c.decidedOn.toISOString().slice(0, 10) })),
+    unpaidCapital: subscriptions.map((s) => ({ id: s.id, origin: s.origin, startsOn: s.startsOn, unpaidCents: s.unpaidCents })),
+  }
+}
+
 /** What the engine needs for one company; also read by the VAT return worksheet (lib/vat-returns). */
 export async function loadDeadlineContext(companyId: string): Promise<CompanyContext> {
   const [company, fiscalYears, history, approvals, localTaxes, trainingEstablishments, payrollRows] = await Promise.all([
@@ -204,7 +239,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
       where: { companyId },
       orderBy: { startDate: 'asc' },
       take: MAX_FISCAL_YEARS,
-      select: { id: true, year: true, startDate: true, endDate: true, isClosed: true },
+      select: { id: true, year: true, startDate: true, endDate: true, isClosed: true, periodLockedThrough: true },
     }),
     prisma.taxRegimeHistory.findMany({
       where: { companyId },
@@ -227,12 +262,18 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     prisma.payrollTaxYear.findMany({ where: { companyId }, orderBy: { year: 'asc' }, take: MAX_LOCAL_TAX_YEARS, select: { year: true, data: true } }),
   ])
   if (!company) throw new NotFoundError('Société non trouvée')
-  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears] = await Promise.all([
+  const [dividends, eInvoicing, beneficialOwnerChanges, generalExpenses, feesReturnYears, changeFacts, loanReturnYears, decloyerYears, vigilance, vehicleTaxYears, cfePremises] = await Promise.all([
     loadDividendFacts(companyId),
     loadEInvoicingFacts(companyId, company),
     loadBeneficialOwnerChanges(companyId),
     loadGeneralExpensesStatuses(companyId, fiscalYears, todayParis()),
     loadFeesReturnYears(companyId, todayParis()),
+    loadCompanyChangeFacts(companyId),
+    loadLoanReturnYears(companyId, todayParis()),
+    loadDecloyerYears(companyId, todayParis()),
+    loadVigilanceDeadlines(companyId),
+    loadVehicleTaxYears(companyId, todayParis()),
+    loadCfePremises(companyId),
   ])
   // Equity below half the capital (lib/approval/equity.ts), for the approved years whose restoration deadline is not long past
   const belowHalf = await equityBelowHalfYears(companyId, company, fiscalYears, approvals)
@@ -320,6 +361,13 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
   `
   const thresholdCents = new Map<number, number>()
   for (const row of [...turnover, ...selfAssessed]) thresholdCents.set(row.year, (thresholdCents.get(row.year) ?? 0) + Number(row.cents))
+  const cfeFacts = cfeDeadlineFacts({
+    premises: cfePremises,
+    foundationYear: company.foundationDate ? company.foundationDate.getUTCFullYear() : null,
+    salesCentsByYear: Object.fromEntries(turnover.map((row) => [row.year, Number(row.cents)])),
+    exercices: fiscalYears.map((fy) => ({ startDate: day(fy.startDate), endDate: day(fy.endDate) })),
+    today: todayParis(),
+  })
   const local = localTaxes.map((row) => ({ year: row.year, cfeTotalCents: row.cfeTotal === null ? null : parseCents(row.cfeTotal), cfeAcompteCents: row.cfeAcompte === null ? null : parseCents(row.cfeAcompte) }))
   return {
     company: {
@@ -368,6 +416,7 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     ),
     localTaxes: local,
     cfeAmounts: Object.fromEntries(local.filter((row) => row.cfeTotalCents !== null).map((row) => [row.year, row.cfeTotalCents as number])),
+    ...cfeFacts,
     trainingOrganisation: trainingEstablishments > 0,
     payrollTax: Object.fromEntries(
       payrollRows.flatMap((row) => {
@@ -378,8 +427,16 @@ export async function loadDeadlineContext(companyId: string): Promise<CompanyCon
     dividends,
     generalExpenses,
     feesReturnYears,
+    loanReturnYears,
+    decloyerYears,
+    vehicleTaxYears,
+    vigilance,
+    periodLocks: fiscalYears
+      .filter((fy) => !fy.isClosed)
+      .map((fy) => ({ fiscalYearId: fy.id, startDate: day(fy.startDate), endDate: day(fy.endDate), lockedThrough: fy.periodLockedThrough ? day(fy.periodLockedThrough) : null })),
     eInvoicing,
     beneficialOwnerChanges,
+    ...changeFacts,
   }
 }
 

@@ -63,8 +63,13 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
     [payments.balance, amount(cfe.schedule.balanceCents)],
     ['Charge prévue au 63511', amount(cfe.expected.cents)],
     ...(cfe.minimum.cotisationCents !== null ? [['Cotisation minimum de la commune', amount(cfe.minimum.cotisationCents)]] : []),
+    ...(cfe.avis?.baseCents ? [['Base de l’avis', amount(cfe.avis.baseCents)]] : []),
+    ...(cfe.check.baseRange ? [['Base minimum de la tranche, plancher', amount(cfe.check.baseRange.floorCents)], ['Base minimum de la tranche, plafond', amount(cfe.check.baseRange.ceilingCents)]] : []),
+    ...cfe.check.checks.map((check) => ['Contrôle de l’avis', check.level === 'warning' ? 'À vérifier' : 'OK', check.message]),
+    ...cfe.declarations.map((d) => [d.form === 'C' ? 'Déclaration 1447-C-SD' : 'Déclaration 1447-M-SD', d.dueOn, d.reason]),
     [],
     ['CVAE', view.cvae.status === 'in-force' ? `Taux maximal ${view.cvae.maxRate ?? ''}` : '', cvaeStatusText(view)],
+    ['Obligation CVAE', cvae.obligation.declaration, cvae.obligation.text],
   ]
   if (c && cvae.books) {
     rows.push(

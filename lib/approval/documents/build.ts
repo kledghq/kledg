@@ -711,6 +711,77 @@ function filingChecklistDocument(input: Input): GeneratedDocument {
   }
 }
 
+/**
+ * The legal notice of the decision taken when the equity fell below half the
+ * capital (C. com. L225-248 by L227-1 for an SAS, L223-42 for a SARL): the
+ * decision is published in a support of legal notices, filed at the greffe
+ * and inscribed at the RCS (equityBelowHalfPublicity of @kledg/law, R225-166,
+ * R223-36). Only the continuation is written: a dissolution is not the
+ * simple case.
+ */
+function equityNoticeDocument(input: Input): GeneratedDocument {
+  const { context, details, pack } = input
+  const regime = regimeOf(pack)
+  const c = context.company
+  const article = regime.form === 'SARL' || regime.form === 'EURL' ? 'L. 223-42' : 'L. 225-248'
+  const who = pack.decisionMode === 'sole' ? "l'associé unique" : pack.decisionMode === 'written' ? 'des associés' : "l'assemblée générale"
+  const text =
+    `${c.name}, ${regime.formLabel.toLowerCase()} au capital de ${eur(c.shareCapitalCents ?? 0)}, siège social : ${c.address ?? ''}, ` +
+    `${c.siren.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3')} RCS ${details.rcsCity ?? ''}. ` +
+    `Aux termes d'une décision ${pack.decisionMode === 'sole' ? 'de ' : ''}${who} du ${longDate(details.approvedOn as string)}, statuant en application de l'article ${article} du Code de commerce, ` +
+    `il a été décidé de ne pas prononcer la dissolution anticipée de la société, bien que ses capitaux propres soient devenus inférieurs à la moitié du capital social au vu des comptes de ${endLabel(context)}. ` +
+    `Mention en sera faite au registre du commerce et des sociétés de ${details.rcsCity ?? ''}.`
+  return {
+    header: companyHeader(input),
+    title: 'Avis de continuation malgré la perte de la moitié du capital',
+    subtitle: 'Texte de l’annonce légale',
+    blocks: [
+      { kind: 'paragraph', text },
+      { kind: 'heading', text: 'Formalités' },
+      {
+        kind: 'checklist',
+        items: [
+          'Publier l’avis dans un support habilité à recevoir les annonces légales du département du siège.',
+          'Déposer la décision au greffe et demander l’inscription modificative au registre du commerce et des sociétés, avec l’attestation de parution, sur le guichet unique.',
+        ],
+      },
+      {
+        kind: 'note',
+        text: `Sans dissolution, les capitaux propres doivent être reconstitués à hauteur de la moitié au moins du capital social, ou le capital réduit, au plus tard le ${pack.equityAlert ? longDate(pack.equityAlert.restoreBy) : '[date]'}. Kledg prépare ce texte : la publication et le dépôt restent à faire par la société.`,
+      },
+    ],
+    footer: `${c.name}, avis de continuation`,
+    fileName: `Avis_continuation_${fileSafe(c.name)}_${context.fiscalYear.year}`,
+  }
+}
+
+/**
+ * The filing pack (C. com. L232-22, L232-23, L232-25): the checklist and the
+ * deadline, then the decision approving the accounts and allocating the
+ * result, then the declaration of confidentiality when one is chosen, in one
+ * file. The accounts themselves (and the annexe) are their own PDF.
+ */
+function filingPackDocument(input: Input): GeneratedDocument {
+  const { context, details } = input
+  const checklist = filingChecklistDocument(input)
+  const decision = decisionDocument(input)
+  const confidentiality = details.confidentiality !== 'none' ? confidentialityDocument(input) : null
+  const blocks: Block[] = [
+    ...checklist.blocks,
+    { kind: 'heading', text: decision.title },
+    ...decision.blocks,
+    ...(confidentiality ? [{ kind: 'heading' as const, text: confidentiality.title }, ...confidentiality.blocks] : []),
+  ]
+  return {
+    header: companyHeader(input),
+    title: 'Dossier de dépôt des comptes annuels',
+    subtitle: `Exercice clos le ${longDate(context.fiscalYear.endDate)}`,
+    blocks,
+    footer: `${context.company.name}, dossier de dépôt des comptes`,
+    fileName: `Dossier_depot_comptes_${fileSafe(context.company.name)}_${context.fiscalYear.year}`,
+  }
+}
+
 /** The document `id` of the pack. Call only when the pack lists nothing missing for it. */
 export function buildDocument(id: DocumentId, input: Input): GeneratedDocument {
   switch (id) {
@@ -726,6 +797,10 @@ export function buildDocument(id: DocumentId, input: Input): GeneratedDocument {
       return confidentialityDocument(input)
     case 'filing-checklist':
       return filingChecklistDocument(input)
+    case 'equity-notice':
+      return equityNoticeDocument(input)
+    case 'filing-pack':
+      return filingPackDocument(input)
     case 'annexe':
       // Built from the books by lib/annexe (export-approval-document.service.tsx routes it there)
       throw new Error('The annexe is built by lib/annexe')

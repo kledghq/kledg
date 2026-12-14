@@ -158,3 +158,20 @@ export function soleAssociateAgreements(input: { soleAssociate: boolean }): { me
 export function sasDecisionRegisterForm(): { numberedAndInitialledRequired: boolean; electronicRequiresAdvancedSignature: boolean; sources: LawSource[] } {
   return { numberedAndInitialledRequired: false, electronicRequiresAdvancedSignature: true, sources: [REGISTER_SOURCES.L227_9, REGISTER_SOURCES.R227_1_1] }
 }
+
+/**
+ * Loans to the président of an SAS: "Les interdictions prévues à l'article
+ * L. 225-43 s'appliquent [...] au président et aux dirigeants de la
+ * société" (C. com. L227-12): a natural person may not borrow from the
+ * company, nor be granted an overdraft "en compte courant ou autrement", on
+ * pain of nullity of the contract (L225-43, al. 1); a legal person président
+ * is not concerned.
+ */
+// LAW-MISSING: prohibition of loans to the président of an SAS (expected from kledghq/law as "officerLoanProhibited", C. com. L227-12, L225-43): provisional, prohibited for a natural person, nullity
+export function presidentLoanProhibited(input: { naturalPerson: boolean }): { prohibited: boolean; sanction: 'nullity'; sources: LawSource[] } {
+  return {
+    prohibited: input.naturalPerson,
+    sanction: 'nullity',
+    sources: [source('C. com., art. L227-12', 'LEGIARTI000006227093'), source('C. com., art. L225-43', 'LEGIARTI000020465599')],
+  }
+}

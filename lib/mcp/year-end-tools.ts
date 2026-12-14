@@ -64,7 +64,7 @@ export function registerYearEndReadTools(server: McpServer, guard: CompanyGuard)
       title: 'Travaux de clôture',
       description: describeTool({
         summary:
-          `Year-end inventory of a fiscal year: every provision for risks and charges (accounts ${account('151')}, ${account('152')}) and impairment (${account('29')} fixed assets, ${account('39')} inventories, ${account('49')} receivables, ${account('59')} securities) with its balance at the start of the year, the balance required at the closing (null when not assessed yet), the movement already booked by its year-end entry and the movement still to book (positive: dotation to ${yearEndAccounts().allowances}, negative: reprise to ${yearEndAccounts().reversals}), and every investment grant (${account('131')}) with the share to transfer to the result this year (${account('139')} to ${account('747')}, ${yearEndAccounts().grant}) following the depreciation of the financed asset, the inalienability period or tenths. Status per item: not_in_year, to_assess, up_to_date, to_post, draft, validated, to_correct. Totals of what remains to book.`,
+          `Year-end inventory of a fiscal year: every provision for risks and charges (accounts ${account('151')}, ${account('152')}) and impairment (${account('29')} fixed assets, ${account('39')} inventories, ${account('49')} receivables, ${account('59')} securities) with its balance at the start of the year, the balance required at the closing (null when not assessed yet), the movement already booked by its year-end entry and the movement still to book (positive: dotation to ${yearEndAccounts().allowances}, negative: reprise to ${yearEndAccounts().reversals}), and every investment grant (${account('131')}) with the share to transfer to the result this year (${account('139')} to ${account('747')}, ${yearEndAccounts().grant}) following the depreciation of the financed asset, the inalienability period or tenths. Status per item: not_in_year, to_assess, up_to_date, to_post, draft, validated, to_correct. Totals of what remains to book. accruals: the charges à payer and produits à recevoir of the invoices issued after the closing for deliveries or services on or before it (purchases to ${account('408')} with VAT to ${account('44586')}, credit notes to ${account('4098')}, C. com. L123-20 al. 3; sales to ${account('418')} with VAT to ${account('44587')}, credit notes to ${account('4198')}, C. com. L123-21): one entry per side (references FNP-year and FAE-year, status up_to_date, to_post, draft, validated, to_correct), the invoices taken, those Kledg cannot place (no delivery day, fixed asset, foreign currency) and the accrual entries of the previous closing still to reverse on the first day of the year.`,
         access: 'read',
         permission: { reports: ['read'] },
         amounts: 'euros',
@@ -134,6 +134,30 @@ export function registerYearEndReadTools(server: McpServer, guard: CompanyGuard)
               status: g.status,
               entry: g.entry ? { id: g.entry.id, number: g.entry.entryNumber, status: g.entry.status } : null,
             })),
+          accruals: {
+            entries: inventory.accruals.sides.map((a) => ({
+              side: a.side,
+              reference: a.reference,
+              status: a.status,
+              total: fromCents(a.totalCents),
+              lines: a.lines.map((l) => ({ account: l.code, label: l.label, debit: fromCents(l.debitCents), credit: fromCents(l.creditCents) })),
+              entry: a.entry ? { id: a.entry.id, number: a.entry.entryNumber, status: a.entry.status } : null,
+            })),
+            invoices: inventory.accruals.items.map((i) => ({
+              invoiceId: i.invoiceId,
+              side: i.side,
+              creditNote: i.creditNote,
+              number: i.number,
+              tiers: i.tiersName,
+              issueDate: i.issueDate,
+              deliveryDate: i.deliveryDate,
+              amountExclTax: fromCents(i.exclTaxCents),
+              vat: fromCents(i.vatCents),
+            })),
+            notTaken: inventory.accruals.skipped,
+            toReverse: inventory.accruals.reversalsDue.map((r) => ({ id: r.id, number: r.entryNumber, side: r.side, year: r.year })),
+            sources: inventory.accruals.sources.map((s) => s.label),
+          },
         })
       }),
   )

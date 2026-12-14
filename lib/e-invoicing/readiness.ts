@@ -38,7 +38,9 @@ export interface ReadinessFacts {
   singleTaxableMember: boolean
   franchise: boolean
   debitsOption: boolean
-  company: { siren: string | null; vatNumber: string | null; hasAddress: boolean; legalInfo: boolean }
+  company: { siren: string | null; vatNumber: string | null; hasAddress: boolean
+    /** Identity mentions of C. com. R123-237 and R123-238 not given (form, capital, RCS city), in French (lib/legal-mentions). */
+    identityMissing: string[] }
   /** Sales to French businesses whose customer has no SIREN in Kledg. */
   domesticCustomersWithoutSiren: number
   /** Sales whose 0 % lines have no recorded reason (exemption, export...). */
@@ -126,6 +128,12 @@ export function readiness(facts: ReadinessFacts): Readiness {
     { id: 'siren', ok: !!facts.company.siren, label: 'SIREN de l’entreprise renseigné', action: facts.company.siren ? null : 'Renseignez le SIREN dans les paramètres de l’entreprise.' },
     { id: 'vat-number', ok: facts.franchise || !!facts.company.vatNumber, label: 'Numéro de TVA intracommunautaire renseigné', action: facts.franchise || facts.company.vatNumber ? null : 'Renseignez le numéro de TVA dans les paramètres de l’entreprise.' },
     { id: 'address', ok: facts.company.hasAddress, label: 'Adresse du siège renseignée', action: facts.company.hasAddress ? null : 'Renseignez l’adresse du siège.' },
+    {
+      id: 'legal-mentions',
+      ok: facts.company.identityMissing.length === 0,
+      label: 'Forme juridique, capital et RCS de la société renseignés (C. com. art. R123-237 et R123-238)',
+      action: facts.company.identityMissing.length === 0 ? null : `Renseignez ${facts.company.identityMissing.join(', ')} dans Mentions légales.`,
+    },
     {
       id: 'customer-siren',
       ok: facts.domesticCustomersWithoutSiren === 0,

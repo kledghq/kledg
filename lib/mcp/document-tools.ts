@@ -37,6 +37,8 @@ import { getCompanyQontoStatement, listQontoStatements, StatementsBodySchema } f
 import { assertReceiptVisibleTo, listQontoTransactionAttachments, readQontoReceipt } from '@/lib/integrations/providers/qonto/read-qonto-attachments.service'
 import { receiptActorOf } from '@/lib/receipts/actor'
 import { readInvoiceAttachment } from '@/lib/invoices/read-invoice-attachment.service'
+import { readVigilanceDocumentFile } from '@/lib/vigilance/manage-vigilance.service'
+import { VIGILANCE_READ } from '@/lib/vigilance/permissions'
 import type { QontoStatement, QontoTransactionAttachment } from '@/lib/integrations/providers/qonto/types'
 
 /** Qonto ids are UUIDs: never let an argument reach the Qonto API path otherwise (same check as the routes). */
@@ -73,6 +75,7 @@ const FILE_SOURCES = {
   bank_receipt: BANKING_READ,
   invoice: { entries: ['read'] },
   qonto_statement: BANKING_READ,
+  vigilance_document: VIGILANCE_READ,
 } as const satisfies Record<string, Permission>
 
 type FileSource = keyof typeof FILE_SOURCES
@@ -156,7 +159,7 @@ export function registerDocumentTools(server: McpServer, access: McpAccess, guar
       title: 'Obtenir un document',
       description: describeTool({
         summary:
-          "Returns a document of the company as an embedded resource (base64 blob with its MIME type and file name), read from Qonto at the time of the call: bank_receipt (a receipt of a bank transaction, by the attachment id of list_bank_transactions or list_qonto_receipts; transactionUuid for a receipt not synced yet), invoice (the PDF of an invoice imported from Qonto, by its id from list_invoices) or qonto_statement (the PDF of a statement, by its id from get_qonto_statements). Files above 5 MB are refused: the user downloads them from Kledg.",
+          "Returns a document of the company as an embedded resource (base64 blob with its MIME type and file name), read from Qonto at the time of the call: bank_receipt (a receipt of a bank transaction, by the attachment id of list_bank_transactions or list_qonto_receipts; transactionUuid for a receipt not synced yet), invoice (the PDF of an invoice imported from Qonto, by its id from list_invoices) qonto_statement (the PDF of a statement, by its id from get_qonto_statements) or vigilance_document (an attestation of vigilance or Kbis of a supplier stored in Kledg, by its documentId from get_vigilance). Files above 5 MB are refused: the user downloads them from Kledg.",
         access: 'read',
         permission: 'membership',
         actions: FILE_SOURCES,
@@ -170,6 +173,7 @@ export function registerDocumentTools(server: McpServer, access: McpAccess, guar
         transactionUuid: z.string().max(200).optional().describe('bank_receipt: the Qonto transaction of a receipt not synced yet.'),
         invoiceId: z.string().min(1).max(100).optional().describe('invoice: the invoice id.'),
         statementId: z.string().min(1).max(100).optional().describe('qonto_statement: the statement id.'),
+        documentId: z.string().min(1).max(100).optional().describe('vigilance_document: the document id, from get_vigilance.'),
       }),
       annotations: { ...READ_ONLY, openWorldHint: true },
     },
@@ -187,6 +191,11 @@ export function registerDocumentTools(server: McpServer, access: McpAccess, guar
           if (!args.invoiceId) throw new ValidationError('invoiceId est requis pour une facture.')
           const file = await readInvoiceAttachment(args.companyId, args.invoiceId, undefined, MCP_FILE_BUDGET)
           return fileResult({ content: file.body, fileName: file.fileName, contentType: documentMimeType(file.contentType) }, base, { source: args.source })
+        }
+        if (args.source === 'vigilance_document') {
+          if (!args.documentId) throw new ValidationError('documentId est requis pour un document de vigilance.')
+          const file = await readVigilanceDocumentFile(args.companyId, args.documentId)
+          return fileResult({ content: Buffer.from(file.body), fileName: file.fileName, contentType: documentMimeType(file.contentType) }, base, { source: args.source })
         }
         if (!args.statementId || !QONTO_ID.test(args.statementId)) throw new ValidationError(INVALID_STATEMENT)
         await limitBankCalls(args.companyId)

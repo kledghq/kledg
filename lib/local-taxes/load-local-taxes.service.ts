@@ -18,7 +18,13 @@ import type { TrackedDeadline } from '@/lib/declarations/status'
 import { loadStatementAccounts } from '@/lib/reports/statements/load'
 import { calendarDayOf, todayUtc } from '@/lib/utils/date'
 import { formatCentsFr, parseCents } from '@/lib/utils/money'
-import { cfeMinimum, cfeSchedule, cfeYearSituation, expectedCfeCharge, type CfeAvis, type CfeSchedule, type CfeYearSituation, type ExpectedCfeCharge } from './cfe'
+import { cvaeObligation, type CvaeObligation } from './cvae-obligation'
+import { cfeBaseShare, cfeMinimum, cfeSchedule, cfeYearSituation, expectedCfeCharge, type CfeAvis, type CfeSchedule, type CfeYearSituation, type ExpectedCfeCharge } from './cfe'
+import { checkCfe, type CfeExpectation } from './cfe-check'
+import { establishmentsOn, type CfeDeclarationEvent } from './establishments'
+import { cfePaymentDeadlines, cfeReferenceYear, cvae1330Dispensed, BOI_CFE_MINIMUM, BOI_CVAE_DECLA, CGI_ANN4_199_0, NOTICE_1330, type CfePaymentDeadlines } from './law-missing'
+import { loadCfePremises } from './load-cfe-facts.service'
+import { OCCUPANCY_LABELS, type Occupancy } from '@/lib/premises/law-missing'
 import {
   computeCvae,
   cvaeAcomptes,
@@ -100,7 +106,7 @@ export interface LocalTaxesView {
   settings: Pick<CompanyContext['settings'], 'cfeAcompte' | 'cfeChanges' | 'cvae' | 'cvaeDue' | 'cvaeAcomptes'>
   cfe: {
     situation: CfeYearSituation
-    avis: (CfeAvis & { noticeOn: string | null; note: string | null }) | null
+    avis: (CfeAvis & { baseCents: number | null; noticeOn: string | null; note: string | null }) | null
     previous: { year: number; totalCents: number } | null
     schedule: CfeSchedule
     expected: ExpectedCfeCharge
@@ -122,12 +128,34 @@ export interface LocalTaxesView {
       cotisationCents: number | null
     }
     drafts: { acompte: DraftState; solde: DraftState }
+    /** The establishments on 1 January of the year, from the premises recorded (lib/premises), by commune. */
+    establishments: Array<{
+      label: string
+      minimumBaseOnly: boolean
+      premises: Array<{ id: string; label: string; street: string; occupancy: Occupancy; occupancyLabel: string; surfaceM2: number | null; localId: string | null; startOn: string }>
+    }>
+    /** At least one premises is recorded, whatever the year. */
+    premisesRecorded: boolean
+    /** The base to expect, an amount range from last year's rate, the checks of the avis (cfe-check.ts). */
+    check: CfeExpectation
+    /** The declarations of CFE of the year: the 1447-C of a creation in the year (due 31 December), the 1447-M of the changes of the year before (due in May). */
+    declarations: CfeDeclarationEvent[]
+    /** The days of the acompte and of the balance, moved to the next working day (law-missing.ts, cfePaymentDeadlines). */
+    payment: CfePaymentDeadlines | null
   }
   cvae: CvaeYearView & {
     previous: { year: number; cvaeCents: number | null } | null
     acomptes: CvaeAcomptes
     /** Settings of the calendar that do not match the turnover: what to switch on or off. */
     hints: string[]
+    /**
+     * What the company owes for the CVAE of the year, and why: nothing under
+     * the threshold of the 1330 (CGI art. 1586 ter, `cvaeLiability`); above
+     * it, the 1330, or the CVAE frame of the 2033-E / 2059-E for a single
+     * establishment without employees (law-missing.ts, cvae1330Dispensed);
+     * a CVAE only above the turnover of the nil rate (art. 1586 quater).
+     */
+    obligation: CvaeObligation
   }
   /**
    * Estimate of the dégrèvement of art. 1647 B sexies. `minimumCfeCents` is
@@ -214,6 +242,7 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
       cfeNote: true,
       cvaeAdjustments: true,
       cfeMinimum: true,
+      cfeBase: true,
       cvaeAdditionalTaxExempt: true,
       cvaeNoValueAddedCap: true,
       cvaeExemptions: true,
@@ -249,12 +278,17 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
   const expected = expectedCfeCharge(year, avis, previousAvis, situation)
 
   // CVAE of the year and of the year before (its amount decides the acomptes, art. 1679 septies)
-  const referencePeriod = cvaePeriodOf(year - 2, context.fiscalYears, today)
-  const [current, previous, reference, drafts] = await Promise.all([
+  // The turnover of reference of the cotisation minimum: N-2, or the first year of activity just after a creation
+  const referenceYear = cfeReferenceYear({ year, creationYear: foundationYear })
+  const referencePeriod = cvaePeriodOf(referenceYear, context.fiscalYears, today)
+  const [current, previous, reference, drafts, premises, employees] = await Promise.all([
     cvaeYear(companyId, context, year, adjustmentsOf(row?.cvaeAdjustments), boxesOf(row), today),
     cvaeYearStatus(year - 1) === 'in-force' ? cvaeYear(companyId, context, year - 1, adjustmentsOf(previousRow?.cvaeAdjustments), boxesOf(previousRow), today) : Promise.resolve(null),
     booksOf(companyId, referencePeriod),
     Promise.all([draftState(companyId, cfeReference(year, 'acompte')), draftState(companyId, cfeReference(year, 'solde'))]),
+    loadCfePremises(companyId),
+    // Salariés of the year (the mandat social of the président is not one), for the dispense of the 1330-CVAE
+    prisma.employmentContract.count({ where: { companyId, kind: { not: 'corporate_officer' }, startDate: { lte: utc(`${year}-12-31`) }, OR: [{ endDate: null }, { endDate: { gte: utc(`${year}-01-01`) } }] } }),
   ])
   const previousCvae = previous?.computation && previous.period && !previous.period.estimate ? previous.computation.cvaeCents : null
   // The last value added declared: the figures of the year before, to which the 1329-AC applies the scale of this year.
@@ -270,12 +304,29 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
         : cfeMinimum(year, annualize(reference.turnoverCents, referencePeriod), 12)
       : null
 
+  // Establishments of the year (on 1 January, CGI art. 1447) and the checks of the avis
+  const establishments = establishmentsOn(premises, `${year}-01-01`)
+  const baseOf = (r: (typeof rows)[number] | null) => (r ? cents(r.cfeBase) : null)
+  const check = checkCfe({
+    year,
+    situation,
+    baseShare: cfeBaseShare(year, foundationYear),
+    establishments,
+    minimum,
+    avis: avis ? { ...avis, baseCents: baseOf(row) } : null,
+    previous: previousAvis ? { ...previousAvis, baseCents: baseOf(previousRow) } : null,
+  })
+  const declarations = [...context.cfeDeclarations.filter((d) => d.form === 'C' && d.year === year), ...context.cfeDeclarations.filter((d) => d.form === 'M' && d.year === year - 1)]
+
   const hints: string[] = []
   const turnover = current.turnoverAnnualCents
   // The thresholds are the law's (computeCvae: CGI art. 1586 ter for the declaration, art. 1586 quater for a rate above zero)
   const computation = current.computation
+  const dispensed = cvae1330Dispensed({ establishments: Math.max(establishments.length, 1), employees })
   if (current.status === 'in-force' && turnover !== null && computation) {
-    if (computation.declarationRequired && !context.settings.cvae) {
+    if (computation.declarationRequired && dispensed) {
+      hints.push(`Votre chiffre d’affaires dépasse ${wholeEuros(computation.declarationThresholdCents ?? 0)}, mais avec un seul établissement et sans salarié, le cadre CVAE de la 2033-E ou de la 2059-E de votre liasse remplace la 1330-CVAE (BOI-CVAE-DECLA-10, § 20).`)
+    } else if (computation.declarationRequired && !context.settings.cvae) {
       hints.push(`Votre chiffre d’affaires dépasse ${wholeEuros(computation.declarationThresholdCents ?? 0)} : la déclaration 1330-CVAE est due. Activez-la dans les paramètres des échéances.`)
     }
     if (computation.taxable && !context.settings.cvaeDue) {
@@ -319,12 +370,12 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
     },
     cfe: {
       situation,
-      avis: avis && row ? { ...avis, noticeOn: row.cfeNoticeOn ? day(row.cfeNoticeOn) : null, note: row.cfeNote } : null,
+      avis: avis && row ? { ...avis, baseCents: baseOf(row), noticeOn: row.cfeNoticeOn ? day(row.cfeNoticeOn) : null, note: row.cfeNote } : null,
       previous: previousAvis ? { year: year - 1, totalCents: previousAvis.totalCents } : null,
       schedule,
       expected,
       minimum: {
-        referenceYear: year - 2,
+        referenceYear,
         turnoverCents: reference?.turnoverCents ?? null,
         turnoverTwelveMonthsCents: minimum?.turnoverTwelveMonthsCents ?? null,
         exempt: minimum?.exempt ?? null,
@@ -334,6 +385,15 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
         cotisationCents: minimumCfeCents,
       },
       drafts: { acompte: drafts[0], solde: drafts[1] },
+      establishments: establishments.map((e) => ({
+        label: e.label,
+        minimumBaseOnly: e.minimumBaseOnly,
+        premises: e.premises.map((p) => ({ id: p.id, label: p.label, street: p.street, occupancy: p.occupancy, occupancyLabel: OCCUPANCY_LABELS[p.occupancy], surfaceM2: p.surfaceM2, localId: p.localId, startOn: p.startOn })),
+      })),
+      premisesRecorded: premises.length > 0,
+      check,
+      declarations,
+      payment: cfePaymentDeadlines({ year }),
     },
     cvae: {
       ...current,
@@ -346,6 +406,7 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
         additionalTaxExempt: current.boxes.additionalTaxExempt,
       }),
       hints,
+      obligation: cvaeObligation(current, dispensed),
     },
     plafonnement,
     deadlines: tracked,
@@ -354,6 +415,7 @@ export async function loadLocalTaxes(companyId: string, query: LocalTaxesQuery, 
       S.cgi1586ter, S.cgi1586quater, S.cgi1586quinquies, S.cgi1586sexies, S.cgi1586septies, S.cgi1586septies2023, S.cgi1586octies, S.cgi1679septies, S.cgi1600, S.lf2025,
       S.bofipCvaeRates, S.bofipCvaeDecla, S.bofipAdditionalTax, S.bofipCfeDecla, S.bofipCfeMinimum, S.bofipCfePayment, S.bofipPlafonnement,
       S.form1447C, S.form1330, S.form1329AC, S.form1329DEF, S.cetPage,
+      CGI_ANN4_199_0, BOI_CFE_MINIMUM, BOI_CVAE_DECLA, NOTICE_1330,
     ],
   }
 }

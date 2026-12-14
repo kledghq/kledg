@@ -33,6 +33,9 @@ const DECLARATION_KINDS: Record<string, DeclarationKind> = {
   liasse: 'file',
   das2: 'file',
   '2067': 'file',
+  '2062': 'file',
+  decloyer: 'file',
+  vigilance: 'file',
   cvae: 'file',
   'cvae-acompte': 'pay',
   'cvae-solde': 'file-and-pay',
@@ -53,6 +56,8 @@ const DECLARATION_KINDS: Record<string, DeclarationKind> = {
   'facturation-e-reporting': 'file',
   'facturation-encaissements': 'file',
   'beneficiaires-effectifs': 'file',
+  'modification-societe': 'file',
+  'liberation-capital': 'pay',
 }
 
 /**
@@ -75,7 +80,7 @@ export type DeclarationStatusCode = 'todo' | 'filed' | 'paid' | 'overdue' | 'not
 export const DECLARATION_STATUS_CODES = ['todo', 'filed', 'paid', 'overdue', 'not-due'] as const satisfies readonly DeclarationStatusCode[]
 
 /** Where a fact comes from. */
-export type DeclarationSource = 'vat-return' | 'corporate-tax' | 'approval' | 'local-taxes' | 'dividends' | 'registers' | 'tracker'
+export type DeclarationSource = 'vat-return' | 'corporate-tax' | 'approval' | 'local-taxes' | 'dividends' | 'registers' | 'company-changes' | 'tracker'
 
 /** The tracker fields a source owns. */
 export type LockedField = 'filedOn' | 'paidOn' | 'notDue'

@@ -84,6 +84,10 @@ model Company {
   headquartersAddressId      String? // Référence vers l'adresse du siège social
   activityCode               String? // Code APE/NAF
   taxOffice                  String? // Centre des impôts compétent
+  /// City of the greffe where the company is registered at the RCS, printed
+  /// after "RCS" on its invoices, letters and website (C. com. art. R123-237,
+  /// 2°; lib/legal-mentions). Null: not given yet (the mentions list it as missing).
+  rcsCity                    String?
   // Configuration pour le rapprochement bancaire
   defaultBankAccountCode     String? // Code du compte bancaire par défaut à utiliser pour le rapprochement (classe 5, ex: 512000). Résolu dynamiquement selon l'exercice fiscal actif.
   /// Payment terms of the aged balance (lib/reports/third-parties/aged-balance.ts):
@@ -97,6 +101,11 @@ model Company {
   /// (lib/reports/third-parties/payment-terms.ts; database check, migration
   /// 20270204090000); null: the general rule of L441-10.
   paymentSector              String?
+  /// Late payment penalty rate set by the company's conditions of sale (Code de
+  /// commerce art. L441-10, II), in basis points a year (1215 = 12,15 %); at
+  /// least three times the legal interest rate (lib/late-payments). Null:
+  /// nothing agreed, the legal rate (ECB refinancing rate plus 10 points).
+  latePenaltyRateBp          Int?
   /// What the tax and legal deadline calendar needs and Kledg cannot infer
   /// (VAT filing day, quarterly CA3, IS and CFE acomptes...): JSON validated by
   /// DeadlineSettingsSchema (lib/deadlines/settings.ts); null: the defaults.
@@ -225,6 +234,10 @@ model Company {
   dividendPayments           DividendPayment[]
   generalExpensesStatements  GeneralExpensesStatement[]
   feesReturnBeneficiaries    FeesReturnBeneficiary[]
+  loans                      Loan[]
+  premises                   Premises[]
+  supplierVigilances         SupplierVigilance[]
+  vigilanceDocuments         VigilanceDocument[]
   eInvoiceStatusEvents       EInvoiceStatusEvent[]
   employees                  Employee[]
   employmentContracts        EmploymentContract[]
@@ -235,6 +248,10 @@ model Company {
   dsnFiles                   DsnFile[]
   shareMovements             ShareMovement[]
   companyDecisions           CompanyDecision[]
+  companyChanges             CompanyChange[]
+  capitalSubscriptions       CapitalSubscription[]
+  capitalCalls               CapitalCall[]
+  statutes                   CompanyStatutes?
   beneficialOwnerControls    BeneficialOwnerControl[]
   beneficialOwnerDecls       BeneficialOwnerDeclaration[]
   invitations                CompanyInvitation[]
@@ -2098,6 +2115,8 @@ model Tiers {
   address                 Address?                @relation(fields: [addressId], references: [id], onDelete: SetNull)
   invoices                Invoice[]
   feesReturnBeneficiaries FeesReturnBeneficiary[]
+  supplierVigilances      SupplierVigilance[]
+  vigilanceDocuments      VigilanceDocument[]
 
   @@unique([companyId, auxiliaryAccountNumber])
   @@unique([companyId, kind, qontoId])
@@ -3206,6 +3225,8 @@ model LocalTaxYear {
   cvaeAdjustments         Json      @default("[]")
   /// Cotisation minimum of CFE the commune set for the company this year (CGI art. 1647 D), read on the avis: the plafonnement cannot bring the CET under it; null: not entered.
   cfeMinimum              Decimal?  @db.Decimal(15, 2)
+  /// Net base of the CFE printed on the avis (CGI art. 1467, 1647 D), to check it against the band of the minimum base; null: not entered.
+  cfeBase                 Decimal?  @db.Decimal(15, 2)
   /// Exempt from the taxe additionnelle to the CVAE (CGI art. 1600): box M0 of the 1329-AC, J0 of the 1329-DEF.
   cvaeAdditionalTaxExempt Boolean   @default(false)
   /// Box D0 of both forms: a company "notamment à caractère financier", whose value added is not capped.
@@ -3761,10 +3782,11 @@ model ReceiptFile {
   storageKey    String?  @unique
   createdAt     DateTime @default(now())
 
-  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  attachments    Attachment[]
-  stagedReceipts StagedReceipt[]
-  invoices       Invoice[]
+  company            Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  attachments        Attachment[]
+  stagedReceipts     StagedReceipt[]
+  invoices           Invoice[]
+  vigilanceDocuments VigilanceDocument[]
 
   @@unique([companyId, sha256])
   @@map("receipt_files")
@@ -4205,7 +4227,7 @@ model CompanyDecision {
   companyId      String
   number         Int
   decidedOn      DateTime
-  /// accounts-approval, dividend-distribution, capital-increase, capital-reduction, president-appointment, president-revocation, regulated-agreement, seat-transfer, share-transfer-approval or other.
+  /// accounts-approval, dividend-distribution, capital-increase, capital-reduction, capital-call, president-appointment, president-revocation, regulated-agreement, seat-transfer, name-change, purpose-change, statutes-amendment, share-transfer-approval or other.
   kind           String
   title          String
   /// The decision as inscribed: Block[] (JSON), frozen.
@@ -4221,6 +4243,8 @@ model CompanyDecision {
   fiscalYear   FiscalYear?           @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: NoAction)
   distribution DividendDistribution? @relation(fields: [distributionId], references: [id], onDelete: NoAction)
   movements    ShareMovement[]
+  change       CompanyChange?
+  capitalCall  CapitalCall?
 
   @@unique([companyId, number])
   /// One approval of the accounts per exercice.
@@ -4282,4 +4306,251 @@ model BeneficialOwnerDeclaration {
 
   @@unique([companyId, effectiveOn])
   @@map("beneficial_owner_declarations")
+}
+
+/// A loan the company received (lib/loans, docs/emprunts-2062.md): the
+/// register of the declaration of loan contracts 2062 (CGI art. 242 ter, 3,
+/// ann. III art. 49 B): lender, day, principal, rate, term and repayment.
+/// The books say a loan moved (accounts 164, 168, 455); the contract terms
+/// only the user knows. A current account of an associé is declared once,
+/// at its opening (BOI-RPPM-PVBMI-40-30-65 § 230): `concludedOn` is that day.
+model Loan {
+  id               String    @id @default(cuid())
+  companyId        String
+  /// bank, associate-current-account, associate-loan or other-loan (check constraint, lib/loans/schemas.ts).
+  kind             String
+  lenderName       String
+  lenderAddress    String?
+  /// Intermediary of the contract (a crowdlending platform, a notary): it files the 2062 then (ann. III art. 49 B, 3).
+  intermediaryName String?
+  /// Account of the books the loan is booked on (164..., 168..., 455...).
+  accountCode      String?
+  /// Day the contract was concluded; the opening of a current account.
+  concludedOn      DateTime
+  principal        Decimal   @db.Decimal(15, 2)
+  /// Annual interest rate in basis points (250 = 2,50 %); null: no interest.
+  rateBp           Int?
+  /// Term in months; null: none set (a current account repayable on demand).
+  durationMonths   Int?
+  /// constant-instalments, linear, in-fine or on-demand (check constraint).
+  repayment        String
+  /// First repayment day; null: one month after the contract.
+  firstRepaymentOn DateTime?
+  /// Particular conditions the 2062 asks for (suspensive or resolutory condition, indexation clause).
+  conditions       String?
+  note             String?
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, concludedOn])
+  @@map("loans")
+}
+
+/// Professional premises the company occupies (lib/premises,
+/// docs/locaux-decloyer.md): what the declaration of rents DECLOYER asks for
+/// the premises it rents on 1 January (CGI art. 1498 bis, ann. IV art. 121
+/// quinquies-0 DC): address, surface, lease, lessor and annual rent. The
+/// rent of the books (account 6132) is read each time, never stored.
+model Premises {
+  id              String    @id @default(cuid())
+  companyId       String
+  label           String
+  street          String
+  postalCode      String
+  city            String
+  /// lease, sublease, domiciliation, owned or free (check constraint, lib/premises/schemas.ts).
+  occupancy       String
+  lessorName      String?
+  /// Identifier of the local (invariant, 10 characters) from the avis of CFE or of taxe foncière.
+  localId         String?
+  surfaceM2       Int?
+  /// First day of the lease, or of the occupancy.
+  startOn         DateTime
+  /// Last day; null: still occupied.
+  endOn           DateTime?
+  /// Annual rent of the year of filing, charges and taxes excluded (ann. IV art. 121 quinquies-0 DC); null: read from the books.
+  annualRent      Decimal?  @db.Decimal(15, 2)
+  /// Account of the rent in the books; null: 6132.
+  rentAccountCode String?
+  note            String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@map("premises")
+}
+
+/// What the user says of a supplier for the obligation of vigilance
+/// (C. trav. L8222-1, D8222-5; CSS L243-15; lib/vigilance,
+/// docs/vigilance.md): not concerned (with why), or not required to be
+/// registered (no Kbis to ask). One row per tiers.
+model SupplierVigilance {
+  id                      String   @id @default(cuid())
+  companyId               String
+  tiersId                 String
+  notConcerned            Boolean  @default(false)
+  registrationNotRequired Boolean  @default(false)
+  note                    String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tiers   Tiers   @relation(fields: [tiersId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, tiersId])
+  @@index([tiersId])
+  @@map("supplier_vigilances")
+}
+
+/// A document a supplier handed over for the obligation of vigilance
+/// (C. trav. D8222-5): the URSSAF attestation (CSS L243-15) or the proof of
+/// registration (Kbis, RNE), with the day it was issued; its file is kept as
+/// a justificatif (receipt_files). Valid six months.
+model VigilanceDocument {
+  id          String   @id @default(cuid())
+  companyId   String
+  tiersId     String
+  /// urssaf or registration (check constraint).
+  kind        String
+  issuedOn    DateTime
+  fileId      String?
+  fileName    String?
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tiers   Tiers        @relation(fields: [tiersId], references: [id], onDelete: Cascade)
+  file    ReceiptFile? @relation(fields: [fileId], references: [id], onDelete: NoAction)
+
+  @@index([companyId, tiersId])
+  @@index([tiersId])
+  @@index([fileId])
+  @@map("vigilance_documents")
+}
+
+/// A change of the company (lib/company-changes, docs/modifications-societe.md):
+/// président, registered seat, share capital in cash, name, purpose or other
+/// clause of the statuts. The decision is inscribed in the register of
+/// decisions (decisionId) when the change is recorded; the company data
+/// (seat address, name, capital table through the share register) follow on
+/// the effective day (appliedOn); the legal notice (C. com. R210-9) and the
+/// filing on the guichet unique within one month (R123-66, R123-105) are the
+/// user's acts, recorded here. Kledg never files anything.
+model CompanyChange {
+  id                String    @id @default(cuid())
+  companyId         String
+  /// president, seat, capital-increase, capital-reduction, name, purpose or statutes (lib/company-changes/kinds.ts).
+  kind              String
+  decidedOn         DateTime
+  /// Day the change takes effect (the day the capital increase becomes definitive, the transfer, the start of the new président).
+  effectiveOn       DateTime
+  /// The facts of the change by kind (lib/company-changes/schemas.ts), JSON.
+  details           Json      @default("{}")
+  /// The mentions the change replaces (name, seat, capital, président), for the legal notice ("l'ancienne mention à côté de la nouvelle", R210-9, 6°).
+  previous          Json      @default("{}")
+  decisionId        String?   @unique
+  /// Day the company data were updated in Kledg (null: not yet).
+  appliedOn         DateTime?
+  /// Day the legal notice was published, and where.
+  noticePublishedOn DateTime?
+  noticeMedium      String?
+  /// Day the filing was made on the guichet unique (recorded by the user).
+  filedOn           DateTime?
+  note              String?
+  createdById       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  decision     CompanyDecision?     @relation(fields: [decisionId], references: [id], onDelete: NoAction)
+  subscription CapitalSubscription?
+
+  @@index([companyId, decidedOn])
+  @@map("company_changes")
+}
+
+/// The text of the statuts of the company as the user gave it
+/// (lib/company-changes/statutes.ts): its articles, the clause each one holds
+/// (name, seat, purpose, capital, contributions, président) and the day the
+/// text is up to date. The changes recorded after that day rewrite those
+/// articles in the updated statuts Kledg produces for the filing (C. com.
+/// R123-105: "statuts mis à jour"); the text itself is never rewritten here.
+model CompanyStatutes {
+  id          String   @id @default(cuid())
+  companyId   String   @unique
+  /// Day the text is up to date: the changes effective after it are applied to it.
+  asOf        DateTime
+  /// The articles: [{ number, title, text, clause }] (StatutesArticlesSchema).
+  articles    Json     @default("[]")
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("company_statutes")
+}
+
+/// Share capital subscribed in cash and not fully paid up when subscribed
+/// (lib/company-changes, CO-CAPITAL-PAYUP): at the incorporation, half of the
+/// nominal at least (C. com. L225-3 by L227-1), at a capital increase a
+/// quarter and the whole premium (L225-144); the rest is called by the
+/// président within five years of the registration or of the day the
+/// increase became definitive (startsOn).
+model CapitalSubscription {
+  id                 String   @id @default(cuid())
+  companyId          String
+  /// incorporation or increase.
+  origin             String
+  /// The capital increase it comes from (null for the incorporation).
+  changeId           String?  @unique
+  /// Start of the five years: the day of the registration, or the day the increase became definitive.
+  startsOn           DateTime
+  /// Nominal subscribed in cash, euros with cents.
+  nominal            Decimal  @db.Decimal(15, 2)
+  /// Part of the nominal paid up at the subscription.
+  paidAtSubscription Decimal  @db.Decimal(15, 2)
+  note               String?
+  createdById        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  company Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  change  CompanyChange? @relation(fields: [changeId], references: [id], onDelete: NoAction)
+  calls   CapitalCall[]
+
+  @@index([companyId])
+  @@map("capital_subscriptions")
+}
+
+/// A call of the unpaid capital decided by the président (C. com. L225-3,
+/// L225-144, L227-1), inscribed in the register of decisions, and its payment.
+model CapitalCall {
+  id             String    @id @default(cuid())
+  companyId      String
+  subscriptionId String
+  decidedOn      DateTime
+  amount         Decimal   @db.Decimal(15, 2)
+  /// Day the associés are asked to pay by.
+  payBy          DateTime
+  decisionId     String?   @unique
+  /// Day the amount called was paid (null: not yet).
+  paidOn         DateTime?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  company      Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  subscription CapitalSubscription @relation(fields: [subscriptionId], references: [id], onDelete: NoAction)
+  decision     CompanyDecision?    @relation(fields: [decisionId], references: [id], onDelete: NoAction)
+
+  @@index([companyId])
+  @@index([subscriptionId])
+  @@map("capital_calls")
 }

@@ -12,6 +12,8 @@
  * | CFE, CFE acompte | Avis entered (lib/local-taxes) | not due when the avis says zero | nothing |
  * | Payment of the dividends (dividendes-paiement) | Payments recorded (lib/dividends) | paid on the last payment once the whole distribution is paid; the amount withheld of each 2777 | paid |
  * | Change of the beneficial owners (beneficiaires-effectifs) | Declaration recorded (lib/registers) | filed on the day recorded | filed |
+ * | Change of the company (modification-societe) | Filing recorded (lib/company-changes) | filed on the day recorded | filed |
+ * | Paying up of the cash capital (liberation-capital) | Calls and payments (lib/company-changes) | paid on the last payment once nothing is left unpaid | paid |
  */
 
 import { vatPaymentDay } from '@kledg/law'
@@ -57,6 +59,10 @@ export interface SourceData {
   dividend2777?: ReadonlyMap<string, number>
   /** By day of the change of the beneficial owners (lib/registers): the day its declaration was filed. */
   beneficialOwnerDeclarations?: ReadonlyMap<string, string>
+  /** By change id (lib/company-changes): the day it was filed on the guichet unique. */
+  companyChangeFilings?: ReadonlyMap<string, string | null>
+  /** By subscription id (lib/company-changes): the day the capital was fully paid up, null while some is unpaid. */
+  capitalPaidUp?: ReadonlyMap<string, string | null>
 }
 
 const keyOf = (id: string) => id.slice(id.indexOf(':') + 1)
@@ -136,6 +142,14 @@ export function sourceFactsOf(deadline: Pick<Deadline, 'id' | 'ruleId'>, data: S
     case 'beneficiaires-effectifs': {
       if (!data.beneficialOwnerDeclarations) return null
       return { source: 'registers', filedOn: data.beneficialOwnerDeclarations.get(key) ?? null, locked: ['filedOn'], page: 'registres#beneficiaires', pageLabel: 'Registres légaux' }
+    }
+    case 'modification-societe': {
+      if (!data.companyChangeFilings?.has(key)) return null
+      return { source: 'company-changes', filedOn: data.companyChangeFilings.get(key) ?? null, locked: ['filedOn'], page: 'modifications', pageLabel: 'Modifications de la société' }
+    }
+    case 'liberation-capital': {
+      if (!data.capitalPaidUp?.has(key)) return null
+      return { source: 'company-changes', paidOn: data.capitalPaidUp.get(key) ?? null, locked: ['paidOn'], page: 'modifications#capital', pageLabel: 'Modifications de la société' }
     }
     default:
       return null

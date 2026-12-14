@@ -18,16 +18,20 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
+import { ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
-import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
-import { paymentDeadlineOf } from '@/lib/dividends/rules'
+import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
+import { BOI_LOANS, CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L, loanContractThreshold } from '@/lib/loans/law-missing'
+import { BOI_DECLOYER_EXTENSION, BOI_TDFC_DECLOYER, CGI_1498_BIS, CGI_ANN4_121_DC } from '@/lib/premises/law-missing'
+import { CSS_L243_15, TRAVAIL_D8222_5, TRAVAIL_L8222_1, TRAVAIL_R8222_1, vigilanceThreshold } from '@/lib/vigilance/law-missing'
+import { cashSharesPayUp, changeFilingDeadline } from '@/lib/company-changes/law-missing'
+import { BOI_VEHICLE_TAXES, CIBS_A421_49, CIBS_D421_48 } from '@/lib/vat-returns/law-missing'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
-import { todayUtc } from '@/lib/utils/date'
+import { toIsoDateUtc, todayUtc } from '@/lib/utils/date'
 
 /**
  * The amounts the summaries quote, from @kledg/law for the current year
@@ -185,6 +189,10 @@ const BOI_DAS2 = {
   label: `BOI-BIC-DECLA-30-70-20, §\u00a0140 (DAS2\u00a0: seuil de ${euros(das2Threshold(2024))} par an et par bénéficiaire depuis les revenus de 2024, ${euros(das2Threshold(2023))} avant)`,
   url: `${BOFIP}8661-PGP.html/identifiant=BOI-BIC-DECLA-30-70-20-20250212`,
 }
+const BOI_ONLINE_EXTENSION = {
+  label: 'BOI-BIC-DECLA-30-20-10, §\u00a0230 (pas de délai de télédéclaration pour les déclarations déposées avec la déclaration de résultat, hors 1330-CVAE et DECLOYER)',
+  url: `${BOFIP}2833-PGP.html/identifiant=BOI-BIC-DECLA-30-20-10-20260819`,
+}
 const CGI_54_QUATER = { label: 'CGI, art. 54 quater', url: `${LEGIFRANCE}LEGIARTI000021657803` }
 const CGI_ANN4_4J = { label: 'CGI, annexe IV, art. 4 J', url: `${LEGIFRANCE}LEGIARTI000051113363` }
 const CGI_ANN2_36 = { label: 'CGI, annexe II, art. 36', url: `${LEGIFRANCE}LEGIARTI000006293719` }
@@ -228,6 +236,7 @@ const FORM_1447_C = {
 }
 const CGI_1679_QUINQUIES = { label: 'CGI, art. 1679 quinquies', url: `${LEGIFRANCE}LEGIARTI000033812199` }
 const CGI_1478 = { label: 'CGI, art. 1478', url: `${LEGIFRANCE}LEGIARTI000053544711` }
+const CGI_ANN4_199_0 = { label: 'CGI, annexe IV, art. 199-0 (date limite de paiement prorogée au premier jour ouvrable suivant)', url: `${LEGIFRANCE}LEGIARTI000006301997` }
 const BOI_CFE_PAYMENT = { label: 'BOI-IF-CFE-40-10, § 110 (date limite de paiement du solde de CFE fixée au 15 décembre)', url: `${BOFIP}291-PGP.html/identifiant=BOI-IF-CFE-40-10-20240925` }
 const L223_26 = { label: 'Code de commerce, art. L223-26 (SARL)', url: `${LEGIFRANCE}LEGIARTI000048535091` }
 const L223_31 = { label: 'Code de commerce, art. L223-31 (EURL)', url: `${LEGIFRANCE}LEGIARTI000019291719` }
@@ -256,10 +265,14 @@ const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital
 // 50 beneficiaries and the end of the CVAE in 2030 (LF 2025 art. 62): no function; CFE 15 December is doctrine (BOI-IF-CFE-40-10)
 
 /** Sources of the dividend deadlines (lib/dividends): from the functions that give their days. */
+const CHANGE_FILING_SOURCES = changeFilingDeadline({ decidedOn: '2026-01-01' }).sources.map((s) => ({ label: s.label, url: s.url }))
+const CAPITAL_PAYUP_SOURCES = [...cashSharesPayUp({ origin: 'incorporation', startsOn: '2026-01-01' }).sources, ...cashSharesPayUp({ origin: 'increase', startsOn: '2026-01-01' }).sources]
+  .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+  .map((s) => ({ label: s.label, url: s.url }))
 const BENEFICIAL_OWNER_SOURCES = beneficialOwnerUpdateDeadline({ changedOn: '2026-01-01' }).sources.map((s) => ({ label: s.label, url: s.url }))
 const DIVIDEND_PAYMENT_SOURCES = (paymentDeadlineOf('2025-12-31')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
-const FORM_2777_SOURCES = form2777DueDate('2026-01').sources.map((s) => ({ label: s.label, url: s.url }))
-const IFU_SOURCES = ifuDueDate(2026).sources.map((s) => ({ label: s.label, url: s.url }))
+const FORM_2777_SOURCES = (form2777DueDateOf('2026-01')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
+const IFU_SOURCES = (ifuDueDateOf(2026)?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 
 export const RULES = {
   'tva-ca3': {
@@ -285,6 +298,14 @@ export const RULES = {
     summary:
       `Au réel simplifié, deux acomptes sont versés en juillet (${VAT_INSTALMENTS.july}\u00a0% de la TVA de l'exercice précédent) et en décembre (${VAT_INSTALMENTS.december}\u00a0%), à la même date que la CA3 du mois pour la société ; pour un exercice qui ne finit pas le 31 décembre, la déclaration annuelle les fixe selon le mois de son échéance (janvier, février, avril ou mai, les acomptes de juillet et de décembre de la même année ; juin à octobre, ceux de décembre et de juillet suivant ; novembre ou décembre, ceux de juillet et de décembre de l'année suivante). Pas d'acompte quand la TVA de l'exercice précédent est inférieure à ${euros(VAT_INSTALMENTS.thresholdCents)}. Aucun acompte après la fin du régime simplifié.`,
     sources: [CGI_287, CGI_ANN2_242_SEPTIES_A, BOI_TVA_RSI, RSI_ABOLISHED],
+  },
+  'taxes-vehicules': {
+    id: 'taxes-vehicules',
+    category: 'tva',
+    form: '3310-A',
+    summary:
+      "La société qui utilise des véhicules de tourisme pour son activité (voitures possédées ou louées, véhicule personnel du dirigeant dont elle rembourse les frais) déclare et paie les taxes annuelles sur leurs émissions de CO2 et de polluants d'une année civile en janvier de l'année suivante, sur l'annexe 3310-A (lignes 117 et 118) de la déclaration de TVA de décembre ou du 4e trimestre ; au régime simplifié, sur la CA12 de l'exercice (lignes 70B et 70C). Kledg l'affiche quand le registre des véhicules en compte un utilisé dans l'année, et porte les taxes calculées sur la déclaration.",
+    sources: [CIBS_D421_48, CIBS_A421_49, BOI_VEHICLE_TAXES],
   },
   'is-acompte': {
     id: 'is-acompte',
@@ -316,15 +337,30 @@ export const RULES = {
     form: '2067-SD',
     summary:
       "Le relevé détaillé des frais généraux 2067-SD (CGI art. 54 quater) accompagne la déclaration de résultat d'une société à l'impôt sur les sociétés, à la même date, quand l'une des catégories de l'article 4 J de l'annexe IV au CGI dépasse son seuil sur l'exercice : rémunérations des personnes les mieux payées (cinq, ou dix au-delà de 200 salariés), frais de voyage et de déplacement, véhicules et immeubles hors des locaux, cadeaux, réceptions. Le relevé porte aussi les montants de l'exercice précédent (CGI, annexe II, art. 36). Kledg l'affiche quand ses écritures et sa paie dépassent un seuil, ou ne suffisent pas à conclure ; la page Frais généraux le prépare.",
-    sources: [CGI_54_QUATER, CGI_ANN4_4J, CGI_ANN2_36],
+    sources: [CGI_54_QUATER, CGI_ANN4_4J, CGI_ANN2_36, BOI_ONLINE_EXTENSION],
+  },
+  '2062': {
+    id: '2062',
+    category: 'liasse',
+    form: '2062',
+    summary: `La société qui emprunte sans intermédiaire déclare chaque contrat de prêt conclu dans l'année civile (date, montant, durée, taux, prêteur) sur la déclaration 2062, avec sa déclaration de résultat, pour les contrats de l'année précédente. Sont dispensés les prêts d'un établissement de crédit et ceux de ${euros(loanContractThreshold({ concludedOn: toIsoDateUtc(todayUtc()) }).thresholdCents)} de principal au plus, sauf si plusieurs contrats de l'année dépassent ensemble ce montant. Le compte courant d'un associé se déclare une fois, à son ouverture. Kledg l'affiche quand le registre des prêts le rend dû, ou quand les écritures montrent un prêt que le registre ne dit pas ; la page Emprunts le prépare.`,
+    sources: [CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L, BOI_LOANS('§ 180 à 230')],
+  },
+  decloyer: {
+    id: 'decloyer',
+    category: 'liasse',
+    form: 'DECLOYER',
+    summary:
+      "La société qui loue des locaux professionnels au 1er janvier déclare, pour chacun, son identifiant, son adresse, le mode d'occupation et le loyer annuel hors charges et hors taxes de l'année (CGI art. 1498 bis). La déclaration se dépose en ligne uniquement, dans un dépôt DECLOYER distinct, à la date de la déclaration de résultat, avec 15 jours de plus pour le dépôt en ligne, chaque année même si rien n'a changé. Kledg l'affiche d'après les locaux enregistrés sur la page Locaux, qui la prépare.",
+    sources: [CGI_1498_BIS, CGI_ANN4_121_DC, BOI_TDFC_DECLOYER, BOI_DECLOYER_EXTENSION],
   },
   das2: {
     id: 'das2',
     category: 'liasse',
     form: 'DAS2',
     summary:
-      `La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire (CGI art. 240 et 241), au-delà de ${euros(das2Threshold(todayUtc().getUTCFullYear() - 1))} dans l'année civile (seuil de la doctrine, BOI-BIC-DECLA-30-70-20, § 140 : ces articles ne fixent aucun montant), se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de 15 € par bénéficiaire en cas de dépôt sur papier (CGI art. 1738, 2). Les sommes non déclarées entraînent une amende de 50 % de leur montant (CGI art. 1736, I, 1), sauf première infraction réparée avant la fin de l'année du dépôt. Une société à l'IS la dépose avec sa déclaration de résultat : le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, dans les trois mois de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. L'administration accorde 15 jours de plus pour le dépôt en ligne.`,
-    sources: [CGI_240, CGI_241, CGI_1736, CGI_1738, BOI_DAS2, DAS2_SPECS],
+      `La déclaration des honoraires, commissions, courtages, ristournes, vacations, gratifications, droits d'auteur et d'inventeur versés à un même bénéficiaire (CGI art. 240 et 241), au-delà de ${euros(das2Threshold(todayUtc().getUTCFullYear() - 1))} dans l'année civile (seuil de la doctrine, BOI-BIC-DECLA-30-70-20, § 140 : ces articles ne fixent aucun montant), se dépose en ligne uniquement : formulaire en ligne de l'espace professionnel jusqu'à 50 bénéficiaires, fichier ou DSN au-delà, sous peine d'une amende de 15 € par bénéficiaire en cas de dépôt sur papier (CGI art. 1738, 2). Les sommes non déclarées entraînent une amende de 50 % de leur montant (CGI art. 1736, I, 1), sauf première infraction réparée avant la fin de l'année du dépôt. Une société à l'IS la dépose avec sa déclaration de résultat : le deuxième jour ouvré qui suit le 1er mai pour un exercice clos le 31 décembre, dans les trois mois de la clôture sinon, au titre de l'année civile précédente. Les autres déclarants la déposent le deuxième jour ouvré qui suit le 1er mai. Le délai supplémentaire de 15 jours de la télédéclaration ne s'applique pas à elle\u00a0: parmi les déclarations dont la date suit celle de la déclaration de résultat, il ne vaut que pour la 1330-CVAE et la DECLOYER (BOI-BIC-DECLA-30-20-10, §\u00a0230).`,
+    sources: [CGI_240, CGI_241, CGI_1736, CGI_1738, BOI_DAS2, DAS2_SPECS, BOI_ONLINE_EXTENSION],
   },
   cvae: {
     id: 'cvae',
@@ -363,15 +399,15 @@ export const RULES = {
     category: 'cfe',
     form: 'CFE',
     summary:
-      "La cotisation foncière des entreprises (ou son solde après acompte) est exigible à partir du 1er décembre et payée au plus tard le 15 décembre, d'après l'avis disponible dans l'espace professionnel. Elle n'est pas due l'année de la création.",
-    sources: [CGI_1679_QUINQUIES, BOI_CFE_PAYMENT, CGI_1478],
+      "La cotisation foncière des entreprises (ou son solde après acompte) est exigible à partir du 1er décembre et payée au plus tard le 15 décembre, reporté au premier jour ouvrable suivant un samedi, un dimanche ou un jour férié, d'après l'avis disponible dans l'espace professionnel. Elle n'est pas due l'année de la création.",
+    sources: [CGI_1679_QUINQUIES, BOI_CFE_PAYMENT, CGI_ANN4_199_0, CGI_1478],
   },
   'cfe-1447c': {
     id: 'cfe-1447c',
     category: 'cfe',
     form: '1447-C-SD',
     summary:
-      "L'année de la création d'un établissement, la déclaration initiale de CFE 1447-C-SD est déposée avant le 1er janvier de l'année suivante, soit au plus tard le 31 décembre\u00a0: elle donne les éléments de la CFE de l'année suivante, qui ne porte pas sur l'année de création.",
+      "L'année de la création d'un établissement, la déclaration initiale de CFE 1447-C-SD est déposée avant le 1er janvier de l'année suivante, soit au plus tard le 31 décembre\u00a0: elle donne les éléments de la CFE de l'année suivante, qui ne porte pas sur l'année de création. Kledg la prévoit l'année de la création de la société et quand un local est pris dans une commune où la société n'avait pas d'établissement (page Locaux).",
     sources: [CGI_1477, FORM_1447_C, BOI_CFE_DECLA],
   },
   'cfe-1447m': {
@@ -379,7 +415,7 @@ export const RULES = {
     category: 'cfe',
     form: '1447-M-SD',
     summary:
-      "Quand un élément de la CFE change (surface des locaux, activité, exonération demandée), la déclaration modificative 1447-M-SD est déposée au plus tard le deuxième jour ouvré qui suit le 1er mai. Sans changement, rien à déposer.",
+      "Quand un élément de la CFE change (surface des locaux, activité, exonération demandée), la déclaration modificative 1447-M-SD est déposée au plus tard le deuxième jour ouvré qui suit le 1er mai. Sans changement, rien à déposer. Kledg la prévoit quand un local est pris ou quitté dans une commune où la société garde un établissement (page Locaux), ou quand le paramètre des changements de CFE est activé.",
     sources: [CGI_1477, BOI_CFE_DECLA],
   },
   'ts-releve': {
@@ -502,6 +538,13 @@ export const RULES = {
       "La société qui a payé des revenus de capitaux mobiliers dans l'année déclare, avant le 16 février de l'année suivante, l'identité et l'adresse de chaque bénéficiaire, les montants payés et les prélèvements opérés (imprimé fiscal unique, 2561), et en remet une copie à chaque bénéficiaire. Kledg prépare la déclaration et les copies.",
     sources: IFU_SOURCES,
   },
+  vigilance: {
+    id: 'vigilance',
+    category: 'juridique',
+    form: 'Attestations de vigilance',
+    summary: `Pour tout contrat de travaux ou de services d'au moins ${euros(vigilanceThreshold({ asOf: toIsoDateUtc(todayUtc()) }).thresholdCents)} hors taxes, la société se fait remettre par son sous-traitant ou son fournisseur, à la signature puis tous les six mois jusqu'à la fin du contrat, l'attestation de vigilance de l'URSSAF (de moins de six mois, dont elle vérifie l'authenticité) et, s'il doit être immatriculé, un extrait Kbis ou une preuve d'immatriculation. À défaut, elle est solidairement tenue des impôts et cotisations de celui qui travaille dissimulé. Kledg repère les fournisseurs qui atteignent le seuil sur douze mois dans les écritures et rappelle chaque renouvellement.`,
+    sources: [TRAVAIL_L8222_1, TRAVAIL_R8222_1, TRAVAIL_D8222_5, CSS_L243_15],
+  },
   'beneficiaires-effectifs': {
     id: 'beneficiaires-effectifs',
     category: 'juridique',
@@ -509,6 +552,30 @@ export const RULES = {
     summary:
       "Quand les bénéficiaires effectifs de la société changent (cession ou souscription d'actions, contrôle par d'autres moyens, changement de représentant légal faute de bénéficiaire au-delà du seuil), la société dépose une déclaration modificative au registre des bénéficiaires effectifs dans les trente jours du fait qui la rend nécessaire, par le guichet unique. Kledg déduit les bénéficiaires du registre des mouvements de titres et des contrôles indiqués, prépare le document d'information et ne dépose rien.",
     sources: BENEFICIAL_OWNER_SOURCES,
+  },
+  'modification-societe': {
+    id: 'modification-societe',
+    category: 'juridique',
+    form: 'Inscription modificative au RCS',
+    summary:
+      "Après un changement de président, un transfert du siège, une modification du capital, de la dénomination, de l'objet ou des statuts, la société publie une annonce légale dans un support habilité du département du siège, puis dépose sur le guichet unique, dans le mois de la décision, la décision, les statuts mis à jour et les pièces justificatives, pour l'inscription modificative au registre du commerce et des sociétés. Kledg prépare la décision, l'annonce et la liste des pièces ; il ne publie et ne dépose rien.",
+    sources: CHANGE_FILING_SOURCES,
+  },
+  'liberation-capital': {
+    id: 'liberation-capital',
+    category: 'juridique',
+    form: 'Libération du capital souscrit',
+    summary:
+      "Les actions souscrites en numéraire sont libérées d'au moins la moitié à la constitution, d'au moins le quart et de toute la prime lors d'une augmentation du capital ; le solde est appelé par le président et versé dans les cinq ans de l'immatriculation ou du jour où l'augmentation est devenue définitive. Kledg suit le capital non libéré, prépare les décisions d'appel et les écritures.",
+    sources: CAPITAL_PAYUP_SOURCES,
+  },
+  'cloture-periode': {
+    id: 'cloture-periode',
+    category: 'comptabilite',
+    form: 'Clôture des périodes',
+    summary:
+      "Une comptabilité tenue au moyen de systèmes informatisés met en œuvre, pour chaque période (le mois dans Kledg), une procédure de clôture qui fige la chronologie et garantit l'intangibilité des enregistrements, au plus tard avant l'expiration de la période suivante. Une opération qui se rattache à une période clôturée est enregistrée au premier jour de la période non encore clôturée, avec sa date d'origine. Kledg affiche chaque mois d'un exercice ouvert qui n'est pas encore clôturé ; le dernier mois se clôture avec l'exercice.",
+    sources: periodClosingDeadline({ nextPeriodEnd: '2026-02-28', closedOn: '2026-02-28' }).sources,
   },
 } as const satisfies Record<string, DeadlineRule>
 

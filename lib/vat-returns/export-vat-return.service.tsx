@@ -43,6 +43,28 @@ function vatReturnCsv(view: VatReturnView, companyName: string): string {
   if (acomptes) {
     rows.push([], ['Acomptes de l’année suivante', 'Base (ligne 57)', acomptes.nextBaseEuros, `Juillet (${acomptes.nextInstalments.find((i) => i.month === 7)?.percent ?? 0}\u00a0%)`, acomptes.nextJulyEuros, `Décembre (${acomptes.nextInstalments.find((i) => i.month === 12)?.percent ?? 0}\u00a0%)`, acomptes.nextDecemberEuros, acomptes.nextDue ? 'Dus' : acomptes.ruleUnknown ? 'Règle des acomptes inconnue de Kledg' : acomptes.regimeEnds ? 'Régime simplifié supprimé' : acomptes.exemptionThresholdEuros === null ? 'Pas d’acompte' : `Pas d’acompte, base sous ${formatCentsFr(acomptes.exemptionThresholdEuros * 100)}`])
   }
+  for (const notice of acomptes?.notices3514 ?? []) {
+    rows.push([`Avis d’acompte 3514 de ${notice.monthName}`, 'Ligne 01', notice.line01, 'Ligne 02', notice.line02, 'Ligne 03 à payer', notice.line03, 'Majoration de retard', notice.latePenalty])
+  }
+  const annex = view.computation?.annex
+  if (annex) {
+    rows.push([], [annex.form === '3310-A' ? `Annexe 3310-A, taxes ${annex.year} sur les véhicules` : `CA12, taxes ${annex.year} sur les véhicules`], ['Ligne', 'Case', 'Libellé', 'Montant comptable', 'Montant à déclarer (€)', 'Explication'])
+    for (const line of annex.lines) rows.push([line.line, line.box, line.label, books(line.amountCents), line.amount, line.hint])
+    if (annex.notComputed.length > 0) rows.push(['Véhicules sans tarif connu, non comptés', annex.notComputed.join(', ')])
+  }
+  const refund = view.computation?.refund3519
+  if (refund) {
+    rows.push(
+      [],
+      [refund.simulated ? 'Demande de remboursement 3519 (simulation sur tout le crédit)' : 'Demande de remboursement 3519'],
+      ['Crédit (ligne 25)', refund.creditEuros],
+      ['Case R (ligne 26)', refund.boxR],
+      ['Minimum', refund.thresholdEuros],
+      ['Recevable', refund.admissible ? 'Oui' : 'Non'],
+      ['Crédit reporté (ligne 27)', refund.carriedForwardEuros],
+      ['Quand', refund.timing],
+    )
+  }
   rows.push([], ['Contrôle', 'Résultat', 'Détail'])
   for (const check of view.checks) {
     rows.push([check.title, SEVERITY[check.severity], check.detail])

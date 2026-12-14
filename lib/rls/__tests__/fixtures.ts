@@ -552,6 +552,24 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('beneficial_owner_declarations'), companyId, effectiveOn: day('2026-01-01'), owners: [], declaredOn: day('2026-01-15') },
       })
       record('beneficial_owner_declarations', p, id('beneficial_owner_declarations'))
+      // A change of the company and the paying up of its capital (migration 20270221090000)
+      await prisma.companyChange.create({
+        data: { id: id('company_changes'), companyId, kind: 'name', decidedOn: day('2026-03-01'), effectiveOn: day('2026-03-01'), details: { name: 'Nouveau nom' }, previous: { name: 'Ancien nom' } },
+      })
+      record('company_changes', p, id('company_changes'))
+      await prisma.capitalSubscription.create({
+        data: { id: id('capital_subscriptions'), companyId, origin: 'incorporation', startsOn: day('2026-01-01'), nominal: 1_000, paidAtSubscription: 500 },
+      })
+      record('capital_subscriptions', p, id('capital_subscriptions'))
+      await prisma.capitalCall.create({
+        data: { id: id('capital_calls'), companyId, subscriptionId: id('capital_subscriptions'), decidedOn: day('2026-06-01'), amount: 500, payBy: day('2026-07-01') },
+      })
+      record('capital_calls', p, id('capital_calls'))
+      // The text of the statuts (migration 20270302090000)
+      await prisma.companyStatutes.create({
+        data: { id: id('company_statutes'), companyId, asOf: day('2026-01-01'), articles: [{ number: '1', title: 'Forme', text: 'Société par actions simplifiée.', clause: null }] },
+      })
+      record('company_statutes', p, id('company_statutes'))
       // Invitation of a member by email (migration 20261128090000)
       await prisma.companyInvitation.create({
         data: { id: id('company_invitations'), companyId, email: `invite-${p}@rls.test`, role: 'viewer', tokenHash: p.charCodeAt(0).toString(16).padStart(64, '0'), expiresAt: new Date('2099-01-01') },
@@ -566,6 +584,15 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
       const sha256 = p.charCodeAt(0).toString(16).padStart(64, '0')
       await prisma.receiptFile.create({ data: { id: id('receipt_files'), companyId, sha256, contentType: 'image/jpeg', size: 4, content: Buffer.from([0xff, 0xd8, 0xff, 0xe0]) } })
       record('receipt_files', p, id('receipt_files'))
+      // The register of loans (2062), a premises (DECLOYER) and the vigilance of a supplier with an attestation (migration 20270223090000)
+      await prisma.loan.create({ data: { id: id('loans'), companyId, kind: 'associate-current-account', lenderName: 'Associé', concludedOn: day('2026-02-01'), principal: 10_000, repayment: 'on-demand' } })
+      record('loans', p, id('loans'))
+      await prisma.premises.create({ data: { id: id('premises'), companyId, label: 'Bureau', street: '1 rue de la Paix', postalCode: '75002', city: 'Paris', occupancy: 'lease', startOn: day('2025-01-01') } })
+      record('premises', p, id('premises'))
+      await prisma.supplierVigilance.create({ data: { id: id('supplier_vigilances'), companyId, tiersId: id('tiers'), notConcerned: true } })
+      record('supplier_vigilances', p, id('supplier_vigilances'))
+      await prisma.vigilanceDocument.create({ data: { id: id('vigilance_documents'), companyId, tiersId: id('tiers'), kind: 'urssaf', issuedOn: day('2026-03-01'), fileId: id('receipt_files') } })
+      record('vigilance_documents', p, id('vigilance_documents'))
       await prisma.stagedReceipt.create({
         data: { id: id('staged_receipts'), companyId, fileId: id('receipt_files'), sha256, fileName: 'ticket.jpg', contentType: 'image/jpeg', size: 4, source: 'view', expiresAt: new Date('2099-01-01') },
       })

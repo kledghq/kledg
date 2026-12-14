@@ -221,7 +221,7 @@ const saveLocalTaxesTool = draftTool({
   name: 'save_local_taxes',
   title: 'Saisir l’avis de CFE et les ajustements de CVAE',
   summary:
-    'Records the data of the local taxes of a calendar year (docs/impots-locaux.md): the CFE avis (total, acompte, date of the avis, note; null removes it), the cotisation minimum of CFE of the commune (cfeMinimum, the floor of the plafonnement of CGI art. 1647 B sexies, IV; null removes it), the adjustments of the CVAE added value and the boxes of the CVAE forms the books do not give (cvaeBoxes: additionalTaxExempt for box M0 / J0, noValueAddedCap for box D0, exemptions and reduction for boxes G and H of the 1329-DEF, acompteExemptions and acompteReduction for those of each relevé 1329-AC; null or 0 removes an amount). Only the parts given change. Read the result with get_local_taxes.',
+    'Records the data of the local taxes of a calendar year (docs/impots-locaux.md): the CFE avis (total, acompte, base printed on the avis to check it against the band of the minimum base, date of the avis, note; null removes it), the cotisation minimum of CFE of the commune (cfeMinimum, the floor of the plafonnement of CGI art. 1647 B sexies, IV; null removes it), the adjustments of the CVAE added value and the boxes of the CVAE forms the books do not give (cvaeBoxes: additionalTaxExempt for box M0 / J0, noValueAddedCap for box D0, exemptions and reduction for boxes G and H of the 1329-DEF, acompteExemptions and acompteReduction for those of each relevé 1329-AC; null or 0 removes an amount). Only the parts given change. Read the result with get_local_taxes.',
   never: 'pays, files or books anything (prepare_cfe_entry prepares the entry as a draft).',
   amounts: 'euros',
   units: 'Dates as yyyy-mm-dd.',

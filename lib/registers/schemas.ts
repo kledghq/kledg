@@ -64,6 +64,8 @@ export const DecisionBodySchema = z.discriminatedUnion(
       nominalCents: centsField({ min: 1, negative: 'Indiquez la valeur nominale' }),
       premiumCents: centsField({ min: 0, negative: 'La prime ne peut pas être négative' }).default(0),
       means: z.enum(['cash', 'in-kind', 'reserves', 'debt']).default('cash'),
+      /** Part of the nominal of each new share paid up at the subscription (cash only); null: fully paid up. */
+      paidPerShareCents: centsField({ min: 0, negative: 'Le montant libéré ne peut pas être négatif' }).nullable().default(null),
       text: extraText,
     }),
     z.object({
@@ -74,7 +76,26 @@ export const DecisionBodySchema = z.discriminatedUnion(
       reason: z.enum(['losses', 'repayment']).default('losses'),
       text: extraText,
     }),
-    z.object({ kind: z.literal('president-appointment'), decidedOn, ...person, startsOn: calendarDay('Date de prise de fonctions invalide'), term: optionalText(200).transform((v) => v ?? null), remuneration: optionalText(1_000).transform((v) => v ?? null), text: extraText }),
+    z.object({
+      kind: z.literal('capital-call'),
+      decidedOn,
+      /** The président who calls the funds (C. com. L225-3 and L225-144 by L227-1, al. 3). */
+      presidentName: name('Indiquez le nom du président'),
+      amountCents: centsField({ min: 1, negative: 'Indiquez le montant appelé' }),
+      payBy: calendarDay('Date limite de versement invalide'),
+      text: extraText,
+    }),
+    z.object({
+      kind: z.literal('president-appointment'),
+      decidedOn,
+      ...person,
+      startsOn: calendarDay('Date de prise de fonctions invalide'),
+      term: optionalText(200).transform((v) => v ?? null),
+      remuneration: optionalText(1_000).transform((v) => v ?? null),
+      /** The président whose functions end with this appointment (a SAS has one président, C. com. L227-6). */
+      replaces: optionalText(200).transform((v) => v ?? null),
+      text: extraText,
+    }),
     z.object({ kind: z.literal('president-revocation'), decidedOn, ...person, endsOn: calendarDay('Date de fin de fonctions invalide'), reason: z.enum(['revocation', 'resignation', 'end-of-term', 'death']).default('resignation'), text: extraText }),
     z.object({
       kind: z.literal('regulated-agreement'),
@@ -86,7 +107,33 @@ export const DecisionBodySchema = z.discriminatedUnion(
       amountCents: centsField({ min: 0 }).nullable().default(null),
       text: extraText,
     }),
-    z.object({ kind: z.literal('seat-transfer'), decidedOn, newAddress: z.string({ error: 'Indiquez la nouvelle adresse' }).trim().min(1, 'Indiquez la nouvelle adresse').max(400), effectiveOn: calendarDay('Date du transfert invalide'), text: extraText }),
+    z.object({
+      kind: z.literal('seat-transfer'),
+      decidedOn,
+      newAddress: z.string({ error: 'Indiquez la nouvelle adresse' }).trim().min(1, 'Indiquez la nouvelle adresse').max(400),
+      effectiveOn: calendarDay('Date du transfert invalide'),
+      previousAddress: optionalText(400).transform((v) => v ?? null),
+      /** The président transfers the seat in France when the statuts allow it, subject to ratification (C. com. L225-36 by L227-1). */
+      decider: z.enum(['associates', 'president']).default('associates'),
+      presidentName: optionalText(200).transform((v) => v ?? null),
+      text: extraText,
+    }),
+    z.object({ kind: z.literal('name-change'), decidedOn, previousName: name('Indiquez l’ancienne dénomination'), newName: name('Indiquez la nouvelle dénomination'), effectiveOn: calendarDay('Date d’effet invalide'), text: extraText }),
+    z.object({
+      kind: z.literal('purpose-change'),
+      decidedOn,
+      newPurpose: z.string({ error: 'Indiquez le nouvel objet social' }).trim().min(1, 'Indiquez le nouvel objet social').max(4_000),
+      effectiveOn: calendarDay('Date d’effet invalide'),
+      text: extraText,
+    }),
+    z.object({
+      kind: z.literal('statutes-amendment'),
+      decidedOn,
+      articles: z.string({ error: 'Indiquez les articles modifiés' }).trim().min(1, 'Indiquez les articles modifiés').max(200),
+      description: z.string({ error: 'Décrivez la modification' }).trim().min(1, 'Décrivez la modification').max(4_000),
+      effectiveOn: calendarDay('Date d’effet invalide'),
+      text: extraText,
+    }),
     z.object({ kind: z.literal('share-transfer-approval'), decidedOn, transferor: name('Indiquez le cédant'), transferee: name('Indiquez le cessionnaire'), shares: shareCount('Indiquez le nombre d’actions'), text: extraText }),
     z.object({ kind: z.literal('other'), decidedOn, title: z.string({ error: 'Indiquez l’objet de la décision' }).trim().min(1, 'Indiquez l’objet de la décision').max(200), text: z.string({ error: 'Rédigez la décision' }).trim().min(1, 'Rédigez la décision').max(10_000) }),
   ],

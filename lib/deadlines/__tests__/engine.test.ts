@@ -74,6 +74,11 @@ function run(overrides: Partial<Omit<DeadlineInput, 'settings'>> & { settings?: 
     approvals: overrides.approvals,
     generalExpenses: overrides.generalExpenses,
     feesReturnYears: overrides.feesReturnYears,
+    loanReturnYears: overrides.loanReturnYears,
+    decloyerYears: overrides.decloyerYears,
+    vehicleTaxYears: overrides.vehicleTaxYears,
+    vigilance: overrides.vigilance,
+    periodLocks: overrides.periodLocks,
   })
 }
 
@@ -688,7 +693,10 @@ describe('relevé des frais généraux 2067 (CGI art. 54 quater)', () => {
     expect(ofRule(run(), '2067')).toEqual([])
     expect(ofRule(run({ generalExpenses: { [fy2025.id]: 'not-required' } }), '2067')).toEqual([])
     const due = byId(run({ generalExpenses: { [fy2025.id]: 'required' } }), '2067:2025-12-31')
-    expect(due).toMatchObject({ date: byId(run(), 'liasse:2025-12-31')?.date, extendedDate: '2026-05-20', form: '2067-SD', category: 'liasse', label: 'Relevé des frais généraux de l\'exercice clos le 31/12/2025' })
+    // Its date follows the results return's: no 15 days of online filing (BOI-BIC-DECLA-30-20-10, § 230)
+    expect(due).toMatchObject({ date: byId(run(), 'liasse:2025-12-31')?.date, form: '2067-SD', category: 'liasse', label: 'Relevé des frais généraux de l\'exercice clos le 31/12/2025' })
+    expect(due?.extendedDate).toBeUndefined()
+    expect(due?.note).toMatch(/§\s230/)
     expect(due?.condition).toBeUndefined()
     expect(byId(run({ generalExpenses: { [fy2025.id]: 'to-check' } }), '2067:2025-12-31')?.condition).toMatch(/article 4 J/)
     // Not at IS: no 2065, no relevé
@@ -700,13 +708,13 @@ describe('DAS2 and CVAE (on demand)', () => {
   it('files the DAS2 with the results return when the company says it pays fees', () => {
     expect(ofRule(run(), 'das2')).toEqual([])
     const das2 = byId(run({ settings: { das2: true } }), 'das2:2025')
-    // With the liasse, 15 more days online (DGFiP specifications: 5 May 2026 + 15 days).
-    expect(das2).toMatchObject({ date: '2026-05-05', extendedDate: '2026-05-20', form: 'DAS2', label: 'Déclaration des honoraires versés en 2025' })
+    // With the liasse, without the 15 days of online filing (BOI-BIC-DECLA-30-20-10, § 230: only the 1330-CVAE and the DECLOYER get them)
+    expect(das2).toMatchObject({ date: '2026-05-05', form: 'DAS2', label: 'Déclaration des honoraires versés en 2025' })
+    expect(das2?.extendedDate).toBeUndefined()
     expect(das2?.condition).toMatch(/2\s400\s€/) // feesReturnThreshold of @kledg/law
     // Non-calendar exercice: with the liasse, for the previous calendar year.
     expect(byId(run({ fiscalYears: [fy('2025-07-01', '2026-06-30')], settings: { das2: true } }), 'das2:2025')).toMatchObject({
       date: '2026-09-30',
-      extendedDate: '2026-10-15',
     })
   })
 
@@ -715,7 +723,8 @@ describe('DAS2 and CVAE (on demand)', () => {
     const notUnderIs: DeadlineCompany = { ...SAS, legalType: 'ASSOCIATION', corporateTaxRegime: null }
     expect(ofRule(run({ company: notUnderIs }), 'das2')).toEqual([])
     const das2 = byId(run({ company: notUnderIs, settings: { das2: true } }), 'das2:2025')
-    expect(das2).toMatchObject({ date: '2026-05-05', extendedDate: '2026-05-20', label: 'Déclaration des honoraires versés en 2025' })
+    expect(das2).toMatchObject({ date: '2026-05-05', label: 'Déclaration des honoraires versés en 2025' })
+    expect(das2?.extendedDate).toBeUndefined()
     // A non-calendar exercice changes nothing: the payments of the calendar year.
     expect(byId(run({ company: notUnderIs, fiscalYears: [fy('2025-07-01', '2026-06-30')], settings: { das2: true } }), 'das2:2025')?.date).toBe('2026-05-05')
   })
@@ -734,6 +743,45 @@ describe('DAS2 and CVAE (on demand)', () => {
 
   it('conditions the CVAE balance on the turnover under which the rate is nil (CGI art. 1586 quater, I, a; @kledg/law cvaeRate)', () => {
     expect(byId(run({ settings: { cvaeDue: true } }), 'cvae-solde:2025')?.condition).toBe("Chiffre d'affaires supérieur à 500 000 € hors taxes.")
+  })
+})
+
+describe('2062, DECLOYER and vigilance of suppliers', () => {
+  it('files the 2062 of the loans of the year with the results return, with no online extension (BOI-BIC-DECLA-30-20-10 § 230)', () => {
+    expect(ofRule(run(), '2062')).toEqual([])
+    expect(byId(run({ loanReturnYears: { 2025: 'required' } }), '2062:2025')).toMatchObject({ date: '2026-05-05', form: '2062', label: 'Déclaration des contrats de prêts conclus en 2025' })
+    expect(byId(run({ loanReturnYears: { 2025: 'required' } }), '2062:2025')?.extendedDate).toBeUndefined()
+    expect(byId(run({ loanReturnYears: { 2025: 'to-check' } }), '2062:2025')?.condition).toMatch(/registre des prêts/)
+    // Non-calendar exercice: with the liasse of the exercice closed in the next year
+    expect(byId(run({ fiscalYears: [fy('2025-07-01', '2026-06-30')], loanReturnYears: { 2025: 'required' } }), '2062:2025')?.date).toBe('2026-09-30')
+  })
+
+  it('files the DECLOYER of the premises rented on 1 January with the first results return of the year, 15 more days online', () => {
+    expect(ofRule(run(), 'decloyer')).toEqual([])
+    expect(byId(run({ decloyerYears: { 2026: 'required' } }), 'decloyer:2026')).toMatchObject({ date: '2026-05-05', extendedDate: '2026-05-20', form: 'DECLOYER' })
+  })
+
+  it('declares the vehicle taxes of a year with the CA3 filed in January, or the CA12 of the year (CIBS art. D. 421-48, A. 421-49)', () => {
+    expect(ofRule(run(), 'taxes-vehicules')).toEqual([])
+    // Normal regime: the annex 3310-A of the return of December 2025, filed in January 2026, on its day (not April)
+    const normal = run({ vehicleTaxYears: [2025] })
+    const vehicles = byId(normal, 'taxes-vehicules:2025')
+    expect(vehicles).toMatchObject({ category: 'tva', form: '3310-A' })
+    expect(vehicles?.date).toBe(byId(normal, 'tva-ca3:2025-12')?.date)
+    expect(vehicles?.date.slice(0, 7)).toBe('2026-01')
+    expect(vehicles?.label).toContain('annexe 3310-A de la déclaration de TVA de décembre 2025')
+    // Simplified regime, calendar exercice: with the CA12 of the year
+    const simplified = run({ company: { ...SAS, vatRegime: 'simplified' }, vehicleTaxYears: [2025] })
+    expect(byId(simplified, 'taxes-vehicules:2025')).toMatchObject({ form: 'CA12', date: byId(simplified, 'tva-ca12:2025')?.date })
+    // No VAT return (franchise): during January, its last day
+    expect(byId(run({ company: { ...SAS, vatRegime: 'franchise' }, vehicleTaxYears: [2025] }), 'taxes-vehicules:2025')).toMatchObject({ legalDate: '2026-01-31' })
+    expect(RULES['taxes-vehicules'].sources.map((s) => s.label)).toContain('CIBS, art. A. 421-49')
+  })
+
+  it('reminds each document of vigilance due, at its day', () => {
+    const deadlines = run({ vigilance: [{ tiersId: 't1', name: 'Durand', dueOn: '2026-09-01', missing: ['Attestation de vigilance URSSAF'] }] })
+    expect(byId(deadlines, 'vigilance:t1:2026-09-01')).toMatchObject({ date: '2026-09-01', form: 'Attestations de vigilance', label: 'Attestations de vigilance de Durand' })
+    expect(RULES.vigilance.sources.map((s) => s.label)).toContain('Code du travail, art. D8222-5')
   })
 })
 
@@ -867,7 +915,7 @@ describe('range and projection', () => {
   it('cites a source for every rule, with French text without dashes', () => {
     for (const rule of Object.values(RULES)) {
       expect(rule.sources.length, rule.id).toBeGreaterThan(0)
-      for (const source of rule.sources) expect(source.url, rule.id).toMatch(/^https:\/\/(www\.legifrance\.gouv\.fr|bofip\.impots\.gouv\.fr|www\.impots\.gouv\.fr)\//)
+      for (const source of rule.sources) expect(source.url, rule.id).toMatch(/^https:\/\/(www\.legifrance\.gouv\.fr|bofip\.impots\.gouv\.fr|www\.impots\.gouv\.fr|www\.anc\.gouv\.fr)\//)
       expect(rule.summary, rule.id).not.toMatch(/[–—]/)
       expect(rule.summary, rule.id).not.toMatch(/ :/)
     }
@@ -955,5 +1003,35 @@ describe('dates and periods read from @kledg/law', () => {
     expect(lawLiasseLegalDate('2026-12-31')).toBe('2027-05-04')
     expect(lawLiasseLegalDate('2026-06-30')).toBe('2026-09-30')
     expect(lawLiasseLegalDate('2014-12-31')).toBe('2015-05-05')
+  })
+})
+
+describe('closing of the periods (PCG art. 1031-4, periodClosingDeadline)', () => {
+  const open = (lockedThrough: string | null) => [{ fiscalYearId: 'fy-2026', startDate: '2026-01-01', endDate: '2026-12-31', lockedThrough }]
+
+  it('each month of an open year not closed yet, by the end of the next month; the last month closes with the year', () => {
+    const closings = ofRule(run({ periodLocks: open(null) }), 'cloture-periode')
+    expect(closings).toHaveLength(11)
+    expect(closings[0]).toMatchObject({ date: '2026-02-28', label: 'Clôture de la période de janvier 2026', category: 'comptabilite', form: 'Clôture des périodes' })
+    // November closes by 31 December; December has none (fiscal year closing)
+    expect(closings.at(-1)).toMatchObject({ date: '2026-12-31', label: 'Clôture de la période de novembre 2026' })
+    expect(RULES['cloture-periode'].sources[0].label).toContain('1031-4')
+  })
+
+  it('the months already closed are not listed; no deadline without the period locks', () => {
+    expect(dates(run({ periodLocks: open('2026-09-30') }), 'cloture-periode')).toEqual(['2026-11-30', '2026-12-31'])
+    expect(ofRule(run(), 'cloture-periode')).toEqual([])
+  })
+
+  it('says how the company closes its periods (automatic closing off by default)', () => {
+    expect(ofRule(run({ periodLocks: open(null) }), 'cloture-periode')[0].note).toMatch(/page Exercices/)
+    expect(ofRule(run({ periodLocks: open(null), settings: { periodAutoLock: 'monthly', periodAutoLockDelayDays: 10 } }), 'cloture-periode')[0].note).toMatch(/automatiquement 10 jours/)
+  })
+
+  it('a fiscal year starting mid-month: its first period runs to the end of that month', () => {
+    const closings = ofRule(run({ periodLocks: [{ fiscalYearId: 'fy-x', startDate: '2026-03-15', endDate: '2027-03-14', lockedThrough: null }], to: '2027-12-31' }), 'cloture-periode')
+    expect(closings[0]).toMatchObject({ label: 'Clôture de la période de mars 2026', date: '2026-04-30' })
+    // February 2027 closes by the end of the last period, 14 March 2027
+    expect(closings.at(-1)).toMatchObject({ label: 'Clôture de la période de février 2027', date: '2027-03-14' })
   })
 })

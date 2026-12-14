@@ -71,7 +71,9 @@ const inventory: YearEndInventory = {
   goodwillTests: [],
   currencies: [],
   conversionReversals: [],
-  totals: { dotationsCents: 1_234_567, reprisesCents: 0, transfersCents: 50_000, toAssess: 0, toCorrect: 0, goodwillToTest: 0, currenciesToConvert: 0 },
+  accruals: { items: [], skipped: [], sides: [], reversalsDue: [], sources: [] },
+  record: null,
+  totals: { dotationsCents: 1_234_567, reprisesCents: 0, transfersCents: 50_000, toAssess: 0, toCorrect: 0, goodwillToTest: 0, currenciesToConvert: 0, accrualsToPost: 0 },
 }
 
 beforeEach(() => {
@@ -85,6 +87,7 @@ describe('get_year_end_inventory', () => {
     expect(guard.require).toHaveBeenCalledWith('c1', { reports: ['read'] })
     expect(getYearEndInventory).toHaveBeenCalledWith('c1', 'fy26')
     expect(data.totals).toEqual({ dotationsToBook: 12_345.67, reprisesToBook: 0, grantTransfersToBook: 500, itemsToAssess: 0, entriesToCorrect: 0 })
+    expect(data.accruals).toEqual({ entries: [], invoices: [], notTaken: [], toReverse: [], sources: [] })
     expect(data.provisions).toEqual([
       expect.objectContaining({ id: 'p1', account: '1511', dotationAccount: '6815', repriseAccount: '7815', openingBalance: 0, requiredBalance: 12_345.67, toBook: 12_345.67, status: 'to_post', entry: null }),
     ])
