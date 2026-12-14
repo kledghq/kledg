@@ -73,6 +73,8 @@ export interface DsnContract {
 
 export interface DsnInput {
   month: string
+  /** Date the pay is paid (S21.G00.50.001), yyyy-mm-dd; null or absent: the last day of the month. */
+  paymentDate?: string | null
   test: boolean
   /** Order number of the declaration (S20.G00.05.004), unique for the company. */
   orderNumber: number
@@ -201,6 +203,8 @@ export function writeDsn(input: DsnInput): DsnOutput {
   const urssafTotalCents = sumOf(allLines.filter((l) => l.collector === 'urssaf').map((l) => l.employeeCents + l.employerCents))
   const pensionTotalCents = sumOf(allLines.filter((l) => l.collector === 'retraite').map((l) => l.employeeCents + l.employerCents))
   const withholdingTotalCents = sumOf(input.payslips.map((p) => p.payslip.withholdingCents))
+  // The solde of the taxe d'apprentissage of the previous year is declared with the DSN of April (C. trav. art. L6241-2).
+  if (input.month.endsWith('-04') && allLines.some((l) => l.key === 'taxe-apprentissage')) warnings.push('Taxe d’apprentissage : le solde de l’année précédente (0,09 % de la masse salariale) se déclare avec cette DSN d’avril, et Kledg ne le calcule pas encore.')
   if (allLines.some((l) => l.key === 'maladie' || l.key === 'allocations-familiales')) warnings.push('Maladie et allocations familiales : le bordereau déclare les assiettes des CTP 635 et 430, mais chaque salarié porte la cotisation entière sous les codes 075 et 074 ; vérifiez avec DSN-val la répartition avec les codes 907 et 102.')
   if (allLines.some((l) => l.collector === 'prevoyance')) warnings.push('Prévoyance des cadres : l’affiliation au contrat de prévoyance (blocs S21.G00.15 et S21.G00.70) et son versement ne sont pas écrits ; ajoutez-les avec votre organisme.')
 
@@ -315,7 +319,7 @@ export function writeDsn(input: DsnInput): DsnOutput {
     // Payment of the month.
     const transmitted = payslip.withholdingRateBp !== null && !payslip.notes.some((n) => n.includes('taux neutre'))
     put('S21.G00.50', [
-      ['001', last],
+      ['001', input.paymentDate ? dsnDate(input.paymentDate) : last],
       ['002', dsnAmount(payslip.taxableCents)],
       ['004', dsnAmount(payslip.netPayCents)],
       ['006', dsnRate(payslip.withholdingRateBp ?? 0)],
@@ -348,6 +352,9 @@ export function writeDsn(input: DsnInput): DsnOutput {
     if (item('indemnite-fin-cdd') > 0) put('S21.G00.52', [['001', BONUS.endOfContract], ['002', dsnAmount(item('indemnite-fin-cdd'))], ['006', number]])
     if (payslip.benefitsInKindCents > 0) put('S21.G00.54', [['001', BENEFIT_IN_KIND], ['002', dsnAmount(payslip.benefitsInKindCents)], ['005', number]])
     if (payslip.overtimeExemptCents > 0) put('S21.G00.58', [['001', first], ['002', last], ['003', NET_ELEMENT.exemptOvertime], ['004', dsnAmount(payslip.overtimeExemptCents)]])
+    // Montant net social, required for the month of the pay (CCH-14 of S21.G00.58.003).
+    if (payslip.socialNetCents !== null) put('S21.G00.58', [['001', first], ['002', last], ['003', NET_ELEMENT.netSocial], ['004', dsnAmount(payslip.socialNetCents)]])
+    else warnings.push(`${p.firstName} ${p.lastName} : montant net social (S21.G00.58 type 03) absent du bulletin ; recalculez le mois avant le dépôt.`)
 
     // Bases (S21.G00.78) and the individual contributions declared on each (S21.G00.81).
     const line = (key: string) => payslip.lines.find((l) => l.key === key)
@@ -376,7 +383,6 @@ export function writeDsn(input: DsnInput): DsnOutput {
         }
       }
     }
-    warnings.push(`${p.firstName} ${p.lastName} : montant net social (S21.G00.58 type 03) non déclaré, faute de règle dans @kledg/law ; ajoutez-le avant le dépôt.`)
   }
 
   out.push({ id: 'S90.G00.90.001', value: String(out.length + 2) }, { id: 'S90.G00.90.002', value: '1' })

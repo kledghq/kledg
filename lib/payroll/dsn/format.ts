@@ -88,5 +88,5 @@ export function centsFromDsnAmount(value: string | undefined): number | null {
   return m[1] ? -cents : cents
 }
 
-/** A rate in basis points to the DSN rate (percent, two decimals). */
-export const dsnRate = (bp: number) => (bp / 100).toFixed(2)
+/** A rate in basis points to the DSN rate: percent, two decimals, three for a rate finer than a basis point (CT, S21.G00.81.007). */
+export const dsnRate = (bp: number) => (bp / 100).toFixed(Number.isInteger(bp) ? 2 : 3)

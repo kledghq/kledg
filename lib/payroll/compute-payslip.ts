@@ -103,6 +103,8 @@ export interface PayslipContract {
   /** A corporate officer's office, as CSS art. L311-3 names it (required for kind corporate_officer). */
   office?: law.ManagerOffice
   executive: boolean
+  /** corporate_officer only: the company chose to pay the death cover of cadres for the officer (no obligation for a mandat social). */
+  officerDeathCover?: boolean
   /** yyyy-mm-dd */
   startDate: string
   endDate: string | null
@@ -186,6 +188,8 @@ export interface Payslip {
   withholdingRateBp: number
   /** Net pay before the prélèvement à la source. */
   netBeforeTaxCents: number
+  /** Montant net social (arrêté du 25 février 2016, art. 1, II), shown on the payslip and declared in DSN block S21.G00.58 type 03. */
+  socialNetCents: number
   benefitsInKindCents: number
   advanceCents: number
   /** Net pay of the overtime exempt of income tax this month (CGI art. 81 quater), declared in the DSN. */
@@ -210,6 +214,8 @@ function need<T>(result: Dated<T>, what: string): law.Applicable & T {
 }
 
 const fromPercent = (percent: number) => Math.round(percent * 100)
+/** A rate in percent as basis points, kept to three decimals (APEC: 0,024 % is 2,4 bp). */
+const bpOf = (percent: number) => Math.round(percent * 100_000) / 1_000
 const ofRate = (baseCents: number, rateBp: number) => Math.round((baseCents * rateBp) / 10_000)
 const sum = (values: number[]) => values.reduce((s, v) => s + v, 0)
 const isCents = (v: number) => Number.isInteger(v) && v >= 0
@@ -346,6 +352,10 @@ export function computePayslip(input: PayslipInput): Payslip {
   const csa = need(law.solidarityAutonomyContribution({ asOf, baseCents: gross }), 'de la contribution solidarité autonomie (CSS, art. L137-40)')
   add({ key: 'csa', label: 'Contribution solidarité autonomie', baseCents: gross, employeeRateBp: null, employerRateBp: csa.rateBp, employeeCents: 0, employerCents: csa.contributionCents, collector: 'urssaf', chargeAccount: '6451', version: csa.version, sources: csa.sources })
 
+  // Contribution au dialogue social, on the base of CSS art. L242-1 (C. trav. art. L2135-10, L2135-15-1, D2135-34).
+  const dialogue = need(law.dialogueSocialContribution({ asOf, baseCents: gross }), 'de la contribution au dialogue social (C. trav., art. D2135-34)')
+  add({ key: 'dialogue-social', label: 'Contribution au dialogue social', baseCents: gross, employeeRateBp: null, employerRateBp: dialogue.rateBp, employeeCents: 0, employerCents: dialogue.contributionCents, collector: 'urssaf', chargeAccount: '6451', version: dialogue.version, sources: dialogue.sources })
+
   const fnal = need(law.fnalContribution({ asOf, headcount: employer.headcount, cappedBaseCents: cappedBase, totalBaseCents: gross }), 'du FNAL (CCH, art. L813-5)')
   add({ key: 'fnal', label: 'FNAL', baseCents: fnal.baseCents, employeeRateBp: null, employerRateBp: fnal.rateBp, employeeCents: 0, employerCents: fnal.contributionCents, collector: 'urssaf', chargeAccount: '6451', variant: fnal.capped ? 'plafonne' : 'totalite', version: fnal.version, sources: fnal.sources })
 
@@ -356,26 +366,29 @@ export function computePayslip(input: PayslipInput): Payslip {
   // Unemployment insurance and AGS, collected by the URSSAF; none for a corporate officer (C. trav. art. L5422-13).
   if (officer) notes.push('Mandataire social sans contrat de travail : ni assurance chômage ni AGS (C. trav., art. L5422-13), ni réduction générale (CSS, art. L241-13).')
   const unemployment = officer ? null : need(law.unemploymentInsurance({ asOf, grossCents: gross, ceilingCents: ceiling }), 'de l’assurance chômage (C. trav., art. L5422-9)')
-  if (unemployment) add({ key: 'chomage', label: 'Assurance chômage', baseCents: unemployment.baseCents, employeeRateBp: null, employerRateBp: null, employeeCents: unemployment.employeeCents, employerCents: unemployment.employerCents, collector: 'urssaf', chargeAccount: '6454', version: unemployment.version, sources: unemployment.sources })
-  if (unemployment) add({ key: 'ags', label: 'AGS (garantie des salaires)', baseCents: unemployment.baseCents, employeeRateBp: null, employerRateBp: null, employeeCents: 0, employerCents: unemployment.agsCents, collector: 'urssaf', chargeAccount: '6454', version: unemployment.version, sources: unemployment.sources })
+  if (unemployment) add({ key: 'chomage', label: 'Assurance chômage', baseCents: unemployment.baseCents, employeeRateBp: unemployment.employeeRateBp || null, employerRateBp: unemployment.employerRateBp, employeeCents: unemployment.employeeCents, employerCents: unemployment.employerCents, collector: 'urssaf', chargeAccount: '6454', version: unemployment.version, sources: unemployment.sources })
+  if (unemployment) add({ key: 'ags', label: 'AGS (garantie des salaires)', baseCents: unemployment.baseCents, employeeRateBp: null, employerRateBp: unemployment.agsRateBp, employeeCents: 0, employerCents: unemployment.agsCents, collector: 'urssaf', chargeAccount: '6454', version: unemployment.version, sources: unemployment.sources })
 
   // AGIRC-ARRCO, on the ceiling of the month.
   const executive = contract.executive || officer
   const pension = need(law.complementaryPension({ asOf, grossCents: gross, executive, ceilingCents: ceiling }), 'de la retraite complémentaire AGIRC-ARRCO')
-  const pensionLine = (key: string, label: string, baseCents: number, pick: (s: law.ComplementaryPensionShare) => number) =>
-    add({ key, label, baseCents, employeeRateBp: null, employerRateBp: null, employeeCents: pick(pension.employee), employerCents: pick(pension.employer), collector: 'retraite', chargeAccount: '6453', version: pension.version, sources: pension.sources })
-  pensionLine('agirc-arrco-t1', 'Retraite complémentaire tranche 1', pension.tranche1BaseCents, (s) => s.tranche1Cents)
-  pensionLine('ceg-t1', 'Contribution d’équilibre général tranche 1', pension.tranche1BaseCents, (s) => s.cegTranche1Cents)
+  const pensionRates = need(law.complementaryPensionRates({ asOf }), 'des taux AGIRC-ARRCO')
+  const pensionLine = (key: string, label: string, baseCents: number, pick: (s: law.ComplementaryPensionShare) => number, rate: (s: law.ComplementaryPensionRateShare) => number) =>
+    add({ key, label, baseCents, employeeRateBp: bpOf(rate(pensionRates.employee)) || null, employerRateBp: bpOf(rate(pensionRates.employer)) || null, employeeCents: pick(pension.employee), employerCents: pick(pension.employer), collector: 'retraite', chargeAccount: '6453', version: pension.version, sources: pension.sources })
+  pensionLine('agirc-arrco-t1', 'Retraite complémentaire tranche 1', pension.tranche1BaseCents, (s) => s.tranche1Cents, (r) => r.tranche1Percent)
+  pensionLine('ceg-t1', 'Contribution d’équilibre général tranche 1', pension.tranche1BaseCents, (s) => s.cegTranche1Cents, (r) => r.cegTranche1Percent)
   if (pension.tranche2BaseCents > 0) {
-    pensionLine('agirc-arrco-t2', 'Retraite complémentaire tranche 2', pension.tranche2BaseCents, (s) => s.tranche2Cents)
-    pensionLine('ceg-t2', 'Contribution d’équilibre général tranche 2', pension.tranche2BaseCents, (s) => s.cegTranche2Cents)
+    pensionLine('agirc-arrco-t2', 'Retraite complémentaire tranche 2', pension.tranche2BaseCents, (s) => s.tranche2Cents, (r) => r.tranche2Percent)
+    pensionLine('ceg-t2', 'Contribution d’équilibre général tranche 2', pension.tranche2BaseCents, (s) => s.cegTranche2Cents, (r) => r.cegTranche2Percent)
   }
-  if (pension.employer.cetCents + pension.employee.cetCents > 0) pensionLine('cet', 'Contribution d’équilibre technique', pension.tranche1BaseCents + pension.tranche2BaseCents, (s) => s.cetCents)
-  if (pension.employer.apecCents + pension.employee.apecCents > 0) pensionLine('apec', 'APEC', pension.tranche1BaseCents + pension.tranche2BaseCents, (s) => s.apecCents)
+  if (pension.employer.cetCents + pension.employee.cetCents > 0) pensionLine('cet', 'Contribution d’équilibre technique', pension.tranche1BaseCents + pension.tranche2BaseCents, (s) => s.cetCents, (r) => r.cetPercent)
+  if (pension.employer.apecCents + pension.employee.apecCents > 0) pensionLine('apec', 'APEC', pension.tranche1BaseCents + pension.tranche2BaseCents, (s) => s.apecCents, (r) => r.apecPercent)
 
   // Death cover of cadres (1,50 % of tranche 1), and the forfait social it may bear (CSS art. L137-15, L137-16).
+  // Owed for a cadre employee (accord national interprofessionnel du 17 novembre 2017, art. 7); for a
+  // corporate officer, who has no employment contract, only when the company chose to pay it.
   let employerProvidentCents = 0
-  if (executive) {
+  if (officer ? contract.officerDeathCover === true : executive) {
     const cover = need(law.executiveDeathCover({ asOf, grossCents: gross, ceilingCents: ceiling }), 'de la prévoyance des cadres')
     employerProvidentCents = cover.employerCents
     add({ key: 'prevoyance-cadres', label: 'Prévoyance décès des cadres', baseCents: cover.baseCents, employeeRateBp: null, employerRateBp: fromPercent(cover.ratePercent), employeeCents: 0, employerCents: cover.employerCents, collector: 'prevoyance', chargeAccount: '6452', version: cover.version, sources: cover.sources })
@@ -392,7 +405,12 @@ export function computePayslip(input: PayslipInput): Payslip {
   const elevenOrMore = thresholds.thresholds.find((t) => t.measure === 'training_contribution')?.applies ?? false
   add({ key: 'formation', label: 'Contribution à la formation professionnelle', baseCents: training.baseCents, employeeRateBp: null, employerRateBp: fromPercent(training.ratePercent), employeeCents: 0, employerCents: training.contributionCents, collector: 'urssaf', chargeAccount: '6333', variant: elevenOrMore ? '11' : 'moins-11', version: training.version, sources: training.sources })
   const apprenticeship = need(law.apprenticeshipTax({ asOf, payCents: gross, headcount: employer.headcount }), 'de la taxe d’apprentissage')
-  add({ key: 'taxe-apprentissage', label: 'Taxe d’apprentissage', baseCents: apprenticeship.baseCents, employeeRateBp: null, employerRateBp: fromPercent(apprenticeship.ratePercent), employeeCents: 0, employerCents: apprenticeship.taxCents, collector: 'urssaf', chargeAccount: '6333', version: apprenticeship.version, sources: apprenticeship.sources })
+  // Each month the part principale (C. trav. art. L6241-2; DSN code 130); the solde is paid once a year, with the
+  // DSN of April of the next year, and is not computed here. Alsace-Moselle, not split, is not handled.
+  const apprenticeshipMonthCents = apprenticeship.mainPartCents ?? apprenticeship.taxCents
+  // The rate of the part principale, which the law package does not give: derived from its amount, to the basis point.
+  const apprenticeshipRateBp = apprenticeship.mainPartCents !== null && apprenticeship.baseCents > 0 ? Math.round((apprenticeship.mainPartCents * 10_000) / apprenticeship.baseCents) : fromPercent(apprenticeship.ratePercent)
+  add({ key: 'taxe-apprentissage', label: 'Taxe d’apprentissage, part principale', baseCents: apprenticeship.baseCents, employeeRateBp: null, employerRateBp: apprenticeshipRateBp, employeeCents: 0, employerCents: apprenticeshipMonthCents, collector: 'urssaf', chargeAccount: '6333', version: apprenticeship.version, sources: apprenticeship.sources })
   if (contract.kind === 'fixed_term') {
     const cpf = need(law.fixedTermTrainingContribution({ asOf, fixedTermPayCents: gross }), 'de la contribution CPF-CDD (C. trav., art. L6331-6)')
     add({ key: 'cpf-cdd', label: 'Contribution CPF des CDD', baseCents: cpf.baseCents, employeeRateBp: null, employerRateBp: fromPercent(cpf.ratePercent), employeeCents: 0, employerCents: cpf.contributionCents, collector: 'urssaf', chargeAccount: '6333', version: cpf.version, sources: cpf.sources })
@@ -468,6 +486,9 @@ export function computePayslip(input: PayslipInput): Payslip {
   const employerContributionsCents = sum(lines.map((l) => l.employerCents))
   const nonDeductibleCents = sum(lines.filter((l) => l.nonDeductible).map((l) => l.employeeCents))
   const netBeforeTaxCents = gross - employeeContributionsCents
+  // Montant net social: the gross (benefits in kind included) less the employee's social contributions; no subrogated
+  // daily allowances nor health cover payment in Kledg yet (arrêté du 25 février 2016, art. 1, II).
+  const socialNet = need(law.socialNetAmount({ asOf: monthEnd, grossCents: gross, employeeContributionsCents }), 'du montant net social (arrêté du 25 février 2016, art. 1)')
 
   // Income tax exemption of overtime (CGI art. 81 quater), within its yearly limit: the net pay of the hours
   // (their share of the net taxable pay before the exemption).
@@ -525,6 +546,7 @@ export function computePayslip(input: PayslipInput): Payslip {
     withholdingCents,
     withholdingRateBp,
     netBeforeTaxCents,
+    socialNetCents: socialNet.socialNetCents,
     benefitsInKindCents: elements.benefitInKindCents,
     advanceCents: elements.advanceCents,
     overtimeExemptCents,

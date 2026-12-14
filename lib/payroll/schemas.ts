@@ -41,6 +41,8 @@ const identity = {
 
 const contractFields = {
   executive: z.boolean(),
+  /** Mandat social only: the company pays the death cover of cadres for the officer. */
+  officerDeathCover: z.boolean(),
   monthlyGrossCents: centsField({ min: 0, negative: 'Le salaire brut ne peut pas être négatif' }),
   workingTimeShare: z.number({ error: 'Temps de travail invalide' }).gt(0, 'Temps de travail invalide').max(1, 'Le temps de travail est au plus un temps plein'),
   withholdingRateBp: basisPoints(4_300, 'Taux de prélèvement à la source invalide').nullable(),
@@ -67,6 +69,7 @@ export const CreateEmployeeBodySchema = z
       endDate: calendarDay('Date de fin invalide').nullable().default(null),
       ...contractFields,
       executive: contractFields.executive.default(false),
+      officerDeathCover: contractFields.officerDeathCover.default(false),
       workingTimeShare: contractFields.workingTimeShare.default(1),
       withholdingRateBp: contractFields.withholdingRateBp.default(null),
     }),
@@ -88,6 +91,7 @@ export const UpdateEmployeeBodySchema = z.object({
       endDate: optionalCalendarDay('Date de fin invalide'),
       endReason: pattern(/^[0-9]{3}$/, 'Motif de rupture invalide (code à trois chiffres de la norme DSN)'),
       executive: contractFields.executive.optional(),
+      officerDeathCover: contractFields.officerDeathCover.optional(),
       monthlyGrossCents: contractFields.monthlyGrossCents.optional(),
       workingTimeShare: contractFields.workingTimeShare.optional(),
       withholdingRateBp: contractFields.withholdingRateBp.optional(),
@@ -121,6 +125,8 @@ export const PayPeriodSettingsSchema = z.object({
   accidentRateBp: basisPoints(10_000, 'Taux AT/MP invalide'),
   mobilityRateBp: basisPoints(10_000, 'Taux de versement mobilité invalide').default(0),
   mobilityPopulation: z.number({ error: 'Population invalide' }).int('Population invalide').min(0, 'Population invalide').max(100_000_000, 'Population invalide').nullable().default(null),
+  /** Date the pay is paid (C. trav. art. R3243-1, 9°); null: the last day of the month. */
+  paymentDate: calendarDay('Date de paiement invalide').nullable().default(null),
 })
 export type PayPeriodSettings = z.infer<typeof PayPeriodSettingsSchema>
 
@@ -141,7 +147,19 @@ export type SavePayElementsBody = z.input<typeof SavePayElementsBodySchema>
 
 export const PayPeriodQuerySchema = z.object({ month: monthField })
 
-export const ComputePayPeriodBodySchema = z.object({ month: monthField, settings: PayPeriodSettingsSchema })
+export const ComputePayPeriodBodySchema = z
+  .object({ month: monthField, settings: PayPeriodSettingsSchema })
+  .refine((b) => b.settings.paymentDate === null || paymentDateFits(b.month, b.settings.paymentDate), {
+    message: 'La date de paiement tombe dans le mois de la paie ou dans le mois suivant.',
+    path: ['settings', 'paymentDate'],
+  })
+
+/** A pay is paid in its month or in the next one. */
+export function paymentDateFits(month: string, day: string): boolean {
+  const [y, m] = month.split('-').map(Number)
+  const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+  return day.slice(0, 7) === month || day.slice(0, 7) === next
+}
 export type ComputePayPeriodBody = z.input<typeof ComputePayPeriodBodySchema>
 
 export const MonthBodySchema = z.object({ month: monthField })

@@ -113,6 +113,7 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
   const [share, setShare] = React.useState(contract ? String(Math.round(contract.workingTimeShare * 100)) : '100')
   const [withholding, setWithholding] = React.useState(contract?.withholdingRateBp === null || !contract ? '' : rateInput(contract.withholdingRateBp))
   const [executive, setExecutive] = React.useState(contract?.executive ?? false)
+  const [deathCover, setDeathCover] = React.useState(contract?.officerDeathCover ?? false)
   const [idcc, setIdcc] = React.useState(contract?.idcc ?? '')
   const [pcsEse, setPcsEse] = React.useState(contract?.pcsEse ?? '')
   const [status, setStatus] = React.useState(contract?.conventionalStatus ?? '')
@@ -136,6 +137,7 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
               endDate: orNull(endDate),
               endReason: orNull(endReason),
               executive,
+              officerDeathCover: contract.kind === 'corporate_officer' ? deathCover : undefined,
               monthlyGrossCents: gross ?? 0,
               workingTimeShare: sharePercent / 100,
               withholdingRateBp,
@@ -200,7 +202,14 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
               <Field label="Motif de fin (code DSN)" htmlFor="edit-reason" optional hint="031 pour la fin d’un CDD, par exemple.">
                 <Input id="edit-reason" inputMode="numeric" value={endReason} onChange={(e) => setEndReason(e.target.value)} />
               </Field>
-              {contract.kind === 'corporate_officer' ? null : (
+              {contract.kind === 'corporate_officer' ? (
+                <div className="flex items-center gap-2 self-end pb-2">
+                  <Checkbox id="edit-death-cover" checked={deathCover} onCheckedChange={(c) => setDeathCover(c === true)} />
+                  <Label htmlFor="edit-death-cover" className="font-normal">
+                    Prévoyance décès des cadres payée par la société (1,50 % de la tranche 1, facultative pour un mandataire)
+                  </Label>
+                </div>
+              ) : (
                 <div className="flex items-center gap-2 self-end pb-2">
                   <Checkbox id="edit-executive" checked={executive} onCheckedChange={(c) => setExecutive(c === true)} />
                   <Label htmlFor="edit-executive" className="font-normal">
@@ -231,6 +240,7 @@ export function EmployeesCard({ companyId, canWrite, version, onChange }: { comp
   const [kind, setKind] = React.useState<ContractKind>('permanent')
   const officer = kind === 'corporate_officer'
   const [executive, setExecutive] = React.useState(false)
+  const [deathCover, setDeathCover] = React.useState(false)
   const [startDate, setStartDate] = React.useState('')
   const [endDate, setEndDate] = React.useState('')
   const [gross, setGross] = React.useState<number | null>(null)
@@ -247,7 +257,7 @@ export function EmployeesCard({ companyId, canWrite, version, onChange }: { comp
     if (!(sharePercent > 0 && sharePercent <= 100)) return void toast.error('Le temps de travail est un pourcentage du temps plein, entre 1 et 100.')
     setSaving(true)
     try {
-      const contract = { kind, executive: officer || executive, startDate, endDate: kind === 'fixed_term' && endDate ? endDate : null, monthlyGrossCents: gross ?? 0, workingTimeShare: officer ? 1 : sharePercent / 100, withholdingRateBp }
+      const contract = { kind, executive: officer || executive, officerDeathCover: officer && deathCover, startDate, endDate: kind === 'fixed_term' && endDate ? endDate : null, monthlyGrossCents: gross ?? 0, workingTimeShare: officer ? 1 : sharePercent / 100, withholdingRateBp }
       await sendJson(url, 'POST', { ...identityBody(form), contract }, SAVE_ERROR)
       toast.success(`${form.firstName} ${form.lastName} ajouté`)
       setForm(EMPTY_IDENTITY)
@@ -349,7 +359,15 @@ export function EmployeesCard({ companyId, canWrite, version, onChange }: { comp
               <Input id="pay-pas" inputMode="decimal" value={withholding} onChange={(e) => setWithholding(e.target.value)} />
             </Field>
             {officer ? (
-              <p className="text-muted-foreground text-sm sm:col-span-3">Assimilé salarié et cadre (CSS, art. L311-3)&nbsp;: ni assurance chômage, ni réduction générale, ni heures ou congés payés.</p>
+              <div className="space-y-2 sm:col-span-3">
+                <p className="text-muted-foreground text-sm">Assimilé salarié et cadre (CSS, art. L311-3)&nbsp;: ni assurance chômage, ni réduction générale, ni heures ou congés payés.</p>
+                <div className="flex items-center gap-2">
+                  <Checkbox id="pay-death-cover" checked={deathCover} onCheckedChange={(c) => setDeathCover(c === true)} />
+                  <Label htmlFor="pay-death-cover" className="font-normal">
+                    Prévoyance décès des cadres payée par la société (1,50 % de la tranche 1, facultative pour un mandataire)
+                  </Label>
+                </div>
+              </div>
             ) : (
               <div className="flex items-center gap-2 sm:col-span-3">
                 <Checkbox id="pay-executive" checked={executive} onCheckedChange={(c) => setExecutive(c === true)} />
