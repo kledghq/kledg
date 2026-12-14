@@ -30,7 +30,8 @@ describe('payslipLayout', () => {
       'Retraite',
       'Famille - Sécurité sociale',
       'Assurance chômage',
-      'Autres contributions dues par l’employeur',
+      'Apec',
+      'Autres charges dues par l’employeur',
       'CSG non imposable à l’impôt sur le revenu',
       'CSG/CRDS imposable à l’impôt sur le revenu',
     ])
@@ -41,8 +42,6 @@ describe('payslipLayout', () => {
       'Sécurité sociale déplafonnée',
       'Complémentaire Tranche 1',
       'Complémentaire Tranche 2',
-      'Chômage',
-      'APEC',
     ])
   })
 
@@ -66,9 +65,10 @@ describe('payslipLayout', () => {
     expect(t2.employerRateBp).toBe(1295 + 162 + 21)
   })
 
-  it('puts APEC under Assurance chômage, and the employer’s other contributions on one line without base nor rate', () => {
-    expect(row('chomage-apec')).toMatchObject({ baseCents: 600_000, employeeRateBp: 2.4, employerRateBp: 3.6 })
-    const other = row('autres-contributions')
+  it('puts Apec on its own row after Assurance chômage, and the employer’s other contributions on one line without base nor rate', () => {
+    expect(row('chomage').details.map((l) => l.key)).toEqual(['chomage', 'ags'])
+    expect(row('apec')).toMatchObject({ level: 'heading', baseCents: 600_000, employeeRateBp: 2.4, employerRateBp: 3.6 })
+    const other = row('autres-charges')
     expect(other).toMatchObject({ baseCents: null, employeeRateBp: null, employerRateBp: null, employeeCents: 0 })
     expect(other.details.map((l) => l.key)).toEqual(expect.arrayContaining(['fnal', 'csa', 'dialogue-social', 'formation', 'taxe-apprentissage']))
   })
@@ -78,12 +78,12 @@ describe('payslipLayout', () => {
     expect(row('csg-imposable').employeeRateBp).toBe(240 + 50)
   })
 
-  it('shows Assurance chômage as a single row for a non-cadre, and the reductions on their own row', () => {
+  it('leaves out Apec for a non-cadre, and the reductions on their own row', () => {
     const p = computePayslip({ month: '2026-03', contract: NON_CADRE, employer: EMPLOYER })
     const r = payslipLayout(p.lines)
     const chomage = r.find((x) => x.key === 'chomage')
     expect(chomage).toMatchObject({ level: 'heading', baseCents: 250_000 })
-    expect(r.some((x) => x.key === 'chomage-apec')).toBe(false)
+    expect(r.some((x) => x.key === 'apec')).toBe(false)
     expect(r.at(-1)?.key).toBe('allegements')
     expect(r.at(-1)?.employerCents).toBeLessThan(0)
     expect(sum(r, 'employerCents')).toBe(p.employerContributionsCents)

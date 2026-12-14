@@ -408,8 +408,8 @@ export function computePayslip(input: PayslipInput): Payslip {
   // Each month the part principale (C. trav. art. L6241-2; DSN code 130); the solde is paid once a year, with the
   // DSN of April of the next year, and is not computed here. Alsace-Moselle, not split, is not handled.
   const apprenticeshipMonthCents = apprenticeship.mainPartCents ?? apprenticeship.taxCents
-  // The rate of the part principale, which the law package does not give: derived from its amount, to the basis point.
-  const apprenticeshipRateBp = apprenticeship.mainPartCents !== null && apprenticeship.baseCents > 0 ? Math.round((apprenticeship.mainPartCents * 10_000) / apprenticeship.baseCents) : fromPercent(apprenticeship.ratePercent)
+  // The rate of the part principale, 0,59 % (art. L6241-2, I); the whole rate where the law does not split it.
+  const apprenticeshipRateBp = fromPercent(apprenticeship.mainPartRatePercent ?? apprenticeship.ratePercent)
   add({ key: 'taxe-apprentissage', label: 'Taxe d’apprentissage, part principale', baseCents: apprenticeship.baseCents, employeeRateBp: null, employerRateBp: apprenticeshipRateBp, employeeCents: 0, employerCents: apprenticeshipMonthCents, collector: 'urssaf', chargeAccount: '6333', version: apprenticeship.version, sources: apprenticeship.sources })
   if (contract.kind === 'fixed_term') {
     const cpf = need(law.fixedTermTrainingContribution({ asOf, fixedTermPayCents: gross }), 'de la contribution CPF-CDD (C. trav., art. L6331-6)')
