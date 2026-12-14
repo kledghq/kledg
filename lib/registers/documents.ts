@@ -106,37 +106,82 @@ export function transferOrder(view: RegistersView, movementId: string): Generate
   }
 }
 
-function ownersTable(p: OwnerPeriodView): Block {
-  return {
-    kind: 'table',
-    columns: ['Bénéficiaire effectif', 'Nature et étendue du contrôle', 'Depuis le', 'Nationalité'],
-    rows: p.owners.map((o) => [o.name, o.criteria.map((c) => c.text).join(' ; '), formatIsoDateFr(o.since), o.nationality ?? 'à compléter']),
-  }
+const toComplete = 'à compléter'
+
+/** The modalities of control of one owner, as the declaration asks them: capital, votes, other means, legal representative. */
+function modalitiesOf(owner: OwnerPeriodView['owners'][number]): string[][] {
+  const capital = owner.criteria.find((c) => c.kind === 'capital')
+  const votes = owner.criteria.find((c) => c.kind === 'votes')
+  const others = owner.criteria.filter((c) => c.kind === 'control')
+  const representative = owner.criteria.find((c) => c.kind === 'legal-representative')
+  const split = (c: { bp: number | null; directBp: number | null; indirectBp: number | null } | undefined) =>
+    c ? `${c.bp !== null ? pct(c.bp) : ''}${c.directBp !== null || c.indirectBp !== null ? ` (directe : ${pct(c.directBp ?? 0)}, indirecte : ${pct(c.indirectBp ?? 0)})` : ''}` : 'Non'
+  return [
+    ['Détention du capital', split(capital)],
+    ['Détention des droits de vote', votes ? `${split(votes)}${votes.controlsCompany === 'majority' ? ', majorité des droits de vote (contrôle au sens de l’article L. 233-16, II, 1° du Code de commerce)' : ''}` : 'Non'],
+    ['Contrôle par d’autres moyens', others.length > 0 ? others.map((c) => c.text).join(' ; ') : 'Non'],
+    ['Représentant légal (à défaut d’autre bénéficiaire effectif)', representative ? representative.text : 'Non'],
+  ]
 }
 
-/** What the declaration states, for the user to file through the guichet unique (R561-56). */
+/**
+ * The declaration of the beneficial owners laid out as the guichet unique
+ * asks it (CMF R561-56): the company declaring, then for each beneficial
+ * owner its identity (2°, a), the modalities of its control (2°, b) and the
+ * day it became a beneficial owner (2°, c), then the signature of the legal
+ * representative. Kledg prepares it; the company files it.
+ */
 export function beneficialOwnersDocument(view: RegistersView): GeneratedDocument {
   const bo = view.beneficialOwners
-  const blocks: Block[] = [
-    { kind: 'note', text: 'Document d’information préparé par Kledg. La déclaration (initiale ou modificative) est déposée par la société sur le guichet unique des formalités des entreprises : Kledg ne dépose rien.' },
-  ]
+  const c = view.company
   const current = bo.current
-  if (!current) blocks.push({ kind: 'paragraph', text: 'Aucun bénéficiaire effectif identifié : ouvrez le registre des mouvements de titres ou inscrivez la nomination du président.' })
+  const blocks: Block[] = [
+    { kind: 'note', text: 'Document préparé par Kledg pour la déclaration des bénéficiaires effectifs. La déclaration (initiale ou modificative) est déposée par la société sur le guichet unique des formalités des entreprises : Kledg ne dépose rien.' },
+    { kind: 'paragraph', text: `Type de déclaration : ${!current || current.initial ? 'déclaration initiale' : `déclaration modificative à la suite du changement du ${formatIsoDateFr(current.effectiveOn)}`}.` },
+    { kind: 'heading', text: '1. Société déclarante' },
+    {
+      kind: 'table',
+      columns: ['Rubrique', 'Information'],
+      rows: [
+        ['Dénomination', c.name],
+        ['Forme juridique', legalForm(c.legalType)],
+        ['Adresse du siège', c.address ?? toComplete],
+        ['Numéro unique d’identification (SIREN)', c.siren ? c.siren.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3') : toComplete],
+        ['Greffe d’immatriculation (RCS)', c.rcsCity ?? toComplete],
+      ],
+    },
+  ]
+  if (!current) blocks.push({ kind: 'paragraph', text: 'Aucun bénéficiaire effectif identifié : ouvrez le registre des mouvements de titres ou inscrivez la nomination du président.' })
   else {
-    blocks.push({ kind: 'heading', text: `Bénéficiaires effectifs depuis le ${formatIsoDateFr(current.effectiveOn)}` })
-    blocks.push(ownersTable(current))
-    if (current.fallback) blocks.push({ kind: 'paragraph', text: `Aucune personne physique ne détient plus de ${pct(bo.thresholdBp)} du capital ou des droits de vote ni ne contrôle la société par d’autres moyens : le représentant légal est déclaré comme bénéficiaire effectif.` })
+    current.owners.forEach((o, i) => {
+      const id = o.personId ? bo.identities[o.personId] : undefined
+      blocks.push({ kind: 'heading', text: `${i + 2}. Bénéficiaire effectif n° ${i + 1}` })
+      blocks.push({
+        kind: 'table',
+        columns: ['Rubrique', 'Information'],
+        rows: [
+          ['Nom de naissance', id?.lastName ?? o.name],
+          ['Nom d’usage', id?.usualName ?? ''],
+          ['Prénoms', id?.firstNames ?? toComplete],
+          ['Date de naissance', id?.birthDate ? formatIsoDateFr(id.birthDate) : toComplete],
+          ['Lieu de naissance', id?.birthPlace ?? toComplete],
+          ['Nationalité', o.nationality ?? toComplete],
+          ['Adresse personnelle', id?.address ?? toComplete],
+          ...modalitiesOf(o),
+          ['Date à laquelle la personne est devenue bénéficiaire effectif', formatIsoDateFr(o.since)],
+        ],
+      })
+    })
+    if (current.fallback) blocks.push({ kind: 'paragraph', text: `Aucune personne physique ne détient plus de ${pct(bo.thresholdBp)} du capital ou des droits de vote ni ne contrôle la société par d’autres moyens : le représentant légal est déclaré comme bénéficiaire effectif.` })
     if (current.gaps.length > 0) blocks.push({ kind: 'heading', text: 'À compléter avant le dépôt' }, { kind: 'list', items: current.gaps })
-    if (current.dueDate) blocks.push({ kind: 'paragraph', text: `Déclaration modificative à déposer au plus tard le ${formatIsoDateFr(current.dueDate)} (${bo.delayDays} jours après le changement)${current.declaredOn ? ` ; déposée le ${formatIsoDateFr(current.declaredOn)}` : ''}.` })
+    if (current.dueDate) blocks.push({ kind: 'paragraph', text: `Déclaration modificative à déposer au plus tard le ${formatIsoDateFr(current.dueDate)} (${bo.delayDays} jours après le changement)${current.declaredOn ? ` ; déposée le ${formatIsoDateFr(current.declaredOn)}` : ''}.` })
   }
-  blocks.push({ kind: 'heading', text: 'Informations à déclarer sur la société' }, { kind: 'list', items: bo.contents.company })
-  blocks.push({ kind: 'heading', text: 'Informations à déclarer sur chaque bénéficiaire effectif' }, { kind: 'list', items: bo.contents.owner })
   if (bo.controls.length > 0) {
     blocks.push({ kind: 'heading', text: 'Éléments indiqués par la société' })
     blocks.push({
       kind: 'table',
       columns: ['Personne', 'Critère', 'Précision', 'Période'],
-      rows: bo.controls.map((c) => [c.person.name, CONTROL_LABELS[c.criterion], c.percentBp !== null ? pct(c.percentBp) : (c.description ?? c.nationality ?? ''), `du ${formatIsoDateFr(c.startedOn)}${c.endedOn ? ` au ${formatIsoDateFr(c.endedOn)}` : ''}`]),
+      rows: bo.controls.map((ctl) => [ctl.person.name, CONTROL_LABELS[ctl.criterion], ctl.percentBp !== null ? pct(ctl.percentBp) : (ctl.description ?? ctl.nationality ?? ''), `du ${formatIsoDateFr(ctl.startedOn)}${ctl.endedOn ? ` au ${formatIsoDateFr(ctl.endedOn)}` : ''}`]),
     })
   }
   if (bo.history.length > 1) {
@@ -147,9 +192,15 @@ export function beneficialOwnersDocument(view: RegistersView): GeneratedDocument
       rows: bo.history.map((p) => [formatIsoDateFr(p.effectiveOn), p.owners.map((o) => o.name).join(', '), p.dueDate ? formatIsoDateFr(p.dueDate) : 'déclaration initiale', p.declaredOn ? formatIsoDateFr(p.declaredOn) : '']),
     })
   }
+  const representative = current?.owners.find((o) => o.criteria.some((cr) => cr.kind === 'legal-representative'))
+  blocks.push({
+    kind: 'paragraph',
+    text: 'Le représentant légal soussigné certifie l’exactitude des informations ci-dessus, recueillies conformément à l’article R. 561-56 du Code monétaire et financier.',
+  })
+  blocks.push({ kind: 'signatures', place: null, date: formatIsoDateFr(view.today), signers: [{ name: representative?.name ?? '', role: 'Représentant légal' }] })
   return {
     header: headerOf(view),
-    title: 'Bénéficiaires effectifs',
+    title: 'Déclaration des bénéficiaires effectifs',
     subtitle: `Situation au ${formatIsoDateFr(view.today)}`,
     blocks,
     footer: `${view.company.name}, bénéficiaires effectifs`,

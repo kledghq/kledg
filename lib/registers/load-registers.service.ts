@@ -31,6 +31,18 @@ export interface RegistersCompany {
   shareCapitalCents: number | null
   nominalCents: number | null
   totalShares: number | null
+  /** City of the greffe (Company.rcsCity), null when not recorded. */
+  rcsCity: string | null
+}
+
+/** Identity of a beneficial owner, for the declaration (CMF R561-56, 2°, a). */
+export interface OwnerIdentity {
+  lastName: string
+  usualName: string | null
+  firstNames: string
+  birthDate: string | null
+  birthPlace: string | null
+  address: string | null
 }
 
 export interface MovementView extends MovementRow {
@@ -112,6 +124,8 @@ export interface RegistersView {
     delayDays: number
     current: OwnerPeriodView | null
     history: OwnerPeriodView[]
+    /** Identity of the persons named in the history, by person id. */
+    identities: Record<string, OwnerIdentity>
     controls: ControlRow[]
     contents: { company: string[]; owner: string[] }
   }
@@ -172,9 +186,9 @@ function accountsOf(movements: readonly MovementRow[], holders: readonly HolderR
 export async function loadRegisters(companyId: string, options: { now?: Date } = {}): Promise<RegistersView> {
   const today = todayParis(options.now)
   const [company, data, persons, approvals, distributions] = await Promise.all([
-    prisma.company.findUnique({ where: { id: companyId }, select: { id: true, name: true, siren: true, legalType: true, shareCapital: true, shareNominalValue: true, totalShares: true, address: { select: { street: true, street2: true, postalCode: true, city: true, country: true } } } }),
+    prisma.company.findUnique({ where: { id: companyId }, select: { id: true, name: true, siren: true, legalType: true, rcsCity: true, shareCapital: true, shareNominalValue: true, totalShares: true, address: { select: { street: true, street2: true, postalCode: true, city: true, country: true } } } }),
     loadRegisterData(prisma, companyId, today),
-    prisma.person.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' }, take: 500, select: { id: true, firstName: true, name: true, usualName: true } }),
+    prisma.person.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' }, take: 500, select: { id: true, firstName: true, name: true, usualName: true, birthDate: true, birthCity: true, birthDepartment: true, birthCountry: true, address: { select: { street: true, street2: true, postalCode: true, city: true, country: true } } } }),
     prisma.accountsApproval.findMany({ where: { companyId, approvedOn: { not: null } }, take: 200, select: { fiscalYearId: true, approvedOn: true, fiscalYear: { select: { year: true } } } }),
     prisma.dividendDistribution.findMany({ where: { companyId }, orderBy: { decidedOn: 'asc' }, take: 500, select: { id: true, decidedOn: true, totalAmount: true, fiscalYear: { select: { year: true } } } }),
   ])
@@ -189,6 +203,7 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
     shareCapitalCents: cents(company.shareCapital),
     nominalCents: cents(company.shareNominalValue),
     totalShares: company.totalShares,
+    rcsCity: company.rcsCity,
   }
   const { movements, holders, decisions } = data
   const names = new Map(holders.map((h) => [h.id, h.name]))
@@ -216,6 +231,14 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
     const state: DeclarationState = initial ? 'initial' : p.declaredOn ? 'declared' : dueDate !== null && dueDate < today ? 'late' : 'due'
     return { effectiveOn: p.effectiveOn, endsOn: p.endsOn, owners: p.owners, fallback: p.fallback, gaps: p.gaps, initial, dueDate, declaredOn: p.declaredOn, declarationNote: p.declarationNote, state }
   })
+
+  const ownerIds = new Set(history.flatMap((p) => p.owners.flatMap((o) => (o.personId ? [o.personId] : []))))
+  const identities: Record<string, OwnerIdentity> = {}
+  for (const p of persons) {
+    if (!ownerIds.has(p.id)) continue
+    const birthPlace = [p.birthCity, p.birthDepartment ? `(${p.birthDepartment})` : null, p.birthCountry && p.birthCountry !== 'FR' ? p.birthCountry : null].filter(Boolean).join(' ') || null
+    identities[p.id] = { lastName: p.name, usualName: p.usualName || null, firstNames: p.firstName, birthDate: calendarDayOf(p.birthDate), birthPlace, address: addressText(p.address) }
+  }
 
   // Register of decisions
   const lastDecision = decisions[decisions.length - 1]?.id
@@ -293,6 +316,7 @@ export async function loadRegisters(companyId: string, options: { now?: Date } =
       delayDays: beneficialOwnerUpdateDeadline({ changedOn: today }).days,
       current: history[history.length - 1] ?? null,
       history,
+      identities,
       controls: data.controls,
       contents: { company: contents.company, owner: contents.owner },
     },

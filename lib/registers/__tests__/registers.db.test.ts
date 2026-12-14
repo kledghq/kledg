@@ -401,6 +401,12 @@ describe.skipIf(!available)('legal registers of a SASU (PostgreSQL)', () => {
     const owners = await pdfText(await file('owner', 'document=beneficial-owners'))
     expect(owners).toMatch(/Kledg ne dépose rien/)
     expect(owners).toMatch(/Dan Petit/)
+    // Laid out as the declaration: the company, then each owner with identity and modalities of control
+    expect(owners).toMatch(/Société déclarante/)
+    expect(owners).toMatch(/Bénéficiaire effectif n° 1/)
+    expect(owners).toMatch(/Contrôle par d’autres moyens/)
+    expect(owners).toMatch(/02\/04\/1980/)
+    expect(owners).toMatch(/Lyon/)
     const decisions = await pdfText(await file('owner', 'document=decisions'))
     expect(decisions).toMatch(/Décision n° 1 du 01\/03\/2024 : Nomination du président/)
     expect(decisions).toMatch(/Décision n° 3 du 15\/06\/2026/)
