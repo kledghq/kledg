@@ -180,7 +180,7 @@ describe('Paie du mois', () => {
     await user.type(screen.getByLabelText('Heures au-delà de la durée du contrat, par semaine'), '4 ; 2,5')
     await user.type(screen.getByLabelText('Prime'), '200')
     await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
-    expect(bodyOf((url) => url.endsWith('/payroll/elements'))).toEqual({ month: '2026-03', contractId: 'k1', elements: { ...ELEMENTS, absenceHours: 7, weeklyOvertimeHours: [4, 2.5], bonusCents: 20_000 } })
+    expect(bodyOf((url) => url.endsWith('/payroll/elements'))).toEqual({ month: '2026-03', contractId: 'k1', elements: { ...ELEMENTS, meals: null, absenceHours: 7, weeklyOvertimeHours: [4, 2.5], bonusCents: 20_000 } })
   })
 
   it('closes the month only once its DSN is exported, after a confirmation', async () => {

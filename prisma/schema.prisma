@@ -3640,6 +3640,8 @@ model EmploymentContract {
   endNotifiedOn      DateTime? @db.Date
   /// Dernier jour travaillé et payé au salaire habituel (S21.G00.62.006); null: the end date.
   lastPaidDay        DateTime? @db.Date
+  /// Permanent benefits in kind valued under the arrêté du 25 février 2025: { housing: { rooms }, vehicle: {...}, ntic: {...} }.
+  benefits           Json?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -3658,31 +3660,38 @@ model EmploymentContract {
 /// (contact, organisms it pays) and the headcounts of the five previous
 /// years (CSS art. L130-1, II).
 model PayrollSettings {
-  id                     String   @id @default(cuid())
-  companyId              String   @unique
+  id                        String    @id @default(cuid())
+  companyId                 String    @unique
   /// Establishment declared (S21.G00.11); null: the main one.
-  establishmentId        String?
-  contactName            String?
-  contactEmail           String?
-  contactPhone           String?
+  establishmentId           String?
+  contactName               String?
+  contactEmail              String?
+  contactPhone              String?
   /// SIRET of the URSSAF the contributions are paid to (S21.G00.20.001).
-  urssafId               String?
+  urssafId                  String?
   /// SIRET of the AGIRC-ARRCO group the pension institution belongs to (S21.G00.20.001).
-  pensionId              String?
+  pensionId                 String?
   /// IBAN debited for the payments the DSN orders (S21.G00.20.004).
-  paymentIban            String?
+  paymentIban               String?
   /// Code risque accident du travail of the establishment (S21.G00.40.040, table RAT).
-  accidentRiskCode       String?
+  accidentRiskCode          String?
+  /// Day the compte AT/MP was opened on net-entreprises.fr (CSS art. D242-6-2); null: not yet.
+  accidentAccountOpenedOn   DateTime? @db.Date
+  /// Work-accident rate last notified through the compte AT/MP, in basis points, and the day it applies from (CSS art. L242-5).
+  notifiedAccidentRateBp    Int?
+  notifiedAccidentRateFrom  DateTime? @db.Date
+  /// Forecast rates (basis points) that revalue the amounts of the arrêté du 25 février 2025 on benefits in kind, one per year from 2026 (art. 8).
+  benefitRevaluationRatesBp Int[]     @default([])
   /// INSEE code of the commune of the establishment, for the versement mobilité (S21.G00.23.006, S21.G00.81.005).
-  establishmentInseeCode String?
+  establishmentInseeCode    String?
   /// Death cover of cadres: reference of the contract and code of the insurer (S21.G00.15.001, .002), delegate when the insurer gives one (.003).
-  deathCoverContractRef  String?
-  deathCoverInsurerCode  String?
-  deathCoverDelegateCode String?
+  deathCoverContractRef     String?
+  deathCoverInsurerCode     String?
+  deathCoverDelegateCode    String?
   /// Annual headcounts of the five previous calendar years, most recent first.
-  previousHeadcounts     Int[]    @default([])
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
+  previousHeadcounts        Int[]     @default([])
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
 
   company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   establishment Establishment? @relation(fields: [establishmentId], references: [id], onDelete: SetNull)
@@ -3745,6 +3754,8 @@ model PayElement {
   weeklyOvertime   Json     @default("[]")
   bonus            Decimal  @default(0) @db.Decimal(15, 2)
   benefitInKind    Decimal  @default(0) @db.Decimal(15, 2)
+  /// Meals provided in the month, valued under the arrêté du 25 février 2025, art. 1: { count, contributionPerMealCents, canteen }.
+  meals            Json?
   /// Advance paid during the month, deducted from the net pay.
   advance          Decimal  @default(0) @db.Decimal(15, 2)
   leaveDaysTaken   Decimal  @default(0) @db.Decimal(5, 2)

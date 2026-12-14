@@ -370,6 +370,11 @@ export interface DeadlineInput {
    */
   dsnMonths?: Array<{ month: string; headcount: number; paymentDate: string | null; computed: boolean }>
   /**
+   * Signalements d'évènement of the DSN not exported yet (lib/payroll): a work stoppage, an early return or the end
+   * of a contract, with the last day to send it that @kledg/law gives (CSS art. R133-14, II).
+   */
+  dsnEvents?: Array<{ key: string; label: string; deadline: string; shortDeadline: boolean }>
+  /**
    * The e-invoicing reform (lib/e-invoicing): the days reception and
    * issuance become mandatory, and the e-reporting periods once in force.
    */
@@ -1830,6 +1835,24 @@ function dsnDeadlines(input: DeadlineInput): Candidate[] {
   })
 }
 
+/**
+ * Each signalement d'évènement of the DSN recorded and not exported yet, on the day lib/payroll computed with
+ * workStoppageReportDeadline, earlyReturnReportDeadline or endOfContractReportDeadline of @kledg/law (already a
+ * working day: 5 jours ouvrés, or the monthly DSN deadline). It leaves the calendar once exported.
+ */
+function dsnEventDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.dsnEvents ?? []).map((e) => ({
+    key: e.key,
+    ruleId: 'dsn-signalement' as const,
+    legalDate: e.deadline,
+    date: e.deadline,
+    label: e.label,
+    note: e.shortDeadline
+      ? 'Cinq jours ouvrés : exportez le signalement sur la page DSN, contrôlez-le avec DSN-val et déposez-le sur net-entreprises.fr.'
+      : 'Avec la DSN mensuelle du mois : exportez le signalement sur la page DSN au plus tard avec elle.',
+  }))
+}
+
 // ------------------------------------------------------------ period closing
 
 /**
@@ -2021,6 +2044,7 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...trainingDeadlines(input, spans),
     ...payrollTaxDeadlines(input),
     ...dsnDeadlines(input),
+    ...dsnEventDeadlines(input),
     ...dividendDeadlines(input),
     ...eInvoicingDeadlines(input),
     ...beneficialOwnerDeadlines(input),

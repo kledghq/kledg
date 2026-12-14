@@ -18,6 +18,7 @@ import { sendJson, useJson } from '@/components/features/year-end/shared'
 import { downloadFile } from '@/components/features/reports/download-file'
 import { ACCIDENT_REASONS, NOTICE_TYPES, RETURN_REASONS, STOPPAGE_REASONS } from '@/lib/payroll/dsn/codes'
 import type { ContractEndView, SignalKind, SignalSent, WorkStoppageView } from '@/lib/payroll/dsn/dsn-events.service'
+import type { EventDeadlineView } from '@/lib/payroll/dsn/deadline'
 import type { EmployeeView } from '@/lib/payroll/manage-employees.service'
 import { LOAD_ERROR } from './payroll-format'
 
@@ -26,7 +27,24 @@ const SAVE_ERROR = 'L’arrêt n’a pas été enregistré. Réessayez dans un i
 
 const SIGNAL_TYPES: Record<SignalSent['type'], string> = { normal: 'Signalé', replace: 'Remplacé', cancel: 'Annulé' }
 
-function SignalBadge({ sent }: { sent: SignalSent | null }) {
+function SignalBadge({ sent, deadline }: { sent: SignalSent | null; deadline?: EventDeadlineView | null }) {
+  if (!sent && deadline)
+    return (
+      <div className="space-y-1">
+        <Badge variant="warning">
+          À signaler avant le <DateDisplay value={deadline.deadline} />
+        </Badge>
+        <p className="text-muted-foreground text-xs">
+          {deadline.shortDeadline ? '5 jours ouvrés (CSS, art. R133-14).' : 'Avec la DSN mensuelle du mois (CSS, art. R133-14).'}
+          {deadline.previousMonthDsnDeadline ? (
+            <>
+              {' '}
+              La DSN du mois précédent est due au plus tard le <DateDisplay value={deadline.previousMonthDsnDeadline} />.
+            </>
+          ) : null}
+        </p>
+      </div>
+    )
   if (!sent) return <Badge variant="warning">À signaler</Badge>
   return (
     <Badge variant={sent.type === 'cancel' ? 'muted' : 'success'}>
@@ -296,11 +314,11 @@ export function DsnEventsCard({ companyId }: { companyId: string }) {
                           ) : null}
                         </TableCell>
                         <TableCell className="space-y-1">
-                          <SignalBadge sent={s.stoppageSignal} />
+                          <SignalBadge sent={s.stoppageSignal} deadline={s.stoppageDeadline} />
                           {s.earlyReturn ? (
                             <div>
                               <span className="text-muted-foreground text-xs">Reprise&nbsp;: </span>
-                              <SignalBadge sent={s.returnSignal} />
+                              <SignalBadge sent={s.returnSignal} deadline={s.returnDeadline} />
                             </div>
                           ) : null}
                         </TableCell>
@@ -360,7 +378,16 @@ export function DsnEventsCard({ companyId }: { companyId: string }) {
                           <DateDisplay value={c.endDate} />
                         </TableCell>
                         <TableCell>{c.noticeType ? NOTICE_TYPES[c.noticeType] ?? c.noticeType : <span className="text-warning text-xs">À renseigner dans la fiche du salarié</span>}</TableCell>
-                        <TableCell>{c.payComputed ? <SignalBadge sent={c.signal} /> : <span className="text-muted-foreground text-xs">Calculez la paie du mois de la fin</span>}</TableCell>
+                        <TableCell>{c.payComputed ? <SignalBadge sent={c.signal} deadline={c.deadline} /> : (
+                            <span className="text-muted-foreground text-xs">
+                              Calculez la paie du mois de la fin
+                              {c.deadline && !c.signal ? (
+                                <>
+                                  , à signaler avant le <DateDisplay value={c.deadline.deadline} />
+                                </>
+                              ) : null}
+                            </span>
+                          )}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex flex-wrap justify-end gap-1">
                             {c.payComputed ? (

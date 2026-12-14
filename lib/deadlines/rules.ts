@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, dsnDeadline } from '@kledg/law'
+import { beneficialOwnerUpdateDeadline, cashSharesPayUp, changeFilingDeadline, accountsApprovalRegime, accountsFilingRules, ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxReturnDueRules, equityBelowHalfCapitalRules, payrollTaxAnnualReturnRules, thirdPartyReturnPaperFineRules, undeclaredSumsFineRate, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds, simplifiedReturnMayWorkingDayRank, cvaeDeclarationDue, cfeDeclarationsDue, shiftedExerciceVatReturnDueDate, simplifiedVatRegimeEnd, vatReturnDueDate, payrollTaxPaymentDueDate, dsnDeadline, workStoppageReportDeadline } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
@@ -671,6 +671,14 @@ export const RULES = {
       "L'employeur déclare chaque mois les rémunérations et les cotisations de ses salariés, y compris le président assimilé salarié, par la déclaration sociale nominative, au plus tard le 5 du mois suivant s'il emploie au moins cinquante salariés et paie dans le mois, le 15 sinon, l'échéance tombant un samedi, un dimanche ou un jour férié étant reportée au jour ouvré suivant. Kledg affiche chaque mois de paie dont la DSN n'est pas encore exportée ; il ne la dépose pas.",
     sources: dsnSources(),
   },
+  'dsn-signalement': {
+    id: 'dsn-signalement',
+    category: 'paie',
+    form: 'Signalement DSN',
+    summary:
+      "Un arrêt de travail, une reprise anticipée et une fin de contrat de travail se signalent par une DSN d'évènement dans les cinq jours ouvrés, ou avec la DSN mensuelle du mois quand l'employeur est subrogé, ne retient rien sur le salaire ou qu'il s'agit d'un contrat d'intérim ou d'usage. Kledg affiche chaque signalement saisi et pas encore exporté, avec sa date limite ; il ne le dépose pas.",
+    sources: dsnEventSources(),
+  },
   'cloture-periode': {
     id: 'cloture-periode',
     category: 'comptabilite',
@@ -684,6 +692,12 @@ export const RULES = {
 /** Sources of dsnDeadline (CSS art. R133-14, R243-6), as @kledg/law gives them. */
 function dsnSources() {
   const law = dsnDeadline({ asOf: '2026-03-01', headcount: 1, paidInSameMonth: true })
+  return law.applicable ? law.sources : []
+}
+
+/** Sources of the deadlines of the signalements d'évènement (CSS art. R133-14, II), as @kledg/law gives them. */
+function dsnEventSources() {
+  const law = workStoppageReportDeadline({ knownOn: '2026-03-02', employerSubrogated: false, headcount: 1, paidInSameMonth: true })
   return law.applicable ? law.sources : []
 }
 
