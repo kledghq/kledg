@@ -68,6 +68,14 @@
  * - the rents subject to the contribution sur les revenus locatifs (CGI
  *   art. 234 nonies): relevé de solde 2572-SD, part IV, and line B01 of
  *   the last relevé d'acompte 2571-SD of the next exercice;
+ * - the contribution sur les revenus locatifs paid for the exercice (its
+ *   acompte, line B01 of the last relevé 2571-SD, less refunds obtained):
+ *   relevé de solde 2572-SD, line IV-A03 (notice 2572-NOT-SD). Kledg books
+ *   the acomptes of IS alone (line A18) and cannot tell the CRL apart in 444;
+ * - the foreign tax credits other than on securities set off against the
+ *   contribution sociale: relevé de solde 2572-SD, line III-A02 (code 19,
+ *   notice 2572-NOT-SD). The books hold the foreign tax (6954), not the
+ *   credit the tax treaty gives;
  * - the credits set off on the relevés d'acompte 2571-SD of the next
  *   exercice, line by line (A07 to A16);
  * - gross gains and losses on titres de participation held two years: the
@@ -407,6 +415,8 @@ export const MANUAL_KINDS = [
   'participation-loss',
   'patronage',
   'rental-income',
+  'rental-contribution-paid',
+  'social-contribution-foreign-credit',
   'acompte-a07',
   'acompte-a08',
   'acompte-a09',
@@ -457,6 +467,17 @@ export interface ManualResult {
   carryBackExcludedCents: number
   /** Rents subject to the contribution sur les revenus locatifs; null when none is typed. */
   rentalIncomeCents: number | null
+  /** Contribution sur les revenus locatifs paid for the exercice (2572-SD IV-A03); null when none is typed. */
+  rentalContributionPaidCents: number | null
+  /** Foreign tax credits set off against the contribution sociale (2572-SD III-A02, code 19). */
+  socialContributionForeignCreditsCents: number
+  /**
+   * IS on the net long-term gains of the exercice at their rate (titres de
+   * participation: CGI art. 219, I, a quinquies, `longTermGainTax`): the tax
+   * excluded from the calculation of the next acomptes (2572-SD II-E01, code
+   * 38; CGI art. 1668, 1). Whole cents, 0 without such a gain.
+   */
+  longTermGainTaxCents: number
   /** Credits set off on the relevés d'acompte of the next exercice, by line of the 2571-SD. */
   acompteCredits: Array<{ line: AcompteCreditLine; cents: number }>
   /** Gains and losses on titres de participation, when typed. */
@@ -510,6 +531,7 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
 
   const has = (kind: ManualKind) => lines.some((l) => l.kind === kind)
   let participation: ManualResult['participation'] = null
+  let longTermGainTaxCents = 0
   if (context && (has('participation-gain') || has('participation-loss'))) {
     const grossGainsCents = sumOf(lines, 'participation-gain')
     const lossesCents = sumOf(lines, 'participation-loss')
@@ -518,6 +540,8 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
     const costShareCents = rule.applicable ? rule.costShareCents : 0
     participation = { grossGainsCents, lossesCents, netCents, costShareCents }
     if (rule.applicable && rule.longTermRegime) {
+      // The separate tax on the net gain at its rate (0 % since 2007, art. 219, I, a quinquies, `longTermGainTax`), left out of the next acomptes
+      longTermGainTaxCents = Math.max(rule.separateTaxCents, 0)
       // Rate of the net gain and share of costs of art. 219, I, a quinquies (0 % and 12 %), from `longTermGainTax`
       const rateFr = formatBp(rule.rateBp)
       const shareFr = formatBp(rule.costShareBp)
@@ -603,6 +627,9 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
     carryBackDistributedCents: sumOf(lines, 'carry-back-distributed'),
     carryBackExcludedCents: sumOf(lines, 'carry-back-excluded'),
     rentalIncomeCents: has('rental-income') ? sumOf(lines, 'rental-income') : null,
+    rentalContributionPaidCents: has('rental-contribution-paid') ? sumOf(lines, 'rental-contribution-paid') : null,
+    socialContributionForeignCreditsCents: sumOf(lines, 'social-contribution-foreign-credit'),
+    longTermGainTaxCents,
     acompteCredits: ACOMPTE_CREDIT_LINES.map((line) => ({ line, cents: sumOf(lines, `acompte-${line.toLowerCase()}` as ManualKind) })).filter((credit) => credit.cents > 0),
     transferredDeficitsCents: sumOf(lines, 'transferred-deficits'),
     carryBackRequestedCents: has('carry-back') ? sumOf(lines, 'carry-back') : null,

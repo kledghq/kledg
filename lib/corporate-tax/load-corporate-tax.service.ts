@@ -940,6 +940,9 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
     acomptesPaidCents: paidCents,
     socialContributionBaseCents: computation.socialContribution.baseCents,
     rentalIncomeCents: manual.rentalIncomeCents ?? undefined,
+    rentalContributionPaidCents: manual.rentalContributionPaidCents ?? undefined,
+    socialContributionForeignCreditsCents: manual.socialContributionForeignCreditsCents,
+    excludedFromInstalmentsCents: manual.longTermGainTaxCents,
   })
   // The solde of the relevé 2572-SD (`isBalance2572`): box 11 to pay, box 12 an excess (a refundable credit above the tax is claimed on the 2573-SD)
   if (!form2572) throw new LawNotHeldError('le relevé de solde 2572-SD', fy.endDate)

@@ -107,6 +107,8 @@ un montant. Certaines natures portent une règle (`manualAdjustments`,
 | Report en arrière du déficit | Montant demandé, voir plus bas | 356 | ZL |
 | Report en arrière : part distribuée ; part exonérée ou payée par des crédits | Retirées du plafond du report en arrière (CGI, art. 220 quinquies, I) | | |
 | Loyers soumis à la contribution sur les revenus locatifs | 2,5 % sur le relevé de solde 2572 et acompte unique (ligne B01) avec le dernier acompte de l'exercice suivant (CGI, art. 234 nonies ; `rentalContributionAcompte`) | | |
+| Contribution sur les revenus locatifs déjà versée | Ligne IV-A03 du relevé de solde 2572 : l'acompte payé pour l'exercice, moins les remboursements obtenus (notice 2572-NOT-SD). Kledg ne la distingue pas dans les paiements au 444 | | |
+| Crédits d'impôt étrangers imputés sur la contribution sociale | Ligne III-A02 (code 19) du relevé de solde 2572 (notice 2572-NOT-SD) ; les comptes portent l'impôt étranger (6954), pas le crédit que donne la convention | | |
 | Acomptes, lignes A07 à A16 | Créances et réductions imputées sur les relevés d'acompte 2571 de l'exercice suivant, une nature par ligne, voir plus bas | | |
 | Réintégration, déduction, crédit d'impôt | Ligne libre | 330, 350 | WQ, XG |
 
@@ -243,8 +245,15 @@ La page détaille les lignes du relevé (`form-2572.ts`, `isBalance2572` de
 `@kledg/law`) : impôt brut par taux (I-A01, I-A02, I-A05), créances
 reportables (II-B, la réduction mécénat) puis restituables (II-C, les
 crédits saisis, que Kledg ne sait pas classer), chacune dans la limite de
-l'impôt dû et dans l'ordre du formulaire, acomptes (II-D01), contribution
-sociale (III), cases 01, 03, 06, 11 et 12, chaque ligne arrondie à l'euro.
+l'impôt dû et dans l'ordre du formulaire, acomptes (II-D01), impôt exclu
+du calcul des acomptes suivants (II-E01 : l'impôt séparé de la plus-value
+nette à long terme sur titres de participation, nul au taux de 0 %),
+contribution sociale (III, avec les crédits d'impôt étrangers saisis en
+III-A02), contribution sur les revenus locatifs (IV, avec le versement saisi
+en IV-A03), cases 01, 03, 04, 06, 09, 11 et 12, chaque ligne arrondie à
+l'euro. Les cadres V et VI (contribution exceptionnelle des entreprises de
+1 Md€ de chiffre d'affaires et plus, contribution des entreprises de
+transport maritime) restent vides : Kledg ne couvre pas ces sociétés.
 Tant que le formulaire de l'année de dépôt n'est pas dans `@kledg/law`,
 celui de la dernière année connue sert et la page le dit. Un crédit
 restituable supérieur à l'impôt se demande sur le formulaire 2573-SD.

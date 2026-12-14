@@ -254,6 +254,14 @@ describe('titres de participation and mécénat (manual lines)', () => {
     expect(both).toMatchObject({ creditsCents: 4_000 * EUR, creditsLostCents: 9_000 * EUR })
   })
 
+  it('reads the lines of the relevé de solde typed on the worksheet, and the separate tax of the net long-term gain (0 %) for II-E01', () => {
+    const r = manualAdjustments([line('rental-contribution-paid', 2_500), { ...line('social-contribution-foreign-credit', 300), id: 'a' }, { ...line('social-contribution-foreign-credit', 200), id: 'b' }, line('participation-gain', 1_000_000)], context)
+    expect(r).toMatchObject({ rentalContributionPaidCents: 2_500 * EUR, socialContributionForeignCreditsCents: 500 * EUR, longTermGainTaxCents: 0 })
+    // Neither is a line of the tax result
+    expect(r.adjustments.map((a) => a.id)).toEqual(['participation-net-gain', 'participation-cost-share'])
+    expect(manualAdjustments([], context)).toMatchObject({ rentalContributionPaidCents: null, socialContributionForeignCreditsCents: 0, longTermGainTaxCents: 0 })
+  })
+
   it('reads the amounts the deficit rules take, and leaves the dated lines out without a closing day', () => {
     const lines = [line('debt-waiver', 500_000), line('transferred-deficits', 40_000), line('carry-back', 10_000), line('participation-gain', 1_000)]
     expect(manualAdjustments(lines, context)).toMatchObject({ debtWaiversCents: 500_000 * EUR, transferredDeficitsCents: 40_000 * EUR, carryBackRequestedCents: 10_000 * EUR })

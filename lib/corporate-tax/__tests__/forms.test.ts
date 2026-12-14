@@ -147,6 +147,35 @@ describe('relevé de solde 2572-SD', () => {
   })
 })
 
+describe('relevé de solde 2572-SD: the lines Kledg feeds beside the summary (notice 2572-NOT-SD)', () => {
+  const base = { filingYear: 2026, closingDate: '2025-12-31', normalRateBaseCents: 40_000_000 * EUR, reducedRateBaseCents: 0, carriedCreditsCents: [], refundableCreditsCents: [], acomptesPaidCents: 10_000_000 * EUR, socialContributionBaseCents: 9_237_000 * EUR }
+
+  it('sets the foreign tax credits off against the contribution sociale (III-A02, code 19)', () => {
+    const form = balance2572({ ...base, socialContributionForeignCreditsCents: 4_821 * EUR })
+    if (!form) throw new Error('2572 not held')
+    const euros = Object.fromEntries(form.lines.map((l) => [l.code, l.euros]))
+    // 3,3 % of 9 237 000 € = 304 821 €, less 4 821 € of credits
+    expect(euros).toMatchObject({ 'III-A01': 304_821, 'III-A02': 4_821, 'III-A03': 300_000, '03': 300_000 })
+  })
+
+  it('takes the contribution sur les revenus locatifs paid (IV-A03) off what is due: box 04, or box 09 for an excess', () => {
+    // 2,5 % of 100 000 € of rents: 2 500 €
+    const paidLess = balance2572({ ...base, rentalIncomeCents: 100_000 * EUR, rentalContributionPaidCents: 2_000 * EUR })
+    const paidMore = balance2572({ ...base, rentalIncomeCents: 100_000 * EUR, rentalContributionPaidCents: 3_000 * EUR })
+    if (!paidLess || !paidMore) throw new Error('2572 not held')
+    const less = Object.fromEntries(paidLess.lines.map((l) => [l.code, l.euros]))
+    const more = Object.fromEntries(paidMore.lines.map((l) => [l.code, l.euros]))
+    expect(less).toMatchObject({ 'IV-A02': 2_500, 'IV-A03': 2_000, '04': 500, '09': 0 })
+    expect(more).toMatchObject({ 'IV-A03': 3_000, '04': 0, '09': 500 })
+  })
+
+  it('prints the IS excluded from the next acomptes (II-E01, code 38)', () => {
+    const form = balance2572({ ...base, excludedFromInstalmentsCents: 1_234_56 })
+    expect(form?.lines.find((l) => l.code === 'II-E01')?.euros).toBe(1_235)
+    expect(balance2572(base)?.lines.find((l) => l.code === 'II-E01')?.euros).toBe(0)
+  })
+})
+
 describe('annual taxes on vehicles (CIBS art. L. 421-107, L. 421-108)', () => {
   it('prorates the yearly tariff by the days of use', () => {
     const full = vehicleTaxes({ usedFrom: '2025-01-01', usedTo: '2025-12-31', scale: 'wltp', co2GramsPerKm: 120, pollutantCategory: '1' })
