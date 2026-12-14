@@ -3219,6 +3219,8 @@ model LocalTaxYear {
   cvaeAdjustments         Json      @default("[]")
   /// Cotisation minimum of CFE the commune set for the company this year (CGI art. 1647 D), read on the avis: the plafonnement cannot bring the CET under it; null: not entered.
   cfeMinimum              Decimal?  @db.Decimal(15, 2)
+  /// Net base of the CFE printed on the avis (CGI art. 1467, 1647 D), to check it against the band of the minimum base; null: not entered.
+  cfeBase                 Decimal?  @db.Decimal(15, 2)
   /// Exempt from the taxe additionnelle to the CVAE (CGI art. 1600): box M0 of the 1329-AC, J0 of the 1329-DEF.
   cvaeAdditionalTaxExempt Boolean   @default(false)
   /// Box D0 of both forms: a company "notamment à caractère financier", whose value added is not capped.

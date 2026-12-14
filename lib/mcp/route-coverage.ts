@@ -276,6 +276,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'POST /api/companies/[id]/capital-payup/entries': { tools: ['prepare_capital_entry'] },
   'POST /api/companies/[id]/local-taxes/entries': { tools: ['prepare_cfe_entry'] },
   'GET /api/companies/[id]/local-taxes/export': { tools: ['export_report'] },
+  'GET /api/companies/[id]/local-taxes/cfe-declaration': { tools: ['export_report'] },
   'GET /api/companies/[id]/local-taxes': { tools: ['get_local_taxes'] },
   'PUT /api/companies/[id]/local-taxes': { tools: ['save_local_taxes'] },
   'GET /api/companies/[id]/vat-deduction': { tools: ['get_vat_deduction_coefficient'] },

@@ -102,12 +102,17 @@ const VIEW = {
   settings: { cfeAcompte: false, cfeChanges: false, cvae: true, cvaeDue: true, cvaeAcomptes: false },
   cfe: {
     situation: 'normal',
-    avis: { totalCents: 400_000, acompteCents: null, noticeOn: '2026-09-20', note: null },
+    avis: { totalCents: 400_000, acompteCents: null, baseCents: 1_000_000, noticeOn: '2026-09-20', note: null },
     previous: { year: 2025, totalCents: 350_000 },
     schedule: { acompteCents: 175_000, acompteFrom: 'previous-year', balanceCents: 225_000 },
     expected: { year: 2026, cents: 400_000, source: 'avis', account: { code: '63511', label: 'Contribution économique territoriale' }, months: [{ month: '2026-06', cents: 175_000 }, { month: '2026-12', cents: 225_000 }] },
     minimum: { referenceYear: 2024, turnoverCents: null, turnoverTwelveMonthsCents: null, exempt: null, band: null, baseFloorCents: null, baseCeilingCents: null, cotisationCents: 390_000 },
     drafts: { acompte: { reference: 'CFE-2026-AC', status: 'none', entryId: null, entryNumber: null }, solde: { reference: 'CFE-2026-SOLDE', status: 'none', entryId: null, entryNumber: null } },
+    establishments: [{ commune: '69002 lyon', label: '69002 Lyon', minimumBaseOnly: false, premises: [{ id: 'p1', label: 'Bureau de Lyon', occupancy: 'lease', occupancyLabel: 'Bail', surfaceM2: 80, localId: '6912345678', startOn: '2020-01-01', endOn: null }] }],
+    premisesRecorded: true,
+    check: { basis: 'rental-value', baseRange: { floorCents: 25_000, ceilingCents: 250_900 }, previousRatePercent: null, amountRange: null, ratePercent: 40, checks: [{ level: 'info', message: 'Base au-delà du plafond : valeur locative.' }] },
+    declarations: [{ form: 'M', year: 2025, kind: 'premises-taken', key: '2025', dueOn: '2026-05-05', premisesId: 'p2', establishment: '69002 Lyon', reason: 'Local ajouté.' }],
+    payment: { instalment: { legalDate: '2026-06-15', dueOn: '2026-06-15' }, balance: { legalDate: '2026-12-15', dueOn: '2026-12-15', payableFrom: '2026-12-01' }, sources: [] },
   },
   cvae: {
     year: 2026,
@@ -145,6 +150,7 @@ const VIEW = {
     previous: { year: 2025, cvaeCents: 0 },
     acomptes: { due: false, eachCents: null, additionalTaxCents: null, totalCents: null, dispensed: false, dispenseNotChecked: false, complementaryCents: null, complementaryDueOn: null },
     hints: [],
+    obligation: { declaration: 'required', cvaeDue: true, text: 'Déclaration 1330-CVAE due.' },
   },
   plafonnement: { rate: 1531, ceilingCents: 2_296_500, excessCents: 0, minimumCfeCents: 390_000 },
   deadlines: [ACOMPTE, CFE],
@@ -179,6 +185,13 @@ describe('get_local_taxes', () => {
     expect(data.plafonnement).toMatchObject({ rate: '1,531 %', ceiling: 22_965, possibleRelief: 0, minimumCfe: 3_900, floorIgnored: false })
     expect(data.deadlines[0]).toMatchObject({ deadlineId: 'cfe-acompte:2026', status: 'paid', paidOn: '2026-06-12', amount: 1_750, attachmentReference: 'Télépaiement 4321' })
     expect(data.reviewUrl).toMatch(/impots-locaux\?annee=2026$/)
+    // The base of the avis checked against the band, the establishments from the premises, the 1447-M, the payment days, the 1330
+    expect(data.cfe.avis).toMatchObject({ total: 4_000, base: 10_000 })
+    expect(data.cfe.establishments).toEqual([{ commune: '69002 Lyon', minimumBaseOnly: false, premises: [expect.objectContaining({ id: 'p1', occupancy: 'lease', surfaceM2: 80, localId: '6912345678' })] }])
+    expect(data.cfe.expectation).toMatchObject({ basis: 'rental-value', baseRange: { floor: 250, ceiling: 2_509 }, ratePercent: 40, checks: [{ level: 'info' }] })
+    expect(data.cfe.declarations).toEqual([{ form: '1447-M-SD', year: 2025, kind: 'premises-taken', dueOn: '2026-05-05', establishment: '69002 Lyon', reason: 'Local ajouté.' }])
+    expect(data.cfe.payment.balance).toEqual({ legalDate: '2026-12-15', dueOn: '2026-12-15', payableFrom: '2026-12-01' })
+    expect(data.cvae.obligation).toMatchObject({ declaration: 'required', cvaeDue: true })
   })
 
   it('refuses a company outside the connection’s grant', async () => {

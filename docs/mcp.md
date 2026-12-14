@@ -727,6 +727,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/companies/[id]/income-statement/export-pdf` | reports:export | `export_report` (L) |
 | `GET /api/companies/[id]/income-statement` | reports:read | `get_income_statement` (L) |
 | `POST /api/companies/[id]/local-taxes/entries` | entries:create | `prepare_cfe_entry` (B) |
+| `GET /api/companies/[id]/local-taxes/cfe-declaration` | reports:export | `export_report` (L) |
 | `GET /api/companies/[id]/local-taxes/export` | reports:export | `export_report` (L) |
 | `GET /api/companies/[id]/local-taxes` | reports:read | `get_local_taxes` (L) |
 | `GET /api/companies/[id]/dividends` | reports:read | `get_dividends` (L) |

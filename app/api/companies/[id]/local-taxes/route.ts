@@ -16,7 +16,7 @@ export const GET = companyRoute(
 )
 
 /**
- * PUT /api/companies/[id]/local-taxes { year, cfe?: { totalCents, acompteCents?, noticeOn?, note? } | null, cvaeAdjustments?,
+ * PUT /api/companies/[id]/local-taxes { year, cfe?: { totalCents, acompteCents?, baseCents?, noticeOn?, note? } | null, cvaeAdjustments?,
  * cfeMinimumCents?, cvaeBoxes?: { additionalTaxExempt?, noValueAddedCap?, exemptionsCents?, reductionCents?,
  * acompteExemptionsCents?, acompteReductionCents? } }.
  */

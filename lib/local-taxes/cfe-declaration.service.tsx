@@ -1,0 +1,182 @@
+/**
+ * The declarations of CFE of a simple company as a worksheet
+ * (docs/impots-locaux.md): the 1447-C-SD of the year of creation or of a
+ * new establishment in another commune, the 1447-M-SD of the changes of a
+ * year (a premises taken or left within a commune). From the premises
+ * recorded (lib/premises), the company record and the turnover of
+ * reference of the CFE the declaration prepares (the local taxes view of
+ * the next year): the receipts brought to twelve months and the exemption
+ * of the cotisation minimum are @kledg/law `cfeDeclaration1447`, the band
+ * and its limits `cfeMinimumBase`, the due days `cfeDeclarationsDue`. A
+ * worksheet, never the official form: the company files it with its
+ * service des impôts des entreprises; Kledg never files.
+ */
+
+import { renderToStream } from '@react-pdf/renderer'
+import { z } from 'zod'
+import { cfeDeclaration1447, cfeDeclarationsDue, type LawSource } from '@kledg/law'
+import { prisma } from '@/lib/prisma'
+import { NotFoundError } from '@/lib/accounting/errors'
+import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
+import { CfeDeclarationPDF } from '@/lib/pdf/templates/cfe-declaration-pdf'
+import { OCCUPANCY_LABELS } from '@/lib/premises/law-missing'
+import { fileNamePart } from '@/lib/reports/export-reports.service'
+import { calendarDayOf, todayUtc } from '@/lib/utils/date'
+import { cfeDeclarationEvents, communeOf, establishmentsOn, type CfeDeclarationEvent } from './establishments'
+import { BOI_CFE_DECLA, BOI_CFE_MINIMUM, cfeBaseKind, cfeDeclarationFields } from './law-missing'
+import { loadCfePremises } from './load-cfe-facts.service'
+import { loadLocalTaxes } from './load-local-taxes.service'
+import { LOCAL_TAX_SOURCES } from './sources'
+
+export const CfeDeclarationQuerySchema = z.object({
+  /** The year of the creation or of the change. */
+  year: z.coerce.number({ error: 'Année invalide' }).int('Année invalide').min(2010, 'Année invalide').max(2100, 'Année invalide'),
+  form: z.enum(['C', 'M'], { error: 'Déclaration inconnue : C (initiale) ou M (modificative)' }),
+})
+export type CfeDeclarationQuery = z.infer<typeof CfeDeclarationQuerySchema>
+
+export interface CfeDeclarationWorksheet {
+  form: 'C' | 'M'
+  formName: string
+  /** Year of the creation or of the change. */
+  year: number
+  /** Year of the CFE the declaration prepares. */
+  taxYear: number
+  dueOn: string | null
+  events: CfeDeclarationEvent[]
+  company: { name: string; siren: string | null; activityCode: string | null; address: string | null; foundationDate: string | null }
+  establishments: Array<{
+    label: string
+    base: string
+    premises: Array<{ id: string; label: string; address: string; occupancy: string; startOn: string; endOn: string | null; surface: string; localId: string }>
+  }>
+  turnover: {
+    referenceYear: number
+    turnoverCents: number | null
+    /** Receipts brought to twelve months, whole euros (cfeDeclaration1447). */
+    twelveMonthsEuros: number | null
+    exemptFromMinimum: boolean | null
+    band: number | null
+    baseFloorCents: number | null
+    baseCeilingCents: number | null
+    millesime: number | null
+  }
+  fields: string[]
+  missing: string[]
+  sources: LawSource[]
+}
+
+const day = (value: Date) => calendarDayOf(value) as string
+
+/** The latest millésime of the 1447 @kledg/law holds for a filing in `year`, with the receipts and the exemption it prints. */
+function form1447(year: number, form: 'C' | 'M', receiptsCents: number) {
+  for (let millesime = year; millesime >= year - 3; millesime--) {
+    const law = cfeDeclaration1447({ millesime, form, receiptsCents: Math.max(receiptsCents, 0), months: 12 })
+    if (law.available) return law
+  }
+  return null
+}
+
+export async function loadCfeDeclaration(companyId: string, query: CfeDeclarationQuery, options: { now?: Date } = {}): Promise<CfeDeclarationWorksheet> {
+  const [company, premises] = await Promise.all([
+    prisma.company.findUnique({
+      where: { id: companyId },
+      select: { name: true, siren: true, activityCode: true, foundationDate: true, address: { select: { street: true, postalCode: true, city: true } } },
+    }),
+    loadCfePremises(companyId),
+  ])
+  if (!company) throw new NotFoundError('Société non trouvée')
+  const foundationYear = company.foundationDate ? company.foundationDate.getUTCFullYear() : null
+  const { year, form } = query
+  const events = cfeDeclarationEvents(premises, foundationYear, year).filter((e) => e.form === form)
+  // The 1447-C gives the elements of the CFE of the next year; the 1447-M of the changes of `year` too
+  const taxYear = year + 1
+  const view = await loadLocalTaxes(companyId, { year: taxYear }, options)
+  const minimum = view.cfe.minimum
+  const law = minimum.turnoverTwelveMonthsCents !== null ? form1447(form === 'C' ? year : year + 1, form, minimum.turnoverTwelveMonthsCents) : null
+  const due = form === 'C' ? cfeDeclarationsDue({ year }) : cfeDeclarationsDue({ year: year + 1 })
+  const dueOn = events[0]?.dueOn ?? (due.applicable ? (form === 'C' ? due.creationDueOn : due.changesDueOn) : null)
+
+  // The establishments the declaration describes: at the end of the year (CGI art. 1478, II: the base of the two years after
+  // a creation is the premises at 31 December of the first year), those of the events first
+  const concerned = new Set(events.map((e) => e.premisesId).filter((id): id is string => id !== null))
+  const atEnd = establishmentsOn(premises, `${year}-12-31`)
+  const left = premises.filter((p) => concerned.has(p.id) && p.endOn !== null && p.endOn <= `${year}-12-31`)
+  const establishments = atEnd
+    .map((e) => ({ ...e, premises: [...e.premises, ...left.filter((p) => e.premises.every((x) => x.id !== p.id) && communeOf(p) === e.commune)] }))
+    .sort((a, b) => Number(b.premises.some((p) => concerned.has(p.id))) - Number(a.premises.some((p) => concerned.has(p.id))))
+
+  const missing: string[] = []
+  if (premises.length === 0) missing.push('Aucun local enregistré : ajoutez le bureau loué ou la domiciliation sur la page Locaux.')
+  for (const e of establishments) {
+    for (const p of e.premises) {
+      if (cfeBaseKind(p.occupancy) === 'rental-value' && p.surfaceM2 === null) missing.push(`Surface de ${p.label}`)
+      if (cfeBaseKind(p.occupancy) === 'rental-value' && !p.localId) missing.push(`Identifiant du local de ${p.label} (sur l’avis de taxe foncière du propriétaire ou le bail)`)
+    }
+  }
+  if (!company.siren) missing.push('SIREN de la société')
+  if (!company.activityCode) missing.push('Activité (code APE) de la société')
+  if (minimum.turnoverCents === null) missing.push(`Chiffre d’affaires de ${minimum.referenceYear} : aucun exercice clos dans Kledg pour cette année`)
+
+  const S = LOCAL_TAX_SOURCES
+  return {
+    form,
+    formName: form === 'C' ? '1447-C-SD, déclaration initiale' : '1447-M-SD, déclaration modificative',
+    year,
+    taxYear,
+    dueOn,
+    events,
+    company: {
+      name: company.name,
+      siren: company.siren,
+      activityCode: company.activityCode,
+      address: company.address ? `${company.address.street}, ${company.address.postalCode} ${company.address.city}` : null,
+      foundationDate: company.foundationDate ? day(company.foundationDate) : null,
+    },
+    establishments: establishments.map((e) => ({
+      label: e.label,
+      base: e.minimumBaseOnly ? 'Base minimum de la commune (pas de local à vous)' : 'Valeur locative des locaux, au moins la base minimum de la commune',
+      premises: e.premises.map((p) => ({
+        id: p.id,
+        label: p.label,
+        address: `${p.street}, ${p.postalCode} ${p.city}`,
+        occupancy: OCCUPANCY_LABELS[p.occupancy],
+        startOn: p.startOn,
+        endOn: p.endOn,
+        surface: p.surfaceM2 ? `${p.surfaceM2} m²` : cfeBaseKind(p.occupancy) === 'rental-value' ? 'à renseigner' : 'sans objet',
+        localId: p.localId ?? (cfeBaseKind(p.occupancy) === 'rental-value' ? 'à renseigner' : 'sans objet'),
+      })),
+    })),
+    turnover: {
+      referenceYear: minimum.referenceYear,
+      turnoverCents: minimum.turnoverCents,
+      twelveMonthsEuros: law?.available ? law.receiptsOverTwelveMonths : null,
+      exemptFromMinimum: law?.available ? law.exemptFromMinimumContribution : minimum.exempt,
+      band: minimum.band,
+      baseFloorCents: minimum.baseFloorCents,
+      baseCeilingCents: minimum.baseCeilingCents,
+      millesime: law?.available ? law.millesime : null,
+    },
+    fields: cfeDeclarationFields(form),
+    missing,
+    sources: [S.cgi1477, S.cgi1478, S.cgi1647D, ...(law?.available ? law.sources : [S.form1447C]), BOI_CFE_DECLA, BOI_CFE_MINIMUM],
+  }
+}
+
+async function renderPdf(document: Parameters<typeof renderToStream>[0]): Promise<Buffer> {
+  const chunks: Uint8Array[] = []
+  for await (const chunk of await renderToStream(document)) {
+    chunks.push(chunk instanceof Uint8Array ? chunk : Buffer.from(String(chunk)))
+  }
+  return Buffer.concat(chunks)
+}
+
+export async function exportCfeDeclaration(companyId: string, query: CfeDeclarationQuery, options: { now?: Date } = {}): Promise<GeneratedFile> {
+  const worksheet = await loadCfeDeclaration(companyId, query, options)
+  const generatedOn = calendarDayOf(todayUtc(options.now)) as string
+  return {
+    content: await renderPdf(<CfeDeclarationPDF worksheet={worksheet} generatedOn={generatedOn} />),
+    fileName: `CFE_1447-${query.form}_${query.year}_${fileNamePart(worksheet.company.name)}.pdf`,
+    contentType: PDF_CONTENT_TYPE,
+  }
+}

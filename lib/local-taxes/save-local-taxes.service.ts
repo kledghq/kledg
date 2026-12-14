@@ -1,6 +1,6 @@
 /**
  * What the user enters on the local taxes page (local_taxes): the CFE avis
- * d'imposition of a year (total, acompte asked, date, note), the cotisation
+ * d'imposition of a year (total, acompte asked, base, date, note), the cotisation
  * minimum of CFE of the commune (floor of the plafonnement, CGI art. 1647 B
  * sexies, IV), the manual adjustments of the CVAE value added and the boxes
  * of the CVAE forms the books do not give (D0, G, H, M0 / J0). One row per
@@ -25,6 +25,8 @@ export const SaveLocalTaxesBodySchema = z.object({
     .object({
       totalCents: centsField({ min: 0, negative: 'Le montant de la CFE ne peut pas être négatif' }),
       acompteCents: centsField({ min: 0, negative: 'L’acompte ne peut pas être négatif' }).nullable().optional(),
+      /** The net base printed on the avis (CGI art. 1467, 1647 D); null: not entered. */
+      baseCents: centsField({ min: 0, negative: 'La base de la CFE ne peut pas être négative' }).nullable().optional(),
       noticeOn: optionalCalendarDay('Date de l’avis invalide'),
       note: optionalText(500),
     })
@@ -70,6 +72,7 @@ export async function saveLocalTaxes(companyId: string, body: SaveLocalTaxesBody
     Prisma.LocalTaxYearUncheckedCreateInput,
     | 'cfeTotal'
     | 'cfeAcompte'
+    | 'cfeBase'
     | 'cfeNoticeOn'
     | 'cfeNote'
     | 'cvaeAdjustments'
@@ -85,6 +88,7 @@ export async function saveLocalTaxes(companyId: string, body: SaveLocalTaxesBody
   if (body.cfe !== undefined) {
     data.cfeTotal = body.cfe ? centsToDecimal(body.cfe.totalCents) : null
     data.cfeAcompte = body.cfe?.acompteCents === null || body.cfe?.acompteCents === undefined ? null : centsToDecimal(body.cfe.acompteCents)
+    data.cfeBase = body.cfe?.baseCents === null || body.cfe?.baseCents === undefined ? null : centsToDecimal(body.cfe.baseCents)
     data.cfeNoticeOn = body.cfe?.noticeOn ? utc(body.cfe.noticeOn) : null
     data.cfeNote = body.cfe?.note ?? null
   }
