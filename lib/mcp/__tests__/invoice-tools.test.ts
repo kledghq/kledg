@@ -332,6 +332,12 @@ describe('create_draft_invoice (full control)', () => {
     expect(issueInvoice).toHaveBeenCalledWith('c1', expect.objectContaining({ qontoStatus: 'draft', number: null }), { source: 'mcp' })
   })
 
+  it('passes the invoice a credit note corrects on (CGI art. 289, I, 5)', async () => {
+    vi.mocked(issueInvoice).mockResolvedValue({ id: 'inv-11', number: 'AV-1', origin: 'RECORDED', totalInclTaxCents: -33_164 } as never)
+    await server({ canAdmin: true, executionMode: 'automatic' }).get('create_draft_invoice')!({ ...args, number: 'AV-1', creditNote: true, creditedInvoiceId: 'inv-9' })
+    expect(issueInvoice).toHaveBeenCalledWith('c1', expect.objectContaining({ typeCode: '381', creditedInvoiceId: 'inv-9' }), { source: 'mcp' })
+  })
+
   it('reports a typed sales number under automatic numbering as a problem of the dry run', async () => {
     const { numbering: _numbering, ...typed } = args
     const data = parse(await server({ canAdmin: true }).get('create_draft_invoice')!(typed))

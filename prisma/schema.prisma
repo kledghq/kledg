@@ -84,6 +84,10 @@ model Company {
   headquartersAddressId      String? // Référence vers l'adresse du siège social
   activityCode               String? // Code APE/NAF
   taxOffice                  String? // Centre des impôts compétent
+  /// City of the greffe where the company is registered at the RCS, printed
+  /// after "RCS" on its invoices, letters and website (C. com. art. R123-237,
+  /// 2°; lib/legal-mentions). Null: not given yet (the mentions list it as missing).
+  rcsCity                    String?
   // Configuration pour le rapprochement bancaire
   defaultBankAccountCode     String? // Code du compte bancaire par défaut à utiliser pour le rapprochement (classe 5, ex: 512000). Résolu dynamiquement selon l'exercice fiscal actif.
   /// Payment terms of the aged balance (lib/reports/third-parties/aged-balance.ts):
@@ -239,6 +243,9 @@ model Company {
   dsnFiles                   DsnFile[]
   shareMovements             ShareMovement[]
   companyDecisions           CompanyDecision[]
+  companyChanges             CompanyChange[]
+  capitalSubscriptions       CapitalSubscription[]
+  capitalCalls               CapitalCall[]
   beneficialOwnerControls    BeneficialOwnerControl[]
   beneficialOwnerDecls       BeneficialOwnerDeclaration[]
   invitations                CompanyInvitation[]
@@ -3523,6 +3530,8 @@ model EmploymentContract {
   kind               String    @default("permanent")
   /// Cadre (AGIRC-ARRCO executive: APEC, prévoyance des cadres).
   executive          Boolean   @default(false)
+  /// corporate_officer only: the company pays the death cover of cadres (1,50 % of tranche 1) for the officer, a choice and not an obligation for a mandat social.
+  officerDeathCover  Boolean   @default(false)
   startDate          DateTime  @db.Date
   endDate            DateTime? @db.Date
   monthlyGross       Decimal   @db.Decimal(15, 2)
@@ -3608,6 +3617,8 @@ model PayrollPeriod {
   mobilityRateBp     Int       @default(0)
   /// Population of the mobility area, for the highest rate allowed (CGCT art. L2333-67).
   mobilityPopulation Int?
+  /// Date the pay of the month is paid (C. trav. art. R3243-1, 9°; DSN S21.G00.50.001); null: the last day of the month.
+  paymentDate        DateTime? @db.Date
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -4208,7 +4219,7 @@ model CompanyDecision {
   companyId      String
   number         Int
   decidedOn      DateTime
-  /// accounts-approval, dividend-distribution, capital-increase, capital-reduction, president-appointment, president-revocation, regulated-agreement, seat-transfer, share-transfer-approval or other.
+  /// accounts-approval, dividend-distribution, capital-increase, capital-reduction, capital-call, president-appointment, president-revocation, regulated-agreement, seat-transfer, name-change, purpose-change, statutes-amendment, share-transfer-approval or other.
   kind           String
   title          String
   /// The decision as inscribed: Block[] (JSON), frozen.
@@ -4224,6 +4235,8 @@ model CompanyDecision {
   fiscalYear   FiscalYear?           @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: NoAction)
   distribution DividendDistribution? @relation(fields: [distributionId], references: [id], onDelete: NoAction)
   movements    ShareMovement[]
+  change       CompanyChange?
+  capitalCall  CapitalCall?
 
   @@unique([companyId, number])
   /// One approval of the accounts per exercice.
@@ -4411,4 +4424,103 @@ model VigilanceDocument {
   @@index([tiersId])
   @@index([fileId])
   @@map("vigilance_documents")
+}
+
+/// A change of the company (lib/company-changes, docs/modifications-societe.md):
+/// président, registered seat, share capital in cash, name, purpose or other
+/// clause of the statuts. The decision is inscribed in the register of
+/// decisions (decisionId) when the change is recorded; the company data
+/// (seat address, name, capital table through the share register) follow on
+/// the effective day (appliedOn); the legal notice (C. com. R210-9) and the
+/// filing on the guichet unique within one month (R123-66, R123-105) are the
+/// user's acts, recorded here. Kledg never files anything.
+model CompanyChange {
+  id                String    @id @default(cuid())
+  companyId         String
+  /// president, seat, capital-increase, capital-reduction, name, purpose or statutes (lib/company-changes/kinds.ts).
+  kind              String
+  decidedOn         DateTime
+  /// Day the change takes effect (the day the capital increase becomes definitive, the transfer, the start of the new président).
+  effectiveOn       DateTime
+  /// The facts of the change by kind (lib/company-changes/schemas.ts), JSON.
+  details           Json      @default("{}")
+  /// The mentions the change replaces (name, seat, capital, président), for the legal notice ("l'ancienne mention à côté de la nouvelle", R210-9, 6°).
+  previous          Json      @default("{}")
+  decisionId        String?   @unique
+  /// Day the company data were updated in Kledg (null: not yet).
+  appliedOn         DateTime?
+  /// Day the legal notice was published, and where.
+  noticePublishedOn DateTime?
+  noticeMedium      String?
+  /// Day the filing was made on the guichet unique (recorded by the user).
+  filedOn           DateTime?
+  note              String?
+  createdById       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  decision     CompanyDecision?     @relation(fields: [decisionId], references: [id], onDelete: NoAction)
+  subscription CapitalSubscription?
+
+  @@index([companyId, decidedOn])
+  @@map("company_changes")
+}
+
+/// Share capital subscribed in cash and not fully paid up when subscribed
+/// (lib/company-changes, CO-CAPITAL-PAYUP): at the incorporation, half of the
+/// nominal at least (C. com. L225-3 by L227-1), at a capital increase a
+/// quarter and the whole premium (L225-144); the rest is called by the
+/// président within five years of the registration or of the day the
+/// increase became definitive (startsOn).
+model CapitalSubscription {
+  id                 String   @id @default(cuid())
+  companyId          String
+  /// incorporation or increase.
+  origin             String
+  /// The capital increase it comes from (null for the incorporation).
+  changeId           String?  @unique
+  /// Start of the five years: the day of the registration, or the day the increase became definitive.
+  startsOn           DateTime
+  /// Nominal subscribed in cash, euros with cents.
+  nominal            Decimal  @db.Decimal(15, 2)
+  /// Part of the nominal paid up at the subscription.
+  paidAtSubscription Decimal  @db.Decimal(15, 2)
+  note               String?
+  createdById        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  company Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  change  CompanyChange? @relation(fields: [changeId], references: [id], onDelete: NoAction)
+  calls   CapitalCall[]
+
+  @@index([companyId])
+  @@map("capital_subscriptions")
+}
+
+/// A call of the unpaid capital decided by the président (C. com. L225-3,
+/// L225-144, L227-1), inscribed in the register of decisions, and its payment.
+model CapitalCall {
+  id             String    @id @default(cuid())
+  companyId      String
+  subscriptionId String
+  decidedOn      DateTime
+  amount         Decimal   @db.Decimal(15, 2)
+  /// Day the associés are asked to pay by.
+  payBy          DateTime
+  decisionId     String?   @unique
+  /// Day the amount called was paid (null: not yet).
+  paidOn         DateTime?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  company      Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  subscription CapitalSubscription @relation(fields: [subscriptionId], references: [id], onDelete: NoAction)
+  decision     CompanyDecision?    @relation(fields: [decisionId], references: [id], onDelete: NoAction)
+
+  @@index([companyId])
+  @@index([subscriptionId])
+  @@map("capital_calls")
 }

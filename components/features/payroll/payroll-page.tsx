@@ -3,7 +3,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { Calculator, FileDown, FilePlus2, Info, Lock, Pencil, Trash2 } from 'lucide-react'
+import { Calculator, ChevronRight, FileDown, FilePlus2, Info, Lock, Pencil, Trash2 } from 'lucide-react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AmountInput } from '@/components/ui/amount-input'
@@ -11,19 +11,22 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DateInput } from '@/components/ui/date-input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Amount, EmptyState, Field, PageHeader } from '@/components/shared'
+import { Amount, DateDisplay, EmptyState, Field, PageHeader } from '@/components/shared'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { PayContractView, PayPeriodView, PayslipView } from '@/lib/payroll/pay-period.service'
 import type { PayrollEntryResult } from '@/lib/payroll/prepare-payroll-entry.service'
+import { payslipLayout } from '@/lib/payroll/payslip-layout'
 import { toIsoDateUtc } from '@/lib/utils/date'
 import { EmployeesCard } from './payroll-employees'
+import { PAYROLL_BETA_NOTICE } from '@/lib/payroll/beta-notice'
 import { formatRate, LOAD_ERROR, monthLabel, parseDecimal, parseRateBp, rateInput } from './payroll-format'
 import { DsnCard, PayrollSettingsCard } from './payroll-settings-card'
 
@@ -191,13 +194,26 @@ function ElementsCard({ base, view, canWrite, onSaved }: { base: string; view: P
 
 function PayslipCard({ base, payslip }: { base: string; payslip: PayslipView }) {
   const ytd = payslip.yearToDate
+  // Rows of the model opened to their computed lines and the sources of their rules.
+  const [open, setOpen] = React.useState<Set<string>>(() => new Set())
+  const toggle = (key: string) =>
+    setOpen((o) => {
+      const next = new Set(o)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
   return (
     <Card>
       <CardHeader>
         <CardTitle>
           <h3>Bulletin de {payslip.employeeName}</h3>
         </CardTitle>
-        <CardDescription>{payslip.source === 'dsn' ? 'Montants repris de la DSN importée : le détail est dans l’ancien logiciel de paie.' : 'Chaque ligne vient d’une règle de @kledg/law, avec sa source.'}</CardDescription>
+        <CardDescription>{payslip.source === 'dsn' ? 'Montants repris de la DSN importée : le détail est dans l’ancien logiciel de paie.' : (
+            <>
+              Payé le <DateDisplay value={payslip.paymentDate} />. Cotisations regroupées selon le modèle du bulletin (C. trav., art. R3243-2)&nbsp;: ouvrez une ligne pour son détail et les sources de @kledg/law.
+            </>
+          )}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {payslip.source === 'kledg' ? (
@@ -244,7 +260,7 @@ function PayslipCard({ base, payslip }: { base: string; payslip: PayslipView }) 
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Cotisation</TableHead>
+                <TableHead>Cotisations et contributions sociales</TableHead>
                 <TableHead className="text-right">Base</TableHead>
                 <TableHead className="text-right">Taux salarial</TableHead>
                 <TableHead className="text-right">Part salariale</TableHead>
@@ -253,28 +269,62 @@ function PayslipCard({ base, payslip }: { base: string; payslip: PayslipView }) 
               </TableRow>
             </TableHeader>
             <TableBody>
-              {payslip.lines.map((l) => (
-                <TableRow key={l.key}>
-                  <TableCell>
-                    {l.sources[0] ? (
-                      <a href={l.sources[0].url} target="_blank" rel="noreferrer" title={l.sources.map((s) => s.label).join(', ')} className="text-link underline-offset-4 hover:underline">
-                        {l.label}
-                      </a>
-                    ) : (
-                      l.label
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">{l.baseCents === null ? null : <Amount value={euros(l.baseCents)} />}</TableCell>
-                  <TableCell className="text-right">{formatRate(l.employeeRateBp)}</TableCell>
-                  <TableCell className="text-right">{l.employeeCents ? <Amount value={euros(l.employeeCents)} /> : null}</TableCell>
-                  <TableCell className="text-right">{formatRate(l.employerRateBp)}</TableCell>
-                  <TableCell className="text-right">{l.employerCents ? <Amount value={euros(l.employerCents)} /> : null}</TableCell>
-                </TableRow>
+              {payslipLayout(payslip.lines).map((r) => (
+                <React.Fragment key={r.key}>
+                  <TableRow>
+                    <TableCell className={r.level === 'heading' ? 'font-medium' : 'pl-6'}>
+                      {r.details.length ? (
+                        <button
+                          type="button"
+                          aria-expanded={open.has(r.key)}
+                          onClick={() => toggle(r.key)}
+                          className="inline-flex items-center gap-1 text-left underline-offset-4 hover:underline"
+                        >
+                          <ChevronRight aria-hidden className={`size-3.5 shrink-0 transition-transform ${open.has(r.key) ? 'rotate-90' : ''}`} />
+                          {r.label}
+                        </button>
+                      ) : (
+                        r.label
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">{r.baseCents === null ? null : <Amount value={euros(r.baseCents)} />}</TableCell>
+                    <TableCell className="text-right">{formatRate(r.employeeRateBp)}</TableCell>
+                    <TableCell className="text-right">{r.employeeCents ? <Amount value={euros(r.employeeCents)} /> : null}</TableCell>
+                    <TableCell className="text-right">{formatRate(r.employerRateBp)}</TableCell>
+                    <TableCell className="text-right">{r.employerCents ? <Amount value={euros(r.employerCents)} /> : null}</TableCell>
+                  </TableRow>
+                  {open.has(r.key)
+                    ? r.details.map((l) => (
+                        <TableRow key={`${r.key}-${l.key}`} className="text-muted-foreground text-xs">
+                          <TableCell className="pl-10">
+                            {l.label}
+                            {l.sources.length ? (
+                              <span className="block">
+                                {l.sources.map((src, i) => (
+                                  <React.Fragment key={src.url}>
+                                    {i ? ', ' : null}
+                                    <a href={src.url} target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">
+                                      {src.label}
+                                    </a>
+                                  </React.Fragment>
+                                ))}
+                              </span>
+                            ) : null}
+                          </TableCell>
+                          <TableCell className="text-right">{l.baseCents === null ? null : <Amount value={euros(l.baseCents)} />}</TableCell>
+                          <TableCell className="text-right">{formatRate(l.employeeRateBp)}</TableCell>
+                          <TableCell className="text-right">{l.employeeCents ? <Amount value={euros(l.employeeCents)} /> : null}</TableCell>
+                          <TableCell className="text-right">{formatRate(l.employerRateBp)}</TableCell>
+                          <TableCell className="text-right">{l.employerCents ? <Amount value={euros(l.employerCents)} /> : null}</TableCell>
+                        </TableRow>
+                      ))
+                    : null}
+                </React.Fragment>
               ))}
             </TableBody>
             <TableFooter>
               <TableRow>
-                <TableCell colSpan={3}>Total des cotisations</TableCell>
+                <TableCell colSpan={3}>Total des cotisations et contributions</TableCell>
                 <TableCell className="text-right">
                   <Amount value={euros(payslip.employeeContributionsCents)} />
                 </TableCell>
@@ -291,10 +341,12 @@ function PayslipCard({ base, payslip }: { base: string; payslip: PayslipView }) 
             [
               ['Salaire brut', payslip.grossCents],
               ['Net imposable', payslip.taxableCents],
-              ['Prélèvement à la source', payslip.withholdingCents],
+              ['Net à payer avant impôt', payslip.netBeforeTaxCents],
+              [`Prélèvement à la source (${formatRate(payslip.withholdingRateBp) || 'taux non communiqué'} sur le net imposable)`, payslip.withholdingCents],
               ['Avantages en nature', payslip.benefitsInKindCents],
               ['Acompte', payslip.advanceCents],
               ['Net payé', payslip.netPayCents],
+              ...(payslip.socialNetCents === null ? [] : ([['Montant net social', payslip.socialNetCents]] as const)),
               ['Coût employeur', payslip.employerCostCents],
               ['Brut cumulé de l’année', ytd.grossCents],
               ['Net imposable cumulé', ytd.taxableCents],
@@ -329,7 +381,7 @@ const STATUS: Record<PayPeriodView['status'], { label: string; variant: 'muted' 
 function PeriodCard({ companyId, month, canWrite, version, onChange }: { companyId: string; month: string; canWrite: boolean; version: number; onChange: () => void }) {
   const base = `/api/companies/${encodeURIComponent(companyId)}/payroll`
   const { data: view, error, reload } = useJson<PayPeriodView>(`${base}/periods?month=${month}&v=${version}`, LOAD_ERROR)
-  const [settings, setSettings] = React.useState<{ headcount: string; accident: string; mobility: string; population: string } | null>(null)
+  const [settings, setSettings] = React.useState<{ headcount: string; accident: string; mobility: string; population: string; paymentDate: string } | null>(null)
   const [selected, setSelected] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState(false)
 
@@ -361,6 +413,7 @@ function PeriodCard({ companyId, month, canWrite, version, onChange }: { company
     accident: stored ? rateInput(stored.accidentRateBp) : '',
     mobility: stored ? rateInput(stored.mobilityRateBp) : '0',
     population: stored?.mobilityPopulation === null || stored?.mobilityPopulation === undefined ? '' : String(stored.mobilityPopulation),
+    paymentDate: view.settings?.paymentDate ?? '',
   }
   const set = (patch: Partial<typeof form>) => setSettings({ ...form, ...patch })
   const editable = canWrite && view.status !== 'closed' && view.source !== 'dsn'
@@ -370,7 +423,7 @@ function PeriodCard({ companyId, month, canWrite, version, onChange }: { company
     const mobilityRateBp = parseRateBp(form.mobility || '0')
     if (accidentRateBp === null) return void toast.error('Indiquez le taux AT/MP notifié, en pourcentage.')
     if (mobilityRateBp === null) return void toast.error('Le taux de versement mobilité est un pourcentage.')
-    const body = { month, settings: { headcount: Number(form.headcount) || 0, accidentRateBp, mobilityRateBp, mobilityPopulation: form.population.trim() ? Number(form.population) : null } }
+    const body = { month, settings: { headcount: Number(form.headcount) || 0, accidentRateBp, mobilityRateBp, mobilityPopulation: form.population.trim() ? Number(form.population) : null, paymentDate: form.paymentDate || null } }
     void run(() => sendJson(`${base}/periods`, 'PUT', body, 'La paie n’a pas été calculée. Réessayez dans un instant.'), () => `Paie de ${monthLabel(month)} calculée`)
   }
   const close = () => void run(() => sendJson(`${base}/periods/close`, 'POST', { month }, 'La paie n’a pas été clôturée. Réessayez dans un instant.'), () => `Paie de ${monthLabel(month)} clôturée`)
@@ -403,6 +456,9 @@ function PeriodCard({ companyId, month, canWrite, version, onChange }: { company
           <Field label="Population de l’autorité de la mobilité" htmlFor="pay-population" optional>
             <Input id="pay-population" inputMode="numeric" value={form.population} onChange={(e) => set({ population: e.target.value })} disabled={!editable} />
           </Field>
+          <Field label="Date de paiement des salaires" htmlFor="pay-date" optional hint="Imprimée sur les bulletins. Vide : le dernier jour du mois.">
+            <DateInput id="pay-date" value={form.paymentDate} onValueChange={(v) => set({ paymentDate: v })} disabled={!editable} />
+          </Field>
           {canWrite ? (
             <div className="flex flex-wrap gap-2 sm:col-span-3">
               {editable ? (
@@ -430,6 +486,12 @@ function PeriodCard({ companyId, month, canWrite, version, onChange }: { company
                 </Button>
               ) : null}
             </div>
+          ) : null}
+          {view.dsnDeadline && view.source !== 'dsn' ? (
+            <p className="text-muted-foreground text-xs sm:col-span-3">
+              DSN du mois à déposer au plus tard le <DateDisplay value={view.dsnDeadline.deadline} />
+              {view.dsnDeadline.postponed ? ', échéance reportée après un samedi, un dimanche ou un jour férié' : ''} (CSS, art. R133-14 et R243-6, {view.settings?.paymentDate && !view.settings.paymentDate.startsWith(month) ? 'paie versée le mois suivant' : 'paie versée dans le mois'}).
+            </p>
           ) : null}
           {view.draft.entryId ? (
             <p className="text-muted-foreground text-xs sm:col-span-3">
@@ -480,12 +542,15 @@ export function PayrollPage({ companyId, initialMonth }: { companyId: string; in
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Paie" description="Les salariés, leurs bulletins du mois, l’écriture de paie et la DSN, calculés avec les règles de @kledg/law." />
+      <PageHeader title="Paie" description="Les salariés, leurs bulletins du mois, l’écriture de paie et la DSN, calculés avec les règles de @kledg/law.">
+        <Badge variant="info">Bêta</Badge>
+      </PageHeader>
       <Alert role="note">
         <Info aria-hidden />
-        <AlertTitle>À vérifier avant usage</AlertTitle>
+        <AlertTitle>Version bêta, à vérifier avant usage</AlertTitle>
         <AlertDescription>
-          <p>Régime général, CDI et CDD, à partir de janvier 2026&nbsp;; pas d’arrêt maladie indemnisé, de mutuelle obligatoire, d’indemnité de congés payés ni d’Alsace-Moselle. Vérifiez chaque bulletin, et la DSN avec DSN-val, avant de les remettre.</p>
+          <p>{PAYROLL_BETA_NOTICE}</p>
+          <p>Régime général, CDI, CDD et mandat social de président de SAS ou de SASU, à partir de janvier 2026&nbsp;; pas d’arrêt maladie indemnisé, de mutuelle obligatoire, d’indemnité de congés payés ni d’Alsace-Moselle. Vérifiez chaque bulletin, et la DSN avec DSN-val, avant de les remettre.</p>
         </AlertDescription>
       </Alert>
       {!canWrite ? (

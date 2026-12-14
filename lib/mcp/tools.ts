@@ -59,6 +59,8 @@ import { registerGeneralExpensesReadTools } from '@/lib/mcp/general-expenses-too
 import { registerSmallReturnsReadTools } from '@/lib/mcp/small-returns-tools'
 import { registerEInvoicingReadTools } from '@/lib/mcp/e-invoicing-tools'
 import { registerRegisterReadTools } from '@/lib/mcp/register-tools'
+import { registerLegalMentionsReadTools } from '@/lib/mcp/legal-mentions-tools'
+import { registerCompanyChangeReadTools } from '@/lib/mcp/company-change-tools'
 import { registerTrainingReadTools } from '@/lib/mcp/training-tools'
 import { registerBankingReadTools } from '@/lib/mcp/banking-tools'
 import { registerThirdPartyReadTools } from '@/lib/mcp/third-party-tools'
@@ -71,6 +73,7 @@ import { registerCompanySettingsTools } from '@/lib/mcp/company-settings-tools'
 import { registerTransactionReadTools } from '@/lib/mcp/transaction-read-tools'
 import { registerExportTools } from '@/lib/mcp/export-tools'
 import { registerPayrollReadTools } from '@/lib/mcp/payroll-tools'
+import { payrollEnabled } from '@/lib/payroll/feature'
 import { registerDocumentTools } from '@/lib/mcp/document-tools'
 import { registerCompanyLookupTools } from '@/lib/mcp/company-lookup-tools'
 import { registerFeedbackTools } from '@/lib/mcp/feedback-tools'
@@ -894,6 +897,8 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
   registerSmallReturnsReadTools(server, guard)
   registerEInvoicingReadTools(server, guard)
   registerRegisterReadTools(server, guard)
+  registerLegalMentionsReadTools(server, guard)
+  registerCompanyChangeReadTools(server, guard)
   registerTrainingReadTools(server, guard)
   registerBankingReadTools(server, guard)
   registerThirdPartyReadTools(server, guard)
@@ -901,7 +906,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
   registerCompanySettingsTools(server, guard)
   registerTransactionReadTools(server, guard)
   registerExportTools(server, access, guard)
-  registerPayrollReadTools(server, access, guard)
+  if (payrollEnabled()) registerPayrollReadTools(server, access, guard)
   registerDocumentTools(server, access, guard)
   registerCompanyLookupTools(server, access)
   registerFeedbackTools(server)

@@ -24,9 +24,11 @@ import { registerGeneralExpensesDraftTools } from './general-expenses'
 import { registerSmallReturnsDraftTools } from './small-returns'
 import { registerEInvoicingDraftTools } from './e-invoicing'
 import { registerRegisterDraftTools } from './registers'
+import { registerCompanyChangeDraftTools } from './company-changes'
 import { registerRemunerationDraftTools } from './remuneration'
 import { registerTrainingDraftTools } from './training'
 import { registerAnalyticsDraftTools } from './analytics'
+import { payrollEnabled } from '@/lib/payroll/feature'
 import { registerPayrollDraftTools } from './payroll'
 
 export function registerDraftTools(server: McpServer, access: McpAccess, guard: CompanyGuard): void {
@@ -47,8 +49,9 @@ export function registerDraftTools(server: McpServer, access: McpAccess, guard: 
   registerSmallReturnsDraftTools(register)
   registerEInvoicingDraftTools(register)
   registerRegisterDraftTools(register)
+  registerCompanyChangeDraftTools(register)
   registerRemunerationDraftTools(register)
   registerTrainingDraftTools(register)
   registerAnalyticsDraftTools(register)
-  registerPayrollDraftTools(register)
+  if (payrollEnabled()) registerPayrollDraftTools(register)
 }

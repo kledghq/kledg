@@ -120,12 +120,39 @@ const invoiceFields = {
   deliveryAddress: DeliveryAddressSchema.nullish(),
   /** 380 invoice, 381 credit note, 386 deposit invoice (facture d'acompte). */
   typeCode: z.enum(['380', '381', '386']).default('380'),
+  /** A credit note (381): the invoice it corrects, of the same company and direction; null: none; absent: unchanged. */
+  creditedInvoiceId: z.string({ error: 'Facture rectifiée invalide' }).min(1).max(64).nullish(),
   label: optionalText(500),
   lines: z.array(lineSchema, { error: 'Ajoutez au moins une ligne' }).min(1, 'Ajoutez au moins une ligne').max(200, '200 lignes au plus'),
   /** A purchase whose VAT the company owes (reverse-charge.ts); null or absent: none. */
   reverseCharge: z.enum(REVERSE_CHARGE_KINDS, { error: 'Autoliquidation inconnue' }).nullish(),
   /** Rate self-assessed, in basis points; absent: the standard rate. */
   reverseChargeRateBp: z.number({ error: 'Taux de TVA invalide' }).int().min(1).max(10000).nullish(),
+}
+
+/**
+ * The invoice a credit note corrects: a credit note refers to the invoice it
+ * modifies specifically and unambiguously, so that it stands as an invoice
+ * (CGI art. 289, I, 5; EN 16931 BT-25 and BT-26, written by
+ * lib/e-invoicing). Only a credit note (381) carries it, toward an invoice
+ * of the same company and direction that is not itself a credit note.
+ * Undefined leaves the link unchanged.
+ */
+async function creditedInvoiceData(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  invoice: { id?: string; direction: InvoiceDirection; typeCode: string },
+  creditedInvoiceId: string | null | undefined,
+): Promise<{ creditedInvoiceId?: string | null }> {
+  if (creditedInvoiceId === undefined) return invoice.typeCode === '381' ? {} : { creditedInvoiceId: null }
+  if (creditedInvoiceId === null) return { creditedInvoiceId: null }
+  if (invoice.typeCode !== '381') throw new ValidationError('Seul un avoir rectifie une facture : choisissez le type « Avoir ».')
+  const credited = await tx.invoice.findFirst({ where: { id: creditedInvoiceId, companyId }, select: { id: true, direction: true, typeCode: true } })
+  if (!credited) throw new NotFoundError('Facture rectifiée introuvable')
+  if (credited.id === invoice.id || credited.typeCode === '381' || credited.direction !== invoice.direction) {
+    throw new ValidationError(invoice.direction === 'SALE' ? 'Un avoir rectifie une facture de vente de la société, pas un autre avoir.' : 'Un avoir rectifie une facture d’achat de la société, pas un autre avoir.')
+  }
+  return { creditedInvoiceId: credited.id }
 }
 
 /**
@@ -441,6 +468,7 @@ const DETAIL_SELECT = {
   buyerVatNumber: true,
   attachmentFileName: true,
   numberAssignedAt: true,
+  creditedInvoice: { select: { id: true, number: true, issueDate: true } },
   createdAt: true,
   tiers: { select: { id: true, name: true, kind: true, auxiliaryAccountNumber: true, defaultAccountCode: true, defaultVatRateBp: true, paymentSector: true } },
   lines: {
@@ -533,6 +561,8 @@ export async function getInvoice(companyId: string, id: string, db: Db = prisma)
         .filter(Boolean)
         .join(' ') || null,
     numberAssignedAt: row.numberAssignedAt?.toISOString() ?? null,
+    /** A credit note: the invoice it corrects (CGI art. 289, I, 5), null when not linked. */
+    creditedInvoice: row.creditedInvoice ? { id: row.creditedInvoice.id, number: row.creditedInvoice.number, issueDate: calendarDayOf(row.creditedInvoice.issueDate) as string } : null,
     tiers: row.tiers,
     parties: { sellerSiren: row.sellerSiren, sellerVatNumber: row.sellerVatNumber, buyerSiren: row.buyerSiren, buyerVatNumber: row.buyerVatNumber },
     attachmentFileName: row.attachmentFileName,
@@ -799,6 +829,7 @@ export async function createInvoice(
         deliveryDate: delivery ? dayToDate(delivery) : null,
         typeCode: input.typeCode,
         label: input.label ?? null,
+        ...(await creditedInvoiceData(tx, companyId, { direction: input.direction, typeCode: input.typeCode }, input.creditedInvoiceId)),
         ...reverseChargeData(input.direction, input),
         ...deliveryAddressData(input.direction, input.deliveryAddress),
         ...partiesOf(input.direction, company, tiers),
@@ -909,6 +940,7 @@ export async function updateInvoice(companyId: string, id: string, input: Update
         dueDate: dayToDate(dueDate),
         typeCode: input.typeCode,
         label: input.label ?? null,
+        ...(await creditedInvoiceData(tx, companyId, { id, direction: current.direction, typeCode: input.typeCode }, input.creditedInvoiceId)),
         // Absent from the body: the invoice keeps its delivery date and its reverse charge (a caller that does not know the fields)
         ...(input.deliveryDate === undefined ? {} : { deliveryDate: input.deliveryDate ? dayToDate(deliveryDay(input.issueDate, input.deliveryDate) as string) : null }),
         ...(input.reverseCharge === undefined ? await keptReverseCharge(tx, id, input.typeCode) : reverseChargeData(current.direction, input)),

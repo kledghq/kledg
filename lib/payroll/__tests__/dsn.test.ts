@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { computePayslip, EMPTY_YEAR_TO_DATE, yearToDateAfterDeclaredMonth, type PayslipInput } from '../compute-payslip'
 import type { PayslipView } from '../pay-period.service'
 import { centsFromDsnAmount, dsnAmount, dsnBlocks, dsnDate, isoFromDsnDate, parseDsnRubrics } from '../dsn/format'
+import { dsnDeadlineOf } from '../dsn/deadline'
 import { readDsn } from '../dsn/read-dsn'
 import { plainText, writeDsn, type DsnInput } from '../dsn/write-dsn'
 
@@ -19,7 +20,7 @@ const CONTRACT: PayslipInput['contract'] = { kind: 'permanent', executive: false
 
 function view(month: string, input: Partial<PayslipInput> = {}): PayslipView {
   const p = computePayslip({ month, contract: CONTRACT, employer: EMPLOYER, ...input })
-  return { ...p, source: 'kledg', id: 'payslip-1', employeeId: 'employee-1', contractId: 'contract-1', employeeName: 'Élodie Martin' }
+  return { ...p, source: 'kledg', id: 'payslip-1', employeeId: 'employee-1', contractId: 'contract-1', employeeName: 'Élodie Martin', paymentDate: `${month}-28` }
 }
 
 const address = { street: '12 rue de l’Église', postalCode: '69001', city: 'Lyon' }
@@ -114,7 +115,26 @@ describe('writeDsn, March 2026', () => {
   it('declares the payment, the mandatory remunerations and the PAS at the rate sent', () => {
     expect(valuesOf(out.content, 'S21.G00.50')[0]).toMatchObject({ '002': dsnAmount(payslip.taxableCents), '004': dsnAmount(payslip.netPayCents), '006': '5.20', '007': '01', '009': dsnAmount(payslip.withholdingCents) })
     expect(valuesOf(out.content, 'S21.G00.51').map((r) => r['011'])).toEqual(['001', '002', '003', '010'])
-    expect(out.warnings.some((w) => w.includes('montant net social'))).toBe(true)
+    expect(valuesOf(out.content, 'S21.G00.58')).toEqual([{ '001': '01032026', '002': '31032026', '003': '03', '004': dsnAmount(payslip.socialNetCents ?? 0) }])
+    expect(out.warnings.some((w) => w.includes('montant net social'))).toBe(false)
+  })
+
+  it('dates the payment on the last day of the month, or on the payment date of the month (S21.G00.50.001)', () => {
+    expect(valuesOf(out.content, 'S21.G00.50')[0]['001']).toBe('31032026')
+    const paid = writeDsn({ ...input(payslip), paymentDate: '2026-04-02' })
+    expect(valuesOf(paid.content, 'S21.G00.50')[0]['001']).toBe('02042026')
+  })
+
+  it('declares the part principale of the taxe d’apprentissage under individual code 130, 0,59 % of the pay', () => {
+    const line = payslip.lines.find((l) => l.key === 'taxe-apprentissage')
+    expect(line?.employerCents).toBe(Math.round(payslip.grossCents * 0.0059))
+    const ta = valuesOf(out.content, 'S21.G00.81').find((r) => r['001'] === '130')
+    expect(ta?.['004']).toBe(dsnAmount(line?.employerCents ?? 0))
+  })
+
+  it('declares the contribution au dialogue social under CTP 027 and individual code 100, at 0.016 %', () => {
+    expect(valuesOf(out.content, 'S21.G00.23').find((c) => c['001'] === '027')).toEqual({ '001': '027', '002': '920', '004': '2500.00' })
+    expect(valuesOf(out.content, 'S21.G00.81').find((c) => c['001'] === '100')).toMatchObject({ '004': '0.40', '007': '0.016' })
   })
 
   it('declares the base salary without hours and the hours paid in an activity block (SIG-13 of S21.G00.51.012; CCH-15 of S21.G00.40.011)', () => {
@@ -187,7 +207,29 @@ describe('readDsn, a file read back', () => {
       netPayCents: payslip.netPayCents,
       withholdingCents: payslip.withholdingCents,
       transmittedRateBp: 520,
+      socialNetCents: payslip.socialNetCents,
     })
+  })
+})
+
+describe('dsnDeadlineOf (CSS art. R133-14, R243-6)', () => {
+  it('gives the 15th of the next month under 50 employees, moved past a Sunday', () => {
+    expect(dsnDeadlineOf('2026-03', 3)).toMatchObject({ dueDate: '2026-04-15', deadline: '2026-04-15', postponed: false })
+    expect(dsnDeadlineOf('2026-02', 3)).toMatchObject({ dueDate: '2026-03-15', deadline: '2026-03-16', postponed: true })
+  })
+
+  it('gives the 5th from 50 employees, moved past Sunday 5 April and Easter Monday 2026', () => {
+    expect(dsnDeadlineOf('2026-03', 60)).toMatchObject({ dueDate: '2026-04-05', deadline: '2026-04-07', postponed: true })
+  })
+
+  it('gives the 15th from 50 employees when the pay is paid in the next month', () => {
+    expect(dsnDeadlineOf('2026-03', 60, '2026-04-02')).toMatchObject({ dueDate: '2026-04-15' })
+    expect(dsnDeadlineOf('2026-03', 60, '2026-03-31')).toMatchObject({ dueDate: '2026-04-05' })
+  })
+
+  it('cites its sources, and gives nothing without a headcount', () => {
+    expect(dsnDeadlineOf('2026-03', 3)?.sources.length).toBeGreaterThan(0)
+    expect(dsnDeadlineOf('2026-03', null)).toBeNull()
   })
 })
 

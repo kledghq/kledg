@@ -96,7 +96,7 @@ describe('draft tools', () => {
   it('compute_pay_period sends the AT rate in basis points', async () => {
     vi.mocked(computePayPeriod).mockResolvedValue(PERIOD)
     const data = parse(await tools('write').get('compute_pay_period')!({ companyId: 'c1', month: '2026-03', settings: { headcount: 3, accidentRate: 0.75, mobilityRate: 0, mobilityPopulation: null } }))
-    expect(computePayPeriod).toHaveBeenCalledWith('c1', { month: '2026-03', settings: { headcount: 3, accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null } })
+    expect(computePayPeriod).toHaveBeenCalledWith('c1', { month: '2026-03', settings: { headcount: 3, accidentRateBp: 75, mobilityRateBp: 0, mobilityPopulation: null, paymentDate: null } })
     expect(data.changes).toMatchObject({ month: '2026-03', payslips: 1, gross: { total: 2_500 } })
   })
 
@@ -127,7 +127,7 @@ describe('full control tools', () => {
         {
           employee: { firstName: 'Gaëlle', lastName: 'Lefèvre', usageName: null, jobTitle: 'Comptable', employeeNumber: null, nir: '2880692123456', birthDate: '1988-06-14', birthPlace: null, birthDepartment: '92', birthCountry: 'FR', addressLine: null, postalCode: null, city: null },
           contract: { id: 'c-1', kind: 'permanent', executive: false, startDate: '2025-06-01', endDate: null, workingTimeShare: 1, contractNumber: 'C0001', conventionalStatus: null, pcsEse: '543a', idcc: null, endReason: null, fixedTermReason: null },
-          payslip: { ...payslip, source: 'kledg', id: 'p', employeeId: 'e', contractId: 'c-1', employeeName: 'x' },
+          payslip: { ...payslip, source: 'kledg', id: 'p', employeeId: 'e', contractId: 'c-1', employeeName: 'x', paymentDate: '2026-02-28' },
         },
       ],
     })

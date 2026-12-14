@@ -251,7 +251,7 @@ export function BalanceSheetPDF({
           {company.address && (
             <Text style={styles.companyInfo}>{company.address}</Text>
           )}
-          <Text style={styles.companyInfo}>SIREN&nbsp;: {company.siren}</Text>
+          <Text style={styles.companyInfo}>{company.identity}</Text>
           <Text style={styles.companyInfo}>
             Exercice du {startDateStr} au {endDateStr}
           </Text>

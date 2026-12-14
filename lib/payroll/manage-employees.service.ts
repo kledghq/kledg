@@ -24,6 +24,8 @@ export interface EmployeeContractView {
   id: string
   kind: ContractKind
   executive: boolean
+  /** Mandat social: the company pays the death cover of cadres for the officer. */
+  officerDeathCover: boolean
   startDate: string
   endDate: string | null
   monthlyGrossCents: number
@@ -71,7 +73,7 @@ export const EMPLOYEE_SELECT = {
   postalCode: true,
   city: true,
   contracts: {
-    select: { id: true, kind: true, executive: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, endReason: true, fixedTermReason: true },
+    select: { id: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, endReason: true, fixedTermReason: true },
     orderBy: { startDate: 'desc' as const },
     take: 20,
   },
@@ -99,6 +101,7 @@ export function toEmployeeView(row: Row): EmployeeView {
       id: c.id,
       kind: contractKindOf(c.kind),
       executive: c.executive,
+      officerDeathCover: c.kind === 'corporate_officer' && c.officerDeathCover,
       startDate: calendarDayOf(c.startDate) as string,
       endDate: calendarDayOf(c.endDate),
       monthlyGrossCents: parseCents(c.monthlyGross) ?? 0,
@@ -145,6 +148,7 @@ export async function createEmployee(companyId: string, input: CreateEmployeeBod
             kind: c.kind,
             // A corporate officer is affiliated to AGIRC-ARRCO as a cadre (CSS art. L311-3): executive whatever was sent.
             executive: c.kind === 'corporate_officer' || c.executive,
+            officerDeathCover: c.kind === 'corporate_officer' && c.officerDeathCover,
             startDate: isoDateToUtc(c.startDate),
             endDate: c.endDate ? isoDateToUtc(c.endDate) : null,
             monthlyGross: centsToDecimal(c.monthlyGrossCents),
@@ -173,14 +177,15 @@ export async function updateEmployee(companyId: string, input: UpdateEmployeeBod
   await prisma.$transaction(async (tx) => {
     await tx.employee.update({ where: { id: employeeId }, data: { ...identity, birthDate: day(birthDate) } }).catch(nirConflict)
     if (!contract) return
-    const { contractId, endDate, monthlyGrossCents, ...fields } = contract
+    const { contractId, endDate, monthlyGrossCents, officerDeathCover, ...fields } = contract
     const current = await tx.employmentContract.findFirst({ where: { id: contractId, companyId, employeeId }, select: { kind: true, startDate: true } })
     if (!current) throw new NotFoundError('Contrat introuvable')
     if (endDate && endDate < (calendarDayOf(current.startDate) as string)) throw new ValidationError('La date de fin précède la date d’embauche')
     if (endDate === null && current.kind === 'fixed_term') throw new ValidationError('Un CDD a une date de fin.')
     await tx.employmentContract.update({
       where: { id: contractId },
-      data: { ...fields, endDate: day(endDate), monthlyGross: monthlyGrossCents === undefined ? undefined : centsToDecimal(monthlyGrossCents) },
+      // The death cover is a choice of a mandat social only: ignored on another contract.
+      data: { ...fields, officerDeathCover: current.kind === 'corporate_officer' ? officerDeathCover : undefined, endDate: day(endDate), monthlyGross: monthlyGrossCents === undefined ? undefined : centsToDecimal(monthlyGrossCents) },
     })
   })
   await writeAuditLog('info', 'Employee updated', { action: 'UPDATE_EMPLOYEE', companyId, metadata: { employeeId, contractId: contract?.contractId ?? null } })

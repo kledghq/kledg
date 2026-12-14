@@ -72,6 +72,7 @@ const input = {
     .describe('Day the goods were delivered or the service performed, when it differs from the invoice date: a mention of a sales invoice (CGI ann. II art. 242 nonies A, I, 10°); on a reverse charged purchase it dates the VAT the company owes.'),
   // LAW-MISSING: invoice type codes 380 / 381 / 386 of the UNTDID 1001 code list (EN 16931, CGI art. 289 bis): no norm module in @kledg/law 0.7.0
   creditNote: z.boolean().default(false).describe('true for a credit note (avoir, type 381).'),
+  creditedInvoiceId: z.string().min(1).max(64).optional().describe('Credit notes only: the invoice it corrects, from list_invoices, same direction (CGI art. 289, I, 5: a credit note refers to the invoice it modifies; written in the e-invoice as BT-25).'),
   deposit: z.boolean().default(false).describe(`true for a deposit invoice (facture d’acompte, type 386): booked on ${DEPOSIT_SALE} (sale) or ${DEPOSIT_PURCHASE} (purchase), ${depositVatText()}. Not with creditNote.`),
   label: z.string().max(500).optional(),
   lines: z
@@ -189,6 +190,7 @@ const createDraftInvoiceTool = fullControlTool({
         dueDate: args.dueDate ?? null,
         deliveryDate: args.deliveryDate ?? null,
         typeCode: typeCodeOf(args),
+        ...(args.creditedInvoiceId ? { creditedInvoiceId: args.creditedInvoiceId } : {}),
         label: args.label ?? null,
         lines: linesOf(args).map((line) => ({ label: line.label, quantity: line.quantity, unitPriceCents: line.unitPriceCents, vatRateBp: line.vatRateBp, accountCode: line.accountCode, nature: line.nature, fixedAsset: line.fixedAsset })),
       },

@@ -9,7 +9,7 @@
 
 import { soleAssociate as lawSoleAssociate } from '@kledg/law'
 import type { Db } from '@/lib/approved-state/targets'
-import { calendarDayOf } from '@/lib/utils/date'
+import { addIsoDays, calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { ownerHistory, type BoControl, type BoHolder, type BoInput, type BoPerson, type BoRepresentative, type ControlCriterion, type OwnerPeriod } from './beneficial-owners'
 import { beneficialOwnerFallback, beneficialOwnerThreshold } from './law-missing'
@@ -236,7 +236,10 @@ export function representativesOf(decisions: readonly DecisionRow[], persons: Re
     const known = personId ? persons.get(personId) : undefined
     const key = known ? personKey(known) : personKey({ firstName: '', name })
     if (d.kind === 'president-appointment') {
-      out.push({ person: { key, personId, name }, title, legalPerson: det.legalPerson === true, from: typeof det.startsOn === 'string' ? det.startsOn : d.decidedOn, to: null })
+      const from = typeof det.startsOn === 'string' ? det.startsOn : d.decidedOn
+      // A SAS has one président (C. com. L227-6): an appointment ends the functions of the one in office the day before
+      if (title === 'président') for (const r of out) if (r.to === null && r.from < from) r.to = addIsoDays(from, -1)
+      out.push({ person: { key, personId, name }, title, legalPerson: det.legalPerson === true, from, to: null })
     } else if (d.kind === 'president-revocation') {
       const open = [...out].reverse().find((r) => r.to === null && r.person.key === key)
       if (open) open.to = typeof det.endsOn === 'string' ? det.endsOn : d.decidedOn

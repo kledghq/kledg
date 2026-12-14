@@ -1,0 +1,77 @@
+/**
+ * The legal identity mentions of a company (C. com. R123-237, R123-238;
+ * CGI ann. II art. 242 nonies A, I, 2°): the line printed on its documents,
+ * the texts to copy and what is missing. Fictitious data.
+ */
+
+import { describe, expect, it } from 'vitest'
+import { legalMentions, legalMentionsInputOf, type LegalMentionsInput } from '../mentions'
+import { legalFormMention } from '../law-missing'
+
+const NB = ' '
+const SEAT = { street: '12 rue de la Paix', street2: null, postalCode: '75002', city: 'Paris', country: 'FR' }
+const SASU: LegalMentionsInput = { name: 'Atelier Martin', legalType: 'SASU', shareCapitalCents: 100_000, siren: '930000120', rcsCity: 'Paris', seat: SEAT, vatNumber: 'FR42930000120', franchise: false }
+
+describe('legalMentions', () => {
+  it('gives the identity of a complete SASU: form SAS (L227-1), capital, SIREN then RCS and the city of the greffe (R123-237, 1° and 2°)', () => {
+    const m = legalMentions(SASU)
+    expect(m.complete).toBe(true)
+    expect(m.warning).toBeNull()
+    expect(m.legalForm).toBe('SAS')
+    expect(m.legalInfo).toBe(`SAS au capital de 1${NB}000${NB}€, 930 000 120 RCS Paris`)
+    expect(m.texts.documents.split('\n')).toEqual([`Atelier Martin, SAS au capital de 1${NB}000${NB}€`, '930 000 120 RCS Paris', `Siège social${NB}: 12 rue de la Paix, 75002 Paris`])
+    expect(m.texts.invoices).toBe(`N° de TVA intracommunautaire${NB}: FR42930000120`)
+    expect(m.sources.map((s) => s.label)).toEqual(['C. com., art. R123-237', 'C. com., art. R123-238', 'C. com., art. D123-235', 'CGI, annexe II, art. 242 nonies A'])
+  })
+
+  it('rounds the capital of a société par actions down to the euro (R123-238, 4°, b), not the one of a SARL (3°)', () => {
+    expect(legalMentions({ ...SASU, shareCapitalCents: 123_456_789 }).capital).toBe(`au capital de 1${NB}234${NB}567${NB}€`)
+    expect(legalMentions({ ...SASU, legalType: 'SARL', shareCapitalCents: 750_050 }).capital).toBe(`au capital de 7${NB}500,50${NB}€`)
+    expect(legalMentions({ ...SASU, legalType: 'EURL' }).legalForm).toBe('SARL')
+  })
+
+  it('lists what is missing with the article that requires it, and leaves placeholders in the texts', () => {
+    const m = legalMentions({ ...SASU, shareCapitalCents: null, rcsCity: '  ', seat: null, vatNumber: null })
+    expect(m.complete).toBe(false)
+    expect(m.missing.map((x) => [x.field, x.usedOn, x.source.label])).toEqual([
+      ['shareCapital', 'all', 'C. com., art. R123-238'],
+      ['rcsCity', 'all', 'C. com., art. R123-237'],
+      ['seat', 'all', 'C. com., art. R123-237'],
+      ['vatNumber', 'invoices', 'CGI, annexe II, art. 242 nonies A'],
+    ])
+    expect(m.warning).toBe(`Mentions légales incomplètes${NB}: renseignez le montant du capital social, la ville du greffe d’immatriculation (RCS), l’adresse du siège social et le numéro de TVA intracommunautaire.`)
+    expect(m.legalInfo).toBe('SAS, SIREN 930 000 120')
+    expect(m.texts.documents).toContain('[capital social]')
+    expect(m.texts.documents).toContain('930 000 120 [RCS et ville du greffe]')
+    expect(m.texts.documents).toContain('[adresse du siège social]')
+    expect(m.texts.invoices).toContain('[numéro de TVA]')
+  })
+
+  it('needs no VAT number under the franchise en base, no capital for an SNC (R123-238, 1°), and the form when unknown', () => {
+    const franchise = legalMentions({ ...SASU, vatNumber: null, franchise: true })
+    expect(franchise.complete).toBe(true)
+    expect(franchise.texts.invoices).toMatch(/franchise en base/)
+    const snc = legalMentions({ ...SASU, legalType: 'SNC', shareCapitalCents: null })
+    expect(snc.complete).toBe(true)
+    expect(snc.legalInfo).toBe('SNC, 930 000 120 RCS Paris')
+    const unknown = legalMentions({ ...SASU, legalType: null, siren: '123' })
+    expect(unknown.missing.map((x) => x.field)).toEqual(['legalType', 'siren'])
+    expect(unknown.legalInfo).toBeNull()
+  })
+
+  it('reads a company row: the Decimal capital in cents, the headquarters before the company address', () => {
+    const other = { ...SEAT, street: '1 avenue Foch' }
+    const input = legalMentionsInputOf({ name: 'Atelier Martin', legalType: 'SASU', shareCapital: { toString: () => '1500.00' }, siren: '930000120', rcsCity: 'Paris', vatNumber: null, headquartersAddress: SEAT, address: other }, true)
+    expect(input).toMatchObject({ shareCapitalCents: 150_000, seat: SEAT, franchise: true })
+    expect(legalMentionsInputOf({ ...input, shareCapital: null, headquartersAddress: null, address: other }, false)).toMatchObject({ shareCapitalCents: null, seat: other })
+  })
+})
+
+describe('legalFormMention (R123-238)', () => {
+  it('gives the words or initials of each form and whether the capital is stated', () => {
+    expect(legalFormMention('SASU')).toEqual({ initials: 'SAS', words: 'société par actions simplifiée', capitalRequired: true })
+    expect(legalFormMention('SA')).toMatchObject({ initials: 'SA', capitalRequired: true })
+    expect(legalFormMention('SCS')).toMatchObject({ initials: 'SCS', capitalRequired: false })
+    expect(legalFormMention(null)).toEqual({ initials: null, words: null, capitalRequired: false })
+  })
+})

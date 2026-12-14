@@ -43,6 +43,7 @@ import {
   LayoutDashboard,
   Library,
   NotebookPen,
+  FilePen,
   LineChart,
   Link2,
   ListChecks,
@@ -61,6 +62,7 @@ import {
   ScrollText,
   ShieldAlert,
   Signature,
+  Stamp,
   Table,
   Tags,
   Target,
@@ -86,9 +88,12 @@ export interface NavItem {
   /**
    * Shown only to companies that have this feature (lib/companies/nav-features.ts):
    * training (an establishment is an organisme de formation), vatCoefficient
-   * (VAT deducted by a coefficient). The page stays reachable by URL.
+   * (VAT deducted by a coefficient), payroll (the instance enabled the beta
+ * payroll module). The page stays reachable by URL, except payroll's when it is off.
    */
   feature?: NavFeature
+  /** A module released as a beta: the entry carries a "Bêta" badge. */
+  beta?: boolean
   /** A count shown next to the entry (simple mode, NavCounts of nav-main.tsx). */
   count?: NavCountKey
 }
@@ -196,7 +201,7 @@ export const navGroups: NavGroup[] = [
       { title: "Rémunération et dividendes", url: "/remuneration", icon: PiggyBank },
       { title: "Dividendes versés (2777, IFU)", url: "/dividendes", icon: Coins },
       { title: "Facturation électronique", url: "/facturation-electronique", icon: FileCheck2 },
-      { title: "Paie", url: "/paie", icon: ContactRound },
+      { title: "Paie", url: "/paie", icon: ContactRound, feature: "payroll", beta: true },
       { title: "Impôts locaux (CFE, CVAE)", url: "/impots-locaux", icon: MapPinned },
       { title: "Taxe sur les salaires", url: "/taxe-sur-les-salaires", icon: Banknote, feature: "vatCoefficient" },
       { title: "Bilan pédagogique et financier", url: "/bilan-pedagogique-financier", icon: GraduationCap, feature: "training" },
@@ -208,6 +213,8 @@ export const navGroups: NavGroup[] = [
     items: [
       { title: "Informations", url: "/informations", icon: Info },
       { title: "Registres légaux", url: "/registres", icon: NotebookPen },
+      { title: "Mentions légales", url: "/mentions-legales", icon: Stamp },
+      { title: "Modifications de la société", url: "/modifications", icon: FilePen },
       { title: "Membres", url: "/members", icon: Users },
       { title: "Exercices", url: "/fiscal-years", icon: Calendar },
       { title: "Plan de comptes", url: "/accounts/plan", icon: ListTree },

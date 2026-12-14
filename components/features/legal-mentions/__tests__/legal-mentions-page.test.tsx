@@ -1,0 +1,59 @@
+/**
+ * Mentions légales (LegalMentionsPage): the missing mentions with their
+ * article, the texts to copy, the city of the greffe saved with the company
+ * by an administrator only, the Qonto reminder. fetch is mocked; the view
+ * comes from legalMentions itself.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
+vi.mock('next/link', () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }))
+
+import { LegalMentionsPage } from '../legal-mentions-page'
+import { CompanyAccessProvider } from '@/components/features/companies/company-access'
+import { grantedPermissions } from '@/lib/rbac/granted-permissions'
+import { legalMentions } from '@/lib/legal-mentions/mentions'
+
+const fetchMock = vi.fn()
+beforeEach(() => vi.stubGlobal('fetch', fetchMock))
+afterEach(() => {
+  vi.unstubAllGlobals()
+  fetchMock.mockReset()
+})
+
+const view = (rcsCity: string | null) => ({
+  ...legalMentions({ name: 'Atelier Martin', legalType: 'SASU', shareCapitalCents: 100_000, siren: '930000120', rcsCity, seat: { street: '1 rue de la Paix', street2: null, postalCode: '75002', city: 'Paris', country: 'FR' }, vatNumber: 'FR42930000120', franchise: false }),
+  qontoInvoicing: true,
+})
+
+function renderAs(role: 'companyAdmin' | 'viewer') {
+  return render(
+    <CompanyAccessProvider value={{ granted: grantedPermissions([role], false), roleLabel: role }}>
+      <LegalMentionsPage companyId="c1" />
+    </CompanyAccessProvider>,
+  )
+}
+
+describe('LegalMentionsPage', () => {
+  it('lists the missing city of the greffe with its article and saves it with the company', async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (init?.method === 'PATCH' ? Response.json({ id: 'c1' }) : Response.json(view(null))))
+    renderAs('companyAdmin')
+    expect(await screen.findByText(/Renseignez la ville du greffe d’immatriculation \(RCS\)/)).toHaveTextContent('C. com., art. R123-237')
+    expect(screen.getByText(/930 000 120 \[RCS et ville du greffe\]/)).toBeInTheDocument()
+    expect(screen.getByText(/réglages de facturation de Qonto/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Ville du greffe (RCS)'), { target: { value: 'Paris' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/companies/c1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ rcsCity: 'Paris' }) })))
+  })
+
+  it('shows complete mentions to a viewer without the form', async () => {
+    fetchMock.mockImplementation(async () => Response.json(view('Paris')))
+    renderAs('viewer')
+    expect(await screen.findAllByText(/930 000 120 RCS Paris/)).toHaveLength(2)
+    expect(screen.queryByText('Mentions incomplètes')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Ville du greffe (RCS)')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /Copier/ })).toHaveLength(2)
+  })
+})

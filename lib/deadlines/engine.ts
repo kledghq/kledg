@@ -75,6 +75,7 @@ import { loanContractThreshold } from '@/lib/loans/law-missing'
 import { eReportingSchedule, type ReportingRegime } from '@/lib/e-invoicing/law-missing'
 import { periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
+import { cashSharesPayUp, changeFilingDeadline } from '@/lib/company-changes/law-missing'
 
 export interface RegimePeriod {
   regimeType: string
@@ -319,6 +320,10 @@ export interface DeadlineInput {
    * within the delay of beneficialOwnerUpdateDeadline (CMF R561-55).
    */
   beneficialOwnerChanges?: Array<{ effectiveOn: string; owners: string }>
+  /** Changes of the company (lib/company-changes): each one is filed on the guichet unique within changeFilingDeadline (C. com. R123-66, R123-105). */
+  companyChanges?: Array<{ id: string; title: string; decidedOn: string }>
+  /** Cash capital not fully paid up (lib/company-changes): paid up within the five years of cashSharesPayUp (C. com. L225-3, L225-144). */
+  unpaidCapital?: Array<{ id: string; origin: 'incorporation' | 'increase'; startsOn: string; unpaidCents: number }>
   /** First and last day of the range, both included (yyyy-mm-dd). */
   from: string
   to: string
@@ -1678,6 +1683,32 @@ function vigilanceDeadlines(input: DeadlineInput): Candidate[] {
   }))
 }
 
+// ------------------------------------------------------------ changes of the company
+
+/** One deadline per change of the company (lib/company-changes): its filing on the guichet unique, kept as written. */
+function companyChangeDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.companyChanges ?? []).map((c) => ({
+    key: c.id,
+    ruleId: 'modification-societe' as const,
+    legalDate: changeFilingDeadline({ decidedOn: c.decidedOn }).dueDate,
+    label: `Dépôt de la modification au guichet unique (${c.title.toLowerCase()}, décision du ${formatIsoDateFr(c.decidedOn)})`,
+    note: 'Annonce légale à publier avant le dépôt ; décision, annonce et liste des pièces sur la page Modifications de la société.',
+  }))
+}
+
+/** One deadline per cash capital not fully paid up (lib/company-changes): the end of the five years to pay it up. */
+function unpaidCapitalDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.unpaidCapital ?? [])
+    .filter((c) => c.unpaidCents > 0)
+    .map((c) => ({
+      key: c.id,
+      ruleId: 'liberation-capital' as const,
+      legalDate: cashSharesPayUp({ origin: c.origin, startsOn: c.startsOn }).deadline,
+      label: `Libération du capital ${c.origin === 'incorporation' ? 'souscrit à la constitution' : `de l'augmentation du ${formatIsoDateFr(c.startsOn)}`}`,
+      note: `${formatCentsFr(c.unpaidCents)} restent à libérer, sur appel du président. Page Modifications de la société.`,
+    }))
+}
+
 // ------------------------------------------------------------ entry point
 
 const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7, dividendes: 8, facturation: 9 } as const
@@ -1699,6 +1730,8 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...dividendDeadlines(input),
     ...eInvoicingDeadlines(input),
     ...beneficialOwnerDeadlines(input),
+    ...companyChangeDeadlines(input),
+    ...unpaidCapitalDeadlines(input),
     ...vigilanceDeadlines(input),
   ]
   const byId = new Map<string, Deadline>()

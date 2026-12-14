@@ -68,6 +68,17 @@ function partyLines(p: OutboundParty): string[] {
   ].filter((l): l is string => !!l)
 }
 
+/** The seller: its legal information (which carries the SIREN once the RCS city is known), the seat, the SIREN otherwise, the VAT number. */
+function sellerLines(p: OutboundParty): string[] {
+  const sirenShown = !!p.siren && !!p.legalInfo && p.legalInfo.replace(/\s/g, '').includes(p.siren)
+  return [
+    p.legalInfo,
+    ...addressLines(p.address),
+    p.siren && !sirenShown ? `SIREN ${p.siren}` : null,
+    p.vatNumber ? `TVA intracommunautaire ${p.vatNumber}` : null,
+  ].filter((l): l is string => !!l)
+}
+
 const euros = (cents: number) => formatCentsFr(cents).replace(/ /g, ' ')
 const rate = (bp: number) => `${(bp / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %`
 
@@ -108,8 +119,8 @@ export async function renderFacturX(doc: OutboundInvoice, ciiXml: string, option
   const top = pdf.y
   pdf.font('bold').fontSize(13).fillColor('#111111').text(doc.seller.name, left, top, { width: width / 2 })
   pdf.font('regular').fontSize(9)
-  for (const line of partyLines(doc.seller)) pdf.text(line, { width: width / 2 })
-  if (doc.seller.legalInfo) pdf.text(doc.seller.legalInfo, { width: width / 2 })
+  // Identity of the company (C. com. R123-237, R123-238; lib/legal-mentions): form and capital, SIREN and RCS, then the seat
+  for (const line of sellerLines(doc.seller)) pdf.text(line, { width: width / 2 })
   const sellerBottom = pdf.y
   pdf.font('bold').fontSize(16).text(TITLES[doc.typeCode], left + width / 2, top, { width: width / 2, align: 'right' })
   pdf.font('regular').fontSize(10)

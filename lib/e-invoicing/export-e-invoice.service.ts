@@ -18,6 +18,7 @@ import { renderFacturX } from './facturx-pdf'
 import { blockingIssues, validateOutbound, type ValidationIssue } from './validate'
 import { loadOutboundInvoice } from './load-document.service'
 import type { OutboundInvoice } from './document'
+import type { MissingMention } from '@/lib/legal-mentions/mentions'
 
 export const E_INVOICE_FORMATS = ['factur-x', 'cii', 'ubl'] as const
 export type EInvoiceFormat = (typeof E_INVOICE_FORMATS)[number]
@@ -28,10 +29,24 @@ export const EInvoiceExportQuerySchema = z.object({
 
 const XML_CONTENT_TYPE = 'application/xml'
 
+/** Mentions of the company's identity the EN 16931 rules do not check already (name BR-06, seat BR-08, SIREN FR-SIREN-VENDEUR, VAT number BR-S-02). */
+const IDENTITY_ONLY: ReadonlySet<MissingMention['field']> = new Set(['legalType', 'shareCapital', 'rcsCity'])
+
+/**
+ * A warning, not a refusal: the form, the capital and the RCS city are
+ * required by the Code de commerce (R123-237, R123-238, a contravention),
+ * not by the VAT rules a platform checks.
+ */
+function identityIssues(missing: MissingMention[]): ValidationIssue[] {
+  const labels = missing.filter((m) => IDENTITY_ONLY.has(m.field)).map((m) => m.label)
+  if (labels.length === 0) return []
+  return [{ rule: 'FR-MENTIONS-SOCIETE', severity: 'warning', message: `Mentions de la société incomplètes (C. com. art. R123-237 et R123-238)\u00a0: renseignez ${labels.join(', ')} dans Mentions légales.` }]
+}
+
 /** The checks of an invoice, without producing a file: what a platform would reject, and the warnings. */
 export async function checkEInvoice(companyId: string, invoiceId: string): Promise<{ document: OutboundInvoice; issues: ValidationIssue[]; ready: boolean }> {
-  const { document } = await loadOutboundInvoice(companyId, invoiceId)
-  const issues = validateOutbound(document)
+  const { document, missingMentions } = await loadOutboundInvoice(companyId, invoiceId)
+  const issues = [...validateOutbound(document), ...identityIssues(missingMentions)]
   return { document, issues, ready: blockingIssues(issues).length === 0 }
 }
 

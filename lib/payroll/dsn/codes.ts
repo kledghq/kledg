@@ -123,6 +123,7 @@ export const URSSAF_CODES: Record<string, UrssafCode[]> = {
     { ctp: '100', qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '074' },
     { ctp: '430', qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '102' },
   ],
+  'dialogue-social': [{ ctp: '027', qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '100' }],
   csa: [{ ctp: '100', qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '068' }],
   atmp: [{ ctp: '100', qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '045' }],
   'fnal-plafonne': [{ ctp: '332', qualifier: QUALIFIER.capped, base: BASE.capped, individual: '049' }],

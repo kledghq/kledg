@@ -23,6 +23,7 @@ import { registerSettingsTools } from './settings'
 import { registerBankAdminTools } from './bank-admin'
 import { registerRecordTools } from './records'
 import { registerRulesLibraryTools } from './rules-library'
+import { payrollEnabled } from '@/lib/payroll/feature'
 import { registerPayrollTools } from './payroll'
 import { createCompanyTool, registerCompanyTools } from './companies'
 
@@ -41,7 +42,7 @@ export function registerFullControlTools(server: McpServer, access: McpAccess, g
   registerRulesLibraryTools(register)
   registerRecordTools(register)
   registerCompanyTools(register)
-  registerPayrollTools(register)
+  if (payrollEnabled()) registerPayrollTools(register)
   // Outside any company: the instance policy and a grant of every company (define.ts).
   registerInstanceTool(server, access, guard, createCompanyTool)
 }

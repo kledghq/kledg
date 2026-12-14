@@ -418,6 +418,12 @@ export async function seed() {
   for (const id of ['vigdoc-a', 'vigdoc-a-del']) {
     await prisma.vigilanceDocument.create({ data: { id, companyId: ids.aCompany, tiersId: ids.aTiers, kind: 'urssaf', issuedOn: new Date('2026-10-01T00:00:00Z'), fileId: vigilanceFile.id, fileName: 'attestation.pdf' } })
   }
+  // A change of the company, an unpaid incorporation capital and a call (without decisions, so the register of decisions keeps dec-a last), so applying, recording formalities and cancelling are allowed by role (not a 404)
+  await prisma.companyChange.create({
+    data: { id: 'chg-a', companyId: ids.aCompany, kind: 'name', decidedOn: new Date('2026-01-02T00:00:00Z'), effectiveOn: new Date('2026-01-02T00:00:00Z'), details: { kind: 'name', decidedOn: '2026-01-02', effectiveOn: null, rcsCity: null, text: null, note: null, newName: 'Nouvelle dénomination' }, previous: { name: 'Ancienne' } },
+  })
+  await prisma.capitalSubscription.create({ data: { id: 'sub-a', companyId: ids.aCompany, origin: 'incorporation', startsOn: new Date('2026-01-02T00:00:00Z'), nominal: 1_000, paidAtSubscription: 500 } })
+  await prisma.capitalCall.create({ data: { id: 'call-a', companyId: ids.aCompany, subscriptionId: 'sub-a', decidedOn: new Date('2026-01-10T00:00:00Z'), amount: 100, payBy: new Date('2026-02-10T00:00:00Z') } })
   // A deadline marked in the tracker, so removing the mark is allowed by role (not a 404)
   await prisma.declarationStatus.create({ data: { companyId: ids.aCompany, deadlineId: 'cfe:2025', note: 'CFE 2025 réglée par prélèvement' } })
   const members: Array<[string, string, string]> = [
@@ -552,6 +558,7 @@ export const ROUTE_MODULES = {
   invoiceEInvoiceStatuses: () => import('@/app/api/invoices/[id]/e-invoice/statuses/route'),
   invoiceEInvoiceStatus: () => import('@/app/api/invoices/[id]/e-invoice/statuses/[eventId]/route'),
   registers: () => import('@/app/api/companies/[id]/registers/route'),
+  legalMentions: () => import('@/app/api/companies/[id]/legal-mentions/route'),
   registerMovements: () => import('@/app/api/companies/[id]/registers/movements/route'),
   registerMovement: () => import('@/app/api/companies/[id]/registers/movements/[movementId]/route'),
   registerOpen: () => import('@/app/api/companies/[id]/registers/open/route'),
@@ -560,6 +567,15 @@ export const ROUTE_MODULES = {
   registerControls: () => import('@/app/api/companies/[id]/registers/beneficial-owners/controls/route'),
   registerDeclarations: () => import('@/app/api/companies/[id]/registers/beneficial-owners/declarations/route'),
   registersExport: () => import('@/app/api/companies/[id]/registers/export/route'),
+  companyChanges: () => import('@/app/api/companies/[id]/company-changes/route'),
+  companyChange: () => import('@/app/api/companies/[id]/company-changes/[changeId]/route'),
+  companyChangeApply: () => import('@/app/api/companies/[id]/company-changes/[changeId]/apply/route'),
+  companyChangeExport: () => import('@/app/api/companies/[id]/company-changes/[changeId]/export/route'),
+  capitalPayUp: () => import('@/app/api/companies/[id]/capital-payup/route'),
+  capitalSubscription: () => import('@/app/api/companies/[id]/capital-payup/subscriptions/[subscriptionId]/route'),
+  capitalCalls: () => import('@/app/api/companies/[id]/capital-payup/calls/route'),
+  capitalCall: () => import('@/app/api/companies/[id]/capital-payup/calls/[callId]/route'),
+  capitalEntries: () => import('@/app/api/companies/[id]/capital-payup/entries/route'),
   payrollTaxEntries: () => import('@/app/api/companies/[id]/payroll-tax/entries/route'),
   payrollEmployees: () => import('@/app/api/companies/[id]/payroll/employees/route'),
   payrollPeriods: () => import('@/app/api/companies/[id]/payroll/periods/route'),
@@ -939,6 +955,17 @@ export const WRITES: Call[] = [
   { label: 'cancel last company decision', route: 'registerDecision', method: 'DELETE', path: () => `/api/companies/${A()}/registers/decisions/dec-a`, params: p({ id: A, decisionId: () => 'dec-a' }) },
   { label: 'save beneficial owner controls', route: 'registerControls', method: 'PUT', path: () => `/api/companies/${A()}/registers/beneficial-owners/controls`, params: p({ id: A }), body: () => ({ controls: [] }) },
   { label: 'record beneficial owner declaration', route: 'registerDeclarations', method: 'PUT', path: () => `/api/companies/${A()}/registers/beneficial-owners/declarations`, params: p({ id: A }), body: () => ({ effectiveOn: '2026-01-02', declaredOn: null }) },
+  { label: 'record company change', route: 'companyChanges', method: 'POST', path: () => `/api/companies/${A()}/company-changes`, params: p({ id: A }), body: () => ({ kind: 'statutes', decidedOn: '2026-02-01', articles: 'Article 12', description: 'Durée des fonctions du président.' }) },
+  { label: 'record company change formalities', route: 'companyChange', method: 'PATCH', path: () => `/api/companies/${A()}/company-changes/chg-a`, params: p({ id: A, changeId: () => 'chg-a' }), body: () => ({ noticePublishedOn: '2026-01-10', noticeMedium: 'Journal' }) },
+  { label: 'cancel company change', route: 'companyChange', method: 'DELETE', path: () => `/api/companies/${A()}/company-changes/chg-a`, params: p({ id: A, changeId: () => 'chg-a' }) },
+  { label: 'apply company change', route: 'companyChangeApply', method: 'POST', path: () => `/api/companies/${A()}/company-changes/chg-a/apply`, params: p({ id: A, changeId: () => 'chg-a' }) },
+  { label: 'export company change', route: 'companyChangeExport', method: 'GET', path: () => `/api/companies/${A()}/company-changes/chg-a/export`, params: p({ id: A, changeId: () => 'chg-a' }) },
+  { label: 'record unpaid capital', route: 'capitalPayUp', method: 'POST', path: () => `/api/companies/${A()}/capital-payup`, params: p({ id: A }), body: () => ({ startsOn: '2026-01-02', nominalCents: 100_000, paidAtSubscriptionCents: 50_000 }) },
+  { label: 'delete unpaid capital', route: 'capitalSubscription', method: 'DELETE', path: () => `/api/companies/${A()}/capital-payup/subscriptions/sub-a`, params: p({ id: A, subscriptionId: () => 'sub-a' }) },
+  { label: 'record capital call', route: 'capitalCalls', method: 'POST', path: () => `/api/companies/${A()}/capital-payup/calls`, params: p({ id: A }), body: () => ({ subscriptionId: 'sub-a', decidedOn: '2026-02-01', amountCents: 10_000, payBy: '2026-03-01', presidentName: 'Jean Martin' }) },
+  { label: 'record capital call payment', route: 'capitalCall', method: 'PATCH', path: () => `/api/companies/${A()}/capital-payup/calls/call-a`, params: p({ id: A, callId: () => 'call-a' }), body: () => ({ paidOn: '2026-02-01' }) },
+  { label: 'cancel capital call', route: 'capitalCall', method: 'DELETE', path: () => `/api/companies/${A()}/capital-payup/calls/call-a`, params: p({ id: A, callId: () => 'call-a' }) },
+  { label: 'prepare capital entry', route: 'capitalEntries', method: 'POST', path: () => `/api/companies/${A()}/capital-payup/entries`, params: p({ id: A }), body: () => ({ kind: 'call', callId: 'call-a' }) },
   { label: 'export registers', route: 'registersExport', method: 'GET', path: () => `/api/companies/${A()}/registers/export?document=movements`, params: p({ id: A }) },
   { label: 'export dividends IFU', route: 'dividendsExport', method: 'GET', path: () => `/api/companies/${A()}/dividends/export?document=ifu&year=2026`, params: p({ id: A }) },
   { label: 'general expenses statement', route: 'generalExpenses', method: 'GET', path: () => `/api/companies/${A()}/general-expenses?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
@@ -1270,6 +1297,10 @@ export const READS: Call[] = [
   { label: 'e-reporting data', route: 'eReporting', method: 'GET', path: () => `/api/companies/${A()}/e-invoicing/e-reporting?from=2026-03-01&to=2026-03-31`, params: p({ id: A }) },
   { label: 'e-invoice statuses', route: 'invoiceEInvoiceStatuses', method: 'GET', path: () => `/api/invoices/${ids.aPostedInvoice}/e-invoice/statuses`, params: p({ id: () => ids.aPostedInvoice }) },
   { label: 'registers', route: 'registers', method: 'GET', path: () => `/api/companies/${A()}/registers`, params: p({ id: A }) },
+  { label: 'legal mentions', route: 'legalMentions', method: 'GET', path: () => `/api/companies/${A()}/legal-mentions`, params: p({ id: A }) },
+  { label: 'company changes', route: 'companyChanges', method: 'GET', path: () => `/api/companies/${A()}/company-changes`, params: p({ id: A }) },
+  { label: 'company change', route: 'companyChange', method: 'GET', path: () => `/api/companies/${A()}/company-changes/chg-a`, params: p({ id: A, changeId: () => 'chg-a' }) },
+  { label: 'capital paid up', route: 'capitalPayUp', method: 'GET', path: () => `/api/companies/${A()}/capital-payup`, params: p({ id: A }) },
   { label: 'dividends', route: 'dividends', method: 'GET', path: () => `/api/companies/${A()}/dividends`, params: p({ id: A }) },
   { label: 'loans', route: 'loans', method: 'GET', path: () => `/api/companies/${A()}/loans?year=2026`, params: p({ id: A }) },
   { label: 'premises', route: 'premises', method: 'GET', path: () => `/api/companies/${A()}/premises?year=2026`, params: p({ id: A }) },
@@ -1416,6 +1447,16 @@ export const ACCOUNTANT_FORBIDDEN = new Set([
   'cancel last company decision',
   'save beneficial owner controls',
   'record beneficial owner declaration',
+  'record company change',
+  'record company change formalities',
+  'cancel company change',
+  'apply company change',
+  'record unpaid capital',
+  'delete unpaid capital',
+  'record capital call',
+  'record capital call payment',
+  'cancel capital call',
+  'prepare capital entry',
   'add tax regime',
   'update tax regime',
   'delete tax regime',

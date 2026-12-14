@@ -66,6 +66,8 @@ export interface ReadPayment {
   endIndemnityCents: number
   benefitsInKindCents: number
   overtimeExemptCents: number
+  /** Montant net social (S21.G00.58 type 03), null when the DSN does not declare it. */
+  socialNetCents: number | null
   cappedBaseCents: number
   /** Réduction générale of the month (individual codes 018 and 106), positive when it lowers the contributions. */
   reductionCents: number
@@ -120,6 +122,7 @@ function emptyPayment(): ReadPayment {
     endIndemnityCents: 0,
     benefitsInKindCents: 0,
     overtimeExemptCents: 0,
+    socialNetCents: null,
     cappedBaseCents: 0,
     reductionCents: 0,
     taxableCents: 0,
@@ -251,6 +254,7 @@ export function readDsn(content: string): ReadDsn {
         break
       case 'S21.G00.58':
         if (payment && v['003'] === NET_ELEMENT.exemptOvertime) payment.overtimeExemptCents += amount(v['004'])
+        if (payment && v['003'] === NET_ELEMENT.netSocial) payment.socialNetCents = (payment.socialNetCents ?? 0) + amount(v['004'])
         break
       case 'S21.G00.78':
         base = v['001'] ?? null

@@ -14,6 +14,9 @@ export default defineConfig({
     // the whole suite in parallel, 5 s is not always enough.
     testTimeout: 20_000,
     hookTimeout: 60_000,
+    // Payroll is off by default on an instance (lib/payroll/feature.ts); the tests run with it on, and
+    // lib/payroll/__tests__/feature.test.ts checks what is hidden when it is off.
+    env: { KLEDG_PAYROLL: 'beta' },
     // At most 12 test files at once: each database test file holds a Prisma
     // pool of up to 10 connections (the race tests need them), and one
     // worker per core on a large machine (24 cores: 23 workers) goes past
