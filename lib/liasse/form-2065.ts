@@ -13,10 +13,11 @@
  * profit taxed at the normal rate, or the deficit.
  */
 
-import { corporateTaxRates, dividendAbatementRate, form2065ExceptionalContribution, longTermGainRate, type LongTermGainKind } from '@kledg/law'
+import { corporateTaxRates, dividendAbatementRate, form2065BisDistributions, form2065ExceptionalContribution, longTermGainRate, type LongTermGainKind } from '@kledg/law'
 import type { CorporateTaxRegime } from '@/lib/corporate-tax/compute'
 import { liasseMillesimeOf } from '@/lib/corporate-tax/rules'
 import { formatBp } from '@/lib/utils/law-format'
+import { formatCentsFr } from '@/lib/utils/money'
 import { addressLine, type CompanyIdentity } from './capital'
 import { amount, cell, check, field, flag, manual, text, type LiasseCell, type LiasseCheck, type LiasseForm, type LiasseSection } from './cells'
 
@@ -43,11 +44,25 @@ export interface CoverInput {
    * Kledg does not hold (no worksheet, the previous return not recorded).
    */
   exceptionalContribution: { turnoverCents: number | null; previousTurnoverCents: number | null; corporateTaxCents: number | null; previousCorporateTaxCents: number | null }
+  /**
+   * Cadre G of the 2065 bis-SD: the dividends paid during the exercice as
+   * recorded in Kledg (lib/dividends), gross, and the part paid to natural
+   * persons domiciled in France (eligible to the allowance of CGI art. 158,
+   * 3, 2°); null when none is recorded.
+   */
+  distributions?: { grossCents: number; eligibleCents: number } | null
+  /** Debit balance of the partners' current accounts (455) at the closing: sums the company lent its associés. */
+  partnerLoansCents?: number
+  /** Rents subject to the contribution sur les revenus locatifs typed on the worksheet (cadre E); null when none is typed. */
+  rentalIncomeCents?: number | null
 }
 
 const frDay = (iso: string) => iso.split('-').reverse().join('/')
 const sections = (list: Array<[string, string, LiasseCell[]]>): LiasseSection[] =>
   list.map(([id, title, cells]) => ({ id, title, columns: null, rows: cells.map((c, i) => field(`${id}-${i}`, c)) }))
+
+/** Latest millésime of the 2065 bis-SD whose cadre G @kledg/law holds. */
+const LATEST_2065_BIS = 2026
 
 const CES_LABEL = "Contribution exceptionnelle sur les bénéfices des grandes entreprises : base, chiffre d'affaires, taux"
 
@@ -91,6 +106,37 @@ function labelRates(closing: string) {
     participations: longTerm('participation_shares'),
     abatement: abatement.applicable ? `de ${formatBp(Math.round(abatement.ratePercent * 100))}` : 'prévu à l’article 158, 3, 2° du CGI',
   }
+}
+
+/**
+ * Cadre G of the 2065 bis-SD from the dividends paid during the exercice
+ * (lib/dividends): the gross amount (`form2065BisDistributions`, line a),
+ * the part eligible to the allowance and the rest, and the sums lent to the
+ * associés (debit balance of 455). Without a payment recorded, the gross
+ * stays to fill: Kledg cannot tell no dividend from one not recorded.
+ */
+function distributionCells(input: CoverInput, abatement: string): LiasseCell[] {
+  const closing = input.fiscalYear.endDate
+  const paid = input.distributions ?? null
+  // LAW-MISSING: the labels of lines a to h of cadre G of the 2065 bis-SD (form2065BisDistributions gives their total only). Provisional: the dividends paid go on line a, "montant global brut des distributions".
+  // The millésime of the closing, else the latest @kledg/law holds (2026) until the form of the year is published
+  const bis = (millesime: number) => form2065BisDistributions({ millesime, boxes: { a: paid?.grossCents ?? 0 } })
+  const wanted = paid ? bis(liasseMillesimeOf(closing)) : null
+  const law = wanted && !wanted.available && liasseMillesimeOf(closing) > LATEST_2065_BIS ? bis(LATEST_2065_BIS) : wanted
+  const gross =
+    paid && law?.available
+      ? cell(null, 'Montant global brut des distributions', amount(law.total * 100, closing), 'record', { note: 'Dividendes mis en paiement au cours de l’exercice, enregistrés dans Kledg (page Dividendes).' })
+      : manual(null, 'Montant global brut des distributions', "Distributions mises en paiement au cours de la période : selon les décisions des associés et l'IFU (2561).")
+  const split = paid
+    ? cell(null, `Revenus distribués éligibles à l'abattement ${abatement}`, amount(paid.eligibleCents, closing), 'record', {
+        note: `Versés à des personnes physiques domiciliées en France (CGI, art. 158, 3, 2°) ; non éligibles : ${formatCentsFr(paid.grossCents - paid.eligibleCents)}.`,
+      })
+    : manual(null, `Revenus distribués éligibles et non éligibles à l'abattement ${abatement}`, 'Selon la qualité des bénéficiaires.')
+  const loans =
+    input.partnerLoansCents !== undefined
+      ? cell(null, 'Prêts, avances ou acomptes consentis aux associés', amount(Math.max(input.partnerLoansCents, 0), closing), 'books', { accounts: ['455'], note: "Solde débiteur des comptes courants d'associés à la clôture." })
+      : manual(null, 'Prêts, avances ou acomptes consentis aux associés', "Le solde débiteur des comptes courants d'associés en fait partie.")
+  return [gross, manual(null, 'Distributions dont la société ne désigne pas les bénéficiaires', 'Rémunérations ou avantages occultes.'), loans, split]
 }
 
 export function buildCoverForm(input: CoverInput): LiasseForm {
@@ -174,7 +220,9 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
       [
         manual(null, "Imputations au titre des revenus mobiliers (certificats de crédits d'impôt)", 'Selon les certificats reçus.'),
         manual(null, "Imputations au titre des revenus étrangers ouvrant droit à un crédit d'impôt conventionnel", 'Selon les conventions fiscales.'),
-        manual(null, 'Recettes nettes soumises à la contribution de 2,5 %', 'Seulement pour les revenus locatifs concernés.'),
+        input.rentalIncomeCents != null
+          ? cell(null, 'Recettes nettes soumises à la contribution de 2,5 %', amount(input.rentalIncomeCents, input.fiscalYear.endDate), 'worksheet', { note: 'Loyers indiqués comme soumis sur la page Impôt sur les sociétés.' })
+          : manual(null, 'Recettes nettes soumises à la contribution de 2,5 %', 'Seulement pour les revenus locatifs concernés : indiquez-les sur la page Impôt sur les sociétés.'),
       ],
     ],
     [
@@ -199,10 +247,7 @@ export function buildCoverForm(input: CoverInput): LiasseForm {
       'distributions',
       '2065 bis-SD, G. Répartition des produits des actions et parts sociales et revenus distribués',
       [
-        manual(null, 'Montant global brut des distributions', "Distributions mises en paiement au cours de la période : selon les décisions des associés et l'IFU (2561)."),
-        manual(null, 'Distributions dont la société ne désigne pas les bénéficiaires', "Rémunérations ou avantages occultes."),
-        manual(null, 'Prêts, avances ou acomptes consentis aux associés', "Le solde débiteur des comptes courants d'associés en fait partie."),
-        manual(null, `Revenus distribués éligibles et non éligibles à l'abattement ${rates.abatement}`, "Selon la qualité des bénéficiaires."),
+        ...distributionCells(input, rates.abatement),
       ],
     ],
     [

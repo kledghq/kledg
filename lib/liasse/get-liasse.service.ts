@@ -16,7 +16,9 @@
  */
 
 import { z } from 'zod'
-import { exceptionalContributionTurnover, form2033DDeficits, form2058BDeficits } from '@kledg/law'
+import { currentAccountAccounts, exceptionalContributionTurnover, form2033DDeficits, form2058BDeficits } from '@kledg/law'
+import { eligibleToDividendAllowance } from '@/lib/corporate-tax/law-missing'
+import { parseBeneficiaries } from '@/lib/dividends/schemas'
 import { prisma } from '@/lib/prisma'
 import { ownedFiscalYear } from '@/lib/accounting/manage-fiscal-years.service'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
@@ -330,6 +332,29 @@ function heldMillesime(regime: CorporateTaxRegime, wanted: number): number {
   return wanted
 }
 
+/**
+ * The dividends paid during the exercice (2065 bis-SD, cadre G): the gross
+ * of the payments recorded (lib/dividends), and the part paid to natural
+ * persons domiciled in France (CGI art. 158, 3, 2°). Null when none.
+ */
+async function loadDistributionsPaid(companyId: string, start: Date, end: Date): Promise<{ grossCents: number; eligibleCents: number } | null> {
+  const payments = await prisma.dividendPayment.findMany({
+    where: { companyId, paidOn: { gte: start, lte: end } },
+    take: 1_000,
+    select: { beneficiaryId: true, gross: true, distribution: { select: { beneficiaries: true } } },
+  })
+  if (payments.length === 0) return null
+  let grossCents = 0
+  let eligibleCents = 0
+  for (const p of payments) {
+    const cents = parseCents(p.gross) ?? 0
+    grossCents += cents
+    const beneficiary = parseBeneficiaries(p.distribution.beneficiaries).find((b) => b.id === p.beneficiaryId)
+    if (beneficiary && eligibleToDividendAllowance(beneficiary)) eligibleCents += cents
+  }
+  return { grossCents, eligibleCents }
+}
+
 export async function getLiasse(companyId: string, fiscalYearId: string, access: GroupAccess | null, now?: Date): Promise<LiasseView> {
   const fy = await ownedFiscalYear(companyId, fiscalYearId)
   const fiscalYear = { id: fy.id, year: fy.year, startDate: day(fy.startDate), endDate: day(fy.endDate), isClosed: fy.isClosed }
@@ -380,6 +405,9 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
   const employees = annexe.employees !== null ? { value: annexe.employees, from: 'annexe' as const } : approval.size.employees !== null ? { value: approval.size.employees, from: 'approval' as const } : null
   const titresCents = accounts.filter((a) => a.code.startsWith('261')).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
   const salariesCents = accounts.filter((a) => a.code.startsWith('641')).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
+  // Sums lent to the associés: the debit balance of their current accounts (455, currentAccountAccounts, PCG art. 1214-45)
+  const partnerLoansCents = accounts.filter((a) => a.code.startsWith(currentAccountAccounts().partners.number)).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
+  const distributions = await loadDistributionsPaid(companyId, fy.startDate, fy.endDate)
 
   const [[previousYear, yearBefore], previousCorporateTaxCents] = await Promise.all([loadPreviousTurnovers(companyId, fy.startDate), loadPreviousCorporateTax(companyId, fy.startDate)])
   const forms: LiasseForm[] = [
@@ -398,6 +426,9 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
         : null,
       why: "Aucun calcul de l'impôt sur les sociétés pour cet exercice.",
       salariesCents,
+      distributions,
+      partnerLoansCents,
+      rentalIncomeCents: is.acomptes?.rentalContribution?.rentsCents ?? null,
       exceptionalContribution: {
         turnoverCents: computation ? computation.eligibility.turnoverAnnualCents : null,
         previousTurnoverCents: contributionTurnover(previousYear, fiscalYear.endDate),
