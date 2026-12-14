@@ -45,7 +45,8 @@ import { cvaeYearStatus } from '@/lib/local-taxes/cvae'
 import { cvaeTurnoverFullYear } from '@/lib/local-taxes/period'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { formatCentsFr } from '@/lib/utils/money'
-import { cvaeLiability, form2033EValueAdded, form2059EValueAdded, valueAddedBoxes } from '@kledg/law'
+import { cvaeLiability, form2033EValueAdded, form2059EValueAdded, valueAddedBoxes, type Form2033EWorkforce, type Form2059EWorkforce } from '@kledg/law'
+import { addIsoDays, addIsoMonths } from '@/lib/utils/date'
 import { amount, cell, count, eurosAmount, field, lawForm, manual, months, sumCells, text, type LiasseCell, type LiasseForm, type LiasseRow } from './cells'
 
 export interface ValueAddedCodes {
@@ -177,6 +178,8 @@ export interface ValueAddedInput {
   accounts: readonly AccountTotals[]
   /** Average headcount answered on the annexe or the approval, and where. */
   employees: { value: number; from: 'annexe' | 'approval' } | null
+  /** Headcount at the end of each quarter of the exercice, read in the employment contracts of the payroll (quarterEndHeadcounts); null when Kledg cannot tell. */
+  quarterEnds?: { days: string[]; headcounts: number[] } | null
   /** Millésime of the liasse (`liasseMillesimeOf` of the closing, the nearest held by @kledg/law). */
   millesime: number
 }
@@ -240,14 +243,66 @@ export function buildValueAddedForm(input: ValueAddedInput): LiasseForm {
   }
 }
 
-/** Totals 1, 2, 3 and the value added of the 2033-E-SD or the 2059-E-SD (form2033EValueAdded, form2059EValueAdded). */
-function lawValueAdded(codes: ValueAddedCodes, cents: Record<string, number>, millesime: number): { total1: number; total2: number; total3: number; valueAdded: number } {
-  if (codes.valueAdded === 'OG') {
-    const law = lawForm(form2059EValueAdded({ millesime, boxes: cents }), '2059-E-SD')
-    return { total1: law.lines.OX, total2: law.lines.OM, total3: law.lines.OJ, valueAdded: law.lines.OG }
+/** A contract of the payroll: its kind (corporate_officer, a mandat social, is not a contrat de travail) and its days. */
+export interface ContractSpan {
+  kind: string
+  startDate: string
+  endDate: string | null
+}
+
+/**
+ * The headcount at the end of each quarter of the exercice: the persons
+ * holding a contrat de travail that day (notice 2033-NOT-SD, 376: « l'ensemble
+ * des personnes, titulaires d'un contrat de travail, rémunérées directement
+ * par l'entreprise »; « la moyenne arithmétique des effectifs à la fin de
+ * chacun des trimestres de l'exercice comptable »), the officers on a
+ * mandat social left out. Null when salaries are booked and the payroll holds
+ * no contract of the exercice: Kledg cannot tell.
+ */
+// LAW-MISSING: the quarter ends of an exercice that is not a whole number of quarters, notice 2033-NOT-SD (376) and 2032-NOT-SD (YP): Kledg takes the ends of the whole quarters from its first day, and the closing day of an exercice shorter than a quarter
+export function quarterEndHeadcounts(fiscalYear: { startDate: string; endDate: string }, contracts: readonly ContractSpan[], salariesBooked: boolean): { days: string[]; headcounts: number[] } | null {
+  const employees = contracts.filter((c) => c.kind !== 'corporate_officer' && c.startDate <= fiscalYear.endDate && (c.endDate === null || c.endDate >= fiscalYear.startDate))
+  if (employees.length === 0 && salariesBooked) return null
+  const days: string[] = []
+  for (let k = 1; ; k++) {
+    const day = addIsoDays(addIsoMonths(fiscalYear.startDate, 3 * k), -1)
+    if (day > fiscalYear.endDate) break
+    days.push(day)
   }
-  const law = lawForm(form2033EValueAdded({ millesime, boxes: cents }), '2033-E-SD')
-  return { total1: law.lines['106'], total2: law.lines['144'], total3: law.lines['152'], valueAdded: law.lines['137'] }
+  if (days.length === 0) days.push(fiscalYear.endDate)
+  return { days, headcounts: days.map((day) => employees.filter((c) => c.startDate <= day && (c.endDate === null || c.endDate >= day)).length) }
+}
+
+interface LawValueAdded {
+  total1: number
+  total2: number
+  total3: number
+  valueAdded: number
+  /** The declaration of the workforce, when the quarter-end headcounts are known: the average (376 / YP) and the turnover brought to twelve months (022 / GX). */
+  workforce: { average: number; turnover12: number } | null
+}
+
+/**
+ * Totals 1, 2, 3 and the value added of the 2033-E-SD or the 2059-E-SD (form2033EValueAdded, form2059EValueAdded), and with
+ * the quarter-end headcounts the option `workforce`. Box EV / 020 is not known to Kledg: given unticked, the waiver of the
+ * 1330-CVAE-SD it decides is not read; 023 / EY, 026 / HX, 657 / YF, 651 / YG and 861 / RL stay to fill by hand.
+ */
+function lawValueAdded(input: ValueAddedInput, cents: Record<string, number>): LawValueAdded {
+  const { codes, millesime } = input
+  const q = input.quarterEnds
+  const months = input.duration.months
+  const workforce = q && months !== null ? { quarterEndHeadcounts: q.headcounts, singleEstablishment: false, months, taxYear: Number(input.fiscalYear.endDate.slice(0, 4)) } : undefined
+  if (codes.valueAdded === 'OG') {
+    const law = lawForm(form2059EValueAdded({ millesime, boxes: cents, ...(workforce ? { workforce } : {}) }), '2059-E-SD')
+    const w: Form2059EWorkforce | undefined = law.workforce
+    return { total1: law.lines.OX, total2: law.lines.OM, total3: law.lines.OJ, valueAdded: law.lines.OG, workforce: w ? { average: w.workforce.YP, turnover12: w.lines.GX } : null }
+  }
+  const law = lawForm(
+    form2033EValueAdded({ millesime, boxes: cents, ...(workforce ? { workforce: { ...workforce, referencePeriod: { start: input.fiscalYear.startDate, end: input.fiscalYear.endDate } } } : {}) }),
+    '2033-E-SD',
+  )
+  const w: Form2033EWorkforce | undefined = law.workforce
+  return { total1: law.lines['106'], total2: law.lines['144'], total3: law.lines['152'], valueAdded: law.lines['137'], workforce: w ? { average: w.workforce['376'], turnover12: w.lines['022'] } : null }
 }
 
 function valueAddedForm(input: ValueAddedInput): LiasseForm {
@@ -368,7 +423,19 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
   const total3 = sumCells(codes.total3, 'Total 3', [purchases, stockDecrease, external, rents, taxes, otherCharges, capitalizedCharges, leasedDepreciation, losses])
 
   // IV. Valeur ajoutée: the totals and the value added from the form rule of @kledg/law
-  const law = lawValueAdded(codes, cents, input.millesime)
+  const law = lawValueAdded(input, cents)
+  // The average headcount from the payroll contracts, through the law, in place of an answer
+  const warnings: string[] = []
+  if (law.workforce && input.quarterEnds) {
+    const days = input.quarterEnds.days.map(frDay).join(', ')
+    headcount[0] = cell(codes.employees, 'Effectif moyen du personnel', count(law.workforce.average), 'record', {
+      note: `Moyenne des effectifs à la fin des trimestres de l'exercice (${days} : ${input.quarterEnds.headcounts.join(', ')}), lus dans les contrats de travail de la paie, hors mandataires sociaux.`,
+    })
+    if (input.employees && input.employees.value !== law.workforce.average) {
+      warnings.push(`L'effectif moyen répondu ${input.employees.from === 'annexe' ? "dans l'annexe" : 'sur la page Approbation des comptes'} (${input.employees.value.toLocaleString('fr-FR')}) diffère de celui des contrats de travail de la paie (${law.workforce.average.toLocaleString('fr-FR')}) : le tableau retient celui des contrats.`)
+    }
+  }
+  const headcountValue = law.workforce ? law.workforce.average : input.employees?.value
   total1.value = eurosAmount(law.total1)
   total2.value = eurosAmount(law.total2)
   total3.value = eurosAmount(law.total3)
@@ -384,10 +451,20 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
     // The value added computed above, as a hint: only the company knows whether it has an exemption of CFE to take off
     manual(codes.cvae, 'Valeur ajoutée assujettie à la CVAE', 'La valeur ajoutée diminuée des exonérations de plein droit de CFE (articles 1449 à 1463 B du CGI) ; 0 si elle est négative. Sans exonération, c’est la valeur ajoutée calculée.', eurosAmount(Math.max(law.valueAdded, 0))),
     manual(codes.mono, 'Mono-établissement au sens de la CVAE (case à cocher)', 'Conditions de la notice 1330-CVAE-SD.'),
-    { ...cell(codes.turnover12, "Chiffre d'affaires de référence CVAE (report de la ligne du total 1, le cas échéant ajusté à 12 mois)", amount(cvaeTurnoverFullYear(year, t1 * 100, input.duration), input.fiscalYear.endDate), 'books'), ...(total1.pending ? { pending: total1.pending } : {}) },
+    {
+      ...cell(
+        codes.turnover12,
+        "Chiffre d'affaires de référence CVAE (report de la ligne du total 1, le cas échéant ajusté à 12 mois)",
+        law.workforce ? eurosAmount(law.workforce.turnover12) : amount(cvaeTurnoverFullYear(year, t1 * 100, input.duration), input.fiscalYear.endDate),
+        'books',
+      ),
+      ...(total1.pending ? { pending: total1.pending } : {}),
+    },
     // No employee answered: no salarié to spread among the establishments (notice 1330-CVAE-SD)
-    input.employees?.value === 0
-      ? cell(codes.cvaeEmployees, 'Effectifs au sens de la CVAE', count(0), 'answer', { note: 'Aucun salarié, d’après l’effectif répondu.' })
+    headcountValue === 0
+      ? law.workforce
+        ? cell(codes.cvaeEmployees, 'Effectifs au sens de la CVAE', count(0), 'record', { note: 'Aucun salarié, d’après les contrats de travail de la paie.' })
+        : cell(codes.cvaeEmployees, 'Effectifs au sens de la CVAE', count(0), 'answer', { note: 'Aucun salarié, d’après l’effectif répondu.' })
       : manual(codes.cvaeEmployees, 'Effectifs au sens de la CVAE', 'Notice 1330-CVAE-SD, répartition des salariés.'),
     manual(codes.groupTurnover, "Chiffre d'affaires du groupe économique (entreprises répondant aux conditions de détention fixées à l'article 223 A du CGI)", "Somme des chiffres d'affaires des sociétés du groupe économique."),
     cell(codes.periodStart, 'Période de référence : début', text(frDay(input.fiscalYear.startDate)), 'record', { note: "L'exercice de douze mois clos au cours de l'année d'imposition (notice 2033-NOT-SD)." }),
@@ -421,6 +498,7 @@ function valueAddedForm(input: ValueAddedInput): LiasseForm {
     ],
     checks: [],
     warnings: [
+      ...warnings,
       ...(t1 + t2 - t3 < 0 ? ['La valeur ajoutée calculée est négative : la valeur ajoutée assujettie à la CVAE se déclare alors pour 0.'] : []),
       ...(abolished ? [`La CVAE n’existe plus pour ${year} (CGI, art. 1586 ter et suivants) : le cadre V de la cotisation sur la valeur ajoutée est sans objet.`] : []),
       ...(abolished || cvaeLaw?.applicable ? [] : [`Kledg ne connaît pas de seuil de CVAE (article 1586 ter du CGI) pour ${year} : le tableau est présenté comme exigé.`]),

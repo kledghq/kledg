@@ -63,7 +63,7 @@ import { buildForm2057 } from './form-2057'
 import { buildForm2058B } from './form-2058b'
 import { buildForm2058C } from './form-2058c'
 import { buildRenvois2033A, buildRenvois2050, type RenvoisInput } from './renvois'
-import { buildValueAddedForm, VALUE_ADDED_CODES_2033E, VALUE_ADDED_CODES_2059E } from './value-added'
+import { buildValueAddedForm, quarterEndHeadcounts, VALUE_ADDED_CODES_2033E, VALUE_ADDED_CODES_2059E } from './value-added'
 import { VAT_COLLECTED_PREFIX, VAT_DEDUCTIBLE_PREFIX, VAT_SETTLEMENT_PREFIXES, vatTotals, type VatLine } from './vat'
 
 export const LiasseQuerySchema = z.object({ fiscalYearId: z.string({ error: "L'exercice est requis" }).min(1, "L'exercice est requis").max(64) })
@@ -530,6 +530,11 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
     receivables: receivableMaturities(accountYears),
     debtsOverOneYearCents: annexe.debtMaturities?.overOneYearCents ?? (computedDebts.uncovered.length === 0 ? computedDebts.overOneYearCents : null),
   }
+  // The headcount at the end of each quarter, from the employment contracts of the payroll (2033-E 376, 2059-E YP)
+  const contracts = await prisma.employmentContract.findMany({ where: { companyId, startDate: { lte: fy.endDate }, OR: [{ endDate: null }, { endDate: { gte: fy.startDate } }] }, select: { kind: true, startDate: true, endDate: true }, take: 500 })
+  // Without a contract of the exercice in the payroll, the headcount answered on the annexe or the approval prevails
+  const spans = contracts.map((c) => ({ kind: c.kind, startDate: day(c.startDate), endDate: c.endDate ? day(c.endDate) : null })).filter((c) => c.kind !== 'corporate_officer')
+  const quarterEnds = spans.length === 0 && employees ? null : quarterEndHeadcounts(fiscalYear, spans, salariesCents !== 0)
   if (regime === 'simplified') {
     const movements = await getFixedAssetMovements(companyId, fy.id)
     // Acquisitions and creations: the entries of the gross accounts less the transfers from one line to another, which enter one and leave the other
@@ -539,7 +544,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
     forms.push(
       buildRenvois2033A({ ...renvoisInput, fixedAssets: { acquisitionsCents, disposalsSalePriceCents } }, millesime),
       buildForm2033D({ provisions, deficits, deficitsWhy, vat, answers }, millesime),
-      buildValueAddedForm({ form: { id: '2033-E', number: '2033-E-SD' }, notice: '2033-NOT-SD', codes: VALUE_ADDED_CODES_2033E, fiscalYear, duration, accounts, employees, millesime }),
+      buildValueAddedForm({ form: { id: '2033-E', number: '2033-E-SD' }, notice: '2033-NOT-SD', codes: VALUE_ADDED_CODES_2033E, fiscalYear, duration, accounts, employees, quarterEnds, millesime }),
       buildCapitalForm({
         form: { id: '2033-F', number: '2033-F-SD', title: 'Composition du capital social' },
         codes: CAPITAL_CODES_2033F,
@@ -572,7 +577,7 @@ export async function getLiasse(companyId: string, fiscalYearId: string, access:
       buildForm2058C({ accounts: accountYears, vat, approvedAllocation: previousAllocation, leasingCommitmentsCents: leasing || null, subsidiaries: { listed, unreachable }, payroll, answers }, millesime),
       buildForm2059B(answers, millesime),
       buildForm2059D(answers, millesime),
-      buildValueAddedForm({ form: { id: '2059-E', number: '2059-E-SD' }, notice: '2032-NOT-SD', codes: VALUE_ADDED_CODES_2059E, fiscalYear, duration, accounts, employees, millesime }),
+      buildValueAddedForm({ form: { id: '2059-E', number: '2059-E-SD' }, notice: '2032-NOT-SD', codes: VALUE_ADDED_CODES_2059E, fiscalYear, duration, accounts, employees, quarterEnds, millesime }),
       buildCapitalForm({
         form: { id: '2059-F', number: '2059-F-SD', title: 'Composition du capital social' },
         codes: CAPITAL_CODES_2059F,
