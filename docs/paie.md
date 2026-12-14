@@ -285,7 +285,12 @@ s'affiche avec le mois dès qu'un effectif est saisi : le 5 du mois suivant
 à partir de 50 salariés, le 15 sinon, reportée après un samedi, un
 dimanche ou un jour férié. Sans date de paiement, ou payée dans le mois,
 la paie est réputée versée dans le mois ; payée le mois suivant, l'échéance
-de 50 salariés et plus passe au 15.
+de 50 salariés et plus passe au 15. Le calendrier des échéances (catégorie
+Paie, `lib/payroll/dsn/deadline-facts.service.ts`) reprend la même date pour
+chaque mois calculé dont la DSN n'est pas encore exportée, et, en date
+estimée, pour chaque mois non calculé pendant lequel un contrat court
+(effectif du dernier mois calculé, sinon nombre de contrats du mois). Un
+mois repris d'une DSN est déjà déclaré.
 
 Ce qui manque à la DSN est refusé avec la liste en français (SIRET,
 contact, code risque AT, code INSEE de la commune quand un versement

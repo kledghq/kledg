@@ -62,6 +62,7 @@ import {
   beneficialOwnerUpdateDeadline,
   cashSharesPayUp,
   changeFilingDeadline,
+  dsnDeadline,
   type LawSource,
 } from '@kledg/law'
 
@@ -360,6 +361,12 @@ export interface DeadlineInput {
   periodLocks?: Array<{ fiscalYearId: string; startDate: string; endDate: string; lockedThrough: string | null }>
   /** Suppliers whose next document of vigilance is due (lib/vigilance), with its day. */
   vigilance?: Array<{ tiersId: string; name: string; dueOn: string; missing: string[] }>
+  /**
+   * Months of pay whose DSN is not declared yet (lib/payroll): computed in
+   * Kledg without a real DSN exported, or not computed yet while a contract
+   * runs; with the headcount and the payment date that set the deadline.
+   */
+  dsnMonths?: Array<{ month: string; headcount: number; paymentDate: string | null; computed: boolean }>
   /**
    * The e-invoicing reform (lib/e-invoicing): the days reception and
    * issuance become mandatory, and the e-reporting periods once in force.
@@ -838,11 +845,13 @@ interface Candidate {
   projected?: boolean
   /** First and last day of the period a CA12 keyed by its days covers (CIBS art. D162-2). */
   period?: { start: string; end: string }
+  /** The day the law already moved past weekends and public holidays (the DSN): used as given. */
+  date?: string
 }
 
 function toDeadline(c: Candidate): Deadline {
   const rule = RULES[c.ruleId]
-  const date = c.postpone ? nextBusinessDay(c.legalDate) : c.bringForward ? previousBusinessDay(c.legalDate) : c.legalDate
+  const date = c.date ? c.date : c.postpone ? nextBusinessDay(c.legalDate) : c.bringForward ? previousBusinessDay(c.legalDate) : c.legalDate
   const deadline: Deadline = {
     id: `${c.ruleId}:${c.key}`,
     date,
@@ -1782,6 +1791,36 @@ function vigilanceDeadlines(input: DeadlineInput): Candidate[] {
   }))
 }
 
+// ------------------------------------------------------------ DSN
+
+/**
+ * The DSN mensuelle of each month of pay not declared yet (lib/payroll):
+ * dsnDeadline of @kledg/law gives the 5th (50 employees or more, pay made in
+ * the month) or the 15th of the next month (CSS art. R133-14, R243-6), moved
+ * past weekends and public holidays. A month computed in Kledg leaves the
+ * calendar once its DSN is exported.
+ */
+function dsnDeadlines(input: DeadlineInput): Candidate[] {
+  return (input.dsnMonths ?? []).flatMap((m) => {
+    const law = dsnDeadline({ asOf: `${m.month}-01`, headcount: m.headcount, paidInSameMonth: m.paymentDate === null || m.paymentDate.startsWith(m.month) })
+    if (!law.applicable) return []
+    const [y, month] = m.month.split('-').map(Number)
+    return [
+      {
+        key: m.month,
+        ruleId: 'dsn' as const,
+        legalDate: law.dueDate,
+        date: law.deadline,
+        estimated: !m.computed,
+        label: `DSN de ${MONTHS[month - 1]} ${y}`,
+        note: m.computed
+          ? 'Paie calculée : exportez la DSN sur la page DSN, contrôlez-la avec DSN-val et déposez-la sur net-entreprises.fr. Le mois se clôture ensuite.'
+          : 'Calculez la paie du mois sur la page Paie du mois, puis exportez sa DSN.',
+      },
+    ]
+  })
+}
+
 // ------------------------------------------------------------ period closing
 
 /**
@@ -1867,7 +1906,7 @@ function unpaidCapitalDeadlines(input: DeadlineInput): Candidate[] {
 
 // ------------------------------------------------------------ entry point
 
-const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7, dividendes: 8, facturation: 9, comptabilite: 10 } as const
+const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, paie: 5, salaires: 6, formation: 7, juridique: 8, dividendes: 9, facturation: 10, comptabilite: 11 } as const
 
 /** The deadlines dated from `from` to `to` (both included), in date order. */
 /**
@@ -1918,6 +1957,7 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...legalDeadlines(input, spans),
     ...trainingDeadlines(input, spans),
     ...payrollTaxDeadlines(input),
+    ...dsnDeadlines(input),
     ...dividendDeadlines(input),
     ...eInvoicingDeadlines(input),
     ...beneficialOwnerDeadlines(input),
