@@ -4,6 +4,8 @@
  * the user in Kledg in validation mode:
  * - close_pay_period: POST /api/companies/[id]/payroll/periods/close (a
  *   closed month no longer changes);
+ * - reopen_pay_period: POST /api/companies/[id]/payroll/periods/reopen (the
+ *   last month closed by its DSN, until the day before the DSN is due);
  * - import_dsn: POST /api/companies/[id]/payroll/dsn (a past DSN mensuelle:
  *   employees, contracts and closed months of source dsn).
  */
@@ -11,7 +13,7 @@
 import { z } from 'zod'
 import { enforceRateLimit } from '@/lib/rate-limit'
 import { forAssistant } from '@/lib/mcp/euros'
-import { closePayPeriod, loadPayPeriod } from '@/lib/payroll/pay-period.service'
+import { closePayPeriod, loadPayPeriod, reopenPayPeriod } from '@/lib/payroll/pay-period.service'
 import { importDsn } from '@/lib/payroll/dsn/dsn.service'
 import { readDsn } from '@/lib/payroll/dsn/read-dsn'
 import { PAYROLL_WRITE } from '@/lib/payroll/permissions'
@@ -27,7 +29,7 @@ const closePayPeriodTool = fullControlTool({
   input: MonthBodySchema.shape,
   permission: PAYROLL_WRITE,
   amounts: 'euros',
-  never: 'reopens a month, posts an entry or files a DSN.',
+  never: 'posts an entry or files a DSN.',
   destructive: true,
   idempotent: false,
   targetState: ({ companyId }) => [companyLock(companyId)],
@@ -39,6 +41,29 @@ const closePayPeriodTool = fullControlTool({
   async execute({ companyId, month }) {
     const view = await closePayPeriod(companyId, { month })
     return { month: view.month, status: view.status }
+  },
+  audit: ({ month }) => ({ month }),
+})
+
+const reopenPayPeriodTool = fullControlTool({
+  name: 'reopen_pay_period',
+  title: 'Rouvrir la paie du mois',
+  description: `Reopens the last month of the payroll, computed in Kledg and closed by its DSN, to correct it: compute it again (compute_pay_period), then export its DSN again (export_payroll_file file dsn, not a test file), which replaces the one filed (annule et remplace intégral). Allowed until the day before the due date of the DSN (replaceableUntil in get_payroll section period; cahier technique DSN §1.4.3.3); after it, or when a later month exists, the correction goes into a later month (409). A validated payroll entry must be reversed before a new one is prepared. The files already exported stay in Kledg. ${ACTS_AS_USER} ${TWO_STEP} The dry run is the month as get_payroll section period gives it.`,
+  input: MonthBodySchema.shape,
+  permission: PAYROLL_WRITE,
+  amounts: 'euros',
+  never: 'recomputes the month, files a DSN, or reverses an entry.',
+  destructive: false,
+  idempotent: false,
+  targetState: ({ companyId }) => [companyLock(companyId)],
+  confirmation: true,
+  async preview({ companyId, month }) {
+    const view = await loadPayPeriod(companyId, { month })
+    return { month: view.month, status: view.status, source: view.source, replaceableUntil: view.replaceableUntil, payslips: view.payslips.length, entry: view.draft.status }
+  },
+  async execute({ companyId, month }) {
+    const view = await reopenPayPeriod(companyId, { month })
+    return { month: view.month, status: view.status, replaceableUntil: view.replaceableUntil }
   },
   audit: ({ month }) => ({ month }),
 })
@@ -75,5 +100,6 @@ const importDsnTool = fullControlTool({
 
 export function registerPayrollTools(register: RegisterTool) {
   register(closePayPeriodTool)
+  register(reopenPayPeriodTool)
   register(importDsnTool)
 }

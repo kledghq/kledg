@@ -195,7 +195,7 @@ Sur les objets où un assistant aide (une transaction à rapprocher, un brouillo
 | `get_vat_deduction_coefficient` | Coefficient de déduction de TVA d'une année ([organisme de formation](organisme-de-formation.md)) : recettes par compte (ouvrant droit à déduction, exonérées, à classer, exclues), coefficient de taxation arrondi par excès, coefficients provisoire et définitif, régularisation avant le 25 avril et sa ligne de déclaration ; droit `reports:read` |
 | `get_training_report` | Bilan pédagogique et financier d'un exercice clos (cerfa 10443*17) : cadre C depuis les comptes et les origines affectées, cadre D, cadres saisis, contrôles de la notice, échéance ; droit `reports:read` |
 | `get_payroll_tax` | Taxe sur les salaires d'une année : assujettissement et rapport d'après les recettes de l'année précédente, calcul de la 2502 depuis les bases saisies par salarié, franchise, décote, abattement, fréquence des relevés 2501, échéances ; droit `reports:read` |
-| `get_payroll` | Paie ([paie](paie.md)) : salariés et contrats (identité DSN), réglages de la DSN, mois avec leur statut et le mois à traiter, ou un mois (statut, source, saisies, éléments variables, bulletins avec rubriques, cotisations, règle de `@kledg/law` et sources de chaque ligne, cumuls de l'année, écriture en brouillon, date d'export de la DSN) ; droit `entries:create` |
+| `get_payroll` | Paie ([paie](paie.md)) : salariés et contrats (identité DSN), réglages de la DSN, mois avec leur statut et le mois à traiter, ou un mois (statut, source, saisies, éléments variables, bulletins avec rubriques, cotisations, règle de `@kledg/law` et sources de chaque ligne, cumuls de l'année, écriture en brouillon, date d'export de la DSN, dernier jour où elle peut être remplacée), ou les arrêts de travail et fins de contrat avec leur dernier signalement ; droit `entries:create` |
 | `get_local_taxes` | Impôts locaux d'une année ([impôts locaux](impots-locaux.md)) : CFE d'après l'avis saisi (situation de l'année de création, acompte du 15 juin et solde, charge prévue au 63511 par mois, cotisation minimum), CVAE calculée sur la valeur ajoutée des comptes et les ajustements (statut de l'année, taux maximal, seuils de 152 500 € et 500 000 €, taux effectif, dégrèvement, franchise, contribution complémentaire de 2025 et son acompte unique, taxe additionnelle, cases saisies, acomptes), estimation du plafonnement et son plancher, échéances avec leur statut, sources ; droit `reports:read` |
 | `get_e_invoicing` | Facturation électronique ([facturation électronique](facturation-electronique.md)) : catégorie de l'entreprise (micro, PME, ETI, GE) d'après l'exercice de référence et l'effectif, dates de réception, d'émission et d'e-reporting, contrôles de préparation, mentions, formats, statuts, périodes d'e-reporting ; avec `from` et `to`, les données d'e-reporting de la période ; droit `reports:read` |
 | `get_e_invoice` | Statuts du cycle de vie d'une facture (enregistrés, et « encaissée » déduit des paiements d'une vente de services) et, pour une vente, contrôles de sa facture électronique (règles EN 16931 et françaises) ; droit `entries:read` |
@@ -227,7 +227,7 @@ Sur les objets où un assistant aide (une transaction à rapprocher, un brouillo
 | `simulate_rule` | L'écriture qu'une règle d'affectation (enregistrée ou en cours d'écriture) passerait pour une transaction d'exemple, sans rien écrire ; droit `banking:read` |
 | `list_rule_templates` | Bibliothèque de règles ([bibliothèque de règles](bibliotheque-de-regles.md)) : modèles de règles d'affectation (conditions, lignes, traitement de la TVA et sa raison, sources officielles), comptes rapprochés du plan de la société, modèles déjà ajoutés et règles proches, et suggestions classées par le nombre de transactions des 12 derniers mois que le modèle reconnaîtrait et qu'aucune règle ne reconnaît ; un modèle avec `templateId` ; droit `banking:read` |
 | `export_report` | Fichier d'un état, comme son bouton de téléchargement (même service, mêmes contrôles) : bilan et compte de résultat (PDF, Excel), annexe et description des procédures comptables (PDF, Markdown), formulaires 2054, 2055 et 2033-C, impôt sur les sociétés, TVA, impôts locaux, rémunération (PDF, CSV), dividendes, registres légaux et dossier d'une modification de la société (PDF), statuts mis à jour et relance d'une facture payée en retard (PDF, Markdown), relevé des frais généraux 2067 (PDF), DAS2 (PDF, CSV), facture électronique d'une vente (`e_invoice` : Factur-X, CII, UBL), données d'e-reporting (`e_reporting` : JSON, CSV), indicateurs financiers (CSV, Excel), balance âgée, balance auxiliaire, journal et résultat analytique (Excel), prévision de trésorerie (CSV, droit `banking:read` en plus), vue de groupe (CSV, Excel) ; 5 Mo au plus ; droit `reports:export` (et `reports:read` dans chaque filiale lue pour le groupe) |
-| `export_payroll_file` | Bulletin de paie en PDF ou DSN mensuelle d'un mois calculé dans Kledg (norme P26V01, avec ses avertissements), comme les boutons de la page Paie ; la DSN se contrôle avec DSN-val et se dépose par l'utilisateur ; droit `entries:create` |
+| `export_payroll_file` | Bulletin de paie en PDF, DSN mensuelle d'un mois calculé dans Kledg (norme P26V01, avec ses avertissements ; exportée de nouveau, elle remplace la précédente jusqu'à la veille de son échéance) ou signalement d'arrêt de travail, de reprise ou de fin de contrat, comme les boutons des pages Paie ; la DSN se contrôle avec DSN-val et se dépose par l'utilisateur ; droit `entries:create` |
 | `get_qonto_statements` | Relevés mensuels des comptes Qonto que la société synchronise (liste filtrée par compte, IBAN et période, ou un relevé ; un autre compte de l'organisation Qonto est ignoré ou « introuvable »), sans les liens de fichier de Qonto ; droit `banking:read` |
 | `list_qonto_receipts` | Justificatifs que Qonto détient pour une transaction de la société ; droit `banking:read` |
 | `get_file` | Un document en ressource intégrée : justificatif d'une transaction, PDF d'une facture importée de Qonto, PDF d'un relevé Qonto ; 5 Mo au plus ; droit `banking:read` (justificatif, relevé) ou `entries:read` (facture) |
@@ -294,6 +294,9 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `save_pay_elements` | Éléments variables d'un contrat pour un mois (absences, heures supplémentaires par semaine, prime, avantage en nature, acompte, congés, indemnité de fin de CDD) | `entries:create` | Oui | Oui |
 | `compute_pay_period` | Calculer les bulletins d'un mois avec `@kledg/law`, dans l'ordre des mois ; refusé sur un mois clos, importé ou suivi d'un autre | `entries:create` | Oui | Oui |
 | `delete_pay_period` | Supprimer les bulletins du dernier mois ouvert | `entries:create` | Oui | Non |
+| `save_work_stoppage` | Saisir un arrêt de travail pour son signalement DSN (motif, dates, subrogation, reprise anticipée) | `entries:create` | Oui | Non |
+| `update_work_stoppage` | Modifier un arrêt de travail, sa reprise par exemple | `entries:create` | Oui | Oui |
+| `delete_work_stoppage` | Supprimer un arrêt saisi par erreur, pas encore signalé | `entries:create` | Oui | Non |
 | `prepare_payroll_entry` | Préparer l'écriture de paie du mois en **brouillon** (référence `PAIE-<mois>`) | `entries:create` | Oui (brouillon périmé) | Oui |
 | `save_local_taxes` | Saisir l'avis de CFE (total, acompte, date, note), la cotisation minimum de la commune (plancher du plafonnement), les ajustements de la valeur ajoutée de la CVAE et les cases des formulaires de CVAE (D0, G, H, M0 / J0) d'une année | `entries:create` | Oui | Oui |
 | `prepare_cfe_entry` | Préparer l'écriture de CFE (acompte ou solde, 63511 / 512 ou 63511 / 447) en **brouillon** ; inchangée si elle correspond, jamais si elle est validée | `entries:create` | Oui (brouillon périmé) | Oui |
@@ -355,6 +358,7 @@ L'assistant agit comme vous, dans la limite de votre rôle dans chaque société
 | `sync_bank` | Synchroniser une connexion (Qonto, Revolut, Ponto) avec ce que le prestataire détient ; jamais de nouvelle actualisation Ponto, limite d'appels par société | `banking:reconcile` | Non |
 | `import_statement` | Importer un relevé (CSV, Excel, OFX/QFX, camt.053) envoyé en base64 (5 Mo au plus) ; l'aperçu est l'analyse, doublons exacts et probables compris | `banking:reconcile` | Oui |
 | `close_pay_period` | Clôturer la paie d'un mois (les bulletins ne changent plus), dans l'ordre des mois | `entries:create` | Oui |
+| `reopen_pay_period` | Rouvrir le dernier mois clos par sa DSN, jusqu'à la veille de l'échéance de la DSN, pour le recalculer et remplacer sa DSN | `entries:create` | Oui |
 | `import_dsn` | Importer la DSN mensuelle d'un mois passé (texte du fichier) : salariés, contrats et mois clos de source DSN avec leurs cumuls ; l'aperçu lit le fichier | `entries:create` | Oui |
 | `create_account` | Créer un compte, subdivision d'un compte existant de l'exercice | `ledger:manage` | Non |
 | `create_journal` | Créer un journal | `ledger:manage` | Non |
@@ -814,6 +818,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/companies/[id]/training-report/export` | reports:export | `export_report` (L) |
 | `DELETE /api/companies/[id]/payroll/periods` | entries:create | `delete_pay_period` (B) |
 | `GET /api/companies/[id]/payroll/dsn` | entries:create | `export_payroll_file` (L) |
+| `GET /api/companies/[id]/payroll/dsn/signals` | entries:create | `export_payroll_file` (L) |
 | `POST /api/companies/[id]/payroll/dsn` | entries:create | `import_dsn` (CT) |
 | `PUT /api/companies/[id]/payroll/elements` | entries:create | `save_pay_elements` (B) |
 | `GET /api/companies/[id]/payroll/employees` | entries:create | `get_payroll` (L) |
@@ -825,8 +830,13 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/companies/[id]/payroll/periods` | entries:create | `get_payroll` (L) |
 | `PUT /api/companies/[id]/payroll/periods` | entries:create | `compute_pay_period` (B) |
 | `POST /api/companies/[id]/payroll/periods/close` | entries:create | `close_pay_period` (CT) |
+| `POST /api/companies/[id]/payroll/periods/reopen` | entries:create | `reopen_pay_period` (CT) |
 | `GET /api/companies/[id]/payroll/settings` | entries:create | `get_payroll` (L) |
 | `PUT /api/companies/[id]/payroll/settings` | entries:create | `save_payroll_settings` (B) |
+| `GET /api/companies/[id]/payroll/stoppages` | entries:create | `get_payroll` (L) |
+| `POST /api/companies/[id]/payroll/stoppages` | entries:create | `save_work_stoppage` (B) |
+| `PATCH /api/companies/[id]/payroll/stoppages` | entries:create | `update_work_stoppage` (B) |
+| `DELETE /api/companies/[id]/payroll/stoppages` | entries:create | `delete_work_stoppage` (B) |
 | `GET /api/companies/[id]/payroll-tax` | reports:read | `get_payroll_tax` (L) |
 | `PUT /api/companies/[id]/payroll-tax` | entries:create | `save_payroll_tax` (B) |
 | `POST /api/companies/[id]/payroll-tax/entries` | entries:create | `prepare_payroll_tax_entry` (B) |

@@ -3,7 +3,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { Calculator, FileDown, FilePlus2, Lock, Send, Trash2 } from 'lucide-react'
+import { Calculator, FileDown, FilePlus2, Lock, LockOpen, Send, Trash2 } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -15,10 +15,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Amount, ConfirmDialog, DateDisplay, EmptyState, Field, PageHeader } from '@/components/shared'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
+import { parisIsoDay } from '@/lib/utils/date'
 import type { PayMonthView, PayPeriodView, PayslipView } from '@/lib/payroll/pay-period.service'
 import type { PayrollEntryResult } from '@/lib/payroll/prepare-payroll-entry.service'
 import { ElementsTable } from './payroll-elements'
 import { DsnExportCard, DsnImportCard } from './payroll-dsn'
+import { DsnEventsCard } from './payroll-dsn-events'
 import { EmployeesCard } from './payroll-employees'
 import { LOAD_ERROR, monthLabel, parseRateBp, rateInput } from './payroll-format'
 import { MonthSelect, monthStatus, useMonthParam, usePayMonths } from './payroll-months'
@@ -152,6 +154,7 @@ function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyI
   const [settings, setSettings] = React.useState<{ headcount: string; accident: string; mobility: string; population: string; paymentDate: string } | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [confirmClose, setConfirmClose] = React.useState(false)
+  const [confirmReopen, setConfirmReopen] = React.useState(false)
 
   const run = async (action: () => Promise<unknown>, success: (result: unknown) => string) => {
     setBusy(true)
@@ -206,6 +209,9 @@ function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyI
   }
   const close = async () => {
     if (await run(() => sendJson(`${base}/periods/close`, 'POST', { month }, 'La paie n’a pas été clôturée. Réessayez dans un instant.'), () => `Paie de ${label} clôturée`)) setConfirmClose(false)
+  }
+  const reopen = async () => {
+    if (await run(() => sendJson(`${base}/periods/reopen`, 'POST', { month }, 'La paie n’a pas été rouverte. Réessayez dans un instant.'), () => `Paie de ${label} rouverte`)) setConfirmReopen(false)
   }
   const remove = () => void run(() => sendJson(`${base}/periods?month=${month}`, 'DELETE', undefined, 'Les bulletins n’ont pas été supprimés. Réessayez dans un instant.'), () => `Bulletins de ${label} supprimés`)
   const prepare = () => void run(() => sendJson<PayrollEntryResult>(`${base}/entries`, 'POST', { month }, 'L’écriture n’a pas été préparée. Réessayez dans un instant.'), (r) => (r as PayrollEntryResult | null)?.message ?? 'Écriture de paie préparée')
@@ -317,13 +323,48 @@ function MonthFlow({ companyId, month, canWrite, version, onChange }: { companyI
         ) : null}
       </Step>
 
-      <Step n={6} title="Clôturer le mois" state={state(closed, computed && dsnDone)} description={closed ? 'Le mois est clos : ses bulletins ne changent plus.' : dsnDone ? 'Une fois clôturé, le mois ne change plus : une correction se fait sur un mois suivant.' : 'Possible une fois la DSN du mois exportée.'}>
+      <Step
+        n={6}
+        title="Clôturer le mois"
+        state={state(closed, computed && dsnDone)}
+        description={
+          closed ? (
+            view.replaceableUntil ? (
+              <>
+                Le mois est clos. Jusqu’au <DateDisplay value={view.replaceableUntil} />, veille de l’échéance de sa DSN, il peut être rouvert pour le corriger&nbsp;: la DSN exportée ensuite remplace celle déposée (annule et remplace). Après, une correction se fait sur un mois suivant.
+              </>
+            ) : (
+              'Le mois est clos : ses bulletins ne changent plus.'
+            )
+          ) : dsnDone ? (
+            'Une fois clôturé, le mois ne change plus : une correction se fait sur un mois suivant.'
+          ) : (
+            'Possible une fois la DSN du mois exportée.'
+          )
+        }
+      >
         {canWrite && computed && !closed ? (
           <Button onClick={() => setConfirmClose(true)} disabled={!dsnDone} loading={busy}>
             <Lock aria-hidden />
             Clôturer {label}
           </Button>
         ) : null}
+        {canWrite && closed && view.replaceableUntil && parisIsoDay(new Date()) <= view.replaceableUntil ? (
+          <Button variant="outline" onClick={() => setConfirmReopen(true)} loading={busy}>
+            <LockOpen aria-hidden />
+            Rouvrir {label}
+          </Button>
+        ) : null}
+        <ConfirmDialog
+          open={confirmReopen}
+          onOpenChange={setConfirmReopen}
+          title={`Rouvrir la paie de ${label} ?`}
+          description="Recalculez ensuite les bulletins puis exportez la DSN : elle remplacera celle déjà déposée. Une écriture de paie validée se contre-passe avant d’en préparer une nouvelle. Les fichiers déjà exportés restent dans l’historique."
+          confirmLabel="Rouvrir"
+          tone="default"
+          loading={busy}
+          onConfirm={reopen}
+        />
         <ConfirmDialog
           open={confirmClose}
           onOpenChange={setConfirmClose}
@@ -445,7 +486,7 @@ export function EmployeesPage({ companyId }: { companyId: string }) {
   )
 }
 
-/** DSN (/paie/dsn): the DSN of a month to export, and the DSN of past months to import. */
+/** DSN (/paie/dsn): the DSN of a month to export, the signalements d'évènement, and the DSN of past months to import. */
 export function DsnPage({ companyId }: { companyId: string }) {
   const canWrite = useCanPay()
   const [version, setVersion] = React.useState(0)
@@ -464,6 +505,7 @@ export function DsnPage({ companyId }: { companyId: string }) {
         <>
           <MonthSelect months={months.data.months} value={month} onChange={setMonth} />
           <DsnExportCard key={month} companyId={companyId} month={view} onExported={bump} />
+          <DsnEventsCard companyId={companyId} />
           <DsnImportCard
             companyId={companyId}
             onImported={(r) => {

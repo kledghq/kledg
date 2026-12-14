@@ -54,6 +54,9 @@ let routes: {
   settings: Record<'GET' | 'PUT', Handler>
   payslips: Record<'GET', Handler>
   months: Record<'GET', Handler>
+  reopen: Record<'POST', Handler>
+  stoppages: Record<'GET' | 'POST' | 'PATCH' | 'DELETE', Handler>
+  signals: Record<'GET', Handler>
 }
 
 const USERS = {
@@ -95,6 +98,9 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
       settings: (await import('@/app/api/companies/[id]/payroll/settings/route')) as unknown as typeof routes.settings,
       payslips: (await import('@/app/api/companies/[id]/payroll/payslips/route')) as unknown as typeof routes.payslips,
       months: (await import('@/app/api/companies/[id]/payroll/months/route')) as unknown as typeof routes.months,
+      reopen: (await import('@/app/api/companies/[id]/payroll/periods/reopen/route')) as unknown as typeof routes.reopen,
+      stoppages: (await import('@/app/api/companies/[id]/payroll/stoppages/route')) as unknown as typeof routes.stoppages,
+      signals: (await import('@/app/api/companies/[id]/payroll/dsn/signals/route')) as unknown as typeof routes.signals,
     }
     books = await seedBooks(prisma, svc, { siren: '980000201', slug: 'paie-a' })
     other = await seedBooks(prisma, svc, { siren: '980000202', slug: 'paie-b' })
@@ -349,6 +355,120 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     expect(tax.applicable && tax.declaredBalanceCents).toBeGreaterThan(0)
     expect(await apprenticeshipBalanceOf(companyId, '2027-04')).toEqual({ year: 2026, baseCents: tax.applicable ? tax.declaredBaseCents : 0, amountCents: tax.applicable ? tax.declaredBalanceCents : 0 })
     expect(await apprenticeshipBalanceOf(companyId, '2027-03')).toBeNull()
+  })
+
+  it('replaces the DSN of a month already sent until the day before its due date, keeping every file (CT §1.4.3.3)', async () => {
+    const companyId = books.companyId
+    const april = new Date('2026-04-01T00:00:00Z')
+    const { exportDsn } = await import('../dsn/dsn.service')
+    const decode = (bytes: Uint8Array | string) => typeof bytes === 'string' ? bytes : new TextDecoder('iso-8859-1').decode(bytes)
+    const first = await prisma.dsnFile.findFirstOrThrow({ where: { companyId, month: april, direction: 'export', test: false }, select: { id: true, orderNumber: true, createdOn: true, declarationType: true } })
+    expect(first.declarationType).toBe('01')
+    // Pay of April, fewer than 50 employees, paid in the month: due on 15 May, replaceable until 14 May.
+    const view = (await (await call('accountant', routes.periods.GET, 'GET', `${base()}/periods?month=2026-04`)).json()) as PayPeriodView
+    expect(view.replaceableUntil).toBe('2026-05-14')
+    const replacing = await exportDsn(companyId, { month: '2026-04' }, { now: new Date('2026-05-10T09:00:00Z') })
+    const content = decode(replacing.file.content)
+    const day = first.createdOn?.toISOString().slice(0, 10) as string
+    expect(content).toContain("S20.G00.05.002,'03'")
+    expect(content).toContain(`S20.G00.05.006,'${day.slice(8, 10)}${day.slice(5, 7)}${day.slice(0, 4)}${first.orderNumber}'`)
+    expect(replacing.file.fileName).toMatch(/_remplace_\d+\.dsn$/)
+    expect(replacing.warnings[0]).toMatch(/Annule et remplace intégral/)
+    const files = await prisma.dsnFile.findMany({ where: { companyId, month: april, direction: 'export', test: false }, orderBy: { createdAt: 'asc' }, select: { id: true, declarationType: true, replacesId: true, orderNumber: true } })
+    expect(files).toHaveLength(2)
+    expect(files[1]).toMatchObject({ declarationType: '03', replacesId: first.id, orderNumber: (first.orderNumber ?? 0) + 1 })
+    // A test file replaces nothing on the platform and is not refused late.
+    expect((await call('accountant', routes.dsn.GET, 'GET', `${base()}/dsn?month=2026-04&test=true`)).status).toBe(200)
+    // After the window, the correction goes into a later month.
+    const late = await call('accountant', routes.dsn.GET, 'GET', `${base()}/dsn?month=2026-04&test=false`)
+    expect(late.status).toBe(409)
+    expect(((await late.json()) as { error: string }).error).toMatch(/ne se remplace plus après le 14\/05\/2026/)
+  })
+
+  it('reopens the last month closed by its DSN while it can be replaced, to compute it again', async () => {
+    const { reopenPayPeriod } = await import('../pay-period.service')
+    const companyId = books.companyId
+    expect((await call('accountant', routes.reopen.POST, 'POST', `${base()}/periods/reopen`, { month: '2026-04' })).status).toBe(409)
+    expect((await call('accountant', routes.close.POST, 'POST', `${base()}/periods/close`, { month: '2026-04' })).status).toBe(200)
+    expect((await call('viewer', routes.reopen.POST, 'POST', `${base()}/periods/reopen`, { month: '2026-04' })).status).toBe(403)
+    // March is followed by April; April, after 14 May, is corrected in a later month.
+    const followed = await call('accountant', routes.reopen.POST, 'POST', `${base()}/periods/reopen`, { month: '2026-03' })
+    expect(followed.status).toBe(409)
+    expect(((await followed.json()) as { error: string }).error).toMatch(/2026-04 existe déjà/)
+    const late = await call('accountant', routes.reopen.POST, 'POST', `${base()}/periods/reopen`, { month: '2026-04' })
+    expect(late.status).toBe(409)
+    expect(((await late.json()) as { error: string }).error).toMatch(/ne se remplace plus/)
+    const reopened = await reopenPayPeriod(companyId, { month: '2026-04' }, { now: new Date('2026-05-12T09:00:00Z') })
+    expect(reopened.status).toBe('open')
+    expect((await compute('2026-04')).status).toBe(200)
+    expect(reopened.dsnExportedAt).not.toBeNull()
+    expect(await prisma.dsnFile.count({ where: { companyId, month: new Date('2026-04-01T00:00:00Z'), direction: 'export', test: false } })).toBe(2)
+  })
+
+  it('records a work stoppage and exports its signalement and that of an early return, replaced but never cancelled', async () => {
+    const companyId = books.companyId
+    const martin = await prisma.employee.findFirstOrThrow({ where: { companyId, lastName: 'Martin' }, select: { contracts: { select: { id: true } } } })
+    const contractId = martin.contracts[0].id
+    const stoppage = { contractId, reason: '01', lastWorkedDay: '2026-04-08', expectedEndDate: '2026-04-20', knownOn: '2026-04-09' }
+    expect((await call('viewer', routes.stoppages.POST, 'POST', `${base()}/stoppages`, stoppage)).status).toBe(403)
+    expect((await call('accountant', routes.stoppages.POST, 'POST', `${base()}/stoppages`, { ...stoppage, expectedEndDate: '2026-04-01' })).status).toBe(400)
+    expect((await call('outsider', routes.stoppages.POST, 'POST', `${base(other.companyId)}/stoppages`, stoppage, other.companyId)).status).toBe(404)
+    const created = await call('accountant', routes.stoppages.POST, 'POST', `${base()}/stoppages`, stoppage)
+    expect(created.status).toBe(201)
+    const { id } = (await created.json()) as { id: string }
+
+    const exportSignal = (kind: string, query = '') => call('accountant', routes.signals.GET, 'GET', `${base()}/dsn/signals?kind=${kind}&id=${id}${query}`)
+    const first = await exportSignal('work_stoppage')
+    expect(first.status).toBe(200)
+    const content = new TextDecoder('iso-8859-1').decode(await first.arrayBuffer())
+    expect(content).toContain("S20.G00.05.001,'04'")
+    expect(content).toContain("S21.G00.60.002,'08042026'")
+    expect(content).not.toContain('S21.G00.50')
+    const again = new TextDecoder('iso-8859-1').decode(await (await exportSignal('work_stoppage')).arrayBuffer())
+    expect(again).toContain("S20.G00.05.002,'03'")
+    expect((await exportSignal('work_stoppage', '&cancel=true')).status).toBe(400)
+    expect((await call('accountant', routes.stoppages.DELETE, 'DELETE', `${base()}/stoppages?stoppageId=${id}`)).status).toBe(409)
+
+    expect((await exportSignal('work_return')).status).toBe(400)
+    expect((await call('accountant', routes.stoppages.PATCH, 'PATCH', `${base()}/stoppages`, { stoppageId: id, returnDate: '2026-04-15', returnReason: '01' })).status).toBe(200)
+    const back = new TextDecoder('iso-8859-1').decode(await (await exportSignal('work_return')).arrayBuffer())
+    expect(back).toContain("S20.G00.05.001,'05'")
+    expect(back).toContain("S21.G00.60.010,'15042026'")
+
+    const listed = (await (await call('accountant', routes.stoppages.GET, 'GET', `${base()}/stoppages`)).json()) as { stoppages: Array<{ id: string; earlyReturn: boolean; stoppageSignal: { type: string } | null; returnSignal: { type: string } | null }> }
+    expect(listed.stoppages.find((s) => s.id === id)).toMatchObject({ earlyReturn: true, stoppageSignal: { type: 'replace' }, returnSignal: { type: 'normal' } })
+    const files = await prisma.dsnFile.findMany({ where: { companyId, workStoppageId: id }, select: { kind: true, declarationType: true, contractId: true } })
+    expect(files).toHaveLength(3)
+    expect(files.every((f) => f.contractId === contractId)).toBe(true)
+  })
+
+  it('exports the signalement of the end of a contract from the pay of its last month, then cancels it', async () => {
+    const companyId = books.companyId
+    const petit = await prisma.employee.findFirstOrThrow({ where: { companyId, lastName: 'Petit' }, select: { id: true, contracts: { select: { id: true } } } })
+    const contractId = petit.contracts[0].id
+    const signal = (query = '') => call('accountant', routes.signals.GET, 'GET', `${base()}/dsn/signals?kind=end_of_contract&id=${contractId}${query}`)
+    // Ends in September: its pay is not computed.
+    expect((await signal('&test=true')).status).toBe(409)
+    const end = { contractId, endDate: '2026-04-30', endReason: '031', noticeType: '90', endNotifiedOn: '2026-04-10', lastPaidDay: '2026-04-30' }
+    expect((await call('accountant', routes.employees.PATCH, 'PATCH', `${base()}/employees`, { employeeId: petit.id, contract: { ...end, noticeType: 'x' } })).status).toBe(400)
+    expect((await call('accountant', routes.employees.PATCH, 'PATCH', `${base()}/employees`, { employeeId: petit.id, contract: end })).status).toBe(200)
+    expect((await compute('2026-04')).status).toBe(200)
+    const response = await signal()
+    expect(response.status).toBe(200)
+    const content = new TextDecoder('iso-8859-1').decode(await response.arrayBuffer())
+    expect(content).toContain("S20.G00.05.001,'07'")
+    expect(content.match(/S21\.G00\.30\.001/g)).toHaveLength(1)
+    expect(content).toContain("S21.G00.62.001,'30042026'")
+    expect(content).toContain("S21.G00.62.020,'01042026'")
+    expect(content).toContain("S21.G00.63.001,'90'")
+    expect(content).not.toContain('S20.G00.08')
+    expect(content).not.toContain('S21.G00.20')
+    const cancelled = new TextDecoder('iso-8859-1').decode(await (await signal('&cancel=true')).arrayBuffer())
+    expect(cancelled).toContain("S20.G00.05.002,'04'")
+    const listed = (await (await call('accountant', routes.stoppages.GET, 'GET', `${base()}/stoppages`)).json()) as { contractEnds: Array<{ contractId: string; payComputed: boolean; signal: { type: string } | null }> }
+    expect(listed.contractEnds.find((c) => c.contractId === contractId)).toMatchObject({ payComputed: true, signal: { type: 'cancel' } })
+    // After a cancel, a new signalement is a normal one again.
+    expect(new TextDecoder('iso-8859-1').decode(await (await signal()).arrayBuffer())).toContain("S20.G00.05.002,'01'")
   })
 
   it('renders the PDF of a payslip computed in Kledg, in the company only', async () => {

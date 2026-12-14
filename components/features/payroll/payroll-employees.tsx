@@ -19,6 +19,7 @@ import { Amount, DateDisplay, EmptyState, Field } from '@/components/shared'
 import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { ContractKind } from '@/lib/payroll/compute-payslip'
 import type { EmployeeContractView, EmployeeView } from '@/lib/payroll/manage-employees.service'
+import { NOTICE_TYPES } from '@/lib/payroll/dsn/codes'
 import { LOAD_ERROR, parseRateBp, rateInput } from './payroll-format'
 
 const KIND_LABEL: Record<ContractKind, string> = { permanent: 'CDI', fixed_term: 'CDD', corporate_officer: 'Mandat social' }
@@ -119,6 +120,14 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
   const [pcsEse, setPcsEse] = React.useState(contract?.pcsEse ?? '')
   const [status, setStatus] = React.useState(contract?.conventionalStatus ?? '')
   const [reason, setReason] = React.useState(contract?.fixedTermReason ?? '')
+  const [notice, setNotice] = React.useState({
+    type: contract?.noticeType ?? '',
+    start: contract?.noticeStartDate ?? '',
+    end: contract?.noticeEndDate ?? '',
+    notifiedOn: contract?.endNotifiedOn ?? '',
+    lastPaidDay: contract?.lastPaidDay ?? '',
+  })
+  const setNoticeField = (patch: Partial<typeof notice>) => setNotice((n) => ({ ...n, ...patch }))
   const [saving, setSaving] = React.useState(false)
   const set = (patch: Partial<IdentityForm>) => setForm((f) => ({ ...f, ...patch }))
 
@@ -147,6 +156,11 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
               pcsEse: orNull(pcsEse),
               conventionalStatus: orNull(status),
               fixedTermReason: contract.kind === 'fixed_term' ? orNull(reason) : undefined,
+              noticeType: orNull(notice.type),
+              noticeStartDate: orNull(notice.start),
+              noticeEndDate: orNull(notice.end),
+              endNotifiedOn: orNull(notice.notifiedOn),
+              lastPaidDay: orNull(notice.lastPaidDay),
             }
           : undefined,
       }
@@ -209,6 +223,36 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
               <Field label="Motif de fin (code DSN)" htmlFor="edit-reason" optional hint="031 pour la fin d’un CDD, par exemple.">
                 <Input id="edit-reason" inputMode="numeric" value={endReason} onChange={(e) => setEndReason(e.target.value)} />
               </Field>
+              {endDate && contract.kind !== 'corporate_officer' ? (
+                <>
+                  <Field label="Préavis" htmlFor="edit-notice" hint="Pour le signalement de fin de contrat (attestation employeur).">
+                    <Select value={notice.type} onValueChange={(type) => setNoticeField({ type })}>
+                      <SelectTrigger id="edit-notice" className="w-full">
+                        <SelectValue placeholder="Choisir" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(NOTICE_TYPES).map(([code, label]) => (
+                          <SelectItem key={code} value={code}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field label="Début du préavis" htmlFor="edit-notice-start" optional>
+                    <DateInput id="edit-notice-start" value={notice.start} onValueChange={(start) => setNoticeField({ start })} />
+                  </Field>
+                  <Field label="Fin du préavis" htmlFor="edit-notice-end" optional>
+                    <DateInput id="edit-notice-end" value={notice.end} onValueChange={(end) => setNoticeField({ end })} />
+                  </Field>
+                  <Field label="Date de notification de la rupture" htmlFor="edit-notified" optional hint="Envoi de la lettre de licenciement, par exemple.">
+                    <DateInput id="edit-notified" value={notice.notifiedOn} onValueChange={(notifiedOn) => setNoticeField({ notifiedOn })} />
+                  </Field>
+                  <Field label="Dernier jour travaillé et payé" htmlFor="edit-last-paid" optional hint="Vide : la date de fin du contrat.">
+                    <DateInput id="edit-last-paid" value={notice.lastPaidDay} onValueChange={(lastPaidDay) => setNoticeField({ lastPaidDay })} />
+                  </Field>
+                </>
+              ) : null}
               {contract.kind === 'corporate_officer' ? (
                 <div className="flex items-center gap-2 self-end pb-2">
                   <Checkbox id="edit-death-cover" checked={deathCover} onCheckedChange={(c) => setDeathCover(c === true)} />

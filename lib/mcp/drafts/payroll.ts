@@ -7,8 +7,10 @@
  * - save_pay_elements: PUT .../payroll/elements;
  * - compute_pay_period: PUT .../payroll/periods;
  * - delete_pay_period: DELETE .../payroll/periods;
- * - prepare_payroll_entry: POST .../payroll/entries (DRAFT entry).
- * Closing a month and importing a DSN are full control tools
+ * - prepare_payroll_entry: POST .../payroll/entries (DRAFT entry);
+ * - save_work_stoppage, update_work_stoppage, delete_work_stoppage:
+ *   POST, PATCH, DELETE .../payroll/stoppages.
+ * Closing or reopening a month and importing a DSN are full control tools
  * (lib/mcp/full-control/payroll.ts). None files a DSN or pays.
  */
 
@@ -19,7 +21,8 @@ import { savePayrollSettings } from '@/lib/payroll/payroll-settings.service'
 import { computePayPeriod, deletePayPeriod, savePayElements } from '@/lib/payroll/pay-period.service'
 import { preparePayrollEntry } from '@/lib/payroll/prepare-payroll-entry.service'
 import { PAYROLL_WRITE } from '@/lib/payroll/permissions'
-import { ComputePayPeriodBodySchema, CreateEmployeeBodySchema, MonthBodySchema, PayrollEntryBodySchema, PayrollSettingsBodySchema, SavePayElementsBodySchema, UpdateEmployeeBodySchema } from '@/lib/payroll/schemas'
+import { createWorkStoppage, deleteWorkStoppage, updateWorkStoppage } from '@/lib/payroll/dsn/dsn-events.service'
+import { ComputePayPeriodBodySchema, CreateEmployeeBodySchema, MonthBodySchema, PayrollEntryBodySchema, PayrollSettingsBodySchema, SavePayElementsBodySchema, UpdateEmployeeBodySchema, UpdateWorkStoppageBodySchema, WorkStoppageBodySchema, WorkStoppageQuerySchema } from '@/lib/payroll/schemas'
 import { draftTool, type RegisterDraftTool } from './define'
 
 const PAGE = 'paie'
@@ -156,7 +159,66 @@ const preparePayrollEntryTool = draftTool({
   audit: (args, result) => ({ month: args.month, entryId: (result.changes as { entryId?: string | null }).entryId ?? null }),
 })
 
+const STOPPAGE_FACTS =
+  'reason (S21.G00.60.001: 01 maladie, 02 maternité, 03 paternité, 04 accident de trajet, 05 maladie professionnelle, 06 accident du travail, 07 femme enceinte dispensée, 09 adoption, 19 deuil d’enfant, 20 congé supplémentaire de naissance), last day worked, expected end, the day the employer learned of it, the day of the accident (required for 04, 05 and 06), subrogation and its dates, and an early return with its reason (01 normale, 03 temps partiel pour raison personnelle)'
+
+const saveWorkStoppageTool = draftTool({
+  name: 'save_work_stoppage',
+  title: 'Saisir un arrêt de travail',
+  summary: `Records the work stoppage of an employee's contract (not a mandat social), for its DSN signalement: ${STOPPAGE_FACTS}. Export the signalement with export_payroll_file file signal. Read them with get_payroll section events.`,
+  never: 'files the signalement, changes a payslip or pays daily allowances.',
+  amounts: 'none',
+  input: WorkStoppageBodySchema.shape,
+  permission: PAYROLL_WRITE,
+  destructive: false,
+  idempotent: false,
+  async execute(args) {
+    const { companyId, ...body } = args
+    const view = await createWorkStoppage(companyId, routeBody(WorkStoppageBodySchema, body))
+    return { changes: { stoppageId: view.id, employee: view.employeeName, lastWorkedDay: view.lastWorkedDay }, reviewUrl: kledgPageUrl(companyId, `${PAGE}/dsn`), message: `Arrêt de ${view.employeeName} enregistré.` }
+  },
+  audit: (args) => ({ contractId: args.contractId }),
+})
+
+const updateWorkStoppageTool = draftTool({
+  name: 'update_work_stoppage',
+  title: 'Modifier un arrêt de travail',
+  summary: `Changes a work stoppage, its early return for instance (an absent field is left unchanged): ${STOPPAGE_FACTS}. A signalement already sent is corrected by exporting it again (it replaces the one sent).`,
+  never: 'files the signalement or changes a payslip.',
+  amounts: 'none',
+  input: UpdateWorkStoppageBodySchema.shape,
+  permission: PAYROLL_WRITE,
+  destructive: false,
+  idempotent: true,
+  async execute(args) {
+    const { companyId, ...body } = args
+    const view = await updateWorkStoppage(companyId, routeBody(UpdateWorkStoppageBodySchema, body))
+    return { changes: { stoppageId: view.id, returnDate: view.returnDate, earlyReturn: view.earlyReturn }, reviewUrl: kledgPageUrl(companyId, `${PAGE}/dsn`), message: `Arrêt de ${view.employeeName} modifié.` }
+  },
+  audit: (args) => ({ stoppageId: args.stoppageId }),
+})
+
+const deleteWorkStoppageTool = draftTool({
+  name: 'delete_work_stoppage',
+  title: 'Supprimer un arrêt de travail',
+  summary: 'Deletes a work stoppage entered by mistake. Refused once its signalement was exported (409): a signalement of a stoppage is replaced, never cancelled.',
+  never: 'deletes a stoppage already signalled or a DSN file.',
+  amounts: 'none',
+  input: WorkStoppageQuerySchema.shape,
+  permission: PAYROLL_WRITE,
+  destructive: true,
+  idempotent: false,
+  async execute(args) {
+    await deleteWorkStoppage(args.companyId, args.stoppageId)
+    return { changes: { stoppageId: args.stoppageId, deleted: true }, reviewUrl: kledgPageUrl(args.companyId, `${PAGE}/dsn`), message: 'Arrêt supprimé.' }
+  },
+  audit: (args) => ({ stoppageId: args.stoppageId }),
+})
+
 export function registerPayrollDraftTools(register: RegisterDraftTool): void {
+  register(saveWorkStoppageTool)
+  register(updateWorkStoppageTool)
+  register(deleteWorkStoppageTool)
   register(createEmployeeTool)
   register(updateEmployeeTool)
   register(savePayrollSettingsTool)

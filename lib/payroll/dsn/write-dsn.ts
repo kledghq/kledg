@@ -16,7 +16,7 @@ import { ValidationError } from '@/lib/accounting/errors'
 import { lastDayOfMonth } from '@/lib/utils/date'
 import type { ContractKind, PayslipLine } from '../compute-payslip'
 import type { PayslipView } from '../pay-period.service'
-import { ACTIVITY, APPRENTICESHIP_BALANCE, BASE, BENEFIT_IN_KIND, BONUS, CONTACT_TYPE, CONTRACT, DEATH_COVER, DECLARATION, END_OF_FIXED_TERM, NET_ELEMENT, NORM_BY_YEAR, PAYMENT, PENSION_CODES, PENSION_SCHEME, QUALIFIER, REMUNERATION, SENDING, SOFTWARE, URSSAF_CODES, WITHHOLDING_TYPE, type UrssafCode } from './codes'
+import { ACTIVITY, APPRENTICESHIP_BALANCE, BASE, BENEFIT_IN_KIND, BONUS, CONTACT_TYPE, CONTRACT, DEATH_COVER, DECLARATION, DECLARATION_TYPE, END_OF_FIXED_TERM, NET_ELEMENT, NORM_BY_YEAR, PAYMENT, PENSION_CODES, PENSION_SCHEME, QUALIFIER, REMUNERATION, SENDING, SOFTWARE, URSSAF_CODES, WITHHOLDING_TYPE, type UrssafCode } from './codes'
 import { dsnAmount, dsnDate, dsnRate, serializeDsn, type DsnRubric } from './format'
 
 export interface DsnAddress {
@@ -86,13 +86,26 @@ export interface DsnInput {
   orderNumber: number
   /** Day the file is made, yyyy-mm-dd. */
   createdOn: string
+  /** The declaration this one replaces (annule et remplace intégral, S20.G00.05.002 type 03, .006 its identifier). */
+  replaces?: DsnDeclarationId | null
   employer: DsnEmployer
   /** Solde of the taxe d'apprentissage of the previous year, as @kledg/law gives it (declared base and amount), for the DSN of April. */
   apprenticeshipBalance?: { year: number; baseCents: number; amountCents: number } | null
   payslips: Array<{ employee: DsnEmployee; contract: DsnContract; payslip: PayslipView }>
 }
 
+/** A declaration sent: the day its file was made and its order number (S20.G00.05.007 and .004). */
+export interface DsnDeclarationId {
+  createdOn: string
+  orderNumber: number
+}
+
+/** S20.G00.05.006: the day the replaced or cancelled file was made, JJMMAAAA, then its order number. */
+export const declarationIdOf = (id: DsnDeclarationId) => `${dsnDate(id.createdOn)}${id.orderNumber}`
+
 export interface DsnOutput {
+  /** The rubrics written, in order (the signalement of an end of contract is made from them). */
+  rubrics: DsnRubric[]
   content: string
   fileName: string
   /** What the file leaves out, in French. */
@@ -114,7 +127,7 @@ export function plainText(value: string, max: number): string {
 }
 
 /** Free text of Latin-1 (CT §3.5), without apostrophes nor line breaks. */
-const latin1 = (value: string, max: number) =>
+export const latin1 = (value: string, max: number) =>
   value
     .replace(/[’']/g, ' ')
     .replace(/[^ -ÿ]/g, ' ')
@@ -201,7 +214,18 @@ export function writeDsn(input: DsnInput): DsnOutput {
   put('S10.G00.02', [['002', contactName], ['004', e.contact.email], ['005', phone]])
 
   // Declaration and its contact (S20).
-  put('S20.G00.05', [['001', DECLARATION.nature], ['002', DECLARATION.type], ['003', DECLARATION.fraction], ['004', String(input.orderNumber)], ['005', first], ['007', dsnDate(input.createdOn)], ['008', DECLARATION.scope], ['010', DECLARATION.currency]])
+  const replaces = input.replaces ?? null
+  put('S20.G00.05', [
+    ['001', DECLARATION.nature],
+    ['002', replaces ? DECLARATION_TYPE.replace : DECLARATION.type],
+    ['003', DECLARATION.fraction],
+    ['004', String(input.orderNumber)],
+    ['005', first],
+    ['006', replaces ? declarationIdOf(replaces) : null],
+    ['007', dsnDate(input.createdOn)],
+    ['008', DECLARATION.scope],
+    ['010', DECLARATION.currency],
+  ])
   put('S20.G00.07', [['001', contactName], ['002', phone], ['003', e.contact.email], ['004', CONTACT_TYPE]])
 
   // Company and establishment (S21.G00.06, S21.G00.11).
@@ -423,6 +447,7 @@ export function writeDsn(input: DsnInput): DsnOutput {
 
   out.push({ id: 'S90.G00.90.001', value: String(out.length + 2) }, { id: 'S90.G00.90.002', value: '1' })
   return {
+    rubrics: out,
     content: serializeDsn(out),
     fileName: `DSN_${input.month}_${e.siren}${input.test ? '_test' : ''}.dsn`,
     warnings: [...new Set(warnings)],
