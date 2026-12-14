@@ -302,6 +302,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'GET /api/companies/[id]/payroll/settings': { tools: ['get_payroll'] },
   'PUT /api/companies/[id]/payroll/settings': { tools: ['save_payroll_settings'] },
   'PUT /api/companies/[id]/payroll/elements': { tools: ['save_pay_elements'] },
+  'GET /api/companies/[id]/payroll/months': { tools: ['get_payroll'] },
   'GET /api/companies/[id]/payroll/periods': { tools: ['get_payroll'] },
   'PUT /api/companies/[id]/payroll/periods': { tools: ['compute_pay_period'] },
   'DELETE /api/companies/[id]/payroll/periods': { tools: ['delete_pay_period'] },

@@ -52,6 +52,7 @@ let routes: {
   dsn: Record<'GET' | 'POST', Handler>
   settings: Record<'GET' | 'PUT', Handler>
   payslips: Record<'GET', Handler>
+  months: Record<'GET', Handler>
 }
 
 const USERS = {
@@ -92,6 +93,7 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
       dsn: (await import('@/app/api/companies/[id]/payroll/dsn/route')) as unknown as typeof routes.dsn,
       settings: (await import('@/app/api/companies/[id]/payroll/settings/route')) as unknown as typeof routes.settings,
       payslips: (await import('@/app/api/companies/[id]/payroll/payslips/route')) as unknown as typeof routes.payslips,
+      months: (await import('@/app/api/companies/[id]/payroll/months/route')) as unknown as typeof routes.months,
     }
     books = await seedBooks(prisma, svc, { siren: '980000201', slug: 'paie-a' })
     other = await seedBooks(prisma, svc, { siren: '980000202', slug: 'paie-b' })
@@ -225,11 +227,25 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     const early = await call('accountant', routes.close.POST, 'POST', `${base()}/periods/close`, { month: '2026-03' })
     expect(early.status).toBe(409)
     expect(((await early.json()) as { error: string }).error).toMatch(/Clôturez d’abord la paie de 2026-01/)
+    // A month computed in Kledg closes once its DSN is exported (CSS art. L133-5-3); the export itself, which needs a
+    // complete employer, is tested below: here the three months are marked as exported.
+    const noDsn = await call('accountant', routes.close.POST, 'POST', `${base()}/periods/close`, { month: '2026-01' })
+    expect(noDsn.status).toBe(409)
+    expect(((await noDsn.json()) as { error: string }).error).toMatch(/Exportez la DSN de 2026-01 avant de clôturer le mois/)
+    await prisma.payrollPeriod.updateMany({ where: { companyId: books.companyId }, data: { dsnExportedAt: new Date('2026-04-02T08:00:00Z') } })
     for (const month of ['2026-01', '2026-02', '2026-03']) expect((await call('accountant', routes.close.POST, 'POST', `${base()}/periods/close`, { month })).status).toBe(200)
     expect((await compute('2026-03')).status).toBe(409)
     expect((await call('accountant', routes.periods.DELETE, 'DELETE', `${base()}/periods?month=2026-03`)).status).toBe(409)
     const view = (await (await call('accountant', routes.periods.GET, 'GET', `${base()}/periods?month=2026-03`)).json()) as PayPeriodView
     expect(view.status).toBe('closed')
+    expect(view.dsnExportedAt).toBe('2026-04-02T08:00:00.000Z')
+
+    // The month to work on is the one after the last closed; the list runs from the first month, most recent first.
+    const months = (await (await call('accountant', routes.months.GET, 'GET', `${base()}/months`)).json()) as { current: string; months: Array<{ month: string; status: string; payslips: number }> }
+    expect(months.current).toBe('2026-04')
+    expect(months.months.find((m) => m.month === '2026-03')).toMatchObject({ status: 'closed', payslips: 3 })
+    expect(months.months.at(-1)?.month).toBe('2026-01')
+    expect((await call('viewer', routes.months.GET, 'GET', `${base()}/months`)).status).toBe(403)
   })
 
   it('deletes the payslips of the last open month', async () => {
@@ -272,6 +288,13 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     expect(content).toContain("S20.G00.05.004,'1'")
     expect(content.match(/S21\.G00\.30\.001/g)).toHaveLength(3)
     expect(await prisma.dsnFile.count({ where: { companyId, direction: 'export' } })).toBe(1)
+    const exportedAt = async () => (await prisma.payrollPeriod.findFirstOrThrow({ where: { companyId, month: new Date('2026-04-01T00:00:00Z') }, select: { dsnExportedAt: true } })).dsnExportedAt
+    // A test file does not let the month close; a real one does, until the month is computed again.
+    expect(await exportedAt()).toBeNull()
+    expect((await call('accountant', routes.dsn.GET, 'GET', `${base()}/dsn?month=2026-04&test=false`)).status).toBe(200)
+    expect(await exportedAt()).toBeInstanceOf(Date)
+    expect((await compute('2026-04')).status).toBe(200)
+    expect(await exportedAt()).toBeNull()
 
     // A month imported from a DSN is not declared again; a month never computed is a conflict.
     expect((await call('accountant', routes.dsn.GET, 'GET', `${base()}/dsn?month=2026-05`)).status).toBe(409)
@@ -283,6 +306,10 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe('application/pdf')
     expect(new TextDecoder().decode((await response.arrayBuffer()).slice(0, 5))).toBe('%PDF-')
+    // The same payslip as JSON, for its page.
+    const json = (await (await call('accountant', routes.payslips.GET, 'GET', `${base()}/payslips?payslipId=${payslip.id}&format=json`)).json()) as { id: string; month: string; lines: unknown[] }
+    expect(json).toMatchObject({ id: payslip.id, month: '2026-04' })
+    expect(json.lines.length).toBeGreaterThan(0)
     expect((await call('viewer', routes.payslips.GET, 'GET', `${base()}/payslips?payslipId=${payslip.id}`)).status).toBe(403)
     expect((await call('outsider', routes.payslips.GET, 'GET', `${base(other.companyId)}/payslips?payslipId=${payslip.id}`, undefined, other.companyId)).status).toBe(404)
   })

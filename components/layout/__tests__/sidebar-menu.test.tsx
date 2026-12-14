@@ -66,7 +66,7 @@ describe('sidebar menu ids', () => {
     expect(HIDEABLE_ITEM_URLS.has('/simple')).toBe(false)
     expect(HIDEABLE_ITEM_URLS.has('/banking/statements')).toBe(true)
     expect(HIDEABLE_ITEM_URLS.has('/simple/depenses')).toBe(true)
-    expect([...HIDEABLE_GROUP_IDS]).toEqual(['banque', 'factures', 'saisie', 'etats', 'societe'])
+    expect([...HIDEABLE_GROUP_IDS]).toEqual(['banque', 'factures', 'saisie', 'etats', 'paie', 'societe'])
   })
 
   it('gives each group a stable id, never its label', () => {

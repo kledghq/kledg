@@ -2,14 +2,14 @@
  * Read tools of the payroll (docs/paie.md), each through the service of
  * its route with the route's right (entries:create: salaries are personal
  * data, even reading them needs it):
- * - get_payroll: GET .../payroll/employees, GET .../payroll/settings and
+ * - get_payroll: GET .../payroll/employees, GET .../payroll/settings,
+ *   GET .../payroll/months (the months and their status) and
  *   GET .../payroll/periods (a month with its payslips);
  * - export_payroll_file: GET .../payroll/payslips (payslip PDF) and
  *   GET .../payroll/dsn (DSN mensuelle of a month), returned as an embedded
  *   resource (lib/mcp/file-result.ts), with the export rate limit.
  */
 
-import { payrollBeta } from '@/lib/payroll/beta-notice'
 import type { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { ValidationError } from '@/lib/accounting/errors'
@@ -22,7 +22,8 @@ import { parseInput } from '@/lib/api/zod-fields'
 import { enforceRateLimit } from '@/lib/rate-limit'
 import { listEmployees } from '@/lib/payroll/manage-employees.service'
 import { loadPayrollSettings } from '@/lib/payroll/payroll-settings.service'
-import { loadPayPeriod } from '@/lib/payroll/pay-period.service'
+import { listPayMonths, loadPayPeriod } from '@/lib/payroll/pay-period.service'
+import { parisIsoDay } from '@/lib/utils/date'
 import { exportPayslip } from '@/lib/payroll/export-payslip.service'
 import { exportDsn } from '@/lib/payroll/dsn/dsn.service'
 import { PAYROLL_READ, PAYROLL_WRITE } from '@/lib/payroll/permissions'
@@ -35,7 +36,7 @@ const month = z
 
 const GetPayrollInput = z.strictObject({
   companyId,
-  section: z.enum(['employees', 'settings', 'period'], { error: 'Section inconnue : employees, settings ou period' }).describe('employees: employees and contracts; settings: DSN settings; period: a month with its payslips.'),
+  section: z.enum(['employees', 'settings', 'months', 'period'], { error: 'Section inconnue : employees, settings, months ou period' }).describe('employees: employees and contracts; settings: DSN settings; months: the months and their status; period: a month with its payslips.'),
   month: month.optional().describe('period: the month, yyyy-mm (required).'),
 })
 
@@ -54,7 +55,7 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
       title: 'Paie',
       description: describeTool({
         summary:
-          payrollBeta('The payroll of a company (docs/paie.md). section employees: employees with their DSN identity (NIR, birth) and contracts (CDI or CDD, dates, monthly gross, working time share, withholding rate, contract number, statut conventionnel, PCS-ESE, IDCC, end reason). section settings: establishment declared, DSN contact, SIRET of the URSSAF and of the AGIRC-ARRCO group, IBAN, AT risk code, headcounts of the five previous years. section period with month: status (none, open, closed), source (kledg computed, dsn imported), the inputs of the month, the contracts with their variable elements, every payslip (items, contributions by line with base, rates, amounts, the version and the sources of the rule of @kledg/law, year-to-date amounts, notes) and the draft payroll entry.'),
+          'The payroll of a company (docs/paie.md). section employees: employees with their DSN identity (NIR, birth) and contracts (CDI or CDD, dates, monthly gross, working time share, withholding rate, contract number, statut conventionnel, PCS-ESE, IDCC, end reason). section settings: establishment declared, DSN contact, SIRET of the URSSAF and of the AGIRC-ARRCO group, IBAN, AT risk code, headcounts of the five previous years. section months: each month from the first one computed or imported, most recent first, with its status, source, payslip count and when its DSN was exported, and current, the month to work on (the first one computed in Kledg and not closed, else the next). section period with month: status (none, open, closed), source (kledg computed, dsn imported), the inputs of the month, the contracts with their variable elements, every payslip (items, contributions by line with base, rates, amounts, the version and the sources of the rule of @kledg/law, year-to-date amounts, notes) the draft payroll entry and dsnExportedAt (a month computed in Kledg closes only once its DSN is exported).',
         access: 'read',
         permission: PAYROLL_READ,
         amounts: 'euros',
@@ -70,6 +71,7 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
         await guard.require(args.companyId, PAYROLL_READ)
         if (args.section === 'employees') return json({ ...(forAssistant(await listEmployees(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
         if (args.section === 'settings') return json({ ...(forAssistant(await loadPayrollSettings(args.companyId)) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
+        if (args.section === 'months') return json({ ...(forAssistant(await listPayMonths(args.companyId, parisIsoDay(new Date()))) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
         if (!args.month) throw new ValidationError('Mois requis (AAAA-MM) pour la section period.')
         return json({ ...(forAssistant(await loadPayPeriod(args.companyId, { month: args.month })) as object), reviewUrl: kledgPageUrl(args.companyId, 'paie') })
       }),
@@ -81,7 +83,7 @@ export function registerPayrollReadTools(server: McpServer, access: McpAccess, g
       title: 'Exporter un bulletin ou la DSN',
       description: describeTool({
         summary:
-          payrollBeta('Generates a payroll file exactly as its button in Kledg (same service, same checks) and returns it as an embedded resource (base64 blob with its MIME type and file name). file payslip: the PDF of a payslip computed in Kledg (mentions of C. trav. art. R3243-1). file dsn: the DSN mensuelle of a month computed in Kledg (norm P26V01, ISO-8859-1), refused with the list of what is missing; its warnings list what the file leaves out. The DSN is kept in Kledg with its order number; it must be checked with DSN-val and filed on net-entreprises.fr by the user.'),
+          'Generates a payroll file exactly as its button in Kledg (same service, same checks) and returns it as an embedded resource (base64 blob with its MIME type and file name). file payslip: the PDF of a payslip computed in Kledg (mentions of C. trav. art. R3243-1). file dsn: the DSN mensuelle of a month computed in Kledg (norm P26V01, ISO-8859-1), refused with the list of what is missing; its warnings list what the file leaves out. The DSN is kept in Kledg with its order number; it must be checked with DSN-val and filed on net-entreprises.fr by the user.',
         access: 'read',
         permission: PAYROLL_WRITE,
         amounts: 'euros',

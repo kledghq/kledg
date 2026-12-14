@@ -4,7 +4,6 @@ import Link from "next/link"
 import { useParams, usePathname } from "next/navigation"
 
 import { EyeOff } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
 
 import { findNavEntry, type NavCountKey, type NavGroup } from "@/components/layout/nav-config"
 import { applySidebarHidden } from "@/components/layout/sidebar-menu"
@@ -107,11 +106,6 @@ export function NavMain({
                     >
                       <item.icon aria-hidden />
                       <span>{item.title}</span>
-                      {item.beta ? (
-                        <Badge variant="info" className="ml-auto group-data-[collapsible=icon]:hidden">
-                          Bêta
-                        </Badge>
-                      ) : null}
                       {count > 0 ? <span className="sr-only">, {count} à vérifier</span> : null}
                     </Link>
                   </SidebarMenuButton>

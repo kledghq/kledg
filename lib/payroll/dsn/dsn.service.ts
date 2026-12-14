@@ -123,6 +123,8 @@ export async function exportDsn(companyId: string, query: { month: string; test?
   })
 
   await prisma.dsnFile.create({ data: { companyId, month: firstDay, direction: 'export', fileName: output.fileName, content: output.content }, select: { id: true } })
+  // A test file is not the declaration of the month: only a real one lets the month close.
+  if (!test) await prisma.payrollPeriod.update({ where: { companyId_month: { companyId, month: firstDay } }, data: { dsnExportedAt: new Date() }, select: { id: true } })
   await writeAuditLog('info', `DSN ${month} exported`, { action: 'EXPORT_DSN', companyId, metadata: { month, test, payslips: view.payslips.length } })
   return { file: { content: latin1Bytes(output.content), fileName: output.fileName, contentType: DSN_CONTENT_TYPE }, warnings: output.warnings }
 }

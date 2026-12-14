@@ -5,25 +5,24 @@ données, calcul d'un bulletin et d'un mois, règles de `@kledg/law`
 utilisées, écriture comptable, bulletin PDF, DSN, droits et limites. Il n'y
 a pas encore de guide d'utilisation sur le site.
 
-Page : `/<société>/paie` (menu États, « Paie »). Code : `lib/payroll`,
-`components/features/payroll`, `app/api/companies/[id]/payroll`,
-`lib/pdf/templates/payslip-pdf.tsx`.
+Pages (groupe « Paie » du menu, `components/layout/nav-config.ts`) :
 
-## Module en version bêta, désactivé par défaut
+| Page | Contenu |
+|---|---|
+| `/<société>/paie` | Paie du mois : le mois à traiter et ses six étapes (éléments du mois, calcul, vérification des bulletins, écriture, DSN, clôture) |
+| `/<société>/paie/bulletins` | Bulletins d'un mois, chacun vers sa page et son PDF |
+| `/<société>/paie/bulletins/<bulletin>` | Un bulletin sur sa propre page, au modèle de l'arrêté, chaque ligne ouverte sur ses lignes calculées et leurs sources |
+| `/<société>/paie/salaries` | Salariés, président rémunéré et contrats |
+| `/<société>/paie/dsn` | Export de la DSN d'un mois, import des DSN passées |
+| `/<société>/paie/reglages` | Établissement déclaré, contact DSN, organismes, effectifs |
 
-La paie est en version bêta. L'exploitant de l'instance l'active avec
-`KLEDG_PAYROLL=beta` ([configuration.md](configuration.md)) ;
-`lib/payroll/feature.ts` lit ce réglage. Désactivée, la page répond 404,
-l'entrée « Paie » n'apparaît pas dans le menu (`payroll` de
-`lib/companies/nav-features.ts`), les routes de
-`app/api/companies/[id]/payroll` répondent 404 avant tout autre contrôle
-(`payrollCompany`) et les outils MCP de paie ne sont pas listés. Activée,
-l'entrée du menu et la page portent un badge « Bêta », et la page, le
-bulletin PDF, l'écran d'export de la DSN et la description de chaque outil
-MCP de paie rappellent que les résultats sont à vérifier et que le journal
-de paie du logiciel ou du prestataire de paie de l'utilisateur reste la
-référence (`lib/payroll/beta-notice.ts`). La paie est hors du champ de
-[conformite.md](conformite.md).
+Le mois d'une page se lit dans l'adresse (`?mois=2026-03`) ; sans lui,
+c'est le mois à traiter : le premier mois calculé dans Kledg et non
+clôturé, sinon le mois qui suit le dernier (`listPayMonths`). Code :
+`lib/payroll`, `components/features/payroll`,
+`app/api/companies/[id]/payroll`, `lib/pdf/templates/payslip-pdf.tsx`.
+
+La paie est hors du champ de [conformite.md](conformite.md).
 
 ## Principe : toute valeur légale vient de `@kledg/law`
 
@@ -54,14 +53,16 @@ le demande :
 Migration `20270217090000_payroll`, sept tables de société avec leurs
 politiques `kledg_rls_*` ([rls.md](rls.md)) et des contraintes `CHECK` ;
 `20270224090000_payroll_payslip_model` ajoute la date de paiement du mois
-et le choix de la prévoyance des cadres d'un mandataire.
+et le choix de la prévoyance des cadres d'un mandataire ;
+`20270306090000_payroll_dsn_exported` ajoute la date d'export de la DSN du
+mois.
 
 | Table | Contenu |
 |---|---|
 | `employees` | Identité déclarée en DSN : nom, nom d'usage, prénoms, emploi, matricule, NIR (13 caractères, unique par société), naissance (date, lieu, département, pays), adresse |
 | `employment_contracts` | CDI, CDD ou mandat social (`corporate_officer`), cadre, prévoyance des cadres choisie pour un mandataire (`officerDeathCover`), dates, salaire brut mensuel, part du temps plein, taux de prélèvement, numéro de contrat, statut conventionnel, PCS-ESE, IDCC, motif de recours d'un CDD, motif de fin |
 | `payroll_settings` | Établissement déclaré, contact DSN, SIRET de l'URSSAF et du groupe AGIRC-ARRCO, IBAN prélevé, code risque AT, effectifs des cinq années précédentes |
-| `payroll_periods` | Mois de paie : source (`kledg` calculé ou `dsn` importé), statut (`open`, `closed`), saisies du mois, date de paiement (`paymentDate`, vide : dernier jour du mois) |
+| `payroll_periods` | Mois de paie : source (`kledg` calculé ou `dsn` importé), statut (`open`, `closed`), saisies du mois, date de paiement (`paymentDate`, vide : dernier jour du mois), dernier export de la DSN hors fichier de test (`dsnExportedAt`, effacé quand le mois est recalculé) |
 | `pay_elements` | Éléments variables d'un contrat pour un mois : absences (heures et jours), heures supplémentaires par semaine, prime, avantage en nature, acompte, congés pris, indemnité de fin de CDD due |
 | `payslips` | Bulletin d'un contrat pour un mois : totaux en `Decimal(15,2)` et `detail` (rubriques, lignes avec version et sources, cumuls de l'année, notes) |
 | `dsn_files` | DSN importées et exportées, gardées telles quelles |
@@ -176,8 +177,11 @@ importée rend la nature `80` en mandat social.
   date de paiement se saisit avec le mois, dans ce mois ou le suivant ;
   elle figure sur le bulletin (C. trav., art. R3243-1, 9°) et en
   S21.G00.50.001.
-- `closePayPeriod` clôture un mois, après les mois précédents ; un mois
-  clos ne change plus, une correction passe par un mois suivant.
+- `closePayPeriod` clôture un mois, après les mois précédents, et un mois
+  calculé dans Kledg seulement une fois sa DSN exportée (`dsnExportedAt`,
+  posé par un export qui n'est pas un fichier de test) : la DSN est due
+  avec la paie du mois (CSS, art. L133-5-3). Un mois clos ne change plus,
+  une correction passe par un mois suivant.
 - `deletePayPeriod` supprime les bulletins du dernier mois ouvert.
 
 ## Écriture de paie
@@ -298,9 +302,10 @@ cotisations que s'il avait suivi deux mois calculés.
 | `GET`, `POST`, `PATCH /api/companies/[id]/payroll/employees` | Salariés et contrats |
 | `GET`, `PUT /api/companies/[id]/payroll/settings` | Réglages |
 | `PUT /api/companies/[id]/payroll/elements` | Éléments variables d'un contrat |
+| `GET /api/companies/[id]/payroll/months` | Mois de la paie avec leur statut, et le mois à traiter |
 | `GET`, `PUT`, `DELETE /api/companies/[id]/payroll/periods?month=2026-03` | Mois : lecture, calcul, suppression |
 | `POST /api/companies/[id]/payroll/periods/close` | Clôture d'un mois |
-| `GET /api/companies/[id]/payroll/payslips?payslipId=...` | Bulletin PDF (limité comme un export) |
+| `GET /api/companies/[id]/payroll/payslips?payslipId=...` | Bulletin PDF (limité comme un export) ; `&format=json` : le bulletin pour sa page |
 | `GET /api/companies/[id]/payroll/dsn?month=2026-03&test=true` | DSN du mois (limitée comme un export) |
 | `POST /api/companies/[id]/payroll/dsn` | Import d'une DSN (limité comme un import) |
 | `POST /api/companies/[id]/payroll/entries` | Écriture de paie en brouillon |

@@ -1,4 +1,8 @@
 import {
+  CalendarRange,
+  NotepadText,
+  Send,
+  Settings2,
   ArrowDownLeft,
   BookCheck,
   Boxes,
@@ -88,12 +92,9 @@ export interface NavItem {
   /**
    * Shown only to companies that have this feature (lib/companies/nav-features.ts):
    * training (an establishment is an organisme de formation), vatCoefficient
-   * (VAT deducted by a coefficient), payroll (the instance enabled the beta
- * payroll module). The page stays reachable by URL, except payroll's when it is off.
+   * (VAT deducted by a coefficient). The page stays reachable by URL.
    */
   feature?: NavFeature
-  /** A module released as a beta: the entry carries a "Bêta" badge. */
-  beta?: boolean
   /** A count shown next to the entry (simple mode, NavCounts of nav-main.tsx). */
   count?: NavCountKey
 }
@@ -201,10 +202,20 @@ export const navGroups: NavGroup[] = [
       { title: "Rémunération et dividendes", url: "/remuneration", icon: PiggyBank },
       { title: "Dividendes versés (2777, IFU)", url: "/dividendes", icon: Coins },
       { title: "Facturation électronique", url: "/facturation-electronique", icon: FileCheck2 },
-      { title: "Paie", url: "/paie", icon: ContactRound, feature: "payroll", beta: true },
       { title: "Impôts locaux (CFE, CVAE)", url: "/impots-locaux", icon: MapPinned },
       { title: "Taxe sur les salaires", url: "/taxe-sur-les-salaires", icon: Banknote, feature: "vatCoefficient" },
       { title: "Bilan pédagogique et financier", url: "/bilan-pedagogique-financier", icon: GraduationCap, feature: "training" },
+    ],
+  },
+  {
+    id: "paie",
+    label: "Paie",
+    items: [
+      { title: "Paie du mois", url: "/paie", icon: CalendarRange },
+      { title: "Bulletins de paie", url: "/paie/bulletins", icon: NotepadText },
+      { title: "Salariés", url: "/paie/salaries", icon: ContactRound },
+      { title: "DSN", url: "/paie/dsn", icon: Send },
+      { title: "Réglages de la paie", url: "/paie/reglages", icon: Settings2 },
     ],
   },
   {
@@ -337,6 +348,7 @@ const subPages: Array<{ path: string; title: string }> = [
   { path: "/management-fees/new", title: "Nouvelle convention" },
   { path: "/management-fees/[id]/edit", title: "Modifier la convention" },
   { path: "/management-fees/[id]", title: "Convention de frais de gestion" },
+  { path: "/paie/bulletins/[id]", title: "Bulletin de paie" },
 ]
 
 function matchesPattern(pattern: string, relativePath: string): boolean {

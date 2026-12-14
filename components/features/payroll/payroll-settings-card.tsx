@@ -2,24 +2,17 @@
 
 import * as React from 'react'
 import { toast } from 'sonner'
-import { FileDown, FileUp, Save } from 'lucide-react'
+import { Save } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
-import { FileInput } from '@/components/ui/file-input'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, Field } from '@/components/shared'
 import { sendJson, useJson } from '@/components/features/year-end/shared'
-import { downloadFile } from '@/components/features/reports/download-file'
-import type { DsnImportResult } from '@/lib/payroll/dsn/dsn.service'
 import type { PayrollSettingsView } from '@/lib/payroll/payroll-settings.service'
-import { LOAD_ERROR, monthLabel } from './payroll-format'
-import { Badge } from '@/components/ui/badge'
-import { PAYROLL_BETA_NOTICE } from '@/lib/payroll/beta-notice'
+import { LOAD_ERROR } from './payroll-format'
 
 const orNull = (v: string) => (v.trim() === '' ? null : v.trim())
 
@@ -132,134 +125,6 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
             <Save aria-hidden />
             Enregistrer les réglages
           </Button>
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
-/** Text of a DSN file: UTF-8 when it decodes, ISO-8859-1 (the charset of the norm) otherwise. */
-async function readDsnFile(file: File): Promise<string> {
-  const bytes = await file.arrayBuffer()
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-  } catch {
-    return new TextDecoder('iso-8859-1').decode(bytes)
-  }
-}
-
-/** The warnings of an export, sent as URI-encoded JSON in a header. */
-function dsnWarnings(header: string | null): string[] {
-  if (!header) return []
-  try {
-    const parsed: unknown = JSON.parse(decodeURIComponent(header))
-    return Array.isArray(parsed) ? parsed.filter((w): w is string => typeof w === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-/** Imports the DSN of past months and exports the DSN of a computed month. */
-export function DsnCard({ companyId, month, onImported }: { companyId: string; month: string; onImported: (result: DsnImportResult) => void }) {
-  const url = `/api/companies/${encodeURIComponent(companyId)}/payroll/dsn`
-  const [file, setFile] = React.useState<File | null>(null)
-  const [importing, setImporting] = React.useState(false)
-  const [test, setTest] = React.useState(true)
-  const [result, setResult] = React.useState<DsnImportResult | null>(null)
-  const [exporting, setExporting] = React.useState(false)
-  const [exportWarnings, setExportWarnings] = React.useState<string[]>([])
-
-  const exportFile = async () => {
-    setExporting(true)
-    try {
-      const headers = await downloadFile(`${url}?month=${month}&test=${test}`, `DSN_${month}.dsn`)
-      setExportWarnings(dsnWarnings(headers.get('X-Dsn-Warnings')))
-      toast.success(`DSN de ${monthLabel(month)} exportée`)
-    } catch (e) {
-      setExportWarnings([])
-      toast.error((e as Error).message)
-    } finally {
-      setExporting(false)
-    }
-  }
-
-  const importFile = async () => {
-    if (!file) return void toast.error('Choisissez un fichier DSN.')
-    setImporting(true)
-    try {
-      const content = await readDsnFile(file)
-      const imported = await sendJson<DsnImportResult>(url, 'POST', { fileName: file.name, content }, 'La DSN n’a pas été importée. Réessayez dans un instant.')
-      if (imported) {
-        setResult(imported)
-        toast.success(`DSN de ${monthLabel(imported.month)} importée`)
-        onImported(imported)
-      }
-      setFile(null)
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setImporting(false)
-    }
-  }
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>DSN</h2>
-        </CardTitle>
-        <CardDescription>Importez les DSN mensuelles déposées avec l’ancien logiciel, puis exportez celle des mois calculés dans Kledg.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <Field label="DSN mensuelle d’un mois passé" htmlFor="pay-dsn-file" hint="Fichier .dsn ou .txt, une DSN par fichier, dans l’ordre des mois.">
-            <FileInput id="pay-dsn-file" accept=".dsn,.txt,.edi,text/plain" fileName={file?.name ?? null} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          </Field>
-          <Button variant="outline" onClick={() => void importFile()} loading={importing} disabled={!file}>
-            <FileUp aria-hidden />
-            Importer
-          </Button>
-        </div>
-        {result ? (
-          <div role="status" className="text-sm">
-            <p>
-              {monthLabel(result.month)} : {result.payslips} bulletin{result.payslips > 1 ? 's' : ''}, {result.employeesCreated} salarié{result.employeesCreated > 1 ? 's' : ''} ajouté{result.employeesCreated > 1 ? 's' : ''}, {result.contractsCreated} contrat{result.contractsCreated > 1 ? 's' : ''} ajouté{result.contractsCreated > 1 ? 's' : ''}.
-            </p>
-            {result.warnings.map((w: string) => (
-              <p key={w} className="text-warning text-xs">
-                {w}
-              </p>
-            ))}
-          </div>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-3 border-t pt-4">
-          <Button variant="outline" onClick={() => void exportFile()} loading={exporting}>
-            <FileDown aria-hidden />
-            Exporter la DSN de {monthLabel(month)}
-          </Button>
-          <div className="flex items-center gap-2">
-            <Checkbox id="pay-dsn-test" checked={test} onCheckedChange={(c) => setTest(c === true)} />
-            <Label htmlFor="pay-dsn-test" className="font-normal">
-              Fichier de test
-            </Label>
-          </div>
-          {exportWarnings.length ? (
-            <div role="status" className="w-full space-y-1">
-              <p className="text-sm font-medium">À compléter avant le dépôt</p>
-              {exportWarnings.map((w) => (
-                <p key={w} className="text-warning text-xs">
-                  {w}
-                </p>
-              ))}
-            </div>
-          ) : null}
-          <p className="text-muted-foreground w-full text-xs">
-            <Badge variant="info" className="mr-2">
-              Bêta
-            </Badge>
-            {PAYROLL_BETA_NOTICE}
-          </p>
-          <p className="text-muted-foreground w-full text-xs">Contrôlez le fichier avec DSN-val avant de le déposer sur net-entreprises.fr&nbsp;: Kledg ne le dépose pas et ne paie pas les cotisations.</p>
         </div>
       </CardContent>
     </Card>

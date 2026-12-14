@@ -11,7 +11,6 @@
  * keep it without limit of time.
  */
 
-import { PAYROLL_BETA_NOTICE } from '@/lib/payroll/beta-notice'
 import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
 import type { EmployerIdentity } from '@/lib/payroll/employer-identity'
@@ -182,7 +181,6 @@ export function PayslipPDF({ payslip, employer, employee, periodLabel, period }:
           </Text>
         ))}
         <Text style={{ ...styles.small, marginTop: 8 }}>Dans votre intérêt et pour vous aider à faire valoir vos droits, conservez ce bulletin de paie sans limitation de durée (code du travail, art. R3243-5). Rubrique dédiée au bulletin de paie sur le portail www.service-public.fr.</Text>
-        <Text style={styles.small}>{PAYROLL_BETA_NOTICE}</Text>
       </Page>
     </Document>
   )

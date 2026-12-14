@@ -102,11 +102,11 @@ Kledg **enregistre** les factures d'achat et de vente ; il produit la facture �
 
 Kledg prépare les déclarations depuis les écritures validées et les explique ligne par ligne ; **la société les dépose et les paie sur impots.gouv.fr** ([TVA](declarations-tva.md), [impôt sur les sociétés](impot-societes.md), [impôts locaux](impots-locaux.md), [échéances](echeances.md)). Règles vérifiées pour 2026 : taux de TVA de 20, 10, 5,5 et 2,1 % ; suppression du régime simplifié de TVA au 1er janvier 2027 (loi n° 2025-127, art. 38 : dernière CA12 pour 2026) ; IS à 25 % et 15 % jusqu'à 42 500 € sous conditions, contribution sociale de 3,3 % ; acomptes d'IS les 15 mars, juin, septembre et décembre, solde le 15 du quatrième mois qui suit la clôture ; CVAE au taux maximal de 0,28 % en 2026 et 2027 ; CFE avec acompte du 15 juin au-delà de 3 000 € et solde du 15 décembre ; DAS2 au-delà de 2 400 € par bénéficiaire.
 
-Kledg ne calcule pas : la contribution exceptionnelle sur les bénéfices des grandes entreprises (chiffre d'affaires d'au moins 1 milliard d'euros, loi n° 2025-127 art. 48 prorogée par la loi n° 2026-103 art. 12), la paie et les déclarations sociales dans le périmètre de ce document (le module de paie est en version bêta, voir ci-dessous), la liasse fiscale complète à déposer (il en prépare une partie des lignes).
+Kledg ne calcule pas : la contribution exceptionnelle sur les bénéfices des grandes entreprises (chiffre d'affaires d'au moins 1 milliard d'euros, loi n° 2025-127 art. 48 prorogée par la loi n° 2026-103 art. 12), la paie et les déclarations sociales dans le périmètre de ce document (voir ci-dessous), la liasse fiscale complète à déposer (il en prépare une partie des lignes).
 
 ## Paie
 
-La paie est **hors du périmètre de ce document**. Kledg propose un module de paie en version bêta (bulletins, cotisations, déclaration sociale nominative) : ses résultats ne sont pas couverts par les engagements ci-dessus et doivent être vérifiés ; le journal de paie du logiciel ou du prestataire de paie reste la référence. Les salaires peuvent aussi entrer comme des écritures (comptes 421, 431, 641, 645...) passées depuis ce journal, sans données nominatives au-delà du libellé saisi.
+La paie est **hors du périmètre de ce document**. Kledg propose un module de paie (bulletins, cotisations, déclaration sociale nominative, voir [paie.md](paie.md)) : ses résultats ne sont pas couverts par les engagements ci-dessus et doivent être vérifiés ; le journal de paie du logiciel ou du prestataire de paie reste la référence. Les salaires peuvent aussi entrer comme des écritures (comptes 421, 431, 641, 645...) passées depuis ce journal, sans données nominatives au-delà du libellé saisi.
 
 ## Données personnelles (RGPD)
 

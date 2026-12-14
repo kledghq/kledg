@@ -75,7 +75,6 @@ import { registerCompanySettingsTools } from '@/lib/mcp/company-settings-tools'
 import { registerTransactionReadTools } from '@/lib/mcp/transaction-read-tools'
 import { registerExportTools } from '@/lib/mcp/export-tools'
 import { registerPayrollReadTools } from '@/lib/mcp/payroll-tools'
-import { payrollEnabled } from '@/lib/payroll/feature'
 import { registerDocumentTools } from '@/lib/mcp/document-tools'
 import { registerCompanyLookupTools } from '@/lib/mcp/company-lookup-tools'
 import { registerFeedbackTools } from '@/lib/mcp/feedback-tools'
@@ -910,7 +909,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
   registerCompanySettingsTools(server, guard)
   registerTransactionReadTools(server, guard)
   registerExportTools(server, access, guard)
-  if (payrollEnabled()) registerPayrollReadTools(server, access, guard)
+  registerPayrollReadTools(server, access, guard)
   registerDocumentTools(server, access, guard)
   registerCompanyLookupTools(server, access)
   registerFeedbackTools(server)

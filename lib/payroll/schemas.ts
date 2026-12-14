@@ -167,7 +167,7 @@ export type MonthBody = z.input<typeof MonthBodySchema>
 export const PayrollEntryBodySchema = MonthBodySchema
 export type PayrollEntryBody = MonthBody
 
-export const PayslipQuerySchema = z.object({ payslipId: z.string({ error: 'Bulletin requis' }).min(1, 'Bulletin requis') })
+export const PayslipQuerySchema = z.object({ payslipId: z.string({ error: 'Bulletin requis' }).min(1, 'Bulletin requis'), format: z.enum(['pdf', 'json']).default('pdf') })
 
 /** A DSN file read in the browser and sent as text (at most 5 MB). */
 export const ImportDsnBodySchema = z.object({
