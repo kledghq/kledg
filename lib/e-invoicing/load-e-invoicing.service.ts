@@ -17,8 +17,8 @@ import { isFranchiseRegime } from '@/lib/companies/vat-regime-on'
 import { parseDeadlineSettings } from '@/lib/deadlines/settings'
 import { calendarDayOf } from '@/lib/utils/date'
 import { toCents } from '@/lib/utils/money'
-import { eInvoiceFormats, eInvoicingCategory, eReportingSchedule, lifecycleStatuses, referenceFiscalYearRule, reformMentions, type CategoryFigures, type LawSource, type ReformMention, type ReformMentionId, type ReportingSchedule } from './law-missing'
-import { readiness, type Readiness } from './readiness'
+import { eInvoiceDataOn, eInvoiceFormats, eInvoicingCategory, eReportingSchedule, lifecycleStatuses, referenceFiscalYear, reformMentions, type CategoryFigures, type LawSource, type ReformMention, type ReformMentionId, type ReportingSchedule } from './law-missing'
+import { pickReferenceYear, readiness, type Readiness } from './readiness'
 import { customerKind } from './scope'
 import { reportingRegime } from './e-reporting'
 import { LEGAL_MENTIONS_COMPANY_SELECT } from '@/lib/legal-mentions/load-legal-mentions.service'
@@ -36,14 +36,6 @@ const MENTION_WHEN: Record<ReformMentionId, string> = {
   deliveryAddress: 'Livraison de biens à une autre adresse que celle du client.',
   operationCategory: 'Toujours.',
   debitsOption: 'Prestataire ayant opté pour les débits.',
-}
-
-/** The reference fiscal year of the category (referenceFiscalYearRule): the last ended before the day, else the first ended from it. */
-export function pickReferenceYear<T extends { endDate: Date }>(years: T[], today: string): T | null {
-  const { closedBefore } = referenceFiscalYearRule()
-  const ended = years.filter((y) => day(y.endDate) < today).sort((a, b) => a.endDate.getTime() - b.endDate.getTime())
-  const before = ended.filter((y) => day(y.endDate) < closedBefore)
-  return before.at(-1) ?? ended.find((y) => day(y.endDate) >= closedBefore) ?? null
 }
 
 async function referenceFigures(companyId: string, headcount: number | null, today: string): Promise<{ figures: CategoryFigures; year: { id: string; start: string; end: string; revenueCents: number; totalAssetsCents: number; months: number } } | null> {
@@ -92,8 +84,12 @@ export interface EInvoicingView extends Readiness {
   reporting: { regime: ReturnType<typeof reportingRegime>; schedule: ReportingSchedule | null }
   /** The four mentions of the reform (reformMentions of @kledg/law), with when each is due. */
   mentions: Array<ReformMention & { when: string }>
+  /** The formats of the text on the day, each with whether Kledg writes it (eInvoiceFormats of @kledg/law). */
   formats: ReturnType<typeof eInvoiceFormats>['formats']
+  /** Every status, the mandatory ones of the text for this company (eInvoiceStatuses of @kledg/law). */
   statuses: ReturnType<typeof lifecycleStatuses>['statuses']
+  /** The data an e-invoice carries and from when (eInvoiceData of @kledg/law); null before the text. */
+  invoiceData: ReturnType<typeof eInvoiceDataOn>
   platformConnected: false
   sources: LawSource[]
 }
@@ -123,21 +119,26 @@ export async function loadEInvoicing(companyId: string, options: { now?: Date } 
   const regime = reportingRegime({ vatRegime: company.vatRegime, quarterlyCa3: parseDeadlineSettings(company.deadlineSettings).vatCa3Frequency === 'quarterly' })
   // Every mention, as an invoice of goods and services delivered elsewhere by a company under the debits would carry them
   const mentions = reformMentions({ issueDate: today, category: ready.category, singleTaxableMember: settings.singleTaxableMember, goods: true, services: true, deliveryAddressDiffers: true, debitsOption: true })
-  const formats = eInvoiceFormats()
-  const statuses = lifecycleStatuses()
+  const formats = eInvoiceFormats({ asOf: today })
+  // "Encaissée" is mandatory for services whose VAT is due on receipt (CGI art. 290 A): not under the debits option nor the franchise
+  const statuses = lifecycleStatuses({ asOf: today, cashBasisServices: !company.servicesVatOnDebits && !franchise })
+  const invoiceData = eInvoiceDataOn(today)
+  const proposed = reference ? eInvoicingCategory(reference.figures, reference.year.end) : null
+  const referenceRule = referenceFiscalYear({ asOf: today, closingDates: [] })
   const schedule = eReportingSchedule({ asOf: today > ready.calendar.eReportingFrom ? today : ready.calendar.eReportingFrom, regime })
   return {
     ...ready,
     settings,
     referenceYear: reference?.year ? { start: reference.year.start, end: reference.year.end, revenueCents: reference.year.revenueCents, totalAssetsCents: reference.year.totalAssetsCents, months: reference.year.months } : null,
-    proposedCategory: reference ? eInvoicingCategory(reference.figures).category : null,
+    proposedCategory: proposed?.category ?? null,
     reporting: { regime, schedule },
     mentions: (mentions?.mentions ?? []).map((m) => ({ ...m, when: MENTION_WHEN[m.id] })),
     formats: formats.formats,
     statuses: statuses.statuses,
+    invoiceData,
     platformConnected: false,
     // One line per text: the law package gives a source object per call
-    sources: [...new Map([...ready.calendar.sources, ...(mentions?.sources ?? []), ...formats.sources, ...statuses.sources, ...(schedule?.sources ?? [])].map((s) => [s.url, s] as const)).values()],
+    sources: [...new Map([...referenceRule.sources, ...(proposed?.sources ?? []), ...ready.calendar.sources, ...(mentions?.sources ?? []), ...formats.sources, ...statuses.sources, ...(invoiceData?.sources ?? []), ...(schedule?.sources ?? [])].map((s) => [s.url, s] as const)).values()],
   }
 }
 

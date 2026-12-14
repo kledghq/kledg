@@ -4,8 +4,22 @@
  * books and the records.
  */
 
-import { eInvoicingCalendar, eInvoicingCategory, type CategoryFigures, type EInvoicingCalendar, type EInvoicingCategory, type LawSource } from './law-missing'
-import { SOURCES } from './law-missing'
+import { eInvoicingCalendar, eInvoicingCategory, referenceFiscalYear, SOURCES, type CategoryFigures, type EInvoicingCalendar, type EInvoicingCategory, type LawSource } from './law-missing'
+import { calendarDayOf } from '@/lib/utils/date'
+
+const day = (d: Date) => calendarDayOf(d) as string
+
+/**
+ * The reference fiscal year of the category (referenceFiscalYear, from
+ * eInvoicingReferenceFiscalYear of @kledg/law): among the fiscal years
+ * ended before the day, the last closed before 1 January 2025, else the
+ * first closed from it.
+ */
+export function pickReferenceYear<T extends { endDate: Date }>(years: T[], today: string): T | null {
+  const ended = years.filter((y) => day(y.endDate) < today)
+  const { referenceClosing } = referenceFiscalYear({ asOf: today, closingDates: ended.map((y) => day(y.endDate)) })
+  return referenceClosing === null ? null : (ended.find((y) => day(y.endDate) === referenceClosing) ?? null)
+}
 
 export type ObligationId = 'reception' | 'issuance' | 'e-reporting-transactions' | 'e-reporting-payments'
 
@@ -71,29 +85,29 @@ export function readiness(facts: ReadinessFacts): Readiness {
     category = facts.chosenCategory
     categorySource = 'user'
   } else if (facts.figures) {
-    category = eInvoicingCategory(facts.figures).category
+    // Assessed on the figures of the reference fiscal year, on its closing day
+    category = eInvoicingCategory(facts.figures, facts.referenceYear?.end ?? facts.today).category
     categorySource = 'books'
   } else {
     category = 'pme'
     categorySource = 'default'
   }
   const calendar = eInvoicingCalendar({ asOf: facts.today, category, singleTaxableMember: facts.singleTaxableMember })
-  const at = (from: string) => facts.today >= from
   const obligations: Obligation[] = [
     {
       id: 'reception',
       label: 'Recevoir les factures électroniques de ses fournisseurs',
       from: calendar.receptionFrom,
-      inForce: at(calendar.receptionFrom),
+      inForce: calendar.receptionApplies,
       applies: true,
       why: 'Toute entreprise assujettie à la TVA établie en France reçoit ses factures d’achat par une plateforme agréée.',
-      sources: [SOURCES.cgi289bis, SOURCES.law2022Categories],
+      sources: [SOURCES.cgi289bis, ...calendar.sources.filter((s) => s.label.startsWith('Loi n° 2022-1157'))],
     },
     {
       id: 'issuance',
       label: 'Émettre ses factures de vente en facture électronique',
       from: calendar.issuanceFrom,
-      inForce: at(calendar.issuanceFrom),
+      inForce: calendar.issuanceApplies,
       applies: true,
       why: 'Factures entre assujettis établis en France, déposées sur une plateforme agréée.',
       sources: [SOURCES.cgi289bis, SOURCES.decree2022Dates],
@@ -102,7 +116,7 @@ export function readiness(facts: ReadinessFacts): Readiness {
       id: 'e-reporting-transactions',
       label: 'Transmettre les données des ventes aux particuliers et des opérations internationales',
       from: calendar.eReportingFrom,
-      inForce: at(calendar.eReportingFrom),
+      inForce: calendar.eReportingApplies,
       applies: facts.hasConsumerOrForeignSales,
       why: facts.hasConsumerOrForeignSales ? 'Kledg trouve des ventes à des particuliers ou à des clients étrangers.' : 'Aucune vente à un particulier ni à l’étranger dans Kledg pour l’instant.',
       sources: [SOURCES.cgi290, SOURCES.transactionData, SOURCES.transactionPeriods],
@@ -111,7 +125,7 @@ export function readiness(facts: ReadinessFacts): Readiness {
       id: 'e-reporting-payments',
       label: 'Transmettre les données d’encaissement des prestations de services',
       from: calendar.eReportingFrom,
-      inForce: at(calendar.eReportingFrom),
+      inForce: calendar.eReportingApplies,
       applies: facts.hasServiceSales && !facts.debitsOption && !facts.franchise,
       why: facts.debitsOption
         ? 'Option pour les débits : la TVA des services est exigible à la facturation, pas d’encaissement à transmettre.'

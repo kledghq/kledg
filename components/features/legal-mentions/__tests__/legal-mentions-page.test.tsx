@@ -51,9 +51,11 @@ describe('LegalMentionsPage', () => {
   it('shows complete mentions to a viewer without the form', async () => {
     fetchMock.mockImplementation(async () => Response.json(view('Paris')))
     renderAs('viewer')
-    expect(await screen.findAllByText(/930 000 120 RCS Paris/)).toHaveLength(3)
+    // Documents, website, publisher notice (LCEN art. 1-1) and the "Où Kledg les reporte" note
+    expect(await screen.findAllByText(/930 000 120 RCS Paris/)).toHaveLength(4)
+    expect(screen.getByText(/Directeur de la publication/)).toHaveTextContent('[nom du directeur de la publication]')
     expect(screen.queryByText('Mentions incomplètes')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Ville du greffe (RCS)')).not.toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: /Copier/ })).toHaveLength(3)
+    expect(screen.getAllByRole('button', { name: /Copier/ })).toHaveLength(4)
   })
 })

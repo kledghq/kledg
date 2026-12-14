@@ -39,39 +39,43 @@ source dans leur liste, montant positif.
 
 ## Règles
 
-Les valeurs légales viennent de `@kledg/law` par import nommé quand la
-bibliothèque les donne : mentions d'exonération (`vatExemption`), pénalités
-de retard et indemnité de recouvrement (`latePaymentMentions`), lieu des
-prestations (`servicePlace`), franchise (`franchiseOperationExemption`),
-comptes de TVA (`vatAccountsFor`), et depuis la 0.19.0 les dates
-d'émission et d'e-reporting (`eInvoicingCalendar`, décret n° 2022-1299
-art. 3), les mentions de la réforme dans les mots de l'article
-(`reformMentions`, CGI ann. II art. 242 nonies A, I), les catégories et
-données des transactions (`eReportingTransactionData`, 242 nonies M) et la
-périodicité des transmissions (`eReportingSchedule`, 242 nonies O et P),
-appelées dans `lib/e-invoicing/law-missing.ts`. Chaque valeur qui
-manque encore est isolée dans ce même fichier, derrière une
-fonction de la forme attendue de la bibliothèque, avec une note
-`LAW-MISSING` qui nomme le texte et une valeur provisoire (liste en bas de
-page).
+Les valeurs légales viennent de `@kledg/law` par import nommé : mentions
+d'exonération (`vatExemption`), pénalités de retard et indemnité de
+recouvrement (`latePaymentMentions`), lieu des prestations
+(`servicePlace`), franchise (`franchiseOperationExemption`), comptes de
+TVA (`vatAccountsFor`), et, appelées dans `lib/e-invoicing/law-missing.ts`
+(0.24.0) : la catégorie (`eInvoicingCategory`) et son exercice de
+référence (`eInvoicingReferenceFiscalYear`), les dates de réception,
+d'émission et d'e-reporting (`eInvoicingCalendar`), les mentions de la
+réforme (`reformMentions`), la catégorie de l'opération et les données de
+la facture (`eInvoiceOperationCategory`, `eInvoiceData`), les formats
+(`eInvoiceFormats`), les statuts obligatoires (`eInvoiceStatuses`), les
+catégories et données des transactions (`eReportingTransactionData`), la
+périodicité des transmissions (`eReportingSchedule`) et leurs délais
+(`eReportingDueDates`). Ce qu'aucun texte ne donne reste dans ce fichier,
+avec sa provenance : les termes métier EN 16931, les codes du cadre de
+facturation, les codes des statuts et des catégories de transaction
+viennent des spécifications externes de la DGFiP (liste en bas de page).
 
 ### Catégorie et calendrier
 
-| Catégorie | Seuils (provisoires, décret n° 2008-1354 art. 3) | Émission et e-reporting |
+| Catégorie | Seuils (décret n° 2008-1354 art. 3, `eInvoicingCategory`) | Émission et e-reporting |
 | --- | --- | --- |
 | Microentreprise | Moins de 10 personnes, chiffre d'affaires ou total de bilan de 2 M€ au plus | 1er septembre 2027 |
 | PME | Moins de 250 personnes, chiffre d'affaires de 50 M€ au plus ou total de bilan de 43 M€ au plus | 1er septembre 2027 |
 | ETI | Ni PME ni GE | 1er septembre 2026 |
 | Grande entreprise | 5 000 personnes ou plus, ou chiffre d'affaires de plus de 1 500 M€ et total de bilan de plus de 2 000 M€ | 1er septembre 2026 |
 
-La **réception** s'applique à toutes le 1er septembre 2026. Un membre d'un
-assujetti unique suit la date la plus proche. La catégorie se lit sur
-l'**exercice de référence** : le dernier exercice clos avant le 1er janvier
-2025, sinon le premier clos à partir de cette date (loi n° 2022-1157 art.
-26, III, A). Son chiffre d'affaires (comptes 70, ramené à douze mois) et son
-total de bilan viennent des comptes ; l'effectif est saisi. Sans effectif,
-Kledg compte la société comme dépassant le seuil (dates les plus proches,
-avec un avertissement) ; sans exercice de référence, PME. La catégorie
+La **réception** s'applique à toutes le 1er septembre 2026 (loi
+n° 2022-1157 art. 26, III, A). Un membre d'un assujetti unique suit la
+date la plus proche. La catégorie se lit sur l'**exercice de référence**
+(`eInvoicingReferenceFiscalYear`) : parmi les exercices terminés, le
+dernier clos avant le 1er janvier 2025, sinon le premier clos à partir de
+cette date. Son chiffre d'affaires (comptes 70, ramené à douze mois) et
+son total de bilan viennent des comptes ; l'effectif est saisi. Sans
+effectif, Kledg compte la société comme une grande entreprise (dates les
+plus proches, avec un avertissement) : c'est une lecture prudente de
+Kledg, pas du texte ; sans exercice de référence, PME. La catégorie
 saisie remplace la catégorie calculée (une société d'un groupe se classe
 sur les chiffres du groupe, que Kledg ne connaît pas).
 
@@ -226,22 +230,27 @@ implémentation de l'interface.
 | Voir les statuts d'une facture | `entries:read` |
 | Saisir ou supprimer un statut | `entries:update` |
 
-## Valeurs provisoires (LAW-MISSING)
+## Valeurs hors des textes et provisoires
+
+Hors des textes (CGI ann. IV art. 41 septies C, H et J renvoient à la
+norme EN 16931 et aux spécifications externes de la DGFiP), gardées dans
+`lib/e-invoicing/law-missing.ts` :
+
+| Valeur | Provenance |
+| --- | --- |
+| Termes métier des mentions de la réforme (BT-47, BG-15, BT-23, BT-8) | Norme EN 16931 ; spécifications externes |
+| Codes du cadre de facturation (B1, S1, M1, B4, S4, M4) | Spécifications externes |
+| Identifiant de spécification `urn:cen.eu:en16931:2017` | Norme EN 16931 |
+| Statuts facultatifs et codes 200 à 213 | Spécifications externes |
+| Codes des catégories de transaction (TLB1, TPS1, TNT1, TMA1) | Spécifications externes |
+
+Provisoires (LAW-MISSING) :
 
 | Valeur | Texte |
 | --- | --- |
-| Catégories d'entreprises et leurs seuils | Loi n° 2008-776 art. 51 ; décret n° 2008-1354 art. 3 ; loi n° 2022-1157 art. 26, III, A ; décret n° 2022-1299 art. 3 |
-| Exercice de référence de la catégorie | Loi n° 2022-1157 art. 26, III, A (modifiée par la loi n° 2023-1322 art. 91) |
-| Date de réception (1er septembre 2026) | Loi n° 2022-1157 art. 26 (modifiée par la loi n° 2023-1322 art. 91) |
-| Termes métier des mentions de la réforme (BT-47, BG-15, BT-23, BT-8) | Arrêté du 7 octobre 2022 |
-| Codes du cadre de facturation (BT-23) | Arrêté du 7 octobre 2022 ; spécifications externes de la DGFiP |
 | Libellé du taux des pénalités de retard | C. com. L441-10, II |
 | Libellé de l'escompte | C. com. L441-9, I |
-| Mentions de livraison intracommunautaire, d'exportation, de prestation hors de France | CGI ann. II art. 242 nonies A, I, 12° ; CGI art. 262 ter, I, 262, I et 259 |
-| Formats et profil minimal | Arrêté du 7 octobre 2022, modifié le 27 juillet 2026 |
-| Statuts du cycle de vie, codes, statuts obligatoires | Arrêté du 7 octobre 2022 modifié ; CGI ann. II art. 242 nonies E, 6° |
-| Délais de transmission de l'e-reporting | Arrêté du 27 juillet 2026 |
-| Codes des catégories de transaction (TLB1, TPS1, TNT1, TMA1) | CGI ann. II art. 242 nonies M, III : arrêté des formats |
+| Mentions de livraison intracommunautaire, d'exportation, de prestation hors de France | CGI ann. II art. 242 nonies A, I, 12° ; CGI art. 262 ter, I, 262, I et 259 (`vatExemption` ne les couvre pas) |
 
 ## Limites
 

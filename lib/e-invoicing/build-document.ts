@@ -23,7 +23,7 @@
 
 import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
 import { defaultPenaltyMargin } from '@/lib/late-payments/rules'
-import { billingFrameworkCode, eInvoiceFormats, latePaymentPenaltyMention, NO_DISCOUNT_MENTION, zeroRateMention } from './law-missing'
+import { billingFrameworkCode, EN16931_SPECIFICATION_ID, latePaymentPenaltyMention, NO_DISCOUNT_MENTION, zeroRateMention } from './law-missing'
 import type { OutboundAddress, OutboundInvoice, OutboundLine, OutboundNote, OutboundParty, OutboundVat, VatCategory } from './document'
 
 export interface InvoiceRecordLine {
@@ -122,8 +122,9 @@ export function buildOutboundInvoice(record: InvoiceRecord): OutboundInvoice {
   const grandTotalCents = taxBasisCents + taxCents
   const typeCode = record.typeCode === '381' || record.typeCode === '386' ? record.typeCode : '380'
   return {
-    specificationId: eInvoiceFormats().specificationId,
-    billingFramework: billingFrameworkCode({ goods: record.lines.some((l) => l.nature === 'GOODS'), services: record.lines.some((l) => l.nature === 'SERVICES'), deposit: typeCode === '386' }),
+    specificationId: EN16931_SPECIFICATION_ID,
+    // The operation category of 41 septies D on the issue day (eInvoiceOperationCategory of @kledg/law), as BT-23
+    billingFramework: billingFrameworkCode({ issueDate: record.issueDate, goods: record.lines.some((l) => l.nature === 'GOODS'), services: record.lines.some((l) => l.nature === 'SERVICES'), deposit: typeCode === '386' }),
     number: record.number ?? '',
     typeCode,
     issueDate: record.issueDate,

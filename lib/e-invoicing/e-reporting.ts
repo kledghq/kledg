@@ -13,59 +13,38 @@
  *   receipt, the amount received by day and rate, for e-invoices and
  *   reported operations alike.
  *
- * The periods come from eReportingSchedule of @kledg/law (through
- * law-missing.ts, which adds the provisional due days): decades for the
- * réel normal monthly, months for the réel normal quarterly and the
- * simplified regime, bimesters for the franchise. The categories of the
- * transactions come from eReportingTransactionData (242 nonies M), their
- * codes are provisional (TRANSACTION_CATEGORY_CODES).
+ * The periods and their due days come from eReportingDueDates of
+ * @kledg/law (CGI ann. IV art. 41 septies M and P, through law-missing.ts):
+ * decades for the réel normal monthly, months for the réel normal quarterly
+ * and the simplified regime, bimesters for the franchise. The categories of
+ * the transactions come from eReportingTransactionData (242 nonies M), their
+ * codes from the DGFiP's external specifications
+ * (TRANSACTION_CATEGORY_CODES).
  */
 
 import { addUtcDays, isoDateToUtc } from '@/lib/utils/date'
-import { eReportingSchedule, transactionCategories, TRANSACTION_CATEGORY_CODES, type EReportingTransactionCategory, type ReportingFrequency, type ReportingRegime, type TransactionCategory } from './law-missing'
+import { eReportingPeriod, eReportingSchedule, transactionCategories, TRANSACTION_CATEGORY_CODES, type EReportingTransactionCategory, type ReportingFrequency, type ReportingPeriod, type ReportingRegime, type TransactionCategory } from './law-missing'
 import { customerKind, type CustomerFacts } from './scope'
 import { derivedReceipts, type ReceiptInput } from './lifecycle'
 
-export interface ReportingPeriod {
-  start: string
-  end: string
-  /** Day the data is due at the platform (the schedule's delay after the end). */
-  dueOn: string
-}
+export type { ReportingPeriod }
 
-const pad = (n: number) => String(n).padStart(2, '0')
-const lastDayOfMonth = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate()
+/** Data of a transmission: the transactions (242 nonies M, L) or the payments (242 nonies P). */
+export type ReportingData = 'transactions' | 'payments'
+
 const dayAfter = (day: string, days: number) => addUtcDays(isoDateToUtc(day), days).toISOString().slice(0, 10)
 
-/** The period of `frequency` holding `day`. */
-export function periodOf(day: string, frequency: ReportingFrequency, dueDaysAfterPeriod: number): ReportingPeriod {
-  const year = Number(day.slice(0, 4))
-  const month = Number(day.slice(5, 7))
-  const date = Number(day.slice(8, 10))
-  let start: string
-  let end: string
-  if (frequency === 'decade') {
-    const from = date <= 10 ? 1 : date <= 20 ? 11 : 21
-    const to = from === 21 ? lastDayOfMonth(year, month) : from + 9
-    start = `${year}-${pad(month)}-${pad(from)}`
-    end = `${year}-${pad(month)}-${pad(to)}`
-  } else if (frequency === 'month') {
-    start = `${year}-${pad(month)}-01`
-    end = `${year}-${pad(month)}-${pad(lastDayOfMonth(year, month))}`
-  } else {
-    const first = month % 2 === 1 ? month : month - 1
-    start = `${year}-${pad(first)}-01`
-    end = `${year}-${pad(first + 1)}-${pad(lastDayOfMonth(year, first + 1))}`
-  }
-  return { start, end, dueOn: dayAfter(end, dueDaysAfterPeriod) }
+/** The period of `data` holding `day` under `regime`, with its transmission days (eReportingPeriod). */
+export function periodOf(day: string, regime: ReportingRegime, data: ReportingData): ReportingPeriod {
+  return eReportingPeriod({ date: day, regime, data })
 }
 
-/** The periods of `frequency` that overlap [from, to], in order. */
-export function periodsBetween(from: string, to: string, frequency: ReportingFrequency, dueDaysAfterPeriod: number): ReportingPeriod[] {
+/** The periods of `data` that overlap [from, to], in order. */
+export function periodsBetween(from: string, to: string, regime: ReportingRegime, data: ReportingData): ReportingPeriod[] {
   const out: ReportingPeriod[] = []
   let day = from
   while (day <= to) {
-    const p = periodOf(day, frequency, dueDaysAfterPeriod)
+    const p = periodOf(day, regime, data)
     out.push(p)
     day = dayAfter(p.end, 1)
   }
@@ -175,10 +154,10 @@ export function buildEReport(input: { regime: ReportingRegime; from: string; to:
   const data = transactionCategories({ asOf: input.to, debitsOption: input.debitsOption })
   // The service refuses such a range first (E_REPORTING_TEXTS_MESSAGE)
   if (!schedule || !data) throw new RangeError(`No version of CGI ann. II art. 242 nonies M to P on ${input.to}`)
-  const periods = periodsBetween(input.from, input.to, schedule.transactions, schedule.dueDaysAfterPeriod.transactions)
+  const periods = periodsBetween(input.from, input.to, input.regime, 'transactions')
   const byStart = new Map(periods.map((p) => [p.start, { period: p, transactions: [] as TransactionRow[], international: [] as InternationalRow[] }]))
   const warnings: EReport['warnings'] = []
-  const find = (day: string) => byStart.get(periodOf(day, schedule.transactions, schedule.dueDaysAfterPeriod.transactions).start)
+  const find = (day: string) => byStart.get(periodOf(day, input.regime, 'transactions').start)
 
   for (const invoice of input.invoices) {
     if (invoice.issueDate < input.from || invoice.issueDate > input.to) continue
@@ -229,7 +208,7 @@ export function buildEReport(input: { regime: ReportingRegime; from: string; to:
   }
 
   // Payment data: services, VAT on receipt, for every sale of the company
-  const paymentPeriods: PaymentPeriodData[] = input.debitsOption ? [] : periodsBetween(input.from, input.to, schedule.payments, schedule.dueDaysAfterPeriod.payments).map((period) => ({ period, payments: [] }))
+  const paymentPeriods: PaymentPeriodData[] = input.debitsOption ? [] : periodsBetween(input.from, input.to, input.regime, 'payments').map((period) => ({ period, payments: [] }))
   if (!input.debitsOption) {
     for (const invoice of input.invoices) {
       if (invoice.typeCode === '381') continue
@@ -276,6 +255,8 @@ export function eReportJson(report: EReport, company: { siren: string | null; na
     transactionPeriods: report.transactionPeriods.map((p) => ({
       start: p.period.start,
       end: p.period.end,
+      // CGI ann. IV art. 41 septies M and P: the first and last days of the transmission
+      earliest: p.period.earliest,
       dueOn: p.period.dueOn,
       '10.1_transactions': p.international.map((r) => ({ invoiceNumber: r.number, typeCode: r.typeCode, issueDate: r.issueDate, customer: r.customerName, customerVatNumber: r.customerVatNumber, customerCountry: r.customerCountry, base: r.baseCents / 100, vat: r.vatCents / 100, total: r.totalCents / 100 })),
       '10.3_aggregated_transactions': p.transactions.map((r) => ({ date: r.day, category: r.category, vatRate: r.vatRateBp / 100, base: r.baseCents / 100, vat: r.vatCents / 100, count: r.count })),
@@ -283,6 +264,7 @@ export function eReportJson(report: EReport, company: { siren: string | null; na
     paymentPeriods: report.paymentPeriods.map((p) => ({
       start: p.period.start,
       end: p.period.end,
+      earliest: p.period.earliest,
       dueOn: p.period.dueOn,
       '10.2_payments': p.payments.map((r) => ({ invoiceNumber: r.number, date: r.day, vatRate: r.vatRateBp / 100, amount: r.amountCents / 100 })),
       '10.4_aggregated_payments': aggregatePayments(p.payments).map((r) => ({ date: r.day, vatRate: r.vatRateBp / 100, amount: r.amountCents / 100 })),

@@ -20,7 +20,7 @@ describe('legalMentions', () => {
     expect(m.legalInfo).toBe(`SAS au capital de 1${NB}000${NB}€, 930 000 120 RCS Paris`)
     expect(m.texts.documents.split('\n')).toEqual([`Atelier Martin, SAS au capital de 1${NB}000${NB}€`, '930 000 120 RCS Paris', `Siège social${NB}: 12 rue de la Paix, 75002 Paris`])
     expect(m.texts.invoices).toBe(`N° de TVA intracommunautaire${NB}: FR42930000120`)
-    expect(m.sources.map((s) => s.label)).toEqual(['C. com., art. R123-237', 'C. com., art. R123-238', 'C. com., art. D123-235', 'CGI, annexe II, art. 242 nonies A'])
+    expect(m.sources.map((s) => s.label)).toEqual(['C. com., art. R123-237', 'C. com., art. R123-238', 'C. com., art. D123-235', 'CGI, annexe II, art. 242 nonies A', 'Loi n° 2004-575 du 21 juin 2004 (LCEN), art. 1-1'])
   })
 
   it('rounds the capital of a société par actions down to the euro (R123-238, 4°, b), not the one of a SARL (3°)', () => {
@@ -83,5 +83,22 @@ describe('businessPapersMentions of @kledg/law, through legalMentions', () => {
   it('gives the website its own mentions: SIREN with RCS and the city, and the seat (R123-237, last but one paragraph)', () => {
     expect(legalMentions(SASU).texts.website.split('\n')).toEqual(['Atelier Martin', '930 000 120 RCS Paris', `Siège social${NB}: 12 rue de la Paix, 75002 Paris`])
     expect(legalMentions({ ...SASU, rcsCity: null }).texts.website).toContain('930 000 120 [RCS et ville du greffe]')
+  })
+
+  it('writes the publisher notice of the website (LCEN art. 1-1, websitePublisherNotice): what Kledg holds, the rest between brackets', () => {
+    expect(legalMentions({ ...SASU, phone: '01 23 45 67 89' }).texts.publisher?.split('\n')).toEqual([
+      `Éditeur${NB}: Atelier Martin`,
+      `Siège social${NB}: 12 rue de la Paix, 75002 Paris`,
+      `Téléphone${NB}: 01 23 45 67 89`,
+      `Immatriculation${NB}: 930 000 120 RCS Paris`,
+      `Capital social${NB}: 1${NB}000${NB}€`,
+      `Directeur de la publication${NB}: [nom du directeur de la publication]`,
+      `Hébergeur${NB}: [nom ou dénomination de l’hébergeur]`,
+      `Adresse de l’hébergeur${NB}: [adresse de l’hébergeur]`,
+      `Téléphone de l’hébergeur${NB}: [numéro de téléphone de l’hébergeur]`,
+    ])
+    expect(legalMentions({ ...SASU, phone: null, shareCapitalCents: null }).texts.publisher).toContain(`Téléphone${NB}: [numéro de téléphone]\nImmatriculation${NB}: 930 000 120 RCS Paris\nCapital social${NB}: [montant du capital social]`)
+    // LCEN art. 1-1 from 2024-05-23 (art. 6, III before, not held)
+    expect(legalMentions({ ...SASU, asOf: '2024-01-15' }).texts.publisher).toBeNull()
   })
 })

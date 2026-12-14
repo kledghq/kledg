@@ -13,9 +13,10 @@
  */
 
 import { allocateCents } from '@/lib/invoices/amounts'
-import { lifecycleStatuses, type LifecycleStatus, type LifecycleStatusSpec } from './law-missing'
+import { STATUS_SPECS as SPECS, type LifecycleStatus, type LifecycleStatusSpec } from './law-missing'
 
-export const STATUS_SPECS: ReadonlyMap<LifecycleStatus, LifecycleStatusSpec> = new Map(lifecycleStatuses().statuses.map((s) => [s.status, s]))
+/** Every status the platforms exchange (the mandatory ones and who sets them: lifecycleStatuses, from eInvoiceStatuses of @kledg/law). */
+export const STATUS_SPECS: ReadonlyMap<LifecycleStatus, LifecycleStatusSpec> = new Map(SPECS.map((s) => [s.status, s]))
 
 export function statusLabel(status: string): string {
   return STATUS_SPECS.get(status as LifecycleStatus)?.label ?? status

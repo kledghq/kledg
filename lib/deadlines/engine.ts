@@ -78,8 +78,8 @@ import { annualDeclarationDate, nothingToFile, releveDates } from '@/lib/payroll
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import type { StatementStatus } from '@/lib/general-expenses/rules'
 import { loanContractThreshold } from '@/lib/loans/law-missing'
-import { eReportingSchedule, type ReportingRegime } from '@/lib/e-invoicing/law-missing'
-import { periodsBetween } from '@/lib/e-invoicing/e-reporting'
+import type { ReportingRegime } from '@/lib/e-invoicing/law-missing'
+import { eReportingInForce, periodsBetween } from '@/lib/e-invoicing/e-reporting'
 import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
 import { vatInstalmentsOfYear, type VatInstalmentFacts, type VatInstalmentsOfYear } from '@/lib/vat-returns/instalments'
 import type { Instalment3514Worksheet } from '@/lib/vat-returns/annexes'
@@ -1722,8 +1722,9 @@ function dividendDeadlines(input: DeadlineInput): Candidate[] {
  * able to receive e-invoices and the day it issues them (décret n°
  * 2022-1299, art. 3), then, from that day, the transmission of each
  * e-reporting period through its plateforme agréée (CGI ann. II art. 242
- * nonies O and P; periodicity from eReportingSchedule of @kledg/law, due
- * days provisional in lib/e-invoicing/law-missing.ts). Kept as written, not postponed.
+ * nonies O and P; periods and due days from eReportingDueDates of
+ * @kledg/law, CGI ann. IV art. 41 septies M and P, through
+ * lib/e-invoicing). Kept as written, not postponed.
  */
 function eInvoicingDeadlines(input: DeadlineInput): Candidate[] {
   const e = input.eInvoicing
@@ -1732,26 +1733,26 @@ function eInvoicingDeadlines(input: DeadlineInput): Candidate[] {
     { key: 'reception', ruleId: 'facturation-reception', legalDate: e.receptionFrom, label: 'Réception des factures électroniques par une plateforme agréée' },
     { key: 'emission', ruleId: 'facturation-emission', legalDate: e.issuanceFrom, label: 'Émission des factures électroniques et début de l’e-reporting' },
   ]
-  // The periodicity in force when the transmissions start (242 nonies O and P, from 2026-07-29)
-  const schedule = eReportingSchedule({ asOf: e.eReportingFrom, regime: e.regime })
-  if (!schedule) return out
+  // The texts of the e-reporting in force when the transmissions start (242 nonies O and P, from 2026-07-29)
+  if (!eReportingInForce(e.eReportingFrom)) return out
   const from = input.from > e.eReportingFrom ? input.from : e.eReportingFrom
-  // Periods ending from the start of the obligation; their transmission day falls in the range
+  // Periods ending from the start of the obligation; their transmission day falls in the range (at most a bimester, then a month)
   const kinds: Array<['transactions' | 'payments', boolean]> = [
     ['transactions', e.transactions],
     ['payments', e.payments],
   ]
   for (const [kind, applies] of kinds) {
     if (!applies) continue
-    const frequency = schedule[kind]
-    const delay = schedule.dueDaysAfterPeriod[kind]
-    for (const p of periodsBetween(addIsoDays(from, -(delay + 62)), input.to, frequency, delay)) {
+    for (const p of periodsBetween(addIsoDays(from, -100), input.to, e.regime, kind)) {
       if (p.start < e.eReportingFrom) continue
+      // Simplified regime and franchise: from the 25th of the next month only (41 septies M and P)
+      const window = p.opensLater ? `À transmettre entre le ${formatIsoDateFr(p.earliest)} et le ${formatIsoDateFr(p.dueOn)}.` : undefined
       out.push({
         key: `${kind}:${p.start}`,
         ruleId: kind === 'transactions' ? 'facturation-e-reporting' : 'facturation-encaissements',
         legalDate: p.dueOn,
         label: `${kind === 'transactions' ? 'E-reporting des ventes aux particuliers et à l’international' : 'E-reporting des encaissements de prestations'} du ${formatIsoDateFr(p.start)} au ${formatIsoDateFr(p.end)}`,
+        ...(window ? { note: window } : {}),
       })
     }
   }
