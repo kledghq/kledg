@@ -31,7 +31,7 @@ export const NOMINAL_MISSING_MESSAGE =
   'Indiquez la valeur nominale des actions sur la page Informations de la société (ou le capital social et le nombre d’actions) : le registre en déduit le capital.'
 
 /** Nominal value of a share in cents: the company's, else its capital divided by its shares when that is exact. */
-async function nominalCents(tx: Tx, companyId: string): Promise<number | null> {
+export async function nominalCents(tx: Tx, companyId: string): Promise<number | null> {
   const company = await tx.company.findUnique({ where: { id: companyId }, select: { shareNominalValue: true, shareCapital: true, totalShares: true } })
   if (!company) throw new NotFoundError('Société non trouvée')
   const nominal = company.shareNominalValue === null ? null : parseCents(company.shareNominalValue.toString())
@@ -87,44 +87,7 @@ export async function recordShareMovement(companyId: string, input: MovementBody
   const body = MovementBodySchema.parse(input)
   const result = await prisma.$transaction(async (tx) => {
     await lockCapitalTable(tx, companyId)
-    const existing = await loadMovements(tx, companyId)
-    await assertHoldersOwned(tx, companyId, [body.fromShareholderId, body.toShareholderId].filter((v): v is string => v !== null))
-    if (body.decisionId) {
-      const decision = await tx.companyDecision.findFirst({ where: { id: body.decisionId, companyId }, select: { id: true } })
-      if (!decision) throw new NotFoundError('Décision introuvable au registre des décisions')
-    }
-    const error = movementError(existing, { date: body.date, kind: body.kind, fromId: body.fromShareholderId, toId: body.toShareholderId, shares: body.shares, releasesId: body.releasesId })
-    if (error) throw new ValidationError(error)
-    if (CAPITAL_KINDS.has(body.kind) && (await nominalCents(tx, companyId)) === null) throw new ValidationError(NOMINAL_MISSING_MESSAGE)
-    const warnings: string[] = []
-    if (CAPITAL_KINDS.has(body.kind) && existing.length > 0 && !body.decisionId) {
-      warnings.push('Une souscription ou une annulation d’actions suit une décision de modification du capital : inscrivez-la au registre des décisions et rattachez-la à ce mouvement.')
-    }
-    const number = (existing[existing.length - 1]?.number ?? 0) + 1
-    const row = await tx.shareMovement.create({
-      data: {
-        companyId,
-        number,
-        date: isoDateToUtc(body.date),
-        kind: body.kind,
-        fromShareholderId: body.fromShareholderId,
-        toShareholderId: body.toShareholderId,
-        shares: body.shares,
-        shareCategory: body.shareCategory,
-        firstShareNumber: body.firstShareNumber,
-        lastShareNumber: body.lastShareNumber,
-        amount: body.amountCents === null ? null : centsToDecimal(body.amountCents),
-        orderDate: body.orderDate ? isoDateToUtc(body.orderDate) : null,
-        pledgee: body.kind === 'pledge' ? body.pledgee : null,
-        releasesId: body.kind === 'pledge-release' ? body.releasesId : null,
-        decisionId: body.decisionId,
-        note: body.note,
-        createdById: options.userId ?? null,
-      },
-      select: { id: true },
-    })
-    const { totalShares } = await syncCapitalTable(tx, companyId)
-    return { id: row.id, number, totalShares, warnings }
+    return recordShareMovementInTx(tx, companyId, body, options.userId ?? null)
   })
   await writeAuditLog('info', `Share movement ${result.number} inscribed (${MOVEMENT_LABELS[body.kind]}, ${body.shares} shares)`, {
     action: 'RECORD_SHARE_MOVEMENT',
@@ -132,6 +95,48 @@ export async function recordShareMovement(companyId: string, input: MovementBody
     metadata: { movementId: result.id, number: result.number, kind: body.kind, shares: body.shares, date: body.date },
   })
   return result
+}
+
+/** Inscribes a movement and syncs the capital table; the caller holds the capital table lock (lockCapitalTable). */
+export async function recordShareMovementInTx(tx: Tx, companyId: string, body: MovementBody, userId: string | null): Promise<RecordedMovement> {
+  const existing = await loadMovements(tx, companyId)
+  await assertHoldersOwned(tx, companyId, [body.fromShareholderId, body.toShareholderId].filter((v): v is string => v !== null))
+  if (body.decisionId) {
+    const decision = await tx.companyDecision.findFirst({ where: { id: body.decisionId, companyId }, select: { id: true } })
+    if (!decision) throw new NotFoundError('Décision introuvable au registre des décisions')
+  }
+  const error = movementError(existing, { date: body.date, kind: body.kind, fromId: body.fromShareholderId, toId: body.toShareholderId, shares: body.shares, releasesId: body.releasesId })
+  if (error) throw new ValidationError(error)
+  if (CAPITAL_KINDS.has(body.kind) && (await nominalCents(tx, companyId)) === null) throw new ValidationError(NOMINAL_MISSING_MESSAGE)
+  const warnings: string[] = []
+  if (CAPITAL_KINDS.has(body.kind) && existing.length > 0 && !body.decisionId) {
+    warnings.push('Une souscription ou une annulation d’actions suit une décision de modification du capital : inscrivez-la au registre des décisions et rattachez-la à ce mouvement.')
+  }
+  const number = (existing[existing.length - 1]?.number ?? 0) + 1
+  const row = await tx.shareMovement.create({
+    data: {
+      companyId,
+      number,
+      date: isoDateToUtc(body.date),
+      kind: body.kind,
+      fromShareholderId: body.fromShareholderId,
+      toShareholderId: body.toShareholderId,
+      shares: body.shares,
+      shareCategory: body.shareCategory,
+      firstShareNumber: body.firstShareNumber,
+      lastShareNumber: body.lastShareNumber,
+      amount: body.amountCents === null ? null : centsToDecimal(body.amountCents),
+      orderDate: body.orderDate ? isoDateToUtc(body.orderDate) : null,
+      pledgee: body.kind === 'pledge' ? body.pledgee : null,
+      releasesId: body.kind === 'pledge-release' ? body.releasesId : null,
+      decisionId: body.decisionId,
+      note: body.note,
+      createdById: userId,
+    },
+    select: { id: true },
+  })
+  const { totalShares } = await syncCapitalTable(tx, companyId)
+  return { id: row.id, number, totalShares, warnings }
 }
 
 /**
@@ -145,28 +150,33 @@ export async function openShareRegister(companyId: string, input: OpenRegisterBo
   const body = OpenRegisterBodySchema.parse(input)
   const result = await prisma.$transaction(async (tx) => {
     await lockCapitalTable(tx, companyId)
-    if ((await tx.shareMovement.count({ where: { companyId } })) > 0) throw new ConflictError('Le registre est déjà ouvert : inscrivez les mouvements suivants.')
-    const holders = await tx.shareholder.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' }, take: 500, select: { id: true, name: true, numberOfShares: true, sharePercentage: true, person: { select: { firstName: true, name: true } } } })
-    const missing = holders.filter((h) => (h.numberOfShares ?? 0) <= 0 && (parseCents(h.sharePercentage.toString()) ?? 0) > 0)
-    if (missing.length > 0) {
-      const names = missing.map((h) => (h.person ? `${h.person.firstName} ${h.person.name}` : (h.name ?? 'associé'))).join(', ')
-      throw new ValidationError(`Indiquez le nombre d’actions de chaque associé avant d’ouvrir le registre (page Informations) : ${names}.`)
-    }
-    const withShares = holders.filter((h) => (h.numberOfShares ?? 0) > 0)
-    if (withShares.length === 0) throw new ValidationError('Aucun associé n’a d’actions dans la fiche de la société : inscrivez plutôt les souscriptions à la constitution.')
-    if ((await nominalCents(tx, companyId)) === null) throw new ValidationError(NOMINAL_MISSING_MESSAGE)
-    let number = 0
-    for (const h of withShares) {
-      number += 1
-      await tx.shareMovement.create({
-        data: { companyId, number, date: isoDateToUtc(body.date), kind: 'opening', toShareholderId: h.id, shares: h.numberOfShares as number, note: body.note, createdById: options.userId ?? null },
-      })
-    }
-    const { totalShares } = await syncCapitalTable(tx, companyId)
-    return { created: number, totalShares }
+    return openShareRegisterInTx(tx, companyId, body, options.userId ?? null)
   })
   await writeAuditLog('info', `Share register opened (${result.created} accounts, ${result.totalShares} shares)`, { action: 'OPEN_SHARE_REGISTER', companyId, metadata: { ...result, date: body.date } })
   return result
+}
+
+/** Opens the register from the capital table; the caller holds the capital table lock. */
+export async function openShareRegisterInTx(tx: Tx, companyId: string, body: OpenRegisterBody, userId: string | null): Promise<{ created: number; totalShares: number }> {
+  if ((await tx.shareMovement.count({ where: { companyId } })) > 0) throw new ConflictError('Le registre est déjà ouvert : inscrivez les mouvements suivants.')
+  const holders = await tx.shareholder.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' }, take: 500, select: { id: true, name: true, numberOfShares: true, sharePercentage: true, person: { select: { firstName: true, name: true } } } })
+  const missing = holders.filter((h) => (h.numberOfShares ?? 0) <= 0 && (parseCents(h.sharePercentage.toString()) ?? 0) > 0)
+  if (missing.length > 0) {
+    const names = missing.map((h) => (h.person ? `${h.person.firstName} ${h.person.name}` : (h.name ?? 'associé'))).join(', ')
+    throw new ValidationError(`Indiquez le nombre d’actions de chaque associé avant d’ouvrir le registre (page Informations) : ${names}.`)
+  }
+  const withShares = holders.filter((h) => (h.numberOfShares ?? 0) > 0)
+  if (withShares.length === 0) throw new ValidationError('Aucun associé n’a d’actions dans la fiche de la société : inscrivez plutôt les souscriptions à la constitution.')
+  if ((await nominalCents(tx, companyId)) === null) throw new ValidationError(NOMINAL_MISSING_MESSAGE)
+  let number = 0
+  for (const h of withShares) {
+    number += 1
+    await tx.shareMovement.create({
+      data: { companyId, number, date: isoDateToUtc(body.date), kind: 'opening', toShareholderId: h.id, shares: h.numberOfShares as number, note: body.note, createdById: userId },
+    })
+  }
+  const { totalShares } = await syncCapitalTable(tx, companyId)
+  return { created: number, totalShares }
 }
 
 /**

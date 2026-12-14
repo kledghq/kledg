@@ -23,6 +23,9 @@ import { deleteDistribution } from '@/lib/dividends/save-distribution.service'
 import { deleteDividendPayment } from '@/lib/dividends/record-dividend-payment.service'
 import { DIVIDENDS_WRITE } from '@/lib/dividends/permissions'
 import { REGISTERS_WRITE } from '@/lib/registers/permissions'
+import { CHANGES_WRITE } from '@/lib/company-changes/permissions'
+import { cancelCompanyChange } from '@/lib/company-changes/record-company-change.service'
+import { cancelCapitalCall, deleteIncorporationSubscription } from '@/lib/company-changes/capital-payup.service'
 import { cancelLastDecision } from '@/lib/registers/record-decision.service'
 import { cancelLastShareMovement } from '@/lib/registers/record-share-movement.service'
 import { deleteBudget, deleteBudgetLine, getBudget } from '@/lib/budgets/manage-budgets.service'
@@ -246,6 +249,45 @@ const cancelRegisterEntryTool = fullControlTool({
   execute: async ({ companyId, kind, movementId, decisionId }) =>
     kind === 'movement' ? { cancelled: await cancelLastShareMovement(companyId, movementId as string) } : { cancelled: await cancelLastDecision(companyId, decisionId as string) },
   audit: ({ kind, movementId, decisionId }) => ({ kind, movementId: movementId ?? null, decisionId: decisionId ?? null }),
+})
+
+const cancelCompanyChangeTool = fullControlTool({
+  name: 'cancel_company_change',
+  title: 'Annuler une modification de la société ou un appel du capital',
+  description: `Cancels, with its decision, a change of the company recorded by error (kind change, changeId from get_company_changes; refused once the company data follows a seat, name or capital change) or a call of the capital not paid (kind call, callId), when its decision is the last of the register of decisions; or removes the unpaid capital of the incorporation entered by error (kind subscription, subscriptionId; no call decided). Their draft entries go with them. ${ACTS_AS_USER} ${TWO_STEP}`,
+  input: {
+    kind: z.enum(['change', 'call', 'subscription']),
+    changeId: z.string().max(64).optional(),
+    callId: z.string().max(64).optional(),
+    subscriptionId: z.string().max(64).optional(),
+  },
+  permission: CHANGES_WRITE,
+  amounts: 'euros',
+  never: 'cancels a decision other than the last one of the register, or undoes company data already updated.',
+  targetState: ({ companyId, kind, changeId, callId, subscriptionId }) => [
+    companyLock(companyId),
+    ...(kind === 'change' ? rowTargets('company_changes', companyId, changeId) : kind === 'call' ? rowTargets('capital_calls', companyId, callId) : rowTargets('capital_subscriptions', companyId, subscriptionId)),
+  ],
+  confirmation: true,
+  destructive: true,
+  preview: async ({ companyId, kind, changeId, callId, subscriptionId }) => {
+    if (kind === 'change') {
+      const change = await prisma.companyChange.findFirst({ where: { id: need(changeId, 'changeId'), companyId }, select: { id: true, kind: true, decidedOn: true, effectiveOn: true, appliedOn: true, decision: { select: { number: true } } } })
+      return { change: forAssistant(change) }
+    }
+    if (kind === 'call') {
+      const call = await prisma.capitalCall.findFirst({ where: { id: need(callId, 'callId'), companyId }, select: { id: true, decidedOn: true, amount: true, payBy: true, paidOn: true, decision: { select: { number: true } } } })
+      return { call: forAssistant(call) }
+    }
+    const subscription = await prisma.capitalSubscription.findFirst({ where: { id: need(subscriptionId, 'subscriptionId'), companyId }, select: { id: true, origin: true, startsOn: true, nominal: true, paidAtSubscription: true } })
+    return { subscription: forAssistant(subscription) }
+  },
+  execute: async ({ companyId, kind, changeId, callId, subscriptionId }) => {
+    if (kind === 'change') return { cancelled: await cancelCompanyChange(companyId, changeId as string) }
+    if (kind === 'call') return { cancelled: await cancelCapitalCall(companyId, callId as string) }
+    return { deleted: await deleteIncorporationSubscription(companyId, subscriptionId as string) }
+  },
+  audit: ({ kind, changeId, callId, subscriptionId }) => ({ kind, changeId: changeId ?? null, callId: callId ?? null, subscriptionId: subscriptionId ?? null }),
 })
 
 const deleteBudgetItemsTool = fullControlTool({
@@ -602,6 +644,7 @@ export function registerRecordTools(register: RegisterTool) {
   register(deleteTiersTool)
   register(deleteDividendItemsTool)
   register(cancelRegisterEntryTool)
+  register(cancelCompanyChangeTool)
   register(deleteBudgetItemsTool)
   register(deleteYearEndItemsTool)
   register(manageExpenseReportTool)

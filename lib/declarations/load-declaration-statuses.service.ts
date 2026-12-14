@@ -7,6 +7,7 @@
  * deadlines come from the engine for that company.
  */
 
+import { loadSubscriptionStates, MAX_CHANGES } from '@/lib/company-changes/load-company-changes.service'
 import { prisma } from '@/lib/prisma'
 import { acomptesNotDue, type FiledReference } from '@/lib/corporate-tax/acomptes'
 import { durationOf } from '@/lib/corporate-tax/rules'
@@ -106,6 +107,10 @@ export async function loadSourceData(companyId: string, context: CompanyContext,
     })
   }
   const declared = await prisma.beneficialOwnerDeclaration.findMany({ where: { companyId }, take: 1_000, select: { effectiveOn: true, declaredOn: true } })
+  const [changes, subscriptions] = await Promise.all([
+    prisma.companyChange.findMany({ where: { companyId }, take: MAX_CHANGES, select: { id: true, filedOn: true } }),
+    loadSubscriptionStates(prisma, companyId),
+  ])
   const approvals = new Map(
     context.fiscalYears.map((fy) => [fy.endDate, { fiscalYearId: fy.id, approvedOn: context.approvals[fy.id]?.approvedOn ?? null, filedOn: context.approvals[fy.id]?.filedOn ?? null }]),
   )
@@ -117,6 +122,8 @@ export async function loadSourceData(companyId: string, context: CompanyContext,
     dividendDistributions: new Map((context.dividends?.distributions ?? []).map((d) => [d.id, { totalCents: d.totalCents, paidCents: d.paidCents, lastPaidOn: d.lastPaidOn }])),
     dividend2777: new Map((context.dividends?.forms2777 ?? []).map((f) => [f.month, f.totalCents])),
     beneficialOwnerDeclarations: new Map(declared.map((d) => [day(d.effectiveOn), day(d.declaredOn)])),
+    companyChangeFilings: new Map(changes.map((c) => [c.id, c.filedOn ? day(c.filedOn) : null])),
+    capitalPaidUp: new Map(subscriptions.map((sub) => [sub.id, sub.unpaidCents > 0 ? null : (sub.calls.map((c) => c.paidOn).filter((d): d is string => d !== null).sort().pop() ?? sub.startsOn)])),
   }
 }
 

@@ -24,6 +24,7 @@ import { form2777DueDate, ifuDueDate } from '@/lib/dividends/law-missing'
 import { paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
 import { beneficialOwnerUpdateDeadline } from '@/lib/registers/law-missing'
+import { cashSharesPayUp, changeFilingDeadline } from '@/lib/company-changes/law-missing'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
 import { formatCentsFr } from '@/lib/utils/money'
@@ -256,6 +257,10 @@ const R225_166_1 = { label: 'Code de commerce, art. R225-166-1 (seuil de capital
 // 50 beneficiaries and the end of the CVAE in 2030 (LF 2025 art. 62): no function; CFE 15 December is doctrine (BOI-IF-CFE-40-10)
 
 /** Sources of the dividend deadlines (lib/dividends): from the functions that give their days. */
+const CHANGE_FILING_SOURCES = changeFilingDeadline({ decidedOn: '2026-01-01' }).sources.map((s) => ({ label: s.label, url: s.url }))
+const CAPITAL_PAYUP_SOURCES = [...cashSharesPayUp({ origin: 'incorporation', startsOn: '2026-01-01' }).sources, ...cashSharesPayUp({ origin: 'increase', startsOn: '2026-01-01' }).sources]
+  .filter((s, i, all) => all.findIndex((o) => o.url === s.url) === i)
+  .map((s) => ({ label: s.label, url: s.url }))
 const BENEFICIAL_OWNER_SOURCES = beneficialOwnerUpdateDeadline({ changedOn: '2026-01-01' }).sources.map((s) => ({ label: s.label, url: s.url }))
 const DIVIDEND_PAYMENT_SOURCES = (paymentDeadlineOf('2025-12-31')?.sources ?? []).map((s) => ({ label: s.label, url: s.url }))
 const FORM_2777_SOURCES = form2777DueDate('2026-01').sources.map((s) => ({ label: s.label, url: s.url }))
@@ -509,6 +514,22 @@ export const RULES = {
     summary:
       "Quand les bénéficiaires effectifs de la société changent (cession ou souscription d'actions, contrôle par d'autres moyens, changement de représentant légal faute de bénéficiaire au-delà du seuil), la société dépose une déclaration modificative au registre des bénéficiaires effectifs dans les trente jours du fait qui la rend nécessaire, par le guichet unique. Kledg déduit les bénéficiaires du registre des mouvements de titres et des contrôles indiqués, prépare le document d'information et ne dépose rien.",
     sources: BENEFICIAL_OWNER_SOURCES,
+  },
+  'modification-societe': {
+    id: 'modification-societe',
+    category: 'juridique',
+    form: 'Inscription modificative au RCS',
+    summary:
+      "Après un changement de président, un transfert du siège, une modification du capital, de la dénomination, de l'objet ou des statuts, la société publie une annonce légale dans un support habilité du département du siège, puis dépose sur le guichet unique, dans le mois de la décision, la décision, les statuts mis à jour et les pièces justificatives, pour l'inscription modificative au registre du commerce et des sociétés. Kledg prépare la décision, l'annonce et la liste des pièces ; il ne publie et ne dépose rien.",
+    sources: CHANGE_FILING_SOURCES,
+  },
+  'liberation-capital': {
+    id: 'liberation-capital',
+    category: 'juridique',
+    form: 'Libération du capital souscrit',
+    summary:
+      "Les actions souscrites en numéraire sont libérées d'au moins la moitié à la constitution, d'au moins le quart et de toute la prime lors d'une augmentation du capital ; le solde est appelé par le président et versé dans les cinq ans de l'immatriculation ou du jour où l'augmentation est devenue définitive. Kledg suit le capital non libéré, prépare les décisions d'appel et les écritures.",
+    sources: CAPITAL_PAYUP_SOURCES,
   },
 } as const satisfies Record<string, DeadlineRule>
 

@@ -59,6 +59,7 @@ import { registerGeneralExpensesReadTools } from '@/lib/mcp/general-expenses-too
 import { registerEInvoicingReadTools } from '@/lib/mcp/e-invoicing-tools'
 import { registerRegisterReadTools } from '@/lib/mcp/register-tools'
 import { registerLegalMentionsReadTools } from '@/lib/mcp/legal-mentions-tools'
+import { registerCompanyChangeReadTools } from '@/lib/mcp/company-change-tools'
 import { registerTrainingReadTools } from '@/lib/mcp/training-tools'
 import { registerBankingReadTools } from '@/lib/mcp/banking-tools'
 import { registerThirdPartyReadTools } from '@/lib/mcp/third-party-tools'
@@ -895,6 +896,7 @@ export function registerKledgTools(server: McpServer, access: McpAccess) {
   registerEInvoicingReadTools(server, guard)
   registerRegisterReadTools(server, guard)
   registerLegalMentionsReadTools(server, guard)
+  registerCompanyChangeReadTools(server, guard)
   registerTrainingReadTools(server, guard)
   registerBankingReadTools(server, guard)
   registerThirdPartyReadTools(server, guard)
