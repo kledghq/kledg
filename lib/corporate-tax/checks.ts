@@ -48,7 +48,7 @@
 import { corporateTaxAccounts, patronageReductionRules, vehicleDepreciationCaps, type form2033DDeficits, type form2058BDeficits } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
 import { formatBp, formatEuros, formatFraction, formatLawDay } from '@/lib/utils/law-format'
-import { longDayFr } from './adjustments'
+import { longDayFr, type Form2069RciPatronage } from './adjustments'
 import { carryBackClaimRefund } from '@kledg/law'
 import { liasseLinesOf } from './liasse-lines'
 import { carryBackCap, corporateTaxRates, deficitWholeImputationCents, largeCompanyTurnoverCents, parentQuotePartRate, parentSubsidiaryThresholdBp } from './rules'
@@ -116,7 +116,7 @@ export interface CheckInput {
   carryBack?: { requestedCents: number; previousKnown: boolean; ceilingCents: number; carriedBackCents: number; receivableCents: number; bookedCents: number; deficitCents: number } | null
   /** Part of a non-refundable reduction the IS could not absorb. */
   creditsLostCents?: number
-  patronage?: { giftsCents: number; ceilingCents: number; reductionCents: number; carriedForwardGiftsCents: number; declarationRequired: boolean } | null
+  patronage?: { giftsCents: number; ceilingCents: number; reductionCents: number; carriedForwardGiftsCents: number; declarationRequired: boolean; form?: Form2069RciPatronage | null } | null
   /** Vehicles in the books (2182, net debit), taxes on vehicles booked (63514), and what the register holds: its vehicles, those leased, those the depreciation cap could not be computed for. */
   vehicles?: { assetsCents: number; taxBookedCents: number; registered?: number; leased?: string[]; notComputed?: Array<{ registration: string; reason: 'no-asset' | 'no-emissions' }> }
   /** Interest on partners' current accounts booked (6615). */
@@ -352,6 +352,8 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
     if (patronage.carriedForwardGiftsCents > 0) items.push(`${euros(patronage.carriedForwardGiftsCents)} de dons dépassent le plafond : ils ouvrent droit à la réduction sur les cinq exercices suivants.`)
     if ((input.creditsLostCents ?? 0) > 0) items.push(`${euros(input.creditsLostCents ?? 0)} de réduction dépassent l’impôt de l’exercice : non remboursés, à reporter sur l’impôt des cinq exercices suivants.`)
     const figures = patronageFigures(input.closingDate)
+    const rci = patronage.form
+    if (rci?.line) items.push(`Déclaration des réductions et crédits d’impôt 2069-RCI-SD ${rci.millesime}\u00a0: ligne mécénat, cadre ${rci.line.frame}, ${formatEuros(rci.line.amount * 100)}${rci.annexRequired ? ', avec son annexe III (bénéficiaires des dons)' : ''}.`)
     if (patronage.declarationRequired) {
       const above = figures?.declarationAboveCents
       items.push(`${above ? `Dons de plus de ${formatEuros(above)}` : 'Dons au-delà du seuil de déclaration'} : déclarez les montants, les bénéficiaires et les contreparties sur la déclaration des réductions et crédits d’impôt (art. 238 bis, 6).`)

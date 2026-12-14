@@ -80,7 +80,7 @@
  */
 
 import { sumptuaryExpensesLine } from './law-missing'
-import { corporateTaxAccounts, deficitCarryForwardLimits, goodwillAmortisation, incomeTaxChargeAccounts, longTermGainTax, otherTaxAccounts, patronageReduction } from '@kledg/law'
+import { corporateTaxAccounts, deficitCarryForwardLimits, form2069RciLines, goodwillAmortisation, incomeTaxChargeAccounts, longTermGainTax, otherTaxAccounts, patronageReduction } from '@kledg/law'
 import type { ProvisionTaxYear } from '@/lib/provisions/tax'
 import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import type { Adjustment, CorporateTaxRegime, CreditLine } from './compute'
@@ -88,7 +88,7 @@ import { NON_PROFESSIONAL_ASSETS_ACCOUNT } from './non-professional-assets'
 import { liasseLinesOf } from './liasse-lines'
 import { formatBp, formatFraction } from '@/lib/utils/law-format'
 import { listedAccount, listedAccountBefore2025 } from '@/lib/accounting/pcg-labels'
-import { parentQuotePart, parentQuotePartRate, parentSubsidiaryStakeMet, parentSubsidiaryThresholdBp } from './rules'
+import { liasseMillesimeOf, parentQuotePart, parentQuotePartRate, parentSubsidiaryStakeMet, parentSubsidiaryThresholdBp } from './rules'
 
 const debitBalance = (accounts: readonly AccountTotals[], test: (code: string) => boolean) =>
   accounts.filter((a) => test(a.code)).reduce((s, a) => s + a.debitCents - a.creditCents, 0)
@@ -463,7 +463,35 @@ export interface ManualResult {
   /** Gains and losses on titres de participation, when typed. */
   participation: { grossGainsCents: number; lossesCents: number; netCents: number; costShareCents: number } | null
   /** Mécénat gifts and their reduction, when typed. */
-  patronage: { giftsCents: number; ceilingCents: number; reductionCents: number; carriedForwardGiftsCents: number; declarationRequired: boolean } | null
+  patronage: { giftsCents: number; ceilingCents: number; reductionCents: number; carriedForwardGiftsCents: number; declarationRequired: boolean; form: Form2069RciPatronage | null } | null
+}
+
+/**
+ * The patronage line of the 2069-RCI-SD of the millésime the return is filed
+ * with (@kledg/law `form2069RciLines`, whole euros): its line, cadre and
+ * category, the total of the form and whether annexe III is due. The other
+ * credits are typed as free lines, without their line of the form: Kledg
+ * does not place them.
+ */
+export interface Form2069RciPatronage {
+  millesime: number
+  line: { line: string; amount: number; frame: 1 | 2; category: string } | null
+  total: number
+  annexRequired: boolean
+  sources: Array<{ label: string; url: string }>
+}
+
+function form2069RciPatronage(closing: string, giftsCents: number, turnoverCents: number): Form2069RciPatronage | null {
+  const law = form2069RciLines({ millesime: liasseMillesimeOf(closing), closingDate: closing, donationsCents: giftsCents, turnoverCents })
+  if (!law.available) return null
+  const line = law.lines.find((l) => l.line === 'Mecenat') ?? null
+  return {
+    millesime: law.millesime,
+    line: line ? { line: line.line, amount: line.amount, frame: line.frame, category: line.category } : null,
+    total: law.total,
+    annexRequired: law.annexRequired,
+    sources: law.sources,
+  }
 }
 
 const sumOf = (lines: readonly ManualLine[], kind: ManualKind) => lines.filter((l) => l.kind === kind).reduce((s, l) => s + Math.max(l.amountCents, 0), 0)
@@ -570,7 +598,8 @@ export function manualAdjustments(lines: readonly ManualLine[], context?: Manual
     const giftsCents = sumOf(lines, 'patronage')
     const rule = patronageReduction({ asOf: context.closing, giftsCents, turnoverCents: Math.max(context.turnoverCents, 0) })
     if (rule.applicable) {
-      patronage = { giftsCents, ceilingCents: rule.ceilingCents, reductionCents: rule.reductionCents, carriedForwardGiftsCents: rule.carriedForwardCents, declarationRequired: rule.declarationRequired }
+      const turnoverCents = Math.max(context.turnoverCents, 0)
+      patronage = { giftsCents, ceilingCents: rule.ceilingCents, reductionCents: rule.reductionCents, carriedForwardGiftsCents: rule.carriedForwardCents, declarationRequired: rule.declarationRequired, form: form2069RciPatronage(context.closing, giftsCents, turnoverCents) }
       if (giftsCents > 0) {
         adjustments.push({
           id: 'patronage-gifts',
