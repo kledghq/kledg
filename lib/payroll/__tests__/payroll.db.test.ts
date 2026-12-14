@@ -34,6 +34,7 @@ import type { EmployeeView } from '../manage-employees.service'
 import type { PayPeriodView } from '../pay-period.service'
 import type { PayrollEntryResult } from '../prepare-payroll-entry.service'
 import type { DsnImportResult } from '../dsn/dsn.service'
+import * as law from '@kledg/law'
 import { computePayslip, type YearToDate } from '../compute-payslip'
 import { writeDsn, type DsnInput } from '../dsn/write-dsn'
 
@@ -277,6 +278,21 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     await prisma.employmentContract.updateMany({ where: { companyId }, data: { pcsEse: '543a' } })
     await prisma.employmentContract.updateMany({ where: { companyId, kind: 'fixed_term' }, data: { fixedTermReason: '02' } })
 
+    // A cadre's death cover needs its contract and insurer; a rate sent by the DGFiP needs its identifier (CCH-11 of S21.G00.50.008).
+    const lacking = await call('accountant', routes.dsn.GET, 'GET', `${base()}/dsn?month=2026-04&test=true`)
+    expect(lacking.status).toBe(400)
+    expect(((await lacking.json()) as { error: string }).error).toMatch(/contrat de prévoyance des cadres.*Bruno Durand\s:\sidentifiant du taux de prélèvement/)
+    const cover = { deathCoverContractRef: 'PREV-01', deathCoverInsurerCode: 'p0942', establishmentInseeCode: '69123' }
+    expect((await call('accountant', routes.settings.PUT, 'PUT', `${base()}/settings`, { ...settings, ...cover, establishmentInseeCode: '69001 ' })).status).toBe(200)
+    expect((await call('accountant', routes.settings.PUT, 'PUT', `${base()}/settings`, { ...settings, ...cover, establishmentInseeCode: '6912' })).status).toBe(400)
+    expect((await call('accountant', routes.settings.PUT, 'PUT', `${base()}/settings`, { ...settings, ...cover, deathCoverInsurerCode: 'X1' })).status).toBe(400)
+    expect((await call('accountant', routes.settings.PUT, 'PUT', `${base()}/settings`, { ...settings, ...cover })).status).toBe(200)
+    expect(await (await call('accountant', routes.settings.GET, 'GET', `${base()}/settings`)).json()).toMatchObject({ deathCoverContractRef: 'PREV-01', deathCoverInsurerCode: 'P0942', establishmentInseeCode: '69123' })
+    const durand = await prisma.employee.findFirstOrThrow({ where: { companyId, lastName: 'Durand' }, select: { id: true, contracts: { select: { id: true } } } })
+    const rateId = (withholdingRateId: string) => call('accountant', routes.employees.PATCH, 'PATCH', `${base()}/employees`, { employeeId: durand.id, contract: { contractId: durand.contracts[0].id, withholdingRateId } })
+    expect((await rateId('0')).status).toBe(400)
+    expect((await rateId('300000123456')).status).toBe(200)
+
     expect((await call('viewer', routes.dsn.GET, 'GET', `${base()}/dsn?month=2026-04`)).status).toBe(403)
     const response = await call('accountant', routes.dsn.GET, 'GET', `${base()}/dsn?month=2026-04&test=true`)
     expect(response.status).toBe(200)
@@ -287,6 +303,12 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
     expect(content).toContain("S10.G00.00.006,'P26V01'")
     expect(content).toContain("S20.G00.05.004,'1'")
     expect(content.match(/S21\.G00\.30\.001/g)).toHaveLength(3)
+    expect(content).toContain("S21.G00.15.001,'PREV-01'")
+    expect(content).toContain("S21.G00.15.002,'P0942'")
+    expect(content).toContain("S21.G00.50.008,'300000123456'")
+    // No pay of 2025 in Kledg: the solde of the taxe d'apprentissage of 2025 is not declared, with a warning.
+    expect(warnings.some((w) => w.includes('aucun bulletin de 2025'))).toBe(true)
+    expect(content).not.toContain('S21.G00.82')
     expect(await prisma.dsnFile.count({ where: { companyId, direction: 'export' } })).toBe(1)
     const exportedAt = async () => (await prisma.payrollPeriod.findFirstOrThrow({ where: { companyId, month: new Date('2026-04-01T00:00:00Z') }, select: { dsnExportedAt: true } })).dsnExportedAt
     // A test file does not let the month close; a real one does, until the month is computed again.
@@ -298,6 +320,15 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
 
     // A month imported from a DSN is not declared again; a month never computed is a conflict.
     expect((await call('accountant', routes.dsn.GET, 'GET', `${base()}/dsn?month=2026-05`)).status).toBe(409)
+
+    // The DSN of April 2027 would carry the solde of 2026: apprenticeshipTax on the pay of the months of 2026 in Kledg.
+    const { apprenticeshipBalanceOf } = await import('../dsn/dsn.service')
+    const pay = await prisma.payslip.aggregate({ where: { companyId, payrollPeriod: { month: { gte: new Date('2026-01-01T00:00:00Z'), lte: new Date('2026-12-01T00:00:00Z') } } }, _sum: { gross: true } })
+    const payCents = Math.round(Number(pay._sum.gross) * 100)
+    const tax = law.apprenticeshipTax({ asOf: '2026-12-31', payCents, headcount: SETTINGS.headcount })
+    expect(tax.applicable && tax.declaredBalanceCents).toBeGreaterThan(0)
+    expect(await apprenticeshipBalanceOf(companyId, '2027-04')).toEqual({ year: 2026, baseCents: tax.applicable ? tax.declaredBaseCents : 0, amountCents: tax.applicable ? tax.declaredBalanceCents : 0 })
+    expect(await apprenticeshipBalanceOf(companyId, '2027-03')).toBeNull()
   })
 
   it('renders the PDF of a payslip computed in Kledg, in the company only', async () => {
@@ -405,7 +436,7 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
         payslips: [
           {
             employee: { firstName: 'Gaëlle', lastName: 'Lefèvre', usageName: null, jobTitle: 'Comptable', employeeNumber: 'A12', nir: '2880692123456', birthDate: '1988-06-14', birthPlace: 'Nanterre', birthDepartment: '92', birthCountry: 'FR', addressLine: null, postalCode: null, city: null },
-            contract: { id: 'old-1', kind: 'permanent', executive: false, startDate: '2025-06-01', endDate: null, workingTimeShare: 1, contractNumber: 'C2025-01', conventionalStatus: '06', pcsEse: '543a', idcc: '1486', endReason: null, fixedTermReason: null },
+            contract: { id: 'old-1', kind: 'permanent', executive: false, startDate: '2025-06-01', endDate: null, workingTimeShare: 1, contractNumber: 'C2025-01', conventionalStatus: '06', pcsEse: '543a', idcc: '1486', endReason: null, fixedTermReason: null, withholdingRateId: '300000654321' },
             payslip: { ...p, source: 'kledg', id: 'x', employeeId: 'x', contractId: 'old-1', employeeName: 'x', paymentDate: '2025-12-31' },
           },
         ],
@@ -426,9 +457,9 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
       expect((await january.json()) as DsnImportResult).toMatchObject({ month: '2026-01', employeesCreated: 1, contractsCreated: 1, payslips: 1 })
       expect((await importFile(file('2026-02'))).status).toBe(201)
 
-      const employees = await prisma.employee.findMany({ where: { companyId: other.companyId }, select: { firstName: true, lastName: true, nir: true, contracts: { select: { contractNumber: true, monthlyGross: true, withholdingRateBp: true, idcc: true } } } })
+      const employees = await prisma.employee.findMany({ where: { companyId: other.companyId }, select: { firstName: true, lastName: true, nir: true, contracts: { select: { contractNumber: true, monthlyGross: true, withholdingRateBp: true, withholdingRateId: true, idcc: true } } } })
       // Names travel in upper case without diacritics (cahier technique DSN).
-      expect(employees).toEqual([{ firstName: 'Gaelle', lastName: 'Lefevre', nir: '2880692123456', contracts: [expect.objectContaining({ contractNumber: 'C2025-01', withholdingRateBp: 450, idcc: '1486' })] }])
+      expect(employees).toEqual([{ firstName: 'Gaelle', lastName: 'Lefevre', nir: '2880692123456', contracts: [expect.objectContaining({ contractNumber: 'C2025-01', withholdingRateBp: 450, withholdingRateId: '300000654321', idcc: '1486' })] }])
       expect(Number(employees[0].contracts[0].monthlyGross)).toBe(3_000)
 
       const view = (await (await call('outsider', routes.periods.GET, 'GET', `${otherBase()}/periods?month=2026-02`, undefined, other.companyId)).json()) as PayPeriodView

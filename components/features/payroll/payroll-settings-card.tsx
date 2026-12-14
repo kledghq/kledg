@@ -20,7 +20,7 @@ const orNull = (v: string) => (v.trim() === '' ? null : v.trim())
 export function PayrollSettingsCard({ companyId }: { companyId: string }) {
   const url = `/api/companies/${encodeURIComponent(companyId)}/payroll/settings`
   const { data, error, loading, reload } = useJson<PayrollSettingsView>(url, LOAD_ERROR)
-  const [form, setForm] = React.useState<Record<'establishmentId' | 'contactName' | 'contactEmail' | 'contactPhone' | 'urssafId' | 'pensionId' | 'paymentIban' | 'accidentRiskCode' | 'headcounts', string> | null>(null)
+  const [form, setForm] = React.useState<Record<'establishmentId' | 'contactName' | 'contactEmail' | 'contactPhone' | 'urssafId' | 'pensionId' | 'paymentIban' | 'accidentRiskCode' | 'establishmentInseeCode' | 'deathCoverContractRef' | 'deathCoverInsurerCode' | 'deathCoverDelegateCode' | 'headcounts', string> | null>(null)
   const [saving, setSaving] = React.useState(false)
 
   if (error) return <EmptyState bordered title="Les réglages de la paie ne se sont pas chargés" description={error} action={<Button size="sm" onClick={reload}>Réessayer</Button>} />
@@ -34,6 +34,10 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
     pensionId: data.pensionId ?? '',
     paymentIban: data.paymentIban ?? '',
     accidentRiskCode: data.accidentRiskCode ?? '',
+    establishmentInseeCode: data.establishmentInseeCode ?? '',
+    deathCoverContractRef: data.deathCoverContractRef ?? '',
+    deathCoverInsurerCode: data.deathCoverInsurerCode ?? '',
+    deathCoverDelegateCode: data.deathCoverDelegateCode ?? '',
     headcounts: data.previousHeadcounts.join(' ; '),
   }
   const set = (patch: Partial<typeof shown>) => setForm({ ...shown, ...patch })
@@ -58,6 +62,10 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
           pensionId: orNull(shown.pensionId),
           paymentIban: orNull(shown.paymentIban.replace(/\s+/g, '')),
           accidentRiskCode: orNull(shown.accidentRiskCode),
+          establishmentInseeCode: orNull(shown.establishmentInseeCode),
+          deathCoverContractRef: orNull(shown.deathCoverContractRef),
+          deathCoverInsurerCode: orNull(shown.deathCoverInsurerCode),
+          deathCoverDelegateCode: orNull(shown.deathCoverDelegateCode),
           previousHeadcounts: headcounts,
         },
         'Les réglages de la paie n’ont pas été enregistrés. Réessayez dans un instant.',
@@ -116,6 +124,18 @@ export function PayrollSettingsCard({ companyId }: { companyId: string }) {
         </Field>
         <Field label="Code risque accident du travail" htmlFor="pay-risk" hint="Sur la notification du taux AT/MP, 722ZE par exemple.">
           <Input id="pay-risk" value={shown.accidentRiskCode} onChange={(e) => set({ accidentRiskCode: e.target.value })} />
+        </Field>
+        <Field label="Code INSEE de la commune de l’établissement" htmlFor="pay-insee" hint="Pour le versement mobilité, 75056 pour Paris : ce n’est pas le code postal.">
+          <Input id="pay-insee" value={shown.establishmentInseeCode} onChange={(e) => set({ establishmentInseeCode: e.target.value })} />
+        </Field>
+        <Field label="Contrat de prévoyance des cadres" htmlFor="pay-cover-ref" hint="La référence du contrat, sur le certificat d’adhésion.">
+          <Input id="pay-cover-ref" value={shown.deathCoverContractRef} onChange={(e) => set({ deathCoverContractRef: e.target.value })} />
+        </Field>
+        <Field label="Code de l’organisme de prévoyance" htmlFor="pay-cover-insurer" hint="Code DSN de l’assureur, P0001 ou A12345 par exemple, donné par l’organisme.">
+          <Input id="pay-cover-insurer" value={shown.deathCoverInsurerCode} onChange={(e) => set({ deathCoverInsurerCode: e.target.value })} />
+        </Field>
+        <Field label="Code délégataire de gestion" htmlFor="pay-cover-delegate" hint="Seulement si l’organisme vous l’a demandé.">
+          <Input id="pay-cover-delegate" value={shown.deathCoverDelegateCode} onChange={(e) => set({ deathCoverDelegateCode: e.target.value })} />
         </Field>
         <Field label="Effectifs des années précédentes" htmlFor="pay-headcounts" className="sm:col-span-3" hint="Effectif annuel moyen, de l’année la plus récente à la plus ancienne, séparés par des points-virgules : il décide du franchissement des seuils (CSS, art. L130-1).">
           <Input id="pay-headcounts" value={shown.headcounts} onChange={(e) => set({ headcounts: e.target.value })} />

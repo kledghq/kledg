@@ -46,6 +46,8 @@ const contractFields = {
   monthlyGrossCents: centsField({ min: 0, negative: 'Le salaire brut ne peut pas être négatif' }),
   workingTimeShare: z.number({ error: 'Temps de travail invalide' }).gt(0, 'Temps de travail invalide').max(1, 'Le temps de travail est au plus un temps plein'),
   withholdingRateBp: basisPoints(4_300, 'Taux de prélèvement à la source invalide').nullable(),
+  /** Identifier of the rate in the DGFiP's compte rendu (S21.G00.50.008). */
+  withholdingRateId: pattern(/^[1-9][0-9]{0,17}$/, 'Identifiant du taux de prélèvement invalide : le nombre du compte rendu de la DGFiP, 18 chiffres au plus.'),
   contractNumber: optionalText(20),
   conventionalStatus: pattern(/^[0-9]{2}$/, 'Statut conventionnel invalide (code à deux chiffres de la norme DSN)'),
   pcsEse: z
@@ -95,6 +97,7 @@ export const UpdateEmployeeBodySchema = z.object({
       monthlyGrossCents: contractFields.monthlyGrossCents.optional(),
       workingTimeShare: contractFields.workingTimeShare.optional(),
       withholdingRateBp: contractFields.withholdingRateBp.optional(),
+      withholdingRateId: contractFields.withholdingRateId,
       contractNumber: contractFields.contractNumber,
       conventionalStatus: contractFields.conventionalStatus,
       pcsEse: contractFields.pcsEse,
@@ -116,6 +119,10 @@ export const PayrollSettingsBodySchema = z.object({
   pensionId: pattern(/^[0-9]{14}$/, 'SIRET du groupe de retraite complémentaire invalide (14 chiffres)'),
   paymentIban: pattern(/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/, 'IBAN invalide'),
   accidentRiskCode: pattern(/^[0-9A-Z]{5,6}$/, 'Code risque AT invalide : cinq ou six caractères, 722ZE par exemple.'),
+  establishmentInseeCode: pattern(/^([0-9]{5}|2[AB][0-9]{3})$/, 'Code INSEE de la commune invalide : cinq caractères, 75056 pour Paris (ce n’est pas le code postal).'),
+  deathCoverContractRef: optionalText(30),
+  deathCoverInsurerCode: pattern(/^(P[0-9]{4}|A[0-9A-Z]{5}|[0-9]{9}|[0-9A-Z]{9})$/, 'Code de l’organisme de prévoyance invalide : P suivi de quatre chiffres, A suivi de cinq caractères ou neuf caractères, comme sur le contrat.'),
+  deathCoverDelegateCode: pattern(/^[0-9A-Z]{6}$/, 'Code délégataire de gestion invalide : six caractères, donnés par l’organisme.'),
   previousHeadcounts: headcounts.default([]),
 })
 export type PayrollSettingsBody = z.input<typeof PayrollSettingsBodySchema>

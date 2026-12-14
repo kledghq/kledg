@@ -31,6 +31,8 @@ export interface EmployeeContractView {
   monthlyGrossCents: number
   workingTimeShare: number
   withholdingRateBp: number | null
+  /** Identifier of the rate in the DGFiP's compte rendu (S21.G00.50.008). */
+  withholdingRateId: string | null
   contractNumber: string | null
   conventionalStatus: string | null
   pcsEse: string | null
@@ -73,7 +75,7 @@ export const EMPLOYEE_SELECT = {
   postalCode: true,
   city: true,
   contracts: {
-    select: { id: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, endReason: true, fixedTermReason: true },
+    select: { id: true, kind: true, executive: true, officerDeathCover: true, startDate: true, endDate: true, monthlyGross: true, workingTimeShare: true, withholdingRateBp: true, withholdingRateId: true, contractNumber: true, conventionalStatus: true, pcsEse: true, idcc: true, endReason: true, fixedTermReason: true },
     orderBy: { startDate: 'desc' as const },
     take: 20,
   },
@@ -107,6 +109,7 @@ export function toEmployeeView(row: Row): EmployeeView {
       monthlyGrossCents: parseCents(c.monthlyGross) ?? 0,
       workingTimeShare: Number(c.workingTimeShare),
       withholdingRateBp: c.withholdingRateBp,
+      withholdingRateId: c.withholdingRateId,
       contractNumber: c.contractNumber,
       conventionalStatus: c.conventionalStatus,
       pcsEse: c.pcsEse,
@@ -154,6 +157,7 @@ export async function createEmployee(companyId: string, input: CreateEmployeeBod
             monthlyGross: centsToDecimal(c.monthlyGrossCents),
             workingTimeShare: c.workingTimeShare,
             withholdingRateBp: c.withholdingRateBp,
+            withholdingRateId: c.withholdingRateId,
             contractNumber: c.contractNumber,
             conventionalStatus: c.conventionalStatus,
             pcsEse: c.pcsEse,

@@ -10,12 +10,13 @@
  * already in Kledg, or followed by one, is refused.
  */
 
+import * as law from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
 import type { GeneratedFile } from '@/lib/api/download'
 import { calendarDayOf, isoDateToUtc, lastDayOfMonth, parisIsoDay } from '@/lib/utils/date'
-import { centsToDecimal } from '@/lib/utils/money'
+import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import { EMPTY_YEAR_TO_DATE, yearToDateAfterDeclaredMonth, type PayItem, type PayslipLine, type YearToDate } from '../compute-payslip'
 import { loadEmployerIdentity } from '../employer-identity'
 import { contractKindOf } from '../officer'
@@ -50,14 +51,38 @@ function latin1Bytes(text: string): Uint8Array {
   return bytes
 }
 
+/**
+ * Solde of the taxe d'apprentissage of the previous year, declared with the DSN of April (C. trav. art. L6241-2, II):
+ * apprenticeshipTax on the pay of that year's payslips, computed or imported, with the headcount of its last month.
+ * Null outside April, without pay that year, or where the law does not split the tax.
+ */
+export async function apprenticeshipBalanceOf(companyId: string, month: string): Promise<{ year: number; baseCents: number; amountCents: number } | null> {
+  if (!month.endsWith('-04')) return null
+  const year = Number(month.slice(0, 4)) - 1
+  const months = { gte: isoDateToUtc(`${year}-01-01`), lte: isoDateToUtc(`${year}-12-01`) }
+  const [pay, last] = await Promise.all([
+    prisma.payslip.aggregate({ where: { companyId, payrollPeriod: { month: months } }, _sum: { gross: true } }),
+    prisma.payrollPeriod.findFirst({ where: { companyId, month: months }, orderBy: { month: 'desc' }, select: { headcount: true } }),
+  ])
+  const payCents = parseCents(pay._sum.gross) ?? 0
+  if (!last || payCents <= 0) return null
+  const tax = law.apprenticeshipTax({ asOf: `${year}-12-31`, payCents, headcount: last.headcount })
+  if (!tax.applicable) throw new ConflictError(`Kledg ne connaît pas la taxe d’apprentissage de ${year} : son solde ne peut pas être déclaré.`)
+  if (tax.declaredBalanceCents === null) return null
+  return { year, baseCents: tax.declaredBaseCents, amountCents: tax.declaredBalanceCents }
+}
+
 export async function exportDsn(companyId: string, query: { month: string; test?: boolean | string }): Promise<DsnExport> {
   const { month, test } = ExportDsnQuerySchema.parse({ month: query.month, test: String(query.test ?? 'false') })
   const view = await payslipsOfMonth(companyId, month)
   if (view.source === 'dsn') throw new ConflictError(`La paie de ${month} vient d’une DSN importée : elle a déjà été déclarée.`)
   const firstDay = isoDateToUtc(`${month}-01`)
-  const [identity, settings, period, contracts, exports] = await Promise.all([
+  const [identity, settings, period, contracts, exports, apprenticeshipBalance] = await Promise.all([
     loadEmployerIdentity(companyId),
-    prisma.payrollSettings.findUnique({ where: { companyId }, select: { paymentIban: true, accidentRiskCode: true } }),
+    prisma.payrollSettings.findUnique({
+      where: { companyId },
+      select: { paymentIban: true, accidentRiskCode: true, establishmentInseeCode: true, deathCoverContractRef: true, deathCoverInsurerCode: true, deathCoverDelegateCode: true },
+    }),
     prisma.payrollPeriod.findUniqueOrThrow({ where: { companyId_month: { companyId, month: firstDay } }, select: { accidentRateBp: true, paymentDate: true } }),
     prisma.employmentContract.findMany({
       where: { companyId, id: { in: view.payslips.map((p) => p.contractId) } },
@@ -74,10 +99,12 @@ export async function exportDsn(companyId: string, query: { month: string; test?
         idcc: true,
         endReason: true,
         fixedTermReason: true,
+        withholdingRateId: true,
         employee: { select: { firstName: true, lastName: true, usageName: true, jobTitle: true, employeeNumber: true, nir: true, birthDate: true, birthPlace: true, birthDepartment: true, birthCountry: true, addressLine: true, postalCode: true, city: true } },
       },
     }),
     prisma.dsnFile.count({ where: { companyId, direction: 'export' } }),
+    apprenticeshipBalanceOf(companyId, month),
   ])
   const byId = new Map(contracts.map((c) => [c.id, c]))
 
@@ -85,6 +112,7 @@ export async function exportDsn(companyId: string, query: { month: string; test?
     month,
     paymentDate: calendarDayOf(period.paymentDate),
     test,
+    apprenticeshipBalance,
     orderNumber: exports + 1,
     createdOn: parisIsoDay(new Date()),
     employer: {
@@ -99,6 +127,8 @@ export async function exportDsn(companyId: string, query: { month: string; test?
       paymentIban: settings?.paymentIban ?? null,
       accidentRiskCode: settings?.accidentRiskCode ?? null,
       accidentRateBp: period.accidentRateBp,
+      inseeCode: settings?.establishmentInseeCode ?? null,
+      deathCover: settings ? { contractRef: settings.deathCoverContractRef, insurerCode: settings.deathCoverInsurerCode, delegateCode: settings.deathCoverDelegateCode } : null,
     },
     payslips: view.payslips.map((payslip) => {
       const c = byId.get(payslip.contractId)
@@ -117,6 +147,7 @@ export async function exportDsn(companyId: string, query: { month: string; test?
         idcc: c.idcc,
         endReason: c.endReason,
         fixedTermReason: c.fixedTermReason,
+        withholdingRateId: c.withholdingRateId,
       }
       return { employee, contract, payslip }
     }),
@@ -141,7 +172,7 @@ function paymentOf(individual: ReadIndividual, contract: ReadContract): ReadPaym
 function merge(a: ReadPayment, b: ReadPayment): ReadPayment {
   const out = { ...a, contributions: [...a.contributions, ...b.contributions] }
   for (const key of Object.keys(a) as Array<keyof ReadPayment>) {
-    if (typeof a[key] === 'number' && typeof b[key] === 'number' && key !== 'withholdingRateBp') (out[key] as number) = (a[key] as number) + (b[key] as number)
+    if (typeof a[key] === 'number' && typeof b[key] === 'number' && key !== 'withholdingRateBp' && key !== 'transmittedRateBp') (out[key] as number) = (a[key] as number) + (b[key] as number)
   }
   return out
 }
@@ -335,10 +366,10 @@ export async function importDsn(companyId: string, input: ImportDsnBody): Promis
             fixedTermReason: c.fixedTermReason,
           }
           if (contract) {
-            await tx.employmentContract.update({ where: { id: contract.id }, data: { ...fields, ...(payment?.transmittedRateBp != null ? { withholdingRateBp: payment.transmittedRateBp } : {}) } })
+            await tx.employmentContract.update({ where: { id: contract.id }, data: { ...fields, ...(payment?.transmittedRateBp != null ? { withholdingRateBp: payment.transmittedRateBp, withholdingRateId: payment.transmittedRateId } : {}) } })
           } else {
             contract = await tx.employmentContract.create({
-              data: { companyId, employeeId: employee.id, startDate: isoDateToUtc(c.startDate), monthlyGross: centsToDecimal(monthlyGrossOf(payment, c, month)), withholdingRateBp: payment?.transmittedRateBp ?? null, ...fields },
+              data: { companyId, employeeId: employee.id, startDate: isoDateToUtc(c.startDate), monthlyGross: centsToDecimal(monthlyGrossOf(payment, c, month)), withholdingRateBp: payment?.transmittedRateBp ?? null, withholdingRateId: payment?.transmittedRateBp != null ? payment.transmittedRateId : null, ...fields },
               select: { id: true },
             })
             contractsCreated++

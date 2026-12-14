@@ -60,8 +60,8 @@ mois.
 | Table | Contenu |
 |---|---|
 | `employees` | Identité déclarée en DSN : nom, nom d'usage, prénoms, emploi, matricule, NIR (13 caractères, unique par société), naissance (date, lieu, département, pays), adresse |
-| `employment_contracts` | CDI, CDD ou mandat social (`corporate_officer`), cadre, prévoyance des cadres choisie pour un mandataire (`officerDeathCover`), dates, salaire brut mensuel, part du temps plein, taux de prélèvement, numéro de contrat, statut conventionnel, PCS-ESE, IDCC, motif de recours d'un CDD, motif de fin |
-| `payroll_settings` | Établissement déclaré, contact DSN, SIRET de l'URSSAF et du groupe AGIRC-ARRCO, IBAN prélevé, code risque AT, effectifs des cinq années précédentes |
+| `employment_contracts` | CDI, CDD ou mandat social (`corporate_officer`), cadre, prévoyance des cadres choisie pour un mandataire (`officerDeathCover`), dates, salaire brut mensuel, part du temps plein, taux de prélèvement et identifiant de ce taux dans le compte rendu de la DGFiP (`withholdingRateId`), numéro de contrat, statut conventionnel, PCS-ESE, IDCC, motif de recours d'un CDD, motif de fin |
+| `payroll_settings` | Établissement déclaré et code INSEE de sa commune (`establishmentInseeCode`, versement mobilité), contact DSN, SIRET de l'URSSAF et du groupe AGIRC-ARRCO, IBAN prélevé, code risque AT, contrat de prévoyance des cadres (référence, code de l'organisme, délégataire), effectifs des cinq années précédentes |
 | `payroll_periods` | Mois de paie : source (`kledg` calculé ou `dsn` importé), statut (`open`, `closed`), saisies du mois, date de paiement (`paymentDate`, vide : dernier jour du mois), dernier export de la DSN hors fichier de test (`dsnExportedAt`, effacé quand le mois est recalculé) |
 | `pay_elements` | Éléments variables d'un contrat pour un mois : absences (heures et jours), heures supplémentaires par semaine, prime, avantage en nature, acompte, congés pris, indemnité de fin de CDD due |
 | `payslips` | Bulletin d'un contrat pour un mois : totaux en `Decimal(15,2)` et `detail` (rubriques, lignes avec version et sources, cumuls de l'année, notes) |
@@ -109,9 +109,15 @@ désormais ces bas salaires.
 La taxe d'apprentissage du mois est sa part principale (0,59 %, C. trav.,
 art. L6241-2 ; code individuel DSN 130, « Part principale de la taxe
 d'apprentissage ») : `mainPartCents` de `apprenticeshipTax`. Le solde
-(0,09 %) se paie une fois par an avec la DSN d'avril de l'année suivante ;
-Kledg ne le calcule pas encore et la DSN d'avril le rappelle en
-avertissement. Le taux affiché de la part principale est
+(0,09 %, art. L6241-2, II) se paie une fois par an avec la DSN d'avril de
+l'année suivante : `apprenticeshipBalanceOf` appelle `apprenticeshipTax` sur
+le brut des bulletins de l'année précédente, calculés dans Kledg ou repris
+d'une DSN, avec l'effectif de son dernier mois, et la DSN d'avril déclare
+`declaredBaseCents` sous le CTP 995 et `declaredBalanceCents` en
+cotisation d'établissement (S21.G00.82, code 076, rattachée à l'année
+précédente). Sans bulletin de cette année-là dans Kledg, un avertissement
+le rappelle. Le solde n'entre pas dans l'écriture de paie du mois :
+l'avertissement de l'export demande de le comptabiliser (6333 et 431). Le taux affiché de la part principale est
 `mainPartRatePercent` de `apprenticeshipTax`.
 
 Les cumuls de l'année (`yearToDate` : brut, plafonds, base plafonnée, SMIC
@@ -251,8 +257,14 @@ paiements à l'URSSAF, au groupe AGIRC-ARRCO et à la DGFiP quand un IBAN est
 réglé (S21.G00.20), bordereau URSSAF par CTP avec son qualifiant
 d'assiette (S21.G00.22, 23 : CTP 100 plafonné 921 et déplafonné 920 avec le
 taux AT, 027 dialogue social, 260 CSG et CRDS, 332 ou 236 FNAL, 635 et 430, 772 et 937, 668
-réduction générale, 959 ou 971 formation), puis chaque salarié : individu
-(30), contrat (40), fin de contrat (62), retraite complémentaire (71),
+réduction générale, 959 ou 971 formation, 900 versement mobilité avec son
+taux et le code INSEE de la commune, contrôle CCH-11 de S21.G00.23.006, 995
+solde de la taxe d'apprentissage en avril), adhésion au contrat de
+prévoyance des cadres (15, personnel couvert `01`) et cotisation
+d'établissement du solde de la taxe d'apprentissage (82), dans l'ordre de
+la norme (11, 15, 82, 20, 22), puis chaque salarié : individu
+(30), contrat (40), fin de contrat (62), affiliation à la prévoyance
+d'un cadre couvert (70, liée à l'adhésion), retraite complémentaire (71),
 versement (50) avec rémunérations (51 : types 001, 002, 003, 010 toujours,
 sans heures sauf le type 017 des heures supplémentaires, contrôle SIG-13 de
 S21.G00.51.012) et, pour un contrat en heures, l'activité rattachée au
@@ -260,7 +272,12 @@ type 002 (53 : `01` heures rémunérées, `02` absence non rémunérée,
 obligatoire selon le contrôle CCH-15 de S21.G00.40.011), primes (52), avantages en nature (54), heures
 supplémentaires exonérées et montant net social (58 types 01 et 03, ce
 dernier obligatoire selon le contrôle CCH-14 de S21.G00.58.003), bases
-(78) et cotisations individuelles (81, taux à deux ou trois décimales). Le
+(78) et cotisations individuelles (81, taux à deux ou trois décimales ;
+versement mobilité en base 57 et code 081 avec la commune ; prévoyance en
+base 31 à 0.00 liée à l'affiliation et code 059 avec son seul montant). Le
+taux de prélèvement transmis par la DGFiP porte son identifiant (50.008,
+obligatoire avec le type 01 selon le contrôle CCH-11), saisi sur le
+contrat ou repris d'une DSN importée. Le
 fichier compte ses lignes en S90.
 
 L'échéance de la DSN du mois (`dsnDeadline`, CSS, art. R133-14 et R243-6)
@@ -271,12 +288,15 @@ la paie est réputée versée dans le mois ; payée le mois suivant, l'échéanc
 de 50 salariés et plus passe au 15.
 
 Ce qui manque à la DSN est refusé avec la liste en français (SIRET,
-contact, code risque AT, NIR, naissance, PCS-ESE, motif de recours). Ce que
-Kledg n'écrit pas encore revient en avertissements, dans l'en-tête
-`X-Dsn-Warnings` de la réponse et sous le bouton : répartition des cotisations maladie et allocations
-familiales entre les codes 075 et 907, 074 et 102, identifiant du taux de
-prélèvement (50.008), prévoyance (blocs 15 et 70), paiements sans IBAN. Le
-versement mobilité (code INSEE de la commune) bloque l'export. Kledg ne
+contact, code risque AT, code INSEE de la commune quand un versement
+mobilité est dû, contrat et organisme de prévoyance quand un cadre est
+couvert, NIR, naissance, PCS-ESE, motif de recours, identifiant d'un taux
+de prélèvement transmis). Ce que Kledg n'écrit pas encore revient en
+avertissements, dans l'en-tête `X-Dsn-Warnings` de la réponse et sous le
+bouton : répartition des cotisations maladie et allocations familiales
+entre les codes 075 et 907, 074 et 102, versement à l'organisme de
+prévoyance, solde de la taxe d'apprentissage à comptabiliser, paiements
+sans IBAN. Kledg ne
 dépose pas la DSN : elle se contrôle avec DSN-val puis se dépose sur
 net-entreprises.fr.
 
@@ -336,8 +356,9 @@ en mode validation.
 - minima et méthodes des conventions collectives ;
 - sorties : solde de tout compte, attestation France Travail, DSN
   d'événement ;
-- DSN : prévoyance, versement mobilité, DSN annule et
-  remplace, fractions.
+- DSN : versement mobilité additionnel ou de plusieurs communes, paiement
+  à l'organisme de prévoyance (blocs 20 et 55), DSN annule et remplace,
+  fractions.
 
 ## Règles manquantes dans `@kledg/law`
 

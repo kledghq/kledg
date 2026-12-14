@@ -112,6 +112,7 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
   const [gross, setGross] = React.useState<number | null>(contract ? contract.monthlyGrossCents : null)
   const [share, setShare] = React.useState(contract ? String(Math.round(contract.workingTimeShare * 100)) : '100')
   const [withholding, setWithholding] = React.useState(contract?.withholdingRateBp === null || !contract ? '' : rateInput(contract.withholdingRateBp))
+  const [rateId, setRateId] = React.useState(contract?.withholdingRateId ?? '')
   const [executive, setExecutive] = React.useState(contract?.executive ?? false)
   const [deathCover, setDeathCover] = React.useState(contract?.officerDeathCover ?? false)
   const [idcc, setIdcc] = React.useState(contract?.idcc ?? '')
@@ -141,6 +142,7 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
               monthlyGrossCents: gross ?? 0,
               workingTimeShare: sharePercent / 100,
               withholdingRateBp,
+              withholdingRateId: withholdingRateBp === null ? null : orNull(rateId),
               idcc: orNull(idcc),
               pcsEse: orNull(pcsEse),
               conventionalStatus: orNull(status),
@@ -182,6 +184,11 @@ function EditEmployeeDialog({ url, employee, onClose, onSaved }: { url: string; 
               <Field label="Taux de prélèvement à la source" htmlFor="edit-pas" optional hint="Vide : taux neutre.">
                 <Input id="edit-pas" inputMode="decimal" value={withholding} onChange={(e) => setWithholding(e.target.value)} />
               </Field>
+              {withholding.trim() === '' ? null : (
+                <Field label="Identifiant du taux" htmlFor="edit-pas-id" optional hint="Sur le compte rendu de la DGFiP qui transmet le taux. Requis pour la DSN.">
+                  <Input id="edit-pas-id" inputMode="numeric" value={rateId} onChange={(e) => setRateId(e.target.value)} />
+                </Field>
+              )}
               <Field label="IDCC" htmlFor="edit-idcc" optional hint="9999 sans convention collective.">
                 <Input id="edit-idcc" value={idcc} onChange={(e) => setIdcc(e.target.value)} />
               </Field>

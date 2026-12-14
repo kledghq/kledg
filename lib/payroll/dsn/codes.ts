@@ -69,7 +69,7 @@ export const CONTRACT = {
 /** S21.G00.71.002 (CT, AA): régime unifié AGIRC-ARRCO. */
 export const PENSION_SCHEME = 'RUAA'
 
-/** S21.G00.50.007 (CT): 01 rate sent by the DGFiP, 13 barème mensuel métropole (the neutral rate). */
+/** S21.G00.50.007 (CT): 01 rate sent by the DGFiP, 13 barème mensuel métropole (the neutral rate); with 01 the identifier of the rate (.008) is required (CCH-11), the one the DGFiP's compte rendu gives. */
 export const WITHHOLDING_TYPE = { transmitted: '01', grid: '13' } as const
 
 /** S21.G00.51.011 (CT): types required on every payment (001, 002, 003, 010; 0.00 when nil) and overtime. */
@@ -91,8 +91,8 @@ export const BENEFIT_IN_KIND = '06'
 /** S21.G00.58.003 (CT): 01 heures supplémentaires exonérées fiscalement, 03 montant net social. */
 export const NET_ELEMENT = { exemptOvertime: '01', netSocial: '03' } as const
 
-/** S21.G00.78.001 (CT): bases. */
-export const BASE = { capped: '02', uncapped: '03', csg: '04', forfaitSocial: '05', unemployment: '07' } as const
+/** S21.G00.78.001 (CT): bases; 31 éléments de cotisation prévoyance (its 78.004 is always 0.00, CCH-11), 57 assiette du versement mobilité. */
+export const BASE = { capped: '02', uncapped: '03', csg: '04', forfaitSocial: '05', unemployment: '07', deathCover: '31', mobility: '57' } as const
 
 /** S21.G00.23.002 (CT): qualifiant d'assiette, 921 plafonnée, 920 autre assiette. */
 export const QUALIFIER = { capped: '921', other: '920' } as const
@@ -110,6 +110,8 @@ export interface UrssafCode {
   base: string
   individual: string
   deduction?: boolean
+  /** Declared by commune, with its rate and INSEE code (S21.G00.23.003 and .006, S21.G00.81.005): the versement mobilité. */
+  byCommune?: boolean
 }
 
 export const URSSAF_CODES: Record<string, UrssafCode[]> = {
@@ -137,6 +139,8 @@ export const URSSAF_CODES: Record<string, UrssafCode[]> = {
   'formation-moins-11': [{ ctp: '959', qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '128' }],
   'formation-11': [{ ctp: '971', qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '128' }],
   'taxe-apprentissage': [{ ctp: '992', qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '130' }],
+  // CTP 900, base 57, individual code 081 with the INSEE code of the commune (DIDA; CCH-11 of S21.G00.23.006).
+  'versement-mobilite': [{ ctp: '900', qualifier: QUALIFIER.other, base: BASE.mobility, individual: '081', byCommune: true }],
   'cpf-cdd': [{ ctp: '987', qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '129' }],
   'reduction-generale-urssaf': [{ ctp: '668', qualifier: QUALIFIER.capped, base: BASE.uncapped, individual: '018', deduction: true }],
   'reduction-salariale-hs': [{ ctp: '003', qualifier: QUALIFIER.capped, base: BASE.uncapped, individual: '114', deduction: true }],
@@ -148,6 +152,21 @@ export const PENSION_CODES = { contribution: '131', apec: '132', reduction: '106
 
 /** S21.G00.20 (CT): DGFiP for the prélèvement à la source, payment mode 05 prélèvement SEPA. */
 export const PAYMENT = { dgfip: 'DGFIP', dgfipEntity: 'DGFIP_PAS', sepa: '05' } as const
+
+/**
+ * Solde of the taxe d'apprentissage of the previous year, declared once with the DSN of April (DIDA, CTP 995 "Solde
+ * de la TA (versement libératoire)"): its base on the bordereau (S21.G00.23.004, qualifiant 920) and its amount as a
+ * cotisation établissement (S21.G00.82, code 076 "Solde de la taxe d'apprentissage versé en numéraire", référence the
+ * SIRET of the URSSAF).
+ */
+export const APPRENTICESHIP_BALANCE = { ctp: '995', establishmentCode: '076' } as const
+
+/**
+ * Prévoyance (CT, S21.G00.15, S21.G00.70, S21.G00.78 and S21.G00.81): one adhésion of the establishment to the
+ * death-cover contract, with personnel couvert 01; one affiliation of each covered contract, both identified by 1 in
+ * the message; the contribution under base 31 (amount 0.00) as individual code 059, without organism nor base.
+ */
+export const DEATH_COVER = { covered: '01', adhesionId: '1', affiliationId: '1', individual: '059' } as const
 
 /** S21.G00.62.002 (CT): 031 fin de CDD. */
 export const END_OF_FIXED_TERM = '031'

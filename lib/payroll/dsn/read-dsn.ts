@@ -76,6 +76,8 @@ export interface ReadPayment {
   withholdingCents: number
   /** The rate sent by the DGFiP (S21.G00.50.007 = 01), else null. */
   transmittedRateBp: number | null
+  /** Identifier of the transmitted rate (S21.G00.50.008), when the DGFiP sent one. */
+  transmittedRateId: string | null
   withholdingRateBp: number
   contributions: ReadContribution[]
 }
@@ -129,6 +131,7 @@ function emptyPayment(): ReadPayment {
     netPayCents: 0,
     withholdingCents: 0,
     transmittedRateBp: null,
+    transmittedRateId: null,
     withholdingRateBp: 0,
     contributions: [],
   }
@@ -226,6 +229,8 @@ export function readDsn(content: string): ReadDsn {
         payment.netPayCents = amount(v['004'])
         payment.withholdingRateBp = rateBp(v['006']) ?? 0
         payment.transmittedRateBp = v['007'] === WITHHOLDING_TYPE.transmitted ? payment.withholdingRateBp : null
+        // 0 and -1 are not identifiers of a rate (CT, S21.G00.50.008).
+        payment.transmittedRateId = v['007'] === WITHHOLDING_TYPE.transmitted && /^[1-9][0-9]{0,17}$/.test(v['008'] ?? '') ? (v['008'] as string) : null
         payment.withholdingCents = amount(v['009'])
         individual.payments.push(payment)
         base = null

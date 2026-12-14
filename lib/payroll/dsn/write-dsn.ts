@@ -16,7 +16,7 @@ import { ValidationError } from '@/lib/accounting/errors'
 import { lastDayOfMonth } from '@/lib/utils/date'
 import type { ContractKind, PayslipLine } from '../compute-payslip'
 import type { PayslipView } from '../pay-period.service'
-import { ACTIVITY, BASE, BENEFIT_IN_KIND, BONUS, CONTACT_TYPE, CONTRACT, DECLARATION, END_OF_FIXED_TERM, NET_ELEMENT, NORM_BY_YEAR, PAYMENT, PENSION_CODES, PENSION_SCHEME, QUALIFIER, REMUNERATION, SENDING, SOFTWARE, URSSAF_CODES, WITHHOLDING_TYPE, type UrssafCode } from './codes'
+import { ACTIVITY, APPRENTICESHIP_BALANCE, BASE, BENEFIT_IN_KIND, BONUS, CONTACT_TYPE, CONTRACT, DEATH_COVER, DECLARATION, END_OF_FIXED_TERM, NET_ELEMENT, NORM_BY_YEAR, PAYMENT, PENSION_CODES, PENSION_SCHEME, QUALIFIER, REMUNERATION, SENDING, SOFTWARE, URSSAF_CODES, WITHHOLDING_TYPE, type UrssafCode } from './codes'
 import { dsnAmount, dsnDate, dsnRate, serializeDsn, type DsnRubric } from './format'
 
 export interface DsnAddress {
@@ -38,6 +38,10 @@ export interface DsnEmployer {
   paymentIban: string | null
   accidentRiskCode: string | null
   accidentRateBp: number | null
+  /** INSEE code of the commune of the establishment, for the versement mobilité. */
+  inseeCode?: string | null
+  /** The death-cover contract of cadres (S21.G00.15). */
+  deathCover?: { contractRef: string | null; insurerCode: string | null; delegateCode: string | null } | null
 }
 
 export interface DsnEmployee {
@@ -69,6 +73,8 @@ export interface DsnContract {
   idcc: string | null
   endReason: string | null
   fixedTermReason: string | null
+  /** Identifier of the withholding rate sent by the DGFiP (S21.G00.50.008). */
+  withholdingRateId?: string | null
 }
 
 export interface DsnInput {
@@ -81,6 +87,8 @@ export interface DsnInput {
   /** Day the file is made, yyyy-mm-dd. */
   createdOn: string
   employer: DsnEmployer
+  /** Solde of the taxe d'apprentissage of the previous year, as @kledg/law gives it (declared base and amount), for the DSN of April. */
+  apprenticeshipBalance?: { year: number; baseCents: number; amountCents: number } | null
   payslips: Array<{ employee: DsnEmployee; contract: DsnContract; payslip: PayslipView }>
 }
 
@@ -130,6 +138,9 @@ function urssafCodes(line: PayslipLine): UrssafCode[] | null {
   return URSSAF_CODES[line.key] ?? null
 }
 
+/** The withholding rate applied is one the DGFiP sent (not the neutral grid). */
+const transmittedRate = (payslip: PayslipView) => payslip.withholdingRateBp !== null && !payslip.notes.some((n) => n.includes('taux neutre'))
+
 /** What the DSN needs and is missing, by person: a French 400 listing it. */
 function checkInput(input: DsnInput) {
   const missing: string[] = []
@@ -139,6 +150,9 @@ function checkInput(input: DsnInput) {
   if (!e.contact.name || !e.contact.email || !e.contact.phone) missing.push('le nom, l’e-mail et le téléphone du contact DSN')
   if (!e.urssafId) missing.push('le SIRET de l’URSSAF')
   if (!e.accidentRiskCode) missing.push('le code risque accident du travail')
+  const lines = input.payslips.flatMap((p) => p.payslip.lines)
+  if (lines.some((l) => l.key === 'versement-mobilite') && !e.inseeCode) missing.push('le code INSEE de la commune de l’établissement, pour le versement mobilité (réglages de la paie)')
+  if (lines.some((l) => l.collector === 'prevoyance') && (!e.deathCover?.contractRef || !e.deathCover.insurerCode)) missing.push('la référence du contrat de prévoyance des cadres et le code de l’organisme assureur (réglages de la paie)')
   for (const { employee: p, contract: c, payslip } of input.payslips) {
     const who = `${p.firstName} ${p.lastName}`
     const lacks = [
@@ -150,10 +164,10 @@ function checkInput(input: DsnInput) {
       !c.pcsEse && 'PCS-ESE',
       c.kind === 'fixed_term' && !c.fixedTermReason && 'motif de recours du CDD',
       c.endDate && c.endDate.startsWith(input.month) && c.kind !== 'fixed_term' && !c.endReason && (c.kind === 'corporate_officer' ? 'motif de fin du mandat' : 'motif de fin du contrat'),
+      transmittedRate(payslip) && !c.withholdingRateId && 'identifiant du taux de prélèvement à la source (compte rendu de la DGFiP)',
     ].filter(Boolean)
     if (lacks.length) missing.push(`${who} : ${lacks.join(', ')}`)
     if (payslip.source !== 'kledg') missing.push(`${who} : bulletin importé d’une DSN, qui ne se déclare pas de nouveau`)
-    if (payslip.lines.some((l) => l.key === 'versement-mobilite')) missing.push(`${who} : versement mobilité, que la DSN de Kledg ne déclare pas encore (code INSEE de la commune)`)
   }
   if (missing.length) throw new ValidationError(`La DSN ne peut pas être produite. À renseigner : ${missing.join(' ; ')}.`)
 }
@@ -200,13 +214,24 @@ export function writeDsn(input: DsnInput): DsnOutput {
 
   // Amounts due to each collector.
   const allLines = input.payslips.flatMap((p) => p.payslip.lines)
-  const urssafTotalCents = sumOf(allLines.filter((l) => l.collector === 'urssaf').map((l) => l.employeeCents + l.employerCents))
+  // The solde of the taxe d'apprentissage of the previous year is declared with the DSN of April (C. trav. art. L6241-2, II).
+  const balance = input.month.endsWith('-04') ? (input.apprenticeshipBalance ?? null) : null
+  const urssafTotalCents = sumOf(allLines.filter((l) => l.collector === 'urssaf').map((l) => l.employeeCents + l.employerCents)) + (balance?.amountCents ?? 0)
   const pensionTotalCents = sumOf(allLines.filter((l) => l.collector === 'retraite').map((l) => l.employeeCents + l.employerCents))
   const withholdingTotalCents = sumOf(input.payslips.map((p) => p.payslip.withholdingCents))
-  // The solde of the taxe d'apprentissage of the previous year is declared with the DSN of April (C. trav. art. L6241-2).
-  if (input.month.endsWith('-04') && allLines.some((l) => l.key === 'taxe-apprentissage')) warnings.push('Taxe d’apprentissage : le solde de l’année précédente (0,09 % de la masse salariale) se déclare avec cette DSN d’avril, et Kledg ne le calcule pas encore.')
+  if (input.month.endsWith('-04') && !balance && allLines.some((l) => l.key === 'taxe-apprentissage')) warnings.push(`Taxe d’apprentissage : aucun bulletin de ${Number(input.month.slice(0, 4)) - 1} dans Kledg, le solde de cette année-là (0,09 % de la masse salariale) n’est pas déclaré ; importez ses DSN ou déclarez-le vous-même.`)
+  if (balance) warnings.push(`Taxe d’apprentissage : le solde de ${balance.year} (${dsnAmount(balance.amountCents).replace('.', ',')} €) est déclaré dans cette DSN ; il n’est pas dans l’écriture de paie du mois, comptabilisez-le (6333 et 431).`)
   if (allLines.some((l) => l.key === 'maladie' || l.key === 'allocations-familiales')) warnings.push('Maladie et allocations familiales : le bordereau déclare les assiettes des CTP 635 et 430, mais chaque salarié porte la cotisation entière sous les codes 075 et 074 ; vérifiez avec DSN-val la répartition avec les codes 907 et 102.')
-  if (allLines.some((l) => l.collector === 'prevoyance')) warnings.push('Prévoyance des cadres : l’affiliation au contrat de prévoyance (blocs S21.G00.15 et S21.G00.70) et son versement ne sont pas écrits ; ajoutez-les avec votre organisme.')
+
+  // Adhésion to the death-cover contract (S21.G00.15), when a payslip of the month carries it.
+  const deathCover = allLines.some((l) => l.collector === 'prevoyance') ? (e.deathCover ?? null) : null
+  if (deathCover) {
+    put('S21.G00.15', [['001', latin1(deathCover.contractRef as string, 30)], ['002', deathCover.insurerCode], ['003', deathCover.delegateCode], ['004', DEATH_COVER.covered], ['005', DEATH_COVER.adhesionId]])
+    warnings.push('Prévoyance des cadres : la DSN déclare l’affiliation et la cotisation ; le versement à l’organisme assureur reste à faire selon votre contrat.')
+  }
+
+  // Cotisation établissement (S21.G00.82): the solde of the taxe d'apprentissage, attached to the previous year.
+  if (balance) put('S21.G00.82', [['001', dsnAmount(balance.amountCents)], ['002', APPRENTICESHIP_BALANCE.establishmentCode], ['003', dsnDate(`${balance.year}-01-01`)], ['004', dsnDate(`${balance.year}-12-31`)], ['005', e.urssafId]])
 
   // Payments (S21.G00.20), when an IBAN is given.
   if (e.paymentIban) {
@@ -222,11 +247,12 @@ export function writeDsn(input: DsnInput): DsnOutput {
 
   // URSSAF bordereau (S21.G00.22) and its contributions by CTP (S21.G00.23).
   put('S21.G00.22', [['001', e.urssafId], ['003', first], ['004', last], ['005', dsnAmount(urssafTotalCents)]])
-  type Aggregate = { ctp: string; qualifier: string; deduction: boolean; baseCents: number; amountCents: number }
+  type Aggregate = { ctp: string; qualifier: string; deduction: boolean; baseCents: number; amountCents: number; rateBp: number | null; commune: string | null }
   const aggregates = new Map<string, Aggregate>()
-  const aggregate = (code: UrssafCode, baseCents: number, amountCents: number) => {
-    const key = `${code.ctp}-${code.qualifier}`
-    const a = aggregates.get(key) ?? { ctp: code.ctp, qualifier: code.qualifier, deduction: code.deduction ?? false, baseCents: 0, amountCents: 0 }
+  const aggregate = (code: UrssafCode, baseCents: number, amountCents: number, rateBp: number | null = null) => {
+    // The versement mobilité is declared by commune and rate (DIDA, CTP 900); the establishment has one commune.
+    const key = code.byCommune ? `${code.ctp}-${code.qualifier}-${rateBp}` : `${code.ctp}-${code.qualifier}`
+    const a = aggregates.get(key) ?? { ctp: code.ctp, qualifier: code.qualifier, deduction: code.deduction ?? false, baseCents: 0, amountCents: 0, rateBp: code.byCommune ? rateBp : null, commune: code.byCommune ? (e.inseeCode ?? null) : null }
     a.baseCents += baseCents
     a.amountCents += amountCents
     aggregates.set(key, a)
@@ -244,17 +270,18 @@ export function writeDsn(input: DsnInput): DsnOutput {
         // CSG and CRDS share CTP 260 and its base, counted once.
         const base = seen.has(key) ? 0 : (line.baseCents ?? 0)
         seen.add(key)
-        aggregate(code, code.deduction ? 0 : base, line.employeeCents + line.employerCents)
+        aggregate(code, code.deduction ? 0 : base, line.employeeCents + line.employerCents, line.employerRateBp)
       }
     }
   }
+  if (balance) aggregate({ ctp: APPRENTICESHIP_BALANCE.ctp, qualifier: QUALIFIER.other, base: BASE.uncapped, individual: '' }, balance.baseCents, balance.amountCents)
   for (const a of [...aggregates.values()].sort((x, y) => x.ctp.localeCompare(y.ctp) || y.qualifier.localeCompare(x.qualifier))) {
     if (a.deduction) {
       if (a.amountCents !== 0) put('S21.G00.23', [['001', a.ctp], ['002', a.qualifier], ['005', dsnAmount(Math.abs(a.amountCents))]])
       continue
     }
-    const rate = a.ctp === '100' && a.qualifier === QUALIFIER.other && e.accidentRateBp !== null ? dsnRate(e.accidentRateBp) : null
-    put('S21.G00.23', [['001', a.ctp], ['002', a.qualifier], ['003', rate], ['004', dsnAmount(a.baseCents)]])
+    const rate = a.ctp === '100' && a.qualifier === QUALIFIER.other && e.accidentRateBp !== null ? dsnRate(e.accidentRateBp) : a.rateBp !== null ? dsnRate(a.rateBp) : null
+    put('S21.G00.23', [['001', a.ctp], ['002', a.qualifier], ['003', rate], ['004', dsnAmount(a.baseCents)], ['006', a.commune]])
   }
 
   // Individuals (S21.G00.30) with their contract (40, 62, 71) and payment (50 and below).
@@ -314,21 +341,23 @@ export function writeDsn(input: DsnInput): DsnOutput {
     if (c.endDate && c.endDate >= monthStart && c.endDate <= monthEnd) {
       put('S21.G00.62', [['001', dsnDate(c.endDate)], ['002', c.endReason ?? END_OF_FIXED_TERM]])
     }
+    // Affiliation of the contract to the death-cover contract (S21.G00.70), linked to the adhésion.
+    const cover = payslip.lines.find((l) => l.collector === 'prevoyance')
+    if (cover && deathCover) put('S21.G00.70', [['012', DEATH_COVER.affiliationId], ['013', DEATH_COVER.adhesionId]])
     put('S21.G00.71', [['002', PENSION_SCHEME]])
 
     // Payment of the month.
-    const transmitted = payslip.withholdingRateBp !== null && !payslip.notes.some((n) => n.includes('taux neutre'))
+    const transmitted = transmittedRate(payslip)
     put('S21.G00.50', [
       ['001', input.paymentDate ? dsnDate(input.paymentDate) : last],
       ['002', dsnAmount(payslip.taxableCents)],
       ['004', dsnAmount(payslip.netPayCents)],
       ['006', dsnRate(payslip.withholdingRateBp ?? 0)],
       ['007', transmitted ? WITHHOLDING_TYPE.transmitted : WITHHOLDING_TYPE.grid],
-      ['008', transmitted ? '0' : null],
+      ['008', transmitted ? c.withholdingRateId : null],
       ['009', dsnAmount(payslip.withholdingCents)],
       ['013', dsnAmount(payslip.taxableCents)],
     ])
-    if (transmitted) warnings.push(`${p.firstName} ${p.lastName} : identifiant du taux de prélèvement transmis (S21.G00.50.008) déclaré à 0 ; reportez celui du compte rendu de la DGFiP.`)
 
     const item = (key: string) => sumOf(payslip.items.filter((i) => i.key === key).map((i) => i.amountCents))
     const basePay = item('salaire-base') + item('remuneration-mandat') + item('absence')
@@ -364,17 +393,18 @@ export function writeDsn(input: DsnInput): DsnOutput {
       [BASE.csg, line('csg-deductible')?.baseCents ?? null],
       [BASE.unemployment, line('chomage')?.baseCents ?? null],
       [BASE.forfaitSocial, line('forfait-social')?.baseCents ?? null],
+      [BASE.mobility, line('versement-mobilite')?.baseCents ?? null],
     ]
     for (const [base, amount] of bases) {
       if (amount === null) continue
       put('S21.G00.78', [['001', base], ['002', dsnDate(from)], ['003', dsnDate(to)], ['004', dsnAmount(amount)], ['006', number]])
       for (const l of payslip.lines) {
-        const individual = (code: string, organism: string | null, rateBp: number | null, amountCents: number) =>
-          put('S21.G00.81', [['001', code], ['002', organism], ['003', l.baseCents === null ? null : dsnAmount(l.baseCents)], ['004', dsnAmount(amountCents)], ['007', rateBp === null ? null : dsnRate(rateBp)]])
+        const individual = (code: string, organism: string | null, rateBp: number | null, amountCents: number, commune: string | null = null) =>
+          put('S21.G00.81', [['001', code], ['002', organism], ['003', l.baseCents === null ? null : dsnAmount(l.baseCents)], ['004', dsnAmount(amountCents)], ['005', commune], ['007', rateBp === null ? null : dsnRate(rateBp)]])
         const codes = urssafCodes(l)
         if (codes && codes[0].base === base) {
           const rate = l.employeeRateBp !== null && l.employerRateBp !== null ? l.employeeRateBp + l.employerRateBp : (l.employerRateBp ?? l.employeeRateBp)
-          individual(codes[0].individual, e.urssafId, codes[0].deduction ? null : rate, l.employeeCents + l.employerCents)
+          individual(codes[0].individual, e.urssafId, codes[0].deduction ? null : rate, l.employeeCents + l.employerCents, codes[0].byCommune ? (e.inseeCode ?? null) : null)
         }
         if (l.collector === 'retraite') {
           const t1 = l.key.endsWith('-t1')
@@ -382,6 +412,12 @@ export function writeDsn(input: DsnInput): DsnOutput {
           if ((t1 ? BASE.capped : BASE.uncapped) === base) individual(code, null, null, l.employeeCents + l.employerCents)
         }
       }
+    }
+    // The death-cover contribution: base 31 at 0.00 linked to the affiliation, and code 059 with the amount only
+    // (CCH-11 of S21.G00.78.004 and of S21.G00.78.005, CCH-12 of S21.G00.81.002 and .003, CCH-11 of .004).
+    if (cover && deathCover) {
+      put('S21.G00.78', [['001', BASE.deathCover], ['002', dsnDate(from)], ['003', dsnDate(to)], ['004', dsnAmount(0)], ['005', DEATH_COVER.affiliationId], ['006', number]])
+      put('S21.G00.81', [['001', DEATH_COVER.individual], ['004', dsnAmount(cover.employeeCents + cover.employerCents)]])
     }
   }
 
