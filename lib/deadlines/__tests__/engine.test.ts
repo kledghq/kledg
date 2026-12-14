@@ -1,5 +1,6 @@
 import { newCa3RuleOn, liasseLegalDate as lawLiasseLegalDate } from '../engine'
 import { importVatFilingDay, importVatFiledOn24th } from '../vat-filing-day'
+import { delayExpiry } from '@kledg/law'
 /**
  * Deadline engine (lib/deadlines/engine.ts). Each rule is checked against its
  * source, verified on 4 October 2026:
@@ -95,6 +96,16 @@ describe('date helpers', () => {
     expect(addMonthsEom('2026-03-31', 3)).toBe('2026-06-30')
     expect(addMonthsEom('2026-01-15', 1)).toBe('2026-02-15')
     expect(addMonthsEom('2026-01-30', 1)).toBe('2026-02-28')
+  })
+
+  it('counts from another day as Code de procédure civile art. 641 does (delayExpiry of @kledg/law)', () => {
+    for (const [from, months] of [['2026-01-15', 1], ['2026-01-30', 1], ['2024-01-29', 1], ['2026-08-30', 6], ['2026-05-10', 0]] as const) {
+      const law = delayExpiry({ from, months })
+      expect(law.applicable).toBe(true)
+      if (law.applicable) expect(addMonthsEom(from, months)).toBe(law.expiresOn)
+    }
+    expect(addMonthsEom('2024-01-29', 1)).toBe('2024-02-29')
+    expect(addMonthsEom('2026-03-15', -2)).toBe('2026-01-15')
   })
 
   it('finds the second business day after 1 May (CGI art. 223: 5 May 2026, 4 May 2027)', () => {
@@ -1033,5 +1044,18 @@ describe('closing of the periods (PCG art. 1031-4, periodClosingDeadline)', () =
     expect(closings[0]).toMatchObject({ label: 'Clôture de la période de mars 2026', date: '2026-04-30' })
     // February 2027 closes by the end of the last period, 14 March 2027
     expect(closings.at(-1)).toMatchObject({ label: 'Clôture de la période de février 2027', date: '2027-03-14' })
+  })
+})
+
+describe('figures of the summaries from @kledg/law', () => {
+  it('quotes the delays and fines the law functions give (CGI 223, 1668, 1736, 1738, ann. III 369; C. com. L223-26, L232-22, L225-248)', () => {
+    expect(RULES['is-solde'].summary).toMatch(/au plus tard le 15 du quatrième mois qui suit la clôture/)
+    expect(RULES.liasse.summary).toMatch(/dans les trois mois de la clôture, et le deuxième jour ouvré qui suit le 1er mai.*dernier jour du troisième mois/)
+    expect(RULES.approbation.summary).toMatch(/dans les six mois de la clôture, sauf prolongation/)
+    expect(RULES['depot-comptes'].summary).toMatch(/dans le mois qui suit l'approbation, ou dans les deux mois en cas de dépôt par voie électronique/)
+    expect(RULES['capitaux-propres-decision'].summary).toMatch(/dans les quatre mois qui suivent l'approbation/)
+    expect(RULES['capitaux-propres-reduction'].summary).toMatch(/dépasse 1 % du total du bilan.*clôture du deuxième exercice suivant cette échéance/)
+    expect(RULES.das2.summary).toMatch(/amende de 15 € par bénéficiaire.*amende de 50 % de leur montant/)
+    expect(RULES['ts-2502'].summary).toMatch(/au plus tard le 15 janvier.*dans les soixante jours\u00a0; après le décès de l'employeur, dans les six mois/)
   })
 })

@@ -30,6 +30,7 @@
 
 import {
   ca3Periodicity,
+  delayExpiry,
   simplifiedRegimeAdditionalPeriod,
   simplifiedRegimeFirstPeriod,
   simplifiedRegimeFiling,
@@ -416,16 +417,24 @@ function shiftMonth(y: number, m: number, months: number): [number, number] {
 }
 
 /**
- * The day `months` months after `day`. The last day of a month gives the
- * last day of the target month (28/02 + 3 months: 31/05, 30/06 + 6: 31/12),
- * how "dans les trois mois" and "dans les six mois" of a month-end closing
- * are read; another day keeps its number, capped at the month's end.
+ * The day `months` months after `day`. Another day than the last of its
+ * month ends on the same day of the target month, else on its last day
+ * (Code de procédure civile art. 641, @kledg/law `delayExpiry`). The last
+ * day of a month gives the last day of the target month (28/02 + 3 months:
+ * 31/05, 30/06 + 6: 31/12): how "dans les trois mois" and "dans les six
+ * mois" of a month-end closing are read, as the rules of @kledg/law that
+ * count from a closing do (accountsApprovalDeadline), and how Kledg counts
+ * twelve-month exercices; art. 641 would end 30/06 + 6 on 30/12. Counting
+ * backwards (negative months) mirrors the same reading.
  */
-// LAW-MISSING: a delay in months ends on the day of the last month with the same number, else on the last day of that month, Code de procédure civile art. 641 (Kledg reads a month-end closing as ending each month on its last day)
 export function addMonthsEom(day: string, months: number): string {
+  const endOfMonth = dayOf(day) === lastDayOfMonth(yearOf(day), monthOf(day))
+  if (!endOfMonth && months >= 0) {
+    const law = delayExpiry({ from: day, months })
+    if (law.applicable) return law.expiresOn
+  }
   const [y, m] = shiftMonth(yearOf(day), monthOf(day), months)
   const last = lastDayOfMonth(y, m)
-  const endOfMonth = dayOf(day) === lastDayOfMonth(yearOf(day), monthOf(day))
   return isoOf(y, m, endOfMonth ? last : Math.min(dayOf(day), last))
 }
 

@@ -30,10 +30,11 @@ import {
 import { isoDateToUtc } from '@/lib/utils/date'
 import { legalIdentifierTaken, SIRET_TAKEN_MESSAGE } from './identifiers'
 import { optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
-import { hasSiretForm } from '@/lib/tiers/identifiers'
+import { hasSiretForm, sireneFormMessages } from '@/lib/tiers/identifiers'
 
 export const ESTABLISHMENT_NOT_FOUND_MESSAGE = 'Établissement introuvable'
-const SIRET_FORMAT_MESSAGE = 'Le SIRET doit contenir exactement 14 chiffres'
+/** C. com. R123-221: the digits of a SIRET (sireneNumberLengths of @kledg/law, read today). */
+const SIRET_FORMAT_MESSAGE = sireneFormMessages().siret
 
 /** Address id from a form: '' and null detach the address. */
 const addressId = z

@@ -7,6 +7,7 @@
 import { readFileSync } from 'fs'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { fecFieldSpec } from '@kledg/law'
 import { buildFec, entriesWithoutPieceReference, fecEntriesOfYear, fecRecords, sortFecEntries } from '../export'
 import { fecComplianceReport } from '../export-fec.service'
 import { FEC_FIELDS, fecFileName, isOpeningJournal, normalizeSiren, sanitizeFecField } from '../format'
@@ -51,7 +52,11 @@ describe('FEC export', () => {
     const content = buildFec(GOLDEN_LEDGER)
     const rows = content.split('\r\n')
     expect(rows.pop()).toBe('') // every record ends with CR/LF
-    expect(rows[0]).toBe(FEC_FIELDS.join('\t'))
+    // The header is the fields of LPF art. A47 A-1 as @kledg/law lists them (fecFieldSpec), Kledg's record type matching them
+    const spec = fecFieldSpec({ asOf: '2025-12-31' })
+    if (!spec.applicable) throw new Error('No version of LPF art. A47 A-1 on 2025-12-31')
+    expect(rows[0]).toBe(spec.fields.map((f) => f.name).join('\t'))
+    expect(spec.fields.map((f) => f.name)).toEqual([...FEC_FIELDS])
     for (const row of rows) expect(row.split('\t')).toHaveLength(18)
     expect(content).not.toMatch(/[^\r]\n/)
   })
