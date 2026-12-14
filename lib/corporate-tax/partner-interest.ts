@@ -8,10 +8,13 @@
  * ans", and only when the capital is fully paid up (second paragraph).
  * `partnerInterestLimit` of @kledg/law. Pure, server side.
  *
- * Inputs the books cannot tell, typed on the worksheet: the average of the
- * sums left with the company over the exercice, and the limit rate of the
- * exercice (the administration publishes it each quarter, by closing
- * date). The interest is the debit balance of 6615. The sums are taken as
+ * The average of the sums left with the company over the exercice comes
+ * from the books: the credit balance of the partners' current accounts
+ * (455, `currentAccountAccounts`, PCG art. 1214-45) day by day, opening
+ * included, averaged over the days of the exercice (a debit balance counts
+ * as nothing left); the user may type another average. The limit rate of
+ * the exercice is typed (the administration publishes it each quarter, by
+ * closing date; LAW-MISSING in law-missing.ts). The interest is the debit balance of 6615. The sums are taken as
  * lent for the whole exercice: its months over twelve, or its days over
  * 365. The capital is the answer of the reduced rate question; when it is
  * not answered the worksheet computes as if it were paid up and says so.
@@ -31,6 +34,7 @@
  */
 
 import { partnerInterestLimit } from '@kledg/law'
+import { addIsoDays, isoDateToUtc, utcDaysInclusive } from '@/lib/utils/date'
 import type { Adjustment } from './compute'
 import { liasseLinesOf } from './liasse-lines'
 import type { FiscalYearDuration } from './rules'
@@ -40,8 +44,10 @@ export interface PartnerInterestInput {
   duration: FiscalYearDuration
   /** Interest booked on 6615 (debit balance). */
   interestPaidCents: number
-  /** Average sums left with the company over the exercice; null: not typed. */
+  /** Average sums left with the company over the exercice; null: not known. */
   averageLoansCents: number | null
+  /** Where the average comes from: typed by the user, or the 455 balances of the books. */
+  averageFrom?: 'typed' | 'books'
   /** Limit rate of the exercice in hundredths of a percent (477 = 4,77 %); null: not typed. */
   rateBp: number | null
   /** Capital fully paid up; null: not answered. */
@@ -51,16 +57,51 @@ export interface PartnerInterestInput {
 export interface PartnerInterest {
   interestPaidCents: number
   averageLoansCents: number | null
+  averageFrom: 'typed' | 'books' | null
   rateBp: number | null
   /** Null when an input is missing: nothing is computed. */
   result: { interestAtLimitRateCents: number; deductibleCents: number; nonDeductibleCents: number; capitalAssumedPaidUp: boolean } | null
   adjustments: Adjustment[]
 }
 
+/** One day's movement of the partners' current accounts: credits less debits. */
+export interface CurrentAccountMovement {
+  date: string
+  netCreditCents: number
+}
+
+/**
+ * The average credit balance of the partners' current accounts over the
+ * days of an exercice, in cents: the opening credit balance (`openingCents`,
+ * signed, credit positive) moved by each day's movements, a debit balance
+ * counting as zero, each day weighted the same. Movements outside the
+ * exercice are ignored.
+ */
+export function averageSumsLeftCents(input: { startDate: string; endDate: string; openingCents: number; movements: readonly CurrentAccountMovement[] }): number {
+  const days = utcDaysInclusive(isoDateToUtc(input.startDate), isoDateToUtc(input.endDate))
+  if (days <= 0) return 0
+  const byDay = new Map<string, number>()
+  for (const m of input.movements) {
+    if (m.date < input.startDate || m.date > input.endDate) continue
+    byDay.set(m.date, (byDay.get(m.date) ?? 0) + m.netCreditCents)
+  }
+  let balance = input.openingCents
+  // Sum of the end-of-day balances (BigInt: a large balance over 366 days passes 2^53 cents only in theory, kept exact)
+  let total = BigInt(0)
+  let day = input.startDate
+  for (let i = 0; i < days; i++) {
+    balance += byDay.get(day) ?? 0
+    total += BigInt(Math.max(balance, 0))
+    day = addIsoDays(day, 1)
+  }
+  const n = BigInt(days)
+  return Number((total * BigInt(2) + n) / (n * BigInt(2)))
+}
+
 const percent = (bp: number) => (bp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export function partnerInterest(input: PartnerInterestInput): PartnerInterest {
-  const base = { interestPaidCents: input.interestPaidCents, averageLoansCents: input.averageLoansCents, rateBp: input.rateBp }
+  const base = { interestPaidCents: input.interestPaidCents, averageLoansCents: input.averageLoansCents, averageFrom: input.averageLoansCents === null ? null : (input.averageFrom ?? 'typed'), rateBp: input.rateBp }
   if (input.interestPaidCents <= 0 || input.averageLoansCents === null || input.rateBp === null) return { ...base, result: null, adjustments: [] }
   const yearFraction = input.duration.months !== null ? input.duration.months / 12 : input.duration.days / 365
   const rule = partnerInterestLimit({

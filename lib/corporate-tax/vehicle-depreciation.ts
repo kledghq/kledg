@@ -113,6 +113,7 @@ export function vehicleDepreciationAdjustments(vehicles: readonly DepreciatedVeh
             amountCents: nonDeductibleCents,
             form: liasseLinesOf(closing, 'excessDepreciation').form,
             source: 'cgi39',
+            sumptuary: true,
             hint: `Part de l’amortissement de l’exercice calculée sur le prix d’acquisition qui dépasse le plafond : ${over.map((r) => `${nameOf(r)}, plafond ${(r.capCents / 100).toLocaleString('fr-FR')} €`).join(' ; ')}. Le plafond dépend des émissions de CO2, de la méthode de mesure et de la date d’acquisition. La part réintégrée reste retenue pour calculer la plus-value de cession du véhicule.`,
           },
         ]

@@ -293,7 +293,7 @@ export function corporateTaxChecks(input: CheckInput): CorporateTaxCheck[] {
       id: 'acomptes',
       severity: 'warning',
       title: 'Acomptes enregistrés et comptabilisés différents',
-      detail: 'Les acomptes versés pour cet exercice, enregistrés ici, ne correspondent pas aux paiements passés au débit du compte 444. Vérifiez les deux.',
+      detail: 'Les acomptes versés pour cet exercice, enregistrés ici, ne correspondent pas aux paiements passés au débit du compte 444 (hors solde de l’exercice précédent et créance de report en arrière). Vérifiez les deux.',
       items: [`Acomptes enregistrés : ${euros(recordedCents)}`, `Débits du compte 444 sur l’exercice : ${euros(bookedCents)}`],
     })
   }

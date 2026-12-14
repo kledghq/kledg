@@ -11,6 +11,7 @@ import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
 import { socialContributionRates } from '@kledg/law'
 import type { CorporateTaxView } from '@/lib/corporate-tax/load-corporate-tax.service'
+import { releveRows } from '@/lib/corporate-tax/releve-rows'
 import { corporateTaxRates, held } from '@/lib/corporate-tax/rules'
 import { formatAmount } from '../utils'
 
@@ -102,7 +103,7 @@ export function CorporateTaxPDF({ view, companyName, generatedOn }: { view: Corp
         {view.balance ? (
           <View>
             <Text style={styles.section}>Relevé de solde (2572-SD)</Text>
-            <Row label={`Acomptes versés pour l’exercice`} value={money(view.balance.paidCents)} />
+            <Row label={view.balance.paidFrom === 'books' ? 'Acomptes versés pour l’exercice, d’après le compte 444' : 'Acomptes versés pour l’exercice'} value={money(view.balance.paidCents)} />
             <Row
               label={`${view.balance.balanceCents >= 0 ? 'Solde à payer' : 'Excédent à demander en remboursement'}${view.balance.deadline ? `, au plus tard le ${frDay(view.balance.deadline.date)}` : ''}`}
               value={money(Math.abs(view.balance.balanceCents))}
@@ -124,10 +125,34 @@ export function CorporateTaxPDF({ view, companyName, generatedOn }: { view: Corp
           <View>
             <Text style={styles.section}>Acomptes de l’exercice {view.acomptes.exercice.year} (2571-SD)</Text>
             {view.acomptes.items.map((item) => (
-              <Row key={item.number} label={`Acompte n° ${item.number}, le ${frDay(item.date)} : ${item.note}`} value={money(item.amountCents)} />
+              <View key={item.number}>
+                <Row label={`Acompte n° ${item.number}, le ${frDay(item.date)} : ${item.note}`} value={money(item.amountCents)} />
+                {item.releve
+                  ? releveRows(item.releve).map((r) => <Row key={`${item.number}-${r.code}`} label={r.code === 'Total' ? `    ${r.label}` : `    ${r.code} ${r.label}`} value={money(r.cents)} />)
+                  : null}
+              </View>
             ))}
             {!view.acomptes.exempt ? <Row label={`Lignes A01 (${money(view.acomptes.form.a01Cents)} €) et A02 (${money(view.acomptes.form.a02Cents)} €) du relevé, ligne A04`} value={money(view.acomptes.form.a04Cents)} /> : null}
             {!view.acomptes.socialContribution.exempt ? <Row label="Contribution sociale, ligne B03, à chaque échéance" value={money(view.acomptes.socialContribution.instalmentCents)} /> : null}
+          </View>
+        ) : null}
+
+        {view.refundClaims.length > 0 ? (
+          <View>
+            <Text style={styles.section}>Demande de remboursement de créances (2573-SD)</Text>
+            {view.refundClaims.map((claim) => (
+              <View key={claim.id} wrap={false}>
+                <Row label={`${claim.label}, exercice clos le ${frDay(claim.closing)}`} value={money(claim.claimCents)} />
+                <Text style={styles.item}>{claim.note}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {view.sumptuaryCents > 0 ? (
+          <View>
+            <Text style={styles.section}>Dépenses de l’article 39, 4 du CGI</Text>
+            <Row label="Montant global soumis à l’approbation des associés (CGI, art. 223 quater)" value={money(view.sumptuaryCents)} />
           </View>
         ) : null}
 

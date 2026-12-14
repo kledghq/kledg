@@ -25,6 +25,7 @@ import type { WorksheetLine } from '@/lib/corporate-tax/compute'
 import type { CheckSeverity } from '@/lib/corporate-tax/checks'
 import type { ManualLine, ManualKind } from '@/lib/corporate-tax/adjustments'
 import type { AcomptePaid } from '@/lib/corporate-tax/acomptes'
+import { releveRows } from '@/lib/corporate-tax/releve-rows'
 import type { CorporateTaxEntryResult } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import { formatBp, formatEuros as formatLawEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import { corporateTaxAccounts, rentalIncomeContribution } from '@kledg/law'
@@ -47,6 +48,7 @@ const ORIGIN: Record<WorksheetLine['origin'], { tone: StatusTone; label: string 
 const KIND_LABELS: Record<Exclude<ManualKind, InstalmentCreditKind>, string> = {
   reintegration: 'Réintégration',
   deduction: 'Déduction',
+  sumptuary: 'Dépense somptuaire ou charge de l’article 39, 4 (chasse, pêche, yacht, résidence de plaisance)',
   credit: 'Crédit d’impôt',
   'debt-waiver': 'Abandon de créance reçu en conciliation ou procédure collective (relève le plafond des déficits)',
   'debt-waiver-39-1-9': 'Abandon de créance de l’article 39, 1, 9°',
@@ -410,7 +412,8 @@ function parseRate(text: string): number | null {
 function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId: string; view: CorporateTaxView; canWrite: boolean; onSaved: () => void }) {
   const fy = view.fiscalYear
   const interest = view.partnerInterest
-  const [loans, setLoans] = React.useState<number | null>(interest?.averageLoansCents ?? null)
+  // Only a typed average is an input: the one read from the 455 balances is shown, never saved as typed
+  const [loans, setLoans] = React.useState<number | null>(interest?.averageFrom === 'typed' ? interest.averageLoansCents : null)
   const [rate, setRate] = React.useState(interest?.rateBp == null ? '' : formatRate(interest.rateBp))
   const { saving, save } = useSave(companyId, fy?.id ?? '', onSaved)
   if (!fy || !interest || (interest.interestPaidCents <= 0 && interest.averageLoansCents === null && interest.rateBp === null)) return null
@@ -439,7 +442,15 @@ function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId
           Intérêts comptabilisés au compte 6615&nbsp;: <Amount value={euros(interest.interestPaidCents)} />
         </p>
         <form onSubmit={submit} className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-          <Field label="Sommes moyennes laissées par les associés" htmlFor="is-partner-loans" hint="Moyenne des comptes courants sur l’exercice, hors capital.">
+          <Field
+            label="Sommes moyennes laissées par les associés"
+            htmlFor="is-partner-loans"
+            hint={
+              interest.averageFrom === 'books' && interest.averageLoansCents !== null
+                ? `D’après les comptes courants (455), jour par jour : ${formatLawEuros(interest.averageLoansCents)}. Laissez vide pour retenir ce montant.`
+                : 'Moyenne des comptes courants sur l’exercice, hors capital. Vide : Kledg la calcule d’après les comptes 455.'
+            }
+          >
             <AmountInput id="is-partner-loans" value={loans} onValueChange={setLoans} disabled={!canWrite} />
           </Field>
           <Field label="Taux limite de l’exercice (%)" htmlFor="is-partner-rate" hint="Taux publié pour la date de clôture de l’exercice, par exemple 4,77.">
@@ -598,13 +609,13 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
       <CardContent className="space-y-4">
         <dl className="grid gap-2 text-sm sm:grid-cols-3">
           <div>
-            <dt className="text-muted-foreground text-xs">Acomptes versés</dt>
+            <dt className="text-muted-foreground text-xs">{balance.paidFrom === 'books' ? `Acomptes versés, d’après le compte ${IS_ACCOUNTS.state.number}` : 'Acomptes versés'}</dt>
             <dd className="num">
               <Amount value={euros(balance.paidCents)} />
             </dd>
           </div>
           <div>
-            <dt className="text-muted-foreground text-xs">Débits du compte {IS_ACCOUNTS.state.number}</dt>
+            <dt className="text-muted-foreground text-xs">Acomptes d’après le compte {IS_ACCOUNTS.state.number}</dt>
             <dd className="num">
               <Amount value={euros(balance.acomptesBookedCents)} />
             </dd>
@@ -635,6 +646,20 @@ function BalanceCard({ companyId, view, canWrite, onSaved }: { companyId: string
             </ul>
             <p className="text-muted-foreground mt-2 text-xs">Chaque ligne est arrondie à l’euro&nbsp;; les créances s’imputent dans l’ordre du formulaire, dans la limite de l’impôt dû. Les crédits d’impôt saisis sont pris comme restituables&nbsp;; la part qui dépasse l’impôt se demande sur le formulaire 2573-SD.</p>
           </details>
+        ) : null}
+        {view.refundClaims.length > 0 ? (
+          <div className="space-y-2 rounded-md border p-3 text-sm" aria-label="Demande de remboursement de créances">
+            <p className="font-medium">Demande de remboursement de créances (2573-SD)</p>
+            {view.refundClaims.map((claim) => (
+              <div key={claim.id} className="space-y-0.5">
+                <p className="flex items-center justify-between gap-3">
+                  <span>{claim.label}</span>
+                  <Amount value={euros(claim.claimCents)} />
+                </p>
+                <p className="text-muted-foreground text-xs">{claim.note}</p>
+              </div>
+            ))}
+          </div>
         ) : null}
         {paid.length > 0 ? (
           <ul className="divide-y">
@@ -726,6 +751,23 @@ function AcomptesCard({ companyId, view, canWrite, onDone }: { companyId: string
                     <p className="text-xs">
                       Imputations (ligne A17, {item.credits.map((credit) => credit.line).join(', ')})&nbsp;: <Amount value={euros(item.creditsCents)} />&nbsp;; à payer (ligne A18)&nbsp;: <Amount value={euros(item.payableCents)} />
                     </p>
+                  ) : null}
+                  {item.releve ? (
+                    <details className="text-xs">
+                      <summary className="cursor-pointer">Relevé 2571-SD de cet acompte</summary>
+                      <ul className="mt-1 divide-y" aria-label={`Lignes du relevé de l’acompte n° ${item.number}`}>
+                        {releveRows(item.releve).map((line) => (
+                          <li key={line.code} className="flex items-center justify-between gap-3 py-1">
+                            <span>
+                              <span className="font-mono">{line.code}</span> {line.label}
+                            </span>
+                            <span className="num">
+                              <Amount value={euros(line.cents)} />
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
                   ) : null}
                   <p className="text-xs">
                     Écriture de paiement&nbsp;: <DraftLink companyId={companyId} state={schedule.drafts[index]} />
