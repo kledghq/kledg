@@ -26,9 +26,14 @@ Page : Société, Mentions légales (`/<société>/mentions-legales`). Code :
 
 Le site internet porte « RCS » et la ville du greffe, le SIREN et le siège
 (R123-237, avant-dernier alinéa) : un texte à copier à part
-(`texts.website`), précédé de la dénomination. L'identification de l'éditeur, du directeur de la publication
-et de l'hébergeur (loi n° 2004-575, LCEN) n'est pas tenue par Kledg : la
-page la signale sans l'écrire.
+(`texts.website`), précédé de la dénomination. L'identification de
+l'éditeur du site (loi n° 2004-575, LCEN, art. 1-1, depuis le 23 mai
+2024) est un troisième texte (`texts.publisher`), dont la liste vient de
+`websitePublisherNotice` de `@kledg/law` : dénomination, siège, téléphone
+(`Company.phone`), SIREN et RCS, capital social, directeur de la
+publication, nom, adresse et téléphone de l'hébergeur. Kledg remplit ce
+qu'il tient ; le directeur de la publication et l'hébergeur restent entre
+crochets, à compléter.
 
 Hors du cas simple, et donc non traités : l'état de liquidation (4°), la
 société étrangère (5°), la location-gérance (6°), le contrat d'appui (7°),
@@ -46,8 +51,9 @@ site, mots ou initiales de la forme (« société par actions simplifiées »,
 les mots de l'article), capital exigé et arrondi à l'euro inférieur
 permis, mot « RCS ». Une SELARL ou une SELAS suit les règles de son modèle
 commercial (SARL, SAS) avec son propre sigle, une SCI n'a pas de mention
-de forme exigée. Reste dans `lib/legal-mentions/law-missing.ts`, avec sa
-note `LAW-MISSING`, le renvoi à la LCEN.
+de forme exigée. `lib/legal-mentions/law-missing.ts` ne garde que les
+articles cités en plus (D123-235, 242 nonies A) : plus rien n'y est
+provisoire.
 
 ## Où Kledg les applique
 

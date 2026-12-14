@@ -152,6 +152,14 @@ export function LegalMentionsPage({ companyId }: { companyId: string }) {
             description="À indiquer sur le site internet de la société : le numéro SIREN suivi de la mention RCS et de la ville du greffe, et l’adresse du siège (C. com. art. R123-237, avant-dernier alinéa)."
             text={view.texts.website}
           />
+          {view.texts.publisher ? (
+            <CopyBlock
+              id="mentions-publisher"
+              title="Éditeur du site internet"
+              description="À indiquer aussi sur le site, dans un standard ouvert : l’éditeur, son téléphone, son immatriculation et son capital, le directeur de la publication et l’hébergeur (loi n° 2004-575 du 21 juin 2004, art. 1-1). Complétez ce qui est entre crochets : Kledg ne tient pas ces informations."
+              text={view.texts.publisher}
+            />
+          ) : null}
           <CopyBlock id="mentions-invoices" title="En plus sur les factures" description="Le numéro de TVA intracommunautaire de la société (CGI, annexe II, art. 242 nonies A, I, 2°)." text={view.texts.invoices} />
 
           <Alert role="note">
@@ -162,7 +170,6 @@ export function LegalMentionsPage({ companyId }: { companyId: string }) {
                 Les factures et avoirs que Kledg produit (Factur-X, CII, UBL) et les comptes annuels en PDF portent ces mentions{view.legalInfo ? ` : « ${view.legalInfo} »` : ''}. Les autres mentions de la facture (numéro, taux, exonérations, conditions de paiement) sont ajoutées par la facture elle-même.
               </p>
               {view.qontoInvoicing ? <p className="mt-2">Vos factures créées dans Qonto reprennent l’identité saisie dans les réglages de facturation de Qonto&nbsp;: vérifiez qu’elle correspond à ce texte.</p> : null}
-              <p className="mt-2">{view.websitePublisherNotice}</p>
             </AlertDescription>
           </Alert>
         </>

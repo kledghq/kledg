@@ -24,6 +24,7 @@ export const LEGAL_MENTIONS_COMPANY_SELECT = {
   siren: true,
   rcsCity: true,
   vatNumber: true,
+  phone: true,
   vatRegime: true,
   address: ADDRESS,
   headquartersAddress: ADDRESS,

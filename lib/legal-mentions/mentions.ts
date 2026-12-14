@@ -15,14 +15,17 @@
  * Which mentions, the words or initials of the form, whether the capital is
  * stated and rounded down, and the word "RCS" come from
  * businessPapersMentions of @kledg/law (R123-237 from 2022-05-15,
- * R123-238).
+ * R123-238). What the publisher of the company's website shows (LCEN, art.
+ * 1-1) comes from websitePublisherNotice of @kledg/law: the values Kledg
+ * holds (name, seat, phone, registration, capital) are filled in, the
+ * others (director of the publication, host) are left between brackets.
  */
 
-import { businessPapersMentions, type BusinessPaperMention, type LawSource, type PapersLegalForm } from '@kledg/law'
+import { businessPapersMentions, websitePublisherNotice, type BusinessPaperMention, type LawSource, type PapersLegalForm, type PublisherNoticeItem } from '@kledg/law'
 import { legalFormName, legalFormTag } from '@/lib/companies/legal-forms'
 import { inForce, lawToday } from '@/lib/utils/law-format'
 import { parseCents } from '@/lib/utils/money'
-import { MENTION_SOURCES, WEBSITE_PUBLISHER_NOTICE } from './law-missing'
+import { MENTION_SOURCES } from './law-missing'
 
 export interface LegalMentionsAddress {
   street: string
@@ -42,6 +45,8 @@ export interface LegalMentionsInput {
   /** The registered seat (headquarters address, else the company address). */
   seat: LegalMentionsAddress | null
   vatNumber: string | null
+  /** The company's phone number, for the publisher notice of its website; null when not given. */
+  phone?: string | null
   /** Under the franchise en base: no VAT number on its invoices. */
   franchise: boolean
   /** Day of the law read (yyyy-mm-dd); today in France by default. */
@@ -83,8 +88,9 @@ export interface LegalMentions {
     website: string
     /** Added on invoices (CGI ann. II art. 242 nonies A, I, 2°). */
     invoices: string
+    /** The publisher of the website, its director of publication and its host (LCEN, art. 1-1, websitePublisherNotice of @kledg/law); null before the text held. */
+    publisher: string | null
   }
-  websitePublisherNotice: string
   missing: MissingMention[]
   /** "Mentions légales incomplètes : ..." in French, null when complete. */
   warning: string | null
@@ -171,6 +177,7 @@ export function legalMentions(input: LegalMentionsInput): LegalMentions {
     seat: `Siège social : ${placeholder(seat, 'adresse du siège social')}`,
   }
   const website = [name || placeholder(null, 'dénomination sociale'), ...law.website.flatMap((m) => (websiteLine[m] ? [websiteLine[m]] : []))]
+  const publisher = publisherNotice(asOf, { name, seat, phone: trimmed(input.phone), registration, capital: capitalCents === undefined ? null : capitalText(capitalCents, false), placeholder })
   const invoices = input.franchise ? 'TVA non applicable (franchise en base) : pas de numéro de TVA à indiquer.' : `N° de TVA intracommunautaire : ${placeholder(vatNumber, 'numéro de TVA')}`
 
   return {
@@ -183,13 +190,48 @@ export function legalMentions(input: LegalMentionsInput): LegalMentions {
     seat,
     vatNumber,
     legalInfo,
-    texts: { documents: documents.join('\n'), website: website.join('\n'), invoices },
-    websitePublisherNotice: WEBSITE_PUBLISHER_NOTICE,
+    texts: { documents: documents.join('\n'), website: website.join('\n'), invoices, publisher: publisher?.text ?? null },
     missing,
     warning: missing.length ? `Mentions légales incomplètes : renseignez ${joinFr(missing.map((m) => m.label))}.` : null,
     complete: missing.length === 0,
-    sources: [R123_237, R123_238, MENTION_SOURCES.D123_235, MENTION_SOURCES.CGI_242_NONIES_A],
+    sources: [R123_237, R123_238, MENTION_SOURCES.D123_235, MENTION_SOURCES.CGI_242_NONIES_A, ...(publisher?.sources ?? [])],
   }
+}
+
+/**
+ * The publisher notice of a company's website (LCEN, art. 1-1, I, 2° to 4°,
+ * from websitePublisherNotice of @kledg/law): a legal person registered at
+ * the RCS shows its name, seat, phone, registration number and share
+ * capital, the director of the publication and its host's name, address and
+ * phone. One line per item, in the order of the law; a value Kledg does not
+ * hold stays between brackets. The editor in chief and the providers storing
+ * data for the site are optional (no such fact in Kledg): left out.
+ */
+function publisherNotice(
+  asOf: string,
+  v: { name: string; seat: string | null; phone: string | null; registration: string | null; capital: string | null; placeholder: (text: string | null, what: string) => string },
+): { text: string; sources: LawSource[] } | null {
+  const law = websitePublisherNotice({ asOf, legalPerson: true, registered: true })
+  if (!law.applicable) return null
+  const p = v.placeholder
+  const line: Record<PublisherNoticeItem, string> = {
+    lastName: `Nom : ${p(null, 'nom')}`,
+    firstNames: `Prénoms : ${p(null, 'prénoms')}`,
+    home: `Domicile : ${p(null, 'domicile')}`,
+    name: `Éditeur : ${p(v.name || null, 'dénomination sociale')}`,
+    seatAddress: `Siège social : ${p(v.seat, 'adresse du siège social')}`,
+    phone: `Téléphone : ${p(v.phone, 'numéro de téléphone')}`,
+    registrationNumber: `Immatriculation : ${p(v.registration, 'SIREN et RCS')}`,
+    shareCapital: `Capital social : ${p(v.capital, 'montant du capital social')}`,
+    publicationDirector: `Directeur de la publication : ${p(null, 'nom du directeur de la publication')}`,
+    editorInChief: `Responsable de la rédaction : ${p(null, 'nom du responsable de la rédaction')}`,
+    hostName: `Hébergeur : ${p(null, 'nom ou dénomination de l’hébergeur')}`,
+    hostAddress: `Adresse de l’hébergeur : ${p(null, 'adresse de l’hébergeur')}`,
+    hostPhone: `Téléphone de l’hébergeur : ${p(null, 'numéro de téléphone de l’hébergeur')}`,
+    storageProviderName: `Stockage des données : ${p(null, 'nom ou dénomination du prestataire')}`,
+    storageProviderAddress: `Adresse du prestataire de stockage : ${p(null, 'adresse du prestataire')}`,
+  }
+  return { text: law.items.map((item) => line[item]).join('\n'), sources: law.sources }
 }
 
 /** "a, b et c". */
@@ -205,6 +247,7 @@ export function legalMentionsInputOf(company: {
   siren: string | null
   rcsCity: string | null
   vatNumber: string | null
+  phone?: string | null
   headquartersAddress: LegalMentionsAddress | null
   address: LegalMentionsAddress | null
 }, franchise: boolean): LegalMentionsInput {
@@ -216,6 +259,7 @@ export function legalMentionsInputOf(company: {
     rcsCity: company.rcsCity,
     seat: company.headquartersAddress ?? company.address,
     vatNumber: company.vatNumber,
+    phone: company.phone ?? null,
     franchise,
   }
 }
