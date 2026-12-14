@@ -14,8 +14,8 @@ import { todayParis } from '@/lib/accounting/entry-date'
 import { CLOSING_JOURNAL, OPENING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { addIsoDays, addIsoMonths, calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
-import { CSS_L243_15, TRAVAIL_D8222_5, TRAVAIL_L8222_1, TRAVAIL_L8222_2, TRAVAIL_R8222_1, VIGILANCE_DOCUMENT_LABELS, VIGILANCE_WINDOW, vigilanceThreshold, vigilanceValidity, type VigilanceDocumentKind } from './law-missing'
-import { supplierVigilance, type DocumentStatus, type SupplierState } from './rules'
+import { CSS_L243_15, TRAVAIL_L8222_2, VIGILANCE_DOCUMENT_LABELS, VIGILANCE_WINDOW, type VigilanceDocumentKind } from './law-missing'
+import { reachesVigilanceThreshold, supplierVigilance, vigilanceSummaryFigures, type DocumentStatus, type SupplierState } from './rules'
 
 const day = (value: Date) => calendarDayOf(value) as string
 const MAX_SUPPLIERS = 2_000
@@ -51,8 +51,12 @@ export interface VigilanceSupplier {
 export interface VigilanceView {
   today: string
   window: { from: string; to: string }
+  /** Threshold of C. trav. R8222-1 on `today` (vigilanceThreshold of @kledg/law). */
   thresholdCents: number
+  /** Months between two handovers (D8222-5, vigilanceDocuments of @kledg/law). */
   validityMonths: number
+  /** The URSSAF attestation must be less than this many months old when handed over (D8222-5, 1°). */
+  certificateMaxAgeMonths: number
   /** Suppliers at the threshold, or with a document or a choice recorded, the ones to act on first. */
   suppliers: VigilanceSupplier[]
   /** Suppliers at the threshold whose documents are missing or expired. */
@@ -96,8 +100,9 @@ export async function loadVigilance(companyId: string, options: { now?: Date } =
     prisma.supplierVigilance.findMany({ where: { companyId }, take: MAX_SUPPLIERS, select: { tiersId: true, notConcerned: true, registrationNotRequired: true, note: true } }),
     prisma.vigilanceDocument.findMany({ where: { companyId }, orderBy: { issuedOn: 'desc' }, take: MAX_DOCUMENTS, select: { id: true, tiersId: true, kind: true, issuedOn: true, fileName: true, fileId: true, note: true } }),
   ])
-  const thresholdCents = vigilanceThreshold({ asOf: today }).thresholdCents
-  const relevant = billed.filter((b) => b.cents >= thresholdCents)
+  const law = vigilanceSummaryFigures(today)
+  const thresholdCents = law.thresholdCents
+  const relevant = billed.filter((b) => reachesVigilanceThreshold(today, b.cents))
   const tiersIds = [...new Set([...settings.map((s) => s.tiersId), ...documents.map((d) => d.tiersId)])]
   const tiers = await prisma.tiers.findMany({
     where: { companyId, OR: [{ auxiliaryAccountNumber: { in: relevant.map((b) => b.aux) } }, { id: { in: tiersIds } }] },
@@ -154,13 +159,14 @@ export async function loadVigilance(companyId: string, options: { now?: Date } =
     today,
     window: { from, to: today },
     thresholdCents,
-    validityMonths: vigilanceValidity().months,
+    validityMonths: law.renewalMonths,
+    certificateMaxAgeMonths: law.certificateMaxAgeMonths,
     suppliers,
     toActCount,
     kinds: Object.entries(VIGILANCE_DOCUMENT_LABELS).map(([kind, label]) => ({ kind: kind as VigilanceDocumentKind, label })),
     truncated: billed.length >= MAX_SUPPLIERS,
     warnings,
-    sources: [TRAVAIL_L8222_1, TRAVAIL_R8222_1, TRAVAIL_D8222_5, CSS_L243_15, TRAVAIL_L8222_2],
+    sources: [...law.sources, CSS_L243_15, TRAVAIL_L8222_2],
   }
 }
 

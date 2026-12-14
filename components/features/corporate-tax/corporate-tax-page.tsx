@@ -29,7 +29,7 @@ import { releveRows } from '@/lib/corporate-tax/releve-rows'
 import type { CorporateTaxEntryResult } from '@/lib/corporate-tax/prepare-corporate-tax-entries.service'
 import { formatBp, formatEuros as formatLawEuros, formatLawDay, formatPercent } from '@/lib/utils/law-format'
 import { corporateTaxAccounts, rentalIncomeContribution } from '@kledg/law'
-import { article39WaiverWindow, corporateTaxRates, deficitFigures, previousDeficitsBox, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures } from './is-law-figures'
+import { article39WaiverWindow, corporateTaxRates, deficitFigures, previousDeficitsBox, naturalPersonsShareBp, INSTALMENT_CREDIT_KINDS, instalmentCreditLabel, isInstalmentCreditKind, type InstalmentCreditKind, formatPrecisePercent, instalmentFigures, instalmentFormFigures, socialContributionFigures, socialContributionInstalmentFigures, partnerLimitRateFigures } from './is-law-figures'
 
 const SEVERITY: Record<CheckSeverity, { tone: StatusTone; label: string }> = {
   blocking: { tone: 'danger', label: 'À corriger' },
@@ -419,10 +419,12 @@ function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId
   const [loans, setLoans] = React.useState<number | null>(interest?.averageFrom === 'typed' ? interest.averageLoansCents : null)
   const [rate, setRate] = React.useState(interest?.rateBp == null ? '' : formatRate(interest.rateBp))
   const { saving, save } = useSave(companyId, fy?.id ?? '', onSaved)
-  if (!fy || !interest || (interest.interestPaidCents <= 0 && interest.averageLoansCents === null && interest.rateBp === null)) return null
+  if (!fy || !interest || (interest.interestPaidCents <= 0 && interest.averageLoansCents === null && interest.rateFrom !== 'typed')) return null
+  // The limit rate of the exercice from @kledg/law; the user types one only when the law covers none of it
+  const lawRate = partnerLimitRateFigures(`${fy.startDate}|${fy.endDate}`)
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
-    const rateBp = parseRate(rate)
+    const rateBp = lawRate ? (interest.rateFrom === 'typed' ? interest.rateBp : null) : parseRate(rate)
     if (rateBp !== null && (Number.isNaN(rateBp) || rateBp > 10_000)) {
       toast.error('Indiquez le taux limite en pourcentage, par exemple 4,77.')
       return
@@ -436,7 +438,7 @@ function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId
           <h2>Intérêts des comptes courants d’associés</h2>
         </CardTitle>
         <CardDescription>
-          Les intérêts versés aux associés ne sont déductibles que dans la limite du taux moyen des prêts à taux variable aux entreprises, publié chaque trimestre par l’administration, et si le capital est entièrement libéré (CGI, art.&nbsp;39,&nbsp;1,&nbsp;3°).
+          Les intérêts versés aux associés ne sont déductibles que dans la limite du taux moyen des prêts à taux variable aux entreprises de plus de deux ans, publié chaque trimestre au Journal officiel, et si le capital est entièrement libéré (CGI, art.&nbsp;39,&nbsp;1,&nbsp;3°).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -456,9 +458,19 @@ function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId
           >
             <AmountInput id="is-partner-loans" value={loans} onValueChange={setLoans} disabled={!canWrite} />
           </Field>
-          <Field label="Taux limite de l’exercice (%)" htmlFor="is-partner-rate" hint="Taux publié pour la date de clôture de l’exercice, par exemple 4,77.">
-            <Input id="is-partner-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} disabled={!canWrite} placeholder="4,77" />
-          </Field>
+          {lawRate ? (
+            <div className="space-y-1 text-sm">
+              <p className="font-medium">Taux limite de l’exercice&nbsp;: {formatRate(lawRate.rateBp)}&nbsp;%</p>
+              <p className="text-muted-foreground text-xs">
+                Moyenne des taux effectifs moyens publiés au Journal officiel, pondérée par les mois de l’exercice&nbsp;:{' '}
+                {lawRate.quarters.map((q) => `${q.quarter.replace('-Q', ', T')} ${formatRate(q.rateBp)} % (${q.months} mois)`).join(' ; ')}.
+              </p>
+            </div>
+          ) : (
+            <Field label="Taux limite de l’exercice (%)" htmlFor="is-partner-rate" hint="Kledg ne connaît pas les taux publiés pour cet exercice : indiquez le taux de la date de clôture, par exemple 4,77.">
+              <Input id="is-partner-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} disabled={!canWrite} placeholder="4,77" />
+            </Field>
+          )}
           {canWrite ? (
             <Button type="submit" loading={saving}>
               Enregistrer
@@ -471,7 +483,7 @@ function PartnerInterestCard({ companyId, view, canWrite, onSaved }: { companyId
             {interest.result.capitalAssumedPaidUp ? ' Calcul fait comme si le capital était entièrement libéré : répondez à la question ci-dessus.' : ''}
           </p>
         ) : (
-          <p className="text-muted-foreground text-sm">Renseignez les deux montants pour que Kledg calcule la part à réintégrer. Les intérêts versés à une société liée suivent en plus l’article 212 du CGI, que Kledg ne calcule pas.</p>
+          <p className="text-muted-foreground text-sm">Renseignez les sommes moyennes laissées par les associés pour que Kledg calcule la part à réintégrer. Les intérêts versés à une société liée suivent en plus l’article 212 du CGI, que Kledg ne calcule pas.</p>
         )}
       </CardContent>
     </Card>

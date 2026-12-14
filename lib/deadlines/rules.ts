@@ -24,7 +24,8 @@ import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/divide
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
 import { BOI_LOANS, CGI_242_TER, CGI_ANN3_49B, CGI_ANN4_23L, loanContractThreshold } from '@/lib/loans/law-missing'
 import { BOI_DECLOYER_EXTENSION, BOI_TDFC_DECLOYER, CGI_1498_BIS, CGI_ANN4_121_DC } from '@/lib/premises/law-missing'
-import { CSS_L243_15, TRAVAIL_D8222_5, TRAVAIL_L8222_1, TRAVAIL_R8222_1, vigilanceThreshold } from '@/lib/vigilance/law-missing'
+import { CSS_L243_15 } from '@/lib/vigilance/law-missing'
+import { vigilanceSummaryFigures } from '@/lib/vigilance/rules'
 import { BOI_VEHICLE_TAXES, CIBS_A421_49, CIBS_D421_48 } from '@/lib/vat-returns/law-missing'
 import type { DeadlineRule } from './types'
 import { defaultVatFilingDay, VAT_FILING_DAY_MAX, VAT_FILING_DAY_MIN } from './settings'
@@ -609,8 +610,11 @@ export const RULES = {
     id: 'vigilance',
     category: 'juridique',
     form: 'Attestations de vigilance',
-    summary: `Pour tout contrat de travaux ou de services d'au moins ${euros(vigilanceThreshold({ asOf: toIsoDateUtc(todayUtc()) }).thresholdCents)} hors taxes, la société se fait remettre par son sous-traitant ou son fournisseur, à la signature puis tous les six mois jusqu'à la fin du contrat, l'attestation de vigilance de l'URSSAF (de moins de six mois, dont elle vérifie l'authenticité) et, s'il doit être immatriculé, un extrait Kbis ou une preuve d'immatriculation. À défaut, elle est solidairement tenue des impôts et cotisations de celui qui travaille dissimulé. Kledg repère les fournisseurs qui atteignent le seuil sur douze mois dans les écritures et rappelle chaque renouvellement.`,
-    sources: [TRAVAIL_L8222_1, TRAVAIL_R8222_1, TRAVAIL_D8222_5, CSS_L243_15],
+    summary: (() => {
+      const law = vigilanceSummaryFigures(toIsoDateUtc(todayUtc()))
+      return `Pour tout contrat de travaux ou de services d'au moins ${euros(law.thresholdCents)} hors taxes, la société se fait remettre par son sous-traitant ou son fournisseur, à la signature puis tous les ${law.renewalMonths} mois jusqu'à la fin du contrat, l'attestation de vigilance de l'URSSAF (de moins de ${law.certificateMaxAgeMonths} mois, dont elle vérifie l'authenticité) et, s'il doit être immatriculé, un extrait Kbis ou une preuve d'immatriculation. À défaut, elle est solidairement tenue des impôts et cotisations de celui qui travaille dissimulé. Kledg repère les fournisseurs qui atteignent le seuil sur douze mois dans les écritures et rappelle chaque renouvellement.`
+    })(),
+    sources: [...vigilanceSummaryFigures(toIsoDateUtc(todayUtc())).sources, CSS_L243_15],
   },
   'beneficiaires-effectifs': {
     id: 'beneficiaires-effectifs',

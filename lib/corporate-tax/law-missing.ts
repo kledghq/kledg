@@ -32,10 +32,9 @@ export function eligibleToDividendAllowance(beneficiary: { kind: string; residen
   return beneficiary.kind === 'natural' && beneficiary.resident
 }
 
-// LAW-MISSING: the legal interest rate by half-year (C. mon. fin. L313-2) that carryBackEarlyRefundInterest takes off an early
-// refund of the carry-back claim, and the limit rate of the interest on partners' current accounts by closing date (CGI art. 39,
-// 1, 3°, BOI-BIC-CHG-50-50-30). No provisional value: the user types the limit rate of the exercice on the worksheet, and the
-// early refund (collective procedures only) is left to the user.
+// The early refund of the carry-back claim (collective procedures only) is left to the user: the legal interest rate it would
+// need is legalInterestRate of @kledg/law. The limit rate of the interest on partners' current accounts (CGI art. 39, 1, 3°) is
+// partnerInterestLimitRate of @kledg/law, called in partner-interest.ts.
 
 /**
  * How the minoration of CIBS art. L. 421-111 (15 000 € on the cumulated

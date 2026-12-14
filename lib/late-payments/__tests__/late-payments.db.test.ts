@@ -9,8 +9,8 @@
  * - an overdue sale to a consumer and a sale paid on time: left out;
  * - a supplier invoice paid ten days late, and one whose due date goes
  *   beyond the general cap of 60 days (L441-10, I);
- * - the rate of the conditions of sale, raised to three times the legal
- *   interest rate when set below it.
+ * - the rate of the conditions of sale, applied from three times the legal
+ *   interest rate; below it, not valid: the default rate (ECB + 10 points).
  * Fictitious data.
  */
 
@@ -149,7 +149,7 @@ describe.skipIf(!available)('late payments between businesses (PostgreSQL)', () 
     const v = await view()
     expect(v.asOf).toBe('2026-07-10')
     expect(v.agreedRateBp).toBeNull()
-    expect(v.rateToday).toMatchObject({ rateBp: 1240, basis: 'legal' })
+    expect(v.rateToday).toMatchObject({ rateBp: 1240, basis: 'default', floorBp: 825, legalInterestRateBp: 275, agreedRateValid: null })
     expect(v.customers.map((c) => c.invoiceId)).toEqual([ids.late])
     expect(v.customers[0].late).toMatchObject({ daysLate: 40, outstandingCents: 120_000, penaltyCents: 1606, indemnityCents: 4_000, complete: true })
     expect(v.customerTotals).toEqual({ penaltyCents: 1606, indemnityCents: 4_000, outstandingCents: 120_000 })
@@ -185,17 +185,23 @@ describe.skipIf(!available)('late payments between businesses (PostgreSQL)', () 
     expect((await md.text()).replace(/\s/g, ' ')).toContain('Total à régler')
   })
 
-  it('applies the rate of the conditions of sale, at least three times the legal interest rate', async () => {
+  it('applies the rate of the conditions of sale from three times the legal interest rate, the default rate below', async () => {
     const put = (body: unknown, who: Who = 'owner') => call(who, routes.terms.PUT, 'PUT', `${base()}/payment-terms`, body)
     expect((await put({ days: 30, endOfMonth: false, latePenaltyRateBp: 1500 }, 'viewer')).status).toBe(403)
     const saved = await put({ days: 30, endOfMonth: false, latePenaltyRateBp: 500 })
     expect(saved.status).toBe(200)
     expect(await saved.json()).toMatchObject({ latePenaltyRateBp: 500 })
     const v = await view()
-    // 3 x 2,62 % in June, 3 x 2,75 % in July
+    // 5 % is below 3 x 2,62 % in June and 3 x 2,75 % in July: not valid, the ECB rate + 10 points applies (latePaymentPenaltyRate)
     expect(v.customers[0].late.periods.map((p) => [p.rateBp, p.basis])).toEqual([
-      [786, 'floor'],
-      [825, 'floor'],
+      [1215, 'default'],
+      [1240, 'default'],
+    ])
+    expect(v.rateToday).toMatchObject({ agreedRateValid: false, basis: 'default' })
+    await put({ days: 30, endOfMonth: false, latePenaltyRateBp: 1000 })
+    expect((await view()).customers[0].late.periods.map((p) => [p.rateBp, p.basis])).toEqual([
+      [1000, 'agreed'],
+      [1000, 'agreed'],
     ])
     await put({ days: 30, endOfMonth: false, latePenaltyRateBp: null })
     expect((await view()).agreedRateBp).toBeNull()

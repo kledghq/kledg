@@ -4,6 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { ArrowUpRight, Info } from 'lucide-react'
+import { vigilanceDocuments } from '@kledg/law'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -34,6 +35,20 @@ const SUPPLIER_STATE: Record<SupplierState, { tone: 'warning' | 'danger' | 'neut
   ended: { tone: 'neutral', label: 'Plus de facture depuis six mois' },
   'not-concerned': { tone: 'neutral', label: 'Non concerné' },
   'under-threshold': { tone: 'neutral', label: 'Sous le seuil' },
+}
+
+/** The proofs of registration D8222-5, 2° accepts on `today` (vigilanceDocuments of @kledg/law). */
+function acceptedRegistrationProofs(today: string): string[] {
+  const law = vigilanceDocuments({ asOf: today, registrationRequired: true })
+  if (!law.applicable || !law.registrationProof) return []
+  const a = law.accepted
+  return [
+    a.rcsExtract ? 'un extrait K ou K bis' : null,
+    a.tradesRegisterExtract ? 'un extrait du registre des métiers ou du registre national des entreprises' : null,
+    a.quoteOrLetter ? 'un devis, document publicitaire ou courrier professionnel portant le nom, l’adresse et le numéro d’immatriculation' : null,
+    a.cfeReceipt ? 'le récépissé de dépôt de déclaration auprès d’un centre de formalités des entreprises' : null,
+    a.registryAcknowledgement ? 'l’accusé de réception de la demande d’immatriculation délivré par le greffe' : null,
+  ].filter((x): x is string => x !== null)
 }
 
 const DOCUMENT_STATE: Record<DocumentState, string> = { missing: 'manquant', expired: 'expiré', expiring: 'expire bientôt', valid: 'valable' }
@@ -208,6 +223,16 @@ function SupplierCard({ companyId, view, s, canWrite, reload }: { companyId: str
   )
 }
 
+function ProofsNote({ view }: { view: VigilanceView }) {
+  const proofs = acceptedRegistrationProofs(view.today)
+  return (
+    <p>
+      L’attestation URSSAF doit dater de moins de {view.certificateMaxAgeMonths} mois quand elle est remise, et les documents se renouvellent tous les {view.validityMonths} mois. Kledg prend la date du document pour celle de la remise.
+      {proofs.length > 0 ? ` Preuve d’immatriculation acceptée : ${proofs.join(' ; ')}.` : ''}
+    </p>
+  )
+}
+
 /**
  * Obligation of vigilance (docs/vigilance.md): the suppliers billed at
  * least the threshold over twelve months, their URSSAF attestation and
@@ -229,6 +254,7 @@ export function VigilancePage({ companyId }: { companyId: string }) {
         <AlertTitle>Ce que Kledg repère</AlertTitle>
         <AlertDescription>
           <p>Kledg additionne, hors TVA, ce que chaque fournisseur a facturé sur douze mois. La loi vise chaque contrat de travaux ou de services&nbsp;: un fournisseur de marchandises seules n’est pas concerné. Vérifiez l’authenticité de l’attestation sur le site de l’URSSAF.</p>
+          {view ? <ProofsNote view={view} /> : null}
         </AlertDescription>
       </Alert>
 

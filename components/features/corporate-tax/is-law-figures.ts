@@ -14,6 +14,7 @@ import {
   deficitTableBoxes,
   isInstalment2571Rates,
   isInstalmentCreditLine,
+  partnerInterestLimitRate,
   reducedRateCapitalConditions,
   socialContributionInstalmentRates,
   socialContributionRates,
@@ -215,3 +216,17 @@ export function previousDeficitsBox(regime: 'simplified' | 'normal', startDate: 
   }
   return null
 }
+
+/**
+ * The limit rate of the interest on the partners' current accounts of an
+ * exercice (CGI art. 39, 1, 3°; partnerInterestLimitRate of @kledg/law), in
+ * hundredths of a percent, with the quarters it weighs; null when the law
+ * covers none of the exercice (before 2019). Key: "opening|closing".
+ */
+export const partnerLimitRateFigures = memo((key: string): { rateBp: number; quarters: Array<{ quarter: string; months: number; rateBp: number }> } | null => {
+  const [openingDate, closingDate] = key.split('|')
+  const law = partnerInterestLimitRate({ openingDate, closingDate })
+  if (!law.applicable) return null
+  const bp = (rate: number) => Math.round(rate * 10_000)
+  return { rateBp: bp(law.roundedRate), quarters: law.quarters.map((q) => ({ quarter: q.quarter, months: q.months, rateBp: bp(q.rate) })) }
+})

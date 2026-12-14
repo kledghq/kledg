@@ -1,14 +1,14 @@
 /**
  * Late payment penalties and the fixed recovery indemnity (C. com.
- * L441-10, II; D441-5): the legal rate per semester (ECB refinancing rate
- * of 1 January or 1 July plus 10 points), an agreed rate and its floor of
- * three times the legal interest rate, partial payments, and the reminder
- * document. Fictitious data.
+ * L441-10, II; D441-5): the default rate per semester (ECB refinancing rate
+ * of 1 January or 1 July plus 10 points), an agreed rate valid only from
+ * three times the legal interest rate (latePaymentPenaltyRate of
+ * @kledg/law), partial payments, and the reminder document. Fictitious data.
  */
 
 import { describe, expect, it } from 'vitest'
-import { latePenalties, isProfessionalTiers } from '../rules'
-import { latePenaltyRate, legalInterestRateBp, paymentTermsFine, semesterOf } from '../law-missing'
+import { latePenalties, latePenaltyRate, isProfessionalTiers } from '../rules'
+import { ecbRefinancingRate, paymentTermsFine, semesterOf } from '../law-missing'
 import { reminderDocument } from '../documents'
 import { eur } from '@/lib/approval/documents/model'
 
@@ -16,20 +16,26 @@ describe('latePenaltyRate (C. com. L441-10, II)', () => {
   it('is the ECB rate of 1 January or 1 July plus 10 points', () => {
     expect(semesterOf('2026-06-30')).toBe('2026-H1')
     expect(semesterOf('2026-07-01')).toBe('2026-H2')
-    expect(latePenaltyRate({ day: '2026-03-01', agreedRateBp: null })).toMatchObject({ rateBp: 1215, basis: 'legal' })
+    expect(ecbRefinancingRate('2026-03-01')).toBe(0.0215)
+    expect(latePenaltyRate({ day: '2026-03-01', agreedRateBp: null })).toMatchObject({ rateBp: 1215, basis: 'default', agreedRateValid: null })
     // The ECB raised its rate to 2,40 % from 17 June 2026: the second semester reads the rate of 1 July
-    expect(latePenaltyRate({ day: '2026-09-01', agreedRateBp: null })).toMatchObject({ rateBp: 1240, basis: 'legal' })
+    expect(latePenaltyRate({ day: '2026-09-01', agreedRateBp: null })).toMatchObject({ rateBp: 1240, basis: 'default' })
     expect(latePenaltyRate({ day: '2024-02-01', agreedRateBp: null }).rateBp).toBe(1450)
   })
 
-  it('takes the agreed rate, never below three times the legal interest rate', () => {
-    expect(legalInterestRateBp('2026-03-01')).toBe(262)
-    expect(latePenaltyRate({ day: '2026-03-01', agreedRateBp: 1000 })).toMatchObject({ rateBp: 1000, basis: 'agreed', floorBp: 786 })
-    expect(latePenaltyRate({ day: '2026-03-01', agreedRateBp: 500 })).toMatchObject({ rateBp: 786, basis: 'floor' })
+  it('takes the agreed rate from three times the legal interest rate; below, the default rate applies', () => {
+    // Legal interest rate of 2026-H1 for a professional creditor: 2,62 % (arrêté of 15 December 2025), floor 7,86 %
+    expect(latePenaltyRate({ day: '2026-03-01', agreedRateBp: 1000 })).toMatchObject({ rateBp: 1000, basis: 'agreed', floorBp: 786, legalInterestRateBp: 262, agreedRateValid: true })
+    expect(latePenaltyRate({ day: '2026-03-01', agreedRateBp: 786 })).toMatchObject({ rateBp: 786, basis: 'agreed' })
+    // 5 % is not a valid "disposition contraire": ECB 2,15 % + 10 points, not the floor
+    expect(latePenaltyRate({ day: '2026-03-01', agreedRateBp: 500 })).toMatchObject({ rateBp: 1215, basis: 'default', floorBp: 786, agreedRateValid: false })
+    expect(latePenaltyRate({ day: '2026-03-01', agreedRateBp: 500 }).sources.map((s) => s.label).join(' ')).toContain('L441-10')
   })
 
   it('says when the rate of a semester is not known', () => {
     expect(latePenaltyRate({ day: '2031-01-15', agreedRateBp: null }).rateBp).toBeNull()
+    // An agreed rate stands without the ECB rate while the legal interest rate is known
+    expect(ecbRefinancingRate('2027-01-15')).toBeNull()
   })
 
   it('gives the administrative fine of L441-16', () => {
@@ -44,8 +50,8 @@ describe('latePenalties', () => {
     expect(r.paidOn).toBeNull()
     expect(r.outstandingCents).toBe(120_000)
     expect(r.periods).toEqual([
-      { from: '2026-06-01', to: '2026-06-30', days: 30, outstandingCents: 120_000, rateBp: 1215, basis: 'legal', penaltyCents: 1198 },
-      { from: '2026-07-01', to: '2026-07-10', days: 10, outstandingCents: 120_000, rateBp: 1240, basis: 'legal', penaltyCents: 408 },
+      { from: '2026-06-01', to: '2026-06-30', days: 30, outstandingCents: 120_000, rateBp: 1215, basis: 'default', penaltyCents: 1198 },
+      { from: '2026-07-01', to: '2026-07-10', days: 10, outstandingCents: 120_000, rateBp: 1240, basis: 'default', penaltyCents: 408 },
     ])
     expect(r.penaltyCents).toBe(1606)
     expect(r.complete).toBe(true)
@@ -84,6 +90,13 @@ describe('latePenalties', () => {
     expect(r.penaltyCents).toBe(1_000)
   })
 
+  it('applies the default rate for an agreed rate below the floor', () => {
+    const r = latePenalties({ amountCents: 365_000, dueDate: '2026-01-31', payments: [], asOf: '2026-02-10', agreedRateBp: 500 })
+    // 3 650 € x 12,15 % x 10 / 365 = 12,15 €, not 7,86 % (the floor Kledg applied before 0.22.0)
+    expect(r.periods.map((p) => [p.rateBp, p.basis])).toEqual([[1215, 'default']])
+    expect(r.penaltyCents).toBe(1_215)
+  })
+
   it('treats a customer with a SIREN or a VAT number as a business', () => {
     expect(isProfessionalTiers({ siren: '123456789', vatNumber: null })).toBe(true)
     expect(isProfessionalTiers({ siren: null, vatNumber: null })).toBe(false)
@@ -106,5 +119,14 @@ describe('reminderDocument', () => {
     // 1 200 € left, 16,06 € of penalties, 40 € of indemnity
     expect(text).toContain(eur(125_606))
     expect(doc.fileName).toBe('Relance_Client_Exemple_SARL_F2026_0012')
+  })
+
+  it('quotes the default rate when the agreed one is below the floor', () => {
+    const company = { name: 'Atelier Fictif', legalType: 'SASU', capitalCents: 100_000, address: null, siren: '123456789', rcsCity: 'Paris', agreedRateBp: 500 }
+    const late = latePenalties({ amountCents: 120_000, dueDate: '2026-05-31', payments: [], asOf: '2026-07-10', agreedRateBp: 500 })
+    const invoice = { invoiceId: 'inv', number: 'F2026-0013', tiers: { id: 't', name: 'Client Exemple SARL', email: null }, issueDate: '2026-05-01', dueDate: '2026-05-31', totalInclTaxCents: 120_000, professional: true, late }
+    const text = JSON.stringify(reminderDocument(invoice, company, '2026-07-10').blocks)
+    expect(text).toContain('Banque centrale européenne')
+    expect(text).not.toContain('conditions générales de vente')
   })
 })

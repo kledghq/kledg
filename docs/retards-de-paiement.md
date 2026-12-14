@@ -16,17 +16,20 @@ Kledg relève les factures payées après leur échéance, dans les deux sens :
 
 **Kledg calcule et rédige, n'envoie rien** : la relance est un PDF ou un
 texte Markdown que la société envoie elle-même. Les pénalités ne sont pas
-comptabilisées.
+comptabilisées d'avance : encaissées, elles se saisissent comme un produit.
 
-Code : `lib/late-payments`. Taux de pénalité convenu dans les conditions
-de paiement de la société (`Company.latePenaltyRateBp`, page
-Paramètres, conditions de paiement).
+Code : `lib/late-payments`. Page : Factures, Retards de paiement
+(`components/features/late-payments`), avec le taux de pénalité convenu
+dans les conditions de vente (`Company.latePenaltyRateBp`, enregistré par
+`PUT /api/companies/[id]/payment-terms`). La page vérifie dans le
+navigateur, avec `latePaymentPenaltyRate` de `@kledg/law`, qu'un taux
+saisi atteint le minimum du semestre.
 
 ## Règles
 
 | Règle | Kledg | Source |
 | --- | --- | --- |
-| Taux des pénalités | Taux de refinancement de la BCE en vigueur au 1er janvier ou au 1er juillet du semestre, majoré de 10 points ; un taux convenu s'applique s'il est au moins égal à trois fois le taux de l'intérêt légal (sinon ce plancher) | C. com. L441-10, II ; CMF L313-2 |
+| Taux des pénalités | `latePaymentPenaltyRate` de `@kledg/law` : taux de refinancement de la BCE en vigueur au 1er janvier ou au 1er juillet du semestre, majoré de 10 points ; un taux convenu s'applique s'il est au moins égal à trois fois le taux de l'intérêt légal du semestre (`legalInterestRate`, créancier professionnel) ; en dessous il n'est pas valable et c'est le taux par défaut qui s'applique | C. com. L441-10, II ; CMF L313-2 |
 | Calcul | Par jour de retard, sur le reste dû chaque jour (un règlement compte à partir du lendemain), par période de même reste dû et de même semestre ; arrondi au centime par période ; base 365 jours | C. com. L441-10, II |
 | Indemnité forfaitaire | 40 € par facture payée en retard (`latePaymentMentions` de `@kledg/law`), due au créancier professionnel | C. com. L441-10, II, D441-5 |
 | Clients | Factures de vente validées d'un professionnel, ni avoir ni passée en perte, payées après l'échéance ou restant dues après elle | C. com. L441-10 |
@@ -38,16 +41,17 @@ Paramètres, conditions de paiement).
 
 Valeurs provisoires de `lib/late-payments/law-missing.ts` :
 
-- `ECB_REFINANCING_BP` : taux de refinancement de la BCE par semestre,
-  2023 à 2026 (2,15 % depuis le 11 juin 2025, 2,40 % depuis le 17 juin
-  2026 : décision du 11 juin 2026), `null` au-delà ;
-- `LEGAL_INTEREST_PRO_BP` : taux de l'intérêt légal pour un créancier
-  professionnel par semestre, 2023 à 2026 (2,62 % au premier semestre
-  2026, 2,75 % au second, arrêté du 26 juin 2026) ;
-- `latePenaltyRate` : BCE + 10 points, plancher de trois fois l'intérêt
-  légal pour un taux convenu (L441-10, II) ;
+- `ECB_REFINANCING_BP` (`ecbRefinancingRate`) : taux de refinancement de
+  la BCE par semestre, 2023 à 2026 (2,15 % depuis le 11 juin 2025, 2,40 %
+  depuis le 17 juin 2026 : décision du 11 juin 2026), `null` au-delà. La
+  BCE le publie (JOUE), aucun texte français : `latePaymentPenaltyRate`
+  le prend en entrée. Sans lui, le taux par défaut du semestre n'est pas
+  connu et le total des pénalités est un minimum ;
 - `paymentTermsFine` : 75 000 € pour une personne physique, 2 000 000 €
   pour une personne morale (L441-16).
+
+Le taux de l'intérêt légal et le taux des pénalités viennent de
+`@kledg/law` (0.22.0 : `legalInterestRate`, `latePaymentPenaltyRate`).
 
 ## API
 
@@ -71,7 +75,10 @@ pénalités, envoi de la relance.
 ## Tests
 
 - `lib/late-payments/__tests__/rules.test.ts` : périodes, règlements
-  partiels, changement de semestre, taux convenu et plancher, indemnité.
+  partiels, changement de semestre, taux convenu valable ou non (taux par
+  défaut en dessous de trois fois l'intérêt légal), indemnité, relance.
+- `components/features/late-payments/__tests__/late-payments-page.test.tsx` :
+  page, taux du jour, contrôle du taux saisi, liens de relance.
 - `lib/late-payments/__tests__/late-payments.db.test.ts` (PostgreSQL) :
   routes par rôle, pénalités et indemnité, fournisseur en retard et au-delà
   du plafond, rapport, relance PDF et Markdown.

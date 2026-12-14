@@ -90,6 +90,7 @@ describe('VigilancePage', () => {
       window: { from: '2025-12-15', to: '2026-12-14' },
       thresholdCents: 500_000,
       validityMonths: 6,
+      certificateMaxAgeMonths: 6,
       suppliers: [{ tiersId: 't1', name: 'Papeterie Durand', auxiliary: 'F00001', siret: null, billedCents: 700_000, firstBilledOn: '2026-09-01', lastBilledOn: '2026-09-01', notConcerned: false, registrationNotRequired: false, note: null, state: 'missing', documents: [{ kind: 'urssaf', state: 'missing', issuedOn: null, validUntil: null }, { kind: 'registration', state: 'missing', issuedOn: null, validUntil: null }], dueOn: '2026-09-01', history: [] }],
       toActCount: 1,
       kinds: [{ kind: 'urssaf', label: 'Attestation de vigilance URSSAF' }],
@@ -103,5 +104,8 @@ describe('VigilancePage', () => {
     expect(screen.getByText(/1 fournisseur sans attestation valable/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Ajouter' })).toBeInTheDocument()
     expect(screen.getByLabelText('Non concerné (fournitures sans prestation, particulier...)')).toBeInTheDocument()
+    // The proofs of registration D8222-5 accepts on the day, from @kledg/law (2023 version: the registry's acknowledgement)
+    expect(screen.getByText(/un extrait K ou K bis/)).toBeInTheDocument()
+    expect(screen.getByText(/accusé de réception de la demande d’immatriculation/)).toBeInTheDocument()
   })
 })
