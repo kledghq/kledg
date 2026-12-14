@@ -26,6 +26,11 @@ import { lineOf, FORM_2054, type Rubrique } from './fixed-asset-forms'
 import { getFixedAssetMovements } from './get-fixed-asset-movements.service'
 import { listAccountingChanges, listAccountingMethods } from './methods/manage-accounting-methods.service'
 import { AnnexeDetailsSchema, emptyAnnexeDetails, type AnnexeDetails } from './schemas'
+import { averageHeadcount } from './headcount'
+import type { AnnexeRecords } from './build-annexe'
+import { loanMaturities } from '@/lib/loans/rules'
+import { LOAN_KINDS, REPAYMENTS, type LoanKind, type Repayment } from '@/lib/loans/law-missing'
+import { ManualLineSchema } from '@/lib/corporate-tax/load-corporate-tax.service'
 
 const day = (value: Date) => calendarDayOf(value) as string
 const cents = (value: { toString(): string } | null | undefined) => (value == null ? 0 : (parseCents(value) ?? 0))
@@ -92,6 +97,46 @@ async function registerSummary(companyId: string, endDate: Date): Promise<Regist
   return (['intangible', 'tangible', 'financial'] as const).flatMap((r) => (by.has(r) ? [by.get(r)!] : []))
 }
 
+/** Loans and contracts read at most for the annexe (a small company holds a few). */
+const MAX_RECORDS = 500
+
+/**
+ * What the loan register, the IS return and the payroll of Kledg tell the
+ * annexe of the year (build-annexe.ts AnnexeRecords): every query scoped by
+ * the company.
+ */
+export async function loadAnnexeRecords(companyId: string, fiscalYear: { id: string; startDate: string; endDate: string }, accounts: readonly AccountYear[]): Promise<AnnexeRecords> {
+  const [loans, taxReturn, contracts] = await Promise.all([
+    prisma.loan.findMany({
+      where: { companyId },
+      select: { kind: true, accountCode: true, concludedOn: true, principal: true, rateBp: true, durationMonths: true, repayment: true, firstRepaymentOn: true },
+      orderBy: { concludedOn: 'asc' },
+      take: MAX_RECORDS,
+    }),
+    prisma.corporateTaxReturn.findUnique({ where: { fiscalYearId_companyId: { fiscalYearId: fiscalYear.id, companyId } }, select: { manualLines: true } }),
+    prisma.employmentContract.findMany({ where: { companyId }, select: { kind: true, startDate: true, endDate: true, workingTimeShare: true }, take: MAX_RECORDS }),
+  ])
+  const lines = Array.isArray(taxReturn?.manualLines) ? taxReturn.manualLines.flatMap((l) => {
+    const parsed = ManualLineSchema.safeParse(l)
+    return parsed.success ? [parsed.data] : []
+  }) : []
+  const salariesBooked = accounts.some((a) => a.code.startsWith('641') && a.debitCents - a.creditCents !== 0)
+  return {
+    loans: loans.map((l) => {
+      const kind: LoanKind = (LOAN_KINDS as readonly string[]).includes(l.kind) ? (l.kind as LoanKind) : 'other-loan'
+      const repayment: Repayment = (REPAYMENTS as readonly string[]).includes(l.repayment) ? (l.repayment as Repayment) : 'on-demand'
+      const terms = { principalCents: cents(l.principal), rateBp: l.rateBp, durationMonths: l.durationMonths, repayment, concludedOn: day(l.concludedOn), firstRepaymentOn: l.firstRepaymentOn ? day(l.firstRepaymentOn) : null }
+      return { accountCode: l.accountCode, kind, ...loanMaturities(terms, fiscalYear.endDate) }
+    }),
+    taxCredits: taxReturn ? lines.filter((l) => l.kind === 'credit').map((l) => ({ label: l.label, amountCents: l.amountCents })) : null,
+    headcount: averageHeadcount(
+      fiscalYear,
+      contracts.map((c) => ({ kind: c.kind, startDate: day(c.startDate), endDate: c.endDate ? day(c.endDate) : null, workingTimeShare: Number(c.workingTimeShare.toString()) })),
+      salariesBooked,
+    ),
+  }
+}
+
 /** The saved answers, read leniently: a stored value that no longer validates starts again from empty. */
 export function parseStoredAnnexeDetails(json: unknown): AnnexeDetails {
   const parsed = AnnexeDetailsSchema.safeParse(json ?? {})
@@ -149,6 +194,7 @@ export async function loadAnnexe(companyId: string, fiscalYearId: string, contex
   }
   const resultCents = accounts.filter((a) => a.code.startsWith('6') || a.code.startsWith('7')).reduce((s, a) => s + a.creditCents - a.debitCents - a.openingCents, 0)
   const details = parseStoredAnnexeDetails(row?.details)
+  const records = await loadAnnexeRecords(companyId, { id: fy.id, startDate: day(fy.startDate), endDate: day(fy.endDate) }, accounts)
   const data: AnnexeData = {
     company: {
       name: company.name,
@@ -171,6 +217,7 @@ export async function loadAnnexe(companyId: string, fiscalYearId: string, contex
     methods,
     changes,
     participations,
+    records,
   }
   return {
     company: { name: company.name, siren: company.siren },
