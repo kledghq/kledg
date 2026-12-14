@@ -46,11 +46,26 @@ import {
 } from '@/lib/corporate-tax/record-corporate-tax.service'
 import { parseDeadlineSettings } from '@/lib/deadlines/settings'
 import { fromCents, parseCents } from '@/lib/utils/money'
-import { vatAccountsFor, type Ca12Totals, type Ca3Totals } from '@kledg/law'
-import { lineOf } from '@/lib/mcp/law-copy'
+import { ca12BoxCodes, ca3BoxCodes, vatAccountsFor, type VatReturnLines } from '@kledg/law'
+import { VAT_FORMS_MILLESIME } from '@/lib/vat-returns/forms'
 
 /** Account of the refund of a VAT credit requested (PCG art. 1214-44, list of art. 1121-1), from @kledg/law. */
 const REFUND_ACCOUNT = vatAccountsFor('refundRequested').account.number
+
+/** Where the CA3 and the CA12 of the millésime Kledg prepares put the refund request (ca3BoxCodes, ca12BoxCodes of @kledg/law: line, form or cadre, credit line, unit). */
+function refundLinesOf(law: ReturnType<typeof ca3BoxCodes>, form: string): VatReturnLines['refund'] {
+  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire ${form} (millésime ${law.millesime}).`)
+  return law.refund
+}
+const CA3_REFUND = refundLinesOf(ca3BoxCodes(VAT_FORMS_MILLESIME), '3310-CA3-SD')
+const CA12_REFUND = refundLinesOf(ca12BoxCodes(VAT_FORMS_MILLESIME), '3517-S-SD')
+
+/** How a refund request is declared on a return, from its lines: "on form 3519 (line 26, whole euros, at most the credit of line 25)". */
+function refundCopy(refund: VatReturnLines['refund'], credit: string): string {
+  const where = refund.form ? `on form ${refund.form}` : `in cadre ${refund.cadre} of the return`
+  const unit = refund.unit === 'euro' ? 'whole euros, ' : ''
+  return `${where} (line ${refund.line}, ${unit}at most the ${credit} of line ${refund.statementLine})`
+}
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date invalide\u00a0: aaaa-mm-jj')
 
@@ -157,12 +172,11 @@ async function currentFiling(companyId: string, tax: 'vat' | 'corporate_tax', ke
   )
 }
 
-// LAW-MISSING: the copy names form 3519 and cadre VII and says "whole euros, at most the credit": vatRefund3519 (box R, admissible) and ca12Totals (cadre VII, box d) apply them to a company's figures, a static description has none; the law would need to return the form, cadre and unit of the refund line by millésime
 export const recordTaxFilingTool = fullControlTool({
   name: 'record_tax_filing',
   title: 'Enregistrer le dépôt d’une déclaration',
   level: 'write',
-  description: `Records that the user filed a return on impots.gouv.fr, or removes that record (action remove): tax vat for a VAT return (period aaaa-mm, aaaa-Tn or aaaa, or the key get_vat_return lists for the CA12 of an exercice that does not end on 31 December; filing date, amount paid, credit carried forward and the refund of the credit requested: on a CA3, on form 3519 (line ${lineOf<Ca3Totals>('line26')}, whole euros, at most the credit of line ${lineOf<Ca3Totals>('line25')}); on a CA12, in cadre VII of the return (line ${lineOf<Ca12Totals>('line50')}, whole euros, at most the surplus of line ${lineOf<Ca12Totals>('line35')}); the settlement entry books it on ${REFUND_ACCOUNT}), tax corporate_tax for the corporate tax return of a fiscal year (filing date, result before deficits, deficits imputed, tax, reduced rate). The deadlines then show it filed; with the automatic closing after a VAT filing, the periods it covers are closed. Other deadlines are marked with mark_declaration. ${SETTLES} ${TWO_STEP}`,
+  description: `Records that the user filed a return on impots.gouv.fr, or removes that record (action remove): tax vat for a VAT return (period aaaa-mm, aaaa-Tn or aaaa, or the key get_vat_return lists for the CA12 of an exercice that does not end on 31 December; filing date, amount paid, credit carried forward and the refund of the credit requested: on a CA3, ${refundCopy(CA3_REFUND, 'credit')}; on a CA12, ${refundCopy(CA12_REFUND, 'surplus')}; the settlement entry books it on ${REFUND_ACCOUNT}), tax corporate_tax for the corporate tax return of a fiscal year (filing date, result before deficits, deficits imputed, tax, reduced rate). The deadlines then show it filed; with the automatic closing after a VAT filing, the periods it covers are closed. Other deadlines are marked with mark_declaration. ${SETTLES} ${TWO_STEP}`,
   input: {
     tax: z.enum(['vat', 'corporate_tax']),
     action: z.enum(['record', 'remove']).default('record'),

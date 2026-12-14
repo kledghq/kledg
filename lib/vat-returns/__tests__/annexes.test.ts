@@ -11,9 +11,9 @@
 import { describe, expect, it } from 'vitest'
 import { annex3310A, vatInstalment3514, vatRefund3519 } from '@kledg/law'
 import { classifyEntries, declaredRates, inferableRates, type VatEntry } from '../classify'
-import { computeVatReturn, type VatReturnComputation } from '../compute'
+import { computeVatReturn, refundRequestOf, type VatReturnComputation } from '../compute'
 import { instalment3514Worksheets, refund3519Worksheet, vehicleTaxAnnex, vehicleTaxYearOf, type VehicleTaxesOfYear } from '../annexes'
-import { refund3519FilingOf, vehicleTaxDueMonth } from '../law-missing'
+import { vehicleTaxDueMonth } from '../law-missing'
 
 const RATES = declaredRates('2026-12-31')
 const MAINLAND = inferableRates('mainland', RATES)
@@ -102,13 +102,21 @@ describe('vehicle taxes on the return that carries them (CIBS art. D. 421-48, A.
 
 describe('refund request 3519 (CGI ann. II art. 242-0 A, 242-0 C, 242-0 E)', () => {
   it('asks 760 € at least in the year, 150 € for December or the fourth quarter', () => {
-    expect(refund3519FilingOf({ periodEnd: '2026-03-31' })).toBe('interim')
-    expect(refund3519FilingOf({ periodEnd: '2026-12-31' })).toBe('yearEnd')
+    // vatRefundRequestOfReturn: a CA3 of December or of the fourth quarter makes the annual request, any other the periodic one, the CA12 the simplified one
+    expect(refundRequestOf('CA3', '2026-03-31')).toBe('periodic')
+    expect(refundRequestOf('CA3', '2026-11-30')).toBe('periodic')
+    expect(refundRequestOf('CA3', '2026-12-31')).toBe('annual')
+    expect(refundRequestOf('CA12', '2026-12-31')).toBe('simplified')
+    expect(refundRequestOf('CA12', '2026-06-30')).toBe('simplified')
+    expect(refundRequestOf('CA3', '2010-12-31')).toBeNull()
+    expect(refund3519Worksheet({ periodEnd: '2010-12-31', creditEuros: 700, refundRequestedEuros: 0 })).toBeNull()
     const interim = refund3519Worksheet({ periodEnd: '2026-03-31', creditEuros: 700, refundRequestedEuros: 0 })
     expect(interim).toMatchObject({ filing: 'interim', simulated: true, requestedEuros: 700, boxR: 700, thresholdEuros: 760, admissible: false, carriedForwardEuros: 700 })
     const yearEnd = refund3519Worksheet({ periodEnd: '2026-12-31', creditEuros: 700, refundRequestedEuros: 0 })
     expect(yearEnd).toMatchObject({ filing: 'yearEnd', thresholdEuros: 150, admissible: true, boxR: 700, carriedForwardEuros: 0 })
     expect(yearEnd?.timing).toContain('janvier')
+    // The lines of the CA3 the request touches, from ca3BoxCodes of @kledg/law
+    expect(yearEnd?.lines).toEqual({ credit: '25', request: '26', carried: '27', nextReturn: '22' })
   })
 
   it('caps box R at the credit and carries the rest to line 27; a mandate above 5 300 € is notarised', () => {

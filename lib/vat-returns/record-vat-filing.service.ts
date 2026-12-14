@@ -26,7 +26,7 @@
  */
 
 import { z } from 'zod'
-import { vatCreditAfterRefundRequest } from '@kledg/law'
+import { ca12BoxCodes, ca3BoxCodes, vatCreditAfterRefundRequest, type VatReturnLines } from '@kledg/law'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { calendarDay, centsField } from '@/lib/api/zod-fields'
@@ -38,6 +38,7 @@ import { parseDeadlineSettings } from '@/lib/deadlines/settings'
 import { lockOpenYearsThrough, type AutoLockResult } from '@/lib/accounting/period-lock/auto-lock.service'
 import { PERIOD_KEY_PATTERN, periodOfKey, type VatPeriod } from './periods'
 import { refundUnderMinimum, type VatReturnComputation } from './compute'
+import { VAT_FORMS_MILLESIME } from './forms'
 import { refundMinimumWarning } from './checks'
 
 const periodField = z.string({ error: 'La période est requise' }).regex(PERIOD_KEY_PATTERN, 'Période invalide : aaaa-mm, aaaa-Tn ou aaaa.')
@@ -129,30 +130,42 @@ export async function recordVatFiling(companyId: string, input: VatFilingInput, 
 }
 
 /**
+ * Where the return of `form` puts the refund request, for the millésime of
+ * the forms (ca3BoxCodes and ca12BoxCodes of @kledg/law, `refund`): CA3 line
+ * 26 on form 3519, CA12 line 50 in cadre VII; the credit it may not exceed
+ * (CA3 25, CA12 35), the line that carries the rest (CA3 27, CA12 51) and
+ * the unit of the amounts (the euro).
+ */
+function refundLinesOf(form: VatPeriod['form']): VatReturnLines['refund'] {
+  const law = form === 'CA3' ? ca3BoxCodes(VAT_FORMS_MILLESIME) : ca12BoxCodes(VAT_FORMS_MILLESIME)
+  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire ${form} (millésime ${law.millesime}).`)
+  return law.refund
+}
+
+/**
  * A refund requested with the return: CA3 line 26 (form 3519), CA12 line 50
  * (cadre VII, d). Whole euros, at most the credit of the period (CA3 line
  * 25, CA12 line 35), the rest carried on CA3 line 27 or CA12 line 51
- * (notices 3310-NOT-CA3-SD n° 50449#29 and 3517-S-NOT-SD; BOI-TVA-DED-50-20-10).
+ * (notices 3310-NOT-CA3-SD n° 50449#29 and 3517-S-NOT-SD; BOI-TVA-DED-50-20-10),
+ * the lines and the unit read from @kledg/law (refundLinesOf).
  * Returns the warning of a request under the minimum of CGI ann. II art.
  * 242-0 C: shown, not enforced.
  */
 function refundRule(period: Pick<VatPeriod, 'form' | 'end'>, refundCents: number, computation: Pick<VatReturnComputation, 'result'> | null): string[] {
   const { form } = period
-  // LAW-MISSING: line 26 of the CA3 and line 50 of the CA12 take whole euros (notices 3310-NOT-CA3-SD and 3517-S-NOT-SD); ca3Totals and ca12Totals round the request themselves, no function states the unit of the line
-  if (refundCents % 100 !== 0) {
-    throw new ValidationError(
-      form === 'CA3' ? 'Le remboursement demandé se déclare en euros entiers, comme la ligne 26 de la CA3.' : 'Le remboursement demandé se déclare en euros entiers, comme la ligne 50 de la CA12.',
-    )
+  const lines = refundLinesOf(form)
+  if (lines.unit === 'euro' && refundCents % 100 !== 0) {
+    throw new ValidationError(`Le remboursement demandé se déclare en euros entiers, comme la ligne ${lines.line} de la ${form}.`)
   }
   const creditEuros = computation ? computation.result.refundableEuros : 0
-  const creditLine = form === 'CA3' ? 'ligne 25' : 'ligne 35'
+  const creditLine = `ligne ${lines.statementLine}`
   // The part requested is capped at the credit, the rest carried (CGI ann. II art. 242-0 E, @kledg/law): Kledg refuses a request above it
   const law = vatCreditAfterRefundRequest({ asOf: period.end, creditCents: creditEuros * 100, refundRequestedCents: refundCents })
   if (!law.applicable) throw new ValidationError('Kledg ne connaît pas la règle du remboursement des crédits de TVA à cette date (CGI, annexe II, art. 242-0 E).')
   if (refundCents > law.refundCents) {
     throw new ValidationError(
       creditEuros > 0
-        ? `Le remboursement demandé (${formatCentsFr(refundCents)}) dépasse le crédit de TVA de la période (${creditLine} : ${formatCentsFr(creditEuros * 100)}). Le crédit non remboursé se reporte ${form === 'CA3' ? 'ligne 27' : 'ligne 51'}.`
+        ? `Le remboursement demandé (${formatCentsFr(refundCents)}) dépasse le crédit de TVA de la période (${creditLine} : ${formatCentsFr(creditEuros * 100)}). Le crédit non remboursé se reporte ligne ${lines.carriedLine}.`
         : `La déclaration de cette période ne fait pas apparaître de crédit de TVA (${creditLine}) : il n’y a rien à rembourser.`,
     )
   }

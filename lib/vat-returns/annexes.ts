@@ -33,9 +33,9 @@
  *   line 01, with the surcharge of the part left unpaid.
  */
 
-import { annex3310A, cibsTaxRoundedToEuro, touristVehicleTaxLine, vatCreditAfterRefundRequest, vatInstalment3514, vatRefund3519, type LawSource } from '@kledg/law'
+import { annex3310A, ca3BoxCodes, cibsTaxRoundedToEuro, touristVehicleTaxLine, vatCreditAfterRefundRequest, vatInstalment3514, vatRefund3519, vatRefundRequestOfReturn, type LawSource } from '@kledg/law'
 import { VAT_FORMS_MILLESIME } from './forms'
-import { BOI_VEHICLE_TAXES, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C, CIBS_A421_49, CIBS_D421_48, FORM_3514_MILLESIME, FORM_3519_MILLESIME, refund3519FilingOf, refund3519Timing } from './law-missing'
+import { BOI_VEHICLE_TAXES, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C, CIBS_A421_49, CIBS_D421_48, FORM_3514_MILLESIME, FORM_3519_MILLESIME, refund3519Timing } from './law-missing'
 import type { VatForm } from './periods'
 import { roundEuros } from './round'
 
@@ -175,13 +175,26 @@ export interface Refund3519Worksheet {
   /** What stays on line 27 after the request (CGI ann. II art. 242-0 E). */
   carriedForwardEuros: number
   timing: string
+  /** The lines of the CA3 the request touches (ca3BoxCodes of @kledg/law, `refund`): the credit (25), the request (26), the credit carried (27) and where it goes on the next return (22). */
+  lines: { credit: string; request: string; carried: string; nextReturn: string }
   sources: LawSource[]
 }
 
-/** The 3519 of a CA3 with a credit (line 25); null without one. */
+/**
+ * The 3519 of a CA3 with a credit (line 25); null without one, or on a day
+ * @kledg/law holds no version of CGI ann. II art. 242-0 C. The filing of
+ * the 3519 follows the request the CA3 makes (vatRefundRequestOfReturn):
+ * the annual request of December or of the fourth quarter is the year-end
+ * one, any other the interim one.
+ */
 export function refund3519Worksheet(input: { periodEnd: string; creditEuros: number; refundRequestedEuros: number }): Refund3519Worksheet | null {
   if (input.creditEuros <= 0) return null
-  const filing = refund3519FilingOf({ periodEnd: input.periodEnd })
+  const request = vatRefundRequestOfReturn({ asOf: input.periodEnd, form: 'ca3', periodEnd: input.periodEnd })
+  if (!request.applicable) return null
+  const filing = request.request === 'annual' ? 'yearEnd' : 'interim'
+  const codes = ca3BoxCodes(VAT_FORMS_MILLESIME)
+  if (!codes.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire 3310-CA3-SD (millésime ${codes.millesime}).`)
+  const { refund } = codes
   const simulated = input.refundRequestedEuros <= 0
   const requestedEuros = simulated ? input.creditEuros : input.refundRequestedEuros
   const law = vatRefund3519({ millesime: FORM_3519_MILLESIME, filing, refundRequestedCents: requestedEuros * 100, creditCents: input.creditEuros * 100 })
@@ -199,6 +212,7 @@ export function refund3519Worksheet(input: { periodEnd: string; creditEuros: num
     notarisedMandateRequired: law.notarisedMandateRequired,
     carriedForwardEuros,
     timing: refund3519Timing({ filing }),
+    lines: { credit: refund.statementLine, request: refund.line, carried: refund.carriedLine, nextReturn: refund.nextReturnLine },
     sources: [...law.sources, CGI_ANN2_242_0_A, CGI_ANN2_242_0_C],
   }
 }

@@ -7,14 +7,18 @@
 
 import React from 'react'
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
-import type { Ca12Totals } from '@kledg/law'
+import { ca12BoxCodes } from '@kledg/law'
 import type { VatReturnView } from '@/lib/vat-returns/load-vat-return.service'
+import { VAT_FORMS_MILLESIME } from '@/lib/vat-returns/forms'
 import { formatAmount } from '../utils'
 
-// LAW-MISSING: the line of the millésime that holds the base of the next year's acomptes (3517-S-SD line 57): ca12Totals returns its amount under the key line57, the line printed is read from the key, not asked of the law
-/** The line of the 3517-S-SD the acomptes of the next year are computed on, as ca12Totals names it (line57). */
-const lineOf = <K extends keyof Ca12Totals & `line${string}`>(key: K) => key.slice(4)
-const NEXT_BASE_LINE = lineOf('line57')
+/** The line of the 3517-S-SD of the millésime Kledg prepares that the acomptes of the next year are computed on (ca12BoxCodes of @kledg/law, instalmentBaseLine: 57). */
+function nextBaseLine(): string {
+  const law = ca12BoxCodes(VAT_FORMS_MILLESIME)
+  if (!law.available || law.instalmentBaseLine === null) throw new Error(`Kledg ne connaît pas la ligne de la base des acomptes du formulaire 3517-S-SD (millésime ${law.millesime}).`)
+  return law.instalmentBaseLine
+}
+const NEXT_BASE_LINE = nextBaseLine()
 
 const styles = StyleSheet.create({
   page: { padding: 24, fontSize: 8.5, fontFamily: 'Helvetica', backgroundColor: '#ffffff', color: '#000' },
@@ -127,8 +131,8 @@ export function VatReturnPDF({ view, companyName, generatedOn }: { view: VatRetu
           <View wrap={false}>
             <Text style={styles.section}>Demande de remboursement de crédit de TVA (3519){computation.refund3519.simulated ? ', simulation sur tout le crédit' : ''}</Text>
             <Text style={styles.item}>
-              Crédit (ligne 25)&nbsp;: {computation.refund3519.creditEuros}&nbsp;€. Case R, à reporter ligne 26&nbsp;: {computation.refund3519.boxR}&nbsp;€. Minimum&nbsp;: {computation.refund3519.thresholdEuros}&nbsp;€, demande{' '}
-              {computation.refund3519.admissible ? 'recevable' : 'sous le minimum'}. Crédit reporté ligne 27&nbsp;: {computation.refund3519.carriedForwardEuros}&nbsp;€.
+              Crédit (ligne {computation.refund3519.lines.credit})&nbsp;: {computation.refund3519.creditEuros}&nbsp;€. Case R, à reporter ligne {computation.refund3519.lines.request}&nbsp;: {computation.refund3519.boxR}&nbsp;€. Minimum&nbsp;: {computation.refund3519.thresholdEuros}&nbsp;€, demande{' '}
+              {computation.refund3519.admissible ? 'recevable' : 'sous le minimum'}. Crédit reporté ligne {computation.refund3519.lines.carried}&nbsp;: {computation.refund3519.carriedForwardEuros}&nbsp;€.
               {computation.refund3519.notarisedMandateRequired ? ' Au-delà de 5 300 €, le mandat d’un représentant doit être un acte authentique.' : ''}
             </Text>
             <Text style={styles.item}>{computation.refund3519.timing}</Text>

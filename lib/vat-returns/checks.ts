@@ -28,8 +28,18 @@
  *   company's, Kledg never changes it.
  */
 
+import { ca12BoxCodes, ca3BoxCodes, type VatReturnLines } from '@kledg/law'
 import { formatCentsFr } from '@/lib/utils/money'
 import type { UnhandledAccount, UnidentifiedEntry } from './classify'
+import { VAT_FORMS_MILLESIME } from './forms'
+
+/** Where the CA3 and the CA12 of the millésime Kledg prepares put the refund request and the credit carried (ca3BoxCodes, ca12BoxCodes of @kledg/law). */
+function refundLinesOf(law: ReturnType<typeof ca3BoxCodes>, form: string): VatReturnLines['refund'] {
+  if (!law.available) throw new Error(`Kledg ne connaît pas les lignes du formulaire ${form} (millésime ${law.millesime}).`)
+  return law.refund
+}
+const CA3_REFUND = refundLinesOf(ca3BoxCodes(VAT_FORMS_MILLESIME), '3310-CA3-SD')
+const CA12_REFUND = refundLinesOf(ca12BoxCodes(VAT_FORMS_MILLESIME), '3517-S-SD')
 
 export type CheckSeverity = 'blocking' | 'warning' | 'info' | 'ok'
 
@@ -98,7 +108,7 @@ export function refundMinimumWarning(refund: NonNullable<CheckInput['refund']>):
   const minimum = `${refund.minimumEuros}\u00a0€`
   return refund.form === 'CA3'
     ? `Le remboursement demandé (${euros(refund.refundEuros * 100)}) est inférieur au minimum de ${minimum} d’une demande sur cette déclaration (CGI, annexe II, art. 242-0 C). L’administration peut rejeter la demande ; le crédit se reporte alors sur la déclaration suivante.`
-    : `Le remboursement demandé (${euros(refund.refundEuros * 100)}) repose sur un crédit ou une demande inférieurs à ${minimum} : sur la déclaration annuelle, le crédit de la ligne 29 ne se rembourse qu’à partir de ${minimum}, sauf cession, décès ou entrée dans un groupe TVA (CGI, annexe II, art. 242-0 C ; cadre VII de la CA12). L’administration peut rejeter la demande ; le crédit se reporte alors sur la déclaration suivante.`
+    : `Le remboursement demandé (${euros(refund.refundEuros * 100)}) repose sur un crédit ou une demande inférieurs à ${minimum} : sur la déclaration annuelle, le crédit de la ligne 29 ne se rembourse qu’à partir de ${minimum}, sauf cession, décès ou entrée dans un groupe TVA (CGI, annexe II, art. 242-0 C ; cadre ${CA12_REFUND.cadre} de la CA12). L’administration peut rejeter la demande ; le crédit se reporte alors sur la déclaration suivante.`
 }
 
 
@@ -187,7 +197,7 @@ export function vatChecks(input: CheckInput): VatCheck[] {
       id: 'credit',
       severity: 'warning',
       title: 'Le crédit reporté diffère de la déclaration précédente',
-      detail: 'Le crédit à reporter doit reprendre celui de la déclaration précédente (ligne 27 de la CA3, ligne 51 de la CA12). Kledg lit le solde du compte 44567 au début de la période.',
+      detail: `Le crédit à reporter doit reprendre celui de la déclaration précédente (ligne ${CA3_REFUND.carriedLine} de la CA3, ligne ${CA12_REFUND.carriedLine} de la CA12). Kledg lit le solde du compte 44567 au début de la période.`,
       items: [`Solde du compte 44567 : ${euros(input.credit.carriedCents)}`, `Crédit de la déclaration précédente : ${euros(input.credit.previousCreditCents)}`],
     })
   }
