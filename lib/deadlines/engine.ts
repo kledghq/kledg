@@ -56,6 +56,7 @@ import {
   cvaeRate,
   vatReturnDue,
   vatReturnDueDate,
+  periodClosingDeadline,
   type LawSource,
 } from '@kledg/law'
 
@@ -314,6 +315,12 @@ export interface DeadlineInput {
    * January of the next year, or the CA12 of the exercice.
    */
   vehicleTaxYears?: number[]
+  /**
+   * Open fiscal years and the last day their periods are closed through
+   * (lib/accounting/period-lock; null: none closed yet): each month not
+   * closed yet is to close before the end of the next one (PCG art. 1031-4).
+   */
+  periodLocks?: Array<{ fiscalYearId: string; startDate: string; endDate: string; lockedThrough: string | null }>
   /** Suppliers whose next document of vigilance is due (lib/vigilance), with its day. */
   vigilance?: Array<{ tiersId: string; name: string; dueOn: string; missing: string[] }>
   /**
@@ -1696,6 +1703,55 @@ function vigilanceDeadlines(input: DeadlineInput): Candidate[] {
   }))
 }
 
+// ------------------------------------------------------------ period closing
+
+/**
+ * One deadline per month of an open fiscal year not closed yet (lib/accounting/period-lock):
+ * the closing procedure "est mise en œuvre au plus tard avant l'expiration de
+ * la période suivante" (PCG art. 1031-4, periodClosingDeadline of
+ * @kledg/law), so by the last day of the next month. The last month of the
+ * year closes with the year (lib/accounting/fiscal-year-closure): it has the
+ * approval of the accounts instead. Kept as written.
+ */
+function periodClosingDeadlines(input: DeadlineInput): Candidate[] {
+  const out: Candidate[] = []
+  const auto = input.settings.periodAutoLock
+  const note =
+    auto === 'monthly'
+      ? `Kledg clôture chaque mois automatiquement ${input.settings.periodAutoLockDelayDays} jours après sa fin, s'il ne reste aucune écriture en brouillon dans la période.`
+      : auto === 'after_vat_filing'
+        ? 'Kledg clôture la période quand vous enregistrez le dépôt de la déclaration de TVA qui la couvre.'
+        : 'Clôturez la période sur la page Exercices, une fois ses écritures validées ; la clôture automatique se règle avec les échéances.'
+  for (const fy of input.periodLocks ?? []) {
+    let first = fy.lockedThrough ? addIsoDays(fy.lockedThrough, 1) : fy.startDate
+    if (first < fy.startDate) first = fy.startDate
+    for (let guard = 0; guard < 36; guard++) {
+      const monthEnd = addIsoDays(addIsoMonthsStart(first, 1), -1)
+      // The last month of the year closes with the year
+      if (monthEnd >= fy.endDate) break
+      const nextEnd = addIsoDays(addIsoMonthsStart(monthEnd, 2), -1)
+      const nextPeriodEnd = nextEnd < fy.endDate ? nextEnd : fy.endDate
+      const [y, m] = monthEnd.split('-').map(Number)
+      out.push({
+        key: `${fy.fiscalYearId}:${monthEnd.slice(0, 7)}`,
+        ruleId: 'cloture-periode',
+        legalDate: periodClosingDeadline({ nextPeriodEnd, closedOn: nextPeriodEnd }).lastDay,
+        label: `Clôture de la période de ${MONTHS[m - 1]} ${y}`,
+        note,
+      })
+      first = addIsoDays(monthEnd, 1)
+    }
+  }
+  return out
+}
+
+/** First day of the month `months` after the month of `day`. */
+function addIsoMonthsStart(day: string, months: number): string {
+  const [y, m] = day.split('-').map(Number)
+  const index = y * 12 + (m - 1) + months
+  return isoOf(Math.floor(index / 12), (index % 12) + 1, 1)
+}
+
 // ------------------------------------------------------------ changes of the company
 
 /** One deadline per change of the company (lib/company-changes): its filing on the guichet unique, kept as written. */
@@ -1724,7 +1780,7 @@ function unpaidCapitalDeadlines(input: DeadlineInput): Candidate[] {
 
 // ------------------------------------------------------------ entry point
 
-const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7, dividendes: 8, facturation: 9 } as const
+const CATEGORY_ORDER = { tva: 0, is: 1, liasse: 2, cfe: 3, cvae: 4, salaires: 5, formation: 6, juridique: 7, dividendes: 8, facturation: 9, comptabilite: 10 } as const
 
 /** The deadlines dated from `from` to `to` (both included), in date order. */
 /**
@@ -1781,6 +1837,7 @@ export function computeDeadlines(given: DeadlineInput): Deadline[] {
     ...companyChangeDeadlines(input),
     ...unpaidCapitalDeadlines(input),
     ...vigilanceDeadlines(input),
+    ...periodClosingDeadlines(input),
   ]
   const byId = new Map<string, Deadline>()
   for (const candidate of candidates) {

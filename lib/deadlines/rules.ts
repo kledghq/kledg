@@ -18,7 +18,7 @@
  * rules below cite the CGI articles in force when they were written.
  */
 
-import { ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
+import { ca3Periodicity, cfeInstalment, corporateTaxBalanceDue, corporateTaxInstalmentDates, corporateTaxInstalmentRates, cvaeChamberTax, cvaeInstalment1329AcRates, cvaeInstalments, cvaeLiability, cvaeMinimumRules, cvaeRate, feesReturnThreshold, minimumShareCapital, periodClosingDeadline, payrollTaxPaymentFrequency, trainingReportDeadline, simplifiedRegimeInstalments, simplifiedVatRegimeThresholds } from '@kledg/law'
 import { reliefAmounts } from '@/lib/payroll-tax/rules'
 import { form2777DueDateOf, ifuDueDateOf, paymentDeadlineOf } from '@/lib/dividends/rules'
 import { SOURCES as E_INVOICING_SOURCES } from '@/lib/e-invoicing/law-missing'
@@ -567,6 +567,14 @@ export const RULES = {
     summary:
       "Les actions souscrites en numéraire sont libérées d'au moins la moitié à la constitution, d'au moins le quart et de toute la prime lors d'une augmentation du capital ; le solde est appelé par le président et versé dans les cinq ans de l'immatriculation ou du jour où l'augmentation est devenue définitive. Kledg suit le capital non libéré, prépare les décisions d'appel et les écritures.",
     sources: CAPITAL_PAYUP_SOURCES,
+  },
+  'cloture-periode': {
+    id: 'cloture-periode',
+    category: 'comptabilite',
+    form: 'Clôture des périodes',
+    summary:
+      "Une comptabilité tenue au moyen de systèmes informatisés met en œuvre, pour chaque période (le mois dans Kledg), une procédure de clôture qui fige la chronologie et garantit l'intangibilité des enregistrements, au plus tard avant l'expiration de la période suivante. Une opération qui se rattache à une période clôturée est enregistrée au premier jour de la période non encore clôturée, avec sa date d'origine. Kledg affiche chaque mois d'un exercice ouvert qui n'est pas encore clôturé ; le dernier mois se clôture avec l'exercice.",
+    sources: periodClosingDeadline({ nextPeriodEnd: '2026-02-28', closedOn: '2026-02-28' }).sources,
   },
 } as const satisfies Record<string, DeadlineRule>
 
