@@ -94,6 +94,47 @@ export function VatReturnPDF({ view, companyName, generatedOn }: { view: VatRetu
           </View>
         ) : null}
 
+        {computation?.acomptes && computation.acomptes.notices3514.length > 0 ? (
+          <View wrap={false}>
+            <Text style={styles.section}>Avis d’acompte 3514</Text>
+            {computation.acomptes.notices3514.map((notice) => (
+              <Text key={notice.month} style={styles.item}>
+                Acompte de {notice.monthName} ({notice.percent}&nbsp;% de {notice.previousYearVatEuros}&nbsp;€)&nbsp;: ligne 01 {notice.line01}&nbsp;€, ligne 02 {notice.line02}&nbsp;€, ligne 03 à payer {notice.line03}&nbsp;€ (majoration de 5&nbsp;% en cas de retard&nbsp;: {notice.latePenalty}&nbsp;€).
+              </Text>
+            ))}
+          </View>
+        ) : null}
+
+        {computation?.annex ? (
+          <View wrap={false}>
+            <Text style={styles.section}>
+              {computation.annex.form === '3310-A' ? 'Annexe 3310-A' : 'Taxes assimilées de la CA12'}&nbsp;: taxes {computation.annex.year} sur les véhicules de tourisme
+            </Text>
+            {computation.annex.lines.map((line) => (
+              <View key={line.line} style={styles.row}>
+                <Text style={styles.code}>{line.line}</Text>
+                <Text style={styles.box}>{line.box ?? ''}</Text>
+                <Text style={styles.label}>{line.label}</Text>
+                <Text style={styles.amount}>{books(line.amountCents)}</Text>
+                <Text style={styles.amount}>{line.amount}</Text>
+              </View>
+            ))}
+            {computation.annex.notComputed.length > 0 ? <Text style={styles.item}>Véhicules sans tarif connu, non comptés&nbsp;: {computation.annex.notComputed.join(', ')}.</Text> : null}
+          </View>
+        ) : null}
+
+        {computation?.refund3519 ? (
+          <View wrap={false}>
+            <Text style={styles.section}>Demande de remboursement de crédit de TVA (3519){computation.refund3519.simulated ? ', simulation sur tout le crédit' : ''}</Text>
+            <Text style={styles.item}>
+              Crédit (ligne 25)&nbsp;: {computation.refund3519.creditEuros}&nbsp;€. Case R, à reporter ligne 26&nbsp;: {computation.refund3519.boxR}&nbsp;€. Minimum&nbsp;: {computation.refund3519.thresholdEuros}&nbsp;€, demande{' '}
+              {computation.refund3519.admissible ? 'recevable' : 'sous le minimum'}. Crédit reporté ligne 27&nbsp;: {computation.refund3519.carriedForwardEuros}&nbsp;€.
+              {computation.refund3519.notarisedMandateRequired ? ' Au-delà de 5 300 €, le mandat d’un représentant doit être un acte authentique.' : ''}
+            </Text>
+            <Text style={styles.item}>{computation.refund3519.timing}</Text>
+          </View>
+        ) : null}
+
         <Text style={styles.section}>Contrôles</Text>
         {view.checks.map((check) => (
           <View key={check.id} wrap={false}>

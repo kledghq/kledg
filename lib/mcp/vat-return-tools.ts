@@ -108,7 +108,7 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
       title: 'Préparation de la déclaration de TVA',
       description: describeTool({
         summary:
-          `Prepares the VAT return of a period from the validated entries: the CA3 (3310-CA3-SD, réel normal, monthly or quarterly) or the CA12 (3517-S-SD, réel simplifié, annual; the acomptes of the next year, computed by simplifiedRegimeInstalments on the base of line ${ca12('line57')}, in its computation). Returns each line with its form code (A1, 08, 16, 20, 28...) and box code, the amounts of the books and the whole euros to type, which lines Kledg computed (source computed or total), which the user typed for the period (source entered, with adjustments: energy excise, taxes assimilées, payment group, bases of the lines the books cannot tell; set_vat_return_adjustments saves them) and which stay to fill by hand (source manual), the amount due or the credit, the deadline, the consistency checks (draft entries, unreconciled bank lines, VAT rates not identified, VAT accounts not settled, ${VAT_TO_PAY} against the previous return), whether the figures are reliable, the settlement draft prepared if any and the official sources. status exempt: franchise en base, no return to file. period: yyyy-mm (monthly CA3), yyyy-Tn (quarterly CA3) or yyyy (CA12); the CA12 of an exercice that does not end on 31 December and the start and end periods of the régime simplifié (CIBS art. D162-2) are listed in periods with their own key and days; by default the return due next. result: due is the VAT net of the excise credit (CA3 line ${ca3('line28')}, CA12 line ${ca12('line54')}), totalToPay adds the taxes assimilées and the excise due (CA3 line ${ca3('line32')}, CA12 line ${ca12('line56')}), transferredToGroup is the credit of a group member (CA3 line ${ca3('lineAA')}). Kledg never files a return: the user files it on impots.gouv.fr.`,
+          `Prepares the VAT return of a period from the validated entries: the CA3 (3310-CA3-SD, réel normal, monthly or quarterly) or the CA12 (3517-S-SD, réel simplifié, annual; the acomptes of the next year, computed by simplifiedRegimeInstalments on the base of line ${ca12('line57')}, in its computation). Returns each line with its form code (A1, 08, 16, 20, 28...) and box code, the amounts of the books and the whole euros to type, which lines Kledg computed (source computed or total), which the user typed for the period (source entered, with adjustments: energy excise, taxes assimilées, payment group, bases of the lines the books cannot tell; set_vat_return_adjustments saves them) and which stay to fill by hand (source manual), the amount due or the credit, the documents that go with the return (annex: the annex 3310-A of the CA3 of December or of the fourth quarter, filed in January, or lines 70B and 70C of the CA12, with the vehicle taxes of the register on lines 117 and 118 and its total on line ${ca3('line29')}; refund3519: the refund request 3519 of a CA3 with a credit, box R, minimum, credit carried; acomptes.notices3514: the avis d'acompte 3514 of each instalment the CA12 announces), the deadline, the consistency checks (draft entries, unreconciled bank lines, VAT rates not identified, VAT accounts not settled, ${VAT_TO_PAY} against the previous return), whether the figures are reliable, the settlement draft prepared if any and the official sources. status exempt: franchise en base, no return to file. period: yyyy-mm (monthly CA3), yyyy-Tn (quarterly CA3) or yyyy (CA12); the CA12 of an exercice that does not end on 31 December and the start and end periods of the régime simplifié (CIBS art. D162-2) are listed in periods with their own key and days; by default the return due next. result: due is the VAT net of the excise credit (CA3 line ${ca3('line28')}, CA12 line ${ca12('line54')}), totalToPay adds the taxes assimilées and the excise due (CA3 line ${ca3('line32')}, CA12 line ${ca12('line56')}), transferredToGroup is the credit of a group member (CA3 line ${ca3('lineAA')}). Kledg never files a return: the user files it on impots.gouv.fr.`,
         access: 'read',
         permission: VAT_RETURN_READ,
         amounts: 'euros',
@@ -146,7 +146,21 @@ export function registerVatReturnReadTools(server: McpServer, guard: CompanyGuar
             hint: l.hint,
           })),
           acomptes: c?.acomptes
-            ? { paid: euros(c.acomptes.paidCents), nextBase: c.acomptes.nextBaseEuros, nextDue: c.acomptes.nextDue, regimeEnds: c.acomptes.regimeEnds, nextJuly: c.acomptes.nextJulyEuros, nextDecember: c.acomptes.nextDecemberEuros }
+            ? {
+                paid: euros(c.acomptes.paidCents),
+                nextBase: c.acomptes.nextBaseEuros,
+                nextDue: c.acomptes.nextDue,
+                regimeEnds: c.acomptes.regimeEnds,
+                nextJuly: c.acomptes.nextJulyEuros,
+                nextDecember: c.acomptes.nextDecemberEuros,
+                notices3514: c.acomptes.notices3514.map((n) => ({ month: n.month, percent: n.percent, line01: n.line01, line02: n.line02, line03: n.line03, latePenalty: n.latePenalty })),
+              }
+            : null,
+          annex: c?.annex
+            ? { form: c.annex.form, year: c.annex.year, carriedTo: c.annex.carriedTo, total: c.annex.totalEuros, lines: c.annex.lines.map((l) => ({ line: l.line, box: l.box, label: l.label, amount: l.amount, books: euros(l.amountCents), source: l.status })), notComputed: c.annex.notComputed }
+            : null,
+          refund3519: c?.refund3519
+            ? { credit: c.refund3519.creditEuros, requested: c.refund3519.requestedEuros, simulated: c.refund3519.simulated, boxR: c.refund3519.boxR, threshold: c.refund3519.thresholdEuros, admissible: c.refund3519.admissible, carriedForward: c.refund3519.carriedForwardEuros, notarisedMandateRequired: c.refund3519.notarisedMandateRequired, timing: c.refund3519.timing }
             : null,
           checks: view.checks.map((check) => ({ id: check.id, severity: check.severity, title: check.title, detail: check.detail, items: check.items ?? [] })),
           settlement: view.settlement,

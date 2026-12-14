@@ -101,6 +101,10 @@ import type { VatForm } from './periods'
 import { lastSimplifiedReturn } from './regime'
 import { ca12Totals, ca3CadreA, ca3Totals, simplifiedRegimeInstalments, vatCreditRefundMinimum, vatRates, type VatRefundRequest } from '@kledg/law'
 import { addIsoDays } from '@/lib/utils/date'
+import { roundEuros } from './round'
+import { instalment3514Worksheets, refund3519Worksheet, vehicleTaxAnnex, type Instalment3514Worksheet, type Refund3519Worksheet, type TaxesAssimileesAnnex, type VehicleTaxesOfYear } from './annexes'
+
+export { roundEuros }
 
 type LineStatus = 'computed' | 'entered' | 'manual' | 'total'
 
@@ -174,6 +178,8 @@ interface CA12Acomptes {
   ruleUnknown: boolean
   /** Line 57 under which no acompte is due (CGI art. 287, 3), whole euros; null when the law provides none. */
   exemptionThresholdEuros: number | null
+  /** The avis d'acompte 3514-SD of each acompte of the next year (annexes.ts); empty when none is due. */
+  notices3514: Instalment3514Worksheet[]
 }
 
 export interface CA12Instalment {
@@ -190,6 +196,10 @@ export interface VatReturnComputation {
   lines: VatReturnLine[]
   result: VatReturnResult
   acomptes: CA12Acomptes | null
+  /** The taxes assimilées of the vehicle register: annex 3310-A of the CA3 (line 29), lines 70B and 70C of the CA12 (line 55); null when the return carries no vehicle tax (annexes.ts). */
+  annex: TaxesAssimileesAnnex | null
+  /** CA3 with a credit (line 25): the refund request 3519-SD (annexes.ts); null otherwise. */
+  refund3519: Refund3519Worksheet | null
 }
 
 export interface ComputeInput {
@@ -207,6 +217,8 @@ export interface ComputeInput {
   adjustments?: VatReturnAdjustments
   /** CA12 of a shifted exercice: whether it is the last one of the regime (no acompte follows); by default from the year of `periodEnd` (regime.ts). */
   lastReturn?: boolean
+  /** The vehicle taxes this return carries (annexes.ts, vehicleTaxYearOf): CA3 of December or the fourth quarter, CA12 of a calendar exercice; the typed taxes assimilées are then the other taxes of the annex. */
+  vehicleTaxes?: VehicleTaxesOfYear | null
 }
 
 export interface VatReturnAdjustments {
@@ -269,11 +281,6 @@ function declaredLine(form: VatForm, rateBp: number, place: 'mainland' | 'overse
   return def
 }
 
-/** Cents to whole euros, half up (notices: "les fractions d'euro supérieures ou égales à 0,50 sont comptées pour 1"). */
-export function roundEuros(cents: number): number {
-  const sign = cents < 0 ? -1 : 1
-  return (sign * Math.floor((Math.abs(cents) + 50) / 100)) || 0
-}
 
 /**
  * The acomptes the next exercice owes on line 57 (CGI art. 287, 3, from
@@ -459,6 +466,7 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
   const creditCents = Math.max(deductibleCents - grossCents, 0)
   const adjustments = input.adjustments ?? {}
   const group = adjustments.groupMember === true
+  const annex = input.vehicleTaxes ? vehicleTaxAnnex('CA3', input.vehicleTaxes, positive(adjustments.assimilatedTaxesCents)) : null
   // Cadre B as the form adds it (@kledg/law ca3Totals): every line rounded to the euro, then 16, 23, 25 or TD, 26
   // (never above 25), AA and 27 (a group member transfers its credit to the head of the group, CGI art. 1693 ter),
   // X5 (excise credit within line TD), 28, 29, Z5, AB and 32
@@ -472,7 +480,7 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
       groupMember: group,
       exciseCreditCents: positive(adjustments.exciseCreditCents),
       exciseDueCents: positive(adjustments.exciseDueCents),
-      assimilatedTaxesCents: positive(adjustments.assimilatedTaxesCents),
+      assimilatedTaxesCents: annex ? annex.totalCents : positive(adjustments.assimilatedTaxesCents),
     }),
     '3310-CA3-SD',
   )
@@ -551,7 +559,9 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
     total(L.L27, carried, group ? 0 : Math.max(creditCents - refund * 100, 0), 'Ligne 25 moins ligne 26 : à reporter ligne 22 de la prochaine déclaration.'),
     typedAmount(L.X5, adjustments.exciseCreditCents, x5, 'computed', 'Crédit d’accise sur les énergies imputé sur la TVA, dans la limite de la ligne TD ; le reliquat se demande en remboursement ligne Y5.', 'Consommateurs d’énergie : crédit d’accise de la ligne X4, dans la limite de la ligne TD. À remplir à la main ; il diminue les lignes 28 et 32.'),
     total(L.L28, netDue, Math.max(dueCents - x5 * 100, 0), 'Ligne TD moins le crédit d’accise imputé (X5).'),
-    typedAmount(L.L29, adjustments.assimilatedTaxesCents, l29Euros, 'entered', 'Total des lignes 47 à 133 de l’annexe 3310 A.', 'Taxes assimilées de l’annexe 3310 A : à remplir à la main. Elles s’ajoutent à la ligne 32, même avec un crédit de TVA.'),
+    annex
+      ? lineOf(L.L29, 'computed', { amountCents: annex.totalCents, amount: l29Euros }, `Total de l’annexe 3310-A : taxes ${annex.year} sur les véhicules de tourisme du registre (lignes 117 et 118)${adjustments.assimilatedTaxesCents == null ? '' : ' et autres taxes saisies'}. Elles s’ajoutent à la ligne 32, même avec un crédit de TVA.`)
+      : typedAmount(L.L29, adjustments.assimilatedTaxesCents, l29Euros, 'entered', 'Total des lignes 47 à 133 de l’annexe 3310 A.', 'Taxes assimilées de l’annexe 3310 A : à remplir à la main. Les taxes sur les véhicules de tourisme se déclarent avec la déclaration de décembre ou du 4e trimestre, déposée en janvier : Kledg les calcule alors depuis le registre des véhicules. Elles s’ajoutent à la ligne 32, même avec un crédit de TVA.'),
     typedAmount(L.Z5, adjustments.exciseDueCents, z5, 'entered', 'Accise sur les énergies due, report de la ligne Z4.', 'Consommateurs d’énergie : accise due de la ligne Z4. À remplir à la main ; elle s’ajoute à la ligne 32, même avec un crédit de TVA.'),
     group
       ? total(L.AB, paidByHead, paidByHead * 100, 'Membre d’un groupe (CGI, art. 1693 ter) : lignes 28 + 29 + Z5, acquittées par la société tête de groupe.')
@@ -578,6 +588,8 @@ function computeCA3(input: ComputeInput): VatReturnComputation {
       transferredEuros: transferred,
     },
     acomptes: null,
+    annex,
+    refund3519: group || !input.periodEnd ? null : refund3519Worksheet({ periodEnd: input.periodEnd, creditEuros: credit, refundRequestedEuros: refund }),
   }
 }
 
@@ -635,6 +647,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
   const deductibleCents = m.deductibleOtherCents + m.deductibleFixedAssetsCents + input.creditCarriedCents + l25Cents
   const l30Line = lineOf(L.L30, 'computed', { amountCents: Math.max(m.acomptesPaidCents, 0) }, 'Acomptes de juillet et de décembre payés : débit net du compte 44581 sur l’année. Ajoutez les acomptes restant dus (colonne 2).')
   const adjustments = input.adjustments ?? {}
+  const annex = input.vehicleTaxes ? vehicleTaxAnnex('CA12', input.vehicleTaxes, positive(adjustments.assimilatedTaxesCents)) : null
 
   // The totals as the form adds them (@kledg/law ca12Totals): 16, 19, 22, 26, 28 or 29, 33 or 34, 35, cadre VI
   // (49 to 56, X5 within line 33), line 57 = 16 - (11 + 12 + 22) and cadre VII. Lines 17, AD, 21, AE and 52 are
@@ -656,7 +669,7 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
         transferDeathOrGroupEntry,
         exciseCreditCents: positive(adjustments.exciseCreditCents),
         exciseDueCents: positive(adjustments.exciseDueCents),
-        assimilatedTaxesCents: positive(adjustments.assimilatedTaxesCents),
+        assimilatedTaxesCents: annex ? annex.totalCents : positive(adjustments.assimilatedTaxesCents),
       }),
       '3517-S-SD',
     )
@@ -755,7 +768,9 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
     typedAmount(L.X5, adjustments.exciseCreditCents, x5, 'computed', 'Crédit d’accise sur les énergies imputé sur la TVA, dans la limite de la ligne 33 ; le reliquat se demande en remboursement ligne Y5.', 'Consommateurs d’énergie : crédit d’accise de la ligne X4, dans la limite de la ligne 33. À remplir à la main ; il diminue les lignes 54 et 56.'),
     manual(L.Y5, 'Consommateurs d’énergie : reliquat du crédit d’accise à rembourser (report de la ligne Y4).'),
     total(L.L54, l54, Math.max(Math.max(booksNetCents, 0) - x5 * 100, 0), 'Ligne 33 moins le crédit d’accise imputé (X5).'),
-    typedAmount(L.L55, adjustments.assimilatedTaxesCents, l55, 'entered', 'Total des lignes 36 à 94.', 'Taxes assimilées (lignes 36 à 94) : à remplir à la main. Elles s’ajoutent à la ligne 56, même avec un crédit de TVA.'),
+    annex
+      ? lineOf(L.L55, 'computed', { amountCents: annex.totalCents, amount: l55 }, `Total des lignes 36 à 94 : taxes ${annex.year} sur les véhicules de tourisme du registre (lignes 70B et 70C)${adjustments.assimilatedTaxesCents == null ? '' : ' et autres taxes saisies'}. Elles s’ajoutent à la ligne 56, même avec un crédit de TVA.`)
+      : typedAmount(L.L55, adjustments.assimilatedTaxesCents, l55, 'entered', 'Total des lignes 36 à 94.', 'Taxes assimilées (lignes 36 à 94) : à remplir à la main. Elles s’ajoutent à la ligne 56, même avec un crédit de TVA.'),
     typedAmount(L.Z5, adjustments.exciseDueCents, z5, 'entered', 'Accise sur les énergies due, report de la ligne Z4.', 'Consommateurs d’énergie : accise due de la ligne Z4. À remplir à la main ; elle s’ajoute à la ligne 56, même avec un crédit de TVA.'),
     total(L.L56, l56, l56 * 100, 'Lignes 54 + 55 + Z5 : la TVA nette due, plus les taxes assimilées et l’accise sur les énergies.'),
     total(L.L57, l57, Math.max(taxCents - (l11?.amountCents ?? 0) - (l12?.amountCents ?? 0) - m.deductibleOtherCents, 0), regimeEnds ? 'Ligne 16 moins les lignes 11, 12 et 22. Dernière CA12 : le régime simplifié est supprimé au 1er janvier 2027, aucun acompte n’est dû ensuite.' : ruleUnknown ? 'Ligne 16 moins les lignes 11, 12 et 22\u00a0: Kledg ne connaît pas la règle des acomptes de l’année suivante (CGI, art. 287, 3), calculez-les à la main.' : sharesText ? `Ligne 16 moins les lignes 11, 12 et 22\u00a0: ${sharesText} de l’année suivante.` : 'Ligne 16 moins les lignes 11, 12 et 22\u00a0: pas d’acompte l’année suivante.'),
@@ -794,7 +809,10 @@ function computeCA12(input: ComputeInput): VatReturnComputation {
       nextInstalments: instalments,
       ruleUnknown,
       exemptionThresholdEuros: next?.thresholdEuros ?? null,
+      notices3514: instalment3514Worksheets(l57, instalments),
     },
+    annex,
+    refund3519: null,
   }
 }
 
