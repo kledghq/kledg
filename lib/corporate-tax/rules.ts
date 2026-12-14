@@ -141,8 +141,6 @@ export function lengthOf(duration: FiscalYearDuration): ExerciceLength {
   return duration.months !== null ? { months: duration.months } : { days: duration.days }
 }
 
-const TWELVE_MONTHS: ExerciceLength = { months: 12 }
-
 /** A percent of @kledg/law in basis points (25 gives 2 500). */
 const bpOf = (percent: number) => Math.round(percent * 100)
 
