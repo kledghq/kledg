@@ -27,6 +27,7 @@ import {
   carryBack,
   carryBackCap as lawCarryBackCap,
   corporateTax,
+  corporateTaxAtCeiling,
   corporateTaxRates as lawCorporateTaxRates,
   deficitCarryForward,
   deficitCarryForwardLimits,
@@ -261,24 +262,17 @@ export function corporateTaxAsFiled(asOf: string, profitCents: number, reducedRa
 /**
  * IS at the rates of art. 219, I with the reduced rate up to a ceiling the
  * caller gives: the remuneration simulator, whose ceiling is an input of
- * the scenario the user may change, `corporateTax` taking the length of the
- * exercice instead, not a ceiling. The profit is rounded to the euro as
- * art. 219, I says (`corporateTax` roundedProfitCents), the rates read from
- * `corporateTax`, each tax rounded to the euro (`roundTaxToEuro`); only the
- * split at the scenario's ceiling is Kledg's.
+ * the scenario the user may change (@kledg/law corporateTaxAtCeiling: the
+ * profit rounded to the euro, each tax rounded by art. 1657). A loss counts
+ * as no profit.
  */
 export function taxAtRates(asOf: string, profitCents: number, reducedRate: boolean, ceilingCents: number): { reducedBaseCents: number; normalBaseCents: number; reducedTaxCents: number; normalTaxCents: number; taxCents: number } {
-  const rates = corporateTaxRates(asOf)
-  const profit = held(
-    corporateTax({ asOf, taxableProfitCents: Math.max(profitCents, 0), turnoverCents: 0, length: TWELVE_MONTHS, capitalFullyPaidUp: false, heldByNaturalPersons75: false }),
+  const rule = held(
+    () => corporateTaxAtCeiling({ asOf, taxableProfitCents: Math.max(profitCents, 0), reducedRate, reducedRateCeilingCents: Math.max(ceilingCents, 0) }),
     'l’impôt sur les sociétés (CGI, art. 219)',
     asOf,
-  ).roundedProfitCents
-  const reducedBaseCents = reducedRate ? Math.min(profit, ceilingCents) : 0
-  const normalBaseCents = profit - reducedBaseCents
-  const reducedTaxCents = roundTaxToEuro(applyRate(reducedBaseCents, rates.reducedBp), asOf)
-  const normalTaxCents = roundTaxToEuro(applyRate(normalBaseCents, rates.normalBp), asOf)
-  return { reducedBaseCents, normalBaseCents, reducedTaxCents, normalTaxCents, taxCents: reducedTaxCents + normalTaxCents }
+  )
+  return { reducedBaseCents: rule.reducedBaseCents, normalBaseCents: rule.normalBaseCents, reducedTaxCents: rule.reducedTaxCents, normalTaxCents: rule.normalTaxCents, taxCents: rule.taxCents }
 }
 
 /**
