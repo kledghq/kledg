@@ -28,6 +28,7 @@ catégorie « Juridique ».
 | --- | --- |
 | `company_changes` | Une modification : nature (`president`, `seat`, `capital-increase`, `capital-reduction`, `name`, `purpose`, `statutes`), date de la décision et d'effet, saisie (`details`), mentions remplacées au jour de la décision (`previous` : dénomination, adresse du siège, capital, nombre d'actions, valeur nominale, président), décision liée (`decision_id`, unique), date de mise à jour des données, de parution de l'annonce (et support), de dépôt |
 | `capital_subscriptions` | Capital souscrit en numéraire non entièrement libéré : origine (constitution, ou augmentation liée à sa modification), point de départ des cinq ans, nominal souscrit, montant libéré à la souscription |
+| `company_statutes` | Texte des statuts de la société (un par société) : date de la version (`as_of`), articles en ordre (`articles` JSON : numéro, titre, texte, clause fixée parmi `form`, `name`, `purpose`, `seat`, `contributions`, `capital`, `president`, ou aucune) |
 | `capital_calls` | Un appel du président : capital appelé, date de la décision, montant, date limite de versement, décision liée, date du versement |
 
 Contraintes en base : date d'effet au plus tôt le jour de la décision,
@@ -58,6 +59,7 @@ provisoires marquées `LAW-MISSING`, voir plus bas).
 | Dépôt | Copie de la décision, statuts mis à jour certifiés, attestation de parution, pièces selon la modification ; au plus tard un mois après la décision (échéance `modification-societe:<id>`, date légale, pas de report) ; statut déposé dans le suivi des déclarations (source `company-changes`, date verrouillée) | C. com. R123-66, R123-105, A123-45 |
 | Libération à la constitution | La moitié au moins à la souscription, le solde sur appel du président dans les cinq ans de l'immatriculation | C. com. L225-3, L227-1 |
 | Libération d'une augmentation | Le quart au moins et toute la prime, le solde dans les cinq ans du jour où l'augmentation est définitive ; échéance `liberation-capital:<id>`, payée au dernier versement quand plus rien n'est dû | C. com. L225-144 |
+| Statuts mis à jour | Le texte enregistré est repris et, pour chaque modification prenant effet après sa version, dans l'ordre des dates d'effet : dénomination, objet et siège remplacés dans l'article de la clause (l'ancienne mention remplacée sur place si le texte la contient, sinon l'article réécrit), président remplacé dans l'article qui le nomme (rien si les statuts ne le nomment pas), article du capital réécrit (capital, nombre et valeur nominale des actions, libération partielle) et historique de l'opération ajouté à l'article des apports (ou à celui du capital) ; une autre modification des statuts est signalée à compléter avec les articles qu'elle cite, Kledg n'en écrit pas le texte ; une clause non rattachée à un article est signalée. Export PDF ou Markdown « certifiés conformes par le président », à signer | C. com. R123-105, A123-45 (annexe 1-1) |
 | Écritures | En brouillon, à la demande, idempotentes par référence : augmentation (512 pour le versé, 109 pour le non appelé / 1013, 1011, 1041), appel (4562 / 109 et 1011 / 1012), versement (512 / 4562 et 1012 / 1013), réduction (1013 / 119 ou 4567) ; les comptes 109 et 4562 sont comparés au suivi et lus par le taux réduit d'IS (`reducedRateCapitalConditions`) | PCG art. 1121-1 (liste des comptes), 941-10 |
 
 ## LAW-MISSING
@@ -95,6 +97,9 @@ par les fonctions de `@kledg/law` quand elles existeront :
 | `DELETE /api/companies/[id]/company-changes/[changeId]` | `settings:update` | Annule une modification et sa décision (la dernière du registre ; 409 une fois les données d'un siège, d'une dénomination ou du capital mises à jour) |
 | `POST /api/companies/[id]/company-changes/[changeId]/apply` | `settings:update` | Met à jour les données de la société (409 avant la date d'effet) |
 | `GET /api/companies/[id]/company-changes/[changeId]/export` | `reports:export` | Dossier PDF : décision, annonce, pièces, suivi |
+| `GET /api/companies/[id]/statutes` | `reports:read` | Texte enregistré (`null` sans texte) et statuts mis à jour : articles réécrits, modifications prises en compte, points à compléter |
+| `PUT /api/companies/[id]/statutes` | `settings:update` | Enregistre le texte (une nouvelle version remplace la précédente ; 400 si deux articles ont le même numéro ou une clause deux articles) |
+| `GET /api/companies/[id]/statutes/export?format=pdf\|md` | `reports:export` | Statuts mis à jour (404 sans texte enregistré) |
 | `GET /api/companies/[id]/capital-payup` | `reports:read` | Capital non libéré, appels, échéance, soldes de 109 et 4562, avertissements |
 | `POST /api/companies/[id]/capital-payup` | `settings:update` | Capital non libéré de la constitution (201 ; 409 s'il existe) |
 | `DELETE /api/companies/[id]/capital-payup/subscriptions/[subscriptionId]` | `settings:update` | Retire celui de la constitution, sans appel |
@@ -111,7 +116,8 @@ Outils MCP : `get_company_changes`, `record_company_change`,
 `apply_company_change`, `record_company_change_formalities`,
 `record_unpaid_capital`, `record_capital_call`,
 `record_capital_call_payment`, `prepare_capital_entry`,
-`cancel_company_change`, `export_report` (rapport `company_change`), voir
+`cancel_company_change`, `get_statutes`, `save_statutes`,
+`export_report` (rapports `company_change` et `statutes`), voir
 [MCP](mcp.md).
 
 ## Limites
@@ -121,7 +127,8 @@ réserves ou par compensation de créances (registre des décisions
 seulement), transformation, fusion, dissolution, transfert du siège à
 l'étranger, plusieurs catégories d'actions, commissaire aux apports ou aux
 comptes, rapport du président à l'assemblée, sociétés autres que par
-actions, rédaction des statuts mis à jour (Kledg en rappelle le dépôt),
+actions, texte d'une autre modification des statuts (l'utilisateur le
+reprend dans l'article), saisie du texte des statuts depuis un PDF,
 publication de l'annonce et dépôt sur le guichet unique.
 
 ## Tests
@@ -131,4 +138,8 @@ publication de l'annonce et dépôt sur le guichet unique.
 - `lib/company-changes/__tests__/company-changes.db.test.ts` (PostgreSQL) :
   routes par rôle, président, siège, dénomination, augmentation
   partiellement libérée avec registre et appels, réduction, formalités,
-  annulations, échéances et suivi, écritures, export PDF.
+  annulations, échéances et suivi, écritures, export PDF, statuts mis à
+  jour (articles réécrits, export).
+- `lib/company-changes/__tests__/statutes.test.ts` : président remplacé,
+  deux opérations sur le capital à la suite, versions antérieures, points
+  à compléter, contrôle du texte saisi.

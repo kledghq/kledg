@@ -422,6 +422,8 @@ export async function seed() {
   await prisma.companyChange.create({
     data: { id: 'chg-a', companyId: ids.aCompany, kind: 'name', decidedOn: new Date('2026-01-02T00:00:00Z'), effectiveOn: new Date('2026-01-02T00:00:00Z'), details: { kind: 'name', decidedOn: '2026-01-02', effectiveOn: null, rcsCity: null, text: null, note: null, newName: 'Nouvelle dénomination' }, previous: { name: 'Ancienne' } },
   })
+  // The text of the statuts, so the updated statuts export (not a 404)
+  await prisma.companyStatutes.create({ data: { companyId: ids.aCompany, asOf: new Date('2026-01-01T00:00:00Z'), articles: [{ number: '1', title: 'Forme', text: 'Société par actions simplifiée.', clause: 'form' }] } })
   await prisma.capitalSubscription.create({ data: { id: 'sub-a', companyId: ids.aCompany, origin: 'incorporation', startsOn: new Date('2026-01-02T00:00:00Z'), nominal: 1_000, paidAtSubscription: 500 } })
   await prisma.capitalCall.create({ data: { id: 'call-a', companyId: ids.aCompany, subscriptionId: 'sub-a', decidedOn: new Date('2026-01-10T00:00:00Z'), amount: 100, payBy: new Date('2026-02-10T00:00:00Z') } })
   // A deadline marked in the tracker, so removing the mark is allowed by role (not a 404)
@@ -568,11 +570,16 @@ export const ROUTE_MODULES = {
   registerControls: () => import('@/app/api/companies/[id]/registers/beneficial-owners/controls/route'),
   registerDeclarations: () => import('@/app/api/companies/[id]/registers/beneficial-owners/declarations/route'),
   registersExport: () => import('@/app/api/companies/[id]/registers/export/route'),
+  registerAgreements: () => import('@/app/api/companies/[id]/registers/agreements/route'),
   companyChanges: () => import('@/app/api/companies/[id]/company-changes/route'),
   companyChange: () => import('@/app/api/companies/[id]/company-changes/[changeId]/route'),
   companyChangeApply: () => import('@/app/api/companies/[id]/company-changes/[changeId]/apply/route'),
   companyChangeExport: () => import('@/app/api/companies/[id]/company-changes/[changeId]/export/route'),
   capitalPayUp: () => import('@/app/api/companies/[id]/capital-payup/route'),
+  latePayments: () => import('@/app/api/companies/[id]/late-payments/route'),
+  statutes: () => import('@/app/api/companies/[id]/statutes/route'),
+  statutesExport: () => import('@/app/api/companies/[id]/statutes/export/route'),
+  latePaymentReminder: () => import('@/app/api/companies/[id]/late-payments/[invoiceId]/reminder/route'),
   capitalSubscription: () => import('@/app/api/companies/[id]/capital-payup/subscriptions/[subscriptionId]/route'),
   capitalCalls: () => import('@/app/api/companies/[id]/capital-payup/calls/route'),
   capitalCall: () => import('@/app/api/companies/[id]/capital-payup/calls/[callId]/route'),
@@ -968,6 +975,9 @@ export const WRITES: Call[] = [
   { label: 'record capital call payment', route: 'capitalCall', method: 'PATCH', path: () => `/api/companies/${A()}/capital-payup/calls/call-a`, params: p({ id: A, callId: () => 'call-a' }), body: () => ({ paidOn: '2026-02-01' }) },
   { label: 'cancel capital call', route: 'capitalCall', method: 'DELETE', path: () => `/api/companies/${A()}/capital-payup/calls/call-a`, params: p({ id: A, callId: () => 'call-a' }) },
   { label: 'prepare capital entry', route: 'capitalEntries', method: 'POST', path: () => `/api/companies/${A()}/capital-payup/entries`, params: p({ id: A }), body: () => ({ kind: 'call', callId: 'call-a' }) },
+  { label: 'save statutes', route: 'statutes', method: 'PUT', path: () => `/api/companies/${A()}/statutes`, params: p({ id: A }), body: () => ({ asOf: '2026-01-01', articles: [{ number: '1', title: 'Forme', text: 'Société par actions simplifiée.', clause: 'form' }] }) },
+  { label: 'export statutes', route: 'statutesExport', method: 'GET', path: () => `/api/companies/${A()}/statutes/export`, params: p({ id: A }) },
+  { label: 'export late payment reminder', route: 'latePaymentReminder', method: 'GET', path: () => `/api/companies/${A()}/late-payments/${ids.aUnpaidInvoice}/reminder`, params: p({ id: A, invoiceId: () => ids.aUnpaidInvoice }) },
   { label: 'export registers', route: 'registersExport', method: 'GET', path: () => `/api/companies/${A()}/registers/export?document=movements`, params: p({ id: A }) },
   { label: 'export dividends IFU', route: 'dividendsExport', method: 'GET', path: () => `/api/companies/${A()}/dividends/export?document=ifu&year=2026`, params: p({ id: A }) },
   { label: 'general expenses statement', route: 'generalExpenses', method: 'GET', path: () => `/api/companies/${A()}/general-expenses?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
@@ -1302,6 +1312,9 @@ export const READS: Call[] = [
   { label: 'legal mentions', route: 'legalMentions', method: 'GET', path: () => `/api/companies/${A()}/legal-mentions`, params: p({ id: A }) },
   { label: 'company changes', route: 'companyChanges', method: 'GET', path: () => `/api/companies/${A()}/company-changes`, params: p({ id: A }) },
   { label: 'company change', route: 'companyChange', method: 'GET', path: () => `/api/companies/${A()}/company-changes/chg-a`, params: p({ id: A, changeId: () => 'chg-a' }) },
+  { label: 'agreements review', route: 'registerAgreements', method: 'GET', path: () => `/api/companies/${A()}/registers/agreements?fiscalYearId=${ids.aFy}`, params: p({ id: A }) },
+  { label: 'statutes', route: 'statutes', method: 'GET', path: () => `/api/companies/${A()}/statutes`, params: p({ id: A }) },
+  { label: 'late payments', route: 'latePayments', method: 'GET', path: () => `/api/companies/${A()}/late-payments`, params: p({ id: A }) },
   { label: 'capital paid up', route: 'capitalPayUp', method: 'GET', path: () => `/api/companies/${A()}/capital-payup`, params: p({ id: A }) },
   { label: 'dividends', route: 'dividends', method: 'GET', path: () => `/api/companies/${A()}/dividends`, params: p({ id: A }) },
   { label: 'loans', route: 'loans', method: 'GET', path: () => `/api/companies/${A()}/loans?year=2026`, params: p({ id: A }) },
@@ -1450,6 +1463,7 @@ export const ACCOUNTANT_FORBIDDEN = new Set([
   'save beneficial owner controls',
   'record beneficial owner declaration',
   'record company change',
+  'save statutes',
   'record company change formalities',
   'cancel company change',
   'apply company change',

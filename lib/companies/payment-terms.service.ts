@@ -38,30 +38,48 @@ export const PaymentTermsBodySchema = z.object({
   endOfMonth: z.boolean({ error: 'Précisez si le délai court jusqu’à la fin du mois' }).default(false),
   /** Sector of L441-11, II of the company's sales; null: none. Left as saved when absent. */
   sector: z.enum(PAYMENT_SECTOR_CHOICES, { error: 'Secteur inconnu' }).nullable().optional(),
+  /**
+   * Late payment penalty rate of the conditions of sale (C. com. L441-10, II), basis points a year; null: the legal
+   * rate (ECB + 10 points). Left as saved when absent. Below three times the legal interest rate, the floor applies.
+   */
+  latePenaltyRateBp: z.number().int('Le taux est exprimé en points de base entiers').min(0, 'Le taux ne peut pas être négatif').max(10_000, 'Le taux ne peut dépasser 100 %').nullable().optional(),
 })
 
-export async function getPaymentTerms(companyId: string): Promise<CompanyPaymentTerms> {
+/** The terms with the penalty rate of the conditions of sale (null: the legal rate). */
+export type CompanyPaymentSettings = CompanyPaymentTerms & { latePenaltyRateBp: number | null }
+
+export async function getPaymentTerms(companyId: string): Promise<CompanyPaymentSettings> {
   const company = await prisma.company.findUnique({
     where: { id: companyId },
-    select: { paymentTermsDays: true, paymentTermsEndOfMonth: true, paymentSector: true },
+    select: { paymentTermsDays: true, paymentTermsEndOfMonth: true, paymentSector: true, latePenaltyRateBp: true },
   })
   if (!company) throw new NotFoundError('Société introuvable')
-  return { ...capPaymentTerms({ days: company.paymentTermsDays, endOfMonth: company.paymentTermsEndOfMonth }), sector: paymentSectorOf(company.paymentSector) }
+  return { ...capPaymentTerms({ days: company.paymentTermsDays, endOfMonth: company.paymentTermsEndOfMonth }), sector: paymentSectorOf(company.paymentSector), latePenaltyRateBp: company.latePenaltyRateBp }
 }
 
-/** Saves the terms, and the sector when `sector` is given (null clears it). */
-export async function updatePaymentTerms(companyId: string, terms: PaymentTerms & { sector?: ShorterCapSector | null }): Promise<CompanyPaymentTerms> {
+/** Saves the terms, and the sector and the penalty rate when given (null clears them). */
+export async function updatePaymentTerms(companyId: string, terms: PaymentTerms & { sector?: ShorterCapSector | null; latePenaltyRateBp?: number | null }): Promise<CompanyPaymentSettings> {
   const errors = paymentTermsErrors(terms)
   if (errors.length > 0) throw new ValidationError(errors.join(' '))
   const company = await prisma.company.update({
     where: { id: companyId },
-    data: { paymentTermsDays: terms.days, paymentTermsEndOfMonth: terms.endOfMonth, ...(terms.sector !== undefined ? { paymentSector: terms.sector } : {}) },
-    select: { paymentTermsDays: true, paymentTermsEndOfMonth: true, paymentSector: true },
+    data: {
+      paymentTermsDays: terms.days,
+      paymentTermsEndOfMonth: terms.endOfMonth,
+      ...(terms.sector !== undefined ? { paymentSector: terms.sector } : {}),
+      ...(terms.latePenaltyRateBp !== undefined ? { latePenaltyRateBp: terms.latePenaltyRateBp } : {}),
+    },
+    select: { paymentTermsDays: true, paymentTermsEndOfMonth: true, paymentSector: true, latePenaltyRateBp: true },
   })
   await writeAuditLog('info', 'Payment terms updated', {
     action: 'UPDATE_PAYMENT_TERMS',
     companyId,
-    metadata: { days: terms.days, endOfMonth: terms.endOfMonth, ...(terms.sector !== undefined ? { sector: terms.sector } : {}) },
+    metadata: {
+      days: terms.days,
+      endOfMonth: terms.endOfMonth,
+      ...(terms.sector !== undefined ? { sector: terms.sector } : {}),
+      ...(terms.latePenaltyRateBp !== undefined ? { latePenaltyRateBp: terms.latePenaltyRateBp } : {}),
+    },
   })
-  return { days: company.paymentTermsDays, endOfMonth: company.paymentTermsEndOfMonth, sector: paymentSectorOf(company.paymentSector) }
+  return { days: company.paymentTermsDays, endOfMonth: company.paymentTermsEndOfMonth, sector: paymentSectorOf(company.paymentSector), latePenaltyRateBp: company.latePenaltyRateBp }
 }

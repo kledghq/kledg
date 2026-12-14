@@ -14,6 +14,7 @@ import { READ_ONLY, describeTool, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { forAssistant } from '@/lib/mcp/euros'
 import { loadRegisters } from '@/lib/registers/load-registers.service'
 import { REGISTERS_READ } from '@/lib/registers/permissions'
+import { loadAgreementsReview } from '@/lib/registers/review-agreements.service'
 
 const Input = z.object({ companyId: z.string().min(1).max(64).describe('Company id, from list_companies.') })
 
@@ -40,6 +41,31 @@ export function registerRegisterReadTools(server: McpServer, guard: CompanyGuard
         await guard.require(args.companyId, REGISTERS_READ)
         const view = await loadRegisters(args.companyId)
         return json({ ...(forAssistant(view) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'registres') })
+      }),
+  )
+
+  const AgreementsInput = Input.extend({ fiscalYearId: z.string().min(1).max(100).describe('Fiscal year id, from list_fiscal_years.') })
+  server.registerTool(
+    'get_agreements_review',
+    {
+      title: 'Conventions avec le président ou l’associé unique',
+      description: describeTool({
+        summary:
+          'The agreements of an SAS or SASU with its président or its associé unique that the books of an exercice reveal: advances credited to the current account of the associé (455), the interest charged on it (6615), purchases from a supplier named as the président or the associé; for each, whether a mention of the register of decisions (decision regulated-agreement) covers it, and otherwise the body of the decision to inscribe with record_company_decision (C. com. L227-10, al. 4: with one associé the agreements are only mentioned in the register; L227-11: ordinary operations on normal terms are not concerned, the user judges). Also a debit balance of the current account of a président who is a natural person: a loan prohibited on pain of nullity (L227-12, L225-43).',
+        access: 'read',
+        permission: REGISTERS_READ,
+        amounts: 'euros',
+        units: 'Amounts in euros with cents. Dates as yyyy-mm-dd.',
+        never: 'inscribes a decision or changes the books.',
+      }),
+      inputSchema: AgreementsInput,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(AgreementsInput, raw)
+        await guard.require(args.companyId, REGISTERS_READ)
+        return json({ ...(forAssistant(await loadAgreementsReview(args.companyId, args.fiscalYearId)) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'registres') })
       }),
   )
 }

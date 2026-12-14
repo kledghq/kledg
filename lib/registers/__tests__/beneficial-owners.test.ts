@@ -43,6 +43,13 @@ describe('ownersAt', () => {
     expect(at.owners[0].criteria[0].text).toBe('Détient 100 % du capital (100 % directement)')
   })
 
+  it('marks the holder of the majority of the votes as controlling the company (control of @kledg/law, C. com. L233-16 II 1°)', () => {
+    const sole = ownersAt(base([mv(1, '2024-03-01', 'subscription', null, 'claire', 1000)]), '2024-03-01')
+    expect(sole.owners[0].criteria.find((c) => c.kind === 'votes')?.controlsCompany).toBe('majority')
+    const split = ownersAt(base([mv(1, '2024-03-01', 'subscription', null, 'claire', 500), mv(2, '2024-03-01', 'subscription', null, 'bob', 500)]), '2024-03-01')
+    expect(split.owners.every((o) => o.criteria.every((c) => c.controlsCompany === undefined))).toBe(true)
+  })
+
   it('leaves out exactly 25 % and keeps anything above', () => {
     const exactly = ownersAt(base([mv(1, '2024-03-01', 'subscription', null, 'claire', 750), mv(2, '2024-03-01', 'subscription', null, 'bob', 250)]), '2024-03-01')
     expect(exactly.owners.map((o) => o.name)).toEqual(['Claire Martin'])

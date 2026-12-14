@@ -21,6 +21,7 @@
  * beneficialOwnerUpdateDeadline (R561-55).
  */
 
+import { control } from '@kledg/law'
 import { addIsoDays } from '@/lib/utils/date'
 import { holdingsAt, totalShares, type LedgerMovement } from './share-ledger'
 
@@ -80,6 +81,13 @@ export interface OwnerCriterion {
   directBp: number | null
   indirectBp: number | null
   text: string
+  /**
+   * Votes only: the person controls the company within C. com. L233-16 II
+   * (control of @kledg/law): more than half the votes (1°). The presumption
+   * of 2° needs two successive years and is not read. Absent on the other
+   * criteria.
+   */
+  controlsCompany?: 'majority'
 }
 
 export interface BeneficialOwner {
@@ -159,7 +167,21 @@ export function ownersAt(input: BoInput, day: string): OwnersAt {
     // Votes: one share one vote unless the user gave the votes held
     const votesBp = e.votesBp ?? (capital > 0 ? Math.round(capital * 10_000) : null)
     const votesAbove = e.votesBp !== null ? e.votesBp > input.thresholdBp : capitalAbove
-    if (votesAbove && votesBp !== null) criteria.push({ kind: 'votes', bp: votesBp, directBp: e.votesBp === null ? directBp : null, indirectBp: e.votesBp === null ? indirectBp : null, text: `Détient ${pct(votesBp)} des droits de vote` })
+    if (votesAbove && votesBp !== null) {
+      const others = [...byKey.values()].filter((o) => o !== e).map((o) => o.votesBp ?? (total > 0 ? Math.round((o.directShares / total + o.indirect) * 10_000) : Math.round(o.indirect * 10_000)))
+      const legalHolders = [...holdings].filter(([id, h]) => h.shares > 0 && holderById.get(id)?.kind === 'legal').map(([, h]) => (total > 0 ? Math.round((h.shares * 10_000) / total) : 0))
+      const largestOther = Math.max(0, ...others, ...legalHolders)
+      const law = control({ asOf: day, votingRightsBasisPoints: votesBp, largestOtherHolderBasisPoints: largestOther, heldTwoSuccessiveYears: false })
+      const controls = law.applicable && law.majorityOfVotingRights ? ('majority' as const) : undefined
+      criteria.push({
+        kind: 'votes',
+        bp: votesBp,
+        directBp: e.votesBp === null ? directBp : null,
+        indirectBp: e.votesBp === null ? indirectBp : null,
+        text: `Détient ${pct(votesBp)} des droits de vote`,
+        ...(controls ? { controlsCompany: controls } : {}),
+      })
+    }
     for (const text of e.control) criteria.push({ kind: 'control', bp: null, directBp: null, indirectBp: null, text })
     if (criteria.length > 0) owners.push({ key: e.person.key, personId: e.person.personId, name: e.person.name, criteria, nationality: e.nationality })
   }

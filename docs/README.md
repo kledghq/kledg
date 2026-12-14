@@ -46,7 +46,8 @@ Chaque page renvoie à son guide sur le site.
 - [Provisions et subventions](provisions-et-subventions.md) : provisions, dépréciations, subventions d'investissement, travaux de clôture
 - [Registres légaux](registres.md) : registre des mouvements de titres, bénéficiaires effectifs, registre des décisions
 - [Mentions légales](mentions-legales.md) : identité de la société sur ses factures, courriers et site (C. com. R123-237, R123-238), une source pour tous les documents produits
-- [Modifications de la société](modifications-societe.md) : président, siège, capital, dénomination, objet, statuts ; annonce légale, dépôt, capital non libéré
+- [Modifications de la société](modifications-societe.md) : président, siège, capital, dénomination, objet, statuts ; annonce légale, dépôt, capital non libéré, statuts mis à jour
+- [Retards de paiement](retards-de-paiement.md) : pénalités et indemnité de 40 € des factures clients payées en retard, relance, factures fournisseurs réglées en retard, rapport sur les délais
 - [Approbation des comptes](approbation-des-comptes.md) : documents d'approbation selon la forme juridique, dépôt
 - [Annexe, méthodes comptables et formulaires 2054, 2055, 2033-C](annexe-et-2054.md) : annexe selon la catégorie de taille, registre des méthodes, tableaux des immobilisations et des amortissements
 - [Facturation électronique](facturation-electronique.md) : Factur-X, CII et UBL des ventes, mentions de la réforme, statuts du cycle de vie, e-reporting, catégorie et calendrier ; rien n'est transmis

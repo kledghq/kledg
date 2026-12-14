@@ -50,7 +50,9 @@ provisoires marquées `LAW-MISSING`, voir plus bas).
 | Ordre de mouvement | PDF par cession, donation ou succession : parties, nombre et numéros des actions, date de l'ordre, prix | CMF R211-2 ; C. com. R228-10 |
 | Bénéficiaires effectifs | Personnes physiques qui détiennent plus de 25 % du capital ou des droits de vote, directement (registre) ou indirectement (saisi), ou qui contrôlent par d'autres moyens (saisi) ; à défaut, le représentant légal ; historique daté par changement | CMF L561-2-2, R561-1 |
 | Mise à jour | Dans les 30 jours du changement : échéance `beneficiaires-effectifs:<date>` (date légale, pas de report), statut en retard, à faire ou déposé dans le suivi des déclarations (source `registers`, date de dépôt verrouillée) | CMF R561-55 |
-| Document d'information | Contenu de la déclaration (société, chaque bénéficiaire, modalités du contrôle, date), PDF de travail | CMF R561-56 |
+| Déclaration | PDF disposé comme la déclaration du guichet unique : type (initiale ou modificative), société déclarante (dénomination, forme, siège, SIREN, greffe), puis pour chaque bénéficiaire son identité (nom de naissance et d'usage, prénoms, date et lieu de naissance, nationalité, adresse personnelle, depuis la fiche personne), les modalités du contrôle (capital, droits de vote, autres moyens, représentant légal, détention directe et indirecte) et la date à laquelle il l'est devenu, la signature du représentant légal ; les rubriques inconnues portent « à compléter » | CMF R561-56 |
+| Contrôle par les droits de vote | `control` de `@kledg/law` : la personne qui détient plus de la moitié des droits de vote contrôle la société (mention dans la déclaration) ; la présomption de 40 % sur deux exercices n'est pas lue | C. com. L233-16, II, 1° (même critère que L233-3, I, 1°) |
+| Conventions d'une SASU | Pour un exercice, dans les comptes : compte courant de l'associé unique ou du président (455), ses intérêts (6615), achats auprès d'une société à son nom ; chacune est couverte par une décision « conventions » du registre de l'exercice qui la cite, sinon un projet de mention est proposé et l'approbation des comptes l'avertit ; un compte courant débiteur d'un président personne physique est signalé comme prêt interdit | C. com. L227-10 al. 4, L227-11, L227-12, L225-43 |
 | Registre des décisions | Décisions numérotées dans l'ordre, jamais dans le futur, seule la dernière s'annule, jamais une décision qu'un mouvement cite : nomination et révocation du président, approbation des comptes (texte des documents d'approbation, date figée sur la page d'approbation une fois inscrite), distribution de dividendes (figée sur la page Dividendes une fois inscrite), augmentation et réduction du capital, transfert du siège, agrément d'une cession, conventions avec l'associé unique, autre ; « l'associé unique décide » ou « les associés décident collectivement » selon le registre au jour de la décision | C. com. L227-9, L227-10, R227-1-1 ; R221-3 ne vise pas les SAS |
 | Modifications de la société | Appel du capital, changement de dénomination, d'objet ou de statuts : décisions inscrites depuis la page Modifications de la société ([modifications](modifications-societe.md)), qui met aussi à jour la société ; une décision liée à une modification ou un appel s'annule depuis cette page ; une nomination de président (`replaces`) met fin aux fonctions du précédent la veille | C. com. L227-6, L227-9 |
 | Pages | Exports PDF numérotés « n / N » (`renderDocumentPdf`) | C. com. R227-1-1 (pas de cote et paraphe imposés pour une SAS) |
@@ -70,6 +72,8 @@ fonctions de `@kledg/law` quand elles existeront :
 - `beneficialOwnerDeclarationContents` : rubriques de la déclaration ;
 - `soleAssociateAgreements` : conventions d'une SAS à associé unique
   mentionnées au registre des décisions ;
+- `presidentLoanProhibited` : interdiction des prêts, découverts et
+  cautions au président personne physique (L227-12, L225-43) ;
 - `sasDecisionRegisterForm` : pas de cote et paraphe légaux, forme
   électronique avec signature avancée et horodatage.
 
@@ -85,6 +89,7 @@ fonctions de `@kledg/law` quand elles existeront :
 | `DELETE /api/companies/[id]/registers/decisions/[decisionId]` | `settings:update` | Annule la dernière décision si aucun mouvement ne la cite (409 sinon) |
 | `PUT /api/companies/[id]/registers/beneficial-owners/controls` | `settings:update` | Remplace les détentions indirectes et contrôles saisis |
 | `PUT /api/companies/[id]/registers/beneficial-owners/declarations` | `settings:update` | Note (ou efface) le dépôt d'une mise à jour, jamais dans le futur |
+| `GET /api/companies/[id]/registers/agreements?fiscalYearId=` | `reports:read` | Conventions avec le président et l'associé unique relevées dans les comptes de l'exercice, couverture par le registre, projet de mention, prêt interdit |
 | `GET /api/companies/[id]/registers/export?document=movements|accounts|transfer-order&movementId=|beneficial-owners|decisions` | `reports:export` | PDF |
 
 Le comptable (sans `settings:update`) lit et exporte, le lecteur lit
@@ -93,14 +98,17 @@ seulement.
 Outils MCP : `get_registers`, `record_share_movement`,
 `open_share_register`, `record_company_decision`,
 `save_beneficial_owner_controls`, `record_beneficial_owner_declaration`,
-`cancel_register_entry`, `export_report` (rapport `registers`), voir
+`cancel_register_entry`, `get_agreements_review`, `export_report`
+(rapport `registers`), voir
 [MCP](mcp.md).
 
 ## Limites
 
 Non couverts : remontée automatique des chaînes de détention (la
 détention indirecte se saisit), signature électronique et horodatage des
-registres, dépôt sur le guichet unique, titres au porteur et valeurs
+registres, dépôt sur le guichet unique, conventions d'une SAS à
+plusieurs associés (rapport du commissaire aux comptes ou du président,
+L227-10 al. 1 à 3), conventions passées par personne interposée, titres au porteur et valeurs
 mobilières autres que des actions, démembrement (usufruit, nue-propriété)
 au-delà d'une note, registre des décisions des autres formes (SARL :
 R221-3).
@@ -116,4 +124,7 @@ R221-3).
 - `lib/registers/__tests__/registers.db.test.ts` (PostgreSQL) : routes par
   rôle, ouverture, tableau des associés, cession et nantissement,
   bénéficiaires effectifs et échéance, décisions liées à l'approbation et
-  aux dividendes, exports PDF, annulations, contraintes.
+  aux dividendes, exports PDF (déclaration des bénéficiaires effectifs
+  disposée comme le guichet unique), annulations, contraintes.
+- `lib/registers/__tests__/agreements.test.ts` : comptes courants,
+  intérêts, fournisseur lié, couverture par le registre, prêt interdit.

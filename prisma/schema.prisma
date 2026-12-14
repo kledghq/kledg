@@ -101,6 +101,11 @@ model Company {
   /// (lib/reports/third-parties/payment-terms.ts; database check, migration
   /// 20270204090000); null: the general rule of L441-10.
   paymentSector              String?
+  /// Late payment penalty rate set by the company's conditions of sale (Code de
+  /// commerce art. L441-10, II), in basis points a year (1215 = 12,15 %); at
+  /// least three times the legal interest rate (lib/late-payments). Null:
+  /// nothing agreed, the legal rate (ECB refinancing rate plus 10 points).
+  latePenaltyRateBp          Int?
   /// What the tax and legal deadline calendar needs and Kledg cannot infer
   /// (VAT filing day, quarterly CA3, IS and CFE acomptes...): JSON validated by
   /// DeadlineSettingsSchema (lib/deadlines/settings.ts); null: the defaults.
@@ -246,6 +251,7 @@ model Company {
   companyChanges             CompanyChange[]
   capitalSubscriptions       CapitalSubscription[]
   capitalCalls               CapitalCall[]
+  statutes                   CompanyStatutes?
   beneficialOwnerControls    BeneficialOwnerControl[]
   beneficialOwnerDecls       BeneficialOwnerDeclaration[]
   invitations                CompanyInvitation[]
@@ -4467,6 +4473,28 @@ model CompanyChange {
 
   @@index([companyId, decidedOn])
   @@map("company_changes")
+}
+
+/// The text of the statuts of the company as the user gave it
+/// (lib/company-changes/statutes.ts): its articles, the clause each one holds
+/// (name, seat, purpose, capital, contributions, président) and the day the
+/// text is up to date. The changes recorded after that day rewrite those
+/// articles in the updated statuts Kledg produces for the filing (C. com.
+/// R123-105: "statuts mis à jour"); the text itself is never rewritten here.
+model CompanyStatutes {
+  id          String   @id @default(cuid())
+  companyId   String   @unique
+  /// Day the text is up to date: the changes effective after it are applied to it.
+  asOf        DateTime
+  /// The articles: [{ number, title, text, clause }] (StatutesArticlesSchema).
+  articles    Json     @default("[]")
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("company_statutes")
 }
 
 /// Share capital subscribed in cash and not fully paid up when subscribed

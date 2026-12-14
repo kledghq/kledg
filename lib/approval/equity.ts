@@ -230,3 +230,43 @@ export function equityBelowHalfCapital(input: EquityInput): EquityAlert | null {
     sources: sourcesOf(input.form, reductionVersion),
   }
 }
+
+export interface EquityRestoration {
+  /** The exercice whose approved accounts first showed the equity below half the capital. */
+  notedYear: number
+  /** Close by which the equity had to be restored: the close of this exercice. */
+  restoreBy: string
+  equityCents: number
+  halfCapitalCents: number
+  restored: boolean
+  /**
+   * Smallest reduction of the capital by absorbing losses that brings the
+   * equity back to half the capital at least (the capital is then at most
+   * twice the equity); null when the equity is nil or negative: a reduction
+   * alone cannot restore it.
+   */
+  minimumReductionCents: number | null
+  message: string
+  sources: LegalSource[]
+}
+
+/**
+ * At the close by which the equity had to be restored (C. com. L225-248,
+ * al. 2, by L227-1; L223-42, al. 2), whether it is: at least half the share
+ * capital. When it is not, the capital is reduced by at least the losses
+ * that cannot be charged to the reserves, which a reduction by absorbing
+ * losses does (page Modifications de la société, capital reduction for
+ * losses): the equity is unchanged, the capital becomes at most twice the
+ * equity. Pure.
+ */
+export function equityRestoration(input: { form: ApprovalForm; notedYear: number; restoreBy: string; capitalCents: number; equityCents: number; reductionVersion: boolean }): EquityRestoration {
+  const halfCapitalCents = Math.ceil(input.capitalCents / 2)
+  const restored = input.equityCents * 2 >= input.capitalCents
+  const minimumReductionCents = restored ? 0 : input.equityCents > 0 ? input.capitalCents - input.equityCents * 2 : null
+  const message = restored
+    ? `Les capitaux propres (${euros(input.equityCents)}) atteignent de nouveau la moitié du capital social au ${frDay(input.restoreBy)} : la situation constatée sur les comptes de l’exercice ${input.notedYear} est régularisée.`
+    : minimumReductionCents !== null
+      ? `Les capitaux propres (${euros(input.equityCents)}) ne sont pas reconstitués à hauteur de la moitié du capital social (${euros(halfCapitalCents)}) à la clôture du ${frDay(input.restoreBy)}, date limite fixée après les comptes de l’exercice ${input.notedYear}. Le capital doit être réduit d’au moins ${euros(minimumReductionCents)} par imputation des pertes (page Modifications de la société, réduction du capital motivée par des pertes), ou les capitaux propres reconstitués par un apport.`
+      : `Les capitaux propres (${euros(input.equityCents)}) sont nuls ou négatifs à la clôture du ${frDay(input.restoreBy)}, date limite de reconstitution fixée après les comptes de l’exercice ${input.notedYear} : une réduction du capital ne suffit pas, il faut un apport (augmentation de capital ou réduction suivie d’une augmentation), à défaut tout intéressé peut demander en justice la dissolution de la société.`
+  return { notedYear: input.notedYear, restoreBy: input.restoreBy, equityCents: input.equityCents, halfCapitalCents, restored, minimumReductionCents, message, sources: sourcesOf(input.form, input.reductionVersion) }
+}

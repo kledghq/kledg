@@ -206,6 +206,7 @@ const DRAFT_TOOLS = [
   'record_capital_call',
   'record_capital_call_payment',
   'prepare_capital_entry',
+  'save_statutes',
   'save_corporate_tax_inputs',
   'save_company_vehicle',
   'save_remuneration_scenario',
