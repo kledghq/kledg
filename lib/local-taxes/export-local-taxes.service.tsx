@@ -94,6 +94,22 @@ function localTaxesCsv(view: LocalTaxesView, companyName: string): string {
       ['Total avec la taxe additionnelle', amount(c.totalWithAdditionalTaxCents)],
     )
   }
+  // The boxes the forms of @kledg/law fill: 1330-CVAE-SD (A3, A2), 1329-DEF (lines 01 to 26, box K0), 1329-AC (lines 01 to 18, box N0)
+  const d1330 = cvae.declaration1330
+  if (d1330) {
+    const form = `Déclaration 1330-CVAE-SD ${d1330.millesime}`
+    rows.push(
+      [`${form}, case A3`, amount(d1330.boxA3 * 100), d1330.published ? '' : `Formulaire ${view.year} non publié : millésime ${d1330.millesime}`],
+      [`${form}, case A2`, amount(d1330.boxA2 * 100)],
+      [`${form}, répartition des salariés par établissement`, d1330.employeeSplitRequired ? 'Oui' : 'Non'],
+    )
+  }
+  const formLines = (form: string, lines: Record<string, number>) =>
+    Object.entries(lines)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([line, value]) => [`${form}, ligne ${line}`, line === '04' ? `${String(value).replace('.', ',')} %` : amount(value * 100)])
+  if (c?.form1329Def) rows.push(...formLines(`Déclaration 1329-DEF ${c.form1329Def.millesime}`, c.form1329Def.lines), [`Déclaration 1329-DEF ${c.form1329Def.millesime}, case K0`, c.form1329Def.boxK0 ? 'Cochée' : 'Non cochée'])
+  if (cvae.acomptes.form1329Ac) rows.push(...formLines(`Relevé 1329-AC ${cvae.acomptes.form1329Ac.millesime}`, cvae.acomptes.form1329Ac.lines), [`Relevé 1329-AC ${cvae.acomptes.form1329Ac.millesime}, case N0`, cvae.acomptes.form1329Ac.boxN0 ? 'Cochée' : 'Non cochée'])
   if (cvae.acomptes.due && cvae.acomptes.eachCents !== null) {
     rows.push(
       ['Acompte 1329-AC, chacun', amount(cvae.acomptes.eachCents)],

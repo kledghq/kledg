@@ -112,17 +112,6 @@ export function cfeChangeForm(input: { sameCommuneBefore: boolean; sameCommuneAf
 }
 
 /**
- * The 1330-CVAE of a company with a single establishment and no employee
- * working elsewhere: the notice 1330-CVAE-SD and BOI-CVAE-DECLA-10 dispense
- * it from the 1330 when it fills the CVAE frame of its 2033-E or 2059-E
- * (value added, turnover of reference, box mono-établissement).
- */
-// LAW-MISSING: the dispense of the 1330-CVAE for a single establishment that fills the CVAE frame of the 2033-E or 2059-E (notice 1330-CVAE-SD, BOI-CVAE-DECLA-10; not in @kledg/law, cvaeReference1330 is not exported): provisional, dispensed with one establishment and no employee
-export function cvae1330Dispensed(input: { establishments: number; employees: number }): boolean {
-  return input.establishments <= 1 && input.employees === 0
-}
-
-/**
  * What the 1447-C-SD and the 1447-M-SD ask of a simple company, in the
  * order of the forms (notice 1447-C-NOT-SD): the identity, the
  * establishment, the premises and how they are occupied, the turnover.

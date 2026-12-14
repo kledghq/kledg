@@ -324,8 +324,6 @@ Valeurs provisoires de `lib/local-taxes/law-missing.ts`, que `@kledg/law`
   d'un autre : 1447-M (CGI, art. 1477 ; BOI-IF-CFE-30) ;
 - année de référence du chiffre d'affaires après une création (CGI, art.
   1467 A, 1647 D) ;
-- dispense de la 1330-CVAE pour un seul établissement sans salarié ailleurs
-  (BOI-CVAE-DECLA-10 § 20) ;
 - liste des cases des formulaires 1447-C-SD et 1447-M-SD (notices).
 
 ## API et MCP
