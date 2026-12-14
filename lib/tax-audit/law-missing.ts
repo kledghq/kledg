@@ -24,6 +24,7 @@ export const TAX_AUDIT_SOURCES = {
   LPF_L85: article('LPF, art. L85', 'LEGIARTI000030059624'),
   CGI_1734: article('CGI, art. 1734', 'LEGIARTI000048651374'),
   CGI_111: article('CGI, art. 111', 'LEGIARTI000043662702'),
+  CGI_116: article('CGI, art. 116', 'LEGIARTI000006302661'),
   CGI_117: article('CGI, art. 117', 'LEGIARTI000006307263'),
   CGI_1759: article('CGI, art. 1759', 'LEGIARTI000035225961'),
   C_COM_L123_24: article('C. com., art. L123-24', 'LEGIARTI000006219343'),
@@ -83,16 +84,45 @@ export function communicationRefusalFine(): { fineCents: number; sources: LawSou
 }
 
 /**
+ * CGI 117: when the distributed income exceeds the distributions the
+ * company declared (CGI 116), it is invited to give the administration,
+ * within thirty days, "toutes indications complémentaires sur les
+ * bénéficiaires de l'excédent de distribution". The answer names each
+ * beneficiary (name, address) and the sums each received.
+ */
+// LAW-MISSING: the answer to a request to name the beneficiaries of an excess of distribution (CGI art. 117, LEGIARTI000006307263; CGI art. 116; expected from kledghq/law as "excessDistributionBeneficiaries"): provisional, thirty days from the request, each beneficiary named with address and sums.
+export function excessDistributionBeneficiaries(): { answerDays: number; contents: readonly ['name', 'address', 'amount']; sources: LawSource[] } {
+  return { answerDays: 30, contents: ['name', 'address', 'amount'], sources: [TAX_AUDIT_SOURCES.CGI_117, TAX_AUDIT_SOURCES.CGI_116] }
+}
+
+/**
+ * CGI 1759: a company that does not reveal the identity of the
+ * beneficiaries of the sums it paid or distributed, contrary to CGI 117
+ * and 240, pays a fine of 100 % of the sums; 75 % when its return of
+ * results already showed their amount spontaneously.
+ */
+// LAW-MISSING: the fine for beneficiaries not named (CGI art. 1759, LEGIARTI000035225961; expected from kledghq/law as "undisclosedBeneficiaryFine"): provisional, 100 % of the sums, 75 % when the return showed them spontaneously.
+export function undisclosedBeneficiaryFine(input: { sumsCents: number; shownInReturn: boolean }): { rateBp: number; fineCents: number; sources: LawSource[] } {
+  const rateBp = input.shownInReturn ? 7_500 : 10_000
+  return { rateBp, fineCents: Math.round((input.sumsCents * rateBp) / 10_000), sources: [TAX_AUDIT_SOURCES.CGI_1759] }
+}
+
+/**
  * CGI 111, a: are considered distributed income "sauf preuve contraire, les
  * sommes mises à la disposition des associés directement ou par personnes
  * ou sociétés interposées à titre d'avances, de prêts ou d'acomptes". At an
  * audit, the beneficiaries of distributions beyond those declared are
- * named within thirty days of the request (CGI 117), on pain of a fine of
- * 100 % of the sums (CGI 1759).
+ * named within the days of excessDistributionBeneficiaries (CGI 117), on
+ * pain of the fine of undisclosedBeneficiaryFine (CGI 1759).
  */
-// LAW-MISSING: an associé's debit current account presumed distributed, and the 30 days and 100 % fine of the request to name beneficiaries (CGI art. 111, a; 117; 1759; expected from kledghq/law as "partnerAdvancePresumedDistributed"): provisional, presumed distributed, 30 days, 100 %
+// LAW-MISSING: an associé's debit current account presumed distributed (CGI art. 111, a; expected from kledghq/law as "partnerAdvancePresumedDistributed"): provisional, presumed distributed; the answer days and the fine come from excessDistributionBeneficiaries and undisclosedBeneficiaryFine.
 export function partnerAdvancePresumedDistributed(input: { debitCents: number }): { presumedDistributed: boolean; answerDays: number; fineRateBp: number; sources: LawSource[] } {
-  return { presumedDistributed: input.debitCents > 0, answerDays: 30, fineRateBp: 10_000, sources: [TAX_AUDIT_SOURCES.CGI_111, TAX_AUDIT_SOURCES.CGI_117, TAX_AUDIT_SOURCES.CGI_1759] }
+  return {
+    presumedDistributed: input.debitCents > 0,
+    answerDays: excessDistributionBeneficiaries().answerDays,
+    fineRateBp: undisclosedBeneficiaryFine({ sumsCents: input.debitCents, shownInReturn: false }).rateBp,
+    sources: [TAX_AUDIT_SOURCES.CGI_111, TAX_AUDIT_SOURCES.CGI_117, TAX_AUDIT_SOURCES.CGI_1759],
+  }
 }
 
 /**
