@@ -3588,6 +3588,8 @@ model EmploymentContract {
   workingTimeShare   Decimal   @default(1) @db.Decimal(5, 4)
   /// Personalised rate of the prélèvement à la source, basis points; null: the default rate (CGI art. 204 H, III).
   withholdingRateBp  Int?
+  /// Identifier of the rate sent by the DGFiP in its compte rendu (S21.G00.50.008); null with a typed rate not received.
+  withholdingRateId  String?
   /// Numéro du contrat declared in the DSN (S21.G00.40.009).
   contractNumber     String?
   /// Statut conventionnel (S21.G00.40.002), code of the DSN norm.
@@ -3617,25 +3619,31 @@ model EmploymentContract {
 /// (contact, organisms it pays) and the headcounts of the five previous
 /// years (CSS art. L130-1, II).
 model PayrollSettings {
-  id                 String   @id @default(cuid())
-  companyId          String   @unique
+  id                     String   @id @default(cuid())
+  companyId              String   @unique
   /// Establishment declared (S21.G00.11); null: the main one.
-  establishmentId    String?
-  contactName        String?
-  contactEmail       String?
-  contactPhone       String?
+  establishmentId        String?
+  contactName            String?
+  contactEmail           String?
+  contactPhone           String?
   /// SIRET of the URSSAF the contributions are paid to (S21.G00.20.001).
-  urssafId           String?
+  urssafId               String?
   /// SIRET of the AGIRC-ARRCO group the pension institution belongs to (S21.G00.20.001).
-  pensionId          String?
+  pensionId              String?
   /// IBAN debited for the payments the DSN orders (S21.G00.20.004).
-  paymentIban        String?
+  paymentIban            String?
   /// Code risque accident du travail of the establishment (S21.G00.40.040, table RAT).
-  accidentRiskCode   String?
+  accidentRiskCode       String?
+  /// INSEE code of the commune of the establishment, for the versement mobilité (S21.G00.23.006, S21.G00.81.005).
+  establishmentInseeCode String?
+  /// Death cover of cadres: reference of the contract and code of the insurer (S21.G00.15.001, .002), delegate when the insurer gives one (.003).
+  deathCoverContractRef  String?
+  deathCoverInsurerCode  String?
+  deathCoverDelegateCode String?
   /// Annual headcounts of the five previous calendar years, most recent first.
-  previousHeadcounts Int[]    @default([])
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  previousHeadcounts     Int[]    @default([])
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
   company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   establishment Establishment? @relation(fields: [establishmentId], references: [id], onDelete: SetNull)

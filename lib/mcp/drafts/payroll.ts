@@ -66,7 +66,7 @@ const savePayrollSettingsTool = draftTool({
   name: 'save_payroll_settings',
   title: 'Régler la paie et la DSN',
   summary:
-    'Records the payroll settings as a whole: the establishment declared (from get_company_settings; null: the main one), the DSN contact (name, email, phone), the SIRET of the URSSAF and of the AGIRC-ARRCO group, the IBAN debited for the payments the DSN orders, the AT risk code, and the annual headcounts of the five previous years (most recent first; CSS art. L130-1, II).',
+    'Records the payroll settings as a whole: the establishment declared (from get_company_settings; null: the main one), the DSN contact (name, email, phone), the SIRET of the URSSAF and of the AGIRC-ARRCO group, the IBAN debited for the payments the DSN orders, the AT risk code, the INSEE code of the commune of the establishment (needed when a versement mobilité is due; not the postal code), the death-cover contract of cadres (contract reference, DSN code of the insurer, delegate only if the insurer asks), and the annual headcounts of the five previous years (most recent first; CSS art. L130-1, II).',
   never: 'files a DSN or pays.',
   amounts: 'none',
   input: assistantShape(PayrollSettingsBodySchema),

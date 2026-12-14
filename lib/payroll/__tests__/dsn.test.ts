@@ -4,7 +4,11 @@
  * line format and encoding of values (CT §3), the count of S90.G00.90.001,
  * the CTP of the bordereau with their qualifiant (921 plafonnée, 920 autre)
  * and the individual codes; then a file read back gives the declared
- * amounts and the year to date Kledg carries into the next months.
+ * amounts and the year to date Kledg carries into the next months. The
+ * versement mobilité (CTP 900, base 57, code 081), the solde of the taxe
+ * d'apprentissage (CTP 995, cotisation établissement 076) and the death cover
+ * (blocks 15 and 70, base 31, code 059) follow the URSSAF "équivalence DIDA"
+ * and the CT checks cited in each test.
  */
 
 import { describe, expect, it } from 'vitest'
@@ -45,7 +49,7 @@ const input = (payslip: PayslipView, month = '2026-03'): DsnInput => ({
   payslips: [
     {
       employee: { firstName: 'Élodie', lastName: 'Martin', usageName: null, jobTitle: 'Développeuse', employeeNumber: 'M001', nir: '2850375123456', birthDate: '1985-03-12', birthPlace: 'Lyon', birthDepartment: '69', birthCountry: 'FR', addressLine: '3 place Bellecour', postalCode: '69002', city: 'Lyon' },
-      contract: { id: 'contract-1', kind: 'permanent', executive: false, startDate: '2025-09-01', endDate: null, workingTimeShare: 1, contractNumber: '00001', conventionalStatus: null, pcsEse: '478a', idcc: '1486', endReason: null, fixedTermReason: null },
+      contract: { id: 'contract-1', kind: 'permanent', executive: false, startDate: '2025-09-01', endDate: null, workingTimeShare: 1, contractNumber: '00001', conventionalStatus: null, pcsEse: '478a', idcc: '1486', endReason: null, fixedTermReason: null, withholdingRateId: '300000123456' },
       payslip,
     },
   ],
@@ -113,7 +117,7 @@ describe('writeDsn, March 2026', () => {
   })
 
   it('declares the payment, the mandatory remunerations and the PAS at the rate sent', () => {
-    expect(valuesOf(out.content, 'S21.G00.50')[0]).toMatchObject({ '002': dsnAmount(payslip.taxableCents), '004': dsnAmount(payslip.netPayCents), '006': '5.20', '007': '01', '009': dsnAmount(payslip.withholdingCents) })
+    expect(valuesOf(out.content, 'S21.G00.50')[0]).toMatchObject({ '002': dsnAmount(payslip.taxableCents), '004': dsnAmount(payslip.netPayCents), '006': '5.20', '007': '01', '008': '300000123456', '009': dsnAmount(payslip.withholdingCents) })
     expect(valuesOf(out.content, 'S21.G00.51').map((r) => r['011'])).toEqual(['001', '002', '003', '010'])
     expect(valuesOf(out.content, 'S21.G00.58')).toEqual([{ '001': '01032026', '002': '31032026', '003': '03', '004': dsnAmount(payslip.socialNetCents ?? 0) }])
     expect(out.warnings.some((w) => w.includes('montant net social'))).toBe(false)
@@ -155,6 +159,115 @@ describe('writeDsn, March 2026', () => {
 
   it('refuses a month outside the norm it writes', () => {
     expect(() => writeDsn({ ...input(payslip), month: '2027-01' })).toThrow(/P26V01/)
+  })
+
+  it('asks for the identifier of a rate sent by the DGFiP (CCH-11 of S21.G00.50.008), and writes none for the neutral rate', () => {
+    const file = input(payslip)
+    file.payslips[0].contract.withholdingRateId = null
+    expect(() => writeDsn(file)).toThrow(/Élodie Martin\s:\sidentifiant du taux de prélèvement/)
+    const neutral = view('2026-03', { contract: { ...CONTRACT, withholdingRateBp: null } })
+    const out = writeDsn({ ...file, payslips: [{ ...file.payslips[0], payslip: neutral }] })
+    expect(valuesOf(out.content, 'S21.G00.50')[0]).toMatchObject({ '007': '13' })
+    expect(valuesOf(out.content, 'S21.G00.50')[0]['008']).toBeUndefined()
+  })
+
+  it('reads the identifier of the rate back', () => {
+    expect(readDsn(out.content).individuals[0].payments[0]).toMatchObject({ transmittedRateBp: 520, transmittedRateId: '300000123456' })
+  })
+})
+
+describe('writeDsn, versement mobilité (CGCT art. L2333-64 and L2333-67)', () => {
+  const employer = { ...EMPLOYER, headcount: 20, previousHeadcounts: [20, 20, 20, 20, 20], mobilityRateBp: 295, mobilityPopulation: 2_100_000 }
+  const payslip = view('2026-03', { employer })
+  const line = payslip.lines.find((l) => l.key === 'versement-mobilite')
+  const file = input(payslip)
+  file.employer.inseeCode = '75056'
+  const out = writeDsn(file)
+
+  it('is computed on the payslip', () => {
+    expect(line).toMatchObject({ baseCents: 250_000, employerRateBp: 295, employerCents: 7_375 })
+  })
+
+  it('declares CTP 900 with its rate and the INSEE code of the commune (CCH-11 of S21.G00.23.006)', () => {
+    expect(valuesOf(out.content, 'S21.G00.23').find((c) => c['001'] === '900')).toEqual({ '001': '900', '002': '920', '003': '2.95', '004': '2500.00', '006': '75056' })
+  })
+
+  it('declares base 57 and individual code 081 with the commune and the rate (S21.G00.81.005, .007)', () => {
+    expect(valuesOf(out.content, 'S21.G00.78').find((b) => b['001'] === '57')).toMatchObject({ '004': '2500.00' })
+    expect(valuesOf(out.content, 'S21.G00.81').find((c) => c['001'] === '081')).toEqual({ '001': '081', '002': '78861779300013', '003': '2500.00', '004': '73.75', '005': '75056', '007': '2.95' })
+  })
+
+  it('pays it with the URSSAF', () => {
+    const urssaf = payslip.lines.filter((l) => l.collector === 'urssaf').reduce((s, l) => s + l.employeeCents + l.employerCents, 0)
+    expect(valuesOf(out.content, 'S21.G00.22')[0]['005']).toBe(dsnAmount(urssaf))
+  })
+
+  it('asks for the INSEE code of the commune when it is missing', () => {
+    expect(() => writeDsn(input(payslip))).toThrow(/code INSEE de la commune/)
+  })
+})
+
+describe('writeDsn, solde of the taxe d’apprentissage in the DSN of April (C. trav. art. L6241-2, II)', () => {
+  const payslip = view('2026-04')
+  const balance = { year: 2025, baseCents: 3_000_000, amountCents: 2_700 }
+  const out = writeDsn({ ...input(payslip, '2026-04'), apprenticeshipBalance: balance })
+
+  it('declares the base under CTP 995 and the amount as cotisation établissement 076, attached to 2025', () => {
+    expect(valuesOf(out.content, 'S21.G00.23').find((c) => c['001'] === '995')).toEqual({ '001': '995', '002': '920', '004': '30000.00' })
+    expect(valuesOf(out.content, 'S21.G00.82')).toEqual([{ '001': '27.00', '002': '076', '003': '01012025', '004': '31122025', '005': '78861779300013' }])
+  })
+
+  it('adds it to the URSSAF total and payment', () => {
+    const urssaf = payslip.lines.filter((l) => l.collector === 'urssaf').reduce((s, l) => s + l.employeeCents + l.employerCents, 0)
+    expect(valuesOf(out.content, 'S21.G00.22')[0]['005']).toBe(dsnAmount(urssaf + 2_700))
+  })
+
+  it('writes the establishment blocks in the order of the norm: 11, 82, 20, 22 (CT p. 118)', () => {
+    const blocks = dsnBlocks(parseDsnRubrics(out.content)).map((b) => b.id)
+    expect(blocks.indexOf('S21.G00.11')).toBeLessThan(blocks.indexOf('S21.G00.82'))
+    expect(blocks.indexOf('S21.G00.82')).toBeLessThan(blocks.indexOf('S21.G00.20'))
+  })
+
+  it('warns when no pay of the previous year is in Kledg, and ignores a balance outside April', () => {
+    expect(writeDsn(input(payslip, '2026-04')).warnings.some((w) => w.includes('aucun bulletin de 2025'))).toBe(true)
+    const march = writeDsn({ ...input(view('2026-03')), apprenticeshipBalance: balance })
+    expect(valuesOf(march.content, 'S21.G00.82')).toEqual([])
+  })
+})
+
+describe('writeDsn, prévoyance décès des cadres (ANI of 17 November 2017)', () => {
+  const payslip = view('2026-03', { contract: { ...CONTRACT, executive: true } })
+  const cover = payslip.lines.find((l) => l.collector === 'prevoyance')
+  const file = input(payslip)
+  file.payslips[0].contract.executive = true
+  file.employer.deathCover = { contractRef: 'PREV-CADRES-01', insurerCode: 'P0942', delegateCode: null }
+  const out = writeDsn(file)
+
+  it('declares the adhésion with personnel couvert, after the establishment and before the payments', () => {
+    expect(valuesOf(out.content, 'S21.G00.15')).toEqual([{ '001': 'PREV-CADRES-01', '002': 'P0942', '004': '01', '005': '1' }])
+    const blocks = dsnBlocks(parseDsnRubrics(out.content)).map((b) => b.id)
+    expect(blocks.indexOf('S21.G00.15')).toBe(blocks.indexOf('S21.G00.11') + 1)
+  })
+
+  it('affiliates the contract to it (CCH-13 of S21.G00.15.001, CCH-11 of S21.G00.70.013), before its pension block', () => {
+    expect(valuesOf(out.content, 'S21.G00.70')).toEqual([{ '012': '1', '013': '1' }])
+    const blocks = dsnBlocks(parseDsnRubrics(out.content)).map((b) => b.id)
+    expect(blocks.indexOf('S21.G00.70')).toBe(blocks.indexOf('S21.G00.71') - 1)
+  })
+
+  it('declares the contribution under base 31 at 0.00 and code 059 with its amount only (CCH-11 of S21.G00.78.004, CCH-12 of S21.G00.81.002 and .003)', () => {
+    expect(valuesOf(out.content, 'S21.G00.78').find((b) => b['001'] === '31')).toEqual({ '001': '31', '002': '01032026', '003': '31032026', '004': '0.00', '005': '1', '006': '00001' })
+    expect(valuesOf(out.content, 'S21.G00.81').filter((c) => c['001'] === '059')).toEqual([{ '001': '059', '004': dsnAmount(cover?.employerCents ?? 0) }])
+  })
+
+  it('asks for the contract and the insurer when they are missing', () => {
+    expect(() => writeDsn({ ...file, employer: { ...file.employer, deathCover: null } })).toThrow(/contrat de prévoyance des cadres/)
+  })
+
+  it('writes no prévoyance block for an employee who is not a cadre', () => {
+    const plain = writeDsn({ ...input(view('2026-03')), employer: { ...file.employer } })
+    expect(valuesOf(plain.content, 'S21.G00.15')).toEqual([])
+    expect(valuesOf(plain.content, 'S21.G00.70')).toEqual([])
   })
 })
 
