@@ -1,13 +1,14 @@
 /**
- * Pure rules of the e-invoicing reform: category and calendar (décret
- * 2022-1299 art. 3, provisional values of law-missing.ts), channel of a
+ * Pure rules of the e-invoicing reform: category (provisional values of
+ * law-missing.ts) and calendar (eInvoicingCalendar of @kledg/law, décret
+ * 2022-1299 art. 3, through law-missing.ts), channel of a
  * sale, e-reporting periods (CGI ann. II art. 242 nonies O and P), the
  * aggregation of the e-reporting data, the receipts of services (290 A),
  * the statuses and the readiness checks, the deadlines.
  */
 
 import { describe, expect, it } from 'vitest'
-import { billingFrameworkCode, eInvoicingCalendar, eInvoicingCategory, eReportingSchedule, lifecycleStatuses, LIFECYCLE_STATUSES, reformMentions } from '../law-missing'
+import { billingFrameworkCode, eInvoicingCalendar, eInvoicingCategory, eReportingSchedule, lifecycleStatuses, LIFECYCLE_STATUSES, reformMentions, transactionCategories } from '../law-missing'
 import { customerKind, invoiceChannel } from '../scope'
 import { buildEReport, eReportCsv, periodOf, periodsBetween, reportingRegime, type ReportableInvoice } from '../e-reporting'
 import { derivedReceipts, statusRefusal } from '../lifecycle'
@@ -29,13 +30,26 @@ describe('category and calendar', () => {
   })
 
   it('gives reception to all on 1 September 2026, issuance to GE and ETI then, to PME and micro a year later', () => {
-    expect(eInvoicingCalendar({ category: 'micro' })).toMatchObject({ receptionFrom: '2026-09-01', issuanceFrom: '2027-09-01', eReportingFrom: '2027-09-01' })
-    expect(eInvoicingCalendar({ category: 'eti' }).issuanceFrom).toBe('2026-09-01')
-    expect(eInvoicingCalendar({ category: 'pme', singleTaxableMember: true }).issuanceFrom).toBe('2026-09-01')
+    const asOf = '2026-12-14'
+    expect(eInvoicingCalendar({ asOf, category: 'micro' })).toMatchObject({ receptionFrom: '2026-09-01', issuanceFrom: '2027-09-01', eReportingFrom: '2027-09-01' })
+    expect(eInvoicingCalendar({ asOf, category: 'eti' }).issuanceFrom).toBe('2026-09-01')
+    expect(eInvoicingCalendar({ asOf, category: 'ge' }).eReportingFrom).toBe('2026-09-01')
+    expect(eInvoicingCalendar({ asOf, category: 'pme', singleTaxableMember: true }).issuanceFrom).toBe('2026-09-01')
+    expect(eInvoicingCalendar({ asOf, category: 'pme' }).sources.map((s) => s.label)).toContain('Décret n° 2022-1299 du 7 octobre 2022, art. 3')
+    // No version of art. 3 held before décret n° 2024-266
+    expect(() => eInvoicingCalendar({ asOf: '2020-01-01', category: 'pme' })).toThrow(RangeError)
   })
 
-  it('lists the four mentions of the reform, the cadre de facturation and the mandatory statuses', () => {
-    expect(reformMentions().mentions.map((m) => m.paragraph)).toEqual(['1°', '7° bis', '8° bis', '11° bis'])
+  it('lists the mentions of the reform due by the facts of the invoice, the cadre de facturation and the mandatory statuses', () => {
+    const all = reformMentions({ issueDate: '2027-09-15', category: 'micro', goods: true, services: true, deliveryAddressDiffers: true, debitsOption: true })
+    expect(all?.mentions.map((m) => m.paragraph)).toEqual(['1°', '7° bis', '8° bis', '11° bis'])
+    expect(all?.mentions.map((m) => m.businessTerms)).toEqual(['BT-47 (schéma 0002)', 'BG-15 (BT-75 à BT-80)', 'BT-23 (cadre de facturation B1, S1 ou M1)', 'BT-8 et note BT-22'])
+    expect(all).toMatchObject({ required: true, issuanceFrom: '2027-09-01', operationCategory: 'both' })
+    // A SASU selling services, delivered nowhere, VAT on receipts: SIREN and nature of the operations only, not due before its date
+    const simple = reformMentions({ issueDate: '2026-12-14', category: 'micro', goods: false, services: true })
+    expect(simple).toMatchObject({ required: false, operationCategory: 'services' })
+    expect(simple?.mentions.map((m) => m.id)).toEqual(['customerSiren', 'operationCategory'])
+    expect(reformMentions({ issueDate: '2020-01-01', category: 'micro', goods: false, services: true })).toBeNull()
     expect(billingFrameworkCode({ goods: true, services: false, deposit: false })).toBe('B1')
     expect(billingFrameworkCode({ goods: false, services: true, deposit: true })).toBe('S4')
     expect(billingFrameworkCode({ goods: true, services: true, deposit: false })).toBe('M1')
@@ -71,7 +85,25 @@ describe('e-reporting periods', () => {
     expect(reportingRegime({ vatRegime: 'normal', quarterlyCa3: true })).toBe('normal-quarterly')
     expect(reportingRegime({ vatRegime: 'simplified', quarterlyCa3: false })).toBe('simplified')
     expect(reportingRegime({ vatRegime: 'franchise', quarterlyCa3: false })).toBe('franchise')
-    expect(eReportingSchedule('franchise')).toMatchObject({ transactions: 'bimester', payments: 'bimester' })
+    const asOf = '2027-09-01'
+    expect(eReportingSchedule({ asOf, regime: 'franchise' })).toMatchObject({ transactions: 'bimester', payments: 'bimester', dueDaysAfterPeriod: { transactions: 30, payments: 30 } })
+    expect(eReportingSchedule({ asOf, regime: 'normal-monthly' })).toMatchObject({ transactions: 'decade', payments: 'month', dueDaysAfterPeriod: { transactions: 10, payments: 10 } })
+    expect(eReportingSchedule({ asOf, regime: 'normal-quarterly' })).toMatchObject({ transactions: 'month', payments: 'month' })
+    expect(eReportingSchedule({ asOf, regime: 'simplified' })).toMatchObject({ transactions: 'month', payments: 'month' })
+    // 242 nonies O and P in force from 2026-07-29
+    expect(eReportingSchedule({ asOf: '2026-07-28', regime: 'simplified' })).toBeNull()
+  })
+
+  it('names the categories of 242 nonies M with their codes, and the option for debits in the data', () => {
+    const data = transactionCategories({ asOf: '2027-09-01' })
+    expect(data?.categories.map((c) => [c.id, c.code])).toEqual([
+      ['goods', 'TLB1'],
+      ['services', 'TPS1'],
+      ['notLocatedInFrance', 'TNT1'],
+      ['margin', 'TMA1'],
+    ])
+    expect(data?.fields).not.toContain('debitsOption')
+    expect(transactionCategories({ asOf: '2027-09-01', debitsOption: true })?.fields).toContain('debitsOption')
   })
 })
 
@@ -108,6 +140,9 @@ describe('e-reporting data', () => {
     expect(report.transactionPeriods).toHaveLength(1)
     expect(report.transactionPeriods[0].transactions).toEqual([{ day: '2027-09-05', category: 'TLB1', vatRateBp: 2000, baseCents: 15_000, vatCents: 3_000, count: 3 }])
     expect(eReportCsv(report).split('\n')[1]).toBe('10.3;2027-09-01;2027-09-30;2027-09-05;;;TLB1;20,00;150,00;30,00;;3')
+    expect(report.debitsOption).toBe(false)
+    expect(report.categories.map((c) => c.code)).toEqual(['TLB1', 'TPS1', 'TNT1', 'TMA1'])
+    expect(() => buildEReport({ regime: 'simplified', from: '2026-07-01', to: '2026-07-28', debitsOption: false, invoices: [] })).toThrow(RangeError)
   })
 
   it('reports the receipts of services by day and rate, none with the option for debits', () => {
@@ -118,7 +153,9 @@ describe('e-reporting data', () => {
     })
     const report = buildEReport({ regime: 'normal-monthly', from: '2027-09-01', to: '2027-09-30', debitsOption: false, invoices: [services] })
     expect(report.paymentPeriods[0].payments).toEqual([{ day: '2027-09-20', invoiceId: 'i', number: 'F-1', vatRateBp: 2000, amountCents: 6_000 }])
-    expect(buildEReport({ regime: 'normal-monthly', from: '2027-09-01', to: '2027-09-30', debitsOption: true, invoices: [services] }).paymentPeriods).toEqual([])
+    const debits = buildEReport({ regime: 'normal-monthly', from: '2027-09-01', to: '2027-09-30', debitsOption: true, invoices: [services] })
+    expect(debits.paymentPeriods).toEqual([])
+    expect(debits.debitsOption).toBe(true)
   })
 })
 

@@ -22,7 +22,7 @@
  */
 
 import { EU_MEMBER_STATES } from '@/lib/invoices/oss'
-import { billingFrameworkCode, DEBITS_OPTION_MENTION, eInvoiceFormats, LATE_PAYMENT_PENALTY_MENTION, NO_DISCOUNT_MENTION, zeroRateMention } from './law-missing'
+import { billingFrameworkCode, eInvoiceFormats, LATE_PAYMENT_PENALTY_MENTION, NO_DISCOUNT_MENTION, zeroRateMention } from './law-missing'
 import type { OutboundAddress, OutboundInvoice, OutboundLine, OutboundNote, OutboundParty, OutboundVat, VatCategory } from './document'
 
 export interface InvoiceRecordLine {
@@ -62,6 +62,8 @@ export interface InvoiceRecord {
     customerSelfAssesses: boolean
     /** The fixed recovery indemnity (latePaymentMentions of @kledg/law), null for a consumer. */
     recoveryIndemnity: string | null
+    /** The mention of 11° bis in the words of the article (reformMentions of @kledg/law), null without the option, without services or before the version held. */
+    debitsOption: string | null
   }
 }
 
@@ -106,7 +108,7 @@ export function buildOutboundInvoice(record: InvoiceRecord): OutboundInvoice {
 
   const notes: OutboundNote[] = []
   for (const row of vat) if (row.exemptionReason && row.category === 'E') notes.push({ subject: 'TXD', text: row.exemptionReason })
-  if (record.debitsOption && record.lines.some((l) => l.nature === 'SERVICES')) notes.push({ subject: 'TXD', text: DEBITS_OPTION_MENTION })
+  if (record.mentions.debitsOption && record.lines.some((l) => l.nature === 'SERVICES')) notes.push({ subject: 'TXD', text: record.mentions.debitsOption })
   if (record.mentions.recoveryIndemnity) {
     notes.push({ subject: 'PMT', text: record.mentions.recoveryIndemnity })
     notes.push({ subject: 'PMD', text: LATE_PAYMENT_PENALTY_MENTION })

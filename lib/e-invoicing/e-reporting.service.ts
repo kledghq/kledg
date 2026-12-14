@@ -14,7 +14,7 @@ import { fileNamePart } from '@/lib/reports/export-reports.service'
 import { calendarDayOf, isoDateToUtc } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { todayParis } from '@/lib/accounting/entry-date'
-import { buildEReport, eReportCsv, eReportJson, reportingRegime, type EReport, type ReportableInvoice } from './e-reporting'
+import { buildEReport, eReportCsv, eReportJson, eReportingInForce, E_REPORTING_TEXTS_MESSAGE, reportingRegime, type EReport, type ReportableInvoice } from './e-reporting'
 
 const MAX_RANGE_DAYS = 366
 
@@ -30,6 +30,7 @@ const cents = (v: { toString(): string } | null) => parseCents(v) ?? 0
 
 export async function loadEReporting(companyId: string, query: EReportingQuery): Promise<EReport> {
   if (query.from > query.to) throw new ValidationError('La date de début doit précéder la date de fin')
+  if (!eReportingInForce(query.to)) throw new ValidationError(E_REPORTING_TEXTS_MESSAGE)
   const company = await prisma.company.findUnique({ where: { id: companyId }, select: { vatRegime: true, servicesVatOnDebits: true, deadlineSettings: true } })
   if (!company) throw new NotFoundError('Entreprise introuvable')
   const regime = reportingRegime({ vatRegime: company.vatRegime, quarterlyCa3: parseDeadlineSettings(company.deadlineSettings).vatCa3Frequency === 'quarterly' })

@@ -43,9 +43,14 @@ Les valeurs légales viennent de `@kledg/law` par import nommé quand la
 bibliothèque les donne : mentions d'exonération (`vatExemption`), pénalités
 de retard et indemnité de recouvrement (`latePaymentMentions`), lieu des
 prestations (`servicePlace`), franchise (`franchiseOperationExemption`),
-comptes de TVA (`vatAccountsFor`). `@kledg/law` 0.14.0 ne contient encore
-rien des articles 289 bis à 290 B ni de leurs décrets : chaque valeur qui
-manque est isolée dans `lib/e-invoicing/law-missing.ts`, derrière une
+comptes de TVA (`vatAccountsFor`), et depuis la 0.19.0 les dates
+d'émission et d'e-reporting (`eInvoicingCalendar`, décret n° 2022-1299
+art. 3), les mentions de la réforme dans les mots de l'article
+(`reformMentions`, CGI ann. II art. 242 nonies A, I), les catégories et
+données des transactions (`eReportingTransactionData`, 242 nonies M) et la
+périodicité des transmissions (`eReportingSchedule`, 242 nonies O et P),
+appelées dans `lib/e-invoicing/law-missing.ts`. Chaque valeur qui
+manque encore est isolée dans ce même fichier, derrière une
 fonction de la forme attendue de la bibliothèque, avec une note
 `LAW-MISSING` qui nomme le texte et une valeur provisoire (liste en bas de
 page).
@@ -93,7 +98,10 @@ CreditNote), `facturx-pdf.ts` (PDF/A-3b avec le XML CII joint),
   livraison si elle diffère (BG-15, saisie sur la facture), nature de
   l'opération par le cadre de facturation (BT-23 : B1 biens, S1
   prestations, M1 mixte, B4, S4, M4 pour un acompte), option pour les
-  débits (note TXD et code de date d'exigibilité).
+  débits (note TXD dans les mots de l'article, donnés par `reformMentions`
+  à la date de la facture, et code de date d'exigibilité ; avant la
+  première version de l'article connue de `@kledg/law`, le 1er janvier
+  2025, pas de libellé et le contrôle `FR-DEBITS` le signale).
 - **Mentions habituelles** : pénalités de retard, indemnité forfaitaire,
   escompte (notes PMT, PMD, AAB), mention d'exonération, de franchise,
   d'autoliquidation (AE), de livraison intracommunautaire (K),
@@ -158,13 +166,19 @@ et `to`) et `export_report` (`e_reporting`). Code : `e-reporting.ts`,
   étranger assujetti ; les ventes à un assujetti français passent par la
   facture électronique ; une vente à un particulier entièrement exonérée
   n'est pas transmise.
-- **Données de transaction** : par jour, catégorie (TLB1 biens, TPS1
-  prestations, TNT1 non taxable, provisoires) et taux, base, TVA et nombre
+- **Données de transaction** : par jour, catégorie de 242 nonies M, I, 4°
+  (`eReportingTransactionData` ; codes TLB1 biens, TPS1 prestations, TNT1
+  non située en France, provisoires) et taux, base, TVA et nombre
   d'opérations, un avoir en négatif ; facture par facture pour
   l'international.
 - **Données de paiement** : les encaissements des prestations, par jour et
   par taux (déduits comme plus haut).
-- **Périodes** (CGI ann. II art. 242 nonies O et P, provisoires) : réel
+- **Option pour les débits** : l'export la mentionne (`debitsOption`,
+  242 nonies M, I) et donne le libellé de chaque catégorie.
+- **Avant les textes** : une période finissant avant le 29 juillet 2026
+  est refusée (400), 242 nonies M à P n'existant pas.
+- **Périodes** (`eReportingSchedule`, CGI ann. II art. 242 nonies O et P ;
+  délais provisoires) : réel
   normal mensuel, décades (transaction) et mois (paiement), transmis
   10 jours après la période ; réel normal trimestriel, mois et mois ; réel
   simplifié, mois et mois, 30 jours après ; franchise, bimestres, 30 jours
@@ -218,17 +232,16 @@ implémentation de l'interface.
 | --- | --- |
 | Catégories d'entreprises et leurs seuils | Loi n° 2008-776 art. 51 ; décret n° 2008-1354 art. 3 ; loi n° 2022-1157 art. 26, III, A ; décret n° 2022-1299 art. 3 |
 | Exercice de référence de la catégorie | Loi n° 2022-1157 art. 26, III, A (modifiée par la loi n° 2023-1322 art. 91) |
-| Dates de réception, d'émission et d'e-reporting | Décret n° 2022-1299 art. 3 (version du décret n° 2024-266) |
-| Mentions de la réforme et leurs termes métier | CGI ann. II art. 242 nonies A, I, 1°, 7° bis, 8° bis, 11° bis ; arrêté du 7 octobre 2022 |
-| Libellé de l'option pour les débits | CGI ann. II art. 242 nonies A, I, 11° bis |
+| Date de réception (1er septembre 2026) | Loi n° 2022-1157 art. 26 (modifiée par la loi n° 2023-1322 art. 91) |
+| Termes métier des mentions de la réforme (BT-47, BG-15, BT-23, BT-8) | Arrêté du 7 octobre 2022 |
 | Codes du cadre de facturation (BT-23) | Arrêté du 7 octobre 2022 ; spécifications externes de la DGFiP |
 | Libellé du taux des pénalités de retard | C. com. L441-10, II |
 | Libellé de l'escompte | C. com. L441-9, I |
 | Mentions de livraison intracommunautaire, d'exportation, de prestation hors de France | CGI ann. II art. 242 nonies A, I, 12° ; CGI art. 262 ter, I, 262, I et 259 |
 | Formats et profil minimal | Arrêté du 7 octobre 2022, modifié le 27 juillet 2026 |
 | Statuts du cycle de vie, codes, statuts obligatoires | Arrêté du 7 octobre 2022 modifié ; CGI ann. II art. 242 nonies E, 6° |
-| Périodicité et délais de l'e-reporting | CGI ann. II art. 242 nonies O et P, III ; arrêté des délais |
-| Codes des catégories de transaction | CGI ann. II art. 242 nonies M, I, 4°, a à d |
+| Délais de transmission de l'e-reporting | Arrêté du 27 juillet 2026 |
+| Codes des catégories de transaction (TLB1, TPS1, TNT1, TMA1) | CGI ann. II art. 242 nonies M, III : arrêté des formats |
 
 ## Limites
 

@@ -271,7 +271,8 @@ export function EInvoicingPage({ companyId }: { companyId: string }) {
               ))}
             </ul>
             <p className="text-sm text-muted-foreground">
-              E-reporting&nbsp;: {REGIME_LABELS[view.reporting.regime]}, transactions transmises {FREQUENCY_LABELS[view.reporting.schedule.transactions]}, encaissements {FREQUENCY_LABELS[view.reporting.schedule.payments]}.
+              E-reporting&nbsp;: {REGIME_LABELS[view.reporting.regime]}
+              {view.reporting.schedule ? `, transactions transmises ${FREQUENCY_LABELS[view.reporting.schedule.transactions]}, encaissements ${FREQUENCY_LABELS[view.reporting.schedule.payments]}.` : ', périodicité non connue à cette date.'}
             </p>
           </section>
 

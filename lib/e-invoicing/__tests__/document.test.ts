@@ -5,6 +5,7 @@ import { writeUbl } from '../ubl'
 import { amountText, quantityText, rateText, xmlEscape } from '../document'
 import { blockingIssues, validateOutbound } from '../validate'
 import { parseEInvoice } from '@/lib/invoices/e-invoice/parse-e-invoice'
+import { reformMentions } from '../law-missing'
 
 /** Fictitious companies whose SIREN pass the Luhn key (lib/invoices/e-invoice/__tests__/fixtures.ts). */
 const SELLER = { name: 'Atelier Martin SAS', siren: '930000120', siret: null, vatNumber: 'FR42930000120', legalInfo: 'SAS au capital de 1 000 €', address: { street: '1 rue de la Paix', street2: null, postalCode: '75002', city: 'Paris', country: 'FR' } }
@@ -32,7 +33,7 @@ function record(overrides: Partial<InvoiceRecord> = {}): InvoiceRecord {
     ],
     debitsOption: false,
     prepaidCents: 0,
-    mentions: { exemptions: {}, franchise: null, customerSelfAssesses: false, recoveryIndemnity: 'Indemnité forfaitaire pour frais de recouvrement : 40 €.' },
+    mentions: { exemptions: {}, franchise: null, customerSelfAssesses: false, recoveryIndemnity: 'Indemnité forfaitaire pour frais de recouvrement : 40 €.', debitsOption: null },
     ...overrides,
   }
 }
@@ -62,11 +63,17 @@ describe('buildOutboundInvoice', () => {
   })
 
   it('writes the mention of the option for debits (11° bis) on services only', () => {
-    const doc = buildOutboundInvoice(record({ debitsOption: true }))
+    // The wording of 11° bis from reformMentions of @kledg/law, as load-document.service.ts reads it
+    const mention = reformMentions({ issueDate: '2027-09-15', category: 'pme', goods: true, services: true, debitsOption: true })?.mentions.find((m) => m.id === 'debitsOption')?.label ?? null
+    expect(mention).toBe("Option pour le paiement de la taxe d'après les débits")
+    const doc = buildOutboundInvoice(record({ debitsOption: true, mentions: { ...record().mentions, debitsOption: mention } }))
     expect(doc.debitsOption).toBe(true)
-    expect(doc.notes.find((n) => n.subject === 'TXD')?.text).toBe('Option pour le paiement de la taxe d’après les débits')
+    expect(doc.notes.find((n) => n.subject === 'TXD')?.text).toBe(mention)
+    expect(validateOutbound(doc)).toEqual([])
+    // Without the mention (no version of the article held on the issue day) the validator asks for it
+    expect(validateOutbound(buildOutboundInvoice(record({ debitsOption: true }))).map((i) => i.rule)).toContain('FR-DEBITS')
     expect(writeCii(doc)).toContain('<ram:DueDateTypeCode>5</ram:DueDateTypeCode>')
-    const goods = buildOutboundInvoice(record({ debitsOption: true, lines: [record().lines[1]], breakdown: [record().breakdown[1]] }))
+    const goods = buildOutboundInvoice(record({ debitsOption: true, mentions: { ...record().mentions, debitsOption: mention }, lines: [record().lines[1]], breakdown: [record().breakdown[1]] }))
     expect(goods.debitsOption).toBe(false)
     expect(goods.billingFramework).toBe('B1')
   })
