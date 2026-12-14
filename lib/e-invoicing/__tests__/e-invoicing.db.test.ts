@@ -299,7 +299,13 @@ describe.skipIf(!available)('e-invoicing (PostgreSQL)', () => {
     const text = await csv.text()
     expect(text).toContain('10.3;2026-09-11;2026-09-20;2026-09-12;;;TPS1;20,00;200,00;40,00;;1')
     const json = await call('accountant', routes.eReportingExport.GET, 'GET', `${base()}/e-reporting/export?from=2026-09-01&to=2026-09-30`, undefined, company())
-    expect(((await json.json()) as { format: string }).format).toBe('kledg-e-reporting/1')
+    const exported = (await json.json()) as { format: string; debitsOption: boolean; categories: Array<{ code: string; label: string }> }
+    expect(exported.format).toBe('kledg-e-reporting/1')
+    // 242 nonies M from eReportingTransactionData: the categories and whether the company opted for the debits
+    expect(exported.debitsOption).toBe(false)
+    expect(exported.categories.find((c) => c.code === 'TPS1')?.label).toBe('Prestations de services soumises à la taxe sur la valeur ajoutée')
+    // No e-reporting before the texts (242 nonies M to P from 2026-07-29)
+    expect((await call('viewer', routes.eReporting.GET, 'GET', `${base()}/e-reporting?from=2026-07-01&to=2026-07-28`, undefined, company())).status).toBe(400)
   })
 
   it('tells the obligations and their dates from the category, and saves the settings', async () => {
@@ -310,6 +316,12 @@ describe.skipIf(!available)('e-invoicing (PostgreSQL)', () => {
     expect(view.category).toBe('ge')
     expect(view.calendar).toMatchObject({ receptionFrom: '2026-09-01', issuanceFrom: '2026-09-01' })
     expect(view.obligations.find((o) => o.id === 'reception')?.inForce).toBe(true)
+    // The mentions in the words of 242 nonies A, I (reformMentions of @kledg/law), the periodicity from eReportingSchedule
+    expect(view.mentions.map((m) => m.paragraph)).toEqual(['1°', '7° bis', '8° bis', '11° bis'])
+    expect(view.mentions.find((m) => m.id === 'debitsOption')?.label).toBe("Option pour le paiement de la taxe d'après les débits")
+    expect(view.reporting.schedule).toMatchObject({ transactions: 'decade', payments: 'month' })
+    expect(view.sources.map((s) => s.label)).toEqual(expect.arrayContaining(['CGI, annexe II, art. 242 nonies A, I', 'CGI, annexe II, art. 242 nonies O']))
+    expect(new Set(view.sources.map((s) => s.url)).size).toBe(view.sources.length)
     expect(view.checks.find((c) => c.id === 'customer-siren')).toMatchObject({ ok: false })
     expect(view.checks.find((c) => c.id === 'platform')).toMatchObject({ ok: false })
     expect(view.platformConnected).toBe(false)

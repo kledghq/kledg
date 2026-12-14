@@ -77,7 +77,7 @@ export function readiness(facts: ReadinessFacts): Readiness {
     category = 'pme'
     categorySource = 'default'
   }
-  const calendar = eInvoicingCalendar({ category, singleTaxableMember: facts.singleTaxableMember })
+  const calendar = eInvoicingCalendar({ asOf: facts.today, category, singleTaxableMember: facts.singleTaxableMember })
   const at = (from: string) => facts.today >= from
   const obligations: Obligation[] = [
     {
@@ -87,7 +87,7 @@ export function readiness(facts: ReadinessFacts): Readiness {
       inForce: at(calendar.receptionFrom),
       applies: true,
       why: 'Toute entreprise assujettie à la TVA établie en France reçoit ses factures d’achat par une plateforme agréée.',
-      sources: [SOURCES.cgi289bis, SOURCES.decree2022Dates],
+      sources: [SOURCES.cgi289bis, SOURCES.law2022Categories],
     },
     {
       id: 'issuance',

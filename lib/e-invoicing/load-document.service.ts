@@ -14,6 +14,8 @@ import { mentionOf, isVatExemption } from '@/lib/invoices/vat-exemptions'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents } from '@/lib/utils/money'
 import { buildOutboundInvoice, type InvoiceRecord } from './build-document'
+import { reformMentions } from './law-missing'
+import { parseEInvoicingSettings } from './settings'
 import type { OutboundAddress, OutboundInvoice } from './document'
 
 const ADDRESS = { select: { street: true, street2: true, postalCode: true, city: true, country: true } } as const
@@ -46,6 +48,7 @@ export const COMPANY_SELECT = {
   shareCapital: true,
   rcsCity: true,
   servicesVatOnDebits: true,
+  eInvoicingSettings: true,
   vatExemptionMention: true,
   address: ADDRESS,
   headquartersAddress: ADDRESS,
@@ -96,6 +99,19 @@ export async function loadOutboundInvoice(companyId: string, invoiceId: string, 
   const buyerSiren = tiers?.siren ?? invoice.buyerSiren
   const buyerVat = tiers?.vatNumber ?? invoice.buyerVatNumber
   const professional = !!(buyerSiren || buyerVat)
+  const debitsOption = company.servicesVatOnDebits && !franchise
+  const deliveryAddress = deliveryAddressOf(invoice.deliveryAddress)
+  // The mentions of the reform on the issue day (reformMentions of @kledg/law); the category as on the page Facturation électronique, PME until chosen
+  const settings = parseEInvoicingSettings(company.eInvoicingSettings)
+  const reform = reformMentions({
+    issueDate: day,
+    category: settings.category ?? 'pme',
+    singleTaxableMember: settings.singleTaxableMember,
+    goods: lines.some((l) => l.nature === 'GOODS'),
+    services: lines.some((l) => l.nature === 'SERVICES'),
+    deliveryAddressDiffers: deliveryAddress !== null,
+    debitsOption,
+  })
   const record: InvoiceRecord = {
     number: invoice.number,
     typeCode: invoice.typeCode,
@@ -119,17 +135,18 @@ export async function loadOutboundInvoice(companyId: string, invoiceId: string, 
       address: addressOf(tiers?.address ?? null),
       legalInfo: null,
     },
-    deliveryAddress: deliveryAddressOf(invoice.deliveryAddress),
+    deliveryAddress,
     precedingInvoice: invoice.creditedInvoice?.number ? { number: invoice.creditedInvoice.number, issueDate: calendarDayOf(invoice.creditedInvoice.issueDate) as string } : null,
     lines,
     breakdown: invoice.vatBreakdown.map((b) => ({ vatRateBp: b.vatRateBp, baseCents: cents(b.baseAmount), vatCents: cents(b.vatAmount) })),
-    debitsOption: company.servicesVatOnDebits && !franchise,
+    debitsOption,
     prepaidCents: 0,
     mentions: {
       exemptions,
       franchise: franchise ? franchiseMention(day) : null,
       customerSelfAssesses: customerSelfAssesses({ lines, tiers: { vatNumber: buyerVat } }, day),
       recoveryIndemnity: professional ? recoveryIndemnityMention(day) : null,
+      debitsOption: reform?.mentions.find((m) => m.id === 'debitsOption')?.label ?? null,
     },
   }
   return { document: buildOutboundInvoice(record), invoiceId: invoice.id, missingMentions: identity.missing }

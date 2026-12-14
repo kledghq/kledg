@@ -1713,8 +1713,8 @@ function dividendDeadlines(input: DeadlineInput): Candidate[] {
  * able to receive e-invoices and the day it issues them (décret n°
  * 2022-1299, art. 3), then, from that day, the transmission of each
  * e-reporting period through its plateforme agréée (CGI ann. II art. 242
- * nonies O and P; periods and delays from lib/e-invoicing/law-missing.ts
- * until @kledg/law gives them). Kept as written, not postponed.
+ * nonies O and P; periodicity from eReportingSchedule of @kledg/law, due
+ * days provisional in lib/e-invoicing/law-missing.ts). Kept as written, not postponed.
  */
 function eInvoicingDeadlines(input: DeadlineInput): Candidate[] {
   const e = input.eInvoicing
@@ -1723,7 +1723,9 @@ function eInvoicingDeadlines(input: DeadlineInput): Candidate[] {
     { key: 'reception', ruleId: 'facturation-reception', legalDate: e.receptionFrom, label: 'Réception des factures électroniques par une plateforme agréée' },
     { key: 'emission', ruleId: 'facturation-emission', legalDate: e.issuanceFrom, label: 'Émission des factures électroniques et début de l’e-reporting' },
   ]
-  const schedule = eReportingSchedule(e.regime)
+  // The periodicity in force when the transmissions start (242 nonies O and P, from 2026-07-29)
+  const schedule = eReportingSchedule({ asOf: e.eReportingFrom, regime: e.regime })
+  if (!schedule) return out
   const from = input.from > e.eReportingFrom ? input.from : e.eReportingFrom
   // Periods ending from the start of the obligation; their transmission day falls in the range
   const kinds: Array<['transactions' | 'payments', boolean]> = [

@@ -41,8 +41,11 @@ L'identité vient de la fiche tiers (SIRET, adresse). RLS par société.
 
 Valeurs provisoires de `lib/fees-return/law-missing.ts` :
 
-- colonnes de la DAS2 et leurs libellés (CGI art. 240 et 241,
-  BOI-BIC-DECLA-30-70-20 § 380) ;
+- colonnes du formulaire que le texte ne nomme pas (jetons de présence,
+  droits d'auteur, droits d'inventeur) et regroupement des honoraires et
+  vacations en une colonne (BOI-BIC-DECLA-30-70-20 § 380) ; les autres
+  libellés sont ceux de CGI art. 240, 1 et 1 bis, donnés par
+  `feesReturnAmounts` de `@kledg/law` ;
 - comptes du PCG déclarés et la colonne de chacun (CGI art. 240, 241 ;
   PCG art. 932-1) ;
 - comptes des frais remboursés, 625 (BOI-BIC-DECLA-30-70-20 § 310) ;
@@ -69,8 +72,9 @@ Outils MCP : `get_fees_return`, `save_fees_return_beneficiary`,
   travail et le CSV servent à la saisie en ligne.
 - L'échéance du calendrier repère les années à partir des montants
   facturés, pas payés (approximation) ; la page calcule les montants payés.
-- Avantages en nature et indemnités non lus dans les comptes (colonnes
-  vides).
+- Avantages en nature non lus dans les comptes (colonne vide) ; les
+  indemnités et remboursements de frais sont lus sur les comptes 625
+  d'une facture d'honoraires.
 
 ## Tests
 

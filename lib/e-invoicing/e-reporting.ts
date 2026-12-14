@@ -13,13 +13,16 @@
  *   receipt, the amount received by day and rate, for e-invoices and
  *   reported operations alike.
  *
- * The periods and deadlines come from eReportingSchedule (law-missing.ts):
- * decades for the réel normal monthly, months for the réel normal quarterly
- * and the simplified regime, bimesters for the franchise.
+ * The periods come from eReportingSchedule of @kledg/law (through
+ * law-missing.ts, which adds the provisional due days): decades for the
+ * réel normal monthly, months for the réel normal quarterly and the
+ * simplified regime, bimesters for the franchise. The categories of the
+ * transactions come from eReportingTransactionData (242 nonies M), their
+ * codes are provisional (TRANSACTION_CATEGORY_CODES).
  */
 
 import { addUtcDays, isoDateToUtc } from '@/lib/utils/date'
-import { eReportingSchedule, type ReportingFrequency, type ReportingRegime, type TransactionCategory } from './law-missing'
+import { eReportingSchedule, transactionCategories, TRANSACTION_CATEGORY_CODES, type EReportingTransactionCategory, type ReportingFrequency, type ReportingRegime, type TransactionCategory } from './law-missing'
 import { customerKind, type CustomerFacts } from './scope'
 import { derivedReceipts, type ReceiptInput } from './lifecycle'
 
@@ -68,6 +71,12 @@ export function periodsBetween(from: string, to: string, frequency: ReportingFre
   }
   return out
 }
+
+/** Why a range ending before the texts of the e-reporting has no data. */
+export const E_REPORTING_TEXTS_MESSAGE = 'L’e-reporting n’existe pas avant le 29 juillet 2026 (CGI, annexe II, art. 242 nonies M à P)\u00a0: choisissez une période postérieure.'
+
+/** Whether the texts of the e-reporting are in force on `day` (eReportingSchedule of @kledg/law). */
+export const eReportingInForce = (day: string) => eReportingSchedule({ asOf: day, regime: 'simplified' }) !== null
 
 /** The reporting regime of the company from its VAT regime and CA3 frequency. */
 export function reportingRegime(input: { vatRegime: string | null; quarterlyCa3: boolean }): ReportingRegime {
@@ -134,6 +143,10 @@ export interface PaymentPeriodData {
 export interface EReport {
   regime: ReportingRegime
   frequencies: { transactions: ReportingFrequency; payments: ReportingFrequency }
+  /** The company opted for the debits: the transaction data says so (242 nonies M, I). */
+  debitsOption: boolean
+  /** The categories of 242 nonies M, I, 4° with their codes, for the labels of the export. */
+  categories: Array<{ code: TransactionCategory; label: string }>
   transactionPeriods: TransactionPeriodData[]
   /** Empty with the option for debits. */
   paymentPeriods: PaymentPeriodData[]
@@ -143,10 +156,10 @@ export interface EReport {
 
 const sign = (typeCode: string) => (typeCode === '381' ? -1 : 1)
 
-/** Category of 242 nonies M of a line of a consumer sale: TNT1 for an operation located abroad, else goods or services. Margin regimes are not modelled in Kledg (no TMA1). */
-function transactionCategory(line: ReportableInvoice['lines'][number], foreign: boolean): TransactionCategory {
-  if (foreign && line.vatRateBp === 0) return 'TNT1'
-  return line.nature === 'GOODS' ? 'TLB1' : 'TPS1'
+/** Category of 242 nonies M, I, 4° of a line of a consumer sale: not located in France for an operation located abroad, else goods or services. Margin regimes are not modelled in Kledg. */
+function transactionCategory(line: ReportableInvoice['lines'][number], foreign: boolean): EReportingTransactionCategory {
+  if (foreign && line.vatRateBp === 0) return 'notLocatedInFrance'
+  return line.nature === 'GOODS' ? 'goods' : 'services'
 }
 
 /**
@@ -157,7 +170,11 @@ function transactionCategory(line: ReportableInvoice['lines'][number], foreign: 
  * payment data (the VAT of the services is due on debits).
  */
 export function buildEReport(input: { regime: ReportingRegime; from: string; to: string; invoices: ReportableInvoice[]; debitsOption: boolean }): EReport {
-  const schedule = eReportingSchedule(input.regime)
+  // The texts in force at the end of the range (242 nonies M, O and P, from 2026-07-29)
+  const schedule = eReportingSchedule({ asOf: input.to, regime: input.regime })
+  const data = transactionCategories({ asOf: input.to, debitsOption: input.debitsOption })
+  // The service refuses such a range first (E_REPORTING_TEXTS_MESSAGE)
+  if (!schedule || !data) throw new RangeError(`No version of CGI ann. II art. 242 nonies M to P on ${input.to}`)
   const periods = periodsBetween(input.from, input.to, schedule.transactions, schedule.dueDaysAfterPeriod.transactions)
   const byStart = new Map(periods.map((p) => [p.start, { period: p, transactions: [] as TransactionRow[], international: [] as InternationalRow[] }]))
   const warnings: EReport['warnings'] = []
@@ -190,7 +207,7 @@ export function buildEReport(input: { regime: ReportingRegime; from: string; to:
     if (reportable.length === 0) continue
     const groups = new Map<string, TransactionRow>()
     for (const line of reportable) {
-      const category = transactionCategory(line, foreign)
+      const category = TRANSACTION_CATEGORY_CODES[transactionCategory(line, foreign)]
       const key = `${category}:${line.vatRateBp}`
       const row = groups.get(key) ?? { day: invoice.issueDate, category, vatRateBp: line.vatRateBp, baseCents: 0, vatCents: 0, count: 1 }
       row.baseCents += s * line.totalExclTaxCents
@@ -226,7 +243,14 @@ export function buildEReport(input: { regime: ReportingRegime; from: string; to:
 
   for (const bucket of byStart.values()) bucket.transactions.sort((a, b) => a.day.localeCompare(b.day) || a.category.localeCompare(b.category) || b.vatRateBp - a.vatRateBp)
   for (const bucket of paymentPeriods) bucket.payments.sort((a, b) => a.day.localeCompare(b.day) || (a.number ?? '').localeCompare(b.number ?? ''))
-  return { regime: input.regime, frequencies: { transactions: schedule.transactions, payments: schedule.payments }, transactionPeriods: [...byStart.values()], paymentPeriods, warnings }
+  return {
+    regime: input.regime,
+    frequencies: { transactions: schedule.transactions, payments: schedule.payments },
+    debitsOption: data.fields.includes('debitsOption'),
+    categories: data.categories.map((c) => ({ code: c.code, label: c.label })),
+    transactionPeriods: [...byStart.values()], paymentPeriods,
+    warnings,
+  }
 }
 
 /**
@@ -246,6 +270,9 @@ export function eReportJson(report: EReport, company: { siren: string | null; na
     declarant: { siren: company.siren, name: company.name },
     regime: report.regime,
     generatedOn,
+    // 242 nonies M, I: the transaction data names the option for the debits
+    debitsOption: report.debitsOption,
+    categories: report.categories,
     transactionPeriods: report.transactionPeriods.map((p) => ({
       start: p.period.start,
       end: p.period.end,

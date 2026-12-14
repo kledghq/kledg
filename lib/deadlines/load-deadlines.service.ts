@@ -122,7 +122,7 @@ export interface CompanyContext {
  */
 async function loadEInvoicingFacts(companyId: string, company: { vatRegime: string | null; servicesVatOnDebits: boolean; eInvoicingSettings: unknown; deadlineSettings: unknown }): Promise<DeadlineEInvoicing> {
   const settings = parseEInvoicingSettings(company.eInvoicingSettings)
-  const calendar = eInvoicingCalendar({ category: settings.category ?? 'pme', singleTaxableMember: settings.singleTaxableMember })
+  const calendar = eInvoicingCalendar({ asOf: todayParis(), category: settings.category ?? 'pme', singleTaxableMember: settings.singleTaxableMember })
   const franchise = company.vatRegime === 'franchise'
   const [reportable, services] = await Promise.all([
     prisma.invoice.findFirst({ where: { companyId, direction: 'SALE', buyerSiren: null, tiers: { siren: null } }, select: { id: true } }),
