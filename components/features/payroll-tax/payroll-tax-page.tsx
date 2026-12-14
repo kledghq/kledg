@@ -22,7 +22,7 @@ import { euros, sendJson, useJson } from '@/components/features/year-end/shared'
 import type { PayrollTaxView } from '@/lib/payroll-tax/load-payroll-tax.service'
 import type { PayrollTaxEntryResult } from '@/lib/payroll-tax/prepare-payroll-tax-entry.service'
 import { formatBp, formatEuros, formatLawDay, formatPercent, lawToday } from '@/lib/utils/law-format'
-import { annualReturnFigures, csgReductionBp, franchiseUpToCents, liabilityShareBp, paymentFrequencyFigures, payrollTaxRates, vatGroupShareBp } from './payroll-law-figures'
+import { annualReturnFigures, csgReductionBp, franchiseUpToCents, liabilityShareBp, payAccounts, paymentFrequencyFigures, payrollTaxRates, vatGroupShareBp } from './payroll-law-figures'
 
 const LOAD_ERROR = 'La taxe sur les salaires ne s’est pas chargée. Réessayez dans un instant.'
 const SAVE_ERROR = 'Les informations n’ont pas été enregistrées. Réessayez dans un instant.'
@@ -372,8 +372,7 @@ export function PayrollTaxPage({ companyId }: { companyId: string }) {
                 <Line label={c.franchise ? (franchise === null ? 'Franchise' : `Franchise (${formatEuros(franchise)} ou moins)`) : 'Décote'} value={<Amount value={euros(c.decoteCents)} decimals={0} />} hint="CGI, art. 1679" />
                 {view.data.association ? <Line label="Abattement des associations" value={<Amount value={euros(c.abatementCents)} decimals={0} />} hint="CGI, art. 1679 A, après franchise et décote" /> : null}
                 <Line label="Taxe due" value={<Amount value={euros(c.dueCents)} decimals={0} />} strong />
-                {/* LAW-MISSING: the pay accounts (641 personnel, 644 exploitant), PCG list art. 1121-1: no article assigns them; lib reads their totals */}
-                <Line label="Salaires bruts des comptes 641 et 644" value={<Amount value={euros(view.booksSalariesCents)} />} hint={`Bases saisies : ${(view.enteredBasesCents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €`} />
+                <Line label={`Salaires bruts des comptes ${payAccounts().staff} et ${payAccounts().exploitant}`} value={<Amount value={euros(view.booksSalariesCents)} />} hint={`Bases saisies : ${(view.enteredBasesCents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €`} />
               </CardContent>
             </Card>
           ) : null}
