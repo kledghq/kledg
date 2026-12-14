@@ -116,7 +116,6 @@ beforeEach(() => {
   fetchMock = vi.fn(async (url: string) => {
     if (url.includes('/payroll/months')) return respond(200, MONTHS)
     if (url.includes('/payroll/stoppages')) return respond(200, { stoppages: [], contractEnds: [] })
-    if (url.includes('/payroll/accidents')) return respond(200, { accidents: [] })
     if (url.includes('/employees')) return respond(200, EMPLOYEES)
     if (url.includes('/payroll/settings')) return respond(200, PAYROLL_SETTINGS)
     if (url.includes('/payroll/payslips')) return respond(200, PERIOD.payslips[0])

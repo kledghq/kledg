@@ -260,7 +260,6 @@ model Company {
   ledgerSeals                LedgerSeal[]
   receiptFiles               ReceiptFile[]
   stagedReceipts             StagedReceipt[]
-  workAccidents              WorkAccident[]
 
   @@index([addressId])
   @@index([headquartersAddressId])
@@ -3621,7 +3620,6 @@ model EmploymentContract {
   payslips      Payslip[]
   payElements   PayElement[]
   workStoppages WorkStoppage[]
-  workAccidents WorkAccident[]
 
   @@index([companyId])
   @@index([employeeId])
@@ -4672,37 +4670,4 @@ model CapitalCall {
   @@index([companyId])
   @@index([subscriptionId])
   @@map("capital_calls")
-}
-
-/// A work or commute accident of a person paid (employee or président), declared to the CPAM (CSS art. L441-2): what the
-/// employer records to declare it and keep its copy (C. trav. art. D4711-3).
-model WorkAccident {
-  id                 String    @id @default(cuid())
-  companyId          String
-  contractId         String
-  /// Day and hour (HH:MM, Paris time) of the accident, and when the employer learned of it: the 48 hours run from it.
-  occurredOn         DateTime  @db.Date
-  occurredTime       String?
-  knownOn            DateTime  @db.Date
-  knownTime          String?
-  /// Accident de trajet (CSS art. L411-2) rather than at work.
-  commute            Boolean   @default(false)
-  place              String?
-  circumstances      String?
-  /// Day the declaration was sent to the CPAM, and its reference; null: not yet.
-  declaredOn         DateTime? @db.Date
-  declarationRef     String?
-  /// Day the feuille d'accident was handed to the victim (CSS art. L441-5).
-  victimSheetGivenOn DateTime? @db.Date
-  /// Accident without stoppage nor care entered in the register of minor accidents (CSS art. L441-4) instead of declared.
-  minorRegister      Boolean   @default(false)
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
-
-  company  Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  contract EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
-
-  @@index([companyId])
-  @@index([contractId])
-  @@map("work_accidents")
 }

@@ -56,7 +56,6 @@ let routes: {
   months: Record<'GET', Handler>
   reopen: Record<'POST', Handler>
   stoppages: Record<'GET' | 'POST' | 'PATCH' | 'DELETE', Handler>
-  accidents: Record<'GET' | 'POST' | 'PATCH' | 'DELETE', Handler>
   signals: Record<'GET', Handler>
 }
 
@@ -101,7 +100,6 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
       months: (await import('@/app/api/companies/[id]/payroll/months/route')) as unknown as typeof routes.months,
       reopen: (await import('@/app/api/companies/[id]/payroll/periods/reopen/route')) as unknown as typeof routes.reopen,
       stoppages: (await import('@/app/api/companies/[id]/payroll/stoppages/route')) as unknown as typeof routes.stoppages,
-      accidents: (await import('@/app/api/companies/[id]/payroll/accidents/route')) as unknown as typeof routes.accidents,
       signals: (await import('@/app/api/companies/[id]/payroll/dsn/signals/route')) as unknown as typeof routes.signals,
     }
     books = await seedBooks(prisma, svc, { siren: '980000201', slug: 'paie-a' })
@@ -567,32 +565,6 @@ describe.skipIf(!available)('payroll (PostgreSQL)', () => {
       const payslip = await prisma.payslip.findFirstOrThrow({ where: { companyId }, select: { id: true } })
       const pdf = await as(routes.payslips.GET, 'GET', `${sasuBase()}/payslips?payslipId=${payslip.id}`)
       expect(pdf.status).toBe(200)
-    })
-
-    it('records a work accident of the président, its declaration within 48 hours and keeps it once declared (CSS art. L441-2, R441-3)', async () => {
-      const [contract] = await prisma.employmentContract.findMany({ where: { companyId: sasu.companyId }, select: { id: true } })
-      const url = `${sasuBase()}/accidents`
-      expect((await as(routes.accidents.POST, 'POST', url, { contractId: contract.id, occurredOn: '2025-12-31', knownOn: '2025-12-31' })).status).toBe(400)
-      expect((await as(routes.accidents.POST, 'POST', url, { contractId: contract.id, occurredOn: '2026-03-06', knownOn: '2026-03-05' })).status).toBe(400)
-      expect((await as(routes.accidents.POST, 'POST', url, { contractId: contract.id, occurredOn: '2026-03-06', occurredTime: '25:00', knownOn: '2026-03-06' })).status).toBe(400)
-      const created = await as(routes.accidents.POST, 'POST', url, { contractId: contract.id, occurredOn: '2026-03-06', occurredTime: '17:30', knownOn: '2026-03-06', knownTime: '18:00', place: 'Bureau', circumstances: 'Chute dans l’escalier' })
-      expect(created.status).toBe(201)
-      const accident = (await created.json()) as { id: string; employeeName: string; declarationDeadline: { deadline: string } | null }
-      expect(accident.employeeName).toBe('Paul Bernard')
-      // Known on Friday 6 March at 18:00: Saturday counts, Sunday does not, so the 48 hours end on Monday 9 March.
-      expect(accident.declarationDeadline?.deadline).toBe('2026-03-09')
-
-      const declared = await as(routes.accidents.PATCH, 'PATCH', url, { accidentId: accident.id, declaredOn: '2026-03-09', declarationRef: 'AT-001', victimSheetGivenOn: '2026-03-09' })
-      expect(declared.status).toBe(200)
-      expect(await declared.json()).toMatchObject({ declaredOn: '2026-03-09', declarationRef: 'AT-001', occurredTime: '17:30', place: 'Bureau' })
-      expect((await as(routes.accidents.PATCH, 'PATCH', url, { accidentId: accident.id, minorRegister: true })).status).toBe(400)
-      expect((await as(routes.accidents.DELETE, 'DELETE', `${url}?accidentId=${accident.id}`)).status).toBe(400)
-
-      const minor = (await (await as(routes.accidents.POST, 'POST', url, { contractId: contract.id, occurredOn: '2026-03-10', knownOn: '2026-03-10', minorRegister: true })).json()) as { id: string; declarationDeadline: unknown }
-      expect(minor.declarationDeadline).toBeNull()
-      const listed = (await (await as(routes.accidents.GET, 'GET', url)).json()) as { accidents: Array<{ id: string }> }
-      expect(listed.accidents.map((a) => a.id)).toEqual([minor.id, accident.id])
-      expect((await as(routes.accidents.DELETE, 'DELETE', `${url}?accidentId=${minor.id}`)).status).toBe(200)
     })
 
     it('records the compte AT/MP and the rate it notified, proposed for the months it applies to (CSS art. L242-5, D242-6-2)', async () => {

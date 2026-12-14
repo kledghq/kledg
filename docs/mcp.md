@@ -297,9 +297,6 @@ Ces outils préparent du travail qu'une personne vérifie dans Kledg. Ils passen
 | `save_work_stoppage` | Saisir un arrêt de travail pour son signalement DSN (motif, dates, subrogation, reprise anticipée) | `entries:create` | Oui | Non |
 | `update_work_stoppage` | Modifier un arrêt de travail, sa reprise par exemple | `entries:create` | Oui | Oui |
 | `delete_work_stoppage` | Supprimer un arrêt saisi par erreur, pas encore signalé | `entries:create` | Oui | Non |
-| `save_work_accident` | Saisir un accident du travail ou de trajet d'un salarié ou du président, avec la date limite de sa déclaration à la CPAM (48 heures, dimanches et jours fériés non compris) | `entries:create` | Oui | Non |
-| `update_work_accident` | Modifier un accident du travail, sa déclaration par exemple | `entries:create` | Oui | Oui |
-| `delete_work_accident` | Supprimer un accident saisi par erreur, pas encore déclaré | `entries:create` | Oui | Non |
 | `prepare_payroll_entry` | Préparer l'écriture de paie du mois en **brouillon** (référence `PAIE-<mois>`) | `entries:create` | Oui (brouillon périmé) | Oui |
 | `save_local_taxes` | Saisir l'avis de CFE (total, acompte, date, note), la cotisation minimum de la commune (plancher du plafonnement), les ajustements de la valeur ajoutée de la CVAE et les cases des formulaires de CVAE (D0, G, H, M0 / J0) d'une année | `entries:create` | Oui | Oui |
 | `prepare_cfe_entry` | Préparer l'écriture de CFE (acompte ou solde, 63511 / 512 ou 63511 / 447) en **brouillon** ; inchangée si elle correspond, jamais si elle est validée | `entries:create` | Oui (brouillon périmé) | Oui |
@@ -840,10 +837,6 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `POST /api/companies/[id]/payroll/stoppages` | entries:create | `save_work_stoppage` (B) |
 | `PATCH /api/companies/[id]/payroll/stoppages` | entries:create | `update_work_stoppage` (B) |
 | `DELETE /api/companies/[id]/payroll/stoppages` | entries:create | `delete_work_stoppage` (B) |
-| `GET /api/companies/[id]/payroll/accidents` | entries:create | `get_payroll` (L) |
-| `POST /api/companies/[id]/payroll/accidents` | entries:create | `save_work_accident` (B) |
-| `PATCH /api/companies/[id]/payroll/accidents` | entries:create | `update_work_accident` (B) |
-| `DELETE /api/companies/[id]/payroll/accidents` | entries:create | `delete_work_accident` (B) |
 | `GET /api/companies/[id]/payroll-tax` | reports:read | `get_payroll_tax` (L) |
 | `PUT /api/companies/[id]/payroll-tax` | entries:create | `save_payroll_tax` (B) |
 | `POST /api/companies/[id]/payroll-tax/entries` | entries:create | `prepare_payroll_tax_entry` (B) |

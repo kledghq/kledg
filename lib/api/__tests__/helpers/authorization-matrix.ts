@@ -379,8 +379,6 @@ export async function seed() {
     data: { id: 'payslip-a', companyId: ids.aCompany, payrollPeriodId: 'pay-period-a', employeeId: 'employee-a', contractId: 'contract-a', gross: 2_500, employeeContributions: 500, employerContributions: 600, taxable: 2_050, withholding: 0, netPay: 2_000, employerCost: 3_100, detail: { source: 'dsn' } },
   })
   await prisma.workStoppage.create({ data: { id: 'stoppage-a', companyId: ids.aCompany, contractId: 'contract-a', reason: '01', lastWorkedDay: new Date('2026-01-09T00:00:00Z'), expectedEndDate: new Date('2026-01-20T00:00:00Z'), knownOn: new Date('2026-01-10T00:00:00Z') } })
-  await prisma.workAccident.create({ data: { id: 'accident-a', companyId: ids.aCompany, contractId: 'contract-a', occurredOn: new Date('2026-01-12T00:00:00Z'), knownOn: new Date('2026-01-12T00:00:00Z') } })
-  await prisma.workAccident.create({ data: { id: 'accident-a-del', companyId: ids.aCompany, contractId: 'contract-a', occurredOn: new Date('2026-01-12T00:00:00Z'), knownOn: new Date('2026-01-12T00:00:00Z') } })
   await prisma.workStoppage.create({ data: { id: 'stoppage-a-del', companyId: ids.aCompany, contractId: 'contract-a', reason: '01', lastWorkedDay: new Date('2026-01-09T00:00:00Z'), expectedEndDate: new Date('2026-01-20T00:00:00Z'), knownOn: new Date('2026-01-10T00:00:00Z') } })
   // A saved remuneration scenario, so deleting it or proposing its dividends is allowed by role (not a 404)
   await prisma.remunerationScenario.create({
@@ -603,7 +601,6 @@ export const ROUTE_MODULES = {
   payrollDsnSignals: () => import('@/app/api/companies/[id]/payroll/dsn/signals/route'),
   payrollPeriodReopen: () => import('@/app/api/companies/[id]/payroll/periods/reopen/route'),
   payrollStoppages: () => import('@/app/api/companies/[id]/payroll/stoppages/route'),
-  payrollAccidents: () => import('@/app/api/companies/[id]/payroll/accidents/route'),
   declarationStatus: () => import('@/app/api/companies/[id]/declarations/status/route'),
   users: () => import('@/app/api/users/route'),
   reconciliation: () => import('@/app/api/banking/reconciliation/route'),
@@ -1031,10 +1028,6 @@ export const WRITES: Call[] = [
   { label: 'record work stoppage', route: 'payrollStoppages', method: 'POST', path: () => `/api/companies/${A()}/payroll/stoppages`, params: p({ id: A }), body: () => ({ contractId: 'contract-a', reason: '01', lastWorkedDay: '2026-02-02', expectedEndDate: '2026-02-10', knownOn: '2026-02-03' }) },
   { label: 'update work stoppage', route: 'payrollStoppages', method: 'PATCH', path: () => `/api/companies/${A()}/payroll/stoppages`, params: p({ id: A }), body: () => ({ stoppageId: 'stoppage-a', returnDate: '2026-01-15', returnReason: '01' }) },
   { label: 'delete work stoppage', route: 'payrollStoppages', method: 'DELETE', path: () => `/api/companies/${A()}/payroll/stoppages?stoppageId=stoppage-a-del`, params: p({ id: A }) },
-  { label: 'work accidents', route: 'payrollAccidents', method: 'GET', path: () => `/api/companies/${A()}/payroll/accidents`, params: p({ id: A }) },
-  { label: 'record work accident', route: 'payrollAccidents', method: 'POST', path: () => `/api/companies/${A()}/payroll/accidents`, params: p({ id: A }), body: () => ({ contractId: 'contract-a', occurredOn: '2026-02-02', knownOn: '2026-02-02' }) },
-  { label: 'update work accident', route: 'payrollAccidents', method: 'PATCH', path: () => `/api/companies/${A()}/payroll/accidents`, params: p({ id: A }), body: () => ({ accidentId: 'accident-a', declaredOn: '2026-01-13' }) },
-  { label: 'delete work accident', route: 'payrollAccidents', method: 'DELETE', path: () => `/api/companies/${A()}/payroll/accidents?accidentId=accident-a-del`, params: p({ id: A }) },
   { label: 'export DSN signalement', route: 'payrollDsnSignals', method: 'GET', path: () => `/api/companies/${A()}/payroll/dsn/signals?kind=work_stoppage&id=stoppage-a&test=true`, params: p({ id: A }) },
   { label: 'prepare payroll entry', route: 'payrollEntries', method: 'POST', path: () => `/api/companies/${A()}/payroll/entries`, params: p({ id: A }), body: () => ({ month: '2026-03' }) },
   { label: 'prepare payroll tax entry', route: 'payrollTaxEntries', method: 'POST', path: () => `/api/companies/${A()}/payroll-tax/entries`, params: p({ id: A }), body: () => ({ year: 2026 }) },

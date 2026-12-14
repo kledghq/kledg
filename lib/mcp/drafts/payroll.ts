@@ -9,8 +9,7 @@
  * - delete_pay_period: DELETE .../payroll/periods;
  * - prepare_payroll_entry: POST .../payroll/entries (DRAFT entry);
  * - save_work_stoppage, update_work_stoppage, delete_work_stoppage:
- *   POST, PATCH, DELETE .../payroll/stoppages;
- *   POST, PATCH, DELETE .../payroll/accidents.
+ *   POST, PATCH, DELETE .../payroll/stoppages.
  * Closing or reopening a month and importing a DSN are full control tools
  * (lib/mcp/full-control/payroll.ts). None files a DSN or pays.
  */
@@ -23,8 +22,7 @@ import { computePayPeriod, deletePayPeriod, savePayElements } from '@/lib/payrol
 import { preparePayrollEntry } from '@/lib/payroll/prepare-payroll-entry.service'
 import { PAYROLL_WRITE } from '@/lib/payroll/permissions'
 import { createWorkStoppage, deleteWorkStoppage, updateWorkStoppage } from '@/lib/payroll/dsn/dsn-events.service'
-import { createWorkAccident, deleteWorkAccident, updateWorkAccident } from '@/lib/payroll/work-accidents.service'
-import { ComputePayPeriodBodySchema, CreateEmployeeBodySchema, MonthBodySchema, PayrollEntryBodySchema, PayrollSettingsBodySchema, SavePayElementsBodySchema, UpdateEmployeeBodySchema, UpdateWorkAccidentBodySchema, UpdateWorkStoppageBodySchema, WorkAccidentBodySchema, WorkAccidentQuerySchema, WorkStoppageBodySchema, WorkStoppageQuerySchema } from '@/lib/payroll/schemas'
+import { ComputePayPeriodBodySchema, CreateEmployeeBodySchema, MonthBodySchema, PayrollEntryBodySchema, PayrollSettingsBodySchema, SavePayElementsBodySchema, UpdateEmployeeBodySchema, UpdateWorkStoppageBodySchema, WorkStoppageBodySchema, WorkStoppageQuerySchema } from '@/lib/payroll/schemas'
 import { draftTool, type RegisterDraftTool } from './define'
 
 const PAGE = 'paie'
@@ -217,69 +215,11 @@ const deleteWorkStoppageTool = draftTool({
   audit: (args) => ({ stoppageId: args.stoppageId }),
 })
 
-const ACCIDENT_FACTS =
-  'occurredOn and occurredTime (HH:MM, Paris time) of the accident, knownOn and knownTime when the employer learned of it (the 48 hours of CSS art. R441-3 run from it), commute (accident de trajet), place, circumstances, declaredOn and declarationRef once declared to the CPAM on net-entreprises or ameli, victimSheetGivenOn (feuille d’accident handed to the victim, CSS art. L441-5), minorRegister (no stoppage nor care, entered in the register of minor accidents instead, CSS art. L441-4)'
-
-const saveWorkAccidentTool = draftTool({
-  name: 'save_work_accident',
-  title: 'Saisir un accident du travail',
-  summary: `Records a work or commute accident of an employee or of the président (contractId), to declare it to the CPAM within 48 hours, Sundays and public holidays excluded: ${ACCIDENT_FACTS}. Read them, with the deadline, with get_payroll section accidents. A stoppage that follows is recorded with save_work_stoppage (reason 06 or 07) for its DSN signalement.`,
-  never: 'declares the accident to the CPAM: the employer does it on net-entreprises or ameli.',
-  amounts: 'none',
-  input: WorkAccidentBodySchema.shape,
-  permission: PAYROLL_WRITE,
-  destructive: false,
-  idempotent: false,
-  async execute(args) {
-    const { companyId, ...body } = args
-    const view = await createWorkAccident(companyId, routeBody(WorkAccidentBodySchema, body))
-    return { changes: { accidentId: view.id, employee: view.employeeName, occurredOn: view.occurredOn, declarationDeadline: view.declarationDeadline?.deadline ?? null }, reviewUrl: kledgPageUrl(companyId, `${PAGE}/dsn`), message: `Accident de ${view.employeeName} enregistré.` }
-  },
-  audit: (args) => ({ contractId: args.contractId }),
-})
-
-const updateWorkAccidentTool = draftTool({
-  name: 'update_work_accident',
-  title: 'Modifier un accident du travail',
-  summary: `Changes a work accident, its declaration for instance (an absent field is left unchanged): ${ACCIDENT_FACTS}.`,
-  never: 'declares the accident to the CPAM.',
-  amounts: 'none',
-  input: UpdateWorkAccidentBodySchema.shape,
-  permission: PAYROLL_WRITE,
-  destructive: false,
-  idempotent: true,
-  async execute(args) {
-    const { companyId, ...body } = args
-    const view = await updateWorkAccident(companyId, routeBody(UpdateWorkAccidentBodySchema, body))
-    return { changes: { accidentId: view.id, declaredOn: view.declaredOn }, reviewUrl: kledgPageUrl(companyId, `${PAGE}/dsn`), message: `Accident de ${view.employeeName} modifié.` }
-  },
-  audit: (args) => ({ accidentId: args.accidentId }),
-})
-
-const deleteWorkAccidentTool = draftTool({
-  name: 'delete_work_accident',
-  title: 'Supprimer un accident du travail',
-  summary: 'Deletes a work accident entered by mistake. Refused once it is declared (400): the copy of a declaration is kept five years (C. trav. art. D4711-3).',
-  never: 'deletes an accident already declared.',
-  amounts: 'none',
-  input: WorkAccidentQuerySchema.shape,
-  permission: PAYROLL_WRITE,
-  destructive: true,
-  idempotent: false,
-  async execute(args) {
-    await deleteWorkAccident(args.companyId, args.accidentId)
-    return { changes: { accidentId: args.accidentId, deleted: true }, reviewUrl: kledgPageUrl(args.companyId, `${PAGE}/dsn`), message: 'Accident supprimé.' }
-  },
-  audit: (args) => ({ accidentId: args.accidentId }),
-})
 
 export function registerPayrollDraftTools(register: RegisterDraftTool): void {
   register(saveWorkStoppageTool)
   register(updateWorkStoppageTool)
   register(deleteWorkStoppageTool)
-  register(saveWorkAccidentTool)
-  register(updateWorkAccidentTool)
-  register(deleteWorkAccidentTool)
   register(createEmployeeTool)
   register(updateEmployeeTool)
   register(savePayrollSettingsTool)

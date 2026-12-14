@@ -21,7 +21,6 @@ import type { PayrollEntryResult } from '@/lib/payroll/prepare-payroll-entry.ser
 import { ElementsTable } from './payroll-elements'
 import { DsnExportCard, DsnImportCard } from './payroll-dsn'
 import { DsnEventsCard } from './payroll-dsn-events'
-import { WorkAccidentsCard } from './payroll-work-accidents'
 import { EmployeesCard } from './payroll-employees'
 import { LOAD_ERROR, monthLabel, parseRateBp, rateInput } from './payroll-format'
 import { MonthSelect, monthStatus, useMonthParam, usePayMonths } from './payroll-months'
@@ -515,7 +514,6 @@ export function DsnPage({ companyId }: { companyId: string }) {
           <MonthSelect months={months.data.months} value={month} onChange={setMonth} />
           <DsnExportCard key={month} companyId={companyId} month={view} onExported={bump} />
           <DsnEventsCard companyId={companyId} />
-          <WorkAccidentsCard companyId={companyId} />
           <DsnImportCard
             companyId={companyId}
             onImported={(r) => {
