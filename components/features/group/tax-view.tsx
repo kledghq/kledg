@@ -21,7 +21,9 @@ import { GroupViewFrame } from './view-frame'
 /** The exercice conditions of CGI art. 223 A in words, from groupExerciceConditions. */
 function exerciceText(c: ReturnType<typeof groupExerciceConditions>): string {
   if (!c) return 'conditions d’exercice (CGI, art. 223 A) non disponibles dans @kledg/law à cette date'
-  const parts = [c.sameDates ? 'aux mêmes dates que la holding' : null, c.twelveMonths ? `de douze mois${c.onceOtherLength ? ' (une autre durée une fois par période d’option)' : ''}` : null].filter(Boolean)
+  const months = c.months === 12 ? 'douze' : String(c.months)
+  const other = c.otherLengthPerOption === 1 ? 'une fois' : `${c.otherLengthPerOption} fois`
+  const parts = [c.sameDates ? 'aux mêmes dates que la holding' : null, `de ${months} mois${c.otherLengthPerOption > 0 ? ` (une autre durée ${other} par période d’option)` : ''}`].filter(Boolean)
   return parts.length > 0 ? `exercices ${parts.join(', ')}` : 'exercices sans condition de dates ni de durée'
 }
 
