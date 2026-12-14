@@ -23,7 +23,7 @@ import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { dayToDate, todayParis } from '@/lib/accounting/entry-date'
 import { vatRegimeOn } from '@/lib/companies/vat-regime-on'
-import { franchiseOperationExemption } from '@kledg/law'
+import { franchiseConsequences, franchiseOperationExemption, franchisePaymentDispense } from '@kledg/law'
 import { franchiseCeilingsOn } from '@/lib/vat-returns/franchise'
 import { calendarDay, optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
@@ -205,19 +205,28 @@ export async function getConvention(holdingId: string, id: string, access: Group
 /**
  * Whether the invoices of a company under the franchise carry no VAT on
  * `day`: from 2027 its operations fall under the exonération dérogatoire of
- * CIBS art. L233-21 (@kledg/law `franchiseOperationExemption`).
+ * CIBS art. L233-21 (@kledg/law `franchiseOperationExemption`); from
+ * 2025-03-01 the VAT may not appear on its invoices (CGI art. 293 E, II,
+ * `franchiseConsequences`) and it is dispensed from paying it (CGI art.
+ * 293 B, I, `franchisePaymentDispense`).
  */
 function franchiseInvoicesWithoutVat(day: string): boolean {
-  const law = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
-  if (law.applicable) return law.derogatoryExemption
-  // LAW-MISSING: before 2027, a company under the franchise is "dispensée du paiement de la taxe" and invoices without VAT (CGI art. 293 B, I); franchiseOperationExemption starts with CIBS L233-21 on 2027-01-01
+  const exemption = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
+  if (exemption.applicable) return exemption.derogatoryExemption
+  const consequences = franchiseConsequences({ asOf: day, basis: '293B' })
+  const dispense = franchisePaymentDispense({ asOf: day, underFranchise: true })
+  if (consequences.applicable && dispense.applicable) return consequences.vatOnInvoiceBarred && dispense.dispensed
+  if (consequences.applicable) return consequences.vatOnInvoiceBarred
+  // LAW-MISSING: before 2025-03-01, the versions of CGI art. 293 B, I (dispense du paiement) and 293 E (no VAT on invoices) in force: franchiseConsequences and franchisePaymentDispense start on 2025-03-01
   return true
 }
 
-/** The article of the franchise on `day`: CIBS L233-21 from 2027 (`franchiseOperationExemption`), else the text `franchiseEligibility` reads (CGI art. 293 B). */
+/** The article of the franchise on `day`: CIBS L233-21 from 2027 (`franchiseOperationExemption`), CGI art. 293 B, I from 2025-03-01 (`franchisePaymentDispense`), else the text `franchiseEligibility` reads (CGI art. 293 B). */
 function franchiseArticle(day: string): string {
   const exemption = franchiseOperationExemption({ asOf: day, underFrenchFranchise: true })
   if (exemption.applicable) return exemption.sources[0].label
+  const dispense = franchisePaymentDispense({ asOf: day, underFranchise: true })
+  if (dispense.applicable) return dispense.sources[0].label
   const ceilings = franchiseCeilingsOn('general', day)
   if (!ceilings) throw new ValidationError(`Kledg ne connaît pas la franchise en base de TVA en vigueur le ${day}.`)
   return ceilings.sources[0].label
