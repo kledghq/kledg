@@ -59,3 +59,13 @@ export function ecbRefinancingRate(day: string): number | null {
 export function paymentTermsFine(input: { legalPerson: boolean }): { maxFineCents: number; sources: LawSource[] } {
   return { maxFineCents: input.legalPerson ? 200_000_000 : 7_500_000, sources: [LATE_PAYMENT_SOURCES.L441_16] }
 }
+
+/**
+ * The margin of the default penalty rate over the ECB rate (C. com. L441-10,
+ * II: "majoré de 10 points de pourcentage"), used only on a day
+ * latePaymentPenaltyRate of @kledg/law does not answer (a semester whose
+ * legal interest rate arrêté it does not hold yet): rules.ts,
+ * defaultPenaltyMargin, asks the law first.
+ */
+// LAW-MISSING: the margin of the default rate of C. com. L441-10, II (LEGIARTI000038414392, "majoré de 10 points de pourcentage") does not depend on the legal interest rate, but latePaymentPenaltyRate is not applicable for a semester whose arrêté it does not hold: provisional 10 points on those days
+export const DEFAULT_PENALTY_MARGIN_POINTS = 10

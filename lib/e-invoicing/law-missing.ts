@@ -240,13 +240,16 @@ export function billingFrameworkCode(input: { goods: boolean; services: boolean;
 /**
  * The mention of the late payment penalties an invoice to a professional
  * carries (C. com. L441-10, II; L441-9, I): the default rate, the refinancing
- * rate of the ECB plus 10 points, when the conditions of sale set no other
- * (at least three times the legal interest rate). The amount of the fixed
- * indemnity comes from latePaymentMentions of @kledg/law.
+ * rate of the ECB plus `marginPoints` points (defaultPenaltyMargin of
+ * lib/late-payments/rules.ts, from latePaymentPenaltyRate of @kledg/law),
+ * when the conditions of sale set no other (at least three times the legal
+ * interest rate). The amount of the fixed indemnity comes from
+ * latePaymentMentions of @kledg/law.
  */
-// LAW-MISSING: default late payment penalty rate wording (C. com. L441-10, II; latePaymentMentions of @kledg/law gives the indemnity, not the rate): provisional "taux de la BCE majoré de 10 points"
-export const LATE_PAYMENT_PENALTY_MENTION =
-  'Pénalités de retard : taux d’intérêt appliqué par la Banque centrale européenne à son opération de refinancement la plus récente, majoré de 10 points (C. com. art. L. 441-10).'
+// LAW-MISSING: wording of the default late payment penalty rate on an invoice (C. com. L441-10, II; latePaymentPenaltyRate gives the rate, latePaymentMentions the indemnity, neither the sentence): provisional "taux de la BCE majoré de N points"
+export function latePaymentPenaltyMention(marginPoints: number): string {
+  return `Pénalités de retard : taux d’intérêt appliqué par la Banque centrale européenne à son opération de refinancement la plus récente, majoré de ${String(marginPoints).replace('.', ',')} points (C. com. art. L. 441-10).`
+}
 
 /** The mention of the early payment discount (C. com. L441-9, I): none is granted unless the company says otherwise. */
 // LAW-MISSING: wording of the early payment discount terms (C. com. L441-9, I): provisional "Pas d’escompte pour paiement anticipé"
