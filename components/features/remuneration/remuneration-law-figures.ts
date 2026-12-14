@@ -68,14 +68,14 @@ export function legalReserveFigures(asOf: string): { profitShareBp: number; capi
 }
 
 /**
- * Abatement of the single base of a self-employed manager (CSS L136-3, III), in basis points, read on an income of
- * one ceiling of the year (`ceilingCents`, between the floor and the cap of D136-5); null when it does not apply.
- * LAW-MISSING: a parameter function for the rate of the abatement (L136-3, III, and its floor and cap, D136-5): read back from selfEmployedCsgBase
+ * Abatement of the single base of a self-employed manager (CSS L136-3, III), in basis points: the rate
+ * selfEmployedCsgBase gives (`abatementRate`), read on an income of one ceiling of the year (`ceilingCents`);
+ * null when it does not apply.
  */
 export function selfEmployedAbatementBp(asOf: string, ceilingCents: number): number | null {
   if (ceilingCents <= 0) return null
   const r = selfEmployedCsgBase({ asOf, amountCents: ceilingCents, ceilingCents })
-  return r.applicable && r.abatementApplies ? Math.round((r.abatementCents * BP) / ceilingCents) : null
+  return r.applicable && r.abatementApplies ? Math.round(r.abatementRate * BP) : null
 }
 
 /**
