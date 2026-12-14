@@ -62,6 +62,8 @@ const formSchema = z.object({
   // LAW-MISSING: invoice type codes (380 invoice, 381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
   // (electronic invoicing, CGI art. 289 bis): @kledg/law holds no e-invoicing code list.
   typeCode: z.enum(['380', '381', '386']),
+  /** A credit note: the invoice it corrects (CGI art. 289, I, 5); empty: not chosen. */
+  creditedInvoiceId: z.string().optional(),
   label: z.string().max(500),
   lines: z.array(lineSchema).min(1, 'Ajoutez au moins une ligne'),
   /** A purchase whose VAT the company owes (lib/invoices/reverse-charge.ts); absent or NONE: none. */
@@ -74,6 +76,16 @@ const formSchema = z.object({
 const typedNumberSchema = formSchema.extend({ number: z.string().trim().min(1, 'Le numéro est requis').max(60) })
 
 export type InvoiceFormValues = z.infer<typeof formSchema>
+
+/** No credited invoice chosen (a Select item cannot have an empty value). */
+const NO_CREDITED = 'none'
+
+interface CreditableInvoice {
+  id: string
+  number: string | null
+  issueDate: string
+  typeCode: string
+}
 
 interface TiersOption {
   id: string
@@ -193,6 +205,25 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
   const reverseChargeChoice = useWatch({ control, name: 'reverseCharge' })
   const issueDateChoice = useWatch({ control, name: 'issueDate' })
   const qontoStatus = useWatch({ control, name: 'qontoStatus' })
+  const tiersChoice = useWatch({ control, name: 'tiersId' })
+  const [creditable, setCreditable] = React.useState<CreditableInvoice[] | null>(null)
+
+  // A credit note names the invoice it corrects: the numbered invoices of the same customer or supplier
+  React.useEffect(() => {
+    if (typeCode !== '381' || !tiersChoice) return
+    let cancelled = false
+    fetch(`/api/invoices?${new URLSearchParams({ companyId, direction, tiersId: tiersChoice, limit: '200' })}`)
+      .then((response) => (response.ok ? (response.json() as Promise<{ items: CreditableInvoice[] }>) : { items: [] }))
+      .then((result) => {
+        if (!cancelled) setCreditable(result.items.filter((i) => i.typeCode !== '381' && i.number && i.id !== invoiceId))
+      })
+      .catch(() => {
+        if (!cancelled) setCreditable([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [companyId, direction, typeCode, tiersChoice, invoiceId])
 
   // A new sales invoice follows the company's numbering: created in Qonto first when it is on.
   React.useEffect(() => {
@@ -274,6 +305,7 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
         dueDate: values.dueDate || null,
         deliveryDate: values.deliveryDate || null,
         typeCode: values.typeCode,
+        ...(values.typeCode === '381' ? { creditedInvoiceId: values.creditedInvoiceId || null } : {}),
         label: values.label || null,
         ...(sale
           ? {}
@@ -494,6 +526,29 @@ export function InvoiceForm({ companyId, direction, invoiceId, initial, edited }
                 </ToggleGroup>
               )}
             />
+            {typeCode === '381' ? (
+              <Field label="Facture rectifiée" htmlFor="invoice-credited" hint="Un avoir mentionne la facture qu’il modifie (CGI, art. 289, I, 5)." className="pt-2">
+                <Controller
+                  control={control}
+                  name="creditedInvoiceId"
+                  render={({ field }) => (
+                    <Select value={field.value || NO_CREDITED} onValueChange={(value) => field.onChange(value === NO_CREDITED ? '' : value)} disabled={!tiersChoice}>
+                      <SelectTrigger id="invoice-credited" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_CREDITED}>{tiersChoice ? 'Choisissez la facture' : 'Choisissez d’abord le tiers'}</SelectItem>
+                        {(tiersChoice ? (creditable ?? []) : []).map((i) => (
+                          <SelectItem key={i.id} value={i.id}>
+                            N° {i.number} du {formatLawDay(i.issueDate)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+              </Field>
+            ) : null}
             {typeCode === '386' ? (
               <p className="text-muted-foreground text-xs" data-testid="deposit-hint">
                 {depositHint(sale, issueDateChoice)}

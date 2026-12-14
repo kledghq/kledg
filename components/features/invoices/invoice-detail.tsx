@@ -4,7 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { BookCheck, FileDown, Link2, Pencil, RotateCcw, Trash2, Undo2 } from 'lucide-react'
+import { BookCheck, FileDown, FileText, Link2, Pencil, RotateCcw, Trash2, Undo2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -21,6 +21,7 @@ import { VAT_PENDING_PREFIX } from '@/lib/liasse/vat'
 import { vatAccountsFor, vatDueRule, type VatDueMoment } from '@kledg/law'
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES, type InvoiceStatus } from '@/lib/invoices/status'
 import { WriteOffDialog } from './write-off-dialog'
+import { downloadFile } from '@/components/features/reports/download-file'
 import { invoiceOriginLabel, qontoStanding, type InvoiceOriginCode } from '@/lib/invoices/origin'
 
 interface Detail {
@@ -52,6 +53,8 @@ interface Detail {
   ossThresholdWarning?: string | null
   /** A purchase whose VAT the company owes: what Kledg books and what to check. */
   reverseCharge?: { kind: string; rateBp: number; vatCents: number; note: string } | null
+  /** A credit note: the invoice it corrects (CGI art. 289, I, 5). */
+  creditedInvoice?: { id: string; number: string | null; issueDate: string } | null
   label: string | null
   status: InvoiceStatus
   source: 'MANUAL' | 'QONTO' | 'STRIPE' | 'E_INVOICE'
@@ -197,6 +200,15 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
   const mayPost = can({ entries: ['create'] })
   const mayUpdate = can({ entries: ['update'] })
   const mayDelete = can({ entries: ['delete'] })
+  // The invoice document Kledg issues (Factur-X, lib/e-invoicing): a sale numbered by its series, not one issued elsewhere (Qonto, Stripe, recorded)
+  const issuedByKledg = sale && !!invoice.number && (invoice.origin === 'AUTO' || invoice.origin === 'MANAGEMENT_FEES') && can({ reports: ['export'] })
+  const downloadPdf = async () => {
+    try {
+      await downloadFile(`/api/invoices/${invoiceId}/e-invoice?format=factur-x`, `facture-${invoice.number}-facturx.pdf`)
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
   const listUrl = `/${companyId}/invoices/${sale ? 'sales' : 'purchases'}`
   // LAW-MISSING: invoice type codes (381 credit note, 386 deposit invoice), UNTDID 1001 code list of EN 16931
   const kind = invoice.typeCode === '381' ? 'Avoir' : invoice.typeCode === '386' ? 'Facture d’acompte' : 'Facture'
@@ -287,6 +299,16 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
             </Link>{' '}
             (<span className="font-mono text-xs">{invoice.tiers.auxiliaryAccountNumber}</span>), du <DateDisplay value={invoice.issueDate} />, échéance le{' '}
             <DateDisplay value={invoice.dueDate} />.
+            {invoice.creditedInvoice ? (
+              <>
+                {' '}
+                Rectifie la{' '}
+                <Link href={`/${companyId}/invoices/${invoice.creditedInvoice.id}`} className="text-link underline-offset-4 hover:underline">
+                  facture {invoice.creditedInvoice.number ?? 'en brouillon'}
+                </Link>{' '}
+                du <DateDisplay value={invoice.creditedInvoice.issueDate} />.
+              </>
+            ) : null}
           </>
         }
         actions={
@@ -295,6 +317,12 @@ export function InvoiceDetailView({ companyId, invoiceId }: { companyId: string;
               size="default"
               target={{ kind: 'invoice', id: invoice.id, direction: invoice.direction, number: invoice.number, date: invoice.issueDate, tiersName: invoice.tiers.name, totalInclTaxCents: invoice.totalInclTaxCents, posted }}
             />
+            {issuedByKledg ? (
+              <Button variant="outline" onClick={() => void downloadPdf()}>
+                <FileText aria-hidden />
+                Facture PDF
+              </Button>
+            ) : null}
             {invoice.hasAttachment ? (
               <Button variant="outline" asChild>
                 <a href={`/api/invoices/${invoiceId}/attachment`} target="_blank" rel="noreferrer">
