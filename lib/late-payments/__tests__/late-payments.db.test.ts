@@ -171,8 +171,9 @@ describe.skipIf(!available)('late payments between businesses (PostgreSQL)', () 
   it('drafts the reminder of a late invoice, never of another', async () => {
     const path = (id: string, format = 'pdf') => `${base()}/late-payments/${id}/reminder?format=${format}`
     expect((await call('outsider', routes.reminder.GET, 'GET', path(ids.late), undefined, { invoiceId: ids.late })).status).toBe(404)
-    expect((await call('owner', routes.reminder.GET, 'GET', path(ids.consumer), undefined, { invoiceId: ids.consumer })).status).toBe(404)
-    expect((await call('owner', routes.reminder.GET, 'GET', path(ids.onTime), undefined, { invoiceId: ids.onTime })).status).toBe(404)
+    expect((await call('owner', routes.reminder.GET, 'GET', path(ids.consumer), undefined, { invoiceId: ids.consumer })).status).toBe(400)
+    expect((await call('owner', routes.reminder.GET, 'GET', path(ids.onTime), undefined, { invoiceId: ids.onTime })).status).toBe(400)
+    expect((await call('owner', routes.reminder.GET, 'GET', path('missing'), undefined, { invoiceId: 'missing' })).status).toBe(404)
     const pdf = await call('owner', routes.reminder.GET, 'GET', path(ids.late), undefined, { invoiceId: ids.late })
     expect(pdf.status).toBe(200)
     expect(pdf.headers.get('content-type')).toContain('application/pdf')

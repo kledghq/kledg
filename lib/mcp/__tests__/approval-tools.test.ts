@@ -62,7 +62,7 @@ describe('get_year_end_formalities', () => {
     expect(result.result).toBe(50_000)
     expect(result.allocation).toMatchObject({ legalReserve: 1_000, dividends: 20_000, retainedEarnings: 29_000 })
     expect(result.deadlines).toMatchObject({ approval: '2026-06-30' })
-    expect(result.documents.map((d: { id: string }) => d.id)).toEqual(['management-report', 'decision', 'confidentiality', 'filing-checklist'])
+    expect(result.documents.map((d: { id: string }) => d.id)).toEqual(['management-report', 'decision', 'confidentiality', 'filing-pack', 'filing-checklist'])
   })
 
   it('lists what is missing for a SARL with nothing entered', async () => {

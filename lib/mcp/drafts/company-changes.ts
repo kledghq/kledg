@@ -7,7 +7,8 @@
  * - record_unpaid_capital: POST .../capital-payup;
  * - record_capital_call: POST .../capital-payup/calls;
  * - record_capital_call_payment: PATCH .../capital-payup/calls/[callId];
- * - prepare_capital_entry: POST .../capital-payup/entries.
+ * - prepare_capital_entry: POST .../capital-payup/entries;
+ * - save_statutes: PUT /api/companies/[id]/statutes.
  * None publishes a notice, files a formality or validates an entry.
  * Cancelling is full control (cancel_company_change).
  */
@@ -20,6 +21,8 @@ import { CHANGES_WRITE } from '@/lib/company-changes/permissions'
 import { CapitalEntryBodySchema, prepareCapitalEntry } from '@/lib/company-changes/prepare-capital-entry.service'
 import { applyCompanyChange, recordChangeFormalities, recordCompanyChange } from '@/lib/company-changes/record-company-change.service'
 import { CallBodySchema, CallPaymentBodySchema, ChangeBodySchema, FormalitiesBodySchema, SubscriptionBodySchema } from '@/lib/company-changes/schemas'
+import { saveStatutes } from '@/lib/company-changes/statutes.service'
+import { StatutesBodySchema } from '@/lib/company-changes/statutes'
 import { draftTool, type RegisterDraftTool } from './define'
 
 const changeId = z.string().min(1).max(64).describe('The change, from get_company_changes.')
@@ -161,6 +164,25 @@ const entryTool = draftTool({
   audit: (_args, result) => ({ reference: (result.changes as { reference: string }).reference }),
 })
 
+const statutesTool = draftTool({
+  name: 'save_statutes',
+  title: 'Enregistrer le texte des statuts',
+  summary:
+    'Saves the text of the statuts as the user gives it (a new version replaces the former): asOf, the day of the version (the incorporation or the last update filed), and the articles in order (number, title, text; paragraphs separated by a blank line), each with the clause it fixes when it is one Kledg rewrites after a change (form, name, purpose, seat, contributions, capital, president; null otherwise). Kledg then rewrites those articles for every change effective after asOf and get_statutes returns the updated text; export it with export_report (report statutes).',
+  never: 'certifies, signs or files the statuts.',
+  amounts: 'none',
+  units: 'Dates as yyyy-mm-dd.',
+  input: { statutes: StatutesBodySchema.describe('{ asOf, articles: [{ number, title, text, clause }] }') },
+  permission: CHANGES_WRITE,
+  destructive: true,
+  idempotent: true,
+  async execute(args, ctx) {
+    const result = await saveStatutes(args.companyId, routeBody(StatutesBodySchema, args.statutes), { userId: ctx.access.user.id })
+    return { changes: forAssistant(result), reviewUrl: kledgPageUrl(args.companyId, 'modifications'), message: `Texte des statuts enregistré (${result.statutes?.articles.length ?? 0} articles).` }
+  },
+  audit: (args) => ({ asOf: (args.statutes as { asOf: string }).asOf }),
+})
+
 export function registerCompanyChangeDraftTools(register: RegisterDraftTool) {
   register(recordTool)
   register(applyTool)
@@ -169,4 +191,5 @@ export function registerCompanyChangeDraftTools(register: RegisterDraftTool) {
   register(callTool)
   register(paymentTool)
   register(entryTool)
+  register(statutesTool)
 }

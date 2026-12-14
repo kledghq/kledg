@@ -15,6 +15,7 @@ import { READ_ONLY, describeTool, kledgPageUrl } from '@/lib/mcp/tool-meta'
 import { forAssistant } from '@/lib/mcp/euros'
 import { loadCapitalPayUp, loadCompanyChanges } from '@/lib/company-changes/load-company-changes.service'
 import { CHANGES_READ } from '@/lib/company-changes/permissions'
+import { loadStatutes } from '@/lib/company-changes/statutes.service'
 
 const Input = z.object({ companyId: z.string().min(1).max(64).describe('Company id, from list_companies.') })
 
@@ -41,6 +42,29 @@ export function registerCompanyChangeReadTools(server: McpServer, guard: Company
         await guard.require(args.companyId, CHANGES_READ)
         const [changes, capital] = await Promise.all([loadCompanyChanges(args.companyId), loadCapitalPayUp(args.companyId)])
         return json({ ...(forAssistant(changes) as Record<string, unknown>), capital: forAssistant(capital), reviewUrl: kledgPageUrl(args.companyId, 'modifications') })
+      }),
+  )
+  server.registerTool(
+    'get_statutes',
+    {
+      title: 'Statuts mis à jour',
+      description: describeTool({
+        summary:
+          'The text of the statuts on file (saved with save_statutes: the day of its version and the articles, each tagged with the clause it fixes) and the updated statuts: the articles of the name, purpose, seat, capital, contributions and président rewritten for every change of the company effective after the version, the changes taken into account, the articles each rewrote, and the gaps (an amendment of kind statutes whose text Kledg does not write, a clause not tagged) to fill before the président certifies the copy filed with the change (C. com. R123-105, A123-45). statutes is null until the text is saved. Export the updated text with export_report (report statutes).',
+        access: 'read',
+        permission: CHANGES_READ,
+        amounts: 'euros',
+        units: 'Amounts in euros with cents. Dates as yyyy-mm-dd.',
+        never: 'certifies, signs or files the statuts.',
+      }),
+      inputSchema: Input,
+      annotations: READ_ONLY,
+    },
+    (raw: unknown) =>
+      run(async () => {
+        const args = parseInput(Input, raw)
+        await guard.require(args.companyId, CHANGES_READ)
+        return json({ ...(forAssistant(await loadStatutes(args.companyId)) as Record<string, unknown>), reviewUrl: kledgPageUrl(args.companyId, 'modifications') })
       }),
   )
 }

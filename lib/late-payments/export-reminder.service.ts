@@ -1,12 +1,14 @@
 /**
  * The reminder of a customer invoice paid late or still unpaid (documents.ts),
  * as a PDF to print or a Markdown file to edit. The invoice must be one of
- * the late invoices of a business customer of the company (404 otherwise).
+ * the late invoices of a business customer of the company: 404 when the
+ * company has no such sales invoice, 400 when it is not late or the
+ * customer is not a business.
  * Kledg never sends it.
  */
 
 import { prisma } from '@/lib/prisma'
-import { NotFoundError } from '@/lib/accounting/errors'
+import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { PDF_CONTENT_TYPE, type GeneratedFile } from '@/lib/api/download'
 import { renderDocumentPdf } from '@/lib/approval/documents/render'
 import { renderMarkdown } from '@/lib/approval/documents/markdown'
@@ -19,7 +21,11 @@ import { loadLatePayments } from './load-late-payments.service'
 export async function exportLatePaymentReminder(companyId: string, invoiceId: string, format: 'pdf' | 'md' = 'pdf', options: { now?: Date } = {}): Promise<GeneratedFile> {
   const view = await loadLatePayments(companyId, options)
   const invoice = view.customers.find((c) => c.invoiceId === invoiceId)
-  if (!invoice) throw new NotFoundError('Cette facture n’est pas une facture client en retard de paiement.')
+  if (!invoice) {
+    const exists = await prisma.invoice.findFirst({ where: { id: invoiceId, companyId, direction: 'SALE' }, select: { id: true } })
+    if (!exists) throw new NotFoundError('Facture introuvable')
+    throw new ValidationError('Cette facture n’est pas une facture d’un client professionnel en retard de paiement : pas de pénalités à réclamer.')
+  }
   const company = await prisma.company.findUnique({
     where: { id: companyId },
     select: { name: true, legalType: true, siren: true, rcsCity: true, shareCapital: true, headquartersAddress: { select: { street: true, street2: true, postalCode: true, city: true, country: true } } },

@@ -54,6 +54,8 @@ let routes: {
   call: Record<'PATCH' | 'DELETE', Handler>
   entries: Record<'POST', Handler>
   decision: Record<'DELETE', Handler>
+  statutes: Record<'GET' | 'PUT', Handler>
+  statutesExport: Record<'GET', Handler>
 }
 
 const USERS = {
@@ -148,6 +150,8 @@ describe.skipIf(!available)('changes of a SASU and its capital paid up (PostgreS
       call: (await import('@/app/api/companies/[id]/capital-payup/calls/[callId]/route')) as unknown as typeof routes.call,
       entries: (await import('@/app/api/companies/[id]/capital-payup/entries/route')) as unknown as typeof routes.entries,
       decision: (await import('@/app/api/companies/[id]/registers/decisions/[decisionId]/route')) as unknown as typeof routes.decision,
+      statutes: (await import('@/app/api/companies/[id]/statutes/route')) as unknown as typeof routes.statutes,
+      statutesExport: (await import('@/app/api/companies/[id]/statutes/export/route')) as unknown as typeof routes.statutesExport,
     }
     await seed()
   }, 60_000)
@@ -318,6 +322,52 @@ describe.skipIf(!available)('changes of a SASU and its capital paid up (PostgreS
     expect(text).toContain('Annonce légale à publier')
     expect(text).toContain('Nova Studio')
     expect((await call('viewer', routes.exportFile.GET, 'GET', `${base()}/company-changes/${renamed.body.id}/export`, undefined, { changeId: renamed.body.id })).status).toBe(403)
+  })
+
+  it('updates the statuts on file with the changes decided since, for the président to certify', async () => {
+    const path = `${base()}/statutes`
+    expect(((await (await call('viewer', routes.statutes.GET, 'GET', path)).json()) as { statutes: unknown }).statutes).toBeNull()
+    expect((await call('viewer', routes.statutesExport.GET, 'GET', `${path}/export`)).status).toBe(403)
+    expect((await call('accountant', routes.statutesExport.GET, 'GET', `${path}/export`)).status).toBe(404)
+    const text = {
+      asOf: '2024-03-01',
+      articles: [
+        { number: '1', title: 'Forme', text: 'La société est une société par actions simplifiée.', clause: 'form' },
+        { number: '3', title: 'Dénomination', text: 'La société a pour dénomination : Atelier Nova.', clause: 'name' },
+        { number: '4', title: 'Siège social', text: 'Le siège social est fixé : 4 rue des Arts, 69002 Lyon.', clause: 'seat' },
+        { number: '6', title: 'Apports', text: 'L’associé unique a apporté la somme de 1 000 € en numéraire.', clause: 'contributions' },
+        { number: '7', title: 'Capital social', text: 'Le capital social est fixé à 1 000 €.', clause: 'capital' },
+        { number: '20', title: 'Exercice social', text: 'L’exercice social commence le 1er janvier.', clause: null },
+      ],
+    }
+    expect((await call('accountant', routes.statutes.PUT, 'PUT', path, text)).status).toBe(403)
+    expect((await call('owner', routes.statutes.PUT, 'PUT', path, { ...text, articles: [...text.articles, text.articles[0]] })).status).toBe(400)
+    const saved = await call('owner', routes.statutes.PUT, 'PUT', path, text)
+    expect(saved.status).toBe(200)
+    const view = (await saved.json()) as { updated: { asOf: string; articles: Array<{ number: string; text: string; changedBy: string[] }>; gaps: string[]; changes: Array<{ title: string; articles: string[] }> } }
+    const article = (n: string) => view.updated.articles.find((a) => a.number === n)!
+    expect(flat(article('3').text)).toBe('La société a pour dénomination : Nova Studio.')
+    expect(flat(article('4').text)).toBe('Le siège social est fixé : 10 quai Rambaud, 69002 Lyon.')
+    expect(flat(article('7').text)).toBe('Le capital social est fixé à la somme de 1 500,00 €. Il est divisé en 1500 actions de 1,00 € de valeur nominale chacune, les actions nouvelles étant libérées de 0,25 € chacune à la souscription.')
+    expect(flat(article('6').text)).toMatch(/augmenté d’une somme de 500,00 €, pour être porté de 1 000,00 € à 1 500,00 €/)
+    expect(article('20').changedBy).toEqual([])
+    // The président is named nowhere in these statuts: the change leaves them as they are
+    expect(view.updated.changes.map((c) => [c.title, c.articles])).toEqual([
+      ['Changement de président', []],
+      ['Augmentation du capital en numéraire', ['6', '7']],
+      ['Changement de dénomination', ['3']],
+      ['Transfert du siège social', ['4']],
+    ])
+    expect(view.updated).toMatchObject({ asOf: '2026-11-01', gaps: [] })
+    const pdf = await call('accountant', routes.statutesExport.GET, 'GET', `${path}/export`)
+    expect(pdf.status).toBe(200)
+    expect(pdf.headers.get('content-type')).toContain('application/pdf')
+    const pdfText = flat(((await pdfTextLines(new Uint8Array(await pdf.arrayBuffer()))) ?? []).join(' '))
+    expect(pdfText).toMatch(/STATUTS MIS À JOUR/i)
+    expect(pdfText).toMatch(/certifiés conformes par le président/)
+    expect(pdfText).toMatch(/Claire Martin/)
+    const md = await (await call('owner', routes.statutesExport.GET, 'GET', `${path}/export?format=md`)).text()
+    expect(md).toMatch(/Article 3 : Dénomination/)
   })
 
   it('puts each filing and the paying up in the calendar and the tracker', async () => {
