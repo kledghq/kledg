@@ -10,7 +10,7 @@
  * from @kledg/law with their figures (sourcesFor).
  */
 
-import { socialSecurityCeiling } from '@kledg/law'
+import { csgRate, selfEmployedCsgBase, selfEmployedHealthContribution, socialSecurityCeiling } from '@kledg/law'
 import { held } from '@/lib/corporate-tax/rules'
 import { dividendLevies } from './rules'
 
@@ -49,7 +49,7 @@ export const REMUNERATION_SOURCES = {
   cgi1417: { label: 'CGI, art. 1417, IV, 1° (revenu fiscal de référence : revenu net imposable, abattement sur les dividendes, autres montants)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054373249' },
   cssR242_2: { label: 'CSS, art. R242-2 (plafond de chaque paie, réduit pour les périodes non couvertes, régularisé chaque mois)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000039222466' },
   cgi1657: { label: 'CGI, art. 1657, 1 (base de l’impôt arrondie à l’euro le plus proche)', url: 'https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000051219510' },
-  // LAW-MISSING: parameter functions for the figures the décret sets (rate and threshold of the health contribution, CSS D621-1; abatement of the single base, L136-3 and D136-5): selfEmployedHealthContribution and selfEmployedCsgBase give them only on a base and a ceiling, so the label names them without figures
+  /** The figures of the year simulated are added by sourcesFor (selfEmployedFigures). */
   decret2024_688: { label: 'Décret n° 2024-688 du 5 juillet 2024 (assiette unique et taux des cotisations des indépendants : maladie, retraite de base, abattement d’assiette)', url: 'https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000049888566' },
   urssafTns: { label: 'URSSAF, réforme du calcul des cotisations des indépendants', url: 'https://www.urssaf.fr/accueil/independant/comprendre-payer-cotisations/reforme-cotisations-independants.html' },
   urssafRates: { label: 'URSSAF, taux de cotisations du secteur privé 2026', url: 'https://www.urssaf.fr/accueil/outils-documentation/taux-baremes/taux-cotisations-secteur-prive.html' },
@@ -91,6 +91,44 @@ function yearSources({ year, dividendsCents }: SimulatedYear): RemunerationSourc
   ]
 }
 
+/**
+ * The figures décret n° 2024-688 sets for the year simulated, from @kledg/law: the rate of the health contribution up
+ * to its threshold (CSS D621-1, `selfEmployedHealthContribution`, the threshold in ceilings of the year) and the
+ * abatement of the single base (CSS L136-3 and D136-5, `selfEmployedCsgBase`, its share read on one ceiling, between its
+ * floor and cap). Null when the law holds no such rule for the year (the single base starts with 2025).
+ */
+export function selfEmployedFigures(year: number): { healthRateBp: number; thresholdCeilings: number; abatementBp: number } | null {
+  const january = `${year}-01-01`
+  const ceiling = socialSecurityCeiling({ asOf: january })
+  if (!ceiling.applicable) return null
+  const health = selfEmployedHealthContribution({ asOf: january, baseCents: 0, ceilingCents: ceiling.yearlyCents })
+  const base = selfEmployedCsgBase({ asOf: january, amountCents: ceiling.yearlyCents, ceilingCents: ceiling.yearlyCents })
+  if (!health.applicable || !base.applicable || !base.abatementApplies) return null
+  return {
+    healthRateBp: Math.round(health.baseRate * 10_000),
+    thresholdCeilings: health.thresholdCents / ceiling.yearlyCents,
+    abatementBp: Math.round((base.abatementCents / ceiling.yearlyCents) * 10_000),
+  }
+}
+
+/** The label of a source with the figures of the year simulated, when @kledg/law gives them. */
+function withFigures(key: RemunerationSourceKey, year: number): RemunerationSource {
+  const source = REMUNERATION_SOURCES[key]
+  if (key === 'decret2024_688') {
+    const figures = selfEmployedFigures(year)
+    if (!figures) return source
+    const ceilings = figures.thresholdCeilings.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
+    return { ...source, label: source.label.replace(/\)$/, `\u00a0; en ${year}, maladie de ${frenchPercent(figures.healthRateBp)} jusqu’à ${ceilings}\u00a0plafonds, abattement d’assiette de ${frenchPercent(figures.abatementBp)})`) }
+  }
+  if (key === 'lfss2026') {
+    // The CSG rate on investment income the law set from 1 January 2026, read on that day (CSS art. L136-8)
+    const csg = csgRate({ asOf: '2026-01-01', kind: 'investment' })
+    if (!csg.applicable) return source
+    return { ...source, label: source.label.replace(/\)$/, `, portée à ${frenchPercent(Math.round(csg.rate * 10_000))})`) }
+  }
+  return source
+}
+
 /** Sources that apply to a status and the year simulated (every simulation cites the IS, the reserve, the dividends and the income tax). */
 export function sourcesFor(status: 'assimile' | 'tns', simulated: SimulatedYear): RemunerationSource[] {
   const common: RemunerationSourceKey[] = ['cgi219', 'ccomL232_10', 'ccomL232_11', 'cgi200A', 'cgi158', 'cgi154quinquies', 'lfss2026', 'cgi197', 'cgi1657', 'cgi223sexies', 'cgi224', 'bofipCdhr', 'cgi1417', 'cgi83', 'lfi2026']
@@ -98,5 +136,6 @@ export function sourcesFor(status: 'assimile' | 'tns', simulated: SimulatedYear)
     status === 'tns'
       ? ['cgi62', 'cssL131_6', 'cssL136_3', 'cssD633_2', 'ctravL6331_48', 'decret2024_688', 'urssafTns']
       : ['cssR242_2', 'cssL136_2', 'cchL813_5', 'cssL137_15', 'cgctL2333_64', 'ctravL6331_3', 'urssafRates', 'agircArrco', 'boss']
-  return [...common.map((key) => REMUNERATION_SOURCES[key]), ...yearSources(simulated), ...own.map((key) => REMUNERATION_SOURCES[key]), REMUNERATION_SOURCES.simulator]
+  const of = (key: RemunerationSourceKey) => withFigures(key, simulated.year)
+  return [...common.map(of), ...yearSources(simulated), ...own.map(of), REMUNERATION_SOURCES.simulator]
 }
