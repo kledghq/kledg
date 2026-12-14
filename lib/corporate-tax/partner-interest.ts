@@ -13,8 +13,11 @@
  * (455, `currentAccountAccounts`, PCG art. 1214-45) day by day, opening
  * included, averaged over the days of the exercice (a debit balance counts
  * as nothing left); the user may type another average. The limit rate of
- * the exercice is typed (the administration publishes it each quarter, by
- * closing date; LAW-MISSING in law-missing.ts). The interest is the debit balance of 6615. The sums are taken as
+ * the exercice is partnerInterestLimitRate of @kledg/law (the quarterly
+ * average effective rates of the avis on usury, weighted by the months of
+ * the exercice, rounded to the hundredth of a percent as the administration
+ * publishes it); the user types it only for an exercice the law does not
+ * cover (a month before 2019). The interest is the debit balance of 6615. The sums are taken as
  * lent for the whole exercice: its months over twelve, or its days over
  * 365. The capital is the answer of the reduced rate question; when it is
  * not answered the worksheet computes as if it were paid up and says so.
@@ -33,13 +36,15 @@
  * notice n° 2032-NOT-SD 2026.
  */
 
-import { partnerInterestLimit } from '@kledg/law'
+import { partnerInterestLimit, partnerInterestLimitRate, type LawSource } from '@kledg/law'
 import { addIsoDays, isoDateToUtc, utcDaysInclusive } from '@/lib/utils/date'
 import type { Adjustment } from './compute'
 import { liasseLinesOf } from './liasse-lines'
 import type { FiscalYearDuration } from './rules'
 
 export interface PartnerInterestInput {
+  /** First day of the exercice. */
+  opening: string
   closing: string
   duration: FiscalYearDuration
   /** Interest booked on 6615 (debit balance). */
@@ -48,7 +53,7 @@ export interface PartnerInterestInput {
   averageLoansCents: number | null
   /** Where the average comes from: typed by the user, or the 455 balances of the books. */
   averageFrom?: 'typed' | 'books'
-  /** Limit rate of the exercice in hundredths of a percent (477 = 4,77 %); null: not typed. */
+  /** Limit rate typed by the user in hundredths of a percent (477 = 4,77 %), used only when the law gives none; null: not typed. */
   rateBp: number | null
   /** Capital fully paid up; null: not answered. */
   capitalPaidUp: boolean | null
@@ -58,7 +63,12 @@ export interface PartnerInterest {
   interestPaidCents: number
   averageLoansCents: number | null
   averageFrom: 'typed' | 'books' | null
+  /** Limit rate applied, hundredths of a percent; null when neither the law nor the user gives one. */
   rateBp: number | null
+  /** law: partnerInterestLimitRate of @kledg/law; typed: the user's, for an exercice the law does not cover. */
+  rateFrom: 'law' | 'typed' | null
+  /** The quarters the law weighs, with their months and rates (hundredths of a percent), and its sources; null when the law gives no rate. */
+  lawRate: { rateBp: number; quarters: Array<{ quarter: string; months: number; rateBp: number }>; sources: LawSource[] } | null
   /** Null when an input is missing: nothing is computed. */
   result: { interestAtLimitRateCents: number; deductibleCents: number; nonDeductibleCents: number; capitalAssumedPaidUp: boolean } | null
   adjustments: Adjustment[]
@@ -100,15 +110,26 @@ export function averageSumsLeftCents(input: { startDate: string; endDate: string
 
 const percent = (bp: number) => (bp / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
+/** The limit rate of CGI art. 39, 1, 3° for the exercice (partnerInterestLimitRate of @kledg/law); null when the law covers none of it. */
+export function lawLimitRate(opening: string, closing: string): PartnerInterest['lawRate'] {
+  const law = partnerInterestLimitRate({ openingDate: opening, closingDate: closing })
+  if (!law.applicable) return null
+  const bp = (rate: number) => Math.round(rate * 10_000)
+  return { rateBp: bp(law.roundedRate), quarters: law.quarters.map((q) => ({ quarter: q.quarter, months: q.months, rateBp: bp(q.rate) })), sources: law.sources }
+}
+
 export function partnerInterest(input: PartnerInterestInput): PartnerInterest {
-  const base = { interestPaidCents: input.interestPaidCents, averageLoansCents: input.averageLoansCents, averageFrom: input.averageLoansCents === null ? null : (input.averageFrom ?? 'typed'), rateBp: input.rateBp }
-  if (input.interestPaidCents <= 0 || input.averageLoansCents === null || input.rateBp === null) return { ...base, result: null, adjustments: [] }
+  const lawRate = lawLimitRate(input.opening, input.closing)
+  const rateBp = lawRate?.rateBp ?? input.rateBp
+  const rateFrom = lawRate ? ('law' as const) : input.rateBp !== null ? ('typed' as const) : null
+  const base = { interestPaidCents: input.interestPaidCents, averageLoansCents: input.averageLoansCents, averageFrom: input.averageLoansCents === null ? null : (input.averageFrom ?? 'typed'), rateBp, rateFrom, lawRate }
+  if (input.interestPaidCents <= 0 || input.averageLoansCents === null || rateBp === null) return { ...base, result: null, adjustments: [] }
   const yearFraction = input.duration.months !== null ? input.duration.months / 12 : input.duration.days / 365
   const rule = partnerInterestLimit({
     asOf: input.closing,
     interestPaidCents: input.interestPaidCents,
     sumsLentCents: Math.max(input.averageLoansCents, 0),
-    limitRate: input.rateBp / 10_000,
+    limitRate: rateBp / 10_000,
     yearFraction,
     capitalFullyPaidUp: input.capitalPaidUp !== false,
   })
@@ -133,7 +154,7 @@ export function partnerInterest(input: PartnerInterestInput): PartnerInterest {
         hint:
           input.capitalPaidUp === false
             ? 'Le capital n’est pas entièrement libéré : aucun intérêt versé aux associés n’est déductible (CGI, art. 39, 1, 3°, deuxième alinéa).'
-            : `Intérêts déductibles dans la limite de ${percent(input.rateBp)} % des sommes laissées par les associés (CGI, art. 39, 1, 3°), soit ${(rule.interestAtLimitRateCents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € pour l’exercice.${input.capitalPaidUp === null ? ' Calcul fait comme si le capital était entièrement libéré : répondez à la question, la déduction en dépend.' : ''} Les intérêts versés à une société liée suivent en plus l’article 212, que Kledg ne calcule pas.`,
+            : `Intérêts déductibles dans la limite de ${percent(rateBp)} % des sommes laissées par les associés (CGI, art. 39, 1, 3°), soit ${(rule.interestAtLimitRateCents / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € pour l’exercice.${input.capitalPaidUp === null ? ' Calcul fait comme si le capital était entièrement libéré : répondez à la question, la déduction en dépend.' : ''} Les intérêts versés à une société liée suivent en plus l’article 212, que Kledg ne calcule pas.`,
       },
     ],
   }

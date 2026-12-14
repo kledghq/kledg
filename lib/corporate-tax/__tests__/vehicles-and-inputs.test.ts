@@ -25,7 +25,7 @@ import { manualAdjustments, MANUAL_KINDS, type ManualKind, type ManualLine } fro
 import { corporateTaxChecks, type CheckInput } from '../checks'
 import { computeCorporateTax, type ComputeInput } from '../compute'
 import { carryBackForm2039 } from '../forms'
-import { partnerInterest } from '../partner-interest'
+import { lawLimitRate, partnerInterest } from '../partner-interest'
 import { durationOf } from '../rules'
 import { vehicleDepreciationAdjustments, type DepreciatedVehicle } from '../vehicle-depreciation'
 import { vehicleTaxDeclaration, vehicleTaxes, vehicleTaxesOfYear } from '../vehicle-taxes'
@@ -177,13 +177,33 @@ describe('depreciation of passenger cars above the cap (CGI art. 39, 4)', () => 
 })
 
 describe('interest of the partners’ current accounts (CGI art. 39, 1, 3°)', () => {
-  const base = { closing: CLOSING, duration: YEAR, interestPaidCents: 6_000 * EUR, averageLoansCents: 100_000 * EUR, rateBp: 477, capitalPaidUp: true as boolean | null }
+  // The limit rate of 2026 is partnerInterestLimitRate of @kledg/law: 4,31 % (Q1), 4,35 % (Q2), 4,63 % (Q3, for the six months left) = 4,48 %
+  const base = { opening: '2026-01-01', closing: CLOSING, duration: YEAR, interestPaidCents: 6_000 * EUR, averageLoansCents: 100_000 * EUR, rateBp: 477, capitalPaidUp: true as boolean | null }
+
+  it('takes the limit rate from @kledg/law, not the one typed', () => {
+    const r = partnerInterest(base)
+    expect(r).toMatchObject({ rateBp: 448, rateFrom: 'law' })
+    expect(r.lawRate?.quarters).toEqual([
+      { quarter: '2026-Q1', months: 3, rateBp: 431 },
+      { quarter: '2026-Q2', months: 3, rateBp: 435 },
+      { quarter: '2026-Q3', months: 6, rateBp: 463 },
+    ])
+    expect(r.lawRate?.sources.map((s) => s.label).join(' ')).toContain('CGI, art. 39, 1, 3°')
+    expect(lawLimitRate('2025-01-01', '2025-12-31')?.rateBp).toBe(455)
+  })
+
+  it('uses the typed rate only for an exercice the law does not cover (before 2019)', () => {
+    expect(lawLimitRate('2018-01-01', '2018-12-31')).toBeNull()
+    const old = partnerInterest({ ...base, interestPaidCents: 4_000 * EUR, opening: '2018-01-01', closing: '2018-12-31', duration: durationOf('2018-01-01', '2018-12-31') })
+    expect(old).toMatchObject({ rateBp: 477, rateFrom: 'typed', lawRate: null })
+    expect(partnerInterest({ ...base, opening: '2018-01-01', closing: '2018-12-31', duration: durationOf('2018-01-01', '2018-12-31'), rateBp: null })).toMatchObject({ rateBp: null, rateFrom: null, result: null, adjustments: [] })
+  })
 
   it('adds back the interest above the limit rate', () => {
-    // 100 000 € at 4,77 % = 4 770 €: 1 230 € of the 6 000 € are added back.
+    // 100 000 € at 4,48 % = 4 480 €: 1 520 € of the 6 000 € are added back.
     const r = partnerInterest(base)
-    expect(r.result).toEqual({ interestAtLimitRateCents: 4_770 * EUR, deductibleCents: 4_770 * EUR, nonDeductibleCents: 1_230 * EUR, capitalAssumedPaidUp: false })
-    expect(r.adjustments).toMatchObject([{ id: 'partner-interest', kind: 'reintegration', amountCents: 1_230 * EUR, form: { simplified: '330', normal: 'XZ' }, memo: { simplified: '247', amountCents: 1_230 * EUR } }])
+    expect(r.result).toEqual({ interestAtLimitRateCents: 4_480 * EUR, deductibleCents: 4_480 * EUR, nonDeductibleCents: 1_520 * EUR, capitalAssumedPaidUp: false })
+    expect(r.adjustments).toMatchObject([{ id: 'partner-interest', kind: 'reintegration', amountCents: 1_520 * EUR, form: { simplified: '330', normal: 'XZ' }, memo: { simplified: '247', amountCents: 1_520 * EUR } }])
   })
 
   it('adds nothing back under the limit, and everything when the capital is not paid up', () => {
@@ -192,22 +212,23 @@ describe('interest of the partners’ current accounts (CGI art. 39, 1, 3°)', (
     expect(unpaid.result?.nonDeductibleCents).toBe(6_000 * EUR)
     expect(unpaid.adjustments[0].hint).toContain('entièrement libéré')
     const unknown = partnerInterest({ ...base, capitalPaidUp: null })
-    expect(unknown.result).toMatchObject({ nonDeductibleCents: 1_230 * EUR, capitalAssumedPaidUp: true })
+    expect(unknown.result).toMatchObject({ nonDeductibleCents: 1_520 * EUR, capitalAssumedPaidUp: true })
   })
 
-  it('prorates the limit over a short or long exercice', () => {
-    const six = partnerInterest({ ...base, duration: durationOf('2026-07-01', '2026-12-31') })
-    expect(six.result?.interestAtLimitRateCents).toBe(2_385 * EUR)
-    expect(six.result?.nonDeductibleCents).toBe(3_615 * EUR)
+  it('prorates the limit over a short or long exercice, at the rate of its own months', () => {
+    // July to December 2026: 4,63 % (Q3, also weighing Q4 not yet published), over six months
+    const six = partnerInterest({ ...base, opening: '2026-07-01', duration: durationOf('2026-07-01', '2026-12-31') })
+    expect(six.rateBp).toBe(463)
+    expect(six.result?.interestAtLimitRateCents).toBe(2_315 * EUR)
+    expect(six.result?.nonDeductibleCents).toBe(3_685 * EUR)
   })
 
-  it('computes nothing without interest, sums or rate, and holds amounts above 2^31 cents', () => {
+  it('computes nothing without interest or sums, and holds amounts above 2^31 cents', () => {
     expect(partnerInterest({ ...base, interestPaidCents: 0 })).toMatchObject({ result: null, adjustments: [] })
     expect(partnerInterest({ ...base, averageLoansCents: null })).toMatchObject({ result: null, adjustments: [] })
-    expect(partnerInterest({ ...base, rateBp: null })).toMatchObject({ result: null, adjustments: [] })
     const big = partnerInterest({ ...base, interestPaidCents: 60_000_000 * EUR, averageLoansCents: 1_000_000_000 * EUR })
-    expect(big.result?.interestAtLimitRateCents).toBe(47_700_000 * EUR)
-    expect(big.adjustments[0].amountCents).toBe(12_300_000 * EUR)
+    expect(big.result?.interestAtLimitRateCents).toBe(44_800_000 * EUR)
+    expect(big.adjustments[0].amountCents).toBe(15_200_000 * EUR)
   })
 })
 

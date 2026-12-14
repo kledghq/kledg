@@ -491,8 +491,9 @@ describe.skipIf(!available)('impôt sur les sociétés (PostgreSQL)', () => {
     expect(lineOf(is, 'vehicles-depreciation')).toMatchObject({ kind: 'reintegration', amountCents: k(4_340), formLine: '318' })
     expect(is.vehicles?.depreciation.leased).toEqual(['Berline (LE-001-AS)'])
     expect(is.checks.find((c) => c.id === 'vehicle-depreciation')?.items).toHaveLength(1)
-    // 100 000 € at 4,77 %: 4 770 € deductible, 1 230 € of the 6 000 € added back
-    expect(lineOf(is, 'partner-interest')).toMatchObject({ kind: 'reintegration', amountCents: k(1_230), formLine: '330' })
+    // 100 000 € at 4,48 %, the limit rate of 2026 from @kledg/law (the 4,77 % typed is not used): 4 480 € deductible, 1 520 € of the 6 000 € added back
+    expect(is.partnerInterest).toMatchObject({ rateBp: 448, rateFrom: 'law' })
+    expect(lineOf(is, 'partner-interest')).toMatchObject({ kind: 'reintegration', amountCents: k(1_520), formLine: '330' })
     expect(is.checks.some((c) => c.id === 'partner-interest')).toBe(false)
 
     expect((await send('viewer', vehicle.DELETE, 'DELETE', `${path}/${leased.id}`, undefined, leased.id)).status).toBe(403)

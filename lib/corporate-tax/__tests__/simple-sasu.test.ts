@@ -115,10 +115,10 @@ describe('partners’ current accounts (CGI art. 39, 1, 3°)', () => {
   })
 
   it('caps the interest at the limit rate on the average from the books, and says where it comes from', () => {
-    const result = partnerInterest({ closing: '2026-12-31', duration: YEAR, interestPaidCents: k(1_000), averageLoansCents: k(10_000), averageFrom: 'books', rateBp: 500, capitalPaidUp: true })
-    expect(result.averageFrom).toBe('books')
-    // 10 000 € at 5 %: 500 € deductible, 500 € added back
-    expect(result.result).toMatchObject({ interestAtLimitRateCents: k(500), deductibleCents: k(500), nonDeductibleCents: k(500) })
+    const result = partnerInterest({ opening: '2026-01-01', closing: '2026-12-31', duration: YEAR, interestPaidCents: k(1_000), averageLoansCents: k(10_000), averageFrom: 'books', rateBp: null, capitalPaidUp: true })
+    expect(result).toMatchObject({ averageFrom: 'books', rateFrom: 'law', rateBp: 448 })
+    // 10 000 € at 4,48 % (partnerInterestLimitRate of @kledg/law, 2026): 448 € deductible, 552 € added back
+    expect(result.result).toMatchObject({ interestAtLimitRateCents: k(448), deductibleCents: k(448), nonDeductibleCents: k(552) })
   })
 })
 

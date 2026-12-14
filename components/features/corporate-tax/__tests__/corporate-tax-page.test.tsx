@@ -179,22 +179,25 @@ describe('corporate tax page', () => {
   it('saves the inputs of the limit on partners’ interest and shows the add-back', async () => {
     view = {
       ...VIEW,
-      partnerInterest: { interestPaidCents: 600_000, averageLoansCents: null, averageFrom: null, rateBp: null, result: null, adjustments: [] },
+      partnerInterest: { interestPaidCents: 600_000, averageLoansCents: null, averageFrom: null, rateBp: 448, rateFrom: 'law', lawRate: null, result: null, adjustments: [] },
     }
     renderAs('accountant')
     expect(await screen.findByText('Intérêts des comptes courants d’associés')).toBeInTheDocument()
-    expect(screen.getByText(/Renseignez les deux montants/)).toBeInTheDocument()
+    expect(screen.getByText(/Renseignez les sommes moyennes/)).toBeInTheDocument()
+    // The limit rate of 2026 comes from @kledg/law (partnerInterestLimitRate): nothing to type
+    expect(screen.getByText(/Taux limite de l’exercice : 4,48 %/)).toBeInTheDocument()
+    expect(screen.getByText(/2026, T3 4,63 % \(6 mois\)/)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Taux limite de l’exercice/)).toBeNull()
     await userEvent.type(screen.getByLabelText(/Sommes moyennes laissées par les associés/), '100000')
-    await userEvent.type(screen.getByLabelText(/Taux limite de l’exercice/), '4,77')
     const card = screen.getByText('Intérêts des comptes courants d’associés').closest('[data-slot="card"]') as HTMLElement
     await userEvent.click(within(card).getByRole('button', { name: 'Enregistrer' }))
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Informations enregistrées'))
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT') as [string, RequestInit]
-    expect(JSON.parse(String(put[1].body))).toEqual({ fiscalYearId: 'fy26', partnerLoansAverageCents: 10_000_000, partnerRateBp: 477 })
+    expect(JSON.parse(String(put[1].body))).toEqual({ fiscalYearId: 'fy26', partnerLoansAverageCents: 10_000_000, partnerRateBp: null })
   })
 
-  it('refuses a limit rate that is not a percentage', async () => {
-    view = { ...VIEW, partnerInterest: { interestPaidCents: 600_000, averageLoansCents: null, averageFrom: null, rateBp: null, result: null, adjustments: [] } }
+  it('asks the limit rate of an exercice the law does not cover, and refuses one that is not a percentage', async () => {
+    view = { ...VIEW, fiscalYear: { ...VIEW.fiscalYear, startDate: '2018-01-01', endDate: '2018-12-31' }, partnerInterest: { interestPaidCents: 600_000, averageLoansCents: null, averageFrom: null, rateBp: null, rateFrom: null, lawRate: null, result: null, adjustments: [] } }
     renderAs('accountant')
     await userEvent.type(await screen.findByLabelText(/Taux limite de l’exercice/), 'abc')
     const card = screen.getByText('Intérêts des comptes courants d’associés').closest('[data-slot="card"]') as HTMLElement
@@ -206,7 +209,7 @@ describe('corporate tax page', () => {
   it('shows the depreciation above the cap, the 2039-SD figures, the credits and the rental contribution', async () => {
     view = {
       ...VIEW,
-      partnerInterest: { interestPaidCents: 600_000, averageLoansCents: 10_000_000, averageFrom: 'typed', rateBp: 477, result: { interestAtLimitRateCents: 477_000, deductibleCents: 477_000, nonDeductibleCents: 123_000, capitalAssumedPaidUp: true }, adjustments: [] },
+      partnerInterest: { interestPaidCents: 600_000, averageLoansCents: 10_000_000, averageFrom: 'typed', rateBp: 477, rateFrom: 'typed', lawRate: null, result: { interestAtLimitRateCents: 477_000, deductibleCents: 477_000, nonDeductibleCents: 123_000, capitalAssumedPaidUp: true }, adjustments: [] },
       vehicles: { count: 1, depreciation: { rows: [{ registration: 'AB-123-CD', label: 'Berline', priceCents: 4_000_000, capCents: 1_830_000, depreciationCents: 800_000, nonDeductibleCents: 434_000 }], nonDeductibleCents: 434_000, adjustments: [], leased: [], notComputed: [] } },
       carryBackForm: {
         lines: [

@@ -203,7 +203,7 @@ export interface CorporateTaxView {
   article39Waivers: ManualResult['article39Waivers']
   /** Vehicles of the register: how many, and the depreciation above the cap of CGI art. 39, 4. */
   vehicles: { count: number; depreciation: VehicleDepreciationResult } | null
-  /** Interest of the partners' current accounts (6615) and its limit (CGI art. 39, 1, 3°); the average sums left come from 455 unless typed, the rate is typed. */
+  /** Interest of the partners' current accounts (6615) and its limit (CGI art. 39, 1, 3°); the average sums left come from 455 unless typed, the limit rate from @kledg/law (typed only before 2019). */
   partnerInterest: PartnerInterest | null
   /**
    * The global amount of the expenses of CGI art. 39, 4 of the exercice the
@@ -769,6 +769,7 @@ async function buildWorksheet(companyId: string, query: CorporateTaxQuery, optio
   const typedLoans = row?.partnerLoansAverage == null ? null : cents(row.partnerLoansAverage)
   const booksLoans = typedLoans === null && interestBookedCents > 0 ? await averagePartnerSumsOf(companyId, fy) : null
   const interest = partnerInterest({
+    opening: fy.startDate,
     closing: fy.endDate,
     duration,
     interestPaidCents: interestBookedCents,

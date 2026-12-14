@@ -129,12 +129,13 @@ describe.skipIf(!available)('corporate tax of a simple SASU (PostgreSQL)', () =>
     expect(items.every((i) => i.releve !== null && i.releve.totalCents === i.payableCents)).toBe(true)
   })
 
-  it('averages the sums left on 455 day by day and caps the interest at the rate typed', async () => {
+  it('averages the sums left on 455 day by day and caps the interest at the limit rate of @kledg/law', async () => {
     const { view } = await load.buildCorporateTax(books.companyId, { fiscalYearId: books.fiscalYearId }, { now: NOW })
     // 10 000 € for 365 days, 20 000 € more for 184, 900 € on the last day
     const average = Math.round((k(10_000) * 365 + k(20_000) * 184 + k(900)) / 365)
-    expect(view.partnerInterest).toMatchObject({ averageFrom: 'books', averageLoansCents: average, rateBp: 300 })
-    expect(view.partnerInterest?.result?.interestAtLimitRateCents).toBe(Math.round((average * 3) / 100))
+    // 2026: 4,48 % (partnerInterestLimitRate), whatever rate was typed
+    expect(view.partnerInterest).toMatchObject({ averageFrom: 'books', averageLoansCents: average, rateBp: 448, rateFrom: 'law' })
+    expect(view.partnerInterest?.result?.interestAtLimitRateCents).toBe(Math.round((average * 448) / 10_000))
   })
 
   it('adds the sumptuary expense back on line 322 and gives the amount the associés approve', async () => {
