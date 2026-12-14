@@ -9,7 +9,7 @@
  */
 
 import { eur, type Block } from '@/lib/approval/documents/model'
-import { formatIsoDateFr } from '@/lib/utils/date'
+import { addIsoDays, formatIsoDateFr } from '@/lib/utils/date'
 import { DECISION_LABELS, type WrittenDecision } from './schemas'
 
 export interface DecisionContext {
@@ -34,6 +34,16 @@ function bodyOf(d: WrittenDecision, ctx: DecisionContext): Block[] {
       const after = ctx.capitalCents !== null ? ctx.capitalCents + raise : null
       return [
         { kind: 'paragraph', text: `Le capital social est augmenté de ${eur(raise)} ${MEANS[d.means]}, par l’émission de ${d.newShares} action(s) nouvelle(s) de ${eur(d.nominalCents)} de valeur nominale chacune${d.premiumCents > 0 ? `, assortie(s) d’une prime d’émission de ${eur(d.premiumCents)} par action` : ''}.` },
+        ...(d.means === 'cash' && d.paidPerShareCents !== null && d.paidPerShareCents < d.nominalCents
+          ? [
+              {
+                kind: 'paragraph' as const,
+                text: `Les actions nouvelles sont libérées, lors de la souscription, de ${eur(d.paidPerShareCents)} par action${d.premiumCents > 0 ? ' et de la totalité de la prime d’émission' : ''} ; le solde, soit ${eur((d.nominalCents - d.paidPerShareCents) * d.newShares)}, sera libéré en une ou plusieurs fois sur appel du président, dans le délai de cinq ans à compter du jour où l’augmentation du capital sera devenue définitive.`,
+              },
+            ]
+          : d.means === 'cash'
+            ? [{ kind: 'paragraph' as const, text: 'Les actions nouvelles sont intégralement libérées lors de la souscription.' }]
+            : []),
         { kind: 'paragraph', text: after !== null ? `Le capital social est porté de ${eur(ctx.capitalCents as number)} à ${eur(after)}${ctx.shares !== null ? `, divisé en ${ctx.shares + d.newShares} actions` : ''}. Les statuts sont modifiés en conséquence.` : 'Les statuts sont modifiés en conséquence.' },
       ]
     }
@@ -45,9 +55,17 @@ function bodyOf(d: WrittenDecision, ctx: DecisionContext): Block[] {
         { kind: 'paragraph', text: after !== null ? `Le capital social est ramené de ${eur(ctx.capitalCents as number)} à ${eur(after)}${ctx.shares !== null ? `, divisé en ${ctx.shares - d.cancelledShares} actions` : ''}. Les statuts sont modifiés en conséquence.` : 'Les statuts sont modifiés en conséquence.' },
       ]
     }
+    case 'capital-call':
+      return [
+        {
+          kind: 'paragraph',
+          text: `Il est procédé à l’appel de ${eur(d.amountCents)} sur le capital souscrit et non libéré${ctx.capitalCents !== null ? ` (capital social de ${eur(ctx.capitalCents)})` : ''}. Les associés concernés sont invités à verser les sommes appelées, au prorata des actions qu’ils détiennent, au plus tard le ${formatIsoDateFr(d.payBy)}.`,
+        },
+      ]
     case 'president-appointment':
       return [
-        { kind: 'paragraph', text: `${d.name}${d.legalPerson ? ' (personne morale)' : ''} est nommé(e) président de la société à compter du ${formatIsoDateFr(d.startsOn)}${d.term ? `, pour une durée de ${d.term}` : ', pour une durée indéterminée'}.` },
+        ...(d.replaces ? [{ kind: 'paragraph' as const, text: `Les fonctions de président de ${d.replaces} prennent fin le ${formatIsoDateFr(addIsoDays(d.startsOn, -1))}.` }] : []),
+        { kind: 'paragraph', text: `${d.name}${d.legalPerson ? ' (personne morale)' : ''} est nommé(e) président de la société à compter du ${formatIsoDateFr(d.startsOn)}${d.replaces ? `, en remplacement de ${d.replaces}` : ''}${d.term ? `, pour une durée de ${d.term}` : ', pour une durée indéterminée'}.` },
         ...(d.remuneration ? [{ kind: 'paragraph' as const, text: `Rémunération : ${d.remuneration}` }] : []),
         { kind: 'paragraph', text: `${d.name} a déclaré accepter ces fonctions et n’être frappé(e) d’aucune mesure ou incapacité susceptible de lui en interdire l’exercice.` },
       ]
@@ -61,7 +79,23 @@ function bodyOf(d: WrittenDecision, ctx: DecisionContext): Block[] {
         },
       ]
     case 'seat-transfer':
-      return [{ kind: 'paragraph', text: `Le siège social est transféré au ${d.newAddress}, à compter du ${formatIsoDateFr(d.effectiveOn)}. Les statuts sont modifiés en conséquence.` }]
+      return [
+        { kind: 'paragraph', text: `Le siège social est transféré${d.previousAddress ? ` du ${d.previousAddress}` : ''} au ${d.newAddress}, à compter du ${formatIsoDateFr(d.effectiveOn)}. Les statuts sont modifiés en conséquence.` },
+        ...(d.decider === 'president' ? [{ kind: 'paragraph' as const, text: 'Cette décision, prise en vertu des statuts, sera soumise à la ratification de la prochaine décision des associés.' }] : []),
+      ]
+    case 'name-change':
+      return [{ kind: 'paragraph', text: `La dénomination sociale « ${d.previousName} » est remplacée par « ${d.newName} » à compter du ${formatIsoDateFr(d.effectiveOn)}. Les statuts sont modifiés en conséquence.` }]
+    case 'purpose-change':
+      return [
+        { kind: 'paragraph', text: `L’objet social est modifié à compter du ${formatIsoDateFr(d.effectiveOn)}. La société a désormais pour objet :` },
+        ...d.newPurpose.split(/\n{2,}/).map((text) => ({ kind: 'paragraph' as const, text: text.trim() })),
+        { kind: 'paragraph', text: 'Les statuts sont modifiés en conséquence.' },
+      ]
+    case 'statutes-amendment':
+      return [
+        { kind: 'paragraph', text: `Les statuts sont modifiés à compter du ${formatIsoDateFr(d.effectiveOn)} (${d.articles}) :` },
+        ...d.description.split(/\n{2,}/).map((text) => ({ kind: 'paragraph' as const, text: text.trim() })),
+      ]
     case 'share-transfer-approval':
       return [{ kind: 'paragraph', text: `La cession de ${d.shares} action(s) de la société par ${d.transferor} à ${d.transferee} est agréée.` }]
     case 'other':
@@ -72,9 +106,16 @@ function bodyOf(d: WrittenDecision, ctx: DecisionContext): Block[] {
 /** Title and blocks of a decision written from the user's entry. */
 export function writtenDecision(d: WrittenDecision, ctx: DecisionContext): { title: string; blocks: Block[] } {
   const title = d.kind === 'other' ? d.title : DECISION_LABELS[d.kind]
-  const decider = ctx.soleAssociate ? `l’associé unique${ctx.associates[0] ? `, ${ctx.associates[0]},` : ''} décide` : 'les associés décident collectivement, dans les formes et conditions prévues par les statuts'
+  // The calls of capital, and a transfer of the seat when the statuts allow it, are decided by the président (L227-1, al. 3)
+  const president = d.kind === 'capital-call' ? d.presidentName : d.kind === 'seat-transfer' && d.decider === 'president' ? (d.presidentName ?? '') : null
+  const decider =
+    president !== null
+      ? `le président${president ? `, ${president},` : ''} décide`
+      : ctx.soleAssociate
+        ? `l’associé unique${ctx.associates[0] ? `, ${ctx.associates[0]},` : ''} décide`
+        : 'les associés décident collectivement, dans les formes et conditions prévues par les statuts'
   const extra = d.kind !== 'other' && d.text ? d.text.split(/\n{2,}/).map((text) => ({ kind: 'paragraph' as const, text: text.trim() })) : []
-  const signers = ctx.soleAssociate ? [{ name: ctx.associates[0] ?? '', role: 'Associé unique' }] : ctx.associates.map((name) => ({ name, role: 'Associé' }))
+  const signers = president !== null ? [{ name: president, role: 'Président' }] : ctx.soleAssociate ? [{ name: ctx.associates[0] ?? '', role: 'Associé unique' }] : ctx.associates.map((name) => ({ name, role: 'Associé' }))
   return {
     title,
     blocks: [

@@ -24,7 +24,7 @@ import type { Block } from '@/lib/approval/documents/model'
 import { CONTROL_CRITERIA, CONTROL_LABELS, type ControlCriterion } from '@/lib/registers/beneficial-owners'
 import type { DeclarationState, RegistersView } from '@/lib/registers/load-registers.service'
 import { MOVEMENT_KINDS, MOVEMENT_LABELS, ORDER_KINDS, accountsOf, type MovementKind } from '@/lib/registers/share-ledger'
-import { DECISION_KINDS, DECISION_LABELS, type DecisionKind } from '@/lib/registers/decision-kinds'
+import { CHANGE_FLOW_KINDS, DECISION_KINDS, DECISION_LABELS, type DecisionKind } from '@/lib/registers/decision-kinds'
 import { formatBp } from '@/lib/utils/law-format'
 
 const LOAD_ERROR = 'Les registres ne se sont pas chargés. Réessayez dans un instant.'
@@ -332,7 +332,7 @@ function DecisionForm({ companyId, onDone }: { companyId: string; onDone: () => 
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {DECISION_KINDS.filter((k) => k !== 'accounts-approval' && k !== 'dividend-distribution').map((k) => (
+              {DECISION_KINDS.filter((k) => k !== 'accounts-approval' && k !== 'dividend-distribution' && !CHANGE_FLOW_KINDS.has(k)).map((k) => (
                 <SelectItem key={k} value={k}>
                   {DECISION_LABELS[k]}
                 </SelectItem>
