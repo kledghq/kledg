@@ -66,8 +66,9 @@
  * art. L. 421-135 https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053545036.
  */
 
-import { vatReturnDueDate, vehicleCo2TariffNedc, vehicleCo2TariffPower, vehicleCo2TariffWltp, vehicleE85Allowance, vehiclePollutantTariff, vehicleTaxAmount, vehicleTaxExemption, vehicleTaxFilingPeriod, vehicleTaxWeightedTariff, touristVehicleTaxLine, type CibsFilingRegime, type PollutantCategory, type VehicleExemptionGround } from '@kledg/law'
+import { vehicleCo2TariffNedc, vehicleCo2TariffPower, vehicleCo2TariffWltp, vehicleE85Allowance, vehiclePollutantTariff, vehicleTaxAmount, vehicleTaxExemption, vehicleTaxFilingPeriod, vehicleTaxWeightedTariff, touristVehicleTaxLine, type CibsFilingRegime, type PollutantCategory, type VehicleExemptionGround } from '@kledg/law'
 import { LawNotHeldError } from './rules'
+import { vehicleTaxDueMonth } from '@/lib/vat-returns/law-missing'
 
 /** Scale of the CO2 tax (CIBS art. L. 421-119-1). */
 export type Co2Scale = 'wltp' | 'nedc' | 'power'
@@ -248,12 +249,13 @@ const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocale
  * Where and when the taxes of a calendar year are declared and paid, from
  * @kledg/law `vehicleTaxFilingPeriod` (CIBS art. D. 421-48, D. 161-27): the
  * calendar year for a company at the monthly or quarterly VAT regime, on
- * annex 3310-A (lines 117 and 118), due with the return of April of the next
- * year (CIBS art. A. 161-28, `vatReturnDueDate`); the exercice for a company
- * at the simplified regime, on its yearly return 3517-S (lines 70B and
- * 70C); the calendar year for one that files no VAT return (annual regime).
- * The filing day of the month (15th to 24th, `vatFilingDay`) does not move
- * the month shown. A year before the texts held (2025) gives a notice.
+ * annex 3310-A (lines 117 and 118) of the return filed in January of the
+ * next year, the one of December or of the fourth quarter (CIBS art.
+ * A. 421-49, by derogation to the April of A. 161-28; law-missing.ts); the
+ * exercice for a company at the simplified regime, on its yearly return
+ * 3517-S (lines 70B and 70C); the calendar year for one that files no VAT
+ * return (annual regime), in January too. A year before the texts held
+ * (2025) gives a notice.
  */
 export function vehicleTaxDeclaration(year: number, regime: VehicleTaxVatRegime): { month: string | null; label: string } {
   const next = year + 1
@@ -263,15 +265,11 @@ export function vehicleTaxDeclaration(year: number, regime: VehicleTaxVatRegime)
   if (filing.form === '3517-S') {
     return { month: null, label: `Avec la déclaration annuelle de TVA 3517-S (CA12), ${vehicleTaxLines('3517-S', next)}, de l’exercice au cours duquel l’année ${year} s’achève.` }
   }
-  const due = vatReturnDueDate(
-    filing.form === '3310-A'
-      ? { asOf: periodEnd, regime: 'monthly_or_quarterly', period: 'calendar_year', periodEnd, filingDay: 24 }
-      : { asOf: periodEnd, regime: 'annual', period: 'calendar_year', periodEnd },
-  )
-  const month = due.applicable && due.dueDate ? due.dueDate.slice(0, 7) : null
-  const when = month ? `En ${monthLabel(month)}` : 'À l’échéance de la déclaration (date non disponible dans @kledg/law)'
+  const due = vehicleTaxDueMonth({ year })
+  const month = due ? `${due.year}-${String(due.month).padStart(2, '0')}` : null
+  const when = month ? `En ${monthLabel(month)}` : 'À l’échéance de la déclaration (date non disponible dans Kledg)'
   if (filing.form === '3310-A') {
-    return { month, label: `${when}, sur l’annexe 3310-A (${vehicleTaxLines('3310-A', next)}) de la déclaration de TVA du mois ou du trimestre (CIBS, art. D. 421-48 et A. 161-28).` }
+    return { month, label: `${when}, sur l’annexe 3310-A (${vehicleTaxLines('3310-A', next)}) de la déclaration de TVA de décembre ou du 4e trimestre ${year}, déposée en janvier (CIBS, art. D. 421-48 et A. 421-49).` }
   }
-  return { month, label: `${when}, sur la déclaration du régime annuel, par une entreprise qui ne déclare pas de TVA (CIBS, art. D. 161-27 et A. 161-28).` }
+  return { month, label: `${when}, sur la déclaration du régime annuel, par une entreprise qui ne déclare pas de TVA (CIBS, art. D. 161-27 et A. 421-49).` }
 }
